@@ -4,7 +4,7 @@
 
 # Compose Multiplatform material3, used by :sample only. The other Compose libraries come from the toolchain's
 # $compose catalog, which follows settings.compose.version.
-composeMaterial3 = "1.13.0-rc01"
+composeMaterial3 = "1.13.0"
 
 # Android platform bridge (sample only)
 activityCompose = "1.14.0-alpha03"
@@ -34,11 +34,11 @@ kiteplayer = "0.4.0"
 
 # Robolectric, for the Android host tests of :kitepdf-compose-viewer and :kitepdf-native-renderer only: its
 # native graphics draw a canvas on the JVM, so Android drawing and text can be checked without a device.
-robolectric = "4.18.1"
+robolectric = "4.19-beta-1"
 
 # Ktor client. Used ONLY by :kitepdf-net, the optional remote-loading artifact.
 # No other module may depend on it: the engine stays kotlin-stdlib + ImageKodec.
-ktor = "3.6.1"
+ktor = "3.6.2"
 
 # kotlinx.coroutines. :kitepdf-epub fetches a book's remote resources with it (#38), and Compose and
 # Ktor bring the same library to the viewer and :kitepdf-net. The version Ktor itself depends on.
@@ -68,7 +68,7 @@ robolectric = { module = "org.robolectric:robolectric", version.ref = "robolectr
 
 # The browser API of Kotlin/JS (kotlinx.browser, org.w3c.dom), for :kitepdf-native-renderer. Keep the version
 # at settings.kotlin.version in common.module-template.yaml.
-kotlin-dom-api-compat = { module = "org.jetbrains.kotlin:kotlin-dom-api-compat", version = "2.4.21" }
+kotlin-dom-api-compat = { module = "org.jetbrains.kotlin:kotlin-dom-api-compat", version = "2.5.0" }
 
 # Ktor, :kitepdf-net only. ktor-client-core carries no engine; the consumer
 # picks one (CIO, OkHttp, Darwin, Js...) exactly as with any Ktor library.

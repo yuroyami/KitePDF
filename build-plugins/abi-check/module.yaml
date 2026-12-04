@@ -6,9 +6,9 @@ pluginInfo:
   settingsClass: io.github.yuroyami.buildplugins.abi.AbiCheckSettings
 
 dependencies:
-  - org.jetbrains.kotlin:abi-tools-api:2.4.21
-  - org.jetbrains.kotlin:abi-tools:2.4.21: runtime-only
+  - org.jetbrains.kotlin:abi-tools-api:2.5.0
+  - org.jetbrains.kotlin:abi-tools:2.5.0: runtime-only
 
 settings:
   kotlin:
-    version: 2.4.21
+    version: 2.5.0

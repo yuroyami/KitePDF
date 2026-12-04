@@ -17,6 +17,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   prints through `CoreGraphicsCanvas` into a PDF, and `print` hands that PDF to `UIPrintInteractionController`
   on iOS or to the print operation of PDFKit on macOS (#951).
 
+### Changed
+
+- KitePDF is built with Kotlin 2.5.0 and Compose Multiplatform 1.13.0. The klibs for iOS, macOS, Linux,
+  Windows, JS and Wasm now have ABI version 2.5.0, so a project that uses them needs Kotlin 2.5.0 or newer.
+  The JVM and Android artifacts still work with Kotlin 2.4.
+- `kitepdf-net` depends on Ktor 3.6.2.
+
+### Removed
+
+- The watchOS arm32 artifacts. Kotlin 2.5.0 no longer builds the `watchosArm32` target. Apple Watch Series 3
+  and older used it.
+
 ### Fixed
 
 - A page whose `/Contents` is a reference to an array of streams draws, and its text reads. The reference

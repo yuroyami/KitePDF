@@ -24,7 +24,7 @@
   <a href="https://central.sonatype.com/artifact/io.github.yuroyami/kitepdf"><img src="https://img.shields.io/maven-central/v/io.github.yuroyami/kitepdf?label=Maven%20Central" alt="Maven Central"></a>
   <a href="https://github.com/yuroyami/KitePDF/actions/workflows/ci.yml"><img src="https://github.com/yuroyami/KitePDF/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="https://yuroyami.github.io/KitePDF/"><img src="https://img.shields.io/badge/docs-yuroyami.github.io-1f6feb" alt="Docs"></a>
-  <a href="https://kotlinlang.org"><img src="https://img.shields.io/badge/Kotlin-2.4.21-7F52FF?logo=kotlin&logoColor=white" alt="Kotlin 2.4.21"></a>
+  <a href="https://kotlinlang.org"><img src="https://img.shields.io/badge/Kotlin-2.5.0-7F52FF?logo=kotlin&logoColor=white" alt="Kotlin 2.5.0"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue" alt="License: Apache-2.0"></a>
 </p>
 
@@ -116,7 +116,7 @@ commonMain.dependencies {
 
 | If you add | You also need |
 | --- | --- |
-| `kitepdf-net` | A Ktor client engine (such as `io.ktor:ktor-client-cio:3.6.1`) |
+| `kitepdf-net` | A Ktor client engine (such as `io.ktor:ktor-client-cio:3.6.2`) |
 | `kitepdf-skia-renderer` on Android | One more repository (`maven("https://packages.jetbrains.team/maven/p/cmp/dev")`) |
 | `kitepdf-skia-renderer` on the JVM without Compose | The Skia runtime of each system that runs the app, such as `org.jetbrains.skiko:skiko-awt-runtime-linux-x64:0.156.1` ([Skia on every platform](https://yuroyami.github.io/KitePDF/rendering/)) |
 

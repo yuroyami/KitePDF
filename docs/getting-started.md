@@ -35,7 +35,7 @@ The other artifacts are optional:
 | `kitepdf-skia-renderer` | render a page to an image on Skia | on Android, the repository `maven("https://packages.jetbrains.team/maven/p/cmp/dev")`. On the JVM without Compose, the Skia runtime of each system, such as `org.jetbrains.skiko:skiko-awt-runtime-linux-x64:0.156.1` |
 | `kitepdf-javascript` | run the JavaScript of PDF forms and EPUB books | |
 | `kitepdf-media` | play EPUB audio and video in `KiteDocView` | on iOS, the linker flags and privacy manifest entries of [KitePlayer](https://github.com/yuroyami/KitePlayer#install) |
-| `kitepdf-net` | open a document from a URL | a Ktor client engine, such as `io.ktor:ktor-client-cio:3.6.1` |
+| `kitepdf-net` | open a document from a URL | a Ktor client engine, such as `io.ktor:ktor-client-cio:3.6.2` |
 
 !!! warning
     Without the extra item in the last column, the build, the download or the first render fails. The one exception is a missing privacy manifest entry on iOS, which Apple flags only during app review.
