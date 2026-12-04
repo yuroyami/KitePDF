@@ -459,15 +459,15 @@ jobs:
 
   other-apple:
     runs-on: macos-latest
-    # Each platform takes 15 to 40 minutes, so the eight platforms run as four parallel jobs.
+    # Each platform takes 15 to 40 minutes, so the seven platforms run as four parallel jobs.
     strategy:
       fail-fast: false
       matrix:
         platforms:
           - iosArm64 iosX64
           - tvosArm64 tvosSimulatorArm64
-          - watchosArm32 watchosArm64
-          - watchosDeviceArm64 watchosSimulatorArm64
+          - watchosArm64 watchosDeviceArm64
+          - watchosSimulatorArm64
     name: other-apple (${{ matrix.platforms }})
     timeout-minutes: 120
     steps:

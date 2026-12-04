@@ -14,7 +14,7 @@ The seven format modules (`kitepdf`, `kitepdf-core`, `kitepdf-pdf`, `kitepdf-epu
 | iOS x64 | yes | yes | yes | no | no | yes | yes |
 | macOS arm64 | yes | yes | yes | yes | no | yes | yes |
 | tvOS arm64, simulator arm64 | yes | yes | no | no | no | yes | yes |
-| watchOS arm32, arm64, device arm64, simulator arm64 | yes | yes | no | no | no | no | no |
+| watchOS arm64, device arm64, simulator arm64 | yes | yes | no | no | no | no | no |
 | Linux x64, arm64 | yes | yes | yes | no | no | no | yes |
 | Windows (mingwX64) | yes | yes | yes | no | no | no | no |
 | Android Native arm32, arm64, x86, x64 | yes | no | no | no | no | no | no |
@@ -22,7 +22,7 @@ The seven format modules (`kitepdf`, `kitepdf-core`, `kitepdf-pdf`, `kitepdf-epu
 | wasmJs | browser, Node | browser, Node | browser, Node | browser | no | no | browser |
 | wasmWasi | Node | no | no | no | no | no | no |
 
-No artifact builds for Intel macOS, tvOS x64 or watchOS x64, because Kotlin deprecated those targets.
+No artifact builds for Intel macOS, tvOS x64, watchOS x64 or watchOS arm32, because Kotlin removed those targets.
 
 On the JVM and Android, every artifact is Java 11 bytecode (class file version 55), as ImageKodec and KiteJS are, so an app needs Java 11 or newer. The consumer check builds against Java 11.
 
