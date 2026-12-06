@@ -31,6 +31,9 @@ jsJodaTimezone = "2.23.0"
 # KitePlayer: the Kite lineage's media player. Used ONLY by :kitepdf-media, the optional
 # EPUB audio and video artifact. It carries FFmpeg through KiteFFmpeg.
 kiteplayer = "0.4.0"
+# KiteCanvas: the Kite lineage's pixel buffer and its hand-off to platform images. Used by the viewer
+# and the two renderer modules, not by :kitepdf-core.
+kitecanvas = "0.1.0"
 
 # Robolectric, for the Android host tests of :kitepdf-compose-viewer and :kitepdf-native-renderer only: its
 # native graphics draw a canvas on the JVM, so Android drawing and text can be checked without a device.
@@ -63,6 +66,12 @@ kitejs-quickjs = { module = "io.github.yuroyami:kitejs-quickjs", version.ref = "
 kitejs-quickjs-jvm = { module = "io.github.yuroyami:kitejs-quickjs-jvm", version.ref = "kitejs" }
 kiteplayer = { module = "io.github.yuroyami:kiteplayer", version.ref = "kiteplayer" }
 kiteplayer-compose = { module = "io.github.yuroyami:kiteplayer-compose", version.ref = "kiteplayer" }
+
+# KiteCanvas pixels: raw pixels to BufferedImage, Bitmap, CGImage, Skia, ImageBitmap and ImageData.
+kitecanvas-pixels = { module = "io.github.yuroyami:kitecanvas-pixels", version.ref = "kitecanvas" }
+kitecanvas-pixels-compose = { module = "io.github.yuroyami:kitecanvas-pixels-compose", version.ref = "kitecanvas" }
+kitecanvas-pixels-skia = { module = "io.github.yuroyami:kitecanvas-pixels-skia", version.ref = "kitecanvas" }
+kitecanvas-pixels-browser = { module = "io.github.yuroyami:kitecanvas-pixels-browser", version.ref = "kitecanvas" }
 
 robolectric = { module = "org.robolectric:robolectric", version.ref = "robolectric" }
 

@@ -42,6 +42,9 @@ import androidx.compose.ui.graphics.ShaderBrush
 import io.github.yuroyami.kitepdf.core.render.KiteBlendMode
 import io.github.yuroyami.kitepdf.core.render.KiteBitmapCache
 import io.github.yuroyami.kitepdf.core.render.KiteImageData
+import io.github.yuroyami.kitecanvas.pixels.AlphaKind
+import io.github.yuroyami.kitecanvas.pixels.PixelBuffer
+import io.github.yuroyami.kitecanvas.pixels.compose.toImageBitmap
 import io.github.yuroyami.kitepdf.core.render.KiteImageSampling
 import io.github.yuroyami.kitepdf.core.render.KiteMaskTransfer
 import io.github.yuroyami.kitepdf.core.render.KiteMatrix
@@ -926,7 +929,7 @@ public class ComposeCanvas internal constructor(
         if (w.toLong() * h * STEP_BYTES_PER_PIXEL > stepMaxBytes()) return null
         val argb = IntArray(w * h)
         bitmap.readPixels(argb, left, top, w, h)
-        val copy = ImageDecoder.decodeRaw(rgbaOf(argb), w, h) ?: return null
+        val copy = PixelBuffer.ofInts(argb, w, h, AlphaKind.Straight).toImageBitmap()
         return copy to androidx.compose.ui.unit.IntOffset(left, top)
     }
 
@@ -1244,7 +1247,7 @@ public class ComposeCanvas internal constructor(
             CanvasDrawScope().draw(scope, scope.layoutDirection, androidx.compose.ui.graphics.Canvas(bitmap), Size(width.toFloat(), height.toFloat())) {
                 if (initial != null) {
                     require(initial.width == width && initial.height == height) { "the initial raster has another size" }
-                    ImageDecoder.decodeRaw(rgbaOf(initial.pixels), width, height)?.let { drawImage(it, blendMode = ComposeBlendMode.Src) }
+                    drawImage(initial.asPixelBuffer().toImageBitmap(), blendMode = ComposeBlendMode.Src)
                 }
                 val savedScope = drawScope
                 val savedSaves = saves.toList()
@@ -1284,26 +1287,13 @@ public class ComposeCanvas internal constructor(
 
         override fun draw(raster: KiteRaster, alpha: Double, blendMode: KiteBlendMode) {
             require(raster.width == width && raster.height == height) { "the raster has another size" }
-            val image = ImageDecoder.decodeRaw(rgbaOf(raster.pixels), width, height) ?: return
+            val image = raster.asPixelBuffer().toImageBitmap()
             scope.drawImage(
                 image = image, dstOffset = androidx.compose.ui.unit.IntOffset(x, y), dstSize = IntSize(boxWidth, boxHeight),
                 alpha = alpha.toFloat().coerceIn(0f, 1f), blendMode = blendMode.toCompose(),
                 filterQuality = if (scale == 1.0) FilterQuality.None else FilterQuality.Low,
             )
         }
-    }
-
-    /** Straight 0xAARRGGBB pixels as straight RGBA bytes. */
-    private fun rgbaOf(argb: IntArray): ByteArray {
-        val out = ByteArray(argb.size * 4)
-        for (i in argb.indices) {
-            val p = argb[i]
-            out[4 * i] = (p ushr 16).toByte()
-            out[4 * i + 1] = (p ushr 8).toByte()
-            out[4 * i + 2] = p.toByte()
-            out[4 * i + 3] = (p ushr 24).toByte()
-        }
-        return out
     }
 
     /**

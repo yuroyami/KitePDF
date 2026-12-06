@@ -1,3 +1,5 @@
+@file:OptIn(ExperimentalKiteCanvasApi::class)
+
 package io.github.yuroyami.kitepdf.nativerenderer
 
 import io.github.yuroyami.kitepdf.core.render.paintComplexShading
@@ -26,12 +28,15 @@ import io.github.yuroyami.kitepdf.core.render.imageSampling
 import io.github.yuroyami.kitepdf.core.render.sampleStops
 import io.github.yuroyami.kitepdf.core.render.strokePen
 import io.github.yuroyami.kitepdf.core.render.toSampledRgbaBytes
+import io.github.yuroyami.kitecanvas.pixels.AlphaKind
+import io.github.yuroyami.kitecanvas.pixels.ExperimentalKiteCanvasApi
+import io.github.yuroyami.kitecanvas.pixels.PixelLayout
+import io.github.yuroyami.kitecanvas.pixels.browser.toImageData
+import io.github.yuroyami.kitecanvas.pixels.browser.toPixelBuffer
+import io.github.yuroyami.kitecanvas.pixels.converted
 import kotlinx.browser.document
 import kotlin.math.ceil
 import kotlin.math.floor
-import org.khronos.webgl.Int8Array
-import org.khronos.webgl.Uint8Array
-import org.khronos.webgl.Uint8ClampedArray
 import org.w3c.dom.CanvasRenderingContext2D
 import org.w3c.dom.HTMLCanvasElement
 import org.w3c.dom.ImageData
@@ -406,9 +411,7 @@ public class Canvas2dCanvas(ctx: CanvasRenderingContext2D) : KiteCanvas {
         off.height = height
         // Past the browser's canvas memory a context is null, and the image draws its placeholder (#184, #889).
         val offCtx = context2d(off) ?: run { releaseCanvas(off); return null }
-        val i8 = rgba.unsafeCast<Int8Array>()
-        val clamped = Uint8ClampedArray(i8.buffer, i8.byteOffset, i8.length)
-        offCtx.putImageData(ImageData(clamped, width, height), 0.0, 0.0)
+        offCtx.putImageData(straightRgba(rgba, width, height).toImageData(), 0.0, 0.0)
         return off
     }
 
@@ -682,9 +685,7 @@ public class Canvas2dCanvas(ctx: CanvasRenderingContext2D) : KiteCanvas {
         override val height = area[3]
         override val toPixels: KiteMatrix = KiteMatrix.translation(-area[0].toDouble(), -area[1].toDouble()).concat(ctm)
 
-        override fun backdrop(): KiteRaster = KiteRaster(
-            width, height, argbOf(target.getImageData(area[0] - targetX, area[1] - targetY, width.toDouble(), height.toDouble())),
-        )
+        override fun backdrop(): KiteRaster = rasterOf(target.getImageData(area[0] - targetX, area[1] - targetY, width.toDouble(), height.toDouble()))
 
         override fun render(initial: KiteRaster?, content: () -> Unit): KiteRaster {
             // The content composites as usual, also inside a knockout group.
@@ -693,7 +694,7 @@ public class Canvas2dCanvas(ctx: CanvasRenderingContext2D) : KiteCanvas {
                 paintInLayer(area) {
                     if (initial != null) {
                         require(initial.width == width && initial.height == height) { "the initial raster has another size" }
-                        ctx.putImageData(imageDataOf(initial), 0.0, 0.0)
+                        ctx.putImageData(initial.asPixelBuffer().toImageData(), 0.0, 0.0)
                     }
                     content()
                 }
@@ -705,7 +706,7 @@ public class Canvas2dCanvas(ctx: CanvasRenderingContext2D) : KiteCanvas {
             if (layer == null) return blank
             val layerCtx = context2d(layer.canvas) ?: run { releaseCanvas(layer.canvas); return blank }
             try {
-                return KiteRaster(width, height, argbOf(layerCtx.getImageData(0.0, 0.0, width.toDouble(), height.toDouble())))
+                return rasterOf(layerCtx.getImageData(0.0, 0.0, width.toDouble(), height.toDouble()))
             } finally {
                 releaseCanvas(layer.canvas)
             }
@@ -718,33 +719,16 @@ public class Canvas2dCanvas(ctx: CanvasRenderingContext2D) : KiteCanvas {
             canvas.height = height
             try {
                 val canvasCtx = context2d(canvas) ?: return
-                canvasCtx.putImageData(imageDataOf(raster), 0.0, 0.0)
+                canvasCtx.putImageData(raster.asPixelBuffer().toImageData(), 0.0, 0.0)
                 composite(Layer(canvas, area[0].toDouble(), area[1].toDouble()), alpha.coerceIn(0.0, 1.0), blendMode.toCanvas())
             } finally {
                 releaseCanvas(canvas)
             }
         }
 
-        /** The straight RGBA of an ImageData as straight 0xAARRGGBB pixels. */
-        private fun argbOf(image: ImageData): IntArray {
-            val data = image.data.asDynamic()
-            return IntArray(width * height) { i ->
-                ((data[4 * i + 3] as Int) shl 24) or ((data[4 * i] as Int) shl 16) or ((data[4 * i + 1] as Int) shl 8) or (data[4 * i + 2] as Int)
-            }
-        }
-
-        private fun imageDataOf(raster: KiteRaster): ImageData {
-            val image = target.createImageData(width.toDouble(), height.toDouble())
-            val data = image.data.asDynamic()
-            for (i in raster.pixels.indices) {
-                val p = raster.pixels[i]
-                data[4 * i] = (p ushr 16) and 0xFF
-                data[4 * i + 1] = (p ushr 8) and 0xFF
-                data[4 * i + 2] = p and 0xFF
-                data[4 * i + 3] = p ushr 24
-            }
-            return image
-        }
+        /** The straight RGBA of an ImageData as a raster of straight 0xAARRGGBB pixels. */
+        private fun rasterOf(image: ImageData): KiteRaster =
+            KiteRaster(width, height, image.toPixelBuffer().converted(PixelLayout.ArgbInt, AlphaKind.Straight).ints)
     }
 
     /** A layer over [area] that [paint] draws into, through this canvas, or null, painting nothing, when the browser gives no layer. */

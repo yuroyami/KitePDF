@@ -9,6 +9,8 @@ import io.github.yuroyami.kitepdf.core.render.KITE_DEFAULT_MAX_RASTER_PIXELS
 import io.github.yuroyami.kitepdf.core.render.KiteBitmapCache
 import io.github.yuroyami.kitepdf.core.render.KiteBlendMode
 import io.github.yuroyami.kitepdf.core.render.KiteImageData
+import io.github.yuroyami.kitecanvas.pixels.asBufferedImage
+import io.github.yuroyami.kitecanvas.pixels.toBufferedImage
 import io.github.yuroyami.kitepdf.core.render.KiteImageSampling
 import io.github.yuroyami.kitepdf.core.render.KiteMaskTransfer
 import io.github.yuroyami.kitepdf.core.render.KiteMatrix
@@ -634,27 +636,12 @@ public class AwtCanvas(g: Graphics2D) : KiteCanvas {
     }
 
     /**
-     * Wrap a flat RGBA8888 buffer (R,G,B,A per pixel, row-major, no padding, as
-     * produced by [KiteImageData.toRgbaBytes]) in a [BufferedImage]. Uses
-     * TYPE_INT_ARGB (not OPAQUE) so per-pixel alpha from `/ImageMask` stencils and
-     * `/SMask` soft masks, already baked into the A channel by the rasterizer,
-     * is preserved when the bitmap is composited.
+     * A flat RGBA8888 buffer (R,G,B,A per pixel, row-major, no padding, as produced by
+     * [KiteImageData.toRgbaBytes]) as a TYPE_INT_ARGB image, so the `/ImageMask` and `/SMask` alpha stays.
      */
     private fun rgbaToBufferedImage(rgba: ByteArray, width: Int, height: Int): BufferedImage? {
-        if (width <= 0 || height <= 0) return null
-        val expected = width * height * 4
-        if (rgba.size < expected) return null
-        val argb = IntArray(width * height)
-        var s = 0
-        for (i in argb.indices) {
-            val r = rgba[s].toInt() and 0xFF
-            val g2 = rgba[s + 1].toInt() and 0xFF
-            val b = rgba[s + 2].toInt() and 0xFF
-            val a = rgba[s + 3].toInt() and 0xFF
-            argb[i] = (a shl 24) or (r shl 16) or (g2 shl 8) or b
-            s += 4
-        }
-        return packedArgbImage(argb, width, height)
+        if (width <= 0 || height <= 0 || rgba.size < width * height * 4) return null
+        return straightRgba(rgba, width, height).toBufferedImage()
     }
 
     /** A light grey box with a thin outline, as the other canvases draw an image they cannot decode (#184). */
@@ -1395,14 +1382,7 @@ public class AwtCanvas(g: Graphics2D) : KiteCanvas {
         override fun draw(raster: KiteRaster, alpha: Double, blendMode: KiteBlendMode) {
             require(raster.width == width && raster.height == height) { "the raster has another size" }
             val a = alpha.toFloat().coerceIn(0f, 1f)
-            val image = BufferedImage(
-                ColorModel.getRGBdefault(),
-                Raster.createPackedRaster(
-                    DataBufferInt(raster.pixels, raster.pixels.size), width, height, width,
-                    intArrayOf(0xFF0000, 0xFF00, 0xFF, -0x1000000), null,
-                ),
-                false, null,
-            )
+            val image = raster.asPixelBuffer().asBufferedImage()
             // The result lands as one paint, also in the layer of a soft mask or a soft clip.
             layerBlends?.record(blendMode)
             val out = target.create() as Graphics2D
@@ -1859,17 +1839,6 @@ internal fun awtDash(dashArray: List<Double>?, scale: Double): FloatArray? {
     val d = dashArray?.map { v -> (v * scale).toFloat().let { if (it.isFinite()) it.coerceAtLeast(0f) else 0f } } ?: return null
     return d.takeIf { it.isNotEmpty() && it.any { v -> v > 0f } }?.toFloatArray()
 }
-
-/**
- * A TYPE_INT_ARGB image over [argb] itself, with no copy: setRGB copied every pixel through the
- * colour model, 280 to 590 ms for 20 megapixels (#870). The default ARGB colour model over a
- * packed raster with its masks is the layout Java2D knows as TYPE_INT_ARGB.
- */
-internal fun packedArgbImage(argb: IntArray, width: Int, height: Int): BufferedImage = BufferedImage(
-    ColorModel.getRGBdefault(),
-    Raster.createPackedRaster(DataBufferInt(argb, argb.size), width, height, width, intArrayOf(0xFF0000, 0xFF00, 0xFF, -0x1000000), null),
-    false, null,
-)
 
 /** Half the side of the square an unclipped shading fills, in the host's user space (#861). */
 private const val UNCLIPPED_REACH = 1_000_000.0

@@ -1,5 +1,6 @@
 package io.github.yuroyami.kitepdf.nativerenderer
 
+import io.github.yuroyami.kitecanvas.pixels.toCGImage
 import io.github.yuroyami.kitepdf.core.KiteRectangle
 import io.github.yuroyami.kitepdf.core.font.FontSpec
 import io.github.yuroyami.kitepdf.core.font.KiteCjkScript
@@ -127,6 +128,14 @@ import platform.CoreGraphics.CGGlyphVar
 import platform.CoreGraphics.CGPathIsEmpty
 import platform.CoreGraphics.CGImageAlphaInfo
 import platform.CoreGraphics.CGImageCreate
+import platform.CoreGraphics.CGImageGetBitmapInfo
+import platform.CoreGraphics.CGImageGetBitsPerComponent
+import platform.CoreGraphics.CGImageGetBitsPerPixel
+import platform.CoreGraphics.CGImageGetBytesPerRow
+import platform.CoreGraphics.CGImageGetColorSpace
+import platform.CoreGraphics.CGImageGetDataProvider
+import platform.CoreGraphics.CGImageGetHeight
+import platform.CoreGraphics.CGImageGetWidth
 import platform.CoreGraphics.CGPathRelease
 import kotlinx.cinterop.UShortVar
 import platform.CoreGraphics.CGColorRenderingIntent
@@ -768,8 +777,8 @@ public class CoreGraphicsCanvas(ctx: CGContextRef) : KiteCanvas {
 
     /**
      * Decoded samples: what every successful JPEG / JPX / JBIG2 decode
-     * produces, plus plain Flate images. The CFData owns a copy of the
-     * pixels, so the CGImage stays valid after the Kotlin array is gone.
+     * produces, plus plain Flate images. The CGImage holds a copy of the
+     * pixels, so it stays valid after the Kotlin array is gone.
      * An image drawn smaller than its pixels is averaged down first (#122).
      * The CGImage is the cache's, which keeps it for the next draw of the image (#886).
      */
@@ -779,10 +788,9 @@ public class CoreGraphicsCanvas(ctx: CGContextRef) : KiteCanvas {
             val rgba = image.toSampledRgbaBytes(sampling) ?: return@getOrPut null
             val width = sampling.rasterWidth(image.width)
             val height = sampling.rasterHeight(image.height)
-            val cfData = rgba.toCFData() ?: return@getOrPut null
-            val provider = CGDataProviderCreateWithCFData(cfData)
-            CFRelease(cfData)   // the provider holds its own reference
-            provider?.let { CgBitmap(it, width, height, rgba.size.toLong()) }
+            val first = runCatching { straightRgba(rgba, width, height).toCGImage(interpolate = sampling.smooth) }.getOrNull()
+                ?: return@getOrPut null
+            CgBitmap(first, sampling.smooth, rgba.size.toLong())
         } ?: return null
         // An image too large to keep, or one a concurrent miss built, is not the cache's: release it after this draw.
         if (!cgImages.holds(bitmap)) uncached += bitmap
@@ -790,26 +798,23 @@ public class CoreGraphicsCanvas(ctx: CGContextRef) : KiteCanvas {
     }
 
     /**
-     * The pixels of one image as a CGDataProvider of straight RGBA, and the CGImage over them for
-     * each interpolation flag a draw asked for. [release] lets go of all of them.
+     * The CGImage of one image's straight RGBA pixels for each interpolation flag a draw asked for.
+     * [release] lets go of all of them.
      */
-    private class CgBitmap(
-        private val provider: platform.CoreGraphics.CGDataProviderRef,
-        private val width: Int, private val height: Int, val bytes: Long,
-    ) {
-        private var smooth: platform.CoreGraphics.CGImageRef? = null
-        private var sharp: platform.CoreGraphics.CGImageRef? = null
+    private class CgBitmap(first: platform.CoreGraphics.CGImageRef, firstSmooth: Boolean, val bytes: Long) {
+        private var smooth: platform.CoreGraphics.CGImageRef? = if (firstSmooth) first else null
+        private var sharp: platform.CoreGraphics.CGImageRef? = if (firstSmooth) null else first
 
         fun image(interpolate: Boolean): platform.CoreGraphics.CGImageRef? {
             (if (interpolate) smooth else sharp)?.let { return it }
-            val cs = CGColorSpaceCreateDeviceRGB()
+            // A twin over the same data provider, as a second toCGImage would copy the pixels again.
+            val source = smooth ?: sharp ?: return null
             val img = CGImageCreate(
-                width.toULong(), height.toULong(),
-                8u, 32u, (width * 4).toULong(), cs,
-                CGImageAlphaInfo.kCGImageAlphaLast.value,
-                provider, null, interpolate, CGColorRenderingIntent.kCGRenderingIntentDefault,
+                CGImageGetWidth(source), CGImageGetHeight(source),
+                CGImageGetBitsPerComponent(source), CGImageGetBitsPerPixel(source), CGImageGetBytesPerRow(source),
+                CGImageGetColorSpace(source), CGImageGetBitmapInfo(source),
+                CGImageGetDataProvider(source), null, interpolate, CGColorRenderingIntent.kCGRenderingIntentDefault,
             )
-            CGColorSpaceRelease(cs)
             if (interpolate) smooth = img else sharp = img
             return img
         }
@@ -819,7 +824,6 @@ public class CoreGraphicsCanvas(ctx: CGContextRef) : KiteCanvas {
             sharp?.let { CGImageRelease(it) }
             smooth = null
             sharp = null
-            CGDataProviderRelease(provider)
         }
     }
 
@@ -1102,15 +1106,7 @@ public class CoreGraphicsCanvas(ctx: CGContextRef) : KiteCanvas {
 
         override fun draw(raster: KiteRaster, alpha: Double, blendMode: KiteBlendMode) {
             require(raster.width == width && raster.height == height) { "the raster has another size" }
-            val rgba = ByteArray(width * height * 4)
-            for (i in raster.pixels.indices) {
-                val p = raster.pixels[i]
-                rgba[4 * i] = (p ushr 16).toByte()
-                rgba[4 * i + 1] = (p ushr 8).toByte()
-                rgba[4 * i + 2] = p.toByte()
-                rgba[4 * i + 3] = (p ushr 24).toByte()
-            }
-            val image = straightImage(rgba, width, height) ?: return
+            val image = runCatching { raster.asPixelBuffer().toCGImage() }.getOrNull() ?: return
             try {
                 CGContextSaveGState(host)
                 try {
@@ -1169,24 +1165,6 @@ public class CoreGraphicsCanvas(ctx: CGContextRef) : KiteCanvas {
                 (a shl 24) or (straight(0) shl 16) or (straight(1) shl 8) or straight(2)
             })
         }
-    }
-
-    /** A CGImage of straight RGBA pixels, [width] by [height], first row on top. */
-    private fun straightImage(rgba: ByteArray, width: Int, height: Int): CGImageRef? {
-        val cfData = rgba.toCFData() ?: return null
-        val provider = CGDataProviderCreateWithCFData(cfData)
-        CFRelease(cfData)   // the provider holds its own reference
-        if (provider == null) return null
-        val cs = CGColorSpaceCreateDeviceRGB()
-        val img = CGImageCreate(
-            width.toULong(), height.toULong(),
-            8u, 32u, (width * 4).toULong(), cs,
-            CGImageAlphaInfo.kCGImageAlphaLast.value,
-            provider, null, false, CGColorRenderingIntent.kCGRenderingIntentDefault,
-        )
-        CGColorSpaceRelease(cs)
-        CGDataProviderRelease(provider)
-        return img
     }
 
     override fun applySoftMask(

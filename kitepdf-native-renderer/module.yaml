@@ -24,10 +24,14 @@ apply:
 
 dependencies:
   - //kitepdf-pdf
+  # Raw pixels to BufferedImage, Bitmap and CGImage.
+  - $libs.kitecanvas.pixels
 
 # src@js gets kotlinx.browser and org.w3c.dom from this library. The Kotlin Gradle plugin added it to every JS target.
 dependencies@js:
   - $libs.kotlin.dom.api.compat
+  # Raw pixels to ImageData.
+  - $libs.kitecanvas.pixels.browser
 
 test-dependencies@jvm:
   - //kitepdf-epub

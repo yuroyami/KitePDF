@@ -1,5 +1,7 @@
 package io.github.yuroyami.kitepdf.nativerenderer
 
+import io.github.yuroyami.kitecanvas.pixels.asBufferedImage
+import io.github.yuroyami.kitecanvas.pixels.toBufferedImage
 import io.github.yuroyami.kitepdf.core.KiteRectangle
 import io.github.yuroyami.kitepdf.core.render.KiteBlendMode
 import io.github.yuroyami.kitepdf.core.render.KiteMatrix
@@ -113,13 +115,24 @@ class AwtCanvasStateTest {
     }
 
     @Test
-    fun a_packed_image_wraps_its_pixels_as_an_int_argb_image() {
+    fun a_raster_wraps_its_pixels_as_an_int_argb_image() {
         // setRGB copied every pixel through the colour model (#870).
         val argb = intArrayOf(0xFFFF0000.toInt(), 0x8000FF00.toInt(), 0x000000FF, -1)
-        val image = packedArgbImage(argb, 2, 2)
+        val image = io.github.yuroyami.kitepdf.core.render.KiteRaster(2, 2, argb).asPixelBuffer().asBufferedImage()
         assertEquals(BufferedImage.TYPE_INT_ARGB, image.type, "Java2D draws it through its own ARGB loops")
         assertEquals(listOf(0xFFFF0000.toInt(), 0x8000FF00.toInt(), 0x000000FF, -1), listOf(image.getRGB(0, 0), image.getRGB(1, 0), image.getRGB(0, 1), image.getRGB(1, 1)))
         assertSame(argb, (image.raster.dataBuffer as java.awt.image.DataBufferInt).data, "no copy")
+    }
+
+    @Test
+    fun straight_rgba_bytes_become_an_int_argb_image_with_the_same_pixels() {
+        val rgba = byteArrayOf(
+            0xFF.toByte(), 0, 0, 0xFF.toByte(), // opaque red
+            0, 0, 0xFF.toByte(), 0x80.toByte(), // half-alpha blue
+        )
+        val image = straightRgba(rgba, 2, 1).toBufferedImage()
+        assertEquals(BufferedImage.TYPE_INT_ARGB, image.type, "straight alpha, so the image mask and soft mask alpha stays")
+        assertEquals(listOf(0xFFFF0000.toInt(), 0x800000FF.toInt()), listOf(image.getRGB(0, 0), image.getRGB(1, 0)))
     }
 
     @Test

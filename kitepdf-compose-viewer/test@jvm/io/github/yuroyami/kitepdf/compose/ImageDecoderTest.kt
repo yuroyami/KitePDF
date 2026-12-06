@@ -24,17 +24,25 @@ class ImageDecoderTest {
     }
 
     /**
-     * The pixels land in the bitmap as they came, straight RGBA, with no second bitmap drawn
-     * from a first. A raster image drawn into a new bitmap copied every image twice (#393).
+     * The pixels land in one immutable bitmap, premultiplied once, with no second bitmap drawn from a first (#393).
+     * Premultiplied storage can move a half-transparent channel by one step.
      */
     @Test
     fun decodeRaw_keeps_the_pixels_it_was_given() {
         val rgba = byteArrayOf(10, 20, 30, 128.toByte(), 40, 50, 60, 255.toByte())
-        val bitmap = ImageDecoder.decodeRaw(rgba, 2, 1)?.asSkiaBitmap() ?: error("decodeRaw returned null")
-        assertEquals(org.jetbrains.skia.ColorType.RGBA_8888, bitmap.imageInfo.colorType)
-        assertEquals(org.jetbrains.skia.ColorAlphaType.UNPREMUL, bitmap.imageInfo.colorAlphaType)
+        val image = ImageDecoder.decodeRaw(rgba, 2, 1) ?: error("decodeRaw returned null")
+        val bitmap = image.asSkiaBitmap()
+        assertEquals(org.jetbrains.skia.ColorAlphaType.PREMUL, bitmap.imageInfo.colorAlphaType)
         assertTrue(bitmap.isImmutable, "the bitmap cannot change under a cache that keeps it")
-        assertEquals(rgba.toList(), bitmap.readPixels()?.toList(), "the pixels, byte for byte")
+        val px = image.toPixelMap()
+        for (x in 0..1) {
+            val c = px[x, 0]
+            val got = listOf(c.red, c.green, c.blue, c.alpha).map { (it * 255f + 0.5f).toInt() }
+            val expected = (0..3).map { rgba[x * 4 + it].toInt() and 0xFF }
+            // The opaque pixel comes back exactly, the half-transparent one within one step.
+            val slack = if (x == 1) 0 else 1
+            for (i in 0..3) assertTrue(kotlin.math.abs(got[i] - expected[i]) <= slack, "pixel $x: $got, expected $expected")
+        }
     }
 
     @Test

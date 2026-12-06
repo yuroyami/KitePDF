@@ -30,6 +30,8 @@ dependencies:
   - $compose.runtime: exported
   - $compose.foundation: exported
   - $compose.ui: exported
+  # Raw pixels to ImageBitmap on every platform.
+  - $libs.kitecanvas.pixels.compose
 
 # The Skiko native runtimes rasterize an ImageBitmap headlessly. A module file has no host
 # condition, so all six are listed. Skiko loads the one that matches the host.

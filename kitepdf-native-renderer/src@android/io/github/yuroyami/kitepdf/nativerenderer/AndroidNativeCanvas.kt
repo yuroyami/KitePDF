@@ -20,6 +20,9 @@ import io.github.yuroyami.kitepdf.core.font.TextGlyph
 import io.github.yuroyami.kitepdf.core.render.KiteBlendMode
 import io.github.yuroyami.kitepdf.core.render.KiteBitmapCache
 import io.github.yuroyami.kitepdf.core.render.KiteImageData
+import io.github.yuroyami.kitecanvas.pixels.AlphaKind
+import io.github.yuroyami.kitecanvas.pixels.PixelBuffer
+import io.github.yuroyami.kitecanvas.pixels.toAndroidBitmap
 import io.github.yuroyami.kitepdf.core.render.KiteImageSampling
 import io.github.yuroyami.kitepdf.core.render.KiteMaskTransfer
 import io.github.yuroyami.kitepdf.core.render.gridFitImage
@@ -466,7 +469,7 @@ public class AndroidNativeCanvas(canvas: AndroidCanvas) : KiteCanvas {
                 pixels[row * width + col] = argbAt(colors, positions, s)
             }
         }
-        val image = android.graphics.Bitmap.createBitmap(pixels, width, height, android.graphics.Bitmap.Config.ARGB_8888)
+        val image = PixelBuffer.ofInts(pixels, width, height, AlphaKind.Straight).toAndroidBitmap()
         val paint = Paint().apply {
             isFilterBitmap = true
             applyPaintBlend(blendMode)
@@ -578,9 +581,9 @@ public class AndroidNativeCanvas(canvas: AndroidCanvas) : KiteCanvas {
         null
     }
 
-    /** Straight RGBA as a bitmap. createBitmap premultiplies on the way in, which is what Canvas wants. */
+    /** Straight RGBA as a premultiplied bitmap, which is what Canvas wants. */
     private fun rgbaBitmap(rgba: ByteArray, width: Int, height: Int): android.graphics.Bitmap =
-        android.graphics.Bitmap.createBitmap(RgbaPixels.toArgbInts(rgba), width, height, android.graphics.Bitmap.Config.ARGB_8888)
+        straightRgba(rgba, width, height).toAndroidBitmap()
 
     private fun drawPlaceholder(ctm: KiteMatrix) {
         canvas.save()
@@ -1035,12 +1038,10 @@ public class AndroidNativeCanvas(canvas: AndroidCanvas) : KiteCanvas {
         }
 
         override fun render(initial: KiteRaster?, content: () -> Unit): KiteRaster {
-            val bitmap = android.graphics.Bitmap.createBitmap(width, height, android.graphics.Bitmap.Config.ARGB_8888)
+            if (initial != null) require(initial.width == width && initial.height == height) { "the initial raster has another size" }
+            val bitmap = initial?.asPixelBuffer()?.toAndroidBitmap()
+                ?: android.graphics.Bitmap.createBitmap(width, height, android.graphics.Bitmap.Config.ARGB_8888)
             try {
-                if (initial != null) {
-                    require(initial.width == width && initial.height == height) { "the initial raster has another size" }
-                    bitmap.setPixels(initial.pixels, 0, width, 0, 0, width, height)
-                }
                 val offscreen = AndroidCanvas(bitmap)
                 offscreen.scale(scale.toFloat(), scale.toFloat())
                 offscreen.translate(-x.toFloat(), -y.toFloat())
@@ -1077,8 +1078,8 @@ public class AndroidNativeCanvas(canvas: AndroidCanvas) : KiteCanvas {
 
         override fun draw(raster: KiteRaster, alpha: Double, blendMode: KiteBlendMode) {
             require(raster.width == width && raster.height == height) { "the raster has another size" }
-            // createBitmap premultiplies the straight pixels on the way in, as Canvas wants.
-            val bitmap = android.graphics.Bitmap.createBitmap(raster.pixels, width, height, android.graphics.Bitmap.Config.ARGB_8888)
+            // The hand-off premultiplies the straight pixels on the way in, as Canvas wants.
+            val bitmap = raster.asPixelBuffer().toAndroidBitmap()
             try {
                 val paint = Paint().apply {
                     this.alpha = (alpha.coerceIn(0.0, 1.0) * 255).toInt()
@@ -1126,7 +1127,7 @@ public class AndroidNativeCanvas(canvas: AndroidCanvas) : KiteCanvas {
             val argb = IntArray(w * h)
             group.getPixels(argb, 0, w, 0, 0, w, h)
             transfer.toMaskAlpha(argb, kind)
-            group.setPixels(argb, 0, w, 0, 0, w, h)
+            PixelBuffer.ofInts(argb, w, h, AlphaKind.Straight).toAndroidBitmap(reuse = group)
             canvas.save()
             if (bounds != null) canvas.clipRect(bounds)
             canvas.scale(1f / scale, 1f / scale)

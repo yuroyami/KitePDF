@@ -814,11 +814,9 @@ public class SkiaCanvas(canvas: SkCanvas) : KiteCanvas {
             image.toSampledRgbaBytes(sampling)?.let { pixels ->
                 val w = sampling.rasterWidth(image.width)
                 val h = sampling.rasterHeight(image.height)
-                // toRgbaBytes() emits straight (non-premultiplied) R,G,B,A
-                // per pixel, matching RGBA_8888. UNPREMUL honours the alpha
-                // channel (SMask alpha, ImageMask stencil transparency);
-                // OPAQUE would discard it, rendering masks as solid black.
-                Image.makeRaster(ImageInfo(w, h, ColorType.RGBA_8888, ColorAlphaType.UNPREMUL), pixels, w * 4)
+                // toRgbaBytes() emits straight R,G,B,A per pixel. Straight alpha keeps the SMask alpha and
+                // the ImageMask stencil; an opaque image would draw masks as solid black.
+                straightRgbaImage(pixels, w, h)
             }
         }
     } catch (t: Throwable) {
@@ -1069,8 +1067,7 @@ public class SkiaCanvas(canvas: SkCanvas) : KiteCanvas {
         try {
             if (!bitmap.allocPixels(info) || !canvas.readPixels(bitmap, left, top)) return null
             // A copy of the pixels, which outlives the bitmap.
-            val bytes = bitmap.readPixels(info, info.width * 4, 0, 0) ?: return null
-            return Backdrop(Image.makeRaster(info, bytes, info.width * 4), left, top)
+            return Backdrop(imageCopyOf(bitmap) ?: return null, left, top)
         } finally {
             bitmap.close()
         }
@@ -1289,7 +1286,7 @@ public class SkiaCanvas(canvas: SkCanvas) : KiteCanvas {
             val bitmap = org.jetbrains.skia.Bitmap()
             try {
                 if (!bitmap.allocPixels(info) || !target.readPixels(bitmap, x, y)) return null
-                return bitmap.readPixels(info, width * 4, 0, 0)?.let { KiteRaster(width, height, argbOf(it)) }
+                return straightArgbOf(bitmap)?.let { KiteRaster(width, height, it) }
             } finally {
                 bitmap.close()
             }
@@ -1301,7 +1298,7 @@ public class SkiaCanvas(canvas: SkCanvas) : KiteCanvas {
                 val offscreen = surface.canvas
                 if (initial != null) {
                     require(initial.width == width && initial.height == height) { "the initial raster has another size" }
-                    val start = Image.makeRaster(info, bgraOf(initial.pixels), width * 4)
+                    val start = rasterImage(initial)
                     try {
                         Paint().closing { offscreen.drawImage(start, 0f, 0f, it.apply { blendMode = SkiaBlendMode.SRC }) }
                     } finally {
@@ -1341,7 +1338,7 @@ public class SkiaCanvas(canvas: SkCanvas) : KiteCanvas {
                 try {
                     bitmap.allocPixels(info)
                     surface.readPixels(bitmap, 0, 0)
-                    return KiteRaster(width, height, bitmap.readPixels(info, width * 4, 0, 0)?.let(::argbOf) ?: IntArray(width * height))
+                    return KiteRaster(width, height, straightArgbOf(bitmap) ?: IntArray(width * height))
                 } finally {
                     bitmap.close()
                 }
@@ -1352,7 +1349,7 @@ public class SkiaCanvas(canvas: SkCanvas) : KiteCanvas {
 
         override fun draw(raster: KiteRaster, alpha: Double, blendMode: KiteBlendMode) {
             require(raster.width == width && raster.height == height) { "the raster has another size" }
-            val image = Image.makeRaster(info, bgraOf(raster.pixels), width * 4)
+            val image = rasterImage(raster)
             val paint = Paint().apply {
                 this.alpha = (alpha.coerceIn(0.0, 1.0) * 255).toInt()
                 this.blendMode = blendMode.toSkia()
@@ -1369,25 +1366,6 @@ public class SkiaCanvas(canvas: SkCanvas) : KiteCanvas {
                 paint.close()
             }
         }
-    }
-
-    /** Straight 0xAARRGGBB pixels as the bytes of BGRA_8888. */
-    private fun bgraOf(argb: IntArray): ByteArray {
-        val out = ByteArray(argb.size * 4)
-        for (i in argb.indices) {
-            val p = argb[i]
-            out[4 * i] = p.toByte()
-            out[4 * i + 1] = (p ushr 8).toByte()
-            out[4 * i + 2] = (p ushr 16).toByte()
-            out[4 * i + 3] = (p ushr 24).toByte()
-        }
-        return out
-    }
-
-    /** The bytes of BGRA_8888 as straight 0xAARRGGBB pixels. */
-    private fun argbOf(bgra: ByteArray): IntArray = IntArray(bgra.size / 4) { i ->
-        (bgra[4 * i].toInt() and 0xFF) or ((bgra[4 * i + 1].toInt() and 0xFF) shl 8) or
-            ((bgra[4 * i + 2].toInt() and 0xFF) shl 16) or ((bgra[4 * i + 3].toInt() and 0xFF) shl 24)
     }
 
     private companion object {

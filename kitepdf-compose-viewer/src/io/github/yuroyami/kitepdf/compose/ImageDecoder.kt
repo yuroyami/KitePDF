@@ -1,6 +1,10 @@
 package io.github.yuroyami.kitepdf.compose
 
 import androidx.compose.ui.graphics.ImageBitmap
+import io.github.yuroyami.kitecanvas.pixels.AlphaKind
+import io.github.yuroyami.kitecanvas.pixels.PixelBuffer
+import io.github.yuroyami.kitecanvas.pixels.PixelLayout
+import io.github.yuroyami.kitecanvas.pixels.compose.toImageBitmap
 
 /**
  * Bitmaps for the Compose canvas. [decodeRaw] wraps pixels that KitePDF's core decoded with
@@ -9,11 +13,10 @@ import androidx.compose.ui.graphics.ImageBitmap
  * [decode] for page images: an image that the shared decoders refuse draws as a placeholder on
  * every canvas (#184).
  *
- * The actual implementations live in :kitepdf-compose-viewer's platform source sets.
  * If a platform can't decode the bytes (corrupt file, unsupported format), [decode] returns null.
  */
-public expect object ImageDecoder {
-    public fun decode(bytes: ByteArray): ImageBitmap?
+public object ImageDecoder {
+    public fun decode(bytes: ByteArray): ImageBitmap? = decodeEncoded(bytes)
 
     /**
      * Build a bitmap from already-decoded RGBA8888 pixels (R,G,B,A per pixel,
@@ -25,10 +28,21 @@ public expect object ImageDecoder {
      * positive or [rgba] holds fewer than `width * height * 4` bytes: Skia would read past a short
      * array (#892).
      */
-    public fun decodeRaw(rgba: ByteArray, width: Int, height: Int): ImageBitmap?
+    public fun decodeRaw(rgba: ByteArray, width: Int, height: Int): ImageBitmap? = if (!rawPixelsFit(rgba, width, height)) null else try {
+        // Straight alpha, from the image's /SMask: an opaque bitmap drew transparent logo backgrounds as a grey box.
+        PixelBuffer.ofBytes(rgba, width, height, PixelLayout.RgbaBytes, AlphaKind.Straight).toImageBitmap()
+    } catch (t: Throwable) {
+        null
+    }
 }
+
+/** An encoded image file as a bitmap through the host platform's decoder, or null when it cannot read it. */
+internal expect fun decodeEncoded(bytes: ByteArray): ImageBitmap?
 
 /** True when [rgba] holds the `width * height * 4` bytes of a bitmap with positive sides (#892). */
 internal fun rawPixelsFit(rgba: ByteArray, width: Int, height: Int): Boolean =
     width > 0 && height > 0 && rgba.size.toLong() >= width.toLong() * height * 4
 
+/** This raster's pixels as a straight ARGB buffer over the same array. Does not copy. */
+internal fun io.github.yuroyami.kitepdf.core.render.KiteRaster.asPixelBuffer(): PixelBuffer =
+    PixelBuffer.ofInts(pixels, width, height, AlphaKind.Straight)
