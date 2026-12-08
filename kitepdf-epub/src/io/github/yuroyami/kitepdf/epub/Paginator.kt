@@ -152,7 +152,7 @@ internal object Paginator {
         }
 
         for (u in units) {
-            val forcedBefore = forceNext || u.breakBefore
+            val forcedBefore = forceNext || u.breakBefore || u.line?.readerPageStart == true
             forceNext = false
             when {
                 cur.isEmpty() -> {
@@ -166,7 +166,10 @@ internal object Paginator {
                 }
                 forcedBefore -> { page(u.top, emptyList()); cur.add(u) }
                 u.bottom > curStart + pageContentHeight -> {
-                    val pull = pullback(u, cur, pageContentHeight)
+                    val readerStart = cur.indexOfLast { it.line?.readerPageStart == true }
+                    val pull = pullback(u, cur, pageContentHeight).let {
+                        if (readerStart >= 0) minOf(it, cur.size - readerStart - 1) else it
+                    }
                     val moved = ArrayList<Unit_>()
                     repeat(pull) { moved.add(0, cur.removeAt(cur.lastIndex)) }
                     page(moved.firstOrNull()?.top ?: u.top, moved)

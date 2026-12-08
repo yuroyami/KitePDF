@@ -601,7 +601,7 @@ internal class BoxLayout(
     private fun layoutTextBlock(box: TextBlockBox, contentLeft: Double, contentW: Double, topY: Double) {
         textBlockLayouts++
         box.x = contentLeft; box.y = topY; box.borderBoxWidth = contentW
-        val lines = layoutInline(box.runs, contentW, contentLeft, topY, box.style, box.marker, box.markerColor)
+        val lines = layoutInline(box.runs, contentW, contentLeft, topY, box.style, box.marker, box.markerColor, box.pageStartOffset)
         lines.forEachIndexed { i, ln -> ln.owner = box; ln.ownerIndex = i }
         box.lines = lines
         box.borderBoxHeight = lines.sumOf { it.height }
@@ -1923,6 +1923,7 @@ internal class BoxLayout(
     private fun layoutInline(
         runs: List<InlineRun>, contentW: Double, contentLeft: Double, topY: Double,
         style: ComputedStyle, marker: String?, markerColor: RgbColor,
+        pageStartOffset: Int? = null,
     ): List<PositionedLine> {
         val preserve = style.whiteSpace != WhiteSpaceMode.NORMAL && style.whiteSpace != WhiteSpaceMode.NOWRAP
         // A percentage indent is of the block's width, which is the width of its lines here (CSS 2.1, 16.1; #838).
@@ -1949,15 +1950,25 @@ internal class BoxLayout(
             (contentW - l - r).coerceAtLeast(1.0)
         }
         val ends = ArrayList<KiteLineEnd>()
+        val readerStarts = HashSet<Int>()
         val cellLines = wrap(
-            tokenize(runs, style.hyphensAuto, contentW, bidiLevels(runs, baseLevel), inlineImageRoom(style)), contentW, preserve, availAt,
+            tokenize(runs, style.hyphensAuto, contentW, bidiLevels(runs, baseLevel), inlineImageRoom(style), pageStartOffset), contentW, preserve, availAt,
             // Negative (hanging) indents keep today's behaviour: only a
             // positive indent eats into the first line's budget.
             firstLineIndent = textIndent.coerceAtLeast(0.0),
             ends = ends,
+            readerStarts = readerStarts,
         )
         val lengths = sourceLengths(cellLines, runs)
         val starts = sourceStarts(cellLines, runs.sumOf { codePointCount(it.text) })
+        // A cursor on collapsed space still belongs to the new page, even
+        // though its first painted cell follows that space in the source.
+        if (pageStartOffset != null) for (i in readerStarts) if (i in starts.indices) {
+            val delta = starts[i] - pageStartOffset
+            starts[i] = pageStartOffset
+            lengths[i] += delta
+            if (i > 0) lengths[i - 1] -= delta
+        }
         val visualLines = bidiLines(cellLines, baseLevel) // logical → visual order (UAX #9)
         val out = ArrayList<PositionedLine>(cellLines.size)
         var y = topY
@@ -2074,7 +2085,9 @@ internal class BoxLayout(
                 val m = boxes.getValue(b)
                 shiftSubtree(b, x + m.marginLeft - b.x, y + ascent - m.raise - m.above - b.y)
             }
-            out.add(PositionedLine(placed, y, lineHeight, ascent, images, lengths[i], ends[i], maths, starts[i], blocks.map { it.second }))
+            out.add(PositionedLine(placed, y, lineHeight, ascent, images, lengths[i], ends[i], maths, starts[i], blocks.map { it.second }).also {
+                it.readerPageStart = i in readerStarts
+            })
             y += lineHeight
         }
         if (out.isEmpty()) {
@@ -2370,6 +2383,8 @@ internal class BoxLayout(
             val width: Double get() = cell.width
         }
         object Break : Token()
+        /** A reader's page cursor, not a character or an authored hard line break. */
+        object PageStart : Token()
     }
 
     /**
@@ -2415,6 +2430,7 @@ internal class BoxLayout(
         contentW: Double = Double.MAX_VALUE,
         levels: List<IntArray>? = null,
         imageRoom: Double = Double.MAX_VALUE,
+        pageStartOffset: Int? = null,
     ): List<Token> {
         val tokens = ArrayList<Token>()
         var word = ArrayList<Cell>()
@@ -2694,6 +2710,9 @@ internal class BoxLayout(
             }
             var at = 0
             while (at < run.text.length) {
+                // Source offsets count code points, not UTF-16 code units. This
+                // boundary shapes each side independently without a sentinel.
+                if (srcAt == pageStartOffset) { endWord(); tokens.add(Token.PageStart) }
                 val cp = codePointAt(run.text, at)
                 val level = levelsOfRun?.get(at) ?: 0
                 val src = srcAt++
@@ -2793,7 +2812,7 @@ internal class BoxLayout(
             val cells = when (t) {
                 is Token.Word -> t.cells
                 is Token.Space -> listOf(t.cell)
-                Token.Break -> emptyList()
+                Token.Break, Token.PageStart -> emptyList()
             }
             for (c in cells) {
                 val b = c.box ?: continue
@@ -3057,6 +3076,7 @@ internal class BoxLayout(
         firstLineIndent: Double = 0.0,
         /** Receives how each line ends, one entry per line, for copied text (#438). */
         ends: MutableList<KiteLineEnd>? = null,
+        readerStarts: MutableSet<Int>? = null,
     ): List<List<Cell>> {
         val lines = ArrayList<List<Cell>>()
         var line = ArrayList<Cell>()
@@ -3076,6 +3096,12 @@ internal class BoxLayout(
         }
         for (tok in tokens) when (tok) {
             is Token.Break -> commit(KiteLineEnd.HARD)
+            is Token.PageStart -> {
+                if (line.isNotEmpty()) {
+                    commit(if (pendingSpaces.isNotEmpty() || isGap(line.last().cp)) KiteLineEnd.SPACE else KiteLineEnd.NONE)
+                }
+                readerStarts?.add(lines.size)
+            }
             is Token.Space -> when {
                 preserve -> {
                     if (tok.tab > 0.0) {

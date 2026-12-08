@@ -102,6 +102,8 @@ internal class TextBlockBox(
     val markerColor: RgbColor = RgbColor(0.0, 0.0, 0.0),
 ) : LayoutBox() {
     var lines: List<PositionedLine> = emptyList()
+    /** Reader-origin source offset at which a fresh page begins, without changing the text. */
+    var pageStartOffset: Int? = null
 }
 
 /** A block-level image, scaled to fit its content width. */
@@ -276,4 +278,6 @@ internal class PositionedLine(
 
     /** When this line paints, from [Paginator] (#172). */
     var paintRank: Int = 0
+    /** Reader-origin page boundary, stronger than a paragraph's orphan/widow preference. */
+    var readerPageStart: Boolean = false
 }
