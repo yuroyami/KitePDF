@@ -29,7 +29,7 @@ KiteFileSource(File("/scans/archive.pdf")).use { source ->
 }
 ```
 
-`KiteFileSource` is in `kitepdf-core` on the JVM and Android. On another platform, implement `KiteByteSource` over your own file handle: `size` and a `read` at an offset.
+`KiteFileSource` is in `kitepdf-core` on the JVM, Android and Apple platforms. On the JVM and Android it takes a `File`. On iOS, macOS, tvOS and watchOS it takes a path, such as `url.path` of a file URL in Swift. On another platform, implement `KiteByteSource` over your own file handle: `size` and a `read` at an offset.
 
 A file whose cross-reference table is damaged is rebuilt from a scan of the whole source, a page at a time. Saving or signing the document reads the whole source again, because an incremental update copies the original bytes.
 

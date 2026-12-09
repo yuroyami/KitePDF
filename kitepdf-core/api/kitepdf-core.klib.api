@@ -1,5 +1,6 @@
 // Klib ABI Dump
 // Targets: [androidNativeArm32, androidNativeArm64, androidNativeX64, androidNativeX86, iosArm64, iosSimulatorArm64, iosX64, js, linuxArm64, linuxX64, macosArm64, mingwX64, tvosArm64, tvosSimulatorArm64, wasmJs, wasmWasi, watchosArm64, watchosDeviceArm64, watchosSimulatorArm64]
+// Alias: apple => [iosArm64, iosSimulatorArm64, iosX64, macosArm64, tvosArm64, tvosSimulatorArm64, watchosArm64, watchosDeviceArm64, watchosSimulatorArm64]
 // Rendering settings:
 // - Signature version: 2
 // - Show manifest properties: true
@@ -3481,3 +3482,14 @@ final fun io.github.yuroyami.kitepdf.core/kiteWarn(io.github.yuroyami.kitepdf.co
 final fun io.github.yuroyami.kitepdf.core/kiteWarn(kotlin/Function0<kotlin/String>) // io.github.yuroyami.kitepdf.core/kiteWarn|kiteWarn(kotlin.Function0<kotlin.String>){}[0]
 final fun io.github.yuroyami.kitepdf.core/runCancellableDecodes(io.github.yuroyami.kitepdf.core/KiteCancellation?, kotlin/Function0<kotlin/Unit>): kotlin/Boolean // io.github.yuroyami.kitepdf.core/runCancellableDecodes|runCancellableDecodes(io.github.yuroyami.kitepdf.core.KiteCancellation?;kotlin.Function0<kotlin.Unit>){}[0]
 final inline fun <#A: kotlin/Any?> (io.github.yuroyami.kitepdf.core/KiteLock).io.github.yuroyami.kitepdf.core/withLock(kotlin/Function0<#A>): #A // io.github.yuroyami.kitepdf.core/withLock|withLock@io.github.yuroyami.kitepdf.core.KiteLock(kotlin.Function0<0:0>){0§<kotlin.Any?>}[0]
+
+// Targets: [apple]
+final class io.github.yuroyami.kitepdf.core/KiteFileSource : io.github.yuroyami.kitepdf.core/KiteByteSource, kotlin/AutoCloseable { // io.github.yuroyami.kitepdf.core/KiteFileSource|null[0]
+    constructor <init>(kotlin/String) // io.github.yuroyami.kitepdf.core/KiteFileSource.<init>|<init>(kotlin.String){}[0]
+
+    final val size // io.github.yuroyami.kitepdf.core/KiteFileSource.size|{}size[0]
+        final fun <get-size>(): kotlin/Long // io.github.yuroyami.kitepdf.core/KiteFileSource.size.<get-size>|<get-size>(){}[0]
+
+    final fun close() // io.github.yuroyami.kitepdf.core/KiteFileSource.close|close(){}[0]
+    final fun read(kotlin/Long, kotlin/ByteArray, kotlin/Int, kotlin/Int): kotlin/Int // io.github.yuroyami.kitepdf.core/KiteFileSource.read|read(kotlin.Long;kotlin.ByteArray;kotlin.Int;kotlin.Int){}[0]
+}
