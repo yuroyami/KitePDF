@@ -1963,11 +1963,12 @@ internal class BoxLayout(
         val starts = sourceStarts(cellLines, runs.sumOf { codePointCount(it.text) })
         // A cursor on collapsed space still belongs to the new page, even
         // though its first painted cell follows that space in the source.
-        if (pageStartOffset != null) for (i in readerStarts) if (i in starts.indices) {
+        // The first line owns the block's leading invisible characters.
+        if (pageStartOffset != null) for (i in readerStarts) if (i in starts.indices && i > 0) {
             val delta = starts[i] - pageStartOffset
             starts[i] = pageStartOffset
             lengths[i] += delta
-            if (i > 0) lengths[i - 1] -= delta
+            lengths[i - 1] -= delta
         }
         val visualLines = bidiLines(cellLines, baseLevel) // logical → visual order (UAX #9)
         val out = ArrayList<PositionedLine>(cellLines.size)
@@ -2048,7 +2049,8 @@ internal class BoxLayout(
             val (lineWidth, interiorSpaces) = measure(cells)
             val firstIndent = if (i == 0) textIndent else 0.0
             val slack = (lineAvail - lineWidth - firstIndent).coerceAtLeast(0.0)
-            val lastOfRun = i == cellLines.lastIndex || ends.getOrNull(i) == KiteLineEnd.HARD
+            val lastOfRun = i == cellLines.lastIndex || ends.getOrNull(i) == KiteLineEnd.HARD ||
+                i + 1 in readerStarts
             val lineAlign = if (lastOfRun) lastAlign else align
             val justify = lineAlign == TextAlign.JUSTIFY && interiorSpaces > 0
             val extraPerSpace = if (justify) slack / interiorSpaces else 0.0

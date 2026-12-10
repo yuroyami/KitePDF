@@ -152,4 +152,72 @@ class PageStartTest {
             assertEquals(allText(normal), allText(fragment))
         } finally { normal.close(); fragment.close(); anchoredScroll.close(); scrolled.close() }
     }
+
+    @Test fun the_line_before_a_reader_boundary_is_not_justified() {
+        val before = "Two words "
+        val markup = "<p style=\"margin:0;text-align:justify\">$before$target$suffix</p>"
+        val mark = KiteBookmark.Flow(0, codePointCount(before))
+        val doc = EpubDocument.open(EpubFixtures.epub(markup), settings.copy(pageStart = mark))
+        val reference = EpubDocument.open(EpubFixtures.epub("<p style=\"margin:0;text-align:justify\">Two words</p>"), settings)
+        fun paintedEnd(line: PositionedLine) = line.runs.filter { !it.isAnnotation }.maxOf { run ->
+            run.x + run.glyphs.sumOf { it.advanceWidth } * run.fontSize / run.unitsPerEm
+        }
+        try {
+            val location = doc.locate(mark)
+            assertTrue(location.page > 0)
+            val last = doc.render(0, location.page - 1).lines.last()
+            val expected = reference.render(0, 0).lines.single()
+            assertEquals(paintedEnd(expected), paintedEnd(last), 0.01,
+                "A reader boundary must leave the preceding two-word line as ragged as a paragraph ending")
+            assertTrue(paintedEnd(last) < settings.pageWidth - settings.margin - 20.0,
+                "The fixture must leave visible room rather than accidentally fill the line")
+        } finally { reference.close(); doc.close() }
+    }
+
+    @Test fun restoring_a_hyphenated_page_boundary_retains_the_previous_hyphen() {
+        val ownSettings = settings.copy(pageWidth = 120.0, pageHeight = 75.0, margin = 10.0, hyphenate = true)
+        val ownText = "hyphenation representation extraordinary typography ".repeat(30)
+        val base = EpubDocument.open(EpubFixtures.epub("<p style=\"margin:0;hyphens:auto\">$ownText</p>", language = "en"), ownSettings)
+        fun lineText(line: PositionedLine) = line.runs.filter { !it.isAnnotation }.flatMap { it.glyphs }.joinToString("") { it.text }
+        try {
+            val boundary = (1 until base.pageCountIn(0)).firstOrNull { page ->
+                lineText(base.render(0, page - 1).lines.last()).endsWith("-")
+            }
+            assertTrue(boundary != null, "The fixture must create a real automatically hyphenated page boundary")
+            val page = checkNotNull(boundary)
+            val mark = base.bookmarkOf(KiteLocation(0, page))
+            val expectedEnd = lineText(base.render(0, page - 1).lines.last())
+            val expectedStart = lineText(base.render(0, page).lines.first())
+            val restored = base.withSettings(ownSettings.copy(pageStart = mark))
+            try {
+                val at = restored.locate(mark)
+                assertEquals(mark, restored.bookmarkOf(at))
+                assertEquals(expectedEnd, lineText(restored.render(0, at.page - 1).lines.last()),
+                    "Reusing the same settings and bookmark must preserve the synthetic hyphen")
+                assertEquals(expectedStart, lineText(restored.render(0, at.page).lines.first()))
+            } finally { restored.close() }
+        } finally { base.close() }
+    }
+
+    @Test fun invisible_prefixes_do_not_shorten_the_source_or_repair_later_ranges() {
+        for (invisible in listOf("\u200B", "\u00AD")) {
+            val first = invisible + "Visible opening words remain in the source. "
+            val later = "Later range remains exact."
+            val base = EpubDocument.open(EpubFixtures.epub("<p>$first</p><p>$later</p>"), settings)
+            val mark = KiteBookmark.Flow(0, 1)
+            val rangeStart = KiteBookmark.Flow(0, codePointCount(first))
+            val saved = base.textRangeOf(rangeStart, KiteBookmark.Flow(0, rangeStart.charOffset + codePointCount(later)))!!
+            val restored = base.withSettings(settings.copy(pageStart = mark))
+            fun sourceLength(doc: EpubDocument) = (0 until doc.pageCountIn(0)).sumOf { page ->
+                doc.render(0, page).lines.sumOf { it.sourceLength }
+            }
+            try {
+                assertEquals(sourceLength(base), sourceLength(restored), "Invisible prefix must retain its source position")
+                val located = restored.locate(saved)!!
+                assertFalse(located.repaired, "A range after a leading invisible character must retain its exact offsets")
+                assertEquals(saved.text, located.hits.joinToString("") { it.text })
+                assertTrue(firstText(restored, mark).startsWith("Visible"))
+            } finally { restored.close(); base.close() }
+        }
+    }
 }

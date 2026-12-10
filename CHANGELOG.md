@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `EpubSettings.pageStart` optionally starts a page at a source-text cursor after reflow. Earlier
+  content stays on preceding pages, and the default pagination is unchanged (#1030).
+
 - `runCancellableDecodes` in `kitepdf-core`: an image decode inside it stops once its `KiteCancellation`
   reads true. PDF, EPUB, CBZ, SVG and XPS pages render inside it, so a cancelled render stops in the middle of a
   large image instead of after it. A cancelled decode caches nothing and logs nothing, so the next render
