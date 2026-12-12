@@ -24,7 +24,7 @@ This page takes you from an empty project to a document on screen. You add KiteP
     }
     ```
 
-The `kitepdf` artifact holds every format (PDF, EPUB, CBZ, SVG, XPS and OpenXPS) and depends only on `kotlin-stdlib`, the pure-Kotlin ImageKodec decoders, the pure-Kotlin ArchiveKodec codecs and `kotlinx-coroutines-core`. For one format only, you can add `kitepdf-pdf`, `kitepdf-epub`, `kitepdf-cbz`, `kitepdf-svg` or `kitepdf-xps` instead.
+The `kitepdf` artifact holds every format (PDF, EPUB, CBZ, SVG, XPS and OpenXPS) and depends only on `kotlin-stdlib`, the pure-Kotlin ImageKodec decoders, the pure-Kotlin ArchiveKodec codecs and `kotlinx-coroutines-core`. For one format only, you can add `kitepdf-pdf`, `kitepdf-epub`, `kitepdf-cbz`, `kitepdf-svg` or `kitepdf-xps` instead. With `kitepdf-epub` alone, books are not hyphenated until you add `kitepdf-hyphenation` and register the languages you need with `Hyphenator.register` ([Hyphenation](epub.md#hyphenation)).
 
 The other artifacts are optional:
 
@@ -50,7 +50,8 @@ The size of each JVM jar of KitePDF's own code, as the build writes it. A depend
 | --- | --- | --- |
 | `kitepdf-core` | 2.2 MB | geometry, the canvas, fonts, compression, the 14 standard fonts and the predefined CMaps |
 | `kitepdf-pdf` | 1.3 MB | the PDF reader, renderer and writer |
-| `kitepdf-epub` | 3.8 MB | the EPUB layout, and 1.3 MB of hyphenation patterns for more than 60 languages |
+| `kitepdf-epub` | 2.4 MB | the EPUB layout |
+| `kitepdf-hyphenation` | 1.3 MB | the hyphenation patterns for more than 60 languages; an app that runs a shrinker keeps only the sets it registers |
 | `kitepdf-svg` | 0.3 MB | SVG |
 | `kitepdf-xps` | 0.1 MB | XPS and OpenXPS |
 | `kitepdf-cbz` | less than 0.1 MB | CBZ |
@@ -58,7 +59,7 @@ The size of each JVM jar of KitePDF's own code, as the build writes it. A depend
 | `kitepdf-javascript` | 0.3 MB | the script runners, without KiteJS |
 | `kitepdf-media` | 0.2 MB | the media players, without KitePlayer |
 
-An app that opens only PDFs depends on `kitepdf-pdf` and carries no hyphenation patterns. Only the EPUB layout and the text writer of `kitepdf` read them (#687). `kitepdf-compose-viewer` depends on `kitepdf-epub` and `kitepdf-svg` as well, so an app that shows its PDFs in the viewer carries them (#693).
+Only `kitepdf` depends on `kitepdf-hyphenation`, and it registers every set. An app that depends on `kitepdf-epub` without `kitepdf` carries no hyphenation patterns until it adds `kitepdf-hyphenation`, and then keeps only the sets it registers ([Hyphenation](epub.md#hyphenation)). `kitepdf-compose-viewer` depends on `kitepdf-epub` and `kitepdf-svg`, so an app that shows its PDFs in the viewer carries the EPUB engine (#693).
 
 ## 2. Open a document
 

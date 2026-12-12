@@ -1,5 +1,6 @@
 package io.github.yuroyami.kitepdf.epub
 
+import io.github.yuroyami.kitepdf.core.registerBundledHyphenation
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -9,6 +10,10 @@ import kotlin.test.assertTrue
  * font size: no line break inside a paragraph, and a hyphenated word whole (#438).
  */
 class EpubCopyTextTest {
+
+    init {
+        registerBundledHyphenation()
+    }
 
     private val narrow = EpubSettings(pageWidth = 120.0, pageHeight = 2000.0, margin = 10.0, hyphenate = true)
 

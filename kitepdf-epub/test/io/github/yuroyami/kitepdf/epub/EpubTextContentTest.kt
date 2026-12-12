@@ -1,6 +1,7 @@
 package io.github.yuroyami.kitepdf.epub
 
 import io.github.yuroyami.kitepdf.core.KiteLocation
+import io.github.yuroyami.kitepdf.core.registerBundledHyphenation
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -14,6 +15,10 @@ import kotlin.test.assertTrue
  * hyphen-rejoin, yielding display-space quads.
  */
 class EpubTextContentTest {
+
+    init {
+        registerBundledHyphenation()
+    }
 
     private fun open(body: String, pageWidth: Double = 400.0): EpubDocument =
         EpubDocument.open(EpubFixtures.epub(body), EpubSettings(pageWidth = pageWidth, pageHeight = 640.0))

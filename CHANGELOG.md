@@ -20,9 +20,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   disk, opened by its path, as a `KiteByteSource` read at an offset (`pread` on Apple and Linux, `pread64` on
   Android Native, `ReadFile` on Windows). A native app no longer reads a whole book or PDF into memory to open
   it (#1029).
+- `kitepdf-hyphenation`, a new artifact with the 71 hyphenation sets, one property each of `HyphenationSets`
+  (`HyphenationSets.EnUs`, `HyphenationSets.De1996` and so on). `Hyphenator.register` in `kitepdf-epub` makes a
+  set available to EPUB layout and to the text writer. A shrinker keeps only the sets that an app names. The
+  `HyphenationSet` interface in `kitepdf-core` lets an app register a set that KitePDF does not bundle (#687).
 
 ### Changed
 
+- `kitepdf-epub` hyphenates only with the sets that an app registers, and no longer carries the patterns. An
+  app on the `kitepdf` artifact needs no change: its first use of `KiteDoc` or of the text writer registers
+  every set. An app that depends on `kitepdf-epub` without `kitepdf` adds `kitepdf-hyphenation` and calls
+  `Hyphenator.register(HyphenationSets.EnUs, ...)` with its languages, or `Hyphenator.register(HyphenationSets.all)`,
+  before it opens a book. `Hyphenator.enUs()` throws `IllegalStateException` when no `en-us` set is registered
+  (#687).
 - KitePDF is built with Kotlin 2.5.0 and Compose Multiplatform 1.13.0. The klibs for iOS, macOS, Linux,
   Windows, JS and Wasm now have ABI version 2.5.0, so a project that uses them needs Kotlin 2.5.0 or newer.
   The JVM and Android artifacts still work with Kotlin 2.4.

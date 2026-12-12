@@ -1,7 +1,7 @@
 package io.github.yuroyami.kitepdf.core
 
 import io.github.yuroyami.kitepdf.core.text.Hyphenator
-import io.github.yuroyami.kitepdf.core.text.hyphen.HyphenPatternSets
+import io.github.yuroyami.kitepdf.hyphenation.HyphenationSets
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -16,8 +16,12 @@ import kotlin.test.assertTrue
  */
 class HyphenationSetsTest {
 
+    init {
+        registerBundledHyphenation()
+    }
+
     private fun hyphenatorOf(id: String): Hyphenator {
-        val set = assertNotNull(HyphenPatternSets.byId(id), "set $id")
+        val set = assertNotNull(HyphenationSets.all.firstOrNull { it.id == id }, "set $id")
         fun lines(text: String) = text.split('\n').map { it.trim() }.filter { it.isNotEmpty() }
         return Hyphenator(lines(set.patterns), set.minPrefix, set.minSuffix, lines(set.exceptions))
     }
@@ -39,7 +43,7 @@ class HyphenationSetsTest {
             }
         }
         assertEquals(0, failures, report.toString())
-        assertEquals(HyphenPatternSets.ids.toSet(), seen, "every bundled set has golden words")
+        assertEquals(HyphenationSets.all.map { it.id }.toSet(), seen, "every bundled set has golden words")
     }
 
     /** The tag that reaches each set whose name is not a plain language subtag. */
@@ -62,7 +66,7 @@ class HyphenationSetsTest {
 
     @Test
     fun a_language_tag_reaches_every_set() {
-        for (id in HyphenPatternSets.ids) {
+        for (id in HyphenationSets.all.map { it.id }) {
             val tag = tags[id] ?: id
             assertEquals(listOf(id), Hyphenator.patternSetsFor(tag), "tag $tag")
             assertNotNull(Hyphenator.forLanguage(tag), "tag $tag")
@@ -82,8 +86,8 @@ class HyphenationSetsTest {
         assertEquals(listOf("kmr"), Hyphenator.patternSetsFor("ku"))
         assertNull(Hyphenator.patternSetsFor("ku-Arab"), "Sorani has no set")
         assertNull(Hyphenator.patternSetsFor("zh-Hans"), "Chinese is not hyphenated")
-        assertNull(Hyphenator.patternSetsFor("cs"), "Czech patterns are GPL only")
-        assertNull(Hyphenator.patternSetsFor("th"), "Thai breaks with no visible hyphen")
+        assertNull(Hyphenator.forLanguage("cs"), "Czech patterns are GPL only, so no set is bundled")
+        assertNull(Hyphenator.forLanguage("th"), "Thai breaks with no visible hyphen, so no set is bundled")
         // An extension's subtags are no region or variant.
         assertEquals(listOf("en-us"), Hyphenator.patternSetsFor("en-u-rg-gbzzzz"))
         assertEquals(listOf("fi"), Hyphenator.patternSetsFor("fi-FI"))

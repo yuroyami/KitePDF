@@ -8,6 +8,10 @@ import kotlin.test.assertEquals
 
 /** Pixel regressions for physical replaced images and object-fit:cover (#100, #170). */
 class EpubVerticalImageRasterTest {
+
+    init {
+        registerBundledHyphenation()
+    }
     private val modes = listOf("horizontal-tb", "vertical-rl", "vertical-lr")
     private val settings = EpubSettings(pageWidth = 300.0, pageHeight = 400.0, margin = 20.0, fontSize = 10.0)
 

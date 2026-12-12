@@ -8,6 +8,10 @@ import kotlin.test.assertTrue
 /** Knuth-Liang hyphenation engine. */
 class HyphenatorTest {
 
+    init {
+        registerBundledHyphenation()
+    }
+
     @Test
     fun controlled_pattern_breaks_where_the_odd_value_is() {
         // "a1b": an odd value between a and b -> break there.

@@ -1,6 +1,6 @@
 package io.github.yuroyami.kitepdf.core
 
-import io.github.yuroyami.kitepdf.core.text.hyphen.HyphRu
+import io.github.yuroyami.kitepdf.hyphenation.HyphenationSets
 import java.security.MessageDigest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -15,7 +15,7 @@ import kotlin.test.assertEquals
 class HyphRuDataIntegrityTest {
 
     private fun normalized(): List<String> =
-        HyphRu.patterns.lines().map { it.trim() }.filter { it.isNotEmpty() }
+        HyphenationSets.Ru.patterns.lines().map { it.trim() }.filter { it.isNotEmpty() }
 
     @Test
     fun the_pattern_set_is_complete_and_untouched() {

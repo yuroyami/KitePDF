@@ -234,6 +234,19 @@ abstract interface io.github.yuroyami.kitepdf.core.script/KiteScriptEngine : kot
     open suspend fun evaluatePausing(kotlin/String, kotlin/String = ...): kotlin/String? // io.github.yuroyami.kitepdf.core.script/KiteScriptEngine.evaluatePausing|evaluatePausing(kotlin.String;kotlin.String){}[0]
 }
 
+abstract interface io.github.yuroyami.kitepdf.core.text/HyphenationSet { // io.github.yuroyami.kitepdf.core.text/HyphenationSet|null[0]
+    abstract val exceptions // io.github.yuroyami.kitepdf.core.text/HyphenationSet.exceptions|{}exceptions[0]
+        abstract fun <get-exceptions>(): kotlin/String // io.github.yuroyami.kitepdf.core.text/HyphenationSet.exceptions.<get-exceptions>|<get-exceptions>(){}[0]
+    abstract val id // io.github.yuroyami.kitepdf.core.text/HyphenationSet.id|{}id[0]
+        abstract fun <get-id>(): kotlin/String // io.github.yuroyami.kitepdf.core.text/HyphenationSet.id.<get-id>|<get-id>(){}[0]
+    abstract val minPrefix // io.github.yuroyami.kitepdf.core.text/HyphenationSet.minPrefix|{}minPrefix[0]
+        abstract fun <get-minPrefix>(): kotlin/Int // io.github.yuroyami.kitepdf.core.text/HyphenationSet.minPrefix.<get-minPrefix>|<get-minPrefix>(){}[0]
+    abstract val minSuffix // io.github.yuroyami.kitepdf.core.text/HyphenationSet.minSuffix|{}minSuffix[0]
+        abstract fun <get-minSuffix>(): kotlin/Int // io.github.yuroyami.kitepdf.core.text/HyphenationSet.minSuffix.<get-minSuffix>|<get-minSuffix>(){}[0]
+    abstract val patterns // io.github.yuroyami.kitepdf.core.text/HyphenationSet.patterns|{}patterns[0]
+        abstract fun <get-patterns>(): kotlin/String // io.github.yuroyami.kitepdf.core.text/HyphenationSet.patterns.<get-patterns>|<get-patterns>(){}[0]
+}
+
 abstract interface io.github.yuroyami.kitepdf.core/KiteByteSource { // io.github.yuroyami.kitepdf.core/KiteByteSource|null[0]
     abstract val size // io.github.yuroyami.kitepdf.core/KiteByteSource.size|{}size[0]
         abstract fun <get-size>(): kotlin/Long // io.github.yuroyami.kitepdf.core/KiteByteSource.size.<get-size>|<get-size>(){}[0]

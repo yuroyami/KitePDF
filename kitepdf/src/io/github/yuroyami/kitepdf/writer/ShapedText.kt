@@ -2,6 +2,7 @@ package io.github.yuroyami.kitepdf.writer
 
 import io.github.yuroyami.kitepdf.core.text.Bidi
 import io.github.yuroyami.kitepdf.core.text.Hyphenator
+import io.github.yuroyami.kitepdf.document.BundledHyphenation
 import io.github.yuroyami.kitepdf.epub.KiteShaper
 import io.github.yuroyami.kitepdf.epub.ShapedLine
 
@@ -95,7 +96,10 @@ public fun ContentStreamBuilder.paragraph(
     var baseline = top - ascent
     var lines = 0
     var last = Double.NaN
-    val hyphenator = language?.let { Hyphenator.forLanguage(it) }
+    val hyphenator = language?.let {
+        BundledHyphenation.ensure()
+        Hyphenator.forLanguage(it)
+    }
     val maxWidth = width * 1000.0 / size
     val paragraphs = text.split('\n')
     var consumed = 0

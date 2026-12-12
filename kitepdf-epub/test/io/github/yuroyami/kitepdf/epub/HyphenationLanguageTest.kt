@@ -1,5 +1,6 @@
 package io.github.yuroyami.kitepdf.epub
 
+import io.github.yuroyami.kitepdf.core.registerBundledHyphenation
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -13,6 +14,10 @@ import kotlin.test.assertTrue
  * break point in it at all.
  */
 class HyphenationLanguageTest {
+
+    init {
+        registerBundledHyphenation()
+    }
 
     private val narrow = EpubSettings(pageWidth = 110.0, pageHeight = 2000.0, margin = 10.0)
     private val compounds = "Donaudampfschifffahrtsgesellschaft Kapitänsmütze"

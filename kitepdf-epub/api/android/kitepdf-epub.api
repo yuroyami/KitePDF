@@ -8,6 +8,8 @@ public final class io/github/yuroyami/kitepdf/core/text/Hyphenator {
 public final class io/github/yuroyami/kitepdf/core/text/Hyphenator$Companion {
 	public final fun enUs ()Lio/github/yuroyami/kitepdf/core/text/Hyphenator;
 	public final fun forLanguage (Ljava/lang/String;)Lio/github/yuroyami/kitepdf/core/text/Hyphenator;
+	public final fun register (Ljava/util/List;)V
+	public final fun register ([Lio/github/yuroyami/kitepdf/core/text/HyphenationSet;)V
 }
 
 public final class io/github/yuroyami/kitepdf/epub/EpubDocument : io/github/yuroyami/kitepdf/core/KiteDocument {

@@ -93,7 +93,7 @@ jobs:
       - name: List the published modules
         id: modules
         run: |
-          modules="kitepdf kitepdf-core kitepdf-pdf kitepdf-epub kitepdf-cbz kitepdf-svg kitepdf-xps \
+          modules="kitepdf kitepdf-core kitepdf-pdf kitepdf-epub kitepdf-hyphenation kitepdf-cbz kitepdf-svg kitepdf-xps \
             kitepdf-javascript kitepdf-media kitepdf-net kitepdf-native-renderer kitepdf-skia-renderer kitepdf-compose-viewer"
           args=""
           for m in $modules; do

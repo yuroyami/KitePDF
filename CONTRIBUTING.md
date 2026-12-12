@@ -132,7 +132,7 @@ Each published module carries `LICENSE` and `NOTICE` in `resources/META-INF`, so
 CI publishes every module to Maven Local and runs both on every push. Before a release, run the same steps:
 
 ```bash
-./kotlin publish mavenLocal --non-transitive -m kitepdf -m kitepdf-core -m kitepdf-pdf -m kitepdf-epub -m kitepdf-cbz -m kitepdf-svg -m kitepdf-xps -m kitepdf-javascript -m kitepdf-media -m kitepdf-net -m kitepdf-native-renderer -m kitepdf-skia-renderer -m kitepdf-compose-viewer
+./kotlin publish mavenLocal --non-transitive -m kitepdf -m kitepdf-core -m kitepdf-pdf -m kitepdf-epub -m kitepdf-hyphenation -m kitepdf-cbz -m kitepdf-svg -m kitepdf-xps -m kitepdf-javascript -m kitepdf-media -m kitepdf-net -m kitepdf-native-renderer -m kitepdf-skia-renderer -m kitepdf-compose-viewer
 ```
 
 ```bash

@@ -48,6 +48,8 @@ aliases:
 dependencies:
   - //kitepdf-pdf: exported
   - //kitepdf-epub: exported
+  # Every bundled hyphenation set, which KiteDoc and the text writer register on first use (#687).
+  - //kitepdf-hyphenation: exported
   - //kitepdf-cbz: exported
   - //kitepdf-svg: exported
   - //kitepdf-xps: exported
@@ -236,11 +238,12 @@ plugins:
     sourceLinkUrl: https://github.com/yuroyami/KitePDF/blob/main/kitepdf/src
     # `./kotlin do dokkaSite` merges the pages of these modules into build/dokka/html.
     siteName: KitePDF
-    siteModules: [ kitepdf, kitepdf-core, kitepdf-pdf, kitepdf-epub, kitepdf-cbz, kitepdf-xps, kitepdf-svg, kitepdf-javascript, kitepdf-net, kitepdf-compose-viewer, kitepdf-media, kitepdf-native-renderer, kitepdf-skia-renderer ]
+    siteModules: [ kitepdf, kitepdf-core, kitepdf-pdf, kitepdf-epub, kitepdf-hyphenation, kitepdf-cbz, kitepdf-xps, kitepdf-svg, kitepdf-javascript, kitepdf-net, kitepdf-compose-viewer, kitepdf-media, kitepdf-native-renderer, kitepdf-skia-renderer ]
     siteIncludes:
       - ../kitepdf-core/Module.md
       - ../kitepdf-pdf/Module.md
       - ../kitepdf-epub/Module.md
+      - ../kitepdf-hyphenation/Module.md
       - ../kitepdf-cbz/Module.md
       - ../kitepdf-xps/Module.md
       - ../kitepdf-svg/Module.md

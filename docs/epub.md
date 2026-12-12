@@ -392,10 +392,17 @@ The layout engine covers what real books use. The open issues with the [`area:ep
 
 ### Hyphenation
 
-- KitePDF uses the Knuth-Liang patterns and exception lists of the hyph-utf8 project: 71 sets for more than 60 languages.
+- KitePDF uses the Knuth-Liang patterns and exception lists of the hyph-utf8 project: 71 sets for more than 60 languages. They are in the `kitepdf-hyphenation` artifact.
+- KitePDF hyphenates only with the sets that are registered. The `kitepdf` artifact registers every set the first time you use `KiteDoc`. With `kitepdf-epub` alone, add `kitepdf-hyphenation` and register the sets your app needs before you open a book:
+
+    ```kotlin
+    Hyphenator.register(HyphenationSets.EnUs, HyphenationSets.Fr)
+    ```
+
+    A shrinker (R8, Kotlin/Native, Kotlin/JS, Wasm) then keeps only those sets. `Hyphenator.register(HyphenationSets.all)` registers every set, and the app keeps all of them, about 3 MB of pattern text.
 - Each spine item uses its own language tag, and else the `dc:language` of the book. A chapter without a language uses American English.
 - The rest of the tag selects among the sets of one language: `en-GB` for British English, `de-1901` for the traditional German spelling, `el-polyton` for polytonic Greek, and `sr-Latn` or `sr-Cyrl` for an alphabet of Serbian.
-- KitePDF does not hyphenate a language that has no set in the library, such as Czech, whose patterns have only the GPL license.
+- KitePDF does not hyphenate a language that has no registered set. The library has no set for Czech, whose patterns have only the GPL license. An app can implement `HyphenationSet` for such a language and register it.
 - Punctuation next to a word does not stop the hyphenation of that word.
 - `tools/generate_hyphenation.py` generates the sets again from a hyph-utf8 checkout.
 

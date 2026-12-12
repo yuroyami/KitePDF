@@ -1,16 +1,18 @@
 package io.github.yuroyami.kitepdf.core.text
 
 import io.github.yuroyami.kitepdf.core.KiteLock
-import io.github.yuroyami.kitepdf.core.text.hyphen.HyphenPatternSets
 import io.github.yuroyami.kitepdf.core.withLock
 
 /**
  * Knuth-Liang hyphenation (the TeX algorithm). Given a set of language patterns,
  * finds the valid hyphenation points inside a word so a justified line-breaker
- * can split long words. The pattern *data* is the language-specific part; the
- * bundled sets (see [forLanguage]) are the TeX `hyph-*` pattern files of the
+ * can split long words. The pattern *data* is the language-specific part: a
+ * [HyphenationSet]. [forLanguage] finds the sets that an app passed to [register].
+ * The `kitepdf-hyphenation` artifact holds the TeX `hyph-*` pattern files of the
  * hyph-utf8 project, with their exception lists, for every language whose
- * licence lets an Apache-2.0 library carry them (#207).
+ * licence lets an Apache-2.0 library carry them (#207). The `kitepdf` artifact
+ * registers all of them; an app on `kitepdf-epub` alone registers the ones it
+ * needs, so it ships no others (#687).
  *
  * Patterns are compiled into a trie so lookup is O(word length x max pattern
  * length) regardless of pattern-set size. The trie lives in flat arrays, a
@@ -165,14 +167,46 @@ public class Hyphenator internal constructor(
     }
 
     public companion object {
-        /** The full American English set, `hyph-en-us`, with its exceptions. */
-        public fun enUs(): Hyphenator = forLanguage("en-US")!!
+        /**
+         * The full American English set, `hyph-en-us`, with its exceptions.
+         *
+         * @throws IllegalStateException when no `en-us` set is registered, for example
+         *   `HyphenationSets.EnUs` (see [register]).
+         */
+        public fun enUs(): Hyphenator =
+            checkNotNull(forLanguage("en-US")) { "no en-us hyphenation set is registered; call Hyphenator.register(HyphenationSets.EnUs)" }
 
         /**
-         * The bundled hyphenator for a BCP 47 language tag (`"de"`, `"de-DE"`,
-         * `"fr_FR"`, `"sr-Latn"`, `"el-polyton"`, ...), or null when no bundled
-         * set covers the language. Callers decide what a null means; EPUB layout
-         * leaves such a language unhyphenated (#615).
+         * Makes [sets] available to [forLanguage], to EPUB layout and to the PDF
+         * text writer. A set replaces an earlier one with the same
+         * [HyphenationSet.id]. Call it once, before the first document lays out:
+         *
+         * ```kotlin
+         * Hyphenator.register(HyphenationSets.EnUs, HyphenationSets.Fr)
+         * ```
+         *
+         * The `kitepdf` artifact registers every set of `kitepdf-hyphenation`
+         * the first time `KiteDoc` or the text writer is used.
+         */
+        public fun register(vararg sets: HyphenationSet) {
+            register(sets.asList())
+        }
+
+        /** [register] for a list, such as `HyphenationSets.all`. */
+        public fun register(sets: List<HyphenationSet>) {
+            lock.withLock {
+                for (set in sets) registered[set.id] = set
+                // A hyphenator built before may now lack a set, or hold a replaced one.
+                cache.clear()
+            }
+        }
+
+        /**
+         * The hyphenator for a BCP 47 language tag (`"de"`, `"de-DE"`,
+         * `"fr_FR"`, `"sr-Latn"`, `"el-polyton"`, ...), from the sets passed to
+         * [register], or null when none of them covers the language. Callers
+         * decide what a null means; EPUB layout leaves such a language
+         * unhyphenated (#615).
          *
          * The primary subtag picks the language. The rest of the tag picks
          * among its sets where hyph-utf8 has more than one (RFC 5646, 2.2):
@@ -185,21 +219,26 @@ public class Hyphenator internal constructor(
          * (`la-x-classic`, `la-x-liturgic`, `fi-x-school`).
          *
          * Instances are shared and built on first use: only the sets a document
-         * asks for are read.
+         * asks for are read. Where the tag names two sets, as Serbian with no
+         * script does, the ones registered are used.
          */
         public fun forLanguage(tag: String?): Hyphenator? {
             val ids = patternSetsFor(tag) ?: return null
-            val key = ids.joinToString("+")
-            return lock.withLock { cache.getOrPut(key) { build(ids) } }
+            return lock.withLock {
+                val sets = ids.mapNotNull { registered[it] }
+                if (sets.isEmpty()) null
+                else cache.getOrPut(sets.joinToString("+") { it.id }) { build(sets) }
+            }
         }
 
         private val lock = KiteLock()
         private val cache = HashMap<String, Hyphenator>()
+        private val registered = HashMap<String, HyphenationSet>()
 
         /** The countries whose English follows British spelling and so British hyphenation. */
         private val BRITISH = setOf("gb", "uk", "ie", "au", "nz", "za", "in")
 
-        /** The hyph-utf8 sets for [tag], or null when none is bundled. */
+        /** The hyph-utf8 names of the sets for [tag], whether registered or not, or null when the language has no set. */
         internal fun patternSetsFor(tag: String?): List<String>? {
             if (tag.isNullOrBlank()) return null
             val parts = tag.trim().lowercase().split('-', '_').filter { it.isNotEmpty() }
@@ -241,18 +280,16 @@ public class Hyphenator internal constructor(
                 "zh" -> if (script == "latn" && "pinyin" in variants) "zh-latn-pinyin" else null
                 else -> language
             }
-            return if (id != null && HyphenPatternSets.byId(id) != null) listOf(id) else null
+            return if (id != null) listOf(id) else null
         }
 
-        private fun build(ids: List<String>): Hyphenator {
-            val sets = ids.map { HyphenPatternSets.byId(it)!! }
-            return Hyphenator(
+        private fun build(sets: List<HyphenationSet>): Hyphenator =
+            Hyphenator(
                 sets.flatMap { lines(it.patterns) },
                 sets.first().minPrefix,
                 sets.first().minSuffix,
                 sets.flatMap { lines(it.exceptions) },
             )
-        }
 
         private fun lines(text: String): List<String> =
             text.split('\n').mapNotNull { line ->

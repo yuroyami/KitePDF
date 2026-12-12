@@ -7,7 +7,7 @@ the Apache License, Version 2.0. See LICENSE.
 Every published artifact carries this file and LICENSE in META-INF. The jar of
 kitepdf-core also carries the licence texts that items 7 and 8 point to,
 META-INF/LICENSE-URW-FONTS and META-INF/LICENSE-PDFIUM, and the jar of
-kitepdf-epub the ones item 6 points to, META-INF/LICENSE-HYPHENATION.
+kitepdf-hyphenation the ones item 6 points to, META-INF/LICENSE-HYPHENATION.
 tools/generate_license_notices.py writes all three.
 
 --------------------------------------------------------------------------------
@@ -64,7 +64,7 @@ listed here with where it comes from and its license.
    call for: CSS 2.1, Appendix D and the HTML Standard's Rendering section.
 
 6. Hyphenation patterns from the hyph-utf8 project
-   Used in: kitepdf-epub .../core/text/hyphen/ (one file per pattern set)
+   Used in: kitepdf-hyphenation .../hyphenation/ (one file per pattern set)
    Knuth-Liang hyphenation patterns and exception lists from
    https://github.com/hyphenation/tex-hyphen, written by
    tools/generate_hyphenation.py. Each Kotlin file is a mechanical

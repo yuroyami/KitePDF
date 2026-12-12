@@ -31,6 +31,10 @@ import kotlin.test.assertTrue
  */
 class EpubDifferentialTest {
 
+    init {
+        registerBundledHyphenation()
+    }
+
     @Test
     fun epub_render_sweep() {
         val outDir = File(System.getProperty("kitepdf.epub.difftest.out") ?: "build/epub-difftest").apply { mkdirs() }

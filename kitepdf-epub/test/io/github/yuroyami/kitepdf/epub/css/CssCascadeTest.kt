@@ -1,5 +1,6 @@
 package io.github.yuroyami.kitepdf.epub.css
 
+import io.github.yuroyami.kitepdf.core.registerBundledHyphenation
 import io.github.yuroyami.kitepdf.core.xml.KiteXmlNode
 
 import io.github.yuroyami.kitepdf.epub.HtmlParser
@@ -11,6 +12,10 @@ import kotlin.test.assertTrue
 
 /** End-to-end cascade: parse HTML + CSS, resolve, assert computed values. */
 class CssCascadeTest {
+
+    init {
+        registerBundledHyphenation()
+    }
 
     private val root = 12.0
     private val refWidth = 328.0

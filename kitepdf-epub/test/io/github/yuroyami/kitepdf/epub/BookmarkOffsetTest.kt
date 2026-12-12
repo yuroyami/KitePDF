@@ -1,6 +1,7 @@
 package io.github.yuroyami.kitepdf.epub
 
 import io.github.yuroyami.kitepdf.core.KiteLocation
+import io.github.yuroyami.kitepdf.core.registerBundledHyphenation
 import io.github.yuroyami.kitepdf.core.render.RecordingCanvas
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -12,6 +13,10 @@ import kotlin.test.assertTrue
  * restores the same passage after a change of font, width or hyphenation (#434).
  */
 class BookmarkOffsetTest {
+
+    init {
+        registerBundledHyphenation()
+    }
 
     private fun n(i: Int) = i.toString().padStart(4, '0')
 

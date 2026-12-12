@@ -2876,6 +2876,14 @@ public final class io/github/yuroyami/kitepdf/core/text/Bidi {
 	public final fun resolveLevels ([II)[I
 }
 
+public abstract interface class io/github/yuroyami/kitepdf/core/text/HyphenationSet {
+	public abstract fun getExceptions ()Ljava/lang/String;
+	public abstract fun getId ()Ljava/lang/String;
+	public abstract fun getMinPrefix ()I
+	public abstract fun getMinSuffix ()I
+	public abstract fun getPatterns ()Ljava/lang/String;
+}
+
 public final class io/github/yuroyami/kitepdf/core/text/TextEncoding {
 	public static final field INSTANCE Lio/github/yuroyami/kitepdf/core/text/TextEncoding;
 	public final fun decode ([BLjava/lang/String;)Ljava/lang/String;

@@ -1,12 +1,17 @@
 package io.github.yuroyami.kitepdf.epub
 
 import io.github.yuroyami.kitepdf.core.KiteTextLine
+import io.github.yuroyami.kitepdf.core.registerBundledHyphenation
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /** `word-break` and `-epub-word-break`: `break-all` and `keep-all` (CSS Text 3, 5.2, #508). */
 class WordBreakTest {
+
+    init {
+        registerBundledHyphenation()
+    }
 
     private val settings = EpubSettings(pageWidth = 400.0, pageHeight = 2000.0)
 

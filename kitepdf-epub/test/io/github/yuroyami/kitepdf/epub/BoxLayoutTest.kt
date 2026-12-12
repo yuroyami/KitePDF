@@ -1,5 +1,6 @@
 package io.github.yuroyami.kitepdf.epub
 
+import io.github.yuroyami.kitepdf.core.registerBundledHyphenation
 import io.github.yuroyami.kitepdf.epub.css.CssParser
 import io.github.yuroyami.kitepdf.epub.css.Origin
 import io.github.yuroyami.kitepdf.epub.css.StyleResolver
@@ -10,6 +11,10 @@ import kotlin.test.assertTrue
 
 /** Box-model geometry: margins, padding, borders, width, margin collapse, justify. */
 class BoxLayoutTest {
+
+    init {
+        registerBundledHyphenation()
+    }
 
     private fun layout(html: String, css: String = "", width: Double = 300.0): BlockBox {
         val tree = HtmlParser.parse(html)

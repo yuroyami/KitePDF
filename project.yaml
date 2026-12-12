@@ -9,6 +9,7 @@ modules:
   - kitepdf-core
   - kitepdf-difftest
   - kitepdf-epub
+  - kitepdf-hyphenation
   - kitepdf-javascript
   - kitepdf-media
   - kitepdf-native-renderer

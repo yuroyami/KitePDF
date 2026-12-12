@@ -88,18 +88,18 @@ jobs:
         run: python3 -m unittest discover -s scripts -p test_inspect_artifacts.py -v
 
       # Each published module's resources/META-INF carries LICENSE and NOTICE into its jar, and
-      # kitepdf-core also the licence texts of its bundled fonts and PDFium data, and kitepdf-epub
-      # those of its hyphenation patterns, which ask for their notice in binary copies (#703).
+      # kitepdf-core also the licence texts of its bundled fonts and PDFium data, and kitepdf-hyphenation
+      # those of its hyphenation patterns, which ask for their notice in binary copies (#703, #687).
       - name: Check the notices that the jars carry
         run: |
-          for m in kitepdf kitepdf-core kitepdf-pdf kitepdf-epub kitepdf-cbz kitepdf-svg kitepdf-xps \
+          for m in kitepdf kitepdf-core kitepdf-pdf kitepdf-epub kitepdf-hyphenation kitepdf-cbz kitepdf-svg kitepdf-xps \
                    kitepdf-javascript kitepdf-net kitepdf-media kitepdf-compose-viewer \
                    kitepdf-native-renderer kitepdf-skia-renderer; do
             cmp LICENSE "$m/resources/META-INF/LICENSE"
             cmp NOTICE "$m/resources/META-INF/NOTICE"
           done
           python3 tools/generate_license_notices.py
-          git diff --exit-code -- kitepdf-core/resources/META-INF kitepdf-epub/resources/META-INF
+          git diff --exit-code -- kitepdf-core/resources/META-INF kitepdf-hyphenation/resources/META-INF
 
       # The public documents are in the checkout; this fails on a changed or missing one.
       - name: Verify the licensed public documents
@@ -559,7 +559,7 @@ jobs:
           KOTLIN_TOOLCHAIN_SIGNING_KEY="$(gpg --batch --pinentry-mode loopback --passphrase '' --armor --export-secret-keys)"
           export KOTLIN_TOOLCHAIN_SIGNING_KEY
           args=""
-          for m in kitepdf kitepdf-core kitepdf-pdf kitepdf-epub kitepdf-cbz kitepdf-svg kitepdf-xps \
+          for m in kitepdf kitepdf-core kitepdf-pdf kitepdf-epub kitepdf-hyphenation kitepdf-cbz kitepdf-svg kitepdf-xps \
             kitepdf-javascript kitepdf-media kitepdf-net kitepdf-native-renderer kitepdf-skia-renderer kitepdf-compose-viewer; do
             args="$args -m $m"
           done

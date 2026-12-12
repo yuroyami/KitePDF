@@ -56,8 +56,16 @@ public enum class KiteDocFormat {
  * Lives in the `kitepdf` umbrella artifact, the only one that sees every
  * handler. Depending on a single handler still gets you that handler's own
  * entry points.
+ *
+ * The first use of `KiteDoc` registers every hyphenation set of
+ * `kitepdf-hyphenation` with `Hyphenator.register`, so EPUB layout hyphenates
+ * every bundled language.
  */
 public object KiteDoc {
+
+    init {
+        BundledHyphenation.ensure()
+    }
 
     /**
      * The format [bytes] are in, or null when they are none of them.

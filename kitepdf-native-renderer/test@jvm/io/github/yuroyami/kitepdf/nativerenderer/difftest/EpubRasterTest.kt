@@ -18,6 +18,10 @@ import kotlin.test.assertTrue
  */
 class EpubRasterTest {
 
+    init {
+        registerBundledHyphenation()
+    }
+
     private fun raster(page: EpubPage): BufferedImage = EpubCorpus.rasterize(page)
 
     private fun firstPage(body: String): EpubPage {

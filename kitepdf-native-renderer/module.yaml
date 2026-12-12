@@ -35,6 +35,8 @@ dependencies@js:
 
 test-dependencies@jvm:
   - //kitepdf-epub
+  # The EPUB tests lay books out with every hyphenation set, as an app on kitepdf does (#687).
+  - //kitepdf-hyphenation
   - //kitepdf-difftest
 
 test-dependencies@android:

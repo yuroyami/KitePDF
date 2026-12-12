@@ -19,6 +19,10 @@ import kotlin.test.Test
  */
 class EpubDrawStreamHashTest {
 
+    init {
+        registerBundledHyphenation()
+    }
+
     @Test
     fun record_draw_stream_hashes() {
         val out = File(System.getProperty("kitepdf.epub.hashout") ?: "build/epub-hashes.txt")

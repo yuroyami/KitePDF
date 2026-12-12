@@ -17,6 +17,10 @@ import kotlin.test.assertTrue
  */
 class MultilingualHyphenationTest {
 
+    init {
+        registerBundledHyphenation()
+    }
+
     private fun check(hyph: Hyphenator, cases: List<Pair<String, List<Int>>>) {
         for ((word, expected) in cases) {
             assertEquals(expected, hyph.hyphenate(word), "breaks for \"$word\"")

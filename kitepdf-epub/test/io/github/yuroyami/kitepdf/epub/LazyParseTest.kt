@@ -1,6 +1,7 @@
 package io.github.yuroyami.kitepdf.epub
 
 import io.github.yuroyami.kitepdf.core.KiteLocation
+import io.github.yuroyami.kitepdf.core.registerBundledHyphenation
 import io.github.yuroyami.kitepdf.core.render.RecordingCanvas
 import io.github.yuroyami.kitepdf.core.render.RgbColor
 import kotlin.test.Test
@@ -16,6 +17,10 @@ import kotlin.test.assertTrue
  * a stylesheet is parsed once per file however many chapters link it.
  */
 class LazyParseTest {
+
+    init {
+        registerBundledHyphenation()
+    }
 
     private val settings = EpubSettings(pageWidth = 400.0, pageHeight = 640.0)
 

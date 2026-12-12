@@ -169,6 +169,8 @@ final class io.github.yuroyami.kitepdf.core.text/Hyphenator { // io.github.yuroy
     final object Companion { // io.github.yuroyami.kitepdf.core.text/Hyphenator.Companion|null[0]
         final fun enUs(): io.github.yuroyami.kitepdf.core.text/Hyphenator // io.github.yuroyami.kitepdf.core.text/Hyphenator.Companion.enUs|enUs(){}[0]
         final fun forLanguage(kotlin/String?): io.github.yuroyami.kitepdf.core.text/Hyphenator? // io.github.yuroyami.kitepdf.core.text/Hyphenator.Companion.forLanguage|forLanguage(kotlin.String?){}[0]
+        final fun register(kotlin.collections/List<io.github.yuroyami.kitepdf.core.text/HyphenationSet>) // io.github.yuroyami.kitepdf.core.text/Hyphenator.Companion.register|register(kotlin.collections.List<io.github.yuroyami.kitepdf.core.text.HyphenationSet>){}[0]
+        final fun register(kotlin/Array<out io.github.yuroyami.kitepdf.core.text/HyphenationSet>...) // io.github.yuroyami.kitepdf.core.text/Hyphenator.Companion.register|register(kotlin.Array<out|io.github.yuroyami.kitepdf.core.text.HyphenationSet>...){}[0]
     }
 }
 

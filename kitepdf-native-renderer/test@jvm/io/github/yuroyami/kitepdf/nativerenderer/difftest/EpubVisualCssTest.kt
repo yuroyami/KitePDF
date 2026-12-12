@@ -14,6 +14,10 @@ import kotlin.test.assertTrue
  */
 class EpubVisualCssTest {
 
+    init {
+        registerBundledHyphenation()
+    }
+
     private fun raster(body: String, extra: List<Pair<String, ByteArray>> = emptyList()): BufferedImage =
         EpubCorpus.rasterize(EpubDocument.open(EpubCorpus.epub(body, extra)).pages.first())
 
