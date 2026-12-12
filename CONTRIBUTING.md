@@ -159,6 +159,22 @@ cd consumer-test-kmp && ./gradlew build -PkitepdfRepo=central
 
 The publish writes to `~/.m2`, where other projects on the machine can pick up the build.
 
+### Device tests
+
+`device-test/` holds the Android tests that need a device (#641). It draws pages with `AndroidPdfBitmapRenderer` and plays a video and an audio clip through `kitepdf-media`, on the device's own graphics stack and audio output. The Kotlin Toolchain has no device test task, so `device-test/` is a Gradle project that resolves the published modules, like the consumer checks.
+
+CI's `emulator` job runs it on an emulator at API 29 and API 37, after `api` has published the modules. To run it on a device or an emulator of your own:
+
+1. Publish the modules to Maven Local, as in [Consumer check](#consumer-check).
+2. Start an emulator, or connect a phone with USB debugging on.
+3. Run the tests:
+
+```bash
+cd device-test && ./gradlew connectedAndroidTest
+```
+
+To run them against a release on Maven Central, add `-PkitepdfRepo=central -PkitepdfVersion=<version>`.
+
 ### Releasing
 
 `.github/workflows/publish.yml` releases from CI (#732). It runs when a GitHub release is published, whose tag must be the version of `library.module-template.yaml` (`0.14.0` or `v0.14.0`), and by hand from the Actions tab, where it defaults to a dry run. On a Mac runner it:

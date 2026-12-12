@@ -76,7 +76,7 @@ CI compiles every target in the table on each push and pull request. It runs the
 | Target | Tests that CI runs |
 | --- | --- |
 | JVM | All artifacts, plus the pixel comparisons with MuPDF and PDFium, and the font, shaping and signature oracle tests against MuPDF's fonts, `hb-shape` and `pdfsig` |
-| Android | Host tests on the JVM for the format modules, `-javascript`, `-compose-viewer` and `-native-renderer`. No test runs on a device or an emulator. |
+| Android | Host tests on the JVM for the format modules, `-javascript`, `-compose-viewer` and `-native-renderer`. On an emulator at API 29 and 37: pages drawn with `AndroidPdfBitmapRenderer` of `-native-renderer`, and a video and an audio clip played through `-media` |
 | iOS simulator arm64 | The format modules, `kitepdf`, `-javascript`, `-net`, `-media`, `-skia-renderer`, and the common tests of `-compose-viewer` and `-native-renderer` |
 | macOS arm64 | The format modules, `kitepdf`, `-javascript`, `-net`, `-native-renderer`, `-compose-viewer` and `-skia-renderer` |
 | JS | The format modules, `-javascript` and `-net` on Node, and `-native-renderer` in headless Chrome |
