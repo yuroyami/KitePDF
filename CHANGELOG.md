@@ -16,9 +16,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `KiteApplePrint` in `kitepdf-native-renderer` prints on iOS and macOS. `printData` draws each page as it
   prints through `CoreGraphicsCanvas` into a PDF, and `print` hands that PDF to `UIPrintInteractionController`
   on iOS or to the print operation of PDFKit on macOS (#951).
-- `KiteFileSource` in `kitepdf-core` on iOS, macOS, tvOS and watchOS: a file on disk, opened by its path, as a
-  `KiteByteSource` read with `pread`. An Apple app no longer reads a whole book or PDF into memory to open it
-  (#1029).
+- `KiteFileSource` in `kitepdf-core` on iOS, macOS, tvOS, watchOS, Linux, Windows and Android Native: a file on
+  disk, opened by its path, as a `KiteByteSource` read at an offset (`pread` on Apple and Linux, `pread64` on
+  Android Native, `ReadFile` on Windows). A native app no longer reads a whole book or PDF into memory to open
+  it (#1029).
 
 ### Changed
 

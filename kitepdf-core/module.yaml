@@ -30,6 +30,14 @@ description: >-
   Shared core for KitePDF - geometry, zip, fonts and the render canvas. Comes with any KitePDF handler; never add it
   directly.
 
+# KiteFileSource (#1029) reads a file with the POSIX calls on Apple, Linux and Android Native, and with
+# ReadFile on Windows.
+aliases:
+  - posix: [ iosArm64, iosSimulatorArm64, iosX64, macosArm64, tvosArm64, tvosSimulatorArm64, watchosArm64, watchosDeviceArm64, watchosSimulatorArm64, linuxX64, linuxArm64, androidNativeArm32, androidNativeArm64, androidNativeX86, androidNativeX64 ]
+  # posix without Android Native: off_t is 64-bit on all of these, so pread takes any offset. Android Native
+  # (src@androidNative) reads through pread64, because off_t is 32-bit on androidNativeArm32 and androidNativeX86.
+  - appleAndLinux: [ iosArm64, iosSimulatorArm64, iosX64, macosArm64, tvosArm64, tvosSimulatorArm64, watchosArm64, watchosDeviceArm64, watchosSimulatorArm64, linuxX64, linuxArm64 ]
+
 apply:
   - //common.module-template.yaml
   - //library.module-template.yaml

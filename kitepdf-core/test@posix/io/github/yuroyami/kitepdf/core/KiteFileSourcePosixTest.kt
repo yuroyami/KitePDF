@@ -3,12 +3,13 @@ package io.github.yuroyami.kitepdf.core
 import io.github.yuroyami.kitepdf.core.zip.ZipReader
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.addressOf
+import kotlinx.cinterop.toKString
 import kotlinx.cinterop.convert
 import kotlinx.cinterop.usePinned
-import platform.Foundation.NSTemporaryDirectory
 import platform.posix.fclose
 import platform.posix.fopen
 import platform.posix.fwrite
+import platform.posix.getenv
 import platform.posix.getpid
 import platform.posix.remove
 import kotlin.test.Test
@@ -16,12 +17,14 @@ import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 
-/** On Apple targets, a [KiteFileSource] reads a file at any offset, as the readers on a source need (#1029). */
+/** On Apple, Linux and Android Native, a [KiteFileSource] reads a file at any offset, as the readers on a source need (#1029). */
 @OptIn(ExperimentalForeignApi::class)
-class KiteFileSourceAppleTest {
+class KiteFileSourcePosixTest {
+
+    private val tempDir: String = (getenv("TMPDIR")?.toKString()?.trimEnd('/') ?: "/tmp") + "/"
 
     private fun tempFile(name: String, bytes: ByteArray): String {
-        val path = NSTemporaryDirectory() + "kite-source-${getpid()}-$name"
+        val path = tempDir + "kite-source-${getpid()}-$name"
         val file = fopen(path, "wb") ?: error("cannot create $path")
         try {
             val written = bytes.usePinned { fwrite(it.addressOf(0), 1.convert(), bytes.size.convert(), file) }
@@ -71,7 +74,7 @@ class KiteFileSourceAppleTest {
 
     @Test
     fun a_missing_file_throws_and_a_closed_source_refuses_reads() {
-        assertFailsWith<KiteFormatException> { KiteFileSource(NSTemporaryDirectory() + "kite-source-missing-${getpid()}.pdf") }
+        assertFailsWith<KiteFormatException> { KiteFileSource(tempDir + "kite-source-missing-${getpid()}.pdf") }
         val path = tempFile("closed.bin", ByteArray(10) { it.toByte() })
         try {
             val source = KiteFileSource(path)
