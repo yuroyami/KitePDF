@@ -21,9 +21,8 @@ apply:
   - //library.module-template.yaml
   - //compose.module-template.yaml
 
-# The viewer's public API names types of both format modules (PdfScriptHandler, EpubScriptHandler,
-# PdfAction, EpubLink, PdfDocument, EpubDocument), so they are exported: an app that adds one format
-# module compiles the README's sample (#689). Both were runtime dependencies already.
+# The viewer's public API names kitepdf-pdf types, so kitepdf-pdf is exported (#689).
+# EPUB books reach the viewer through kitepdf-core, so a PDF-only app ships no EPUB engine (#693).
 dependencies:
   - //kitepdf-pdf: exported
   - $compose.runtime: exported
