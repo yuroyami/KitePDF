@@ -1,5 +1,6 @@
 package io.github.yuroyami.kitepdf.epub
 
+import io.github.yuroyami.kitepdf.core.KiteBookmark
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -45,4 +46,29 @@ class ReflowTest {
         assertEquals(8.0, reflowed.settings.margin)
         assertEquals(doc.settings.fontSize, reflowed.settings.fontSize, "only margin changed")
     }
+
+    @Test
+    fun convenience_reflow_clears_old_page_start_but_explicit_settings_keep_it() {
+        val cursor = KiteBookmark.Flow(chapter = 0, charOffset = 20)
+        val doc = EpubDocument.open(longBook, EpubSettings(pageStart = cursor))
+        assertNotNull(doc)
+
+        val larger = doc.withFontSize(24.0)
+        val narrower = doc.withPageSize(220.0, 800.0)
+        val inset = doc.withMargin(8.0)
+        assertEquals(null, larger.settings.pageStart)
+        assertEquals(null, narrower.settings.pageStart)
+        assertEquals(null, inset.settings.pageStart)
+        assertEquals(24.0, larger.settings.fontSize)
+        assertEquals(220.0, narrower.settings.pageWidth)
+        assertEquals(8.0, inset.settings.margin)
+        assertEquals(cursor, doc.settings.pageStart, "helpers must not mutate the source settings")
+
+        val explicit = doc.withSettings(doc.settings.copy(fontSize = 24.0))
+        assertEquals(cursor, explicit.settings.pageStart, "explicit settings retain the requested cursor")
+        val nextCursor = KiteBookmark.Flow(chapter = 0, charOffset = 80)
+        val moved = doc.withSettings(doc.settings.copy(pageStart = nextCursor))
+        assertEquals(nextCursor, moved.settings.pageStart)
+    }
+
 }
