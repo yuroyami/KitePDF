@@ -149,18 +149,6 @@ abstract fun interface io.github.yuroyami.kitepdf.epub/EpubResourceFetcher { // 
     abstract suspend fun fetch(kotlin/String): kotlin/ByteArray? // io.github.yuroyami.kitepdf.epub/EpubResourceFetcher.fetch|fetch(kotlin.String){}[0]
 }
 
-abstract interface io.github.yuroyami.kitepdf.epub/EpubScriptHandler { // io.github.yuroyami.kitepdf.epub/EpubScriptHandler|null[0]
-    open val hasTimers // io.github.yuroyami.kitepdf.epub/EpubScriptHandler.hasTimers|{}hasTimers[0]
-        open fun <get-hasTimers>(): kotlin/Boolean // io.github.yuroyami.kitepdf.epub/EpubScriptHandler.hasTimers.<get-hasTimers>|<get-hasTimers>(){}[0]
-
-    open fun onNavigate(kotlin/Function1<kotlin/String, kotlin/Unit>): kotlin/Function0<kotlin/Unit> // io.github.yuroyami.kitepdf.epub/EpubScriptHandler.onNavigate|onNavigate(kotlin.Function1<kotlin.String,kotlin.Unit>){}[0]
-    open fun onTimersChanged(kotlin/Function0<kotlin/Unit>): kotlin/Function0<kotlin/Unit> // io.github.yuroyami.kitepdf.epub/EpubScriptHandler.onTimersChanged|onTimersChanged(kotlin.Function0<kotlin.Unit>){}[0]
-    open suspend fun chapterOpened(kotlin/Int) // io.github.yuroyami.kitepdf.epub/EpubScriptHandler.chapterOpened|chapterOpened(kotlin.Int){}[0]
-    open suspend fun prepare() // io.github.yuroyami.kitepdf.epub/EpubScriptHandler.prepare|prepare(){}[0]
-    open suspend fun pumpTimers(kotlin/Long): kotlin/Long? // io.github.yuroyami.kitepdf.epub/EpubScriptHandler.pumpTimers|pumpTimers(kotlin.Long){}[0]
-    open suspend fun tap(io.github.yuroyami.kitepdf.epub/EpubPage, kotlin/Double, kotlin/Double): kotlin/Boolean // io.github.yuroyami.kitepdf.epub/EpubScriptHandler.tap|tap(io.github.yuroyami.kitepdf.epub.EpubPage;kotlin.Double;kotlin.Double){}[0]
-}
-
 final class io.github.yuroyami.kitepdf.core.text/Hyphenator { // io.github.yuroyami.kitepdf.core.text/Hyphenator|null[0]
     constructor <init>(kotlin.collections/List<kotlin/String>, kotlin/Int = ..., kotlin/Int = ...) // io.github.yuroyami.kitepdf.core.text/Hyphenator.<init>|<init>(kotlin.collections.List<kotlin.String>;kotlin.Int;kotlin.Int){}[0]
 
@@ -179,6 +167,8 @@ final class io.github.yuroyami.kitepdf.epub/EpubDocument : io.github.yuroyami.ki
         final fun <get-chapterChanges>(): kotlinx.coroutines.flow/StateFlow<kotlin/Int> // io.github.yuroyami.kitepdf.epub/EpubDocument.chapterChanges.<get-chapterChanges>|<get-chapterChanges>(){}[0]
     final val chapterCount // io.github.yuroyami.kitepdf.epub/EpubDocument.chapterCount|{}chapterCount[0]
         final fun <get-chapterCount>(): kotlin/Int // io.github.yuroyami.kitepdf.epub/EpubDocument.chapterCount.<get-chapterCount>|<get-chapterCount>(){}[0]
+    final val chapterRevision // io.github.yuroyami.kitepdf.epub/EpubDocument.chapterRevision|{}chapterRevision[0]
+        final fun <get-chapterRevision>(): kotlin/Int // io.github.yuroyami.kitepdf.epub/EpubDocument.chapterRevision.<get-chapterRevision>|<get-chapterRevision>(){}[0]
     final val epubMetadata // io.github.yuroyami.kitepdf.epub/EpubDocument.epubMetadata|{}epubMetadata[0]
         final fun <get-epubMetadata>(): io.github.yuroyami.kitepdf.epub/EpubMetadata // io.github.yuroyami.kitepdf.epub/EpubDocument.epubMetadata.<get-epubMetadata>|<get-epubMetadata>(){}[0]
     final val fontSize // io.github.yuroyami.kitepdf.epub/EpubDocument.fontSize|{}fontSize[0]
@@ -203,8 +193,14 @@ final class io.github.yuroyami.kitepdf.epub/EpubDocument : io.github.yuroyami.ki
         final fun <get-pageWidth>(): kotlin/Double // io.github.yuroyami.kitepdf.epub/EpubDocument.pageWidth.<get-pageWidth>|<get-pageWidth>(){}[0]
     final val pages // io.github.yuroyami.kitepdf.epub/EpubDocument.pages|{}pages[0]
         final fun <get-pages>(): kotlin.collections/List<io.github.yuroyami.kitepdf.epub/EpubPage> // io.github.yuroyami.kitepdf.epub/EpubDocument.pages.<get-pages>|<get-pages>(){}[0]
+    final val readingFlow // io.github.yuroyami.kitepdf.epub/EpubDocument.readingFlow|{}readingFlow[0]
+        final fun <get-readingFlow>(): io.github.yuroyami.kitepdf.core/KiteReadingFlow // io.github.yuroyami.kitepdf.epub/EpubDocument.readingFlow.<get-readingFlow>|<get-readingFlow>(){}[0]
     final val remoteArrivals // io.github.yuroyami.kitepdf.epub/EpubDocument.remoteArrivals|{}remoteArrivals[0]
         final fun <get-remoteArrivals>(): kotlinx.coroutines.flow/StateFlow<kotlin/Int> // io.github.yuroyami.kitepdf.epub/EpubDocument.remoteArrivals.<get-remoteArrivals>|<get-remoteArrivals>(){}[0]
+    final val resolvesHrefs // io.github.yuroyami.kitepdf.epub/EpubDocument.resolvesHrefs|{}resolvesHrefs[0]
+        final fun <get-resolvesHrefs>(): kotlin/Boolean // io.github.yuroyami.kitepdf.epub/EpubDocument.resolvesHrefs.<get-resolvesHrefs>|<get-resolvesHrefs>(){}[0]
+    final val resourceRevision // io.github.yuroyami.kitepdf.epub/EpubDocument.resourceRevision|{}resourceRevision[0]
+        final fun <get-resourceRevision>(): kotlin/Int // io.github.yuroyami.kitepdf.epub/EpubDocument.resourceRevision.<get-resourceRevision>|<get-resourceRevision>(){}[0]
     final val scriptedChapters // io.github.yuroyami.kitepdf.epub/EpubDocument.scriptedChapters|{}scriptedChapters[0]
         final fun <get-scriptedChapters>(): kotlin.collections/List<kotlin/Int> // io.github.yuroyami.kitepdf.epub/EpubDocument.scriptedChapters.<get-scriptedChapters>|<get-scriptedChapters>(){}[0]
     final val settings // io.github.yuroyami.kitepdf.epub/EpubDocument.settings|{}settings[0]
@@ -235,6 +231,7 @@ final class io.github.yuroyami.kitepdf.epub/EpubDocument : io.github.yuroyami.ki
     final fun markNarration(kotlin/String?, kotlin/Boolean): kotlin/Boolean // io.github.yuroyami.kitepdf.epub/EpubDocument.markNarration|markNarration(kotlin.String?;kotlin.Boolean){}[0]
     final fun markupErrors(kotlin/Int): kotlin.collections/List<io.github.yuroyami.kitepdf.core.xml/KiteXmlError> // io.github.yuroyami.kitepdf.epub/EpubDocument.markupErrors|markupErrors(kotlin.Int){}[0]
     final fun mediaOverlayOf(kotlin/Int): io.github.yuroyami.kitepdf.epub/EpubMediaOverlay? // io.github.yuroyami.kitepdf.epub/EpubDocument.mediaOverlayOf|mediaOverlayOf(kotlin.Int){}[0]
+    final fun onRevision(kotlin/Function0<kotlin/Unit>): kotlin/Function0<kotlin/Unit> // io.github.yuroyami.kitepdf.epub/EpubDocument.onRevision|onRevision(kotlin.Function0<kotlin.Unit>){}[0]
     final fun page(io.github.yuroyami.kitepdf.core/KiteLocation): io.github.yuroyami.kitepdf.epub/EpubPage // io.github.yuroyami.kitepdf.epub/EpubDocument.page|page(io.github.yuroyami.kitepdf.core.KiteLocation){}[0]
     final fun pageCountIn(kotlin/Int): kotlin/Int // io.github.yuroyami.kitepdf.epub/EpubDocument.pageCountIn|pageCountIn(kotlin.Int){}[0]
     final fun pageIndexOf(io.github.yuroyami.kitepdf.core/KiteLocation): kotlin/Int? // io.github.yuroyami.kitepdf.epub/EpubDocument.pageIndexOf|pageIndexOf(io.github.yuroyami.kitepdf.core.KiteLocation){}[0]
@@ -247,6 +244,7 @@ final class io.github.yuroyami.kitepdf.epub/EpubDocument : io.github.yuroyami.ki
     final fun search(kotlin/String, io.github.yuroyami.kitepdf.core/KiteSearchOptions): kotlin.sequences/Sequence<io.github.yuroyami.kitepdf.core/KiteSearchHit> // io.github.yuroyami.kitepdf.epub/EpubDocument.search|search(kotlin.String;io.github.yuroyami.kitepdf.core.KiteSearchOptions){}[0]
     final fun search(kotlin/String, kotlin/Boolean = ...): kotlin.sequences/Sequence<io.github.yuroyami.kitepdf.core/KiteSearchHit> // io.github.yuroyami.kitepdf.epub/EpubDocument.search|search(kotlin.String;kotlin.Boolean){}[0]
     final fun setFragment(kotlin/Int, kotlin/String) // io.github.yuroyami.kitepdf.epub/EpubDocument.setFragment|setFragment(kotlin.Int;kotlin.String){}[0]
+    final fun spreadSideOf(io.github.yuroyami.kitepdf.core/KiteLocation, kotlin/Boolean): io.github.yuroyami.kitepdf.core/KitePageSide? // io.github.yuroyami.kitepdf.epub/EpubDocument.spreadSideOf|spreadSideOf(io.github.yuroyami.kitepdf.core.KiteLocation;kotlin.Boolean){}[0]
     final fun textRangeOf(io.github.yuroyami.kitepdf.core/KiteBookmark.Flow, io.github.yuroyami.kitepdf.core/KiteBookmark.Flow): io.github.yuroyami.kitepdf.core/KiteTextRange? // io.github.yuroyami.kitepdf.epub/EpubDocument.textRangeOf|textRangeOf(io.github.yuroyami.kitepdf.core.KiteBookmark.Flow;io.github.yuroyami.kitepdf.core.KiteBookmark.Flow){}[0]
     final fun textRangeOf(io.github.yuroyami.kitepdf.core/KiteLocation, kotlin/Int, kotlin/Int): io.github.yuroyami.kitepdf.core/KiteTextRange? // io.github.yuroyami.kitepdf.epub/EpubDocument.textRangeOf|textRangeOf(io.github.yuroyami.kitepdf.core.KiteLocation;kotlin.Int;kotlin.Int){}[0]
     final fun topOf(io.github.yuroyami.kitepdf.core/KiteBookmark): kotlin/Double? // io.github.yuroyami.kitepdf.epub/EpubDocument.topOf|topOf(io.github.yuroyami.kitepdf.core.KiteBookmark){}[0]
@@ -435,6 +433,8 @@ final class io.github.yuroyami.kitepdf.epub/EpubPage : io.github.yuroyami.kitepd
         final fun <get-chapter>(): kotlin/Int // io.github.yuroyami.kitepdf.epub/EpubPage.chapter.<get-chapter>|<get-chapter>(){}[0]
     final val chapterVersion // io.github.yuroyami.kitepdf.epub/EpubPage.chapterVersion|{}chapterVersion[0]
         final fun <get-chapterVersion>(): kotlin/Int // io.github.yuroyami.kitepdf.epub/EpubPage.chapterVersion.<get-chapterVersion>|<get-chapterVersion>(){}[0]
+    final val contentVersion // io.github.yuroyami.kitepdf.epub/EpubPage.contentVersion|{}contentVersion[0]
+        final fun <get-contentVersion>(): kotlin/Int // io.github.yuroyami.kitepdf.epub/EpubPage.contentVersion.<get-contentVersion>|<get-contentVersion>(){}[0]
     final val displayHeight // io.github.yuroyami.kitepdf.epub/EpubPage.displayHeight|{}displayHeight[0]
         final fun <get-displayHeight>(): kotlin/Double // io.github.yuroyami.kitepdf.epub/EpubPage.displayHeight.<get-displayHeight>|<get-displayHeight>(){}[0]
     final val displayWidth // io.github.yuroyami.kitepdf.epub/EpubPage.displayWidth|{}displayWidth[0]
@@ -447,6 +447,8 @@ final class io.github.yuroyami.kitepdf.epub/EpubPage : io.github.yuroyami.kitepd
         final fun <get-embeds>(): kotlin.collections/List<io.github.yuroyami.kitepdf.epub/EpubEmbed> // io.github.yuroyami.kitepdf.epub/EpubPage.embeds.<get-embeds>|<get-embeds>(){}[0]
     final val height // io.github.yuroyami.kitepdf.epub/EpubPage.height|{}height[0]
         final fun <get-height>(): kotlin/Double // io.github.yuroyami.kitepdf.epub/EpubPage.height.<get-height>|<get-height>(){}[0]
+    final val hyperlinks // io.github.yuroyami.kitepdf.epub/EpubPage.hyperlinks|{}hyperlinks[0]
+        final fun <get-hyperlinks>(): kotlin.collections/List<io.github.yuroyami.kitepdf.core/KiteLink> // io.github.yuroyami.kitepdf.epub/EpubPage.hyperlinks.<get-hyperlinks>|<get-hyperlinks>(){}[0]
     final val isContentLoaded // io.github.yuroyami.kitepdf.epub/EpubPage.isContentLoaded|{}isContentLoaded[0]
         final fun <get-isContentLoaded>(): kotlin/Boolean // io.github.yuroyami.kitepdf.epub/EpubPage.isContentLoaded.<get-isContentLoaded>|<get-isContentLoaded>(){}[0]
     final val links // io.github.yuroyami.kitepdf.epub/EpubPage.links|{}links[0]
@@ -485,9 +487,9 @@ final class io.github.yuroyami.kitepdf.epub/EpubRendition { // io.github.yuroyam
     final fun toString(): kotlin/String // io.github.yuroyami.kitepdf.epub/EpubRendition.toString|toString(){}[0]
 }
 
-final class io.github.yuroyami.kitepdf.epub/EpubScriptSession : io.github.yuroyami.kitepdf.epub/EpubScriptHandler, kotlin/AutoCloseable { // io.github.yuroyami.kitepdf.epub/EpubScriptSession|null[0]
     constructor <init>(io.github.yuroyami.kitepdf.epub/EpubDocument, kotlin/Function1<kotlin/Int, io.github.yuroyami.kitepdf.core.script/KiteScriptEngine>, kotlin/Function2<kotlin/String, kotlin/String, kotlin/Unit> = ..., kotlin/Function0<kotlin/Long>? = ..., kotlin/Int = ..., kotlin/String? = ..., kotlin/Function2<kotlin/String, io.github.yuroyami.kitepdf.core.font/FontSpec, io.github.yuroyami.kitepdf.core.render/KitePath?>? = ...) // io.github.yuroyami.kitepdf.epub/EpubScriptSession.<init>|<init>(io.github.yuroyami.kitepdf.epub.EpubDocument;kotlin.Function1<kotlin.Int,io.github.yuroyami.kitepdf.core.script.KiteScriptEngine>;kotlin.Function2<kotlin.String,kotlin.String,kotlin.Unit>;kotlin.Function0<kotlin.Long>?;kotlin.Int;kotlin.String?;kotlin.Function2<kotlin.String,io.github.yuroyami.kitepdf.core.font.FontSpec,io.github.yuroyami.kitepdf.core.render.KitePath?>?){}[0]
 
+final class io.github.yuroyami.kitepdf.epub/EpubScriptSession : io.github.yuroyami.kitepdf.core/KiteScriptHandler, kotlin/AutoCloseable { // io.github.yuroyami.kitepdf.epub/EpubScriptSession|null[0]
     final val document // io.github.yuroyami.kitepdf.epub/EpubScriptSession.document|{}document[0]
         final fun <get-document>(): io.github.yuroyami.kitepdf.epub/EpubDocument // io.github.yuroyami.kitepdf.epub/EpubScriptSession.document.<get-document>|<get-document>(){}[0]
     final val failures // io.github.yuroyami.kitepdf.epub/EpubScriptSession.failures|{}failures[0]
@@ -503,7 +505,7 @@ final class io.github.yuroyami.kitepdf.epub/EpubScriptSession : io.github.yuroya
     final fun unloadChapters() // io.github.yuroyami.kitepdf.epub/EpubScriptSession.unloadChapters|unloadChapters(){}[0]
     final suspend fun chapterOpened(kotlin/Int) // io.github.yuroyami.kitepdf.epub/EpubScriptSession.chapterOpened|chapterOpened(kotlin.Int){}[0]
     final suspend fun pumpTimers(kotlin/Long): kotlin/Long? // io.github.yuroyami.kitepdf.epub/EpubScriptSession.pumpTimers|pumpTimers(kotlin.Long){}[0]
-    final suspend fun tap(io.github.yuroyami.kitepdf.epub/EpubPage, kotlin/Double, kotlin/Double): kotlin/Boolean // io.github.yuroyami.kitepdf.epub/EpubScriptSession.tap|tap(io.github.yuroyami.kitepdf.epub.EpubPage;kotlin.Double;kotlin.Double){}[0]
+    final suspend fun tap(io.github.yuroyami.kitepdf.core/KitePage, kotlin/Double, kotlin/Double): kotlin/Boolean // io.github.yuroyami.kitepdf.epub/EpubScriptSession.tap|tap(io.github.yuroyami.kitepdf.core.KitePage;kotlin.Double;kotlin.Double){}[0]
 
     final object Companion { // io.github.yuroyami.kitepdf.epub/EpubScriptSession.Companion|null[0]
         final const val MAX_FAILURES // io.github.yuroyami.kitepdf.epub/EpubScriptSession.Companion.MAX_FAILURES|{}MAX_FAILURES[0]

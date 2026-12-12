@@ -150,18 +150,17 @@ public sealed interface KiteDocLayout {
          * The layout that [document] asks for. An EPUB book whose `rendition:flow` is
          * `scrolled-continuous` reads as one [Continuous] strip, and one that is `scrolled-doc`
          * reads in a [Paged] pager whose chapters each fit the width and scroll down (EPUB 3.3,
-         * #505). [io.github.yuroyami.kitepdf.epub.EpubSettings.scrolled] false keeps such a book
+         * #505). `EpubSettings.scrolled` false keeps such a book
          * in pages. A roll reads as a [Continuous] strip whose pages fill the width with no gap
          * between them (EPUB 3.4, #506). Every other document gets [pagedFor].
          */
         public fun forDocument(document: io.github.yuroyami.kitepdf.core.KiteDocument): KiteDocLayout {
-            val book = document as? io.github.yuroyami.kitepdf.epub.EpubDocument ?: return pagedFor(document)
-            if (book.epubMetadata.rendition.isRoll) return Continuous()
-            if (book.settings.scrolled == false) return pagedFor(document)
-            return when (book.epubMetadata.rendition.flow) {
-                io.github.yuroyami.kitepdf.epub.EpubFlow.SCROLLED_CONTINUOUS -> Continuous()
-                io.github.yuroyami.kitepdf.epub.EpubFlow.SCROLLED_DOC -> pagedFor(document).copy(fit = KitePageFit.WIDTH)
-                else -> if (book.settings.scrolled == true) Continuous() else pagedFor(document)
+            // The document says which flow, with the settings it was opened with (#693).
+            return when (runCatching { document.readingFlow }.getOrDefault(io.github.yuroyami.kitepdf.core.KiteReadingFlow.PAGED)) {
+                io.github.yuroyami.kitepdf.core.KiteReadingFlow.ROLL,
+                io.github.yuroyami.kitepdf.core.KiteReadingFlow.SCROLLED_CONTINUOUS -> Continuous()
+                io.github.yuroyami.kitepdf.core.KiteReadingFlow.SCROLLED_DOC -> pagedFor(document).copy(fit = KitePageFit.WIDTH)
+                io.github.yuroyami.kitepdf.core.KiteReadingFlow.PAGED -> pagedFor(document)
             }
         }
     }

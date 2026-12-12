@@ -41,7 +41,6 @@ import io.github.yuroyami.kitepdf.core.KitePage
 import io.github.yuroyami.kitepdf.core.KiteRectangle
 import io.github.yuroyami.kitepdf.core.KiteRole
 import io.github.yuroyami.kitepdf.core.KiteStructuredText
-import io.github.yuroyami.kitepdf.epub.EpubPage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
@@ -93,11 +92,10 @@ internal fun contentNodes(page: KitePage, strings: KiteViewerStrings): List<Page
             val rect = page.pageToDisplay(annotation.rect)
             out += PageAccessNode(rect, textIn(text, rect) ?: annotation.uri ?: strings.link, AccessKind.LINK)
         }
-        is EpubPage -> for (link in runCatching { page.links }.getOrDefault(emptyList())) {
-            out += PageAccessNode(link.rect, textIn(text, link.rect) ?: link.href.substringAfterLast('/').ifEmpty { strings.link }, AccessKind.LINK)
-        }
         else -> for (link in runCatching { page.hyperlinks }.getOrDefault(emptyList())) {
-            out += PageAccessNode(link.rect, textIn(text, link.rect) ?: link.uri ?: strings.link, AccessKind.LINK)
+            // An EPUB link names its target by the last part of its href.
+            val name = link.href?.let { href -> href.substringAfterLast('/').ifEmpty { strings.link } } ?: link.uri ?: strings.link
+            out += PageAccessNode(link.rect, textIn(text, link.rect) ?: name, AccessKind.LINK)
         }
     }
     return out

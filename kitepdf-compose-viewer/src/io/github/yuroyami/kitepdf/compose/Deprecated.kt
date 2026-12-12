@@ -19,7 +19,6 @@ import io.github.yuroyami.kitepdf.PdfDocument
 import io.github.yuroyami.kitepdf.core.KiteOutlineItem
 import io.github.yuroyami.kitepdf.core.parser.PdfDictionary
 import io.github.yuroyami.kitepdf.core.render.ReaderTheme
-import io.github.yuroyami.kitepdf.epub.EpubDocument
 
 /*
  * Migration aliases, this release cycle only. The viewer's format-neutral
@@ -96,14 +95,6 @@ internal fun legacyLinkTap(cb: (PdfAction) -> Boolean): (KiteLinkAction) -> Bool
 public fun rememberPdfViewState(document: PdfDocument, initialPage: Int = 0): KiteDocViewState =
     rememberKiteDocViewState(document, initialPage)
 
-@Deprecated(
-    "Renamed to rememberKiteDocViewState, which takes any KiteDocument",
-    ReplaceWith("rememberKiteDocViewState(document = document, initialPage = initialPage)"),
-)
-@Composable
-public fun rememberEpubViewState(document: EpubDocument, initialPage: Int = 0): KiteDocViewState =
-    rememberKiteDocViewState(document, initialPage)
-
 @Deprecated("Renamed to rememberKitePageRasterizer", ReplaceWith("rememberKitePageRasterizer()"))
 @Composable
 public fun rememberPdfRasterizer(): KitePageRasterizer = rememberKitePageRasterizer()
@@ -174,32 +165,6 @@ public fun PdfView(
 }
 
 // No quick fix, for the reason given on the PdfView above.
-@Deprecated("Renamed to KiteDocView, which takes any KiteDocument. Pass the same arguments by name. onLinkTap now takes a KiteLinkAction, and KiteLinkAction.Pdf holds the PdfAction.")
-@Composable
-public fun EpubView(
-    document: EpubDocument,
-    modifier: Modifier = Modifier,
-    page: Int? = null,
-    background: Color = Color.White,
-    theme: ReaderTheme? = null,
-    pageSpacing: Dp = 8.dp,
-    onPageRendered: ((pageIndex: Int, image: ImageBitmap) -> Unit)? = null,
-    onTap: ((Offset) -> Unit)? = null,
-    onLinkTap: ((PdfAction) -> Boolean)? = null,
-) {
-    KiteDocView(
-        document = document,
-        modifier = modifier,
-        page = page,
-        background = background,
-        theme = theme,
-        pageSpacing = pageSpacing,
-        onPageRendered = onPageRendered,
-        onTap = onTap,
-        onLinkTap = onLinkTap?.let(::legacyLinkTap),
-    )
-}
-
 @Deprecated(
     "Renamed to KiteSelectionMenu",
     ReplaceWith(

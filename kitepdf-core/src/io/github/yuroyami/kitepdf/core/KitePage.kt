@@ -90,11 +90,18 @@ public interface KitePage {
     public fun readingOrder(): List<KiteReadingItem> = emptyList()
 
     /**
-     * The links of this page, each with its area and where it leads (#433). XPS and SVG pages
-     * give theirs here. A PDF page gives its links with their actions as `PdfPage.annotations`,
-     * and an EPUB page as `EpubPage.links`, so this list is empty for both.
+     * The links of this page, each with its area and where it leads (#433). XPS, SVG and EPUB
+     * pages give theirs here. A PDF page gives its links with their actions as
+     * `PdfPage.annotations`, so this list is empty for a PDF page.
      */
     public val hyperlinks: List<KiteLink> get() = emptyList()
+
+    /**
+     * A number that moves when something changes what this page draws after it was laid out, such
+     * as a remote picture that landed or a script that changed the chapter (#693). A viewer adds
+     * it to the key of its cached drawing. 0 for a page whose drawing never changes.
+     */
+    public val contentVersion: Int get() = 0
 }
 
 /**
@@ -286,6 +293,75 @@ public interface KiteDocument : AutoCloseable {
      */
     public fun topOf(bookmark: KiteBookmark): Double? = null
 
+    /* ── reading and live content (#693) ──────────────────────────────────── */
+
+    /**
+     * How the document asks to be read: in pages, or as a scrolled strip. An EPUB book says it
+     * in its `rendition:flow` and `rendition:layout` properties. [KiteReadingFlow.PAGED] by default.
+     */
+    public val readingFlow: KiteReadingFlow get() = KiteReadingFlow.PAGED
+
+    /**
+     * The side of a two-page spread that the page at [location] asks for, or null when the
+     * document does not say. [landscape] is true when the viewport is wider than high, since a
+     * chapter can ask for spreads in landscape only.
+     */
+    public fun spreadSideOf(location: KiteLocation, landscape: Boolean): KitePageSide? = null
+
+    /**
+     * False when [chapter] is outside the linear reading order, as an EPUB chapter with
+     * `linear="no"` is. A viewer may skip such a chapter when the reader turns pages. True by default.
+     */
+    public fun isLinear(chapter: Int): Boolean = true
+
+    /**
+     * Where [href] leads inside the document, or null when it leads nowhere in it. [href] is a
+     * path inside the document with an optional fragment, as [KiteLink.href] gives one.
+     */
+    public fun bookmarkOf(href: String): KiteBookmark? = null
+
+    /**
+     * True when the document's links name their places by href, as an EPUB book does, so that a
+     * viewer resolves a link with [bookmarkOf]. False by default.
+     */
+    public val resolvesHrefs: Boolean get() = false
+
+    /** The markup errors of [chapter]. Empty for a document without markup, and by default. */
+    public fun markupErrors(chapter: Int): List<io.github.yuroyami.kitepdf.core.xml.KiteXmlError> = emptyList()
+
+    /** True when [chapter] has scripts of its own, which a [KiteScriptHandler] runs. False by default. */
+    public fun isScripted(chapter: Int): Boolean = false
+
+    /**
+     * Tells the document that the reader went to [fragment] of [chapter], so that the element
+     * there matches the CSS `:target` selector. Does nothing by default.
+     */
+    public fun setFragment(chapter: Int, fragment: String) {}
+
+    /**
+     * Waits up to [wait] for the remote resources that size the layout of [chapter], such as
+     * fonts and pictures with no declared size. Returns at once by default.
+     */
+    public suspend fun awaitLayoutResources(chapter: Int, wait: kotlin.time.Duration) {}
+
+    /**
+     * Counts the changes that the document's own scripts made to its chapters. A change can add
+     * or take pages, so a viewer takes the page counts again when it moves. 0 by default.
+     */
+    public val chapterRevision: Int get() = 0
+
+    /**
+     * Counts the remote resources that landed since the document opened. A viewer draws a page
+     * again when its [KitePage.contentVersion] moved. 0 by default.
+     */
+    public val resourceRevision: Int get() = 0
+
+    /**
+     * Calls [listener] after [chapterRevision] or [resourceRevision] moves, on the thread that
+     * moved it, and returns a function that removes the listener. Never calls it by default.
+     */
+    public fun onRevision(listener: () -> Unit): () -> Unit = {}
+
     /* ── text ranges (#944) ──────────────────────────────────────────────── */
 
     /**
@@ -311,4 +387,28 @@ public interface KiteDocument : AutoCloseable {
      * document. This lays out the chapters the range touches.
      */
     public fun locate(range: KiteTextRange): KiteTextRangeHits? = null
+}
+
+/** How a document asks to be read (#693). */
+public enum class KiteReadingFlow {
+    /** One page at a time. */
+    PAGED,
+
+    /** One page at a time, each chapter one tall page that fits the width and scrolls down. */
+    SCROLLED_DOC,
+
+    /** One scrolled strip of all pages. */
+    SCROLLED_CONTINUOUS,
+
+    /** One strip of pages that fill the width with no gap between them, as an EPUB roll. */
+    ROLL,
+}
+
+/** The side of a two-page spread that a page asks for (#693). */
+public enum class KitePageSide {
+    LEFT,
+    RIGHT,
+
+    /** The page shows alone, with no page next to it. */
+    ALONE,
 }

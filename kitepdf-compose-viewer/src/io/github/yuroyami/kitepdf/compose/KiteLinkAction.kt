@@ -5,8 +5,6 @@ import io.github.yuroyami.kitepdf.core.KiteBookmark
 import io.github.yuroyami.kitepdf.core.KiteLink
 import io.github.yuroyami.kitepdf.core.KiteLinkKind
 import io.github.yuroyami.kitepdf.core.KiteRectangle
-import io.github.yuroyami.kitepdf.epub.EpubLink
-import io.github.yuroyami.kitepdf.epub.EpubLinkKind
 
 /**
  * A link that the reader tapped, handed to [KiteDocView]'s `onLinkTap` before the viewer acts
@@ -19,8 +17,8 @@ import io.github.yuroyami.kitepdf.epub.EpubLinkKind
  *    [KiteDocViewState.displayRectToViewport].
  *
  * Each subclass keeps its format's own link for what these leave out. [Pdf] holds the parsed
- * [PdfAction]: a go-to, a URI, a Launch, JavaScript, a form submit. [Epub] holds the [EpubLink],
- * whose href `EpubDocument.linkTarget` reads. [Plain] holds the [KiteLink] of an XPS or SVG page.
+ * [PdfAction]: a go-to, a URI, a Launch, JavaScript, a form submit. [Epub] holds the [Epub.href]
+ * of a book's link, which `EpubDocument.linkTarget` reads. [Plain] holds the [KiteLink] of an XPS or SVG page.
  *
  * A document can name any scheme, `file:`, `intent:` and `javascript:` included, so open only
  * the ones you trust:
@@ -80,23 +78,23 @@ public sealed class KiteLinkAction(
         override fun toString(): String = "KiteLinkAction.Pdf($action, page $pageIndex)"
     }
 
-    /** An EPUB link. `EpubDocument.linkTarget` reads the element that its [EpubLink.href] points at. */
+    /**
+     * An EPUB link. `EpubDocument.linkTarget` reads the element that its [href] points at.
+     *
+     * @property href the link as the book wrote it: a path inside the book with its fragment, or
+     *   an address with a scheme.
+     */
     public class Epub internal constructor(
-        public val link: EpubLink,
+        public val href: String,
+        override val kind: KiteLinkKind,
         override val pageIndex: Int,
+        override val rect: KiteRectangle,
         override val target: KiteBookmark?,
         followedByViewer: Boolean = false,
     ) : KiteLinkAction(followedByViewer) {
-        override val rect: KiteRectangle get() = link.rect
-        override val uri: String? get() = link.href.takeIf { hasScheme(it) }
-        override val kind: KiteLinkKind get() = when (link.kind) {
-            EpubLinkKind.LINK -> KiteLinkKind.LINK
-            EpubLinkKind.NOTE_REFERENCE -> KiteLinkKind.NOTE_REFERENCE
-            EpubLinkKind.GLOSSARY_REFERENCE -> KiteLinkKind.GLOSSARY_REFERENCE
-            EpubLinkKind.BIBLIOGRAPHY_REFERENCE -> KiteLinkKind.BIBLIOGRAPHY_REFERENCE
-        }
+        override val uri: String? get() = href.takeIf { hasScheme(it) }
 
-        override fun toString(): String = "KiteLinkAction.Epub(${link.href}, $kind, page $pageIndex)"
+        override fun toString(): String = "KiteLinkAction.Epub($href, $kind, page $pageIndex)"
     }
 
     /** A link of a page that gives plain links, such as an XPS or an SVG page. */

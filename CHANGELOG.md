@@ -24,6 +24,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`HyphenationSets.EnUs`, `HyphenationSets.De1996` and so on). `Hyphenator.register` in `kitepdf-epub` makes a
   set available to EPUB layout and to the text writer. A shrinker keeps only the sets that an app names. The
   `HyphenationSet` interface in `kitepdf-core` lets an app register a set that KitePDF does not bundle (#687).
+- Members of `KiteDocument`, `KitePage` and `KiteLink` in `kitepdf-core` that a viewer reads to show a book
+  without knowing its format: `readingFlow`, `spreadSideOf`, `isLinear`, `bookmarkOf(href)`, `resolvesHrefs`,
+  `markupErrors`, `isScripted`, `setFragment`, `awaitLayoutResources`, `chapterRevision`, `resourceRevision`,
+  `onRevision`, `KitePage.contentVersion`, `KiteLink.href` and `KiteLink.kind`. Each one has a default, so a
+  `KiteDocument` of an app's own compiles as before. `EpubDocument` and `EpubPage` fill them in, and an EPUB page
+  now gives its links as `hyperlinks` too (#693).
+- `KiteScriptHandler` in `kitepdf-core`: the script handler that `KiteDocView` takes as `epubScripts` (#693).
 
 ### Changed
 
@@ -33,6 +40,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `Hyphenator.register(HyphenationSets.EnUs, ...)` with its languages, or `Hyphenator.register(HyphenationSets.all)`,
   before it opens a book. `Hyphenator.enUs()` throws `IllegalStateException` when no `en-us` set is registered
   (#687).
+- `kitepdf-compose-viewer` no longer depends on `kitepdf-epub`, so an app that shows only PDFs in the viewer no
+  longer ships the EPUB engine and `kitepdf-svg`. An app that shows EPUB books adds `kitepdf-epub`, or uses the
+  `kitepdf` artifact as before. Three viewer APIs changed with it (#693):
+  - `KiteLinkAction.Epub` holds `href` and `kind` in place of an `EpubLink`. Read `action.href` where code read
+    `action.link.href`.
+  - The `epubScripts` parameter of `KiteDocView` takes a `KiteScriptHandler`. `EpubScriptHandler` is now another
+    name for it, so `EpubScriptRunner` and `EpubScriptSession` fit as before. A handler of an app's own
+    overrides `tap(page: KitePage, x, y)` and casts the page to `EpubPage`.
 - KitePDF is built with Kotlin 2.5.0 and Compose Multiplatform 1.13.0. The klibs for iOS, macOS, Linux,
   Windows, JS and Wasm now have ABI version 2.5.0, so a project that uses them needs Kotlin 2.5.0 or newer.
   The JVM and Android artifacts still work with Kotlin 2.4.
@@ -40,6 +55,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 
+- `EpubView` and `rememberEpubViewState` of `kitepdf-compose-viewer`, deprecated since 0.13.0. Use `KiteDocView`
+  and `rememberKiteDocViewState`, which take any `KiteDocument` (#693).
 - The watchOS arm32 artifacts. Kotlin 2.5.0 no longer builds the `watchosArm32` target. Apple Watch Series 3
   and older used it.
 

@@ -279,7 +279,7 @@ class LinkTapSceneTest {
             val shown = mutableListOf<String>()
             val consumed = handleLinkTap(state, scope, { tapped ->
                 tapped.kind == KiteLinkKind.NOTE_REFERENCE &&
-                    doc.linkTarget((tapped as KiteLinkAction.Epub).link.href)?.let { shown += it.text } != null
+                    doc.linkTarget((tapped as KiteLinkAction.Epub).href)?.let { shown += it.text } != null
             }, centreOf(link))
             assertTrue(consumed, "the host consumed the tap")
             assertEquals(listOf("The note."), shown)
@@ -336,7 +336,7 @@ class LinkTapSceneTest {
             val rect = KiteRectangle(10.0, 10.0, 50.0, 30.0)
             assertTrue(onTestUiThread { overlay!!.followLink("OEBPS/ch2.xhtml", rect) }, "the host took it")
             val action = offered.single() as KiteLinkAction.Epub
-            assertEquals("OEBPS/ch2.xhtml", action.link.href)
+            assertEquals("OEBPS/ch2.xhtml", action.href)
             assertEquals(rect, action.rect)
             assertEquals(0, action.pageIndex)
             assertEquals(doc.bookmarkOf("OEBPS/ch2.xhtml"), action.target)
@@ -364,7 +364,7 @@ class LinkTapSceneTest {
             val offered = mutableListOf<KiteLinkAction>()
             assertTrue(handleLinkTap(state, scope, { offered += it; true }, centreOf(link)))
             val tapped = offered.single() as KiteLinkAction.Epub
-            assertEquals("OEBPS/ch2.xhtml", tapped.link.href)
+            assertEquals("OEBPS/ch2.xhtml", tapped.href)
             assertEquals(KiteLinkKind.LINK, tapped.kind)
             assertEquals(null, tapped.uri)
             assertEquals(doc.bookmarkOf("OEBPS/ch2.xhtml"), tapped.target)
@@ -390,7 +390,7 @@ class LinkTapSceneTest {
             state = rememberKiteDocViewState(doc)
             KiteDocView(
                 state = state, modifier = Modifier.fillMaxSize(), zoomSpec = KiteZoomSpec(doubleTapEnabled = false),
-                onLinkTap = { offered += (it as KiteLinkAction.Epub).link.href; true },
+                onLinkTap = { offered += (it as KiteLinkAction.Epub).href; true },
             )
         }.use { scene ->
             val driver = SceneTestDriver(scene)

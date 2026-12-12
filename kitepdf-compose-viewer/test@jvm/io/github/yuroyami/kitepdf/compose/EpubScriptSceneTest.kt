@@ -216,7 +216,7 @@ class EpubScriptSceneTest {
             state = rememberKiteDocViewState(doc)
             KiteDocView(
                 state = state, modifier = Modifier.fillMaxSize(), zoomSpec = KiteZoomSpec(doubleTapEnabled = false),
-                onLinkTap = { offered += (it as KiteLinkAction.Epub).link.href; true },
+                onLinkTap = { offered += (it as KiteLinkAction.Epub).href; true },
                 epubScripts = scripts,
             )
         }.use { scene ->

@@ -8,7 +8,7 @@
     The viewer is built on Compose Multiplatform 1.13.0-alpha02, a pre-release, and depends on it, as `kitepdf-media` does. An app on an older Compose release that adds it gets 1.13.0-alpha02 in its build.
 
 !!! note
-    The viewer depends on `kitepdf-pdf` and `kitepdf-epub`, and `kitepdf-epub` on `kitepdf-svg`. An app that shows only PDFs therefore still ships the EPUB engine, about 3 MB of JVM jars ([what each artifact adds](getting-started.md#what-each-artifact-adds-to-an-app)). It ships no hyphenation patterns unless it adds `kitepdf-hyphenation` or `kitepdf`.
+    The viewer depends on `kitepdf-pdf`, but not on the other formats. An app that shows only PDFs ships no EPUB engine ([what each artifact adds](getting-started.md#what-each-artifact-adds-to-an-app)). To show EPUB books, CBZ comics, SVG or XPS, add the artifact of that format, or `kitepdf` for all of them.
 
 === "Kotlin Multiplatform"
 
@@ -737,7 +737,7 @@ For the facts that only one format has, match the subclass:
 | Subclass | Comes from | Holds |
 | --- | --- | --- |
 | `KiteLinkAction.Pdf` | A PDF link, or a form widget action that the viewer does not do | The parsed `PdfAction`: a go-to, a URI, a remote go-to, a Launch, JavaScript or a form submit |
-| `KiteLinkAction.Epub` | An EPUB link | The `EpubLink`, whose `href` `EpubDocument.linkTarget` reads |
+| `KiteLinkAction.Epub` | An EPUB link | The link's `href`, which `EpubDocument.linkTarget` reads |
 | `KiteLinkAction.Plain` | An XPS or SVG link | The page's `KiteLink` |
 
 ```kotlin
@@ -773,7 +773,7 @@ An EPUB link can say that it points to a note, a glossary entry or a bibliograph
 KiteDocView(
     state = state,
     onLinkTap = { link ->
-        val href = (link as? KiteLinkAction.Epub)?.link?.href
+        val href = (link as? KiteLinkAction.Epub)?.href
         val isNote = link.kind == KiteLinkKind.NOTE_REFERENCE
         val note = if (isNote && href != null) book.linkTarget(href) else null
         if (note != null) {
@@ -790,7 +790,7 @@ Some books do not mark their notes. An endnote link can be a plain `<a href="not
 
 ```kotlin
 onLinkTap = { link ->
-    val href = (link as? KiteLinkAction.Epub)?.link?.href
+    val href = (link as? KiteLinkAction.Epub)?.href
     // This book keeps its endnotes in one chapter and does not mark the links to them
     val isNote = href != null && href.substringBefore('#') == notesChapter
     val note = if (isNote) book.linkTarget(href) else null

@@ -171,7 +171,10 @@ public class EpubScriptSession(
         settle()
     }
 
-    override suspend fun tap(page: EpubPage, x: Double, y: Double): Boolean {
+    override suspend fun tap(page: io.github.yuroyami.kitepdf.core.KitePage, x: Double, y: Double): Boolean =
+        page is EpubPage && tapBookPage(page, x, y)
+
+    private suspend fun tapBookPage(page: EpubPage, x: Double, y: Double): Boolean {
         if (!page.document.sharesBookWith(document)) return false
         val windows = open(page.chapter) ?: return false
         // A tap on a frame goes to the frame's document, at the point inside the frame (#528).

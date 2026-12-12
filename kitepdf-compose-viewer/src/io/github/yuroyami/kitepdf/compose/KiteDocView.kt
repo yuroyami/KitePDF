@@ -93,15 +93,13 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import io.github.yuroyami.kitepdf.core.KiteBookmark
 import io.github.yuroyami.kitepdf.core.KiteDocument
+import io.github.yuroyami.kitepdf.core.KiteLinkKind
 import io.github.yuroyami.kitepdf.core.KitePage
 import io.github.yuroyami.kitepdf.core.KiteRectangle
 import io.github.yuroyami.kitepdf.PdfAction
 import io.github.yuroyami.kitepdf.PdfAnnotation
 import io.github.yuroyami.kitepdf.PdfDocument
 import io.github.yuroyami.kitepdf.PdfPage
-import io.github.yuroyami.kitepdf.epub.EpubDocument
-import io.github.yuroyami.kitepdf.epub.EpubLink
-import io.github.yuroyami.kitepdf.epub.EpubPage
 import io.github.yuroyami.kitepdf.core.render.KITE_DEFAULT_MAX_RASTER_PIXELS
 import io.github.yuroyami.kitepdf.core.render.ReaderTheme
 import io.github.yuroyami.kitepdf.core.render.KiteMatrix
@@ -258,7 +256,7 @@ public fun KiteDocView(
      * set, follows a change of `location` as a link, and takes the page counts again and draws
      * a page again when a script changed its chapter.
      */
-    epubScripts: io.github.yuroyami.kitepdf.epub.EpubScriptHandler? = null,
+    epubScripts: io.github.yuroyami.kitepdf.core.KiteScriptHandler? = null,
     /**
      * What the viewer does with a link to an address outside the document, such as a web page,
      * that [onLinkTap] does not take. By default it asks the reader, then opens a web or mail
@@ -355,7 +353,7 @@ public fun KiteDocView(
     // The handlers whose engine is ready. A tap reaches a script only once its handler has
     // prepared, which on the web is the moment the engine has compiled.
     var preparedScripts by remember { mutableStateOf<io.github.yuroyami.kitepdf.PdfScriptHandler?>(null) }
-    var preparedEpubScripts by remember { mutableStateOf<io.github.yuroyami.kitepdf.epub.EpubScriptHandler?>(null) }
+    var preparedEpubScripts by remember { mutableStateOf<io.github.yuroyami.kitepdf.core.KiteScriptHandler?>(null) }
 
     // The document's own scripts: its open action once, then each page's as the reader
     // reaches it, and the timers a script set, pumped a frame at a time.
@@ -407,7 +405,9 @@ public fun KiteDocView(
     // location that one asks for goes the way of a link (#41).
     // Keyed on the state too, so a new state for the same book follows its own chapters (#714).
     LaunchedEffect(epubScripts, state, state.document) {
-        val book = state.document as? EpubDocument ?: return@LaunchedEffect
+        val book = state.document
+        // A PDF runs its scripts through `scripts`, and has no chapters to follow (#693).
+        if (book is PdfDocument) return@LaunchedEffect
         // Without scripts the book still takes the fragment the reader goes to, for `:target` (#550).
         val handler = epubScripts ?: return@LaunchedEffect state.followChapters(book, null, scriptLane)
         scriptCall("prepare", Unit) { handler.prepare() }
@@ -549,15 +549,17 @@ public fun KiteDocView(
  */
 internal fun scriptedTap(
     state: KiteDocViewState,
-    handler: io.github.yuroyami.kitepdf.epub.EpubScriptHandler?,
+    handler: io.github.yuroyami.kitepdf.core.KiteScriptHandler?,
     offset: Offset,
-): Triple<io.github.yuroyami.kitepdf.epub.EpubScriptHandler, EpubPage, Offset>? {
+): Triple<io.github.yuroyami.kitepdf.core.KiteScriptHandler, KitePage, Offset>? {
     if (handler == null) return null
     val hit = state.hitTestDisplay(offset) ?: return null
-    val page = state.pageAt(hit.pageIndex) as? EpubPage ?: return null
+    val page = state.pageAt(hit.pageIndex) ?: return null
+    if (page is PdfPage) return null
     // A page whose content is not in memory would lay its chapter out here on the UI thread (#377).
     if (!page.isContentLoaded) return null
-    val scripted = runCatching { page.document.isScripted(page.chapter) }.getOrDefault(false)
+    val chapter = hit.location?.chapter ?: return null
+    val scripted = runCatching { state.document.isScripted(chapter) }.getOrDefault(false)
     return if (scripted) Triple(handler, page, Offset(hit.x.toFloat(), hit.y.toFloat())) else null
 }
 
@@ -632,27 +634,6 @@ private fun linkTap(
             }
             return false
         }
-        is EpubPage -> {
-            // hitTest maps through the EPUB flip, so hit.y is y-up; links are
-            // y-down display rects. Flip back.
-            val dy = page.displayHeight - hit.y
-            for (link in page.links.asReversed()) {
-                val r = link.rect
-                if (hit.x < r.left || hit.x > r.right || dy < r.bottom || dy > r.top) continue
-                // A bookmark needs no layout to build, and following it lays out
-                // the target chapter alone rather than the whole book.
-                val target = if (hasScheme(link.href)) null else (state.document as? EpubDocument)?.bookmarkOf(link.href)
-                val navigates = target != null && state.canNavigate
-                // The host may show a note or an entry in place instead (#277, #444).
-                val action = KiteLinkAction.Epub(link, hit.pageIndex, target, navigates)
-                if (onLinkTap?.invoke(action) == true) return true
-                if (target == null) return state.offerExternalLink(action.uri)
-                if (!navigates) return false
-                scope.launch { state.scrollTo(target, animate = true) }
-                return true
-            }
-            return false
-        }
         else -> {
             // An XPS or SVG page gives plain links: an address, or a page and a height on it (#433).
             val links = page?.hyperlinks.orEmpty()
@@ -661,6 +642,10 @@ private fun linkTap(
             for (link in links.asReversed()) {
                 val r = link.rect
                 if (x < r.left || x > r.right || y < r.bottom || y > r.top) continue
+                // An EPUB link names its place by href (#693). The host may show a note or an
+                // entry in place instead (#277, #444).
+                val href = link.href
+                if (href != null) return followHref(state, scope, onLinkTap, hit.pageIndex, href, link.kind, r)
                 val target = link.target
                 val navigates = target != null && state.canNavigate
                 if (onLinkTap?.invoke(KiteLinkAction.Plain(link, hit.pageIndex, navigates)) == true) return true
@@ -696,15 +681,9 @@ internal fun followOverlayLink(
     href: String,
     rect: KiteRectangle,
 ): Boolean {
-    if (state.pageAt(pageIndex) is EpubPage) {
-        val target = if (hasScheme(href)) null else (state.document as? EpubDocument)?.bookmarkOf(href)
-        val navigates = target != null && state.canNavigate
-        val action = KiteLinkAction.Epub(EpubLink(rect, href), pageIndex, target, navigates)
-        if (onLinkTap?.invoke(action) == true) return true
-        if (target == null) return state.offerExternalLink(action.uri)
-        if (!navigates) return false
-        scope.launch { state.scrollTo(target, animate = true) }
-        return true
+    // A book resolves the href to a place in it (#693).
+    if (state.document.resolvesHrefs && state.pageAt(pageIndex) != null) {
+        return followHref(state, scope, onLinkTap, pageIndex, href, KiteLinkKind.LINK, rect)
     }
     // Another page has no paths of its own to resolve, so only an address goes to the host.
     val link = io.github.yuroyami.kitepdf.core.KiteLink(rect, uri = href.takeIf { hasScheme(it) })
@@ -730,7 +709,7 @@ internal fun io.github.yuroyami.kitepdf.PdfDestination.displayY(page: KitePage):
 /**
  * Convenience entry point: remembers its own state internally. Takes any
  * [KiteDocument], so a [PdfDocument] and an
- * [io.github.yuroyami.kitepdf.epub.EpubDocument] both go here.
+ * `EpubDocument` both go here.
  *
  * ```kotlin
  * KiteDocView(document = doc, modifier = Modifier.fillMaxSize())          // whole document
@@ -1091,7 +1070,7 @@ private fun PageSlotContent(
         }
         // What a screen reader finds on the page: its text, links and fields at their places (#427).
         PageSemantics(state, page, pageIndex, Modifier.fillMaxSize())
-        if (page is EpubPage && state.showMarkupErrors) KiteMarkupErrorNotice(state, page, pageIndex)
+        if (page !is PdfPage && state.showMarkupErrors) KiteMarkupErrorNotice(state, pageIndex)
         // The host's elements, in the page's frame, so the zoom and pan move them with the page (#30).
         if (pageOverlay != null) PageOverlay(page, pageIndex, pageOverlay, Modifier.fillMaxSize())
     }
@@ -2475,7 +2454,7 @@ private const val ZOOM_STEPS_PER_OCTAVE = 4.0
 
 /** Whether [this] is an EPUB roll, whose pages show as one strip with no gap (EPUB 3.4, #506). */
 internal fun io.github.yuroyami.kitepdf.core.KiteDocument.isRoll(): Boolean =
-    (this as? EpubDocument)?.epubMetadata?.rendition?.isRoll == true
+    runCatching { readingFlow }.getOrNull() == io.github.yuroyami.kitepdf.core.KiteReadingFlow.ROLL
 
 /**
  * The rasterizer that every slot of a layout shares, for a [KiteRenderSpec.Rasterized] view. The
@@ -2491,4 +2470,28 @@ private fun rememberLayoutRasterizer(state: KiteDocViewState, renderSpec: KiteRe
     rasterizer.textOffMain = state.hostTextOffMain
     state.RegisterRasterizer(rasterizer)
     return rasterizer
+}
+
+/**
+ * Follows [href], a link of a book on page [pageIndex] over [rect]: [onLinkTap] first, then the
+ * viewer for a place inside the book, then the reader for an address outside it (#41, #693).
+ * A bookmark needs no layout to build, and following it lays out the target chapter alone.
+ */
+private fun followHref(
+    state: KiteDocViewState,
+    scope: kotlinx.coroutines.CoroutineScope,
+    onLinkTap: ((KiteLinkAction) -> Boolean)?,
+    pageIndex: Int,
+    href: String,
+    kind: KiteLinkKind,
+    rect: KiteRectangle,
+): Boolean {
+    val target = if (hasScheme(href)) null else state.document.bookmarkOf(href)
+    val navigates = target != null && state.canNavigate
+    val action = KiteLinkAction.Epub(href, kind, pageIndex, rect, target, navigates)
+    if (onLinkTap?.invoke(action) == true) return true
+    if (target == null) return state.offerExternalLink(action.uri)
+    if (!navigates) return false
+    scope.launch { state.scrollTo(target, animate = true) }
+    return true
 }

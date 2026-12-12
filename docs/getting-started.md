@@ -59,7 +59,7 @@ The size of each JVM jar of KitePDF's own code, as the build writes it. A depend
 | `kitepdf-javascript` | 0.3 MB | the script runners, without KiteJS |
 | `kitepdf-media` | 0.2 MB | the media players, without KitePlayer |
 
-Only `kitepdf` depends on `kitepdf-hyphenation`, and it registers every set. An app that depends on `kitepdf-epub` without `kitepdf` carries no hyphenation patterns until it adds `kitepdf-hyphenation`, and then keeps only the sets it registers ([Hyphenation](epub.md#hyphenation)). `kitepdf-compose-viewer` depends on `kitepdf-epub` and `kitepdf-svg`, so an app that shows its PDFs in the viewer carries the EPUB engine (#693).
+Only `kitepdf` depends on `kitepdf-hyphenation`, and it registers every set. An app that depends on `kitepdf-epub` without `kitepdf` carries no hyphenation patterns until it adds `kitepdf-hyphenation`, and then keeps only the sets it registers ([Hyphenation](epub.md#hyphenation)). `kitepdf-compose-viewer` depends on `kitepdf-pdf` only, so an app that shows its PDFs in the viewer carries no EPUB engine.
 
 ## 2. Open a document
 

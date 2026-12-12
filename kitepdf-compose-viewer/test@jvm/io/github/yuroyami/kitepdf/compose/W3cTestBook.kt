@@ -95,7 +95,7 @@ internal class W3cTestBook(val folder: File, private val instanceKey: String = "
         val slots = (0 until chapters).flatMap { c -> (0 until pages(c)).map { c to it } }
         return slots to pairSpreads(slots.size, rightToLeft = doc.epubMetadata.rightToLeft) { slot ->
             val (c, p) = slots[slot]
-            epubSide(doc, c, p, landscape)
+            spreadSideFor(doc.spreadSideOf(io.github.yuroyami.kitepdf.core.KiteLocation(c, p), landscape))
         }
     }
 

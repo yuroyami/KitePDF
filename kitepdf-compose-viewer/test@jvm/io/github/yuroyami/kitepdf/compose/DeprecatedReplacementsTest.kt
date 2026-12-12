@@ -64,7 +64,7 @@ class DeprecatedReplacementsTest {
     @Test
     fun every_quick_fix_passes_every_argument_by_name() {
         val found = deprecations()
-        assertTrue(found.size >= 10, "the source was not read: ${found.map { it.name }}")
+        assertTrue(found.size >= 9, "the source was not read: ${found.map { it.name }}")
         for (deprecation in found) {
             val replacement = deprecation.replacement ?: continue
             val open = replacement.indexOf('(')
@@ -83,7 +83,7 @@ class DeprecatedReplacementsTest {
     @Test
     fun a_function_whose_link_callback_changed_type_has_no_quick_fix() {
         val withLinks = deprecations().filter { "onLinkTap" in it.parameters }
-        assertEquals(3, withLinks.size, "PdfView twice and EpubView: ${withLinks.map { it.name }}")
+        assertEquals(2, withLinks.size, "PdfView twice: ${withLinks.map { it.name }}")
         for (deprecation in withLinks) {
             assertEquals(null, deprecation.replacement, "${deprecation.name} has a quick fix that cannot keep onLinkTap")
         }

@@ -22,7 +22,7 @@ import kotlin.math.floor
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.Channel
-import io.github.yuroyami.kitepdf.epub.EpubScriptHandler
+import io.github.yuroyami.kitepdf.core.KiteScriptHandler
 import kotlinx.coroutines.channels.SendChannel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -110,7 +110,7 @@ internal fun KiteScriptTimers(state: KiteDocViewState, scripts: PdfScriptHandler
 
 /** [KiteScriptTimers] for the scripts of an EPUB, which a book's own handler runs (#41). */
 @Composable
-internal fun KiteEpubScriptTimers(state: KiteDocViewState, scripts: EpubScriptHandler?, lane: CoroutineDispatcher) {
+internal fun KiteEpubScriptTimers(state: KiteDocViewState, scripts: KiteScriptHandler?, lane: CoroutineDispatcher) {
     if (scripts == null) return
     LaunchedEffect(state, scripts, lane) {
         pumpScriptTimers(

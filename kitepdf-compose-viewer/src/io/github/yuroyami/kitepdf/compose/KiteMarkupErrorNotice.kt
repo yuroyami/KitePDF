@@ -17,7 +17,6 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.yuroyami.kitepdf.core.xml.KiteXmlError
-import io.github.yuroyami.kitepdf.epub.EpubPage
 import kotlinx.coroutines.withContext
 
 /**
@@ -26,12 +25,14 @@ import kotlinx.coroutines.withContext
  * the viewer still shows what it could lay out, below the notice.
  */
 @Composable
-internal fun KiteMarkupErrorNotice(state: KiteDocViewState, page: EpubPage, slot: Int, modifier: Modifier = Modifier) {
-    if (state.locationOf(slot)?.page != 0) return
-    val errors by produceState(emptyList<KiteXmlError>(), page.document, page.chapter) {
+internal fun KiteMarkupErrorNotice(state: KiteDocViewState, slot: Int, modifier: Modifier = Modifier) {
+    val location = state.locationOf(slot) ?: return
+    if (location.page != 0) return
+    val document = state.document
+    val errors by produceState(emptyList<KiteXmlError>(), document, location.chapter) {
         // The check reads the chapter's markup again, so it runs off the main thread.
         value = withContext(kitepdfRasterDispatcher()) {
-            runCatching { page.document.markupErrors(page.chapter) }.getOrDefault(emptyList())
+            runCatching { document.markupErrors(location.chapter) }.getOrDefault(emptyList())
         }
     }
     val first = errors.firstOrNull() ?: return

@@ -23,7 +23,6 @@ public final class io/github/yuroyami/kitepdf/compose/ComposeCanvas : io/github/
 }
 
 public final class io/github/yuroyami/kitepdf/compose/DeprecatedKt {
-	public static final fun EpubView-UHurVIg (Lio/github/yuroyami/kitepdf/epub/EpubDocument;Landroidx/compose/ui/Modifier;Ljava/lang/Integer;JLio/github/yuroyami/kitepdf/core/render/ReaderTheme;FLkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Landroidx/compose/runtime/Composer;II)V
 	public static final fun PdfNavigationControls-t6yy7ic (Lio/github/yuroyami/kitepdf/compose/KiteDocViewState;Landroidx/compose/ui/Modifier;JJLandroidx/compose/ui/text/TextStyle;Landroidx/compose/runtime/Composer;II)V
 	public static final fun PdfOutlinePanel-uPlxQME (Lio/github/yuroyami/kitepdf/compose/KiteDocViewState;Landroidx/compose/ui/Modifier;Ljava/util/List;Landroidx/compose/foundation/layout/PaddingValues;Landroidx/compose/ui/text/TextStyle;JJJFLkotlin/jvm/functions/Function1;Landroidx/compose/runtime/Composer;II)V
 	public static final fun PdfPageIndicator (Lio/github/yuroyami/kitepdf/compose/KiteDocViewState;Landroidx/compose/ui/Modifier;Landroidx/compose/ui/text/TextStyle;Lkotlin/jvm/functions/Function2;Landroidx/compose/runtime/Composer;II)V
@@ -31,7 +30,6 @@ public final class io/github/yuroyami/kitepdf/compose/DeprecatedKt {
 	public static final fun PdfThumbnailStrip-GwqPG-k (Lio/github/yuroyami/kitepdf/compose/KiteDocViewState;Landroidx/compose/ui/Modifier;FFLandroidx/compose/foundation/layout/PaddingValues;JJLandroidx/compose/runtime/Composer;II)V
 	public static final fun PdfView-AlbwjTQ (Lio/github/yuroyami/kitepdf/compose/KiteDocViewState;Landroidx/compose/ui/Modifier;Lio/github/yuroyami/kitepdf/compose/KiteDocLayout;Lio/github/yuroyami/kitepdf/compose/KiteZoomSpec;Lio/github/yuroyami/kitepdf/compose/KiteRenderSpec;Lio/github/yuroyami/kitepdf/compose/KiteDocViewColors;FZZLkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function3;Lkotlin/jvm/functions/Function4;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Landroidx/compose/runtime/Composer;III)V
 	public static final fun PdfView-bbrV0mI (Lio/github/yuroyami/kitepdf/PdfDocument;Landroidx/compose/ui/Modifier;Ljava/lang/Integer;JFZLkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Landroidx/compose/runtime/Composer;II)V
-	public static final fun rememberEpubViewState (Lio/github/yuroyami/kitepdf/epub/EpubDocument;ILandroidx/compose/runtime/Composer;II)Lio/github/yuroyami/kitepdf/compose/KiteDocViewState;
 	public static final fun rememberPdfRasterizer (Landroidx/compose/runtime/Composer;I)Lio/github/yuroyami/kitepdf/compose/KitePageRasterizer;
 	public static final fun rememberPdfViewState (Lio/github/yuroyami/kitepdf/PdfDocument;ILandroidx/compose/runtime/Composer;II)Lio/github/yuroyami/kitepdf/compose/KiteDocViewState;
 }
@@ -173,7 +171,7 @@ public final class io/github/yuroyami/kitepdf/compose/KiteDocViewColors {
 }
 
 public final class io/github/yuroyami/kitepdf/compose/KiteDocViewKt {
-	public static final fun KiteDocView-j7FAxE4 (Lio/github/yuroyami/kitepdf/compose/KiteDocViewState;Landroidx/compose/ui/Modifier;Lio/github/yuroyami/kitepdf/compose/KiteDocLayout;Lio/github/yuroyami/kitepdf/compose/KiteZoomSpec;Lio/github/yuroyami/kitepdf/compose/KiteRenderSpec;Lio/github/yuroyami/kitepdf/compose/KiteDocViewColors;FZZLkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function3;Lkotlin/jvm/functions/Function3;Lkotlin/jvm/functions/Function4;Lkotlin/jvm/functions/Function3;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Lio/github/yuroyami/kitepdf/PdfScriptHandler;Lkotlin/jvm/functions/Function1;Lio/github/yuroyami/kitepdf/epub/EpubScriptHandler;Lio/github/yuroyami/kitepdf/compose/KiteExternalLinks;ZLandroidx/compose/runtime/Composer;IIII)V
+	public static final fun KiteDocView-j7FAxE4 (Lio/github/yuroyami/kitepdf/compose/KiteDocViewState;Landroidx/compose/ui/Modifier;Lio/github/yuroyami/kitepdf/compose/KiteDocLayout;Lio/github/yuroyami/kitepdf/compose/KiteZoomSpec;Lio/github/yuroyami/kitepdf/compose/KiteRenderSpec;Lio/github/yuroyami/kitepdf/compose/KiteDocViewColors;FZZLkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function3;Lkotlin/jvm/functions/Function3;Lkotlin/jvm/functions/Function4;Lkotlin/jvm/functions/Function3;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Lio/github/yuroyami/kitepdf/PdfScriptHandler;Lkotlin/jvm/functions/Function1;Lio/github/yuroyami/kitepdf/core/KiteScriptHandler;Lio/github/yuroyami/kitepdf/compose/KiteExternalLinks;ZLandroidx/compose/runtime/Composer;IIII)V
 	public static final fun KiteDocView-lryUbJg (Lio/github/yuroyami/kitepdf/core/KiteDocument;Landroidx/compose/ui/Modifier;Ljava/lang/Integer;JLio/github/yuroyami/kitepdf/core/render/ReaderTheme;FZLkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Landroidx/compose/runtime/Composer;II)V
 }
 
@@ -319,8 +317,8 @@ public abstract class io/github/yuroyami/kitepdf/compose/KiteLinkAction {
 
 public final class io/github/yuroyami/kitepdf/compose/KiteLinkAction$Epub : io/github/yuroyami/kitepdf/compose/KiteLinkAction {
 	public static final field $stable I
+	public final fun getHref ()Ljava/lang/String;
 	public fun getKind ()Lio/github/yuroyami/kitepdf/core/KiteLinkKind;
-	public final fun getLink ()Lio/github/yuroyami/kitepdf/epub/EpubLink;
 	public fun getPageIndex ()I
 	public fun getRect ()Lio/github/yuroyami/kitepdf/core/KiteRectangle;
 	public fun getTarget ()Lio/github/yuroyami/kitepdf/core/KiteBookmark;

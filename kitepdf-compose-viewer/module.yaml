@@ -26,12 +26,15 @@ apply:
 # module compiles the README's sample (#689). Both were runtime dependencies already.
 dependencies:
   - //kitepdf-pdf: exported
-  - //kitepdf-epub: exported
   - $compose.runtime: exported
   - $compose.foundation: exported
   - $compose.ui: exported
   # Raw pixels to ImageBitmap on every platform.
   - $libs.kitecanvas.pixels.compose
+
+# The viewer shows EPUB books through kitepdf-core alone. Its tests open books (#693).
+test-dependencies:
+  - //kitepdf-epub
 
 # The Skiko native runtimes rasterize an ImageBitmap headlessly. A module file has no host
 # condition, so all six are listed. Skiko loads the one that matches the host.

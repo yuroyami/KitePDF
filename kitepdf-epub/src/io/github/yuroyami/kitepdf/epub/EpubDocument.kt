@@ -59,6 +59,8 @@ import io.github.yuroyami.kitepdf.core.render.KitePath
 import io.github.yuroyami.kitepdf.core.KiteRectangle
 import io.github.yuroyami.kitepdf.core.render.RgbColor
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.launch
 import kotlin.time.Duration
 
 /**
@@ -176,6 +178,37 @@ public class EpubDocument internal constructor(
      */
     public fun renditionOf(chapter: Int): EpubRendition = parsed.renditions[chapter]
 
+    /** The flow that the book's `rendition:flow` and `rendition:layout` ask for, as [settings] allow (#693). */
+    override val readingFlow: io.github.yuroyami.kitepdf.core.KiteReadingFlow get() {
+        val rendition = epubMetadata.rendition
+        if (rendition.isRoll) return io.github.yuroyami.kitepdf.core.KiteReadingFlow.ROLL
+        if (settings.scrolled == false) return io.github.yuroyami.kitepdf.core.KiteReadingFlow.PAGED
+        return when (rendition.flow) {
+            EpubFlow.SCROLLED_CONTINUOUS -> io.github.yuroyami.kitepdf.core.KiteReadingFlow.SCROLLED_CONTINUOUS
+            EpubFlow.SCROLLED_DOC -> io.github.yuroyami.kitepdf.core.KiteReadingFlow.SCROLLED_DOC
+            EpubFlow.AUTO, EpubFlow.PAGINATED ->
+                if (settings.scrolled == true) io.github.yuroyami.kitepdf.core.KiteReadingFlow.SCROLLED_CONTINUOUS
+                else io.github.yuroyami.kitepdf.core.KiteReadingFlow.PAGED
+        }
+    }
+
+    /** The side from the chapter's `rendition:spread` and `rendition:page-spread-*` properties (#693). */
+    override fun spreadSideOf(location: KiteLocation, landscape: Boolean): io.github.yuroyami.kitepdf.core.KitePageSide? {
+        val rendition = runCatching { renditionOf(location.chapter) }.getOrNull() ?: return null
+        when (rendition.spread) {
+            EpubSpread.NONE -> return io.github.yuroyami.kitepdf.core.KitePageSide.ALONE
+            EpubSpread.LANDSCAPE -> if (!landscape) return io.github.yuroyami.kitepdf.core.KitePageSide.ALONE
+            EpubSpread.AUTO, EpubSpread.BOTH -> Unit
+        }
+        if (location.page != 0) return null
+        return when (rendition.pageSpread) {
+            EpubPageSpread.LEFT -> io.github.yuroyami.kitepdf.core.KitePageSide.LEFT
+            EpubPageSpread.RIGHT -> io.github.yuroyami.kitepdf.core.KitePageSide.RIGHT
+            EpubPageSpread.CENTER -> io.github.yuroyami.kitepdf.core.KitePageSide.ALONE
+            null -> null
+        }
+    }
+
     /**
      * Whether [chapter] is in the book's linear reading order: false when its spine entry says
      * `linear="no"`, as an answer key, a pop-up note or a gallery can (EPUB 3.3, the itemref
@@ -184,7 +217,7 @@ public class EpubDocument internal constructor(
      *
      * @throws IndexOutOfBoundsException when [chapter] is not a chapter of the book.
      */
-    public fun isLinear(chapter: Int): Boolean = parsed.linear[chapter]
+    override fun isLinear(chapter: Int): Boolean = parsed.linear[chapter]
 
     /**
      * Whether [chapter] is scripted: its manifest item has the `scripted` property, its
@@ -196,7 +229,7 @@ public class EpubDocument internal constructor(
      *
      * @throws IndexOutOfBoundsException when [chapter] is not a chapter of the book.
      */
-    public fun isScripted(chapter: Int): Boolean = parsed.isScripted(chapter)
+    override fun isScripted(chapter: Int): Boolean = parsed.isScripted(chapter)
 
     /**
      * Where [chapter]'s document breaks the rules of XML, or an empty list for a well-formed one
@@ -208,7 +241,7 @@ public class EpubDocument internal constructor(
      *
      * @throws IndexOutOfBoundsException when [chapter] is not a chapter of the book.
      */
-    public fun markupErrors(chapter: Int): List<KiteXmlError> = parsed.markupErrors(chapter)
+    override fun markupErrors(chapter: Int): List<KiteXmlError> = parsed.markupErrors(chapter)
 
     /** Whether [chapter]'s own document runs scripts, not only the documents of its frames (#528). */
     internal fun hasOwnScripts(chapter: Int): Boolean = parsed.hasOwnScripts(chapter)
@@ -264,7 +297,7 @@ public class EpubDocument internal constructor(
      * the book, since this one keeps the layout it made without it. The viewer of
      * `kitepdf-compose-viewer` waits two seconds before it lays a chapter out.
      */
-    public suspend fun awaitLayoutResources(chapter: Int, wait: Duration) {
+    override suspend fun awaitLayoutResources(chapter: Int, wait: Duration) {
         val fetcher = settings.resourceFetcher ?: return
         if (chapter !in parsed.spineIndices) return
         parsed.remote.awaitLayout(parsed.remoteRefs(chapter).layout, fetcher, wait)
@@ -284,6 +317,23 @@ public class EpubDocument internal constructor(
      * document that the scripts run over has the chapter's new pages ready when this moves.
      */
     public val chapterChanges: StateFlow<Int> get() = parsed.chapterChanges
+
+    /** True: a book's links name their places by href (#693). */
+    override val resolvesHrefs: Boolean get() = true
+
+    /** The value of [chapterChanges] (#693). */
+    override val chapterRevision: Int get() = parsed.chapterChanges.value
+
+    /** The value of [remoteArrivals] (#693). */
+    override val resourceRevision: Int get() = parsed.remote.arrivals.value
+
+    override fun onRevision(listener: () -> Unit): () -> Unit {
+        // Unconfined runs the listener on the thread that moved the count.
+        val job = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined).launch {
+            kotlinx.coroutines.flow.merge(parsed.chapterChanges.drop(1), parsed.remote.arrivals.drop(1)).collect { listener() }
+        }
+        return { job.cancel() }
+    }
 
     /** How many times scripts changed [chapter], which its pages answer as [EpubPage.chapterVersion] (#41). */
     internal fun chapterVersionOf(chapter: Int): Int = parsed.treeVersion(chapter) + parsed.framesVersion(chapter)
@@ -397,7 +447,7 @@ public class EpubDocument internal constructor(
      * takes the new fragment the next time [EpubScriptHandler.chapterOpened] runs for the chapter,
      * and its scripts get `popstate` and `hashchange` then. Lays out the chapter.
      */
-    public fun setFragment(chapter: Int, fragment: String) {
+    override fun setFragment(chapter: Int, fragment: String) {
         require(chapter in parsed.spineIndices) { "no chapter $chapter" }
         val normalized = normalizedFragment(fragment)
         if (!parsed.setFragment(chapter, normalized)) return
@@ -1543,7 +1593,7 @@ public class EpubDocument internal constructor(
      * without laying anything out. Resolve it with [locate], which prepares that
      * one chapter. This is the cheap half of following a link.
      */
-    public fun bookmarkOf(href: String): KiteBookmark.Flow? {
+    override fun bookmarkOf(href: String): KiteBookmark.Flow? {
         val clean = href.trim()
         val chapter = chapterOfPath(clean.substringBefore('#')) ?: return null
         val fragment = clean.substringAfter('#', "").takeIf { it.isNotEmpty() }
@@ -2281,6 +2331,20 @@ public class EpubPage internal constructor(
      * page at another value draws it again; [EpubDocument.chapterChanges] says when to look.
      */
     public val chapterVersion: Int get() = doc.chapterVersionOf(chapter)
+
+    /** [remoteVersion] plus [chapterVersion], which a viewer keys its drawing on (#693). */
+    override val contentVersion: Int get() = remoteVersion + chapterVersion
+
+    /** The [links] of this page, each with its [EpubLink.href] and kind (#693). */
+    override val hyperlinks: List<io.github.yuroyami.kitepdf.core.KiteLink>
+        get() = links.map { link ->
+            io.github.yuroyami.kitepdf.core.KiteLink(
+                link.rect,
+                uri = link.href.takeIf { SCHEME.containsMatchIn(it) },
+                href = link.href,
+                kind = link.kind.toKite(),
+            )
+        }
 
     /**
      * Where [element] is on this page, in display space: its boxes, and the text and images
@@ -4118,3 +4182,13 @@ private fun commonSuffix(a: String, b: String): Int { var n = 0; while (n < a.le
 
 /** The owner of the chapters that [EpubDocument.keepChapters] keeps when the caller names none. */
 private val NO_OWNER = Any()
+
+/** A URL scheme at the start of an href, such as `https:`, which marks an address outside the book. */
+private val SCHEME = Regex("^[a-zA-Z][a-zA-Z0-9+.-]*:")
+
+private fun EpubLinkKind.toKite(): io.github.yuroyami.kitepdf.core.KiteLinkKind = when (this) {
+    EpubLinkKind.LINK -> io.github.yuroyami.kitepdf.core.KiteLinkKind.LINK
+    EpubLinkKind.NOTE_REFERENCE -> io.github.yuroyami.kitepdf.core.KiteLinkKind.NOTE_REFERENCE
+    EpubLinkKind.GLOSSARY_REFERENCE -> io.github.yuroyami.kitepdf.core.KiteLinkKind.GLOSSARY_REFERENCE
+    EpubLinkKind.BIBLIOGRAPHY_REFERENCE -> io.github.yuroyami.kitepdf.core.KiteLinkKind.BIBLIOGRAPHY_REFERENCE
+}

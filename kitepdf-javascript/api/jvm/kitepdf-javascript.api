@@ -13,7 +13,7 @@ public final class io/github/yuroyami/kitepdf/javascript/EpubScriptPolicy$Compan
 	public final fun getDENY ()Lio/github/yuroyami/kitepdf/javascript/EpubScriptPolicy;
 }
 
-public final class io/github/yuroyami/kitepdf/javascript/EpubScriptRunner : io/github/yuroyami/kitepdf/epub/EpubScriptHandler, java/lang/AutoCloseable {
+public final class io/github/yuroyami/kitepdf/javascript/EpubScriptRunner : io/github/yuroyami/kitepdf/core/KiteScriptHandler, java/lang/AutoCloseable {
 	public static final field Companion Lio/github/yuroyami/kitepdf/javascript/EpubScriptRunner$Companion;
 	public static final field LIVE_CHAPTERS I
 	public fun <init> (Lio/github/yuroyami/kitepdf/epub/EpubDocument;Lio/github/yuroyami/kitepdf/javascript/EpubScriptPolicy;Lkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function0;Ljava/lang/String;Lkotlin/jvm/functions/Function2;)V
@@ -28,7 +28,7 @@ public final class io/github/yuroyami/kitepdf/javascript/EpubScriptRunner : io/g
 	public fun onTimersChanged (Lkotlin/jvm/functions/Function0;)Lkotlin/jvm/functions/Function0;
 	public fun prepare (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun pumpTimers (JLkotlin/coroutines/Continuation;)Ljava/lang/Object;
-	public fun tap (Lio/github/yuroyami/kitepdf/epub/EpubPage;DDLkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun tap (Lio/github/yuroyami/kitepdf/core/KitePage;DDLkotlin/coroutines/Continuation;)Ljava/lang/Object;
 }
 
 public final class io/github/yuroyami/kitepdf/javascript/EpubScriptRunner$Companion {

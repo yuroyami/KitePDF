@@ -24,9 +24,9 @@ final class io.github.yuroyami.kitepdf.javascript/EpubScriptPolicy { // io.githu
     }
 }
 
-final class io.github.yuroyami.kitepdf.javascript/EpubScriptRunner : io.github.yuroyami.kitepdf.epub/EpubScriptHandler, kotlin/AutoCloseable { // io.github.yuroyami.kitepdf.javascript/EpubScriptRunner|null[0]
     constructor <init>(io.github.yuroyami.kitepdf.epub/EpubDocument, io.github.yuroyami.kitepdf.javascript/EpubScriptPolicy = ..., kotlin/Function2<kotlin/String, kotlin/String, kotlin/Unit> = ..., kotlin/Function0<kotlin/Long>? = ..., kotlin/String? = ..., kotlin/Function2<kotlin/String, io.github.yuroyami.kitepdf.core.font/FontSpec, io.github.yuroyami.kitepdf.core.render/KitePath?>? = ...) // io.github.yuroyami.kitepdf.javascript/EpubScriptRunner.<init>|<init>(io.github.yuroyami.kitepdf.epub.EpubDocument;io.github.yuroyami.kitepdf.javascript.EpubScriptPolicy;kotlin.Function2<kotlin.String,kotlin.String,kotlin.Unit>;kotlin.Function0<kotlin.Long>?;kotlin.String?;kotlin.Function2<kotlin.String,io.github.yuroyami.kitepdf.core.font.FontSpec,io.github.yuroyami.kitepdf.core.render.KitePath?>?){}[0]
 
+final class io.github.yuroyami.kitepdf.javascript/EpubScriptRunner : io.github.yuroyami.kitepdf.core/KiteScriptHandler, kotlin/AutoCloseable { // io.github.yuroyami.kitepdf.javascript/EpubScriptRunner|null[0]
     final val document // io.github.yuroyami.kitepdf.javascript/EpubScriptRunner.document|{}document[0]
         final fun <get-document>(): io.github.yuroyami.kitepdf.epub/EpubDocument // io.github.yuroyami.kitepdf.javascript/EpubScriptRunner.document.<get-document>|<get-document>(){}[0]
     final val failures // io.github.yuroyami.kitepdf.javascript/EpubScriptRunner.failures|{}failures[0]
@@ -42,7 +42,7 @@ final class io.github.yuroyami.kitepdf.javascript/EpubScriptRunner : io.github.y
     final suspend fun chapterOpened(kotlin/Int) // io.github.yuroyami.kitepdf.javascript/EpubScriptRunner.chapterOpened|chapterOpened(kotlin.Int){}[0]
     final suspend fun prepare() // io.github.yuroyami.kitepdf.javascript/EpubScriptRunner.prepare|prepare(){}[0]
     final suspend fun pumpTimers(kotlin/Long): kotlin/Long? // io.github.yuroyami.kitepdf.javascript/EpubScriptRunner.pumpTimers|pumpTimers(kotlin.Long){}[0]
-    final suspend fun tap(io.github.yuroyami.kitepdf.epub/EpubPage, kotlin/Double, kotlin/Double): kotlin/Boolean // io.github.yuroyami.kitepdf.javascript/EpubScriptRunner.tap|tap(io.github.yuroyami.kitepdf.epub.EpubPage;kotlin.Double;kotlin.Double){}[0]
+    final suspend fun tap(io.github.yuroyami.kitepdf.core/KitePage, kotlin/Double, kotlin/Double): kotlin/Boolean // io.github.yuroyami.kitepdf.javascript/EpubScriptRunner.tap|tap(io.github.yuroyami.kitepdf.core.KitePage;kotlin.Double;kotlin.Double){}[0]
 
     final object Companion { // io.github.yuroyami.kitepdf.javascript/EpubScriptRunner.Companion|null[0]
         final const val LIVE_CHAPTERS // io.github.yuroyami.kitepdf.javascript/EpubScriptRunner.Companion.LIVE_CHAPTERS|{}LIVE_CHAPTERS[0]

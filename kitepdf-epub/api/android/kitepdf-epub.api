@@ -14,10 +14,11 @@ public final class io/github/yuroyami/kitepdf/core/text/Hyphenator$Companion {
 
 public final class io/github/yuroyami/kitepdf/epub/EpubDocument : io/github/yuroyami/kitepdf/core/KiteDocument {
 	public static final field Companion Lio/github/yuroyami/kitepdf/epub/EpubDocument$Companion;
-	public final fun awaitLayoutResources-8Mi8wO0 (IJLkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun awaitLayoutResources-8Mi8wO0 (IJLkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun bookmarkOf (Lio/github/yuroyami/kitepdf/core/KiteLocation;)Lio/github/yuroyami/kitepdf/core/KiteBookmark$Flow;
 	public synthetic fun bookmarkOf (Lio/github/yuroyami/kitepdf/core/KiteLocation;)Lio/github/yuroyami/kitepdf/core/KiteBookmark;
-	public final fun bookmarkOf (Ljava/lang/String;)Lio/github/yuroyami/kitepdf/core/KiteBookmark$Flow;
+	public fun bookmarkOf (Ljava/lang/String;)Lio/github/yuroyami/kitepdf/core/KiteBookmark$Flow;
+	public synthetic fun bookmarkOf (Ljava/lang/String;)Lio/github/yuroyami/kitepdf/core/KiteBookmark;
 	public final fun chapterPath (I)Ljava/lang/String;
 	public fun close ()V
 	public final fun fetchRemoteResources (IZLkotlin/coroutines/Continuation;)Ljava/lang/Object;
@@ -25,6 +26,7 @@ public final class io/github/yuroyami/kitepdf/epub/EpubDocument : io/github/yuro
 	public final fun fragmentOf (I)Ljava/lang/String;
 	public final fun getChapterChanges ()Lkotlinx/coroutines/flow/StateFlow;
 	public fun getChapterCount ()I
+	public fun getChapterRevision ()I
 	public final fun getEpubMetadata ()Lio/github/yuroyami/kitepdf/epub/EpubMetadata;
 	public final fun getFontSize ()D
 	public fun getKnownPageCount ()I
@@ -35,7 +37,10 @@ public final class io/github/yuroyami/kitepdf/epub/EpubDocument : io/github/yuro
 	public final fun getPageHeight ()D
 	public final fun getPageWidth ()D
 	public fun getPages ()Ljava/util/List;
+	public fun getReadingFlow ()Lio/github/yuroyami/kitepdf/core/KiteReadingFlow;
 	public final fun getRemoteArrivals ()Lkotlinx/coroutines/flow/StateFlow;
+	public fun getResolvesHrefs ()Z
+	public fun getResourceRevision ()I
 	public final fun getScriptedChapters ()Ljava/util/List;
 	public final fun getSettings ()Lio/github/yuroyami/kitepdf/epub/EpubSettings;
 	public final fun getTableOfContents ()Lio/github/yuroyami/kitepdf/epub/TableOfContents;
@@ -44,8 +49,8 @@ public final class io/github/yuroyami/kitepdf/epub/EpubDocument : io/github/yuro
 	public fun isChapterReady (I)Z
 	public fun isComplete ()Z
 	public final fun isFixedLayout ()Z
-	public final fun isLinear (I)Z
-	public final fun isScripted (I)Z
+	public fun isLinear (I)Z
+	public fun isScripted (I)Z
 	public fun keepChapters (Ljava/lang/Object;Ljava/util/Set;)V
 	public fun keepChapters (Ljava/util/Set;)V
 	public final fun linkTarget (Ljava/lang/String;)Lio/github/yuroyami/kitepdf/epub/EpubLinkTarget;
@@ -54,8 +59,9 @@ public final class io/github/yuroyami/kitepdf/epub/EpubDocument : io/github/yuro
 	public final fun locateFragment (Ljava/lang/String;)Lio/github/yuroyami/kitepdf/epub/EpubFragmentBox;
 	public fun locationOf (I)Lio/github/yuroyami/kitepdf/core/KiteLocation;
 	public final fun markNarration (Ljava/lang/String;Z)Z
-	public final fun markupErrors (I)Ljava/util/List;
+	public fun markupErrors (I)Ljava/util/List;
 	public final fun mediaOverlayOf (I)Lio/github/yuroyami/kitepdf/epub/EpubMediaOverlay;
+	public fun onRevision (Lkotlin/jvm/functions/Function0;)Lkotlin/jvm/functions/Function0;
 	public synthetic fun page (Lio/github/yuroyami/kitepdf/core/KiteLocation;)Lio/github/yuroyami/kitepdf/core/KitePage;
 	public fun page (Lio/github/yuroyami/kitepdf/core/KiteLocation;)Lio/github/yuroyami/kitepdf/epub/EpubPage;
 	public fun pageCountIn (I)I
@@ -70,8 +76,9 @@ public final class io/github/yuroyami/kitepdf/epub/EpubDocument : io/github/yuro
 	public final fun search (Ljava/lang/String;Lio/github/yuroyami/kitepdf/core/KiteSearchOptions;)Lkotlin/sequences/Sequence;
 	public final fun search (Ljava/lang/String;Z)Lkotlin/sequences/Sequence;
 	public static synthetic fun search$default (Lio/github/yuroyami/kitepdf/epub/EpubDocument;Ljava/lang/String;ZILjava/lang/Object;)Lkotlin/sequences/Sequence;
-	public final fun setFragment (ILjava/lang/String;)V
+	public fun setFragment (ILjava/lang/String;)V
 	public final fun setWarnings (Lio/github/yuroyami/kitepdf/core/KiteWarningListener;)V
+	public fun spreadSideOf (Lio/github/yuroyami/kitepdf/core/KiteLocation;Z)Lio/github/yuroyami/kitepdf/core/KitePageSide;
 	public fun textRangeOf (Lio/github/yuroyami/kitepdf/core/KiteBookmark$Flow;Lio/github/yuroyami/kitepdf/core/KiteBookmark$Flow;)Lio/github/yuroyami/kitepdf/core/KiteTextRange;
 	public fun textRangeOf (Lio/github/yuroyami/kitepdf/core/KiteLocation;II)Lio/github/yuroyami/kitepdf/core/KiteTextRange;
 	public fun topOf (Lio/github/yuroyami/kitepdf/core/KiteBookmark;)Ljava/lang/Double;
@@ -262,6 +269,7 @@ public final class io/github/yuroyami/kitepdf/epub/EpubPage : io/github/yuroyami
 	public fun getAnimations ()Ljava/util/List;
 	public final fun getChapter ()I
 	public final fun getChapterVersion ()I
+	public fun getContentVersion ()I
 	public fun getDisplayHeight ()D
 	public fun getDisplayWidth ()D
 	public final fun getDocument ()Lio/github/yuroyami/kitepdf/epub/EpubDocument;
@@ -305,27 +313,7 @@ public abstract interface class io/github/yuroyami/kitepdf/epub/EpubResourceFetc
 	public abstract fun fetch (Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 }
 
-public abstract interface class io/github/yuroyami/kitepdf/epub/EpubScriptHandler {
-	public fun chapterOpened (ILkotlin/coroutines/Continuation;)Ljava/lang/Object;
-	public fun getHasTimers ()Z
-	public fun onNavigate (Lkotlin/jvm/functions/Function1;)Lkotlin/jvm/functions/Function0;
-	public fun onTimersChanged (Lkotlin/jvm/functions/Function0;)Lkotlin/jvm/functions/Function0;
-	public fun prepare (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
-	public fun pumpTimers (JLkotlin/coroutines/Continuation;)Ljava/lang/Object;
-	public fun tap (Lio/github/yuroyami/kitepdf/epub/EpubPage;DDLkotlin/coroutines/Continuation;)Ljava/lang/Object;
-}
-
-public final class io/github/yuroyami/kitepdf/epub/EpubScriptHandler$DefaultImpls {
-	public static fun chapterOpened (Lio/github/yuroyami/kitepdf/epub/EpubScriptHandler;ILkotlin/coroutines/Continuation;)Ljava/lang/Object;
-	public static fun getHasTimers (Lio/github/yuroyami/kitepdf/epub/EpubScriptHandler;)Z
-	public static fun onNavigate (Lio/github/yuroyami/kitepdf/epub/EpubScriptHandler;Lkotlin/jvm/functions/Function1;)Lkotlin/jvm/functions/Function0;
-	public static fun onTimersChanged (Lio/github/yuroyami/kitepdf/epub/EpubScriptHandler;Lkotlin/jvm/functions/Function0;)Lkotlin/jvm/functions/Function0;
-	public static fun prepare (Lio/github/yuroyami/kitepdf/epub/EpubScriptHandler;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
-	public static fun pumpTimers (Lio/github/yuroyami/kitepdf/epub/EpubScriptHandler;JLkotlin/coroutines/Continuation;)Ljava/lang/Object;
-	public static fun tap (Lio/github/yuroyami/kitepdf/epub/EpubScriptHandler;Lio/github/yuroyami/kitepdf/epub/EpubPage;DDLkotlin/coroutines/Continuation;)Ljava/lang/Object;
-}
-
-public final class io/github/yuroyami/kitepdf/epub/EpubScriptSession : io/github/yuroyami/kitepdf/epub/EpubScriptHandler, java/lang/AutoCloseable {
+public final class io/github/yuroyami/kitepdf/epub/EpubScriptSession : io/github/yuroyami/kitepdf/core/KiteScriptHandler, java/lang/AutoCloseable {
 	public static final field Companion Lio/github/yuroyami/kitepdf/epub/EpubScriptSession$Companion;
 	public static final field MAX_FAILURES I
 	public fun <init> (Lio/github/yuroyami/kitepdf/epub/EpubDocument;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function0;ILjava/lang/String;Lkotlin/jvm/functions/Function2;)V
@@ -340,7 +328,7 @@ public final class io/github/yuroyami/kitepdf/epub/EpubScriptSession : io/github
 	public fun onTimersChanged (Lkotlin/jvm/functions/Function0;)Lkotlin/jvm/functions/Function0;
 	public fun prepare (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun pumpTimers (JLkotlin/coroutines/Continuation;)Ljava/lang/Object;
-	public fun tap (Lio/github/yuroyami/kitepdf/epub/EpubPage;DDLkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun tap (Lio/github/yuroyami/kitepdf/core/KitePage;DDLkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun unloadChapters ()V
 }
 

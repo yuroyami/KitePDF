@@ -57,13 +57,13 @@ import kotlin.math.abs
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.yield
-import io.github.yuroyami.kitepdf.epub.EpubDocument
-import io.github.yuroyami.kitepdf.epub.EpubPage
 import kotlin.coroutines.coroutineContext
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
@@ -75,7 +75,7 @@ import kotlin.time.TimeSource
  * slider, a HUD overlay. The state object is the single point of control.
  *
  * Takes any [KiteDocument], so a [io.github.yuroyami.kitepdf.PdfDocument] and
- * an [io.github.yuroyami.kitepdf.epub.EpubDocument] both go here; one viewer
+ * an `EpubDocument` both go here; one viewer
  * path serves both formats.
  *
  * The state is saved with [KiteDocViewState.saver], so the reading position
@@ -613,7 +613,7 @@ public class KiteDocViewState(
     }
 
     /** The book's script handler, when the host gave the viewer one (#41). */
-    internal var epubScripts: io.github.yuroyami.kitepdf.epub.EpubScriptHandler? = null
+    internal var epubScripts: io.github.yuroyami.kitepdf.core.KiteScriptHandler? = null
 
     /**
      * The form field that has the caret, or null when none has. A viewer shows the platform
@@ -1080,7 +1080,7 @@ public class KiteDocViewState(
     }
 
     /**
-     * How many times the book's scripts changed its chapters, as [EpubDocument.chapterChanges]
+     * How many times the book's scripts changed its chapters, as [KiteDocument.chapterRevision]
      * last said (#41). Written only on the composition's thread, by [followChapterChanges].
      */
     internal var chapterRevision: Int by mutableIntStateOf(0)
@@ -1090,9 +1090,10 @@ public class KiteDocViewState(
      * can add or take pages, and draws the pages on screen again through [contentVersionOf] (#41).
      */
     internal suspend fun followChapterChanges() {
-        val epub = document as? EpubDocument ?: return
-        epub.chapterChanges.collect { changes ->
+        val book = document
+        book.revisions().collect {
             backOnComposeThread()
+            val changes = book.chapterRevision
             if (changes == chapterRevision) return@collect
             chapterRevision = changes
             publishNow()
@@ -1116,8 +1117,8 @@ public class KiteDocViewState(
      * a chapter's scripts the first time only, and takes a new fragment each time.
      */
     internal suspend fun followChapters(
-        book: EpubDocument,
-        handler: io.github.yuroyami.kitepdf.epub.EpubScriptHandler?,
+        book: KiteDocument,
+        handler: io.github.yuroyami.kitepdf.core.KiteScriptHandler?,
         lane: kotlinx.coroutines.CoroutineDispatcher,
     ) {
         // A visit counts once: a scroll away and back keeps what a script made of the fragment since.
@@ -1152,7 +1153,7 @@ public class KiteDocViewState(
     internal var formRevision: Int by mutableIntStateOf(0)
 
     /**
-     * How many of the book's remote resources have landed, as [EpubDocument.remoteArrivals] last
+     * How many of the book's remote resources have landed, as [KiteDocument.resourceRevision] last
      * said (#38). Written only on the composition's thread, by [followRemoteArrivals].
      */
     internal var remoteArrivals: Int by mutableIntStateOf(0)
@@ -1179,7 +1180,7 @@ public class KiteDocViewState(
         // Every count only grows, so their sum moves whenever one does (#41).
         if (remoteArrivals < 0 || chapterRevision < 0) return 0
         val fonts = hostFontLandings[page] ?: 0
-        return fonts + layerRevision + ((page as? EpubPage)?.let { it.remoteVersion + it.chapterVersion } ?: 0)
+        return fonts + layerRevision + page.contentVersion
     }
 
     /**
@@ -1249,12 +1250,12 @@ public class KiteDocViewState(
         setLayers(current.withVisible(id, visible))
     }
 
-    /** Copies [EpubDocument.remoteArrivals] into [remoteArrivals] for as long as the view shows this state (#38). */
+    /** Copies [KiteDocument.resourceRevision] into [remoteArrivals] for as long as the view shows this state (#38). */
     internal suspend fun followRemoteArrivals() {
-        val epub = document as? EpubDocument ?: return
-        epub.remoteArrivals.collect { landed ->
+        val book = document
+        book.revisions().collect {
             backOnComposeThread()
-            remoteArrivals = landed
+            remoteArrivals = book.resourceRevision
         }
     }
 
@@ -2418,9 +2419,9 @@ public class KiteDocViewState(
      * on is not waited for again, so a stalled font delays one chapter, not each (#492).
      */
     private suspend fun awaitRemoteLayout(chapter: Int) {
-        val epub = document as? EpubDocument ?: return
-        if (epub.settings.resourceFetcher == null) return
-        withContext(kitepdfRasterDispatcher()) { epub.awaitLayoutResources(chapter, remoteWait) }
+        // A PDF fetches nothing, and would only make two thread hops here (#693).
+        if (document is io.github.yuroyami.kitepdf.PdfDocument) return
+        withContext(kitepdfRasterDispatcher()) { document.awaitLayoutResources(chapter, remoteWait) }
         backOnComposeThread()
     }
 
@@ -2733,9 +2734,7 @@ public class KiteDocViewState(
     public var skipsNonLinearChapters: Boolean = false
 
     private fun skipsChapter(chapter: Int): Boolean =
-        skipsNonLinearChapters && (document as? io.github.yuroyami.kitepdf.epub.EpubDocument)?.let {
-            runCatching { !it.isLinear(chapter) }.getOrDefault(false)
-        } == true
+        skipsNonLinearChapters && runCatching { !document.isLinear(chapter) }.getOrDefault(false)
 
     /** The location before [here] in reading order, or null at the start. See [locationAfter]. */
     private suspend fun locationBefore(here: KiteLocation): KiteLocation? {
@@ -3297,3 +3296,13 @@ private const val ANIMATION_VERSION_STEP = 1_000_003
 
 /** How many times a page turn goes on after a publication interrupted it, before it jumps (#629). */
 private const val INTERRUPTED_TURN_TRIES = 8
+
+/**
+ * One value at once, then one each time [KiteDocument.chapterRevision] or
+ * [KiteDocument.resourceRevision] moves (#693). Values that come faster than the collector merge.
+ */
+internal fun KiteDocument.revisions(): kotlinx.coroutines.flow.Flow<Unit> = kotlinx.coroutines.flow.callbackFlow {
+    val stop = onRevision { trySend(Unit) }
+    trySend(Unit)
+    awaitClose(stop)
+}.conflate()

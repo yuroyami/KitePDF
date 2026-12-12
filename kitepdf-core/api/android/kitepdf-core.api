@@ -114,50 +114,74 @@ public final class io/github/yuroyami/kitepdf/core/KiteDataUrl$Companion {
 }
 
 public abstract interface class io/github/yuroyami/kitepdf/core/KiteDocument : java/lang/AutoCloseable {
+	public fun awaitLayoutResources-8Mi8wO0 (IJLkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun bookmarkOf (Lio/github/yuroyami/kitepdf/core/KiteLocation;)Lio/github/yuroyami/kitepdf/core/KiteBookmark;
+	public fun bookmarkOf (Ljava/lang/String;)Lio/github/yuroyami/kitepdf/core/KiteBookmark;
 	public fun close ()V
 	public fun getChapterCount ()I
+	public fun getChapterRevision ()I
 	public fun getKnownPageCount ()I
 	public fun getMetadata ()Lio/github/yuroyami/kitepdf/core/KiteMetadata;
 	public fun getOutline ()Ljava/util/List;
 	public abstract fun getPageCount ()I
 	public abstract fun getPages ()Ljava/util/List;
+	public fun getReadingFlow ()Lio/github/yuroyami/kitepdf/core/KiteReadingFlow;
+	public fun getResolvesHrefs ()Z
+	public fun getResourceRevision ()I
 	public fun isChapterReady (I)Z
 	public fun isComplete ()Z
+	public fun isLinear (I)Z
+	public fun isScripted (I)Z
 	public fun keepChapters (Ljava/lang/Object;Ljava/util/Set;)V
 	public fun keepChapters (Ljava/util/Set;)V
 	public fun locate (Lio/github/yuroyami/kitepdf/core/KiteBookmark;)Lio/github/yuroyami/kitepdf/core/KiteLocation;
 	public fun locate (Lio/github/yuroyami/kitepdf/core/KiteTextRange;)Lio/github/yuroyami/kitepdf/core/KiteTextRangeHits;
 	public fun locationOf (I)Lio/github/yuroyami/kitepdf/core/KiteLocation;
+	public fun markupErrors (I)Ljava/util/List;
+	public fun onRevision (Lkotlin/jvm/functions/Function0;)Lkotlin/jvm/functions/Function0;
 	public fun page (Lio/github/yuroyami/kitepdf/core/KiteLocation;)Lio/github/yuroyami/kitepdf/core/KitePage;
 	public fun pageCountIn (I)I
 	public fun pageIndexOf (Lio/github/yuroyami/kitepdf/core/KiteLocation;)Ljava/lang/Integer;
 	public fun prepareChapter (I)V
 	public fun prepareChapter (ILkotlin/jvm/functions/Function1;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun setFragment (ILjava/lang/String;)V
+	public fun spreadSideOf (Lio/github/yuroyami/kitepdf/core/KiteLocation;Z)Lio/github/yuroyami/kitepdf/core/KitePageSide;
 	public fun textRangeOf (Lio/github/yuroyami/kitepdf/core/KiteBookmark$Flow;Lio/github/yuroyami/kitepdf/core/KiteBookmark$Flow;)Lio/github/yuroyami/kitepdf/core/KiteTextRange;
 	public fun textRangeOf (Lio/github/yuroyami/kitepdf/core/KiteLocation;II)Lio/github/yuroyami/kitepdf/core/KiteTextRange;
 	public fun topOf (Lio/github/yuroyami/kitepdf/core/KiteBookmark;)Ljava/lang/Double;
 }
 
 public final class io/github/yuroyami/kitepdf/core/KiteDocument$DefaultImpls {
+	public static fun awaitLayoutResources-8Mi8wO0 (Lio/github/yuroyami/kitepdf/core/KiteDocument;IJLkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static fun bookmarkOf (Lio/github/yuroyami/kitepdf/core/KiteDocument;Lio/github/yuroyami/kitepdf/core/KiteLocation;)Lio/github/yuroyami/kitepdf/core/KiteBookmark;
+	public static fun bookmarkOf (Lio/github/yuroyami/kitepdf/core/KiteDocument;Ljava/lang/String;)Lio/github/yuroyami/kitepdf/core/KiteBookmark;
 	public static fun close (Lio/github/yuroyami/kitepdf/core/KiteDocument;)V
 	public static fun getChapterCount (Lio/github/yuroyami/kitepdf/core/KiteDocument;)I
+	public static fun getChapterRevision (Lio/github/yuroyami/kitepdf/core/KiteDocument;)I
 	public static fun getKnownPageCount (Lio/github/yuroyami/kitepdf/core/KiteDocument;)I
 	public static fun getMetadata (Lio/github/yuroyami/kitepdf/core/KiteDocument;)Lio/github/yuroyami/kitepdf/core/KiteMetadata;
 	public static fun getOutline (Lio/github/yuroyami/kitepdf/core/KiteDocument;)Ljava/util/List;
+	public static fun getReadingFlow (Lio/github/yuroyami/kitepdf/core/KiteDocument;)Lio/github/yuroyami/kitepdf/core/KiteReadingFlow;
+	public static fun getResolvesHrefs (Lio/github/yuroyami/kitepdf/core/KiteDocument;)Z
+	public static fun getResourceRevision (Lio/github/yuroyami/kitepdf/core/KiteDocument;)I
 	public static fun isChapterReady (Lio/github/yuroyami/kitepdf/core/KiteDocument;I)Z
 	public static fun isComplete (Lio/github/yuroyami/kitepdf/core/KiteDocument;)Z
+	public static fun isLinear (Lio/github/yuroyami/kitepdf/core/KiteDocument;I)Z
+	public static fun isScripted (Lio/github/yuroyami/kitepdf/core/KiteDocument;I)Z
 	public static fun keepChapters (Lio/github/yuroyami/kitepdf/core/KiteDocument;Ljava/lang/Object;Ljava/util/Set;)V
 	public static fun keepChapters (Lio/github/yuroyami/kitepdf/core/KiteDocument;Ljava/util/Set;)V
 	public static fun locate (Lio/github/yuroyami/kitepdf/core/KiteDocument;Lio/github/yuroyami/kitepdf/core/KiteBookmark;)Lio/github/yuroyami/kitepdf/core/KiteLocation;
 	public static fun locate (Lio/github/yuroyami/kitepdf/core/KiteDocument;Lio/github/yuroyami/kitepdf/core/KiteTextRange;)Lio/github/yuroyami/kitepdf/core/KiteTextRangeHits;
 	public static fun locationOf (Lio/github/yuroyami/kitepdf/core/KiteDocument;I)Lio/github/yuroyami/kitepdf/core/KiteLocation;
+	public static fun markupErrors (Lio/github/yuroyami/kitepdf/core/KiteDocument;I)Ljava/util/List;
+	public static fun onRevision (Lio/github/yuroyami/kitepdf/core/KiteDocument;Lkotlin/jvm/functions/Function0;)Lkotlin/jvm/functions/Function0;
 	public static fun page (Lio/github/yuroyami/kitepdf/core/KiteDocument;Lio/github/yuroyami/kitepdf/core/KiteLocation;)Lio/github/yuroyami/kitepdf/core/KitePage;
 	public static fun pageCountIn (Lio/github/yuroyami/kitepdf/core/KiteDocument;I)I
 	public static fun pageIndexOf (Lio/github/yuroyami/kitepdf/core/KiteDocument;Lio/github/yuroyami/kitepdf/core/KiteLocation;)Ljava/lang/Integer;
 	public static fun prepareChapter (Lio/github/yuroyami/kitepdf/core/KiteDocument;I)V
 	public static fun prepareChapter (Lio/github/yuroyami/kitepdf/core/KiteDocument;ILkotlin/jvm/functions/Function1;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static fun setFragment (Lio/github/yuroyami/kitepdf/core/KiteDocument;ILjava/lang/String;)V
+	public static fun spreadSideOf (Lio/github/yuroyami/kitepdf/core/KiteDocument;Lio/github/yuroyami/kitepdf/core/KiteLocation;Z)Lio/github/yuroyami/kitepdf/core/KitePageSide;
 	public static fun textRangeOf (Lio/github/yuroyami/kitepdf/core/KiteDocument;Lio/github/yuroyami/kitepdf/core/KiteBookmark$Flow;Lio/github/yuroyami/kitepdf/core/KiteBookmark$Flow;)Lio/github/yuroyami/kitepdf/core/KiteTextRange;
 	public static fun textRangeOf (Lio/github/yuroyami/kitepdf/core/KiteDocument;Lio/github/yuroyami/kitepdf/core/KiteLocation;II)Lio/github/yuroyami/kitepdf/core/KiteTextRange;
 	public static fun topOf (Lio/github/yuroyami/kitepdf/core/KiteDocument;Lio/github/yuroyami/kitepdf/core/KiteBookmark;)Ljava/lang/Double;
@@ -186,8 +210,10 @@ public final class io/github/yuroyami/kitepdf/core/KiteLineEnd : java/lang/Enum 
 }
 
 public final class io/github/yuroyami/kitepdf/core/KiteLink {
-	public fun <init> (Lio/github/yuroyami/kitepdf/core/KiteRectangle;Ljava/lang/String;Lio/github/yuroyami/kitepdf/core/KiteBookmark;Lkotlin/jvm/functions/Function0;)V
-	public synthetic fun <init> (Lio/github/yuroyami/kitepdf/core/KiteRectangle;Ljava/lang/String;Lio/github/yuroyami/kitepdf/core/KiteBookmark;Lkotlin/jvm/functions/Function0;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Lio/github/yuroyami/kitepdf/core/KiteRectangle;Ljava/lang/String;Lio/github/yuroyami/kitepdf/core/KiteBookmark;Lkotlin/jvm/functions/Function0;Ljava/lang/String;Lio/github/yuroyami/kitepdf/core/KiteLinkKind;)V
+	public synthetic fun <init> (Lio/github/yuroyami/kitepdf/core/KiteRectangle;Ljava/lang/String;Lio/github/yuroyami/kitepdf/core/KiteBookmark;Lkotlin/jvm/functions/Function0;Ljava/lang/String;Lio/github/yuroyami/kitepdf/core/KiteLinkKind;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getHref ()Ljava/lang/String;
+	public final fun getKind ()Lio/github/yuroyami/kitepdf/core/KiteLinkKind;
 	public final fun getRect ()Lio/github/yuroyami/kitepdf/core/KiteRectangle;
 	public final fun getTarget ()Lio/github/yuroyami/kitepdf/core/KiteBookmark;
 	public final fun getTargetY ()Ljava/lang/Double;
@@ -270,6 +296,7 @@ public final class io/github/yuroyami/kitepdf/core/KiteOutlineItem {
 public abstract interface class io/github/yuroyami/kitepdf/core/KitePage {
 	public abstract fun displayToDeviceBase ()Lio/github/yuroyami/kitepdf/core/render/KiteMatrix;
 	public fun getAnimations ()Ljava/util/List;
+	public fun getContentVersion ()I
 	public abstract fun getDisplayHeight ()D
 	public abstract fun getDisplayWidth ()D
 	public fun getDrawsHostFontText ()Ljava/lang/Boolean;
@@ -285,6 +312,7 @@ public abstract interface class io/github/yuroyami/kitepdf/core/KitePage {
 
 public final class io/github/yuroyami/kitepdf/core/KitePage$DefaultImpls {
 	public static fun getAnimations (Lio/github/yuroyami/kitepdf/core/KitePage;)Ljava/util/List;
+	public static fun getContentVersion (Lio/github/yuroyami/kitepdf/core/KitePage;)I
 	public static fun getDrawsHostFontText (Lio/github/yuroyami/kitepdf/core/KitePage;)Ljava/lang/Boolean;
 	public static fun getHyperlinks (Lio/github/yuroyami/kitepdf/core/KitePage;)Ljava/util/List;
 	public static fun isContentLoaded (Lio/github/yuroyami/kitepdf/core/KitePage;)Z
@@ -295,7 +323,26 @@ public final class io/github/yuroyami/kitepdf/core/KitePage$DefaultImpls {
 	public static fun textContent (Lio/github/yuroyami/kitepdf/core/KitePage;)Lio/github/yuroyami/kitepdf/core/KiteStructuredText;
 }
 
+public final class io/github/yuroyami/kitepdf/core/KitePageSide : java/lang/Enum {
+	public static final field ALONE Lio/github/yuroyami/kitepdf/core/KitePageSide;
+	public static final field LEFT Lio/github/yuroyami/kitepdf/core/KitePageSide;
+	public static final field RIGHT Lio/github/yuroyami/kitepdf/core/KitePageSide;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lio/github/yuroyami/kitepdf/core/KitePageSide;
+	public static fun values ()[Lio/github/yuroyami/kitepdf/core/KitePageSide;
+}
+
 public abstract interface annotation class io/github/yuroyami/kitepdf/core/KiteRawApi : java/lang/annotation/Annotation {
+}
+
+public final class io/github/yuroyami/kitepdf/core/KiteReadingFlow : java/lang/Enum {
+	public static final field PAGED Lio/github/yuroyami/kitepdf/core/KiteReadingFlow;
+	public static final field ROLL Lio/github/yuroyami/kitepdf/core/KiteReadingFlow;
+	public static final field SCROLLED_CONTINUOUS Lio/github/yuroyami/kitepdf/core/KiteReadingFlow;
+	public static final field SCROLLED_DOC Lio/github/yuroyami/kitepdf/core/KiteReadingFlow;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lio/github/yuroyami/kitepdf/core/KiteReadingFlow;
+	public static fun values ()[Lio/github/yuroyami/kitepdf/core/KiteReadingFlow;
 }
 
 public final class io/github/yuroyami/kitepdf/core/KiteReadingItem {
@@ -351,6 +398,26 @@ public final class io/github/yuroyami/kitepdf/core/KiteRole : java/lang/Enum {
 	public static fun getEntries ()Lkotlin/enums/EnumEntries;
 	public static fun valueOf (Ljava/lang/String;)Lio/github/yuroyami/kitepdf/core/KiteRole;
 	public static fun values ()[Lio/github/yuroyami/kitepdf/core/KiteRole;
+}
+
+public abstract interface class io/github/yuroyami/kitepdf/core/KiteScriptHandler {
+	public fun chapterOpened (ILkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun getHasTimers ()Z
+	public fun onNavigate (Lkotlin/jvm/functions/Function1;)Lkotlin/jvm/functions/Function0;
+	public fun onTimersChanged (Lkotlin/jvm/functions/Function0;)Lkotlin/jvm/functions/Function0;
+	public fun prepare (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun pumpTimers (JLkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun tap (Lio/github/yuroyami/kitepdf/core/KitePage;DDLkotlin/coroutines/Continuation;)Ljava/lang/Object;
+}
+
+public final class io/github/yuroyami/kitepdf/core/KiteScriptHandler$DefaultImpls {
+	public static fun chapterOpened (Lio/github/yuroyami/kitepdf/core/KiteScriptHandler;ILkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static fun getHasTimers (Lio/github/yuroyami/kitepdf/core/KiteScriptHandler;)Z
+	public static fun onNavigate (Lio/github/yuroyami/kitepdf/core/KiteScriptHandler;Lkotlin/jvm/functions/Function1;)Lkotlin/jvm/functions/Function0;
+	public static fun onTimersChanged (Lio/github/yuroyami/kitepdf/core/KiteScriptHandler;Lkotlin/jvm/functions/Function0;)Lkotlin/jvm/functions/Function0;
+	public static fun prepare (Lio/github/yuroyami/kitepdf/core/KiteScriptHandler;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static fun pumpTimers (Lio/github/yuroyami/kitepdf/core/KiteScriptHandler;JLkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static fun tap (Lio/github/yuroyami/kitepdf/core/KiteScriptHandler;Lio/github/yuroyami/kitepdf/core/KitePage;DDLkotlin/coroutines/Continuation;)Ljava/lang/Object;
 }
 
 public final class io/github/yuroyami/kitepdf/core/KiteSearchHit {

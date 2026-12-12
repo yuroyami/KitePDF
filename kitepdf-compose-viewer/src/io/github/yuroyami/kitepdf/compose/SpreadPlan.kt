@@ -6,9 +6,6 @@ import androidx.compose.runtime.setValue
 import io.github.yuroyami.kitepdf.PageLayout
 import io.github.yuroyami.kitepdf.PdfDocument
 import io.github.yuroyami.kitepdf.core.KiteDocument
-import io.github.yuroyami.kitepdf.epub.EpubDocument
-import io.github.yuroyami.kitepdf.epub.EpubPageSpread
-import io.github.yuroyami.kitepdf.epub.EpubSpread
 
 /** Where a page asks to sit in a spread. */
 internal enum class SpreadSide { LEFT, RIGHT, ALONE }
@@ -106,29 +103,17 @@ internal fun spreadPlan(state: KiteDocViewState, layout: KiteDocLayout.Spread, l
     return pairSpreads(items.size, rightToLeft = layout.reverseLayout) { slot ->
         if (slot == 0 && layout.firstPageAlone) return@pairSpreads SpreadSide.ALONE
         val location = (items[slot] as? DocItem.Page)?.location ?: return@pairSpreads null
-        when (document) {
-            is EpubDocument -> epubSide(document, location.chapter, location.page, landscape)
-            is PdfDocument -> pdfFirstSide.takeIf { slot == 0 }
-            else -> null
-        }
+        if (document is PdfDocument) pdfFirstSide.takeIf { slot == 0 }
+        else spreadSideFor(runCatching { document.spreadSideOf(location, landscape) }.getOrNull())
     }
 }
 
-/** The side page [page] of [chapter] asks for in a spread, from the chapter's rendition properties. */
-internal fun epubSide(document: EpubDocument, chapter: Int, page: Int, landscape: Boolean): SpreadSide? {
-    val rendition = runCatching { document.renditionOf(chapter) }.getOrNull() ?: return null
-    when (rendition.spread) {
-        EpubSpread.NONE -> return SpreadSide.ALONE
-        EpubSpread.LANDSCAPE -> if (!landscape) return SpreadSide.ALONE
-        EpubSpread.AUTO, EpubSpread.BOTH -> Unit
-    }
-    if (page != 0) return null
-    return when (rendition.pageSpread) {
-        EpubPageSpread.LEFT -> SpreadSide.LEFT
-        EpubPageSpread.RIGHT -> SpreadSide.RIGHT
-        EpubPageSpread.CENTER -> SpreadSide.ALONE
-        null -> null
-    }
+/** The viewer's side for the [side] that a document asks for (#693). */
+internal fun spreadSideFor(side: io.github.yuroyami.kitepdf.core.KitePageSide?): SpreadSide? = when (side) {
+    io.github.yuroyami.kitepdf.core.KitePageSide.LEFT -> SpreadSide.LEFT
+    io.github.yuroyami.kitepdf.core.KitePageSide.RIGHT -> SpreadSide.RIGHT
+    io.github.yuroyami.kitepdf.core.KitePageSide.ALONE -> SpreadSide.ALONE
+    null -> null
 }
 
 /** The side of the first page, from ISO 32000-1 table 28: odd pages on the left or on the right. */

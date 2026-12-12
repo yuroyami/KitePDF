@@ -7,7 +7,6 @@ import io.github.yuroyami.kitepdf.core.script.KiteScriptEngine
 import io.github.yuroyami.kitepdf.core.script.KiteScriptException
 import io.github.yuroyami.kitepdf.core.withLock
 import io.github.yuroyami.kitepdf.epub.EpubDocument
-import io.github.yuroyami.kitepdf.epub.EpubPage
 import io.github.yuroyami.kitepdf.epub.EpubScriptHandler
 import io.github.yuroyami.kitepdf.epub.EpubScriptSession
 import kotlinx.coroutines.sync.Mutex
@@ -141,7 +140,7 @@ public class EpubScriptRunner(
         call { it.chapterOpened(chapter) }
     }
 
-    override suspend fun tap(page: EpubPage, x: Double, y: Double): Boolean {
+    override suspend fun tap(page: io.github.yuroyami.kitepdf.core.KitePage, x: Double, y: Double): Boolean {
         if (!policy.enabled) return false
         return call { it.tap(page, x, y) } ?: false
     }
