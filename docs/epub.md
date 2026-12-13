@@ -192,6 +192,16 @@ val night = book.withSettings(
 
 `withSettings`, and the shorthands `withFontSize`, `withPageSize` and `withMargin`, lay out the book again without a new parse. The new document shares the archive, the DOM, the CSS and the fonts, so a font size slider stays fast on a large book.
 
+Pass the current page bookmark separately to anchor one reflow:
+
+```kotlin
+val mark = state.currentBookmark() as? KiteBookmark.Flow
+val resized = book.withSettings(book.settings.copy(fontSize = 16.0), pageStart = mark)
+val location = mark?.let(resized::locate)
+```
+
+A cursor inside a word moves back to that word's start, so the new page does not begin with half a word or an unattached accent. The preceding page may be shorter. A later settings change uses ordinary pagination unless it receives a new cursor. Unsupported layouts keep ordinary pagination. See [EPUB 3.3, Reflowable layouts](https://www.w3.org/TR/epub-33/#sec-reflowable-layouts).
+
 ### Memory
 
 A laid-out chapter takes about 165 bytes for each character of text on the JVM, so a whole novel does not fit the heap of an Android app. `layoutCacheBytes` (48 MB by default) limits what stays in memory:

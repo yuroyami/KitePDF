@@ -86,6 +86,7 @@ public final class io/github/yuroyami/kitepdf/epub/EpubDocument : io/github/yuro
 	public final fun withMargin (D)Lio/github/yuroyami/kitepdf/epub/EpubDocument;
 	public final fun withPageSize (DD)Lio/github/yuroyami/kitepdf/epub/EpubDocument;
 	public final fun withSettings (Lio/github/yuroyami/kitepdf/epub/EpubSettings;)Lio/github/yuroyami/kitepdf/epub/EpubDocument;
+	public final fun withSettings (Lio/github/yuroyami/kitepdf/epub/EpubSettings;Lio/github/yuroyami/kitepdf/core/KiteBookmark$Flow;)Lio/github/yuroyami/kitepdf/epub/EpubDocument;
 }
 
 public final class io/github/yuroyami/kitepdf/epub/EpubDocument$Companion {

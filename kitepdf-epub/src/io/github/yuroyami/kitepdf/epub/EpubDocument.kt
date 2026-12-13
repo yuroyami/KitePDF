@@ -78,6 +78,7 @@ public class EpubDocument internal constructor(
     private val parsed: ParsedEpub,
     /** Page size, font size and margin. Change at runtime via [withSettings]. */
     public val settings: EpubSettings,
+    private val pageStart: KiteBookmark.Flow? = null,
 ) : KiteDocument {
 
     internal val zip: ZipReader get() = parsed.zip
@@ -765,6 +766,7 @@ public class EpubDocument internal constructor(
         val startYs: DoubleArray,
         /** Characters of text on each page, the unit a flow bookmark counts in. */
         val textLengths: IntArray,
+        val readerStartPage: Int,
         /** Element ids in the chapter with their document-space y, in tree order. */
         val anchors: List<Pair<String, Double>>,
         /** Document-space y of the chapter root, where a link to the spine item lands. */
@@ -1047,26 +1049,80 @@ public class EpubDocument internal constructor(
                     ).start(chapterRoot, inlineBudget, blockBudget)
                 }
                 4 -> if (!checkNotNull(run).step()) return false
-                else -> {
+                5 -> {
                     val pages = if (!vertical && isScrolled(chapter)) {
                         listOf(Paginator.paginateScrolled(checkNotNull(root), settings.pageWidth, settings.pageHeight, settings.margin, hits))
                     } else Paginator.paginate(
                         checkNotNull(root), settings.pageWidth, settings.pageHeight, settings.margin,
                         vertical = vertical, verticalLr = verticalLr, hits = hits,
                     )
-                    // A spine document with nothing to paint contributed no page when the
-                    // whole book shared one box tree. Keep that: do not invent a blank page.
-                    // An embedded document is something to show, even with no fallback (#41).
-                    // So is a chapter that scripts run in, which they may fill once it shows (#41).
-                    val blank = !hits && pages.size == 1 && pages[0].lines.isEmpty() && pages[0].images.isEmpty() &&
-                        pages[0].decoBoxes.isEmpty() && pages[0].embedBoxes.isEmpty()
-                    laid = Laid(if (blank) emptyList() else pages, checkNotNull(docRoot))
+                    // A reader-selected break for paginated reflowable text (EPUB 3.3, 8.3).
+                    val cursor = pageStart
+                    if (!vertical && !isScrolled(chapter) && cursor != null &&
+                        cursor.chapter == chapter && cursor.fragment == null && cursor.charOffset > 0
+                    ) {
+                        val anchor = pageStartBox(checkNotNull(root), pages, cursor.charOffset)
+                        if (anchor != null) {
+                            anchor.first.pageStartOffset = anchor.second
+                            run = BoxLayout(
+                                image, svg, pageContentHeight, fonts, languageFor(chapter),
+                                settings.lineHeightScale, isSvg = parsed::namesSvg,
+                            ).start(checkNotNull(root), contentWidth, pageContentHeight)
+                            stage = 6
+                            return false
+                        }
+                    }
+                    finish(pages)
+                    return true
+                }
+                6 -> if (!checkNotNull(run).step()) return false
+                else -> {
+                    val pages = Paginator.paginate(
+                        checkNotNull(root), settings.pageWidth, settings.pageHeight, settings.margin,
+                        hits = hits,
+                    )
+                    finish(pages)
                     return true
                 }
             }
             stage++
             return false
         }
+
+        private fun finish(pages: List<PageRender>) {
+            // A spine document with nothing to paint contributed no page when the
+            // whole book shared one box tree. Keep that: do not invent a blank page.
+            // An embedded document is something to show, even with no fallback (#41).
+            // So is a chapter that scripts run in, which they may fill once it shows (#41).
+            val blank = !hits && pages.size == 1 && pages[0].lines.isEmpty() && pages[0].images.isEmpty() &&
+                pages[0].decoBoxes.isEmpty() && pages[0].embedBoxes.isEmpty()
+            laid = Laid(if (blank) emptyList() else pages, checkNotNull(docRoot))
+        }
+    }
+
+    /** A top-level text cursor; atomic/table/column content keeps its normal pagination. */
+    private fun pageStartBox(root: BlockBox, pages: List<PageRender>, offset: Int): Pair<TextBlockBox, Int>? {
+        val allowed = HashSet<TextBlockBox>()
+        fun visit(box: LayoutBox) {
+            when (box) {
+                is TextBlockBox -> if (!box.inColumns && box.runs.none { it.box != null } && box.lines.none { it.blocks.isNotEmpty() || it.images.isNotEmpty() || it.maths.isNotEmpty() }) allowed.add(box)
+                is BlockBox -> if (!box.inColumns && box.embed == null &&
+                    box.style.position == io.github.yuroyami.kitepdf.epub.css.CssPosition.STATIC &&
+                    box.style.cssFloat == io.github.yuroyami.kitepdf.epub.css.CssFloat.NONE
+                ) for (child in box.children) visit(child)
+                else -> Unit
+            }
+        }
+        visit(root)
+        var seen = 0
+        for (page in pages) for (line in page.lines) {
+            if (offset < seen + line.sourceLength) {
+                val owner = line.owner ?: return null
+                return if (owner in allowed) owner to (line.sourceStart + offset - seen) else null
+            }
+            seen += line.sourceLength
+        }
+        return null
     }
 
     /**
@@ -1264,6 +1320,7 @@ public class EpubDocument internal constructor(
             pageCount = pages.size,
             startYs = DoubleArray(pages.size) { pages[it].startY },
             textLengths = IntArray(pages.size) { textLengthOf(pages[it]) },
+            readerStartPage = if (pageStart == null) -1 else pages.indexOfFirst { page -> page.lines.any { it.readerPageStart } },
             anchors = anchors,
             rootY = laid.root.y,
             pageWidth = pages.firstOrNull()?.pageWidth ?: settings.pageWidth,
@@ -1481,7 +1538,20 @@ public class EpubDocument internal constructor(
      * re-unzip / re-parse of HTML, CSS or fonts). Use for reader controls that
      * change font size, margins or page size at runtime, much cheaper than [open].
      */
-    public fun withSettings(settings: EpubSettings): EpubDocument = EpubDocument(parsed, settings)
+    public fun withSettings(settings: EpubSettings): EpubDocument = withSettings(settings, null)
+
+    /**
+     * Reflow with an optional [pageStart] for this layout. In horizontal paginated body text,
+     * the cursor starts a new page at a safe word boundary. A cursor inside a word moves back
+     * to its start. [locate] of the supplied cursor returns that page, even when the word
+     * spans several pages at the new size. Earlier text stays on preceding pages.
+     *
+     * Fixed, scrolled, vertical, table, float, column and atomic inline targets keep ordinary
+     * pagination. Fragments and out-of-range offsets are ignored. Only the target chapter is
+     * anchored. See [EPUB 3.3, 8.3](https://www.w3.org/TR/epub-33/#sec-reflowable-layouts).
+     */
+    public fun withSettings(settings: EpubSettings, pageStart: KiteBookmark.Flow?): EpubDocument =
+        EpubDocument(parsed, settings, pageStart)
 
     /** Shorthand for [withSettings] changing only the body font size (points). */
     public fun withFontSize(fontSize: Double): EpubDocument = withSettings(settings.copy(fontSize = fontSize))
@@ -1631,6 +1701,7 @@ public class EpubDocument internal constructor(
             val y = anchorYIn(summary, id)
             if (y != null) return KiteLocation(chapter, localPageOf(summary, y))
         }
+        if (flow == pageStart && summary.readerStartPage >= 0) return KiteLocation(chapter, summary.readerStartPage)
         if (flow.charOffset <= 0) return KiteLocation(chapter, 0)
         var seen = 0
         for (i in 0..last) {

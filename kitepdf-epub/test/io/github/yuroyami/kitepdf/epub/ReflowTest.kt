@@ -1,5 +1,6 @@
 package io.github.yuroyami.kitepdf.epub
 
+import io.github.yuroyami.kitepdf.core.KiteBookmark
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -44,5 +45,19 @@ class ReflowTest {
         assertSame(doc.tableOfContents, reflowed.tableOfContents)
         assertEquals(8.0, reflowed.settings.margin)
         assertEquals(doc.settings.fontSize, reflowed.settings.fontSize, "only margin changed")
+    }
+
+    @Test
+    fun only_an_explicit_cursor_anchors_a_new_layout() {
+        val cursor = KiteBookmark.Flow(chapter = 0, charOffset = 20)
+        val base = EpubDocument.open(longBook)
+        val anchored = base.withSettings(base.settings, cursor)
+        val recolored = anchored.withSettings(anchored.settings.copy(textColor = io.github.yuroyami.kitepdf.core.render.RgbColor(0.0, 0.0, 0.0)))
+        val fresh = anchored.withSettings(recolored.settings, cursor)
+        try {
+            assertEquals(cursor, anchored.bookmarkOf(anchored.locate(cursor)))
+            assertEquals(base.bookmarkOf(base.locate(cursor)), recolored.bookmarkOf(recolored.locate(cursor)))
+            assertEquals(cursor, fresh.bookmarkOf(fresh.locate(cursor)))
+        } finally { fresh.close(); recolored.close(); anchored.close(); base.close() }
     }
 }
