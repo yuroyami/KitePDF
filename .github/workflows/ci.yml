@@ -323,12 +323,31 @@ jobs:
         with:
           persist-credentials: false
 
+      # A key of its own: under the shared key another job saves first, and that cache lacks the web
+      # downloads, which this job then fetches again on every run.
       - name: Cache the Kotlin Toolchain downloads
         uses: actions/cache@v4
         with:
           path: ~/.cache/JetBrains/Kotlin
-          key: kotlin-toolchain-${{ runner.os }}-${{ hashFiles('kotlin', 'project.yaml', '**/module.yaml', '*.module-template.yaml', 'libs.versions.toml', 'build-plugins/**/plugin.yaml') }}
-          restore-keys: kotlin-toolchain-${{ runner.os }}-
+          key: kotlin-toolchain-web-${{ runner.os }}-${{ hashFiles('kotlin', 'project.yaml', '**/module.yaml', '*.module-template.yaml', 'libs.versions.toml', 'build-plugins/**/plugin.yaml') }}
+          restore-keys: |
+            kotlin-toolchain-web-${{ runner.os }}-
+            kotlin-toolchain-${{ runner.os }}-
+
+      # repo1.maven.org answered the runner with HTTP 429 for this file on two attempts in a row.
+      # Google's mirror of Maven Central serves the same bytes, and the toolchain takes them from its cache.
+      - name: Fetch the Skiko wasm runtime from the Maven Central mirror
+        run: |
+          v=$(sed -n 's/^skiko = "\(.*\)"/\1/p' libs.versions.toml)
+          dir="$HOME/.cache/JetBrains/Kotlin/.m2.cache/org/jetbrains/skiko/skiko-wasm-js/$v"
+          jar="skiko-wasm-js-$v-skiko-runtime.jar"
+          if [ ! -f "$dir/$jar" ]; then
+            mkdir -p "$dir"
+            base="https://maven-central.storage-download.googleapis.com/maven2/org/jetbrains/skiko/skiko-wasm-js/$v"
+            curl -fsSL --retry 3 -o "$dir/$jar" "$base/$jar"
+            curl -fsSL --retry 3 -o "$dir/$jar.sha512" "$base/$jar.sha512"
+            echo "$(cat "$dir/$jar.sha512")  $dir/$jar" | sha512sum -c -
+          fi
 
       # The JS, wasmJs and wasmWasi tests run on a Node new enough for WebAssembly stack switching (#489).
       - name: Set up Node
