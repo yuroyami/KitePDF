@@ -19,4 +19,4 @@ settings:
       apiLevel: 37
       minorApiLevel: 2
     targetSdk: 37
-    minSdk: 24
+    minSdk: 29

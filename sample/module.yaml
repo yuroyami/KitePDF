@@ -11,6 +11,8 @@ apply:
 dependencies:
   - //kitepdf: exported
   - //kitepdf-compose-viewer: exported
+  # The Print chip: each platform's print dialog (#951).
+  - //kitepdf-native-renderer
   - $compose.runtime: exported
   - $compose.foundation: exported
   - $compose.ui: exported
@@ -25,4 +27,4 @@ settings:
     compileSdk:
       apiLevel: 37
       minorApiLevel: 2
-    minSdk: 24
+    minSdk: 29

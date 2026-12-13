@@ -171,6 +171,8 @@ private fun DocumentDisplay(
                 },
             )
             AssistChip(onClick = {}, label = { Text(exportNote) })
+            val print = rememberPrintAction()
+            AssistChip(onClick = { print(doc) }, label = { Text("Print") })
         }
         if (book != null) ReaderSettings(state, fontSize, onFontSize)
         // Layout switcher: same document + state, three layouts.
