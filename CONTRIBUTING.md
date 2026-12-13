@@ -177,7 +177,7 @@ To run them against a release on Maven Central, add `-PkitepdfRepo=central -Pkit
 
 ### Releasing
 
-`.github/workflows/publish.yml` releases from CI (#732). It runs when a GitHub release is published, whose tag must be the version of `library.module-template.yaml` (`0.14.0` or `v0.14.0`), and by hand from the Actions tab, where it defaults to a dry run. On a Mac runner it:
+`.github/workflows/publish.yml` releases from CI (#732). It runs when a GitHub release is published, whose tag must be the version of `library.module-template.yaml` (`0.15.0` or `v0.15.0`), and by hand from the Actions tab, where it defaults to a dry run. On a Mac runner it:
 
 1. checks the corpus, the public API dumps and `KITEPDF_VERSION`;
 2. publishes every module to Maven Local, signed;

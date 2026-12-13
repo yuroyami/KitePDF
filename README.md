@@ -59,23 +59,23 @@ kotlin {
     sourceSets {
         commonMain.dependencies {
             // Every format: PDF, EPUB, CBZ, SVG, XPS and OpenXPS
-            implementation("io.github.yuroyami:kitepdf:0.14.0")
+            implementation("io.github.yuroyami:kitepdf:0.15.0")
 
             // Or one format only
-            implementation("io.github.yuroyami:kitepdf-pdf:0.14.0")
-            implementation("io.github.yuroyami:kitepdf-epub:0.14.0")
-            implementation("io.github.yuroyami:kitepdf-cbz:0.14.0")
-            implementation("io.github.yuroyami:kitepdf-svg:0.14.0")
-            implementation("io.github.yuroyami:kitepdf-xps:0.14.0")
-            implementation("io.github.yuroyami:kitepdf-hyphenation:0.14.0")      // with kitepdf-epub: the patterns, then Hyphenator.register(...)
+            implementation("io.github.yuroyami:kitepdf-pdf:0.15.0")
+            implementation("io.github.yuroyami:kitepdf-epub:0.15.0")
+            implementation("io.github.yuroyami:kitepdf-cbz:0.15.0")
+            implementation("io.github.yuroyami:kitepdf-svg:0.15.0")
+            implementation("io.github.yuroyami:kitepdf-xps:0.15.0")
+            implementation("io.github.yuroyami:kitepdf-hyphenation:0.15.0")      // with kitepdf-epub: the patterns, then Hyphenator.register(...)
 
             // Optional, depending on what you build
-            implementation("io.github.yuroyami:kitepdf-compose-viewer:0.14.0")   // KiteDocView for Compose Multiplatform
-            implementation("io.github.yuroyami:kitepdf-native-renderer:0.14.0")  // page to image on the platform canvas
-            implementation("io.github.yuroyami:kitepdf-skia-renderer:0.14.0")    // page to image on Skia (on Android, add one repository)
-            implementation("io.github.yuroyami:kitepdf-javascript:0.14.0")       // runs the JavaScript inside PDFs and EPUBs (pulls in KiteJS)
-            implementation("io.github.yuroyami:kitepdf-net:0.14.0")              // loads documents from a URL (add a Ktor engine too)
-            implementation("io.github.yuroyami:kitepdf-media:0.14.0")            // plays EPUB audio and video in KiteDocView (pulls in KitePlayer)
+            implementation("io.github.yuroyami:kitepdf-compose-viewer:0.15.0")   // KiteDocView for Compose Multiplatform
+            implementation("io.github.yuroyami:kitepdf-native-renderer:0.15.0")  // page to image on the platform canvas
+            implementation("io.github.yuroyami:kitepdf-skia-renderer:0.15.0")    // page to image on Skia (on Android, add one repository)
+            implementation("io.github.yuroyami:kitepdf-javascript:0.15.0")       // runs the JavaScript inside PDFs and EPUBs (pulls in KiteJS)
+            implementation("io.github.yuroyami:kitepdf-net:0.15.0")              // loads documents from a URL (add a Ktor engine too)
+            implementation("io.github.yuroyami:kitepdf-media:0.15.0")            // plays EPUB audio and video in KiteDocView (pulls in KitePlayer)
         }
     }
 }
@@ -85,19 +85,19 @@ In a [Kotlin Toolchain](https://github.com/JetBrains/kotlin-toolchain) project, 
 
 ```yaml
 dependencies:
-  - io.github.yuroyami:kitepdf:0.14.0
-  - io.github.yuroyami:kitepdf-compose-viewer:0.14.0
+  - io.github.yuroyami:kitepdf:0.15.0
+  - io.github.yuroyami:kitepdf-compose-viewer:0.15.0
 ```
 
 For example, a reader app that shows every format in Compose with JavaScript, media playback and network loading needs these lines:
 
 ```kotlin
 commonMain.dependencies {
-    implementation("io.github.yuroyami:kitepdf:0.14.0")
-    implementation("io.github.yuroyami:kitepdf-compose-viewer:0.14.0")
-    implementation("io.github.yuroyami:kitepdf-javascript:0.14.0")
-    implementation("io.github.yuroyami:kitepdf-media:0.14.0")
-    implementation("io.github.yuroyami:kitepdf-net:0.14.0")
+    implementation("io.github.yuroyami:kitepdf:0.15.0")
+    implementation("io.github.yuroyami:kitepdf-compose-viewer:0.15.0")
+    implementation("io.github.yuroyami:kitepdf-javascript:0.15.0")
+    implementation("io.github.yuroyami:kitepdf-media:0.15.0")
+    implementation("io.github.yuroyami:kitepdf-net:0.15.0")
 }
 ```
 
@@ -105,8 +105,8 @@ A server or a command-line tool that only turns PDF pages into images, with no C
 
 ```kotlin
 commonMain.dependencies {
-    implementation("io.github.yuroyami:kitepdf-pdf:0.14.0")
-    implementation("io.github.yuroyami:kitepdf-native-renderer:0.14.0")   // or kitepdf-skia-renderer, with its Skia runtime (see below)
+    implementation("io.github.yuroyami:kitepdf-pdf:0.15.0")
+    implementation("io.github.yuroyami:kitepdf-native-renderer:0.15.0")   // or kitepdf-skia-renderer, with its Skia runtime (see below)
 }
 ```
 

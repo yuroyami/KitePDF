@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-13
+
 ### Added
 
 - `EpubDocument.withSettings(settings, pageStart)` optionally anchors one reflow at a source-text cursor. Earlier
@@ -4523,7 +4525,8 @@ Other breaking changes:
   editor, encryption, and font handling, callable from `commonMain` and running
   unchanged across Android, iOS, JVM, JS, Wasm, and Kotlin/Native.
 
-[Unreleased]: https://github.com/yuroyami/KitePDF/compare/v0.14.0...HEAD
+[Unreleased]: https://github.com/yuroyami/KitePDF/compare/v0.15.0...HEAD
+[0.15.0]: https://github.com/yuroyami/KitePDF/compare/v0.14.0...v0.15.0
 [0.14.0]: https://github.com/yuroyami/KitePDF/compare/v0.13.0...v0.14.0
 [0.13.0]: https://github.com/yuroyami/KitePDF/compare/v0.12.0...v0.13.0
 [0.3.1]: https://github.com/yuroyami/KitePDF/compare/v0.3.0...v0.3.1
