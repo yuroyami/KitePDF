@@ -82,6 +82,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   many small groups no longer costs a page-sized layer for each (#824).
 - On CoreGraphics, a glyph outline becomes a path once and is placed by the glyph's matrix, and a soft
   mask that the paint before used is not rendered again (#911, #912).
+- `KitePath.strokeOutline` draws a dash pattern as a solid line when its entries add up to infinity. With a
+  negative phase, such a pattern made the stroke loop forever, so the render hung (#1031).
+- `KiteRasterCanvas` throws the `IllegalArgumentException` of a canvas with too many pixels when one side is
+  longer than 65,536 pixels. It checked only the pixel count, so a canvas of 1e9 by 0 pixels passed and then
+  allocated two rows of that width (#1032).
+- In `KiteRasterCanvas`, a curve that an elliptical pen strokes stays within 0.05 device pixels. The limit now
+  holds under a matrix that stretches one axis far more than the other. Before, the tolerance came from the
+  square root of the determinant, and the curve could stray by several device pixels (#1033).
+- In `KiteRasterCanvas`, a contour with a point that is not finite adds no edges, and the other contours of the
+  path still paint. Before, the rest of that contour stayed open and paired with other contours under the
+  nonzero rule (#1034).
 
 ## [0.14.0] - 2026-11-25
 
