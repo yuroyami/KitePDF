@@ -20,6 +20,9 @@ import kotlin.math.sqrt
  * A run without outlines paints the outlines that [hostOutlines] gives, and nothing when it
  * gives none, since this canvas has no fonts of its own.
  *
+ * A side over 65,536 pixels, or more than [KITE_DEFAULT_MAX_RASTER_PIXELS] pixels in all, throws
+ * an [IllegalArgumentException].
+ *
  * ```kotlin
  * val canvas = KiteRasterCanvas(300, 150)
  * svg.render(canvas, KiteMatrix.IDENTITY)
@@ -33,7 +36,11 @@ public class KiteRasterCanvas(
 ) : KiteCanvas {
 
     init {
-        require(width >= 0 && height >= 0 && width.toLong() * height <= KITE_DEFAULT_MAX_RASTER_PIXELS) {
+        // Each side is bounded too: the scan keeps rows as wide as the canvas, even when the other side is 0.
+        require(
+            width in 0..MAX_SIDE && height in 0..MAX_SIDE &&
+                width.toLong() * height <= KITE_DEFAULT_MAX_RASTER_PIXELS,
+        ) {
             "a raster canvas of $width by $height pixels is too large"
         }
     }
@@ -624,6 +631,9 @@ public class KiteRasterCanvas(
 
     private companion object {
         const val BLACK = 0xFF000000.toInt()
+
+        /** The longest side of a canvas, 65,536 pixels, about the most that a browser canvas allows. */
+        const val MAX_SIDE = 1 shl 16
 
         /** Colours a gradient is sampled at, enough that a step is under one level of a byte. */
         const val GRADIENT_STEPS = 1024

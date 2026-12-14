@@ -7,6 +7,7 @@ import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
 /** The pixels that the canvas in plain Kotlin paints. */
@@ -285,5 +286,12 @@ class KiteRasterCanvasTest {
         )
         val p = half.toRaster()[5, 5]
         assertTrue((p and 0xFF) in 125..130 && (p ushr 16 and 0xFF) == 0, "half blue: ${p.toString(16)}")
+    }
+
+    @Test
+    fun a_side_too_long_is_refused_even_when_the_other_side_is_zero() {
+        // The scan keeps two rows of floats as wide as the canvas, so this width would ask for 8 GB (#1032).
+        assertFailsWith<IllegalArgumentException> { KiteRasterCanvas(1_000_000_000, 0) }
+        assertFailsWith<IllegalArgumentException> { KiteRasterCanvas(0, 1_000_000_000) }
     }
 }
