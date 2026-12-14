@@ -18,8 +18,8 @@ import kotlin.math.sqrt
  * - [lineJoin] is 0 miter, 1 round or 2 bevel (8.4.3.4). A miter longer than
  *   [miterLimit] times the width becomes a bevel (8.4.3.5).
  * - [dashArray] and [dashPhase] follow 8.4.3.6. Each subpath starts the pattern again,
- *   and each dash gets its own caps. A pattern with a negative length, or with no
- *   length at all, draws a solid line.
+ *   and each dash gets its own caps. A pattern with a negative length, with no length
+ *   at all, or with a total length that is not finite, draws a solid line.
  * - Curves become lines that stay within [tolerance] path units of the curve.
  *
  * A subpath whose points all coincide paints a dot with round caps and nothing
@@ -38,7 +38,8 @@ public fun KitePath.strokeOutline(
     val tol = if (tolerance > 0.0 && tolerance.isFinite()) tolerance else 0.1
     val out = OutlineBuilder(lineWidth / 2, lineCap, lineJoin, miterLimit)
     val lines = flatten(this, tol)
-    val pattern = dashArray?.takeIf { d -> d.all { it >= 0.0 && it.isFinite() } && d.sum() > 0.0 }
+    // Entries that are each finite can still add up to infinity, and such a total draws solid too.
+    val pattern = dashArray?.takeIf { d -> d.all { it >= 0.0 && it.isFinite() } && d.sum().let { it > 0.0 && it.isFinite() } }
         ?.let { if (it.size % 2 == 1) it + it else it }
         // A pattern so fine that it splits the path into more dashes than a page holds draws solid.
         ?.takeIf { d -> lines.sumOf { it.length() } / d.sum() * d.size < MAX_DASHES }
@@ -182,11 +183,14 @@ private fun dash(line: Polyline, pattern: List<Double>, phase: Double, out: Outl
     if (offset < 0) offset += total
     var index = 0
     // Skip the entries the phase has passed. A dash of zero length at the start still draws.
-    while (offset > pattern[index] || (offset == pattern[index] && pattern[index] > 0.0)) {
+    // The offset is under one cycle, so the walk stops after one cycle, whatever the rounding.
+    var skipped = 0
+    while (skipped < pattern.size && (offset > pattern[index] || (offset == pattern[index] && pattern[index] > 0.0))) {
         offset -= pattern[index]
         index = (index + 1) % pattern.size
+        skipped++
     }
-    var left = pattern[index] - offset
+    var left = max(pattern[index] - offset, 0.0)
     val piece = PointList()
     if (index % 2 == 0) piece.add(line.xs[0], line.ys[0])
     val count = if (line.closed) line.size else line.size - 1
