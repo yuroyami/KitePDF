@@ -6,6 +6,7 @@ import io.github.yuroyami.kitepdf.core.font.TextGlyph
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
+import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sqrt
@@ -153,7 +154,8 @@ public class KiteRasterCanvas(
             val device = transform(path, pen.pathMatrix)
             scan.add(device.strokeOutline(pen.width, lineCap, lineJoin, miterLimit, dashes, dashPhase * pen.dashScale, tolerance = 0.05), KiteMatrix.IDENTITY)
         } else {
-            val scale = sqrt(abs(strokeMatrix.a * strokeMatrix.d - strokeMatrix.b * strokeMatrix.c))
+            // The largest stretch, not the area scale, so a curve stays within 0.05 pixels along every axis.
+            val scale = strokeMatrix.largestStretch()
             val outline = path.strokeOutline(pen.width, lineCap, lineJoin, miterLimit, dashes, dashPhase * pen.dashScale, tolerance = 0.05 / max(scale, 1e-9))
             scan.add(outline, strokeMatrix)
         }
@@ -634,6 +636,12 @@ public class KiteRasterCanvas(
 
         /** The longest side of a canvas, 65,536 pixels, about the most that a browser canvas allows. */
         const val MAX_SIDE = 1 shl 16
+
+        /**
+         * The largest factor by which the matrix stretches a length: the largest singular value
+         * of its linear part, in the closed form for a 2 by 2 matrix, which cannot overflow.
+         */
+        fun KiteMatrix.largestStretch(): Double = (hypot(a + d, c - b) + hypot(a - d, c + b)) / 2
 
         /** Colours a gradient is sampled at, enough that a step is under one level of a byte. */
         const val GRADIENT_STEPS = 1024

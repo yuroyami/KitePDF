@@ -5,6 +5,9 @@ import io.github.yuroyami.kitepdf.core.font.FontSpec
 import io.github.yuroyami.kitepdf.core.font.TextGlyph
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.sin
+import kotlin.math.tan
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -293,5 +296,43 @@ class KiteRasterCanvasTest {
         // The scan keeps two rows of floats as wide as the canvas, so this width would ask for 8 GB (#1032).
         assertFailsWith<IllegalArgumentException> { KiteRasterCanvas(1_000_000_000, 0) }
         assertFailsWith<IllegalArgumentException> { KiteRasterCanvas(0, 1_000_000_000) }
+    }
+
+    @Test
+    fun a_stroked_curve_stays_on_its_outline_under_a_stretched_matrix() {
+        // x stretches 4,000 times as far as y. The curve must be cut by the largest stretch of
+        // the matrix, not by the square root of its area scale, which let it stray by 3 pixels (#1033).
+        // The curve is the arc of a circle of radius 4,000 around its rightmost point, which is at x = 0.
+        val radius = 4000.0
+        val half = 10.0 / radius
+        fun x(a: Double) = radius * cos(a) - radius
+        fun y(a: Double) = radius * sin(a)
+        val k = 4.0 / 3.0 * tan(half / 2) * radius
+        val arc = KitePath.Builder().apply {
+            moveTo(x(-half), y(-half))
+            curveTo(
+                x(-half) + k * sin(half), y(-half) + k * cos(half),
+                x(half) + k * sin(half), y(half) - k * cos(half),
+                x(half), y(half),
+            )
+        }.build()
+        val fine = KitePath.Builder().apply {
+            val n = 2000
+            for (i in 0..n) {
+                val a = -half + 2 * half * i / n
+                if (i == 0) moveTo(x(a), y(a)) else lineTo(x(a), y(a))
+            }
+        }.build()
+        val ctm = KiteMatrix(4000.0, 0.0, 0.0, 1.0, 60.0, 12.0)
+        val curved = KiteRasterCanvas(80, 24).apply { strokePath(arc, ctm, red, 0.002, lineJoin = 1) }.toRaster()
+        val reference = KiteRasterCanvas(80, 24).apply { strokePath(fine, ctm, red, 0.002, lineJoin = 1) }.toRaster()
+        var worst = 0
+        var at = ""
+        for (py in 0 until 24) for (px in 0 until 80) {
+            val d = abs(curved.alpha(px, py) - reference.alpha(px, py))
+            if (d > worst) { worst = d; at = "($px, $py)" }
+        }
+        assertTrue(reference.alpha(56, 12) == 255, "the reference stroke paints where the arc runs")
+        assertTrue(worst <= 32, "the curved stroke differs from the fine polyline by alpha $worst at $at")
     }
 }
