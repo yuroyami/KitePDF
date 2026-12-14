@@ -21,18 +21,29 @@ internal class RasterScan(private val width: Int, private val height: Int) {
     private var dir = IntArray(64)
     private var count = 0
 
+    /** The first edge of the contour being added, and whether that contour has a point that is not finite. */
+    private var contourStart = 0
+    private var broken = false
+
     private val cover = FloatArray(width + 2)
     private val runs = FloatArray(width + 2)
     private var crossX = DoubleArray(16)
     private var crossDir = IntArray(16)
 
-    /** Adds the edges of [path] under [ctm], with curves cut into lines within [tolerance] pixels. */
+    /**
+     * Adds the edges of [path] under [ctm], with curves cut into lines within [tolerance] pixels.
+     * A contour with a point that is not finite adds nothing: dropping only its broken edges would
+     * leave it open, and its other edges would pair with other contours and fill the wrong area.
+     */
     fun add(path: KitePath, ctm: KiteMatrix, tolerance: Double = 0.05) {
         var sx = 0.0; var sy = 0.0; var cx = 0.0; var cy = 0.0
         var open = false
+        contourStart = count
+        broken = false
         for (s in path.segments) when (s) {
             is KitePath.Segment.MoveTo -> {
                 if (open) line(cx, cy, sx, sy)
+                endContour()
                 sx = ctm.transformX(s.x, s.y); sy = ctm.transformY(s.x, s.y)
                 cx = sx; cy = sy; open = true
             }
@@ -75,10 +86,22 @@ internal class RasterScan(private val width: Int, private val height: Int) {
             }
         }
         if (open) line(cx, cy, sx, sy)
+        endContour()
+    }
+
+    /** Drops the edges of the contour just added when it is broken, and starts the next contour. */
+    private fun endContour() {
+        if (broken) count = contourStart
+        contourStart = count
+        broken = false
     }
 
     private fun line(ax: Double, ay: Double, bx: Double, by: Double) {
-        if (ay == by || !ax.isFinite() || !ay.isFinite() || !bx.isFinite() || !by.isFinite()) return
+        if (!ax.isFinite() || !ay.isFinite() || !bx.isFinite() || !by.isFinite()) {
+            broken = true
+            return
+        }
+        if (ay == by) return
         if (count == x0.size) {
             val n = count * 2
             x0 = x0.copyOf(n); y0 = y0.copyOf(n); x1 = x1.copyOf(n); y1 = y1.copyOf(n); dir = dir.copyOf(n)

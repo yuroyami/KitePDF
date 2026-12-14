@@ -335,4 +335,20 @@ class KiteRasterCanvasTest {
         assertTrue(reference.alpha(56, 12) == 255, "the reference stroke paints where the arc runs")
         assertTrue(worst <= 32, "the curved stroke differs from the fine polyline by alpha $worst at $at")
     }
+
+    @Test
+    fun a_contour_with_a_point_that_is_not_finite_paints_nothing() {
+        // Dropping only the edges at the NaN corner left the left edge of that square, and the
+        // nonzero rule filled from it to the other square (#1034).
+        val path = KitePath.Builder().apply {
+            moveTo(2.0, 2.0); lineTo(10.0, 2.0); lineTo(Double.NaN, 6.0); lineTo(10.0, 10.0); lineTo(2.0, 10.0); close()
+            moveTo(20.0, 2.0); lineTo(28.0, 2.0); lineTo(28.0, 10.0); lineTo(20.0, 10.0); close()
+        }.build()
+        val c = KiteRasterCanvas(32, 12)
+        c.fillPath(path, KiteMatrix.IDENTITY, red, evenOdd = false)
+        val r = c.toRaster()
+        assertEquals(0, r.alpha(5, 6), "the square with the NaN corner paints nothing")
+        assertEquals(0, r.alpha(15, 6), "the gap between the squares stays empty")
+        assertEquals(255, r.alpha(24, 6), "the other square still paints")
+    }
 }
