@@ -93,6 +93,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - In `KiteRasterCanvas`, a contour with a point that is not finite adds no edges, and the other contours of the
   path still paint. Before, the rest of that contour stayed open and paired with other contours under the
   nonzero rule (#1034).
+- In `KiteRasterCanvas`, a non-isolated group counts the pixels under it once. Before, it composited its layer,
+  which already held those pixels, over them again, so an empty group over a pixel with alpha 128 left alpha 192.
+  Over an opaque backdrop the result does not change (#1035).
 
 ## [0.14.0] - 2026-11-25
 

@@ -270,6 +270,29 @@ class KiteRasterCanvasTest {
     }
 
     @Test
+    fun a_non_isolated_group_counts_a_see_through_backdrop_once() {
+        // ISO 32000-1, 11.4.8: the group takes the backdrop out of its result before it composites (#1035).
+        val all = rect(0.0, 0.0, 1.0, 1.0)
+        val box = KiteRectangle(0.0, 0.0, 1.0, 1.0)
+        fun halfRedPage() = KiteRasterCanvas(1, 1).apply {
+            fillPath(all, KiteMatrix.IDENTITY, red, evenOdd = false, alpha = 0.5, blendMode = KiteBlendMode.Normal)
+        }
+        val empty = halfRedPage()
+        val before = empty.toPremultipliedRaster().pixels[0]
+        empty.beginTransparencyGroup(box, KiteMatrix.IDENTITY, isolated = false, knockout = false, alpha = 1.0, blendMode = KiteBlendMode.Normal)
+        empty.endTransparencyGroup()
+        assertEquals(before, empty.toPremultipliedRaster().pixels[0], "an empty group leaves the pixel as it was")
+        // Half blue inside the group over the half red page is half blue over half red: alpha 0.75, not 0.875.
+        val painted = halfRedPage()
+        painted.beginTransparencyGroup(box, KiteMatrix.IDENTITY, isolated = false, knockout = false, alpha = 1.0, blendMode = KiteBlendMode.Normal)
+        painted.fillPath(all, KiteMatrix.IDENTITY, blue, evenOdd = false, alpha = 0.5, blendMode = KiteBlendMode.Normal)
+        painted.endTransparencyGroup()
+        val direct = halfRedPage()
+        direct.fillPath(all, KiteMatrix.IDENTITY, blue, evenOdd = false, alpha = 0.5, blendMode = KiteBlendMode.Normal)
+        assertEquals(direct.toPremultipliedRaster().pixels[0], painted.toPremultipliedRaster().pixels[0], "the same as without the group")
+    }
+
+    @Test
     fun a_soft_masked_paint_keeps_its_blend_mode() {
         // ISO 32000-1, 11.6.4.3: an opaque mask leaves a Multiply paint as it is: red onto blue is black (#764).
         val all = rect(0.0, 0.0, 10.0, 10.0)

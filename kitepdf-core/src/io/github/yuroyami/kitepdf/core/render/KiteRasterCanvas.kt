@@ -290,16 +290,16 @@ public class KiteRasterCanvas(
     }
 
     override fun beginTransparencyGroup(bbox: KiteRectangle, ctm: KiteMatrix, isolated: Boolean, knockout: Boolean, alpha: Double, blendMode: KiteBlendMode) {
-        groups.add(GroupState(alpha.toFloat(), blendMode))
+        val fromBackdrop = !isolated && blendMode == KiteBlendMode.Normal
+        groups.add(GroupState(alpha.toFloat(), blendMode, fromBackdrop))
         // The group's layer covers its box under the CTM, cut to where it can composite (#842).
         val b = bbox.normalized()
         val box = intersect(deviceBox(KitePath.Builder().apply { rectangle(b.left, b.bottom, b.right - b.left, b.top - b.bottom) }.build(), ctm), paintBox())
         val layer = layerOver(box)
         // A non-isolated group starts from its backdrop, so a paint inside blends with the page, and
-        // at the end the layer mixes with the page by the group's alpha, which is exact over an
-        // opaque backdrop. One with a blend mode of its own starts transparent, as on the other
-        // canvases (ISO 32000-1, 11.4.5; #759).
-        if (!isolated && blendMode == KiteBlendMode.Normal) copyBackdrop(layer)
+        // at the end the layer mixes with the page by the group's alpha. One with a blend mode of its
+        // own starts transparent, as on the other canvases (ISO 32000-1, 11.4.5; #759).
+        if (fromBackdrop) copyBackdrop(layer)
         if (knockout) layer.knockoutBase = layer.pixels.copyOf()
         layers.add(layer)
     }
@@ -336,13 +336,16 @@ public class KiteRasterCanvas(
         return (ch(24) shl 24) or (ch(16) shl 16) or (ch(8) shl 8) or ch(0)
     }
 
-    private class GroupState(val alpha: Float, val blendMode: KiteBlendMode)
+    /** A group being drawn; [fromBackdrop] says that its layer started from the pixels under it. */
+    private class GroupState(val alpha: Float, val blendMode: KiteBlendMode, val fromBackdrop: Boolean)
     private val groups = ArrayList<GroupState>()
 
     override fun endTransparencyGroup() {
         val group = groups.removeLastOrNull() ?: return
         val layer = popLayer() ?: return
-        composite(layer, null, group.alpha, group.blendMode)
+        // The layer already holds the backdrop, so compositing it over the backdrop would count the
+        // backdrop twice where it is not opaque. Mixing takes it out (ISO 32000-1, 11.4.8; #1035).
+        if (group.fromBackdrop) mixIn(layer, null, group.alpha) else composite(layer, null, group.alpha, group.blendMode)
     }
 
     override fun applySoftMask(kind: SoftMask.Kind, maskBBox: KiteRectangle, maskCtm: KiteMatrix, render: () -> Unit, renderMask: (KiteCanvas) -> Unit): Unit =
@@ -379,21 +382,21 @@ public class KiteRasterCanvas(
             }
             Mask(values, maskLayer.left, maskLayer.top, maskLayer.w, maskLayer.h).also { lastMask = key to it }
         }
-        mixIn(content, mask)
+        mixIn(content, mask, 1f)
     }
 
     /**
      * Mixes [content], a layer that started from the pixels under it, into the current layer by
-     * [mask] and the clip: the page where the mask is 0, the content where it is 1. For a paint in
-     * Normal this is the masked paint over the page; in another mode it keeps the blend (#764).
+     * [alpha], [mask] and the clip: the page where they give 0, the content where they give 1. For
+     * a paint in Normal this is the masked paint over the page; in another mode it keeps the blend (#764).
      */
-    private fun mixIn(content: Layer, mask: Mask) {
+    private fun mixIn(content: Layer, mask: Mask?, alpha: Float) {
         val c = clip
         val layer = target
         val dst = layer.pixels
         val box = intersect(paintBox(), intArrayOf(content.left, content.top, content.right, content.bottom))
         for (y in box[1] until box[3]) for (x in box[0] until box[2]) {
-            val k = mask.at(x, y) * (c?.at(x, y) ?: 1f)
+            val k = alpha * (mask?.at(x, y) ?: 1f) * (c?.at(x, y) ?: 1f)
             if (k <= 0f) continue
             val i = layer.index(x, y)
             dst[i] = mix(dst[i], content.pixels[content.index(x, y)], k)
