@@ -60,6 +60,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   The JVM and Android artifacts still work with Kotlin 2.4.
 - `kitepdf-net` depends on Ktor 3.6.2.
 - `kitepdf-compose-viewer`, `kitepdf-native-renderer` and `kitepdf-skia-renderer` depend on KiteCanvas 0.2.2.
+- The Wasm artifacts end in `-wasm-js` and `-wasm-wasi` again, for example `kitepdf-core-wasm-js`. Kotlin
+  Toolchain 0.15.0 builds this release and uses the names that the Kotlin Gradle plugin uses. Release 0.14.0
+  published them with `-wasmjs` and `-wasmwasi`. A dependency on the module itself, such as
+  `io.github.yuroyami:kitepdf-core`, does not change. A dependency that names a `-wasmjs` or `-wasmwasi`
+  artifact directly gets no newer version, so move it to the new name.
 - `KiteRectangle.fromPdfArray` is an extension function in `io.github.yuroyami.kitepdf.core.parser`. A call
   compiles after you add `import io.github.yuroyami.kitepdf.core.parser.fromPdfArray`. `KiteRectangle` and
   `RgbColor` no longer depend on the PDF parser (yuroyami/KiteCanvas#38).
