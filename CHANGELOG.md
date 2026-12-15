@@ -59,6 +59,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Windows, JS and Wasm now have ABI version 2.5.0, so a project that uses them needs Kotlin 2.5.0 or newer.
   The JVM and Android artifacts still work with Kotlin 2.4.
 - `kitepdf-net` depends on Ktor 3.6.2.
+- `kitepdf-compose-viewer`, `kitepdf-native-renderer` and `kitepdf-skia-renderer` depend on KiteCanvas 0.2.2.
 - `KiteRectangle.fromPdfArray` is an extension function in `io.github.yuroyami.kitepdf.core.parser`. A call
   compiles after you add `import io.github.yuroyami.kitepdf.core.parser.fromPdfArray`. `KiteRectangle` and
   `RgbColor` no longer depend on the PDF parser (yuroyami/KiteCanvas#38).

@@ -33,7 +33,7 @@ jsJodaTimezone = "2.23.0"
 kiteplayer = "0.4.0"
 # KiteCanvas: the Kite lineage's pixel buffer and its hand-off to platform images. Used by the viewer
 # and the two renderer modules, not by :kitepdf-core.
-kitecanvas = "0.1.0"
+kitecanvas = "0.2.2"
 
 # Robolectric, for the Android host tests of :kitepdf-compose-viewer and :kitepdf-native-renderer only: its
 # native graphics draw a canvas on the JVM, so Android drawing and text can be checked without a device.
