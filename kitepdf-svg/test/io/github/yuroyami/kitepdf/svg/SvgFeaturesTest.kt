@@ -8,6 +8,7 @@ import io.github.yuroyami.kitepdf.core.render.KitePath
 import io.github.yuroyami.kitepdf.core.render.KiteShading
 import io.github.yuroyami.kitepdf.core.render.RecordingCanvas
 import io.github.yuroyami.kitepdf.core.render.RgbColor
+import io.github.yuroyami.kitepdf.core.render.rectangleBounds
 import io.github.yuroyami.kitepdf.core.xml.KiteXml
 import io.github.yuroyami.kitepdf.core.xml.KiteXmlNode
 import kotlin.test.Test
@@ -66,7 +67,7 @@ class SvgFeaturesTest {
         )
         val fill = calls.filterIsInstance<RecordingCanvas.Call.Fill>().single()
         assertEquals(RgbColor(1.0, 0.0, 0.0), fill.color, "the symbol's fill reaches its child")
-        val b = assertNotNull(fill.path.bounds(fill.ctm))
+        val b = assertNotNull(fill.path.rectangleBounds(fill.ctm))
         assertEquals(listOf(45.0, 30.0, 95.0, 80.0), listOf(b.left, b.bottom, b.right, b.top).map { kotlin.math.round(it) })
         assertTrue(calls.any { it is RecordingCanvas.Call.PushClip }, "the viewport clips")
         // Without a viewBox the symbol draws in its own units, its paint still inherited.
@@ -577,7 +578,7 @@ class SvgFeaturesTest {
         val stroke = rc.calls.filterIsInstance<RecordingCanvas.Call.Stroke>().single()
         assertEquals(2.0, stroke.lineWidth, 1e-9)
         // Squares of 10 user units up from the baseline at 30; the second starts after the 556 unit advance of "a".
-        val b = assertNotNull(stroke.path.bounds(stroke.ctm))
+        val b = assertNotNull(stroke.path.rectangleBounds(stroke.ctm))
         assertNear(listOf(10.0, 20.0, 10.0 + 556 * 0.02 + 10.0, 30.0), listOf(b.left, b.bottom, b.right, b.top), "the stroked outline")
         assertTrue(rc.calls.any { it is RecordingCanvas.Call.PushClip || it is RecordingCanvas.Call.Fill }, "the gradient fills the outline")
     }

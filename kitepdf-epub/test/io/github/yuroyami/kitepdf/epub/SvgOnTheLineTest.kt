@@ -2,6 +2,7 @@ package io.github.yuroyami.kitepdf.epub
 
 import io.github.yuroyami.kitepdf.core.KiteRectangle
 import io.github.yuroyami.kitepdf.core.render.RecordingCanvas
+import io.github.yuroyami.kitepdf.core.render.rectangleBounds
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -20,7 +21,7 @@ class SvgOnTheLineTest {
         val calls = RecordingCanvas().also { page.renderTo(it, page.displayToDeviceBase()) }.calls
         val words = calls.filterIsInstance<RecordingCanvas.Call.Glyphs>().associate { it.text to (it.textToDevice.e to it.textToDevice.f) }
         val red = calls.filterIsInstance<RecordingCanvas.Call.Fill>().single { it.color.r > 0.9 && it.color.g < 0.1 }
-        return Drawn(words, checkNotNull(red.path.bounds(red.ctm)))
+        return Drawn(words, checkNotNull(red.path.rectangleBounds(red.ctm)))
     }
 
     @Test

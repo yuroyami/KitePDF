@@ -5,6 +5,7 @@ import io.github.yuroyami.kitepdf.core.font.FontSpec
 import io.github.yuroyami.kitepdf.core.render.KiteMatrix
 import io.github.yuroyami.kitepdf.core.render.KitePath
 import io.github.yuroyami.kitepdf.core.render.RecordingCanvas
+import io.github.yuroyami.kitepdf.core.render.rectangleBounds
 import kotlin.math.roundToLong
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -40,7 +41,7 @@ class MathGoldenTest {
     private fun spec(s: FontSpec): String =
         "FontSpec(family=${s.family}, bold=${s.bold}, italic=${s.italic}, name=${s.name})" + (s.language?.let { " $it" } ?: "")
 
-    private fun box(path: KitePath): String = path.bounds()?.let { listOf(it.left, it.bottom, it.right, it.top).joinToString(",", transform = ::r) } ?: "-"
+    private fun box(path: KitePath): String = path.rectangleBounds()?.let { listOf(it.left, it.bottom, it.right, it.top).joinToString(",", transform = ::r) } ?: "-"
 
     /** The page's draw calls in text, coordinates to a hundredth of a point. */
     private fun stream(math: String): String {

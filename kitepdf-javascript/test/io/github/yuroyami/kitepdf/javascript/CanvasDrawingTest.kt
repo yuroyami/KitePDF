@@ -3,6 +3,7 @@ package io.github.yuroyami.kitepdf.javascript
 import io.github.yuroyami.kitepdf.core.KiteLocation
 import io.github.yuroyami.kitepdf.core.KiteRectangle
 import io.github.yuroyami.kitepdf.core.render.RecordingCanvas
+import io.github.yuroyami.kitepdf.core.render.rectangleBounds
 import io.github.yuroyami.kitepdf.epub.EpubDocument
 import io.github.yuroyami.kitepdf.epub.EpubPage
 import kotlin.math.abs
@@ -33,7 +34,7 @@ class CanvasDrawingTest {
     private fun fillsOf(page: EpubPage, r: Int, g: Int, b: Int): List<KiteRectangle> =
         RecordingCanvas().also { page.renderTo(it) }.calls.filterIsInstance<RecordingCanvas.Call.Fill>()
             .filter { abs(it.color.r * 255 - r) < 2 && abs(it.color.g * 255 - g) < 2 && abs(it.color.b * 255 - b) < 2 }
-            .mapNotNull { it.path.bounds(it.ctm) }
+            .mapNotNull { it.path.rectangleBounds(it.ctm) }
 
     /** The left edge of the content box, from the green bar above the canvas. */
     private fun contentLeft(page: EpubPage): Double = fillsOf(page, 0, 255, 0).single().left

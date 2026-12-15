@@ -1,6 +1,7 @@
 package io.github.yuroyami.kitepdf.nativerenderer
 
 import io.github.yuroyami.kitepdf.core.font.FontSpec
+import io.github.yuroyami.kitepdf.core.render.rectangleBounds
 import kotlin.test.Test
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -17,7 +18,7 @@ class CoreGraphicsHostGlyphOutlineTest {
     fun a_letter_outlines_at_a_thousand_units_to_the_em_with_y_up() {
         var outline: io.github.yuroyami.kitepdf.core.render.KitePath? = null
         cgDraw(10, 10) { outline = it.hostGlyphOutline("H", FontSpec.SansSerif) }
-        val box = assertNotNull(outline?.bounds(), "Helvetica outlines H")
+        val box = assertNotNull(outline?.rectangleBounds(), "Helvetica outlines H")
         // Helvetica's H stands on the baseline and is about 718 units tall and 722 wide with its sides.
         assertTrue(box.bottom in -5.0..5.0 && box.top in 650.0..760.0, "the H runs from ${box.bottom} to ${box.top}")
         assertTrue(box.left >= 0.0 && box.right in 500.0..722.0, "the H spans ${box.left} to ${box.right}")
@@ -31,8 +32,8 @@ class CoreGraphicsHostGlyphOutlineTest {
             one = it.hostGlyphOutline("H", FontSpec.SansSerif)
             two = it.hostGlyphOutline("HH", FontSpec.SansSerif)
         }
-        val first = assertNotNull(one?.bounds())
-        val both = assertNotNull(two?.bounds())
+        val first = assertNotNull(one?.rectangleBounds())
+        val both = assertNotNull(two?.rectangleBounds())
         // The second H starts one advance, 722 units, after the first.
         assertTrue(both.right - first.right in 700.0..744.0, "the second H ends at ${both.right}, the first at ${first.right}")
     }

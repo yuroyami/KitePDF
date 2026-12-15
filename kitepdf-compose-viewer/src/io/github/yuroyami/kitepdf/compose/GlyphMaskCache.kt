@@ -11,6 +11,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import io.github.yuroyami.kitepdf.core.KiteLock
 import io.github.yuroyami.kitepdf.core.render.KiteMatrix
 import io.github.yuroyami.kitepdf.core.render.KitePath
+import io.github.yuroyami.kitepdf.core.render.rectangleBounds
 import io.github.yuroyami.kitepdf.core.withLock
 import kotlin.math.abs
 import kotlin.math.ceil
@@ -141,7 +142,7 @@ internal class GlyphMaskCache(private val budgetBytes: Long = DEFAULT_BUDGET_BYT
     private fun build(outline: KitePath, matrix: KiteMatrix): Mask? {
         // Device pixels run y down, so the box's bottom is its least y. A pixel of margin each
         // side holds the antialiased edge.
-        val bounds = outline.bounds(matrix) ?: return null
+        val bounds = outline.rectangleBounds(matrix) ?: return null
         val left = floor(bounds.left).toInt() - 1
         val top = floor(bounds.bottom).toInt() - 1
         val width = ceil(bounds.right).toInt() + 1 - left

@@ -7,6 +7,7 @@ import io.github.yuroyami.kitepdf.core.parser.PdfArray
 import io.github.yuroyami.kitepdf.core.parser.PdfDictionary
 import io.github.yuroyami.kitepdf.core.parser.PdfReference
 import io.github.yuroyami.kitepdf.core.parser.PdfString
+import io.github.yuroyami.kitepdf.core.parser.fromPdfArray
 
 /**
  * One article thread from the document (ISO 32000-1 §12.4.3).
@@ -88,7 +89,7 @@ public data class PdfArticleThread(
                 val beadDict = refs.resolve(cur) as? PdfDictionary ?: break
                 val pageRef = beadDict["P"] as? PdfReference
                 val pageIndex = pageRef?.let { pageRefToIndex[it.objectNumber] }
-                val rect = missingAsNull { beadDict.getArray("R", refs) }?.let(KiteRectangle::fromPdfArray)
+                val rect = missingAsNull { beadDict.getArray("R", refs) }?.let { KiteRectangle.fromPdfArray(it) }
                 if (rect != null) out += ArticleBead(pageIndex, rect)
                 cur = beadDict["N"] as? PdfReference
                 hops++

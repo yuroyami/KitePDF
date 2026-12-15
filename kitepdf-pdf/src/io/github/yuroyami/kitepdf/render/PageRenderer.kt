@@ -20,6 +20,7 @@ import io.github.yuroyami.kitepdf.core.render.KiteRenderingIntent
 import io.github.yuroyami.kitepdf.core.render.RgbColor
 import io.github.yuroyami.kitepdf.core.render.SoftMask
 import io.github.yuroyami.kitepdf.core.render.TextState
+import io.github.yuroyami.kitepdf.core.render.rectangleBounds
 import io.github.yuroyami.kitepdf.core.render.strokeOutline
 import io.github.yuroyami.kitepdf.core.render.withColorRendering
 
@@ -1797,7 +1798,7 @@ public class PageRenderer(
         if (inks.replacesAll) return false
         // A knockout group paints each object over its own backdrop already (#308).
         if (canvas is KnockoutCanvas) return false
-        val box = path.bounds() ?: return false
+        val box = path.rectangleBounds() ?: return false
         val det = kotlin.math.abs(s.ctm.a * s.ctm.d - s.ctm.b * s.ctm.c)
         if (!(det > 0.0) || !det.isFinite()) return false
         // The stroke reaches past the path by half its width, more at a miter join or a square cap,

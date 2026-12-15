@@ -5,6 +5,7 @@ import io.github.yuroyami.kitepdf.core.KiteTextLine
 import io.github.yuroyami.kitepdf.core.render.KitePath
 import io.github.yuroyami.kitepdf.core.render.RecordingCanvas
 import io.github.yuroyami.kitepdf.core.render.RgbColor
+import io.github.yuroyami.kitepdf.core.render.rectangleBounds
 import io.github.yuroyami.kitepdf.epub.EpubDocument
 import io.github.yuroyami.kitepdf.epub.EpubEmbedKind
 import io.github.yuroyami.kitepdf.epub.EpubFormatException
@@ -67,11 +68,11 @@ internal object EpubConformanceChecks {
      */
     private fun W3cTestBook.gridPaints(chapter: Int): Boolean {
         val fills = fills(chapter)
-        val lines = fills.filter { it.isRgb(0.0, 0.0, 0.0) }.mapNotNull { it.path.bounds(it.ctm) }
+        val lines = fills.filter { it.isRgb(0.0, 0.0, 0.0) }.mapNotNull { it.path.rectangleBounds(it.ctm) }
         val across = lines.count { near(it.height, 0.75, 0.01) && near(it.width, 37.5, 0.01) }
         val down = lines.count { near(it.width, 0.75, 0.01) && near(it.height, 37.5, 0.01) }
         val red = fills.indexOfLast { it.isRgb(1.0, 0.0, 0.0) }
-        val white = fills.indexOfLast { fill -> fill.isRgb(1.0, 1.0, 1.0) && fill.path.bounds(fill.ctm)?.let { near(it.width, 675.0) && near(it.height, 450.0) } == true }
+        val white = fills.indexOfLast { fill -> fill.isRgb(1.0, 1.0, 1.0) && fill.path.rectangleBounds(fill.ctm)?.let { near(it.width, 675.0) && near(it.height, 450.0) } == true }
         return across == 18 * 12 && down == 18 * 12 && red in 0 until white
     }
 

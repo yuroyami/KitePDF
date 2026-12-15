@@ -2,6 +2,7 @@ package io.github.yuroyami.kitepdf.xps
 
 import io.github.yuroyami.kitepdf.core.render.RecordingCanvas
 import io.github.yuroyami.kitepdf.core.render.RgbColor
+import io.github.yuroyami.kitepdf.core.render.rectangleBounds
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -24,7 +25,7 @@ class XpsPaintTest {
         val stroke = canvas.calls.filterIsInstance<RecordingCanvas.Call.Stroke>().single()
         assertEquals(0, stroke.lineCap, "the start cap is flat")
         val cap = assertNotNull(canvas.calls.filterIsInstance<RecordingCanvas.Call.Fill>().singleOrNull(), "the round end is filled")
-        val b = cap.path.bounds()!!
+        val b = cap.path.rectangleBounds()!!
         assertTrue(b.left >= 179.9 && b.right <= 182.1, "the cap sits at the end: $b")
     }
 
@@ -82,7 +83,7 @@ class XpsPaintTest {
             </LinearGradientBrush.GradientStops></LinearGradientBrush></Path.Stroke></Path>""")
         // The page clips first; the stroke's area is the clip the gradient then fills.
         val b = assertNotNull(
-            canvas.calls.filterIsInstance<RecordingCanvas.Call.PushClip>().mapNotNull { it.path.bounds() }.firstOrNull { it.right - it.left < 190.0 },
+            canvas.calls.filterIsInstance<RecordingCanvas.Call.PushClip>().mapNotNull { it.path.rectangleBounds() }.firstOrNull { it.right - it.left < 190.0 },
             "the gradient fills a clip of the stroke",
         )
         assertTrue(b.left in 9.0..11.0 && b.right in 179.0..181.0 && b.bottom in 37.0..39.0 && b.top in 57.0..59.0, "the stroke's area: $b")

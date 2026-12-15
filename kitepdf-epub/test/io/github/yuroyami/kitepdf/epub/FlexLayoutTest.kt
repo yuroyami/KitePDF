@@ -2,6 +2,7 @@ package io.github.yuroyami.kitepdf.epub
 
 import io.github.yuroyami.kitepdf.core.render.KiteMatrix
 import io.github.yuroyami.kitepdf.core.render.RecordingCanvas
+import io.github.yuroyami.kitepdf.core.render.rectangleBounds
 import io.github.yuroyami.kitepdf.epub.css.CssParser
 import io.github.yuroyami.kitepdf.epub.css.Display
 import io.github.yuroyami.kitepdf.epub.css.Origin
@@ -270,7 +271,7 @@ class FlexLayoutTest {
         val page = doc.pages.single()
         val calls = RecordingCanvas().also { page.renderTo(it, KiteMatrix.IDENTITY) }.calls
         val middle = page.displayWidth / 2
-        val rect = calls.filterIsInstance<RecordingCanvas.Call.Fill>().mapNotNull { it.path.bounds(it.ctm) }.single { it.width > 10.0 }
+        val rect = calls.filterIsInstance<RecordingCanvas.Call.Fill>().mapNotNull { it.path.rectangleBounds(it.ctm) }.single { it.width > 10.0 }
         assertEquals(middle, (rect.left + rect.right) / 2, 0.5, "the image is centred")
         val caption = calls.filterIsInstance<RecordingCanvas.Call.Glyphs>().filter { it.text.isNotBlank() }
         val left = caption.minOf { it.textToDevice.e }

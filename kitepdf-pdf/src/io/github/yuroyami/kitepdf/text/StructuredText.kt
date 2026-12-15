@@ -8,6 +8,7 @@ import io.github.yuroyami.kitepdf.core.font.TextGlyph
 import io.github.yuroyami.kitepdf.core.render.KiteBlendMode
 import io.github.yuroyami.kitepdf.core.render.KiteImageData
 import io.github.yuroyami.kitepdf.core.render.KiteMatrix
+import io.github.yuroyami.kitepdf.core.render.rectangleBounds
 import io.github.yuroyami.kitepdf.render.PageRenderer
 import io.github.yuroyami.kitepdf.core.render.KiteCanvas
 import io.github.yuroyami.kitepdf.core.render.KitePath
@@ -545,7 +546,7 @@ internal class TextCollectorCanvas : KiteCanvas {
     }
 
     /** The device box of [path], or of the unit square an image fills when it is null. */
-    private fun boxOf(path: KitePath?, ctm: KiteMatrix): KiteRectangle? = (path ?: UNIT_SQUARE).bounds(ctm)
+    private fun boxOf(path: KitePath?, ctm: KiteMatrix): KiteRectangle? = (path ?: UNIT_SQUARE).rectangleBounds(ctm)
 
     override fun beginPage(widthPt: Double, heightPt: Double, deviceCtm: KiteMatrix) {}
     override fun endPage() {}

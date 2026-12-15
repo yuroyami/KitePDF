@@ -3,6 +3,7 @@ package io.github.yuroyami.kitepdf.nativerenderer
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import io.github.yuroyami.kitepdf.core.font.FontSpec
+import io.github.yuroyami.kitepdf.core.render.rectangleBounds
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -31,10 +32,10 @@ class AndroidHostGlyphOutlineTest {
             assertNull(outline, "API ${android.os.Build.VERSION.SDK_INT} cannot walk a path")
             return
         }
-        val box = assertNotNull(outline?.bounds(), "the sans-serif face outlines H")
+        val box = assertNotNull(outline?.rectangleBounds(), "the sans-serif face outlines H")
         // An H stands on the baseline and is about 0.7 em tall: y runs up, so its top is positive.
         assertTrue(box.bottom in -10.0..10.0 && box.top in 600.0..800.0, "the H runs from ${box.bottom} to ${box.top}")
-        val two = assertNotNull(canvas.hostGlyphOutline("HH", FontSpec.SansSerif)?.bounds())
+        val two = assertNotNull(canvas.hostGlyphOutline("HH", FontSpec.SansSerif)?.rectangleBounds())
         // The second H starts one advance, about 0.7 em, after the first.
         assertTrue(two.right - box.right in 550.0..850.0, "the second H ends at ${two.right}, the first at ${box.right}")
     }

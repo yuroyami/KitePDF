@@ -3,6 +3,7 @@ package io.github.yuroyami.kitepdf.epub
 import io.github.yuroyami.kitepdf.core.KiteRectangle
 import io.github.yuroyami.kitepdf.core.render.RecordingCanvas
 import io.github.yuroyami.kitepdf.core.render.RgbColor
+import io.github.yuroyami.kitepdf.core.render.rectangleBounds
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -22,7 +23,7 @@ class BackgroundLayersTest {
             .filterIsInstance<RecordingCanvas.Call.Fill>()
     }
 
-    private fun RecordingCanvas.Call.Fill.box(): KiteRectangle = path.bounds(ctm)!!
+    private fun RecordingCanvas.Call.Fill.box(): KiteRectangle = path.rectangleBounds(ctm)!!
 
     @Test
     fun a_grid_of_two_gradient_layers_paints_its_lines() {

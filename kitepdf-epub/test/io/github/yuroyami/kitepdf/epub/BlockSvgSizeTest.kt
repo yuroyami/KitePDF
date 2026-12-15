@@ -3,6 +3,7 @@ package io.github.yuroyami.kitepdf.epub
 import io.github.yuroyami.kitepdf.core.KiteRectangle
 import io.github.yuroyami.kitepdf.core.render.RecordingCanvas
 import io.github.yuroyami.kitepdf.core.render.RgbColor
+import io.github.yuroyami.kitepdf.core.render.rectangleBounds
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -19,7 +20,7 @@ class BlockSvgSizeTest {
         val pages = EpubDocument.open(EpubFixtures.epub(body), EpubSettings(pageWidth = 400.0, pageHeight = 640.0)).pages
         val boxes = pages.flatMap { page -> RecordingCanvas().also { page.renderTo(it) }.calls }
             .filterIsInstance<RecordingCanvas.Call.Fill>().filter { it.color == red }
-            .mapNotNull { it.path.bounds(it.ctm) }
+            .mapNotNull { it.path.rectangleBounds(it.ctm) }
         return pages.size to boxes
     }
 

@@ -13,6 +13,7 @@ import io.github.yuroyami.kitepdf.core.render.KitePath
 import io.github.yuroyami.kitepdf.core.render.KiteShading
 import io.github.yuroyami.kitepdf.core.render.RgbColor
 import io.github.yuroyami.kitepdf.core.render.SoftMask
+import io.github.yuroyami.kitepdf.core.render.rectangleBounds
 import io.github.yuroyami.kitepdf.core.render.spreadOver
 import kotlin.math.ceil
 import kotlin.math.floor
@@ -60,7 +61,7 @@ internal class XpsBrushes(
             val node = resource.node
             val brushTransform = transform(node, scope)
             val brushCtm = ctm.concat(brushTransform)
-            val brushBox = brushTransform.invert()?.let { path.bounds(it) } ?: path.bounds() ?: return
+            val brushBox = brushTransform.invert()?.let { path.rectangleBounds(it) } ?: path.rectangleBounds() ?: return
             val alpha = node.number("opacity", 1.0).coerceIn(0.0, 1.0)
             when (node.tag) {
                 "imagebrush", "visualbrush" -> tiles(resource, brushBox, canvas, brushCtm, scope, alpha, depth)

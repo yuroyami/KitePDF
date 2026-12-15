@@ -1,5 +1,6 @@
 package io.github.yuroyami.kitepdf.core.font
 
+import io.github.yuroyami.kitepdf.core.render.rectangleBounds
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
@@ -15,7 +16,7 @@ class StandardFaceOutlineTest {
     @Test
     fun a_letter_has_its_outline_in_glyph_space() {
         val outline = assertNotNull(standardFaceOutline("H", serif))
-        val box = assertNotNull(outline.bounds())
+        val box = assertNotNull(outline.rectangleBounds())
         // Nimbus Roman's capital H stands on the baseline and is about two thirds of an em tall.
         assertTrue(box.bottom in -5.0..5.0 && box.top in 600.0..720.0, "H spans $box")
         assertTrue(box.width in 600.0..760.0, "H spans $box")

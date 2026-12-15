@@ -8,6 +8,7 @@ import io.github.yuroyami.kitepdf.core.render.KiteRaster
 import io.github.yuroyami.kitepdf.core.render.KiteRasterCanvas
 import io.github.yuroyami.kitepdf.core.render.RecordingCanvas
 import io.github.yuroyami.kitepdf.core.render.encodePng
+import io.github.yuroyami.kitepdf.core.render.rectangleBounds
 import io.github.yuroyami.kitepdf.epub.EpubDocument
 import kotlin.math.roundToInt
 import kotlin.test.AfterTest
@@ -52,7 +53,7 @@ class CanvasReadbackTest {
     private fun shoot(book: EpubDocument): Triple<KiteRaster, Int, Int> {
         val page = book.page(KiteLocation(0, 0))
         val bar = RecordingCanvas().also { page.renderTo(it) }.calls.filterIsInstance<RecordingCanvas.Call.Fill>()
-            .first { it.color.g > 0.9 && it.color.r < 0.1 }.let { it.path.bounds(it.ctm)!! }
+            .first { it.color.g > 0.9 && it.color.r < 0.1 }.let { it.path.rectangleBounds(it.ctm)!! }
         val canvas = KiteRasterCanvas((page.displayWidth * SCALE).roundToInt(), (page.displayHeight * SCALE).roundToInt())
         canvas.clear()
         page.renderTo(canvas, KiteMatrix(SCALE, 0.0, 0.0, -SCALE, 0.0, page.displayHeight * SCALE))

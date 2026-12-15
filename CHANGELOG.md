@@ -11,6 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `KitePath.rectangleBounds()` in `kitepdf-core` returns the same `KiteRectangle?` as `KitePath.bounds()`
+  (yuroyami/KiteCanvas#38).
 - `EpubDocument.withSettings(settings, pageStart)` optionally anchors one reflow at a source-text cursor. Earlier
   content stays on preceding pages, and the default pagination is unchanged (#1030).
 
@@ -57,6 +59,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Windows, JS and Wasm now have ABI version 2.5.0, so a project that uses them needs Kotlin 2.5.0 or newer.
   The JVM and Android artifacts still work with Kotlin 2.4.
 - `kitepdf-net` depends on Ktor 3.6.2.
+- `KiteRectangle.fromPdfArray` is an extension function in `io.github.yuroyami.kitepdf.core.parser`. A call
+  compiles after you add `import io.github.yuroyami.kitepdf.core.parser.fromPdfArray`. `KiteRectangle` and
+  `RgbColor` no longer depend on the PDF parser (yuroyami/KiteCanvas#38).
 
 ### Removed
 

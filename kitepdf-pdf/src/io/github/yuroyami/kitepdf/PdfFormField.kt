@@ -12,6 +12,7 @@ import io.github.yuroyami.kitepdf.core.parser.PdfObject
 import io.github.yuroyami.kitepdf.core.parser.PdfReal
 import io.github.yuroyami.kitepdf.core.parser.PdfReference
 import io.github.yuroyami.kitepdf.core.parser.PdfString
+import io.github.yuroyami.kitepdf.core.parser.fromPdfArray
 
 /**
  * One terminal interactive-form field (ISO 32000-1 §12.7.3), flattened from the

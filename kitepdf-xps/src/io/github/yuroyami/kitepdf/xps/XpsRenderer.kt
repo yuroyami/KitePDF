@@ -11,6 +11,7 @@ import io.github.yuroyami.kitepdf.core.render.KitePath
 import io.github.yuroyami.kitepdf.core.render.NoopCanvas
 import io.github.yuroyami.kitepdf.core.render.RgbColor
 import io.github.yuroyami.kitepdf.core.render.SoftMask
+import io.github.yuroyami.kitepdf.core.render.rectangleBounds
 import io.github.yuroyami.kitepdf.core.render.strokeOutline
 import io.github.yuroyami.kitepdf.core.xml.KiteXmlNode
 
@@ -122,7 +123,7 @@ internal class XpsRenderer(
                 if (uri != null || name != null) Marked(uri, name).also { marked += it } else null
             }
             if (pass != null && clip != null) {
-                val box = clip.fill.bounds(ctm.concat(clip.transform))
+                val box = clip.fill.rectangleBounds(ctm.concat(clip.transform))
                 val outer = clipBoxes.lastOrNull()
                 clipBoxes += if (clipBoxes.isEmpty()) box else if (box == null || outer == null) null else cut(box, outer)
             }
@@ -179,10 +180,10 @@ internal class XpsRenderer(
         if (linkPass != null) {
             // The area is the geometry that the path fills or strokes.
             val m = ctm.concat(geo.transform)
-            val fill = if (property(el, "fill", base, scope) != null) geo.fill.bounds(m) else null
-            val stroke = if (property(el, "stroke", base, scope) == null) null else geo.stroke.bounds()?.let { box ->
+            val fill = if (property(el, "fill", base, scope) != null) geo.fill.rectangleBounds(m) else null
+            val stroke = if (property(el, "stroke", base, scope) == null) null else geo.stroke.rectangleBounds()?.let { box ->
                 val half = el.number("strokethickness", 1.0).coerceAtLeast(0.0) / 2
-                rectangle(KiteRectangle(box.left - half, box.bottom - half, box.right + half, box.top + half)).bounds(m)
+                rectangle(KiteRectangle(box.left - half, box.bottom - half, box.right + half, box.top + half)).rectangleBounds(m)
             }
             mark(if (fill != null && stroke != null) fill.union(stroke) else fill ?: stroke)
             return
@@ -306,7 +307,7 @@ internal class XpsRenderer(
             var box: KiteRectangle? = null
             for (placed in run.glyphs) {
                 val width = placed.glyph.advanceWidth * run.fontSize / 1000.0
-                val glyph = rectangle(KiteRectangle(0.0, -run.fontSize * 0.2, width, run.fontSize * 0.8)).bounds(ctm.concat(placed.transform))
+                val glyph = rectangle(KiteRectangle(0.0, -run.fontSize * 0.2, width, run.fontSize * 0.8)).rectangleBounds(ctm.concat(placed.transform))
                 if (glyph != null) box = box?.union(glyph) ?: glyph
             }
             mark(box)

@@ -382,7 +382,6 @@ public final class io/github/yuroyami/kitepdf/core/KiteRectangle {
 }
 
 public final class io/github/yuroyami/kitepdf/core/KiteRectangle$Companion {
-	public final fun fromPdfArray (Lio/github/yuroyami/kitepdf/core/parser/PdfArray;)Lio/github/yuroyami/kitepdf/core/KiteRectangle;
 }
 
 public final class io/github/yuroyami/kitepdf/core/KiteRole : java/lang/Enum {
@@ -1364,6 +1363,10 @@ public final class io/github/yuroyami/kitepdf/core/parser/PdfReal : io/github/yu
 	public fun toString ()Ljava/lang/String;
 }
 
+public final class io/github/yuroyami/kitepdf/core/parser/PdfRectangleKt {
+	public static final fun fromPdfArray (Lio/github/yuroyami/kitepdf/core/KiteRectangle$Companion;Lio/github/yuroyami/kitepdf/core/parser/PdfArray;)Lio/github/yuroyami/kitepdf/core/KiteRectangle;
+}
+
 public final class io/github/yuroyami/kitepdf/core/parser/PdfReference : io/github/yuroyami/kitepdf/core/parser/PdfObject {
 	public fun <init> (JI)V
 	public final fun component1 ()J
@@ -2225,6 +2228,11 @@ public final class io/github/yuroyami/kitepdf/core/render/KitePath$Segment$QuadT
 	public final fun getY2 ()D
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/yuroyami/kitepdf/core/render/KitePathBoundsKt {
+	public static final fun rectangleBounds (Lio/github/yuroyami/kitepdf/core/render/KitePath;Lio/github/yuroyami/kitepdf/core/render/KiteMatrix;)Lio/github/yuroyami/kitepdf/core/KiteRectangle;
+	public static synthetic fun rectangleBounds$default (Lio/github/yuroyami/kitepdf/core/render/KitePath;Lio/github/yuroyami/kitepdf/core/render/KiteMatrix;ILjava/lang/Object;)Lio/github/yuroyami/kitepdf/core/KiteRectangle;
 }
 
 public abstract class io/github/yuroyami/kitepdf/core/render/KitePattern {

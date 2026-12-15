@@ -9,6 +9,7 @@ import io.github.yuroyami.kitepdf.core.render.KiteImageData
 import io.github.yuroyami.kitepdf.core.render.KiteMatrix
 import io.github.yuroyami.kitepdf.core.render.KitePath
 import io.github.yuroyami.kitepdf.core.render.RgbColor
+import io.github.yuroyami.kitepdf.core.render.rectangleBounds
 
 /**
  * Draws nothing and notes where the links of an SVG are (#433): the box of what each `<a>` with
@@ -72,16 +73,16 @@ internal class SvgLinkCanvas : KiteCanvas {
     override fun endPage() {}
 
     override fun fillPath(path: KitePath, ctm: KiteMatrix, color: RgbColor, evenOdd: Boolean, alpha: Double, blendMode: KiteBlendMode) =
-        mark(path.bounds(ctm))
+        mark(path.rectangleBounds(ctm))
 
     // A stroke reaches half its width past the path on each side.
     override fun strokePath(
         path: KitePath, ctm: KiteMatrix, color: RgbColor, lineWidth: Double, alpha: Double, blendMode: KiteBlendMode,
         dashArray: List<Double>?, dashPhase: Double, lineCap: Int, lineJoin: Int, miterLimit: Double,
     ) {
-        val box = path.bounds() ?: return
+        val box = path.rectangleBounds() ?: return
         val half = lineWidth.coerceAtLeast(0.0) / 2
-        mark(rectangle(box.left - half, box.bottom - half, box.right + half, box.top + half).bounds(ctm))
+        mark(rectangle(box.left - half, box.bottom - half, box.right + half, box.top + half).rectangleBounds(ctm))
     }
 
     // Each glyph's advance, from 0.2 em below the baseline to 0.8 em above it, as text boxes are.
@@ -91,17 +92,17 @@ internal class SvgLinkCanvas : KiteCanvas {
     ) {
         var advance = 0.0
         for (g in glyphs) advance += g.advanceWidth * fontSize / 1000.0 + g.advanceAdjust
-        val box = rectangle(0.0, -fontSize * 0.2, advance, fontSize * 0.8).bounds(textToDevice)
+        val box = rectangle(0.0, -fontSize * 0.2, advance, fontSize * 0.8).rectangleBounds(textToDevice)
         mark(box)
         if (tiles == 0 && box != null && shown(box) != null) {
             texts += SvgTextRun(glyphs, fontSize, textToDevice, box, marked.mapNotNull { it.id })
         }
     }
 
-    override fun drawImage(image: KiteImageData, ctm: KiteMatrix, alpha: Double) = mark(rectangle(0.0, 0.0, 1.0, 1.0).bounds(ctm))
+    override fun drawImage(image: KiteImageData, ctm: KiteMatrix, alpha: Double) = mark(rectangle(0.0, 0.0, 1.0, 1.0).rectangleBounds(ctm))
 
     override fun pushClip(path: KitePath, ctm: KiteMatrix, evenOdd: Boolean) {
-        val box = path.bounds(ctm)
+        val box = path.rectangleBounds(ctm)
         clips += when {
             clips.isEmpty() -> box
             box == null -> null

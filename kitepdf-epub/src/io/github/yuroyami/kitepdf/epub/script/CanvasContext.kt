@@ -3,6 +3,7 @@ package io.github.yuroyami.kitepdf.epub.script
 import io.github.yuroyami.kitepdf.core.render.KiteMatrix
 import io.github.yuroyami.kitepdf.core.render.KitePath
 import io.github.yuroyami.kitepdf.core.KiteRectangle
+import io.github.yuroyami.kitepdf.core.render.rectangleBounds
 import io.github.yuroyami.kitepdf.core.render.strokeOutline
 import io.github.yuroyami.kitepdf.core.xml.KiteXmlNode
 import io.github.yuroyami.kitepdf.epub.script.CanvasBitmap.Companion.element
@@ -222,11 +223,11 @@ internal class CanvasContext(val canvas: KiteXmlNode.Element, private val host: 
         if (evenOdd) attrs["fill-rule"] = "evenodd"
         val paint = state.fill
         if (paint is CanvasPaint.Gradient && paint.gradient.kind == "conic") {
-            emit(conic(paint.gradient, target, evenOdd), target.bounds())
+            emit(conic(paint.gradient, target, evenOdd), target.rectangleBounds())
             return
         }
         val paints = paintAttrs(paint, "fill", attrs)
-        emit(if (paints) KiteXmlNode.Element("path", attrs) else null, target.bounds())
+        emit(if (paints) KiteXmlNode.Element("path", attrs) else null, target.rectangleBounds())
     }
 
     fun stroke(target: KitePath) {
@@ -235,7 +236,7 @@ internal class CanvasContext(val canvas: KiteXmlNode.Element, private val host: 
         if (!(state.lineWidth > 0)) return
         val user = pathData(target, inverse)
         val paint = state.stroke
-        val bounds = target.bounds()?.let { b ->
+        val bounds = target.rectangleBounds()?.let { b ->
             val grow = state.lineWidth * max(m.scaleX(), m.scaleY()) * (if (state.lineJoin == "miter") max(1.0, state.miterLimit) else 1.0)
             KiteRectangle(b.left - grow, b.bottom - grow, b.right + grow, b.top + grow)
         }

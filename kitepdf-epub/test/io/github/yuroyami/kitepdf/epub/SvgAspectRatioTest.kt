@@ -3,6 +3,7 @@ package io.github.yuroyami.kitepdf.epub
 import io.github.yuroyami.kitepdf.core.KiteRectangle
 import io.github.yuroyami.kitepdf.core.render.RecordingCanvas
 import io.github.yuroyami.kitepdf.core.render.RgbColor
+import io.github.yuroyami.kitepdf.core.render.rectangleBounds
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -18,7 +19,7 @@ class SvgAspectRatioTest {
         val pages = EpubDocument.open(EpubFixtures.epub(body, extra), EpubSettings(pageWidth = 400.0, pageHeight = 640.0)).pages
         return pages.flatMap { page -> RecordingCanvas().also { page.renderTo(it) }.calls }
             .filterIsInstance<RecordingCanvas.Call.Fill>().filter { it.color == red }
-            .mapNotNull { it.path.bounds(it.ctm) }.single()
+            .mapNotNull { it.path.rectangleBounds(it.ctm) }.single()
     }
 
     /** A 20 by 20 square at the top of a viewBox twice as tall as it is wide. */

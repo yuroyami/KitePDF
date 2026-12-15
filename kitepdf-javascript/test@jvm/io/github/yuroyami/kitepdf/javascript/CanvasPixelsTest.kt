@@ -3,6 +3,7 @@ package io.github.yuroyami.kitepdf.javascript
 import io.github.yuroyami.kitepdf.core.KiteLocation
 import io.github.yuroyami.kitepdf.core.render.KiteMatrix
 import io.github.yuroyami.kitepdf.core.render.RecordingCanvas
+import io.github.yuroyami.kitepdf.core.render.rectangleBounds
 import io.github.yuroyami.kitepdf.nativerenderer.AwtCanvas
 import java.awt.Color
 import java.awt.image.BufferedImage
@@ -48,7 +49,7 @@ class CanvasPixelsTest {
         val page = book.page(KiteLocation(0, 0))
         // The green bar above the canvas gives where the canvas starts, in page points down from the top.
         val bar = RecordingCanvas().also { page.renderTo(it) }.calls.filterIsInstance<RecordingCanvas.Call.Fill>()
-            .first { it.color.g > 0.9 && it.color.r < 0.1 }.let { it.path.bounds(it.ctm)!! }
+            .first { it.color.g > 0.9 && it.color.r < 0.1 }.let { it.path.rectangleBounds(it.ctm)!! }
         val w = (page.displayWidth * SCALE).toInt()
         val h = (page.displayHeight * SCALE).toInt()
         val image = BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB)

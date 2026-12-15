@@ -2,6 +2,7 @@ package io.github.yuroyami.kitepdf.epub
 
 import io.github.yuroyami.kitepdf.core.render.KiteMatrix
 import io.github.yuroyami.kitepdf.core.render.RecordingCanvas
+import io.github.yuroyami.kitepdf.core.render.rectangleBounds
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -56,7 +57,7 @@ class ImageIntrinsicSizeTest {
     /** The red rectangle an SVG draws, as its width and height on the page. */
     private fun svgSize(body: String): Pair<Double, Double> {
         val fill = calls(body).filterIsInstance<RecordingCanvas.Call.Fill>().single { it.color.r > 0.9 && it.color.g < 0.1 }
-        val box = fill.path.bounds(fill.ctm)!!
+        val box = fill.path.rectangleBounds(fill.ctm)!!
         return box.width to box.height
     }
 

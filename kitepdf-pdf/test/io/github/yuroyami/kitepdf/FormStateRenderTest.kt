@@ -3,6 +3,7 @@ package io.github.yuroyami.kitepdf
 import io.github.yuroyami.kitepdf.core.ByteArrayBuilder
 import io.github.yuroyami.kitepdf.core.render.KiteMatrix
 import io.github.yuroyami.kitepdf.core.render.RecordingCanvas
+import io.github.yuroyami.kitepdf.core.render.rectangleBounds
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -214,7 +215,7 @@ class FormStateRenderTest {
         assertFalse("Hello" in drawnText(stale), "without the flag the stored appearance stands")
         val needed = RecordingCanvas().also { PdfDocument.open(pdf(true)).pages[0].renderTo(it, KiteMatrix.IDENTITY) }
         assertTrue("Hello" in drawnText(needed), "the value is drawn: <${drawnText(needed)}>")
-        assertTrue(needed.calls.filterIsInstance<RecordingCanvas.Call.Fill>().none { it.color == io.github.yuroyami.kitepdf.core.render.RgbColor.BLACK && (it.path.bounds(it.ctm)?.width ?: 0.0) > 100 },
+        assertTrue(needed.calls.filterIsInstance<RecordingCanvas.Call.Fill>().none { it.color == io.github.yuroyami.kitepdf.core.render.RgbColor.BLACK && (it.path.rectangleBounds(it.ctm)?.width ?: 0.0) > 100 },
             "the black box of the stale appearance is gone")
     }
 }

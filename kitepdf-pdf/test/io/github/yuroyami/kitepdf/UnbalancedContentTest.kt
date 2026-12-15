@@ -3,6 +3,7 @@ package io.github.yuroyami.kitepdf
 import io.github.yuroyami.kitepdf.core.KiteRectangle
 import io.github.yuroyami.kitepdf.core.render.KiteMatrix
 import io.github.yuroyami.kitepdf.core.render.RecordingCanvas
+import io.github.yuroyami.kitepdf.core.render.rectangleBounds
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -11,7 +12,7 @@ class UnbalancedContentTest {
 
     private fun boxes(out: ByteArray, color: io.github.yuroyami.kitepdf.core.render.RgbColor): List<KiteRectangle> {
         val canvas = RecordingCanvas().also { PdfDocument.open(out).pages[0].renderTo(it, KiteMatrix.IDENTITY) }
-        return canvas.calls.filterIsInstance<RecordingCanvas.Call.Fill>().filter { it.color == color }.mapNotNull { it.path.bounds(it.ctm) }
+        return canvas.calls.filterIsInstance<RecordingCanvas.Call.Fill>().filter { it.color == color }.mapNotNull { it.path.rectangleBounds(it.ctm) }
     }
 
     @Test
