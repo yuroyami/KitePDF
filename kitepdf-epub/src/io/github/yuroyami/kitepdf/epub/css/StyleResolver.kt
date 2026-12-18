@@ -41,6 +41,12 @@ internal class StyleResolver(
      * setting `usePublisherCss = false`).
      */
     private val useAuthorCss: Boolean = true,
+    /**
+     * Multiplies the font sizes and line heights that the book gives in absolute units (`pt`,
+     * `px`, `in`, `cm`, `mm`, `pc`, `Q`), so a reader's larger text also enlarges a book that
+     * fixes its sizes. 1.0 keeps them as authored.
+     */
+    private val fixedSizeScale: Double = 1.0,
 ) {
     private val rules: List<StyleRule> =
         (UaStylesheet.rules + (if (useAuthorCss) authorRules else emptyList()) + readerRules).filter { rule ->
@@ -1284,7 +1290,14 @@ internal class StyleResolver(
         if (s == "inherit" || s == "unset") return parentPt
         if (s == "initial") return rootFontSizePt
         CssValues.fontSizeKeyword(s, parentPt, rootFontSizePt)?.let { return it }
-        return CssValues.length(s, parentPt, remPt, parentPt, viewportW, viewportH)
+        val pt = CssValues.length(s, parentPt, remPt, parentPt, viewportW, viewportH) ?: return null
+        return if (isAbsoluteLength(s)) pt * fixedSizeScale else pt
+    }
+
+    /** Whether [s] is one number with an absolute unit, which [fixedSizeScale] applies to. */
+    private fun isAbsoluteLength(s: String): Boolean {
+        val unit = s.takeLastWhile { it.isLetter() }
+        return unit in ABSOLUTE_UNITS && s.dropLast(unit.length).toDoubleOrNull() != null
     }
 
     private fun resolveLineHeight(b: Builder, v: String) {
@@ -1293,7 +1306,10 @@ internal class StyleResolver(
             s == "normal" -> { b.lineHeightPt = null; b.lineHeightFactor = null }
             // A number inherits as the number, and each element multiplies it by its own font size (#831).
             CssValues.number(s) != null -> CssValues.number(s)!!.takeIf { it >= 0.0 && it.isFinite() }?.let { b.lineHeightFactor = it; b.lineHeightPt = it * b.fontSizePt }
-            else -> CssValues.length(s, b.fontSizePt, remPt, b.fontSizePt, viewportW, viewportH)?.let { b.lineHeightPt = it; b.lineHeightFactor = null }
+            else -> CssValues.length(s, b.fontSizePt, remPt, b.fontSizePt, viewportW, viewportH)?.let {
+                b.lineHeightPt = if (isAbsoluteLength(s)) it * fixedSizeScale else it
+                b.lineHeightFactor = null
+            }
         }
     }
 
@@ -1745,6 +1761,7 @@ internal class StyleResolver(
 
     private companion object {
         /** What `dir="auto"` skips when it looks for the first strong character (HTML, 3.2.6.4). */
+        val ABSOLUTE_UNITS = setOf("px", "pt", "pc", "in", "cm", "mm", "q")
         val AUTO_SKIPPED = setOf("bdi", "script", "style", "textarea")
         val VALID_DIRS = setOf("ltr", "rtl", "auto")
 

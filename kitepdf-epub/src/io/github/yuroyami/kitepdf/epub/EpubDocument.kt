@@ -371,14 +371,16 @@ public class EpubDocument internal constructor(
      */
     internal fun scriptStyleOf(chapter: Int, el: KiteXmlNode.Element): ComputedStyle {
         val (width, height) = scriptViewportOf(chapter)
-        return styleIn(parsed.layoutSpine(chapter).rules, width, height, directionFor(chapter), el)
+        return styleIn(parsed.layoutSpine(chapter).rules, width, height, directionFor(chapter), el, fixedSizeScaleOf(chapter))
     }
 
     /** The cascade's style of [el] under [rules], in a window [width] by [height] points. */
-    private fun styleIn(rules: List<StyleRule>, width: Double, height: Double, direction: Direction, el: KiteXmlNode.Element): ComputedStyle {
+    private fun styleIn(
+        rules: List<StyleRule>, width: Double, height: Double, direction: Direction, el: KiteXmlNode.Element, fixedSizeScale: Double,
+    ): ComputedStyle {
         val resolver = StyleResolver(
             rules, settings.fontSize, width, direction, height,
-            readerRules = readerRules, useAuthorCss = settings.usePublisherCss,
+            readerRules = readerRules, useAuthorCss = settings.usePublisherCss, fixedSizeScale = fixedSizeScale,
         )
         // The parser's root holds the document, and is no element of it.
         val chain = ArrayList<KiteXmlNode.Element>()
@@ -502,7 +504,7 @@ public class EpubDocument internal constructor(
         val language = ownLanguageOf(sp.tree) ?: parsed.metadata.language?.takeIf { it.isNotBlank() }
         val resolver = StyleResolver(
             sp.rules, settings.fontSize, width, directionOf(sp.tree), height,
-            readerRules = readerRules, useAuthorCss = settings.usePublisherCss,
+            readerRules = readerRules, useAuthorCss = settings.usePublisherCss, fixedSizeScale = fixedSizeScaleOf(chapter),
         )
         val build = BoxBuilder(resolver, sp.path, parsed::mediaTypeOf, true, canvasImages::get, parsed::hasFile) { href -> resolvePath(sp.docDir, href) }.start(sp.tree)
         while (!build.step()) Unit
@@ -548,7 +550,7 @@ public class EpubDocument internal constructor(
     internal fun frameStyleOf(chapter: Int, path: String, el: KiteXmlNode.Element): ComputedStyle {
         val (width, height) = frameViewportOf(chapter, path)
         val sp = parsed.frameLayoutSpine(chapter, path)
-        return styleIn(sp?.rules.orEmpty(), width, height, directionOf(sp?.tree), el)
+        return styleIn(sp?.rules.orEmpty(), width, height, directionOf(sp?.tree), el, fixedSizeScaleOf(chapter))
     }
 
     /** Where [element] of the frame's laid-out tree is in the frame, in the frame's display space (#528). */
@@ -841,6 +843,13 @@ public class EpubDocument internal constructor(
         return checkNotNull(build.box)
     }
 
+    /**
+     * How much the book's absolute font sizes grow in [chapter]: the reader's size against CSS's
+     * `medium` of 12 points. A pre-paginated chapter places its text by coordinates, so it keeps them.
+     */
+    private fun fixedSizeScaleOf(chapter: Int): Double =
+        if (parsed.isFixed(chapter)) 1.0 else settings.fontSize / CSS_MEDIUM_PT
+
     /** [buildDocRoot] as steps, each the next child of a block element (#389). */
     private fun docRootBuild(chapter: Int): BoxBuilder.Run {
         val sp = parsed.layoutSpine(chapter)
@@ -848,7 +857,7 @@ public class EpubDocument internal constructor(
             if (parsed.isFixed(chapter)) viewportOf(chapter) else contentWidth to pageContentHeight
         val resolver = StyleResolver(
             sp.rules, settings.fontSize, layoutWidth, directionFor(chapter), layoutHeight,
-            readerRules = readerRules, useAuthorCss = settings.usePublisherCss,
+            readerRules = readerRules, useAuthorCss = settings.usePublisherCss, fixedSizeScale = fixedSizeScaleOf(chapter),
         )
         return BoxBuilder(resolver, sp.path, parsed::mediaTypeOf, parsed.tracksElements(chapter), canvasImages::get, parsed::hasFile) { href -> resolvePath(sp.docDir, href) }.start(sp.tree)
     }
@@ -2069,6 +2078,9 @@ public class EpubDocument internal constructor(
         /** A floor for what a page holds besides its glyphs and images: the page and its lists. An estimate. */
         private const val BYTES_PER_PAGE = 2048L
 
+        /** CSS's `medium` font size, 16 px, the size a book's own sizes are written against. */
+        private const val CSS_MEDIUM_PT = 12.0
+
         @Throws(io.github.yuroyami.kitepdf.epub.EpubFormatException::class)
         public fun open(
             bytes: ByteArray,
@@ -2247,7 +2259,11 @@ public enum class ReaderFontFamily { SERIF, SANS_SERIF, MONOSPACE }
 public data class EpubSettings(
     val pageWidth: Double = 400.0,
     val pageHeight: Double = 640.0,
-    /** Body font size in points; author CSS scales relative to it. */
+    /**
+     * Body font size in points. The book's own sizes scale with it: relative ones (`em`, `%`,
+     * keywords) follow it, and absolute ones (`pt`, `px`) grow by `fontSize / 12`, so a book that
+     * fixes its text at 12pt still grows. A pre-paginated book keeps its sizes.
+     */
     val fontSize: Double = 12.0,
     /** Uniform page margin in points (reflowable books only). */
     val margin: Double = 36.0,

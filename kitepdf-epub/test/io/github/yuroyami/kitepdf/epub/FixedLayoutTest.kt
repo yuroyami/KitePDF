@@ -117,4 +117,18 @@ class FixedLayoutTest {
         assertEquals(0.5, green.ctm.e / page.displayWidth, 1e-9, "the box starts at the horizontal centre")
         assertEquals(0.75, green.ctm.a, 1e-9, "100px of SVG fills the 75pt box")
     }
+
+    @Test
+    fun font_size_leaves_the_text_sizes_of_a_fixed_layout_page_alone() {
+        // A fixed-layout page places its text by coordinates, so a larger reader size must not move it (#1036).
+        val xhtml = """<?xml version="1.0"?><html xmlns="http://www.w3.org/1999/xhtml">
+            <head><meta name="viewport" content="width=800, height=1200"/></head>
+            <body><p style="font-size:12pt">Fixed text</p></body></html>""".trimIndent()
+        val book = fixedEpub(listOf("OEBPS/p1.xhtml" to xhtml.encodeToByteArray()))
+        val canvas = RecordingCanvas()
+        assertNotNull(EpubDocument.open(book, EpubSettings(fontSize = 24.0))).pages[0].renderTo(canvas, io.github.yuroyami.kitepdf.core.render.KiteMatrix.IDENTITY)
+        val glyphs = canvas.calls.filterIsInstance<RecordingCanvas.Call.Glyphs>()
+        assertTrue(glyphs.isNotEmpty())
+        assertTrue(glyphs.all { it.fontSize == 12.0 }, "sizes: ${glyphs.map { it.fontSize }}")
+    }
 }

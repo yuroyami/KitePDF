@@ -140,4 +140,26 @@ class ReaderSettingsTest {
             b.calls.filterIsInstance<RecordingCanvas.Call.Glyphs>(),
         )
     }
+
+    @Test
+    fun font_size_scales_the_fixed_sizes_of_the_book() {
+        // A book that sets its text in pt or px must still grow with the reader's size (#1036).
+        val fixed = """<body><h1 style="font-size:18pt">Head</h1><p style="font-size:12pt">Body text</p></body>"""
+        fun sizeOf(settings: EpubSettings, text: String) = glyphCalls(open(settings, fixed)).first { it.text.startsWith(text) }.fontSize
+        assertEquals(12.0, sizeOf(EpubSettings(), "Body"), 1e-9)
+        assertEquals(24.0, sizeOf(EpubSettings(fontSize = 24.0), "Body"), 1e-9)
+        assertEquals(36.0, sizeOf(EpubSettings(fontSize = 24.0), "Head"), 1e-9, "the heading keeps its ratio to the body")
+    }
+
+    @Test
+    fun font_size_scales_a_fixed_line_height_with_the_text() {
+        val words = (1..60).joinToString(" ") { "word$it" }
+        val fixed = """<body><p style="font-size:12pt; line-height:14pt">$words</p></body>"""
+        fun gap(settings: EpubSettings): Double {
+            val lines = open(settings, fixed).pages[0].textContent().blocks.flatMap { it.lines }
+            return lines[1].bounds.top - lines[0].bounds.top
+        }
+        assertEquals(14.0, gap(EpubSettings()), 0.5)
+        assertEquals(28.0, gap(EpubSettings(fontSize = 24.0)), 0.5)
+    }
 }
