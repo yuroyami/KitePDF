@@ -131,4 +131,23 @@ class FixedLayoutTest {
         assertTrue(glyphs.isNotEmpty())
         assertTrue(glyphs.all { it.fontSize == 12.0 }, "sizes: ${glyphs.map { it.fontSize }}")
     }
+
+    @Test
+    fun a_fixed_layout_page_keeps_a_long_word_and_a_wide_table_as_authored() {
+        // A fixed-layout page places its content by coordinates, so the fit to the page of a
+        // reflowable chapter does not apply, and the book's `overflow-wrap: normal` holds (#1037, #1038).
+        val word = "ID_" + "0123456789abcdef".repeat(5)
+        val cells = listOf("Measurement", "Specification", "Tolerance", "Calibration", "Verification")
+            .joinToString("") { "<td style=\"border:1px solid black\">$it</td>" }
+        val xhtml = """<?xml version="1.0"?><html xmlns="http://www.w3.org/1999/xhtml">
+            <head><meta name="viewport" content="width=300, height=400"/></head>
+            <body style="overflow-wrap:normal"><p><b>$word</b></p><table><tr>$cells</tr></table></body></html>""".trimIndent()
+        val page = assertNotNull(EpubDocument.open(fixedEpub(listOf("OEBPS/p1.xhtml" to xhtml.encodeToByteArray())))).pages[0]
+        val lines = page.textContent().blocks.flatMap { it.lines }
+        val wordLine = lines.single { word.take(20) in it.text }
+        assertEquals(word, wordLine.text.trim(), "the word stays on one line")
+        assertTrue(wordLine.bounds.right > 300.0, "the word runs past the page as authored: ${wordLine.bounds.right}")
+        assertTrue(lines.maxOf { it.bounds.right } > 300.0 && lines.any { "Verification" in it.text && it.bounds.left > 250.0 },
+            "the table keeps its width: ${lines.map { it.text to it.bounds.left }}")
+    }
 }

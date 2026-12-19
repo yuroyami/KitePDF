@@ -46,9 +46,10 @@ class OverflowWrapTest {
     }
 
     @Test
-    fun overflow_wrap_normal_lets_the_word_run_on() {
+    fun overflow_wrap_normal_still_breaks_the_word_on_a_reflowable_page() {
+        // A reflowable page draws nothing past its content box, so the book's normal cannot keep the word whole (#1037).
         val lines = blocks(paragraph("overflow-wrap:normal")).single()
-        assertTrue(lines.any { it.bounds.right > 400.0 }, "normal keeps the word whole (${lines.map { it.bounds.right }})")
+        for (line in lines) assertTrue(line.bounds.right <= 353.0, "'${line.text}' ends at ${line.bounds.right}")
     }
 
     @Test

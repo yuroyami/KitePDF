@@ -94,6 +94,12 @@ internal class BoxLayout(
     private val vertical: Boolean = false,
     /** Whether an image's path names an SVG, by its name or by the type of a blob it names (#533). */
     private val isSvg: (String) -> Boolean = ::namesSvg,
+    /**
+     * True for a reflowable chapter, whose page draws nothing past its content box. A word that
+     * cannot fit a line of its own then breaks at the line's edge, whatever the book's
+     * `overflow-wrap` says (#1037), and a table wider than its room narrows its columns (#1038).
+     */
+    private val fitToWidth: Boolean = false,
 ) {
     // CSS Text 3, 5.4: a UA hyphenates automatically only text whose language is known, so with none
     // `hyphens: auto` breaks at soft hyphens alone, as browsers do; English patterns broke German and
@@ -1643,6 +1649,14 @@ internal class BoxLayout(
             autoColumnWidths(box, allCells, cols, widths, availCells, target)
         }
 
+        // A reflowable page draws nothing past its content box, so a table wider than its room
+        // narrows each column by one factor, and a word too long for its cell breaks there (#1038).
+        val used = widths.sum()
+        if (fitToWidth && used > availCells && used > 0.0) {
+            val k = availCells / used
+            for (c in 0 until cols) widths[c] *= k
+        }
+
         val tableW = widths.sum() + gutters
         layoutTableGrid(box, cols, widths, spacing, tableW, contentLeft, availWidth, topY)
     }
@@ -1842,7 +1856,35 @@ internal class BoxLayout(
             }
             p to m
         }
-        else -> 0.0 to 0.0 // images/nested tables: sized by their column
+        // A nested table counts where a table narrows to its room, so that it is not squeezed into a column
+        // measured without it (#1038). Elsewhere it is sized by its column, as images are.
+        is TableBox -> if (fitToWidth) measureTable(box) else 0.0 to 0.0
+        else -> 0.0 to 0.0
+    }
+
+    /** A nested table's preferred and minimum outer width, from its columns as [autoColumnWidths] measures them. */
+    private fun measureTable(box: TableBox): Pair<Double, Double> {
+        val s = box.style
+        val cells = box.rows.flatMap { it.cells }
+        val cols = cells.maxOfOrNull { it.gridCol + it.colspan } ?: 0
+        val spacing = if (s.borderCollapse) 0.0 else s.borderSpacingPt.coerceAtLeast(0.0)
+        val sides = s.borderLeft.effective + s.paddingLeftPt + s.paddingRightPt + s.borderRight.effective +
+            horizontalMargins(box) + spacing * (cols + 1)
+        if (cols == 0) return sides to sides
+        val pref = DoubleArray(cols)
+        val min = DoubleArray(cols)
+        for (cell in cells) if (cell.colspan == 1) {
+            val (p, m) = measureCell(cell)
+            if (p > pref[cell.gridCol]) pref[cell.gridCol] = p
+            if (m > min[cell.gridCol]) min[cell.gridCol] = m
+        }
+        for (cell in cells) if (cell.colspan > 1) {
+            val (p, m) = measureCell(cell)
+            spread(pref, cell.gridCol, cell.colspan, p)
+            spread(min, cell.gridCol, cell.colspan, m)
+        }
+        for ((c, w) in box.colWidths) if (c in 0 until cols) { pref[c] = w; min[c] = w }
+        return (pref.sum() + sides) to (min.sum() + sides)
     }
 
     /**
@@ -2449,6 +2491,8 @@ internal class BoxLayout(
         // The language of the run that gave the word its first character, which picks its patterns (#864).
         var wordLang: String? = null
         var wordLangSet = false
+        // A nowrap run keeps its line, here as in the book (#1037).
+        fun breaksLongWord(run: InlineRun) = run.overflowWrap || (fitToWidth && !run.noWrap)
         fun joined(run: InlineRun) {
             wordNoWrap = wordNoWrap || run.noWrap
             if (!wordLangSet) { wordLang = run.language; wordLangSet = true }
@@ -2726,7 +2770,7 @@ internal class BoxLayout(
                     // and so does every space of a nowrap run (#845).
                     isGlueSpace(cp) || (run.noWrap && cp == ' '.code) -> {
                         val c = spaceCell(cp, level, src); word.add(c); wordW += c.width; joined(run)
-                        wordWraps = wordWraps || run.overflowWrap
+                        wordWraps = wordWraps || breaksLongWord(run)
                         wordBreaksAll = wordBreaksAll || run.breakAll || run.lineBreak == LineBreak.ANYWHERE
                         wordLineBreak = run.lineBreak
                     }
@@ -2760,7 +2804,7 @@ internal class BoxLayout(
                     FontMetrics.isWide(cp) && run.rubyGroup < 0 && (run.keepAll || run.noWrap) && run.lineBreak != LineBreak.ANYWHERE -> {
                         if (isOpener(cp, run.lineBreak)) endWord()
                         val c = cellFor(cp, level, src); word.add(c); wordW += c.width; joined(run)
-                        wordWraps = wordWraps || run.overflowWrap
+                        wordWraps = wordWraps || breaksLongWord(run)
                         wordLineBreak = run.lineBreak
                         if (isCloser(cp, run.lineBreak)) endWord()
                     }
@@ -2784,7 +2828,7 @@ internal class BoxLayout(
                     }
                     else -> {
                         val c = cellFor(cp, level, src); word.add(c); wordW += c.width; joined(run)
-                        wordWraps = wordWraps || run.overflowWrap
+                        wordWraps = wordWraps || breaksLongWord(run)
                         // line-break: anywhere breaks a word wherever its line ends, as break-all does (#508).
                         wordBreaksAll = wordBreaksAll || run.breakAll || run.lineBreak == LineBreak.ANYWHERE
                         wordLineBreak = run.lineBreak

@@ -850,6 +850,12 @@ public class EpubDocument internal constructor(
     private fun fixedSizeScaleOf(chapter: Int): Double =
         if (parsed.isFixed(chapter)) 1.0 else settings.fontSize / CSS_MEDIUM_PT
 
+    /**
+     * Whether [chapter]'s layout fits its content to the width of the page: a reflowable page
+     * draws nothing past its content box. A pre-paginated chapter places its content by coordinates.
+     */
+    private fun fitsWidth(chapter: Int): Boolean = !parsed.isFixed(chapter)
+
     /** [buildDocRoot] as steps, each the next child of a block element (#389). */
     private fun docRootBuild(chapter: Int): BoxBuilder.Run {
         val sp = parsed.layoutSpine(chapter)
@@ -1054,7 +1060,7 @@ public class EpubDocument internal constructor(
                     root = chapterRoot
                     run = BoxLayout(
                         image, svg, blockBudget, fonts, languageFor(chapter),
-                        settings.lineHeightScale, vertical = vertical, isSvg = parsed::namesSvg,
+                        settings.lineHeightScale, vertical = vertical, isSvg = parsed::namesSvg, fitToWidth = fitsWidth(chapter),
                     ).start(chapterRoot, inlineBudget, blockBudget)
                 }
                 4 -> if (!checkNotNull(run).step()) return false
@@ -1075,7 +1081,7 @@ public class EpubDocument internal constructor(
                             anchor.first.pageStartOffset = anchor.second
                             run = BoxLayout(
                                 image, svg, pageContentHeight, fonts, languageFor(chapter),
-                                settings.lineHeightScale, isSvg = parsed::namesSvg,
+                                settings.lineHeightScale, isSvg = parsed::namesSvg, fitToWidth = fitsWidth(chapter),
                             ).start(checkNotNull(root), contentWidth, pageContentHeight)
                             stage = 6
                             return false
