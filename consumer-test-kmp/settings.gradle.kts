@@ -24,7 +24,7 @@ pluginManagement {
         id("org.jetbrains.kotlin.multiplatform") version kotlinVersion
         id("org.jetbrains.kotlin.plugin.compose") version kotlinVersion
         // The Android Gradle plugin for a multiplatform library. It must know compileSdk 37.2.
-        id("com.android.kotlin.multiplatform.library") version "9.5.1"
+        id("com.android.kotlin.multiplatform.library") version "9.5.3"
     }
 }
 

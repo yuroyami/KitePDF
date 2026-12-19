@@ -6,5 +6,10 @@ pluginInfo:
   settingsClass: io.github.yuroyami.buildplugins.version.VersionConstantSettings
 
 settings:
+  jvm:
+    jdk:
+      version: 25
+    # The bytecode target it had before the JDK was pinned.
+    release: 25
   kotlin:
     version: 2.5.0

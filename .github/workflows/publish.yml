@@ -187,11 +187,11 @@ jobs:
           echo "::error::Maven Central did not serve $url within 90 minutes"
           exit 1
 
-      - name: Set up JDK 21
+      - name: Set up JDK 25
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '21'
+          java-version: '25'
 
       - name: Build and test a consumer against Maven Central
         working-directory: consumer-test

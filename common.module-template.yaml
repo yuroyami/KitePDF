@@ -6,7 +6,7 @@ settings:
     version: 2.5.0
   jvm:
     jdk:
-      version: 21
+      version: 25
     # The JVM and Android bytecode target: Java 11, as ImageKodec and KiteJS target, so an app on Java 11
     # or newer loads every class. The compiler refuses any JDK API newer than this (#683).
     release: 11

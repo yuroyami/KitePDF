@@ -15,7 +15,7 @@ pluginManagement {
     plugins {
         id("org.jetbrains.kotlin.plugin.compose") version kotlinVersion
         // It must know compileSdk 37.2. AGP 9 compiles Kotlin itself, so no Kotlin Android plugin is applied.
-        id("com.android.library") version "9.5.1"
+        id("com.android.library") version "9.5.3"
     }
 }
 

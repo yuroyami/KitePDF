@@ -117,7 +117,7 @@ commonMain.dependencies {
 
 | If you add | You also need |
 | --- | --- |
-| `kitepdf-net` | A Ktor client engine (such as `io.ktor:ktor-client-cio:3.6.2`) |
+| `kitepdf-net` | A Ktor client engine (such as `io.ktor:ktor-client-cio:3.6.3`) |
 | `kitepdf-skia-renderer` on Android | One more repository (`maven("https://packages.jetbrains.team/maven/p/cmp/dev")`) |
 | `kitepdf-skia-renderer` on the JVM without Compose | The Skia runtime of each system that runs the app, such as `org.jetbrains.skiko:skiko-awt-runtime-linux-x64:0.156.1` ([Skia on every platform](https://yuroyami.github.io/KitePDF/rendering/)) |
 

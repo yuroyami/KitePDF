@@ -6,9 +6,16 @@ pluginInfo:
   settingsClass: io.github.yuroyami.buildplugins.dokka.DokkaSettings
 
 settings:
+  jvm:
+    jdk:
+      version: 25
+    # The bytecode target it had before the JDK was pinned.
+    release: 25
   kotlin:
     version: 2.5.0
-    serialization: enabled
+    serialization:
+      enabled: true
+      version: 1.13.0
 
 dependencies:
   - $kotlin.serialization.json
