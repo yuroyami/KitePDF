@@ -150,4 +150,18 @@ class FixedLayoutTest {
         assertTrue(lines.maxOf { it.bounds.right } > 300.0 && lines.any { "Verification" in it.text && it.bounds.left > 250.0 },
             "the table keeps its width: ${lines.map { it.text to it.bounds.left }}")
     }
+
+    @Test
+    fun a_fixed_layout_page_keeps_nowrap_text_and_wide_blocks_as_authored() {
+        // The fit of a reflowable page to its width leaves a fixed-layout page alone (#1039).
+        val xhtml = """<?xml version="1.0"?><html xmlns="http://www.w3.org/1999/xhtml">
+            <head><meta name="viewport" content="width=300, height=400"/></head>
+            <body><p style="white-space:nowrap">one line of nowrap text that is much wider than the page it is set on</p>
+            <div style="width:500px; text-align:right">right edge</div></body></html>""".trimIndent()
+        val page = assertNotNull(EpubDocument.open(fixedEpub(listOf("OEBPS/p1.xhtml" to xhtml.encodeToByteArray())))).pages[0]
+        val lines = page.textContent().blocks.flatMap { it.lines }
+        assertEquals("one line of nowrap text that is much wider than the page it is set on", lines.first().text.trim())
+        assertTrue(lines.first().bounds.right > 300.0, "the nowrap line runs past the page as authored")
+        assertTrue(lines.single { "right edge" in it.text }.bounds.right > 300.0, "the block keeps its 500px")
+    }
 }

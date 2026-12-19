@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.15.1]
+
+### Fixed
+
+- In a reflowable EPUB chapter, `white-space: nowrap` holds only while its line fits the page content box. A
+  longer line wraps at its spaces as normal text, so a nowrap heading or a nowrap table cell no longer runs off
+  the page or into the next cell. A block with a `width` or a `min-width` larger than its room takes the room. A
+  pre-paginated chapter keeps its layout (#1039).
+
 ## [0.15.0] - 2026-12-19
 
 ### Added

@@ -16,9 +16,10 @@ class WhiteSpaceModesTest {
             .map { it.trim() }
 
     @Test
-    fun nowrapOnABlockKeepsItsTextOnOneLine() {
-        // Without nowrap this wraps at 40 pt (#845).
-        assertEquals(listOf("aa b c d e f"), lines("""<p style="white-space:nowrap">aa b c d e f</p>"""))
+    fun nowrapOnABlockWiderThanAReflowablePageWrapsAsNormalText() {
+        // nowrap holds only while its line fits: a reflowable page draws nothing past its content box (#845, #1039).
+        assertEquals(lines("""<p>aa b c d e f</p>"""), lines("""<p style="white-space:nowrap">aa b c d e f</p>"""))
+        assertTrue(lines("""<p>aa b c d e f</p>""").size > 1, "the text wraps at 40 pt")
     }
 
     @Test

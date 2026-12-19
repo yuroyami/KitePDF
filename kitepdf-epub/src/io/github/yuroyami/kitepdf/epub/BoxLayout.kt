@@ -329,6 +329,8 @@ internal class BoxLayout(
             s.minWidthPt?.let { if (width < it) width = it } // min wins over max
             // An embedded document's default width never pushes it past its column (#40).
             if (box.embed != null) width = width.coerceAtMost(availWidth - extra)
+            // A reflowable page draws nothing past its content box, so no width or min-width takes a block past its room (#1039).
+            if (fitToWidth && forcedWidth == null) width = width.coerceAtMost(availWidth - extra)
             if (forcedWidth != null) width = forcedWidth - (bL + s.paddingLeftPt + s.paddingRightPt + bR)
             contentW = width.coerceAtLeast(0.0)
 
@@ -601,13 +603,25 @@ internal class BoxLayout(
         is TableRowBox -> {} // rows are laid out by their table, never as a direct block child
     }
 
+    /** Whether the text of [line] reaches past the content box that runs from [left] for [width]. */
+    private fun overflows(line: PositionedLine, left: Double, width: Double): Boolean =
+        line.runs.any { it.x < left - FLEX_EPSILON || it.x + it.paintWidth > left + width + FLEX_EPSILON }
+
     /** How many times this layout laid a text block out, which a test counts (#859). */
     internal var textBlockLayouts = 0
 
     private fun layoutTextBlock(box: TextBlockBox, contentLeft: Double, contentW: Double, topY: Double) {
         textBlockLayouts++
         box.x = contentLeft; box.y = topY; box.borderBoxWidth = contentW
-        val lines = layoutInline(box.runs, contentW, contentLeft, topY, box.style, box.marker, box.markerColor, box.pageStartOffset)
+        var lines = layoutInline(box.runs, contentW, contentLeft, topY, box.style, box.marker, box.markerColor, box.pageStartOffset)
+        // A nowrap run holds its line only while the line fits: past the content box of a
+        // reflowable page it wraps as normal text (#1039). An inline-block's own runs stay whole.
+        if (fitToWidth && box.runs.any { it.noWrap && it.box == null && it.block == null } &&
+            lines.any { overflows(it, contentLeft, contentW) }
+        ) {
+            val wrapping = box.runs.map { if (it.noWrap && it.box == null && it.block == null) it.copy(noWrap = false) else it }
+            lines = layoutInline(wrapping, contentW, contentLeft, topY, box.style, box.marker, box.markerColor, box.pageStartOffset)
+        }
         lines.forEachIndexed { i, ln -> ln.owner = box; ln.ownerIndex = i }
         box.lines = lines
         box.borderBoxHeight = lines.sumOf { it.height }

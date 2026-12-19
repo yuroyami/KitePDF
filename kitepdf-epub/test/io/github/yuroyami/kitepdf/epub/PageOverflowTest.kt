@@ -171,4 +171,64 @@ class PageOverflowTest {
         assertEquals(listOf("One", "Two"), lines.map { it.text.trim() })
         assertTrue(lines[0].bounds.right < lines[1].bounds.left, "the cells sit side by side")
     }
+
+    // #1039: nowrap text and wide blocks.
+    private val sentence = "Every word of this sentence fits a line, but the whole sentence does not fit on one line"
+
+    /** Whether two lines on one row of [doc]'s first page overlap across the page. */
+    private fun overlappingLines(doc: EpubDocument): List<String> {
+        val lines = doc.pages.flatMap { p -> p.textContent().blocks.flatMap { it.lines } }
+        val out = ArrayList<String>()
+        for (i in lines.indices) for (j in i + 1 until lines.size) {
+            val a = lines[i].bounds
+            val b = lines[j].bounds
+            val sameRow = minOf(a.top, b.top) - maxOf(a.bottom, b.bottom) > 1.0
+            val across = minOf(a.right, b.right) - maxOf(a.left, b.left) > 0.5
+            if (sameRow && across) out += "'${lines[i].text}' and '${lines[j].text}'"
+        }
+        return out
+    }
+
+    @Test
+    fun a_nowrap_paragraph_wider_than_the_page_wraps_inside_it() {
+        for (size in listOf(12.0, 29.0)) {
+            val doc = open("""<body><p style="white-space:nowrap">$sentence</p><h1 style="white-space:nowrap">$sentence</h1></body>""", size)
+            assertTrue(rightmost(doc) <= contentRight + 0.5, "font size $size: drawn to ${rightmost(doc)}")
+            val text = doc.pages.joinToString(" ") { it.textContent().plainText }.replace(Regex("\\s+"), " ")
+            assertTrue(sentence in text, "font size $size: every word is kept, in order")
+        }
+    }
+
+    @Test
+    fun a_nowrap_line_that_fits_stays_on_one_line() {
+        val doc = open("""<body><p style="white-space:nowrap">Short words stay together</p></body>""", 12.0)
+        assertEquals(listOf("Short words stay together"), doc.pages[0].textContent().blocks.flatMap { it.lines }.map { it.text.trim() })
+    }
+
+    @Test
+    fun nowrap_cells_of_a_narrowed_table_stay_inside_their_cells() {
+        val table = wideTable.replace("padding:4px\">", "padding:4px; white-space:nowrap\">")
+            .replace(">A1<", ">first cell text<").replace(">B1<", ">second cell text<")
+        for (size in listOf(12.0, 29.0)) {
+            val doc = open("<body>$table</body>", size)
+            assertTrue(rightmost(doc) <= contentRight + 0.5, "font size $size: drawn to ${rightmost(doc)}")
+            val overlaps = overlappingLines(doc)
+            assertTrue(overlaps.isEmpty(), "font size $size: cells overlap: $overlaps")
+        }
+    }
+
+    @Test
+    fun a_block_wider_than_the_page_stays_inside_it() {
+        val blocks = listOf(
+            """<div style="width:600px; border:1px solid black">A box with a fixed width</div>""",
+            """<div style="min-width:40em; border:1px solid black">A box with a minimum width</div>""",
+            """<pre style="width:600px; border:1px solid black">code in a fixed box</pre>""",
+            """<div style="border:1px solid black"><svg xmlns="http://www.w3.org/2000/svg" width="600" height="40"><rect width="600" height="40" fill="red"/></svg></div>""",
+            """<table style="border:1px solid black"><tr><td>Cell</td><td><svg xmlns="http://www.w3.org/2000/svg" width="600" height="40"><rect width="600" height="40" fill="red"/></svg></td></tr></table>""",
+        )
+        for (size in listOf(12.0, 29.0)) for (block in blocks) {
+            val doc = open("<body>$block</body>", size)
+            assertTrue(rightmost(doc) <= contentRight + 0.5, "font size $size, $block: drawn to ${rightmost(doc)}")
+        }
+    }
 }
