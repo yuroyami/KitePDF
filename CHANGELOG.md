@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [0.15.0] - 2026-12-13
+## [0.15.0] - 2026-12-19
 
 ### Added
 
@@ -107,6 +107,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - In `KiteRasterCanvas`, a non-isolated group counts the pixels under it once. Before, it composited its layer,
   which already held those pixels, over them again, so an empty group over a pixel with alpha 128 left alpha 192.
   Over an opaque backdrop the result does not change (#1035).
+- In a reflowable EPUB chapter, a font size or a line height that the book gives in `pt`, `px` or another absolute
+  unit grows with `EpubSettings.fontSize`, by `fontSize / 12`. A book that fixed its text at 12pt kept that size
+  at every reader size. The default size of 12 changes nothing, and a pre-paginated chapter keeps its sizes (#1036).
+- In a reflowable EPUB chapter, a word that cannot fit a line of its own breaks at the edge of its line, as
+  `overflow-wrap: break-word` does, also when the book's CSS sets `overflow-wrap: normal`. A long identifier or
+  link ran past the page content box and was cut off. A word that fits a line of its own lays out as before
+  (#1037).
+- In a reflowable EPUB chapter, a table that is wider than its room narrows each column by one factor, and a word
+  that is too long for its cell breaks there. The table ran past the page content box and its right part was cut
+  off. A table that fits lays out as before, and a pre-paginated chapter keeps its tables as the book sets them
+  (#1038).
 
 ## [0.14.0] - 2026-11-25
 
