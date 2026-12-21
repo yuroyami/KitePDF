@@ -38,6 +38,7 @@ public class PdfBuilder {
     private val embeddedFontNames = LinkedHashMap<EmbeddedFont, String>()
     private val embeddedUsage = LinkedHashMap<EmbeddedFont, EmbeddedFontUsage>()
     private val imageResourceNames = LinkedHashMap<PdfImage, String>()
+    private val alphaResourceNames = LinkedHashMap<Pair<Double, Double>, String>()
     private val infoEntries = LinkedHashMap<String, PdfObject>()
 
     private class EncryptSpec(
@@ -98,6 +99,10 @@ public class PdfBuilder {
         return EmbeddedBinding(name, font, usage)
     }
 
+    /** Map a fill and stroke opacity to its `/ExtGState` name, assigning GS1, GS2, … on first use. */
+    private fun resolveAlpha(fill: Double, stroke: Double): String =
+        alphaResourceNames.getOrPut(fill to stroke) { "GS${alphaResourceNames.size + 1}" }
+
     /** Map an image to its `/Resources` name, assigning Im1, Im2, … on first use. */
     private fun resolveImage(image: PdfImage): String =
         imageResourceNames.getOrPut(image) { "Im${imageResourceNames.size + 1}" }
@@ -124,7 +129,7 @@ public class PdfBuilder {
      * synchronous block can't host. Fonts/images used here are registered when
      * [addPage] commits the builder.
      */
-    public fun newPageContent(): ContentStreamBuilder = ContentStreamBuilder(::resolveFont, ::resolveImage, ::resolveEmbedded)
+    public fun newPageContent(): ContentStreamBuilder = ContentStreamBuilder(::resolveFont, ::resolveImage, ::resolveEmbedded, ::resolveAlpha)
 
     /**
      * Commit a page sized [width]×[height] points from [content] (obtained via
@@ -306,6 +311,15 @@ public class PdfBuilder {
                 xobjectDict[resName] = PdfReference(imageNum.getValue(image), 0)
             }
             resourcesMap["XObject"] = PdfDictionary(xobjectDict)
+        }
+        if (alphaResourceNames.isNotEmpty()) {
+            val states = LinkedHashMap<String, PdfObject>()
+            for ((alpha, resName) in alphaResourceNames) {
+                states[resName] = PdfDictionary(
+                    linkedMapOf("Type" to PdfName("ExtGState"), "ca" to PdfReal(alpha.first), "CA" to PdfReal(alpha.second)),
+                )
+            }
+            resourcesMap["ExtGState"] = PdfDictionary(states)
         }
         val resourcesDict = PdfDictionary(resourcesMap)
 

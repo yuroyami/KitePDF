@@ -29,6 +29,11 @@ public class ContentStreamBuilder internal constructor(
             "Embedded fonts are only available via PdfBuilder.page { }; this context doesn't register font resources.",
         )
     },
+    private val alphaResolver: (Double, Double) -> String = { _, _ ->
+        throw UnsupportedOperationException(
+            "setAlpha() is only available via PdfBuilder.page { }; this context doesn't register graphics states.",
+        )
+    },
 ) {
     private val out = ByteArrayBuilder(128)
 
@@ -86,6 +91,45 @@ public class ContentStreamBuilder internal constructor(
     public fun rectangle(x: Double, y: Double, w: Double, h: Double): ContentStreamBuilder {
         num(x); num(y); num(w); num(h); return op("re")
     }
+    /** Appends a cubic Bézier curve from the current point to ([x3], [y3]), with control points ([x1], [y1]) and ([x2], [y2]). */
+    public fun curveTo(x1: Double, y1: Double, x2: Double, y2: Double, x3: Double, y3: Double): ContentStreamBuilder {
+        num(x1); num(y1); num(x2); num(y2); num(x3); num(y3); return op("c")
+    }
+
+    /** Sets the line cap: 0 butt, 1 round, 2 projecting square (ISO 32000-1, 8.4.3.3). */
+    public fun setLineCap(style: Int): ContentStreamBuilder {
+        require(style in 0..2) { "line cap must be 0, 1 or 2, got $style" }
+        num(style.toDouble()); return op("J")
+    }
+
+    /** Sets the line join: 0 miter, 1 round, 2 bevel (ISO 32000-1, 8.4.3.4). */
+    public fun setLineJoin(style: Int): ContentStreamBuilder {
+        require(style in 0..2) { "line join must be 0, 1 or 2, got $style" }
+        num(style.toDouble()); return op("j")
+    }
+
+    public fun setMiterLimit(limit: Double): ContentStreamBuilder { num(limit); return op("M") }
+
+    /** Sets the dash pattern: on and off lengths in turn, starting [phase] into the pattern. An empty [pattern] draws solid lines. */
+    public fun setDash(pattern: DoubleArray, phase: Double = 0.0): ContentStreamBuilder {
+        out.appendAscii("[")
+        for ((i, v) in pattern.withIndex()) {
+            if (i > 0) out.appendAscii(" ")
+            out.appendAscii(PdfObjectWriter.formatReal(v))
+        }
+        out.appendAscii("] ")
+        num(phase); return op("d")
+    }
+
+    /**
+     * Sets the constant opacity of fills and strokes, each from 0 to 1, through a graphics state resource
+     * (`/ca` and `/CA`, ISO 32000-1, 11.6.4.4). [save] and [restore] bring the earlier opacity back.
+     */
+    public fun setAlpha(fill: Double = 1.0, stroke: Double = 1.0): ContentStreamBuilder {
+        require(fill in 0.0..1.0 && stroke in 0.0..1.0) { "alpha must be from 0 to 1, got $fill and $stroke" }
+        out.appendAscii("/"); out.appendAscii(alphaResolver(fill, stroke)); sp(); return op("gs")
+    }
+
     public fun closePath(): ContentStreamBuilder = op("h")
     public fun stroke(): ContentStreamBuilder = op("S")
     public fun fill(): ContentStreamBuilder = op("f")
