@@ -126,7 +126,7 @@ class FixedLayoutTest {
             <body><p style="font-size:12pt">Fixed text</p></body></html>""".trimIndent()
         val book = fixedEpub(listOf("OEBPS/p1.xhtml" to xhtml.encodeToByteArray()))
         val canvas = RecordingCanvas()
-        assertNotNull(EpubDocument.open(book, EpubSettings(fontSize = 24.0))).pages[0].renderTo(canvas, io.github.yuroyami.kitepdf.core.render.KiteMatrix.IDENTITY)
+        assertNotNull(EpubDocument.open(book, EpubSettings(fontSize = 24.0))).pages[0].renderTo(canvas, io.github.yuroyami.kitecanvas.vector.KiteMatrix.IDENTITY)
         val glyphs = canvas.calls.filterIsInstance<RecordingCanvas.Call.Glyphs>()
         assertTrue(glyphs.isNotEmpty())
         assertTrue(glyphs.all { it.fontSize == 12.0 }, "sizes: ${glyphs.map { it.fontSize }}")

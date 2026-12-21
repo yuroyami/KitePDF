@@ -4,7 +4,7 @@ import io.github.yuroyami.kitepdf.core.font.Contour
 import io.github.yuroyami.kitepdf.core.font.GlyphBbox
 import io.github.yuroyami.kitepdf.core.font.GlyphOutline
 import io.github.yuroyami.kitepdf.core.font.GlyphPoint
-import io.github.yuroyami.kitepdf.core.render.KitePath
+import io.github.yuroyami.kitecanvas.vector.KitePath
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs

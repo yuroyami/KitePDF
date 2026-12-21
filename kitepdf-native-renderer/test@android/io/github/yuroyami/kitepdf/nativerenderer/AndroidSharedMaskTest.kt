@@ -4,7 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import io.github.yuroyami.kitepdf.PdfDocument
-import io.github.yuroyami.kitepdf.core.render.KiteMatrix
+import io.github.yuroyami.kitecanvas.vector.KiteMatrix
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner

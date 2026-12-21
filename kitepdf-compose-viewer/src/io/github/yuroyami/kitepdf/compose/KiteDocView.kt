@@ -102,7 +102,7 @@ import io.github.yuroyami.kitepdf.PdfDocument
 import io.github.yuroyami.kitepdf.PdfPage
 import io.github.yuroyami.kitepdf.core.render.KITE_DEFAULT_MAX_RASTER_PIXELS
 import io.github.yuroyami.kitepdf.core.render.ReaderTheme
-import io.github.yuroyami.kitepdf.core.render.KiteMatrix
+import io.github.yuroyami.kitecanvas.vector.KiteMatrix
 import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay

@@ -9,9 +9,9 @@ import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
-import io.github.yuroyami.kitepdf.core.render.KiteBlendMode
-import io.github.yuroyami.kitepdf.core.render.KiteMatrix
-import io.github.yuroyami.kitepdf.core.render.KitePath
+import io.github.yuroyami.kitecanvas.vector.KiteBlendMode
+import io.github.yuroyami.kitecanvas.vector.KiteMatrix
+import io.github.yuroyami.kitecanvas.vector.KitePath
 import io.github.yuroyami.kitepdf.core.render.RgbColor
 import kotlin.test.Test
 import kotlin.test.assertEquals

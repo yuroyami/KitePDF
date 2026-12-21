@@ -1,18 +1,19 @@
 package io.github.yuroyami.kitepdf.xps
 
+import io.github.yuroyami.kitecanvas.vector.KiteMatrix
+import io.github.yuroyami.kitecanvas.vector.KitePath
+import io.github.yuroyami.kitecanvas.vector.strokeOutline
 import io.github.yuroyami.kitepdf.core.KiteRectangle
 import io.github.yuroyami.kitepdf.core.KiteStructuredText
 import io.github.yuroyami.kitepdf.core.KiteTextBlock
 import io.github.yuroyami.kitepdf.core.KiteTextLine
 import io.github.yuroyami.kitepdf.core.kiteWarn
 import io.github.yuroyami.kitepdf.core.render.KiteCanvas
-import io.github.yuroyami.kitepdf.core.render.KiteMatrix
-import io.github.yuroyami.kitepdf.core.render.KitePath
 import io.github.yuroyami.kitepdf.core.render.NoopCanvas
 import io.github.yuroyami.kitepdf.core.render.RgbColor
 import io.github.yuroyami.kitepdf.core.render.SoftMask
+import io.github.yuroyami.kitepdf.core.render.pdfStrokeStyle
 import io.github.yuroyami.kitepdf.core.render.rectangleBounds
-import io.github.yuroyami.kitepdf.core.render.strokeOutline
 import io.github.yuroyami.kitepdf.core.xml.KiteXmlNode
 
 internal data class XpsResource(val node: KiteXmlNode.Element, val base: String)
@@ -210,7 +211,7 @@ internal class XpsRenderer(
             // included, as PDF (#284) and SVG (#286) strokes with a pattern do (#746).
             if (width <= 0.0) return
             val outline = strokePath.strokeOutline(
-                width, lineCap, lineJoin, el.number("strokemiterlimit", 10.0), dashes, el.number("strokedashoffset", 0.0) * width,
+                pdfStrokeStyle(width, lineCap, lineJoin, el.number("strokemiterlimit", 10.0), dashes, el.number("strokedashoffset", 0.0) * width),
             )
             val area = if (oneCap) outline else KitePath(outline.segments + figureCaps(strokePath, width / 2, start, end).segments)
             brushes.fill(strokeBrush, area, false, canvas, ctm, scope, depth + 1)

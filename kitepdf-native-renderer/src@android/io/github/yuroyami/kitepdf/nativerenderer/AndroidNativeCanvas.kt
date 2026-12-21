@@ -17,7 +17,7 @@ import io.github.yuroyami.kitepdf.core.KiteRectangle
 import io.github.yuroyami.kitepdf.core.font.KiteFontFamily
 import io.github.yuroyami.kitepdf.core.font.FontSpec
 import io.github.yuroyami.kitepdf.core.font.TextGlyph
-import io.github.yuroyami.kitepdf.core.render.KiteBlendMode
+import io.github.yuroyami.kitecanvas.vector.KiteBlendMode
 import io.github.yuroyami.kitepdf.core.render.KiteBitmapCache
 import io.github.yuroyami.kitepdf.core.render.KiteImageData
 import io.github.yuroyami.kitecanvas.pixels.AlphaKind
@@ -28,10 +28,10 @@ import io.github.yuroyami.kitepdf.core.render.KiteMaskTransfer
 import io.github.yuroyami.kitepdf.core.render.gridFitImage
 import io.github.yuroyami.kitepdf.core.render.hostTextParts
 import io.github.yuroyami.kitepdf.core.render.imageSampling
-import io.github.yuroyami.kitepdf.core.render.strokePen
-import io.github.yuroyami.kitepdf.core.render.KiteMatrix
+import io.github.yuroyami.kitepdf.core.render.pdfStrokePen
+import io.github.yuroyami.kitecanvas.vector.KiteMatrix
 import io.github.yuroyami.kitepdf.core.render.KiteCanvas
-import io.github.yuroyami.kitepdf.core.render.KitePath
+import io.github.yuroyami.kitecanvas.vector.KitePath
 import io.github.yuroyami.kitepdf.core.render.KiteRaster
 import io.github.yuroyami.kitepdf.core.render.KiteRasterScope
 import io.github.yuroyami.kitepdf.core.render.KiteRasterStep
@@ -119,7 +119,7 @@ public class AndroidNativeCanvas(canvas: AndroidCanvas) : KiteCanvas {
         dashArray: List<Double>?, dashPhase: Double,
         lineCap: Int, lineJoin: Int, miterLimit: Double,
     ) {
-        val pen = strokePen(ctm, lineWidth)
+        val pen = pdfStrokePen(ctm, lineWidth)
         val p = toAndroidPath(path, pen.pathMatrix, scratchPath)
         val paint = Paint().apply {
             isAntiAlias = true

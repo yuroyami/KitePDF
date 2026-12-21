@@ -800,7 +800,7 @@ public class PdfEditor internal constructor(
     }
 
     /** The matrix that puts [appearance] on [rect], as ISO 32000-1, 12.5.5 asks and the renderer does. */
-    private fun appearanceMatrix(appearance: PdfStream, rect: io.github.yuroyami.kitepdf.core.KiteRectangle, noZoom: Boolean): io.github.yuroyami.kitepdf.core.render.KiteMatrix {
+    private fun appearanceMatrix(appearance: PdfStream, rect: io.github.yuroyami.kitepdf.core.KiteRectangle, noZoom: Boolean): io.github.yuroyami.kitecanvas.vector.KiteMatrix {
         fun nums(key: String) = (appearance.dict[key]?.resolve(effective) as? io.github.yuroyami.kitepdf.core.parser.PdfArray)?.map {
             when (val v = it.resolve(effective)) {
                 is PdfInt -> v.value.toDouble()
@@ -810,14 +810,14 @@ public class PdfEditor internal constructor(
         }
         val b = nums("BBox")?.takeIf { it.size == 4 } ?: listOf(0.0, 0.0, rect.width, rect.height)
         val mv = nums("Matrix")?.takeIf { it.size == 6 }
-        val matrix = mv?.let { io.github.yuroyami.kitepdf.core.render.KiteMatrix(it[0], it[1], it[2], it[3], it[4], it[5]) } ?: io.github.yuroyami.kitepdf.core.render.KiteMatrix.IDENTITY
+        val matrix = mv?.let { io.github.yuroyami.kitecanvas.vector.KiteMatrix(it[0], it[1], it[2], it[3], it[4], it[5]) } ?: io.github.yuroyami.kitecanvas.vector.KiteMatrix.IDENTITY
         val corners = listOf(matrix.transformPoint(b[0], b[1]), matrix.transformPoint(b[2], b[1]), matrix.transformPoint(b[2], b[3]), matrix.transformPoint(b[0], b[3]))
         val left = corners.minOf { it.first }; val right = corners.maxOf { it.first }
         val bottom = corners.minOf { it.second }; val top = corners.maxOf { it.second }
-        if (noZoom) return io.github.yuroyami.kitepdf.core.render.KiteMatrix(1.0, 0.0, 0.0, 1.0, rect.left - left, rect.top - top)
+        if (noZoom) return io.github.yuroyami.kitecanvas.vector.KiteMatrix(1.0, 0.0, 0.0, 1.0, rect.left - left, rect.top - top)
         val sx = if (right - left != 0.0) rect.width / (right - left) else 1.0
         val sy = if (top - bottom != 0.0) rect.height / (top - bottom) else 1.0
-        return io.github.yuroyami.kitepdf.core.render.KiteMatrix(sx, 0.0, 0.0, sy, rect.left - left * sx, rect.bottom - bottom * sy)
+        return io.github.yuroyami.kitecanvas.vector.KiteMatrix(sx, 0.0, 0.0, sy, rect.left - left * sx, rect.bottom - bottom * sy)
     }
 
     /** Takes `/AcroForm` out of the catalog once its `/Fields` is empty. */

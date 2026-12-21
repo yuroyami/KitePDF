@@ -3,7 +3,7 @@ package io.github.yuroyami.kitepdf.nativerenderer.difftest
 import io.github.yuroyami.kitepdf.difftest.CorpusSelection
 import io.github.yuroyami.kitepdf.epub.EpubDocument
 import io.github.yuroyami.kitepdf.core.font.FontSpec
-import io.github.yuroyami.kitepdf.core.render.KiteMatrix
+import io.github.yuroyami.kitecanvas.vector.KiteMatrix
 import io.github.yuroyami.kitepdf.core.render.RecordingCanvas
 import java.io.File
 import java.security.MessageDigest

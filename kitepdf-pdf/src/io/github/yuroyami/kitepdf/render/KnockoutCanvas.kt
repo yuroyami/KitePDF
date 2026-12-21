@@ -3,12 +3,12 @@ package io.github.yuroyami.kitepdf.render
 import io.github.yuroyami.kitepdf.core.KiteRectangle
 import io.github.yuroyami.kitepdf.core.font.FontSpec
 import io.github.yuroyami.kitepdf.core.font.TextGlyph
-import io.github.yuroyami.kitepdf.core.render.KiteBlendMode
+import io.github.yuroyami.kitecanvas.vector.KiteBlendMode
 import io.github.yuroyami.kitepdf.core.render.KiteCanvas
 import io.github.yuroyami.kitepdf.core.render.KiteImageData
 import io.github.yuroyami.kitepdf.core.render.KiteMaskTransfer
-import io.github.yuroyami.kitepdf.core.render.KiteMatrix
-import io.github.yuroyami.kitepdf.core.render.KitePath
+import io.github.yuroyami.kitecanvas.vector.KiteMatrix
+import io.github.yuroyami.kitecanvas.vector.KitePath
 import io.github.yuroyami.kitepdf.core.render.KiteRaster
 import io.github.yuroyami.kitepdf.core.render.KiteRasterScope
 import io.github.yuroyami.kitepdf.core.render.KiteShading

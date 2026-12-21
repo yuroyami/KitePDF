@@ -1,5 +1,6 @@
 package io.github.yuroyami.kitepdf.core.render
 
+import io.github.yuroyami.kitecanvas.vector.KiteBlendMode
 import io.github.yuroyami.kitepdf.core.parser.IndirectResolver
 import io.github.yuroyami.kitepdf.core.parser.PdfArray
 import io.github.yuroyami.kitepdf.core.parser.PdfBoolean
@@ -74,7 +75,7 @@ public data class ExtGState(
                 is PdfName -> KiteBlendMode.parse(bm.value)
                 // Table 58: the first mode in the array that the reader recognizes, or Normal when
                 // none is; the first name alone made /BM [/Foo /Multiply] blend as Normal (#782).
-                is PdfArray -> bm.firstNotNullOfOrNull { (it as? PdfName)?.value?.let(KiteBlendMode::parseOrNull) } ?: KiteBlendMode.Normal
+                is PdfArray -> bm.firstNotNullOfOrNull { (it as? PdfName)?.value?.let(KiteBlendMode.Companion::parseOrNull) } ?: KiteBlendMode.Normal
                 else -> null
             }
             val smask = parseSoftMask(dict["SMask"], refs)

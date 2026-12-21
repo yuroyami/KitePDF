@@ -67,7 +67,7 @@ class FormFillTest {
         val state = PdfFormState(doc)
         state.setValue("FullName", "s3cret")
         val canvas = io.github.yuroyami.kitepdf.core.render.RecordingCanvas()
-        doc.pages[0].renderAnnotationsTo(canvas, io.github.yuroyami.kitepdf.core.render.KiteMatrix.IDENTITY, state) { true }
+        doc.pages[0].renderAnnotationsTo(canvas, io.github.yuroyami.kitecanvas.vector.KiteMatrix.IDENTITY, state) { true }
         val drawn = canvas.calls.joinToString(" ") { it.toString() }
         assertTrue("s3cret" !in drawn, "the live appearance drew the password")
     }

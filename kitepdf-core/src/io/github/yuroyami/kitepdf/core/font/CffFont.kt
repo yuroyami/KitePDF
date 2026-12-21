@@ -1,8 +1,8 @@
 package io.github.yuroyami.kitepdf.core.font
 
 import io.github.yuroyami.kitepdf.core.PdfFormatException
-import io.github.yuroyami.kitepdf.core.render.KiteMatrix
-import io.github.yuroyami.kitepdf.core.render.KitePath
+import io.github.yuroyami.kitecanvas.vector.KiteMatrix
+import io.github.yuroyami.kitecanvas.vector.KitePath
 import io.github.yuroyami.kitepdf.core.withLock
 
 /**
@@ -14,7 +14,7 @@ import io.github.yuroyami.kitepdf.core.withLock
  *
  * Coverage:
  *   - Header + Name INDEX + Top DICT + String INDEX + Global/Local Subrs.
- *   - CharStrings INDEX with Type 2 charstring → [io.github.yuroyami.kitepdf.core.render.KitePath]
+ *   - CharStrings INDEX with Type 2 charstring → [io.github.yuroyami.kitecanvas.vector.KitePath]
  *     conversion (see [CharstringInterpreter]).
  *   - Charsets format 0/1/2 → glyph-name lookup.
  *   - Encodings format 0/1: for non-CIDFonts only (byte → SID → glyph name → GID).
@@ -84,7 +84,7 @@ public class CffFont private constructor(
      */
     internal val glyphTableBytes: Long get() = numGlyphs * GLYPH_BYTES
 
-    private val outlineCache = HashMap<Int, io.github.yuroyami.kitepdf.core.render.KitePath?>()
+    private val outlineCache = HashMap<Int, io.github.yuroyami.kitecanvas.vector.KitePath?>()
 
     /** Outlines mapped into glyph space, filled only for a glyph whose FontDict has a matrix. */
     private val glyphSpaceCache = HashMap<Int, KitePath>()
@@ -103,7 +103,7 @@ public class CffFont private constructor(
      * Decoded outlines are cached: a glyph drawn N times runs the Type 2
      * charstring interpreter once, not N times.
      */
-    public fun outline(glyphId: Int): io.github.yuroyami.kitepdf.core.render.KitePath? {
+    public fun outline(glyphId: Int): io.github.yuroyami.kitecanvas.vector.KitePath? {
         if (glyphId < 0 || glyphId >= charStrings.size) return null
         glyphLock.withLock { if (outlineCache.containsKey(glyphId)) return outlineCache[glyphId] }
         val cs = charStrings[glyphId]

@@ -1,35 +1,35 @@
 package io.github.yuroyami.kitepdf.svg
 
-import io.github.yuroyami.kitepdf.core.KiteDataUrl
+import io.github.yuroyami.kitecanvas.vector.KiteBlendMode
+import io.github.yuroyami.kitecanvas.vector.KiteMatrix
+import io.github.yuroyami.kitecanvas.vector.KitePath
+import io.github.yuroyami.kitecanvas.vector.strokeOutline
 import io.github.yuroyami.kitepdf.core.KiteCancellation
-import io.github.yuroyami.kitepdf.core.kiteWarn
-import io.github.yuroyami.kitepdf.core.xml.KiteXml
-import io.github.yuroyami.kitepdf.core.xml.KiteXmlNode
-
+import io.github.yuroyami.kitepdf.core.KiteDataUrl
 import io.github.yuroyami.kitepdf.core.KiteRectangle
-import io.github.yuroyami.kitepdf.core.font.TextGlyph
-import io.github.yuroyami.kitepdf.core.render.KiteBlendMode
-import io.github.yuroyami.kitepdf.core.render.sampleStops
-import io.github.yuroyami.kitepdf.core.render.KiteMatrix
-import io.github.yuroyami.kitepdf.core.render.KiteCanvas
-import io.github.yuroyami.kitepdf.core.render.KitePath
 import io.github.yuroyami.kitepdf.core.css.CssValues
 import io.github.yuroyami.kitepdf.core.font.FontSpec
 import io.github.yuroyami.kitepdf.core.font.KiteFontFamily
+import io.github.yuroyami.kitepdf.core.font.TextGlyph
+import io.github.yuroyami.kitepdf.core.kiteWarn
+import io.github.yuroyami.kitepdf.core.render.KiteCanvas
 import io.github.yuroyami.kitepdf.core.render.KiteImageData
 import io.github.yuroyami.kitepdf.core.render.KiteRaster
 import io.github.yuroyami.kitepdf.core.render.KiteRasterScope
 import io.github.yuroyami.kitepdf.core.render.RgbColor
 import io.github.yuroyami.kitepdf.core.render.SoftMask
+import io.github.yuroyami.kitepdf.core.render.pdfStrokeStyle
+import io.github.yuroyami.kitepdf.core.render.sampleStops
 import io.github.yuroyami.kitepdf.core.render.spreadOver
-import io.github.yuroyami.kitepdf.core.render.strokeOutline
 import io.github.yuroyami.kitepdf.core.text.TextEncoding
+import io.github.yuroyami.kitepdf.core.xml.KiteXml
+import io.github.yuroyami.kitepdf.core.xml.KiteXmlNode
+import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.math.sqrt
-import kotlin.math.PI
 
 /**
  * An SVG image, painted as vectors into the shared [KiteCanvas] rather than
@@ -1106,7 +1106,7 @@ public class SvgImage private constructor(
         if (strokeGradient != null || strokePattern != null) {
             val scale = sqrt(ctm.a * ctm.a + ctm.b * ctm.b + ctm.c * ctm.c + ctm.d * ctm.d)
             val outline = path.strokeOutline(
-                paint.strokeW, paint.lineCap, paint.lineJoin, paint.miterLimit, paint.dash, paint.dashOffset,
+                pdfStrokeStyle(paint.strokeW, paint.lineCap, paint.lineJoin, paint.miterLimit, paint.dash, paint.dashOffset),
                 tolerance = if (scale > 0.0) 0.25 / scale else 0.1,
             )
             if (outline.isEmpty()) return

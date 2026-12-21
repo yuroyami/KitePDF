@@ -85,6 +85,6 @@ class DamagedPartsTest {
             }.encodeToByteArray()
         val doc = PdfDocument.open(bytes)
         val canvas = io.github.yuroyami.kitepdf.core.render.KiteRasterCanvas(200, 200)
-        doc.pages[0].renderTo(canvas, io.github.yuroyami.kitepdf.core.render.KiteMatrix.IDENTITY)
+        doc.pages[0].renderTo(canvas, io.github.yuroyami.kitecanvas.vector.KiteMatrix.IDENTITY)
     }
 }

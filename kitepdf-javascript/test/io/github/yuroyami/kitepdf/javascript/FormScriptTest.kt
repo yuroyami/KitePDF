@@ -239,7 +239,7 @@ class FormScriptTest {
             }
             fun drawn(): String {
                 val canvas = io.github.yuroyami.kitepdf.core.render.RecordingCanvas()
-                doc.pages[0].renderAnnotationsTo(canvas, io.github.yuroyami.kitepdf.core.render.KiteMatrix.IDENTITY, runner.formState)
+                doc.pages[0].renderAnnotationsTo(canvas, io.github.yuroyami.kitecanvas.vector.KiteMatrix.IDENTITY, runner.formState)
                 return canvas.calls.filterIsInstance<io.github.yuroyami.kitepdf.core.render.RecordingCanvas.Call.Glyphs>().joinToString(" ") { it.text }
             }
             runner.setFieldValue("a", "1200")

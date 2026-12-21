@@ -46,7 +46,7 @@ public final class io/github/yuroyami/kitepdf/xps/XpsDocument$Companion {
 }
 
 public final class io/github/yuroyami/kitepdf/xps/XpsPage : io/github/yuroyami/kitepdf/core/KitePage {
-	public fun displayToDeviceBase ()Lio/github/yuroyami/kitepdf/core/render/KiteMatrix;
+	public fun displayToDeviceBase ()Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;
 	public fun getAnimations ()Ljava/util/List;
 	public fun getContentVersion ()I
 	public fun getDisplayHeight ()D
@@ -56,8 +56,8 @@ public final class io/github/yuroyami/kitepdf/xps/XpsPage : io/github/yuroyami/k
 	public fun isContentLoaded ()Z
 	public fun loadContent ()V
 	public fun readingOrder ()Ljava/util/List;
-	public fun renderTo (Lio/github/yuroyami/kitepdf/core/render/KiteCanvas;Lio/github/yuroyami/kitepdf/core/render/KiteMatrix;)V
-	public fun renderTo (Lio/github/yuroyami/kitepdf/core/render/KiteCanvas;Lio/github/yuroyami/kitepdf/core/render/KiteMatrix;Lio/github/yuroyami/kitepdf/core/KiteCancellation;)V
+	public fun renderTo (Lio/github/yuroyami/kitepdf/core/render/KiteCanvas;Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;)V
+	public fun renderTo (Lio/github/yuroyami/kitepdf/core/render/KiteCanvas;Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;Lio/github/yuroyami/kitepdf/core/KiteCancellation;)V
 	public fun textContent ()Lio/github/yuroyami/kitepdf/core/KiteStructuredText;
 }
 

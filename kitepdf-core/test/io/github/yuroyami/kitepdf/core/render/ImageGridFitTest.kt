@@ -1,5 +1,6 @@
 package io.github.yuroyami.kitepdf.core.render
 
+import io.github.yuroyami.kitecanvas.vector.KiteMatrix
 import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.test.Test

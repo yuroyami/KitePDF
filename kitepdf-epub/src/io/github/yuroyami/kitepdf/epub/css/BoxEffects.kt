@@ -1,6 +1,6 @@
 package io.github.yuroyami.kitepdf.epub.css
 
-import io.github.yuroyami.kitepdf.core.render.KitePath
+import io.github.yuroyami.kitecanvas.vector.KitePath
 import io.github.yuroyami.kitepdf.core.render.RgbColor
 
 /** One corner radius: points, or a fraction of the box's side for a percentage. */

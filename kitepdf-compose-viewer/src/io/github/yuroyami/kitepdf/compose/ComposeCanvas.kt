@@ -39,7 +39,7 @@ import io.github.yuroyami.kitepdf.core.font.standardFaceGlyphs
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Shader
 import androidx.compose.ui.graphics.ShaderBrush
-import io.github.yuroyami.kitepdf.core.render.KiteBlendMode
+import io.github.yuroyami.kitecanvas.vector.KiteBlendMode
 import io.github.yuroyami.kitepdf.core.render.KiteBitmapCache
 import io.github.yuroyami.kitepdf.core.render.KiteImageData
 import io.github.yuroyami.kitecanvas.pixels.AlphaKind
@@ -47,9 +47,9 @@ import io.github.yuroyami.kitecanvas.pixels.PixelBuffer
 import io.github.yuroyami.kitecanvas.pixels.compose.toImageBitmap
 import io.github.yuroyami.kitepdf.core.render.KiteImageSampling
 import io.github.yuroyami.kitepdf.core.render.KiteMaskTransfer
-import io.github.yuroyami.kitepdf.core.render.KiteMatrix
+import io.github.yuroyami.kitecanvas.vector.KiteMatrix
 import io.github.yuroyami.kitepdf.core.render.KiteCanvas
-import io.github.yuroyami.kitepdf.core.render.KitePath
+import io.github.yuroyami.kitecanvas.vector.KitePath
 import io.github.yuroyami.kitepdf.core.render.KiteRaster
 import io.github.yuroyami.kitepdf.core.render.KiteRasterScope
 import io.github.yuroyami.kitepdf.core.render.KiteRasterStep
@@ -60,7 +60,7 @@ import io.github.yuroyami.kitepdf.core.render.SoftMask
 import io.github.yuroyami.kitepdf.core.render.gridFitImage
 import io.github.yuroyami.kitepdf.core.render.imageSampling
 import io.github.yuroyami.kitepdf.core.render.sampleStops
-import io.github.yuroyami.kitepdf.core.render.strokePen
+import io.github.yuroyami.kitepdf.core.render.pdfStrokePen
 import io.github.yuroyami.kitepdf.core.render.toSampledRgbaBytes
 import io.github.yuroyami.kitepdf.core.render.drawOrderParts
 import io.github.yuroyami.kitepdf.core.render.spacedPieces
@@ -259,7 +259,7 @@ public class ComposeCanvas internal constructor(
         flushText()
         // The hairline scales with a supersampled raster, so thin strokes keep their
         // on-screen weight after the downscale, and shrinks with a magnified one (#418).
-        val pen = strokePen(ctm, lineWidth, hairlineWidthPx.toDouble() / magnification)
+        val pen = pdfStrokePen(ctm, lineWidth, hairlineWidthPx.toDouble() / magnification)
         val composePath = toComposePath(path, pen.pathMatrix, scratchPath)
         val dash = composeDashIntervals(dashArray, pen.dashScale)
             ?.let { PathEffect.dashPathEffect(it, (dashPhase * pen.dashScale).toFloat()) }

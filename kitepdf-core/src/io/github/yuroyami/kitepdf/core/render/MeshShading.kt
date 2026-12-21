@@ -14,6 +14,9 @@ import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sqrt
+import io.github.yuroyami.kitecanvas.vector.KiteMatrix
+import io.github.yuroyami.kitecanvas.vector.KitePath
+import io.github.yuroyami.kitecanvas.vector.KiteBlendMode
 
 /**
  * Parsing of the stream-based mesh shadings (ISO 32000-1 §8.7.4.5):

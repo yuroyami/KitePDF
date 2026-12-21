@@ -1,6 +1,6 @@
 package io.github.yuroyami.kitepdf.epub.css
 
-import io.github.yuroyami.kitepdf.core.render.KiteMatrix
+import io.github.yuroyami.kitecanvas.vector.KiteMatrix
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin

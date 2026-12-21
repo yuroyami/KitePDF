@@ -2,7 +2,7 @@ package io.github.yuroyami.kitepdf.skia
 
 import io.github.yuroyami.kitepdf.epub.EpubPage
 import io.github.yuroyami.kitepdf.core.render.KITE_DEFAULT_MAX_RASTER_PIXELS
-import io.github.yuroyami.kitepdf.core.render.KiteMatrix
+import io.github.yuroyami.kitecanvas.vector.KiteMatrix
 import io.github.yuroyami.kitepdf.core.render.ReaderTheme
 import io.github.yuroyami.kitepdf.core.render.RgbColor
 import org.jetbrains.skia.Color

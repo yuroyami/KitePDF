@@ -56,7 +56,7 @@ class VectorAndRasterStressTest {
         CanvasDrawScope().drawOnTestUiThread(Density(1f), LayoutDirection.Ltr, Canvas(bitmap), Size(width.toFloat(), height.toFloat())) {
             drawRect(Color.White)
             val scale = width / page.displayWidth
-            page.renderTo(ComposeCanvas(this, measurer), io.github.yuroyami.kitepdf.core.render.KiteMatrix.scaling(scale, scale).concat(page.displayToDeviceBase()))
+            page.renderTo(ComposeCanvas(this, measurer), io.github.yuroyami.kitecanvas.vector.KiteMatrix.scaling(scale, scale).concat(page.displayToDeviceBase()))
         }
         return bitmap.pixels()
     }

@@ -1,38 +1,17 @@
 package io.github.yuroyami.kitepdf.render
 
-import io.github.yuroyami.kitepdf.core.render.applyExtGState
-
-import io.github.yuroyami.kitepdf.core.render.KiteBlendMode
-import io.github.yuroyami.kitepdf.core.render.KiteColorSpace
-import io.github.yuroyami.kitepdf.core.render.ExtGState
-import io.github.yuroyami.kitepdf.core.render.GraphicsStack
-import io.github.yuroyami.kitepdf.core.render.GraphicsState
-import io.github.yuroyami.kitepdf.core.render.KiteImageData
-import io.github.yuroyami.kitepdf.core.render.KiteCanvas
-import io.github.yuroyami.kitepdf.core.render.KitePath
-import io.github.yuroyami.kitepdf.core.render.KitePattern
-import io.github.yuroyami.kitepdf.core.render.KiteShading
-import io.github.yuroyami.kitepdf.core.render.KiteMatrix
-import io.github.yuroyami.kitepdf.core.render.KiteFunction
-import io.github.yuroyami.kitepdf.core.render.KiteMaskTransfer
-import io.github.yuroyami.kitepdf.core.render.KiteTransfer
-import io.github.yuroyami.kitepdf.core.render.KiteRenderingIntent
-import io.github.yuroyami.kitepdf.core.render.RgbColor
-import io.github.yuroyami.kitepdf.core.render.SoftMask
-import io.github.yuroyami.kitepdf.core.render.TextState
-import io.github.yuroyami.kitepdf.core.render.rectangleBounds
-import io.github.yuroyami.kitepdf.core.render.strokeOutline
-import io.github.yuroyami.kitepdf.core.render.withColorRendering
-
-import io.github.yuroyami.kitepdf.core.kiteWarn
+import io.github.yuroyami.kitecanvas.vector.KiteBlendMode
+import io.github.yuroyami.kitecanvas.vector.KiteMatrix
+import io.github.yuroyami.kitecanvas.vector.KitePath
+import io.github.yuroyami.kitecanvas.vector.strokeOutline
 import io.github.yuroyami.kitepdf.PdfAnnotation.Subtype
 import io.github.yuroyami.kitepdf.PdfPage
-import io.github.yuroyami.kitepdf.missingAsNull
 import io.github.yuroyami.kitepdf.content.ContentStreamParser
 import io.github.yuroyami.kitepdf.content.Operation
 import io.github.yuroyami.kitepdf.core.font.PdfFont
 import io.github.yuroyami.kitepdf.core.font.PdfVerticalMetrics
 import io.github.yuroyami.kitepdf.core.font.TextGlyph
+import io.github.yuroyami.kitepdf.core.kiteWarn
 import io.github.yuroyami.kitepdf.core.parser.IndirectResolver
 import io.github.yuroyami.kitepdf.core.parser.PdfArray
 import io.github.yuroyami.kitepdf.core.parser.PdfDictionary
@@ -43,6 +22,26 @@ import io.github.yuroyami.kitepdf.core.parser.PdfReal
 import io.github.yuroyami.kitepdf.core.parser.PdfReference
 import io.github.yuroyami.kitepdf.core.parser.PdfStream
 import io.github.yuroyami.kitepdf.core.parser.PdfString
+import io.github.yuroyami.kitepdf.core.render.ExtGState
+import io.github.yuroyami.kitepdf.core.render.GraphicsStack
+import io.github.yuroyami.kitepdf.core.render.GraphicsState
+import io.github.yuroyami.kitepdf.core.render.KiteCanvas
+import io.github.yuroyami.kitepdf.core.render.KiteColorSpace
+import io.github.yuroyami.kitepdf.core.render.KiteFunction
+import io.github.yuroyami.kitepdf.core.render.KiteImageData
+import io.github.yuroyami.kitepdf.core.render.KiteMaskTransfer
+import io.github.yuroyami.kitepdf.core.render.KitePattern
+import io.github.yuroyami.kitepdf.core.render.KiteRenderingIntent
+import io.github.yuroyami.kitepdf.core.render.KiteShading
+import io.github.yuroyami.kitepdf.core.render.KiteTransfer
+import io.github.yuroyami.kitepdf.core.render.RgbColor
+import io.github.yuroyami.kitepdf.core.render.SoftMask
+import io.github.yuroyami.kitepdf.core.render.TextState
+import io.github.yuroyami.kitepdf.core.render.applyExtGState
+import io.github.yuroyami.kitepdf.core.render.pdfStrokeStyle
+import io.github.yuroyami.kitepdf.core.render.rectangleBounds
+import io.github.yuroyami.kitepdf.core.render.withColorRendering
+import io.github.yuroyami.kitepdf.missingAsNull
 
 /**
  * The content-stream interpreter. It translates parsed [Operation]s into
@@ -1824,7 +1823,7 @@ public class PageRenderer(
         // Curves flatten to a quarter of a device pixel. The Frobenius norm bounds the largest scale of the CTM.
         val scale = kotlin.math.sqrt(ctm.a * ctm.a + ctm.b * ctm.b + ctm.c * ctm.c + ctm.d * ctm.d)
         val outline = path.strokeOutline(
-            width, s.lineCap, s.lineJoin, s.miterLimit, dashOf(s), dashPhaseOf(s), tolerance = 0.25 / scale,
+            pdfStrokeStyle(width, s.lineCap, s.lineJoin, s.miterLimit, dashOf(s), dashPhaseOf(s)), tolerance = 0.25 / scale,
         )
         if (outline.isEmpty()) return
         when (pat) {

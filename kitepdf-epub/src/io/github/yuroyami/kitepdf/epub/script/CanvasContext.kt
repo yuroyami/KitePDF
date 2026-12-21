@@ -1,10 +1,11 @@
 package io.github.yuroyami.kitepdf.epub.script
 
-import io.github.yuroyami.kitepdf.core.render.KiteMatrix
-import io.github.yuroyami.kitepdf.core.render.KitePath
+import io.github.yuroyami.kitecanvas.vector.KiteMatrix
+import io.github.yuroyami.kitecanvas.vector.KitePath
+import io.github.yuroyami.kitecanvas.vector.strokeOutline
 import io.github.yuroyami.kitepdf.core.KiteRectangle
+import io.github.yuroyami.kitepdf.core.render.pdfStrokeStyle
 import io.github.yuroyami.kitepdf.core.render.rectangleBounds
-import io.github.yuroyami.kitepdf.core.render.strokeOutline
 import io.github.yuroyami.kitepdf.core.xml.KiteXmlNode
 import io.github.yuroyami.kitepdf.epub.script.CanvasBitmap.Companion.element
 import io.github.yuroyami.kitepdf.epub.script.CanvasBitmap.Companion.matrix
@@ -242,7 +243,7 @@ internal class CanvasContext(val canvas: KiteXmlNode.Element, private val host: 
         }
         if (paint is CanvasPaint.Gradient && paint.gradient.kind == "conic") {
             val outline = KitePath(target.segments).let { t ->
-                val u = transformPath(t, inverse).strokeOutline(state.lineWidth, capOf(), joinOf(), state.miterLimit, state.dash.takeIf { it.isNotEmpty() }, state.dashOffset)
+                val u = transformPath(t, inverse).strokeOutline(pdfStrokeStyle(state.lineWidth, capOf(), joinOf(), state.miterLimit, state.dash.takeIf { it.isNotEmpty() }, state.dashOffset))
                 transformPath(u, m)
             }
             emit(conic(paint.gradient, outline, false), bounds)

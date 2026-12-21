@@ -11,6 +11,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `kitepdf-core` depends on ImageKodec 0.5.0, up from 0.4.0. `kitepdf-net` depends on Ktor 3.6.3, up from
   3.6.2. `kitepdf-epub` depends on kotlinx.coroutines 1.12.0-rc01, up from 1.11.0.
+- `kitepdf-core` uses the vector layer of KiteCanvas (`kitecanvas-vector` 0.3.0) for its geometry and its pure
+  Kotlin rasterizer. KiteCanvas is the shared drawing library of the Kite libraries, and `kitepdf-core` exports
+  it, because the public `KiteCanvas` interface takes its types.
+  - `KiteMatrix`, `KitePath`, `KiteBlendMode` and `KiteStrokePen` moved to `io.github.yuroyami.kitecanvas.vector`.
+    A deprecated type alias in `io.github.yuroyami.kitepdf.core.render` keeps each old name for this release
+    cycle. Kotlin does not reach a nested class through a type alias, so `KitePath.Builder` and
+    `KitePath.Segment` need the import of the new package.
+  - `KiteBlendMode.parse` stays in `io.github.yuroyami.kitepdf.core.render` as an extension of the companion.
+    A file outside that package imports it.
+  - `strokePen` is now `pdfStrokePen`. `strokeOutline` with integer cap and join codes is deprecated: use the
+    `strokeOutline` of KiteCanvas with `pdfStrokeStyle`.
+  - `KiteRasterCanvas` keeps its constructor and its methods, and draws through the `RasterSurface` of
+    KiteCanvas. The math is now in `Double`, so an anti-aliased edge can differ by one level.
+  - A type alias keeps source compatibility only. The ABI of `kitepdf-core` changes, so a library built against
+    an earlier KitePDF must be built again.
 
 ## [0.15.1]
 

@@ -2,7 +2,7 @@ package io.github.yuroyami.kitepdf.nativerenderer
 
 import io.github.yuroyami.kitepdf.core.font.FontSpec
 import io.github.yuroyami.kitepdf.core.font.KiteFontFamily
-import io.github.yuroyami.kitepdf.core.render.KitePath
+import io.github.yuroyami.kitecanvas.vector.KitePath
 import org.junit.Assume.assumeTrue
 import java.awt.Font
 import java.awt.GraphicsEnvironment

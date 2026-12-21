@@ -3,7 +3,7 @@ package io.github.yuroyami.kitepdf.core.font
 import io.github.yuroyami.kitepdf.core.KiteLock
 import io.github.yuroyami.kitepdf.core.PdfFormatException
 import io.github.yuroyami.kitepdf.core.kiteWarn
-import io.github.yuroyami.kitepdf.core.render.KitePath
+import io.github.yuroyami.kitecanvas.vector.KitePath
 import io.github.yuroyami.kitepdf.core.withLock
 import kotlin.math.absoluteValue
 

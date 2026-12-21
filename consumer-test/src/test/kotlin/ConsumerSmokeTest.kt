@@ -1,6 +1,6 @@
 import io.github.yuroyami.kitepdf.PdfDocument
 import io.github.yuroyami.kitepdf.core.render.KiteImageData
-import io.github.yuroyami.kitepdf.core.render.KiteMatrix
+import io.github.yuroyami.kitecanvas.vector.KiteMatrix
 import io.github.yuroyami.kitepdf.document.KiteDoc
 import io.github.yuroyami.kitepdf.nativerenderer.AwtCanvas
 import io.github.yuroyami.kitepdf.nativerenderer.AwtPdfRasterizer

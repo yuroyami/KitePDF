@@ -1,7 +1,7 @@
 package io.github.yuroyami.kitepdf
 
 import io.github.yuroyami.kitepdf.core.KiteRectangle
-import io.github.yuroyami.kitepdf.core.render.KiteMatrix
+import io.github.yuroyami.kitecanvas.vector.KiteMatrix
 import io.github.yuroyami.kitepdf.core.render.KiteRasterCanvas
 import io.github.yuroyami.kitepdf.core.render.RecordingCanvas
 import kotlin.test.Test
@@ -90,7 +90,7 @@ class MeshResolutionTest {
     fun the_raster_canvas_tells_its_bounds_and_its_clip() {
         val canvas = KiteRasterCanvas(300, 200)
         assertEquals(KiteRectangle(0.0, 0.0, 300.0, 200.0), canvas.clipDeviceBounds())
-        val square = io.github.yuroyami.kitepdf.core.render.KitePath.Builder().apply {
+        val square = io.github.yuroyami.kitecanvas.vector.KitePath.Builder().apply {
             moveTo(10.0, 20.0); lineTo(110.0, 20.0); lineTo(110.0, 70.0); lineTo(10.0, 70.0); close()
         }.build()
         canvas.pushClip(square, KiteMatrix.IDENTITY, evenOdd = false)

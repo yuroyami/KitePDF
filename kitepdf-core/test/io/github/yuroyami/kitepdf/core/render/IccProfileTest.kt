@@ -8,6 +8,7 @@ import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
+import io.github.yuroyami.kitecanvas.vector.KiteMatrix
 
 /** Reading matrix/TRC and lookup-table ICC profiles and colour-managing through them. */
 class IccProfileTest {

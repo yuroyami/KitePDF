@@ -1,5 +1,6 @@
 package io.github.yuroyami.kitepdf.core.render
 
+import io.github.yuroyami.kitecanvas.vector.KiteMatrix
 import kotlin.test.Test
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue

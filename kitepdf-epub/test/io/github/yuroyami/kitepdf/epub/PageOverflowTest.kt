@@ -1,7 +1,8 @@
 package io.github.yuroyami.kitepdf.epub
 
-import io.github.yuroyami.kitepdf.core.render.KiteMatrix
+import io.github.yuroyami.kitecanvas.vector.KiteMatrix
 import io.github.yuroyami.kitepdf.core.render.RecordingCanvas
+import io.github.yuroyami.kitepdf.core.render.rectangleBounds
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -33,8 +34,8 @@ class PageOverflowTest {
                     val end = call.textToDevice.e + call.glyphs.sumOf { it.advanceWidth * call.fontSize / 1000.0 }
                     right = maxOf(right, end)
                 }
-                is RecordingCanvas.Call.Fill -> call.path.bounds(call.ctm)?.let { right = maxOf(right, it.right) }
-                is RecordingCanvas.Call.Stroke -> call.path.bounds(call.ctm)?.let { right = maxOf(right, it.right + call.lineWidth / 2) }
+                is RecordingCanvas.Call.Fill -> call.path.rectangleBounds(call.ctm)?.let { right = maxOf(right, it.right) }
+                is RecordingCanvas.Call.Stroke -> call.path.rectangleBounds(call.ctm)?.let { right = maxOf(right, it.right + call.lineWidth / 2) }
                 else -> {}
             }
             for (block in page.textContent().blocks) for (line in block.lines) right = maxOf(right, line.bounds.right)

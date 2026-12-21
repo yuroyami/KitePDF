@@ -3,10 +3,10 @@ package io.github.yuroyami.kitepdf
 import io.github.yuroyami.kitepdf.core.KiteCancellation
 import io.github.yuroyami.kitepdf.core.KiteWarning
 import io.github.yuroyami.kitepdf.core.KiteWarningListener
-import io.github.yuroyami.kitepdf.core.render.KiteBlendMode
+import io.github.yuroyami.kitecanvas.vector.KiteBlendMode
 import io.github.yuroyami.kitepdf.core.render.KiteCanvas
 import io.github.yuroyami.kitepdf.core.render.KiteImageData
-import io.github.yuroyami.kitepdf.core.render.KiteMatrix
+import io.github.yuroyami.kitecanvas.vector.KiteMatrix
 import io.github.yuroyami.kitepdf.core.render.RecordingCanvas
 import java.awt.image.BufferedImage
 import java.io.ByteArrayOutputStream

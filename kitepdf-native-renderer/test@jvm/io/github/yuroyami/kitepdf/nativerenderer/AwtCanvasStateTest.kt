@@ -3,9 +3,9 @@ package io.github.yuroyami.kitepdf.nativerenderer
 import io.github.yuroyami.kitecanvas.pixels.asBufferedImage
 import io.github.yuroyami.kitecanvas.pixels.toBufferedImage
 import io.github.yuroyami.kitepdf.core.KiteRectangle
-import io.github.yuroyami.kitepdf.core.render.KiteBlendMode
-import io.github.yuroyami.kitepdf.core.render.KiteMatrix
-import io.github.yuroyami.kitepdf.core.render.KitePath
+import io.github.yuroyami.kitecanvas.vector.KiteBlendMode
+import io.github.yuroyami.kitecanvas.vector.KiteMatrix
+import io.github.yuroyami.kitecanvas.vector.KitePath
 import java.awt.image.BufferedImage
 import kotlin.test.Test
 import kotlin.test.assertContentEquals

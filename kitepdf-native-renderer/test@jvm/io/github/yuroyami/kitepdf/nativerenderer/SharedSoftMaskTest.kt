@@ -2,7 +2,7 @@ package io.github.yuroyami.kitepdf.nativerenderer
 
 import io.github.yuroyami.kitepdf.KitePDF
 import io.github.yuroyami.kitepdf.core.render.KiteCanvas
-import io.github.yuroyami.kitepdf.core.render.KiteMatrix
+import io.github.yuroyami.kitecanvas.vector.KiteMatrix
 import io.github.yuroyami.kitepdf.core.render.KiteRasterCanvas
 import java.awt.Color
 import java.awt.image.BufferedImage

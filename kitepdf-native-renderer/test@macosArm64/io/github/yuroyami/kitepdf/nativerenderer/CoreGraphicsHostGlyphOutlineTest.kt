@@ -16,7 +16,7 @@ class CoreGraphicsHostGlyphOutlineTest {
 
     @Test
     fun a_letter_outlines_at_a_thousand_units_to_the_em_with_y_up() {
-        var outline: io.github.yuroyami.kitepdf.core.render.KitePath? = null
+        var outline: io.github.yuroyami.kitecanvas.vector.KitePath? = null
         cgDraw(10, 10) { outline = it.hostGlyphOutline("H", FontSpec.SansSerif) }
         val box = assertNotNull(outline?.rectangleBounds(), "Helvetica outlines H")
         // Helvetica's H stands on the baseline and is about 718 units tall and 722 wide with its sides.
@@ -26,8 +26,8 @@ class CoreGraphicsHostGlyphOutlineTest {
 
     @Test
     fun each_letter_follows_the_advance_of_the_one_before() {
-        var one: io.github.yuroyami.kitepdf.core.render.KitePath? = null
-        var two: io.github.yuroyami.kitepdf.core.render.KitePath? = null
+        var one: io.github.yuroyami.kitecanvas.vector.KitePath? = null
+        var two: io.github.yuroyami.kitecanvas.vector.KitePath? = null
         cgDraw(10, 10) {
             one = it.hostGlyphOutline("H", FontSpec.SansSerif)
             two = it.hostGlyphOutline("HH", FontSpec.SansSerif)
@@ -40,8 +40,8 @@ class CoreGraphicsHostGlyphOutlineTest {
 
     @Test
     fun text_the_face_cannot_draw_has_no_outline() {
-        var empty: io.github.yuroyami.kitepdf.core.render.KitePath? = io.github.yuroyami.kitepdf.core.render.KitePath.Builder().build()
-        var arabic: io.github.yuroyami.kitepdf.core.render.KitePath? = io.github.yuroyami.kitepdf.core.render.KitePath.Builder().build()
+        var empty: io.github.yuroyami.kitecanvas.vector.KitePath? = io.github.yuroyami.kitecanvas.vector.KitePath.Builder().build()
+        var arabic: io.github.yuroyami.kitecanvas.vector.KitePath? = io.github.yuroyami.kitecanvas.vector.KitePath.Builder().build()
         cgDraw(10, 10) {
             empty = it.hostGlyphOutline("", FontSpec.SansSerif)
             // Helvetica has no Arabic letters, and the outline comes from that one face.

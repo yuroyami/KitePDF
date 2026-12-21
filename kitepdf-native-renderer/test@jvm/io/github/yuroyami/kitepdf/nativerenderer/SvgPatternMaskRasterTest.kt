@@ -1,6 +1,6 @@
 package io.github.yuroyami.kitepdf.nativerenderer
 
-import io.github.yuroyami.kitepdf.core.render.KiteMatrix
+import io.github.yuroyami.kitecanvas.vector.KiteMatrix
 import io.github.yuroyami.kitepdf.svg.SvgImage
 import java.awt.Color
 import java.awt.image.BufferedImage

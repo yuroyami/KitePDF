@@ -5,7 +5,7 @@ import io.github.yuroyami.kitepdf.difftest.MuPdfOracle
 
 import io.github.yuroyami.kitepdf.KitePDF
 import io.github.yuroyami.kitepdf.core.font.TrueTypeFont
-import io.github.yuroyami.kitepdf.core.render.KiteMatrix
+import io.github.yuroyami.kitecanvas.vector.KiteMatrix
 import io.github.yuroyami.kitepdf.core.render.RecordingCanvas
 import io.github.yuroyami.kitepdf.nativerenderer.AwtPdfRasterizer
 import java.io.ByteArrayOutputStream

@@ -1,6 +1,6 @@
 package io.github.yuroyami.kitepdf.svg
 
-import io.github.yuroyami.kitepdf.core.render.KitePath
+import io.github.yuroyami.kitecanvas.vector.KitePath
 
 /**
  * The union of clip regions, each under its own fill rule, as one path under the nonzero rule

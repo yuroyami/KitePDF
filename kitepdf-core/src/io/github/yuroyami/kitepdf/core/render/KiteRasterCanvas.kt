@@ -1,15 +1,24 @@
 package io.github.yuroyami.kitepdf.core.render
 
+import io.github.yuroyami.kitecanvas.pixels.AlphaKind
+import io.github.yuroyami.kitecanvas.pixels.PixelBuffer
+import io.github.yuroyami.kitecanvas.vector.AlphaMask
+import io.github.yuroyami.kitecanvas.vector.Bounds
+import io.github.yuroyami.kitecanvas.vector.ColorTable
+import io.github.yuroyami.kitecanvas.vector.KiteBlendMode
+import io.github.yuroyami.kitecanvas.vector.KiteMatrix
+import io.github.yuroyami.kitecanvas.vector.KitePath
+import io.github.yuroyami.kitecanvas.vector.Paint
+import io.github.yuroyami.kitecanvas.vector.RasterSurface
+import io.github.yuroyami.kitecanvas.vector.Spread
+import io.github.yuroyami.kitecanvas.vector.StrokeStyle
 import io.github.yuroyami.kitepdf.core.KiteRectangle
 import io.github.yuroyami.kitepdf.core.font.FontSpec
 import io.github.yuroyami.kitepdf.core.font.TextGlyph
-import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
-import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
-import kotlin.math.sqrt
 
 /**
  * A [KiteCanvas] that paints into [width] by [height] pixels in plain Kotlin, the same on every
@@ -20,6 +29,8 @@ import kotlin.math.sqrt
  * blend mode, and runs raster steps, so SVG filters work. A text run with outlines paints them.
  * A run without outlines paints the outlines that [hostOutlines] gives, and nothing when it
  * gives none, since this canvas has no fonts of its own.
+ *
+ * The pixels come from the [RasterSurface] of KiteCanvas.
  *
  * A side over 65,536 pixels, or more than [KITE_DEFAULT_MAX_RASTER_PIXELS] pixels in all, throws
  * an [IllegalArgumentException].
@@ -46,82 +57,39 @@ public class KiteRasterCanvas(
         }
     }
 
-    /**
-     * Pixels being drawn, premultiplied ARGB, with the clip depth they started at. A layer covers
-     * its own device box, [w] by [h] pixels from ([left], [top]), not the whole canvas, so a small
-     * group costs its own area (#842).
-     */
-    private class Layer(val pixels: IntArray, val clipBase: Int, val left: Int, val top: Int, val w: Int, val h: Int) {
-        /**
-         * The pixels a knockout group started from, or null for a layer whose paints composite
-         * over each other: each paint of a knockout group replaces, inside its shape, what the
-         * earlier paints left over these (ISO 32000-1, 11.4.6; #759).
-         */
-        var knockoutBase: IntArray? = null
-        val right: Int get() = left + w
-        val bottom: Int get() = top + h
-        fun index(x: Int, y: Int): Int = (y - top) * w + (x - left)
-        fun at(x: Int, y: Int): Int = if (x < left || x >= right || y < top || y >= bottom) 0 else pixels[index(x, y)]
-    }
 
-    /**
-     * One clip: the coverage of each pixel, combined with the clips under it in the same layer,
-     * kept over the box of the clip path only, [stride] pixels wide from ([originLeft], [originTop]).
-     * [left], [top], [right] and [bottom] bound the pixels it lets through.
-     */
-    private class Clip(
-        val mask: FloatArray, val originLeft: Int, val originTop: Int, val stride: Int,
-        val left: Int, val top: Int, val right: Int, val bottom: Int,
-    ) {
-        fun at(x: Int, y: Int): Float =
-            if (x < left || x >= right || y < top || y >= bottom) 0f else mask[(y - originTop) * stride + (x - originLeft)]
-    }
-
-    /** Mask values over a box, as [Clip] keeps them. */
-    private class Mask(val values: FloatArray, val left: Int, val top: Int, val w: Int, val h: Int) {
-        fun at(x: Int, y: Int): Float =
-            if (x < left || x >= left + w || y < top || y >= top + h) 0f else values[(y - top) * w + (x - left)]
-    }
-
-    private val layers = ArrayList<Layer>().apply { add(Layer(IntArray(width * height), 0, 0, 0, width, height)) }
-    private val clips = ArrayList<Clip?>()
-    private val scan = RasterScan(width, height)
+    private val surface = RasterSurface(width, height, KITE_DEFAULT_MAX_RASTER_PIXELS)
     private val images = KiteBitmapCache<IntArray>()
 
-    private val target: Layer get() = layers.last()
+    /**
+     * One object for each clip that the surface holds, so a rendered soft mask can tell whether it
+     * still applies under the same clips. [bases] holds, for each open group or capture, the count
+     * of clips under it: the surface drops the clips of a layer when the layer closes.
+     */
+    private val clips = ArrayList<Any>()
+    private val bases = ArrayList<Int>()
+    private val clipBase: Int get() = bases.lastOrNull() ?: 0
 
-    /** The clip that drawing into the current layer goes through, or null for none. */
-    private val clip: Clip? get() = if (clips.size > target.clipBase) clips.last() else null
+    /** The groups being drawn, as the depth of [bases] at which each one opened. */
+    private val groups = ArrayList<Int>()
 
     override fun clipDeviceBounds(): KiteRectangle {
-        val layer = target
-        var left = layer.left
-        var top = layer.top
-        var right = layer.left + layer.w
-        var bottom = layer.top + layer.h
-        clip?.let { c ->
-            left = maxOf(left, c.left); top = maxOf(top, c.top)
-            right = minOf(right, c.right); bottom = minOf(bottom, c.bottom)
-        }
-        return KiteRectangle(left.toDouble(), top.toDouble(), maxOf(left, right).toDouble(), maxOf(top, bottom).toDouble())
+        val b = surface.paintBounds()
+        return KiteRectangle(b.minX, b.minY, b.maxX, b.maxY)
     }
 
     /** The pixels as straight ARGB. */
-    public fun toRaster(): KiteRaster {
-        val src = layers.first().pixels
-        return KiteRaster(width, height, IntArray(src.size) { RasterBlend.unpremultiply(src[it]) })
-    }
+    public fun toRaster(): KiteRaster = KiteRaster(width, height, surface.toPixelBuffer().ints.copyOf())
 
     /**
      * The pixels as ARGB with each colour channel premultiplied by the alpha, as they are kept.
      * A browser canvas keeps the same 8-bit values, so its `getImageData` reads from these.
      */
-    public fun toPremultipliedRaster(): KiteRaster = KiteRaster(width, height, layers.first().pixels.copyOf())
+    public fun toPremultipliedRaster(): KiteRaster = KiteRaster(width, height, surface.snapshot().ints)
 
     /** Fills every pixel with [color], as a page background. */
     public fun clear(color: RgbColor? = null, alpha: Double = 1.0) {
-        val p = color?.let { RasterBlend.pack((it.r * alpha).toFloat(), (it.g * alpha).toFloat(), (it.b * alpha).toFloat(), alpha.toFloat()) } ?: 0
-        layers.first().pixels.fill(p)
+        if (color == null) surface.clear() else surface.clear(color.r, color.g, color.b, alpha)
     }
 
     override fun beginPage(widthPt: Double, heightPt: Double, deviceCtm: KiteMatrix) {}
@@ -130,45 +98,47 @@ public class KiteRasterCanvas(
     override fun hostGlyphOutline(text: String, fontSpec: FontSpec): KitePath? = hostOutlines?.invoke(text, fontSpec)
 
     override fun fillPath(path: KitePath, ctm: KiteMatrix, color: RgbColor, evenOdd: Boolean, alpha: Double, blendMode: KiteBlendMode) {
-        scan.add(path, ctm)
-        paint(evenOdd, solid(color, alpha), blendMode)
+        surface.fill(path, ctm, solid(color, alpha), evenOdd, blendMode)
     }
 
     override fun strokePath(
         path: KitePath, ctm: KiteMatrix, color: RgbColor, lineWidth: Double, alpha: Double, blendMode: KiteBlendMode,
         dashArray: List<Double>?, dashPhase: Double, lineCap: Int, lineJoin: Int, miterLimit: Double,
     ) {
-        addStroke(path, ctm, lineWidth, dashArray, dashPhase, lineCap, lineJoin, miterLimit)
-        paint(false, solid(color, alpha), blendMode)
-    }
-
-    /** Adds the outline of the stroke of [path] to the scan, in device pixels. */
-    private fun addStroke(
-        path: KitePath, ctm: KiteMatrix, lineWidth: Double, dashArray: List<Double>?, dashPhase: Double,
-        lineCap: Int, lineJoin: Int, miterLimit: Double,
-    ) {
-        val pen = strokePen(ctm, lineWidth)
-        val dashes = dashArray?.map { it * pen.dashScale }
-        val strokeMatrix = pen.strokeMatrix
-        if (strokeMatrix == null) {
-            val device = transform(path, pen.pathMatrix)
-            scan.add(device.strokeOutline(pen.width, lineCap, lineJoin, miterLimit, dashes, dashPhase * pen.dashScale, tolerance = 0.05), KiteMatrix.IDENTITY)
-        } else {
-            // The largest stretch, not the area scale, so a curve stays within 0.05 pixels along every axis.
-            val scale = strokeMatrix.largestStretch()
-            val outline = path.strokeOutline(pen.width, lineCap, lineJoin, miterLimit, dashes, dashPhase * pen.dashScale, tolerance = 0.05 / max(scale, 1e-9))
-            scan.add(outline, strokeMatrix)
-        }
+        // A width of 0 is one device pixel, and any other pen is at least a fifth of one (pdfStrokePen).
+        val base = pdfStrokeStyle(lineWidth, lineCap, lineJoin, miterLimit, dashArray, dashPhase)
+        val style = StrokeStyle(
+            base.width, base.cap, base.join, base.miterLimit, base.dashes, base.dashPhase,
+            zeroWidthPx = 1.0, minWidthPx = THIN_LINE_FLOOR,
+        )
+        surface.stroke(path, ctm, solid(color, alpha), style, blendMode)
     }
 
     override fun fillShading(shading: KiteShading, ctm: KiteMatrix, clipPath: KitePath?, alpha: Double, blendMode: KiteBlendMode) {
         if (paintComplexShading(shading, ctm, clipPath, alpha, blendMode)) return
-        val source = gradient(shading, ctm, alpha) ?: return
+        if (ctm.invert() == null) return
+        val stops = shading.sampleStops(GRADIENT_STEPS) ?: return
+        val a = alpha.coerceIn(0.0, 1.0)
+        val table = ColorTable(stops.colors.map { Paint.Solid(it.r, it.g, it.b, a) })
+        fun spread(extend: Boolean) = if (extend) Spread.Pad else Spread.None
+        // The gradient lives in the space of the fill transform, so the paint carries what the path does not.
+        val paintTransform = if (clipPath != null) KiteMatrix.IDENTITY else ctm
+        val paint = when (shading) {
+            is KiteShading.Axial -> shading.coords.let { c ->
+                Paint.LinearGradient(c[0], c[1], c[2], c[3], table, spread(shading.extendStart), spread(shading.extendEnd), paintTransform)
+            }
+            is KiteShading.Radial -> shading.coords.let { c ->
+                Paint.RadialGradient(
+                    c[0], c[1], c[2], c[3], c[4], c[5], table, spread(shading.extendStart), spread(shading.extendEnd), paintTransform,
+                )
+            }
+            else -> return
+        }
         val box = shading.bbox
         if (box != null) pushClip(KitePath.Builder().apply { rectangle(box.left, box.bottom, box.right - box.left, box.top - box.bottom) }.build(), ctm, false)
         try {
-            if (clipPath != null) scan.add(clipPath, ctm) else scan.add(everything(), KiteMatrix.IDENTITY)
-            paint(false, source, blendMode)
+            if (clipPath != null) surface.fill(clipPath, ctm, paint, false, blendMode)
+            else surface.fill(everything(), KiteMatrix.IDENTITY, paint, false, blendMode)
         } finally {
             if (box != null) popClip()
         }
@@ -180,7 +150,8 @@ public class KiteRasterCanvas(
     ) {
         val unitScale = if (hasOutlines) fontSize / unitsPerEm else fontSize / 1000.0
         var pen = 0.0
-        var any = false
+        // One path for the run, so two glyphs that overlap composite once.
+        val run = ArrayList<KitePath.Segment>()
         for (glyph in glyphs) {
             val outline = if (hasOutlines) glyph.outline else if (glyph.text.isBlank()) null else hostGlyphOutline(glyph.text, fontSpec)
             if (outline != null && !outline.isEmpty()) {
@@ -190,162 +161,58 @@ public class KiteRasterCanvas(
                 val m = textToDevice
                     .concat(KiteMatrix.translation(pen + dx, dy))
                     .concat(KiteMatrix(unitScale, 0.0, 0.0, unitScale, 0.0, 0.0))
-                scan.add(outline, m)
-                any = true
+                transform(outline, m, run)
             }
             pen += glyph.advanceWidth * fontSize / 1000.0 + glyph.advanceAdjust
         }
-        if (any) paint(false, solid(color, alpha), blendMode)
+        if (run.isNotEmpty()) surface.fill(KitePath(run), KiteMatrix.IDENTITY, solid(color, alpha), false, blendMode)
     }
 
     override fun pushClip(path: KitePath, ctm: KiteMatrix, evenOdd: Boolean) {
-        val under = clip
-        // The mask covers the clip path's device box, cut to the clip under it, not the canvas (#842).
-        val box = intersect(deviceBox(path, ctm), under?.let { intArrayOf(it.left, it.top, it.right, it.bottom) } ?: intArrayOf(0, 0, width, height))
-        val stride = box[2] - box[0]
-        val mask = FloatArray(stride * (box[3] - box[1]))
-        var left = width; var top = height; var right = 0; var bottom = 0
-        scan.add(path, ctm)
-        scan.fill(evenOdd, box[0], box[1], box[2], box[3]) { y, from, to, coverage ->
-            for (x in from..to) {
-                val c = coverage[x] * (under?.at(x, y) ?: 1f)
-                if (c <= 0f) continue
-                mask[(y - box[1]) * stride + (x - box[0])] = c
-                left = min(left, x); right = max(right, x + 1); top = min(top, y); bottom = max(bottom, y + 1)
-            }
-        }
-        clips.add(if (left < right) Clip(mask, box[0], box[1], stride, left, top, right, bottom) else Clip(FloatArray(0), 0, 0, 0, 0, 0, 0, 0))
-    }
-
-    /** The device pixels that the control points of [path] under [ctm] cover, as left, top, right and bottom, inside the canvas. */
-    private fun deviceBox(path: KitePath, ctm: KiteMatrix): IntArray {
-        var l = Double.POSITIVE_INFINITY; var t = Double.POSITIVE_INFINITY; var r = Double.NEGATIVE_INFINITY; var b = Double.NEGATIVE_INFINITY
-        fun add(x: Double, y: Double) {
-            val dx = ctm.transformX(x, y); val dy = ctm.transformY(x, y)
-            if (dx < l) l = dx; if (dx > r) r = dx; if (dy < t) t = dy; if (dy > b) b = dy
-        }
-        for (seg in path.segments) when (seg) {
-            is KitePath.Segment.MoveTo -> add(seg.x, seg.y)
-            is KitePath.Segment.LineTo -> add(seg.x, seg.y)
-            is KitePath.Segment.CurveTo -> { add(seg.x1, seg.y1); add(seg.x2, seg.y2); add(seg.x3, seg.y3) }
-            is KitePath.Segment.QuadTo -> { add(seg.x1, seg.y1); add(seg.x2, seg.y2) }
-            KitePath.Segment.Close -> {}
-        }
-        return boxOf(l, t, r, b)
-    }
-
-    /** [l], [t], [r] and [b] rounded out to whole pixels inside the canvas; empty when not finite. */
-    private fun boxOf(l: Double, t: Double, r: Double, b: Double): IntArray {
-        if (!(l.isFinite() && t.isFinite() && r.isFinite() && b.isFinite()) || r < l || b < t) return intArrayOf(0, 0, 0, 0)
-        return intArrayOf(
-            floor(l).coerceIn(0.0, width.toDouble()).toInt(), floor(t).coerceIn(0.0, height.toDouble()).toInt(),
-            ceil(r).coerceIn(0.0, width.toDouble()).toInt(), ceil(b).coerceIn(0.0, height.toDouble()).toInt(),
-        )
-    }
-
-    /** The intersection of two boxes of left, top, right and bottom, empty as 0, 0, 0, 0. */
-    private fun intersect(a: IntArray, b: IntArray): IntArray {
-        val l = max(a[0], b[0]); val t = max(a[1], b[1]); val r = min(a[2], b[2]); val bt = min(a[3], b[3])
-        return if (l >= r || t >= bt) intArrayOf(0, 0, 0, 0) else intArrayOf(l, t, r, bt)
-    }
-
-    /** Where paints into the current layer can land: the layer's box, cut to its clip. */
-    private fun paintBox(): IntArray {
-        val layer = target
-        val c = clip
-        val box = intArrayOf(layer.left, layer.top, layer.right, layer.bottom)
-        return if (c == null) box else intersect(box, intArrayOf(c.left, c.top, c.right, c.bottom))
-    }
-
-    /** A new transparent layer over [box], with the clip depth now. */
-    private fun layerOver(box: IntArray, fill: Int = 0): Layer {
-        val w = box[2] - box[0]; val h = box[3] - box[1]
-        return Layer(IntArray(w * h).also { if (fill != 0) it.fill(fill) }, clips.size, box[0], box[1], w, h)
+        surface.pushClip(path, ctm, evenOdd)
+        clips.add(Any())
     }
 
     override fun popClip() {
-        if (clips.size > target.clipBase) clips.removeAt(clips.size - 1)
+        surface.popClip()
+        if (clips.size > clipBase) clips.removeAt(clips.size - 1)
     }
 
     override fun drawImage(image: KiteImageData, ctm: KiteMatrix, alpha: Double): Unit = drawImage(image, ctm, alpha, KiteBlendMode.Normal)
 
     override fun drawImage(image: KiteImageData, ctm: KiteMatrix, alpha: Double, blendMode: KiteBlendMode) {
-        val inverse = ctm.invert() ?: return
+        if (ctm.invert() == null) return
         val sampling = imageSampling(image.width, image.height, ctm, image.interpolate)
         val pixels = images.getOrPut(image, sampling, { it.size.toLong() * 4 }) {
             image.toSampledRgbaBytes(sampling)?.let { bytes ->
                 IntArray(bytes.size / 4) { i ->
-                    RasterBlend.premultiply(
+                    premultiply(
                         (bytes[i * 4 + 3].toInt() and 255 shl 24) or (bytes[i * 4].toInt() and 255 shl 16) or
                             (bytes[i * 4 + 1].toInt() and 255 shl 8) or (bytes[i * 4 + 2].toInt() and 255),
                     )
                 }
             }
-        }
-        pixels ?: return
-        val w = sampling.rasterWidth(image.width)
-        val h = sampling.rasterHeight(image.height)
-        scan.add(KitePath.Builder().apply { rectangle(0.0, 0.0, 1.0, 1.0) }.build(), ctm)
-        paint(false, ImageSource(pixels, w, h, inverse, sampling.smooth, alpha.toFloat()), blendMode)
+        } ?: return
+        val buffer = PixelBuffer.ofInts(pixels, sampling.rasterWidth(image.width), sampling.rasterHeight(image.height), AlphaKind.Premultiplied)
+        surface.drawPixels(buffer, ctm, alpha, sampling.smooth, blendMode)
     }
 
     override fun beginTransparencyGroup(bbox: KiteRectangle, ctm: KiteMatrix, isolated: Boolean, knockout: Boolean, alpha: Double, blendMode: KiteBlendMode) {
-        val fromBackdrop = !isolated && blendMode == KiteBlendMode.Normal
-        groups.add(GroupState(alpha.toFloat(), blendMode, fromBackdrop))
         // The group's layer covers its box under the CTM, cut to where it can composite (#842).
         val b = bbox.normalized()
-        val box = intersect(deviceBox(KitePath.Builder().apply { rectangle(b.left, b.bottom, b.right - b.left, b.top - b.bottom) }.build(), ctm), paintBox())
-        val layer = layerOver(box)
-        // A non-isolated group starts from its backdrop, so a paint inside blends with the page, and
-        // at the end the layer mixes with the page by the group's alpha. One with a blend mode of its
-        // own starts transparent, as on the other canvases (ISO 32000-1, 11.4.5; #759).
-        if (fromBackdrop) copyBackdrop(layer)
-        if (knockout) layer.knockoutBase = layer.pixels.copyOf()
-        layers.add(layer)
+        val box = KitePath.Builder().apply { rectangle(b.left, b.bottom, b.right - b.left, b.top - b.bottom) }.build().bounds(ctm)
+            ?: Bounds(0.0, 0.0, 0.0, 0.0)
+        // A non-isolated group in Normal starts from its backdrop and mixes back by its alpha (ISO 32000-1,
+        // 11.4.5 and 11.4.8; #759, #1035). The surface does both.
+        surface.pushLayer(alpha, blendMode, box, isolated, knockout)
+        groups.add(bases.size)
+        bases.add(clips.size)
     }
-
-    /** Fills [layer] with the pixels under it, in the layer it opens over. */
-    private fun copyBackdrop(layer: Layer) {
-        val under = target
-        for (y in layer.top until layer.bottom) for (x in layer.left until layer.right) layer.pixels[layer.index(x, y)] = under.at(x, y)
-    }
-
-    /**
-     * Lays the premultiplied paint ([r], [g], [b], [a]) in [mode] at [i] of [layer] with coverage
-     * [k]: over what is there, or in a knockout group over the group's initial pixels, mixed in
-     * by the coverage, so a paint replaces the earlier paints of its group inside its shape.
-     */
-    private fun lay(layer: Layer, i: Int, r: Float, g: Float, b: Float, a: Float, k: Float, mode: KiteBlendMode) {
-        val dst = layer.pixels
-        val base = layer.knockoutBase
-        if (base == null) {
-            dst[i] = RasterBlend.over(dst[i], r * k, g * k, b * k, a * k, mode)
-            return
-        }
-        val full = RasterBlend.over(base[i], r, g, b, a, mode)
-        dst[i] = if (k >= 1f) full else mix(dst[i], full, k)
-    }
-
-    /** [from] towards [to] by [t], channel by channel, both premultiplied ARGB. */
-    private fun mix(from: Int, to: Int, t: Float): Int {
-        fun ch(shift: Int): Int {
-            val a = from ushr shift and 0xFF
-            val b = to ushr shift and 0xFF
-            return (a + (b - a) * t + 0.5f).toInt().coerceIn(0, 255)
-        }
-        return (ch(24) shl 24) or (ch(16) shl 16) or (ch(8) shl 8) or ch(0)
-    }
-
-    /** A group being drawn; [fromBackdrop] says that its layer started from the pixels under it. */
-    private class GroupState(val alpha: Float, val blendMode: KiteBlendMode, val fromBackdrop: Boolean)
-    private val groups = ArrayList<GroupState>()
 
     override fun endTransparencyGroup() {
-        val group = groups.removeLastOrNull() ?: return
-        val layer = popLayer() ?: return
-        // The layer already holds the backdrop, so compositing it over the backdrop would count the
-        // backdrop twice where it is not opaque. Mixing takes it out (ISO 32000-1, 11.4.8; #1035).
-        if (group.fromBackdrop) mixIn(layer, null, group.alpha) else composite(layer, null, group.alpha, group.blendMode)
+        val depth = groups.removeLastOrNull() ?: return
+        surface.popLayer()
+        closeTo(depth)
     }
 
     override fun applySoftMask(kind: SoftMask.Kind, maskBBox: KiteRectangle, maskCtm: KiteMatrix, render: () -> Unit, renderMask: (KiteCanvas) -> Unit): Unit =
@@ -358,49 +225,30 @@ public class KiteRasterCanvas(
         // The content and the mask cover where the content can composite, not the canvas (#842). A
         // luminosity mask's backdrop can show outside its box, so the mask's box does not bound them.
         val box = paintBox()
+        val (left, top, w, h) = box
         // The content starts from the page under it, so each paint blends with the real backdrop in
         // its own mode, and the mask then mixes the result into the page (ISO 32000-1, 11.6.4.3; #764).
-        val contentLayer = layerOver(box)
-        copyBackdrop(contentLayer)
-        layers.add(contentLayer)
-        failSafe(layers.size - 1) { render() }
-        val content = popLayer() ?: return
+        val content = capture(left, top, w, h, surface.snapshot(left, top, w, h)) { render() }
         // The renderer hands the same callback while the same mask applies, so a mask rendered under
         // the same clips serves every paint under it, and its group renders once (#912).
-        val key = MaskKey(renderMask, kind, transfer, clips.toList(), layers.size)
+        val key = MaskKey(renderMask, kind, transfer, clips.toList(), bases.size)
         val mask = lastMask?.takeIf { it.first == key }?.second ?: run {
             val luminosity = kind.readsColor
             // A luminosity mask composites its group over opaque black (ISO 32000-1, 11.6.5.2).
-            layers.add(layerOver(box, if (luminosity) BLACK else 0))
-            failSafe(layers.size - 1) { renderMask(this) }
-            val maskLayer = popLayer() ?: return
-            val values = FloatArray(maskLayer.pixels.size)
+            val start = if (luminosity) PixelBuffer.ofInts(IntArray(w * h) { BLACK }, w, h, AlphaKind.Premultiplied) else null
+            val drawn = capture(left, top, w, h, start) { renderMask(this) }.ints
+            val values = FloatArray(drawn.size)
             for (i in values.indices) {
-                val p = maskLayer.pixels[i]
+                val p = drawn[i]
                 val level = if (luminosity) kind.levelOf(p ushr 16 and 0xFF, p ushr 8 and 0xFF, p and 0xFF) else p ushr 24
                 values[i] = (transfer?.get(level) ?: level) / 255f
             }
-            Mask(values, maskLayer.left, maskLayer.top, maskLayer.w, maskLayer.h).also { lastMask = key to it }
+            AlphaMask(left, top, w, h, values).also { lastMask = key to it }
         }
-        mixIn(content, mask, 1f)
-    }
-
-    /**
-     * Mixes [content], a layer that started from the pixels under it, into the current layer by
-     * [alpha], [mask] and the clip: the page where they give 0, the content where they give 1. For
-     * a paint in Normal this is the masked paint over the page; in another mode it keeps the blend (#764).
-     */
-    private fun mixIn(content: Layer, mask: Mask?, alpha: Float) {
-        val c = clip
-        val layer = target
-        val dst = layer.pixels
-        val box = intersect(paintBox(), intArrayOf(content.left, content.top, content.right, content.bottom))
-        for (y in box[1] until box[3]) for (x in box[0] until box[2]) {
-            val k = alpha * (mask?.at(x, y) ?: 1f) * (c?.at(x, y) ?: 1f)
-            if (k <= 0f) continue
-            val i = layer.index(x, y)
-            dst[i] = mix(dst[i], content.pixels[content.index(x, y)], k)
-        }
+        // A layer from the backdrop that holds the content mixes into the page by the mask and the clip.
+        surface.pushLayer(1.0, KiteBlendMode.Normal, Bounds(left.toDouble(), top.toDouble(), (left + w).toDouble(), (top + h).toDouble()), isolated = false)
+        surface.writePixels(content, left, top)
+        surface.popLayer(mask)
     }
 
     /**
@@ -418,17 +266,17 @@ public class KiteRasterCanvas(
     }
 
     /** The last mask this canvas rendered, with what it depends on. */
-    private var lastMask: Pair<MaskKey, Mask>? = null
+    private var lastMask: Pair<MaskKey, AlphaMask>? = null
 
     override fun rasterStep(region: KiteRectangle, ctm: KiteMatrix, step: KiteRasterStep): Boolean {
         val corners = listOf(region.left to region.bottom, region.right to region.bottom, region.left to region.top, region.right to region.top)
         val xs = corners.map { (x, y) -> ctm.transformX(x, y) }
         val ys = corners.map { (x, y) -> ctm.transformY(x, y) }
-        val c = clip
-        val left = max(floor(xs.min()).toInt(), c?.left ?: 0).coerceAtLeast(0)
-        val top = max(floor(ys.min()).toInt(), c?.top ?: 0).coerceAtLeast(0)
-        val right = min(ceil(xs.max()).toInt(), c?.right ?: width).coerceAtMost(width)
-        val bottom = min(ceil(ys.max()).toInt(), c?.bottom ?: height).coerceAtMost(height)
+        val (pl, pt, pw, ph) = paintBox()
+        val left = max(floor(xs.min()).toInt(), pl)
+        val top = max(floor(ys.min()).toInt(), pt)
+        val right = min(ceil(xs.max()).toInt(), pl + pw)
+        val bottom = min(ceil(ys.max()).toInt(), pt + ph)
         if (left >= right || top >= bottom) return true
         val w = right - left
         val h = bottom - top
@@ -437,201 +285,75 @@ public class KiteRasterCanvas(
             override val height: Int = h
             override val toPixels: KiteMatrix = KiteMatrix.translation(-left.toDouble(), -top.toDouble()).concat(ctm)
 
-            override fun backdrop(): KiteRaster = crop(target, left, top, w, h)
+            override fun backdrop(): KiteRaster = straight(surface.snapshot(left, top, w, h).ints, w, h)
 
-            // The step's layers cover its own box, not the canvas (#842).
+            // The step's buffers cover its own box, not the canvas (#842).
             override fun render(initial: KiteRaster?, content: () -> Unit): KiteRaster {
-                val pixels = IntArray(w * h)
-                if (initial != null) for (i in pixels.indices) pixels[i] = RasterBlend.premultiply(initial.pixels[i])
-                layers.add(Layer(pixels, clips.size, left, top, w, h))
-                failSafe(layers.size - 1) { content() }
-                val layer = popLayer() ?: return KiteRaster(w, h)
-                return crop(layer, left, top, w, h)
+                val start = initial?.let { r -> PixelBuffer.ofInts(IntArray(w * h) { premultiply(r.pixels[it]) }, w, h, AlphaKind.Premultiplied) }
+                return straight(capture(left, top, w, h, start, content).ints, w, h)
             }
 
             override fun draw(raster: KiteRaster, alpha: Double, blendMode: KiteBlendMode) {
-                val pixels = IntArray(w * h) { RasterBlend.premultiply(raster.pixels[it]) }
-                composite(Layer(pixels, clips.size, left, top, w, h), null, alpha.toFloat(), blendMode)
+                val pixels = PixelBuffer.ofInts(IntArray(w * h) { premultiply(raster.pixels[it]) }, w, h, AlphaKind.Premultiplied)
+                surface.pushLayer(alpha, blendMode, Bounds(left.toDouble(), top.toDouble(), right.toDouble(), bottom.toDouble()))
+                surface.writePixels(pixels, left, top)
+                surface.popLayer()
             }
         })
     }
 
     /**
-     * Runs [block], a callback that paints into the layer at [base]. When it throws, the layers and
-     * groups it opened and that layer itself are dropped with what they hold, and the exception goes
-     * on: the canvas stays usable, as the other canvases' `finally` keeps them (#765).
+     * Runs [content] into a new buffer over a box of the canvas, as [RasterSurface.capture] does. When
+     * [content] throws, the groups and clips it opened are dropped with the buffer, and the exception
+     * goes on: the canvas stays usable, as the other canvases' `finally` keeps them (#765).
      */
-    private inline fun failSafe(base: Int, block: () -> Unit) {
-        val groupBase = groups.size
+    private fun capture(left: Int, top: Int, w: Int, h: Int, initial: PixelBuffer?, content: () -> Unit): PixelBuffer {
+        val depth = bases.size
+        val groupDepth = groups.size
+        bases.add(clips.size)
         try {
-            block()
-        } catch (t: Throwable) {
-            while (layers.size > base && layers.size >= 2) popLayer()
-            while (groups.size > groupBase) groups.removeAt(groups.size - 1)
-            throw t
+            return surface.capture(left, top, w, h, initial, content)
+        } finally {
+            // The surface closes the layers that the content left open, with their clips.
+            while (groups.size > groupDepth) groups.removeAt(groups.size - 1)
+            closeTo(depth)
         }
     }
 
-    /** Takes the top layer off, with the clips pushed inside it, or answers null for the page itself. */
-    private fun popLayer(): Layer? {
-        if (layers.size < 2) return null
-        val layer = layers.removeAt(layers.size - 1)
-        while (clips.size > layer.clipBase) clips.removeAt(clips.size - 1)
-        return layer
+    /** Drops the bookkeeping of the layers above [depth] and of the clips inside them. */
+    private fun closeTo(depth: Int) {
+        if (bases.size <= depth) return
+        val keep = bases[depth]
+        while (bases.size > depth) bases.removeAt(bases.size - 1)
+        while (clips.size > keep) clips.removeAt(clips.size - 1)
     }
 
-    /** Draws the premultiplied pixels of [src], gated by [mask], onto the current layer through its clip, over [src]'s box only. */
-    private fun composite(src: Layer, mask: Mask?, alpha: Float, mode: KiteBlendMode) {
-        val c = clip
-        val layer = target
-        val box = intersect(paintBox(), intArrayOf(src.left, src.top, src.right, src.bottom))
-        for (y in box[1] until box[3]) {
-            for (x in box[0] until box[2]) {
-                val p = src.pixels[src.index(x, y)]
-                if (p == 0) continue
-                val k = alpha * (mask?.at(x, y) ?: 1f) * (c?.at(x, y) ?: 1f)
-                if (k <= 0f) continue
-                lay(layer, layer.index(x, y), (p ushr 16 and 255) / 255f, (p ushr 8 and 255) / 255f, (p and 255) / 255f, (p ushr 24) / 255f, k, mode)
-            }
-        }
+    /** Where paints can land now, as left, top, width and height. */
+    private fun paintBox(): IntArray {
+        val b = surface.paintBounds()
+        val l = b.minX.toInt()
+        val t = b.minY.toInt()
+        return intArrayOf(l, t, b.maxX.toInt() - l, b.maxY.toInt() - t)
     }
 
-    /** The pixels of [layer] in a box, as straight ARGB; transparent outside the layer's own box. */
-    private fun crop(layer: Layer, left: Int, top: Int, w: Int, h: Int): KiteRaster {
-        val out = IntArray(w * h)
-        for (y in 0 until h) for (x in 0 until w) out[y * w + x] = RasterBlend.unpremultiply(layer.at(left + x, top + y))
-        return KiteRaster(w, h, out)
-    }
-
-    /** Fills the edges added to the scan with [source], through the clip. */
-    private fun paint(evenOdd: Boolean, source: Source, mode: KiteBlendMode) {
-        val c = clip
-        val layer = target
-        val color = FloatArray(4)
-        val box = paintBox()
-        scan.fill(evenOdd, box[0], box[1], box[2], box[3]) { y, from, to, coverage ->
-            for (x in from..to) {
-                val k = coverage[x] * (c?.at(x, y) ?: 1f)
-                if (k <= 0f) continue
-                if (!source.at(x + 0.5, y + 0.5, color)) continue
-                lay(layer, layer.index(x, y), color[0], color[1], color[2], color[3], k, mode)
-            }
-        }
-    }
-
-    /** What a paint lays down at a point: premultiplied red, green, blue and alpha, or nothing. */
-    private interface Source {
-        fun at(x: Double, y: Double, out: FloatArray): Boolean
-    }
-
-    private fun solid(color: RgbColor, alpha: Double): Source {
-        val a = alpha.coerceIn(0.0, 1.0).toFloat()
-        val r = color.r.coerceIn(0.0, 1.0).toFloat() * a
-        val g = color.g.coerceIn(0.0, 1.0).toFloat() * a
-        val b = color.b.coerceIn(0.0, 1.0).toFloat() * a
-        return object : Source {
-            override fun at(x: Double, y: Double, out: FloatArray): Boolean {
-                out[0] = r; out[1] = g; out[2] = b; out[3] = a
-                return true
-            }
-        }
-    }
-
-    /** An axial or radial gradient under [ctm] (ISO 32000-1, 8.7.4.5.3 and 8.7.4.5.4), or null for another kind. */
-    private fun gradient(shading: KiteShading, ctm: KiteMatrix, alpha: Double): Source? {
-        val inverse = ctm.invert() ?: return null
-        val stops = shading.sampleStops(GRADIENT_STEPS) ?: return null
-        val a = alpha.coerceIn(0.0, 1.0).toFloat()
-        val table = Array(stops.colors.size) { i ->
-            val col = stops.colors[i]
-            floatArrayOf(col.r.toFloat() * a, col.g.toFloat() * a, col.b.toFloat() * a, a)
-        }
-        fun put(t: Double, out: FloatArray) {
-            val e = table[(t.coerceIn(0.0, 1.0) * (table.size - 1) + 0.5).toInt()]
-            out[0] = e[0]; out[1] = e[1]; out[2] = e[2]; out[3] = e[3]
-        }
-        return when (shading) {
-            is KiteShading.Axial -> {
-                val (ax, ay, bx, by) = shading.coords.let { listOf(it[0], it[1], it[2], it[3]) }
-                val dx = bx - ax
-                val dy = by - ay
-                val len2 = dx * dx + dy * dy
-                object : Source {
-                    override fun at(x: Double, y: Double, out: FloatArray): Boolean {
-                        val u = inverse.transformX(x, y)
-                        val v = inverse.transformY(x, y)
-                        val t = if (len2 == 0.0) 0.0 else ((u - ax) * dx + (v - ay) * dy) / len2
-                        if (t < 0.0 && !shading.extendStart || t > 1.0 && !shading.extendEnd) return false
-                        put(t, out)
-                        return true
-                    }
-                }
-            }
-            is KiteShading.Radial -> {
-                val c = shading.coords
-                object : Source {
-                    override fun at(x: Double, y: Double, out: FloatArray): Boolean {
-                        val t = radialT(c, inverse.transformX(x, y), inverse.transformY(x, y), shading.extendStart, shading.extendEnd)
-                            ?: return false
-                        put(t, out)
-                        return true
-                    }
-                }
-            }
-            else -> null
-        }
-    }
-
-    /** The image's pixels mapped by [inverse] from device space to its unit square, row 0 at the top. */
-    private class ImageSource(
-        private val pixels: IntArray, private val w: Int, private val h: Int,
-        private val inverse: KiteMatrix, private val smooth: Boolean, private val alpha: Float,
-    ) : Source {
-        override fun at(x: Double, y: Double, out: FloatArray): Boolean {
-            val u = inverse.transformX(x, y) * w
-            val v = (1 - inverse.transformY(x, y)) * h
-            val p = if (smooth) bilinear(u - 0.5, v - 0.5) else pixels[v.toInt().coerceIn(0, h - 1) * w + u.toInt().coerceIn(0, w - 1)]
-            val k = alpha / 255f
-            out[0] = (p ushr 16 and 255) * k
-            out[1] = (p ushr 8 and 255) * k
-            out[2] = (p and 255) * k
-            out[3] = (p ushr 24) * k
-            return true
-        }
-
-        private fun bilinear(u: Double, v: Double): Int {
-            val x0 = floor(u).toInt()
-            val y0 = floor(v).toInt()
-            val fx = (u - x0).toFloat()
-            val fy = (v - y0).toFloat()
-            val a = px(x0, y0); val b = px(x0 + 1, y0); val c = px(x0, y0 + 1); val d = px(x0 + 1, y0 + 1)
-            var out = 0
-            for (shift in intArrayOf(24, 16, 8, 0)) {
-                val top = (a ushr shift and 255) * (1 - fx) + (b ushr shift and 255) * fx
-                val bottom = (c ushr shift and 255) * (1 - fx) + (d ushr shift and 255) * fx
-                out = out or (((top * (1 - fy) + bottom * fy) + 0.5f).toInt().coerceIn(0, 255) shl shift)
-            }
-            return out
-        }
-
-        private fun px(x: Int, y: Int): Int = pixels[y.coerceIn(0, h - 1) * w + x.coerceIn(0, w - 1)]
-    }
+    private fun solid(color: RgbColor, alpha: Double): Paint.Solid = Paint.Solid(color.r, color.g, color.b, alpha)
 
     private fun everything(): KitePath = KitePath.Builder().apply { rectangle(0.0, 0.0, width.toDouble(), height.toDouble()) }.build()
 
-    private fun transform(path: KitePath, m: KiteMatrix): KitePath {
-        val b = KitePath.Builder()
-        for (s in path.segments) when (s) {
-            is KitePath.Segment.MoveTo -> b.moveTo(m.transformX(s.x, s.y), m.transformY(s.x, s.y))
-            is KitePath.Segment.LineTo -> b.lineTo(m.transformX(s.x, s.y), m.transformY(s.x, s.y))
-            is KitePath.Segment.QuadTo -> b.quadTo(m.transformX(s.x1, s.y1), m.transformY(s.x1, s.y1), m.transformX(s.x2, s.y2), m.transformY(s.x2, s.y2))
-            is KitePath.Segment.CurveTo -> b.curveTo(
-                m.transformX(s.x1, s.y1), m.transformY(s.x1, s.y1), m.transformX(s.x2, s.y2), m.transformY(s.x2, s.y2),
-                m.transformX(s.x3, s.y3), m.transformY(s.x3, s.y3),
-            )
-            KitePath.Segment.Close -> b.close()
-        }
-        return b.build()
+    /** Adds the segments of [path] under [m] to [out]. An affine map of a curve's control points maps the curve. */
+    private fun transform(path: KitePath, m: KiteMatrix, out: MutableList<KitePath.Segment>) {
+        for (s in path.segments) out.add(
+            when (s) {
+                is KitePath.Segment.MoveTo -> KitePath.Segment.MoveTo(m.transformX(s.x, s.y), m.transformY(s.x, s.y))
+                is KitePath.Segment.LineTo -> KitePath.Segment.LineTo(m.transformX(s.x, s.y), m.transformY(s.x, s.y))
+                is KitePath.Segment.QuadTo -> KitePath.Segment.QuadTo(m.transformX(s.x1, s.y1), m.transformY(s.x1, s.y1), m.transformX(s.x2, s.y2), m.transformY(s.x2, s.y2))
+                is KitePath.Segment.CurveTo -> KitePath.Segment.CurveTo(
+                    m.transformX(s.x1, s.y1), m.transformY(s.x1, s.y1), m.transformX(s.x2, s.y2), m.transformY(s.x2, s.y2),
+                    m.transformX(s.x3, s.y3), m.transformY(s.x3, s.y3),
+                )
+                KitePath.Segment.Close -> KitePath.Segment.Close
+            },
+        )
     }
 
     private companion object {
@@ -640,44 +362,34 @@ public class KiteRasterCanvas(
         /** The longest side of a canvas, 65,536 pixels, about the most that a browser canvas allows. */
         const val MAX_SIDE = 1 shl 16
 
-        /**
-         * The largest factor by which the matrix stretches a length: the largest singular value
-         * of its linear part, in the closed form for a 2 by 2 matrix, which cannot overflow.
-         */
-        fun KiteMatrix.largestStretch(): Double = (hypot(a + d, c - b) + hypot(a - d, c + b)) / 2
-
         /** Colours a gradient is sampled at, enough that a step is under one level of a byte. */
         const val GRADIENT_STEPS = 1024
 
-        /**
-         * The t of the circle that holds ([x], [y]) in the radial shading of [c] (x0, y0, r0,
-         * x1, y1, r1): the largest t whose radius is not negative, between 0 and 1 or past an
-         * end that extends. Null where no such circle paints.
-         */
-        fun radialT(c: DoubleArray, x: Double, y: Double, extendStart: Boolean, extendEnd: Boolean): Double? {
-            val cdx = c[3] - c[0]
-            val cdy = c[4] - c[1]
-            val dr = c[5] - c[2]
-            val px = x - c[0]
-            val py = y - c[1]
-            // |p - (c0 + t·cd)| = r0 + t·dr, solved for t.
-            val a = cdx * cdx + cdy * cdy - dr * dr
-            val b = px * cdx + py * cdy + c[2] * dr
-            val cc = px * px + py * py - c[2] * c[2]
-            fun ok(t: Double): Boolean = c[2] + t * dr >= 0 && (t in 0.0..1.0 || (t < 0 && extendStart) || (t > 1 && extendEnd))
-            if (abs(a) < 1e-12) {
-                if (b == 0.0) return null
-                val t = cc / (2 * b)
-                return if (ok(t)) t else null
-            }
-            val disc = b * b - a * cc
-            if (disc < 0) return null
-            val root = sqrt(disc)
-            val t1 = (b + root) / a
-            val t2 = (b - root) / a
-            val hi = max(t1, t2)
-            val lo = min(t1, t2)
-            return if (ok(hi)) hi else if (ok(lo)) lo else null
+        /** The thinnest pen of a width above 0, in device pixels: MuPDF's 2 / (8 + 2) at 8 bits of anti-aliasing. */
+        const val THIN_LINE_FLOOR = 0.2
+
+        /** A straight ARGB pixel as premultiplied, each channel rounded. */
+        fun premultiply(argb: Int): Int {
+            val a = argb ushr 24
+            if (a == 255) return argb
+            if (a == 0) return 0
+            val r = ((argb ushr 16 and 255) * a + 127) / 255
+            val g = ((argb ushr 8 and 255) * a + 127) / 255
+            val b = ((argb and 255) * a + 127) / 255
+            return (a shl 24) or (r shl 16) or (g shl 8) or b
         }
+
+        /** A premultiplied ARGB pixel as straight, each channel rounded. */
+        fun unpremultiply(p: Int): Int {
+            val a = p ushr 24
+            if (a == 255 || a == 0) return if (a == 0) 0 else p
+            val r = min(255, ((p ushr 16 and 255) * 255 + a / 2) / a)
+            val g = min(255, ((p ushr 8 and 255) * 255 + a / 2) / a)
+            val b = min(255, ((p and 255) * 255 + a / 2) / a)
+            return (a shl 24) or (r shl 16) or (g shl 8) or b
+        }
+
+        /** [premultiplied] pixels, [w] by [h], as a straight raster. */
+        fun straight(premultiplied: IntArray, w: Int, h: Int): KiteRaster = KiteRaster(w, h, IntArray(w * h) { unpremultiply(premultiplied[it]) })
     }
 }

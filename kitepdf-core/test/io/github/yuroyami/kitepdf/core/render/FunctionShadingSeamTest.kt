@@ -1,5 +1,7 @@
 package io.github.yuroyami.kitepdf.core.render
 
+import io.github.yuroyami.kitecanvas.vector.KiteMatrix
+import io.github.yuroyami.kitecanvas.vector.KitePath
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.test.Test

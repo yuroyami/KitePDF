@@ -13,15 +13,15 @@ import io.github.yuroyami.kitepdf.core.KiteRectangle
 
 @Deprecated(
     "Renamed to KiteMatrix",
-    ReplaceWith("KiteMatrix", "io.github.yuroyami.kitepdf.core.render.KiteMatrix"),
+    ReplaceWith("KiteMatrix", "io.github.yuroyami.kitecanvas.vector.KiteMatrix"),
 )
-public typealias Matrix = KiteMatrix
+public typealias Matrix = io.github.yuroyami.kitecanvas.vector.KiteMatrix
 
 @Deprecated(
     "Renamed to KiteBlendMode",
-    ReplaceWith("KiteBlendMode", "io.github.yuroyami.kitepdf.core.render.KiteBlendMode"),
+    ReplaceWith("KiteBlendMode", "io.github.yuroyami.kitecanvas.vector.KiteBlendMode"),
 )
-public typealias BlendMode = KiteBlendMode
+public typealias BlendMode = io.github.yuroyami.kitecanvas.vector.KiteBlendMode
 
 @Deprecated(
     "Renamed to KiteColorSpace",

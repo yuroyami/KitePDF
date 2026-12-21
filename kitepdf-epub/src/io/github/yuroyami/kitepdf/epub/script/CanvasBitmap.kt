@@ -1,8 +1,8 @@
 package io.github.yuroyami.kitepdf.epub.script
 
-import io.github.yuroyami.kitepdf.core.render.KiteMatrix
-import io.github.yuroyami.kitepdf.core.render.KitePath
-import io.github.yuroyami.kitepdf.core.render.KitePath.Segment
+import io.github.yuroyami.kitecanvas.vector.KiteMatrix
+import io.github.yuroyami.kitecanvas.vector.KitePath
+import io.github.yuroyami.kitecanvas.vector.KitePath.Segment
 import io.github.yuroyami.kitepdf.core.xml.KiteXmlNode
 import kotlin.math.abs
 import kotlin.math.roundToLong

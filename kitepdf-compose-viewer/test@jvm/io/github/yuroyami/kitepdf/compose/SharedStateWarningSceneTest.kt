@@ -13,7 +13,7 @@ import io.github.yuroyami.kitepdf.core.KitePage
 import io.github.yuroyami.kitepdf.core.KiteWarningSink
 import io.github.yuroyami.kitepdf.core.KiteWarnings
 import io.github.yuroyami.kitepdf.core.render.KiteCanvas
-import io.github.yuroyami.kitepdf.core.render.KiteMatrix
+import io.github.yuroyami.kitecanvas.vector.KiteMatrix
 import java.util.Collections
 import kotlin.test.Test
 import kotlin.test.assertTrue

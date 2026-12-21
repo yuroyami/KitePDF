@@ -5,7 +5,7 @@ import io.github.yuroyami.kitepdf.PdfFormState
 import io.github.yuroyami.kitepdf.PdfPage
 import io.github.yuroyami.kitepdf.PdfViewerPreferences
 import io.github.yuroyami.kitepdf.core.KiteDocument
-import io.github.yuroyami.kitepdf.core.render.KiteMatrix
+import io.github.yuroyami.kitecanvas.vector.KiteMatrix
 import java.awt.Graphics
 import java.awt.Graphics2D
 import java.awt.geom.Rectangle2D

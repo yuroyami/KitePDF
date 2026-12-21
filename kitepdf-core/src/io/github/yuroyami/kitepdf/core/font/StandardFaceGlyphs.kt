@@ -1,6 +1,6 @@
 package io.github.yuroyami.kitepdf.core.font
 
-import io.github.yuroyami.kitepdf.core.render.KitePath
+import io.github.yuroyami.kitecanvas.vector.KitePath
 
 /**
  * [glyphs], a run of host-font text in [spec], each with its outline from the bundled face that

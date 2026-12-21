@@ -1,6 +1,6 @@
 package io.github.yuroyami.kitepdf.core.font
 
-import io.github.yuroyami.kitepdf.core.render.KitePath
+import io.github.yuroyami.kitecanvas.vector.KitePath
 
 /**
  * Type 1 charstring → [KitePath] interpreter (Adobe Type 1 Font Format §6.4).

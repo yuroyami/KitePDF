@@ -1,5 +1,9 @@
+// These tests keep covering the deprecated PDF wrappers over the KiteCanvas stroker.
+@file:Suppress("DEPRECATION")
+
 package io.github.yuroyami.kitepdf.core.render
 
+import io.github.yuroyami.kitecanvas.vector.KitePath
 import kotlin.test.Test
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull

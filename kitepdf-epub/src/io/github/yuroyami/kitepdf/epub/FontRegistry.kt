@@ -6,7 +6,7 @@ import io.github.yuroyami.kitepdf.core.font.OpenTypeKern
 import io.github.yuroyami.kitepdf.core.font.OpenTypeMarks
 import io.github.yuroyami.kitepdf.core.font.OpenTypePositioning
 import io.github.yuroyami.kitepdf.core.font.TrueTypeFont
-import io.github.yuroyami.kitepdf.core.render.KitePath
+import io.github.yuroyami.kitecanvas.vector.KitePath
 
 /**
  * The parsed program behind one or more [EmbeddedFace]s: the SFNT tables, the

@@ -1,7 +1,7 @@
 package io.github.yuroyami.kitepdf.svg
 
 import io.github.yuroyami.kitepdf.core.kiteWarn
-import io.github.yuroyami.kitepdf.core.render.KiteMatrix
+import io.github.yuroyami.kitecanvas.vector.KiteMatrix
 import kotlin.math.cos
 import kotlin.math.floor
 import kotlin.math.pow

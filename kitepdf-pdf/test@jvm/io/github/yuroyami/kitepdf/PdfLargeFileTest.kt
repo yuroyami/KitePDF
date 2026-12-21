@@ -2,7 +2,7 @@ package io.github.yuroyami.kitepdf
 
 import io.github.yuroyami.kitepdf.core.KiteFileSource
 import io.github.yuroyami.kitepdf.core.KiteRawApi
-import io.github.yuroyami.kitepdf.core.render.KiteMatrix
+import io.github.yuroyami.kitecanvas.vector.KiteMatrix
 import io.github.yuroyami.kitepdf.core.render.RecordingCanvas
 import io.github.yuroyami.kitepdf.parser.XrefEntry
 import org.junit.Assume.assumeTrue

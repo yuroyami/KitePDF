@@ -48,11 +48,11 @@ class XpsPaintTest {
         var shading: io.github.yuroyami.kitepdf.core.render.KiteShading? = null
         val capture = object : io.github.yuroyami.kitepdf.core.render.KiteCanvas by rc {
             override fun fillShading(
-                shading0: io.github.yuroyami.kitepdf.core.render.KiteShading, ctm: io.github.yuroyami.kitepdf.core.render.KiteMatrix,
-                clipPath: io.github.yuroyami.kitepdf.core.render.KitePath?, alpha: Double, blendMode: io.github.yuroyami.kitepdf.core.render.KiteBlendMode,
+                shading0: io.github.yuroyami.kitepdf.core.render.KiteShading, ctm: io.github.yuroyami.kitecanvas.vector.KiteMatrix,
+                clipPath: io.github.yuroyami.kitecanvas.vector.KitePath?, alpha: Double, blendMode: io.github.yuroyami.kitecanvas.vector.KiteBlendMode,
             ) { shading = shading0 }
         }
-        XpsDocument.open(XpsFixtures.packageBytes(xml)).pages.single().renderTo(capture, io.github.yuroyami.kitepdf.core.render.KiteMatrix.IDENTITY)
+        XpsDocument.open(XpsFixtures.packageBytes(xml)).pages.single().renderTo(capture, io.github.yuroyami.kitecanvas.vector.KiteMatrix.IDENTITY)
         val f = (assertNotNull(shading) as io.github.yuroyami.kitepdf.core.render.KiteShading.Axial).function
         val before = f.evaluate(doubleArrayOf(0.49))
         val after = f.evaluate(doubleArrayOf(0.51))

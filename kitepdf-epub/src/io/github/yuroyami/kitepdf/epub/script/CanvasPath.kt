@@ -1,9 +1,10 @@
 package io.github.yuroyami.kitepdf.epub.script
 
-import io.github.yuroyami.kitepdf.core.render.KiteMatrix
-import io.github.yuroyami.kitepdf.core.render.KitePath
-import io.github.yuroyami.kitepdf.core.render.KitePath.Segment
-import io.github.yuroyami.kitepdf.core.render.strokeOutline
+import io.github.yuroyami.kitecanvas.vector.KiteMatrix
+import io.github.yuroyami.kitecanvas.vector.KitePath
+import io.github.yuroyami.kitecanvas.vector.KitePath.Segment
+import io.github.yuroyami.kitecanvas.vector.strokeOutline
+import io.github.yuroyami.kitepdf.core.render.pdfStrokeStyle
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.atan2
@@ -337,7 +338,7 @@ internal class CanvasPath {
             path: KitePath, x: Double, y: Double, lineWidth: Double, cap: Int, join: Int, miterLimit: Double,
             dash: List<Double>, dashOffset: Double,
         ): Boolean {
-            val outline = path.strokeOutline(lineWidth, cap, join, miterLimit, dash.takeIf { it.isNotEmpty() }, dashOffset, tolerance = FLATNESS)
+            val outline = path.strokeOutline(pdfStrokeStyle(lineWidth, cap, join, miterLimit, dash.takeIf { it.isNotEmpty() }, dashOffset), tolerance = FLATNESS)
             return contains(outline, x, y, evenOdd = false)
         }
 

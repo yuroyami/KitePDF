@@ -1,7 +1,7 @@
 package io.github.yuroyami.kitepdf.skia
 
 import io.github.yuroyami.kitepdf.KitePDF
-import io.github.yuroyami.kitepdf.core.render.KiteMatrix
+import io.github.yuroyami.kitecanvas.vector.KiteMatrix
 import org.jetbrains.skia.Color
 import org.jetbrains.skia.Surface
 import java.io.ByteArrayOutputStream

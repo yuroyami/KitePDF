@@ -1,28 +1,14 @@
 package io.github.yuroyami.kitepdf.core.render
 
-import kotlin.math.abs
-import kotlin.math.max
-import kotlin.math.sqrt
+import io.github.yuroyami.kitecanvas.vector.KiteMatrix
+import io.github.yuroyami.kitecanvas.vector.strokePen as canvasStrokePen
 
-/**
- * How a canvas strokes a path under a matrix. ISO 32000-1, 8.4.3.2 measures the line
- * width and the dash lengths in user space, so the pen is a circle there. A matrix that
- * scales x and y differently, or skews, turns the circle into an ellipse on the device,
- * and one device width cannot draw it (#108). [strokePen] picks the space to stroke in.
- */
-public class KiteStrokePen internal constructor(
-    /** The matrix to map the points of the path with before the canvas strokes it. */
-    public val pathMatrix: KiteMatrix,
-    /**
-     * The matrix to add to the transform of the canvas while it strokes, or null to stroke
-     * in device space. Only an elliptical pen has one, and its path stays in user space.
-     */
-    public val strokeMatrix: KiteMatrix?,
-    /** The line width in the space that the canvas strokes in. */
-    public val width: Double,
-    /** The factor from user units to the space that the canvas strokes in, for the dash lengths and the dash phase. */
-    public val dashScale: Double,
+/** The stroke pen moved to KiteCanvas. This alias keeps source compatibility for one release cycle. */
+@Deprecated(
+    "Moved to KiteCanvas",
+    ReplaceWith("KiteStrokePen", "io.github.yuroyami.kitecanvas.vector.KiteStrokePen"),
 )
+public typealias KiteStrokePen = io.github.yuroyami.kitecanvas.vector.KiteStrokePen
 
 /**
  * The pen for a stroke [lineWidth] user units wide under [ctm].
@@ -46,18 +32,13 @@ public class KiteStrokePen internal constructor(
  * [hairlinePx], so both widths hold at the final size. An elliptical pen is measured as
  * MuPDF measures it, by the square root of the determinant of [ctm].
  */
-public fun strokePen(ctm: KiteMatrix, lineWidth: Double, hairlinePx: Double = 1.0): KiteStrokePen {
-    val floorPx = if (lineWidth <= 0.0) hairlinePx else hairlinePx * THIN_LINE_FLOOR
-    val expansion = sqrt(abs(ctm.a * ctm.d - ctm.b * ctm.c))
-    if (!ctm.keepsCircles() && expansion >= MIN_EXPANSION && expansion.isFinite()) {
-        return KiteStrokePen(KiteMatrix.IDENTITY, ctm, max(lineWidth, floorPx / expansion), 1.0)
-    }
-    val scale = (ctm.scaleX() + ctm.scaleY()) * 0.5
-    return KiteStrokePen(ctm, null, max(lineWidth * scale, floorPx), scale)
-}
+public fun pdfStrokePen(ctm: KiteMatrix, lineWidth: Double, hairlinePx: Double = 1.0): io.github.yuroyami.kitecanvas.vector.KiteStrokePen =
+    canvasStrokePen(ctm, lineWidth, zeroWidthPx = hairlinePx, minWidthPx = hairlinePx * THIN_LINE_FLOOR)
+
+/** The pen for a stroke [lineWidth] user units wide under [ctm], with the PDF floors of [pdfStrokePen]. */
+@Deprecated("Renamed to pdfStrokePen", ReplaceWith("pdfStrokePen(ctm, lineWidth, hairlinePx)"))
+public fun strokePen(ctm: KiteMatrix, lineWidth: Double, hairlinePx: Double = 1.0): io.github.yuroyami.kitecanvas.vector.KiteStrokePen =
+    pdfStrokePen(ctm, lineWidth, hairlinePx)
 
 /** The thinnest pen of a width above 0, as a fraction of the hairline: MuPDF's 2 / (8 + 2) at 8 bits of anti-aliasing. */
 private const val THIN_LINE_FLOOR = 0.2
-
-/** Below this, a matrix is singular, as [KiteMatrix.invert] decides. */
-private const val MIN_EXPANSION = 1e-6

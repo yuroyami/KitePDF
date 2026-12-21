@@ -15,7 +15,7 @@ import io.github.yuroyami.kitepdf.PdfFormState
 import io.github.yuroyami.kitepdf.PdfPage
 import io.github.yuroyami.kitepdf.PdfViewerPreferences
 import io.github.yuroyami.kitepdf.core.KiteDocument
-import io.github.yuroyami.kitepdf.core.render.KiteMatrix
+import io.github.yuroyami.kitecanvas.vector.KiteMatrix
 import java.io.FileOutputStream
 import java.io.OutputStream
 

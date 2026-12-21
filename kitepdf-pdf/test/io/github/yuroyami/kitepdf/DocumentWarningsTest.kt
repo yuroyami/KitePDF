@@ -3,7 +3,7 @@ package io.github.yuroyami.kitepdf
 import io.github.yuroyami.kitepdf.core.KiteWarning
 import io.github.yuroyami.kitepdf.core.KiteWarningListener
 import io.github.yuroyami.kitepdf.core.KiteWarnings
-import io.github.yuroyami.kitepdf.core.render.KiteMatrix
+import io.github.yuroyami.kitecanvas.vector.KiteMatrix
 import io.github.yuroyami.kitepdf.core.render.KiteRasterCanvas
 import kotlin.test.Test
 import kotlin.test.assertEquals

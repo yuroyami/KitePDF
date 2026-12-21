@@ -42,10 +42,12 @@ apply:
   - //common.module-template.yaml
   - //library.module-template.yaml
 
-# The runtime dependencies beyond kotlin-stdlib: the image codecs and the compression codecs of the Kite lineage.
+# The runtime dependencies beyond kotlin-stdlib: the image codecs and the compression codecs of the Kite lineage,
+# and the vector layer of KiteCanvas. The public canvas API uses its KiteMatrix and KitePath, so it is exported.
 dependencies:
   - $libs.imagekodec
   - $libs.archivekodec
+  - $libs.kitecanvas.vector: exported
 
 settings:
   kotlin:

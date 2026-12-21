@@ -7,7 +7,7 @@ import io.github.yuroyami.kitepdf.difftest.PdfRenderOracle
 
 import io.github.yuroyami.kitepdf.KitePDF
 import io.github.yuroyami.kitepdf.core.font.TrueTypeFont
-import io.github.yuroyami.kitepdf.core.render.KiteMatrix
+import io.github.yuroyami.kitecanvas.vector.KiteMatrix
 import io.github.yuroyami.kitepdf.core.render.RecordingCanvas
 import io.github.yuroyami.kitepdf.nativerenderer.AwtPdfRasterizer
 import io.github.yuroyami.kitepdf.writer.EmbeddedFont
@@ -79,9 +79,9 @@ class CffEmbedOracleTest {
         val cff = io.github.yuroyami.kitepdf.core.font.CffFont.parse(ttf.rawTable("CFF ")!!)
         val ys = cff.outline(ttf.glyphIdForCodePoint('H'.code))!!.segments.flatMap { s ->
             when (s) {
-                is io.github.yuroyami.kitepdf.core.render.KitePath.Segment.MoveTo -> listOf(s.y)
-                is io.github.yuroyami.kitepdf.core.render.KitePath.Segment.LineTo -> listOf(s.y)
-                is io.github.yuroyami.kitepdf.core.render.KitePath.Segment.CurveTo -> listOf(s.y1, s.y2, s.y3)
+                is io.github.yuroyami.kitecanvas.vector.KitePath.Segment.MoveTo -> listOf(s.y)
+                is io.github.yuroyami.kitecanvas.vector.KitePath.Segment.LineTo -> listOf(s.y)
+                is io.github.yuroyami.kitecanvas.vector.KitePath.Segment.CurveTo -> listOf(s.y1, s.y2, s.y3)
                 else -> emptyList()
             }
         }

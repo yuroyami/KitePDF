@@ -211,7 +211,7 @@ class EmbedTest {
         val start = kotlin.time.TimeSource.Monotonic.markNow()
         val doc = book(bodies)
         assertFalse(doc.isScripted(0))
-        page(doc).renderTo(RecordingCanvas(), io.github.yuroyami.kitepdf.core.render.KiteMatrix.IDENTITY)
+        page(doc).renderTo(RecordingCanvas(), io.github.yuroyami.kitecanvas.vector.KiteMatrix.IDENTITY)
         assertTrue(start.elapsedNow().inWholeSeconds < 30, "took ${start.elapsedNow()}")
         // A script at the bottom is still found through the frames.
         val scripted = book(bodies.dropLast(1) + "<p>last</p><script>x()</script>")

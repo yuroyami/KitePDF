@@ -88,7 +88,7 @@ class SoftMaskTransferTest {
             ) {
                 drawRect(androidx.compose.ui.graphics.Color.White)
                 val canvas = ComposeCanvas(this, measurer, 1f, false, 1f, maskTables = false)
-                page.renderTo(canvas, io.github.yuroyami.kitepdf.core.render.KiteMatrix(1.0, 0.0, 0.0, -1.0, 0.0, 100.0))
+                page.renderTo(canvas, io.github.yuroyami.kitecanvas.vector.KiteMatrix(1.0, 0.0, 0.0, -1.0, 0.0, 100.0))
             }
             val pixels = bitmap.toPixelMap()
             for ((x, y) in listOf(50 to 50, 5 to 5, 95 to 95)) {
@@ -108,7 +108,7 @@ class SoftMaskTransferTest {
             density, LayoutDirection.Ltr, androidx.compose.ui.graphics.Canvas(ImageBitmap(100, 100)), androidx.compose.ui.geometry.Size(100f, 100f),
         ) {
             val canvas = ComposeCanvas(this, measurer, 1f, false, 1f, maskTables = false, bitmaps = bitmaps)
-            page.renderTo(canvas, io.github.yuroyami.kitepdf.core.render.KiteMatrix(1.0, 0.0, 0.0, -1.0, 0.0, 100.0))
+            page.renderTo(canvas, io.github.yuroyami.kitecanvas.vector.KiteMatrix(1.0, 0.0, 0.0, -1.0, 0.0, 100.0))
         }
         assertTrue(bitmaps.heldBytes > 0, "the mask converted its image into a cache of its own")
     }

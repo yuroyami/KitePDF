@@ -1,7 +1,7 @@
 package io.github.yuroyami.kitepdf.text
 
 import io.github.yuroyami.kitepdf.core.font.FontSpec
-import io.github.yuroyami.kitepdf.core.render.KiteMatrix
+import io.github.yuroyami.kitecanvas.vector.KiteMatrix
 import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.ln

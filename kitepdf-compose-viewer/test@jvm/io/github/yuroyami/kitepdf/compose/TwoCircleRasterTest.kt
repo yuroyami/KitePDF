@@ -10,7 +10,7 @@ import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
-import io.github.yuroyami.kitepdf.core.render.KiteMatrix
+import io.github.yuroyami.kitecanvas.vector.KiteMatrix
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertNotNull
@@ -129,7 +129,7 @@ class TwoCircleRasterTest {
             ),
             extendStart = true, extendEnd = true,
         )
-        val triangle = io.github.yuroyami.kitepdf.core.render.KitePath.Builder().apply {
+        val triangle = io.github.yuroyami.kitecanvas.vector.KitePath.Builder().apply {
             moveTo(40.0, 40.0); lineTo(160.0, 40.0); lineTo(100.0, 140.0); close()
         }.build()
         val bitmap = ImageBitmap(200, 200)
@@ -142,7 +142,7 @@ class TwoCircleRasterTest {
             } else {
                 ComposeCanvas(this, measurer)
             }
-            canvas.fillShading(shading, KiteMatrix.IDENTITY, triangle, 1.0, io.github.yuroyami.kitepdf.core.render.KiteBlendMode.Normal)
+            canvas.fillShading(shading, KiteMatrix.IDENTITY, triangle, 1.0, io.github.yuroyami.kitecanvas.vector.KiteBlendMode.Normal)
         }
         return bitmap.toPixelMap()
     }

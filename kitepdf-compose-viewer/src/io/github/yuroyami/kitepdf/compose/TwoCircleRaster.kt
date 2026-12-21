@@ -2,7 +2,7 @@ package io.github.yuroyami.kitepdf.compose
 
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
-import io.github.yuroyami.kitepdf.core.render.KiteMatrix
+import io.github.yuroyami.kitecanvas.vector.KiteMatrix
 import io.github.yuroyami.kitepdf.core.render.twoCircleParameter
 import kotlin.math.roundToInt
 

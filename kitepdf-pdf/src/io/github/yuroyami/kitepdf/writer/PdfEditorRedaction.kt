@@ -903,9 +903,9 @@ internal fun PdfEditor.loadFormXObjectNames(resources: PdfDictionary?): Set<Stri
 }
 
 /** Per-name form `/Matrix` (default identity when absent). */
-internal fun PdfEditor.loadFormMatrices(resources: PdfDictionary?): Map<String, io.github.yuroyami.kitepdf.core.render.KiteMatrix> {
+internal fun PdfEditor.loadFormMatrices(resources: PdfDictionary?): Map<String, io.github.yuroyami.kitecanvas.vector.KiteMatrix> {
     val xobjects = resources?.getDict("XObject", effective) ?: return emptyMap()
-    val out = LinkedHashMap<String, io.github.yuroyami.kitepdf.core.render.KiteMatrix>()
+    val out = LinkedHashMap<String, io.github.yuroyami.kitecanvas.vector.KiteMatrix>()
     for ((name, value) in xobjects.map) {
         val stream = value.resolve(effective) as? PdfStream ?: continue
         if (stream.dict.getName("Subtype") != "Form") continue
@@ -916,7 +916,7 @@ internal fun PdfEditor.loadFormMatrices(resources: PdfDictionary?): Map<String, 
             is io.github.yuroyami.kitepdf.core.parser.PdfReal -> v.value
             else -> 0.0
         }
-        out[name] = io.github.yuroyami.kitepdf.core.render.KiteMatrix(n(0), n(1), n(2), n(3), n(4), n(5))
+        out[name] = io.github.yuroyami.kitecanvas.vector.KiteMatrix(n(0), n(1), n(2), n(3), n(4), n(5))
     }
     return out
 }

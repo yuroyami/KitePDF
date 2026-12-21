@@ -2,8 +2,8 @@ package io.github.yuroyami.kitepdf.core.font
 
 import io.github.yuroyami.kitepdf.core.KiteLock
 import io.github.yuroyami.kitepdf.core.withLock
-import io.github.yuroyami.kitepdf.core.render.KiteMatrix
-import io.github.yuroyami.kitepdf.core.render.KitePath
+import io.github.yuroyami.kitecanvas.vector.KiteMatrix
+import io.github.yuroyami.kitecanvas.vector.KitePath
 
 /**
  * Type 1 (PostScript) font parser. Handles `/FontFile` embedded fonts

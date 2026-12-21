@@ -1,5 +1,8 @@
 package io.github.yuroyami.kitepdf.core.render
 
+import io.github.yuroyami.kitecanvas.vector.KiteMatrix
+import io.github.yuroyami.kitecanvas.vector.KiteBlendMode
+
 /**
  * Pixels that a [KiteRasterStep] reads and writes: [width] by [height] pixels, row by row from
  * the top, each one an sRGB colour with straight alpha packed as `0xAARRGGBB`. That is the
