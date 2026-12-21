@@ -31,6 +31,15 @@ class EpubVisualCssTest {
         assertTrue(abs(pr - r) <= tol && abs(pg - g) <= tol && abs(pb - b) <= tol, "$what at ($x, $y): expected ($r, $g, $b), got ($pr, $pg, $pb)")
     }
 
+    private fun greenPixels(img: BufferedImage): Int {
+        var n = 0
+        for (y in 0 until img.height) for (x in 0 until img.width) {
+            val (r, g, b) = rgb(img, x, y)
+            if (r < 40 && g > 215 && b < 40) n++
+        }
+        return n
+    }
+
     private fun darkIn(img: BufferedImage, top: Int, bottom: Int): Int {
         var n = 0
         for (y in top until bottom) for (x in 0 until img.width) {
@@ -248,8 +257,12 @@ class EpubVisualCssTest {
         // The parent is 75 points wide and the child 225 points.
         assertColor(clipped, 60, 60, 0, 255, 0, "the child inside its parent")
         assertColor(clipped, 200, 60, 255, 255, 255, "the child outside its parent")
-        val open = raster("""<div style="width:100px;height:40px">$child</div>""")
-        assertColor(open, 200, 60, 0, 255, 0, "the child of a parent that does not clip")
+        // A reflowable page narrows a block to its container (#1039) and grows a declared height to its
+        // content, so only a relative offset still moves the child past its parent.
+        val moved = """<div style="width:100px;height:40px;background-color:#00ff00;position:relative;left:150px"></div>"""
+        val movedClipped = greenPixels(raster("""<div style="width:100px;height:40px;overflow:hidden">$moved</div>"""))
+        val movedOpen = greenPixels(raster("""<div style="width:100px;height:40px">$moved</div>"""))
+        assertTrue(movedOpen > 1000 && movedClipped < movedOpen / 20, "a parent that does not clip shows the moved child: $movedOpen pixels, against $movedClipped")
 
         // A 4 pixel border is 3 points, outside the padding box that clips.
         val bordered = raster("""<div style="width:100px;height:40px;overflow:hidden;border:4px solid #0000ff">$child</div>""")
