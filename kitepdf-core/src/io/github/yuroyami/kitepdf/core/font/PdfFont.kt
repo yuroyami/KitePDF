@@ -68,6 +68,8 @@ public class PdfFont private constructor(
     private val builtinCff: CffFont? = null,
     /** The `/Flags` of the font descriptor (ISO 32000-1, 9.8.2), or 0 without one. */
     private val flags: Int = 0,
+    /** The names of [glyphNameForByte] that the `/Encoding` of an embedded TrueType font gives, without the assumed ones. */
+    private val givenNameForByte: Array<String?>? = null,
 ) {
 
     public val isComposite: Boolean get() = composite != null
@@ -278,27 +280,32 @@ public class PdfFont private constructor(
         val gid = when {
             embeddedTtf != null -> {
                 val ttf = embeddedTtf
-                // PDF §9.6.6.4 simple-TrueType glyph selection, with subset
-                // fallbacks (matches MuPDF): 1) code→name→Unicode via cmap
-                // (non-symbolic); 2) raw code (symbolic (1,0)/(3,1)); 3) (3,0)
-                // symbol range 0xF000+code; 4) last resort: treat the code AS
-                // the glyph index, which subset fonts (e.g. Nitro/MS Office) rely on.
-                // A (1,0) subtable is keyed by Mac OS Roman codes: a nonsymbolic font maps the
-                // code's glyph name to its Mac code first (ISO 32000-1, 9.6.6.4; #677).
+                val cmap = ttf.cmap
+                // The order of ISO 32000-1, 9.6.6.4, then guesses for subset fonts, as in MuPDF: the
+                // glyph name through a Unicode or a (1,0) subtable, the raw code in a (3,0) one, the name
+                // in `post`, the raw code in any subtable, and last the code as the glyph number, which
+                // some subset fonts rely on.
                 val symbolic = (flags and FLAG_SYMBOLIC) != 0 && (flags and FLAG_NONSYMBOLIC) == 0
                 val name = glyphNameForByte[code and 0xFF]
                 // A symbolic font whose dictionary names no glyph looks its codes up in the (3,0) or
                 // the (1,0) subtable, whatever a Unicode one says (#1136). Many files set the flag on a
-                // font that has an /Encoding, and mean the names, as Poppler reads them.
-                var g = if (symbolic && glyphNameForByte.all { it == null }) ttf.cmap.glyphIdForSymbol(code) else 0
+                // font that has an /Encoding, and mean the names, as Poppler reads them. But the codes of
+                // a (3,0) subtable that has no Unicode one beside it are all that such a font says.
+                var g = if (symbolic && (cmap.isSymbol || glyphNameForByte.all { it == null })) cmap.glyphIdForSymbol(code) else 0
+                // A (1,0) subtable is keyed by Mac OS Roman codes: a nonsymbolic font maps the
+                // code's glyph name to its Mac code first (#677), also when it has a (3,0) one (#1406).
+                if (g == 0 && !symbolic && (cmap.isMacRoman || cmap.isSymbol)) g = name?.let { macRomanCodeOf(it) }?.let(cmap::glyphIdForMacRoman) ?: 0
                 if (g == 0) g = when {
-                    ttf.cmap.isMacRoman && !symbolic -> name?.let { macRomanCodeOf(it) }?.let { ttf.glyphIdForCodePoint(it) } ?: 0
+                    cmap.isMacRoman && !symbolic -> 0
                     // The glyph of the raw code is a guess, so a name that has no Unicode value asks `post` first.
                     name != null && textForByte[code and 0xFF]?.let(::singleCodePoint) == null -> 0
                     else -> ttf.glyphIdForCodePoint(resolveByteToUnicode(code))
                 }
-                // A name that the cmap does not find may be in the `post` table (#1140).
-                if (g == 0 && name != null && name != ".notdef") g = ttf.glyphIdForPostName(name)
+                if (g == 0 && cmap.isSymbol) g = cmap.glyphIdForSymbol(code)
+                // A name that the cmap does not find may be in the `post` table (#1140). An encoding that the
+                // font leaves out is only assumed, and counts where no subtable says better (#1406).
+                val named = givenNameForByte?.get(code and 0xFF) ?: if (cmap.isEmpty) name ?: Encodings.standardEncoding[code and 0xFF] else null
+                if (g == 0 && named != null && named != ".notdef") g = ttf.glyphIdForPostName(named)
                 if (g == 0) g = ttf.glyphIdForCodePoint(code and 0xFF)
                 if (g == 0) g = ttf.glyphIdForCodePoint(0xF000 or (code and 0xFF))
                 if (g == 0 && (code and 0xFF) in 1 until ttf.numGlyphs) g = code and 0xFF
@@ -415,7 +422,7 @@ public class PdfFont private constructor(
             // An embedded program's own encoding is the base when the font names none (ISO 32000-1,
             // Tables 111 and 114, #469). A standard 14 font that is not embedded keeps the default.
             val builtIn = embeddedCff?.builtInEncoding ?: embeddedType1?.builtInEncoding
-            val nameTable = resolveEncoding(dict, baseFont, subtype, flags, refs, builtIn)
+            val nameTable = resolveEncoding(dict, refs, default = builtIn ?: defaultEncodingFor(baseFont, subtype, flags))
             // ZapfDingbats names its glyphs a1 to a206, which only its own list maps (#305).
             val dingbats = Standard14Widths.canonicalName(baseFont) == "ZapfDingbats"
             val textTable = Array(256) { i ->
@@ -433,6 +440,7 @@ public class PdfFont private constructor(
                 baseFont, subtype, nameTable, textTable, toUnicode,
                 wt.widths, wt.present, wt.missingWidth,
                 embeddedTtf, embeddedCff, embeddedType1, composite = null, builtinCff = builtinCff, flags = flags,
+                givenNameForByte = if (embeddedTtf == null) null else resolveEncoding(dict, refs, default = arrayOfNulls(256)),
             )
         }
 
@@ -479,15 +487,11 @@ public class PdfFont private constructor(
 
         private fun resolveEncoding(
             dict: PdfDictionary,
-            baseFont: String,
-            subtype: String,
-            flags: Int,
             refs: IndirectResolver,
-            /** The embedded program's own encoding, or null. */
-            builtIn: Array<String?>?,
+            /** What stands where the file names no base: the encoding of the embedded program, or an assumed one. */
+            default: Array<String?>,
         ): Array<String?> {
             val raw = dict["Encoding"]?.resolve(refs)
-            val default = builtIn ?: defaultEncodingFor(baseFont, subtype, flags)
             return when {
                 raw is PdfName -> namedEncoding(raw.value) ?: default
                 raw is PdfDictionary -> {

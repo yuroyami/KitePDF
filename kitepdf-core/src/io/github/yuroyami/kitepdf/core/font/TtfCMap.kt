@@ -16,16 +16,19 @@ import io.github.yuroyami.kitepdf.core.PdfFormatException
  */
 public class TtfCMap private constructor(
     private val subtable: Subtable,
-    private val macRoman: Boolean = false,
     private val variations: VariationSequences? = null,
     private val symbols: Subtable? = null,
+    private val macRoman: Subtable? = null,
 ) {
 
     /**
      * The glyph of the byte [code] in a symbolic font: by the (3,0) subtable, whose codes stand in the
      * range from 0xF000, or else by the (1,0) one, or 0 when the font has neither (ISO 32000-1, 9.6.6.4; #1136).
      */
-    internal fun glyphIdForSymbol(code: Int): Int = symbols?.glyphId(code and 0xFF) ?: 0
+    internal fun glyphIdForSymbol(code: Int): Int = (symbols ?: macRoman)?.glyphId(code and 0xFF) ?: 0
+
+    /** The glyph of the Mac OS Roman [code] by the (1,0) subtable, or 0 when the font has none (ISO 32000-1, 9.6.6.4). */
+    internal fun glyphIdForMacRoman(code: Int): Int = macRoman?.glyphId(code and 0xFF) ?: 0
 
     /**
      * The glyph that [codePoint] followed by the variation selector [selector] draws, by the
@@ -49,7 +52,13 @@ public class TtfCMap private constructor(
      * codes rather than Unicode, so a glyph name must go through that encoding first
      * (ISO 32000-1, 9.6.6.4; #677).
      */
-    internal val isMacRoman: Boolean get() = macRoman
+    internal val isMacRoman: Boolean get() = subtable === macRoman
+
+    /** Whether the subtable in use is the (3,0) one, whose codes are those of the font itself. */
+    internal val isSymbol: Boolean get() = subtable === symbols
+
+    /** Whether the font has no subtable that reads, so no code has a glyph. */
+    internal val isEmpty: Boolean get() = subtable === EmptySubtable
 
     public companion object {
         /** A cmap that maps every code point to `.notdef`: for CID-keyed fonts that ship no `cmap`. */
@@ -109,14 +118,10 @@ public class TtfCMap private constructor(
                 val sub = subtableOf(rec)
                 if (sub !== EmptySubtable) {
                     // A symbolic font takes the (3,0) or the (1,0) subtable though a Unicode one is there (#1136).
-                    val symbols = ranked.filter { (it.platform == 3 && it.encoding == 0) || (it.platform == 1 && it.encoding == 0) }
+                    // A nonsymbolic one takes the (1,0) subtable though a (3,0) one is there.
+                    fun first(platform: Int) = ranked.filter { it.platform == platform && it.encoding == 0 }
                         .firstNotNullOfOrNull { r -> (if (r === rec) sub else subtableOf(r)).takeIf { it !== EmptySubtable } }
-                    return TtfCMap(
-                        sub,
-                        macRoman = rec.platform == 1 && rec.encoding == 0,
-                        variations = variations,
-                        symbols = symbols,
-                    )
+                    return TtfCMap(sub, variations, symbols = first(3), macRoman = first(1))
                 }
             }
             return TtfCMap(EmptySubtable)
