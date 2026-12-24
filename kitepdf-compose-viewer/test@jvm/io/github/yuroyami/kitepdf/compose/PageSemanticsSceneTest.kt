@@ -10,10 +10,26 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.unit.Density
+import androidx.compose.runtime.CompositionLocalProvider
 import io.github.yuroyami.kitepdf.PdfAction
 import io.github.yuroyami.kitepdf.PdfDocument
 import io.github.yuroyami.kitepdf.PdfFormState
 import io.github.yuroyami.kitepdf.PdfScriptHandler
+import io.github.yuroyami.kitepdf.cbz.CbzDocument
+import io.github.yuroyami.kitepdf.core.KiteDocument
+import io.github.yuroyami.kitepdf.difftest.Oracles
+import io.github.yuroyami.kitepdf.difftest.orSkip
+import io.github.yuroyami.kitepdf.svg.SvgDocument
+import io.github.yuroyami.kitepdf.xps.XpsBlock
+import io.github.yuroyami.kitepdf.xps.XpsBuilder
+import io.github.yuroyami.kitepdf.xps.XpsDocument
+import io.github.yuroyami.kitepdf.xps.XpsLink
+import io.github.yuroyami.kitepdf.xps.XpsOutlineItem
+import java.awt.image.BufferedImage
+import java.io.ByteArrayOutputStream
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
+import javax.imageio.ImageIO
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -117,6 +133,55 @@ class PageSemanticsSceneTest {
                 }
             }
         }
+    }
+
+    private fun heard(document: KiteDocument, strings: KiteViewerStrings = KiteViewerStrings(), last: ImageComposeScene.() -> SemanticsNode?, check: ImageComposeScene.() -> Unit) {
+        val state = KiteDocViewState(document)
+        ImageComposeScene(width = 200, height = 300, density = Density(1f)) {
+            CompositionLocalProvider(LocalKiteViewerStrings provides strings) {
+                KiteDocView(state = state, modifier = Modifier.fillMaxSize(), layout = KiteDocLayout.Paged())
+            }
+        }.use { scene ->
+            SceneTestDriver(scene).pumpUntilState { scene.last() != null }
+            scene.check()
+        }
+    }
+
+    private fun SemanticsNode?.isPicture() = assertEquals(Role.Image, assertNotNull(this).config.getOrNull(SemanticsProperties.Role))
+
+    /** XPS, SVG and comics give a screen reader their pictures and their text as well (#1390). */
+    @Test
+    fun a_page_of_every_format_gives_its_pictures_and_its_text() {
+        val font = Oracles.font("DejaVuSans.ttf", "DroidSansFallbackFull.ttf").orSkip("A font").readBytes()
+        val pixel = ByteArrayOutputStream().also { ImageIO.write(BufferedImage(20, 30, BufferedImage.TYPE_INT_RGB), "png", it) }.toByteArray()
+        val xps = XpsBuilder().page(200.0, 300.0) {
+            block(XpsBlock.Paragraph) { text("Chapter", 20.0, 40.0, font(font), 14.0, name = "Top") }
+            block(XpsBlock.Figure) { image(pixel, 20.0, 100.0, 60.0, 60.0, "A kite.", longDescription = "It is red.") }
+        }.outline(listOf(XpsOutlineItem("Chapter", XpsLink.Name("Top")))).build()
+        heard(XpsDocument.open(xps), last = { texted(this, "Chapter") }) {
+            assertTrue(texted(this, "Chapter")!!.config.contains(SemanticsProperties.Heading))
+            // The name ends with a full stop already.
+            described(this, "A kite. It is red.").isPicture()
+        }
+
+        val svg = """<svg xmlns="http://www.w3.org/2000/svg" width="200" height="300"><g><title>Sun</title><desc>It rises.</desc><circle cx="50" cy="50" r="20"/></g><text x="20" y="200">Morning</text></svg>"""
+        heard(SvgDocument.open(svg.encodeToByteArray()), last = { texted(this, "Morning") }) {
+            val sun = described(this, "Sun. It rises.")
+            sun.isPicture()
+            assertTrue(sun!!.boundsInRoot.width < 100f, "the picture is at ${sun.boundsInRoot}")
+        }
+
+        fun comic(info: String?) = CbzDocument.open(
+            ByteArrayOutputStream().also { bytes ->
+                ZipOutputStream(bytes).use { zip ->
+                    for ((name, data) in listOfNotNull("1.png" to pixel, info?.let { "ComicInfo.xml" to it.encodeToByteArray() })) { zip.putNextEntry(ZipEntry(name)); zip.write(data) }
+                }
+            }.toByteArray(),
+        )
+        heard(comic("""<ComicInfo><Pages><Page Image="0" Bookmark="The start"/></Pages></ComicInfo>"""), last = { described(this, "The start") }) { described(this, "The start").isPicture() }
+        // A picture that nobody named still says that it is there, in the words of the host.
+        heard(comic(null), last = { described(this, "Image") }) { described(this, "Image").isPicture() }
+        heard(comic(null), KiteViewerStrings(image = "Bild"), last = { described(this, "Bild") }) { described(this, "Bild").isPicture() }
     }
 
     /** A form that changes at frame rate rebuilds the field nodes a few times, and the text and link nodes not at all (#666). */

@@ -528,7 +528,7 @@ final class io.github.yuroyami.kitepdf.compose/KiteTextSelection { // io.github.
 }
 
 final class io.github.yuroyami.kitepdf.compose/KiteViewerStrings { // io.github.yuroyami.kitepdf.compose/KiteViewerStrings|null[0]
-    constructor <init>(kotlin/Function2<kotlin/Int, kotlin/Int?, kotlin/String> = ..., kotlin/String = ..., kotlin/String = ..., kotlin/Function2<kotlin/Int, kotlin/Int, kotlin/String> = ..., kotlin/String = ..., kotlin/String = ..., kotlin/String = ..., kotlin/String = ..., kotlin/String = ..., kotlin/Function2<io.github.yuroyami.kitepdf.core.xml/KiteXmlError, kotlin/Int, kotlin/String> = ...) // io.github.yuroyami.kitepdf.compose/KiteViewerStrings.<init>|<init>(kotlin.Function2<kotlin.Int,kotlin.Int?,kotlin.String>;kotlin.String;kotlin.String;kotlin.Function2<kotlin.Int,kotlin.Int,kotlin.String>;kotlin.String;kotlin.String;kotlin.String;kotlin.String;kotlin.String;kotlin.Function2<io.github.yuroyami.kitepdf.core.xml.KiteXmlError,kotlin.Int,kotlin.String>){}[0]
+    constructor <init>(kotlin/Function2<kotlin/Int, kotlin/Int?, kotlin/String> = ..., kotlin/String = ..., kotlin/String = ..., kotlin/Function2<kotlin/Int, kotlin/Int, kotlin/String> = ..., kotlin/String = ..., kotlin/String = ..., kotlin/String = ..., kotlin/String = ..., kotlin/String = ..., kotlin/Function2<io.github.yuroyami.kitepdf.core.xml/KiteXmlError, kotlin/Int, kotlin/String> = ..., kotlin/String = ...) // io.github.yuroyami.kitepdf.compose/KiteViewerStrings.<init>|<init>(kotlin.Function2<kotlin.Int,kotlin.Int?,kotlin.String>;kotlin.String;kotlin.String;kotlin.Function2<kotlin.Int,kotlin.Int,kotlin.String>;kotlin.String;kotlin.String;kotlin.String;kotlin.String;kotlin.String;kotlin.Function2<io.github.yuroyami.kitepdf.core.xml.KiteXmlError,kotlin.Int,kotlin.String>;kotlin.String){}[0]
 
     final val cancel // io.github.yuroyami.kitepdf.compose/KiteViewerStrings.cancel|{}cancel[0]
         final fun <get-cancel>(): kotlin/String // io.github.yuroyami.kitepdf.compose/KiteViewerStrings.cancel.<get-cancel>|<get-cancel>(){}[0]
@@ -536,6 +536,8 @@ final class io.github.yuroyami.kitepdf.compose/KiteViewerStrings { // io.github.
         final fun <get-formField>(): kotlin/String // io.github.yuroyami.kitepdf.compose/KiteViewerStrings.formField.<get-formField>|<get-formField>(){}[0]
     final val highlightColor // io.github.yuroyami.kitepdf.compose/KiteViewerStrings.highlightColor|{}highlightColor[0]
         final fun <get-highlightColor>(): kotlin/Function2<kotlin/Int, kotlin/Int, kotlin/String> // io.github.yuroyami.kitepdf.compose/KiteViewerStrings.highlightColor.<get-highlightColor>|<get-highlightColor>(){}[0]
+    final val image // io.github.yuroyami.kitepdf.compose/KiteViewerStrings.image|{}image[0]
+        final fun <get-image>(): kotlin/String // io.github.yuroyami.kitepdf.compose/KiteViewerStrings.image.<get-image>|<get-image>(){}[0]
     final val link // io.github.yuroyami.kitepdf.compose/KiteViewerStrings.link|{}link[0]
         final fun <get-link>(): kotlin/String // io.github.yuroyami.kitepdf.compose/KiteViewerStrings.link.<get-link>|<get-link>(){}[0]
     final val markupErrors // io.github.yuroyami.kitepdf.compose/KiteViewerStrings.markupErrors|{}markupErrors[0]

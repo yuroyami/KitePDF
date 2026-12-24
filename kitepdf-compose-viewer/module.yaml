@@ -42,6 +42,9 @@ test-dependencies@jvm:
   - //kitepdf-javascript
   # A comic page that is an animated WebP plays in the viewer (#939).
   - //kitepdf-cbz
+  # What a screen reader finds on a page of each format (#1390).
+  - //kitepdf-svg
+  - //kitepdf-xps
   - $libs.skiko.awt.runtime.macos.arm64
   - $libs.skiko.awt.runtime.macos.x64
   - $libs.skiko.awt.runtime.linux.x64
