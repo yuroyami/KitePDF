@@ -116,7 +116,32 @@ A brush is a color, a linear or radial gradient, an image or a drawing (`XpsBrus
 KitePDF follows the embedding rights of the font. A font whose licence forbids embedding is refused, and one that forbids subsets goes in whole. A font for preview and print only marks the file, and nobody may edit that document afterwards. KitePDF then refuses to edit it too.
 
 !!! note
-    `text` does not join Arabic letters or choose the forms that Indic scripts need. Shape such text yourself and give the result to `glyphs`, or draw it from a document that is laid out already, such as an EPUB.
+    `text` does not join Arabic letters or choose the forms that Indic scripts need. Use `shapedText` or `paragraph` for such scripts.
+
+### Shaped text and paragraphs
+
+The `kitepdf` module shapes text for XPS as it does [for PDF](writing.md#shaped-text-and-paragraphs), with the same line breaks. Load the font as a `ShapedXpsFont`:
+
+```kotlin
+import io.github.yuroyami.kitepdf.writer.ShapedXpsFont
+import io.github.yuroyami.kitepdf.writer.TextAlign
+import io.github.yuroyami.kitepdf.writer.paragraph
+import io.github.yuroyami.kitepdf.writer.shapedText
+
+val naskh = ShapedXpsFont.load(ttfBytes)
+
+XpsBuilder().page(595.0, 842.0) {
+    shapedText(naskh, 24.0, 72.0, 100.0, "سلام")         // one line; returns its width
+    val result = paragraph(
+        naskh, 11.0, x = 72.0, y = 130.0, width = 300.0, height = 600.0,
+        text = article, align = TextAlign.Justify, language = "ar",
+    )
+    // result.overflow is the text that did not fit: continue it on the next page.
+}
+```
+
+- `y` of `shapedText` is the baseline, and `y` of `paragraph` is the top of the box. Both run down the page.
+- An element of XPS runs in one direction, so a line that mixes directions becomes several elements. They follow the order of the text.
 
 ## Accessibility
 
@@ -161,7 +186,9 @@ val xps = XpsBuilder().addDocument(pdf).build()
 val some = XpsBuilder().addDocument(pdf, pages = listOf(4, 0)).addPage(svg.pages[0]).build()
 ```
 
-This works for every `KitePage`. Text stays text and can be searched, with an embedded font made of the letters that were drawn. Lines and gradients stay sharp, and a JPEG keeps its bytes.
+[`convertTo`](converting.md) does this for a whole document, with a report of what went wrong. Pass `sizeOf` to `addDocument` to put each page on a sheet of another size.
+
+This works for every `KitePage`. Text stays text and can be searched, with an embedded font made of the letters that were drawn. The text of a scan, which a PDF holds unseen under its image, goes along unseen. Lines and gradients stay sharp, and a JPEG keeps its bytes.
 
 XPS has no blend modes, no knockout groups and no color meshes. The area of such a drawing becomes a picture. `XpsDrawingOptions` says how:
 
@@ -288,7 +315,6 @@ val answer = XpsSigner(open, certificates, signingTime, request = request)
 
 ## Limits of writing
 
-- The text of a scan that a PDF holds under its image does not go over, because it draws nothing.
 - Vertical text looks right, but each character is an element of its own, so a search finds single characters only.
 - The outline of a document that `appendPages` adds does not come along. `XpsBuilder.addDocument` takes it.
 - A stamp is not in the reading order of the page.
