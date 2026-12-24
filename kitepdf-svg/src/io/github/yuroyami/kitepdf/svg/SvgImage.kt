@@ -52,11 +52,11 @@ import kotlin.math.sqrt
  * `stroke-opacity`, `fill-rule`, `display` and `visibility` with inheritance;
  * `transform` (translate/scale/rotate/skewX/skewY/matrix); linear and radial
  * gradients and `<pattern>` tiles as paint; `clip-path`; and `mask`, by
- * luminance or by alpha. Embedded `<style>` rules support type,
- * universal, class and ID selectors, their compounds and comma lists, with
- * specificity, source order and `!important` (SVG 1.1, section 6).
- * Combinators, attribute/pseudo selectors, CSS escapes, at-rules and external
- * stylesheets are not interpreted.
+ * luminance or by alpha. Embedded `<style>` rules support type, universal,
+ * class, ID and attribute selectors, the combinators, and the pseudo-classes
+ * about where an element stands, with specificity, source order and
+ * `!important` (SVG 1.1, section 6). At-rules, except for `@keyframes`, and
+ * external stylesheets are not interpreted.
  *
  * Text is measured against standard-font metrics and drawn through a host
  * typeface, because SVG ships no font file of its own.

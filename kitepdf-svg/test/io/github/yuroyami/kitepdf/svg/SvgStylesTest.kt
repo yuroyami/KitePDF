@@ -201,14 +201,28 @@ class SvgStylesTest {
         assertEquals(green, glyphs.color)
     }
 
+    /** Chromium 159 fills the eight squares with these colours (#1358). */
+    @Test
+    fun combinators_attributes_and_places_select() {
+        val drawn = fills("""
+            <style>
+              g rect { fill:#010101 } svg > rect { fill:#020202 } rect + rect { fill:#030303 } g ~ rect { fill:#040404 }
+              [data-n="5"] { fill:#050505 } rect:nth-child(4) { fill:#060606 } g > rect:not(.x):last-child { fill:#070707 }
+              g .x { fill:#080808 } .x { fill:#090909 } :is(#q, circle).y { fill:#0a0a0a } #none, :hover { fill:red }
+            </style>
+            ${rect()}<g>${rect()}${rect()}${rect("class='x'")}${rect("data-n='5'")}${rect()}</g>${rect("class='x'")}${rect("id='q' class='y'")}
+        """.trimIndent())
+        assertEquals(listOf(2, 1, 3, 8, 6, 7, 6, 10), drawn.map { (it.color.r * 255 + 0.5).toInt() })
+    }
+
     @Test
     fun unsupported_selectors_and_nested_at_rules_cannot_leak_styles() {
         val drawn = fills("""
             <style>
               @import url('anything.css');
               @media all { rect { fill: red !important } @supports (display:grid) { .a { fill: red } } }
-              g rect { fill:red } g > rect { fill:red } rect + rect { fill:red }
-              [class=a] { fill:red } .a:hover { fill:red } svg|rect { fill:red }
+              g ! rect { fill:red } g >> rect { fill:red } rect::before { fill:red }
+              [class!=a] { fill:red } .a:hover { fill:red } svg|rect { fill:red }
               .a, :unknown { fill:red } .a, { fill:red } .a\:b { fill:red }
               .a { fill:lime }
             </style>

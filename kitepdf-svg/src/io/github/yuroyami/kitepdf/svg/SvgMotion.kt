@@ -215,7 +215,7 @@ public class SvgMotion private constructor(
             val before = copy.attrs
             if (before == attrs) return
             copy.attrs = attrs
-            image.styles.forget(copy)
+            if (before["class"] != attrs["class"] && image.styles.looksAround("class")) image.styles.forgetAll() else image.styles.forget(copy)
             if (before["id"] != attrs["id"]) image.forgetIds()
             measured?.attributeChanged(copy, if (before["id"] != attrs["id"]) "id" else if (before["class"] != attrs["class"]) "class" else "style")
             if (copy === root && (before["viewbox"] != attrs["viewbox"])) { image = original.over(root, host); measured = null }

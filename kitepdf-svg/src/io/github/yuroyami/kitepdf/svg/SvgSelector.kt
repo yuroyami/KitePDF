@@ -28,7 +28,14 @@ internal interface SelectorTree<T : Any> {
  * combinators, and the pseudo-classes about where an element stands. The editor finds elements with
  * it ([XmlTree]), and so do the style sheets of an SVG ([StyledTree]).
  */
-internal class SvgSelector<T : Any> private constructor(private val tree: SelectorTree<T>, private val alternatives: List<Complex<T>>) {
+internal class SvgSelector<T : Any> private constructor(
+    private val tree: SelectorTree<T>,
+    private val alternatives: List<Complex<T>>,
+    /** Whether an element can match because of another one: its parent, its siblings or what is in it. */
+    val looksAround: Boolean,
+    /** The attributes that it reads, in lower case and without a prefix. */
+    val attributes: Set<String>,
+) {
 
     /** A compound, and the combinator between it and the compound before it: ` `, `>`, `+` or `~`. */
     private class Step<T>(val combinator: Char, val tests: List<(T) -> Boolean>)
@@ -65,6 +72,8 @@ internal class SvgSelector<T : Any> private constructor(private val tree: Select
     private class Parser<T : Any>(private val s: String, private val tree: SelectorTree<T>) {
         private var i = 0
         private var weight = 0
+        private var around = false
+        private val attributes = HashSet<String>()
 
         fun fail(why: String): Nothing = throw IllegalArgumentException("\"$s\" is no selector: $why at ${i + 1}")
 
@@ -82,7 +91,7 @@ internal class SvgSelector<T : Any> private constructor(private val tree: Select
                 weight = 0
                 val steps = complex()
                 out.add(Complex(steps, weight))
-                if (i < s.length && s[i] == ',') i++ else return SvgSelector(tree, out)
+                if (i < s.length && s[i] == ',') i++ else return SvgSelector(tree, out, around, attributes)
             }
         }
 
@@ -93,6 +102,7 @@ internal class SvgSelector<T : Any> private constructor(private val tree: Select
                 val gap = space()
                 val c = s.getOrNull(i)
                 if (c == null || c == ',' || c == ')') return steps
+                around = true
                 if (c == '>' || c == '+' || c == '~') { i++; space(); steps.add(Step(c, compound())) }
                 else if (gap) steps.add(Step(' ', compound()))
                 else fail("there is a \"$c\"")
@@ -120,8 +130,8 @@ internal class SvgSelector<T : Any> private constructor(private val tree: Select
             else if (i < s.length && (s[i].isLetter() || s[i] == '_' || s[i] == '\\' || s[i] == '-')) name().let { type -> weight += TYPE; tests.add { tree.isNamed(it, type) } }
             while (i < s.length) {
                 when (s[i]) {
-                    '#' -> { i++; weight += ID; name().let { id -> tests.add { tree.hasId(it, id) } } }
-                    '.' -> { i++; weight += CLASS; name().let { c -> tests.add { tree.hasClass(it, c) } } }
+                    '#' -> { i++; weight += ID; attributes += "id"; name().let { id -> tests.add { tree.hasId(it, id) } } }
+                    '.' -> { i++; weight += CLASS; attributes += "class"; name().let { c -> tests.add { tree.hasClass(it, c) } } }
                     '[' -> { weight += CLASS; tests.add(attribute()) }
                     ':' -> tests.add(pseudo())
                     else -> break
@@ -137,6 +147,7 @@ internal class SvgSelector<T : Any> private constructor(private val tree: Select
             // CSS writes a prefix with a bar, and the markup with a colon. Both are taken.
             var name = name(colon = true)
             if (i + 1 < s.length && s[i] == '|' && s[i + 1] != '=') { i++; name += ":" + name() }
+            attributes += name.substringAfterLast(':').lowercase()
             space()
             if (i < s.length && s[i] == ']') { i++; return { tree.attribute(it, name) != null } }
             val operator = if (i < s.length && s[i] in "~|^$*") s[i++] else '='
@@ -177,6 +188,7 @@ internal class SvgSelector<T : Any> private constructor(private val tree: Select
                 i++
                 val test: (T) -> Boolean = if (name.startsWith("nth")) {
                     weight += CLASS
+                    around = true
                     val (a, b) = nth()
                     place(a, b, last = "last" in name, typed = name.endsWith("type"))
                 } else {
@@ -191,6 +203,7 @@ internal class SvgSelector<T : Any> private constructor(private val tree: Select
                 return test
             }
             weight += CLASS
+            if (name != "root" && name !in tree.never) around = true
             return when (name) {
                 "root" -> { e -> tree.parent(e) == null }
                 "empty" -> { e -> tree.isEmpty(e) }
