@@ -31,7 +31,6 @@ import androidx.compose.ui.input.pointer.isCtrlPressed
 import androidx.compose.ui.input.pointer.isMetaPressed
 import androidx.compose.ui.input.pointer.isOutOfBounds
 import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.animation.core.AnimationState
 import androidx.compose.animation.core.animateDecay
 import androidx.compose.animation.core.exponentialDecay
@@ -733,13 +732,12 @@ private const val KEY_ZOOM_STEP = 1.25f
  * the other arrows go back, and Home and End go to the ends. Along a vertical reading axis, Page
  * Down, Page Up, Space and the up and down arrows first scroll a strip, or pan a page taller than
  * the view, and turn only at its edge (#661). Where pages advance to the left, in
- * a horizontal layout that is right to left or reversed, the left arrow goes forward. Ctrl or Cmd
+ * a horizontal layout that is reversed, the left arrow goes forward. Ctrl or Cmd
  * with plus, minus and 0 zooms in, out and back to fit. [paging] and [zooming] turn either set off.
  */
 internal fun keyAction(
     event: KeyEvent,
     layout: KiteDocLayout,
-    direction: LayoutDirection,
     paging: Boolean,
     zooming: Boolean,
 ): (suspend (KiteDocViewState) -> Unit)? {
@@ -760,11 +758,11 @@ internal fun keyAction(
     val (horizontal, reversed) = when (layout) {
         is KiteDocLayout.Paged -> (layout.orientation == androidx.compose.foundation.gestures.Orientation.Horizontal) to layout.reverseLayout
         is KiteDocLayout.Spread -> (layout.orientation == androidx.compose.foundation.gestures.Orientation.Horizontal) to layout.reverseLayout
-        is KiteDocLayout.Continuous -> (layout.orientation == androidx.compose.foundation.gestures.Orientation.Horizontal) to false
+        is KiteDocLayout.Continuous -> (layout.orientation == androidx.compose.foundation.gestures.Orientation.Horizontal) to layout.reverseLayout
         else -> false to false
     }
-    // A pager's reverseLayout is absolute, the book's direction (#652); a strip mirrors with the app.
-    val forwardIsLeft = horizontal && if (layout is KiteDocLayout.Continuous) direction == LayoutDirection.Rtl else reversed
+    // reverseLayout is absolute, the book's direction and not the app's (#652, #1238).
+    val forwardIsLeft = horizontal && reversed
     // Along a vertical reading axis, a page taller than the view scrolls before it turns, as in a
     // browser: Page Down and Space by about one view, the arrows by a step (#661).
     fun within(forward: Boolean, byView: Boolean): suspend (KiteDocViewState) -> Unit = { state ->

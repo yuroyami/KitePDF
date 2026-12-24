@@ -48,6 +48,12 @@ public sealed interface KiteDocLayout {
          * [KiteRenderSpec.Vectorized] mode, or with no cache, nothing is drawn ahead.
          */
         val prefetchPages: Int = 1,
+        /**
+         * Puts page N+1 to the LEFT of page N in a horizontal strip, for a right-to-left book. The
+         * direction is the book's, not the app's, as in [Paged]: false puts page N+1 to the right
+         * in a right-to-left app too (#1238). A vertical strip always runs down and ignores it.
+         */
+        val reverseLayout: Boolean = false,
     ) : KiteDocLayout {
         init {
             require(prefetchPages >= 0) { "prefetchPages must be >= 0 (was $prefetchPages)" }

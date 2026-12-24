@@ -175,6 +175,7 @@ KiteDocView(
 
 - `fit`: `KitePageFit.WIDTH` (the default) fills the width of a vertical strip, so a tall page scrolls through the viewport. `KitePageFit.PAGE` shrinks each page until the whole page shows.
 - `prefetchPages`: when the strip stops, the viewer draws this many pages on each side of the screen into its cache, so a scroll to them shows them at once. The default is 1, and 0 draws nothing ahead. It needs `Rasterized` mode and a cache budget above 0: a `Vectorized` page has no bitmap to draw ahead.
+- `reverseLayout`: puts the next page on the left in a horizontal strip, for a right-to-left book. The direction is the book's, so `false` puts the next page on the right in a right-to-left app too. A vertical strip ignores it.
 - `contentPadding`: space at the ends of the strip for your own controls. The pages still scroll under them.
 
 Use it for documents that people read from start to end, such as papers and reports.

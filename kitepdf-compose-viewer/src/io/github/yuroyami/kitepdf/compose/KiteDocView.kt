@@ -275,7 +275,6 @@ public fun KiteDocView(
     val scriptScope = rememberCoroutineScope()
     val uriHandler = LocalUriHandler.current
     val scriptLane = remember { newScriptLane() }
-    val direction = LocalLayoutDirection.current
     // A continuous strip does not zoom out below fit: it would shrink into a band (#398).
     val zoomFloor = if (layout is KiteDocLayout.Continuous) maxOf(1f, zoomSpec.minZoom) else zoomSpec.minZoom
     val zoomRange = zoomFloor..maxOf(zoomFloor, zoomSpec.maxZoom)
@@ -311,7 +310,7 @@ public fun KiteDocView(
         }
         // A strip that the host keeps from scrolling still moves inside a page that overflows (#1316).
         state.stripHoldsPage = layout is KiteDocLayout.Continuous && !userScrollEnabled
-        state.stripAdvancesLeft = (layout as? KiteDocLayout.Continuous)?.orientation == Orientation.Horizontal && direction == LayoutDirection.Rtl
+        state.stripAdvancesLeft = layout is KiteDocLayout.Continuous && layout.orientation == Orientation.Horizontal && layout.reverseLayout
         state.resetsZoomOnTurn = zoomSpec.resetZoomOnPageChange
         state.takeZoomRange(zoomRange)
     }
@@ -496,7 +495,7 @@ public fun KiteDocView(
             .onKeyEvent { event ->
                 // A field with the caret keeps its keys, even the ones it does not use.
                 if (state.focusedField != null || state.choiceField != null) return@onKeyEvent false
-                val action = keyAction(event, layout, direction, paging = userScrollEnabled, zooming = zoomSpec.pinchEnabled)
+                val action = keyAction(event, layout, paging = userScrollEnabled, zooming = zoomSpec.pinchEnabled)
                     ?: return@onKeyEvent false
                 tapScope.launch { action(state) }
                 true
@@ -973,6 +972,8 @@ private fun ContinuousLayout(
                 modifier = anchored,
                 state = listState,
                 horizontalArrangement = Arrangement.spacedBy(pageSpacing),
+                // Compose reads reverseLayout relative to the app's direction; the layout's is absolute (#1238).
+                reverseLayout = layout.reverseLayout != (direction == LayoutDirection.Rtl),
                 userScrollEnabled = listScrollEnabled,
                 contentPadding = layout.contentPadding,
             ) {

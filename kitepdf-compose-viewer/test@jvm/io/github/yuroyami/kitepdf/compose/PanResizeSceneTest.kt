@@ -181,7 +181,7 @@ class PanResizeSceneTest {
         val turned = IntSize(660, 300)
         val layouts = listOf(
             KiteDocLayout.Continuous(), KiteDocLayout.Continuous(fit = KitePageFit.PAGE),
-            KiteDocLayout.Continuous(Orientation.Horizontal),
+            KiteDocLayout.Continuous(Orientation.Horizontal), KiteDocLayout.Continuous(Orientation.Horizontal, reverseLayout = true),
         )
         for (layout in layouts) for (zoom in listOf(1f, 2f)) for (offset in listOf(0, 150, 360)) {
             val state = KiteDocViewState(evenPdf(12, 612, 792))

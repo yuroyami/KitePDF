@@ -45,6 +45,7 @@ class StripNavigationSceneTest {
     /** The page, or where it starts along the strip. */
     private fun leading(place: Rect, layout: KiteDocLayout.Continuous, width: Int): Float = when {
         layout.orientation == Orientation.Vertical -> place.top
+        layout.reverseLayout -> width - place.right
         else -> place.left
     }
 
@@ -132,7 +133,7 @@ class StripNavigationSceneTest {
     /** Every navigation puts the leading edge of its page at the edge of the view, at every zoom (#1325). */
     @Test
     fun a_navigation_shows_the_page_from_its_edge_at_any_zoom() {
-        for (layout in listOf(vertical, sideways, vertical.copy(contentPadding = PaddingValues(top = 20.dp)))) for (zoom in listOf(1f, 2f, 4f)) {
+        for (layout in listOf(vertical, sideways, sideways.copy(reverseLayout = true), vertical.copy(contentPadding = PaddingValues(top = 20.dp)))) for (zoom in listOf(1f, 2f, 4f)) {
             val edge = if (layout.contentPadding.calculateTopPadding() > 0.dp) 20f else 0f
             viewerScene(KiteDocViewState(evenPdf(8, 200, 300)), 200, 300, layout = layout) {
                 fun check(page: Int, call: String) {
@@ -219,6 +220,41 @@ class StripNavigationSceneTest {
             go { state.scrollToPage(6) }
             go { state.scrollTo(saved) }
             assertEquals(before.top, placeOf(4).top, 2f)
+        }
+    }
+
+    /** The next page of a sideways strip is where reverseLayout puts it, whatever the app's direction is (#1238). */
+    @Test
+    fun a_sideways_strip_runs_as_the_book_does() {
+        for (direction in LayoutDirection.entries) for (reversed in listOf(false, true)) {
+            val name = "$direction, reversed $reversed"
+            val layout = sideways.copy(reverseLayout = reversed)
+            var mark: KiteBookmark? = null
+            // Pages 100 px wide in a view of 250 px.
+            viewerScene(KiteDocViewState(evenPdf(8, 100, 300)), 250, 300, layout = layout, direction = direction) {
+                val step = placeOf(1).left - placeOf(0).left
+                assertTrue(if (reversed) step < -90f else step > 90f, "$name: page 1 is $step px from page 0")
+                assertEquals(0f, leading(placeOf(0), layout, 250), 1f, name)
+                go { state.scrollToPage(3) }
+                assertEquals(0f, leading(placeOf(3), layout, 250), 1f, "$name: scrollToPage")
+                drag(Offset(100f, 150f), Offset(100f, 150f), steps = 1)
+                press(if (reversed) Key.DirectionLeft else Key.DirectionRight)
+                assertEquals(4, state.currentPage, "$name: the arrow forward")
+                press(if (reversed) Key.DirectionRight else Key.DirectionLeft)
+                press(if (reversed) Key.DirectionRight else Key.DirectionLeft)
+                assertEquals(2, state.currentPage, "$name: the arrow back")
+                mark = onTestUiThread { state.currentBookmark() }
+                // A drag moves the pages with the finger.
+                val before = placeOf(2).left
+                drag(Offset(100f, 150f), Offset(if (reversed) 160f else 40f, 150f))
+                driver.pumpFrames(30)
+                assertTrue(if (reversed) placeOf(3).left > before - 100f else placeOf(3).left < before + 100f, "$name: the drag went the wrong way")
+            }
+            viewerScene(KiteDocViewState(evenPdf(8, 100, 300), mark!!), 250, 300, layout = layout, direction = direction) {
+                driver.pumpFrames(5)
+                assertEquals(0f, leading(placeOf(2), layout, 250), 1f, "$name: the bookmark")
+                assertEquals(2, state.currentPage, "$name: the bookmark")
+            }
         }
     }
 }
