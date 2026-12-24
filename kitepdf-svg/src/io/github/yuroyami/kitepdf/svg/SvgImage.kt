@@ -288,7 +288,17 @@ public class SvgImage private constructor(
         val filterDepth: Int = 0,
         /** The targets of the uses the walk is inside, for the cycle check of drawUse (#991). */
         val useTargets: List<KiteXmlNode.Element> = emptyList(),
-    )
+    ) {
+        /**
+         * Where in the dashes the line starts, never below 0: a canvas takes no negative phase, as a
+         * PDF takes none, and SVG 2, 13.5.6 allows a negative offset, which is the same dashes later on.
+         */
+        val dashPhase: Double
+            get() {
+                val sum = if (dashOffset < 0) dash?.sum() ?: 0.0 else 0.0
+                return if (sum > 0 && sum.isFinite()) dashOffset.mod(sum) else dashOffset
+            }
+    }
 
     // The canvas travels as a parameter, exactly like ctm and Paint: a field
     // here made render() non-reentrant, so two concurrent renders of the same
@@ -1210,7 +1220,7 @@ public class SvgImage private constructor(
         if (strokeGradient != null || strokePattern != null) {
             val scale = sqrt(ctm.a * ctm.a + ctm.b * ctm.b + ctm.c * ctm.c + ctm.d * ctm.d)
             val outline = path.strokeOutline(
-                pdfStrokeStyle(paint.strokeW, paint.lineCap, paint.lineJoin, paint.miterLimit, paint.dash, paint.dashOffset),
+                pdfStrokeStyle(paint.strokeW, paint.lineCap, paint.lineJoin, paint.miterLimit, paint.dash, paint.dashPhase),
                 tolerance = if (scale > 0.0) 0.25 / scale else 0.1,
             )
             if (outline.isEmpty()) return
@@ -1225,7 +1235,7 @@ public class SvgImage private constructor(
         (middle ?: paint.stroke)?.let {
             canvas.strokePath(
                 path, ctm, it, paint.strokeW, paint.opacity * paint.strokeOpacity * (if (middle == null) paint.strokeAlpha else 1.0), KiteBlendMode.Normal,
-                dashArray = paint.dash, dashPhase = paint.dashOffset,
+                dashArray = paint.dash, dashPhase = paint.dashPhase,
                 lineCap = paint.lineCap, lineJoin = paint.lineJoin, miterLimit = paint.miterLimit,
             )
         }

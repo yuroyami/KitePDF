@@ -442,7 +442,7 @@ public class SvgGeometry(
         val path = shape(node)
         if (path == null || p.strokeW <= 0.0) emptyList()
         else PathGeometry.pieces(
-            path.strokeOutline(pdfStrokeStyle(p.strokeW, p.lineCap, p.lineJoin, p.miterLimit, p.dash, p.dashOffset), tolerance = min(0.05, p.strokeW / 100)),
+            path.strokeOutline(pdfStrokeStyle(p.strokeW, p.lineCap, p.lineJoin, p.miterLimit, p.dash, p.dashPhase), tolerance = min(0.05, p.strokeW / 100)),
             closed = true,
         )
     }.also { node.stroke = it }
