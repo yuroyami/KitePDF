@@ -1943,7 +1943,7 @@ public class PageRenderer(
     /**
      * Paints [fill] and then [stroke] of one operator, over the shape that [shape] gives. ISO 32000-1,
      * 11.7.4.4: the two are a knockout group, so the stroke replaces the fill under it, and a transparent
-     * stroke does not show it. An opaque Normal pair looks the same without the group. A pair that
+     * stroke does not show it. An opaque Normal stroke looks the same without the group. A pair that
      * overprints reads the page under it, which a group would hide, so it paints as two objects (#1072).
      */
     private fun fillAndStroke(state: GraphicsStack, shape: () -> KitePath?, fill: () -> Unit, stroke: () -> Unit) {
@@ -1951,6 +1951,8 @@ public class PageRenderer(
         fun blendsItself(pattern: KitePattern?) = (pattern as? KitePattern.Shading)?.extGState?.blendMode != null
         val plain = (s.fillAlpha >= 1.0 && s.strokeAlpha >= 1.0 && s.blendMode == KiteBlendMode.Normal) ||
             s.fillColorSpace.paintsNothing || s.strokeColorSpace.paintsNothing ||
+            // A pattern cell can be transparent itself, and a mask makes the stroke so.
+            (s.strokeAlpha >= 1.0 && s.blendMode == KiteBlendMode.Normal && s.strokePattern == null && s.softMask == null) ||
             blendsItself(s.fillPattern) || blendsItself(s.strokePattern) ||
             Overprint.inks(s, fill = true, outputIntent?.space) != null || Overprint.inks(s, fill = false, outputIntent?.space) != null
         val bounds = if (plain) null else shape()?.let { inkBounds(it, s, stroked = true) }
@@ -2145,7 +2147,7 @@ public class PageRenderer(
         }
     }
 
-    /** The box in user space that the fill or the stroke of [path] in [s] can mark, or null when it marks nothing. */
+    /** The box in user space that the fill or the stroke of [path] in [s] can mark on the page, or null when it marks nothing there. */
     private fun inkBounds(path: KitePath, s: GraphicsState, stroked: Boolean): io.github.yuroyami.kitepdf.core.KiteRectangle? {
         val box = path.rectangleBounds() ?: return null
         val det = kotlin.math.abs(s.ctm.a * s.ctm.d - s.ctm.b * s.ctm.c)
@@ -2155,7 +2157,14 @@ public class PageRenderer(
         val pixel = 1.0 / kotlin.math.sqrt(det)
         val reach = if (!stroked) 0.0 else maxOf(s.lineWidth, pixel) / 2 * maxOf(if (s.lineJoin == 0) s.miterLimit else 1.0, 1.5)
         val grow = reach + 2 * pixel
-        return io.github.yuroyami.kitepdf.core.KiteRectangle(box.left - grow, box.bottom - grow, box.right + grow, box.top + grow)
+        val page = pageClipIn(s.ctm)?.rectangleBounds() ?: return io.github.yuroyami.kitepdf.core.KiteRectangle(box.left - grow, box.bottom - grow, box.right + grow, box.top + grow)
+        // Two pixels past the page too, so its edge stays inside.
+        val edge = 2 * pixel
+        val left = maxOf(box.left - grow, page.left - edge)
+        val bottom = maxOf(box.bottom - grow, page.bottom - edge)
+        val right = minOf(box.right + grow, page.right + edge)
+        val top = minOf(box.top + grow, page.top + edge)
+        return if (left < right && bottom < top) io.github.yuroyami.kitepdf.core.KiteRectangle(left, bottom, right, top) else null
     }
 
     /**

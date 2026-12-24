@@ -4,6 +4,7 @@ import io.github.yuroyami.kitecanvas.vector.KitePath
 import io.github.yuroyami.kitepdf.core.render.RecordingCanvas
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 /** A fill and the stroke of the same operator are a knockout group: the stroke replaces the fill under it (ISO 32000-1, 11.7.4.4, #1072). */
 class FillStrokeGroupTest {
@@ -74,5 +75,20 @@ class FillStrokeGroupTest {
     fun an_opaque_fill_and_stroke_opens_no_group() {
         val calls = TestPdf.calls(smallPage("1 0 0 rg 20 20 60 60 re B"))
         assertEquals(0, calls.count { it is RecordingCanvas.Call.PushGroup })
+    }
+
+    /** An opaque stroke covers the fill under it, group or not. */
+    @Test
+    fun an_opaque_stroke_opens_no_group_over_a_transparent_fill() {
+        val calls = TestPdf.calls(smallPage("/A gs 1 0 0 rg 20 20 60 60 re B", "/ExtGState << /A << /ca 0.5 >> >>"))
+        assertEquals(0, calls.count { it is RecordingCanvas.Call.PushGroup })
+    }
+
+    /** What the page cuts off needs no layer. */
+    @Test
+    fun the_group_covers_no_more_than_the_page() {
+        val calls = TestPdf.calls(smallPage("/A gs 2 w -9000 -9000 20000 20000 re B", "/ExtGState << /A << /CA 0.5 >> >>"))
+        val box = calls.filterIsInstance<RecordingCanvas.Call.PushGroup>().single().bbox
+        assertTrue(box.left >= -5 && box.bottom >= -5 && box.right <= 105 && box.top <= 105, "$box")
     }
 }
