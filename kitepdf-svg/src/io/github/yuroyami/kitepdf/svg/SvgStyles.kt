@@ -18,10 +18,29 @@ import io.github.yuroyami.kitepdf.core.xml.KiteXmlNode
  * so they rank above presentation hints and below those rules of any specificity,
  * unless they are important.
  */
-internal class SvgStyles(root: KiteXmlNode.Element, host: ((KiteXmlNode.Element) -> String?)? = null) {
-    private val values: Map<KiteXmlNode.Element, Map<String, String>>
+internal class SvgStyles(
+    private val root: KiteXmlNode.Element,
+    private val host: ((KiteXmlNode.Element) -> String?)? = null,
+    /** True over a tree that a script changes: each element cascades when it is first asked for, until [forget] (#1377). */
+    private val live: Boolean = false,
+) {
+    private val values: Map<KiteXmlNode.Element, Map<String, String>> = if (live) emptyMap() else cascadeAll()
 
-    init {
+    private val liveValues = HashMap<KiteXmlNode.Element, Map<String, String>>()
+    private var liveRules: List<Rule>? = null
+
+    /** Cascades [el] again the next time, after a script changed its attributes. */
+    fun forget(el: KiteXmlNode.Element) {
+        liveValues.remove(el)
+    }
+
+    private fun liveValue(el: KiteXmlNode.Element, name: String): String? {
+        val rules = liveRules ?: rulesOf(elements()).also { liveRules = it }
+        if (rules.isEmpty() && host == null && "style" !in el.attrs) return el.attrs[name]?.trim()?.takeUnless { '!' in it }
+        return liveValues.getOrPut(el) { cascade(el, rules, host?.invoke(el)?.let(::declarations).orEmpty()) }[name]
+    }
+
+    private fun elements(): List<KiteXmlNode.Element> {
         val elements = ArrayList<KiteXmlNode.Element>()
         val pending = ArrayList<KiteXmlNode.Element>()
         pending.add(root)
@@ -32,6 +51,10 @@ internal class SvgStyles(root: KiteXmlNode.Element, host: ((KiteXmlNode.Element)
                 (el.children[i] as? KiteXmlNode.Element)?.let(pending::add)
             }
         }
+        return elements
+    }
+
+    private fun rulesOf(elements: List<KiteXmlNode.Element>): List<Rule> {
         val rules = ArrayList<Rule>()
         for (el in elements) {
             if (el.tag != "style") continue
@@ -42,16 +65,23 @@ internal class SvgStyles(root: KiteXmlNode.Element, host: ((KiteXmlNode.Element)
             val text = el.children.filterIsInstance<KiteXmlNode.Text>().joinToString("") { it.text }
             rules.addAll(parseRules(text))
         }
+        return rules
+    }
+
+    private fun cascadeAll(): Map<KiteXmlNode.Element, Map<String, String>> {
+        val elements = elements()
+        val rules = rulesOf(elements)
         val hosted = if (host == null) emptyMap() else elements.mapNotNull { el ->
             host(el)?.let(::declarations)?.takeIf { it.isNotEmpty() }?.let { el to it }
         }.toMap()
         // Most SVGs only carry presentation attributes. Keep that common path
         // as direct map reads, without copying each element's attribute map.
-        values = (if (rules.isEmpty()) elements.filter { "style" in it.attrs || it in hosted } else elements)
+        return (if (rules.isEmpty()) elements.filter { "style" in it.attrs || it in hosted } else elements)
             .associateWith { cascade(it, rules, hosted[it].orEmpty()) }
     }
 
     fun value(el: KiteXmlNode.Element, name: String): String? {
+        if (live) return liveValue(el, name)
         val cascaded = values[el]
         return if (cascaded != null) cascaded[name] else el.attrs[name]?.trim()?.takeUnless { '!' in it }
     }
@@ -116,7 +146,7 @@ internal class SvgStyles(root: KiteXmlNode.Element, host: ((KiteXmlNode.Element)
             "font-weight", "font-style", "text-anchor", "stroke-dasharray", "stroke-dashoffset",
             "stroke-linecap", "stroke-linejoin", "stroke-miterlimit", "stop-color", "stop-opacity",
             "mask", "mask-type", "filter", "flood-color", "flood-opacity", "lighting-color",
-            "color-interpolation-filters", "mix-blend-mode", "isolation", "image-rendering",
+            "color-interpolation-filters", "mix-blend-mode", "isolation", "image-rendering", "pointer-events",
         )
 
         /** The same declaration grammar for a standalone gradient parser. */

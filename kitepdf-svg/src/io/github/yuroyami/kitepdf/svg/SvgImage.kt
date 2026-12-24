@@ -6,6 +6,7 @@ import io.github.yuroyami.kitecanvas.vector.KitePath
 import io.github.yuroyami.kitecanvas.vector.strokeOutline
 import io.github.yuroyami.kitepdf.core.KiteCancellation
 import io.github.yuroyami.kitepdf.core.KiteDataUrl
+import io.github.yuroyami.kitepdf.core.KiteRawApi
 import io.github.yuroyami.kitepdf.core.KiteRectangle
 import io.github.yuroyami.kitepdf.core.css.CssValues
 import io.github.yuroyami.kitepdf.core.font.FontSpec
@@ -65,7 +66,7 @@ import kotlin.math.sqrt
  * Not drawn: animation.
  */
 public class SvgImage private constructor(
-    private val root: KiteXmlNode.Element,
+    internal val root: KiteXmlNode.Element,
     /**
      * Intrinsic size in px: from width and height, a missing one from the other and the
      * viewBox's ratio, else the viewBox extent, else 300x150.
@@ -78,17 +79,33 @@ public class SvgImage private constructor(
      * 2.1, 10.3.2, #569). True when [width] and [height] are a size of its own.
      */
     public val hasIntrinsicSize: Boolean,
-    private val viewBox: DoubleArray?, // minX, minY, w, h
+    internal val viewBox: DoubleArray?, // minX, minY, w, h
     /** What the style sheets of the document that includes this SVG declare for each element (#509). */
     private val hostStyle: ((KiteXmlNode.Element) -> String?)? = null,
     /** Images the host already holds decoded, by the `href` of an `<image>`, asked before any file. */
-    private val images: ((String) -> KiteImageData?)? = null,
+    internal val images: ((String) -> KiteImageData?)? = null,
+    /** True over a tree that a script changes, whose [SvgGeometry] says what to read again (#1377). */
+    private val live: Boolean = false,
 ) {
 
-    private val styles: SvgStyles by lazy { SvgStyles(root, hostStyle) }
+    /** The `<svg>` element that this image draws, which a host finds the image of an element by. */
+    @KiteRawApi
+    public val source: KiteXmlNode.Element get() = root
+
+    internal val styles: SvgStyles by lazy { SvgStyles(root, hostStyle, live) }
 
     /** Every element carrying an `id`, for `<use>`, gradients and `clip-path`. */
-    private val byId: Map<String, KiteXmlNode.Element> by lazy {
+    internal val byId: Map<String, KiteXmlNode.Element>
+        get() = if (live) liveIds ?: elementsById().also { liveIds = it } else fixedIds
+    private val fixedIds: Map<String, KiteXmlNode.Element> by lazy { elementsById() }
+    private var liveIds: Map<String, KiteXmlNode.Element>? = null
+
+    /** Reads the ids of a live tree again, after a script changed one. */
+    internal fun forgetIds() {
+        liveIds = null
+    }
+
+    private fun elementsById(): Map<String, KiteXmlNode.Element> {
         val out = LinkedHashMap<String, KiteXmlNode.Element>()
         val pending = ArrayList<KiteXmlNode.Element>()
         pending.add(root)
@@ -101,7 +118,7 @@ public class SvgImage private constructor(
                 (el.children[i] as? KiteXmlNode.Element)?.let(pending::add)
             }
         }
-        out
+        return out
     }
 
     /**
@@ -156,7 +173,11 @@ public class SvgImage private constructor(
      */
     public fun textContent(ctm: KiteMatrix): SvgTextContent = SvgTextContent.of(links(ctm))
 
-    private class Fit(val matrix: KiteMatrix, val slice: Boolean)
+    /** The `href` of each `<a>` this image draws, as written, with the box of what the link holds where [render] with [ctm] draws it (#1377). */
+    @KiteRawApi
+    public fun linkAreas(ctm: KiteMatrix): List<Pair<String, KiteRectangle>> = links(ctm).links
+
+    internal class Fit(val matrix: KiteMatrix, val slice: Boolean)
 
     /**
      * The matrix that fits [vb] into a [w] by [h] viewport under
@@ -164,7 +185,7 @@ public class SvgImage private constructor(
      * uniform scale that shows the whole viewBox, centred, so a circle stays a
      * circle (#97). `slice` fills the viewport instead and needs its clip.
      */
-    private fun viewBoxFit(vb: DoubleArray, w: Double, h: Double, par: String?): Fit {
+    internal fun viewBoxFit(vb: DoubleArray, w: Double, h: Double, par: String?): Fit {
         val sx = w / vb[2]
         val sy = h / vb[3]
         val parts = par?.trim()?.split(' ', '\t', '\n')?.filter { it.isNotEmpty() && it != "defer" } ?: emptyList()
@@ -180,9 +201,9 @@ public class SvgImage private constructor(
     }
 
     /** The paint the render began with, which a marker's content inherits through the marker's own ancestors. */
-    private var rootPaint = Paint()
+    internal var rootPaint = Paint()
 
-    private data class Paint(
+    internal data class Paint(
         val fill: RgbColor? = RgbColor.BLACK,
         val stroke: RgbColor? = null,
         val strokeW: Double = 1.0,
@@ -396,7 +417,7 @@ public class SvgImage private constructor(
      * The markers of a `path`, `line`, `polyline` or `polygon` (SVG 2, 13.7; SVG 1.1, 11.6): `marker-start`
      * at the first vertex, `marker-mid` at each between and `marker-end` at the last (#941).
      */
-    private fun drawMarkers(
+    internal fun drawMarkers(
         el: KiteXmlNode.Element, path: KitePath, ctm: KiteMatrix, paint: Paint, canvas: KiteCanvas,
         load: ((String) -> ByteArray?)?, depth: Int, stop: KiteCancellation?,
     ) {
@@ -476,7 +497,7 @@ public class SvgImage private constructor(
     }
 
     /** Display removes the subtree; inherited visibility can be overridden below it. */
-    private fun isDisplayNone(el: KiteXmlNode.Element): Boolean =
+    internal fun isDisplayNone(el: KiteXmlNode.Element): Boolean =
         styleOrAttr(el, "display")?.trim() == "none"
 
     /**
@@ -563,7 +584,7 @@ public class SvgImage private constructor(
     }
 
     /** Whether [target] is [use] itself, an ancestor of it, or a target of a use that this instance is inside. */
-    private fun refersBack(use: KiteXmlNode.Element, target: KiteXmlNode.Element, paint: Paint): Boolean {
+    internal fun refersBack(use: KiteXmlNode.Element, target: KiteXmlNode.Element, paint: Paint): Boolean {
         if (paint.useTargets.any { it === target }) return true
         var at: KiteXmlNode.Element? = use
         while (at != null) {
@@ -657,19 +678,26 @@ public class SvgImage private constructor(
      * absolute position starts a text chunk, which `text-anchor` aligns as one
      * piece (10.9.1). A nested tspan is laid out as a run of its own.
      */
-    private fun layoutText(el: KiteXmlNode.Element, paint: Paint, depth: Int): List<TextRun> {
-        class Ch(val char: Char, val paint: Paint, val ids: List<String>, val onPath: TextPathPlace? = null) {
-            var x: Double? = null
-            var y: Double? = null
-            var dx: Double? = null
-            var dy: Double? = null
-            var rotate: Double? = null
-            var penX = 0.0
-            var penY = 0.0
-            var advance = 0.0
-            var pathHidden = false
-        }
-        val chars = ArrayList<Ch>()
+    private fun layoutText(el: KiteXmlNode.Element, paint: Paint, depth: Int): List<TextRun> = runsOf(layoutChars(el, paint, depth))
+
+    /** One addressable character of a `<text>`, with the element that holds it and where [layoutChars] put it. */
+    internal class TextChar(
+        val char: Char, val paint: Paint, val ids: List<String>, val onPath: TextPathPlace?, val owner: KiteXmlNode.Element,
+    ) {
+        var x: Double? = null
+        var y: Double? = null
+        var dx: Double? = null
+        var dy: Double? = null
+        var rotate: Double? = null
+        var penX = 0.0
+        var penY = 0.0
+        var advance = 0.0
+        var pathHidden = false
+    }
+
+    /** The characters of [layoutText] in order, each at its own place, which the text methods of the DOM ask for (#1377). */
+    internal fun layoutChars(el: KiteXmlNode.Element, paint: Paint, depth: Int): List<TextChar> {
+        val chars = ArrayList<TextChar>()
         var afterSpace = true
         fun collect(node: KiteXmlNode.Element, p: Paint, d: Int, ids: List<String>, onPath: TextPathPlace?) {
             if (d > MAX_DEPTH) return
@@ -678,8 +706,8 @@ public class SvgImage private constructor(
                 is KiteXmlNode.Comment -> Unit
                 is KiteXmlNode.Text -> for (raw in child.text) {
                     val ch = if (raw == '\n' || raw == '\r' || raw == '\t') ' ' else raw
-                    if (ch != ' ') { chars.add(Ch(ch, p, ids, onPath)); afterSpace = false }
-                    else if (!afterSpace) { chars.add(Ch(' ', p, ids, onPath)); afterSpace = true }
+                    if (ch != ' ') { chars.add(TextChar(ch, p, ids, onPath, node)); afterSpace = false }
+                    else if (!afterSpace) { chars.add(TextChar(' ', p, ids, onPath, node)); afterSpace = true }
                 }
                 is KiteXmlNode.Element -> {
                     val tag = child.tag.lowercase()
@@ -693,7 +721,7 @@ public class SvgImage private constructor(
             }
             // The children ran first and hold the nearer values, so only gaps are filled.
             val own = chars.subList(first, chars.size)
-            fun fill(values: List<Double>?, get: (Ch) -> Double?, set: (Ch, Double) -> Unit) {
+            fun fill(values: List<Double>?, get: (TextChar) -> Double?, set: (TextChar, Double) -> Unit) {
                 values?.forEachIndexed { i, v -> own.getOrNull(i)?.let { if (get(it) == null) set(it, v) } }
             }
             fill(lengthList(node.attrs["x"], p.fontSize, p.viewportWidth), { it.x }) { c, v -> c.x = v }
@@ -767,7 +795,10 @@ public class SvgImage private constructor(
             for (k in chunk until end) chars[k].penX += shift
             chunk = end
         }
+        return chars
+    }
 
+    private fun runsOf(chars: List<TextChar>): List<TextRun> {
         val runs = ArrayList<TextRun>()
         var i = 0
         while (i < chars.size) {
@@ -793,7 +824,7 @@ public class SvgImage private constructor(
      * A path flattened to a polyline, measured along its length, for `textPath` (#940): [at] gives
      * the point at a distance and the direction there in degrees, or null off the path.
      */
-    private class MeasuredPath(private val xs: DoubleArray, private val ys: DoubleArray) {
+    internal class MeasuredPath(private val xs: DoubleArray, private val ys: DoubleArray) {
         private val lengths = DoubleArray(xs.size).also { l -> for (i in 1 until xs.size) l[i] = l[i - 1] + kotlin.math.hypot(xs[i] - xs[i - 1], ys[i] - ys[i - 1]) }
         val length: Double get() = lengths.lastOrNull() ?: 0.0
 
@@ -841,7 +872,7 @@ public class SvgImage private constructor(
     }
 
     /** Where a textPath sets its characters: its measured path and the startOffset along it. */
-    private class TextPathPlace(val path: MeasuredPath, val start: Double)
+    internal class TextPathPlace(val path: MeasuredPath, val start: Double)
 
     /** The place that the textPath [el] names, by `href`, `xlink:href` or SVG 2's `path`, or null when it names none. */
     private fun textPathPlace(el: KiteXmlNode.Element, paint: Paint): TextPathPlace? {
@@ -933,9 +964,9 @@ public class SvgImage private constructor(
 
     /** The clip path an element's `clip-path="url(#id)"` names, already in device space. */
     /** A clip path's region: [path] under [evenOdd] or the nonzero rule. */
-    private class ClipRegion(val path: KitePath, val evenOdd: Boolean)
+    internal class ClipRegion(val path: KitePath, val evenOdd: Boolean)
 
-    private fun clipPathOf(el: KiteXmlNode.Element, ctm: KiteMatrix, paint: Paint): ClipRegion? {
+    internal fun clipPathOf(el: KiteXmlNode.Element, ctm: KiteMatrix, paint: Paint): ClipRegion? {
         val id = urlRef(styleOrAttr(el, "clip-path")) ?: return null
         val def = byId[id] ?: return null
         if (def.tag.lowercase() != "clippath") return null
@@ -1052,7 +1083,7 @@ public class SvgImage private constructor(
      * it draws. SVG 2 dropped `requiredFeatures`, so it always passes, as in
      * browsers. With no user locale to ask, English is the system language.
      */
-    private fun firstPassingChild(sw: KiteXmlNode.Element): KiteXmlNode.Element? {
+    internal fun firstPassingChild(sw: KiteXmlNode.Element): KiteXmlNode.Element? {
         for (c in sw.children) {
             if (c !is KiteXmlNode.Element) continue
             val tag = c.tag.lowercase()
@@ -1067,7 +1098,7 @@ public class SvgImage private constructor(
     }
 
     /** The geometry of one shape element, in its own user coordinates. */
-    private fun shapeOf(el: KiteXmlNode.Element, paint: Paint): KitePath? = when (el.tag.lowercase()) {
+    internal fun shapeOf(el: KiteXmlNode.Element, paint: Paint): KitePath? = when (el.tag.lowercase()) {
         "path" -> el.attrs["d"]?.let { parsePath(it) }
         "rect" -> rect(el.attrs, paint)
         "circle" -> ellipse(num(el, "cx", paint), num(el, "cy", paint), num(el, "r", paint), num(el, "r", paint))
@@ -1859,7 +1890,7 @@ public class SvgImage private constructor(
     }
 
     /** [path] with every point pushed through [m]. */
-    private fun transformPath(path: KitePath, m: KiteMatrix): KitePath {
+    internal fun transformPath(path: KitePath, m: KiteMatrix): KitePath {
         fun tx(x: Double, y: Double) = m.a * x + m.c * y + m.e
         fun ty(x: Double, y: Double) = m.b * x + m.d * y + m.f
         val b = KitePath.Builder()
@@ -1881,7 +1912,7 @@ public class SvgImage private constructor(
     }
 
     /** The author's cascaded value, including embedded sheets (SVG 1.1, 6.4). */
-    private fun styleOrAttr(el: KiteXmlNode.Element, name: String): String? = styles.value(el, name)
+    internal fun styleOrAttr(el: KiteXmlNode.Element, name: String): String? = styles.value(el, name)
 
     /** The id inside `url(#id)`, or null when the value is not one. */
     private fun urlRef(raw: String?): String? {
@@ -1891,7 +1922,7 @@ public class SvgImage private constructor(
             .takeIf { it.isNotEmpty() }
     }
 
-    private fun resolvePaint(el: KiteXmlNode.Element, p: Paint, container: Boolean = false): Paint {
+    internal fun resolvePaint(el: KiteXmlNode.Element, p: Paint, container: Boolean = false): Paint {
         // Inherited paint properties use the parent's computed value, including
         // relative lengths and paint-server references (CSS 2.2, 6.2, #89).
         fun declaration(name: String): String? = styleOrAttr(el, name)?.takeUnless { it.equals("inherit", ignoreCase = true) }
@@ -2051,7 +2082,7 @@ public class SvgImage private constructor(
 
     // ---- helpers ------------------------------------------------------------
 
-    private fun num(el: KiteXmlNode.Element, k: String, paint: Paint) = pLen(el.attrs, k, paint)
+    internal fun num(el: KiteXmlNode.Element, k: String, paint: Paint) = pLen(el.attrs, k, paint)
     private fun pLen(a: Map<String, String>, k: String, paint: Paint) =
         a[k]?.let { parseLen(it, paint.fontSize, percentageBase(k, paint)) } ?: 0.0
 
@@ -2064,10 +2095,10 @@ public class SvgImage private constructor(
 
     public companion object {
         /** A `<use>` chain deeper than this is a cycle; stop rather than hang. */
-        private const val MAX_DEPTH = 32
+        internal const val MAX_DEPTH = 32
 
         /** The most elements one render walks, every <use> instance counted (#991). */
-        private const val MAX_RENDER_ELEMENTS = 500_000
+        internal const val MAX_RENDER_ELEMENTS = 500_000
 
         /** The most tiles one pattern fill draws, as for a PDF tiling pattern. */
         private const val MAX_PATTERN_TILES = 20_000.0
@@ -2114,10 +2145,10 @@ public class SvgImage private constructor(
         }
 
         /** Elements whose opacity composites their children as one group. */
-        private val CONTAINERS = setOf("svg", "g", "a", "switch", "use")
+        internal val CONTAINERS = setOf("svg", "g", "a", "switch", "use")
 
         /** Direct children a `<switch>` may choose between. */
-        private val RENDERABLE = setOf(
+        internal val RENDERABLE = setOf(
             "svg", "g", "a", "switch", "use", "image", "text", "path", "rect",
             "circle", "ellipse", "line", "polyline", "polygon", "foreignobject",
         )
@@ -2199,6 +2230,13 @@ public class SvgImage private constructor(
             svg: KiteXmlNode.Element,
             hostStyle: ((KiteXmlNode.Element) -> String?)?,
             images: ((String) -> KiteImageData?)?,
+        ): SvgImage? = fromElement(svg, hostStyle, images, live = false)
+
+        internal fun fromElement(
+            svg: KiteXmlNode.Element,
+            hostStyle: ((KiteXmlNode.Element) -> String?)?,
+            images: ((String) -> KiteImageData?)?,
+            live: Boolean,
         ): SvgImage? {
             if (!svg.tag.equals("svg", true)) return null
             // The XHTML parser lower-cases attribute names, so camelCase SVG
@@ -2219,10 +2257,10 @@ public class SvgImage private constructor(
             val w = givenW ?: givenH?.let { h -> ratio?.let { h / it } } ?: vb?.get(2) ?: 300.0
             val h = givenH ?: givenW?.let { w -> ratio?.let { w * it } } ?: vb?.get(3) ?: 150.0
             if (!w.isFinite() || !h.isFinite() || w <= 0 || h <= 0) return null
-            return SvgImage(svg, w, h, givenW != null || givenH != null || ratio == null, vb, hostStyle, images)
+            return SvgImage(svg, w, h, givenW != null || givenH != null || ratio == null, vb, hostStyle, images, live)
         }
 
-        private fun findSvg(el: KiteXmlNode.Element): KiteXmlNode.Element? {
+        internal fun findSvg(el: KiteXmlNode.Element): KiteXmlNode.Element? {
             val pending = ArrayList<KiteXmlNode.Element>()
             pending.add(el)
             while (pending.isNotEmpty()) {
@@ -2254,7 +2292,7 @@ public class SvgImage private constructor(
         private val LIST_SEPARATOR = Regex("[ \\t\\n\\u000B\\u000C\\r,]+")
 
         /** An `<image>` width or height in user units, or null for `auto` and for a value it cannot read. */
-        private fun imageSizeOrNull(raw: String, fontSize: Double, reference: Double): Double? {
+        internal fun imageSizeOrNull(raw: String, fontSize: Double, reference: Double): Double? {
             val s = raw.trim()
             if (s == "auto") return null
             return if (s.endsWith('%')) {
@@ -2262,7 +2300,7 @@ public class SvgImage private constructor(
             } else lengthOrNull(s, fontSize)
         }
 
-        private fun parseLen(raw: String, fontSize: Double = 16.0, reference: Double = 0.0): Double {
+        internal fun parseLen(raw: String, fontSize: Double = 16.0, reference: Double = 0.0): Double {
             val s = raw.trim()
             return if (s.endsWith('%')) {
                 s.dropLast(1).toDoubleOrNull()?.takeIf { it.isFinite() }?.let { it * reference / 100.0 } ?: 0.0
@@ -2293,7 +2331,7 @@ public class SvgImage private constructor(
             }
         }
 
-        private fun numbers(s: String): DoubleArray {
+        internal fun numbers(s: String): DoubleArray {
             val out = ArrayList<Double>()
             var i = 0
             val n = s.length
@@ -2339,7 +2377,7 @@ public class SvgImage private constructor(
         }
 
         // Compose A ∘ B (apply B first, then A) in PDF affine convention.
-        private fun compose(a: KiteMatrix, b: KiteMatrix): KiteMatrix = KiteMatrix(
+        internal fun compose(a: KiteMatrix, b: KiteMatrix): KiteMatrix = KiteMatrix(
             a.a * b.a + a.c * b.b,
             a.b * b.a + a.d * b.b,
             a.a * b.c + a.c * b.d,
@@ -2348,7 +2386,7 @@ public class SvgImage private constructor(
             a.b * b.e + a.d * b.f + a.f,
         )
 
-        private fun parseTransform(s: String): KiteMatrix {
+        internal fun parseTransform(s: String): KiteMatrix {
             var m = KiteMatrix.IDENTITY
             var i = 0
             while (i < s.length) {
