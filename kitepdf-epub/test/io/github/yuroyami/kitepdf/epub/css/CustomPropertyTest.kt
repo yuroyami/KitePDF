@@ -150,4 +150,15 @@ class CustomPropertyTest {
         assertEquals(mapOf("--c" to "#f00", "--a" to "#f00 #f00"), CustomProperties.of(mapOf("--c" to "#f00"), listOf("--a" to "var(--c) var(--c)"), own))
         assertEquals(mapOf("--c" to "#f00"), CustomProperties.of(mapOf("--c" to "#f00"), listOf("--a" to "var(--c)"), own), "a custom property takes all it has")
     }
+
+    @Test
+    fun a_value_that_comes_to_nothing_takes_from_the_budget() {
+        val custom = mapOf("--big" to "x".repeat(CustomProperties.MAX_VALUE / 2))
+        for (value in listOf("var(--big)".repeat(100), "var(--big) var(--no)")) {
+            val budget = CustomProperties.Budget(1_000_000)
+            var tries = 0
+            while (budget.holds(1) && tries < 1000) { assertNull(CustomProperties.substitute(value, custom, budget)); tries++ }
+            assertTrue(tries < 40, "$tries values")
+        }
+    }
 }

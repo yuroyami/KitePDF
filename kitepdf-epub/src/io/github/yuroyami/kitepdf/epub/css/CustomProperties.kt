@@ -103,6 +103,8 @@ internal object CustomProperties {
     private fun replace(value: String, depth: Int, budget: Budget, free: Int, valueOf: (String, Int) -> String?): String? {
         if (depth >= MAX_NESTING || !budget.holds(1 - free)) return null
         val out = StringBuilder(value.length)
+        // A value that comes to nothing took its time too, so it counts as one that holds.
+        fun end(text: CharSequence?): String? = if (budget.take((out.length - free).coerceAtLeast(0))) text?.toString() else null
         var i = 0
         while (i < value.length) {
             val c = value[i]
@@ -115,18 +117,22 @@ internal object CustomProperties {
                 c == '\\' && i + 1 < value.length -> { out.append(c).append(value[i + 1]); i += 2 }
                 value.startsWith("var(", i, ignoreCase = true) && (i == 0 || !isNameChar(value[i - 1])) -> {
                     val close = closing(value, i + 3)
-                    val text = reference(value.substring(i + 4, close), depth, budget, free, valueOf) ?: return null
+                    val text = reference(value.substring(i + 4, close), depth, budget, free, valueOf) ?: return end(null)
                     // What stands beside a reference is another token, never more of the same one.
                     if (out.isNotEmpty() && text.isNotEmpty() && isNameChar(out.last()) && isNameChar(text[0])) out.append(' ')
+                    // Text that does not fit is not even copied, so a spent budget ends the work too.
+                    val length = out.length + text.length
+                    if (length > MAX_VALUE) return end(null)
+                    if (!budget.holds(length - free)) { budget.take(length - free); return null }
                     out.append(text)
                     i = close + 1
                     if (i < value.length && out.isNotEmpty() && isNameChar(out.last()) && (isNameChar(value[i]) || value[i] == '%')) out.append(' ')
                 }
                 else -> { out.append(c); i++ }
             }
-            if (out.length > MAX_VALUE) return null
+            if (out.length > MAX_VALUE) return end(null)
         }
-        return if (budget.take((out.length - free).coerceAtLeast(0))) out.toString() else null
+        return end(out)
     }
 
     /** What a `var()` with the arguments [args] stands for: its property's value, else its fallback, else null. */
