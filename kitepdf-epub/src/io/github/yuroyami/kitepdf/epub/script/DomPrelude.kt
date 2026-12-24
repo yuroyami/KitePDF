@@ -854,10 +854,8 @@ var HashChangeEvent = subEvent(Event, 'HashChangeEvent', function (init) {
 var PopStateEvent = subEvent(Event, 'PopStateEvent', function (init) {
   this.state = init.state === undefined ? null : init.state; this.hasUAVisualTransition = !!init.hasUAVisualTransition;
 });
-var TouchEvent = subEvent(UIEvent, 'TouchEvent', function (init) {
-  this.touches = init.touches || []; this.targetTouches = init.targetTouches || []; this.changedTouches = init.changedTouches || [];
-  this.ctrlKey = !!init.ctrlKey; this.shiftKey = !!init.shiftKey; this.altKey = !!init.altKey; this.metaKey = !!init.metaKey;
-});
+/* No touch event reaches a book, so there is no TouchEvent, no ontouchstart and no touch point, as in
+   a browser without touch. A script that asks for one of them first then listens for a click (#1277). */
 
 function parentTarget(t) {
   if (t === global) return null;
@@ -951,8 +949,8 @@ var GLOBAL_HANDLERS = splitOn('abort animationcancel animationend animationitera
   'loadedmetadata loadstart lostpointercapture mousedown mouseenter mouseleave mousemove mouseout mouseover mouseup paste ' +
   'pause play playing pointercancel pointerdown pointerenter pointerleave pointermove pointerout pointerover ' +
   'pointerrawupdate pointerup progress ratechange reset resize scroll scrollend securitypolicyviolation seeked seeking ' +
-  'select selectionchange selectstart slotchange stalled submit suspend timeupdate toggle touchcancel touchend touchmove ' +
-  'touchstart transitioncancel transitionend transitionrun transitionstart volumechange waiting webkitanimationend ' +
+  'select selectionchange selectstart slotchange stalled submit suspend timeupdate toggle ' +
+  'transitioncancel transitionend transitionrun transitionstart volumechange waiting webkitanimationend ' +
   'webkitanimationiteration webkitanimationstart webkittransitionend wheel', ' ');
 var WINDOW_HANDLER_NAMES = 'afterprint beforeprint beforeunload hashchange languagechange message messageerror offline ' +
   'online pagehide pagereveal pageshow pageswap popstate rejectionhandled storage unhandledrejection unload';
@@ -2075,7 +2073,7 @@ Document.prototype.createAttributeNS = function (namespace, qualifiedName) {
 var EVENT_INTERFACES = {
   __proto__: null, event: Event, events: Event, htmlevents: Event, svgevents: Event, uievent: UIEvent, uievents: UIEvent,
   mouseevent: MouseEvent, mouseevents: MouseEvent, keyboardevent: KeyboardEvent, focusevent: FocusEvent, customevent: CustomEvent,
-  touchevent: TouchEvent, hashchangeevent: HashChangeEvent
+  hashchangeevent: HashChangeEvent
 };
 Document.prototype.createEvent = function (interfaceName) {
   idOf(this);
@@ -2490,7 +2488,7 @@ var LANGUAGES = ObjectFreeze(['en']);
 var navigator = windowObject('Navigator', null, function (p, I) {
   var values = ['userAgent', 'KitePDF', 'appCodeName', 'Mozilla', 'appName', 'Netscape', 'appVersion', '', 'platform', '', 'product', 'Gecko',
     'productSub', '20030107', 'vendor', '', 'vendorSub', '', 'language', 'en', 'languages', LANGUAGES, 'onLine', false, 'cookieEnabled', true,
-    'maxTouchPoints', 1, 'hardwareConcurrency', 1, 'pdfViewerEnabled', false, 'webdriver', false, 'doNotTrack', null];
+    'maxTouchPoints', 0, 'hardwareConcurrency', 1, 'pdfViewerEnabled', false, 'webdriver', false, 'doNotTrack', null];
   for (var i = 0; i < values.length; i += 2) fixed(I, values[i], values[i + 1]);
   p.javaEnabled = function () { return false; };
 });
