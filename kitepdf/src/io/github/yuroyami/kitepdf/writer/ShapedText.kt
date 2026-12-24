@@ -111,7 +111,7 @@ public fun ContentStreamBuilder.paragraph(
     var consumed = 0
     for ((pi, para) in paragraphs.withIndex()) {
         val rtl = direction.rightToLeft() ?: (Bidi.baseLevel(codePoints(para)) == 1)
-        val broken = breakLines(shaper, para, rtl, maxWidth, hyphenator)
+        val broken = breakLines(para, maxWidth, hyphenator) { shaper.shape(it, rtl) }
         for ((li, b) in broken.withIndex()) {
             if (baseline - descent < y - 0.001) {
                 val rest = text.substring(consumed + b.start)
@@ -186,17 +186,20 @@ private fun reversed(s: String): String {
 }
 
 /** One line of a paragraph: its text, which starts at [start] of the paragraph. */
-private class BrokenLine(val start: Int, val text: String)
+internal class BrokenLine(val start: Int, val text: String)
 
 /**
  * Greedy line breaking: the longest run of break units whose width without its trailing spaces
  * fits [maxWidth] thousandths of an em. A unit too wide for a line of its own breaks at a
  * hyphenation point, or else between characters.
+ *
+ * No line shapes much more text than it holds, so a phrase of Thai, which has no spaces, takes
+ * a time that grows with its length and not with the square of it (#1138).
  */
-private fun breakLines(shaper: KiteShaper, para: String, rtl: Boolean, maxWidth: Double, hyphenator: Hyphenator?): List<BrokenLine> {
+internal fun breakLines(para: String, maxWidth: Double, hyphenator: Hyphenator?, shape: (String) -> ShapedLine): List<BrokenLine> {
     if (para.isBlank()) return listOf(BrokenLine(0, ""))
     val units = breakUnits(para)
-    fun widthOf(s: String) = shaper.shape(s, rtl).width
+    fun widthOf(from: Int, to: Int) = shape(para.substring(from, to)).width
     val out = ArrayList<BrokenLine>()
     var lineStart = 0
     var lineWidth = 0.0
@@ -205,18 +208,23 @@ private fun breakLines(shaper: KiteShaper, para: String, rtl: Boolean, maxWidth:
     while (i < units.size) {
         val (us, ue) = units[i]
         val from = if (pendingStart >= 0) pendingStart else us
-        val unit = para.substring(from, ue)
-        val trimmed = unit.trimEnd()
-        val unitWidth = widthOf(unit)
-        val trimmedWidth = if (trimmed.length == unit.length) unitWidth else widthOf(trimmed)
-        if (lineWidth + trimmedWidth <= maxWidth || (trimmed.isEmpty())) {
-            lineWidth += unitWidth
+        var end = ue
+        while (end > from && para[end - 1].isWhitespace()) end--
+        // How much of the unit shows whether it fits: all of it, or a first part that is too wide by far.
+        var upTo = minOf(from + FIRST_PART, end)
+        var width = widthOf(from, upTo)
+        while (upTo < end && lineWidth + width <= maxWidth + 2000.0) {
+            upTo = minOf(from + 2 * (upTo - from), end)
+            width = widthOf(from, upTo)
+        }
+        if (upTo == end && (lineWidth + width <= maxWidth || end == from)) {
+            lineWidth += if (end == ue) width else widthOf(from, ue)
             pendingStart = -1
             i++
             continue
         }
         // The unit does not fit: try to end this line with a hyphenated part of it.
-        val split = hyphenSplit(shaper, rtl, trimmed, maxWidth - lineWidth, hyphenator)
+        val split = hyphenSplit(shape, para.substring(from, minOf(end, from + LONGEST_WORD)), maxWidth - lineWidth, hyphenator)
         if (split != null) {
             out += BrokenLine(lineStart, para.substring(lineStart, from + split) + "-")
             lineStart = from + split; lineWidth = 0.0; pendingStart = lineStart
@@ -228,7 +236,7 @@ private fun breakLines(shaper: KiteShaper, para: String, rtl: Boolean, maxWidth:
             continue
         }
         // Alone and still too wide: as many characters as fit, at least one.
-        val cut = characterSplit(shaper, rtl, trimmed, maxWidth)
+        val cut = characterSplit(shape, para.substring(from, upTo), maxWidth)
         out += BrokenLine(lineStart, para.substring(from, from + cut))
         lineStart = from + cut; lineWidth = 0.0; pendingStart = lineStart
     }
@@ -236,27 +244,40 @@ private fun breakLines(shaper: KiteShaper, para: String, rtl: Boolean, maxWidth:
     return out
 }
 
+/** The characters of a unit that are measured first, about a line of a book. */
+private const val FIRST_PART = 64
+
+/** The letters of a unit that are looked at for a hyphen. No word of a language is longer. */
+private const val LONGEST_WORD = 256
+
 /** The longest hyphenated prefix of [word] that fits [room] with its hyphen, as a length, or null. */
-private fun hyphenSplit(shaper: KiteShaper, rtl: Boolean, word: String, room: Double, hyphenator: Hyphenator?): Int? {
+private fun hyphenSplit(shape: (String) -> ShapedLine, word: String, room: Double, hyphenator: Hyphenator?): Int? {
     if (hyphenator == null || room <= 0) return null
     val letters = word.takeWhile { it.isLetter() || it.category == CharCategory.NON_SPACING_MARK }
     if (letters.length < 4) return null
     val points = runCatching { hyphenator.hyphenate(letters) }.getOrDefault(emptyList())
-    return points.sortedDescending().firstOrNull { p -> p in 1 until letters.length && shaper.shape(word.substring(0, p) + "-", rtl).width <= room }
+    return points.sortedDescending().firstOrNull { p -> p in 1 until letters.length && shape(word.substring(0, p) + "-").width <= room }
 }
 
 /** How many characters of [word] fit [maxWidth], never splitting a mark from its base: at least one character. */
-private fun characterSplit(shaper: KiteShaper, rtl: Boolean, word: String, maxWidth: Double): Int {
-    var best = 0
+private fun characterSplit(shape: (String) -> ShapedLine, word: String, maxWidth: Double): Int {
+    // The places where the word may split, each the end of a base with its marks.
+    val places = ArrayList<Int>()
     var i = 0
     while (i < word.length) {
         var next = i + if (word[i].isHighSurrogate() && i + 1 < word.length) 2 else 1
         while (next < word.length && (word[next].category == CharCategory.NON_SPACING_MARK || word[next].category == CharCategory.COMBINING_SPACING_MARK || word[next] == '‍')) next++
-        if (best > 0 && shaper.shape(word.substring(0, next), rtl).width > maxWidth) break
-        best = next
+        places += next
         i = next
     }
-    return best.coerceAtLeast(1)
+    // The last place whose text fits. A longer text is never narrower, but for a kern or a ligature.
+    var fits = 0
+    var tooWide = places.size
+    while (tooWide - fits > 1) {
+        val middle = (fits + tooWide) / 2
+        if (shape(word.substring(0, places[middle])).width <= maxWidth) fits = middle else tooWide = middle
+    }
+    return places.getOrElse(fits) { 1 }
 }
 
 /**

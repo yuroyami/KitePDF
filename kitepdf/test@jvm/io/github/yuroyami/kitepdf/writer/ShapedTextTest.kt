@@ -225,4 +225,25 @@ class ShapedTextTest {
         assertEquals("office", PdfDocument.open(pdf).pages[0].extractText().trim())
         pdftotext(pdf)?.let { assertEquals("office", clean(it), "pdftotext") }
     }
+
+    /** No space breaks a Thai phrase, and each line of it shaped the whole rest again (#1138). */
+    @Test
+    fun a_long_phrase_takes_a_time_that_grows_with_its_length() {
+        val shaper = ShapedFont.load(font("NotoSerifThai-Regular.otf")).shaper
+        val phrase = "\u0E20\u0E32\u0E29\u0E32\u0E44\u0E17\u0E22\u0E40\u0E1B\u0E47\u0E19\u0E20\u0E32\u0E29\u0E32\u0E17\u0E35\u0E48\u0E21\u0E35\u0E23\u0E30\u0E14\u0E31\u0E1A"
+        fun shapedFor(length: Int): Int {
+            val text = phrase.repeat(length / phrase.length + 1).take(length)
+            var glyphs = 0
+            val lines = breakLines(text, maxWidth = 25_000.0, hyphenator = null) { part -> shaper.shape(part, false).also { glyphs += it.glyphs.size } }
+            assertEquals(text, lines.joinToString("") { it.text })
+            for ((i, line) in lines.withIndex()) {
+                assertTrue(shaper.shape(line.text, false).width <= 25_000.0, "line $i is too wide")
+                if (i < lines.lastIndex) assertTrue(shaper.shape(text.substring(line.start, line.start + line.text.length + 4), false).width > 25_000.0, "line $i has room")
+            }
+            return glyphs
+        }
+        val short = shapedFor(1000)
+        val long = shapedFor(4000)
+        assertTrue(long < 5 * short, "$short glyphs for 1000 characters and $long for 4000")
+    }
 }

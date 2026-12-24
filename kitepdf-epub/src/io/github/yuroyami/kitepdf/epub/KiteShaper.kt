@@ -108,10 +108,18 @@ public class KiteShaper private constructor(private val face: EmbeddedFace) {
         val rtl = level % 2 == 1
         val glyphs = TextShaper.shape(face, gsub, script, word, gids, forms, optionalLigatures = true, rtl = BooleanArray(word.size) { rtl })
         val first = out.size
-        for ((j, g) in glyphs.withIndex()) {
-            val leads = j == 0 || glyphs.subList(0, j).none { it.cluster == g.cluster }
-            var next = word.size
-            for (h in glyphs) if (h.cluster > g.cluster && h.cluster < next) next = h.cluster
+        // Each cluster goes on to the next one that a glyph has, wherever that glyph stands. One pass
+        // over the word finds both, so a phrase of Thai, which no space breaks, takes linear time (#1138).
+        val used = BooleanArray(word.size + 1)
+        for (g in glyphs) used[g.cluster.coerceIn(0, word.size)] = true
+        val nextCluster = IntArray(word.size + 1) { word.size }
+        for (c in word.size - 1 downTo 0) nextCluster[c] = if (used[c + 1]) c + 1 else nextCluster[c + 1]
+        val led = BooleanArray(word.size + 1)
+        for (g in glyphs) {
+            val cluster = g.cluster.coerceIn(0, word.size)
+            val leads = !led[cluster]
+            led[cluster] = true
+            val next = nextCluster[cluster]
             val invisible = g.shaperData and TextShaper.INVISIBLE != 0
             out += Placed(
                 g.gid, if (invisible) 0.0 else advance(g.gid),
