@@ -40,4 +40,25 @@ class CookieTest {
             ),
         )
     }
+
+    /** A cookie expires by the clock that `Date.now()` reads, which an app may give the runner. */
+    @Test
+    fun a_cookie_expires_by_the_clock_of_the_script(): TestResult = scriptTest {
+        var time = 1_000_000_000_000L
+        val log = ArrayList<String>()
+        val book = scripted(
+            "<p>Text</p>",
+            """
+            document.cookie = 'age=1; max-age=10'; document.cookie = 'date=1; expires=' + new Date(Date.now() + 10000).toUTCString();
+            log(document.cookie); setTimeout(function () { log('[' + document.cookie + ']'); }, 20000);
+            """,
+        )
+        EpubScriptRunner(book, onConsole = { _, message -> log += message }, clock = { time }).use { scripts ->
+            scripts.chapterOpened(0)
+            time += 20_000
+            scripts.pumpTimers(time)
+            assertEquals(emptyList(), scripts.failures.map { it.message })
+        }
+        assertEquals(listOf("age=1; date=1", "[]"), log)
+    }
 }

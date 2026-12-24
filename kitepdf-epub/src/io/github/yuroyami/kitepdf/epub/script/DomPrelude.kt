@@ -1998,8 +1998,8 @@ def(Document.prototype, 'implementation', function () {
   return cachedList(this, 'implementation', function () { var i = ObjectCreate(DOMImplementation.prototype); WeakMapSet(implementations, i, id); return i; });
 });
 /* The book's cookies, which a document that a script made does not have (HTML, 3.1.4; #1250). */
-def(Document.prototype, 'cookie', function () { return idOf(this) === rootId ? K.cookie() : ''; },
-  function (v) { var line = domString(v); if (idOf(this) === rootId) K.setCookie(line); });
+def(Document.prototype, 'cookie', function () { return idOf(this) === rootId ? K.cookie(DateNow()) : ''; },
+  function (v) { var line = domString(v); if (idOf(this) === rootId) K.setCookie(line, DateNow()); });
 /* The live collections of a document, of HTML, 3.1.3: the HTML elements [selector] matches that [keep] keeps. */
 function documentCollection(prop, selector, keep) {
   def(Document.prototype, prop, function () {

@@ -5,9 +5,10 @@ package io.github.yuroyami.kitepdf.epub.script
  * They live as long as the session. No request ever carries one, so the domain, the path and the
  * `Secure` and `SameSite` attributes make no difference and are read past.
  *
- * @param now the time in milliseconds since the epoch.
+ * Each call takes the time in milliseconds since the epoch, which is what `Date.now()` answers the
+ * script, so a cookie expires when the script's own clock says so.
  */
-internal class CookieJar(private val now: () -> Long) {
+internal class CookieJar {
 
     private class Cookie(val value: String, val expiresAt: Long)
 
@@ -15,14 +16,13 @@ internal class CookieJar(private val now: () -> Long) {
     private val cookies = LinkedHashMap<String, Cookie>()
 
     /** What `document.cookie` answers: each cookie that has not expired. */
-    fun read(): String {
-        val time = now()
+    fun read(time: Long): String {
         cookies.values.removeAll { it.expiresAt <= time }
         return cookies.entries.joinToString("; ") { "${it.key}=${it.value.value}" }
     }
 
     /** Takes [line] as an assignment to `document.cookie` does (RFC 6265, 5.2 and 5.3). */
-    fun set(line: String) {
+    fun set(line: String, time: Long) {
         val parts = line.split(';')
         val pair = parts[0]
         val eq = pair.indexOf('=')
@@ -42,7 +42,6 @@ internal class CookieJar(private val now: () -> Long) {
                 "httponly" -> return
             }
         }
-        val time = now()
         // Max-Age wins over Expires, and a session cookie lasts as long as the session.
         val until = maxAge?.let { if (it <= 0) Long.MIN_VALUE else time + it } ?: expires ?: Long.MAX_VALUE
         if (until <= time) {

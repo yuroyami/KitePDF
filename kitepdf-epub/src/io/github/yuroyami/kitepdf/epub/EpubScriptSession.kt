@@ -166,7 +166,7 @@ public class EpubScriptSession(
     private val storeSizes = HashMap<String, Long>()
 
     /** The cookies that the book's scripts set, one jar for the book as for its storage (#1250). */
-    private val cookies = CookieJar { kotlin.time.Clock.System.now().toEpochMilliseconds() }
+    private val cookies = CookieJar()
 
     private val failureList = ArrayList<KiteScriptException>()
 
@@ -1250,8 +1250,10 @@ public class EpubScriptSession(
             def("thrownAt") { thrown?.let { listOf(it.name, it.message, it.fileName, it.lineNumber, it.columnNumber, it.value == null) } }
             def("error") { args -> recordFailure(KiteScriptException("$label: ${string(args, 0)}")); null }
             def("storage") { args -> storage(string(args, 0), string(args, 1), args.getOrNull(2)?.toString(), args.getOrNull(3)?.toString()) }
-            def("cookie") { cookies.read() }
-            def("setCookie") { args -> cookies.set(string(args, 0)); null }
+            // The script's side passes the time of its own `Date.now()`.
+            fun time(args: List<Any?>, at: Int): Long = (args.getOrNull(at) as? Number)?.toLong() ?: 0
+            def("cookie") { args -> cookies.read(time(args, 0)) }
+            def("setCookie") { args -> cookies.set(string(args, 0), time(args, 1)); null }
             def("navigate") { args ->
                 // An address under the book's own origin is a path in the book, from its root.
                 val href = string(args, 0).let { if (it.startsWith("$origin/")) it.substring(origin.length) else it }
