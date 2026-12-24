@@ -46,6 +46,15 @@ class SvgReadingOrderTest {
         assertEquals(listOf("IMAGE B", "IMAGE A"), lines("""<g id="a" aria-labelledby="b"><title>A</title>$box</g><g id="b" aria-labelledby="a"><title>B</title>$box</g>""").map { it.substringBefore(" /") })
     }
 
+    /** An `a` in a text is a span of it, and one around shapes is not (#1398). */
+    @Test
+    fun the_words_of_a_link_stand_in_their_sentence() {
+        assertEquals(listOf("TEXT See the guide first"), lines("""<text x="5" y="50">See <a href="#x">the guide</a> first</text>"""))
+        assertEquals(listOf("HEADING See the guide first"), lines("""<text x="5" y="50" role="heading">See <a href="#x">the <tspan>guide</tspan></a> first</text>"""))
+        assertEquals(listOf("TEXT See page 9 first"), lines("""<text x="5" y="50">See <a href="#x" aria-label="page 9">the guide</a> first</text>"""))
+        assertEquals(listOf("TEXT See first"), lines("""<text x="5" y="50">See <a href="#x" aria-hidden="true">the guide</a> first</text>""").map { it.replace(Regex(" +"), " ") })
+    }
+
     @Test
     fun the_title_in_the_language_of_the_image_is_read() {
         val titles = """<title xml:lang="fr">Rouge</title><title lang="de-AT">Rot</title><title xml:lang="en">Red</title>"""
