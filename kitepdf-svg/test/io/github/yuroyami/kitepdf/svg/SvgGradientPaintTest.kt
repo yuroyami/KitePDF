@@ -313,4 +313,19 @@ class SvgGradientPaintTest {
         }
         drawSvg("<g stroke='#f00'><line x1='0' y1='50' x2='100' y2='50' stroke-width='10'/></g>").assertPixel(0xFF0000, 50, 50)
     }
+
+    /** #1382: currentColor in a stop is the color of the stop, which it inherits like any element. */
+    @Test
+    fun a_stop_in_the_current_color_takes_the_color_it_inherits() {
+        for (stop in listOf(
+            "<g color='#f00'><linearGradient id='g'><stop stop-color='currentColor'/></linearGradient></g>",
+            "<linearGradient id='g' color='#f00'><stop style='stop-color:currentcolor'/></linearGradient>",
+            "<linearGradient id='g'><stop color='#f00' stop-color='currentColor'/></linearGradient>",
+            "<style>stop{color:#f00}</style><linearGradient id='g'><stop stop-color='currentColor'/></linearGradient>",
+            "<linearGradient id='g' color='#f00'><stop color='inherit' stop-color='currentColor'/></linearGradient>",
+        )) drawSvg("$stop<g color='#00f'>$full</g>").assertPixel(0xFF0000, 50, 50, stop)
+        val half = "<linearGradient id='g' color='rgba(255,0,0,.5)'><stop stop-color='currentColor'/></linearGradient>$full"
+        drawSvg(half).assertPixel(0xFF7F7F, 50, 50, half)
+        drawSvg("<linearGradient id='g'><stop stop-color='currentColor'/></linearGradient>$full").assertPixel(0x000000, 50, 50, "the initial color")
+    }
 }

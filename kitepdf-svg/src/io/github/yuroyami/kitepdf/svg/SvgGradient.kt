@@ -140,6 +140,7 @@ internal object SvgGradient {
                     }
                     val offset = parsed.takeIf(Double::isFinite) ?: 0.0
                     val colorRaw = declaration(stop, "stop-color")
+                        ?.let { if (it.trim().equals("currentcolor", ignoreCase = true)) currentColorOf(stop, declaration) else it }
                     val color = colorRaw?.let { CssValues.color(it) } ?: RgbColor.BLACK
                     val alpha = (colorRaw?.let { CssValues.alpha(it) } ?: 1.0) * opacityOf(declaration(stop, "stop-opacity"))
                     Stop(offset.coerceIn(0.0, 1.0), color, alpha)
@@ -152,6 +153,20 @@ internal object SvgGradient {
             current = target(current, find)
         }
         return null
+    }
+
+    /**
+     * What `currentColor` means in [stop]: the `color` of the nearest element from the stop up that
+     * declares one, since `color` inherits, and black, its initial value, without one (SVG 2, 13.3; #1382).
+     */
+    private fun currentColorOf(stop: KiteXmlNode.Element, declaration: (KiteXmlNode.Element, String) -> String?): String {
+        var at: KiteXmlNode.Element? = stop
+        while (at != null) {
+            // CssValues.alpha answers null for inherit, currentColor and junk, which all leave the inherited colour.
+            declaration(at, "color")?.takeIf { CssValues.alpha(it) != null }?.let { return it }
+            at = at.parent
+        }
+        return "black"
     }
 
     /** A `stop-opacity` from 0 to 1, as a number or a percentage. Anything else is opaque. */
