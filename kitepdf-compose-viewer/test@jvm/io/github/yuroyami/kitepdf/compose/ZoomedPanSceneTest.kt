@@ -14,6 +14,7 @@ import io.github.yuroyami.kitepdf.PdfDocument
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import androidx.compose.foundation.gestures.Orientation
 
 /**
  * A pan on a zoomed page goes on after the finger lifts, and in a pager a drag past the edge of
@@ -161,6 +162,60 @@ class ZoomedPanSceneTest {
         withZoomedPager(zoomSpec = spec) { scene, state, driver ->
             drag(scene, 190f, 10f, steps = 20, msPerStep = 10)
             driver.pumpUntilState { state.currentPage == 1 }
+        }
+    }
+
+    /** A swipe down a zoomed page that drifts to the side scrolls the page and never turns it (#1303). */
+    @Test
+    fun a_slanted_drag_across_the_pager_scrolls_and_does_not_turn() {
+        // The drag, and the pan that puts the page at the edge the drift goes past.
+        for ((orientation, drift) in listOf(Orientation.Horizontal to Offset(-80f, 0f), Orientation.Vertical to Offset(0f, -80f))) {
+            val horizontal = orientation == Orientation.Horizontal
+            val along = if (horizontal) Offset(0f, -240f) else Offset(-170f, 0f)
+            viewerScene(KiteDocViewState(evenPdf(4, 200, 300)), 200, 300, layout = KiteDocLayout.Paged(orientation)) {
+                onTestUiThread {
+                    state.setZoom(6f)
+                    state.panBy(if (horizontal) Offset(-10_000f, 10_000f) else Offset(10_000f, -10_000f))
+                }
+                driver.pumpFrames(3)
+                val before = state.panOffset
+                drag(Offset(185f, 280f), Offset(185f, 280f) + along + drift)
+                driver.pumpFrames(60)
+                assertEquals(0, state.currentPage, "$orientation: a drag across the pager turned the page")
+                val moved = state.panOffset - before
+                assertTrue(if (horizontal) moved.y < -200f else moved.x < -130f, "$orientation: the drag did not scroll the page: $moved")
+            }
+        }
+    }
+
+    /** Past the edge of a zoomed page, a drag brings in the page that a swipe at fit brings in (#1322). */
+    @Test
+    fun a_drag_past_the_edge_turns_as_a_swipe_at_fit_does() {
+        val layouts = listOf(Orientation.Horizontal, Orientation.Vertical).flatMap { orientation ->
+            listOf(false, true).flatMap { reversed ->
+                listOf(KiteDocLayout.Paged(orientation, reverseLayout = reversed), KiteDocLayout.Spread(orientation, reverseLayout = reversed))
+            }
+        }
+        for (layout in layouts) {
+            val horizontal = (layout as? KiteDocLayout.Paged)?.orientation == Orientation.Horizontal ||
+                (layout as? KiteDocLayout.Spread)?.orientation == Orientation.Horizontal
+            val from = if (horizontal) Offset(195f, 150f) else Offset(100f, 290f)
+            val to = if (horizontal) Offset(5f, 150f) else Offset(100f, 10f)
+            val landed = listOf(1f, 3f).map { zoom ->
+                var page = -1
+                viewerScene(KiteDocViewState(evenPdf(9, 200, 300), initialPage = 4), 200, 300, layout = layout) {
+                    onTestUiThread {
+                        state.setZoom(zoom)
+                        state.panBy(if (horizontal) Offset(-10_000f, 0f) else Offset(0f, -10_000f))
+                    }
+                    driver.pumpFrames(3)
+                    drag(from, to)
+                    driver.pumpUntilState { !state.isScrollInProgress && state.currentPage != 4 }
+                    page = state.currentPage
+                }
+                page
+            }
+            assertEquals(landed[0], landed[1], "$layout: a swipe at fit lands on page ${landed[0]}, a drag past the edge on ${landed[1]}")
         }
     }
 }

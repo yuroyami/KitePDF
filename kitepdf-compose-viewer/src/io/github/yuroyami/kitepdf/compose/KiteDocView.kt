@@ -1186,10 +1186,9 @@ private fun PagedLayout(
     val haptics = LocalHapticFeedback.current
     // A drag past the edge of a zoomed page turns it, the way this pager turns (#410).
     val direction = LocalLayoutDirection.current
-    val pageTurn = remember(layout, direction) {
-        val horizontal = layout.orientation == Orientation.Horizontal
-        // reverseLayout is absolute: the book's direction, not the app's (#652).
-        PageTurn(layout.orientation, reversed = horizontal && layout.reverseLayout, spread = false)
+    val pageTurn = remember(layout) {
+        // reverseLayout is absolute: the book's direction, not the app's (#652). It turns a vertical pager around too (#1322).
+        PageTurn(layout.orientation, reversed = layout.reverseLayout, spread = false)
     }
     val pagerPlace = remember { NodePlace() }
     val pageContent: @Composable (Int) -> Unit = { index ->
@@ -2286,10 +2285,9 @@ private fun SpreadLayout(
     val haptics = LocalHapticFeedback.current
     // A drag past the edge of a zoomed spread turns it, the way this pager turns (#410).
     val direction = LocalLayoutDirection.current
-    val pageTurn = remember(layout, direction) {
-        val horizontal = layout.orientation == Orientation.Horizontal
-        // reverseLayout is absolute: the book's direction, not the app's (#652).
-        PageTurn(layout.orientation, reversed = horizontal && layout.reverseLayout, spread = true)
+    val pageTurn = remember(layout) {
+        // reverseLayout is absolute: the book's direction, not the app's (#652). It turns a vertical pager around too (#1322).
+        PageTurn(layout.orientation, reversed = layout.reverseLayout, spread = true)
     }
     // Read through a derived state, so a zoom frame recomposes the pager only when the flag flips (#373).
     val overflows by remember(state) { derivedStateOf { state.overflows } }

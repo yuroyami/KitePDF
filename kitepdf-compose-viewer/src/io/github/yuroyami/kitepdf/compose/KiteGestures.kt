@@ -324,6 +324,8 @@ internal fun Modifier.kiteTransformGestures(
                 var pinched = false
                 // How far the finger went on past the edge of the page, along the pager's axis.
                 var pastEdge = 0f
+                // Where the finger went altogether, on both axes.
+                var travelled = Offset.Zero
                 while (true) {
                     val event = awaitPointerEvent() // Main pass: after the inner scrollable
                     val pointersDown = event.changes.count { it.pressed }
@@ -332,6 +334,7 @@ internal fun Modifier.kiteTransformGestures(
                         event.changes.fastFirstOrNull { it.pressed }?.let { velocity.addPosition(it.uptimeMillis, it.position) }
                         val pan = event.calculatePan()
                         if (pan != Offset.Zero) {
+                            travelled += pan
                             val consumed = state.panBy(pan)
                             if (consumed != Offset.Zero) {
                                 panned = true
@@ -343,8 +346,10 @@ internal fun Modifier.kiteTransformGestures(
                     if (!event.changes.fastAny { it.pressed }) break
                 }
                 if (pinched) return@awaitEachGesture
-                // A drag that went on past the edge turns the page, as a pager at fit does (#410).
-                if (pageTurn != null && abs(pastEdge) >= PAGE_TURN_DRAG.toPx()) {
+                // A drag that went on past the edge turns the page, as a pager at fit does (#410). A page that
+                // fits the pager's axis takes no movement on it, so the drift of a swipe across that axis is all
+                // past the edge. Such a swipe scrolls the page and turns nothing, whatever its drift (#1303).
+                if (pageTurn != null && abs(pastEdge) >= PAGE_TURN_DRAG.toPx() && pageTurn.leads(travelled)) {
                     val forward = (pastEdge < 0) != pageTurn.reversed
                     scope.launch { state.turn(forward, pageTurn.spread) }
                     return@awaitEachGesture
@@ -406,6 +411,10 @@ internal fun Modifier.kiteStrayTaps(onTap: ((Offset) -> Unit)?): Modifier =
 internal class PageTurn(val orientation: Orientation, val reversed: Boolean, val spread: Boolean) {
     /** The part of [delta] along the pager's axis. */
     fun along(delta: Offset): Float = if (orientation == Orientation.Horizontal) delta.x else delta.y
+
+    /** True when [travel] goes more along the pager's axis than across it. */
+    fun leads(travel: Offset): Boolean =
+        abs(along(travel)) > abs(if (orientation == Orientation.Horizontal) travel.y else travel.x)
 
     override fun equals(other: Any?): Boolean =
         other is PageTurn && other.orientation == orientation && other.reversed == reversed && other.spread == spread

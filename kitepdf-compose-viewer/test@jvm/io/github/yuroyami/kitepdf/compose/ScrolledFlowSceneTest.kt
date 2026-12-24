@@ -15,6 +15,14 @@ import io.github.yuroyami.kitepdf.epub.EpubSettings
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.unit.dp
 
 /**
  * A book whose `rendition:flow` is `scrolled-doc` reads in a pager whose chapters each fit the
@@ -150,6 +158,19 @@ class ScrolledFlowSceneTest {
             val rect = onTestUiThread { state.pageGeometry.getValue(0) }
             val scale = rect.width / state.document.page(io.github.yuroyami.kitepdf.core.KiteLocation(0, 0)).displayWidth
             assertEquals(-(top * scale).toFloat(), state.panOffset.y, 2f)
+        }
+    }
+
+    /** A swipe down a chapter that drifts to the side reads on and does not turn it (#1303). */
+    @Test
+    fun a_slanted_swipe_scrolls_down_the_chapter() {
+        for (drift in listOf(-80f, 80f)) {
+            withPager { scene, state, driver ->
+                drag(scene, Offset(110f, 280f), Offset(110f + drift, 40f))
+                driver.pumpFrames(60)
+                assertEquals(0, state.currentPage, "a swipe down with $drift px of drift turned the chapter")
+                assertTrue(state.panOffset.y < -200f, "the swipe did not scroll: ${state.panOffset.y}")
+            }
         }
     }
 }
