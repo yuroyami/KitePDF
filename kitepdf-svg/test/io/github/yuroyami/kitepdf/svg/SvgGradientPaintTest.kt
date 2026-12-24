@@ -7,9 +7,11 @@ import io.github.yuroyami.kitepdf.core.render.KiteCanvas
 import io.github.yuroyami.kitepdf.core.render.KiteRaster
 import io.github.yuroyami.kitepdf.core.render.KiteRasterCanvas
 import io.github.yuroyami.kitepdf.core.render.NoopCanvas
+import io.github.yuroyami.kitepdf.core.render.RecordingCanvas
 import io.github.yuroyami.kitepdf.core.xml.KiteXml
 import io.github.yuroyami.kitepdf.core.xml.KiteXmlNode
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /** Gradients on real pixels: stops, units, fill rule, box and fallback (SVG 2, 14.2 and 13.2). */
@@ -262,15 +264,14 @@ class SvgGradientPaintTest {
     }
 
     /** Draws the inline SVG [id] of the document [html]. */
-    private fun drawInline(html: KiteXmlNode.Element, id: String): KiteRaster {
+    private fun drawInline(html: KiteXmlNode.Element, id: String): KiteRaster =
+        KiteRasterCanvas(100, 100).also { inlineSvg(html, id).render(it, KiteMatrix.IDENTITY) }.toRaster()
+
+    private fun inlineSvg(html: KiteXmlNode.Element, id: String): SvgImage {
         val pending = arrayListOf(html)
         while (pending.isNotEmpty()) {
             val el = pending.removeAt(0)
-            if (el.tag == "svg" && el.attrs["id"] == id) {
-                val canvas = KiteRasterCanvas(100, 100)
-                SvgImage.fromElement(el, SvgSiblings(html))!!.render(canvas, KiteMatrix.IDENTITY)
-                return canvas.toRaster()
-            }
+            if (el.tag == "svg" && el.attrs["id"] == id) return SvgImage.fromElement(el, SvgSiblings(html))!!
             pending += el.children.filterIsInstance<KiteXmlNode.Element>()
         }
         error("No SVG $id")
@@ -291,14 +292,29 @@ class SvgGradientPaintTest {
             "<symbol id='stroke'><path d='M50 0V100' stroke-width='100' stroke='url(#a)'/></symbol>" +
             "<symbol id='filtered'>$rect filter='url(#flood)'/></symbol>" +
             "<symbol id='clipped'>$rect fill='#0f0' clip-path='url(#clip)'/></symbol><symbol id='masked'>$rect fill='#0f0' mask='url(#mask)'/></symbol>" +
+            "<marker id='marker' markerUnits='userSpaceOnUse' markerWidth='100' markerHeight='100'>$rect fill='#0f0'/></marker>" +
+            "<symbol id='marked'><path d='M0 0V1' marker-start='url(#marker)'/></symbol>" +
+            "<g id='picture'>$rect fill='#0f0'/></g><filter id='image' x='0' y='0' width='1' height='1'><feImage href='#picture'/></filter>" +
+            "<symbol id='pictured'>$rect filter='url(#image)'/></symbol>" +
             "<symbol id='plain'>$rect/></symbol>"
-        val own = flat("a", "#f00") + flat("tile", "#f00") + "<clipPath id='clip'/><mask id='mask'/><g id='inner'/><filter id='flood'/>"
+        val own = flat("a", "#f00") + flat("tile", "#f00") + "<clipPath id='clip'/><mask id='mask'/><g id='inner'/><filter id='flood'/>" +
+            "<marker id='marker'/><g id='picture'/>"
         fun draw(body: String) = drawInline(
             KiteXml.parse("<html><svg id='sprite' style='display:none'>$sprite</svg><svg id='s' width='100' height='100'>$own$body</svg></html>"), "s",
         )
-        for (id in listOf("gradient", "chained", "pattern", "used", "stroke", "filtered", "clipped", "masked")) {
+        for (id in listOf("gradient", "chained", "pattern", "used", "stroke", "filtered", "clipped", "masked", "marked", "pictured")) {
             draw("<use href='#$id'/>").assertPixel(0x00FF00, 25, 50, id)
         }
+        // A text on a path starts where the path of its own SVG does, 60 down and not 20.
+        fun textOnPath(defs: String, body: String): Double {
+            val html = KiteXml.parse("<html><svg>$defs</svg><svg id='s' width='100' height='100'><path id='way' d='M0 20H100'/>$body</svg></html>")
+            val canvas = RecordingCanvas()
+            inlineSvg(html, "s").render(canvas, KiteMatrix.IDENTITY)
+            return canvas.calls.filterIsInstance<RecordingCanvas.Call.Glyphs>().first().textToDevice.f
+        }
+        val text = "<text id='t'><textPath href='#way'>x</textPath></text>"
+        assertEquals(60.0, textOnPath("<path id='way' d='M0 60H100'/>$text", "<use href='#t'/>"), 1e-6)
+        assertEquals(20.0, textOnPath("<path id='way' d='M0 60H100'/>", text), 1e-6)
         // What the use itself declares stands in the SVG that draws, and so does what its shapes name.
         draw("<use href='#plain' fill='url(#a)'/>").assertPixel(0xFF0000, 25, 50, "the paint of the use")
         draw("$rect fill='url(#a)'/>").assertPixel(0xFF0000, 25, 50, "an own shape")
