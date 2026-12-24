@@ -1,6 +1,5 @@
-package io.github.yuroyami.kitepdf.epub.write
+package io.github.yuroyami.kitepdf.difftest
 
-import io.github.yuroyami.kitepdf.epub.orOracle
 import java.io.File
 import java.net.URL
 import java.net.URLClassLoader
@@ -10,7 +9,7 @@ import java.net.URLClassLoader
  * names, with its `lib` folder beside it. It runs in this JVM, because a start of its own takes
  * longer than a check.
  */
-internal object EpubCheck {
+public object EpubCheck {
 
     private val jar: File? by lazy { System.getenv("KITEPDF_EPUBCHECK")?.let(::File)?.takeIf { it.isFile } }
 
@@ -30,11 +29,12 @@ internal object EpubCheck {
         }
     }
 
-    fun require() { jar.orOracle("EPUBCheck (KITEPDF_EPUBCHECK)") }
+    /** Skips the test when EPUBCheck is not here, or fails it on CI. */
+    public fun require() { jar.orOracle("EPUBCheck (KITEPDF_EPUBCHECK)") }
 
     /** The errors and warnings about [book], each as its id, its message and the first place of it. */
     @Synchronized
-    fun findings(book: ByteArray): List<String> {
+    public fun findings(book: ByteArray): List<String> {
         require()
         val file = File.createTempFile("kitepdf", ".epub")
         val report = File.createTempFile("kitepdf", ".json")

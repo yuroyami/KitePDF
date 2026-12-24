@@ -2,6 +2,7 @@ package io.github.yuroyami.kitepdf.xps
 
 import io.github.yuroyami.kitepdf.core.KiteBookmark
 import io.github.yuroyami.kitepdf.difftest.CanvasScenes
+import io.github.yuroyami.kitepdf.difftest.XpsSchemas
 import java.io.File
 import javax.imageio.ImageIO
 import kotlin.test.Test

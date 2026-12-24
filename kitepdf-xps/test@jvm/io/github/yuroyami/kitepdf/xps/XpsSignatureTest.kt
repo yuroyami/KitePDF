@@ -8,6 +8,7 @@ import io.github.yuroyami.kitepdf.core.xml.XmlCanonicalForm
 import io.github.yuroyami.kitepdf.core.zip.ZipPackage
 import io.github.yuroyami.kitepdf.core.zip.ZipReader
 import io.github.yuroyami.kitepdf.difftest.TestSigner
+import io.github.yuroyami.kitepdf.difftest.XpsSchemas
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.zip.ZipEntry

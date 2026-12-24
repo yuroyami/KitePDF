@@ -14,6 +14,7 @@ import io.github.yuroyami.kitepdf.difftest.CanvasScene
 import io.github.yuroyami.kitepdf.difftest.CanvasScenes
 import io.github.yuroyami.kitepdf.difftest.CorpusSelection
 import io.github.yuroyami.kitepdf.difftest.ImageDiff
+import io.github.yuroyami.kitepdf.difftest.XpsSchemas
 import io.github.yuroyami.kitepdf.svg.SvgDocument
 import java.io.ByteArrayOutputStream
 import java.io.File
