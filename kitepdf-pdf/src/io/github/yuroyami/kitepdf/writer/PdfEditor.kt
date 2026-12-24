@@ -1607,6 +1607,7 @@ public class PdfEditor internal constructor(
         engine.tilingPatternNames = loadTilingPatternNames(pageResources)
         engine.namedPropertyLists = loadPropertyLists(pageResources)
         engine.fontBands = loadFontBands(pageResources)
+        engine.stateFonts = loadStateFonts(pageResources)
         engine.imagePixels = images == RedactImages.Pixels
         val filtered = engine.run(ops)
         // Recurse into every intersecting form XObject first: it decides which `Do`

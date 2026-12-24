@@ -164,7 +164,7 @@ public class PageRenderer(
 
         fun font(name: String?): PdfFont? = fonts[name]
         fun xobject(name: String): XObjectSlot? = xobjects[name]
-        fun extGState(name: String): ExtGState? = extGStates[name]
+        fun extGState(name: String): ExtGStateUse? = extGStates[name]
         fun shading(name: String): KiteShading? = shadings[name]
         fun pattern(name: String): KitePattern? = patterns[name]
 
@@ -178,6 +178,12 @@ public class PageRenderer(
             }
             return parsed
         }
+    }
+
+    /** A graphics state parameter dictionary: its [state], and the font that its `/Font` sets, if any (#1070). */
+    private inner class ExtGStateUse(val state: ExtGState, private val fontEntry: ExtGStateFont?) {
+        val fontSize: Double get() = fontEntry?.size ?: 0.0
+        val font: PdfFont? by lazy(LazyThreadSafetyMode.NONE) { fontEntry?.let { loadFont(it.font) } }
     }
 
     /** The entries of one resource category, each made by [load] when it is first named, and kept, also when it does not read. */
@@ -514,8 +520,8 @@ public class PageRenderer(
         KitePattern.parse(DefaultColorSpaces.pattern(value, resources, colorSpaces, resolver, outputIntent), resolver, emptyMap())
 
     /** An entry of /Resources /ExtGState. */
-    private fun loadExtGState(value: PdfObject): ExtGState? =
-        (value.resolve(resolver) as? PdfDictionary)?.let { ExtGState.parse(it, resolver) }
+    private fun loadExtGState(value: PdfObject): ExtGStateUse? =
+        (value.resolve(resolver) as? PdfDictionary)?.let { ExtGStateUse(ExtGState.parse(it, resolver), ExtGStateFont.of(it, resolver)) }
 
     /**
      * Paint each annotation (ISO 32000-1 §12.5.5). Order: the spec says page
@@ -1536,7 +1542,8 @@ public class PageRenderer(
             "gs" -> {
                 val name = (a.firstOrNull() as? PdfName)?.value ?: return
                 val ext = res.extGState(name) ?: return
-                state.replace(state.current.applyExtGState(ext))
+                state.replace(state.current.applyExtGState(ext.state))
+                ext.font?.let { font -> state.mutateText { it.copy(font = font, fontSize = ext.fontSize) } }
             }
 
             // ─── XObject (Image / Form) ──────────────────────────────────

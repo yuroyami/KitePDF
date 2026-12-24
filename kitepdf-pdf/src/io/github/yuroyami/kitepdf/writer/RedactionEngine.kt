@@ -302,6 +302,7 @@ internal class RedactionEngine(
                 "CS", "SC", "G", "RG", "K" -> { gs = gs.copy(strokePattern = null); out.add(op) }
                 "gs" -> {
                     val name = (op.operands.firstOrNull() as? PdfName)?.value
+                    name?.let(stateFonts::get)?.let { setFont(it.font, it.type3, it.size, it.band) }
                     name?.let(extGStates::get)?.let { e ->
                         gs = gs.copy(lineWidth = e.lineWidth ?: gs.lineWidth, miterLimit = e.miterLimit ?: gs.miterLimit)
                         (e.softMask as? io.github.yuroyami.kitepdf.core.render.SoftMask.MaskGroup)?.let { mask -> recordSoftMaskHit(name, mask.group, out.size) }
@@ -318,10 +319,7 @@ internal class RedactionEngine(
                 "Tf" -> {
                     val fontName = name(op, 0)
                     val band = fontName?.let(fontBands::get)
-                    gs = gs.copy(text = gs.text.copy(
-                        font = fonts[fontName] ?: missingFont, type3 = type3Fonts[fontName], fontSize = num(op, 1),
-                        bandBottom = band?.first ?: DEFAULT_BAND_BOTTOM, bandTop = band?.second ?: DEFAULT_BAND_TOP,
-                    ))
+                    setFont(fonts[fontName] ?: missingFont, type3Fonts[fontName], num(op, 1), band)
                     out.add(op)
                 }
                 "Tc" -> { gs = gs.copy(text = gs.text.copy(charSpacing = num(op, 0))); out.add(op) }
@@ -656,6 +654,19 @@ internal class RedactionEngine(
 
     /** How far each font of the stream's resources reaches below and above the baseline, in ems, by name (#1017). */
     var fontBands: Map<String, Pair<Double, Double>> = emptyMap()
+
+    /** A font that a graphics state sets, with what the maps above hold for a font of the resources. */
+    class StateFont(val font: PdfFont, val type3: Type3Data?, val size: Double, val band: Pair<Double, Double>?)
+
+    /** The fonts that the graphics states of the stream's resources set, by the name of the state (ISO 32000-1, 8.4.5, Table 58, #1070). */
+    var stateFonts: Map<String, StateFont> = emptyMap()
+
+    private fun setFont(font: PdfFont, type3: Type3Data?, size: Double, band: Pair<Double, Double>?) {
+        gs = gs.copy(text = gs.text.copy(
+            font = font, type3 = type3, fontSize = size,
+            bandBottom = band?.first ?: DEFAULT_BAND_BOTTOM, bandTop = band?.second ?: DEFAULT_BAND_TOP,
+        ))
+    }
 
     /** The tiling patterns of the stream's resources by name (#1012). */
     var tilingPatternNames: Set<String> = emptySet()

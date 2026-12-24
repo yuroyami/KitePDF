@@ -12,6 +12,7 @@ import io.github.yuroyami.kitepdf.core.parser.PdfObject
 import io.github.yuroyami.kitepdf.core.parser.PdfReference
 import io.github.yuroyami.kitepdf.core.parser.PdfStream
 import io.github.yuroyami.kitepdf.core.render.ImagePixelRedaction
+import io.github.yuroyami.kitepdf.render.ExtGStateFont
 import io.github.yuroyami.kitepdf.render.Type3Data
 
 /*
@@ -436,6 +437,7 @@ internal fun PdfEditor.redactFormXObject(
         engine.extGStates = loadExtGStates(formResources)
         engine.tilingPatternNames = loadTilingPatternNames(formResources)
         engine.fontBands = loadFontBands(formResources)
+        engine.stateFonts = loadStateFonts(formResources)
         engine.namedPropertyLists = loadPropertyLists(formResources)
         engine.imagePixels = redactionImages == RedactImages.Pixels
         val filtered = engine.run(ops)
@@ -865,6 +867,17 @@ internal fun PdfEditor.loadPageFonts(resources: PdfDictionary?): Map<String, Pdf
     val out = LinkedHashMap<String, PdfFont>()
     for ((name, value) in fontDict.map) out[name] = PdfFont.from(value, effective)
     return out
+}
+
+/** The fonts that the graphics states of [resources] set, by the name of the state, read as those of `/Font` are (#1070). */
+internal fun PdfEditor.loadStateFonts(resources: PdfDictionary?): Map<String, RedactionEngine.StateFont> {
+    val entries = ExtGStateFont.allOf(resources, effective)
+    if (entries.isEmpty()) return emptyMap()
+    val asFonts = PdfDictionary(mapOf("Font" to PdfDictionary(entries.mapValues { it.value.font })))
+    val fonts = loadPageFonts(asFonts)
+    val type3 = loadType3Fonts(asFonts)
+    val bands = loadFontBands(asFonts)
+    return entries.mapValues { (name, entry) -> RedactionEngine.StateFont(fonts.getValue(name), type3[name], entry.size, bands[name]) }
 }
 
 /**

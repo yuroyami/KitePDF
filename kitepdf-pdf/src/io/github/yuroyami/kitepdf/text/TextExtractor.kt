@@ -21,6 +21,7 @@ import io.github.yuroyami.kitepdf.missingAsNull
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.sqrt
+import io.github.yuroyami.kitepdf.render.ExtGStateFont
 
 /**
  * Linear text extraction (ISO 32000-1 §9.4).
@@ -179,6 +180,7 @@ public object TextExtractor {
 
         fun run(ops: List<Operation>, resources: PdfDictionary?, depth: Int, pen: Pen) {
             val fonts = Fonts(resources)
+            val stateFonts by lazy(LazyThreadSafetyMode.NONE) { document?.let { ExtGStateFont.allOf(resources, it) } ?: emptyMap() }
             // Each entry says whether that marked-content sequence opened an ActualText replacement.
             val marked = ArrayList<Boolean>()
             // Each entry says whether that marked-content sequence hides its content.
@@ -241,6 +243,11 @@ public object TextExtractor {
                         pen.placement.font = named
                         val size = op.operands.getOrNull(1)
                         if (size is PdfReal || size is PdfInt) pen.placement.size = number(size)
+                    }
+                    // A graphics state sets a font as Tf does (ISO 32000-1, 8.4.5, Table 58, #1070).
+                    "gs" -> (op.operands.firstOrNull() as? PdfName)?.let { stateFonts[it.value] }?.let { entry ->
+                        pen.placement.font = fonts.load(entry.font)
+                        pen.placement.size = entry.size
                     }
                     "Tc" -> pen.placement.charSpacing = number(op.operands.firstOrNull())
                     "Tw" -> pen.placement.wordSpacing = number(op.operands.firstOrNull())
@@ -537,11 +544,14 @@ public object TextExtractor {
             private val loaded = HashMap<String, PdfFont>()
 
             operator fun get(name: String): PdfFont? {
-                val doc = document ?: return null
                 val ref = entries?.get(name) ?: return null
-                return loaded.getOrPut(name) {
-                    (ref as? PdfReference)?.let { reference -> doc.font(reference.objectNumber) { PdfFont.from(ref, doc) } } ?: PdfFont.from(ref, doc)
-                }
+                loaded[name]?.let { return it }
+                return load(ref)?.also { loaded[name] = it }
+            }
+
+            fun load(ref: PdfObject): PdfFont? {
+                val doc = document ?: return null
+                return (ref as? PdfReference)?.let { reference -> doc.font(reference.objectNumber) { PdfFont.from(ref, doc) } } ?: PdfFont.from(ref, doc)
             }
         }
     }
