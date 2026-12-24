@@ -316,8 +316,20 @@ internal object CssParser {
 
     private fun isBorderWidth(w: String): Boolean = w.lowercase() in BORDER_WIDTH_KEYWORDS || isLength(w)
 
-    /** Whether [w] is a colour, `currentcolor` and the system colours of text included. */
-    internal fun isColor(w: String): Boolean = isCurrentColor(w) || CssValues.alpha(w) != null
+    /**
+     * Whether [w] is a colour, `currentcolor` and the system colours of text included. One that CSS
+     * has and this reader cannot resolve, such as `color-mix()`, counts too, so the shorthand it
+     * stands in keeps its other parts. The property that takes it then keeps the colour it had.
+     */
+    internal fun isColor(w: String): Boolean {
+        if (isCurrentColor(w) || CssValues.alpha(w) != null) return true
+        val low = w.trim().lowercase()
+        if (low in OTHER_SYSTEM_COLORS) return true
+        val open = low.indexOf('(')
+        if (open < 0 || !low.endsWith(')')) return false
+        // A colour made from another one: `rgb(from red r g b)` (CSS Color 5, 4).
+        return low.substring(0, open) in COLOR_FUNCTIONS_UNREAD || low.startsWith("from ", open + 1)
+    }
 
     /**
      * Whether [w] means the text's own colour: `currentcolor`, or a system colour of text, as the
@@ -501,7 +513,22 @@ internal object CssParser {
         }
     }
 
-    private val CURRENT_COLORS = setOf("currentcolor", "windowtext", "canvastext", "buttontext", "fieldtext", "captiontext", "infotext", "menutext")
+    private val CURRENT_COLORS = setOf(
+        "currentcolor", "windowtext", "canvastext", "buttontext", "fieldtext", "captiontext", "infotext", "menutext",
+        "graytext", "windowframe", "buttonborder", "threeddarkshadow",
+    )
+
+    /** The system colours that are not a text's own (CSS Color 4, 6.2 and Appendix A). */
+    private val OTHER_SYSTEM_COLORS = setOf(
+        "accentcolor", "accentcolortext", "activetext", "buttonface", "canvas", "field", "highlight", "highlighttext", "linktext",
+        "mark", "marktext", "selecteditem", "selecteditemtext", "visitedtext", "activeborder", "activecaption", "appworkspace",
+        "background", "buttonhighlight", "buttonshadow", "inactiveborder", "inactivecaption", "inactivecaptiontext",
+        "infobackground", "menu", "scrollbar", "threedface", "threedhighlight", "threedlightshadow", "threedshadow", "window",
+    )
+
+    /** The functions of CSS Color 5 that make a colour this reader does not work out. */
+    private val COLOR_FUNCTIONS_UNREAD = setOf("color-mix", "contrast-color", "device-cmyk", "light-dark")
+
     private val DECORATION_LINES = setOf("none", "underline", "overline", "line-through", "blink")
     private val DECORATION_STYLES = setOf("solid", "double", "dotted", "dashed", "wavy")
     private val FONT_STRETCHES = setOf(

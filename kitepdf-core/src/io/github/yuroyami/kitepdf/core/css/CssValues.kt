@@ -61,10 +61,14 @@ public object CssValues {
             s.endsWith("vw") -> numOf("vw")?.let { it / 100.0 * viewportWidthPt }
             s.endsWith("vh") -> numOf("vh")?.let { it / 100.0 * viewportHeightPt }
             s.endsWith("%") -> numOf("%")?.let { it / 100.0 * refPt }
-            s == "0" -> 0.0
+            isZero(s) -> 0.0
             else -> null // unitless non-zero is not a valid length here
         }
     }
+
+    /** Whether [s] is a number equal to 0, which may go without a unit however it is written: `0`, `0.0`, `00`, `-0`. */
+    private fun isZero(s: String): Boolean =
+        s.last().isDigit() && s.all { it in "0123456789.+-e" } && s.toDoubleOrNull() == 0.0
 
     /**
      * A CSS `<number>`: a plain number, or a math function whose result is one, such as

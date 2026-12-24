@@ -87,4 +87,26 @@ class ShorthandResetTest {
         assertEquals(RgbColor(0.0, 0.0, 0.0), s.underline?.color)
         assertNotNull(StyleFixtures.ofP("text-decoration:underline;text-decoration:nonsense").underline)
     }
+
+    @Test
+    fun a_zero_needs_no_unit_however_it_is_written() {
+        for (zero in listOf("0", "0.0", "00", "-0", "+0", ".0", "0e3")) {
+            val s = StyleFixtures.ofP("margin:9pt;margin:$zero 4pt;border:$zero solid #f00")
+            assertEquals(0.0, s.marginTopPt, zero)
+            assertEquals(4.0, s.marginLeftPt, zero)
+            assertEquals(red, s.borderTop.color, zero)
+            assertEquals(0.0, s.borderTop.effective, zero)
+        }
+        assertEquals(9.0, StyleFixtures.ofP("margin:9pt;margin:5 4pt").marginTopPt, "another number does")
+    }
+
+    @Test
+    fun a_colour_this_reader_cannot_resolve_keeps_the_border() {
+        for (color in listOf("GrayText", "ButtonFace", "color-mix(in srgb, red 50%, blue)", "light-dark(#000, #fff)", "rgb(from red r g b)")) {
+            assertEquals(3.0, StyleFixtures.ofP("border:3pt solid $color").borderTop.effective, color)
+            assertEquals(3.0, StyleFixtures.ofP("border:solid;border-width:3pt;border-color:$color #f00").borderTop.effective, color)
+        }
+        assertEquals(red, StyleFixtures.ofP("border:3pt solid #f00;border:3pt solid color-mix(in srgb, red, blue)").borderTop.color, "the fallback before it stays")
+        assertEquals(0.0, StyleFixtures.ofP("border:3pt solid nonsense").borderTop.effective)
+    }
 }
