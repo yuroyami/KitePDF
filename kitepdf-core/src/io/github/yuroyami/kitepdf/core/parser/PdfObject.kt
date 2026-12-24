@@ -14,7 +14,22 @@ public sealed class PdfObject {
 
     /** Resolve indirect refs against [refs]; non-refs return themselves. */
     public open fun resolve(refs: IndirectResolver): PdfObject = this
+
+    /**
+     * The value where the standard asks for an integer: a [PdfInt], or a [PdfReal] with no fraction,
+     * such as `90.0`. ISO 32000-1, 7.3.3 lets a writer put an integer where a real is expected and
+     * not the other way round, but the value is clear, and MuPDF and PDFium read it so (#1154). Null
+     * for any other object, and for a real that has a fraction, is not finite or does not fit a Long.
+     */
+    public fun asLongOrNull(): Long? = when (this) {
+        is PdfInt -> value
+        is PdfReal -> if (value >= -TWO_TO_63 && value < TWO_TO_63) value.toLong().takeIf { it.toDouble() == value } else null
+        else -> null
+    }
 }
+
+/** 2 to the power of 63, the first whole number past the range of a Long. */
+private const val TWO_TO_63 = 9.223372036854775808E18
 
 public object PdfNull : PdfObject() {
     override fun toString(): String = "null"
@@ -111,7 +126,8 @@ public data class PdfArray(val items: List<PdfObject>) : PdfObject(), List<PdfOb
 public data class PdfDictionary(val map: Map<String, PdfObject>) : PdfObject(), Map<String, PdfObject> by map {
 
     public fun getName(key: String): String? = (map[key] as? PdfName)?.value
-    public fun getInt(key: String): Long? = (map[key] as? PdfInt)?.value
+    /** The integer at [key], as [asLongOrNull] reads it: a real with no fraction, such as `90.0`, counts (#1154). */
+    public fun getInt(key: String): Long? = map[key]?.asLongOrNull()
     public fun getReal(key: String): Double? = when (val v = map[key]) {
         is PdfReal -> v.value
         is PdfInt -> v.value.toDouble()

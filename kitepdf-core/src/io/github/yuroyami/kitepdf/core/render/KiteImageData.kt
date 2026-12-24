@@ -483,8 +483,8 @@ public class KiteImageData internal constructor(
                         maskFill = fillColor, samples = lazy,
                     ) else if (raw != null) {
                         val smaskRaw = dict["SMaskInData"]
-                        val smaskInData = ((if (smaskRaw is io.github.yuroyami.kitepdf.core.parser.PdfReference) refs?.resolve(smaskRaw) else smaskRaw) as? PdfInt)
-                            ?.value?.toInt() ?: 0
+                        val smaskInData = (if (smaskRaw is io.github.yuroyami.kitepdf.core.parser.PdfReference) refs?.resolve(smaskRaw) else smaskRaw)
+                            ?.asLongOrNull()?.toInt() ?: 0
                         val useAlpha = smaskInData != 0 && raw.alpha != null
                         KiteImageData(
                             raw.width, raw.height, 8, if (keeps(raw.colorSpace)) cs else raw.colorSpace, Kind.RAW,
@@ -898,7 +898,7 @@ public class KiteImageData internal constructor(
             }
             if (arr.isEmpty() || arr.size % 2 != 0) return null
             val out = IntArray(arr.size)
-            for (i in arr.indices) out[i] = (arr[i] as? PdfInt)?.value?.toInt() ?: return null
+            for (i in arr.indices) out[i] = arr[i].asLongOrNull()?.toInt() ?: return null
             return out
         }
 

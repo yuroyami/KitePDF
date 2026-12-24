@@ -3,7 +3,6 @@ package io.github.yuroyami.kitepdf
 import io.github.yuroyami.kitepdf.core.parser.IndirectResolver
 import io.github.yuroyami.kitepdf.core.parser.PdfBoolean
 import io.github.yuroyami.kitepdf.core.parser.PdfDictionary
-import io.github.yuroyami.kitepdf.core.parser.PdfInt
 import io.github.yuroyami.kitepdf.core.parser.PdfString
 
 /**
@@ -62,7 +61,7 @@ public data class PdfAcroForm(
             val needAp = (dict["NeedAppearances"] as? PdfBoolean)?.value ?: false
             val sigFlags = dict.getInt("SigFlags")?.toInt() ?: 0
             val da = (dict["DA"] as? PdfString)?.asText()
-            val q = (dict["Q"] as? PdfInt)?.value?.toInt() ?: 0
+            val q = dict.getInt("Q")?.toInt() ?: 0
             return PdfAcroForm(fields, needAp, sigFlags, da, q, dict)
         }
     }

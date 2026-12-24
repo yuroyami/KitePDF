@@ -355,7 +355,7 @@ internal class CidVerticalTable private constructor(
             val w2 = descendant.getArray("W2", refs)
             var i = 0
             while (w2 != null && i < w2.size) {
-                val first = (w2.getOrNull(i) as? PdfInt)?.value?.toInt() ?: break
+                val first = w2.getOrNull(i)?.asLongOrNull()?.toInt() ?: break
                 when (val second = w2.getOrNull(i + 1)) {
                     is PdfArray -> {
                         // A number that is not one reads as 0 rather than shifting the triples after it.
@@ -467,7 +467,7 @@ internal class CidWidthTable private constructor(
 
             var i = 0
             while (i < arr.size) {
-                val cidStart = (arr.getOrNull(i) as? PdfInt)?.value?.toInt() ?: break
+                val cidStart = arr.getOrNull(i)?.asLongOrNull()?.toInt() ?: break
                 val second = arr.getOrNull(i + 1) ?: break
                 when (second) {
                     is PdfArray -> {

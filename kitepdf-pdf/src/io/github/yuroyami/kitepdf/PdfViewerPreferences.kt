@@ -1,10 +1,8 @@
 package io.github.yuroyami.kitepdf
 
 import io.github.yuroyami.kitepdf.core.parser.IndirectResolver
-import io.github.yuroyami.kitepdf.core.parser.PdfArray
 import io.github.yuroyami.kitepdf.core.parser.PdfBoolean
 import io.github.yuroyami.kitepdf.core.parser.PdfDictionary
-import io.github.yuroyami.kitepdf.core.parser.PdfInt
 
 /**
  * Catalog `/ViewerPreferences` dictionary (ISO 32000-1 §12.2).
@@ -109,8 +107,8 @@ public data class PdfViewerPreferences(
                 val out = mutableListOf<IntRange>()
                 var i = 0
                 while (i + 1 < arr.size) {
-                    val a = (arr[i] as? PdfInt)?.value?.toInt()
-                    val b = (arr[i + 1] as? PdfInt)?.value?.toInt()
+                    val a = arr[i].asLongOrNull()?.toInt()
+                    val b = arr[i + 1].asLongOrNull()?.toInt()
                     if (a != null && b != null && a <= b) out += a..b
                     i += 2
                 }

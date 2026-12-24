@@ -1,10 +1,7 @@
 package io.github.yuroyami.kitepdf
 
 import io.github.yuroyami.kitepdf.core.parser.IndirectResolver
-import io.github.yuroyami.kitepdf.core.parser.PdfArray
 import io.github.yuroyami.kitepdf.core.parser.PdfDictionary
-import io.github.yuroyami.kitepdf.core.parser.PdfInt
-import io.github.yuroyami.kitepdf.core.parser.PdfName
 import io.github.yuroyami.kitepdf.core.parser.PdfReference
 import io.github.yuroyami.kitepdf.core.parser.PdfString
 
@@ -115,7 +112,7 @@ internal class PageLabelTree(private val ranges: List<PageLabelRange>) {
             if (nums != null) {
                 var i = 0
                 while (i + 1 < nums.size) {
-                    val key = (nums[i] as? PdfInt)?.value?.toInt()
+                    val key = nums[i].asLongOrNull()?.toInt()
                     val valueDict = when (val v = nums[i + 1]) {
                         is PdfReference -> refs.resolve(v) as? PdfDictionary
                         is PdfDictionary -> v

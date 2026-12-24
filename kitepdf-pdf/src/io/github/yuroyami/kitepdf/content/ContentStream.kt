@@ -8,7 +8,6 @@ import io.github.yuroyami.kitepdf.parser.Parser
 import io.github.yuroyami.kitepdf.core.parser.PdfArray
 import io.github.yuroyami.kitepdf.core.parser.PdfBoolean
 import io.github.yuroyami.kitepdf.core.parser.PdfDictionary
-import io.github.yuroyami.kitepdf.core.parser.PdfInt
 import io.github.yuroyami.kitepdf.core.parser.PdfName
 import io.github.yuroyami.kitepdf.core.parser.PdfObject
 import io.github.yuroyami.kitepdf.core.parser.Token
@@ -381,7 +380,7 @@ public object ContentStreamParser {
 
     private fun intOf(dict: PdfDictionary, vararg keys: String): Long? {
         for (k in keys) {
-            (dict.map[k] as? PdfInt)?.let { return it.value }
+            dict.getInt(k)?.let { return it }
         }
         return null
     }

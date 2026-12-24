@@ -106,11 +106,11 @@ internal object StructureTree {
         fun kidsOf(raw: PdfObject?, page: Long?, depth: Int, into: MutableList<StructKid>, element: (PdfReference?, PdfDictionary, Long?, Int) -> StructElement?) {
             fun one(o: PdfObject?) {
                 when (val v = resolve(o)) {
-                    is PdfInt -> if (v.value in 0..Int.MAX_VALUE) into += StructKid.Content(page, v.value.toInt())
+                    is PdfInt, is PdfReal -> v.asLongOrNull()?.let { if (it in 0..Int.MAX_VALUE) into += StructKid.Content(page, it.toInt()) }
                     is PdfDictionary -> when (v.getName("Type")) {
                         // A reference into a form's stream names that stream's content, not the page's.
                         "MCR" -> if (v["Stm"] == null) {
-                            val id = (resolve(v["MCID"]) as? PdfInt)?.value
+                            val id = resolve(v["MCID"])?.asLongOrNull()
                             if (id != null && id in 0..Int.MAX_VALUE) into += StructKid.Content(pageOf(v) ?: page, id.toInt())
                         }
                         "OBJR" -> Unit

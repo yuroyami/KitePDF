@@ -3,7 +3,6 @@ package io.github.yuroyami.kitepdf
 import io.github.yuroyami.kitepdf.core.filters.FilterChain
 import io.github.yuroyami.kitepdf.core.parser.PdfArray
 import io.github.yuroyami.kitepdf.core.parser.PdfDictionary
-import io.github.yuroyami.kitepdf.core.parser.PdfInt
 import io.github.yuroyami.kitepdf.core.parser.PdfStream
 import io.github.yuroyami.kitepdf.core.parser.PdfString
 import io.github.yuroyami.kitepdf.crypto.sig.SignatureValidator
@@ -124,7 +123,7 @@ public class PdfSignature internal constructor(
                 location = text("Location"),
                 contactInfo = text("ContactInfo"),
                 signingTime = (dict["M"]?.resolve(document) as? PdfString)?.asText()?.let(PdfDate::parse),
-                byteRange = dict.getArray("ByteRange", document)?.mapNotNull { (it.resolve(document) as? PdfInt)?.value }.orEmpty(),
+                byteRange = dict.getArray("ByteRange", document)?.mapNotNull { it.resolve(document).asLongOrNull() }.orEmpty(),
                 certificationLevel = docMdpLevel(dict, document),
                 document = document,
                 dictionary = dict,
@@ -141,7 +140,7 @@ public class PdfSignature internal constructor(
 
         /** The certification level of the signature dictionary [dict], or null when it has no DocMDP reference. A DocMDP reference without /P means level 2. */
         private fun docMdpLevel(dict: PdfDictionary, document: PdfDocument): Int? =
-            transformParams(dict, "DocMDP", document)?.let { ((it["P"] as? PdfInt)?.value?.toInt() ?: 2).coerceIn(1, 3) }
+            transformParams(dict, "DocMDP", document)?.let { (it.getInt("P")?.toInt() ?: 2).coerceIn(1, 3) }
 
         /**
          * The certification level of [document]: that of the signature the catalog's `/Perms

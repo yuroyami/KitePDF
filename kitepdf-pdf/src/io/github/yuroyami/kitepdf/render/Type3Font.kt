@@ -67,7 +67,7 @@ internal class Type3Data(
                 var code = 0
                 for (item in differences) {
                     when (item) {
-                        is PdfInt -> code = item.value.toInt()
+                        is PdfInt, is PdfReal -> item.asLongOrNull()?.let { code = it.toInt() }
                         is PdfName -> if (code in 0..255) names[code++] = item.value
                         else -> Unit
                     }

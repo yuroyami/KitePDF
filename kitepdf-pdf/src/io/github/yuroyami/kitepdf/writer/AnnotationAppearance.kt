@@ -136,7 +136,7 @@ internal object AnnotationAppearance {
         // The name goes into the content stream as it is, so it must need no escaping.
         val fontResource = da.fontName.takeIf { SAFE_NAME.matches(it) } ?: "F0"
         val size = if (da.fontSize > 0.0) da.fontSize else DEFAULT_TEXT_SIZE
-        val quadding = (resolved(dict["Q"], refs) as? PdfInt)?.value?.toInt() ?: 0
+        val quadding = resolved(dict["Q"], refs)?.asLongOrNull()?.toInt() ?: 0
         val border = annot.borderWidth?.takeIf { it >= 0.0 } ?: 1.0
         val fill = annot.interiorColor ?: annot.color
         val rd = (resolved(dict["RD"], refs) as? PdfArray)?.mapNotNull { numberOf(resolved(it, refs)) }

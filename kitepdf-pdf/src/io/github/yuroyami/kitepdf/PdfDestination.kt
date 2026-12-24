@@ -137,7 +137,7 @@ internal object DestinationParser {
         val pageEntry = arr[0]
         val pageIndex: Int? = when (pageEntry) {
             is PdfReference -> pageIndexByRef[pageEntry.objectNumber]
-            is PdfInt -> pageEntry.value.toInt() // remote-go-to: page number
+            is PdfInt, is PdfReal -> pageEntry.asLongOrNull()?.toInt() // remote-go-to: page number
             else -> null
         }
         val mode = (arr.getOrNull(1) as? PdfName)?.value ?: "XYZ"

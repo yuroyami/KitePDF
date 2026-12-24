@@ -306,7 +306,7 @@ internal object FieldAppearance {
     ): PdfStream? {
         if (width <= 0.0 || height <= 0.0) return null
         val fieldType = inherited(widget, "FT", refs)?.let { (it as? PdfName)?.value } ?: return null
-        val flags = (inherited(widget, "Ff", refs) as? PdfInt)?.value?.toInt() ?: 0
+        val flags = inherited(widget, "Ff", refs)?.asLongOrNull()?.toInt() ?: 0
         // A reference to a missing object reads as absent, so the widget draws what it can (#441).
         val mk = missingAsNull { widget.getDict("MK", refs) }
         val background = colorOps(missingAsNull { mk?.getArray("BG", refs) }, stroking = false)
@@ -316,7 +316,7 @@ internal object FieldAppearance {
             val ops = textColor?.let { c -> colorOps(PdfArray(c.map { PdfReal(it) }), stroking = false) }
             if (ops == null) da else da.copy(colorOps = ops)
         }
-        val quadding = (inherited(widget, "Q", refs) as? PdfInt)?.value?.toInt() ?: 0
+        val quadding = inherited(widget, "Q", refs)?.asLongOrNull()?.toInt() ?: 0
 
         val isPushButton = fieldType == "Btn" && (flags and PUSH_BUTTON) != 0
         val text = when {
@@ -371,7 +371,7 @@ internal object FieldAppearance {
         }
         val multiline = fieldType == "Tx" && (flags and MULTILINE) != 0
         val size = if (da.fontSize > 0.0) da.fontSize else if (multiline) 12.0 else autoSize(boxHeight, isPushButton)
-        val comb = if (fieldType == "Tx") combCellsOf(flags, (inherited(widget, "MaxLen", refs) as? PdfInt)?.value?.toInt()) else 0
+        val comb = if (fieldType == "Tx") combCellsOf(flags, inherited(widget, "MaxLen", refs)?.asLongOrNull()?.toInt()) else 0
         // A rich text field draws its styled value (§12.7.3.4) until a reader or a script changes it.
         val rich = if (fieldType == "Tx" && (flags and RICH_TEXT) != 0 && valueOverride == null) {
             richValueOf(widget, refs)?.let { rv ->

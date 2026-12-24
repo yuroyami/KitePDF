@@ -469,7 +469,7 @@ public class PageRenderer(
             else -> operand
         } ?: return NO_MCID
         val dict = missingAsNull { list.resolve(resolver) } as? PdfDictionary ?: return NO_MCID
-        val id = (dict["MCID"] as? PdfInt)?.value ?: return NO_MCID
+        val id = dict.getInt("MCID") ?: return NO_MCID
         return if (id in 0..Int.MAX_VALUE) id.toInt() else NO_MCID
     }
 

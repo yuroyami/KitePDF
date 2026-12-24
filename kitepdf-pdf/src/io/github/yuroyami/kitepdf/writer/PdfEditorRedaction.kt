@@ -1058,7 +1058,7 @@ internal fun PdfEditor.loadTilingPatternNames(resources: PdfDictionary?): Set<St
             is PdfDictionary -> p
             else -> null
         }
-        (dict?.get("PatternType") as? PdfInt)?.value == 1L
+        dict?.getInt("PatternType") == 1L
     }.keys
 }
 
@@ -1110,7 +1110,7 @@ internal fun PdfEditor.loadPropertyLists(resources: PdfDictionary?): Map<String,
  */
 internal fun PdfEditor.stripStructureText(pageDict: PdfDictionary, mcids: Set<Int>) {
     if (mcids.isEmpty()) return
-    val key = (runCatching { pageDict["StructParents"]?.resolve(effective) }.getOrNull() as? PdfInt)?.value ?: return
+    val key = runCatching { pageDict["StructParents"]?.resolve(effective) }.getOrNull()?.asLongOrNull() ?: return
     val rootRef = (trailerOverrides["Root"] ?: base.trailer["Root"]) as? PdfReference ?: return
     val catalog = effectiveObject(rootRef.objectNumber) as? PdfDictionary ?: return
     val treeRoot = runCatching { catalog.getDict("StructTreeRoot", effective) }.getOrNull() ?: return
@@ -1122,7 +1122,7 @@ internal fun PdfEditor.stripStructureText(pageDict: PdfDictionary, mcids: Set<In
         runCatching { node.getArray("Nums", effective) }.getOrNull()?.let { nums ->
             var i = 0
             while (i + 1 < nums.size) {
-                if ((runCatching { nums[i].resolve(effective) }.getOrNull() as? PdfInt)?.value == key) return nums[i + 1]
+                if (runCatching { nums[i].resolve(effective) }.getOrNull()?.asLongOrNull() == key) return nums[i + 1]
                 i += 2
             }
         }

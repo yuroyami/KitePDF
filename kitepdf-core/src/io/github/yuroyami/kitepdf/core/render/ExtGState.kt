@@ -108,7 +108,7 @@ public data class ExtGState(
                 overprintStroke = overprint,
                 overprintFill = (deref(dict["op"], refs) as? PdfBoolean)?.value ?: overprint,
                 // MuPDF reads any mode other than 0 as mode 1.
-                overprintMode = (deref(dict["OPM"], refs) as? PdfInt)?.let { if (it.value == 0L) 0 else 1 },
+                overprintMode = deref(dict["OPM"], refs)?.asLongOrNull()?.let { if (it == 0L) 0 else 1 },
                 setsTransfer = transferSetting != null,
                 transfer = transferSetting?.getOrNull(),
             )

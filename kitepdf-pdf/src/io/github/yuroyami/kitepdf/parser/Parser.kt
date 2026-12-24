@@ -309,7 +309,7 @@ internal class Parser(
                 val resolved = runCatching { r.resolve(raw) }.getOrNull()
                 // The resolver may have moved the reader; restore our position.
                 reader.seek(resolvedPosBefore)
-                (resolved as? PdfInt)?.value
+                resolved?.asLongOrNull()
             }
             else -> null
         }

@@ -5,7 +5,6 @@ import io.github.yuroyami.kitepdf.core.kiteWarn
 import io.github.yuroyami.kitepdf.core.parser.IndirectResolver
 import io.github.yuroyami.kitepdf.parser.NameTreeWalker
 import io.github.yuroyami.kitepdf.core.parser.PdfDictionary
-import io.github.yuroyami.kitepdf.core.parser.PdfInt
 import io.github.yuroyami.kitepdf.core.parser.PdfReference
 import io.github.yuroyami.kitepdf.core.parser.PdfStream
 import io.github.yuroyami.kitepdf.core.parser.PdfString
@@ -80,7 +79,7 @@ public data class PdfAttachment(
             }
             val mimeType = stream?.dict?.getName("Subtype")?.replace("#2F", "/")
             val size = stream?.dict?.getDict("Params", refs)
-                ?.let { it["Size"] as? PdfInt }?.value
+                ?.getInt("Size")
 
             return PdfAttachment(
                 name = nameKey,

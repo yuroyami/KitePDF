@@ -215,7 +215,7 @@ public class PdfFormField internal constructor(
         internal fun collect(catalog: PdfDictionary, refs: IndirectResolver): List<PdfFormField> {
             val acro = missingAsNull { catalog.getDict("AcroForm", refs) }
             val acroDA = (acro?.get("DA") as? PdfString)?.asText()
-            val acroQ = (acro?.get("Q") as? PdfInt)?.value?.toInt() ?: 0
+            val acroQ = acro?.getInt("Q")?.toInt() ?: 0
             val out = ArrayList<PdfFormField>()
             for (item in missingAsNull { acro?.getArray("Fields", refs) } ?: emptyList()) {
                 val (dict, ref) = resolveDictRef(item, refs) ?: continue
@@ -424,7 +424,7 @@ public class PdfFormField internal constructor(
                     widgetDict = widgetDict,
                     options = choiceSnapshot(choiceOptions.map { it.label }),
                     defaultValue = if (choice) scalar(defaultChoice) else inheritedText(node, "DV", refs),
-                    maxLength = (inheritedValue(node, "MaxLen", refs) as? PdfInt)?.value?.toInt(),
+                    maxLength = inheritedValue(node, "MaxLen", refs)?.asLongOrNull()?.toInt(),
                     tooltip = (missingAsNull { widgetDict["TU"]?.resolve(refs) } as? PdfString)?.asText(),
                     widgets = widgets,
                 ).also { field ->
@@ -443,7 +443,7 @@ public class PdfFormField internal constructor(
                     }
                     field.parsedSelection = sourceChoice
                     field.parsedDefaultSelection = defaultChoice
-                    field.parsedTopIndex = ((inheritedValue(node, "TI", refs) as? PdfInt)?.value ?: 0L)
+                    field.parsedTopIndex = (inheritedValue(node, "TI", refs)?.asLongOrNull() ?: 0L)
                         .coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()
                 },
             )
@@ -483,7 +483,7 @@ public class PdfFormField internal constructor(
                 else -> emptyList()
             }
             val indexed = if (useIndices) (inheritedValue(node, "I", refs) as? PdfArray)?.mapNotNull {
-                (missingAsNull { it.resolve(refs) } as? PdfInt)?.value?.takeIf { it in 0..Int.MAX_VALUE.toLong() }?.toInt()
+                missingAsNull { it.resolve(refs) }?.asLongOrNull()?.takeIf { it in 0..Int.MAX_VALUE.toLong() }?.toInt()
             } else null
             val byIndex = options.associateBy { it.index }
             if (indexed != null && indexed.distinct().size == indexed.size && indexed.all { it in byIndex }) {

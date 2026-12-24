@@ -124,7 +124,7 @@ public class PdfPage internal constructor(
     }
 
     public val rotation: Int
-        get() = ((missingAsNull { node["Rotate"]?.resolve(document) } as? PdfInt)?.value ?: inherited.rotate ?: 0).toInt()
+        get() = (missingAsNull { node["Rotate"]?.resolve(document) }?.asLongOrNull() ?: inherited.rotate ?: 0).toInt()
 
     /**
      * [rotation] normalised into `{0, 90, 180, 270}`: reduced modulo 360 into

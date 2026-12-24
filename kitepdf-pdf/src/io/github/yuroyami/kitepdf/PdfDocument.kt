@@ -25,7 +25,6 @@ import io.github.yuroyami.kitepdf.core.parser.Lexer
 import io.github.yuroyami.kitepdf.parser.Parser
 import io.github.yuroyami.kitepdf.core.parser.PdfArray
 import io.github.yuroyami.kitepdf.core.parser.PdfDictionary
-import io.github.yuroyami.kitepdf.core.parser.PdfInt
 import io.github.yuroyami.kitepdf.core.parser.PdfName
 import io.github.yuroyami.kitepdf.core.render.KiteColorSpace
 import io.github.yuroyami.kitepdf.render.DefaultColorSpaces
@@ -1563,9 +1562,15 @@ internal data class PageInheritable(
         mediaBox = missingAsNull { node.getArray("MediaBox", refs) } ?: mediaBox,
         cropBox = missingAsNull { node.getArray("CropBox", refs) } ?: cropBox,
         resources = missingAsNull { node.getDict("Resources", refs) } ?: resources,
-        rotate = (missingAsNull { node["Rotate"]?.resolve(refs) } as? PdfInt)?.value ?: rotate,
+        rotate = missingAsNull { node["Rotate"]?.resolve(refs) }?.asLongOrNull() ?: rotate,
     )
 }
+
+/**
+ * An object that names itself, or a chain of references too deep to follow. The file is as its
+ * writer made it, so this is no sign of a wrong cross-reference table, and starts no repair (#1169).
+ */
+private class ResolutionLimitException(message: String) : RuntimeException(message)
 
 /** How many pages keep their decoded content and text at once (#819). */
 private const val PAGES_WITH_CACHES = 32
