@@ -155,7 +155,7 @@ public data class ExtGState(
                                 else -> 0.0
                             }
                         }
-                        SoftMask.MaskGroup(kind, it, backdrop, parseTransfer(mask["TR"], refs))
+                        SoftMask.MaskGroup(kind, it.withDirectValues(refs), backdrop, parseTransfer(mask["TR"], refs))
                     }
                 }
                 else -> null

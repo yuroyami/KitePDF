@@ -983,7 +983,8 @@ public class PageRenderer(
         val doc = resolver as? io.github.yuroyami.kitepdf.PdfDocument
         val key = slot.objectNumber
         val dict = slot.stream.dict
-        val stencil = (dict["ImageMask"] as? io.github.yuroyami.kitepdf.core.parser.PdfBoolean)?.value == true
+        // An indirect /ImageMask is one too, or the stencil would stay cached in its first colour (#1075).
+        val stencil = (missingAsNull { dict["ImageMask"]?.resolve(resolver) } as? io.github.yuroyami.kitepdf.core.parser.PdfBoolean)?.value == true
         val masked = stencil || dict["Mask"] != null
         val defaultSpace = if (stencil) null else DefaultColorSpaces.imageSpace(dict["ColorSpace"], colorSpaces, resolver)
         if (defaultSpace != null && doc != null && key != null && !masked && DefaultColorSpaces.onlyOutputIntent(colorSpaces, outputIntent)) {
@@ -1385,9 +1386,10 @@ public class PageRenderer(
         objects.element(reset = { state.replace(before) }) { paint() }
     }
 
-    private fun PdfObject?.toDouble(): Double = when (this) {
-        is PdfInt -> value.toDouble()
-        is PdfReal -> value
+    /** A number, which an item of an array may give as a reference (ISO 32000-1, 7.3.10, #1075), or 0. */
+    private fun PdfObject?.toDouble(): Double = when (val v = if (this is PdfReference) missingAsNull { resolve(resolver) } else this) {
+        is PdfInt -> v.value.toDouble()
+        is PdfReal -> v.value
         else -> 0.0
     }
 
