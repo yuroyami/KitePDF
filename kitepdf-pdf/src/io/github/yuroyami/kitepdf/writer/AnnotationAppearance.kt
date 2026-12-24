@@ -199,27 +199,11 @@ internal object AnnotationAppearance {
         return form(out.toByteArray(), w, h, mapOf(fontResource to (custom?.second ?: fontDict(font))))
     }
 
-    /** Greedy word wrap of each paragraph of [text]. A word wider than [width] breaks where it must. */
-    private fun wrap(text: String, width: Double, widthOf: (String) -> Double): List<String> {
-        val lines = ArrayList<String>()
-        for (paragraph in text.split("\r\n", "\r", "\n")) {
-            var line = ""
-            for (word in paragraph.split(' ').filter { it.isNotEmpty() }) {
-                val candidate = if (line.isEmpty()) word else "$line $word"
-                if (widthOf(candidate) <= width) { line = candidate; continue }
-                if (line.isNotEmpty()) lines.add(line)
-                line = word
-                while (line.length > 1 && widthOf(line) > width) {
-                    var cut = line.length - 1
-                    while (cut > 1 && widthOf(line.substring(0, cut)) > width) cut--
-                    lines.add(line.substring(0, cut))
-                    line = line.substring(cut)
-                }
-            }
-            lines.add(line)
+    /** The lines of each paragraph of [text], as [TextWrap] breaks them, with one space between two words. */
+    private fun wrap(text: String, width: Double, widthOf: (String) -> Double): List<String> =
+        text.split("\r\n", "\r", "\n").flatMap { paragraph ->
+            TextWrap.lines(paragraph.split(' ').filter { it.isNotEmpty() }.joinToString(" "), width, widthOf).ifEmpty { listOf("") }
         }
-        return lines
-    }
 
     /**
      * The standard font behind a `/DA` font name: Acrobat's own `/DR` names such as

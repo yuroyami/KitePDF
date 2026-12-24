@@ -68,4 +68,16 @@ class FieldAutoSizeTest {
         assertTrue(lowest >= 1.0, "$lowest")
         assertEquals(12.0, sizeOf(filled(form(200, 44, multiline), "one two")))
     }
+
+    @Test
+    fun a_word_wider_than_the_box_breaks_and_is_not_shrunk_to_one_line() {
+        val multiline = 1 shl 12
+        val doc = filled(form(200, 60, multiline), "x".repeat(120) + "END")
+        assertTrue(sizeOf(doc) > 6.0, "${sizeOf(doc)}")
+        val flat = PdfDocument.open(doc.edit().apply { flatten() }.saveRewritten())
+        assertTrue("END" in flat.pages[0].extractText().filter { !it.isWhitespace() })
+        assertTrue(rightEdge(flat) <= 298.5, "${rightEdge(flat)}")
+        val fixed = filled(form(100, 60, multiline, size = 10), "W".repeat(30))
+        assertTrue(FilterChain.decode(fixed.pages[0].annotations.single().appearanceStream!!).decodeToString().split(" Tj").size > 3)
+    }
 }

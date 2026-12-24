@@ -115,6 +115,31 @@ class ShapedTextTest {
     }
 
     @Test
+    fun a_font_without_the_letters_of_a_value_leaves_it_to_the_standard_font() {
+        val doc = form()
+        val field = doc.edit().apply {
+            setTextFieldValue(doc.formField("f")!!, "Hello", ShapedFont.load(font("NotoNaskhArabic-Regular.otf")))
+            flatten()
+        }.saveRewritten()
+        assertEquals("Hello", PdfDocument.open(field).pages[0].extractText().trim())
+    }
+
+    @Test
+    fun a_long_text_without_spaces_wraps_in_a_free_text_in_no_time() {
+        val font = ShapedFont.load(font("../droid/DroidSansFallbackFull.ttf"))
+        val value = "\u4F60\u597D\u4E16\u754C".repeat(1_000)
+        val doc = form()
+        for (app in listOf(font, font.font)) {
+            val start = System.nanoTime()
+            val note = doc.edit().apply {
+                addAnnotation(doc.pages[0], PdfNewAnnotation.FreeText(io.github.yuroyami.kitepdf.core.KiteRectangle(20.0, 20.0, 280.0, 180.0), value, font = app))
+            }.saveRewritten()
+            assertTrue(System.nanoTime() - start < 10_000_000_000, "it took 26 s for a quarter of the text")
+            assertTrue(PdfDocument.open(note).pages[0].annotations.size == 2)
+        }
+    }
+
+    @Test
     fun a_latin_line_maps_each_glyph_and_needs_no_actual_text() {
         val font = ShapedFont.load(font("NotoSans-Regular.otf"))
         val pdf = PdfBuilder().page(width = 300.0, height = 200.0) { shapedText(font, 20.0, 20.0, 100.0, "office AVATAR") }.build()
