@@ -28,8 +28,8 @@ product:
     - androidNativeX64
 
 description: >-
-  Pure-Kotlin Multiplatform EPUB reader for KitePDF - reflowable EPUB 2/3 parsing, CSS layout, pagination and
-  rendering on the shared KitePDF core.
+  Pure-Kotlin Multiplatform EPUB reader and writer for KitePDF - reflowable EPUB 2/3 parsing, CSS layout,
+  pagination and rendering, and creating, editing and converting books, on the shared KitePDF core.
 
 apply:
   - //common.module-template.yaml

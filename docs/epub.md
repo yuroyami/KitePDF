@@ -97,6 +97,7 @@ val text = EpubDocument.openText(txtBytes, joinLines = true)      // blank lines
 - An HTML page is one chapter. Without a resolver, the style sheets and images it names by a relative URL are left out.
 - A text file decodes by its BOM, then as UTF-8, then as windows-1252. A long file splits into chapters, so its first page shows before the rest is laid out.
 - `KiteDoc.open` recognises FB2, MOBI and HTML by their bytes. Plain text has no signature: open it with `KiteDoc.open(bytes, KiteDocFormat.Text)`.
+- Each of them [saves as an EPUB](writing-epub.md#saving-other-formats-as-epub).
 
 ## Rendering pages
 
@@ -231,6 +232,24 @@ for (entry in book.tableOfContents.entries) {
     println("${entry.label} is on page $page")
 }
 ```
+
+`epubMetadata` also has the subtitle, the contributors with their roles and sort names, the languages, the other identifiers such as an ISBN, the publisher, the date, the description, the subjects, the rights, the series and the accessibility metadata. A field that the book does not give is null or empty.
+
+```kotlin
+for (person in meta.creatorDetails) println("${person.name} (${person.roles.joinToString()}), sorted as ${person.sortName}")
+meta.series?.let { println("Book ${it.position} of ${it.name}") }
+
+// The pages of the print edition, and the one that a place in the book is on
+val pages: List<TocEntry> = book.pageList
+val printed: String? = book.printPageOf(KiteLocation(chapter = 3, page = 0))
+
+// The places that the publisher names: the cover, the contents, the start of the text
+val start = book.landmarks.firstOrNull { it.type == "bodymatter" }
+```
+
+`pageList` and `landmarks` come from the navigation document, or in an EPUB 2 book from the NCX and the guide.
+
+To change any of this, see [Creating and editing EPUBs](writing-epub.md).
 
 The label of an entry is the text of its link. An image in the link reads as its `alt`, or as its `title` when it has no `alt`, and KitePDF collapses the white space. So an entry that is only a picture still has a name in the outline.
 
