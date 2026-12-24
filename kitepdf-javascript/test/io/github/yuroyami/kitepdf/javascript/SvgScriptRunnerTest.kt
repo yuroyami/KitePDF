@@ -303,6 +303,19 @@ class SvgScriptRunnerTest {
         assertTrue(now < 200)
     }
 
+    /** Raphael paints with `url(<document.location>#id)`, which names an element of the document itself (CSS Values 4, 4.5). */
+    @Test
+    fun a_paint_by_the_documents_own_address_is_found(): TestResult = scriptTest {
+        val document = svg(
+            """<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><linearGradient id="g"><stop stop-color="lime"/></linearGradient><rect id="r" width="10" height="10"/>
+            <script>var r = document.getElementById('r'), v = "url('" + document.location + "#g')"; r.setAttribute('fill', v); if (r.getAttribute('fill') !== v) throw new Error(r.getAttribute('fill'));</script></svg>""",
+        )
+        val scripts = runner(document)
+        scripts.chapterOpened(0)
+        assertTrue("000" !in colours(document.pages.single()), "${colours(document.pages.single())}")
+        scripts.assertClean()
+    }
+
     /* ── what a script may do ── */
 
     @Test
