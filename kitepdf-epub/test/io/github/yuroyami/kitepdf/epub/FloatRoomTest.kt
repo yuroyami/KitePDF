@@ -7,8 +7,29 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlin.time.TimeSource
 
-/** The place and the size of boxes that leave a line, and how often floats are laid out (#1192). */
+/** The widths that boxes shrink to with floats and indents in them, and how often floats are laid out (#1192). */
 class FloatRoomTest {
+
+    private val BlockBox.words: List<String> get() = textLines().map { it.text }
+
+    @Test
+    fun an_indent_counts_in_the_width_of_a_float() {
+        val number = layoutOf("""<p style="margin:0;text-indent:18pt">some <span style="float:right">[123]</span> text</p>""")
+        assertTrue("[123]" in number.words, number.words.toString())
+        val cap = layoutOf("""<p style="margin:0;text-indent:18pt"><span id="c" style="float:left">W</span>ords of the text</p>""")
+        val letter = cap.lineOf("W")
+        assertTrue(cap.lineOf("ords").left >= letter.right - 0.05, "${cap.lineOf("ords").left} ${letter.right}")
+        assertTrue(letter.right <= cap.byId("c").let { it.x + it.borderBoxWidth } + 0.05)
+    }
+
+    @Test
+    fun an_indent_counts_in_the_least_width() {
+        val root = layoutOf("""<div style="width:10pt"><p id="f" style="margin:0;float:left;text-indent:18pt">word word</p></div>""", reflow = false)
+        val f = root.byId("f")
+        assertTrue(f.lineOf("word").right <= f.x + f.borderBoxWidth + 0.05)
+    }
+
+    private fun LayoutBox.lineOf(word: String) = textLines().first { word in it.text }
 
     @Test
     fun a_box_out_of_the_flow_is_no_narrower_than_its_min_width() {

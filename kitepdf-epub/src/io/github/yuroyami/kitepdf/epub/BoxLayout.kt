@@ -2187,7 +2187,8 @@ internal class BoxLayout(
     private fun measureContent(box: LayoutBox): Needs = measured[box] ?: freshNeeds(box).also { measured[box] = it }
 
     private fun freshNeeds(box: LayoutBox): Needs = when (box) {
-        is TextBlockBox -> measureRuns(box.runs)
+        // A share of a width that is not known yet counts as no indent (CSS Text 3, 7.1).
+        is TextBlockBox -> measureRuns(box.runs, if (box.style.percents?.containsKey("text-indent") == true) 0.0 else box.style.textIndentPt.coerceAtLeast(0.0))
         is BlockBox -> {
             val row = box.style.display == Display.FLEX && box.style.flex.row
             var flow = Needs.NONE
@@ -2264,9 +2265,11 @@ internal class BoxLayout(
      * Unwrapped content width (longest line) and minimum width (longest word). A CJK letter is a
      * word of its own, as the line layout breaks it, joined only where kinsoku holds it to the
      * letter before; a sentence of them was one word, so an inline-block of Japanese text was as
-     * wide as its longest sentence and ran off a narrow page.
+     * wide as its longest sentence and ran off a narrow page. [indent] stands before the first line.
      */
-    private fun measureRuns(runs: List<InlineRun>): Needs {
+    private fun measureRuns(runs: List<InlineRun>, indent: Double): Needs {
+        // What is left to stand before the next thing on the first line.
+        var lead = indent
         var line = 0.0; var maxLine = 0.0; var maxWord = 0.0
         // The widest thing that shrinks when it has to, a picture, and the room the floats in the text take.
         var maxPicture = 0.0
@@ -2274,8 +2277,8 @@ internal class BoxLayout(
         val room = pageCb.width.coerceAtLeast(1.0)
         // The space after the last word, which hangs at the end of a line.
         var space = 0.0
-        fun endLine() { maxLine = maxOf(maxLine, line); line = 0.0; space = 0.0 }
-        fun add(width: Double) { line += space + width; space = 0.0 }
+        fun endLine() { maxLine = maxOf(maxLine, line); line = 0.0; space = 0.0; lead = 0.0 }
+        fun add(width: Double) { line += lead + space + width; space = 0.0 }
         // The text between two things that are no text, measured as it will be set: in its faces, joined, kerned and spaced.
         val text = ArrayList<InlineRun>()
         fun measureText() {
@@ -2292,7 +2295,8 @@ internal class BoxLayout(
                     for (cut in cuts + tok.cells.size) {
                         if (cut <= from || cut > tok.cells.size) continue
                         val hyphen = if (tok.breakAll || cut == tok.cells.size) 0.0 else hyphenWidth(tok.cells[cut - 1])
-                        maxWord = maxOf(maxWord, tok.cells.subList(from, cut).sumOf { it.width + it.padBefore + it.padAfter } + hyphen)
+                        maxWord = maxOf(maxWord, tok.cells.subList(from, cut).sumOf { it.width + it.padBefore + it.padAfter } + hyphen + lead)
+                        lead = 0.0
                         from = cut
                     }
                 }
@@ -2312,21 +2316,24 @@ internal class BoxLayout(
                     measureText()
                     val w = inlinePicture(run, room, Double.MAX_VALUE)?.let { if (vertical) it.height else it.width } ?: continue
                     add(w)
-                    maxPicture = maxOf(maxPicture, w)
+                    maxPicture = maxOf(maxPicture, w + lead)
+                    lead = 0.0
                 }
                 run.math != null -> {
                     measureText()
                     val w = MathLayout(run.family, run.fontSizePt).layout(run.math).width
                     add(w)
-                    maxWord = maxOf(maxWord, w)
+                    maxWord = maxOf(maxWord, w + lead)
+                    lead = 0.0
                 }
                 block != null -> {
                     measureText()
                     val sides = horizontalInsets(block) + horizontalMargins(block)
                     val needs = block.style.widthPt?.let { Needs(it, it, it) } ?: measureContent(block)
                     add(needs.preferred + sides)
-                    maxWord = maxOf(maxWord, needs.hard + sides)
-                    maxPicture = maxOf(maxPicture, needs.minimum + sides)
+                    maxWord = maxOf(maxWord, needs.hard + sides + lead)
+                    maxPicture = maxOf(maxPicture, needs.minimum + sides + lead)
+                    lead = 0.0
                 }
                 else -> text += run
             }
