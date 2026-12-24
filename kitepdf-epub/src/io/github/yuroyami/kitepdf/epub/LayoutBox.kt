@@ -93,6 +93,10 @@ internal class BlockBox(
      */
     val anchors = ArrayList<String>()
 
+    /** The marker of a list item whose first line is inside a child block, beside which the layout puts it (#1214). */
+    var marker: String? = null
+    var markerColor: CssColor = CssColor.BLACK
+
     /** The rules between this block's columns, one box each with a left border, when it has columns (#34). */
     val columnRules = ArrayList<BlockBox>()
 }
@@ -286,7 +290,8 @@ internal class LineAside(
 
 /** A laid-out line inside a [TextBlockBox]; [yTop] is absolute document-down. */
 internal class PositionedLine(
-    val runs: List<PlacedRun>,
+    /** Mutable for the marker of a list item around the block, which the item adds once it is laid out (#1214). */
+    var runs: List<PlacedRun>,
     /** Mutable only for the post-layout `position:relative` shift pass. */
     var yTop: Double,
     val height: Double,

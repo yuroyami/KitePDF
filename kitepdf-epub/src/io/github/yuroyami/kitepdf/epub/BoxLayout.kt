@@ -536,6 +536,11 @@ internal class BoxLayout(
             if (contentH < natural && !hairline) contentH = natural
             forcedHeight?.let { contentH = maxOf(contentH, it - verticalInsets(s)) }
             box.borderBoxHeight = s.borderTop.effective + s.paddingTopPt + contentH + s.paddingBottomPt + s.borderBottom.effective
+            box.marker?.let { marker ->
+                firstLine(box)?.let { line ->
+                    markerRun(marker, s.fontSizePt, contentLeft, contentLeft + contentW, s.direction == Direction.RTL, box.markerColor)?.let { line.runs = listOf(it) + line.runs }
+                }
+            }
 
             if (ownCb != null) {
                 // The padding box, which is what CSS measures absolute insets against.
@@ -547,6 +552,14 @@ internal class BoxLayout(
                 flushAbs(ownCb)
             }
         }
+    }
+
+    /** The first line of [box] in normal flow, inside its blocks and tables, or null for none (#1214). */
+    private fun firstLine(box: LayoutBox): PositionedLine? = when (box) {
+        is TextBlockBox -> box.lines.firstOrNull()
+        is BlockBox -> if (box.style.outOfFlow) null else box.children.firstNotNullOfOrNull(::firstLine)
+        is TableBox -> if (box.style.outOfFlow) null else box.rows.firstNotNullOfOrNull { row -> row.cells.firstNotNullOfOrNull(::firstLine) }
+        else -> null
     }
 
     /** Place every queued out-of-flow box whose containing block is [cb]. */
@@ -2791,7 +2804,8 @@ internal class BoxLayout(
         }
         if (out.isEmpty()) {
             val h = (style.lineHeightPt ?: style.fontSizePt * 1.4) * lineHeightScale
-            out.add(PositionedLine(emptyList(), topY, h, style.fontSizePt * 0.8))
+            val own = marker?.let { markerRun(it, style.fontSizePt, contentLeft, contentLeft + contentW, rtl, markerColor) }
+            out.add(PositionedLine(listOfNotNull(own), topY, h, style.fontSizePt * 0.8))
         }
         return out
     }

@@ -137,6 +137,8 @@ internal class BoxBuilder(
         private val inl = Inline()
         private var pendingMarker = marker
         private val childAncestors = if (isRoot || anonymous) ancestors else listOf(el) + ancestors
+        /** The marker that stands beside the first line of a block inside the item (CSS Lists 3, 3; #1214). */
+        private var childMarker: String? = null
         // HTML, 4.4.5: a reversed list counts down from the number of its items (#1218).
         private val step = if (el.tag == "ol" && "reversed" in el.attrs) -1 else 1
         private var ordinal = el.attrs["start"]?.trim()?.toIntOrNull()
@@ -198,6 +200,7 @@ internal class BoxBuilder(
                     pendingAnchors.clear()
                 }
             }
+            if (pendingMarker != null && boxes.any(::hasLine)) { childMarker = pendingMarker; pendingMarker = null }
             children.addAll(boxes)
         }
 
@@ -383,7 +386,10 @@ internal class BoxBuilder(
         fun close(): BlockBox {
             injectPseudo(PseudoSide.AFTER)
             flush()
+            // An item with no line of its own has one for its marker (CSS Lists 3, 3; #1214).
+            pendingMarker?.let { children.add(0, TextBlockBox(style, emptyList(), it, markerColor)) }
             return BlockBox(style, children).also { box ->
+                childMarker?.let { box.marker = it; box.markerColor = markerColor }
                 if (!isRoot && !anonymous) box.source = el
                 el.attrs["id"]?.let(box.anchors::add)
                 if (el.tag == "a") el.attrs["name"]?.let(box.anchors::add) // legacy anchor
@@ -542,6 +548,14 @@ internal class BoxBuilder(
 
     /** A canvas's size in points: its `width` or `height` in CSS pixels, at 0.75 point each. */
     private fun canvasSizePt(drawing: KiteXmlNode.Element, name: String): Double? = drawing.attrs[name]?.toDoubleOrNull()?.times(0.75)
+
+    /** Whether [box] has a line in normal flow for the marker of the item that holds it (#1214). */
+    private fun hasLine(box: LayoutBox): Boolean = when (box) {
+        is TextBlockBox -> true
+        is BlockBox -> !box.style.outOfFlow && box.children.any(::hasLine)
+        is TableBox -> !box.style.outOfFlow && box.rows.any { row -> row.cells.any(::hasLine) }
+        else -> false
+    }
 
     /**
      * The `width` or `height` attribute of an inline `<svg>` in points: a bare number is
