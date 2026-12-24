@@ -1,6 +1,8 @@
 # Module kitepdf-svg
 
-SVG support. It opens a standalone `.svg` file as a document with one page, drawn as vectors at the viewport of the file.
+SVG support. It opens a standalone `.svg` or `.svgz` file as a document with one page, drawn as vectors at the viewport of the file.
+
+It writes too. `SvgBuilder` makes an image, `SvgDocument.edit()` changes one and keeps what it does not change byte for byte, and `KitePage.toSvg()` saves a page of any format as SVG. `SvgCanvas` is the canvas behind that.
 
 It also holds the SVG renderer that the EPUB reader uses for the SVG in a book. The renderer covers `<use>`, `<symbol>`, `<image>`, `<text>`, gradients, patterns, `clip-path`, `mask` and `filter`. A filter needs a canvas with raster steps. A canvas without raster steps draws the element without its filter.
 

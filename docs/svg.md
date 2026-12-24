@@ -1,0 +1,116 @@
+# SVG images
+
+KitePDF opens an SVG image, draws it, changes it and makes new ones. It also saves a page of any document as SVG. All of it is common Kotlin in `kitepdf-svg`, which comes with `kitepdf`.
+
+## Open and draw
+
+An image is a document with one page. An `.svgz` file, which is an SVG in gzip, opens the same way.
+
+```kotlin
+val document = SvgDocument.open(bytes)          // or KiteDoc.open(bytes) for any format
+val page = document.pages.single()
+page.renderTo(canvas, page.displayToDeviceBase())
+```
+
+## Make an image
+
+`SvgBuilder` takes a size and draws with functions. The origin is at the top left and y runs down.
+
+```kotlin
+val svg: ByteArray = SvgBuilder(width = 200.0, height = 100.0)
+    .title("A kite")
+    .description("A red kite over a hill")
+    .draw {
+        val sky = linearGradient(0.0, 0.0, 0.0, 100.0) {
+            stop(0.0, RgbColor.WHITE)
+            stop(1.0, RgbColor(0.3, 0.5, 1.0), opacity = 0.5)
+        }
+        rect(0.0, 0.0, 200.0, 100.0, fill = sky)
+        group(transform = KiteMatrix.translation(20.0, 10.0), opacity = 0.8) {
+            path("M0 0L40 20L0 40Z", fill = SvgPaint.of(RgbColor(0.8, 0.0, 0.0)), stroke = SvgStroke(RgbColor.BLACK, width = 2.0))
+        }
+        link("https://example.org") {
+            text("Fly", x = 10.0, y = 90.0, fontSize = 14.0) { span(" high", bold = true) }
+        }
+    }
+    .build()
+```
+
+- **Shapes:** `rect`, `circle`, `ellipse`, `line`, `polyline`, `polygon` and `path`, which takes path data or a `KitePath`.
+- **Text and images:** `text` with `span`, `link` and `onPath` inside, and `image`, which puts the bytes of a file into the SVG.
+- **Structure:** `group`, `link`, `symbol` and `use`.
+- **Definitions:** `linearGradient`, `radialGradient`, `pattern`, `clipPath`, `mask` and `marker`. Each gives a value for `fill`, `stroke`, `clip` or `mask`. It gets an id by itself and stands in the file once.
+- **Everything else:** `raw(markup)` puts markup in after a check that it is well formed. `canvas { }` gives a `KiteCanvas`, so whatever draws a page of a document can draw into the image.
+
+Every function returns the new element. Set there what the function has no parameter for:
+
+```kotlin
+rect(0.0, 0.0, 50.0, 50.0).apply {
+    id = "card"
+    classes = listOf("warm")
+    blendMode = KiteBlendMode.Multiply
+    this["data-price"] = "12"
+}
+```
+
+The builder refuses what no reader can draw, such as a number that is not finite, path data with a mistake or an id that is there twice, with an `IllegalArgumentException` that says why. `buildCompressed()` gives an `.svgz`.
+
+## Change an image
+
+`edit()` opens an editor. What you do not change stays as it was, byte for byte: elements of other programs, comments, white space and the order of attributes. A new value for an attribute changes only the start tag that it is in.
+
+```kotlin
+val editor = SvgDocument.open(bytes).edit()
+
+editor.selectFirst("#logo > path.mark")?.setFill(SvgPaint.of(RgbColor(0.0, 0.5, 0.5)))
+editor.byTag("text").forEach { it.setStyle("font-family", "Georgia, serif") }
+editor.byId("draft")?.let(editor::remove)
+editor.append { text("Final", x = 10.0, y = 20.0, fontSize = 12.0) }
+
+val changed = editor.save()                     // or save(compress = true) for an .svgz
+```
+
+- **Find:** `byId`, `byTag`, `byClass`, and `select` with a CSS selector.
+- **Change the tree:** `append`, `insertBefore`, `insertAfter`, `remove`, `move`, `copy` and `wrap`. A copy gets ids of its own, and the references inside it follow.
+- **Size:** `resize(width, height)` scales the drawing, `crop(box)` cuts it, and `cropToDrawing(margin)` cuts the empty edge away.
+- **Metadata:** `title`, `description` and `metadata { creator = "Ann" }`, in the form that Inkscape writes.
+
+`merge` puts another image into this one, at a place and in a size. Ids and classes that both images use get new names in the part that comes in, so neither changes the look of the other:
+
+```kotlin
+editor.merge(SvgDocument.open(logo), x = 150.0, y = 5.0, width = 40.0)
+```
+
+One thing still reaches it: a rule in the style sheet of the first image that names neither a class nor an id, such as `path { fill: red }`.
+
+## Save a page as SVG
+
+`toSvg` works for a page of every format:
+
+```kotlin
+val page = KiteDoc.open(bytes).pages[0]
+val svg = page.toSvg()
+val forTheWeb = page.toSvg(SvgOptions(text = SvgTextMode.OutlinesWithText, unit = SvgUnit.Pixels, links = true))
+```
+
+Shapes, gradients, clips, masks, blend modes and images stay what they are. A glyph stands in the file once, however often the page has it. `SvgCanvas` does the same for what you draw yourself.
+
+Choose what text becomes:
+
+| `SvgTextMode` | In the file | Take it when |
+|---|---|---|
+| `Outlines` | The shapes of the letters | It has to look the same in every program |
+| `OutlinesWithText` | The shapes, and the text over them without a colour | People also search, select and copy |
+| `Text` | Text, and the fonts it needs | A browser shows it, and the text is to be changed |
+
+The fonts of the third kind are inside the file as `@font-face`. Browsers read those. Inkscape and librsvg do not, and show the text in a font of the computer.
+
+## Limits
+
+- SVG has no colours by function or by mesh, no knockout groups, and no group that blends with what is under it as a whole. Those parts of a page become an image. `pixelsPerPoint` sets how fine it is.
+- A page is written in RGB. The CMYK values and the profiles of a PDF are not in the SVG.
+- The editor finds and changes elements. It does not work out which rule of a style sheet wins: `style("fill")` reads the element's own `style` and attributes. Where such a rule hides a new colour, write it with `setStyle("fill", "teal", inStyle = true)`, which wins.
+- librsvg does not draw text on a path (`onPath`). Browsers do.
+- KitePDF draws at most 32 elements inside each other. The editor keeps deeper files whole, and other programs draw them.
+- The reader knows style rules for types, classes, ids and their combinations, such as `path.mark`. It skips a rule with `>`, a space or `:not()`. The editor finds elements with those too, and keeps such rules.
+- Animations do not run. Scripts run when you ask for them: see [Scripts in an SVG](javascript.md#scripts-in-an-svg). The editor keeps both.
