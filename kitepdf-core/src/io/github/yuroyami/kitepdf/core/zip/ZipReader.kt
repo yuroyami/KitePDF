@@ -45,8 +45,9 @@ private data class ZipLimits(val maxEntryBytes: Int, val maxEntries: Int)
  * stops at 2 GB; one built on a [KiteByteSource] holds only the central directory and the entry
  * it is reading, so the archive can be larger than the heap.
  *
- * A damaged or ambiguous archive (two entries with one name, for example) opens as an empty one,
- * and an entry that cannot be read reads as null. Nothing here throws after construction.
+ * Of two entries with one name the last counts, as an archive that a tool appended to means it. A
+ * damaged archive opens as an empty one, and an entry that cannot be read reads as null. Nothing
+ * here throws after construction.
  *
  * CRC mismatches are lenient by default: [read] hands the bytes back and logs, because half a
  * broken book beats no book. Pass `strictCrc` to get null instead, or call [verify] to ask.
@@ -111,7 +112,7 @@ public class ZipReader private constructor(
                 maxEntries = this@ZipReader.maxEntries
                 // Names are looked up, never written to disk, so an odd name is no danger here.
                 rejectUnsafeNames = false
-                rejectDuplicateNames = true
+                rejectDuplicateNames = false
             }
             nameDecoder = ArchiveNameDecoder.UTF8_OR_CP437
             crcPolicy = CrcPolicy.LENIENT
@@ -121,7 +122,15 @@ public class ZipReader private constructor(
 
     // A source that fails mid-read leaves the archive as unreadable as a truncated file would.
     private val entries: Map<String, ArchiveEntry> = lock.withLock {
-        runCatching { reader.entries().associateBy { it.name } }.getOrElse { emptyMap() }
+        runCatching {
+            val all = reader.entries()
+            all.associateBy { it.name }.also { byName ->
+                if (byName.size < all.size) {
+                    val twice = all.groupBy { it.name }.filterValues { it.size > 1 }.keys
+                    kiteWarn { "zip: the archive lists '${diagnosticName(twice.first())}' more than once" + (if (twice.size > 1) " and ${twice.size - 1} other names too" else "") + "; the last entry counts" }
+                }
+            }
+        }.getOrElse { emptyMap() }
     }
 
     /** Entry names, in central-directory order. */

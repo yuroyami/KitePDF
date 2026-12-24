@@ -124,6 +124,7 @@ public class CbzDocument private constructor(
                 .filter { !isJunkEntry(it) }
                 .filter { it.substringAfterLast('.').lowercase() in CBZ_IMAGE_EXTENSIONS }
                 .sortedWith(NaturalOrder)
+            if (archive.names.isEmpty()) throw KiteFormatException("the $kind archive lists no entries: it is empty, or its directory is damaged")
             if (names.isEmpty()) throw KiteFormatException("$kind archive holds no image entries")
             // A RAR 4 archive lists compressed pages that it cannot decode: say so now, not with blank pages.
             if (archive is OtherComicArchive) archive.requireReadable(names.first(), kind)

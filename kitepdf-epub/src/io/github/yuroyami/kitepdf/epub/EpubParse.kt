@@ -732,6 +732,7 @@ internal class ParsedEpub(
         fun parse(source: KiteByteSource): ParsedEpub = parse(ZipReader(source))
 
         private fun parse(zip: ZipReader): ParsedEpub {
+            if (zip.names.isEmpty()) throw EpubFormatException("this is not a ZIP archive, or its central directory is damaged")
             val opfPath = containerOpfPath(zip)
                 ?: throw EpubFormatException("META-INF/container.xml missing or unreadable")
             val opf = Opf.parse(zip, opfPath)
