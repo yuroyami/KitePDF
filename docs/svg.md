@@ -109,6 +109,32 @@ editor.merge(SvgDocument.open(logo), x = 150.0, y = 5.0, width = 40.0)
 
 One thing still reaches it: a rule in the style sheet of the first image that names neither a class nor an id, such as `path { fill: red }`.
 
+## Animations
+
+An animated SVG plays in the Compose viewer, on its own and in a book. Both kinds of animation work, SMIL and CSS, and they need no script.
+
+- **SMIL:** `animate`, `set`, `animateTransform`, `animateMotion` and `discard`, with their timing: begin lists, clicks and other events, the begin or end of another animation, repeats, restarts and `fill="freeze"`.
+- **CSS:** `@keyframes` with the `animation` properties, on what KitePDF draws: colours, opacity, sizes, dashes, paths, `transform`, `translate`, `rotate`, `scale` and motion along an `offset-path`.
+
+`page.motion` holds the animations of a page. It is null for a page that stands still. It gives the page at any time, so an export takes the frames it wants:
+
+```kotlin
+val page = SvgDocument.open(bytes).pages.single()
+val motion = page.motion
+if (motion != null) {
+    val length = motion.durationMillis ?: 4_000L   // null: it never ends
+    for (millis in 0L..length step 40L) {
+        val png: ByteArray = motion.at(millis).toPng(scale = 2.0)
+    }
+}
+```
+
+The page itself, without `motion`, draws the picture without its animations: a thumbnail, `toPng` and `toSvg` show that. For a picture that starts empty and draws itself, take a later time instead, such as `motion.at(motion.durationMillis ?: 0)`.
+
+`motion.nextChange(millis)` says when the picture looks different next, so a player of your own sleeps until then. `motion.tapped(x, y, millis)` gives the motion after a tap, for an animation that waits for a click.
+
+In the viewer, `state.animateImages = false` turns the animations off: see [Animated images](compose-viewer.md#animated-images). A script can start and stop them: see [Scripts in an SVG](javascript.md#scripts-in-an-svg).
+
 ## Save a page as SVG
 
 `toSvg` works for a page of every format:
@@ -138,5 +164,7 @@ The fonts of the third kind are inside the file as `@font-face`. Browsers read t
 - The editor finds and changes elements. It does not work out which rule of a style sheet wins: `style("fill")` reads the element's own `style` and attributes. Where such a rule hides a new colour, write it with `setStyle("fill", "teal", inStyle = true)`, which wins.
 - librsvg does not draw text on a path (`onPath`). Browsers do.
 - KitePDF draws at most 32 elements inside each other. The editor keeps deeper files whole, and other programs draw them.
-- The reader knows style rules for types, classes, ids and their combinations, such as `path.mark`. It skips a rule with `>`, a space or `:not()`. The editor finds elements with those too, and keeps such rules.
-- Animations do not run. Scripts run when you ask for them: see [Scripts in an SVG](javascript.md#scripts-in-an-svg). The editor keeps both.
+- The reader knows style rules for types, classes, ids and their combinations, such as `path.mark` or `g > path`, for attributes, and for places, such as `:not()` and `:nth-child()`. It skips a rule with anything else, such as `:has()` or `:hover`.
+- CSS transitions do not run, and an `offset-path` that changes in a keyframe stays as it is.
+- An SVG that takes an element from another SVG of the same page draws that element without its animations.
+- Scripts run when you ask for them: see [Scripts in an SVG](javascript.md#scripts-in-an-svg). The editor keeps them, and the animations.

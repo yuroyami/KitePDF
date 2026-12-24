@@ -502,13 +502,14 @@ These work in a standalone SVG, in an SVG chapter and in an `<svg>` inside an XH
 - `getTotalLength`, `getPointAtLength`, `isPointInFill` and `isPointInStroke` work for paths and basic shapes.
 - A text has `getNumberOfChars`, `getComputedTextLength`, `getSubStringLength`, `getStartPositionOfChar`, `getEndPositionOfChar`, `getExtentOfChar`, `getRotationOfChar` and `getCharNumAtPosition`. A text in a font that the picture does not carry is measured with the widths of Helvetica, Times or Courier.
 - `document.elementFromPoint` and a tap find the topmost shape, under `pointer-events`, `visibility`, `display`, clip paths and the bounds of a nested `svg`. An event has that shape as its target and bubbles. What a `use` shows has the `use` as its target.
-- `x.baseVal`, `transform.baseVal`, `points`, `viewBox` and their relatives read the attribute and write it back. `animVal` is the same object as `baseVal`.
+- `x.baseVal`, `transform.baseVal`, `points`, `viewBox` and their relatives read the attribute and write it back. `animVal` is the same object as `baseVal`, until an animation gives the attribute a value.
+- `beginElement`, `beginElementAt`, `endElement`, `endElementAt`, `getStartTime`, `getCurrentTime` and `getSimpleDuration` work on an animation element, and `beginEvent`, `endEvent` and `repeatEvent` fire. `pauseAnimations`, `unpauseAnimations`, `animationsPaused`, `getCurrentTime` and `setCurrentTime` of the `svg` work on the clock of its animations.
 - `SVGPoint`, `SVGMatrix` and `SVGRect` are other names of `DOMPoint`, `DOMMatrix` and `DOMRect`, as SVG 2 says.
 - `getComputedStyle` answers the SVG properties that KitePDF draws, such as `fill` and `stroke-width`.
 
 What does not work:
 
-- Animation elements and CSS animations do not move, and `beginElement()` is missing. A script that animates with timers or `requestAnimationFrame` works.
+- `animationstart`, `animationend` and the other events of CSS animations do not fire, and `element.animate()` moves nothing.
 - The shapes that a `use` shows do not run the event attributes of the originals, only those of the `use`.
 - `foreignObject` content does not draw and takes no tap. Its box counts in `getBBox`.
 - A tap makes `pointerdown`, `mousedown`, `pointerup`, `mouseup` and `click`. There are no move, hover or wheel events.
