@@ -310,4 +310,19 @@ class XpsEditorTest {
         assertEquals(1, letters(saved)[0])
         assertNull(XpsDocument.openOrNull(ByteArray(30)))
     }
+
+    @Test
+    fun a_name_with_markup_in_it_stays_a_name() {
+        // No producer may write such names (ECMA-388, 14.5), and a file can have them all the same.
+        val zip = ZipPackage(ZipReader(XpsFixtures.packageBytes("""<Path Data="M0,0 L9,9 0,9z" Fill="#000000" FixedPage.NavigateUri="Page%201.fpage#c&quot;d"/>""")))
+        zip.put(
+            "Documents/One.fdoc",
+            """<FixedDocument><PageContent Source="Pages/Page%201.fpage"><PageContent.LinkTargets><LinkTarget Name="a&quot;&lt;b"/></PageContent.LinkTargets></PageContent></FixedDocument>""".encodeToByteArray(),
+        )
+        val editor = XpsDocument.open(source()).edit().apply { appendPages(XpsDocument.open(zip.toByteArray())) }
+        val bytes = editor.save()
+        assertEquals(4, XpsDocument.open(bytes).pages.last().hyperlinks.map { (it.target as KiteBookmark.Page).pageIndex }.single())
+        val markup = ZipReader(bytes).readText("Documents/2/FixedDocument.fdoc")!!
+        for (name in listOf("a&quot;&lt;b", "c&quot;d")) assertContains(markup, " Name=\"$name\"/>")
+    }
 }

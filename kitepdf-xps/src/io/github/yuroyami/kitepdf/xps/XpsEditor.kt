@@ -8,6 +8,7 @@ import io.github.yuroyami.kitepdf.core.KiteRectangle
 import io.github.yuroyami.kitepdf.core.text.TextEncoding
 import io.github.yuroyami.kitepdf.core.xml.XmlDocument
 import io.github.yuroyami.kitepdf.core.xml.XmlElement
+import io.github.yuroyami.kitepdf.core.xml.XmlEscape
 import io.github.yuroyami.kitepdf.core.zip.ZipPackage
 import io.github.yuroyami.kitepdf.core.zip.ZipReader
 
@@ -704,7 +705,7 @@ public class XpsEditor internal constructor(
                 if (missing.isEmpty()) return@forEachIndexed
                 val namespace = " xmlns=\"${own.namespace}\""
                 val holder = e.child("PageContent.LinkTargets")
-                val lines = missing.joinToString("") { "<LinkTarget$namespace Name=\"$it\"/>" }
+                val lines = missing.joinToString("") { "<LinkTarget$namespace Name=\"${XmlEscape.attribute(it)}\"/>" }
                 if (holder != null) holder.appendMarkup(lines)
                 else e.appendMarkup("<PageContent.LinkTargets$namespace>" + lines.replace(namespace, "") + "</PageContent.LinkTargets>")
                 changed = true
@@ -717,7 +718,7 @@ public class XpsEditor internal constructor(
             append("<PageContent xmlns=\"").append(own.namespace).append("\" Source=\"").append(partUri(part)).append("\" Width=\"").append(units(w)).append("\" Height=\"").append(units(h)).append('"')
             if (targets.isEmpty()) { append("/>"); return@buildString }
             append("><PageContent.LinkTargets>")
-            for (t in targets) append("<LinkTarget Name=\"").append(t).append("\"/>")
+            for (t in targets) append("<LinkTarget Name=\"").append(XmlEscape.attribute(t)).append("\"/>")
             append("</PageContent.LinkTargets></PageContent>")
         }
 
