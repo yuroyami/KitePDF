@@ -119,7 +119,7 @@ public class PageRenderer(
     // d1-uncolored flag. While true (inside a d1 glyph proc) every colour
     // operator is a spec no-op so the glyph paints with the caller's fill
     // colour (§9.6.5).
-    private val type3Data = HashMap<PdfFont, Type3Data?>()
+    private var type3Data = HashMap<PdfFont, Type3Data?>()
     /** Colour operators are ignored: in a d1 Type 3 glyph (9.6.5) and in an uncoloured tiling cell (8.7.3.3). */
     private var type3IgnoreColor = false
 
@@ -199,16 +199,16 @@ public class PageRenderer(
     }
 
     /** The resources of each form that has its own, by the form's object number, so a form drawn N times (stamps, icons) reads them once. */
-    private val formResourceCache = HashMap<Long, StreamResources>()
+    private var formResourceCache = HashMap<Long, StreamResources>()
 
     /** The resources of the page being drawn, also those of the forms and Type 3 fonts without their own (ISO 32000-1, 7.8.3, #767). */
     private var pageStreamResources: StreamResources = StreamResources(null)
 
     /** The resources of each Type 3 font that has its own (#1088). */
-    private val type3Resources = HashMap<Type3Data, StreamResources>()
+    private var type3Resources = HashMap<Type3Data, StreamResources>()
 
     /** The table of each soft mask transfer function, built once per function. */
-    private val maskTransfers = HashMap<KiteFunction, KiteMaskTransfer>()
+    private var maskTransfers = HashMap<KiteFunction, KiteMaskTransfer>()
 
     // ─── Optional content (layers) ───────────────────────────────────────────
     // Marked-content sections introduced by `BDC /OC <ocg>` are suppressed when
@@ -2330,6 +2330,20 @@ public class PageRenderer(
         sub.nestingCapWarned = nestingCapWarned
         sub.dispatchedOps = dispatchedOps
         sub.activeMaskGroups = activeMaskGroups
+        // The group is a form of this page: it reads the page's resources when it has none, hides the
+        // layers that are off, and a mask inside it covers the same page (11.6.5.2, #1084).
+        sub.pageResources = pageResources
+        sub.pageStreamResources = pageStreamResources
+        sub.optionalContent = optionalContent
+        sub.forPrint = forPrint
+        sub.pageCropBox = pageCropBox
+        sub.pageBaseCtm = pageBaseCtm
+        sub.pageDeviceBounds = pageDeviceBounds
+        // What this renderer has read, it need not read again for each paint under the mask.
+        sub.formResourceCache = formResourceCache
+        sub.type3Data = type3Data
+        sub.type3Resources = type3Resources
+        sub.maskTransfers = maskTransfers
         try {
             val parentState = GraphicsStack(GraphicsState(ctm = baseCtm))
             sub.renderFormXObjectExternally(formStream, parentState)
