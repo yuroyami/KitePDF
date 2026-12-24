@@ -2980,7 +2980,31 @@ internal class BoxLayout(
     /** True when no break may fall between [prev] and [cp]: they make one grapheme cluster. */
     private fun tiedToPrevious(prev: Int, cp: Int): Boolean =
         Normalizer.isMark(cp) || cp == 0x200D || prev == 0x200D || cp == 0x200C ||
-            cp in 0xFE00..0xFE0F || cp in 0xE0100..0xE01EF || cp in 0x1F3FB..0x1F3FF || cp in 0xE0020..0xE007F
+            cp in 0xFE00..0xFE0F || cp in 0xE0100..0xE01EF || cp in 0x1F3FB..0x1F3FF || cp in 0xE0020..0xE007F ||
+            jamoJoin(prev, cp)
+
+    /** Whether two conjoining jamo, or a syllable and a jamo, belong to one syllable (UAX #29, GB6 to GB8; #1118). */
+    private fun jamoJoin(prev: Int, cp: Int): Boolean {
+        val vowel = cp in 0x1160..0x11A7 || cp in 0xD7B0..0xD7C6
+        val tail = cp in 0x11A8..0x11FF || cp in 0xD7CB..0xD7FB
+        return when (prev) {
+            in 0x1100..0x115F, in 0xA960..0xA97C -> vowel || cp in 0x1100..0x115F || cp in 0xA960..0xA97C || cp in 0xAC00..0xD7A3
+            in 0x1160..0x11A7, in 0xD7B0..0xD7C6 -> vowel || tail
+            in 0xAC00..0xD7A3 -> tail || (vowel && (prev - 0xAC00) % 28 == 0)
+            in 0x11A8..0x11FF, in 0xD7CB..0xD7FB -> tail
+            else -> false
+        }
+    }
+
+    /** The one character that [cluster] composes into, such as a syllable of jamo or a kana and its voicing mark, or null. */
+    private fun composed(cluster: IntArray): Int? {
+        var cps = TextShaper.composeHangul(cluster) { true }?.codePoints ?: cluster
+        while (cps.size > 1) {
+            val joined = Normalizer.composition(cps[0], cps[1]) ?: return null
+            cps = intArrayOf(joined) + cps.copyOfRange(2, cps.size)
+        }
+        return cps.singleOrNull()
+    }
 
     /**
      * Line content width (trailing spaces excluded, as they hang) + interior word separator count
@@ -3460,6 +3484,33 @@ internal class BoxLayout(
                 val level = levelsOfRun?.get(at) ?: 0
                 val src = srcAt++
                 at += charCount(cp)
+                // A wide character with the marks, jamo and selectors that make one grapheme cluster with it (#1118).
+                val wide = FontMetrics.isWide(cp)
+                var clusterEnd = at
+                if (wide) {
+                    var prev = cp
+                    while (clusterEnd < run.text.length) {
+                        val next = codePointAt(run.text, clusterEnd)
+                        if (!tiedToPrevious(prev, next)) break
+                        clusterEnd += charCount(next)
+                        prev = next
+                    }
+                }
+                val cluster: List<Cell>? = if (clusterEnd == at) null else {
+                    val text = run.text.substring(at - charCount(cp), clusterEnd)
+                    val cps = codePointsOf(text)
+                    at = clusterEnd
+                    srcAt += cps.size - 1
+                    val alone = cellFor(cp, level, src)
+                    val whole = composed(cps)?.let { cellFor(it, level, src) }?.takeIf { it.face != null || alone.face == null }
+                    when {
+                        // The font has the composed character. The text stays that of the book.
+                        whole != null -> listOf(whole.also { if (it.face != null) it.text = text })
+                        // A host font draws the cluster as it does in any other text.
+                        alone.face == null -> listOf(alone.also { it.text = text })
+                        else -> cps.mapIndexed { k, c -> if (k == 0) alone else cellFor(c, level, src + k) }
+                    }
+                }
                 when {
                     cp == '\n'.code -> { endWord(); tokens.add(Token.Break()) }
                     cp == '\r'.code -> {}
@@ -3501,33 +3552,37 @@ internal class BoxLayout(
                     }
                     // keep-all: CJK letters join the word like Latin ones. A break may still come
                     // before an opener and after a closer (#508).
-                    FontMetrics.isWide(cp) && run.rubyGroup < 0 && (run.keepAll || run.noWrap) && run.lineBreak != LineBreak.ANYWHERE -> {
+                    wide && run.rubyGroup < 0 && (run.keepAll || run.noWrap) && run.lineBreak != LineBreak.ANYWHERE -> {
                         if (isOpener(cp, run.lineBreak)) endWord()
-                        val c = cellFor(cp, level, src); word.add(c); wordW += c.width; joined(run)
+                        for (c in cluster ?: listOf(cellFor(cp, level, src))) { word.add(c); wordW += c.width }
+                        joined(run)
                         wordWraps = wordWraps || breaksLongWord(run)
                         wordLineBreak = run.lineBreak
                         if (isCloser(cp, run.lineBreak)) endWord()
                     }
                     // Ruby bases do not split per CJK char: the whole base is one token.
-                    FontMetrics.isWide(cp) && run.rubyGroup < 0 -> {
+                    wide && run.rubyGroup < 0 -> {
                         // CJK ideographs break per character; kinsoku merges: a closer
                         // stays with the char before it, and anything after an opener
                         // stays with the opener (an opener must not end a line).
                         endWord()
-                        val cell = cellFor(cp, level, src)
+                        val cells = cluster?.toMutableList() ?: mutableListOf(cellFor(cp, level, src))
+                        if (cells.size > 1) { shapeWord(cells, run.language); positionWord(cells, run.language) }
+                        val width = cells.sumOf { it.width }
                         val last = tokens.lastOrNull()
                         // Which marks bind is the `line-break` rule of the text (#508).
                         val bindsBack = last is Token.Word && last.cells.isNotEmpty() &&
                             (isCloser(cp, run.lineBreak) || isOpener(last.cells.last().cp, last.lineBreak))
                         if (bindsBack) {
                             val lw = last as Token.Word
-                            tokens[tokens.lastIndex] = Token.Word(lw.cells + cell, lw.width + cell.width, lineBreak = run.lineBreak)
+                            tokens[tokens.lastIndex] = Token.Word(lw.cells + cells, lw.width + width, lineBreak = run.lineBreak)
                         } else {
-                            tokens.add(Token.Word(listOf(cell), cell.width, lineBreak = run.lineBreak))
+                            tokens.add(Token.Word(cells, width, lineBreak = run.lineBreak))
                         }
                     }
                     else -> {
-                        val c = cellFor(cp, level, src); word.add(c); wordW += c.width; joined(run)
+                        for (c in cluster ?: listOf(cellFor(cp, level, src))) { word.add(c); wordW += c.width }
+                        joined(run)
                         wordWraps = wordWraps || breaksLongWord(run)
                         // line-break: anywhere breaks a word wherever its line ends, as break-all does (#508).
                         wordBreaksAll = wordBreaksAll || run.breakAll || run.lineBreak == LineBreak.ANYWHERE
@@ -4366,7 +4421,7 @@ internal class BoxLayout(
             // Generic cells fold letter-spacing (kernAfter1000) into the drawn
             // advance the same way embedded-face cells do below.
             if (stacked) g.copy(advanceWidth = 1000.0 + c.kernAfter1000, xOffset = (1000.0 - g.advanceWidth) / 2)
-            else if (c.kernAfter1000 != 0) g.copy(advanceWidth = g.advanceWidth + c.kernAfter1000) else g
+            else if (c.kernAfter1000 != 0 || c.text != null) g.copy(advanceWidth = g.advanceWidth + c.kernAfter1000, text = c.text ?: g.text) else g
         }
         val pen = penAdvance1000(face, c.gid, c.cp, c.orientation)
         val centring = if (stacked) (pen - face.advance1000(c.gid)) / 2.0 * face.unitsPerEm / 1000.0 else 0.0

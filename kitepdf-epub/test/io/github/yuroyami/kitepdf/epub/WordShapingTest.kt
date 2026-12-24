@@ -46,6 +46,44 @@ class WordShapingTest {
         return out.map { (gid, x) -> gid to kotlin.math.round((x - left) * 100.0).toInt() }
     }
 
+    // ---- Decomposed Korean and Japanese (UAX #29, GB6 to GB9; #1118) ----
+
+    private val composed = listOf("\uD55C\uAD6D\uC5B4", "\u304C\u304E\u3050")
+    private val decomposed = listOf("\u1112\u1161\u11AB\u1100\u116E\u11A8\u110B\u1165", "\u304B\u3099\u304D\u3099\u304F\u3099")
+
+    @Test
+    fun a_decomposed_character_is_the_composed_one() {
+        for ((c, d) in composed.zip(decomposed)) for (font in listOf(ShapingFonts.wide, null)) for (mode in listOf("horizontal-tb", "vertical-rl")) {
+            val css = "html{writing-mode:$mode}"
+            for (width in listOf(400.0, 25.0)) {
+                val a = open("<p>$c$c</p>", font, width, css)
+                val b = open("<p>$d$d</p>", font, width, css)
+                assertEquals(glyphs(a).map { it.gid to it.advanceWidth }, glyphs(b).map { it.gid to it.advanceWidth }, "$c $mode")
+                assertEquals(runs(a).map { it.textToDevice }, runs(b).map { it.textToDevice }, "$c $mode")
+                assertEquals(6, glyphs(b).size)
+            }
+        }
+    }
+
+    @Test
+    fun a_mark_that_does_not_compose_stays_on_its_letter() {
+        // か with the semi-voiced mark, as Ainu and phonetic texts write it, has no character of its own.
+        val doc = open("<p>\u304B\u309A\u304B\u309A\u304B\u309A</p>", null, 25.0)
+        assertEquals(listOf("\u304B\u309A\u304B\u309A", "\u304B\u309A"), texts(doc))
+        assertEquals(3, glyphs(doc).size)
+    }
+
+    @Test
+    fun an_ideograph_keeps_its_variation_selector() {
+        val selected = "\u845B\uDB40\uDD00"
+        val plain = glyphs(open("<p>\u845B</p>", ShapingFonts.wide)).single()
+        val doc = open("<p>$selected\u845B</p>", ShapingFonts.wide)
+        val drawn = glyphs(doc).filter { it.advanceWidth > 0.0 }
+        assertEquals(2, drawn.size)
+        assertTrue(drawn[0].gid != plain.gid && drawn[1].gid == plain.gid, "the pair has a form of its own")
+        assertEquals("$selected\u845B", copied(doc))
+    }
+
     // ---- The language of the text (OpenType, `locl`; #1127) ----
 
     @Test
