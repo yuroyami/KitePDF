@@ -42,7 +42,7 @@ internal enum class TextOrientation { MIXED, UPRIGHT, SIDEWAYS }
 internal enum class BorderStyle { NONE, HIDDEN, DOUBLE, SOLID, DASHED, DOTTED, RIDGE, OUTSET, GROOVE, INSET }
 
 /** One border edge. Painted only when [visible] (`border-style` not none/hidden). */
-internal class Edge(val width: Double, val color: RgbColor, val style: BorderStyle) {
+internal class Edge(val width: Double, val color: RgbColor, val style: BorderStyle, val alpha: Double = 1.0) {
     /** Whether the edge occupies space and paints. */
     val visible: Boolean get() = style != BorderStyle.NONE && style != BorderStyle.HIDDEN
 
@@ -54,8 +54,12 @@ internal class Edge(val width: Double, val color: RgbColor, val style: BorderSty
     }
 }
 
-/** A background colour and its alpha (CSS Color 4, 4.2). The cascade keeps no fully transparent one (#253). */
-internal data class CssBackground(val color: RgbColor, val alpha: Double = 1.0)
+/** A colour and its alpha, 0 for `transparent` (CSS Color 4, 4.2 and 6.4; #253, #1231). */
+internal data class CssColor(val color: RgbColor, val alpha: Double = 1.0) {
+    companion object {
+        val BLACK = CssColor(RgbColor(0.0, 0.0, 0.0))
+    }
+}
 
 /**
  * One decoration line and the element that draws it. CSS Text Decoration 3 keeps that
@@ -69,6 +73,7 @@ internal data class DecorationLine(
     val raised: Boolean = false,
     /** The decorating element's `text-underline-position`; a descendant's own value does not move the line. */
     val position: UnderlinePosition = UnderlinePosition.AUTO,
+    val alpha: Double = 1.0,
 )
 
 /**
@@ -107,7 +112,7 @@ internal enum class EmphasisShape(val keyword: String, val filled: String, val o
 internal data class EmphasisPosition(val over: Boolean = true, val right: Boolean = true)
 
 /** The emphasis marks of a run of text: their style, their colour or null for the text's own, and where they go (#508). */
-internal data class Emphasis(val style: EmphasisStyle, val color: RgbColor?, val position: EmphasisPosition)
+internal data class Emphasis(val style: EmphasisStyle, val color: CssColor?, val position: EmphasisPosition)
 
 /**
  * The sizes a rule gives a `box-sizing: border-box` element, which are of its border box (CSS Box
@@ -131,7 +136,7 @@ internal data class ComputedStyle(
     val italic: Boolean,
     val fontFamily: GenericFont,
     val color: RgbColor,
-    val backgroundColor: CssBackground?,
+    val backgroundColor: CssColor?,
     val textAlign: TextAlign,
     val textIndentPt: Double,
     /** Resolved line height in points, or null for `normal`. */
@@ -266,7 +271,7 @@ internal data class ComputedStyle(
     /** `text-emphasis-style` or `-epub-text-emphasis-style`, null for `none` (CSS Text Decoration 3, 3.1, #508). Inherited. */
     val emphasisStyle: EmphasisStyle? = null,
     /** `text-emphasis-color`, null for `currentcolor`, which each element reads as its own `color` (3.2). Inherited. */
-    val emphasisColor: RgbColor? = null,
+    val emphasisColor: CssColor? = null,
     /** `text-emphasis-position` (3.3). Inherited. */
     val emphasisPosition: EmphasisPosition = EmphasisPosition(),
     /**
@@ -321,7 +326,12 @@ internal data class ComputedStyle(
     val flow: WritingMode = WritingMode.HORIZONTAL,
     /** The declared sizes under `box-sizing: border-box`, or null under `content-box`. Not inherited. */
     val borderBox: BorderBoxSizes? = null,
+    /** The alpha of [color] (CSS Color 4, 4.2; #1231). Inherited with it. */
+    val colorAlpha: Double = 1.0,
 ) {
+    /** `color` with its alpha, which is `currentColor`. */
+    val ink: CssColor get() = CssColor(color, colorAlpha)
+
     /** The paddings and borders at the two ends of a line of the box, and on its block sides. */
     private val inlineInsets: Double get() = paddingLeftPt + paddingRightPt + borderLeft.effective + borderRight.effective
     private val blockInsets: Double get() = paddingTopPt + paddingBottomPt + borderTop.effective + borderBottom.effective

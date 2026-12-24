@@ -8,7 +8,7 @@ import io.github.yuroyami.kitepdf.svg.SvgImage
 
 import io.github.yuroyami.kitepdf.epub.css.ComputedStyle
 import io.github.yuroyami.kitepdf.epub.css.within
-import io.github.yuroyami.kitepdf.epub.css.CssBackground
+import io.github.yuroyami.kitepdf.epub.css.CssColor
 import io.github.yuroyami.kitepdf.epub.css.CssClear
 import io.github.yuroyami.kitepdf.epub.css.CssFloat
 import io.github.yuroyami.kitepdf.epub.css.CssPosition
@@ -41,7 +41,6 @@ import io.github.yuroyami.kitepdf.core.font.KiteFontFamily
 import io.github.yuroyami.kitepdf.core.font.FontSpec
 import io.github.yuroyami.kitepdf.core.font.TextGlyph
 import io.github.yuroyami.kitepdf.core.render.KiteImageData
-import io.github.yuroyami.kitepdf.core.render.RgbColor
 import io.github.yuroyami.kitepdf.core.text.Hyphenator
 import io.github.yuroyami.kitepdf.core.KiteLineEnd
 import kotlin.math.roundToInt
@@ -1982,7 +1981,7 @@ internal class BoxLayout(
 
     private fun layoutInline(
         runs: List<InlineRun>, contentW: Double, contentLeft: Double, topY: Double,
-        style: ComputedStyle, marker: String?, markerColor: RgbColor,
+        style: ComputedStyle, marker: String?, markerColor: CssColor,
         pageStartOffset: Int? = null,
     ): List<PositionedLine> {
         val preserve = style.whiteSpace != WhiteSpaceMode.NORMAL && style.whiteSpace != WhiteSpaceMode.NOWRAP
@@ -2336,7 +2335,7 @@ internal class BoxLayout(
 
     /** A list marker hangs outside the start edge: left of the text, or right of it in right-to-left text (#167). */
     private fun markerRun(
-        marker: String, fontSize: Double, contentLeft: Double, contentRight: Double, rtl: Boolean, color: RgbColor,
+        marker: String, fontSize: Double, contentLeft: Double, contentRight: Double, rtl: Boolean, color: CssColor,
     ): PlacedRun? {
         val spec = FontSpec(KiteFontFamily.Serif, bold = false, italic = false)
         var w = 0.0
@@ -2345,7 +2344,7 @@ internal class BoxLayout(
         if (glyphs.isEmpty()) return null
         val gap = 0.4 * fontSize
         val x = if (rtl) contentRight + gap else (contentLeft - w - gap).coerceAtLeast(0.0)
-        return PlacedRun(glyphs, x, fontSize, spec, color)
+        return PlacedRun(glyphs, x, fontSize, spec, color.color, alpha = color.alpha)
     }
 
     /** A cell that paints an image rather than a glyph, or a remote one whose page paints it once it lands (#38). */
@@ -2354,7 +2353,7 @@ internal class BoxLayout(
     private class Cell(
         // The character of the cell, as a code point: a character outside the BMP is one cell (#319).
         val cp: Int, var width: Double, val fontSize: Double,
-        val spec: FontSpec, val color: RgbColor, var shift: Double, val underline: DecorationLine?,
+        val spec: FontSpec, val color: CssColor, var shift: Double, val underline: DecorationLine?,
         val face: EmbeddedFace? = null, var gid: Int = -1,
         // Kerning to the next glyph (1/1000 em), folded into this glyph's advance.
         var kernAfter1000: Int = 0,
@@ -2400,7 +2399,7 @@ internal class BoxLayout(
         val lineThrough: DecorationLine? = null,
         val overline: DecorationLine? = null,
         val emphasis: Emphasis? = null,
-        val backgroundColor: CssBackground? = null,
+        val backgroundColor: CssColor? = null,
         // The inline-block this cell is inside, which lays out as one unit (#840).
         val box: InlineBox? = null,
         // An inline-block that holds blocks (cp = U+FFFC), laid out as its own block formatting
@@ -2477,7 +2476,7 @@ internal class BoxLayout(
         }
         val spacing = if (run.letterSpacingPt != 0.0 && fs > 0.0) (run.letterSpacingPt / fs * 1000.0).roundToInt() else 0
         return Cell(
-            0xFFFC, fs + spacing * fs / 1000.0, fs, spec, run.color, shift, run.underline,
+            0xFFFC, fs + spacing * fs / 1000.0, fs, spec, run.ink, shift, run.underline,
             kernAfter1000 = spacing,
             rubyGroup = run.rubyGroup, rubyText = run.rubyText, href = run.href, speech = run.speech, ids = run.ids,
             element = run.element, text = text,
@@ -2610,7 +2609,7 @@ internal class BoxLayout(
                 val inlineSize = if (vertical) h else w
                 val cell = Cell(
                     0xFFFC, inlineSize, run.fontSizePt, fontSpec(run.family, run.bold, run.italic),
-                    run.color, 0.0, null,
+                    run.ink, 0.0, null,
                     href = run.href, element = run.element, imageWidth = w, imageHeight = h, image = img, svgImage = svg,
                     imageAlt = run.imageAlt, imageObjectFit = run.imageObjectFit, imageSmooth = run.imageSmooth, imageZipPath = run.imageSrc,
                     box = run.box, level = levelsOfRun?.get(0) ?: 0, src = src,
@@ -2638,7 +2637,7 @@ internal class BoxLayout(
                     Token.Word(
                         listOf(
                             Cell(
-                                0xFFFC, box.width, run.fontSizePt, fontSpec(run.family, run.bold, run.italic), run.color, 0.0, null,
+                                0xFFFC, box.width, run.fontSizePt, fontSpec(run.family, run.bold, run.italic), run.ink, 0.0, null,
                                 href = run.href, element = run.element, math = box, mathText = run.math.readingText,
                                 level = levelsOfRun?.get(0) ?: 0, src = src,
                             ),
@@ -2727,7 +2726,7 @@ internal class BoxLayout(
                 }
                 val cell = if (f != null) {
                     val gid = if (smcpGid >= 0) smcpGid else f.gidFor(c)
-                    Cell(c, penAdvance1000(f, gid, c, run.textOrientation) * cellFs / 1000.0, cellFs, spec, run.color, shift, run.underline, f, gid,
+                    Cell(c, penAdvance1000(f, gid, c, run.textOrientation) * cellFs / 1000.0, cellFs, spec, run.ink, shift, run.underline, f, gid,
                         rubyGroup = run.rubyGroup, rubyText = run.rubyText, href = run.href, speech = run.speech, ids = run.ids,
                         element = run.element,
                         lineThrough = run.lineThrough, overline = run.overline, emphasis = run.emphasis, backgroundColor = run.backgroundColor, box = run.box, level = level, src = src,
@@ -2736,7 +2735,7 @@ internal class BoxLayout(
                     // An upright letter of the generic font takes one em down the column (#508).
                     val advance = if (uprightOnlyByStyle(c, run.textOrientation)) cellFs
                     else FontMetrics.advancePt(c, cellFs, run.bold, run.italic, run.family)
-                    Cell(c, advance, cellFs, spec, run.color, shift, run.underline,
+                    Cell(c, advance, cellFs, spec, run.ink, shift, run.underline,
                         rubyGroup = run.rubyGroup, rubyText = run.rubyText, href = run.href, speech = run.speech, ids = run.ids,
                         element = run.element,
                         lineThrough = run.lineThrough, overline = run.overline, emphasis = run.emphasis, backgroundColor = run.backgroundColor, box = run.box, level = level, src = src,
@@ -2766,7 +2765,7 @@ internal class BoxLayout(
                 // word-spacing adds to the no-break space, a word separator; letter-spacing to every advance.
                 val spacing = run.letterSpacingPt + if (isWordSeparator(cp)) run.wordSpacingPt else 0.0
                 return Cell(
-                    cp, w + spacing, fs, spec, run.color, shift, run.underline, face, face?.gidFor(' '.code) ?: -1,
+                    cp, w + spacing, fs, spec, run.ink, shift, run.underline, face, face?.gidFor(' '.code) ?: -1,
                     rubyGroup = run.rubyGroup, rubyText = run.rubyText, href = run.href, speech = run.speech, ids = run.ids,
                     element = run.element,
                     lineThrough = run.lineThrough, overline = run.overline, emphasis = run.emphasis, backgroundColor = run.backgroundColor, box = run.box, level = level, src = src,
@@ -2812,7 +2811,7 @@ internal class BoxLayout(
                         val spaceW = sw + run.wordSpacingPt + run.letterSpacingPt
                         val tab = if (cp == '\t'.code) run.tabLengthPt ?: (run.tabSpaces * spaceW) else 0.0
                         tokens.add(Token.Space(Cell(
-                            ' '.code, spaceW, fs, spec, run.color, shift, run.underline,
+                            ' '.code, spaceW, fs, spec, run.ink, shift, run.underline,
                             href = run.href, speech = run.speech, ids = run.ids, element = run.element,
                             lineThrough = run.lineThrough, overline = run.overline, backgroundColor = run.backgroundColor, box = run.box, level = level,
                         ), tab))
@@ -3408,7 +3407,7 @@ internal class BoxLayout(
             marginTop = s.marginTopPt, marginBottom = s.marginBottomPt, marginLeft = s.marginLeftPt,
         )
         return Cell(
-            0xFFFC, block.borderBoxWidth + margins, inline.fontSizePt, fontSpec(inline.family, inline.bold, inline.italic), inline.color, 0.0, null,
+            0xFFFC, block.borderBoxWidth + margins, inline.fontSizePt, fontSpec(inline.family, inline.bold, inline.italic), inline.ink, 0.0, null,
             href = inline.href, element = inline.element, block = block, atom = atom, level = level, src = src,
         )
     }
@@ -3456,7 +3455,7 @@ internal class BoxLayout(
                 val height = m?.let { it.above + it.below }
                     ?: (c.fontSize + sides.paddingTopPt + sides.paddingBottomPt + sides.borderTop.effective + sides.borderBottom.effective)
                 out.add(PlacedRun(
-                    emptyList(), left, c.fontSize, c.spec, c.color, m?.raise ?: c.shift, null, backgroundColor = b.background, paintWidth = right - left, box = b,
+                    emptyList(), left, c.fontSize, c.spec, c.color.color, m?.raise ?: c.shift, null, backgroundColor = b.background, paintWidth = right - left, box = b,
                     boxBottom = bottom, boxHeight = height,
                 ))
             }
@@ -3503,7 +3502,7 @@ internal class BoxLayout(
                 val width = c.width + if (isWordSeparator(c.cp)) extraPerSpace else 0.0
                 if (c.underline != null || c.lineThrough != null || c.overline != null || c.backgroundColor != null) {
                     out.add(PlacedRun(
-                        emptyList(), x, c.fontSize, c.spec, c.color, c.shift, c.underline,
+                        emptyList(), x, c.fontSize, c.spec, c.color.color, c.shift, c.underline, alpha = c.color.alpha,
                         lineThrough = c.lineThrough, overline = c.overline, backgroundColor = c.backgroundColor, paintWidth = width, element = c.element,
                     ))
                 }
@@ -3523,7 +3522,7 @@ internal class BoxLayout(
             // A formula cell: emit a PlacedMath and advance the pen (#32).
             if (c.math != null) {
                 closeGroup(x)
-                mathSink?.add(PlacedMath(x + c.padBefore, c.math, c.color, c.mathText))
+                mathSink?.add(PlacedMath(x + c.padBefore, c.math, c.color.color, c.mathText, alpha = c.color.alpha))
                 x += c.padBefore + c.width + c.padAfter
                 spaces = 0; spacesWidth = 0.0
                 i++
@@ -3555,7 +3554,7 @@ internal class BoxLayout(
                     g.copy(advanceWidth = share + if (k == n - 1) c.kernAfter1000 else 0)
                 }
                 out.add(PlacedRun(
-                    spread, startX, c.fontSize, c.spec, c.color, c.shift, c.underline,
+                    spread, startX, c.fontSize, c.spec, c.color.color, c.shift, c.underline, alpha = c.color.alpha,
                     hasOutlines = comb.face != null, unitsPerEm = comb.face?.unitsPerEm ?: 1000,
                     href = c.href, speech = c.speech, ids = c.ids, lineThrough = c.lineThrough, overline = c.overline, backgroundColor = c.backgroundColor,
                     paintWidth = c.width, element = c.element, spacesBefore = spaces, spacesWidth = spacesWidth,
@@ -3586,7 +3585,7 @@ internal class BoxLayout(
                 x += cells[i].width + cells[i].padAfter; i++
             }
             out.add(PlacedRun(
-                glyphs, startX, fs, spec, col, sh, ul,
+                glyphs, startX, fs, spec, col.color, sh, ul, alpha = col.alpha,
                 hasOutlines = face != null, unitsPerEm = face?.unitsPerEm ?: 1000,
                 href = c.href, speech = c.speech, ids = c.ids, lineThrough = c.lineThrough, overline = c.overline, backgroundColor = c.backgroundColor,
                 paintWidth = x - startX, element = c.element, spacesBefore = spaces, spacesWidth = spacesWidth,
@@ -3622,8 +3621,9 @@ internal class BoxLayout(
             over -> c.fontSize * 0.8 + ruby
             else -> -c.fontSize * 0.2 - m * 0.8
         }
+        val ink = e.color ?: c.color
         return PlacedRun(
-            r.glyphs, centre - r.width / 2, m, c.spec, e.color ?: c.color,
+            r.glyphs, centre - r.width / 2, m, c.spec, ink.color, alpha = ink.alpha,
             baselineShift = c.shift + lift,
             hasOutlines = r.face != null, unitsPerEm = r.face?.unitsPerEm ?: 1000,
             isAnnotation = true, orientation = TextOrientation.UPRIGHT,
@@ -3651,7 +3651,7 @@ internal class BoxLayout(
         val r = rubyGlyphs(base.rubyText!!, base)
         val x = ((envStart + envEnd) / 2 - r.width / 2).coerceAtLeast(0.0)
         return PlacedRun(
-            r.glyphs, x, base.fontSize * RUBY_SIZE, base.spec, base.color,
+            r.glyphs, x, base.fontSize * RUBY_SIZE, base.spec, base.color.color, alpha = base.color.alpha,
             // Reading baseline sits on the base text's ascent line: the overlay's
             // own ascent then exactly fills the rubyExtra the line grew by.
             baselineShift = base.fontSize * 0.8,
@@ -3820,7 +3820,6 @@ internal class BoxLayout(
         /** The most tracks a grid has on either axis, which bounds a hostile line number or span (#35). */
         const val GRID_MAX_TRACKS = 1000
 
-        val BLACK = RgbColor(0.0, 0.0, 0.0)
         val EMPTY_SPEC = FontSpec(KiteFontFamily.Serif, bold = false, italic = false)
         /** Ruby reading size as a fraction of its base's font size. */
         const val RUBY_SIZE = 0.5

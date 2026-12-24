@@ -497,8 +497,8 @@ public class EpubScriptSession(
             nodeOf = { dom.node(it) },
             currentColor = { el ->
                 if (!dom.isConnected(el)) CanvasColor.BLACK
-                else styleOf(el).color.let { c ->
-                    CanvasColor((c.r * 255).roundToInt(), (c.g * 255).roundToInt(), (c.b * 255).roundToInt(), 255)
+                else styleOf(el).ink.let { (c, alpha) ->
+                    CanvasColor((c.r * 255).roundToInt(), (c.g * 255).roundToInt(), (c.b * 255).roundToInt(), (alpha * 255).roundToInt())
                 }
             },
             fontBase = { el -> if (dom.isConnected(el)) styleOf(el).fontSizePt / PT_PER_PX else 10.0 },
@@ -1074,7 +1074,7 @@ public class EpubScriptSession(
             return when (property) {
                 "display" -> style.display.name.lowercase().replace('_', '-')
                 "visibility" -> if (style.visible) "visible" else "hidden"
-                "color" -> rgb(style.color)
+                "color" -> rgb(style.color, style.colorAlpha)
                 "background-color" -> style.backgroundColor?.let { rgb(it.color, it.alpha) } ?: "rgba(0, 0, 0, 0)"
                 "font-size" -> px(style.fontSizePt)
                 "font-weight" -> if (style.bold) "700" else "400"

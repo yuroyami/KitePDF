@@ -24,9 +24,10 @@ import io.github.yuroyami.kitepdf.epub.css.UnderlineSide
 import io.github.yuroyami.kitepdf.core.render.KiteFunction
 import io.github.yuroyami.kitepdf.core.render.KiteColorSpace
 import io.github.yuroyami.kitepdf.core.render.KiteShading
-import io.github.yuroyami.kitepdf.epub.css.GradientStop
 import io.github.yuroyami.kitepdf.epub.css.CssBackgroundLayer
 import io.github.yuroyami.kitepdf.epub.css.CssBackgroundImage
+import io.github.yuroyami.kitepdf.epub.css.CssColor
+import io.github.yuroyami.kitepdf.epub.css.GradientStop
 import io.github.yuroyami.kitepdf.epub.css.grownRadii
 import io.github.yuroyami.kitepdf.epub.css.innerRadii
 import io.github.yuroyami.kitepdf.epub.css.roundedRect
@@ -730,7 +731,7 @@ public class EpubDocument internal constructor(
             }
             // A forced text colour could sit on an author background of the same
             // lightness, so the reader drops backgrounds with it (#253).
-            settings.textColor?.let { append("*{color:${cssColor(it)};background-color:transparent;background:transparent}") }
+            settings.textColor?.let { append("*{${io.github.yuroyami.kitepdf.epub.css.READER_COLOR_PROPERTY}:${cssColor(it)};background-color:transparent;background:transparent}") }
             // Body text only: a heading, a table cell or a centred block keeps its own alignment (#855).
             settings.justify?.let { append("body,p,li,dd,dt,blockquote{text-align:${if (it) "justify" else "start"};text-align-last:auto}") }
             settings.hyphenate?.let { append("*{hyphens:${if (it) "auto" else "manual"}}") }
@@ -2686,7 +2687,7 @@ public class EpubPage internal constructor(
                 if (run.glyphs.isNotEmpty()) canvas.drawGlyphs(
                     run.glyphs, run.fontSize, unitsPerEm = run.unitsPerEm, hasOutlines = run.hasOutlines,
                     fontSpec = run.fontSpec, textToDevice = ctm.concat(tm),
-                    color = run.color, alpha = 1.0, blendMode = KiteBlendMode.Normal,
+                    color = run.color, alpha = run.alpha, blendMode = KiteBlendMode.Normal,
                 )
                 paintRunLines(run, canvas, vertical = false) { shift -> ctm.concat(KiteMatrix.translation(margin + run.x, base + shift)) }
             }
@@ -2807,7 +2808,7 @@ public class EpubPage internal constructor(
                     canvas.drawGlyphs(
                         combined, run.fontSize, unitsPerEm = run.unitsPerEm, hasOutlines = run.hasOutlines, fontSpec = run.fontSpec,
                         textToDevice = deviceCtm.concat(KiteMatrix(scale, 0.0, 0.0, 1.0, x0, displayHeight - baseline)),
-                        color = run.color, alpha = 1.0, blendMode = KiteBlendMode.Normal,
+                        color = run.color, alpha = run.alpha, blendMode = KiteBlendMode.Normal,
                     )
                     paintRunLines(run, canvas, vertical = true) { shift -> runTransform(run, shift) }
                     continue
@@ -2827,7 +2828,7 @@ public class EpubPage internal constructor(
                             if (shifted) listOf(g.copy(xOffset = 0.0)) else run.glyphs.subList(k, k + 1), run.fontSize, unitsPerEm = run.unitsPerEm,
                             hasOutlines = run.hasOutlines, fontSpec = run.fontSpec,
                             textToDevice = deviceCtm.concat(KiteMatrix.translation(x0, displayHeight - baseline)),
-                            color = run.color, alpha = 1.0, blendMode = KiteBlendMode.Normal,
+                            color = run.color, alpha = run.alpha, blendMode = KiteBlendMode.Normal,
                         )
                         pen += advPt
                         k++
@@ -2844,7 +2845,7 @@ public class EpubPage internal constructor(
                             run.glyphs.subList(k, j), run.fontSize, unitsPerEm = run.unitsPerEm,
                             hasOutlines = run.hasOutlines, fontSpec = run.fontSpec,
                             textToDevice = deviceCtm.concat(tm),
-                            color = run.color, alpha = 1.0, blendMode = KiteBlendMode.Normal,
+                            color = run.color, alpha = run.alpha, blendMode = KiteBlendMode.Normal,
                         )
                         pen += segAdv
                         k = j
@@ -3092,7 +3093,7 @@ public class EpubPage internal constructor(
             is MathItem.Glyphs -> canvas.drawGlyphs(
                 item.glyphs, item.fontSize, unitsPerEm = 1000, hasOutlines = false, fontSpec = item.spec,
                 textToDevice = ctm.concat(KiteMatrix.translation(x + item.x, baseline - item.y)).concat(KiteMatrix.scaling(1.0, item.scaleY)),
-                color = m.color, alpha = 1.0, blendMode = KiteBlendMode.Normal,
+                color = m.color, alpha = m.alpha, blendMode = KiteBlendMode.Normal,
             )
             is MathItem.Rule -> {
                 val left = x + item.x
@@ -3100,13 +3101,13 @@ public class EpubPage internal constructor(
                 val rect = KitePath.Builder().apply {
                     moveTo(left, top); lineTo(left + item.width, top); lineTo(left + item.width, top - item.height); lineTo(left, top - item.height); close()
                 }.build()
-                canvas.fillPath(rect, ctm, m.color, evenOdd = false)
+                canvas.fillPath(rect, ctm, m.color, evenOdd = false, alpha = m.alpha, blendMode = KiteBlendMode.Normal)
             }
             is MathItem.Stroke -> {
                 val line = KitePath.Builder().apply {
                     item.points.forEachIndexed { i, (px, py) -> if (i == 0) moveTo(x + px, baseline - py) else lineTo(x + px, baseline - py) }
                 }.build()
-                canvas.strokePath(line, ctm, m.color, item.width, lineCap = 1, lineJoin = 1)
+                canvas.strokePath(line, ctm, m.color, item.width, lineCap = 1, lineJoin = 1, alpha = m.alpha)
             }
         }
     }
@@ -3131,10 +3132,10 @@ public class EpubPage internal constructor(
         val bottom = run.boxBottom
         val height = run.boxHeight
         box.background?.let { rectFill(canvas, ctm, 0.0, bottom, w, height, it.color, it.alpha) }
-        if (box.borderLeft.visible) rectFill(canvas, ctm, 0.0, bottom, box.borderLeft.width, height, box.borderLeft.color)
-        if (box.borderRight.visible) rectFill(canvas, ctm, w - box.borderRight.width, bottom, box.borderRight.width, height, box.borderRight.color)
-        if (box.borderBottom.visible) rectFill(canvas, ctm, 0.0, bottom, w, box.borderBottom.width, box.borderBottom.color)
-        if (box.borderTop.visible) rectFill(canvas, ctm, 0.0, bottom + height - box.borderTop.width, w, box.borderTop.width, box.borderTop.color)
+        if (box.borderLeft.visible) rectFill(canvas, ctm, 0.0, bottom, box.borderLeft.width, height, box.borderLeft.color, box.borderLeft.alpha)
+        if (box.borderRight.visible) rectFill(canvas, ctm, w - box.borderRight.width, bottom, box.borderRight.width, height, box.borderRight.color, box.borderRight.alpha)
+        if (box.borderBottom.visible) rectFill(canvas, ctm, 0.0, bottom, w, box.borderBottom.width, box.borderBottom.color, box.borderBottom.alpha)
+        if (box.borderTop.visible) rectFill(canvas, ctm, 0.0, bottom + height - box.borderTop.width, w, box.borderTop.width, box.borderTop.color, box.borderTop.alpha)
     }
 
     /**
@@ -3146,14 +3147,14 @@ public class EpubPage internal constructor(
     private fun paintRunLines(run: PlacedRun, canvas: KiteCanvas, vertical: Boolean, at: (shift: Double) -> KiteMatrix) {
         run.underline?.let {
             val ctm = at(if (it.raised) run.baselineShift else 0.0)
-            rectFill(canvas, ctm, 0.0, underlineEm(it.position, vertical) * it.sizePt, run.paintWidth, it.sizePt * 0.05, it.color)
+            rectFill(canvas, ctm, 0.0, underlineEm(it.position, vertical) * it.sizePt, run.paintWidth, it.sizePt * 0.05, it.color, it.alpha)
         }
         run.lineThrough?.let {
-            rectFill(canvas, at(run.baselineShift), 0.0, 0.3 * run.fontSize, run.paintWidth, it.sizePt * 0.05, it.color)
+            rectFill(canvas, at(run.baselineShift), 0.0, 0.3 * run.fontSize, run.paintWidth, it.sizePt * 0.05, it.color, it.alpha)
         }
         run.overline?.let {
             val ctm = at(if (it.raised) run.baselineShift else 0.0)
-            rectFill(canvas, ctm, 0.0, overlineEm(it.position, vertical) * it.sizePt, run.paintWidth, it.sizePt * 0.05, it.color)
+            rectFill(canvas, ctm, 0.0, overlineEm(it.position, vertical) * it.sizePt, run.paintWidth, it.sizePt * 0.05, it.color, it.alpha)
         }
     }
 
@@ -3225,10 +3226,10 @@ public class EpubPage internal constructor(
         val eL = s.borderLeft.effective; val eR = s.borderRight.effective
         // Block-start (logical top) edge is the rightmost column edge; the
         // inline-start/-end edges run across the clipped column band.
-        if (eT > 0) fill(maxOf(box.y, startY), minOf(box.y + eT, bandBottom), yTopDisp, w, s.borderTop.color)
-        if (eB > 0) fill(maxOf(box.bottom - eB, startY), minOf(box.bottom, bandBottom), yTopDisp, w, s.borderBottom.color)
-        if (eL > 0) fill(topDoc, botDoc, yTopDisp, eL, s.borderLeft.color)
-        if (eR > 0) fill(topDoc, botDoc, yTopDisp + w - eR, eR, s.borderRight.color)
+        if (eT > 0) fill(maxOf(box.y, startY), minOf(box.y + eT, bandBottom), yTopDisp, w, s.borderTop.color, s.borderTop.alpha)
+        if (eB > 0) fill(maxOf(box.bottom - eB, startY), minOf(box.bottom, bandBottom), yTopDisp, w, s.borderBottom.color, s.borderBottom.alpha)
+        if (eL > 0) fill(topDoc, botDoc, yTopDisp, eL, s.borderLeft.color, s.borderLeft.alpha)
+        if (eR > 0) fill(topDoc, botDoc, yTopDisp + w - eR, eR, s.borderRight.color, s.borderRight.alpha)
     }
 
     private fun paintBox(
@@ -3258,10 +3259,10 @@ public class EpubPage internal constructor(
 
         val eT = s.borderTop.effective; val eB = s.borderBottom.effective
         val eL = s.borderLeft.effective; val eR = s.borderRight.effective
-        if (eT > 0) horizontalEdge(canvas, ctm, xDev, w, box.y, box.y + eT, startY, bandBottom, yUp, s.borderTop.color)
-        if (eB > 0) horizontalEdge(canvas, ctm, xDev, w, box.bottom - eB, box.bottom, startY, bandBottom, yUp, s.borderBottom.color)
-        if (eL > 0) rectFill(canvas, ctm, xDev, yUp(botDoc), eL, yUp(topDoc) - yUp(botDoc), s.borderLeft.color)
-        if (eR > 0) rectFill(canvas, ctm, xDev + w - eR, yUp(botDoc), eR, yUp(topDoc) - yUp(botDoc), s.borderRight.color)
+        if (eT > 0) horizontalEdge(canvas, ctm, xDev, w, box.y, box.y + eT, startY, bandBottom, yUp, s.borderTop.color, s.borderTop.alpha)
+        if (eB > 0) horizontalEdge(canvas, ctm, xDev, w, box.bottom - eB, box.bottom, startY, bandBottom, yUp, s.borderBottom.color, s.borderBottom.alpha)
+        if (eL > 0) rectFill(canvas, ctm, xDev, yUp(botDoc), eL, yUp(topDoc) - yUp(botDoc), s.borderLeft.color, s.borderLeft.alpha)
+        if (eR > 0) rectFill(canvas, ctm, xDev + w - eR, yUp(botDoc), eR, yUp(topDoc) - yUp(botDoc), s.borderRight.color, s.borderRight.alpha)
     }
 
     /**
@@ -3300,7 +3301,7 @@ public class EpubPage internal constructor(
                         roundedRect(left + eL, bottom + eB, right - eR, top - eT, innerRadii(radii, eL, eT, eR, eB))
                     }
                 }.build()
-                canvas.fillPath(ring, ctm, edge.color, evenOdd = true, alpha = 1.0, blendMode = KiteBlendMode.Normal)
+                canvas.fillPath(ring, ctm, edge.color, evenOdd = true, alpha = edge.alpha, blendMode = KiteBlendMode.Normal)
             }
         } finally {
             if (sliced) canvas.popClip()
@@ -3334,7 +3335,7 @@ public class EpubPage internal constructor(
         try {
             // The first layer is on top, so the last paints first.
             for (layer in layers.asReversed()) when (val image = layer.image) {
-                is CssBackgroundImage.LinearGradient -> paintGradientLayer(canvas, ctm, layer, image, s.color, area)
+                is CssBackgroundImage.LinearGradient -> paintGradientLayer(canvas, ctm, layer, image, s.ink, area)
                 is CssBackgroundImage.Url -> paintBackgroundImage(canvas, ctm, layer, image.url, area)
             }
         } finally {
@@ -3421,7 +3422,7 @@ public class EpubPage internal constructor(
      */
     private fun paintGradientLayer(
         canvas: KiteCanvas, ctm: KiteMatrix, layer: CssBackgroundLayer,
-        gradient: CssBackgroundImage.LinearGradient, current: RgbColor, area: BackgroundArea,
+        gradient: CssBackgroundImage.LinearGradient, current: CssColor, area: BackgroundArea,
     ) {
         val size = layer.size
         val whole = size.cover || size.contain
@@ -3441,7 +3442,7 @@ public class EpubPage internal constructor(
      * 3.5.3 says, so a fade to `transparent` keeps its colour (#503).
      */
     private fun paintGradientTile(
-        canvas: KiteCanvas, ctm: KiteMatrix, gradient: CssBackgroundImage.LinearGradient, current: RgbColor,
+        canvas: KiteCanvas, ctm: KiteMatrix, gradient: CssBackgroundImage.LinearGradient, current: CssColor,
         x0: Double, y0: Double, x1: Double, y1: Double,
     ) {
         val w = x1 - x0
@@ -3456,8 +3457,8 @@ public class EpubPage internal constructor(
         val sx = (x0 + x1) / 2 - sin * length / 2
         val sy = (y0 + y1) / 2 - cos * length / 2
         fun along(t: Double) = doubleArrayOf(sx + sin * length * t, sy + cos * length * t)
-        val stops = gradient.stops
-        val colors = stops.map { it.color ?: current }
+        val stops = gradient.stops.map { if (it.color == null) GradientStop(current.color, current.alpha * it.alpha, it.position) else it }
+        val colors = stops.map { it.color ?: current.color }
         val at = stopPositions(stops, length)
         val alpha = stops.first().alpha
         val tile = KitePath.Builder().apply { rectangle(x0, y0, w, h) }.build()
@@ -3588,12 +3589,13 @@ public class EpubPage internal constructor(
         try {
             for (shadow in outer.asReversed()) {
                 val color = shadow.color ?: s.color
+                val alpha = if (shadow.color == null) shadow.alpha * s.colorAlpha else shadow.alpha
                 val rings = if (shadow.blur > 0.0) SHADOW_RINGS else 1
                 for (k in 0 until rings) {
                     // Inside k + 1 rings the alpha is k + 1 shares of the shadow's own, so the blur
                     // fades evenly from its outer ring to the core. Rings of one colour stack alike in any order.
-                    val before = shadow.alpha * k / rings
-                    val after = shadow.alpha * (k + 1) / rings
+                    val before = alpha * k / rings
+                    val after = alpha * (k + 1) / rings
                     val layer = 1.0 - (1.0 - after) / (1.0 - before)
                     // From half the blur outside the shadow's edge to half the blur inside it. CSS y runs down.
                     val grow = shadow.spread + if (rings == 1) 0.0 else shadow.blur / 2 - shadow.blur * k / (rings - 1)
@@ -3613,11 +3615,11 @@ public class EpubPage internal constructor(
 
     private fun horizontalEdge(
         canvas: KiteCanvas, ctm: KiteMatrix, xDev: Double, w: Double, y0Doc: Double, y1Doc: Double,
-        startY: Double, bandBottom: Double, yUp: (Double) -> Double, color: RgbColor,
+        startY: Double, bandBottom: Double, yUp: (Double) -> Double, color: RgbColor, alpha: Double,
     ) {
         val t = maxOf(y0Doc, startY); val b = minOf(y1Doc, bandBottom)
         if (b <= t) return
-        rectFill(canvas, ctm, xDev, yUp(b), w, yUp(t) - yUp(b), color)
+        rectFill(canvas, ctm, xDev, yUp(b), w, yUp(t) - yUp(b), color, alpha)
     }
 
     /**

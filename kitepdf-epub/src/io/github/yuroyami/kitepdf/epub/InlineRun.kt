@@ -2,7 +2,7 @@ package io.github.yuroyami.kitepdf.epub
 
 import io.github.yuroyami.kitepdf.core.xml.KiteXmlNode
 
-import io.github.yuroyami.kitepdf.epub.css.CssBackground
+import io.github.yuroyami.kitepdf.epub.css.CssColor
 import io.github.yuroyami.kitepdf.epub.css.CssVAlign
 import io.github.yuroyami.kitepdf.epub.css.DecorationLine
 import io.github.yuroyami.kitepdf.epub.css.Emphasis
@@ -35,7 +35,7 @@ internal class InlineBox(
     val borderRight: Edge get() = style.borderRight
     val borderBottom: Edge get() = style.borderBottom
     val borderLeft: Edge get() = style.borderLeft
-    val background: CssBackground? get() = style.backgroundColor
+    val background: CssColor? get() = style.backgroundColor
 
     /**
      * The box's sizes, padding and margins in a containing block [containingWidth] wide: a
@@ -138,7 +138,7 @@ internal data class InlineRun(
      */
     val combineGroup: Int = -1,
     /** Inline box background, including the nearest painted inline ancestor. */
-    val backgroundColor: CssBackground? = null,
+    val backgroundColor: CssColor? = null,
     /** The inline-block this run's text is inside, which lays out as one unit on its line, or null (#840). */
     val box: InlineBox? = null,
     /** The pronunciation of the element this run's text belongs to, or null (#39). */
@@ -163,7 +163,12 @@ internal data class InlineRun(
      * (`unicode-bidi`), outermost first (#932). Each scope is one element, by identity.
      */
     val bidi: List<BidiScope> = emptyList(),
+    /** The alpha of [color] (#1231). */
+    val colorAlpha: Double = 1.0,
 ) {
+    /** [color] with its alpha, one object for the run's cells to share. */
+    val ink: CssColor = CssColor(color, colorAlpha)
+
     companion object {
         val BLACK = RgbColor(0.0, 0.0, 0.0)
     }

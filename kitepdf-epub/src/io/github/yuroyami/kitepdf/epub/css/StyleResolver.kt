@@ -19,6 +19,9 @@ import io.github.yuroyami.kitepdf.epub.codePointsOf
  * UA important. Inline `style=""` counts as author CSS with above-selector
  * specificity.
  */
+/** The property of the reader's own rules that sets the colour of text and keeps its alpha (#1231). */
+internal const val READER_COLOR_PROPERTY = "-kite-text-color"
+
 /** The properties whose percentages are of the containing block's width, resolved again by the layout (#838). */
 internal val WIDTH_PERCENT_PROPERTIES: Set<String> = setOf(
     "width", "min-width", "max-width", "text-indent",
@@ -772,7 +775,7 @@ internal class StyleResolver(
                 }
                 if (lower == "none") continue
                 if (UNPAINTED_IMAGES.any { lower.startsWith(it) }) { unpainted = true; continue }
-                if (CssValues.alpha(lower) != null) {
+                if (CssValues.alpha(lower) != null || CssParser.isCurrentColor(lower)) {
                     if (color != null) return
                     color = lower
                     continue
@@ -797,7 +800,8 @@ internal class StyleResolver(
             repeats += repeat ?: (true to true)
         }
         if (unpainted && color == null) return
-        b.backgroundColor = color?.let(::background)
+        b.backgroundCurrent = color != null && CssParser.isCurrentColor(color)
+        b.backgroundColor = color?.takeUnless { CssParser.isCurrentColor(it) }?.let(::background)
         // A value with no layer at all still leaves one of each, so a later longhand finds a value for its layers.
         b.bgImages = images
         b.bgSizes = sizes.ifEmpty { listOf(CssBackgroundSize()) }
@@ -910,8 +914,13 @@ internal class StyleResolver(
                 else -> b.italic
             }
             "font-family" -> { b.fontFamily = parseFamily(v); b.fontFamilyNames = specificFamilies(v) }
-            "color" -> CssValues.color(v)?.let { b.color = it }
-            "background-color" -> if (CssValues.alpha(v) != null) b.backgroundColor = background(v)
+            // `currentcolor` on `color` itself is the parent's (CSS Color 4, 6.2), which the builder starts from.
+            "color" -> if (CssParser.isCurrentColor(v)) { b.color = b.parent.color; b.colorAlpha = b.parent.colorAlpha }
+                else inkOf(v)?.let { b.color = it.color; b.colorAlpha = it.alpha }
+            // The reader's text colour changes the colour alone, so transparent text stays hidden (#1231).
+            READER_COLOR_PROPERTY -> CssValues.color(v)?.let { b.color = it }
+            "background-color" -> if (CssParser.isCurrentColor(v)) { b.backgroundColor = null; b.backgroundCurrent = true }
+                else if (CssValues.alpha(v) != null) { b.backgroundColor = background(v); b.backgroundCurrent = false }
             "background" -> backgroundShorthand(b, v)
             "background-image" -> b.bgImages = backgrounds(b).images(v)
             "transform", "-webkit-transform" -> transforms(b).transform(v)?.let { b.transform = it.takeIf { list -> list.isNotEmpty() } }
@@ -953,7 +962,7 @@ internal class StyleResolver(
             }
             "text-emphasis-color", "-epub-text-emphasis-color", "-webkit-text-emphasis-color" -> when (v.trim().lowercase()) {
                 "currentcolor" -> b.emphasisColor = null
-                else -> CssValues.color(v)?.let { b.emphasisColor = it }
+                else -> inkOf(v)?.let { b.emphasisColor = it }
             }
             // The shorthand sets the style and the colour and leaves the position (3.4).
             "text-emphasis", "-epub-text-emphasis", "-webkit-text-emphasis" ->
@@ -1004,7 +1013,7 @@ internal class StyleResolver(
                 b.ownLineThrough = "line-through" in s
                 b.ownOverline = "overline" in s
             }
-            "text-decoration-color" -> b.decorationColor = CssValues.color(v)
+            "text-decoration-color" -> if (CssParser.isCurrentColor(v)) b.decorationColor = null else inkOf(v)?.let { b.decorationColor = it }
             "border-top-width" -> borderW(b, v)?.let { b.borderTopW = it }
             "border-right-width" -> borderW(b, v)?.let { b.borderRightW = it }
             "border-bottom-width" -> borderW(b, v)?.let { b.borderBottomW = it }
@@ -1013,10 +1022,10 @@ internal class StyleResolver(
             "border-right-style" -> borderStyle(v)?.let { b.borderRightStyle = it }
             "border-bottom-style" -> borderStyle(v)?.let { b.borderBottomStyle = it }
             "border-left-style" -> borderStyle(v)?.let { b.borderLeftStyle = it }
-            "border-top-color" -> if (CssParser.isCurrentColor(v)) b.borderTopColor = null else CssValues.color(v)?.let { b.borderTopColor = it }
-            "border-right-color" -> if (CssParser.isCurrentColor(v)) b.borderRightColor = null else CssValues.color(v)?.let { b.borderRightColor = it }
-            "border-bottom-color" -> if (CssParser.isCurrentColor(v)) b.borderBottomColor = null else CssValues.color(v)?.let { b.borderBottomColor = it }
-            "border-left-color" -> if (CssParser.isCurrentColor(v)) b.borderLeftColor = null else CssValues.color(v)?.let { b.borderLeftColor = it }
+            "border-top-color" -> if (CssParser.isCurrentColor(v)) b.borderTopColor = null else inkOf(v)?.let { b.borderTopColor = it }
+            "border-right-color" -> if (CssParser.isCurrentColor(v)) b.borderRightColor = null else inkOf(v)?.let { b.borderRightColor = it }
+            "border-bottom-color" -> if (CssParser.isCurrentColor(v)) b.borderBottomColor = null else inkOf(v)?.let { b.borderBottomColor = it }
+            "border-left-color" -> if (CssParser.isCurrentColor(v)) b.borderLeftColor = null else inkOf(v)?.let { b.borderLeftColor = it }
             "box-sizing", "-webkit-box-sizing", "-moz-box-sizing" -> when (v.trim().lowercase()) {
                 "border-box" -> b.borderBox = true
                 "content-box" -> b.borderBox = false
@@ -1130,10 +1139,10 @@ internal class StyleResolver(
             "font-style" -> dst.italic = src.italic
             "font-family" -> { dst.fontFamily = src.fontFamily; dst.fontFamilyNames = src.fontFamilyNames }
             "font-variant", "font-variant-caps" -> dst.smallCaps = src.smallCaps
-            "color" -> dst.color = src.color
-            "background-color" -> dst.backgroundColor = src.backgroundColor
+            "color" -> { dst.color = src.color; dst.colorAlpha = src.colorAlpha }
+            "background-color" -> { dst.backgroundColor = src.backgroundColor; dst.backgroundCurrent = src.backgroundCurrent }
             "background" -> {
-                dst.backgroundColor = src.backgroundColor; dst.bgImages = src.bgImages; dst.bgSizes = src.bgSizes
+                dst.backgroundColor = src.backgroundColor; dst.backgroundCurrent = src.backgroundCurrent; dst.bgImages = src.bgImages; dst.bgSizes = src.bgSizes
                 dst.bgXs = src.bgXs; dst.bgYs = src.bgYs; dst.bgRepeats = src.bgRepeats
             }
             "background-image" -> dst.bgImages = src.bgImages
@@ -1306,7 +1315,8 @@ internal class StyleResolver(
         fun width(w: String): Double? = CssValues.length(w, b.fontSizePt, remPt, refInlinePt, viewportW, viewportH)?.takeIf { it > 0.0 && it.isFinite() }
         fun rule(w: String): Boolean {
             borderStyle(w)?.let { b.ruleStyle = it; return true }
-            CssValues.color(w)?.let { b.ruleColor = it; return true }
+            if (CssParser.isCurrentColor(w)) { b.ruleColor = null; return true }
+            inkOf(w)?.let { b.ruleColor = it; return true }
             borderW(b, w)?.takeIf { it >= 0.0 }?.let { b.ruleWidth = it; return true }
             return false
         }
@@ -1331,7 +1341,7 @@ internal class StyleResolver(
             }
             "column-rule-width" -> borderW(b, t)?.takeIf { it >= 0.0 }?.let { b.ruleWidth = it }
             "column-rule-style" -> borderStyle(t)?.let { b.ruleStyle = it }
-            "column-rule-color" -> CssValues.color(t)?.let { b.ruleColor = it }
+            "column-rule-color" -> if (CssParser.isCurrentColor(t)) b.ruleColor = null else inkOf(t)?.let { b.ruleColor = it }
             "column-span" -> when (t) {
                 "all" -> b.columnSpanAll = true
                 "none" -> b.columnSpanAll = false
@@ -1440,12 +1450,11 @@ internal class StyleResolver(
         return names
     }
 
+    /** The colour [v] names with its alpha, black at 0 for `transparent` (CSS Color 4, 6.4; #1231), or null for one it cannot read. */
+    private fun inkOf(v: String): CssColor? = CssValues.alpha(v)?.let { CssColor(CssValues.color(v) ?: CssColor.BLACK.color, it) }
+
     /** A background colour with its alpha, or null for a transparent or unreadable one (#253). */
-    private fun background(v: String): CssBackground? {
-        val color = CssValues.color(v) ?: return null
-        val alpha = CssValues.alpha(v) ?: 1.0
-        return if (alpha > 0.0) CssBackground(color, alpha) else null
-    }
+    private fun background(v: String): CssColor? = inkOf(v)?.takeIf { it.alpha > 0.0 }
 
     private fun parseFamily(v: String): GenericFont {
         // A quoted name is a family name even when it reads like a generic one.
@@ -1512,10 +1521,10 @@ internal class StyleResolver(
      * The `text-emphasis` shorthand: a style, `none` or neither, and a colour or none, in either
      * order (3.4). A part it leaves out takes its initial value: no marks, or the text's colour.
      */
-    private fun parseEmphasis(v: String): Pair<EmphasisStyle?, RgbColor?>? {
+    private fun parseEmphasis(v: String): Pair<EmphasisStyle?, CssColor?>? {
         val style = ArrayList<String>()
         var none = false
-        var color: RgbColor? = null
+        var color: CssColor? = null
         var sawColor = false
         for (w in words(v)) {
             val k = w.lowercase()
@@ -1527,7 +1536,7 @@ internal class StyleResolver(
                 }
                 sawColor -> return null
                 k == "currentcolor" -> sawColor = true
-                else -> { color = CssValues.color(w) ?: return null; sawColor = true }
+                else -> { color = inkOf(w) ?: return null; sawColor = true }
             }
         }
         if (!none && style.isEmpty() && !sawColor) return null
@@ -1619,6 +1628,7 @@ internal class StyleResolver(
         var italic = parent.italic
         var fontFamily = parent.fontFamily
         var color = parent.color
+        var colorAlpha = parent.colorAlpha
         var textAlign = parent.textAlign
         var textIndentPt = parent.textIndentPt
         /** The width percentages of this element by property, of which only `text-indent` inherits (#838). */
@@ -1632,9 +1642,10 @@ internal class StyleResolver(
         var ownUnderline = false
         var ownLineThrough = false
         var ownOverline = false
-        var decorationColor: RgbColor? = null
+        var decorationColor: CssColor? = null
         var display = Display.INLINE
-        var backgroundColor: CssBackground? = null
+        var backgroundColor: CssColor? = null
+        var backgroundCurrent = false // `background-color: currentcolor`
         var marginTop = 0.0; var marginRight = 0.0; var marginBottom = 0.0; var marginLeft = 0.0
         var paddingTop = 0.0; var paddingRight = 0.0; var paddingBottom = 0.0; var paddingLeft = 0.0
         var verticalAlign = CssVAlign.BASELINE
@@ -1642,8 +1653,8 @@ internal class StyleResolver(
         var borderTopW = 2.25; var borderRightW = 2.25; var borderBottomW = 2.25; var borderLeftW = 2.25
         var borderTopStyle = BorderStyle.NONE; var borderRightStyle = BorderStyle.NONE
         var borderBottomStyle = BorderStyle.NONE; var borderLeftStyle = BorderStyle.NONE
-        var borderTopColor: RgbColor? = null; var borderRightColor: RgbColor? = null
-        var borderBottomColor: RgbColor? = null; var borderLeftColor: RgbColor? = null
+        var borderTopColor: CssColor? = null; var borderRightColor: CssColor? = null
+        var borderBottomColor: CssColor? = null; var borderLeftColor: CssColor? = null
         var widthPt: Double? = null; var heightPt: Double? = null; var maxWidthPt: Double? = null
         var borderBox = false // not inherited
         var breakBefore = false; var breakAfter = false; var breakInsideAvoid = false
@@ -1689,7 +1700,7 @@ internal class StyleResolver(
         var columnWidth: Double? = null // not inherited
         var ruleWidth = 2.25 // medium; not inherited
         var ruleStyle = BorderStyle.NONE // not inherited
-        var ruleColor: io.github.yuroyami.kitepdf.core.render.RgbColor? = null // currentColor; not inherited
+        var ruleColor: CssColor? = null // currentColor; not inherited
         var columnSpanAll = false // not inherited
         var quotes = parent.quotes // inherited
         var textAlignLast = parent.textAlignLast // inherited
@@ -1712,15 +1723,15 @@ internal class StyleResolver(
             s.percents?.let { percents.putAll(it) }
             display = s.display; backgroundColor = s.backgroundColor
             ownUnderline = s.underline != null; ownLineThrough = s.lineThrough != null; ownOverline = s.overline != null
-            decorationColor = (s.underline ?: s.lineThrough ?: s.overline)?.color
+            decorationColor = (s.underline ?: s.lineThrough ?: s.overline)?.let { CssColor(it.color, it.alpha) }
             marginTop = s.marginTopPt; marginRight = s.marginRightPt; marginBottom = s.marginBottomPt; marginLeft = s.marginLeftPt
             marginLeftAuto = s.marginLeftAuto; marginRightAuto = s.marginRightAuto
             paddingTop = s.paddingTopPt; paddingRight = s.paddingRightPt; paddingBottom = s.paddingBottomPt; paddingLeft = s.paddingLeftPt
             verticalAlign = s.verticalAlign
-            borderTopW = s.borderTop.width; borderTopStyle = s.borderTop.style; borderTopColor = s.borderTop.color
-            borderRightW = s.borderRight.width; borderRightStyle = s.borderRight.style; borderRightColor = s.borderRight.color
-            borderBottomW = s.borderBottom.width; borderBottomStyle = s.borderBottom.style; borderBottomColor = s.borderBottom.color
-            borderLeftW = s.borderLeft.width; borderLeftStyle = s.borderLeft.style; borderLeftColor = s.borderLeft.color
+            borderTopW = s.borderTop.width; borderTopStyle = s.borderTop.style; borderTopColor = s.borderTop.let { CssColor(it.color, it.alpha) }
+            borderRightW = s.borderRight.width; borderRightStyle = s.borderRight.style; borderRightColor = s.borderRight.let { CssColor(it.color, it.alpha) }
+            borderBottomW = s.borderBottom.width; borderBottomStyle = s.borderBottom.style; borderBottomColor = s.borderBottom.let { CssColor(it.color, it.alpha) }
+            borderLeftW = s.borderLeft.width; borderLeftStyle = s.borderLeft.style; borderLeftColor = s.borderLeft.let { CssColor(it.color, it.alpha) }
             widthPt = s.widthPt; heightPt = s.heightPt; maxWidthPt = s.maxWidthPt
             minWidthPt = s.minWidthPt; minHeightPt = s.minHeightPt; maxHeightPt = s.maxHeightPt
             borderBox = s.borderBox != null
@@ -1740,7 +1751,7 @@ internal class StyleResolver(
             }
             transform = s.transform; transformOrigin = s.transformOrigin; flex = s.flex; grid = s.grid
             columnCount = s.columns.count; columnWidth = s.columns.width; columnSpanAll = s.columns.spanAll
-            s.columns.rule?.let { ruleWidth = it.width; ruleStyle = it.style; ruleColor = it.color }
+            s.columns.rule?.let { ruleWidth = it.width; ruleStyle = it.style; ruleColor = CssColor(it.color, it.alpha) }
         }
 
         fun build(): ComputedStyle {
@@ -1756,7 +1767,10 @@ internal class StyleResolver(
             // CSS Text Decoration 3, 2.1: lines reach in-flow descendants only, never the
             // contents of an inline block or of a floated or positioned box (#265).
             val inherits = display != Display.INLINE_BLOCK && !outOfFlow
-            val own = DecorationLine(decorationColor ?: color, fontSizePt, raised = verticalAlign != CssVAlign.BASELINE)
+            val ink = CssColor(color, colorAlpha)
+            val line = decorationColor ?: ink
+            val own = DecorationLine(line.color, fontSizePt, raised = verticalAlign != CssVAlign.BASELINE, alpha = line.alpha)
+            fun edge(width: Double, own: CssColor?, style: BorderStyle) = (own ?: ink).let { Edge(width, it.color, style, it.alpha) }
             val underline = if (ownUnderline) own.copy(position = underlinePosition) else parent.underline.takeIf { inherits }
             val lineThrough = if (ownLineThrough) own else parent.lineThrough.takeIf { inherits }
             // An overline switches sides with a vertical underline that moves to the right (3.4).
@@ -1768,15 +1782,15 @@ internal class StyleResolver(
                 if (display == Display.INLINE &&
                     (position == CssPosition.ABSOLUTE || position == CssPosition.FIXED)
                 ) Display.BLOCK else display,
-                fontSizePt, bold, italic, fontFamily, color, backgroundColor,
+                fontSizePt, bold, italic, fontFamily, color, if (backgroundCurrent) ink.takeIf { it.alpha > 0.0 } else backgroundColor,
                 textAlign, textIndentPt, lineHeightFactor?.let { it * fontSizePt } ?: lineHeightPt,
                 marginTop, marginRight, marginBottom, marginLeft,
                 paddingTop, paddingRight, paddingBottom, paddingLeft,
                 whiteSpace, listType, verticalAlign, underline,
-                Edge(borderTopW, borderTopColor ?: color, borderTopStyle),
-                Edge(borderRightW, borderRightColor ?: color, borderRightStyle),
-                Edge(borderBottomW, borderBottomColor ?: color, borderBottomStyle),
-                Edge(borderLeftW, borderLeftColor ?: color, borderLeftStyle),
+                edge(borderTopW, borderTopColor, borderTopStyle),
+                edge(borderRightW, borderRightColor, borderRightStyle),
+                edge(borderBottomW, borderBottomColor, borderBottomStyle),
+                edge(borderLeftW, borderLeftColor, borderLeftStyle),
                 widthPt, heightPt, maxWidthPt,
                 breakBefore, breakAfter, breakInsideAvoid,
                 marginLeftAuto, marginRightAuto,
@@ -1799,7 +1813,7 @@ internal class StyleResolver(
                 flex, grid,
                 Columns(
                     count = columnCount, width = columnWidth,
-                    rule = Edge(ruleWidth, ruleColor ?: color, ruleStyle).takeIf { it.visible && ruleWidth > 0.0 },
+                    rule = edge(ruleWidth, ruleColor, ruleStyle).takeIf { it.visible && ruleWidth > 0.0 },
                     spanAll = columnSpanAll,
                 ),
                 quotes = quotes,
@@ -1825,6 +1839,7 @@ internal class StyleResolver(
                 customProperties = custom,
                 flow = principalMode,
                 borderBox = if (borderBox) BorderBoxSizes(widthPt, minWidthPt, maxWidthPt, heightPt, minHeightPt, maxHeightPt) else null,
+                colorAlpha = colorAlpha,
             ).withContentSizes()
         }
     }
