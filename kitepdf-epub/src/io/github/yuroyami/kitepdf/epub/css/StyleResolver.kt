@@ -410,10 +410,11 @@ internal class StyleResolver(
         val styles = HashMap<KiteXmlNode.Element, String>()
         // Each element, and whether an SVG holds it.
         val pending = arrayListOf(document to false)
-        while (svgRules.isNotEmpty() && pending.isNotEmpty()) {
+        val passedOn = HashMap<KiteXmlNode.Element, Map<String, String>>()
+        while (pending.isNotEmpty()) {
             val (el, inside) = pending.removeAt(pending.lastIndex)
             val inSvg = inside || el.tag == "svg"
-            if (inSvg) svgDeclarations(el, root = !inside)?.let { styles[el] = it }
+            if (inSvg) svgDeclarations(el, root = !inside, if (inside) emptyMap() else inheritedBySvg(el.parent, passedOn))?.let { styles[el] = it }
             for (child in el.children) if (child is KiteXmlNode.Element) pending.add(child to inSvg)
         }
         return SvgSiblings(document, if (styles.isEmpty()) null else styles::get).also { siblings = document to it }
@@ -422,25 +423,67 @@ internal class StyleResolver(
     /** The last document [svgSiblings] indexed. */
     private var siblings: Pair<KiteXmlNode.Element, SvgSiblings>? = null
 
-    private fun svgDeclarations(el: KiteXmlNode.Element, root: Boolean): String? {
+    /**
+     * What an SVG in [el], an element of the document, inherits of `color` and of the properties that
+     * only SVG reads, such as `fill` (SVG 2, 13.2; CSS Cascade 4, 7.2; #1385). [known] keeps the answer of each element.
+     */
+    private fun inheritedBySvg(el: KiteXmlNode.Element?, known: HashMap<KiteXmlNode.Element, Map<String, String>>): Map<String, String> {
+        val chain = generateSequence(el) { it.parent }.takeWhile { it !in known }.toList()
+        var out = chain.lastOrNull()?.parent.let { if (chain.isEmpty()) el else it }?.let(known::get).orEmpty()
+        for (e in chain.asReversed()) {
+            val own = svgWinners(e, root = false, inline = true).filterKeys { it in INHERITED_BY_SVG }
+            if (own.isNotEmpty()) {
+                val next = HashMap(out)
+                for ((name, d) in own) when (d.value.trim().lowercase()) {
+                    "inherit", "unset" -> Unit
+                    // As the colour itself it means the one of the parent (CSS Color 4, 6.2).
+                    "currentcolor" -> if (name != "color") next[name] = d.value
+                    "initial" -> next.remove(name)
+                    else -> next[name] = d.value
+                }
+                out = next
+            }
+            known[e] = out
+        }
+        return out
+    }
+
+    /**
+     * What the style sheets declare for [el] of an SVG. An outermost `svg`, the [root], also takes what it
+     * is [inherited], where neither a rule nor an attribute of its own gives the property.
+     */
+    private fun svgDeclarations(el: KiteXmlNode.Element, root: Boolean, inherited: Map<String, String>): String? {
+        val winner = svgWinners(el, root, inline = false)
+        val taken = inherited.filterKeys { it !in winner && it !in el.attrs && !(it in MARKER_LONGHANDS && "marker" in el.attrs) }
+        if (winner.isEmpty() && taken.isEmpty()) return null
+        return (taken.map { (name, value) -> "$name: $value" } +
+            winner.entries.map { (name, d) -> "$name: ${d.value}" + if (d.important) " !important" else "" }).joinToString("; ")
+    }
+
+    /** The declaration of each SVG property that wins for [el], among the author's rules and, for [inline], its `style`. */
+    private fun svgWinners(el: KiteXmlNode.Element, root: Boolean, inline: Boolean): Map<String, Declaration> {
         val bestWeight = HashMap<String, Long>()
         val winner = HashMap<String, Declaration>()
+        fun offer(d: Declaration, w: Long) {
+            if (d.property !in SVG_PROPERTIES || (root && d.property in BOX_PROPERTIES)) return
+            // The shorthand competes as each of its longhands, or the order of the two would be lost here.
+            for (name in if (d.property == "marker") MARKER_LONGHANDS else listOf(d.property)) {
+                val prev = bestWeight[name]
+                if (prev == null || w >= prev) { bestWeight[name] = w; winner[name] = d }
+            }
+        }
         for ((order, rule) in svgRules) {
             var spec = -1
             for (sel in rule.selectors) if (sel.pseudoElement == null && sel.matches(el, matchContext)) spec = maxOf(spec, sel.specificity)
             if (spec < 0) continue
-            for (d in rule.declarations) {
-                if (d.property !in SVG_PROPERTIES || (root && d.property in BOX_PROPERTIES)) continue
-                val w = weight(rule.origin, d.important, spec, order)
-                // The shorthand competes as each of its longhands, or the order of the two would be lost here.
-                for (name in if (d.property == "marker") MARKER_LONGHANDS else listOf(d.property)) {
-                    val prev = bestWeight[name]
-                    if (prev == null || w >= prev) { bestWeight[name] = w; winner[name] = d }
-                }
+            for (d in rule.declarations) offer(d, weight(rule.origin, d.important, spec, order))
+        }
+        if (inline && useAuthorCss) el.attrs["style"]?.let { style ->
+            for (d in CssParser.parse("*{$style}", Origin.INLINE).firstOrNull()?.declarations.orEmpty()) {
+                offer(d, weight(Origin.INLINE, d.important, INLINE_SPEC, rules.size + 1))
             }
         }
-        if (winner.isEmpty()) return null
-        return winner.entries.joinToString("; ") { (name, d) -> "$name: ${d.value}" + if (d.important) " !important" else "" }
+        return winner
     }
 
     /**
@@ -1895,6 +1938,17 @@ internal class StyleResolver(
             "color-interpolation-filters", "mix-blend-mode", "isolation", "image-rendering",
             "marker", "marker-start", "marker-mid", "marker-end", "clip-rule", "overflow",
             "vector-effect", "paint-order",
+        )
+
+        /**
+         * The inherited ones among them that an `svg` takes from the HTML around it: `color`, which gives
+         * `currentColor`, and those that no element of HTML reads. The font and the visibility of the text
+         * around it are not handed on.
+         */
+        val INHERITED_BY_SVG = setOf(
+            "color", "fill", "stroke", "stroke-width", "fill-opacity", "stroke-opacity", "fill-rule", "clip-rule", "text-anchor",
+            "stroke-dasharray", "stroke-dashoffset", "stroke-linecap", "stroke-linejoin", "stroke-miterlimit",
+            "color-interpolation-filters", "image-rendering", "marker-start", "marker-mid", "marker-end", "paint-order",
         )
 
         /** What `marker` sets (SVG 2, 13.7.1). */
