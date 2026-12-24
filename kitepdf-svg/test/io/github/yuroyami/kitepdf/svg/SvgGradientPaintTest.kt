@@ -47,4 +47,27 @@ class SvgGradientPaintTest {
         reflect.assertPixel(0x0000FF, 55, 50, "reflect")
         reflect.assertPixel(0xFF0000, 95, 50, "reflect")
     }
+
+    /** #1349: in user space a percentage is a share of the viewport, and so are the defaults (SVG 2, 14.2.2 and 8.9). */
+    @Test
+    fun user_space_coordinates_read_percentages_units_and_defaults_against_the_viewport() {
+        for (viewBox in listOf("", "viewBox='0 0 100 100'", "viewBox='0 0 40 40'")) {
+            val shape = "<rect width='100%' height='100%' fill='url(#g)'/>"
+            for (coords in listOf("x1='0%' x2='100%'", "")) {
+                val r = drawSvg("<linearGradient id='g' gradientUnits='userSpaceOnUse' $coords>$redBlue</linearGradient>$shape", viewBox)
+                r.assertPixel(0xF1000E, 5, 50, "$viewBox $coords")
+                r.assertPixel(0x7E0081, 50, 50, "$viewBox $coords")
+                r.assertPixel(0x0B00F4, 95, 50, "$viewBox $coords")
+            }
+            for (coords in listOf("cx='50%' cy='50%' r='50%'", "")) {
+                val r = drawSvg("<radialGradient id='g' gradientUnits='userSpaceOnUse' $coords>$redBlue</radialGradient>$shape", viewBox)
+                r.assertPixel(0xFC0002, 50, 50, "$viewBox radial $coords")
+                r.assertPixel(0x7F007F, 75, 50, "$viewBox radial $coords")
+            }
+        }
+        // 10mm is 37.8 user units, as on a rect.
+        val mm = drawSvg("<linearGradient id='g' gradientUnits='userSpaceOnUse' x2='10mm'>$redBlue</linearGradient>$full")
+        mm.assertPixel(0x7F007F, 19, 50, "mm")
+        mm.assertPixel(0x0000FF, 40, 50, "mm")
+    }
 }

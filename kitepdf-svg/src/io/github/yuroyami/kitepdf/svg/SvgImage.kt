@@ -1090,7 +1090,7 @@ public class SvgImage private constructor(
     ) {
         if (!paint.visible || path.segments.isEmpty()) return
         if (!forceStroke) {
-            val gradient = paint.fillRef?.let { gradientFor(it, path) }
+            val gradient = paint.fillRef?.let { gradientFor(it, path, paint) }
             val pattern = if (gradient == null) paint.fillRef?.let { patternFor(it, path, paint) } else null
             if (gradient != null) {
                 paintGradient(gradient.first, gradient.second, path, ctm, paint.opacity * paint.fillOpacity * paint.fillAlpha, canvas)
@@ -1107,7 +1107,7 @@ public class SvgImage private constructor(
         if (paint.strokeW <= 0.0) return
         // A gradient stroke fills the outline of the stroke. Its bounding box units are those
         // of the shape's own geometry (SVG 1.1, 7.11), so the gradient maps as for the fill.
-        val strokeGradient = paint.strokeRef?.let { gradientFor(it, path) }
+        val strokeGradient = paint.strokeRef?.let { gradientFor(it, path, paint) }
         // A pattern stroke fills the outline of the stroke too, with the shape's bounding box.
         val strokePattern = if (strokeGradient == null) paint.strokeRef?.let { patternFor(it, path, paint) } else null
         if (strokeGradient != null || strokePattern != null) {
@@ -1124,7 +1124,7 @@ public class SvgImage private constructor(
             }
             return
         }
-        val sc = paint.strokeRef?.let { strokeColorOf(it) } ?: paint.stroke ?: if (forceStroke) RgbColor.BLACK else null
+        val sc = paint.strokeRef?.let { strokeColorOf(it, paint) } ?: paint.stroke ?: if (forceStroke) RgbColor.BLACK else null
         sc?.let {
             canvas.strokePath(
                 path, ctm, it, paint.strokeW, paint.opacity * paint.strokeOpacity * paint.strokeAlpha, KiteBlendMode.Normal,
@@ -1820,19 +1820,23 @@ public class SvgImage private constructor(
      * shape: the gradient's middle. A shape with no area has no bounding box for the
      * gradient, and dropping the stroke made a shape whose only paint it was vanish (#90).
      */
-    private fun strokeColorOf(id: String): RgbColor? {
+    private fun strokeColorOf(id: String, paint: Paint): RgbColor? {
         val def = byId[id] ?: return null
-        return SvgGradient.parse(def, byId, styles::value)?.shading?.sampleStops(3)?.colors?.get(1)
+        return parseGradient(def, paint)?.shading?.sampleStops(3)?.colors?.get(1)
     }
+
+    /** The gradient at [def], its user space coordinates read against the viewport of the shape that uses it. */
+    private fun parseGradient(def: KiteXmlNode.Element, paint: Paint): SvgGradient.Parsed? =
+        SvgGradient.parse(def, byId, styles::value) { raw, name -> lengthIn(raw, paint.fontSize, percentageBase(name, paint)) }
 
     /**
      * The shading a `url(#id)` fill resolves to, plus the matrix from the
      * gradient's space to the shape's user space. `objectBoundingBox` units
      * (the default) map the gradient's 0..1 box onto the shape's own bounds.
      */
-    private fun gradientFor(id: String, path: KitePath): Pair<SvgGradient.Parsed, KiteMatrix>? {
+    private fun gradientFor(id: String, path: KitePath, paint: Paint): Pair<SvgGradient.Parsed, KiteMatrix>? {
         val def = byId[id] ?: return null
-        val g = SvgGradient.parse(def, byId, styles::value) ?: return null
+        val g = parseGradient(def, paint) ?: return null
         var m = KiteMatrix.IDENTITY
         if (g.objectBoundingBox) {
             val b = boundsOf(path) ?: return null
@@ -2068,8 +2072,8 @@ public class SvgImage private constructor(
 
     /** SVG 2, section 8.9: x/width, y/height, and normalized-diagonal bases. */
     private fun percentageBase(name: String, paint: Paint): Double = when (name) {
-        "x", "x1", "x2", "cx", "rx", "width" -> paint.viewportWidth
-        "y", "y1", "y2", "cy", "ry", "height" -> paint.viewportHeight
+        "x", "x1", "x2", "cx", "fx", "rx", "width" -> paint.viewportWidth
+        "y", "y1", "y2", "cy", "fy", "ry", "height" -> paint.viewportHeight
         else -> sqrt((paint.viewportWidth * paint.viewportWidth + paint.viewportHeight * paint.viewportHeight) / 2.0)
     }
 
@@ -2255,11 +2259,7 @@ public class SvgImage private constructor(
          */
         private fun lengthList(raw: String?, fontSize: Double, reference: Double): List<Double>? {
             val parts = raw?.trim()?.split(LIST_SEPARATOR)?.filter { it.isNotEmpty() }?.takeIf { it.isNotEmpty() } ?: return null
-            return parts.map { part ->
-                if (part.endsWith('%')) {
-                    part.dropLast(1).toDoubleOrNull()?.takeIf { it.isFinite() }?.let { it * reference / 100.0 } ?: return null
-                } else lengthOrNull(part, fontSize) ?: return null
-            }
+            return parts.map { part -> lengthIn(part, fontSize, reference) ?: return null }
         }
 
         private val LIST_SEPARATOR = Regex("[ \\t\\n\\u000B\\u000C\\r,]+")
@@ -2267,17 +2267,18 @@ public class SvgImage private constructor(
         /** An `<image>` width or height in user units, or null for `auto` and for a value it cannot read. */
         private fun imageSizeOrNull(raw: String, fontSize: Double, reference: Double): Double? {
             val s = raw.trim()
-            if (s == "auto") return null
+            return if (s == "auto") null else lengthIn(s, fontSize, reference)
+        }
+
+        private fun parseLen(raw: String, fontSize: Double = 16.0, reference: Double = 0.0): Double =
+            lengthIn(raw, fontSize, reference) ?: 0.0
+
+        /** A length or a percentage of [reference] in user units, or null for a value it cannot read. */
+        private fun lengthIn(raw: String, fontSize: Double, reference: Double): Double? {
+            val s = raw.trim()
             return if (s.endsWith('%')) {
                 s.dropLast(1).toDoubleOrNull()?.takeIf { it.isFinite() }?.let { it * reference / 100.0 }
             } else lengthOrNull(s, fontSize)
-        }
-
-        private fun parseLen(raw: String, fontSize: Double = 16.0, reference: Double = 0.0): Double {
-            val s = raw.trim()
-            return if (s.endsWith('%')) {
-                s.dropLast(1).toDoubleOrNull()?.takeIf { it.isFinite() }?.let { it * reference / 100.0 } ?: 0.0
-            } else lengthOrNull(s, fontSize) ?: 0.0
         }
 
         /**
