@@ -831,12 +831,24 @@ internal class BoxLayout(
             if (a.box.style.cssFloat != CssFloat.NONE) continue
             // The static position of an absolute box: in the text for an inline one, below the text before it for a block (CSS 2.1, 10.3.7).
             if (a.box.style.fromLine) {
-                queueAbs(a.box, box, if (rtl) contentLeft else x, if (rtl) x else contentLeft + contentW, line.yTop, rtl)
+                val at = if (a.box.spaceBefore && a.at > line.sourceStart) afterSpace(line, a.at, x, rtl) else x
+                queueAbs(a.box, box, if (rtl) contentLeft else at, if (rtl) at else contentLeft + contentW, line.yTop, rtl)
             } else {
                 val y = if (a.at > line.sourceStart) line.yTop + line.height else line.yTop
                 queueAbs(a.box, box, contentLeft, contentLeft + contentW, y, rtl)
             }
         }
+    }
+
+    /** Where the white space of [line] that starts at [x], before the place [at] in its text, ends. */
+    private fun afterSpace(line: PositionedLine, at: Int, x: Double, rtl: Boolean): Double {
+        val texts = line.runs.filter { !it.isAnnotation && it.sources != null }
+        val next = texts.filter { run -> run.sources!!.any { it >= at } && if (rtl) run.x + run.paintWidth <= x else run.x >= x }
+            .let { after -> if (rtl) after.maxOfOrNull { it.x + it.paintWidth } else after.minOfOrNull { it.x } }
+        if (next != null) return next
+        val last = texts.lastOrNull() ?: return x
+        val space = FontMetrics.advancePt(' '.code, last.fontSize, last.fontSpec.bold, last.fontSpec.italic, genericOf(last.fontSpec))
+        return if (rtl) x - space else x + space
     }
 
     /** Where each inline-block that holds blocks stands in the text of [runs], in code points. */

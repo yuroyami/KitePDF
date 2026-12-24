@@ -11,6 +11,16 @@ import kotlin.time.TimeSource
 class FloatRoomTest {
 
     @Test
+    fun an_absolute_box_after_a_space_stands_after_the_space() {
+        val root = layoutOf("""<p style="margin:0">text <span id="a" style="position:absolute">x</span>more</p>""")
+        assertEquals(root.textLines().first { "more" in it.text }.runs.maxOf { it.x }, root.byId("a").x, 0.05)
+        val end = layoutOf("""<p style="margin:0">text <span id="a" style="position:absolute">x</span></p>""")
+        assertTrue(end.byId("a").x > end.lineOf("text").right + 2.0)
+        val rtl = layoutOf("""<p dir="rtl" style="margin:0">אחת <span id="a" style="position:absolute">x</span>שתים</p>""")
+        assertEquals(rtl.textLines().first { "שתים" in it.text || "םיתש" in it.text }.runs.minByOrNull { it.x }!!.let { it.x + it.paintWidth }, rtl.byId("a").let { it.x + it.borderBoxWidth }, 0.05)
+    }
+
+    @Test
     fun lines_above_a_tall_line_keep_their_floats() {
         // The heights of the lines above a float decide where it goes.
         val tall = picture("style=\"width:40pt;height:40pt\"")
