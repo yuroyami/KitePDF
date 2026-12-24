@@ -14,10 +14,41 @@ import io.github.yuroyami.kitepdf.core.zip.ZipReader
  */
 internal object Fb2Book {
 
-    /** Whether [bytes] are an FB2 file: XML whose root is `FictionBook`. */
+    /** Whether [bytes] are an FB2 file: XML whose root is `FictionBook`, with a prefix or without. */
     fun isFb2(bytes: ByteArray): Boolean {
-        val head = bytes.copyOf(minOf(bytes.size, 2048)).decodeToString()
-        return head.contains("<FictionBook")
+        // A comment before the root, a licence say, may be longer than any fixed prefix (#1187).
+        var size = 4096
+        while (true) {
+            val whole = size >= bytes.size
+            val root = rootName(TextEncoding.decode(if (whole) bytes else bytes.copyOf(size)))
+            if (root != null || whole) return root != null && local(root) == "fictionbook"
+            size = if (size > bytes.size / 8) bytes.size else size * 8
+        }
+    }
+
+    /**
+     * The name of the first element of [text], past white space, a declaration, instructions, comments
+     * and a document type. Empty for text that is not XML, and null when [text] ends before the name does.
+     */
+    private fun rootName(text: String): String? {
+        var i = 0
+        while (true) {
+            while (i < text.length && (text[i].isWhitespace() || text[i] == '\uFEFF')) i++
+            if (i >= text.length) return null
+            if (text[i] != '<') return ""
+            val close = when {
+                text.startsWith("<!--", i) -> "-->"
+                text.startsWith("<?", i) -> "?>"
+                text.startsWith("<!", i) -> ">"
+                else -> {
+                    val end = (i + 1 until text.length).firstOrNull { text[it].isWhitespace() || text[it] == '>' || text[it] == '/' } ?: return null
+                    return text.substring(i + 1, end)
+                }
+            }
+            val end = text.indexOf(close, i + 2)
+            if (end < 0) return null
+            i = end + close.length
+        }
     }
 
     /** The FB2 file inside a ZIP, as `.fb2.zip` books ship, or null. */
