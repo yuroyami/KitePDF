@@ -116,4 +116,25 @@ class CustomPropertyTest {
         assertEquals(red, p(":root{--c:#f00} p{color:var(--c) !important} #x{color:#00f}").color)
         assertFalse(p(":root{--w:bold} p{font-weight:var(--x, 400)}").bold)
     }
+
+    @Test
+    fun a_document_of_many_elements_shares_one_budget() {
+        val css = buildString {
+            append(":root{--c:#f00} p{--a0:${"x".repeat(64)};")
+            for (i in 1..9) append("--a$i:var(--a${i - 1})var(--a${i - 1});")
+            for (i in 0..99) append("--b$i:var(--a9);")
+            append("color:#f00}")
+        }
+        val body = (0 until 400).joinToString("", "<html><body>", "</body></html>") { "<p id='p$it'>x</p>" }
+        val styles = StyleFixtures.byId(body, css)
+        val held = styles.values.sumOf { s -> s.customProperties.values.filter { it.length > 64 }.sumOf { it.length } }
+        assertTrue(held <= CustomProperties.MAX_DOCUMENT, "$held characters")
+        assertEquals(red, styles.getValue("p399").color, "a value without a reference still applies")
+    }
+
+    @Test
+    fun the_budget_leaves_an_ordinary_chapter_alone() {
+        val body = (0 until 5000).joinToString("", "<html><body>", "</body></html>") { "<p id='p$it' style='--own:var(--c)'>x</p>" }
+        assertEquals(red, StyleFixtures.byId(body, ":root{--c:#f00} p{color:var(--own)}").getValue("p4999").color)
+    }
 }

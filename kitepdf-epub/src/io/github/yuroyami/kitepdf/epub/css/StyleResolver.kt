@@ -53,6 +53,9 @@ internal class StyleResolver(
     /** False for a document that lays out horizontally whatever its `writing-mode` says: a frame's or a pre-paginated chapter's. */
     private val vertical: Boolean = true,
 ) {
+    /** The text that the `var()` references of this document may still stand for. */
+    private val substitution = CustomProperties.Budget()
+
     private val rules: List<StyleRule> =
         (UaStylesheet.rules + (if (useAuthorCss) authorRules else emptyList()) + readerRules).filter { rule ->
             // A page is a screen of the content area's size (CSS Conditional Rules 3, 6; #841).
@@ -188,7 +191,7 @@ internal class StyleResolver(
         // Names lose their prefix, so xml:lang reads as lang; an empty value means unknown (HTML, 3.2.6.2).
         val lang = el.attrs["lang"]?.trim()
         val declared = inCascadeOrder(offered)
-        val custom = CustomProperties.of(parent.customProperties, declared)
+        val custom = CustomProperties.of(parent.customProperties, declared, substitution)
         val cascaded = withoutReferences(declared, custom)
         countersOf(el, ancestors, cascaded, scopeRoot = ancestors.firstOrNull())
         // The HTML `dir` attribute wins over the CSS `direction` property. `dir="auto"`, and a `bdi`
@@ -371,7 +374,7 @@ internal class StyleResolver(
             for (d in rule.declarations) offered.add(Offered(d.property, d.value, weight(rule.origin, d.important, spec, order)))
         }
         val declared = inCascadeOrder(offered)
-        val custom = CustomProperties.of(elementStyle.customProperties, declared)
+        val custom = CustomProperties.of(elementStyle.customProperties, declared, substitution)
         val ordered = withoutReferences(declared, custom)
         // The last `content` in cascade order wins even when it is one this resolver cannot draw,
         // such as a counter, which then makes the rule inert.
@@ -709,7 +712,7 @@ internal class StyleResolver(
         return declared.flatMap { (p, v) ->
             when {
                 CustomProperties.isCustom(p) -> emptyList()
-                CustomProperties.hasReference(v) -> CssParser.substituted(p, CustomProperties.substitute(v, custom))
+                CustomProperties.hasReference(v) -> CssParser.substituted(p, CustomProperties.substitute(v, custom, substitution))
                 else -> listOf(p to v)
             }
         }
