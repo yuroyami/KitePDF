@@ -424,12 +424,15 @@ internal class StyleResolver(
             for (d in rule.declarations) {
                 if (d.property !in SVG_PROPERTIES || (root && d.property in BOX_PROPERTIES)) continue
                 val w = weight(rule.origin, d.important, spec, order)
-                val prev = bestWeight[d.property]
-                if (prev == null || w >= prev) { bestWeight[d.property] = w; winner[d.property] = d }
+                // The shorthand competes as each of its longhands, or the order of the two would be lost here.
+                for (name in if (d.property == "marker") MARKER_LONGHANDS else listOf(d.property)) {
+                    val prev = bestWeight[name]
+                    if (prev == null || w >= prev) { bestWeight[name] = w; winner[name] = d }
+                }
             }
         }
         if (winner.isEmpty()) return null
-        return winner.values.joinToString("; ") { "${it.property}: ${it.value}" + if (it.important) " !important" else "" }
+        return winner.entries.joinToString("; ") { (name, d) -> "$name: ${d.value}" + if (d.important) " !important" else "" }
     }
 
     /**
@@ -1884,6 +1887,9 @@ internal class StyleResolver(
             "color-interpolation-filters", "mix-blend-mode", "isolation", "image-rendering",
             "marker", "marker-start", "marker-mid", "marker-end", "clip-rule", "overflow",
         )
+
+        /** What `marker` sets (SVG 2, 13.7.1). */
+        val MARKER_LONGHANDS = listOf("marker-start", "marker-mid", "marker-end")
 
         /** What the layout applies to the outermost `svg` as a box, so the SVG must not apply it again. */
         val BOX_PROPERTIES = setOf("display", "visibility", "opacity", "transform", "clip-path", "mask", "filter", "mix-blend-mode", "isolation", "overflow")

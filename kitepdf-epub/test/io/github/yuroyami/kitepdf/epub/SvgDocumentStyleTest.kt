@@ -55,6 +55,19 @@ class SvgDocumentStyleTest {
         assertEquals(listOf(green), fills(important), "an important rule of the document beats a normal one of the svg")
     }
 
+    /** `marker` sets its three longhands, so it takes its place in the cascade as each of them (CSS Cascade 4, 3.1). */
+    @Test
+    fun the_marker_shorthand_and_its_longhands_keep_their_order() {
+        val inner = "<marker id='m' markerUnits='userSpaceOnUse' markerWidth='4' markerHeight='4'><rect width='4' height='4' fill='#00ff00'/></marker>" +
+            "<path class='a' d='M2 2H12' fill='none' stroke='none'/>"
+        fun marks(css: String) = fills("<style>$css</style><p>${svg(inner)}</p>").count { it == green }
+        assertEquals(1, marks("path { marker: none } .a { marker-end: url(#m) }"), "a longhand after the shorthand")
+        assertEquals(1, marks("path { marker: url(#m) } .a { marker-start: none }"), "only the end is left")
+        assertEquals(0, marks(".a { marker-end: url(#m) } path.a { marker: none }"), "a shorthand after the longhand")
+        assertEquals(2, marks("path { marker: url(#m) !important } .a { marker-start: none }"), "an important shorthand")
+        assertEquals(1, marks(".a { marker: none; marker-end: url(#m) }"), "one rule")
+    }
+
     @Test
     fun an_svg_embedded_by_reference_keeps_its_own_style() {
         val file = svg("<rect class='a' width='20' height='20' fill='#00ff00'/>").encodeToByteArray()
