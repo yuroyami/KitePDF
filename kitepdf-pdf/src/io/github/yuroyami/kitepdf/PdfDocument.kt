@@ -1534,7 +1534,7 @@ public class PdfDocument private constructor(
             return withPassword(password, allowInvalidPassword) { pw, allow -> open(file, pw, allow) }
         }
 
-        /** Tries [password] as UTF-8, then as Latin-1, as the String overload of [open] says. */
+        /** Tries [password] as UTF-8, then in PDFDocEncoding, as the String overload of [open] says. */
         private inline fun withPassword(
             password: String,
             allowInvalidPassword: Boolean,
@@ -1542,26 +1542,36 @@ public class PdfDocument private constructor(
         ): PdfDocument {
             val utf8 = password.encodeToByteArray()
             if (password.all { it.code <= 0x7F }) return open(utf8, allowInvalidPassword)
-            val latin1 = ByteArray(password.length) { i ->
-                val c = password[i].code
-                (if (c <= 0xFF) c else '?'.code).toByte()
-            }
+            val legacy = pdfDocBytes(password) ?: return open(utf8, allowInvalidPassword)
             val first = try {
                 open(utf8, allowInvalidPassword)
             } catch (e: KiteWrongPasswordException) {
                 return try {
-                    open(latin1, allowInvalidPassword)
+                    open(legacy, allowInvalidPassword)
                 } catch (_: KiteWrongPasswordException) {
                     throw e
                 }
             }
             if (first.isEncrypted && !first.isAuthenticated) {
-                // allowInvalidPassword=true path: the UTF-8 attempt opened
-                // read-only without authenticating; give Latin-1 one shot.
-                val second = open(latin1, true)
+                // The first try opened without the key, as the caller or the file allows.
+                val second = open(legacy, allowInvalidPassword)
                 if (second.isAuthenticated) return second
             }
             return first
+        }
+
+        /**
+         * [text] in PDFDocEncoding (Annex D.3), or null when it holds a character the encoding lacks. It
+         * agrees with Latin-1 from U+00A1 up, except U+00AD, but has the euro sign, the bullet, the
+         * dashes and the curly quotes at places of its own (#1161).
+         */
+        private fun pdfDocBytes(text: String): ByteArray? {
+            val table = io.github.yuroyami.kitepdf.core.font.Encodings.pdfDocToUnicode
+            return ByteArray(text.length) { i ->
+                val code = table.indexOf(text[i].code)
+                if (code < 0) return null
+                code.toByte()
+            }
         }
 
         /** [open], but null instead of an exception on a malformed or unauthenticated file. */
