@@ -56,7 +56,8 @@ public class CbzDocument private constructor(
     public val comicMetadata: CbzMetadata? by lazy {
         // ComicInfo belongs at the ZIP root. A nested file may describe an
         // unrelated bundled archive and must not replace the book metadata.
-        val name = archive.names.firstOrNull { it.equals("ComicInfo.xml", ignoreCase = true) }
+        // A tar made with `tar -c .` starts each name with ./, and its root is still the root.
+        val name = archive.names.firstOrNull { it.removePrefix("./").equals("ComicInfo.xml", ignoreCase = true) }
         name?.let { runCatching { archive.read(it)?.let { bytes -> parseComicInfo(bytes, pageCount) } }.getOrNull() }
     }
 
