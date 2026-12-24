@@ -1932,15 +1932,7 @@ public class PageRenderer(
         if (inks.replacesAll) return false
         // A knockout group paints each object over its own backdrop already (#308).
         if (canvas is KnockoutCanvas) return false
-        val box = path.rectangleBounds() ?: return false
-        val det = kotlin.math.abs(s.ctm.a * s.ctm.d - s.ctm.b * s.ctm.c)
-        if (!(det > 0.0) || !det.isFinite()) return false
-        // The stroke reaches past the path by half its width, more at a miter join or a square cap,
-        // and antialiasing by a pixel more.
-        val pixel = 1.0 / kotlin.math.sqrt(det)
-        val reach = if (fill) 0.0 else maxOf(s.lineWidth, pixel) / 2 * maxOf(if (s.lineJoin == 0) s.miterLimit else 1.0, 1.5)
-        val grow = reach + 2 * pixel
-        val region = io.github.yuroyami.kitepdf.core.KiteRectangle(box.left - grow, box.bottom - grow, box.right + grow, box.top + grow)
+        val region = inkBounds(path, s, stroked = !fill) ?: return false
         return Overprint.paint(canvas, region, s.ctm, inks, s.blendMode, paint)
     }
 
@@ -1967,9 +1959,9 @@ public class PageRenderer(
         }
     }
 
-    /** Paints [shading] clipped to its own /BBox, which lives in shading space (ISO 32000-1, 8.7.4.3, #154). */
+    /** Paints [shading] over [under], both clipped to the shading's /BBox, which lives in shading space (ISO 32000-1, Table 78, #154, #1083). */
     private fun fillShadingInBBox(
-        shading: KiteShading, ctm: KiteMatrix, clipPath: KitePath?, alpha: Double, blendMode: KiteBlendMode,
+        shading: KiteShading, ctm: KiteMatrix, clipPath: KitePath?, alpha: Double, blendMode: KiteBlendMode, under: () -> Unit = {},
     ) {
         val box = shading.bbox?.takeIf { it.right > it.left && it.top > it.bottom }
         if (box != null) {
@@ -1977,6 +1969,7 @@ public class PageRenderer(
             canvas.pushClip(rect, ctm, evenOdd = false)
         }
         try {
+            under()
             canvas.fillShading(shading, ctm, clipPath, alpha = alpha, blendMode = blendMode)
         } finally {
             if (box != null) canvas.popClip()
@@ -1987,24 +1980,51 @@ public class PageRenderer(
      * A shading pattern fill. The pattern's own graphics state is in effect
      * (ISO 32000-1, Table 76, #158), its /Background covers the region first
      * (Table 78 limits that to pattern fills, never `sh`, #155), and the
-     * shading then paints clipped to its box. The matrix of [pat] maps to the
-     * device, as [handleScnFill] left it.
+     * shading then paints, both clipped to its box. The two are one colour for each point,
+     * so an alpha or a blend mode applies to their result, not to each (#1074). The matrix
+     * of [pat] maps to the device, as [handleScnFill] left it.
      */
     private fun paintShadingPattern(pat: KitePattern.Shading, region: KitePath, s: GraphicsState, evenOdd: Boolean, stroke: Boolean) {
         val ps = pat.extGState?.let { s.applyExtGState(it) } ?: s
         val alpha = if (stroke) ps.strokeAlpha else ps.fillAlpha
-        pat.shading.background?.let { bg ->
-            canvas.fillPath(region, s.ctm, bg, evenOdd, alpha = alpha, blendMode = ps.blendMode)
-        }
+        val background = pat.shading.background
+        val bounds = if (background == null) null else inkBounds(region, s, stroked = false)
+        val grouped = bounds != null && (alpha < 1.0 || ps.blendMode != KiteBlendMode.Normal)
         // The region is the path under the CTM at the paint operator (8.5.3.1). Only the
         // shading follows the pattern matrix, so the two cannot share one matrix (#93).
         canvas.pushClip(region, s.ctm, evenOdd)
         try {
-            val shading = pat.shading.withIntent(ps.renderingIntent, ps.blackPointCompensation)
-            fillShadingInBBox(shading, pat.matrix, null, alpha, ps.blendMode)
+            if (grouped) canvas.beginTransparencyGroup(bounds!!, s.ctm, isolated = true, knockout = false, alpha = alpha, blendMode = ps.blendMode)
+            try {
+                val shading = pat.shading.withIntent(ps.renderingIntent, ps.blackPointCompensation)
+                val ownAlpha = if (grouped) 1.0 else alpha
+                val ownMode = if (grouped) KiteBlendMode.Normal else ps.blendMode
+                fillShadingInBBox(shading, pat.matrix, null, ownAlpha, ownMode) {
+                    // The clip cuts the background to the region.
+                    if (background != null && bounds != null) {
+                        val box = KitePath.Builder().apply { rectangle(bounds.left, bounds.bottom, bounds.right - bounds.left, bounds.top - bounds.bottom) }.build()
+                        canvas.fillPath(box, s.ctm, background, evenOdd = false, alpha = ownAlpha, blendMode = ownMode)
+                    }
+                }
+            } finally {
+                if (grouped) canvas.endTransparencyGroup()
+            }
         } finally {
             canvas.popClip()
         }
+    }
+
+    /** The box in user space that the fill or the stroke of [path] in [s] can mark, or null when it marks nothing. */
+    private fun inkBounds(path: KitePath, s: GraphicsState, stroked: Boolean): io.github.yuroyami.kitepdf.core.KiteRectangle? {
+        val box = path.rectangleBounds() ?: return null
+        val det = kotlin.math.abs(s.ctm.a * s.ctm.d - s.ctm.b * s.ctm.c)
+        if (!(det > 0.0) || !det.isFinite()) return null
+        // The stroke reaches past the path by half its width, more at a miter join or a square cap,
+        // and antialiasing by a pixel more.
+        val pixel = 1.0 / kotlin.math.sqrt(det)
+        val reach = if (!stroked) 0.0 else maxOf(s.lineWidth, pixel) / 2 * maxOf(if (s.lineJoin == 0) s.miterLimit else 1.0, 1.5)
+        val grow = reach + 2 * pixel
+        return io.github.yuroyami.kitepdf.core.KiteRectangle(box.left - grow, box.bottom - grow, box.right + grow, box.top + grow)
     }
 
     /**
