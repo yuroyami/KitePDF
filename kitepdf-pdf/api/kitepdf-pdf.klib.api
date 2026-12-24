@@ -454,14 +454,11 @@ final class io.github.yuroyami.kitepdf.writer/PdfAnnotationInfo { // io.github.y
 final class io.github.yuroyami.kitepdf.writer/PdfBuilder { // io.github.yuroyami.kitepdf.writer/PdfBuilder|null[0]
     constructor <init>() // io.github.yuroyami.kitepdf.writer/PdfBuilder.<init>|<init>(){}[0]
 
-    final var language // io.github.yuroyami.kitepdf.writer/PdfBuilder.language|{}language[0]
-        final fun <get-language>(): kotlin/String? // io.github.yuroyami.kitepdf.writer/PdfBuilder.language.<get-language>|<get-language>(){}[0]
-        final fun <set-language>(kotlin/String?) // io.github.yuroyami.kitepdf.writer/PdfBuilder.language.<set-language>|<set-language>(kotlin.String?){}[0]
-
     final fun addPage(kotlin/Double = ..., kotlin/Double = ..., io.github.yuroyami.kitepdf.writer/ContentStreamBuilder): io.github.yuroyami.kitepdf.writer/PdfBuilder // io.github.yuroyami.kitepdf.writer/PdfBuilder.addPage|addPage(kotlin.Double;kotlin.Double;io.github.yuroyami.kitepdf.writer.ContentStreamBuilder){}[0]
     final fun attach(kotlin/String, kotlin/ByteArray, kotlin/String? = ..., kotlin/String? = ..., kotlin/String? = ...): io.github.yuroyami.kitepdf.writer/PdfBuilder // io.github.yuroyami.kitepdf.writer/PdfBuilder.attach|attach(kotlin.String;kotlin.ByteArray;kotlin.String?;kotlin.String?;kotlin.String?){}[0]
     final fun build(kotlin/Boolean = ...): kotlin/ByteArray // io.github.yuroyami.kitepdf.writer/PdfBuilder.build|build(kotlin.Boolean){}[0]
     final fun encrypt(kotlin/String, kotlin/String = ..., io.github.yuroyami.kitepdf/PdfPermissions = ..., kotlin/Boolean = ..., kotlin.random/Random): io.github.yuroyami.kitepdf.writer/PdfBuilder // io.github.yuroyami.kitepdf.writer/PdfBuilder.encrypt|encrypt(kotlin.String;kotlin.String;io.github.yuroyami.kitepdf.PdfPermissions;kotlin.Boolean;kotlin.random.Random){}[0]
+    final fun language(kotlin/String): io.github.yuroyami.kitepdf.writer/PdfBuilder // io.github.yuroyami.kitepdf.writer/PdfBuilder.language|language(kotlin.String){}[0]
     final fun newPageContent(): io.github.yuroyami.kitepdf.writer/ContentStreamBuilder // io.github.yuroyami.kitepdf.writer/PdfBuilder.newPageContent|newPageContent(){}[0]
     final fun outline(kotlin.collections/List<io.github.yuroyami.kitepdf.writer/PdfOutlineItem>): io.github.yuroyami.kitepdf.writer/PdfBuilder // io.github.yuroyami.kitepdf.writer/PdfBuilder.outline|outline(kotlin.collections.List<io.github.yuroyami.kitepdf.writer.PdfOutlineItem>){}[0]
     final fun page(kotlin/Double = ..., kotlin/Double = ..., kotlin/Function1<io.github.yuroyami.kitepdf.writer/ContentStreamBuilder, kotlin/Unit>): io.github.yuroyami.kitepdf.writer/PdfBuilder // io.github.yuroyami.kitepdf.writer/PdfBuilder.page|page(kotlin.Double;kotlin.Double;kotlin.Function1<io.github.yuroyami.kitepdf.writer.ContentStreamBuilder,kotlin.Unit>){}[0]

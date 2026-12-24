@@ -51,8 +51,15 @@ public class PdfBuilder {
 
     private var encryptSpec: EncryptSpec? = null
 
-    /** The language of the document as a BCP 47 tag, such as "en" or "de-CH" (`/Lang`, ISO 32000-1, 14.9.2). */
-    public var language: String? = null
+    private var languageTag: String? = null
+
+    /** The language of the document as a tag such as `en-GB` (`/Lang`, ISO 32000-1, 14.9.2), which a reader that speaks goes by. */
+    public fun language(tag: String): PdfBuilder {
+        require(tag.split('-').all { part -> part.length in 1..8 && part.all { it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' } }) {
+            "a language tag is like \"en\" or \"pt-BR\", got \"$tag\""
+        }
+        return apply { languageTag = tag }
+    }
 
     /**
      * Encrypt the document with the V5/AES-256 (R6, PDF 2.0) Standard Security
@@ -376,7 +383,7 @@ public class PdfBuilder {
                 linkedMapOf<String, PdfObject>(
                     "Type" to PdfName("Catalog"),
                     "Pages" to PdfReference(pagesNum, 0),
-                ).also { catalog -> language?.let { catalog["Lang"] = PdfString(PdfText.encodeTextString(it)) } },
+                ).also { catalog -> languageTag?.let { catalog["Lang"] = PdfString(PdfText.encodeTextString(it)) } },
             ),
         )
 

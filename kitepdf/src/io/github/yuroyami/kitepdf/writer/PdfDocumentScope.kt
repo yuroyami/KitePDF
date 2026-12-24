@@ -62,7 +62,7 @@ public fun pdfDocument(
     }
 
     val builder = PdfBuilder()
-    builder.language = language
+    language?.let(builder::language)
     if (title != null || author != null) builder.setInfo(title = title, author = author)
     val bookmarks = ArrayList<LayoutPage.Bookmark>()
     for ((i, piece) in pieces.withIndex()) {

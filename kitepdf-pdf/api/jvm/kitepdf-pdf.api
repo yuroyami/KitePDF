@@ -1828,7 +1828,7 @@ public final class io/github/yuroyami/kitepdf/writer/PdfBuilder {
 	public static synthetic fun build$default (Lio/github/yuroyami/kitepdf/writer/PdfBuilder;ZILjava/lang/Object;)[B
 	public final fun encrypt (Ljava/lang/String;Ljava/lang/String;Lio/github/yuroyami/kitepdf/PdfPermissions;ZLkotlin/random/Random;)Lio/github/yuroyami/kitepdf/writer/PdfBuilder;
 	public static synthetic fun encrypt$default (Lio/github/yuroyami/kitepdf/writer/PdfBuilder;Ljava/lang/String;Ljava/lang/String;Lio/github/yuroyami/kitepdf/PdfPermissions;ZLkotlin/random/Random;ILjava/lang/Object;)Lio/github/yuroyami/kitepdf/writer/PdfBuilder;
-	public final fun getLanguage ()Ljava/lang/String;
+	public final fun language (Ljava/lang/String;)Lio/github/yuroyami/kitepdf/writer/PdfBuilder;
 	public final fun newPageContent ()Lio/github/yuroyami/kitepdf/writer/ContentStreamBuilder;
 	public final fun outline (Ljava/util/List;)Lio/github/yuroyami/kitepdf/writer/PdfBuilder;
 	public final fun page (DDLkotlin/jvm/functions/Function1;)Lio/github/yuroyami/kitepdf/writer/PdfBuilder;
@@ -1836,7 +1836,6 @@ public final class io/github/yuroyami/kitepdf/writer/PdfBuilder {
 	public final fun pageLabels (Ljava/util/List;)Lio/github/yuroyami/kitepdf/writer/PdfBuilder;
 	public final fun setInfo (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Lio/github/yuroyami/kitepdf/writer/PdfBuilder;
 	public static synthetic fun setInfo$default (Lio/github/yuroyami/kitepdf/writer/PdfBuilder;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lio/github/yuroyami/kitepdf/writer/PdfBuilder;
-	public final fun setLanguage (Ljava/lang/String;)V
 	public final fun xmpMetadata (Ljava/lang/String;)Lio/github/yuroyami/kitepdf/writer/PdfBuilder;
 }
 

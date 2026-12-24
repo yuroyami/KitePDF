@@ -27,7 +27,7 @@ class TaggedBuilderTest {
 
     @Test
     fun the_tags_the_words_and_the_language_read_back() {
-        val bytes = PdfBuilder().apply { language = "en" }.setInfo(title = "Invoice").page {
+        val bytes = PdfBuilder().language("en").setInfo(title = "Invoice").page {
             tagged(PdfTag.H1) { line(700.0, "Invoice 1042") }
             tagged(PdfTag.P, language = "de") { line(600.0, "Guten Tag") }
             tagged(PdfTag.Figure, alt = "A chart", attributes = PdfTagAttributes(bounds = KiteRectangle(20.0, 300.0, 120.0, 400.0))) {

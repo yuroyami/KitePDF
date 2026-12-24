@@ -61,7 +61,7 @@ class AccessibleDocumentOracleTest {
             tagged(PdfTag.TR) { tagged(tag) { text(font, 11.0, 72.0, y, item) }; tagged(tag) { text(font, 11.0, 272.0, y, price) } }
         }
         assertAccessible(
-            PdfBuilder().apply { language = "en" }.setInfo(title = "Invoice 1042").xmpMetadata(xmp("Invoice 1042")).outline(listOf(PdfOutlineItem("Invoice", 0)))
+            PdfBuilder().language("en").setInfo(title = "Invoice 1042").xmpMetadata(xmp("Invoice 1042")).outline(listOf(PdfOutlineItem("Invoice", 0)))
                 .page {
                     tagged(PdfTag.H1) { text(font, 24.0, 72.0, 760.0, "Invoice 1042") }
                     tagged(PdfTag.P) { paragraph(shaped, 11.0, x = 72.0, y = 500.0, width = 450.0, height = 230.0, text = body) }

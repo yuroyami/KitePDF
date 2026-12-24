@@ -417,7 +417,7 @@ When several pages draw the same `PdfImage` object, the PDF holds the image once
 PdfBuilder()
     .page {
         text(StandardFont.Helvetica, 12.0, 72.0, 700.0, "Chapter 2")
-        link(KiteRectangle(72.0, 696.0, 130.0, 712.0), pageIndex = 1)
+        link(KiteRectangle(72.0, 696.0, 130.0, 712.0), toPage = 1)
         link(KiteRectangle(72.0, 660.0, 200.0, 676.0), "https://example.com")
     }
     .page { text(StandardFont.Helvetica, 24.0, 72.0, 700.0, "Chapter 2") }
@@ -432,7 +432,7 @@ A screen reader follows the structure of a PDF: which text is a heading, what a 
 
 ```kotlin
 val bytes = PdfBuilder()
-    .apply { language = "en" }
+    .language("en")
     .setInfo(title = "Invoice 1042")
     .page {
         tagged(PdfTag.H1) { text(font, 24.0, 72.0, 760.0, "Invoice 1042") }

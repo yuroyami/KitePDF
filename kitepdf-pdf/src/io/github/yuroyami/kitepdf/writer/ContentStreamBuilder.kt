@@ -69,9 +69,9 @@ public class ContentStreamBuilder internal constructor(
      */
     public fun link(rect: KiteRectangle, uri: String): ContentStreamBuilder = annotate(PdfNewAnnotation.Link(rect, uri))
 
-    /** Makes [rect] of the page a link to the page [pageIndex] of the finished document, with [top] as in [PdfNewAnnotation.PageLink]. */
-    public fun link(rect: KiteRectangle, pageIndex: Int, top: Double? = null): ContentStreamBuilder =
-        annotate(PdfNewAnnotation.PageLink(rect, pageIndex, top))
+    /** Makes [rect] of the page a link to the page [toPage] of the finished document, with [top] as in [PdfNewAnnotation.PageLink]. */
+    public fun link(rect: KiteRectangle, toPage: Int, top: Double? = null): ContentStreamBuilder =
+        annotate(PdfNewAnnotation.PageLink(rect, toPage, top))
 
     /** Puts [annotation] on the page, as [PdfEditor.addAnnotation] does. */
     public fun annotate(annotation: PdfNewAnnotation, info: PdfAnnotationInfo = PdfAnnotationInfo()): ContentStreamBuilder = apply {
