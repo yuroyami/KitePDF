@@ -74,6 +74,10 @@ final class io.github.yuroyami.kitepdf.cbz/CbzBuilder { // io.github.yuroyami.ki
     final fun page(io.github.yuroyami.kitepdf.cbz/CbzPageType? = ..., kotlin/String? = ..., kotlin/Boolean = ..., kotlin/String? = ..., kotlin/String? = ..., kotlin/Function0<kotlin/ByteArray>): io.github.yuroyami.kitepdf.cbz/CbzBuilder // io.github.yuroyami.kitepdf.cbz/CbzBuilder.page|page(io.github.yuroyami.kitepdf.cbz.CbzPageType?;kotlin.String?;kotlin.Boolean;kotlin.String?;kotlin.String?;kotlin.Function0<kotlin.ByteArray>){}[0]
     final fun page(io.github.yuroyami.kitepdf.core/KiteByteSource, io.github.yuroyami.kitepdf.cbz/CbzPageType? = ..., kotlin/String? = ..., kotlin/Boolean = ..., kotlin/String? = ..., kotlin/String? = ...): io.github.yuroyami.kitepdf.cbz/CbzBuilder // io.github.yuroyami.kitepdf.cbz/CbzBuilder.page|page(io.github.yuroyami.kitepdf.core.KiteByteSource;io.github.yuroyami.kitepdf.cbz.CbzPageType?;kotlin.String?;kotlin.Boolean;kotlin.String?;kotlin.String?){}[0]
     final fun page(kotlin/ByteArray, io.github.yuroyami.kitepdf.cbz/CbzPageType? = ..., kotlin/String? = ..., kotlin/Boolean = ..., kotlin/String? = ..., kotlin/String? = ...): io.github.yuroyami.kitepdf.cbz/CbzBuilder // io.github.yuroyami.kitepdf.cbz/CbzBuilder.page|page(kotlin.ByteArray;io.github.yuroyami.kitepdf.cbz.CbzPageType?;kotlin.String?;kotlin.Boolean;kotlin.String?;kotlin.String?){}[0]
+
+    final object Companion { // io.github.yuroyami.kitepdf.cbz/CbzBuilder.Companion|null[0]
+        final fun write(io.github.yuroyami.kitepdf.core/KiteByteSink, kotlin/Function1<io.github.yuroyami.kitepdf.cbz/CbzBuilder, kotlin/Unit>) // io.github.yuroyami.kitepdf.cbz/CbzBuilder.Companion.write|write(io.github.yuroyami.kitepdf.core.KiteByteSink;kotlin.Function1<io.github.yuroyami.kitepdf.cbz.CbzBuilder,kotlin.Unit>){}[0]
+    }
 }
 
 final class io.github.yuroyami.kitepdf.cbz/CbzDocument : io.github.yuroyami.kitepdf.core/KiteDocument { // io.github.yuroyami.kitepdf.cbz/CbzDocument|null[0]

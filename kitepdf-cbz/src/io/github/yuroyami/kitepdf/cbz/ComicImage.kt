@@ -15,6 +15,8 @@ internal class ComicImage private constructor(
     /** The extension that an entry with this image gets, without a dot. */
     val extension: String,
     private val measure: () -> ImageMeasures?,
+    /** The bytes, for an image that a stream writes at once, or null when they are read later. */
+    val bytes: ByteArray?,
     /** Puts the image into a package under a name. An image is compressed already, so it is stored. */
     val putInto: (ZipPackage, String) -> Unit,
 ) {
@@ -23,7 +25,7 @@ internal class ComicImage private constructor(
     companion object {
         fun of(bytes: ByteArray): ComicImage {
             val measures = check(bytes.size.toLong(), KiteImageInfo.of(bytes), bytes)
-            return ComicImage(extensionOf(bytes), { measures }) { pkg, name -> pkg.put(name, bytes, compress = false) }
+            return ComicImage(extensionOf(bytes), { measures }, bytes) { pkg, name -> pkg.put(name, bytes, compress = false) }
         }
 
         /** Loads the image once here, to check it, and once each time that the comic is written. */
@@ -31,7 +33,7 @@ internal class ComicImage private constructor(
             val bytes = load()
             val size = bytes.size
             val measures = check(size.toLong(), KiteImageInfo.of(bytes), bytes)
-            return ComicImage(extensionOf(bytes), { measures }) { pkg, name ->
+            return ComicImage(extensionOf(bytes), { measures }, null) { pkg, name ->
                 pkg.put(name, compress = false) {
                     load().also { check(it.size == size) { "The image of $name has ${it.size} bytes now, and had $size when its page was added" } }
                 }
@@ -44,12 +46,12 @@ internal class ComicImage private constructor(
             val info = KiteImageInfo.of(head)
                 ?: if (source.size in HEADER_BYTES + 1L..MAX_IMAGE_BYTES) KiteImageInfo.of(head(source, source.size.toInt())) else null
             val measures = check(source.size, info, head)
-            return ComicImage(extensionOf(head), { measures }) { pkg, name -> pkg.put(name, source) }
+            return ComicImage(extensionOf(head), { measures }, null) { pkg, name -> pkg.put(name, source) }
         }
 
         /** The page [entry] of the comic [from], which stays open until the comic with the copy is written. */
         fun of(from: CbzDocument, entry: String): ComicImage = ComicImage(
-            entry.substringAfterLast('.'), { measuresOf(from.archive, entry) },
+            entry.substringAfterLast('.'), { measuresOf(from.archive, entry) }, null,
         ) { pkg, name -> pkg.put(name, compress = false) { readEntry(from.archive, entry) } }
 
         /** The measures of a page that is in [archive], from the start of its entry, or null when its header does not parse. */
