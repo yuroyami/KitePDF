@@ -1643,18 +1643,18 @@ public class PageRenderer(
      */
     private fun paintPath(operator: String, path: KitePath.Builder, state: GraphicsStack) {
         if (operator == "s" || operator == "b" || operator == "b*") path.close()
-        if (!ocHidden()) element(state) { fillAndStroke(operator, path, state) }
+        if (!ocHidden()) element(state) { paintShape(operator, path, state) }
         applyPendingClip(path, state)
         path.reset()
     }
 
-    private fun fillAndStroke(operator: String, path: KitePath.Builder, state: GraphicsStack) {
+    private fun paintShape(operator: String, path: KitePath.Builder, state: GraphicsStack) {
         when (operator) {
-            "f", "F", "B", "b" -> paintFill(path, state, evenOdd = false)
-            "f*", "B*", "b*" -> paintFill(path, state, evenOdd = true)
-        }
-        when (operator) {
-            "S", "s", "B", "B*", "b", "b*" -> paintStroke(path, state)
+            "f", "F" -> paintFill(path, state, evenOdd = false)
+            "f*" -> paintFill(path, state, evenOdd = true)
+            "S", "s" -> paintStroke(path, state)
+            "B", "b" -> fillAndStroke(path, state, evenOdd = false)
+            "B*", "b*" -> fillAndStroke(path, state, evenOdd = true)
         }
     }
 
@@ -1847,6 +1847,48 @@ public class PageRenderer(
     private fun paintsNothing(image: KiteImageData, s: GraphicsState): Boolean =
         image.resolvedColorSpace?.paintsNothing == true ||
             (image.maskFill != null && s.fillColorSpace.paintsNothing)
+
+    private fun fillAndStroke(path: KitePath.Builder, state: GraphicsStack, evenOdd: Boolean) =
+        fillAndStroke(state, { path.takeUnless { it.isEmpty() }?.build() }, { paintFill(path, state, evenOdd) }, { paintStroke(path, state) })
+
+    /**
+     * Paints [fill] and then [stroke] of one operator, over the shape that [shape] gives. ISO 32000-1,
+     * 11.7.4.4: the two are a knockout group, so the stroke replaces the fill under it, and a transparent
+     * stroke does not show it. An opaque Normal pair looks the same without the group. A pair that
+     * overprints reads the page under it, which a group would hide, so it paints as two objects (#1072).
+     */
+    private fun fillAndStroke(state: GraphicsStack, shape: () -> KitePath?, fill: () -> Unit, stroke: () -> Unit) {
+        val s = state.current
+        fun blendsItself(pattern: KitePattern?) = (pattern as? KitePattern.Shading)?.extGState?.blendMode != null
+        val plain = (s.fillAlpha >= 1.0 && s.strokeAlpha >= 1.0 && s.blendMode == KiteBlendMode.Normal) ||
+            s.fillColorSpace.paintsNothing || s.strokeColorSpace.paintsNothing ||
+            blendsItself(s.fillPattern) || blendsItself(s.strokePattern) ||
+            Overprint.inks(s, fill = true, outputIntent?.space) != null || Overprint.inks(s, fill = false, outputIntent?.space) != null
+        val bounds = if (plain) null else shape()?.let { inkBounds(it, s, stroked = true) }
+        if (bounds == null) {
+            fill()
+            stroke()
+            return
+        }
+        withSoftMask(s) {
+            canvas.beginTransparencyGroup(bounds, s.ctm, isolated = true, knockout = true, alpha = 1.0, blendMode = s.blendMode)
+            val outer = knockingOut
+            knockingOut = true
+            // Each part keeps its alpha. The mask, the transfer and the blend mode are the group's.
+            state.replace(s.copy(blendMode = KiteBlendMode.Normal, softMask = null, softMaskCtm = null, transfer = null))
+            try {
+                fill()
+                stroke()
+            } finally {
+                state.replace(s)
+                knockingOut = outer
+                canvas.endTransparencyGroup()
+            }
+        }
+    }
+
+    /** True while the group of [fillAndStroke] is open, where the cells of a pattern must land as one object. */
+    private var knockingOut = false
 
     private fun paintFill(path: KitePath.Builder, state: GraphicsStack, evenOdd: Boolean) {
         if (path.isEmpty()) return
@@ -2124,7 +2166,7 @@ public class PageRenderer(
         canvas.pushClip(clipPath, s.ctm, evenOdd)
         // The fill's alpha and blend mode apply once, to the whole pattern fill,
         // not again to each cell's own paints (#156).
-        val grouped = (alpha < 1.0 || s.blendMode != KiteBlendMode.Normal) && beginTilingGroup(clipPath, s, alpha)
+        val grouped = (alpha < 1.0 || s.blendMode != KiteBlendMode.Normal || knockingOut) && beginTilingGroup(clipPath, s, alpha)
         val clipBase = activeClipCount
         // A pending W/W* belongs to the enclosing stream, not the tile cell.
         val savedPendingClip = pendingClip
@@ -2132,6 +2174,8 @@ public class PageRenderer(
         val savedPatternBase = patternBaseCtm
         val savedIgnore = type3IgnoreColor
         type3IgnoreColor = uncolored
+        val savedKnockout = knockingOut
+        knockingOut = false
         try {
             cells@ for (j in cells.j0..cells.j1) for (i in cells.i0..cells.i1) {
                 // A spent operator budget or a cancelled render ends the lattice too: dispatch alone
@@ -2150,6 +2194,7 @@ public class PageRenderer(
             pendingClip = savedPendingClip
             patternBaseCtm = savedPatternBase
             type3IgnoreColor = savedIgnore
+            knockingOut = savedKnockout
             if (grouped) canvas.endTransparencyGroup()
             canvas.popClip()
         }
@@ -2736,32 +2781,43 @@ public class PageRenderer(
             val shapeUnits = if (hostShapes != null) HOST_UNITS_PER_EM else font.unitsPerEm ?: 1000
             val placements = vertical?.placements
             if (doClip) accumulateTextClip(shapes, font, t, textToUser, state.current.ctm, shapeUnits, placements)
-            if (doFill && !state.current.fillColorSpace.paintsNothing && fillPattern !is KitePattern.Unsupported) {
-                // Without any glyph shape, the run keeps the colour the pattern falls back to.
-                val shapePath = if (patternFill) glyphShapes(shapes, t, textToUser, shapeUnits, placements) else null
-                if (shapePath != null) {
-                    paintFill(shapePath, state, evenOdd = false)
-                } else {
-                    withSoftMask(state.current) {
-                        val paint = { drawRun(state.current.fillColor, state.current.fillAlpha, font.unitsPerEm ?: 1000, font.hasOutlines) }
-                        val bounds = if (overprintFill) glyphShapes(shapes, t, textToUser, shapeUnits, placements)?.build() else null
-                        if (bounds == null || !overprinted(bounds, state.current, fill = true, paint)) paint()
+            val fillRun = {
+                if (doFill && !state.current.fillColorSpace.paintsNothing && fillPattern !is KitePattern.Unsupported) {
+                    // Without any glyph shape, the run keeps the colour the pattern falls back to.
+                    val shapePath = if (patternFill) glyphShapes(shapes, t, textToUser, shapeUnits, placements) else null
+                    if (shapePath != null) {
+                        paintFill(shapePath, state, evenOdd = false)
+                    } else {
+                        withSoftMask(state.current) {
+                            val paint = { drawRun(state.current.fillColor, state.current.fillAlpha, font.unitsPerEm ?: 1000, font.hasOutlines) }
+                            val bounds = if (overprintFill) glyphShapes(shapes, t, textToUser, shapeUnits, placements)?.build() else null
+                            if (bounds == null || !overprinted(bounds, state.current, fill = true, paint)) paint()
+                        }
                     }
+                } else if (!canvas.resolvesGlyphOutlines) {
+                    // A canvas that reads text gets the runs that fill nothing too: an OCR layer
+                    // (mode 3), outlined and clipping text are text all the same (9.3.6, #274).
+                    drawRun(state.current.fillColor, state.current.fillAlpha, font.unitsPerEm ?: 1000, font.hasOutlines)
                 }
-            } else if (!canvas.resolvesGlyphOutlines) {
-                // A canvas that reads text gets the runs that fill nothing too: an OCR layer
-                // (mode 3), outlined and clipping text are text all the same (9.3.6, #274).
-                drawRun(state.current.fillColor, state.current.fillAlpha, font.unitsPerEm ?: 1000, font.hasOutlines)
             }
-            if (doStroke && !state.current.strokeColorSpace.paintsNothing) {
-                if (font.hasOutlines || hostShapes != null) {
-                    strokeTextGlyphs(state, t, shapes, shapeUnits, textToUser, placements)
-                } else if (!doFill && canvas.resolvesGlyphOutlines) {
-                    // This canvas has no host outlines, and a filled run beats a blank one.
-                    withSoftMask(state.current) {
-                        drawRun(state.current.strokeColor, state.current.strokeAlpha, HOST_UNITS_PER_EM, false)
+            val strokeRun = {
+                if (doStroke && !state.current.strokeColorSpace.paintsNothing) {
+                    if (font.hasOutlines || hostShapes != null) {
+                        strokeTextGlyphs(state, t, shapes, shapeUnits, textToUser, placements)
+                    } else if (!doFill && canvas.resolvesGlyphOutlines) {
+                        // This canvas has no host outlines, and a filled run beats a blank one.
+                        withSoftMask(state.current) {
+                            drawRun(state.current.strokeColor, state.current.strokeAlpha, HOST_UNITS_PER_EM, false)
+                        }
                     }
                 }
+            }
+            // Text mode 2 and 6 fill and stroke as one operator, as B does (#1072).
+            if (doFill && doStroke && canvas.resolvesGlyphOutlines && (font.hasOutlines || hostShapes != null)) {
+                fillAndStroke(state, { glyphShapes(shapes, t, textToUser, shapeUnits, placements)?.build() }, fillRun, strokeRun)
+            } else {
+                fillRun()
+                strokeRun()
             }
         }
 
