@@ -1,7 +1,10 @@
 package io.github.yuroyami.kitepdf
 
+import io.github.yuroyami.kitepdf.core.KiteRectangle
+import io.github.yuroyami.kitepdf.core.render.RecordingCanvas
 import io.github.yuroyami.kitepdf.writer.FlattenMode
 import kotlin.test.Test
+import kotlin.test.assertTrue
 
 /**
  * `/CA` of an annotation applies to the shapes a reader draws itself, and "shall not be used if the
@@ -62,5 +65,25 @@ class AnnotationOpacityTest {
         drawn("/Subtype /Ink /InkList [[20 50 80 50] [50 20 50 80]] $wide").expect(0xECA1A1, 50, 50, "ink")
         drawn("/Subtype /StrikeOut").expect(0xECA1A1, 50, 50, "strikeout")
         RasterPage(annotated("/C [1 0 0] /Subtype /Line /L [20 50 80 50] $wide")).expect(0xFF0000, 50, 50, "line without /CA")
+    }
+
+    /** Each shape is a group of its own, so on a page of many the layer must be as small as the shape. */
+    @Test
+    fun the_group_of_a_shape_covers_the_shape_and_no_more() {
+        fun box(entries: String): KiteRectangle {
+            val pdf = smallPage(gray, pageEntries = "/Annots [<< /Type /Annot /F 4 /CA 0.5 /BS << /W 1 >> $entries >>]")
+            return TestPdf.calls(pdf).filterIsInstance<RecordingCanvas.Call.PushGroup>().single().bbox
+        }
+        val shapes = listOf(
+            "/Subtype /Highlight /QuadPoints [30 60 50 60 30 50 50 50]", "/Subtype /StrikeOut /QuadPoints [30 60 50 60 30 50 50 50]",
+            "/Subtype /Square", "/Subtype /Circle", "/Subtype /Line /L [30 50 50 60]", "/Subtype /Polygon /Vertices [30 50 50 60 50 50]",
+            "/Subtype /Ink /InkList [[30 50 50 50] [40 50 40 60]]",
+        )
+        for (shape in shapes) {
+            val b = box("/Rect [30 50 50 60] $shape")
+            assertTrue(b.left in 20.0..30.0 && b.bottom in 40.0..50.0 && b.right in 50.0..60.0 && b.top in 60.0..70.0, "$shape: $b")
+        }
+        val wide = box("/Rect [-900 -900 900 900] /Subtype /Square")
+        assertTrue(wide.left >= -5 && wide.top <= 105, "a square larger than the page: $wide")
     }
 }

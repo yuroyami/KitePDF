@@ -659,12 +659,35 @@ public class PageRenderer(
         // A highlight multiplies onto the page (#60), so its group does.
         val mode = if (annot.subtype == Subtype.Highlight) KiteBlendMode.Multiply else KiteBlendMode.Normal
         val ctm = state.current.ctm
-        canvas.beginTransparencyGroup(pageBoxIn(ctm), ctm, isolated = true, knockout = false, alpha = opacity, blendMode = mode)
+        val box = shapeBox(annot, ctm) ?: return
+        canvas.beginTransparencyGroup(box, ctm, isolated = true, knockout = false, alpha = opacity, blendMode = mode)
         try {
             draw()
         } finally {
             canvas.endTransparencyGroup()
         }
+    }
+
+    /**
+     * The part of the page that the shapes of [synthesizeAppearance] for [annot] can mark, or null when
+     * they lie off the page. Each of 500 highlights composites a layer, so the layer has to be as small
+     * as the shape.
+     */
+    private fun shapeBox(annot: io.github.yuroyami.kitepdf.PdfAnnotation, ctm: KiteMatrix): io.github.yuroyami.kitepdf.core.KiteRectangle? {
+        val points = when (annot.subtype) {
+            Subtype.Highlight, Subtype.Underline, Subtype.StrikeOut, Subtype.Squiggly -> annot.quadPoints?.takeIf { it.size >= 8 }
+            Subtype.Line, Subtype.Polygon, Subtype.PolyLine -> annot.vertices
+            Subtype.Ink -> annot.inkLists?.flatten()
+            else -> null
+        }
+        val rect = annot.rect
+        val xs = points?.filterIndexed { i, _ -> i % 2 == 0 }?.takeIf { it.isNotEmpty() } ?: listOf(rect.left, rect.right)
+        val ys = points?.filterIndexed { i, _ -> i % 2 == 1 }?.takeIf { it.isNotEmpty() } ?: listOf(rect.bottom, rect.top)
+        val outline = KitePath.Builder().apply { rectangle(xs.min(), ys.min(), xs.max() - xs.min(), ys.max() - ys.min()) }.build()
+        // The line of a strikeout is 0.06 of the height of the text wide, and so less than that of its diagonal.
+        val lined = annot.subtype == Subtype.StrikeOut || annot.subtype == Subtype.Underline || annot.subtype == Subtype.Squiggly
+        val width = maxOf(borderWidthOf(annot), if (lined) 0.06 * kotlin.math.hypot(xs.max() - xs.min(), ys.max() - ys.min()) else 0.0)
+        return inkBounds(outline, GraphicsState(ctm = ctm, lineWidth = width), stroked = true)
     }
 
     /**
