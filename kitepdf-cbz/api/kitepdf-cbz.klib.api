@@ -359,6 +359,7 @@ final class io.github.yuroyami.kitepdf.cbz/CbzPage : io.github.yuroyami.kitepdf.
         final fun <get-displayWidth>(): kotlin/Double // io.github.yuroyami.kitepdf.cbz/CbzPage.displayWidth.<get-displayWidth>|<get-displayWidth>(){}[0]
 
     final fun displayToDeviceBase(): io.github.yuroyami.kitecanvas.vector/KiteMatrix // io.github.yuroyami.kitepdf.cbz/CbzPage.displayToDeviceBase|displayToDeviceBase(){}[0]
+    final fun readingOrder(): kotlin.collections/List<io.github.yuroyami.kitepdf.core/KiteReadingItem> // io.github.yuroyami.kitepdf.cbz/CbzPage.readingOrder|readingOrder(){}[0]
     final fun renderTo(io.github.yuroyami.kitepdf.core.render/KiteCanvas, io.github.yuroyami.kitecanvas.vector/KiteMatrix) // io.github.yuroyami.kitepdf.cbz/CbzPage.renderTo|renderTo(io.github.yuroyami.kitepdf.core.render.KiteCanvas;io.github.yuroyami.kitecanvas.vector.KiteMatrix){}[0]
     final fun renderTo(io.github.yuroyami.kitepdf.core.render/KiteCanvas, io.github.yuroyami.kitecanvas.vector/KiteMatrix, io.github.yuroyami.kitepdf.core/KiteCancellation) // io.github.yuroyami.kitepdf.cbz/CbzPage.renderTo|renderTo(io.github.yuroyami.kitepdf.core.render.KiteCanvas;io.github.yuroyami.kitecanvas.vector.KiteMatrix;io.github.yuroyami.kitepdf.core.KiteCancellation){}[0]
 }
