@@ -896,21 +896,34 @@ internal class ParsedEpub(
             return rules.map { StyleRule(it.selectors, it.declarations, it.origin, listOf(m) + it.media) }
         }
 
-        /** Visit a document's author CSS in document order: linked sheets, then `<style>` blocks. */
+        /**
+         * Visit the author CSS that applies in a document, in document order: linked sheets and
+         * `<style>` blocks. A `title` names a style sheet set, of which a document shows one: the
+         * first that a sheet names which is not an alternate one. A sheet without a title always
+         * applies, and an alternate sheet waits for a reader to choose it, which no setting does
+         * (HTML, 4.2.4 and 4.2.6; CSSOM, 6.2; #1172).
+         */
         private fun walkStyleSources(
             tree: KiteXmlNode.Element,
             docDir: String,
             onLink: (String, String?) -> Unit,
             onInline: (String, String?) -> Unit,
         ) {
+            var preferred: String? = null
+            fun applies(el: KiteXmlNode.Element): Boolean {
+                val title = el.attrs["title"]?.takeIf { it.isNotEmpty() } ?: return true
+                return title == (preferred ?: title.also { preferred = it })
+            }
             fun walk(el: KiteXmlNode.Element) {
                 when (el.tag) {
                     "link" -> {
-                        val rel = el.attrs["rel"]?.lowercase() ?: ""
+                        val rel = el.attrs["rel"].orEmpty().lowercase().split(' ', '\t', '\n', '\r', '\u000C')
                         val href = el.attrs["href"]
-                        if ("stylesheet" in rel && href != null) onLink(EpubDocument.resolvePath(docDir, href), el.attrs["media"])
+                        if ("stylesheet" in rel && "alternate" !in rel && href != null && applies(el)) {
+                            onLink(EpubDocument.resolvePath(docDir, href), el.attrs["media"])
+                        }
                     }
-                    "style" -> onInline(buildString { for (c in el.children) if (c is KiteXmlNode.Text) append(c.text) }, el.attrs["media"])
+                    "style" -> if (applies(el)) onInline(buildString { for (c in el.children) if (c is KiteXmlNode.Text) append(c.text) }, el.attrs["media"])
                     else -> for (c in el.children) if (c is KiteXmlNode.Element) walk(c)
                 }
             }
