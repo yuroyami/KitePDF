@@ -50,6 +50,12 @@ internal sealed class LayoutBox {
     /** The element this box stands for, so a tap finds the element a script listens on; null for an anonymous box (#41). */
     var source: KiteXmlNode.Element? = null
 
+    /** `html` or `body` for the box of the document's own element of that name, whose background the page may take (#1174). */
+    var pageElement: String? = null
+
+    /** True when the page paints the background of this box, so the box does not (CSS Backgrounds 3, 2.11.1; #1174). */
+    var backgroundOnPage: Boolean = false
+
     /** When the background and border of this box paint, from [Paginator] (#172). */
     var decoRank: Int = 0
 

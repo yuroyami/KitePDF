@@ -1118,7 +1118,9 @@ public class EpubDocument internal constructor(
             // An embedded document is something to show, even with no fallback (#41).
             // So is a chapter that scripts run in, which they may fill once it shows (#41).
             val blank = !hits && pages.size == 1 && pages[0].lines.isEmpty() && pages[0].images.isEmpty() &&
-                pages[0].decoBoxes.isEmpty() && pages[0].embedBoxes.isEmpty()
+                pages[0].decoBoxes.isEmpty() && pages[0].embedBoxes.isEmpty() &&
+                // A page that is only a background, such as a cover on a body with a height, is something to show.
+                (pages[0].canvasBox?.borderBoxHeight ?: 0.0) <= 0.0
             laid = Laid(if (blank) emptyList() else pages, checkNotNull(docRoot))
         }
     }
@@ -2766,13 +2768,7 @@ public class EpubPage internal constructor(
         val bandBottom = startY + (displayHeight - 2 * margin)
         fun yUp(docY: Double) = displayHeight - displayY(page, docY)
 
-        // Reader background (night mode): under everything, full page. A frame shows the page's through it.
-        if (!nested) doc.settings.backgroundColor?.let { bg ->
-            val rect = KitePath.Builder().apply {
-                moveTo(0.0, 0.0); lineTo(displayWidth, 0.0); lineTo(displayWidth, displayHeight); lineTo(0.0, displayHeight); close()
-            }.build()
-            canvas.fillPath(rect, deviceCtm, bg, evenOdd = false)
-        }
+        paintPageBackground(page, canvas, deviceCtm, nested)
 
         // The matrix of the steps being painted: the page's, or a transformed box's inside its stretch (#28).
         var ctm = deviceCtm
@@ -2837,12 +2833,7 @@ public class EpubPage internal constructor(
         val bandBottom = startY + (displayWidth - 2 * margin)
         fun colX(v: Double) = columnX(page, v)
 
-        if (!nested) doc.settings.backgroundColor?.let { bg ->
-            val rect = KitePath.Builder().apply {
-                moveTo(0.0, 0.0); lineTo(displayWidth, 0.0); lineTo(displayWidth, displayHeight); lineTo(0.0, displayHeight); close()
-            }.build()
-            canvas.fillPath(rect, deviceCtm, bg, evenOdd = false)
-        }
+        paintPageBackground(page, canvas, deviceCtm, nested)
 
         fun paintLine(line: PositionedLine) {
             // CSS Writing Modes 4, 6.3 and 6.4: line-over is the right side in both
@@ -3344,6 +3335,32 @@ public class EpubPage internal constructor(
     }
 
     /**
+     * The background under everything, over the whole page: the reader's colour, else the one that
+     * the book gives the canvas with `html` or `body` (CSS Backgrounds 3, 2.11.1 and 2.11.2;
+     * #1174). A picture of the canvas is sized and placed in the page, on each page alike. A frame
+     * shows the reader's colour through it.
+     */
+    private fun paintPageBackground(page: PageRender, canvas: KiteCanvas, ctm: KiteMatrix, nested: Boolean) {
+        val whole = KitePath.Builder().apply {
+            moveTo(0.0, 0.0); lineTo(displayWidth, 0.0); lineTo(displayWidth, displayHeight); lineTo(0.0, displayHeight); close()
+        }.build()
+        val reader = doc.settings.backgroundColor
+        if (reader != null) {
+            if (!nested) canvas.fillPath(whole, ctm, reader, evenOdd = false)
+            return
+        }
+        val style = page.canvasBox?.style ?: return
+        style.backgroundColor?.let { canvas.fillPath(whole, ctm, it.color, evenOdd = false, alpha = it.alpha, blendMode = KiteBlendMode.Normal) }
+        if (style.backgroundLayers.isEmpty()) return
+        canvas.pushClip(whole, ctm, evenOdd = false)
+        try {
+            paintLayers(style, canvas, ctm, BackgroundArea(0.0, displayWidth, 0.0, displayHeight, 0.0, 0.0, displayWidth, displayHeight))
+        } finally {
+            canvas.popClip()
+        }
+    }
+
+    /**
      * Paints the shadows, the background and the borders of [box], in every writing mode: these
      * properties are of the page's own sides (CSS Writing Modes 3, 7.6; #1235). A box that goes on
      * past the page is cut to the page's band.
@@ -3360,11 +3377,11 @@ public class EpubPage internal constructor(
         if (cut) canvas.pushClip(rectangleOf(place.band), ctm, evenOdd = false)
         try {
             paintShadows(canvas, ctm, s, rect.left, rect.bottom, rect.right, rect.top, place.radii)
-            s.backgroundColor?.let { bg ->
+            if (!box.backgroundOnPage) s.backgroundColor?.let { bg ->
                 val shape = place.radii?.let { KitePath.Builder().apply { roundedRect(rect.left, rect.bottom, rect.right, rect.top, it) }.build() } ?: rectangleOf(seen)
                 canvas.fillPath(shape, ctm, bg.color, evenOdd = false, alpha = bg.alpha, blendMode = KiteBlendMode.Normal)
             }
-            if (s.backgroundLayers.isNotEmpty()) {
+            if (s.backgroundLayers.isNotEmpty() && !box.backgroundOnPage) {
                 if (place.sliced && !cut) canvas.pushClip(rectangleOf(place.band), ctm, evenOdd = false)
                 paintBackgroundLayers(box, canvas, ctm, place)
                 if (place.sliced && !cut) canvas.popClip()
@@ -3383,7 +3400,6 @@ public class EpubPage internal constructor(
      * the box that shows on this page takes tiles.
      */
     private fun paintBackgroundLayers(box: LayoutBox, canvas: KiteCanvas, ctm: KiteMatrix, place: BoxPlace) {
-        val layers = box.style.backgroundLayers
         val s = box.style
         val rect = place.rect
         val pl = rect.left + place.borders.left.effective
@@ -3396,13 +3412,17 @@ public class EpubPage internal constructor(
         val border = KitePath.Builder().apply { roundedRect(rect.left, rect.bottom, rect.right, rect.top, place.radii) }.build()
         canvas.pushClip(border, ctm, evenOdd = false)
         try {
-            // The first layer is on top, so the last paints first.
-            for (layer in layers.asReversed()) when (val image = layer.image) {
-                is CssBackgroundImage.LinearGradient -> paintGradientLayer(canvas, ctm, layer, image, s.ink, area)
-                is CssBackgroundImage.Url -> paintBackgroundImage(canvas, ctm, layer, image.url, area)
-            }
+            paintLayers(s, canvas, ctm, area)
         } finally {
             canvas.popClip()
+        }
+    }
+
+    /** The background layers of [style] in [area]. The first is on top, so the last paints first. */
+    private fun paintLayers(style: ComputedStyle, canvas: KiteCanvas, ctm: KiteMatrix, area: BackgroundArea) {
+        for (layer in style.backgroundLayers.asReversed()) when (val image = layer.image) {
+            is CssBackgroundImage.LinearGradient -> paintGradientLayer(canvas, ctm, layer, image, style.ink, area)
+            is CssBackgroundImage.Url -> paintBackgroundImage(canvas, ctm, layer, image.url, area)
         }
     }
 

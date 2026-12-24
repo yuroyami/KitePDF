@@ -1,6 +1,5 @@
 package io.github.yuroyami.kitepdf.epub
 
-import io.github.yuroyami.kitepdf.epub.css.ComputedStyle
 import io.github.yuroyami.kitepdf.epub.css.CssFloat
 import io.github.yuroyami.kitepdf.epub.css.CssPosition
 import io.github.yuroyami.kitepdf.epub.css.Display
@@ -34,6 +33,8 @@ internal class PageRender(
     val effectBoxes: List<LayoutBox> = emptyList(),
     /** The boxes of elements that reach onto this page, in a chapter that scripts run in, for a tap to find (#41). */
     val hitBoxes: List<LayoutBox> = emptyList(),
+    /** The `html` or `body` box whose background covers the whole page, margins included, or null (#1174). */
+    val canvasBox: LayoutBox? = null,
 )
 
 /**
@@ -57,6 +58,7 @@ internal object Paginator {
     fun paginateFixed(root: BlockBox, pageWidth: Double, pageHeight: Double, hits: Boolean = false): PageRender {
         numberPaintOrder(root)
         setReadTops(root, null)
+        val canvasBox = pageBackground(root)
         val lines = ArrayList<PositionedLine>()
         val images = ArrayList<ImageBox>()
         val deco = ArrayList<LayoutBox>()
@@ -67,7 +69,7 @@ internal object Paginator {
         collect(root, lines, images, deco, links, embeds, effects, hitBoxes)
         return PageRender(
             0.0, lines, images, deco, pageWidth, pageHeight, margin = 0.0, linkBoxes = links, embedBoxes = embeds, effectBoxes = effects,
-            hitBoxes = hitBoxes.orEmpty(),
+            hitBoxes = hitBoxes.orEmpty(), canvasBox = canvasBox,
         )
     }
 
@@ -79,6 +81,7 @@ internal object Paginator {
     fun paginateScrolled(root: BlockBox, pageWidth: Double, minHeight: Double, margin: Double, hits: Boolean = false): PageRender {
         numberPaintOrder(root)
         setReadTops(root, null)
+        val canvasBox = pageBackground(root)
         val lines = ArrayList<PositionedLine>()
         val images = ArrayList<ImageBox>()
         val deco = ArrayList<LayoutBox>()
@@ -98,7 +101,7 @@ internal object Paginator {
         val height = maxOf(minHeight, bottom + 2 * margin)
         return PageRender(
             0.0, lines, images, deco, pageWidth, height, margin, linkBoxes = links, embedBoxes = embeds, effectBoxes = effects,
-            hitBoxes = hitBoxes.orEmpty(),
+            hitBoxes = hitBoxes.orEmpty(), canvasBox = canvasBox,
         )
     }
 
@@ -114,6 +117,7 @@ internal object Paginator {
         val pageContentHeight = (if (vertical) pageWidth else pageHeight) - 2 * margin
         numberPaintOrder(root)
         setReadTops(root, null)
+        val canvasBox = pageBackground(root)
         val lines = ArrayList<PositionedLine>()
         val images = ArrayList<ImageBox>()
         val deco = ArrayList<LayoutBox>()
@@ -263,6 +267,7 @@ internal object Paginator {
                 embedBoxes = embeds.filter { e -> us.any { it.owner === e || e in it.chain } },
                 effectBoxes = effects.filter(::shows),
                 hitBoxes = hitBoxes?.filter(::shows).orEmpty(),
+                canvasBox = canvasBox,
             )
         }
     }
@@ -419,6 +424,20 @@ internal object Paginator {
         }
     }
 
+    /**
+     * The box whose background the whole page takes: that of `html`, or of `body` when `html` has
+     * none (CSS Backgrounds 3, 2.11.1 and 2.11.2; #1174). The box itself then paints none.
+     */
+    private fun pageBackground(root: BlockBox): LayoutBox? {
+        fun named(name: String, under: BlockBox): BlockBox? {
+            if (under.pageElement == name) return under
+            return under.children.firstNotNullOfOrNull { c -> (c as? BlockBox)?.takeIf { it.pageElement == name || it.pageElement == null && it.source == null }?.let { named(name, it) } }
+        }
+        fun painted(b: BlockBox?) = b?.takeIf { it.style.visible && (it.style.backgroundColor != null || it.style.backgroundLayers.isNotEmpty()) }
+        val html = named("html", root)
+        return (painted(html) ?: painted(named("body", html ?: root)))?.also { it.backgroundOnPage = true }
+    }
+
     private fun collect(
         box: LayoutBox, lines: ArrayList<PositionedLine>, images: ArrayList<ImageBox>,
         deco: ArrayList<LayoutBox>, links: ArrayList<LayoutBox>, embeds: ArrayList<LayoutBox>, effects: ArrayList<LayoutBox>,
@@ -430,14 +449,14 @@ internal object Paginator {
         if (box.hasEffects) effects.add(box)
         when (box) {
             is BlockBox -> {
-                if (decorated(box.style)) deco.add(box)
+                if (decorated(box)) deco.add(box)
                 // A column rule paints with its block's background and border (#34).
                 for (rule in box.columnRules) { rule.decoRank = box.decoRank; deco.add(rule) }
                 for (c in box.children) collect(c, lines, images, deco, links, embeds, effects, hits)
             }
             is TableBox -> {
-                if (decorated(box.style)) deco.add(box)
-                for (r in box.rows) { if (decorated(r.style)) deco.add(r); for (cell in r.cells) collect(cell, lines, images, deco, links, embeds, effects, hits) }
+                if (decorated(box)) deco.add(box)
+                for (r in box.rows) { if (decorated(r)) deco.add(r); for (cell in r.cells) collect(cell, lines, images, deco, links, embeds, effects, hits) }
             }
             is TableRowBox -> {}
             is TextBlockBox -> for (line in box.lines) {
@@ -447,7 +466,7 @@ internal object Paginator {
                 for (b in line.blocks) collect(b, lines, images, deco, links, embeds, effects, hits)
             }
             // An image paints its own background and border (CSS 2.1, 14.2, #101).
-            is ImageBox -> { if (decorated(box.style)) deco.add(box); images.add(box) }
+            is ImageBox -> { if (decorated(box)) deco.add(box); images.add(box) }
         }
     }
 
@@ -555,10 +574,12 @@ internal object Paginator {
         group(root)
     }
 
-    private fun decorated(s: ComputedStyle): Boolean =
-        s.backgroundColor != null || s.shadows.isNotEmpty() || s.backgroundLayers.isNotEmpty() ||
+    private fun decorated(box: LayoutBox): Boolean {
+        val s = box.style
+        return !box.backgroundOnPage && (s.backgroundColor != null || s.backgroundLayers.isNotEmpty()) || s.shadows.isNotEmpty() ||
             s.borderTop.effective > 0 || s.borderRight.effective > 0 ||
             s.borderBottom.effective > 0 || s.borderLeft.effective > 0
+    }
 
     /** How far two places may differ and still be one, in points. */
     private const val EPS = 1e-6

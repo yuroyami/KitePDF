@@ -394,6 +394,7 @@ internal class BoxBuilder(
             return BlockBox(style, children).also { box ->
                 childMarker?.let { box.marker = it; box.markerColor = markerColor }
                 if (!isRoot && !anonymous) box.source = el
+                if (!isRoot && !anonymous && (el.tag == "html" && ancestors.isEmpty() || el.tag == "body" && ancestors.size <= 1)) box.pageElement = el.tag
                 el.attrs["id"]?.let(box.anchors::add)
                 if (el.tag == "a") el.attrs["name"]?.let(box.anchors::add) // legacy anchor
                 // A block-level link, such as a flex item or `a { display: block }`, covers its whole box (#33).
