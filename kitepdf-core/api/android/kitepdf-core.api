@@ -229,6 +229,42 @@ public final class io/github/yuroyami/kitepdf/core/KiteDocument$DefaultImpls {
 	public static fun topOf (Lio/github/yuroyami/kitepdf/core/KiteDocument;Lio/github/yuroyami/kitepdf/core/KiteBookmark;)Ljava/lang/Double;
 }
 
+public final class io/github/yuroyami/kitepdf/core/KiteDocumentPlan {
+	public fun <init> (Lio/github/yuroyami/kitepdf/core/KiteDocument;Ljava/util/List;Lio/github/yuroyami/kitepdf/core/KiteCancellation;Lkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function1;)V
+	public synthetic fun <init> (Lio/github/yuroyami/kitepdf/core/KiteDocument;Ljava/util/List;Lio/github/yuroyami/kitepdf/core/KiteCancellation;Lkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function1;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun chapterOf (I)I
+	public final fun getCurrent ()I
+	public final fun getDocument ()Lio/github/yuroyami/kitepdf/core/KiteDocument;
+	public final fun getIndices ()Ljava/util/List;
+	public final fun getOutline ()Ljava/util/List;
+	public final fun getSize ()I
+	public final fun links (I)Ljava/util/List;
+	public final fun page (I)Lio/github/yuroyami/kitepdf/core/KitePage;
+	public final fun sizeAt (ILkotlin/jvm/functions/Function1;)Lio/github/yuroyami/kitepdf/core/KitePaperSize;
+	public static synthetic fun sizeAt$default (Lio/github/yuroyami/kitepdf/core/KiteDocumentPlan;ILkotlin/jvm/functions/Function1;ILjava/lang/Object;)Lio/github/yuroyami/kitepdf/core/KitePaperSize;
+	public final fun take (ILkotlin/jvm/functions/Function1;)Ljava/lang/Object;
+}
+
+public final class io/github/yuroyami/kitepdf/core/KiteDocumentPlan$Entry {
+	public fun <init> (Ljava/lang/String;Lio/github/yuroyami/kitepdf/core/KiteDocumentPlan$Place;Ljava/util/List;)V
+	public final fun getChildren ()Ljava/util/List;
+	public final fun getPlace ()Lio/github/yuroyami/kitepdf/core/KiteDocumentPlan$Place;
+	public final fun getTitle ()Ljava/lang/String;
+}
+
+public final class io/github/yuroyami/kitepdf/core/KiteDocumentPlan$Link {
+	public fun <init> (Lio/github/yuroyami/kitepdf/core/KiteRectangle;Ljava/lang/String;Lio/github/yuroyami/kitepdf/core/KiteDocumentPlan$Place;)V
+	public final fun getPlace ()Lio/github/yuroyami/kitepdf/core/KiteDocumentPlan$Place;
+	public final fun getRect ()Lio/github/yuroyami/kitepdf/core/KiteRectangle;
+	public final fun getUri ()Ljava/lang/String;
+}
+
+public final class io/github/yuroyami/kitepdf/core/KiteDocumentPlan$Place {
+	public fun <init> (ILjava/lang/Double;)V
+	public final fun getPosition ()I
+	public final fun getTop ()Ljava/lang/Double;
+}
+
 public final class io/github/yuroyami/kitepdf/core/KiteDocumentSearchKt {
 	public static final fun search (Lio/github/yuroyami/kitepdf/core/KiteDocument;Ljava/lang/String;Lio/github/yuroyami/kitepdf/core/KiteSearchOptions;)Lkotlin/sequences/Sequence;
 	public static synthetic fun search$default (Lio/github/yuroyami/kitepdf/core/KiteDocument;Ljava/lang/String;Lio/github/yuroyami/kitepdf/core/KiteSearchOptions;ILjava/lang/Object;)Lkotlin/sequences/Sequence;
@@ -372,9 +408,11 @@ public final class io/github/yuroyami/kitepdf/core/KiteMotion$DefaultImpls {
 public final class io/github/yuroyami/kitepdf/core/KiteOutlineItem {
 	public fun <init> (Ljava/lang/String;Ljava/lang/Integer;Ljava/util/List;Lio/github/yuroyami/kitepdf/core/KiteBookmark;)V
 	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/Integer;Ljava/util/List;Lio/github/yuroyami/kitepdf/core/KiteBookmark;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Ljava/lang/String;Ljava/lang/Integer;Ljava/util/List;Lio/github/yuroyami/kitepdf/core/KiteBookmark;Lkotlin/jvm/functions/Function0;)V
 	public final fun getChildren ()Ljava/util/List;
 	public final fun getPageIndex ()Ljava/lang/Integer;
 	public final fun getTarget ()Lio/github/yuroyami/kitepdf/core/KiteBookmark;
+	public final fun getTargetY ()Ljava/lang/Double;
 	public final fun getTitle ()Ljava/lang/String;
 }
 
@@ -432,6 +470,35 @@ public final class io/github/yuroyami/kitepdf/core/KitePageSide : java/lang/Enum
 	public static fun getEntries ()Lkotlin/enums/EnumEntries;
 	public static fun valueOf (Ljava/lang/String;)Lio/github/yuroyami/kitepdf/core/KitePageSide;
 	public static fun values ()[Lio/github/yuroyami/kitepdf/core/KitePageSide;
+}
+
+public final class io/github/yuroyami/kitepdf/core/KitePaperSize {
+	public static final field Companion Lio/github/yuroyami/kitepdf/core/KitePaperSize$Companion;
+	public fun <init> (DD)V
+	public final fun component1 ()D
+	public final fun component2 ()D
+	public final fun copy (DD)Lio/github/yuroyami/kitepdf/core/KitePaperSize;
+	public static synthetic fun copy$default (Lio/github/yuroyami/kitepdf/core/KitePaperSize;DDILjava/lang/Object;)Lio/github/yuroyami/kitepdf/core/KitePaperSize;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getHeight ()D
+	public final fun getWidth ()D
+	public fun hashCode ()I
+	public final fun landscape ()Lio/github/yuroyami/kitepdf/core/KitePaperSize;
+	public final fun portrait ()Lio/github/yuroyami/kitepdf/core/KitePaperSize;
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/yuroyami/kitepdf/core/KitePaperSize$Companion {
+	public final fun getA3 ()Lio/github/yuroyami/kitepdf/core/KitePaperSize;
+	public final fun getA4 ()Lio/github/yuroyami/kitepdf/core/KitePaperSize;
+	public final fun getA5 ()Lio/github/yuroyami/kitepdf/core/KitePaperSize;
+	public final fun getA6 ()Lio/github/yuroyami/kitepdf/core/KitePaperSize;
+	public final fun getB5 ()Lio/github/yuroyami/kitepdf/core/KitePaperSize;
+	public final fun getJisB5 ()Lio/github/yuroyami/kitepdf/core/KitePaperSize;
+	public final fun getLegal ()Lio/github/yuroyami/kitepdf/core/KitePaperSize;
+	public final fun getLetter ()Lio/github/yuroyami/kitepdf/core/KitePaperSize;
+	public final fun getTabloid ()Lio/github/yuroyami/kitepdf/core/KitePaperSize;
+	public final fun millimeters (DD)Lio/github/yuroyami/kitepdf/core/KitePaperSize;
 }
 
 public final class io/github/yuroyami/kitepdf/core/KiteRasterGeometry {
@@ -674,6 +741,11 @@ public final class io/github/yuroyami/kitepdf/core/KiteTextRangeHits {
 	public final fun getHits ()Ljava/util/List;
 	public final fun getRange ()Lio/github/yuroyami/kitepdf/core/KiteTextRange;
 	public final fun getRepaired ()Z
+}
+
+public final class io/github/yuroyami/kitepdf/core/KiteUnpaintedTextKt {
+	public static final fun drawUnpaintedText (Lio/github/yuroyami/kitepdf/core/KitePage;Lio/github/yuroyami/kitepdf/core/render/KiteCanvas;Lio/github/yuroyami/kitepdf/core/render/KiteDisplayList;Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;)V
+	public static synthetic fun drawUnpaintedText$default (Lio/github/yuroyami/kitepdf/core/KitePage;Lio/github/yuroyami/kitepdf/core/render/KiteCanvas;Lio/github/yuroyami/kitepdf/core/render/KiteDisplayList;Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;ILjava/lang/Object;)V
 }
 
 public final class io/github/yuroyami/kitepdf/core/KiteWarning {
@@ -3889,5 +3961,12 @@ public final class io/github/yuroyami/kitepdf/core/zip/ZipReader {
 }
 
 public final class io/github/yuroyami/kitepdf/core/zip/ZipReader$Companion {
+}
+
+public final class io/github/yuroyami/kitepdf/core/zip/ZipStreamWriter {
+	public fun <init> (Lio/github/yuroyami/kitepdf/core/KiteByteSink;)V
+	public final fun finish ()V
+	public final fun put (Ljava/lang/String;[BLjava/lang/Boolean;)V
+	public static synthetic fun put$default (Lio/github/yuroyami/kitepdf/core/zip/ZipStreamWriter;Ljava/lang/String;[BLjava/lang/Boolean;ILjava/lang/Object;)V
 }
 
