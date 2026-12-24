@@ -7,6 +7,10 @@ import io.github.yuroyami.kitepdf.PdfDocument
 import io.github.yuroyami.kitepdf.PdfFormField
 import io.github.yuroyami.kitepdf.PdfFormState
 import io.github.yuroyami.kitepdf.core.parser.PdfArray
+import io.github.yuroyami.kitepdf.core.parser.PdfBoolean
+import io.github.yuroyami.kitepdf.core.parser.PdfObject
+import io.github.yuroyami.kitepdf.core.parser.PdfReference
+import io.github.yuroyami.kitepdf.core.parser.PdfString
 import io.github.yuroyami.kitepdf.core.withLock
 import io.github.yuroyami.kitepdf.core.script.KiteScriptEngine
 import io.github.yuroyami.kitepdf.core.script.KiteScriptException
@@ -441,7 +445,8 @@ public class PdfScriptRunner(
     private suspend fun documentOpenHere(): List<KiteScriptException> {
         val before = recordedFailures
         documentScriptsHere()
-        (document.openAction as? PdfAction.JavaScript)?.let { runAction(it, "openAction") }
+        // Where a file opens is the viewer's to decide, so a go-to in this chain asks for nothing.
+        perform(document.openAction, moves = false) { runAction(it, "openAction") }
         return failuresSince(before)
     }
 
@@ -465,16 +470,18 @@ public class PdfScriptRunner(
 
     private suspend fun pageOpenHere(pageIndex: Int): KiteScriptException? {
         currentPage = pageIndex
-        val action = document.pages.getOrNull(pageIndex)?.openAction as? PdfAction.JavaScript
-        return action?.let { runAction(it, "page $pageIndex open") }
+        val before = recordedFailures
+        perform(document.pages.getOrNull(pageIndex)?.openAction) { runAction(it, "page $pageIndex open") }
+        return failuresSince(before).firstOrNull()
     }
 
     /** Runs the page's close script, its `/AA /C` entry. */
     public fun runPageClose(pageIndex: Int): KiteScriptException? = onScriptThread { pageCloseHere(pageIndex) }
 
     private suspend fun pageCloseHere(pageIndex: Int): KiteScriptException? {
-        val action = document.pages.getOrNull(pageIndex)?.closeAction as? PdfAction.JavaScript
-        return action?.let { runAction(it, "page $pageIndex close") }
+        val before = recordedFailures
+        perform(document.pages.getOrNull(pageIndex)?.closeAction) { runAction(it, "page $pageIndex close") }
+        return failuresSince(before).firstOrNull()
     }
 
     /** Runs one JavaScript action, such as a link's or a button's. */
@@ -492,6 +499,85 @@ public class PdfScriptRunner(
         evaluate(action.script, name)
         return failuresSince(before).firstOrNull()
     }
+
+    /**
+     * Performs the action of a trigger and the actions that its `/Next` chains after it, in order
+     * (ISO 32000-1, 12.6.2, Table 193; #1278). [script] runs a script. A reset or a hide changes the
+     * form here, and any other action goes to the host as a request. Without [moves] an action that
+     * moves the reader is left out.
+     */
+    private suspend fun perform(action: PdfAction?, moves: Boolean = true, script: suspend (PdfAction.JavaScript) -> Unit) {
+        if (action == null || !policy.enabled) return
+        val chain = try {
+            action.withNext(document)
+        } catch (_: io.github.yuroyami.kitepdf.core.PdfFormatException) {
+            // A chain that points at a missing object ends there (#441).
+            listOf(action)
+        }
+        for (step in chain) {
+            if (step is PdfAction.JavaScript) script(step)
+            else if (!performOnForm(step)) requestOf(step)?.takeIf { moves || it !is PdfScriptRequest.GoTo }?.let(host::request)
+        }
+    }
+
+    /** Performs a form reset or a hide action, or answers false for any other (ISO 32000-1, 12.7.5.3 and 12.6.4.10). */
+    private fun performOnForm(action: PdfAction): Boolean {
+        when {
+            action is PdfAction.ResetForm -> {
+                formState.resetForm(action)
+                noteChange(null)
+            }
+            action is PdfAction.Unknown && action.type == "Hide" -> {
+                val hide = (resolved(action.raw["H"]) as? PdfBoolean)?.value ?: true
+                val target = resolved(action.raw["T"])
+                if (target is PdfArray) target.forEach { hideTarget(it, hide) } else hideTarget(action.raw["T"], hide)
+            }
+            else -> return false
+        }
+        return true
+    }
+
+    /** Hides or shows what one `/T` entry of a hide action names: a field by its name, or a widget by its reference. */
+    private fun hideTarget(target: PdfObject?, hide: Boolean) {
+        val name = (resolved(target) as? PdfString)?.asText()
+        for (field in document.formFields) {
+            val full = field.fullyQualifiedName
+            if (name != null) {
+                if (full == name || full.startsWith("$name.")) formState.setHidden(full, hide)
+            } else if (target is PdfReference) {
+                if (field.fieldReference == target) formState.setHidden(full, hide)
+                else field.widgets.forEachIndexed { index, widget -> if (widget.reference == target) formState.setHidden(full, index, hide) }
+            }
+        }
+    }
+
+    private fun resolved(value: PdfObject?): PdfObject? = try {
+        if (value is PdfReference) document.resolve(value) else value
+    } catch (_: io.github.yuroyami.kitepdf.core.PdfFormatException) {
+        null
+    }
+
+    /** The request that an action makes of the host, or null for one that no request stands for. */
+    private fun requestOf(action: PdfAction): PdfScriptRequest? = when (action) {
+        is PdfAction.GoTo -> document.resolveDestination(action.destination)?.pageIndex?.let { PdfScriptRequest.GoTo(it, null) }
+        is PdfAction.Named -> when (action.name) {
+            PdfAction.NamedActionType.NextPage -> pageRequest(currentPage + 1)
+            PdfAction.NamedActionType.PrevPage -> pageRequest(currentPage - 1)
+            PdfAction.NamedActionType.FirstPage -> pageRequest(0)
+            PdfAction.NamedActionType.LastPage -> pageRequest(document.pageCount - 1)
+            PdfAction.NamedActionType.Print -> PdfScriptRequest.Print
+            PdfAction.NamedActionType.Other -> PdfScriptRequest.MenuItem(action.nameRaw)
+        }
+        is PdfAction.Uri -> PdfScriptRequest.LaunchUrl(action.uri)
+        is PdfAction.SubmitForm -> PdfScriptRequest.SubmitForm(action.url.orEmpty())
+        else -> {
+            io.github.yuroyami.kitepdf.core.kiteWarn { "action: a trigger's ${action::class.simpleName} action is not performed" }
+            null
+        }
+    }
+
+    private fun pageRequest(page: Int): PdfScriptRequest? =
+        if (page in 0 until document.pageCount) PdfScriptRequest.GoTo(page, null) else null
 
     /* ─── the form ──────────────────────────────────────────────────────── */
 
@@ -810,8 +896,8 @@ public class PdfScriptRunner(
 
     /**
      * Performs one action of a widget's `/A` chain. A script runs as the field's mouse up event,
-     * which is where Acrobat keeps a button's mouse up script, and a form reset is followed by a
-     * calculation round, as MuPDF does after one.
+     * which is where Acrobat keeps a button's mouse up script. A form reset is followed by a
+     * calculation round, as MuPDF does after one, and a hide action changes the form's visibility.
      */
     override suspend fun runWidgetAction(fieldName: String, action: PdfAction): Boolean = when (action) {
         is PdfAction.JavaScript -> {
@@ -821,13 +907,9 @@ public class PdfScriptRunner(
             }
             true
         }
-        is PdfAction.ResetForm -> {
-            pausingCall {
-                formState.resetForm(action)
-                ensureEngine()
-                noteChange(fieldName)
-            }
-            true
+        is PdfAction.ResetForm, is PdfAction.Unknown -> pausingCall {
+            ensureEngine()
+            performOnForm(action).also { if (action is PdfAction.ResetForm) noteChange(fieldName) }
         }
         else -> false
     }
@@ -843,8 +925,7 @@ public class PdfScriptRunner(
         ensureEngine()
         val field = if (policy.enabled) document.formField(fieldName) else null
         val actions = if (widgetIndex == null) field?.additionalActions else field?.widgets?.getOrNull(widgetIndex)?.additionalActions
-        val action = actions?.let(select) as? PdfAction.JavaScript
-        if (action != null) fieldEvent(fieldName, eventName, action)
+        perform(actions?.let(select)) { fieldEvent(fieldName, eventName, it) }
         then()
     }
 
@@ -1026,7 +1107,7 @@ public class PdfScriptRunner(
         val byReference = document.formFields.associateBy { it.fieldReference }
         val names = ArrayList<String>()
         for (entry in order) {
-            val reference = entry as? io.github.yuroyami.kitepdf.core.parser.PdfReference ?: continue
+            val reference = entry as? PdfReference ?: continue
             byReference[reference]?.let { names.add(it.fullyQualifiedName) }
         }
         return names

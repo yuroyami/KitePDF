@@ -513,6 +513,9 @@ internal class PdfScriptHost(
         hooks.onRequest(request)
     }
 
+    /** Hands [request] to the host, for a script or for an action that a trigger chains (#1278). */
+    fun request(request: PdfScriptRequest): Unit = hooks.onRequest(request)
+
     /** Set by the runner, because a calculation round is the runner's own job. */
     var calculateNow: (() -> Unit)? = null
 

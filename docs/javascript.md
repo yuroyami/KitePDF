@@ -55,6 +55,8 @@ The values go into `runner.formState`, a `PdfFormState`, and the file does not c
 
 `PdfScriptRunner` runs the document and page scripts, and the field scripts while the reader fills in a form. `KiteDocView` calls the runner for each of these events when you [pass it a runner](#scripts-in-the-compose-viewer).
 
+An action can chain others after it, and the runner performs the whole chain in order. It runs the scripts, resets the form and hides or shows fields. It sends a link, a submit, a print or a go-to to `onRequest`, except a go-to in the open action, because the viewer decides where a file opens.
+
 ### What scripts can reach
 
 The target is the PDF viewer of Chrome: a script that works there should work here. Chrome uses PDFium, which puts the members of the document on the global object, so both spellings work:
