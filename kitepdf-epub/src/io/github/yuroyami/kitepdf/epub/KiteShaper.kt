@@ -70,7 +70,7 @@ public class KiteShaper private constructor(private val face: EmbeddedFace) {
         for (k in order) {
             val g = logical[k]
             val base = g.base
-            xs[k] = if (base != null) Double.NaN else pen
+            xs[k] = if (base != null) Double.NaN else pen + g.dx
             pen += g.advance
         }
         // A mark sits at its base, wherever the line put the base.
@@ -93,7 +93,9 @@ public class KiteShaper private constructor(private val face: EmbeddedFace) {
     private class Placed(
         val gid: Int, var advance: Double, val textStart: Int, val textEnd: Int, val level: Int,
         /** The logical index of the glyph a mark attaches to, or null. */
-        var base: Int? = null, var dx: Double = 0.0, var dy: Double = 0.0, val invisible: Boolean = false,
+        var base: Int? = null,
+        /** The offset from the pen, or for a mark from its base. */
+        var dx: Double = 0.0, var dy: Double = 0.0, val invisible: Boolean = false,
         val glyph: GsubGlyph? = null,
     )
 
@@ -125,6 +127,26 @@ public class KiteShaper private constructor(private val face: EmbeddedFace) {
             if (kern != 0.0) { if (rtl) b.advance += kern else a.advance += kern }
         }
         attachMarks(out, first, script, language)
+        place(out, first, script, rtl, language)
+    }
+
+    /**
+     * The GPOS single, cursive and contextual positioning of a word, which makes the letters of Nastaliq
+     * climb (#1134): the lookups that the layout applies in `placeWord`. A mark moves with its base.
+     */
+    private fun place(glyphs: List<Placed>, first: Int, script: String, rtl: Boolean, language: String?) {
+        val plan = face.positioningPlan(script, language) ?: return
+        val gids = IntArray(glyphs.size - first) { glyphs[first + it].gid }
+        val placement = face.place(gids, rtl, plan) ?: return
+        val scale = 1000.0 / face.unitsPerEm
+        for (k in gids.indices) {
+            val g = glyphs[first + k]
+            g.dx += placement.xOffset[k] * scale
+            g.dy += placement.yOffset[k] * scale
+            if (!g.invisible) g.advance += (placement.xAdvance[k] - face.advanceRaw(gids[k])) * scale
+        }
+        // Across the page, a mark takes its place from its base already.
+        for (k in gids.indices) glyphs[first + k].let { g -> g.base?.let { g.dy += glyphs[it].dy } }
     }
 
     /** The GPOS marks of a word: onto the mark below them, a ligature component, or the base, as the layout attaches them. */
@@ -142,7 +164,11 @@ public class KiteShaper private constructor(private val face: EmbeddedFace) {
                 val stack = if (stacked.isEmpty()) null else
                     face.markStack(IntArray(stacked.size) { glyphs[stacked[stacked.size - 1 - it].first].gid }, c.gid, plan)
                 val off = stack?.let { (o, at) -> stacked[stacked.size - 1 - at].let { (it.second + o.first) to (it.third + o.second) } }
-                    ?: (if (components > 1) face.markLigatureOffset(b.gid, c.gid, components - 1, plan) else null)
+                    // The component the mark was typed after, or else the last, as the layout picks it.
+                    ?: (if (components > 1) {
+                        val component = c.glyph?.component?.takeIf { it > 0 }?.coerceAtMost(components) ?: components
+                        face.markLigatureOffset(b.gid, c.gid, component - 1, plan)
+                    } else null)
                     ?: face.markOffset(b.gid, c.gid, plan)
                 if (off != null) {
                     c.base = base
@@ -151,6 +177,8 @@ public class KiteShaper private constructor(private val face: EmbeddedFace) {
                     stacked += Triple(k, off.first, off.second)
                     continue
                 }
+                // A mark that nothing attaches stays between the base and the marks after it.
+                if (face.isMark(c.gid)) continue
             }
             base = k
             stacked.clear()

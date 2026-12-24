@@ -14,14 +14,14 @@ class KiteShaperTest {
     private fun font(name: String): File =
         File(HarfBuzzOracle.fontsDir().orOracle("The Noto fonts of mupdf-master/resources"), name).takeIf { it.exists() }.orOracle(name)
 
-    private fun check(fontName: String, words: List<String>) {
+    private fun check(fontName: String, words: List<String>, language: String? = null) {
         val tool = HarfBuzzOracle.hbShape().orOracle("hb-shape")
         val file = font(fontName)
         val shaper = KiteShaper.load(file.readBytes())
         val expected = HarfBuzzOracle.positioned(tool, file, words)
         val scale = 1000.0 / shaper.unitsPerEm
         for ((i, word) in words.withIndex()) {
-            val line = shaper.shape(word)
+            val line = shaper.shape(word, language = language)
             assertEquals(expected[i].map { it.gid }, line.glyphs.map { it.gid }, "the glyphs of '$word'")
             var pen = 0
             for ((k, hb) in expected[i].withIndex()) {
@@ -43,6 +43,14 @@ class KiteShaperTest {
     @Test
     fun arabic_shapes_as_harfbuzz_shapes_it() =
         check("NotoNaskhArabic-Regular.otf", listOf("سلام", "العربية", "مُحَمَّد", "بِسْمِ"))
+
+    /** Letters that climb by cursive attachment, with and without marks (#1134). */
+    @Test
+    fun nastaliq_shapes_as_harfbuzz_shapes_it() {
+        val name = listOf("NotoNastaliqUrdu.ttf", "NotoNastaliqUrdu-Regular.ttf", "NotoNastaliqUrdu-Regular.otf")
+            .firstOrNull { File(HarfBuzzOracle.fontsDir().orOracle("The Noto fonts of mupdf-master/resources"), it).exists() }.orOracle("NotoNastaliqUrdu")
+        check(name, listOf("محمد", "نستعلیق", "پاکستان", "خوبصورت", "مُحَمَّد", "عِلْم"))
+    }
 
     @Test
     fun a_right_to_left_line_runs_from_the_right_and_keeps_its_text() {
