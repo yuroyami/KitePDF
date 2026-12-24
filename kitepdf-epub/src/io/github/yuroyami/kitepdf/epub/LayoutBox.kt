@@ -34,6 +34,10 @@ internal sealed class LayoutBox {
     /** What the source element says this content IS; null when it says nothing. */
     var semantics: BoxSemantics? = null
 
+    /** For a float or an absolute box in a block's text: whether white space stands on either side of it there, which copied text keeps (#1192). */
+    var spaceBefore: Boolean = false
+    var spaceAfter: Boolean = false
+
     /** The target of an inline `<a href>` this block was lifted out of (#214). */
     var linkHref: String? = null
 
@@ -242,6 +246,8 @@ internal class PlacedImage(
     val rise: Double = 0.0,
     /** False for `visibility: hidden` (see [InlineRun.visible]). */
     val visible: Boolean = true,
+    /** Where the image stands in its block's text, in code points, or -1. */
+    val source: Int = -1,
 )
 
 /** A formula placed on a line, its baseline on the line's, at document-space inline position [x] (#32). */
@@ -256,6 +262,13 @@ internal class PlacedMath(
     val alpha: Double = 1.0,
     /** False for `visibility: hidden` (see [InlineRun.visible]). */
     val visible: Boolean = true,
+)
+
+/** A float or an absolute box in the text of a line, whose place there is [x] (#1192). */
+internal class LineAside(
+    val box: LayoutBox,
+    /** Mutable as [PlacedRun.x] is. */
+    var x: Double,
 )
 
 /** A laid-out line inside a [TextBlockBox]; [yTop] is absolute document-down. */
@@ -281,7 +294,15 @@ internal class PositionedLine(
      * and read with this line (CSS 2.1, 9.2.4; #840).
      */
     val blocks: List<BlockBox> = emptyList(),
+    /** The floats and absolute boxes whose place is in this line's text, in the text's order (#1192). */
+    var asides: List<LineAside> = emptyList(),
 ) {
+    /** False when the floats beside the line at its real height leave it another width than it was set in. */
+    var insetsHold: Boolean = true
+
+    /** Every box that hangs on the line: its inline-blocks and its floats and absolute boxes. */
+    val boxes: List<LayoutBox> get() = if (asides.isEmpty()) blocks else blocks + asides.map { it.box }
+
     /** Owning box + line index, filled after layout, for the paginator's widows/orphans. */
     var owner: TextBlockBox? = null
     var ownerIndex: Int = 0

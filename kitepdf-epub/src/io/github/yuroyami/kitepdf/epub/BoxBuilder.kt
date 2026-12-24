@@ -10,6 +10,7 @@ import io.github.yuroyami.kitepdf.core.xml.KiteXmlNode
 
 import io.github.yuroyami.kitepdf.epub.css.BorderStyle
 import io.github.yuroyami.kitepdf.epub.css.ComputedStyle
+import io.github.yuroyami.kitepdf.epub.css.CssClear
 import io.github.yuroyami.kitepdf.epub.css.CssColor
 import io.github.yuroyami.kitepdf.epub.css.CssFloat
 import io.github.yuroyami.kitepdf.epub.css.CssVAlign
@@ -110,7 +111,7 @@ internal class BoxBuilder(
         frames.removeAt(frames.lastIndex)
         val box = frame.close()
         val parent = frames.lastOrNull() ?: return box
-        parent.hoist(listOf(box))
+        parent.land(box.style, listOf(box))
         return null
     }
 
@@ -165,8 +166,18 @@ internal class BoxBuilder(
                 children.add(TextBlockBox(style, inl.take(), pendingMarker, markerColor).also { it.semantics = sem })
                 pendingMarker = null
             } else {
+                // Floats and absolute boxes with no text around them are children of the block itself.
+                children.addAll(inl.takeAsides())
                 inl.reset()
             }
+        }
+
+        /**
+         * Puts [boxes], built of one element of [cs], in the block: a float or an absolute box
+         * stands in the text where its element does and does not split it (CSS 2.1, 9.5; #1192).
+         */
+        fun land(cs: ComputedStyle, boxes: List<LayoutBox>) {
+            if (cs.outOfFlow && style.display != Display.FLEX && style.display != Display.GRID) inl.addAsides(boxes) else hoist(boxes)
         }
 
         // CSS 2.1, 9.2.1.1: a block inside an inline splits the inline. The
@@ -192,7 +203,7 @@ internal class BoxBuilder(
         private fun injectPseudo(side: PseudoSide) {
             if (isRoot || anonymous) return
             val pc = resolver.computePseudo(el, ancestors, style, side) ?: return
-            if (pc.style.display == Display.BLOCK || pc.style.display == Display.FLEX || pc.style.display == Display.GRID) { flush(); children.add(pseudoBlock(pc)) }
+            if (pc.style.display == Display.BLOCK || pc.style.display == Display.FLEX || pc.style.display == Display.GRID) land(pc.style, listOf(pseudoBlock(pc)))
             else inl.appendText(pc.text, pc.style)
         }
 
@@ -202,7 +213,7 @@ internal class BoxBuilder(
                 is KiteXmlNode.Text -> inl.appendText(child.text, style)
                 is KiteXmlNode.Comment -> {}
                 is KiteXmlNode.Element -> {
-                    if (child.tag == "br") { inl.addBreak(); return null }
+                    if (child.tag == "br") { lineBreak(child, childAncestors, style, inl); return null }
                     if (child.tag == "img" || child.tag == "image") {
                         // An image's id is an anchor, as an inline element's is, so a link or a fragment finds its page (#36).
                         child.attrs["id"]?.takeIf { it.isNotBlank() }?.let(pendingAnchors::add)
@@ -224,21 +235,18 @@ internal class BoxBuilder(
                                     element = child.takeIf { tracksElements },
                                 )
                             } else {
-                                flush()
                                 // The attributes are CSS pixels, 0.75pt each, in block mode too (#112).
-                                children.add(
-                                    ImageBox(cs, resolveHref(src), attrWidth = aw?.times(0.75), attrHeight = ah?.times(0.75)).also {
-                                        it.semantics = imageSemantics(child, sem)
-                                        it.source = child
-                                    },
-                                )
+                                val image = ImageBox(cs, resolveHref(src), attrWidth = aw?.times(0.75), attrHeight = ah?.times(0.75))
+                                image.semantics = imageSemantics(child, sem)
+                                image.source = child
+                                landKeepingIds(cs, image)
                             }
                         }
                         return null
                     }
                     if (child.tag == "video" || child.tag == "audio") {
                         val cs = resolver.compute(child, childAncestors, style)
-                        if (cs.display != Display.NONE) mediaBox(child, cs, sem)?.let { box -> flush(); children.add(box) }
+                        if (cs.display != Display.NONE) mediaBox(child, cs, sem)?.let { box -> landKeepingIds(cs, box) }
                         return null
                     }
                     if (child.tag == "math") {
@@ -249,7 +257,7 @@ internal class BoxBuilder(
                         when {
                             // The layout sets formulas horizontally only, so vertical text keeps the linear text.
                             style.writingMode != WritingMode.HORIZONTAL -> inl.appendText(math.readingText, cs)
-                            math.display || cs.display == Display.BLOCK -> { flush(); children.add(mathBlock(math, cs)) }
+                            math.display || cs.display == Display.BLOCK -> landKeepingIds(cs, mathBlock(math, cs))
                             else -> inl.addMath(math, cs)
                         }
                         return null
@@ -260,8 +268,7 @@ internal class BoxBuilder(
                         val box = embedBox(child, cs, childAncestors, sem)
                         if (box != null) {
                             box.source = child
-                            flush()
-                            children.add(box)
+                            landKeepingIds(cs, box)
                             return null
                         }
                         // Any other object shows its fallback children, as it did.
@@ -279,8 +286,7 @@ internal class BoxBuilder(
                         ) {
                             inl.addImage("", style, cs.pageDeclaredWidthPt ?: w, cs.pageDeclaredHeightPt ?: h, alt = "", objectFit = cs.objectFit, smoothImages = cs.smoothImages, visible = cs.visible, svg = svg, element = child.takeIf { tracksElements })
                         } else {
-                            flush()
-                            children.add(ImageBox(cs, "", svg, attrWidth = w, attrHeight = h).also { it.source = child })
+                            landKeepingIds(cs, ImageBox(cs, "", svg, attrWidth = w, attrHeight = h).also { it.source = child })
                         }
                         return null
                     }
@@ -304,14 +310,13 @@ internal class BoxBuilder(
                         }
                         // A hidden sprite sheet or glyph cache generates no box (CSS 2.1, 9.2.4, #275).
                         if (cs.display != Display.NONE) SvgImage.fromElement(child, resolver.svgSiblings(child))?.let {
-                            flush()
                             // Its width and height attributes are its intrinsic size, as on the line (#565).
                             val image = ImageBox(
                                 cs, "", it,
                                 attrWidth = svgSizePt(child.attrs["width"], cs), attrHeight = svgSizePt(child.attrs["height"], cs),
                             )
                             image.anchors += svgIds(child)
-                            children.add(image.also { box -> box.semantics = svgSemantics(child, sem); box.source = child })
+                            landKeepingIds(cs, image.also { box -> box.semantics = svgSemantics(child, sem); box.source = child })
                         }
                         return null
                     }
@@ -319,7 +324,7 @@ internal class BoxBuilder(
                     when (cs.display) {
                         Display.NONE -> {}
                         Display.INLINE, Display.INLINE_BLOCK -> processInline(child, cs, childAncestors, inl, pendingAnchors, ::hoist, sem)
-                        Display.TABLE -> hoist(buildTable(child, cs, childAncestors, sem))
+                        Display.TABLE -> land(cs, buildTable(child, cs, childAncestors, sem))
                         Display.LIST_ITEM -> return BuildFrame(child, cs, childAncestors, marker(cs, ordinal++).takeIf { cs.visible }, cs.ink, parentSem = sem)
                         // BLOCK, plus stray table parts outside a table: treat as blocks (no text lost).
                         else -> return BuildFrame(child, cs, childAncestors, null, CssColor.BLACK, parentSem = sem)
@@ -327,6 +332,13 @@ internal class BoxBuilder(
                 }
             }
             return null
+        }
+
+        /** [land] for a replaced element, whose own id is already waiting for the block that holds it. */
+        private fun landKeepingIds(cs: ComputedStyle, box: LayoutBox) {
+            if (cs.outOfFlow) return land(cs, listOf(box))
+            flush()
+            children.add(box)
         }
 
         /**
@@ -341,7 +353,9 @@ internal class BoxBuilder(
                 when (val n = el.children[k]) {
                     is KiteXmlNode.Text -> if (n.text.isNotBlank()) return true
                     is KiteXmlNode.Element -> {
-                        val display = resolver.compute(n, childAncestors, style).display
+                        val beside = resolver.compute(n, childAncestors, style)
+                        if (beside.outOfFlow) continue
+                        val display = beside.display
                         if (display != Display.INLINE && display != Display.INLINE_BLOCK) return false
                         if (n.textContent().isNotBlank()) return true
                     }
@@ -800,7 +814,7 @@ internal class BoxBuilder(
             val cs = resolver.compute(child, childAncestors, style)
             when (cs.display) {
                 Display.NONE -> {}
-                Display.INLINE, Display.INLINE_BLOCK -> if (cs.cssFloat != CssFloat.NONE || hasBlockContent(child, childAncestors, cs, depth + 1)) return true
+                Display.INLINE, Display.INLINE_BLOCK -> if (hasBlockContent(child, childAncestors, cs, depth + 1)) return true
                 else -> return true
             }
         }
@@ -850,13 +864,13 @@ internal class BoxBuilder(
             if (el.tag == "ruby") { processRuby(el, style, ancestors, inl, anchorSink, hoist, parentSem); return }
             // Inline generated content flows with the element's own runs (a
             // block-display pseudo inside an inline element is treated inline).
-            resolver.computePseudo(el, ancestors, style, PseudoSide.BEFORE)?.let { inl.appendText(it.text, it.style) }
+            resolver.computePseudo(el, ancestors, style, PseudoSide.BEFORE)?.let { appendPseudo(it, inl) }
             val childAncestors = listOf(el) + ancestors
             for (child in el.children) when (child) {
                 is KiteXmlNode.Text -> inl.appendText(child.text, style)
                 is KiteXmlNode.Comment -> {}
                 is KiteXmlNode.Element -> {
-                    if (child.tag == "br") { inl.addBreak(); continue }
+                    if (child.tag == "br") { lineBreak(child, childAncestors, style, inl); continue }
                     if (child.tag == "img" || child.tag == "image") {
                         // Inline image: flows on the line, bottom on the baseline.
                         child.attrs["id"]?.takeIf { it.isNotBlank() }?.let(anchorSink::add)
@@ -867,6 +881,14 @@ internal class BoxBuilder(
                             if (cs.display == Display.NONE) continue
                             val aw = child.attrs["width"]?.trim()?.removeSuffix("px")?.toDoubleOrNull()?.times(0.75)
                             val ah = child.attrs["height"]?.trim()?.removeSuffix("px")?.toDoubleOrNull()?.times(0.75)
+                            if (cs.outOfFlow) {
+                                // A floated picture leaves the line, inside a link or an em too (#1192).
+                                val image = ImageBox(cs, resolveHref(src), attrWidth = aw, attrHeight = ah)
+                                image.semantics = imageSemantics(child, parentSem)
+                                image.source = child
+                                inl.addAsides(linked(listOf(image), inl))
+                                continue
+                            }
                             inl.addImage(resolveHref(src), style, cs.pageDeclaredWidthPt ?: aw, cs.pageDeclaredHeightPt ?: ah, child.attrs["alt"], cs.objectFit, smoothImages = cs.smoothImages, visible = cs.visible, element = child.takeIf { tracksElements })
                         }
                         continue
@@ -874,7 +896,7 @@ internal class BoxBuilder(
                     if (child.tag == "video" || child.tag == "audio") {
                         // A media element takes a block of its own, as a block image does.
                         val cs = resolver.compute(child, childAncestors, style)
-                        if (cs.display != Display.NONE) mediaBox(child, cs, parentSem)?.let { hoist(listOf(it)) }
+                        if (cs.display != Display.NONE) mediaBox(child, cs, parentSem)?.let { land(cs, listOf(it), inl, hoist) }
                         continue
                     }
                     if (child.tag == "math") {
@@ -885,7 +907,7 @@ internal class BoxBuilder(
                         when {
                             style.writingMode != WritingMode.HORIZONTAL -> inl.appendText(math.readingText, cs)
                             // A display formula inside a paragraph takes a block of its own, centred.
-                            math.display || cs.display == Display.BLOCK -> hoist(listOf(mathBlock(math, cs)))
+                            math.display || cs.display == Display.BLOCK -> land(cs, listOf(mathBlock(math, cs)), inl, hoist)
                             else -> inl.addMath(math, cs)
                         }
                         continue
@@ -897,7 +919,7 @@ internal class BoxBuilder(
                         val box = embedBox(child, cs, childAncestors, parentSem)
                         if (box != null) {
                             box.source = child
-                            hoist(linked(listOf(box), inl))
+                            land(cs, linked(listOf(box), inl), inl, hoist)
                             continue
                         }
                     }
@@ -906,7 +928,11 @@ internal class BoxBuilder(
                         val cs = resolver.compute(child, childAncestors, style)
                         if (cs.display != Display.NONE) SvgImage.fromElement(drawing, null, canvasImages)?.let { svg ->
                             child.attrs["id"]?.takeIf { it.isNotBlank() }?.let(anchorSink::add)
-                            inl.addImage(
+                            if (cs.outOfFlow) {
+                                val image = ImageBox(cs, "", svg, attrWidth = canvasSizePt(drawing, "width"), attrHeight = canvasSizePt(drawing, "height"))
+                                image.source = child
+                                inl.addAsides(linked(listOf(image), inl))
+                            } else inl.addImage(
                                 "", style, cs.pageDeclaredWidthPt ?: canvasSizePt(drawing, "width"), cs.pageDeclaredHeightPt ?: canvasSizePt(drawing, "height"),
                                 alt = "", objectFit = cs.objectFit, smoothImages = cs.smoothImages, visible = cs.visible, svg = svg, element = child.takeIf { tracksElements },
                             )
@@ -921,7 +947,12 @@ internal class BoxBuilder(
                             // Its ids are an inline element's: the block that holds the line claims them (#523).
                             anchorSink += svgIds(child)
                             val sem = svgSemantics(child, parentSem)
-                            inl.addImage(
+                            if (cs.outOfFlow) {
+                                val image = ImageBox(cs, "", svg, attrWidth = svgSizePt(child.attrs["width"], cs), attrHeight = svgSizePt(child.attrs["height"], cs))
+                                image.semantics = sem
+                                image.source = child
+                                inl.addAsides(linked(listOf(image), inl))
+                            } else inl.addImage(
                                 "", style, cs.pageDeclaredWidthPt ?: svgSizePt(child.attrs["width"], cs), cs.pageDeclaredHeightPt ?: svgSizePt(child.attrs["height"], cs),
                                 alt = if (sem.hidden) "" else sem.label, objectFit = cs.objectFit, smoothImages = cs.smoothImages, visible = cs.visible, svg = svg,
                                 element = child.takeIf { tracksElements },
@@ -934,17 +965,17 @@ internal class BoxBuilder(
                         Display.NONE -> {}
                         Display.INLINE, Display.INLINE_BLOCK ->
                             processInline(child, cs, childAncestors, inl, anchorSink, hoist, parentSem)
-                        Display.TABLE -> hoist(linked(buildTable(child, cs, childAncestors, parentSem), inl))
+                        Display.TABLE -> land(cs, linked(buildTable(child, cs, childAncestors, parentSem), inl), inl, hoist)
                         // CSS 2.1, 9.2.1.1: a block inside an inline is hoisted
                         // to a sibling box; the inline runs resume after it. A
                         // list item hoisted from inline flow gets no marker, a
                         // deliberate simplification (a bare <li> inside a
                         // <span> is not a list).
-                        else -> hoist(linked(listOf(buildBlock(child, cs, childAncestors, null, CssColor.BLACK, parentSem = parentSem)), inl))
+                        else -> land(cs, linked(listOf(buildBlock(child, cs, childAncestors, null, CssColor.BLACK, parentSem = parentSem)), inl), inl, hoist)
                     }
                 }
             }
-            resolver.computePseudo(el, ancestors, style, PseudoSide.AFTER)?.let { inl.appendText(it.text, it.style) }
+            resolver.computePseudo(el, ancestors, style, PseudoSide.AFTER)?.let { appendPseudo(it, inl) }
         } finally {
             inl.endBackground(background)
             if (atom != null) inl.endBox(outerBox)
@@ -955,6 +986,25 @@ internal class BoxBuilder(
             if (speech != null) inl.endSpeech()
             if (link != null) inl.endLink()
         }
+    }
+
+    /**
+     * A `<br>`: it breaks the line unless it generates no box, and with a `clear` the text after it
+     * goes below the floats on that side (HTML, 15.3.4; #1176).
+     */
+    private fun lineBreak(el: KiteXmlNode.Element, ancestors: List<KiteXmlNode.Element>, parent: ComputedStyle, inl: Inline) {
+        val cs = resolver.compute(el, ancestors, parent)
+        if (cs.display != Display.NONE) inl.addBreak(cs.clear)
+    }
+
+    /** Generated content inside an inline element: text on its line, or a box that leaves the line when it floats (#1192). */
+    private fun appendPseudo(pc: PseudoContent, inl: Inline) {
+        if (pc.style.outOfFlow) inl.addAsides(listOf(pseudoBlock(pc))) else inl.appendText(pc.text, pc.style)
+    }
+
+    /** Puts [boxes] of an element of [cs] inside an inline element: in its text when they leave the flow, else between the blocks. */
+    private fun land(cs: ComputedStyle, boxes: List<LayoutBox>, inl: Inline, hoist: (List<LayoutBox>) -> Unit) {
+        if (cs.outOfFlow) inl.addAsides(boxes) else hoist(boxes)
     }
 
     /** Blocks lifted out of an inline `<a href>` stay part of that link (#214). */
@@ -1009,7 +1059,7 @@ internal class BoxBuilder(
                 is KiteXmlNode.Comment -> {}
                 is KiteXmlNode.Element -> when {
                     c.tag == "rt" || c.tag == "rp" -> {}
-                    c.tag == "br" -> inl.addBreak()
+                    c.tag == "br" -> lineBreak(c, childAncestors, style, inl)
                     else -> {
                         val cs = resolver.compute(c, childAncestors, style)
                         if (cs.display != Display.NONE) processInline(c, cs, childAncestors, inl, anchorSink, hoist, parentSem)
@@ -1137,8 +1187,19 @@ internal class BoxBuilder(
             pendingBreak = false; lastCp = 0
         }
 
-        fun addBreak() {
-            runs.add(InlineRun("", fontSizePt = 0.0, hardBreak = true))
+        /** Puts [boxes], which leave the flow, at this place of the text; the white space around them collapses as if they were not there. */
+        fun addAsides(boxes: List<LayoutBox>) {
+            for (b in boxes) {
+                b.spaceBefore = pendingSpace
+                runs.add(InlineRun("", fontSizePt = 0.0, aside = b))
+            }
+        }
+
+        /** The boxes of [addAsides] since the last text, when no text came. */
+        fun takeAsides(): List<LayoutBox> = runs.mapNotNull { it.aside }
+
+        fun addBreak(clear: CssClear = CssClear.NONE) {
+            runs.add(InlineRun("", fontSizePt = 0.0, hardBreak = true, clear = clear))
             pendingSpace = false; lastWasBreak = true; lastCp = 0
         }
 
@@ -1199,6 +1260,7 @@ internal class BoxBuilder(
                 val cp = codePointAt(raw, at)
                 at += charCount(cp)
                 if (collapsible(cp)) {
+                    if (b.isEmpty()) runs.lastOrNull()?.aside?.spaceAfter = true
                     if (!pendingSpace) { pendingSpaceRun = makeRun(" ", style); pendingBreak = false }
                     pendingSpace = true
                     if (cp == '\n'.code || cp == '\r'.code) pendingBreak = true

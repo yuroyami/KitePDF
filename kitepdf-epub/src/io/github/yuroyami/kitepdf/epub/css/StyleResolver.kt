@@ -20,6 +20,12 @@ internal val WIDTH_PERCENT_PROPERTIES: Set<String> = setOf(
 )
 
 /**
+ * The offsets and heights, whose percentages the layout resolves for a box out of the flow or a
+ * relative one, against its containing block (CSS 2.1, 9.3.2 and 10.5; #1210).
+ */
+private val PLACED_PERCENT_PROPERTIES: Set<String> = setOf("left", "right", "top", "bottom", "height", "min-height", "max-height")
+
+/**
  * The cascade. Given the UA sheet plus the document's author CSS, computes a
  * [ComputedStyle] for each element: match rules, pick a winner per property by
  * (origin/importance, specificity, source order), apply onto a style seeded with
@@ -332,6 +338,11 @@ internal class StyleResolver(
             attr("height")?.let(::dimension)?.let { offer("height", it, w) }
         }
         when (el.tag) {
+            // 15.3.4: clear on a line break ends the text beside the floats (#1176).
+            "br" -> when (val side = attr("clear")?.lowercase()) {
+                "left", "right" -> offer("clear", side, w)
+                "all", "both" -> offer("clear", "both", w)
+            }
             "table" -> {
                 el.attrs["border"]?.toDoubleOrNull()?.takeIf { it > 0 }?.let { borderAll("${it}px") }
                 el.attrs["cellspacing"]?.toDoubleOrNull()?.let { offer("border-spacing", "${it}px", w) }
@@ -914,7 +925,7 @@ internal class StyleResolver(
         fun len(ref: Double) = CssValues.length(v, b.fontSizePt, remPt, ref, viewportW, viewportH)
         // A percentage of a width is of the containing block's, which the layout knows: the value
         // resolves here against the page, and the share stays for the layout (CSS 2.1, 8.3, 8.4, 10.2, 16.1; #838).
-        if (prop in WIDTH_PERCENT_PROPERTIES) {
+        if (prop in WIDTH_PERCENT_PROPERTIES || prop in PLACED_PERCENT_PROPERTIES) {
             b.percents.remove(prop)
             val t = v.trim()
             if (t.endsWith("%")) t.dropLast(1).trim().toDoubleOrNull()?.takeIf { it.isFinite() }?.let { b.percents[prop] = it / 100.0 }
@@ -1001,9 +1012,8 @@ internal class StyleResolver(
             }
             "text-indent" -> len(refInlinePt)?.let { b.textIndentPt = it }
             "line-height" -> resolveLineHeight(b, v)
-            // An auto margin of a block is 0 before and after it (CSS 2.1, 10.6.3).
-            "margin-top" -> if (v.trim().equals("auto", ignoreCase = true)) b.marginTop = 0.0 else len(refInlinePt)?.let { b.marginTop = it }
-            "margin-bottom" -> if (v.trim().equals("auto", ignoreCase = true)) b.marginBottom = 0.0 else len(refInlinePt)?.let { b.marginBottom = it }
+            "margin-top" -> if (v.trim().lowercase() == "auto") { b.marginTopAuto = true; b.marginTop = 0.0 } else len(refInlinePt)?.let { b.marginTop = it; b.marginTopAuto = false }
+            "margin-bottom" -> if (v.trim().lowercase() == "auto") { b.marginBottomAuto = true; b.marginBottom = 0.0 } else len(refInlinePt)?.let { b.marginBottom = it; b.marginBottomAuto = false }
             "margin-left" -> if (v.trim().lowercase() == "auto") { b.marginLeftAuto = true; b.marginLeft = 0.0 } else len(refInlinePt)?.let { b.marginLeft = it; b.marginLeftAuto = false }
             "margin-right" -> if (v.trim().lowercase() == "auto") { b.marginRightAuto = true; b.marginRight = 0.0 } else len(refInlinePt)?.let { b.marginRight = it; b.marginRightAuto = false }
             "padding-top" -> len(refInlinePt)?.let { b.paddingTop = it }
@@ -1092,9 +1102,9 @@ internal class StyleResolver(
                 "relative" -> CssPosition.RELATIVE; else -> CssPosition.STATIC
             }
             "left" -> b.leftPt = sizeValue(b, v, refInlinePt)
-            "top" -> b.topPt = sizeValue(b, v, refInlinePt)
+            "top" -> b.topPt = sizeValue(b, v, refBlockPt)
             "right" -> b.rightPt = sizeValue(b, v, refInlinePt)
-            "bottom" -> b.bottomPt = sizeValue(b, v, refInlinePt)
+            "bottom" -> b.bottomPt = sizeValue(b, v, refBlockPt)
             "image-rendering" -> when (v.trim().lowercase()) {
                 "pixelated", "crisp-edges", "optimizespeed", "-webkit-optimize-contrast", "-moz-crisp-edges" -> b.smoothImages = false
                 "auto", "smooth", "high-quality", "optimizequality" -> b.smoothImages = true
@@ -1144,7 +1154,7 @@ internal class StyleResolver(
      * longhands, and a name this resolver does not read changes nothing.
      */
     private fun takeValue(dst: Builder, name: String, src: Builder) {
-        if (name in WIDTH_PERCENT_PROPERTIES) {
+        if (name in WIDTH_PERCENT_PROPERTIES || name in PLACED_PERCENT_PROPERTIES) {
             dst.percents.remove(name)
             src.percents[name]?.let { dst.percents[name] = it }
         }
@@ -1199,9 +1209,9 @@ internal class StyleResolver(
             "visibility" -> dst.visible = src.visible
             "list-style-type", "list-style" -> dst.listType = src.listType
             "vertical-align" -> dst.verticalAlign = src.verticalAlign
-            "margin-top" -> dst.marginTop = src.marginTop
+            "margin-top" -> { dst.marginTop = src.marginTop; dst.marginTopAuto = src.marginTopAuto }
             "margin-right" -> { dst.marginRight = src.marginRight; dst.marginRightAuto = src.marginRightAuto }
-            "margin-bottom" -> dst.marginBottom = src.marginBottom
+            "margin-bottom" -> { dst.marginBottom = src.marginBottom; dst.marginBottomAuto = src.marginBottomAuto }
             "margin-left" -> { dst.marginLeft = src.marginLeft; dst.marginLeftAuto = src.marginLeftAuto }
             "padding-top" -> dst.paddingTop = src.paddingTop
             "padding-right" -> dst.paddingRight = src.paddingRight
@@ -1674,6 +1684,7 @@ internal class StyleResolver(
         var borderBox = false // not inherited
         var breakBefore = false; var breakAfter = false; var breakInsideAvoid = false
         var marginLeftAuto = false; var marginRightAuto = false
+        var marginTopAuto = false; var marginBottomAuto = false
         var fontFamilyNames = parent.fontFamilyNames
         var direction = parent.direction
         var hyphensAuto = parent.hyphensAuto
@@ -1741,6 +1752,7 @@ internal class StyleResolver(
             decorationColor = (s.underline ?: s.lineThrough ?: s.overline)?.let { CssColor(it.color, it.alpha) }
             marginTop = s.marginTopPt; marginRight = s.marginRightPt; marginBottom = s.marginBottomPt; marginLeft = s.marginLeftPt
             marginLeftAuto = s.marginLeftAuto; marginRightAuto = s.marginRightAuto
+            marginTopAuto = s.marginTopAuto; marginBottomAuto = s.marginBottomAuto
             paddingTop = s.paddingTopPt; paddingRight = s.paddingRightPt; paddingBottom = s.paddingBottomPt; paddingLeft = s.paddingLeftPt
             verticalAlign = s.verticalAlign
             borderTopW = s.borderTop.width; borderTopStyle = s.borderTop.style; borderTopColor = s.borderTop.let { CssColor(it.color, it.alpha) }
@@ -1778,10 +1790,15 @@ internal class StyleResolver(
                 cssFloat = CssFloat.NONE
                 if (display == Display.INLINE || display == Display.INLINE_BLOCK) display = Display.BLOCK
             }
+            // CSS 2.1, 9.7: float does not apply to an absolute box.
+            if (position == CssPosition.ABSOLUTE || position == CssPosition.FIXED) cssFloat = CssFloat.NONE
             val outOfFlow = position == CssPosition.ABSOLUTE || position == CssPosition.FIXED || cssFloat != CssFloat.NONE
             // CSS Text Decoration 3, 2.1: lines reach in-flow descendants only, never the
             // contents of an inline block or of a floated or positioned box (#265).
             val inherits = display != Display.INLINE_BLOCK && !outOfFlow
+            // CSS 2.1, 9.7: a floated or absolute inline box computes to a block, so it leaves its line (#1192).
+            val fromLine = outOfFlow && (display == Display.INLINE || display == Display.INLINE_BLOCK)
+            if (fromLine) display = Display.BLOCK
             val ink = CssColor(color, colorAlpha)
             val line = decorationColor ?: ink
             val own = DecorationLine(line.color, fontSizePt, raised = verticalAlign != CssVAlign.BASELINE, alpha = line.alpha)
@@ -1791,12 +1808,7 @@ internal class StyleResolver(
             // An overline switches sides with a vertical underline that moves to the right (3.4).
             val overline = if (ownOverline) own.copy(position = underlinePosition) else parent.overline.takeIf { inherits }
             return ComputedStyle(
-                // CSS 9.7: an out-of-flow box is blockified, which is how
-                // `<img style="position:absolute">` gets a box of its own instead
-                // of flowing on a line.
-                if (display == Display.INLINE &&
-                    (position == CssPosition.ABSOLUTE || position == CssPosition.FIXED)
-                ) Display.BLOCK else display,
+                display,
                 fontSizePt, bold, italic, fontFamily, color, if (backgroundCurrent) ink.takeIf { it.alpha > 0.0 } else backgroundColor,
                 textAlign, textIndentPt, lineHeightFactor?.let { it * fontSizePt } ?: lineHeightPt,
                 marginTop, marginRight, marginBottom, marginLeft,
@@ -1855,6 +1867,9 @@ internal class StyleResolver(
                 flow = principalMode,
                 borderBox = if (borderBox) BorderBoxSizes(widthPt, minWidthPt, maxWidthPt, heightPt, minHeightPt, maxHeightPt) else null,
                 colorAlpha = colorAlpha,
+                marginTopAuto = marginTopAuto,
+                marginBottomAuto = marginBottomAuto,
+                fromLine = fromLine,
             ).withContentSizes()
         }
     }

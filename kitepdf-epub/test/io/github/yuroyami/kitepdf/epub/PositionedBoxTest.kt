@@ -113,8 +113,8 @@ class PositionedBoxTest {
                #pic{position:absolute;left:12pt;top:3pt}""",
         )
         val outer = root.child(0)
-        val pic = outer.children[0]
-        assertTrue(pic is ImageBox, "an out-of-flow image stops flowing on a line")
+        val pic = outer.all().filterIsInstance<ImageBox>().single()
+        assertTrue(outer.textLines().single().images.isEmpty(), "an out-of-flow image stops flowing on a line")
         assertEquals(outer.x + 12.0, pic.x, 1e-6)
         assertEquals(outer.y + 3.0, pic.y, 1e-6)
     }

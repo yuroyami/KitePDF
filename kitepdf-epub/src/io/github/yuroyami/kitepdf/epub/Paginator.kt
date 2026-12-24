@@ -303,6 +303,8 @@ internal object Paginator {
             is TableBox -> for (r in box.rows) for (cell in r.cells) gatherUnits(cell, chain + r, out, pageHeight)
             is TableRowBox -> {}
             is TextBlockBox -> for (l in box.lines) l.owner?.let { o ->
+                // A float is a unit of its own, as one beside the block is, so it moves to the next page when it does not fit (#1192).
+                for (a in l.asides) gatherUnits(a.box, chain, out, pageHeight)
                 if (l.blocks.isEmpty() || l.height <= pageHeight) {
                     out.add(Unit_(l.yTop, l.yTop + l.height, l, null, o, l.ownerIndex, o.lines.size, chain))
                     return@let
@@ -338,6 +340,7 @@ internal object Paginator {
             }
             is TableRowBox -> {}
             is TextBlockBox -> for (line in box.lines) {
+                for (a in line.asides) collect(a.box, lines, images, deco, links, embeds, effects, hits)
                 lines.add(line)
                 // An inline-block that holds blocks paints and reads right after its line (#840).
                 for (b in line.blocks) collect(b, lines, images, deco, links, embeds, effects, hits)
@@ -375,10 +378,14 @@ internal object Paginator {
                 if (b is TextBlockBox) flow.addAll(b.lines) else if (b is ImageBox) flow.add(b)
             }
             fun walk(b: LayoutBox) {
-                for (c in children(b)) {
+                fun place(c: LayoutBox) {
                     val z = c.style.zIndex ?: 0
                     when {
-                        c is TextBlockBox -> content(c)
+                        c is TextBlockBox -> {
+                            // The floats and the absolute boxes in the text take their own layers (#1192).
+                            for (line in c.lines) for (a in line.asides) place(a.box)
+                            content(c)
+                        }
                         c.style.position != CssPosition.STATIC -> (if (z < 0) negative else if (z > 0) positive else zero) += c
                         c.style.cssFloat != CssFloat.NONE -> floats += c
                         // An opacity below 1, like a clip of the overflow here, paints the box as one group,
@@ -387,6 +394,7 @@ internal object Paginator {
                         else -> { blocks += c; content(c); walk(c) }
                     }
                 }
+                for (c in children(b)) place(c)
             }
             content(box)
             walk(box)

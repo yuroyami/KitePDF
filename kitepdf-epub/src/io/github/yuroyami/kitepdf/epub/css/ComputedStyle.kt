@@ -328,7 +328,15 @@ internal data class ComputedStyle(
     val borderBox: BorderBoxSizes? = null,
     /** The alpha of [color] (CSS Color 4, 4.2; #1231). Inherited with it. */
     val colorAlpha: Double = 1.0,
+    /** `margin-top: auto` and `margin-bottom: auto`, which only an absolute box reads: they share its free height (CSS 2.1, 10.6.4; #1170). */
+    val marginTopAuto: Boolean = false,
+    val marginBottomAuto: Boolean = false,
+    /** True for a floated or absolute box whose own `display` was inline, so it stands in the text of its line (CSS 2.1, 9.7; #1192). */
+    val fromLine: Boolean = false,
 ) {
+    /** True for a float or an absolute box, which leaves the flow of its container (CSS 2.1, 9.3). */
+    val outOfFlow: Boolean get() = cssFloat != CssFloat.NONE || position == CssPosition.ABSOLUTE || position == CssPosition.FIXED
+
     /** `color` with its alpha, which is `currentColor`. */
     val ink: CssColor get() = CssColor(color, colorAlpha)
 
@@ -401,6 +409,27 @@ internal data class ComputedStyle(
             writingMode = WritingMode.HORIZONTAL,
         )
     }
+}
+
+/**
+ * This style with every percentage resolved against a containing block [width] by [height]: the
+ * offsets and the heights besides what [within] resolves. A share of an unknown [height] is `auto`
+ * (CSS 2.1, 9.3.2 and 10.5; #1210).
+ */
+internal fun ComputedStyle.placedIn(width: Double, height: Double?): ComputedStyle {
+    val p = percents ?: return this
+    fun of(name: String, base: Double?, own: Double?): Double? {
+        val share = p[name] ?: return own
+        return base?.let { it * share }
+    }
+    return copy(
+        leftPt = of("left", width, leftPt), rightPt = of("right", width, rightPt),
+        topPt = of("top", height, topPt), bottomPt = of("bottom", height, bottomPt),
+        heightPt = of("height", height, heightPt), minHeightPt = of("min-height", height, minHeightPt), maxHeightPt = of("max-height", height, maxHeightPt),
+        borderBox = borderBox?.run {
+            copy(height = of("height", height, this.height), minHeight = of("min-height", height, minHeight), maxHeight = of("max-height", height, maxHeight))
+        },
+    ).within(width)
 }
 
 /**

@@ -1105,7 +1105,7 @@ public class EpubDocument internal constructor(
         val allowed = HashSet<TextBlockBox>()
         fun visit(box: LayoutBox) {
             when (box) {
-                is TextBlockBox -> if (!box.inColumns && box.runs.none { it.box != null } && box.lines.none { it.blocks.isNotEmpty() || it.images.isNotEmpty() || it.maths.isNotEmpty() }) allowed.add(box)
+                is TextBlockBox -> if (!box.inColumns && box.runs.none { it.box != null } && box.lines.none { it.boxes.isNotEmpty() || it.images.isNotEmpty() || it.maths.isNotEmpty() }) allowed.add(box)
                 is BlockBox -> if (!box.inColumns && box.embed == null &&
                     box.style.position == io.github.yuroyami.kitepdf.epub.css.CssPosition.STATIC &&
                     box.style.cssFloat == io.github.yuroyami.kitepdf.epub.css.CssFloat.NONE
@@ -1898,7 +1898,7 @@ public class EpubDocument internal constructor(
             is TableBox -> for (r in box.rows) for (cell in r.cells) collectAnchors(cell, sink)
             is ImageBox -> for (id in box.anchors) sink(id, box.y)
             // An inline-block that holds blocks keeps its ids in its own boxes (#840).
-            is TextBlockBox -> for (line in box.lines) for (b in line.blocks) collectAnchors(b, sink)
+            is TextBlockBox -> for (line in box.lines) for (b in line.boxes) collectAnchors(b, sink)
             else -> {}
         }
     }
@@ -3904,17 +3904,27 @@ public class EpubPage internal constructor(
                 else -> {}
             }
         }
-        for (line in page.lines) for (b in line.blocks) { val out = ArrayList<PositionedLine>(); linesOf(b, out); inner.addAll(out) }
+        for (line in page.lines) for (b in line.boxes) { val out = ArrayList<PositionedLine>(); linesOf(b, out); inner.addAll(out) }
         fun read(line: PositionedLine) {
             val lineAt = starts[line] ?: -1
-            if (line.blocks.isEmpty()) { add(line.owner, extractLine(page, line, sourceAt = lineAt), line); return }
+            if (line.boxes.isEmpty()) { add(line.owner, extractLine(page, line, sourceAt = lineAt), line); return }
             var from = Double.NEGATIVE_INFINITY
-            for (b in line.blocks) {
-                add(line.owner, extractLine(page, line, sourceAt = lineAt, from = from, to = b.x, end = KiteLineEnd.SPACE), line)
+            // A float reads at its place in the text, where the line runs on (#1192).
+            val inOrder = line.blocks.map { LineAside(it, it.x) } + line.asides
+            val rtl = line.owner?.style?.direction == io.github.yuroyami.kitepdf.epub.css.Direction.RTL
+            for (item in if (line.asides.isEmpty() || rtl) inOrder else inOrder.sortedBy { it.x }) {
+                val b = item.box
+                val aside = b.style.outOfFlow
                 val own = ArrayList<PositionedLine>()
                 linesOf(b, own)
-                for (l in own) if (l in starts) read(l)
-                from = b.x + b.borderBoxWidth
+                if (aside && own.none { it in starts }) continue
+                add(line.owner, extractLine(page, line, sourceAt = lineAt, from = from, to = item.x, end = if (aside && !b.spaceBefore) KiteLineEnd.NONE else KiteLineEnd.SPACE), line)
+                val inText = b.style.fromLine && b is BlockBox && b.children.all { it is TextBlockBox }
+                for (l in own) if (l in starts) if (inText) {
+                    // A floated span is part of the paragraph's text, so a drop cap and the letters after it are one word.
+                    add(line.owner, extractLine(page, l, sourceAt = starts[l] ?: -1, end = if (l !== own.last()) l.end else if (b.spaceBefore || b.spaceAfter) KiteLineEnd.SPACE else KiteLineEnd.NONE), l)
+                } else read(l)
+                from = if (aside) item.x else b.x + b.borderBoxWidth
             }
             add(line.owner, extractLine(page, line, sourceAt = lineAt, from = from), line)
         }

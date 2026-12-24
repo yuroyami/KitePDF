@@ -2,6 +2,7 @@ package io.github.yuroyami.kitepdf.epub
 
 import io.github.yuroyami.kitepdf.core.xml.KiteXmlNode
 
+import io.github.yuroyami.kitepdf.epub.css.CssClear
 import io.github.yuroyami.kitepdf.epub.css.CssColor
 import io.github.yuroyami.kitepdf.epub.css.CssVAlign
 import io.github.yuroyami.kitepdf.epub.css.DecorationLine
@@ -173,6 +174,13 @@ internal data class InlineRun(
     val colorAlpha: Double = 1.0,
     /** False for `visibility: hidden`: the run keeps its room and paints nothing (CSS 2.1, 11.2; #1197). */
     val visible: Boolean = true,
+    /**
+     * A floated or absolute box whose place is in the text here. The run has no text and takes no
+     * room on its line (CSS 2.1, 9.5; #1192).
+     */
+    val aside: LayoutBox? = null,
+    /** For a [hardBreak]: the floats that the text after the break goes below (HTML, 15.3.4; #1176). */
+    val clear: CssClear = CssClear.NONE,
 ) {
     /** [color] with its alpha, one object for the run's cells to share. */
     val ink: CssColor = CssColor(color, colorAlpha)

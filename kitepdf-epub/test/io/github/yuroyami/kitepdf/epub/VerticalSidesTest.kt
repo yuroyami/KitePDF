@@ -80,7 +80,7 @@ class VerticalSidesTest {
             val r = l.rect(l.child(0))
             close(100.0, r.width, "$mode $float width")
             close(87.0, r.height, "$mode $float height")
-            if (float == "none") close(5.0, r.top, "$mode $float margin-top")
+            close(5.0, r.top, "$mode $float margin-top")
         }
         for (mode in modes) {
             val half = layout(mode, "<div style='width:50%;height:50%;margin-top:10%'>縦</div>")
