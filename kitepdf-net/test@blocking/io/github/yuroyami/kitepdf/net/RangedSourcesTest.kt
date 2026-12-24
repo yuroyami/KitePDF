@@ -87,6 +87,30 @@ class RangedSourcesTest {
         assertEquals(2, server.requests, "the probe and the whole download")
     }
 
+    /** RFC 9110, 14.4 lets a server send `*` for a size that it does not know (#1059). */
+    @Test
+    fun a_server_that_does_not_know_the_size_serves_the_whole_file() = runTest {
+        val file = NetFixtures.samplePdf()
+        val client = HttpClient(
+            MockEngine { request ->
+                if (request.headers[HttpHeaders.Range] == null) respond(ByteReadChannel(file), HttpStatusCode.OK)
+                else respond(ByteReadChannel(file), HttpStatusCode.PartialContent, headersOf(HttpHeaders.ContentRange, "bytes 0-${file.size - 1}/*"))
+            },
+        )
+        val whole = KiteDoc.openUrl("https://example.org/a.pdf", client)
+        assertEquals(whole.pageCount, KiteDoc.openUrlRanged("https://example.org/a.pdf", client).pageCount)
+    }
+
+    @Test
+    fun a_range_at_another_offset_is_a_format_exception() = runTest {
+        for (size in listOf("*", "100000")) {
+            val client = HttpClient(
+                MockEngine { respond(ByteArray(10), HttpStatusCode.PartialContent, headersOf(HttpHeaders.ContentRange, "bytes 5-14/$size")) },
+            )
+            assertFailsWith<KiteFormatException> { KiteDoc.openUrlRanged("https://example.org/a.pdf", client) }
+        }
+    }
+
     @Test
     fun another_status_is_a_format_exception() = runTest {
         val client = HttpClient(MockEngine { respond("gone", HttpStatusCode.NotFound) })
