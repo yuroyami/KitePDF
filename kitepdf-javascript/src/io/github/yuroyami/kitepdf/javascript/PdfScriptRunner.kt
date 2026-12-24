@@ -286,7 +286,7 @@ public class PdfScriptRunner(
         // seconds after the runner was made it was stopped, leaving an engine without the API (#869).
         settingUp = true
         try {
-            host.calculateNow = { runCalculations() }
+            host.calculateNow = { calculateForScript() }
             host.bind(engine)
             engine.evaluate(AcrobatApi.SOURCE, "acrobat-api")
             engine.evaluate(AformApi.SOURCE, "af-helpers")
@@ -553,7 +553,7 @@ public class PdfScriptRunner(
         }
         candidate = validated(field, candidate) ?: return false
         formState.setValue(fieldName, candidate)
-        calculateAll()
+        calculateAll(source = fieldName)
         formatAll()
         return true
     }
@@ -603,7 +603,7 @@ public class PdfScriptRunner(
         // The revision check and store share the state's lock, including the final flag check.
         if (!formState.setChoiceSelection(fieldName, candidate, revision)) return false
         if (policy.enabled) {
-            calculateAll()
+            calculateAll(source = fieldName)
             formatAll(committed = fieldName)
         }
         return true
@@ -639,26 +639,36 @@ public class PdfScriptRunner(
         if (policy.enabled) calculateAll()
     }
 
+    /** `this.calculateNow()`: a round that the field whose script asked for it started (#1254). */
+    private fun calculateForScript() {
+        // The call comes from a script, on its thread and inside its run, so nothing here may pause.
+        runNow { withPausing(false) { calculateAll(source = eventField) } }
+    }
+
+    /** The field whose script runs now, or null outside a field's script. */
+    private var eventField: String? = null
+
     /** True while a calculation round runs, so a calculateNow inside it does nothing (#962). */
     private var calculating = false
 
     /** Whether the document's scripts leave calculations on: `this.calculate` and `app.calculate` (#781). */
     private suspend fun calculationsOn(): Boolean = evaluate("__kiteCalculateOn()", "calculate-flag") != "false"
 
-    private suspend fun calculateAll() {
+    /** Runs every calculate script once. [source] is the field that started the round, `event.source` in them (#1254). */
+    private suspend fun calculateAll(source: String? = null) {
         // A calculate script that calls calculateNow() started a round inside the running one, and
         // two such fields branched at every level. PDFium and pdf.js ignore such a call, and so does
         // this (CPDFSDK_InteractiveForm::OnCalculate's busy flag, pdf.js's #isCalculating).
         if (calculating) return
         calculating = true
         try {
-            calculateRound()
+            calculateRound(source)
         } finally {
             calculating = false
         }
     }
 
-    private suspend fun calculateRound() {
+    private suspend fun calculateRound(source: String?) {
         for (name in calculationOrder()) {
             val field = document.formField(name) ?: continue
             val action = field.additionalActions?.calculate as? PdfAction.JavaScript ?: continue
@@ -667,7 +677,7 @@ public class PdfScriptRunner(
             val before = formState.choiceSelection(name)?.let { choiceEventValue(field, it, face = false) } ?: formState.value(name).orEmpty()
             val result = dispatch(
                 action.script, "calculate",
-                mapOf("name" to "Calculate", "type" to "Field", "field" to name, "value" to before),
+                mapOf("name" to "Calculate", "type" to "Field", "field" to name, "source" to (source ?: name), "value" to before),
             )
             if (!result.rc || formState.choiceSelection(name)?.indices.orEmpty().size > 1) continue
             // A new value goes through the validate script before it is stored, as in PDFium and pdf.js (#1243).
@@ -748,7 +758,7 @@ public class PdfScriptRunner(
             pausingCall {
                 formState.resetForm(action)
                 ensureEngine()
-                if (policy.enabled) calculateAll()
+                if (policy.enabled) calculateAll(source = fieldName)
             }
             true
         }
@@ -832,7 +842,13 @@ public class PdfScriptRunner(
         // A script that does not compile, or that the engine stops, never reports, so the event
         // answers with its own values, not with what the event before it left (#751).
         host.expectEvent(unchanged)
-        evaluate("__kiteEvent(__kiteEventInfo, function () {\n$script\n})", name)
+        val outer = eventField
+        eventField = info["field"] as? String
+        try {
+            evaluate("__kiteEvent(__kiteEventInfo, function () {\n$script\n})", name)
+        } finally {
+            eventField = outer
+        }
         return host.lastEventResult
     }
 
