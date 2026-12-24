@@ -3,6 +3,80 @@ public final class io/github/yuroyami/kitepdf/bundle/KitePDFBundle {
 	public static final field INSTANCE Lio/github/yuroyami/kitepdf/bundle/KitePDFBundle;
 }
 
+public final class io/github/yuroyami/kitepdf/document/ConvertToKt {
+	public static final fun convertTo (Lio/github/yuroyami/kitepdf/core/KiteDocument;Lio/github/yuroyami/kitepdf/document/KiteDocFormat;Lio/github/yuroyami/kitepdf/core/KiteByteSink;Lkotlin/jvm/functions/Function1;)Lio/github/yuroyami/kitepdf/document/KiteConversionResult;
+	public static final fun convertTo (Lio/github/yuroyami/kitepdf/core/KiteDocument;Lio/github/yuroyami/kitepdf/document/KiteDocFormat;Lkotlin/jvm/functions/Function1;)[B
+	public static synthetic fun convertTo$default (Lio/github/yuroyami/kitepdf/core/KiteDocument;Lio/github/yuroyami/kitepdf/document/KiteDocFormat;Lio/github/yuroyami/kitepdf/core/KiteByteSink;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Lio/github/yuroyami/kitepdf/document/KiteConversionResult;
+	public static synthetic fun convertTo$default (Lio/github/yuroyami/kitepdf/core/KiteDocument;Lio/github/yuroyami/kitepdf/document/KiteDocFormat;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)[B
+}
+
+public final class io/github/yuroyami/kitepdf/document/KiteConversionProblem {
+	public fun <init> (Ljava/lang/Integer;Lio/github/yuroyami/kitepdf/document/KiteConversionProblem$Kind;Ljava/lang/String;Ljava/lang/Throwable;)V
+	public synthetic fun <init> (Ljava/lang/Integer;Lio/github/yuroyami/kitepdf/document/KiteConversionProblem$Kind;Ljava/lang/String;Ljava/lang/Throwable;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getCause ()Ljava/lang/Throwable;
+	public final fun getKind ()Lio/github/yuroyami/kitepdf/document/KiteConversionProblem$Kind;
+	public final fun getMessage ()Ljava/lang/String;
+	public final fun getPageIndex ()Ljava/lang/Integer;
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/yuroyami/kitepdf/document/KiteConversionProblem$Kind : java/lang/Enum {
+	public static final field Changed Lio/github/yuroyami/kitepdf/document/KiteConversionProblem$Kind;
+	public static final field MissingLetter Lio/github/yuroyami/kitepdf/document/KiteConversionProblem$Kind;
+	public static final field PageFailed Lio/github/yuroyami/kitepdf/document/KiteConversionProblem$Kind;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lio/github/yuroyami/kitepdf/document/KiteConversionProblem$Kind;
+	public static fun values ()[Lio/github/yuroyami/kitepdf/document/KiteConversionProblem$Kind;
+}
+
+public final class io/github/yuroyami/kitepdf/document/KiteConversionResult {
+	public fun <init> (ILjava/util/List;)V
+	public final fun getPageCount ()I
+	public final fun getProblems ()Ljava/util/List;
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/yuroyami/kitepdf/document/KiteConvertOptions {
+	public final fun epub (Lkotlin/jvm/functions/Function1;)V
+	public final fun getAuthors ()Ljava/util/List;
+	public final fun getBookLayout ()Lio/github/yuroyami/kitepdf/epub/EpubSettings;
+	public final fun getCancellation ()Lio/github/yuroyami/kitepdf/core/KiteCancellation;
+	public final fun getHostOutlines ()Lkotlin/jvm/functions/Function2;
+	public final fun getJpegQuality ()Ljava/lang/Integer;
+	public final fun getLanguage ()Ljava/lang/String;
+	public final fun getOnProblem ()Lkotlin/jvm/functions/Function1;
+	public final fun getOnProgress ()Lkotlin/jvm/functions/Function2;
+	public final fun getPageNumber ()Lkotlin/jvm/functions/Function2;
+	public final fun getPages ()Ljava/lang/Iterable;
+	public final fun getPaperSize ()Lio/github/yuroyami/kitepdf/core/KitePaperSize;
+	public final fun getPixelsPerPoint ()D
+	public final fun getRightToLeft ()Ljava/lang/Boolean;
+	public final fun getScale ()D
+	public final fun getTextAsOutlines ()Z
+	public final fun getTitle ()Ljava/lang/String;
+	public final fun getXpsFlavor ()Lio/github/yuroyami/kitepdf/xps/XpsFlavor;
+	public final fun images (Lkotlin/jvm/functions/Function1;)V
+	public final fun pdf (Lkotlin/jvm/functions/Function1;)V
+	public final fun setAuthors (Ljava/util/List;)V
+	public final fun setBookLayout (Lio/github/yuroyami/kitepdf/epub/EpubSettings;)V
+	public final fun setCancellation (Lio/github/yuroyami/kitepdf/core/KiteCancellation;)V
+	public final fun setHostOutlines (Lkotlin/jvm/functions/Function2;)V
+	public final fun setJpegQuality (Ljava/lang/Integer;)V
+	public final fun setLanguage (Ljava/lang/String;)V
+	public final fun setOnProblem (Lkotlin/jvm/functions/Function1;)V
+	public final fun setOnProgress (Lkotlin/jvm/functions/Function2;)V
+	public final fun setPageNumber (Lkotlin/jvm/functions/Function2;)V
+	public final fun setPages (Ljava/lang/Iterable;)V
+	public final fun setPaperSize (Lio/github/yuroyami/kitepdf/core/KitePaperSize;)V
+	public final fun setPixelsPerPoint (D)V
+	public final fun setRightToLeft (Ljava/lang/Boolean;)V
+	public final fun setScale (D)V
+	public final fun setTextAsOutlines (Z)V
+	public final fun setTitle (Ljava/lang/String;)V
+	public final fun setXpsFlavor (Lio/github/yuroyami/kitepdf/xps/XpsFlavor;)V
+	public final fun xps (Lkotlin/jvm/functions/Function1;)V
+}
+
 public final class io/github/yuroyami/kitepdf/document/KiteDoc {
 	public static final field INSTANCE Lio/github/yuroyami/kitepdf/document/KiteDoc;
 	public final fun formatOf ([B)Lio/github/yuroyami/kitepdf/document/KiteDocFormat;
@@ -41,9 +115,48 @@ public final class io/github/yuroyami/kitepdf/document/KiteDocKt {
 	public static final field DEFAULT_MAX_LOCAL_DOCUMENT_BYTES I
 }
 
+<<<<<<< kitepdf/api/android/kitepdf.api
 public final class io/github/yuroyami/kitepdf/document/Sources_androidKt {
 	public static final fun open (Lio/github/yuroyami/kitepdf/document/KiteDoc;Landroid/content/Context;Landroid/net/Uri;Ljava/lang/String;Lio/github/yuroyami/kitepdf/epub/EpubSettings;)Lio/github/yuroyami/kitepdf/core/KiteDocument;
 	public static final fun open (Lio/github/yuroyami/kitepdf/document/KiteDoc;Landroid/content/Context;Landroid/net/Uri;Ljava/lang/String;Lio/github/yuroyami/kitepdf/epub/EpubSettings;I)Lio/github/yuroyami/kitepdf/core/KiteDocument;
+=======
+public final class io/github/yuroyami/kitepdf/document/KiteEpubPageOptions {
+	public final fun getAsImages ()Z
+	public final fun getFixedLayout ()Ljava/lang/Boolean;
+	public final fun getModified ()Ljava/lang/Long;
+	public final fun getSpread ()Lio/github/yuroyami/kitepdf/epub/EpubSpread;
+	public final fun setAsImages (Z)V
+	public final fun setFixedLayout (Ljava/lang/Boolean;)V
+	public final fun setModified (Ljava/lang/Long;)V
+	public final fun setSpread (Lio/github/yuroyami/kitepdf/epub/EpubSpread;)V
+}
+
+public final class io/github/yuroyami/kitepdf/document/KitePageImageFormat : java/lang/Enum {
+	public static final field Auto Lio/github/yuroyami/kitepdf/document/KitePageImageFormat;
+	public static final field Jpeg Lio/github/yuroyami/kitepdf/document/KitePageImageFormat;
+	public static final field Png Lio/github/yuroyami/kitepdf/document/KitePageImageFormat;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lio/github/yuroyami/kitepdf/document/KitePageImageFormat;
+	public static fun values ()[Lio/github/yuroyami/kitepdf/document/KitePageImageFormat;
+}
+
+public final class io/github/yuroyami/kitepdf/document/KitePageImageOptions {
+	public final fun getDpi ()D
+	public final fun getFormat ()Lio/github/yuroyami/kitepdf/document/KitePageImageFormat;
+	public final fun getHeight ()Ljava/lang/Integer;
+	public final fun getKeepOriginals ()Z
+	public final fun getRenderer ()Lkotlin/jvm/functions/Function2;
+	public final fun getWidth ()Ljava/lang/Integer;
+	public final fun setDpi (D)V
+	public final fun setFormat (Lio/github/yuroyami/kitepdf/document/KitePageImageFormat;)V
+	public final fun setHeight (Ljava/lang/Integer;)V
+	public final fun setKeepOriginals (Z)V
+	public final fun setRenderer (Lkotlin/jvm/functions/Function2;)V
+	public final fun setWidth (Ljava/lang/Integer;)V
+}
+
+public final class io/github/yuroyami/kitepdf/document/Sources_jvmKt {
+>>>>>>> kitepdf/api/jvm/kitepdf.api
 	public static final fun open (Lio/github/yuroyami/kitepdf/document/KiteDoc;Ljava/io/File;Ljava/lang/String;Lio/github/yuroyami/kitepdf/epub/EpubSettings;)Lio/github/yuroyami/kitepdf/core/KiteDocument;
 	public static final fun open (Lio/github/yuroyami/kitepdf/document/KiteDoc;Ljava/io/File;Ljava/lang/String;Lio/github/yuroyami/kitepdf/epub/EpubSettings;I)Lio/github/yuroyami/kitepdf/core/KiteDocument;
 	public static final fun open (Lio/github/yuroyami/kitepdf/document/KiteDoc;Ljava/io/InputStream;Ljava/lang/String;Lio/github/yuroyami/kitepdf/epub/EpubSettings;)Lio/github/yuroyami/kitepdf/core/KiteDocument;
@@ -82,6 +195,24 @@ public final class io/github/yuroyami/kitepdf/writer/ShapedTextKt {
 	public static synthetic fun shapedText$default (Lio/github/yuroyami/kitepdf/writer/ContentStreamBuilder;Lio/github/yuroyami/kitepdf/writer/ShapedFont;DDDLjava/lang/String;Lio/github/yuroyami/kitepdf/writer/TextDirection;ILjava/lang/Object;)D
 }
 
+public final class io/github/yuroyami/kitepdf/writer/ShapedXpsFont {
+	public static final field Companion Lio/github/yuroyami/kitepdf/writer/ShapedXpsFont$Companion;
+	public final fun getShaper ()Lio/github/yuroyami/kitepdf/epub/KiteShaper;
+	public final fun getTypeface ()Lio/github/yuroyami/kitepdf/xps/XpsTypeface;
+}
+
+public final class io/github/yuroyami/kitepdf/writer/ShapedXpsFont$Companion {
+	public final fun load ([BIZ)Lio/github/yuroyami/kitepdf/writer/ShapedXpsFont;
+	public static synthetic fun load$default (Lio/github/yuroyami/kitepdf/writer/ShapedXpsFont$Companion;[BIZILjava/lang/Object;)Lio/github/yuroyami/kitepdf/writer/ShapedXpsFont;
+}
+
+public final class io/github/yuroyami/kitepdf/writer/ShapedXpsTextKt {
+	public static final fun paragraph (Lio/github/yuroyami/kitepdf/xps/XpsPageScope;Lio/github/yuroyami/kitepdf/writer/ShapedXpsFont;DDDDDLjava/lang/String;Lio/github/yuroyami/kitepdf/writer/TextAlign;DLjava/lang/String;Lio/github/yuroyami/kitepdf/writer/TextDirection;Lio/github/yuroyami/kitepdf/xps/XpsBrush;)Lio/github/yuroyami/kitepdf/writer/XpsParagraph;
+	public static synthetic fun paragraph$default (Lio/github/yuroyami/kitepdf/xps/XpsPageScope;Lio/github/yuroyami/kitepdf/writer/ShapedXpsFont;DDDDDLjava/lang/String;Lio/github/yuroyami/kitepdf/writer/TextAlign;DLjava/lang/String;Lio/github/yuroyami/kitepdf/writer/TextDirection;Lio/github/yuroyami/kitepdf/xps/XpsBrush;ILjava/lang/Object;)Lio/github/yuroyami/kitepdf/writer/XpsParagraph;
+	public static final fun shapedText (Lio/github/yuroyami/kitepdf/xps/XpsPageScope;Lio/github/yuroyami/kitepdf/writer/ShapedXpsFont;DDDLjava/lang/String;Lio/github/yuroyami/kitepdf/writer/TextDirection;Lio/github/yuroyami/kitepdf/xps/XpsBrush;Ljava/lang/String;)D
+	public static synthetic fun shapedText$default (Lio/github/yuroyami/kitepdf/xps/XpsPageScope;Lio/github/yuroyami/kitepdf/writer/ShapedXpsFont;DDDLjava/lang/String;Lio/github/yuroyami/kitepdf/writer/TextDirection;Lio/github/yuroyami/kitepdf/xps/XpsBrush;Ljava/lang/String;ILjava/lang/Object;)D
+}
+
 public final class io/github/yuroyami/kitepdf/writer/TextAlign : java/lang/Enum {
 	public static final field Center Lio/github/yuroyami/kitepdf/writer/TextAlign;
 	public static final field End Lio/github/yuroyami/kitepdf/writer/TextAlign;
@@ -101,5 +232,13 @@ public final class io/github/yuroyami/kitepdf/writer/TextDirection : java/lang/E
 	public static fun getEntries ()Lkotlin/enums/EnumEntries;
 	public static fun valueOf (Ljava/lang/String;)Lio/github/yuroyami/kitepdf/writer/TextDirection;
 	public static fun values ()[Lio/github/yuroyami/kitepdf/writer/TextDirection;
+}
+
+public final class io/github/yuroyami/kitepdf/writer/XpsParagraph {
+	public fun <init> (IDDLjava/lang/String;)V
+	public final fun getHeight ()D
+	public final fun getLastBaseline ()D
+	public final fun getLines ()I
+	public final fun getOverflow ()Ljava/lang/String;
 }
 

@@ -128,6 +128,10 @@ public class EpubDocument internal constructor(
      */
     public val signatures: List<EpubSignature> by lazy { EpubSignature.of(parsed.zip) }
 
+    /** Whether the book came from [openFb2], [openMobi], [openHtml] or [openText], so that [edit] makes a new EPUB of it. */
+    @io.github.yuroyami.kitepdf.core.KiteRawApi
+    public val isConverted: Boolean by lazy { ConvertedBook.isOne(EpubBook.open(parsed.zip)) }
+
     /** EPUB-specific metadata (title, authors, cover path, reading direction). */
     public val epubMetadata: EpubMetadata get() = parsed.metadata
 

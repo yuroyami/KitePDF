@@ -480,6 +480,8 @@ final class io.github.yuroyami.kitepdf.epub/EpubDocument : io.github.yuroyami.ki
         final fun <get-fontSize>(): kotlin/Double // io.github.yuroyami.kitepdf.epub/EpubDocument.fontSize.<get-fontSize>|<get-fontSize>(){}[0]
     final val isComplete // io.github.yuroyami.kitepdf.epub/EpubDocument.isComplete|{}isComplete[0]
         final fun <get-isComplete>(): kotlin/Boolean // io.github.yuroyami.kitepdf.epub/EpubDocument.isComplete.<get-isComplete>|<get-isComplete>(){}[0]
+    final val isConverted // io.github.yuroyami.kitepdf.epub/EpubDocument.isConverted|{}isConverted[0]
+        final fun <get-isConverted>(): kotlin/Boolean // io.github.yuroyami.kitepdf.epub/EpubDocument.isConverted.<get-isConverted>|<get-isConverted>(){}[0]
     final val isFixedLayout // io.github.yuroyami.kitepdf.epub/EpubDocument.isFixedLayout|{}isFixedLayout[0]
         final fun <get-isFixedLayout>(): kotlin/Boolean // io.github.yuroyami.kitepdf.epub/EpubDocument.isFixedLayout.<get-isFixedLayout>|<get-isFixedLayout>(){}[0]
     final val knownPageCount // io.github.yuroyami.kitepdf.epub/EpubDocument.knownPageCount|{}knownPageCount[0]
