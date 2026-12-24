@@ -788,6 +788,60 @@ internal class ScriptDom(
         return false
     }
 
+    /**
+     * Where [other] is against [node], as the bits of `compareDocumentPosition` (DOM Standard, 4.4; #1260).
+     * Two nodes of different trees keep one order between them: that of their numbers.
+     */
+    fun position(node: KiteXmlNode, other: KiteXmlNode): Int {
+        if (node === other) return 0
+        val a = pathTo(node)
+        val b = pathTo(other)
+        if (a[0] !== b[0]) return DISCONNECTED or IMPLEMENTATION_SPECIFIC or if (idOf(other) < idOf(node)) PRECEDING else FOLLOWING
+        var i = 1
+        while (i < a.size && i < b.size && a[i] === b[i]) i++
+        if (i == b.size) return CONTAINS or PRECEDING
+        if (i == a.size) return CONTAINED_BY or FOLLOWING
+        val parent = a[i - 1] as KiteXmlNode.Element
+        return if (indexIn(parent, b[i]) < indexIn(parent, a[i])) PRECEDING else FOLLOWING
+    }
+
+    /** The nodes from the root of [node]'s tree down to [node]. */
+    private fun pathTo(node: KiteXmlNode): List<KiteXmlNode> =
+        generateSequence(node) { parentOf(it) }.toMutableList().apply { reverse() }
+
+    /** Whether [a] and [b] are equal, as `isEqualNode` has it: of one kind, with the same names, data, attributes in any order and children (DOM Standard, 4.4). */
+    fun equal(a: KiteXmlNode, b: KiteXmlNode): Boolean {
+        // A loop and a stack of its own, so a script's depth costs no call stack (#955).
+        val pending = ArrayList<Pair<KiteXmlNode, KiteXmlNode>>()
+        pending.add(a to b)
+        while (pending.isNotEmpty()) {
+            val (x, y) = pending.removeAt(pending.lastIndex)
+            if (x === y) continue
+            if (kind(x) != kind(y)) return false
+            if (x is KiteXmlNode.Element && y is KiteXmlNode.Element) {
+                if (kind(x) == 1 && !sameElement(x, y)) return false
+                if (x.children.size != y.children.size) return false
+                for (i in x.children.indices) pending.add(x.children[i] to y.children[i])
+            } else {
+                if (textOf(x) != textOf(y) || target(x) != target(y)) return false
+                val d = doctype(x)
+                val e = doctype(y)
+                if (d?.name != e?.name || d?.publicId != e?.publicId || d?.systemId != e?.systemId) return false
+            }
+        }
+        return true
+    }
+
+    private fun sameElement(a: KiteXmlNode.Element, b: KiteXmlNode.Element): Boolean {
+        val x = nameOf(a)
+        val y = nameOf(b)
+        if (x.namespace != y.namespace || x.prefix != y.prefix || x.localName != y.localName) return false
+        val mine = attributes(a)
+        val theirs = attributes(b)
+        return mine.size == theirs.size &&
+            mine.all { m -> theirs.any { it.namespace == m.namespace && it.localName == m.localName && it.value == m.value } }
+    }
+
     /** True when [node] is in the document, not in a fragment or on its own. */
     fun isConnected(node: KiteXmlNode): Boolean {
         var at: KiteXmlNode.Element? = parentOf(node) ?: return node === root
@@ -1485,6 +1539,14 @@ internal class ScriptDom(
     }
 
     companion object {
+        // The bits of compareDocumentPosition (DOM Standard, 4.4).
+        private const val DISCONNECTED = 1
+        private const val PRECEDING = 2
+        private const val FOLLOWING = 4
+        private const val CONTAINS = 8
+        private const val CONTAINED_BY = 16
+        private const val IMPLEMENTATION_SPECIFIC = 32
+
         /** Up to how many children a look goes through all of them, with no place kept (#1253). */
         private const val SHORT_LIST = 16
 

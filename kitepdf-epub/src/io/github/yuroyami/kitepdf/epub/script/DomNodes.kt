@@ -158,6 +158,57 @@ Node.prototype.contains = function (other) {
   return false;
 };
 Node.prototype.isSameNode = function (other) { return this === other; };
+Node.prototype.compareDocumentPosition = function (other) {
+  needArgs(arguments, 1, "Failed to execute 'compareDocumentPosition' on 'Node'");
+  return K.position(idOf(this), idOf(other));
+};
+Node.prototype.isEqualNode = function (other) {
+  needArgs(arguments, 1, "Failed to execute 'isEqualNode' on 'Node'");
+  var id = idOf(this);
+  return other == null ? false : K.equal(id, idOf(other));
+};
+/* The element whose declarations are in force at [id], of the DOM Standard, 4.4, or null. */
+function namespaceElement(id) {
+  var kind = K.kind(id);
+  if (kind === 1) return id;
+  if (kind === 9) return documentElementId(id);
+  if (kind === 10 || kind === 11) return null;
+  var p = K.parent(id);
+  return p != null && K.kind(p) === 1 ? p : null;
+}
+/* The namespace that [prefix], or null for the default one, stands for at [id] ("locate a namespace"). */
+function locateNamespace(id, prefix) {
+  if (prefix === 'xml') return XML_NS;
+  if (prefix === 'xmlns') return XMLNS_NS;
+  for (var e = namespaceElement(id); e != null && K.kind(e) === 1; e = K.parent(e)) {
+    var n = nameOf(e);
+    if (n.ns != null && (n.prefix == null ? null : n.prefix) === prefix) return n.ns;
+    var v = prefix === null ? K.attrNS(e, XMLNS_NS, 'xmlns') : K.attrNS(e, XMLNS_NS, prefix);
+    if (v != null) return v === '' ? null : v;
+  }
+  return null;
+}
+Node.prototype.lookupNamespaceURI = function (prefix) {
+  needArgs(arguments, 1, "Failed to execute 'lookupNamespaceURI' on 'Node'");
+  return locateNamespace(idOf(this), prefix == null || prefix === '' ? null : domString(prefix));
+};
+Node.prototype.isDefaultNamespace = function (namespace) {
+  needArgs(arguments, 1, "Failed to execute 'isDefaultNamespace' on 'Node'");
+  return locateNamespace(idOf(this), null) === (namespace == null || namespace === '' ? null : domString(namespace));
+};
+Node.prototype.lookupPrefix = function (namespace) {
+  needArgs(arguments, 1, "Failed to execute 'lookupPrefix' on 'Node'");
+  var id = idOf(this);
+  if (namespace == null || namespace === '') return null;
+  var ns = domString(namespace);
+  for (var e = namespaceElement(id); e != null && K.kind(e) === 1; e = K.parent(e)) {
+    var n = nameOf(e);
+    if (n.ns === ns && n.prefix != null) return n.prefix;
+    var list = K.attrList(e);
+    for (var i = 0; i < list.length; i += 4) if (list[i + 1] === 'xmlns' && list[i + 3] === ns) return list[i + 2];
+  }
+  return null;
+};
 Node.prototype.normalize = function () {};
 Node.prototype.getRootNode = function () { var t = idOf(this), p; while ((p = K.parent(t)) != null) t = p; return wrap(t); };
 defineInterface(Node, 'Node', EventTarget);
