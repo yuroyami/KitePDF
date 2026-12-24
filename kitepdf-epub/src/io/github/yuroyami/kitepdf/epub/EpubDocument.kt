@@ -30,6 +30,8 @@ import io.github.yuroyami.kitepdf.epub.css.CssColor
 import io.github.yuroyami.kitepdf.epub.css.GradientStop
 import io.github.yuroyami.kitepdf.epub.css.grownRadii
 import io.github.yuroyami.kitepdf.epub.css.innerRadii
+import io.github.yuroyami.kitepdf.epub.css.Edge
+import io.github.yuroyami.kitepdf.epub.css.WritingMode
 import io.github.yuroyami.kitepdf.epub.css.roundedRect
 import io.github.yuroyami.kitepdf.epub.css.transformMatrix
 import io.github.yuroyami.kitepdf.core.KiteBookmark
@@ -1027,8 +1029,8 @@ public class EpubDocument internal constructor(
                     val built = checkNotNull(checkNotNull(build).box)
                     val mode = checkNotNull(resolver).principalMode
                     resolver = null
-                    vertical = mode != io.github.yuroyami.kitepdf.epub.css.WritingMode.HORIZONTAL
-                    verticalLr = mode == io.github.yuroyami.kitepdf.epub.css.WritingMode.VERTICAL_LR
+                    vertical = mode != WritingMode.HORIZONTAL
+                    verticalLr = mode == WritingMode.VERTICAL_LR
                     // Vertical writing swaps the budgets: the inline (line-length) budget is
                     // the page content HEIGHT and each page holds contentWidth of columns.
                     val inlineBudget = if (vertical) pageContentHeight else contentWidth
@@ -2706,52 +2708,16 @@ public class EpubPage internal constructor(
 
         paintInOrder(
             page, cancellation,
-            deco = { box -> paintBox(box, canvas, ctm, margin, startY, bandBottom, ::yUp) },
+            deco = { box -> paintBox(page, box, canvas, ctm) },
             line = ::paintLine,
             begin = { scope ->
-                val s = scope.box.style
                 if (scope.kind == EffectKind.TRANSFORM) {
                     saved += ctm
                     ctm = ctm.concat(yUpMatrix(displayTransform(page, scope.box) ?: KiteMatrix.IDENTITY))
-                    return@paintInOrder
-                }
-                // The padding box, in page space, y up.
-                val left = margin + scope.box.x + s.borderLeft.effective
-                val right = margin + scope.box.x + scope.box.borderBoxWidth - s.borderRight.effective
-                val top = yUp(scope.box.y + s.borderTop.effective)
-                val bottom = yUp(scope.box.bottom - s.borderBottom.effective)
-                val radii = innerRadii(
-                    s.radii?.resolve(scope.box.borderBoxWidth, scope.box.borderBoxHeight),
-                    s.borderLeft.effective, s.borderTop.effective, s.borderRight.effective, s.borderBottom.effective,
-                )
-                openEffect(canvas, ctm, scope, KiteRectangle(left, bottom, right, top), radii)
+                } else openEffect(page, canvas, ctm, scope)
             },
             end = { scope -> if (scope.kind == EffectKind.TRANSFORM) ctm = saved.removeAt(saved.lastIndex) else closeEffect(canvas, scope) },
-            image = { box ->
-                // The picture fills the content box, inside the border and padding (#101).
-                val inset = imageInset(box.style)
-                val left = margin + box.x + inset.inlineStart
-                val bottom = yUp(box.bottom - inset.blockEnd)
-                // Rounded corners clip the picture to its content box, with the corners made smaller by the insets (#28).
-                val radii = innerRadii(
-                    box.style.radii?.resolve(box.borderBoxWidth, box.borderBoxHeight),
-                    inset.inlineStart, inset.blockStart, inset.inlineEnd, inset.blockEnd,
-                )
-                if (radii != null) {
-                    val shape = KitePath.Builder().apply { roundedRect(left, bottom, left + box.drawWidth, bottom + box.drawHeight, radii) }.build()
-                    canvas.pushClip(shape, ctm, evenOdd = false)
-                }
-                when {
-                    paintFrameBox(canvas, ctm, box, left, bottom, cancellation) -> Unit
-                    // A remote picture whose bytes have landed fills its box (#38).
-                    paintsRemote(box.image, box.svg, box.zipPath) &&
-                        paintRemoteImage(canvas, ctm, box.zipPath, box.drawWidth, box.drawHeight, left, bottom, box.style.objectFit) -> Unit
-                    box.media != null && box.image == null -> paintMediaPlaceholder(canvas, ctm, left, bottom, box.drawWidth, box.drawHeight)
-                    else -> paintImage(canvas, ctm, box.image, box.svg, box.drawWidth, box.drawHeight,
-                        left, bottom, box.style.objectFit, resourceDir(box.zipPath), smooth = box.style.smoothImages)
-                }
-                if (radii != null) canvas.popClip()
-            },
+            image = { box -> paintImageBox(page, box, canvas, ctm, cancellation) },
         )
         if (!nested) canvas.endPage()
     }
@@ -2868,33 +2834,11 @@ public class EpubPage internal constructor(
 
         paintInOrder(
             page, cancellation,
-            deco = { box -> paintBoxVertical(box, canvas, deviceCtm, margin, startY, bandBottom, ::colX) },
+            deco = { box -> paintBox(page, box, canvas, deviceCtm) },
             line = ::paintLine,
-            begin = { scope ->
-                val s = scope.box.style
-                // The block axis runs across the columns and the inline axis down the page.
-                val a = colX(scope.box.y + s.borderTop.effective)
-                val b = colX(scope.box.bottom - s.borderBottom.effective)
-                val top = margin + scope.box.x + s.borderLeft.effective
-                val bottom = margin + scope.box.x + scope.box.borderBoxWidth - s.borderRight.effective
-                openEffect(canvas, deviceCtm, scope, KiteRectangle(minOf(a, b), displayHeight - bottom, maxOf(a, b), displayHeight - top))
-            },
+            begin = { scope -> openEffect(page, canvas, deviceCtm, scope) },
             end = { scope -> closeEffect(canvas, scope) },
-            image = { box ->
-                val inset = imageInset(box.style)
-                val left = minOf(colX(box.y + inset.blockStart), colX(box.bottom - inset.blockEnd))
-                val top = margin + box.x + inset.inlineStart
-                val bottom = displayHeight - top - box.drawHeight
-                when {
-                    paintFrameBox(canvas, deviceCtm, box, left, bottom, cancellation) -> Unit
-                    // A remote picture whose bytes have landed fills its box (#38).
-                    paintsRemote(box.image, box.svg, box.zipPath) &&
-                        paintRemoteImage(canvas, deviceCtm, box.zipPath, box.drawWidth, box.drawHeight, left, bottom, box.style.objectFit) -> Unit
-                    box.media != null && box.image == null -> paintMediaPlaceholder(canvas, deviceCtm, left, bottom, box.drawWidth, box.drawHeight)
-                    else -> paintImage(canvas, deviceCtm, box.image, box.svg, box.drawWidth, box.drawHeight,
-                        left, bottom, box.style.objectFit, resourceDir(box.zipPath), smooth = box.style.smoothImages)
-                }
-            },
+            image = { box -> paintImageBox(page, box, canvas, deviceCtm, cancellation) },
         )
         if (!nested) canvas.endPage()
     }
@@ -2975,12 +2919,104 @@ public class EpubPage internal constructor(
     }
 
     /**
-     * Opens [scope]'s effect: a clip to [paddingBox] with its corner [radii], or a group over the
-     * page with the box's opacity.
+     * Where a box is on a page, in the page's y-up space: [rect] is the whole border box, [visible]
+     * the part of it on this page, and [band] what the page shows of the chapter, over the whole
+     * sheet across it. [borders] are on the sides of the page.
      */
-    private fun openEffect(canvas: KiteCanvas, ctm: KiteMatrix, scope: EffectScope, paddingBox: KiteRectangle, radii: DoubleArray? = null) {
+    private class BoxPlace(
+        val rect: KiteRectangle, val visible: KiteRectangle, val band: KiteRectangle, val borders: PageSides<Edge>,
+        /** The corner radii of the border box, or null for square corners. */
+        val radii: DoubleArray?,
+    ) {
+        /** Whether the box goes on past this page. */
+        val sliced: Boolean get() = visible.left > rect.left || visible.right < rect.right || visible.bottom > rect.bottom || visible.top < rect.top
+
+        /** The rectangle inside the border box by [sides], and its corner radii. */
+        fun inside(sides: PageSides<Double>): Pair<KiteRectangle, DoubleArray?> =
+            KiteRectangle(rect.left + sides.left, rect.bottom + sides.bottom, rect.right - sides.right, rect.top - sides.top) to
+                innerRadii(radii, sides.left, sides.top, sides.right, sides.bottom)
+    }
+
+    /** The place of [box] on [page], turned with the columns of a vertical one (#1235, #1236). */
+    private fun placeOf(page: PageRender, box: LayoutBox): BoxPlace {
+        val alongLine = page.margin + box.x
+        val lineEnd = alongLine + box.borderBoxWidth
+        val rect: KiteRectangle
+        val band: KiteRectangle
+        if (page.vertical) {
+            fun across(from: Double, to: Double): Pair<Double, Double> = columnX(page, from).let { a -> columnX(page, to).let { b -> minOf(a, b) to maxOf(a, b) } }
+            val (left, right) = across(box.y, box.bottom)
+            val (first, last) = across(page.startY, page.startY + displayWidth - 2 * page.margin)
+            rect = KiteRectangle(left, displayHeight - lineEnd, right, displayHeight - alongLine)
+            band = KiteRectangle(first, 0.0, last, displayHeight)
+        } else {
+            fun yUp(docY: Double) = displayHeight - displayY(page, docY)
+            rect = KiteRectangle(alongLine, yUp(box.bottom), lineEnd, yUp(box.y))
+            band = KiteRectangle(0.0, yUp(page.startY + displayHeight - 2 * page.margin), displayWidth, yUp(page.startY))
+        }
+        val visible = if (page.vertical) {
+            KiteRectangle(maxOf(rect.left, band.left), rect.bottom, minOf(rect.right, band.right), rect.top)
+        } else {
+            KiteRectangle(rect.left, maxOf(rect.bottom, band.bottom), rect.right, minOf(rect.top, band.top))
+        }
+        return BoxPlace(
+            rect, visible, band, PageSides.borders(box.style, modeOf(page)),
+            box.style.radii?.resolve(rect.right - rect.left, rect.top - rect.bottom),
+        )
+    }
+
+    /** The part of [box] on [page], in display space with the smaller y in bottom, or null for none. */
+    private fun displayRect(page: PageRender, box: LayoutBox): KiteRectangle? {
+        val from = maxOf(box.y, page.startY)
+        val to = minOf(box.bottom, page.startY + (if (page.vertical) displayWidth else displayHeight) - 2 * page.margin)
+        if (to <= from || box.borderBoxWidth <= 0.0) return null
+        val start = page.margin + box.x
+        val end = start + box.borderBoxWidth
+        if (!page.vertical) return KiteRectangle(start, displayY(page, from), end, displayY(page, to))
+        val a = columnX(page, from)
+        val b = columnX(page, to)
+        return KiteRectangle(minOf(a, b), start, maxOf(a, b), end)
+    }
+
+    private fun modeOf(page: PageRender): WritingMode = when {
+        !page.vertical -> WritingMode.HORIZONTAL
+        page.verticalLr -> WritingMode.VERTICAL_LR
+        else -> WritingMode.VERTICAL_RL
+    }
+
+    /** Paints the picture of a block image in its content box, inside the border and padding (#101). */
+    private fun paintImageBox(page: PageRender, box: ImageBox, canvas: KiteCanvas, ctm: KiteMatrix, cancellation: KiteCancellation?) {
+        val inset = imageInset(box.style)
+        val (content, radii) = placeOf(page, box).inside(PageSides.of(modeOf(page), inset.blockStart, inset.blockEnd, inset.inlineStart, inset.inlineEnd))
+        val left = content.left
+        val bottom = content.top - box.drawHeight
+        // Rounded corners clip the picture to its content box, with the corners made smaller by the insets (#28).
+        if (radii != null) {
+            val shape = KitePath.Builder().apply { roundedRect(left, bottom, left + box.drawWidth, bottom + box.drawHeight, radii) }.build()
+            canvas.pushClip(shape, ctm, evenOdd = false)
+        }
+        when {
+            paintFrameBox(canvas, ctm, box, left, bottom, cancellation) -> Unit
+            // A remote picture whose bytes have landed fills its box (#38).
+            paintsRemote(box.image, box.svg, box.zipPath) &&
+                paintRemoteImage(canvas, ctm, box.zipPath, box.drawWidth, box.drawHeight, left, bottom, box.style.objectFit) -> Unit
+            box.media != null && box.image == null -> paintMediaPlaceholder(canvas, ctm, left, bottom, box.drawWidth, box.drawHeight)
+            else -> paintImage(canvas, ctm, box.image, box.svg, box.drawWidth, box.drawHeight,
+                left, bottom, box.style.objectFit, resourceDir(box.zipPath), smooth = box.style.smoothImages)
+        }
+        if (radii != null) canvas.popClip()
+    }
+
+    /**
+     * Opens [scope]'s effect: a clip to the padding box of its box with the corners inside its
+     * border, or a group over the page with the box's opacity.
+     */
+    private fun openEffect(page: PageRender, canvas: KiteCanvas, ctm: KiteMatrix, scope: EffectScope) {
         if (scope.clip) {
-            val path = KitePath.Builder().apply { roundedRect(paddingBox.left, paddingBox.bottom, paddingBox.right, paddingBox.top, radii) }.build()
+            val place = placeOf(page, scope.box)
+            val b = place.borders
+            val (area, radii) = place.inside(PageSides(b.top.effective, b.right.effective, b.bottom.effective, b.left.effective))
+            val path = KitePath.Builder().apply { roundedRect(area.left, area.bottom, area.right, area.top, radii) }.build()
             canvas.pushClip(path, ctm, evenOdd = false)
         } else {
             // The group spans the page, since content can reach outside its box.
@@ -3125,17 +3161,15 @@ public class EpubPage internal constructor(
 
     /**
      * An inline-block's box (#840): the background over the border box, which the layout placed,
-     * then each border edge that paints, solid.
+     * then each border edge that paints.
      */
     private fun paintInlineBox(box: InlineBox, run: PlacedRun, canvas: KiteCanvas, ctm: KiteMatrix) {
         val w = run.paintWidth
         val bottom = run.boxBottom
         val height = run.boxHeight
         box.background?.let { rectFill(canvas, ctm, 0.0, bottom, w, height, it.color, it.alpha) }
-        if (box.borderLeft.visible) rectFill(canvas, ctm, 0.0, bottom, box.borderLeft.width, height, box.borderLeft.color, box.borderLeft.alpha)
-        if (box.borderRight.visible) rectFill(canvas, ctm, w - box.borderRight.width, bottom, box.borderRight.width, height, box.borderRight.color, box.borderRight.alpha)
-        if (box.borderBottom.visible) rectFill(canvas, ctm, 0.0, bottom, w, box.borderBottom.width, box.borderBottom.color, box.borderBottom.alpha)
-        if (box.borderTop.visible) rectFill(canvas, ctm, 0.0, bottom + height - box.borderTop.width, w, box.borderTop.width, box.borderTop.color, box.borderTop.alpha)
+        val rect = KiteRectangle(0.0, bottom, w, bottom + height)
+        BorderPainter(canvas, ctm).straight(PageSides(box.lineOver, box.borderRight, box.lineUnder, box.borderLeft), rect, rect)
     }
 
     /**
@@ -3203,134 +3237,57 @@ public class EpubPage internal constructor(
         TextOrientation.MIXED -> g.text.isNotEmpty() && FontMetrics.isWide(codePointAt(g.text, 0))
     }
 
-    /** [paintBox] under the vertical mapping: block spans columns, inline runs down. */
-    private fun paintBoxVertical(
-        box: LayoutBox, canvas: KiteCanvas, ctm: KiteMatrix, margin: Double,
-        startY: Double, bandBottom: Double, colX: (Double) -> Double,
-    ) {
-        val s = box.style
-        val w = box.borderBoxWidth // inline extent (runs down the page)
-        val topDoc = maxOf(box.y, startY)
-        val botDoc = minOf(box.bottom, bandBottom)
-        if (botDoc <= topDoc || w <= 0.0) return
-        val yTopDisp = margin + box.x
-
-        fun fill(vFrom: Double, vTo: Double, uFrom: Double, uLen: Double, color: RgbColor, alpha: Double = 1.0) {
-            if (vTo <= vFrom || uLen <= 0.0) return
-            rectFill(canvas, ctm, colX(vTo), displayHeight - (uFrom + uLen), vTo - vFrom, uLen, color, alpha)
-        }
-
-        s.backgroundColor?.let { fill(topDoc, botDoc, yTopDisp, w, it.color, it.alpha) }
-
-        val eT = s.borderTop.effective; val eB = s.borderBottom.effective
-        val eL = s.borderLeft.effective; val eR = s.borderRight.effective
-        // Block-start (logical top) edge is the rightmost column edge; the
-        // inline-start/-end edges run across the clipped column band.
-        if (eT > 0) fill(maxOf(box.y, startY), minOf(box.y + eT, bandBottom), yTopDisp, w, s.borderTop.color, s.borderTop.alpha)
-        if (eB > 0) fill(maxOf(box.bottom - eB, startY), minOf(box.bottom, bandBottom), yTopDisp, w, s.borderBottom.color, s.borderBottom.alpha)
-        if (eL > 0) fill(topDoc, botDoc, yTopDisp, eL, s.borderLeft.color, s.borderLeft.alpha)
-        if (eR > 0) fill(topDoc, botDoc, yTopDisp + w - eR, eR, s.borderRight.color, s.borderRight.alpha)
-    }
-
-    private fun paintBox(
-        box: LayoutBox, canvas: KiteCanvas, ctm: KiteMatrix, margin: Double,
-        startY: Double, bandBottom: Double, yUp: (Double) -> Double,
-    ) {
-        val s = box.style
-        val xDev = margin + box.x
-        val w = box.borderBoxWidth
-        val topDoc = maxOf(box.y, startY)
-        val botDoc = minOf(box.bottom, bandBottom)
-        if (botDoc <= topDoc || w <= 0.0) return
-        val radii = s.radii?.resolve(w, box.borderBoxHeight)
-        if (radii != null || s.shadows.isNotEmpty()) {
-            paintShapedBox(box, canvas, ctm, xDev, radii, startY, bandBottom, yUp)
-            return
-        }
-
-        s.backgroundColor?.let { rectFill(canvas, ctm, xDev, yUp(botDoc), w, yUp(topDoc) - yUp(botDoc), it.color, it.alpha) }
-        if (s.backgroundLayers.isNotEmpty()) {
-            // The layers are cut to the part of the box on this page, as the colour is.
-            val band = KitePath.Builder().apply { rectangle(xDev, yUp(botDoc), w, yUp(topDoc) - yUp(botDoc)) }.build()
-            canvas.pushClip(band, ctm, evenOdd = false)
-            paintBackgroundLayers(box, canvas, ctm, xDev, yUp(box.bottom), xDev + w, yUp(box.y), null, yUp(botDoc), yUp(topDoc))
-            canvas.popClip()
-        }
-
-        val eT = s.borderTop.effective; val eB = s.borderBottom.effective
-        val eL = s.borderLeft.effective; val eR = s.borderRight.effective
-        if (eT > 0) horizontalEdge(canvas, ctm, xDev, w, box.y, box.y + eT, startY, bandBottom, yUp, s.borderTop.color, s.borderTop.alpha)
-        if (eB > 0) horizontalEdge(canvas, ctm, xDev, w, box.bottom - eB, box.bottom, startY, bandBottom, yUp, s.borderBottom.color, s.borderBottom.alpha)
-        if (eL > 0) rectFill(canvas, ctm, xDev, yUp(botDoc), eL, yUp(topDoc) - yUp(botDoc), s.borderLeft.color, s.borderLeft.alpha)
-        if (eR > 0) rectFill(canvas, ctm, xDev + w - eR, yUp(botDoc), eR, yUp(topDoc) - yUp(botDoc), s.borderRight.color, s.borderRight.alpha)
-    }
-
     /**
-     * A box with rounded corners or shadows: its outer shadows, then its background and its
-     * border as shapes, cut to the page's band when the box goes on past it (#28). The border
-     * ring takes one colour, that of the first edge with a width.
+     * Paints the shadows, the background and the borders of [box], in every writing mode: these
+     * properties are of the page's own sides (CSS Writing Modes 3, 7.6; #1235). A box that goes on
+     * past the page is cut to the page's band.
      */
-    private fun paintShapedBox(
-        box: LayoutBox, canvas: KiteCanvas, ctm: KiteMatrix, left: Double, radii: DoubleArray?,
-        startY: Double, bandBottom: Double, yUp: (Double) -> Double,
-    ) {
+    private fun paintBox(page: PageRender, box: LayoutBox, canvas: KiteCanvas, ctm: KiteMatrix) {
         val s = box.style
-        val right = left + box.borderBoxWidth
-        val top = yUp(box.y)
-        val bottom = yUp(box.bottom)
-        val sliced = box.y < startY || box.bottom > bandBottom
-        if (sliced) {
-            val band = KitePath.Builder().apply { rectangle(0.0, yUp(bandBottom), displayWidth, yUp(startY) - yUp(bandBottom)) }.build()
-            canvas.pushClip(band, ctm, evenOdd = false)
-        }
+        val place = placeOf(page, box)
+        val rect = place.rect
+        val seen = place.visible
+        if (seen.right <= seen.left || seen.top <= seen.bottom) return
+        fun rectangleOf(r: KiteRectangle) = KitePath.Builder().apply { rectangle(r.left, r.bottom, r.right - r.left, r.top - r.bottom) }.build()
+        // A rounded shape or a shadow draws whole, so the band cuts it. Straight parts cut themselves.
+        val cut = place.sliced && (place.radii != null || s.shadows.isNotEmpty())
+        if (cut) canvas.pushClip(rectangleOf(place.band), ctm, evenOdd = false)
         try {
-            paintShadows(canvas, ctm, s, left, bottom, right, top, radii)
+            paintShadows(canvas, ctm, s, rect.left, rect.bottom, rect.right, rect.top, place.radii)
             s.backgroundColor?.let { bg ->
-                val shape = KitePath.Builder().apply { roundedRect(left, bottom, right, top, radii) }.build()
+                val shape = place.radii?.let { KitePath.Builder().apply { roundedRect(rect.left, rect.bottom, rect.right, rect.top, it) }.build() } ?: rectangleOf(seen)
                 canvas.fillPath(shape, ctm, bg.color, evenOdd = false, alpha = bg.alpha, blendMode = KiteBlendMode.Normal)
             }
-            paintBackgroundLayers(box, canvas, ctm, left, bottom, right, top, radii, maxOf(bottom, yUp(bandBottom)), minOf(top, yUp(startY)))
-            val eT = s.borderTop.effective; val eR = s.borderRight.effective
-            val eB = s.borderBottom.effective; val eL = s.borderLeft.effective
-            val edge = listOf(s.borderTop, s.borderRight, s.borderBottom, s.borderLeft).firstOrNull { it.effective > 0 }
-            if (edge != null) {
-                val ring = KitePath.Builder().apply {
-                    roundedRect(left, bottom, right, top, radii)
-                    // A border wider than the box fills it.
-                    if (left + eL < right - eR && bottom + eB < top - eT) {
-                        roundedRect(left + eL, bottom + eB, right - eR, top - eT, innerRadii(radii, eL, eT, eR, eB))
-                    }
-                }.build()
-                canvas.fillPath(ring, ctm, edge.color, evenOdd = true, alpha = edge.alpha, blendMode = KiteBlendMode.Normal)
+            if (s.backgroundLayers.isNotEmpty()) {
+                if (place.sliced && !cut) canvas.pushClip(rectangleOf(place.band), ctm, evenOdd = false)
+                paintBackgroundLayers(box, canvas, ctm, place)
+                if (place.sliced && !cut) canvas.popClip()
             }
+            val borders = BorderPainter(canvas, ctm)
+            if (place.radii != null) borders.rounded(place.borders, rect, place.radii) else borders.straight(place.borders, rect, seen)
         } finally {
-            if (sliced) canvas.popClip()
+            if (cut) canvas.popClip()
         }
     }
 
     /**
      * [box]'s background layers, over its colour and under its border, the first on top (#503).
      * Each is sized and placed in the padding box, repeated as the style asks, and cut to the
-     * border box, with that box's rounded corners [radii] (CSS Backgrounds 3, 3; #28). The box
-     * is from ([left], [bottom]) to ([right], [top]) in the page's y-up space, and only its part
-     * from [visibleBottom] to [visibleTop] shows on this page, so tiles go there alone.
+     * border box, with that box's rounded corners (CSS Backgrounds 3, 3; #28). Only the part of
+     * the box that shows on this page takes tiles.
      */
-    private fun paintBackgroundLayers(
-        box: LayoutBox, canvas: KiteCanvas, ctm: KiteMatrix,
-        left: Double, bottom: Double, right: Double, top: Double, radii: DoubleArray?,
-        visibleBottom: Double, visibleTop: Double,
-    ) {
+    private fun paintBackgroundLayers(box: LayoutBox, canvas: KiteCanvas, ctm: KiteMatrix, place: BoxPlace) {
         val layers = box.style.backgroundLayers
-        if (layers.isEmpty()) return
         val s = box.style
-        val pl = left + s.borderLeft.effective
-        val pr = right - s.borderRight.effective
-        val pt = top - s.borderTop.effective
-        val pb = bottom + s.borderBottom.effective
+        val rect = place.rect
+        val pl = rect.left + place.borders.left.effective
+        val pr = rect.right - place.borders.right.effective
+        val pt = rect.top - place.borders.top.effective
+        val pb = rect.bottom + place.borders.bottom.effective
         if (pr <= pl || pt <= pb) return
-        val area = BackgroundArea(left, right, maxOf(bottom, visibleBottom), minOf(top, visibleTop), pl, pb, pr, pt)
-        if (area.visibleTop <= area.visibleBottom) return
-        val border = KitePath.Builder().apply { roundedRect(left, bottom, right, top, radii) }.build()
+        val seen = place.visible
+        val area = BackgroundArea(seen.left, seen.right, seen.bottom, seen.top, pl, pb, pr, pt)
+        val border = KitePath.Builder().apply { roundedRect(rect.left, rect.bottom, rect.right, rect.top, place.radii) }.build()
         canvas.pushClip(border, ctm, evenOdd = false)
         try {
             // The first layer is on top, so the last paints first.
@@ -3344,9 +3301,8 @@ public class EpubPage internal constructor(
     }
 
     /**
-     * Where a box's background layers go, in the page's y-up space: the border box across, from
-     * [left] to [right], the part of it on this page, from [visibleBottom] to [visibleTop], and
-     * the padding box, from ([pl], [pb]) to ([pr], [pt]), which places and sizes the layers.
+     * Where a box's background layers go, in the page's y-up space: the part of the border box on
+     * this page, from ([left], [visibleBottom]) to ([right], [visibleTop]), and the padding box, from ([pl], [pb]) to ([pr], [pt]), which places and sizes the layers.
      */
     private class BackgroundArea(
         val left: Double, val right: Double, val visibleBottom: Double, val visibleTop: Double,
@@ -3613,15 +3569,6 @@ public class EpubPage internal constructor(
         }
     }
 
-    private fun horizontalEdge(
-        canvas: KiteCanvas, ctm: KiteMatrix, xDev: Double, w: Double, y0Doc: Double, y1Doc: Double,
-        startY: Double, bandBottom: Double, yUp: (Double) -> Double, color: RgbColor, alpha: Double,
-    ) {
-        val t = maxOf(y0Doc, startY); val b = minOf(y1Doc, bandBottom)
-        if (b <= t) return
-        rectFill(canvas, ctm, xDev, yUp(b), w, yUp(t) - yUp(b), color, alpha)
-    }
-
     /**
      * A grey box, for a media element without a poster (#29). It draws no play button, because a
      * page plays nothing by itself: a player such as `kitepdf-media` draws its own control over
@@ -3771,26 +3718,11 @@ public class EpubPage internal constructor(
             }
         }
         // A block lifted out of an inline <a> is part of that link, so its
-        // whole box is clickable, cut to this page (#214).
-        if (!page.vertical) {
-            val pageBottom = page.startY + page.pageHeight - 2 * page.margin
-            for (box in page.linkBoxes) {
-                val href = box.linkHref ?: continue
-                val top = maxOf(box.y, page.startY)
-                val bottom = minOf(box.bottom, pageBottom)
-                if (bottom <= top || box.borderBoxWidth <= 0.0) continue
-                val left = page.margin + box.x
-                out.add(
-                    EpubLink(
-                        rect = movedRect(
-                            io.github.yuroyami.kitepdf.core.KiteRectangle(left, displayY(page, top), left + box.borderBoxWidth, displayY(page, bottom)),
-                            displayTransformAt(page, box.decoRank),
-                        ),
-                        href = href,
-                        kind = doc.linkKind(chapter, href),
-                    ),
-                )
-            }
+        // whole box is clickable, cut to this page (#214, #1234).
+        for (box in page.linkBoxes) {
+            val href = box.linkHref ?: continue
+            val rect = displayRect(page, box) ?: continue
+            out.add(EpubLink(rect = movedRect(rect, displayTransformAt(page, box.decoRank)), href = href, kind = doc.linkKind(chapter, href)))
         }
         return out
     }

@@ -14,6 +14,7 @@ import io.github.yuroyami.kitepdf.core.render.RgbColor
 import io.github.yuroyami.kitepdf.svg.SvgImage
 import io.github.yuroyami.kitepdf.epub.css.Edge
 import io.github.yuroyami.kitepdf.epub.css.ComputedStyle
+import io.github.yuroyami.kitepdf.epub.css.WritingMode
 import io.github.yuroyami.kitepdf.epub.css.within
 
 /**
@@ -35,6 +36,9 @@ internal class InlineBox(
     val borderRight: Edge get() = style.borderRight
     val borderBottom: Edge get() = style.borderBottom
     val borderLeft: Edge get() = style.borderLeft
+    /** The block-side borders by where they stand to the line: over it and under it, which are turned in `vertical-lr`, whose lines have their over side at their end. */
+    val lineOver: Edge get() = if (style.flow == WritingMode.VERTICAL_LR) borderBottom else borderTop
+    val lineUnder: Edge get() = if (style.flow == WritingMode.VERTICAL_LR) borderTop else borderBottom
     val background: CssColor? get() = style.backgroundColor
 
     /**

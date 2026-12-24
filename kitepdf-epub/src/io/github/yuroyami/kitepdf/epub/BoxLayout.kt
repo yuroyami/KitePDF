@@ -16,6 +16,7 @@ import io.github.yuroyami.kitepdf.epub.css.CssVAlign
 import io.github.yuroyami.kitepdf.epub.css.DecorationLine
 import io.github.yuroyami.kitepdf.epub.css.Display
 import io.github.yuroyami.kitepdf.epub.css.Edge
+import io.github.yuroyami.kitepdf.epub.css.WritingMode
 import io.github.yuroyami.kitepdf.epub.css.Emphasis
 import io.github.yuroyami.kitepdf.epub.css.Direction
 import io.github.yuroyami.kitepdf.epub.css.UnicodeBidi
@@ -3451,7 +3452,8 @@ internal class BoxLayout(
                 // The border box around the box's own line, from its metrics. A vertical line has
                 // none, and its box is the em of its text with the padding and border around it.
                 val m = boxes[b]
-                val bottom = if (m != null) -m.below else -0.2 * c.fontSize - sides.paddingBottomPt - sides.borderBottom.effective
+                val bottom = if (m != null) -m.below else -0.2 * c.fontSize - b.lineUnder.effective -
+                    if (sides.flow == WritingMode.VERTICAL_LR) sides.paddingTopPt else sides.paddingBottomPt
                 val height = m?.let { it.above + it.below }
                     ?: (c.fontSize + sides.paddingTopPt + sides.paddingBottomPt + sides.borderTop.effective + sides.borderBottom.effective)
                 out.add(PlacedRun(
