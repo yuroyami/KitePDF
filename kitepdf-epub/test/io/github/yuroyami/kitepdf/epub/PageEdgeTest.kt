@@ -9,7 +9,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
-/** What is at the edges of a page: the lines a break keeps together (#1208), and only the boxes of the page (#1216). */
+/** What is at the edges of a page: the lines a break keeps together (#1208), the margins, borders and paddings after it (#1209), and only the boxes of the page (#1216). */
 class PageEdgeTest {
 
     private val settings = EpubSettings(pageWidth = 400.0, pageHeight = 640.0, margin = 48.0)
@@ -84,6 +84,37 @@ class PageEdgeTest {
         val doc = open("<div style='orphans:4'><p>${lines(26)}</p><p style='orphans:initial;widows:inherit'>${lines(5)}</p></div>")
         assertEquals(26, lineCount(doc)[0])
         assertEquals(1, kept("orphans:4} p{orphans:1", 8, 1))
+    }
+
+    // ---- #1209 ----
+
+    @Test
+    fun a_break_the_book_asks_for_keeps_the_margin_after_it() {
+        val first = topOf(open("<h1 style='margin-top:100pt'>Two</h1>"), 0)
+        for (body in listOf(
+            "<p>a</p><h1 style='margin-top:100pt;page-break-before:always'>Two</h1>",
+            "<p style='page-break-after:always'>a</p><h1 style='margin-top:100pt'>Two</h1>",
+            "<p style='margin-bottom:30pt'>a</p><div style='break-before:page;margin-top:20pt'><div><h1 style='margin-top:100pt'>Two</h1></div></div>",
+        )) near(first, topOf(open(body), 1), body)
+        // The margin before the break goes.
+        near(top, topOf(open("<p style='margin-bottom:100pt'>a</p><p style='page-break-before:always'>b</p>"), 1))
+        // A margin that does not fit above the text gives way.
+        assertEquals(2, open("<p>a</p><p style='margin-top:900pt;page-break-before:always'>b</p>").pageCount)
+    }
+
+    @Test
+    fun a_box_keeps_its_border_and_padding_after_a_break() {
+        val box = "background:#ff0000;border:2pt solid blue;padding:10pt"
+        val asked = open("<p>a</p><div style='page-break-before:always;$box'>b</div>")
+        near(top + 12, topOf(asked, 1))
+        near(top, fills(asked, 1, red).single().first)
+        near(top, fills(asked, 1, blue).minOf { it.first })
+        // The same when the box moves whole, and its margin goes, as at any break that the page makes (#442).
+        val moved = open("<p>${lines(26)}</p><div style='margin-top:9pt;$box;break-inside:avoid'>b<br/>c</div>")
+        near(top + 12, topOf(moved, 1))
+        near(top, fills(moved, 1, red).single().first)
+        assertEquals(emptyList(), fills(moved, 0, red) + fills(moved, 0, blue))
+        near(top, topOf(open("<p>${lines(26)}</p><p style='margin-top:60pt'>b</p>"), 1))
     }
 
     // ---- #1216 ----

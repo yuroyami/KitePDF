@@ -150,6 +150,35 @@ internal object Paginator {
             for (b in u.chain) spans.getOrPut(b) { intArrayOf(i, i) }[1] = i
         }
 
+        /**
+         * Where the page that starts with [first] starts, and holds [last] at least. A box that
+         * starts there starts with its border and padding, which no break removes, and after a
+         * break that the book asks for ([forced]) also with its margin (CSS Fragmentation 3, 5.2;
+         * #1209). What does not fit above the units gives way, as a page starts at a unit at
+         * the latest (#442). [closed] is the lowest line or picture of the page before.
+         */
+        fun startOf(first: Unit_, last: Unit_, forced: Boolean, closed: Double): Double {
+            // Page-tall columns line up with the pages only when their page starts at them (#34).
+            if (first.columnStart || first.line?.readerPageStart == true) return first.top
+            val starting = first.chain.filter { spans.getValue(it)[0] >= first.place && it.y <= first.top }
+            fun fits(y: Double) = last.bottom <= y + pageContentHeight + EPS
+            for ((i, b) in starting.withIndex()) {
+                if (b.y < closed - EPS || !fits(b.y)) continue
+                if (!forced) return b.y
+                // The margins of the boxes that start together collapsed into one.
+                var up = 0.0
+                var down = 0.0
+                for (k in i until starting.size) {
+                    val at = starting[k]
+                    if (at.y != b.y || k > i && starting[k - 1].style.let { it.borderTop.effective > 0.0 || it.paddingTopPt > 0.0 }) break
+                    if (at !is TextBlockBox) { up = maxOf(up, at.style.marginTopPt); down = minOf(down, at.style.marginTopPt) }
+                }
+                val top = maxOf(b.y - (up + down).coerceAtLeast(0.0), minOf(closed, b.y))
+                return if (fits(top)) top else b.y
+            }
+            return first.top
+        }
+
         val starts = ArrayList<Double>()
         val buckets = ArrayList<ArrayList<Unit_>>()
         var curStart = 0.0
@@ -168,13 +197,12 @@ internal object Paginator {
                 cur.isEmpty() -> {
                     // Only the first page starts above its first unit: every later page starts at
                     // one. When the margins, borders and padding above that unit push it past the
-                    // page's end, the page starts at the unit instead, as a margin at a page break
+                    // page's end, the page starts lower, as a margin at a page break
                     // is dropped (CSS Fragmentation 3, 5.2, #442).
-                    // Page-tall columns line up with the pages only when their page starts at them (#34).
-                    if (u.bottom > curStart + pageContentHeight || u.columnStart) curStart = u.top
+                    if (u.bottom > curStart + pageContentHeight || u.columnStart) curStart = startOf(u, u, forced = false, closed = curStart)
                     cur.add(u)
                 }
-                forcedBefore -> { page(u.top, emptyList()); cur.add(u) }
+                forcedBefore -> { page(startOf(u, u, forced = true, closed = cur.maxOf { it.bottom }), emptyList()); cur.add(u) }
                 u.bottom > curStart + pageContentHeight -> {
                     val readerStart = cur.indexOfLast { it.line?.readerPageStart == true }
                     val pull = pullback(u, cur, pageContentHeight).let {
@@ -182,7 +210,7 @@ internal object Paginator {
                     }
                     val moved = ArrayList<Unit_>()
                     repeat(pull) { moved.add(0, cur.removeAt(cur.lastIndex)) }
-                    page(moved.firstOrNull()?.top ?: u.top, moved)
+                    page(startOf(moved.firstOrNull() ?: u, u, forced = false, closed = cur.maxOfOrNull { it.bottom } ?: curStart), moved)
                     cur.add(u)
                 }
                 else -> cur.add(u)
