@@ -940,6 +940,8 @@ public class SvgImage private constructor(
                         transformPath(outline, toUser), ctm,
                         if (plainFill) p.copy(fill = null, fillRef = null) else p, canvas, load = load, depth = depth, stop = stop,
                     )
+                    // The text of the image has these words from the fill already.
+                    links != null && plainFill -> {}
                     // With no outline, the text paints filled, as a stroked PDF run does.
                     stroked -> glyphs(p.stroke ?: p.current, p.opacity * p.strokeOpacity * p.strokeAlpha)
                     else -> glyphs(p.fill ?: RgbColor.BLACK, p.opacity * p.fillOpacity * p.fillAlpha)
