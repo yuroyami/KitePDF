@@ -315,8 +315,8 @@ public class SvgImage private constructor(
         val blend = blendModeOf(styleOrAttr(el, "mix-blend-mode"))
         val group = groupAlpha < 1.0 || blend != KiteBlendMode.Normal ||
             (container && styleOrAttr(el, "isolation")?.trim()?.lowercase() == "isolate")
-        val clip = clipPathOf(el, ctm, paint, canvas, load)
-        if (clip != null) canvas.pushClip(clip.path, KiteMatrix.IDENTITY, evenOdd = clip.evenOdd)
+        val clips = clipPathsOf(el, ctm, paint, canvas, load)
+        for (clip in clips) canvas.pushClip(clip.path, KiteMatrix.IDENTITY, evenOdd = clip.evenOdd)
         if (group) {
             canvas.beginTransparencyGroup(
                 groupBox(parent.viewport, canvas, stop) { steps -> inkOf(el, ctm, paint, load, depth, steps) }, KiteMatrix.IDENTITY,
@@ -349,7 +349,7 @@ public class SvgImage private constructor(
         } finally {
             if (noted) links?.close()
             if (group) canvas.endTransparencyGroup()
-            if (clip != null) canvas.popClip()
+            repeat(clips.size) { canvas.popClip() }
         }
     }
 
@@ -1091,13 +1091,28 @@ public class SvgImage private constructor(
     /** A clip path's region: [path] under [evenOdd] or the nonzero rule. */
     private class ClipRegion(val path: KitePath, val evenOdd: Boolean)
 
-    /** The clip path an element's `clip-path="url(#id)"` names, already in device space. */
+    /**
+     * The regions that `clip-path="url(#id)"` of [el] cuts it to, one inside the other: that of the
+     * clip path, then that of the clip path which clips it, and so on (CSS Masking 1, 5.1; #1389).
+     * One that comes round to a clip path before it adds nothing.
+     */
+    private fun clipPathsOf(el: KiteXmlNode.Element, ctm: KiteMatrix, paint: Paint, canvas: KiteCanvas, load: Resources): List<ClipRegion> {
+        val defs = ArrayList<KiteXmlNode.Element>()
+        var from = el
+        while (defs.size < MAX_DEPTH) {
+            val def = urlRef(styleOrAttr(from, "clip-path"))?.let { find(it, from) } ?: break
+            if (def.tag.lowercase() != "clippath" || defs.any { it === def }) break
+            defs += def
+            from = def
+        }
+        // Each of them has the user space and the bounding box of the element that is clipped.
+        return defs.map { clipPathOf(it, el, ctm, paint, canvas, load) }
+    }
+
+    /** The region of the clip path [def] for [el], already in device space. */
     private fun clipPathOf(
-        el: KiteXmlNode.Element, ctm: KiteMatrix, paint: Paint, canvas: KiteCanvas, load: Resources,
-    ): ClipRegion? {
-        val id = urlRef(styleOrAttr(el, "clip-path")) ?: return null
-        val def = find(id, el) ?: return null
-        if (def.tag.lowercase() != "clippath") return null
+        def: KiteXmlNode.Element, el: KiteXmlNode.Element, ctm: KiteMatrix, paint: Paint, canvas: KiteCanvas, load: Resources,
+    ): ClipRegion {
         // objectBoundingBox units map the clip's 0..1 box onto the element's own
         // bounds (SVG 1.1, 14.3.5, #174). With no area there is nothing to show.
         var clipCtm = ctm

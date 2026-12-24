@@ -62,4 +62,38 @@ class SvgClipPathTest {
         val r = render("""<clipPath id="c" clip-rule="evenodd"><path d="M0 0 H100 V100 H0 Z M25 25 H75 V75 H25 Z"/></clipPath>""")
         assertEquals(false, r.red(50, 50))
     }
+
+    /** A clip path cuts by the clip path that it names, and that one by the next (CSS Masking 1, 5.1; #1389). */
+    @Test
+    fun a_clip_path_on_a_clip_path_cuts_it_further() {
+        fun full(id: String, attrs: String = "") = """<clipPath id="$id" $attrs><rect width="100" height="100"/></clipPath>"""
+        val low = """<clipPath id="low"><rect width="100" height="80"/></clipPath>"""
+        val two = render(full("c", """clip-path="url(#low)"""") + low)
+        assertEquals(true, two.red(50, 70))
+        assertEquals(false, two.red(50, 90))
+        val three = render(full("c", """clip-path="url(#left)"""") + """<clipPath id="left" clip-path="url(#low)"><rect width="50" height="100"/></clipPath>""" + low)
+        assertEquals(true, three.red(20, 70), "in all three")
+        assertEquals(false, three.red(70, 70), "outside the second")
+        assertEquals(false, three.red(20, 90), "outside the third")
+        val box = render(full("c", """style="clip-path:url(#half)"""") + """<clipPath id="half" clipPathUnits="objectBoundingBox"><rect width="1" height=".5"/></clipPath>""")
+        assertEquals(true, box.red(50, 40))
+        assertEquals(false, box.red(50, 60), "the box is that of the clipped element")
+        // The transform of a clip path moves its own shapes, not those of the one that clips it.
+        val moved = render("""<clipPath id="c" transform="translate(0 30)" clip-path="url(#low)"><rect width="100" height="70"/></clipPath>""" + low)
+        assertEquals(false, moved.red(50, 20))
+        assertEquals(true, moved.red(50, 70))
+        assertEquals(false, moved.red(50, 90))
+    }
+
+    @Test
+    fun a_circle_of_clip_paths_ends() {
+        val r = render(
+            """<clipPath id="c" clip-path="url(#d)"><rect width="100" height="80"/></clipPath>""" +
+                """<clipPath id="d" clip-path="url(#c)"><rect width="50" height="100"/></clipPath>""",
+        )
+        assertEquals(true, r.red(20, 20))
+        assertEquals(false, r.red(70, 20))
+        assertEquals(false, r.red(20, 90))
+        assertEquals(true, render("""<clipPath id="c" clip-path="url(#c)"><rect width="50" height="100"/></clipPath>""").red(20, 20))
+    }
 }
