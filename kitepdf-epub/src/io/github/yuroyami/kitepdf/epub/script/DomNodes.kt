@@ -165,6 +165,10 @@ Node.prototype.contains = function (other) {
   for (var t = idOf(other); t != null; t = K.parent(t)) if (t === self) return true;
   return false;
 };
+Node.prototype.compareDocumentPosition = function (other) {
+  needArgs(arguments, 1, "Failed to execute 'compareDocumentPosition' on 'Node'");
+  return K.compare(idOf(this), idOf(other));
+};
 Node.prototype.isSameNode = function (other) { return this === other; };
 Node.prototype.normalize = function () {};
 Node.prototype.getRootNode = function () { var t = idOf(this), p; while ((p = K.parent(t)) != null) t = p; return wrap(t); };

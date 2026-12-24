@@ -80,4 +80,21 @@ class HierarchyTest {
             console.flatMap { it.lines() },
         )
     }
+
+    /** D3 orders what it draws by this (#1377). The bits are those of DOM, 4.4. */
+    @Test
+    fun a_node_says_where_another_is(): TestResult = scriptTest {
+        val console = ArrayList<String>()
+        val book = ScriptBooks.chapter(
+            """<div id="s"><p id="a"><b id="b">x</b><i id="c">y</i></p><p id="d">z</p></div><script>
+            function id(i) { return document.getElementById(i); }
+            var loose = document.createElement('p');
+            console.log([['b','c'],['c','b'],['a','b'],['b','a'],['c','d'],['d','b'],['s','s']].map(function (p) { return id(p[0]).compareDocumentPosition(id(p[1])); }).join());
+            console.log([loose.compareDocumentPosition(id('a')) % 2, loose.compareDocumentPosition(id('a')) > 32, document.compareDocumentPosition(id('a')), id('b').compareDocumentPosition(id('b').firstChild)].join());
+            try { loose.compareDocumentPosition(null); } catch (e) { console.log(e.name); }
+            </script>""".replace("> 32", "&gt; 32"),
+        )
+        EpubScriptRunner(book, onConsole = { _, m -> console += m }).also { runners += it }.chapterOpened(0)
+        assertEquals(listOf("4,2,20,10,4,2,0", "1,true,20,20", "TypeError"), console)
+    }
 }

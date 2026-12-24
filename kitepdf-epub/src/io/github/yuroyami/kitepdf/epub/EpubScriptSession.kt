@@ -489,10 +489,11 @@ public class EpubScriptSession(
         /** Which window [dest] names: a window's id, or minus a route end for the window that holds it. */
         private fun destination(dest: Int): Int = if (dest >= 0) dest else routeEnds[-dest] ?: 0
 
-        val dom = ScriptDom(
+        val dom: ScriptDom = ScriptDom(
             if (frame == null) document.sourceChapterTree(chapter) else checkNotNull(document.frameSourceTree(frame)),
             html = contentType == "text/html",
             markup = if (frame == null) document.chapterText(chapter) else document.frameText(frame),
+            address = "$origin/$path",
         )
 
         private fun styleOf(el: KiteXmlNode.Element): ComputedStyle =
@@ -1003,6 +1004,12 @@ public class EpubScriptSession(
                 val laid = dom.toLayout[live] ?: return@def null
                 val r = boundsOf(laid) ?: return@def null
                 listOf(r.left / PT_PER_PX, r.bottom / PT_PER_PX, r.width / PT_PER_PX, r.height / PT_PER_PX)
+            }
+            // Where the second node is from the first, as bits (DOM, 4.4, compareDocumentPosition).
+            def("compare") { args ->
+                val a = node(args, 0)
+                val b = node(args, 1)
+                if (a == null || b == null) 0 else dom.compare(a, b)
             }
             // The geometry of SVG elements, by the name of what is asked (#1377).
             def("svg") { args -> svg.call(args) }

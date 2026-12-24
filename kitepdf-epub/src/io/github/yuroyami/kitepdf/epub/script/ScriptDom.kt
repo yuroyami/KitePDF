@@ -33,6 +33,8 @@ internal class ScriptDom(
     private val html: Boolean = false,
     commented: KiteXmlNode.Element? = null,
     markup: String? = null,
+    /** The address of the document, under which `url()` can name an element of its own. */
+    private val address: String? = null,
 ) {
 
     private val ids = HashMap<KiteXmlNode, Int>()
@@ -454,10 +456,40 @@ internal class ScriptDom(
      */
     private fun layoutAttributes(list: List<Attribute>, old: Map<String, String>): Map<String, String> =
         LinkedHashMap<String, String>(list.size).apply {
-            for (a in list) put(a.qualifiedName.substringAfterLast(':').lowercase(), a.value)
+            for (a in list) put(a.qualifiedName.substringAfterLast(':').lowercase(), ownReference(a.value))
             // A form control's state outlives a change of its attributes (#552).
             for ((k, v) in old) if (k.startsWith(FormStates.STATE)) put(k, v)
         }
+
+    /** [value] with a `url()` of the document's own address and a fragment as the fragment alone, which is what the renderer looks up (CSS Values 4, 4.5). */
+    private fun ownReference(value: String): String =
+        if (address == null || "url(" !in value || address !in value) value else value.replace("$address#", "#")
+
+    /**
+     * Where [b] is from [a], in the bits of `compareDocumentPosition` (DOM, 4.4): 2 before it, 4 after
+     * it, 8 around it, 16 inside it, and 1 and 32 for two trees, in the order the script met them.
+     */
+    fun compare(a: KiteXmlNode, b: KiteXmlNode): Int {
+        if (a === b) return 0
+        fun up(node: KiteXmlNode): List<KiteXmlNode> {
+            val out = arrayListOf(node)
+            var at = parentOf(node)
+            while (at != null) { out += at; at = parentOf(at) }
+            return out.asReversed()
+        }
+        val x = up(a)
+        val y = up(b)
+        if (x[0] !== y[0]) return 1 or 32 or (if (idOf(x[0]) > idOf(y[0])) 2 else 4)
+        var i = 0
+        while (i < x.size && i < y.size && x[i] === y[i]) i++
+        if (i == y.size) return 8 or 2
+        if (i == x.size) return 16 or 4
+        for (child in (x[i - 1] as KiteXmlNode.Element).children) {
+            if (child === x[i]) return 4
+            if (child === y[i]) return 2
+        }
+        return 1 or 32 or 4
+    }
 
     /**
      * The name a parser gives [el] under [parent]. Its namespace is the one an `xmlns` attribute
