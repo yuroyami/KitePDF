@@ -291,7 +291,7 @@ internal class BoxBuilder(
                         if ((cs.display == Display.INLINE || cs.display == Display.INLINE_BLOCK) && cs.cssFloat == CssFloat.NONE &&
                             hasTextBeside(child)
                         ) {
-                            SvgImage.fromElement(child, resolver.svgHostStyle(child))?.let { svg ->
+                            SvgImage.fromElement(child, resolver.svgSiblings(child))?.let { svg ->
                                 pendingAnchors += svgIds(child)
                                 val svgSem = svgSemantics(child, sem)
                                 inl.addImage(
@@ -303,7 +303,7 @@ internal class BoxBuilder(
                             return null
                         }
                         // A hidden sprite sheet or glyph cache generates no box (CSS 2.1, 9.2.4, #275).
-                        if (cs.display != Display.NONE) SvgImage.fromElement(child, resolver.svgHostStyle(child))?.let {
+                        if (cs.display != Display.NONE) SvgImage.fromElement(child, resolver.svgSiblings(child))?.let {
                             flush()
                             // Its width and height attributes are its intrinsic size, as on the line (#565).
                             val image = ImageBox(
@@ -917,7 +917,7 @@ internal class BoxBuilder(
                         // An <svg> in inline content is an inline replaced element, like an
                         // <img>: it flows on the line (CSS 2.1, 10.3.2, #275).
                         val cs = resolver.compute(child, childAncestors, style)
-                        if (cs.display != Display.NONE) SvgImage.fromElement(child, resolver.svgHostStyle(child))?.let { svg ->
+                        if (cs.display != Display.NONE) SvgImage.fromElement(child, resolver.svgSiblings(child))?.let { svg ->
                             // Its ids are an inline element's: the block that holds the line claims them (#523).
                             anchorSink += svgIds(child)
                             val sem = svgSemantics(child, parentSem)

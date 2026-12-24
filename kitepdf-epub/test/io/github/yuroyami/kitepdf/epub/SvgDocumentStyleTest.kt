@@ -79,6 +79,18 @@ class SvgDocumentStyleTest {
         }
     }
 
+    /** Ids are the document's, so a gradient of one inline SVG paints in another, also when the first is not displayed. */
+    @Test
+    fun an_inline_svg_uses_the_gradient_of_another() {
+        val css = "<style>.s { stop-color: #00ff00 }</style>"
+        val gradient = "<linearGradient id='g'><stop class='s' offset='0'/><stop class='s' offset='1'/></linearGradient>"
+        for (attrs in listOf("", "style='display:none'")) {
+            val body = """$css<p>${svg(gradient, attrs)}</p><p>${svg("<rect width='20' height='20' fill='url(#g)'/>")}</p>"""
+            // This canvas records a gradient as a fill with its middle colour.
+            assertEquals(listOf(green), fills(body), attrs)
+        }
+    }
+
     @Test
     fun an_svg_embedded_by_reference_keeps_its_own_style() {
         val file = svg("<rect class='a' width='20' height='20' fill='#00ff00'/>").encodeToByteArray()

@@ -7,6 +7,7 @@ import io.github.yuroyami.kitepdf.core.render.RgbColor
 import io.github.yuroyami.kitepdf.epub.GeneralCategory
 import io.github.yuroyami.kitepdf.epub.appendCodePoint
 import io.github.yuroyami.kitepdf.epub.codePointsOf
+import io.github.yuroyami.kitepdf.svg.SvgSiblings
 
 /**
  * The cascade. Given the UA sheet plus the document's author CSS, computes a
@@ -397,22 +398,29 @@ internal class StyleResolver(
     }
 
     /**
-     * What the document's style sheets declare for each element of [svg], an SVG it includes, as
-     * a `style` attribute holds it, for the SVG to cascade with its own styles (EPUB 3.3, SVG
-     * embedded by inclusion, #509). Null when no rule reaches it, as in most books. The outermost
-     * `svg` is a box of this document's layout, which already applies its box properties.
+     * The SVGs of the document that includes [svg], with what its style sheets declare for each of
+     * their elements, as a `style` attribute holds it, for the SVG to cascade with its own styles
+     * (EPUB 3.3, SVG embedded by inclusion, #509). The outermost `svg` is a box of this document's
+     * layout, which already applies its box properties. One index serves every SVG of the document,
+     * since they can name each other's ids and a book can hold thousands.
      */
-    fun svgHostStyle(svg: KiteXmlNode.Element): ((KiteXmlNode.Element) -> String?)? {
-        if (svgRules.isEmpty()) return null
-        val out = HashMap<KiteXmlNode.Element, String>()
-        val pending = arrayListOf(svg)
-        while (pending.isNotEmpty()) {
-            val el = pending.removeAt(pending.lastIndex)
-            svgDeclarations(el, root = el === svg)?.let { out[el] = it }
-            for (child in el.children) if (child is KiteXmlNode.Element) pending.add(child)
+    fun svgSiblings(svg: KiteXmlNode.Element): SvgSiblings {
+        val document = generateSequence(svg) { it.parent }.last()
+        siblings?.takeIf { it.first === document }?.let { return it.second }
+        val styles = HashMap<KiteXmlNode.Element, String>()
+        // Each element, and whether an SVG holds it.
+        val pending = arrayListOf(document to false)
+        while (svgRules.isNotEmpty() && pending.isNotEmpty()) {
+            val (el, inside) = pending.removeAt(pending.lastIndex)
+            val inSvg = inside || el.tag == "svg"
+            if (inSvg) svgDeclarations(el, root = !inside)?.let { styles[el] = it }
+            for (child in el.children) if (child is KiteXmlNode.Element) pending.add(child to inSvg)
         }
-        return if (out.isEmpty()) null else out::get
+        return SvgSiblings(document, if (styles.isEmpty()) null else styles::get).also { siblings = document to it }
     }
+
+    /** The last document [svgSiblings] indexed. */
+    private var siblings: Pair<KiteXmlNode.Element, SvgSiblings>? = null
 
     private fun svgDeclarations(el: KiteXmlNode.Element, root: Boolean): String? {
         val bestWeight = HashMap<String, Long>()

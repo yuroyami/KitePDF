@@ -223,6 +223,30 @@ class SvgGradientPaintTest {
         assertTrue(clips in 12_000..600_000, "$clips clips")
     }
 
+    /** An inline SVG finds an id of another one in its document, styled by that one's own sheet. */
+    @Test
+    fun an_id_of_another_svg_in_the_document_is_found() {
+        val html = KiteXml.parse(
+            "<html><div><svg id='defs' style='display:none'><style>.s{stop-color:#00f}</style><linearGradient id='g'>" +
+                "<stop class='s'/><stop class='s' offset='1'/></linearGradient><rect id='r' width='100' height='100' fill='url(#g)'/></svg></div>" +
+                "<p><svg id='a' width='100' height='100'><rect width='100' height='100' fill='url(#g)'/></svg></p>" +
+                "<svg id='b' width='100' height='100'><use href='#r'/></svg></html>",
+        )
+        val pending = arrayListOf(html)
+        val svgs = HashMap<String?, KiteXmlNode.Element>()
+        while (pending.isNotEmpty()) {
+            val el = pending.removeAt(0)
+            if (el.tag == "svg") svgs[el.attrs["id"]] = el
+            pending += el.children.filterIsInstance<KiteXmlNode.Element>()
+        }
+        val siblings = SvgSiblings(html)
+        for (id in listOf("a", "b")) {
+            val canvas = KiteRasterCanvas(100, 100)
+            SvgImage.fromElement(svgs.getValue(id), siblings)!!.render(canvas, KiteMatrix.IDENTITY)
+            canvas.toRaster().assertPixel(0x0000FF, 50, 50, id)
+        }
+    }
+
     /** #1350: the initial stroke is none, for a line too (SVG 2, 13.5.1). */
     @Test
     fun a_line_without_a_stroke_does_not_show() {

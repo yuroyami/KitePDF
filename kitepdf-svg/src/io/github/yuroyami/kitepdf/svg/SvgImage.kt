@@ -83,25 +83,22 @@ public class SvgImage private constructor(
     private val hostStyle: ((KiteXmlNode.Element) -> String?)? = null,
     /** Images the host already holds decoded, by the `href` of an `<image>`, asked before any file. */
     private val images: ((String) -> KiteImageData?)? = null,
+    /** The SVGs of the document that includes this one, whose ids it can name. */
+    private val siblings: SvgSiblings? = null,
 ) {
 
     private val styles: SvgStyles by lazy { SvgStyles(root, hostStyle) }
 
-    /** Every element carrying an `id`, for `<use>`, gradients and `clip-path`. */
+    /** Whether an id led into another SVG, whose elements have the styles of that SVG. */
+    private var usesSiblings = false
+
+    /** Every element carrying an `id`, for `<use>`, gradients and `clip-path`, and past them those of the other SVGs of its document. */
     private val byId: Map<String, KiteXmlNode.Element> by lazy {
-        val out = LinkedHashMap<String, KiteXmlNode.Element>()
-        val pending = ArrayList<KiteXmlNode.Element>()
-        pending.add(root)
-        while (pending.isNotEmpty()) {
-            val el = pending.removeAt(pending.lastIndex)
-            el.attrs["id"]?.let { if (it.isNotEmpty() && it !in out) out[it] = el }
-            // Reverse push preserves document order while keeping traversal
-            // iterative: hostile SVG nesting must not consume the call stack.
-            for (i in el.children.indices.reversed()) {
-                (el.children[i] as? KiteXmlNode.Element)?.let(pending::add)
-            }
+        val own = idsOf(root)
+        if (siblings == null) return@lazy own
+        object : Map<String, KiteXmlNode.Element> by own {
+            override fun get(key: String): KiteXmlNode.Element? = own[key] ?: siblings.ids[key]?.also { usesSiblings = true }
         }
-        out
     }
 
     /**
@@ -1849,7 +1846,7 @@ public class SvgImage private constructor(
 
     /** The gradient at [def], its user space coordinates read against the viewport of the shape that uses it. */
     private fun parseGradient(def: KiteXmlNode.Element, paint: Paint): SvgGradient.Parsed? =
-        SvgGradient.parse(def, byId, styles::value) { raw, name -> lengthIn(raw, paint.fontSize, percentageBase(name, paint)) }
+        SvgGradient.parse(def, byId, ::styleOrAttr) { raw, name -> lengthIn(raw, paint.fontSize, percentageBase(name, paint)) }
 
     /**
      * The shading a `url(#id)` fill resolves to, plus the matrix from the
@@ -1957,7 +1954,10 @@ public class SvgImage private constructor(
     }
 
     /** The author's cascaded value, including embedded sheets (SVG 1.1, 6.4). */
-    private fun styleOrAttr(el: KiteXmlNode.Element, name: String): String? = styles.value(el, name)
+    private fun styleOrAttr(el: KiteXmlNode.Element, name: String): String? {
+        val owner = if (usesSiblings) siblings?.stylesOf(el, root) else null
+        return (owner ?: styles).value(el, name)
+    }
 
     /** The id inside `url(#id)`, or null when the value is not one. */
     private fun urlRef(raw: String?): String? {
@@ -2313,6 +2313,21 @@ public class SvgImage private constructor(
             svg: KiteXmlNode.Element,
             hostStyle: ((KiteXmlNode.Element) -> String?)?,
             images: ((String) -> KiteImageData?)?,
+        ): SvgImage? = build(svg, hostStyle, images, null)
+
+        /**
+         * [fromElement] for an inline SVG of the document that [siblings] indexes, with the styles
+         * that document gives it. A paint, a `<use>` or a clip path can name an element of another
+         * SVG there, also of one that is not displayed.
+         */
+        public fun fromElement(svg: KiteXmlNode.Element, siblings: SvgSiblings): SvgImage? =
+            build(svg, siblings.hostStyle, null, siblings)
+
+        private fun build(
+            svg: KiteXmlNode.Element,
+            hostStyle: ((KiteXmlNode.Element) -> String?)?,
+            images: ((String) -> KiteImageData?)?,
+            siblings: SvgSiblings?,
         ): SvgImage? {
             if (!svg.tag.equals("svg", true)) return null
             // The XHTML parser lower-cases attribute names, so camelCase SVG
@@ -2333,7 +2348,7 @@ public class SvgImage private constructor(
             val w = givenW ?: givenH?.let { h -> ratio?.let { h / it } } ?: vb?.get(2) ?: 300.0
             val h = givenH ?: givenW?.let { w -> ratio?.let { w * it } } ?: vb?.get(3) ?: 150.0
             if (!w.isFinite() || !h.isFinite() || w <= 0 || h <= 0) return null
-            return SvgImage(svg, w, h, givenW != null || givenH != null || ratio == null, vb, hostStyle, images)
+            return SvgImage(svg, w, h, givenW != null || givenH != null || ratio == null, vb, hostStyle, images, siblings)
         }
 
         private fun findSvg(el: KiteXmlNode.Element): KiteXmlNode.Element? {
