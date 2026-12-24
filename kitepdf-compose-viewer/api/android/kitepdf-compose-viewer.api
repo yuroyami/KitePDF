@@ -71,6 +71,7 @@ public final class io/github/yuroyami/kitepdf/compose/KiteDocLayout$Companion {
 	public final fun forDocument (Lio/github/yuroyami/kitepdf/core/KiteDocument;)Lio/github/yuroyami/kitepdf/compose/KiteDocLayout;
 	public final fun getDefault ()Lio/github/yuroyami/kitepdf/compose/KiteDocLayout;
 	public final fun pagedFor (Lio/github/yuroyami/kitepdf/core/KiteDocument;)Lio/github/yuroyami/kitepdf/compose/KiteDocLayout$Paged;
+	public final fun spreadFor (Lio/github/yuroyami/kitepdf/core/KiteDocument;)Lio/github/yuroyami/kitepdf/compose/KiteDocLayout$Spread;
 }
 
 public final class io/github/yuroyami/kitepdf/compose/KiteDocLayout$Continuous : io/github/yuroyami/kitepdf/compose/KiteDocLayout {
@@ -130,16 +131,18 @@ public final class io/github/yuroyami/kitepdf/compose/KiteDocLayout$SinglePage :
 public final class io/github/yuroyami/kitepdf/compose/KiteDocLayout$Spread : io/github/yuroyami/kitepdf/compose/KiteDocLayout {
 	public static final field $stable I
 	public fun <init> ()V
-	public fun <init> (Landroidx/compose/foundation/gestures/Orientation;IZZ)V
-	public synthetic fun <init> (Landroidx/compose/foundation/gestures/Orientation;IZZILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Landroidx/compose/foundation/gestures/Orientation;IZZLio/github/yuroyami/kitepdf/compose/KitePageFit;)V
+	public synthetic fun <init> (Landroidx/compose/foundation/gestures/Orientation;IZZLio/github/yuroyami/kitepdf/compose/KitePageFit;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()Landroidx/compose/foundation/gestures/Orientation;
 	public final fun component2 ()I
 	public final fun component3 ()Z
 	public final fun component4 ()Z
-	public final fun copy (Landroidx/compose/foundation/gestures/Orientation;IZZ)Lio/github/yuroyami/kitepdf/compose/KiteDocLayout$Spread;
-	public static synthetic fun copy$default (Lio/github/yuroyami/kitepdf/compose/KiteDocLayout$Spread;Landroidx/compose/foundation/gestures/Orientation;IZZILjava/lang/Object;)Lio/github/yuroyami/kitepdf/compose/KiteDocLayout$Spread;
+	public final fun component5 ()Lio/github/yuroyami/kitepdf/compose/KitePageFit;
+	public final fun copy (Landroidx/compose/foundation/gestures/Orientation;IZZLio/github/yuroyami/kitepdf/compose/KitePageFit;)Lio/github/yuroyami/kitepdf/compose/KiteDocLayout$Spread;
+	public static synthetic fun copy$default (Lio/github/yuroyami/kitepdf/compose/KiteDocLayout$Spread;Landroidx/compose/foundation/gestures/Orientation;IZZLio/github/yuroyami/kitepdf/compose/KitePageFit;ILjava/lang/Object;)Lio/github/yuroyami/kitepdf/compose/KiteDocLayout$Spread;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getFirstPageAlone ()Z
+	public final fun getFit ()Lio/github/yuroyami/kitepdf/compose/KitePageFit;
 	public final fun getOffscreenPages ()I
 	public final fun getOrientation ()Landroidx/compose/foundation/gestures/Orientation;
 	public final fun getReverseLayout ()Z

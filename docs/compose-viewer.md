@@ -212,9 +212,13 @@ KiteDocView(
         reverseLayout = false,
         // Show the cover alone, then pair the pages after it
         firstPageAlone = true,
+        // The two pages fill the width together. The default, PAGE, shows the whole of both
+        fit = KitePageFit.WIDTH,
     ),
 )
 ```
+
+`KiteDocLayout.spreadFor(document)` sets `reverseLayout` from the metadata of the document. With `KitePageFit.WIDTH`, a spread that is taller than the view starts at its top, and the reader scrolls down through it before the next spread, as in `Paged`. A page that shows alone in the center then fills the width.
 
 The viewer pairs the pages in order (the first two, then the next two), except where the document asks for something else:
 
@@ -243,6 +247,8 @@ KiteDocView(state, layout = KiteDocLayout.SinglePage(pageIndex = 3))
 | EPUB roll (`rendition:layout roll`) | `Continuous()`, with no gap between the pages |
 | EPUB with `rendition:flow` `scrolled-continuous` | `Continuous()`, with all chapters in one strip |
 | EPUB with `rendition:flow` `scrolled-doc` | `Paged(fit = KitePageFit.WIDTH)`, where each chapter scrolls down and a sideways swipe goes to the next chapter |
+| PDF with `/PageLayout` `OneColumn` | `Continuous()` |
+| PDF with `/PageLayout` `TwoPageLeft`, `TwoPageRight`, `TwoColumnLeft` or `TwoColumnRight` | `KiteDocLayout.spreadFor(document)` |
 | Any other document | `KiteDocLayout.pagedFor(document)`, which is `Paged` with `reverseLayout` set for a right-to-left document |
 
 ```kotlin

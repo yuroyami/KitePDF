@@ -2514,17 +2514,17 @@ private fun SpreadLayout(
     LaunchedEffect(state, pagerState) {
         snapshotFlow { pagerState.settledPage }.collect { state.land(plans.current.firstPageOf(it)) }
     }
+    val fitWidth = layout.fit == KitePageFit.WIDTH
     val density = LocalDensity.current
-    val places: (Int, IntSize) -> Rect? = remember(state, plans, layout.reverseLayout, density) {
+    val places: (Int, IntSize) -> Rect? = remember(state, plans, layout.reverseLayout, fitWidth, density) {
         { slot, view ->
-            val pages = plans.current.spreads.getOrNull(plans.current.spreadOf(slot))
-            val page = state.pageAt(slot)
-            if (pages == null || page == null) null else {
-                val side = plans.current.sideOf(plans.current.spreadOf(slot))
+            val spread = plans.current.spreadOf(slot)
+            plans.current.spreads.getOrNull(spread)?.takeIf { slot in it }?.let { pages ->
+                val side = plans.current.sideOf(spread)
                 val bounds = state.boundsIn(view)
-                val size = spreadSize(pages.mapNotNull { state.pageAt(it) }, if (pages.size > 1 || side != null) 2 else 1, bounds.width, bounds.height, density)
-                val (left, width) = spreadRegion(slot, pages[0], pages.getOrNull(1), side, layout.reverseLayout, size.width)
-                spreadPlace(fitWithin(width, size.height, kitePageAspect(page)), left, width, size.height)
+                val halves = if (pages.size > 1 || side != null) 2 else 1
+                val size = spreadSize(pages.mapNotNull { state.pageAt(it) }, halves, bounds.width, bounds.height, fitWidth, density)
+                spreadPlaces(state, pages[0], pages.getOrNull(1), side, layout.reverseLayout, size, fitWidth)[slot]
             }
         }
     }
@@ -2560,6 +2560,7 @@ private fun SpreadLayout(
             rightIndex = pages.getOrNull(1),
             loneSide = plans.current.sideOf(spread),
             reverseOrder = layout.reverseLayout,
+            fitWidth = fitWidth,
             zoom = if (isCurrent) ({ state.zoom }) else NO_ZOOM,
             pan = if (isCurrent) ({ state.panOffset }) else NO_PAN,
             gestures = (if (isCurrent) {
@@ -2614,21 +2615,32 @@ private fun spreadRegion(slot: Int, first: Int, second: Int?, loneSide: SpreadSi
  * The size of a spread of [pages] in [halves] halves, in a slot of [width] by [height], either of
  * which is [Constraints.Infinity] in a parent that scrolls on that axis (#1315).
  */
-private fun spreadSize(pages: List<KitePage>, halves: Int, width: Int, height: Int, density: Density): IntSize {
+private fun spreadSize(pages: List<KitePage>, halves: Int, width: Int, height: Int, fitWidth: Boolean, density: Density): IntSize {
     val across = when {
         width != Constraints.Infinity -> width
-        height != Constraints.Infinity -> halves * (pages.maxOfOrNull { fitWithin(Int.MAX_VALUE, height, kitePageAspect(it)).width } ?: height)
+        height != Constraints.Infinity && !fitWidth -> halves * (pages.maxOfOrNull { fitWithin(Int.MAX_VALUE, height, kitePageAspect(it)).width } ?: height)
         else -> halves * (pages.maxOfOrNull { with(density) { it.displayWidth.dp.roundToPx() } } ?: 1)
     }
     if (height != Constraints.Infinity) return IntSize(across, height)
     return IntSize(across, pages.maxOfOrNull { fitWithin(across / halves, Int.MAX_VALUE, kitePageAspect(it)).height } ?: across)
 }
 
-/** Where a page of size [fit] sits in a region of a spread [height] px high. */
-private fun spreadPlace(fit: IntSize, regionLeft: Int, regionWidth: Int, height: Int): Rect {
-    val left = regionLeft + (regionWidth - fit.width) / 2f
-    val top = (height - fit.height) / 2f
-    return Rect(left, top, left + fit.width, top + fit.height)
+/**
+ * Where the pages of a spread sit in a view of size [view], by slot, without those that have no page
+ * yet. Each is centred in its region, except that both start at the top when one is taller than the
+ * view, as one can be with [fitWidth] (#1239).
+ */
+private fun spreadPlaces(state: KiteDocViewState, first: Int, second: Int?, loneSide: SpreadSide?, reverse: Boolean, view: IntSize, fitWidth: Boolean): Map<Int, Rect> {
+    val fits = listOfNotNull(first, second).mapNotNull { slot ->
+        val (left, width) = spreadRegion(slot, first, second, loneSide, reverse, view.width)
+        val fit = state.pageAt(slot)?.let { pageFit(width, view.height, kitePageAspect(it), fitWidth) } ?: IntSize.Zero
+        if (fit == IntSize.Zero) null else Triple(slot, left + (width - fit.width) / 2f, fit)
+    }
+    val tall = fits.any { (_, _, fit) -> fit.height > view.height }
+    return fits.associate { (slot, left, fit) ->
+        val top = if (tall) 0f else (view.height - fit.height) / 2f
+        slot to Rect(left, top, left + fit.width, top + fit.height)
+    }
 }
 
 /**
@@ -2645,6 +2657,8 @@ private fun SpreadBox(
     rightIndex: Int?,
     loneSide: SpreadSide?,
     reverseOrder: Boolean,
+    /** Fits the spread to the width, its top at the top when it is taller than the slot ([KitePageFit.WIDTH], #1239). */
+    fitWidth: Boolean,
     zoom: () -> Float,
     pan: () -> Offset,
     gestures: Modifier,
@@ -2689,12 +2703,13 @@ private fun SpreadBox(
         // A parent that scrolls gives an axis no bound. The spread is then as large as its pages on it (#1315).
         val pages = listOfNotNull(leftIndex, rightIndex).mapNotNull { state.pageAt(it) }
         val halves = if (rightIndex != null || loneSide != null) 2 else 1
-        val (fullW, fullH) = spreadSize(pages, halves, constraints.maxWidth, constraints.maxHeight, density)
+        val (fullW, fullH) = spreadSize(pages, halves, constraints.maxWidth, constraints.maxHeight, fitWidth, density)
 
         @Composable
-        fun slot(pageIndex: Int, regionLeft: Int, regionWidth: Int) {
+        fun slot(pageIndex: Int, rect: Rect?) {
             val page = state.pageAt(pageIndex)
             if (page == null) {
+                val (regionLeft, regionWidth) = spreadRegion(pageIndex, leftIndex, rightIndex, loneSide, reverseOrder, fullW)
                 // A chapter whose layout failed stays a placeholder, in its half of the spread.
                 val region = with(density) { DpSize(regionWidth.toDp(), fullH.toDp()) }
                 Box(Modifier.absoluteOffset(x = with(density) { regionLeft.toDp() }).size(region)) {
@@ -2702,15 +2717,16 @@ private fun SpreadBox(
                 }
                 return
             }
-            val fit = fitWithin(regionWidth, fullH, kitePageAspect(page))
-            if (fit == IntSize.Zero) return
-            val rect = spreadPlace(fit, regionLeft, regionWidth, fullH)
+            if (rect == null) return
+            val fit = IntSize(rect.width.roundToInt(), rect.height.roundToInt())
             if (recordGeometry) SideEffect { state.pageGeometry[pageIndex] = rect }
             val dpOffset = with(density) { DpSize(rect.left.toInt().toDp(), rect.top.toInt().toDp()) }
             val dpSize = with(density) { DpSize(fit.width.toDp(), fit.height.toDp()) }
             Box(
                 Modifier
                     .absoluteOffset(x = dpOffset.width, y = dpOffset.height)
+                    // A page fitted to the width may be longer than the view.
+                    .wrapContentSize(AbsoluteAlignment.TopLeft, unbounded = true)
                     .size(dpSize),
             ) {
                 PageSlotContent(
@@ -2723,10 +2739,8 @@ private fun SpreadBox(
 
         // The size of the spread where the parent has none to give, since offset pages take no room.
         Spacer(Modifier.size(with(density) { DpSize(fullW.toDp(), fullH.toDp()) }))
-        for (index in listOfNotNull(leftIndex, rightIndex)) {
-            val (left, width) = spreadRegion(index, leftIndex, rightIndex, loneSide, reverseOrder, fullW)
-            slot(index, left, width)
-        }
+        val places = spreadPlaces(state, leftIndex, rightIndex, loneSide, reverseOrder, IntSize(fullW, fullH), fitWidth)
+        for (index in listOfNotNull(leftIndex, rightIndex)) slot(index, places[index])
     }
 }
 
