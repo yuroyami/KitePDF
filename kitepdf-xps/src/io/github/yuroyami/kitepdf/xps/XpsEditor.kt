@@ -3,7 +3,9 @@ package io.github.yuroyami.kitepdf.xps
 import io.github.yuroyami.kitecanvas.vector.KiteMatrix
 import io.github.yuroyami.kitepdf.core.KiteByteSink
 import io.github.yuroyami.kitepdf.core.KiteDocument
+import io.github.yuroyami.kitepdf.core.KiteDocumentPlan
 import io.github.yuroyami.kitepdf.core.KitePage
+import io.github.yuroyami.kitepdf.core.KitePaperSize
 import io.github.yuroyami.kitepdf.core.KiteRectangle
 import io.github.yuroyami.kitepdf.core.text.TextEncoding
 import io.github.yuroyami.kitepdf.core.xml.XmlDocument
@@ -147,8 +149,10 @@ public class XpsEditor internal constructor(
 
     /** Puts [page], a page of a document of any format, in front of page [index]. */
     public fun insertPage(index: Int, page: KitePage, links: List<XpsPageLink> = XpsBuilder.addressesOf(page), names: Map<String, KiteRectangle> = emptyMap()) {
-        insert(index, XpsPageEntry(), page.displayWidth, page.displayHeight) { whole(page, links, names) }
+        insert(index, XpsPageEntry(), sizeOf(page)) { whole(page, links, names) }
     }
+
+    private fun insert(index: Int, entry: XpsPageEntry, size: KitePaperSize, draw: XpsPageScope.() -> Unit): Unit = insert(index, entry, size.width, size.height, draw)
 
     private fun insert(index: Int, entry: XpsPageEntry, width: Double, height: Double, draw: XpsPageScope.() -> Unit) {
         require(index in 0..pages.size) { "A page goes in at 0 to ${pages.size}, not at $index" }
@@ -181,8 +185,10 @@ public class XpsEditor internal constructor(
         requireOpen(document)
         if (from !is XpsDocument) {
             val entries = taken.map { XpsPageEntry() }
-            val plan = XpsDocumentPlan(from, taken, pool) { XpsLink.Entry(entries[it], null) }
-            plan.pages.forEachIndexed { at, p -> insert(index + at, entries[at], p.page.displayWidth, p.page.displayHeight) { whole(p.page, p.links, p.names) } }
+            val plan = KiteDocumentPlan(from, taken)
+            val places = XpsPlaces(pool) { XpsLink.Entry(entries[it], null) }
+            for (at in entries.indices) plan.page(at).let { p -> insert(index + at, entries[at], sizeOf(p)) { whole(p, places.links(plan, at), emptyMap()) } }
+            for (at in entries.indices) this.pages[index + at].draft?.let { places.name(XpsPageScope(it, it.body), plan, at) }
             return
         }
         val other = XpsFiles(from.zip)

@@ -1,6 +1,9 @@
 package io.github.yuroyami.kitepdf.xps
 
+import io.github.yuroyami.kitecanvas.vector.KiteMatrix
+import io.github.yuroyami.kitepdf.core.KitePage
 import io.github.yuroyami.kitepdf.core.KiteRectangle
+import io.github.yuroyami.kitepdf.core.drawUnpaintedText
 import io.github.yuroyami.kitepdf.core.render.KiteCanvas
 import io.github.yuroyami.kitepdf.core.render.KiteDisplayList
 
@@ -25,6 +28,9 @@ public class XpsCanvas private constructor(
 
     internal constructor(scope: XpsPageScope, bounds: KiteRectangle) :
         this(scope, bounds.normalized(), KiteDisplayList(bounds.normalized(), scope.draft.pool.pixelsPerPoint, scope.draft.pool.hostOutlines))
+
+    /** Adds the text that [page] has and did not draw here, where [place] says that the page stands. */
+    internal fun unpaintedTextOf(page: KitePage, place: KiteMatrix): Unit = page.drawUnpaintedText(list, list, place)
 
     internal fun finish(out: XpsMarkup) {
         val page = KiteRectangle(0.0, 0.0, scope.width, scope.height)

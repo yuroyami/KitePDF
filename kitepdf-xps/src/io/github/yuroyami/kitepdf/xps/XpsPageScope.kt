@@ -315,13 +315,15 @@ public class XpsPageScope internal constructor(
 
     /**
      * Draws a page of any document, such as an SVG logo or a page of a PDF, with its top left at
-     * ([x], [y]) and [scale] times its size. Text stays text. See [XpsCanvas] for what becomes pixels.
+     * ([x], [y]) and [scale] times its size. Text stays text, and text that the page has and does not draw goes
+     * along unseen. See [XpsCanvas] for what becomes pixels.
      */
     public fun page(page: KitePage, x: Double = 0.0, y: Double = 0.0, scale: Double = 1.0) {
         require(scale > 0.0) { "A scale is above 0, not $scale" }
         val place = KiteMatrix(scale, 0.0, 0.0, scale, x, y)
         canvas(KiteRectangle(x, y, x + page.displayWidth * scale, y + page.displayHeight * scale)) {
             page.renderTo(it, place.concat(page.displayToDeviceBase()))
+            it.unpaintedTextOf(page, place)
         }
     }
 

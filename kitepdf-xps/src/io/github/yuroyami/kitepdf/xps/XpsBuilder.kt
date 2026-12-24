@@ -1,9 +1,13 @@
 package io.github.yuroyami.kitepdf.xps
 
+import io.github.yuroyami.kitecanvas.vector.KiteMatrix
 import io.github.yuroyami.kitecanvas.vector.KitePath
 import io.github.yuroyami.kitepdf.core.KiteByteSink
 import io.github.yuroyami.kitepdf.core.KiteDocument
+import io.github.yuroyami.kitepdf.core.KiteDocumentPlan
 import io.github.yuroyami.kitepdf.core.KitePage
+import io.github.yuroyami.kitepdf.core.KitePaperSize
+import io.github.yuroyami.kitepdf.core.KiteRawApi
 import io.github.yuroyami.kitepdf.core.KiteRectangle
 import io.github.yuroyami.kitepdf.core.xml.XmlEscape
 import io.github.yuroyami.kitepdf.core.zip.ZipPackage
@@ -64,14 +68,21 @@ public class XpsBuilder(
 
     /**
      * Adds [page], a page of a document of any format, at its own size. Its text stays text, its lines
-     * stay lines and its pictures keep their files. [XpsCanvas] says what becomes pixels.
+     * stay lines and its pictures keep their files. [XpsCanvas] says what becomes pixels. Text that the
+     * page has and does not draw, such as the recognized text of a scan, goes along unseen.
      *
-     * @param links the areas that lead somewhere. By default the links of the page to addresses
-     *   outside its document; [addDocument] keeps the ones inside it as well.
-     * @param names places on the page that [XpsLink.Name] leads to.
+     * @param size the size of the new page. What [page] draws is then made as large as it goes without
+     *   stretching, and stands in the middle.
+     * @param links the areas that lead somewhere, in the space of [page]. By default the links of the page
+     *   to addresses outside its document; [addDocument] keeps the ones inside it as well.
+     * @param names places on the page that [XpsLink.Name] leads to, in the space of [page].
      */
-    public fun addPage(page: KitePage, links: List<XpsPageLink> = addressesOf(page), names: Map<String, KiteRectangle> = emptyMap()): XpsBuilder =
-        page(page.displayWidth, page.displayHeight) { whole(page, links, names) }
+    public fun addPage(
+        page: KitePage, links: List<XpsPageLink> = addressesOf(page), names: Map<String, KiteRectangle> = emptyMap(), size: KitePaperSize? = null,
+    ): XpsBuilder {
+        val sheet = size ?: sizeOf(page)
+        return page(sheet.width, sheet.height) { whole(page, links, names) }
+    }
 
     /**
      * Adds the pages of [document] with the links between them and its outline, which goes after the
@@ -80,14 +91,25 @@ public class XpsBuilder(
      *
      * @param pages the indices of the pages to take, in order, or null for all of them. A link to a
      *   page that is not among them is left out.
+     * @param sizeOf the size that a page gets, as for [addPage]. Null keeps the size of each.
      */
-    public fun addDocument(document: KiteDocument, pages: List<Int>? = null): XpsBuilder = apply {
-        val taken = pages ?: document.pages.indices.toList()
+    public fun addDocument(document: KiteDocument, pages: List<Int>? = null, sizeOf: ((KitePage) -> KitePaperSize)? = null): XpsBuilder =
+        addDocument(KiteDocumentPlan(document, pages), sizeOf)
+
+    /** [addDocument] with the pages of a [plan], for a caller that follows the work and takes the failures. */
+    @KiteRawApi
+    public fun addDocument(plan: KiteDocumentPlan, sizeOf: ((KitePage) -> KitePaperSize)? = null): XpsBuilder = apply {
         val first = pageCount
-        val plan = XpsDocumentPlan(document, taken, pool) { XpsLink.Page(first + it) }
-        for (p in plan.pages) addPage(p.page, p.links, p.names)
-        outline = outline + plan.outline()
-        val said = document.metadata
+        val places = XpsPlaces(pool) { XpsLink.Page(first + it) }
+        val drafts = ArrayList<XpsPageDraft>(plan.size)
+        for (at in 0 until plan.size) {
+            plan.take(at) { page -> addPage(page, places.links(plan, at), size = sizeOf?.invoke(page)) }
+                ?: plan.sizeAt(at, sizeOf).let { blank -> page(blank.width, blank.height) {} }
+            drafts += documents.last().pages.last()
+        }
+        outline = outline + places.outline(plan.outline)
+        for (at in drafts.indices) places.name(XpsPageScope(drafts[at], drafts[at].body), plan, at)
+        val said = plan.document.metadata
         if (metadata.title == null) metadata.title = said.title
         if (metadata.authors.isEmpty()) metadata.authors += said.authors
         if (metadata.language == null) metadata.language = said.language
@@ -312,9 +334,48 @@ public class XpsBuilder(
     }
 }
 
+/** The size of [page] on paper. */
+internal fun sizeOf(page: KitePage): KitePaperSize = KitePaperSize(page.displayWidth * page.pointsPerUnit, page.displayHeight * page.pointsPerUnit)
+
 /** Draws all of [page] with its links and the places on it that have a name, both as fills that nobody sees. */
 internal fun XpsPageScope.whole(page: KitePage, links: List<XpsPageLink>, names: Map<String, KiteRectangle>) {
-    page(page)
-    for ((name, at) in names) path(XpsBuilder.boxOf(at), XpsBuilder.CLEAR, name = name)
-    for (link in links) link(link.target) { path(XpsBuilder.boxOf(link.rect), XpsBuilder.CLEAR) }
+    val fit = placeOf(page)
+    page(page, fit.e, fit.f, fit.a)
+    for ((name, at) in names) path(XpsBuilder.boxOf(at.under(fit)), XpsBuilder.CLEAR, name = name)
+    for (link in links) link(link.target) { path(XpsBuilder.boxOf(link.rect.under(fit)), XpsBuilder.CLEAR) }
+}
+
+/** Where [page] stands on this page: as large as it goes, in the middle. */
+internal fun XpsPageScope.placeOf(page: KitePage): KiteMatrix {
+    val scale = minOf(width / page.displayWidth, height / page.displayHeight)
+    return KiteMatrix(scale, 0.0, 0.0, scale, maxOf(0.0, (width - page.displayWidth * scale) / 2), maxOf(0.0, (height - page.displayHeight * scale) / 2))
+}
+
+private fun KiteRectangle.under(place: KiteMatrix): KiteRectangle =
+    normalized().let { KiteRectangle(place.e + it.left * place.a, place.f + it.bottom * place.d, place.e + it.right * place.a, place.f + it.top * place.d) }
+
+/** The places in a [KiteDocumentPlan] as names of XPS. [linkTo] gives the top of the page at a position. */
+internal class XpsPlaces(private val pool: XpsPool, private val linkTo: (Int) -> XpsLink) {
+    /** For each position, the heights that something leads to with their names. */
+    private val names = HashMap<Int, LinkedHashMap<Double, String>>()
+
+    fun links(plan: KiteDocumentPlan, position: Int): List<XpsPageLink> = plan.links(position).mapNotNull { link ->
+        val target = link.place?.let(::target) ?: link.uri?.let(XpsBuilder::addressOrNull)
+        target?.let { XpsPageLink(link.rect, it) }
+    }
+
+    fun outline(entries: List<KiteDocumentPlan.Entry>): List<XpsOutlineItem> = entries.map { XpsOutlineItem(it.title, it.place?.let(::target), outline(it.children)) }
+
+    private fun target(place: KiteDocumentPlan.Place): XpsLink {
+        val top = place.top ?: return linkTo(place.position)
+        return XpsLink.Name(names.getOrPut(place.position) { LinkedHashMap() }.getOrPut(top) { pool.nextName() })
+    }
+
+    /** Puts the names of the page at [position] on it, once every link and the outline have said what they lead to. */
+    fun name(scope: XpsPageScope, plan: KiteDocumentPlan, position: Int) {
+        val heights = names[position] ?: return
+        val page = plan.page(position)
+        val fit = scope.placeOf(page)
+        for ((top, name) in heights) scope.path(XpsBuilder.boxOf(KiteRectangle(0.0, top, page.displayWidth, top + 1.0).under(fit)), XpsBuilder.CLEAR, name = name)
+    }
 }
