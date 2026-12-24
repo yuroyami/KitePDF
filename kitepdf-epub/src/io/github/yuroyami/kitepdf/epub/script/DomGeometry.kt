@@ -52,7 +52,7 @@ ObjectSetPrototypeOf(DOMPoint, DOMPointReadOnly);
 (function (names) {
   for (var i = 0; i < names.length; i++) (function (n) {
     def(DOMPointReadOnly.prototype, n, function () { return pointOf(this)[n]; });
-    def(DOMPoint.prototype, n, function () { return pointOf(this)[n]; }, function (v) { pointOf(this)[n] = geometryNumber(v, ''); });
+    def(DOMPoint.prototype, n, function () { return pointOf(this)[n]; }, function (v) { var s = pointOf(this); s[n] = geometryNumber(v, ''); touch(s); });
   })(names[i]);
 })(['x', 'y', 'z', 'w']);
 /* The point of a DOMPointInit, whose members Web IDL reads in the order w, x, y, z. */
@@ -286,6 +286,7 @@ matrixStatics(DOMMatrix, 'DOMMatrix');
       var s = matrixOf(this), n = geometryNumber(v, '');
       s.m[at] = n;
       if (flat !== undefined && n !== flat) s.is2D = false;
+      touch(s);
     });
   }
   for (var i = 0; i < ALIASES.length; i++) entry(ALIASES[i][0], ALIASES[i][1], undefined);
@@ -411,7 +412,9 @@ var MATRIX_STEPS = {
       return newMatrix(DOMMatrix, copy.m, copy.is2D);
     };
     DOMMatrix.prototype[name + 'Self'] = function () {
-      step(matrixOf(this), arguments);
+      var s = matrixOf(this);
+      step(s, arguments);
+      touch(s);
       return this;
     };
   }
@@ -476,16 +479,20 @@ DOMMatrix.prototype.multiplySelf = function multiplySelf(other) {
   var s = matrixOf(this), o = matrixFromInit(other, "Failed to execute 'multiplySelf' on 'DOMMatrix'");
   s.m = matrixMultiply(s.m, o.m);
   if (!o.is2D) s.is2D = false;
+  touch(s);
   return this;
 };
 DOMMatrix.prototype.preMultiplySelf = function preMultiplySelf(other) {
   var s = matrixOf(this), o = matrixFromInit(other, "Failed to execute 'preMultiplySelf' on 'DOMMatrix'");
   s.m = matrixMultiply(o.m, s.m);
   if (!o.is2D) s.is2D = false;
+  touch(s);
   return this;
 };
 DOMMatrix.prototype.invertSelf = function invertSelf() {
-  invertState(matrixOf(this));
+  var s = matrixOf(this);
+  invertState(s);
+  touch(s);
   return this;
 };
 DOMMatrix.prototype.setMatrixValue = function setMatrixValue(transformList) {
@@ -495,6 +502,7 @@ DOMMatrix.prototype.setMatrixValue = function setMatrixValue(transformList) {
   var r = parseTransformList('' + transformList, what);
   s.m = r.m;
   s.is2D = r.is2D;
+  touch(s);
   return this;
 };
 defineInterface(DOMMatrixReadOnly, 'DOMMatrixReadOnly', null, 0);

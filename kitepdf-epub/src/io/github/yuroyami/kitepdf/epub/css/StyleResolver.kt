@@ -414,6 +414,10 @@ internal class StyleResolver(
         return if (out.isEmpty()) null else out::get
     }
 
+    /** [svgHostStyle] for an [svg] that a script changes: each element is matched when it is asked for (#1377). */
+    fun liveSvgHostStyle(svg: KiteXmlNode.Element): ((KiteXmlNode.Element) -> String?)? =
+        if (svgRules.isEmpty()) null else { el -> svgDeclarations(el, root = el === svg) }
+
     private fun svgDeclarations(el: KiteXmlNode.Element, root: Boolean): String? {
         val bestWeight = HashMap<String, Long>()
         val winner = HashMap<String, Declaration>()
@@ -1881,7 +1885,7 @@ internal class StyleResolver(
             "font-weight", "font-style", "text-anchor", "stroke-dasharray", "stroke-dashoffset",
             "stroke-linecap", "stroke-linejoin", "stroke-miterlimit", "stop-color", "stop-opacity",
             "mask", "mask-type", "filter", "flood-color", "flood-opacity", "lighting-color",
-            "color-interpolation-filters", "image-rendering",
+            "color-interpolation-filters", "image-rendering", "pointer-events",
         )
 
         /** What the layout applies to the outermost `svg` as a box, so the SVG must not apply it again. */
