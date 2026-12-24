@@ -121,6 +121,8 @@ internal class TextBlockBox(
     var lines: List<PositionedLine> = emptyList()
     /** The ids of the inline elements in the text, each with where it starts there, in code points (#1202). */
     var marks: List<Pair<String, Int>> = emptyList()
+    /** The style of the first line, when the block has a `::first-line`, whose text is [InlineRun.firstLine] (#1188). */
+    var firstLineStyle: ComputedStyle? = null
     /** Reader-origin source offset at which a fresh page begins, without changing the text. */
     var pageStartOffset: Int? = null
 }

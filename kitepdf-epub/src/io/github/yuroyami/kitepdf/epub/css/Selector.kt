@@ -6,8 +6,14 @@ import io.github.yuroyami.kitepdf.core.xml.KiteXmlNode
 /** How a compound selector relates to the one on its left. */
 internal enum class Combinator { DESCENDANT, CHILD, NEXT_SIBLING, SUBSEQUENT_SIBLING }
 
-/** The generated-content pseudo-elements we synthesize (`::before` / `::after`). */
-internal enum class PseudoSide { BEFORE, AFTER }
+/** The pseudo-elements that the layout makes: generated content, and the first line and letter of a block (CSS 2.1, 5.12). */
+internal enum class PseudoSide(val cssName: String) {
+    BEFORE("before"), AFTER("after"), FIRST_LINE("first-line"), FIRST_LETTER("first-letter");
+
+    companion object {
+        fun of(name: String): PseudoSide? = entries.firstOrNull { it.cssName == name }
+    }
+}
 
 /**
  * What selector matching reads of a tree: the names and attributes of its elements, and how its
@@ -427,7 +433,7 @@ internal class SimpleSelector(
     val tag: String?,
     val namespace: String?,
     val conditions: List<Condition>,
-    /** `::before`/`::after` on this compound, or null. */
+    /** The [PseudoSide] on this compound, or null. */
     val pseudoElement: PseudoSide? = null,
     /** Another pseudo-element, which the layout does not draw and no element is, by name. */
     val otherPseudoElement: String? = null,

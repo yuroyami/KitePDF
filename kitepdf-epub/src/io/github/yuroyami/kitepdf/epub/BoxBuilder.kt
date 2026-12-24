@@ -135,9 +135,14 @@ internal class BoxBuilder(
         parentSem: BoxSemantics? = null,
         /** An anonymous box: [el] is a stand-in, so it is no ancestor of its children and has no pseudo. */
         private val anonymous: Boolean = false,
+        /** The block around this one, when its first line and letter are those of this one (CSS 2.1, 5.12.1 and 5.12.2). */
+        outer: BuildFrame? = null,
     ) {
         private val children = ArrayList<LayoutBox>()
         private val inl = Inline()
+
+        /** The style of the block's first line, until that has come, or null (#1188). */
+        private var firstLine: ComputedStyle? = null
         private var pendingMarker = marker
         private val childAncestors = if (isRoot || anonymous) ancestors else listOf(el) + ancestors
         /** The marker that stands beside the first line of a block inside the item (CSS Lists 3, 3; #1214). */
@@ -167,14 +172,33 @@ internal class BoxBuilder(
             // Text right inside the block belongs to the block (#41).
             if (tracksElements && !isRoot && !anonymous) inl.beginElement(el)
             inl.beginCombine(style.textCombineUpright)
+            val inherited = outer?.takeIf { (it.firstLine != null || it.inl.letter?.done == false) && it.opens }
+            val inLine = inherited?.firstLine?.let { resolver.compute(el, ancestors, it) }
+            val lineRules = if (isRoot || anonymous) null else resolver.fragmentRules(el, ancestors, PseudoSide.FIRST_LINE)
+            firstLine = lineRules?.let { resolver.fragmentStyle(it, inLine ?: style) } ?: inLine
+            firstLine?.let { inl.beginFirstLine(style, it) }
+            // The rules of the innermost block win, as in browsers.
+            inl.letter = (if (isRoot || anonymous) null else firstLetterOf(el, ancestors)) ?: inherited?.inl?.letter
             injectPseudo(PseudoSide.BEFORE)
+        }
+
+        /** Whether nothing of the block stands before what comes next, so that its first line and letter are still to come. */
+        private val opens: Boolean
+            get() = style.display != Display.FLEX && style.display != Display.GRID && !inl.hasContent() && children.all { it is BlockBox && !hasLine(it) }
+
+        /** The first line has come: what follows is not on it. */
+        private fun endOpening() {
+            firstLine = null
+            inl.endFirstLine()
+            inl.letter?.done = true
         }
 
         /** Ends the text so far. [beforeBlock] when a block follows, which claims the ids that no text came after. */
         fun flush(beforeBlock: Boolean = false) {
             if (inl.hasContent()) {
                 val marks = inl.takeMarks(atEnd = !beforeBlock)
-                children.add(TextBlockBox(style, inl.take(), pendingMarker, markerColor).also { it.semantics = sem; it.marks = marks })
+                children.add(TextBlockBox(style, inl.take(), pendingMarker, markerColor).also { it.semantics = sem; it.marks = marks; it.firstLineStyle = firstLine })
+                endOpening()
                 pendingMarker = null
             } else {
                 // Floats and absolute boxes with no text around them are children of the block itself.
@@ -209,6 +233,7 @@ internal class BoxBuilder(
                     pendingAnchors.clear()
                 }
             }
+            if ((firstLine != null || inl.letter?.done == false) && boxes.any { it !is BlockBox || hasLine(it) }) endOpening()
             if (pendingMarker != null && boxes.any(::hasLine)) { childMarker = pendingMarker; pendingMarker = null }
             children.addAll(boxes)
         }
@@ -224,7 +249,7 @@ internal class BoxBuilder(
         // flows inline.
         private fun injectPseudo(side: PseudoSide) {
             if (isRoot || anonymous) return
-            val pc = resolver.computePseudo(el, ancestors, style, side) ?: return
+            val pc = resolver.computePseudo(el, ancestors, style, side, inl.firstLineOf(style)) ?: return
             if (pc.style.display == Display.BLOCK || pc.style.display == Display.FLEX || pc.style.display == Display.GRID) land(pc.style, listOf(pseudoBlock(pc)))
             else inl.appendGenerated(pc, style)
         }
@@ -238,9 +263,9 @@ internal class BoxBuilder(
                 Display.NONE -> {}
                 Display.INLINE, Display.INLINE_BLOCK -> processInline(child, cs, childAncestors, inl, pendingAnchors, ::hoist, sem, style)
                 Display.TABLE -> land(cs, buildTable(child, cs, childAncestors, sem))
-                Display.LIST_ITEM -> return BuildFrame(child, cs, childAncestors, nextMarker(child, cs).takeIf { cs.visible }, cs.ink, parentSem = sem)
+                Display.LIST_ITEM -> return BuildFrame(child, cs, childAncestors, nextMarker(child, cs).takeIf { cs.visible }, cs.ink, parentSem = sem, outer = this.takeIf { !cs.outOfFlow })
                 // BLOCK, plus stray table parts outside a table: treat as blocks (no text lost).
-                else -> return BuildFrame(child, cs, childAncestors, null, CssColor.BLACK, parentSem = sem)
+                else -> return BuildFrame(child, cs, childAncestors, null, CssColor.BLACK, parentSem = sem, outer = this.takeIf { !cs.outOfFlow })
             }
             return null
         }
@@ -354,6 +379,7 @@ internal class BoxBuilder(
         private fun landKeepingIds(cs: ComputedStyle, box: LayoutBox) {
             if (cs.outOfFlow) return land(cs, listOf(box))
             flush()
+            endOpening()
             children.add(box)
         }
 
@@ -954,7 +980,12 @@ internal class BoxBuilder(
         val atom = if (inlineBlock && !hasBlocks) InlineBox(style) else null
         val background = inl.beginBackground(if (atom == null && !blockContent) style.backgroundColor else null)
         val outerBox = atom?.let { inl.beginBox(it) }
+        inl.beginFirstLine(style, inl.firstLineOf(outerStyle)?.let { resolver.compute(el, ancestors, it) })
         val outerSpan = if (atom != null) inl.resetSpan() else if (blockContent) inl.span else inl.beginSpan(style, outerStyle)
+        val outerSpanInLine = inl.beginSpanInLine(style, outerStyle, atom != null)
+        // The first letter in an inline-block is its own, and none of the block around it (CSS 2.1, 5.12.2).
+        val outerLetter = inl.letter
+        if (atom != null || blockContent) inl.letter = if (atom != null) firstLetterOf(el, ancestors) else null
         try {
             if (blockContent) {
                 val box = buildBlock(el, style, ancestors, null, CssColor.BLACK, parentSem = parentSem)
@@ -965,7 +996,7 @@ internal class BoxBuilder(
             if (el.tag == "ruby") { processRuby(el, style, ancestors, inl, anchorSink, hoist, parentSem); return }
             // Inline generated content flows with the element's own runs (a
             // block-display pseudo inside an inline element is treated inline).
-            resolver.computePseudo(el, ancestors, style, PseudoSide.BEFORE)?.let { appendPseudo(it, style, inl) }
+            resolver.computePseudo(el, ancestors, style, PseudoSide.BEFORE, inl.firstLineOf(style))?.let { appendPseudo(it, style, inl) }
             val childAncestors = listOf(el) + ancestors
             for (child in el.children) when (child) {
                 is KiteXmlNode.Text -> inl.appendText(child.text, style)
@@ -987,11 +1018,14 @@ internal class BoxBuilder(
                     }
                 }
             }
-            resolver.computePseudo(el, ancestors, style, PseudoSide.AFTER)?.let { appendPseudo(it, style, inl) }
+            resolver.computePseudo(el, ancestors, style, PseudoSide.AFTER, inl.firstLineOf(style))?.let { appendPseudo(it, style, inl) }
         } finally {
             inl.endBackground(background)
             if (atom != null) inl.endBox(outerBox)
+            if (atom != null || blockContent) { outerLetter?.done = true; inl.letter = outerLetter }
             inl.endSpan(outerSpan)
+            inl.spanInLine = outerSpanInLine
+            inl.endFirstLine(style)
             inl.endCombine()
             if (bidiScope) inl.endBidi()
             if (tracksElements) inl.endElement()
@@ -1185,6 +1219,59 @@ internal class BoxBuilder(
         }
     }
 
+    /** A `::first-letter` whose letter is still to come, unless it is [done]. [styleIn] gives its style in an element of a style. */
+    private class FirstLetter(val styleIn: (ComputedStyle) -> ComputedStyle) {
+        var done = false
+
+        /** The text of its box, when it floats. */
+        val runs = ArrayList<InlineRun>()
+
+        private var begun = false
+
+        /**
+         * The part of [text], the next text of the block, that is the first letter or, with the letter
+         * still to come, the punctuation before it. Null when there is none (CSS Pseudo-Elements 4, 2.3.1).
+         */
+        fun within(text: String): IntRange? {
+            var at = 0
+            while (at < text.length && isSpace(text[at])) at++
+            if (at == text.length) return null
+            val start = if (begun) 0 else at
+            while (at < text.length) {
+                val cp = codePointAt(text, at)
+                if (!isPunctuation(cp) && !isSpace(text[at])) break
+                at += charCount(cp)
+            }
+            if (at == text.length) {
+                while (isSpace(text[at - 1])) at--
+                begun = true
+                return start until at
+            }
+            done = true
+            at += charCount(codePointAt(text, at))
+            while (at < text.length) {
+                val cp = codePointAt(text, at)
+                // The marks and joined signs of the letter, the vowels and final consonants of a jamo, and the punctuation after it.
+                val mark = when (GeneralCategory.of(cp)) {
+                    CharCategory.NON_SPACING_MARK, CharCategory.COMBINING_SPACING_MARK, CharCategory.ENCLOSING_MARK -> true
+                    CharCategory.START_PUNCTUATION, CharCategory.DASH_PUNCTUATION -> false
+                    else -> cp == 0x200D || cp in 0x1160..0x11FF || isPunctuation(cp)
+                }
+                if (!mark) break
+                at += charCount(cp)
+            }
+            return start until at
+        }
+
+        private fun isSpace(c: Char): Boolean = c.isWhitespace()
+
+        private fun isPunctuation(cp: Int): Boolean = when (GeneralCategory.of(cp)) {
+            CharCategory.START_PUNCTUATION, CharCategory.END_PUNCTUATION, CharCategory.INITIAL_QUOTE_PUNCTUATION, CharCategory.FINAL_QUOTE_PUNCTUATION,
+            CharCategory.OTHER_PUNCTUATION, CharCategory.DASH_PUNCTUATION, CharCategory.CONNECTOR_PUNCTUATION -> true
+            else -> false
+        }
+    }
+
     /** Per-block inline-run accumulator with HTML whitespace collapsing. */
     private class Inline {
         private var runs = ArrayList<InlineRun>()
@@ -1231,10 +1318,79 @@ internal class BoxBuilder(
         fun endSpan(previous: InlineSpan?) { span = previous }
 
         /** Generated content of an element, inline in its text. */
-        fun appendGenerated(pc: PseudoContent, outer: ComputedStyle) {
-            val previous = beginSpan(pc.style, outer)
-            appendText(pc.text, pc.style)
+        fun appendGenerated(pc: PseudoContent, outer: ComputedStyle) = within(pc.style, pc.firstLineStyle, outer) { appendText(pc.text, pc.style) }
+
+        /** Runs [text] in an inline element of [style], which has the style [inLine] on a first line of its own style. */
+        private inline fun within(style: ComputedStyle, inLine: ComputedStyle?, outer: ComputedStyle, text: () -> Unit) {
+            beginFirstLine(style, inLine)
+            val previous = beginSpan(style, outer)
+            val previousInLine = beginSpanInLine(style, outer, false)
+            text()
             endSpan(previous)
+            spanInLine = previousInLine
+            endFirstLine(style)
+        }
+
+        // On the first line of a block with a ::first-line, the style of each element around the
+        // text, innermost last, next to the one it has elsewhere (#1188).
+        private val firstLines = ArrayList<Pair<ComputedStyle, ComputedStyle?>>()
+
+        /** [span] on the first line. */
+        var spanInLine: InlineSpan? = null
+
+        /** The text of an element of [style] has the style [inLine] on the first line. */
+        fun beginFirstLine(style: ComputedStyle, inLine: ComputedStyle?) {
+            if (inLine != null || firstLines.isNotEmpty()) firstLines += style to inLine
+        }
+
+        fun endFirstLine(style: ComputedStyle) {
+            if (firstLines.lastOrNull()?.first === style) firstLines.removeAt(firstLines.lastIndex)
+        }
+
+        /** The first line has come. */
+        fun endFirstLine() { firstLines.clear(); spanInLine = null }
+
+        /** What an element of [style] around the text looks like on the first line, or null when it looks as it does elsewhere. */
+        fun firstLineOf(style: ComputedStyle): ComputedStyle? = firstLines.lastOrNull { it.first === style }?.second
+
+        /** [beginSpan] for the first line, or [resetSpan] with [reset]. */
+        fun beginSpanInLine(style: ComputedStyle, outer: ComputedStyle, reset: Boolean): InlineSpan? {
+            val previous = spanInLine
+            if (reset) spanInLine = null
+            else firstLineOf(style)?.let { if (setsApart(it, firstLineOf(outer) ?: outer)) spanInLine = InlineSpan(it, previous) }
+            return previous
+        }
+
+        /** The first letter that the text here is to have, or null (#1188). */
+        var letter: FirstLetter? = null
+
+        /**
+         * Text of an element of [style]. The first letter of the block, with the punctuation around it,
+         * comes out of it with the style of `::first-letter`: a run of its own, or a float (CSS 2.1, 5.12.2).
+         */
+        fun appendText(raw: String, style: ComputedStyle) {
+            val first = letter
+            if (first == null || first.done) return appendPlain(raw, style)
+            val part = first.within(raw) ?: return appendPlain(raw, style)
+            appendPlain(raw.substring(0, part.first), style)
+            val text = raw.substring(part.first, part.last + 1)
+            val own = first.styleIn(style)
+            val inLine = firstLineOf(style)?.let(first.styleIn)
+            if (own.cssFloat == CssFloat.NONE) within(own, inLine, style) { appendPlain(text, own) }
+            else floatLetter(first, text, (inLine ?: own).copy(display = Display.BLOCK))
+            appendPlain(raw.substring(part.last + 1), style)
+        }
+
+        /** Puts [text] in the box of [first], which floats at the start of the text. */
+        private fun floatLetter(first: FirstLetter, text: String, style: ComputedStyle) {
+            val run = makeRun(transformPre(text, style.textTransform, style.fullWidth, style.language), style).copy(span = null, firstLine = null, box = null)
+            if (first.runs.isEmpty()) {
+                addAsides(listOf(BlockBox(style, listOf(TextBlockBox(style, first.runs)))))
+                runs.last().aside?.spaceBefore = false
+            }
+            first.runs += run
+            // The letter is text before what follows: a space there stands, and no new word starts.
+            blockHasContent = true; pendingSpace = false; lastWasBreak = false; lastCp = 0
         }
 
         fun endBox(previous: InlineBox?) { box = previous }
@@ -1375,6 +1531,7 @@ internal class BoxBuilder(
         fun takeAsides(): List<LayoutBox> = runs.mapNotNull { it.aside }
 
         fun addBreak(clear: CssClear = CssClear.NONE) {
+            letter?.done = true
             runs.add(InlineRun("", fontSizePt = 0.0, hardBreak = true, clear = clear))
             pendingSpace = false; lastWasBreak = true; lastCp = 0
         }
@@ -1385,7 +1542,8 @@ internal class BoxBuilder(
                 runs.add(pendingSpaceRun ?: makeRun(" ", style))
             }
             pendingSpace = false; lastWasBreak = false; blockHasContent = true; lastCp = 0
-            runs.add(makeRun("\uFFFC", style).let { it.copy(math = math, ids = if (id.isNullOrBlank()) it.ids else it.ids + id) })
+            letter?.done = true
+            runs.add(makeRun("\uFFFC", style).let { it.copy(math = math, firstLine = null, ids = if (id.isNullOrBlank()) it.ids else it.ids + id) })
         }
 
         /** An inline-block that holds blocks: one U+FFFC run carrying its block formatting context, which the layout places as one cell (#840). */
@@ -1394,7 +1552,8 @@ internal class BoxBuilder(
                 runs.add(pendingSpaceRun ?: makeRun(" ", style))
             }
             pendingSpace = false; lastWasBreak = false; blockHasContent = true; lastCp = 0
-            runs.add(makeRun("￼", style).copy(block = box))
+            letter?.done = true
+            runs.add(makeRun("￼", style).copy(block = box, firstLine = null))
         }
 
         /**
@@ -1406,14 +1565,15 @@ internal class BoxBuilder(
                 runs.add(pendingSpaceRun ?: makeRun(" ", style))
             }
             pendingSpace = false; lastWasBreak = false; blockHasContent = true; lastCp = 0
+            letter?.done = true
             runs.add(
                 makeRun("￼", style).copy(
-                    picture = picture, imageAlt = alt, visible = picture.style.visible, element = element ?: this.element,
+                    picture = picture, firstLine = null, imageAlt = alt, visible = picture.style.visible, element = element ?: this.element,
                 ),
             )
         }
 
-        fun appendText(raw: String, style: ComputedStyle) {
+        private fun appendPlain(raw: String, style: ComputedStyle) {
             if (raw.isEmpty()) return
             if (style.whiteSpace == WhiteSpaceMode.PRE || style.whiteSpace == WhiteSpaceMode.PRE_WRAP || style.whiteSpace == WhiteSpaceMode.PRE_LINE) {
                 val kept = if (style.whiteSpace == WhiteSpaceMode.PRE_LINE) collapsePreLine(raw, lineStart = !blockHasContent || lastWasBreak) else raw
@@ -1556,7 +1716,26 @@ internal class BoxBuilder(
                 // A space outside an element's bidi scope stays out of it, as its order there differs (#932).
                 a.bidi == b.bidi
 
-        private fun makeRun(text: String, style: ComputedStyle) = InlineRun(
+        private fun makeRun(text: String, style: ComputedStyle): InlineRun {
+            val run = makeRun(text, style, span, backgroundColor)
+            val inLine = firstLineOf(style) ?: return run
+            return run.copy(firstLine = makeRun(inLineText(text, inLine), inLine, spanInLine, backgroundColor ?: firstLines.first().second?.backgroundColor))
+        }
+
+        /** [text] with the case that the first line gives it. The case that makes two letters of one stays out, so that both texts count alike. */
+        private fun inLineText(text: String, style: ComputedStyle): String {
+            if (style.textTransform != TextTransform.UPPERCASE && style.textTransform != TextTransform.LOWERCASE) return text
+            val sb = StringBuilder(text.length)
+            var at = 0
+            while (at < text.length) {
+                val cp = codePointAt(text, at)
+                at += charCount(cp)
+                appendCodePoint(sb, if (style.textTransform == TextTransform.UPPERCASE) CaseMapping.uppercase(cp) else CaseMapping.lowercase(cp))
+            }
+            return sb.toString()
+        }
+
+        private fun makeRun(text: String, style: ComputedStyle, span: InlineSpan?, backgroundColor: CssColor?) = InlineRun(
             text = text, fontSizePt = style.fontSizePt,
             bold = style.bold, fontWeight = style.fontWeight, italic = style.italic, family = style.fontFamily,
             span = span,
@@ -1591,6 +1770,10 @@ internal class BoxBuilder(
             box = box,
         )
     }
+
+    /** The `::first-letter` of the block [el], or null when no rule has one (#1188). */
+    private fun firstLetterOf(el: KiteXmlNode.Element, ancestors: List<KiteXmlNode.Element>): FirstLetter? =
+        resolver.fragmentRules(el, ancestors, PseudoSide.FIRST_LETTER)?.let { rules -> FirstLetter { resolver.fragmentStyle(rules, it) } }
 
     /** A display formula: a block of its own, the formula centred on its line (#32). */
     private fun mathBlock(math: MathRoot, cs: ComputedStyle, around: Inline, id: String?): BlockBox {

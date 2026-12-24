@@ -879,7 +879,7 @@ internal class BoxLayout(
      */
     private fun layoutTextLines(box: TextBlockBox, asides: List<Aside>, contentLeft: Double, contentW: Double, topY: Double) {
         fun lay(runs: List<InlineRun>) =
-            layoutInline(runs, contentW, contentLeft, topY, box.style, box.marker, box.markerColor, box.pageStartOffset, asides)
+            layoutInline(runs, contentW, contentLeft, topY, box.style, box.marker, box.markerColor, box.pageStartOffset, asides, box.firstLineStyle)
         placeInWords(asides, box.runs)
         val floatsAround = activeFloats.size
         var lines = lay(box.runs)
@@ -889,7 +889,11 @@ internal class BoxLayout(
             lines.any { overflows(it, contentLeft, contentW) }
         ) {
             while (activeFloats.size > floatsAround) activeFloats.removeAt(activeFloats.lastIndex)
-            lines = lay(box.runs.map { if (it.noWrap && it.box == null && it.block == null) it.copy(noWrap = false) else it })
+            lines = lay(
+                box.runs.map {
+                    if (it.noWrap && it.box == null && it.block == null) it.copy(noWrap = false, firstLine = it.firstLine?.copy(noWrap = false)) else it
+                },
+            )
         }
         textCuts = emptyList()
         if (asides.isNotEmpty()) hangAsides(box, asides, lines, contentLeft, contentW)
@@ -1534,7 +1538,7 @@ internal class BoxLayout(
         val cells = laidCells
         laidCells = HashMap()
         layoutAtoms(box.runs, FLEX_UNBOUNDED)
-        val lines = layoutInline(box.runs, FLEX_UNBOUNDED, 0.0, 0.0, box.style, box.marker, box.markerColor)
+        val lines = layoutInline(box.runs, FLEX_UNBOUNDED, 0.0, 0.0, box.style, box.marker, box.markerColor, firstLineStyle = box.firstLineStyle)
         laidCells = cells
         activeFloats = around
         var widest = 0.0
@@ -2409,8 +2413,13 @@ internal class BoxLayout(
     private fun measureContent(box: LayoutBox): Needs = measured[box] ?: freshNeeds(box).also { measured[box] = it }
 
     private fun freshNeeds(box: LayoutBox): Needs = when (box) {
-        // A share of a width that is not known yet counts as no indent (CSS Text 3, 7.1).
-        is TextBlockBox -> measureRuns(box.runs, box.style, if (box.style.percents?.containsKey("text-indent") == true) 0.0 else box.style.textIndentPt.coerceAtLeast(0.0))
+        is TextBlockBox -> {
+            // A share of a width that is not known yet counts as no indent (CSS Text 3, 7.1).
+            val indent = if (box.style.percents?.containsKey("text-indent") == true) 0.0 else box.style.textIndentPt.coerceAtLeast(0.0)
+            val all = measureRuns(box.runs, box.style, indent)
+            // The first line may be longer or wider in its own style (#1188).
+            box.firstLineStyle?.let { first -> all.max(measureRuns(box.runs.map { it.firstLine ?: it }, first, indent)) } ?: all
+        }
         is BlockBox -> {
             val row = box.style.display == Display.FLEX && box.style.flex.row
             var flow = Needs.NONE
@@ -2593,13 +2602,13 @@ internal class BoxLayout(
     private fun layoutInline(
         runs: List<InlineRun>, contentW: Double, contentLeft: Double, topY: Double,
         style: ComputedStyle, marker: String?, markerColor: CssColor,
-        pageStartOffset: Int? = null, asides: List<Aside> = emptyList(),
+        pageStartOffset: Int? = null, asides: List<Aside> = emptyList(), firstLineStyle: ComputedStyle? = null,
     ): List<PositionedLine> {
         val around = activeFloats.size
         var heights: List<Double> = emptyList()
         var passes = 0
         while (true) {
-            val lines = layoutLines(runs, contentW, contentLeft, topY, style, marker, markerColor, pageStartOffset, heights, asides)
+            val lines = layoutLines(runs, contentW, contentLeft, topY, style, marker, markerColor, pageStartOffset, heights, asides, firstLineStyle)
             if (activeFloats.isEmpty() || passes == MAX_FLOAT_PASSES || lines.all { it.insetsHold }) return lines
             passes++
             heights = lines.map { it.height }
@@ -2610,8 +2619,8 @@ internal class BoxLayout(
     /** The height of the line that holds some cells, its baseline from its top, and where its inline-blocks stand (CSS 2.1, 10.8). */
     private class LineBox(val height: Double, val ascent: Double, val boxes: Map<Any, BoxMetrics>)
 
-    /** The [LineBox] of [cells] in a block of [style] [contentW] wide. It lifts the text in an inline-block to where the block stands. */
-    private fun lineBox(cells: List<Cell>, style: ComputedStyle, contentW: Double): LineBox {
+    /** The [LineBox] of [cells] in a block of [style] [contentW] wide, whose line is no lower than [strut] says. It lifts the text in an inline-block to where the block stands. */
+    private fun lineBox(cells: List<Cell>, style: ComputedStyle, contentW: Double, strut: ComputedStyle): LineBox {
         // An inline-block's content sits in a line of its own inside the box, and only the box's
         // margin box stands in this line (CSS 2.1, 10.8; #840).
         val own = when {
@@ -2638,7 +2647,7 @@ internal class BoxLayout(
         // CSS 2.1, 10.8.1: the line holds the inline box of the block, the strut, and that of
         // each inline element on it, as high as their line heights (#1213), and the baseline
         // sits half of the leading and the ascent below its top (#852).
-        val text = lineExtent(own, style)
+        val text = lineExtent(own, strut)
         var ascent = maxOf(text.above, reachOver)
         var lineHeight = ascent + maxOf(text.below, reachUnder)
         // A formula grows the line by its height above the baseline and its depth below it (#32).
@@ -2693,6 +2702,8 @@ internal class BoxLayout(
         runs: List<InlineRun>, contentW: Double, contentLeft: Double, topY: Double,
         style: ComputedStyle, marker: String?, markerColor: CssColor,
         pageStartOffset: Int?, heights: List<Double>, asides: List<Aside>,
+        /** The style of the first line, which then sets the [InlineRun.firstLine] of [runs] (CSS 2.1, 5.12.1; #1188). */
+        firstLineStyle: ComputedStyle?,
     ): List<PositionedLine> {
         val preserve = style.whiteSpace != WhiteSpaceMode.NORMAL && style.whiteSpace != WhiteSpaceMode.NOWRAP
         // A percentage indent is of the block's width, which is the width of its lines here (CSS 2.1, 16.1; #838).
@@ -2761,9 +2772,10 @@ internal class BoxLayout(
                 dropFloat(float, contentLeft, contentW, topOf(i))
             } else below += float
         }
+        var strutOfFirst = style
         fun ended(i: Int, cells: List<Cell>) {
             insets += insetsFor(i)
-            boxed += lineBox(cells, style, contentW)
+            boxed += lineBox(cells, style, contentW, strut = if (i == 0) strutOfFirst else style)
             for (f in below) dropFloat(f, contentLeft, contentW, topOf(i) + heightOf(i))
             below.clear()
         }
@@ -2775,8 +2787,14 @@ internal class BoxLayout(
         val readerStarts = HashMap<Int, Int>()
         val levels = bidiLevels(runs, baseLevel)
         val tokens = tokenize(runs, style, contentW, levels, inlineImageRoom(style), pageStartOffset, asides)
+        // The first line breaks as if the whole block had its style, and the text after it goes on in the block's own.
+        val firstLine = if (firstLineStyle == null) null else tokenize(
+            runs.map { it.firstLine ?: it }, firstLineStyle.copy(hyphensAuto = style.hyphensAuto), contentW, levels, inlineImageRoom(style), pageStartOffset,
+        ).takeIf { it.size == tokens.size }
+        if (firstLine != null) strutOfFirst = firstLineStyle!!
         val cellLines = wrap(
             tokens, contentW, preserve, availAt,
+            firstLine = firstLine,
             // Negative (hanging) indents keep today's behaviour: only a
             // positive indent eats into the first line's budget.
             firstLineIndent = textIndent.coerceAtLeast(0.0),
@@ -3943,7 +3961,7 @@ internal class BoxLayout(
      * path, byte-identical to the pre-float behaviour.
      */
     private fun wrap(
-        tokens: List<Token>,
+        after: List<Token>,
         avail: Double,
         preserve: Boolean,
         availAt: ((Int) -> Double)? = null,
@@ -3962,6 +3980,8 @@ internal class BoxLayout(
         drop: (Aside, Int, Double) -> Unit = { _, _, _ -> },
         /** Told the index and the cells of each line that is full. */
         endLine: (Int, List<Cell>) -> Unit = { _, _ -> },
+        /** The same tokens as [after] in the style of the first line, whose text comes from them, or null (#1188). */
+        firstLine: List<Token>? = null,
     ): List<List<Cell>> {
         val lines = ArrayList<List<Cell>>()
         var line = ArrayList<Cell>()
@@ -3998,7 +4018,7 @@ internal class BoxLayout(
             return true
         }
         while (nextAside < asides.size && asides[nextAside].at == 0) drop(asides[nextAside++], 0, 0.0)
-        for ((t, tok) in tokens.withIndex()) when (tok) {
+        for ((t, plain) in after.withIndex()) when (val tok = if (firstLine != null && lines.isEmpty()) firstLine[t] else plain) {
             is Token.Break -> {
                 dropBefore(t)
                 commit(KiteLineEnd.HARD)
@@ -4027,6 +4047,16 @@ internal class BoxLayout(
             is Token.Word -> {
                 var cells: List<Cell> = tok.cells
                 var points: List<BreakPoint> = tok.breaks
+                // What of the word is not on the first line, which has ended with [head] of it, is the text of the other lines.
+                fun continueAfter(head: List<Cell>) {
+                    if (tok === plain || lines.size != 1 || plain !is Token.Word) return
+                    val chars = head.sumOf(::charsOf)
+                    val at = if (chars == 0) null else breakPoint(plain.cells, chars, false, plain.breaks.firstOrNull()?.language)
+                    cells = plain.cells; points = plain.breaks
+                    if (at == null) return
+                    val (before, rest) = splitAt(plain.cells, at)
+                    cells = rest; points = pointsAfter(plain.breaks, plain.cells, before, rest)
+                }
                 val spaces = pendingSpaces
                 var space = spaces.sumOf { it.width }
                 pendingSpaces = ArrayList()
@@ -4058,6 +4088,7 @@ internal class BoxLayout(
                             val rest = cells.subList(cut, cells.size)
                             points = pointsAfter(points, cells, prefix, rest)
                             cells = rest
+                            continueAfter(prefix)
                             space = 0.0
                             continue
                         }
@@ -4085,6 +4116,7 @@ internal class BoxLayout(
                         commit(if (split.hyphen) KiteLineEnd.HYPHEN else KiteLineEnd.NONE)
                         points = pointsAfter(points, cells, prefix, rest)
                         cells = rest
+                        continueAfter(prefix)
                         space = 0.0
                     } else if (line.isEmpty()) {
                         if (dropsIn(t, if (cut == 0) cells else cells.subList(0, cut), leading)) continue
@@ -4098,16 +4130,18 @@ internal class BoxLayout(
                         val rest = cells.subList(cut, cells.size)
                         points = pointsAfter(points, cells, prefix, rest)
                         cells = rest
+                        continueAfter(prefix)
                         space = 0.0
                     } else {
                         // The spaces before the word, dropped here or kept on the line, are the break.
                         val atSpace = spaces.isNotEmpty() || isGap(line.last().cp)
                         commit(if (atSpace) KiteLineEnd.SPACE else KiteLineEnd.NONE); space = 0.0 // retry on a fresh line
+                        continueAfter(emptyList())
                     }
                 }
             }
         }
-        dropBefore(tokens.size)
+        dropBefore(after.size)
         if (line.isNotEmpty() || lines.isEmpty()) commit(KiteLineEnd.HARD)
         return lines
     }

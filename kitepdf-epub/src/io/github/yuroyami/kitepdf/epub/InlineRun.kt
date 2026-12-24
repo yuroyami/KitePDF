@@ -186,6 +186,8 @@ internal data class InlineRun(
     val aside: LayoutBox? = null,
     /** For a [hardBreak]: the floats that the text after the break goes below (HTML, 15.3.4; #1176). */
     val clear: CssClear = CssClear.NONE,
+    /** This run as it is on the first line of a block with a `::first-line`, with as many code points of text (#1188). */
+    val firstLine: InlineRun? = null,
 ) {
     /** [color] with its alpha, one object for the run's cells to share. */
     val ink: CssColor = CssColor(color, colorAlpha)

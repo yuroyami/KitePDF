@@ -124,6 +124,8 @@ internal class StyleResolver(
     private val elementIndex: RuleIndex by lazy { index { it.pseudoElement == null } }
     private val beforeIndex: RuleIndex by lazy { index { it.pseudoElement == PseudoSide.BEFORE } }
     private val afterIndex: RuleIndex by lazy { index { it.pseudoElement == PseudoSide.AFTER } }
+    private val firstLineIndex: RuleIndex by lazy { index { it.pseudoElement == PseudoSide.FIRST_LINE } }
+    private val firstLetterIndex: RuleIndex by lazy { index { it.pseudoElement == PseudoSide.FIRST_LETTER } }
 
     private fun index(keep: (Selector) -> Boolean): RuleIndex = RuleIndex(
         rules.flatMapIndexed { order, rule -> rule.selectors.filter(keep).map { Indexed(order, it) } },
@@ -404,6 +406,8 @@ internal class StyleResolver(
         ancestors: List<KiteXmlNode.Element>,
         elementStyle: ComputedStyle,
         side: PseudoSide,
+        /** The style that [el] has on the first line of its block, when that has one of its own. */
+        firstLine: ComputedStyle? = null,
     ): PseudoContent? {
         val offered = ArrayList<Offered>()
         val matched = matchedRules(if (side == PseudoSide.BEFORE) beforeIndex else afterIndex, el, ancestors)
@@ -423,7 +427,35 @@ internal class StyleResolver(
         // The pseudo-element is the element's first or last child, so its counters run there (#934).
         countersOf(null, listOf(el) + ancestors, ordered, scopeRoot = el)
         val content = generate(parts, el, ancestors, style.quotes).takeIf { it.isNotEmpty() } ?: return null
-        return PseudoContent(style, content)
+        return PseudoContent(style, content, firstLine?.let { build(it, ordered.filter { (p, _) -> p != "content" }, custom) })
+    }
+
+    /**
+     * What the rules for the first line or the first letter ([side]) of the block [el] declare of the
+     * properties that apply there, in cascade order, or null when no rule matches (CSS 2.1, 5.12.1
+     * and 5.12.2; #1188). [fragmentStyle] makes a style of it.
+     */
+    fun fragmentRules(el: KiteXmlNode.Element, ancestors: List<KiteXmlNode.Element>, side: PseudoSide): FragmentRules? {
+        val matched = matchedRules(if (side == PseudoSide.FIRST_LINE) firstLineIndex else firstLetterIndex, el, ancestors)
+        if (matched.isEmpty()) return null
+        val offered = ArrayList<Offered>()
+        for (order in matched.keys.sorted()) {
+            val rule = rules[order]
+            for (d in rule.declarations) {
+                if (!d.property.startsWith("--") && !appliesIn(side, d.property)) continue
+                offered.add(Offered(d.property, d.value, weight(rule.origin, d.important, matched.getValue(order), order)))
+            }
+        }
+        return if (offered.isEmpty()) null else FragmentRules(inCascadeOrder(offered))
+    }
+
+    private fun appliesIn(side: PseudoSide, property: String): Boolean =
+        FIRST_LINE_PROPERTIES.any { property.startsWith(it) } || (side == PseudoSide.FIRST_LETTER && FIRST_LETTER_PROPERTIES.any { property.startsWith(it) })
+
+    /** The style of the first line or the first letter that [rules] are for, whose text stands in an element of style [parent]. */
+    fun fragmentStyle(rules: FragmentRules, parent: ComputedStyle): ComputedStyle {
+        val custom = CustomProperties.of(parent.customProperties, rules.declared, substitution)
+        return build(parent, withoutReferences(rules.declared, custom), custom)
     }
 
     /**
@@ -2015,6 +2047,13 @@ internal class StyleResolver(
         const val INLINE_SPEC = 0xFFFFFF
         val WHITESPACE = Regex("[ \\t\\n\\u000B\\u000C\\r]+")
 
+        /** What starts the name of a property that applies to `::first-line` (CSS 2.1, 5.12.1), and what else does to `::first-letter` (5.12.2). */
+        val FIRST_LINE_PROPERTIES = listOf(
+            "font", "color", "background", "word-spacing", "letter-spacing", "text-decoration", "text-transform", "text-emphasis",
+            "text-underline", "line-height", "vertical-align", "opacity",
+        )
+        val FIRST_LETTER_PROPERTIES = listOf("float", "margin", "padding", "border", "-webkit-border")
+
         /** The properties that inherit, without a prefix, which `unset` inherits (#579). */
         val INHERITED = setOf(
             "color", "font-family", "font-size", "font-style", "font-weight", "font-variant", "font-variant-caps",
@@ -2035,4 +2074,12 @@ internal class StyleResolver(
 }
 
 /** A resolved `::before`/`::after`: its computed style plus the text to inject. */
-internal class PseudoContent(val style: ComputedStyle, val text: String)
+internal class PseudoContent(
+    val style: ComputedStyle,
+    val text: String,
+    /** Its style on the first line of the block, when that line has a style of its own. */
+    val firstLineStyle: ComputedStyle? = null,
+)
+
+/** The declarations of a `::first-line` or a `::first-letter`, in cascade order. */
+internal class FragmentRules(val declared: List<Pair<String, String>>)
