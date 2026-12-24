@@ -36,7 +36,7 @@ public class ContentStreamBuilder internal constructor(
         )
     },
 ) {
-    private val out = ByteArrayBuilder(128)
+    private var out = ByteArrayBuilder(128)
 
     // When the current font is an embedded one, show strings are encoded as
     // Identity-H 2-byte glyph codes instead of single-byte text. Null = a
@@ -74,8 +74,142 @@ public class ContentStreamBuilder internal constructor(
         annotate(PdfNewAnnotation.PageLink(rect, pageIndex, top))
 
     /** Puts [annotation] on the page, as [PdfEditor.addAnnotation] does. */
-    public fun annotate(annotation: PdfNewAnnotation, info: PdfAnnotationInfo = PdfAnnotationInfo()): ContentStreamBuilder =
-        apply { annotations += annotation to info }
+    public fun annotate(annotation: PdfNewAnnotation, info: PdfAnnotationInfo = PdfAnnotationInfo()): ContentStreamBuilder = apply {
+        annotations += annotation to info
+        openTags.lastOrNull()?.let { it.kids += StructureKid.Annotation(this, annotations.lastIndex) }
+    }
+
+    /* ─── Structure ──────────────────────────────────────────────────────── */
+
+    /** The elements that [tagged] opened on this page outside any other, in order. */
+    internal val structure = ArrayList<PdfTaggedElement>()
+
+    /** The elements that hold what is drawn now, the innermost last, with null for an artifact. */
+    private val openTags = ArrayList<PdfTaggedElement?>()
+
+    /** While the content of an element collects in [out], the content before it, or null. */
+    private var beforeSequence: ByteArrayBuilder? = null
+
+    /** Whether [out] painted something since the sequence began. */
+    private var painted = false
+
+    /** Where [out] is inside a text object: null outside one, or the place of its `BT` in [out], -1 when that came earlier. */
+    private var textStart: Int? = null
+
+    /** Whether the sequence painted something before the `BT` at [textStart]. */
+    private var paintedBeforeText = false
+
+    /** The number of marked-content sequences that belong to an element. */
+    internal var sequences = 0
+        private set
+
+    /**
+     * Draws [block] as the content of one element of the document's structure (ISO 32000-1, 14.7),
+     * which a screen reader follows: a heading, a paragraph, a figure with [alt] in words. Elements
+     * nest, so a [PdfTag.Table] holds rows and a row holds cells, and they read in the order of the
+     * calls. A link that [link] adds inside belongs to the element (#1112).
+     *
+     * ```kotlin
+     * tagged(PdfTag.H1) { text(font, 24.0, 72.0, 760.0, "Invoice 1042") }
+     * tagged(PdfTag.Figure, alt = "Bar chart of the monthly cost") { drawImage(chart, 72.0, 300.0, 400.0, 200.0) }
+     * ```
+     *
+     * [actualText] replaces the text of the content where that is not what it reads as, and
+     * [language] is a BCP 47 tag where it is not the one of the document. The element that comes back
+     * goes on elsewhere with [continued].
+     *
+     * Keep `beginText` and `endText` of one text object on the same side of the call: both inside
+     * [block], or both outside.
+     */
+    public fun tagged(
+        tag: PdfTag,
+        alt: String? = null,
+        actualText: String? = null,
+        language: String? = null,
+        attributes: PdfTagAttributes? = null,
+        block: ContentStreamBuilder.() -> Unit,
+    ): PdfTaggedElement {
+        check(openTags.isEmpty() || openTags.last() != null) { "An artifact is no part of the structure, so it holds no ${tag.name}" }
+        val element = PdfTaggedElement(tag, alt, actualText, language, attributes)
+        // What the parent drew so far reads before the new element.
+        endSequence()
+        val parent = openTags.lastOrNull()
+        if (parent != null) parent.kids += StructureKid.Element(element) else structure += element
+        return continued(element, block)
+    }
+
+    /**
+     * Draws [block] as more content of [element], which [tagged] made here or on an earlier page: a
+     * paragraph or a table that goes on after a page break.
+     */
+    public fun continued(element: PdfTaggedElement, block: ContentStreamBuilder.() -> Unit): PdfTaggedElement {
+        within(element, block)
+        return element
+    }
+
+    /**
+     * Draws [block] as an artifact, which is no part of what the document says: a rule, a background,
+     * a page number (ISO 32000-1, 14.8.2.2). A screen reader passes over it.
+     */
+    public fun artifact(block: ContentStreamBuilder.() -> Unit): ContentStreamBuilder = apply { within(null, block) }
+
+    private fun within(element: PdfTaggedElement?, block: ContentStreamBuilder.() -> Unit) {
+        endSequence()
+        openTags += element
+        beginSequence()
+        try {
+            block()
+        } finally {
+            endSequence()
+            openTags.removeAt(openTags.lastIndex)
+            beginSequence()
+        }
+    }
+
+    /** Collects what follows on its own, for [endSequence] to mark as the content of the innermost element. */
+    private fun beginSequence() {
+        if (openTags.isEmpty()) return
+        beforeSequence = out
+        out = ByteArrayBuilder(128)
+        painted = false
+        if (textStart != null) textStart = -1
+    }
+
+    /**
+     * Marks what the sequence drew with its element and an id (14.7.4). One that painted nothing, such
+     * as the moves between two rows of a table, goes on unmarked, since a table holds no content.
+     */
+    private fun endSequence() {
+        val before = beforeSequence ?: return
+        val all = out.toByteArray()
+        out = before
+        beforeSequence = null
+        // A sequence lies in one text object or outside all of them (14.6.1), so one that ends inside
+        // a text object that it began is two, with the `BT` between them.
+        val start = textStart ?: -1
+        if (start >= 0) {
+            mark(all.copyOfRange(0, start), paintedBeforeText)
+            op("BT")
+            mark(all.copyOfRange(start + BEGIN_TEXT_LENGTH, all.size), painted)
+        } else {
+            mark(all, painted)
+        }
+    }
+
+    private fun mark(body: ByteArray, painted: Boolean) {
+        val element = openTags.last()
+        if (painted) {
+            if (element == null) {
+                name("Artifact"); op("BMC")
+            } else {
+                element.kids += StructureKid.Content(this, sequences)
+                name(element.tag.name); out.appendAscii("<</MCID ${sequences++}>> "); op("BDC")
+            }
+        }
+        out.append(body)
+        if (painted) op("EMC")
+    }
+
 
     /* ─── Graphics state ─────────────────────────────────────────────────── */
 
@@ -211,8 +345,22 @@ public class ContentStreamBuilder internal constructor(
 
     /* ─── Text ───────────────────────────────────────────────────────────── */
 
-    public fun beginText(): ContentStreamBuilder = op("BT")
-    public fun endText(): ContentStreamBuilder = op("ET")
+    public fun beginText(): ContentStreamBuilder {
+        textStart = out.size()
+        paintedBeforeText = painted
+        painted = false
+        return op("BT")
+    }
+    public fun endText(): ContentStreamBuilder {
+        // The text object of an earlier sequence ends between two of them.
+        val between = textStart == -1 && beforeSequence != null
+        if (between) endSequence()
+        textStart = null
+        if (!between) painted = painted || paintedBeforeText
+        op("ET")
+        if (between) beginSequence()
+        return this
+    }
     public fun setFont(font: StandardFont, size: Double): ContentStreamBuilder {
         currentEmbedded = null
         currentStandard = font
@@ -273,6 +421,7 @@ public class ContentStreamBuilder internal constructor(
         fun flush() {
             if (!open) return
             out.appendAscii(run.append("] TJ\n").toString())
+            painted = true
             run.clear(); open = false
         }
         for (g in glyphs) {
@@ -375,6 +524,7 @@ public class ContentStreamBuilder internal constructor(
      */
     public fun raw(content: String): ContentStreamBuilder {
         for (name in RESOURCE_NAME.findAll(content)) resourceNames += name.groupValues[1]
+        painted = true
         out.append(content.encodeToByteArray()); return nl()
     }
 
@@ -416,10 +566,20 @@ public class ContentStreamBuilder internal constructor(
             }
         }
     }
-    private fun op(operator: String): ContentStreamBuilder { out.appendAscii(operator); return nl() }
+    private fun op(operator: String): ContentStreamBuilder {
+        if (operator in PAINTING) painted = true
+        out.appendAscii(operator)
+        return nl()
+    }
     private fun sp() { out.append(' '.code.toByte()) }
     private fun nl(): ContentStreamBuilder { out.append('\n'.code.toByte()); return this }
 }
+
+/** `BT` and its line feed. */
+private const val BEGIN_TEXT_LENGTH = 3
+
+/** The operators here that put something on the page. */
+private val PAINTING = setOf("S", "f", "B", "Do", "Tj")
 
 private const val HEX = "0123456789ABCDEF"
 

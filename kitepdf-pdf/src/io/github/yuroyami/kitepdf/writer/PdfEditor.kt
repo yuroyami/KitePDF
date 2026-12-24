@@ -1596,6 +1596,10 @@ public class PdfEditor internal constructor(
     /** Rewrites `/AcroForm`, or makes one, wherever it is stored. */
     internal fun changeForm(change: (LinkedHashMap<String, PdfObject>) -> Unit) = changeCatalogDict("AcroForm", change)
 
+    /** Sets the entry [key] of the catalog. */
+    internal fun setCatalogEntry(key: String, value: PdfObject): Unit =
+        updateObject(catalogRef(), PdfDictionary(currentCatalog().also { it[key] = value }))
+
     /** Rewrites the dictionary [key] of the catalog, or makes one, wherever it is stored. */
     internal fun changeCatalogDict(key: String, change: (LinkedHashMap<String, PdfObject>) -> Unit) {
         val catalog = currentCatalog()

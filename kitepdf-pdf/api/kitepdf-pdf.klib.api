@@ -18,6 +18,50 @@ final enum class io.github.yuroyami.kitepdf.writer/FlattenMode : kotlin/Enum<io.
     final fun values(): kotlin/Array<io.github.yuroyami.kitepdf.writer/FlattenMode> // io.github.yuroyami.kitepdf.writer/FlattenMode.values|values#static(){}[0]
 }
 
+final enum class io.github.yuroyami.kitepdf.writer/PdfTag : kotlin/Enum<io.github.yuroyami.kitepdf.writer/PdfTag> { // io.github.yuroyami.kitepdf.writer/PdfTag|null[0]
+    enum entry BlockQuote // io.github.yuroyami.kitepdf.writer/PdfTag.BlockQuote|null[0]
+    enum entry Caption // io.github.yuroyami.kitepdf.writer/PdfTag.Caption|null[0]
+    enum entry Code // io.github.yuroyami.kitepdf.writer/PdfTag.Code|null[0]
+    enum entry Div // io.github.yuroyami.kitepdf.writer/PdfTag.Div|null[0]
+    enum entry Document // io.github.yuroyami.kitepdf.writer/PdfTag.Document|null[0]
+    enum entry Figure // io.github.yuroyami.kitepdf.writer/PdfTag.Figure|null[0]
+    enum entry Form // io.github.yuroyami.kitepdf.writer/PdfTag.Form|null[0]
+    enum entry Formula // io.github.yuroyami.kitepdf.writer/PdfTag.Formula|null[0]
+    enum entry H1 // io.github.yuroyami.kitepdf.writer/PdfTag.H1|null[0]
+    enum entry H2 // io.github.yuroyami.kitepdf.writer/PdfTag.H2|null[0]
+    enum entry H3 // io.github.yuroyami.kitepdf.writer/PdfTag.H3|null[0]
+    enum entry H4 // io.github.yuroyami.kitepdf.writer/PdfTag.H4|null[0]
+    enum entry H5 // io.github.yuroyami.kitepdf.writer/PdfTag.H5|null[0]
+    enum entry H6 // io.github.yuroyami.kitepdf.writer/PdfTag.H6|null[0]
+    enum entry L // io.github.yuroyami.kitepdf.writer/PdfTag.L|null[0]
+    enum entry LBody // io.github.yuroyami.kitepdf.writer/PdfTag.LBody|null[0]
+    enum entry LI // io.github.yuroyami.kitepdf.writer/PdfTag.LI|null[0]
+    enum entry Lbl // io.github.yuroyami.kitepdf.writer/PdfTag.Lbl|null[0]
+    enum entry Link // io.github.yuroyami.kitepdf.writer/PdfTag.Link|null[0]
+    enum entry Note // io.github.yuroyami.kitepdf.writer/PdfTag.Note|null[0]
+    enum entry P // io.github.yuroyami.kitepdf.writer/PdfTag.P|null[0]
+    enum entry Part // io.github.yuroyami.kitepdf.writer/PdfTag.Part|null[0]
+    enum entry Quote // io.github.yuroyami.kitepdf.writer/PdfTag.Quote|null[0]
+    enum entry Reference // io.github.yuroyami.kitepdf.writer/PdfTag.Reference|null[0]
+    enum entry Sect // io.github.yuroyami.kitepdf.writer/PdfTag.Sect|null[0]
+    enum entry Span // io.github.yuroyami.kitepdf.writer/PdfTag.Span|null[0]
+    enum entry TBody // io.github.yuroyami.kitepdf.writer/PdfTag.TBody|null[0]
+    enum entry TD // io.github.yuroyami.kitepdf.writer/PdfTag.TD|null[0]
+    enum entry TFoot // io.github.yuroyami.kitepdf.writer/PdfTag.TFoot|null[0]
+    enum entry TH // io.github.yuroyami.kitepdf.writer/PdfTag.TH|null[0]
+    enum entry THead // io.github.yuroyami.kitepdf.writer/PdfTag.THead|null[0]
+    enum entry TOC // io.github.yuroyami.kitepdf.writer/PdfTag.TOC|null[0]
+    enum entry TOCI // io.github.yuroyami.kitepdf.writer/PdfTag.TOCI|null[0]
+    enum entry TR // io.github.yuroyami.kitepdf.writer/PdfTag.TR|null[0]
+    enum entry Table // io.github.yuroyami.kitepdf.writer/PdfTag.Table|null[0]
+
+    final val entries // io.github.yuroyami.kitepdf.writer/PdfTag.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<io.github.yuroyami.kitepdf.writer/PdfTag> // io.github.yuroyami.kitepdf.writer/PdfTag.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): io.github.yuroyami.kitepdf.writer/PdfTag // io.github.yuroyami.kitepdf.writer/PdfTag.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<io.github.yuroyami.kitepdf.writer/PdfTag> // io.github.yuroyami.kitepdf.writer/PdfTag.values|values#static(){}[0]
+}
+
 final enum class io.github.yuroyami.kitepdf.writer/RedactImages : kotlin/Enum<io.github.yuroyami.kitepdf.writer/RedactImages> { // io.github.yuroyami.kitepdf.writer/RedactImages|null[0]
     enum entry Pixels // io.github.yuroyami.kitepdf.writer/RedactImages.Pixels|null[0]
     enum entry Remove // io.github.yuroyami.kitepdf.writer/RedactImages.Remove|null[0]
@@ -322,10 +366,12 @@ final class io.github.yuroyami.kitepdf.text/PdfTextSpan { // io.github.yuroyami.
 
 final class io.github.yuroyami.kitepdf.writer/ContentStreamBuilder { // io.github.yuroyami.kitepdf.writer/ContentStreamBuilder|null[0]
     final fun annotate(io.github.yuroyami.kitepdf.writer/PdfNewAnnotation, io.github.yuroyami.kitepdf.writer/PdfAnnotationInfo = ...): io.github.yuroyami.kitepdf.writer/ContentStreamBuilder // io.github.yuroyami.kitepdf.writer/ContentStreamBuilder.annotate|annotate(io.github.yuroyami.kitepdf.writer.PdfNewAnnotation;io.github.yuroyami.kitepdf.writer.PdfAnnotationInfo){}[0]
+    final fun artifact(kotlin/Function1<io.github.yuroyami.kitepdf.writer/ContentStreamBuilder, kotlin/Unit>): io.github.yuroyami.kitepdf.writer/ContentStreamBuilder // io.github.yuroyami.kitepdf.writer/ContentStreamBuilder.artifact|artifact(kotlin.Function1<io.github.yuroyami.kitepdf.writer.ContentStreamBuilder,kotlin.Unit>){}[0]
     final fun beginText(): io.github.yuroyami.kitepdf.writer/ContentStreamBuilder // io.github.yuroyami.kitepdf.writer/ContentStreamBuilder.beginText|beginText(){}[0]
     final fun clip(): io.github.yuroyami.kitepdf.writer/ContentStreamBuilder // io.github.yuroyami.kitepdf.writer/ContentStreamBuilder.clip|clip(){}[0]
     final fun clipEvenOdd(): io.github.yuroyami.kitepdf.writer/ContentStreamBuilder // io.github.yuroyami.kitepdf.writer/ContentStreamBuilder.clipEvenOdd|clipEvenOdd(){}[0]
     final fun closePath(): io.github.yuroyami.kitepdf.writer/ContentStreamBuilder // io.github.yuroyami.kitepdf.writer/ContentStreamBuilder.closePath|closePath(){}[0]
+    final fun continued(io.github.yuroyami.kitepdf.writer/PdfTaggedElement, kotlin/Function1<io.github.yuroyami.kitepdf.writer/ContentStreamBuilder, kotlin/Unit>): io.github.yuroyami.kitepdf.writer/PdfTaggedElement // io.github.yuroyami.kitepdf.writer/ContentStreamBuilder.continued|continued(io.github.yuroyami.kitepdf.writer.PdfTaggedElement;kotlin.Function1<io.github.yuroyami.kitepdf.writer.ContentStreamBuilder,kotlin.Unit>){}[0]
     final fun curveTo(kotlin/Double, kotlin/Double, kotlin/Double, kotlin/Double, kotlin/Double, kotlin/Double): io.github.yuroyami.kitepdf.writer/ContentStreamBuilder // io.github.yuroyami.kitepdf.writer/ContentStreamBuilder.curveTo|curveTo(kotlin.Double;kotlin.Double;kotlin.Double;kotlin.Double;kotlin.Double;kotlin.Double){}[0]
     final fun drawImage(io.github.yuroyami.kitepdf.writer/PdfImage, kotlin/Double, kotlin/Double, kotlin/Double, kotlin/Double): io.github.yuroyami.kitepdf.writer/ContentStreamBuilder // io.github.yuroyami.kitepdf.writer/ContentStreamBuilder.drawImage|drawImage(io.github.yuroyami.kitepdf.writer.PdfImage;kotlin.Double;kotlin.Double;kotlin.Double;kotlin.Double){}[0]
     final fun endPath(): io.github.yuroyami.kitepdf.writer/ContentStreamBuilder // io.github.yuroyami.kitepdf.writer/ContentStreamBuilder.endPath|endPath(){}[0]
@@ -363,6 +409,7 @@ final class io.github.yuroyami.kitepdf.writer/ContentStreamBuilder { // io.githu
     final fun showGlyphs(kotlin.collections/List<io.github.yuroyami.kitepdf.writer/PdfGlyph>, kotlin/String? = ..., kotlin/Boolean = ...): io.github.yuroyami.kitepdf.writer/ContentStreamBuilder // io.github.yuroyami.kitepdf.writer/ContentStreamBuilder.showGlyphs|showGlyphs(kotlin.collections.List<io.github.yuroyami.kitepdf.writer.PdfGlyph>;kotlin.String?;kotlin.Boolean){}[0]
     final fun showText(kotlin/String): io.github.yuroyami.kitepdf.writer/ContentStreamBuilder // io.github.yuroyami.kitepdf.writer/ContentStreamBuilder.showText|showText(kotlin.String){}[0]
     final fun stroke(): io.github.yuroyami.kitepdf.writer/ContentStreamBuilder // io.github.yuroyami.kitepdf.writer/ContentStreamBuilder.stroke|stroke(){}[0]
+    final fun tagged(io.github.yuroyami.kitepdf.writer/PdfTag, kotlin/String? = ..., kotlin/String? = ..., kotlin/String? = ..., io.github.yuroyami.kitepdf.writer/PdfTagAttributes? = ..., kotlin/Function1<io.github.yuroyami.kitepdf.writer/ContentStreamBuilder, kotlin/Unit>): io.github.yuroyami.kitepdf.writer/PdfTaggedElement // io.github.yuroyami.kitepdf.writer/ContentStreamBuilder.tagged|tagged(io.github.yuroyami.kitepdf.writer.PdfTag;kotlin.String?;kotlin.String?;kotlin.String?;io.github.yuroyami.kitepdf.writer.PdfTagAttributes?;kotlin.Function1<io.github.yuroyami.kitepdf.writer.ContentStreamBuilder,kotlin.Unit>){}[0]
     final fun text(io.github.yuroyami.kitepdf.writer/EmbeddedFont, kotlin/Double, kotlin/Double, kotlin/Double, kotlin/String): io.github.yuroyami.kitepdf.writer/ContentStreamBuilder // io.github.yuroyami.kitepdf.writer/ContentStreamBuilder.text|text(io.github.yuroyami.kitepdf.writer.EmbeddedFont;kotlin.Double;kotlin.Double;kotlin.Double;kotlin.String){}[0]
     final fun text(io.github.yuroyami.kitepdf.writer/StandardFont, kotlin/Double, kotlin/Double, kotlin/Double, kotlin/String): io.github.yuroyami.kitepdf.writer/ContentStreamBuilder // io.github.yuroyami.kitepdf.writer/ContentStreamBuilder.text|text(io.github.yuroyami.kitepdf.writer.StandardFont;kotlin.Double;kotlin.Double;kotlin.Double;kotlin.String){}[0]
     final fun transform(kotlin/Double, kotlin/Double, kotlin/Double, kotlin/Double, kotlin/Double, kotlin/Double): io.github.yuroyami.kitepdf.writer/ContentStreamBuilder // io.github.yuroyami.kitepdf.writer/ContentStreamBuilder.transform|transform(kotlin.Double;kotlin.Double;kotlin.Double;kotlin.Double;kotlin.Double;kotlin.Double){}[0]
@@ -406,6 +453,10 @@ final class io.github.yuroyami.kitepdf.writer/PdfAnnotationInfo { // io.github.y
 
 final class io.github.yuroyami.kitepdf.writer/PdfBuilder { // io.github.yuroyami.kitepdf.writer/PdfBuilder|null[0]
     constructor <init>() // io.github.yuroyami.kitepdf.writer/PdfBuilder.<init>|<init>(){}[0]
+
+    final var language // io.github.yuroyami.kitepdf.writer/PdfBuilder.language|{}language[0]
+        final fun <get-language>(): kotlin/String? // io.github.yuroyami.kitepdf.writer/PdfBuilder.language.<get-language>|<get-language>(){}[0]
+        final fun <set-language>(kotlin/String?) // io.github.yuroyami.kitepdf.writer/PdfBuilder.language.<set-language>|<set-language>(kotlin.String?){}[0]
 
     final fun addPage(kotlin/Double = ..., kotlin/Double = ..., io.github.yuroyami.kitepdf.writer/ContentStreamBuilder): io.github.yuroyami.kitepdf.writer/PdfBuilder // io.github.yuroyami.kitepdf.writer/PdfBuilder.addPage|addPage(kotlin.Double;kotlin.Double;io.github.yuroyami.kitepdf.writer.ContentStreamBuilder){}[0]
     final fun attach(kotlin/String, kotlin/ByteArray, kotlin/String? = ..., kotlin/String? = ..., kotlin/String? = ...): io.github.yuroyami.kitepdf.writer/PdfBuilder // io.github.yuroyami.kitepdf.writer/PdfBuilder.attach|attach(kotlin.String;kotlin.ByteArray;kotlin.String?;kotlin.String?;kotlin.String?){}[0]
@@ -612,6 +663,36 @@ final class io.github.yuroyami.kitepdf.writer/PdfSigner { // io.github.yuroyami.
     final object Companion { // io.github.yuroyami.kitepdf.writer/PdfSigner.Companion|null[0]
         final fun embedSignature(kotlin/ByteArray, kotlin/IntArray, kotlin/ByteArray): kotlin/ByteArray // io.github.yuroyami.kitepdf.writer/PdfSigner.Companion.embedSignature|embedSignature(kotlin.ByteArray;kotlin.IntArray;kotlin.ByteArray){}[0]
     }
+}
+
+final class io.github.yuroyami.kitepdf.writer/PdfTagAttributes { // io.github.yuroyami.kitepdf.writer/PdfTagAttributes|null[0]
+    constructor <init>(io.github.yuroyami.kitepdf.writer/PdfTagAttributes.Scope? = ..., kotlin/Int = ..., kotlin/Int = ..., io.github.yuroyami.kitepdf.core/KiteRectangle? = ...) // io.github.yuroyami.kitepdf.writer/PdfTagAttributes.<init>|<init>(io.github.yuroyami.kitepdf.writer.PdfTagAttributes.Scope?;kotlin.Int;kotlin.Int;io.github.yuroyami.kitepdf.core.KiteRectangle?){}[0]
+
+    final val bounds // io.github.yuroyami.kitepdf.writer/PdfTagAttributes.bounds|{}bounds[0]
+        final fun <get-bounds>(): io.github.yuroyami.kitepdf.core/KiteRectangle? // io.github.yuroyami.kitepdf.writer/PdfTagAttributes.bounds.<get-bounds>|<get-bounds>(){}[0]
+    final val columnSpan // io.github.yuroyami.kitepdf.writer/PdfTagAttributes.columnSpan|{}columnSpan[0]
+        final fun <get-columnSpan>(): kotlin/Int // io.github.yuroyami.kitepdf.writer/PdfTagAttributes.columnSpan.<get-columnSpan>|<get-columnSpan>(){}[0]
+    final val rowSpan // io.github.yuroyami.kitepdf.writer/PdfTagAttributes.rowSpan|{}rowSpan[0]
+        final fun <get-rowSpan>(): kotlin/Int // io.github.yuroyami.kitepdf.writer/PdfTagAttributes.rowSpan.<get-rowSpan>|<get-rowSpan>(){}[0]
+    final val scope // io.github.yuroyami.kitepdf.writer/PdfTagAttributes.scope|{}scope[0]
+        final fun <get-scope>(): io.github.yuroyami.kitepdf.writer/PdfTagAttributes.Scope? // io.github.yuroyami.kitepdf.writer/PdfTagAttributes.scope.<get-scope>|<get-scope>(){}[0]
+
+    final enum class Scope : kotlin/Enum<io.github.yuroyami.kitepdf.writer/PdfTagAttributes.Scope> { // io.github.yuroyami.kitepdf.writer/PdfTagAttributes.Scope|null[0]
+        enum entry Both // io.github.yuroyami.kitepdf.writer/PdfTagAttributes.Scope.Both|null[0]
+        enum entry Column // io.github.yuroyami.kitepdf.writer/PdfTagAttributes.Scope.Column|null[0]
+        enum entry Row // io.github.yuroyami.kitepdf.writer/PdfTagAttributes.Scope.Row|null[0]
+
+        final val entries // io.github.yuroyami.kitepdf.writer/PdfTagAttributes.Scope.entries|#static{}entries[0]
+            final fun <get-entries>(): kotlin.enums/EnumEntries<io.github.yuroyami.kitepdf.writer/PdfTagAttributes.Scope> // io.github.yuroyami.kitepdf.writer/PdfTagAttributes.Scope.entries.<get-entries>|<get-entries>#static(){}[0]
+
+        final fun valueOf(kotlin/String): io.github.yuroyami.kitepdf.writer/PdfTagAttributes.Scope // io.github.yuroyami.kitepdf.writer/PdfTagAttributes.Scope.valueOf|valueOf#static(kotlin.String){}[0]
+        final fun values(): kotlin/Array<io.github.yuroyami.kitepdf.writer/PdfTagAttributes.Scope> // io.github.yuroyami.kitepdf.writer/PdfTagAttributes.Scope.values|values#static(){}[0]
+    }
+}
+
+final class io.github.yuroyami.kitepdf.writer/PdfTaggedElement { // io.github.yuroyami.kitepdf.writer/PdfTaggedElement|null[0]
+    final val tag // io.github.yuroyami.kitepdf.writer/PdfTaggedElement.tag|{}tag[0]
+        final fun <get-tag>(): io.github.yuroyami.kitepdf.writer/PdfTag // io.github.yuroyami.kitepdf.writer/PdfTaggedElement.tag.<get-tag>|<get-tag>(){}[0]
 }
 
 final class io.github.yuroyami.kitepdf/PdfAcroForm { // io.github.yuroyami.kitepdf/PdfAcroForm|null[0]

@@ -389,6 +389,41 @@ PdfBuilder()
 
 A link draws nothing of its own.
 
+## Tagged documents
+
+A screen reader follows the structure of a PDF: which text is a heading, what a picture shows, which cells make a row. `tagged` gives what its block draws a place in that structure, and `artifact` marks what is no part of the document, such as a rule or a page number:
+
+```kotlin
+val bytes = PdfBuilder()
+    .apply { language = "en" }
+    .setInfo(title = "Invoice 1042")
+    .page {
+        tagged(PdfTag.H1) { text(font, 24.0, 72.0, 760.0, "Invoice 1042") }
+        tagged(PdfTag.P) { paragraph(shaped, 11.0, x = 72.0, y = 400.0, width = 450.0, height = 330.0, text = body) }
+        tagged(PdfTag.Figure, alt = "Bar chart of the monthly cost") { drawImage(chart, 72.0, 200.0, 400.0, 150.0) }
+        tagged(PdfTag.Table) {
+            tagged(PdfTag.TR) {
+                tagged(PdfTag.TH) { text(font, 11.0, 72.0, 180.0, "Item") }
+                tagged(PdfTag.TH) { text(font, 11.0, 272.0, 180.0, "Price") }
+            }
+            tagged(PdfTag.TR) {
+                tagged(PdfTag.TD) { text(font, 11.0, 72.0, 160.0, "Paper") }
+                tagged(PdfTag.TD) { text(font, 11.0, 272.0, 160.0, "12.00") }
+            }
+        }
+        artifact { text(font, 9.0, 300.0, 30.0, "1") }
+    }
+    .build()
+```
+
+- Elements read in the order of the calls, wherever they stand on the page. They nest, so a row holds its cells.
+- `tagged` returns the element. `continued(element) { }` draws more of it, on a later page too, for a paragraph or a table that a page break cuts.
+- A `link` inside `tagged(PdfTag.Link)` belongs to that element.
+- `PdfTagAttributes` says which cells a header cell is for, how many rows and columns a cell spans, and where a figure stands.
+- Tag everything, or mark it as an artifact: what is neither has no place in the reading order.
+
+PDF/UA-1 also asks for embedded fonts, a title, a language and its mark in the XMP metadata, which `xmpMetadata` writes. KitePDF does not check a document against PDF/UA; use veraPDF for that.
+
 ## Password protection
 
 `encrypt` protects the new document with AES-256. The user password and the owner password both open the file. The permissions ask readers not to print, copy or change the document, but a reader can ignore them (see [Permissions](reading.md#permissions)).

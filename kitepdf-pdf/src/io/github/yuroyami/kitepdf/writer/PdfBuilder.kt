@@ -31,7 +31,7 @@ import io.github.yuroyami.kitepdf.core.parser.PdfString
  */
 public class PdfBuilder {
 
-    private class PageSpec(val width: Double, val height: Double, val content: ByteArray, val resourceNames: Set<String>, val annotations: List<Pair<PdfNewAnnotation, PdfAnnotationInfo>>)
+    private class PageSpec(val width: Double, val height: Double, val content: ByteArray, val resourceNames: Set<String>, val source: ContentStreamBuilder, val annotations: List<Pair<PdfNewAnnotation, PdfAnnotationInfo>>)
 
     private val pages = ArrayList<PageSpec>()
     private val fontResourceNames = LinkedHashMap<StandardFont, String>()
@@ -50,6 +50,9 @@ public class PdfBuilder {
     )
 
     private var encryptSpec: EncryptSpec? = null
+
+    /** The language of the document as a BCP 47 tag, such as "en" or "de-CH" (`/Lang`, ISO 32000-1, 14.9.2). */
+    public var language: String? = null
 
     /**
      * Encrypt the document with the V5/AES-256 (R6, PDF 2.0) Standard Security
@@ -136,7 +139,7 @@ public class PdfBuilder {
      * [newPageContent]). Pages appear in call order.
      */
     public fun addPage(width: Double = 612.0, height: Double = 792.0, content: ContentStreamBuilder): PdfBuilder {
-        pages.add(PageSpec(width, height, content.toByteArray(), content.resourceNames.toSet(), content.annotations.toList()))
+        pages.add(PageSpec(width, height, content.toByteArray(), content.resourceNames.toSet(), content, content.annotations.toList()))
         return this
     }
 
@@ -188,12 +191,14 @@ public class PdfBuilder {
      */
     public fun build(compress: Boolean = true): ByteArray {
         val built = buildPages(compress)
-        if (parts.isEmpty() && pages.all { it.annotations.isEmpty() }) return built
+        val structure = StructureWriter(pages.map { it.source })
+        if (parts.isEmpty() && pages.all { it.annotations.isEmpty() } && structure.isEmpty) return built
         // The parts go in through the editor, which writes them as it writes them into any document.
         val spec = encryptSpec
         val doc = io.github.yuroyami.kitepdf.PdfDocument.open(built, password = spec?.userPassword ?: ByteArray(0))
         val editor = doc.edit(spec?.random)
-        for ((i, page) in pages.withIndex()) for ((annotation, info) in page.annotations) editor.addAnnotation(doc.pages[i], annotation, info)
+        val annotations = pages.mapIndexed { i, page -> page.annotations.map { (annotation, info) -> editor.addAnnotation(doc.pages[i], annotation, info) } }
+        structure.write(editor, doc.pages.map { it.reference!! }, annotations, showTitle = "Title" in infoEntries)
         for (part in parts) editor.part()
         return editor.saveRewritten()
     }
@@ -368,10 +373,10 @@ public class PdfBuilder {
         )
         objects.add(
             catalogNum to PdfDictionary(
-                linkedMapOf(
+                linkedMapOf<String, PdfObject>(
                     "Type" to PdfName("Catalog"),
                     "Pages" to PdfReference(pagesNum, 0),
-                ),
+                ).also { catalog -> language?.let { catalog["Lang"] = PdfString(PdfText.encodeTextString(it)) } },
             ),
         )
 
