@@ -36,4 +36,10 @@ class ReaderThemePageTest {
     fun text_on_a_light_gradient_stays_readable() = expectReadable(
         """<div style="width:200px;height:200px;background:linear-gradient(#fff,#e6e6e6)"><div style="width:60px;height:60px;background:#000"></div></div>""",
     )
+
+    @Test
+    fun a_multiply_highlight_keeps_the_text_readable() = expectReadable(
+        """<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200" style="display:block"><rect width="60" height="60"/>""" +
+            """<rect width="200" height="200" fill="#ff0" style="mix-blend-mode:multiply"/></svg>""",
+    )
 }
