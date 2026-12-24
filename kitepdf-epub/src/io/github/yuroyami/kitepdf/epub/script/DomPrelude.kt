@@ -1976,17 +1976,9 @@ def(Document.prototype, 'implementation', function () {
   var id = idOf(this);
   return cachedList(this, 'implementation', function () { var i = ObjectCreate(DOMImplementation.prototype); WeakMapSet(implementations, i, id); return i; });
 });
-def(Document.prototype, 'cookie', function () {
-  var c = this.__cookies, out = [];
-  if (c) { var keys = ObjectKeys(c); for (var i = 0; i < keys.length; i++) ArrayPush(out, keys[i] + '=' + c[keys[i]]); }
-  return ArrayJoin(out, '; ');
-}, function (v) {
-  if (!this.__cookies) hidden(this, '__cookies', ObjectCreate(null));
-  var pair = domString(v), end = StringIndexOf(pair, ';');
-  if (end >= 0) pair = StringSubstring(pair, 0, end);
-  var eq = StringIndexOf(pair, '=');
-  if (eq > 0) this.__cookies[StringTrim(StringSubstring(pair, 0, eq))] = StringTrim(StringSubstring(pair, eq + 1));
-});
+/* The book's cookies, which a document that a script made does not have (HTML, 3.1.4; #1250). */
+def(Document.prototype, 'cookie', function () { return idOf(this) === rootId ? K.cookie() : ''; },
+  function (v) { var line = domString(v); if (idOf(this) === rootId) K.setCookie(line); });
 /* The live collections of a document, of HTML, 3.1.3: the HTML elements [selector] matches that [keep] keeps. */
 function documentCollection(prop, selector, keep) {
   def(Document.prototype, prop, function () {

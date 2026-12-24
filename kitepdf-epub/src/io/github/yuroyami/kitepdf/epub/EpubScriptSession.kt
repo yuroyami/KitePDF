@@ -16,6 +16,7 @@ import io.github.yuroyami.kitepdf.epub.css.FormValues
 import io.github.yuroyami.kitepdf.epub.script.CanvasColor
 import io.github.yuroyami.kitepdf.epub.script.CanvasHost
 import io.github.yuroyami.kitepdf.epub.script.CanvasSource
+import io.github.yuroyami.kitepdf.epub.script.CookieJar
 import io.github.yuroyami.kitepdf.epub.script.CssMatrixParser
 import io.github.yuroyami.kitepdf.epub.script.DOM_PRELUDE
 import io.github.yuroyami.kitepdf.epub.script.ScriptDom
@@ -144,6 +145,9 @@ public class EpubScriptSession(
 
     /** The UTF-16 code units of the keys and values of each store, against [STORAGE_QUOTA] (#957). */
     private val storeSizes = HashMap<String, Long>()
+
+    /** The cookies that the book's scripts set, one jar for the book as for its storage (#1250). */
+    private val cookies = CookieJar { kotlin.time.Clock.System.now().toEpochMilliseconds() }
 
     private val failureList = ArrayList<KiteScriptException>()
 
@@ -916,6 +920,8 @@ public class EpubScriptSession(
             def("console") { args -> onConsole(string(args, 0), string(args, 1)); null }
             def("error") { args -> recordFailure(KiteScriptException("$label: ${string(args, 0)}")); null }
             def("storage") { args -> storage(string(args, 0), string(args, 1), args.getOrNull(2)?.toString(), args.getOrNull(3)?.toString()) }
+            def("cookie") { cookies.read() }
+            def("setCookie") { args -> cookies.set(string(args, 0)); null }
             def("navigate") { args ->
                 // An address under the book's own origin is a path in the book, from its root.
                 val href = string(args, 0).let { if (it.startsWith("$origin/")) it.substring(origin.length) else it }
