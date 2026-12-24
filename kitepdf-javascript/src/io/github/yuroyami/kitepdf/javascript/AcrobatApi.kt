@@ -85,6 +85,12 @@ internal object AcrobatApi {
     return out;
   }
 
+  /** A two-digit year below 50 is in this century and one from 50 up in the last, as in MuPDF and pdf.js (#1279). */
+  function fullYear(digits) {
+    var year = parseInt(digits, 10);
+    return digits.length > 2 ? year : year < 50 ? 2000 + year : 1900 + year;
+  }
+
   /** The scan half: reads a date written in one of the formats above. */
   function scanDate(format, text) {
     var order = [];
@@ -123,7 +129,7 @@ internal object AcrobatApi {
       var v = match[k + 1];
       switch (order[k]) {
         case 'y4': parts.y = parseInt(v, 10); break;
-        case 'y2': parts.y = 2000 + parseInt(v, 10); break;
+        case 'y2': parts.y = fullYear(v); break;
         case 'm': parts.m = parseInt(v, 10) - 1; break;
         case 'mname':
           for (var mi = 0; mi < MONTHS.length; mi++) {
