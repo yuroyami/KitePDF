@@ -17,6 +17,7 @@ import io.github.yuroyami.kitepdf.epub.css.CssTransform
 import io.github.yuroyami.kitepdf.epub.css.StyleBlock
 import io.github.yuroyami.kitepdf.epub.css.within
 import io.github.yuroyami.kitepdf.epub.css.Display
+import io.github.yuroyami.kitepdf.epub.css.FormStates
 import io.github.yuroyami.kitepdf.epub.css.FormValues
 import io.github.yuroyami.kitepdf.epub.css.MediaQueries
 import io.github.yuroyami.kitepdf.epub.css.WritingMode
@@ -1017,6 +1018,9 @@ public class EpubScriptSession(
                     CssMatrixParser.Result.Invalid -> null
                 }
             }
+            // The constraint validation of a control (#1255).
+            def("willValidate") { args -> element(args, 0)?.let { FormStates.willValidate(it, dom.selectorTree) } ?: false }
+            def("problems") { args -> element(args, 0)?.let { FormStates.problems(it, dom.selectorTree) }.orEmpty() }
             def("sanitize") { args -> element(args, 0)?.let { el -> FormValues.sanitize(string(args, 1), string(args, 2)) { dom.attr(el, it) } } ?: string(args, 2) }
             def("createFragment") { dom.idOf(dom.createFragment()) }
             // The script's sweep of the wrappers it holds, and the trees it let go (#885).

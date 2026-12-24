@@ -78,7 +78,7 @@ var StringCharAt = uncurry(String.prototype.charAt), StringCharCodeAt = uncurry(
   StringSubstring = uncurry(String.prototype.substring), StringToLowerCase = uncurry(String.prototype.toLowerCase),
   StringToUpperCase = uncurry(String.prototype.toUpperCase), StringTrim = uncurry(String.prototype.trim);
 var RegExpExec = RegExp.prototype.exec, RegExpReplace = uncurry(RegExp.prototype[Symbol.replace]),
-  RegExpTest = uncurry(RegExp.prototype.test);
+  RegExpTest = uncurry(RegExp.prototype.test), RegExpCtor = RegExp;
 var MapGet = uncurry(Map.prototype.get), MapHas = uncurry(Map.prototype.has), MapSet = uncurry(Map.prototype.set);
 var WeakMapGet = uncurry(WeakMap.prototype.get), WeakMapHas = uncurry(WeakMap.prototype.has), WeakMapSet = uncurry(WeakMap.prototype.set),
   WeakMapDelete = uncurry(WeakMap.prototype["delete"]);

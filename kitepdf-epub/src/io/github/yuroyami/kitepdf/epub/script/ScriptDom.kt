@@ -1112,7 +1112,7 @@ internal class ScriptDom(
      * HTML chapter compares ignoring case, as Blink does, and white space text as content, as browsers
      * have `:empty`.
      */
-    private val selectorTree = object : SelectorTree {
+    val selectorTree: SelectorTree = object : SelectorTree {
         override fun localName(el: KiteXmlNode.Element): String = nameOf(el).localName
         override fun namespace(el: KiteXmlNode.Element): String? = nameOf(el).namespace
         override fun namesIgnoreCase(el: KiteXmlNode.Element): Boolean = html

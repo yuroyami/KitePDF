@@ -1,6 +1,7 @@
 package io.github.yuroyami.kitepdf.epub.css
 
 import io.github.yuroyami.kitepdf.core.xml.KiteXmlNode
+import io.github.yuroyami.kitepdf.epub.script.WhatwgUrl
 
 /**
  * The pseudo-classes of a form control's state (HTML, 4.16.3). A control's checkedness, an option's
@@ -85,18 +86,24 @@ internal object FormStates {
     }
 
     /**
-     * The selectedness of an option (HTML, 4.10.7): its `selected` attribute, but that a select of
-     * one choice shown at a time has the last option so marked, or else its first enabled option.
+     * The selectedness of an option (HTML, 4.10.7): what a script or the reader chose, else its
+     * `selected` attribute, but that a select of one choice shown at a time has the last option so
+     * marked, or else its first enabled option.
      */
     private fun selected(option: KiteXmlNode.Element, tree: SelectorTree): Boolean {
-        tree.state(option, "selected")?.let { return it == "1" }
-        val select = optionSelect(option, tree) ?: return tree.attr(option, "selected") != null
-        if (tree.attr(select, "multiple") != null || (tree.attr(select, "size")?.trim()?.toIntOrNull() ?: 0) > 1) {
-            return tree.attr(option, "selected") != null
-        }
+        val select = optionSelect(option, tree) ?: return marked(option, tree)
+        return if (tree.attr(select, "multiple") != null) marked(option, tree) else chosen(select, tree) === option
+    }
+
+    private fun marked(option: KiteXmlNode.Element, tree: SelectorTree): Boolean =
+        tree.state(option, "selected")?.let { it == "1" } ?: (tree.attr(option, "selected") != null)
+
+    /** The chosen option of a [select] of one choice, or null. A script that set a value no option has cleared the choice, until the options change (#1270). */
+    private fun chosen(select: KiteXmlNode.Element, tree: SelectorTree): KiteXmlNode.Element? {
         val options = options(select, tree)
-        val chosen = options.lastOrNull { tree.attr(it, "selected") != null } ?: options.firstOrNull { !disabled(it, "option", tree) }
-        return chosen === option
+        options.lastOrNull { marked(it, tree) }?.let { return it }
+        if ((tree.attr(select, "size")?.trim()?.toIntOrNull() ?: 0) > 1 || tree.state(select, "none") == options.size.toString()) return null
+        return options.firstOrNull { !disabled(it, "option", tree) }
     }
 
     private fun optionSelect(option: KiteXmlNode.Element, tree: SelectorTree): KiteXmlNode.Element? {
@@ -160,9 +167,8 @@ internal object FormStates {
     }
 
     /**
-     * Whether a candidate for constraint validation satisfies its constraints (HTML, 4.10.20), as far
-     * as its attributes tell: a required control's value missing, or a number out of its range. A
-     * form or a fieldset is invalid when a control in it is. Null for an element that is neither.
+     * Whether a candidate for constraint validation satisfies its constraints (HTML, 4.10.21). A form or
+     * a fieldset is invalid when a control in it is. Null for an element that is neither.
      */
     private fun validity(el: KiteXmlNode.Element, local: String?, tree: SelectorTree): Boolean? = when (local) {
         "form", "fieldset" -> !anyInvalid(el, tree)
@@ -191,25 +197,77 @@ internal object FormStates {
         }
     }
 
-    private fun controlValid(el: KiteXmlNode.Element, local: String, tree: SelectorTree): Boolean {
-        if (required(el, local, tree)) {
-            val missing = when (local) {
-                "input" -> when (inputType(el, tree)) {
-                    "checkbox" -> !checkedness(el, tree)
-                    "radio" -> (radioGroup(el, tree) + el).none { checkedness(it, tree) }
-                    else -> value(el, local, tree).isEmpty()
-                }
-                "textarea" -> value(el, local, tree).isEmpty()
-                "select" -> {
-                    val options = options(el, tree)
-                    val chosen = options.filter { selected(it, tree) }
-                    chosen.isEmpty() || (chosen.size == 1 && chosen[0] === options.firstOrNull() && placeholderOption(el, chosen[0], tree))
-                }
-                else -> false
-            }
-            if (missing) return false
+    private fun controlValid(el: KiteXmlNode.Element, local: String, tree: SelectorTree): Boolean =
+        problems(el, tree).isEmpty() && !(local == "input" && offPattern(el, tree))
+
+    /** Whether the constraint validation of a form looks at [el] (HTML, 4.10.21.1; #1255). */
+    fun willValidate(el: KiteXmlNode.Element, tree: SelectorTree): Boolean = html(el, tree).let { it in CONTROLS && candidate(el, it!!, tree) }
+
+    /**
+     * What is wrong with the value of [el], as the names of `ValidityState` (HTML, 4.10.21.1; #1255). The
+     * `patternMismatch` is not among them, as the script side matches a pattern with its own `RegExp`.
+     */
+    fun problems(el: KiteXmlNode.Element, tree: SelectorTree): List<String> {
+        val local = html(el, tree)
+        val out = ArrayList<String>()
+        if (!tree.state(el, "custom").isNullOrEmpty()) out += "customError"
+        if (local !in CONTROLS || local == "button") return out
+        if (required(el, local, tree) && missing(el, local!!, tree)) out += "valueMissing"
+        if (local == "select") return out
+        val value = value(el, local, tree)
+        if (value.isEmpty()) return out
+        val type = if (local == "textarea") "textarea" else inputType(el, tree)
+        // Only what the reader typed is too long or too short.
+        if ((type == "textarea" || type in PATTERN_TYPES) && tree.state(el, "typed") == "1") {
+            fun limit(name: String) = tree.attr(el, name)?.trim()?.toIntOrNull()?.takeIf { it >= 0 }
+            limit("maxlength")?.let { if (value.length > it) out += "tooLong" }
+            limit("minlength")?.let { if (value.length < it) out += "tooShort" }
         }
-        return range(el, local, tree) != false
+        when (type) {
+            "email" -> if (addresses(el, value, tree).any { !EMAIL.matches(it) }) out += "typeMismatch"
+            "url" -> if (WhatwgUrl.parse(value) == null) out += "typeMismatch"
+        }
+        val number = FormValues.numeric(type, value) ?: return out
+        val min = tree.attr(el, "min")?.let { FormValues.numeric(type, it) }
+        val max = tree.attr(el, "max")?.let { FormValues.numeric(type, it) }
+        // The range of a time goes around midnight when its end is before its start (HTML, 4.10.5.1.10).
+        if (type == "time" && min != null && max != null && max < min) {
+            if (number > max && number < min) { out += "rangeUnderflow"; out += "rangeOverflow" }
+        } else {
+            if (min != null && number < min) out += "rangeUnderflow"
+            if (max != null && number > max) out += "rangeOverflow"
+        }
+        if (FormValues.offStep(type, number) { tree.attr(el, it) }) out += "stepMismatch"
+        return out
+    }
+
+    /** The addresses in the [value] of an email field, more than one of them with `multiple`. */
+    private fun addresses(el: KiteXmlNode.Element, value: String, tree: SelectorTree): List<String> =
+        if (tree.attr(el, "multiple") != null) value.split(',').map { it.trim() } else listOf(value)
+
+    /** Whether the value does not match the `pattern` attribute, all of it. A pattern that does not parse asks for nothing. */
+    private fun offPattern(el: KiteXmlNode.Element, tree: SelectorTree): Boolean {
+        val pattern = tree.attr(el, "pattern") ?: return false
+        val type = inputType(el, tree)
+        val value = value(el, "input", tree)
+        if (type !in PATTERN_TYPES || value.isEmpty()) return false
+        val regex = try { Regex("^(?:$pattern)$") } catch (_: Throwable) { return false }
+        return (if (type == "email") addresses(el, value, tree) else listOf(value)).any { !regex.matches(it) }
+    }
+
+    private fun missing(el: KiteXmlNode.Element, local: String, tree: SelectorTree): Boolean = when (local) {
+        "input" -> when (inputType(el, tree)) {
+            "checkbox" -> !checkedness(el, tree)
+            "radio" -> (radioGroup(el, tree) + el).none { checkedness(it, tree) }
+            else -> value(el, local, tree).isEmpty()
+        }
+        "textarea" -> value(el, local, tree).isEmpty()
+        "select" -> {
+            val options = options(el, tree)
+            val chosen = options.filter { selected(it, tree) }
+            chosen.isEmpty() || (chosen.size == 1 && chosen[0] === options.firstOrNull() && placeholderOption(el, chosen[0], tree))
+        }
+        else -> false
     }
 
     /** Whether [option] is the placeholder label option of [select]: an empty value in a select of one choice shown at a time. */
@@ -219,19 +277,16 @@ internal object FormStates {
             (tree.attr(option, "value") ?: option.children.filterIsInstance<KiteXmlNode.Text>().joinToString("") { it.text }).isEmpty()
 
     /**
-     * Whether a number input with a range is in it (HTML, 4.10.5.3.7), or null for an element with no
+     * Whether an input of a number or a date with a range is in it (HTML, 4.10.5.3.7), or null for an element with no
      * range to be in. A range input is always in its range, as its value is clamped to it.
      */
     private fun range(el: KiteXmlNode.Element, local: String?, tree: SelectorTree): Boolean? {
         if (local != "input") return null
         return when (inputType(el, tree)) {
             "range" -> if (candidate(el, local, tree)) true else null
-            "number" -> {
-                val min = tree.attr(el, "min")?.trim()?.toDoubleOrNull()
-                val max = tree.attr(el, "max")?.trim()?.toDoubleOrNull()
-                if ((min == null && max == null) || !candidate(el, local, tree)) return null
-                val number = value(el, local, tree).toDoubleOrNull() ?: return true
-                !(min != null && number < min) && !(max != null && number > max)
+            in NUMBER_TYPES -> {
+                if ((tree.attr(el, "min") == null && tree.attr(el, "max") == null) || !candidate(el, local, tree)) return null
+                problems(el, tree).none { it == "rangeUnderflow" || it == "rangeOverflow" }
             }
             else -> null
         }
@@ -292,6 +347,12 @@ internal object FormStates {
     )
     private val READONLY_TYPES = setOf(
         "text", "search", "tel", "url", "email", "password", "date", "month", "week", "time", "datetime-local", "number",
+    )
+    private val PATTERN_TYPES = setOf("text", "search", "tel", "url", "email", "password")
+    private val NUMBER_TYPES = setOf("number", "date", "month", "week", "time", "datetime-local")
+    /** A valid email address, as HTML, 4.10.5.1.5 writes it. */
+    private val EMAIL = Regex(
+        "^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*$",
     )
     private val PLACEHOLDER_TYPES = setOf("text", "search", "tel", "url", "email", "password", "number")
 }

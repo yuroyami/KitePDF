@@ -356,6 +356,7 @@ The scripts see a DOM over the chapter.
 - `document` has `getElementById`, `querySelector`, `querySelectorAll` and the other finders, `createElement`, `createComment` and fragments.
 - Nodes and elements have the tree walk, `appendChild` and its relatives, `textContent`, `innerText`, `outerText`, `innerHTML`, `outerHTML`, attributes, `id`, `className`, `classList`, `dataset`, `hidden`, `style`, `matches` and `closest`.
 - `createTreeWalker` and `createNodeIterator` walk the tree with a `NodeFilter`, and `splitText` and `normalize` split and join text nodes.
+- `checkValidity`, `reportValidity`, `validity` and `:invalid` follow `required`, `pattern`, `min`, `max`, `step`, `type` and the custom message of a control. A form with a control that is not valid sends no `submit` event, unless it has `novalidate`.
 - A `MutationObserver` hears of each change that a script makes, in a microtask.
 - `createRange` and `Range` select, copy, move and surround parts of the chapter, and `createContextualFragment` parses markup. The rectangles of a range are those of its words on the page. `getSelection` is always empty.
 - Each object has the interface and the class string that a browser gives it. So `String(document.body)` is `[object HTMLBodyElement]`, and `document.body instanceof HTMLBodyElement` is true.
