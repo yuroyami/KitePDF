@@ -12,6 +12,8 @@ val page = document.pages.single()
 page.renderTo(canvas, page.displayToDeviceBase())
 ```
 
+A picture moves its shapes as CSS Transforms says, in a style sheet or in a `style` attribute. That covers every function and unit, such as `translateX(60px)`, `rotate(.25turn)` and `scale(50%)`, with `transform-origin`, `transform-box` and the properties `translate`, `rotate` and `scale`. Clip paths, masks, gradients and patterns take them too.
+
 ## Make an image
 
 `SvgBuilder` takes a size and draws with functions. The origin is at the top left and y runs down.
@@ -165,6 +167,8 @@ The fonts of the third kind are inside the file as `@font-face`. Browsers read t
 - librsvg does not draw text on a path (`onPath`). Browsers do.
 - KitePDF draws at most 32 elements inside each other. The editor keeps deeper files whole, and other programs draw them.
 - The reader knows style rules for types, classes, ids and their combinations, such as `path.mark` or `g > path`, for attributes, and for places, such as `:not()` and `:nth-child()`. It skips a rule with anything else, such as `:has()` or `:hover`.
+- The `transform` attribute takes the functions and units of CSS too, and other programs do not: they leave out an attribute with `translateX(60px)` in it. Write such a transform in a style.
+- A `transform` attribute of the outermost `<svg>` counts from the corner of its viewBox, as in librsvg. A transform in a style turns that `<svg>` around its middle, as in browsers.
 - CSS transitions do not run, and an `offset-path` that changes in a keyframe stays as it is.
 - An SVG that takes an element from another SVG of the same page draws that element without its animations.
 - Scripts run when you ask for them: see [Scripts in an SVG](javascript.md#scripts-in-an-svg). The editor keeps them, and the animations.

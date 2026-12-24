@@ -4,7 +4,7 @@ import io.github.yuroyami.kitepdf.core.xml.KiteXmlNode
 
 /**
  * What the style sheets of an SVG say about motion: the `@keyframes`, and the `animation` and
- * `transform-origin` of each element, which [SvgStyles] does not keep because no still picture
+ * `offset` properties of each element, which [SvgStyles] does not keep because no still picture
  * needs them.
  */
 internal class CssMotionSheet(texts: List<String>, private val width: Double, private val height: Double) {
@@ -71,7 +71,6 @@ internal class CssMotionSheet(texts: List<String>, private val width: Double, pr
             if (w >= (weights[d.name] ?: -1)) { weights[d.name] = w; values[d.name] = d.value }
         }
         fun own(text: String, weight: Long) { if (mentions(text)) for (d in motion(declarations(withoutComments(text)))) offer(d, weight) }
-        el.attrs["transform-origin"]?.let { values["transform-origin"] = it; weights["transform-origin"] = 0 }
         if (host != null) own(host, 1)
         for (rule in rules) {
             val specificity = rule.selector.specificityFor(el)
