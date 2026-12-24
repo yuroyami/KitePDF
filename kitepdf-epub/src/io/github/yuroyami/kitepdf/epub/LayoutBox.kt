@@ -162,12 +162,17 @@ internal class TableBox(
     val rows: List<TableRowBox>,
     /** Column index -> pinned width in points, from `<col>`/`<colgroup>` widths. */
     val colWidths: Map<Int, Double> = emptyMap(),
-) : LayoutBox()
+) : LayoutBox() {
+    /** The ids that lead to the table's top edge (see [BlockBox.anchors]). */
+    val anchors = ArrayList<String>()
+}
 
 /** One table row; its [cells] are block containers laid out at their column widths. */
 internal class TableRowBox(
     override val style: ComputedStyle,
     val cells: List<BlockBox>,
+    /** The ids of the row, and of the row group it starts (#1227). */
+    val anchors: ArrayList<String> = ArrayList(0),
 ) : LayoutBox()
 
 /** One inline run positioned on a line: glyphs + paint + document-space left [x]. */

@@ -190,12 +190,15 @@ internal class BoxBuilder(
         // pending inline runs flush first (keeping document order), the block
         // lands as a sibling, and the inline flow resumes after it. Ids that
         // were waiting on an inline are claimed by this block so a fragment
-        // link lands on the block, not on the top of this container. (A
-        // hoisted table cannot carry anchors; its ids keep waiting.)
+        // link lands on the block, not on the top of this container.
         fun hoist(boxes: List<LayoutBox>) {
             flush()
             if (pendingAnchors.isNotEmpty()) {
                 (boxes.firstOrNull() as? BlockBox)?.let {
+                    it.anchors += pendingAnchors
+                    pendingAnchors.clear()
+                }
+                (boxes.firstOrNull() as? TableBox)?.let {
                     it.anchors += pendingAnchors
                     pendingAnchors.clear()
                 }
@@ -599,25 +602,29 @@ internal class BoxBuilder(
         val footer = ArrayList<TableRowBox>()
         var rows = body
         val captions = ArrayList<BlockBox>()
+        val tableIds = ArrayList<String>()
+        el.attrs["id"]?.takeIf { it.isNotBlank() }?.let(tableIds::add)
         val childAncestors = listOf(el) + ancestors
         // A row group passes its own style down, so its rows inherit from it (CSS 2.1, 6.2, #463).
         fun addRowsFrom(container: KiteXmlNode.Element, containerAncestors: List<KiteXmlNode.Element>, containerStyle: ComputedStyle) {
             val anc = listOf(container) + containerAncestors
             // A run of children that are not rows goes in one anonymous row (CSS 2.1, 17.2.1, #453).
             val stray = ArrayList<KiteXmlNode>()
+            /** The rows of the row group [c], whose id starts at the first of them (#1227). */
+            fun group(c: KiteXmlNode.Element, cs: ComputedStyle, into: ArrayList<TableRowBox>) {
+                val outer = rows
+                rows = into
+                val from = into.size
+                addRowsFrom(c, anc, cs)
+                rows = outer
+                c.attrs["id"]?.takeIf { it.isNotBlank() }?.let { id -> (into.getOrNull(from)?.anchors ?: tableIds).add(id) }
+            }
             fun flushStray() {
                 if (stray.any { !it.isTableWhiteSpace() }) {
                     val rowStyle = resolver.anonymous(containerStyle, Display.TABLE_ROW)
                     rows.add(TableRowBox(rowStyle, rowCells(stray, anc, rowStyle, parentSem)))
                 }
                 stray.clear()
-            }
-            /** The rows of the row group [c]. */
-            fun group(c: KiteXmlNode.Element, cs: ComputedStyle, into: ArrayList<TableRowBox>) {
-                val outer = rows
-                rows = into
-                addRowsFrom(c, anc, cs)
-                rows = outer
             }
             for (c in container.children) {
                 if (c !is KiteXmlNode.Element) { stray.add(c); continue }
@@ -654,6 +661,7 @@ internal class BoxBuilder(
             TableBox(style, rows, scanColWidths(el, style, childAncestors))
         }
         table.source = el
+        table.anchors += tableIds
         val (below, above) = captions.partition { it.style.captionBottom }
         return above + table + below
     }
@@ -732,8 +740,8 @@ internal class BoxBuilder(
 
         return rows.map { row ->
             TableRowBox(
-                row.style,
-                row.cells.map { cell ->
+                row.style, anchors = row.anchors,
+                cells = row.cells.map { cell ->
                     val s = cell.style
                     val cols = (cell.gridCol until cell.gridCol + cell.colspan).toList()
                     val rowsSpanned = (cell.gridRow until cell.gridRow + cell.rowspan).toList()
@@ -800,7 +808,9 @@ internal class BoxBuilder(
         ancestors: List<KiteXmlNode.Element>,
         parentSem: BoxSemantics? = null,
     ): TableRowBox {
-        return TableRowBox(style, rowCells(el.children, listOf(el) + ancestors, style, parentSem))
+        val row = TableRowBox(style, rowCells(el.children, listOf(el) + ancestors, style, parentSem))
+        el.attrs["id"]?.takeIf { it.isNotBlank() }?.let(row.anchors::add)
+        return row
     }
 
     /**

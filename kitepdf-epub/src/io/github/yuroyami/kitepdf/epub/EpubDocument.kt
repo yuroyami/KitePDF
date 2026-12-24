@@ -1974,7 +1974,13 @@ public class EpubDocument internal constructor(
                 for (id in box.anchors) sink(id, box.y)
                 for (c in box.children) collectAnchors(c, sink)
             }
-            is TableBox -> for (r in box.rows) for (cell in r.cells) collectAnchors(cell, sink)
+            is TableBox -> {
+                for (id in box.anchors) sink(id, box.y)
+                for (r in box.rows) {
+                    for (id in r.anchors) sink(id, r.y)
+                    for (cell in r.cells) collectAnchors(cell, sink)
+                }
+            }
             is ImageBox -> for (id in box.anchors) sink(id, box.y)
             // An inline-block that holds blocks keeps its ids in its own boxes (#840).
             is TextBlockBox -> for (line in box.lines) for (b in line.boxes) collectAnchors(b, sink)
