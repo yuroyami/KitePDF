@@ -582,9 +582,10 @@ internal class BoxBuilder(
     }
 
     /**
-     * Build a `display:table` element, flattening row groups. Returns the
-     * caption blocks (extracted, laid ABOVE the table) followed by the
-     * [TableBox]; `<col>`/`<colgroup>` widths pin their columns; under
+     * Build a `display:table` element, flattening row groups. Its first header
+     * group comes first and its first footer group last, wherever they stand
+     * in the file (CSS 2.1, 17.2; #1228). Returns the [TableBox] with the
+     * caption blocks above it, or below it for `caption-side: bottom`; `<col>`/`<colgroup>` widths pin their columns; under
      * `border-collapse: collapse` each shared cell edge is painted once.
      */
     private fun buildTable(
@@ -593,7 +594,10 @@ internal class BoxBuilder(
         ancestors: List<KiteXmlNode.Element>,
         parentSem: BoxSemantics? = null,
     ): List<LayoutBox> {
-        val rows = ArrayList<TableRowBox>()
+        val header = ArrayList<TableRowBox>()
+        val body = ArrayList<TableRowBox>()
+        val footer = ArrayList<TableRowBox>()
+        var rows = body
         val captions = ArrayList<BlockBox>()
         val childAncestors = listOf(el) + ancestors
         // A row group passes its own style down, so its rows inherit from it (CSS 2.1, 6.2, #463).
@@ -608,6 +612,13 @@ internal class BoxBuilder(
                 }
                 stray.clear()
             }
+            /** The rows of the row group [c]. */
+            fun group(c: KiteXmlNode.Element, cs: ComputedStyle, into: ArrayList<TableRowBox>) {
+                val outer = rows
+                rows = into
+                addRowsFrom(c, anc, cs)
+                rows = outer
+            }
             for (c in container.children) {
                 if (c !is KiteXmlNode.Element) { stray.add(c); continue }
                 if (c.tag == "caption") {
@@ -618,13 +629,16 @@ internal class BoxBuilder(
                 when (cs.display) {
                     Display.NONE -> {}
                     Display.TABLE_ROW -> { flushStray(); rows.add(buildRow(c, cs, anc, parentSem)) }
-                    Display.TABLE_ROW_GROUP -> { flushStray(); addRowsFrom(c, anc, cs) }
+                    Display.TABLE_ROW_GROUP -> { flushStray(); group(c, cs, rows) }
+                    Display.TABLE_HEADER_GROUP -> { flushStray(); group(c, cs, if (container === el && header.isEmpty()) header else rows) }
+                    Display.TABLE_FOOTER_GROUP -> { flushStray(); group(c, cs, if (container === el && footer.isEmpty()) footer else rows) }
                     else -> stray.add(c)
                 }
             }
             flushStray()
         }
         addRowsFrom(el, ancestors, style)
+        rows = ArrayList(header + body + footer)
         placeCells(rows)
         val table = if (style.borderCollapse) {
             // The table's own border joins the collapse, and a collapsed table has no padding (CSS 2.1, 17.6.2).
@@ -640,7 +654,8 @@ internal class BoxBuilder(
             TableBox(style, rows, scanColWidths(el, style, childAncestors))
         }
         table.source = el
-        return captions + table
+        val (below, above) = captions.partition { it.style.captionBottom }
+        return above + table + below
     }
 
     /** `<col span width>` / `<colgroup width>` -> column index -> width (pt). */

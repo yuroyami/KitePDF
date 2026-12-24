@@ -2,7 +2,7 @@ package io.github.yuroyami.kitepdf.epub.css
 
 import io.github.yuroyami.kitepdf.core.render.RgbColor
 
-internal enum class Display { BLOCK, INLINE, INLINE_BLOCK, LIST_ITEM, NONE, TABLE, TABLE_ROW, TABLE_CELL, TABLE_ROW_GROUP, FLEX, GRID }
+internal enum class Display { BLOCK, INLINE, INLINE_BLOCK, LIST_ITEM, NONE, TABLE, TABLE_ROW, TABLE_CELL, TABLE_ROW_GROUP, TABLE_HEADER_GROUP, TABLE_FOOTER_GROUP, FLEX, GRID }
 /** START and END follow the text direction. LEFT and RIGHT never flip (#169). */
 internal enum class TextAlign { START, END, LEFT, RIGHT, CENTER, JUSTIFY }
 internal enum class WhiteSpaceMode { NORMAL, PRE, NOWRAP, PRE_WRAP, PRE_LINE }
@@ -333,6 +333,8 @@ internal data class ComputedStyle(
     val marginBottomAuto: Boolean = false,
     /** True for a floated or absolute box whose own `display` was inline, so it stands in the text of its line (CSS 2.1, 9.7; #1192). */
     val fromLine: Boolean = false,
+    /** `caption-side: bottom`: a caption stands below its table (CSS 2.1, 17.4.1; #1228). */
+    val captionBottom: Boolean = false,
 ) {
     /** True for a float or an absolute box, which leaves the flow of its container (CSS 2.1, 9.3). */
     val outOfFlow: Boolean get() = cssFloat != CssFloat.NONE || position == CssPosition.ABSOLUTE || position == CssPosition.FIXED

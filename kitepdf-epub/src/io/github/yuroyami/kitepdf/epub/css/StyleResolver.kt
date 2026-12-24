@@ -310,6 +310,8 @@ internal class StyleResolver(
             return if (t.endsWith("%")) "$n%" else "${n}px"
         }
         val align = attr("align")?.lowercase()
+        // 15.3.8: valign on a table's parts, whose cells inherit it (#1228).
+        if (el.tag in VALIGN_TAGS) attr("valign")?.let { offer("vertical-align", it, w) }
         // 15.3.7: the type of a list and of an item. A letter's case picks the case of the numbers (#1218).
         if (el.tag in LIST_TAGS) attr("type")?.let { type ->
             val style = when (type) {
@@ -374,8 +376,6 @@ internal class StyleResolver(
                 table?.attrs?.get("cellpadding")?.toDoubleOrNull()?.let { p ->
                     for (side in listOf("top", "right", "bottom", "left")) offer("padding-$side", "${p}px", w)
                 }
-                (el.attrs["valign"] ?: ancestors.firstOrNull { it.tag == "tr" }?.attrs?.get("valign"))
-                    ?.let { offer("vertical-align", it, w) }
             }
         }
     }
@@ -972,6 +972,10 @@ internal class StyleResolver(
             "background-repeat" -> backgrounds(b).repeats(v)?.let { b.bgRepeats = it }
             "text-align" -> parseAlign(v)?.let { b.textAlign = it }
             READER_ALIGN_PROPERTY -> parseAlign(v)?.let { b.readerAlign = it }
+            "caption-side" -> when (v.trim().lowercase()) {
+                "top", "block-start" -> b.captionBottom = false
+                "bottom", "block-end" -> b.captionBottom = true
+            }
             "overflow-wrap", "word-wrap" -> when (v.trim().lowercase()) {
                 "normal" -> b.overflowWrap = false
                 "break-word", "anywhere" -> b.overflowWrap = true
@@ -1225,6 +1229,7 @@ internal class StyleResolver(
             "visibility" -> dst.visible = src.visible
             "list-style-type", "list-style" -> dst.listType = src.listType
             "vertical-align" -> dst.verticalAlign = src.verticalAlign
+            "caption-side" -> dst.captionBottom = src.captionBottom
             "margin-top" -> { dst.marginTop = src.marginTop; dst.marginTopAuto = src.marginTopAuto }
             "margin-right" -> { dst.marginRight = src.marginRight; dst.marginRightAuto = src.marginRightAuto }
             "margin-bottom" -> { dst.marginBottom = src.marginBottom; dst.marginBottomAuto = src.marginBottomAuto }
@@ -1456,7 +1461,9 @@ internal class StyleResolver(
         "table", "inline-table" -> Display.TABLE
         "table-row" -> Display.TABLE_ROW
         "table-cell" -> Display.TABLE_CELL
-        "table-row-group", "table-header-group", "table-footer-group" -> Display.TABLE_ROW_GROUP
+        "table-row-group" -> Display.TABLE_ROW_GROUP
+        "table-header-group" -> Display.TABLE_HEADER_GROUP
+        "table-footer-group" -> Display.TABLE_FOOTER_GROUP
         "table-column", "table-column-group" -> Display.NONE // structural, no rendered content
         else -> null
     }
@@ -1746,6 +1753,7 @@ internal class StyleResolver(
         var columnSpanAll = false // not inherited
         var quotes = parent.quotes // inherited
         var textAlignLast = parent.textAlignLast // inherited
+        var captionBottom = parent.captionBottom // inherited
         /** The reader's alignment of body text, which only this element's own text takes, or null (#1212). */
         var readerAlign: TextAlign? = null
         var overflowWrap = parent.overflowWrap // inherited
@@ -1772,7 +1780,7 @@ internal class StyleResolver(
             marginLeftAuto = s.marginLeftAuto; marginRightAuto = s.marginRightAuto
             marginTopAuto = s.marginTopAuto; marginBottomAuto = s.marginBottomAuto
             paddingTop = s.paddingTopPt; paddingRight = s.paddingRightPt; paddingBottom = s.paddingBottomPt; paddingLeft = s.paddingLeftPt
-            verticalAlign = s.verticalAlign
+            verticalAlign = s.verticalAlign; captionBottom = s.captionBottom
             borderTopW = s.borderTop.width; borderTopStyle = s.borderTop.style; borderTopColor = s.borderTop.let { CssColor(it.color, it.alpha) }
             borderRightW = s.borderRight.width; borderRightStyle = s.borderRight.style; borderRightColor = s.borderRight.let { CssColor(it.color, it.alpha) }
             borderBottomW = s.borderBottom.width; borderBottomStyle = s.borderBottom.style; borderBottomColor = s.borderBottom.let { CssColor(it.color, it.alpha) }
@@ -1892,6 +1900,7 @@ internal class StyleResolver(
                 marginTopAuto = marginTopAuto,
                 marginBottomAuto = marginBottomAuto,
                 fromLine = fromLine,
+                captionBottom = captionBottom,
             ).withContentSizes()
         }
     }
@@ -1913,6 +1922,7 @@ internal class StyleResolver(
         val AUTO_SKIPPED = setOf("bdi", "script", "style", "textarea")
         val VALID_DIRS = setOf("ltr", "rtl", "auto")
         val LIST_TAGS = setOf("ol", "ul", "li", "dir", "menu")
+        val VALIGN_TAGS = setOf("thead", "tbody", "tfoot", "tr", "td", "th")
 
         /** The elements whose `bgcolor` is their background colour (HTML, 15.3.8 and 15.3.1). */
         val BGCOLOR_TAGS = setOf("body", "table", "thead", "tbody", "tfoot", "tr", "td", "th")
@@ -1960,7 +1970,7 @@ internal class StyleResolver(
             "word-break", "line-break", "text-transform", "letter-spacing", "word-spacing", "hyphens", "direction",
             "tab-size", "writing-mode", "text-orientation", "text-combine-upright", "text-combine-horizontal", "text-combine",
             "text-underline-position", "text-emphasis", "text-emphasis-style", "text-emphasis-color", "text-emphasis-position",
-            "quotes", "visibility", "list-style-type", "list-style", "border-collapse", "border-spacing",
+            "quotes", "visibility", "caption-side", "list-style-type", "list-style", "border-collapse", "border-spacing",
         )
 
         /** The multi-column properties, read with or without the `-webkit-` prefix (#34). */
