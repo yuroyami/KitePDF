@@ -11,6 +11,17 @@ import kotlin.time.TimeSource
 class FloatRoomTest {
 
     @Test
+    fun a_box_out_of_the_flow_is_no_narrower_than_its_min_width() {
+        for (style in listOf("position:absolute;right:0", "position:absolute;left:0", "float:left", "float:right")) {
+            for (reflow in listOf(true, false)) {
+                val box = layoutOf("""<div style="position:relative"><div id="f" style="$style;min-width:80pt">word</div>text</div>""", reflow = reflow).byId("f")
+                assertEquals(80.0, box.borderBoxWidth, 0.05, style)
+            }
+        }
+        assertEquals(20.0, layoutOf("""<div id="f" style="position:absolute;left:0;max-width:20pt">word word word</div>""").byId("f").borderBoxWidth, 0.05)
+    }
+
+    @Test
     fun an_absolute_box_after_a_space_stands_after_the_space() {
         val root = layoutOf("""<p style="margin:0">text <span id="a" style="position:absolute">x</span>more</p>""")
         assertEquals(root.textLines().first { "more" in it.text }.runs.maxOf { it.x }, root.byId("a").x, 0.05)

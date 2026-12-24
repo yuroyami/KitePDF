@@ -586,7 +586,8 @@ internal class BoxLayout(
         val y = cb.top + (top ?: 0.0) + s.marginTopPt
         when (box) {
             is BlockBox -> {
-                val content = s.widthPt ?: if (left != null && right != null) room.coerceAtLeast(0.0) else shrinkToFit(box, room) ?: 0.0
+                val auto = if (left != null && right != null) room.coerceAtLeast(0.0) else shrinkToFit(box, room) ?: 0.0
+                val content = withinLimits(s.widthPt ?: auto, s)
                 layoutBlock(box, x - mL, content + mL + mR + sides, y, placed = s, forcedHeight = stretched)
             }
             is ImageBox -> layoutImage(box, x - mL, cb.width, y, s)
@@ -611,6 +612,10 @@ internal class BoxLayout(
         }
         if (newX != box.x || newY != box.y) shiftSubtree(box, newX - box.x, newY - box.y)
     }
+
+    /** The content width [width] between the `min-width` and the `max-width` of [s], of which the first wins (CSS 2.1, 10.4). */
+    private fun withinLimits(width: Double, s: ComputedStyle): Double =
+        width.coerceAtMost(s.maxWidthPt ?: width).let { maxOf(it, s.minWidthPt ?: it) }
 
     /**
      * The used left margin of a box of style [s] that leaves [free] points of its room beside its
@@ -715,7 +720,7 @@ internal class BoxLayout(
             is ImageBox -> layoutImage(child, contentLeft, contentW, topY)
             is BlockBox -> {
                 val room = contentW - mL - mR - sides
-                var width = s.widthPt ?: shrinkToFit(child, room) ?: 0.0
+                var width = withinLimits(s.widthPt ?: shrinkToFit(child, room) ?: 0.0, s)
                 // A reflowable page draws nothing past its content box (#1039).
                 if (fitToWidth) width = width.coerceAtMost(room)
                 layoutBlock(child, contentLeft, width.coerceAtLeast(0.0) + mL + mR + sides, topY, placed = s)
