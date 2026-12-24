@@ -53,6 +53,9 @@ public class SvgGeometry(
         require(root.tag.equals("svg", ignoreCase = true)) { "the root must be an <svg> element, not <${root.tag}>" }
     }
 
+    /** The other SVGs of the document around this one, whose elements this one can show. Set before the first question. */
+    internal var siblings: SvgSiblings? = null
+
     private var made: SvgImage? = null
     private val nodes = HashMap<KiteXmlNode.Element, Node>()
 
@@ -61,7 +64,7 @@ public class SvgGeometry(
 
     /** An `<svg>` that no layout can size, as one with a width of zero, is measured as an empty one. */
     private val image: SvgImage
-        get() = made ?: (SvgImage.build(root, hostStyle, live = true)
+        get() = made ?: (SvgImage.build(root, hostStyle, live = true, siblings = siblings)
             ?: checkNotNull(SvgImage.build(KiteXmlNode.Element("svg", emptyMap()), null, live = true))).also { made = it }
 
     /** The width of the image, in CSS pixels, as [SvgImage.width] gives it. */
@@ -518,6 +521,9 @@ public class SvgGeometry(
         return path?.let { PathLength(it) }?.also { node.length = it }
     }
 
+    /** The outline of a path or a basic shape in its own user space, or null for another element. */
+    internal fun outlineOf(element: KiteXmlNode.Element): KitePath? = shape(nodeOf(element))?.takeIf { it.segments.isNotEmpty() }
+
     /** The length of the outline of [element], a basic shape as the path that SVG 2, 10 gives it, or 0 for another element. */
     public fun length(element: KiteXmlNode.Element): Double = lengthOf(element)?.total ?: 0.0
 
@@ -781,7 +787,7 @@ public class SvgGeometry(
         }
 
         /** The inverse of [m], or null when it squeezes the plane flat. */
-        private fun inverse(m: KiteMatrix): KiteMatrix? {
+        internal fun inverse(m: KiteMatrix): KiteMatrix? {
             val det = m.a * m.d - m.b * m.c
             if (!det.isFinite() || abs(det) < 1e-300) return null
             return KiteMatrix(m.d / det, -m.b / det, -m.c / det, m.a / det, (m.c * m.f - m.d * m.e) / det, (m.b * m.e - m.a * m.f) / det)

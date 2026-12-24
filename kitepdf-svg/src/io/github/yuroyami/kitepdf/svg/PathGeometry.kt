@@ -224,6 +224,21 @@ internal class PathLength(path: KitePath) {
         total = sum
     }
 
+    /** The point [distance] along the path as x and y, and after them the angle in radians in which the path runs there. */
+    fun along(distance: Double): DoubleArray {
+        val point = at(distance) ?: return doubleArrayOf(0.0, 0.0, 0.0)
+        val d = if (distance.isNaN()) 0.0 else distance.coerceIn(0.0, total)
+        val part = parts.lastOrNull { it.start <= d } ?: return doubleArrayOf(point.first, point.second, 0.0)
+        // Two near points instead of the slope: a curve whose control point lies on its end has none there.
+        val step = part.length * 1e-5
+        val from = max(part.start, d - step)
+        val to = min(part.start + part.length, d + step)
+        val a = at(from) ?: point
+        // The far end of a part is the near end of the next one, which may be elsewhere after a move.
+        val b = at(min(to, part.start + part.length * (1 - 1e-9))) ?: point
+        return doubleArrayOf(point.first, point.second, kotlin.math.atan2(b.second - a.second, b.first - a.first))
+    }
+
     /** The point [distance] along the path, held between its ends, or null for a path with no point. */
     fun at(distance: Double): Pair<Double, Double>? {
         val last = parts.lastOrNull() ?: return pieces.firstOrNull()?.let { it.xs[0] to it.ys[0] } ?: first?.let { it.x to it.y }

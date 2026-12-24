@@ -65,7 +65,8 @@ import kotlin.math.sqrt
  * primitives of Filter Effects 1, in linearRGB or sRGB, and the filter functions such as
  * `blur()` and `drop-shadow()`. A canvas without raster steps draws the element unfiltered.
  *
- * Not drawn: animation.
+ * It draws the picture without its animations. [SvgDocument] plays them through
+ * [KitePage.motion][io.github.yuroyami.kitepdf.core.KitePage.motion].
  */
 public class SvgImage private constructor(
     internal val root: KiteXmlNode.Element,
@@ -89,7 +90,7 @@ public class SvgImage private constructor(
     /** True over a tree that a script changes, whose [SvgGeometry] says what to read again (#1377). */
     private val live: Boolean = false,
     /** The SVGs of the document that includes this one, whose ids it can name. */
-    private val siblings: SvgSiblings? = null,
+    internal val siblings: SvgSiblings? = null,
 ) {
 
     /** The `<svg>` element that this image draws, which a host finds the image of an element by. */
@@ -106,6 +107,29 @@ public class SvgImage private constructor(
         get() = if (live) liveIds ?: idsOf(root).also { liveIds = it } else fixedIds
     private val fixedIds: Map<String, KiteXmlNode.Element> by lazy { idsOf(root) }
     private var liveIds: Map<String, KiteXmlNode.Element>? = null
+
+    /**
+     * How the image moves with time, or null when it stands still, which one pass over the tree
+     * finds out when this is first read (#1378).
+     */
+    @KiteRawApi
+    public val motion: SvgMotion? by lazy { SvgMotion.of(this) }
+
+    /** The text of the `@keyframes` rules of the document around the SVG. */
+    internal val keyframes: List<String> get() = siblings?.keyframes.orEmpty()
+
+    /** What the document around the SVG declares for [el]. */
+    internal fun hosted(el: KiteXmlNode.Element): String? = hostStyle?.invoke(el)
+    internal val isHosted: Boolean get() = hostStyle != null
+
+    /** This image over the tree [copy], which changes, with the size of this one, its neighbours in the document, and the viewBox that [copy] has now. */
+    internal fun over(copy: KiteXmlNode.Element, hostStyle: ((KiteXmlNode.Element) -> String?)?): SvgImage {
+        val box = copy.attrs["viewbox"]?.let(::numbers)?.takeIf { it.size >= 4 && it.all(Double::isFinite) }?.copyOf(4)
+        return SvgImage(copy, width, height, hasIntrinsicSize, box ?: viewBox, hostStyle, images, live = true, siblings)
+    }
+
+    /** The element of this SVG with [id]. [find] looks in the others of the document too. */
+    internal fun byId(id: String): KiteXmlNode.Element? = ownIds[id]
 
     /** Reads the ids of a live tree again, after a script changed one. */
     internal fun forgetIds() {
@@ -185,9 +209,13 @@ public class SvgImage private constructor(
     public fun readingOrder(ctm: KiteMatrix, itself: Boolean = true): List<KiteReadingItem> =
         SvgReadingOrder(::find, if (itself) null else root).items(links(ctm).reading)
 
-    /** The `href` of each `<a>` this image draws, as written, with the box of what the link holds where [render] with [ctm] draws it (#1377). */
+    /**
+     * The `href` of each `<a>` this image draws, as written, with the box of what the link holds where
+     * [render] with [ctm] draws it (#1377). A link to an animation begins it and leads nowhere, so it is not here.
+     */
     @KiteRawApi
-    public fun linkAreas(ctm: KiteMatrix): List<Pair<String, KiteRectangle>> = links(ctm).links
+    public fun linkAreas(ctm: KiteMatrix): List<Pair<String, KiteRectangle>> =
+        links(ctm).links.filter { (href, _) -> !href.startsWith("#") || byId(href.substring(1))?.tag !in SMIL_TAGS }
 
     internal class Fit(val matrix: KiteMatrix, val slice: Boolean)
 
@@ -2467,7 +2495,7 @@ public class SvgImage private constructor(
          * is 4/3 of one (SVG 2, 8.9; CSS Values 3, 6.2), and em is [fontSize] (#178).
          * Null for a percentage, which needs the viewport, and for junk.
          */
-        private fun lengthOrNull(raw: String, fontSize: Double): Double? {
+        internal fun lengthOrNull(raw: String, fontSize: Double): Double? {
             val s = raw.trim()
             s.toDoubleOrNull()?.let { return it }
             val unit = s.takeLastWhile { it.isLetter() || it == '%' }
