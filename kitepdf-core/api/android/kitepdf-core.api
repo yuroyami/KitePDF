@@ -2064,8 +2064,11 @@ public final class io/github/yuroyami/kitepdf/core/render/KiteMaskTransfer$Compa
 }
 
 public final class io/github/yuroyami/kitepdf/core/render/KitePathBoundsKt {
+	public static final fun layerBox (Lio/github/yuroyami/kitepdf/core/KiteRectangle;Lio/github/yuroyami/kitepdf/core/KiteRectangle;)Lio/github/yuroyami/kitepdf/core/KiteRectangle;
 	public static final fun rectangleBounds (Lio/github/yuroyami/kitecanvas/vector/KitePath;Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;)Lio/github/yuroyami/kitepdf/core/KiteRectangle;
 	public static synthetic fun rectangleBounds$default (Lio/github/yuroyami/kitecanvas/vector/KitePath;Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;ILjava/lang/Object;)Lio/github/yuroyami/kitepdf/core/KiteRectangle;
+	public static final fun strokedBounds (Lio/github/yuroyami/kitecanvas/vector/KitePath;Lio/github/yuroyami/kitecanvas/vector/StrokeStyle;Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;)Lio/github/yuroyami/kitepdf/core/KiteRectangle;
+	public static synthetic fun strokedBounds$default (Lio/github/yuroyami/kitecanvas/vector/KitePath;Lio/github/yuroyami/kitecanvas/vector/StrokeStyle;Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;ILjava/lang/Object;)Lio/github/yuroyami/kitepdf/core/KiteRectangle;
 }
 
 public abstract class io/github/yuroyami/kitepdf/core/render/KitePattern {

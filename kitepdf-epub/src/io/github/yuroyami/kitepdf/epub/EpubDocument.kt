@@ -61,6 +61,8 @@ import io.github.yuroyami.kitepdf.core.render.NoopCanvas
 import io.github.yuroyami.kitecanvas.vector.KitePath
 import io.github.yuroyami.kitepdf.core.KiteRectangle
 import io.github.yuroyami.kitepdf.core.render.RgbColor
+import io.github.yuroyami.kitepdf.core.render.layerBox
+import io.github.yuroyami.kitepdf.core.render.rectangleBounds
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
@@ -3022,7 +3024,7 @@ public class EpubPage internal constructor(
 
     /**
      * Opens [scope]'s effect: a clip to the padding box of its box with the corners inside its
-     * border, or a group over the page with the box's opacity.
+     * border, or a group over what the box and its content paint, with the box's opacity.
      */
     private fun openEffect(page: PageRender, canvas: KiteCanvas, ctm: KiteMatrix, scope: EffectScope) {
         if (scope.clip) {
@@ -3032,12 +3034,45 @@ public class EpubPage internal constructor(
             val path = KitePath.Builder().apply { roundedRect(area.left, area.bottom, area.right, area.top, radii) }.build()
             canvas.pushClip(path, ctm, evenOdd = false)
         } else {
-            // The group spans the page, since content can reach outside its box.
+            val whole = KiteRectangle(0.0, 0.0, displayWidth, displayHeight)
+            // The page where the transforms around the group put it.
+            val box = KitePath.Builder().apply { rectangle(0.0, 0.0, displayWidth, displayHeight) }.build().rectangleBounds(ctm)
+            val ink = if (box == null) null else groupInk(page, scope)
             canvas.beginTransparencyGroup(
-                KiteRectangle(0.0, 0.0, displayWidth, displayHeight), ctm,
+                if (ink == null || box == null) whole else box.layerBox(ink.rectangleBounds(ctm)), if (ink == null) ctm else KiteMatrix.IDENTITY,
                 isolated = true, knockout = false, alpha = scope.box.style.opacity, blendMode = KiteBlendMode.Normal,
             )
         }
+    }
+
+    /**
+     * The boxes, their shadows and the pictures that [scope] paints, as rectangles of the page's y-up
+     * space, or null when more than those paint there: text, whose glyphs reach past their line, an
+     * SVG or a frame, or a box with a transform (#1368).
+     */
+    private fun groupInk(page: PageRender, scope: EffectScope): KitePath? {
+        val ranks = scope.first..scope.last
+        if (page.lines.any { it.paintRank in ranks }) return null
+        if (page.effectBoxes.any { it !== scope.box && it.style.transform != null && it.decoRank in ranks }) return null
+        val ink = KitePath.Builder()
+        for (box in page.decoBoxes) {
+            if (box.decoRank !in ranks || !box.style.visible) continue
+            val rect = placeOf(page, box).rect
+            ink.rectangle(rect.left, rect.bottom, rect.width, rect.height)
+            for (shadow in box.style.shadows) {
+                val grow = maxOf(0.0, shadow.spread + shadow.blur / 2)
+                ink.rectangle(rect.left - grow + shadow.x, rect.bottom - grow - shadow.y, rect.width + 2 * grow, rect.height + 2 * grow)
+            }
+        }
+        for (box in page.images) {
+            if (box.contentRank !in ranks || !box.style.visible) continue
+            if (box.svg != null || box.image == null || box.embed != null) return null
+            val inset = imageInset(box.style)
+            val (content, _) = placeOf(page, box).inside(PageSides.of(modeOf(page), inset.blockStart, inset.blockEnd, inset.inlineStart, inset.inlineEnd))
+            // A canvas may move the edges of a picture to whole pixels.
+            ink.rectangle(content.left - 1.0, content.top - box.drawHeight - 1.0, box.drawWidth + 2.0, box.drawHeight + 2.0)
+        }
+        return ink.build()
     }
 
     private fun closeEffect(canvas: KiteCanvas, scope: EffectScope) {

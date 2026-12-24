@@ -85,4 +85,53 @@ class SvgElementBoxTest {
     private fun assertBox(l: Double, t: Double, r: Double, b: Double, actual: KiteRectangle, what: String) = assertTrue(
         listOf(l - actual.left, t - actual.bottom, actual.right - r, actual.top - b).all { it in -1e-6..1.0 }, "$what: $actual",
     )
+
+    /** #1368: a group costs the area that it paints. */
+    @Test
+    fun a_translucent_group_gives_the_canvas_the_box_of_what_it_paints() {
+        val rect = "<rect x='30' y='20' width='20' height='15' fill='red'/>"
+        assertBox(30.0, 20.0, 50.0, 35.0, groups("<g opacity='.5'>$rect</g>").single(), "a small group")
+        assertBox(130.0, 20.0, 150.0, 35.0, groups("<g opacity='.5' transform='translate(100 0)'>$rect</g>").single(), "a moved group")
+        val thick = "<circle cx='100' cy='100' r='20' fill='red' stroke='blue' stroke-width='10' stroke-linejoin='round'/>"
+        assertBox(75.0, 75.0, 125.0, 125.0, groups("<g style='mix-blend-mode:multiply'>$thick</g>").single(), "a thick stroke")
+        assertBox(75.0, 75.0, 125.0, 125.0, groups(thick.replace("/>", " opacity='.5'/>")).single(), "one shape")
+        val nested = groups("<g opacity='.5'><rect x='500' y='500' width='10' height='10'/><g opacity='.5'>$rect</g></g>")
+        assertBox(30.0, 20.0, 510.0, 510.0, nested[0], "the outer group")
+        assertBox(30.0, 20.0, 50.0, 35.0, nested[1], "the inner group")
+        // A sharp corner reaches past half the stroke width, up to the miter limit.
+        val corner = groups("<g opacity='.5'><path d='M100 100 L200 110 L100 120' fill='none' stroke='red' stroke-width='10' stroke-miterlimit='20'/></g>").single()
+        assertTrue(corner.right >= 250.0, "the mitre is in the box: $corner")
+        // It never leaves the picture, and text, markers and filters keep the whole picture.
+        assertBox(0.0, 0.0, 1200.0, 1200.0, groups("<g opacity='.5'><rect x='-50' y='-50' width='5000' height='5000'/></g>").single(), "cut")
+        for (wide in listOf("<text y='50'>a</text>", "<g filter='blur(2px)'>$rect</g>")) {
+            assertEquals(KiteRectangle(0.0, 0.0, 1200.0, 1200.0), groups("<g opacity='.5'>$wide</g>").first(), wide)
+        }
+        // A group that paints nothing.
+        val none = groups("<g opacity='.5'><g/></g>").single()
+        assertTrue(abs(none.right - none.left) < 1.5, "an empty group: $none")
+        // A pattern fill that is translucent paints its own shape.
+        val tiles = groups("<pattern id='p' width='4' height='4' patternUnits='userSpaceOnUse'><rect width='2' height='2'/></pattern><rect x='30' y='20' width='20' height='15' fill='url(#p)' fill-opacity='.5'/>")
+        assertBox(30.0, 20.0, 50.0, 35.0, tiles.single(), "a pattern")
+    }
+
+    /** The same groups inside a layer of the whole picture draw the same pixels. */
+    @Test
+    fun a_tight_group_draws_the_pixels_of_a_large_one() {
+        val shapes = listOf(
+            "<rect x='30.3' y='20.7' width='20' height='15' fill='red' stroke='blue' stroke-width='3'/>",
+            "<path d='M20 20 L60 24 L20 30' fill='none' stroke='red' stroke-width='6'/>",
+            "<path d='M20 20 H60' stroke='red' stroke-width='9' stroke-linecap='square'/>",
+            "<path d='M20.5 20 H60' stroke='red' stroke-width='.1'/>",
+            "<g transform='rotate(30 50 50)'><ellipse cx='50' cy='50' rx='40' ry='9' fill='red'/></g>",
+            "<image href='$RED_PNG' x='33.3' y='20' width='30' height='20'/>",
+            "<svg x='20' y='20' width='30' height='30' viewBox='0 0 3 3'><rect width='9' height='9'/></svg>",
+        )
+        // An empty text keeps the group's box at the whole picture, and draws nothing.
+        for (shape in shapes) for (attrs in listOf("opacity='.5'", "style='mix-blend-mode:multiply'")) {
+            val under = "<rect width='100' height='100' fill='#fc8'/>"
+            val tight = drawSvg("$under<g $attrs>$shape</g>")
+            val large = drawSvg("$under<g $attrs>$shape<text>a</text></g>")
+            for (y in 0 until 100) for (x in 0 until 100) assertEquals(large[x, y], tight[x, y], "$shape $attrs at ($x, $y)")
+        }
+    }
 }

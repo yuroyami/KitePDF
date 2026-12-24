@@ -19,7 +19,10 @@ import io.github.yuroyami.kitepdf.core.render.KiteRaster
 import io.github.yuroyami.kitepdf.core.render.KiteRasterScope
 import io.github.yuroyami.kitepdf.core.render.RgbColor
 import io.github.yuroyami.kitepdf.core.render.SoftMask
+import io.github.yuroyami.kitepdf.core.render.layerBox
 import io.github.yuroyami.kitepdf.core.render.pdfStrokeStyle
+import io.github.yuroyami.kitepdf.core.render.strokedBounds
+import io.github.yuroyami.kitepdf.core.render.rectangleBounds
 import io.github.yuroyami.kitepdf.core.render.sampleStops
 import io.github.yuroyami.kitepdf.core.render.spreadOver
 import io.github.yuroyami.kitepdf.core.text.TextEncoding
@@ -316,7 +319,7 @@ public class SvgImage private constructor(
         if (clip != null) canvas.pushClip(clip.path, KiteMatrix.IDENTITY, evenOdd = clip.evenOdd)
         if (group) {
             canvas.beginTransparencyGroup(
-                KiteRectangle(0.0, 0.0, width, height), parent.viewport,
+                groupBox(parent.viewport, canvas, stop) { steps -> inkOf(el, ctm, paint, load, depth, steps) }, KiteMatrix.IDENTITY,
                 isolated = true, knockout = false, alpha = groupAlpha, blendMode = blend,
             )
         }
@@ -663,6 +666,9 @@ public class SvgImage private constructor(
     internal class RenderBudget(private val outer: KiteCancellation?) : KiteCancellation {
         private var elements = 0
         private var spent = false
+
+        /** The steps left for measuring what groups paint. A group in a group is measured again, so they are counted (#1368). */
+        val boxSteps = intArrayOf(MAX_BOX_STEPS)
 
         fun take(): Boolean {
             if (++elements <= MAX_RENDER_ELEMENTS) return true
@@ -1212,6 +1218,81 @@ public class SvgImage private constructor(
         }
     }
 
+    /** The device box for a layer whose content paints [ink] on the picture that [viewport] places (#1368). */
+    private fun groupBox(viewport: KiteMatrix, canvas: KiteCanvas, stop: KiteCancellation?, ink: (IntArray) -> KiteRectangle?): KiteRectangle {
+        val b = mapBounds(doubleArrayOf(0.0, 0.0, width, height), viewport)
+        val picture = KiteRectangle(b[0], b[1], b[2], b[3])
+        // A link pass makes no layer.
+        return if (canvas is SvgLinkCanvas || stop !is RenderBudget) picture else picture.layerBox(ink(stop.boxSteps))
+    }
+
+    /**
+     * The device box of all that [el] paints under [ctm], its strokes among it: null when it paints
+     * nothing, and [ANYWHERE] when that is not known, since text reaches past its em boxes, and a
+     * filter and a marker past their element. A clip and a mask only take away, so they do not count.
+     * [steps] bounds the work.
+     */
+    private fun inkOf(el: KiteXmlNode.Element, ctm: KiteMatrix, paint: Paint, load: Resources, depth: Int, steps: IntArray): KiteRectangle? {
+        if (depth > MAX_DEPTH) return null
+        if (--steps[0] < 0) return ANYWHERE
+        if (styleOrAttr(el, "filter")?.trim()?.lowercase().let { it != null && it != "none" }) return ANYWHERE
+        fun child(c: KiteXmlNode.Element, inherited: Paint, t: KiteMatrix): KiteRectangle? {
+            if (isDisplayNone(c)) return null
+            val p = resolvePaint(c, inherited, c.tag.lowercase() in CONTAINERS)
+            return inkOf(c, compose(t, transformOf(c)), p, load, depth + 1, steps)
+        }
+        fun together(children: List<KiteXmlNode>, inherited: Paint, t: KiteMatrix): KiteRectangle? {
+            var acc: KiteRectangle? = null
+            for (c in children) {
+                val own = (c as? KiteXmlNode.Element)?.let { child(it, inherited, t) } ?: continue
+                acc = acc?.union(own) ?: own
+                if (acc == ANYWHERE) break
+            }
+            return acc
+        }
+        fun within(v: Viewport?): KiteRectangle? {
+            val box = v?.let { together(it.el.children, it.paint, compose(ctm, it.content)) } ?: return null
+            if (!clipsOverflow(v.el)) return box
+            val port = mapBounds(doubleArrayOf(v.x, v.y, v.x + v.w, v.y + v.h), ctm)
+            return KiteRectangle(maxOf(box.left, port[0]), maxOf(box.bottom, port[1]), minOf(box.right, port[2]), minOf(box.top, port[3]))
+                .takeIf { it.left <= it.right && it.bottom <= it.top }
+        }
+        return when (val tag = el.tag.lowercase()) {
+            "svg" -> if (depth == 0) together(el.children, paint, ctm) else within(nestedViewport(el, paint))
+            "g", "a" -> together(el.children, paint, ctm)
+            "switch" -> together(listOfNotNull(firstPassingChild(el)), paint, ctm)
+            "use" -> {
+                val target = el.attrs["href"]?.trim()?.removePrefix("#")?.let { find(it, el) } ?: return null
+                if (refersBack(el, target, paint)) null
+                else if (target.tag.lowercase() == "symbol") within(symbolViewport(el, target, paint))
+                else child(target, targetPaint(el, target, paint), compose(ctm, KiteMatrix.translation(num(el, "x", paint), num(el, "y", paint))))
+            }
+            "text" -> ANYWHERE
+            "image" -> {
+                if (!paint.visible) return null
+                val (w, h) = imageSize(el, paint) { el.attrs["href"]?.let { pictureOf(it.trim(), load) } } ?: return null
+                val x = num(el, "x", paint)
+                val y = num(el, "y", paint)
+                val b = mapBounds(doubleArrayOf(x, y, x + w, y + h), ctm)
+                // A canvas may move the edges of a picture to whole pixels.
+                KiteRectangle(b[0] - 1.0, b[1] - 1.0, b[2] + 1.0, b[3] + 1.0)
+            }
+            else -> {
+                if ((tag in MARKABLE || tag == "line") && MARKERS.any { markerFor(el, it) != null }) return ANYWHERE
+                if (!paint.visible) return null
+                val path = (if (tag == "line") lineOf(el, paint) else shapeOf(el, paint)) ?: return null
+                steps[0] -= path.segments.size
+                val stroked = paint.strokeW > 0.0 && (paint.stroke != null || paint.strokeRef != null)
+                when {
+                    stroked && paint.fixedStroke -> ANYWHERE
+                    stroked -> path.strokedBounds(pdfStrokeStyle(paint.strokeW, paint.lineCap, paint.lineJoin, paint.miterLimit), ctm)
+                    tag != "line" && (paint.fill != null || paint.fillRef != null) -> path.rectangleBounds(ctm)
+                    else -> null
+                }
+            }
+        }
+    }
+
     private fun union(a: DoubleArray?, b: DoubleArray): DoubleArray =
         if (a == null) b else doubleArrayOf(minOf(a[0], b[0]), minOf(a[1], b[1]), maxOf(a[2], b[2]), maxOf(a[3], b[3]))
 
@@ -1463,7 +1544,7 @@ public class SvgImage private constructor(
         try {
             if (alpha < 1.0) {
                 canvas.beginTransparencyGroup(
-                    KiteRectangle(0.0, 0.0, width, height), paint.viewport,
+                    groupBox(paint.viewport, canvas, stop) { region.rectangleBounds(ctm) }, KiteMatrix.IDENTITY,
                     isolated = true, knockout = false, alpha = alpha, blendMode = KiteBlendMode.Normal,
                 )
             }
@@ -2394,6 +2475,14 @@ public class SvgImage private constructor(
 
         /** Elements whose opacity composites their children as one group. */
         private val CONTAINERS = setOf("svg", "g", "a", "switch", "use")
+
+        /** The box of what may paint anywhere. */
+        private val ANYWHERE = KiteRectangle(Double.NEGATIVE_INFINITY, Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY)
+
+        /** The most elements and path segments one render measures for the boxes of its groups. */
+        private const val MAX_BOX_STEPS = 200_000
+
+        private val MARKERS = listOf("marker-start", "marker-mid", "marker-end")
 
         /** Shapes that carry markers, besides a line (SVG 2, 13.7). */
         private val MARKABLE = setOf("path", "polyline", "polygon")

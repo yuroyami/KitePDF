@@ -12,8 +12,10 @@ import io.github.yuroyami.kitepdf.core.render.KiteCanvas
 import io.github.yuroyami.kitepdf.core.render.NoopCanvas
 import io.github.yuroyami.kitepdf.core.render.RgbColor
 import io.github.yuroyami.kitepdf.core.render.SoftMask
+import io.github.yuroyami.kitepdf.core.render.layerBox
 import io.github.yuroyami.kitepdf.core.render.pdfStrokeStyle
 import io.github.yuroyami.kitepdf.core.render.rectangleBounds
+import io.github.yuroyami.kitepdf.core.render.strokedBounds
 import io.github.yuroyami.kitepdf.core.xml.KiteXmlNode
 
 internal data class XpsResource(val node: KiteXmlNode.Element, val base: String)
@@ -129,7 +131,12 @@ internal class XpsRenderer(
                 clipBoxes += if (clipBoxes.isEmpty()) box else if (box == null || outer == null) null else cut(box, outer)
             }
             try {
-                if (opacity < 1.0) canvas.beginTransparencyGroup(pageBox, pageCtm, isolated = true, alpha = opacity)
+                if (opacity < 1.0) {
+                    val page = rectangle(pageBox).rectangleBounds(pageCtm)
+                    // A text pass and a link pass make no layer.
+                    if (page == null || textLines != null || pass != null) canvas.beginTransparencyGroup(pageBox, pageCtm, isolated = true, alpha = opacity)
+                    else canvas.beginTransparencyGroup(page.layerBox(inkOf(el, base, scope, ctm, depth)), KiteMatrix.IDENTITY, isolated = true, alpha = opacity)
+                }
                 try {
                     val paint = {
                         when (el.tag) {
@@ -172,6 +179,51 @@ internal class XpsRenderer(
         }
     }
 
+    /** The elements left to measure for the boxes of groups. A group in a group is measured again, so they are counted. */
+    private var inkSteps = 20_000
+
+    /**
+     * The device box of what [el] paints under [ctm], its own transform included, for the layer of its
+     * opacity (#1368): null when it paints nothing, and [ANYWHERE] when that is not known, as for text
+     * or for content with resources of its own. A clip and an opacity mask only take away.
+     */
+    private fun inkOf(el: KiteXmlNode.Element, base: String, scope: XpsResources, ctm: KiteMatrix, depth: Int): KiteRectangle? {
+        if (depth > 64) return null
+        if (--inkSteps < 0) return ANYWHERE
+        fun together(children: List<KiteXmlNode.Element>): KiteRectangle? {
+            var acc: KiteRectangle? = null
+            for (child in children) {
+                if ('.' in child.tag) continue
+                val own = if (child.elements().any { it.tag == "${child.tag}.resources" }) ANYWHERE
+                else inkOf(child, base, scope, ctm.concat(transform(child, scope, "rendertransform")), depth + 1)
+                if (own != null) acc = acc?.union(own) ?: own
+                if (acc == ANYWHERE) break
+            }
+            return acc
+        }
+        return when (el.tag) {
+            "fixedpage", "canvas" -> together(el.elements())
+            "alternatecontent" -> together(el.elements().firstOrNull { it.tag == "fallback" }?.elements().orEmpty())
+            "path" -> {
+                val geo = geometry(el, "data", scope) ?: return null
+                val m = ctm.concat(geo.transform)
+                val fill = if (property(el, "fill", base, scope) == null) null else geo.fill.rectangleBounds(m)
+                if (property(el, "stroke", base, scope) == null) return fill
+                val square = STROKE_CAPS.any { el.attrs[it] == "Square" }
+                val style = pdfStrokeStyle(
+                    el.number("strokethickness", 1.0).coerceAtLeast(0.0), if (square) 2 else 1, joinCode(el), el.number("strokemiterlimit", 10.0),
+                )
+                // The pen has its width in the space of the path, outside the transform of its geometry.
+                val stroke = transformPath(geo.stroke, geo.transform).strokedBounds(style, ctm)
+                if (fill != null && stroke != null) fill.union(stroke) else fill ?: stroke
+            }
+            "glyphs" -> ANYWHERE
+            else -> null
+        }
+    }
+
+    private fun joinCode(el: KiteXmlNode.Element): Int = when (el.attrs["strokelinejoin"]) { "Round" -> 1; "Bevel" -> 2; else -> 0 }
+
     private fun drawPath(
         el: KiteXmlNode.Element, base: String, scope: XpsResources,
         canvas: KiteCanvas, ctm: KiteMatrix, depth: Int,
@@ -204,7 +256,7 @@ internal class XpsRenderer(
         val end = el.attrs["strokeendlinecap"]
         val oneCap = dashes != null || (start == end && start != "Triangle")
         val lineCap = if (dashes != null) capCode(el.attrs["strokedashcap"]) else if (oneCap) capCode(start) else 0
-        val lineJoin = when (el.attrs["strokelinejoin"]) { "Round" -> 1; "Bevel" -> 2; else -> 0 }
+        val lineJoin = joinCode(el)
         if (stroke == null) {
             // ECMA-388, 11.1: Path.Stroke is a brush of any kind, which paints the area of the stroke.
             // A gradient, image or visual brush fills the stroke's outline, its caps, joins and dashes
@@ -403,6 +455,11 @@ internal class XpsRenderer(
 internal fun resourceKey(raw: String): String? = raw.trim().takeIf {
     it.startsWith("{StaticResource ") && it.endsWith('}')
 }?.removePrefix("{StaticResource ")?.dropLast(1)?.trim()
+
+/** The box of what may paint anywhere. */
+private val ANYWHERE = KiteRectangle(Double.NEGATIVE_INFINITY, Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY)
+
+private val STROKE_CAPS = listOf("strokestartlinecap", "strokeendlinecap", "strokedashcap")
 
 internal fun property(el: KiteXmlNode.Element, name: String, base: String, scope: XpsResources): XpsResource? {
     el.attrs[name]?.let { raw ->
