@@ -36,7 +36,7 @@ public class KiteShaper private constructor(private val face: EmbeddedFace) {
     /**
      * [text] as one line of glyphs. [rightToLeft] sets the paragraph direction; null takes it
      * from the first strong character (UAX #9, rules P2 and P3). [language], a BCP 47 tag, picks
-     * the font's mark lookups for it (#915). A line break or tab is drawn as a space.
+     * the font's lookups for it, such as the letter forms and marks of that language (#915, #1127). A line break or tab is drawn as a space.
      */
     public fun shape(text: String, rightToLeft: Boolean? = null, language: String? = null): ShapedLine {
         val cps = codePoints(text)
@@ -94,7 +94,7 @@ public class KiteShaper private constructor(private val face: EmbeddedFace) {
         val script = TextShaper.script(word, gsub)
         val forms = if (ArabicJoining.hasArabic(word)) ArabicJoining.forms(word) else null
         val rtl = level % 2 == 1
-        val glyphs = TextShaper.shape(face, gsub, script, word, gids, forms, optionalLigatures = true, rtl = BooleanArray(word.size) { rtl })
+        val glyphs = TextShaper.shape(face, gsub, script, word, gids, forms, optionalLigatures = true, rtl = BooleanArray(word.size) { rtl }, language = language)
         val placement = face.positioning.position(
             glyphs.map { g ->
                 val invisible = g.shaperData and TextShaper.INVISIBLE != 0

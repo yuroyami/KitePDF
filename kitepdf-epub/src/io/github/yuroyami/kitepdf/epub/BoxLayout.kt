@@ -4,6 +4,7 @@ import io.github.yuroyami.kitepdf.core.xml.KiteXmlNode
 
 import io.github.yuroyami.kitepdf.core.font.GsubGlyph
 import io.github.yuroyami.kitepdf.core.font.OpenTypeGsub
+import io.github.yuroyami.kitepdf.core.font.OpenTypeLanguage
 import io.github.yuroyami.kitepdf.core.font.OpenTypePositioning
 import io.github.yuroyami.kitepdf.svg.SvgImage
 
@@ -112,6 +113,16 @@ internal class BoxLayout(
     private fun penAdvance1000(face: EmbeddedFace, gid: Int, cp: Int, orientation: TextOrientation = TextOrientation.MIXED): Int =
         if (upright(cp, orientation)) face.advanceHeight1000(gid) ?: 1000
         else face.advance1000(gid)
+
+    /** The glyphs of [localGid] by face, language and glyph. */
+    private val localGids = HashMap<Pair<EmbeddedFace, String>, HashMap<Int, Int>>()
+
+    /** The form that [face] has for the wide character [cp], glyph [gid], in [language], a BCP 47 tag, or [gid] (#1127). */
+    private fun localGid(face: EmbeddedFace, gid: Int, cp: Int, language: String): Int = localGids.getOrPut(face to language) { HashMap() }.getOrPut(gid) {
+        val gsub = face.gsub
+        val tag = OpenTypeLanguage.tagOf(language)
+        if (gsub == null || tag == null) gid else gsub.localForm(gid, TextShaper.script(intArrayOf(cp), gsub), tag) ?: gid
+    }
 
     /** Whether [cp] stands upright in this layout's text: vertical text, as [orientation] says (#508). */
     private fun upright(cp: Int, orientation: TextOrientation): Boolean = vertical && when (orientation) {
@@ -3209,7 +3220,7 @@ internal class BoxLayout(
             if (word.isNotEmpty()) {
                 // Letters stood upright one per em neither join nor kern (#508).
                 val stacked = word.any { uprightOnlyByStyle(it.cp, it.orientation) }
-                val ligated = !stacked && shapeWord(word) // GSUB: joining forms, ligatures, contextual substitutions
+                val ligated = !stacked && shapeWord(word, wordLang) // GSUB: joining forms, ligatures, contextual substitutions
                 positionWord(word, wordLang) // GPOS or kern: pairs, marks, single, cursive and contextual positioning
                 // Skip hyphenation when a ligature collapsed cells (soft-hyphen indices
                 // + the reconstructed word text would no longer line up), and for ruby
@@ -3396,7 +3407,8 @@ internal class BoxLayout(
                     else -> fonts.fallbackFor(c, run.bold, run.italic)
                 }
                 val cell = if (f != null) {
-                    val gid = if (smcpGid >= 0) smcpGid else f.gidFor(c)
+                    var gid = if (smcpGid >= 0) smcpGid else f.gidFor(c)
+                    if (run.language != null && run.rubyGroup < 0 && FontMetrics.isWide(c)) gid = localGid(f, gid, c, run.language)
                     Cell(c, penAdvance1000(f, gid, c, run.textOrientation) * cellFs / 1000.0, cellFs, spec, run.ink, shift, run.underline, f, gid,
                         rubyGroup = run.rubyGroup, rubyText = run.rubyText, rubyShown = run.rubyShown, href = run.href, speech = run.speech, ids = run.ids,
                         element = run.element,
@@ -3588,11 +3600,12 @@ internal class BoxLayout(
     /**
      * Runs a word through the GSUB table of its face (#211): the features HarfBuzz applies by
      * default for the script of the word, in its stages, with the joining forms of Arabic
-     * across the whole word. Cells of one paint, link and ruby group shape together. Returns
+     * across the whole word, and the forms that the font has for [language] (#1127). Cells of one
+     * paint, link and ruby group shape together. Returns
      * true when the cells no longer stand one for each character, which turns hyphenation
      * off for the word.
      */
-    private fun shapeWord(cells: MutableList<Cell>): Boolean {
+    private fun shapeWord(cells: MutableList<Cell>, language: String?): Boolean {
         val face = cells.firstOrNull()?.face ?: return false
         if (cells.any { it.face !== face }) return false
         // A font without GSUB still has its syllables reordered, as HarfBuzz reorders them.
@@ -3614,7 +3627,7 @@ internal class BoxLayout(
                 val runForms = forms?.copyOfRange(start, end)
                 val glyphs = TextShaper.shape(
                     face, gsub, script, cps.copyOfRange(start, end), IntArray(run.size) { run[it].gid }, runForms, optionalLigatures,
-                    BooleanArray(run.size) { run[it].level % 2 == 1 },
+                    BooleanArray(run.size) { run[it].level % 2 == 1 }, language,
                 )
                 if (rebuild(run, glyphs, face, out)) changed = true
             }

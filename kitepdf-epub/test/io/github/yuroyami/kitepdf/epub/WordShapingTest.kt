@@ -7,6 +7,7 @@ import io.github.yuroyami.kitepdf.core.registerBundledHyphenation
 import io.github.yuroyami.kitepdf.core.render.RecordingCanvas
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 /** What the layout makes of the characters of a word: its break points, its clusters, its language and its marks. */
 class WordShapingTest {
@@ -43,6 +44,24 @@ class WordShapingTest {
         }
         val left = runs(doc).minOf { it.textToDevice.e }
         return out.map { (gid, x) -> gid to kotlin.math.round((x - left) * 100.0).toInt() }
+    }
+
+    // ---- The language of the text (OpenType, `locl`; #1127) ----
+
+    @Test
+    fun the_language_picks_the_letter_form() {
+        val font = ShapingFonts.marks
+        fun gid(language: String?) = KiteShaper.load(font).shape("\u0431", language = language).glyphs.single().gid
+        val serbian = gid("sr")
+        assertTrue(serbian != gid("ru"))
+        assertEquals(gid("ru"), gid(null))
+        assertEquals(serbian, gid("sr-Cyrl-RS"))
+        val doc = open("<p lang='sr'>\u0431</p><p lang='ru'>\u0431</p><p>\u0431</p>", font)
+        assertEquals(listOf(serbian, gid("ru"), gid("ru")), glyphs(doc).map { it.gid })
+        assertEquals(560.0, glyphs(doc)[0].advanceWidth)
+        // Turkish keeps its dotted i out of the ligature.
+        assertEquals(1, glyphs(open("<p lang='en'>fi</p>", ShapingFonts.ligatures)).size)
+        assertEquals(2, glyphs(open("<p lang='tr'>fi</p>", ShapingFonts.ligatures)).size)
     }
 
     // ---- Marks with an advance (#1128) ----

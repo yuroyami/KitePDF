@@ -119,6 +119,20 @@ public class OpenTypeGsub private constructor(
         return false
     }
 
+    /**
+     * The form of [gid] that the feature `locl` gives a text of [script] and [language], both
+     * OpenType tags, or null when the font has none for that language. It is for a glyph that is
+     * shaped on its own, such as an ideograph (#1127).
+     */
+    public fun localForm(gid: Int, script: String, language: String): Int? {
+        val system = (scripts[script] ?: scripts["DFLT"] ?: scripts["dflt"] ?: scripts["latn"])?.languages?.get(language) ?: return null
+        for (fi in system.features) {
+            val f = features.getOrNull(fi)?.takeIf { it.tag == "locl" } ?: continue
+            for (li in f.lookups) for (st in lookups.getOrNull(li)?.subtables.orEmpty()) if (st is SingleSubst) st.substitute(gid)?.let { return it }
+        }
+        return null
+    }
+
     private fun wouldApply(st: Subtable, gids: IntArray, zeroContext: Boolean): Boolean {
         val first = gids[0]
         val rest = gids.copyOfRange(1, gids.size)

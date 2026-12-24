@@ -950,6 +950,7 @@ public final class io/github/yuroyami/kitepdf/core/font/OpenTypeGsub {
 	public final fun getHasArabicJoining ()Z
 	public final fun hasScript (Ljava/lang/String;)Z
 	public final fun ligatures (Ljava/lang/String;I)Ljava/util/List;
+	public final fun localForm (ILjava/lang/String;Ljava/lang/String;)Ljava/lang/Integer;
 	public final fun single (Ljava/lang/String;I)Ljava/lang/Integer;
 	public final fun substitute (Ljava/util/List;Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/util/Set;Ljava/util/Set;Ljava/util/Set;Ljava/util/Set;)V
 	public static synthetic fun substitute$default (Lio/github/yuroyami/kitepdf/core/font/OpenTypeGsub;Ljava/util/List;Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/util/Set;Ljava/util/Set;Ljava/util/Set;Ljava/util/Set;ILjava/lang/Object;)V

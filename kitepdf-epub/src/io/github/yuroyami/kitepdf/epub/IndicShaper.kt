@@ -234,7 +234,7 @@ internal object IndicShaper {
      * [prepare], in place. [gidFor] gives the glyph of a character, for the virama and the
      * dotted circle.
      */
-    fun shape(gsub: OpenTypeGsub, script: String, glyphs: MutableList<GsubGlyph>, codePoints: IntArray, gidFor: (Int) -> Int, optionalLigatures: Boolean) {
+    fun shape(gsub: OpenTypeGsub, script: String, glyphs: MutableList<GsubGlyph>, codePoints: IntArray, gidFor: (Int) -> Int, optionalLigatures: Boolean, language: String? = null) {
         val config = config(script) ?: return
         // A font without the new tag of the script shapes by the old specification.
         val oldSpec = !(script.endsWith('2') && gsub.hasScript(script))
@@ -242,20 +242,20 @@ internal object IndicShaper {
         for ((i, g) in glyphs.withIndex()) {
             g.shaperData = properties(codePoints[i]) or (if (isWordCharacter(codePoints[i])) WORD_CHARACTER else 0)
         }
-        gsub.substitute(glyphs, script, null, listOf(listOf("rvrn"), listOf("ltra", "ltrm")))
+        gsub.substitute(glyphs, script, language, listOf(listOf("rvrn"), listOf("ltra", "ltrm")))
         Syllables.find(glyphs, ::category, SYLLABLES, NON_INDIC_CLUSTER)
-        gsub.substitute(glyphs, script, null, listOf(listOf("locl", "ccmp")), perSyllable = PER_SYLLABLE)
+        gsub.substitute(glyphs, script, language, listOf(listOf("locl", "ccmp")), perSyllable = PER_SYLLABLE)
 
         val virama = gidFor(config.virama)
         updateConsonantPositions(gsub, script, glyphs, virama, zeroContext)
         Syllables.insertDottedCircles(glyphs, gidFor(0x25CC), BROKEN_CLUSTER, REPHA, p(DOTTED_CIRCLE, END), ::category)
         Syllables.forEach(glyphs) { start, end -> initialReordering(config, oldSpec, zeroContext, gsub, script, glyphs, start, end) }
-        for (feature in BASIC) gsub.substitute(glyphs, script, null, listOf(listOf(feature)), POSITIONAL, PER_SYLLABLE, OWN, OWN)
+        for (feature in BASIC) gsub.substitute(glyphs, script, language, listOf(listOf(feature)), POSITIONAL, PER_SYLLABLE, OWN, OWN)
         Syllables.forEach(glyphs) { start, end -> finalReordering(config, glyphs, start, end, virama) }
         // HarfBuzz turns liga off for these scripts.
         val presentation = listOf("init", "pres", "abvs", "blws", "psts", "haln", "rlig", "rclt", "calt") +
             if (optionalLigatures) listOf("clig") else emptyList()
-        gsub.substitute(glyphs, script, null, listOf(presentation), POSITIONAL, PER_SYLLABLE, OWN, OWN)
+        gsub.substitute(glyphs, script, language, listOf(presentation), POSITIONAL, PER_SYLLABLE, OWN, OWN)
 
         // A reordered syllable is one cluster, so its first glyph carries the whole text of it.
         Syllables.mergeClusters(glyphs)
