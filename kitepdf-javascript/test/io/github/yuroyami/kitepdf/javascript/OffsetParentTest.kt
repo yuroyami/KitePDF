@@ -35,4 +35,15 @@ class OffsetParentTest {
             "<table><tr><td><p id=\"b\">cell</p></td></tr></table>"
         assertEquals(listOf("box 7 7", "TD true true", "over", "5 5 0"), logOf(scripted(markup, script)))
     }
+
+    @Test
+    fun a_box_that_leaves_the_flow_is_no_part_of_the_one_it_left(): TestResult = scriptTest {
+        val script = """
+            function high(q) { return Math.round($(q).getBoundingClientRect().height); }
+            log([high('#a') === high('#plain'), high('#f') === high('#plain'), high('#b') > high('#plain')].join(' '));
+        """.trimIndent()
+        val markup = "<p id=\"plain\">x</p><p id=\"a\">x <span id=\"b\" style=\"position:absolute;top:50px;font-size:40px\"><b>y</b></span></p>" +
+            "<p><i id=\"f\">x <span style=\"float:right\">y<br/>z<br/>w</span></i></p>"
+        assertEquals(listOf("true true true"), logOf(scripted(markup, script)))
+    }
 }

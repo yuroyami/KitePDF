@@ -2437,9 +2437,15 @@ public class EpubPage internal constructor(
         fun add(r: io.github.yuroyami.kitepdf.core.KiteRectangle) {
             left = minOf(left, r.left); top = minOf(top, r.bottom); right = maxOf(right, r.right); bottom = maxOf(bottom, r.top)
         }
+        val outOfFlow = page.hitBoxes.mapNotNullTo(HashSet()) { box -> box.source?.takeIf { box.style.outOfFlow } }
         fun inside(e: KiteXmlNode.Element?): Boolean {
             var at = e
-            while (at != null) { if (at === element) return true; at = at.parent }
+            while (at != null) {
+                if (at === element) return true
+                // A float or an absolute box is no part of the box of the element it left (CSSOM View, 6).
+                if (at in outOfFlow) return false
+                at = at.parent
+            }
             return false
         }
         if (!page.vertical) {
