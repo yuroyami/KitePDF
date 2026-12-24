@@ -5,6 +5,7 @@ import io.github.yuroyami.kitepdf.PdfPage
 import io.github.yuroyami.kitepdf.core.KiteReadingItem
 import io.github.yuroyami.kitepdf.core.KiteRectangle
 import io.github.yuroyami.kitepdf.core.KiteRole
+import io.github.yuroyami.kitepdf.core.readingItems
 import io.github.yuroyami.kitecanvas.vector.KiteMatrix
 import io.github.yuroyami.kitepdf.render.PageRenderer
 import kotlin.math.abs
@@ -26,11 +27,7 @@ internal object PdfReadingOrder {
             // A page whose content carries no ids is not tagged, whatever the document says.
             if (contents.isNotEmpty()) return Builder(pageNumber, contents, document.language, page.pageToDeviceBase()).build(roots)
         }
-        return page.textContent().blocks.mapNotNull { block ->
-            val text = block.lines.joinToString(" ") { it.text.trim() }.trim().takeIf { it.isNotEmpty() } ?: return@mapNotNull null
-            val bounds = block.lines.map { it.bounds }.reduceOrNull { a, b -> a.union(b) }
-            KiteReadingItem(KiteRole.TEXT, text, language = document.language, bounds = bounds)
-        }
+        return page.textContent().readingItems(document.language)
     }
 
     /**

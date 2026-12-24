@@ -448,10 +448,11 @@ public final class io/github/yuroyami/kitepdf/core/KiteReadingFlow : java/lang/E
 }
 
 public final class io/github/yuroyami/kitepdf/core/KiteReadingItem {
-	public fun <init> (Lio/github/yuroyami/kitepdf/core/KiteRole;Ljava/lang/String;ILjava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lio/github/yuroyami/kitepdf/core/KiteRectangle;)V
-	public synthetic fun <init> (Lio/github/yuroyami/kitepdf/core/KiteRole;Ljava/lang/String;ILjava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lio/github/yuroyami/kitepdf/core/KiteRectangle;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Lio/github/yuroyami/kitepdf/core/KiteRole;Ljava/lang/String;ILjava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lio/github/yuroyami/kitepdf/core/KiteRectangle;Ljava/lang/String;)V
+	public synthetic fun <init> (Lio/github/yuroyami/kitepdf/core/KiteRole;Ljava/lang/String;ILjava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lio/github/yuroyami/kitepdf/core/KiteRectangle;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun getAlphabet ()Ljava/lang/String;
 	public final fun getBounds ()Lio/github/yuroyami/kitepdf/core/KiteRectangle;
+	public final fun getDescription ()Ljava/lang/String;
 	public final fun getHeadingLevel ()I
 	public final fun getLanguage ()Ljava/lang/String;
 	public final fun getPronunciation ()Ljava/lang/String;
@@ -459,6 +460,11 @@ public final class io/github/yuroyami/kitepdf/core/KiteReadingItem {
 	public final fun getSourceType ()Ljava/lang/String;
 	public final fun getText ()Ljava/lang/String;
 	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/yuroyami/kitepdf/core/KiteReadingOrderKt {
+	public static final fun readingItems (Lio/github/yuroyami/kitepdf/core/KiteStructuredText;Ljava/lang/String;)Ljava/util/List;
+	public static synthetic fun readingItems$default (Lio/github/yuroyami/kitepdf/core/KiteStructuredText;Ljava/lang/String;ILjava/lang/Object;)Ljava/util/List;
 }
 
 public final class io/github/yuroyami/kitepdf/core/KiteRectangle {

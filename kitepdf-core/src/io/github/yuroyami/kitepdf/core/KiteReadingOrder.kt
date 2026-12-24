@@ -58,6 +58,9 @@ public enum class KiteRole {
  * @property bounds where the item is on its page, in display space: points from the top-left
  *   corner, y down, with the smaller y in [KiteRectangle.bottom]. Null when the page cannot
  *   tell, such as for a PDF figure whose structure gives no box (#427).
+ * @property description what the source says about the content beside [text], or null: the longer
+ *   description of a picture, from the `AutomationProperties.HelpText` of XPS, or from the `<desc>`
+ *   or the `aria-describedby` of SVG (#1390).
  */
 public class KiteReadingItem(
     public val role: KiteRole,
@@ -68,7 +71,20 @@ public class KiteReadingItem(
     public val alphabet: String? = null,
     public val language: String? = null,
     public val bounds: KiteRectangle? = null,
+    public val description: String? = null,
 ) {
     override fun toString(): String =
         "KiteReadingItem($role${if (headingLevel > 0) " h$headingLevel" else ""}: ${text.take(40)})"
+}
+
+/**
+ * The blocks of this text as reading items: one [KiteRole.TEXT] item for each, with the words of its
+ * lines, its box and [language]. A blank block gives none. It is the reading order of a page whose
+ * source has no structure, and formats with one use it for the text that the structure leaves out.
+ */
+@KiteRawApi
+public fun KiteStructuredText.readingItems(language: String? = null): List<KiteReadingItem> = blocks.mapNotNull { block ->
+    val text = block.lines.joinToString(" ") { it.text.trim() }.trim().takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+    val bounds = block.lines.map { it.bounds }.reduceOrNull { a, b -> a.union(b) }
+    KiteReadingItem(KiteRole.TEXT, text, language = language, bounds = bounds)
 }
