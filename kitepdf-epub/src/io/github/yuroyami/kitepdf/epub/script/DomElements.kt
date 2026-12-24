@@ -748,10 +748,10 @@ var HTMLImageElement = elementInterface('HTMLImageElement', HTMLElement, 'alt sr
   def(p, 'y', function () { return MathRound(boxOf(this)[1]); });
   p.decode = function () {
     var r;
-    try { r = imageRequest(idOf(this)); } catch (e) { return rejected(e); }
+    try { r = imageRequest(idOf(this)); } catch (e) { return tracked(rejected(e)); }
     if (r.state === 'available') return resolved(undefined);
-    if (r.state !== 'pending') return rejected(new DOMException('The source image cannot be decoded.', 'EncodingError'));
-    return new Promise(function (resolve, reject) { ArrayPush(r.decoders, [resolve, reject]); });
+    if (r.state !== 'pending') return tracked(rejected(new DOMException('The source image cannot be decoded.', 'EncodingError')));
+    return tracked(new Promise(function (resolve, reject) { ArrayPush(r.decoders, [resolve, reject]); }));
   };
 });
 /* The window of a frame is another window's, which this one sees as a window of another origin,

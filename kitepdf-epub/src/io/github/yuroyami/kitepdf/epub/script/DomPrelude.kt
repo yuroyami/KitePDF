@@ -29,6 +29,7 @@ internal val DOM_PRELUDE: String = buildString {
     append(DOM_PRELUDE_ELEMENTS)
     append(DOM_PRELUDE_SCRIPTS)
     append(DOM_PRELUDE_ERRORS)
+    append(DOM_PRELUDE_REJECTIONS)
     append(DOM_PRELUDE_NAMED)
     append(DOM_PRELUDE_TRAVERSAL)
     append(DOM_PRELUDE_RANGE)
@@ -135,7 +136,7 @@ var ERROR_TYPES = { __proto__: null, Error: Error, EvalError: EvalError, RangeEr
   SyntaxError: SyntaxError, TypeError: TypeError, URIError: URIError };
 /* What the streams call of a promise, and the prototype their async iterator inherits (#536). An
    engine without async generators gets a prototype whose Symbol.asyncIterator answers this. */
-var PromiseThen = uncurry(Promise.prototype.then), PromiseResolve = Promise.resolve,
+var PromiseThen = uncurry(Promise.prototype.then), PromiseResolve = Promise.resolve, PromiseWithResolvers = Promise.withResolvers,
   SymbolAsyncIterator = typeof Symbol.asyncIterator === 'symbol' ? Symbol.asyncIterator : null;
 var AsyncIteratorPrototype = (function () {
   try { return Object.getPrototypeOf(Object.getPrototypeOf(new Function('return async function* () {}')().prototype)); } catch (e) {}
@@ -938,9 +939,9 @@ function dispatch(target, event) { return drain(dispatchSteps(target, event)); }
 /* A listener's callback: a function, or an object whose handleEvent is read when the event comes. */
 function call(fn, t, event) {
   try {
-    if (typeof fn === 'function') return ReflectApply(fn, t, [event]);
+    if (typeof fn === 'function') return tracked(ReflectApply(fn, t, [event]));
     var handle = fn ? fn.handleEvent : undefined;
-    if (typeof handle === 'function') return ReflectApply(handle, fn, [event]);
+    if (typeof handle === 'function') return tracked(ReflectApply(handle, fn, [event]));
   } catch (e) { report(e); }
   return undefined;
 }
@@ -1155,7 +1156,7 @@ function runHandler(t, event) {
     if (r === true) preventDefaultOf(event);
     return;
   }
-  try { r = ReflectApply(h, t, [event]); } catch (e) { report(e); return; }
+  try { r = tracked(ReflectApply(h, t, [event])); } catch (e) { report(e); return; }
   if (r === false) preventDefaultOf(event);
 }
 /* The IDL attributes of the handlers [types] on [proto], which are the window's for [toWindow]. */
@@ -1662,7 +1663,7 @@ Blob.prototype.slice = function (start, end, contentType) {
    fulfils, as a browser reads the blob's stream in parallel and queues a task with its bytes. */
 function readBlob(self, packageBytes) {
   var data;
-  try { data = blobOf(self); } catch (e) { return rejected(e); }
+  try { data = blobOf(self); } catch (e) { return tracked(rejected(e)); }
   return new Promise(function (resolve) {
     queueTask(function* () { resolve(packageBytes(data.bytes)); });
   });
@@ -2360,7 +2361,7 @@ function clearTimer(id) {
 }
 /* Calls a callback of a timer or a frame, and reports what it throws. */
 function callBack(fn, self, args) {
-  try { ReflectApply(fn, self, args); } catch (e) { report(e); }
+  try { tracked(ReflectApply(fn, self, args)); } catch (e) { report(e); }
 }
 /* The task of a timer that fell due. A timer cleared since does not run, as HTML checks the map
    of active timers when the task runs. */
@@ -2408,7 +2409,7 @@ function cancelFrame(id) {
    job of its own, so no then or species of Promise.prototype, which a script can replace, takes
    part. */
 function microtask(fn) {
-  new Promise(function (resolve) { resolve({ __proto__: null, then: function () { try { fn(); } catch (e) { report(e); } } }); });
+  new Promise(function (resolve) { resolve({ __proto__: null, then: function () { try { tracked(fn()); } catch (e) { report(e); } } }); });
 }
 
 /* What the host is running: the steps of a tap, of the load events or of the task at hand. Each

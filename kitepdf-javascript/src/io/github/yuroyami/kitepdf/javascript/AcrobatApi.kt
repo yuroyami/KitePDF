@@ -760,6 +760,17 @@ internal object AcrobatApi {
   // EnableCalculate and pdf.js's doc.calculate do. The runner asks before each calculate script (#781).
   g.__kiteCalculateOn = function () { return g.calculate !== false && g.app.calculate !== false; };
 
+  // A promise that a script ended with and that is rejected: nothing took it, as the script kept no
+  // hold of the one it ended with (#1267). The built-ins are read-only here, so this then is the engine's.
+  g.__kiteWatchResult = function () {
+    var result = host.result();
+    Promise.prototype.then.call(result, undefined, function (e) {
+      var text = 'Error';
+      try { text = e && e.name && e.message !== undefined ? e.name + ': ' + e.message : String(e); } catch (ignored) {}
+      host.rejected(text);
+    });
+  };
+
   /** Builds the event object for one trigger, runs [body], and reports what the script left. */
   g.__kiteEvent = function (info, body) {
     var previous = g.event;

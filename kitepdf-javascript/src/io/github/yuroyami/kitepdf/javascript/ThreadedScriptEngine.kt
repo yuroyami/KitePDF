@@ -27,6 +27,9 @@ internal class ThreadedScriptEngine(
     override suspend fun evaluatePausing(source: String, name: String): String? =
         if (thread.isOwnThread) evaluate(source, name) else engine.evaluatePausing(source, name)
 
+    /** Read between two calls, as every call here waits for its answer. */
+    override val lastPromise: Any? get() = engine.lastPromise
+
     override fun defineFunction(name: String, function: (List<Any?>) -> Any?): Unit =
         thread.call { engine.defineFunction(name, function) }
 

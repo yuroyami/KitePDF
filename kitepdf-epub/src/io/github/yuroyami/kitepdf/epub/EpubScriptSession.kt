@@ -793,7 +793,26 @@ public class EpubScriptSession(
         suspend fun steps(what: String, entry: String): String? {
             var answer = call(what) { engine.evaluatePausing(entry, what) }
             while (answer == MORE) answer = call(what) { engine.evaluatePausing("__kite_step()", what) }
+            tellRejections()
             return answer
+        }
+
+        /** True once a promise was rejected with no handler, until the window hears of it (#1267). */
+        private var rejections = false
+
+        /** The promise that a script of the markup ended with, while the DOM takes it. */
+        private var result: Any? = null
+
+        /**
+         * Tells the window of the promises that were rejected with no handler, once the promise
+         * jobs of the call at hand have run (HTML, 8.1.4.7; #1267). One that is rejected meanwhile
+         * waits for the next pump.
+         */
+        private suspend fun tellRejections() {
+            if (!rejections) return
+            rejections = false
+            var answer = call("rejection") { engine.evaluatePausing("__kite_rejections()", "rejection") }
+            while (answer == MORE) answer = call("rejection") { engine.evaluatePausing("__kite_step()", "rejection") }
         }
 
         /** How long until the window's next timer or animation frame, in milliseconds, or null. */
@@ -949,6 +968,9 @@ public class EpubScriptSession(
             thrown = null
             call(name) { engine.evaluatePausing(source, name) }
             val failed = thrown
+            result = if (failed == null) engine.lastPromise else null
+            if (result != null) call("result") { engine.evaluate("__kite_result()", "result") }
+            result = null
             call("current") { engine.evaluate("__kite_current(null)", "current") }
             // The window hears of what the script threw, and not of a limit that stopped it (HTML, 8.1.4.3; #1281).
             if (failed != null) {
@@ -956,6 +978,7 @@ public class EpubScriptSession(
                 steps("error", "__kite_script_error()")
                 thrown = null
             }
+            tellRejections()
         }
 
         /** Whether [script] is a classic script, which runs: no type, or a JavaScript one. A module and a data block do not. */
@@ -1221,6 +1244,8 @@ public class EpubScriptSession(
             def("now") { now().toDouble() }
             def("console") { args -> onConsole(string(args, 0), string(args, 1)); null }
             // What the script that the host just ran threw, and its name, message, file, line and column (#1281).
+            def("rejected") { rejections = true; null }
+            def("result") { result }
             def("thrown") { thrown?.value }
             def("thrownAt") { thrown?.let { listOf(it.name, it.message, it.fileName, it.lineNumber, it.columnNumber, it.value == null) } }
             def("error") { args -> recordFailure(KiteScriptException("$label: ${string(args, 0)}")); null }
