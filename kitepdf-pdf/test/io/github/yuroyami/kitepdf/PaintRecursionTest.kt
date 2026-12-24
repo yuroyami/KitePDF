@@ -1,8 +1,12 @@
 package io.github.yuroyami.kitepdf
 
+import io.github.yuroyami.kitecanvas.vector.KiteBlendMode
 import io.github.yuroyami.kitecanvas.vector.KiteMatrix
+import io.github.yuroyami.kitecanvas.vector.KitePath
+import io.github.yuroyami.kitepdf.core.render.KiteCanvas
 import io.github.yuroyami.kitepdf.core.render.KiteRaster
 import io.github.yuroyami.kitepdf.core.render.KiteRasterCanvas
+import io.github.yuroyami.kitepdf.core.render.NoopCanvas
 import io.github.yuroyami.kitepdf.core.render.RecordingCanvas
 import io.github.yuroyami.kitepdf.core.render.RgbColor
 import kotlin.test.Test
@@ -122,5 +126,41 @@ class PaintRecursionTest {
             )
             assertTrue(isRed(render(file)[60, 140]) || isRed(render(file)[60, 60]), steps)
         }
+    }
+
+    /** Forms that each draw the next twice double at every level, so each draw spends more of the budget the deeper it is. */
+    @Test
+    fun formsThatDoubleAtEachLevelEndSoon() {
+        val levels = 26
+        val forms = (0 until levels).map { i ->
+            if (i == levels - 1) {
+                stream("/Type /XObject /Subtype /Form /BBox [0 0 200 200]", "BT /F 9 Tf (x) Tj ET 0 0 1 rg 10 10 20 20 re f")
+            } else {
+                stream("/Type /XObject /Subtype /Form /BBox [0 0 200 200] /Resources << /XObject << /N ${6 + i} 0 R >> >>", "/N Do 1 0 0 1 ${1 shl i} 0 cm /N Do")
+            }
+        }
+        val file = pdf("/XObject << /N 5 0 R >>", "/N Do", *forms.toTypedArray())
+        var clips = 0
+        val counting = object : KiteCanvas by NoopCanvas {
+            override fun pushClip(path: KitePath, ctm: KiteMatrix, evenOdd: Boolean) { clips++ }
+        }
+        PdfDocument.open(file).pages[0].renderTo(counting, KiteMatrix.IDENTITY)
+        assertTrue(clips in 1000..20_000, "$clips forms drew")
+        val text = PdfDocument.open(file).pages[0].extractText()
+        assertTrue(text.length in 1000..40_000, "${text.length} characters")
+        assertTrue(render(file).blueAt20(), "the forms draw")
+    }
+
+    /** A plot stamps one marker form for each point, side by side, and all of them draw. */
+    @Test
+    fun manyMarkersOnOneLevelAllDraw() {
+        val marker = stream("/Type /XObject /Subtype /Form /BBox [0 0 5 5]", "0 0 5 5 re f")
+        val file = pdf("/XObject << /M 5 0 R >>", "/M Do\n".repeat(300_000), marker)
+        var fills = 0
+        val counting = object : KiteCanvas by NoopCanvas {
+            override fun fillPath(path: KitePath, ctm: KiteMatrix, color: RgbColor, evenOdd: Boolean, alpha: Double, blendMode: KiteBlendMode) { fills++ }
+        }
+        PdfDocument.open(file).pages[0].renderTo(counting, KiteMatrix.IDENTITY)
+        assertTrue(fills == 300_000, "$fills markers drew")
     }
 }

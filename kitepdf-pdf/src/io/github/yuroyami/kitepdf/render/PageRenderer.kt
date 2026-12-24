@@ -1180,6 +1180,7 @@ public class PageRenderer(
         if (activeForms.any { it === key || (it is Long && it == key) } || !canNest()) return
         activeForms.addLast(key)
         formDepth++
+        dispatchedOps += FORM_DRAW_COST * formDepth * formDepth
         try {
             renderFormXObjectInner(formStream, parentState, objectNumber)
         } finally {
@@ -3637,6 +3638,14 @@ public class PageRenderer(
          * into an effectively unbounded amount of work; this bounds the total.
          */
         const val MAX_DISPATCHED_OPS = 20_000_000L
+
+        /**
+         * What a form draw takes from [MAX_DISPATCHED_OPS], times the square of its depth: its state,
+         * its clip and its resources cost far more than an operator. Forms that each draw the next
+         * twice, 20 deep, then end after some 7,000 draws and not a million, and a plot still has
+         * room for two million markers.
+         */
+        const val FORM_DRAW_COST = 8
     }
 }
 

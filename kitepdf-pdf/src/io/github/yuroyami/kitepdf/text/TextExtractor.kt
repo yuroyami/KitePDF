@@ -494,6 +494,7 @@ public object TextExtractor {
             if (oc != null) stream.dict["OC"]?.let { if (!OptionalContentVisibility.isVisible(it, oc, doc)) return }
             val number = (entry as? PdfReference)?.objectNumber
             if (number != null && !openForms.add(number)) return
+            budget -= FORM_COST * (depth + 1) * (depth + 1)
             try {
                 val own = stream.dict.getDict("Resources", doc)
                 val formResources = own ?: pageResources
@@ -787,6 +788,9 @@ public object TextExtractor {
     /** Form nesting and operations read per page, the renderer's bounds. */
     private const val MAX_FORM_DEPTH = 28
     private const val MAX_OPS = 20_000_000L
+
+    /** What a form takes from [MAX_OPS], times the square of its depth, as in the renderer. */
+    private const val FORM_COST = 8
 
     /** The depth of the renderer's graphics state stack, MuPDF's limit. */
     private const val MAX_SAVES = 4096
