@@ -165,6 +165,14 @@ public object FilterChain {
     )
 }
 
+/**
+ * A damaged stream gives the bytes decoded before the damage, as MuPDF, Poppler and PDFium give them
+ * and as [FlateFilter] does since #813: one bad byte lost the whole page (#1148).
+ */
+internal fun warnPartial(filter: String, what: String?, kept: Int) {
+    kiteWarn { "filter: $filter: $what; keeping the $kept bytes decoded before it" }
+}
+
 /* ─── Crypt ───────────────────────────────────────────────────────────────── */
 
 /** `/Crypt`: decryption happens as the stream is read, so in the chain the data passes through (7.4.10). */
@@ -201,8 +209,12 @@ public object AsciiHexFilter : PdfFilter {
         for (b in input) {
             val c = b.toInt() and 0xFF
             if (c == '>'.code) break
-            val nibble = hexDigit(c) ?: if (isWhitespace(c)) continue
-                else throw PdfFormatException("ASCIIHex: bad byte 0x${c.toString(16)}")
+            val nibble = hexDigit(c)
+            if (nibble == null) {
+                if (isWhitespace(c)) continue
+                warnPartial(name, "bad byte 0x${c.toString(16)}", out.size())
+                break
+            }
             if (pending < 0) pending = nibble
             else {
                 out.append((((pending shl 4) or nibble) and 0xFF).toByte())
@@ -252,7 +264,10 @@ public object Ascii85Filter : PdfFilter {
                     }
                 }
                 isWhitespace(c) -> { /* skip */ }
-                else -> throw PdfFormatException("ASCII85: bad byte 0x${c.toString(16)}")
+                else -> {
+                    warnPartial(name, "bad byte 0x${c.toString(16)}", out.size())
+                    break
+                }
             }
         }
         if (groupLen > 0) {
@@ -286,9 +301,14 @@ public object RunLengthFilter : PdfFilter {
 
     /** ArchiveKodec's `PackBits` decodes it, with the length byte 128 as the end of the data. */
     override fun decode(input: ByteArray, params: PdfDictionary?): ByteArray {
-        val options = PackBitsOptions.PDF_RUN_LENGTH.copy { limits = FilterChain.archiveLimits() }
+        val options = PackBitsOptions.PDF_RUN_LENGTH.copy {
+            limits = FilterChain.archiveLimits()
+            keepPartialOutput = true
+        }
         return try {
-            PackBits.decode(input, options).output
+            val result = PackBits.decode(input, options)
+            result.error?.let { warnPartial(name, it.message, result.output.size) }
+            result.output
         } catch (e: ArchiveException) {
             throw PdfFormatException("RLE: ${e.message}")
         }

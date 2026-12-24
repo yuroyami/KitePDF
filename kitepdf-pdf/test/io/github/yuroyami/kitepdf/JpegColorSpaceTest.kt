@@ -75,6 +75,24 @@ class JpegColorSpaceTest {
     }
 
     @Test
+    fun a_jpeg_whose_ascii_wrapper_ends_in_a_bad_byte_still_shows() {
+        // The hex digits of the whole picture, then a byte that is no hex digit (#1148).
+        val text = red.joinToString("") { (it.toInt() and 0xFF).toString(16).padStart(2, '0') }
+        fun drawn(hex: String) = TestPdf.calls(
+            TestPdf.onePage(
+                "/Im Do", "/XObject << /Im 5 0 R >>",
+                extra = listOf(TestPdf.Stream("/Subtype /Image /Width 8 /Height 8 /BitsPerComponent 8 /ColorSpace /DeviceRGB /Filter [/ASCIIHexDecode /DCTDecode]", hex.encodeToByteArray())),
+            ),
+        ).filterIsInstance<io.github.yuroyami.kitepdf.core.render.RecordingCanvas.Call.Image>().single().image
+        val whole = drawn("$text>")
+        assertTrue(red.contentEquals(whole.encodedBytes))
+        // The end marker is lost, and the decoder gets one, since it refuses a file without.
+        val cut = drawn("${text.dropLast(4)}*${text.takeLast(4)}>")
+        assertTrue(red.contentEquals(cut.encodedBytes))
+        assertEquals(whole.toRgbaBytes()!!.toList(), cut.toRgbaBytes()?.toList())
+    }
+
+    @Test
     fun a_grey_jpeg_in_a_spot_colour_space_takes_the_ink_colour() {
         val spot = PdfArray(
             listOf(

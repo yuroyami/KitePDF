@@ -360,7 +360,7 @@ public class KiteImageData internal constructor(
                 Kind.JPEG -> {
                     // Prefix filters, e.g. /Filter [/ASCII85Decode /DCTDecode], must
                     // be undone before the bytes are a JFIF file at all (D-5).
-                    val terminal = terminalBytesOf(stream)
+                    val terminal = terminalBytesOf(stream).let { TerminalDecodeResult(withEndOfImage(it.bytes), it.terminalParams) }
                     // ISO 32000-1, 8.9.5.2: /ColorSpace and /Decode belong to the image, not to
                     // its filter. The decoder returns RGB, which holds the samples of a grey or a
                     // three-component JPEG exactly, so those keep the declared space (#72).
@@ -883,6 +883,17 @@ public class KiteImageData internal constructor(
         private fun terminalBytesOf(stream: PdfStream): TerminalDecodeResult =
             runCatching { FilterChain.decodeToTerminal(stream) }
                 .getOrElse { TerminalDecodeResult(stream.rawBytes, null) }
+
+        /**
+         * [jpeg] with an EOI marker at its end (ITU-T T.81, B.1.1.3) when none is near it, as libjpeg
+         * reads a file that was cut short: ImageKodec refuses one without, and most of the picture is
+         * there (#1148).
+         */
+        private fun withEndOfImage(jpeg: ByteArray): ByteArray {
+            if (jpegFrame(jpeg) == null) return jpeg
+            for (i in maxOf(0, jpeg.size - 1024)..jpeg.size - 2) if (jpeg[i] == 0xFF.toByte() && jpeg[i + 1] == 0xD9.toByte()) return jpeg
+            return jpeg + byteArrayOf(0xFF.toByte(), 0xD9.toByte())
+        }
 
         /**
          * Read a colour-key `/Mask` (ISO 32000-1 §8.9.6): an array of 2 × n
