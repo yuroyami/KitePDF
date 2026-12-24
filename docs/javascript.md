@@ -76,6 +76,8 @@ this.getField("total").value = 42;   // a file written for Acrobat
 
 The document calls that change the document do nothing and return `null` or nothing: `addAnnot`, `addField`, `addLink`, `removeField`, `importAnFDF` and `exportAsFDF`. Setting `state` on an object of `getOCGs` changes nothing either, since a layer's state is set when the page renders. `getAnnots` leaves out links, popups and form widgets, as Acrobat does.
 
+A field can be drawn in several places. `getField("choice.1")` is widget 1 of the field `choice`, counted from 0. Its `rect`, `page`, `hidden` and `display` are those of that widget, and everything else belongs to the field.
+
 Most forms do not have formatting code of their own. They call the `AF` helpers, so the runner has them.
 
 ### Timers

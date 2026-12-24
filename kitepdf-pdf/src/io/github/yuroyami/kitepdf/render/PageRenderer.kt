@@ -585,7 +585,7 @@ public class PageRenderer(
         val state = formState
         if (state != null && annot.subtype == Subtype.Widget) {
             val name = io.github.yuroyami.kitepdf.PdfFormField.qualifiedNameOf(annot.raw, resolver)
-            if (name != null) state.hiddenOverride(name)?.let { return it }
+            if (name != null) state.hiddenOverride(name, annot.raw)?.let { return it }
         }
         return if (forPrint) !annot.isPrinted else annot.isHidden
     }

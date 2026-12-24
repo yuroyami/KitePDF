@@ -387,7 +387,7 @@ public class PdfPage internal constructor(
         for ((reference, annotation) in annotationEntries.asReversed()) {
             if (annotation.subtype != PdfAnnotation.Subtype.Widget) continue
             val (field, index) = reference?.let { owners[it] } ?: continue
-            val hidden = formState?.hiddenOverride(field.fullyQualifiedName) ?: annotation.isHidden
+            val hidden = formState?.hiddenOverride(field.fullyQualifiedName, index) ?: annotation.isHidden
             if (hidden) continue
             val rect = annotation.rect
             if (x < rect.left || x > rect.right || y < rect.bottom || y > rect.top) continue
@@ -408,7 +408,7 @@ public class PdfPage internal constructor(
         for ((reference, annotation) in annotationEntries) {
             if (annotation.subtype != PdfAnnotation.Subtype.Widget) continue
             val (field, index) = reference?.let { owners[it] } ?: continue
-            val hidden = formState?.hiddenOverride(field.fullyQualifiedName) ?: annotation.isHidden
+            val hidden = formState?.hiddenOverride(field.fullyQualifiedName, index) ?: annotation.isHidden
             if (!hidden) out += PdfWidgetHit(field, field.widgets[index], index)
         }
         return out

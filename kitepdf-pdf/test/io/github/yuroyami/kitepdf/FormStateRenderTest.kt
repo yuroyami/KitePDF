@@ -98,6 +98,42 @@ class FormStateRenderTest {
         assertFalse("Fire" in text, "the hidden button is still drawn in <$text>")
     }
 
+    /** A field drawn in two places can show one and hide the other (#1256). */
+    @Test
+    fun one_hidden_widget_leaves_the_other_one_of_its_field() {
+        val bodies = listOf(
+            "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [4 0 R] /DA (/Helv 12 Tf 0 g) >> >>",
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 300 200] >>",
+            "<< /Type /Page /Parent 2 0 R /Annots [5 0 R 6 0 R] >>",
+            "<< /FT /Btn /Ff 65536 /T (go) /Kids [5 0 R 6 0 R] >>",
+            "<< /Type /Annot /Subtype /Widget /Parent 4 0 R /Rect [20 40 120 80] /MK << /CA (One) >> >>",
+            "<< /Type /Annot /Subtype /Widget /Parent 4 0 R /Rect [20 100 120 140] /MK << /CA (Two) >> >>",
+        )
+        val sb = StringBuilder("%PDF-1.7\n")
+        val offsets = bodies.mapIndexed { i, body -> sb.length.also { sb.append("${i + 1} 0 obj\n$body\nendobj\n") } }
+        val xref = sb.length
+        sb.append("xref\n0 7\n0000000000 65535 f \n")
+        for (offset in offsets) sb.append("${offset.toString().padStart(10, '0')} 00000 n \n")
+        sb.append("trailer\n<< /Size 7 /Root 1 0 R >>\nstartxref\n$xref\n%%EOF\n")
+        val doc = PdfDocument.open(sb.toString().encodeToByteArray())
+        val state = PdfFormState(doc)
+        fun drawn(state: PdfFormState): String =
+            drawnText(RecordingCanvas().also { doc.pages[0].renderTo(it, KiteMatrix.IDENTITY, state) })
+        assertEquals("OneTwo", drawn(state))
+        state.setHidden("go", 1, true)
+        assertEquals("One", drawn(state))
+        assertFalse(state.isHidden("go"), "one widget of the field still shows")
+        assertEquals("One", drawn(state.snapshot()))
+        state.setHidden("go", 0, true)
+        assertTrue(state.isHidden("go"))
+        state.setHidden("go", 5, true)
+        state.setHidden("go", false)
+        assertEquals("OneTwo", drawn(state), "the whole field shows again")
+        state.setHidden("go", 0, true)
+        state.resetAll()
+        assertEquals("OneTwo", drawn(state))
+    }
+
     /** A check box with no appearance stream draws its box, and its mark when it is ticked. */
     @Test
     fun a_check_box_without_an_appearance_stream_draws_its_box() {

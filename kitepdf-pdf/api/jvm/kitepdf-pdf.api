@@ -839,6 +839,7 @@ public final class io/github/yuroyami/kitepdf/PdfFormState {
 	public final fun getRevision ()I
 	public final fun isChanged (Ljava/lang/String;)Z
 	public final fun isHidden (Ljava/lang/String;)Z
+	public final fun isHidden (Ljava/lang/String;I)Z
 	public final fun isReadOnly (Ljava/lang/String;)Z
 	public final fun onChange (Lkotlin/jvm/functions/Function1;)Lkotlin/jvm/functions/Function0;
 	public final fun reset (Ljava/lang/String;)V
@@ -849,6 +850,7 @@ public final class io/github/yuroyami/kitepdf/PdfFormState {
 	public final fun setChoiceSelection (Ljava/lang/String;Lio/github/yuroyami/kitepdf/PdfChoiceSelection;)Z
 	public final fun setChoiceSelection (Ljava/lang/String;Lio/github/yuroyami/kitepdf/PdfChoiceSelection;I)Z
 	public final fun setFormattedValue (Ljava/lang/String;Ljava/lang/String;)V
+	public final fun setHidden (Ljava/lang/String;IZ)V
 	public final fun setHidden (Ljava/lang/String;Z)V
 	public final fun setReadOnly (Ljava/lang/String;Z)V
 	public final fun setTextColor (Ljava/lang/String;Ljava/util/List;)V

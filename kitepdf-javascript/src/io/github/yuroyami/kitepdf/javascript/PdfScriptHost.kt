@@ -78,10 +78,13 @@ internal class PdfScriptHost(
     fun bind(engine: KiteScriptEngine) {
         // ISO 32000-1, 12.7.3.2: a field with kids is a field in its own right, named by its own
         // qualified name, and Field.getArray answers the terminal fields under it (#753).
-        engine.defineFunction("__kite.hasField") { args -> terminalFieldsUnder(args.str(0)).isNotEmpty() }
+        engine.defineFunction("__kite.findField") { args -> findField(args.str(0)) }
         engine.defineFunction("__kite.fieldKids") { args -> terminalFieldsUnder(args.str(0)) }
-        engine.defineFunction("__kite.fieldProp") { args -> fieldProp(args.str(0), args.str(1)) }
-        engine.defineFunction("__kite.setFieldProp") { args -> setFieldProp(args.str(0), args.str(1), args.getOrNull(2)); null }
+        engine.defineFunction("__kite.fieldProp") { args -> fieldProp(args.str(0), args.str(1), args.widget(2)) }
+        engine.defineFunction("__kite.setFieldProp") { args ->
+            setFieldProp(args.str(0), args.str(1), args.getOrNull(2), args.widget(3))
+            null
+        }
         engine.defineFunction("__kite.checkBox") { args -> checkBox(args.str(0), args.int(1), args.bool(2)); null }
         engine.defineFunction("__kite.boxState") { args -> boxState(args.str(0), args.int(1), args.bool(2)) }
         engine.defineFunction("__kite.nthFieldName") { args ->
@@ -120,17 +123,34 @@ internal class PdfScriptHost(
 
     /* ─── fields ────────────────────────────────────────────────────────── */
 
-    private fun fieldProp(name: String, prop: String): Any? {
+    /**
+     * What `getField` finds under [name]: the field and -1, or the field and the widget for a name such
+     * as `choice.1`, whose last part counts the widgets of the field from 0 (Acrobat JavaScript,
+     * Doc.getField; #1256). A field that has the whole name wins, as in PDFium's `ParseFieldName`.
+     */
+    private fun findField(name: String): List<Any>? {
+        if (terminalFieldsUnder(name).isNotEmpty()) return listOf(name, -1.0)
+        val last = name.substringAfterLast('.', "")
+        if (last.isEmpty() || last.any { it !in '0'..'9' }) return null
+        val base = name.substringBeforeLast('.')
+        val index = last.toIntOrNull() ?: return null
+        val field = document.formField(base) ?: return null
+        return if (index in field.widgets.indices) listOf(base, index.toDouble()) else null
+    }
+
+    private fun fieldProp(name: String, prop: String, widgetIndex: Int): Any? {
         val field = document.formField(name) ?: return null
+        // The one widget a `name.n` field stands for, or the first one of the whole field.
+        val widget = field.widgets.getOrNull(widgetIndex.coerceAtLeast(0))
         return when (prop) {
             "value" -> choiceValue(field) ?: state.value(name) ?: ""
             "type" -> typeName(field)
             "readonly" -> state.isReadOnly(name)
-            "hidden" -> state.isHidden(name)
+            "hidden" -> if (widgetIndex < 0) state.isHidden(name) else state.isHidden(name, widgetIndex)
             "required" -> (field.flags and REQUIRED) != 0
             "multiline" -> field.isMultiline
-            "page" -> document.pageIndexOfField(field)?.toDouble() ?: -1.0
-            "rect" -> field.rect?.let { listOf(it.left, it.top, it.right, it.bottom) }
+            "page" -> (if (widgetIndex < 0) document.pageIndexOfField(field) else pageOf(widget))?.toDouble() ?: -1.0
+            "rect" -> (widget?.rect ?: field.rect)?.let { listOf(it.left, it.top, it.right, it.bottom) }
             "numItems" -> ((field.choiceOptions.maxOfOrNull { it.index } ?: -1) + 1).toDouble()
             "defaultValue" -> field.defaultValue ?: ""
             "charLimit" -> (field.maxLength ?: 0).toDouble()
@@ -140,13 +160,13 @@ internal class PdfScriptHost(
             "multipleSelection" -> field.isMultiSelect
             "commitOnSelChange" -> field.commitOnSelectionChange
             "password" -> (field.flags and PASSWORD) != 0
-            "caption" -> field.widgets.firstOrNull()?.caption ?: ""
+            "caption" -> widget?.caption ?: ""
             "currentValueIndices" -> state.choiceSelection(name)?.indices.orEmpty().let { indices ->
                 when (indices.size) { 0 -> -1.0; 1 -> indices.single().toDouble(); else -> indices.map { it.toDouble() } }
             }
             "userName" -> field.tooltip ?: ""
             "textSize" -> textSizeOf(field)
-            "borderStyle" -> field.widgets.firstOrNull()?.borderStyle ?: "solid"
+            "borderStyle" -> widget?.borderStyle ?: "solid"
             "lineWidth" -> 1.0
             "textColor" -> state.textColor(name)?.let { c ->
                 listOf(when (c.size) { 1 -> "G"; 3 -> "RGB"; else -> "CMYK" }) + c
@@ -156,13 +176,20 @@ internal class PdfScriptHost(
         }
     }
 
-    private fun setFieldProp(name: String, prop: String, value: Any?) {
+    /** The page that lists [widget] among its annotations, or null. */
+    @OptIn(io.github.yuroyami.kitepdf.core.KiteRawApi::class)
+    private fun pageOf(widget: PdfFormField.Widget?): Int? {
+        val reference = widget?.reference ?: return null
+        return document.pages.indexOfFirst { reference in it.annotationReferences }.takeIf { it >= 0 }
+    }
+
+    private fun setFieldProp(name: String, prop: String, value: Any?, widgetIndex: Int) {
         val field = document.formField(name) ?: return
         when (prop) {
             "value" -> if (field.type == PdfFormField.FieldType.Choice) {
                 choiceSelection(field, value)?.let { state.setChoiceSelection(name, it) }
             } else state.setValue(name, text(value))
-            "hidden" -> state.setHidden(name, value == true)
+            "hidden" -> if (widgetIndex < 0) state.setHidden(name, value == true) else state.setHidden(name, widgetIndex, value == true)
             "readonly" -> state.setReadOnly(name, value == true)
             "currentValueIndices" -> {
                 val values = if (value is List<*>) value else listOf(value)
@@ -555,6 +582,8 @@ internal class PdfScriptHost(
     private fun List<Any?>.str(index: Int): String = text(getOrNull(index))
     private fun List<Any?>.int(index: Int): Int = (getOrNull(index) as? Double)?.toInt() ?: 0
     private fun List<Any?>.double(index: Int): Double = (getOrNull(index) as? Double) ?: 0.0
+    /** A widget index, -1 for the whole field. */
+    private fun List<Any?>.widget(index: Int): Int = (getOrNull(index) as? Double)?.toInt() ?: -1
     private fun List<Any?>.bool(index: Int): Boolean = getOrNull(index) == true
 
     @Suppress("UNCHECKED_CAST")

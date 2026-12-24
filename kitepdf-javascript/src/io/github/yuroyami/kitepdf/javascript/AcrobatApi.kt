@@ -371,21 +371,24 @@ internal object AcrobatApi {
   /** The display values of `field.display` (Acrobat: visible, hidden, noView, noPrint). */
   var display = { visible: 0, hidden: 1, noView: 2, noPrint: 3 };
 
-  function Field(name) {
+  /** A field of the form, or widget [widget] of it when that is given, as getField('name.1') asks for (#1256). */
+  function Field(name, widget) {
     this.__name = name;
+    this.__widget = widget === undefined ? -1 : widget;
   }
 
   function defineFieldProp(prop, reader, writer) {
     Object.defineProperty(Field.prototype, prop, {
-      get: function () { return reader(this.__name); },
-      set: writer ? function (v) { writer(this.__name, v); } : function () {},
+      get: function () { return reader(this.__name, this.__widget); },
+      set: writer ? function (v) { writer(this.__name, v, this.__widget); } : function () {},
       enumerable: true,
       configurable: true,
     });
   }
 
-  function fieldProp(name, prop) { return host.fieldProp(name, prop); }
-  function setFieldProp(name, prop, value) { host.setFieldProp(name, prop, value); }
+  // The widget, or -1 for the whole field, picks the box that a place, a caption or a visibility is about.
+  function fieldProp(name, prop, widget) { return host.fieldProp(name, prop, widget === undefined ? -1 : widget); }
+  function setFieldProp(name, prop, value, widget) { host.setFieldProp(name, prop, value, widget === undefined ? -1 : widget); }
 
   defineFieldProp('value',
     function (n) {
@@ -407,27 +410,27 @@ internal object AcrobatApi {
     var v = host.fieldProp(n, 'value');
     return v === null ? '' : String(v);
   });
-  defineFieldProp('name', function (n) { return n; });
+  defineFieldProp('name', function (n, w) { return w < 0 ? n : n + '.' + w; });
   defineFieldProp('type', function (n) { return fieldProp(n, 'type'); });
-  defineFieldProp('page', function (n) { return fieldProp(n, 'page'); });
-  defineFieldProp('rect', function (n) { return fieldProp(n, 'rect'); },
-    function (n, v) { setFieldProp(n, 'rect', v); });
+  defineFieldProp('page', function (n, w) { return fieldProp(n, 'page', w); });
+  defineFieldProp('rect', function (n, w) { return fieldProp(n, 'rect', w); },
+    function (n, v, w) { setFieldProp(n, 'rect', v, w); });
   defineFieldProp('readonly', function (n) { return !!fieldProp(n, 'readonly'); },
     function (n, v) { setFieldProp(n, 'readonly', !!v); });
   defineFieldProp('required', function (n) { return !!fieldProp(n, 'required'); },
     function (n, v) { setFieldProp(n, 'required', !!v); });
-  defineFieldProp('hidden', function (n) { return !!fieldProp(n, 'hidden'); },
-    function (n, v) { setFieldProp(n, 'hidden', !!v); });
+  defineFieldProp('hidden', function (n, w) { return !!fieldProp(n, 'hidden', w); },
+    function (n, v, w) { setFieldProp(n, 'hidden', !!v, w); });
   defineFieldProp('display',
-    function (n) { return fieldProp(n, 'hidden') ? display.hidden : display.visible; },
-    function (n, v) { setFieldProp(n, 'hidden', Number(v) === display.hidden || Number(v) === display.noView); });
+    function (n, w) { return fieldProp(n, 'hidden', w) ? display.hidden : display.visible; },
+    function (n, v, w) { setFieldProp(n, 'hidden', Number(v) === display.hidden || Number(v) === display.noView, w); });
   defineFieldProp('doc', function () { return globalThis; });
   defineFieldProp('numItems', function (n) { return fieldProp(n, 'numItems'); });
   defineFieldProp('defaultValue', function (n) { return fieldProp(n, 'defaultValue'); });
   defineFieldProp('multiline', function (n) { return !!fieldProp(n, 'multiline'); });
   defineFieldProp('charLimit', function (n) { return fieldProp(n, 'charLimit'); });
-  defineFieldProp('borderStyle', function (n) { return fieldProp(n, 'borderStyle'); },
-    function (n, v) { setFieldProp(n, 'borderStyle', String(v)); });
+  defineFieldProp('borderStyle', function (n, w) { return fieldProp(n, 'borderStyle', w); },
+    function (n, v, w) { setFieldProp(n, 'borderStyle', String(v), w); });
   defineFieldProp('lineWidth', function (n) { return fieldProp(n, 'lineWidth'); },
     function (n, v) { setFieldProp(n, 'lineWidth', Number(v)); });
   defineFieldProp('print', function (n) { return !!fieldProp(n, 'print'); },
@@ -484,7 +487,7 @@ internal object AcrobatApi {
   Field.prototype.signatureSetSeedValue = function () {};
   Field.prototype.signatureSign = function () { return false; };
   // The box methods take the 0-based index of one check box or radio button of the field (#1247).
-  function boxIndex(field, widget) { return Math.trunc(Number(widget)) || 0; }
+  function boxIndex(field, widget) { return field.__widget >= 0 ? field.__widget : Math.trunc(Number(widget)) || 0; }
   Field.prototype.checkThisBox = function (widget, on) {
     host.checkBox(this.__name, boxIndex(this, widget), on === undefined ? true : !!on);
   };
@@ -509,9 +512,9 @@ internal object AcrobatApi {
       index === undefined ? 0 : Number(index));
   };
   Field.prototype.deleteItemAt = function (index) { host.deleteItem(this.__name, Number(index)); };
-  Field.prototype.buttonGetCaption = function () { return host.fieldProp(this.__name, 'caption'); };
+  Field.prototype.buttonGetCaption = function () { return fieldProp(this.__name, 'caption', this.__widget); };
   Field.prototype.buttonSetCaption = function (caption) {
-    host.setFieldProp(this.__name, 'caption', String(caption));
+    setFieldProp(this.__name, 'caption', String(caption), this.__widget);
   };
   Field.prototype.getLock = function () { return null; };
   Field.prototype.setLock = function () {};
@@ -607,8 +610,8 @@ internal object AcrobatApi {
   function getField(name) {
     if (name === undefined || name === null) return null;
     var full = String(name);
-    if (!host.hasField(full)) return null;
-    return new Field(full);
+    var found = host.findField(full);
+    return found ? new Field(found[0], found[1]) : null;
   }
 
   var doc = {
