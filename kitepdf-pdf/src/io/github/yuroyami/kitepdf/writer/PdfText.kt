@@ -56,6 +56,11 @@ internal object PdfText {
         return ByteArray(s.length) { symbols.codeOrDefault(s[it]).toByte() }
     }
 
+    /** [s] with a space for each tab and each line break, since one line has no place for them (#1091). */
+    fun oneLine(s: String): String = if (s.none { it in BREAKS }) s else s.replace("\r\n", " ").map { if (it in BREAKS) ' ' else it }.joinToString("")
+
+    private const val BREAKS = "\t\n\u000B\u000C\r\u0085\u2028\u2029"
+
     /** Whether a standard font can draw all of [s], so [encodeContentString] puts no '?' in place of a character (#1092). */
     fun drawable(s: String): Boolean = s.all { it.code < 0x20 || winAnsiCode(it) != null }
 

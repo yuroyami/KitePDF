@@ -250,21 +250,19 @@ public class ContentStreamBuilder internal constructor(
      *
      * With [whenAmbiguous], the `/Span` is written only when the `/ToUnicode` map cannot give the
      * glyphs' text back: when one glyph id stands for two texts, as a Devanagari vowel sign does
-     * in the clusters of two consonants, and the map holds only one of them.
+     * in the clusters of two consonants, and the map holds only one of them. A glyph 0 with a text
+     * is the box of a character that the font lacks, which the map never gives back, so without an
+     * [actualText] the `/Span` holds the texts of the glyphs, one after another (#1091).
      *
      * @throws IllegalStateException when the current font is not an [EmbeddedFont].
      */
     public fun showGlyphs(glyphs: List<PdfGlyph>, actualText: String? = null, whenAmbiguous: Boolean = false): ContentStreamBuilder {
         val emb = currentEmbedded ?: throw IllegalStateException("showGlyphs needs an EmbeddedFont set with setFont")
         val upem = emb.font.ttf.unitsPerEm.toDouble()
-        val span = actualText != null && (!whenAmbiguous || ambiguous(emb.usage, glyphs))
-        if (span) {
-            name("Span")
-            out.appendAscii("<</ActualText ")
-            PdfObjectWriter.writeObject(PdfString(PdfText.encodeTextString(actualText)), out)
-            out.appendAscii(">> ")
-            op("BDC")
-        }
+        val missing = glyphs.any { it.gid == 0 && it.text.isNotEmpty() }
+        val spanText = if (actualText == null) glyphs.takeIf { missing }?.joinToString("") { it.text }
+        else actualText.takeIf { !whenAmbiguous || missing || ambiguous(emb.usage, glyphs) }
+        if (spanText != null) openSpan(spanText)
         var pen = 0.0
         var rise = 0.0
         val run = StringBuilder()
@@ -292,8 +290,17 @@ public class ContentStreamBuilder internal constructor(
         }
         flush()
         if (rise != 0.0) { num(0.0); op("Ts") }
-        if (span) op("EMC")
+        if (spanText != null) op("EMC")
         return this
+    }
+
+    /** Opens a `/Span` whose text is [actualText], whatever its glyphs map to (ISO 32000-1, 14.9.4). */
+    private fun openSpan(actualText: String) {
+        name("Span")
+        out.appendAscii("<</ActualText ")
+        PdfObjectWriter.writeObject(PdfString(PdfText.encodeTextString(actualText)), out)
+        out.appendAscii(">> ")
+        op("BDC")
     }
 
     /** Whether a glyph of [glyphs] stands for other text than the map of [usage], or an earlier glyph of the run, gives its id. */
@@ -319,11 +326,25 @@ public class ContentStreamBuilder internal constructor(
     public fun moveText(tx: Double, ty: Double): ContentStreamBuilder { num(tx); num(ty); return op("Td") }
     public fun nextLine(): ContentStreamBuilder = op("T*")
 
-    /** `Tj` in the current font: WinAnsi bytes for a standard font, one glyph a character for an embedded one, unshaped (see [setFont]). */
+    /**
+     * `Tj` in the current font: the bytes of its encoding for a standard font, one glyph a character
+     * for an embedded one, unshaped (see [setFont]).
+     *
+     * In an embedded font a tab and a line break draw as a space, since `Tj` shows one line. A
+     * character that the font lacks draws the font's empty box, and the text gets an `/ActualText`
+     * (ISO 32000-1, 14.9.4), so it copies and searches as it was written; [EmbeddedFont.hasGlyph]
+     * tells beforehand (#1091).
+     */
     public fun showText(text: String): ContentStreamBuilder {
         val emb = currentEmbedded
-        if (emb != null) embeddedString(emb, text) else string(text)
-        return op("Tj")
+        if (emb == null) { string(text); return op("Tj") }
+        val line = PdfText.oneLine(text)
+        var missing = false
+        forEachCodePoint(line) { if (!emb.font.hasGlyph(it)) missing = true }
+        if (missing) openSpan(line)
+        embeddedString(emb, line)
+        op("Tj")
+        return if (missing) op("EMC") else this
     }
 
     /**

@@ -41,8 +41,17 @@ public class EmbeddedFont private constructor(
 
     override val embeddedFont: EmbeddedFont get() = this
 
-    /** One glyph a character, in the order of the string, with no shaping. */
-    override fun layOut(text: String): PdfGlyphLine {
+    /**
+     * Whether the font has a glyph for [codePoint], so text can go to another font or be refused
+     * before it is written. A character without one draws the empty box of the font, and its text
+     * stays right for a reader that copies or searches it (#1091).
+     */
+    public fun hasGlyph(codePoint: Int): Boolean = glyphIdForCodePoint(codePoint) != 0
+
+    /** One glyph a character, in the order of the string, with no shaping. A tab or a line break is a space, as in [ContentStreamBuilder.showText]. */
+    override fun layOut(text: String): PdfGlyphLine = layOutLine(PdfText.oneLine(text))
+
+    private fun layOutLine(text: String): PdfGlyphLine {
         val glyphs = ArrayList<PdfGlyph>(text.length)
         var x = 0.0
         var i = 0
@@ -155,18 +164,19 @@ internal class EmbeddedFontUsage {
     /**
      * The first text seen for each gid, which drives the `/ToUnicode` map: one character, or
      * every character of a cluster that a shaped glyph stands for, such as a ligature (#945).
+     * Glyph 0, the box of a character that the font lacks, stands for many and is not in it (#1091).
      */
     val gidToUnicode = HashMap<Int, String>()
 
     fun record(gid: Int, codePoint: Int) {
         usedGids.add(gid)
-        if (codePoint > 0) gidToUnicode.getOrPut(gid) { codePointString(codePoint) }
+        if (gid != 0 && codePoint > 0) gidToUnicode.getOrPut(gid) { codePointString(codePoint) }
     }
 
     /** [gid] drawn for [text]; an empty [text] is a later glyph of a cluster and maps to nothing. */
     fun record(gid: Int, text: String) {
         usedGids.add(gid)
-        if (text.isNotEmpty() && text != "\u0000") gidToUnicode.getOrPut(gid) { text }
+        if (gid != 0 && text.isNotEmpty() && text != "\u0000") gidToUnicode.getOrPut(gid) { text }
     }
 
     private fun codePointString(cp: Int): String =

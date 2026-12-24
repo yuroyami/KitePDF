@@ -378,6 +378,7 @@ final class io.github.yuroyami.kitepdf.writer/EmbeddedFont : io.github.yuroyami.
     final val subset // io.github.yuroyami.kitepdf.writer/EmbeddedFont.subset|{}subset[0]
         final fun <get-subset>(): kotlin/Boolean // io.github.yuroyami.kitepdf.writer/EmbeddedFont.subset.<get-subset>|<get-subset>(){}[0]
 
+    final fun hasGlyph(kotlin/Int): kotlin/Boolean // io.github.yuroyami.kitepdf.writer/EmbeddedFont.hasGlyph|hasGlyph(kotlin.Int){}[0]
     final fun layOut(kotlin/String): io.github.yuroyami.kitepdf.writer/PdfGlyphLine // io.github.yuroyami.kitepdf.writer/EmbeddedFont.layOut|layOut(kotlin.String){}[0]
 
     final object Companion { // io.github.yuroyami.kitepdf.writer/EmbeddedFont.Companion|null[0]

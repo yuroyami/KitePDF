@@ -1751,6 +1751,7 @@ public final class io/github/yuroyami/kitepdf/writer/EmbeddedFont : io/github/yu
 	public fun getEmbeddedFont ()Lio/github/yuroyami/kitepdf/writer/EmbeddedFont;
 	public final fun getPostScriptName ()Ljava/lang/String;
 	public final fun getSubset ()Z
+	public final fun hasGlyph (I)Z
 	public final fun isCff ()Z
 	public fun layOut (Ljava/lang/String;)Lio/github/yuroyami/kitepdf/writer/PdfGlyphLine;
 }

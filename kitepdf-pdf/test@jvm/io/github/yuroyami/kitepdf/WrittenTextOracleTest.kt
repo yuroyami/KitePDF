@@ -1,6 +1,7 @@
 package io.github.yuroyami.kitepdf
 
 import io.github.yuroyami.kitepdf.writer.ContentStreamBuilder
+import io.github.yuroyami.kitepdf.writer.EmbeddedFont
 import io.github.yuroyami.kitepdf.writer.PdfBuilder
 import io.github.yuroyami.kitepdf.writer.StandardFont
 import java.io.File
@@ -48,5 +49,13 @@ class WrittenTextOracleTest {
             if (reader == "Poppler") assertEquals(expected.map { it.replace(" ", "") }, lines.map { it.replace(" ", "") }, reader)
             else assertEquals(expected, lines, reader)
         }
+    }
+
+    /** The box of a character that the font lacks copies as that character (#1091). */
+    @Test
+    fun a_character_without_a_glyph_reads_back() {
+        val font = EmbeddedFont.load(TestFonts.squareAndSpaceTtf(500))
+        val read = read { text(font, 20.0, 50.0, 100.0, "A\u4E00A\u3042A\u0E01A") }
+        assertEquals(listOf("A\u4E00A\u3042A\u0E01A"), read["Poppler"] ?: read.getValue("PDFium"))
     }
 }
