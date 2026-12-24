@@ -304,7 +304,29 @@ internal data class ComputedStyle(
     val unicodeBidi: UnicodeBidi = UnicodeBidi.NORMAL,
     /** The custom properties, `--name` to value, with their own references replaced (CSS Custom Properties 1, 2; #1180). Inherited. */
     val customProperties: Map<String, String> = emptyMap(),
+    /**
+     * The writing mode of the chapter, whose axes the sides and the sizes above are in: in a vertical
+     * one, [widthPt] is the length along a column and [marginTopPt] the gap before the block's first
+     * column. [FlowSides] turns them, and the names below turn them back (#1237).
+     */
+    val flow: WritingMode = WritingMode.HORIZONTAL,
 ) {
+    /** The CSS `width` and `height`, the sizes across and down the page, which a picture keeps in every writing mode. */
+    val pageWidthPt: Double? get() = if (flow == WritingMode.HORIZONTAL) widthPt else heightPt
+    val pageHeightPt: Double? get() = if (flow == WritingMode.HORIZONTAL) heightPt else widthPt
+    val pageMinWidthPt: Double? get() = if (flow == WritingMode.HORIZONTAL) minWidthPt else minHeightPt
+    val pageMinHeightPt: Double? get() = if (flow == WritingMode.HORIZONTAL) minHeightPt else minWidthPt
+    val pageMaxWidthPt: Double? get() = if (flow == WritingMode.HORIZONTAL) maxWidthPt else maxHeightPt
+    val pageMaxHeightPt: Double? get() = if (flow == WritingMode.HORIZONTAL) maxHeightPt else maxWidthPt
+
+    /** The CSS `left` and `top`, from the page's own left and top. */
+    val pageLeftPt: Double? get() = when (flow) {
+        WritingMode.HORIZONTAL -> leftPt
+        WritingMode.VERTICAL_RL -> bottomPt
+        WritingMode.VERTICAL_LR -> topPt
+    }
+    val pageTopPt: Double? get() = if (flow == WritingMode.HORIZONTAL) topPt else leftPt
+
     val mono: Boolean get() = fontFamily == GenericFont.MONO
 
     companion object {

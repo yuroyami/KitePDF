@@ -47,6 +47,8 @@ internal class StyleResolver(
      * fixes its sizes. 1.0 keeps them as authored.
      */
     private val fixedSizeScale: Double = 1.0,
+    /** False for a document that lays out horizontally whatever its `writing-mode` says: a frame's or a pre-paginated chapter's. */
+    private val vertical: Boolean = true,
 ) {
     private val rules: List<StyleRule> =
         (UaStylesheet.rules + (if (useAuthorCss) authorRules else emptyList()) + readerRules).filter { rule ->
@@ -143,6 +145,19 @@ internal class StyleResolver(
     private val viewportH: Double get() = if (refHeightPt > 0.0) refHeightPt else refWidthPt
 
     /**
+     * The writing mode the document lays out in: the first vertical one of its root element, of its
+     * body or of the body's first element (CSS Writing Modes 3, 8; #507). The elements after that
+     * one take their sides and sizes turned to it (#1237).
+     */
+    var principalMode: WritingMode = WritingMode.HORIZONTAL
+        private set
+    private var inBody = false
+
+    /** What a percentage of the inline and the block size is of, in the layout's axes: the page's content area, turned with a vertical chapter. */
+    private val refInlinePt: Double get() = if (principalMode == WritingMode.HORIZONTAL) refWidthPt else viewportH
+    private val refBlockPt: Double get() = if (principalMode == WritingMode.HORIZONTAL) refHeightPt else refWidthPt
+
+    /**
      * The style of an anonymous box with [display] inside a box styled [parent]: inherited
      * properties come from [parent], the others take their initial values (CSS 2.1, 17.2.1).
      */
@@ -173,28 +188,40 @@ internal class StyleResolver(
         val custom = CustomProperties.of(parent.customProperties, declared)
         val cascaded = withoutReferences(declared, custom)
         countersOf(el, ancestors, cascaded, scopeRoot = ancestors.firstOrNull())
-        val built = build(parent, cascaded, custom)
+        // The HTML `dir` attribute wins over the CSS `direction` property. `dir="auto"`, and a `bdi`
+        // without `dir`, take the direction of the first strong character of the text (HTML, 3.2.6.4).
+        val tag = el.tag.lowercase().substringAfter(':')
+        val dir = el.attrs["dir"]?.trim()?.lowercase()
+        val direction = when (dir) {
+            "rtl" -> Direction.RTL
+            "ltr" -> Direction.LTR
+            "auto" -> autoDirection(el)
+            else -> if (tag == "bdi") autoDirection(el) else null
+        }
+        if (vertical && principalMode == WritingMode.HORIZONTAL && (ancestors.size < 2 || ancestors.size == 2 && !inBody)) {
+            cascaded.lastOrNull { (p, v) -> p in WRITING_MODE_NAMES && writingModeOf(v) != null }?.let { principalMode = writingModeOf(it.second)!! }
+        }
+        val built = build(parent, cascaded, custom, direction)
+        if (ancestors.size == 2 && built.display != Display.NONE) inBody = true
         val cs = if (lang == null) built else built.copy(language = lang.ifEmpty { null })
         if (root) remPt = cs.fontSizePt
         // HTML, 15.3.5: `[dir]` and `bdi` isolate their content, and `bdo` overrides it, under any
         // author `unicode-bidi` (#932).
-        val tag = el.tag.lowercase().substringAfter(':')
-        val dir = el.attrs["dir"]?.trim()?.lowercase()
         val bidi = cascaded.lastOrNull { it.first == "unicode-bidi" }?.second?.let(::unicodeBidiOf)
             ?: when {
                 tag == "bdo" -> UnicodeBidi.BIDI_OVERRIDE
                 tag == "bdi" || dir != null -> UnicodeBidi.ISOLATE
                 else -> UnicodeBidi.NORMAL
             }
-        val styled = if (bidi == cs.unicodeBidi) cs else cs.copy(unicodeBidi = bidi)
-        // The HTML `dir` attribute wins over the CSS `direction` property. `dir="auto"`, and a `bdi`
-        // without `dir`, take the direction of the first strong character of the text (HTML, 3.2.6.4).
-        return when (dir) {
-            "rtl" -> styled.copy(direction = Direction.RTL)
-            "ltr" -> styled.copy(direction = Direction.LTR)
-            "auto" -> styled.copy(direction = autoDirection(el))
-            else -> if (tag == "bdi") styled.copy(direction = autoDirection(el)) else styled
-        }
+        return if (bidi == cs.unicodeBidi) cs else cs.copy(unicodeBidi = bidi)
+    }
+
+    /** The mode a `writing-mode` value names, SVG 1.1's names included, or null for one that is not valid (CSS Writing Modes 3, 3.1). */
+    private fun writingModeOf(v: String): WritingMode? = when (v.trim().lowercase()) {
+        "horizontal-tb", "lr", "lr-tb", "rl", "rl-tb" -> WritingMode.HORIZONTAL
+        "vertical-rl", "tb-rl", "tb" -> WritingMode.VERTICAL_RL
+        "vertical-lr", "tb-lr" -> WritingMode.VERTICAL_LR
+        else -> null
     }
 
     private fun unicodeBidiOf(v: String): UnicodeBidi? = when (v.trim().lowercase()) {
@@ -693,12 +720,19 @@ internal class StyleResolver(
      */
     private fun build(
         parent: ComputedStyle, declarations: List<Pair<String, String>>, custom: Map<String, String> = parent.customProperties,
+        /** The direction that the element's `dir` gives it, over its `direction`. */
+        direction: Direction? = null,
     ): ComputedStyle {
         val b = Builder(parent)
         b.custom = custom
         // font-size first: everything else's `em`/`%` resolves against the new size.
         for ((prop, v) in declarations) if (prop == "font-size") resolveFontSize(v, parent.fontSizePt)?.let { b.fontSizePt = it }
-        for ((prop, v) in declarations) if (prop != "font-size") apply(b, prop, v)
+        // The direction next, because a flow-relative side means a different side in each (#1181).
+        for ((prop, v) in declarations) if (prop == "direction") apply(b, prop, v)
+        direction?.let { b.direction = it }
+        for ((prop, v) in declarations) if (prop != "font-size" && prop != "direction") {
+            apply(b, FlowSides.slot(prop, principalMode, b.direction), v)
+        }
         return b.build()
     }
 
@@ -848,6 +882,7 @@ internal class StyleResolver(
         return n?.takeIf { it.isFinite() }?.coerceIn(0.0, 1.0)
     }
 
+    /** Applies one declaration to [b], its property already in the layout's axes (see [FlowSides]). */
     private fun apply(b: Builder, prop: String, v: String) {
         // The CSS-wide keywords mean the same on every property, so they are read here (CSS Cascade 4, 7.3, #579).
         when (val keyword = v.trim().lowercase()) {
@@ -941,16 +976,16 @@ internal class StyleResolver(
                 "auto" -> b.textAlignLast = null
                 else -> parseAlign(v)?.let { b.textAlignLast = it }
             }
-            "text-indent" -> len(refWidthPt)?.let { b.textIndentPt = it }
+            "text-indent" -> len(refInlinePt)?.let { b.textIndentPt = it }
             "line-height" -> resolveLineHeight(b, v)
-            "margin-top" -> len(refWidthPt)?.let { b.marginTop = it }
-            "margin-bottom" -> len(refWidthPt)?.let { b.marginBottom = it }
-            "margin-left" -> if (v.trim().lowercase() == "auto") { b.marginLeftAuto = true; b.marginLeft = 0.0 } else len(refWidthPt)?.let { b.marginLeft = it; b.marginLeftAuto = false }
-            "margin-right" -> if (v.trim().lowercase() == "auto") { b.marginRightAuto = true; b.marginRight = 0.0 } else len(refWidthPt)?.let { b.marginRight = it; b.marginRightAuto = false }
-            "padding-top" -> len(refWidthPt)?.let { b.paddingTop = it }
-            "padding-right" -> len(refWidthPt)?.let { b.paddingRight = it }
-            "padding-bottom" -> len(refWidthPt)?.let { b.paddingBottom = it }
-            "padding-left" -> len(refWidthPt)?.let { b.paddingLeft = it }
+            "margin-top" -> len(refInlinePt)?.let { b.marginTop = it }
+            "margin-bottom" -> len(refInlinePt)?.let { b.marginBottom = it }
+            "margin-left" -> if (v.trim().lowercase() == "auto") { b.marginLeftAuto = true; b.marginLeft = 0.0 } else len(refInlinePt)?.let { b.marginLeft = it; b.marginLeftAuto = false }
+            "margin-right" -> if (v.trim().lowercase() == "auto") { b.marginRightAuto = true; b.marginRight = 0.0 } else len(refInlinePt)?.let { b.marginRight = it; b.marginRightAuto = false }
+            "padding-top" -> len(refInlinePt)?.let { b.paddingTop = it }
+            "padding-right" -> len(refInlinePt)?.let { b.paddingRight = it }
+            "padding-bottom" -> len(refInlinePt)?.let { b.paddingBottom = it }
+            "padding-left" -> len(refInlinePt)?.let { b.paddingLeft = it }
             "white-space" -> parseWhiteSpace(v)?.let { b.whiteSpace = it }
             "list-style-type" -> parseListType(v)?.let { b.listType = it }
             "vertical-align" -> when (v.trim().lowercase()) {
@@ -982,9 +1017,9 @@ internal class StyleResolver(
             "border-right-color" -> if (CssParser.isCurrentColor(v)) b.borderRightColor = null else CssValues.color(v)?.let { b.borderRightColor = it }
             "border-bottom-color" -> if (CssParser.isCurrentColor(v)) b.borderBottomColor = null else CssValues.color(v)?.let { b.borderBottomColor = it }
             "border-left-color" -> if (CssParser.isCurrentColor(v)) b.borderLeftColor = null else CssValues.color(v)?.let { b.borderLeftColor = it }
-            "width" -> b.widthPt = sizeValue(b, v, refWidthPt)
-            "max-width" -> b.maxWidthPt = sizeValue(b, v, refWidthPt)
-            "min-width" -> b.minWidthPt = sizeValue(b, v, refWidthPt)
+            "width" -> b.widthPt = sizeValue(b, v, refInlinePt)
+            "max-width" -> b.maxWidthPt = sizeValue(b, v, refInlinePt)
+            "min-width" -> b.minWidthPt = sizeValue(b, v, refInlinePt)
             // Percentage heights resolve against the page CONTENT height (the
             // nearest definite vertical reference in a paginated reader).
             "height" -> b.heightPt = heightValue(b, v)
@@ -996,10 +1031,15 @@ internal class StyleResolver(
             "direction" -> when (v.trim().lowercase()) { "rtl" -> b.direction = Direction.RTL; "ltr" -> b.direction = Direction.LTR }
             "hyphens", "-webkit-hyphens", "-epub-hyphens" -> b.hyphensAuto = v.trim().lowercase() == "auto"
             "float" -> b.cssFloat = when (v.trim().lowercase()) {
-                "left" -> CssFloat.LEFT; "right" -> CssFloat.RIGHT; else -> CssFloat.NONE
+                "left" -> CssFloat.LEFT; "right" -> CssFloat.RIGHT
+                "inline-start" -> if (b.direction == Direction.RTL) CssFloat.RIGHT else CssFloat.LEFT
+                "inline-end" -> if (b.direction == Direction.RTL) CssFloat.LEFT else CssFloat.RIGHT
+                else -> CssFloat.NONE
             }
             "clear" -> b.clear = when (v.trim().lowercase()) {
                 "left" -> CssClear.LEFT; "right" -> CssClear.RIGHT
+                "inline-start" -> if (b.direction == Direction.RTL) CssClear.RIGHT else CssClear.LEFT
+                "inline-end" -> if (b.direction == Direction.RTL) CssClear.LEFT else CssClear.RIGHT
                 "both" -> CssClear.BOTH; else -> CssClear.NONE
             }
             "z-index" -> b.zIndex = v.trim().toIntOrNull()
@@ -1023,10 +1063,10 @@ internal class StyleResolver(
                 "absolute" -> CssPosition.ABSOLUTE; "fixed" -> CssPosition.FIXED
                 "relative" -> CssPosition.RELATIVE; else -> CssPosition.STATIC
             }
-            "left" -> b.leftPt = sizeValue(b, v, refWidthPt)
-            "top" -> b.topPt = sizeValue(b, v, refWidthPt)
-            "right" -> b.rightPt = sizeValue(b, v, refWidthPt)
-            "bottom" -> b.bottomPt = sizeValue(b, v, refWidthPt)
+            "left" -> b.leftPt = sizeValue(b, v, refInlinePt)
+            "top" -> b.topPt = sizeValue(b, v, refInlinePt)
+            "right" -> b.rightPt = sizeValue(b, v, refInlinePt)
+            "bottom" -> b.bottomPt = sizeValue(b, v, refInlinePt)
             "image-rendering" -> when (v.trim().lowercase()) {
                 "pixelated", "crisp-edges", "optimizespeed", "-webkit-optimize-contrast", "-moz-crisp-edges" -> b.smoothImages = false
                 "auto", "smooth", "high-quality", "optimizequality" -> b.smoothImages = true
@@ -1034,11 +1074,7 @@ internal class StyleResolver(
             "object-fit" -> b.objectFit = when (v.trim().lowercase()) {
                 "contain" -> ObjectFit.CONTAIN; "cover" -> ObjectFit.COVER; else -> ObjectFit.FILL
             }
-            "writing-mode", "-webkit-writing-mode", "-epub-writing-mode" -> b.writingMode = when (v.trim().lowercase()) {
-                "vertical-rl", "tb-rl", "tb" -> WritingMode.VERTICAL_RL
-                "vertical-lr" -> WritingMode.VERTICAL_LR
-                else -> WritingMode.HORIZONTAL
-            }
+            in WRITING_MODE_NAMES -> writingModeOf(v)?.let { b.writingMode = it }
             "quotes" -> b.quotes = quotesValue(v.trim(), b.quotes)
             "text-transform" -> parseTextTransform(v)?.let { (case, wide) -> b.textTransform = case; b.fullWidth = wide }
             "letter-spacing" -> b.letterSpacingPt =
@@ -1065,11 +1101,11 @@ internal class StyleResolver(
             "border-spacing" -> len(b.fontSizePt)?.let { b.borderSpacingPt = it.coerceAtLeast(0.0) }
             "table-layout" -> b.tableLayoutFixed = v.trim().lowercase() == "fixed"
             else -> if (prop.removePrefix("-webkit-") in FlexValues.PROPERTIES) {
-                FlexValues.apply(b.flex, prop, v) { CssValues.length(it, b.fontSizePt, remPt, refWidthPt, viewportW, viewportH) }?.let { b.flex = it }
+                FlexValues.apply(b.flex, prop, v) { CssValues.length(it, b.fontSizePt, remPt, refInlinePt, viewportW, viewportH) }?.let { b.flex = it }
             } else if (prop.removePrefix("-webkit-") in COLUMN_PROPERTIES) {
                 columnValue(b, prop.removePrefix("-webkit-"), v)
             } else if (prop in GridValues.PROPERTIES) {
-                GridValues.apply(b.grid, prop, v) { CssValues.length(it, b.fontSizePt, remPt, refWidthPt, viewportW, viewportH) }?.let { b.grid = it }
+                GridValues.apply(b.grid, prop, v) { CssValues.length(it, b.fontSizePt, remPt, refInlinePt, viewportW, viewportH) }?.let { b.grid = it }
             }
         }
     }
@@ -1240,7 +1276,7 @@ internal class StyleResolver(
         "thin" -> 0.75
         "medium" -> 2.25
         "thick" -> 3.75
-        else -> CssValues.length(v, b.fontSizePt, remPt, refWidthPt, viewportW, viewportH)
+        else -> CssValues.length(v, b.fontSizePt, remPt, refInlinePt, viewportW, viewportH)
     }
 
     /** A `border-style` value, or null for one that is not a style, which leaves the declaration out. */
@@ -1262,7 +1298,7 @@ internal class StyleResolver(
     private fun columnValue(b: Builder, prop: String, v: String) {
         val t = v.trim().lowercase()
         fun count(w: String): Int? = w.toIntOrNull()?.takeIf { it >= 1 }
-        fun width(w: String): Double? = CssValues.length(w, b.fontSizePt, remPt, refWidthPt, viewportW, viewportH)?.takeIf { it > 0.0 && it.isFinite() }
+        fun width(w: String): Double? = CssValues.length(w, b.fontSizePt, remPt, refInlinePt, viewportW, viewportH)?.takeIf { it > 0.0 && it.isFinite() }
         fun rule(w: String): Boolean {
             borderStyle(w)?.let { b.ruleStyle = it; return true }
             CssValues.color(w)?.let { b.ruleColor = it; return true }
@@ -1303,14 +1339,14 @@ internal class StyleResolver(
         else -> CssValues.length(v, b.fontSizePt, remPt, ref, viewportW, viewportH)
     }
 
-    /** Vertical size: percentages against [refHeightPt] (null when it is 0). */
+    /** Block size: percentages against [refBlockPt] (null when it is 0). */
     private fun heightValue(b: Builder, v: String): Double? {
         val s = v.trim()
         if (s.endsWith("%")) {
-            if (refHeightPt <= 0.0) return null
-            return s.dropLast(1).toDoubleOrNull()?.let { it / 100.0 * refHeightPt }
+            if (refBlockPt <= 0.0) return null
+            return s.dropLast(1).toDoubleOrNull()?.let { it / 100.0 * refBlockPt }
         }
-        return sizeValue(b, s, refHeightPt)
+        return sizeValue(b, s, refBlockPt)
     }
 
     /** The size [v] gives, or null for a value this resolver cannot read. */
@@ -1776,6 +1812,7 @@ internal class StyleResolver(
                 lineHeightFactor = lineHeightFactor,
                 language = language,
                 customProperties = custom,
+                flow = principalMode,
             )
         }
     }
@@ -1827,6 +1864,7 @@ internal class StyleResolver(
         val UNPAINTED_IMAGES = listOf("radial-gradient(", "conic-gradient(", "repeating-", "image-set(", "cross-fade(")
         /** The attachments and boxes of a `background` layer, which are read and change nothing here. */
         val BACKGROUND_WORDS = setOf("scroll", "fixed", "local", "border-box", "padding-box", "content-box")
+        val WRITING_MODE_NAMES = setOf("writing-mode", "-webkit-writing-mode", "-epub-writing-mode")
         val POSITION_WORDS = setOf("left", "right", "top", "bottom", "center")
         const val INLINE_SPEC = 0xFFFFFF
         val WHITESPACE = Regex("[ \\t\\n\\u000B\\u000C\\r]+")

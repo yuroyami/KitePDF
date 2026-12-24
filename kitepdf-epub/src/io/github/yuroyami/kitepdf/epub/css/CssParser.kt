@@ -219,7 +219,7 @@ internal object CssParser {
             // A custom property's name keeps its case (CSS Custom Properties 1, 2; #1180).
             val name = c.substring(0, colon).trim()
             val custom = CustomProperties.isCustom(name)
-            val prop = if (custom) name else name.lowercase()
+            val prop = if (custom) name else name.lowercase().let { OLD_FLOW_NAMES[it] ?: it }
             var value = c.substring(colon + 1).trim()
             // The last two tokens of a value: `!` and `important`, with white space between them or not,
             // in any case (CSS Syntax 3, 5.4.6). Its comments are already gone (#1225).
@@ -260,11 +260,29 @@ internal object CssParser {
             LONGHANDS[prop]?.let { names -> for (n in names) emit(n, keyword); return }
         }
         when (prop) {
-            "margin", "padding" -> {
+            "margin", "padding", "inset" -> {
                 val v = splitWords(value)
-                if (v.size !in 1..4 || v.any { !isLength(it) && !(prop == "margin" && it.equals("auto", ignoreCase = true)) }) return
+                if (v.size !in 1..4 || v.any { !isLength(it) && !(prop != "padding" && it.equals("auto", ignoreCase = true)) }) return
                 val (top, right, bottom, left) = fourSides(v)
-                emit("$prop-top", top); emit("$prop-right", right); emit("$prop-bottom", bottom); emit("$prop-left", left)
+                val prefix = if (prop == "inset") "" else "$prop-"
+                emit("${prefix}top", top); emit("${prefix}right", right); emit("${prefix}bottom", bottom); emit("${prefix}left", left)
+            }
+            // The two ends of one axis (CSS Logical Properties 1, 4.2 to 4.5; #1181).
+            "margin-block", "margin-inline", "padding-block", "padding-inline", "inset-block", "inset-inline" -> {
+                val v = splitWords(value)
+                if (v.size !in 1..2 || v.any { !isLength(it) && !(!prop.startsWith("padding") && it.equals("auto", ignoreCase = true)) }) return
+                emit("$prop-start", v[0]); emit("$prop-end", v.last())
+            }
+            "border-block", "border-inline" -> emitBorder(listOf("${prop.substringAfter('-')}-start", "${prop.substringAfter('-')}-end"), value, ::emit)
+            "border-block-start", "border-block-end", "border-inline-start", "border-inline-end" ->
+                emitBorder(listOf(prop.substringAfter('-')), value, ::emit)
+            "border-block-width", "border-block-style", "border-block-color",
+            "border-inline-width", "border-inline-style", "border-inline-color" -> {
+                val axis = prop.substringBeforeLast('-')
+                val which = prop.substringAfterLast('-')
+                val v = splitWords(value)
+                if (v.size !in 1..2 || !v.all(borderPart(which))) return
+                emit("$axis-start-$which", v[0]); emit("$axis-end-$which", v.last())
             }
             "border" -> emitBorder(SIDES, value, ::emit)
             "border-top" -> emitBorder(listOf("top"), value, ::emit)
@@ -274,12 +292,7 @@ internal object CssParser {
             "border-width", "border-style", "border-color" -> {
                 val which = prop.substringAfter('-') // width|style|color
                 val v = splitWords(value)
-                val valid: (String) -> Boolean = when (which) {
-                    "width" -> ::isBorderWidth
-                    "style" -> { w -> w.lowercase() in BORDER_STYLES }
-                    else -> ::isColor
-                }
-                if (v.size !in 1..4 || !v.all(valid)) return
+                if (v.size !in 1..4 || !v.all(borderPart(which))) return
                 val (top, right, bottom, left) = fourSides(v)
                 emit("border-top-$which", top); emit("border-right-$which", right)
                 emit("border-bottom-$which", bottom); emit("border-left-$which", left)
@@ -293,6 +306,13 @@ internal object CssParser {
 
     /** Whether [w] is a length or a percentage, whatever it is relative to. */
     private fun isLength(w: String): Boolean = CssValues.length(w, 1.0, 1.0, 1.0) != null
+
+    /** What a `border-width`, `border-style` or `border-color` value may hold, by the last word of its name. */
+    private fun borderPart(which: String): (String) -> Boolean = when (which) {
+        "width" -> ::isBorderWidth
+        "style" -> { w -> w.lowercase() in BORDER_STYLES }
+        else -> ::isColor
+    }
 
     private fun isBorderWidth(w: String): Boolean = w.lowercase() in BORDER_WIDTH_KEYWORDS || isLength(w)
 
@@ -472,6 +492,15 @@ internal object CssParser {
     /** The priority at the end of a declaration's value. */
     private val IMPORTANT = Regex("![ \\t\\n\\r\\u000C]*important$", RegexOption.IGNORE_CASE)
 
+    /** The names of the flow-relative sides in WebKit's and Gecko's first versions, which old books still carry. */
+    private val OLD_FLOW_NAMES: Map<String, String> = buildMap {
+        for (name in listOf("margin", "padding")) {
+            for (vendor in listOf("-webkit-", "-moz-")) { put("$vendor$name-start", "$name-inline-start"); put("$vendor$name-end", "$name-inline-end") }
+            put("-webkit-$name-before", "$name-block-start")
+            put("-webkit-$name-after", "$name-block-end")
+        }
+    }
+
     private val CURRENT_COLORS = setOf("currentcolor", "windowtext", "canvastext", "buttontext", "fieldtext", "captiontext", "infotext", "menutext")
     private val DECORATION_LINES = setOf("none", "underline", "overline", "line-through", "blink")
     private val DECORATION_STYLES = setOf("solid", "double", "dotted", "dashed", "wavy")
@@ -489,6 +518,14 @@ internal object CssParser {
         put("border", SIDES.flatMap { side -> parts.map { "border-$side-$it" } })
         for (side in SIDES) put("border-$side", parts.map { "border-$side-$it" })
         for (part in parts) put("border-$part", SIDES.map { "border-$it-$part" })
+        put("inset", SIDES)
+        for (axis in listOf("block", "inline")) {
+            val ends = listOf("$axis-start", "$axis-end")
+            for (name in listOf("margin", "padding", "inset")) put("$name-$axis", ends.map { "$name-$it" })
+            put("border-$axis", ends.flatMap { end -> parts.map { "border-$end-$it" } })
+            for (end in ends) put("border-$end", parts.map { "border-$end-$it" })
+            for (part in parts) put("border-$axis-$part", ends.map { "border-$it-$part" })
+        }
         put("list-style", listOf("list-style-type", "list-style-position", "list-style-image"))
         put("text-decoration", listOf("text-decoration-line", "text-decoration-color"))
         put("font", listOf("font-style", "font-variant", "font-weight", "font-size", "line-height", "font-family"))

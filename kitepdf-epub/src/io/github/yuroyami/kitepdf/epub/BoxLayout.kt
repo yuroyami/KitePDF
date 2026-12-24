@@ -628,8 +628,8 @@ internal class BoxLayout(
     }
 
     private fun layoutImage(box: ImageBox, contentLeft: Double, contentW: Double, topY: Double) {
-        val ew = box.style.widthPt ?: box.attrWidth
-        val eh = box.style.heightPt ?: box.attrHeight
+        val ew = box.style.pageWidthPt ?: box.attrWidth
+        val eh = box.style.pageHeightPt ?: box.attrHeight
         // A remote picture whose box is sized on both sides keeps that box whether or not its
         // bytes have landed, and the page paints it once they have (#38).
         val remoteBox = if (box.svg == null && isRemoteUrl(box.zipPath) && ew != null && eh != null && ew > 0.0 && eh > 0.0) ew to eh else null
@@ -687,12 +687,12 @@ internal class BoxLayout(
         }
         var w = ew ?: (eh?.let { it / aspect } ?: natural ?: physicalRoomW)
         var h = eh ?: (w * aspect)
-        val cap = minOf(box.style.maxWidthPt ?: Double.MAX_VALUE, physicalRoomW)
+        val cap = minOf(box.style.pageMaxWidthPt ?: Double.MAX_VALUE, physicalRoomW)
         if (w > cap) { val s = cap / w; w = cap; h *= s }
         // Style clamps (proportional), then the hard page-height cap last.
-        box.style.maxHeightPt?.let { if (h > it) { val k = it / h; h = it; w *= k } }
-        box.style.minWidthPt?.let { if (w < it) { val k = it / w; w = it; h *= k } }
-        box.style.minHeightPt?.let { if (h < it) { val k = it / h; h = it; w *= k } }
+        box.style.pageMaxHeightPt?.let { if (h > it) { val k = it / h; h = it; w *= k } }
+        box.style.pageMinWidthPt?.let { if (w < it) { val k = it / w; w = it; h *= k } }
+        box.style.pageMinHeightPt?.let { if (h < it) { val k = it / h; h = it; w *= k } }
         if (h > physicalRoomH) { val s = physicalRoomH / h; h = physicalRoomH; w *= s }
         box.drawWidth = w; box.drawHeight = h
         val inlineSize = (if (vertical) h else w) + inset.inlineStart + inset.inlineEnd

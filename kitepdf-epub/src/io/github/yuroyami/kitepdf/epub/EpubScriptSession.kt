@@ -1083,11 +1083,11 @@ public class EpubScriptSession(
                 "text-align" -> style.textAlign.name.lowercase()
                 "position" -> style.position.name.lowercase()
                 "float" -> style.cssFloat.name.lowercase()
-                "width" -> style.widthPt?.let(::px) ?: "auto"
-                "height" -> style.heightPt?.let(::px) ?: "auto"
+                "width" -> style.pageWidthPt?.let(::px) ?: "auto"
+                "height" -> style.pageHeightPt?.let(::px) ?: "auto"
                 "z-index" -> style.zIndex?.toString() ?: "auto"
-                "left" -> style.leftPt?.takeIf { style.position != CssPosition.STATIC }?.let(::px) ?: "auto"
-                "top" -> style.topPt?.takeIf { style.position != CssPosition.STATIC }?.let(::px) ?: "auto"
+                "left" -> style.pageLeftPt?.takeIf { style.position != CssPosition.STATIC }?.let(::px) ?: "auto"
+                "top" -> style.pageTopPt?.takeIf { style.position != CssPosition.STATIC }?.let(::px) ?: "auto"
                 "transform" -> style.transform?.takeIf { it.isNotEmpty() }?.let { transformValue(el, it) } ?: "none"
                 else -> style.customProperties[property].orEmpty()
             }

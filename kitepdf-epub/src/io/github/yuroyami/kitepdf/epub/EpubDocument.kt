@@ -371,16 +371,17 @@ public class EpubDocument internal constructor(
      */
     internal fun scriptStyleOf(chapter: Int, el: KiteXmlNode.Element): ComputedStyle {
         val (width, height) = scriptViewportOf(chapter)
-        return styleIn(parsed.layoutSpine(chapter).rules, width, height, directionFor(chapter), el, fixedSizeScaleOf(chapter))
+        return styleIn(parsed.layoutSpine(chapter).rules, width, height, directionFor(chapter), el, fixedSizeScaleOf(chapter), vertical = !parsed.isFixed(chapter))
     }
 
     /** The cascade's style of [el] under [rules], in a window [width] by [height] points. */
     private fun styleIn(
         rules: List<StyleRule>, width: Double, height: Double, direction: Direction, el: KiteXmlNode.Element, fixedSizeScale: Double,
+        vertical: Boolean,
     ): ComputedStyle {
         val resolver = StyleResolver(
             rules, settings.fontSize, width, direction, height,
-            readerRules = readerRules, useAuthorCss = settings.usePublisherCss, fixedSizeScale = fixedSizeScale,
+            readerRules = readerRules, useAuthorCss = settings.usePublisherCss, fixedSizeScale = fixedSizeScale, vertical = vertical,
         )
         // The parser's root holds the document, and is no element of it.
         val chain = ArrayList<KiteXmlNode.Element>()
@@ -504,7 +505,7 @@ public class EpubDocument internal constructor(
         val language = ownLanguageOf(sp.tree) ?: parsed.metadata.language?.takeIf { it.isNotBlank() }
         val resolver = StyleResolver(
             sp.rules, settings.fontSize, width, directionOf(sp.tree), height,
-            readerRules = readerRules, useAuthorCss = settings.usePublisherCss, fixedSizeScale = fixedSizeScaleOf(chapter),
+            readerRules = readerRules, useAuthorCss = settings.usePublisherCss, fixedSizeScale = fixedSizeScaleOf(chapter), vertical = false,
         )
         val build = BoxBuilder(resolver, sp.path, parsed::mediaTypeOf, true, canvasImages::get, parsed::hasFile) { href -> resolvePath(sp.docDir, href) }.start(sp.tree)
         while (!build.step()) Unit
@@ -550,7 +551,7 @@ public class EpubDocument internal constructor(
     internal fun frameStyleOf(chapter: Int, path: String, el: KiteXmlNode.Element): ComputedStyle {
         val (width, height) = frameViewportOf(chapter, path)
         val sp = parsed.frameLayoutSpine(chapter, path)
-        return styleIn(sp?.rules.orEmpty(), width, height, directionOf(sp?.tree), el, fixedSizeScaleOf(chapter))
+        return styleIn(sp?.rules.orEmpty(), width, height, directionOf(sp?.tree), el, fixedSizeScaleOf(chapter), vertical = false)
     }
 
     /** Where [element] of the frame's laid-out tree is in the frame, in the frame's display space (#528). */
@@ -857,14 +858,16 @@ public class EpubDocument internal constructor(
     private fun fitsWidth(chapter: Int): Boolean = !parsed.isFixed(chapter)
 
     /** [buildDocRoot] as steps, each the next child of a block element (#389). */
-    private fun docRootBuild(chapter: Int): BoxBuilder.Run {
+    private fun docRootBuild(chapter: Int, onResolver: (StyleResolver) -> Unit = {}): BoxBuilder.Run {
         val sp = parsed.layoutSpine(chapter)
         val (layoutWidth, layoutHeight) =
             if (parsed.isFixed(chapter)) viewportOf(chapter) else contentWidth to pageContentHeight
         val resolver = StyleResolver(
             sp.rules, settings.fontSize, layoutWidth, directionFor(chapter), layoutHeight,
             readerRules = readerRules, useAuthorCss = settings.usePublisherCss, fixedSizeScale = fixedSizeScaleOf(chapter),
+            vertical = !parsed.isFixed(chapter),
         )
+        onResolver(resolver)
         return BoxBuilder(resolver, sp.path, parsed::mediaTypeOf, parsed.tracksElements(chapter), canvasImages::get, parsed::hasFile) { href -> resolvePath(sp.docDir, href) }.start(sp.tree)
     }
 
@@ -874,33 +877,6 @@ public class EpubDocument internal constructor(
      */
     private fun chapterRoot(chapter: Int, docRoot: BlockBox): BlockBox =
         BlockBox(ComputedStyle.initial(settings.fontSize, direction = directionFor(chapter)), listOf(docRoot))
-
-    /**
-     * The writing mode a chapter's root resolves, if it is a vertical one: `vertical-rl` is
-     * Japanese tategaki, columns running right to left, and `vertical-lr` runs its columns the
-     * other way. A document's principal writing mode is its own, from its root element or, in
-     * HTML, its body (CSS Writing Modes 3, 8, #507).
-     */
-    private fun verticalModeOf(docRoot: LayoutBox): io.github.yuroyami.kitepdf.epub.css.WritingMode? {
-        // The box of the document node has the initial style; the html element's computed style
-        // sits one level down and body's below that, so walk the first-child chain a few levels.
-        var box: LayoutBox? = docRoot
-        var depth = 0
-        while (box != null && depth < 4) {
-            val s = when (box) {
-                is BlockBox -> box.style
-                is TextBlockBox -> box.style
-                else -> null
-            }
-            val mode = s?.writingMode
-            if (mode == io.github.yuroyami.kitepdf.epub.css.WritingMode.VERTICAL_RL ||
-                mode == io.github.yuroyami.kitepdf.epub.css.WritingMode.VERTICAL_LR
-            ) return mode
-            box = (box as? BlockBox)?.children?.firstOrNull()
-            depth++
-        }
-        return null
-    }
 
     private fun fixedSpine(chapter: Int): FixedSpine? {
         if (!parsed.isFixed(chapter)) return null
@@ -1022,6 +998,7 @@ public class EpubDocument internal constructor(
         private var docRoot: BlockBox? = null
         private var root: BlockBox? = null
         private var run: BoxLayout.Run? = null
+        private var resolver: StyleResolver? = null
         /** The chapter's own writing mode, once its box tree is built (#507). */
         private var vertical = false
         private var verticalLr = false
@@ -1043,12 +1020,13 @@ public class EpubDocument internal constructor(
                     // Parsing the chapter's document and its style sheets, once for the book.
                     parsed.spine(chapter)
                 }
-                1 -> build = docRootBuild(chapter)
+                1 -> build = docRootBuild(chapter) { resolver = it }
                 2 -> if (!checkNotNull(build).step()) return false
                 3 -> {
                     val built = checkNotNull(checkNotNull(build).box)
-                    val mode = verticalModeOf(built)
-                    vertical = mode != null
+                    val mode = checkNotNull(resolver).principalMode
+                    resolver = null
+                    vertical = mode != io.github.yuroyami.kitepdf.epub.css.WritingMode.HORIZONTAL
                     verticalLr = mode == io.github.yuroyami.kitepdf.epub.css.WritingMode.VERTICAL_LR
                     // Vertical writing swaps the budgets: the inline (line-length) budget is
                     // the page content HEIGHT and each page holds contentWidth of columns.

@@ -221,7 +221,7 @@ internal class BoxBuilder(
                                 cs.cssFloat == CssFloat.NONE
                             ) {
                                 inl.addImage(
-                                    resolveHref(src), style, cs.widthPt ?: aw?.times(0.75), cs.heightPt ?: ah?.times(0.75), child.attrs["alt"], cs.objectFit, smoothImages = cs.smoothImages,
+                                    resolveHref(src), style, cs.pageWidthPt ?: aw?.times(0.75), cs.pageHeightPt ?: ah?.times(0.75), child.attrs["alt"], cs.objectFit, smoothImages = cs.smoothImages,
                                     element = child.takeIf { tracksElements },
                                 )
                             } else {
@@ -278,7 +278,7 @@ internal class BoxBuilder(
                         if ((cs.display == Display.INLINE || cs.display == Display.INLINE_BLOCK) && cs.cssFloat == CssFloat.NONE &&
                             hasTextBeside(child)
                         ) {
-                            inl.addImage("", style, cs.widthPt ?: w, cs.heightPt ?: h, alt = "", objectFit = cs.objectFit, smoothImages = cs.smoothImages, svg = svg, element = child.takeIf { tracksElements })
+                            inl.addImage("", style, cs.pageWidthPt ?: w, cs.pageHeightPt ?: h, alt = "", objectFit = cs.objectFit, smoothImages = cs.smoothImages, svg = svg, element = child.takeIf { tracksElements })
                         } else {
                             flush()
                             children.add(ImageBox(cs, "", svg, attrWidth = w, attrHeight = h).also { it.source = child })
@@ -296,7 +296,7 @@ internal class BoxBuilder(
                                 pendingAnchors += svgIds(child)
                                 val svgSem = svgSemantics(child, sem)
                                 inl.addImage(
-                                    "", style, cs.widthPt ?: svgSizePt(child.attrs["width"], cs), cs.heightPt ?: svgSizePt(child.attrs["height"], cs),
+                                    "", style, cs.pageWidthPt ?: svgSizePt(child.attrs["width"], cs), cs.pageHeightPt ?: svgSizePt(child.attrs["height"], cs),
                                     alt = if (svgSem.hidden) "" else svgSem.label, objectFit = cs.objectFit, smoothImages = cs.smoothImages, svg = svg,
                                     element = child.takeIf { tracksElements },
                                 )
@@ -451,8 +451,8 @@ internal class BoxBuilder(
         }
         val sized = cs.copy(
             display = Display.BLOCK,
-            widthPt = cs.widthPt ?: aw ?: EMBED_DEFAULT_WIDTH_PT,
-            heightPt = cs.heightPt ?: ah ?: EMBED_DEFAULT_HEIGHT_PT,
+            widthPt = cs.pageWidthPt ?: aw ?: EMBED_DEFAULT_WIDTH_PT,
+            heightPt = cs.pageHeightPt ?: ah ?: EMBED_DEFAULT_HEIGHT_PT,
         )
         return buildBlock(el, sized, ancestors, null, BLACK, parentSem = parentSem).also { it.embed = info }
     }
@@ -869,7 +869,7 @@ internal class BoxBuilder(
                             if (cs.display == Display.NONE) continue
                             val aw = child.attrs["width"]?.trim()?.removeSuffix("px")?.toDoubleOrNull()?.times(0.75)
                             val ah = child.attrs["height"]?.trim()?.removeSuffix("px")?.toDoubleOrNull()?.times(0.75)
-                            inl.addImage(resolveHref(src), style, cs.widthPt ?: aw, cs.heightPt ?: ah, child.attrs["alt"], cs.objectFit, smoothImages = cs.smoothImages, element = child.takeIf { tracksElements })
+                            inl.addImage(resolveHref(src), style, cs.pageWidthPt ?: aw, cs.pageHeightPt ?: ah, child.attrs["alt"], cs.objectFit, smoothImages = cs.smoothImages, element = child.takeIf { tracksElements })
                         }
                         continue
                     }
@@ -909,7 +909,7 @@ internal class BoxBuilder(
                         if (cs.display != Display.NONE) SvgImage.fromElement(drawing, null, canvasImages)?.let { svg ->
                             child.attrs["id"]?.takeIf { it.isNotBlank() }?.let(anchorSink::add)
                             inl.addImage(
-                                "", style, cs.widthPt ?: canvasSizePt(drawing, "width"), cs.heightPt ?: canvasSizePt(drawing, "height"),
+                                "", style, cs.pageWidthPt ?: canvasSizePt(drawing, "width"), cs.pageHeightPt ?: canvasSizePt(drawing, "height"),
                                 alt = "", objectFit = cs.objectFit, smoothImages = cs.smoothImages, svg = svg, element = child.takeIf { tracksElements },
                             )
                         }
@@ -924,7 +924,7 @@ internal class BoxBuilder(
                             anchorSink += svgIds(child)
                             val sem = svgSemantics(child, parentSem)
                             inl.addImage(
-                                "", style, cs.widthPt ?: svgSizePt(child.attrs["width"], cs), cs.heightPt ?: svgSizePt(child.attrs["height"], cs),
+                                "", style, cs.pageWidthPt ?: svgSizePt(child.attrs["width"], cs), cs.pageHeightPt ?: svgSizePt(child.attrs["height"], cs),
                                 alt = if (sem.hidden) "" else sem.label, objectFit = cs.objectFit, smoothImages = cs.smoothImages, svg = svg,
                                 element = child.takeIf { tracksElements },
                             )
