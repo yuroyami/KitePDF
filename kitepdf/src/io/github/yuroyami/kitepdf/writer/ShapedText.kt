@@ -113,7 +113,7 @@ public fun ContentStreamBuilder.paragraph(
     var consumed = 0
     for ((pi, para) in paragraphs.withIndex()) {
         val rtl = direction.rightToLeft() ?: (Bidi.baseLevel(codePoints(para)) == 1)
-        val broken = breakLines(para, maxWidth, hyphenator) { shaper.shape(it, rtl) }
+        val broken = breakLines(para, maxWidth, hyphenator) { shaper.shape(it, rtl).width }
         for ((li, b) in broken.withIndex()) {
             if (baseline - descent < y - 0.001) {
                 val rest = text.substring(consumed + b.start)
@@ -148,7 +148,7 @@ private fun TextDirection.rightToLeft(): Boolean? = when (this) {
 }
 
 /** [line] at ([x], [y]), its spaces widened by [stretch] thousandths of an em in all. */
-private fun ContentStreamBuilder.drawLine(font: ShapedFont, size: Double, x: Double, y: Double, line: ShapedLine, stretch: Double) {
+internal fun ContentStreamBuilder.drawLine(font: ShapedFont, size: Double, x: Double, y: Double, line: ShapedLine, stretch: Double) {
     if (line.glyphs.isEmpty()) return
     val drawn = line.toGlyphs(stretch)
     glyphs(font.font, size, x, y, drawn.glyphs, drawn.actualText, whenAmbiguous = drawn.whenAmbiguous)
@@ -191,17 +191,17 @@ private fun reversed(s: String): String {
 internal class BrokenLine(val start: Int, val text: String)
 
 /**
- * Greedy line breaking: the longest run of break units whose width without its trailing spaces
- * fits [maxWidth] thousandths of an em. A unit too wide for a line of its own breaks at a
+ * Greedy line breaking: the longest run of break units whose width without its trailing spaces, as
+ * [widthOf] measures it, fits [maxWidth]. A unit too wide for a line of its own breaks at a
  * hyphenation point, or else between characters.
  *
  * No line shapes much more text than it holds, so a phrase of Thai, which has no spaces, takes
  * a time that grows with its length and not with the square of it (#1138).
  */
-internal fun breakLines(para: String, maxWidth: Double, hyphenator: Hyphenator?, shape: (String) -> ShapedLine): List<BrokenLine> {
+internal fun breakLines(para: String, maxWidth: Double, hyphenator: Hyphenator?, widthOf: (String) -> Double): List<BrokenLine> {
     if (para.isBlank()) return listOf(BrokenLine(0, ""))
     val units = breakUnits(para)
-    fun widthOf(from: Int, to: Int) = shape(para.substring(from, to)).width
+    fun widthOf(from: Int, to: Int) = widthOf(para.substring(from, to))
     val out = ArrayList<BrokenLine>()
     var lineStart = 0
     var lineWidth = 0.0
@@ -215,7 +215,7 @@ internal fun breakLines(para: String, maxWidth: Double, hyphenator: Hyphenator?,
         // How much of the unit shows whether it fits: all of it, or a first part that is too wide by far.
         var upTo = minOf(from + FIRST_PART, end)
         var width = widthOf(from, upTo)
-        while (upTo < end && lineWidth + width <= maxWidth + 2000.0) {
+        while (upTo < end && lineWidth + width <= maxWidth * 1.1) {
             upTo = minOf(from + 2 * (upTo - from), end)
             width = widthOf(from, upTo)
         }
@@ -226,7 +226,7 @@ internal fun breakLines(para: String, maxWidth: Double, hyphenator: Hyphenator?,
             continue
         }
         // The unit does not fit: try to end this line with a hyphenated part of it.
-        val split = hyphenSplit(shape, para.substring(from, minOf(end, from + LONGEST_WORD)), maxWidth - lineWidth, hyphenator)
+        val split = hyphenSplit(widthOf, para.substring(from, minOf(end, from + LONGEST_WORD)), maxWidth - lineWidth, hyphenator)
         if (split != null) {
             out += BrokenLine(lineStart, para.substring(lineStart, from + split) + "-")
             lineStart = from + split; lineWidth = 0.0; pendingStart = lineStart
@@ -238,7 +238,7 @@ internal fun breakLines(para: String, maxWidth: Double, hyphenator: Hyphenator?,
             continue
         }
         // Alone and still too wide: as many characters as fit, at least one.
-        val cut = characterSplit(shape, para.substring(from, upTo), maxWidth)
+        val cut = characterSplit(widthOf, para.substring(from, upTo), maxWidth)
         out += BrokenLine(lineStart, para.substring(from, from + cut))
         lineStart = from + cut; lineWidth = 0.0; pendingStart = lineStart
     }
@@ -253,19 +253,19 @@ private const val FIRST_PART = 64
 private const val LONGEST_WORD = 256
 
 /** The longest hyphenated prefix of [word] that fits [room] with its hyphen, as a length, or null. */
-private fun hyphenSplit(shape: (String) -> ShapedLine, word: String, room: Double, hyphenator: Hyphenator?): Int? {
+private fun hyphenSplit(widthOf: (String) -> Double, word: String, room: Double, hyphenator: Hyphenator?): Int? {
     if (hyphenator == null || room <= 0) return null
     val letters = word.takeWhile { it.isLetter() || it.category == CharCategory.NON_SPACING_MARK }
     if (letters.length < 4) return null
     val points = runCatching { hyphenator.hyphenate(letters) }.getOrDefault(emptyList())
-    return points.sortedDescending().firstOrNull { p -> p in 1 until letters.length && shape(word.substring(0, p) + "-").width <= room }
+    return points.sortedDescending().firstOrNull { p -> p in 1 until letters.length && widthOf(word.substring(0, p) + "-") <= room }
 }
 
 /**
  * How many characters of [word] fit [maxWidth], never splitting a mark from its base: at least one
  * character. A phrase of Thai and its like splits between two syllables where one fits (#1137).
  */
-private fun characterSplit(shape: (String) -> ShapedLine, word: String, maxWidth: Double): Int {
+private fun characterSplit(widthOf: (String) -> Double, word: String, maxWidth: Double): Int {
     // The places where the word may split, each the end of a base with its marks.
     val places = ArrayList<Int>()
     var i = 0
@@ -281,7 +281,7 @@ private fun characterSplit(shape: (String) -> ShapedLine, word: String, maxWidth
         var tooWide = at.size
         while (tooWide - fits > 1) {
             val middle = (fits + tooWide) / 2
-            if (shape(word.substring(0, at[middle])).width <= maxWidth) fits = middle else tooWide = middle
+            if (widthOf(word.substring(0, at[middle])) <= maxWidth) fits = middle else tooWide = middle
         }
         return at.getOrElse(fits) { 0 }
     }
@@ -351,7 +351,7 @@ private const val CLOSERS = "、。，．！？：；）」』】〉》〕〗〙
 private fun isIdeograph(c: Char): Boolean =
     c in '぀'..'ヿ' || c in '㐀'..'䶿' || c in '一'..'鿿' || c in '豈'..'﫿' || c in '가'..'힯'
 
-private fun codePoints(s: String): IntArray {
+internal fun codePoints(s: String): IntArray {
     val out = ArrayList<Int>(s.length)
     var i = 0
     while (i < s.length) {

@@ -234,7 +234,7 @@ class ShapedTextTest {
         val shaper = ShapedFont.load(font("NotoSerifThai-Regular.otf")).shaper
         val words = listOf("ภาษา", "ไทย", "มี", "ระดับ", "เสียง", "ของ", "คำ").let { w -> List(8) { w }.flatten() }
         val text = words.joinToString("")
-        fun ends(): List<Int> = breakLines(text, 8_000.0, null) { shaper.shape(it, false) }.drop(1).map { it.start }
+        fun ends(): List<Int> = breakLines(text, 8_000.0, null) { shaper.shape(it, false).width }.drop(1).map { it.start }
         val free = WordBreakers.syllableStarts(text)!!
         ends().let { found -> assertTrue(found.size > 3 && found.all { free[it] }, "$found") }
         val starts = words.runningFold(0) { at, word -> at + word.length }
@@ -254,7 +254,7 @@ class ShapedTextTest {
         fun shapedFor(length: Int): Int {
             val text = phrase.repeat(length / phrase.length + 1).take(length)
             var glyphs = 0
-            val lines = breakLines(text, maxWidth = 25_000.0, hyphenator = null) { part -> shaper.shape(part, false).also { glyphs += it.glyphs.size } }
+            val lines = breakLines(text, maxWidth = 25_000.0, hyphenator = null) { part -> shaper.shape(part, false).also { glyphs += it.glyphs.size }.width }
             assertEquals(text, lines.joinToString("") { it.text })
             for ((i, line) in lines.withIndex()) {
                 assertTrue(shaper.shape(line.text, false).width <= 25_000.0, "line $i is too wide")

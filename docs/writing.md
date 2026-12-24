@@ -16,6 +16,43 @@ val pdf: ByteArray = PdfBuilder()
 
 `build()` returns the whole file. Save it or send it as it is.
 
+## Documents that lay themselves out
+
+`pdfDocument` takes a description of the content, as a Compose layout does, and wraps the text, shares out the columns and starts new pages by itself. It is in the `kitepdf` artifact:
+
+```kotlin
+import io.github.yuroyami.kitepdf.writer.TextAlign
+import io.github.yuroyami.kitepdf.writer.pdfDocument
+
+val bytes = pdfDocument(title = "Invoice 1042", language = "en") {
+    footer { page, pages -> text("Page $page of $pages", style.copy(size = 9.0, align = TextAlign.Center)) }
+
+    heading(1, "Invoice 1042")
+    row {
+        weight(1.0) { text("Sold to\nAda Lovelace") }
+        weight(1.0) { text("12 March 2026", style.copy(align = TextAlign.End)) }
+    }
+    table(3.0, 1.0) {
+        align = listOf(TextAlign.Start, TextAlign.End)
+        header("Item", "Price")
+        for (item in items) row(item.name, item.price)
+    }
+    column(padding = 12.0, background = RgbColor.gray(0.95)) {
+        text("Pay within 30 days.")
+        text("Pay online", style.copy(underline = true), link = "https://example.com/pay")
+    }
+}
+```
+
+- The parts are `text`, `heading`, `image`, `canvas`, `divider`, `spacer`, `bulletList`, `numberedList`, `list`, `table`, `row`, `column`, `keepTogether` and `pageBreak`. A cell, an item and a column hold any of them. `canvas` gives you the operators of a page for a drawing of your own.
+- A part that does not fit goes on over the page. A paragraph leaves two lines at least on each side, a heading stays with what follows, a table repeats its header, and a picture moves as a whole.
+- `header`, `footer` and `pageBackground` draw on each page. The first two get the number of the page and of all pages.
+- `PdfTextStyle` holds the size, the font, the color, the alignment and the height of a line. A scope passes its `style` on to the parts inside.
+- The default font is Helvetica, which has Western European characters only. For other languages, pass a `PdfFontFamily` of your own font files, whose text is shaped as `paragraph` shapes it: `PdfTextStyle(family = PdfFontFamily(ShapedFont.load(regular), bold = ShapedFont.load(bold)))`.
+- The document is [tagged](#tagged-documents), and its headings make the outline.
+
+The rest of this page is about `PdfBuilder`, which gives you each page to draw on yourself.
+
 ## Pages
 
 Each `page` call adds one page and runs its block at once. The pages keep the order of the calls. A page is US Letter unless you pass a width and a height in points (1/72 inch):
