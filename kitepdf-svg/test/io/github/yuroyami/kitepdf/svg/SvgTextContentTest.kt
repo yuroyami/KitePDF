@@ -86,4 +86,11 @@ class SvgTextContentTest {
         assertEquals("Label", text.plainText)
         assertEquals(1, text.search("abe").size)
     }
+
+    /** Tight type leaves less room than a space needs, so the space itself has to count (#1376). */
+    @Test
+    fun a_space_with_a_place_of_its_own_parts_two_words() {
+        val text = image("<text font-size=\"10\" y=\"20\" x=\"10 15 20 21.5 26 31\">ab cd</text>").textContent(KiteMatrix.IDENTITY).text
+        assertEquals("ab cd", text.plainText)
+    }
 }

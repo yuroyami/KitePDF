@@ -818,7 +818,8 @@ public class SvgImage private constructor(
                 (chars[j].dy ?: 0.0) == 0.0 && (chars[j].rotate ?: 0.0) == 0.0
             ) j++
             val text = buildString { for (k in i until j) append(chars[k].char) }
-            if (text.isNotBlank() && !c.pathHidden) {
+            // A space with a place of its own draws nothing, and yet it parts two words of the text.
+            if (!c.pathHidden) {
                 val glyphs = SvgText.glyphs(text, c.paint.fontSpec)
                 runs.add(TextRun(c.paint, c.penX, c.penY, glyphs, SvgText.width(glyphs, c.paint.fontSize), rotate, c.ids))
             }
@@ -918,6 +919,7 @@ public class SvgImage private constructor(
         val links = canvas as? SvgLinkCanvas
         for (run in layoutText(el, paint, depth)) {
             if (!run.paint.visible) continue
+            if (links == null && run.glyphs.all { it.text.isBlank() }) continue
             if (links != null) for (id in run.ids) links.open(null, id)
             // Text space is y-up; SVG is y-down, so the run is flipped in place.
             val toUser = compose(turnOf(run), KiteMatrix(1.0, 0.0, 0.0, -1.0, run.x, run.y))
