@@ -192,7 +192,8 @@ internal class XpsFiles(private val base: ZipReader) {
     }
 
     private companion object {
-        val PIECE = Regex("""(.+)/\[(\d+)](?:\.last)?\.piece""", RegexOption.IGNORE_CASE)
+        // JavaScript refuses a closing bracket without its backslash.
+        val PIECE = Regex("""(.+)/\[(\d+)\](?:\.last)?\.piece""", RegexOption.IGNORE_CASE)
         val MARKUP = listOf(".fdseq", ".fdoc", ".fpage", ".dict")
         val REFERENCE = Regex("""[\s:](Source|ImageSource|FontUri|Fill|Stroke|Color)\s*=\s*(?:"([^"]*)"|'([^']*)')""")
 
