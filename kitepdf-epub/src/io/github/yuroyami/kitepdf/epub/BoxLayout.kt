@@ -2190,7 +2190,9 @@ internal class BoxLayout(
         // speaker's name, and a play's acts wrapped a letter to a line (CSS 2.1, 17.5.2; #838).
         for (cell in allCells) {
             val span = spanWidth(cell.gridCol, cell.colspan)
-            layoutBlock(cell, tContentLeft + colX[cell.gridCol], span, tContentTop, forcedWidth = span)
+            // The first column of a right-to-left table is at the right (CSS 2.1, 17.5; #1222).
+            val x = if (s.direction == Direction.RTL) tableW - colX[cell.gridCol] - span else colX[cell.gridCol]
+            layoutBlock(cell, tContentLeft + x, span, tContentTop, forcedWidth = span)
         }
         // Row heights: single-row cells set the base; rowspan cells top up their last spanned row.
         val rowHeight = DoubleArray(rowCount)

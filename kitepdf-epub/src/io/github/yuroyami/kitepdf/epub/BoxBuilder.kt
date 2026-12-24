@@ -14,6 +14,7 @@ import io.github.yuroyami.kitepdf.epub.css.CssClear
 import io.github.yuroyami.kitepdf.epub.css.CssColor
 import io.github.yuroyami.kitepdf.epub.css.CssFloat
 import io.github.yuroyami.kitepdf.epub.css.CssVAlign
+import io.github.yuroyami.kitepdf.epub.css.Direction
 import io.github.yuroyami.kitepdf.epub.css.Display
 import io.github.yuroyami.kitepdf.epub.css.TextAlign
 import io.github.yuroyami.kitepdf.epub.css.WritingMode
@@ -700,18 +701,24 @@ internal class BoxBuilder(
                     val rowsSpanned = (cell.gridRow until cell.gridRow + cell.rowspan).toList()
                     val above = neighbours(cell, cols.map { key(cell.gridRow - 1, it) })
                     val below = neighbours(cell, cols.map { key(cell.gridRow + cell.rowspan, it) })
-                    val left = neighbours(cell, rowsSpanned.map { key(it, cell.gridCol - 1) })
-                    val right = neighbours(cell, rowsSpanned.map { key(it, cell.gridCol + cell.colspan) })
+                    // The first column of a right-to-left table is the one at the right (CSS 2.1, 17.5; #1222).
+                    val before = neighbours(cell, rowsSpanned.map { key(it, cell.gridCol - 1) })
+                    val after = neighbours(cell, rowsSpanned.map { key(it, cell.gridCol + cell.colspan) })
+                    val rtl = table.direction == Direction.RTL
+                    val left = if (rtl) after else before
+                    val right = if (rtl) before else after
+                    val firstCol = cell.gridCol == 0
+                    val lastCol = cell.gridCol + cell.colspan == colCount
                     val ns = s.copy(
                         borderTop = resolve(s.borderTop, above.map { it.style.borderBottom }, true, table.borderTop.takeIf { cell.gridRow == 0 }),
-                        borderLeft = resolve(s.borderLeft, left.map { it.style.borderRight }, true, table.borderLeft.takeIf { cell.gridCol == 0 }),
+                        borderLeft = resolve(s.borderLeft, left.map { it.style.borderRight }, !rtl, table.borderLeft.takeIf { if (rtl) lastCol else firstCol }),
                         borderBottom = resolve(
                             s.borderBottom, below.map { it.style.borderTop }, false,
                             table.borderBottom.takeIf { cell.gridRow + cell.rowspan == rowCount },
                         ),
                         borderRight = resolve(
-                            s.borderRight, right.map { it.style.borderLeft }, false,
-                            table.borderRight.takeIf { cell.gridCol + cell.colspan == colCount },
+                            s.borderRight, right.map { it.style.borderLeft }, rtl,
+                            table.borderRight.takeIf { if (rtl) firstCol else lastCol },
                         ),
                     ).withContentSizes()
                     if (ns == s) cell else BlockBox(ns, cell.children).also {
