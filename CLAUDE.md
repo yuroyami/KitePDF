@@ -11,7 +11,7 @@ Open work lives in GitHub Issues. There is no private planning file, and there n
 ### Git and CI
 
 - Work on the current branch, which is `main`. Do not create or switch branches.
-- Write commit subjects in lower case, as Conventional Commits. Add no `Co-Authored-By` line and no "Generated with" line.
+- Write commit subjects in lower case, as Conventional Commits.
 - Fetch, then push after each batch of commits. Do not ask first.
 - A CI run takes hours. Push one batch, then wait for its run to end before the next push, because a new push cancels the run.
 - Add `[skip ci]` to the last commit of a push that only changes docs, removes files or syncs history.
