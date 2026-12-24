@@ -68,6 +68,7 @@ readium-kt-toolkit/
 
 # The W3C EPUB test suite, checked out for EpubConformanceTest (#497).
 .epub-tests/
+.checkers/
 
 # Licensed real publications added for the corpus coverage gate (#624).
 !corpus/epub/se-arthur-conan-doyle-the-hound-of-the-baskervilles.epub
