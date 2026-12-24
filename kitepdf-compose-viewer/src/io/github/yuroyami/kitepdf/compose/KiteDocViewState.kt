@@ -455,8 +455,60 @@ public class KiteDocViewState(
         get() {
             if (viewportSize == IntSize.Zero) return false
             val (_, slack) = panRoom(zoom)
-            return (panAxes.x && slack.x > EPSILON) || (panAxes.y && slack.y > EPSILON)
+            return (panAxes.x && slack.x > EPSILON) || (panAxes.y && slack.y > EPSILON) || (stripHoldsPage && stripPageRoom().let { it.start < it.endInclusive })
         }
+
+    /**
+     * True while the host turned the scrolling of a continuous strip off (`userScrollEnabled`).
+     * The list then takes no drag and no wheel, and the gestures move it inside the page on
+     * screen, as they move an overflowing page of a pager (#1316).
+     */
+    internal var stripHoldsPage: Boolean = false
+
+    /** True when a strip's slots advance to the left, so its list counts from the right edge. */
+    internal var stripAdvancesLeft: Boolean = false
+
+    /**
+     * How far, in viewport px along the scroll axis, the strip may move and still show no page but
+     * the current one where that page can fill the view: back toward the start of the page at most,
+     * and on toward its end.
+     */
+    private fun stripPageRoom(): ClosedFloatingPointRange<Float> {
+        val place = (adapter as? LazyListScrollAdapter)?.placeOf(currentPage) ?: return 0f..0f
+        val vertical = panAxes == PanAxes.XOnly
+        val length = (if (vertical) viewportSize.height else viewportSize.width).toFloat()
+        val pan = if (vertical) panOffset.y else panOffset.x
+        val (from, to) = if (stripAdvancesLeft) length - place.endInclusive to length - place.start else place.start to place.endInclusive
+        val centre = length / 2f
+        val shownFrom = centre + (from - centre) * zoom + pan
+        val shownTo = centre + (to - centre) * zoom + pan
+        // Less than a pixel is rounding of the list, not a page that goes on.
+        return minOf(0f, length - shownTo + 0.5f)..maxOf(0f, -shownFrom - 0.5f)
+    }
+
+    /**
+     * Moves the view by [delta] viewport px as a finger, a fling or the wheel asks, and returns what
+     * it moved: [panBy], and in a strip that [stripHoldsPage], the strip itself within the page on
+     * screen (#1316).
+     */
+    internal fun moveView(delta: Offset): Offset {
+        val panned = panBy(delta)
+        if (!stripHoldsPage) return panned
+        val list = adapter as? LazyListScrollAdapter ?: return panned
+        val vertical = panAxes == PanAxes.XOnly
+        val asked = if (vertical) delta.y else delta.x
+        if (!asked.isFinite() || asked == 0f || zoom <= 0f) return panned
+        val room = stripPageRoom()
+        val wanted = asked.coerceIn(room.start, room.endInclusive)
+        // The pan that shows an end of the strip goes back first, and takes what the list cannot, as StripEndsPan has it.
+        val pan = if (vertical) panOffset.y else panOffset.x
+        var moved = if (pan != 0f && (wanted > 0f) != (pan > 0f)) panAlongScrollAxis(if (abs(wanted) > abs(pan)) -pan else wanted) else 0f
+        val sign = if (stripAdvancesLeft) 1f else -1f
+        val rest = wanted - moved
+        if (rest != 0f) moved += list.scrollNow(sign * rest / zoom) * sign * zoom
+        if (abs(wanted - moved) > EPSILON) moved += panAlongScrollAxis(wanted - moved)
+        return panned + if (vertical) Offset(0f, moved) else Offset(moved, 0f)
+    }
 
     /**
      * Search hits to paint as translucent quads over their pages (colour:
@@ -3103,6 +3155,17 @@ internal class LazyListScrollAdapter(private val listState: LazyListState) : Kit
 
     /** Scrolls the strip by [px], back toward its start when [px] is negative. Returns the distance it moved (#661). */
     suspend fun animateScrollBy(px: Float): Float = listState.animateScrollBy(px)
+
+    /** Moves the strip by [px] in this frame, back toward its start when [px] is negative, and returns the distance it moved. */
+    fun scrollNow(px: Float): Float = listState.dispatchRawDelta(px)
+
+    /** From where to where [slot] lies along the scroll axis in the list's own px, from the leading edge of the view, or null out of view. */
+    fun placeOf(slot: Int): ClosedFloatingPointRange<Float>? {
+        val info = listState.layoutInfo
+        val item = info.visibleItemsInfo.firstOrNull { it.index == slot } ?: return null
+        val start = (item.offset - info.viewportStartOffset).toFloat()
+        return start..start + item.size
+    }
 
     /** Jumps the strip by [px], back toward its start when [px] is negative. */
     suspend fun scrollBy(px: Float) {

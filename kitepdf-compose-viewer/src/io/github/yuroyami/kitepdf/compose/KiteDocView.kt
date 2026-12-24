@@ -168,9 +168,10 @@ import kotlinx.coroutines.launch
  *   where a text selection means nothing and a stray long press only gets in
  *   the way of panning.
  * @param userScrollEnabled gesture scrolling/swiping of the layout itself, the wheel that turns
- *   the page of a horizontal paged layout, a drag past the edge of a page that overflows, and
+ *   the page of a paged layout, a drag past the edge of a page that overflows, and
  *   the page keys of a keyboard once a press gives the view the focus. Panning a page that
- *   overflows is not paging: the finger and the wheel keep it, under [KiteZoomSpec.panEnabled].
+ *   overflows is not paging: the finger and the wheel keep it, under [KiteZoomSpec.panEnabled],
+ *   also in a strip, which they move inside the page on screen (#1316).
  *   Disable to drive paging exclusively through [KiteDocViewState] (nav buttons).
  * @param onPageRendered fires whenever a page finishes a FRESH screen raster:
  *   once per page and bitmap size, so again at each settled zoom when crisp zoom
@@ -274,6 +275,7 @@ public fun KiteDocView(
     val scriptScope = rememberCoroutineScope()
     val uriHandler = LocalUriHandler.current
     val scriptLane = remember { newScriptLane() }
+    val direction = LocalLayoutDirection.current
     // A continuous strip does not zoom out below fit: it would shrink into a band (#398).
     val zoomFloor = if (layout is KiteDocLayout.Continuous) maxOf(1f, zoomSpec.minZoom) else zoomSpec.minZoom
     val zoomRange = zoomFloor..maxOf(zoomFloor, zoomSpec.maxZoom)
@@ -307,6 +309,9 @@ public fun KiteDocView(
             }
             else -> KiteDocViewState.PanAxes.Both
         }
+        // A strip that the host keeps from scrolling still moves inside a page that overflows (#1316).
+        state.stripHoldsPage = layout is KiteDocLayout.Continuous && !userScrollEnabled
+        state.stripAdvancesLeft = (layout as? KiteDocLayout.Continuous)?.orientation == Orientation.Horizontal && direction == LayoutDirection.Rtl
         state.takeZoomRange(zoomRange)
     }
 
@@ -471,7 +476,9 @@ public fun KiteDocView(
     // never takes the focus from something inside the view, such as the caret of a form field.
     val keyFocus = remember { FocusRequester() }
     val focusInside = remember { booleanArrayOf(false) }
-    val direction = LocalLayoutDirection.current
+    val wheel = remember(state, layout, userScrollEnabled, zoomSpec.panEnabled, tapScope) {
+        WheelPaging(state, layout, enabled = userScrollEnabled, panEnabled = zoomSpec.panEnabled, scope = tapScope)
+    }
     Box(
         modifier
             .background(colors.viewportBackground)
@@ -488,7 +495,7 @@ public fun KiteDocView(
                 true
             }
             .focusable()
-            .kiteWheelPaging(state, layout, enabled = userScrollEnabled, panEnabled = zoomSpec.panEnabled, scope = tapScope)
+            .kiteWheelPaging(wheel)
             .kitePointerKind(state)
             .pointerInput(keyFocus) {
                 awaitEachGesture {
@@ -522,12 +529,12 @@ public fun KiteDocView(
                         is KiteDocLayout.Paged -> PagedLayout(
                             state, layout, zoomSpec, renderSpec, colors, pageSpacing,
                             userScrollEnabled, settledZoom, onPageRendered, pagePlaceholder,
-                            chapterPlaceholder, linkAwareTap,
+                            chapterPlaceholder, linkAwareTap, wheel,
                         )
                         is KiteDocLayout.Spread -> SpreadLayout(
                             state, layout, zoomSpec, renderSpec, colors, pageSpacing,
                             userScrollEnabled, settledZoom, onPageRendered, pagePlaceholder,
-                            chapterPlaceholder, linkAwareTap,
+                            chapterPlaceholder, linkAwareTap, wheel,
                         )
                         is KiteDocLayout.SinglePage -> SinglePageLayout(
                             state, layout, zoomSpec, renderSpec, colors,
@@ -1146,6 +1153,7 @@ private fun PagedLayout(
     pagePlaceholder: (@Composable (Int) -> Unit)?,
     chapterPlaceholder: (@Composable (chapter: Int) -> Unit)?,
     onTap: ((Offset) -> Unit)?,
+    wheel: WheelPaging,
 ) {
     // Seeded from the state and saving nothing of its own; see ContinuousLayout's seed comment.
     val pagerState = remember {
@@ -1207,7 +1215,7 @@ private fun PagedLayout(
             // The same taps and zoom gestures as a page, so a host's onTap still works here (#409).
             ChapterGapSlot(
                 state, index, Orientation.Vertical, colors, chapterPlaceholder, letterboxed = true,
-                gestures = if (isCurrent) pagePlace.modifier.kiteTransformGestures(state, zoomSpec, scope, pageTap) else Modifier,
+                gestures = (if (isCurrent) pagePlace.modifier.kiteTransformGestures(state, zoomSpec, scope, pageTap) else Modifier).kiteWheelOnPage(wheel),
                 zoom = if (isCurrent) ({ state.zoom }) else NO_ZOOM,
                 pan = if (isCurrent) ({ state.panOffset }) else NO_PAN,
             )
@@ -1216,9 +1224,9 @@ private fun PagedLayout(
             pageIndex = index,
             zoom = if (isCurrent) ({ state.zoom }) else NO_ZOOM,
             pan = if (isCurrent) ({ state.panOffset }) else NO_PAN,
-            gestures = if (isCurrent) {
+            gestures = (if (isCurrent) {
                 pagePlace.modifier.kiteTransformGestures(state, zoomSpec, scope, pageTap, pageTurn.takeIf { userScrollEnabled }).kiteSelectionGestures(state, haptics)
-            } else Modifier,
+            } else Modifier).kiteWheelOnPage(wheel),
             settledZoom = if (isCurrent) settledZoom else 1f,
             renderSpec = renderSpec,
             colors = colors,
@@ -2238,6 +2246,7 @@ private fun SpreadLayout(
     pagePlaceholder: (@Composable (Int) -> Unit)?,
     chapterPlaceholder: (@Composable (chapter: Int) -> Unit)?,
     onTap: ((Offset) -> Unit)?,
+    wheel: WheelPaging,
 ) {
     // Spreads pair pages across the whole book, so they wait until every chapter is laid out and
     // on the strip. Until then the chapter placeholder shows, and the loader lays the book out
@@ -2316,9 +2325,9 @@ private fun SpreadLayout(
             reverseOrder = layout.reverseLayout,
             zoom = if (isCurrent) ({ state.zoom }) else NO_ZOOM,
             pan = if (isCurrent) ({ state.panOffset }) else NO_PAN,
-            gestures = if (isCurrent) {
+            gestures = (if (isCurrent) {
                 spreadPlace.modifier.kiteTransformGestures(state, zoomSpec, scope, spreadTap, pageTurn.takeIf { userScrollEnabled }).kiteSelectionGestures(state, haptics)
-            } else Modifier,
+            } else Modifier).kiteWheelOnPage(wheel),
             recordGeometry = isCurrent,
             settledZoom = if (isCurrent) settledZoom else 1f,
             renderSpec = renderSpec,

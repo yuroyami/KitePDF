@@ -95,7 +95,7 @@ fun Reader(document: KiteDocument) {
     | `renderSpec` | How a page becomes pixels, see [Rasterized or vectorized](#rasterized-or-vectorized) |
     | `colors` | The paper, the viewport, the reading theme, the highlights and the selection, see [Colors and themes](#colors-and-themes) |
     | `pageSpacing` | The gap between two pages, or between two spreads in `Spread`, whose two pages touch. The pages of an EPUB roll have no gap. |
-    | `userScrollEnabled` | Lets a swipe, the mouse wheel and the page keys move the view |
+    | `userScrollEnabled` | Lets a swipe, the mouse wheel and the page keys go to another page. With `false`, a drag and the wheel still move the view inside a page that is larger than the view. |
     | `selectionEnabled` | Lets the reader select text, see [Text selection](#text-selection) |
     | `onPageRendered` | Gets each new screen bitmap of a page, see [When a page renders](#when-a-page-renders) |
     | `pagePlaceholder` | Shows in a page's place until its bitmap is ready, in `Rasterized` mode only |
@@ -285,8 +285,8 @@ On the desktop and the web, and on a tablet with a mouse or a keyboard, the view
 | --- | --- | --- |
 | Ctrl or Cmd with the wheel, or a trackpad pinch | Zooms about the pointer | `pinchEnabled = false` |
 | Ctrl or Cmd with plus, minus or 0 | Zooms in, zooms out, or goes back to fit | `pinchEnabled = false` |
-| The wheel in a horizontal `Paged` or `Spread` layout | Goes to the next or the previous page, one page for each wheel gesture | `userScrollEnabled = false` |
-| The wheel on a page that is larger than the view (zoomed, or with `KitePageFit.WIDTH`) | Moves the page. At the edge of the page, the next wheel gesture turns the page. | `userScrollEnabled = false` |
+| The wheel in a `Paged` or `Spread` layout | Goes to the next or the previous page, one page for each wheel gesture | `userScrollEnabled = false` |
+| The wheel on a page that is larger than the view (zoomed, or with `KitePageFit.WIDTH`) | Moves the page. At the edge of the page, the next wheel gesture turns the page. | `panEnabled = false`. `userScrollEnabled = false` turns off the page turn only. |
 | Page Down, Space, the down arrow | Goes to the next page | `userScrollEnabled = false` |
 | Page Up, Shift with Space, the up arrow | Goes to the previous page | `userScrollEnabled = false` |
 | The left and right arrows | Go to the previous and the next page. Where the pages advance to the left, the two arrows swap. | `userScrollEnabled = false` |

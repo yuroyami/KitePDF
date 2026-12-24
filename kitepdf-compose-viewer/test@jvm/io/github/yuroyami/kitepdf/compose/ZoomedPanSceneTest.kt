@@ -218,4 +218,73 @@ class ZoomedPanSceneTest {
             assertEquals(landed[0], landed[1], "$layout: a swipe at fit lands on page ${landed[0]}, a drag past the edge on ${landed[1]}")
         }
     }
+
+    /** With userScrollEnabled false, a drag and the wheel move a strip inside the page on screen only (#1316). */
+    @Test
+    fun with_user_scroll_off_a_zoomed_strip_moves_inside_its_page() {
+        for (orientation in listOf(Orientation.Vertical, Orientation.Horizontal)) {
+            for (direction in LayoutDirection.entries) {
+                val vertical = orientation == Orientation.Vertical
+                // A page of the shape of the view fills it on both axes.
+                viewerScene(
+                    KiteDocViewState(evenPdf(5, 200, 300), initialPage = 2), 200, 300,
+                    layout = KiteDocLayout.Continuous(orientation), userScrollEnabled = false, direction = direction,
+                ) {
+                    val name = "$orientation $direction"
+                    onTestUiThread { state.setZoom(2f) }
+                    driver.pumpFrames(3)
+                    fun edges() = placeOf(2).let { if (vertical) it.top to it.bottom else it.left to it.right }
+                    val length = if (vertical) 300f else 200f
+                    val before = edges().first
+                    val towardStart = if (vertical) Offset(0f, 100f) else Offset(100f, 0f)
+                    drag(Offset(60f, 100f), Offset(60f, 100f) + towardStart)
+                    assertTrue(edges().first > before + 40f, "$name: the drag did not move the page: from $before to ${edges().first}")
+                    repeat(6) { drag(Offset(60f, 100f), Offset(60f, 100f) + towardStart) }
+                    driver.pumpFrames(30)
+                    assertEquals(0f, edges().first, 1.5f, "$name: the drag did not stop at the start of the page")
+                    repeat(8) { drag(Offset(160f, 200f), Offset(160f, 200f) - towardStart) }
+                    driver.pumpFrames(30)
+                    assertEquals(length, edges().second, 1.5f, "$name: the drag did not stop at the end of the page")
+                    // The wheel moves it too, and stops at the same edges.
+                    val spin = if (vertical) Offset(0f, -1f) else Offset(-1f, 0f)
+                    notch(spin, Offset(100f, 150f))
+                    driver.pumpFrames(5)
+                    assertTrue(edges().second > length + 20f, "$name: the wheel did not move the page: ${edges()}")
+                    repeat(20) { notch(spin, Offset(100f, 150f)) }
+                    driver.pumpFrames(30)
+                    assertEquals(0f, edges().first, 1.5f, "$name: the wheel did not stop at the start of the page")
+                    assertEquals(2, state.currentPage, "$name: the strip left its page")
+                }
+            }
+        }
+    }
+
+    /** Two drags that find the page at its end are no double tap, and one is no tap, but a click after one is (#1316). */
+    @Test
+    fun a_drag_that_moves_nothing_is_no_tap() {
+        val state = KiteDocViewState(evenPdf(1, 200, 300))
+        val taps = ArrayList<Offset>()
+        viewerSceneOf(state, 200, 300, content = {
+            KiteDocView(state = state, modifier = Modifier.fillMaxSize(), userScrollEnabled = false, onTap = { taps += it })
+        }) {
+            repeat(3) { drag(Offset(60f, 100f), Offset(60f, 200f), steps = 3) }
+            click(Offset(100f, 150f))
+            driver.pumpUntilState { taps.isNotEmpty() }
+            driver.pumpFrames(30)
+            assertEquals(listOf(Offset(100f, 150f)), taps)
+            assertEquals(1f, state.zoom, "the drags zoomed the page")
+        }
+    }
+
+    /** With userScrollEnabled false, a strip of pages that fit the view stays where it is (#1316). */
+    @Test
+    fun with_user_scroll_off_a_strip_at_fit_does_not_scroll() {
+        viewerScene(KiteDocViewState(evenPdf(5, 200, 300), initialPage = 2), 200, 300, userScrollEnabled = false) {
+            val before = placeOf(2)
+            drag(Offset(100f, 250f), Offset(100f, 50f))
+            notch(Offset(0f, 3f), Offset(100f, 150f))
+            driver.pumpFrames(30)
+            assertEquals(before, placeOf(2))
+        }
+    }
 }

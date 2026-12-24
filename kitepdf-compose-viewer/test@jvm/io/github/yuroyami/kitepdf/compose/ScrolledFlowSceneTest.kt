@@ -173,4 +173,64 @@ class ScrolledFlowSceneTest {
             }
         }
     }
+
+    /** In a vertical pager the wheel goes on to the next page from the end of one that overflows (#1321). */
+    @Test
+    fun the_wheel_goes_on_past_the_end_of_a_page_in_a_vertical_pager() {
+        val cases = listOf(
+            Triple(KiteDocLayout.Paged(Orientation.Vertical), 2f, 1),
+            Triple(KiteDocLayout.Spread(Orientation.Vertical), 2f, 2),
+            Triple(KiteDocLayout.Paged(Orientation.Vertical, fit = KitePageFit.WIDTH), 1f, 1),
+            Triple(KiteDocLayout.Paged(Orientation.Vertical, reverseLayout = true, fit = KitePageFit.WIDTH), 1f, 1),
+        )
+        for ((layout, zoom, next) in cases) {
+            viewerScene(KiteDocViewState(evenPdf(4, 200, 600)), 200, 300, layout = layout) {
+                onTestUiThread { state.setZoom(zoom) }
+                driver.pumpFrames(3)
+                val pans = ArrayList<Float>()
+                // The page takes a few notches, and the first one past its end turns it.
+                while (state.currentPage == 0 && pans.size < 12) {
+                    notch(Offset(0f, 1f), Offset(100f, 150f))
+                    driver.pumpFrames(1)
+                    driver.pumpUntilState { !state.isScrollInProgress }
+                    pans += state.panOffset.y
+                }
+                assertEquals(next, state.currentPage, "$layout: the wheel stopped at the end of the page: $pans")
+                assertTrue(pans.size > 2, "$layout: the wheel turned a page that goes on below the view: $pans")
+            }
+        }
+    }
+
+    /** One wheel gesture turns one page that fits, in a vertical pager as in a horizontal one (#1321). */
+    @Test
+    fun a_wheel_gesture_turns_a_page_that_fits_in_a_vertical_pager() {
+        for ((layout, step) in listOf(KiteDocLayout.Paged(Orientation.Vertical) to 1, KiteDocLayout.Spread(Orientation.Vertical) to 2)) {
+            viewerScene(KiteDocViewState(evenPdf(6, 200, 300)), 200, 300, layout = layout) {
+                for (page in listOf(step, 2 * step, step)) {
+                    notch(Offset(0f, if (page == step && state.currentPage > step) -1f else 1f), Offset(100f, 150f))
+                    driver.pumpFrames(1)
+                    driver.pumpUntilState { !state.isScrollInProgress }
+                    driver.pumpFrames(5)
+                    assertEquals(page, state.currentPage, "$layout")
+                }
+            }
+        }
+    }
+
+    /** At the end of a vertical pager the wheel goes on to the container around the viewer (#1321). */
+    @Test
+    fun at_the_end_of_a_vertical_pager_the_wheel_reaches_the_container() {
+        val state = KiteDocViewState(evenPdf(2, 200, 300), initialPage = 1)
+        val outer = ScrollState(0)
+        viewerSceneOf(state, 200, 300, content = {
+            Column(Modifier.fillMaxSize().verticalScroll(outer)) {
+                KiteDocView(state = state, modifier = Modifier.fillMaxWidth().height(200.dp), layout = KiteDocLayout.Paged(Orientation.Vertical))
+                Spacer(Modifier.height(800.dp))
+            }
+        }) {
+            notch(Offset(0f, 3f), Offset(100f, 100f))
+            driver.pumpUntilState { outer.value > 0 }
+            assertEquals(1, state.currentPage)
+        }
+    }
 }

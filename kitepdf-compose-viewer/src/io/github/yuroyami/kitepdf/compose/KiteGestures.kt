@@ -20,11 +20,14 @@ import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.PointerEvent
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.isCtrlPressed
 import androidx.compose.ui.input.pointer.isMetaPressed
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.animation.core.AnimationState
 import androidx.compose.animation.core.animateDecay
@@ -43,6 +46,8 @@ import androidx.compose.ui.util.fastAny
 import androidx.compose.ui.util.fastFirstOrNull
 import androidx.compose.ui.util.fastForEach
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 
 /**
@@ -253,7 +258,7 @@ internal fun Modifier.kiteTransformGestures(
     return this
         .pointerInput(state, spec.doubleTapEnabled, spec.doubleTapZoom, spec.minZoom, onTap != null) {
             if (!spec.doubleTapEnabled && onTap == null) return@pointerInput
-            detectTapGestures(
+            detectStillTaps(
                 onTap = onTap,
                 onDoubleTap = if (spec.doubleTapEnabled) {
                     { tapPosition ->
@@ -335,7 +340,7 @@ internal fun Modifier.kiteTransformGestures(
                         val pan = event.calculatePan()
                         if (pan != Offset.Zero) {
                             travelled += pan
-                            val consumed = state.panBy(pan)
+                            val consumed = state.moveView(pan)
                             if (consumed != Offset.Zero) {
                                 panned = true
                                 event.changes.fastForEach { it.consume() }
@@ -364,7 +369,7 @@ internal fun Modifier.kiteTransformGestures(
                     AnimationState(0f, speed).animateDecay(exponentialDecay()) {
                         val step = value - last
                         last = value
-                        val moved = state.panBy(Offset(vx / speed * step, vy / speed * step))
+                        val moved = state.moveView(Offset(vx / speed * step, vy / speed * step))
                         // Both edges reached: nothing is left to move.
                         if (moved == Offset.Zero && step > 0.5f) cancelAnimation()
                     }
@@ -402,7 +407,50 @@ internal fun pagerTap(pager: NodePlace, page: NodePlace, onTap: ((Offset) -> Uni
  * lands here (#455). A page's own tap detector consumes the press first, so no tap fires twice.
  */
 internal fun Modifier.kiteStrayTaps(onTap: ((Offset) -> Unit)?): Modifier =
-    if (onTap == null) this else pointerInput(onTap) { detectTapGestures(onTap = onTap) }
+    if (onTap == null) this else pointerInput(onTap) { detectStillTaps(onTap = onTap) }
+
+/**
+ * [detectTapGestures] without the drags. It takes any press that nothing consumed for a tap, and a
+ * drag that finds the page at its end is one that nothing consumes, so two of them zoomed the page
+ * as a double tap does (#1316).
+ */
+internal suspend fun PointerInputScope.detectStillTaps(onTap: ((Offset) -> Unit)?, onDoubleTap: ((Offset) -> Unit)? = null) {
+    // The last two presses: where each lifted, and whether it had moved like a drag.
+    var before: Pair<Offset, Boolean>? = null
+    var last: Pair<Offset, Boolean>? = null
+    coroutineScope {
+        launch(start = CoroutineStart.UNDISPATCHED) {
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                var at = down.position
+                var dragged = false
+                while (true) {
+                    val change = awaitPointerEvent(PointerEventPass.Initial).changes.fastFirstOrNull { it.id == down.id } ?: break
+                    at = change.position
+                    if ((at - down.position).getDistance() > viewConfiguration.touchSlop) dragged = true
+                    if (!change.pressed) break
+                }
+                before = last
+                last = at to dragged
+            }
+        }
+        detectTapGestures(
+            onTap = onTap?.let { tap -> { at -> if (at to true != last && at to true != before) tap(at) } },
+            onDoubleTap = onDoubleTap?.let { doubleTap ->
+                { at ->
+                    val first = before
+                    val second = last
+                    when {
+                        first?.second != true && second?.second != true -> doubleTap(at)
+                        // One of the two was a drag, so the other is a tap of its own.
+                        second?.second != true -> onTap?.invoke(at)
+                        first?.second != true -> first?.let { onTap?.invoke(it.first) }
+                    }
+                }
+            },
+        )
+    }
+}
 
 /**
  * How the pager around a page turns: along [orientation], with the next page before the
@@ -443,78 +491,133 @@ internal suspend fun KiteDocViewState.turn(forward: Boolean, spread: Boolean) {
 }
 
 /**
- * The plain wheel turns the page of a horizontal [KiteDocLayout.Paged] or [KiteDocLayout.Spread]
- * layout, whose pager takes only the sideways wheel (#592). Down goes forward in reading order
- * and up goes back, whichever way the pages advance. One wheel gesture turns one page: the
- * events of a spun wheel or of a trackpad flick and its slowing tail come close together, so
- * the next turn waits for a pause of [WHEEL_TURN_PAUSE_MILLIS]. A gesture that goes more
- * sideways than down is the pager's. [enabled] turns it off.
+ * The plain wheel turns the page of a [KiteDocLayout.Paged] or [KiteDocLayout.Spread] layout
+ * (#592). Down goes forward in reading order and up goes back, whichever way the pages advance.
+ * One wheel gesture turns one page: the events of a spun wheel or of a trackpad flick and its
+ * slowing tail come close together, so the next turn waits for a pause of
+ * [WHEEL_TURN_PAUSE_MILLIS]. A gesture that goes more sideways than down is the pager's.
+ * [enabled] turns it off.
  *
  * In a pager or a single page, the wheel moves a page that overflows the view, a zoomed page or
  * a page fit to the width ([KitePageFit.WIDTH], #505). Once the page is at its edge, the next
  * wheel gesture turns it, so the reader scrolls down a chapter and then on into the next one.
+ *
+ * A vertical pager of Compose takes the plain wheel itself, and turns only when one gesture moves
+ * it by about half a page. So in a vertical layout each page takes the wheel first, through
+ * [kiteWheelOnPage] and the same [wheel], and the turns are those of a horizontal one (#1321).
+ *
+ * A strip scrolls with the wheel itself. With [enabled] false it does not, and the wheel then
+ * moves the view inside the page on screen, as in a pager (#1316).
  */
-internal fun Modifier.kiteWheelPaging(
-    state: KiteDocViewState,
-    layout: KiteDocLayout,
-    enabled: Boolean,
-    /** [KiteZoomSpec.panEnabled]: the wheel pans a page that overflows only where the finger does (#648). */
-    panEnabled: Boolean = true,
-    scope: CoroutineScope,
-): Modifier {
-    val spread = when (layout) {
-        is KiteDocLayout.Paged -> false.takeIf { layout.orientation == Orientation.Horizontal }
-        is KiteDocLayout.Spread -> true.takeIf { layout.orientation == Orientation.Horizontal }
-        else -> null
-    }
-    // A continuous strip scrolls with the wheel itself.
-    val pans = layout !is KiteDocLayout.Continuous && panEnabled
-    // Panning a page that overflows is not paging, so it stays on when [enabled] is false; only
-    // the turn follows it (#650).
-    val turns = spread.takeIf { enabled }
-    if (turns == null && !pans) return this
-    return pointerInput(state, turns, pans) {
-        val step = WHEEL_PAN_PER_NOTCH.toPx() / wheelUnitsPerNotch
-        var last = -1L
-        var armed = true
-        var sumX = 0f
-        var sumY = 0f
+internal fun Modifier.kiteWheelPaging(wheel: WheelPaging): Modifier =
+    if (wheel.idle) this else pointerInput(wheel) {
         awaitPointerEventScope {
             while (true) {
                 // Main pass: after the pages and the pager, so the wheel goes on reaching whatever takes it.
                 val event = awaitPointerEvent()
                 if (event.type != PointerEventType.Scroll) continue
-                val change = event.changes.firstOrNull() ?: continue
-                val time = change.uptimeMillis
-                if (last < 0 || time < last || time - last > WHEEL_TURN_PAUSE_MILLIS) {
-                    armed = true
-                    sumX = 0f
-                    sumY = 0f
-                }
-                last = time
-                // The pager may consume part of a sideways gesture; it still counts toward the gesture's direction.
-                sumX += change.scrollDelta.x
-                sumY += change.scrollDelta.y
-                if (change.isConsumed) continue
-                if (event.keyboardModifiers.isCtrlPressed || event.keyboardModifiers.isMetaPressed) continue
-                if (pans && state.overflows) {
-                    change.consume()
-                    val moved = state.panBy(Offset(-change.scrollDelta.x * step, -change.scrollDelta.y * step))
-                    // A gesture that moved the page does not turn it too, even once the page stops at its edge.
-                    if (moved != Offset.Zero) {
-                        armed = false
-                        continue
-                    }
-                } else if (state.isZoomed) continue
-                val turnsSpread = turns ?: continue
-                if (abs(sumY) <= abs(sumX)) continue
-                change.consume()
-                if (!armed || abs(sumY) < WHEEL_TURN_DELTA) continue
-                armed = false
-                val forward = sumY > 0f
-                scope.launch { state.turn(forward, turnsSpread) }
+                // A page of a vertical layout had this event already.
+                if (wheel.takenByPage) wheel.takenByPage = false else wheel.take(event, this)
             }
         }
+    }
+
+/** The wheel over one page of a vertical pager, which gets it before the pager does. See [kiteWheelPaging]. */
+internal fun Modifier.kiteWheelOnPage(wheel: WheelPaging?): Modifier =
+    if (wheel == null || wheel.idle || !wheel.vertical) this else pointerInput(wheel) {
+        awaitPointerEventScope {
+            while (true) {
+                val event = awaitPointerEvent()
+                if (event.type != PointerEventType.Scroll) continue
+                wheel.takenByPage = true
+                wheel.take(event, this)
+            }
+        }
+    }
+
+/** One view's plain wheel: what it does in [layout], and the gesture it is in. See [kiteWheelPaging]. */
+internal class WheelPaging(
+    private val state: KiteDocViewState,
+    private val layout: KiteDocLayout,
+    /** Whether the wheel turns pages: the view's `userScrollEnabled`. */
+    private val enabled: Boolean,
+    /** [KiteZoomSpec.panEnabled]: the wheel pans a page that overflows only where the finger does (#648). */
+    panEnabled: Boolean,
+    private val scope: CoroutineScope,
+) {
+    /** Whether a turn goes by whole spreads, or null where the wheel turns nothing. */
+    private val turnsSpread: Boolean? = when (layout) {
+        is KiteDocLayout.Paged -> false
+        is KiteDocLayout.Spread -> true
+        else -> null
+    }.takeIf { enabled }
+
+    // Panning a page that overflows is not paging, so it stays on when [enabled] is false; only
+    // the turn follows it (#650).
+    private val pans = panEnabled && (layout !is KiteDocLayout.Continuous || !enabled)
+
+    /** True when the pages of the layout advance down or up. */
+    val vertical: Boolean = when (layout) {
+        is KiteDocLayout.Paged -> layout.orientation == Orientation.Vertical
+        is KiteDocLayout.Spread -> layout.orientation == Orientation.Vertical
+        else -> false
+    }
+
+    /** True when the wheel has nothing to do here. */
+    val idle: Boolean get() = turnsSpread == null && !pans
+
+    /** Set by a page that took an event, for the handler around the pager, which sees the event next. */
+    var takenByPage: Boolean = false
+
+    private var last = -1L
+    private var armed = true
+    private var sumX = 0f
+    private var sumY = 0f
+
+    fun take(event: PointerEvent, density: Density) {
+        val step = with(density) { WHEEL_PAN_PER_NOTCH.toPx() } / wheelUnitsPerNotch
+        val change = event.changes.firstOrNull() ?: return
+        val time = change.uptimeMillis
+        if (last < 0 || time < last || time - last > WHEEL_TURN_PAUSE_MILLIS) {
+            armed = true
+            sumX = 0f
+            sumY = 0f
+        }
+        last = time
+        // The pager may consume part of a sideways gesture; it still counts toward the gesture's direction.
+        sumX += change.scrollDelta.x
+        sumY += change.scrollDelta.y
+        if (change.isConsumed) return
+        if (event.keyboardModifiers.isCtrlPressed || event.keyboardModifiers.isMetaPressed) return
+        // Whether the page overflows decides, not how far the zoom is from its minimum (#1306).
+        val overflows = state.overflows
+        if (pans && overflows) {
+            val moved = state.moveView(Offset(-change.scrollDelta.x * step, -change.scrollDelta.y * step))
+            // A gesture that moved the page does not turn it too, even once the page stops at its edge.
+            if (moved != Offset.Zero) {
+                change.consume()
+                armed = false
+                return
+            }
+            // At either end of a vertical pager the container around the viewer may take it.
+            if (turnsSpread == null || !vertical || !armed || canTurn(sumY > 0f)) change.consume()
+        } else if (overflows && state.isZoomed) return
+        val spread = turnsSpread ?: return
+        if (abs(sumY) <= abs(sumX)) return
+        if (armed && vertical && !canTurn(sumY > 0f)) return
+        change.consume()
+        if (!armed || abs(sumY) < WHEEL_TURN_DELTA) return
+        armed = false
+        val forward = sumY > 0f
+        scope.launch { state.turn(forward, spread) }
+    }
+
+    /** False at the end of the document on the side that a turn goes to. */
+    private fun canTurn(forward: Boolean): Boolean {
+        val spreads = state.adapter as? SpreadScrollAdapter
+        if (spreads != null) return spreads.neighbourSpreadPage(forward) != null
+        val slot = state.currentPage + if (forward) 1 else -1
+        return slot in 0 until state.itemCount
     }
 }
 
