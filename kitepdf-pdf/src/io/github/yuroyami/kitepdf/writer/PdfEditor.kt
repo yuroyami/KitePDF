@@ -1453,8 +1453,17 @@ public class PdfEditor internal constructor(
     /** Tracked page order, seeded from the base document on first structural op. */
     private var pageOrderState: MutableList<PdfReference>? = null
 
+    /**
+     * The reference in the page order that stands for each page of the opened document. Each is an
+     * object of its own, so two places that name one page (ISO 32000-1, 7.7.3) stay apart by identity
+     * after other pages went (#1159).
+     */
+    private val originalPlaces: List<PdfReference?> by lazy {
+        base.pages.map { page -> page.reference?.let { PdfReference(it.objectNumber, it.generation) } }
+    }
+
     private fun currentOrder(): MutableList<PdfReference> =
-        pageOrderState ?: base.pages.mapNotNull { it.reference }.toMutableList().also { pageOrderState = it }
+        pageOrderState ?: originalPlaces.filterNotNullTo(ArrayList()).also { pageOrderState = it }
 
     /**
      * Set the page `/Rotate` (clockwise, must be a multiple of 90). Normalised to
@@ -1479,7 +1488,12 @@ public class PdfEditor internal constructor(
      */
     public fun setPageOrder(orderedPageRefs: List<PdfReference>) {
         require(orderedPageRefs.isNotEmpty()) { "A document must have at least one page" }
-        changePageOrder { it.clear(); it.addAll(orderedPageRefs) }
+        changePageOrder { order ->
+            order.clear()
+            // The n-th mention of a page is its n-th place in the document.
+            val places = originalPlaces.filterNotNull().groupBy { it }.mapValues { it.value.iterator() }
+            orderedPageRefs.mapTo(order) { ref -> places[ref]?.takeIf { it.hasNext() }?.next() ?: ref }
+        }
     }
 
     /**
@@ -1506,11 +1520,13 @@ public class PdfEditor internal constructor(
         val target = page.reference?.objectNumber
             ?: throw IllegalArgumentException("Page ${page.index} has no indirect reference")
         // The page tree may name one page more than once (ISO 32000-1, 7.7.3), and only the place of
-        // this one goes: the n-th that is left, for the n-th page of the document with that object (#1159).
-        val nth = base.pages.subList(0, page.index.coerceIn(0, base.pages.size)).count { it.reference?.objectNumber == target }
+        // this one goes (#1159). Without it, a mention that is no place of the document goes, such as
+        // one that [insertPageAt] added.
+        val own = originalPlaces.getOrNull(page.index)
         changePageOrder { order ->
-            val places = order.indices.filter { order[it].objectNumber == target }
-            (places.getOrNull(nth) ?: places.lastOrNull())?.let { order.removeAt(it) }
+            var at = order.indexOfFirst { it === own }
+            if (at < 0) at = order.indexOfLast { ref -> ref.objectNumber == target && originalPlaces.none { it === ref } }
+            if (at >= 0) order.removeAt(at)
         }
     }
 
@@ -1672,7 +1688,8 @@ public class PdfEditor internal constructor(
         for ((i, ref) in before.withIndex()) places.getOrPut(ref) { ArrayDeque() }.addLast(i)
         val ranges = ArrayList<PageLabelRange>()
         for ((i, ref) in after.withIndex()) {
-            val was = places[ref]?.removeFirstOrNull()
+            // A page that has several places keeps the label of its own one.
+            val was = places[ref]?.let { left -> left.indexOfFirst { before[it] === ref }.let { if (it >= 0) left.removeAt(it) else left.removeFirstOrNull() } }
             val label = (if (was != null) tree.rangeAt(was) else removedLabels[ref] ?: grafter.labelOf(ref.objectNumber)) ?: PageLabelRange(i, null, "", 1)
             if (ranges.lastOrNull()?.let { it.continuesIn(label, i - it.firstPageIndex) } != true) ranges += label.copy(firstPageIndex = i)
         }

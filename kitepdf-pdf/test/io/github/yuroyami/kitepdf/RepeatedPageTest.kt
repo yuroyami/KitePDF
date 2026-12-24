@@ -45,6 +45,32 @@ class RepeatedPageTest {
         assertEquals(listOf("PAGE2", "PAGE1", "PAGE3"), texts(PdfDocument.open(first)))
     }
 
+    /** A page object means its own place, whatever went before it. */
+    @Test
+    fun removing_several_places_of_one_page_keeps_the_right_one() {
+        val doc = PdfDocument.open(
+            TestPdf.build(
+                listOf(
+                    "<< /Type /Catalog /Pages 2 0 R /PageLabels << /Nums [0 << /P (l) /S /D >>] >> >>",
+                    "<< /Type /Pages /Kids [3 0 R 5 0 R 3 0 R 7 0 R 3 0 R] /Count 5 >>",
+                    page(4), text("A"), page(6), text("B"), page(8), text("C"),
+                ),
+            ),
+        )
+        fun after(vararg removed: Int, order: List<Int>? = null): List<String> {
+            val editor = doc.edit()
+            order?.let { places -> editor.setPageOrder(places.map { PdfReference(doc.pages[it].reference!!.objectNumber, 0) }) }
+            for (i in removed) editor.removePage(doc.pages[i])
+            return PdfDocument.open(editor.saveRewritten()).let { saved -> saved.pages.map { it.extractText().trim() + it.label } }
+        }
+        assertEquals(listOf("Bl2", "Cl4", "Al5"), after(0, 2))
+        assertEquals(listOf("Bl2", "Cl4", "Al5"), after(2, 0))
+        assertEquals(listOf("Al1", "Bl2", "Cl4"), after(4, 2))
+        assertEquals(listOf("Bl2", "Al3", "Cl4"), after(0, 4))
+        assertEquals(listOf("Bl2", "Cl4", "Al5"), after(0, 2, order = listOf(0, 1, 2, 3, 4)))
+        assertEquals(listOf("Bl2", "Al3", "Cl4", "Al5"), after(0, 0), "a page that is gone takes no other place with it")
+    }
+
     @Test
     fun a_node_that_names_itself_or_its_parent_ends() {
         for (kids in listOf("[2 0 R 3 0 R]", "[5 0 R 3 0 R]")) {
