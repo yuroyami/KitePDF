@@ -46,6 +46,16 @@ internal class ScriptDom(
     /** Elements made by a script and not yet in the tree, and every fragment, by number. */
     private val fragments = HashSet<KiteXmlNode.Element>()
 
+    /** The ids and names that markup gave since the script side last took them, which may name globals (#1263). */
+    private val newNames = LinkedHashSet<String>()
+
+    fun takeNewNames(): List<String> = newNames.toList().also { newNames.clear() }
+
+    private fun noteNames(el: KiteXmlNode.Element) {
+        el.attrs["id"]?.let(newNames::add)
+        el.attrs["name"]?.let(newNames::add)
+    }
+
     /** The fragment that holds what is in each `template` element, which has no children (HTML, 4.12.3; #1275), and the template of each. */
     private val contents = HashMap<KiteXmlNode.Element, KiteXmlNode.Element>()
     private val contentHosts = HashMap<KiteXmlNode.Element, KiteXmlNode.Element>()
@@ -272,6 +282,7 @@ internal class ScriptDom(
             names[e] = name
             if (raw != null && html) attributeLists[e] = htmlAttributes(raw, name.namespace)
             if (raw != null && relayout) e.attrs = layoutAttributes(attributes(e), e.attrs)
+            noteNames(e)
             for (i in e.children.indices.reversed()) {
                 val c = e.children[i]
                 if (c is KiteXmlNode.Element) stack.add(Triple(c, e, inScope))
@@ -1100,6 +1111,7 @@ internal class ScriptDom(
         instructions.putAll(parsed.instructions)
         doctypes.putAll(parsed.doctypes)
         for (c in parsed.nodes) registerTexts(c)
+        for (el in parsed.names.keys) noteNames(el)
     }
 
     /** The children of a new HTML document for [markup]: what HTML's parser makes of it, `html`, `head` and `body` included (#547). */

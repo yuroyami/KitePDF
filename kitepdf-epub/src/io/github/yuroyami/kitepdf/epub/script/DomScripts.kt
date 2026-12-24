@@ -21,6 +21,7 @@ var scriptsMade = 0;
 function scriptElementsAt(id) { return K.scripts(id); }
 /* Marks the scripts that markup parsing put at and under [id], and in the templates there, as started, so none of them runs. */
 function markMarkupScripts(id) {
+  noteNames();
   var list = K.scripts(id, true);
   for (var i = 0; i < list.length; i++) if (!MapHas(startedScripts, list[i])) MapSet(startedScripts, list[i], true);
 }

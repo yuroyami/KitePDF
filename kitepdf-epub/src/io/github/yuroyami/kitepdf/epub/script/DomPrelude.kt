@@ -29,6 +29,7 @@ internal val DOM_PRELUDE: String = buildString {
     append(DOM_PRELUDE_ELEMENTS)
     append(DOM_PRELUDE_SCRIPTS)
     append(DOM_PRELUDE_ERRORS)
+    append(DOM_PRELUDE_NAMED)
     append(DOM_PRELUDE_FORMS)
     append(DOM_PRELUDE_CANVAS)
     append(DOM_PRELUDE_TAIL)
@@ -1026,6 +1027,7 @@ function plainAttrNames(id) {
 function attributeChanged(el, name, set) {
   // Setting or removing the nonce attribute sets the element's nonce (HTML, 2.6.3), and setting
   // async ends the forced async of a script element a script made (HTML, 4.12.1).
+  if (set && (name === 'id' || name === 'name')) noteName(K.attr(el.__id, name));
   if (name === 'nonce') WeakMapSet(nonces, el, set ? K.attr(el.__id, 'nonce') : '');
   if (name === 'async' && set) WeakMapSet(forceAsync, el, false);
   // Setting the src of a script element that waited without one prepares it (#935).
@@ -2080,7 +2082,7 @@ Document.prototype.hasFocus = function () { return idOf(this) === rootId; };
 function writeHtml(doc, html) {
   var at = doc.__script;
   // A script element that the writing script writes runs, as the parser would run it (#935).
-  if (at) { K.write(at.__id, html); prepareScriptsAt(scriptElementsAt(rootId)); return; }
+  if (at) { K.write(at.__id, html); noteNames(); prepareScriptsAt(scriptElementsAt(rootId)); return; }
   var body = bodyOf(idOf(doc));
   if (body !== null) { check(K.insertHtml(body.__id, 'beforeend', html), 'write'); markMarkupScripts(body.__id); startParsedImages(body.__id); }
 }
@@ -2581,6 +2583,7 @@ var api = {
   structuredClone: structuredClone
 };
 (function (names) { for (var i = 0; i < names.length; i++) global[names[i]] = api[names[i]]; })(ObjectKeys(api));
+noteNames();
 /* The interface objects, and the constructors such as Image, are properties of the global that a
    for-in does not see, as Web IDL, 3.7, defines them. */
 (function () {
