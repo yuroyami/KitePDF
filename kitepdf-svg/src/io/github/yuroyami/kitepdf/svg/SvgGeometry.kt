@@ -283,9 +283,9 @@ public class SvgGeometry(
             "use" -> {
                 node.refers = true
                 val target = node.el.attrs["href"]?.trim()?.removePrefix("#")?.takeIf { it.isNotEmpty() }?.let { image.find(it, node.el) }
-                if (target == null || node.uses.any { it === target } || image.refersBack(node.el, target, node.paint)) emptyList()
+                if (target == null || image.refersBack(node.el, target, node.paint.copy(useTargets = node.uses))) emptyList()
                 else if (target.tag.lowercase() != "symbol" && !isDrawn(target)) emptyList()
-                else listOf(place(target, node, node.owner ?: node.el, node.uses + target)).filterNot(::isClosed)
+                else listOf(place(target, node, node.owner ?: node.el, node.uses + node.el + target)).filterNot(::isClosed)
             }
             "switch" -> listOfNotNull(image.firstPassingChild(node.el)).filter(::isDrawn).map { child(it, node) }
             in HOLDERS -> node.el.children.filterIsInstance<KiteXmlNode.Element>().filter(::isDrawn).map { child(it, node) }.filterNot(::isClosed)
