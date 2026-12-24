@@ -14,11 +14,25 @@ public object Sha256 {
         return state.digest()
     }
 
-    private class ShaState {
-        private val h = intArrayOf(
+    /** SHA-224 (FIPS 180-4, 5.3.2 and 6.3): SHA-256 from other first values, cut to 28 bytes. */
+    internal fun hash224(input: ByteArray): ByteArray {
+        val state = ShaState(
+            intArrayOf(
+                0xC1059ED8.toInt(), 0x367CD507, 0x3070DD17, 0xF70E5939.toInt(),
+                0xFFC00B31.toInt(), 0x68581511, 0x64F98FA7, 0xBEFA4FA4.toInt(),
+            ),
+        )
+        state.update(input)
+        state.finish()
+        return state.digest().copyOf(28)
+    }
+
+    private class ShaState(
+        private val h: IntArray = intArrayOf(
             0x6A09E667.toInt(), 0xBB67AE85.toInt(), 0x3C6EF372, 0xA54FF53A.toInt(),
             0x510E527F, 0x9B05688C.toInt(), 0x1F83D9AB, 0x5BE0CD19,
-        )
+        ),
+    ) {
         private val buffer = ByteArray(64)
         private var bufLen = 0
         private var byteCount = 0L

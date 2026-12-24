@@ -41,7 +41,7 @@ KitePDF is not at version 1.0 yet, so its public API can change in a minor relea
 | Images | ImageKodec, a pure-Kotlin codec library, decodes PNG, JPEG, GIF, BMP, TIFF, WebP, AVIF, JPEG XL and JPEG 2000 images, and the JBIG2 and CCITT data of PDF files |
 | Color | Device color spaces, CalGray and CalRGB, Lab, Indexed, Separation and DeviceN. ICC profiles for gray, RGB and CMYK, with matrix and TRC or with lookup tables, through the rendering intent of the document. A CMYK output intent converts DeviceCMYK. |
 | Signing | `PdfSigner` prepares the signature field and the byte range, then embeds the CMS signature. Your app makes the signature with its own key. |
-| Signature validation | CMS, CAdES and PKCS #1 signatures and document timestamps, with RSA and ECDSA. The result gives the signer, the certificate chain, the trust in the anchors that you give, and the changes made after signing. |
+| Signature validation | CMS, CAdES and PKCS #1 signatures and document timestamps, with RSA, ECDSA and EdDSA. The result gives the signer, the certificate chain, the trust in the anchors that you give, and the changes made after signing. |
 
 The README lists [a few limitations to know about](https://github.com/yuroyami/KitePDF#a-few-limitations-to-know-about). Missing features and known bugs are [open issues](https://github.com/yuroyami/KitePDF/issues).
 

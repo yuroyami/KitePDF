@@ -84,7 +84,14 @@ internal enum class Hash(val oid: String, val digest: (ByteArray) -> ByteArray) 
     SHA1("1.3.14.3.2.26", Sha1::hash),
     SHA256("2.16.840.1.101.3.4.2.1", io.github.yuroyami.kitepdf.crypto.Sha256::hash),
     SHA384("2.16.840.1.101.3.4.2.2", io.github.yuroyami.kitepdf.crypto.Sha512::hash384),
-    SHA512("2.16.840.1.101.3.4.2.3", io.github.yuroyami.kitepdf.crypto.Sha512::hash);
+    SHA512("2.16.840.1.101.3.4.2.3", io.github.yuroyami.kitepdf.crypto.Sha512::hash),
+    SHA224("2.16.840.1.101.3.4.2.4", io.github.yuroyami.kitepdf.crypto.Sha256::hash224),
+    SHA3_256("2.16.840.1.101.3.4.2.8", io.github.yuroyami.kitepdf.crypto.Sha3::hash256),
+    SHA3_384("2.16.840.1.101.3.4.2.9", io.github.yuroyami.kitepdf.crypto.Sha3::hash384),
+    SHA3_512("2.16.840.1.101.3.4.2.10", io.github.yuroyami.kitepdf.crypto.Sha3::hash512),
+
+    /** With 64 bytes of output, as a CMS message digest has them (RFC 8702, 3.1; RFC 8419, 3.1 for Ed448). */
+    SHAKE256("2.16.840.1.101.3.4.2.12", { io.github.yuroyami.kitepdf.crypto.Sha3.shake256(it, 64) });
 
     companion object {
         fun byOid(oid: String?): Hash? = entries.firstOrNull { it.oid == oid }

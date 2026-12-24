@@ -29,6 +29,9 @@ internal object SigFixtures {
 
     fun ecKeys(curve: String = "secp256r1"): KeyPair = KeyPairGenerator.getInstance("EC").apply { initialize(ECGenParameterSpec(curve)) }.generateKeyPair()
 
+    /** An "Ed25519" or "Ed448" key pair. */
+    fun edwardsKeys(curve: String): KeyPair = KeyPairGenerator.getInstance(curve).generateKeyPair()
+
     fun concat(parts: List<ByteArray>): ByteArray = parts.fold(ByteArray(0)) { acc, p -> acc + p }
 
     fun seq(vararg parts: ByteArray): ByteArray = Asn1.encode(0x30, concat(parts.toList()))
@@ -77,6 +80,9 @@ internal object SigFixtures {
     /** A key pair with its certificate, and how it signs. */
     class Identity(val keys: KeyPair, val cert: ByteArray, val name: ByteArray, val issuerName: ByteArray, val serial: BigInteger, val ski: ByteArray) {
         val isEc: Boolean get() = keys.private.algorithm == "EC"
+
+        /** "Ed25519" or "Ed448", or null for another kind of key. */
+        val edwards: String? get() = if (keys.public.algorithm != "EdDSA") null else if (keys.public.encoded.size > 50) "Ed448" else "Ed25519"
 
         /** The JCA name and the AlgorithmIdentifier of this identity's default signature. */
         val jcaAlgorithm: String get() = if (isEc) "SHA256withECDSA" else "SHA256withRSA"
@@ -176,8 +182,9 @@ internal object SigFixtures {
                 )
                 algorithm(RSA_PSS, params) to signer.sign(covered, "RSASSA-PSS", o.pss)
             }
+            signer.edwards != null -> algorithm(if (signer.edwards == "Ed448") "1.3.101.113" else "1.3.101.112") to signer.sign(covered, signer.edwards!!)
             signer.isEc -> algorithm(o.ecOid) to signer.sign(covered, o.ecJca)
-            else -> algorithm(RSA, NULL) to signer.sign(covered, o.digestJca.replace("-", "") + "withRSA")
+            else -> algorithm(RSA, NULL) to signer.sign(covered, (if (o.digestJca.startsWith("SHA3")) o.digestJca else o.digestJca.replace("-", "")) + "withRSA")
         }
         val finalSignature = if (o.corruptSignature) signature.copyOf().also { it[it.size / 2] = (it[it.size / 2] + 1).toByte() } else signature
         val sid = if (o.bySubjectKeyId) Asn1.encode(0x80, signer.ski) else seq(signer.issuerName, int(signer.serial))

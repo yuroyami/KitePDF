@@ -1,9 +1,10 @@
 package io.github.yuroyami.kitepdf.crypto.sig
 
-/** The public key of a certificate: RSA, or a point on one of the NIST curves (#203). */
+/** The public key of a certificate: RSA, a point on one of the NIST curves (#203), or an Ed25519 or Ed448 key, encoded (#1283). */
 internal sealed class PublicKey {
     class RsaKey(val n: BigNat, val e: BigNat) : PublicKey()
     class EcKey(val curve: EcCurve, val x: BigNat, val y: BigNat) : PublicKey()
+    class EdKey(val curve: EdCurve, val point: ByteArray) : PublicKey()
 }
 
 /**
@@ -149,7 +150,7 @@ internal class X509(
                     val (x, y) = curve.decodePoint(bits) ?: return null
                     PublicKey.EcKey(curve, x, y)
                 }
-                else -> null
+                else -> EdCurve.byOid(algorithm.children.firstOrNull()?.oid())?.let { PublicKey.EdKey(it, bits) }
             }
         }
 
