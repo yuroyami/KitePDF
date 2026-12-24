@@ -112,11 +112,15 @@ internal object Overprint {
         return NamedInks(target, process, spots)
     }
 
-    /** Paints a flat colour through the original coverage, alpha, clipping and blend mode. */
+    /**
+     * Paints a flat colour through the original coverage, alpha, clipping and blend mode. A canvas
+     * with a reading theme declines: the pixels under the paint hold the theme's colours, not the
+     * inks of the page, so the paint goes through the theme without overprint (#1067).
+     */
     fun paint(
         canvas: KiteCanvas, region: KiteRectangle, ctm: KiteMatrix, ink: Paint,
         blendMode: KiteBlendMode, content: () -> Unit,
-    ): Boolean = canvas.rasterStep(region, ctm) { scope ->
+    ): Boolean = !canvas.recolors && canvas.rasterStep(region, ctm) { scope ->
         val backdrop = scope.backdrop() ?: return@rasterStep false
         val alone = scope.render(null, content)
         val out = KiteRaster(scope.width, scope.height)
@@ -149,7 +153,7 @@ internal object Overprint {
      * normal image supplies coverage, including its colour key and soft mask.
      */
     fun image(canvas: KiteCanvas, image: KiteImageData, s: GraphicsState, outputIntent: KiteColorSpace?, content: () -> Unit): Boolean {
-        if (!s.overprintFill || image.isImageMask || image.kind != KiteImageData.Kind.RAW) return false
+        if (canvas.recolors || !s.overprintFill || image.isImageMask || image.kind != KiteImageData.Kind.RAW) return false
         val source = image.resolvedColorSpace as? KiteColorSpace.DeviceN ?: return false
         val inks = namedInks(source, outputIntent?.withIntent(s.renderingIntent, s.blackPointCompensation)) ?: return false
         val bytes = image.pixelBytes ?: return false

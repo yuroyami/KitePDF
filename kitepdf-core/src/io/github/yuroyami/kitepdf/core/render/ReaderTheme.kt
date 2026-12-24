@@ -288,6 +288,7 @@ internal class ThemedCanvas(
     }
 
     override val resolvesGlyphOutlines: Boolean get() = inner.resolvesGlyphOutlines
+    override val recolors: Boolean get() = true
 
     override fun beginPage(widthPt: Double, heightPt: Double, deviceCtm: KiteMatrix) =
         inner.beginPage(widthPt, heightPt, deviceCtm)
