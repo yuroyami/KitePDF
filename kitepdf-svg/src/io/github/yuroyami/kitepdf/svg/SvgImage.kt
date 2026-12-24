@@ -272,7 +272,7 @@ public class SvgImage private constructor(
         val blend = blendModeOf(styleOrAttr(el, "mix-blend-mode"))
         val group = groupAlpha < 1.0 || blend != KiteBlendMode.Normal ||
             (container && styleOrAttr(el, "isolation")?.trim()?.lowercase() == "isolate")
-        val clip = clipPathOf(el, ctm, paint)
+        val clip = clipPathOf(el, ctm, paint, load)
         if (clip != null) canvas.pushClip(clip.path, KiteMatrix.IDENTITY, evenOdd = clip.evenOdd)
         if (group) {
             canvas.beginTransparencyGroup(
@@ -286,9 +286,9 @@ public class SvgImage private constructor(
         val id = if (links != null) el.attrs["id"]?.takeIf { it.isNotEmpty() } else null
         val noted = href != null || id != null
         if (noted) links?.open(href, id)
-        val mask = maskOf(el, paint)
+        val mask = maskOf(el, paint, load)
         // Filter Effects 1, 7.1: the filter applies to what the element draws, before its clip, mask and opacity.
-        val filter = filterOf(el, paint, parent, container)
+        val filter = filterOf(el, paint, parent, container, load)
         val draw = {
             if (filter == null) paintElement(el, ctm, paint, canvas, load, depth, stop)
             else paintFiltered(el, ctm, paint, filter, canvas, load, depth, stop)
@@ -342,10 +342,7 @@ public class SvgImage private constructor(
                 ctm, paint, canvas, load = load, depth = depth, stop = stop,
             )
             "line" -> {
-                val path = KitePath.Builder().apply {
-                    moveTo(num(el, "x1", paint), num(el, "y1", paint))
-                    lineTo(num(el, "x2", paint), num(el, "y2", paint))
-                }.build()
+                val path = lineOf(el, paint)
                 paintShape(path, ctm, paint, canvas, fills = false, load = load, depth = depth, stop = stop)
                 drawMarkers(el, path, ctm, paint, canvas, load, depth, stop)
             }
@@ -509,22 +506,60 @@ public class SvgImage private constructor(
         depth: Int,
         stop: KiteCancellation?,
     ) {
-        fun size(name: String, whole: Double): Double {
-            val raw = el.attrs[name]?.trim() ?: return whole
-            return parseLen(raw, paint.fontSize, whole)
-        }
-        val w = paint.useSize?.width ?: size("width", paint.viewportWidth)
-        val h = paint.useSize?.height ?: size("height", paint.viewportHeight)
-        if (w <= 0.0 || h <= 0.0) return
-        val origin = compose(ctm, KiteMatrix.translation(num(el, "x", paint), num(el, "y", paint)))
+        nestedViewport(el, paint)?.let { drawViewport(it, ctm, canvas, load, depth, stop) }
+    }
+
+    /**
+     * The viewport that a nested `<svg>` or a used `<symbol>`, [el], opens: a [w] by [h] box at
+     * ([x], [y]) in the user space around it, and [content], the map from the space of its content
+     * to that user space. [paint] has the percentage bases of the content.
+     */
+    private class Viewport(
+        val el: KiteXmlNode.Element, val x: Double, val y: Double, val w: Double, val h: Double,
+        val content: KiteMatrix, val paint: Paint,
+    )
+
+    private fun viewportOf(el: KiteXmlNode.Element, x: Double, y: Double, w: Double, h: Double, paint: Paint): Viewport? {
+        if (!(w > 0.0 && h > 0.0) || !w.isFinite() || !h.isFinite()) return null
         val vb = (el.attrs["viewBox"] ?: el.attrs["viewbox"])?.let { numbers(it) }?.takeIf { it.size >= 4 && it[2] > 0 && it[3] > 0 }
-        val inner = if (vb == null) origin
+        val origin = KiteMatrix.translation(x, y)
+        val content = if (vb == null) origin
         else compose(origin, viewBoxFit(vb, w, h, el.attrs["preserveAspectRatio"] ?: el.attrs["preserveaspectratio"]).matrix)
-        val innerPaint = paint.copy(viewportWidth = vb?.get(2) ?: w, viewportHeight = vb?.get(3) ?: h, useSize = null)
-        val clip = clipsOverflow(el)
-        if (clip) canvas.pushClip(KitePath.Builder().apply { rectangle(0.0, 0.0, w, h) }.build(), origin, evenOdd = false)
+        return Viewport(el, x, y, w, h, content, paint.copy(viewportWidth = vb?.get(2) ?: w, viewportHeight = vb?.get(3) ?: h, useSize = null))
+    }
+
+    /** The viewport of the nested svg [el], or null when it has no area. */
+    private fun nestedViewport(el: KiteXmlNode.Element, paint: Paint): Viewport? {
+        fun size(name: String, whole: Double): Double = el.attrs[name]?.let { parseLen(it, paint.fontSize, whole) } ?: whole
+        return viewportOf(
+            el, num(el, "x", paint), num(el, "y", paint),
+            paint.useSize?.width ?: size("width", paint.viewportWidth), paint.useSize?.height ?: size("height", paint.viewportHeight), paint,
+        )
+    }
+
+    /**
+     * The viewport of [symbol] as the use [el] shows it (SVG 1.1, 5.5 and 5.6; SVG 2, 5.6; #704): the
+     * use's width by height, 100% when absent, the symbol's viewBox fitted into it by its
+     * preserveAspectRatio, and the symbol's own presentation attributes inherited by its children.
+     * [paint] is the use's. Null when it has no area.
+     */
+    private fun symbolViewport(el: KiteXmlNode.Element, symbol: KiteXmlNode.Element, paint: Paint): Viewport? {
+        fun size(name: String, whole: Double): Double = el.attrs[name]?.let { parseLen(it, paint.fontSize, whole) } ?: whole
+        val own = resolvePaint(symbol, paint, container = true).copy(useTargets = paint.useTargets + symbol)
+        return viewportOf(
+            symbol, num(el, "x", paint), num(el, "y", paint), size("width", paint.viewportWidth), size("height", paint.viewportHeight), own,
+        )
+    }
+
+    /** Draws the children of [v]'s element, clipped to its box unless `overflow` lets them out. */
+    private fun drawViewport(
+        v: Viewport, ctm: KiteMatrix, canvas: KiteCanvas, load: ((String) -> ByteArray?)?, depth: Int, stop: KiteCancellation?,
+    ) {
+        val clip = clipsOverflow(v.el)
+        if (clip) canvas.pushClip(KitePath.Builder().apply { rectangle(0.0, 0.0, v.w, v.h) }.build(), compose(ctm, KiteMatrix.translation(v.x, v.y)), evenOdd = false)
         try {
-            for (c in el.children) if (c is KiteXmlNode.Element) walk(c, inner, innerPaint, canvas, load, depth + 1, stop)
+            val content = compose(ctm, v.content)
+            for (c in v.el.children) if (c is KiteXmlNode.Element) walk(c, content, v.paint, canvas, load, depth + 1, stop)
         } finally {
             if (clip) canvas.popClip()
         }
@@ -549,35 +584,23 @@ public class SvgImage private constructor(
         // tree is in error and renders nothing, as browsers do. Without this a group that used itself
         // three times walked 3^15 groups before the depth limit stopped it (#991).
         if (refersBack(el, target, paint)) return
-        val moved = compose(ctm, KiteMatrix.translation(num(el, "x", paint), num(el, "y", paint)))
-        val inner = paint.copy(useTargets = paint.useTargets + target)
-        // <symbol> is invisible on its own but paints through <use> as a new viewport (SVG 1.1, 5.5
-        // and 5.6; SVG 2, 5.6; #704): the use's width by height, 100% when absent, the symbol's
-        // viewBox fitted into it by its preserveAspectRatio, clipped unless overflow is visible, and
-        // the symbol's own presentation attributes inherited by its children.
+        // <symbol> is invisible on its own but paints through <use> as a new viewport.
         if (target.tag.lowercase() == "symbol") {
-            fun size(name: String, whole: Double): Double = el.attrs[name]?.trim()?.let { parseLen(it, paint.fontSize, whole) } ?: whole
-            val w = size("width", paint.viewportWidth)
-            val h = size("height", paint.viewportHeight)
-            if (!(w > 0.0 && h > 0.0) || !w.isFinite() || !h.isFinite()) return
-            val vb = (target.attrs["viewBox"] ?: target.attrs["viewbox"])?.let { numbers(it) }?.takeIf { it.size >= 4 && it[2] > 0 && it[3] > 0 }
-            val content = if (vb == null) moved
-            else compose(moved, viewBoxFit(vb, w, h, target.attrs["preserveAspectRatio"] ?: target.attrs["preserveaspectratio"]).matrix)
-            val symbolPaint = resolvePaint(target, inner, container = true)
-                .copy(viewportWidth = vb?.get(2) ?: w, viewportHeight = vb?.get(3) ?: h)
-            val clip = clipsOverflow(target)
-            if (clip) canvas.pushClip(KitePath.Builder().apply { rectangle(0.0, 0.0, w, h) }.build(), moved, evenOdd = false)
-            try {
-                for (c in target.children) if (c is KiteXmlNode.Element) walk(c, content, symbolPaint, canvas, load, depth + 1, stop)
-            } finally {
-                if (clip) canvas.popClip()
-            }
+            symbolViewport(el, target, paint)?.let { drawViewport(it, ctm, canvas, load, depth, stop) }
         } else {
-            fun size(name: String, whole: Double) = el.attrs[name]?.let { lengthIn(it, paint.fontSize, whole) }?.takeIf { it >= 0.0 && it.isFinite() }
-            val sized = if (target.tag.lowercase() != "svg") inner
-            else inner.copy(useSize = UseSize(size("width", paint.viewportWidth), size("height", paint.viewportHeight)))
-            walk(target, moved, sized, canvas, load, depth + 1, stop)
+            val moved = compose(ctm, KiteMatrix.translation(num(el, "x", paint), num(el, "y", paint)))
+            walk(target, moved, targetPaint(el, target, paint), canvas, load, depth + 1, stop)
         }
+    }
+
+    /** What [target] inherits from the use [el] that references it, whose own paint is [paint]. */
+    private fun targetPaint(el: KiteXmlNode.Element, target: KiteXmlNode.Element, paint: Paint): Paint {
+        fun size(name: String, whole: Double) = el.attrs[name]?.let { lengthIn(it, paint.fontSize, whole) }?.takeIf { it >= 0.0 && it.isFinite() }
+        return paint.copy(
+            useTargets = paint.useTargets + target,
+            useSize = if (target.tag.lowercase() != "svg") null
+            else UseSize(size("width", paint.viewportWidth), size("height", paint.viewportHeight)),
+        )
     }
 
     /** Whether [target] is [use] itself, an ancestor of it, or a target of a use that this instance is inside. */
@@ -622,21 +645,10 @@ public class SvgImage private constructor(
         load: ((String) -> ByteArray?)?,
     ) {
         if (!paint.visible) return
-        val href = el.attrs["href"]?.trim()?.takeIf { it.isNotEmpty() } ?: return
-        val image = images?.invoke(href) ?: run {
-            val bytes = if (KiteDataUrl.isDataUrl(href)) KiteDataUrl.decode(href)?.bytes else load?.invoke(href)
-            bytes?.let { KiteImageData.fromEncodedImage(it) }
-        } ?: return
-        // A missing, auto or unreadable size is auto: it takes the intrinsic size,
-        // or the other side through the intrinsic aspect ratio (#263). An explicit
-        // zero still disables rendering (SVG 2, 12.2, #177).
+        val image = el.attrs["href"]?.let { pictureOf(it.trim(), load) } ?: return
         val iw = image.width.toDouble()
         val ih = image.height.toDouble()
-        val cssW = el.attrs["width"]?.let { imageSizeOrNull(it, paint.fontSize, paint.viewportWidth) }
-        val cssH = el.attrs["height"]?.let { imageSizeOrNull(it, paint.fontSize, paint.viewportHeight) }
-        val w = cssW ?: cssH?.let { if (ih > 0.0) it * iw / ih else iw } ?: iw
-        val h = cssH ?: cssW?.let { if (iw > 0.0) it * ih / iw else ih } ?: ih
-        if (w <= 0.0 || h <= 0.0 || !w.isFinite() || !h.isFinite()) return
+        val (w, h) = imageSize(el, paint) { image } ?: return
         // The picture's intrinsic size is its viewBox, which preserveAspectRatio fits into the box:
         // xMidYMid meet by default, none stretches, slice covers and clips (SVG 1.1, 5.7 and 7.8;
         // SVG 2, 12.2; #710). The image's unit square has row 0 at v=1, and SVG's y grows down, so
@@ -652,6 +664,32 @@ public class SvgImage private constructor(
         } finally {
             if (fit.slice) canvas.popClip()
         }
+    }
+
+    /** The picture at [href]: from the host, from a `data:` URL, or from [load]. Null when there is none to read. */
+    private fun pictureOf(href: String, load: ((String) -> ByteArray?)?): KiteImageData? {
+        if (href.isEmpty()) return null
+        return images?.invoke(href) ?: run {
+            val bytes = if (KiteDataUrl.isDataUrl(href)) KiteDataUrl.decode(href)?.bytes else load?.invoke(href)
+            bytes?.let { KiteImageData.fromEncodedImage(it) }
+        }
+    }
+
+    /**
+     * The width and the height of the `<image>` [el], or null when it has no area. A missing, auto or
+     * unreadable size is auto: it takes the intrinsic size of [picture], or the other side through the
+     * intrinsic aspect ratio (#263). An explicit zero still disables rendering (SVG 2, 12.2, #177).
+     */
+    private fun imageSize(el: KiteXmlNode.Element, paint: Paint, picture: () -> KiteImageData?): Pair<Double, Double>? {
+        val cssW = el.attrs["width"]?.let { imageSizeOrNull(it, paint.fontSize, paint.viewportWidth) }
+        val cssH = el.attrs["height"]?.let { imageSizeOrNull(it, paint.fontSize, paint.viewportHeight) }
+        val size = if (cssW != null && cssH != null) cssW to cssH else {
+            val image = picture() ?: return null
+            val iw = image.width.toDouble()
+            val ih = image.height.toDouble()
+            (cssW ?: cssH?.let { if (ih > 0.0) it * iw / ih else iw } ?: iw) to (cssH ?: cssW?.let { if (iw > 0.0) it * ih / iw else ih } ?: ih)
+        }
+        return size.takeIf { (w, h) -> w > 0.0 && h > 0.0 && w.isFinite() && h.isFinite() }
     }
 
     /**
@@ -955,7 +993,7 @@ public class SvgImage private constructor(
     private class ClipRegion(val path: KitePath, val evenOdd: Boolean)
 
     /** The clip path an element's `clip-path="url(#id)"` names, already in device space. */
-    private fun clipPathOf(el: KiteXmlNode.Element, ctm: KiteMatrix, paint: Paint): ClipRegion? {
+    private fun clipPathOf(el: KiteXmlNode.Element, ctm: KiteMatrix, paint: Paint, load: ((String) -> ByteArray?)?): ClipRegion? {
         val id = urlRef(styleOrAttr(el, "clip-path")) ?: return null
         val def = find(id, el) ?: return null
         if (def.tag.lowercase() != "clippath") return null
@@ -963,7 +1001,7 @@ public class SvgImage private constructor(
         // bounds (SVG 1.1, 14.3.5, #174). With no area there is nothing to show.
         var clipCtm = ctm
         if ((def.attrs["clipPathUnits"] ?: def.attrs["clippathunits"])?.trim() == "objectBoundingBox") {
-            val b = boundsOfElement(el, paint, 0) ?: return ClipRegion(KitePath(emptyList()), false)
+            val b = boundsOfElement(el, paint, load) ?: return ClipRegion(KitePath(emptyList()), false)
             clipCtm = compose(ctm, KiteMatrix(b[2] - b[0], 0.0, 0.0, b[3] - b[1], b[0], b[1]))
         }
         // The clip path's own transform maps its coordinate system (SVG 1.1, 14.3.5; CSS Masking 1,
@@ -1029,29 +1067,59 @@ public class SvgImage private constructor(
         else -> shapeOf(c, paint)?.let { listOf(transformPath(it, m)) } ?: emptyList()
     }
 
-    /** [minX, minY, maxX, maxY] of [el] in its own user space: a shape's, or its children's for a group. */
-    private fun boundsOfElement(el: KiteXmlNode.Element, paint: Paint, depth: Int, budget: IntArray = intArrayOf(MAX_RENDER_ELEMENTS)): DoubleArray? {
+    /**
+     * The object bounding box of [el], [minX, minY, maxX, maxY] in its own user space, or null when it
+     * has no area (SVG 2, 8.10). [paint] is the element's own.
+     */
+    private fun boundsOfElement(el: KiteXmlNode.Element, paint: Paint, load: ((String) -> ByteArray?)?): DoubleArray? =
+        extentOf(el, paint, load, 0, intArrayOf(MAX_RENDER_ELEMENTS))?.takeIf { it[2] > it[0] && it[3] > it[1] }
+
+    /**
+     * The box of [el]'s geometry, also one of no width or height, which still counts in the box of a
+     * group: a shape's, an image's, the em boxes of a text's runs, or what the children of a
+     * container have together, with each viewport and transform between (#1351).
+     */
+    private fun extentOf(el: KiteXmlNode.Element, paint: Paint, load: ((String) -> ByteArray?)?, depth: Int, budget: IntArray): DoubleArray? {
         if (depth > MAX_DEPTH || --budget[0] < 0) return null
-        shapeOf(el, paint)?.let { return boundsOf(it) }
-        val children = when (el.tag.lowercase()) {
-            "g", "svg", "a", "symbol" -> el.children.filterIsInstance<KiteXmlNode.Element>()
-            "switch" -> listOfNotNull(firstPassingChild(el))
+        /** The boxes of [children], whose space [t] maps to this element's. */
+        fun together(children: List<KiteXmlNode>, inherited: Paint, t: KiteMatrix): DoubleArray? {
+            var acc: DoubleArray? = null
+            for (c in children) {
+                if (c !is KiteXmlNode.Element || isDisplayNone(c)) continue
+                val own = extentOf(c, resolvePaint(c, inherited), load, depth + 1, budget) ?: continue
+                acc = union(acc, mapBounds(own, compose(t, transformOf(c))))
+            }
+            return acc
+        }
+        return when (el.tag.lowercase()) {
+            // The root has its viewport's own space already.
+            "svg" -> if (el === root) together(el.children, paint, KiteMatrix.IDENTITY)
+            else nestedViewport(el, paint)?.let { together(el.children, it.paint, it.content) }
+            "g", "a" -> together(el.children, paint, KiteMatrix.IDENTITY)
+            "switch" -> together(listOfNotNull(firstPassingChild(el)), paint, KiteMatrix.IDENTITY)
             "use" -> {
                 val target = el.attrs["href"]?.trim()?.removePrefix("#")?.let { find(it, el) } ?: return null
                 if (refersBack(el, target, paint)) return null
-                val tb = boundsOfElement(target, resolvePaint(target, paint).copy(useTargets = paint.useTargets + target), depth + 1, budget) ?: return null
-                return mapBounds(tb, compose(KiteMatrix.translation(num(el, "x", paint), num(el, "y", paint)), transformOf(target)))
+                if (target.tag.lowercase() == "symbol") symbolViewport(el, target, paint)?.let { together(target.children, it.paint, it.content) }
+                else together(listOf(target), targetPaint(el, target, paint), KiteMatrix.translation(num(el, "x", paint), num(el, "y", paint)))
             }
-            else -> return null
+            "image" -> {
+                val (w, h) = imageSize(el, paint) { el.attrs["href"]?.let { pictureOf(it.trim(), load) } } ?: return null
+                val x = num(el, "x", paint)
+                val y = num(el, "y", paint)
+                doubleArrayOf(x, y, x + w, y + h)
+            }
+            "text" -> layoutText(el, paint, 0).fold(null as DoubleArray?) { acc, run ->
+                val fs = run.paint.fontSize
+                union(acc, mapBounds(doubleArrayOf(run.x, run.y - 0.8 * fs, run.x + run.width, run.y + 0.2 * fs), turnOf(run)))
+            }
+            "line" -> extentOf(lineOf(el, paint))
+            else -> shapeOf(el, paint)?.let { extentOf(it) }
         }
-        var acc: DoubleArray? = null
-        for (c in children) {
-            val cb = boundsOfElement(c, resolvePaint(c, paint), depth + 1, budget)?.let { mapBounds(it, transformOf(c)) } ?: continue
-            val a = acc
-            acc = if (a == null) cb else doubleArrayOf(minOf(a[0], cb[0]), minOf(a[1], cb[1]), maxOf(a[2], cb[2]), maxOf(a[3], cb[3]))
-        }
-        return acc
     }
+
+    private fun union(a: DoubleArray?, b: DoubleArray): DoubleArray =
+        if (a == null) b else doubleArrayOf(minOf(a[0], b[0]), minOf(a[1], b[1]), maxOf(a[2], b[2]), maxOf(a[3], b[3]))
 
     private fun transformOf(el: KiteXmlNode.Element): KiteMatrix =
         styleOrAttr(el, "transform")?.let { parseTransform(it) } ?: KiteMatrix.IDENTITY
@@ -1089,7 +1157,12 @@ public class SvgImage private constructor(
         return null
     }
 
-    /** The geometry of one shape element, in its own user coordinates. */
+    private fun lineOf(el: KiteXmlNode.Element, paint: Paint): KitePath = KitePath.Builder().apply {
+        moveTo(num(el, "x1", paint), num(el, "y1", paint))
+        lineTo(num(el, "x2", paint), num(el, "y2", paint))
+    }.build()
+
+    /** The geometry of one shape element, in its own user coordinates. A line has no region to clip to. */
     private fun shapeOf(el: KiteXmlNode.Element, paint: Paint): KitePath? = when (el.tag.lowercase()) {
         "path" -> el.attrs["d"]?.let { parsePath(it) }
         "rect" -> rect(el.attrs, paint)
@@ -1324,14 +1397,14 @@ public class SvgImage private constructor(
      * The mask of [el], or null when it names none. A mask inside the content of two masks is
      * not applied, so a mask that names itself ends (#209).
      */
-    private fun maskOf(el: KiteXmlNode.Element, paint: Paint): MaskRef? {
+    private fun maskOf(el: KiteXmlNode.Element, paint: Paint, load: ((String) -> ByteArray?)?): MaskRef? {
         val id = urlRef(styleOrAttr(el, "mask")) ?: return null
         if (paint.maskDepth >= MAX_MASK_NESTING) return null
         val def = find(id, el)?.takeIf { it.tag.lowercase() == "mask" } ?: return null
         fun attr(name: String): String? = (def.attrs[name] ?: def.attrs[name.lowercase()])?.trim()
         val userUnits = attr("maskUnits") == "userSpaceOnUse"
         val contentBox = attr("maskContentUnits") == "objectBoundingBox"
-        val box = if (!userUnits || contentBox) boundsOfElement(el, paint, 0) else null
+        val box = if (!userUnits || contentBox) boundsOfElement(el, paint, load) else null
         // With objectBoundingBox units, an element with no area shows nothing (SVG 1.1, 14.4).
         val empty = KiteRectangle(0.0, 0.0, 0.0, 0.0)
         val region = if (userUnits) {
@@ -1397,12 +1470,14 @@ public class SvgImage private constructor(
      * to anything but a `<filter>`, or a function this renderer does not know. An invalid value
      * is ignored, so the element draws without a filter (Filter Effects 1, 7.1 and 13).
      */
-    private fun filterOf(el: KiteXmlNode.Element, paint: Paint, parent: Paint, container: Boolean): FilterUse? {
+    private fun filterOf(
+        el: KiteXmlNode.Element, paint: Paint, parent: Paint, container: Boolean, load: ((String) -> ByteArray?)?,
+    ): FilterUse? {
         val raw = styleOrAttr(el, "filter")?.trim() ?: return null
         if (raw.isEmpty() || raw.equals("none", ignoreCase = true)) return null
         if (paint.filterDepth >= MAX_FILTER_NESTING) return null
         val items = filterItems(raw) ?: return null
-        val box = filterBoxOf(el, paint)
+        val box = boundsOfElement(el, paint, load)
         val stages = ArrayList<FilterStage>()
         for (item in items) {
             stages += if (item.startsWith("url(", ignoreCase = true)) {
@@ -1443,23 +1518,6 @@ public class SvgImage private constructor(
             i = close + 1
         }
         return out
-    }
-
-    /**
-     * The box [el] filters with, [minX, minY, maxX, maxY] in its user space: its geometry, or for
-     * text the em boxes of its runs, as a text clip uses them.
-     */
-    private fun filterBoxOf(el: KiteXmlNode.Element, paint: Paint): DoubleArray? {
-        boundsOfElement(el, paint, 0)?.let { return it }
-        if (el.tag.lowercase() != "text") return null
-        var acc: DoubleArray? = null
-        for (run in layoutText(el, paint, 0)) {
-            val fs = run.paint.fontSize
-            val b = mapBounds(doubleArrayOf(run.x, run.y - 0.8 * fs, run.x + run.width, run.y + 0.2 * fs), turnOf(run))
-            val a = acc
-            acc = if (a == null) b else doubleArrayOf(minOf(a[0], b[0]), minOf(a[1], b[1]), maxOf(a[2], b[2]), maxOf(a[3], b[3]))
-        }
-        return acc
     }
 
     /**
@@ -1820,10 +1878,7 @@ public class SvgImage private constructor(
             val moved = compose(ctm, KiteMatrix.translation(box[0], box[1]))
             return scope.render { walk(target, moved, paint.copy(filterDepth = paint.filterDepth + 1), canvas, load, depth + 1, stop) }
         }
-        val image = images?.invoke(href) ?: run {
-            val bytes = if (KiteDataUrl.isDataUrl(href)) KiteDataUrl.decode(href)?.bytes else load?.invoke(href)
-            bytes?.let { KiteImageData.fromEncodedImage(it) }
-        } ?: return null
+        val image = pictureOf(href, load) ?: return null
         val iw = image.width.toDouble()
         val ih = image.height.toDouble()
         val bw = box[2] - box[0]
@@ -1883,7 +1938,10 @@ public class SvgImage private constructor(
      * [minX, minY, maxX, maxY] of the path's geometry, or null when it has no area. A curve counts
      * where it reaches, not its control points (SVG 2, 8.10; #1342).
      */
-    private fun boundsOf(path: KitePath): DoubleArray? {
+    private fun boundsOf(path: KitePath): DoubleArray? = extentOf(path)?.takeIf { it[2] > it[0] && it[3] > it[1] }
+
+    /** [boundsOf] that also answers for a path of no width or height, and null only for an empty one. */
+    private fun extentOf(path: KitePath): DoubleArray? {
         var minX = Double.MAX_VALUE
         var minY = Double.MAX_VALUE
         var maxX = -Double.MAX_VALUE
@@ -1923,7 +1981,7 @@ public class SvgImage private constructor(
             }
             add(cx, cy)
         }
-        if (maxX <= minX || maxY <= minY) return null
+        if (path.segments.isEmpty()) return null
         return doubleArrayOf(minX, minY, maxX, maxY)
     }
 
