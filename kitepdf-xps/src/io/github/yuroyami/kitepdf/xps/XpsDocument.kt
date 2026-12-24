@@ -73,8 +73,8 @@ public class XpsDocument private constructor(
     override val outline: List<KiteOutlineItem> by lazy {
         outlineEntries.flatMap { (part, entries) ->
             outlineTree(entries.map { Triple(it.attrs["outlinelevel"], it.attrs["description"].orEmpty(), it.attrs["outlinetarget"].orEmpty()) }) { title, uri, children ->
-                val target = links.link(part, uri, KiteRectangle(0.0, 0.0, 0.0, 0.0))?.target
-                KiteOutlineItem(title, (target as? KiteBookmark.Page)?.pageIndex, children, target)
+                val link = links.link(part, uri, KiteRectangle(0.0, 0.0, 0.0, 0.0))
+                KiteOutlineItem(title, (link?.target as? KiteBookmark.Page)?.pageIndex, children, link?.target) { link?.targetY }
             }
         }
     }
