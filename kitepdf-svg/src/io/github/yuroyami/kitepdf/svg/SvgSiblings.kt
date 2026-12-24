@@ -15,13 +15,19 @@ public class SvgSiblings(
     private val document: KiteXmlNode.Element,
     internal val hostStyle: ((KiteXmlNode.Element) -> String?)? = null,
 ) {
-    /** The outermost SVGs, in document order, each with the styles of its elements. */
-    private val svgs: Map<KiteXmlNode.Element, Lazy<SvgStyles>> by lazy {
-        val out = LinkedHashMap<KiteXmlNode.Element, Lazy<SvgStyles>>()
+    /** One outermost SVG, with the styles of its elements and those of them that have an `id`. */
+    internal class Holder(svg: KiteXmlNode.Element, hostStyle: ((KiteXmlNode.Element) -> String?)?) {
+        val styles: SvgStyles by lazy { SvgStyles(svg, hostStyle) }
+        val ids: Map<String, KiteXmlNode.Element> by lazy { idsOf(svg) }
+    }
+
+    /** The outermost SVGs, in document order. */
+    private val svgs: Map<KiteXmlNode.Element, Holder> by lazy {
+        val out = LinkedHashMap<KiteXmlNode.Element, Holder>()
         val pending = arrayListOf(document)
         while (pending.isNotEmpty()) {
             val el = pending.removeAt(pending.lastIndex)
-            if (el.tag.equals("svg", ignoreCase = true)) out[el] = lazy { SvgStyles(el, hostStyle) }
+            if (el.tag.equals("svg", ignoreCase = true)) out[el] = Holder(el, hostStyle)
             else for (i in el.children.indices.reversed()) (el.children[i] as? KiteXmlNode.Element)?.let(pending::add)
         }
         out
@@ -30,16 +36,16 @@ public class SvgSiblings(
     /** The elements of the SVGs with an `id`, the first of each id in document order. */
     internal val ids: Map<String, KiteXmlNode.Element> by lazy {
         val out = HashMap<String, KiteXmlNode.Element>()
-        for (svg in svgs.keys) for ((id, el) in idsOf(svg)) if (id !in out) out[id] = el
+        for (svg in svgs.values) for ((id, el) in svg.ids) if (id !in out) out[id] = el
         out
     }
 
-    /** The styles of the SVG that holds [el], or null when that is [own] or none of these. */
-    internal fun stylesOf(el: KiteXmlNode.Element, own: KiteXmlNode.Element): SvgStyles? {
+    /** The SVG that holds [el], or null when that is [own] or none of these. */
+    internal fun holderOf(el: KiteXmlNode.Element, own: KiteXmlNode.Element): Holder? {
         var at: KiteXmlNode.Element? = el
         while (at != null) {
             if (at === own) return null
-            svgs[at]?.let { return it.value }
+            svgs[at]?.let { return it }
             at = at.parent
         }
         return null

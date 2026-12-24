@@ -276,6 +276,35 @@ class SvgGradientPaintTest {
         error("No SVG $id")
     }
 
+    /** What an element borrowed from another SVG names is first looked up in its own SVG, not in the one that draws it. */
+    @Test
+    fun a_reference_in_a_borrowed_element_starts_in_its_own_svg() {
+        fun flat(id: String, color: String) = "<linearGradient id='$id'><stop stop-color='$color'/></linearGradient>"
+        val rect = "<rect width='100' height='100'"
+        val half = "<rect width='50' height='100'/>"
+        val sprite = flat("a", "#0f0") + flat("late", "#0f0") + "<linearGradient id='chain' href='#a'/>" +
+            "<pattern id='tile' width='1' height='1'>$rect fill='#0f0'/></pattern><pattern id='tiles' href='#tile'/>" +
+            "<clipPath id='clip'>$half</clipPath><mask id='mask'><g fill='#fff'>$half</g></mask><g id='inner'>$rect fill='#0f0'/></g>" +
+            "<filter id='flood'><feFlood flood-color='#0f0'/></filter>" +
+            "<symbol id='gradient'>$rect fill='url(#a)'/></symbol><symbol id='chained'>$rect fill='url(#chain)'/></symbol>" +
+            "<symbol id='pattern'>$rect fill='url(#tiles)'/></symbol><symbol id='used'><use href='#inner'/></symbol>" +
+            "<symbol id='stroke'><path d='M50 0V100' stroke-width='100' stroke='url(#a)'/></symbol>" +
+            "<symbol id='filtered'>$rect filter='url(#flood)'/></symbol>" +
+            "<symbol id='clipped'>$rect fill='#0f0' clip-path='url(#clip)'/></symbol><symbol id='masked'>$rect fill='#0f0' mask='url(#mask)'/></symbol>" +
+            "<symbol id='plain'>$rect/></symbol>"
+        val own = flat("a", "#f00") + flat("tile", "#f00") + "<clipPath id='clip'/><mask id='mask'/><g id='inner'/><filter id='flood'/>"
+        fun draw(body: String) = drawInline(
+            KiteXml.parse("<html><svg id='sprite' style='display:none'>$sprite</svg><svg id='s' width='100' height='100'>$own$body</svg></html>"), "s",
+        )
+        for (id in listOf("gradient", "chained", "pattern", "used", "stroke", "filtered", "clipped", "masked")) {
+            draw("<use href='#$id'/>").assertPixel(0x00FF00, 25, 50, id)
+        }
+        // What the use itself declares stands in the SVG that draws, and so does what its shapes name.
+        draw("<use href='#plain' fill='url(#a)'/>").assertPixel(0xFF0000, 25, 50, "the paint of the use")
+        draw("$rect fill='url(#a)'/>").assertPixel(0xFF0000, 25, 50, "an own shape")
+        draw("<use href='#gradient'/>$rect fill='url(#a)'/>").assertPixel(0xFF0000, 25, 50, "an own shape after a borrowed one")
+    }
+
     /** #1350: the initial stroke is none, for a line too (SVG 2, 13.5.1). */
     @Test
     fun a_line_without_a_stroke_does_not_show() {

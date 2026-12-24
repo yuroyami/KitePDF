@@ -92,13 +92,17 @@ public class SvgImage private constructor(
     /** Whether an id led into another SVG, whose elements have the styles of that SVG. */
     private var usesSiblings = false
 
-    /** Every element carrying an `id`, for `<use>`, gradients and `clip-path`, and past them those of the other SVGs of its document. */
-    private val byId: Map<String, KiteXmlNode.Element> by lazy {
-        val own = idsOf(root)
-        if (siblings == null) return@lazy own
-        object : Map<String, KiteXmlNode.Element> by own {
-            override fun get(key: String): KiteXmlNode.Element? = own[key] ?: siblings.ids[key]?.also { usesSiblings = true }
-        }
+    /** Every element carrying an `id`, for `<use>`, gradients and `clip-path`. */
+    private val ownIds: Map<String, KiteXmlNode.Element> by lazy { idsOf(root) }
+
+    /**
+     * The element with [id] that [from] names: one of the SVG that holds [from], which `<use>` may have
+     * borrowed from another SVG of the document, else the first in the document.
+     */
+    private fun find(id: String, from: KiteXmlNode.Element): KiteXmlNode.Element? {
+        if (siblings == null) return ownIds[id]
+        val ids = (if (usesSiblings) siblings.holderOf(from, root)?.ids else null) ?: ownIds
+        return ids[id] ?: siblings.ids[id]?.also { usesSiblings = true }
     }
 
     /**
@@ -188,9 +192,9 @@ public class SvgImage private constructor(
         val current: RgbColor = RgbColor.BLACK,
         /** The alpha of `color`, which `currentColor` carries along. */
         val currentAlpha: Double = 1.0,
-        /** `url(#id)` paint servers, resolved when the shape is painted. [fill] and [stroke] then hold their fallbacks. */
-        val fillRef: String? = null,
-        val strokeRef: String? = null,
+        /** The gradients and patterns that `url(#id)` names where the paint is declared. [fill] and [stroke] then hold their fallbacks. */
+        val fillRef: KiteXmlNode.Element? = null,
+        val strokeRef: KiteXmlNode.Element? = null,
         val fillOpacity: Double = 1.0,
         val strokeOpacity: Double = 1.0,
         /** The alpha of the fill and stroke colours themselves, as `rgba()` or `#rrggbbaa` give it (#723). */
@@ -385,7 +389,7 @@ public class SvgImage private constructor(
             val value = styleOrAttr(at, property) ?: styleOrAttr(at, "marker")
             if (value != null) {
                 if (value.trim().lowercase() == "none") return null
-                return urlRef(value)?.let { byId[it] }?.takeIf { it.tag.lowercase() == "marker" }
+                return urlRef(value)?.let { find(it, at) }?.takeIf { it.tag.lowercase() == "marker" }
             }
             at = at.parent
         }
@@ -534,7 +538,7 @@ public class SvgImage private constructor(
         stop: KiteCancellation?,
     ) {
         val id = el.attrs["href"]?.trim()?.removePrefix("#")?.takeIf { it.isNotEmpty() } ?: return
-        val target = byId[id] ?: return
+        val target = find(id, el) ?: return
         // SVG 2, 5.6: a use whose reference leads back to itself or to an ancestor in the instance
         // tree is in error and renders nothing, as browsers do. Without this a group that used itself
         // three times walked 3^15 groups before the depth limit stopped it (#991).
@@ -851,7 +855,7 @@ public class SvgImage private constructor(
     /** The place that the textPath [el] names, by `href`, `xlink:href` or SVG 2's `path`, or null when it names none. */
     private fun textPathPlace(el: KiteXmlNode.Element, paint: Paint): TextPathPlace? {
         val shape = el.attrs["path"]?.let { parsePath(it) }
-            ?: (el.attrs["href"] ?: el.attrs["xlink:href"])?.trim()?.removePrefix("#")?.let { byId[it] }?.let { target ->
+            ?: (el.attrs["href"] ?: el.attrs["xlink:href"])?.trim()?.removePrefix("#")?.let { find(it, el) }?.let { target ->
                 // The referenced element's own transform applies to the path (SVG 1.1, 10.13.1).
                 val d = shapeOf(target, paint) ?: return null
                 styleOrAttr(target, "transform")?.let { transformPath(d, parseTransform(it)) } ?: d
@@ -944,7 +948,7 @@ public class SvgImage private constructor(
 
     private fun clipPathOf(el: KiteXmlNode.Element, ctm: KiteMatrix, paint: Paint): ClipRegion? {
         val id = urlRef(styleOrAttr(el, "clip-path")) ?: return null
-        val def = byId[id] ?: return null
+        val def = find(id, el) ?: return null
         if (def.tag.lowercase() != "clippath") return null
         // objectBoundingBox units map the clip's 0..1 box onto the element's own
         // bounds (SVG 1.1, 14.3.5, #174). With no area there is nothing to show.
@@ -995,7 +999,7 @@ public class SvgImage private constructor(
     private fun clipShapesOf(c: KiteXmlNode.Element, m: KiteMatrix, paint: Paint): List<KitePath> = when (c.tag.lowercase()) {
         // A use contributes the shape it references, moved by its x and y (#175).
         "use" -> {
-            val target = c.attrs["href"]?.trim()?.removePrefix("#")?.let { byId[it] }
+            val target = c.attrs["href"]?.trim()?.removePrefix("#")?.let { find(it, c) }
             val shape = target?.let { shapeOf(it, resolvePaint(it, paint)) }
             if (target == null || shape == null) {
                 emptyList()
@@ -1024,7 +1028,7 @@ public class SvgImage private constructor(
             "g", "svg", "a", "symbol" -> el.children.filterIsInstance<KiteXmlNode.Element>()
             "switch" -> listOfNotNull(firstPassingChild(el))
             "use" -> {
-                val target = el.attrs["href"]?.trim()?.removePrefix("#")?.let { byId[it] } ?: return null
+                val target = el.attrs["href"]?.trim()?.removePrefix("#")?.let { find(it, el) } ?: return null
                 if (refersBack(el, target, paint)) return null
                 val tb = boundsOfElement(target, resolvePaint(target, paint).copy(useTargets = paint.useTargets + target), depth + 1, budget) ?: return null
                 return mapBounds(tb, compose(KiteMatrix.translation(num(el, "x", paint), num(el, "y", paint)), transformOf(target)))
@@ -1199,15 +1203,15 @@ public class SvgImage private constructor(
     )
 
     /**
-     * The pattern that `url(#id)` names for a shape of outline [path], or null when it names none.
+     * The tile that [server] gives a shape of outline [path], or null when it is no pattern.
      */
-    private fun patternFor(id: String, path: KitePath, paint: Paint): PatternTile? {
+    private fun patternFor(server: KiteXmlNode.Element, path: KitePath, paint: Paint): PatternTile? {
         // Attributes and children a pattern lacks come from the one its href names (SVG 1.1, 13.3).
         val chain = ArrayList<KiteXmlNode.Element>()
-        var def = byId[id]
+        var def: KiteXmlNode.Element? = server
         while (def != null && def.tag.lowercase() == "pattern" && chain.size < MAX_HREF_CHAIN && def !in chain) {
             chain += def
-            def = def.attrs["href"]?.trim()?.removePrefix("#")?.let { byId[it] }
+            def = def.let { at -> at.attrs["href"]?.trim()?.removePrefix("#")?.let { find(it, at) } }
         }
         if (chain.isEmpty()) return null
         fun attr(name: String): String? = chain.firstNotNullOfOrNull { it.attrs[name] ?: it.attrs[name.lowercase()] }?.trim()
@@ -1314,7 +1318,7 @@ public class SvgImage private constructor(
     private fun maskOf(el: KiteXmlNode.Element, paint: Paint): MaskRef? {
         val id = urlRef(styleOrAttr(el, "mask")) ?: return null
         if (paint.maskDepth >= MAX_MASK_NESTING) return null
-        val def = byId[id]?.takeIf { it.tag.lowercase() == "mask" } ?: return null
+        val def = find(id, el)?.takeIf { it.tag.lowercase() == "mask" } ?: return null
         fun attr(name: String): String? = (def.attrs[name] ?: def.attrs[name.lowercase()])?.trim()
         val userUnits = attr("maskUnits") == "userSpaceOnUse"
         val contentBox = attr("maskContentUnits") == "objectBoundingBox"
@@ -1393,7 +1397,7 @@ public class SvgImage private constructor(
         val stages = ArrayList<FilterStage>()
         for (item in items) {
             stages += if (item.startsWith("url(", ignoreCase = true)) {
-                filterStage(urlRef(item) ?: return null, box, paint) ?: return null
+                filterStage(urlRef(item) ?: return null, el, box, paint) ?: return null
             } else {
                 // A function widens what the stage before it gave, so a blur after a blur keeps its spread.
                 functionStage(item, box, stages.lastOrNull()?.region, paint) ?: return null
@@ -1454,10 +1458,10 @@ public class SvgImage private constructor(
      * 7.3). The region defaults to the box widened by a tenth on each side. An element without a
      * box gets an empty region under objectBoundingBox units, which shows nothing, as in a
      * browser. A filter takes nothing from one its `href` names: Filter Effects 1 dropped the
-     * attribute, and browsers ignore it. Null when [id] names no filter.
+     * attribute, and browsers ignore it. Null when [id], which [el] names, is no filter.
      */
-    private fun filterStage(id: String, box: DoubleArray?, paint: Paint): FilterStage? {
-        val def = byId[id]?.takeIf { it.tag.lowercase() == "filter" } ?: return null
+    private fun filterStage(id: String, el: KiteXmlNode.Element, box: DoubleArray?, paint: Paint): FilterStage? {
+        val def = find(id, el)?.takeIf { it.tag.lowercase() == "filter" } ?: return null
         fun attr(name: String): String? = (def.attrs[name] ?: def.attrs[name.lowercase()])?.trim()
         val bx = box?.get(0) ?: 0.0
         val by = box?.get(1) ?: 0.0
@@ -1566,7 +1570,7 @@ public class SvgImage private constructor(
                 FilterPrimitive.Morphology(units.x(it[0]), units.y(it[1]), erode = attr("operator")?.lowercase() != "dilate")
             }
             "fetile" -> FilterPrimitive.Tile()
-            "feimage" -> FilterPrimitive.Image(attr("href") ?: return null, attr("preserveAspectRatio"))
+            "feimage" -> FilterPrimitive.Image(e, attr("href") ?: return null, attr("preserveAspectRatio"))
             "feturbulence" -> {
                 val base = pair("baseFrequency", 0.0)
                 // A negative frequency is an error, which disables the primitive: it draws transparent black.
@@ -1803,7 +1807,7 @@ public class SvgImage private constructor(
     ): KiteRaster? {
         val href = p.href
         if (href.startsWith("#")) {
-            val target = byId[href.drop(1)] ?: return null
+            val target = find(href.drop(1), p.element) ?: return null
             val moved = compose(ctm, KiteMatrix.translation(box[0], box[1]))
             return scope.render { walk(target, moved, paint.copy(filterDepth = paint.filterDepth + 1), canvas, load, depth + 1, stop) }
         }
@@ -1842,22 +1846,20 @@ public class SvgImage private constructor(
      * shape: the gradient's middle. A shape with no area has no bounding box for the
      * gradient, and dropping the stroke made a shape whose only paint it was vanish (#90).
      */
-    private fun strokeColorOf(id: String, paint: Paint): RgbColor? {
-        val def = byId[id] ?: return null
+    private fun strokeColorOf(def: KiteXmlNode.Element, paint: Paint): RgbColor? {
         return parseGradient(def, paint)?.shading?.sampleStops(3)?.colors?.get(1)
     }
 
     /** The gradient at [def], its user space coordinates read against the viewport of the shape that uses it. */
     private fun parseGradient(def: KiteXmlNode.Element, paint: Paint): SvgGradient.Parsed? =
-        SvgGradient.parse(def, byId, ::styleOrAttr) { raw, name -> lengthIn(raw, paint.fontSize, percentageBase(name, paint)) }
+        SvgGradient.parse(def, ::find, ::styleOrAttr) { raw, name -> lengthIn(raw, paint.fontSize, percentageBase(name, paint)) }
 
     /**
-     * The shading a `url(#id)` fill resolves to, plus the matrix from the
+     * The shading that the gradient [def] gives a shape of outline [path], plus the matrix from the
      * gradient's space to the shape's user space. `objectBoundingBox` units
      * (the default) map the gradient's 0..1 box onto the shape's own bounds.
      */
-    private fun gradientFor(id: String, path: KitePath, paint: Paint): Pair<SvgGradient.Parsed, KiteMatrix>? {
-        val def = byId[id] ?: return null
+    private fun gradientFor(def: KiteXmlNode.Element, path: KitePath, paint: Paint): Pair<SvgGradient.Parsed, KiteMatrix>? {
         val g = parseGradient(def, paint) ?: return null
         var m = KiteMatrix.IDENTITY
         if (g.objectBoundingBox) {
@@ -1958,7 +1960,7 @@ public class SvgImage private constructor(
 
     /** The author's cascaded value, including embedded sheets (SVG 1.1, 6.4). */
     private fun styleOrAttr(el: KiteXmlNode.Element, name: String): String? {
-        val owner = if (usesSiblings) siblings?.stylesOf(el, root) else null
+        val owner = if (usesSiblings) siblings?.holderOf(el, root)?.styles else null
         return (owner ?: styles).value(el, name)
     }
 
@@ -1978,8 +1980,8 @@ public class SvgImage private constructor(
         // CssValues.color answers null for transparent, whose alpha of 0 then hides the black (CSS Color 4, 6.3).
         val currentAlpha = colorRaw?.let { CssValues.alpha(it) } ?: p.currentAlpha
         val current = colorRaw?.let { CssValues.color(it) ?: if (CssValues.alpha(it) == 0.0) RgbColor.BLACK else null } ?: p.current
-        val fillRaw = declaration("fill")?.let { usablePaint(it, p) }
-        val strokeRaw = declaration("stroke")?.let { usablePaint(it, p) }
+        val fillRaw = declaration("fill")?.let { usablePaint(it, el, p) }
+        val strokeRaw = declaration("stroke")?.let { usablePaint(it, el, p) }
         // em lengths resolve against this element's font size, and font-size itself
         // against the parent's (#178).
         val fontSize = declaration("font-size")?.trim()?.let { raw ->
@@ -1998,8 +2000,8 @@ public class SvgImage private constructor(
                 else -> p.evenOdd
             },
             current = current, currentAlpha = currentAlpha,
-            fillRef = if (fillRaw != null) urlRef(fillRaw) else p.fillRef,
-            strokeRef = if (strokeRaw != null) urlRef(strokeRaw) else p.strokeRef,
+            fillRef = if (fillRaw != null) urlRef(fillRaw)?.let { find(it, el) } else p.fillRef,
+            strokeRef = if (strokeRaw != null) urlRef(strokeRaw)?.let { find(it, el) } else p.strokeRef,
             fillOpacity = SvgStyles.alphaValue(declaration("fill-opacity")) ?: p.fillOpacity,
             strokeOpacity = SvgStyles.alphaValue(declaration("stroke-opacity")) ?: p.strokeOpacity,
             fillAlpha = paintAlpha(fillRaw, p.fillAlpha, currentAlpha),
@@ -2075,13 +2077,13 @@ public class SvgImage private constructor(
      * So is one to a pattern that already draws around this element, itself or through others, and one
      * nested deeper than [MAX_PATTERN_NESTING] (#209).
      */
-    private fun usablePaint(raw: String, p: Paint): String {
+    private fun usablePaint(raw: String, el: KiteXmlNode.Element, p: Paint): String {
         if (!isUrl(raw)) return raw
-        val def = urlRef(raw)?.let { byId[it] }
+        val def = urlRef(raw)?.let { find(it, el) }
         val usable = def != null && when (def.tag.lowercase()) {
             "pattern" -> p.patterns.size < MAX_PATTERN_NESTING && p.patterns.none { it === def }
             // One without stops is there and paints as none, so the fallback does not stand in for it (SVG 2, 14.2.4.3).
-            "lineargradient", "radialgradient" -> { if (!SvgGradient.hasStops(def, byId)) return "none"; true }
+            "lineargradient", "radialgradient" -> { if (!SvgGradient.hasStops(def, ::find)) return "none"; true }
             else -> false
         }
         return if (usable) raw else fallbackOf(raw)

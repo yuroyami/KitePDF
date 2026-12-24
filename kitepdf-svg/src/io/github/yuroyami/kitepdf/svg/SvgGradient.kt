@@ -36,30 +36,30 @@ internal object SvgGradient {
 
     /**
      * Read the gradient at [el], following one `href` to a gradient that holds
-     * the stops (the common "same stops, different geometry" idiom). In userSpaceOnUse
+     * the stops (the common "same stops, different geometry" idiom). [find] gives the element that an id in an element names. In userSpaceOnUse
      * units, [length] gives the user units of a coordinate by its attribute name.
      */
     fun parse(
         el: KiteXmlNode.Element,
-        byId: Map<String, KiteXmlNode.Element>,
+        find: (id: String, from: KiteXmlNode.Element) -> KiteXmlNode.Element?,
         declaration: (KiteXmlNode.Element, String) -> String? = SvgStyles::inlineValue,
         length: (raw: String, name: String) -> Double? = { raw, _ -> raw.toDoubleOrNull() },
     ): Parsed? {
-        val stops = stopsOf(el, byId, declaration) ?: return null
+        val stops = stopsOf(el, find, declaration) ?: return null
         val fn = functionOf(stops) { channels(it.color) } ?: return null
         // A stop's opacity multiplies into the alpha of its colour (SVG 1.1, 13.2.4).
         val opacityFn = if (stops.all { it.alpha >= 1.0 }) null else functionOf(stops) { doubleArrayOf(it.alpha, it.alpha, it.alpha) }
-        val spread = when ((attr(el, byId, "spreadmethod") ?: attr(el, byId, "spreadMethod"))?.trim()) {
+        val spread = when ((attr(el, find, "spreadmethod") ?: attr(el, find, "spreadMethod"))?.trim()) {
             "reflect" -> KiteGradientSpread.Reflect
             "repeat" -> KiteGradientSpread.Repeat
             else -> KiteGradientSpread.Pad
         }
-        val units = attr(el, byId, "gradientunits") ?: attr(el, byId, "gradientUnits")
+        val units = attr(el, find, "gradientunits") ?: attr(el, find, "gradientUnits")
         val objectBox = units?.trim() != "userSpaceOnUse"
-        val transform = attr(el, byId, "gradienttransform") ?: attr(el, byId, "gradientTransform")
+        val transform = attr(el, find, "gradienttransform") ?: attr(el, find, "gradientTransform")
 
         fun n(name: String, fallback: Double, least: Double = Double.NEGATIVE_INFINITY): Double {
-            val raw = attr(el, byId, name)
+            val raw = attr(el, find, name)
             // A share of the viewport, as the defaults are: 100% is the default of x2 (SVG 2, 14.2.2 and 8.9; #1349).
             if (!objectBox) {
                 return raw?.let { length(it.trim(), name) }?.takeIf { it.isFinite() && it >= least }
@@ -95,7 +95,7 @@ internal object SvgGradient {
                     background = null,
                     bbox = null,
                     // The focal circle (fx, fy, fr) is the inner circle, with a radius of 0 unless fr gives one (SVG 2, 14.3.3).
-                    coords = doubleArrayOf(if (attr(el, byId, "fx") == null) cx else n("fx", 0.5), if (attr(el, byId, "fy") == null) cy else n("fy", 0.5), n("fr", 0.0).coerceAtLeast(0.0), cx, cy, r),
+                    coords = doubleArrayOf(if (attr(el, find, "fx") == null) cx else n("fx", 0.5), if (attr(el, find, "fy") == null) cy else n("fy", 0.5), n("fr", 0.0).coerceAtLeast(0.0), cx, cy, r),
                     domain = doubleArrayOf(0.0, 1.0),
                     function = function,
                     extendStart = true,
@@ -108,12 +108,12 @@ internal object SvgGradient {
     }
 
     /** Whether the gradient at [el], or one its `href` chain names, has a stop. Without one it paints nothing. */
-    fun hasStops(el: KiteXmlNode.Element, byId: Map<String, KiteXmlNode.Element>): Boolean {
+    fun hasStops(el: KiteXmlNode.Element, find: (id: String, from: KiteXmlNode.Element) -> KiteXmlNode.Element?): Boolean {
         val seen = HashSet<KiteXmlNode.Element>()
         var current: KiteXmlNode.Element? = el
         while (current != null && seen.add(current)) {
             if (current.children.any { it is KiteXmlNode.Element && it.tag.lowercase() == "stop" }) return true
-            current = hrefOf(current)?.let(byId::get)
+            current = target(current, find)
         }
         return false
     }
@@ -123,7 +123,7 @@ internal object SvgGradient {
     /** This gradient's stops, or the first referenced gradient that owns some. */
     private fun stopsOf(
         el: KiteXmlNode.Element,
-        byId: Map<String, KiteXmlNode.Element>,
+        find: (id: String, from: KiteXmlNode.Element) -> KiteXmlNode.Element?,
         declaration: (KiteXmlNode.Element, String) -> String?,
     ): List<Stop>? {
         val seen = HashSet<KiteXmlNode.Element>()
@@ -149,7 +149,7 @@ internal object SvgGradient {
                 var largest = 0.0
                 return own.map { stop -> largest = maxOf(largest, stop.offset); Stop(largest, stop.color, stop.alpha) }
             }
-            current = hrefOf(current)?.let(byId::get)
+            current = target(current, find)
         }
         return null
     }
@@ -201,15 +201,19 @@ internal object SvgGradient {
     private fun channels(c: RgbColor) = doubleArrayOf(c.r, c.g, c.b)
 
     /** An attribute of this gradient, or of the one it references. */
-    private fun attr(el: KiteXmlNode.Element, byId: Map<String, KiteXmlNode.Element>, name: String): String? {
+    private fun attr(el: KiteXmlNode.Element, find: (id: String, from: KiteXmlNode.Element) -> KiteXmlNode.Element?, name: String): String? {
         val seen = HashSet<KiteXmlNode.Element>()
         var current: KiteXmlNode.Element? = el
         while (current != null && seen.add(current)) {
             current.attrs[name]?.let { return it }
-            current = hrefOf(current)?.let(byId::get)
+            current = target(current, find)
         }
         return null
     }
+
+    /** The gradient that the `href` of [el] names, if any. */
+    private fun target(el: KiteXmlNode.Element, find: (id: String, from: KiteXmlNode.Element) -> KiteXmlNode.Element?): KiteXmlNode.Element? =
+        hrefOf(el)?.let { find(it, el) }
 
     /** `href` / `xlink:href` as a bare id; the XML reader has dropped the prefix. */
     private fun hrefOf(el: KiteXmlNode.Element): String? =

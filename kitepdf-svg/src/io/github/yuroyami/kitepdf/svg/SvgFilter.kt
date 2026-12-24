@@ -2,6 +2,7 @@ package io.github.yuroyami.kitepdf.svg
 
 import io.github.yuroyami.kitepdf.core.kiteWarn
 import io.github.yuroyami.kitecanvas.vector.KiteMatrix
+import io.github.yuroyami.kitepdf.core.xml.KiteXmlNode
 import kotlin.math.cos
 import kotlin.math.floor
 import kotlin.math.pow
@@ -55,8 +56,8 @@ internal sealed class FilterPrimitive {
     class Morphology(val rx: Double, val ry: Double, val erode: Boolean) : FilterPrimitive()
     class Tile : FilterPrimitive()
 
-    /** feImage of [href], an image file or `#id` of an element, fitted into its subregion by [preserveAspectRatio]. */
-    class Image(val href: String, val preserveAspectRatio: String?) : FilterPrimitive() {
+    /** The feImage [element] of [href], an image file or `#id` of an element, fitted into its subregion by [preserveAspectRatio]. */
+    class Image(val element: KiteXmlNode.Element, val href: String, val preserveAspectRatio: String?) : FilterPrimitive() {
         override val inputs: List<String?> get() = emptyList()
     }
 
