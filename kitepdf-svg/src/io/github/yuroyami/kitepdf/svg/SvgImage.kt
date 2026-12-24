@@ -776,7 +776,8 @@ public class SvgImage private constructor(
                 }
                 is KiteXmlNode.Element -> {
                     val tag = child.tag.lowercase()
-                    if (tag != "tspan" && tag != "textpath" || isDisplayNone(child)) continue
+                    // An `a` in a text is a span of it (SVG 2, 11.1.1, #1398).
+                    if (tag !in TEXT_PARTS && tag != "a" || isDisplayNone(child)) continue
                     val id = child.attrs["id"]?.takeIf { it.isNotEmpty() }
                     val childPaint = resolvePaint(child, p)
                     // A textPath sets its characters along a path (SVG 1.1, 10.13; #940); one inside another does not nest.
@@ -784,6 +785,8 @@ public class SvgImage private constructor(
                     collect(child, childPaint, d + 1, if (id == null) ids else ids + id, place)
                 }
             }
+            // An `a` has no x of its own, nor any other of these lists.
+            if (node.tag.equals("a", ignoreCase = true)) return
             // The children ran first and hold the nearer values, so only gaps are filled.
             val own = chars.subList(first, chars.size)
             fun fill(values: List<Double>?, get: (TextChar) -> Double?, set: (TextChar, Double) -> Unit) {
@@ -975,8 +978,21 @@ public class SvgImage private constructor(
         if (depth > MAX_DEPTH) return
         // A link pass notes the tspans with an id around the runs they hold, as it does elements (#523).
         val links = canvas as? SvgLinkCanvas
+        var linked: KiteXmlNode.Element? = null
+        var before: TextRun? = null
         for (run in layoutText(el, paint, depth)) {
             if (!run.paint.visible) continue
+            if (links != null) {
+                // The runs of one `a` that go on along a line are one area, and those on another line are an area each.
+                val link = linkOf(run, el)
+                val goesOn = before?.let { it.rotate == 0.0 && run.rotate == 0.0 && it.y == run.y && abs(it.x + it.width - run.x) <= run.paint.fontSize } == true
+                if (link !== linked || !goesOn) {
+                    if (linked != null) links.close()
+                    link?.let { links.open(it.attrs["href"]?.trim(), null) }
+                    linked = link
+                }
+                before = run
+            }
             if (links == null && run.glyphs.all { it.text.isBlank() }) continue
             if (links != null) for (id in run.ids) links.open(null, id)
             val spans = if (links != null && run.owner != null) links.reading.enterSpans(el, run.owner, links.tiles > 0) else 0
@@ -1008,7 +1024,13 @@ public class SvgImage private constructor(
             repeat(spans) { links?.reading?.leave() }
             if (links != null) repeat(run.ids.size) { links.close() }
         }
+        if (linked != null) links?.close()
     }
+
+    /** The innermost `a` with an address around [run] inside [text], or null. */
+    private fun linkOf(run: TextRun, text: KiteXmlNode.Element): KiteXmlNode.Element? =
+        generateSequence(run.owner) { it.parent }.takeWhile { it !== text }
+            .firstOrNull { it.tag.equals("a", ignoreCase = true) && !it.attrs["href"].isNullOrBlank() }
 
     /**
      * The outline of [run] in text space, y up from the start of its baseline, from the host
@@ -2458,6 +2480,16 @@ public class SvgImage private constructor(
 
         /** The most elements that one image measures for the boxes of its transforms. */
         private const val MAX_BOX_ELEMENTS = 1_000_000
+
+        /** The spans of a text. An `a` in one is another (see [isTextPart]). */
+        private val TEXT_PARTS = setOf("tspan", "textpath")
+
+        /** Whether [el] is a part of the text around it, which has no place and no transform of its own. */
+        internal fun isTextPart(el: KiteXmlNode.Element): Boolean = when (el.tag.lowercase()) {
+            in TEXT_PARTS -> true
+            "a" -> generateSequence(el.parent) { it.parent }.any { it.tag.equals("text", ignoreCase = true) }
+            else -> false
+        }
 
         internal val CONTAINERS = setOf("svg", "g", "a", "switch", "use")
 

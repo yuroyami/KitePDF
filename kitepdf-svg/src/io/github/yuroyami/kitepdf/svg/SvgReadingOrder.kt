@@ -154,7 +154,7 @@ internal class SvgReadingOrder(
                     val inner = said(part)
                     when {
                         inner.isHidden -> {}
-                        part.tag in SPANS && inner.role !in ROLES -> {
+                        part.el?.let(SvgImage::isTextPart) == true && inner.role !in ROLES -> {
                             val label = inner.label
                             if (label == null || inner.isPresentational) collect(part) else { end(); words += label }
                         }
@@ -211,7 +211,6 @@ internal class SvgReadingOrder(
             "rowheader" to KiteRole.TABLE_CELL, "caption" to KiteRole.CAPTION, "figcaption" to KiteRole.CAPTION,
         )
         val PICTURES = setOf("img", "image", "graphics-document", "graphics-object", "graphics-symbol")
-        val SPANS = setOf("tspan", "textpath")
 
         /** What is heard by the words in it, and not as a picture. */
         val WORDED = setOf("a", "text", "tspan", "textpath")

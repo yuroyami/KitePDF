@@ -215,7 +215,7 @@ public class SvgGeometry(
     }
 
     private fun transformOf(el: KiteXmlNode.Element, paint: SvgImage.Paint, depth: Int): KiteMatrix =
-        if (isTextPart(el)) KiteMatrix.IDENTITY else image.transformOf(el, paint, depth) ?: KiteMatrix.IDENTITY
+        if (SvgImage.isTextPart(el)) KiteMatrix.IDENTITY else image.transformOf(el, paint, depth) ?: KiteMatrix.IDENTITY
 
     /** The matrix that [element] has of its own, as the renderer reads it. */
     internal fun ownMatrix(element: KiteXmlNode.Element): KiteMatrix = nodeOf(element).let { transformOf(element, it.paint, it.depth) }
@@ -308,9 +308,6 @@ public class SvgGeometry(
     /** A viewport of no size draws nothing (SVG 2, 8.2). */
     private fun isClosed(node: Node): Boolean = node.window?.first?.let { it[2] <= 0.0 || it[3] <= 0.0 } == true
 
-    /** Whether [el] is a part of the text around it, where a transform does nothing: a `<tspan>`, a `<textPath>`. */
-    private fun isTextPart(el: KiteXmlNode.Element): Boolean = el.tag.lowercase() in TEXT_PARTS
-
     /** Whether `display: none` on [el] or above it takes the element out of the picture. */
     private fun isGone(el: KiteXmlNode.Element): Boolean {
         var at: KiteXmlNode.Element? = el
@@ -331,7 +328,7 @@ public class SvgGeometry(
     ): KiteRectangle? {
         if (isGone(element)) return null
         val node = nodeOf(element)
-        val box = (if (isTextPart(element)) textBox(node) else box(node, Parts(fill, stroke, markers, clipped), Budget()))
+        val box = (if (SvgImage.isTextPart(element)) textBox(node) else box(node, Parts(fill, stroke, markers, clipped), Budget()))
             ?: (if (fill) emptyBox(node) else null)
         return box?.let { KiteRectangle(it[0], it[1], it[2], it[3]) }
     }
@@ -787,7 +784,6 @@ public class SvgGeometry(
         /** The elements whose content is their box. Those that draw nothing themselves still answer for a script. */
         private val HOLDERS = setOf("svg", "g", "a", "symbol", "defs", "clippath", "mask", "marker", "pattern")
 
-        private val TEXT_PARTS = setOf("tspan", "textpath")
         private val MARKED = setOf("path", "line", "polyline", "polygon")
         private val GRAPHICS = setOf("path", "rect", "circle", "ellipse", "line", "polyline", "polygon", "text", "image", "use")
         private val NEVER_DRAWN = setOf(
