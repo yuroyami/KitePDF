@@ -7,9 +7,11 @@ import io.github.yuroyami.kitepdf.core.kiteWarn
 /**
  * Builds an EPUB 3 package in memory from chapters and resources, so a format that is one file of
  * text or markup (plain text, HTML, FictionBook) opens through the EPUB engine and gets its layout,
- * search, selection and bookmarks (#946, #947). Entries are stored, not compressed.
+ * search, selection and bookmarks (#946, #947). Entries are stored, not compressed. A book whose
+ * file names no [language] and has no table of contents gets none: a made-up one reads like a real
+ * one to an app (#1229).
  */
-internal class BookPackager(private val title: String, private val language: String = "en") {
+internal class BookPackager(private val title: String, private val language: String? = null) {
 
     /** One chapter: its file name in the package, its XHTML or HTML, and its media type. */
     class Chapter(val file: String, val markup: String, val mediaType: String = "application/xhtml+xml")
@@ -38,16 +40,17 @@ internal class BookPackager(private val title: String, private val language: Str
         manifest.append("""<item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>""")
         val spine = chapters.indices.joinToString("") { """<itemref idref="c$it"/>""" }
         val creators = authors.joinToString("") { "<dc:creator>${text(it)}</dc:creator>" }
+        val lang = language?.trim()?.takeIf { it.isNotEmpty() }?.let { "<dc:language>${text(it)}</dc:language>" } ?: ""
         val desc = description?.let { "<dc:description>${text(it)}</dc:description>" } ?: ""
         val opf = """<?xml version="1.0" encoding="UTF-8"?>""" +
             """<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id">""" +
             """<metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="id">urn:kitepdf:converted</dc:identifier>""" +
-            """<dc:title>${text(title)}</dc:title><dc:language>${text(language)}</dc:language>$creators$desc</metadata>""" +
+            """<dc:title>${text(title)}</dc:title>$lang$creators$desc</metadata>""" +
             """<manifest>$manifest</manifest><spine>$spine</spine></package>"""
         fun list(entries: List<NavEntry>): String = if (entries.isEmpty()) "" else
             "<ol>" + entries.joinToString("") { """<li><a href="${attr(it.href)}">${text(it.label)}</a>${list(it.children)}</li>""" } + "</ol>"
         val navDoc = """<?xml version="1.0" encoding="UTF-8"?><html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops">""" +
-            """<head><title>${text(title)}</title></head><body><nav epub:type="toc">${list(nav.ifEmpty { chapters.map { NavEntry(it.file, it.file) } })}</nav></body></html>"""
+            """<head><title>${text(title)}</title></head><body><nav epub:type="toc">${list(nav)}</nav></body></html>"""
         val container = """<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">""" +
             """<rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>"""
         val entries = ArrayList<Pair<String, ByteArray>>()

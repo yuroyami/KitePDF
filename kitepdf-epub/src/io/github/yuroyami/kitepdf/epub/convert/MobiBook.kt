@@ -409,7 +409,7 @@ internal object MobiBook {
             frags = index(pdb, base + h.fragments)?.entries.orEmpty()
             parts = if (skels.isEmpty()) listOf(Part(0, flow0, "part0000.xhtml")) else assemble(flow0, skels)
 
-            val book = BookPackager(outer.title.ifEmpty { h.title }, outer.exthText(524).firstOrNull() ?: h.exthText(524).firstOrNull() ?: "en")
+            val book = BookPackager(outer.title.ifEmpty { h.title }, outer.exthText(524).firstOrNull() ?: h.exthText(524).firstOrNull())
             outer.fill(book)
             for (p in parts) {
                 val markup = decode(resolve(p.text, inMarkup = true))
@@ -573,7 +573,7 @@ internal object MobiBook {
             fun hrefAt(pos: Int): String? = home[pos]?.let { "$it#filepos$pos" }
             val res = Resources(pdb, h.firstImage)
 
-            val book = BookPackager(h.title, h.exthText(524).firstOrNull() ?: "en")
+            val book = BookPackager(h.title, h.exthText(524).firstOrNull())
             h.fill(book)
             pieces.forEachIndexed { i, p ->
                 var t = FILEPOS_ATTR.replace(p) { m -> "href=\"${hrefAt(m.groupValues[1].toInt()) ?: "#"}\"" }

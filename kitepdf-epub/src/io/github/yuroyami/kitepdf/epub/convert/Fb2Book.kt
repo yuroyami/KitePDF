@@ -27,14 +27,14 @@ internal object Fb2Book {
         zip.read(name)
     }.getOrNull()
 
-    private class Meta(var title: String = "Untitled", var lang: String = "en", val authors: MutableList<String> = ArrayList(), var annotation: String? = null, var cover: String? = null)
+    private class Meta(var title: String = "Untitled", var lang: String? = null, val authors: MutableList<String> = ArrayList(), var annotation: String? = null, var cover: String? = null)
 
     fun convert(bytes: ByteArray): ByteArray {
         val root = KiteXml.parse(TextEncoding.decode(bytes)).let { r -> if (local(r.tag) == "fictionbook") r else r.find("fictionbook") ?: r }
         val meta = Meta()
         root.child("description")?.child("title-info")?.let { info ->
             info.child("book-title")?.let { meta.title = textOf(it).trim().ifEmpty { meta.title } }
-            info.child("lang")?.let { meta.lang = textOf(it).trim().ifEmpty { meta.lang } }
+            info.child("lang")?.let { meta.lang = textOf(it).trim().ifEmpty { null } }
             for (a in info.children("author")) {
                 val name = listOf("first-name", "middle-name", "last-name").mapNotNull { a.child(it)?.let(::textOf)?.trim() }.filter { it.isNotEmpty() }.joinToString(" ")
                 (name.ifEmpty { a.child("nickname")?.let(::textOf)?.trim().orEmpty() }).takeIf { it.isNotEmpty() }?.let(meta.authors::add)
