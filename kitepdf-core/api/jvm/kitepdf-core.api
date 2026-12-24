@@ -954,6 +954,7 @@ public final class io/github/yuroyami/kitepdf/core/crypto/CertificateTrust {
 	public final fun purposeProblem (Lio/github/yuroyami/kitepdf/core/crypto/X509;)Ljava/lang/String;
 	public final fun revocationOf (Lio/github/yuroyami/kitepdf/core/crypto/X509;Lio/github/yuroyami/kitepdf/core/crypto/X509;Ljava/lang/Long;)Lio/github/yuroyami/kitepdf/core/crypto/RevocationResult;
 	public final fun revocationsOf (Ljava/util/List;IZLjava/lang/Long;)Ljava/util/List;
+	public final fun revokedIn (Ljava/util/List;ILjava/util/List;Ljava/lang/Long;)Lio/github/yuroyami/kitepdf/core/crypto/X509;
 	public final fun timeStampingProblem (Lio/github/yuroyami/kitepdf/core/crypto/X509;)Ljava/lang/String;
 }
 

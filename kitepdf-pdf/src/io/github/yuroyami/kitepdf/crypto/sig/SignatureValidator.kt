@@ -41,6 +41,9 @@ internal class SignatureValidator(
     /** The signer's signature time-stamp token, once [cms] has read it (#925). */
     private var timestamp: PdfSignatureTimestamp? = null
 
+    /** The time of [timestamp] when only the revocation of its authority keeps it from being trusted (#1397). */
+    private var disprovenTime: PdfDate? = null
+
     fun validate(): PdfSignatureValidation {
         val ranges = rangesOf() ?: return result(Status.Malformed, "the byte range is not a list of ascending ranges inside the file")
         val hole = holeOf(ranges) ?: return result(Status.Malformed, "the byte range does not skip exactly one hexadecimal string")
@@ -201,8 +204,10 @@ internal class SignatureValidator(
      * null when it has none. The token is a SignedData over a TSTInfo whose imprint is the digest
      * of the signer's signature value. It is valid when that imprint matches and the authority's
      * signature holds, and trusted when the authority's chain reaches a trust anchor, its
-     * certificate has the one critical extended key usage id-kp-timeStamping (RFC 3161, 2.3), and
-     * its chain was valid at the time it states.
+     * certificate has the one critical extended key usage id-kp-timeStamping (RFC 3161, 2.3), its
+     * chain was valid at the time it states, and no certificate of it is known to be revoked. Every
+     * revocation counts, whatever its date: nothing but the token itself says when it was made
+     * (ETSI EN 319 102-1, 5.4, #1397).
      */
     private fun timestampOf(signer: CmsSigner): PdfSignatureTimestamp? {
         val node = signer.unsignedAttribute(CmsSignedData.SIGNATURE_TIME_STAMP) ?: return null
@@ -245,7 +250,13 @@ internal class SignatureValidator(
                 ?: trust.timeStampingProblem(cert)
                 ?: time?.let { t -> trust.expiredIn(chain, anchorAt, utcSeconds(t))?.let { "the time-stamp authority is not trusted: ${it.commonName} was not valid at $t" } }
         }
-        return PdfSignatureTimestamp(time, isValid = true, isTrusted = problem == null && time != null, authority = authority, detail = problem)
+        val revoked = if (problem != null) null
+        else trust.revokedIn(chain, anchorAt, trust.revocationsOf(chain, anchorAt, pathHolds = true, time?.let(::utcSeconds)), provenAt = null)
+        if (revoked != null) disprovenTime = time
+        return PdfSignatureTimestamp(
+            time, isValid = true, isTrusted = problem == null && revoked == null && time != null, authority = authority,
+            detail = problem ?: revoked?.let { "the time-stamp authority is not trusted: the certificate of ${it.commonName} was revoked" },
+        )
     }
 
     /** The certificates outside the signature: the document's own and the trust anchors. */
@@ -254,20 +265,27 @@ internal class SignatureValidator(
     private fun result(status: Status, detail: String?, chain: List<X509> = emptyList(), signedTime: PdfDate? = null): PdfSignatureValidation {
         // A trusted time-stamp token proves when the signature existed, so dates and revocation are
         // judged at its time, as Acrobat judges them, and at the signer's claim only without one (#925).
-        val checkTime = timestamp?.takeIf { it.isTrusted }?.time ?: signedTime
+        val provenTime = timestamp?.takeIf { it.isTrusted }?.time
+        val checkTime = provenTime ?: signedTime
         // Trust speaks for the signer only when the signature holds: an invalid one claims nothing.
         val anchorAt = trust.anchorIn(chain)
         val pathProblem = if (status == Status.Valid && anchorAt >= 0) trust.pathProblem(chain, anchorAt) ?: purposeProblem(chain[0]) else null
-        // RFC 5280, 6.1.3 (a)(2) at the signing time: every certificate below the anchor (#634).
-        val expired = checkTime?.let { trust.expiredIn(chain, anchorAt, utcSeconds(it)) }
-        val validAtSigning = if (checkTime == null || chain.isEmpty()) null else expired == null
-        val dateProblem = expired?.let { "the chain is not trusted: ${it.commonName} was not valid at the signing time $checkTime" }
-        val trusted = status == Status.Valid && anchorAt >= 0 && pathProblem == null && validAtSigning != false
+        // RFC 5280, 6.1.3 (a)(2) at the signing time: every certificate below the anchor (#634). The
+        // time of a revoked authority can only take trust away: the dates must hold at it as well.
+        val times = listOfNotNull(checkTime, disprovenTime)
+        val dateProblem = times.firstNotNullOfOrNull { time ->
+            trust.expiredIn(chain, anchorAt, utcSeconds(time))?.let { "the chain is not trusted: ${it.commonName} was not valid at the signing time $time" }
+        }
+        val validAtSigning = if (times.isEmpty() || chain.isEmpty()) null else dateProblem == null
         val revocations = trust.revocationsOf(chain, anchorAt, pathHolds = pathProblem == null, checkTime?.let(::utcSeconds))
         val certificates = chain.mapIndexed { i, cert -> certificateOf(cert, revocations[i]) }
+        // 6.1.3 (a)(3): only a trusted timestamp shows that a revocation came after the signature (#1397).
+        val revokedProblem = trust.revokedIn(chain, anchorAt, revocations, provenTime?.let(::utcSeconds))
+            ?.let { "the chain is not trusted: the certificate of ${it.commonName} was revoked" }
+        val trusted = status == Status.Valid && anchorAt >= 0 && pathProblem == null && revokedProblem == null && validAtSigning != false
         return PdfSignatureValidation(
             status, certificates.firstOrNull(), certificates, trusted, modified, signedTime,
-            detail ?: pathProblem ?: dateProblem.takeIf { status == Status.Valid },
+            detail ?: pathProblem ?: (revokedProblem ?: dateProblem).takeIf { status == Status.Valid },
             certificatesValidAtSigning = validAtSigning,
             timestamp = timestamp,
         )

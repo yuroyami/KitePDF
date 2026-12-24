@@ -126,28 +126,60 @@ public class CertificateTrust(trustAnchors: List<ByteArray>, revocationData: Lis
     /**
      * What the revocation data says about [cert], issued by [issuer]. Only data that the issuer
      * signed counts, or an OCSP responder that the issuer delegated to. A revocation outweighs
-     * a good status from another source. Without an issuer, as for a root, nothing is known.
+     * a good status from another source, and of two revocations the earlier one counts. Without an issuer, as for a root, nothing is known.
      */
     public fun revocationOf(cert: X509, issuer: X509?, at: Long?): RevocationResult {
         issuer ?: return RevocationResult.UNKNOWN
         val results = crls.filter { it.issuerDer.contentEquals(cert.issuerDer) && it.signedBy(issuer) }.mapNotNull { it.check(cert, at) } +
             ocsps.mapNotNull { it.check(cert, issuer, at) }
-        return results.firstOrNull { it.state == RevocationState.REVOKED }
+        val revoked = results.filter { it.state == RevocationState.REVOKED }
+        // A time that does not read may be any time, so it is the earliest.
+        val earliest = revoked.minByOrNull { it.countsFrom ?: Long.MIN_VALUE }
+        return earliest?.let { RevocationResult(it.state, it.revokedAt, it.countsFrom, isHarmless = revoked.all { r -> r.isHarmless }) }
             ?: results.firstOrNull { it.state == RevocationState.GOOD }
             ?: RevocationResult.UNKNOWN
     }
 
     /**
+     * The first certificate of [chain] whose revocation stops the trust in the signer, or null
+     * (RFC 5280, 6.1.3 (a)(3), #1397). [revocations] is what [revocationsOf] gives for [chain]. The
+     * anchor at [anchorAt] and what is above it do not count, as the caller chose to trust the anchor.
+     *
+     * [provenAt] is a time, in seconds since 1970 in UTC, by which a trusted timestamp proves that the
+     * signature existed, or null without one: then every revocation counts, as a time that only the
+     * signer states proves nothing. A certificate that was revoked after [provenAt] was good when it
+     * signed (ETSI EN 319 102-1, 5.5.4, step 4 a). This reads the rule on the safe side in two ways:
+     * - The invalidity date of a revocation counts in place of its later date, because the key was
+     *   known or suspected to be compromised by then (RFC 5280, 5.3.2).
+     * - A revoked CA counts whatever its date, unless the reason rules out a stolen key. Who holds
+     *   that key can issue a certificate with an old date for a signature stamped long before, and a
+     *   timestamp of the signature does not show that the certificate existed (ETSI EN 319 102-1,
+     *   5.6.2.4 and A.3.6).
+     */
+    public fun revokedIn(chain: List<X509>, anchorAt: Int, revocations: List<RevocationResult>, provenAt: Long?): X509? {
+        for (i in 0 until if (anchorAt >= 0) anchorAt else chain.size) {
+            val revocation = revocations[i]
+            if (revocation.state != RevocationState.REVOKED) continue
+            val from = revocation.countsFrom
+            val wasGood = provenAt != null && from != null && from > provenAt && (i == 0 || revocation.isHarmless)
+            if (!wasGood) return chain[i]
+        }
+        return null
+    }
+
+    /**
      * The chain of [signer] through [pool] and [anchors], and whether to trust it. [holds] says that the
      * signature is valid: an invalid one claims nothing, so nobody trusts it. [time] is the signing
-     * time in seconds since 1970 in UTC, or null when the signature states none.
+     * time in seconds since 1970 in UTC, or null when the signature states none. The signer states it,
+     * so it proves nothing, and every revocation counts.
      */
     public fun judge(signer: X509, pool: List<X509>, holds: Boolean, time: Long?): SignerTrust {
         val chain = chainOf(signer, pool + anchors)
         val anchorAt = anchorIn(chain)
         val pathProblem = if (holds && anchorAt >= 0) pathProblem(chain, anchorAt) ?: purposeProblem(signer) else null
         val expired = time?.let { expiredIn(chain, anchorAt, it) }
-        val certificates = revocationsOf(chain, anchorAt, pathHolds = pathProblem == null, time).mapIndexed { i, revocation ->
+        val revocations = revocationsOf(chain, anchorAt, pathHolds = pathProblem == null, time)
+        val certificates = revocations.mapIndexed { i, revocation ->
             val cert = chain[i]
             KiteCertificate(
                 cert.subject, cert.issuer, cert.commonName, cert.serialHex, asn1Seconds(cert.notBefore), asn1Seconds(cert.notAfter),
@@ -159,8 +191,7 @@ public class CertificateTrust(trustAnchors: List<ByteArray>, revocationData: Lis
                 asn1Seconds(revocation.revokedAt), cert.der,
             )
         }
-        // 6.1.3 (a)(3). The anchor itself is exempt, as the caller chose to trust it.
-        val revoked = (if (anchorAt >= 0) certificates.subList(0, anchorAt) else certificates).firstOrNull { it.revocation == KiteRevocation.Revoked }
+        val revoked = revokedIn(chain, anchorAt, revocations, provenAt = null)
         return SignerTrust(
             certificates,
             isTrusted = holds && anchorAt >= 0 && pathProblem == null && expired == null && revoked == null,
