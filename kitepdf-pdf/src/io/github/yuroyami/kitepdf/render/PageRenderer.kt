@@ -2953,18 +2953,22 @@ public class PageRenderer(
      * `q` (8.4.4) and marked content (8.11.3.2). A nested stream, whether a
      * form, a tiling cell or a Type 3 glyph, opens a scope, and closing it undoes
      * whatever the stream left open, so none of it reaches the stream that
-     * invoked it (#47, #48, #50, #51).
+     * invoked it (#47, #48, #50, #51). A text object belongs to its stream too (9.4.1), so the clip
+     * that text modes 4 to 7 gather waits outside (9.3.6, #1085).
      */
     private class StreamScope(
         val clipSaves: Int, val clipSaveFloor: Int,
         val marked: Int, val markedFloor: Int, val markedOverflow: Int, val hidden: Int,
+        val textClip: KitePath.Builder?,
     )
 
     private fun openScope(): StreamScope {
         val scope = StreamScope(
             clipSaveStack.size, clipSaveFloor,
             markedContentStack.size, markedContentFloor, markedContentOverflow, ocHiddenDepth,
+            pendingTextClip,
         )
+        pendingTextClip = null
         clipSaveFloor = clipSaveStack.size
         markedContentFloor = markedContentStack.size
         markedContentOverflow = 0
@@ -2982,6 +2986,7 @@ public class PageRenderer(
         markedContentFloor = scope.markedFloor
         markedContentOverflow = scope.markedOverflow
         ocHiddenDepth = scope.hidden
+        pendingTextClip = scope.textClip
     }
 
     /* ─── Helpers ────────────────────────────────────────────────────────── */
