@@ -166,9 +166,21 @@ internal object AcrobatApi {
             out = arg === undefined ? '' : String(arg);
           }
           if (sep && (kind === 'd' || kind === 'f')) out = groupThousands(out, sep.charAt(1));
-          if (flags.indexOf('+') >= 0 && Number(arg) >= 0 && kind !== 's') out = '+' + out;
+          // The sign, or the 0x of the # flag, comes before the zeros, as in C (#1266).
+          var prefix = '';
+          if (kind === 'd' || kind === 'f') {
+            if (out.charAt(0) === '-') { prefix = '-'; out = out.substring(1); }
+            else if (flags.indexOf('+') >= 0) prefix = '+';
+            else if (flags.indexOf(' ') >= 0) prefix = ' ';
+          } else if (kind !== 's' && flags.indexOf('#') >= 0 && out !== '0') {
+            prefix = '0' + kind;
+          }
           var w = parseInt(width || '0', 10);
-          while (out.length < w) out = (flags.indexOf('0') >= 0 ? '0' : ' ') + out;
+          if (flags.indexOf('0') >= 0 && (kind !== 'f' || isFinite(Number(arg)))) {
+            while (prefix.length + out.length < w) out = '0' + out;
+          }
+          out = prefix + out;
+          while (out.length < w) out = ' ' + out;
           return out;
         }
       );
