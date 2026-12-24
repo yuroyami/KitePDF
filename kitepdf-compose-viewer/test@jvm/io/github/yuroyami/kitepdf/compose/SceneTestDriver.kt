@@ -73,6 +73,7 @@ internal class SceneTestDriver(
             }
             Thread.sleep(4)
             timeNanos += FRAME_NANOS
+            img.close()
             img = frame()
             frame++
         }
@@ -93,7 +94,7 @@ internal class SceneTestDriver(
         timeoutMs: Long = DEFAULT_TIMEOUT_MS,
         check: () -> Boolean,
     ) {
-        frame()
+        frame().close()
         val deadline = System.currentTimeMillis() + timeoutMs
         var frame = 0
         while (true) {
@@ -103,7 +104,7 @@ internal class SceneTestDriver(
             }
             Thread.sleep(4)
             timeNanos += FRAME_NANOS
-            frame()
+            frame().close()
             frame++
         }
     }
@@ -117,11 +118,16 @@ internal class SceneTestDriver(
         repeat(count) {
             Thread.sleep(4)
             timeNanos += FRAME_NANOS
+            img.close()
             img = frame()
         }
         return img
     }
 
+    /**
+     * Renders one frame. Its pixels are native memory, which the garbage collector does not feel, so
+     * whoever drops a frame closes it: a wait of thousands of frames held gigabytes otherwise.
+     */
     private fun frame(): Image {
         return onTestUiThread {
             val img = scene.render(timeNanos)
