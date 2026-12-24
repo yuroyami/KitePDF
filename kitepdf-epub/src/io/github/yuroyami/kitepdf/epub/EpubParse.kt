@@ -233,7 +233,7 @@ internal class ParsedEpub(
         fun px(value: String?) = value?.trim()?.removeSuffix("px")?.toDoubleOrNull()?.takeIf { it > 0.0 }
         fun walk(el: KiteXmlNode.Element, inSvg: Boolean) {
             val src = when (el.tag) {
-                "img", "image" -> el.attrs["src"] ?: el.attrs["href"] ?: el.attrs["xlink:href"]
+                "img", "image" -> pictureAddress(el)
                 "video" -> el.attrs["poster"]
                 else -> null
             }?.let { EpubDocument.resolvePath(sp.docDir, it) }

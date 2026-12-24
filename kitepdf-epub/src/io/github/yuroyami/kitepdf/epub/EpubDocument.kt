@@ -2104,8 +2104,9 @@ public class EpubDocument internal constructor(
 
         /**
          * An HTML or XHTML page as a book of one chapter (#947), parsed as a `text/html` chapter of
-         * a book is. Each style sheet, image or font it names by a relative URL comes from
-         * [resources], given the URL as the page writes it; without it they are left out. Scripts
+         * a book is. Each style sheet, image, font, script or frame it needs by a relative URL comes
+         * from [resources], given the URL as the page writes it, and so do the files that a style
+         * sheet needs, by their URL from the page. Without [resources] they are left out. Scripts
          * run only when [settings] asks, as for a book.
          */
         public fun openHtml(bytes: ByteArray, settings: EpubSettings = EpubSettings(), resources: ((String) -> ByteArray?)? = null): EpubDocument =

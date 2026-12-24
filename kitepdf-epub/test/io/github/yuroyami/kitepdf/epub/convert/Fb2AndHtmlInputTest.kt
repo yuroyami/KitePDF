@@ -1,12 +1,14 @@
 package io.github.yuroyami.kitepdf.epub.convert
 
+import io.github.yuroyami.kitepdf.core.render.RecordingCanvas
 import io.github.yuroyami.kitepdf.epub.EpubDocument
+import io.github.yuroyami.kitepdf.epub.EpubFixtures
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
-/** FictionBook 2 files with several bodies (#1186); FictionBook 2 files with odd beginnings (#1187); HTML files that declare an encoding (#1199). */
+/** FictionBook 2 files with several bodies (#1186); FictionBook 2 files with odd beginnings (#1187); HTML files that declare an encoding (#1199); HTML files that name other files (#1200). */
 class Fb2AndHtmlInputTest {
 
     private fun textOf(book: EpubDocument): String =
@@ -85,5 +87,62 @@ class Fb2AndHtmlInputTest {
         // "Привет мир" in windows-1251.
         val russian = latin1("<!DOCTYPE html><html><head><meta charset=windows-1251></head><body><p>\u00CF\u00F0\u00E8\u00E2\u00E5\u00F2 \u00EC\u00E8\u00F0</p></body></html>")
         assertEquals("Привет мир", textOf(EpubDocument.openHtml(russian)))
+    }
+
+    // ---- #1200 ----
+
+    /** The addresses that [html] asks for, in order, and the book made of them. */
+    private fun fetched(html: String, files: Map<String, ByteArray> = emptyMap()): Pair<List<String>, EpubDocument> {
+        val asked = ArrayList<String>()
+        val book = EpubDocument.openHtml(html.encodeToByteArray()) { url -> asked += url; files[url] ?: EpubFixtures.bmp2x1() }
+        return asked to book
+    }
+
+    private fun page(body: String, head: String = "") = "<!DOCTYPE html><html><head>$head</head><body>$body</body></html>"
+
+    private fun calls(book: EpubDocument) = book.pages.flatMap { page -> RecordingCanvas().also { page.renderTo(it) }.calls }
+
+    @Test
+    fun a_picture_shows_whatever_its_address_looks_like() {
+        val rows = mapOf(
+            """<img src="my pic.bmp">""" to "my pic.bmp",
+            """<img src="my%20pic.bmp">""" to "my%20pic.bmp",
+            """<img src="./up.bmp">""" to "./up.bmp",
+            """<img src="../up.bmp">""" to "../up.bmp",
+            """<img src=unq.bmp>""" to "unq.bmp",
+            """<img src="q.bmp?a=1&amp;b=2">""" to "q.bmp?a=1&b=2",
+            """<img src="100%25.bmp">""" to "100%25.bmp",
+            """<img src="a.bmp" srcset="b.bmp 2x">""" to "a.bmp",
+            """<img srcset="a.bmp 1x, b.bmp 2x">""" to "a.bmp",
+        )
+        for ((markup, address) in rows) {
+            val (asked, book) = fetched(page("<p>x</p>$markup"))
+            assertEquals(listOf(address), asked, markup)
+            assertEquals(1, calls(book).filterIsInstance<RecordingCanvas.Call.Image>().size, markup)
+        }
+    }
+
+    @Test
+    fun the_targets_of_links_are_not_fetched() {
+        val links = (1..100).joinToString("") { """<a href="page$it.html">$it</a> """ } + """<a href="film.mp4">film</a>"""
+        assertEquals(emptyList(), fetched(page(links, """<link rel="next" href="page2.html"><link rel="alternate" href="feed.xml">""")).first)
+    }
+
+    @Test
+    fun the_files_of_a_style_sheet() {
+        val css = """@import "more.css"; p{font-family:X} body{background:url('../pics/back%20ground.bmp')} @font-face{font-family:X;src:url(square.ttf)}"""
+        val (asked, book) = fetched(
+            page("<p>AAA</p>", """<link rel="stylesheet" href="my%20css/main.css">"""),
+            mapOf(
+                "my%20css/main.css" to css.encodeToByteArray(), "my%20css/more.css" to "p{font-size:40px}".encodeToByteArray(),
+                "my%20css/square.ttf" to EpubFixtures.squareTtf(),
+            ),
+        )
+        assertEquals(setOf("my%20css/main.css", "my%20css/more.css", "my%20css/../pics/back%20ground.bmp", "my%20css/square.ttf"), asked.toSet())
+        assertEquals(4, asked.size)
+        val text = calls(book).filterIsInstance<RecordingCanvas.Call.Glyphs>().single()
+        assertTrue(text.hasOutlines, "the font of the sheet")
+        assertEquals(30.0, text.fontSize, 0.01)
+        assertTrue(calls(book).any { it is RecordingCanvas.Call.Image }, "the background of the sheet")
     }
 }

@@ -233,7 +233,7 @@ internal class BoxBuilder(
             if (child.tag == "img" || child.tag == "image") {
                 // An image's id is an anchor, as an inline element's is, so a link or a fragment finds its page (#36).
                 child.attrs["id"]?.takeIf { it.isNotBlank() }?.let(pendingAnchors::add)
-                val src = child.attrs["src"] ?: child.attrs["href"] ?: child.attrs["xlink:href"]
+                val src = pictureAddress(child)
                 if (src != null && src.isNotBlank()) {
                     val cs = resolver.compute(child, childAncestors, style)
                     // A hidden image generates no box: it is not decoded, drawn or given room
@@ -927,7 +927,7 @@ internal class BoxBuilder(
         if (child.tag == "img" || child.tag == "image") {
             // Inline image: flows on the line, bottom on the baseline.
             child.attrs["id"]?.takeIf { it.isNotBlank() }?.let(anchorSink::add)
-            val src = child.attrs["src"] ?: child.attrs["href"] ?: child.attrs["xlink:href"]
+            val src = pictureAddress(child)
             if (src != null && src.isNotBlank()) {
                 val cs = resolver.compute(child, childAncestors, style)
                 // A hidden image generates no box, in inline content too (#424).
@@ -1511,6 +1511,14 @@ internal fun resolveLinkHref(href: String, docPath: String, resolveHref: (String
     val resolved = if (path.isEmpty()) docPath else resolveHref(path)
     return if (frag.isEmpty()) resolved else "$resolved#$frag"
 }
+
+/**
+ * The address of the picture that an `<img>`, or an `<image>` of SVG, shows. An `<img>` with a `srcset`
+ * and no `src` shows the first candidate of it (HTML, 4.8.4.3.7), since each is the same picture (#1200).
+ */
+internal fun pictureAddress(el: KiteXmlNode.Element): String? =
+    el.attrs["src"] ?: el.attrs["href"] ?: el.attrs["xlink:href"]
+        ?: el.attrs["srcset"]?.trimStart { it.isWhitespace() || it == ',' }?.takeWhile { !it.isWhitespace() }?.trimEnd(',')?.takeIf { it.isNotEmpty() }
 
 /** A URI scheme prefix (`https:`, `mailto:`, ...): the href is external. */
 private val URI_SCHEME = Regex("^[a-zA-Z][a-zA-Z0-9+.-]*:")
