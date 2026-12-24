@@ -91,7 +91,34 @@ internal object AcrobatApi {
     return digits.length > 2 ? year : year < 50 ? 2000 + year : 1900 + year;
   }
 
-  /** The scan half: reads a date written in one of the formats above. */
+  /** The month whose name starts with the three or more letters of [name], or -1. */
+  function monthIndex(name) {
+    var text = String(name).toLowerCase();
+    if (text.length >= 3) {
+      for (var mi = 0; mi < MONTHS.length; mi++) if (MONTHS[mi].toLowerCase().indexOf(text) === 0) return mi;
+    }
+    return -1;
+  }
+
+  /**
+   * The local date of its parts, or null when no such day or time exists. The Date constructor carries
+   * an overflow into the next unit, so month 13 became January of the next year (#1251).
+   */
+  function localDate(y, m, d, H, Min, S, pm) {
+    if (pm !== null) {
+      if (H > 12) return null;
+      H = H % 12 + (pm ? 12 : 0);
+    }
+    if (m < 0 || m > 11 || H > 23 || Min > 59 || S > 59) return null;
+    var date = new Date(2000, 0, 1, H, Min, S);
+    date.setFullYear(y, m, d);
+    return date.getFullYear() === y && date.getMonth() === m && date.getDate() === d ? date : null;
+  }
+
+  /**
+   * The scan half: reads a date written in one of the formats above. Null when the whole text does not
+   * have the shape of the format, and false when it has but no such date exists.
+   */
   function scanDate(format, text) {
     var order = [];
     var pattern = '';
@@ -102,8 +129,13 @@ internal object AcrobatApi {
       while (i + run.length < format.length && format.charAt(i + run.length) === ch) run += ch;
       var known = true;
       switch (run) {
-        case 'yyyy': pattern += '(\\d{4})'; order.push('y4'); break;
-        case 'yy': pattern += '(\\d{2})'; order.push('y2'); break;
+        case 'yyyy': case 'yy':
+          // A reader may write a year either way, but where the next digits follow at once only the
+          // width of the format tells them apart.
+          var next = format.charAt(i + run.length);
+          pattern += /[A-Za-z]/.test(next) ? '(\\d{' + run.length + '})' : '(\\d{4}|\\d{2})';
+          order.push('y');
+          break;
         case 'mmmm': pattern += '([A-Za-z]+)'; order.push('mname'); break;
         case 'mmm': pattern += '([A-Za-z]{3})'; order.push('mname'); break;
         case 'mm': case 'm': pattern += '(\\d{1,2})'; order.push('m'); break;
@@ -112,6 +144,8 @@ internal object AcrobatApi {
         case 'MM': case 'M': pattern += '(\\d{1,2})'; order.push('Min'); break;
         case 'ss': case 's': pattern += '(\\d{1,2})'; order.push('S'); break;
         case 'tt': pattern += '([AaPp][Mm])'; order.push('ampm'); break;
+        case 't': pattern += '([AaPp])'; order.push('ampm'); break;
+        case 'dddd': case 'ddd': pattern += '[A-Za-z]+'; break;
         default: known = false;
       }
       if (known) {
@@ -121,21 +155,16 @@ internal object AcrobatApi {
         i += run.length;
       }
     }
-    var match = new RegExp('^' + pattern).exec(String(text));
+    var match = new RegExp('^\\s*' + pattern + '\\s*$').exec(String(text));
     if (!match) return null;
     var now = new Date();
     var parts = { y: now.getFullYear(), m: 0, d: 1, H: 0, Min: 0, S: 0, pm: null };
     for (var k = 0; k < order.length; k++) {
       var v = match[k + 1];
       switch (order[k]) {
-        case 'y4': parts.y = parseInt(v, 10); break;
-        case 'y2': parts.y = fullYear(v); break;
+        case 'y': parts.y = fullYear(v); break;
         case 'm': parts.m = parseInt(v, 10) - 1; break;
-        case 'mname':
-          for (var mi = 0; mi < MONTHS.length; mi++) {
-            if (MONTHS[mi].toLowerCase().indexOf(String(v).toLowerCase()) === 0) parts.m = mi;
-          }
-          break;
+        case 'mname': parts.m = monthIndex(v); break;
         case 'd': parts.d = parseInt(v, 10); break;
         case 'H': parts.H = parseInt(v, 10); break;
         case 'Min': parts.Min = parseInt(v, 10); break;
@@ -143,9 +172,41 @@ internal object AcrobatApi {
         case 'ampm': parts.pm = String(v).toLowerCase().charAt(0) === 'p'; break;
       }
     }
-    if (parts.pm === true && parts.H < 12) parts.H += 12;
-    if (parts.pm === false && parts.H === 12) parts.H = 0;
-    return new Date(parts.y, parts.m, parts.d, parts.H, parts.Min, parts.S);
+    return localDate(parts.y, parts.m, parts.d, parts.H, parts.Min, parts.S, parts.pm) || false;
+  }
+
+  /** A time of day after a date, and the end of the text. */
+  var TIME_AND_END = '(?:,?[T\\s]+(\\d{1,2}):(\\d{2})(?::(\\d{2})(?:\\.\\d+)?)?\\s*(?:([AaPp])[Mm]?)?)?\\s*$';
+
+  /**
+   * Reads a date that a reader wrote in another usual way than [format]: 2024-01-15, 1/15/2024 with the
+   * day and the month in the order of the format, or with the name of the month. Each is a local date.
+   * The parser of the engine reads the first one as midnight UTC, the day before west of UTC (#1259),
+   * and carries an overflow into the next unit, so it gets only a text with a time zone, such as the
+   * text of a Date object.
+   */
+  function scanUsualDate(format, text) {
+    if (!/[ymd]/.test(format)) return null;
+    var m;
+    function build(y, month, d) {
+      return localDate(fullYear(y), month, parseInt(d, 10), parseInt(m[4] || '0', 10), parseInt(m[5] || '0', 10),
+        parseInt(m[6] || '0', 10), m[7] ? m[7].toLowerCase() === 'p' : null);
+    }
+    var week = '^\\s*(?:[A-Za-z]+\\.?,?\\s+)?';
+    if ((m = new RegExp('^\\s*(\\d{4})[-/](\\d{1,2})[-/](\\d{1,2})' + TIME_AND_END).exec(text))) return build(m[1], m[2] - 1, m[3]);
+    if ((m = new RegExp('^\\s*(\\d{1,2})/(\\d{1,2})/(\\d{4}|\\d{2})' + TIME_AND_END).exec(text))) {
+      var plain = format.replace(/d{3,}/g, '');
+      var dayFirst = plain.indexOf('d') >= 0 && plain.indexOf('d') < plain.indexOf('m');
+      return dayFirst ? build(m[3], m[2] - 1, m[1]) : build(m[3], m[1] - 1, m[2]);
+    }
+    if ((m = new RegExp(week + '([A-Za-z]{3,})\\.?\\s+(\\d{1,2}),?\\s+(\\d{4}|\\d{2})' + TIME_AND_END).exec(text))) return build(m[3], monthIndex(m[1]), m[2]);
+    if ((m = new RegExp(week + '(\\d{1,2})[\\s-]+([A-Za-z]{3,})\\.?,?[\\s-]+(\\d{4}|\\d{2})' + TIME_AND_END).exec(text))) return build(m[3], monthIndex(m[2]), m[1]);
+    if ((m = /^\s*([A-Za-z]{3,})\.?[\s-]+(\d{4})\s*$/.exec(text))) return build(m[2], monthIndex(m[1]), '1');
+    if (/\d:\d{2}.*(?:[\d\s](?:Z|GMT|UTC)\b|\d[+-]\d{2}:?\d{2}\s*$)/.test(text)) {
+      var date = new Date(text);
+      return isNaN(date.getTime()) ? null : date;
+    }
+    return null;
   }
 
   var util = {
@@ -235,9 +296,8 @@ internal object AcrobatApi {
     scand: function (format, text) {
       var f = typeof format === 'number' ? NUMBERED_DATE_FORMATS[format] || NUMBERED_DATE_FORMATS[0] : format;
       var parsed = scanDate(String(f), text);
-      if (parsed) return parsed;
-      var fallback = new Date(String(text));
-      return isNaN(fallback.getTime()) ? null : fallback;
+      // A date that has the shape of the format and does not exist gets no second reading (#1251).
+      return (parsed === null ? scanUsualDate(String(f), String(text)) : parsed) || null;
     },
     byteToChar: function (code) { return String.fromCharCode(Number(code) & 0xff); },
     iconStreamFromIcon: function () { return null; },

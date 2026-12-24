@@ -1,0 +1,61 @@
+package io.github.yuroyami.kitepdf.javascript
+
+import io.github.yuroyami.kitepdf.PdfDocument
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlinx.coroutines.test.TestResult
+
+/** Date fields and `util.scand` take dates that exist and match the format (#1251, #1259). */
+class DateScanTest {
+
+    /** What a date field of [format] stores, shows and alerts after the reader commits [typed]. */
+    private fun commit(format: String, typed: String): String {
+        var alerts = 0
+        val pdf = formPdf(textField("d", "old", "K" to "AFDate_KeystrokeEx('$format')", "F" to "AFDate_FormatEx('$format')"))
+        return PdfScriptRunner(PdfDocument.open(pdf), onAlert = { alerts++; 1 }).use { runner ->
+            val stored = runner.setFieldValue("d", typed)
+            assertEquals(emptyList(), runner.failures.map { it.message })
+            if (!stored) "refused ${runner.formState.value("d")} $alerts" else "${runner.formState.formattedValue("d")} $alerts"
+        }
+    }
+
+    private fun scan(format: String, text: String): String? =
+        evalInDocument("(function (d) { return d === null ? 'null' : util.printd('yyyy-mm-dd HH:MM:ss', d); })(util.scand('$format', '$text'))")
+
+    @Test
+    fun a_date_that_does_not_exist_or_does_not_match_is_refused(): TestResult = scriptTest {
+        for ((format, typed) in listOf(
+            "mm/dd/yyyy" to "13/45/2024", "mm/dd/yyyy" to "02/30/2024", "mm/dd/yyyy" to "0/0/2024",
+            "dd/mm/yyyy" to "12/31/2024", "HH:MM" to "25:99", "mm/dd/yy" to "01/02/2024abc",
+            "dd/mm/yyyy" to "31.12.2024", "mm/dd/yyyy" to "hello", "mm/dd/yyyy" to "02/29/2023",
+            "h:MM tt" to "13:00 pm", "mm/dd/yyyy" to "2024-13-01", "mm/dd/yyyy" to "Feb 30, 2024",
+            "mmmm d, yyyy" to "Foo 5, 2024", "HH:MM" to "January 5, 2024",
+        )) {
+            assertEquals("refused old 1", commit(format, typed), "'$typed' under $format")
+            assertEquals("null", scan(format, typed), "scand '$typed' under $format")
+        }
+    }
+
+    @Test
+    fun a_date_that_exists_is_taken_and_shown_in_the_format(): TestResult = scriptTest {
+        for ((format, typed, shown) in listOf(
+            Triple("mm/dd/yyyy", "02/29/2024", "02/29/2024"), Triple("mm/dd/yy", "12/25/1985", "12/25/85"),
+            Triple("HH:MM", "23:59", "23:59"), Triple("h:MM tt", "12:05 am", "12:05 am"),
+            Triple("mm/dd/yyyy", " 1/5/2024 ", "01/05/2024"), Triple("dd/mm/yyyy", "31/12/2024", "31/12/2024"),
+            Triple("mmmm d, yyyy", "January 5, 2024", "January 5, 2024"), Triple("dddd, mmm d, yyyy", "Friday, Jan 5, 2024", "Friday, Jan 5, 2024"),
+        )) assertEquals("$shown 0", commit(format, typed), "'$typed' under $format")
+    }
+
+    @Test
+    fun a_date_written_in_another_usual_way_still_counts(): TestResult = scriptTest {
+        for ((format, typed, shown) in listOf(
+            Triple("mm/dd/yyyy", "2024-01-15", "01/15/2024"), Triple("mm/dd/yyyy", "2024-01-15T10:30", "01/15/2024"),
+            Triple("mm/dd/yyyy", "Jan 15, 2024", "01/15/2024"), Triple("mm/dd/yyyy", "15 January 2024", "01/15/2024"),
+            Triple("mm/dd/yyyy", "1/15/2024 10:30", "01/15/2024"), Triple("yyyy-mm-dd", "1/15/2024", "2024-01-15"),
+            Triple("dd.mm.yyyy", "5/6/2024", "05.06.2024"), Triple("mmm-yy", "January 2024", "Jan-24"),
+            Triple("dd/mm/yyyy", "5/1/85", "05/01/1985"),
+            // What String(new Date()) gives, which a calculate script stores.
+            Triple("mm/dd/yyyy", "Mon Jan 15 2024 12:00:00 GMT+0000 (Coordinated Universal Time)", "01/15/2024"),
+        )) assertEquals("$shown 0", commit(format, typed), "'$typed' under $format")
+    }
+}

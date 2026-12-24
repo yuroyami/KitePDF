@@ -149,8 +149,8 @@ internal object AformApi {
   function AFDate_FormatEx(cFormat) {
     var e = g.event;
     if (String(e.value).trim() === '') return;
-    var date = g.util.scand(cFormat, e.value) || g.util.scand('m/d/yy', e.value) || new Date(String(e.value));
-    if (!date || isNaN(date.getTime())) return;
+    var date = g.util.scand(cFormat, e.value);
+    if (!date) return;
     e.value = g.util.printd(cFormat, date);
   }
 
@@ -166,8 +166,7 @@ internal object AformApi {
     if (!e.willCommit) return;
     var merged = AFMergeChange(e);
     if (merged === '') return;
-    var date = g.util.scand(cFormat, merged) || new Date(merged);
-    if (!date || isNaN(date.getTime())) {
+    if (!g.util.scand(cFormat, merged)) {
       e.rc = false;
       g.app.alert({ cMsg: 'Invalid date/time: please ensure that the date/time exists. Field [ ' + (e.targetName || '') + ' ]' });
     }
