@@ -538,6 +538,8 @@ public class PdfScriptRunner(
             formState.setValue(fieldName, value)
             return true
         }
+        // Each script gets the value that the one before it left in event.value, which it may rewrite (#1248).
+        var candidate = value
         keystrokeScript(fieldName)?.let { script ->
             val result = dispatch(
                 script, "keystroke",
@@ -547,18 +549,23 @@ public class PdfScriptRunner(
                 ),
             )
             if (!result.rc) return false
+            candidate = result.value
         }
-        (field.additionalActions?.validate as? PdfAction.JavaScript)?.let { action ->
-            val result = dispatch(
-                action.script, "validate",
-                mapOf("name" to "Validate", "type" to "Field", "field" to fieldName, "value" to value),
-            )
-            if (!result.rc) return false
-            formState.setValue(fieldName, result.value)
-        } ?: formState.setValue(fieldName, value)
+        candidate = validated(field, candidate) ?: return false
+        formState.setValue(fieldName, candidate)
         calculateAll()
         formatAll()
         return true
+    }
+
+    /** [value] as the field's validate script leaves it, or null when the script refused it. */
+    private suspend fun validated(field: PdfFormField, value: String): String? {
+        val action = field.additionalActions?.validate as? PdfAction.JavaScript ?: return value
+        val result = dispatch(
+            action.script, "validate",
+            mapOf("name" to "Validate", "type" to "Field", "field" to field.fullyQualifiedName, "value" to value),
+        )
+        return if (result.rc) result.value else null
     }
 
     private suspend fun commitChoiceOnThread(fieldName: String, selection: PdfChoiceSelection): Boolean {
