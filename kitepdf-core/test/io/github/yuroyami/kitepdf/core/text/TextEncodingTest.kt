@@ -157,4 +157,36 @@ class TextEncodingTest {
         assertEquals("windows-1252", TextEncoding.sniff(b))
         assertTrue(TextEncoding.decode(b).endsWith("déjà vu, \u201Ccafé\u201D"))
     }
+
+    // ---- a label of UTF-16 on other bytes (#1143) ----
+
+    private fun utf16(s: String, littleEndian: Boolean) = ByteArray(s.length * 2) { i ->
+        val c = s[i / 2].code
+        (if ((i % 2 == 0) == littleEndian) c and 0xFF else c ushr 8).toByte()
+    }
+
+    @Test
+    fun a_utf16_label_that_reads_as_single_bytes_means_utf8() {
+        for (label in listOf("utf-16", "UTF-16LE", "utf-16be")) {
+            for (text in listOf(
+                "<?xml version=\"1.0\" encoding=\"$label\"?><p>Привет, мир. café.</p>",
+                "<?xml version=\"1.0\" encoding=\"$label\"?><package><manifest/><spine/></package>",
+                "<html><head><meta charset=\"$label\"></head><p>Привет, мир.</p></html>",
+            )) {
+                assertEquals("UTF-8", TextEncoding.sniff(text.encodeToByteArray()), text)
+                assertEquals(text, TextEncoding.decode(text.encodeToByteArray()))
+                assertEquals(text, TextEncoding.decode(utf16(text, true)))
+                assertEquals(text, TextEncoding.decode(utf16(text, false)))
+                assertEquals(text, TextEncoding.decode(bytes(0xFF, 0xFE) + utf16(text, true)))
+                assertEquals(text, TextEncoding.decode(bytes(0xFE, 0xFF) + utf16(text, false)))
+            }
+        }
+    }
+
+    @Test
+    fun a_utf16_hint_yields_to_utf8_bytes_only() {
+        assertEquals("Привет", TextEncoding.decode("Привет".encodeToByteArray(), "utf-16"))
+        assertEquals("Привет", TextEncoding.decode(utf16("Привет", true), "utf-16"))
+        assertEquals("Привет", TextEncoding.decode(utf16("Привет", false), "utf-16be"))
+    }
 }

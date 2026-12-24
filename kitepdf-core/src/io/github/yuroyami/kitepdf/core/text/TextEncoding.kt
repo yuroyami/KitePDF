@@ -20,7 +20,8 @@ package io.github.yuroyami.kitepdf.core.text
  *
  * A declared legacy single-byte encoding of the WHATWG Encoding Standard, such as windows-1251,
  * KOI8-R or ISO-8859-15, decodes with its own table, as a browser reads the same file. A declared
- * multi-byte one other than UTF-16 falls to step 5.
+ * multi-byte one falls to step 5. So does a declaration of UTF-16, because it was read as single
+ * bytes, which UTF-16 text is not (HTML, 13.2.3.2); a [hint] of UTF-16 holds unless the bytes are UTF-8.
  *
  * ```kotlin
  * val html = TextEncoding.decode(zip.read("chapter1.xhtml")!!)
@@ -32,8 +33,15 @@ public object TextEncoding {
     public fun sniff(bytes: ByteArray, hint: String? = null): String {
         bomOf(bytes)?.let { return it }
         utf16WithoutBom(bytes)?.let { return it }
-        return when (val declared = canonical(declaredName(bytes) ?: hint)) {
-            UTF_16LE, UTF_16BE, CP1252, ISO_8859_15 -> declared
+        val inside = declaredName(bytes)
+        return when (val declared = canonical(inside ?: hint)) {
+            CP1252, ISO_8859_15 -> declared
+            UTF_16LE, UTF_16BE -> when {
+                // A byte of a UTF-16 letter, such as the 04 of Cyrillic, is no character of a text on its own.
+                inside == null && bytes.any { it in 0..8 || it in 14..31 } -> declared
+                readsAsUtf8(bytes) -> UTF_8
+                else -> if (inside == null) declared else CP1252
+            }
             else -> if (declared != null && SingleByteEncodings.high(declared) != null) declared
                 else if (readsAsUtf8(bytes)) UTF_8 else CP1252
         }
