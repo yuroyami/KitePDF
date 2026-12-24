@@ -378,6 +378,8 @@ Every canvas of KitePDF has raster steps. A step can also read the backdrop (the
 
 A PDF transparency group that is not isolated, and whose paints blend, needs the backdrop (ISO 32000-1, 11.4.8). The renderer paints such a group over a copy of the backdrop and alone, and works out the group from the two rasters. A knockout group of that kind (11.4.6) costs three renders of its box for each of its objects. A knockout group that would render more than 100 million pixels paints as a plain layer instead.
 
+The page is an isolated group too (11.4.7), so the paper takes no part in a blend: an object in Screen on bare paper shows in its own colour. The renderer opens a layer for the page only when the page or an annotation can use a mode other than Normal, Multiply and Darken. It opens none when an overprint or a group that is not isolated needs the backdrop and the canvas cannot give it inside a layer. The paper then takes part in those blends.
+
 When an effect needs a backdrop that the canvas cannot give, the group paints as a plain layer. An SVG filter needs no backdrop: as in a browser, it reads `BackgroundImage` as transparent. A box larger than the pixel budget of the canvas works at a lower resolution and reads no backdrop. A canvas of your own runs no step unless you add one, and its caller then draws the content without the effect.
 
 ## See also

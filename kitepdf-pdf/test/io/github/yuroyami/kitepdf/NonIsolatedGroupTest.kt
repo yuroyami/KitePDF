@@ -93,7 +93,8 @@ class NonIsolatedGroupTest {
         // The page's own fill, then the square twice.
         assertEquals(3, fills(canvas.recording).size)
         assertEquals(listOf(0.8 to KiteBlendMode.Screen), canvas.drawn, "the group lands once, in its own alpha and blend mode")
-        assertTrue(canvas.recording.calls.none { it is RecordingCanvas.Call.PushGroup })
+        // The one layer is the page itself, which is an isolated group (ISO 32000-1, 11.4.7, #1064).
+        assertTrue(canvas.recording.calls.filterIsInstance<RecordingCanvas.Call.PushGroup>().single().isolated)
     }
 
     @Test
@@ -127,7 +128,9 @@ class NonIsolatedGroupTest {
         val screen = StepCanvas(null)
         PdfDocument.open(screenGroup).pages[0].renderTo(screen, KiteMatrix.IDENTITY)
         assertEquals(0, screen.renders)
-        assertEquals(KiteBlendMode.Screen, screen.recording.calls.filterIsInstance<RecordingCanvas.Call.PushGroup>().single().blendMode)
+        // The page is an isolated group of its own (11.4.7, #1064), and the form is the layer in it.
+        val layers = screen.recording.calls.filterIsInstance<RecordingCanvas.Call.PushGroup>()
+        assertEquals(listOf(true to KiteBlendMode.Normal, false to KiteBlendMode.Screen), layers.map { it.isolated to it.blendMode })
         assertEquals(2, fills(screen.recording).size)
     }
 

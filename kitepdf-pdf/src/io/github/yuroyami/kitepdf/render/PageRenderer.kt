@@ -437,7 +437,9 @@ public class PageRenderer(
         // into [0,rotatedWidth] x [0,rotatedHeight], so width/height must be
         // swapped for /Rotate 90/270 to match.
         canvas.beginPage(page.rotatedWidth, page.rotatedHeight, deviceCtm)
+        var grouped = false
         try {
+            grouped = beginPageGroup(page, deviceCtm, annotations)
             // One operation at a time: a long content stream is drawn as it is parsed (#978).
             page.forEachOperation(resources.colorSpaces) { op ->
                 dispatch(op, state, pathBuilder, resources)
@@ -460,9 +462,71 @@ public class PageRenderer(
             ocHiddenDepth = 0
             renderAnnotations(page, GraphicsStack(GraphicsState(ctm = deviceCtm)), annotations)
         } finally {
+            if (grouped) {
+                while (activeClipCount > 0) { canvas.popClip(); activeClipCount-- }
+                canvas.endTransparencyGroup()
+            }
             canvas.endPage()
         }
     }
+
+    /**
+     * Opens the group that the page is (ISO 32000-1, 11.4.7), and says whether it did. The page is an
+     * isolated group, whatever its `/Group` says, so the paper takes no part in a blend: a paint in
+     * Screen on bare paper shows in its own colour, where a blend with white gives white (#1064).
+     *
+     * The group costs a layer of the page, so it opens only where it shows: when a paint of the page
+     * or of an annotation can use a mode that white paper changes. It also stays closed when an
+     * overprint or a group that is not isolated has to read what is under it and the canvas cannot
+     * read that inside a layer.
+     */
+    private fun beginPageGroup(
+        page: PdfPage, deviceCtm: KiteMatrix, annotations: (io.github.yuroyami.kitepdf.PdfAnnotation) -> Boolean,
+    ): Boolean {
+        val appearances by lazy(LazyThreadSafetyMode.NONE) { page.annotations.filter(annotations).mapNotNull { it.appearanceStream?.dict } }
+        val named = namesIn(page)
+        fun uses(scan: BlendScan): Boolean = scan.reaches(pageResources, named) || appearances.any { scan.reachesForm(it) }
+        if (!uses(BlendScan(state = ::blendsWithPaper))) return false
+        val box = page.cropBox
+        fun begin() = canvas.beginTransparencyGroup(box, deviceCtm, isolated = true, knockout = false, alpha = 1.0, blendMode = KiteBlendMode.Normal)
+        fun readsBackdrop(): Boolean {
+            val x = (box.left + box.right) / 2
+            val y = (box.bottom + box.top) / 2
+            return canvas.rasterStep(io.github.yuroyami.kitepdf.core.KiteRectangle(x, y, x + 1, y + 1), deviceCtm) { it.backdrop() != null }
+        }
+        val needsBackdrop = uses(BlendScan(state = ::overprints, form = ::isOpenGroup)) && readsBackdrop()
+        begin()
+        if (!needsBackdrop || readsBackdrop()) return true
+        canvas.endTransparencyGroup()
+        return false
+    }
+
+    /**
+     * Every name that the content of [page] holds, so a scan of its resources looks at nothing that
+     * the page leaves alone: a dictionary that many pages share names every image of them. The names
+     * come from the operations when the document keeps them, else from the bytes, which costs no
+     * second parse. Null when the content writes a name with an escape (ISO 32000-1, 7.3.5) or outside ASCII.
+     */
+    private fun namesIn(page: PdfPage): Set<String>? {
+        val names = HashSet<String>()
+        val kept = page.reference?.let { page.internalDocument.cachedOperations(it.objectNumber) }
+        if (kept != null) {
+            for (op in kept) for (operand in op.operands) if (operand is PdfName) names.add(operand.value)
+            return names
+        }
+        val bytes = page.contentBytes
+        var i = 0
+        while (i < bytes.size) {
+            if (bytes[i++] != '/'.code.toByte()) continue
+            val start = i
+            while (i < bytes.size && isRegularCharacter(bytes[i].toInt())) if (bytes[i] < 0 || bytes[i++] == '#'.code.toByte()) return null
+            names.add(bytes.decodeToString(start, i))
+        }
+        return names
+    }
+
+    /** True for a byte that goes on a name: neither white space nor a delimiter (ISO 32000-1, 7.2.2). */
+    private fun isRegularCharacter(byte: Int): Boolean = byte !in 0..32 && byte.toChar() !in "()<>[]{}/%"
 
     /* ─── Optional-content visibility ────────────────────────────────────────── */
 
@@ -2404,7 +2468,7 @@ public class PageRenderer(
      * of the page, and from the graphics state of a shading pattern (#1079).
      */
     private fun formBlends(form: PdfDictionary, objectNumber: Long?): Boolean {
-        fun scan(): Boolean = resourcesBlend(missingAsNull { form.getDict("Resources", resolver) } ?: pageResources, HashSet())
+        fun scan(): Boolean = BlendScan(state = ::blendsOtherThanNormal).reachesForm(form)
         return if (objectNumber == null) scan() else blendingForms.getOrPut(objectNumber, ::scan)
     }
 
@@ -2412,44 +2476,69 @@ public class PageRenderer(
     private var blendingForms = HashMap<Long, Boolean>()
 
     /**
-     * [formBlends] for the entries of [resources]. [seen] holds the objects looked into, by number, so a
-     * ring ends. Past [MAX_BLEND_SCAN] objects the answer is yes, which is always drawn right and only slower.
+     * Looks through the graphics states that a content stream can reach by its resources, in nested
+     * forms, tiling cells, Type 3 glyphs and shading patterns, for one that [state] accepts, and
+     * through the forms for one that [form] accepts. It looks into each object once, so a ring ends.
+     * Past [MAX_BLEND_SCAN] objects the answer is yes, which is always drawn right and only slower.
      */
-    private fun resourcesBlend(resources: PdfDictionary?, seen: HashSet<Long>): Boolean {
-        if (resources == null) return false
-        fun any(category: String, test: (PdfObject) -> Boolean): Boolean =
-            missingAsNull { resources.getDict(category, resolver) }?.map?.values?.any { entry ->
-                if (entry is PdfReference && !seen.add(entry.objectNumber)) return@any false
-                if (seen.size > MAX_BLEND_SCAN) return@any true
-                missingAsNull { entry.resolve(resolver) }?.let(test) == true
-            } == true
-        // The resources of the page count once: a second stream that borrows them adds nothing.
-        fun inside(dict: PdfDictionary): Boolean =
-            when (val own = missingAsNull { dict.getDict("Resources", resolver) }) {
-                null -> resources !== pageResources && seen.add(PAGE_RESOURCES) && resourcesBlend(pageResources, seen)
-                else -> resourcesBlend(own, seen)
-            }
-        return any("ExtGState") { it is PdfDictionary && blendsOtherThanNormal(it) } ||
-            any("Pattern") {
-                when (it) {
-                    is PdfStream -> inside(it.dict)
-                    is PdfDictionary -> missingAsNull { it.getDict("ExtGState", resolver) }?.let(::blendsOtherThanNormal) == true
-                    else -> false
+    private inner class BlendScan(val state: (PdfDictionary) -> Boolean, val form: (PdfDictionary) -> Boolean = { false }) {
+        /** The objects looked into, by number. */
+        private val seen = HashSet<Long>()
+
+        /** Whether [dict], a form, reaches one through its own resources, or through the page's when it has none. */
+        fun reachesForm(dict: PdfDictionary): Boolean =
+            form(dict) || reaches(missingAsNull { dict.getDict("Resources", resolver) } ?: pageResources)
+
+        /** Whether [resources] reach one, of which only the entries in [named] count when it is not null. */
+        fun reaches(resources: PdfDictionary?, named: Set<String>? = null): Boolean {
+            if (resources == null) return false
+            fun any(category: String, test: (PdfObject) -> Boolean): Boolean =
+                missingAsNull { resources.getDict(category, resolver) }?.map?.any { (name, entry) ->
+                    if (named != null && name !in named) return@any false
+                    if (entry is PdfReference && !seen.add(entry.objectNumber)) return@any false
+                    if (seen.size > MAX_BLEND_SCAN) return@any true
+                    missingAsNull { entry.resolve(resolver) }?.let(test) == true
+                } == true
+            // The resources of the page count once: a second stream that borrows them adds nothing.
+            fun inside(dict: PdfDictionary): Boolean =
+                when (val own = missingAsNull { dict.getDict("Resources", resolver) }) {
+                    null -> resources !== pageResources && seen.add(PAGE_RESOURCES) && reaches(pageResources)
+                    else -> reaches(own)
                 }
-            } ||
-            any("Font") { it is PdfDictionary && it.getName("Subtype") == "Type3" && inside(it) } ||
-            any("XObject") { it is PdfStream && it.dict.getName("Subtype") == "Form" && inside(it.dict) }
+            return any("ExtGState") { it is PdfDictionary && state(it) } ||
+                any("Pattern") {
+                    when (it) {
+                        is PdfStream -> inside(it.dict)
+                        is PdfDictionary -> missingAsNull { it.getDict("ExtGState", resolver) }?.let(state) == true
+                        else -> false
+                    }
+                } ||
+                any("Font") { it is PdfDictionary && it.getName("Subtype") == "Type3" && inside(it) } ||
+                any("XObject") { it is PdfStream && it.dict.getName("Subtype") == "Form" && (form(it.dict) || inside(it.dict)) }
+        }
     }
 
-    /** True when the /BM of [gs], a name or an array of names, names a mode other than Normal. */
-    private fun blendsOtherThanNormal(gs: PdfDictionary): Boolean {
-        val bm = gs["BM"] ?: return false
-        val names = when (bm) {
-            is PdfName -> listOf(bm.value)
-            is io.github.yuroyami.kitepdf.core.parser.PdfArray -> bm.items.mapNotNull { (it as? PdfName)?.value }
-            else -> emptyList()
-        }
-        return names.any { it != "Normal" && it != "Compatible" }
+    /** The modes that the /BM of [gs] names, one or an array of them (ISO 32000-1, Table 58). */
+    private fun blendModesOf(gs: PdfDictionary): List<String> = when (val bm = missingAsNull { gs["BM"]?.resolve(resolver) }) {
+        is PdfName -> listOf(bm.value)
+        is io.github.yuroyami.kitepdf.core.parser.PdfArray -> bm.items.mapNotNull { (missingAsNull { it.resolve(resolver) } as? PdfName)?.value }
+        else -> emptyList()
+    }
+
+    private fun blendsOtherThanNormal(gs: PdfDictionary): Boolean = blendModesOf(gs).any { it != "Normal" && it != "Compatible" }
+
+    /** True when [gs] names a mode that gives another colour over white paper than over nothing. */
+    private fun blendsWithPaper(gs: PdfDictionary): Boolean = blendModesOf(gs).any { it !in PAPER_NEUTRAL_MODES }
+
+    /** True when [gs] turns overprint on, which reads the colours under a paint (ISO 32000-1, 8.6.7). */
+    private fun overprints(gs: PdfDictionary): Boolean =
+        listOf("OP", "op").any { (missingAsNull { gs[it]?.resolve(resolver) } as? io.github.yuroyami.kitepdf.core.parser.PdfBoolean)?.value == true }
+
+    /** True when [form] is a transparency group that is not isolated and whose paints blend, which reads its backdrop (11.4.8). */
+    private fun isOpenGroup(form: PdfDictionary): Boolean {
+        val group = missingAsNull { form.getDict("Group", resolver) }?.takeIf { it.getName("S") == "Transparency" } ?: return false
+        val isolated = (missingAsNull { group["I"]?.resolve(resolver) } as? io.github.yuroyami.kitepdf.core.parser.PdfBoolean)?.value == true
+        return !isolated && formBlends(form, null)
     }
 
     /**
@@ -3318,7 +3407,10 @@ public class PageRenderer(
             Subtype.Circle, Subtype.Line, Subtype.Polygon, Subtype.PolyLine, Subtype.Ink,
         )
 
-        /** The most objects that [resourcesBlend] looks into for one form. */
+        /** The blend modes in which white paper leaves the source colour as nothing under it does (ISO 32000-1, 11.3.5). */
+        val PAPER_NEUTRAL_MODES = setOf("Normal", "Compatible", "Multiply", "Darken")
+
+        /** The most objects that a [BlendScan] looks into. */
         const val MAX_BLEND_SCAN = 5000
 
         /** Stands for the resources of the page among object numbers. */
