@@ -2100,7 +2100,7 @@ Document.prototype.execCommand = function () { idOf(this); return false; };
 Document.prototype.queryCommandSupported = function () { idOf(this); return false; };
 Document.prototype.getSelection = function () { return idOf(this) === rootId ? selection : null; };
 Document.prototype.importNode = function (node, deep) {
-  var copy = madeBy(idOf(this), K.clone(idOf(node), !!deep));
+  var copy = madeBy(idOf(this), cloneNodeOf(idOf(node), !!deep));
   startParsedImages(copy.__id);
   return copy;
 };

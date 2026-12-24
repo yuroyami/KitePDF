@@ -795,7 +795,10 @@ var HTMLScriptElement = elementInterface('HTMLScriptElement', HTMLElement, 'src:
   def(p, 'text', function () { return textOf(this); }, function (v) { setTextOf(this, v); });
 });
 HTMLScriptElement.supports = function (type) { var t = domString(type); return t === 'classic' || t === 'module' || t === 'importmap'; };
-var HTMLTemplateElement = elementInterface('HTMLTemplateElement', HTMLElement);
+var HTMLTemplateElement = elementInterface('HTMLTemplateElement', HTMLElement, '', function (p) {
+  // The fragment that holds what is in the template, whose own children are none (HTML, 4.12.3; #1275).
+  def(p, 'content', function () { return wrap(K.content(idOf(this))); });
+});
 var HTMLSlotElement = elementInterface('HTMLSlotElement', HTMLElement, 'name', function (p) {
   p.assignedNodes = function () { idOf(this); return []; };
   p.assignedElements = function () { idOf(this); return []; };

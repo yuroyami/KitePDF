@@ -457,12 +457,13 @@ public class EpubScriptSession(
 
         /**
          * The elements at and under [node] that [keep] takes, in tree order, looking inside a kept one
-         * only when [inside]. A loop and a stack of its own, as ScriptDom's walks have, because a script
+         * only when [inside], and in the content of a `template` only when [templates]. A loop and a stack of its own, as ScriptDom's walks have, because a script
          * can nest its tree past any call stack: 30,000 levels overflowed it on JS and wasm (#955).
          */
         private fun elementsAt(
             node: KiteXmlNode,
             inside: Boolean = true,
+            templates: Boolean = false,
             keep: (KiteXmlNode.Element) -> Boolean,
         ): List<KiteXmlNode.Element> {
             val out = ArrayList<KiteXmlNode.Element>()
@@ -474,7 +475,8 @@ public class EpubScriptSession(
                     out.add(e)
                     if (!inside) continue
                 }
-                for (i in e.children.indices.reversed()) (e.children[i] as? KiteXmlNode.Element)?.let(stack::add)
+                val children = if (templates) dom.markupChildren(e) else e.children
+                for (i in children.indices.reversed()) (children[i] as? KiteXmlNode.Element)?.let(stack::add)
             }
             return out
         }
@@ -857,6 +859,7 @@ public class EpubScriptSession(
             def("elements") { args -> element(args, 0)?.children?.filterIsInstance<KiteXmlNode.Element>()?.map(dom::idOf).orEmpty() }
             def("position") { args -> node(args, 0)?.let { a -> node(args, 1)?.let { b -> dom.position(a, b) } } }
             def("equal") { args -> node(args, 0)?.let { a -> node(args, 1)?.let { b -> dom.equal(a, b) } } }
+            def("content") { args -> element(args, 0)?.let(dom::contentOf)?.let(dom::idOf) }
             // One child or one sibling, so a step through a long list does not take the list across (#1253).
             def("child") { args -> element(args, 0)?.let { dom.child(it, args.getOrNull(1) == true, args.getOrNull(2) == true) }?.let(dom::idOf) }
             def("sibling") { args -> node(args, 0)?.let { dom.sibling(it, args.getOrNull(1) == true, args.getOrNull(2) == true) }?.let(dom::idOf) }
@@ -904,7 +907,8 @@ public class EpubScriptSession(
             // The prelude walked the tree itself with four calls here for each node, and each innerHTML
             // looks for the scripts it made, so 30,000 elements outran the budget of a debug native build.
             def("scripts") { args ->
-                node(args, 0)?.let { n -> elementsAt(n, inside = false) { dom.kind(it) == 1 && isHtml(it, "script") }.map(dom::idOf) } ?: emptyList<Int>()
+                val templates = args.getOrNull(1) == true
+                node(args, 0)?.let { n -> elementsAt(n, inside = false, templates = templates) { dom.kind(it) == 1 && isHtml(it, "script") }.map(dom::idOf) } ?: emptyList<Int>()
             }
             def("matrixParse") { args ->
                 when (val r = CssMatrixParser.parse(string(args, 0))) {

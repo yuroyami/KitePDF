@@ -19,10 +19,24 @@ var scriptsMade = 0;
 /* The script elements at and under [id], in tree order, not looking inside one. The host walks
    the tree, in one call where a walk here cost four for each node (#955). */
 function scriptElementsAt(id) { return K.scripts(id); }
-/* Marks the scripts that markup parsing put at and under [id] as started, so none of them runs. */
+/* Marks the scripts that markup parsing put at and under [id], and in the templates there, as started, so none of them runs. */
 function markMarkupScripts(id) {
-  var list = scriptElementsAt(id);
+  var list = K.scripts(id, true);
   for (var i = 0; i < list.length; i++) if (!MapHas(startedScripts, list[i])) MapSet(startedScripts, list[i], true);
+}
+/* A copy of the node [id]. A script element in it has started when the one it is a copy of has, and
+   else runs once it is connected, as the script of a template does (HTML, 4.12.1; #1275). */
+function cloneNodeOf(id, deep) {
+  var copy = K.clone(id, deep);
+  if (K.child(copy, false, false) == null && !(K.kind(copy) === 1 && (isHtml(copy, 'script') || isHtml(copy, 'template')))) return copy;
+  var made = K.scripts(copy, true);
+  if (!made.length) return copy;
+  var from = K.scripts(id, true);
+  for (var i = 0; i < made.length; i++) {
+    WeakMapSet(forceAsync, wrap(made[i]), true);
+    if (MapHas(startedScripts, from[i])) MapSet(startedScripts, made[i], true); else scriptsMade++;
+  }
+  return copy;
 }
 /* Prepares each script element at and under [id] that has not started (HTML, 4.12.1.1). */
 function prepareScriptsAt(list) {

@@ -147,7 +147,7 @@ Node.prototype.replaceChild = function (child, old) {
   return old;
 };
 Node.prototype.cloneNode = function (deep) {
-  var copy = K.clone(idOf(this), !!deep);
+  var copy = cloneNodeOf(idOf(this), !!deep);
   startParsedImages(copy);
   return wrap(copy);
 };
