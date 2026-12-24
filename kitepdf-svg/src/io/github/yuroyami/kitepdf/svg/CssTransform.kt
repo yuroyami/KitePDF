@@ -62,19 +62,61 @@ internal class CssTransformItem(val kind: Kind, val numbers: DoubleArray, val x:
 
 internal object CssTransform {
 
-    /** Reads a `transform` value, or null when it is in error. `none` is the empty list. An attribute's numbers without units pass too. */
-    fun parse(raw: String, fontSize: Double): List<CssTransformItem>? {
+    /**
+     * Reads a `transform` value, or null when it is in error. `none` is the empty list. An attribute's
+     * numbers without units pass too. A [lenient] reading, for the attribute, is never null: a function
+     * in error goes by the plain numbers in it, or does nothing.
+     */
+    fun parse(raw: String, fontSize: Double, lenient: Boolean = false): List<CssTransformItem>? {
         val s = raw.trim()
         if (s == "none" || s.isEmpty()) return emptyList()
         val out = ArrayList<CssTransformItem>()
         var i = 0
         while (i < s.length) {
             val open = s.indexOf('(', i)
-            val close = s.indexOf(')', i)
-            if (open < 0 || close < open) return null
-            out += item(s.substring(i, open).trim(' ', '\t', '\n', '\r', ',').lowercase(), s.substring(open + 1, close), fontSize) ?: return null
+            val close = s.indexOf(')', if (lenient && open >= 0) open else i)
+            if (open < 0 || close < open) return if (lenient) out else null
+            var name = s.substring(i, open).trim(' ', '\t', '\n', '\r', ',').lowercase()
+            if (lenient) name = name.takeLastWhile { !it.isWhitespace() && it != ',' }
+            val text = s.substring(open + 1, close)
+            val item = arguments(text)?.let { item(name, it, fontSize) } ?: if (lenient) plainly(name, text, fontSize) else return null
+            if (item != null) out += item
             i = close + 1
             while (i < s.length && (s[i].isWhitespace() || s[i] == ',')) i++
+        }
+        return out
+    }
+
+    /** The function [name] with the numbers in [text] that it can take, whatever stands between them, or null for none. */
+    private fun plainly(name: String, text: String, fontSize: Double): CssTransformItem? {
+        val numbers = SvgImage.numbers(text).map { it.toString() }
+        val most = when (name) {
+            "matrix" -> 6
+            "rotate" -> if (numbers.size >= 3) 3 else 1
+            "translate", "scale" -> 2
+            else -> 1
+        }
+        return if (numbers.isEmpty()) null else item(name, numbers.take(most), fontSize)
+    }
+
+    /** The arguments in [text]: numbers with their units, and a comma or white space or, as in a path, nothing between them. Null for anything else. */
+    private fun arguments(text: String): List<String>? {
+        val out = ArrayList<String>()
+        var i = 0
+        fun space() { while (i < text.length && text[i].isWhitespace()) i++ }
+        space()
+        while (i < text.length) {
+            val from = i
+            i = SvgImage.numberEnd(text, i)
+            if (i == from) return null
+            while (i < text.length && (text[i].isLetter() || text[i] == '%')) i++
+            out += text.substring(from, i)
+            space()
+            if (i < text.length && text[i] == ',') {
+                i++
+                space()
+                if (i == text.length) return null
+            }
         }
         return out
     }
@@ -96,8 +138,7 @@ internal object CssTransform {
     private fun number(raw: String): Double? =
         (if (raw.endsWith('%')) raw.dropLast(1).toDoubleOrNull()?.div(100) else raw.toDoubleOrNull())?.takeIf { it.isFinite() }
 
-    private fun item(name: String, text: String, fontSize: Double): CssTransformItem? {
-        val args = (if (',' in text) text.split(',') else text.trim().split(' ', '\t', '\n').filter { it.isNotEmpty() }).map { it.trim() }
+    private fun item(name: String, args: List<String>, fontSize: Double): CssTransformItem? {
         fun translate(x: String?, y: String?): CssTransformItem? = CssTransformItem(
             CssTransformItem.Kind.TRANSLATE, DoubleArray(0),
             if (x == null) CssLength.ZERO else CssLength.parse(x, fontSize) ?: return null,
@@ -123,7 +164,7 @@ internal object CssTransform {
                 if (args.size == 1) turn else if (args.size != 3) null else {
                     val cx = number(args[1]) ?: return null
                     val cy = number(args[2]) ?: return null
-                    val m = KiteMatrix.translation(cx, cy).concat(turn.matrix(0.0, 0.0)).concat(KiteMatrix.translation(-cx, -cy))
+                    val m = KiteMatrix.translation(cx, cy).concat(turn.matrix(0.0, 0.0).concat(KiteMatrix.translation(-cx, -cy)))
                     ofMatrix(m)
                 }
             }
@@ -152,7 +193,64 @@ internal object CssTransform {
         }
     }
 
-    private fun ofMatrix(m: KiteMatrix) = CssTransformItem(CssTransformItem.Kind.MATRIX, doubleArrayOf(m.a, m.b, m.c, m.d, m.e, m.f))
+    /** The value of `translate`, `rotate` or `scale` (CSS Transforms 2, 5) as the function that it stands for, or null when it is in error. */
+    fun property(name: String, raw: String, fontSize: Double): List<CssTransformItem>? {
+        val s = raw.trim().lowercase()
+        if (s == "none") return emptyList()
+        val words = s.split(SPACES)
+        return when (name) {
+            // The third value goes out of the page.
+            "translate", "scale" -> if (words.size > 3) null else item(name, words.take(2), fontSize)
+            else -> {
+                val turn = words.singleOrNull { it.last().isLetter() && it.length > 1 } ?: words.singleOrNull() ?: return null
+                val axis = words - turn
+                when (axis.size) {
+                    0 -> item("rotate", listOf(turn), fontSize)
+                    1 -> if (axis[0] in AXES) item("rotate" + axis[0], listOf(turn), fontSize) else null
+                    3 -> item("rotate3d", axis + turn, fontSize)
+                    else -> null
+                }
+            }
+        }?.let(::listOf)
+    }
+
+    /**
+     * Whether a style sheet may give [name] the value [raw]. The numbers of a `transform` may be without
+     * units, as in the attribute and as librsvg reads them. Those of the other properties may not, as in
+     * CSS, where only a zero needs none.
+     */
+    fun isValid(name: String, raw: String): Boolean {
+        val s = raw.trim().lowercase()
+        if (s in WIDE) return true
+        fun lengths() = s.split(SPACES).all { w -> w.toDoubleOrNull().let { it == null || it == 0.0 } }
+        return when (name) {
+            "transform" -> parse(s, 16.0) != null
+            "transform-origin" -> origin(s, 16.0) != null && lengths()
+            "transform-box" -> s in BOXES
+            "translate" -> property(name, s, 16.0) != null && lengths()
+            "rotate" -> property(name, s, 16.0) != null && (s == "none" || s.split(SPACES).any { it.length > 1 && it.last().isLetter() })
+            else -> property(name, s, 16.0) != null
+        }
+    }
+
+    /** [m] around the [origin] in [box], whose corner is where the origin counts from (CSS Transforms 1, 5 and 6). */
+    fun around(m: KiteMatrix, origin: Pair<CssLength, CssLength>?, box: SvgBox): KiteMatrix {
+        val x = box.x + (origin?.first?.of(box.width) ?: 0.0)
+        val y = box.y + (origin?.second?.of(box.height) ?: 0.0)
+        if (x == 0.0 && y == 0.0) return m
+        return KiteMatrix.translation(x, y).concat(m).concat(KiteMatrix.translation(-x, -y))
+    }
+
+    /** The origin of a box of CSS. That of every other element of an SVG is its corner (CSS Transforms 1, 6). */
+    val CENTRE: Pair<CssLength, CssLength> = CssLength(0.0, 50.0) to CssLength(0.0, 50.0)
+
+    /** The keywords that every property takes. */
+    val WIDE: Set<String> = setOf("inherit", "initial", "unset", "revert", "revert-layer")
+    private val BOXES = setOf("view-box", "fill-box", "stroke-box", "content-box", "border-box")
+    private val AXES = setOf("x", "y", "z")
+    private val SPACES = Regex("\\s+")
+
+    fun ofMatrix(m: KiteMatrix): CssTransformItem = CssTransformItem(CssTransformItem.Kind.MATRIX, doubleArrayOf(m.a, m.b, m.c, m.d, m.e, m.f))
 
     fun matrixOf(list: List<CssTransformItem>, width: Double, height: Double): KiteMatrix {
         var m = KiteMatrix.IDENTITY

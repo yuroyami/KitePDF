@@ -3,6 +3,8 @@ package io.github.yuroyami.kitepdf.epub
 import io.github.yuroyami.kitepdf.core.KiteRole
 
 import io.github.yuroyami.kitepdf.core.render.RecordingCanvas
+import io.github.yuroyami.kitepdf.core.render.rectangleBounds
+import kotlin.math.roundToInt
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -37,6 +39,23 @@ class InlineSvgTest {
         val image = calls("""<p>x <span style="font-size:20px">$svg</span> y</p>""").filterIsInstance<RecordingCanvas.Call.Image>().single()
         assertEquals(30.0, image.ctm.a, 1e-9)
         assertEquals(15.0, image.ctm.d, 1e-9)
+    }
+
+    /** The sheet of the book turns a shape around its origin, and the outermost svg once, as the box that it is (#1344). */
+    @Test
+    fun the_transforms_of_the_book_reach_the_shapes_of_an_svg() {
+        val css = "<style>.t { transform: rotate(90deg); transform-origin: 50px 50px } .f { rotate: .5turn; transform-origin: 0 50%; transform-box: fill-box } " +
+            ".s { transform: translateX(8px); transform-origin: 0 0 }</style>"
+        fun boxes(shapes: String, of: String = "") = calls("$css<div><svg xmlns='http://www.w3.org/2000/svg' width='100' height='100' $of>$shapes</svg></div>")
+            .filterIsInstance<RecordingCanvas.Call.Fill>().filter { it.color.r > 0.9 && it.color.g < 0.1 }
+            .map { c -> c.path.rectangleBounds(c.ctm)!!.let { b -> listOf(b.left, b.bottom, b.right, b.top).map { (it * 1000).roundToInt() } } }
+        val turned = boxes("<rect class='t' x='40' y='40' width='20' height='40' fill='#f00'/><rect class='f' x='50' y='10' width='20' height='10' fill='#f00'/>")
+        val placed = boxes("<rect x='20' y='40' width='40' height='20' fill='#f00'/><rect x='30' y='10' width='20' height='10' fill='#f00'/>")
+        assertEquals(2, placed.size)
+        assertEquals(placed, turned)
+        val moved = boxes("<rect width='10' height='10' fill='#f00'/>", "class='s'").single()
+        val still = boxes("<rect width='10' height='10' fill='#f00'/>").single()
+        assertEquals(still[0] + 6000, moved[0], "8 pixels are 6 points, and count once")
     }
 
     @Test

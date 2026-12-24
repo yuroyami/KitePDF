@@ -1899,13 +1899,13 @@ internal class StyleResolver(
             "mask", "mask-type", "filter", "flood-color", "flood-opacity", "lighting-color",
             "color-interpolation-filters", "mix-blend-mode", "isolation", "image-rendering", "pointer-events",
             "marker", "marker-start", "marker-mid", "marker-end", "clip-rule", "overflow",
-            // What moves an element, with what its CSS transforms turn around (#1378).
+            "transform-origin", "transform-box", "translate", "rotate", "scale",
+            // What moves an element (#1378).
             "animation", "animation-name", "animation-duration", "animation-timing-function", "animation-delay",
             "animation-iteration-count", "animation-direction", "animation-fill-mode", "animation-play-state",
             "-webkit-animation", "-webkit-animation-name", "-webkit-animation-duration", "-webkit-animation-timing-function",
             "-webkit-animation-delay", "-webkit-animation-iteration-count", "-webkit-animation-direction",
             "-webkit-animation-fill-mode", "-webkit-animation-play-state",
-            "transform-origin", "transform-box", "translate", "rotate", "scale",
             "offset", "offset-path", "offset-distance", "offset-rotate",
         )
 

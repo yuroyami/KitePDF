@@ -6,6 +6,7 @@ import io.github.yuroyami.kitecanvas.vector.KitePath
 import io.github.yuroyami.kitecanvas.vector.strokeOutline
 import io.github.yuroyami.kitepdf.core.KiteCancellation
 import io.github.yuroyami.kitepdf.core.KiteDataUrl
+import io.github.yuroyami.kitepdf.core.KiteLock
 import io.github.yuroyami.kitepdf.core.KiteRawApi
 import io.github.yuroyami.kitepdf.core.KiteReadingItem
 import io.github.yuroyami.kitepdf.core.KiteRectangle
@@ -25,6 +26,7 @@ import io.github.yuroyami.kitepdf.core.render.pdfStrokeStyle
 import io.github.yuroyami.kitepdf.core.render.sampleStops
 import io.github.yuroyami.kitepdf.core.render.spreadOver
 import io.github.yuroyami.kitepdf.core.text.TextEncoding
+import io.github.yuroyami.kitepdf.core.withLock
 import io.github.yuroyami.kitepdf.core.xml.KiteXml
 import io.github.yuroyami.kitepdf.core.xml.KiteXmlNode
 import kotlin.math.PI
@@ -50,7 +52,8 @@ import kotlin.math.sqrt
  * `<ellipse>`, `<line>`, `<polyline>`, `<polygon>`, `<text>` and `<image>`;
  * `fill`, `stroke`, `stroke-width`, `opacity`, `fill-opacity`,
  * `stroke-opacity`, `fill-rule`, `display` and `visibility` with inheritance;
- * `transform` (translate/scale/rotate/skewX/skewY/matrix); linear and radial
+ * `transform`, and in a style the functions and units of CSS with `transform-origin`,
+ * `transform-box`, `translate`, `rotate` and `scale`; linear and radial
  * gradients and `<pattern>` tiles as paint; `clip-path`; and `mask`, by
  * luminance or by alpha. Embedded `<style>` rules support type, universal,
  * class, ID and attribute selectors, the combinators, and the pseudo-classes
@@ -316,10 +319,9 @@ public class SvgImage private constructor(
         if (depth > MAX_DEPTH) return                       // a backstop under the cycle check of drawUse
         if (stop is RenderBudget && !stop.take()) return
         if (isDisplayNone(el)) return
-        // A transform may come from a style declaration too, like any presentation property (#182).
-        val ctm = styleOrAttr(el, "transform")?.let { compose(parentCtm, parseTransform(it)) } ?: parentCtm
         val container = el.tag.lowercase() in CONTAINERS
         val resolved = resolvePaint(el, parent, container)
+        val ctm = transformOf(el, resolved, depth)?.let { compose(parentCtm, it) } ?: parentCtm
         // SVG 1.1, 14.5: a container's opacity composites its children once, as
         // one offscreen group, so where two of its shapes overlap no darker seam
         // shows (#91). A single shape's own opacity stays a per-paint alpha, unless
@@ -944,7 +946,7 @@ public class SvgImage private constructor(
             ?: (el.attrs["href"] ?: el.attrs["xlink:href"])?.trim()?.removePrefix("#")?.let { find(it, el) }?.let { target ->
                 // The referenced element's own transform applies to the path (SVG 1.1, 10.13.1).
                 val d = shapeOf(target, paint) ?: return null
-                styleOrAttr(target, "transform")?.let { transformPath(d, parseTransform(it)) } ?: d
+                transformOf(target, resolvePaint(target, paint), 0)?.let { transformPath(d, it) } ?: d
             }
             ?: return null
         val measured = MeasuredPath.of(shape)
@@ -1050,19 +1052,20 @@ public class SvgImage private constructor(
         }
         // The clip path's own transform maps its coordinate system (SVG 1.1, 14.3.5; CSS Masking 1,
         // 6.1), inside the bounding box units, before each child's (#727).
-        styleOrAttr(def, "transform")?.let { clipCtm = compose(clipCtm, parseTransform(it)) }
         // This adds a user-space transform, not a viewport. Percentages inside
         // clip content still use the viewport's extent (SVG 2, 8.11, #177).
         val clipPaint = clipPaintOf(def, paint)
+        transformOf(def, clipPaint, 0)?.let { clipCtm = compose(clipCtm, it) }
         // CSS Masking 1, 6.1 and 6.2: each child is a region under its own clip-rule, an inherited
         // property, and the clip path is the union of the regions (#731).
         val defRule = styleOrAttr(def, "clip-rule")
         val regions = ArrayList<ClipRegion>()
         for (c in def.children) {
             if (c !is KiteXmlNode.Element) continue
-            val m = compose(clipCtm, styleOrAttr(c, "transform")?.let { parseTransform(it) } ?: KiteMatrix.IDENTITY)
+            val childPaint = resolvePaint(c, clipPaint)
+            val m = compose(clipCtm, transformOf(c, childPaint, 0) ?: KiteMatrix.IDENTITY)
             val evenOdd = (styleOrAttr(c, "clip-rule") ?: defRule)?.trim()?.lowercase() == "evenodd"
-            for (part in clipShapesOf(c, m, resolvePaint(c, clipPaint))) regions += ClipRegion(part, evenOdd)
+            for (part in clipShapesOf(c, m, childPaint)) regions += ClipRegion(part, evenOdd)
         }
         // A clip path that yields no geometry clips everything away rather than
         // nothing, so content can never flood past a clip it was given (#175).
@@ -1091,13 +1094,14 @@ public class SvgImage private constructor(
         // A use contributes the shape it references, moved by its x and y (#175).
         "use" -> {
             val target = c.attrs["href"]?.trim()?.removePrefix("#")?.let { find(it, c) }
-            val shape = target?.let { shapeOf(it, resolvePaint(it, paint)) }
-            if (target == null || shape == null) {
+            val targetPaint = target?.let { resolvePaint(it, paint) }
+            val shape = targetPaint?.let { shapeOf(target, it) }
+            if (targetPaint == null || shape == null) {
                 emptyList()
             } else {
                 val moved = compose(
                     compose(m, KiteMatrix.translation(num(c, "x", paint), num(c, "y", paint))),
-                    styleOrAttr(target, "transform")?.let { parseTransform(it) } ?: KiteMatrix.IDENTITY,
+                    transformOf(target, targetPaint, 0) ?: KiteMatrix.IDENTITY,
                 )
                 listOf(transformPath(shape, moved))
             }
@@ -1121,22 +1125,120 @@ public class SvgImage private constructor(
             "use" -> {
                 val target = el.attrs["href"]?.trim()?.removePrefix("#")?.let { find(it, el) } ?: return null
                 if (refersBack(el, target, paint)) return null
-                val tb = boundsOfElement(target, resolvePaint(target, paint).copy(useTargets = paint.useTargets + target), depth + 1, budget) ?: return null
-                return mapBounds(tb, compose(KiteMatrix.translation(num(el, "x", paint), num(el, "y", paint)), transformOf(target)))
+                val targetPaint = resolvePaint(target, paint).copy(useTargets = paint.useTargets + target)
+                val tb = boundsOfElement(target, targetPaint, depth + 1, budget) ?: return null
+                val moved = KiteMatrix.translation(num(el, "x", paint), num(el, "y", paint))
+                return mapBounds(tb, transformOf(target, targetPaint, depth + 1)?.let { compose(moved, it) } ?: moved)
             }
             else -> return null
         }
         var acc: DoubleArray? = null
         for (c in children) {
-            val cb = boundsOfElement(c, resolvePaint(c, paint), depth + 1, budget)?.let { mapBounds(it, transformOf(c)) } ?: continue
+            val childPaint = resolvePaint(c, paint)
+            val cb = boundsOfElement(c, childPaint, depth + 1, budget)
+                ?.let { b -> transformOf(c, childPaint, depth + 1)?.let { mapBounds(b, it) } ?: b } ?: continue
             val a = acc
             acc = if (a == null) cb else doubleArrayOf(minOf(a[0], cb[0]), minOf(a[1], cb[1]), maxOf(a[2], cb[2]), maxOf(a[3], cb[3]))
         }
         return acc
     }
 
-    private fun transformOf(el: KiteXmlNode.Element): KiteMatrix =
-        styleOrAttr(el, "transform")?.let { parseTransform(it) } ?: KiteMatrix.IDENTITY
+    /** The value of [name] that [el] has, with `inherit` followed up the tree. Null for none and for the other keywords of every property. */
+    private fun givenOf(el: KiteXmlNode.Element, name: String): String? {
+        var at: KiteXmlNode.Element = el
+        while (true) {
+            val value = styleOrAttr(at, name) ?: return null
+            if (!value.equals("inherit", ignoreCase = true)) return value.takeUnless { it.lowercase() in CssTransform.WIDE }
+            at = at.parent ?: return null
+        }
+    }
+
+    /**
+     * The matrix that [el] has of its own, or null for none: `translate`, `rotate`, `scale` and `transform`
+     * in this order, around `transform-origin` in the `transform-box` (CSS Transforms 1, 3 and 6, and 2, 9;
+     * #1344). Each of them may come from a style (#182). [paint] is that of [el]. [attribute] is where a
+     * gradient or a pattern keeps its `transform`. The renderer, the clip paths, [SvgGeometry] and the frames
+     * of an animation all ask here.
+     */
+    internal fun transformOf(el: KiteXmlNode.Element, paint: Paint, depth: Int, attribute: String = "transform"): KiteMatrix? {
+        var from = el
+        while (styleOrAttr(from, "transform").equals("inherit", ignoreCase = true)) from = from.parent ?: break
+        val declared = styleOrAttr(from, SvgStyles.DECLARED_TRANSFORM)?.takeUnless { it.lowercase() in CssTransform.WIDE }
+            ?.let { CssTransform.parse(it, paint.fontSize) }
+        val list = declared ?: (if (attribute == "transform") styleOrAttr(from, attribute) else el.attrs[attribute.lowercase()] ?: el.attrs[attribute])
+            ?.takeUnless { it.lowercase() in CssTransform.WIDE }?.let { CssTransform.parse(it, paint.fontSize, lenient = true) }
+        val before = SEPARATE.mapNotNull { name -> givenOf(el, name)?.let { CssTransform.property(name, it, paint.fontSize) } }
+        if (list == null && before.isEmpty()) return null
+        val placed = givenOf(el, "transform-origin")
+        // The outermost svg turns as a box of the page when a style says so. Its attribute stays inside the viewBox.
+        val plain = before.isEmpty() && placed == null && givenOf(el, "transform-box") in VIEW_BOX && (el !== root || declared == null)
+        if (plain && list.orEmpty().none { it.x.percent != 0.0 || it.y.percent != 0.0 }) return CssTransform.matrixOf(list.orEmpty(), 0.0, 0.0)
+        val box = transformBox(el, paint, depth)
+        var m = KiteMatrix.IDENTITY
+        for (part in before) m = m.concat(CssTransform.matrixOf(part, box.width, box.height))
+        m = m.concat(CssTransform.matrixOf(list.orEmpty(), box.width, box.height))
+        val origin = placed?.let { CssTransform.origin(it, paint.fontSize) } ?: if (el === root) CssTransform.CENTRE else null
+        return CssTransform.around(m, origin, box).let { if (el === root) insideViewBox(it) else it }
+    }
+
+    /** [m], a matrix of the outermost svg as a box of the page, as one inside its viewBox (CSS Transforms 1, 6). */
+    private fun insideViewBox(m: KiteMatrix): KiteMatrix {
+        val fit = rootFit() ?: return m
+        return (fit.invert() ?: return m).concat(m).concat(fit)
+    }
+
+    /** The way back from [insideViewBox]. */
+    internal fun outsideViewBox(m: KiteMatrix): KiteMatrix {
+        val fit = rootFit() ?: return m
+        return fit.concat(m).concat(fit.invert() ?: return m)
+    }
+
+    private fun rootFit(): KiteMatrix? = viewBox?.takeIf { it[2] > 0 && it[3] > 0 }
+        ?.let { viewBoxFit(it, width, height, root.attrs["preserveAspectRatio"] ?: root.attrs["preserveaspectratio"]).matrix }
+
+    /** What the percentages and the origin of a transform of [el] count from: its viewport, or its own box by `transform-box` (CSS Transforms 1, 5). */
+    internal fun transformBox(el: KiteXmlNode.Element, paint: Paint, depth: Int): SvgBox {
+        if (el === root) return SvgBox(0.0, 0.0, width, height)
+        val own = when (givenOf(el, "transform-box")) {
+            "fill-box", "content-box" -> ownBox(el, paint, depth, stroke = false)
+            "stroke-box", "border-box" -> ownBox(el, paint, depth, stroke = true)
+            else -> return SvgBox(0.0, 0.0, paint.viewportWidth, paint.viewportHeight)
+        } ?: return SvgBox(0.0, 0.0, 0.0, 0.0)
+        return SvgBox(own[0], own[1], own[2] - own[0], own[3] - own[1])
+    }
+
+    private data class BoxKey(val el: KiteXmlNode.Element, val paint: Paint, val stroke: Boolean)
+
+    /** The boxes that transforms turn around. A group in a group asks for the same ones again and again. */
+    private val ownBoxes = HashMap<BoxKey, DoubleArray?>()
+    private val boxLock = KiteLock()
+
+    /** How many more elements the boxes may take, so that a few uses of uses do not hold up a page. */
+    private var boxWork = MAX_BOX_ELEMENTS
+
+    /** Whether a transform turned around the content of its element, so that a change of the content moves it. */
+    internal val measuresContent: Boolean get() = boxLock.withLock { ownBoxes.isNotEmpty() }
+
+    /** Measures again, after the tree changed. */
+    internal fun forgetBoxes(): Unit = boxLock.withLock {
+        ownBoxes.clear()
+        boxWork = MAX_BOX_ELEMENTS
+    }
+
+    private fun ownBox(el: KiteXmlNode.Element, paint: Paint, depth: Int, stroke: Boolean): DoubleArray? {
+        val key = BoxKey(el, paint.copy(viewport = KiteMatrix.IDENTITY), stroke)
+        val left = boxLock.withLock {
+            if (key in ownBoxes) return ownBoxes[key]
+            boxWork
+        }
+        if (left <= 0) return null
+        val (box, work) = SvgGeometry.contentBox(this, el, paint, depth, stroke, minOf(left, MAX_RENDER_ELEMENTS))
+        boxLock.withLock {
+            ownBoxes[key] = box
+            boxWork -= work
+        }
+        return box
+    }
 
     /** The box around [b] after [t] moves its four corners. */
     private fun mapBounds(b: DoubleArray, t: KiteMatrix): DoubleArray {
@@ -1338,7 +1440,7 @@ public class SvgImage private constructor(
             }
             else -> KiteMatrix.IDENTITY
         }
-        val toUser = attr("patternTransform")?.let { parseTransform(it) } ?: KiteMatrix.IDENTITY
+        val toUser = serverTransform(chain, "patternTransform", paint) ?: KiteMatrix.IDENTITY
         return PatternTile(chain.first(), content, x, y, w, h, toUser, contentMatrix)
     }
 
@@ -1964,8 +2066,26 @@ public class SvgImage private constructor(
             val b = boundsOf(path) ?: return null
             m = compose(m, KiteMatrix(b[2] - b[0], 0.0, 0.0, b[3] - b[1], b[0], b[1]))
         }
-        g.transform?.let { m = compose(m, parseTransform(it)) }
+        val chain = ArrayList<KiteXmlNode.Element>()
+        var at: KiteXmlNode.Element? = def
+        while (at != null && chain.size < MAX_HREF_CHAIN && chain.none { it === at }) {
+            chain += at
+            at = at.attrs["href"]?.trim()?.removePrefix("#")?.let { id -> find(id, chain.last()) }
+        }
+        serverTransform(chain, "gradientTransform", paint)?.let { m = compose(m, it) }
         return g to m
+    }
+
+    /**
+     * The transform of a gradient or a pattern: of the first in its `href` [chain] that has one, with the
+     * origin of that element. [attribute] is the presentation attribute of `transform` there (SVG 2, 8.5).
+     */
+    private fun serverTransform(chain: List<KiteXmlNode.Element>, attribute: String, paint: Paint): KiteMatrix? {
+        val holder = chain.firstOrNull { el ->
+            attribute in el.attrs || attribute.lowercase() in el.attrs || styleOrAttr(el, SvgStyles.DECLARED_TRANSFORM) != null ||
+                SEPARATE.any { styleOrAttr(el, it) != null }
+        } ?: return null
+        return transformOf(holder, paint, 0, attribute)
     }
 
     /**
@@ -2331,6 +2451,14 @@ public class SvgImage private constructor(
         }
 
         /** Elements whose opacity composites their children as one group. */
+        private val SEPARATE = listOf("translate", "rotate", "scale")
+
+        /** The values of `transform-box` that mean the viewport, which is the initial one for an SVG element. */
+        private val VIEW_BOX = setOf(null, "view-box")
+
+        /** The most elements that one image measures for the boxes of its transforms. */
+        private const val MAX_BOX_ELEMENTS = 1_000_000
+
         internal val CONTAINERS = setOf("svg", "g", "a", "switch", "use")
 
         /** Direct children a `<switch>` may choose between. */
@@ -2579,34 +2707,8 @@ public class SvgImage private constructor(
             a.b * b.e + a.d * b.f + a.f,
         )
 
-        internal fun parseTransform(s: String): KiteMatrix {
-            var m = KiteMatrix.IDENTITY
-            var i = 0
-            while (i < s.length) {
-                val open = s.indexOf('(', i)
-                if (open < 0) break
-                val name = s.substring(i, open).trim().takeLastWhile { !it.isWhitespace() && it != ',' }
-                val close = s.indexOf(')', open)
-                if (close < 0) break
-                val args = numbers(s.substring(open + 1, close))
-                val t = when (name) {
-                    "translate" -> KiteMatrix.translation(args.getOrElse(0) { 0.0 }, args.getOrElse(1) { 0.0 })
-                    "scale" -> KiteMatrix.scaling(args.getOrElse(0) { 1.0 }, args.getOrElse(1) { args.getOrElse(0) { 1.0 } })
-                    "rotate" -> {
-                        val th = (args.getOrElse(0) { 0.0 }) * PI / 180.0
-                        val rot = KiteMatrix(cos(th), sin(th), -sin(th), cos(th), 0.0, 0.0)
-                        if (args.size >= 3) compose(KiteMatrix.translation(args[1], args[2]), compose(rot, KiteMatrix.translation(-args[1], -args[2]))) else rot
-                    }
-                    "matrix" -> if (args.size >= 6) KiteMatrix(args[0], args[1], args[2], args[3], args[4], args[5]) else KiteMatrix.IDENTITY
-                    "skewx", "skewX" -> { val t = kotlin.math.tan(args.getOrElse(0) { 0.0 } * PI / 180.0); KiteMatrix(1.0, 0.0, t, 1.0, 0.0, 0.0) }
-                    "skewy", "skewY" -> { val t = kotlin.math.tan(args.getOrElse(0) { 0.0 } * PI / 180.0); KiteMatrix(1.0, t, 0.0, 1.0, 0.0, 0.0) }
-                    else -> KiteMatrix.IDENTITY
-                }
-                m = compose(m, t)
-                i = close + 1
-            }
-            return m
-        }
+        /** The matrix of a `transform` attribute, with what is in error in it left out. */
+        internal fun parseTransform(s: String): KiteMatrix = CssTransform.matrixOf(CssTransform.parse(s, 16.0, lenient = true).orEmpty(), 0.0, 0.0)
 
         internal fun fontSpecOf(family: String?, weight: String?, style: String?, inherited: FontSpec): FontSpec {
             if (family == null && weight == null && style == null) return inherited

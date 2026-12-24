@@ -189,11 +189,16 @@ public class SvgMotion private constructor(
                 if (before == null && frame == null) continue
                 set(target.element, attributesOf(target.element, frame))
             }
-            for ((i, target) in timeline.targets.withIndex()) {
+            for (i in timeline.innerFirst) {
                 val transform = next[i]?.transform ?: continue
-                val text = transformOf(target, transform) ?: continue
-                val copy = copies.getValue(target.element)
-                set(target.element, copy.attrs + ("style" to declared(copy.attrs["style"], text)))
+                val element = timeline.targets[i].element
+                val copy = copies.getValue(element)
+                val matrix = text(transformOf(copy, transform) ?: continue)
+                val before = copy.attrs
+                // The origin and the other parts are in the matrix, so nothing may put them on it again.
+                set(element, before + ("style" to declared(before["style"], "transform:$matrix;$NOTHING_MORE")))
+                // An important transform of the author wins over an animation (CSS Cascade 4, 6.1), with its own origin.
+                if (geometry.styleOf(copy, "transform") != matrix) set(element, before)
             }
             frames = next
             shown = timeline
@@ -217,32 +222,21 @@ public class SvgMotion private constructor(
             copy.attrs = attrs
             if (before["class"] != attrs["class"] && image.styles.looksAround("class")) image.styles.forgetAll() else image.styles.forget(copy)
             if (before["id"] != attrs["id"]) image.forgetIds()
+            image.forgetBoxes()
             measured?.attributeChanged(copy, if (before["id"] != attrs["id"]) "id" else if (before["class"] != attrs["class"]) "class" else "style")
             if (copy === root && (before["viewbox"] != attrs["viewbox"])) { image = original.over(root, host); measured = null }
         }
 
-        /** The declaration that gives [target] its transform, or null when it keeps its own. */
-        private fun transformOf(target: SvgTimeline.Target, transform: SvgTimeline.Transform): String? {
-            val copy = copies.getValue(target.element)
-            if (!transform.replaces) {
-                val motion = transform.motion ?: return null
-                return "transform:${text(motion)} ${geometry.styleOf(copy, "transform").orEmpty()}"
-            }
-            var m: KiteMatrix
-            if (copy === root) {
-                // The outermost svg turns as a box of the page, outside of its viewBox.
-                m = transform.css(SvgBox(0.0, 0.0, image.width, image.height))
-                val fit = image.viewBox?.takeIf { it[2] > 0 && it[3] > 0 }?.let {
-                    image.viewBoxFit(it, image.width, image.height, root.attrs["preserveAspectRatio"] ?: root.attrs["preserveaspectratio"]).matrix
-                }
-                if (fit != null) m = (SvgGeometry.inverse(fit) ?: KiteMatrix.IDENTITY).concat(m).concat(fit)
-            } else {
-                val own = if (target.ownBox) geometry.boundingBox(copy)?.let { SvgBox(it.left, it.bottom, it.right - it.left, it.top - it.bottom) } ?: SvgBox(0.0, 0.0, 0.0, 0.0) else null
-                m = transform.css(own ?: geometry.unitsOf(copy).let { SvgBox(0.0, 0.0, it[1], it[2]) })
-            }
-            transform.motion?.let { m = it.concat(m) }
-            // The origin is in the matrix, so nothing may turn around one again.
-            return "transform:${text(m)};transform-origin:0 0;transform-box:view-box;translate:none;rotate:none;scale:none;offset-path:none"
+        /** The whole matrix of [copy], as a style gives it, or null when it keeps its own. */
+        private fun transformOf(copy: KiteXmlNode.Element, transform: SvgTimeline.Transform): KiteMatrix? {
+            // The motion of animateMotion is around everything else (SVG Animations 2, 2.14).
+            if (!transform.replaces) return transform.motion?.let { motion -> geometry.ownMatrix(copy).let { motion.concat(if (copy === root) image.outsideViewBox(it) else it) } }
+            val m = transform.css(geometry.transformBox(copy))
+            return transform.motion?.concat(m) ?: m
+        }
+
+        private companion object {
+            const val NOTHING_MORE = "transform-origin:0 0!important;transform-box:view-box!important;translate:none!important;rotate:none!important;scale:none!important"
         }
 
         private fun text(m: KiteMatrix): String =

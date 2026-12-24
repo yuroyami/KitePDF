@@ -91,7 +91,7 @@ internal class CssMotionSheet(texts: List<String>, private val width: Double, pr
         private val ANGLES = listOf("deg", "grad", "rad", "turn")
 
         /** The properties that are kept beside the parts of `animation`. */
-        private val KEPT = setOf("transform-origin", "transform-box", "offset", "offset-path", "offset-rotate", "offset-distance", "translate", "rotate", "scale")
+        private val KEPT = setOf("offset", "offset-path", "offset-rotate", "offset-distance")
 
         /** The parts of the `animation` shorthand, with what each is when it is not said. */
         val PARTS: Map<String, String> = mapOf(

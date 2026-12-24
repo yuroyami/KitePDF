@@ -47,7 +47,7 @@ internal class SvgStyles(
 
     private fun liveValue(el: KiteXmlNode.Element, name: String): String? {
         val rules = rulesNow()
-        if (rules.isEmpty() && host == null && "style" !in el.attrs) return el.attrs[name]?.trim()?.takeUnless { '!' in it }
+        if (rules.isEmpty() && host == null && "style" !in el.attrs) return if (name in CSS_ONLY) null else el.attrs[name]?.trim()?.takeUnless { '!' in it }
         return liveValues.getOrPut(el) { cascade(el, rules, host?.invoke(el)?.let(::declarations).orEmpty()) }[name]
     }
 
@@ -94,6 +94,7 @@ internal class SvgStyles(
     fun value(el: KiteXmlNode.Element, name: String): String? {
         val cascaded = values[el]
         val value = when {
+            name in CSS_ONLY && !live && cascaded == null -> null
             live -> liveValue(el, name)
             cascaded != null -> cascaded[name]
             else -> el.attrs[name]?.trim()?.takeUnless { '!' in it }
@@ -120,12 +121,16 @@ internal class SvgStyles(
         val out = LinkedHashMap<String, Winner>()
         // Geometry and other XML attributes remain attributes, not CSS properties.
         for ((name, value) in el.attrs) {
-            if (name in PROPERTIES && '!' !in value) out[name] = Winner(Declaration(name, value.trim(), false), false, 0)
+            if (name in PROPERTIES && name !in CSS_ONLY && '!' !in value) out[name] = Winner(Declaration(name, value.trim(), false), false, 0)
         }
+        var transforms = false
         fun offer(declaration: Declaration, inline: Boolean, specificity: Int) {
             val next = Winner(declaration, inline, specificity)
             val old = out[declaration.name]
-            if (old == null || next.replaces(old)) out[declaration.name] = next
+            if (old == null || next.replaces(old)) {
+                out[declaration.name] = next
+                if (declaration.name == "transform") transforms = true
+            }
         }
         for (declaration in hosted) offer(declaration, false, 0)
         for (rule in rules) {
@@ -134,7 +139,9 @@ internal class SvgStyles(
             for (declaration in rule.declarations) offer(declaration, false, specificity)
         }
         for (declaration in declarations(el.attrs["style"].orEmpty())) offer(declaration, true, 0)
-        return out.mapValues { it.value.declaration.value }
+        val values = out.mapValues { it.value.declaration.value }
+        // The attribute has a grammar of its own (CSS Transforms 1, 7), so the reader has to know which one it reads.
+        return if (transforms) values + (DECLARED_TRANSFORM to values.getValue("transform")) else values
     }
 
     companion object {
@@ -159,12 +166,22 @@ internal class SvgStyles(
             "mask", "mask-type", "filter", "flood-color", "flood-opacity", "lighting-color",
             "color-interpolation-filters", "mix-blend-mode", "isolation", "image-rendering", "pointer-events",
             "marker", "marker-start", "marker-mid", "marker-end", "clip-rule", "overflow",
+            "transform-origin", "transform-box", "translate", "rotate", "scale",
         )
+
+        /** `transform` when a style declares it, and not the attribute. */
+        const val DECLARED_TRANSFORM = "css transform"
+
+        /**
+         * What is no presentation attribute (SVG 2, 6.6): `rotate` and `scale` are attributes of their
+         * own on a text and on `feDisplacementMap`.
+         */
+        internal val CSS_ONLY = setOf("transform-box", "translate", "rotate", "scale", DECLARED_TRANSFORM)
 
         /** Properties whose values are keywords alone, kept in lower case. */
         private val KEYWORDS = setOf(
             "display", "visibility", "fill-rule", "clip-rule", "overflow", "font-style", "font-weight",
-            "text-anchor", "stroke-linecap", "stroke-linejoin",
+            "text-anchor", "stroke-linecap", "stroke-linejoin", "transform-box",
         )
 
         /** A CSS `<alpha-value>`, a number or a percentage, clamped to 0..1, or null for anything else (CSS Color 4, 4.2; #1354). */
@@ -269,6 +286,7 @@ internal class SvgStyles(
                 "visibility" -> lower in setOf("visible", "hidden", "collapse")
                 "font-style" -> lower in setOf("normal", "italic", "oblique")
                 "font-weight" -> lower in setOf("normal", "bold", "bolder", "lighter") || value.toIntOrNull()?.let { it in 100..900 } == true
+                "transform", "transform-origin", "transform-box", "translate", "rotate", "scale" -> CssTransform.isValid(name, value)
                 else -> true // Existing property parsers own their remaining value grammar.
             }
         }
