@@ -1768,9 +1768,11 @@ public class PdfEditor internal constructor(
     private fun unnameUndrawnXObjects(pageRef: PdfReference, pageDict: PdfDictionary, dropped: Set<PdfReference>) {
         if (dropped.isEmpty()) return
         val stillDrawn = HashSet<PdfReference>()
-        for (other in base.pages) {
-            val otherRef = other.reference ?: continue
-            if (otherRef == pageRef) continue
+        // The pages of the file, the ones that this editor added, and copies that no place names yet.
+        val others = originalPlaces.filterNotNull().map { it.objectNumber } + currentOrder().map { it.objectNumber } + grafter.copiedPages
+        for (number in others.toSet()) {
+            val otherRef = PdfReference(number, 0)
+            if (number == pageRef.objectNumber) continue
             val res = runCatching { effectiveResources(otherRef) }.getOrNull() ?: continue
             val xobjects = runCatching { res.getDict("XObject", effective) }.getOrNull() ?: continue
             val named = xobjects.map.filterValues { it is PdfReference && it in dropped }

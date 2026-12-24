@@ -58,4 +58,34 @@ class RedactionSharedResourcesTest {
         assertFalse("SECRETIMAGEBYTES" in redacted(pdf("BT /F1 12 Tf 72 72 Td (Page two) Tj ET")), "no other page draws it")
         assertTrue("SECRETIMAGEBYTES" in redacted(pdf("q 160 0 0 10 100 100 cm /Im1 Do Q")), "page two still draws it")
     }
+
+    @Test
+    fun an_image_that_a_page_of_another_document_shares_stays_on_its_other_page() {
+        val source = PdfDocument.open(
+            TestPdf.build(
+                listOf(
+                    "<< /Type /Catalog /Pages 2 0 R >>",
+                    "<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 /MediaBox [0 0 612 792] >>",
+                    "<< /Type /Page /Parent 2 0 R /Contents 6 0 R /Resources 5 0 R >>",
+                    "<< /Type /Page /Parent 2 0 R /Contents 6 0 R /Resources 5 0 R >>",
+                    "<< /XObject << /Im1 7 0 R >> >>",
+                    TestPdf.stream("q 160 0 0 10 100 700 cm /Im1 Do Q"),
+                    image,
+                ),
+            ),
+        )
+        val target = PdfDocument.open(TestPdf.build(listOf("<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Kids [3 0 R] /Count 1 >>", "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>")))
+        for (placed in listOf(true, false)) {
+            val editor = target.edit()
+            val first = editor.appendPage(source, 0)
+            // A copy that no place names yet counts too, since the app may insert it later.
+            val second = if (placed) editor.appendPage(source, 1) else editor.graftPage(source, 1)
+            editor.redactRegions(first, listOf(KiteRectangle(90.0, 690.0, 300.0, 720.0)))
+            if (!placed) editor.insertPageAt(2, second)
+            val out = editor.saveRewritten()
+            assertTrue("SECRETIMAGEBYTES" in everything(out), "page three still draws it, placed first: $placed")
+            val names = PdfDocument.open(out).let { doc -> doc.pages.map { page -> page.resources?.getDict("XObject", doc)?.map?.keys.orEmpty() } }
+            assertTrue(names[1].isEmpty() && names[2] == setOf("Im1"), "$names")
+        }
+    }
 }

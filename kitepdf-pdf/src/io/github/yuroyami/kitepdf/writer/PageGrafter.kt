@@ -52,6 +52,9 @@ internal class PageGrafter(private val editor: PdfEditor) {
     private val labelOfPage = HashMap<Long, PageLabelRange>()
     private val fields = ArrayList<Field>()
 
+    /** The number of every page that [graft] made, whether the document has it now or not. */
+    val copiedPages: Set<Long> get() = sourceOfPage.keys
+
     /** The label that the page [number] of the target had in its source, or null. */
     fun labelOf(number: Long): PageLabelRange? = labelOfPage[number]
 
