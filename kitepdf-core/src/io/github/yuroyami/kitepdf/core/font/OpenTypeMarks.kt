@@ -260,7 +260,7 @@ public class OpenTypeMarks private constructor(
          * Type 5. Same head as type 4, but each covered ligature carries a
          * per-component list of anchors rather than one.
          */
-        private fun parseMarkLigature(b: ByteArray, base: Int): MarkLigature? {
+        internal fun parseMarkLigature(b: ByteArray, base: Int): MarkLigature? {
             val r = R(b); r.seek(base)
             if (r.u16() != 1) return null // posFormat
             val markCov = readCoverage(b, base + r.u16())
@@ -298,7 +298,7 @@ public class OpenTypeMarks private constructor(
             return MarkLigature(markCov, ligCov, markClass, markAnchor, ligAnchors)
         }
 
-        private fun parseMarkBase(b: ByteArray, base: Int): MarkBase? {
+        internal fun parseMarkBase(b: ByteArray, base: Int): MarkBase? {
             val r = R(b); r.seek(base)
             if (r.u16() != 1) return null // posFormat
             val markCov = readCoverage(b, base + r.u16())
@@ -366,6 +366,9 @@ public class OpenTypeMarks private constructor(
         private val markAnchor: Array<Pair<Double, Double>>,
         private val baseAnchors: Array<Array<Pair<Double, Double>?>>,
     ) {
+        /** Whether a mark can sit on [baseGid]. */
+        fun covers(baseGid: Int): Boolean = baseGid in baseCov
+
         fun offset(baseGid: Int, markGid: Int): Pair<Double, Double>? {
             val mi = markCov[markGid] ?: return null
             val bi = baseCov[baseGid] ?: return null

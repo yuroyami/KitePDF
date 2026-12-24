@@ -2,8 +2,6 @@ package io.github.yuroyami.kitepdf.epub
 
 import io.github.yuroyami.kitepdf.core.font.CffFont
 import io.github.yuroyami.kitepdf.core.font.OpenTypeGsub
-import io.github.yuroyami.kitepdf.core.font.OpenTypeKern
-import io.github.yuroyami.kitepdf.core.font.OpenTypeMarks
 import io.github.yuroyami.kitepdf.core.font.OpenTypePositioning
 import io.github.yuroyami.kitepdf.core.font.TrueTypeFont
 import io.github.yuroyami.kitecanvas.vector.KitePath
@@ -26,11 +24,9 @@ import io.github.yuroyami.kitecanvas.vector.KitePath
 internal class FontProgram(
     val ttf: TrueTypeFont,
     val cff: CffFont? = null,
-    val kern: OpenTypeKern? = null,
     val gsub: OpenTypeGsub? = null,
-    val marks: OpenTypeMarks? = null,
-    /** Single, cursive and contextual positioning, which joins a Nastaliq word on its slope (#877). */
-    val positioning: OpenTypePositioning? = null,
+    /** Where its glyphs go: kerning, marks, and the attachment that joins a Nastaliq word on its slope (#877). */
+    val positioning: OpenTypePositioning = OpenTypePositioning.NONE,
 ) {
     companion object {
         /**
@@ -50,13 +46,10 @@ internal class FontProgram(
             val cff = if (ttf.rawTable("glyf") == null) {
                 (ttf.rawTable("CFF ") ?: ttf.rawTable("CFF2"))?.let { runCatching { CffFont.parse(it) }.getOrNull() }
             } else null
-            val gpos = ttf.rawTable("GPOS")
             return FontProgram(
                 ttf, cff,
-                kern = OpenTypeKern.from(ttf.rawTable("kern"), gpos),
                 gsub = OpenTypeGsub.from(ttf.rawTable("GSUB"), ttf.rawTable("GDEF")),
-                marks = OpenTypeMarks.from(gpos, ttf.rawTable("GDEF")),
-                positioning = OpenTypePositioning.from(gpos, ttf.rawTable("GDEF")),
+                positioning = OpenTypePositioning.from(ttf.rawTable("GPOS"), ttf.rawTable("GDEF"), ttf.rawTable("kern")),
             )
         }
     }
@@ -84,10 +77,10 @@ internal class EmbeddedFace(
 
     private val ttf: TrueTypeFont get() = program.ttf
     private val cff: CffFont? get() = program.cff
-    private val kern: OpenTypeKern? get() = program.kern
     /** The substitution table of the font, which [BoxLayout] shapes words through. */
     val gsub: OpenTypeGsub? get() = program.gsub
-    private val marks: OpenTypeMarks? get() = program.marks
+    /** The positioning tables of the font, which [BoxLayout] places the glyphs of a word through. */
+    val positioning: OpenTypePositioning get() = program.positioning
 
     val unitsPerEm: Int get() = ttf.unitsPerEm
 
@@ -107,33 +100,6 @@ internal class EmbeddedFace(
 
     /** Raw advance of [gid] in font design units (unitsPerEm), for mark math. */
     fun advanceRaw(gid: Int): Int = ttf.advanceWidth(gid)
-
-    /** Whether GDEF classes [gid] as a mark, which a later mark looks back past for its base (#877). */
-    fun isMark(gid: Int): Boolean = marks?.isMark(gid) == true
-
-    /** GPOS mark-to-base attachment offset (font units) placing [mark] on [base], or null. */
-    fun markOffset(base: Int, mark: Int, plan: OpenTypeMarks.Plan? = null): Pair<Double, Double>? = marks?.offset(base, mark, plan)
-
-    /** The GPOS mark lookups that a text of [script] and [language] takes (#915), or null for a face without marks. */
-    fun marksPlan(script: String?, language: String?): OpenTypeMarks.Plan? = marks?.plan(script, language)
-
-    /** The mark-to-mark offset of [mark] and the index in [below], nearest first, of the mark it stacks on (#915). */
-    fun markStack(below: IntArray, mark: Int, plan: OpenTypeMarks.Plan?): Pair<Pair<Double, Double>, Int>? = marks?.stackOffset(below, mark, plan)
-
-    /** GPOS mark-to-mark offset stacking [mark] on the mark [below] it, or null. */
-    fun markStackOffset(below: Int, mark: Int): Pair<Double, Double>? = marks?.stackOffset(below, mark)
-
-    /** GPOS mark-to-ligature offset placing [mark] on [component] of [lig], or null. */
-    fun markLigatureOffset(lig: Int, mark: Int, component: Int, plan: OpenTypeMarks.Plan? = null): Pair<Double, Double>? =
-        marks?.ligatureOffset(lig, mark, component, plan)
-
-    /** The single, cursive and contextual positioning lookups that a text of [script] and [language] takes, or null for a face with none (#877). */
-    fun positioningPlan(script: String?, language: String?): OpenTypePositioning.Plan? =
-        program.positioning?.plan(script, language)?.takeIf { program.positioning?.moves(it) == true }
-
-    /** Where those lookups put the glyphs [gids] of one run in logical order, in font units, or null for a face without them. */
-    fun place(gids: IntArray, rightToLeft: Boolean, plan: OpenTypePositioning.Plan): OpenTypePositioning.Placement? =
-        program.positioning?.position(gids, IntArray(gids.size) { advanceRaw(gids[it]) }, rightToLeft, plan)
 
     /** True when the font has Arabic contextual-joining GSUB features. */
     val hasArabicJoining: Boolean get() = gsub?.hasArabicJoining == true
@@ -160,13 +126,8 @@ internal class EmbeddedFace(
     /** Vertical advance of [gid] in 1/1000 em, or null without `vhea`/`vmtx`. */
     fun advanceHeight1000(gid: Int): Int? = ttf.advanceHeight(gid)?.let { to1000(it) }
 
-    /** Kerning adjustment between [left] and [right] in 1/1000 em (0 if none). */
-    fun kern1000(left: Int, right: Int): Int {
-        val k = kern ?: return 0
-        return to1000(k.between(left, right))
-    }
-
-    private fun to1000(v: Int) = if (unitsPerEm == 1000) v else (v.toDouble() * 1000.0 / unitsPerEm).toInt()
+    /** [v] font units in 1/1000 em. */
+    fun to1000(v: Int) = if (unitsPerEm == 1000) v else (v.toDouble() * 1000.0 / unitsPerEm).toInt()
 }
 
 /**

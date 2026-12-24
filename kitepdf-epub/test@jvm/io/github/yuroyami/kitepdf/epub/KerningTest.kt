@@ -1,5 +1,6 @@
 package io.github.yuroyami.kitepdf.epub
 
+import io.github.yuroyami.kitepdf.core.font.OpenTypePositioning
 import io.github.yuroyami.kitepdf.core.render.RecordingCanvas
 import java.io.File
 import org.junit.Assume.assumeTrue
@@ -8,8 +9,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
- * Horizontal kerning ([io.github.yuroyami.kitepdf.core.font.OpenTypeKern], wired through
- * [EmbeddedFace.kern1000] + [BoxLayout]). Verified against the in-repo fonts: the
+ * Horizontal kerning ([OpenTypePositioning], through which [BoxLayout] places a word). Verified against the in-repo fonts: the
  * DroidSans `kern` table and the Noto OTF `GPOS` pair-adjustment tables. Asserts
  * both that a font yields a non-zero pair adjustment AND that the EPUB layout folds
  * it into the left glyph's drawn advance.
@@ -38,10 +38,17 @@ class KerningTest {
         return null
     }
 
+    /** What the font adds between the glyphs [a] and [b], in 1/1000 em. */
+    private fun kern1000(face: EmbeddedFace, a: Int, b: Int): Int {
+        val raw = face.advanceRaw(a)
+        val placed = face.positioning.position(intArrayOf(a, b), intArrayOf(raw, face.advanceRaw(b)), rightToLeft = false)
+        return face.to1000(placed.xAdvance[0]) - face.to1000(raw)
+    }
+
     /** First glyph pair (mapped to BMP codepoints) that the font kerns. */
     private fun findKern(face: EmbeddedFace): Hit? {
         for (a in 1..400) for (b in 1..400) {
-            val k = face.kern1000(a, b)
+            val k = kern1000(face, a, b)
             if (k != 0) {
                 val ca = cpForGid(face, a) ?: continue
                 val cb = cpForGid(face, b) ?: continue

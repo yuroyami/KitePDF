@@ -2,6 +2,7 @@ package io.github.yuroyami.kitepdf.epub
 
 import io.github.yuroyami.kitepdf.core.font.GsubGlyph
 import io.github.yuroyami.kitepdf.core.font.OpenTypeGsub
+import io.github.yuroyami.kitepdf.core.font.OpenTypePositioning
 
 /**
  * What the layout asks of GSUB for a word (#211): the OpenType script of its text, and the
@@ -258,6 +259,13 @@ internal object TextShaper {
 
     /** The ligating features of Arabic, for which HarfBuzz lets a ZWJ break a ligature as a ZWNJ does. */
     private val ARABIC_MANUAL_ZWJ = setOf("rlig", "rclt", "calt")
+
+    /** When the marks of [script] lose their advance, by the shaper that takes it (#1128). */
+    fun markAdvance(script: String, gsub: OpenTypeGsub): OpenTypePositioning.MarkAdvance = when {
+        script == "hang" || IndicShaper.handles(script, gsub) || KhmerShaper.handles(script) -> OpenTypePositioning.MarkAdvance.KEPT
+        MyanmarShaper.handles(script, gsub) || UseShaper.handles(script, gsub) -> OpenTypePositioning.MarkAdvance.ZERO_BEFORE
+        else -> OpenTypePositioning.MarkAdvance.ZERO_AFTER
+    }
 
     /** Marks a glyph that draws nothing and takes no advance, as a hidden default ignorable. */
     const val INVISIBLE: Int = 1 shl 30

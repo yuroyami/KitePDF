@@ -1008,13 +1008,37 @@ public final class io/github/yuroyami/kitepdf/core/font/OpenTypePositioning {
 	public static final field Companion Lio/github/yuroyami/kitepdf/core/font/OpenTypePositioning$Companion;
 	public final fun moves (Lio/github/yuroyami/kitepdf/core/font/OpenTypePositioning$Plan;)Z
 	public final fun plan (Ljava/lang/String;Ljava/lang/String;)Lio/github/yuroyami/kitepdf/core/font/OpenTypePositioning$Plan;
+	public final fun plan (Ljava/lang/String;Ljava/lang/String;Z)Lio/github/yuroyami/kitepdf/core/font/OpenTypePositioning$Plan;
+	public final fun position (Ljava/util/List;ZLio/github/yuroyami/kitepdf/core/font/OpenTypePositioning$Plan;Lio/github/yuroyami/kitepdf/core/font/OpenTypePositioning$MarkAdvance;)Lio/github/yuroyami/kitepdf/core/font/OpenTypePositioning$Placement;
 	public final fun position ([I[IZLio/github/yuroyami/kitepdf/core/font/OpenTypePositioning$Plan;)Lio/github/yuroyami/kitepdf/core/font/OpenTypePositioning$Placement;
 	public static synthetic fun position$default (Lio/github/yuroyami/kitepdf/core/font/OpenTypePositioning;[I[IZLio/github/yuroyami/kitepdf/core/font/OpenTypePositioning$Plan;ILjava/lang/Object;)Lio/github/yuroyami/kitepdf/core/font/OpenTypePositioning$Placement;
 }
 
 public final class io/github/yuroyami/kitepdf/core/font/OpenTypePositioning$Companion {
 	public final fun from ([B[B)Lio/github/yuroyami/kitepdf/core/font/OpenTypePositioning;
+	public final fun from ([B[B[B)Lio/github/yuroyami/kitepdf/core/font/OpenTypePositioning;
 	public static synthetic fun from$default (Lio/github/yuroyami/kitepdf/core/font/OpenTypePositioning$Companion;[B[BILjava/lang/Object;)Lio/github/yuroyami/kitepdf/core/font/OpenTypePositioning;
+	public final fun getNONE ()Lio/github/yuroyami/kitepdf/core/font/OpenTypePositioning;
+}
+
+public final class io/github/yuroyami/kitepdf/core/font/OpenTypePositioning$Glyph {
+	public fun <init> (IIZIIZ)V
+	public synthetic fun <init> (IIZIIZILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getAdvance ()I
+	public final fun getComponent ()I
+	public final fun getComponents ()I
+	public final fun getGid ()I
+	public final fun getIgnorable ()Z
+	public final fun isMark ()Z
+}
+
+public final class io/github/yuroyami/kitepdf/core/font/OpenTypePositioning$MarkAdvance : java/lang/Enum {
+	public static final field KEPT Lio/github/yuroyami/kitepdf/core/font/OpenTypePositioning$MarkAdvance;
+	public static final field ZERO_AFTER Lio/github/yuroyami/kitepdf/core/font/OpenTypePositioning$MarkAdvance;
+	public static final field ZERO_BEFORE Lio/github/yuroyami/kitepdf/core/font/OpenTypePositioning$MarkAdvance;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lio/github/yuroyami/kitepdf/core/font/OpenTypePositioning$MarkAdvance;
+	public static fun values ()[Lio/github/yuroyami/kitepdf/core/font/OpenTypePositioning$MarkAdvance;
 }
 
 public final class io/github/yuroyami/kitepdf/core/font/OpenTypePositioning$Placement {

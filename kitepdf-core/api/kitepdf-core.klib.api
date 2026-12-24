@@ -718,7 +718,38 @@ final class io.github.yuroyami.kitepdf.core.font/OpenTypeMarks { // io.github.yu
 final class io.github.yuroyami.kitepdf.core.font/OpenTypePositioning { // io.github.yuroyami.kitepdf.core.font/OpenTypePositioning|null[0]
     final fun moves(io.github.yuroyami.kitepdf.core.font/OpenTypePositioning.Plan?): kotlin/Boolean // io.github.yuroyami.kitepdf.core.font/OpenTypePositioning.moves|moves(io.github.yuroyami.kitepdf.core.font.OpenTypePositioning.Plan?){}[0]
     final fun plan(kotlin/String?, kotlin/String?): io.github.yuroyami.kitepdf.core.font/OpenTypePositioning.Plan // io.github.yuroyami.kitepdf.core.font/OpenTypePositioning.plan|plan(kotlin.String?;kotlin.String?){}[0]
+    final fun plan(kotlin/String?, kotlin/String?, kotlin/Boolean): io.github.yuroyami.kitepdf.core.font/OpenTypePositioning.Plan // io.github.yuroyami.kitepdf.core.font/OpenTypePositioning.plan|plan(kotlin.String?;kotlin.String?;kotlin.Boolean){}[0]
+    final fun position(kotlin.collections/List<io.github.yuroyami.kitepdf.core.font/OpenTypePositioning.Glyph>, kotlin/Boolean, io.github.yuroyami.kitepdf.core.font/OpenTypePositioning.Plan?, io.github.yuroyami.kitepdf.core.font/OpenTypePositioning.MarkAdvance): io.github.yuroyami.kitepdf.core.font/OpenTypePositioning.Placement // io.github.yuroyami.kitepdf.core.font/OpenTypePositioning.position|position(kotlin.collections.List<io.github.yuroyami.kitepdf.core.font.OpenTypePositioning.Glyph>;kotlin.Boolean;io.github.yuroyami.kitepdf.core.font.OpenTypePositioning.Plan?;io.github.yuroyami.kitepdf.core.font.OpenTypePositioning.MarkAdvance){}[0]
     final fun position(kotlin/IntArray, kotlin/IntArray, kotlin/Boolean, io.github.yuroyami.kitepdf.core.font/OpenTypePositioning.Plan? = ...): io.github.yuroyami.kitepdf.core.font/OpenTypePositioning.Placement // io.github.yuroyami.kitepdf.core.font/OpenTypePositioning.position|position(kotlin.IntArray;kotlin.IntArray;kotlin.Boolean;io.github.yuroyami.kitepdf.core.font.OpenTypePositioning.Plan?){}[0]
+
+    final enum class MarkAdvance : kotlin/Enum<io.github.yuroyami.kitepdf.core.font/OpenTypePositioning.MarkAdvance> { // io.github.yuroyami.kitepdf.core.font/OpenTypePositioning.MarkAdvance|null[0]
+        enum entry KEPT // io.github.yuroyami.kitepdf.core.font/OpenTypePositioning.MarkAdvance.KEPT|null[0]
+        enum entry ZERO_AFTER // io.github.yuroyami.kitepdf.core.font/OpenTypePositioning.MarkAdvance.ZERO_AFTER|null[0]
+        enum entry ZERO_BEFORE // io.github.yuroyami.kitepdf.core.font/OpenTypePositioning.MarkAdvance.ZERO_BEFORE|null[0]
+
+        final val entries // io.github.yuroyami.kitepdf.core.font/OpenTypePositioning.MarkAdvance.entries|#static{}entries[0]
+            final fun <get-entries>(): kotlin.enums/EnumEntries<io.github.yuroyami.kitepdf.core.font/OpenTypePositioning.MarkAdvance> // io.github.yuroyami.kitepdf.core.font/OpenTypePositioning.MarkAdvance.entries.<get-entries>|<get-entries>#static(){}[0]
+
+        final fun valueOf(kotlin/String): io.github.yuroyami.kitepdf.core.font/OpenTypePositioning.MarkAdvance // io.github.yuroyami.kitepdf.core.font/OpenTypePositioning.MarkAdvance.valueOf|valueOf#static(kotlin.String){}[0]
+        final fun values(): kotlin/Array<io.github.yuroyami.kitepdf.core.font/OpenTypePositioning.MarkAdvance> // io.github.yuroyami.kitepdf.core.font/OpenTypePositioning.MarkAdvance.values|values#static(){}[0]
+    }
+
+    final class Glyph { // io.github.yuroyami.kitepdf.core.font/OpenTypePositioning.Glyph|null[0]
+        constructor <init>(kotlin/Int, kotlin/Int, kotlin/Boolean = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Boolean = ...) // io.github.yuroyami.kitepdf.core.font/OpenTypePositioning.Glyph.<init>|<init>(kotlin.Int;kotlin.Int;kotlin.Boolean;kotlin.Int;kotlin.Int;kotlin.Boolean){}[0]
+
+        final val advance // io.github.yuroyami.kitepdf.core.font/OpenTypePositioning.Glyph.advance|{}advance[0]
+            final fun <get-advance>(): kotlin/Int // io.github.yuroyami.kitepdf.core.font/OpenTypePositioning.Glyph.advance.<get-advance>|<get-advance>(){}[0]
+        final val component // io.github.yuroyami.kitepdf.core.font/OpenTypePositioning.Glyph.component|{}component[0]
+            final fun <get-component>(): kotlin/Int // io.github.yuroyami.kitepdf.core.font/OpenTypePositioning.Glyph.component.<get-component>|<get-component>(){}[0]
+        final val components // io.github.yuroyami.kitepdf.core.font/OpenTypePositioning.Glyph.components|{}components[0]
+            final fun <get-components>(): kotlin/Int // io.github.yuroyami.kitepdf.core.font/OpenTypePositioning.Glyph.components.<get-components>|<get-components>(){}[0]
+        final val gid // io.github.yuroyami.kitepdf.core.font/OpenTypePositioning.Glyph.gid|{}gid[0]
+            final fun <get-gid>(): kotlin/Int // io.github.yuroyami.kitepdf.core.font/OpenTypePositioning.Glyph.gid.<get-gid>|<get-gid>(){}[0]
+        final val ignorable // io.github.yuroyami.kitepdf.core.font/OpenTypePositioning.Glyph.ignorable|{}ignorable[0]
+            final fun <get-ignorable>(): kotlin/Boolean // io.github.yuroyami.kitepdf.core.font/OpenTypePositioning.Glyph.ignorable.<get-ignorable>|<get-ignorable>(){}[0]
+        final val isMark // io.github.yuroyami.kitepdf.core.font/OpenTypePositioning.Glyph.isMark|{}isMark[0]
+            final fun <get-isMark>(): kotlin/Boolean // io.github.yuroyami.kitepdf.core.font/OpenTypePositioning.Glyph.isMark.<get-isMark>|<get-isMark>(){}[0]
+    }
 
     final class Placement { // io.github.yuroyami.kitepdf.core.font/OpenTypePositioning.Placement|null[0]
         constructor <init>(kotlin/IntArray, kotlin/IntArray, kotlin/IntArray) // io.github.yuroyami.kitepdf.core.font/OpenTypePositioning.Placement.<init>|<init>(kotlin.IntArray;kotlin.IntArray;kotlin.IntArray){}[0]
@@ -734,7 +765,11 @@ final class io.github.yuroyami.kitepdf.core.font/OpenTypePositioning { // io.git
     final class Plan // io.github.yuroyami.kitepdf.core.font/OpenTypePositioning.Plan|null[0]
 
     final object Companion { // io.github.yuroyami.kitepdf.core.font/OpenTypePositioning.Companion|null[0]
+        final val NONE // io.github.yuroyami.kitepdf.core.font/OpenTypePositioning.Companion.NONE|{}NONE[0]
+            final fun <get-NONE>(): io.github.yuroyami.kitepdf.core.font/OpenTypePositioning // io.github.yuroyami.kitepdf.core.font/OpenTypePositioning.Companion.NONE.<get-NONE>|<get-NONE>(){}[0]
+
         final fun from(kotlin/ByteArray?, kotlin/ByteArray? = ...): io.github.yuroyami.kitepdf.core.font/OpenTypePositioning? // io.github.yuroyami.kitepdf.core.font/OpenTypePositioning.Companion.from|from(kotlin.ByteArray?;kotlin.ByteArray?){}[0]
+        final fun from(kotlin/ByteArray?, kotlin/ByteArray?, kotlin/ByteArray?): io.github.yuroyami.kitepdf.core.font/OpenTypePositioning // io.github.yuroyami.kitepdf.core.font/OpenTypePositioning.Companion.from|from(kotlin.ByteArray?;kotlin.ByteArray?;kotlin.ByteArray?){}[0]
     }
 }
 

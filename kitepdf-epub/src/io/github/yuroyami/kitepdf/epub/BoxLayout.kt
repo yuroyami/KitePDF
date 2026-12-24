@@ -4,6 +4,7 @@ import io.github.yuroyami.kitepdf.core.xml.KiteXmlNode
 
 import io.github.yuroyami.kitepdf.core.font.GsubGlyph
 import io.github.yuroyami.kitepdf.core.font.OpenTypeGsub
+import io.github.yuroyami.kitepdf.core.font.OpenTypePositioning
 import io.github.yuroyami.kitepdf.svg.SvgImage
 
 import io.github.yuroyami.kitepdf.epub.css.ComputedStyle
@@ -3209,9 +3210,7 @@ internal class BoxLayout(
                 // Letters stood upright one per em neither join nor kern (#508).
                 val stacked = word.any { uprightOnlyByStyle(it.cp, it.orientation) }
                 val ligated = !stacked && shapeWord(word) // GSUB: joining forms, ligatures, contextual substitutions
-                val attachments = positionMarks(word, wordLang)   // GPOS mark-to-base attachment
-                if (!stacked) kernWord(word)
-                if (!stacked) placeWord(word, wordLang, attachments) // GPOS single, cursive and contextual positioning (#877)
+                positionWord(word, wordLang) // GPOS or kern: pairs, marks, single, cursive and contextual positioning
                 // Skip hyphenation when a ligature collapsed cells (soft-hyphen indices
                 // + the reconstructed word text would no longer line up), and for ruby
                 // bases (a hyphen inside a ruby-annotated base is never wanted).
@@ -3674,140 +3673,49 @@ internal class BoxLayout(
         return true
     }
 
-    /**
-     * GPOS mark positioning: attach each combining mark by its anchor offset
-     * (font units), correcting for how far the pen has advanced since the base.
-     * Marks are zero-advance, so several land on one base.
-     *
-     * Three attachments, tried in the order a shaper would: onto the mark
-     * already sitting there (type 6, which is what stacks two diacritics rather
-     * than overprinting them), onto a ligature component (type 5), then onto
-     * the base letter (type 4).
-     *
-     * A ligature's marks all attach to its LAST component. The ligature matcher
-     * needs its components adjacent, so any mark it kept was written after the
-     * whole ligature, and that is where a reader expects it.
-     *
-     * A right-to-left line draws its cells in reverse, so a mark comes before its
-     * base and the pen there has not passed the base. Its offset then counts back
-     * from the base origin over the marks between them, not over the base (#622).
-     */
-    private fun positionMarks(cells: List<Cell>, language: String? = null): List<Pair<Cell, Cell>> {
-        // Each mark placed, with the base it went on.
-        val out = ArrayList<Pair<Cell, Cell>>()
-        var base: Cell? = null
-        var baseAdvance = 0.0 // font units of the base's own advance
-        var advSinceBase = 0.0 // font units from the base origin to the current pen
-        // The marks attached since the base, the nearest last, each with its drawn origin relative to the base.
-        val attached = ArrayList<Triple<Cell, Double, Double>>()
-        // The mark lookups of the word's script and language (#915), one plan for each face.
-        val plans = HashMap<EmbeddedFace, io.github.yuroyami.kitepdf.core.font.OpenTypeMarks.Plan?>()
-        fun planOf(face: EmbeddedFace) = plans.getOrPut(face) {
-            val script = TextShaper.script(IntArray(cells.size) { cells[it].cp }, face.gsub ?: io.github.yuroyami.kitepdf.core.font.OpenTypeGsub.EMPTY)
-            face.marksPlan(script, language)
-        }
-        for (c in cells) {
-            val face = c.face
-            val b = base
-            if (face != null && b != null && b.face === face && c.gid >= 0) {
-                val plan = planOf(face)
-                val stack = if (attached.isEmpty()) null else
-                    face.markStack(IntArray(attached.size) { attached[attached.size - 1 - it].first.gid }, c.gid, plan)
-                val off = stack?.let { (o, at) -> attached[attached.size - 1 - at].let { (it.second + o.first) to (it.third + o.second) } }
-                    // The component the mark was typed after, or else the last, as HarfBuzz's MarkLigPos picks it (#877).
-                    ?: (if (b.ligComponents > 1) {
-                        val component = if (c.ligComponent > 0) minOf(c.ligComponent, b.ligComponents) - 1 else b.ligComponents - 1
-                        face.markLigatureOffset(b.gid, c.gid, component, plan)
-                    } else null)
-                    ?: face.markOffset(b.gid, c.gid, plan)
-                if (off != null) {
-                    val advance = face.advanceRaw(c.gid) // usually 0 for a mark
-                    // Right to left, the marks from the base up to this one lie between it and the base.
-                    c.glyphXOffset = if (c.level % 2 == 1) off.first + (advSinceBase - baseAdvance + advance) else off.first - advSinceBase
-                    c.glyphYOffset = off.second
-                    advSinceBase += advance
-                    attached += Triple(c, off.first, off.second)
-                    out += c to b
-                    continue // still attached to the same base
-                }
-                // A mark that nothing attaches stays between the base and the marks after it,
-                // which look back past it to the base, as HarfBuzz's mark-to-base lookup does (#877).
-                if (face.isMark(c.gid)) {
-                    advSinceBase += face.advanceRaw(c.gid)
-                    continue
-                }
-            }
-            base = c
-            attached.clear()
-            advSinceBase = if (face != null && c.gid >= 0) face.advanceRaw(c.gid).toDouble() else 0.0
-            baseAdvance = advSinceBase
-        }
-        return out
-    }
+    private data class PlanKey(val face: EmbeddedFace, val script: String, val language: String?, val vertical: Boolean)
+    private val positioningPlans = HashMap<PlanKey, OpenTypePositioning.Plan>()
 
     /**
-     * Applies the GPOS single, cursive and contextual positioning of each run of one face in a word
-     * (#877), as [io.github.yuroyami.kitepdf.core.font.OpenTypePositioning] computes it: offsets go
-     * into the glyph offsets and advance changes into the drawn and the wrap width, as a kerning
-     * pair's do. A mark that [positionMarks] placed moves with its base, as HarfBuzz adds a base's
-     * offset to the marks on it; left to right, it also moves back by what the base and the glyphs
-     * between them gained in advance, since its offset counts back over them.
+     * Places the glyphs of a word by the GPOS or `kern` table of their faces, as
+     * [OpenTypePositioning] computes it for each run of one face and direction: pair kerning, marks
+     * on their letters, and single, cursive and contextual positioning (#877). The offsets of a
+     * glyph count from the pen, and what its advance gains or loses goes into its drawn and its
+     * wrap width alike. Letters that stand upright in a column keep an em each, so only their marks move.
      */
-    private fun placeWord(cells: List<Cell>, language: String?, attachments: List<Pair<Cell, Cell>>) {
-        val moved = HashMap<Cell, IntArray>() // dx, dy, advance change, in font units
+    private fun positionWord(cells: List<Cell>, language: String?) {
         var start = 0
         while (start < cells.size) {
-            val face = cells[start].face
+            val first = cells[start]
+            val face = first.face
+            val rtl = first.level % 2 == 1
             var end = start + 1
-            while (end < cells.size && cells[end].face === face && cells[end].gid >= 0) end++
-            if (face == null || cells[start].gid < 0) { start = end; continue }
+            while (end < cells.size && cells[end].face === face && cells[end].gid >= 0 && (cells[end].level % 2 == 1) == rtl) end++
             val run = cells.subList(start, end)
             start = end
-            val script = TextShaper.script(IntArray(run.size) { run[it].cp }, face.gsub ?: io.github.yuroyami.kitepdf.core.font.OpenTypeGsub.EMPTY)
-            val plan = face.positioningPlan(script, language) ?: continue
-            val gids = IntArray(run.size) { run[it].gid }
-            val placement = face.place(gids, run.first().level % 2 == 1, plan) ?: continue
-            val upem = face.unitsPerEm.takeIf { it > 0 } ?: continue
+            if (face == null || first.gid < 0) continue
+            val gsub = face.gsub ?: OpenTypeGsub.EMPTY
+            val script = TextShaper.script(IntArray(run.size) { run[it].cp }, gsub)
+                .takeIf { it != "DFLT" || run.size == cells.size } ?: TextShaper.script(IntArray(cells.size) { cells[it].cp }, gsub)
+            val vertical = run.any { upright(it.cp, it.orientation) }
+            val plan = positioningPlans.getOrPut(PlanKey(face, script, language, vertical)) { face.positioning.plan(script, language, vertical) }
+            val glyphs = run.map { c ->
+                OpenTypePositioning.Glyph(
+                    c.gid, if (c.invisible) 0 else face.advanceRaw(c.gid), isMark = c.ligComponents == 1 && TextShaper.isMark(c.cp),
+                    components = c.ligComponents, component = c.ligComponent, ignorable = c.invisible,
+                )
+            }
+            val marks = if (vertical) OpenTypePositioning.MarkAdvance.KEPT else TextShaper.markAdvance(script, gsub)
+            val placement = face.positioning.position(glyphs, rtl, plan, marks)
             for ((k, c) in run.withIndex()) {
-                val dx = placement.xOffset[k]
-                val dy = placement.yOffset[k]
-                val dAdvance = placement.xAdvance[k] - face.advanceRaw(gids[k])
-                if (dx == 0 && dy == 0 && dAdvance == 0) continue
-                moved[c] = intArrayOf(dx, dy, dAdvance)
-                c.glyphXOffset += dx
-                c.glyphYOffset += dy
-                if (dAdvance != 0) {
-                    c.kernAfter1000 += kotlin.math.round(dAdvance * 1000.0 / upem).toInt()
-                    c.width += dAdvance * c.fontSize / upem
-                }
+                c.glyphXOffset = placement.xOffset[k].toDouble()
+                c.glyphYOffset = placement.yOffset[k].toDouble()
+                if (c.invisible || placement.xAdvance[k] == glyphs[k].advance) continue
+                val gained = face.to1000(placement.xAdvance[k]) - face.advance1000(c.gid)
+                // Accumulate: the cell may already carry letter-spacing.
+                c.kernAfter1000 += gained
+                c.width += gained * c.fontSize / 1000.0
             }
-        }
-        if (moved.isEmpty()) return
-        val index = HashMap<Cell, Int>().also { m -> cells.forEachIndexed { i, c -> m[c] = i } }
-        for ((mark, base) in attachments) {
-            val b = moved[base]
-            if (b != null) { mark.glyphXOffset += b[0]; mark.glyphYOffset += b[1] }
-            if (mark.level % 2 == 0) {
-                val from = index[base] ?: continue
-                val to = index[mark] ?: continue
-                for (k in from until to) moved[cells[k]]?.let { mark.glyphXOffset -= it[2] }
-            }
-        }
-    }
-
-    /**
-     * Apply horizontal kerning between adjacent same-face glyphs in a word: fold
-     * the pair adjustment into the left glyph's advance (both its wrap [Cell.width]
-     * and its drawn [Cell.kernAfter1000], kept in sync).
-     */
-    private fun kernWord(cells: List<Cell>) {
-        for (i in 0 until cells.size - 1) {
-            val a = cells[i]; val b = cells[i + 1]
-            val face = a.face ?: continue
-            if (face !== b.face || a.gid < 0 || b.gid < 0) continue
-            val k = face.kern1000(a.gid, b.gid)
-            // Accumulate: the cell may already carry letter-spacing.
-            if (k != 0) { a.kernAfter1000 += k; a.width += k * a.fontSize / 1000.0 }
         }
     }
 
