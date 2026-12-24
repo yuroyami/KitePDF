@@ -78,6 +78,7 @@ public final class io/github/yuroyami/kitepdf/epub/EpubDocument : io/github/yuro
 	public static synthetic fun search$default (Lio/github/yuroyami/kitepdf/epub/EpubDocument;Ljava/lang/String;ZILjava/lang/Object;)Lkotlin/sequences/Sequence;
 	public fun setFragment (ILjava/lang/String;)V
 	public final fun setWarnings (Lio/github/yuroyami/kitepdf/core/KiteWarningListener;)V
+	public final fun sharesBookWith (Lio/github/yuroyami/kitepdf/epub/EpubDocument;)Z
 	public fun spreadSideOf (Lio/github/yuroyami/kitepdf/core/KiteLocation;Z)Lio/github/yuroyami/kitepdf/core/KitePageSide;
 	public fun textRangeOf (Lio/github/yuroyami/kitepdf/core/KiteBookmark$Flow;Lio/github/yuroyami/kitepdf/core/KiteBookmark$Flow;)Lio/github/yuroyami/kitepdf/core/KiteTextRange;
 	public fun textRangeOf (Lio/github/yuroyami/kitepdf/core/KiteLocation;II)Lio/github/yuroyami/kitepdf/core/KiteTextRange;

@@ -358,8 +358,12 @@ public class EpubDocument internal constructor(
     /** The text of [chapter]'s document, which its scripts' DOM reads for what [sourceChapterTree] drops (#544, #546). */
     internal fun chapterText(chapter: Int): String = parsed.chapterText(chapter)
 
-    /** Whether [other] is a document over the same book, whose scripts' changes it shares (#41). */
-    internal fun sharesBookWith(other: EpubDocument): Boolean = other.parsed === parsed
+    /**
+     * Whether [other] shows the same book as this document, as one of [withSettings] does: the two
+     * share the book's files and what its scripts change (#41). Two documents opened from the same
+     * bytes do not.
+     */
+    public fun sharesBookWith(other: EpubDocument): Boolean = other.parsed === parsed
 
     /** The book's blob URL store, which every document over it shares (#533). */
     internal val blobUrls: BlobUrlStore get() = parsed.blobs
