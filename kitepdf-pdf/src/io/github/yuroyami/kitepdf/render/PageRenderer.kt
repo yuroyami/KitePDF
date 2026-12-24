@@ -350,6 +350,7 @@ public class PageRenderer(
         if (pageResources !== page.resources) {
             pageResources = page.resources
             pageStreamResources = StreamResources(page.resources)
+            blendingForms.clear()
         }
         optionalContent = if (forPrint) page.internalDocument.printLayers else page.internalDocument.layers
         activeClipCount = 0
@@ -400,6 +401,7 @@ public class PageRenderer(
         if (pageResources !== page.resources) {
             pageResources = page.resources
             pageStreamResources = StreamResources(page.resources)
+            blendingForms.clear()
         }
         val resources = pageStreamResources
         val state = GraphicsStack(GraphicsState(ctm = deviceCtm))
@@ -1173,7 +1175,7 @@ public class PageRenderer(
         // Isolation only shows when a paint inside blends in a mode other than Normal (#125).
         // Without such a paint, a group that needs a layer anyway takes the cheaper transparent
         // one, and a group at full alpha in Normal paints straight onto the page.
-        val blends = isTransparencyGroup && formBlends(formStream.dict)
+        val blends = isTransparencyGroup && formBlends(formStream.dict, objectNumber)
         val declaredIsolated = (groupDict?.get("I") as? io.github.yuroyami.kitepdf.core.parser.PdfBoolean)?.value ?: false
         return FormContent(
             bbox = bbox, resources = res, isGroup = isTransparencyGroup,
@@ -2328,24 +2330,48 @@ public class PageRenderer(
     }
 
     /**
-     * True when a paint inside a form can blend in a mode other than Normal, so the isolation
+     * True when a paint inside [form] can blend in a mode other than Normal, so the isolation
      * of its group shows (ISO 32000-1, 11.4.5). With Normal paints alone, an isolated group
-     * looks the same painted straight onto the page. Looks into nested forms, four deep.
+     * looks the same painted straight onto the page. The mode can come from any stream that the
+     * form reaches: a nested form, a tiling cell or a Type 3 glyph, with its own resources or those
+     * of the page, and from the graphics state of a shading pattern (#1079).
      */
-    private fun formBlends(form: PdfDictionary): Boolean = formDictBlends(form, depth = 0)
+    private fun formBlends(form: PdfDictionary, objectNumber: Long?): Boolean {
+        fun scan(): Boolean = resourcesBlend(missingAsNull { form.getDict("Resources", resolver) } ?: pageResources, HashSet())
+        return if (objectNumber == null) scan() else blendingForms.getOrPut(objectNumber, ::scan)
+    }
 
-    /** [formBlends] from the raw dictionary of a nested form, so nothing is loaded for it. */
-    private fun formDictBlends(dict: PdfDictionary, depth: Int): Boolean {
-        if (depth > 4 || dict.getName("Subtype") != "Form") return false
-        val resources = missingAsNull { dict.getDict("Resources", resolver) } ?: return false
-        val states = missingAsNull { resources.getDict("ExtGState", resolver) }
-        if (states != null && states.map.values.any { v -> (missingAsNull { v.resolve(resolver) } as? PdfDictionary)?.let(::blendsOtherThanNormal) == true }) {
-            return true
-        }
-        val forms = missingAsNull { resources.getDict("XObject", resolver) } ?: return false
-        return forms.map.values.any { v ->
-            (missingAsNull { v.resolve(resolver) } as? io.github.yuroyami.kitepdf.core.parser.PdfStream)?.let { formDictBlends(it.dict, depth + 1) } == true
-        }
+    /** What [formBlends] found for each form of the page being drawn, by object number. */
+    private var blendingForms = HashMap<Long, Boolean>()
+
+    /**
+     * [formBlends] for the entries of [resources]. [seen] holds the objects looked into, by number, so a
+     * ring ends. Past [MAX_BLEND_SCAN] objects the answer is yes, which is always drawn right and only slower.
+     */
+    private fun resourcesBlend(resources: PdfDictionary?, seen: HashSet<Long>): Boolean {
+        if (resources == null) return false
+        fun any(category: String, test: (PdfObject) -> Boolean): Boolean =
+            missingAsNull { resources.getDict(category, resolver) }?.map?.values?.any { entry ->
+                if (entry is PdfReference && !seen.add(entry.objectNumber)) return@any false
+                if (seen.size > MAX_BLEND_SCAN) return@any true
+                missingAsNull { entry.resolve(resolver) }?.let(test) == true
+            } == true
+        // The resources of the page count once: a second stream that borrows them adds nothing.
+        fun inside(dict: PdfDictionary): Boolean =
+            when (val own = missingAsNull { dict.getDict("Resources", resolver) }) {
+                null -> resources !== pageResources && seen.add(PAGE_RESOURCES) && resourcesBlend(pageResources, seen)
+                else -> resourcesBlend(own, seen)
+            }
+        return any("ExtGState") { it is PdfDictionary && blendsOtherThanNormal(it) } ||
+            any("Pattern") {
+                when (it) {
+                    is PdfStream -> inside(it.dict)
+                    is PdfDictionary -> missingAsNull { it.getDict("ExtGState", resolver) }?.let(::blendsOtherThanNormal) == true
+                    else -> false
+                }
+            } ||
+            any("Font") { it is PdfDictionary && it.getName("Subtype") == "Type3" && inside(it) } ||
+            any("XObject") { it is PdfStream && it.dict.getName("Subtype") == "Form" && inside(it.dict) }
     }
 
     /** True when the /BM of [gs], a name or an array of names, names a mode other than Normal. */
@@ -2461,6 +2487,7 @@ public class PageRenderer(
         sub.pageDeviceBounds = pageDeviceBounds
         // What this renderer has read, it need not read again for each paint under the mask.
         sub.formResourceCache = formResourceCache
+        sub.blendingForms = blendingForms
         sub.type3Data = type3Data
         sub.type3Resources = type3Resources
         sub.maskTransfers = maskTransfers
@@ -3206,6 +3233,12 @@ public class PageRenderer(
 
         /** How many exactly composited groups may paint inside each other: 16 or more renders of the innermost. Past it a group paints as a layer. */
         const val MAX_EXACT_GROUPS = 4
+
+        /** The most objects that [resourcesBlend] looks into for one form. */
+        const val MAX_BLEND_SCAN = 5000
+
+        /** Stands for the resources of the page among object numbers. */
+        const val PAGE_RESOURCES = -1L
 
         /**
          * The pixels a knockout group composited from rasters may render, three renders of its
