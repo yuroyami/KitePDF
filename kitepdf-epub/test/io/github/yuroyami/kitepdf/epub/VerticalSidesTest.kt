@@ -2,6 +2,7 @@ package io.github.yuroyami.kitepdf.epub
 
 import io.github.yuroyami.kitepdf.epub.css.CssParser
 import io.github.yuroyami.kitepdf.epub.css.Origin
+import io.github.yuroyami.kitepdf.epub.css.StyleFixtures
 import io.github.yuroyami.kitepdf.epub.css.StyleResolver
 import io.github.yuroyami.kitepdf.epub.css.WritingMode
 import kotlin.test.Test
@@ -163,5 +164,17 @@ class VerticalSidesTest {
         val l = layout("vertical-rl", "<div style='padding-top:9pt'><div style='padding-top:inherit'>縦</div></div>")
         val inner = (l.child(0) as BlockBox).children[0] as BlockBox
         close(9.0, l.rect(inner.children[0]).top - l.rect(inner).top, "padding-top")
+    }
+
+    @Test
+    fun an_auto_margin_before_and_after_is_0() {
+        for (mode in modes) {
+            val l = layout(mode, "<p>縦</p><p>書</p>", "p{margin:0 auto}")
+            val (a, b) = (0..1).map { l.rect(l.child(it)) }
+            close(0.0, if (mode == "vertical-rl") a.left - b.right else b.left - a.right, mode)
+        }
+        val p = StyleFixtures.ofP("margin:auto")
+        close(0.0, p.marginTopPt, "horizontal margin-top")
+        close(0.0, p.marginBottomPt, "horizontal margin-bottom")
     }
 }

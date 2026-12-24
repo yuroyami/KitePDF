@@ -990,8 +990,9 @@ internal class StyleResolver(
             }
             "text-indent" -> len(refInlinePt)?.let { b.textIndentPt = it }
             "line-height" -> resolveLineHeight(b, v)
-            "margin-top" -> len(refInlinePt)?.let { b.marginTop = it }
-            "margin-bottom" -> len(refInlinePt)?.let { b.marginBottom = it }
+            // An auto margin of a block is 0 before and after it (CSS 2.1, 10.6.3).
+            "margin-top" -> if (v.trim().equals("auto", ignoreCase = true)) b.marginTop = 0.0 else len(refInlinePt)?.let { b.marginTop = it }
+            "margin-bottom" -> if (v.trim().equals("auto", ignoreCase = true)) b.marginBottom = 0.0 else len(refInlinePt)?.let { b.marginBottom = it }
             "margin-left" -> if (v.trim().lowercase() == "auto") { b.marginLeftAuto = true; b.marginLeft = 0.0 } else len(refInlinePt)?.let { b.marginLeft = it; b.marginLeftAuto = false }
             "margin-right" -> if (v.trim().lowercase() == "auto") { b.marginRightAuto = true; b.marginRight = 0.0 } else len(refInlinePt)?.let { b.marginRight = it; b.marginRightAuto = false }
             "padding-top" -> len(refInlinePt)?.let { b.paddingTop = it }
