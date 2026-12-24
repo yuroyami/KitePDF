@@ -1,6 +1,7 @@
 package io.github.yuroyami.kitepdf.epub
 
 import io.github.yuroyami.kitecanvas.vector.KiteMatrix
+import io.github.yuroyami.kitepdf.core.KiteLineEnd
 import io.github.yuroyami.kitepdf.core.KiteTextLine
 import io.github.yuroyami.kitepdf.core.font.TextGlyph
 import io.github.yuroyami.kitepdf.core.registerBundledHyphenation
@@ -44,6 +45,41 @@ class WordShapingTest {
         }
         val left = runs(doc).minOf { it.textToDevice.e }
         return out.map { (gid, x) -> gid to kotlin.math.round((x - left) * 100.0).toInt() }
+    }
+
+    // ---- Break points in a word with a ligature (CSS Text 3, 5.4; #1113) ----
+
+    @Test
+    fun a_word_breaks_where_it_would_without_its_ligature() {
+        val words = listOf(
+            "scientific significantly officially classification differentiation beneficiary insufficiently confidential unaffiliated magnificently",
+            "scien&#173;tif&#173;i&#173;cally of&#173;ficial off&#173;icial offi&#173;cial con&#173;flict conf&#173;lict sufficient",
+        )
+        var hyphens = 0
+        for (text in words) for (width in 20..120 step 5) {
+            val css = "p{hyphens:auto}"
+            val joined = open("<p>$text</p>", ShapingFonts.ligatures, width.toDouble(), css, "en-US")
+            val apart = open("<p>$text</p>", ShapingFonts.plain, width.toDouble(), css, "en-US")
+            assertEquals(texts(apart), texts(joined), "$width")
+            assertEquals(lines(apart).map { it.end }, lines(joined).map { it.end }, "$width")
+            assertEquals(text.replace("&#173;", ""), copied(joined), "$width")
+            hyphens += lines(joined).count { it.end == KiteLineEnd.HYPHEN }
+        }
+        assertTrue(hyphens > 50, "the words do break: $hyphens")
+    }
+
+    @Test
+    fun a_break_inside_a_ligature_shapes_its_two_parts() {
+        val font = ShapingFonts.ligatures
+        // of-ficial at 6.5 letters of room for "official": f, then the ligature fi.
+        val doc = open("<p>of&#173;ficial</p>", font, 25.0)
+        assertEquals("of-", texts(doc).first())
+        val whole = glyphs(open("<p>official</p>", font))
+        assertEquals(6, whole.size, "o ffi c i a l")
+        val broken = glyphs(doc)
+        assertEquals(listOf("o", "f", "-", "fi", "c", "i", "a", "l"), broken.map { it.text })
+        assertEquals(glyphs(open("<p>fi</p>", font)).single().gid, broken[3].gid)
+        assertEquals("official", copied(doc))
     }
 
     // ---- Decomposed Korean and Japanese (UAX #29, GB6 to GB9; #1118) ----

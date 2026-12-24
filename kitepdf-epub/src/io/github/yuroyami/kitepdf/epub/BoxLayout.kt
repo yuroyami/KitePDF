@@ -2467,15 +2467,9 @@ internal class BoxLayout(
                 is Token.Word -> {
                     add(tok.width)
                     // A line may break after a soft hyphen, and with break-all after any letter.
-                    val cuts = if (tok.breakAll) (1 until tok.cells.size).toList() else tok.hyphenPoints
-                    var from = 0
-                    for (cut in cuts + tok.cells.size) {
-                        if (cut <= from || cut > tok.cells.size) continue
-                        val hyphen = if (tok.breakAll || cut == tok.cells.size) 0.0 else hyphenWidth(tok.cells[cut - 1])
-                        maxWord = maxOf(maxWord, tok.cells.subList(from, cut).sumOf { it.width + it.padBefore + it.padAfter } + hyphen + lead)
-                        lead = 0.0
-                        from = cut
-                    }
+                    if (tok.breakAll) tok.cells.forEach { maxWord = maxOf(maxWord, it.width + it.padBefore + it.padAfter + lead); lead = 0.0 }
+                    else maxWord = maxOf(maxWord, longestPart(tok, lead))
+                    lead = 0.0
                 }
             }
             text.clear()
@@ -3078,6 +3072,8 @@ internal class BoxLayout(
         var ligComponent: Int = 0,
         // The text of a cell that stands for several characters, such as a ligature; null means [cp].
         var text: String? = null,
+        // The cells of the characters that a ligature joined, which a line break inside it shapes again (#1113).
+        var parts: List<Cell>? = null,
         // A hidden default ignorable, such as a ZWJ: it draws nothing and takes no advance.
         var invisible: Boolean = false,
         // Envelope padding when the reading is wider than its base (pt). Only the
@@ -3111,6 +3107,76 @@ internal class BoxLayout(
     /** A tate-chu-yoko composition's glyphs at their own advances across the column, in [face] or the generic font. */
     private class Combined(val glyphs: List<TextGlyph>, val face: EmbeddedFace?)
 
+    /**
+     * A place where a line may break inside a word: before the cell [at], or, when a ligature
+     * covers it, after the first [inside] characters of that cell (#1113). [hyphen] when the
+     * layout draws a hyphen there.
+     * [language] is that of the word, for the two parts of a ligature.
+     */
+    private class BreakPoint(val at: Int, val inside: Int, val hyphen: Boolean, val language: String?)
+
+    /** How many characters [c] stands for: 0 for a later glyph of a cluster. */
+    private fun charsOf(c: Cell): Int = c.text?.let(::codePointCount) ?: 1
+
+    /** The break point after the first [chars] characters of [cells], or null where the cells do not come apart. */
+    private fun breakPoint(cells: List<Cell>, chars: Int, hyphen: Boolean, language: String?): BreakPoint? {
+        var before = 0
+        for ((k, c) in cells.withIndex()) {
+            val n = charsOf(c)
+            if (n == 0) continue
+            if (before == chars) return if (k > 0) BreakPoint(k, 0, hyphen, language) else null
+            if (chars < before + n) return if (c.parts?.size == n) BreakPoint(k, chars - before, hyphen, language) else null
+            before += n
+        }
+        return null
+    }
+
+    /** [cells] before and after [point]. The two parts of a ligature are shaped on their own, as browsers do. */
+    private fun splitAt(cells: List<Cell>, point: BreakPoint): Pair<List<Cell>, List<Cell>> {
+        val ligature = cells[point.at]
+        val parts = ligature.parts
+        if (point.inside == 0 || parts == null) return cells.subList(0, point.at) to cells.subList(point.at, cells.size)
+        fun shaped(from: Int, to: Int): List<Cell> {
+            val out = parts.subList(from, to).mapTo(ArrayList()) { likeCell(it, it.gid, it.kernAfter1000).also { c -> c.src = it.src } }
+            shapeWord(out, point.language)
+            positionWord(out, point.language)
+            return out
+        }
+        val head = shaped(0, point.inside)
+        val tail = shaped(point.inside, parts.size)
+        head.first().padBefore = ligature.padBefore
+        tail.last().padAfter = ligature.padAfter
+        return (cells.subList(0, point.at) + head) to (tail + cells.subList(point.at + 1, cells.size))
+    }
+
+    /** Those of [points] of [cells] that lie after its first cells, [head], as places of the cells [rest] that follow them. */
+    private fun pointsAfter(points: List<BreakPoint>, cells: List<Cell>, head: List<Cell>, rest: List<Cell>): List<BreakPoint> {
+        if (points.isEmpty()) return points
+        val gone = head.sumOf(::charsOf)
+        return points.mapNotNull { p ->
+            val chars = cells.subList(0, p.at).sumOf(::charsOf) + p.inside - gone
+            if (chars > 0) breakPoint(rest, chars, p.hyphen, p.language) else null
+        }
+    }
+
+    private fun widthOf(cells: List<Cell>): Double = cells.sumOf { it.width + it.padBefore + it.padAfter }
+
+    /** The width of the longest part of [word] that no line break divides, with [lead] points before the first part. */
+    private fun longestPart(word: Token.Word, lead: Double): Double {
+        var cells = word.cells
+        var points = word.breaks
+        var longest = 0.0
+        var before = lead
+        while (true) {
+            val p = points.firstOrNull() ?: return maxOf(longest, before + widthOf(cells))
+            val (head, tail) = splitAt(cells, p)
+            longest = maxOf(longest, before + widthOf(head) + if (p.hyphen) hyphenWidth(head.last()) else 0.0)
+            points = pointsAfter(points.drop(1), cells, head, tail)
+            cells = tail
+            before = 0.0
+        }
+    }
+
     private sealed class Token {
         /**
          * [overflowWrap]: the word may break between two characters when it cannot fit a line of
@@ -3120,7 +3186,7 @@ internal class BoxLayout(
         class Word(
             val cells: List<Cell>,
             val width: Double,
-            val hyphenPoints: List<Int> = emptyList(),
+            val breaks: List<BreakPoint> = emptyList(),
             val overflowWrap: Boolean = false,
             val breakAll: Boolean = false,
             /** The `line-break` of the word's text, which says where [breakAll] may break it (#508). */
@@ -3242,22 +3308,21 @@ internal class BoxLayout(
         var srcAt = 0
         fun endWord() {
             if (word.isNotEmpty()) {
-                // Letters stood upright one per em neither join nor kern (#508).
-                val stacked = word.any { uprightOnlyByStyle(it.cp, it.orientation) }
-                val ligated = !stacked && shapeWord(word, wordLang) // GSUB: joining forms, ligatures, contextual substitutions
-                positionWord(word, wordLang) // GPOS or kern: pairs, marks, single, cursive and contextual positioning
-                // Skip hyphenation when a ligature collapsed cells (soft-hyphen indices
-                // + the reconstructed word text would no longer line up), and for ruby
-                // bases (a hyphen inside a ruby-annotated base is never wanted).
                 val isRuby = word.first().rubyGroup >= 0
-                // break-all applies no hyphenation (CSS Text 3, 5.2).
-                // Nor does a word that a nowrap run keeps on one line (#845).
-                val pts = if (ligated || isRuby || wordBreaksAll || wordNoWrap) emptyList() else {
-                    val s = LinkedHashSet(softHyphens)
+                // The places where a line may break, by the characters before them, and whether a hyphen is
+                // drawn there. A ruby base has none, and break-all applies no hyphenation (CSS Text 3,
+                // 5.2). Nor does a word that a nowrap run keeps on one line (#845).
+                val places = if (isRuby || wordBreaksAll || wordNoWrap) emptyList() else {
+                    val at = LinkedHashMap<Int, Boolean>()
+                    softHyphens.associateWithTo(at) { true }
                     val h = if (wordLangSet && wordLang != null) Hyphenator.forLanguage(wordLang) else hyphenator
-                    if (hyphensAuto && h != null) s.addAll(hyphenPoints(word, h))
-                    s.sorted()
+                    if (hyphensAuto && h != null) hyphenPoints(word, h).associateWithTo(at) { true }
+                    at.entries.map { (k, hyphen) -> word.subList(0, k).sumOf(::charsOf) to hyphen }.sortedBy { it.first }
                 }
+                // Letters stood upright one per em neither join nor kern (#508).
+                if (word.none { uprightOnlyByStyle(it.cp, it.orientation) }) shapeWord(word, wordLang)
+                positionWord(word, wordLang)
+                val pts = places.mapNotNull { (chars, hyphen) -> breakPoint(word, chars, hyphen, wordLang) }
                 // A reading wider than its base pads the base's envelope
                 // symmetrically so the overlay never collides with neighbours.
                 if (isRuby) {
@@ -3280,7 +3345,7 @@ internal class BoxLayout(
                 if (last is Token.Word && last.cells.isNotEmpty() && isOpener(last.cells.last().cp, last.lineBreak)) {
                     tokens[tokens.lastIndex] =
                         Token.Word(
-                            last.cells + word, last.width + w, pts.map { it + last.cells.size },
+                            last.cells + word, last.width + w, pts.map { BreakPoint(it.at + last.cells.size, it.inside, it.hyphen, it.language) },
                             last.overflowWrap || wordWraps, last.breakAll || wordBreaksAll, wordLineBreak,
                         )
                 } else {
@@ -3532,7 +3597,7 @@ internal class BoxLayout(
                         val c = spaceCell(cp, level, src)
                         val last = tokens.lastOrNull()
                         if (last is Token.Word) {
-                            tokens[tokens.lastIndex] = Token.Word(last.cells + c, last.width + c.width, last.hyphenPoints, last.overflowWrap, last.breakAll)
+                            tokens[tokens.lastIndex] = Token.Word(last.cells + c, last.width + c.width, last.breaks, last.overflowWrap, last.breakAll)
                         } else {
                             tokens.add(Token.Word(listOf(c), c.width))
                         }
@@ -3647,7 +3712,7 @@ internal class BoxLayout(
         for (i in tokens.indices) {
             val t = tokens[i]
             if (t is Token.Word && t.cells.any { it.box != null }) {
-                tokens[i] = Token.Word(t.cells, t.cells.sumOf { it.width + it.padBefore + it.padAfter }, t.hyphenPoints, t.overflowWrap, t.breakAll, t.lineBreak)
+                tokens[i] = Token.Word(t.cells, t.cells.sumOf { it.width + it.padBefore + it.padAfter }, t.breaks, t.overflowWrap, t.breakAll, t.lineBreak)
             }
         }
     }
@@ -3656,13 +3721,11 @@ internal class BoxLayout(
      * Runs a word through the GSUB table of its face (#211): the features HarfBuzz applies by
      * default for the script of the word, in its stages, with the joining forms of Arabic
      * across the whole word, and the forms that the font has for [language] (#1127). Cells of one
-     * paint, link and ruby group shape together. Returns
-     * true when the cells no longer stand one for each character, which turns hyphenation
-     * off for the word.
+     * paint, link and ruby group shape together.
      */
-    private fun shapeWord(cells: MutableList<Cell>, language: String?): Boolean {
-        val face = cells.firstOrNull()?.face ?: return false
-        if (cells.any { it.face !== face }) return false
+    private fun shapeWord(cells: MutableList<Cell>, language: String?) {
+        val face = cells.firstOrNull()?.face ?: return
+        if (cells.any { it.face !== face }) return
         // A font without GSUB still has its syllables reordered, as HarfBuzz reorders them.
         val gsub = face.gsub ?: OpenTypeGsub.EMPTY
         val cps = IntArray(cells.size) { cells[it].cp }
@@ -3689,7 +3752,6 @@ internal class BoxLayout(
             start = end
         }
         if (changed) { cells.clear(); cells.addAll(out) }
-        return changed
     }
 
     /** Cells that GSUB may join: a ligature never spans a change of paint, link or ruby group. */
@@ -3725,20 +3787,29 @@ internal class BoxLayout(
             // Letter-spacing rides on the first glyph of the cluster, as it did on its character.
             val spacing = if (first) base.kernAfter1000 else 0
             out.add(
-                Cell(
-                    base.cp, (penAdvance1000(face, g.gid, base.cp, base.orientation) + spacing) * base.fontSize / 1000.0, base.fontSize,
-                    base.spec, base.color, base.shift, base.underline, face, g.gid, kernAfter1000 = spacing,
-                    rubyGroup = base.rubyGroup, rubyText = base.rubyText, rubyShown = base.rubyShown, href = base.href, speech = base.speech, ids = base.ids,
-                    element = base.element,
-                    lineThrough = base.lineThrough, overline = base.overline, emphasis = base.emphasis, backgroundColor = base.backgroundColor, visible = base.visible, box = base.box, level = base.level,
-                    src = base.src, orientation = base.orientation,
-                ).also {
+                likeCell(base, g.gid, spacing).also {
+                    it.src = base.src
                     it.ligComponents = g.components; it.ligComponent = g.component; it.text = text
+                    if (g.components > 1 && first && next - g.cluster > 1) it.parts = run.subList(g.cluster, next).toList()
                     if (g.shaperData and TextShaper.INVISIBLE != 0) { it.invisible = true; it.width = 0.0 }
                 },
             )
         }
         return true
+    }
+
+    /** A cell of glyph [gid] for the character of [base], in its paint, with [spacing] after it. */
+    private fun likeCell(base: Cell, gid: Int, spacing: Int): Cell {
+        val face = base.face
+        val pen = if (face != null) penAdvance1000(face, gid, base.cp, base.orientation) else 0
+        return Cell(
+            base.cp, (pen + spacing) * base.fontSize / 1000.0, base.fontSize,
+            base.spec, base.color, base.shift, base.underline, face, gid, kernAfter1000 = spacing,
+            rubyGroup = base.rubyGroup, rubyText = base.rubyText, rubyShown = base.rubyShown, href = base.href, speech = base.speech, ids = base.ids,
+            element = base.element,
+            lineThrough = base.lineThrough, overline = base.overline, emphasis = base.emphasis, backgroundColor = base.backgroundColor, visible = base.visible, box = base.box, level = base.level,
+            orientation = base.orientation,
+        )
     }
 
     private data class PlanKey(val face: EmbeddedFace, val script: String, val language: String?, val vertical: Boolean)
@@ -3876,7 +3947,7 @@ internal class BoxLayout(
             } }
             is Token.Word -> {
                 var cells: List<Cell> = tok.cells
-                var points: List<Int> = tok.hyphenPoints
+                var points: List<BreakPoint> = tok.breaks
                 val spaces = pendingSpaces
                 var space = spaces.sumOf { it.width }
                 pendingSpaces = ArrayList()
@@ -3886,8 +3957,8 @@ internal class BoxLayout(
                     // Spaces at the end of the word may hang past the end of the line (#577).
                     val hang = cells.asReversed().takeWhile { isGap(it.cp) }.sumOf { it.width }
                     if (startLine != null && line.isEmpty() && w > hang) {
-                        val part = if (tok.breakAll) 1 else points.firstOrNull { it > 0 && it < cells.size }
-                        startLine(lines.size, if (part == null) w - hang else cells.subList(0, part).sumOf { it.width + it.padBefore + it.padAfter })
+                        val part = if (tok.breakAll) cells.subList(0, 1) else points.firstOrNull()?.let { splitAt(cells, it).first }
+                        startLine(lines.size, if (part == null) w - hang else widthOf(part))
                     }
                     if (lineW + leading + w - hang <= lineAvail() + FIT_SLACK || (line.isEmpty() && points.isEmpty() && !tok.overflowWrap && !tok.breakAll)) {
                         if (dropsIn(t, cells, leading)) continue
@@ -3903,47 +3974,51 @@ internal class BoxLayout(
                             if (dropsIn(t, cells.subList(0, cut), leading)) continue
                             if (line.isNotEmpty() && space > 0.0) { line.addAll(spaces); lineW += space }
                             val prefix = cells.subList(0, cut)
-                            line.addAll(prefix); lineW += prefix.sumOf { it.width + it.padBefore + it.padAfter }
+                            line.addAll(prefix); lineW += widthOf(prefix)
                             commit(KiteLineEnd.NONE)
-                            cells = cells.subList(cut, cells.size)
-                            points = points.mapNotNull { if (it > cut) it - cut else null }
+                            val rest = cells.subList(cut, cells.size)
+                            points = pointsAfter(points, cells, prefix, rest)
+                            cells = rest
                             space = 0.0
                             continue
                         }
                     }
-                    // Largest hyphenation point whose prefix + hyphen still fits the current line.
-                    var split = -1
-                    var splitHyphenW = 0.0
+                    // The last break point whose part, with its hyphen, still fits the current line.
+                    var split: BreakPoint? = null
                     val budget = lineAvail() - lineW - leading
                     for (p in points) {
-                        if (p <= 0 || p >= cells.size) continue
-                        val hw = hyphenWidth(cells[p - 1])
-                        if (cells.subList(0, p).sumOf { it.width } + hw <= budget + FIT_SLACK) { split = p; splitHyphenW = hw } else break
+                        val head = splitAt(cells, p).first
+                        val before = widthOf(head)
+                        if (before > budget + FIT_SLACK) break
+                        if (!p.hyphen || before + hyphenWidth(head.last()) <= budget + FIT_SLACK) split = p
                     }
-                    if (split > 0) {
-                        if (dropsIn(t, cells.subList(0, split), leading)) continue
+                    // overflow-wrap: a word that cannot fit a line of its own breaks after as many
+                    // characters as fit, one at least, with no hyphen (#574).
+                    val cut = if (split == null && line.isEmpty() && tok.overflowWrap) longestFit(cells, lineAvail()) else 0
+                    // A part that no line holds overflows alone.
+                    if (split == null && cut == 0 && line.isEmpty()) split = points.firstOrNull()
+                    if (split != null) {
+                        if (dropsIn(t, splitAt(cells, split).first, leading)) continue
                         if (line.isNotEmpty() && space > 0.0) { line.addAll(spaces); lineW += space }
-                        val prefix = cells.subList(0, split)
-                        line.addAll(prefix); lineW += prefix.sumOf { it.width }
-                        line.add(hyphenCell(cells[split - 1])); lineW += splitHyphenW
-                        commit(KiteLineEnd.HYPHEN)
-                        cells = cells.subList(split, cells.size)
-                        points = points.mapNotNull { if (it > split) it - split else null }
+                        val (prefix, rest) = splitAt(cells, split)
+                        line.addAll(prefix); lineW += widthOf(prefix)
+                        if (split.hyphen) { val hyphen = hyphenCell(prefix.last()); line.add(hyphen); lineW += hyphen.width }
+                        commit(if (split.hyphen) KiteLineEnd.HYPHEN else KiteLineEnd.NONE)
+                        points = pointsAfter(points, cells, prefix, rest)
+                        cells = rest
                         space = 0.0
                     } else if (line.isEmpty()) {
-                        // overflow-wrap: a word that cannot fit a line of its own breaks after as many
-                        // characters as fit, one at least, with no hyphen (#574).
-                        val cut = if (tok.overflowWrap) longestFit(cells, lineAvail()) else 0
                         if (dropsIn(t, if (cut == 0) cells else cells.subList(0, cut), leading)) continue
                         if (cut == 0) {
                             line.addAll(cells); lineW += w // unsplittable + nothing before: overflow rather than loop
                             break
                         }
                         val prefix = cells.subList(0, cut)
-                        line.addAll(prefix); lineW += prefix.sumOf { it.width + it.padBefore + it.padAfter }
+                        line.addAll(prefix); lineW += widthOf(prefix)
                         commit(KiteLineEnd.NONE)
-                        cells = cells.subList(cut, cells.size)
-                        points = points.mapNotNull { if (it > cut) it - cut else null }
+                        val rest = cells.subList(cut, cells.size)
+                        points = pointsAfter(points, cells, prefix, rest)
+                        cells = rest
                         space = 0.0
                     } else {
                         // The spaces before the word, dropped here or kept on the line, are the break.
