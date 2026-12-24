@@ -1701,6 +1701,7 @@ final class io.github.yuroyami.kitepdf/PdfPageImage { // io.github.yuroyami.kite
     final fun encoded(): io.github.yuroyami.kitepdf/PdfPageImage.Encoded? // io.github.yuroyami.kitepdf/PdfPageImage.encoded|encoded(){}[0]
     final fun toRgba(): kotlin/ByteArray? // io.github.yuroyami.kitepdf/PdfPageImage.toRgba|toRgba(){}[0]
     final fun toString(): kotlin/String // io.github.yuroyami.kitepdf/PdfPageImage.toString|toString(){}[0]
+
     final enum class Format : kotlin/Enum<io.github.yuroyami.kitepdf/PdfPageImage.Format> { // io.github.yuroyami.kitepdf/PdfPageImage.Format|null[0]
         enum entry Jpeg // io.github.yuroyami.kitepdf/PdfPageImage.Format.Jpeg|null[0]
         enum entry Jpeg2000 // io.github.yuroyami.kitepdf/PdfPageImage.Format.Jpeg2000|null[0]

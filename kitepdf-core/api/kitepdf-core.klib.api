@@ -2313,8 +2313,8 @@ open class io.github.yuroyami.kitepdf.core/KiteFormatException : kotlin/RuntimeE
 }
 
 sealed class io.github.yuroyami.kitepdf.core.parser/PdfObject { // io.github.yuroyami.kitepdf.core.parser/PdfObject|null[0]
-    open fun resolve(io.github.yuroyami.kitepdf.core.parser/IndirectResolver): io.github.yuroyami.kitepdf.core.parser/PdfObject // io.github.yuroyami.kitepdf.core.parser/PdfObject.resolve|resolve(io.github.yuroyami.kitepdf.core.parser.IndirectResolver){}[0]
     final fun asLongOrNull(): kotlin/Long? // io.github.yuroyami.kitepdf.core.parser/PdfObject.asLongOrNull|asLongOrNull(){}[0]
+    open fun resolve(io.github.yuroyami.kitepdf.core.parser/IndirectResolver): io.github.yuroyami.kitepdf.core.parser/PdfObject // io.github.yuroyami.kitepdf.core.parser/PdfObject.resolve|resolve(io.github.yuroyami.kitepdf.core.parser.IndirectResolver){}[0]
 }
 
 sealed class io.github.yuroyami.kitepdf.core.parser/Token { // io.github.yuroyami.kitepdf.core.parser/Token|null[0]
