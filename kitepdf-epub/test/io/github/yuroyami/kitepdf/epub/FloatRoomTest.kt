@@ -1,0 +1,66 @@
+package io.github.yuroyami.kitepdf.epub
+
+import io.github.yuroyami.kitepdf.core.KiteLocation
+import io.github.yuroyami.kitepdf.epub.css.StyleResolver
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+import kotlin.time.TimeSource
+
+/** The place and the size of boxes that leave a line, and how often floats are laid out (#1192). */
+class FloatRoomTest {
+
+    @Test
+    fun lines_above_a_tall_line_keep_their_floats() {
+        // The heights of the lines above a float decide where it goes.
+        val tall = picture("style=\"width:40pt;height:40pt\"")
+        val root = layoutOf("""<p style="margin:0">one $tall<br/>two $tall<br/>three <span id="f" style="float:right">note</span></p>""")
+        assertEquals(root.lineOf("three").yTop, root.byId("f").y, 0.001)
+    }
+
+    @Test
+    fun a_float_before_a_break_stays_in_the_line_that_the_break_ends() {
+        val root = layoutOf("""<p style="margin:0">one <span id="f" style="float:right">two</span><br/>three</p>""")
+        assertEquals(1, root.lineOf("one").asides.size)
+        assertEquals(0.0, root.byId("f").y, 0.001)
+        val text = EpubDocument.open(EpubFixtures.epub("""<p>one <span style="float:right">two</span><br/>three</p>"""), EpubSettings()).page(KiteLocation(0, 0)).textContent()
+        assertEquals("one two\nthree", text.copyText(0, text.charCount - 1))
+    }
+
+    private fun seconds(block: () -> Unit): Double {
+        val start = TimeSource.Monotonic.markNow()
+        block()
+        return start.elapsedNow().inWholeMilliseconds / 1000.0
+    }
+
+    /** How often a layout of [html] sets text blocks. */
+    private fun layouts(html: String): Int {
+        val root = BoxBuilder(StyleResolver(emptyList(), 12.0, 300.0, refHeightPt = 600.0)) { it }.build(HtmlParser.parse(html))
+        val layout = BoxLayout(maxImageHeight = 10_000.0, fitToWidth = true)
+        layout.layout(root, 300.0, 600.0)
+        return layout.textBlockLayouts
+    }
+
+    @Test
+    fun a_level_of_nesting_does_not_double_the_work() {
+        fun nested(open: String, close: String, n: Int) = open.repeat(n) + "deep words" + close.repeat(n)
+        for ((open, close) in listOf(
+            "text <span style='white-space:nowrap;float:left;width:90%'>" to "</span>",
+            "<div style='float:left;width:3pt;height:9pt'></div><div style='float:right;width:5pt;height:30pt;margin-top:12pt'></div><div style='overflow:hidden'>w words w words " to "</div>",
+            "<div style='float:left;width:3pt;height:9pt'></div>w <div style='display:inline-block'>w <p>w</p>" to "</div>",
+            "text <table style='float:left'><tr><td>" to "</td></tr></table>",
+            "w <span style='position:absolute;right:1pt'>w " to "</span>",
+        )) {
+            val counts = listOf(4, 8, 16).map { layouts(nested(open, close, it)) }
+            assertTrue(counts[2] < 16 * 60, "$open: $counts")
+        }
+    }
+
+    @Test
+    fun the_lines_above_a_float_are_not_set_again() {
+        val body = "<p>" + (1..1000).joinToString("<br/>") { """text $it<span style="float:right">n</span>""" } + "</p>"
+        val book = EpubFixtures.epub(body)
+        val took = seconds { EpubDocument.open(book, EpubSettings()).page(KiteLocation(0, 0)) }
+        assertTrue(took < 15.0, "$took s")
+    }
+}

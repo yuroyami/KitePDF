@@ -160,10 +160,25 @@ internal class BoxLayout(
     /** Queues [box], which leaves the flow of [anchor] at [x] and [y], in a line that ends at [end]. */
     private fun queueAbs(box: LayoutBox, anchor: LayoutBox, x: Double, end: Double, y: Double, rtl: Boolean) {
         val cb = if (box.style.position == CssPosition.FIXED) pageCb else currentCb
+        // A box in content that is laid out again waits once, at its last place.
+        pendingAbs.removeAll { it.box === box }
         pendingAbs.add(PendingAbs(box, cb, anchor, x - anchor.x, end - anchor.x, y - anchor.y, rtl))
     }
 
     private val pendingAbs = ArrayList<PendingAbs>()
+
+    // What the measures of each box came to in this layout. A box is measured again at every level
+    // of the boxes around it, so without these the time doubles with each level.
+    private val measured = HashMap<LayoutBox, Needs>()
+    private val unwrapped = HashMap<TextBlockBox, Double>()
+
+    /** How high each box beside floats came out, where a second layout of it starts (see [layoutBeside]). */
+    private val besideHeights = HashMap<LayoutBox, Double>()
+    private var besideRetries = 0
+
+    /** The inline-blocks that the text block being laid out has laid out, which a second pass over its lines keeps. */
+    private var laidCells = HashMap<BlockBox, Pair<Double, BoxMetrics>>()
+
     private val pageCb = AbsContainingBlock()
     private var currentCb = pageCb
 
@@ -186,6 +201,7 @@ internal class BoxLayout(
     fun start(root: BlockBox, contentWidth: Double, contentHeight: Double? = null): Run {
         activeFloats = ArrayList()
         pendingAbs.clear()
+        measured.clear(); unwrapped.clear(); besideHeights.clear(); besideRetries = 0
         pageCb.left = 0.0; pageCb.top = 0.0
         pageCb.width = contentWidth; pageCb.height = contentHeight ?: 0.0
         currentCb = pageCb
@@ -635,11 +651,14 @@ internal class BoxLayout(
             else -> 0.0
         }.coerceAtMost(contentW - mL - mR)
         var y = topY
-        var height = 0.0
+        // A box that an outer box lays out again starts from the height it had, so the time does not double at each level.
+        var height = besideHeights[child] ?: 0.0
+        var guessed = height > 0.0
         while (true) {
             val bottom = y + maxOf(height, FLEX_EPSILON)
             val (l, r) = floatInsets(contentLeft, contentW, y, bottom)
             if ((l > 0.0 || r > 0.0) && need > contentW - maxOf(l, mL) - maxOf(r, mR) + FLEX_EPSILON) {
+                if (guessed) { guessed = false; height = 0.0; continue }
                 y = floatBottomAfter(y, bottom) ?: break
                 height = 0.0
                 continue
@@ -649,8 +668,12 @@ internal class BoxLayout(
             layoutChild(child, contentLeft + shiftL, contentW - shiftL - shiftR, y, rtl, s)
             val (l2, r2) = floatInsets(contentLeft, contentW, y, child.bottom)
             // A float lower down may reach further in than the ones at the top of the box.
-            if (l2 <= l + FLEX_EPSILON && r2 <= r + FLEX_EPSILON) return
-            height = maxOf(height, child.borderBoxHeight)
+            val clear = l2 <= l + FLEX_EPSILON && r2 <= r + FLEX_EPSILON
+            // The guess may also have kept the box clear of a float that ends up below it.
+            val narrowed = guessed && (l2 < l - FLEX_EPSILON || r2 < r - FLEX_EPSILON)
+            if (clear && !narrowed || ++besideRetries > MAX_BESIDE_RETRIES) { besideHeights[child] = child.borderBoxHeight; return }
+            height = if (narrowed) child.borderBoxHeight else maxOf(height, child.borderBoxHeight)
+            guessed = false
         }
     }
 
@@ -676,6 +699,14 @@ internal class BoxLayout(
      * min(max(preferred minimum, available), preferred) (10.3.5; #851). An image floats at its draw size.
      */
     private fun placeFloat(child: LayoutBox, contentLeft: Double, contentW: Double, topY: Double) {
+        layoutFloat(child, contentLeft, contentW, topY)?.let { dropFloat(it, contentLeft, contentW, topY) }
+    }
+
+    /** A float that is laid out and waits for its place: its margin box, and where its border box starts in it. */
+    private class LaidFloat(val box: LayoutBox, val left: Boolean, val clear: CssClear, val width: Double, val height: Double, val dx: Double, val dy: Double)
+
+    /** Lays out the float [child] of a content box [contentW] wide, at [topY] until [dropFloat] places it. */
+    private fun layoutFloat(child: LayoutBox, contentLeft: Double, contentW: Double, topY: Double): LaidFloat? {
         val s = child.style.within(contentW)
         val mL = if (s.marginLeftAuto) 0.0 else s.marginLeftPt
         val mR = if (s.marginRightAuto) 0.0 else s.marginRightPt
@@ -690,13 +721,19 @@ internal class BoxLayout(
                 layoutBlock(child, contentLeft, width.coerceAtLeast(0.0) + mL + mR + sides, topY, placed = s)
             }
             is TableBox -> layoutTable(child, contentLeft, contentW, topY)
-            else -> return
+            else -> return null
         }
-        val isLeft = s.cssFloat == CssFloat.LEFT
-        val outerW = mL + child.borderBoxWidth + mR
-        val outerH = s.marginTopPt + child.borderBoxHeight + s.marginBottomPt
+        return LaidFloat(
+            child, s.cssFloat == CssFloat.LEFT, s.clear,
+            width = mL + child.borderBoxWidth + mR, height = s.marginTopPt + child.borderBoxHeight + s.marginBottomPt, dx = mL, dy = s.marginTopPt,
+        )
+    }
+
+    /** Moves the laid-out [float] to its place, no higher than [topY], as [placeFloat] says. */
+    private fun dropFloat(float: LaidFloat, contentLeft: Double, contentW: Double, topY: Double) {
+        val outerW = float.width
         var y = topY
-        if (s.clear != CssClear.NONE) y = maxOf(y, clearY(s.clear))
+        if (float.clear != CssClear.NONE) y = maxOf(y, clearY(float.clear))
         for (f in activeFloats) y = maxOf(y, f.yTop)
         var insets: Pair<Double, Double>
         while (true) {
@@ -705,9 +742,9 @@ internal class BoxLayout(
             if (taken == 0.0 || outerW <= contentW - taken + FLEX_EPSILON) break
             y = floatBottomAfter(y, y + FLEX_EPSILON) ?: break
         }
-        val outerX = if (isLeft) contentLeft + insets.first else contentLeft + contentW - insets.second - outerW
-        shiftSubtree(child, outerX + mL - child.x, y + s.marginTopPt - child.y)
-        activeFloats.add(FloatBand(isLeft, outerX, outerX + outerW, y, y + outerH))
+        val outerX = if (float.left) contentLeft + insets.first else contentLeft + contentW - insets.second - outerW
+        shiftSubtree(float.box, outerX + float.dx - float.box.x, y + float.dy - float.box.y)
+        activeFloats.add(FloatBand(float.left, outerX, outerX + outerW, y, y + float.height))
     }
 
     /**
@@ -759,44 +796,40 @@ internal class BoxLayout(
         textBlockLayouts++
         box.x = contentLeft; box.y = topY; box.borderBoxWidth = contentW
         val asides = asidesIn(box.runs)
-        val floats = asides.filter { it.box.style.cssFloat != CssFloat.NONE }
+        val outerCells = laidCells
+        laidCells = HashMap()
+        // Each float in the text is laid out once, and the lines give it its place as they come to it.
+        for (a in asides) if (a.box.style.cssFloat != CssFloat.NONE) a.float = layoutFloat(a.box, contentLeft, contentW, topY)
+        fun lay(runs: List<InlineRun>) =
+            layoutInline(runs, contentW, contentLeft, topY, box.style, box.marker, box.markerColor, box.pageStartOffset, asides)
         val floatsAround = activeFloats.size
-        fun lay(runs: List<InlineRun>): List<PositionedLine> {
-            while (activeFloats.size > floatsAround) activeFloats.removeAt(activeFloats.lastIndex)
-            fun lines() = layoutInline(runs, contentW, contentLeft, topY, box.style, box.marker, box.markerColor, box.pageStartOffset)
-            var laid: List<PositionedLine>? = null
-            for (f in floats) {
-                // A float goes to the top of the line its place is on when it fits beside the text before
-                // it there, else below that line (CSS 2.1, 9.5.1, rules 5 and 6). The lines after it wrap around it.
-                val y = if (f.at == 0) topY else {
-                    val now = laid ?: lines()
-                    val line = now.last { it.sourceStart <= f.at || it === now.first() }
-                    val before = textBefore(line, f.at)
-                    val (l, r) = floatInsets(contentLeft, contentW, line.yTop, line.yTop + line.height)
-                    val width = floatOuterWidth(f.box, contentW)
-                    if (before <= 0.0 || before + width <= contentW - l - r + FLEX_EPSILON) line.yTop else line.yTop + line.height
-                }
-                placeFloat(f.box, contentLeft, contentW, y)
-                laid = null
-            }
-            return laid ?: lines()
-        }
         var lines = lay(box.runs)
         // A nowrap run holds its line only while the line fits: past the content box of a
         // reflowable page it wraps as normal text (#1039). An inline-block's own runs stay whole.
         if (fitToWidth && box.runs.any { it.noWrap && it.box == null && it.block == null } &&
             lines.any { overflows(it, contentLeft, contentW) }
         ) {
-            val wrapping = box.runs.map { if (it.noWrap && it.box == null && it.block == null) it.copy(noWrap = false) else it }
-            lines = lay(wrapping)
+            while (activeFloats.size > floatsAround) activeFloats.removeAt(activeFloats.lastIndex)
+            lines = lay(box.runs.map { if (it.noWrap && it.box == null && it.block == null) it.copy(noWrap = false) else it })
         }
+        laidCells = outerCells
+        if (asides.isNotEmpty()) hangAsides(box, asides, lines, contentLeft, contentW)
+        lines.forEachIndexed { i, ln -> ln.owner = box; ln.ownerIndex = i }
+        box.lines = lines
+        // A break that clears may leave room between two lines (#1176).
+        box.borderBoxHeight = maxOf(lines.last().let { it.yTop + it.height } - topY, trailingClear(box.runs)?.let { clearY(it) - topY } ?: 0.0)
+    }
+
+    /** Gives each of [lines] the [asides] whose place is in its text, and queues the absolute ones at their static position. */
+    private fun hangAsides(box: TextBlockBox, asides: List<Aside>, lines: List<PositionedLine>, contentLeft: Double, contentW: Double) {
+        val rtl = box.style.direction == Direction.RTL
+        val blocksAt = placesOfBlocks(box.runs)
         for (a in asides) {
-            val line = lines.last { it.sourceStart <= a.at || it === lines.first() }
-            val x = xInLine(line, a.at, contentLeft, contentW, box.style.direction)
+            val line = lines[a.line.coerceAtMost(lines.lastIndex)]
+            val x = xInLine(line, a.at, contentLeft, contentW, rtl, blocksAt)
             line.asides = line.asides + LineAside(a.box, x)
             if (a.box.style.cssFloat != CssFloat.NONE) continue
             // The static position of an absolute box: in the text for an inline one, below the text before it for a block (CSS 2.1, 10.3.7).
-            val rtl = box.style.direction == Direction.RTL
             if (a.box.style.fromLine) {
                 queueAbs(a.box, box, if (rtl) contentLeft else x, if (rtl) x else contentLeft + contentW, line.yTop, rtl)
             } else {
@@ -804,14 +837,29 @@ internal class BoxLayout(
                 queueAbs(a.box, box, contentLeft, contentLeft + contentW, y, rtl)
             }
         }
-        lines.forEachIndexed { i, ln -> ln.owner = box; ln.ownerIndex = i }
-        box.lines = lines
-        // A break that clears may leave room between two lines (#1176).
-        box.borderBoxHeight = maxOf(lines.last().let { it.yTop + it.height } - topY, trailingClear(box.runs)?.let { clearY(it) - topY } ?: 0.0)
+    }
+
+    /** Where each inline-block that holds blocks stands in the text of [runs], in code points. */
+    private fun placesOfBlocks(runs: List<InlineRun>): Map<BlockBox, Int> {
+        if (runs.none { it.block != null }) return emptyMap()
+        val out = HashMap<BlockBox, Int>()
+        var at = 0
+        for (run in runs) {
+            run.block?.let { out[it] = at }
+            at += codePointCount(run.text)
+        }
+        return out
     }
 
     /** A float or an absolute box among the runs of a text block, and where it stands in the block's text, in code points. */
-    private class Aside(val box: LayoutBox, val at: Int)
+    private class Aside(val box: LayoutBox, val at: Int) {
+        /** The float laid out, until its line gives it its place; null for an absolute box. */
+        var float: LaidFloat? = null
+        /** The index of the token it comes before, or that its word becomes, from [tokenize]. */
+        var token = 0
+        /** The index of the line that its place is on, from [wrap]. */
+        var line = 0
+    }
 
     private fun asidesIn(runs: List<InlineRun>): List<Aside> {
         if (runs.none { it.aside != null }) return emptyList()
@@ -828,19 +876,8 @@ internal class BoxLayout(
     private fun trailingClear(runs: List<InlineRun>): CssClear? =
         runs.lastOrNull { it.aside == null }?.takeIf { it.hardBreak && it.clear != CssClear.NONE }?.clear
 
-    /** How wide the text of [line] before the place [at] is, from the line's start edge. */
-    private fun textBefore(line: PositionedLine, at: Int): Double {
-        val own = line.runs.filter { run -> !run.isAnnotation && run.sources?.any { it in 0 until at } == true }
-        val images = line.images.filter { it.source in 0 until at }
-        if (own.isEmpty() && images.isEmpty()) return 0.0
-        val start = minOf(own.minOfOrNull { it.x } ?: Double.MAX_VALUE, images.minOfOrNull { it.x } ?: Double.MAX_VALUE)
-        val end = maxOf(own.maxOfOrNull { it.x + it.paintWidth } ?: -Double.MAX_VALUE, images.maxOfOrNull { it.x + it.width } ?: -Double.MAX_VALUE)
-        return end - start
-    }
-
     /** The x of the place [at] in the text of [line]: after the text before it, else where the line starts. */
-    private fun xInLine(line: PositionedLine, at: Int, contentLeft: Double, contentW: Double, direction: Direction): Double {
-        val rtl = direction == Direction.RTL
+    private fun xInLine(line: PositionedLine, at: Int, contentLeft: Double, contentW: Double, rtl: Boolean, blocksAt: Map<BlockBox, Int>): Double {
         var x: Double? = null
         for (run in line.runs) {
             if (run.isAnnotation) continue
@@ -855,19 +892,11 @@ internal class BoxLayout(
         for (im in line.images) if (im.source in 0 until at) {
             x = if (rtl) minOf(x ?: im.x, im.x) else maxOf(x ?: (im.x + im.width), im.x + im.width)
         }
+        for (b in line.blocks) if ((blocksAt[b] ?: -1) in 0 until at) {
+            x = if (rtl) minOf(x ?: b.x, b.x) else maxOf(x ?: b.x, b.x + b.borderBoxWidth)
+        }
         if (x != null) return x
         return if (rtl) line.runs.maxOfOrNull { it.x + it.paintWidth } ?: (contentLeft + contentW) else line.runs.minOfOrNull { it.x } ?: contentLeft
-    }
-
-    /** The width of the margin box [box] floats with in [contentW] points. */
-    private fun floatOuterWidth(box: LayoutBox, contentW: Double): Double {
-        val s = box.style.within(contentW)
-        val margins = (if (s.marginLeftAuto) 0.0 else s.marginLeftPt) + (if (s.marginRightAuto) 0.0 else s.marginRightPt)
-        return margins + when (box) {
-            is BlockBox -> horizontalInsets(s) + (s.widthPt ?: shrinkToFit(box, contentW - margins - horizontalInsets(s)) ?: 0.0)
-            is ImageBox -> { layoutImage(box, 0.0, contentW, 0.0); box.borderBoxWidth }
-            else -> { layoutChild(box, 0.0, contentW, 0.0); box.borderBoxWidth }
-        }
     }
 
     private fun layoutImage(box: ImageBox, contentLeft: Double, contentW: Double, topY: Double, placed: ComputedStyle? = null) {
@@ -1299,7 +1328,7 @@ internal class BoxLayout(
      * is the width an image or a table is measured in.
      */
     private fun maxContentWidth(b: LayoutBox, room: Double): Double = when (b) {
-        is TextBlockBox -> textMaxContent(b)
+        is TextBlockBox -> unwrapped[b] ?: textMaxContent(b).also { unwrapped[b] = it }
         is BlockBox -> {
             val s = b.style
             s.widthPt?.let { it + horizontalInsets(b) } ?: run {
@@ -1344,7 +1373,10 @@ internal class BoxLayout(
         // The floats around the box say nothing about its own content.
         val around = activeFloats
         activeFloats = ArrayList()
+        val cells = laidCells
+        laidCells = HashMap()
         val lines = layoutInline(box.runs, FLEX_UNBOUNDED, 0.0, 0.0, box.style, box.marker, box.markerColor)
+        laidCells = cells
         activeFloats = around
         var widest = 0.0
         for ((i, ln) in lines.withIndex()) {
@@ -2135,7 +2167,9 @@ internal class BoxLayout(
     private fun measureCell(cell: BlockBox): Needs = measureContent(cell).plus(horizontalInsets(cell))
 
     /** The needs of the content box of [box], or of the whole of a picture or a table (CSS 2.1, 10.3.5 and 17.5.2.2; #1201). */
-    private fun measureContent(box: LayoutBox): Needs = when (box) {
+    private fun measureContent(box: LayoutBox): Needs = measured[box] ?: freshNeeds(box).also { measured[box] = it }
+
+    private fun freshNeeds(box: LayoutBox): Needs = when (box) {
         is TextBlockBox -> measureRuns(box.runs)
         is BlockBox -> {
             val row = box.style.display == Display.FLEX && box.style.flex.row
@@ -2317,28 +2351,107 @@ internal class BoxLayout(
 
     /**
      * Sets [runs] in lines [contentW] wide from [contentLeft], shortened by the floats beside them.
-     * How far down a line stands decides which floats those are, and that follows from the heights of
-     * the lines above it, so lines with a picture or ruby in them take a second pass that knows the
-     * heights of the first.
+     * The height of a line decides which floats those are, so a line with a picture or ruby in it takes
+     * a second pass that knows the heights of the first. [asides] are the boxes in the text itself, of
+     * which the floats go to their places as the lines reach them.
      */
     private fun layoutInline(
         runs: List<InlineRun>, contentW: Double, contentLeft: Double, topY: Double,
         style: ComputedStyle, marker: String?, markerColor: CssColor,
-        pageStartOffset: Int? = null,
+        pageStartOffset: Int? = null, asides: List<Aside> = emptyList(),
     ): List<PositionedLine> {
+        val around = activeFloats.size
         var heights: List<Double> = emptyList()
-        repeat(MAX_FLOAT_PASSES) {
-            val lines = layoutLines(runs, contentW, contentLeft, topY, style, marker, markerColor, pageStartOffset, heights)
-            if (activeFloats.isEmpty() || lines.all { it.insetsHold }) return lines
+        var passes = 0
+        while (true) {
+            val lines = layoutLines(runs, contentW, contentLeft, topY, style, marker, markerColor, pageStartOffset, heights, asides)
+            if (activeFloats.isEmpty() || passes == MAX_FLOAT_PASSES || lines.all { it.insetsHold }) return lines
+            passes++
             heights = lines.map { it.height }
+            while (activeFloats.size > around) activeFloats.removeAt(activeFloats.lastIndex)
         }
-        return layoutLines(runs, contentW, contentLeft, topY, style, marker, markerColor, pageStartOffset, heights)
     }
 
+    /** The height of the line that holds some cells, its baseline from its top, and where its inline-blocks stand (CSS 2.1, 10.8). */
+    private class LineBox(val height: Double, val ascent: Double, val boxes: Map<Any, BoxMetrics>)
+
+    /** The [LineBox] of [cells] in a block of [style] [contentW] wide. It lifts the text in an inline-block to where the block stands. */
+    private fun lineBox(cells: List<Cell>, style: ComputedStyle, contentW: Double): LineBox {
+        // An inline-block's content sits in a line of its own inside the box, and only the box's
+        // margin box stands in this line (CSS 2.1, 10.8; #840).
+        val own = if (vertical || cells.none { it.box != null || it.block != null }) cells else cells.filter { it.box == null && it.block == null }
+        val maxFs = own.maxOfOrNull { it.fontSize }?.takeIf { it > 0.0 } ?: style.fontSizePt
+        // A line carrying ruby grows by the reading's ascent: the base text
+        // drops within the line so the overlay fits inside the line box.
+        val rubyBaseFs = cells.filter { it.rubyGroup >= 0 }.maxOfOrNull { it.fontSize } ?: 0.0
+        // Emphasis marks make room as ruby does: over the line, or under it (CSS Text Decoration 3, 3.3, #508).
+        val marked = cells.filter { it.emphasis != null && takesMark(it.cp) }
+        val marksOver = marked.filter { marksOver(it) }.maxOfOrNull { it.fontSize * EMPHASIS_SIZE * 0.8 } ?: 0.0
+        val marksUnder = marked.filter { !marksOver(it) }.maxOfOrNull { it.fontSize * EMPHASIS_SIZE } ?: 0.0
+        val rubyExtra = rubyBaseFs * RUBY_SIZE * 0.8 + marksOver
+        val textHeight = (style.lineHeightPt ?: maxFs * 1.4) * lineHeightScale
+        // CSS 2.1, 10.8.1: the text's ascent A and descent D, from its face or 0.8 and 0.2 em,
+        // and the leading L = line-height - (A + D) split in two around them, so the baseline
+        // sits at L/2 + A below the top of the line box (#852).
+        val textCells = own.filter { it.fontSize > 0.0 && it.imageWidth == 0.0 && it.imageHeight == 0.0 && it.math == null }
+        val a = textCells.maxOfOrNull { (it.face?.ascentEm ?: DEFAULT_ASCENT) * it.fontSize } ?: (maxFs * DEFAULT_ASCENT)
+        val d = textCells.maxOfOrNull { (it.face?.descentEm ?: DEFAULT_DESCENT) * it.fontSize } ?: (maxFs * DEFAULT_DESCENT)
+        var lineHeight = textHeight + rubyExtra + marksUnder
+        // A vertical column centres its glyphs on the central baseline, and keeps its own placement.
+        var ascent = (if (vertical) maxFs * DEFAULT_ASCENT else (textHeight - (a + d)) / 2 + a) + rubyExtra
+        // An inline image grows the line: its bottom sits on the baseline,
+        // so the ascent must cover the image height (descent unchanged).
+        val imgH = own.maxOfOrNull { if (vertical) it.imageWidth else it.imageHeight } ?: 0.0
+        if (imgH > ascent) {
+            lineHeight += imgH - ascent
+            ascent = imgH
+        }
+        // A formula grows the line by its height above the baseline and its depth below it (#32).
+        val mathAscent = own.maxOfOrNull { it.math?.ascent ?: 0.0 } ?: 0.0
+        val mathDescent = own.maxOfOrNull { it.math?.descent ?: 0.0 } ?: 0.0
+        if (mathAscent > ascent) {
+            lineHeight += mathAscent - ascent
+            ascent = mathAscent
+        }
+        if (mathDescent > lineHeight - ascent) lineHeight = ascent + mathDescent
+        // Each inline-block's margin box, placed by its vertical-align (CSS 2.1, 10.8 and 10.8.1; #840).
+        val boxes = if (own === cells) emptyMap() else boxMetrics(cells, contentW)
+        if (boxes.isNotEmpty()) {
+            var below = lineHeight - ascent
+            for (m in boxes.values) {
+                m.raise = when (m.style.verticalAlign) {
+                    CssVAlign.SUPER -> m.style.fontSizePt * 0.33
+                    CssVAlign.SUB -> -m.style.fontSizePt * 0.16
+                    // The box's midpoint on the parent's baseline plus half its x-height, taken as half an em.
+                    CssVAlign.MIDDLE -> style.fontSizePt * X_HEIGHT / 2 - (m.up - m.down) / 2
+                    CssVAlign.TOP, CssVAlign.BOTTOM -> continue
+                    CssVAlign.BASELINE -> 0.0
+                }
+                ascent = maxOf(ascent, m.up + m.raise)
+                below = maxOf(below, m.down - m.raise)
+            }
+            lineHeight = ascent + below
+            // A box aligned to the line's top or bottom grows the line away from that edge, once
+            // the boxes on the baseline have set its height.
+            for (m in boxes.values) when (m.style.verticalAlign) {
+                CssVAlign.TOP -> lineHeight = maxOf(lineHeight, m.up + m.down)
+                CssVAlign.BOTTOM -> if (m.up + m.down > lineHeight) { ascent += m.up + m.down - lineHeight; lineHeight = m.up + m.down }
+                else -> {}
+            }
+            for (m in boxes.values) when (m.style.verticalAlign) {
+                CssVAlign.TOP -> m.raise = ascent - m.up
+                CssVAlign.BOTTOM -> m.raise = ascent - (lineHeight - m.down)
+                else -> {}
+            }
+            // The box's content moves with it: its text, images and decorations.
+            for (c in cells) c.box?.let { b -> boxes[b]?.let { c.shift += it.raise } }
+        }
+        return LineBox(lineHeight, ascent, boxes)
+    }
     private fun layoutLines(
         runs: List<InlineRun>, contentW: Double, contentLeft: Double, topY: Double,
         style: ComputedStyle, marker: String?, markerColor: CssColor,
-        pageStartOffset: Int?, heights: List<Double>,
+        pageStartOffset: Int?, heights: List<Double>, asides: List<Aside>,
     ): List<PositionedLine> {
         val preserve = style.whiteSpace != WhiteSpaceMode.NORMAL && style.whiteSpace != WhiteSpaceMode.NOWRAP
         // A percentage indent is of the block's width, which is the width of its lines here (CSS 2.1, 16.1; #838).
@@ -2350,13 +2463,16 @@ internal class BoxLayout(
         // with its auto as text-align does, but at the start where that justifies (#508, #573).
         val lastAlign = style.textAlignLast?.let { resolvedAlign(it, style.direction) }
             ?: if (align == TextAlign.JUSTIFY) resolvedAlign(TextAlign.START, style.direction) else align
-        // The tops of the lines while they wrap, from the heights of the pass before, else from the
-        // authored line height. A break that clears moves the line after it below its floats (#1176).
+        // The tops of the lines while they wrap, from the heights of the lines above them. A line that is
+        // not full yet has the height it had in the pass before, else the authored line height. A break
+        // that clears moves the line after it below its floats (#1176).
         val estH = (style.lineHeightPt ?: style.fontSizePt * 1.4) * lineHeightScale
-        val hasFloats = activeFloats.isNotEmpty()
+        val hasFloats = activeFloats.isNotEmpty() || asides.any { it.float != null }
+        val boxed = ArrayList<LineBox>()
+        val insets = ArrayList<Pair<Double, Double>>()
         val clears = HashMap<Int, CssClear>()
         val tops = ArrayList<Double>()
-        fun heightOf(i: Int): Double = heights.getOrNull(i) ?: estH
+        fun heightOf(i: Int): Double = boxed.getOrNull(i)?.height ?: heights.getOrNull(i) ?: estH
         fun topOf(i: Int): Double {
             while (tops.size <= i) {
                 val k = tops.size
@@ -2366,7 +2482,6 @@ internal class BoxLayout(
             return tops[i]
         }
         // A line that nothing fits in beside its floats goes down until something does, or no float is there (CSS 2.1, 9.5; #1193).
-        val lowered = HashMap<Int, Double>()
         fun lower(i: Int, need: Double) {
             val indent = if (i == 0) textIndent.coerceAtLeast(0.0) else 0.0
             while (true) {
@@ -2375,12 +2490,42 @@ internal class BoxLayout(
                 if (l + r <= 0.0 || need + indent <= contentW - l - r + FLEX_EPSILON) return
                 val below = floatBottomAfter(top, top + heightOf(i)) ?: return
                 tops[i] = below
-                lowered[i] = below
             }
         }
-        fun insetsFor(i: Int): Pair<Double, Double> =
-            if (!hasFloats) 0.0 to 0.0
-            else floatInsets(contentLeft, contentW, topOf(i), topOf(i) + heightOf(i))
+        // Every word asks for the room of its line, so the last answer stays until a float or the line moves.
+        var askedTop = Double.NaN
+        var askedHeight = 0.0
+        var askedFloats = -1
+        var answer = 0.0 to 0.0
+        fun insetsFor(i: Int): Pair<Double, Double> {
+            if (activeFloats.isEmpty()) return 0.0 to 0.0
+            val top = topOf(i)
+            val height = heightOf(i)
+            if (top != askedTop || height != askedHeight || activeFloats.size != askedFloats) {
+                askedTop = top; askedHeight = height; askedFloats = activeFloats.size
+                answer = floatInsets(contentLeft, contentW, top, top + height)
+            }
+            return answer
+        }
+        // The floats that wait for the line they are in to end, to go below it.
+        val below = ArrayList<LaidFloat>()
+        // A float goes to the top of the line its place is on when it fits beside the text before it
+        // there, else below that line (CSS 2.1, 9.5.1, rules 5 and 6). The text after it wraps around it.
+        fun drop(aside: Aside, i: Int, before: Double) {
+            aside.line = i
+            val float = aside.float ?: return
+            val (l, r) = insetsFor(i)
+            val indent = if (i == 0) textIndent.coerceAtLeast(0.0) else 0.0
+            if (below.isEmpty() && (before <= 0.0 || indent + before + float.width <= contentW - l - r + FLEX_EPSILON)) {
+                dropFloat(float, contentLeft, contentW, topOf(i))
+            } else below += float
+        }
+        fun ended(i: Int, cells: List<Cell>) {
+            insets += insetsFor(i)
+            boxed += lineBox(cells, style, contentW)
+            for (f in below) dropFloat(f, contentLeft, contentW, topOf(i) + heightOf(i))
+            below.clear()
+        }
         val availAt: ((Int) -> Double)? = if (!hasFloats) null else { i ->
             val (l, r) = insetsFor(i)
             (contentW - l - r).coerceAtLeast(1.0)
@@ -2388,7 +2533,7 @@ internal class BoxLayout(
         val ends = ArrayList<KiteLineEnd>()
         val readerStarts = HashMap<Int, Int>()
         val cellLines = wrap(
-            tokenize(runs, style.hyphensAuto, contentW, bidiLevels(runs, baseLevel), inlineImageRoom(style), pageStartOffset), contentW, preserve, availAt,
+            tokenize(runs, style.hyphensAuto, contentW, bidiLevels(runs, baseLevel), inlineImageRoom(style), pageStartOffset, asides), contentW, preserve, availAt,
             // Negative (hanging) indents keep today's behaviour: only a
             // positive indent eats into the first line's budget.
             firstLineIndent = textIndent.coerceAtLeast(0.0),
@@ -2396,6 +2541,9 @@ internal class BoxLayout(
             readerStarts = readerStarts,
             clears = clears,
             startLine = if (hasFloats) ::lower else null,
+            asides = asides,
+            drop = ::drop,
+            endLine = ::ended,
         )
         val lengths = sourceLengths(cellLines, runs)
         val starts = sourceStarts(cellLines, runs.sumOf { codePointCount(it.text) })
@@ -2410,81 +2558,12 @@ internal class BoxLayout(
         }
         val visualLines = bidiLines(cellLines, baseLevel) // logical → visual order (UAX #9)
         val out = ArrayList<PositionedLine>(cellLines.size)
-        var y = topY
         visualLines.forEachIndexed { i, cells ->
-            // An inline-block's content sits in a line of its own inside the box, and only the box's
-            // margin box stands in this line (CSS 2.1, 10.8; #840).
-            val own = if (vertical || cells.none { it.box != null || it.block != null }) cells else cells.filter { it.box == null && it.block == null }
-            val maxFs = own.maxOfOrNull { it.fontSize }?.takeIf { it > 0.0 } ?: style.fontSizePt
-            // A line carrying ruby grows by the reading's ascent: the base text
-            // drops within the line so the overlay fits inside the line box.
-            val rubyBaseFs = cells.filter { it.rubyGroup >= 0 }.maxOfOrNull { it.fontSize } ?: 0.0
-            // Emphasis marks make room as ruby does: over the line, or under it (CSS Text Decoration 3, 3.3, #508).
-            val marked = cells.filter { it.emphasis != null && takesMark(it.cp) }
-            val marksOver = marked.filter { marksOver(it) }.maxOfOrNull { it.fontSize * EMPHASIS_SIZE * 0.8 } ?: 0.0
-            val marksUnder = marked.filter { !marksOver(it) }.maxOfOrNull { it.fontSize * EMPHASIS_SIZE } ?: 0.0
-            val rubyExtra = rubyBaseFs * RUBY_SIZE * 0.8 + marksOver
-            val textHeight = (style.lineHeightPt ?: maxFs * 1.4) * lineHeightScale
-            // CSS 2.1, 10.8.1: the text's ascent A and descent D, from its face or 0.8 and 0.2 em,
-            // and the leading L = line-height - (A + D) split in two around them, so the baseline
-            // sits at L/2 + A below the top of the line box (#852).
-            val textCells = own.filter { it.fontSize > 0.0 && it.imageWidth == 0.0 && it.imageHeight == 0.0 && it.math == null }
-            val a = textCells.maxOfOrNull { (it.face?.ascentEm ?: DEFAULT_ASCENT) * it.fontSize } ?: (maxFs * DEFAULT_ASCENT)
-            val d = textCells.maxOfOrNull { (it.face?.descentEm ?: DEFAULT_DESCENT) * it.fontSize } ?: (maxFs * DEFAULT_DESCENT)
-            var lineHeight = textHeight + rubyExtra + marksUnder
-            // A vertical column centres its glyphs on the central baseline, and keeps its own placement.
-            var ascent = (if (vertical) maxFs * DEFAULT_ASCENT else (textHeight - (a + d)) / 2 + a) + rubyExtra
-            // An inline image grows the line: its bottom sits on the baseline,
-            // so the ascent must cover the image height (descent unchanged).
-            val imgH = own.maxOfOrNull { if (vertical) it.imageWidth else it.imageHeight } ?: 0.0
-            if (imgH > ascent) {
-                lineHeight += imgH - ascent
-                ascent = imgH
-            }
-            // A formula grows the line by its height above the baseline and its depth below it (#32).
-            val mathAscent = own.maxOfOrNull { it.math?.ascent ?: 0.0 } ?: 0.0
-            val mathDescent = own.maxOfOrNull { it.math?.descent ?: 0.0 } ?: 0.0
-            if (mathAscent > ascent) {
-                lineHeight += mathAscent - ascent
-                ascent = mathAscent
-            }
-            if (mathDescent > lineHeight - ascent) lineHeight = ascent + mathDescent
-            // Each inline-block's margin box, placed by its vertical-align (CSS 2.1, 10.8 and 10.8.1; #840).
-            val boxes = if (own === cells) emptyMap() else boxMetrics(cells, contentW)
-            if (boxes.isNotEmpty()) {
-                var below = lineHeight - ascent
-                for (m in boxes.values) {
-                    m.raise = when (m.style.verticalAlign) {
-                        CssVAlign.SUPER -> m.style.fontSizePt * 0.33
-                        CssVAlign.SUB -> -m.style.fontSizePt * 0.16
-                        // The box's midpoint on the parent's baseline plus half its x-height, taken as half an em.
-                        CssVAlign.MIDDLE -> style.fontSizePt * X_HEIGHT / 2 - (m.up - m.down) / 2
-                        CssVAlign.TOP, CssVAlign.BOTTOM -> continue
-                        CssVAlign.BASELINE -> 0.0
-                    }
-                    ascent = maxOf(ascent, m.up + m.raise)
-                    below = maxOf(below, m.down - m.raise)
-                }
-                lineHeight = ascent + below
-                // A box aligned to the line's top or bottom grows the line away from that edge, once
-                // the boxes on the baseline have set its height.
-                for (m in boxes.values) when (m.style.verticalAlign) {
-                    CssVAlign.TOP -> lineHeight = maxOf(lineHeight, m.up + m.down)
-                    CssVAlign.BOTTOM -> if (m.up + m.down > lineHeight) { ascent += m.up + m.down - lineHeight; lineHeight = m.up + m.down }
-                    else -> {}
-                }
-                for (m in boxes.values) when (m.style.verticalAlign) {
-                    CssVAlign.TOP -> m.raise = ascent - m.up
-                    CssVAlign.BOTTOM -> m.raise = ascent - (lineHeight - m.down)
-                    else -> {}
-                }
-                // The box's content moves with it: its text, images and decorations.
-                for (c in cells) c.box?.let { b -> boxes[b]?.let { c.shift += it.raise } }
-            }
-
-            clears[i]?.let { y = maxOf(y, clearY(it)) }
-            lowered[i]?.let { y = maxOf(y, it) }
-            val (leftInset, rightInset) = insetsFor(i)
+            val lineHeight = boxed[i].height
+            val ascent = boxed[i].ascent
+            val boxes = boxed[i].boxes
+            val y = topOf(i)
+            val (leftInset, rightInset) = insets[i]
             val lineAvail = (contentW - leftInset - rightInset).coerceAtLeast(1.0)
             val (lineWidth, interiorSpaces) = measure(cells)
             val firstIndent = if (i == 0) textIndent else 0.0
@@ -2531,7 +2610,6 @@ internal class BoxLayout(
                 it.readerPageStart = i in readerStarts
                 it.insetsHold = !hasFloats || floatInsets(contentLeft, contentW, y, y + lineHeight) == leftInset to rightInset
             })
-            y += lineHeight
         }
         if (out.isEmpty()) {
             val h = (style.lineHeightPt ?: style.fontSizePt * 1.4) * lineHeightScale
@@ -2909,6 +2987,7 @@ internal class BoxLayout(
         levels: List<IntArray>? = null,
         imageRoom: Double = Double.MAX_VALUE,
         pageStartOffset: Int? = null,
+        asides: List<Aside> = emptyList(),
     ): List<Token> {
         val tokens = ArrayList<Token>()
         var word = ArrayList<Cell>()
@@ -2988,11 +3067,15 @@ internal class BoxLayout(
         }
         // The last run that a tate-chu-yoko composition has taken (#508).
         var combinedTo = -1
+        var nextAside = 0
         for ((r, run) in runs.withIndex()) {
             if (r <= combinedTo) continue
             val levelsOfRun = levels?.get(r)
             // A float in a word does not end it: its letters still meet (#1192).
-            if (run.aside != null) continue
+            if (run.aside != null) {
+                if (nextAside < asides.size) asides[nextAside++].token = tokens.size
+                continue
+            }
             if (run.hardBreak) { endWord(); tokens.add(Token.Break(run.clear)); continue }
             // Inline image: one unbreakable single-cell token, sized from CSS
             // width/height (or the HTML attributes, both already in points),
@@ -3555,12 +3638,19 @@ internal class BoxLayout(
         clears: MutableMap<Int, CssClear>? = null,
         /** Told, before a word starts a line, the line's index and the least width the line has to have for it. */
         startLine: ((Int, Double) -> Unit)? = null,
+        /** The floats and the absolute boxes in the text, in its order. */
+        asides: List<Aside> = emptyList(),
+        /** Told, when a line comes to one of them, the line's index and the width of the text before the box on it. */
+        drop: (Aside, Int, Double) -> Unit = { _, _, _ -> },
+        /** Told the index and the cells of each line that is full. */
+        endLine: (Int, List<Cell>) -> Unit = { _, _ -> },
     ): List<List<Cell>> {
         val lines = ArrayList<List<Cell>>()
         var line = ArrayList<Cell>()
         var lineW = 0.0
         var pendingSpaces = ArrayList<Cell>()
         fun commit(end: KiteLineEnd) {
+            endLine(lines.size, line)
             lines.add(line); ends?.add(end)
             line = ArrayList(); lineW = 0.0; pendingSpaces = ArrayList()
         }
@@ -3572,18 +3662,38 @@ internal class BoxLayout(
             val base = availAt?.invoke(lines.size) ?: avail
             return if (lines.isEmpty()) (base - firstLineIndent).coerceAtLeast(1.0) else base
         }
-        for (tok in tokens) when (tok) {
+        var nextAside = 0
+        fun textWidth(): Double = lineW - line.asReversed().takeWhile { isGap(it.cp) }.sumOf { it.width }
+        // Gives the floats before the token [t] their places beside the text that the line has.
+        fun dropBefore(t: Int) {
+            while (nextAside < asides.size && asides[nextAside].token <= t) drop(asides[nextAside++], lines.size, textWidth())
+        }
+        // Gives the next float its place when it stands before or in [cells], which the line would take
+        // next after [leading] points of space. The float may leave them too little room, so they are tried again.
+        fun dropsIn(t: Int, cells: List<Cell>, leading: Double): Boolean {
+            val a = asides.getOrNull(nextAside) ?: return false
+            val last = cells.maxOf { it.src }
+            if (if (last < 0) a.token > t else a.at > last) return false
+            nextAside++
+            val before = cells.sumOf { if (it.src in 0 until a.at) it.width + it.padBefore + it.padAfter else 0.0 }
+            drop(a, lines.size, if (before > 0.0) lineW + leading + before else textWidth())
+            return true
+        }
+        while (nextAside < asides.size && asides[nextAside].at == 0) drop(asides[nextAside++], 0, 0.0)
+        for ((t, tok) in tokens.withIndex()) when (tok) {
             is Token.Break -> {
+                dropBefore(t)
                 commit(KiteLineEnd.HARD)
                 if (tok.clear != CssClear.NONE) clears?.set(lines.size, tok.clear)
             }
             is Token.PageStart -> {
+                dropBefore(t)
                 if (line.isNotEmpty()) {
                     commit(if (pendingSpaces.isNotEmpty() || isGap(line.last().cp)) KiteLineEnd.SPACE else KiteLineEnd.NONE)
                 }
                 readerStarts?.set(lines.size, tok.offset)
             }
-            is Token.Space -> when {
+            is Token.Space -> { dropBefore(t); when {
                 preserve -> {
                     if (tok.tab > 0.0) {
                         // The next stop at least half a space on, as CSS Text 3, 4.2 asks.
@@ -3595,7 +3705,7 @@ internal class BoxLayout(
                     line.add(tok.cell); lineW += tok.width
                 }
                 line.isNotEmpty() -> pendingSpaces.add(tok.cell)
-            }
+            } }
             is Token.Word -> {
                 var cells: List<Cell> = tok.cells
                 var points: List<Int> = tok.hyphenPoints
@@ -3612,6 +3722,7 @@ internal class BoxLayout(
                         startLine(lines.size, if (part == null) w - hang else cells.subList(0, part).sumOf { it.width + it.padBefore + it.padAfter })
                     }
                     if (lineW + leading + w - hang <= lineAvail() || (line.isEmpty() && points.isEmpty() && !tok.overflowWrap && !tok.breakAll)) {
+                        if (dropsIn(t, cells, leading)) continue
                         if (line.isNotEmpty() && space > 0.0) { line.addAll(spaces); lineW += space }
                         line.addAll(cells); lineW += w
                         break
@@ -3621,6 +3732,7 @@ internal class BoxLayout(
                     if (tok.breakAll) {
                         val cut = longestFit(cells, lineAvail() - lineW - leading, line.isEmpty()) { a, b -> heldTogether(a, b, tok.lineBreak) }
                         if (cut > 0) {
+                            if (dropsIn(t, cells.subList(0, cut), leading)) continue
                             if (line.isNotEmpty() && space > 0.0) { line.addAll(spaces); lineW += space }
                             val prefix = cells.subList(0, cut)
                             line.addAll(prefix); lineW += prefix.sumOf { it.width + it.padBefore + it.padAfter }
@@ -3641,6 +3753,7 @@ internal class BoxLayout(
                         if (cells.subList(0, p).sumOf { it.width } + hw <= budget) { split = p; splitHyphenW = hw } else break
                     }
                     if (split > 0) {
+                        if (dropsIn(t, cells.subList(0, split), leading)) continue
                         if (line.isNotEmpty() && space > 0.0) { line.addAll(spaces); lineW += space }
                         val prefix = cells.subList(0, split)
                         line.addAll(prefix); lineW += prefix.sumOf { it.width }
@@ -3653,6 +3766,7 @@ internal class BoxLayout(
                         // overflow-wrap: a word that cannot fit a line of its own breaks after as many
                         // characters as fit, one at least, with no hyphen (#574).
                         val cut = if (tok.overflowWrap) longestFit(cells, lineAvail()) else 0
+                        if (dropsIn(t, if (cut == 0) cells else cells.subList(0, cut), leading)) continue
                         if (cut == 0) {
                             line.addAll(cells); lineW += w // unsplittable + nothing before: overflow rather than loop
                             break
@@ -3671,7 +3785,8 @@ internal class BoxLayout(
                 }
             }
         }
-        if (line.isNotEmpty() || lines.isEmpty()) { lines.add(line); ends?.add(KiteLineEnd.HARD) }
+        dropBefore(tokens.size)
+        if (line.isNotEmpty() || lines.isEmpty()) commit(KiteLineEnd.HARD)
         return lines
     }
 
@@ -3794,19 +3909,21 @@ internal class BoxLayout(
         val s = block.style.within(cw)
         val insets = s.borderLeft.effective + s.paddingLeftPt + s.paddingRightPt + s.borderRight.effective
         val margins = s.marginLeftPt + s.marginRightPt
-        var width = s.widthPt ?: (
-            minOf(maxOf(minContentWidth(block, cw) - insets, contentW - insets - margins), maxContentWidth(block, cw) - insets) + SHRINK_SLACK
-        )
-        s.maxWidthPt?.let { if (width > it) width = it }
-        s.minWidthPt?.let { if (width < it) width = it }
-        layoutBlock(block, s.marginLeftPt, cw, 0.0, forcedWidth = insets + width.coerceAtLeast(0.0))
-        val baseline = if (s.clipsOverflow) null else lastBaseline(block)?.minus(block.y)
-        val atom = BoxMetrics(
-            block.style,
-            above = baseline ?: (block.borderBoxHeight + s.marginBottomPt),
-            below = if (baseline != null) block.borderBoxHeight - baseline else -s.marginBottomPt,
-            marginTop = s.marginTopPt, marginBottom = s.marginBottomPt, marginLeft = s.marginLeftPt,
-        )
+        val atom = laidCells[block]?.takeIf { it.first == contentW }?.second ?: run {
+            var width = s.widthPt ?: (
+                minOf(maxOf(minContentWidth(block, cw) - insets, contentW - insets - margins), maxContentWidth(block, cw) - insets) + SHRINK_SLACK
+            )
+            s.maxWidthPt?.let { if (width > it) width = it }
+            s.minWidthPt?.let { if (width < it) width = it }
+            layoutBlock(block, s.marginLeftPt, cw, 0.0, forcedWidth = insets + width.coerceAtLeast(0.0))
+            val baseline = if (s.clipsOverflow) null else lastBaseline(block)?.minus(block.y)
+            BoxMetrics(
+                block.style,
+                above = baseline ?: (block.borderBoxHeight + s.marginBottomPt),
+                below = if (baseline != null) block.borderBoxHeight - baseline else -s.marginBottomPt,
+                marginTop = s.marginTopPt, marginBottom = s.marginBottomPt, marginLeft = s.marginLeftPt,
+            )
+        }.also { laidCells[block] = contentW to it }
         return Cell(
             0xFFFC, block.borderBoxWidth + margins, inline.fontSizePt, fontSpec(inline.family, inline.bold, inline.italic), inline.ink, 0.0, null,
             href = inline.href, element = inline.element, block = block, atom = atom, level = level, src = src,
@@ -4217,6 +4334,9 @@ internal class BoxLayout(
 
         /** How often the lines of a block beside floats are set again before a last pass takes what comes. */
         const val MAX_FLOAT_PASSES = 4
+
+        /** How often one layout sets boxes beside floats again, before it takes them as they come. */
+        const val MAX_BESIDE_RETRIES = 10_000
 
         /** The most tracks a grid has on either axis, which bounds a hostile line number or span (#35). */
         const val GRID_MAX_TRACKS = 1000
