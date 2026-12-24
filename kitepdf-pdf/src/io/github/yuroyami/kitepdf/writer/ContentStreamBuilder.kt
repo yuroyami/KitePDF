@@ -1,6 +1,7 @@
 package io.github.yuroyami.kitepdf.writer
 
 import io.github.yuroyami.kitepdf.core.ByteArrayBuilder
+import io.github.yuroyami.kitepdf.core.KiteRectangle
 import io.github.yuroyami.kitepdf.core.parser.PdfName
 import io.github.yuroyami.kitepdf.core.parser.PdfString
 
@@ -44,6 +45,25 @@ public class ContentStreamBuilder internal constructor(
 
     /** The size of the font that the last `Tf` set, which [showGlyphs] scales a text rise by. */
     private var currentSize = 0.0
+
+    /** What [annotate] and [link] put on the page, for its owner to write. */
+    internal val annotations = ArrayList<Pair<PdfNewAnnotation, PdfAnnotationInfo>>()
+
+    /* ─── Links and annotations ──────────────────────────────────────────── */
+
+    /**
+     * Makes [rect] of the page a link to the address [uri]. An annotation lies over the page in its
+     * default user space, whatever [transform] the content has set (ISO 32000-1, 12.5.2).
+     */
+    public fun link(rect: KiteRectangle, uri: String): ContentStreamBuilder = annotate(PdfNewAnnotation.Link(rect, uri))
+
+    /** Makes [rect] of the page a link to the page [pageIndex] of the finished document, with [top] as in [PdfNewAnnotation.PageLink]. */
+    public fun link(rect: KiteRectangle, pageIndex: Int, top: Double? = null): ContentStreamBuilder =
+        annotate(PdfNewAnnotation.PageLink(rect, pageIndex, top))
+
+    /** Puts [annotation] on the page, as [PdfEditor.addAnnotation] does. */
+    public fun annotate(annotation: PdfNewAnnotation, info: PdfAnnotationInfo = PdfAnnotationInfo()): ContentStreamBuilder =
+        apply { annotations += annotation to info }
 
     /* ─── Graphics state ─────────────────────────────────────────────────── */
 

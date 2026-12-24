@@ -31,7 +31,7 @@ import io.github.yuroyami.kitepdf.core.parser.PdfString
  */
 public class PdfBuilder {
 
-    private class PageSpec(val width: Double, val height: Double, val content: ByteArray)
+    private class PageSpec(val width: Double, val height: Double, val content: ByteArray, val annotations: List<Pair<PdfNewAnnotation, PdfAnnotationInfo>>)
 
     private val pages = ArrayList<PageSpec>()
     private val fontResourceNames = LinkedHashMap<StandardFont, String>()
@@ -136,7 +136,7 @@ public class PdfBuilder {
      * [newPageContent]). Pages appear in call order.
      */
     public fun addPage(width: Double = 612.0, height: Double = 792.0, content: ContentStreamBuilder): PdfBuilder {
-        pages.add(PageSpec(width, height, content.toByteArray()))
+        pages.add(PageSpec(width, height, content.toByteArray(), content.annotations.toList()))
         return this
     }
 
@@ -188,11 +188,12 @@ public class PdfBuilder {
      */
     public fun build(compress: Boolean = true): ByteArray {
         val built = buildPages(compress)
-        if (parts.isEmpty()) return built
+        if (parts.isEmpty() && pages.all { it.annotations.isEmpty() }) return built
         // The parts go in through the editor, which writes them as it writes them into any document.
         val spec = encryptSpec
         val doc = io.github.yuroyami.kitepdf.PdfDocument.open(built, password = spec?.userPassword ?: ByteArray(0))
         val editor = doc.edit(spec?.random)
+        for ((i, page) in pages.withIndex()) for ((annotation, info) in page.annotations) editor.addAnnotation(doc.pages[i], annotation, info)
         for (part in parts) editor.part()
         return editor.saveRewritten()
     }

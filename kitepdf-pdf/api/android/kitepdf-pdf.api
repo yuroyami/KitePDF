@@ -295,6 +295,7 @@ public final class io/github/yuroyami/kitepdf/PdfAnnotation {
 	public final fun getColor ()Lio/github/yuroyami/kitepdf/core/render/RgbColor;
 	public final fun getContents ()Ljava/lang/String;
 	public final fun getFlags ()I
+	public final fun getInfo ()Lio/github/yuroyami/kitepdf/writer/PdfAnnotationInfo;
 	public final fun getInkLists ()Ljava/util/List;
 	public final fun getInteriorColor ()Lio/github/yuroyami/kitepdf/core/render/RgbColor;
 	public final fun getQuadPoints ()Ljava/util/List;
@@ -1687,6 +1688,8 @@ public final class io/github/yuroyami/kitepdf/text/TextSearchKt {
 }
 
 public final class io/github/yuroyami/kitepdf/writer/ContentStreamBuilder {
+	public final fun annotate (Lio/github/yuroyami/kitepdf/writer/PdfNewAnnotation;Lio/github/yuroyami/kitepdf/writer/PdfAnnotationInfo;)Lio/github/yuroyami/kitepdf/writer/ContentStreamBuilder;
+	public static synthetic fun annotate$default (Lio/github/yuroyami/kitepdf/writer/ContentStreamBuilder;Lio/github/yuroyami/kitepdf/writer/PdfNewAnnotation;Lio/github/yuroyami/kitepdf/writer/PdfAnnotationInfo;ILjava/lang/Object;)Lio/github/yuroyami/kitepdf/writer/ContentStreamBuilder;
 	public final fun beginText ()Lio/github/yuroyami/kitepdf/writer/ContentStreamBuilder;
 	public final fun clip ()Lio/github/yuroyami/kitepdf/writer/ContentStreamBuilder;
 	public final fun clipEvenOdd ()Lio/github/yuroyami/kitepdf/writer/ContentStreamBuilder;
@@ -1700,6 +1703,9 @@ public final class io/github/yuroyami/kitepdf/writer/ContentStreamBuilder {
 	public final fun glyphs (Lio/github/yuroyami/kitepdf/writer/EmbeddedFont;DDDLjava/util/List;Ljava/lang/String;Z)Lio/github/yuroyami/kitepdf/writer/ContentStreamBuilder;
 	public static synthetic fun glyphs$default (Lio/github/yuroyami/kitepdf/writer/ContentStreamBuilder;Lio/github/yuroyami/kitepdf/writer/EmbeddedFont;DDDLjava/util/List;Ljava/lang/String;ZILjava/lang/Object;)Lio/github/yuroyami/kitepdf/writer/ContentStreamBuilder;
 	public final fun lineTo (DD)Lio/github/yuroyami/kitepdf/writer/ContentStreamBuilder;
+	public final fun link (Lio/github/yuroyami/kitepdf/core/KiteRectangle;ILjava/lang/Double;)Lio/github/yuroyami/kitepdf/writer/ContentStreamBuilder;
+	public final fun link (Lio/github/yuroyami/kitepdf/core/KiteRectangle;Ljava/lang/String;)Lio/github/yuroyami/kitepdf/writer/ContentStreamBuilder;
+	public static synthetic fun link$default (Lio/github/yuroyami/kitepdf/writer/ContentStreamBuilder;Lio/github/yuroyami/kitepdf/core/KiteRectangle;ILjava/lang/Double;ILjava/lang/Object;)Lio/github/yuroyami/kitepdf/writer/ContentStreamBuilder;
 	public final fun moveText (DD)Lio/github/yuroyami/kitepdf/writer/ContentStreamBuilder;
 	public final fun moveTo (DD)Lio/github/yuroyami/kitepdf/writer/ContentStreamBuilder;
 	public final fun nextLine ()Lio/github/yuroyami/kitepdf/writer/ContentStreamBuilder;
@@ -1762,6 +1768,18 @@ public final class io/github/yuroyami/kitepdf/writer/FlattenMode : java/lang/Enu
 	public static fun values ()[Lio/github/yuroyami/kitepdf/writer/FlattenMode;
 }
 
+public final class io/github/yuroyami/kitepdf/writer/PdfAnnotationInfo {
+	public fun <init> ()V
+	public fun <init> (Ljava/lang/String;Lio/github/yuroyami/kitepdf/PdfDate;Lio/github/yuroyami/kitepdf/PdfDate;Ljava/lang/String;DLio/github/yuroyami/kitepdf/core/parser/PdfReference;)V
+	public synthetic fun <init> (Ljava/lang/String;Lio/github/yuroyami/kitepdf/PdfDate;Lio/github/yuroyami/kitepdf/PdfDate;Ljava/lang/String;DLio/github/yuroyami/kitepdf/core/parser/PdfReference;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getAuthor ()Ljava/lang/String;
+	public final fun getCreated ()Lio/github/yuroyami/kitepdf/PdfDate;
+	public final fun getModified ()Lio/github/yuroyami/kitepdf/PdfDate;
+	public final fun getName ()Ljava/lang/String;
+	public final fun getOpacity ()D
+	public final fun getReplyTo ()Lio/github/yuroyami/kitepdf/core/parser/PdfReference;
+}
+
 public final class io/github/yuroyami/kitepdf/writer/PdfBuilder {
 	public fun <init> ()V
 	public final fun addPage (DDLio/github/yuroyami/kitepdf/writer/ContentStreamBuilder;)Lio/github/yuroyami/kitepdf/writer/PdfBuilder;
@@ -1784,6 +1802,9 @@ public final class io/github/yuroyami/kitepdf/writer/PdfBuilder {
 
 public final class io/github/yuroyami/kitepdf/writer/PdfEditor {
 	public final fun addAnnotation (Lio/github/yuroyami/kitepdf/PdfPage;Lio/github/yuroyami/kitepdf/writer/PdfNewAnnotation;)Lio/github/yuroyami/kitepdf/core/parser/PdfReference;
+	public final fun addAnnotation (Lio/github/yuroyami/kitepdf/PdfPage;Lio/github/yuroyami/kitepdf/writer/PdfNewAnnotation;Lio/github/yuroyami/kitepdf/writer/PdfAnnotationInfo;)Lio/github/yuroyami/kitepdf/core/parser/PdfReference;
+	public final fun addAnnotation (Lio/github/yuroyami/kitepdf/core/parser/PdfReference;Lio/github/yuroyami/kitepdf/writer/PdfNewAnnotation;Lio/github/yuroyami/kitepdf/writer/PdfAnnotationInfo;)Lio/github/yuroyami/kitepdf/core/parser/PdfReference;
+	public static synthetic fun addAnnotation$default (Lio/github/yuroyami/kitepdf/writer/PdfEditor;Lio/github/yuroyami/kitepdf/core/parser/PdfReference;Lio/github/yuroyami/kitepdf/writer/PdfNewAnnotation;Lio/github/yuroyami/kitepdf/writer/PdfAnnotationInfo;ILjava/lang/Object;)Lio/github/yuroyami/kitepdf/core/parser/PdfReference;
 	public final fun addFlateStream ([BLjava/util/Map;)Lio/github/yuroyami/kitepdf/core/parser/PdfReference;
 	public static synthetic fun addFlateStream$default (Lio/github/yuroyami/kitepdf/writer/PdfEditor;[BLjava/util/Map;ILjava/lang/Object;)Lio/github/yuroyami/kitepdf/core/parser/PdfReference;
 	public final fun addObject (Lio/github/yuroyami/kitepdf/core/parser/PdfObject;)Lio/github/yuroyami/kitepdf/core/parser/PdfReference;
@@ -1834,6 +1855,8 @@ public final class io/github/yuroyami/kitepdf/writer/PdfEditor {
 	public final fun setTrailerEntry (Ljava/lang/String;Lio/github/yuroyami/kitepdf/core/parser/PdfObject;)V
 	public final fun setXmpMetadata (Ljava/lang/String;)V
 	public final fun stampPage (Lio/github/yuroyami/kitepdf/PdfPage;Lkotlin/jvm/functions/Function1;)V
+	public final fun updateAnnotation (Lio/github/yuroyami/kitepdf/core/parser/PdfReference;Lio/github/yuroyami/kitepdf/writer/PdfNewAnnotation;Lio/github/yuroyami/kitepdf/writer/PdfAnnotationInfo;)V
+	public static synthetic fun updateAnnotation$default (Lio/github/yuroyami/kitepdf/writer/PdfEditor;Lio/github/yuroyami/kitepdf/core/parser/PdfReference;Lio/github/yuroyami/kitepdf/writer/PdfNewAnnotation;Lio/github/yuroyami/kitepdf/writer/PdfAnnotationInfo;ILjava/lang/Object;)V
 	public final fun updateObject (Lio/github/yuroyami/kitepdf/core/parser/PdfReference;Lio/github/yuroyami/kitepdf/core/parser/PdfObject;)V
 }
 
@@ -1909,6 +1932,18 @@ public final class io/github/yuroyami/kitepdf/writer/PdfNewAnnotation$Circle : i
 	public final fun getWidth ()D
 }
 
+public final class io/github/yuroyami/kitepdf/writer/PdfNewAnnotation$FileAttachment : io/github/yuroyami/kitepdf/writer/PdfNewAnnotation {
+	public fun <init> (Lio/github/yuroyami/kitepdf/core/KiteRectangle;Ljava/lang/String;[BLjava/lang/String;Ljava/lang/String;Lio/github/yuroyami/kitepdf/core/render/RgbColor;Ljava/lang/String;)V
+	public synthetic fun <init> (Lio/github/yuroyami/kitepdf/core/KiteRectangle;Ljava/lang/String;[BLjava/lang/String;Ljava/lang/String;Lio/github/yuroyami/kitepdf/core/render/RgbColor;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getBytes ()[B
+	public fun getColor ()Lio/github/yuroyami/kitepdf/core/render/RgbColor;
+	public fun getContents ()Ljava/lang/String;
+	public final fun getFilename ()Ljava/lang/String;
+	public final fun getIcon ()Ljava/lang/String;
+	public final fun getMimeType ()Ljava/lang/String;
+	public final fun getRect ()Lio/github/yuroyami/kitepdf/core/KiteRectangle;
+}
+
 public final class io/github/yuroyami/kitepdf/writer/PdfNewAnnotation$FreeText : io/github/yuroyami/kitepdf/writer/PdfNewAnnotation {
 	public fun <init> (Lio/github/yuroyami/kitepdf/core/KiteRectangle;Ljava/lang/String;DLio/github/yuroyami/kitepdf/core/render/RgbColor;Lio/github/yuroyami/kitepdf/core/render/RgbColor;D)V
 	public synthetic fun <init> (Lio/github/yuroyami/kitepdf/core/KiteRectangle;Ljava/lang/String;DLio/github/yuroyami/kitepdf/core/render/RgbColor;Lio/github/yuroyami/kitepdf/core/render/RgbColor;DILkotlin/jvm/internal/DefaultConstructorMarker;)V
@@ -1958,6 +1993,35 @@ public final class io/github/yuroyami/kitepdf/writer/PdfNewAnnotation$Link : io/
 	public final fun getUri ()Ljava/lang/String;
 }
 
+public final class io/github/yuroyami/kitepdf/writer/PdfNewAnnotation$PageLink : io/github/yuroyami/kitepdf/writer/PdfNewAnnotation {
+	public fun <init> (Lio/github/yuroyami/kitepdf/core/KiteRectangle;ILjava/lang/Double;Ljava/lang/String;)V
+	public synthetic fun <init> (Lio/github/yuroyami/kitepdf/core/KiteRectangle;ILjava/lang/Double;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun getColor ()Lio/github/yuroyami/kitepdf/core/render/RgbColor;
+	public fun getContents ()Ljava/lang/String;
+	public final fun getPageIndex ()I
+	public final fun getRect ()Lio/github/yuroyami/kitepdf/core/KiteRectangle;
+	public final fun getTop ()Ljava/lang/Double;
+}
+
+public final class io/github/yuroyami/kitepdf/writer/PdfNewAnnotation$PolyLine : io/github/yuroyami/kitepdf/writer/PdfNewAnnotation {
+	public fun <init> (Ljava/util/List;Lio/github/yuroyami/kitepdf/core/render/RgbColor;DLjava/lang/String;)V
+	public synthetic fun <init> (Ljava/util/List;Lio/github/yuroyami/kitepdf/core/render/RgbColor;DLjava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun getColor ()Lio/github/yuroyami/kitepdf/core/render/RgbColor;
+	public fun getContents ()Ljava/lang/String;
+	public final fun getVertices ()Ljava/util/List;
+	public final fun getWidth ()D
+}
+
+public final class io/github/yuroyami/kitepdf/writer/PdfNewAnnotation$Polygon : io/github/yuroyami/kitepdf/writer/PdfNewAnnotation {
+	public fun <init> (Ljava/util/List;Lio/github/yuroyami/kitepdf/core/render/RgbColor;Lio/github/yuroyami/kitepdf/core/render/RgbColor;DLjava/lang/String;)V
+	public synthetic fun <init> (Ljava/util/List;Lio/github/yuroyami/kitepdf/core/render/RgbColor;Lio/github/yuroyami/kitepdf/core/render/RgbColor;DLjava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun getColor ()Lio/github/yuroyami/kitepdf/core/render/RgbColor;
+	public fun getContents ()Ljava/lang/String;
+	public final fun getInteriorColor ()Lio/github/yuroyami/kitepdf/core/render/RgbColor;
+	public final fun getVertices ()Ljava/util/List;
+	public final fun getWidth ()D
+}
+
 public final class io/github/yuroyami/kitepdf/writer/PdfNewAnnotation$Square : io/github/yuroyami/kitepdf/writer/PdfNewAnnotation {
 	public fun <init> (Lio/github/yuroyami/kitepdf/core/KiteRectangle;Lio/github/yuroyami/kitepdf/core/render/RgbColor;Lio/github/yuroyami/kitepdf/core/render/RgbColor;DLjava/lang/String;)V
 	public synthetic fun <init> (Lio/github/yuroyami/kitepdf/core/KiteRectangle;Lio/github/yuroyami/kitepdf/core/render/RgbColor;Lio/github/yuroyami/kitepdf/core/render/RgbColor;DLjava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
@@ -1974,6 +2038,15 @@ public final class io/github/yuroyami/kitepdf/writer/PdfNewAnnotation$Squiggly :
 	public fun getColor ()Lio/github/yuroyami/kitepdf/core/render/RgbColor;
 	public fun getContents ()Ljava/lang/String;
 	public fun getQuadPoints ()Ljava/util/List;
+}
+
+public final class io/github/yuroyami/kitepdf/writer/PdfNewAnnotation$Stamp : io/github/yuroyami/kitepdf/writer/PdfNewAnnotation {
+	public fun <init> (Lio/github/yuroyami/kitepdf/core/KiteRectangle;Ljava/lang/String;Lio/github/yuroyami/kitepdf/core/render/RgbColor;Ljava/lang/String;)V
+	public synthetic fun <init> (Lio/github/yuroyami/kitepdf/core/KiteRectangle;Ljava/lang/String;Lio/github/yuroyami/kitepdf/core/render/RgbColor;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun getColor ()Lio/github/yuroyami/kitepdf/core/render/RgbColor;
+	public fun getContents ()Ljava/lang/String;
+	public final fun getName ()Ljava/lang/String;
+	public final fun getRect ()Lio/github/yuroyami/kitepdf/core/KiteRectangle;
 }
 
 public final class io/github/yuroyami/kitepdf/writer/PdfNewAnnotation$StrikeOut : io/github/yuroyami/kitepdf/writer/PdfNewAnnotation$TextMarkup {

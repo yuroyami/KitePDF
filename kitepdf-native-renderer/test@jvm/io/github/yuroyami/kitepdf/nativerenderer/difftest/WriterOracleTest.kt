@@ -8,7 +8,10 @@ import io.github.yuroyami.kitepdf.difftest.PdfRenderOracle
 import io.github.yuroyami.kitepdf.KitePDF
 import io.github.yuroyami.kitepdf.core.KiteRectangle
 import io.github.yuroyami.kitepdf.core.parser.PdfReference
+import io.github.yuroyami.kitepdf.core.render.RgbColor
+import io.github.yuroyami.kitepdf.writer.PdfAnnotationInfo
 import io.github.yuroyami.kitepdf.writer.PdfBuilder
+import io.github.yuroyami.kitepdf.writer.PdfNewAnnotation
 import io.github.yuroyami.kitepdf.writer.PdfStreams
 import io.github.yuroyami.kitepdf.writer.StandardFont
 import java.io.ByteArrayOutputStream
@@ -447,6 +450,23 @@ class WriterOracleTest {
         } finally {
             pdf.delete()
             pngs.forEach { it.delete() }
+        }
+    }
+
+    @Test
+    fun mutool_draws_a_new_highlight_at_its_opacity() {
+        assumeTrue("mutool not found, skipping annotation oracle validation.", MuPdfOracle.binary != null)
+        val doc = KitePDF.open(PdfBuilder().page(width = 100.0, height = 100.0) {}.build())
+        val quad = listOf(20.0, 80.0, 80.0, 80.0, 20.0, 20.0, 80.0, 20.0)
+        val highlight = PdfNewAnnotation.Highlight(quad, color = RgbColor(1.0, 0.0, 0.0))
+        val saved = doc.edit().apply { addAnnotation(doc.pages[0], highlight, PdfAnnotationInfo(opacity = 0.5)) }.saveRewritten()
+        val pdf = File.createTempFile("kite-highlight-", ".pdf").apply { writeBytes(saved) }
+        try {
+            val image = requireNotNull(MuPdfOracle.render(pdf, 1, 72)) { "mutool drew nothing" }
+            val pixel = image.getRGB(50, 50)
+            assertTrue((pixel shr 16 and 0xFF) > 0xF8 && (pixel and 0xFF) in 0x78..0x88, "half of red on white, not ${pixel.toString(16)}")
+        } finally {
+            pdf.delete()
         }
     }
 

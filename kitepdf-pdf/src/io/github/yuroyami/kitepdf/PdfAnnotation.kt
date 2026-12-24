@@ -74,6 +74,14 @@ public data class PdfAnnotation(
     val raw: PdfDictionary,
 ) {
 
+    /**
+     * The author, the dates, the name and the opacity of the annotation, and the one it answers (ISO
+     * 32000-1, Tables 164 and 170). An entry that the file does not have is null, and the opacity is 1.
+     */
+    public val info: io.github.yuroyami.kitepdf.writer.PdfAnnotationInfo get() = meta
+
+    private var meta = io.github.yuroyami.kitepdf.writer.PdfAnnotationInfo()
+
     /** The file as [parse] read it, for [attachment]. */
     internal var file: PdfAttachment? = null
 
@@ -143,7 +151,10 @@ public data class PdfAnnotation(
                 borderWidth = parseBorderWidth(dict, refs), borderStyle = parseBorderStyle(dict, refs),
                 borderDash = parseBorderDash(dict, refs),
                 additionalActions = PdfWidgetActions.parse(dict, refs), raw = dict,
-            ).also { if (subtype == Subtype.FileAttachment) it.file = PdfAttachment.ofAnnotation(dict, refs) }
+            ).also {
+                it.meta = io.github.yuroyami.kitepdf.writer.PdfAnnotationInfo.of(dict, refs)
+                if (subtype == Subtype.FileAttachment) it.file = PdfAttachment.ofAnnotation(dict, refs)
+            }
         }
 
         /**

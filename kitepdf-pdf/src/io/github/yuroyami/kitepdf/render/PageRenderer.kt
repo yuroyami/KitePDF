@@ -567,9 +567,7 @@ public class PageRenderer(
         val stream = annot.appearanceStream
         when {
             liveAppearance != null -> renderAppearanceForRect(liveAppearance, annot.rect, state)
-            stream != null -> renderAppearanceForRect(
-                stream, annot.rect, state, noZoom = annot.isNoZoom, opacity = opacityOf(annot),
-            )
+            stream != null -> renderAppearanceForRect(stream, annot.rect, state, noZoom = annot.isNoZoom)
             // A state-keyed appearance whose /AS names no entry paints nothing (#59).
             hasStateAppearances(annot) -> Unit
             else -> synthesizeAppearance(annot, state)
@@ -640,7 +638,11 @@ public class PageRenderer(
         return ChoiceAppearance.build(field, selection ?: field.choiceSelection, annot.raw, annot.rect.width, annot.rect.height, resolver)
     }
 
-    /** `/CA`, the annotation's constant opacity (ISO 32000-1, Table 164), 1 when absent. */
+    /**
+     * `/CA`, the annotation's constant opacity, 1 when absent. It is for an appearance that the reader
+     * makes: an appearance stream states its own transparency (ISO 32000-1, 12.5.6.2, Table 170), and
+     * MuPDF, PDFium and Poppler draw one without it (#1103).
+     */
     private fun opacityOf(annot: io.github.yuroyami.kitepdf.PdfAnnotation): Double =
         when (val ca = annot.raw["CA"]?.resolve(resolver)) {
             is PdfInt -> ca.value.toDouble()

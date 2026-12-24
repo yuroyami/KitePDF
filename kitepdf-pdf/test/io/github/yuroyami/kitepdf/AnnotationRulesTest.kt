@@ -157,13 +157,21 @@ class AnnotationRulesTest {
 
     @Test
     fun annotation_opacity_applies_to_the_whole_appearance() {
-        val calls = TestPdf.calls(pdf(
-            annots = listOf("<< /Type /Annot /Subtype /Square /Rect [50 50 110 110] /CA 0.5 /AP << /N 6 0 R >> >>"),
-            extra = listOf(ap("1 0 0 rg 0 0 40 40 re f 0 0 1 rg 20 20 40 40 re f")),
-        ))
+        val calls = TestPdf.calls(pdf(annots = listOf("<< /Type /Annot /Subtype /Stamp /Name /Draft /Rect [50 50 110 110] /CA 0.5 >>"), extra = emptyList()))
         assertEquals(0.5, calls.filterIsInstance<RecordingCanvas.Call.PushGroup>().single().alpha)
         val inside = calls.dropWhile { it !is RecordingCanvas.Call.PushGroup }.takeWhile { it !is RecordingCanvas.Call.PopGroup }
-        assertEquals(listOf(1.0, 1.0), inside.filterIsInstance<RecordingCanvas.Call.Fill>().map { it.alpha })
+        assertEquals(listOf(1.0), inside.filterIsInstance<RecordingCanvas.Call.Stroke>().map { it.alpha })
+    }
+
+    /** `/CA` is not for an annotation with an appearance stream, which states its own transparency (12.5.6.2, Table 170; #1103). */
+    @Test
+    fun an_appearance_stream_draws_at_its_own_opacity() {
+        val calls = TestPdf.calls(pdf(
+            annots = listOf("<< /Type /Annot /Subtype /Square /Rect [50 50 110 110] /CA 0.5 /AP << /N 6 0 R >> >>"),
+            extra = listOf(ap("1 0 0 rg 0 0 40 40 re f")),
+        ))
+        assertEquals(0, calls.filterIsInstance<RecordingCanvas.Call.PushGroup>().size)
+        assertEquals(1.0, calls.filterIsInstance<RecordingCanvas.Call.Fill>().single().alpha)
     }
 
     @Test

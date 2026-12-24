@@ -27,7 +27,7 @@ class AddAnnotationTest {
         PdfNewAnnotation.StrikeOut(quad, contents = "strike"),
         PdfNewAnnotation.Squiggly(quad, contents = "squiggly"),
         PdfNewAnnotation.Text(KiteRectangle(10.0, 370.0, 30.0, 390.0), "A note é"),
-        PdfNewAnnotation.FreeText(KiteRectangle(20.0, 200.0, 200.0, 240.0), "Free text", color = red),
+        PdfNewAnnotation.FreeText(KiteRectangle(20.0, 200.0, 200.0, 240.0), "Free text", color = red, background = red),
         PdfNewAnnotation.Ink(listOf(listOf(20.0, 20.0, 40.0, 60.0, 60.0, 20.0)), color = red, width = 2.0, contents = "ink"),
         PdfNewAnnotation.Square(KiteRectangle(100.0, 100.0, 160.0, 150.0), interiorColor = RgbColor(0.0, 1.0, 0.0), contents = "square"),
         PdfNewAnnotation.Circle(KiteRectangle(170.0, 100.0, 230.0, 150.0), contents = "circle"),

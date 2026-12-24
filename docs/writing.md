@@ -360,6 +360,23 @@ PdfBuilder()
 
 When several pages draw the same `PdfImage` object, the PDF holds the image once.
 
+## Links and annotations
+
+`link` makes a rectangle of the page open an address or another page of the document, counted from 0. `annotate` adds any [annotation](editing.md#annotations):
+
+```kotlin
+PdfBuilder()
+    .page {
+        text(StandardFont.Helvetica, 12.0, 72.0, 700.0, "Chapter 2")
+        link(KiteRectangle(72.0, 696.0, 130.0, 712.0), pageIndex = 1)
+        link(KiteRectangle(72.0, 660.0, 200.0, 676.0), "https://example.com")
+    }
+    .page { text(StandardFont.Helvetica, 24.0, 72.0, 700.0, "Chapter 2") }
+    .build()
+```
+
+A link draws nothing of its own.
+
 ## Password protection
 
 `encrypt` protects the new document with AES-256. The user password and the owner password both open the file. The permissions ask readers not to print, copy or change the document, but a reader can ignore them (see [Permissions](reading.md#permissions)).

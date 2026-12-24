@@ -197,7 +197,17 @@ editor.removeAnnotation(page, note)
 val bytes = editor.saveRewritten()
 ```
 
-The subtypes are `Highlight`, `Underline`, `StrikeOut`, `Squiggly`, `Text`, `FreeText`, `Ink`, `Square`, `Circle`, `Line` and `Link`. A search hit's quads are in display space; turn them into page space with the page's transform before you pass them.
+The subtypes are `Highlight`, `Underline`, `StrikeOut`, `Squiggly`, `Text`, `FreeText`, `Ink`, `Square`, `Circle`, `Line`, `Polygon`, `PolyLine`, `Stamp`, `FileAttachment`, `Link` and `PageLink`, which is a link to another page. The `color` of a `FreeText` is its border and `background` fills it. A search hit's quads are in display space; turn them into page space with the page's transform before you pass them.
+
+A comment can name its author, a date, an opacity and the comment it answers. `PdfAnnotation.info` reads them back:
+
+```kotlin
+val first = editor.addAnnotation(page, note, PdfAnnotationInfo(author = "Ada", opacity = 0.5))
+editor.addAnnotation(page, reply, PdfAnnotationInfo(author = "Grace", replyTo = first))
+
+// Draw another text or colour in place of an annotation. It keeps its author and its replies.
+editor.updateAnnotation(first, changedNote)
+```
 
 ## Page content
 

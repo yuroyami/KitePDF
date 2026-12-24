@@ -21,8 +21,11 @@ import io.github.yuroyami.kitepdf.core.render.RgbColor
  */
 internal object AnnotationAppearance {
 
-    /** The appearance for [annot], or null for a subtype this object does not draw. */
-    fun synthesize(annot: PdfAnnotation, refs: IndirectResolver): PdfStream? {
+    /**
+     * The appearance for [annot], or null for a subtype this object does not draw. [border] is the
+     * colour of a free text's border, which has no entry of its own in the dictionary (#1104).
+     */
+    fun synthesize(annot: PdfAnnotation, refs: IndirectResolver, border: RgbColor? = null): PdfStream? {
         val w = annot.rect.width
         val h = annot.rect.height
         if (!(w > 0.0 && h > 0.0 && w.isFinite() && h.isFinite())) return null
@@ -32,7 +35,7 @@ internal object AnnotationAppearance {
             PdfAnnotation.Subtype.FileAttachment -> (annot.color ?: NOTE_YELLOW).let { icon(attachmentIcon(name, it), it, w, h) }
             PdfAnnotation.Subtype.Caret -> caret(annot.color ?: CARET_BLUE, w, h)
             PdfAnnotation.Subtype.Stamp -> stamp(name ?: "Draft", annot.color, w, h)
-            PdfAnnotation.Subtype.FreeText -> freeText(annot, refs, w, h)
+            PdfAnnotation.Subtype.FreeText -> freeText(annot, refs, w, h, border)
             else -> null
         }
     }
@@ -129,7 +132,7 @@ internal object AnnotationAppearance {
      * keeps the fill in `/C` and PDF 2.0 names it `/IC`; the border takes the text
      * colour. A callout line, `/CL`, is drawn in the border colour.
      */
-    private fun freeText(annot: PdfAnnotation, refs: IndirectResolver, w: Double, h: Double): PdfStream {
+    private fun freeText(annot: PdfAnnotation, refs: IndirectResolver, w: Double, h: Double, borderColor: RgbColor?): PdfStream {
         val dict = annot.raw
         val da = FieldAppearance.parseDA((resolved(dict["DA"], refs) as? PdfString)?.asText())
         val font = standardFontFor(da.fontName)
@@ -151,7 +154,7 @@ internal object AnnotationAppearance {
         if (boxW > 0.0 && boxH > 0.0) {
             fill?.let { out.ascii("${rgb(it)} rg ${fmt(left)} ${fmt(bottom)} ${fmt(boxW)} ${fmt(boxH)} re f\n") }
         }
-        val strokeColor = strokeOps(da.colorOps)
+        val strokeColor = borderColor?.let { "${rgb(it)} RG" } ?: strokeOps(da.colorOps)
         val callout = (resolved(dict["CL"], refs) as? PdfArray)?.mapNotNull { numberOf(resolved(it, refs)) }
         if (callout != null && (callout.size == 4 || callout.size == 6)) {
             out.ascii("$strokeColor ${fmt(border.coerceAtLeast(0.5))} w ")

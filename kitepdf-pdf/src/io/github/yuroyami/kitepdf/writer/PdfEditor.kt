@@ -155,6 +155,15 @@ public class PdfEditor internal constructor(
 
     private fun text(s: String) = PdfString(PdfText.encodeTextString(s))
 
+    /** The page [pageIndex] with [top] at the top of the window, or the whole page (ISO 32000-1, 12.3.2.2). */
+    private fun destination(pageIndex: Int, top: Double?): PdfObject {
+        val page = pageRefAt(pageIndex)
+        val nul = io.github.yuroyami.kitepdf.core.parser.PdfNull
+        return io.github.yuroyami.kitepdf.core.parser.PdfArray(
+            if (top != null) listOf(page, PdfName("XYZ"), nul, PdfReal(top), nul) else listOf(page, PdfName("Fit")),
+        )
+    }
+
     /**
      * Embeds [bytes] as the attachment [name] in the catalog's `/Names /EmbeddedFiles` tree (ISO
      * 32000-1, 7.11.4), replacing one of the same name. The embedded file stream has [mimeType] as
@@ -171,6 +180,18 @@ public class PdfEditor internal constructor(
         modified: io.github.yuroyami.kitepdf.PdfDate? = null,
         relationship: String? = null,
     ) {
+        rewriteAttachments(name, fileSpecification(name, bytes, mimeType, description, modified, relationship), relationship != null)
+    }
+
+    /** A file specification with [bytes] embedded in it (ISO 32000-1, 7.11.3 and 7.11.4). */
+    private fun fileSpecification(
+        name: String,
+        bytes: ByteArray,
+        mimeType: String?,
+        description: String?,
+        modified: io.github.yuroyami.kitepdf.PdfDate?,
+        relationship: String?,
+    ): PdfReference {
         val params = linkedMapOf<String, PdfObject>(
             "Size" to PdfInt(bytes.size.toLong()),
             "CheckSum" to PdfString(io.github.yuroyami.kitepdf.crypto.Md5.hash(bytes)),
@@ -187,8 +208,7 @@ public class PdfEditor internal constructor(
         )
         description?.let { spec["Desc"] = text(it) }
         relationship?.let { spec["AFRelationship"] = PdfName(it) }
-        val specRef = addObject(PdfDictionary(spec))
-        rewriteAttachments(name, specRef, relationship != null)
+        return addObject(PdfDictionary(spec))
     }
 
     /** Removes the attachment [name] from the `/EmbeddedFiles` tree and from the catalog's `/AF`, if it is there. */
@@ -256,14 +276,7 @@ public class PdfEditor internal constructor(
                 }
                 when {
                     item.namedDestination != null -> dict["Dest"] = text(item.namedDestination)
-                    item.pageIndex != null -> {
-                        val page = pageRefAt(item.pageIndex)
-                        val nul = io.github.yuroyami.kitepdf.core.parser.PdfNull
-                        dict["Dest"] = io.github.yuroyami.kitepdf.core.parser.PdfArray(
-                            if (item.top != null) listOf(page, PdfName("XYZ"), nul, io.github.yuroyami.kitepdf.core.parser.PdfReal(item.top), nul)
-                            else listOf(page, PdfName("Fit")),
-                        )
-                    }
+                    item.pageIndex != null -> dict["Dest"] = destination(item.pageIndex, item.top)
                 }
                 updateObject(refs[i], PdfDictionary(dict))
             }
@@ -508,17 +521,72 @@ public class PdfEditor internal constructor(
      * (ISO 32000-1, 12.5). The annotation gets its own `/AP /N` appearance stream (12.5.5), so
      * another viewer draws it as KitePDF does, the Print flag, and `/P` naming the page. It goes
      * last in the page's `/Annots`, so it draws above the annotations already there (#638).
+     * `/M` and `/CreationDate` are the current time.
      */
-    public fun addAnnotation(page: PdfPage, annotation: PdfNewAnnotation): PdfReference {
-        val pageRef = pageReference(page)
-        val dict = AnnotationWriter.dictionary(annotation)
-        val appearance = addObject(AnnotationWriter.appearance(annotation, dict, effective))
-        val withAppearance = withEntry(withEntry(dict, "AP", PdfDictionary(linkedMapOf("N" to appearance))), "P", pageRef)
-        val ref = addObject(withAppearance)
+    public fun addAnnotation(page: PdfPage, annotation: PdfNewAnnotation): PdfReference =
+        addAnnotation(page, annotation, PdfAnnotationInfo())
+
+    /**
+     * [addAnnotation] with an author, dates, a name, an opacity and the annotation it answers, as
+     * [info] has them. A date that [info] leaves out is the current time (#1103).
+     */
+    public fun addAnnotation(page: PdfPage, annotation: PdfNewAnnotation, info: PdfAnnotationInfo): PdfReference =
+        addAnnotation(pageReference(page), annotation, info)
+
+    /** The same for the page [page] names, such as one that [appendPage] or [graftPage] made (#1096). */
+    public fun addAnnotation(page: PdfReference, annotation: PdfNewAnnotation, info: PdfAnnotationInfo = PdfAnnotationInfo()): PdfReference {
+        val pageRef = page
+        val now = XmpSync.now()
+        val dict = LinkedHashMap(annotationDict(annotation, info.opacity).map)
+        dict["P"] = pageRef
+        dict["M"] = PdfString((info.modified ?: now).toString().encodeToByteArray())
+        dict["CreationDate"] = PdfString((info.created ?: info.modified ?: now).toString().encodeToByteArray())
+        info.author?.let { dict["T"] = text(it) }
+        info.name?.let { dict["NM"] = text(it) }
+        info.replyTo?.let { dict["IRT"] = it }
+        val ref = addObject(PdfDictionary(dict))
         val pageDict = effectivePageDict(pageRef)
         val existing = (pageDict["Annots"]?.resolve(effective) as? io.github.yuroyami.kitepdf.core.parser.PdfArray)?.items.orEmpty()
         updateObject(pageRef, withEntry(pageDict, "Annots", io.github.yuroyami.kitepdf.core.parser.PdfArray(existing + ref)))
         return ref
+    }
+
+    /**
+     * Draws [annotation] in place of the annotation [ref] of the document, which keeps its reference and
+     * its place on the page: use it to change the text, the colour or the rectangle (#1103). What
+     * [info] gives replaces what the annotation had. With null it keeps its author, name, date of
+     * creation, opacity and the annotation it answers. `/M` becomes the date of [info] or the current time.
+     */
+    public fun updateAnnotation(ref: PdfReference, annotation: PdfNewAnnotation, info: PdfAnnotationInfo? = null) {
+        val old = effectiveObject(ref.objectNumber) as? PdfDictionary
+            ?: throw IllegalArgumentException("Object ${ref.objectNumber} is no annotation")
+        val opacity = (info ?: PdfAnnotationInfo.of(old, effective)).opacity
+        val dict = LinkedHashMap(old.map.filterKeys { it !in AnnotationWriter.OWN_KEYS && it != "CA" })
+        dict.putAll(annotationDict(annotation, opacity).map)
+        dict["M"] = PdfString((info?.modified ?: XmpSync.now()).toString().encodeToByteArray())
+        info?.created?.let { dict["CreationDate"] = PdfString(it.toString().encodeToByteArray()) }
+        info?.author?.let { dict["T"] = text(it) }
+        info?.name?.let { dict["NM"] = text(it) }
+        info?.replyTo?.let { dict["IRT"] = it }
+        updateObject(ref, PdfDictionary(dict))
+    }
+
+    /** The dictionary of [annotation] with its appearance at [opacity] and what it points to. */
+    private fun annotationDict(annotation: PdfNewAnnotation, opacity: Double): PdfDictionary {
+        val dict = AnnotationWriter.dictionary(annotation)
+        val drawn = AnnotationWriter.appearance(annotation, dict, effective, translucent = opacity < 1.0)
+        var look = addObject(drawn)
+        // An appearance stream states its own transparency, and /CA is for a reader that makes one (12.5.6.2).
+        if (opacity < 1.0) look = addObject(AnnotationWriter.translucent(look, drawn.dict.getValue("BBox"), opacity, annotation is PdfNewAnnotation.Highlight))
+        val map = LinkedHashMap(dict.map)
+        map["AP"] = PdfDictionary(linkedMapOf("N" to look))
+        if (opacity < 1.0) map["CA"] = PdfReal(opacity)
+        when (annotation) {
+            is PdfNewAnnotation.PageLink -> map["Dest"] = destination(annotation.pageIndex, annotation.top)
+            is PdfNewAnnotation.FileAttachment -> map["FS"] = fileSpecification(annotation.filename, annotation.bytes, annotation.mimeType, null, null, null)
+            else -> {}
+        }
+        return PdfDictionary(map)
     }
 
     /**
@@ -641,6 +709,7 @@ public class PdfEditor internal constructor(
      * [setChoiceValue], several values to a list box, so the appearances are written as a fill
      * writes them. Returns the names it could not apply: a field the form does not have, or a
      * value that names no state of its button. Neither is an error.
+        for ((annotation, info) in csb.annotations) addAnnotation(page, annotation, info)
      */
     public fun importFormData(data: ByteArray): List<String> {
         val skipped = ArrayList<String>()
@@ -694,7 +763,7 @@ public class PdfEditor internal constructor(
      *
      * The appearance is drawn where the renderer draws it (ISO 32000-1, 12.5.5): its `/BBox`
      * through its `/Matrix`, fitted to `/Rect`, at its own size for NoZoom, the `/AS` state of a
-     * check box or radio button, and `/CA` as the opacity of its paints. It becomes a form XObject
+     * check box or radio button. It becomes a form XObject
      * of the page's resources, drawn with `q cm Do Q` after the page's own content, which stays as
      * it was. With the form's `/NeedAppearances` set, a text or choice widget is drawn from its
      * value rather than from its stored appearance (12.7.2). An annotation that has no appearance
@@ -710,7 +779,6 @@ public class PdfEditor internal constructor(
         val needs = runCatching { base.acroForm?.needAppearances == true }.getOrDefault(false)
         val resources = LinkedHashMap(effectiveResources(ref, page)?.map ?: emptyMap())
         val xobjects = LinkedHashMap((resources["XObject"]?.resolve(effective) as? PdfDictionary)?.map ?: emptyMap())
-        val states = LinkedHashMap((resources["ExtGState"]?.resolve(effective) as? PdfDictionary)?.map ?: emptyMap())
         val drawn = StringBuilder()
         val kept = ArrayList<PdfObject>()
         val flattened = ArrayList<PdfReference>()
@@ -748,16 +816,6 @@ public class PdfEditor internal constructor(
             val stream = appearance.resolve(effective) as PdfStream
             val m = appearanceMatrix(stream, annot.rect, annot.isNoZoom)
             drawn.append("q ")
-            val opacity = when (val ca = dict["CA"]?.resolve(effective)) {
-                is io.github.yuroyami.kitepdf.core.parser.PdfReal -> ca.value
-                is PdfInt -> ca.value.toDouble()
-                else -> 1.0
-            }.coerceIn(0.0, 1.0)
-            if (opacity < 1.0) {
-                val gs = fresh("KGs", states)
-                states[gs] = PdfDictionary(linkedMapOf("CA" to io.github.yuroyami.kitepdf.core.parser.PdfReal(opacity), "ca" to io.github.yuroyami.kitepdf.core.parser.PdfReal(opacity)))
-                drawn.append("/$gs gs ")
-            }
             drawn.append("${fmtNum(m.a)} ${fmtNum(m.b)} ${fmtNum(m.c)} ${fmtNum(m.d)} ${fmtNum(m.e)} ${fmtNum(m.f)} cm /$name Do Q\n")
             (item as? PdfReference)?.let(flattened::add)
         }
@@ -771,7 +829,6 @@ public class PdfEditor internal constructor(
         out.append("\n${wrap.close}".encodeToByteArray())
         out.append(drawn.toString().encodeToByteArray())
         resources["XObject"] = PdfDictionary(xobjects)
-        if (states.isNotEmpty()) resources["ExtGState"] = PdfDictionary(states)
         var newPage = withEntry(pageDict, "Contents", addObject(PdfStreams.flate(out.toByteArray())))
         newPage = withEntry(newPage, "Resources", PdfDictionary(resources))
         newPage = if (kept.isEmpty()) withoutKeys(newPage, listOf("Annots")) else withEntry(newPage, "Annots", io.github.yuroyami.kitepdf.core.parser.PdfArray(kept))
