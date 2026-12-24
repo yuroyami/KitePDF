@@ -1395,8 +1395,9 @@ public class EpubDocument internal constructor(
         val pages = laid.pages
         val anchors = ArrayList<Pair<String, Double>>()
         // The line of an inline element comes first, since a box around it only gives where its text starts (#1219).
-        collectMarks(laid.root) { id, y -> anchors.add(id to y) }
-        collectAnchors(laid.root) { id, y -> anchors.add(id to y) }
+        val boxes = ArrayList<Pair<String, Double>>()
+        collectAnchors(laid.root, { id, y -> anchors.add(id to y) }) { id, y -> boxes.add(id to y) }
+        anchors.addAll(boxes)
         return ChapterSummary(
             pageCount = pages.size,
             startYs = DoubleArray(pages.size) { pages[it].startY },
@@ -1970,29 +1971,20 @@ public class EpubDocument internal constructor(
     private fun textLengthOf(page: PageRender): Int =
         page.lines.sumOf { it.sourceLength }
 
-    /** The ids of the inline elements in [box], each with the top of the line it stands on. */
-    private fun collectMarks(box: LayoutBox, sink: (String, Double) -> Unit) {
-        when (box) {
-            is BlockBox -> for (c in box.children) collectMarks(c, sink)
-            is TableBox -> for (r in box.rows) for (cell in r.cells) collectMarks(cell, sink)
-            is TextBlockBox -> {
-                for ((id, at) in box.marks) (box.lines.lastOrNull { it.sourceStart <= at } ?: box.lines.firstOrNull())?.let { sink(id, it.yTop) }
-                for (line in box.lines) for (b in line.blocks) collectMarks(b, sink)
-            }
-            else -> {}
-        }
-    }
-
-    private fun collectAnchors(box: LayoutBox, sink: (String, Double) -> Unit) {
+    /** Gives [marks] the ids of the inline elements in [box], each with the top of its line, and [sink] those of the boxes. */
+    private fun collectAnchors(box: LayoutBox, marks: (String, Double) -> Unit, sink: (String, Double) -> Unit) {
         when (box) {
             is BlockBox -> {
                 for (id in box.anchors) sink(id, box.y)
-                for (c in box.children) collectAnchors(c, sink)
+                for (c in box.children) collectAnchors(c, marks, sink)
             }
-            is TableBox -> for (r in box.rows) for (cell in r.cells) collectAnchors(cell, sink)
+            is TableBox -> for (r in box.rows) for (cell in r.cells) collectAnchors(cell, marks, sink)
             is ImageBox -> for (id in box.anchors) sink(id, box.y)
             // An inline-block that holds blocks keeps its ids in its own boxes (#840).
-            is TextBlockBox -> for (line in box.lines) for (b in line.blocks) collectAnchors(b, sink)
+            is TextBlockBox -> {
+                InlineMarks.place(box.marks, box.lines, marks)
+                for (line in box.lines) for (b in line.blocks) collectAnchors(b, marks, sink)
+            }
             else -> {}
         }
     }

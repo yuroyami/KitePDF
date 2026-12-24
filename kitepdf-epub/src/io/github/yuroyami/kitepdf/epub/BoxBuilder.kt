@@ -166,7 +166,7 @@ internal class BoxBuilder(
          */
         fun flush(beforeBlock: Boolean = false) {
             if (inl.hasContent()) {
-                val marks = if (beforeBlock) inl.marks.filter { it.second < inl.textLength() } else inl.marks.toList()
+                val marks = inl.takeMarks(beforeBlock)
                 children.add(TextBlockBox(style, inl.take(), pendingMarker, markerColor).also { it.semantics = sem; it.marks = marks })
                 pendingMarker = null
             } else {
@@ -1134,15 +1134,14 @@ internal class BoxBuilder(
         val activeLink: String? get() = linkHref
 
         /** The ids of the inline elements since the last block, each with where in the text it starts (#1219). */
-        val marks = ArrayList<Pair<String, Int>>(0)
+        private val marks = InlineMarks()
 
         fun mark(id: String) {
             // A space that waits belongs before what follows the mark, so it stands before the mark too.
-            if (id.isNotBlank()) marks.add(id to textLength() + if (pendingSpace && blockHasContent && !lastWasBreak) 1 else 0)
+            if (id.isNotBlank()) marks.add(id, runs, waiting = if (pendingSpace && blockHasContent && !lastWasBreak) 1 else 0)
         }
 
-        /** How long the text is so far, in code points, as [PositionedLine.sourceStart] counts. */
-        fun textLength(): Int = runs.sumOf { codePointCount(it.text) }
+        fun takeMarks(beforeBlock: Boolean): List<Pair<String, Int>> = marks.take(runs, beforeBlock)
 
         fun hasContent() = runs.any { it.text.isNotEmpty() || it.hardBreak }
 
