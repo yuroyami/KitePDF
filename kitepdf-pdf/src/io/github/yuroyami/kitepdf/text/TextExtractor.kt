@@ -128,13 +128,30 @@ public object TextExtractor {
         private var rightward = 0
         private var lastStart = Double.NaN
 
-        /** Whether an `/ActualText` wrote on this line: its text reads in logical order already. */
-        private var lineReplaced = false
+        /**
+         * The same count between shows that both hold right-to-left letters, right minus left. In a
+         * line of both directions these moves alone tell visual order from logical order.
+         */
+        private var rtlMoves = 0
+        private var lastRtl = false
+
+        /**
+         * Where the `/ActualText` replacements of this line stand in the text. Each one reads in
+         * logical order, but they follow the glyphs they stand for, so a producer that marks each
+         * letter or word on its own leaves them in visual order among each other (#1394).
+         */
+        private val replacements = ArrayList<IntRange>()
 
         /** Ends the line being written: a right-to-left one in visual order turns into logical order. */
         fun finishLine() {
             val start = lineStart.coerceAtMost(sb.length)
-            if (!lineReplaced && leftward <= rightward && LogicalOrder.hasRtl(sb.subSequence(start, sb.length))) {
+            if (inVisualOrder() && LogicalOrder.hasRtl(sb.subSequence(start, sb.length))) {
+                // A replacement joins visual characters, so it stands as they do before the line turns.
+                val level = LogicalOrder.levelOf(sb.subSequence(start, sb.length))
+                for (r in replacements) {
+                    val visual = LogicalOrder.toVisual(sb.substring(r), level)
+                    sb.setRange(r.first, r.last + 1, visual)
+                }
                 val line = sb.substring(start)
                 // Spaces at either end stay where they are.
                 val body = line.trim()
@@ -146,17 +163,38 @@ public object TextExtractor {
             lineStart = sb.length
             leftward = 0
             rightward = 0
+            rtlMoves = 0
             lastStart = Double.NaN
-            lineReplaced = false
+            lastRtl = false
+            replacements.clear()
         }
 
-        /** Counts which way the show at [at] moved along the line from the one before. */
-        private fun track(at: Shown) {
+        /**
+         * Whether the shows of this line stand in visual order. A line with a replacement needs a
+         * move to the right as evidence: a single replacement reads in logical order as it is.
+         */
+        private fun inVisualOrder(): Boolean = when {
+            replacements.isEmpty() -> leftward <= rightward
+            rtlMoves != 0 -> rtlMoves > 0
+            else -> leftward < rightward
+        }
+
+        /** Counts which way the show of [text] at [at] moved along the line from the one before. */
+        private fun track(text: String, at: Shown) {
             val along = at.x0 * at.ux + at.y0 * at.uy
             val end = at.x1 * at.ux + at.y1 * at.uy
-            if (end < along) leftward++
-            if (!lastStart.isNaN()) { if (along < lastStart) leftward++ else rightward++ }
+            val rtl = LogicalOrder.hasRtl(text)
+            if (end < along) {
+                leftward++
+                if (rtl) rtlMoves--
+            }
+            if (!lastStart.isNaN()) {
+                val left = along < lastStart
+                if (left) leftward++ else rightward++
+                if (rtl && lastRtl) { if (left) rtlMoves-- else rtlMoves++ }
+            }
             lastStart = along
+            lastRtl = rtl
         }
 
         /** The shows that stayed, by their text, the latest first. */
@@ -365,15 +403,17 @@ public object TextExtractor {
             }
             if (at != null && !blank) remember(text, at)
             write(text)
-            if (at != null && !blank) track(at)
+            if (at != null && !blank) track(text, at)
         }
 
         /** Writes the `/ActualText` [text] of a sequence that opens, and keeps what its end needs to take it back. */
         private fun replace(text: String) {
             val r = if (RedrawnText.blank(text)) null else Replacement(text, sb.length, breaks, heldBreaks)
             write(text)
-            lineReplaced = true
-            r?.end = sb.length
+            if (r != null) {
+                r.end = sb.length
+                replacements.add(r.end - text.length until r.end)
+            }
             replacement = r
         }
 
@@ -403,10 +443,12 @@ public object TextExtractor {
             if (again) {
                 // As if the text had never been written and the replacement were a skipped show.
                 sb.setLength(r.mark)
+                replacements.removeLastOrNull()
                 heldBreaks = max(r.heldBreaks, r.breaks)
                 skippedSinceText = true
             } else if (at != null) {
                 remember(r.text, at)
+                track(r.text, at)
             }
         }
 

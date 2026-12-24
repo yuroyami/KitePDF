@@ -31,6 +31,21 @@ internal object LogicalOrder {
     /**
      * [text], in logical order, in the visual order the same pass turns back into it: a
      * replacement text joins the visual characters of its line, so it must stand as they do.
+     * [level] is the paragraph level of that line, or null to take the one of [text].
      */
-    fun toVisual(text: String): String = fromVisual(text)
+    fun toVisual(text: String, level: Int? = null): String {
+        val (order, _) = Bidi.logicalOrder(text, level) ?: return text
+        return buildString(text.length) { for (i in order) append(text[i]) }
+    }
+
+    /** The paragraph level [of] takes for the line [text]: 1 with at least as many right-to-left letters as left-to-right ones. */
+    fun levelOf(text: CharSequence): Int {
+        var rtl = 0
+        var ltr = 0
+        for (c in text) when (Bidi.classify(c.code)) {
+            Bidi.R, Bidi.AL -> rtl++
+            Bidi.L -> ltr++
+        }
+        return if (rtl >= ltr) 1 else 0
+    }
 }
