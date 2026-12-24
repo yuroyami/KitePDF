@@ -56,4 +56,21 @@ class RawTextCommentTest {
         assertEquals("a", texts(KiteXml.tokenize(source)))
         assertEquals("<!-- x  a", texts(KiteXml.tokenizeHtml("<style><!-- x </style> a")), "the end tag ends it, not the arrow")
     }
+
+    /** A `script` that the code of a script writes inside `<!--` takes the next end tag (HTML, 13.2.5.20 to 13.2.5.31). */
+    @Test
+    fun a_script_that_writes_a_script() {
+        fun html(source: String) = texts(KiteXml.tokenizeHtml(source))
+        val code = "<!-- document.write(\"<script src='x.js'></script>\"); //-->"
+        assertEquals(code + "a", html("<script>$code</script><p>a</p>"))
+        assertEquals("a", EpubDocument.openHtml("<script>$code</script><p>a</p>".encodeToByteArray()).pages[0].let { page ->
+            RecordingCanvas().also { page.renderTo(it, KiteMatrix.IDENTITY) }.calls.filterIsInstance<RecordingCanvas.Call.Glyphs>().joinToString("") { it.text }
+        })
+        assertEquals("<!--<script></script>-->a", html("<script><!--<script></script>--></script>a"))
+        assertEquals("w('<script>')a", html("<script>w('<script>')</script>a"), "outside <!-- it takes none")
+        assertEquals("<!--><script>a", html("<script><!--><script></script>a"), "<!--> closes itself")
+        assertEquals("<!-- <scripts> a", html("<script><!-- <scripts> </script>a"), "another name")
+        assertEquals("<!-- <script> a", html("<script><!-- <script> </script>a"), "without a second end tag the first one stands")
+        assertEquals("<!-- <style> a", html("<style><!-- <style> </style>a"), "a style has no such state")
+    }
 }
