@@ -36,10 +36,6 @@ internal class SvgTimeline private constructor(
         internal val values: MutableMap<String, MutableList<Use>>,
         internal val base: (String) -> Any?,
         internal val sheet: List<CssAnimation>,
-        /** Whether percentages of the CSS transform are of the element's own box, and not of the viewport. */
-        val ownBox: Boolean,
-        /** Whether a style says what the transform turns around. */
-        internal val origin: Boolean,
     )
 
     /** What the time gives one element: attributes and properties as they are written, and a transform. */
@@ -64,13 +60,14 @@ internal class SvgTimeline private constructor(
             var m = part("translate").concat(part("rotate")).concat(part("scale"))
             if (offset != null) m = m.concat(offset)
             m = m.concat(part("transform"))
-            val x = box.x + (origin?.first?.of(box.width) ?: 0.0)
-            val y = box.y + (origin?.second?.of(box.height) ?: 0.0)
-            return KiteMatrix.translation(x, y).concat(m).concat(KiteMatrix.translation(-x, -y))
+            return CssTransform.around(m, origin, box)
         }
     }
 
     private val schedule = SmilSchedule(timed, inputs)
+
+    /** The places in [targets], those deepest in the tree first: the box of a group is around what moves in it. */
+    val innerFirst: List<Int> by lazy { targets.indices.sortedByDescending { i -> generateSequence(targets[i].element) { it.parent }.count() } }
 
     /** This timeline with [more] that happened. */
     fun with(more: List<SmilInput>): SvgTimeline = SvgTimeline(root, timed, inputs + more, targets, sheetTargets, lock)
@@ -137,16 +134,9 @@ internal class SvgTimeline private constructor(
                 else -> values[name] = mixed(name, a as AnimationValue, b as AnimationValue, p)
             }
         }
-        // An attribute turns around the origin that a style gives, as CSS does (CSS Transforms 1, 6). It is said for these only.
-        val listed = if (lists.isEmpty()) attributes["transform"] else null
-        if (listed != null && origin == null && target.origin) {
-            val m = SvgImage.parseTransform(listed)
-            val whole = listOf(CssTransformItem(CssTransformItem.Kind.MATRIX, doubleArrayOf(m.a, m.b, m.c, m.d, m.e, m.f)))
-            lists["transform"] = Triple(whole, whole, 0.0)
-        }
         for ((name, value) in values) {
             val text = if (name in PARTS_OF_ONE && value is AnimationValue.Numbers) value.with(doubleArrayOf(value.values[0].coerceIn(0.0, 1.0))).text else value.text
-            if (name in SvgStyles.PROPERTIES) properties[name] = text else attributes[name] = text
+            if (name in SvgStyles.PROPERTIES && name !in SvgStyles.CSS_ONLY) properties[name] = text else attributes[name] = text
         }
         // An element with an animation stays on its path before and after that.
         val offset = if (distance == null && lists.isEmpty() && target.sheet.isEmpty()) null else offset(target, distance)
@@ -409,16 +399,14 @@ internal class SvgTimeline private constructor(
 
         /** The value of [name] that [el] has without animation, as text. */
         private fun baseText(el: KiteXmlNode.Element, name: String): String =
-            (if (name in SvgStyles.PROPERTIES) geometry.styleOf(el, name) else el.attrs[name])?.trim()?.takeIf { it.isNotEmpty() } ?: initialOf(el, name)
+            (if (name in SvgStyles.PROPERTIES && name !in SvgStyles.CSS_ONLY) geometry.styleOf(el, name) else el.attrs[name])?.trim()?.takeIf { it.isNotEmpty() } ?: initialOf(el, name)
 
         /** Reads what a declaration in a keyframe, or the style under it, says of [name]. */
         private fun read(el: KiteXmlNode.Element, name: String, raw: String): Any? {
             val u = unitsOf(el)
             return when (name) {
                 "transform" -> CssTransform.parse(raw, u.fontSize)
-                "translate" -> CssTransform.parse(if (raw == "none") raw else "translate(${raw.trim().split(' ').filter { it.isNotEmpty() }.take(2).joinToString(",")})", u.fontSize)
-                "scale" -> CssTransform.parse(if (raw == "none") raw else "scale(${raw.trim().split(' ').filter { it.isNotEmpty() }.take(2).joinToString(",")})", u.fontSize)
-                "rotate" -> CssTransform.parse(if (raw == "none") raw else "rotate(${raw.trim().removePrefix("z ")})", u.fontSize)
+                "translate", "rotate", "scale" -> CssTransform.property(name, raw, u.fontSize)
                 ORIGIN -> CssTransform.origin(raw, u.fontSize)
                 DISTANCE -> CssLength.parse(raw, u.fontSize)
                 "transform-box", PATH, TURN -> null
@@ -480,20 +468,18 @@ internal class SvgTimeline private constructor(
                     el, effects[el] ?: LinkedHashMap(),
                     base = { name -> known.getOrPut(name) { base(el, name, style) } },
                     sheet = styled[el].orEmpty(),
-                    ownBox = style["transform-box"]?.trim()?.lowercase().let { it == "fill-box" || it == "content-box" || it == "stroke-box" || it == "border-box" },
-                    // A transform in CSS wins over the one of the attribute, animated or not.
-                    origin = ORIGIN in style && geometry.styleOf(el, "transform").orEmpty() == el.attrs["transform"].orEmpty(),
                 )
             }
             return SvgTimeline(root, timed, inputs, targets, styled)
         }
 
         private fun base(el: KiteXmlNode.Element, name: String, style: Map<String, String>): Any? = when (name) {
-            "transform" -> CssTransform.parse(geometry.styleOf(el, name) ?: "none", unitsOf(el).fontSize)
-            "translate", "rotate", "scale" -> style[name]?.let { read(el, name, it) } ?: emptyList<CssTransformItem>()
-            ORIGIN -> (style[ORIGIN]?.let { CssTransform.origin(it, unitsOf(el).fontSize) })
+            "transform" -> geometry.styleOf(el, SvgStyles.DECLARED_TRANSFORM)?.let { CssTransform.parse(it, unitsOf(el).fontSize) }
+                ?: geometry.styleOf(el, name)?.let { CssTransform.parse(it, unitsOf(el).fontSize, lenient = true) }.orEmpty()
+            "translate", "rotate", "scale" -> geometry.styleOf(el, name)?.let { read(el, name, it) } ?: emptyList<CssTransformItem>()
+            ORIGIN -> geometry.styleOf(el, ORIGIN)?.let { CssTransform.origin(it, unitsOf(el).fontSize) }
                 // The outermost svg is a box of CSS, whose origin is its middle (CSS Transforms 1, 6).
-                ?: if (el === root) CssLength(0.0, 50.0) to CssLength(0.0, 50.0) else CssLength.ZERO to CssLength.ZERO
+                ?: if (el === root) CssTransform.CENTRE else CssLength.ZERO to CssLength.ZERO
             DISTANCE -> CssLength.parse(style[DISTANCE] ?: "0", unitsOf(el).fontSize) ?: CssLength.ZERO
             TURN -> style[TURN]
             PATH -> style[PATH]?.trim()?.takeIf { it.startsWith("path(") }

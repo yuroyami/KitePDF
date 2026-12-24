@@ -78,6 +78,7 @@ public class SvgGeometry(
     /** Reads [element] and what is under it again, after its attribute [name] changed. */
     public fun attributeChanged(element: KiteXmlNode.Element, name: String) {
         epoch++
+        if (made?.measuresContent == true) return reset()
         val local = name.substringAfterLast(':').lowercase()
         when {
             element === root || element.tag == "style" -> return reset()
@@ -93,7 +94,7 @@ public class SvgGeometry(
     /** Reads [parent] again after [child] came into it or went out of it. */
     public fun childChanged(parent: KiteXmlNode.Element, child: KiteXmlNode.Element) {
         epoch++
-        if (hostStyle != null || made?.styles?.looksAround(null) == true) return reset()
+        if (hostStyle != null || made?.measuresContent == true || made?.styles?.looksAround(null) == true) return reset()
         var ids = false
         val pending = arrayListOf(child)
         while (pending.isNotEmpty()) {
@@ -111,7 +112,7 @@ public class SvgGeometry(
     /** Reads [parent] again after the text in it changed. */
     public fun textChanged(parent: KiteXmlNode.Element) {
         epoch++
-        if (parent.tag == "style" || made?.styles?.looksAround(null) == true) reset() else forgetAbove(parent)
+        if (parent.tag == "style" || made?.measuresContent == true || made?.styles?.looksAround(null) == true) reset() else forgetAbove(parent)
     }
 
     /** Reads everything again. */
@@ -205,16 +206,22 @@ public class SvgGeometry(
         val fit = vb?.let { image.viewBoxFit(it, width, height, attribute(root, "preserveAspectRatio")).matrix } ?: KiteMatrix.IDENTITY
         val outside = SvgImage.Paint(viewportWidth = vb?.get(2) ?: width, viewportHeight = vb?.get(3) ?: height)
         image.rootPaint = outside
-        val m = fit.concat(transformOf(root))
         val paint = image.resolvePaint(root, outside, container = true)
+        val m = fit.concat(transformOf(root, paint, 0))
         Node(
             root, paint, paint, m, m, m, doubleArrayOf(0.0, 0.0, width, height) to KiteMatrix.IDENTITY, opensViewport = true,
             events = eventsOf(root, "auto"), owner = null, uses = emptyList(), depth = 0,
         )
     }
 
-    private fun transformOf(el: KiteXmlNode.Element): KiteMatrix =
-        image.styleOrAttr(el, "transform")?.let { SvgImage.parseTransform(it) } ?: KiteMatrix.IDENTITY
+    private fun transformOf(el: KiteXmlNode.Element, paint: SvgImage.Paint, depth: Int): KiteMatrix =
+        if (isTextPart(el)) KiteMatrix.IDENTITY else image.transformOf(el, paint, depth) ?: KiteMatrix.IDENTITY
+
+    /** The matrix that [element] has of its own, as the renderer reads it. */
+    internal fun ownMatrix(element: KiteXmlNode.Element): KiteMatrix = nodeOf(element).let { transformOf(element, it.paint, it.depth) }
+
+    /** What a transform of [element] counts from. */
+    internal fun transformBox(element: KiteXmlNode.Element): SvgBox = nodeOf(element).let { image.transformBox(element, it.paint, it.depth) }
 
     private fun eventsOf(el: KiteXmlNode.Element, inherited: String): String =
         image.styleOrAttr(el, "pointer-events")?.trim()?.lowercase()?.takeUnless { it == "inherit" || it.isEmpty() } ?: inherited
@@ -230,14 +237,19 @@ public class SvgGeometry(
         return node
     }
 
-    /** The node of [el] inside [parent], or as the instance that the `<use>` [parent] makes of it. */
-    private fun place(el: KiteXmlNode.Element, parent: Node, owner: KiteXmlNode.Element?, uses: List<KiteXmlNode.Element>): Node {
+    /**
+     * The node of [el] inside [parent], or as the instance that the `<use>` [parent] makes of it. With a
+     * paint that is [given], it is without its own transform, which waits for the box of this node.
+     */
+    private fun place(
+        el: KiteXmlNode.Element, parent: Node, owner: KiteXmlNode.Element?, uses: List<KiteXmlNode.Element>, given: SvgImage.Paint? = null,
+    ): Node {
         val tag = el.tag.lowercase()
         val ofUse = parent.tag == "use"
-        val paint = image.resolvePaint(el, parent.inner, tag in SvgImage.CONTAINERS || tag == "symbol")
+        val paint = given ?: image.resolvePaint(el, parent.inner, tag in SvgImage.CONTAINERS || tag == "symbol")
         // SVG 2, 5.6: the x and y of a use move what it shows, after its own transform.
         var toParent = if (ofUse) KiteMatrix.translation(image.num(parent.el, "x", parent.paint), image.num(parent.el, "y", parent.paint)) else KiteMatrix.IDENTITY
-        if (tag != "symbol") toParent = toParent.concat(transformOf(el))
+        if (tag != "symbol" && given == null) toParent = toParent.concat(transformOf(el, paint.copy(useTargets = uses), parent.depth + 1))
         var window: Pair<DoubleArray, KiteMatrix>? = null
         var inner = paint
         val opens = tag == "svg" || (tag == "symbol" && ofUse)
@@ -296,6 +308,9 @@ public class SvgGeometry(
     /** A viewport of no size draws nothing (SVG 2, 8.2). */
     private fun isClosed(node: Node): Boolean = node.window?.first?.let { it[2] <= 0.0 || it[3] <= 0.0 } == true
 
+    /** Whether [el] is a part of the text around it, where a transform does nothing: a `<tspan>`, a `<textPath>`. */
+    private fun isTextPart(el: KiteXmlNode.Element): Boolean = el.tag.lowercase() in TEXT_PARTS
+
     /** Whether `display: none` on [el] or above it takes the element out of the picture. */
     private fun isGone(el: KiteXmlNode.Element): Boolean {
         var at: KiteXmlNode.Element? = el
@@ -316,7 +331,7 @@ public class SvgGeometry(
     ): KiteRectangle? {
         if (isGone(element)) return null
         val node = nodeOf(element)
-        val box = (if (element.tag.lowercase() in TEXT_PARTS) textBox(node) else box(node, Parts(fill, stroke, markers, clipped), Budget()))
+        val box = (if (isTextPart(element)) textBox(node) else box(node, Parts(fill, stroke, markers, clipped), Budget()))
             ?: (if (fill) emptyBox(node) else null)
         return box?.let { KiteRectangle(it[0], it[1], it[2], it[3]) }
     }
@@ -334,7 +349,7 @@ public class SvgGeometry(
         val plain: Boolean get() = fill && !stroke && !markers && !clipped
     }
 
-    private class Budget { var left = SvgImage.MAX_RENDER_ELEMENTS }
+    private class Budget(var left: Int = SvgImage.MAX_RENDER_ELEMENTS)
 
     private fun box(node: Node, parts: Parts, budget: Budget): DoubleArray? {
         fresh(node)
@@ -747,6 +762,23 @@ public class SvgGeometry(
         charsIn(nodeOf(element)).indexOfLast { !it.pathHidden && inCell(it, x, y) }
 
     public companion object {
+        /**
+         * The box of what [el] draws in [image], before a transform of its own, with its strokes for [stroke],
+         * and how many elements that took. [paint] is that of [el], [depth] how deep it is, and [limit] the
+         * most elements to look at. Nothing is kept, so any thread may ask.
+         */
+        internal fun contentBox(
+            image: SvgImage, el: KiteXmlNode.Element, paint: SvgImage.Paint, depth: Int, stroke: Boolean, limit: Int,
+        ): Pair<DoubleArray?, Int> {
+            val geometry = SvgGeometry(image.root).also { it.made = image }
+            val i = KiteMatrix.IDENTITY
+            val above = Node(image.root, paint, paint, i, i, i, null, opensViewport = false, events = "auto", owner = el, uses = paint.useTargets, depth = depth - 1)
+            val node = geometry.place(el, above, el, paint.useTargets, given = paint)
+            val budget = Budget(limit)
+            val box = geometry.box(node, Parts(fill = true, stroke = stroke, markers = false, clipped = false), budget) ?: geometry.emptyBox(node)
+            return box?.let { moved(it, node.toParent) } to limit - budget.left
+        }
+
         /** The numbers of [text] as an SVG list writes them, such as `points`, up to the first that is none (SVG 2, 4.2). */
         public fun numbers(text: String): DoubleArray = SvgImage.numbers(text)
 
