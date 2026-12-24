@@ -165,5 +165,5 @@ builder.buildTo { bytes, offset, length -> out.write(bytes, offset, length) }
 - KitePDF checks the header of an image, and does not decode all of it. An image that is damaged further on goes into the comic and shows as a grey page.
 - An image file can have up to 128 MiB, which is also what the reader takes.
 - A RAR 4 archive opens only when its pages are stored and not compressed.
-- `KiteDoc` takes a ZIP for a comic only when all its files are images, apart from `ComicInfo.xml`, `Thumbs.db`, `desktop.ini` and hidden files. An edited comic keeps its other files, so one with a `readme.txt` opens with `CbzDocument.open` and not with `KiteDoc.open`.
+- `KiteDoc` takes a ZIP for a comic when it has images and a `ComicInfo.xml` at its root, or when all its files are images, apart from `Thumbs.db`, `desktop.ini` and hidden files. A ZIP with a `readme.txt` and without a `ComicInfo.xml` opens with `CbzDocument.open` and not with `KiteDoc.open`.
 - KitePDF does not write RAR, 7z or TAR.

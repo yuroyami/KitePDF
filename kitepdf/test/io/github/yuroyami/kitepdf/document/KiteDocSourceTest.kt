@@ -68,6 +68,7 @@ class KiteDocSourceTest {
         assertIs<EpubDocument>(KiteDoc.open(CountingSource(sampleEpub())))
         assertIs<EpubDocument>(KiteDoc.open(CountingSource(sampleEpub(mimetypeFirst = false))))
         assertIs<CbzDocument>(KiteDoc.open(CountingSource(storedZip(listOf("p1.bmp" to bmp(), "p2.bmp" to bmp())))))
+        assertIs<CbzDocument>(KiteDoc.open(CountingSource(storedZip(listOf("p1.bmp" to bmp(), "readme.txt" to bmp(), "ComicInfo.xml" to "<ComicInfo/>".encodeToByteArray())))))
         assertEquals(72.0, assertIs<XpsDocument>(KiteDoc.open(CountingSource(xps()))).pages.single().displayWidth)
         val svg = """<svg xmlns="http://www.w3.org/2000/svg" width="64" height="32"><rect width="8" height="8"/></svg>"""
         assertIs<SvgDocument>(KiteDoc.open(CountingSource(svg.encodeToByteArray())))
