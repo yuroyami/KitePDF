@@ -504,7 +504,7 @@ public class EpubDocument internal constructor(
         if (KiteDataUrl.isDataUrl(href)) return href
         val path = href.substringBefore('#')
         if (path.isEmpty() || (!isBlobUrl(path) && FRAME_SCHEME.containsMatchIn(path))) return null
-        return path
+        return parsed.storedPath(path)
     }
 
     private fun layFrame(chapter: Int, path: String, width: Double, height: Double): PageRender? {
@@ -514,7 +514,7 @@ public class EpubDocument internal constructor(
             sp.rules, settings.fontSize, width, directionOf(sp.tree), height,
             readerRules = readerRules, useAuthorCss = settings.usePublisherCss, fixedSizeScale = fixedSizeScaleOf(chapter), vertical = false,
         )
-        val build = BoxBuilder(resolver, sp.path, parsed::mediaTypeOf, true, canvasImages::get, parsed::hasFile) { href -> resolvePath(sp.docDir, href) }.start(sp.tree)
+        val build = BoxBuilder(resolver, sp.path, parsed::mediaTypeOf, true, canvasImages::get, parsed::hasFile) { href -> parsed.storedPath(resolvePath(sp.docDir, href)) }.start(sp.tree)
         while (!build.step()) Unit
         val root = checkNotNull(build.box)
         val fonts = if (sp.localFaces.isEmpty()) parsed.fonts else parsed.fonts.with(sp.localFaces)
@@ -587,7 +587,7 @@ public class EpubDocument internal constructor(
             val found = ArrayList<String>()
             fun walk(e: KiteXmlNode.Element) {
                 embeddedSource(e)?.takeIf { !FRAME_SCHEME.containsMatchIn(it) }?.let { src ->
-                    val path = resolvePath(dir, src).substringBefore('#')
+                    val path = parsed.storedPath(resolvePath(dir, src).substringBefore('#'))
                     if (path !in ancestors && path !in out && path !in found && ancestors.size < MAX_FRAME_DEPTH) found += path
                 }
                 for (c in e.children) if (c is KiteXmlNode.Element) walk(c)
@@ -613,7 +613,7 @@ public class EpubDocument internal constructor(
      */
     internal fun frameTargetOf(dir: String, e: KiteXmlNode.Element): String? {
         val src = embeddedSource(e) ?: return null
-        val path = framePathOf(if (KiteDataUrl.isDataUrl(src)) src else resolvePath(dir, src)) ?: return null
+        val path = framePathOf(if (KiteDataUrl.isDataUrl(src)) src else parsed.storedPath(resolvePath(dir, src))) ?: return null
         return if (e.tag == "object" && !parsed.hasFile(path)) null else path
     }
 
@@ -875,7 +875,7 @@ public class EpubDocument internal constructor(
             vertical = !parsed.isFixed(chapter),
         )
         onResolver(resolver)
-        return BoxBuilder(resolver, sp.path, parsed::mediaTypeOf, parsed.tracksElements(chapter), canvasImages::get, parsed::hasFile) { href -> resolvePath(sp.docDir, href) }.start(sp.tree)
+        return BoxBuilder(resolver, sp.path, parsed::mediaTypeOf, parsed.tracksElements(chapter), canvasImages::get, parsed::hasFile) { href -> parsed.storedPath(resolvePath(sp.docDir, href)) }.start(sp.tree)
     }
 
     /**
@@ -1625,7 +1625,7 @@ public class EpubDocument internal constructor(
 
     /** The chapter a zip path belongs to, or null when it is not on the spine. */
     private fun chapterOfPath(path: String): Int? =
-        parsed.spinePaths.indexOfFirst { it == path }.takeIf { it >= 0 }
+        parsed.storedPath(path).let { stored -> parsed.spinePaths.indexOfFirst { it == stored } }.takeIf { it >= 0 }
 
     /**
      * The element an internal link points at, to show a note, a glossary entry or a

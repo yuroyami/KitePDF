@@ -336,8 +336,8 @@ public object KiteDoc {
 
     /** An archive that carries the OCF container and a package file or the EPUB `mimetype`. */
     private fun isEpubDirectory(zip: ZipReader): Boolean = runCatching {
-        "META-INF/container.xml" in zip.names &&
-            (zip.readText("mimetype")?.trim() == EPUB_MIMETYPE || zip.names.any { it.endsWith(".opf") })
+        zip.entry("META-INF/container.xml") != null &&
+            (zip.readText("mimetype")?.trim() == EPUB_MIMETYPE || zip.names.any { it.endsWith(".opf", ignoreCase = true) })
     }.getOrDefault(false)
 
     /** The page extensions of `CbzDocument`, which keeps the same set (#755). */

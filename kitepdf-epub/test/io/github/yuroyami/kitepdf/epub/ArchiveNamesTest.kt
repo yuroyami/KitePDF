@@ -1,12 +1,14 @@
 package io.github.yuroyami.kitepdf.epub
 
+import io.github.yuroyami.kitepdf.core.KiteWarningSink
+import io.github.yuroyami.kitepdf.core.KiteWarnings
 import io.github.yuroyami.kitepdf.core.render.RecordingCanvas
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
-/** Names that the archive of a book lists twice (#1184). */
+/** Names of files that the book spells in another case (EPUB 3.3, 4.2.3; #1177), and names that the archive lists twice (#1184). */
 class ArchiveNamesTest {
 
     private val container = """<container version="1.0"><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>"""
@@ -29,6 +31,47 @@ class ArchiveNamesTest {
     private fun texts(book: EpubDocument) = book.pages.map { it.textContent().plainText.trim() }
 
     private fun calls(book: EpubDocument) = book.pages.flatMap { page -> RecordingCanvas().also { page.renderTo(it) }.calls }
+
+    private fun warningsOf(block: () -> Unit): List<String> {
+        val warnings = ArrayList<String>()
+        val previous = KiteWarnings.sink
+        KiteWarnings.sink = KiteWarningSink { warnings += it }
+        try { block() } finally { KiteWarnings.sink = previous }
+        return warnings
+    }
+
+    @Test
+    fun a_chapter_a_picture_and_a_style_sheet_in_another_case() {
+        val one = page("""<p>one <a href="CH2.xhtml">two</a></p><img src="../images/red.bmp" alt=""/>""", """<link rel="stylesheet" href="../Styles/Main.css"/>""")
+        val bytes = book(
+            listOf("text/ch1.xhtml", "Text/ch2.xhtml", "images/Red.bmp", "styles/main.css"),
+            listOf(
+                "OEBPS/Text/Ch1.xhtml" to one.encodeToByteArray(),
+                "OEBPS/Text/ch2.xhtml" to page("<p>two</p>").encodeToByteArray(),
+                "OEBPS/Images/red.bmp" to EpubFixtures.bmp2x1(),
+                "OEBPS/styles/main.CSS" to "p{font-size:40px}".encodeToByteArray(),
+            ),
+        )
+        val doc = EpubDocument.open(bytes)
+        assertEquals(listOf("one two", "two"), texts(doc))
+        assertEquals(1, calls(doc).filterIsInstance<RecordingCanvas.Call.Image>().size)
+        assertEquals(30.0, calls(doc).filterIsInstance<RecordingCanvas.Call.Glyphs>().first().fontSize, 0.01)
+        assertEquals("OEBPS/Text/Ch1.xhtml", doc.chapterPath(0))
+        assertEquals(1, doc.pageIndexOfHref(doc.pages[0].links.single().href))
+    }
+
+    @Test
+    fun an_opf_in_another_case() {
+        val bytes = book(listOf("a.xhtml"), listOf("OEBPS/a.xhtml" to page("<p>one</p>").encodeToByteArray()), opf = "oebps/Content.opf")
+        assertEquals(listOf("one"), texts(EpubDocument.open(bytes)))
+    }
+
+    @Test
+    fun a_chapter_that_is_not_there_is_reported() {
+        val bytes = book(listOf("a.xhtml", "b.xhtml"), listOf("OEBPS/a.xhtml" to page("<p>one</p>").encodeToByteArray()))
+        val warnings = warningsOf { assertEquals(listOf("one"), texts(EpubDocument.open(bytes))) }
+        assertTrue(warnings.any { "OEBPS/b.xhtml" in it }, "$warnings")
+    }
 
     @Test
     fun the_last_of_two_entries_with_one_name_counts() {

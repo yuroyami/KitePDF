@@ -254,6 +254,21 @@ class ZipReaderTest {
     }
 
     @Test
+    fun a_name_in_another_case_finds_the_one_entry_it_can_mean() {
+        // #1177
+        val reader = ZipReader(
+            ZipFixture.build(
+                listOf(ZipFixture.Spec("Text/Ch1.xhtml", hello), ZipFixture.Spec("a.png", hello), ZipFixture.Spec("A.png", long)),
+            ),
+        )
+        assertContentEquals(hello, reader.read("text/ch1.xhtml"))
+        assertEquals("Text/Ch1.xhtml", reader.entry("TEXT/ch1.XHTML")?.name)
+        assertContentEquals(hello, reader.read("a.png"))
+        assertContentEquals(long, reader.read("A.png"))
+        assertNull(reader.read("A.PNG"), "either file could be meant")
+    }
+
+    @Test
     fun malformed_central_directory_lengths_do_not_escape_the_archive_bounds() {
         val zip = ZipFixture.build(listOf(ZipFixture.Spec("a.txt", hello))).copyOf()
         val central = signatureOffset(zip, 0x02014b50)
