@@ -2007,7 +2007,7 @@ public class PageRenderer(
                 else -> {
                     val paint = {
                         canvas.strokePath(
-                            built, s.ctm, s.strokeColor, s.lineWidth,
+                            built, s.ctm, s.strokeColor, strokeWidth(s),
                             alpha = s.strokeAlpha, blendMode = s.blendMode,
                             dashArray = dashOf(s), dashPhase = dashPhaseOf(s),
                             lineCap = s.lineCap, lineJoin = s.lineJoin, miterLimit = s.miterLimit,
@@ -2150,6 +2150,11 @@ public class PageRenderer(
         if (!canNest() || !activeTilings.add(placeless)) return
         formDepth++
         try {
+            if (cells.count > FINE_TILES && renderFineTiling(pat, clipPath, s, evenOdd, alpha, color, cells.area)) return
+            if (!cells.canReplay) {
+                kiteWarn { "pattern: a fill of ${cells.count} cells is left out, as the canvas cannot repeat the pixels of one" }
+                return
+            }
             renderTilingCells(pat, clipPath, s, evenOdd, alpha, color, cells)
         } finally {
             formDepth--
@@ -2157,10 +2162,19 @@ public class PageRenderer(
         }
     }
 
-    /** The cells of a tiling pattern that a fill needs, by column and by row. */
-    private class TilingRange(val i0: Int, val i1: Int, val j0: Int, val j1: Int)
+    /**
+     * The cells of a tiling pattern that a fill needs, by column [i0] to [i1] and by row [j0] to [j1], and the
+     * part of the device, [area], that they fill. The lattice is unbounded, so the numbers can pass an Int.
+     */
+    private class TilingRange(val i0: Double, val i1: Double, val j0: Double, val j1: Double, val area: DoubleArray) {
+        val count: Double get() = (i1 - i0 + 1) * (j1 - j0 + 1)
 
-    /** The cells of [pat] that can touch the fill of [clipPath], or null when there are none or too many. */
+        /** Whether the cells are few enough to draw each of them. */
+        val canReplay: Boolean
+            get() = count <= MAX_TILES && i0 >= Int.MIN_VALUE && i1 <= Int.MAX_VALUE && j0 >= Int.MIN_VALUE && j1 <= Int.MAX_VALUE
+    }
+
+    /** The cells of [pat] that can touch the fill of [clipPath], or null when there are none. */
     private fun tilingRange(pat: KitePattern.Tiling, clipPath: KitePath, s: GraphicsState): TilingRange? {
         val xs = pat.xStep
         val ys = pat.yStep
@@ -2189,12 +2203,83 @@ public class PageRenderer(
         val fi1 = kotlin.math.ceil((pMaxX - pat.bbox.left) / axs) - 1
         val fj0 = kotlin.math.floor((pMinY - pat.bbox.top) / ays) + 1
         val fj1 = kotlin.math.ceil((pMaxY - pat.bbox.bottom) / ays) - 1
-        val spanI = fi1 - fi0 + 1
-        val spanJ = fj1 - fj0 + 1
-        if (!(spanI >= 1.0 && spanJ >= 1.0 && spanI * spanJ <= MAX_TILES)) return null
-        if (fi0 < Int.MIN_VALUE || fi1 > Int.MAX_VALUE || fj0 < Int.MIN_VALUE || fj1 > Int.MAX_VALUE) return null
-        return TilingRange(fi0.toInt(), fi1.toInt(), fj0.toInt(), fj1.toInt())
+        if (!(fi1 >= fi0 && fj1 >= fj0)) return null
+        return TilingRange(fi0, fi1, fj0, fj1, dev)
     }
+
+    /**
+     * Fills [clipPath] with very many cells of [pat]: the cell draws once, into pixels, and each
+     * pixel of the fill in [dev] takes the mean of what it covers of the lattice (#1073). MuPDF and
+     * PDFium repeat a bitmap of the cell too, and ISO 32000-1, 8.7.3.1 knows no limit to the count.
+     * Returns false, having drawn nothing, when the canvas has no pixels to give.
+     */
+    private fun renderFineTiling(
+        pat: KitePattern.Tiling, clipPath: KitePath, s: GraphicsState, evenOdd: Boolean, alpha: Double,
+        color: RgbColor, dev: DoubleArray,
+    ): Boolean {
+        val xs = kotlin.math.abs(pat.xStep)
+        val ys = kotlin.math.abs(pat.yStep)
+        // The cells whose box reaches into the period from the pattern's origin to one step.
+        val i0 = kotlin.math.floor(-pat.bbox.right / xs) + 1
+        val i1 = kotlin.math.ceil((xs - pat.bbox.left) / xs) - 1
+        val j0 = kotlin.math.floor(-pat.bbox.top / ys) + 1
+        val j1 = kotlin.math.ceil((ys - pat.bbox.bottom) / ys) - 1
+        if (!((i1 - i0 + 1) * (j1 - j0 + 1) <= FINE_TILES) || kotlin.math.abs(i0) > FINE_TILES || kotlin.math.abs(j0) > FINE_TILES) return false
+        canvas.pushClip(clipPath, s.ctm, evenOdd)
+        try {
+            val region = io.github.yuroyami.kitepdf.core.KiteRectangle(dev[0], dev[1], dev[2], dev[3])
+            return canvas.rasterStep(region, KiteMatrix.IDENTITY) { scope ->
+                val toPixels = scope.toPixels.concat(pat.matrix)
+                val toPattern = toPixels.invert() ?: return@rasterStep false
+                val toDevice = scope.toPixels.invert() ?: return@rasterStep false
+                // Larger than on the page, so that a mean over part of a cell pixel stays exact enough.
+                val pixelsX = kotlin.math.hypot(toPixels.a, toPixels.b) * xs
+                val pixelsY = kotlin.math.hypot(toPixels.c, toPixels.d) * ys
+                if (!(pixelsX > 0.0 && pixelsY > 0.0)) return@rasterStep false
+                val width = cellSide(pixelsX, scope.width)
+                val height = cellSide(pixelsY, scope.height)
+                val toCell = KiteMatrix(width / xs, 0.0, 0.0, height / ys, 0.0, 0.0)
+                val cellCtm = toDevice.concat(toCell)
+                val savedScale = cellScale
+                cellScale *= scaleOf(cellCtm) / scaleOf(pat.matrix)
+                val raster = try {
+                    scope.render(null) {
+                        paintTilingCells(pat, color, cellCtm, TilingRange(i0, i1, j0, j1, dev))
+                    }
+                } finally {
+                    cellScale = savedScale
+                }
+                val tiled = CellPixels(raster, width, height).tile(scope.width, scope.height, toCell.concat(toPattern)) ?: return@rasterStep false
+                // The fill's alpha and blend mode apply once, to the whole pattern fill (#156).
+                scope.draw(tiled, alpha, s.blendMode)
+                true
+            }
+        } finally {
+            canvas.popClip()
+        }
+    }
+
+    /** The side in pixels at which a cell of [pixels] on the page draws, in a raster that has [room]: twice the size, and at least 16. */
+    private fun cellSide(pixels: Double, room: Int): Int {
+        val factor = maxOf(2.0, kotlin.math.ceil(MIN_CELL_SIDE / pixels))
+        return kotlin.math.round(pixels * factor).coerceIn(1.0, room.toDouble().coerceAtLeast(1.0)).toInt()
+    }
+
+    /** How much larger than on the page the cell of [renderFineTiling] draws now. A thin line has a least width on the page. */
+    private var cellScale = 1.0
+
+    /**
+     * The line width of [s] for the canvas. A canvas gives a width of 0 one pixel and every other
+     * line a fifth of one at least, which in an enlarged cell are [cellScale] times as much.
+     */
+    private fun strokeWidth(s: GraphicsState): Double {
+        if (cellScale == 1.0) return s.lineWidth
+        val pixel = cellScale / scaleOf(s.ctm)
+        return if (!pixel.isFinite()) s.lineWidth else if (s.lineWidth > 0.0) maxOf(s.lineWidth, pixel / 5) else pixel
+    }
+
+    /** How much larger [m] makes a length, as the mean over both directions. */
+    private fun scaleOf(m: KiteMatrix): Double = kotlin.math.sqrt(kotlin.math.abs(m.a * m.d - m.b * m.c))
 
     /** The tiling patterns whose cells are being painted, for the cycle check of [renderTilingPattern]. */
     private val activeTilings = HashSet<KitePattern.Tiling>()
@@ -2214,6 +2299,20 @@ public class PageRenderer(
         pat: KitePattern.Tiling, clipPath: KitePath, s: GraphicsState, evenOdd: Boolean, alpha: Double,
         color: RgbColor, cells: TilingRange,
     ) {
+        canvas.pushClip(clipPath, s.ctm, evenOdd)
+        // The fill's alpha and blend mode apply once, to the whole pattern fill,
+        // not again to each cell's own paints (#156).
+        val grouped = (alpha < 1.0 || s.blendMode != KiteBlendMode.Normal || knockingOut) && beginTilingGroup(clipPath, s, alpha)
+        try {
+            paintTilingCells(pat, color, pat.matrix, cells)
+        } finally {
+            if (grouped) canvas.endTransparencyGroup()
+            canvas.popClip()
+        }
+    }
+
+    /** Paints [cells] of the lattice of [pat], whose space [patternCtm] maps to the device. */
+    private fun paintTilingCells(pat: KitePattern.Tiling, color: RgbColor, patternCtm: KiteMatrix, cells: TilingRange) {
         // The cell's resources and operators load once a render for each pattern, as a form's do,
         // not again for each fill (#774).
         val cell = tilingCell(pat)
@@ -2221,11 +2320,6 @@ public class PageRenderer(
         // ISO 32000-1, 8.7.3.1, Table 75: the pattern's box clips each cell, so a
         // cell that draws past it cannot flood the fill (#95).
         val cellBox = boxPath(pat.bbox)
-
-        canvas.pushClip(clipPath, s.ctm, evenOdd)
-        // The fill's alpha and blend mode apply once, to the whole pattern fill,
-        // not again to each cell's own paints (#156).
-        val grouped = (alpha < 1.0 || s.blendMode != KiteBlendMode.Normal || knockingOut) && beginTilingGroup(clipPath, s, alpha)
         val clipBase = activeClipCount
         // A pending W/W* belongs to the enclosing stream, not the tile cell.
         val savedPendingClip = pendingClip
@@ -2236,14 +2330,14 @@ public class PageRenderer(
         val savedKnockout = knockingOut
         knockingOut = false
         try {
-            cells@ for (j in cells.j0..cells.j1) for (i in cells.i0..cells.i1) {
+            cells@ for (j in cells.j0.toInt()..cells.j1.toInt()) for (i in cells.i0.toInt()..cells.i1.toInt()) {
                 // A spent operator budget or a cancelled render ends the lattice too: dispatch alone
                 // returns at once, but each cell still pushed a clip and built its state (#971).
                 if (cancelled || dispatchedOps > MAX_DISPATCHED_OPS) break@cells
                 // Table 75: a step may be negative, and the lattice is the same as for its absolute
                 // value, which the index range is weighed by; the signed step placed the mirror image
                 // of the cells the fill needs, which the fill clip cut away (#771).
-                val tileCtm = pat.matrix.concat(KiteMatrix.translation(i * kotlin.math.abs(pat.xStep), j * kotlin.math.abs(pat.yStep)))
+                val tileCtm = patternCtm.concat(KiteMatrix.translation(i * kotlin.math.abs(pat.xStep), j * kotlin.math.abs(pat.yStep)))
                 renderTilingCell(cell, cellBox, tileCtm, color.takeIf { uncolored })
                 // Drop any clips the tile's content left unbalanced.
                 popClipsTo(clipBase)
@@ -2254,8 +2348,6 @@ public class PageRenderer(
             patternBaseCtm = savedPatternBase
             type3IgnoreColor = savedIgnore
             knockingOut = savedKnockout
-            if (grouped) canvas.endTransparencyGroup()
-            canvas.popClip()
         }
     }
 
@@ -3031,7 +3123,7 @@ public class PageRenderer(
                 withSoftMask(s) {
                     val paint = {
                         canvas.strokePath(
-                            userPath, s.ctm, s.strokeColor, s.lineWidth,
+                            userPath, s.ctm, s.strokeColor, strokeWidth(s),
                             alpha = s.strokeAlpha, blendMode = s.blendMode,
                             dashArray = dashOf(s), dashPhase = dashPhaseOf(s),
                             lineCap = s.lineCap, lineJoin = s.lineJoin, miterLimit = s.miterLimit,
@@ -3386,9 +3478,15 @@ public class PageRenderer(
         val EMPTY_OUTLINE: KitePath = KitePath.Builder().build()
 
         /** Safety cap on tiling-pattern tile count to bound adversarial inputs. */
-        // Past this many cells a fill paints nothing; the operator budget bounds the work as well. At
-        // 20,000 a fine hatch over a Letter page vanished (#769).
+        // It counts only on a canvas that cannot repeat the pixels of one cell (#1073). Past it a fill
+        // paints nothing there. At 20,000 a fine hatch over a Letter page vanished (#769).
         const val MAX_TILES = 250_000L
+
+        /** From this many cells a pattern fill draws one cell and repeats its pixels (#1073). */
+        const val FINE_TILES = 2_000
+
+        /** The least side in pixels at which the cell of such a fill draws. */
+        const val MIN_CELL_SIDE = 16.0
         /**
          * How deep forms, tiling cells, Type 3 glyphs and soft mask groups may nest in each other.
          * It only protects the stack, since a stream that draws itself is stopped before (#1069).
