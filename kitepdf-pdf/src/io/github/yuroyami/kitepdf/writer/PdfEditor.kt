@@ -574,7 +574,8 @@ public class PdfEditor internal constructor(
     /** The dictionary of [annotation] with its appearance at [opacity] and what it points to. */
     private fun annotationDict(annotation: PdfNewAnnotation, opacity: Double): PdfDictionary {
         val dict = AnnotationWriter.dictionary(annotation)
-        val drawn = AnnotationWriter.appearance(annotation, dict, effective, translucent = opacity < 1.0)
+        val font = (annotation as? PdfNewAnnotation.FreeText)?.font?.let { faceOf(FieldAppearance.parseDA(null), it, emptyList()) }
+        val drawn = AnnotationWriter.appearance(annotation, dict, effective, translucent = opacity < 1.0, custom = font?.custom?.let { it to font.ref })
         var look = addObject(drawn)
         // An appearance stream states its own transparency, and /CA is for a reader that makes one (12.5.6.2).
         if (opacity < 1.0) look = addObject(AnnotationWriter.translucent(look, drawn.dict.getValue("BBox"), opacity, annotation is PdfNewAnnotation.Highlight))
@@ -720,16 +721,19 @@ public class PdfEditor internal constructor(
      * writes them. Returns the names it could not apply: a field the form does not have, or a
      * value that names no state of its button. Neither is an error.
      */
-    public fun importFormData(data: ByteArray): List<String> {
+    public fun importFormData(data: ByteArray): List<String> = importFormData(data, null)
+
+    /** [importFormData] with the values drawn in a [font] of the app, as in [setTextFieldValue] (#1092). */
+    public fun importFormData(data: ByteArray, font: PdfTextFont?): List<String> {
         val skipped = ArrayList<String>()
         for ((name, values) in io.github.yuroyami.kitepdf.FormData.parse(data)) {
             val field = base.formField(name)
             if (field == null || values.isEmpty()) { skipped += name; continue }
             val applied = runCatching {
                 when (field.type) {
-                    PdfFormField.FieldType.Text -> setTextFieldValue(field, values.first())
+                    PdfFormField.FieldType.Text -> setTextFieldValue(field, values.first(), font)
                     PdfFormField.FieldType.Button -> setButtonValue(field, values.first())
-                    PdfFormField.FieldType.Choice -> if (values.size == 1) setChoiceValue(field, values.first()) else setChoiceValues(field, values)
+                    PdfFormField.FieldType.Choice -> setChoiceValues(field, values, font)
                     else -> throw IllegalArgumentException("a ${field.type} field takes no value")
                 }
             }.isSuccess
@@ -738,23 +742,28 @@ public class PdfEditor internal constructor(
         return skipped
     }
 
-    /** A list box set to several [values] at once: `/V` an array and `/I` their indices (ISO 32000-1, 12.7.4.4). */
-    private fun setChoiceValues(field: PdfFormField, values: List<String>) {
-        val fieldRef = field.fieldReference
-            ?: throw IllegalArgumentException("Field '${field.fullyQualifiedName}' has no indirect reference")
-        val entries = LinkedHashMap<String, PdfObject>()
-        entries["V"] = io.github.yuroyami.kitepdf.core.parser.PdfArray(values.map { PdfString(PdfText.encodeTextString(it)) })
-        val indices = values.map { optionIndex(field, it) }.filter { it >= 0 }.distinct().sorted()
-        if (indices.isNotEmpty()) entries["I"] = io.github.yuroyami.kitepdf.core.parser.PdfArray(indices.map { PdfInt(it.toLong()) })
-        val selection = io.github.yuroyami.kitepdf.PdfChoiceSelection(indices, unresolvedValues = values.filter { optionIndex(field, it) < 0 })
-        val da = FieldAppearance.parseDA(field.defaultAppearance)
-        val (fontRef, metrics) = appearanceFont(da)
-        val label = field.choiceOptions.firstOrNull { it.index in selection.indices }?.label ?: values.first()
-        writeFieldValue(field, fieldRef, buttonWidgets(field), entries) { w, h, widget ->
-            io.github.yuroyami.kitepdf.render.ChoiceAppearance.build(field, selection, widget, w, h, base)
-                ?: FieldAppearance.build(label, w, h, da, fontRef, metrics = metrics, look = FieldAppearance.lookOf(widget, base, field.flags, null))
+    /**
+     * Stores what the reader changed in [state], such as the form state of the viewer, and returns the
+     * names of the fields that it did not store (#1109): a password field, whose value ISO 32000-1, 12.7.4.3,
+     * Table 228 advises never to keep in a file, and a value that its field cannot hold. A text field shows
+     * the text that a format script made of its value, as the viewer does. [font] draws the values, as in
+     * [setTextFieldValue].
+     */
+    public fun applyFormState(state: io.github.yuroyami.kitepdf.PdfFormState, font: PdfTextFont? = null): List<String> {
+        val skipped = ArrayList<String>()
+        for (name in state.changedFields) {
+            val field = base.formField(name)
+            val stored = field != null && (field.flags and FieldAppearance.PASSWORD == 0 || field.type != PdfFormField.FieldType.Text) && runCatching {
+                when (field.type) {
+                    PdfFormField.FieldType.Text -> setText(field, state.value(name) ?: "", state.formattedValue(name), font)
+                    PdfFormField.FieldType.Button -> setButtonValue(field, state.value(name)?.takeIf { it.isNotEmpty() } ?: "Off")
+                    PdfFormField.FieldType.Choice -> setChoiceSelection(field, requireNotNull(state.choiceSelection(name)), font)
+                    else -> throw IllegalArgumentException("a ${field.type} field takes no value")
+                }
+            }.isSuccess
+            if (!stored) skipped += name
         }
-        clearNeedAppearances()
+        return skipped
     }
 
     /* ─── Flattening (#949) ──────────────────────────────────────────────── */
@@ -816,7 +825,8 @@ public class PdfEditor internal constructor(
                 else -> flags and FLAG_NOVIEW == 0
             }
             if (!selected) { kept += item; continue }
-            val appearance = flattenAppearance(annot, dict, needs)
+            val current = (item as? PdfReference)?.objectNumber in drawnFields
+            val appearance = flattenAppearance(annot, dict, needs && !current)
             if (appearance == null) {
                 // A state-keyed appearance whose /AS names no entry draws nothing, and goes; one with none at all stays.
                 if (dict.getDict("AP", effective)?.get("N")?.resolve(effective) is PdfDictionary) {
@@ -857,7 +867,8 @@ public class PdfEditor internal constructor(
     private fun flattenAppearance(annot: io.github.yuroyami.kitepdf.PdfAnnotation, dict: PdfDictionary, needs: Boolean): PdfReference? {
         if (needs && annot.subtype == io.github.yuroyami.kitepdf.PdfAnnotation.Subtype.Widget) {
             val type = FieldAppearance.fieldTypeOf(dict, effective)
-            if (type == "Tx" || type == "Ch") {
+            // A value that no standard font has the letters of keeps the look it has, or stays in the form (#1092).
+            if ((type == "Tx" || type == "Ch") && PdfText.drawable(FieldAppearance.valueOf(dict, effective))) {
                 FieldAppearance.synthesize(dict, annot.rect.width, annot.rect.height, effective)?.let { return addObject(it) }
             }
         }
@@ -931,17 +942,31 @@ public class PdfEditor internal constructor(
      * names when the writer can encode for it, a simple font with WinAnsiEncoding, else Helvetica. It is clipped
      * to the field rectangle. It draws over the widget's `/MK` background and border, turns with
      * its `/MK /R`, and puts one character in each cell of a comb field. A value longer than the
-     * field's `/MaxLen` is cut to it. Also clears the form's `/NeedAppearances` flag (if
-     * set) so viewers use the appearance we just generated.
+     * field's `/MaxLen` is cut to it. A form with `/NeedAppearances true` gets new appearances for
+     * its other fields too, and then the flag is cleared, so viewers use what was generated (#1093).
      *
-     * Only `/Tx` (text) fields are supported; buttons/choices come later.
+     * Only `/Tx` (text) fields are supported: see [setButtonValue] and [setChoiceValue] for the others.
      *
      * A password field (`/Ff` bit 14) draws one asterisk a character, never its value, as ISO
      * 32000-1, 12.7.4.3, Table 228 asks. Its `/V` still takes [value], since the caller asked for it;
      * the note to the same entry advises a reader never to store a password, so an app that saves
      * what its reader typed skips such fields (#954).
      */
-    public fun setTextFieldValue(field: PdfFormField, value: String) {
+    public fun setTextFieldValue(field: PdfFormField, value: String): Unit = setTextFieldValue(field, value, null)
+
+    /**
+     * [setTextFieldValue] in a [font] of the app, which the editor embeds, for a value that no standard
+     * font has the letters of, such as Cyrillic, Arabic or Chinese text (#1092).
+     *
+     * With null, a value that WinAnsiEncoding cannot write leaves the field without an appearance and
+     * the form with `/NeedAppearances true`, so that a reader draws the value in a font of its own
+     * (ISO 32000-1, 12.7.2, Table 218). It is never drawn as question marks.
+     */
+    public fun setTextFieldValue(field: PdfFormField, value: String, font: PdfTextFont?): Unit =
+        setText(field, value, shown = null, font)
+
+    /** Stores [value] in the text field and draws [shown], what a format script made of it, or the value. */
+    private fun setText(field: PdfFormField, value: String, shown: String?, font: PdfTextFont?) {
         require(field.type == PdfFormField.FieldType.Text) {
             "setTextFieldValue supports text (/Tx) fields only, not ${field.type}"
         }
@@ -954,21 +979,53 @@ public class PdfEditor internal constructor(
         require(widgets.any { rectOf(it.second) != null }) {
             "Field '${field.fullyQualifiedName}' has no widget /Rect for an appearance"
         }
-
-        val da = FieldAppearance.parseDA(field.defaultAppearance)
-        // A password field draws asterisks, never its value (ISO 32000-1, 12.7.4.3, Table 228, #954).
-        val shown = if ((field.flags and FieldAppearance.PASSWORD) != 0) FieldAppearance.masked(kept) else kept
-        val (fontRef, metrics) = appearanceFont(da)
-        val entries = LinkedHashMap<String, PdfObject>()
+        val entries = LinkedHashMap<String, PdfObject?>()
         entries["V"] = PdfString(PdfText.encodeTextString(kept))
         // A rich text field keeps its rich value in step with the plain one, so a reader that
         // shows the rich value shows the new text too (ISO 32000-1, 12.7.3.4, #204).
         if (field.isRichText) entries["RV"] = PdfString(PdfText.encodeTextString(richBodyOf(kept)))
-        writeFieldValue(field, fieldRef, widgets, entries) { w, h, widget ->
+        val draw = textDrawing(field, shown ?: kept, font)
+        writeFieldValue(field, fieldRef, widgets, entries, draw)
+        valueWritten(field, drawn = draw != null)
+    }
+
+    /** What draws [value] in a widget of the text field [field], or null when no font at hand has its letters. */
+    private fun textDrawing(field: PdfFormField, value: String, font: PdfTextFont?): WidgetDrawing? {
+        // A password field draws asterisks, never its value (ISO 32000-1, 12.7.4.3, Table 228, #954).
+        val shown = if ((field.flags and FieldAppearance.PASSWORD) != 0) FieldAppearance.masked(value) else value
+        val da = FieldAppearance.parseDA(field.defaultAppearance)
+        val face = faceOf(da, font, listOf(shown)) ?: return null
+        return { w, h, widget ->
             val look = FieldAppearance.lookOf(widget, base, field.flags, field.maxLength)
-            FieldAppearance.build(shown, w, h, da, fontRef, field.isMultiline, field.quadding, metrics, look)
+            FieldAppearance.build(shown, w, h, da, face.ref, field.isMultiline, field.quadding, face.metrics, look, face.custom)
         }
-        clearNeedAppearances()
+    }
+
+    /** The font that a value draws in: its object, the metrics of a standard font, and the font of the app. */
+    private class FieldFace(val ref: PdfReference, val metrics: StandardFont, val custom: FieldFont? = null)
+
+    /** [font], or the one that [da] names when it has the letters of all of [texts], or null (#1092). */
+    private fun faceOf(da: FieldAppearance.DefaultAppearance, font: PdfTextFont?, texts: List<String>): FieldFace? {
+        if (font != null) return embeddedFonts.getOrPut(font.embeddedFont) { EmbeddedUse(allocateReference(), EmbeddedFontUsage()) }
+            .let { FieldFace(it.ref, StandardFont.Helvetica, FieldFont(font, it.usage)) }
+        if (!texts.all(PdfText::drawable)) return null
+        return appearanceFont(da).let { (ref, metrics) -> FieldFace(ref, metrics) }
+    }
+
+    /** An embedded font of the editor: the number it has from the start, and the glyphs drawn in it so far. */
+    private class EmbeddedUse(val ref: PdfReference, val usage: EmbeddedFontUsage) {
+        var written = -1
+    }
+
+    private val embeddedFonts = LinkedHashMap<EmbeddedFont, EmbeddedUse>()
+
+    /** Stages the fonts of [embeddedFonts] with the glyphs that the appearances use. A save calls it first. */
+    private fun stageEmbeddedFonts() {
+        for ((font, use) in embeddedFonts) {
+            if (use.written == use.usage.usedGids.size) continue
+            FontEmbedder.embed(font, use.usage, { allocateReference().objectNumber }, use.ref.objectNumber) { n, obj -> updateObject(PdfReference(n, 0), obj) }
+            use.written = use.usage.usedGids.size
+        }
     }
 
     /**
@@ -981,25 +1038,78 @@ public class PdfEditor internal constructor(
         field: PdfFormField,
         fieldRef: PdfReference,
         widgets: List<Pair<PdfReference, PdfDictionary>>,
-        entries: Map<String, PdfObject>,
-        draw: (width: Double, height: Double, widget: PdfDictionary) -> PdfStream,
+        entries: Map<String, PdfObject?>,
+        draw: WidgetDrawing?,
     ) {
+        fun withEntries(dict: PdfDictionary) = LinkedHashMap(dict.map).apply {
+            for ((key, value) in entries) if (value == null) remove(key) else put(key, value)
+        }
         var merged = false
         for ((ref, widget) in widgets) {
-            val ap = rectOf(widget)?.let { r ->
-                PdfDictionary(linkedMapOf("N" to (addObject(draw(abs(r[2] - r[0]), abs(r[3] - r[1]), widget)) as PdfObject)))
-            }
-            if (ref == fieldRef) {
-                val d = LinkedHashMap(field.fieldDict.map)
-                d.putAll(entries)
-                if (ap != null) d["AP"] = ap
-                updateObject(fieldRef, PdfDictionary(d))
-                merged = true
-            } else if (ap != null) {
-                updateObject(ref, withEntry(widget, "AP", ap))
+            val rect = rectOf(widget)
+            val d = if (ref == fieldRef) withEntries(field.fieldDict).also { merged = true } else LinkedHashMap(widget.map)
+            if (draw == null) d.remove("AP")
+            else if (rect != null) d["AP"] = PdfDictionary(linkedMapOf("N" to addObject(draw(abs(rect[2] - rect[0]), abs(rect[3] - rect[1]), widget)) as PdfObject))
+            if (d != widget.map) updateObject(ref, PdfDictionary(d))
+        }
+        if (!merged) updateObject(fieldRef, PdfDictionary(withEntries(field.fieldDict)))
+    }
+
+    /** The fields and widgets whose appearances this editor saw to, and those whose value no font at hand could draw. */
+    private val drawnFields = HashSet<Long>()
+    private val undrawnFields = HashSet<Long>()
+    private var othersDrawn = false
+
+    /**
+     * Sets `/NeedAppearances` after the value of [field] was stored. It tells a reader whether to make the
+     * appearances of all the fields (ISO 32000-1, 12.7.2, Table 218), so it goes to false only when every
+     * field has a current one. A form that came with true can hold old appearances, so the first value that
+     * the editor stores draws the other fields too, from their own values (#1093).
+     */
+    private fun valueWritten(field: PdfFormField, drawn: Boolean) {
+        fun mark(field: PdfFormField, drawn: Boolean) {
+            val numbers = (buttonWidgets(field).map { it.first } + listOfNotNull(field.fieldReference)).map { it.objectNumber }
+            drawnFields += numbers
+            if (drawn) undrawnFields -= numbers.toSet() else undrawnFields += numbers
+        }
+        mark(field, drawn)
+        val asked = needsAppearances
+        // The editor's own flag says nothing about the other fields.
+        if (asked && !othersDrawn && runCatching { base.acroForm?.needAppearances == true }.getOrDefault(false)) {
+            othersDrawn = true
+            for (other in base.formFields) {
+                val ref = other.fieldReference ?: continue
+                // What the editor changed itself, as a redaction does, no longer has the value of the file.
+                if (ref.objectNumber in drawnFields || ref.objectNumber in staged || other.widgets.any { it.reference?.objectNumber in staged }) continue
+                mark(other, runCatching { redraw(other, ref) }.getOrDefault(true))
             }
         }
-        if (!merged) updateObject(fieldRef, PdfDictionary(LinkedHashMap(field.fieldDict.map).apply { putAll(entries) }))
+        if (undrawnFields.isEmpty()) clearNeedAppearances() else if (!asked) changeForm { it["NeedAppearances"] = PdfBoolean(true) }
+    }
+
+    /** Draws the value that [field] has, and returns false when no font at hand has its letters. */
+    private fun redraw(field: PdfFormField, ref: PdfReference): Boolean {
+        val widgets = buttonWidgets(field)
+        when (field.type) {
+            PdfFormField.FieldType.Text -> {
+                if (field.isRichText && field.fieldDict["RV"] != null) {
+                    writeFieldValue(field, ref, widgets, emptyMap()) { w, h, widget ->
+                        FieldAppearance.synthesize(widget, w, h, base) ?: PdfStreams.flate(ByteArray(0), emptyMap())
+                    }
+                    return true
+                }
+                val draw = textDrawing(field, field.value ?: "", null) ?: return false
+                writeFieldValue(field, ref, widgets, emptyMap(), draw)
+            }
+            PdfFormField.FieldType.Choice -> {
+                val draw = choiceDrawing(field, field.choiceSelection, null) ?: return false
+                writeFieldValue(field, ref, widgets, emptyMap(), draw)
+            }
+            // The state that /V names shows, and a state without an appearance gets one. A push button has no value.
+            PdfFormField.FieldType.Button -> if ((field.flags and (1 shl 16)) == 0) field.value?.takeIf { it.isNotEmpty() }?.let { storeButtonValue(field, it) }
+            else -> {}
+        }
+        return true
     }
 
     /** [value] as the XHTML body of a rich text value, one paragraph a line, with no style of its own. */
@@ -1027,6 +1137,11 @@ public class PdfEditor internal constructor(
         require(field.type == PdfFormField.FieldType.Button) {
             "setButtonValue supports button (/Btn) fields only, not ${field.type}"
         }
+        storeButtonValue(field, exportValue)
+        valueWritten(field, drawn = true)
+    }
+
+    private fun storeButtonValue(field: PdfFormField, exportValue: String) {
         val fieldRef = field.fieldReference
             ?: throw IllegalArgumentException("Field '${field.fullyQualifiedName}' has no indirect reference")
 
@@ -1078,7 +1193,6 @@ public class PdfEditor internal constructor(
             put(wref, wdict, "AS", PdfName(asName))
         }
         for ((_, e) in pending) updateObject(e.first, PdfDictionary(e.second))
-        clearNeedAppearances()
     }
 
     /**
@@ -1096,31 +1210,69 @@ public class PdfEditor internal constructor(
      * sets `/I` (selected index) when the value is found in `/Opt`, and
      * regenerates the widget appearance so the selection is visible.
      */
-    public fun setChoiceValue(field: PdfFormField, value: String) {
+    public fun setChoiceValue(field: PdfFormField, value: String): Unit = setChoiceValue(field, value, null)
+
+    /** [setChoiceValue] in a [font] of the app, as [setTextFieldValue] takes one (#1092). */
+    public fun setChoiceValue(field: PdfFormField, value: String, font: PdfTextFont?): Unit = setChoiceValues(field, listOf(value), font)
+
+    /**
+     * Sets a choice field to [selection], such as [PdfFormState.choiceSelection] gives, with all the
+     * options of a list box that the reader chose (#1109): `/V` their export values, an array when there are
+     * several, and `/I` their indices (ISO 32000-1, 12.7.4.4, Table 231). An empty selection takes both out.
+     * Throws [IllegalArgumentException] for a selection that the field cannot hold, as
+     * [PdfFormField.validateChoiceSelection] says.
+     */
+    public fun setChoiceSelection(field: PdfFormField, selection: io.github.yuroyami.kitepdf.PdfChoiceSelection, font: PdfTextFont? = null) {
+        require(field.type == PdfFormField.FieldType.Choice) { "setChoiceSelection supports choice (/Ch) fields only, not ${field.type}" }
+        val valid = requireNotNull(field.validateChoiceSelection(selection)) { "Field '${field.fullyQualifiedName}' cannot hold that selection" }
+        val exports = field.choiceOptions.filter { it.index in valid.indices }.map { it.exportValue }
+        storeChoice(field, valid, valid.freeText?.let(::listOf) ?: exports, font)
+    }
+
+    /** Sets a choice field to [values], one or more: each the export value or the text of an option, or any other string. */
+    private fun setChoiceValues(field: PdfFormField, values: List<String>, font: PdfTextFont?) {
         require(field.type == PdfFormField.FieldType.Choice) {
             "setChoiceValue supports choice (/Ch) fields only, not ${field.type}"
         }
+        val selection = values.singleOrNull()?.let { field.choiceSelectionForValue(it) } ?: io.github.yuroyami.kitepdf.PdfChoiceSelection(
+            values.map { optionIndex(field, it) }.filter { it >= 0 }.distinct().sorted(),
+            unresolvedValues = values.filter { optionIndex(field, it) < 0 },
+        )
+        storeChoice(field, selection, values, font)
+    }
+
+    private fun storeChoice(field: PdfFormField, selection: io.github.yuroyami.kitepdf.PdfChoiceSelection, values: List<String>, font: PdfTextFont?) {
         val fieldRef = field.fieldReference
             ?: throw IllegalArgumentException("Field '${field.fullyQualifiedName}' has no indirect reference")
-        val entries = LinkedHashMap<String, PdfObject>()
-        entries["V"] = PdfString(PdfText.encodeTextString(value))
-        // /I selected-index, when the value is one of /Opt.
-        val selectedIndex = optionIndex(field, value)
-        if (selectedIndex >= 0) entries["I"] = io.github.yuroyami.kitepdf.core.parser.PdfArray(listOf(PdfInt(selectedIndex.toLong())))
+        val strings = values.map { PdfString(PdfText.encodeTextString(it)) }
+        val entries = linkedMapOf<String, PdfObject?>(
+            "V" to when (strings.size) {
+                0 -> null
+                1 -> strings[0]
+                else -> io.github.yuroyami.kitepdf.core.parser.PdfArray(strings)
+            },
+            // An index that the file had goes, since it names the options that were selected before.
+            "I" to selection.indices.takeIf { it.isNotEmpty() }?.let { all -> io.github.yuroyami.kitepdf.core.parser.PdfArray(all.map { PdfInt(it.toLong()) }) },
+        )
+        val draw = choiceDrawing(field, selection, font)
+        writeFieldValue(field, fieldRef, buttonWidgets(field), entries, draw)
+        valueWritten(field, drawn = draw != null)
+    }
 
-        // Build the appearance of each widget (same path as a text field shows its value).
-        val da = FieldAppearance.parseDA(field.defaultAppearance)
-        val (fontRef, metrics) = appearanceFont(da)
+    /** What draws [selection] in a widget of the choice field [field], or null when no font at hand has its letters. */
+    private fun choiceDrawing(field: PdfFormField, selection: io.github.yuroyami.kitepdf.PdfChoiceSelection, font: PdfTextFont?): WidgetDrawing? {
         // ISO 32000-1, 12.7.4.4: /V holds the export value, but the widget shows the option's text,
-        // and a list box shows its rows with the selected one highlighted (#700).
-        val selection = field.choiceSelectionForValue(value)
-            ?: io.github.yuroyami.kitepdf.PdfChoiceSelection(emptyList(), unresolvedValues = listOf(value))
-        val label = field.choiceOptions.firstOrNull { it.index in selection.indices }?.label ?: value
-        writeFieldValue(field, fieldRef, buttonWidgets(field), entries) { w, h, widget ->
-            val combo = { FieldAppearance.build(label, w, h, da, fontRef, metrics = metrics, look = FieldAppearance.lookOf(widget, base, field.flags, null)) }
-            if (field.isCombo) combo() else io.github.yuroyami.kitepdf.render.ChoiceAppearance.build(field, selection, widget, w, h, base) ?: combo()
+        // and a list box shows its rows with the selected ones highlighted (#700).
+        val label = selection.freeText ?: field.choiceOptions.firstOrNull { it.index in selection.indices }?.label
+            ?: selection.unresolvedValues.firstOrNull() ?: ""
+        val da = FieldAppearance.parseDA(field.defaultAppearance)
+        val face = faceOf(da, font, if (field.isCombo) listOf(label) else field.choiceOptions.map { it.label } + selection.unresolvedValues) ?: return null
+        return { w, h, widget ->
+            val rows = if (field.isCombo) null else io.github.yuroyami.kitepdf.render.ChoiceAppearance.build(
+                field, selection, widget, w, h, base, face.custom, face.ref.takeIf { face.custom != null },
+            )
+            rows ?: FieldAppearance.build(label, w, h, da, face.ref, metrics = face.metrics, look = FieldAppearance.lookOf(widget, base, field.flags, null), custom = face.custom)
         }
-        clearNeedAppearances()
     }
 
     /**
@@ -1199,7 +1351,7 @@ public class PdfEditor internal constructor(
                 return (entry as? PdfReference ?: addObject(font)) to metrics
             }
         }
-        val helvetica = addObject(
+        val helvetica = helveticaRef ?: addObject(
             PdfDictionary(
                 linkedMapOf(
                     "Type" to PdfName("Font"),
@@ -1208,9 +1360,12 @@ public class PdfEditor internal constructor(
                     "Encoding" to PdfName("WinAnsiEncoding"),
                 ),
             ),
-        )
+        ).also { helveticaRef = it }
         return helvetica to StandardFont.Helvetica
     }
+
+    /** The Helvetica that the appearances of this editor share. */
+    private var helveticaRef: PdfReference? = null
 
     private fun acroFormDict(): PdfDictionary? {
         val rootRef = (trailerOverrides["Root"] ?: base.trailer["Root"]) as? PdfReference ?: return null
@@ -1543,10 +1698,8 @@ public class PdfEditor internal constructor(
         base.pages.mapNotNull { p -> p.reference?.let { it.objectNumber to p } }.toMap()
     }
 
-    /** Whether the form asked for new appearances, when it was opened or now (12.7.2). */
-    private val needsAppearances: Boolean
-        get() = runCatching { base.acroForm?.needAppearances == true }.getOrDefault(false) ||
-            acroFormDict()?.getBoolean("NeedAppearances", effective) == true
+    /** Whether the form asks a reader for new appearances (12.7.2). */
+    private val needsAppearances: Boolean get() = acroFormDict()?.getBoolean("NeedAppearances", effective) == true
 
     /** Effective (staged-or-base) page dictionary for [ref]. */
     private fun effectivePageDict(ref: PdfReference): PdfDictionary =
@@ -1938,6 +2091,7 @@ public class PdfEditor internal constructor(
             "Redaction was staged; call saveRewritten() instead. An incremental save " +
                 "would leave the original, unredacted content recoverable in the file."
         }
+        stageEmbeddedFonts()
         if (staged.isEmpty() && trailerOverrides.isEmpty()) return base.bytes
 
         val out = ByteArrayBuilder(incrementalSaveCapacity(base.fileSize))
@@ -2085,6 +2239,7 @@ public class PdfEditor internal constructor(
 
     /** What a full rewrite writes: the objects it keeps, by their numbers now, and how it encrypts them. */
     private fun rewritePlan(keepEncryption: Boolean): Pair<List<Long>, Encryption?> {
+        stageEmbeddedFonts()
         val roots = buildList {
             for (key in listOf("Root", "Info")) {
                 ((trailerOverrides[key] ?: base.trailer[key]) as? PdfReference)?.let { add(it) }
@@ -2328,6 +2483,9 @@ public class PdfEditor internal constructor(
         val SCRUBBED_FIELD_KEYS = listOf("V", "DV", "RV", "AS", "I", "T", "TU", "TM", "AP")
     }
 }
+
+/** Draws the appearance of a widget as large as its `/Rect`. */
+private typealias WidgetDrawing = (width: Double, height: Double, widget: PdfDictionary) -> PdfStream
 
 /**
  * The first capacity of an incremental save's output: the original file and 1 KiB for the update,

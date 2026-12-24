@@ -37,7 +37,26 @@ public class EmbeddedFont private constructor(
     public val postScriptName: String,
     /** When true, only the glyphs the document uses are embedded (a subset tag is added). */
     public val subset: Boolean,
-) {
+) : PdfTextFont {
+
+    override val embeddedFont: EmbeddedFont get() = this
+
+    /** One glyph a character, in the order of the string, with no shaping. */
+    override fun layOut(text: String): PdfGlyphLine {
+        val glyphs = ArrayList<PdfGlyph>(text.length)
+        var x = 0.0
+        var i = 0
+        while (i < text.length) {
+            val pair = text[i].isHighSurrogate() && i + 1 < text.length && text[i + 1].isLowSurrogate()
+            val character = text.substring(i, i + if (pair) 2 else 1)
+            val cp = if (pair) 0x10000 + ((character[0].code - 0xD800) shl 10) + (character[1].code - 0xDC00) else character[0].code
+            val gid = glyphIdForCodePoint(cp)
+            glyphs += PdfGlyph(gid, x, text = character)
+            x += kotlin.math.round(ttf.advanceWidth(gid) * 1000.0 / ttf.unitsPerEm)
+            i += character.length
+        }
+        return PdfGlyphLine(glyphs, x)
+    }
 
     /** True for OpenType/CFF (`.otf`) fonts (embedded as CIDFontType0); false for TrueType. */
     public val isCff: Boolean get() = cff != null

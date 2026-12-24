@@ -11,8 +11,12 @@ internal data class FieldRun(
     val size: Double,
     val color: String,
     val underline: Boolean = false,
+    /** The font of the app that draws the run in place of [font] (#1092). */
+    val custom: FieldFont? = null,
 ) {
-    val width: Double get() = font.stringWidth(text, size)
+    val width: Double get() = widthOf(text)
+
+    fun widthOf(s: String): Double = custom?.width(s, size) ?: font.stringWidth(s, size)
 }
 
 /** One paragraph of a text field's value: its runs, and its alignment, 0 left, 1 centre, 2 right. */
@@ -59,7 +63,7 @@ internal object FieldText {
             for (w in words) {
                 val width = w.sumOf { it.width }
                 // The space a word ends with may hang past the edge.
-                val fitted = width - (w.lastOrNull()?.takeIf { it.text.endsWith(' ') }?.font?.stringWidth(" ", w.last().size) ?: 0.0)
+                val fitted = width - (w.lastOrNull()?.takeIf { it.text.endsWith(' ') }?.widthOf(" ") ?: 0.0)
                 if (current.isNotEmpty() && used + fitted > room) {
                     out += line(current, p.align)
                     current = ArrayList()
@@ -75,7 +79,13 @@ internal object FieldText {
 
     private fun line(runs: List<FieldRun>, align: Int, size: Double? = null): Line {
         // The spaces a line ends with take no room when it is aligned.
-        val trimmed = runs.toMutableList()
+        val trimmed = ArrayList<FieldRun>()
+        for (run in runs) {
+            // A shaper joins and orders the letters of a whole line, not of a word.
+            val last = trimmed.lastOrNull()
+            if (last != null && run.custom != null && last.copy(text = run.text) == run) trimmed[trimmed.lastIndex] = last.copy(text = last.text + run.text)
+            else trimmed += run
+        }
         while (trimmed.isNotEmpty() && trimmed.last().text.isBlank()) trimmed.removeAt(trimmed.lastIndex)
         if (trimmed.isNotEmpty()) trimmed[trimmed.lastIndex] = trimmed.last().let { it.copy(text = it.text.trimEnd()) }
         return Line(trimmed, trimmed.sumOf { it.width }, trimmed.maxOfOrNull { it.size } ?: size ?: 0.0, align)
@@ -108,6 +118,11 @@ internal object FieldText {
             var at = x
             for (run in line.runs) {
                 if (run.text.isEmpty()) continue
+                if (run.custom != null) {
+                    run.custom.show(run.text, nameOf(run.font), run.size, run.color, out)
+                    at += run.width
+                    continue
+                }
                 // The /DA font name is decoded, so it is escaped again as the resources write it,
                 // or /F#20A became /F A, an unknown operator before a Tf short of operands (#728).
                 out.append(PdfObjectWriter.toBytes(PdfName(nameOf(run.font))))
@@ -132,7 +147,7 @@ internal object FieldText {
      */
     fun writeComb(
         value: String, cells: Int, width: Double, height: Double, size: Double,
-        font: StandardFont, fontName: String, color: String, out: ByteArrayBuilder,
+        font: StandardFont, fontName: String, color: String, out: ByteArrayBuilder, custom: FieldFont? = null,
     ) {
         val chars = value.filter { it != '\r' && it != '\n' }.take(cells)
         if (chars.isEmpty() || cells <= 0) return
@@ -142,8 +157,10 @@ internal object FieldText {
         out.append(PdfObjectWriter.toBytes(PdfName(fontName)))
         out.ascii(" ${fmt(size)} Tf\n$color\n")
         for ((i, c) in chars.withIndex()) {
-            val x = cell * i + (cell - font.stringWidth(c.toString(), size)) / 2.0
+            val width = custom?.width(c.toString(), size) ?: font.stringWidth(c.toString(), size)
+            val x = cell * i + (cell - width) / 2.0
             out.ascii("1 0 0 1 ${fmt(x)} ${fmt(baseline)} Tm\n")
+            if (custom != null) { custom.show(c.toString(), fontName, size, color, out); continue }
             PdfObjectWriter.writeObject(PdfString(PdfText.encodeContentString(c.toString())), out)
             out.ascii(" Tj\n")
         }

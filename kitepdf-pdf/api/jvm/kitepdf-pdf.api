@@ -1746,11 +1746,13 @@ public final class io/github/yuroyami/kitepdf/writer/ContentStreamWriter {
 	public final fun serialize (Ljava/util/List;)[B
 }
 
-public final class io/github/yuroyami/kitepdf/writer/EmbeddedFont {
+public final class io/github/yuroyami/kitepdf/writer/EmbeddedFont : io/github/yuroyami/kitepdf/writer/PdfTextFont {
 	public static final field Companion Lio/github/yuroyami/kitepdf/writer/EmbeddedFont$Companion;
+	public fun getEmbeddedFont ()Lio/github/yuroyami/kitepdf/writer/EmbeddedFont;
 	public final fun getPostScriptName ()Ljava/lang/String;
 	public final fun getSubset ()Z
 	public final fun isCff ()Z
+	public fun layOut (Ljava/lang/String;)Lio/github/yuroyami/kitepdf/writer/PdfGlyphLine;
 }
 
 public final class io/github/yuroyami/kitepdf/writer/EmbeddedFont$Companion {
@@ -1812,6 +1814,8 @@ public final class io/github/yuroyami/kitepdf/writer/PdfEditor {
 	public static synthetic fun addSecurityStore$default (Lio/github/yuroyami/kitepdf/writer/PdfEditor;Ljava/util/List;Ljava/util/List;Ljava/util/List;Ljava/util/List;ILjava/lang/Object;)V
 	public final fun allocateReference ()Lio/github/yuroyami/kitepdf/core/parser/PdfReference;
 	public final fun appendPage (Lio/github/yuroyami/kitepdf/PdfDocument;I)Lio/github/yuroyami/kitepdf/core/parser/PdfReference;
+	public final fun applyFormState (Lio/github/yuroyami/kitepdf/PdfFormState;Lio/github/yuroyami/kitepdf/writer/PdfTextFont;)Ljava/util/List;
+	public static synthetic fun applyFormState$default (Lio/github/yuroyami/kitepdf/writer/PdfEditor;Lio/github/yuroyami/kitepdf/PdfFormState;Lio/github/yuroyami/kitepdf/writer/PdfTextFont;ILjava/lang/Object;)Ljava/util/List;
 	public final fun editPageContent (Lio/github/yuroyami/kitepdf/PdfPage;Lkotlin/jvm/functions/Function1;)V
 	public final fun editPageContent (Lio/github/yuroyami/kitepdf/core/parser/PdfReference;Lkotlin/jvm/functions/Function1;)V
 	public final fun encrypt (Ljava/lang/String;Ljava/lang/String;Lio/github/yuroyami/kitepdf/PdfPermissions;ZLkotlin/random/Random;)V
@@ -1825,6 +1829,7 @@ public final class io/github/yuroyami/kitepdf/writer/PdfEditor {
 	public final fun getPendingObjectCount ()I
 	public final fun graftPage (Lio/github/yuroyami/kitepdf/PdfDocument;I)Lio/github/yuroyami/kitepdf/core/parser/PdfReference;
 	public final fun importFormData ([B)Ljava/util/List;
+	public final fun importFormData ([BLio/github/yuroyami/kitepdf/writer/PdfTextFont;)Ljava/util/List;
 	public final fun insertPageAt (ILio/github/yuroyami/kitepdf/core/parser/PdfReference;)V
 	public final fun mergeDocument (Lio/github/yuroyami/kitepdf/PdfDocument;)V
 	public final fun mergeDocument (Lio/github/yuroyami/kitepdf/PdfDocument;Ljava/lang/String;)V
@@ -1852,13 +1857,17 @@ public final class io/github/yuroyami/kitepdf/writer/PdfEditor {
 	public static synthetic fun setAttachment$default (Lio/github/yuroyami/kitepdf/writer/PdfEditor;Ljava/lang/String;[BLjava/lang/String;Ljava/lang/String;Lio/github/yuroyami/kitepdf/PdfDate;Ljava/lang/String;ILjava/lang/Object;)V
 	public final fun setButtonValue (Lio/github/yuroyami/kitepdf/PdfFormField;Ljava/lang/String;)V
 	public final fun setCheckbox (Lio/github/yuroyami/kitepdf/PdfFormField;Z)V
+	public final fun setChoiceSelection (Lio/github/yuroyami/kitepdf/PdfFormField;Lio/github/yuroyami/kitepdf/PdfChoiceSelection;Lio/github/yuroyami/kitepdf/writer/PdfTextFont;)V
+	public static synthetic fun setChoiceSelection$default (Lio/github/yuroyami/kitepdf/writer/PdfEditor;Lio/github/yuroyami/kitepdf/PdfFormField;Lio/github/yuroyami/kitepdf/PdfChoiceSelection;Lio/github/yuroyami/kitepdf/writer/PdfTextFont;ILjava/lang/Object;)V
 	public final fun setChoiceValue (Lio/github/yuroyami/kitepdf/PdfFormField;Ljava/lang/String;)V
+	public final fun setChoiceValue (Lio/github/yuroyami/kitepdf/PdfFormField;Ljava/lang/String;Lio/github/yuroyami/kitepdf/writer/PdfTextFont;)V
 	public final fun setInfo (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Lio/github/yuroyami/kitepdf/core/parser/PdfReference;
 	public static synthetic fun setInfo$default (Lio/github/yuroyami/kitepdf/writer/PdfEditor;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lio/github/yuroyami/kitepdf/core/parser/PdfReference;
 	public final fun setOutline (Ljava/util/List;)V
 	public final fun setPageLabels (Ljava/util/List;)V
 	public final fun setPageOrder (Ljava/util/List;)V
 	public final fun setTextFieldValue (Lio/github/yuroyami/kitepdf/PdfFormField;Ljava/lang/String;)V
+	public final fun setTextFieldValue (Lio/github/yuroyami/kitepdf/PdfFormField;Ljava/lang/String;Lio/github/yuroyami/kitepdf/writer/PdfTextFont;)V
 	public final fun setTrailerEntry (Ljava/lang/String;Lio/github/yuroyami/kitepdf/core/parser/PdfObject;)V
 	public final fun setXmpMetadata (Ljava/lang/String;)V
 	public final fun stampPage (Lio/github/yuroyami/kitepdf/PdfPage;Lkotlin/jvm/functions/Function1;)V
@@ -1875,6 +1884,15 @@ public final class io/github/yuroyami/kitepdf/writer/PdfGlyph {
 	public final fun getText ()Ljava/lang/String;
 	public final fun getX ()D
 	public final fun getY ()D
+}
+
+public final class io/github/yuroyami/kitepdf/writer/PdfGlyphLine {
+	public fun <init> (Ljava/util/List;DLjava/lang/String;Z)V
+	public synthetic fun <init> (Ljava/util/List;DLjava/lang/String;ZILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getActualText ()Ljava/lang/String;
+	public final fun getGlyphs ()Ljava/util/List;
+	public final fun getWhenAmbiguous ()Z
+	public final fun getWidth ()D
 }
 
 public final class io/github/yuroyami/kitepdf/writer/PdfImage {
@@ -1953,11 +1971,13 @@ public final class io/github/yuroyami/kitepdf/writer/PdfNewAnnotation$FileAttach
 }
 
 public final class io/github/yuroyami/kitepdf/writer/PdfNewAnnotation$FreeText : io/github/yuroyami/kitepdf/writer/PdfNewAnnotation {
-	public fun <init> (Lio/github/yuroyami/kitepdf/core/KiteRectangle;Ljava/lang/String;DLio/github/yuroyami/kitepdf/core/render/RgbColor;Lio/github/yuroyami/kitepdf/core/render/RgbColor;D)V
-	public synthetic fun <init> (Lio/github/yuroyami/kitepdf/core/KiteRectangle;Ljava/lang/String;DLio/github/yuroyami/kitepdf/core/render/RgbColor;Lio/github/yuroyami/kitepdf/core/render/RgbColor;DILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Lio/github/yuroyami/kitepdf/core/KiteRectangle;Ljava/lang/String;DLio/github/yuroyami/kitepdf/core/render/RgbColor;Lio/github/yuroyami/kitepdf/core/render/RgbColor;DLio/github/yuroyami/kitepdf/core/render/RgbColor;Lio/github/yuroyami/kitepdf/writer/PdfTextFont;)V
+	public synthetic fun <init> (Lio/github/yuroyami/kitepdf/core/KiteRectangle;Ljava/lang/String;DLio/github/yuroyami/kitepdf/core/render/RgbColor;Lio/github/yuroyami/kitepdf/core/render/RgbColor;DLio/github/yuroyami/kitepdf/core/render/RgbColor;Lio/github/yuroyami/kitepdf/writer/PdfTextFont;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getBackground ()Lio/github/yuroyami/kitepdf/core/render/RgbColor;
 	public final fun getBorderWidth ()D
 	public fun getColor ()Lio/github/yuroyami/kitepdf/core/render/RgbColor;
 	public fun getContents ()Ljava/lang/String;
+	public final fun getFont ()Lio/github/yuroyami/kitepdf/writer/PdfTextFont;
 	public final fun getFontSize ()D
 	public final fun getRect ()Lio/github/yuroyami/kitepdf/core/KiteRectangle;
 	public final fun getTextColor ()Lio/github/yuroyami/kitepdf/core/render/RgbColor;
@@ -2166,6 +2186,11 @@ public final class io/github/yuroyami/kitepdf/writer/PdfStreams {
 	public static synthetic fun flate$default (Lio/github/yuroyami/kitepdf/writer/PdfStreams;[BLjava/util/Map;ILjava/lang/Object;)Lio/github/yuroyami/kitepdf/core/parser/PdfStream;
 	public final fun raw ([BLjava/util/Map;)Lio/github/yuroyami/kitepdf/core/parser/PdfStream;
 	public static synthetic fun raw$default (Lio/github/yuroyami/kitepdf/writer/PdfStreams;[BLjava/util/Map;ILjava/lang/Object;)Lio/github/yuroyami/kitepdf/core/parser/PdfStream;
+}
+
+public abstract interface class io/github/yuroyami/kitepdf/writer/PdfTextFont {
+	public abstract fun getEmbeddedFont ()Lio/github/yuroyami/kitepdf/writer/EmbeddedFont;
+	public abstract fun layOut (Ljava/lang/String;)Lio/github/yuroyami/kitepdf/writer/PdfGlyphLine;
 }
 
 public final class io/github/yuroyami/kitepdf/writer/RedactImages : java/lang/Enum {

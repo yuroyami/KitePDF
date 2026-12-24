@@ -55,7 +55,8 @@ The editor has one method for each type of field:
 | `setTextFieldValue(field, value)` | Text |
 | `setCheckbox(field, checked)` | Check box |
 | `setButtonValue(field, exportValue)` | Radio group. The value is a button's state name, or one of `field.options` for a group with `/Opt`, which selects the button at that index. `"Off"` clears the group, and a value that names no button throws `IllegalArgumentException`. |
-| `setChoiceValue(field, value)` | Drop-down list and list box |
+| `setChoiceValue(field, value)` | Drop-down list and list box, one value |
+| `setChoiceSelection(field, selection)` | List box with several selected options, from a `PdfChoiceSelection` |
 
 !!! warning
     Each method throws `IllegalArgumentException` for a field of another type, or for a field that has no indirect reference. `setTextFieldValue` also throws for a field whose widget has no `/Rect`, because the editor needs the rectangle to draw the value.
@@ -85,29 +86,33 @@ val filled = editor.saveIncremental()
 - It sets the value of the field (`/V`).
 - It draws a new appearance for the value, with the font size and the color from the field's `/DA`. A multiline field wraps the value at its width and starts at the top. A single-line field draws one line in its middle. `/Q` sets the alignment of each line.
 - For a rich text field (`isRichText`), it also writes the value as the rich value (`/RV`), one paragraph for each line.
-- It sets the form's `/NeedAppearances` to false, so that readers use the new appearance.
+- When the form has `/NeedAppearances true`, the stored appearances can be old. The editor then draws the other fields too, from their own values, and sets the flag to false. A form without the flag keeps the appearances of its other fields.
 
 !!! warning
-    The new appearance draws in the font of the form's `/DR` that the field's `/DA` names, when that is a simple font with WinAnsiEncoding, and measures it with its standard 14 metrics when it is one of them. Any other font, such as a Type0 or a symbolic one, falls back to Helvetica through WinAnsiEncoding. Either way a character outside WinAnsi shows as a question mark (see [Standard fonts](writing.md#standard-fonts)).
+    The new appearance draws in the font of the form's `/DR` that the field's `/DA` names, when that is a simple font with WinAnsiEncoding, and measures it with its standard 14 metrics when it is one of them. Any other font, such as a Type0 or a symbolic one, falls back to Helvetica through WinAnsiEncoding. Neither has letters outside WinAnsi (see [Standard fonts](writing.md#standard-fonts)). A field whose value needs them gets no appearance, and the form gets `/NeedAppearances true`, so that a reader draws the value in a font of its own. Give a font to draw it yourself.
+
+`setTextFieldValue`, `setChoiceValue`, `setChoiceSelection`, `importFormData` and `applyFormState` take a `font` of the app, which the editor embeds. An `EmbeddedFont` draws one glyph a character, which is right for Cyrillic, Greek and Chinese. A `ShapedFont` of the `kitepdf` module also joins and orders the letters of Arabic, Hebrew, Indic and Thai text:
+
+```kotlin
+val font = ShapedFont.load(notoNaskhBytes)
+editor.setTextFieldValue(doc.formField("name")!!, "مرحبا", font)
+```
+
+`PdfNewAnnotation.FreeText` has the same `font` parameter.
 
 A check box or a radio button that has no appearance of its own gets one, from its `/MK` background and border and the mark that `/MK /CA` names. Without that appearance, a ticked box stays blank in a reader that does not draw appearances of its own. The editor draws a mark only where the file tells which button owns which value: a field with one button owns the value that you set, and the buttons of a radio group take their names from `/Opt`. A radio group that has neither keeps its appearances as they are.
 
-`PdfFormState` does not write a file. To save what the reader filled in, call the method of each field in `state.changedFields`:
+`PdfFormState` does not write a file. `applyFormState` stores everything that the reader changed in it, with all the selected options of a list box:
 
 ```kotlin
 val editor = doc.edit()
-for (name in state.changedFields) {
-    val field = doc.formField(name) ?: continue
-    val value = state.value(name) ?: continue
-    // A password field's value is not kept in the file (ISO 32000-1, 12.7.4.3).
-    if (field.type == PdfFormField.FieldType.Text && field.flags and (1 shl 13) == 0) {
-        editor.setTextFieldValue(field, value)
-    }
-}
+val skipped = editor.applyFormState(state)
 val saved = editor.saveIncremental()
 ```
 
-A password field draws one asterisk a character, never its value, in the appearance that `setTextFieldValue` writes, on the page in the viewer, and in the viewer's accessibility tree. `setTextFieldValue` still stores the value in `/V` when you call it, so the loop above skips such fields, as the note to Table 228 advises.
+It returns the names of the fields that it did not store. A password field is always one of them, as the note to Table 228 advises.
+
+A password field draws one asterisk a character, never its value, in the appearance that `setTextFieldValue` writes, on the page in the viewer, and in the viewer's accessibility tree. `setTextFieldValue` still stores the value in `/V` when you call it.
 
 ### Exchange form data
 

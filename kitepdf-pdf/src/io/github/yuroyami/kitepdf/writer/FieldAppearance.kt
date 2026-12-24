@@ -72,6 +72,8 @@ internal object FieldAppearance {
         metrics: StandardFont = StandardFont.Helvetica,
         /** The widget's own box, turn and comb cells, as [lookOf] reads them. */
         look: FieldLook = FieldLook(),
+        /** The font of the app that [fontRef] names, in place of a standard one (#1092). */
+        custom: FieldFont? = null,
     ): PdfStream {
         val turn = turnOf(look.rotation, width, height)
         val w = turn.width
@@ -84,9 +86,9 @@ internal object FieldAppearance {
         content.ascii("/Tx BMC\nq\n${fmt(clip)} ${fmt(clip)} ${fmt((w - 2 * clip).coerceAtLeast(0.0))} ${fmt((h - 2 * clip).coerceAtLeast(0.0))} re W n\n")
         if (look.combCells > 0) {
             val size = if (da.fontSize > 0.0) da.fontSize else largestSize(h, multiline, false)
-            FieldText.writeComb(value, look.combCells, w, h, size, metrics, da.fontName, da.colorOps, content)
+            FieldText.writeComb(value, look.combCells, w, h, size, metrics, da.fontName, da.colorOps, content, custom)
         } else {
-            val text = { size: Double -> plainParagraphs(value, metrics, size, da.colorOps, quadding) }
+            val text = { size: Double -> plainParagraphs(value, metrics, size, da.colorOps, quadding, custom) }
             val paragraphs = text(if (da.fontSize > 0.0) da.fontSize else fittedSize(largestSize(h, multiline, false), w - 2 * pad, h - 2 * pad, multiline, text))
             FieldText.write(FieldText.lines(paragraphs, w - 2 * pad, multiline), w, h, pad, multiline, content) { da.fontName }
         }
@@ -434,8 +436,8 @@ internal object FieldAppearance {
     }
 
     /** [text] as paragraphs of one style, a line break starting each new one. */
-    internal fun plainParagraphs(text: String, font: StandardFont, size: Double, color: String, align: Int): List<FieldParagraph> =
-        text.split("\r\n", "\r", "\n").map { line -> FieldParagraph(listOf(FieldRun(line, font, size, color)), align) }
+    internal fun plainParagraphs(text: String, font: StandardFont, size: Double, color: String, align: Int, custom: FieldFont? = null): List<FieldParagraph> =
+        text.replace('\t', ' ').split("\r\n", "\r", "\n").map { line -> FieldParagraph(listOf(FieldRun(line, font, size, color, custom = custom)), align) }
 
     /** The rich text value `/RV` of the field, a text string or a text stream, or null (§12.7.3.4). */
     internal fun richValueOf(dict: PdfDictionary, refs: IndirectResolver): String? = when (val rv = inherited(dict, "RV", refs)) {
@@ -478,6 +480,9 @@ internal object FieldAppearance {
         }
         return if (hasBorderColor) 1.0 else 0.0
     }
+
+    /** The value that [widget] shows, its own or the one of its field, as text. */
+    internal fun valueOf(widget: PdfDictionary, refs: IndirectResolver): String = valueText(inherited(widget, "V", refs), refs)
 
     /** A field value as the text to draw: a string for text, a name for a choice. */
     private fun valueText(value: PdfObject?, refs: IndirectResolver): String = when (val v = missingAsNull { value?.resolve(refs) }) {

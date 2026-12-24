@@ -43,6 +43,9 @@ internal object PdfText {
     fun encodeContentString(s: String): ByteArray =
         ByteArray(s.length) { (winAnsiCode(s[it]) ?: '?'.code).toByte() }
 
+    /** Whether a standard font can draw all of [s], so [encodeContentString] puts no '?' in place of a character (#1092). */
+    fun drawable(s: String): Boolean = s.all { it.code < 0x20 || winAnsiCode(it) != null }
+
     /** The WinAnsiEncoding byte that draws [ch], or null when the encoding has none (#670). */
     fun winAnsiCode(ch: Char): Int? = WIN_ANSI[ch.code]
 

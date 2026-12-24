@@ -61,10 +61,12 @@ public final class io/github/yuroyami/kitepdf/writer/PdfParagraph {
 	public final fun getOverflow ()Ljava/lang/String;
 }
 
-public final class io/github/yuroyami/kitepdf/writer/ShapedFont {
+public final class io/github/yuroyami/kitepdf/writer/ShapedFont : io/github/yuroyami/kitepdf/writer/PdfTextFont {
 	public static final field Companion Lio/github/yuroyami/kitepdf/writer/ShapedFont$Companion;
+	public fun getEmbeddedFont ()Lio/github/yuroyami/kitepdf/writer/EmbeddedFont;
 	public final fun getFont ()Lio/github/yuroyami/kitepdf/writer/EmbeddedFont;
 	public final fun getShaper ()Lio/github/yuroyami/kitepdf/epub/KiteShaper;
+	public fun layOut (Ljava/lang/String;)Lio/github/yuroyami/kitepdf/writer/PdfGlyphLine;
 }
 
 public final class io/github/yuroyami/kitepdf/writer/ShapedFont$Companion {

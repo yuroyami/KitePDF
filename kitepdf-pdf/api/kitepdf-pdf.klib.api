@@ -106,6 +106,13 @@ final enum class io.github.yuroyami.kitepdf/PdfRevocation : kotlin/Enum<io.githu
     final fun values(): kotlin/Array<io.github.yuroyami.kitepdf/PdfRevocation> // io.github.yuroyami.kitepdf/PdfRevocation.values|values#static(){}[0]
 }
 
+abstract interface io.github.yuroyami.kitepdf.writer/PdfTextFont { // io.github.yuroyami.kitepdf.writer/PdfTextFont|null[0]
+    abstract val embeddedFont // io.github.yuroyami.kitepdf.writer/PdfTextFont.embeddedFont|{}embeddedFont[0]
+        abstract fun <get-embeddedFont>(): io.github.yuroyami.kitepdf.writer/EmbeddedFont // io.github.yuroyami.kitepdf.writer/PdfTextFont.embeddedFont.<get-embeddedFont>|<get-embeddedFont>(){}[0]
+
+    abstract fun layOut(kotlin/String): io.github.yuroyami.kitepdf.writer/PdfGlyphLine // io.github.yuroyami.kitepdf.writer/PdfTextFont.layOut|layOut(kotlin.String){}[0]
+}
+
 abstract interface io.github.yuroyami.kitepdf/PdfScriptHandler { // io.github.yuroyami.kitepdf/PdfScriptHandler|null[0]
     abstract val formState // io.github.yuroyami.kitepdf/PdfScriptHandler.formState|{}formState[0]
         abstract fun <get-formState>(): io.github.yuroyami.kitepdf/PdfFormState // io.github.yuroyami.kitepdf/PdfScriptHandler.formState.<get-formState>|<get-formState>(){}[0]
@@ -361,13 +368,17 @@ final class io.github.yuroyami.kitepdf.writer/ContentStreamBuilder { // io.githu
     final fun transform(kotlin/Double, kotlin/Double, kotlin/Double, kotlin/Double, kotlin/Double, kotlin/Double): io.github.yuroyami.kitepdf.writer/ContentStreamBuilder // io.github.yuroyami.kitepdf.writer/ContentStreamBuilder.transform|transform(kotlin.Double;kotlin.Double;kotlin.Double;kotlin.Double;kotlin.Double;kotlin.Double){}[0]
 }
 
-final class io.github.yuroyami.kitepdf.writer/EmbeddedFont { // io.github.yuroyami.kitepdf.writer/EmbeddedFont|null[0]
+final class io.github.yuroyami.kitepdf.writer/EmbeddedFont : io.github.yuroyami.kitepdf.writer/PdfTextFont { // io.github.yuroyami.kitepdf.writer/EmbeddedFont|null[0]
+    final val embeddedFont // io.github.yuroyami.kitepdf.writer/EmbeddedFont.embeddedFont|{}embeddedFont[0]
+        final fun <get-embeddedFont>(): io.github.yuroyami.kitepdf.writer/EmbeddedFont // io.github.yuroyami.kitepdf.writer/EmbeddedFont.embeddedFont.<get-embeddedFont>|<get-embeddedFont>(){}[0]
     final val isCff // io.github.yuroyami.kitepdf.writer/EmbeddedFont.isCff|{}isCff[0]
         final fun <get-isCff>(): kotlin/Boolean // io.github.yuroyami.kitepdf.writer/EmbeddedFont.isCff.<get-isCff>|<get-isCff>(){}[0]
     final val postScriptName // io.github.yuroyami.kitepdf.writer/EmbeddedFont.postScriptName|{}postScriptName[0]
         final fun <get-postScriptName>(): kotlin/String // io.github.yuroyami.kitepdf.writer/EmbeddedFont.postScriptName.<get-postScriptName>|<get-postScriptName>(){}[0]
     final val subset // io.github.yuroyami.kitepdf.writer/EmbeddedFont.subset|{}subset[0]
         final fun <get-subset>(): kotlin/Boolean // io.github.yuroyami.kitepdf.writer/EmbeddedFont.subset.<get-subset>|<get-subset>(){}[0]
+
+    final fun layOut(kotlin/String): io.github.yuroyami.kitepdf.writer/PdfGlyphLine // io.github.yuroyami.kitepdf.writer/EmbeddedFont.layOut|layOut(kotlin.String){}[0]
 
     final object Companion { // io.github.yuroyami.kitepdf.writer/EmbeddedFont.Companion|null[0]
         final fun load(kotlin/ByteArray, kotlin/String? = ..., kotlin/Boolean = ...): io.github.yuroyami.kitepdf.writer/EmbeddedFont // io.github.yuroyami.kitepdf.writer/EmbeddedFont.Companion.load|load(kotlin.ByteArray;kotlin.String?;kotlin.Boolean){}[0]
@@ -419,6 +430,7 @@ final class io.github.yuroyami.kitepdf.writer/PdfEditor { // io.github.yuroyami.
     final fun addSecurityStore(kotlin.collections/List<kotlin/ByteArray> = ..., kotlin.collections/List<kotlin/ByteArray> = ..., kotlin.collections/List<kotlin/ByteArray> = ..., kotlin.collections/List<io.github.yuroyami.kitepdf/PdfSignature> = ...) // io.github.yuroyami.kitepdf.writer/PdfEditor.addSecurityStore|addSecurityStore(kotlin.collections.List<kotlin.ByteArray>;kotlin.collections.List<kotlin.ByteArray>;kotlin.collections.List<kotlin.ByteArray>;kotlin.collections.List<io.github.yuroyami.kitepdf.PdfSignature>){}[0]
     final fun allocateReference(): io.github.yuroyami.kitepdf.core.parser/PdfReference // io.github.yuroyami.kitepdf.writer/PdfEditor.allocateReference|allocateReference(){}[0]
     final fun appendPage(io.github.yuroyami.kitepdf/PdfDocument, kotlin/Int): io.github.yuroyami.kitepdf.core.parser/PdfReference // io.github.yuroyami.kitepdf.writer/PdfEditor.appendPage|appendPage(io.github.yuroyami.kitepdf.PdfDocument;kotlin.Int){}[0]
+    final fun applyFormState(io.github.yuroyami.kitepdf/PdfFormState, io.github.yuroyami.kitepdf.writer/PdfTextFont? = ...): kotlin.collections/List<kotlin/String> // io.github.yuroyami.kitepdf.writer/PdfEditor.applyFormState|applyFormState(io.github.yuroyami.kitepdf.PdfFormState;io.github.yuroyami.kitepdf.writer.PdfTextFont?){}[0]
     final fun editPageContent(io.github.yuroyami.kitepdf.core.parser/PdfReference, kotlin/Function1<kotlin.collections/List<io.github.yuroyami.kitepdf.content/Operation>, kotlin.collections/List<io.github.yuroyami.kitepdf.content/Operation>>) // io.github.yuroyami.kitepdf.writer/PdfEditor.editPageContent|editPageContent(io.github.yuroyami.kitepdf.core.parser.PdfReference;kotlin.Function1<kotlin.collections.List<io.github.yuroyami.kitepdf.content.Operation>,kotlin.collections.List<io.github.yuroyami.kitepdf.content.Operation>>){}[0]
     final fun editPageContent(io.github.yuroyami.kitepdf/PdfPage, kotlin/Function1<kotlin.collections/List<io.github.yuroyami.kitepdf.content/Operation>, kotlin.collections/List<io.github.yuroyami.kitepdf.content/Operation>>) // io.github.yuroyami.kitepdf.writer/PdfEditor.editPageContent|editPageContent(io.github.yuroyami.kitepdf.PdfPage;kotlin.Function1<kotlin.collections.List<io.github.yuroyami.kitepdf.content.Operation>,kotlin.collections.List<io.github.yuroyami.kitepdf.content.Operation>>){}[0]
     final fun encrypt(kotlin/String, kotlin/String = ..., io.github.yuroyami.kitepdf/PdfPermissions = ..., kotlin/Boolean = ..., kotlin.random/Random) // io.github.yuroyami.kitepdf.writer/PdfEditor.encrypt|encrypt(kotlin.String;kotlin.String;io.github.yuroyami.kitepdf.PdfPermissions;kotlin.Boolean;kotlin.random.Random){}[0]
@@ -427,6 +439,7 @@ final class io.github.yuroyami.kitepdf.writer/PdfEditor { // io.github.yuroyami.
     final fun flatten(io.github.yuroyami.kitepdf/PdfPage, io.github.yuroyami.kitepdf.writer/FlattenMode = ..., kotlin/Boolean = ...) // io.github.yuroyami.kitepdf.writer/PdfEditor.flatten|flatten(io.github.yuroyami.kitepdf.PdfPage;io.github.yuroyami.kitepdf.writer.FlattenMode;kotlin.Boolean){}[0]
     final fun graftPage(io.github.yuroyami.kitepdf/PdfDocument, kotlin/Int): io.github.yuroyami.kitepdf.core.parser/PdfReference // io.github.yuroyami.kitepdf.writer/PdfEditor.graftPage|graftPage(io.github.yuroyami.kitepdf.PdfDocument;kotlin.Int){}[0]
     final fun importFormData(kotlin/ByteArray): kotlin.collections/List<kotlin/String> // io.github.yuroyami.kitepdf.writer/PdfEditor.importFormData|importFormData(kotlin.ByteArray){}[0]
+    final fun importFormData(kotlin/ByteArray, io.github.yuroyami.kitepdf.writer/PdfTextFont?): kotlin.collections/List<kotlin/String> // io.github.yuroyami.kitepdf.writer/PdfEditor.importFormData|importFormData(kotlin.ByteArray;io.github.yuroyami.kitepdf.writer.PdfTextFont?){}[0]
     final fun insertPageAt(kotlin/Int, io.github.yuroyami.kitepdf.core.parser/PdfReference) // io.github.yuroyami.kitepdf.writer/PdfEditor.insertPageAt|insertPageAt(kotlin.Int;io.github.yuroyami.kitepdf.core.parser.PdfReference){}[0]
     final fun mergeDocument(io.github.yuroyami.kitepdf/PdfDocument) // io.github.yuroyami.kitepdf.writer/PdfEditor.mergeDocument|mergeDocument(io.github.yuroyami.kitepdf.PdfDocument){}[0]
     final fun mergeDocument(io.github.yuroyami.kitepdf/PdfDocument, kotlin/String?) // io.github.yuroyami.kitepdf.writer/PdfEditor.mergeDocument|mergeDocument(io.github.yuroyami.kitepdf.PdfDocument;kotlin.String?){}[0]
@@ -450,12 +463,15 @@ final class io.github.yuroyami.kitepdf.writer/PdfEditor { // io.github.yuroyami.
     final fun setAttachment(kotlin/String, kotlin/ByteArray, kotlin/String? = ..., kotlin/String? = ..., io.github.yuroyami.kitepdf/PdfDate? = ..., kotlin/String? = ...) // io.github.yuroyami.kitepdf.writer/PdfEditor.setAttachment|setAttachment(kotlin.String;kotlin.ByteArray;kotlin.String?;kotlin.String?;io.github.yuroyami.kitepdf.PdfDate?;kotlin.String?){}[0]
     final fun setButtonValue(io.github.yuroyami.kitepdf/PdfFormField, kotlin/String) // io.github.yuroyami.kitepdf.writer/PdfEditor.setButtonValue|setButtonValue(io.github.yuroyami.kitepdf.PdfFormField;kotlin.String){}[0]
     final fun setCheckbox(io.github.yuroyami.kitepdf/PdfFormField, kotlin/Boolean) // io.github.yuroyami.kitepdf.writer/PdfEditor.setCheckbox|setCheckbox(io.github.yuroyami.kitepdf.PdfFormField;kotlin.Boolean){}[0]
+    final fun setChoiceSelection(io.github.yuroyami.kitepdf/PdfFormField, io.github.yuroyami.kitepdf/PdfChoiceSelection, io.github.yuroyami.kitepdf.writer/PdfTextFont? = ...) // io.github.yuroyami.kitepdf.writer/PdfEditor.setChoiceSelection|setChoiceSelection(io.github.yuroyami.kitepdf.PdfFormField;io.github.yuroyami.kitepdf.PdfChoiceSelection;io.github.yuroyami.kitepdf.writer.PdfTextFont?){}[0]
     final fun setChoiceValue(io.github.yuroyami.kitepdf/PdfFormField, kotlin/String) // io.github.yuroyami.kitepdf.writer/PdfEditor.setChoiceValue|setChoiceValue(io.github.yuroyami.kitepdf.PdfFormField;kotlin.String){}[0]
+    final fun setChoiceValue(io.github.yuroyami.kitepdf/PdfFormField, kotlin/String, io.github.yuroyami.kitepdf.writer/PdfTextFont?) // io.github.yuroyami.kitepdf.writer/PdfEditor.setChoiceValue|setChoiceValue(io.github.yuroyami.kitepdf.PdfFormField;kotlin.String;io.github.yuroyami.kitepdf.writer.PdfTextFont?){}[0]
     final fun setInfo(kotlin/String? = ..., kotlin/String? = ..., kotlin/String? = ..., kotlin/String? = ..., kotlin/String? = ..., kotlin/String? = ...): io.github.yuroyami.kitepdf.core.parser/PdfReference // io.github.yuroyami.kitepdf.writer/PdfEditor.setInfo|setInfo(kotlin.String?;kotlin.String?;kotlin.String?;kotlin.String?;kotlin.String?;kotlin.String?){}[0]
     final fun setOutline(kotlin.collections/List<io.github.yuroyami.kitepdf.writer/PdfOutlineItem>) // io.github.yuroyami.kitepdf.writer/PdfEditor.setOutline|setOutline(kotlin.collections.List<io.github.yuroyami.kitepdf.writer.PdfOutlineItem>){}[0]
     final fun setPageLabels(kotlin.collections/List<io.github.yuroyami.kitepdf.writer/PdfPageLabel>) // io.github.yuroyami.kitepdf.writer/PdfEditor.setPageLabels|setPageLabels(kotlin.collections.List<io.github.yuroyami.kitepdf.writer.PdfPageLabel>){}[0]
     final fun setPageOrder(kotlin.collections/List<io.github.yuroyami.kitepdf.core.parser/PdfReference>) // io.github.yuroyami.kitepdf.writer/PdfEditor.setPageOrder|setPageOrder(kotlin.collections.List<io.github.yuroyami.kitepdf.core.parser.PdfReference>){}[0]
     final fun setTextFieldValue(io.github.yuroyami.kitepdf/PdfFormField, kotlin/String) // io.github.yuroyami.kitepdf.writer/PdfEditor.setTextFieldValue|setTextFieldValue(io.github.yuroyami.kitepdf.PdfFormField;kotlin.String){}[0]
+    final fun setTextFieldValue(io.github.yuroyami.kitepdf/PdfFormField, kotlin/String, io.github.yuroyami.kitepdf.writer/PdfTextFont?) // io.github.yuroyami.kitepdf.writer/PdfEditor.setTextFieldValue|setTextFieldValue(io.github.yuroyami.kitepdf.PdfFormField;kotlin.String;io.github.yuroyami.kitepdf.writer.PdfTextFont?){}[0]
     final fun setTrailerEntry(kotlin/String, io.github.yuroyami.kitepdf.core.parser/PdfObject) // io.github.yuroyami.kitepdf.writer/PdfEditor.setTrailerEntry|setTrailerEntry(kotlin.String;io.github.yuroyami.kitepdf.core.parser.PdfObject){}[0]
     final fun setXmpMetadata(kotlin/String) // io.github.yuroyami.kitepdf.writer/PdfEditor.setXmpMetadata|setXmpMetadata(kotlin.String){}[0]
     final fun stampPage(io.github.yuroyami.kitepdf.core.parser/PdfReference, kotlin/Function1<io.github.yuroyami.kitepdf.writer/ContentStreamBuilder, kotlin/Unit>) // io.github.yuroyami.kitepdf.writer/PdfEditor.stampPage|stampPage(io.github.yuroyami.kitepdf.core.parser.PdfReference;kotlin.Function1<io.github.yuroyami.kitepdf.writer.ContentStreamBuilder,kotlin.Unit>){}[0]
@@ -475,6 +491,19 @@ final class io.github.yuroyami.kitepdf.writer/PdfGlyph { // io.github.yuroyami.k
         final fun <get-x>(): kotlin/Double // io.github.yuroyami.kitepdf.writer/PdfGlyph.x.<get-x>|<get-x>(){}[0]
     final val y // io.github.yuroyami.kitepdf.writer/PdfGlyph.y|{}y[0]
         final fun <get-y>(): kotlin/Double // io.github.yuroyami.kitepdf.writer/PdfGlyph.y.<get-y>|<get-y>(){}[0]
+}
+
+final class io.github.yuroyami.kitepdf.writer/PdfGlyphLine { // io.github.yuroyami.kitepdf.writer/PdfGlyphLine|null[0]
+    constructor <init>(kotlin.collections/List<io.github.yuroyami.kitepdf.writer/PdfGlyph>, kotlin/Double, kotlin/String? = ..., kotlin/Boolean = ...) // io.github.yuroyami.kitepdf.writer/PdfGlyphLine.<init>|<init>(kotlin.collections.List<io.github.yuroyami.kitepdf.writer.PdfGlyph>;kotlin.Double;kotlin.String?;kotlin.Boolean){}[0]
+
+    final val actualText // io.github.yuroyami.kitepdf.writer/PdfGlyphLine.actualText|{}actualText[0]
+        final fun <get-actualText>(): kotlin/String? // io.github.yuroyami.kitepdf.writer/PdfGlyphLine.actualText.<get-actualText>|<get-actualText>(){}[0]
+    final val glyphs // io.github.yuroyami.kitepdf.writer/PdfGlyphLine.glyphs|{}glyphs[0]
+        final fun <get-glyphs>(): kotlin.collections/List<io.github.yuroyami.kitepdf.writer/PdfGlyph> // io.github.yuroyami.kitepdf.writer/PdfGlyphLine.glyphs.<get-glyphs>|<get-glyphs>(){}[0]
+    final val whenAmbiguous // io.github.yuroyami.kitepdf.writer/PdfGlyphLine.whenAmbiguous|{}whenAmbiguous[0]
+        final fun <get-whenAmbiguous>(): kotlin/Boolean // io.github.yuroyami.kitepdf.writer/PdfGlyphLine.whenAmbiguous.<get-whenAmbiguous>|<get-whenAmbiguous>(){}[0]
+    final val width // io.github.yuroyami.kitepdf.writer/PdfGlyphLine.width|{}width[0]
+        final fun <get-width>(): kotlin/Double // io.github.yuroyami.kitepdf.writer/PdfGlyphLine.width.<get-width>|<get-width>(){}[0]
 }
 
 final class io.github.yuroyami.kitepdf.writer/PdfImage { // io.github.yuroyami.kitepdf.writer/PdfImage|null[0]
@@ -2162,7 +2191,7 @@ sealed class io.github.yuroyami.kitepdf.writer/PdfNewAnnotation { // io.github.y
     }
 
     final class FreeText : io.github.yuroyami.kitepdf.writer/PdfNewAnnotation { // io.github.yuroyami.kitepdf.writer/PdfNewAnnotation.FreeText|null[0]
-        constructor <init>(io.github.yuroyami.kitepdf.core/KiteRectangle, kotlin/String, kotlin/Double = ..., io.github.yuroyami.kitepdf.core.render/RgbColor = ..., io.github.yuroyami.kitepdf.core.render/RgbColor = ..., kotlin/Double = ..., io.github.yuroyami.kitepdf.core.render/RgbColor? = ...) // io.github.yuroyami.kitepdf.writer/PdfNewAnnotation.FreeText.<init>|<init>(io.github.yuroyami.kitepdf.core.KiteRectangle;kotlin.String;kotlin.Double;io.github.yuroyami.kitepdf.core.render.RgbColor;io.github.yuroyami.kitepdf.core.render.RgbColor;kotlin.Double;io.github.yuroyami.kitepdf.core.render.RgbColor?){}[0]
+        constructor <init>(io.github.yuroyami.kitepdf.core/KiteRectangle, kotlin/String, kotlin/Double = ..., io.github.yuroyami.kitepdf.core.render/RgbColor = ..., io.github.yuroyami.kitepdf.core.render/RgbColor = ..., kotlin/Double = ..., io.github.yuroyami.kitepdf.core.render/RgbColor? = ..., io.github.yuroyami.kitepdf.writer/PdfTextFont? = ...) // io.github.yuroyami.kitepdf.writer/PdfNewAnnotation.FreeText.<init>|<init>(io.github.yuroyami.kitepdf.core.KiteRectangle;kotlin.String;kotlin.Double;io.github.yuroyami.kitepdf.core.render.RgbColor;io.github.yuroyami.kitepdf.core.render.RgbColor;kotlin.Double;io.github.yuroyami.kitepdf.core.render.RgbColor?;io.github.yuroyami.kitepdf.writer.PdfTextFont?){}[0]
 
         final val background // io.github.yuroyami.kitepdf.writer/PdfNewAnnotation.FreeText.background|{}background[0]
             final fun <get-background>(): io.github.yuroyami.kitepdf.core.render/RgbColor? // io.github.yuroyami.kitepdf.writer/PdfNewAnnotation.FreeText.background.<get-background>|<get-background>(){}[0]
@@ -2172,6 +2201,8 @@ sealed class io.github.yuroyami.kitepdf.writer/PdfNewAnnotation { // io.github.y
             final fun <get-color>(): io.github.yuroyami.kitepdf.core.render/RgbColor // io.github.yuroyami.kitepdf.writer/PdfNewAnnotation.FreeText.color.<get-color>|<get-color>(){}[0]
         final val contents // io.github.yuroyami.kitepdf.writer/PdfNewAnnotation.FreeText.contents|{}contents[0]
             final fun <get-contents>(): kotlin/String // io.github.yuroyami.kitepdf.writer/PdfNewAnnotation.FreeText.contents.<get-contents>|<get-contents>(){}[0]
+        final val font // io.github.yuroyami.kitepdf.writer/PdfNewAnnotation.FreeText.font|{}font[0]
+            final fun <get-font>(): io.github.yuroyami.kitepdf.writer/PdfTextFont? // io.github.yuroyami.kitepdf.writer/PdfNewAnnotation.FreeText.font.<get-font>|<get-font>(){}[0]
         final val fontSize // io.github.yuroyami.kitepdf.writer/PdfNewAnnotation.FreeText.fontSize|{}fontSize[0]
             final fun <get-fontSize>(): kotlin/Double // io.github.yuroyami.kitepdf.writer/PdfNewAnnotation.FreeText.fontSize.<get-fontSize>|<get-fontSize>(){}[0]
         final val rect // io.github.yuroyami.kitepdf.writer/PdfNewAnnotation.FreeText.rect|{}rect[0]

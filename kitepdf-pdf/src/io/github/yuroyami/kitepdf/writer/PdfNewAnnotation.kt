@@ -81,7 +81,8 @@ public sealed class PdfNewAnnotation {
     ) : PdfNewAnnotation()
 
     /**
-     * Text shown on the page inside [rect], in Helvetica of [fontSize] points and [textColor]
+     * Text shown on the page inside [rect], in [fontSize] points and [textColor]. [font] draws it, or
+     * Helvetica when it is null, which has the letters of Western Europe and draws the others as `?`
      * (12.5.6.6). [color] is its border, [borderWidth] points wide, and [background] fills the box; with
      * null the page shows through. The dictionary has no entry for the border's colour, so a reader
      * that makes the appearance again draws the border in [textColor].
@@ -94,6 +95,7 @@ public sealed class PdfNewAnnotation {
         override val color: RgbColor = RgbColor(0.0, 0.0, 0.0),
         public val borderWidth: Double = 1.0,
         public val background: RgbColor? = null,
+        public val font: PdfTextFont? = null,
     ) : PdfNewAnnotation()
 
     /** Free-hand strokes: each list holds alternating x and y (12.5.6.13, `/InkList`). */
@@ -314,14 +316,14 @@ internal object AnnotationWriter {
     )
 
     /** The `/AP /N` form of [annotation], whose dictionary is [dict]: a box as large as its rectangle. */
-    fun appearance(annotation: PdfNewAnnotation, dict: PdfDictionary, refs: IndirectResolver, translucent: Boolean = false): PdfStream {
+    fun appearance(annotation: PdfNewAnnotation, dict: PdfDictionary, refs: IndirectResolver, translucent: Boolean = false, custom: Pair<FieldFont, PdfObject>? = null): PdfStream {
         val rect = rectOf(annotation)
         val w = rect.width
         val h = rect.height
         // A note and a free text draw as KitePDF draws a file's note or free text without an appearance.
         if (annotation is PdfNewAnnotation.Text || annotation is PdfNewAnnotation.FreeText || annotation is PdfNewAnnotation.Stamp || annotation is PdfNewAnnotation.FileAttachment) {
             val border = (annotation as? PdfNewAnnotation.FreeText)?.color
-            AnnotationAppearance.synthesize(PdfAnnotation.parse(dict, refs), refs, border)?.let { return it }
+            AnnotationAppearance.synthesize(PdfAnnotation.parse(dict, refs), refs, border, custom)?.let { return it }
         }
         val out = StringBuilder()
         // The form's space starts at the rectangle's lower left corner.

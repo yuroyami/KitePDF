@@ -6,8 +6,10 @@ import io.github.yuroyami.kitepdf.core.ByteArrayBuilder
 import io.github.yuroyami.kitepdf.core.parser.IndirectResolver
 import io.github.yuroyami.kitepdf.core.parser.PdfDictionary
 import io.github.yuroyami.kitepdf.core.parser.PdfName
+import io.github.yuroyami.kitepdf.core.parser.PdfObject
 import io.github.yuroyami.kitepdf.core.parser.PdfStream
 import io.github.yuroyami.kitepdf.writer.FieldAppearance
+import io.github.yuroyami.kitepdf.writer.FieldFont
 import io.github.yuroyami.kitepdf.writer.FieldText
 import io.github.yuroyami.kitepdf.writer.PdfObjectWriter
 import io.github.yuroyami.kitepdf.writer.StandardFont
@@ -17,6 +19,8 @@ internal object ChoiceAppearance {
     fun build(
         field: PdfFormField, selection: PdfChoiceSelection, widget: PdfDictionary,
         width: Double, height: Double, refs: IndirectResolver,
+        /** The font of the app and its object, in place of Helvetica (#1092). */
+        custom: FieldFont? = null, fontObject: PdfObject? = null,
     ): PdfStream? {
         val display = selection.freeText ?: selection.indices.firstOrNull()?.let { index ->
             field.choiceOptions.firstOrNull { it.index == index }?.label
@@ -39,17 +43,17 @@ internal object ChoiceAppearance {
             val selected = option.index in selection.indices
             if (selected) emit("0.16 0.36 0.72 rg ${fmt(pad)} ${fmt(bottom)} ${fmt((width - 2 * pad).coerceAtLeast(0.0))} ${fmt(rowHeight)} re f\n")
             emit("q 1 0 0 1 0 ${fmt(bottom)} cm\n")
-            val paragraphs = FieldAppearance.plainParagraphs(option.label, StandardFont.Helvetica, size, if (selected) "1 g" else da.colorOps, field.quadding)
+            val paragraphs = FieldAppearance.plainParagraphs(option.label, StandardFont.Helvetica, size, if (selected) "1 g" else da.colorOps, field.quadding, custom)
             FieldText.write(FieldText.lines(paragraphs, width - 2 * pad, wrap = false), width, rowHeight, pad, false, out) { da.fontName }
             emit("Q\n")
         }
         if (selection.unresolvedValues.isNotEmpty()) {
             // A damaged source remains legible even when no row can represent its value.
-            val paragraphs = FieldAppearance.plainParagraphs(selection.unresolvedValues.joinToString(" "), StandardFont.Helvetica, size, da.colorOps, field.quadding)
+            val paragraphs = FieldAppearance.plainParagraphs(selection.unresolvedValues.joinToString(" "), StandardFont.Helvetica, size, da.colorOps, field.quadding, custom)
             FieldText.write(FieldText.lines(paragraphs, width - 2 * pad, false), width, rowHeight, pad, false, out) { da.fontName }
         }
         emit("Q\n")
-        val font = PdfDictionary(linkedMapOf("Type" to PdfName("Font"), "Subtype" to PdfName("Type1"), "BaseFont" to PdfName("Helvetica"), "Encoding" to PdfName("WinAnsiEncoding")))
+        val font = fontObject ?: PdfDictionary(linkedMapOf("Type" to PdfName("Font"), "Subtype" to PdfName("Type1"), "BaseFont" to PdfName("Helvetica"), "Encoding" to PdfName("WinAnsiEncoding")))
         val dict = PdfDictionary(LinkedHashMap(base.dict.map).also {
             it["Resources"] = PdfDictionary(linkedMapOf("Font" to PdfDictionary(linkedMapOf(da.fontName to font))))
         })

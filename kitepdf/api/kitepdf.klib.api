@@ -66,11 +66,15 @@ final class io.github.yuroyami.kitepdf.writer/PdfParagraph { // io.github.yuroya
         final fun <get-overflow>(): kotlin/String // io.github.yuroyami.kitepdf.writer/PdfParagraph.overflow.<get-overflow>|<get-overflow>(){}[0]
 }
 
-final class io.github.yuroyami.kitepdf.writer/ShapedFont { // io.github.yuroyami.kitepdf.writer/ShapedFont|null[0]
+final class io.github.yuroyami.kitepdf.writer/ShapedFont : io.github.yuroyami.kitepdf.writer/PdfTextFont { // io.github.yuroyami.kitepdf.writer/ShapedFont|null[0]
+    final val embeddedFont // io.github.yuroyami.kitepdf.writer/ShapedFont.embeddedFont|{}embeddedFont[0]
+        final fun <get-embeddedFont>(): io.github.yuroyami.kitepdf.writer/EmbeddedFont // io.github.yuroyami.kitepdf.writer/ShapedFont.embeddedFont.<get-embeddedFont>|<get-embeddedFont>(){}[0]
     final val font // io.github.yuroyami.kitepdf.writer/ShapedFont.font|{}font[0]
         final fun <get-font>(): io.github.yuroyami.kitepdf.writer/EmbeddedFont // io.github.yuroyami.kitepdf.writer/ShapedFont.font.<get-font>|<get-font>(){}[0]
     final val shaper // io.github.yuroyami.kitepdf.writer/ShapedFont.shaper|{}shaper[0]
         final fun <get-shaper>(): io.github.yuroyami.kitepdf.epub/KiteShaper // io.github.yuroyami.kitepdf.writer/ShapedFont.shaper.<get-shaper>|<get-shaper>(){}[0]
+
+    final fun layOut(kotlin/String): io.github.yuroyami.kitepdf.writer/PdfGlyphLine // io.github.yuroyami.kitepdf.writer/ShapedFont.layOut|layOut(kotlin.String){}[0]
 
     final object Companion { // io.github.yuroyami.kitepdf.writer/ShapedFont.Companion|null[0]
         final fun load(kotlin/ByteArray, kotlin/String? = ..., kotlin/Boolean = ..., kotlin/Int = ...): io.github.yuroyami.kitepdf.writer/ShapedFont // io.github.yuroyami.kitepdf.writer/ShapedFont.Companion.load|load(kotlin.ByteArray;kotlin.String?;kotlin.Boolean;kotlin.Int){}[0]

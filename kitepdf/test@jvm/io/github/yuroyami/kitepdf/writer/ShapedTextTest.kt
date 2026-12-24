@@ -63,6 +63,44 @@ class ShapedTextTest {
         pdftotext(pdf)?.let { assertEquals("سلام", clean(it), "pdftotext") }
     }
 
+    /** A form with one text field `f`, whose cross-reference table the reader has to make itself. */
+    private fun form(): PdfDocument = PdfDocument.open(
+        """
+        %PDF-1.7
+        1 0 obj << /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [4 0 R] /DA (/Helv 12 Tf 0 g) >> >> endobj
+        2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj
+        3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 300 200] /Annots [4 0 R] >> endobj
+        4 0 obj << /Type /Annot /Subtype /Widget /FT /Tx /T (f) /Rect [20 100 280 130] /F 4 >> endobj
+        trailer << /Size 5 /Root 1 0 R >>
+        """.trimIndent().encodeToByteArray(),
+    )
+
+    @Test
+    fun a_form_field_and_a_free_text_draw_in_a_font_of_the_app() {
+        val values = mapOf(
+            "\u041F\u0440\u0438\u0432\u0435\u0442" to ShapedFont.load(font("NotoSans-Regular.otf")),
+            "\u0645\u0631\u062D\u0628\u0627" to ShapedFont.load(font("NotoNaskhArabic-Regular.otf")),
+            "\u4F60\u597D\u4E16\u754C" to ShapedFont.load(font("../droid/DroidSansFallbackFull.ttf")),
+        )
+        for ((value, font) in values) {
+            val doc = form()
+            val box = io.github.yuroyami.kitepdf.core.KiteRectangle(20.0, 20.0, 280.0, 60.0)
+            for (flat in listOf(false, true)) {
+                val field = doc.edit().apply {
+                    setTextFieldValue(doc.formField("f")!!, value, font)
+                    if (flat) flatten()
+                }.saveRewritten()
+                if (flat) assertEquals(value, PdfDocument.open(field).pages[0].extractText().trim())
+                pdftotext(field)?.let { assertEquals(value, clean(it), "pdftotext, flattened: $flat") }
+            }
+            val note = doc.edit().apply {
+                addAnnotation(doc.pages[0], PdfNewAnnotation.FreeText(box, value, font = font))
+                flatten()
+            }.saveRewritten()
+            assertEquals(value, PdfDocument.open(note).pages[0].extractText().trim())
+        }
+    }
+
     @Test
     fun a_latin_line_maps_each_glyph_and_needs_no_actual_text() {
         val font = ShapedFont.load(font("NotoSans-Regular.otf"))
