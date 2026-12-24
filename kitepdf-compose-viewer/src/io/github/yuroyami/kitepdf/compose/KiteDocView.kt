@@ -617,7 +617,7 @@ private fun linkTap(
                 when {
                     navigates && targetPage != null -> {
                         // A link to a place on the page scrolls to that place, not to the top (#433).
-                        val y = state.pageAt(targetPage)?.let { destination.displayY(it) }
+                        val y = state.pageAt(targetPage)?.let { destination.topOn(it) }
                         scope.launch { state.scrollToPagePoint(targetPage, y) }
                     }
                     // A page turn that a link names, the viewer performs itself (#433).
@@ -688,22 +688,6 @@ internal fun followOverlayLink(
     // Another page has no paths of its own to resolve, so only an address goes to the host.
     val link = io.github.yuroyami.kitepdf.core.KiteLink(rect, uri = href.takeIf { hasScheme(it) })
     return onLinkTap?.invoke(KiteLinkAction.Plain(link, pageIndex)) == true || state.offerExternalLink(link.uri)
-}
-
-/**
- * The display-space height of the top that this destination names on [page], or null when it
- * shows the whole page or keeps the current top (ISO 32000-1, 12.3.2.2, Table 151).
- */
-internal fun io.github.yuroyami.kitepdf.PdfDestination.displayY(page: KitePage): Double? {
-    val (left, top) = when (val fit = view) {
-        is io.github.yuroyami.kitepdf.PdfDestination.ViewFit.XYZ -> (fit.left ?: 0.0) to fit.top
-        is io.github.yuroyami.kitepdf.PdfDestination.ViewFit.FitH -> 0.0 to fit.top
-        is io.github.yuroyami.kitepdf.PdfDestination.ViewFit.FitBH -> 0.0 to fit.top
-        is io.github.yuroyami.kitepdf.PdfDestination.ViewFit.FitR -> fit.left to fit.top
-        else -> return null
-    }
-    if (top == null || !top.isFinite() || !left.isFinite()) return null
-    return page.displayToDeviceBase().transformPoint(left, top).second
 }
 
 /**

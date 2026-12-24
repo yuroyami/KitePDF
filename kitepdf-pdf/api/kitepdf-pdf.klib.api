@@ -884,6 +884,7 @@ final class io.github.yuroyami.kitepdf/PdfDestination { // io.github.yuroyami.ki
     final fun equals(kotlin/Any?): kotlin/Boolean // io.github.yuroyami.kitepdf/PdfDestination.equals|equals(kotlin.Any?){}[0]
     final fun hashCode(): kotlin/Int // io.github.yuroyami.kitepdf/PdfDestination.hashCode|hashCode(){}[0]
     final fun toString(): kotlin/String // io.github.yuroyami.kitepdf/PdfDestination.toString|toString(){}[0]
+    final fun topOn(io.github.yuroyami.kitepdf.core/KitePage): kotlin/Double? // io.github.yuroyami.kitepdf/PdfDestination.topOn|topOn(io.github.yuroyami.kitepdf.core.KitePage){}[0]
 
     sealed class ViewFit { // io.github.yuroyami.kitepdf/PdfDestination.ViewFit|null[0]
         final class FitBH : io.github.yuroyami.kitepdf/PdfDestination.ViewFit { // io.github.yuroyami.kitepdf/PdfDestination.ViewFit.FitBH|null[0]
@@ -1480,6 +1481,8 @@ final class io.github.yuroyami.kitepdf/PdfPage : io.github.yuroyami.kitepdf.core
         final fun <get-displayWidth>(): kotlin/Double // io.github.yuroyami.kitepdf/PdfPage.displayWidth.<get-displayWidth>|<get-displayWidth>(){}[0]
     final val height // io.github.yuroyami.kitepdf/PdfPage.height|{}height[0]
         final fun <get-height>(): kotlin/Double // io.github.yuroyami.kitepdf/PdfPage.height.<get-height>|<get-height>(){}[0]
+    final val hyperlinks // io.github.yuroyami.kitepdf/PdfPage.hyperlinks|{}hyperlinks[0]
+        final fun <get-hyperlinks>(): kotlin.collections/List<io.github.yuroyami.kitepdf.core/KiteLink> // io.github.yuroyami.kitepdf/PdfPage.hyperlinks.<get-hyperlinks>|<get-hyperlinks>(){}[0]
     final val index // io.github.yuroyami.kitepdf/PdfPage.index|{}index[0]
         final fun <get-index>(): kotlin/Int // io.github.yuroyami.kitepdf/PdfPage.index.<get-index>|<get-index>(){}[0]
     final val label // io.github.yuroyami.kitepdf/PdfPage.label|{}label[0]

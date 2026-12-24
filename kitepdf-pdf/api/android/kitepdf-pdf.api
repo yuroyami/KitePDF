@@ -495,6 +495,7 @@ public final class io/github/yuroyami/kitepdf/PdfDestination {
 	public final fun getView ()Lio/github/yuroyami/kitepdf/PdfDestination$ViewFit;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
+	public final fun topOn (Lio/github/yuroyami/kitepdf/core/KitePage;)Ljava/lang/Double;
 }
 
 public abstract class io/github/yuroyami/kitepdf/PdfDestination$ViewFit {
