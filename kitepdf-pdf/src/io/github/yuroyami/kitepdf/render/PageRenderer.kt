@@ -1180,10 +1180,11 @@ public class PageRenderer(
             // application). They go to the group, and the in-group state resets to
             // alpha=1 / Normal so inner paints composite plainly onto the group's
             // backdrop. ISO 32000-1, 11.6.6: the soft mask resets to None inside the
-            // group too.
+            // group too. The transfer function maps the finished group (10.4), so it stays outside as
+            // well: each object inside mapped its colour once more (#1087).
             parentState.replace(parentState.current.copy(
                 fillAlpha = 1.0, strokeAlpha = 1.0, blendMode = KiteBlendMode.Normal,
-                softMask = null, softMaskCtm = null,
+                softMask = null, softMaskCtm = null, transfer = null,
             ))
         }
         val ops by lazy {

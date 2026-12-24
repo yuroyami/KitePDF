@@ -66,4 +66,21 @@ class GraphicsTransferTest {
         // The sample is 0x40, 64; inverted it is 191.
         assertEquals(191, canvas.toRaster().pixels[100 * 200 + 100] and 0xFF)
     }
+
+    private fun inverted(vararg forms: TestPdf.Stream, state: String = "", extra: String = "") = RasterPage(smallPage(
+        "/T gs /X Do",
+        "/ExtGState << /T << /TR << /FunctionType 2 /Domain [0 1] /C0 [1] /C1 [0] /N 1 >> $state >> >> /XObject << /X 5 0 R >> $extra",
+        forms.toList(),
+    ))
+
+    @Test
+    fun a_transfer_function_maps_a_transparency_group_once() {
+        val red = "1 0 0 rg 10 10 80 80 re f"
+        val group = "/Group << /S /Transparency >>"
+        inverted(form(red)).expect(0x00FFFF, 50, 50, "a plain form")
+        inverted(form(red, group)).expect(0x00FFFF, 50, 50, "a group")
+        inverted(form("/Y Do", "$group /Resources << /XObject << /Y 6 0 R >> >>"), form(red, group)).expect(0x00FFFF, 50, 50, "a group in a group")
+        inverted(form(red, group), form("1 g 0 0 100 100 re f", "/Group << /S /Transparency /CS /DeviceGray >>"), state = "/SMask << /S /Luminosity /G 6 0 R >>")
+            .expect(0x00FFFF, 50, 50, "a group under a soft mask")
+    }
 }
