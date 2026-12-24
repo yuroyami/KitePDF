@@ -176,7 +176,7 @@ for (signature in book.signatures) {
 }
 ```
 
-`status` is `Valid`, `DigestMismatch`, `Invalid`, `Unsupported` or `Malformed`, as for a [PDF signature](reading.md#signatures). A signer chooses the files to sign, so look at `coversWholeBook` as well: a file that was added later leaves a signature valid, and shows in `uncoveredFiles`. `isTrusted` says whether the certificate leads to one of your anchors. `changedFiles` and `missingFiles` name what is not as it was signed. KitePDF gets nothing from the network, and you can pass CRLs and OCSP responses as `revocationData`.
+`status` is `Valid`, `DigestMismatch`, `Invalid`, `Unsupported` or `Malformed`, as for a [PDF signature](reading.md#signatures). A signer chooses the files to sign, so look at `coversWholeBook` as well: a file that was added later leaves a signature valid, and shows in `uncoveredFiles`. `isTrusted` says whether the certificate leads to one of your anchors and was not revoked. `changedFiles` and `missingFiles` name what is not as it was signed. KitePDF gets nothing from the network, and you can pass CRLs and OCSP responses as `revocationData`.
 
 `EpubSigner` gives you the bytes to sign, and takes the signature back. The private key stays in your app. This is the whole way with `java.security`:
 

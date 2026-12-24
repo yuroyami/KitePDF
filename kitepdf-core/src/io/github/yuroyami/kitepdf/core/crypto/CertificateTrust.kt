@@ -159,11 +159,14 @@ public class CertificateTrust(trustAnchors: List<ByteArray>, revocationData: Lis
                 asn1Seconds(revocation.revokedAt), cert.der,
             )
         }
+        // 6.1.3 (a)(3). The anchor itself is exempt, as the caller chose to trust it.
+        val revoked = (if (anchorAt >= 0) certificates.subList(0, anchorAt) else certificates).firstOrNull { it.revocation == KiteRevocation.Revoked }
         return SignerTrust(
             certificates,
-            isTrusted = holds && anchorAt >= 0 && pathProblem == null && expired == null,
+            isTrusted = holds && anchorAt >= 0 && pathProblem == null && expired == null && revoked == null,
             certificatesValidAtSigning = if (time == null) null else expired == null,
-            problem = pathProblem ?: expired?.let { "the chain is not trusted: ${it.commonName} was not valid at the signing time ${CivilTime.of(time)}" },
+            problem = pathProblem ?: revoked?.let { "the chain is not trusted: the certificate of ${it.commonName} was revoked" }
+                ?: expired?.let { "the chain is not trusted: ${it.commonName} was not valid at the signing time ${CivilTime.of(time)}" },
         )
     }
 
@@ -179,7 +182,7 @@ public class CertificateTrust(trustAnchors: List<ByteArray>, revocationData: Lis
 public class SignerTrust internal constructor(
     /** The signer's certificate and those above it, as far as they are at hand. */
     public val chain: List<KiteCertificate>,
-    /** Whether the chain reaches a trust anchor by the rules of RFC 5280, 6.1. */
+    /** Whether the chain reaches a trust anchor by the rules of RFC 5280, 6.1, and nothing at hand says that a certificate below it was revoked. */
     public val isTrusted: Boolean,
     /** Whether every certificate below the anchor was valid at the signing time, or null without one. */
     public val certificatesValidAtSigning: Boolean?,

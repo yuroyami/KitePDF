@@ -19,7 +19,7 @@ internal object XpsSample {
     private val blue = RgbColor(0.1, 0.25, 0.8)
     private val green = RgbColor(0.1, 0.6, 0.25)
 
-    private fun fontFile(vararg names: String): ByteArray = Oracles.font(*names).orOracle("The font ${names.joinToString(" or ")}").readBytes()
+    fun fontFile(vararg names: String): ByteArray = Oracles.font(*names).orOracle("The font ${names.joinToString(" or ")}").readBytes()
 
     fun picture(format: String, width: Int = 60, height: Int = 40): ByteArray {
         val image = BufferedImage(width, height, BufferedImage.TYPE_INT_RGB)

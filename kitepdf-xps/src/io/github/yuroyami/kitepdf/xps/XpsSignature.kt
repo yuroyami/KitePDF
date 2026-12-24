@@ -1,7 +1,6 @@
 package io.github.yuroyami.kitepdf.xps
 
 import io.github.yuroyami.kitepdf.core.KiteCertificate
-import io.github.yuroyami.kitepdf.core.KiteRevocation
 import io.github.yuroyami.kitepdf.core.KiteSignatureStatus
 import io.github.yuroyami.kitepdf.core.crypto.CertificateTrust
 import io.github.yuroyami.kitepdf.core.crypto.SignerTrust
@@ -91,8 +90,6 @@ public class XpsSignature internal constructor(
             val verdict = policy.judge(signature.covered(checked))
             val doubt = when {
                 signer == null || !signer.isTrusted -> signer?.problem ?: "the chain of the signer reaches no trust anchor"
-                signer.chain.any { it.revocation == KiteRevocation.Revoked } ->
-                    "the certificate of ${signer.chain.first { it.revocation == KiteRevocation.Revoked }.commonName} was revoked"
                 else -> policy.unknownMarkup()?.let { "KitePDF does not understand all that is signed: $it" }
                     ?: policy.unrelated.firstOrNull()?.let { "a page uses $it, which the signature does not cover because no relationship names it" }
             }
@@ -139,7 +136,7 @@ public class XpsSignatureValidation internal constructor(
     public val signer: KiteCertificate?,
     /** The certificate of the signer and those above it, as far as they are at hand. */
     public val chain: List<KiteCertificate>,
-    /** Whether [status] is valid and [chain] reaches a trust anchor by the rules of RFC 5280, 6.1. */
+    /** Whether [status] is valid, [chain] reaches a trust anchor by the rules of RFC 5280, 6.1, and no certificate below it is known to be revoked. */
     public val isTrusted: Boolean,
     /** Whether the certificates were valid at the signing time that the signature states, or null when it states none. */
     public val certificatesValidAtSigning: Boolean?,

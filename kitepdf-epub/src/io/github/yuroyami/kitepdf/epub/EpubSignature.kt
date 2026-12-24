@@ -146,7 +146,7 @@ public class EpubSignatureValidation internal constructor(
     trust: SignerTrust?,
     /** The signing time that the signature covers, in seconds since 1970 in UTC, or null. The signer states it, and nobody else confirms it. */
     public val signingTime: Long?,
-    /** Whether [status] is valid and [chain] reaches a trust anchor by the rules of RFC 5280, 6.1. */
+    /** Whether [status] is valid, [chain] reaches a trust anchor by the rules of RFC 5280, 6.1, and no certificate below it is known to be revoked. */
     public val isTrusted: Boolean,
     /** What is wrong, or a remark on a valid signature, such as one with SHA-1. Null when there is nothing to say. */
     public val detail: String?,
