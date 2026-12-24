@@ -25,8 +25,9 @@ class InheritedPatternTest {
             "/Pattern cs /P scn /X Do", "/Pattern << /P 6 0 R >> /XObject << /X 5 0 R >>",
             listOf(form("10 10 80 80 re f", "/Matrix [0.5 0 0 0.5 20 20]"), cell),
         ))
-        page.expect(0xFF0000, 27, 27, "tiling")
-        page.expect(0x0000FF, 37, 41, "tiling")
+        // Under the matrix of the form a cell is 10 points wide, and (31, 31) and (37, 37) change colour.
+        page.expect(0xFF0000, 31, 31, "tiling")
+        page.expect(0x0000FF, 37, 37, "tiling")
     }
 
     @Test
