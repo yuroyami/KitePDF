@@ -37,8 +37,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The DOM for scripts has the SVG interfaces: lengths, lists, matrices and angles, `getBBox`, `getCTM`,
   `getTotalLength`, `getPointAtLength`, the text measuring methods, `isPointInFill` and `isPointInStroke`
   (#1377).
-- Style rules in an SVG can use attributes, combinators and pseudo-classes such as `:not()` and `:nth-child()`
-  (#1358).
+- A still SVG takes the transforms of CSS: every function and unit, `transform-origin`, `transform-box`, and the
+  `translate`, `rotate` and `scale` properties, on shapes, clip paths, masks, gradients and patterns, and in the
+  SVGs of a book (#1344).
+- Style rules in an SVG can use attributes, combinators and pseudo-classes such as `:not()` and `:nth-child()`, and
+  stand inside `@media`, `@supports` and `@layer`, so Mermaid diagrams draw in their colours (#1358).
 - `XpsBuilder` makes an XPS or OpenXPS document: text in embedded fonts, paths, gradients, images, visual
   brushes, links, an outline, a reading order, thumbnails and print tickets. `XpsDocument.edit()` changes a
   document: metadata, outline, pages, page sizes, stamps, pages of other documents, and XPS to OpenXPS and back.
@@ -82,6 +85,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A space with a position of its own separates two words in the text of an SVG (#1376). SVG text with both a
   fill and a stroke is once in the text of the page, not twice (#1390).
 - A negative `stroke-dashoffset` in an SVG moves the dashes (#1378).
+- The words of an `<a>` inside a `<text>` are drawn, and are in the text, the reading order and the links of the
+  page (#1398).
+- An `<image>` in an SVG shows another SVG, from a `data:` URL or a file of the book (#1399).
 - A link inside an inline `<svg>` of a book is a link of the page. `compareDocumentPosition` answers for every
   node (#1377).
 - The viewer follows the size of a page that a script resized (#1377). A page with an animated image that takes
