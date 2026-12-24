@@ -170,9 +170,88 @@ An index means the document as it is at that call, after the calls before it. Li
 
 Every part that no change touches keeps its bytes. In a part that changes, KitePDF keeps what it does not know. Fonts and images that no page uses any more are left out.
 
-### Signatures
+A digital signature does not survive a change, so `save()` leaves the signatures out. `XpsDocument.isSigned` tells that a file has one. Sign the saved file again.
 
-KitePDF does not check digital signatures and does not make them. `XpsDocument.isSigned` tells that a file has one. A signature does not survive a change, so `save()` leaves it out.
+## Signatures
+
+`XpsDocument.signatures` lists the digital signatures of a document. `validate` checks one against the file:
+
+```kotlin
+// DER certificates that your app trusts
+val anchors = listOf(rootCertificateDer)
+
+for (signature in document.signatures) {
+    val result = signature.validate(anchors)
+    println("${result.signer?.commonName}: ${result.state}")
+    result.detail?.let { println(it) }
+}
+```
+
+`validate` calculates the hash of every signed part, so call it off the main thread. It gets nothing from the network.
+
+`state` is what to show a reader. ECMA-388 defines the four states:
+
+| State | Meaning |
+| --- | --- |
+| `Valid` | Nothing changed, the signature covers the whole document, and the signer is trusted. |
+| `Questionable` | Nothing changed, but the certificate is not trusted or was revoked, or the document has something in it that KitePDF does not understand. Without trust anchors, a good signature gets this state. |
+| `Broken` | Something changed, or the signature leaves out a part of the document, or KitePDF cannot check it. |
+| `Incompliant` | Nothing changed, but the signature covers something that a signature of an XPS document must not cover. |
+
+The result also gives:
+
+- `status`: `Valid`, `DigestMismatch`, `Invalid`, `Unsupported` or `Malformed`, as for a [PDF signature](reading.md#signatures). It says only whether the signed parts are unchanged. Go by `state`: a signature can be sound and leave out a page.
+- `changedParts`, `missingParts` and `unsignedParts`: which parts of the package changed, are gone, or belong to the document without being signed.
+- `signer`, `chain`, `isTrusted` and `certificatesValidAtSigning`. Pass CRLs and OCSP responses as `revocationData` to get the `revocation` of each certificate.
+- `detail`: what is wrong. For a valid signature it says when SHA-1 was used, which no longer proves much.
+
+Print tickets are not part of what must be signed, so a change of one leaves a signature valid.
+
+### Signing a document
+
+`XpsSigner` gives you the bytes to sign, and takes the signature back. The private key stays in your app. This is the whole way with `java.security`:
+
+```kotlin
+import java.io.FileInputStream
+import java.security.KeyStore
+import java.security.PrivateKey
+import java.security.Signature
+
+val keyStore = KeyStore.getInstance("PKCS12").apply { load(FileInputStream("ada.p12"), password) }
+val privateKey = keyStore.getKey("ada", password) as PrivateKey
+val certificates = keyStore.getCertificateChain("ada").map { it.encoded }
+
+val signer = XpsSigner(XpsDocument.open(xpsBytes), certificates, signingTime = System.currentTimeMillis() / 1000)
+val value = Signature.getInstance("SHA256withRSA").run {
+    initSign(privateKey)
+    update(signer.signedBytes)
+    sign()
+}
+val signedXps: ByteArray = signer.embed(value)
+```
+
+- `signer.method` says how to sign. By default it is `RsaSha256`, or for an elliptic curve key `EcdsaSha256`, `EcdsaSha384` or `EcdsaSha512` by its curve. Pass `method` for another, such as `RsaPssSha256`. An ECDSA value can be in the ASN.1 form that `java.security` gives.
+- The signature covers all pages with their fonts, pictures and reading order, the outline and the signature requests. The title and the other core properties are signed too, unless you pass `signCoreProperties = false`.
+- `signingTime` is needed, because every signature in this kind of file states a time. The signer states it, and nobody confirms it.
+- A document can have several signatures. Sign the signed file again, and the first signature stays valid. `allowMoreSignatures = false` makes a signature the last one. `signer.brokenSignatures` lists the signatures that the new one breaks for that reason.
+- `embed` checks the value against the certificate, and throws an `IllegalArgumentException` when it does not fit.
+- The constructor throws an `IllegalStateException` when the document cannot be signed: when a part is missing, or when a page uses an extension of the format that KitePDF does not know.
+
+### Asking for a signature
+
+A document can ask for signatures, each with a name, a purpose and a place on a page. Add the requests before anybody signs, because they are signed too:
+
+```kotlin
+val asking = XpsDocument.open(xpsBytes).edit().apply {
+    signatureRequest(XpsSignatureRequest(id = "Approval", signerName = "Ada Lovelace", intent = "I approve", pageIndex = 0, x = 72.0, y = 700.0))
+}.save()
+
+val open = XpsDocument.open(asking)
+val request = open.signatureRequests.first { it.id == "Approval" }
+val answer = XpsSigner(open, certificates, signingTime, request = request)
+```
+
+`XpsBuilder` has `signatureRequest` too. `signature.request` tells which request a signature answers. KitePDF draws nothing at the place of a request: draw a line or a field there yourself.
 
 ## Limits of writing
 

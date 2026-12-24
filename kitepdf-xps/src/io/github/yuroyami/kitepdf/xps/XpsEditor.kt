@@ -71,6 +71,7 @@ public class XpsEditor internal constructor(
     private val before: XpsMetadata
     private val now: XpsMetadata
     private var newOutline: List<XpsOutlineItem>? = null
+    private val requests = ArrayList<Pair<XpsSignatureRequest, Page?>>()
 
     init {
         val root = requireNotNull(files.xml(sequencePart)) { "The document sequence cannot be read" }.root
@@ -115,6 +116,19 @@ public class XpsEditor internal constructor(
         for (d in documents) requireOpen(d)
         fun bound(item: XpsOutlineItem): XpsOutlineItem = XpsOutlineItem(item.title, item.target?.let(::bind), item.children.map(::bound))
         newOutline = items.map(::bound)
+    }
+
+    /**
+     * Asks for a signature, on the page that has the index of [request] at this moment. The requests that
+     * are there stay. Whoever signs answers it with an [XpsSigner] on the saved document.
+     */
+    public fun signatureRequest(request: XpsSignatureRequest) {
+        request.check()
+        val page = request.pageIndex?.let(::requirePage)
+        requireOpen((page ?: pages[0]).document)
+        val there = XpsDocument.requestParts(files, documents.map { it.part }).flatMap { part -> files.xml(part)?.root?.childrenNamed("SignatureDefinition").orEmpty().map { it["SpotID"] } }
+        require(request.id !in there && requests.none { it.first.id == request.id }) { "The document has a signature request ${request.id} already" }
+        requests += request to page
     }
 
     /* Pages. */
@@ -399,6 +413,7 @@ public class XpsEditor internal constructor(
             saveOutline()
             for (d in documents) saveDocument(d)
             if (restructured) dropDiscardControl()
+            saveRequests()
             saveSequence()
             for (font in drafts.flatMapTo(LinkedHashSet()) { it.fonts }) put(font.part, XpsNames.TYPE_FONT) { fonts.getValue(font.part) }
             for (image in drafts.flatMapTo(LinkedHashSet()) { it.images }) put(image.part, image.mediaType) { image.bytes }
@@ -446,6 +461,21 @@ public class XpsEditor internal constructor(
             out.put(name, new.encodeToByteArray())
             out.type(name, XpsNames.TYPE_CORE)
             out.relate("", XpsNames.REL_CORE_PROPERTIES, name)
+        }
+
+        private fun saveRequests() {
+            for ((document, list) in requests.groupBy { (_, page) -> (page?.takeIf { it in pages } ?: pages[0]).document }) {
+                val type = own.relationship(XpsSignaturePolicy.SIGNATURE_DEFINITIONS)
+                val part = XpsDocument.requestParts(out, listOf(document.part)).firstOrNull()
+                val root = part?.let { out.xml(it) }?.root
+                val declared = root != null && root.namespace == type && root.prefix.isEmpty()
+                val lines = list.map { (request, page) -> request.markup(page?.takeIf { it in pages }?.entry?.part, if (root == null || declared) "" else " xmlns=\"$type\"") }
+                if (root != null) { lines.forEach { root.appendMarkup(it) }; out.touch(part); continue }
+                val name = part ?: free(document.part.substringBeforeLast('/', "").let { if (it.isEmpty()) "" else "$it/" } + "SignatureDefinitions.xml")
+                out.put(name, XpsSignatureRequest.part(own, lines).encodeToByteArray())
+                out.type(name, XpsSignatureRequest.PART_TYPE)
+                out.relate(document.part, type, name)
+            }
         }
 
         private fun free(part: String): String {

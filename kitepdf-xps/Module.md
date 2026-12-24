@@ -6,4 +6,6 @@ Reads, creates and edits XPS and OpenXPS packages, the fixed-page format of [ECM
 
 `XpsBuilder` creates a document, and also saves pages of any `KiteDocument` as XPS. `XpsDocument.edit()` gives an `XpsEditor`, which changes pages, metadata and the outline and keeps the rest of the file as it is. `XpsCanvas` is the canvas behind both, for an app that draws by itself.
 
-The module does not check or make digital signatures. See [XPS and OpenXPS](https://yuroyami.github.io/KitePDF/xps/) for what it renders and writes.
+`XpsDocument.signatures` checks the digital signatures of a document, and `XpsSigner` signs one with a key that stays in your app.
+
+See [XPS and OpenXPS](https://yuroyami.github.io/KitePDF/xps/) for what it renders and writes.
