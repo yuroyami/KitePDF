@@ -827,6 +827,8 @@ final class io.github.yuroyami.kitepdf.epub/EpubPage : io.github.yuroyami.kitepd
         final fun <get-location>(): io.github.yuroyami.kitepdf.core/KiteLocation // io.github.yuroyami.kitepdf.epub/EpubPage.location.<get-location>|<get-location>(){}[0]
     final val media // io.github.yuroyami.kitepdf.epub/EpubPage.media|{}media[0]
         final fun <get-media>(): kotlin.collections/List<io.github.yuroyami.kitepdf.epub/EpubMedia> // io.github.yuroyami.kitepdf.epub/EpubPage.media.<get-media>|<get-media>(){}[0]
+    final val motion // io.github.yuroyami.kitepdf.epub/EpubPage.motion|{}motion[0]
+        final fun <get-motion>(): io.github.yuroyami.kitepdf.core/KiteMotion? // io.github.yuroyami.kitepdf.epub/EpubPage.motion.<get-motion>|<get-motion>(){}[0]
     final val remoteVersion // io.github.yuroyami.kitepdf.epub/EpubPage.remoteVersion|{}remoteVersion[0]
         final fun <get-remoteVersion>(): kotlin/Int // io.github.yuroyami.kitepdf.epub/EpubPage.remoteVersion.<get-remoteVersion>|<get-remoteVersion>(){}[0]
     final val width // io.github.yuroyami.kitepdf.epub/EpubPage.width|{}width[0]

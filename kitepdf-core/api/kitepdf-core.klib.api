@@ -409,6 +409,17 @@ abstract interface io.github.yuroyami.kitepdf.core/KiteDocument : kotlin/AutoClo
     open suspend fun prepareChapter(kotlin/Int, kotlin.coroutines/SuspendFunction0<kotlin/Unit>) // io.github.yuroyami.kitepdf.core/KiteDocument.prepareChapter|prepareChapter(kotlin.Int;kotlin.coroutines.SuspendFunction0<kotlin.Unit>){}[0]
 }
 
+abstract interface io.github.yuroyami.kitepdf.core/KiteMotion { // io.github.yuroyami.kitepdf.core/KiteMotion|null[0]
+    abstract val durationMillis // io.github.yuroyami.kitepdf.core/KiteMotion.durationMillis|{}durationMillis[0]
+        abstract fun <get-durationMillis>(): kotlin/Long? // io.github.yuroyami.kitepdf.core/KiteMotion.durationMillis.<get-durationMillis>|<get-durationMillis>(){}[0]
+    open val currentMillis // io.github.yuroyami.kitepdf.core/KiteMotion.currentMillis|{}currentMillis[0]
+        open fun <get-currentMillis>(): kotlin/Long? // io.github.yuroyami.kitepdf.core/KiteMotion.currentMillis.<get-currentMillis>|<get-currentMillis>(){}[0]
+
+    abstract fun at(kotlin/Long): io.github.yuroyami.kitepdf.core/KitePage // io.github.yuroyami.kitepdf.core/KiteMotion.at|at(kotlin.Long){}[0]
+    abstract fun nextChange(kotlin/Long): kotlin/Long? // io.github.yuroyami.kitepdf.core/KiteMotion.nextChange|nextChange(kotlin.Long){}[0]
+    open fun tapped(kotlin/Double, kotlin/Double, kotlin/Long): io.github.yuroyami.kitepdf.core/KiteMotion? // io.github.yuroyami.kitepdf.core/KiteMotion.tapped|tapped(kotlin.Double;kotlin.Double;kotlin.Long){}[0]
+}
+
 abstract interface io.github.yuroyami.kitepdf.core/KitePage { // io.github.yuroyami.kitepdf.core/KitePage|null[0]
     abstract val displayHeight // io.github.yuroyami.kitepdf.core/KitePage.displayHeight|{}displayHeight[0]
         abstract fun <get-displayHeight>(): kotlin/Double // io.github.yuroyami.kitepdf.core/KitePage.displayHeight.<get-displayHeight>|<get-displayHeight>(){}[0]
@@ -424,6 +435,8 @@ abstract interface io.github.yuroyami.kitepdf.core/KitePage { // io.github.yuroy
         open fun <get-hyperlinks>(): kotlin.collections/List<io.github.yuroyami.kitepdf.core/KiteLink> // io.github.yuroyami.kitepdf.core/KitePage.hyperlinks.<get-hyperlinks>|<get-hyperlinks>(){}[0]
     open val isContentLoaded // io.github.yuroyami.kitepdf.core/KitePage.isContentLoaded|{}isContentLoaded[0]
         open fun <get-isContentLoaded>(): kotlin/Boolean // io.github.yuroyami.kitepdf.core/KitePage.isContentLoaded.<get-isContentLoaded>|<get-isContentLoaded>(){}[0]
+    open val motion // io.github.yuroyami.kitepdf.core/KitePage.motion|{}motion[0]
+        open fun <get-motion>(): io.github.yuroyami.kitepdf.core/KiteMotion? // io.github.yuroyami.kitepdf.core/KitePage.motion.<get-motion>|<get-motion>(){}[0]
     open val pointsPerUnit // io.github.yuroyami.kitepdf.core/KitePage.pointsPerUnit|{}pointsPerUnit[0]
         open fun <get-pointsPerUnit>(): kotlin/Double // io.github.yuroyami.kitepdf.core/KitePage.pointsPerUnit.<get-pointsPerUnit>|<get-pointsPerUnit>(){}[0]
 

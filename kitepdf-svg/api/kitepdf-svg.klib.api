@@ -166,6 +166,8 @@ final class io.github.yuroyami.kitepdf.svg/SvgClip // io.github.yuroyami.kitepdf
 final class io.github.yuroyami.kitepdf.svg/SvgDocument : io.github.yuroyami.kitepdf.core/KiteDocument { // io.github.yuroyami.kitepdf.svg/SvgDocument|null[0]
     final val chapterRevision // io.github.yuroyami.kitepdf.svg/SvgDocument.chapterRevision|{}chapterRevision[0]
         final fun <get-chapterRevision>(): kotlin/Int // io.github.yuroyami.kitepdf.svg/SvgDocument.chapterRevision.<get-chapterRevision>|<get-chapterRevision>(){}[0]
+    final val image // io.github.yuroyami.kitepdf.svg/SvgDocument.image|{}image[0]
+        final fun <get-image>(): io.github.yuroyami.kitepdf.svg/SvgImage // io.github.yuroyami.kitepdf.svg/SvgDocument.image.<get-image>|<get-image>(){}[0]
     final val markup // io.github.yuroyami.kitepdf.svg/SvgDocument.markup|{}markup[0]
         final fun <get-markup>(): kotlin/String // io.github.yuroyami.kitepdf.svg/SvgDocument.markup.<get-markup>|<get-markup>(){}[0]
     final val metadata // io.github.yuroyami.kitepdf.svg/SvgDocument.metadata|{}metadata[0]
@@ -174,6 +176,10 @@ final class io.github.yuroyami.kitepdf.svg/SvgDocument : io.github.yuroyami.kite
         final fun <get-pageCount>(): kotlin/Int // io.github.yuroyami.kitepdf.svg/SvgDocument.pageCount.<get-pageCount>|<get-pageCount>(){}[0]
     final val pages // io.github.yuroyami.kitepdf.svg/SvgDocument.pages|{}pages[0]
         final fun <get-pages>(): kotlin.collections/List<io.github.yuroyami.kitepdf.core/KitePage> // io.github.yuroyami.kitepdf.svg/SvgDocument.pages.<get-pages>|<get-pages>(){}[0]
+
+    final var clock // io.github.yuroyami.kitepdf.svg/SvgDocument.clock|{}clock[0]
+        final fun <get-clock>(): kotlin/Function0<kotlin/Long>? // io.github.yuroyami.kitepdf.svg/SvgDocument.clock.<get-clock>|<get-clock>(){}[0]
+        final fun <set-clock>(kotlin/Function0<kotlin/Long>?) // io.github.yuroyami.kitepdf.svg/SvgDocument.clock.<set-clock>|<set-clock>(kotlin.Function0<kotlin.Long>?){}[0]
 
     final fun edit(): io.github.yuroyami.kitepdf.svg/SvgEditor // io.github.yuroyami.kitepdf.svg/SvgDocument.edit|edit(){}[0]
     final fun isScripted(kotlin/Int): kotlin/Boolean // io.github.yuroyami.kitepdf.svg/SvgDocument.isScripted|isScripted(kotlin.Int){}[0]
@@ -333,6 +339,8 @@ final class io.github.yuroyami.kitepdf.svg/SvgImage { // io.github.yuroyami.kite
         final fun <get-hasIntrinsicSize>(): kotlin/Boolean // io.github.yuroyami.kitepdf.svg/SvgImage.hasIntrinsicSize.<get-hasIntrinsicSize>|<get-hasIntrinsicSize>(){}[0]
     final val height // io.github.yuroyami.kitepdf.svg/SvgImage.height|{}height[0]
         final fun <get-height>(): kotlin/Double // io.github.yuroyami.kitepdf.svg/SvgImage.height.<get-height>|<get-height>(){}[0]
+    final val motion // io.github.yuroyami.kitepdf.svg/SvgImage.motion|{}motion[0]
+        final fun <get-motion>(): io.github.yuroyami.kitepdf.svg/SvgMotion? // io.github.yuroyami.kitepdf.svg/SvgImage.motion.<get-motion>|<get-motion>(){}[0]
     final val source // io.github.yuroyami.kitepdf.svg/SvgImage.source|{}source[0]
         final fun <get-source>(): io.github.yuroyami.kitepdf.core.xml/KiteXmlNode.Element // io.github.yuroyami.kitepdf.svg/SvgImage.source.<get-source>|<get-source>(){}[0]
     final val width // io.github.yuroyami.kitepdf.svg/SvgImage.width|{}width[0]
@@ -352,6 +360,39 @@ final class io.github.yuroyami.kitepdf.svg/SvgImage { // io.github.yuroyami.kite
         final fun parse(kotlin/ByteArray): io.github.yuroyami.kitepdf.svg/SvgImage? // io.github.yuroyami.kitepdf.svg/SvgImage.Companion.parse|parse(kotlin.ByteArray){}[0]
         final fun parsePathData(kotlin/String): io.github.yuroyami.kitecanvas.vector/KitePath // io.github.yuroyami.kitepdf.svg/SvgImage.Companion.parsePathData|parsePathData(kotlin.String){}[0]
         final fun textAdvance(kotlin/String, kotlin/String?, kotlin/String?, kotlin/String?, kotlin/Double): kotlin/Double // io.github.yuroyami.kitepdf.svg/SvgImage.Companion.textAdvance|textAdvance(kotlin.String;kotlin.String?;kotlin.String?;kotlin.String?;kotlin.Double){}[0]
+    }
+}
+
+final class io.github.yuroyami.kitepdf.svg/SvgLiveMotion { // io.github.yuroyami.kitepdf.svg/SvgLiveMotion|null[0]
+    constructor <init>(io.github.yuroyami.kitepdf.core.xml/KiteXmlNode.Element, kotlin/Function0<kotlin/Function1<io.github.yuroyami.kitepdf.core.xml/KiteXmlNode.Element, kotlin/String?>?>, kotlin/Function0<kotlin.collections/List<kotlin/String>>) // io.github.yuroyami.kitepdf.svg/SvgLiveMotion.<init>|<init>(io.github.yuroyami.kitepdf.core.xml.KiteXmlNode.Element;kotlin.Function0<kotlin.Function1<io.github.yuroyami.kitepdf.core.xml.KiteXmlNode.Element,kotlin.String?>?>;kotlin.Function0<kotlin.collections.List<kotlin.String>>){}[0]
+
+    final val isPaused // io.github.yuroyami.kitepdf.svg/SvgLiveMotion.isPaused|{}isPaused[0]
+        final fun <get-isPaused>(): kotlin/Boolean // io.github.yuroyami.kitepdf.svg/SvgLiveMotion.isPaused.<get-isPaused>|<get-isPaused>(){}[0]
+
+    final fun begin(kotlin/Long) // io.github.yuroyami.kitepdf.svg/SvgLiveMotion.begin|begin(kotlin.Long){}[0]
+    final fun call(io.github.yuroyami.kitepdf.core.xml/KiteXmlNode.Element, kotlin/Boolean, kotlin/Double, kotlin/Long) // io.github.yuroyami.kitepdf.svg/SvgLiveMotion.call|call(io.github.yuroyami.kitepdf.core.xml.KiteXmlNode.Element;kotlin.Boolean;kotlin.Double;kotlin.Long){}[0]
+    final fun currentTime(kotlin/Long): kotlin/Long // io.github.yuroyami.kitepdf.svg/SvgLiveMotion.currentTime|currentTime(kotlin.Long){}[0]
+    final fun event(kotlin/String, kotlin.collections/List<io.github.yuroyami.kitepdf.core.xml/KiteXmlNode.Element>, kotlin/Long): kotlin/Boolean // io.github.yuroyami.kitepdf.svg/SvgLiveMotion.event|event(kotlin.String;kotlin.collections.List<io.github.yuroyami.kitepdf.core.xml.KiteXmlNode.Element>;kotlin.Long){}[0]
+    final fun happenings(kotlin/Long): kotlin.collections/List<io.github.yuroyami.kitepdf.svg/SvgLiveMotion.Happening> // io.github.yuroyami.kitepdf.svg/SvgLiveMotion.happenings|happenings(kotlin.Long){}[0]
+    final fun isAnimation(io.github.yuroyami.kitepdf.core.xml/KiteXmlNode.Element, kotlin/Long): kotlin/Boolean // io.github.yuroyami.kitepdf.svg/SvgLiveMotion.isAnimation|isAnimation(io.github.yuroyami.kitepdf.core.xml.KiteXmlNode.Element;kotlin.Long){}[0]
+    final fun marks(kotlin/Long): kotlin.collections/Map<io.github.yuroyami.kitepdf.core.xml/KiteXmlNode.Element, kotlin.collections/Map<kotlin/String, kotlin/String>> // io.github.yuroyami.kitepdf.svg/SvgLiveMotion.marks|marks(kotlin.Long){}[0]
+    final fun moves(kotlin/Long): kotlin/Boolean // io.github.yuroyami.kitepdf.svg/SvgLiveMotion.moves|moves(kotlin.Long){}[0]
+    final fun pause(kotlin/Long) // io.github.yuroyami.kitepdf.svg/SvgLiveMotion.pause|pause(kotlin.Long){}[0]
+    final fun seek(kotlin/Long, kotlin/Long) // io.github.yuroyami.kitepdf.svg/SvgLiveMotion.seek|seek(kotlin.Long;kotlin.Long){}[0]
+    final fun simpleDuration(io.github.yuroyami.kitepdf.core.xml/KiteXmlNode.Element, kotlin/Long): kotlin/Double? // io.github.yuroyami.kitepdf.svg/SvgLiveMotion.simpleDuration|simpleDuration(io.github.yuroyami.kitepdf.core.xml.KiteXmlNode.Element;kotlin.Long){}[0]
+    final fun startTime(io.github.yuroyami.kitepdf.core.xml/KiteXmlNode.Element, kotlin/Long): kotlin/Double? // io.github.yuroyami.kitepdf.svg/SvgLiveMotion.startTime|startTime(io.github.yuroyami.kitepdf.core.xml.KiteXmlNode.Element;kotlin.Long){}[0]
+    final fun treeChanged() // io.github.yuroyami.kitepdf.svg/SvgLiveMotion.treeChanged|treeChanged(){}[0]
+    final fun unpause(kotlin/Long) // io.github.yuroyami.kitepdf.svg/SvgLiveMotion.unpause|unpause(kotlin.Long){}[0]
+    final fun untilHappening(kotlin/Long): kotlin/Long? // io.github.yuroyami.kitepdf.svg/SvgLiveMotion.untilHappening|untilHappening(kotlin.Long){}[0]
+    final fun valueOf(io.github.yuroyami.kitepdf.core.xml/KiteXmlNode.Element, kotlin/String, kotlin/Long): kotlin/String? // io.github.yuroyami.kitepdf.svg/SvgLiveMotion.valueOf|valueOf(io.github.yuroyami.kitepdf.core.xml.KiteXmlNode.Element;kotlin.String;kotlin.Long){}[0]
+
+    final class Happening { // io.github.yuroyami.kitepdf.svg/SvgLiveMotion.Happening|null[0]
+        final val element // io.github.yuroyami.kitepdf.svg/SvgLiveMotion.Happening.element|{}element[0]
+            final fun <get-element>(): io.github.yuroyami.kitepdf.core.xml/KiteXmlNode.Element // io.github.yuroyami.kitepdf.svg/SvgLiveMotion.Happening.element.<get-element>|<get-element>(){}[0]
+        final val name // io.github.yuroyami.kitepdf.svg/SvgLiveMotion.Happening.name|{}name[0]
+            final fun <get-name>(): kotlin/String // io.github.yuroyami.kitepdf.svg/SvgLiveMotion.Happening.name.<get-name>|<get-name>(){}[0]
+        final val repeat // io.github.yuroyami.kitepdf.svg/SvgLiveMotion.Happening.repeat|{}repeat[0]
+            final fun <get-repeat>(): kotlin/Int // io.github.yuroyami.kitepdf.svg/SvgLiveMotion.Happening.repeat.<get-repeat>|<get-repeat>(){}[0]
     }
 }
 
@@ -392,6 +433,16 @@ final class io.github.yuroyami.kitepdf.svg/SvgMetadata { // io.github.yuroyami.k
         final fun <set-title>(kotlin/String?) // io.github.yuroyami.kitepdf.svg/SvgMetadata.title.<set-title>|<set-title>(kotlin.String?){}[0]
 }
 
+final class io.github.yuroyami.kitepdf.svg/SvgMotion { // io.github.yuroyami.kitepdf.svg/SvgMotion|null[0]
+    final val durationMillis // io.github.yuroyami.kitepdf.svg/SvgMotion.durationMillis|{}durationMillis[0]
+        final fun <get-durationMillis>(): kotlin/Long? // io.github.yuroyami.kitepdf.svg/SvgMotion.durationMillis.<get-durationMillis>|<get-durationMillis>(){}[0]
+
+    final fun elementsAt(kotlin/Double, kotlin/Double, kotlin/Long): kotlin.collections/List<io.github.yuroyami.kitepdf.core.xml/KiteXmlNode.Element> // io.github.yuroyami.kitepdf.svg/SvgMotion.elementsAt|elementsAt(kotlin.Double;kotlin.Double;kotlin.Long){}[0]
+    final fun nextChange(kotlin/Long): kotlin/Long? // io.github.yuroyami.kitepdf.svg/SvgMotion.nextChange|nextChange(kotlin.Long){}[0]
+    final fun render(io.github.yuroyami.kitepdf.core.render/KiteCanvas, io.github.yuroyami.kitecanvas.vector/KiteMatrix, kotlin/Long, kotlin/Function1<kotlin/String, kotlin/ByteArray?>? = ..., io.github.yuroyami.kitepdf.core/KiteCancellation? = ...) // io.github.yuroyami.kitepdf.svg/SvgMotion.render|render(io.github.yuroyami.kitepdf.core.render.KiteCanvas;io.github.yuroyami.kitecanvas.vector.KiteMatrix;kotlin.Long;kotlin.Function1<kotlin.String,kotlin.ByteArray?>?;io.github.yuroyami.kitepdf.core.KiteCancellation?){}[0]
+    final fun tapped(kotlin/Double, kotlin/Double, kotlin/Long): io.github.yuroyami.kitepdf.svg/SvgMotion? // io.github.yuroyami.kitepdf.svg/SvgMotion.tapped|tapped(kotlin.Double;kotlin.Double;kotlin.Long){}[0]
+}
+
 final class io.github.yuroyami.kitepdf.svg/SvgOptions { // io.github.yuroyami.kitepdf.svg/SvgOptions|null[0]
     constructor <init>(io.github.yuroyami.kitepdf.svg/SvgTextMode = ..., io.github.yuroyami.kitepdf.svg/SvgUnit = ..., kotlin/Double = ..., kotlin/Int? = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Function2<kotlin/String, io.github.yuroyami.kitepdf.core.font/FontSpec, io.github.yuroyami.kitecanvas.vector/KitePath?>? = ...) // io.github.yuroyami.kitepdf.svg/SvgOptions.<init>|<init>(io.github.yuroyami.kitepdf.svg.SvgTextMode;io.github.yuroyami.kitepdf.svg.SvgUnit;kotlin.Double;kotlin.Int?;kotlin.Boolean;kotlin.Boolean;kotlin.Function2<kotlin.String,io.github.yuroyami.kitepdf.core.font.FontSpec,io.github.yuroyami.kitecanvas.vector.KitePath?>?){}[0]
 
@@ -420,6 +471,8 @@ final class io.github.yuroyami.kitepdf.svg/SvgPage : io.github.yuroyami.kitepdf.
         final fun <get-displayWidth>(): kotlin/Double // io.github.yuroyami.kitepdf.svg/SvgPage.displayWidth.<get-displayWidth>|<get-displayWidth>(){}[0]
     final val hyperlinks // io.github.yuroyami.kitepdf.svg/SvgPage.hyperlinks|{}hyperlinks[0]
         final fun <get-hyperlinks>(): kotlin.collections/List<io.github.yuroyami.kitepdf.core/KiteLink> // io.github.yuroyami.kitepdf.svg/SvgPage.hyperlinks.<get-hyperlinks>|<get-hyperlinks>(){}[0]
+    final val motion // io.github.yuroyami.kitepdf.svg/SvgPage.motion|{}motion[0]
+        final fun <get-motion>(): io.github.yuroyami.kitepdf.core/KiteMotion? // io.github.yuroyami.kitepdf.svg/SvgPage.motion.<get-motion>|<get-motion>(){}[0]
 
     final fun displayToDeviceBase(): io.github.yuroyami.kitecanvas.vector/KiteMatrix // io.github.yuroyami.kitepdf.svg/SvgPage.displayToDeviceBase|displayToDeviceBase(){}[0]
     final fun readingOrder(): kotlin.collections/List<io.github.yuroyami.kitepdf.core/KiteReadingItem> // io.github.yuroyami.kitepdf.svg/SvgPage.readingOrder|readingOrder(){}[0]
@@ -498,7 +551,7 @@ final class io.github.yuroyami.kitepdf.svg/SvgSemantics { // io.github.yuroyami.
 }
 
 final class io.github.yuroyami.kitepdf.svg/SvgSiblings { // io.github.yuroyami.kitepdf.svg/SvgSiblings|null[0]
-    constructor <init>(io.github.yuroyami.kitepdf.core.xml/KiteXmlNode.Element, kotlin/Function1<io.github.yuroyami.kitepdf.core.xml/KiteXmlNode.Element, kotlin/String?>? = ...) // io.github.yuroyami.kitepdf.svg/SvgSiblings.<init>|<init>(io.github.yuroyami.kitepdf.core.xml.KiteXmlNode.Element;kotlin.Function1<io.github.yuroyami.kitepdf.core.xml.KiteXmlNode.Element,kotlin.String?>?){}[0]
+    constructor <init>(io.github.yuroyami.kitepdf.core.xml/KiteXmlNode.Element, kotlin/Function1<io.github.yuroyami.kitepdf.core.xml/KiteXmlNode.Element, kotlin/String?>? = ..., kotlin.collections/List<kotlin/String> = ...) // io.github.yuroyami.kitepdf.svg/SvgSiblings.<init>|<init>(io.github.yuroyami.kitepdf.core.xml.KiteXmlNode.Element;kotlin.Function1<io.github.yuroyami.kitepdf.core.xml.KiteXmlNode.Element,kotlin.String?>?;kotlin.collections.List<kotlin.String>){}[0]
 }
 
 final class io.github.yuroyami.kitepdf.svg/SvgStops { // io.github.yuroyami.kitepdf.svg/SvgStops|null[0]

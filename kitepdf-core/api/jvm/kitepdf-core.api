@@ -356,6 +356,19 @@ public final class io/github/yuroyami/kitepdf/core/KiteMetadata {
 	public fun toString ()Ljava/lang/String;
 }
 
+public abstract interface class io/github/yuroyami/kitepdf/core/KiteMotion {
+	public abstract fun at (J)Lio/github/yuroyami/kitepdf/core/KitePage;
+	public fun getCurrentMillis ()Ljava/lang/Long;
+	public abstract fun getDurationMillis ()Ljava/lang/Long;
+	public abstract fun nextChange (J)Ljava/lang/Long;
+	public fun tapped (DDJ)Lio/github/yuroyami/kitepdf/core/KiteMotion;
+}
+
+public final class io/github/yuroyami/kitepdf/core/KiteMotion$DefaultImpls {
+	public static fun getCurrentMillis (Lio/github/yuroyami/kitepdf/core/KiteMotion;)Ljava/lang/Long;
+	public static fun tapped (Lio/github/yuroyami/kitepdf/core/KiteMotion;DDJ)Lio/github/yuroyami/kitepdf/core/KiteMotion;
+}
+
 public final class io/github/yuroyami/kitepdf/core/KiteOutlineItem {
 	public fun <init> (Ljava/lang/String;Ljava/lang/Integer;Ljava/util/List;Lio/github/yuroyami/kitepdf/core/KiteBookmark;)V
 	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/Integer;Ljava/util/List;Lio/github/yuroyami/kitepdf/core/KiteBookmark;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
@@ -374,6 +387,7 @@ public abstract interface class io/github/yuroyami/kitepdf/core/KitePage {
 	public abstract fun getDisplayWidth ()D
 	public fun getDrawsHostFontText ()Ljava/lang/Boolean;
 	public fun getHyperlinks ()Ljava/util/List;
+	public fun getMotion ()Lio/github/yuroyami/kitepdf/core/KiteMotion;
 	public fun getPointsPerUnit ()D
 	public fun isContentLoaded ()Z
 	public fun loadContent ()V
@@ -390,6 +404,7 @@ public final class io/github/yuroyami/kitepdf/core/KitePage$DefaultImpls {
 	public static fun getContentVersion (Lio/github/yuroyami/kitepdf/core/KitePage;)I
 	public static fun getDrawsHostFontText (Lio/github/yuroyami/kitepdf/core/KitePage;)Ljava/lang/Boolean;
 	public static fun getHyperlinks (Lio/github/yuroyami/kitepdf/core/KitePage;)Ljava/util/List;
+	public static fun getMotion (Lio/github/yuroyami/kitepdf/core/KitePage;)Lio/github/yuroyami/kitepdf/core/KiteMotion;
 	public static fun getPointsPerUnit (Lio/github/yuroyami/kitepdf/core/KitePage;)D
 	public static fun isContentLoaded (Lio/github/yuroyami/kitepdf/core/KitePage;)Z
 	public static fun loadContent (Lio/github/yuroyami/kitepdf/core/KitePage;)V
