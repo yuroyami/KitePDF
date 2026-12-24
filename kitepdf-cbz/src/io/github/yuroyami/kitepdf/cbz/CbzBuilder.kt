@@ -4,6 +4,7 @@ import io.github.yuroyami.kitepdf.core.ByteArrayBuilder
 import io.github.yuroyami.kitepdf.core.KiteByteSink
 import io.github.yuroyami.kitepdf.core.KiteByteSource
 import io.github.yuroyami.kitepdf.core.zip.ZipPackage
+import io.github.yuroyami.kitepdf.core.zip.ZipStreamWriter
 
 /**
  * Makes a comic archive (CBZ) from images, one image for each page:
@@ -27,9 +28,13 @@ import io.github.yuroyami.kitepdf.core.zip.ZipPackage
  *
  * The same calls give the same bytes.
  */
-public class CbzBuilder {
+public class CbzBuilder private constructor(private val stream: ZipStreamWriter?) {
 
-    private class Page(val image: ComicImage, val name: String?, val changes: Map<String, String?>)
+    /** A comic that [build] or [buildTo] writes. [write] makes one page by page. */
+    public constructor() : this(null)
+
+    /** A page. [image] is null once it is in the file. */
+    private class Page(val image: ComicImage?, val measures: () -> ImageMeasures?, val name: String?, val changes: Map<String, String?>)
 
     private val pages = ArrayList<Page>()
     private val info = CbzMetadataBuilder(emptyMap())
@@ -72,10 +77,20 @@ public class CbzBuilder {
         type: CbzPageType? = null, bookmark: String? = null, doublePage: Boolean = false,
         key: String? = null, name: String? = null,
         load: () -> ByteArray,
-    ): CbzBuilder = add(ComicImage.of(load), type, bookmark, doublePage, key, name)
+    ): CbzBuilder = add(if (stream == null) ComicImage.of(load) else ComicImage.of(load()), type, bookmark, doublePage, key, name)
 
     private fun add(image: ComicImage, type: CbzPageType?, bookmark: String?, doublePage: Boolean, key: String?, name: String?): CbzBuilder = apply {
-        pages.add(Page(image, name?.let { wishedName(it, image) }, pageChanges(type, bookmark, doublePage, key)))
+        val wished = name?.let { wishedName(it, image) }
+        val changes = pageChanges(type, bookmark, doublePage, key)
+        if (stream == null) {
+            pages.add(Page(image, image::measures, wished, changes))
+            return@apply
+        }
+        require(pages.size < MOST_STREAMED) { "A comic that is written page by page has at most $MOST_STREAMED pages" }
+        val bytes = requireNotNull(image.bytes) { "An image from a source goes into a comic that build() or buildTo() writes" }
+        stream.put(numbered(pages.size, MOST_STREAMED, wished, image), bytes, compress = false)
+        val measures = image.measures
+        pages.add(Page(null, { measures }, wished, changes))
     }
 
     /**
@@ -87,22 +102,58 @@ public class CbzBuilder {
 
     /** [build] into [sink] in pieces, for a comic larger than the heap. A sink that throws ends the build. */
     public fun buildTo(sink: KiteByteSink) {
+        check(stream == null) { "write() ends the comic by itself" }
         require(pages.isNotEmpty()) { "A comic needs at least one page" }
         val pkg = ZipPackage()
-        val records = pages.map { InfoPage(-1, null, it.changes, newImage = true) { it.image.measures } }
         // First, so that a program that streams the comic has the metadata before the pages.
-        ComicInfoWriter.write(null, emptyMap(), info.fields, records, pagesChanged = true, always = true)?.let { pkg.put("ComicInfo.xml", it) }
-        for ((page, name) in pages.zip(names())) page.image.putInto(pkg, name)
+        comicInfo()?.let { pkg.put("ComicInfo.xml", it) }
+        for ((page, name) in pages.zip(names())) page.image?.putInto?.invoke(pkg, name)
         pkg.write(sink)
     }
+
+    private fun comicInfo(): ByteArray? = ComicInfoWriter.write(
+        null, emptyMap(), info.fields, pages.map { InfoPage(-1, null, it.changes, newImage = true, it.measures) }, pagesChanged = true, always = true,
+    )
 
     private fun names(): List<String> {
         val own = pages.mapNotNull { it.name }
         val sorted = own.size == pages.size && (1 until own.size).all { NaturalOrder.compare(own[it - 1], own[it]) < 0 }
         if (sorted && own.mapTo(HashSet()) { it.lowercase() }.size == own.size) return own
-        return pages.mapIndexed { i, page ->
-            val number = PageNames.numbered(i, pages.size)
-            if (page.name == null) "$number.${page.image.extension}" else "$number-${page.name.substringAfterLast('/')}"
+        return pages.mapIndexed { i, page -> numbered(i, pages.size, page.name, page.image!!) }
+    }
+
+    private fun numbered(index: Int, count: Int, wished: String?, image: ComicImage): String {
+        val number = PageNames.numbered(index, count)
+        return if (wished == null) "$number.${image.extension}" else "$number-${wished.substringAfterLast('/')}"
+    }
+
+    public companion object {
+        /** So many pages have a number of five digits, and the names sort without knowing the count. */
+        private const val MOST_STREAMED = 99_999
+
+        /**
+         * Writes a comic to [sink] while [build] makes it: each image goes out when its page is added,
+         * so a comic of any length needs the memory of one image.
+         *
+         * ```kotlin
+         * CbzBuilder.write(sink) {
+         *     metadata { title = "Scans" }
+         *     for (file in files) page { file.readBytes() }
+         * }
+         * ```
+         *
+         * The pages are called `00001`, `00002` and so on, and `ComicInfo.xml` is the last file of the
+         * archive. An image from a [KiteByteSource] is refused.
+         *
+         * @throws IllegalArgumentException when there is no page, because no program opens such a comic.
+         */
+        public fun write(sink: KiteByteSink, build: CbzBuilder.() -> Unit) {
+            val stream = ZipStreamWriter(sink)
+            val builder = CbzBuilder(stream)
+            builder.apply(build)
+            require(builder.pages.isNotEmpty()) { "A comic needs at least one page" }
+            builder.comicInfo()?.let { stream.put("ComicInfo.xml", it) }
+            stream.finish()
         }
     }
 }

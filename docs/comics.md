@@ -164,6 +164,17 @@ FileOutputStream(target).use { out ->
 
 Do not write over the file that you opened, because its pages are read while the new file is written. Save to another file, then replace the first one.
 
+`CbzBuilder.write` sends each image to a sink when its page is added, so the builder keeps none of them:
+
+```kotlin
+CbzBuilder.write({ bytes, offset, length -> out.write(bytes, offset, length) }) {
+    metadata { title = "Scans" }
+    for (file in scans) page(file.readBytes())
+}
+```
+
+To save a document of another format as a comic, see [Converting between formats](converting.md#to-cbz).
+
 The builder takes an image as a source too, or as a function that loads it. It calls the function once to check the image, and once more when it writes the comic:
 
 ```kotlin

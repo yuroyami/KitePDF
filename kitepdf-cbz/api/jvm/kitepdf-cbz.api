@@ -21,6 +21,7 @@ public final class io/github/yuroyami/kitepdf/cbz/CbzAgeRating : java/lang/Enum 
 }
 
 public final class io/github/yuroyami/kitepdf/cbz/CbzBuilder {
+	public static final field Companion Lio/github/yuroyami/kitepdf/cbz/CbzBuilder$Companion;
 	public fun <init> ()V
 	public final fun build ()[B
 	public final fun buildTo (Lio/github/yuroyami/kitepdf/core/KiteByteSink;)V
@@ -31,6 +32,10 @@ public final class io/github/yuroyami/kitepdf/cbz/CbzBuilder {
 	public static synthetic fun page$default (Lio/github/yuroyami/kitepdf/cbz/CbzBuilder;Lio/github/yuroyami/kitepdf/cbz/CbzPageType;Ljava/lang/String;ZLjava/lang/String;Ljava/lang/String;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)Lio/github/yuroyami/kitepdf/cbz/CbzBuilder;
 	public static synthetic fun page$default (Lio/github/yuroyami/kitepdf/cbz/CbzBuilder;Lio/github/yuroyami/kitepdf/core/KiteByteSource;Lio/github/yuroyami/kitepdf/cbz/CbzPageType;Ljava/lang/String;ZLjava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lio/github/yuroyami/kitepdf/cbz/CbzBuilder;
 	public static synthetic fun page$default (Lio/github/yuroyami/kitepdf/cbz/CbzBuilder;[BLio/github/yuroyami/kitepdf/cbz/CbzPageType;Ljava/lang/String;ZLjava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lio/github/yuroyami/kitepdf/cbz/CbzBuilder;
+}
+
+public final class io/github/yuroyami/kitepdf/cbz/CbzBuilder$Companion {
+	public final fun write (Lio/github/yuroyami/kitepdf/core/KiteByteSink;Lkotlin/jvm/functions/Function1;)V
 }
 
 public final class io/github/yuroyami/kitepdf/cbz/CbzDocument : io/github/yuroyami/kitepdf/core/KiteDocument {
