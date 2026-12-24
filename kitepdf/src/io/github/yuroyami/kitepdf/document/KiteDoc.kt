@@ -26,6 +26,7 @@ public enum class KiteDocFormat {
     Pdf,
     Epub,
     Cbz,
+    /** An SVG image, an `.svg` file or an `.svgz`, which is one in gzip. */
     Svg,
     /** XPS and OpenXPS, whose package structure is defined by ECMA-388 §9. */
     Xps,
