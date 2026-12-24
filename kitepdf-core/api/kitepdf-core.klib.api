@@ -1504,6 +1504,8 @@ final class io.github.yuroyami.kitepdf.core.render/KiteDisplayList : io.github.y
                 final fun <get-ctm>(): io.github.yuroyami.kitecanvas.vector/KiteMatrix // io.github.yuroyami.kitepdf.core.render/KiteDisplayList.Item.Image.ctm.<get-ctm>|<get-ctm>(){}[0]
             final val image // io.github.yuroyami.kitepdf.core.render/KiteDisplayList.Item.Image.image|{}image[0]
                 final fun <get-image>(): io.github.yuroyami.kitepdf.core.render/KiteImageData // io.github.yuroyami.kitepdf.core.render/KiteDisplayList.Item.Image.image.<get-image>|<get-image>(){}[0]
+            final val isPainted // io.github.yuroyami.kitepdf.core.render/KiteDisplayList.Item.Image.isPainted|{}isPainted[0]
+                final fun <get-isPainted>(): kotlin/Boolean // io.github.yuroyami.kitepdf.core.render/KiteDisplayList.Item.Image.isPainted.<get-isPainted>|<get-isPainted>(){}[0]
 
             final fun drawOn(io.github.yuroyami.kitepdf.core.render/KiteCanvas, io.github.yuroyami.kitecanvas.vector/KiteMatrix) // io.github.yuroyami.kitepdf.core.render/KiteDisplayList.Item.Image.drawOn|drawOn(io.github.yuroyami.kitepdf.core.render.KiteCanvas;io.github.yuroyami.kitecanvas.vector.KiteMatrix){}[0]
         }
@@ -1711,6 +1713,34 @@ final class io.github.yuroyami.kitepdf.core.render/KiteImageSampling { // io.git
     final fun rasterWidth(kotlin/Int): kotlin/Int // io.github.yuroyami.kitepdf.core.render/KiteImageSampling.rasterWidth|rasterWidth(kotlin.Int){}[0]
     final fun shrunkHeight(kotlin/Int): kotlin/Int // io.github.yuroyami.kitepdf.core.render/KiteImageSampling.shrunkHeight|shrunkHeight(kotlin.Int){}[0]
     final fun shrunkWidth(kotlin/Int): kotlin/Int // io.github.yuroyami.kitepdf.core.render/KiteImageSampling.shrunkWidth|shrunkWidth(kotlin.Int){}[0]
+}
+
+final class io.github.yuroyami.kitepdf.core.render/KiteImageSource { // io.github.yuroyami.kitepdf.core.render/KiteImageSource|null[0]
+    final val bitsPerComponent // io.github.yuroyami.kitepdf.core.render/KiteImageSource.bitsPerComponent|{}bitsPerComponent[0]
+        final fun <get-bitsPerComponent>(): kotlin/Int // io.github.yuroyami.kitepdf.core.render/KiteImageSource.bitsPerComponent.<get-bitsPerComponent>|<get-bitsPerComponent>(){}[0]
+    final val componentCount // io.github.yuroyami.kitepdf.core.render/KiteImageSource.componentCount|{}componentCount[0]
+        final fun <get-componentCount>(): kotlin/Int // io.github.yuroyami.kitepdf.core.render/KiteImageSource.componentCount.<get-componentCount>|<get-componentCount>(){}[0]
+    final val file // io.github.yuroyami.kitepdf.core.render/KiteImageSource.file|{}file[0]
+        final fun <get-file>(): io.github.yuroyami.kitepdf.core.render/KiteImageSource.Encoded? // io.github.yuroyami.kitepdf.core.render/KiteImageSource.file.<get-file>|<get-file>(){}[0]
+    final val height // io.github.yuroyami.kitepdf.core.render/KiteImageSource.height|{}height[0]
+        final fun <get-height>(): kotlin/Int // io.github.yuroyami.kitepdf.core.render/KiteImageSource.height.<get-height>|<get-height>(){}[0]
+    final val width // io.github.yuroyami.kitepdf.core.render/KiteImageSource.width|{}width[0]
+        final fun <get-width>(): kotlin/Int // io.github.yuroyami.kitepdf.core.render/KiteImageSource.width.<get-width>|<get-width>(){}[0]
+
+    final fun readSamples(): kotlin/ByteArray? // io.github.yuroyami.kitepdf.core.render/KiteImageSource.readSamples|readSamples(){}[0]
+
+    final class Encoded { // io.github.yuroyami.kitepdf.core.render/KiteImageSource.Encoded|null[0]
+        final val bytes // io.github.yuroyami.kitepdf.core.render/KiteImageSource.Encoded.bytes|{}bytes[0]
+            final fun <get-bytes>(): kotlin/ByteArray // io.github.yuroyami.kitepdf.core.render/KiteImageSource.Encoded.bytes.<get-bytes>|<get-bytes>(){}[0]
+        final val colorTransform // io.github.yuroyami.kitepdf.core.render/KiteImageSource.Encoded.colorTransform|{}colorTransform[0]
+            final fun <get-colorTransform>(): kotlin/Int? // io.github.yuroyami.kitepdf.core.render/KiteImageSource.Encoded.colorTransform.<get-colorTransform>|<get-colorTransform>(){}[0]
+        final val componentCount // io.github.yuroyami.kitepdf.core.render/KiteImageSource.Encoded.componentCount|{}componentCount[0]
+            final fun <get-componentCount>(): kotlin/Int // io.github.yuroyami.kitepdf.core.render/KiteImageSource.Encoded.componentCount.<get-componentCount>|<get-componentCount>(){}[0]
+        final val isJpeg2000 // io.github.yuroyami.kitepdf.core.render/KiteImageSource.Encoded.isJpeg2000|{}isJpeg2000[0]
+            final fun <get-isJpeg2000>(): kotlin/Boolean // io.github.yuroyami.kitepdf.core.render/KiteImageSource.Encoded.isJpeg2000.<get-isJpeg2000>|<get-isJpeg2000>(){}[0]
+        final val profile // io.github.yuroyami.kitepdf.core.render/KiteImageSource.Encoded.profile|{}profile[0]
+            final fun <get-profile>(): kotlin/ByteArray? // io.github.yuroyami.kitepdf.core.render/KiteImageSource.Encoded.profile.<get-profile>|<get-profile>(){}[0]
+    }
 }
 
 final class io.github.yuroyami.kitepdf.core.render/KiteMaskTransfer { // io.github.yuroyami.kitepdf.core.render/KiteMaskTransfer|null[0]
@@ -3844,6 +3874,11 @@ final const val io.github.yuroyami.kitepdf.core.render/KITE_DEFAULT_MAX_RASTER_P
 final const val io.github.yuroyami.kitepdf.core.render/MAX_SPREAD_PERIODS // io.github.yuroyami.kitepdf.core.render/MAX_SPREAD_PERIODS|{}MAX_SPREAD_PERIODS[0]
     final fun <get-MAX_SPREAD_PERIODS>(): kotlin/Int // io.github.yuroyami.kitepdf.core.render/MAX_SPREAD_PERIODS.<get-MAX_SPREAD_PERIODS>|<get-MAX_SPREAD_PERIODS>(){}[0]
 
+final val io.github.yuroyami.kitepdf.core.render/contentIdentity // io.github.yuroyami.kitepdf.core.render/contentIdentity|@io.github.yuroyami.kitepdf.core.render.KiteImageData{}contentIdentity[0]
+    final fun (io.github.yuroyami.kitepdf.core.render/KiteImageData).<get-contentIdentity>(): io.github.yuroyami.kitepdf.core.render/KiteImageIdentity // io.github.yuroyami.kitepdf.core.render/contentIdentity.<get-contentIdentity>|<get-contentIdentity>@io.github.yuroyami.kitepdf.core.render.KiteImageData(){}[0]
+final val io.github.yuroyami.kitepdf.core.render/profileBytes // io.github.yuroyami.kitepdf.core.render/profileBytes|@io.github.yuroyami.kitepdf.core.render.KiteColorSpace.IccBased{}profileBytes[0]
+    final fun (io.github.yuroyami.kitepdf.core.render/KiteColorSpace.IccBased).<get-profileBytes>(): kotlin/ByteArray? // io.github.yuroyami.kitepdf.core.render/profileBytes.<get-profileBytes>|<get-profileBytes>@io.github.yuroyami.kitepdf.core.render.KiteColorSpace.IccBased(){}[0]
+
 final fun (io.github.yuroyami.kitecanvas.vector/KiteBlendMode.Companion).io.github.yuroyami.kitepdf.core.render/parse(kotlin/String?): io.github.yuroyami.kitecanvas.vector/KiteBlendMode // io.github.yuroyami.kitepdf.core.render/parse|parse@io.github.yuroyami.kitecanvas.vector.KiteBlendMode.Companion(kotlin.String?){}[0]
 final fun (io.github.yuroyami.kitecanvas.vector/KitePath).io.github.yuroyami.kitepdf.core.render/rectangleBounds(io.github.yuroyami.kitecanvas.vector/KiteMatrix = ...): io.github.yuroyami.kitepdf.core/KiteRectangle? // io.github.yuroyami.kitepdf.core.render/rectangleBounds|rectangleBounds@io.github.yuroyami.kitecanvas.vector.KitePath(io.github.yuroyami.kitecanvas.vector.KiteMatrix){}[0]
 final fun (io.github.yuroyami.kitecanvas.vector/KitePath).io.github.yuroyami.kitepdf.core.render/strokeOutline(kotlin/Double, kotlin/Int = ..., kotlin/Int = ..., kotlin/Double = ..., kotlin.collections/List<kotlin/Double>? = ..., kotlin/Double = ..., kotlin/Double = ...): io.github.yuroyami.kitecanvas.vector/KitePath // io.github.yuroyami.kitepdf.core.render/strokeOutline|strokeOutline@io.github.yuroyami.kitecanvas.vector.KitePath(kotlin.Double;kotlin.Int;kotlin.Int;kotlin.Double;kotlin.collections.List<kotlin.Double>?;kotlin.Double;kotlin.Double){}[0]
@@ -3852,12 +3887,14 @@ final fun (io.github.yuroyami.kitepdf.core.render/GraphicsState).io.github.yuroy
 final fun (io.github.yuroyami.kitepdf.core.render/GraphicsState).io.github.yuroyami.kitepdf.core.render/withColorRendering(io.github.yuroyami.kitepdf.core.render/KiteRenderingIntent, kotlin/Boolean): io.github.yuroyami.kitepdf.core.render/GraphicsState // io.github.yuroyami.kitepdf.core.render/withColorRendering|withColorRendering@io.github.yuroyami.kitepdf.core.render.GraphicsState(io.github.yuroyami.kitepdf.core.render.KiteRenderingIntent;kotlin.Boolean){}[0]
 final fun (io.github.yuroyami.kitepdf.core.render/KiteCanvas).io.github.yuroyami.kitepdf.core.render/paintComplexShading(io.github.yuroyami.kitepdf.core.render/KiteShading, io.github.yuroyami.kitecanvas.vector/KiteMatrix, io.github.yuroyami.kitecanvas.vector/KitePath?, kotlin/Double = ..., io.github.yuroyami.kitecanvas.vector/KiteBlendMode = ...): kotlin/Boolean // io.github.yuroyami.kitepdf.core.render/paintComplexShading|paintComplexShading@io.github.yuroyami.kitepdf.core.render.KiteCanvas(io.github.yuroyami.kitepdf.core.render.KiteShading;io.github.yuroyami.kitecanvas.vector.KiteMatrix;io.github.yuroyami.kitecanvas.vector.KitePath?;kotlin.Double;io.github.yuroyami.kitecanvas.vector.KiteBlendMode){}[0]
 final fun (io.github.yuroyami.kitepdf.core.render/KiteImageData).io.github.yuroyami.kitepdf.core.render/toImageFile(kotlin/Boolean = ...): io.github.yuroyami.kitepdf.core.render/KiteImageFile? // io.github.yuroyami.kitepdf.core.render/toImageFile|toImageFile@io.github.yuroyami.kitepdf.core.render.KiteImageData(kotlin.Boolean){}[0]
+final fun (io.github.yuroyami.kitepdf.core.render/KiteImageData).io.github.yuroyami.kitepdf.core.render/toImageSource(): io.github.yuroyami.kitepdf.core.render/KiteImageSource? // io.github.yuroyami.kitepdf.core.render/toImageSource|toImageSource@io.github.yuroyami.kitepdf.core.render.KiteImageData(){}[0]
 final fun (io.github.yuroyami.kitepdf.core.render/KiteImageData).io.github.yuroyami.kitepdf.core.render/toRgbaBytes(): kotlin/ByteArray? // io.github.yuroyami.kitepdf.core.render/toRgbaBytes|toRgbaBytes@io.github.yuroyami.kitepdf.core.render.KiteImageData(){}[0]
 final fun (io.github.yuroyami.kitepdf.core.render/KiteImageData).io.github.yuroyami.kitepdf.core.render/toSampledRgbaBytes(io.github.yuroyami.kitepdf.core.render/KiteImageSampling): kotlin/ByteArray? // io.github.yuroyami.kitepdf.core.render/toSampledRgbaBytes|toSampledRgbaBytes@io.github.yuroyami.kitepdf.core.render.KiteImageData(io.github.yuroyami.kitepdf.core.render.KiteImageSampling){}[0]
 final fun (io.github.yuroyami.kitepdf.core.render/KiteImageData).io.github.yuroyami.kitepdf.core.render/toShrunkRgbaBytes(kotlin/Int, kotlin/Int): kotlin/ByteArray? // io.github.yuroyami.kitepdf.core.render/toShrunkRgbaBytes|toShrunkRgbaBytes@io.github.yuroyami.kitepdf.core.render.KiteImageData(kotlin.Int;kotlin.Int){}[0]
 final fun (io.github.yuroyami.kitepdf.core.render/KiteRaster).io.github.yuroyami.kitepdf.core.render/encodeJpeg(kotlin/Int): kotlin/ByteArray // io.github.yuroyami.kitepdf.core.render/encodeJpeg|encodeJpeg@io.github.yuroyami.kitepdf.core.render.KiteRaster(kotlin.Int){}[0]
 final fun (io.github.yuroyami.kitepdf.core.render/KiteRaster).io.github.yuroyami.kitepdf.core.render/encodePng(): kotlin/ByteArray // io.github.yuroyami.kitepdf.core.render/encodePng|encodePng@io.github.yuroyami.kitepdf.core.render.KiteRaster(){}[0]
 final fun (io.github.yuroyami.kitepdf.core.render/KiteRaster).io.github.yuroyami.kitepdf.core.render/toImageData(): io.github.yuroyami.kitepdf.core.render/KiteImageData // io.github.yuroyami.kitepdf.core.render/toImageData|toImageData@io.github.yuroyami.kitepdf.core.render.KiteRaster(){}[0]
+final fun (io.github.yuroyami.kitepdf.core.render/KiteShading).io.github.yuroyami.kitepdf.core.render/fewestStops(): io.github.yuroyami.kitepdf.core.render/GradientStops? // io.github.yuroyami.kitepdf.core.render/fewestStops|fewestStops@io.github.yuroyami.kitepdf.core.render.KiteShading(){}[0]
 final fun (io.github.yuroyami.kitepdf.core.render/KiteShading).io.github.yuroyami.kitepdf.core.render/sampleStops(kotlin/Int = ...): io.github.yuroyami.kitepdf.core.render/GradientStops? // io.github.yuroyami.kitepdf.core.render/sampleStops|sampleStops@io.github.yuroyami.kitepdf.core.render.KiteShading(kotlin.Int){}[0]
 final fun (io.github.yuroyami.kitepdf.core.render/KiteShading).io.github.yuroyami.kitepdf.core.render/spreadOver(io.github.yuroyami.kitepdf.core.render/KiteGradientSpread, io.github.yuroyami.kitepdf.core/KiteRectangle): io.github.yuroyami.kitepdf.core.render/KiteShading // io.github.yuroyami.kitepdf.core.render/spreadOver|spreadOver@io.github.yuroyami.kitepdf.core.render.KiteShading(io.github.yuroyami.kitepdf.core.render.KiteGradientSpread;io.github.yuroyami.kitepdf.core.KiteRectangle){}[0]
 final fun (io.github.yuroyami.kitepdf.core.render/KiteShading).io.github.yuroyami.kitepdf.core.render/toPaddedGradient(io.github.yuroyami.kitepdf.core/KiteRectangle): io.github.yuroyami.kitepdf.core.render/PaddedGradient? // io.github.yuroyami.kitepdf.core.render/toPaddedGradient|toPaddedGradient@io.github.yuroyami.kitepdf.core.render.KiteShading(io.github.yuroyami.kitepdf.core.KiteRectangle){}[0]

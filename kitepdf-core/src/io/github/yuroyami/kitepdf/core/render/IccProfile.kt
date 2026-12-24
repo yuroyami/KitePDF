@@ -68,6 +68,9 @@ public class IccProfile internal constructor(
         CurveMatrix(List(3) { k -> curves[k]::eval }, times3(D50_TO_LINEAR_SRGB, toXyz))
     }
 
+    /** The profile [parse] read this from, or null for the transform of another intent, which the bytes alone do not say. */
+    internal val fileBytes: ByteArray? get() = if (root == null) source?.bytes else null
+
     /** 8-bit CMYK inks as 0xRRGGBB through the table of a CMYK profile, or null for any other profile. */
     internal fun cmyk8(c: Int, m: Int, y: Int, k: Int): Int? = if (componentCount == 4) lut?.rgb8(c, m, y, k) else null
 

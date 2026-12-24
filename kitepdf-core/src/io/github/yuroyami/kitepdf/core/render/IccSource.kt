@@ -15,7 +15,8 @@ import kotlin.math.abs
  * the white of the medium.
  */
 internal class IccSource private constructor(
-    private val bytes: ByteArray,
+    /** The profile as it was read. */
+    val bytes: ByteArray,
     private val tags: Map<String, Pair<Int, Int>>,
     /** 1 for grey, 3 for RGB, 4 for CMYK. */
     val components: Int,
