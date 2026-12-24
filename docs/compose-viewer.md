@@ -5,7 +5,7 @@
 ## Installation
 
 !!! note
-    The viewer is built on Compose Multiplatform 1.13.0-alpha02, a pre-release, and depends on it, as `kitepdf-media` does. An app on an older Compose release that adds it gets 1.13.0-alpha02 in its build.
+    The viewer is built on Compose Multiplatform 1.13.0 and depends on it, as `kitepdf-media` does. An app on an older Compose release that adds it gets 1.13.0 in its build.
 
 !!! note
     The viewer depends on `kitepdf-pdf`, but not on the other formats. An app that shows only PDFs ships no EPUB engine ([what each artifact adds](getting-started.md#what-each-artifact-adds-to-an-app)). To show EPUB books, CBZ comics, SVG or XPS, add the artifact of that format, or `kitepdf` for all of them.

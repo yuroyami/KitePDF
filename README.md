@@ -122,7 +122,7 @@ commonMain.dependencies {
 | `kitepdf-skia-renderer` on the JVM without Compose | The Skia runtime of each system that runs the app, such as `org.jetbrains.skiko:skiko-awt-runtime-linux-x64:0.156.1` ([Skia on every platform](https://yuroyami.github.io/KitePDF/rendering/)) |
 
 > [!NOTE]
-> `kitepdf-compose-viewer` and `kitepdf-media` are built on Compose Multiplatform 1.13.0-alpha02, a pre-release, and depend on it. An app on an older Compose release that adds them gets 1.13.0-alpha02 in its build.
+> `kitepdf-compose-viewer` and `kitepdf-media` are built on Compose Multiplatform 1.13.0 and depend on it. An app on an older Compose release that adds them gets 1.13.0 in its build.
 >
 > `kitepdf-compose-viewer` also depends on `kitepdf-pdf`, but not on the other formats. An app that shows EPUB books in the viewer adds `kitepdf-epub` or `kitepdf`. The hyphenation patterns are in `kitepdf-hyphenation`, which only `kitepdf` adds.
 
