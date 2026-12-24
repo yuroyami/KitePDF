@@ -94,6 +94,7 @@ final class io.github.yuroyami.kitepdf.svg/SvgImage { // io.github.yuroyami.kite
 
     final object Companion { // io.github.yuroyami.kitepdf.svg/SvgImage.Companion|null[0]
         final fun fromElement(io.github.yuroyami.kitepdf.core.xml/KiteXmlNode.Element): io.github.yuroyami.kitepdf.svg/SvgImage? // io.github.yuroyami.kitepdf.svg/SvgImage.Companion.fromElement|fromElement(io.github.yuroyami.kitepdf.core.xml.KiteXmlNode.Element){}[0]
+        final fun fromElement(io.github.yuroyami.kitepdf.core.xml/KiteXmlNode.Element, io.github.yuroyami.kitepdf.svg/SvgSiblings): io.github.yuroyami.kitepdf.svg/SvgImage? // io.github.yuroyami.kitepdf.svg/SvgImage.Companion.fromElement|fromElement(io.github.yuroyami.kitepdf.core.xml.KiteXmlNode.Element;io.github.yuroyami.kitepdf.svg.SvgSiblings){}[0]
         final fun fromElement(io.github.yuroyami.kitepdf.core.xml/KiteXmlNode.Element, kotlin/Function1<io.github.yuroyami.kitepdf.core.xml/KiteXmlNode.Element, kotlin/String?>?): io.github.yuroyami.kitepdf.svg/SvgImage? // io.github.yuroyami.kitepdf.svg/SvgImage.Companion.fromElement|fromElement(io.github.yuroyami.kitepdf.core.xml.KiteXmlNode.Element;kotlin.Function1<io.github.yuroyami.kitepdf.core.xml.KiteXmlNode.Element,kotlin.String?>?){}[0]
         final fun fromElement(io.github.yuroyami.kitepdf.core.xml/KiteXmlNode.Element, kotlin/Function1<io.github.yuroyami.kitepdf.core.xml/KiteXmlNode.Element, kotlin/String?>?, kotlin/Function1<kotlin/String, io.github.yuroyami.kitepdf.core.render/KiteImageData?>?): io.github.yuroyami.kitepdf.svg/SvgImage? // io.github.yuroyami.kitepdf.svg/SvgImage.Companion.fromElement|fromElement(io.github.yuroyami.kitepdf.core.xml.KiteXmlNode.Element;kotlin.Function1<io.github.yuroyami.kitepdf.core.xml.KiteXmlNode.Element,kotlin.String?>?;kotlin.Function1<kotlin.String,io.github.yuroyami.kitepdf.core.render.KiteImageData?>?){}[0]
         final fun isSvg(kotlin/ByteArray): kotlin/Boolean // io.github.yuroyami.kitepdf.svg/SvgImage.Companion.isSvg|isSvg(kotlin.ByteArray){}[0]
@@ -117,6 +118,10 @@ final class io.github.yuroyami.kitepdf.svg/SvgPage : io.github.yuroyami.kitepdf.
     final fun renderTo(io.github.yuroyami.kitepdf.core.render/KiteCanvas, io.github.yuroyami.kitecanvas.vector/KiteMatrix) // io.github.yuroyami.kitepdf.svg/SvgPage.renderTo|renderTo(io.github.yuroyami.kitepdf.core.render.KiteCanvas;io.github.yuroyami.kitecanvas.vector.KiteMatrix){}[0]
     final fun renderTo(io.github.yuroyami.kitepdf.core.render/KiteCanvas, io.github.yuroyami.kitecanvas.vector/KiteMatrix, io.github.yuroyami.kitepdf.core/KiteCancellation) // io.github.yuroyami.kitepdf.svg/SvgPage.renderTo|renderTo(io.github.yuroyami.kitepdf.core.render.KiteCanvas;io.github.yuroyami.kitecanvas.vector.KiteMatrix;io.github.yuroyami.kitepdf.core.KiteCancellation){}[0]
     final fun textContent(): io.github.yuroyami.kitepdf.core/KiteStructuredText // io.github.yuroyami.kitepdf.svg/SvgPage.textContent|textContent(){}[0]
+}
+
+final class io.github.yuroyami.kitepdf.svg/SvgSiblings { // io.github.yuroyami.kitepdf.svg/SvgSiblings|null[0]
+    constructor <init>(io.github.yuroyami.kitepdf.core.xml/KiteXmlNode.Element, kotlin/Function1<io.github.yuroyami.kitepdf.core.xml/KiteXmlNode.Element, kotlin/String?>? = ...) // io.github.yuroyami.kitepdf.svg/SvgSiblings.<init>|<init>(io.github.yuroyami.kitepdf.core.xml.KiteXmlNode.Element;kotlin.Function1<io.github.yuroyami.kitepdf.core.xml.KiteXmlNode.Element,kotlin.String?>?){}[0]
 }
 
 final class io.github.yuroyami.kitepdf.svg/SvgTextContent { // io.github.yuroyami.kitepdf.svg/SvgTextContent|null[0]

@@ -232,6 +232,42 @@ class SvgGeometryTest {
         assertEquals("0 0 10 10", d.box("u"))
     }
 
+    @Test fun a_nested_viewport_cuts_a_tap_off_unless_its_overflow_shows() {
+        val d = Drawing("""<svg width="100" height="100"><svg id="in" width="20" height="20"><rect id="r" width="60" height="60"/></svg></svg>""")
+        fun hit(x: Double) = d.geometry.elementAt(x, x)?.attrs?.get("id")
+        fun set(name: String, value: String) {
+            (d["in"].attrs as MutableMap<String, String>)[name] = value
+            d.geometry.attributeChanged(d["in"], name)
+        }
+        assertEquals(listOf("r", null), listOf(hit(10.0), hit(40.0)))
+        assertEquals("0 0 20 20", d.box("in", clipped = true))
+        set("overflow", "Visible")
+        assertEquals(listOf("r", "r"), listOf(hit(10.0), hit(40.0)))
+        assertEquals("0 0 60 60", d.box("in", clipped = true))
+        // A viewport without a size shows nothing, whatever its overflow says (SVG 2, 5.5).
+        set("width", "0")
+        assertEquals(listOf(null, null), listOf(hit(10.0), hit(40.0)))
+    }
+
+    @Test fun a_keyword_that_a_change_brings_counts_in_any_case() {
+        val d = Drawing("""<svg width="100" height="100"><rect id="r" width="60" height="60"/></svg>""")
+        fun hits(name: String, value: String): Boolean {
+            val before = d["r"].attrs[name]
+            val attrs = d["r"].attrs as MutableMap<String, String>
+            attrs[name] = value
+            d.geometry.attributeChanged(d["r"], name)
+            val hit = d.geometry.elementAt(30.0, 30.0) != null
+            if (before == null) attrs.remove(name) else attrs[name] = before
+            d.geometry.attributeChanged(d["r"], name)
+            return hit
+        }
+        assertTrue(!hits("fill", "None"))
+        assertTrue(!hits("display", "NONE"))
+        assertTrue(!hits("style", "display: None"))
+        assertTrue(hits("fill", "CurrentColor"))
+        assertTrue(hits("display", "Inline"))
+    }
+
     @Test fun an_area_meets_or_holds_a_shape_by_its_box() {
         val d = Drawing("""<svg id="s" width="100" height="100"><rect id="r" x="20" y="20" width="20" height="20"/><g id="g"><circle id="c" cx="80" cy="80" r="5"/></g></svg>""")
         fun check(l: Double, t: Double, r: Double, b: Double, enclosed: Boolean) =

@@ -61,8 +61,8 @@ public class SvgGeometry(
 
     /** An `<svg>` that no layout can size, as one with a width of zero, is measured as an empty one. */
     private val image: SvgImage
-        get() = made ?: (SvgImage.fromElement(root, hostStyle, null, live = true)
-            ?: checkNotNull(SvgImage.fromElement(KiteXmlNode.Element("svg", emptyMap()), null, null, live = true))).also { made = it }
+        get() = made ?: (SvgImage.build(root, hostStyle, live = true)
+            ?: checkNotNull(SvgImage.build(KiteXmlNode.Element("svg", emptyMap()), null, live = true))).also { made = it }
 
     /** The width of the image, in CSS pixels, as [SvgImage.width] gives it. */
     public val width: Double get() = image.width
@@ -245,10 +245,8 @@ public class SvgGeometry(
             val w = size("width", base.viewportWidth)
             val h = size("height", base.viewportHeight)
             if (tag == "svg") toParent = toParent.concat(KiteMatrix.translation(image.num(el, "x", paint), image.num(el, "y", paint)))
-            val overflow = image.styleOrAttr(el, "overflow")?.trim()?.lowercase()
-            if (tag == "svg" || (overflow != "visible" && overflow != "auto")) {
-                window = doubleArrayOf(0.0, 0.0, w, h) to parent.toImage.concat(toParent)
-            }
+            // One without a size shows nothing, whatever its overflow says.
+            if (image.clipsOverflow(el) || w <= 0.0 || h <= 0.0) window = doubleArrayOf(0.0, 0.0, w, h) to parent.toImage.concat(toParent)
             val vb = boxOf(el)
             if (vb != null && w > 0 && h > 0) toParent = toParent.concat(image.viewBoxFit(vb, w, h, attribute(el, "preserveAspectRatio")).matrix)
             inner = paint.copy(viewportWidth = vb?.get(2) ?: w, viewportHeight = vb?.get(3) ?: h)
@@ -269,7 +267,7 @@ public class SvgGeometry(
         val out: List<Node> = when (node.tag) {
             "use" -> {
                 node.refers = true
-                val target = node.el.attrs["href"]?.trim()?.removePrefix("#")?.takeIf { it.isNotEmpty() }?.let { image.byId[it] }
+                val target = node.el.attrs["href"]?.trim()?.removePrefix("#")?.takeIf { it.isNotEmpty() }?.let { image.find(it, node.el) }
                 if (target == null || node.uses.any { it === target } || image.refersBack(node.el, target, node.paint)) emptyList()
                 else if (target.tag.lowercase() != "symbol" && !isDrawn(target)) emptyList()
                 else listOf(place(target, node, node.owner ?: node.el, node.uses + target)).filterNot(::isClosed)

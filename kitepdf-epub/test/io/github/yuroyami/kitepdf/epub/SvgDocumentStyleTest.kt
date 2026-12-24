@@ -1,5 +1,6 @@
 package io.github.yuroyami.kitepdf.epub
 
+import io.github.yuroyami.kitecanvas.vector.KiteBlendMode
 import io.github.yuroyami.kitepdf.core.render.RecordingCanvas
 import io.github.yuroyami.kitepdf.core.render.RgbColor
 import kotlin.test.Test
@@ -52,6 +53,42 @@ class SvgDocumentStyleTest {
         assertEquals(listOf(green), fills(inline), "a style attribute beats any rule")
         val important = """<style>.a { fill: #00ff00 !important }</style><p>${svg("<style>.a { fill: #ff0000 }</style><rect class='a' width='20' height='20'/>")}</p>"""
         assertEquals(listOf(green), fills(important), "an important rule of the document beats a normal one of the svg")
+    }
+
+    /** `marker` sets its three longhands, so it takes its place in the cascade as each of them (CSS Cascade 4, 3.1). */
+    @Test
+    fun the_marker_shorthand_and_its_longhands_keep_their_order() {
+        val inner = "<marker id='m' markerUnits='userSpaceOnUse' markerWidth='4' markerHeight='4'><rect width='4' height='4' fill='#00ff00'/></marker>" +
+            "<path class='a' d='M2 2H12' fill='none' stroke='none'/>"
+        fun marks(css: String) = fills("<style>$css</style><p>${svg(inner)}</p>").count { it == green }
+        assertEquals(1, marks("path { marker: none } .a { marker-end: url(#m) }"), "a longhand after the shorthand")
+        assertEquals(1, marks("path { marker: url(#m) } .a { marker-start: none }"), "only the end is left")
+        assertEquals(0, marks(".a { marker-end: url(#m) } path.a { marker: none }"), "a shorthand after the longhand")
+        assertEquals(2, marks("path { marker: url(#m) !important } .a { marker-start: none }"), "an important shorthand")
+        assertEquals(1, marks(".a { marker: none; marker-end: url(#m) }"), "one rule")
+    }
+
+    /** The layout does not blend a box, so the SVG applies what the book gives its outermost element. */
+    @Test
+    fun a_blend_mode_of_the_document_reaches_the_outermost_svg() {
+        for ((css, blend) in listOf("mix-blend-mode: multiply" to KiteBlendMode.Multiply, "isolation: isolate" to KiteBlendMode.Normal)) {
+            val body = """<style>svg { $css }</style><p>${svg("<rect width='20' height='20'/>")}</p>"""
+            val page = EpubDocument.open(EpubFixtures.epub(body), EpubSettings(pageWidth = 400.0, pageHeight = 640.0)).pages.first()
+            val groups = RecordingCanvas().also { page.renderTo(it) }.calls.filterIsInstance<RecordingCanvas.Call.PushGroup>()
+            assertEquals(listOf(blend), groups.map { it.blendMode }, css)
+        }
+    }
+
+    /** Ids are the document's, so a gradient of one inline SVG paints in another, also when the first is not displayed. */
+    @Test
+    fun an_inline_svg_uses_the_gradient_of_another() {
+        val css = "<style>.s { stop-color: #00ff00 }</style>"
+        val gradient = "<linearGradient id='g'><stop class='s' offset='0'/><stop class='s' offset='1'/></linearGradient>"
+        for (attrs in listOf("", "style='display:none'")) {
+            val body = """$css<p>${svg(gradient, attrs)}</p><p>${svg("<rect width='20' height='20' fill='url(#g)'/>")}</p>"""
+            // This canvas records a gradient as a fill with its middle colour.
+            assertEquals(listOf(green), fills(body), attrs)
+        }
     }
 
     @Test

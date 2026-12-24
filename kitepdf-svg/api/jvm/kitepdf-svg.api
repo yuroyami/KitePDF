@@ -103,6 +103,7 @@ public final class io/github/yuroyami/kitepdf/svg/SvgImage {
 
 public final class io/github/yuroyami/kitepdf/svg/SvgImage$Companion {
 	public final fun fromElement (Lio/github/yuroyami/kitepdf/core/xml/KiteXmlNode$Element;)Lio/github/yuroyami/kitepdf/svg/SvgImage;
+	public final fun fromElement (Lio/github/yuroyami/kitepdf/core/xml/KiteXmlNode$Element;Lio/github/yuroyami/kitepdf/svg/SvgSiblings;)Lio/github/yuroyami/kitepdf/svg/SvgImage;
 	public final fun fromElement (Lio/github/yuroyami/kitepdf/core/xml/KiteXmlNode$Element;Lkotlin/jvm/functions/Function1;)Lio/github/yuroyami/kitepdf/svg/SvgImage;
 	public final fun fromElement (Lio/github/yuroyami/kitepdf/core/xml/KiteXmlNode$Element;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;)Lio/github/yuroyami/kitepdf/svg/SvgImage;
 	public final fun isSvg ([B)Z
@@ -125,6 +126,11 @@ public final class io/github/yuroyami/kitepdf/svg/SvgPage : io/github/yuroyami/k
 	public fun renderTo (Lio/github/yuroyami/kitepdf/core/render/KiteCanvas;Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;)V
 	public fun renderTo (Lio/github/yuroyami/kitepdf/core/render/KiteCanvas;Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;Lio/github/yuroyami/kitepdf/core/KiteCancellation;)V
 	public fun textContent ()Lio/github/yuroyami/kitepdf/core/KiteStructuredText;
+}
+
+public final class io/github/yuroyami/kitepdf/svg/SvgSiblings {
+	public fun <init> (Lio/github/yuroyami/kitepdf/core/xml/KiteXmlNode$Element;Lkotlin/jvm/functions/Function1;)V
+	public synthetic fun <init> (Lio/github/yuroyami/kitepdf/core/xml/KiteXmlNode$Element;Lkotlin/jvm/functions/Function1;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 }
 
 public final class io/github/yuroyami/kitepdf/svg/SvgTextContent {
