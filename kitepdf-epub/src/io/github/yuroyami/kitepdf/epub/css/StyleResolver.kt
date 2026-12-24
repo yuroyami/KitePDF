@@ -1892,7 +1892,7 @@ internal class StyleResolver(
         val MARKER_LONGHANDS = listOf("marker-start", "marker-mid", "marker-end")
 
         /** What the layout applies to the outermost `svg` as a box, so the SVG must not apply it again. */
-        val BOX_PROPERTIES = setOf("display", "visibility", "opacity", "transform", "clip-path", "mask", "filter", "mix-blend-mode", "isolation", "overflow")
+        val BOX_PROPERTIES = setOf("display", "visibility", "opacity", "transform", "clip-path", "mask", "filter", "overflow")
 
         val QUOTE_KEYWORDS = linkedMapOf(
             "open-quote" to ContentPart.OpenQuote, "close-quote" to ContentPart.CloseQuote,

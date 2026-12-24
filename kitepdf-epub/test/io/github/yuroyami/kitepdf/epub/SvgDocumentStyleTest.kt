@@ -68,6 +68,17 @@ class SvgDocumentStyleTest {
         assertEquals(1, marks(".a { marker: none; marker-end: url(#m) }"), "one rule")
     }
 
+    /** The layout does not blend a box, so the SVG applies what the book gives its outermost element. */
+    @Test
+    fun a_blend_mode_of_the_document_reaches_the_outermost_svg() {
+        for ((css, blend) in listOf("mix-blend-mode: multiply" to KiteBlendMode.Multiply, "isolation: isolate" to KiteBlendMode.Normal)) {
+            val body = """<style>svg { $css }</style><p>${svg("<rect width='20' height='20'/>")}</p>"""
+            val page = EpubDocument.open(EpubFixtures.epub(body), EpubSettings(pageWidth = 400.0, pageHeight = 640.0)).pages.first()
+            val groups = RecordingCanvas().also { page.renderTo(it) }.calls.filterIsInstance<RecordingCanvas.Call.PushGroup>()
+            assertEquals(listOf(blend), groups.map { it.blendMode }, css)
+        }
+    }
+
     @Test
     fun an_svg_embedded_by_reference_keeps_its_own_style() {
         val file = svg("<rect class='a' width='20' height='20' fill='#00ff00'/>").encodeToByteArray()
