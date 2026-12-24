@@ -245,7 +245,7 @@ public class PdfPage internal constructor(
     private var contentCache: ByteArray? = null
 
     @kotlin.concurrent.Volatile
-    private var readingCache: List<io.github.yuroyami.kitepdf.core.KiteReadingItem>? = null
+    private var readingCache: Pair<Int, List<io.github.yuroyami.kitepdf.core.KiteReadingItem>>? = null
 
     /** Drops [contentBytes], the structured text and the reading order; each is read again when next asked. */
     internal fun dropCaches() {
@@ -351,8 +351,13 @@ public class PdfPage internal constructor(
     override fun readingOrder(): List<io.github.yuroyami.kitepdf.core.KiteReadingItem> = readingItems
 
     private val readingItems: List<io.github.yuroyami.kitepdf.core.KiteReadingItem>
-        get() = readingCache ?: io.github.yuroyami.kitepdf.text.PdfReadingOrder.of(this, document)
-            .also { readingCache = it; document.pageCachesFilled(this) }
+        get() {
+            // One layer state's items, as the text cache keeps one state's text (#1060).
+            val version = document.layersVersion
+            readingCache?.let { (v, items) -> if (v == version) return items }
+            return io.github.yuroyami.kitepdf.text.PdfReadingOrder.of(this, document)
+                .also { readingCache = version to it; document.pageCachesFilled(this) }
+        }
 
     /** Internal accessor used by the structured-text extractor to reach the document resolver. */
     internal val internalDocument: PdfDocument get() = document

@@ -149,17 +149,26 @@ public class PdfDocument private constructor(
      */
     private var cachedStreamBytes = 0L
 
+    /** The numbers of the streams that count in [cachedStreamBytes], in the order they were resolved. */
+    private val cachedStreams = ArrayDeque<Long>()
+
     /** [cachedStreamBytes], for a test. */
     internal val heldStreamBytes: Long get() = lock.withLock { cachedStreamBytes }
 
-    /** Under [lock]: drops the streams resolved first until those cached fit [budget]. */
+    /** How many cached objects [trimStreams] has looked at, for a test. */
+    internal var trimSteps = 0
+        private set
+
+    /**
+     * Under [lock]: drops the streams resolved first until those cached fit [budget]. It looks at
+     * streams alone, since a tagged document has tens of thousands of dictionaries here (#1061).
+     */
     private fun trimStreams(budget: Long) {
-        if (cachedStreamBytes <= budget) return
-        val it = objectCache.entries.iterator()
-        while (cachedStreamBytes > budget && it.hasNext()) {
-            val value = it.next().value as? PdfStream ?: continue
-            cachedStreamBytes -= value.rawBytes.size
-            it.remove()
+        while (cachedStreamBytes > budget) {
+            val number = cachedStreams.removeFirstOrNull() ?: return
+            trimSteps++
+            val stream = objectCache.remove(number) as? PdfStream ?: continue
+            cachedStreamBytes -= stream.rawBytes.size
         }
     }
 
@@ -1033,6 +1042,7 @@ public class PdfDocument private constructor(
                 // A stream of a source holds no copy of its bytes, so it costs nothing to keep (#906).
                 if (resolved is PdfStream && !file.streamsOnDemand) {
                     cachedStreamBytes += resolved.rawBytes.size
+                    cachedStreams.addLast(ref.objectNumber)
                     trimStreams(OBJECT_STREAM_BYTES)
                 }
                 resolved
