@@ -750,7 +750,7 @@ public class EpubScriptSession(
             val (name, source) = scriptSource(script) ?: return
             val id = dom.idOf(script)
             call("current") { engine.evaluate("__kite_current($id, $reached)", "current") }
-            call(name) { engine.evaluatePausing(withoutCommentMarks(source), name) }
+            call(name) { engine.evaluatePausing(source, name) }
             call("current") { engine.evaluate("__kite_current(null)", "current") }
         }
 
@@ -898,7 +898,7 @@ public class EpubScriptSession(
             def("connected") { args -> node(args, 0)?.let(dom::isConnected) ?: false }
             // What a script element that a script inserted runs, and whether it is one that runs (#935).
             def("classicScript") { args -> element(args, 0)?.let(::isClassic) ?: false }
-            def("scriptSource") { args -> element(args, 0)?.let(::scriptSource)?.let { (name, source) -> listOf(name, withoutCommentMarks(source)) } }
+            def("scriptSource") { args -> element(args, 0)?.let(::scriptSource)?.let { (name, source) -> listOf(name, source) } }
             def("rect") { args ->
                 val live = element(args, 0) ?: return@def null
                 // A browser lays the page out again when a script measures after a change (#499).
@@ -1197,17 +1197,6 @@ public class EpubScriptSession(
             "text/javascript", "application/javascript", "application/ecmascript", "text/ecmascript",
             "application/x-javascript", "text/x-javascript", "text/jscript", "text/livescript",
         )
-
-        /** [source] without the `<!--` and `-->` lines old books wrap their scripts in. */
-        private fun withoutCommentMarks(source: String): String {
-            val lines = source.lines().toMutableList()
-            if (lines.firstOrNull { it.isNotBlank() }?.trim()?.startsWith("<!--") == true) {
-                lines[lines.indexOfFirst { it.isNotBlank() }] = ""
-            }
-            val last = lines.indexOfLast { it.isNotBlank() }
-            if (last >= 0 && lines[last].trim().endsWith("-->")) lines[last] = ""
-            return lines.joinToString("\n")
-        }
     }
 }
 
