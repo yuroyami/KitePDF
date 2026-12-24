@@ -664,14 +664,15 @@ public class PdfScriptRunner(
             val action = field.additionalActions?.calculate as? PdfAction.JavaScript ?: continue
             // A script that set this.calculate or app.calculate to false stops the round, even midway (#781).
             if (!calculationsOn()) return
+            val before = formState.choiceSelection(name)?.let { choiceEventValue(field, it, face = false) } ?: formState.value(name).orEmpty()
             val result = dispatch(
                 action.script, "calculate",
-                mapOf(
-                    "name" to "Calculate", "type" to "Field", "field" to name,
-                    "value" to (formState.choiceSelection(name)?.let { choiceEventValue(field, it, face = false) } ?: formState.value(name).orEmpty()),
-                ),
+                mapOf("name" to "Calculate", "type" to "Field", "field" to name, "value" to before),
             )
-            if (result.rc && formState.choiceSelection(name)?.indices.orEmpty().size <= 1) formState.setValue(name, result.value)
+            if (!result.rc || formState.choiceSelection(name)?.indices.orEmpty().size > 1) continue
+            // A new value goes through the validate script before it is stored, as in PDFium and pdf.js (#1243).
+            val value = if (result.value == before) before else validated(field, result.value) ?: continue
+            formState.setValue(name, value)
         }
     }
 
