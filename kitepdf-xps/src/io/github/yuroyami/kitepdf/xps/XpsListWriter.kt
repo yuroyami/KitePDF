@@ -501,9 +501,9 @@ internal class XpsListWriter(private val draft: XpsPageDraft, private val list: 
             var gap = false
             for (g in all) {
                 if (g.gid == NO_GLYPH) {
-                    // The space belongs to the glyph before it, whose advance goes over it.
-                    val last = glyphs.removeLastOrNull()
-                    if (last == null) gap = true else glyphs += Placed(last.gid, last.text + " ", last.pen, last.advance, last.x, last.y)
+                    // The space goes to the glyph after it. MuPDF knows only the last character of a glyph,
+                    // so a space at the end of a word would cost the word a letter there.
+                    gap = true
                 } else {
                     glyphs += if (gap) Placed(g.gid, " " + g.text, g.pen, g.advance, g.x, g.y) else g
                     gap = false

@@ -12,7 +12,7 @@ import io.github.yuroyami.kitepdf.core.KiteRectangle
  * that links and the outline lead to. [linkTo] gives the top of the page at a position of [taken].
  */
 internal class XpsDocumentPlan(
-    private val document: KiteDocument, taken: List<Int>, links: (index: Int, page: KitePage) -> List<KiteLink>,
+    private val document: KiteDocument, taken: List<Int>,
     private val pool: XpsPool, private val linkTo: (Int) -> XpsLink,
 ) {
     class Page(val page: KitePage, val links: List<XpsPageLink>, val names: Map<String, KiteRectangle>)
@@ -30,7 +30,7 @@ internal class XpsDocumentPlan(
         for (i in taken) require(i in source.indices) { "The document has ${source.size} pages, so there is no page $i" }
         taken.forEachIndexed { at, i -> if (i !in positions) positions[i] = at }
         found = taken.map { i ->
-            links(i, source[i]).mapNotNull { link ->
+            source[i].hyperlinks.mapNotNull { link ->
                 val address = link.uri
                 val target = if (address != null) XpsBuilder.addressOrNull(address) else link.target?.let { targetOf(it, link.targetY) }
                 target?.let { XpsPageLink(link.rect, it) }

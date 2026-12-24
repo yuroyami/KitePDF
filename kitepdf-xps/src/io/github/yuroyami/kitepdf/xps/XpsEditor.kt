@@ -166,7 +166,7 @@ public class XpsEditor internal constructor(
         requireOpen(document)
         if (from !is XpsDocument) {
             val entries = taken.map { XpsPageEntry() }
-            val plan = XpsDocumentPlan(from, taken, { _, page -> page.hyperlinks }, pool) { XpsLink.Entry(entries[it], null) }
+            val plan = XpsDocumentPlan(from, taken, pool) { XpsLink.Entry(entries[it], null) }
             plan.pages.forEachIndexed { at, p -> insert(index + at, entries[at], p.page.displayWidth, p.page.displayHeight) { whole(p.page, p.links, p.names) } }
             return
         }
