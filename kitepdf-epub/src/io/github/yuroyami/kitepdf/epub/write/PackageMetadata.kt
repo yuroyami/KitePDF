@@ -228,6 +228,36 @@ internal class PackageMetadata(private val opf: XmlDocument) {
         if (meta == null || meta["property"] == null) setMeta(MODIFIED, time.toString()) else meta.text = time.toString()
     }
 
+    /* ── what the editor sets besides the fields ─────────────────────── */
+
+    /** Sets a `meta` of the book itself, whatever it says, or takes it out. */
+    fun setBookMeta(name: String, value: String?) = setMeta(name, value)
+
+    fun bookMeta(name: String): String? = meta(name)
+
+    /** The value that the `meta` [property] gives the element with [id], such as the duration of an overlay. */
+    fun refined(id: String, property: String): String? = refiningId(id, property)?.let(::valueOf)
+
+    fun setRefined(id: String, property: String, value: String?) {
+        val existing = refiningId(id, property)
+        when {
+            value == null -> existing?.remove(ownLine = true)
+            existing != null -> if (valueOf(existing) != value) existing.text = value
+            else -> add(metaElement("refines" to "#$id", "property" to property).also { it.text = value })
+        }
+    }
+
+    private fun refiningId(id: String, property: String): XmlElement? =
+        all().firstOrNull { it["refines"]?.trim() == "#$id" && it["property"]?.trim() == property }
+
+    /** Takes out everything that refines the element with [id], which goes. */
+    fun forget(id: String) {
+        for (e in all()) if (e["refines"]?.trim() == "#$id") e.remove(ownLine = true)
+    }
+
+    /** Writes the cover image for readers of EPUB 2: `<meta name="cover">` with the id of its item. */
+    fun setCoverId(id: String?) = setMeta("cover", id, named = true)
+
     private fun setIdentifier(value: String) {
         val e = uniqueIdentifier() ?: addDc("identifier", value)
         if (valueOf(e) != value) e.text = value
@@ -592,6 +622,9 @@ internal class PackageMetadata(private val opf: XmlDocument) {
         private val DATE = Regex("""\d{4}(-(0[1-9]|1[0-2])(-(0[1-9]|[12]\d|3[01])(T\d\d:\d\d(:\d\d(\.\d+)?)?(Z|[+-]\d\d:\d\d))?)?)?""")
         private val UUID = Regex("""[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}""")
         private val LANGUAGE = Regex("""([a-zA-Z]{2,3}(-[a-zA-Z]{3}){0,3}|[a-zA-Z]{4,8}|[xXiI])(-[a-zA-Z0-9]{1,8})*""")
+
+        /** Whether [value] is a date that [EpubMetadataEditor.published] takes. */
+        fun isDate(value: String): Boolean = DATE.matches(value)
 
         /** Whether [tag] has the form of a BCP 47 language tag. */
         fun isLanguageTag(tag: String): Boolean = LANGUAGE.matches(tag)

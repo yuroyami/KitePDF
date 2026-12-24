@@ -61,6 +61,10 @@ import io.github.yuroyami.kitepdf.core.render.NoopCanvas
 import io.github.yuroyami.kitecanvas.vector.KitePath
 import io.github.yuroyami.kitepdf.core.KiteRectangle
 import io.github.yuroyami.kitepdf.core.render.RgbColor
+import io.github.yuroyami.kitepdf.epub.write.BookChanges
+import io.github.yuroyami.kitepdf.epub.write.ConvertedBook
+import io.github.yuroyami.kitepdf.epub.write.EpubBook
+import io.github.yuroyami.kitepdf.epub.write.EpubEditor
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
@@ -109,6 +113,13 @@ public class EpubDocument internal constructor(
         }
         parsed.remote.release()
     }
+
+    /**
+     * An editor over the book as it was opened, to change it and save it as an EPUB (#1375). A book
+     * from [openFb2], [openMobi], [openHtml] or [openText] becomes an EPUB 3 book in it. This
+     * document stays as it is. Keep the source of the book open until the last save.
+     */
+    public fun edit(): EpubEditor = EpubEditor(BookChanges(EpubBook.open(parsed.zip)).also { if (ConvertedBook.isOne(it.book)) ConvertedBook(it).finish() })
 
     /** EPUB-specific metadata (title, authors, cover path, reading direction). */
     public val epubMetadata: EpubMetadata get() = parsed.metadata

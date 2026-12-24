@@ -343,4 +343,4 @@ internal fun readsRightToLeft(value: String, dir: String?, packageDir: String?):
 internal const val MAX_FALLBACK_HOPS = 16
 
 /** The media types of the documents a spine item may render: XHTML, HTML from EPUB 2 converters, and SVG. */
-private val CONTENT_TYPES = setOf("application/xhtml+xml", "text/html", "image/svg+xml")
+internal val CONTENT_TYPES = setOf("application/xhtml+xml", "text/html", "image/svg+xml")

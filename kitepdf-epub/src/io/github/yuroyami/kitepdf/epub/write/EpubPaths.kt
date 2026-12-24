@@ -56,7 +56,8 @@ internal object EpubPaths {
 
     /**
      * Refuses a path that OCF does not allow (EPUB 3.3, 4.2.3): a name over 255 bytes, a path over
-     * 65,535, a name that ends with a full stop, and the characters that file systems cannot hold.
+     * 65,535, a name that ends with a full stop, and the characters that file systems cannot hold. A space is allowed, but validators warn of it,
+     * so a new name has none.
      */
     fun requireName(path: String) {
         require(path.isNotEmpty() && !path.startsWith('/') && !path.endsWith('/')) { "'$path' is not a file path in a book" }
@@ -65,7 +66,7 @@ internal object EpubPaths {
             require(step.isNotEmpty() && step != "." && step != "..") { "'$path' has an empty step or a step up" }
             require(step.encodeToByteArray().size <= 255) { "The name '$step' is longer than 255 bytes" }
             require(!step.endsWith('.')) { "The name '$step' ends with a full stop, which a book does not allow" }
-            for (c in step) require(!isForbidden(c)) { "The name '$step' holds a character that a file name in a book cannot have" }
+            for (c in step) require(!isForbidden(c) && !c.isWhitespace()) { "The name '$step' holds a space or a character that a file name in a book should not have" }
         }
         require(path != "mimetype" && !path.startsWith("META-INF/", ignoreCase = true)) { "$path is a file of the container, not of the book" }
     }

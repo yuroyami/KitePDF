@@ -53,13 +53,14 @@ internal object HtmlParser {
 
     /**
      * Parse [xhtml] into a synthetic `#root` element holding the document. An element nested
-     * deeper than [MAX_DEPTH] moves up to that level, or above a table part, and keeps its text.
+     * deeper than [maxDepth] moves up to that level, or above a table part, and keeps its text.
      * Comments are dropped unless [keepComments] asks for them, as a script's DOM does (#544), and an
      * attribute keeps its name as written, prefix and case, for [keepNames], which a script's DOM names
      * as its document's parser would (#545). For an [html] document, the tree has the `html`, `head`
      * and `body` elements that HTML's parser makes, as [placeDocument] places them (#547).
+     * A caller that writes the tree out instead of laying it out can take a deeper [maxDepth].
      */
-    fun parse(xhtml: String, keepComments: Boolean = false, keepNames: Boolean = false, html: Boolean = false): KiteXmlNode.Element {
+    fun parse(xhtml: String, keepComments: Boolean = false, keepNames: Boolean = false, html: Boolean = false, maxDepth: Int = MAX_DEPTH): KiteXmlNode.Element {
         val root = KiteXmlNode.Element("#root", emptyMap())
         val stack = OpenElements().apply { add(root) }
         var warned = false
@@ -71,12 +72,12 @@ internal object HtmlParser {
                 implicitClose(stack, t.name)
                 val el = KiteXmlNode.Element(t.name, t.attrs)
                 // Past the limit, the parent is the last ancestor inside it, as in Blink and WebKit.
-                var at = minOf(stack.lastIndex, MAX_DEPTH - 1)
+                var at = minOf(stack.lastIndex, maxDepth - 1)
                 if (at < stack.lastIndex) {
                     while (stack[at].tag in TABLE_PARTS) at--
                     if (!warned) {
                         warned = true
-                        kiteWarn { "epub: more than $MAX_DEPTH elements are nested, so deeper elements are moved up" }
+                        kiteWarn { "epub: more than $maxDepth elements are nested, so deeper elements are moved up" }
                     }
                 }
                 el.parent = stack[at]

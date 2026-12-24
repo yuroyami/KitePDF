@@ -56,6 +56,16 @@ internal object PackageSkeleton {
         return xml.toString() + "\n"
     }
 
+    /** An NCX without entries (OPF 2.0.1, 2.4.1) for the book with the unique identifier [id]. */
+    fun ncx(id: String, title: String): String = XmlWriter(indent = "  ").declaration()
+        .element("ncx", "xmlns" to "http://www.daisy.org/z3986/2005/ncx/", "version" to "2005-1") {
+            element("head") {
+                for ((name, value) in listOf("dtb:uid" to id, "dtb:depth" to "1", "dtb:totalPageCount" to "0", "dtb:maxPageNumber" to "0")) empty("meta", "name" to name, "content" to value)
+            }
+            element("docTitle") { element("text", title) }
+            element("navMap") {}
+        }.toString() + "\n"
+
     const val XHTML = "http://www.w3.org/1999/xhtml"
     const val OPS = "http://www.idpf.org/2007/ops"
 }
