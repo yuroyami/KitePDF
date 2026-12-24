@@ -178,7 +178,7 @@ public object TextExtractor {
         private var replacement: Replacement? = null
 
         fun run(ops: List<Operation>, resources: PdfDictionary?, depth: Int, pen: Pen) {
-            val fonts = loadFonts(resources)
+            val fonts = Fonts(resources)
             // Each entry says whether that marked-content sequence opened an ActualText replacement.
             val marked = ArrayList<Boolean>()
             // Each entry says whether that marked-content sequence hides its content.
@@ -528,13 +528,20 @@ public object TextExtractor {
             return (value as? PdfString)?.asText()
         }
 
-        /** Resolve the `/Font` entries of [resources] to [PdfFont]s (same path the renderer uses). */
-        private fun loadFonts(resources: PdfDictionary?): Map<String, PdfFont> {
-            val resolver = document ?: return emptyMap()
-            val fonts = resources?.getDict("Font", resolver) ?: return emptyMap()
-            return fonts.map.mapValues { (_, ref) ->
-                (ref as? PdfReference)?.let { reference -> resolver.font(reference.objectNumber) { PdfFont.from(ref, resolver) } }
-                    ?: PdfFont.from(ref, resolver)
+        /**
+         * The `/Font` entries of [resources], each read when a `Tf` first names it, through the cache the
+         * renderer uses. A dictionary that all pages share can name every font of the file (#1055).
+         */
+        private inner class Fonts(resources: PdfDictionary?) {
+            private val entries = document?.let { resources?.getDict("Font", it) }
+            private val loaded = HashMap<String, PdfFont>()
+
+            operator fun get(name: String): PdfFont? {
+                val doc = document ?: return null
+                val ref = entries?.get(name) ?: return null
+                return loaded.getOrPut(name) {
+                    (ref as? PdfReference)?.let { reference -> doc.font(reference.objectNumber) { PdfFont.from(ref, doc) } } ?: PdfFont.from(ref, doc)
+                }
             }
         }
     }

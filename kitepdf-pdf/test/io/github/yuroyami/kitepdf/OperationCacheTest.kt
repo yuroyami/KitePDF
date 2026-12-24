@@ -48,7 +48,7 @@ class OperationCacheTest {
     fun a_page_and_a_form_parse_once_however_often_they_are_drawn() {
         val doc = doc()
         val first = doc.render(0)
-        // The page and Fm1 parse; Fm2 reads the page's resources, so it parses each time outside the cache.
+        // The page and Fm1 parse; Fm2 reads the page's resources, so it parses once a render outside the cache.
         assertEquals(2, doc.operationParseCount)
         assertEquals(5, first.calls.count { it is RecordingCanvas.Call.Fill }, "every draw still paints")
         doc.render(0)
