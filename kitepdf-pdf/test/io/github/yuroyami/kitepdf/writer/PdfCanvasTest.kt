@@ -144,6 +144,49 @@ class PdfCanvasTest {
     }
 
     @Test
+    fun a_character_alone_in_its_run_belongs_to_the_column_it_stands_in() {
+        // As a book draws vertical text: glyph by glyph, and the reading of a character right after it.
+        fun KiteCanvas.column(text: String, x: Double, y: Double, size: Double, ctm: KiteMatrix) = text.forEachIndexed { i, c ->
+            drawGlyphs(
+                listOf(TextGlyph(0, 1, -1, c.toString(), 1000.0, null, isWordSpace = false)), size, 1000, false,
+                FontSpec(KiteFontFamily.Serif, bold = false, italic = false, name = "Mincho"),
+                ctm.concat(KiteMatrix(1.0, 0.0, 0.0, -1.0, x, y + i * size)), red, 1.0, KiteBlendMode.Normal,
+            )
+        }
+        val pdf = PdfBuilder().drawnPage(200.0, 200.0) { canvas, ctm ->
+            canvas.write("Title", 20.0, 15.0, ctm)
+            // The first character of the text, one at the top of a later column, and one with nothing after it.
+            canvas.column("装", 150.0, 40.0, 12.0, ctm)
+            canvas.column("よそおい", 162.0, 34.0, 6.0, ctm)
+            canvas.column("をして歩く", 150.0, 52.0, 12.0, ctm)
+            canvas.column("智", 130.0, 40.0, 12.0, ctm)
+            canvas.column("ち", 142.0, 36.0, 6.0, ctm)
+            canvas.column("に働けば", 130.0, 52.0, 12.0, ctm)
+            canvas.column("角", 110.0, 40.0, 12.0, ctm)
+            // A dash is turned to lie along the column, and is a line of its own space there.
+            val turned = ctm.concat(KiteMatrix(0.0, 1.0, 1.0, 0.0, 112.4, 41.44))
+            canvas.drawGlyphs(
+                listOf(TextGlyph(0, 1, -1, "\u2014", 1000.0, null, isWordSpace = false)), 12.0, 1000, false,
+                FontSpec(KiteFontFamily.Serif, bold = false, italic = false, name = "Mincho"), turned, red, 1.0, KiteBlendMode.Normal,
+            )
+            canvas.column("が", 110.0, 64.0, 12.0, ctm)
+        }.build()
+        val lines = PdfDocument.open(pdf).pages.single().textContent()!!.plainText.lines().filter { it.isNotBlank() }
+        assertEquals(setOf("Title", "装をして歩く", "よそおい", "智に働けば", "ち", "角\u2014が"), lines.toSet(), lines.toString())
+    }
+
+    @Test
+    fun characters_alone_on_a_line_stay_on_the_line() {
+        val pdf = PdfBuilder().drawnPage(200.0, 200.0) { canvas, ctm ->
+            canvas.write("この不思議な", 20.0, 40.0, ctm)
+            canvas.write("装", 56.0, 40.0, ctm)
+            canvas.write("をして", 62.0, 40.0, ctm)
+        }.build()
+        assertEquals("この不思議な装をして", PdfDocument.open(pdf).pages.single().textContent()!!.plainText.trim())
+        assertFalse("Identity-V" in pdf.decodeToString())
+    }
+
+    @Test
     fun a_letter_that_no_font_has_is_reported() {
         val warnings = ArrayList<String>()
         PdfBuilder().drawingOptions(PdfDrawingOptions(onWarning = { warnings += it })).drawnPage(50.0, 50.0) { canvas, ctm -> canvas.write("a\u7e26\u7e26", 5.0, 20.0, ctm) }.build()

@@ -148,7 +148,9 @@ internal class DrawingWriter(
                     // A column comes glyph by glyph, because each has a place of its own.
                     val column = ArrayList<Item.Glyphs>().apply { add(item) }
                     while (i < items.size && (items[i] as? Item.Glyphs)?.let { it.isBelow(column.last()) } == true) column += items[i++] as Item.Glyphs
-                    glyphs(item, over, column)
+                    val alone = column.size == 1 && item.glyphs.singleOrNull()?.let { standsInColumn(it.text) } == true
+                    val like = if (alone) lastColumn ?: nextColumn(items, i) else null
+                    glyphs(item, over, column, isColumn = like != null && item.textToDevice.turnsAs(like))
                 }
                 is Item.Image -> image(item, over)
                 is Item.Clip -> {
@@ -421,6 +423,32 @@ internal class DrawingWriter(
         return -back.transformY(n.e, n.f) in size * 0.3..size * 3 && abs(back.transformX(n.e, n.f)) < size
     }
 
+    /** The matrix of the last column, or null when the last text of an East Asian script ran along a line. */
+    private var lastColumn: KiteMatrix? = null
+
+    /**
+     * The matrix of the column that comes next in [items], from [from] on, or null when the next text of an East
+     * Asian script runs along a line. A character whose reading is drawn beside it comes alone, and at the top of
+     * the first column only the text after it tells how it goes on. The next few items are enough, and a page
+     * of single characters stays quick.
+     */
+    private fun nextColumn(items: List<Item>, from: Int): KiteMatrix? {
+        var above: Item.Glyphs? = null
+        for (k in from until minOf(items.size, from + 24)) {
+            val next = items[k] as? Item.Glyphs ?: continue
+            if (above != null && next.isBelow(above)) return next.textToDevice
+            if (next.glyphs.size > 1 && next.glyphs.any { standsInColumn(it.text) }) return next.textToDevice.takeIf { placed(next)?.let(::columns) != null }
+            above = next
+        }
+        return null
+    }
+
+    /** Whether text goes the same way under both matrices. A dash is often turned to lie along its column. */
+    private fun KiteMatrix.turnsAs(other: KiteMatrix): Boolean {
+        val along = a * other.a + b * other.b
+        return along > 0.0 && abs(a * other.b - b * other.a) < 0.01 * along && c * other.c + d * other.d > 0.0
+    }
+
     /** The glyphs of [column] as one run in the space of the first. */
     private fun stacked(first: OutlineRun, column: List<Item.Glyphs>): OutlineRun {
         val back = first.textToDevice.invert() ?: return first
@@ -434,7 +462,8 @@ internal class DrawingWriter(
         return OutlineRun(first.font, first.fontSize, first.textToDevice, glyphs)
     }
 
-    private fun glyphs(item: Item.Glyphs, over: Over?, column: List<Item.Glyphs>) {
+    /** Shows [item], or [column], the characters under each other that it starts. [isColumn] says that one character is a column too. */
+    private fun glyphs(item: Item.Glyphs, over: Over?, column: List<Item.Glyphs>, isColumn: Boolean) {
         val first = placed(item) ?: return
         val run = if (column.size == 1) first else stacked(first, column)
         if (!item.hasOutlines) {
@@ -453,8 +482,10 @@ internal class DrawingWriter(
         if (pool.options.textAsOutlines) {
             outlines(run)
         } else {
-            val columns = columns(run)
-            if (columns == null) show(run) else for (column in columns) show(run, column)
+            val columns = columns(run) ?: if (isColumn) listOf(run.glyphs.indices) else null
+            if (columns != null) lastColumn = run.textToDevice
+            else if (run.glyphs.size > 1 && item.glyphs.any { standsInColumn(it.text) } && lastColumn?.turnsAs(run.textToDevice) == true) lastColumn = null
+            if (columns == null) show(run) else for (part in columns) show(run, part)
         }
         if (!covers) endText()
     }
