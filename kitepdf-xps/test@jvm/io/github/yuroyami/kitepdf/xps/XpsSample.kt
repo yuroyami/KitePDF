@@ -5,13 +5,13 @@ import io.github.yuroyami.kitecanvas.vector.KitePath
 import io.github.yuroyami.kitepdf.core.KiteRectangle
 import io.github.yuroyami.kitepdf.core.render.KiteGradientSpread
 import io.github.yuroyami.kitepdf.core.render.RgbColor
+import io.github.yuroyami.kitepdf.difftest.Oracles
+import io.github.yuroyami.kitepdf.difftest.orOracle
 import java.awt.Color
 import java.awt.GradientPaint
 import java.awt.image.BufferedImage
 import java.io.ByteArrayOutputStream
-import java.io.File
 import javax.imageio.ImageIO
-import org.junit.Assume.assumeTrue
 
 /** A document that uses everything that [XpsBuilder] can write. */
 internal object XpsSample {
@@ -19,11 +19,7 @@ internal object XpsSample {
     private val blue = RgbColor(0.1, 0.25, 0.8)
     private val green = RgbColor(0.1, 0.6, 0.25)
 
-    fun systemFont(name: String): ByteArray {
-        val file = File("/usr/share/fonts").walkTopDown().firstOrNull { it.name == name }
-        assumeTrue("$name is not installed", file != null)
-        return file!!.readBytes()
-    }
+    private fun fontFile(vararg names: String): ByteArray = Oracles.font(*names).orOracle("The font ${names.joinToString(" or ")}").readBytes()
 
     fun picture(format: String, width: Int = 60, height: Int = 40): ByteArray {
         val image = BufferedImage(width, height, BufferedImage.TYPE_INT_RGB)
@@ -46,10 +42,10 @@ internal object XpsSample {
         XpsPaths.parse("M${x - rx} ${y}A$rx $ry 0 0 1 ${x + rx} ${y}A$rx $ry 0 0 1 ${x - rx} ${y}z").path
 
     fun build(flavor: XpsFlavor): ByteArray {
-        val latin = systemFont("DejaVuSans.ttf")
-        val serif = systemFont("LiberationSerif-Regular.ttf")
-        val inter = systemFont("Inter-Regular.otf")
-        val han = systemFont("NotoSansCJK-Regular.ttc")
+        val latin = fontFile("DejaVuSans.ttf", "DroidSansFallbackFull.ttf")
+        val serif = fontFile("LiberationSerif-Regular.ttf", "DejaVuSerif.ttf", "DroidSansFallbackFull.ttf")
+        val inter = fontFile("Inter-Regular.otf", "NotoSans-Regular.otf")
+        val han = fontFile("NotoSansCJK-Regular.ttc")
         return XpsBuilder(flavor)
             .metadata {
                 title = "Everything & more"; authors += listOf("Ada", "Lovelace, B."); keywords += "xps"; subject = "A <sample>"; language = "en-GB"

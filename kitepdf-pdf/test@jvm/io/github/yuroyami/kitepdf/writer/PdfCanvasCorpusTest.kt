@@ -5,6 +5,9 @@ import io.github.yuroyami.kitepdf.core.KitePage
 import io.github.yuroyami.kitepdf.difftest.CanvasScenes
 import io.github.yuroyami.kitepdf.difftest.CorpusSelection
 import io.github.yuroyami.kitepdf.difftest.ImageDiff
+import io.github.yuroyami.kitepdf.difftest.Oracles
+import io.github.yuroyami.kitepdf.difftest.orOracle
+import io.github.yuroyami.kitepdf.difftest.orSkip
 import org.junit.Assume.assumeTrue
 import java.io.File
 import kotlin.test.Test
@@ -59,11 +62,10 @@ class PdfCanvasCorpusTest {
     /** The page alone, as qpdf cuts it out of its file, against the page that a canvas wrote. */
     @Test
     fun a_page_of_text_is_not_larger_than_it_was() {
-        val file = CorpusSelection.configuredDocuments("pdf").firstOrNull { it.name == "public-joss-10604" }?.file
-        assumeTrue("the public corpus is not here; run ./kotlin check corpus", file != null)
-        assumeTrue("qpdf is not installed", PdfTools.has("qpdf"))
+        val file = CorpusSelection.configuredDocuments("pdf").firstOrNull { it.name == "public-joss-10604" }?.file.orSkip("public-joss-10604.pdf")
+        val qpdf = Oracles.program("qpdf").orOracle("qpdf")
         val alone = File.createTempFile("alone", ".pdf").apply { deleteOnExit() }
-        PdfTools.run("qpdf", file!!.path, "--pages", ".", "1", "--", alone.path)
+        Oracles.run(qpdf.path, file.path, "--pages", ".", "1", "--", alone.path)
         val drawn = PdfBuilder().addPage(PdfDocument.open(file.readBytes()).pages[0]).build()
         kotlin.test.assertTrue(drawn.size <= alone.length(), "${drawn.size} bytes, and ${alone.length()} before")
     }

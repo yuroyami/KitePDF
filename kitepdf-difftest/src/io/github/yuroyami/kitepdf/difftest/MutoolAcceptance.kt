@@ -2,7 +2,6 @@ package io.github.yuroyami.kitepdf.difftest
 
 import java.awt.image.BufferedImage
 import java.io.File
-import java.util.concurrent.TimeUnit
 
 /** What one `mutool` run printed. mutool writes its warnings and errors to [stderr]. */
 public data class MutoolRun(val exitCode: Int, val stdout: String, val stderr: String)
@@ -22,23 +21,8 @@ public object MutoolAcceptance {
 
     /** Runs [tool] with [args]. stderr stays apart from stdout, so no warning hides in the output. */
     public fun run(tool: File, vararg args: String, timeoutSeconds: Long = 60): MutoolRun {
-        val out = File.createTempFile("kite-mutool-", ".out")
-        val err = File.createTempFile("kite-mutool-", ".err")
-        try {
-            // Files instead of pipes, so a full pipe cannot block the process before the timeout.
-            val process = ProcessBuilder(listOf(tool.path) + args)
-                .redirectOutput(out)
-                .redirectError(err)
-                .start()
-            if (!process.waitFor(timeoutSeconds, TimeUnit.SECONDS)) {
-                process.destroyForcibly()
-                throw AssertionError("mutool ${args.joinToString(" ")} timed out after $timeoutSeconds s")
-            }
-            return MutoolRun(process.exitValue(), out.readText(), err.readText())
-        } finally {
-            out.delete()
-            err.delete()
-        }
+        val run = Oracles.run(tool.path, *args, timeoutSeconds = timeoutSeconds)
+        return MutoolRun(run.exitCode, run.text, run.errors)
     }
 
     /** The lines of [stderr] in which mutool reports a warning or an error. */

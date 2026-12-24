@@ -39,6 +39,10 @@ kitecanvas = "0.3.0"
 # native graphics draw a canvas on the JVM, so Android drawing and text can be checked without a device.
 robolectric = "4.19-beta-1"
 
+# JUnit 4, for :kitepdf-difftest only, whose helpers skip a test by assumption. The version that the toolchain
+# gives to the tests.
+junit = "4.13.2"
+
 # Ktor client. Used ONLY by :kitepdf-net, the optional remote-loading artifact.
 # No other module may depend on it: the engine stays kotlin-stdlib + ImageKodec.
 ktor = "3.6.3"
@@ -75,6 +79,7 @@ kitecanvas-pixels-skia = { module = "io.github.yuroyami:kitecanvas-pixels-skia",
 kitecanvas-pixels-browser = { module = "io.github.yuroyami:kitecanvas-pixels-browser", version.ref = "kitecanvas" }
 
 robolectric = { module = "org.robolectric:robolectric", version.ref = "robolectric" }
+junit = { module = "junit:junit", version.ref = "junit" }
 
 # The browser API of Kotlin/JS (kotlinx.browser, org.w3c.dom), for :kitepdf-native-renderer. Keep the version
 # at settings.kotlin.version in common.module-template.yaml.
