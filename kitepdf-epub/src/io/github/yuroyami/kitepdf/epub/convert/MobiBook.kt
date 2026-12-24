@@ -138,6 +138,9 @@ internal object MobiBook {
         fun fill(book: BookPackager) {
             book.authors = exthText(100)
             book.description = exthText(103).firstOrNull()
+            // The writing mode of the book, such as horizontal-rl, says how its pages turn when no record does (#1205).
+            book.direction = exthText(527).firstOrNull()?.lowercase()?.takeIf { it == "rtl" || it == "ltr" }
+                ?: exthText(525).firstOrNull()?.lowercase()?.let { if (it.endsWith("-rl")) "rtl" else if (it.endsWith("-lr")) "ltr" else null }
         }
     }
 
@@ -381,6 +384,11 @@ internal object MobiBook {
 
     // ---- KF8 ----
 
+    /** A page size such as `1072x1448`, in pixels. */
+    private val RESOLUTION = Regex("""\s*([1-9]\d{0,4})\s*x\s*([1-9]\d{0,4})\s*""")
+    private val VIEWPORT = Regex("""<meta\b[^>]*\bname\s*=\s*["']?viewport\b""", RegexOption.IGNORE_CASE)
+    private val HEAD_OPEN = Regex("""<head\b[^>]*>""", RegexOption.IGNORE_CASE)
+
     private class Kf8(val pdb: Pdb, val base: Int, val h: Header, val outer: Header = h) {
         private lateinit var parts: List<Part>
         private lateinit var frags: List<IndexEntry>
@@ -411,8 +419,14 @@ internal object MobiBook {
 
             val book = BookPackager(outer.title.ifEmpty { h.title }, outer.exthText(524).firstOrNull() ?: h.exthText(524).firstOrNull() ?: "en")
             outer.fill(book)
+            // A joint file may have the records in the header of either half.
+            if (book.direction == null && h !== outer) BookPackager("").also(h::fill).direction?.let { book.direction = it }
+            fun record(type: Int) = (h.exthText(type) + outer.exthText(type)).firstOrNull()?.lowercase()
+            book.fixedLayout = record(122) == "true"
+            val size = if (book.fixedLayout) record(307)?.let(RESOLUTION::matchEntire)?.groupValues else null
             for (p in parts) {
-                val markup = decode(resolve(p.text, inMarkup = true))
+                var markup = decode(resolve(p.text, inMarkup = true))
+                if (size != null) markup = sized(markup, size[1], size[2])
                 val xml = markup.trimStart('﻿', ' ', '\n', '\r', '\t').startsWith("<?xml")
                 book.chapter(BookPackager.Chapter(p.file, markup, if (xml) "application/xhtml+xml" else "text/html"))
             }
@@ -434,6 +448,13 @@ internal object MobiBook {
         }
 
         private fun decode(latin: String): String = h.decode(unlatin1(latin))
+
+        /** The page [markup] with a viewport of [width] by [height] pixels, the size its book was made for, when it has none (#1205). */
+        private fun sized(markup: String, width: String, height: String): String {
+            if (VIEWPORT.containsMatchIn(markup)) return markup
+            val head = HEAD_OPEN.find(markup) ?: return markup
+            return markup.replaceRange(head.range.last + 1, head.range.last + 1, """<meta name="viewport" content="width=$width, height=$height"/>""")
+        }
 
         /** Each skeleton with its fragments inserted, in the order the fragment index lists them. */
         private fun assemble(flow0: String, skels: List<IndexEntry>): List<Part> {

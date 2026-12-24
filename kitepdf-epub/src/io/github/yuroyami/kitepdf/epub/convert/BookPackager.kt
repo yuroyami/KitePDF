@@ -19,6 +19,11 @@ internal class BookPackager(private val title: String, private val language: Str
 
     var authors: List<String> = emptyList()
     var description: String? = null
+    /** Whether each chapter is one page of a fixed size (#1205). */
+    var fixedLayout: Boolean = false
+
+    /** The `page-progression-direction` of the book, `rtl` or `ltr`, or null when it says nothing. */
+    var direction: String? = null
     var coverImage: String? = null
     private val chapters = ArrayList<Chapter>()
     private val resources = ArrayList<Triple<String, ByteArray, String>>()
@@ -43,11 +48,13 @@ internal class BookPackager(private val title: String, private val language: Str
         val spine = chapters.indices.joinToString("") { """<itemref idref="c$it"/>""" }
         val creators = authors.joinToString("") { "<dc:creator>${text(it)}</dc:creator>" }
         val desc = description?.let { "<dc:description>${text(it)}</dc:description>" } ?: ""
+        val layout = if (fixedLayout) """<meta property="rendition:layout">pre-paginated</meta>""" else ""
+        val progression = direction?.let { """ page-progression-direction="$it"""" } ?: ""
         val opf = """<?xml version="1.0" encoding="UTF-8"?>""" +
             """<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id">""" +
             """<metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="id">urn:kitepdf:converted</dc:identifier>""" +
-            """<dc:title>${text(title)}</dc:title><dc:language>${text(language)}</dc:language>$creators$desc</metadata>""" +
-            """<manifest>$manifest</manifest><spine>$spine</spine></package>"""
+            """<dc:title>${text(title)}</dc:title><dc:language>${text(language)}</dc:language>$creators$desc$layout</metadata>""" +
+            """<manifest>$manifest</manifest><spine$progression>$spine</spine></package>"""
         fun list(entries: List<NavEntry>): String = if (entries.isEmpty()) "" else
             "<ol>" + entries.joinToString("") { """<li><a href="${attr(it.href)}">${text(it.label)}</a>${list(it.children)}</li>""" } + "</ol>"
         val navDoc = """<?xml version="1.0" encoding="UTF-8"?><html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops">""" +
