@@ -926,20 +926,6 @@ public class EpubScriptSession(
             commit()
         }
 
-        /** Whether [el] is a property [name] of the document, when [ofDocument], or else of the window (#1263). */
-        private fun namesOn(el: KiteXmlNode.Element, name: String, ofDocument: Boolean): Boolean {
-            val attrs = el.attrs
-            if (attrs["id"] != name && attrs["name"] != name) return false
-            val html = dom.nameOf(el).takeIf { it.namespace == ScriptDom.XHTML_NS }?.localName
-            val byId = dom.attr(el, "id") == name
-            val byName = dom.attr(el, "name") == name
-            return if (ofDocument) {
-                (byName && html in DOCUMENT_NAMED) || (byId && (html == "object" || html == "img" && !dom.attr(el, "name").isNullOrEmpty()))
-            } else {
-                byId || byName && (html == "iframe" || html in WINDOW_NAMED)
-            }
-        }
-
         /** The HTML `img` elements with a `src` at and under [node], in tree order. */
         private fun imagesIn(node: KiteXmlNode): List<KiteXmlNode.Element> =
             elementsAt(node) { isHtml(it, "img") && dom.attr(it, "src") != null }
@@ -1029,12 +1015,15 @@ public class EpubScriptSession(
             def("elements") { args -> element(args, 0)?.children?.filterIsInstance<KiteXmlNode.Element>()?.map(dom::idOf).orEmpty() }
             def("position") { args -> node(args, 0)?.let { a -> node(args, 1)?.let { b -> dom.position(a, b) } } }
             def("equal") { args -> node(args, 0)?.let { a -> node(args, 1)?.let { b -> dom.equal(a, b) } } }
-            def("newNames") { dom.takeNewNames() }
+            def("newNames") { dom.takeWindowNames() }
+            def("newDocumentNames") { dom.takeDocumentNames() }
             // The elements that a property of the document, or else of the window, names (HTML, 3.1.7 and 7.2.2.3; #1263).
             def("named") { args ->
                 val name = string(args, 0)
                 val ofDocument = args.getOrNull(1) == true
-                elementsAt(dom.root) { el -> namesOn(el, name, ofDocument) }.map(dom::idOf)
+                elementsAt(dom.root) { el ->
+                    (el.attrs["id"] == name || el.attrs["name"] == name) && name in if (ofDocument) dom.documentNamesOf(el) else dom.windowNamesOf(el)
+                }.map(dom::idOf)
             }
             def("content") { args -> element(args, 0)?.let(dom::contentOf)?.let(dom::idOf) }
             // One child or one sibling, so a step through a long list does not take the list across (#1253).
@@ -1586,10 +1575,6 @@ public class EpubScriptSession(
     }
 
     public companion object {
-        /** The elements whose `name` is a property of the document, and of the window (HTML, 3.1.7 and 7.2.2.3; #1263). */
-        private val DOCUMENT_NAMED = setOf("embed", "form", "iframe", "img", "object")
-        private val WINDOW_NAMED = setOf("embed", "form", "img", "object")
-
         /** The HTML elements whose content comes from outside, which have a size also when they are inline (#1249). */
         private val REPLACED = setOf("audio", "canvas", "embed", "iframe", "img", "input", "object", "video")
 

@@ -98,7 +98,8 @@ var JSONStringify = JSON.stringify, JSONParse = JSON.parse, DateNow = Date.now, 
 var SymbolHasInstance = Symbol.hasInstance, SymbolIsConcatSpreadable = Symbol.isConcatSpreadable,
   BigIntCtor = typeof BigInt === 'function' ? BigInt : null;
 var ErrorCaptureStackTrace = typeof Error.captureStackTrace === 'function' ? Error.captureStackTrace : null;
-var SymbolIterator = Symbol.iterator, SymbolToStringTag = typeof Symbol.toStringTag === 'symbol' ? Symbol.toStringTag : null;
+var SymbolIterator = Symbol.iterator, SymbolToStringTag = typeof Symbol.toStringTag === 'symbol' ? Symbol.toStringTag : null,
+  SymbolUnscopables = typeof Symbol.unscopables === 'symbol' ? Symbol.unscopables : null;
 /* What structured cloning reads of a value and makes of it (#534). */
 var ObjectCtor = Object, ArrayIsArray = Array.isArray, ObjectToString = uncurry(Object.prototype.toString),
   BooleanValueOf = uncurry(Boolean.prototype.valueOf), NumberValueOf = uncurry(Number.prototype.valueOf),
@@ -1044,7 +1045,7 @@ function plainAttrNames(id) {
 function attributeChanged(el, name, set) {
   // Setting or removing the nonce attribute sets the element's nonce (HTML, 2.6.3), and setting
   // async ends the forced async of a script element a script made (HTML, 4.12.1).
-  if (set && (name === 'id' || name === 'name')) noteName(K.attr(el.__id, name));
+  if (set && (name === 'id' || name === 'name')) noteNames();
   if (name === 'nonce') WeakMapSet(nonces, el, set ? K.attr(el.__id, 'nonce') : '');
   if (name === 'async' && set) WeakMapSet(forceAsync, el, false);
   // Setting the src of a script element that waited without one prepares it (#935).
@@ -2623,6 +2624,7 @@ var api = {
   structuredClone: structuredClone
 };
 (function (names) { for (var i = 0; i < names.length; i++) global[names[i]] = api[names[i]]; })(ObjectKeys(api));
+if (SymbolUnscopables) ObjectDefineProperty(document, SymbolUnscopables, { __proto__: null, value: documentUnscopables, configurable: true });
 noteNames();
 /* The interface objects, and the constructors such as Image, are properties of the global that a
    for-in does not see, as Web IDL, 3.7, defines them. */

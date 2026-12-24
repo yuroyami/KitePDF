@@ -46,14 +46,35 @@ internal class ScriptDom(
     /** Elements made by a script and not yet in the tree, and every fragment, by number. */
     private val fragments = HashSet<KiteXmlNode.Element>()
 
-    /** The ids and names that markup gave since the script side last took them, which may name globals (#1263). */
-    private val newNames = LinkedHashSet<String>()
+    /** The names that elements had so far as properties of the window, at most [MAX_NAMES], and of the document, and those of them that the script side has not taken (#1263). */
+    private val windowNames = HashSet<String>()
+    private val documentNames = HashSet<String>()
+    private val newWindowNames = ArrayList<String>()
+    private val newDocumentNames = ArrayList<String>()
 
-    fun takeNewNames(): List<String> = newNames.toList().also { newNames.clear() }
+    fun takeWindowNames(): List<String> = newWindowNames.toList().also { newWindowNames.clear() }
+    fun takeDocumentNames(): List<String> = newDocumentNames.toList().also { newDocumentNames.clear() }
 
     private fun noteNames(el: KiteXmlNode.Element) {
-        el.attrs["id"]?.let(newNames::add)
-        el.attrs["name"]?.let(newNames::add)
+        if (el.attrs["id"] == null && el.attrs["name"] == null) return
+        for (name in windowNamesOf(el)) if (windowNames.size < MAX_NAMES && windowNames.add(name)) newWindowNames.add(name)
+        for (name in documentNamesOf(el)) if (documentNames.size < MAX_NAMES && documentNames.add(name)) newDocumentNames.add(name)
+    }
+
+    /** The names of [el] as a property of the document: its `name` as one of [DOCUMENT_NAMED], and the `id` of an `object` or of an `img` with a name (HTML, 3.1.7). */
+    fun documentNamesOf(el: KiteXmlNode.Element): List<String> {
+        val html = nameOf(el).takeIf { it.namespace == XHTML_NS }?.localName
+        if (html !in DOCUMENT_NAMED) return emptyList()
+        val name = attr(el, "name")?.ifEmpty { null }
+        val id = attr(el, "id")?.ifEmpty { null }?.takeIf { html == "object" || html == "img" && name != null }
+        return listOfNotNull(name, id)
+    }
+
+    /** The names of [el] as a property of the window: its `id`, and its `name` as one of [WINDOW_NAMED] or a frame (HTML, 7.2.2.3). */
+    fun windowNamesOf(el: KiteXmlNode.Element): List<String> {
+        val html = nameOf(el).takeIf { it.namespace == XHTML_NS }?.localName
+        val name = attr(el, "name")?.takeIf { it.isNotEmpty() && (html == "iframe" || html in WINDOW_NAMED) }
+        return listOfNotNull(name, attr(el, "id")?.ifEmpty { null })
     }
 
     /** The fragment that holds what is in each `template` element, which has no children (HTML, 4.12.3; #1275), and the template of each. */
@@ -454,6 +475,7 @@ internal class ScriptDom(
     private fun setAttributes(el: KiteXmlNode.Element, list: List<Attribute>) {
         attributeLists[el] = list
         el.attrs = layoutAttributes(list, el.attrs)
+        noteNames(el)
         changed()
     }
 
@@ -1759,6 +1781,13 @@ internal class ScriptDom(
     }
 
     companion object {
+        /** The elements whose `name` is a property of the document, and of the window (HTML, 3.1.7 and 7.2.2.3; #1263). */
+        private val DOCUMENT_NAMED = setOf("embed", "form", "iframe", "img", "object")
+        private val WINDOW_NAMED = setOf("embed", "form", "img", "object")
+
+        /** The most names that get a property, about 30 MB of the memory of a chapter's engine: past them a script finds an element by getElementById. */
+        private const val MAX_NAMES = 100_000
+
         // The bits of compareDocumentPosition (DOM Standard, 4.4).
         private const val DISCONNECTED = 1
         const val PRECEDING = 2
