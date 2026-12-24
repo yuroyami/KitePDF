@@ -172,7 +172,9 @@ public class KiteDisplayList private constructor(
         /** [KiteCanvas.drawImage], and the result of a [KiteCanvas.rasterStep]. */
         @KiteRawApi
         public class Image internal constructor(
-            public val image: KiteImageData, public val ctm: KiteMatrix, public val alpha: Double, public val blendMode: KiteBlendMode, internal val cut: KiteRectangle?,
+            public val image: KiteImageData, public val ctm: KiteMatrix, public val alpha: Double, public val blendMode: KiteBlendMode,
+            /** True for the result of a [KiteCanvas.rasterStep], whose pixels the list made, and false for an image of the document. */
+            public val isPainted: Boolean, internal val cut: KiteRectangle?,
         ) : Item() {
             override val box: KiteRectangle? get() = reach.cutTo(cut)
             override val reach: KiteRectangle? by lazy(LazyThreadSafetyMode.NONE) { boxOf(UNIT, ctm) }
@@ -423,7 +425,7 @@ public class KiteDisplayList private constructor(
                 Item.Stroke(item.path, item.ctm, item.color, item.lineWidth, item.alpha * alpha, mode, item.dashArray, item.dashPhase, item.lineCap, item.lineJoin, item.miterLimit, item.cut)
             }
             is Item.Shade -> if (item.blends) null else Item.Shade(item.shading, item.ctm, item.clipPath, item.alpha * alpha, mode, item.cut)
-            is Item.Image -> if (item.blends) null else Item.Image(item.image, item.ctm, item.alpha * alpha, mode, item.cut)
+            is Item.Image -> if (item.blends) null else Item.Image(item.image, item.ctm, item.alpha * alpha, mode, item.isPainted, item.cut)
             // Glyphs of a run can lie on each other, and a canvas that draws them one by one shows it.
             is Item.Glyphs, is Item.Masked -> null
             is Item.Clip -> item.content.singleOrNull()?.let { joined(group, it) }?.let { Item.Clip(item.path, item.ctm, item.evenOdd, item.rectangle).apply { content += it } }
@@ -493,7 +495,7 @@ public class KiteDisplayList private constructor(
 
     override fun drawImage(image: KiteImageData, ctm: KiteMatrix, alpha: Double, blendMode: KiteBlendMode) {
         forward?.let { return it.canvas.drawImage(image, it.over.concat(ctm), alpha, blendMode) }
-        if (ctm.spans()) add(Item.Image(image, ctm, alpha, blendMode, cut))
+        if (ctm.spans()) add(Item.Image(image, ctm, alpha, blendMode, isPainted = false, cut))
     }
 
     override fun beginTransparencyGroup(bbox: KiteRectangle, ctm: KiteMatrix, isolated: Boolean, knockout: Boolean, alpha: Double, blendMode: KiteBlendMode) {
@@ -581,7 +583,7 @@ public class KiteDisplayList private constructor(
                 }
 
                 override fun draw(raster: KiteRaster, alpha: Double, blendMode: KiteBlendMode) {
-                    add(Item.Image(raster.toImageData(), grid.imageMatrix(x, y, raster.width, raster.height), alpha, blendMode, cut))
+                    add(Item.Image(raster.toImageData(), grid.imageMatrix(x, y, raster.width, raster.height), alpha, blendMode, isPainted = true, cut))
                 }
             })
         }

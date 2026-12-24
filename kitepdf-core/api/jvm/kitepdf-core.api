@@ -2089,6 +2089,7 @@ public final class io/github/yuroyami/kitepdf/core/render/KiteDisplayList$Item$I
 	public fun getBox ()Lio/github/yuroyami/kitepdf/core/KiteRectangle;
 	public final fun getCtm ()Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;
 	public final fun getImage ()Lio/github/yuroyami/kitepdf/core/render/KiteImageData;
+	public final fun isPainted ()Z
 }
 
 public final class io/github/yuroyami/kitepdf/core/render/KiteDisplayList$Item$Masked : io/github/yuroyami/kitepdf/core/render/KiteDisplayList$Item$Container {
@@ -2307,6 +2308,29 @@ public final class io/github/yuroyami/kitepdf/core/render/KiteImageSampling {
 	public final fun rasterWidth (I)I
 	public final fun shrunkHeight (I)I
 	public final fun shrunkWidth (I)I
+}
+
+public final class io/github/yuroyami/kitepdf/core/render/KiteImageSource {
+	public final fun getBitsPerComponent ()I
+	public final fun getComponentCount ()I
+	public final fun getFile ()Lio/github/yuroyami/kitepdf/core/render/KiteImageSource$Encoded;
+	public final fun getHeight ()I
+	public final fun getWidth ()I
+	public final fun readSamples ()[B
+}
+
+public final class io/github/yuroyami/kitepdf/core/render/KiteImageSource$Encoded {
+	public final fun getBytes ()[B
+	public final fun getColorTransform ()Ljava/lang/Integer;
+	public final fun getComponentCount ()I
+	public final fun getProfile ()[B
+	public final fun isJpeg2000 ()Z
+}
+
+public final class io/github/yuroyami/kitepdf/core/render/KiteImageSourceKt {
+	public static final fun getContentIdentity (Lio/github/yuroyami/kitepdf/core/render/KiteImageData;)Lio/github/yuroyami/kitepdf/core/render/KiteImageIdentity;
+	public static final fun getProfileBytes (Lio/github/yuroyami/kitepdf/core/render/KiteColorSpace$IccBased;)[B
+	public static final fun toImageSource (Lio/github/yuroyami/kitepdf/core/render/KiteImageData;)Lio/github/yuroyami/kitepdf/core/render/KiteImageSource;
 }
 
 public final class io/github/yuroyami/kitepdf/core/render/KiteMaskTransfer {
@@ -2674,6 +2698,7 @@ public final class io/github/yuroyami/kitepdf/core/render/PaddedGradient$Radial 
 }
 
 public final class io/github/yuroyami/kitepdf/core/render/PaddedGradientKt {
+	public static final fun fewestStops (Lio/github/yuroyami/kitepdf/core/render/KiteShading;)Lio/github/yuroyami/kitepdf/core/render/GradientStops;
 	public static final fun toPaddedGradient (Lio/github/yuroyami/kitepdf/core/render/KiteShading;Lio/github/yuroyami/kitepdf/core/KiteRectangle;)Lio/github/yuroyami/kitepdf/core/render/PaddedGradient;
 }
 

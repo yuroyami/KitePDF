@@ -28,6 +28,9 @@ internal class KiteImageSamples private constructor(
     /** For a JPEG 2000 image: true to decode its components as stored, four CMYK samples a pixel (#808). */
     private val stored: Boolean = false,
 ) {
+    /** What a PDF says of a four-component JPEG without an Adobe marker (ISO 32000-1, Table 13), or null. */
+    val colorTransform: Int? get() = ink?.colorTransform
+
     /** The bytes this holds: the encoded image. */
     val encodedSize: Int get() = bytes.size
 

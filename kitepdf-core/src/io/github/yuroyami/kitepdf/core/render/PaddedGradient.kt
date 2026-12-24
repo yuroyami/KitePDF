@@ -124,6 +124,13 @@ private fun KitePath.Builder.circle(cx: Double, cy: Double, r: Double) {
     close()
 }
 
+/**
+ * The colours of an axial or a radial shading by offset from 0 to 1 along its domain, as few as keep
+ * every colour between them within half a level of 255. Null for the other shadings.
+ */
+@KiteRawApi
+public fun KiteShading.fewestStops(): GradientStops? = fewestStops(this, 0.0, reversed = false)
+
 /** The colours of [shading] at offsets from [first] to 1, without the ones that a line between their neighbours gives. */
 private fun fewestStops(shading: KiteShading, first: Double, reversed: Boolean): GradientStops? {
     val all = shading.sampleStops(SAMPLES)?.colors ?: return null
