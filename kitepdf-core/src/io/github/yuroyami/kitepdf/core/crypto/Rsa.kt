@@ -95,6 +95,9 @@ public enum class Hash(public val oid: String, public val digest: (ByteArray) ->
     /** 64 bytes. */
     SHA512("2.16.840.1.101.3.4.2.3", Sha512::hash);
 
+    /** How many bytes the hash has. */
+    internal val size: Int by lazy { digest(ByteArray(0)).size }
+
     @KiteRawApi
     public companion object {
         /** The hash that [oid] names, or null for one that KitePDF does not have. */

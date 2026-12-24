@@ -2595,15 +2595,6 @@ final object io.github.yuroyami.kitepdf.crypto/Rc4 { // io.github.yuroyami.kitep
     final fun process(kotlin/ByteArray, kotlin/ByteArray): kotlin/ByteArray // io.github.yuroyami.kitepdf.crypto/Rc4.process|process(kotlin.ByteArray;kotlin.ByteArray){}[0]
 }
 
-final object io.github.yuroyami.kitepdf.crypto/Sha256 { // io.github.yuroyami.kitepdf.crypto/Sha256|null[0]
-    final fun hash(kotlin/ByteArray): kotlin/ByteArray // io.github.yuroyami.kitepdf.crypto/Sha256.hash|hash(kotlin.ByteArray){}[0]
-}
-
-final object io.github.yuroyami.kitepdf.crypto/Sha512 { // io.github.yuroyami.kitepdf.crypto/Sha512|null[0]
-    final fun hash(kotlin/ByteArray): kotlin/ByteArray // io.github.yuroyami.kitepdf.crypto/Sha512.hash|hash(kotlin.ByteArray){}[0]
-    final fun hash384(kotlin/ByteArray): kotlin/ByteArray // io.github.yuroyami.kitepdf.crypto/Sha512.hash384|hash384(kotlin.ByteArray){}[0]
-}
-
 final object io.github.yuroyami.kitepdf.text/TextExtractor { // io.github.yuroyami.kitepdf.text/TextExtractor|null[0]
     final fun extract(io.github.yuroyami.kitepdf/PdfPage): kotlin/String // io.github.yuroyami.kitepdf.text/TextExtractor.extract|extract(io.github.yuroyami.kitepdf.PdfPage){}[0]
     final fun extract(kotlin.collections/List<io.github.yuroyami.kitepdf.content/Operation>): kotlin/String // io.github.yuroyami.kitepdf.text/TextExtractor.extract|extract(kotlin.collections.List<io.github.yuroyami.kitepdf.content.Operation>){}[0]

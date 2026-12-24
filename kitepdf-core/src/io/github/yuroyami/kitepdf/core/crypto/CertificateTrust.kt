@@ -1,6 +1,9 @@
 package io.github.yuroyami.kitepdf.core.crypto
 
+import io.github.yuroyami.kitepdf.core.CivilTime
+import io.github.yuroyami.kitepdf.core.KiteCertificate
 import io.github.yuroyami.kitepdf.core.KiteRawApi
+import io.github.yuroyami.kitepdf.core.KiteRevocation
 
 /**
  * The certificate chain of a signer and whether to trust it (RFC 5280, 6.1): one set of rules for
@@ -134,9 +137,52 @@ public class CertificateTrust(trustAnchors: List<ByteArray>, revocationData: Lis
             ?: RevocationResult.UNKNOWN
     }
 
+    /**
+     * The chain of [signer] through [pool] and [anchors], and whether to trust it. [holds] says that the
+     * signature is valid: an invalid one claims nothing, so nobody trusts it. [time] is the signing
+     * time in seconds since 1970 in UTC, or null when the signature states none.
+     */
+    public fun judge(signer: X509, pool: List<X509>, holds: Boolean, time: Long?): SignerTrust {
+        val chain = chainOf(signer, pool + anchors)
+        val anchorAt = anchorIn(chain)
+        val pathProblem = if (holds && anchorAt >= 0) pathProblem(chain, anchorAt) ?: purposeProblem(signer) else null
+        val expired = time?.let { expiredIn(chain, anchorAt, it) }
+        val certificates = revocationsOf(chain, anchorAt, pathHolds = pathProblem == null, time).mapIndexed { i, revocation ->
+            val cert = chain[i]
+            KiteCertificate(
+                cert.subject, cert.issuer, cert.commonName, cert.serialHex, asn1Seconds(cert.notBefore), asn1Seconds(cert.notAfter),
+                when (revocation.state) {
+                    RevocationState.GOOD -> KiteRevocation.Good
+                    RevocationState.REVOKED -> KiteRevocation.Revoked
+                    RevocationState.UNKNOWN -> KiteRevocation.Unknown
+                },
+                asn1Seconds(revocation.revokedAt), cert.der,
+            )
+        }
+        return SignerTrust(
+            certificates,
+            isTrusted = holds && anchorAt >= 0 && pathProblem == null && expired == null,
+            certificatesValidAtSigning = if (time == null) null else expired == null,
+            problem = pathProblem ?: expired?.let { "the chain is not trusted: ${it.commonName} was not valid at the signing time ${CivilTime.of(time)}" },
+        )
+    }
+
     private companion object {
         const val TIME_STAMPING = "1.3.6.1.5.5.7.3.8"
 
         const val MAX_CHAIN = 10
     }
 }
+
+/** What [CertificateTrust.judge] says about a signer. */
+@KiteRawApi
+public class SignerTrust internal constructor(
+    /** The signer's certificate and those above it, as far as they are at hand. */
+    public val chain: List<KiteCertificate>,
+    /** Whether the chain reaches a trust anchor by the rules of RFC 5280, 6.1. */
+    public val isTrusted: Boolean,
+    /** Whether every certificate below the anchor was valid at the signing time, or null without one. */
+    public val certificatesValidAtSigning: Boolean?,
+    /** Why the chain is not trusted although it reaches an anchor or states a time, or null. */
+    public val problem: String?,
+)
