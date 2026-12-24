@@ -412,7 +412,7 @@ public class PageRenderer(
         pageDeviceBounds = deviceBounds(page.cropBox, deviceCtm)
         formDepth = 0
         dispatchedOps = 0L
-        cancelled = false
+        cancelled = cancellation?.isCancelled() == true
         optionalContent = if (forPrint) page.internalDocument.printLayers else page.internalDocument.layers
         markedContentStack.clear()
         ocHiddenDepth = 0

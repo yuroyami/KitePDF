@@ -530,6 +530,26 @@ public class PdfPage internal constructor(
     }
 
     /**
+     * [renderForPrint] that stops between operators once [cancellation] reads true, as [renderTo]
+     * does, and draws only the annotations [annotations] accepts out of those that print (#1082).
+     * These are the choices of a print dialog:
+     *
+     * ```kotlin
+     * page.renderForPrint(canvas, ctm, state, job) { it.subtype == PdfAnnotation.Subtype.Widget }  // the document and its form
+     * page.renderForPrint(canvas, ctm, state, job)                                                  // with the markup too
+     * ```
+     */
+    public fun renderForPrint(
+        canvas: KiteCanvas,
+        deviceCtm: KiteMatrix,
+        formState: PdfFormState?,
+        cancellation: KiteCancellation,
+        annotations: (PdfAnnotation) -> Boolean = { true },
+    ) {
+        PageRenderer(canvas, document, formState, cancellation).also { it.forPrint = true }.render(this, deviceCtm, annotations)
+    }
+
+    /**
      * [renderTo] with the form being filled: a widget whose field has a value in [formState] is
      * drawn from that value, and a field the state hides is not drawn. Pass null to render the
      * file as it arrived.
@@ -567,6 +587,19 @@ public class PdfPage internal constructor(
         annotations: (PdfAnnotation) -> Boolean = { true },
     ) {
         PageRenderer(canvas, document, formState).renderAnnotations(this, deviceCtm, annotations)
+    }
+
+    /**
+     * [renderAnnotationsTo] as [renderForPrint] draws them: the annotations that print, in the print
+     * state of their layers, for an app that prints the page and its annotations on separate layers (#1082).
+     */
+    public fun renderAnnotationsForPrint(
+        canvas: KiteCanvas,
+        deviceCtm: KiteMatrix,
+        formState: PdfFormState? = null,
+        annotations: (PdfAnnotation) -> Boolean = { true },
+    ) {
+        PageRenderer(canvas, document, formState).also { it.forPrint = true }.renderAnnotations(this, deviceCtm, annotations)
     }
 }
 

@@ -276,6 +276,14 @@ A page prints differently from how it shows. `PdfPage.renderForPrint` draws an a
 page.renderForPrint(canvas, deviceCtm, formState)
 ```
 
+An overload takes a cancellation and an annotation filter, so a print dialog can offer to leave out the comments:
+
+```kotlin
+page.renderForPrint(canvas, deviceCtm, formState, { job.isCancelled }) { it.subtype == PdfAnnotation.Subtype.Widget }
+```
+
+`renderAnnotationsForPrint` draws the annotations alone, as they print.
+
 On the JVM, `KitePrintable` of `kitepdf-native-renderer` prints any document with `java.awt.print`. It draws each page onto the printer's own `Graphics2D`, so text and paths stay vector. Each page is centred in the paper's printable area, turned to landscape when it is wider than tall, and scaled to fit, unless the PDF asks for `/PrintScaling /None`. The print dialog starts from the file's `/NumCopies`, `/Duplex` and `/PrintPageRange`:
 
 ```kotlin
