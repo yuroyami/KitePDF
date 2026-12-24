@@ -291,8 +291,8 @@ internal class BoxBuilder(
                 when {
                     // The layout sets formulas horizontally only, so vertical text keeps the linear text.
                     style.writingMode != WritingMode.HORIZONTAL -> inl.appendText(math.readingText, cs)
-                    math.display || cs.display == Display.BLOCK -> landKeepingIds(cs, mathBlock(math, cs))
-                    else -> inl.addMath(math, cs)
+                    math.display || cs.display == Display.BLOCK -> landKeepingIds(cs, mathBlock(math, cs, inl, child.attrs["id"]))
+                    else -> inl.addMath(math, cs, child.attrs["id"])
                 }
                 return true
             }
@@ -1012,8 +1012,8 @@ internal class BoxBuilder(
             when {
                 style.writingMode != WritingMode.HORIZONTAL -> inl.appendText(math.readingText, cs)
                 // A display formula inside a paragraph takes a block of its own, centred.
-                math.display || cs.display == Display.BLOCK -> land(cs, listOf(mathBlock(math, cs)), inl, hoist)
-                else -> inl.addMath(math, cs)
+                math.display || cs.display == Display.BLOCK -> land(cs, listOf(mathBlock(math, cs, inl, child.attrs["id"])), inl, hoist)
+                else -> inl.addMath(math, cs, child.attrs["id"])
             }
             return true
         }
@@ -1265,6 +1265,12 @@ internal class BoxBuilder(
         /** The `<a href>` target in force, which a block lifted out of the link inherits. */
         val activeLink: String? get() = linkHref
 
+        /** Takes the ids and the pronunciation that the text at the end of [other] has, for a block that is lifted out of it (#1195). */
+        fun follow(other: Inline) {
+            ids = other.ids
+            speech = other.speech
+        }
+
         fun hasContent() = runs.any { it.text.isNotEmpty() || it.hardBreak }
 
         /** An id in the text, with how many runs came before it and whether a space waits between them. */
@@ -1319,12 +1325,12 @@ internal class BoxBuilder(
         }
 
         /** A `<math>` element: one U+FFFC run carrying the formula (#32). */
-        fun addMath(math: MathRoot, style: ComputedStyle) {
+        fun addMath(math: MathRoot, style: ComputedStyle, id: String? = null) {
             if (pendingSpace && blockHasContent && !lastWasBreak) {
                 runs.add(pendingSpaceRun ?: makeRun(" ", style))
             }
             pendingSpace = false; lastWasBreak = false; blockHasContent = true; lastCp = 0
-            runs.add(makeRun("\uFFFC", style).copy(math = math))
+            runs.add(makeRun("\uFFFC", style).let { it.copy(math = math, ids = if (id.isNullOrBlank()) it.ids else it.ids + id) })
         }
 
         /** An inline-block that holds blocks: one U+FFFC run carrying its block formatting context, which the layout places as one cell (#840). */
@@ -1541,9 +1547,9 @@ internal class BoxBuilder(
     }
 
     /** A display formula: a block of its own, the formula centred on its line (#32). */
-    private fun mathBlock(math: MathRoot, cs: ComputedStyle): BlockBox {
-        val inl = Inline()
-        inl.addMath(MathRoot(math.body, display = true, alt = math.alt), cs)
+    private fun mathBlock(math: MathRoot, cs: ComputedStyle, around: Inline, id: String?): BlockBox {
+        val inl = Inline().also { it.follow(around) }
+        inl.addMath(MathRoot(math.body, display = true, alt = math.alt), cs, id)
         // Half an em above and below, as a reading system sets display math apart, unless the book
         // sets more. A text block has no margins of its own, so a block around it holds them.
         val room = cs.fontSizePt * 0.5

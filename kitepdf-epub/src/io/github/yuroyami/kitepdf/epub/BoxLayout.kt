@@ -4247,7 +4247,7 @@ internal class BoxLayout(
             // A formula cell: emit a PlacedMath and advance the pen (#32).
             if (c.math != null) {
                 closeGroup(x)
-                mathSink?.add(PlacedMath(x + c.padBefore, c.math, c.color.color, c.mathText, alpha = c.color.alpha, visible = c.visible))
+                mathSink?.add(PlacedMath(x + c.padBefore, c.math, c.color.color, c.mathText, alpha = c.color.alpha, visible = c.visible, speech = c.speech, ids = c.ids))
                 x += c.padBefore + c.width + c.padAfter
                 spaces = 0; spacesWidth = 0.0
                 i++

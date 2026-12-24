@@ -258,6 +258,29 @@ class MathTest {
         for ((scripts, text) in rows) {
             val page = open("<p><math $ns><mmultiscripts>$scripts</mmultiscripts></math></p>").page(KiteLocation(0, 0))
             assertEquals(text, page.textContent().plainText.trim(), scripts)
+            assertEquals(listOf(text), page.readingOrder().map { it.text }, scripts)
         }
+    }
+
+    @Test
+    fun theReadingOrderHasTheFormulas() {
+        // #1195.
+        val formula = "<msup><mi>x</mi><mn>14</mn></msup>"
+        fun items(body: String) = open(body).page(KiteLocation(0, 0)).readingOrder()
+        assertEquals(listOf("mass x^(14) here"), items("<p>mass <math $ns>$formula</math> here</p>").map { it.text })
+        assertEquals(listOf("before", "x^(14)", "after"), items("<p>before</p><p><math $ns>$formula</math></p><p>after</p>").map { it.text })
+        assertEquals(listOf("Before", "x^(14)", "after."), items("<p>Before <math $ns display=\"block\">$formula</math> after.</p>").map { it.text })
+        assertEquals(listOf("mass x to the 14 here"), items("<p>mass <math $ns alttext=\"x to the 14\">$formula</math> here</p>").map { it.text })
+        val alone = items("<p><math $ns>$formula</math></p>").single().bounds!!
+        assertTrue(alone.right > alone.left && alone.top > alone.bottom)
+    }
+
+    @Test
+    fun theReadingOrderOfAnElementHasItsFormulas() {
+        val doc = open("<p>one <span id=\"s\">mass <math $ns id=\"m\"><mi>x</mi></math> here</span> two</p><div id=\"d\"><math $ns display=\"block\"><mi>y</mi></math></div>")
+        val path = doc.chapterPath(0)
+        assertEquals(listOf("mass x here"), doc.readingOrderOf("$path#s").map { it.text })
+        assertEquals(listOf("x"), doc.readingOrderOf("$path#m").map { it.text })
+        assertEquals(listOf("y"), doc.readingOrderOf("$path#d").map { it.text })
     }
 }

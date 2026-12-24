@@ -3921,17 +3921,18 @@ public class EpubPage internal constructor(
         for (part in textParts(page)) {
             val line = part.line
             val lineRuns = line.runs.filter { part.holds(it.x) && (id == null || id in it.ids) }
-            if (id != null && lineRuns.isEmpty()) continue
+            val lineMaths = line.maths.filter { part.holds(it.x) && (id == null || id in it.ids) }
+            if (id != null && lineRuns.isEmpty() && lineMaths.isEmpty()) continue
             // A float that its author names or hides is read, or not, on its own.
             val own = line.owner
             val of = if (own !== part.owner && own?.semantics?.let { it.hidden || it.label != null } == true) own else part.owner
             if (of !== owner) { flushText(); owner = of; speech = null; top = part.top; order = line.readOrder }
             // A pronunciation splits the text, so its phoneme covers exactly its own span. A block
             // that a label replaces is one item, whatever its runs say (#39).
-            val spans = if (owner?.semantics?.label != null) listOf(null to lineRuns) else speechParts(lineRuns)
-            for ((hint, runs) in spans) {
+            val spans = if (owner?.semantics?.label != null) listOf(LinePart(null, lineRuns, lineMaths)) else speechParts(lineRuns, lineMaths)
+            for ((hint, runs, maths) in spans) {
                 if (hint !== speech) { flushText(); speech = hint; top = part.top; order = line.readOrder }
-                extractLine(page, line, runs)?.let { text ->
+                extractLine(page, line, runs, maths = maths)?.let { text ->
                     if (words.isNotEmpty() && lastEnd != KiteLineEnd.NONE) words.append(' ')
                     words.append(text.text)
                     lastEnd = part.end
@@ -3986,20 +3987,35 @@ public class EpubPage internal constructor(
         )
     }
 
-    /** The [runs] of a line in reading order, cut where the pronunciation they belong to changes. */
-    private fun speechParts(runs: List<PlacedRun>): List<Pair<SpeechHint?, List<PlacedRun>>> {
-        val parts = ArrayList<Pair<SpeechHint?, List<PlacedRun>>>()
-        var current = ArrayList<PlacedRun>()
+    /** The runs and the formulas of a line that one pronunciation covers, or that have none. */
+    private data class LinePart(val hint: SpeechHint?, val runs: List<PlacedRun>, val maths: List<PlacedMath>)
+
+    /** The [runs] and [maths] of a line in reading order, cut where the pronunciation they belong to changes. */
+    private fun speechParts(runs: List<PlacedRun>, maths: List<PlacedMath>): List<LinePart> {
+        val parts = ArrayList<LinePart>()
+        var partRuns = ArrayList<PlacedRun>()
+        var partMaths = ArrayList<PlacedMath>()
         var hint: SpeechHint? = null
-        for (run in runs.filter { !it.isAnnotation && it.glyphs.isNotEmpty() }.sortedBy { it.x }) {
-            if (current.isNotEmpty() && run.speech !== hint) {
-                parts += hint to current
-                current = ArrayList()
+        fun cut(next: SpeechHint?) {
+            if ((partRuns.isNotEmpty() || partMaths.isNotEmpty()) && next !== hint) {
+                parts += LinePart(hint, partRuns, partMaths)
+                partRuns = ArrayList()
+                partMaths = ArrayList()
             }
-            hint = run.speech
-            current += run
+            hint = next
         }
-        if (current.isNotEmpty()) parts += hint to current
+        val formulas = maths.sortedBy { it.x }
+        var next = 0
+        fun formulasBefore(limit: Double) {
+            while (next < formulas.size && formulas[next].x < limit) formulas[next++].let { cut(it.speech); partMaths += it }
+        }
+        for (run in runs.filter { !it.isAnnotation && it.glyphs.isNotEmpty() }.sortedBy { it.x }) {
+            formulasBefore(run.x)
+            cut(run.speech)
+            partRuns += run
+        }
+        formulasBefore(Double.POSITIVE_INFINITY)
+        if (partRuns.isNotEmpty() || partMaths.isNotEmpty()) parts += LinePart(hint, partRuns, partMaths)
         return parts
     }
 
@@ -4152,15 +4168,15 @@ public class EpubPage internal constructor(
      * that holds blocks (#840).
      */
     private fun extractLine(
-        page: PageRender, line: PositionedLine, only: List<PlacedRun> = line.runs, sourceAt: Int = -1,
+        page: PageRender, line: PositionedLine, only: List<PlacedRun> = line.runs, sourceAt: Int = -1, maths: List<PlacedMath> = line.maths,
         from: Double = Double.NEGATIVE_INFINITY, to: Double = Double.POSITIVE_INFINITY, end: KiteLineEnd = line.end,
     ): KiteTextLine? {
         val runs = only
             .filter { !it.isAnnotation && it.glyphs.isNotEmpty() && it.x >= from && it.x < to }
             .sortedBy { it.x }
         // A formula reads as its linear text, spread over its width, where it stands in the line (#32).
-        val maths = if (only === line.runs) line.maths.filter { it.x >= from && it.x < to }.sortedBy { it.x } else emptyList()
-        if (runs.isEmpty() && maths.isEmpty()) return null
+        val formulas = maths.filter { it.x >= from && it.x < to }.sortedBy { it.x }
+        if (runs.isEmpty() && formulas.isEmpty()) return null
         val sb = StringBuilder()
         val edges = ArrayList<Double>()
         val srcs = ArrayList<Int>()
@@ -4168,8 +4184,8 @@ public class EpubPage internal constructor(
         var penSize = 0.0
         var nextMath = 0
         fun formulasBefore(limit: Double) {
-            while (nextMath < maths.size && maths[nextMath].x < limit) {
-                val m = maths[nextMath++]
+            while (nextMath < formulas.size && formulas[nextMath].x < limit) {
+                val m = formulas[nextMath++]
                 val x = page.margin + m.x
                 if (!penEnd.isNaN() && x - penEnd > penSize * SPACE_GAP_EM && sb.isNotEmpty() && sb.last() != ' ') {
                     edges.add(penEnd); sb.append(' '); srcs.add(-1)

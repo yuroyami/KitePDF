@@ -285,6 +285,9 @@ internal class PlacedMath(
     val alpha: Double = 1.0,
     /** False for `visibility: hidden` (see [InlineRun.visible]). */
     val visible: Boolean = true,
+    /** The pronunciation and the ids of the elements around the formula, as [PlacedRun] has them (#1195). */
+    val speech: SpeechHint? = null,
+    val ids: List<String> = emptyList(),
 )
 
 /**
