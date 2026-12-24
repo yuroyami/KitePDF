@@ -1098,6 +1098,16 @@ public final class io/github/yuroyami/kitepdf/core/font/OpenTypePositioning$Plac
 public final class io/github/yuroyami/kitepdf/core/font/OpenTypePositioning$Plan {
 }
 
+public final class io/github/yuroyami/kitepdf/core/font/OpenTypeSubsetter {
+	public static final field INSTANCE Lio/github/yuroyami/kitepdf/core/font/OpenTypeSubsetter;
+	public final fun subset (Lio/github/yuroyami/kitepdf/core/font/TrueTypeFont;Ljava/util/Set;Ljava/util/Map;)Lio/github/yuroyami/kitepdf/core/font/OpenTypeSubsetter$Subset;
+}
+
+public final class io/github/yuroyami/kitepdf/core/font/OpenTypeSubsetter$Subset {
+	public final fun getFontBytes ()[B
+	public final fun getOldToNew ()Ljava/util/Map;
+}
+
 public final class io/github/yuroyami/kitepdf/core/font/OutlineFont {
 	public fun <init> (ILjava/lang/String;ZZ)V
 	public synthetic fun <init> (ILjava/lang/String;ZZILkotlin/jvm/internal/DefaultConstructorMarker;)V

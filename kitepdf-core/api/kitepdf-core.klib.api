@@ -3677,6 +3677,17 @@ final object io.github.yuroyami.kitepdf.core.font/OpenTypeLanguage { // io.githu
     final fun tagOf(kotlin/String): kotlin/String? // io.github.yuroyami.kitepdf.core.font/OpenTypeLanguage.tagOf|tagOf(kotlin.String){}[0]
 }
 
+final object io.github.yuroyami.kitepdf.core.font/OpenTypeSubsetter { // io.github.yuroyami.kitepdf.core.font/OpenTypeSubsetter|null[0]
+    final fun subset(io.github.yuroyami.kitepdf.core.font/TrueTypeFont, kotlin.collections/Set<kotlin/Int>, kotlin.collections/Map<kotlin/Int, kotlin/Int>): io.github.yuroyami.kitepdf.core.font/OpenTypeSubsetter.Subset // io.github.yuroyami.kitepdf.core.font/OpenTypeSubsetter.subset|subset(io.github.yuroyami.kitepdf.core.font.TrueTypeFont;kotlin.collections.Set<kotlin.Int>;kotlin.collections.Map<kotlin.Int,kotlin.Int>){}[0]
+
+    final class Subset { // io.github.yuroyami.kitepdf.core.font/OpenTypeSubsetter.Subset|null[0]
+        final val fontBytes // io.github.yuroyami.kitepdf.core.font/OpenTypeSubsetter.Subset.fontBytes|{}fontBytes[0]
+            final fun <get-fontBytes>(): kotlin/ByteArray // io.github.yuroyami.kitepdf.core.font/OpenTypeSubsetter.Subset.fontBytes.<get-fontBytes>|<get-fontBytes>(){}[0]
+        final val oldToNew // io.github.yuroyami.kitepdf.core.font/OpenTypeSubsetter.Subset.oldToNew|{}oldToNew[0]
+            final fun <get-oldToNew>(): kotlin.collections/Map<kotlin/Int, kotlin/Int> // io.github.yuroyami.kitepdf.core.font/OpenTypeSubsetter.Subset.oldToNew.<get-oldToNew>|<get-oldToNew>(){}[0]
+    }
+}
+
 final object io.github.yuroyami.kitepdf.core.font/Standard14Widths { // io.github.yuroyami.kitepdf.core.font/Standard14Widths|null[0]
     final fun isStandard14(kotlin/String): kotlin/Boolean // io.github.yuroyami.kitepdf.core.font/Standard14Widths.isStandard14|isStandard14(kotlin.String){}[0]
     final fun widthOf(kotlin/String, kotlin/String): kotlin/Int? // io.github.yuroyami.kitepdf.core.font/Standard14Widths.widthOf|widthOf(kotlin.String;kotlin.String){}[0]
