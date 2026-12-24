@@ -21,4 +21,10 @@ class ImageMaskOverrideTest {
         maskedImage("").expect(0x99FF99, 60, 80, "the state's mask alone")
         maskedImage("/SMask 99 0 R").expect(0x99FF99, 60, 80, "a missing mask overrides nothing")
     }
+
+    /** Only a JPEG 2000 image carries its mask in its data, so `/SMaskInData` says nothing about another (Table 89). */
+    @Test
+    fun smask_in_data_counts_for_jpeg_2000_alone() {
+        maskedImage("/SMaskInData 1").expect(0x99FF99, 60, 80, "the state's mask")
+    }
 }

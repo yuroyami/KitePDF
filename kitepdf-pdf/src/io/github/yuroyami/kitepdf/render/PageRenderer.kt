@@ -1920,7 +1920,14 @@ public class PageRenderer(
     /** Whether the image [dict] brings a soft mask, as `/SMask` or in its JPEG 2000 data (ISO 32000-1, 11.6.5.3 and Table 89). */
     private fun hasOwnSoftMask(dict: PdfDictionary): Boolean =
         missingAsNull { dict["SMask"]?.resolve(resolver) } is PdfStream ||
-            ((missingAsNull { dict["SMaskInData"]?.resolve(resolver) } as? PdfInt)?.value ?: 0L) in 1L..2L
+            (isJpeg2000(dict) && ((missingAsNull { dict["SMaskInData"]?.resolve(resolver) } as? PdfInt)?.value ?: 0L) in 1L..2L)
+
+    /** Whether the last filter of [dict] is JPXDecode, the only one whose data can hold a mask (ISO 32000-1, Table 89). */
+    private fun isJpeg2000(dict: PdfDictionary): Boolean {
+        val filter = missingAsNull { dict["Filter"]?.resolve(resolver) }
+        val last = if (filter is io.github.yuroyami.kitepdf.core.parser.PdfArray) missingAsNull { filter.items.lastOrNull()?.resolve(resolver) } else filter
+        return (last as? PdfName)?.value == "JPXDecode"
+    }
 
     /**
      * An image in a None separation, or a stencil mask painting a None
