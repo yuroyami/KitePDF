@@ -6,9 +6,6 @@ import io.github.yuroyami.kitepdf.core.xml.KiteXmlNode
  * What the style sheets of an SVG say about motion: the `@keyframes`, and the `animation` and
  * `transform-origin` of each element, which [SvgStyles] does not keep because no still picture
  * needs them.
- *
- * It takes more selectors than [SvgStyles] does, because loaders tell their parts apart with them:
- * types, classes, ids, attributes, combinators, `:nth-child()` and its relatives, and `:not()`.
  */
 internal class CssMotionSheet(texts: List<String>, private val width: Double, private val height: Double) {
 
@@ -16,7 +13,7 @@ internal class CssMotionSheet(texts: List<String>, private val width: Double, pr
     class Keyframe(val offset: Double, val declarations: List<Pair<String, String>>)
 
     private class Declared(val name: String, val value: String, val important: Boolean)
-    private class Rule(val selectors: List<Selector>, val declarations: List<Declared>)
+    private class Rule(val selector: SvgSelector<KiteXmlNode.Element>, val declarations: List<Declared>)
 
     private val rules = ArrayList<Rule>()
 
@@ -31,7 +28,7 @@ internal class CssMotionSheet(texts: List<String>, private val width: Double, pr
         blocks(s) { prelude, body ->
             if (!prelude.startsWith('@')) {
                 val declared = motion(declarations(body))
-                if (declared.isNotEmpty()) selectors(prelude)?.let { rules += Rule(it, declared) }
+                if (declared.isNotEmpty()) SvgSelector.orNull(prelude, StyledTree)?.let { rules += Rule(it, declared) }
                 return@blocks
             }
             val name = prelude.drop(1).takeWhile { it.isLetterOrDigit() || it == '-' }.lowercase()
@@ -77,8 +74,7 @@ internal class CssMotionSheet(texts: List<String>, private val width: Double, pr
         el.attrs["transform-origin"]?.let { values["transform-origin"] = it; weights["transform-origin"] = 0 }
         if (host != null) own(host, 1)
         for (rule in rules) {
-            var specificity = -1
-            for (s in rule.selectors) if (s.specificity > specificity && s.matches(el)) specificity = s.specificity
+            val specificity = rule.selector.specificityFor(el)
             if (specificity >= 0) for (d in rule.declarations) offer(d, 2L + specificity)
         }
         el.attrs["style"]?.let { own(it, INLINE) }
@@ -274,139 +270,6 @@ internal class CssMotionSheet(texts: List<String>, private val width: Double, pr
                 }
             }
             holds != negated
-        }
-
-        /* ── selectors ─────────────────────────────────────────────────── */
-
-        private class Selector(val compounds: List<Compound>, val specificity: Int) {
-            fun matches(el: KiteXmlNode.Element): Boolean = matches(el, compounds.lastIndex)
-
-            private fun matches(el: KiteXmlNode.Element, at: Int): Boolean {
-                val c = compounds[at]
-                if (!c.tests.all { it(el) }) return false
-                if (at == 0) return true
-                when (c.combinator) {
-                    '>' -> return parentOf(el)?.let { matches(it, at - 1) } == true
-                    '+' -> return siblings(el).let { s -> s.getOrNull(s.indexOf(el) - 1) }?.let { matches(it, at - 1) } == true
-                    '~' -> return siblings(el).takeWhile { it !== el }.any { matches(it, at - 1) }
-                    else -> {
-                        var p = parentOf(el)
-                        while (p != null) { if (matches(p, at - 1)) return true; p = parentOf(p) }
-                        return false
-                    }
-                }
-            }
-        }
-
-        private class Compound(val combinator: Char, val tests: List<(KiteXmlNode.Element) -> Boolean>)
-
-        private fun parentOf(el: KiteXmlNode.Element): KiteXmlNode.Element? = el.parent?.takeUnless { it.tag.startsWith('#') }
-
-        private fun siblings(el: KiteXmlNode.Element): List<KiteXmlNode.Element> =
-            el.parent?.children?.filterIsInstance<KiteXmlNode.Element>() ?: listOf(el)
-
-        private fun selectors(raw: String): List<Selector>? = split(raw, ',').map { selector(it) ?: return null }.takeIf { it.isNotEmpty() }
-
-        private fun selector(raw: String): Selector? {
-            val compounds = ArrayList<Compound>()
-            var weight = 0
-            var i = 0
-            var combinator = ' '
-            val s = raw.trim()
-            while (i < s.length) {
-                val tests = ArrayList<(KiteXmlNode.Element) -> Boolean>()
-                val start = i
-                while (i < s.length && !s[i].isWhitespace() && s[i] !in ">+~") {
-                    fun ident(): String? {
-                        val from = i
-                        while (i < s.length && (s[i].isLetterOrDigit() || s[i] == '-' || s[i] == '_' || s[i] == '\\' || s[i].code >= 0x80)) i++
-                        return s.substring(from, i).replace("\\", "").takeIf { it.isNotEmpty() }
-                    }
-                    when (s[i]) {
-                        '*' -> i++
-                        '.' -> { i++; val name = ident() ?: return null; weight += 1 shl 10; tests += { e -> e.attrs["class"]?.let { c -> name in c.split(' ', '\t', '\n', '\r') } == true } }
-                        '#' -> { i++; val name = ident() ?: return null; weight += 1 shl 20; tests += { e -> e.attrs["id"] == name } }
-                        '[' -> {
-                            val end = s.indexOf(']', i)
-                            if (end < 0) return null
-                            tests += attribute(s.substring(i + 1, end)) ?: return null
-                            weight += 1 shl 10
-                            i = end + 1
-                        }
-                        ':' -> {
-                            i++
-                            val name = ident()?.lowercase() ?: return null
-                            var argument = ""
-                            if (i < s.length && s[i] == '(') { val end = skip(s, i); argument = s.substring(i + 1, maxOf(i + 1, end - 1)); i = end }
-                            tests += pseudo(name, argument) ?: return null
-                            weight += if (name == "not") selector(argument)?.specificity ?: 0 else 1 shl 10
-                        }
-                        else -> { if (i != start) return null; val name = ident()?.lowercase() ?: return null; weight += 1; tests += { e -> e.tag == name } }
-                    }
-                }
-                if (i == start) return null
-                compounds += Compound(combinator, tests)
-                combinator = ' '
-                while (i < s.length && (s[i].isWhitespace() || s[i] in ">+~")) { if (!s[i].isWhitespace()) { if (combinator != ' ') return null; combinator = s[i] }; i++ }
-            }
-            return if (compounds.isEmpty() || combinator != ' ') null else Selector(compounds, weight)
-        }
-
-        private fun attribute(raw: String): ((KiteXmlNode.Element) -> Boolean)? {
-            val name = raw.takeWhile { it.isLetterOrDigit() || it in "-_:" }.substringAfterLast(':').lowercase()
-            if (name.isEmpty()) return null
-            val rest = raw.substring(raw.takeWhile { it.isLetterOrDigit() || it in "-_:" }.length).trim()
-            if (rest.isEmpty()) return { e -> name in e.attrs }
-            val operator = rest.takeWhile { it in "~|^$*=" }
-            val value = rest.substring(operator.length).trim().trim('"', '\'')
-            return when (operator) {
-                "=" -> { e -> e.attrs[name] == value }
-                "~=" -> { e -> e.attrs[name]?.split(' ')?.contains(value) == true }
-                "|=" -> { e -> e.attrs[name].let { it == value || it?.startsWith("$value-") == true } }
-                "^=" -> { e -> value.isNotEmpty() && e.attrs[name]?.startsWith(value) == true }
-                "$=" -> { e -> value.isNotEmpty() && e.attrs[name]?.endsWith(value) == true }
-                "*=" -> { e -> value.isNotEmpty() && e.attrs[name]?.contains(value) == true }
-                else -> null
-            }
-        }
-
-        private fun pseudo(name: String, argument: String): ((KiteXmlNode.Element) -> Boolean)? {
-            fun nth(raw: String, last: Boolean, typed: Boolean): ((KiteXmlNode.Element) -> Boolean)? {
-                val (a, b) = step(raw) ?: return null
-                return { e ->
-                    val list = siblings(e).let { s -> if (typed) s.filter { it.tag == e.tag } else s }
-                    val n = (if (last) list.size - list.indexOf(e) else list.indexOf(e) + 1) - b
-                    if (a == 0) n == 0 else n % a == 0 && n / a >= 0
-                }
-            }
-            return when (name) {
-                "nth-child" -> nth(argument, last = false, typed = false)
-                "nth-last-child" -> nth(argument, last = true, typed = false)
-                "nth-of-type" -> nth(argument, last = false, typed = true)
-                "nth-last-of-type" -> nth(argument, last = true, typed = true)
-                "first-child" -> nth("1", last = false, typed = false)
-                "last-child" -> nth("1", last = true, typed = false)
-                "first-of-type" -> nth("1", last = false, typed = true)
-                "last-of-type" -> nth("1", last = true, typed = true)
-                "only-child" -> { e -> siblings(e).size == 1 }
-                "root" -> { e -> parentOf(e) == null }
-                "not" -> selector(argument)?.takeIf { it.compounds.size == 1 }?.let { inner -> { e -> !inner.matches(e) } }
-                // Nothing is under a pointer or has the focus in a picture that plays by itself.
-                "hover", "active", "focus", "focus-within", "focus-visible", "target" -> { _ -> false }
-                else -> null
-            }
-        }
-
-        /** `an+b` (CSS Syntax 3, 6): the step and the offset. */
-        private fun step(raw: String): Pair<Int, Int>? {
-            val s = raw.lowercase().filter { !it.isWhitespace() }
-            if (s == "odd") return 2 to 1
-            if (s == "even") return 2 to 0
-            val n = s.indexOf('n')
-            if (n < 0) return s.toIntOrNull()?.let { 0 to it }
-            val a = when (val t = s.substring(0, n)) { "", "+" -> 1; "-" -> -1; else -> t.toIntOrNull() ?: return null }
-            val b = s.substring(n + 1).let { if (it.isEmpty()) 0 else it.toIntOrNull() ?: return null }
-            return a to b
         }
     }
 }
