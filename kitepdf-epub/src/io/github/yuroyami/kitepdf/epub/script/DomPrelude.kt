@@ -755,7 +755,10 @@ EventTarget.prototype.dispatchEvent = function (event) {
   // DOM Standard, 2.7: an event whose dispatch flag is set, or that was never initialized, throws.
   if (s.dispatching || !s.initialized) throw new DOMException("Failed to execute 'dispatchEvent' on 'EventTarget': The event is already being dispatched.", 'InvalidStateError');
   s.isTrusted = false;
-  return dispatch(this, event);
+  // A MouseEvent named click runs the activation behavior, whoever dispatches it (DOM Standard, 2.9; #1274).
+  if (s.type === 'click' && isA(event, MouseEvent) && isNode(this)) drain(activateSteps(this, event, false, true));
+  else dispatch(this, event);
+  return !s.defaultPrevented;
 };
 defineInterface(EventTarget, 'EventTarget');
 
@@ -1815,11 +1818,19 @@ function control(el) {
  * submit button submits its form. A link opens only for a [synthetic] click, since the viewer
  * follows the links of a reader's tap itself. The steps read the controls' state and run the
  * DOM's own click, as a browser's activation behavior does, whatever a script made of the
- * properties and methods of the elements.
+ * properties and methods of the elements. A click that a script [dispatched] reaches the
+ * listeners of a disabled control too, which it does not activate, and one that does not
+ * bubble activates its target alone.
  */
-function* activateSteps(target, click, trusted) {
-  var c = control(target), tag = c ? K.tag(c.__id) : '';
-  if ((tag === 'input' || tag === 'button' || tag === 'select' || tag === 'textarea') && disabledOf(c)) return false;
+function* activateSteps(target, click, trusted, dispatched) {
+  var c = isNode(target) && K.kind(target.__id) === 1 ? control(target) : null;
+  if (dispatched && c !== target && !eventState(click).bubbles) c = null;
+  var tag = c ? K.tag(c.__id) : '';
+  if ((tag === 'input' || tag === 'button' || tag === 'select' || tag === 'textarea') && disabledOf(c)) {
+    if (!dispatched) return false;
+    c = null;
+    tag = '';
+  }
   var undo = null;
   if (tag === 'input' && (inputType(c) === 'checkbox' || inputType(c) === 'radio')) {
     var was = checkedOf(c), group = [];
