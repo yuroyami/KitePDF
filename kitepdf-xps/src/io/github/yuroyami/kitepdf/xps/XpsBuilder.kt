@@ -3,7 +3,6 @@ package io.github.yuroyami.kitepdf.xps
 import io.github.yuroyami.kitecanvas.vector.KitePath
 import io.github.yuroyami.kitepdf.core.KiteByteSink
 import io.github.yuroyami.kitepdf.core.KiteDocument
-import io.github.yuroyami.kitepdf.core.KiteLink
 import io.github.yuroyami.kitepdf.core.KitePage
 import io.github.yuroyami.kitepdf.core.KiteRectangle
 import io.github.yuroyami.kitepdf.core.xml.XmlEscape
@@ -67,8 +66,7 @@ public class XpsBuilder(
      * stay lines and its pictures keep their files. [XpsCanvas] says what becomes pixels.
      *
      * @param links the areas that lead somewhere. By default the links of the page to addresses
-     *   outside its document; [addDocument] keeps the ones inside it as well. A PDF page has its
-     *   links elsewhere, in its annotations, so give them here.
+     *   outside its document; [addDocument] keeps the ones inside it as well.
      * @param names places on the page that [XpsLink.Name] leads to.
      */
     public fun addPage(page: KitePage, links: List<XpsPageLink> = addressesOf(page), names: Map<String, KiteRectangle> = emptyMap()): XpsBuilder =
@@ -81,14 +79,11 @@ public class XpsBuilder(
      *
      * @param pages the indices of the pages to take, in order, or null for all of them. A link to a
      *   page that is not among them is left out.
-     * @param links the links of a page of the document. PDF has them elsewhere, so a caller gives its own.
      */
-    public fun addDocument(
-        document: KiteDocument, pages: List<Int>? = null, links: (index: Int, page: KitePage) -> List<KiteLink> = { _, page -> page.hyperlinks },
-    ): XpsBuilder = apply {
+    public fun addDocument(document: KiteDocument, pages: List<Int>? = null): XpsBuilder = apply {
         val taken = pages ?: document.pages.indices.toList()
         val first = pageCount
-        val plan = XpsDocumentPlan(document, taken, links, pool) { XpsLink.Page(first + it) }
+        val plan = XpsDocumentPlan(document, taken, pool) { XpsLink.Page(first + it) }
         for (p in plan.pages) addPage(p.page, p.links, p.names)
         outline = outline + plan.outline()
         val said = document.metadata

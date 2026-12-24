@@ -115,6 +115,26 @@ class XpsBuilderTest {
     fun a_font_that_may_not_be_embedded_is_refused() {
         assertFailsWith<IllegalArgumentException> { XpsTypeface.load(ByteArray(40)) }
         assertFailsWith<IllegalArgumentException> { XpsTypeface.load(ByteArray(0)) }
+        assertFailsWith<IllegalArgumentException> { XpsTypeface.load(without("hhea")) }
+        assertFailsWith<IllegalArgumentException> { XpsTypeface.load(without("head")) }
+    }
+
+    /** The font of the tests with another name for its table [tag], so that nobody finds it. */
+    private fun without(tag: String): ByteArray {
+        val font = XpsFixtures.squareTtf()
+        val at = (12 until 200).first { i -> tag.indices.all { font[i + it].toInt() == tag[it].code } }
+        return font.also { it[at] = 'z'.code.toByte() }
+    }
+
+    @Test
+    fun a_page_with_a_damaged_font_goes_over_all_the_same() {
+        val markup = """<Path Data="M0,0 L9,9 0,9z" Fill="#000000"/><Glyphs Fill="#000000" FontUri="/f.ttf" FontRenderingEmSize="20" OriginX="8" OriginY="40" UnicodeString="AA"/>"""
+        for (tag in listOf("head", "hhea", "hmtx", "cmap", "glyf")) {
+            val page = XpsDocument.open(XpsFixtures.packageBytes(markup, listOf("f.ttf" to without(tag)))).pages[0]
+            val saved = XpsDocument.open(XpsBuilder().addPage(page).build())
+            assertEquals(1, saved.pageCount, tag)
+            assertEquals(page.textContent().plainText.isBlank(), saved.pages[0].textContent().plainText.isBlank(), tag)
+        }
     }
 
     @Test
