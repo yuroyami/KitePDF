@@ -690,8 +690,9 @@ public class PdfEditor internal constructor(
      * every annotation does, except links and popups, which stay.
      *
      * The appearance is drawn where the renderer draws it (ISO 32000-1, 12.5.5): its `/BBox`
-     * through its `/Matrix`, fitted to `/Rect`, at its own size for NoZoom, the `/AS` state of a
-     * check box or radio button, and `/CA` as the opacity of its paints. It becomes a form XObject
+     * through its `/Matrix`, fitted to `/Rect`, at its own size for NoZoom, and the `/AS` state of a
+     * check box or radio button. `/CA` plays no part, since it "shall not be used if the annotation
+     * has an appearance stream" (12.5.6.2, Table 170). The appearance becomes a form XObject
      * of the page's resources, drawn with `q cm Do Q` after the page's own content, which stays as
      * it was. With the form's `/NeedAppearances` set, a text or choice widget is drawn from its
      * value rather than from its stored appearance (12.7.2). An annotation that has no appearance
@@ -707,7 +708,6 @@ public class PdfEditor internal constructor(
         val needs = runCatching { base.acroForm?.needAppearances == true }.getOrDefault(false)
         val resources = LinkedHashMap(effectiveResources(ref, page)?.map ?: emptyMap())
         val xobjects = LinkedHashMap((resources["XObject"]?.resolve(effective) as? PdfDictionary)?.map ?: emptyMap())
-        val states = LinkedHashMap((resources["ExtGState"]?.resolve(effective) as? PdfDictionary)?.map ?: emptyMap())
         val drawn = StringBuilder()
         val kept = ArrayList<PdfObject>()
         val flattened = ArrayList<PdfReference>()
@@ -745,16 +745,6 @@ public class PdfEditor internal constructor(
             val stream = appearance.resolve(effective) as PdfStream
             val m = appearanceMatrix(stream, annot.rect, annot.isNoZoom)
             drawn.append("q ")
-            val opacity = when (val ca = dict["CA"]?.resolve(effective)) {
-                is io.github.yuroyami.kitepdf.core.parser.PdfReal -> ca.value
-                is PdfInt -> ca.value.toDouble()
-                else -> 1.0
-            }.coerceIn(0.0, 1.0)
-            if (opacity < 1.0) {
-                val gs = fresh("KGs", states)
-                states[gs] = PdfDictionary(linkedMapOf("CA" to io.github.yuroyami.kitepdf.core.parser.PdfReal(opacity), "ca" to io.github.yuroyami.kitepdf.core.parser.PdfReal(opacity)))
-                drawn.append("/$gs gs ")
-            }
             drawn.append("${fmtNum(m.a)} ${fmtNum(m.b)} ${fmtNum(m.c)} ${fmtNum(m.d)} ${fmtNum(m.e)} ${fmtNum(m.f)} cm /$name Do Q\n")
             (item as? PdfReference)?.let(flattened::add)
         }
@@ -768,7 +758,6 @@ public class PdfEditor internal constructor(
         out.append("\n${wrap.close}".encodeToByteArray())
         out.append(drawn.toString().encodeToByteArray())
         resources["XObject"] = PdfDictionary(xobjects)
-        if (states.isNotEmpty()) resources["ExtGState"] = PdfDictionary(states)
         var newPage = withEntry(pageDict, "Contents", addObject(PdfStreams.flate(out.toByteArray())))
         newPage = withEntry(newPage, "Resources", PdfDictionary(resources))
         newPage = if (kept.isEmpty()) withoutKeys(newPage, listOf("Annots")) else withEntry(newPage, "Annots", io.github.yuroyami.kitepdf.core.parser.PdfArray(kept))

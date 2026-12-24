@@ -571,12 +571,30 @@ public class PageRenderer(
         val stream = annot.appearanceStream
         when {
             liveAppearance != null -> renderAppearanceForRect(liveAppearance, annot.rect, state)
-            stream != null -> renderAppearanceForRect(
-                stream, annot.rect, state, noZoom = annot.isNoZoom, opacity = opacityOf(annot),
-            )
+            // The stream brings its own transparency, so /CA plays no part (Table 170, #1063).
+            stream != null -> renderAppearanceForRect(stream, annot.rect, state, noZoom = annot.isNoZoom)
             // A state-keyed appearance whose /AS names no entry paints nothing (#59).
             hasStateAppearances(annot) -> Unit
-            else -> synthesizeAppearance(annot, state)
+            else -> withOpacity(annot, state) { synthesizeAppearance(annot, state) }
+        }
+    }
+
+    /**
+     * Draws with [draw] the shapes that stand for [annot], which has no appearance stream, as one object
+     * at its `/CA` (ISO 32000-1, 12.5.6.2, Table 170, #1063). The icon of a note or a stamp takes its
+     * opacity in [renderAppearanceForRect], and a widget or a link is no markup annotation, so has none.
+     */
+    private fun withOpacity(annot: io.github.yuroyami.kitepdf.PdfAnnotation, state: GraphicsStack, draw: () -> Unit) {
+        val opacity = if (annot.subtype in SHAPE_ANNOTATIONS) opacityOf(annot) else 1.0
+        if (opacity >= 1.0) return draw()
+        // A highlight multiplies onto the page (#60), so its group does.
+        val mode = if (annot.subtype == Subtype.Highlight) KiteBlendMode.Multiply else KiteBlendMode.Normal
+        val ctm = state.current.ctm
+        canvas.beginTransparencyGroup(pageBoxIn(ctm), ctm, isolated = true, knockout = false, alpha = opacity, blendMode = mode)
+        try {
+            draw()
+        } finally {
+            canvas.endTransparencyGroup()
         }
     }
 
@@ -644,7 +662,7 @@ public class PageRenderer(
         return ChoiceAppearance.build(field, selection ?: field.choiceSelection, annot.raw, annot.rect.width, annot.rect.height, resolver)
     }
 
-    /** `/CA`, the annotation's constant opacity (ISO 32000-1, Table 164), 1 when absent. */
+    /** `/CA`, the constant opacity of a markup annotation without an appearance stream (ISO 32000-1, Table 170), 1 when absent. */
     private fun opacityOf(annot: io.github.yuroyami.kitepdf.PdfAnnotation): Double =
         when (val ca = annot.raw["CA"]?.resolve(resolver)) {
             is PdfInt -> ca.value.toDouble()
@@ -711,7 +729,7 @@ public class PageRenderer(
             KiteMatrix(sx, 0.0, 0.0, sy, rect.left - tbLeft * sx, rect.bottom - tbBottom * sy)
         }
 
-        // /CA applies once, to the finished appearance, not to each paint in it (#163).
+        // The opacity applies once, to the finished appearance, not to each paint in it (#163).
         val grouped = opacity < 1.0
         if (grouped) {
             canvas.beginTransparencyGroup(
@@ -3316,6 +3334,12 @@ public class PageRenderer(
 
         /** How many exactly composited groups may paint inside each other: 16 or more renders of the innermost. Past it a group paints as a layer. */
         const val MAX_EXACT_GROUPS = 4
+
+        /** The markup annotations that [synthesizeAppearance] draws from their own geometry. */
+        val SHAPE_ANNOTATIONS = setOf(
+            Subtype.Highlight, Subtype.Underline, Subtype.StrikeOut, Subtype.Squiggly, Subtype.Square,
+            Subtype.Circle, Subtype.Line, Subtype.Polygon, Subtype.PolyLine, Subtype.Ink,
+        )
 
         /** The most objects that [resourcesBlend] looks into for one form. */
         const val MAX_BLEND_SCAN = 5000

@@ -156,14 +156,14 @@ class AnnotationRulesTest {
     }
 
     @Test
-    fun annotation_opacity_applies_to_the_whole_appearance() {
+    fun an_appearance_stream_ignores_the_annotation_opacity() {
+        // Table 170: /CA "shall not be used if the annotation has an appearance stream" (#1063).
         val calls = TestPdf.calls(pdf(
             annots = listOf("<< /Type /Annot /Subtype /Square /Rect [50 50 110 110] /CA 0.5 /AP << /N 6 0 R >> >>"),
             extra = listOf(ap("1 0 0 rg 0 0 40 40 re f 0 0 1 rg 20 20 40 40 re f")),
         ))
-        assertEquals(0.5, calls.filterIsInstance<RecordingCanvas.Call.PushGroup>().single().alpha)
-        val inside = calls.dropWhile { it !is RecordingCanvas.Call.PushGroup }.takeWhile { it !is RecordingCanvas.Call.PopGroup }
-        assertEquals(listOf(1.0, 1.0), inside.filterIsInstance<RecordingCanvas.Call.Fill>().map { it.alpha })
+        assertEquals(0, calls.count { it is RecordingCanvas.Call.PushGroup })
+        assertEquals(listOf(1.0, 1.0), calls.filterIsInstance<RecordingCanvas.Call.Fill>().map { it.alpha })
     }
 
     @Test
