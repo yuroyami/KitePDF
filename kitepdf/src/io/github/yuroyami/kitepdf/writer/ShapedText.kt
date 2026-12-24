@@ -261,8 +261,9 @@ private fun characterSplit(shaper: KiteShaper, rtl: Boolean, word: String, maxWi
 
 /**
  * The break units of [para], each a range of it: a unit ends after its spaces, after a hyphen,
- * dash or slash that letters follow, and a CJK ideograph is a unit of its own, closing
- * punctuation staying with the ideograph before it.
+ * dash or slash that letters follow, and a CJK ideograph is a unit of its own. Closing
+ * punctuation stays with the ideograph before it, and opening punctuation goes with what
+ * follows it, whatever that is, so no line ends with it (UAX #14, LB13 and LB14; #1130).
  */
 private fun breakUnits(para: String): List<Pair<Int, Int>> {
     val out = ArrayList<Pair<Int, Int>>()
@@ -279,8 +280,13 @@ private fun breakUnits(para: String): List<Pair<Int, Int>> {
                 continue
             }
             (c == '-' || c == '‐' || c == '–' || c == '—' || c == '/') && i > start && i + 1 < para.length && para[i + 1].isLetterOrDigit() -> cut(i + 1)
-            isIdeograph(c) -> {
-                cut(i)
+            c in OPENERS || isIdeograph(c) -> {
+                // The openers before this character are a unit with it. A narrow one stays with the
+                // word before it, as the bracket of "f(x)" does (LB30).
+                var opened = i
+                while (opened > start && para[opened - 1] in OPENERS) opened--
+                if (para[opened] !in NARROW_OPENERS) cut(opened)
+                if (c in OPENERS) { i++; continue }
                 var j = i + 1
                 while (j < para.length && para[j] in CLOSERS) j++
                 cut(j); i = j
@@ -293,7 +299,11 @@ private fun breakUnits(para: String): List<Pair<Int, Int>> {
     return out
 }
 
-private const val CLOSERS = "、。，．！？：；）」』】〉》〕〗〙〛ー々ぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮヵヶ”’"
+/** The opening marks of UAX #14, class OP, and the opening quotes, that Chinese and Japanese text uses. */
+private const val NARROW_OPENERS = "“‘([{"
+private const val OPENERS = "（「『【〈《〔〖〘〚［｛｢〝$NARROW_OPENERS"
+
+private const val CLOSERS = "、。，．！？：；）」』】〉》〕〗〙〛ー々ぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮヵヶ”’)]},.!?:;・…‥％℃ゝゞヽヾ"
 
 private fun isIdeograph(c: Char): Boolean =
     c in '぀'..'ヿ' || c in '㐀'..'䶿' || c in '一'..'鿿' || c in '豈'..'﫿' || c in '가'..'힯'

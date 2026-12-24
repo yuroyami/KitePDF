@@ -170,6 +170,25 @@ class ShapedTextTest {
     }
 
     @Test
+    fun no_line_ends_with_an_opening_mark_or_starts_with_a_closing_one() {
+        val font = ShapedFont.load(font("../droid/DroidSansFallbackFull.ttf"))
+        // UAX #14, LB13 and LB14 (#1130), with brackets of both widths and two openers in a row.
+        val texts = listOf(
+            "他说「你好」然后她又说「今天天气很好」于是我们（两个人）一起去「北京」玩了三天。",
+            "我们(两个人)读了《「北京」的故事》,很好!“真的”吗?",
+        )
+        for (text in texts) for (width in 40..120 step 4) {
+            val pdf = PdfBuilder().page(width = 300.0, height = 700.0) { paragraph(font, 12.0, 20.0, 20.0, width.toDouble(), 660.0, text) }.build()
+            val lines = PdfDocument.open(pdf).pages[0].structuredText.plainText.lines().filter { it.isNotEmpty() }
+            assertEquals(text, lines.joinToString(""), "at $width")
+            for (line in lines) {
+                assertTrue(line.last() !in "（「『【〈《〔“‘([", "at $width a line ends with an opener: $lines")
+                assertTrue(line.first() !in "）」』】〉》〕”’)],。，.!?", "at $width a line starts with a closer: $lines")
+            }
+        }
+    }
+
+    @Test
     fun a_right_to_left_paragraph_starts_at_the_right() {
         val font = ShapedFont.load(font("NotoNaskhArabic-Regular.otf"))
         val pdf = PdfBuilder().page(width = 400.0, height = 300.0) {
