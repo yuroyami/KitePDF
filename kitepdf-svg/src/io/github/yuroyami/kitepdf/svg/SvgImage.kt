@@ -339,7 +339,7 @@ public class SvgImage private constructor(
                     moveTo(num(el, "x1", paint), num(el, "y1", paint))
                     lineTo(num(el, "x2", paint), num(el, "y2", paint))
                 }.build()
-                paintShape(path, ctm, paint, canvas, forceStroke = true, load = load, depth = depth, stop = stop)
+                paintShape(path, ctm, paint, canvas, fills = false, load = load, depth = depth, stop = stop)
                 drawMarkers(el, path, ctm, paint, canvas, load, depth, stop)
             }
             "polyline" -> el.attrs["points"]?.let { val path = polyline(it, close = false); paintShape(path, ctm, paint, canvas, load = load, depth = depth, stop = stop); drawMarkers(el, path, ctm, paint, canvas, load, depth, stop) }
@@ -1085,11 +1085,12 @@ public class SvgImage private constructor(
     }
 
     private fun paintShape(
-        path: KitePath, ctm: KiteMatrix, paint: Paint, canvas: KiteCanvas, forceStroke: Boolean = false,
+        path: KitePath, ctm: KiteMatrix, paint: Paint, canvas: KiteCanvas, fills: Boolean = true,
         load: ((String) -> ByteArray?)? = null, depth: Int = 0, stop: KiteCancellation? = null,
     ) {
         if (!paint.visible || path.segments.isEmpty()) return
-        if (!forceStroke) {
+        // A line has no area to fill. Its stroke is none unless it has one, like any shape's (SVG 2, 13.5.1).
+        if (fills) {
             val gradient = paint.fillRef?.let { gradientFor(it, path, paint) }
             val pattern = if (gradient == null) paint.fillRef?.let { patternFor(it, path, paint) } else null
             if (gradient != null) {
@@ -1124,7 +1125,7 @@ public class SvgImage private constructor(
             }
             return
         }
-        val sc = paint.strokeRef?.let { strokeColorOf(it, paint) } ?: paint.stroke ?: if (forceStroke) RgbColor.BLACK else null
+        val sc = paint.strokeRef?.let { strokeColorOf(it, paint) } ?: paint.stroke
         sc?.let {
             canvas.strokePath(
                 path, ctm, it, paint.strokeW, paint.opacity * paint.strokeOpacity * paint.strokeAlpha, KiteBlendMode.Normal,

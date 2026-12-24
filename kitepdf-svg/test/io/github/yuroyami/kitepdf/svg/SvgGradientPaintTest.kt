@@ -84,4 +84,13 @@ class SvgGradientPaintTest {
         mm.assertPixel(0x7F007F, 19, 50, "mm")
         mm.assertPixel(0x0000FF, 40, 50, "mm")
     }
+
+    /** #1350: the initial stroke is none, for a line too (SVG 2, 13.5.1). */
+    @Test
+    fun a_line_without_a_stroke_does_not_show() {
+        for (stroke in listOf("stroke='none'", "", "style='stroke:none'", "stroke='url(#nope)'", "fill='#f00'")) {
+            drawSvg("<line x1='0' y1='50' x2='100' y2='50' $stroke stroke-width='10'/>").assertPixel(0xFFFFFF, 50, 50, stroke)
+        }
+        drawSvg("<g stroke='#f00'><line x1='0' y1='50' x2='100' y2='50' stroke-width='10'/></g>").assertPixel(0xFF0000, 50, 50)
+    }
 }
