@@ -137,7 +137,9 @@ public class EpubScriptRunner(
 
     override suspend fun chapterOpened(chapter: Int) {
         if (!policy.enabled) return
-        call { it.chapterOpened(chapter) }
+        // The scripts of a chapter run once, and a tap and a timer need all of them, so a cancelled
+        // caller, as a view that leaves, does not stop them. A close and the budget do (#1244).
+        call(cancellable = false) { it.chapterOpened(chapter) }
     }
 
     override suspend fun tap(page: io.github.yuroyami.kitepdf.core.KitePage, x: Double, y: Double): Boolean {
@@ -164,9 +166,10 @@ public class EpubScriptRunner(
      * Runs [block] with the session on the script thread, and waits for it; null once closed. On a
      * thread of its own no engine can pause, so the call runs to its end there. Where the work runs
      * where it is called, as on the web, a long script pauses and lets the page draw, and the next
-     * call waits for it (#489).
+     * call waits for it (#489). Without [cancellable] the scripts run to their end although the
+     * caller is cancelled (#1244).
      */
-    private suspend fun <T> call(block: suspend (EpubScriptSession) -> T): T? {
+    private suspend fun <T> call(cancellable: Boolean = true, block: suspend (EpubScriptSession) -> T): T? {
         if (closed) return null
         val thread = scriptThread.value
         if (thread.isOwnThread) {
@@ -174,7 +177,7 @@ public class EpubScriptRunner(
             // The caller suspends while the script runs, and its cancellation stops the script (#865).
             val token = CallToken()
             return try {
-                thread.callSuspending(onCancel = { token.cancelled = true }) {
+                thread.callSuspending(onCancel = if (cancellable) ({ token.cancelled = true }) else null) {
                     turn { session ->
                         val outer = currentToken
                         currentToken = token
@@ -190,7 +193,8 @@ public class EpubScriptRunner(
                 if (closed) null else throw e
             }
         }
-        return turns.withLock { turn { session -> block(session) } }
+        suspend fun here() = turns.withLock { turn { session -> block(session) } }
+        return if (cancellable) here() else kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { here() }
     }
 
     /** One call of the runner, with the budget started; a [close] that came while it was paused ends it. */
@@ -251,9 +255,11 @@ public class EpubScriptRunner(
 
     private fun deadlinePassed(): Boolean {
         if (closed) return true
-        // So does the cancellation of the call's caller (#865).
+        // The session's own DOM is set up to its end: the next call needs it, whoever asked for it first (#1244).
+        if (settingUp) return false
+        // The cancellation of the call's caller stops its script too (#865).
         if (currentToken?.cancelled == true) return true
-        if (settingUp || policy.budgetMillis <= 0) return false
+        if (policy.budgetMillis <= 0) return false
         return now() - callStartedAt > policy.budgetMillis
     }
 

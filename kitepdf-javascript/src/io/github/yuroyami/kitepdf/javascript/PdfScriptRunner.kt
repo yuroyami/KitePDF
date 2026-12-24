@@ -126,14 +126,15 @@ public class PdfScriptRunner(
     /**
      * Runs a viewer's call: as [onScriptThread] on a thread of its own, where no engine can pause.
      * Where the work runs where it is called, as on the web, a long script pauses and lets the
-     * page draw, and the next call waits for it (#489).
+     * page draw, and the next call waits for it (#489). Without [cancellable] the scripts run to their
+     * end although the caller is cancelled (#1244).
      */
-    private suspend fun <T> pausingCall(block: suspend () -> T): T {
+    private suspend fun <T> pausingCall(cancellable: Boolean = true, block: suspend () -> T): T {
         check(!closed) { "the script runner is closed" }
         if (engineSource == null && scriptThread.value.isOwnThread) {
             // The caller suspends while the script runs, and its cancellation stops the script (#865).
             val token = CallToken()
-            return scriptThread.value.callSuspending(onCancel = { token.cancelled = true }) {
+            return scriptThread.value.callSuspending(onCancel = if (cancellable) ({ token.cancelled = true }) else null) {
                 counted {
                     val outer = currentToken
                     currentToken = token
@@ -147,7 +148,8 @@ public class PdfScriptRunner(
                 }
             }
         }
-        return turns.withLock { counted { withPausing(true) { settled(block) } } }
+        suspend fun here() = turns.withLock { counted { withPausing(true) { settled(block) } } }
+        return if (cancellable) here() else kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { here() }
     }
 
     /** How many calls of the runner are running, one inside another, as when a callback calls the runner. */
@@ -357,8 +359,17 @@ public class PdfScriptRunner(
         started = true
         openEngine = engine
         // An engine that closed to make room for another runner's opens again here. The
-        // document's own scripts define what its fields' scripts call, so they run again first.
-        if (again && documentScriptsRan) runDocumentScripts()
+        // document's own scripts define what its fields' scripts call, so they run again first, to
+        // their end: the call that opened the engine may be cancelled, and the next one needs them (#1244).
+        if (again && documentScriptsRan) {
+            val token = currentToken
+            currentToken = null
+            try {
+                runNow { withPausing(false) { documentScriptsHere() } }
+            } finally {
+                currentToken = token
+            }
+        }
         return true
     }
 
@@ -369,12 +380,15 @@ public class PdfScriptRunner(
      * the file opens (ISO 32000-1 §7.7.4 and §12.6.4.16). They run once for each runner, so a
      * viewer that reports the document open again runs nothing (#365). [runDocumentOpen] runs
      * them again and returns the scripts that failed.
+     *
+     * A cancelled caller does not stop them: every later script of the document needs what they
+     * define, and they do not run again (#1244). [close] and the policy's budgets do stop them.
      */
     /** Loads the engine, which on JavaScript and WebAssembly has to happen before the first script. */
     override suspend fun prepare(): Unit = KiteJsScriptEngine.load()
 
     override suspend fun documentOpened() {
-        pausingCall {
+        pausingCall(cancellable = false) {
             if (!documentOpenRan) {
                 documentOpenRan = true
                 documentOpenHere()
@@ -1128,9 +1142,10 @@ public class PdfScriptRunner(
         if (closing) return !settingUp && now() - eventStartedAt > CLOSE_WAIT_MILLIS
         // A runner that is closing stops the script it runs at the next check (#365).
         if (closed) return true
-        // So does the cancellation of the call's caller (#865).
-        if (currentToken?.cancelled == true) return true
+        // The set-up is the library's own work, which the next call needs whoever asked for it first (#1244).
         if (settingUp) return false
+        // The cancellation of the call's caller stops its script too (#865).
+        if (currentToken?.cancelled == true) return true
         if (policy.budgetMillis <= 0 && policy.documentBudgetMillis <= 0) return false
         var now = now()
         if (policy.budgetMillis > 0 && now - eventStartedAt > policy.budgetMillis) {
