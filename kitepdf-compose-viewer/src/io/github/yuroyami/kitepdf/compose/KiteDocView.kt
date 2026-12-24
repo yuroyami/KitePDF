@@ -58,6 +58,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -273,6 +274,9 @@ public fun KiteDocView(
     val scriptScope = rememberCoroutineScope()
     val uriHandler = LocalUriHandler.current
     val scriptLane = remember { newScriptLane() }
+    // A continuous strip does not zoom out below fit: it would shrink into a band (#398).
+    val zoomFloor = if (layout is KiteDocLayout.Continuous) maxOf(1f, zoomSpec.minZoom) else zoomSpec.minZoom
+    val zoomRange = zoomFloor..maxOf(zoomFloor, zoomSpec.maxZoom)
     // The platform's reduced-motion setting, which animated images follow unless the host says (#939).
     val reducedMotion = platformPrefersReducedMotion()
     SideEffect {
@@ -296,9 +300,6 @@ public fun KiteDocView(
         // Vectorized mode keeps no page bitmaps, so it lets go of the ones a raster mode kept (#395).
         if (renderSpec !is KiteRenderSpec.Rasterized) state.bitmapCacheFor(0L)
         state.vectorImageCacheFor((renderSpec as? KiteRenderSpec.Vectorized)?.imageCacheBudgetBytes ?: 0L)
-        // A continuous strip does not zoom out below fit: it would shrink into a band (#398).
-        val floor = if (layout is KiteDocLayout.Continuous) maxOf(1f, zoomSpec.minZoom) else zoomSpec.minZoom
-        state.zoomRange = floor..maxOf(floor, zoomSpec.maxZoom)
         state.panAxes = when (layout) {
             is KiteDocLayout.Continuous -> when (layout.orientation) {
                 Orientation.Vertical -> KiteDocViewState.PanAxes.XOnly
@@ -306,7 +307,7 @@ public fun KiteDocView(
             }
             else -> KiteDocViewState.PanAxes.Both
         }
-        if (state.zoom !in state.zoomRange) state.setZoom(state.zoom) // re-clamp on spec change
+        state.takeZoomRange(zoomRange)
     }
 
     // Crisp zoom: the raster resolution follows the zoom level, but only after
@@ -316,15 +317,21 @@ public fun KiteDocView(
     // A Vectorized page draws again at each settled zoom too, so its images and hairlines follow
     // the pixels on screen (#418).
     val tracksZoom = rerasterizeOnZoom || renderSpec is KiteRenderSpec.Vectorized
-    val settledZoom by produceState(1f, state, tracksZoom) {
-        if (!tracksZoom) {
-            value = 1f
-            return@produceState
-        }
-        snapshotFlow { state.zoom }.collectLatest { z ->
-            delay(ZOOM_SETTLE_DEBOUNCE_MS)
-            backOnComposeThread()
-            value = z
+    // Each state has a settled zoom of its own, which starts at the zoom that state opens at: a new
+    // document in the same view used to draw its first pages at the zoom of the old one (#1307).
+    val settledZoom by key(state) {
+        // Read once and not watched: the zoom changes in every frame of a pinch, which composes nothing.
+        val opening = remember { if (tracksZoom) Snapshot.withoutReadObservation { state.openingZoom(zoomRange) } else 1f }
+        produceState(opening, tracksZoom) {
+            if (!tracksZoom) {
+                value = 1f
+                return@produceState
+            }
+            snapshotFlow { state.zoom }.collectLatest { z ->
+                delay(ZOOM_SETTLE_DEBOUNCE_MS)
+                backOnComposeThread()
+                value = z
+            }
         }
     }
 

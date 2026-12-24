@@ -1350,7 +1350,28 @@ public class KiteDocViewState(
      * recomposes when the spec or the layout changes it (#900).
      */
     public var zoomRange: ClosedFloatingPointRange<Float> by mutableStateOf(1f..8f)
-        internal set
+        private set
+
+    /**
+     * The zoom the host asked for while no view showed this state, as it asked for it. [zoom] holds
+     * it clamped into the range of the last view, or the default one, and the next view clamps it
+     * into its own (#1313).
+     */
+    private var zoomAskedBeforeView: Float? = null
+
+    /** The zoom a view of [range] shows this state at when it appears. */
+    internal fun openingZoom(range: ClosedFloatingPointRange<Float>): Float =
+        (zoomAskedBeforeView ?: zoom).coerceIn(range.start, range.endInclusive)
+
+    /** Takes [range] from the view that shows this state, and brings the zoom into it. */
+    internal fun takeZoomRange(range: ClosedFloatingPointRange<Float>) {
+        zoomRange = range
+        val asked = zoomAskedBeforeView
+        zoomAskedBeforeView = null
+        if (asked != null) applyZoom(asked, Offset.Unspecified)
+        else if (zoom !in range) setZoom(zoom)
+    }
+
     /**
      * The viewport's size in px. A change keeps the point of the page at the viewport's centre
      * where it can, and fits the pan into the new bounds, so a zoomed page never ends up outside a
@@ -1529,6 +1550,7 @@ public class KiteDocViewState(
 
     private fun applyZoom(zoom: Float, focal: Offset) {
         if (!zoom.isFinite()) return
+        if (attachedViews == 0) zoomAskedBeforeView = zoom
         val new = zoom.coerceIn(zoomRange.start, zoomRange.endInclusive)
         val old = this.zoom
         if (new == old) return
@@ -1558,6 +1580,11 @@ public class KiteDocViewState(
         animationSpec: AnimationSpec<Float> = spring(),
     ): Unit = onViewerThread {
         if (!target.isFinite()) return@onViewerThread
+        if (attachedViews == 0) {
+            // No view to animate in: its range is not known yet, so the zoom keeps the whole of the request.
+            setZoom(target, focal)
+            return@onViewerThread
+        }
         val clamped = target.coerceIn(zoomRange.start, zoomRange.endInclusive)
         // With no view and no frame clock there is nothing to animate on: the zoom goes to its target (#659).
         if (kotlinx.coroutines.currentCoroutineContext()[MonotonicFrameClock] == null) {
@@ -1591,6 +1618,7 @@ public class KiteDocViewState(
      */
     public fun resetZoom() {
         stopZoomAnimation()
+        zoomAskedBeforeView = null
         zoom = 1f.coerceIn(zoomRange.start, zoomRange.endInclusive)
         panOffset = Offset.Zero
     }
