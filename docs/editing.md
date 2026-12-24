@@ -157,12 +157,23 @@ for (page in doc.pages) {
 }
 ```
 
-!!! warning
-    A stamp can use the standard fonts only. `drawImage` and an `EmbeddedFont` throw `UnsupportedOperationException` in a stamp.
+A stamp can hold all that a new page can: standard and embedded fonts, images, see-through colours with `setAlpha`, and a page of any other format. This puts an SVG logo on every page, and the file holds the logo once:
+
+```kotlin
+val logo = KiteDoc.open(svgBytes).pages[0]
+for (page in doc.pages) {
+    editor.stampPage(page) {
+        setAlpha(0.4)
+        drawing(logo, x = 400.0, y = 30.0, width = 120.0)
+    }
+}
+```
+
+[Drawing with a canvas](writing.md#drawing-with-a-canvas) works in a stamp too, and `editor.drawingOptions` says how drawings go into the file. `stampPage` also takes the index of a page, counted from 0.
 
 - The page content and the stamp each run between their own save and restore, so a setting of the page does not change the stamp.
 - A second stamp on the same page goes over the first one. It does not replace it.
-- The editor adds the fonts of the stamp to the resources of the page, with names that do not clash with the names of the page.
+- The editor adds the fonts, images and drawings of the stamp to the resources of the page, with names that do not clash with the names of the page.
 
 An approval box with a date:
 

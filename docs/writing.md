@@ -360,6 +360,108 @@ PdfBuilder()
 
 When several pages draw the same `PdfImage` object, the PDF holds the image once.
 
+## Pages of other formats
+
+`addPage` takes a page of any document that KitePDF opens: an EPUB, an XPS file, a comic, an SVG image or another PDF. Text stays text, shapes stay shapes, and a JPEG goes in as the file it was. This turns a book into a PDF:
+
+```kotlin
+import io.github.yuroyami.kitepdf.document.KiteDoc
+
+val book = KiteDoc.open(epubBytes)
+val builder = PdfBuilder().setInfo(title = book.metadata.title).language("en")
+for (page in book.pages) {
+    builder.addPage(page) { link ->
+        val target = link.target ?: link.href?.let(book::bookmarkOf)
+        target?.let { book.pageIndexOf(book.locate(it)) }
+    }
+}
+val pdf = builder.build()
+```
+
+- The page keeps its own size. Pass a `width`, a `height` or both to change it: `addPage(page, width = 595.0, height = 842.0)` puts it on A4 as large as it goes, without stretching, in the middle.
+- Links to addresses come along. The block says what page of the new PDF a link inside the document leads to, counted from 0, or `null` for no link. Without the block those links stay out.
+- Pages of several documents can go into one PDF, and pages of your own can stand between them.
+- The PDF holds each font, image and gradient once, however many pages use it, and only the glyphs that the pages draw.
+- An effect that works on pixels, such as a blur filter of an SVG, becomes an image. So does what sits inside more than 24 transparency groups.
+- A page of a PDF comes as it looks: its form fields and notes are part of the picture. To copy such a page with all that it has, use [`graftPage`](editing.md#pages).
+
+`drawing` puts such a page inside a page of your own. The rectangle starts at its lower left corner, and the height follows from the width:
+
+```kotlin
+val logo = KiteDoc.open(svgBytes).pages[0]
+val builder = PdfBuilder()
+repeat(3) { i ->
+    builder.page {
+        drawing(logo, x = 72.0, y = 720.0, width = 90.0)
+        text(StandardFont.Helvetica, 12.0, 72.0, 690.0, "Page ${i + 1}")
+    }
+}
+```
+
+The logo is in the file once.
+
+## Drawing with a canvas
+
+`KiteCanvas` is what every KitePDF renderer draws on. `drawnPage` gives you one that writes a page, so code that draws on a screen can also make a PDF. Its origin is the top left corner and y runs down:
+
+```kotlin
+import io.github.yuroyami.kitecanvas.vector.KitePath
+import io.github.yuroyami.kitepdf.core.render.RgbColor
+
+builder.drawnPage(width = 400.0, height = 300.0) { canvas, ctm ->
+    val triangle = KitePath.Builder().apply { moveTo(200.0, 50.0); lineTo(350.0, 250.0); lineTo(50.0, 250.0); close() }.build()
+    canvas.fillPath(triangle, ctm, RgbColor(0.8, 0.1, 0.1), evenOdd = false, alpha = 0.5)
+}
+```
+
+- `drawing(x, y, width, height) { canvas, ctm -> }` does the same for a part of a page.
+- When a block cannot hold the drawing, for example in a suspend function, get a canvas from `newPageCanvas(width, height)`, draw on it, and add it with `addPage(canvas)`.
+
+`drawingOptions` says how drawings and pages of other formats go into the file. It counts for what you add after it:
+
+```kotlin
+builder.drawingOptions(
+    PdfDrawingOptions(
+        textAsOutlines = false,   // true writes the shapes of the letters, which nobody can search or copy
+        pixelsPerPoint = 3.0,     // the resolution of what can only be an image: 3.0 is 216 dpi
+        jpegQuality = 85,         // JPEG for those images; without it they keep every pixel
+        onWarning = { println(it) },
+    ),
+)
+```
+
+!!! note
+    Text without a font of its own, as in many EPUB files, takes the fonts that KitePDF brings. A letter that they do not have, such as an Arabic one, does not show, and `onWarning` tells you. Pass `hostOutlines` to take the shapes of such letters from the fonts of the device.
+
+## Links
+
+`link` makes a rectangle of the last page a link, to an address or to another page. The rectangle is in points from the lower left corner:
+
+```kotlin
+import io.github.yuroyami.kitepdf.core.KiteRectangle
+
+builder
+    .page { text(StandardFont.Helvetica, 12.0, 72.0, 700.0, "The website, and the last chapter") }
+    .link(KiteRectangle(72.0, 696.0, 135.0, 712.0), "https://example.com/")
+    .link(KiteRectangle(160.0, 696.0, 260.0, 712.0), toPage = 7, top = 792.0)
+```
+
+Pages are counted from 0. `toPage` can be a page that you add later, but it must be there when `build()` runs. `page` puts the link on another page than the last one.
+
+## How the document opens
+
+```kotlin
+import io.github.yuroyami.kitepdf.PageLayout
+import io.github.yuroyami.kitepdf.PageMode
+import io.github.yuroyami.kitepdf.PdfViewerPreferences
+
+builder
+    .language("ar")                        // what a screen reader goes by
+    .pageLayout(PageLayout.TwoPageRight)   // two pages side by side, the first one alone
+    .pageMode(PageMode.UseOutlines)        // with the outline open
+    .viewerPreferences(PdfViewerPreferences(direction = PdfViewerPreferences.ReadingDirection.RightToLeft))
+```
+
 ## Password protection
 
 `encrypt` protects the new document with AES-256. The user password and the owner password both open the file. The permissions ask readers not to print, copy or change the document, but a reader can ignore them (see [Permissions](reading.md#permissions)).
@@ -389,7 +491,9 @@ val bytes = PdfBuilder()
 
 ## Compression
 
-`build()` compresses the content stream of each page. `build(compress = false)` leaves the content streams as plain text, so you can read them in a text editor. Images and embedded fonts are compressed either way.
+`build()` compresses the content stream of each page. `build(compress = false)` leaves the content streams as plain text, so you can read them in a text editor. Images, embedded fonts and drawings inside a page are compressed either way.
+
+`buildTo(sink)` writes the file into a `KiteByteSink` instead of an array.
 
 ## A complete page
 
