@@ -89,7 +89,7 @@ public object KiteXml {
             val c = xml[i]
             // A comment in a script or a style of HTML is part of its text (HTML, 13.2.5.4; #1268). XML has no raw text.
             val raw = html && foreign == 0
-            if (c == '<' && (rawText == null || opensInRawText(xml, i, rawText, raw, rawEndFrom))) {
+            if (c == '<' && (if (rawText == null) opensMarkup(xml, i, html) else opensInRawText(xml, i, rawText, raw, rawEndFrom))) {
                 when {
                     xml.startsWith("<!--", i) -> {
                         // The end is the first --> after <!, so <!--> and <!---> are empty comments, as HTML has them.
@@ -144,8 +144,8 @@ public object KiteXml {
                 }
             } else {
                 var end = xml.indexOf('<', i + 1).let { if (it < 0) n else it }
-                if (rawText != null) {
-                    while (end < n && !opensInRawText(xml, end, rawText, raw, rawEndFrom)) end = xml.indexOf('<', end + 1).let { if (it < 0) n else it }
+                while (end < n && !(if (rawText == null) opensMarkup(xml, end, html) else opensInRawText(xml, end, rawText, raw, rawEndFrom))) {
+                    end = xml.indexOf('<', end + 1).let { if (it < 0) n else it }
                 }
                 val text = xml.substring(i, end)
                 // Raw text has no character references.
@@ -154,6 +154,17 @@ public object KiteXml {
             }
         }
         return out
+    }
+
+    /**
+     * Whether the `<` at [at] opens a tag, a comment, a declaration or an instruction. One before
+     * anything but a letter, `/`, `!` or `?` is text (HTML, 13.2.5.6). XML has it as an error, and the
+     * words after it show there too. An XML name may also start with `_`, `:` or a letter past ASCII.
+     */
+    private fun opensMarkup(xml: String, at: Int, html: Boolean): Boolean {
+        val c = xml.getOrNull(at + 1) ?: return false
+        return c in 'a'..'z' || c in 'A'..'Z' || c == '/' || c == '!' || c == '?' ||
+            !html && (c == '_' || c == ':' || c > '\u007F' && (c.isLetter() || c.isSurrogate()))
     }
 
     /** Whether an end tag of [name] starts after [from]. */
