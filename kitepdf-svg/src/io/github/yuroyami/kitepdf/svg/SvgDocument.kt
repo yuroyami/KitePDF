@@ -8,6 +8,7 @@ import io.github.yuroyami.kitepdf.core.KiteFormatException
 import io.github.yuroyami.kitepdf.core.KiteLink
 import io.github.yuroyami.kitepdf.core.KiteLock
 import io.github.yuroyami.kitepdf.core.KiteMetadata
+import io.github.yuroyami.kitepdf.core.KiteMotion
 import io.github.yuroyami.kitepdf.core.KitePage
 import io.github.yuroyami.kitepdf.core.KiteRawApi
 import io.github.yuroyami.kitepdf.core.KiteReadingItem
@@ -31,6 +32,9 @@ import io.github.yuroyami.kitecanvas.vector.KiteMatrix
  * `<a>` with an `href` as a link in [KitePage.hyperlinks], and the text it
  * draws in [KitePage.textContent].
  *
+ * An SVG with animations moves through [KitePage.motion]. The page itself draws the picture
+ * without them.
+ *
  * Scripts in the SVG do not run by themselves. `SvgScriptRunner` of `kitepdf-javascript` runs them,
  * and the page then draws what they made of the picture (see [isScripted]).
  *
@@ -52,7 +56,7 @@ public class SvgDocument private constructor(
 
     /** What the page shows now. A script's change puts another in its place, so a render that began goes on with its own. */
     @kotlin.concurrent.Volatile
-    internal var shown: Shown = Shown(image, 0)
+    internal var shown: Shown = Shown(image, 0, null)
         private set
 
     private val lock = KiteLock()
@@ -92,6 +96,18 @@ public class SvgDocument private constructor(
         return { lock.withLock { listeners.remove(listener) } }
     }
 
+    /**
+     * The time in milliseconds that the scripts of the SVG see, for the motion of the trees that
+     * [replaceTree] gets from now on (#1378). Null while no scripts run.
+     */
+    @KiteRawApi
+    @kotlin.concurrent.Volatile
+    public var clock: (() -> Long)? = null
+
+    /** The picture that the page shows now. */
+    @KiteRawApi
+    public val image: SvgImage get() = shown.image
+
     /** The text of the SVG, for the DOM that its scripts see, or an empty string for one without scripts. */
     @KiteRawApi
     public val markup: String get() = source.orEmpty()
@@ -109,7 +125,7 @@ public class SvgDocument private constructor(
             val next = image ?: SvgImage.fromElement(
                 KiteXmlNode.Element("svg", mapOf("width" to "${before.image.width}", "height" to "${before.image.height}")),
             ) ?: before.image
-            shown = Shown(next, before.version + 1)
+            shown = Shown(next, before.version + 1, clock)
             listeners.toList()
         }.forEach { it() }
     }
@@ -127,7 +143,9 @@ public class SvgDocument private constructor(
     }
 
     /** One state of the picture, with what is read of it once: its links and its text. */
-    internal class Shown(val image: SvgImage, val version: Int) {
+    internal class Shown(val image: SvgImage, val version: Int, clock: (() -> Long)?) {
+        /** Found when it is first asked for, so a document that nobody plays pays nothing for it. */
+        val motion: KiteMotion? by lazy { image.motion?.let { SvgPageMotion(image, version, it, clock) } }
         val linkPass: SvgLinkCanvas by lazy { image.links(KiteMatrix.IDENTITY) }
         val text: KiteStructuredText by lazy { SvgTextContent.of(linkPass).text }
         val reading: List<KiteReadingItem> by lazy { SvgReadingOrder(image::find).items(linkPass.reading) }
@@ -220,12 +238,7 @@ public class SvgPage internal constructor(
     private fun render(canvas: KiteCanvas, deviceCtm: KiteMatrix, cancellation: KiteCancellation?) {
         // A script may put another image in place while this one draws.
         val image = image
-        canvas.beginPage(image.width, image.height, deviceCtm)
-        // An image decode reads the cancellation too, so one large embedded image cannot hold the render (#905).
-        io.github.yuroyami.kitepdf.core.runCancellableDecodes(cancellation) {
-            image.render(canvas, deviceCtm, loadResource = null, stop = cancellation)
-        }
-        canvas.endPage()
+        image.drawPage(canvas, deviceCtm, cancellation) { image.render(canvas, deviceCtm, loadResource = null, stop = cancellation) }
     }
 
     /** The text the image draws, for search and selection (#523). */
@@ -242,4 +255,7 @@ public class SvgPage internal constructor(
      * element with that id to the top of the view. Any other link leaves the document (#433).
      */
     override val hyperlinks: List<KiteLink> get() = document.shown.hyperlinks
+
+    /** The animations of the SVG, SMIL and CSS, or null for one that stands still (#1378). A script's change gives another motion. */
+    override val motion: KiteMotion? get() = document.shown.motion
 }
