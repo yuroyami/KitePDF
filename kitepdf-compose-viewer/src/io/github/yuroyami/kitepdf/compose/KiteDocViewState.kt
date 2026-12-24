@@ -1190,10 +1190,11 @@ public class KiteDocViewState(
     }
 
     /**
-     * Whether animated GIF, APNG and WebP images of a book or a comic play while their page is on
-     * screen (#939). Null, the default, follows the platform's reduced-motion setting: they play
-     * unless the reader asked for less motion. False shows each image's first frame, as a render
-     * outside the viewer does; true plays them whatever the platform says.
+     * Whether animated GIF, APNG and WebP images of a book or a comic (#939), and the animations of
+     * an SVG (#1378), play while their page is on screen. Null, the default, follows the platform's
+     * reduced-motion setting: they play unless the reader asked for less motion. False shows each
+     * image's first frame and an SVG without its animations, as a render outside the viewer does;
+     * true plays them whatever the platform says.
      */
     public var animateImages: Boolean? by mutableStateOf(null)
 
@@ -1202,6 +1203,25 @@ public class KiteDocViewState(
 
     /** Whether the pages play their animated images now: [animateImages], or the platform's setting. */
     internal val playsAnimations: Boolean get() = animateImages ?: !platformReducedMotion
+
+    /** The pages that move, with their clocks (#1378). A page that stands still has no entry. */
+    private var motions by mutableStateOf<Map<KitePage, PageMotion>>(emptyMap())
+
+    /** Keeps [found], the motion that [page] has now, and answers with its clock. */
+    internal fun keepMotion(page: KitePage, found: io.github.yuroyami.kitepdf.core.KiteMotion?): PageMotion? {
+        if (found == null) {
+            if (page in motions) motions = motions - page
+            return null
+        }
+        motions[page]?.let { it.update(found); return it }
+        val fresh = PageMotion(found)
+        // A new layout of a book gives new pages, so the clocks of the oldest pages go.
+        motions = motions.entries.toList().takeLast(MAX_MOTIONS - 1).associate { it.toPair() } + (page to fresh)
+        return fresh
+    }
+
+    /** The clock of [page], if it has moved in this viewer. */
+    internal fun motionKeptOf(page: KitePage): PageMotion? = motions[page]
 
     /** The frames each page's animated images show, as a number that changes with any of them (#939). */
     private val animationFrames = mutableStateMapOf<KitePage, Int>()
