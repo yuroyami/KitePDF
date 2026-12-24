@@ -228,7 +228,12 @@ public class SvgImage private constructor(
         val filterDepth: Int = 0,
         /** The targets of the uses the walk is inside, for the cycle check of drawUse (#991). */
         val useTargets: List<KiteXmlNode.Element> = emptyList(),
+        /** The size that a `<use>` gives the `<svg>` it references, for that element alone (#1371). */
+        val useSize: UseSize? = null,
     )
+
+    /** The `width` and `height` of a `<use>` in user units, each null when it has none to give. */
+    private class UseSize(val width: Double?, val height: Double?)
 
     // The canvas travels as a parameter, exactly like ctm and Paint: a field
     // here made render() non-reentrant, so two concurrent renders of the same
@@ -492,7 +497,8 @@ public class SvgImage private constructor(
      * A nested `<svg>` opens a new viewport (SVG 1.1, 7.9, #176): the box at its
      * x and y, width by height, clips what it holds, and its own viewBox maps
      * into that box. `overflow` visible or auto lets the content out of it. A zero width or height draws nothing. A percentage
-     * resolves against its nearest containing viewport.
+     * resolves against its nearest containing viewport. The size of a `<use>` that references the
+     * element stands for its own, side by side (SVG 2, 5.6; #1371).
      */
     private fun drawNestedSvg(
         el: KiteXmlNode.Element,
@@ -507,14 +513,14 @@ public class SvgImage private constructor(
             val raw = el.attrs[name]?.trim() ?: return whole
             return parseLen(raw, paint.fontSize, whole)
         }
-        val w = size("width", paint.viewportWidth)
-        val h = size("height", paint.viewportHeight)
+        val w = paint.useSize?.width ?: size("width", paint.viewportWidth)
+        val h = paint.useSize?.height ?: size("height", paint.viewportHeight)
         if (w <= 0.0 || h <= 0.0) return
         val origin = compose(ctm, KiteMatrix.translation(num(el, "x", paint), num(el, "y", paint)))
         val vb = (el.attrs["viewBox"] ?: el.attrs["viewbox"])?.let { numbers(it) }?.takeIf { it.size >= 4 && it[2] > 0 && it[3] > 0 }
         val inner = if (vb == null) origin
         else compose(origin, viewBoxFit(vb, w, h, el.attrs["preserveAspectRatio"] ?: el.attrs["preserveaspectratio"]).matrix)
-        val innerPaint = paint.copy(viewportWidth = vb?.get(2) ?: w, viewportHeight = vb?.get(3) ?: h)
+        val innerPaint = paint.copy(viewportWidth = vb?.get(2) ?: w, viewportHeight = vb?.get(3) ?: h, useSize = null)
         val clip = clipsOverflow(el)
         if (clip) canvas.pushClip(KitePath.Builder().apply { rectangle(0.0, 0.0, w, h) }.build(), origin, evenOdd = false)
         try {
@@ -567,7 +573,10 @@ public class SvgImage private constructor(
                 if (clip) canvas.popClip()
             }
         } else {
-            walk(target, moved, inner, canvas, load, depth + 1, stop)
+            fun size(name: String, whole: Double) = el.attrs[name]?.let { lengthIn(it, paint.fontSize, whole) }?.takeIf { it >= 0.0 && it.isFinite() }
+            val sized = if (target.tag.lowercase() != "svg") inner
+            else inner.copy(useSize = UseSize(size("width", paint.viewportWidth), size("height", paint.viewportHeight)))
+            walk(target, moved, sized, canvas, load, depth + 1, stop)
         }
     }
 
@@ -2045,6 +2054,7 @@ public class SvgImage private constructor(
             viewport = p.viewport,
             viewportWidth = p.viewportWidth, viewportHeight = p.viewportHeight,
             patterns = p.patterns, maskDepth = p.maskDepth, filterDepth = p.filterDepth,
+            useSize = if (el.tag.lowercase() == "svg") p.useSize else null,
         )
     }
 
