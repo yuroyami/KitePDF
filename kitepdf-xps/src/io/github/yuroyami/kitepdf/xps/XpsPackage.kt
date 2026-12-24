@@ -11,7 +11,7 @@ import io.github.yuroyami.kitepdf.core.zip.ZipReader
 
 /** OPC part access, ECMA-388 §9 and the OPC ZIP mapping in ISO/IEC 29500-2. */
 internal class XpsPackage(
-    private val zip: ZipReader,
+    val zip: ZipReader,
     /** The markup of the parsed pages the package keeps. */
     parsedPageBytes: Long = PARSED_PAGE_BYTES,
     /** The decoded image brushes the package keeps. */
