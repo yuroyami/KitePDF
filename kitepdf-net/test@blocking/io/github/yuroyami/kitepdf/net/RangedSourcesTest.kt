@@ -1,10 +1,12 @@
 package io.github.yuroyami.kitepdf.net
 
 import io.github.yuroyami.kitepdf.PdfDocument
+import io.github.yuroyami.kitepdf.core.ByteArrayBuilder
 import io.github.yuroyami.kitepdf.core.KiteFormatException
 import io.github.yuroyami.kitepdf.core.KiteRawApi
 import io.github.yuroyami.kitepdf.core.parser.PdfDictionary
 import io.github.yuroyami.kitepdf.core.parser.PdfStream
+import io.github.yuroyami.kitepdf.core.render.RecordingCanvas
 import io.github.yuroyami.kitepdf.document.KiteDoc
 import io.github.yuroyami.kitepdf.epub.EpubDocument
 import io.github.yuroyami.kitepdf.writer.PdfBuilder
@@ -184,6 +186,65 @@ class RangedSourcesTest {
         assertEquals(1, failed, "a request failed")
         assertTrue(first != expected[1], "the failed request damaged nothing, so the test shows nothing")
         assertEquals(expected[1], doc.pages[1].extractText())
+    }
+
+    /** [count] pages, each object in front of its content and an image of 66 KB, with the page tree at the end, as FPDF writes them. */
+    private fun scan(count: Int, perNode: Int): ByteArray {
+        val out = ByteArrayBuilder(count * 70_000)
+        val offsets = ArrayList<Int>()
+        fun obj(body: String, data: ByteArray? = null): Int {
+            offsets += out.size()
+            out.append("${offsets.size} 0 obj\n$body\n".encodeToByteArray())
+            if (data != null) { out.append("stream\n".encodeToByteArray()); out.append(data); out.append("\nendstream\n".encodeToByteArray()) }
+            out.append("endobj\n".encodeToByteArray())
+            return offsets.size
+        }
+        out.append("%PDF-1.4\n".encodeToByteArray())
+        val nodes = if (perNode >= count) 0 else (count + perNode - 1) / perNode
+        val firstNode = count * 3 + 1
+        val root = firstNode + nodes
+        val image = ByteArray(256 * 258) { (it * 31).toByte() }
+        for (i in 0 until count) {
+            val parent = if (nodes == 0) root else firstNode + i / perNode
+            val at = offsets.size + 1
+            obj("<< /Type /Page /Parent $parent 0 R /MediaBox [0 0 200 ${200 + i}] /Contents ${at + 1} 0 R /Resources << /XObject << /I ${at + 2} 0 R >> >> >>")
+            val content = "q 200 0 0 200 0 0 cm /I Do Q".encodeToByteArray()
+            obj("<< /Length ${content.size} >>", content)
+            obj("<< /Type /XObject /Subtype /Image /Width 256 /Height 258 /BitsPerComponent 8 /ColorSpace /DeviceGray /Length ${image.size} >>", image)
+        }
+        val kids = (0 until count).map { it * 3 + 1 }
+        for ((n, part) in kids.chunked(perNode).withIndex().filter { nodes > 0 }) {
+            check(n + firstNode == offsets.size + 1)
+            obj("<< /Type /Pages /Parent $root 0 R /Count ${part.size} /Kids [${part.joinToString(" ") { "$it 0 R" }}] >>")
+        }
+        obj("<< /Type /Pages /Count $count /Kids [${(if (nodes == 0) kids else (firstNode until root).toList()).joinToString(" ") { "$it 0 R" }}] >>")
+        val catalog = obj("<< /Type /Catalog /Pages $root 0 R >>")
+        val xref = out.size()
+        out.append("xref\n0 ${offsets.size + 1}\n0000000000 65535 f \n".encodeToByteArray())
+        for (o in offsets) out.append("${o.toString().padStart(10, '0')} 00000 n \n".encodeToByteArray())
+        out.append("trailer\n<< /Size ${offsets.size + 1} /Root $catalog 0 R >>\nstartxref\n$xref\n%%EOF\n".encodeToByteArray())
+        return out.toByteArray()
+    }
+
+    /** Each page once cost a request for the object of every page of the document (#1058). */
+    @Test
+    fun a_page_draws_after_the_requests_of_its_own_branch() = runTest {
+        for (perNode in listOf(1000, 15)) {
+            val server = Server(scan(210, perNode))
+            suspend fun requestsOf(page: Int): Int {
+                server.requests = 0
+                val doc = assertIs<PdfDocument>(KiteDoc.openUrlRanged("https://example.org/scan.pdf", server.client))
+                assertEquals(210, doc.pageCountIn(0))
+                assertEquals(200.0 + page, doc.pages[page].displayHeight)
+                val canvas = RecordingCanvas().also { doc.pages[page].renderTo(it) }
+                assertEquals(1, canvas.calls.filterIsInstance<RecordingCanvas.Call.Image>().size)
+                return server.requests
+            }
+            val first = requestsOf(0)
+            assertTrue(first < 10, "$perNode pages to a node: page 1 drew after $first requests")
+            val far = requestsOf(199)
+            assertTrue(far < 20, "$perNode pages to a node: page 200 drew after $far requests")
+        }
     }
 
     @Test
