@@ -6,7 +6,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
-/** FictionBook 2 files with several bodies (#1186); FictionBook 2 files with odd beginnings (#1187). */
+/** FictionBook 2 files with several bodies (#1186); FictionBook 2 files with odd beginnings (#1187); HTML files that declare an encoding (#1199). */
 class Fb2AndHtmlInputTest {
 
     private fun textOf(book: EpubDocument): String =
@@ -66,5 +66,24 @@ class Fb2AndHtmlInputTest {
         for (other in listOf("""<html xmlns="http://www.w3.org/1999/xhtml"><body><p>&lt;p> and <![CDATA[<FictionBook>]]></p></body></html>""", "a text on <FictionBook >", "<!-- <FictionBook>", "", "<")) {
             assertFalse(EpubDocument.isFb2(other.encodeToByteArray()), other)
         }
+    }
+
+    // ---- #1199 ----
+
+    @Test
+    fun an_html_file_reads_in_the_encoding_it_declares() {
+        fun latin1(s: String) = ByteArray(s.length) { s[it].code.toByte() }
+        val body = "<body><p>café déjà</p></body></html>"
+        val files = listOf(
+            latin1("<!DOCTYPE html><html><head><meta charset='iso-8859-1'><title>t</title></head>$body"),
+            latin1("<?xml version='1.0' encoding='ISO-8859-1'?><html xmlns=\"http://www.w3.org/1999/xhtml\"><head><title>t</title></head>$body"),
+            latin1("<!DOCTYPE html><html><head><title>t</title></head>$body"),
+            "<!DOCTYPE html><html><head><meta charset='utf-8'><title>t</title></head>$body".encodeToByteArray(),
+            utf16("<!DOCTYPE html><html><head><meta charset=\"utf-16\"><title>t</title></head>$body"),
+        )
+        for ((i, bytes) in files.withIndex()) assertEquals("café déjà", textOf(EpubDocument.openHtml(bytes)), "file $i")
+        // "Привет мир" in windows-1251.
+        val russian = latin1("<!DOCTYPE html><html><head><meta charset=windows-1251></head><body><p>\u00CF\u00F0\u00E8\u00E2\u00E5\u00F2 \u00EC\u00E8\u00F0</p></body></html>")
+        assertEquals("Привет мир", textOf(EpubDocument.openHtml(russian)))
     }
 }

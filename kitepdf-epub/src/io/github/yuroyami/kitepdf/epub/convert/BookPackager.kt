@@ -55,7 +55,8 @@ internal class BookPackager(private val title: String, private val language: Str
         entries += "META-INF/container.xml" to container.encodeToByteArray()
         entries += "OEBPS/content.opf" to opf.encodeToByteArray()
         entries += "OEBPS/nav.xhtml" to navDoc.encodeToByteArray()
-        for (c in chapters) entries += "OEBPS/${c.file}" to c.markup.encodeToByteArray()
+        // The mark says UTF-8 over a declaration of the page's old encoding, which it was decoded from (#1199).
+        for (c in chapters) entries += "OEBPS/${c.file}" to ("\uFEFF" + c.markup.removePrefix("\uFEFF")).encodeToByteArray()
         for (r in resources) entries += "OEBPS/${r.first}" to r.second
         return storedZip(entries)
     }
