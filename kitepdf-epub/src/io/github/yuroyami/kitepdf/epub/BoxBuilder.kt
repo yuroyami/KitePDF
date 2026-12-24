@@ -8,6 +8,7 @@ import io.github.yuroyami.kitepdf.svg.SvgImage
 import io.github.yuroyami.kitepdf.core.css.CssValues
 import io.github.yuroyami.kitepdf.core.xml.KiteXmlNode
 
+import io.github.yuroyami.kitepdf.epub.css.CssPosition
 import io.github.yuroyami.kitepdf.epub.css.BorderStyle
 import io.github.yuroyami.kitepdf.epub.css.ComputedStyle
 import io.github.yuroyami.kitepdf.epub.css.CssClear
@@ -56,6 +57,8 @@ internal class BoxBuilder(
     private val canvasImages: (String) -> KiteImageData? = { null },
     /** Whether the book holds a file at a zip path or data URL, so that an object shows it and not its fallback (#612). */
     private val hasFile: (String) -> Boolean = { false },
+    /** Whether the picture at a zip path or URL decodes, or keeps a place until it lands, so that its `alt` text does not show (#1215). */
+    private val showsPicture: (String) -> Boolean = { true },
     private val resolveHref: (String) -> String,
 ) {
     fun build(root: KiteXmlNode.Element): BlockBox =
@@ -223,7 +226,7 @@ internal class BoxBuilder(
             if (isRoot || anonymous) return
             val pc = resolver.computePseudo(el, ancestors, style, side) ?: return
             if (pc.style.display == Display.BLOCK || pc.style.display == Display.FLEX || pc.style.display == Display.GRID) land(pc.style, listOf(pseudoBlock(pc)))
-            else inl.appendText(pc.text, pc.style)
+            else inl.appendGenerated(pc, style)
         }
 
         /** Places [child]. A block or list-item element comes back as the frame that builds it. */
@@ -233,7 +236,7 @@ internal class BoxBuilder(
             val cs = resolver.compute(child, childAncestors, style)
             when (cs.display) {
                 Display.NONE -> {}
-                Display.INLINE, Display.INLINE_BLOCK -> processInline(child, cs, childAncestors, inl, pendingAnchors, ::hoist, sem)
+                Display.INLINE, Display.INLINE_BLOCK -> processInline(child, cs, childAncestors, inl, pendingAnchors, ::hoist, sem, style)
                 Display.TABLE -> land(cs, buildTable(child, cs, childAncestors, sem))
                 Display.LIST_ITEM -> return BuildFrame(child, cs, childAncestors, nextMarker(child, cs).takeIf { cs.visible }, cs.ink, parentSem = sem)
                 // BLOCK, plus stray table parts outside a table: treat as blocks (no text lost).
@@ -257,23 +260,14 @@ internal class BoxBuilder(
                     // A hidden image generates no box: it is not decoded, drawn or given room
                     // (CSS Display 3, 2.5, #424).
                     if (cs.display == Display.NONE) return true
-                    val aw = child.attrs["width"]?.trim()?.removeSuffix("px")?.toDoubleOrNull()
-                    val ah = child.attrs["height"]?.trim()?.removeSuffix("px")?.toDoubleOrNull()
                     // img is inline by default (CSS): it flows on the line
                     // unless the author blocks or floats it.
                     if ((cs.display == Display.INLINE || cs.display == Display.INLINE_BLOCK) &&
                         cs.cssFloat == CssFloat.NONE
                     ) {
-                        inl.addImage(
-                            resolveHref(src), style, cs.pageDeclaredWidthPt ?: aw?.times(0.75), cs.pageDeclaredHeightPt ?: ah?.times(0.75), child.attrs["alt"], cs.objectFit, smoothImages = cs.smoothImages, visible = cs.visible, percents = cs.percents?.keys.orEmpty(),
-                            element = child.takeIf { tracksElements },
-                        )
+                        addPicture(child, ImageBox(cs, resolveHref(src)), style, inl, sem)
                     } else {
-                        // The attributes are CSS pixels, 0.75pt each, in block mode too (#112).
-                        val image = ImageBox(cs, resolveHref(src), attrWidth = aw?.times(0.75), attrHeight = ah?.times(0.75))
-                        image.semantics = imageSemantics(child, sem)
-                        image.source = child
-                        landKeepingIds(cs, image)
+                        landKeepingIds(cs, pictureBox(child, ImageBox(cs, resolveHref(src)), sem))
                     }
                 }
                 return true
@@ -318,7 +312,7 @@ internal class BoxBuilder(
                 if ((cs.display == Display.INLINE || cs.display == Display.INLINE_BLOCK) && cs.cssFloat == CssFloat.NONE &&
                     hasTextBeside(child)
                 ) {
-                    inl.addImage("", style, cs.pageDeclaredWidthPt ?: w, cs.pageDeclaredHeightPt ?: h, alt = "", objectFit = cs.objectFit, smoothImages = cs.smoothImages, visible = cs.visible, percents = cs.percents?.keys.orEmpty(), svg = svg, element = child.takeIf { tracksElements })
+                    inl.addImage(ImageBox(cs, "", svg, attrWidth = w, attrHeight = h), style, alt = "", element = child.takeIf { tracksElements })
                 } else {
                     landKeepingIds(cs, ImageBox(cs, "", svg, attrWidth = w, attrHeight = h).also { it.source = child })
                 }
@@ -335,9 +329,8 @@ internal class BoxBuilder(
                         for (id in svgIds(child)) { pendingAnchors += id; inl.mark(id) }
                         val svgSem = svgSemantics(child, sem)
                         inl.addImage(
-                            "", style, cs.pageDeclaredWidthPt ?: svgSizePt(child.attrs["width"], cs), cs.pageDeclaredHeightPt ?: svgSizePt(child.attrs["height"], cs),
-                            alt = if (svgSem.hidden) "" else svgSem.label, objectFit = cs.objectFit, smoothImages = cs.smoothImages, visible = cs.visible, percents = cs.percents?.keys.orEmpty(), svg = svg,
-                            element = child.takeIf { tracksElements },
+                            ImageBox(cs, "", svg, attrWidth = svgSizePt(child.attrs["width"], cs), attrHeight = svgSizePt(child.attrs["height"], cs)), style,
+                            alt = if (svgSem.hidden) "" else svgSem.label, element = child.takeIf { tracksElements },
                         )
                     }
                     return true
@@ -554,7 +547,46 @@ internal class BoxBuilder(
     }
 
     /** A canvas's size in points: its `width` or `height` in CSS pixels, at 0.75 point each. */
-    private fun canvasSizePt(drawing: KiteXmlNode.Element, name: String): Double? = drawing.attrs[name]?.toDoubleOrNull()?.times(0.75)
+    /** The box of the `<img>` [el] outside a line: [image], or its `alt` text in a block when the picture does not show (#1215). */
+    private fun pictureBox(el: KiteXmlNode.Element, image: ImageBox, parentSem: BoxSemantics?): LayoutBox {
+        val alt = missingAlt(el, image)
+        val box = if (alt == null) image.also { it.semantics = imageSemantics(el, parentSem) } else altBlock(alt, image.style, parentSem)
+        box.source = el
+        return box
+    }
+
+    /** Puts the `<img>` [el] on the line of an element of [outer]: [image], or its `alt` text when the picture does not show (#1215). */
+    private fun addPicture(el: KiteXmlNode.Element, image: ImageBox, outer: ComputedStyle, inl: Inline, parentSem: BoxSemantics?) {
+        val cs = image.style
+        val alt = missingAlt(el, image)
+        when {
+            alt == null -> inl.addImage(image, outer, el.attrs["alt"], el.takeIf { tracksElements })
+            // A size of the picture still keeps a box, with the text in it.
+            (cs.widthPt != null || cs.heightPt != null) && cs.writingMode == WritingMode.HORIZONTAL && !inl.inBox ->
+                inl.addBlock(altBlock(alt, cs, parentSem).also { it.source = el }, outer)
+            else -> {
+                val previous = inl.beginSpan(cs, outer)
+                inl.appendText(alt, cs)
+                inl.endSpan(previous)
+            }
+        }
+    }
+
+    private fun altBlock(alt: String, cs: ComputedStyle, parentSem: BoxSemantics?): BlockBox {
+        val inl = Inline()
+        inl.appendText(alt, cs)
+        return BlockBox(cs, listOf(TextBlockBox(cs, inl.take()).also { it.semantics = parentSem }))
+    }
+
+    /**
+     * The `alt` text of [el] when its picture has no image, which then stands for it, or null
+     * (HTML, 15.4.2). A remote picture sized on both sides keeps its box until it lands (#38).
+     */
+    private fun missingAlt(el: KiteXmlNode.Element, image: ImageBox): String? {
+        val alt = el.attrs["alt"]?.takeIf { it.isNotBlank() } ?: return null
+        val waits = isRemoteUrl(image.zipPath) && (image.style.widthPt ?: 0.0) > 0.0 && (image.style.heightPt ?: 0.0) > 0.0
+        return alt.takeIf { !waits && !showsPicture(image.zipPath) }
+    }
 
     /** Whether [box] has a line in normal flow for the marker of the item that holds it (#1214). */
     private fun hasLine(box: LayoutBox): Boolean = when (box) {
@@ -563,6 +595,8 @@ internal class BoxBuilder(
         is TableBox -> !box.style.outOfFlow && box.rows.any { row -> row.cells.any(::hasLine) }
         else -> false
     }
+
+    private fun canvasSizePt(drawing: KiteXmlNode.Element, name: String): Double? = drawing.attrs[name]?.toDoubleOrNull()?.times(0.75)
 
     /**
      * The `width` or `height` attribute of an inline `<svg>` in points: a bare number is
@@ -579,7 +613,7 @@ internal class BoxBuilder(
         val run = InlineRun(
             text = pc.text, fontSizePt = pc.style.fontSizePt,
             bold = pc.style.bold, fontWeight = pc.style.fontWeight, italic = pc.style.italic, family = pc.style.fontFamily,
-            color = pc.style.color, colorAlpha = pc.style.colorAlpha, visible = pc.style.visible, valign = pc.style.verticalAlign, underline = pc.style.underline,
+            color = pc.style.color, colorAlpha = pc.style.colorAlpha, visible = pc.style.visible, underline = pc.style.underline,
             fontFamilyNames = pc.style.fontFamilyNames,
             synthesis = pc.style.synthesis,
             lineThrough = pc.style.lineThrough,
@@ -893,6 +927,8 @@ internal class BoxBuilder(
         anchorSink: MutableList<String>,
         hoist: (List<LayoutBox>) -> Unit,
         parentSem: BoxSemantics? = null,
+        /** The style of the element around it. */
+        outerStyle: ComputedStyle,
     ) {
         // Inline elements never get a box; their ids wait for the next hoisted
         // block, and attach to the enclosing block when none follows.
@@ -911,13 +947,14 @@ internal class BoxBuilder(
         // An inline-block is one unit of its line (#840). With inline content it gets a box of its
         // own around its runs. With a block or a break inside, which this builder would hoist out
         // of the line, it is a block formatting context of its own that sits on the line as one
-        // cell (CSS 2.1, 9.2.4 and 10.3.9). Vertical text keeps the inline layout for both.
+        // cell (CSS 2.1, 9.2.4 and 10.3.9).
         val inlineBlock = style.display == Display.INLINE_BLOCK && style.cssFloat == CssFloat.NONE && !inl.inBox
         val hasBlocks = inlineBlock && hasBlockContent(el, ancestors, style)
-        val blockContent = hasBlocks && el.tag != "ruby" && style.writingMode == WritingMode.HORIZONTAL
+        val blockContent = hasBlocks && el.tag != "ruby"
         val atom = if (inlineBlock && !hasBlocks) InlineBox(style) else null
         val background = inl.beginBackground(if (atom == null && !blockContent) style.backgroundColor else null)
         val outerBox = atom?.let { inl.beginBox(it) }
+        val outerSpan = if (atom != null) inl.resetSpan() else if (blockContent) inl.span else inl.beginSpan(style, outerStyle)
         try {
             if (blockContent) {
                 val box = buildBlock(el, style, ancestors, null, CssColor.BLACK, parentSem = parentSem)
@@ -928,7 +965,7 @@ internal class BoxBuilder(
             if (el.tag == "ruby") { processRuby(el, style, ancestors, inl, anchorSink, hoist, parentSem); return }
             // Inline generated content flows with the element's own runs (a
             // block-display pseudo inside an inline element is treated inline).
-            resolver.computePseudo(el, ancestors, style, PseudoSide.BEFORE)?.let { appendPseudo(it, inl) }
+            resolver.computePseudo(el, ancestors, style, PseudoSide.BEFORE)?.let { appendPseudo(it, style, inl) }
             val childAncestors = listOf(el) + ancestors
             for (child in el.children) when (child) {
                 is KiteXmlNode.Text -> inl.appendText(child.text, style)
@@ -939,7 +976,7 @@ internal class BoxBuilder(
                     when (cs.display) {
                         Display.NONE -> {}
                         Display.INLINE, Display.INLINE_BLOCK ->
-                            processInline(child, cs, childAncestors, inl, anchorSink, hoist, parentSem)
+                            processInline(child, cs, childAncestors, inl, anchorSink, hoist, parentSem, style)
                         Display.TABLE -> land(cs, linked(buildTable(child, cs, childAncestors, parentSem), inl), inl, hoist)
                         // CSS 2.1, 9.2.1.1: a block inside an inline is hoisted
                         // to a sibling box; the inline runs resume after it. A
@@ -950,10 +987,11 @@ internal class BoxBuilder(
                     }
                 }
             }
-            resolver.computePseudo(el, ancestors, style, PseudoSide.AFTER)?.let { appendPseudo(it, inl) }
+            resolver.computePseudo(el, ancestors, style, PseudoSide.AFTER)?.let { appendPseudo(it, style, inl) }
         } finally {
             inl.endBackground(background)
             if (atom != null) inl.endBox(outerBox)
+            inl.endSpan(outerSpan)
             inl.endCombine()
             if (bidiScope) inl.endBidi()
             if (tracksElements) inl.endElement()
@@ -985,17 +1023,10 @@ internal class BoxBuilder(
                 val cs = resolver.compute(child, childAncestors, style)
                 // A hidden image generates no box, in inline content too (#424).
                 if (cs.display == Display.NONE) return true
-                val aw = child.attrs["width"]?.trim()?.removeSuffix("px")?.toDoubleOrNull()?.times(0.75)
-                val ah = child.attrs["height"]?.trim()?.removeSuffix("px")?.toDoubleOrNull()?.times(0.75)
-                if (cs.outOfFlow) {
-                    // A floated picture leaves the line, inside a link or an em too (#1192).
-                    val image = ImageBox(cs, resolveHref(src), attrWidth = aw, attrHeight = ah)
-                    image.semantics = imageSemantics(child, parentSem)
-                    image.source = child
-                    inl.addAsides(linked(listOf(image), inl))
-                    return true
-                }
-                inl.addImage(resolveHref(src), style, cs.pageDeclaredWidthPt ?: aw, cs.pageDeclaredHeightPt ?: ah, child.attrs["alt"], cs.objectFit, smoothImages = cs.smoothImages, visible = cs.visible, percents = cs.percents?.keys.orEmpty(), element = child.takeIf { tracksElements })
+                val image = ImageBox(cs, resolveHref(src))
+                // A floated picture leaves the line, inside a link or an em too (#1192).
+                if (cs.outOfFlow) inl.addAsides(linked(listOf(pictureBox(child, image, parentSem)), inl))
+                else addPicture(child, image, style, inl, parentSem)
             }
             return true
         }
@@ -1034,14 +1065,11 @@ internal class BoxBuilder(
             val cs = resolver.compute(child, childAncestors, style)
             if (cs.display != Display.NONE) SvgImage.fromElement(drawing, null, canvasImages)?.let { svg ->
                 child.attrs["id"]?.takeIf { it.isNotBlank() }?.let { anchorSink += it; inl.mark(it) }
+                val image = ImageBox(cs, "", svg, attrWidth = canvasSizePt(drawing, "width"), attrHeight = canvasSizePt(drawing, "height"))
                 if (cs.outOfFlow) {
-                    val image = ImageBox(cs, "", svg, attrWidth = canvasSizePt(drawing, "width"), attrHeight = canvasSizePt(drawing, "height"))
                     image.source = child
                     inl.addAsides(linked(listOf(image), inl))
-                } else inl.addImage(
-                    "", style, cs.pageDeclaredWidthPt ?: canvasSizePt(drawing, "width"), cs.pageDeclaredHeightPt ?: canvasSizePt(drawing, "height"),
-                    alt = "", objectFit = cs.objectFit, smoothImages = cs.smoothImages, visible = cs.visible, percents = cs.percents?.keys.orEmpty(), svg = svg, element = child.takeIf { tracksElements },
-                )
+                } else inl.addImage(image, style, alt = "", element = child.takeIf { tracksElements })
             }
             return true
         }
@@ -1053,16 +1081,12 @@ internal class BoxBuilder(
                 // Its ids are an inline element's: the block that holds the line claims them (#523).
                 for (id in svgIds(child)) { anchorSink += id; inl.mark(id) }
                 val sem = svgSemantics(child, parentSem)
+                val image = ImageBox(cs, "", svg, attrWidth = svgSizePt(child.attrs["width"], cs), attrHeight = svgSizePt(child.attrs["height"], cs))
                 if (cs.outOfFlow) {
-                    val image = ImageBox(cs, "", svg, attrWidth = svgSizePt(child.attrs["width"], cs), attrHeight = svgSizePt(child.attrs["height"], cs))
                     image.semantics = sem
                     image.source = child
                     inl.addAsides(linked(listOf(image), inl))
-                } else inl.addImage(
-                    "", style, cs.pageDeclaredWidthPt ?: svgSizePt(child.attrs["width"], cs), cs.pageDeclaredHeightPt ?: svgSizePt(child.attrs["height"], cs),
-                    alt = if (sem.hidden) "" else sem.label, objectFit = cs.objectFit, smoothImages = cs.smoothImages, visible = cs.visible, percents = cs.percents?.keys.orEmpty(), svg = svg,
-                    element = child.takeIf { tracksElements },
-                )
+                } else inl.addImage(image, style, alt = if (sem.hidden) "" else sem.label, element = child.takeIf { tracksElements })
             }
             return true
         }
@@ -1079,8 +1103,8 @@ internal class BoxBuilder(
     }
 
     /** Generated content inside an inline element: text on its line, or a box that leaves the line when it floats (#1192). */
-    private fun appendPseudo(pc: PseudoContent, inl: Inline) {
-        if (pc.style.outOfFlow) inl.addAsides(listOf(pseudoBlock(pc))) else inl.appendText(pc.text, pc.style)
+    private fun appendPseudo(pc: PseudoContent, outer: ComputedStyle, inl: Inline) {
+        if (pc.style.outOfFlow) inl.addAsides(listOf(pseudoBlock(pc))) else inl.appendGenerated(pc, outer)
     }
 
     /** Puts [boxes] of an element of [cs] inside an inline element: in its text when they leave the flow, else between the blocks. */
@@ -1152,7 +1176,7 @@ internal class BoxBuilder(
                     c.tag == "br" -> lineBreak(c, childAncestors, style, inl)
                     else -> {
                         val cs = resolver.compute(c, childAncestors, style)
-                        if (cs.display != Display.NONE) processInline(c, cs, childAncestors, inl, anchorSink, hoist, parentSem)
+                        if (cs.display != Display.NONE) processInline(c, cs, childAncestors, inl, anchorSink, hoist, parentSem, style)
                     }
                 }
             }
@@ -1176,11 +1200,41 @@ internal class BoxBuilder(
         /** Whether the runs made now are inside an inline-block's box, which a nested one does not split (#840). */
         val inBox: Boolean get() = box != null
 
-        /** Runs made until [endBox] are inside [b], an inline-block's box (#840). */
+        /**
+         * Runs made until [endBox] are inside [b], an inline-block's box, whose `vertical-align`
+         * moves the whole box and not its text (#840).
+         */
         fun beginBox(b: InlineBox): InlineBox? {
             val previous = box
             box = b
             return previous
+        }
+
+        /** The inline element around the text, when it sets the text apart (#1204, #1213). */
+        var span: InlineSpan? = null
+            private set
+
+        /** Runs made until [endSpan] are in the inline element of [style], inside an element of [outer]. */
+        fun beginSpan(style: ComputedStyle, outer: ComputedStyle): InlineSpan? {
+            val previous = span
+            if (setsApart(style, outer)) span = InlineSpan(style, previous)
+            return previous
+        }
+
+        private fun setsApart(style: ComputedStyle, outer: ComputedStyle): Boolean =
+            style.verticalAlign != CssVAlign.BASELINE || style.position == CssPosition.RELATIVE ||
+                style.fontSizePt != outer.fontSizePt || style.lineHeightPt != outer.lineHeightPt
+
+        /** Runs made until [endSpan] are in the text of an inline-block's box itself. */
+        fun resetSpan(): InlineSpan? = span.also { span = null }
+
+        fun endSpan(previous: InlineSpan?) { span = previous }
+
+        /** Generated content of an element, inline in its text. */
+        fun appendGenerated(pc: PseudoContent, outer: ComputedStyle) {
+            val previous = beginSpan(pc.style, outer)
+            appendText(pc.text, pc.style)
+            endSpan(previous)
         }
 
         fun endBox(previous: InlineBox?) { box = previous }
@@ -1343,27 +1397,18 @@ internal class BoxBuilder(
             runs.add(makeRun("￼", style).copy(block = box))
         }
 
-        /** An inline `<img>`: one U+FFFC run carrying the source + size hints. */
-        fun addImage(
-            src: String, style: ComputedStyle, cssW: Double?, cssH: Double?, alt: String? = null,
-            objectFit: ObjectFit = ObjectFit.FILL, svg: SvgImage? = null,
-            /** The `<img>` or `<svg>` itself, in a chapter that scripts run in (#41). */
-            element: KiteXmlNode.Element? = null,
-            /** `image-rendering` other than pixelated (#936). */
-            smoothImages: Boolean = true,
-            /** The picture's own `visibility` (#1197). */
-            visible: Boolean = true,
-            /** The properties of the picture that are a percentage (see [InlineRun.imagePercents]). */
-            percents: Set<String> = emptySet(),
-        ) {
+        /**
+         * An inline picture in an element of [style]: one U+FFFC run that carries it. [element] is
+         * the `<img>`, `<svg>` or `<canvas>` itself, in a chapter that scripts run in (#41).
+         */
+        fun addImage(picture: ImageBox, style: ComputedStyle, alt: String?, element: KiteXmlNode.Element?) {
             if (pendingSpace && blockHasContent && !lastWasBreak) {
                 runs.add(pendingSpaceRun ?: makeRun(" ", style))
             }
             pendingSpace = false; lastWasBreak = false; blockHasContent = true; lastCp = 0
             runs.add(
                 makeRun("￼", style).copy(
-                    imageSrc = src, imageSvg = svg, imageCssW = cssW, imageCssH = cssH, imageAlt = alt, imageObjectFit = objectFit,
-                    imageSmooth = smoothImages, visible = visible, element = element ?: this.element, imagePercents = percents,
+                    picture = picture, imageAlt = alt, visible = picture.style.visible, element = element ?: this.element,
                 ),
             )
         }
@@ -1514,8 +1559,8 @@ internal class BoxBuilder(
         private fun makeRun(text: String, style: ComputedStyle) = InlineRun(
             text = text, fontSizePt = style.fontSizePt,
             bold = style.bold, fontWeight = style.fontWeight, italic = style.italic, family = style.fontFamily,
-            // An inline-block's vertical-align moves its whole box, which the layout places, and not its text (#840).
-            color = style.color, colorAlpha = style.colorAlpha, visible = style.visible, valign = if (style === box?.style) CssVAlign.BASELINE else style.verticalAlign, underline = style.underline,
+            span = span,
+            color = style.color, colorAlpha = style.colorAlpha, visible = style.visible, underline = style.underline,
             fontFamilyNames = style.fontFamilyNames,
             rubyGroup = rubyGroup, rubyText = rubyText, rubyShown = rubyShown,
             href = linkHref,

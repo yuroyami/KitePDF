@@ -280,4 +280,51 @@ class InlineBlockTest {
         for (word in listOf("a", "b", "c", "d")) assertEquals(1, drawn.count { it.trim() == word }, "$word draws once: $drawn")
         assertTrue(calls.filterIsInstance<RecordingCanvas.Call.Fill>().any { it.color == RgbColor(1.0, 0.0, 0.0) }, "the box's border paints")
     }
+
+    // ---- Vertical text (CSS Writing Modes 4, 7.3; #1384) ----
+
+    /** The boxes of [color] on the first page, each as left, top from the page top, width and height. */
+    private fun boxes(mode: String, body: String): List<List<Double>> {
+        val doc = EpubDocument.open(EpubFixtures.epub("<style>html{writing-mode:$mode}</style>$body"))
+        return RecordingCanvas().also { doc.pages[0].renderTo(it, io.github.yuroyami.kitecanvas.vector.KiteMatrix.IDENTITY) }.calls
+            .filterIsInstance<RecordingCanvas.Call.Fill>().filter { it.color == RgbColor(1.0, 0.0, 0.0) }.map { fill ->
+                val m = fill.ctm
+                val at = fill.path.segments.mapNotNull { s ->
+                    when (s) {
+                        is io.github.yuroyami.kitecanvas.vector.KitePath.Segment.MoveTo -> s.x to s.y
+                        is io.github.yuroyami.kitecanvas.vector.KitePath.Segment.LineTo -> s.x to s.y
+                        else -> null
+                    }
+                }.map { (x, y) -> m.a * x + m.c * y + m.e to m.b * x + m.d * y + m.f }
+                listOf(at.minOf { it.first }, 640.0 - at.maxOf { it.second }, at.maxOf { it.first } - at.minOf { it.first }, at.maxOf { it.second } - at.minOf { it.second })
+            }
+    }
+
+    @Test
+    fun an_inline_block_of_vertical_text_has_both_its_sizes() {
+        for (mode in listOf("vertical-rl", "vertical-lr")) for (content in listOf("字", "<div>字</div>", "字<br/>字", "")) {
+            val css = "display:inline-block;background:red;width:80pt;height:60pt"
+            val box = boxes(mode, "<p>前<span style='$css'>$content</span>後</p>").single()
+            assertEquals(80.0, box[2], 1e-6, "$mode '$content' width")
+            assertEquals(60.0, box[3], 1e-6, "$mode '$content' height")
+            // It is on the page, and the next column starts past it.
+            assertTrue(box[0] >= 36.0 - 1e-6 && box[0] + 80.0 <= 364.0 + 1e-6, "$mode '$content' $box")
+            val doc = EpubDocument.open(EpubFixtures.epub("<style>html{writing-mode:$mode}</style><p>前<span style='$css'>$content</span>後</p><p>次</p>"))
+            val next = doc.pages[0].textContent().blocks.last().lines.last().bounds
+            if (mode == "vertical-rl") assertTrue(next.right <= box[0] + 1e-6, "$mode '$content'") else assertTrue(next.left >= box[0] + 80.0 - 1e-6, "$mode '$content'")
+        }
+        // Across a line the two are as ever.
+        val across = boxes("horizontal-tb", "<p>a<span style='display:inline-block;background:red;width:80pt;height:60pt'>b</span></p>").single()
+        assertEquals(listOf(80.0, 60.0), across.drop(2).map { kotlin.math.round(it * 1e6) / 1e6 })
+    }
+
+    @Test
+    fun the_text_of_a_vertical_inline_block_starts_in_its_box() {
+        for (mode in listOf("vertical-rl", "vertical-lr")) {
+            val doc = EpubDocument.open(EpubFixtures.epub("<style>html{writing-mode:$mode}</style><p>前<span style='display:inline-block;width:80pt;padding:0 5pt'><div>字</div></span></p>"))
+            val lines = doc.pages[0].textContent().blocks.flatMap { it.lines }
+            // The baseline of the box's line is that of the line around it.
+            assertEquals(lines.first().bounds.let { (it.left + it.right) / 2 }, lines.last().bounds.let { (it.left + it.right) / 2 }, 12.0, mode)
+        }
+    }
 }

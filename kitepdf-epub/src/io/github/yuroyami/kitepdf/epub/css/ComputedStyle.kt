@@ -7,9 +7,13 @@ internal enum class Display { BLOCK, INLINE, INLINE_BLOCK, LIST_ITEM, NONE, TABL
 internal enum class TextAlign { START, END, LEFT, RIGHT, CENTER, JUSTIFY }
 internal enum class WhiteSpaceMode { NORMAL, PRE, NOWRAP, PRE_WRAP, PRE_LINE }
 internal enum class GenericFont { SERIF, SANS, MONO }
-internal enum class CssVAlign { BASELINE, SUPER, SUB, TOP, MIDDLE, BOTTOM }
+/** The values of `vertical-align`. [LENGTH] raises the box by [ComputedStyle.raisePt], from a length or a percentage. */
+internal enum class CssVAlign { BASELINE, SUPER, SUB, TOP, MIDDLE, BOTTOM, TEXT_TOP, TEXT_BOTTOM, LENGTH }
 internal enum class ListType { DISC, CIRCLE, SQUARE, DECIMAL, LOWER_ROMAN, UPPER_ROMAN, LOWER_ALPHA, UPPER_ALPHA, NONE }
 internal enum class Direction { LTR, RTL }
+
+/** `line-height: normal`, as a factor of the font size. */
+internal const val NORMAL_LINE_HEIGHT = 1.4
 
 /** The values of `unicode-bidi` (CSS Writing Modes 3, 2.2). */
 internal enum class UnicodeBidi { NORMAL, EMBED, ISOLATE, BIDI_OVERRIDE, ISOLATE_OVERRIDE, PLAINTEXT }
@@ -335,6 +339,8 @@ internal data class ComputedStyle(
     val marginBottomAuto: Boolean = false,
     /** True for a floated or absolute box whose own `display` was inline, so it stands in the text of its line (CSS 2.1, 9.7; #1192). */
     val fromLine: Boolean = false,
+    /** How far a `vertical-align` in a length or a percentage raises the box over its baseline (CSS 2.1, 10.8.1; #1204). */
+    val raisePt: Double = 0.0,
     /** `caption-side: bottom`: a caption stands below its table (CSS 2.1, 17.4.1; #1228). */
     val captionBottom: Boolean = false,
     /** The fewest lines of the block that a page break leaves before it and after it (CSS Fragmentation 3, 3.3; #1208). Both inherit. */

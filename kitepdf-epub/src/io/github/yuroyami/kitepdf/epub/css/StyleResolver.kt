@@ -310,8 +310,6 @@ internal class StyleResolver(
             return if (t.endsWith("%")) "$n%" else "${n}px"
         }
         val align = attr("align")?.lowercase()
-        // 15.3.8: valign on a table's parts, whose cells inherit it (#1228).
-        if (el.tag in VALIGN_TAGS) attr("valign")?.let { offer("vertical-align", it, w) }
         // 15.3.7: the type of a list and of an item. A letter's case picks the case of the numbers (#1218).
         if (el.tag in LIST_TAGS) attr("type")?.let { type ->
             val style = when (type) {
@@ -323,6 +321,13 @@ internal class StyleResolver(
                 else -> type.lowercase().takeIf { it == "disc" || it == "circle" || it == "square" || it == "none" }
             }
             style?.let { offer("list-style-type", it, w) }
+        }
+        // 15.3.8: valign on a table's parts, whose cells inherit it (#1228).
+        if (el.tag in VALIGN_TAGS) attr("valign")?.let { offer("vertical-align", it, w) }
+        // 15.4.3: the size of a picture, which any size of the book beats, an auto one too (#1211).
+        if (el.tag == "img" || el.tag == "image") {
+            attr("width")?.let(::pictureDimension)?.let { offer("width", it, w) }
+            attr("height")?.let(::pictureDimension)?.let { offer("height", it, w) }
         }
         when (el.tag) {
             // 15.3.3: align on div, p and the headings is text-align.
@@ -378,6 +383,13 @@ internal class StyleResolver(
                 }
             }
         }
+    }
+
+    /** A dimension of a picture as a CSS length or percentage (HTML, 2.3.4.4): the number at the start of [v], a share when a percent sign follows it. */
+    private fun pictureDimension(v: String): String? {
+        val m = PICTURE_DIMENSION.find(v) ?: return null
+        val n = m.groupValues[1].toDoubleOrNull()?.takeIf { it.isFinite() } ?: return null
+        return if (m.groupValues[2].isNotEmpty()) "$n%" else "${n}px"
     }
 
     /**
@@ -1048,7 +1060,15 @@ internal class StyleResolver(
                 "top" -> b.verticalAlign = CssVAlign.TOP
                 "middle" -> b.verticalAlign = CssVAlign.MIDDLE
                 "bottom" -> b.verticalAlign = CssVAlign.BOTTOM
-                "baseline" -> b.verticalAlign = CssVAlign.BASELINE
+                "baseline" -> { b.verticalAlign = CssVAlign.BASELINE; b.raisePt = 0.0; b.raiseShare = null }
+                "text-top" -> b.verticalAlign = CssVAlign.TEXT_TOP
+                "text-bottom" -> b.verticalAlign = CssVAlign.TEXT_BOTTOM
+                else -> {
+                    // A length, or a share of the element's own line height, which is known once every property is (CSS 2.1, 10.8.1; #1204).
+                    val share = v.trim().takeIf { it.endsWith('%') }?.dropLast(1)?.trim()?.toDoubleOrNull()?.takeIf { it.isFinite() }?.div(100.0)
+                    val raise = if (share == null) len(0.0) else 0.0
+                    if (raise != null) { b.verticalAlign = CssVAlign.LENGTH; b.raisePt = raise; b.raiseShare = share }
+                }
             }
             // The element's own lines. A descendant cannot cancel lines an ancestor
             // propagates with `none` (CSS Text Decoration 3, 2.1); build() adds those.
@@ -1215,6 +1235,7 @@ internal class StyleResolver(
             "transform" -> dst.transform = src.transform
             "transform-origin" -> dst.transformOrigin = src.transformOrigin
             "text-align" -> dst.textAlign = src.textAlign
+            "caption-side" -> dst.captionBottom = src.captionBottom
             "text-align-last" -> dst.textAlignLast = src.textAlignLast
             "text-indent" -> dst.textIndentPt = src.textIndentPt
             "line-height" -> { dst.lineHeightPt = src.lineHeightPt; dst.lineHeightFactor = src.lineHeightFactor }
@@ -1244,8 +1265,7 @@ internal class StyleResolver(
             "quotes" -> dst.quotes = src.quotes
             "visibility" -> dst.visible = src.visible
             "list-style-type", "list-style" -> dst.listType = src.listType
-            "vertical-align" -> dst.verticalAlign = src.verticalAlign
-            "caption-side" -> dst.captionBottom = src.captionBottom
+            "vertical-align" -> { dst.verticalAlign = src.verticalAlign; dst.raisePt = src.raisePt; dst.raiseShare = null }
             "margin-top" -> { dst.marginTop = src.marginTop; dst.marginTopAuto = src.marginTopAuto }
             "margin-right" -> { dst.marginRight = src.marginRight; dst.marginRightAuto = src.marginRightAuto }
             "margin-bottom" -> { dst.marginBottom = src.marginBottom; dst.marginBottomAuto = src.marginBottomAuto }
@@ -1716,6 +1736,11 @@ internal class StyleResolver(
         var marginTop = 0.0; var marginRight = 0.0; var marginBottom = 0.0; var marginLeft = 0.0
         var paddingTop = 0.0; var paddingRight = 0.0; var paddingBottom = 0.0; var paddingLeft = 0.0
         var verticalAlign = CssVAlign.BASELINE
+        var raisePt = 0.0 // not inherited
+        var raiseShare: Double? = null // not inherited
+        var captionBottom = parent.captionBottom // inherited
+        /** The reader's alignment of body text, which only this element's own text takes, or null (#1212). */
+        var readerAlign: TextAlign? = null
         // Border width defaults to `medium`; it only occupies space when its style is visible.
         var borderTopW = 2.25; var borderRightW = 2.25; var borderBottomW = 2.25; var borderLeftW = 2.25
         var borderTopStyle = BorderStyle.NONE; var borderRightStyle = BorderStyle.NONE
@@ -1773,9 +1798,6 @@ internal class StyleResolver(
         var columnSpanAll = false // not inherited
         var quotes = parent.quotes // inherited
         var textAlignLast = parent.textAlignLast // inherited
-        var captionBottom = parent.captionBottom // inherited
-        /** The reader's alignment of body text, which only this element's own text takes, or null (#1212). */
-        var readerAlign: TextAlign? = null
         var overflowWrap = parent.overflowWrap // inherited
         var wordBreak = parent.wordBreak // inherited
         var lineBreak = parent.lineBreak // inherited
@@ -1800,7 +1822,8 @@ internal class StyleResolver(
             marginLeftAuto = s.marginLeftAuto; marginRightAuto = s.marginRightAuto
             marginTopAuto = s.marginTopAuto; marginBottomAuto = s.marginBottomAuto
             paddingTop = s.paddingTopPt; paddingRight = s.paddingRightPt; paddingBottom = s.paddingBottomPt; paddingLeft = s.paddingLeftPt
-            verticalAlign = s.verticalAlign; captionBottom = s.captionBottom
+            verticalAlign = s.verticalAlign; raisePt = s.raisePt; raiseShare = null
+            captionBottom = s.captionBottom
             orphans = s.orphans; widows = s.widows
             borderTopW = s.borderTop.width; borderTopStyle = s.borderTop.style; borderTopColor = s.borderTop.let { CssColor(it.color, it.alpha) }
             borderRightW = s.borderRight.width; borderRightStyle = s.borderRight.style; borderRightColor = s.borderRight.let { CssColor(it.color, it.alpha) }
@@ -1850,6 +1873,8 @@ internal class StyleResolver(
                 val end = if (direction == Direction.RTL) TextAlign.LEFT else TextAlign.RIGHT
                 if (textAlign != TextAlign.CENTER && textAlign != TextAlign.END && textAlign != end) { textAlign = it; textAlignLast = null }
             }
+            val lineHeight = lineHeightFactor?.let { it * fontSizePt } ?: lineHeightPt
+            val raise = raiseShare?.let { it * (lineHeight ?: (fontSizePt * NORMAL_LINE_HEIGHT)) } ?: raisePt
             val ink = CssColor(color, colorAlpha)
             val line = decorationColor ?: ink
             val own = DecorationLine(line.color, fontSizePt, raised = verticalAlign != CssVAlign.BASELINE, alpha = line.alpha)
@@ -1861,7 +1886,7 @@ internal class StyleResolver(
             return ComputedStyle(
                 display,
                 fontSizePt, bold, italic, fontFamily, color, if (backgroundCurrent) ink.takeIf { it.alpha > 0.0 } else backgroundColor,
-                textAlign, textIndentPt, lineHeightFactor?.let { it * fontSizePt } ?: lineHeightPt,
+                textAlign, textIndentPt, lineHeight,
                 marginTop, marginRight, marginBottom, marginLeft,
                 paddingTop, paddingRight, paddingBottom, paddingLeft,
                 whiteSpace, listType, verticalAlign, underline,
@@ -1922,6 +1947,7 @@ internal class StyleResolver(
                 marginTopAuto = marginTopAuto,
                 marginBottomAuto = marginBottomAuto,
                 fromLine = fromLine,
+                raisePt = raise,
                 captionBottom = captionBottom,
                 orphans = orphans,
                 widows = widows,
@@ -1945,8 +1971,10 @@ internal class StyleResolver(
         val ABSOLUTE_UNITS = setOf("px", "pt", "pc", "in", "cm", "mm", "q")
         val AUTO_SKIPPED = setOf("bdi", "script", "style", "textarea")
         val VALID_DIRS = setOf("ltr", "rtl", "auto")
+
         val LIST_TAGS = setOf("ol", "ul", "li", "dir", "menu")
         val VALIGN_TAGS = setOf("thead", "tbody", "tfoot", "tr", "td", "th")
+        val PICTURE_DIMENSION = Regex("^\\s*\\+?([0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)\\s*(%?)")
 
         /** The elements whose `bgcolor` is their background colour (HTML, 15.3.8 and 15.3.1). */
         val BGCOLOR_TAGS = setOf("body", "table", "thead", "tbody", "tfoot", "tr", "td", "th")

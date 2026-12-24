@@ -59,6 +59,15 @@ internal val ComputedStyle.boxBefore: Double get() = marginLeftPt + borderLeft.e
 internal val ComputedStyle.boxAfter: Double get() = paddingRightPt + borderRight.effective + marginRightPt
 
 /**
+ * One inline element whose text has a size, a line height or a place of its own. The layout reads
+ * its `line-height` for the height of the line (CSS 2.1, 10.8; #1213), its `vertical-align` against
+ * the element around it (10.8.1), and its offsets when it is relatively positioned (9.4.3; #1204).
+ * [parent] is the nearest such element around it, or null in the text of the block or of an
+ * inline-block. One object for each element, compared by identity.
+ */
+internal class InlineSpan(val style: ComputedStyle, val parent: InlineSpan?)
+
+/**
  * A maximal span of text sharing one computed inline style. Everything the layout
  * needs to size and paint the run is resolved here: its own [fontSizePt] (CSS can
  * size inline text independently of its block), emphasis, colour, and baseline
@@ -74,7 +83,8 @@ internal data class InlineRun(
     val italic: Boolean = false,
     val family: GenericFont = GenericFont.SERIF,
     val color: RgbColor = BLACK,
-    val valign: CssVAlign = CssVAlign.BASELINE,
+    /** The inline element the text belongs to, when it differs from its block in size or in place, or null (#1204, #1213). */
+    val span: InlineSpan? = null,
     val underline: DecorationLine? = null,
     val hardBreak: Boolean = false,
     /** Ordered CSS families before the first generic, matched against embedded faces. */
@@ -123,23 +133,13 @@ internal data class InlineRun(
     /** `text-orientation`, which only vertical text reads (CSS Writing Modes 3, 5.1, #508). */
     val textOrientation: TextOrientation = TextOrientation.MIXED,
     /**
-     * Inline `<img>`: the resolved zip path of the image this run stands for
-     * ([text] is then a single U+FFFC object-replacement char). Sized at
-     * layout from [imageCssW]/[imageCssH] (CSS width/height, then the HTML
-     * attributes, in points) or the intrinsic size, capped to the line width.
+     * An inline `<img>`, `<svg>` or `<canvas>`: the picture this run stands for, with its own
+     * computed style, which the layout sizes and places on the line (#1203). [text] is then a
+     * single U+FFFC, the object-replacement character.
      */
-    val imageSrc: String? = null,
-    /** Inline `<svg>` element: its parsed picture, drawn in place of [imageSrc], which is then empty. */
-    val imageSvg: SvgImage? = null,
-    val imageCssW: Double? = null,
-    val imageCssH: Double? = null,
-    /** The CSS properties of the image that are a percentage, of a width that a column or a box that shrinks to fit does not know yet (#1201). */
-    val imagePercents: Set<String> = emptySet(),
+    val picture: ImageBox? = null,
     /** The image's `alt`, for the reading order. Empty string means decorative. */
     val imageAlt: String? = null,
-    val imageObjectFit: ObjectFit = ObjectFit.FILL,
-    /** False when the image's `image-rendering` asks for hard pixel edges (#936). */
-    val imageSmooth: Boolean = true,
     val lineThrough: DecorationLine? = null,
     val overline: DecorationLine? = null,
     /** The emphasis marks over the run's letters, or null for none (CSS Text Decoration 3, 3, #508). */

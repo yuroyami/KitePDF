@@ -516,12 +516,13 @@ public class EpubDocument internal constructor(
             sp.rules, rootSizeOf(chapter), width, directionOf(sp.tree), height,
             readerRules = readerRulesOf(chapter), useAuthorCss = settings.usePublisherCss, fixedSizeScale = fixedSizeScaleOf(chapter), vertical = false,
         )
-        val build = BoxBuilder(resolver, sp.path, parsed::mediaTypeOf, true, canvasImages::get, parsed::hasFile) { href -> parsed.storedPath(resolvePath(sp.docDir, href)) }.start(sp.tree)
+        val image: (String) -> KiteImageData? = { p -> loadImage(p) { url -> layoutBytes(chapter, url) } }
+        val svg: (String) -> SvgImage? = { p -> loadSvg(p) { url -> layoutBytes(chapter, url) } }
+        fun shows(p: String) = if (parsed.namesSvg(p)) svg(p) != null else image(p) != null
+        val build = BoxBuilder(resolver, sp.path, parsed::mediaTypeOf, true, canvasImages::get, parsed::hasFile, ::shows) { href -> parsed.storedPath(resolvePath(sp.docDir, href)) }.start(sp.tree)
         while (!build.step()) Unit
         val root = checkNotNull(build.box)
         val fonts = if (sp.localFaces.isEmpty()) parsed.fonts else parsed.fonts.with(sp.localFaces)
-        val image: (String) -> KiteImageData? = { p -> loadImage(p) { url -> layoutBytes(chapter, url) } }
-        val svg: (String) -> SvgImage? = { p -> loadSvg(p) { url -> layoutBytes(chapter, url) } }
         BoxLayout(image, svg, height, fonts, language, lineScaleOf(chapter), isSvg = parsed::namesSvg).layout(root, width, height)
         return Paginator.paginateFixed(root, width, height, true)
     }
@@ -853,8 +854,8 @@ public class EpubDocument internal constructor(
     // DOM and CSS it is built from are parsed once per chapter and live in
     // ParsedEpub, shared by every re-layout. The tree is most of what a
     // laid-out chapter weighs, so it is never kept past pagination.
-    private fun buildDocRoot(chapter: Int): BlockBox {
-        val build = docRootBuild(chapter)
+    private fun buildDocRoot(chapter: Int, showsPicture: (String) -> Boolean): BlockBox {
+        val build = docRootBuild(chapter, showsPicture)
         while (!build.step()) Unit
         return checkNotNull(build.box)
     }
@@ -885,7 +886,7 @@ public class EpubDocument internal constructor(
     private fun fitsWidth(chapter: Int): Boolean = !parsed.isFixed(chapter)
 
     /** [buildDocRoot] as steps, each the next child of a block element (#389). */
-    private fun docRootBuild(chapter: Int, onResolver: (StyleResolver) -> Unit = {}): BoxBuilder.Run {
+    private fun docRootBuild(chapter: Int, showsPicture: (String) -> Boolean, onResolver: (StyleResolver) -> Unit = {}): BoxBuilder.Run {
         val sp = parsed.layoutSpine(chapter)
         val (layoutWidth, layoutHeight) =
             if (parsed.isFixed(chapter)) viewportOf(chapter) else contentWidth to pageContentHeight
@@ -895,7 +896,7 @@ public class EpubDocument internal constructor(
             vertical = !parsed.isFixed(chapter),
         )
         onResolver(resolver)
-        return BoxBuilder(resolver, sp.path, parsed::mediaTypeOf, parsed.tracksElements(chapter), canvasImages::get, parsed::hasFile) { href -> parsed.storedPath(resolvePath(sp.docDir, href)) }.start(sp.tree)
+        return BoxBuilder(resolver, sp.path, parsed::mediaTypeOf, parsed.tracksElements(chapter), canvasImages::get, parsed::hasFile, showsPicture) { href -> parsed.storedPath(resolvePath(sp.docDir, href)) }.start(sp.tree)
     }
 
     /**
@@ -905,10 +906,10 @@ public class EpubDocument internal constructor(
     private fun chapterRoot(chapter: Int, docRoot: BlockBox): BlockBox =
         BlockBox(ComputedStyle.initial(settings.fontSize, direction = directionFor(chapter)), listOf(docRoot))
 
-    private fun fixedSpine(chapter: Int): FixedSpine? {
+    private fun fixedSpine(chapter: Int, showsPicture: (String) -> Boolean): FixedSpine? {
         if (!parsed.isFixed(chapter)) return null
         val (w, h) = viewportOf(chapter)
-        return FixedSpine(buildDocRoot(chapter), w, h)
+        return FixedSpine(buildDocRoot(chapter, showsPicture), w, h)
     }
 
     /** A fixed-layout chapter's page size: what it declares, else the reader's. */
@@ -1024,6 +1025,7 @@ public class EpubDocument internal constructor(
         private val svg: (String) -> SvgImage? = { path ->
             if (path in svgs) svgs[path] else loadSvg(path) { url -> layoutBytes(chapter, url) }.also { svgs[path] = it }
         }
+        private fun shows(path: String): Boolean = if (parsed.namesSvg(path)) svg(path) != null else image(path) != null
         private var stage = 0
         private var build: BoxBuilder.Run? = null
         private var docRoot: BlockBox? = null
@@ -1041,9 +1043,9 @@ public class EpubDocument internal constructor(
         fun step(): Boolean {
             when (stage) {
                 0 -> {
-                    val spine = fixedSpine(chapter)
+                    val spine = fixedSpine(chapter, ::shows)
                     if (spine != null) {
-                        BoxLayout(image, svg, spine.height, fonts, languageFor(chapter), lineScaleOf(chapter), isSvg = parsed::namesSvg)
+                        BoxLayout(image, svg, spine.height, fonts, languageFor(chapter), lineScaleOf(chapter), isSvg = parsed::namesSvg, inFlow = false)
                             .layout(spine.root, spine.width, spine.height)
                         laid = Laid(listOf(Paginator.paginateFixed(spine.root, spine.width, spine.height, hits)), spine.root)
                         return true
@@ -1051,7 +1053,7 @@ public class EpubDocument internal constructor(
                     // Parsing the chapter's document and its style sheets, once for the book.
                     parsed.spine(chapter)
                 }
-                1 -> build = docRootBuild(chapter) { resolver = it }
+                1 -> build = docRootBuild(chapter, ::shows) { resolver = it }
                 2 -> if (!checkNotNull(build).step()) return false
                 3 -> {
                     val built = checkNotNull(checkNotNull(build).box)
@@ -2809,6 +2811,11 @@ public class EpubPage internal constructor(
             // Inline images: bottom on the baseline, next to the text runs.
             for (im in line.images) {
                 if (!im.visible) continue
+                if (im.frame != null) {
+                    paintBox(page, im.frame, canvas, ctm)
+                    paintImageBox(page, im.frame, canvas, ctm, cancellation)
+                    continue
+                }
                 if (paintsRemote(im.image, im.svg, im.zipPath)) {
                     paintRemoteImage(canvas, ctm, im.zipPath, im.width, im.height, margin + im.x, base + im.rise, im.objectFit)
                     continue
@@ -2935,13 +2942,18 @@ public class EpubPage internal constructor(
             // line-over side of the baseline, while its height advances the inline pen.
             for (im in line.images) {
                 if (!im.visible) continue
+                if (im.frame != null) {
+                    paintBox(page, im.frame, canvas, deviceCtm)
+                    paintImageBox(page, im.frame, canvas, deviceCtm, cancellation)
+                    continue
+                }
                 val top = margin + im.x
                 if (paintsRemote(im.image, im.svg, im.zipPath)) {
-                    paintRemoteImage(canvas, deviceCtm, im.zipPath, im.width, im.height, axisX(0.0), displayHeight - top - im.height, im.objectFit)
+                    paintRemoteImage(canvas, deviceCtm, im.zipPath, im.width, im.height, axisX(im.rise), displayHeight - top - im.height, im.objectFit)
                     continue
                 }
                 paintImage(canvas, deviceCtm, im.image, im.svg, im.width, im.height,
-                    axisX(0.0), displayHeight - top - im.height, im.objectFit, resourceDir(im.zipPath), smooth = im.smooth)
+                    axisX(im.rise), displayHeight - top - im.height, im.objectFit, resourceDir(im.zipPath), smooth = im.smooth)
             }
         }
 
@@ -3970,7 +3982,7 @@ public class EpubPage internal constructor(
             val bandBottom = page.startY + (displayWidth - 2 * page.margin)
             val x = columnX(
                 page,
-                if (page.verticalLr) minOf(line.yTop + line.height, bandBottom) - line.ascent else line.yTop + line.ascent,
+                if (page.verticalLr) minOf(line.yTop + line.height, bandBottom) - line.ascent + img.rise else line.yTop + line.ascent - img.rise,
             )
             val top = page.margin + img.x
             return KiteRectangle(x, top, x + img.width, top + img.height)

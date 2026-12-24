@@ -247,7 +247,7 @@ internal class PlacedRun(
 /**
  * An inline image placed on a line, parallel to [PlacedRun]: document-space
  * inline position [x], its physical draw size, and the decoded payload.
- * Its block-end edge sits on the line's baseline (`vertical-align` baseline only).
+ * Its under edge sits [rise] above the line's baseline.
  */
 internal class PlacedImage(
     /** Mutable only for the post-layout `position:relative` shift pass. */
@@ -265,12 +265,17 @@ internal class PlacedImage(
     val element: KiteXmlNode.Element? = null,
     /** False when the image's `image-rendering` asks for hard pixel edges (#936). */
     val smooth: Boolean = true,
-    /** How far above the line's baseline the image's bottom sits: an inline-block around it moves it (#840). */
+    /** How far above the line's baseline the image's under edge sits, from its `vertical-align`, its border and the boxes around it (#840, #1203). */
     val rise: Double = 0.0,
     /** False for `visibility: hidden` (see [InlineRun.visible]). */
     val visible: Boolean = true,
     /** Where the image stands in its block's text, in code points, or -1. */
     val source: Int = -1,
+    /** The picture's own box, when it paints a background, a border or rounded corners around the image (#1203). */
+    val frame: ImageBox? = null,
+    /** The room before and after the image on its line, from the picture's margins, border and padding. */
+    val before: Double = 0.0,
+    val after: Double = 0.0,
 )
 
 /** A formula placed on a line, its baseline on the line's, at document-space inline position [x] (#32). */
