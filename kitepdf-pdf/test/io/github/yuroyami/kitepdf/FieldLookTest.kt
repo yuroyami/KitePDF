@@ -48,7 +48,7 @@ class FieldLookTest {
         // The viewer's own appearance turns the same way.
         val widget = PdfDictionary(linkedMapOf("FT" to io.github.yuroyami.kitepdf.core.parser.PdfName("Tx")))
         val mk = PdfDictionary(linkedMapOf("R" to io.github.yuroyami.kitepdf.core.parser.PdfInt(90)))
-        val synthesized = FieldAppearance.synthesize(PdfDictionary(widget.map + ("MK" to mk)), 20.0, 200.0, { null }, valueOverride = "Hi")!!
+        val synthesized = FieldAppearance.synthesize(PdfDictionary(widget.map + ("MK" to mk)), 20.0, 200.0, { null }, null, valueOverride = "Hi")!!
         assertEquals(listOf(0.0, 0.0, 200.0, 20.0), numbers(synthesized.dict["BBox"]))
     }
 
@@ -88,7 +88,7 @@ class FieldLookTest {
             "V" to io.github.yuroyami.kitepdf.core.parser.PdfName("Yes"),
             "MK" to PdfDictionary(linkedMapOf("R" to io.github.yuroyami.kitepdf.core.parser.PdfInt(270))),
         ))
-        val synthesized = FieldAppearance.synthesize(widget, 20.0, 40.0, { null })!!
+        val synthesized = FieldAppearance.synthesize(widget, 20.0, 40.0, { null }, null)!!
         assertEquals(listOf(0.0, -1.0, 1.0, 0.0, 0.0, 40.0), numbers(synthesized.dict["Matrix"]))
     }
 }

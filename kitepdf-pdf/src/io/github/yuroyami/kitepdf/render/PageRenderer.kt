@@ -631,10 +631,13 @@ public class PageRenderer(
         if (!state.isChanged(name) && color == null && shown == null) return null
         if (state.isChanged(name)) choiceAppearance(annot, state.choiceSelection(name))?.let { return it }
         return io.github.yuroyami.kitepdf.writer.FieldAppearance.synthesize(
-            annot.raw, annot.rect.width, annot.rect.height, resolver, valueOverride = shown ?: state.value(name) ?: "",
+            annot.raw, annot.rect.width, annot.rect.height, resolver, acroFormDict, valueOverride = shown ?: state.value(name) ?: "",
             textColor = color,
         )
     }
+
+    /** The interactive form dictionary, which holds the defaults of its fields (ISO 32000-1, 12.7.2, Table 218), or null. */
+    private val acroFormDict: PdfDictionary? by lazy { runCatching { document?.acroForm?.raw }.getOrNull() }
 
     /** Whether the form's `/NeedAppearances` is true, read once per renderer. */
     private val formNeedsAppearances: Boolean by lazy {
@@ -653,7 +656,7 @@ public class PageRenderer(
         val type = io.github.yuroyami.kitepdf.writer.FieldAppearance.fieldTypeOf(annot.raw, resolver)
         if (type != "Tx" && type != "Ch") return null
         return choiceAppearance(annot) ?: io.github.yuroyami.kitepdf.writer.FieldAppearance.synthesize(
-            annot.raw, annot.rect.width, annot.rect.height, resolver,
+            annot.raw, annot.rect.width, annot.rect.height, resolver, acroFormDict,
         )
     }
 
@@ -664,7 +667,7 @@ public class PageRenderer(
     ): PdfStream? {
         val name = io.github.yuroyami.kitepdf.PdfFormField.qualifiedNameOf(annot.raw, resolver) ?: return null
         val field = document?.formField(name)?.takeIf { it.type == io.github.yuroyami.kitepdf.PdfFormField.FieldType.Choice } ?: return null
-        return ChoiceAppearance.build(field, selection ?: field.choiceSelection, annot.raw, annot.rect.width, annot.rect.height, resolver)
+        return ChoiceAppearance.build(field, selection ?: field.choiceSelection, annot.raw, annot.rect.width, annot.rect.height, resolver, acroFormDict)
     }
 
     /** `/CA`, the constant opacity of a markup annotation without an appearance stream (ISO 32000-1, Table 170), 1 when absent. */
@@ -799,7 +802,7 @@ public class PageRenderer(
             // a form written without appearance streams renders as an empty sheet (#127).
             Subtype.Widget -> {
                 val appearance = choiceAppearance(annot) ?: io.github.yuroyami.kitepdf.writer.FieldAppearance.synthesize(
-                    annot.raw, rect.width, rect.height, resolver,
+                    annot.raw, rect.width, rect.height, resolver, acroFormDict,
                 )
                 if (appearance != null) renderAppearance(appearance, annot, state)
             }

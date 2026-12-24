@@ -670,7 +670,7 @@ public class PdfEditor internal constructor(
         val (fontRef, metrics) = appearanceFont(da)
         val label = field.choiceOptions.firstOrNull { it.index in selection.indices }?.label ?: values.first()
         writeFieldValue(field, fieldRef, buttonWidgets(field), entries) { w, h, widget ->
-            io.github.yuroyami.kitepdf.render.ChoiceAppearance.build(field, selection, widget, w, h, base)
+            io.github.yuroyami.kitepdf.render.ChoiceAppearance.build(field, selection, widget, w, h, base, acroFormDict())
                 ?: FieldAppearance.build(label, w, h, da, fontRef, metrics = metrics, look = FieldAppearance.lookOf(widget, base, field.flags, null))
         }
         clearNeedAppearances()
@@ -773,7 +773,7 @@ public class PdfEditor internal constructor(
         if (needs && annot.subtype == io.github.yuroyami.kitepdf.PdfAnnotation.Subtype.Widget) {
             val type = FieldAppearance.fieldTypeOf(dict, effective)
             if (type == "Tx" || type == "Ch") {
-                FieldAppearance.synthesize(dict, annot.rect.width, annot.rect.height, effective)?.let { return addObject(it) }
+                FieldAppearance.synthesize(dict, annot.rect.width, annot.rect.height, effective, acroFormDict())?.let { return addObject(it) }
             }
         }
         val n = dict.getDict("AP", effective)?.get("N") ?: return null
@@ -1003,7 +1003,7 @@ public class PdfEditor internal constructor(
         val label = field.choiceOptions.firstOrNull { it.index in selection.indices }?.label ?: value
         writeFieldValue(field, fieldRef, buttonWidgets(field), entries) { w, h, widget ->
             val combo = { FieldAppearance.build(label, w, h, da, fontRef, metrics = metrics, look = FieldAppearance.lookOf(widget, base, field.flags, null)) }
-            if (field.isCombo) combo() else io.github.yuroyami.kitepdf.render.ChoiceAppearance.build(field, selection, widget, w, h, base) ?: combo()
+            if (field.isCombo) combo() else io.github.yuroyami.kitepdf.render.ChoiceAppearance.build(field, selection, widget, w, h, base, acroFormDict()) ?: combo()
         }
         clearNeedAppearances()
     }
@@ -1063,38 +1063,10 @@ public class PdfEditor internal constructor(
         return v
     }
 
-    /**
-     * The font a field appearance draws in, and the metrics it is measured with. ISO 32000-1,
-     * 12.7.3.3: the font operand of `/DA` names a resource of the form's `/DR`, so the appearance
-     * references that font object when the writer can encode for it: a simple font with
-     * WinAnsiEncoding, measured by its standard 14 metrics when its base font is one, else by
-     * Helvetica's (#707). A font the writer cannot encode for, a Type0 or a symbolic one, or a name
-     * `/DR` lacks, gives a new Helvetica object, which draws the value rather than nothing.
-     */
+    /** The font a field appearance draws in, as an indirect object, and the metrics it is measured with. */
     private fun appearanceFont(da: FieldAppearance.DefaultAppearance): Pair<PdfReference, StandardFont> {
-        acroFormDict()?.let { acro ->
-            val entry = (acro["DR"]?.resolve(base) as? PdfDictionary)?.let { (it["Font"]?.resolve(base) as? PdfDictionary)?.get(da.fontName) }
-            val font = entry?.let { (if (it is PdfReference) effectiveObject(it.objectNumber) else it) as? PdfDictionary }
-            if (entry != null && font != null && font.getName("Subtype") in SIMPLE_FONTS &&
-                font["Encoding"]?.resolve(base).let { it is PdfName && it.value == "WinAnsiEncoding" }
-            ) {
-                val baseFont = font.getName("BaseFont")?.substringAfter('+')
-                val metrics = StandardFont.entries.firstOrNull { it.baseFont == baseFont && it != StandardFont.Symbol && it != StandardFont.ZapfDingbats }
-                    ?: StandardFont.Helvetica
-                return (entry as? PdfReference ?: addObject(font)) to metrics
-            }
-        }
-        val helvetica = addObject(
-            PdfDictionary(
-                linkedMapOf(
-                    "Type" to PdfName("Font"),
-                    "Subtype" to PdfName("Type1"),
-                    "BaseFont" to PdfName("Helvetica"),
-                    "Encoding" to PdfName("WinAnsiEncoding"),
-                ),
-            ),
-        )
-        return helvetica to StandardFont.Helvetica
+        val font = FieldAppearance.fontOf(da.fontName, acroFormDict(), effective)
+        return (font.resource as? PdfReference ?: addObject(font.resource)) to font.metrics
     }
 
     private fun acroFormDict(): PdfDictionary? {
@@ -2112,9 +2084,6 @@ public class PdfEditor internal constructor(
     internal companion object {
         /** The field entries a widget takes from its field when it becomes a field of its own (ISO 32000-1, Tables 220 and 222). */
         private val INHERITED_FIELD_KEYS = listOf("FT", "Ff", "V", "DV", "DA", "Q", "DS", "RV", "MaxLen", "Opt", "TI", "I", "TU", "TM", "AA")
-        /** The font subtypes whose single-byte codes the writer's WinAnsi text encoder writes. */
-        private val SIMPLE_FONTS = setOf("Type1", "TrueType", "MMType1")
-
         /** The annotation flags [flatten] reads (ISO 32000-1, 12.5.3, Table 165). */
         private const val FLAG_HIDDEN = 1 shl 1
         private const val FLAG_PRINT = 1 shl 2

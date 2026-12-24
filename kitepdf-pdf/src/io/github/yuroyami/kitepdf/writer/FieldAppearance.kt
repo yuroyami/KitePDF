@@ -290,8 +290,9 @@ internal object FieldAppearance {
      * every widget on page load, whatever the flag says, so a form written
      * without appearances still shows its boxes, its captions and its values.
      *
-     * The result is a Form XObject whose resources hold a direct font
-     * dictionary, so the renderer needs nothing from the file to draw it.
+     * [acroForm], the interactive form dictionary, gives the `/DA` and `/Q` of a field that has none
+     * (§12.7.2, Table 218) and, in its `/DR`, the font that `/DA` names (#1071). Without that font
+     * the resources hold a Helvetica of their own.
      * Returns null when the widget is not a form field.
      */
     internal fun synthesize(
@@ -299,6 +300,7 @@ internal object FieldAppearance {
         width: Double,
         height: Double,
         refs: IndirectResolver,
+        acroForm: PdfDictionary?,
         /** What the field shows now, when a reader or a script has changed it. */
         valueOverride: String? = null,
         /** The colour a script gave the text (grey, RGB or CMYK components), in place of the `/DA` colour. */
@@ -312,11 +314,13 @@ internal object FieldAppearance {
         val background = colorOps(missingAsNull { mk?.getArray("BG", refs) }, stroking = false)
         val border = colorOps(missingAsNull { mk?.getArray("BC", refs) }, stroking = true)
         val borderWidth = borderWidthOf(widget, refs, hasBorderColor = border != null)
-        val da = parseDA((inherited(widget, "DA", refs) as? PdfString)?.asText()).let { da ->
+        fun ofForm(key: String): PdfObject? = inherited(widget, key, refs) ?: missingAsNull { acroForm?.get(key)?.resolve(refs) }
+        val da = parseDA((ofForm("DA") as? PdfString)?.asText()).let { da ->
             val ops = textColor?.let { c -> colorOps(PdfArray(c.map { PdfReal(it) }), stroking = false) }
             if (ops == null) da else da.copy(colorOps = ops)
         }
-        val quadding = (inherited(widget, "Q", refs) as? PdfInt)?.value?.toInt() ?: 0
+        val quadding = (ofForm("Q") as? PdfInt)?.value?.toInt() ?: 0
+        val plainFont = fontOf(da.fontName, acroForm, refs)
 
         val isPushButton = fieldType == "Btn" && (flags and PUSH_BUTTON) != 0
         val text = when {
@@ -380,7 +384,7 @@ internal object FieldAppearance {
         } else null
         // A push button centres its caption; a variable text field follows /Q
         // (ISO 32000-1 §12.7.3.1, Table 222): 0 left, 1 centre, 2 right.
-        val paragraphs = rich ?: plainParagraphs(text, StandardFont.Helvetica, size, da.colorOps, if (isPushButton) 1 else quadding)
+        val paragraphs = rich ?: plainParagraphs(text, plainFont.metrics, size, da.colorOps, if (isPushButton) 1 else quadding)
         val used = LinkedHashSet<StandardFont>()
         if (paragraphs.any { p -> p.runs.any { it.text.isNotEmpty() } }) {
             val pad = (borderWidth + 1.0).coerceAtLeast(1.0)
@@ -388,8 +392,8 @@ internal object FieldAppearance {
             content.ascii("${fmt(pad)} ${fmt(pad)} ${fmt((boxWidth - 2 * pad).coerceAtLeast(0.0))} ${fmt((boxHeight - 2 * pad).coerceAtLeast(0.0))} re W n\n")
             if (comb > 0 && rich == null) {
                 // A comb draws one character in each of its cells (12.7.4.3, Table 228; #719).
-                used += StandardFont.Helvetica
-                FieldText.writeComb(text, comb, boxWidth, boxHeight, size, StandardFont.Helvetica, da.fontName, da.colorOps, content)
+                used += plainFont.metrics
+                FieldText.writeComb(text, comb, boxWidth, boxHeight, size, plainFont.metrics, da.fontName, da.colorOps, content)
             } else {
                 // The plain value draws in the font the default appearance names, and rich text in the standard fonts.
                 FieldText.write(FieldText.lines(paragraphs, boxWidth - 2 * pad, multiline), boxWidth, boxHeight, pad, multiline, content) { font ->
@@ -402,17 +406,8 @@ internal object FieldAppearance {
         content.ascii("Q\n")
 
         val fonts = LinkedHashMap<String, PdfObject>()
-        for (font in used.ifEmpty { setOf(StandardFont.Helvetica) }) {
-            val name = if (rich == null) da.fontName else FieldText.conventionalName(font)
-            fonts[name] = PdfDictionary(
-                linkedMapOf(
-                    "Type" to PdfName("Font"),
-                    "Subtype" to PdfName("Type1"),
-                    "BaseFont" to PdfName(font.baseFont),
-                    "Encoding" to PdfName("WinAnsiEncoding"),
-                ),
-            )
-        }
+        if (rich == null) fonts[da.fontName] = plainFont.resource
+        else for (font in used.ifEmpty { setOf(StandardFont.Helvetica) }) fonts[FieldText.conventionalName(font)] = standardFontDict(font)
         return PdfStream(
             dict = PdfDictionary(
                 linkedMapOf(
@@ -426,6 +421,42 @@ internal object FieldAppearance {
             rawBytes = content.toByteArray(),
         )
     }
+
+    /** The font a field value draws in: [resource], a reference or a dictionary, measured by [metrics]. */
+    internal class FieldFont(val resource: PdfObject, val metrics: StandardFont)
+
+    /**
+     * The font that a `/DA` names [name]: an entry of the `/DR` of [acroForm] (ISO 32000-1, 12.7.3.3)
+     * when the writer can encode for it, which is a simple font with WinAnsiEncoding, measured by its
+     * standard 14 metrics when its base font is one, else by Helvetica's (#707). A standard 14 font
+     * without an `/Encoding` is used with that encoding. A font the writer cannot encode for, a Type0
+     * or a symbolic one, or a name `/DR` lacks, gives a new Helvetica, which draws the value rather
+     * than nothing.
+     */
+    internal fun fontOf(name: String, acroForm: PdfDictionary?, refs: IndirectResolver): FieldFont {
+        val entry = missingAsNull { acroForm?.getDict("DR", refs)?.getDict("Font", refs) }?.get(name)
+        val font = missingAsNull { entry?.resolve(refs) } as? PdfDictionary
+        if (entry != null && font != null && font.getName("Subtype") in SIMPLE_FONTS) {
+            val baseFont = font.getName("BaseFont")?.substringAfter('+')
+            val standard = StandardFont.entries.firstOrNull { it.baseFont == baseFont && it != StandardFont.Symbol && it != StandardFont.ZapfDingbats }
+            val encoding = missingAsNull { font["Encoding"]?.resolve(refs) }
+            if ((encoding as? PdfName)?.value == "WinAnsiEncoding") return FieldFont(entry, standard ?: StandardFont.Helvetica)
+            if (encoding == null && standard != null && font["FontDescriptor"] == null) return FieldFont(standardFontDict(standard), standard)
+        }
+        return FieldFont(standardFontDict(StandardFont.Helvetica), StandardFont.Helvetica)
+    }
+
+    /** A font dictionary for [font], a text font of the standard 14, in WinAnsiEncoding. */
+    private fun standardFontDict(font: StandardFont): PdfDictionary = PdfDictionary(
+        linkedMapOf(
+            "Type" to PdfName("Font"),
+            "Subtype" to PdfName("Type1"),
+            "BaseFont" to PdfName(font.baseFont),
+            "Encoding" to PdfName("WinAnsiEncoding"),
+        ),
+    )
+
+    private val SIMPLE_FONTS = setOf("Type1", "TrueType", "MMType1")
 
     /** [text] as paragraphs of one style, a line break starting each new one. */
     internal fun plainParagraphs(text: String, font: StandardFont, size: Double, color: String, align: Int): List<FieldParagraph> =
