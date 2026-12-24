@@ -673,6 +673,15 @@ public final class io/github/yuroyami/kitepdf/core/compression/InflateException 
 	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/Throwable;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 }
 
+public final class io/github/yuroyami/kitepdf/core/compression/KiteGzip {
+	public static final field INSTANCE Lio/github/yuroyami/kitepdf/core/compression/KiteGzip;
+	public final fun decode ([BI)[B
+	public final fun decodeStart ([BI)[B
+	public static synthetic fun decodeStart$default (Lio/github/yuroyami/kitepdf/core/compression/KiteGzip;[BIILjava/lang/Object;)[B
+	public final fun encode ([B)[B
+	public final fun isGzip ([B)Z
+}
+
 public final class io/github/yuroyami/kitepdf/core/compression/Zlib {
 	public static final field INSTANCE Lio/github/yuroyami/kitepdf/core/compression/Zlib;
 	public final fun adler32 ([B)I
@@ -1132,6 +1141,7 @@ public final class io/github/yuroyami/kitepdf/core/font/OutlineFonts {
 	public fun <init> (Lkotlin/jvm/functions/Function2;)V
 	public synthetic fun <init> (Lkotlin/jvm/functions/Function2;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun getFonts ()Ljava/util/List;
+	public final fun hostOutline (Ljava/lang/String;Lio/github/yuroyami/kitepdf/core/font/FontSpec;)Lio/github/yuroyami/kitecanvas/vector/KitePath;
 	public final fun place (Ljava/util/List;DIZLio/github/yuroyami/kitepdf/core/font/FontSpec;Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;)Lio/github/yuroyami/kitepdf/core/font/OutlineRun;
 }
 

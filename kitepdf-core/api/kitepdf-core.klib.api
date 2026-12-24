@@ -772,6 +772,7 @@ final class io.github.yuroyami.kitepdf.core.font/OutlineFonts { // io.github.yur
     final val fonts // io.github.yuroyami.kitepdf.core.font/OutlineFonts.fonts|{}fonts[0]
         final fun <get-fonts>(): kotlin.collections/List<io.github.yuroyami.kitepdf.core.font/OutlineFont> // io.github.yuroyami.kitepdf.core.font/OutlineFonts.fonts.<get-fonts>|<get-fonts>(){}[0]
 
+    final fun hostOutline(kotlin/String, io.github.yuroyami.kitepdf.core.font/FontSpec): io.github.yuroyami.kitecanvas.vector/KitePath? // io.github.yuroyami.kitepdf.core.font/OutlineFonts.hostOutline|hostOutline(kotlin.String;io.github.yuroyami.kitepdf.core.font.FontSpec){}[0]
     final fun place(kotlin.collections/List<io.github.yuroyami.kitepdf.core.font/TextGlyph>, kotlin/Double, kotlin/Int, kotlin/Boolean, io.github.yuroyami.kitepdf.core.font/FontSpec, io.github.yuroyami.kitecanvas.vector/KiteMatrix): io.github.yuroyami.kitepdf.core.font/OutlineRun? // io.github.yuroyami.kitepdf.core.font/OutlineFonts.place|place(kotlin.collections.List<io.github.yuroyami.kitepdf.core.font.TextGlyph>;kotlin.Double;kotlin.Int;kotlin.Boolean;io.github.yuroyami.kitepdf.core.font.FontSpec;io.github.yuroyami.kitecanvas.vector.KiteMatrix){}[0]
 }
 
@@ -3609,6 +3610,13 @@ final object io.github.yuroyami.kitepdf.core.compression/Deflate { // io.github.
 final object io.github.yuroyami.kitepdf.core.compression/Inflate { // io.github.yuroyami.kitepdf.core.compression/Inflate|null[0]
     final fun decode(kotlin/ByteArray, kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ...): kotlin/ByteArray // io.github.yuroyami.kitepdf.core.compression/Inflate.decode|decode(kotlin.ByteArray;kotlin.Int;kotlin.Int;kotlin.Int){}[0]
     final fun decodePlatform(kotlin/ByteArray, kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ...): kotlin/ByteArray // io.github.yuroyami.kitepdf.core.compression/Inflate.decodePlatform|decodePlatform(kotlin.ByteArray;kotlin.Int;kotlin.Int;kotlin.Int){}[0]
+}
+
+final object io.github.yuroyami.kitepdf.core.compression/KiteGzip { // io.github.yuroyami.kitepdf.core.compression/KiteGzip|null[0]
+    final fun decode(kotlin/ByteArray, kotlin/Int): kotlin/ByteArray // io.github.yuroyami.kitepdf.core.compression/KiteGzip.decode|decode(kotlin.ByteArray;kotlin.Int){}[0]
+    final fun decodeStart(kotlin/ByteArray, kotlin/Int = ...): kotlin/ByteArray // io.github.yuroyami.kitepdf.core.compression/KiteGzip.decodeStart|decodeStart(kotlin.ByteArray;kotlin.Int){}[0]
+    final fun encode(kotlin/ByteArray): kotlin/ByteArray // io.github.yuroyami.kitepdf.core.compression/KiteGzip.encode|encode(kotlin.ByteArray){}[0]
+    final fun isGzip(kotlin/ByteArray): kotlin/Boolean // io.github.yuroyami.kitepdf.core.compression/KiteGzip.isGzip|isGzip(kotlin.ByteArray){}[0]
 }
 
 final object io.github.yuroyami.kitepdf.core.compression/Zlib { // io.github.yuroyami.kitepdf.core.compression/Zlib|null[0]

@@ -6,6 +6,146 @@
 // - Show declarations: true
 
 // Library unique name: <io.github.yuroyami:kitepdf-svg>
+final enum class io.github.yuroyami.kitepdf.svg/SvgAlign : kotlin/Enum<io.github.yuroyami.kitepdf.svg/SvgAlign> { // io.github.yuroyami.kitepdf.svg/SvgAlign|null[0]
+    enum entry Max // io.github.yuroyami.kitepdf.svg/SvgAlign.Max|null[0]
+    enum entry Mid // io.github.yuroyami.kitepdf.svg/SvgAlign.Mid|null[0]
+    enum entry Min // io.github.yuroyami.kitepdf.svg/SvgAlign.Min|null[0]
+
+    final val entries // io.github.yuroyami.kitepdf.svg/SvgAlign.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<io.github.yuroyami.kitepdf.svg/SvgAlign> // io.github.yuroyami.kitepdf.svg/SvgAlign.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): io.github.yuroyami.kitepdf.svg/SvgAlign // io.github.yuroyami.kitepdf.svg/SvgAlign.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<io.github.yuroyami.kitepdf.svg/SvgAlign> // io.github.yuroyami.kitepdf.svg/SvgAlign.values|values#static(){}[0]
+}
+
+final enum class io.github.yuroyami.kitepdf.svg/SvgLineCap : kotlin/Enum<io.github.yuroyami.kitepdf.svg/SvgLineCap> { // io.github.yuroyami.kitepdf.svg/SvgLineCap|null[0]
+    enum entry Butt // io.github.yuroyami.kitepdf.svg/SvgLineCap.Butt|null[0]
+    enum entry Round // io.github.yuroyami.kitepdf.svg/SvgLineCap.Round|null[0]
+    enum entry Square // io.github.yuroyami.kitepdf.svg/SvgLineCap.Square|null[0]
+
+    final val entries // io.github.yuroyami.kitepdf.svg/SvgLineCap.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<io.github.yuroyami.kitepdf.svg/SvgLineCap> // io.github.yuroyami.kitepdf.svg/SvgLineCap.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): io.github.yuroyami.kitepdf.svg/SvgLineCap // io.github.yuroyami.kitepdf.svg/SvgLineCap.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<io.github.yuroyami.kitepdf.svg/SvgLineCap> // io.github.yuroyami.kitepdf.svg/SvgLineCap.values|values#static(){}[0]
+}
+
+final enum class io.github.yuroyami.kitepdf.svg/SvgLineJoin : kotlin/Enum<io.github.yuroyami.kitepdf.svg/SvgLineJoin> { // io.github.yuroyami.kitepdf.svg/SvgLineJoin|null[0]
+    enum entry Bevel // io.github.yuroyami.kitepdf.svg/SvgLineJoin.Bevel|null[0]
+    enum entry Miter // io.github.yuroyami.kitepdf.svg/SvgLineJoin.Miter|null[0]
+    enum entry Round // io.github.yuroyami.kitepdf.svg/SvgLineJoin.Round|null[0]
+
+    final val entries // io.github.yuroyami.kitepdf.svg/SvgLineJoin.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<io.github.yuroyami.kitepdf.svg/SvgLineJoin> // io.github.yuroyami.kitepdf.svg/SvgLineJoin.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): io.github.yuroyami.kitepdf.svg/SvgLineJoin // io.github.yuroyami.kitepdf.svg/SvgLineJoin.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<io.github.yuroyami.kitepdf.svg/SvgLineJoin> // io.github.yuroyami.kitepdf.svg/SvgLineJoin.values|values#static(){}[0]
+}
+
+final enum class io.github.yuroyami.kitepdf.svg/SvgSpace : kotlin/Enum<io.github.yuroyami.kitepdf.svg/SvgSpace> { // io.github.yuroyami.kitepdf.svg/SvgSpace|null[0]
+    enum entry Box // io.github.yuroyami.kitepdf.svg/SvgSpace.Box|null[0]
+    enum entry User // io.github.yuroyami.kitepdf.svg/SvgSpace.User|null[0]
+
+    final val entries // io.github.yuroyami.kitepdf.svg/SvgSpace.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<io.github.yuroyami.kitepdf.svg/SvgSpace> // io.github.yuroyami.kitepdf.svg/SvgSpace.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): io.github.yuroyami.kitepdf.svg/SvgSpace // io.github.yuroyami.kitepdf.svg/SvgSpace.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<io.github.yuroyami.kitepdf.svg/SvgSpace> // io.github.yuroyami.kitepdf.svg/SvgSpace.values|values#static(){}[0]
+}
+
+final enum class io.github.yuroyami.kitepdf.svg/SvgSpread : kotlin/Enum<io.github.yuroyami.kitepdf.svg/SvgSpread> { // io.github.yuroyami.kitepdf.svg/SvgSpread|null[0]
+    enum entry Pad // io.github.yuroyami.kitepdf.svg/SvgSpread.Pad|null[0]
+    enum entry Reflect // io.github.yuroyami.kitepdf.svg/SvgSpread.Reflect|null[0]
+    enum entry Repeat // io.github.yuroyami.kitepdf.svg/SvgSpread.Repeat|null[0]
+
+    final val entries // io.github.yuroyami.kitepdf.svg/SvgSpread.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<io.github.yuroyami.kitepdf.svg/SvgSpread> // io.github.yuroyami.kitepdf.svg/SvgSpread.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): io.github.yuroyami.kitepdf.svg/SvgSpread // io.github.yuroyami.kitepdf.svg/SvgSpread.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<io.github.yuroyami.kitepdf.svg/SvgSpread> // io.github.yuroyami.kitepdf.svg/SvgSpread.values|values#static(){}[0]
+}
+
+final enum class io.github.yuroyami.kitepdf.svg/SvgTextAnchor : kotlin/Enum<io.github.yuroyami.kitepdf.svg/SvgTextAnchor> { // io.github.yuroyami.kitepdf.svg/SvgTextAnchor|null[0]
+    enum entry End // io.github.yuroyami.kitepdf.svg/SvgTextAnchor.End|null[0]
+    enum entry Middle // io.github.yuroyami.kitepdf.svg/SvgTextAnchor.Middle|null[0]
+    enum entry Start // io.github.yuroyami.kitepdf.svg/SvgTextAnchor.Start|null[0]
+
+    final val entries // io.github.yuroyami.kitepdf.svg/SvgTextAnchor.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<io.github.yuroyami.kitepdf.svg/SvgTextAnchor> // io.github.yuroyami.kitepdf.svg/SvgTextAnchor.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): io.github.yuroyami.kitepdf.svg/SvgTextAnchor // io.github.yuroyami.kitepdf.svg/SvgTextAnchor.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<io.github.yuroyami.kitepdf.svg/SvgTextAnchor> // io.github.yuroyami.kitepdf.svg/SvgTextAnchor.values|values#static(){}[0]
+}
+
+final enum class io.github.yuroyami.kitepdf.svg/SvgTextMode : kotlin/Enum<io.github.yuroyami.kitepdf.svg/SvgTextMode> { // io.github.yuroyami.kitepdf.svg/SvgTextMode|null[0]
+    enum entry Outlines // io.github.yuroyami.kitepdf.svg/SvgTextMode.Outlines|null[0]
+    enum entry OutlinesWithText // io.github.yuroyami.kitepdf.svg/SvgTextMode.OutlinesWithText|null[0]
+    enum entry Text // io.github.yuroyami.kitepdf.svg/SvgTextMode.Text|null[0]
+
+    final val entries // io.github.yuroyami.kitepdf.svg/SvgTextMode.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<io.github.yuroyami.kitepdf.svg/SvgTextMode> // io.github.yuroyami.kitepdf.svg/SvgTextMode.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): io.github.yuroyami.kitepdf.svg/SvgTextMode // io.github.yuroyami.kitepdf.svg/SvgTextMode.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<io.github.yuroyami.kitepdf.svg/SvgTextMode> // io.github.yuroyami.kitepdf.svg/SvgTextMode.values|values#static(){}[0]
+}
+
+final enum class io.github.yuroyami.kitepdf.svg/SvgUnit : kotlin/Enum<io.github.yuroyami.kitepdf.svg/SvgUnit> { // io.github.yuroyami.kitepdf.svg/SvgUnit|null[0]
+    enum entry Pixels // io.github.yuroyami.kitepdf.svg/SvgUnit.Pixels|null[0]
+    enum entry Points // io.github.yuroyami.kitepdf.svg/SvgUnit.Points|null[0]
+
+    final val entries // io.github.yuroyami.kitepdf.svg/SvgUnit.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<io.github.yuroyami.kitepdf.svg/SvgUnit> // io.github.yuroyami.kitepdf.svg/SvgUnit.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): io.github.yuroyami.kitepdf.svg/SvgUnit // io.github.yuroyami.kitepdf.svg/SvgUnit.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<io.github.yuroyami.kitepdf.svg/SvgUnit> // io.github.yuroyami.kitepdf.svg/SvgUnit.values|values#static(){}[0]
+}
+
+final class io.github.yuroyami.kitepdf.svg/SvgBuilder { // io.github.yuroyami.kitepdf.svg/SvgBuilder|null[0]
+    constructor <init>(kotlin/Double, kotlin/Double, io.github.yuroyami.kitepdf.svg/SvgUnit = ...) // io.github.yuroyami.kitepdf.svg/SvgBuilder.<init>|<init>(kotlin.Double;kotlin.Double;io.github.yuroyami.kitepdf.svg.SvgUnit){}[0]
+
+    final fun attribute(kotlin/String, kotlin/String?): io.github.yuroyami.kitepdf.svg/SvgBuilder // io.github.yuroyami.kitepdf.svg/SvgBuilder.attribute|attribute(kotlin.String;kotlin.String?){}[0]
+    final fun build(): kotlin/ByteArray // io.github.yuroyami.kitepdf.svg/SvgBuilder.build|build(){}[0]
+    final fun buildCompressed(): kotlin/ByteArray // io.github.yuroyami.kitepdf.svg/SvgBuilder.buildCompressed|buildCompressed(){}[0]
+    final fun buildTo(io.github.yuroyami.kitepdf.core/KiteByteSink) // io.github.yuroyami.kitepdf.svg/SvgBuilder.buildTo|buildTo(io.github.yuroyami.kitepdf.core.KiteByteSink){}[0]
+    final fun description(kotlin/String): io.github.yuroyami.kitepdf.svg/SvgBuilder // io.github.yuroyami.kitepdf.svg/SvgBuilder.description|description(kotlin.String){}[0]
+    final fun draw(kotlin/Function1<io.github.yuroyami.kitepdf.svg/SvgScope, kotlin/Unit>): io.github.yuroyami.kitepdf.svg/SvgBuilder // io.github.yuroyami.kitepdf.svg/SvgBuilder.draw|draw(kotlin.Function1<io.github.yuroyami.kitepdf.svg.SvgScope,kotlin.Unit>){}[0]
+    final fun fit(io.github.yuroyami.kitepdf.svg/SvgFit): io.github.yuroyami.kitepdf.svg/SvgBuilder // io.github.yuroyami.kitepdf.svg/SvgBuilder.fit|fit(io.github.yuroyami.kitepdf.svg.SvgFit){}[0]
+    final fun metadata(kotlin/Function1<io.github.yuroyami.kitepdf.svg/SvgMetadata, kotlin/Unit>): io.github.yuroyami.kitepdf.svg/SvgBuilder // io.github.yuroyami.kitepdf.svg/SvgBuilder.metadata|metadata(kotlin.Function1<io.github.yuroyami.kitepdf.svg.SvgMetadata,kotlin.Unit>){}[0]
+    final fun style(kotlin/String): io.github.yuroyami.kitepdf.svg/SvgBuilder // io.github.yuroyami.kitepdf.svg/SvgBuilder.style|style(kotlin.String){}[0]
+    final fun title(kotlin/String): io.github.yuroyami.kitepdf.svg/SvgBuilder // io.github.yuroyami.kitepdf.svg/SvgBuilder.title|title(kotlin.String){}[0]
+    final fun viewBox(io.github.yuroyami.kitepdf.core/KiteRectangle): io.github.yuroyami.kitepdf.svg/SvgBuilder // io.github.yuroyami.kitepdf.svg/SvgBuilder.viewBox|viewBox(io.github.yuroyami.kitepdf.core.KiteRectangle){}[0]
+}
+
+final class io.github.yuroyami.kitepdf.svg/SvgCanvas : io.github.yuroyami.kitepdf.core.render/KiteCanvas { // io.github.yuroyami.kitepdf.svg/SvgCanvas|null[0]
+    constructor <init>(kotlin/Double, kotlin/Double, io.github.yuroyami.kitepdf.svg/SvgOptions = ...) // io.github.yuroyami.kitepdf.svg/SvgCanvas.<init>|<init>(kotlin.Double;kotlin.Double;io.github.yuroyami.kitepdf.svg.SvgOptions){}[0]
+
+    final val height // io.github.yuroyami.kitepdf.svg/SvgCanvas.height|{}height[0]
+        final fun <get-height>(): kotlin/Double // io.github.yuroyami.kitepdf.svg/SvgCanvas.height.<get-height>|<get-height>(){}[0]
+    final val resolvesGlyphOutlines // io.github.yuroyami.kitepdf.svg/SvgCanvas.resolvesGlyphOutlines|{}resolvesGlyphOutlines[0]
+        final fun <get-resolvesGlyphOutlines>(): kotlin/Boolean // io.github.yuroyami.kitepdf.svg/SvgCanvas.resolvesGlyphOutlines.<get-resolvesGlyphOutlines>|<get-resolvesGlyphOutlines>(){}[0]
+    final val width // io.github.yuroyami.kitepdf.svg/SvgCanvas.width|{}width[0]
+        final fun <get-width>(): kotlin/Double // io.github.yuroyami.kitepdf.svg/SvgCanvas.width.<get-width>|<get-width>(){}[0]
+
+    final fun applySoftMask(io.github.yuroyami.kitepdf.core.render/SoftMask.Kind, io.github.yuroyami.kitepdf.core/KiteRectangle, io.github.yuroyami.kitecanvas.vector/KiteMatrix, io.github.yuroyami.kitepdf.core.render/KiteMaskTransfer?, kotlin/Function0<kotlin/Unit>, kotlin/Function1<io.github.yuroyami.kitepdf.core.render/KiteCanvas, kotlin/Unit>) // io.github.yuroyami.kitepdf.svg/SvgCanvas.applySoftMask|applySoftMask(io.github.yuroyami.kitepdf.core.render.SoftMask.Kind;io.github.yuroyami.kitepdf.core.KiteRectangle;io.github.yuroyami.kitecanvas.vector.KiteMatrix;io.github.yuroyami.kitepdf.core.render.KiteMaskTransfer?;kotlin.Function0<kotlin.Unit>;kotlin.Function1<io.github.yuroyami.kitepdf.core.render.KiteCanvas,kotlin.Unit>){}[0]
+    final fun applySoftMask(io.github.yuroyami.kitepdf.core.render/SoftMask.Kind, io.github.yuroyami.kitepdf.core/KiteRectangle, io.github.yuroyami.kitecanvas.vector/KiteMatrix, kotlin/Function0<kotlin/Unit>, kotlin/Function1<io.github.yuroyami.kitepdf.core.render/KiteCanvas, kotlin/Unit>) // io.github.yuroyami.kitepdf.svg/SvgCanvas.applySoftMask|applySoftMask(io.github.yuroyami.kitepdf.core.render.SoftMask.Kind;io.github.yuroyami.kitepdf.core.KiteRectangle;io.github.yuroyami.kitecanvas.vector.KiteMatrix;kotlin.Function0<kotlin.Unit>;kotlin.Function1<io.github.yuroyami.kitepdf.core.render.KiteCanvas,kotlin.Unit>){}[0]
+    final fun beginPage(kotlin/Double, kotlin/Double, io.github.yuroyami.kitecanvas.vector/KiteMatrix) // io.github.yuroyami.kitepdf.svg/SvgCanvas.beginPage|beginPage(kotlin.Double;kotlin.Double;io.github.yuroyami.kitecanvas.vector.KiteMatrix){}[0]
+    final fun beginTransparencyGroup(io.github.yuroyami.kitepdf.core/KiteRectangle, io.github.yuroyami.kitecanvas.vector/KiteMatrix, kotlin/Boolean, kotlin/Boolean, kotlin/Double, io.github.yuroyami.kitecanvas.vector/KiteBlendMode) // io.github.yuroyami.kitepdf.svg/SvgCanvas.beginTransparencyGroup|beginTransparencyGroup(io.github.yuroyami.kitepdf.core.KiteRectangle;io.github.yuroyami.kitecanvas.vector.KiteMatrix;kotlin.Boolean;kotlin.Boolean;kotlin.Double;io.github.yuroyami.kitecanvas.vector.KiteBlendMode){}[0]
+    final fun clipDeviceBounds(): io.github.yuroyami.kitepdf.core/KiteRectangle? // io.github.yuroyami.kitepdf.svg/SvgCanvas.clipDeviceBounds|clipDeviceBounds(){}[0]
+    final fun drawGlyphs(kotlin.collections/List<io.github.yuroyami.kitepdf.core.font/TextGlyph>, kotlin/Double, kotlin/Int, kotlin/Boolean, io.github.yuroyami.kitepdf.core.font/FontSpec, io.github.yuroyami.kitecanvas.vector/KiteMatrix, io.github.yuroyami.kitepdf.core.render/RgbColor, kotlin/Double, io.github.yuroyami.kitecanvas.vector/KiteBlendMode) // io.github.yuroyami.kitepdf.svg/SvgCanvas.drawGlyphs|drawGlyphs(kotlin.collections.List<io.github.yuroyami.kitepdf.core.font.TextGlyph>;kotlin.Double;kotlin.Int;kotlin.Boolean;io.github.yuroyami.kitepdf.core.font.FontSpec;io.github.yuroyami.kitecanvas.vector.KiteMatrix;io.github.yuroyami.kitepdf.core.render.RgbColor;kotlin.Double;io.github.yuroyami.kitecanvas.vector.KiteBlendMode){}[0]
+    final fun drawImage(io.github.yuroyami.kitepdf.core.render/KiteImageData, io.github.yuroyami.kitecanvas.vector/KiteMatrix, kotlin/Double) // io.github.yuroyami.kitepdf.svg/SvgCanvas.drawImage|drawImage(io.github.yuroyami.kitepdf.core.render.KiteImageData;io.github.yuroyami.kitecanvas.vector.KiteMatrix;kotlin.Double){}[0]
+    final fun drawImage(io.github.yuroyami.kitepdf.core.render/KiteImageData, io.github.yuroyami.kitecanvas.vector/KiteMatrix, kotlin/Double, io.github.yuroyami.kitecanvas.vector/KiteBlendMode) // io.github.yuroyami.kitepdf.svg/SvgCanvas.drawImage|drawImage(io.github.yuroyami.kitepdf.core.render.KiteImageData;io.github.yuroyami.kitecanvas.vector.KiteMatrix;kotlin.Double;io.github.yuroyami.kitecanvas.vector.KiteBlendMode){}[0]
+    final fun endPage() // io.github.yuroyami.kitepdf.svg/SvgCanvas.endPage|endPage(){}[0]
+    final fun endTransparencyGroup() // io.github.yuroyami.kitepdf.svg/SvgCanvas.endTransparencyGroup|endTransparencyGroup(){}[0]
+    final fun fillPath(io.github.yuroyami.kitecanvas.vector/KitePath, io.github.yuroyami.kitecanvas.vector/KiteMatrix, io.github.yuroyami.kitepdf.core.render/RgbColor, kotlin/Boolean, kotlin/Double, io.github.yuroyami.kitecanvas.vector/KiteBlendMode) // io.github.yuroyami.kitepdf.svg/SvgCanvas.fillPath|fillPath(io.github.yuroyami.kitecanvas.vector.KitePath;io.github.yuroyami.kitecanvas.vector.KiteMatrix;io.github.yuroyami.kitepdf.core.render.RgbColor;kotlin.Boolean;kotlin.Double;io.github.yuroyami.kitecanvas.vector.KiteBlendMode){}[0]
+    final fun fillShading(io.github.yuroyami.kitepdf.core.render/KiteShading, io.github.yuroyami.kitecanvas.vector/KiteMatrix, io.github.yuroyami.kitecanvas.vector/KitePath?, kotlin/Double, io.github.yuroyami.kitecanvas.vector/KiteBlendMode) // io.github.yuroyami.kitepdf.svg/SvgCanvas.fillShading|fillShading(io.github.yuroyami.kitepdf.core.render.KiteShading;io.github.yuroyami.kitecanvas.vector.KiteMatrix;io.github.yuroyami.kitecanvas.vector.KitePath?;kotlin.Double;io.github.yuroyami.kitecanvas.vector.KiteBlendMode){}[0]
+    final fun hostGlyphOutline(kotlin/String, io.github.yuroyami.kitepdf.core.font/FontSpec): io.github.yuroyami.kitecanvas.vector/KitePath? // io.github.yuroyami.kitepdf.svg/SvgCanvas.hostGlyphOutline|hostGlyphOutline(kotlin.String;io.github.yuroyami.kitepdf.core.font.FontSpec){}[0]
+    final fun popClip() // io.github.yuroyami.kitepdf.svg/SvgCanvas.popClip|popClip(){}[0]
+    final fun pushClip(io.github.yuroyami.kitecanvas.vector/KitePath, io.github.yuroyami.kitecanvas.vector/KiteMatrix, kotlin/Boolean) // io.github.yuroyami.kitepdf.svg/SvgCanvas.pushClip|pushClip(io.github.yuroyami.kitecanvas.vector.KitePath;io.github.yuroyami.kitecanvas.vector.KiteMatrix;kotlin.Boolean){}[0]
+    final fun rasterStep(io.github.yuroyami.kitepdf.core/KiteRectangle, io.github.yuroyami.kitecanvas.vector/KiteMatrix, io.github.yuroyami.kitepdf.core.render/KiteRasterStep): kotlin/Boolean // io.github.yuroyami.kitepdf.svg/SvgCanvas.rasterStep|rasterStep(io.github.yuroyami.kitepdf.core.KiteRectangle;io.github.yuroyami.kitecanvas.vector.KiteMatrix;io.github.yuroyami.kitepdf.core.render.KiteRasterStep){}[0]
+    final fun strokePath(io.github.yuroyami.kitecanvas.vector/KitePath, io.github.yuroyami.kitecanvas.vector/KiteMatrix, io.github.yuroyami.kitepdf.core.render/RgbColor, kotlin/Double, kotlin/Double, io.github.yuroyami.kitecanvas.vector/KiteBlendMode, kotlin.collections/List<kotlin/Double>?, kotlin/Double, kotlin/Int, kotlin/Int, kotlin/Double) // io.github.yuroyami.kitepdf.svg/SvgCanvas.strokePath|strokePath(io.github.yuroyami.kitecanvas.vector.KitePath;io.github.yuroyami.kitecanvas.vector.KiteMatrix;io.github.yuroyami.kitepdf.core.render.RgbColor;kotlin.Double;kotlin.Double;io.github.yuroyami.kitecanvas.vector.KiteBlendMode;kotlin.collections.List<kotlin.Double>?;kotlin.Double;kotlin.Int;kotlin.Int;kotlin.Double){}[0]
+    final fun toByteArray(): kotlin/ByteArray // io.github.yuroyami.kitepdf.svg/SvgCanvas.toByteArray|toByteArray(){}[0]
+}
+
 final class io.github.yuroyami.kitepdf.svg/SvgCharPlace { // io.github.yuroyami.kitepdf.svg/SvgCharPlace|null[0]
     final val box // io.github.yuroyami.kitepdf.svg/SvgCharPlace.box|{}box[0]
         final fun <get-box>(): io.github.yuroyami.kitepdf.core/KiteRectangle // io.github.yuroyami.kitepdf.svg/SvgCharPlace.box.<get-box>|<get-box>(){}[0]
@@ -21,16 +161,21 @@ final class io.github.yuroyami.kitepdf.svg/SvgCharPlace { // io.github.yuroyami.
         final fun <get-startY>(): kotlin/Double // io.github.yuroyami.kitepdf.svg/SvgCharPlace.startY.<get-startY>|<get-startY>(){}[0]
 }
 
+final class io.github.yuroyami.kitepdf.svg/SvgClip // io.github.yuroyami.kitepdf.svg/SvgClip|null[0]
+
 final class io.github.yuroyami.kitepdf.svg/SvgDocument : io.github.yuroyami.kitepdf.core/KiteDocument { // io.github.yuroyami.kitepdf.svg/SvgDocument|null[0]
     final val chapterRevision // io.github.yuroyami.kitepdf.svg/SvgDocument.chapterRevision|{}chapterRevision[0]
         final fun <get-chapterRevision>(): kotlin/Int // io.github.yuroyami.kitepdf.svg/SvgDocument.chapterRevision.<get-chapterRevision>|<get-chapterRevision>(){}[0]
     final val markup // io.github.yuroyami.kitepdf.svg/SvgDocument.markup|{}markup[0]
         final fun <get-markup>(): kotlin/String // io.github.yuroyami.kitepdf.svg/SvgDocument.markup.<get-markup>|<get-markup>(){}[0]
+    final val metadata // io.github.yuroyami.kitepdf.svg/SvgDocument.metadata|{}metadata[0]
+        final fun <get-metadata>(): io.github.yuroyami.kitepdf.core/KiteMetadata // io.github.yuroyami.kitepdf.svg/SvgDocument.metadata.<get-metadata>|<get-metadata>(){}[0]
     final val pageCount // io.github.yuroyami.kitepdf.svg/SvgDocument.pageCount|{}pageCount[0]
         final fun <get-pageCount>(): kotlin/Int // io.github.yuroyami.kitepdf.svg/SvgDocument.pageCount.<get-pageCount>|<get-pageCount>(){}[0]
     final val pages // io.github.yuroyami.kitepdf.svg/SvgDocument.pages|{}pages[0]
         final fun <get-pages>(): kotlin.collections/List<io.github.yuroyami.kitepdf.core/KitePage> // io.github.yuroyami.kitepdf.svg/SvgDocument.pages.<get-pages>|<get-pages>(){}[0]
 
+    final fun edit(): io.github.yuroyami.kitepdf.svg/SvgEditor // io.github.yuroyami.kitepdf.svg/SvgDocument.edit|edit(){}[0]
     final fun isScripted(kotlin/Int): kotlin/Boolean // io.github.yuroyami.kitepdf.svg/SvgDocument.isScripted|isScripted(kotlin.Int){}[0]
     final fun onRevision(kotlin/Function0<kotlin/Unit>): kotlin/Function0<kotlin/Unit> // io.github.yuroyami.kitepdf.svg/SvgDocument.onRevision|onRevision(kotlin.Function0<kotlin.Unit>){}[0]
     final fun replaceTree(io.github.yuroyami.kitepdf.core.xml/KiteXmlNode.Element) // io.github.yuroyami.kitepdf.svg/SvgDocument.replaceTree|replaceTree(io.github.yuroyami.kitepdf.core.xml.KiteXmlNode.Element){}[0]
@@ -38,6 +183,111 @@ final class io.github.yuroyami.kitepdf.svg/SvgDocument : io.github.yuroyami.kite
     final object Companion { // io.github.yuroyami.kitepdf.svg/SvgDocument.Companion|null[0]
         final fun open(kotlin/ByteArray): io.github.yuroyami.kitepdf.svg/SvgDocument // io.github.yuroyami.kitepdf.svg/SvgDocument.Companion.open|open(kotlin.ByteArray){}[0]
         final fun openOrNull(kotlin/ByteArray): io.github.yuroyami.kitepdf.svg/SvgDocument? // io.github.yuroyami.kitepdf.svg/SvgDocument.Companion.openOrNull|openOrNull(kotlin.ByteArray){}[0]
+    }
+}
+
+final class io.github.yuroyami.kitepdf.svg/SvgEditor { // io.github.yuroyami.kitepdf.svg/SvgEditor|null[0]
+    final val height // io.github.yuroyami.kitepdf.svg/SvgEditor.height|{}height[0]
+        final fun <get-height>(): kotlin/Double // io.github.yuroyami.kitepdf.svg/SvgEditor.height.<get-height>|<get-height>(){}[0]
+    final val root // io.github.yuroyami.kitepdf.svg/SvgEditor.root|{}root[0]
+        final fun <get-root>(): io.github.yuroyami.kitepdf.svg/SvgElement // io.github.yuroyami.kitepdf.svg/SvgEditor.root.<get-root>|<get-root>(){}[0]
+    final val viewBox // io.github.yuroyami.kitepdf.svg/SvgEditor.viewBox|{}viewBox[0]
+        final fun <get-viewBox>(): io.github.yuroyami.kitepdf.core/KiteRectangle? // io.github.yuroyami.kitepdf.svg/SvgEditor.viewBox.<get-viewBox>|<get-viewBox>(){}[0]
+    final val width // io.github.yuroyami.kitepdf.svg/SvgEditor.width|{}width[0]
+        final fun <get-width>(): kotlin/Double // io.github.yuroyami.kitepdf.svg/SvgEditor.width.<get-width>|<get-width>(){}[0]
+
+    final var description // io.github.yuroyami.kitepdf.svg/SvgEditor.description|{}description[0]
+        final fun <get-description>(): kotlin/String? // io.github.yuroyami.kitepdf.svg/SvgEditor.description.<get-description>|<get-description>(){}[0]
+        final fun <set-description>(kotlin/String?) // io.github.yuroyami.kitepdf.svg/SvgEditor.description.<set-description>|<set-description>(kotlin.String?){}[0]
+    final var title // io.github.yuroyami.kitepdf.svg/SvgEditor.title|{}title[0]
+        final fun <get-title>(): kotlin/String? // io.github.yuroyami.kitepdf.svg/SvgEditor.title.<get-title>|<get-title>(){}[0]
+        final fun <set-title>(kotlin/String?) // io.github.yuroyami.kitepdf.svg/SvgEditor.title.<set-title>|<set-title>(kotlin.String?){}[0]
+
+    final fun addStyle(kotlin/String): io.github.yuroyami.kitepdf.svg/SvgElement // io.github.yuroyami.kitepdf.svg/SvgEditor.addStyle|addStyle(kotlin.String){}[0]
+    final fun append(io.github.yuroyami.kitepdf.svg/SvgElement = ..., kotlin/Function1<io.github.yuroyami.kitepdf.svg/SvgScope, kotlin/Unit>): kotlin.collections/List<io.github.yuroyami.kitepdf.svg/SvgElement> // io.github.yuroyami.kitepdf.svg/SvgEditor.append|append(io.github.yuroyami.kitepdf.svg.SvgElement;kotlin.Function1<io.github.yuroyami.kitepdf.svg.SvgScope,kotlin.Unit>){}[0]
+    final fun byClass(kotlin/String): kotlin.collections/List<io.github.yuroyami.kitepdf.svg/SvgElement> // io.github.yuroyami.kitepdf.svg/SvgEditor.byClass|byClass(kotlin.String){}[0]
+    final fun byId(kotlin/String): io.github.yuroyami.kitepdf.svg/SvgElement? // io.github.yuroyami.kitepdf.svg/SvgEditor.byId|byId(kotlin.String){}[0]
+    final fun byTag(kotlin/String): kotlin.collections/List<io.github.yuroyami.kitepdf.svg/SvgElement> // io.github.yuroyami.kitepdf.svg/SvgEditor.byTag|byTag(kotlin.String){}[0]
+    final fun copy(io.github.yuroyami.kitepdf.svg/SvgElement): io.github.yuroyami.kitepdf.svg/SvgElement // io.github.yuroyami.kitepdf.svg/SvgEditor.copy|copy(io.github.yuroyami.kitepdf.svg.SvgElement){}[0]
+    final fun crop(io.github.yuroyami.kitepdf.core/KiteRectangle) // io.github.yuroyami.kitepdf.svg/SvgEditor.crop|crop(io.github.yuroyami.kitepdf.core.KiteRectangle){}[0]
+    final fun cropToDrawing(kotlin/Double = ...): kotlin/Boolean // io.github.yuroyami.kitepdf.svg/SvgEditor.cropToDrawing|cropToDrawing(kotlin.Double){}[0]
+    final fun insertAfter(io.github.yuroyami.kitepdf.svg/SvgElement, kotlin/Function1<io.github.yuroyami.kitepdf.svg/SvgScope, kotlin/Unit>): kotlin.collections/List<io.github.yuroyami.kitepdf.svg/SvgElement> // io.github.yuroyami.kitepdf.svg/SvgEditor.insertAfter|insertAfter(io.github.yuroyami.kitepdf.svg.SvgElement;kotlin.Function1<io.github.yuroyami.kitepdf.svg.SvgScope,kotlin.Unit>){}[0]
+    final fun insertBefore(io.github.yuroyami.kitepdf.svg/SvgElement, kotlin/Function1<io.github.yuroyami.kitepdf.svg/SvgScope, kotlin/Unit>): kotlin.collections/List<io.github.yuroyami.kitepdf.svg/SvgElement> // io.github.yuroyami.kitepdf.svg/SvgEditor.insertBefore|insertBefore(io.github.yuroyami.kitepdf.svg.SvgElement;kotlin.Function1<io.github.yuroyami.kitepdf.svg.SvgScope,kotlin.Unit>){}[0]
+    final fun merge(io.github.yuroyami.kitepdf.svg/SvgDocument, kotlin/Double = ..., kotlin/Double = ..., kotlin/Double? = ..., kotlin/Double? = ..., io.github.yuroyami.kitepdf.svg/SvgFit = ..., io.github.yuroyami.kitepdf.svg/SvgElement = ...): io.github.yuroyami.kitepdf.svg/SvgElement // io.github.yuroyami.kitepdf.svg/SvgEditor.merge|merge(io.github.yuroyami.kitepdf.svg.SvgDocument;kotlin.Double;kotlin.Double;kotlin.Double?;kotlin.Double?;io.github.yuroyami.kitepdf.svg.SvgFit;io.github.yuroyami.kitepdf.svg.SvgElement){}[0]
+    final fun metadata(kotlin/Function1<io.github.yuroyami.kitepdf.svg/SvgMetadata, kotlin/Unit> = ...): io.github.yuroyami.kitepdf.svg/SvgMetadata // io.github.yuroyami.kitepdf.svg/SvgEditor.metadata|metadata(kotlin.Function1<io.github.yuroyami.kitepdf.svg.SvgMetadata,kotlin.Unit>){}[0]
+    final fun move(io.github.yuroyami.kitepdf.svg/SvgElement, io.github.yuroyami.kitepdf.svg/SvgElement, io.github.yuroyami.kitepdf.svg/SvgElement? = ...) // io.github.yuroyami.kitepdf.svg/SvgEditor.move|move(io.github.yuroyami.kitepdf.svg.SvgElement;io.github.yuroyami.kitepdf.svg.SvgElement;io.github.yuroyami.kitepdf.svg.SvgElement?){}[0]
+    final fun remove(io.github.yuroyami.kitepdf.svg/SvgElement) // io.github.yuroyami.kitepdf.svg/SvgEditor.remove|remove(io.github.yuroyami.kitepdf.svg.SvgElement){}[0]
+    final fun resize(kotlin/Double, kotlin/Double) // io.github.yuroyami.kitepdf.svg/SvgEditor.resize|resize(kotlin.Double;kotlin.Double){}[0]
+    final fun save(kotlin/Boolean = ...): kotlin/ByteArray // io.github.yuroyami.kitepdf.svg/SvgEditor.save|save(kotlin.Boolean){}[0]
+    final fun saveTo(io.github.yuroyami.kitepdf.core/KiteByteSink, kotlin/Boolean = ...) // io.github.yuroyami.kitepdf.svg/SvgEditor.saveTo|saveTo(io.github.yuroyami.kitepdf.core.KiteByteSink;kotlin.Boolean){}[0]
+    final fun select(kotlin/String): kotlin.collections/List<io.github.yuroyami.kitepdf.svg/SvgElement> // io.github.yuroyami.kitepdf.svg/SvgEditor.select|select(kotlin.String){}[0]
+    final fun selectFirst(kotlin/String): io.github.yuroyami.kitepdf.svg/SvgElement? // io.github.yuroyami.kitepdf.svg/SvgEditor.selectFirst|selectFirst(kotlin.String){}[0]
+    final fun setViewBox(io.github.yuroyami.kitepdf.core/KiteRectangle) // io.github.yuroyami.kitepdf.svg/SvgEditor.setViewBox|setViewBox(io.github.yuroyami.kitepdf.core.KiteRectangle){}[0]
+    final fun wrap(kotlin.collections/List<io.github.yuroyami.kitepdf.svg/SvgElement>): io.github.yuroyami.kitepdf.svg/SvgElement // io.github.yuroyami.kitepdf.svg/SvgEditor.wrap|wrap(kotlin.collections.List<io.github.yuroyami.kitepdf.svg.SvgElement>){}[0]
+}
+
+final class io.github.yuroyami.kitepdf.svg/SvgElement { // io.github.yuroyami.kitepdf.svg/SvgElement|null[0]
+    final val attributes // io.github.yuroyami.kitepdf.svg/SvgElement.attributes|{}attributes[0]
+        final fun <get-attributes>(): kotlin.collections/Map<kotlin/String, kotlin/String> // io.github.yuroyami.kitepdf.svg/SvgElement.attributes.<get-attributes>|<get-attributes>(){}[0]
+    final val elements // io.github.yuroyami.kitepdf.svg/SvgElement.elements|{}elements[0]
+        final fun <get-elements>(): kotlin.collections/List<io.github.yuroyami.kitepdf.svg/SvgElement> // io.github.yuroyami.kitepdf.svg/SvgElement.elements.<get-elements>|<get-elements>(){}[0]
+    final val parent // io.github.yuroyami.kitepdf.svg/SvgElement.parent|{}parent[0]
+        final fun <get-parent>(): io.github.yuroyami.kitepdf.svg/SvgElement? // io.github.yuroyami.kitepdf.svg/SvgElement.parent.<get-parent>|<get-parent>(){}[0]
+    final val tag // io.github.yuroyami.kitepdf.svg/SvgElement.tag|{}tag[0]
+        final fun <get-tag>(): kotlin/String // io.github.yuroyami.kitepdf.svg/SvgElement.tag.<get-tag>|<get-tag>(){}[0]
+    final val xml // io.github.yuroyami.kitepdf.svg/SvgElement.xml|{}xml[0]
+        final fun <get-xml>(): io.github.yuroyami.kitepdf.core.xml/XmlElement // io.github.yuroyami.kitepdf.svg/SvgElement.xml.<get-xml>|<get-xml>(){}[0]
+
+    final var blendMode // io.github.yuroyami.kitepdf.svg/SvgElement.blendMode|{}blendMode[0]
+        final fun <get-blendMode>(): io.github.yuroyami.kitecanvas.vector/KiteBlendMode // io.github.yuroyami.kitepdf.svg/SvgElement.blendMode.<get-blendMode>|<get-blendMode>(){}[0]
+        final fun <set-blendMode>(io.github.yuroyami.kitecanvas.vector/KiteBlendMode) // io.github.yuroyami.kitepdf.svg/SvgElement.blendMode.<set-blendMode>|<set-blendMode>(io.github.yuroyami.kitecanvas.vector.KiteBlendMode){}[0]
+    final var classes // io.github.yuroyami.kitepdf.svg/SvgElement.classes|{}classes[0]
+        final fun <get-classes>(): kotlin.collections/List<kotlin/String> // io.github.yuroyami.kitepdf.svg/SvgElement.classes.<get-classes>|<get-classes>(){}[0]
+        final fun <set-classes>(kotlin.collections/List<kotlin/String>) // io.github.yuroyami.kitepdf.svg/SvgElement.classes.<set-classes>|<set-classes>(kotlin.collections.List<kotlin.String>){}[0]
+    final var description // io.github.yuroyami.kitepdf.svg/SvgElement.description|{}description[0]
+        final fun <get-description>(): kotlin/String? // io.github.yuroyami.kitepdf.svg/SvgElement.description.<get-description>|<get-description>(){}[0]
+        final fun <set-description>(kotlin/String?) // io.github.yuroyami.kitepdf.svg/SvgElement.description.<set-description>|<set-description>(kotlin.String?){}[0]
+    final var id // io.github.yuroyami.kitepdf.svg/SvgElement.id|{}id[0]
+        final fun <get-id>(): kotlin/String? // io.github.yuroyami.kitepdf.svg/SvgElement.id.<get-id>|<get-id>(){}[0]
+        final fun <set-id>(kotlin/String?) // io.github.yuroyami.kitepdf.svg/SvgElement.id.<set-id>|<set-id>(kotlin.String?){}[0]
+    final var opacity // io.github.yuroyami.kitepdf.svg/SvgElement.opacity|{}opacity[0]
+        final fun <get-opacity>(): kotlin/Double // io.github.yuroyami.kitepdf.svg/SvgElement.opacity.<get-opacity>|<get-opacity>(){}[0]
+        final fun <set-opacity>(kotlin/Double) // io.github.yuroyami.kitepdf.svg/SvgElement.opacity.<set-opacity>|<set-opacity>(kotlin.Double){}[0]
+    final var text // io.github.yuroyami.kitepdf.svg/SvgElement.text|{}text[0]
+        final fun <get-text>(): kotlin/String // io.github.yuroyami.kitepdf.svg/SvgElement.text.<get-text>|<get-text>(){}[0]
+        final fun <set-text>(kotlin/String) // io.github.yuroyami.kitepdf.svg/SvgElement.text.<set-text>|<set-text>(kotlin.String){}[0]
+    final var title // io.github.yuroyami.kitepdf.svg/SvgElement.title|{}title[0]
+        final fun <get-title>(): kotlin/String? // io.github.yuroyami.kitepdf.svg/SvgElement.title.<get-title>|<get-title>(){}[0]
+        final fun <set-title>(kotlin/String?) // io.github.yuroyami.kitepdf.svg/SvgElement.title.<set-title>|<set-title>(kotlin.String?){}[0]
+    final var transform // io.github.yuroyami.kitepdf.svg/SvgElement.transform|{}transform[0]
+        final fun <get-transform>(): io.github.yuroyami.kitecanvas.vector/KiteMatrix? // io.github.yuroyami.kitepdf.svg/SvgElement.transform.<get-transform>|<get-transform>(){}[0]
+        final fun <set-transform>(io.github.yuroyami.kitecanvas.vector/KiteMatrix?) // io.github.yuroyami.kitepdf.svg/SvgElement.transform.<set-transform>|<set-transform>(io.github.yuroyami.kitecanvas.vector.KiteMatrix?){}[0]
+
+    final fun descendants(): kotlin.sequences/Sequence<io.github.yuroyami.kitepdf.svg/SvgElement> // io.github.yuroyami.kitepdf.svg/SvgElement.descendants|descendants(){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // io.github.yuroyami.kitepdf.svg/SvgElement.equals|equals(kotlin.Any?){}[0]
+    final fun get(kotlin/String): kotlin/String? // io.github.yuroyami.kitepdf.svg/SvgElement.get|get(kotlin.String){}[0]
+    final fun hashCode(): kotlin/Int // io.github.yuroyami.kitepdf.svg/SvgElement.hashCode|hashCode(){}[0]
+    final fun set(kotlin/String, kotlin/String?) // io.github.yuroyami.kitepdf.svg/SvgElement.set|set(kotlin.String;kotlin.String?){}[0]
+    final fun setClip(io.github.yuroyami.kitepdf.svg/SvgClip?) // io.github.yuroyami.kitepdf.svg/SvgElement.setClip|setClip(io.github.yuroyami.kitepdf.svg.SvgClip?){}[0]
+    final fun setFill(io.github.yuroyami.kitepdf.svg/SvgPaint?) // io.github.yuroyami.kitepdf.svg/SvgElement.setFill|setFill(io.github.yuroyami.kitepdf.svg.SvgPaint?){}[0]
+    final fun setMarkers(io.github.yuroyami.kitepdf.svg/SvgMarker? = ..., io.github.yuroyami.kitepdf.svg/SvgMarker? = ..., io.github.yuroyami.kitepdf.svg/SvgMarker? = ...) // io.github.yuroyami.kitepdf.svg/SvgElement.setMarkers|setMarkers(io.github.yuroyami.kitepdf.svg.SvgMarker?;io.github.yuroyami.kitepdf.svg.SvgMarker?;io.github.yuroyami.kitepdf.svg.SvgMarker?){}[0]
+    final fun setMask(io.github.yuroyami.kitepdf.svg/SvgMask?) // io.github.yuroyami.kitepdf.svg/SvgElement.setMask|setMask(io.github.yuroyami.kitepdf.svg.SvgMask?){}[0]
+    final fun setStroke(io.github.yuroyami.kitepdf.svg/SvgStroke?) // io.github.yuroyami.kitepdf.svg/SvgElement.setStroke|setStroke(io.github.yuroyami.kitepdf.svg.SvgStroke?){}[0]
+    final fun setStyle(kotlin/String, kotlin/String?, kotlin/Boolean = ..., kotlin/Boolean = ...) // io.github.yuroyami.kitepdf.svg/SvgElement.setStyle|setStyle(kotlin.String;kotlin.String?;kotlin.Boolean;kotlin.Boolean){}[0]
+    final fun style(kotlin/String): kotlin/String? // io.github.yuroyami.kitepdf.svg/SvgElement.style|style(kotlin.String){}[0]
+    final fun toString(): kotlin/String // io.github.yuroyami.kitepdf.svg/SvgElement.toString|toString(){}[0]
+}
+
+final class io.github.yuroyami.kitepdf.svg/SvgFit { // io.github.yuroyami.kitepdf.svg/SvgFit|null[0]
+    constructor <init>(io.github.yuroyami.kitepdf.svg/SvgAlign = ..., io.github.yuroyami.kitepdf.svg/SvgAlign = ..., kotlin/Boolean = ...) // io.github.yuroyami.kitepdf.svg/SvgFit.<init>|<init>(io.github.yuroyami.kitepdf.svg.SvgAlign;io.github.yuroyami.kitepdf.svg.SvgAlign;kotlin.Boolean){}[0]
+
+    final object Companion { // io.github.yuroyami.kitepdf.svg/SvgFit.Companion|null[0]
+        final val Contain // io.github.yuroyami.kitepdf.svg/SvgFit.Companion.Contain|{}Contain[0]
+            final fun <get-Contain>(): io.github.yuroyami.kitepdf.svg/SvgFit // io.github.yuroyami.kitepdf.svg/SvgFit.Companion.Contain.<get-Contain>|<get-Contain>(){}[0]
+        final val Cover // io.github.yuroyami.kitepdf.svg/SvgFit.Companion.Cover|{}Cover[0]
+            final fun <get-Cover>(): io.github.yuroyami.kitepdf.svg/SvgFit // io.github.yuroyami.kitepdf.svg/SvgFit.Companion.Cover.<get-Cover>|<get-Cover>(){}[0]
+        final val Stretch // io.github.yuroyami.kitepdf.svg/SvgFit.Companion.Stretch|{}Stretch[0]
+            final fun <get-Stretch>(): io.github.yuroyami.kitepdf.svg/SvgFit // io.github.yuroyami.kitepdf.svg/SvgFit.Companion.Stretch.<get-Stretch>|<get-Stretch>(){}[0]
     }
 }
 
@@ -104,6 +354,62 @@ final class io.github.yuroyami.kitepdf.svg/SvgImage { // io.github.yuroyami.kite
     }
 }
 
+final class io.github.yuroyami.kitepdf.svg/SvgMarker // io.github.yuroyami.kitepdf.svg/SvgMarker|null[0]
+
+final class io.github.yuroyami.kitepdf.svg/SvgMask // io.github.yuroyami.kitepdf.svg/SvgMask|null[0]
+
+final class io.github.yuroyami.kitepdf.svg/SvgMetadata { // io.github.yuroyami.kitepdf.svg/SvgMetadata|null[0]
+    final var contributor // io.github.yuroyami.kitepdf.svg/SvgMetadata.contributor|{}contributor[0]
+        final fun <get-contributor>(): kotlin/String? // io.github.yuroyami.kitepdf.svg/SvgMetadata.contributor.<get-contributor>|<get-contributor>(){}[0]
+        final fun <set-contributor>(kotlin/String?) // io.github.yuroyami.kitepdf.svg/SvgMetadata.contributor.<set-contributor>|<set-contributor>(kotlin.String?){}[0]
+    final var creator // io.github.yuroyami.kitepdf.svg/SvgMetadata.creator|{}creator[0]
+        final fun <get-creator>(): kotlin/String? // io.github.yuroyami.kitepdf.svg/SvgMetadata.creator.<get-creator>|<get-creator>(){}[0]
+        final fun <set-creator>(kotlin/String?) // io.github.yuroyami.kitepdf.svg/SvgMetadata.creator.<set-creator>|<set-creator>(kotlin.String?){}[0]
+    final var date // io.github.yuroyami.kitepdf.svg/SvgMetadata.date|{}date[0]
+        final fun <get-date>(): kotlin/String? // io.github.yuroyami.kitepdf.svg/SvgMetadata.date.<get-date>|<get-date>(){}[0]
+        final fun <set-date>(kotlin/String?) // io.github.yuroyami.kitepdf.svg/SvgMetadata.date.<set-date>|<set-date>(kotlin.String?){}[0]
+    final var description // io.github.yuroyami.kitepdf.svg/SvgMetadata.description|{}description[0]
+        final fun <get-description>(): kotlin/String? // io.github.yuroyami.kitepdf.svg/SvgMetadata.description.<get-description>|<get-description>(){}[0]
+        final fun <set-description>(kotlin/String?) // io.github.yuroyami.kitepdf.svg/SvgMetadata.description.<set-description>|<set-description>(kotlin.String?){}[0]
+    final var keywords // io.github.yuroyami.kitepdf.svg/SvgMetadata.keywords|{}keywords[0]
+        final fun <get-keywords>(): kotlin.collections/List<kotlin/String> // io.github.yuroyami.kitepdf.svg/SvgMetadata.keywords.<get-keywords>|<get-keywords>(){}[0]
+        final fun <set-keywords>(kotlin.collections/List<kotlin/String>) // io.github.yuroyami.kitepdf.svg/SvgMetadata.keywords.<set-keywords>|<set-keywords>(kotlin.collections.List<kotlin.String>){}[0]
+    final var language // io.github.yuroyami.kitepdf.svg/SvgMetadata.language|{}language[0]
+        final fun <get-language>(): kotlin/String? // io.github.yuroyami.kitepdf.svg/SvgMetadata.language.<get-language>|<get-language>(){}[0]
+        final fun <set-language>(kotlin/String?) // io.github.yuroyami.kitepdf.svg/SvgMetadata.language.<set-language>|<set-language>(kotlin.String?){}[0]
+    final var publisher // io.github.yuroyami.kitepdf.svg/SvgMetadata.publisher|{}publisher[0]
+        final fun <get-publisher>(): kotlin/String? // io.github.yuroyami.kitepdf.svg/SvgMetadata.publisher.<get-publisher>|<get-publisher>(){}[0]
+        final fun <set-publisher>(kotlin/String?) // io.github.yuroyami.kitepdf.svg/SvgMetadata.publisher.<set-publisher>|<set-publisher>(kotlin.String?){}[0]
+    final var rights // io.github.yuroyami.kitepdf.svg/SvgMetadata.rights|{}rights[0]
+        final fun <get-rights>(): kotlin/String? // io.github.yuroyami.kitepdf.svg/SvgMetadata.rights.<get-rights>|<get-rights>(){}[0]
+        final fun <set-rights>(kotlin/String?) // io.github.yuroyami.kitepdf.svg/SvgMetadata.rights.<set-rights>|<set-rights>(kotlin.String?){}[0]
+    final var source // io.github.yuroyami.kitepdf.svg/SvgMetadata.source|{}source[0]
+        final fun <get-source>(): kotlin/String? // io.github.yuroyami.kitepdf.svg/SvgMetadata.source.<get-source>|<get-source>(){}[0]
+        final fun <set-source>(kotlin/String?) // io.github.yuroyami.kitepdf.svg/SvgMetadata.source.<set-source>|<set-source>(kotlin.String?){}[0]
+    final var title // io.github.yuroyami.kitepdf.svg/SvgMetadata.title|{}title[0]
+        final fun <get-title>(): kotlin/String? // io.github.yuroyami.kitepdf.svg/SvgMetadata.title.<get-title>|<get-title>(){}[0]
+        final fun <set-title>(kotlin/String?) // io.github.yuroyami.kitepdf.svg/SvgMetadata.title.<set-title>|<set-title>(kotlin.String?){}[0]
+}
+
+final class io.github.yuroyami.kitepdf.svg/SvgOptions { // io.github.yuroyami.kitepdf.svg/SvgOptions|null[0]
+    constructor <init>(io.github.yuroyami.kitepdf.svg/SvgTextMode = ..., io.github.yuroyami.kitepdf.svg/SvgUnit = ..., kotlin/Double = ..., kotlin/Int? = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Function2<kotlin/String, io.github.yuroyami.kitepdf.core.font/FontSpec, io.github.yuroyami.kitecanvas.vector/KitePath?>? = ...) // io.github.yuroyami.kitepdf.svg/SvgOptions.<init>|<init>(io.github.yuroyami.kitepdf.svg.SvgTextMode;io.github.yuroyami.kitepdf.svg.SvgUnit;kotlin.Double;kotlin.Int?;kotlin.Boolean;kotlin.Boolean;kotlin.Function2<kotlin.String,io.github.yuroyami.kitepdf.core.font.FontSpec,io.github.yuroyami.kitecanvas.vector.KitePath?>?){}[0]
+
+    final val compressed // io.github.yuroyami.kitepdf.svg/SvgOptions.compressed|{}compressed[0]
+        final fun <get-compressed>(): kotlin/Boolean // io.github.yuroyami.kitepdf.svg/SvgOptions.compressed.<get-compressed>|<get-compressed>(){}[0]
+    final val hostOutlines // io.github.yuroyami.kitepdf.svg/SvgOptions.hostOutlines|{}hostOutlines[0]
+        final fun <get-hostOutlines>(): kotlin/Function2<kotlin/String, io.github.yuroyami.kitepdf.core.font/FontSpec, io.github.yuroyami.kitecanvas.vector/KitePath?>? // io.github.yuroyami.kitepdf.svg/SvgOptions.hostOutlines.<get-hostOutlines>|<get-hostOutlines>(){}[0]
+    final val jpegQuality // io.github.yuroyami.kitepdf.svg/SvgOptions.jpegQuality|{}jpegQuality[0]
+        final fun <get-jpegQuality>(): kotlin/Int? // io.github.yuroyami.kitepdf.svg/SvgOptions.jpegQuality.<get-jpegQuality>|<get-jpegQuality>(){}[0]
+    final val links // io.github.yuroyami.kitepdf.svg/SvgOptions.links|{}links[0]
+        final fun <get-links>(): kotlin/Boolean // io.github.yuroyami.kitepdf.svg/SvgOptions.links.<get-links>|<get-links>(){}[0]
+    final val pixelsPerPoint // io.github.yuroyami.kitepdf.svg/SvgOptions.pixelsPerPoint|{}pixelsPerPoint[0]
+        final fun <get-pixelsPerPoint>(): kotlin/Double // io.github.yuroyami.kitepdf.svg/SvgOptions.pixelsPerPoint.<get-pixelsPerPoint>|<get-pixelsPerPoint>(){}[0]
+    final val text // io.github.yuroyami.kitepdf.svg/SvgOptions.text|{}text[0]
+        final fun <get-text>(): io.github.yuroyami.kitepdf.svg/SvgTextMode // io.github.yuroyami.kitepdf.svg/SvgOptions.text.<get-text>|<get-text>(){}[0]
+    final val unit // io.github.yuroyami.kitepdf.svg/SvgOptions.unit|{}unit[0]
+        final fun <get-unit>(): io.github.yuroyami.kitepdf.svg/SvgUnit // io.github.yuroyami.kitepdf.svg/SvgOptions.unit.<get-unit>|<get-unit>(){}[0]
+}
+
 final class io.github.yuroyami.kitepdf.svg/SvgPage : io.github.yuroyami.kitepdf.core/KitePage { // io.github.yuroyami.kitepdf.svg/SvgPage|null[0]
     final val contentVersion // io.github.yuroyami.kitepdf.svg/SvgPage.contentVersion|{}contentVersion[0]
         final fun <get-contentVersion>(): kotlin/Int // io.github.yuroyami.kitepdf.svg/SvgPage.contentVersion.<get-contentVersion>|<get-contentVersion>(){}[0]
@@ -120,9 +426,79 @@ final class io.github.yuroyami.kitepdf.svg/SvgPage : io.github.yuroyami.kitepdf.
     final fun textContent(): io.github.yuroyami.kitepdf.core/KiteStructuredText // io.github.yuroyami.kitepdf.svg/SvgPage.textContent|textContent(){}[0]
 }
 
+final class io.github.yuroyami.kitepdf.svg/SvgPaint { // io.github.yuroyami.kitepdf.svg/SvgPaint|null[0]
+    final val opacity // io.github.yuroyami.kitepdf.svg/SvgPaint.opacity|{}opacity[0]
+        final fun <get-opacity>(): kotlin/Double // io.github.yuroyami.kitepdf.svg/SvgPaint.opacity.<get-opacity>|<get-opacity>(){}[0]
+
+    final fun toString(): kotlin/String // io.github.yuroyami.kitepdf.svg/SvgPaint.toString|toString(){}[0]
+    final fun withOpacity(kotlin/Double): io.github.yuroyami.kitepdf.svg/SvgPaint // io.github.yuroyami.kitepdf.svg/SvgPaint.withOpacity|withOpacity(kotlin.Double){}[0]
+
+    final object Companion { // io.github.yuroyami.kitepdf.svg/SvgPaint.Companion|null[0]
+        final val CurrentColor // io.github.yuroyami.kitepdf.svg/SvgPaint.Companion.CurrentColor|{}CurrentColor[0]
+            final fun <get-CurrentColor>(): io.github.yuroyami.kitepdf.svg/SvgPaint // io.github.yuroyami.kitepdf.svg/SvgPaint.Companion.CurrentColor.<get-CurrentColor>|<get-CurrentColor>(){}[0]
+        final val None // io.github.yuroyami.kitepdf.svg/SvgPaint.Companion.None|{}None[0]
+            final fun <get-None>(): io.github.yuroyami.kitepdf.svg/SvgPaint // io.github.yuroyami.kitepdf.svg/SvgPaint.Companion.None.<get-None>|<get-None>(){}[0]
+
+        final fun of(io.github.yuroyami.kitepdf.core.render/RgbColor, kotlin/Double = ...): io.github.yuroyami.kitepdf.svg/SvgPaint // io.github.yuroyami.kitepdf.svg/SvgPaint.Companion.of|of(io.github.yuroyami.kitepdf.core.render.RgbColor;kotlin.Double){}[0]
+    }
+}
+
+final class io.github.yuroyami.kitepdf.svg/SvgScope { // io.github.yuroyami.kitepdf.svg/SvgScope|null[0]
+    final fun canvas(kotlin/Double, kotlin/Double, io.github.yuroyami.kitepdf.svg/SvgOptions = ..., kotlin/Function2<io.github.yuroyami.kitepdf.core.render/KiteCanvas, io.github.yuroyami.kitecanvas.vector/KiteMatrix, kotlin/Unit>): io.github.yuroyami.kitepdf.svg/SvgElement // io.github.yuroyami.kitepdf.svg/SvgScope.canvas|canvas(kotlin.Double;kotlin.Double;io.github.yuroyami.kitepdf.svg.SvgOptions;kotlin.Function2<io.github.yuroyami.kitepdf.core.render.KiteCanvas,io.github.yuroyami.kitecanvas.vector.KiteMatrix,kotlin.Unit>){}[0]
+    final fun circle(kotlin/Double, kotlin/Double, kotlin/Double, io.github.yuroyami.kitepdf.svg/SvgPaint? = ..., io.github.yuroyami.kitepdf.svg/SvgStroke? = ...): io.github.yuroyami.kitepdf.svg/SvgElement // io.github.yuroyami.kitepdf.svg/SvgScope.circle|circle(kotlin.Double;kotlin.Double;kotlin.Double;io.github.yuroyami.kitepdf.svg.SvgPaint?;io.github.yuroyami.kitepdf.svg.SvgStroke?){}[0]
+    final fun clipPath(io.github.yuroyami.kitepdf.svg/SvgSpace = ..., kotlin/Function1<io.github.yuroyami.kitepdf.svg/SvgScope, kotlin/Unit>): io.github.yuroyami.kitepdf.svg/SvgClip // io.github.yuroyami.kitepdf.svg/SvgScope.clipPath|clipPath(io.github.yuroyami.kitepdf.svg.SvgSpace;kotlin.Function1<io.github.yuroyami.kitepdf.svg.SvgScope,kotlin.Unit>){}[0]
+    final fun ellipse(kotlin/Double, kotlin/Double, kotlin/Double, kotlin/Double, io.github.yuroyami.kitepdf.svg/SvgPaint? = ..., io.github.yuroyami.kitepdf.svg/SvgStroke? = ...): io.github.yuroyami.kitepdf.svg/SvgElement // io.github.yuroyami.kitepdf.svg/SvgScope.ellipse|ellipse(kotlin.Double;kotlin.Double;kotlin.Double;kotlin.Double;io.github.yuroyami.kitepdf.svg.SvgPaint?;io.github.yuroyami.kitepdf.svg.SvgStroke?){}[0]
+    final fun group(io.github.yuroyami.kitecanvas.vector/KiteMatrix? = ..., kotlin/Double = ..., io.github.yuroyami.kitecanvas.vector/KiteBlendMode = ..., io.github.yuroyami.kitepdf.svg/SvgClip? = ..., io.github.yuroyami.kitepdf.svg/SvgMask? = ..., kotlin/Function1<io.github.yuroyami.kitepdf.svg/SvgScope, kotlin/Unit>): io.github.yuroyami.kitepdf.svg/SvgElement // io.github.yuroyami.kitepdf.svg/SvgScope.group|group(io.github.yuroyami.kitecanvas.vector.KiteMatrix?;kotlin.Double;io.github.yuroyami.kitecanvas.vector.KiteBlendMode;io.github.yuroyami.kitepdf.svg.SvgClip?;io.github.yuroyami.kitepdf.svg.SvgMask?;kotlin.Function1<io.github.yuroyami.kitepdf.svg.SvgScope,kotlin.Unit>){}[0]
+    final fun image(kotlin/ByteArray, kotlin/Double, kotlin/Double, kotlin/Double, kotlin/Double, io.github.yuroyami.kitepdf.svg/SvgFit = ...): io.github.yuroyami.kitepdf.svg/SvgElement // io.github.yuroyami.kitepdf.svg/SvgScope.image|image(kotlin.ByteArray;kotlin.Double;kotlin.Double;kotlin.Double;kotlin.Double;io.github.yuroyami.kitepdf.svg.SvgFit){}[0]
+    final fun image(kotlin/String, kotlin/Double, kotlin/Double, kotlin/Double, kotlin/Double, io.github.yuroyami.kitepdf.svg/SvgFit = ...): io.github.yuroyami.kitepdf.svg/SvgElement // io.github.yuroyami.kitepdf.svg/SvgScope.image|image(kotlin.String;kotlin.Double;kotlin.Double;kotlin.Double;kotlin.Double;io.github.yuroyami.kitepdf.svg.SvgFit){}[0]
+    final fun line(kotlin/Double, kotlin/Double, kotlin/Double, kotlin/Double, io.github.yuroyami.kitepdf.svg/SvgStroke?): io.github.yuroyami.kitepdf.svg/SvgElement // io.github.yuroyami.kitepdf.svg/SvgScope.line|line(kotlin.Double;kotlin.Double;kotlin.Double;kotlin.Double;io.github.yuroyami.kitepdf.svg.SvgStroke?){}[0]
+    final fun linearGradient(kotlin/Double, kotlin/Double, kotlin/Double, kotlin/Double, io.github.yuroyami.kitepdf.svg/SvgSpread = ..., io.github.yuroyami.kitecanvas.vector/KiteMatrix? = ..., io.github.yuroyami.kitepdf.svg/SvgSpace = ..., kotlin/Function1<io.github.yuroyami.kitepdf.svg/SvgStops, kotlin/Unit>): io.github.yuroyami.kitepdf.svg/SvgPaint // io.github.yuroyami.kitepdf.svg/SvgScope.linearGradient|linearGradient(kotlin.Double;kotlin.Double;kotlin.Double;kotlin.Double;io.github.yuroyami.kitepdf.svg.SvgSpread;io.github.yuroyami.kitecanvas.vector.KiteMatrix?;io.github.yuroyami.kitepdf.svg.SvgSpace;kotlin.Function1<io.github.yuroyami.kitepdf.svg.SvgStops,kotlin.Unit>){}[0]
+    final fun link(kotlin/String, kotlin/Function1<io.github.yuroyami.kitepdf.svg/SvgScope, kotlin/Unit>): io.github.yuroyami.kitepdf.svg/SvgElement // io.github.yuroyami.kitepdf.svg/SvgScope.link|link(kotlin.String;kotlin.Function1<io.github.yuroyami.kitepdf.svg.SvgScope,kotlin.Unit>){}[0]
+    final fun marker(kotlin/Double, kotlin/Double, kotlin/Double = ..., kotlin/Double = ..., io.github.yuroyami.kitepdf.core/KiteRectangle? = ..., kotlin/Double? = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Function1<io.github.yuroyami.kitepdf.svg/SvgScope, kotlin/Unit>): io.github.yuroyami.kitepdf.svg/SvgMarker // io.github.yuroyami.kitepdf.svg/SvgScope.marker|marker(kotlin.Double;kotlin.Double;kotlin.Double;kotlin.Double;io.github.yuroyami.kitepdf.core.KiteRectangle?;kotlin.Double?;kotlin.Boolean;kotlin.Boolean;kotlin.Function1<io.github.yuroyami.kitepdf.svg.SvgScope,kotlin.Unit>){}[0]
+    final fun mask(kotlin/Boolean = ..., io.github.yuroyami.kitepdf.core/KiteRectangle? = ..., kotlin/Function1<io.github.yuroyami.kitepdf.svg/SvgScope, kotlin/Unit>): io.github.yuroyami.kitepdf.svg/SvgMask // io.github.yuroyami.kitepdf.svg/SvgScope.mask|mask(kotlin.Boolean;io.github.yuroyami.kitepdf.core.KiteRectangle?;kotlin.Function1<io.github.yuroyami.kitepdf.svg.SvgScope,kotlin.Unit>){}[0]
+    final fun path(io.github.yuroyami.kitecanvas.vector/KitePath, io.github.yuroyami.kitepdf.svg/SvgPaint? = ..., io.github.yuroyami.kitepdf.svg/SvgStroke? = ..., kotlin/Boolean = ...): io.github.yuroyami.kitepdf.svg/SvgElement // io.github.yuroyami.kitepdf.svg/SvgScope.path|path(io.github.yuroyami.kitecanvas.vector.KitePath;io.github.yuroyami.kitepdf.svg.SvgPaint?;io.github.yuroyami.kitepdf.svg.SvgStroke?;kotlin.Boolean){}[0]
+    final fun path(kotlin/String, io.github.yuroyami.kitepdf.svg/SvgPaint? = ..., io.github.yuroyami.kitepdf.svg/SvgStroke? = ..., kotlin/Boolean = ...): io.github.yuroyami.kitepdf.svg/SvgElement // io.github.yuroyami.kitepdf.svg/SvgScope.path|path(kotlin.String;io.github.yuroyami.kitepdf.svg.SvgPaint?;io.github.yuroyami.kitepdf.svg.SvgStroke?;kotlin.Boolean){}[0]
+    final fun pattern(kotlin/Double, kotlin/Double, kotlin/Double, kotlin/Double, io.github.yuroyami.kitecanvas.vector/KiteMatrix? = ..., io.github.yuroyami.kitepdf.svg/SvgSpace = ..., kotlin/Function1<io.github.yuroyami.kitepdf.svg/SvgScope, kotlin/Unit>): io.github.yuroyami.kitepdf.svg/SvgPaint // io.github.yuroyami.kitepdf.svg/SvgScope.pattern|pattern(kotlin.Double;kotlin.Double;kotlin.Double;kotlin.Double;io.github.yuroyami.kitecanvas.vector.KiteMatrix?;io.github.yuroyami.kitepdf.svg.SvgSpace;kotlin.Function1<io.github.yuroyami.kitepdf.svg.SvgScope,kotlin.Unit>){}[0]
+    final fun polygon(kotlin/DoubleArray..., io.github.yuroyami.kitepdf.svg/SvgPaint? = ..., io.github.yuroyami.kitepdf.svg/SvgStroke? = ..., kotlin/Boolean = ...): io.github.yuroyami.kitepdf.svg/SvgElement // io.github.yuroyami.kitepdf.svg/SvgScope.polygon|polygon(kotlin.DoubleArray...;io.github.yuroyami.kitepdf.svg.SvgPaint?;io.github.yuroyami.kitepdf.svg.SvgStroke?;kotlin.Boolean){}[0]
+    final fun polyline(kotlin/DoubleArray..., io.github.yuroyami.kitepdf.svg/SvgStroke? = ..., io.github.yuroyami.kitepdf.svg/SvgPaint? = ...): io.github.yuroyami.kitepdf.svg/SvgElement // io.github.yuroyami.kitepdf.svg/SvgScope.polyline|polyline(kotlin.DoubleArray...;io.github.yuroyami.kitepdf.svg.SvgStroke?;io.github.yuroyami.kitepdf.svg.SvgPaint?){}[0]
+    final fun radialGradient(kotlin/Double, kotlin/Double, kotlin/Double, kotlin/Double = ..., kotlin/Double = ..., kotlin/Double = ..., io.github.yuroyami.kitepdf.svg/SvgSpread = ..., io.github.yuroyami.kitecanvas.vector/KiteMatrix? = ..., io.github.yuroyami.kitepdf.svg/SvgSpace = ..., kotlin/Function1<io.github.yuroyami.kitepdf.svg/SvgStops, kotlin/Unit>): io.github.yuroyami.kitepdf.svg/SvgPaint // io.github.yuroyami.kitepdf.svg/SvgScope.radialGradient|radialGradient(kotlin.Double;kotlin.Double;kotlin.Double;kotlin.Double;kotlin.Double;kotlin.Double;io.github.yuroyami.kitepdf.svg.SvgSpread;io.github.yuroyami.kitecanvas.vector.KiteMatrix?;io.github.yuroyami.kitepdf.svg.SvgSpace;kotlin.Function1<io.github.yuroyami.kitepdf.svg.SvgStops,kotlin.Unit>){}[0]
+    final fun raw(kotlin/String): kotlin.collections/List<io.github.yuroyami.kitepdf.svg/SvgElement> // io.github.yuroyami.kitepdf.svg/SvgScope.raw|raw(kotlin.String){}[0]
+    final fun rect(kotlin/Double, kotlin/Double, kotlin/Double, kotlin/Double, kotlin/Double = ..., kotlin/Double = ..., io.github.yuroyami.kitepdf.svg/SvgPaint? = ..., io.github.yuroyami.kitepdf.svg/SvgStroke? = ...): io.github.yuroyami.kitepdf.svg/SvgElement // io.github.yuroyami.kitepdf.svg/SvgScope.rect|rect(kotlin.Double;kotlin.Double;kotlin.Double;kotlin.Double;kotlin.Double;kotlin.Double;io.github.yuroyami.kitepdf.svg.SvgPaint?;io.github.yuroyami.kitepdf.svg.SvgStroke?){}[0]
+    final fun symbol(io.github.yuroyami.kitepdf.core/KiteRectangle? = ..., io.github.yuroyami.kitepdf.svg/SvgFit = ..., kotlin/Function1<io.github.yuroyami.kitepdf.svg/SvgScope, kotlin/Unit>): io.github.yuroyami.kitepdf.svg/SvgSymbol // io.github.yuroyami.kitepdf.svg/SvgScope.symbol|symbol(io.github.yuroyami.kitepdf.core.KiteRectangle?;io.github.yuroyami.kitepdf.svg.SvgFit;kotlin.Function1<io.github.yuroyami.kitepdf.svg.SvgScope,kotlin.Unit>){}[0]
+    final fun text(kotlin/String, kotlin/Double, kotlin/Double, kotlin/Double, kotlin/String? = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., io.github.yuroyami.kitepdf.svg/SvgTextAnchor = ..., io.github.yuroyami.kitepdf.svg/SvgPaint? = ..., io.github.yuroyami.kitepdf.svg/SvgStroke? = ..., kotlin/Function1<io.github.yuroyami.kitepdf.svg/SvgTextScope, kotlin/Unit> = ...): io.github.yuroyami.kitepdf.svg/SvgElement // io.github.yuroyami.kitepdf.svg/SvgScope.text|text(kotlin.String;kotlin.Double;kotlin.Double;kotlin.Double;kotlin.String?;kotlin.Boolean;kotlin.Boolean;io.github.yuroyami.kitepdf.svg.SvgTextAnchor;io.github.yuroyami.kitepdf.svg.SvgPaint?;io.github.yuroyami.kitepdf.svg.SvgStroke?;kotlin.Function1<io.github.yuroyami.kitepdf.svg.SvgTextScope,kotlin.Unit>){}[0]
+    final fun use(io.github.yuroyami.kitepdf.svg/SvgSymbol, kotlin/Double = ..., kotlin/Double = ..., kotlin/Double? = ..., kotlin/Double? = ...): io.github.yuroyami.kitepdf.svg/SvgElement // io.github.yuroyami.kitepdf.svg/SvgScope.use|use(io.github.yuroyami.kitepdf.svg.SvgSymbol;kotlin.Double;kotlin.Double;kotlin.Double?;kotlin.Double?){}[0]
+    final fun use(kotlin/String, kotlin/Double = ..., kotlin/Double = ..., kotlin/Double? = ..., kotlin/Double? = ...): io.github.yuroyami.kitepdf.svg/SvgElement // io.github.yuroyami.kitepdf.svg/SvgScope.use|use(kotlin.String;kotlin.Double;kotlin.Double;kotlin.Double?;kotlin.Double?){}[0]
+}
+
 final class io.github.yuroyami.kitepdf.svg/SvgSiblings { // io.github.yuroyami.kitepdf.svg/SvgSiblings|null[0]
     constructor <init>(io.github.yuroyami.kitepdf.core.xml/KiteXmlNode.Element, kotlin/Function1<io.github.yuroyami.kitepdf.core.xml/KiteXmlNode.Element, kotlin/String?>? = ...) // io.github.yuroyami.kitepdf.svg/SvgSiblings.<init>|<init>(io.github.yuroyami.kitepdf.core.xml.KiteXmlNode.Element;kotlin.Function1<io.github.yuroyami.kitepdf.core.xml.KiteXmlNode.Element,kotlin.String?>?){}[0]
 }
+
+final class io.github.yuroyami.kitepdf.svg/SvgStops { // io.github.yuroyami.kitepdf.svg/SvgStops|null[0]
+    final fun stop(kotlin/Double, io.github.yuroyami.kitepdf.core.render/RgbColor, kotlin/Double = ...) // io.github.yuroyami.kitepdf.svg/SvgStops.stop|stop(kotlin.Double;io.github.yuroyami.kitepdf.core.render.RgbColor;kotlin.Double){}[0]
+}
+
+final class io.github.yuroyami.kitepdf.svg/SvgStroke { // io.github.yuroyami.kitepdf.svg/SvgStroke|null[0]
+    constructor <init>(io.github.yuroyami.kitepdf.core.render/RgbColor, kotlin/Double = ..., io.github.yuroyami.kitepdf.svg/SvgLineCap = ..., io.github.yuroyami.kitepdf.svg/SvgLineJoin = ..., kotlin/Double = ..., kotlin.collections/List<kotlin/Double> = ..., kotlin/Double = ...) // io.github.yuroyami.kitepdf.svg/SvgStroke.<init>|<init>(io.github.yuroyami.kitepdf.core.render.RgbColor;kotlin.Double;io.github.yuroyami.kitepdf.svg.SvgLineCap;io.github.yuroyami.kitepdf.svg.SvgLineJoin;kotlin.Double;kotlin.collections.List<kotlin.Double>;kotlin.Double){}[0]
+    constructor <init>(io.github.yuroyami.kitepdf.svg/SvgPaint, kotlin/Double = ..., io.github.yuroyami.kitepdf.svg/SvgLineCap = ..., io.github.yuroyami.kitepdf.svg/SvgLineJoin = ..., kotlin/Double = ..., kotlin.collections/List<kotlin/Double> = ..., kotlin/Double = ...) // io.github.yuroyami.kitepdf.svg/SvgStroke.<init>|<init>(io.github.yuroyami.kitepdf.svg.SvgPaint;kotlin.Double;io.github.yuroyami.kitepdf.svg.SvgLineCap;io.github.yuroyami.kitepdf.svg.SvgLineJoin;kotlin.Double;kotlin.collections.List<kotlin.Double>;kotlin.Double){}[0]
+
+    final val cap // io.github.yuroyami.kitepdf.svg/SvgStroke.cap|{}cap[0]
+        final fun <get-cap>(): io.github.yuroyami.kitepdf.svg/SvgLineCap // io.github.yuroyami.kitepdf.svg/SvgStroke.cap.<get-cap>|<get-cap>(){}[0]
+    final val dashOffset // io.github.yuroyami.kitepdf.svg/SvgStroke.dashOffset|{}dashOffset[0]
+        final fun <get-dashOffset>(): kotlin/Double // io.github.yuroyami.kitepdf.svg/SvgStroke.dashOffset.<get-dashOffset>|<get-dashOffset>(){}[0]
+    final val dashes // io.github.yuroyami.kitepdf.svg/SvgStroke.dashes|{}dashes[0]
+        final fun <get-dashes>(): kotlin.collections/List<kotlin/Double> // io.github.yuroyami.kitepdf.svg/SvgStroke.dashes.<get-dashes>|<get-dashes>(){}[0]
+    final val join // io.github.yuroyami.kitepdf.svg/SvgStroke.join|{}join[0]
+        final fun <get-join>(): io.github.yuroyami.kitepdf.svg/SvgLineJoin // io.github.yuroyami.kitepdf.svg/SvgStroke.join.<get-join>|<get-join>(){}[0]
+    final val miterLimit // io.github.yuroyami.kitepdf.svg/SvgStroke.miterLimit|{}miterLimit[0]
+        final fun <get-miterLimit>(): kotlin/Double // io.github.yuroyami.kitepdf.svg/SvgStroke.miterLimit.<get-miterLimit>|<get-miterLimit>(){}[0]
+    final val paint // io.github.yuroyami.kitepdf.svg/SvgStroke.paint|{}paint[0]
+        final fun <get-paint>(): io.github.yuroyami.kitepdf.svg/SvgPaint // io.github.yuroyami.kitepdf.svg/SvgStroke.paint.<get-paint>|<get-paint>(){}[0]
+    final val width // io.github.yuroyami.kitepdf.svg/SvgStroke.width|{}width[0]
+        final fun <get-width>(): kotlin/Double // io.github.yuroyami.kitepdf.svg/SvgStroke.width.<get-width>|<get-width>(){}[0]
+}
+
+final class io.github.yuroyami.kitepdf.svg/SvgSymbol // io.github.yuroyami.kitepdf.svg/SvgSymbol|null[0]
 
 final class io.github.yuroyami.kitepdf.svg/SvgTextContent { // io.github.yuroyami.kitepdf.svg/SvgTextContent|null[0]
     final val text // io.github.yuroyami.kitepdf.svg/SvgTextContent.text|{}text[0]
@@ -130,3 +506,13 @@ final class io.github.yuroyami.kitepdf.svg/SvgTextContent { // io.github.yuroyam
 
     final fun rectsOf(kotlin/String): kotlin.collections/List<io.github.yuroyami.kitepdf.core/KiteRectangle> // io.github.yuroyami.kitepdf.svg/SvgTextContent.rectsOf|rectsOf(kotlin.String){}[0]
 }
+
+final class io.github.yuroyami.kitepdf.svg/SvgTextScope { // io.github.yuroyami.kitepdf.svg/SvgTextScope|null[0]
+    final fun link(kotlin/String, kotlin/String): io.github.yuroyami.kitepdf.svg/SvgElement // io.github.yuroyami.kitepdf.svg/SvgTextScope.link|link(kotlin.String;kotlin.String){}[0]
+    final fun onPath(kotlin/String, io.github.yuroyami.kitecanvas.vector/KitePath, kotlin/Double = ...): io.github.yuroyami.kitepdf.svg/SvgElement // io.github.yuroyami.kitepdf.svg/SvgTextScope.onPath|onPath(kotlin.String;io.github.yuroyami.kitecanvas.vector.KitePath;kotlin.Double){}[0]
+    final fun onPath(kotlin/String, kotlin/String, kotlin/Double = ...): io.github.yuroyami.kitepdf.svg/SvgElement // io.github.yuroyami.kitepdf.svg/SvgTextScope.onPath|onPath(kotlin.String;kotlin.String;kotlin.Double){}[0]
+    final fun span(kotlin/String, kotlin/Double? = ..., kotlin/Double? = ..., kotlin/Double? = ..., kotlin/Double? = ..., kotlin/Double? = ..., kotlin/String? = ..., kotlin/Boolean? = ..., kotlin/Boolean? = ..., io.github.yuroyami.kitepdf.svg/SvgPaint? = ..., io.github.yuroyami.kitepdf.svg/SvgStroke? = ..., kotlin/Function1<io.github.yuroyami.kitepdf.svg/SvgTextScope, kotlin/Unit> = ...): io.github.yuroyami.kitepdf.svg/SvgElement // io.github.yuroyami.kitepdf.svg/SvgTextScope.span|span(kotlin.String;kotlin.Double?;kotlin.Double?;kotlin.Double?;kotlin.Double?;kotlin.Double?;kotlin.String?;kotlin.Boolean?;kotlin.Boolean?;io.github.yuroyami.kitepdf.svg.SvgPaint?;io.github.yuroyami.kitepdf.svg.SvgStroke?;kotlin.Function1<io.github.yuroyami.kitepdf.svg.SvgTextScope,kotlin.Unit>){}[0]
+    final fun text(kotlin/String) // io.github.yuroyami.kitepdf.svg/SvgTextScope.text|text(kotlin.String){}[0]
+}
+
+final fun (io.github.yuroyami.kitepdf.core/KitePage).io.github.yuroyami.kitepdf.svg/toSvg(io.github.yuroyami.kitepdf.svg/SvgOptions = ...): kotlin/ByteArray // io.github.yuroyami.kitepdf.svg/toSvg|toSvg@io.github.yuroyami.kitepdf.core.KitePage(io.github.yuroyami.kitepdf.svg.SvgOptions){}[0]
