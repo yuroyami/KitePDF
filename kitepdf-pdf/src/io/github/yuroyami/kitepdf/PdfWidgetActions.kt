@@ -82,6 +82,33 @@ public data class PdfWidgetActions(
                 raw = aa,
             )
         }
+
+        /**
+         * The scripts of a field: those of its first [widget], and each of the four field scripts
+         * that the widget lacks from the `/AA` of [field] or of its nearest parent that has one, at
+         * most [maxDepth] levels up, as MuPDF looks them up (#1151). Null when there are none.
+         */
+        internal fun ofField(widget: PdfFormField.Widget, field: PdfDictionary, refs: IndirectResolver, maxDepth: Int): PdfWidgetActions? {
+            var found = widget.additionalActions
+            var node: PdfDictionary? = field
+            var depth = 0
+            while (node != null && depth++ < maxDepth) {
+                val dict: PdfDictionary = node
+                // The widget's own dictionary, when the field is merged with it, is read already.
+                val here = if (dict === widget.dict) null else parse(dict, refs)
+                if (here != null && (here.keystroke != null || here.format != null || here.validate != null || here.calculate != null)) {
+                    val own = found ?: PdfWidgetActions(raw = here.raw)
+                    found = own.copy(
+                        keystroke = own.keystroke ?: here.keystroke,
+                        format = own.format ?: here.format,
+                        validate = own.validate ?: here.validate,
+                        calculate = own.calculate ?: here.calculate,
+                    )
+                }
+                node = missingAsNull { dict["Parent"]?.resolve(refs) } as? PdfDictionary
+            }
+            return found
+        }
     }
 }
 
