@@ -21,6 +21,7 @@ import io.github.yuroyami.kitepdf.missingAsNull
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.sqrt
+import io.github.yuroyami.kitepdf.render.ExtGStateFont
 
 /**
  * Linear text extraction (ISO 32000-1 §9.4).
@@ -178,7 +179,8 @@ public object TextExtractor {
         private var replacement: Replacement? = null
 
         fun run(ops: List<Operation>, resources: PdfDictionary?, depth: Int, pen: Pen) {
-            val fonts = loadFonts(resources)
+            val fonts = Fonts(resources)
+            val stateFonts by lazy(LazyThreadSafetyMode.NONE) { document?.let { ExtGStateFont.allOf(resources, it) } ?: emptyMap() }
             // Each entry says whether that marked-content sequence opened an ActualText replacement.
             val marked = ArrayList<Boolean>()
             // Each entry says whether that marked-content sequence hides its content.
@@ -241,6 +243,11 @@ public object TextExtractor {
                         pen.placement.font = named
                         val size = op.operands.getOrNull(1)
                         if (size is PdfReal || size is PdfInt) pen.placement.size = number(size)
+                    }
+                    // A graphics state sets a font as Tf does (ISO 32000-1, 8.4.5, Table 58, #1070).
+                    "gs" -> (op.operands.firstOrNull() as? PdfName)?.let { stateFonts[it.value] }?.let { entry ->
+                        pen.placement.font = fonts.load(entry.font)
+                        pen.placement.size = entry.size
                     }
                     "Tc" -> pen.placement.charSpacing = number(op.operands.firstOrNull())
                     "Tw" -> pen.placement.wordSpacing = number(op.operands.firstOrNull())
@@ -528,13 +535,23 @@ public object TextExtractor {
             return (value as? PdfString)?.asText()
         }
 
-        /** Resolve the `/Font` entries of [resources] to [PdfFont]s (same path the renderer uses). */
-        private fun loadFonts(resources: PdfDictionary?): Map<String, PdfFont> {
-            val resolver = document ?: return emptyMap()
-            val fonts = resources?.getDict("Font", resolver) ?: return emptyMap()
-            return fonts.map.mapValues { (_, ref) ->
-                (ref as? PdfReference)?.let { reference -> resolver.font(reference.objectNumber) { PdfFont.from(ref, resolver) } }
-                    ?: PdfFont.from(ref, resolver)
+        /**
+         * The `/Font` entries of [resources], each read when a `Tf` first names it, through the cache the
+         * renderer uses. A dictionary that all pages share can name every font of the file (#1055).
+         */
+        private inner class Fonts(resources: PdfDictionary?) {
+            private val entries = document?.let { resources?.getDict("Font", it) }
+            private val loaded = HashMap<String, PdfFont>()
+
+            operator fun get(name: String): PdfFont? {
+                val ref = entries?.get(name) ?: return null
+                loaded[name]?.let { return it }
+                return load(ref)?.also { loaded[name] = it }
+            }
+
+            fun load(ref: PdfObject): PdfFont? {
+                val doc = document ?: return null
+                return (ref as? PdfReference)?.let { reference -> doc.font(reference.objectNumber) { PdfFont.from(ref, doc) } } ?: PdfFont.from(ref, doc)
             }
         }
     }
@@ -768,7 +785,7 @@ public object TextExtractor {
     private val LIGATURE_LETTERS = arrayOf("ff", "fi", "fl", "ffi", "ffl", "st", "st")
 
     /** Form nesting and operations read per page, the renderer's bounds. */
-    private const val MAX_FORM_DEPTH = 15
+    private const val MAX_FORM_DEPTH = 28
     private const val MAX_OPS = 20_000_000L
 
     /** The depth of the renderer's graphics state stack, MuPDF's limit. */

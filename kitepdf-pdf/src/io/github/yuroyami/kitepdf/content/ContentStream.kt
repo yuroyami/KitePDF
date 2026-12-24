@@ -85,11 +85,28 @@ public object ContentStreamParser {
      * renderer, text extraction and the editor all read inline images through
      * this map, so they split a content stream at the same bytes (#266).
      */
-    internal fun colorSpaces(resources: PdfDictionary?, refs: IndirectResolver): Map<String, KiteColorSpace> {
-        val csDict = runCatching { resources?.getDict("ColorSpace", refs) }.getOrNull() ?: return emptyMap()
-        return csDict.map.mapNotNull { (name, value) ->
-            runCatching { KiteColorSpace.resolve(value, refs) }.getOrNull()?.let { name to it }
-        }.toMap()
+    internal fun colorSpaces(resources: PdfDictionary?, refs: IndirectResolver): ColorSpaces =
+        ColorSpaces(runCatching { resources?.getDict("ColorSpace", refs) }.getOrNull()?.map ?: emptyMap(), refs)
+
+    /**
+     * The colour spaces that [raw], a `/ColorSpace` resource dictionary, names, each resolved when it is
+     * first asked for: a Separation reads a function and an ICCBased a profile, and most streams name
+     * few of them (#1055).
+     */
+    internal class ColorSpaces(val raw: Map<String, PdfObject>, private val refs: IndirectResolver) : AbstractMap<String, KiteColorSpace>() {
+        private val spaces = HashMap<String, KiteColorSpace?>()
+
+        override fun get(key: String): KiteColorSpace? {
+            spaces[key]?.let { return it }
+            if (key in spaces) return null
+            val value = raw[key] ?: return null
+            return runCatching { KiteColorSpace.resolve(value, refs) }.getOrNull().also { spaces[key] = it }
+        }
+
+        override fun containsKey(key: String): Boolean = get(key) != null
+
+        override val entries: Set<Map.Entry<String, KiteColorSpace>>
+            get() = raw.keys.mapNotNull { name -> get(name)?.let { name to it } }.toMap().entries
     }
 
     /**

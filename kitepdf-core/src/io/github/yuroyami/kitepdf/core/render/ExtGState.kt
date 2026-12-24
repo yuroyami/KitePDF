@@ -27,7 +27,8 @@ import io.github.yuroyami.kitepdf.core.parser.withDirectValues
  *   - `/LW` `/LC` `/LJ` `/ML` `/D`: line width, cap, join, miter limit and dash
  *   - `/RI` `/UseBlackPtComp`: rendering intent and black point compensation
  *   - `/OP` `/op` `/OPM`: overprint for strokes and fills, and the overprint mode
- *   - `/AIS`, `/SA`, `/Font`: accepted but ignored (rare)
+ *   - `/AIS`, `/SA`: accepted but ignored (rare)
+ *   - `/Font`: read by the PDF renderer, since a font needs the document
  *
  * Missing fields stay at their previous values; that's the spec's
  * "ExtGState modifies the current state" rule.
