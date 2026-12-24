@@ -1401,7 +1401,6 @@ public class AwtCanvas(g: Graphics2D) : KiteCanvas {
         }
     }
 
-    /** The bounds of the pixels with any alpha, or null when the content painted nothing. */
     /**
      * While a soft mask's content renders, the box in the layer's pixels that its paints can have
      * touched: each fill, stroke, image and glyph adds the bounds of its device shape, two pixels
@@ -1451,6 +1450,7 @@ public class AwtCanvas(g: Graphics2D) : KiteCanvas {
         return if (minY < 0) null else java.awt.Rectangle(minX, minY, maxX - minX + 1, maxY - minY + 1)
     }
 
+    /** The bounds of the pixels with any alpha, or null when the content painted nothing. */
     private fun paintedBounds(pixels: IntArray, width: Int, height: Int): java.awt.Rectangle? {
         var minY = -1; var maxY = -1; var minX = width; var maxX = -1
         for (y in 0 until height) {
@@ -1803,12 +1803,6 @@ public class AwtCanvas(g: Graphics2D) : KiteCanvas {
     /** Snapshot of Graphics2D state that needs restoring after a clip / group push. */
 }
 
-/**
- * The dash for a Java2D stroke: every element kept, zeros included, since a
- * zero dash under round caps is a dot and a zero gap is solid (ISO 32000-1,
- * 8.4.3.6, #106). Null for an empty or all-zero array, which means solid and
- * is the one array BasicStroke refuses.
- */
 /** More dashes than this in one stroke draw it solid (#979). */
 internal const val MAX_AWT_DASHES = 100_000.0
 
@@ -1835,6 +1829,12 @@ internal fun dashCount(shape: java.awt.Shape, dash: FloatArray): Double {
     return length / period * entries
 }
 
+/**
+ * The dash for a Java2D stroke: every element kept, zeros included, since a
+ * zero dash under round caps is a dot and a zero gap is solid (ISO 32000-1,
+ * 8.4.3.6, #106). Null for an empty or all-zero array, which means solid and
+ * is the one array BasicStroke refuses.
+ */
 internal fun awtDash(dashArray: List<Double>?, scale: Double): FloatArray? {
     val d = dashArray?.map { v -> (v * scale).toFloat().let { if (it.isFinite()) it.coerceAtLeast(0f) else 0f } } ?: return null
     return d.takeIf { it.isNotEmpty() && it.any { v -> v > 0f } }?.toFloatArray()

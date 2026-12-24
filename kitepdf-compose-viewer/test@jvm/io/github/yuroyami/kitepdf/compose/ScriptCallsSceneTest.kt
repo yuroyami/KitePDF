@@ -106,6 +106,45 @@ class ScriptCallsSceneTest {
         }
     }
 
+    /** A view that leaves while the document's scripts run does not cost the document its functions (#1244). */
+    @Test
+    fun a_view_that_leaves_during_the_open_scripts_keeps_the_calculations() {
+        val library = "var end = Date.now() + 400; while (Date.now() < end) {} function twice(n) { return 2 * n; }"
+        fun action(source: String) = "<< /S /JavaScript /JS (${source.replace("(", "\\(").replace(")", "\\)")}) >>"
+        val calculate = "/AA << /C ${action("event.value = twice(getField('n').value);")} >>"
+        val pdf = formPdf().decodeToString()
+            .replace("/AcroForm <<", "/OpenAction ${action("app.beep();")} /Names << /JavaScript << /Names [(lib) ${action(library)}] >> >> /AcroForm <<")
+            .replace("/T (out)", "/T (n)").replace("/Fields [4 0 R]", "/Fields [4 0 R << /FT /Tx /T (total) /V () $calculate >>]")
+        forBothEffectOrders { queued ->
+            val doc = PdfDocument.open(pdf.encodeToByteArray())
+            val beeps = java.util.concurrent.atomic.AtomicInteger()
+            val runner = io.github.yuroyami.kitepdf.javascript.PdfScriptRunner(doc, onRequest = { beeps.incrementAndGet() })
+            var show by mutableStateOf(true)
+            var openCalls = 0
+            val scripts = object : PdfScriptHandler by runner {
+                override suspend fun documentOpened() {
+                    openCalls++
+                    runner.documentOpened()
+                }
+            }
+            val (scene, driver) = drivenScene(200, 200, queued) {
+                val state = rememberKiteDocViewState(doc)
+                if (show) KiteDocView(state = state, modifier = Modifier.fillMaxSize(), scripts = scripts)
+            }
+            scene.use {
+                driver.pumpUntilState { openCalls == 1 }
+                assertEquals(0, beeps.get(), "the scripts ended before the view left")
+                show = false
+                driver.pumpFrames(5)
+                show = true
+                driver.pumpUntilState { beeps.get() == 1 }
+                kotlinx.coroutines.runBlocking { runner.commit("n", "21") }
+                assertEquals("42", runner.formState.value("total"), "${runner.failures}")
+            }
+            runner.close()
+        }
+    }
+
     @Test
     fun a_failing_handler_is_logged_and_the_viewer_keeps_working() {
         val uncaught = Collections.synchronizedList(ArrayList<Throwable>())

@@ -40,7 +40,7 @@ PdfScriptRunner(doc, onAlert = { alert -> showDialog(alert.message); 1 }).use { 
 }
 ```
 
-The values go into `runner.formState`, a `PdfFormState`, and the file does not change. The viewer draws from that state. A field with a format script shows the text that the script made, and keeps its value as typed, so a calculation still reads a number. `formState.formattedValue` holds that text; it is null for a field that shows its value as it is. `runner.formattedValue` runs the format script again and returns what it makes. To write the values to a file, see [Save the values to a file](editing.md#save-the-values-to-a-file).
+The values go into `runner.formState`, a `PdfFormState`, and the file does not change. The viewer draws from that state. A field with a format script shows the text that the script made, and keeps its value as typed, so a calculation still reads a number. `formState.formattedValue` holds that text; it is null for a field that shows its value as it is. `runner.formattedValue` runs the format script again and returns what it makes. A value that a script sets, such as the script of a button or a timer, starts the same calculations and format scripts as one that the reader types, once for each call of the runner. A document can turn them off with `this.calculate = false`. To write the values to a file, see [Save the values to a file](editing.md#save-the-values-to-a-file).
 
 `runner.run(action)` runs one `PdfAction.JavaScript`, such as the action of a link that the reader tapped.
 
@@ -54,7 +54,27 @@ The values go into `runner.formState`, a `PdfFormState`, and the file does not c
 | The reader uses a field or a button | `field.additionalActions`, with `keystroke`, `format`, `validate`, `calculate`, `mouseDown`, `mouseUp`, `focus` and `blur` |
 | Before any other script | `doc.documentJavaScripts`, the document's own library |
 
-`PdfScriptRunner` runs the document and page scripts, and the field scripts while the reader fills in a form. `KiteDocView` calls the runner for each of these events when you [pass it a runner](#scripts-in-the-compose-viewer).
+`PdfScriptRunner` runs the document and page scripts, and the field scripts while the reader fills in a form. `KiteDocView` calls the runner for the document open, the pages and the fields when you [pass it a runner](#scripts-in-the-compose-viewer).
+
+Only your code knows when it saves or prints, so call the runner before and after:
+
+```kotlin
+runner.runDocumentEvent(PdfDocumentEvent.WillSave)
+val saved = doc.edit().apply {
+    for (field in doc.formFields) if (field.type == PdfFormField.FieldType.Text) {
+        setTextFieldValue(field, runner.formState.value(field.fullyQualifiedName).orEmpty())
+    }
+}.saveIncremental()
+runner.runDocumentEvent(PdfDocumentEvent.DidSave)
+
+runner.runDocumentEvent(PdfDocumentEvent.WillPrint)
+KitePrintable.print(doc)
+runner.runDocumentEvent(PdfDocumentEvent.DidPrint)
+```
+
+In a coroutine, call `documentEvent`, which suspends instead of blocking. `runner.close()` runs the close script of a document whose open event ran, for at most a second and without its dialogs. When a close script asks the reader something, call `runDocumentEvent(PdfDocumentEvent.WillClose)` yourself before you close the runner.
+
+An action can chain others after it, and the runner performs the whole chain in order. It runs the scripts, resets the form and hides or shows fields. It sends a link, a submit, a print or a go-to to `onRequest`, except a go-to in the open action, because the viewer decides where a file opens.
 
 ### What scripts can reach
 
@@ -76,6 +96,8 @@ this.getField("total").value = 42;   // a file written for Acrobat
 | The `AF` library | `AFNumber_Format`, `AFNumber_Keystroke`, `AFPercent_*`, `AFDate_*`, `AFTime_*`, `AFSpecial_*`, `AFSimple`, `AFSimple_Calculate`, `AFRange_Validate`, `AFMergeChange`, `AFMakeNumber`, `AFExtractNums` |
 
 The document calls that change the document do nothing and return `null` or nothing: `addAnnot`, `addField`, `addLink`, `removeField`, `importAnFDF` and `exportAsFDF`. Setting `state` on an object of `getOCGs` changes nothing either, since a layer's state is set when the page renders. `getAnnots` leaves out links, popups and form widgets, as Acrobat does.
+
+A field can be drawn in several places. `getField("choice.1")` is widget 1 of the field `choice`, counted from 0. Its `rect`, `page`, `hidden` and `display` are those of that widget, and everything else belongs to the field.
 
 Most forms do not have formatting code of their own. They call the `AF` helpers, so the runner has them.
 
@@ -247,7 +269,7 @@ The viewer runs the scripts of a chapter when the reader first gets to it:
 
 A runner can be called from any thread. It runs every call on a thread of its own, one at a time and in order, and `close()` stops that thread. The callbacks of the runner run on that thread too. A form script ends in milliseconds, but a document with a program in the open action of a page can work for tens of seconds before it shows anything. Meanwhile, the reader can still scroll and close the document.
 
-The `suspend` event methods, such as `runAction`, `keystroke`, `pumpTimers` and `chapterOpened`, suspend their caller while the script runs instead of blocking its thread, and they are cancellable: cancelling the caller stops the script at its next check, and the call ends with the cancellation once the script has stopped. The other methods, such as `run` and `setFieldValue`, block their caller until the script ends.
+The `suspend` event methods, such as `runAction`, `keystroke`, `pumpTimers` and `chapterOpened`, suspend their caller while the script runs instead of blocking its thread, and they are cancellable: cancelling the caller stops the script at its next check, and the call ends with the cancellation once the script has stopped. `documentOpened` and `chapterOpened` are the exception: the scripts run once and the rest of the document needs what they define, so they run to their end although the caller is cancelled. `close()` and the budget stop them. The other methods, such as `run` and `setFieldValue`, block their caller until the script ends.
 
 `close()` can be called on any thread, also on the one that a callback waits for, such as the UI thread that shows an `onAlert` dialog. While a call of the runner is running, `close()` returns at once: the running script stops at its next check, and the engine closes when the call ends. Otherwise it waits at most a second for the engine to close. A script that sits in one long built-in call holds its thread until the call returns, and `close()` does not wait for it.
 
@@ -370,6 +392,7 @@ The scripts see a DOM over the chapter.
 - A tap goes to the element under it as `pointerdown`, `mousedown`, `pointerup`, `mouseup` and `click`. `tap` returns true when a script prevented the click, and a viewer then does not follow a link there.
 - A check box, a radio button, a label, a `summary` and a submit button do what a click on them does in a browser.
 - `setTimeout`, `setInterval` and `requestAnimationFrame` work.
+- An error that no script catches fires an `error` event at the window, and `window.onerror` gets the message, the file, the line, the column and the error. `reportError` does the same for an error of its own. The lines of an inline script count from the start of its text. `failures` lists the error whether or not the book handles it. A script that the budget stops fires no event.
 - Each callback runs on its own: a listener, an `on` handler, a timer or an animation frame. The promise jobs that it queued run when it returns, before the next callback, as HTML does after each callback. A script's own `dispatchEvent` or `click()` runs the listeners at once, and their jobs wait until the script ends.
 - Timers that are due at the same time run in the order in which they fell due. A timer or a frame that an earlier callback cancels does not run.
 - An `on` handler is an entry in the list of listeners of its target, as in HTML. It takes its place when it is first set, keeps that place when it is set again, and leaves the list when it is set to null. A handler in the markup takes its place when the parser of a browser would make its element.
@@ -420,6 +443,7 @@ When a script changes its chapter, the chapter lays out again from the changed t
 | `URL.createObjectURL` | File API | A `blob:` URL of the book's origin. Images, style sheets, `@import` and fonts load from it. A revoked URL keeps what the chapter already shows. |
 | `DOMParser`, `XMLSerializer` | HTML Standard, DOM Parsing and Serialization | HTML for `text/html`, XML for the four XML types. XML that is not well-formed gives a document with one `parsererror` element. The scripts of a parsed document do not run. |
 | `localStorage`, `sessionStorage` | HTML Standard | In memory, for the book, up to 5 Mi UTF-16 code units of keys and values each; past that `setItem` throws `QuotaExceededError` |
+| `document.cookie` | RFC 6265 | In memory, for the book. `expires` and `max-age` end a cookie. No request carries one |
 
 `navigator.epubReadingSystem.hasFeature` answers true for `dom-manipulation`, `layout-changes`, `spine-scripting` and `mouse-events`, false for `touch-events` and `keyboard-events`, and undefined for a feature that it does not know.
 

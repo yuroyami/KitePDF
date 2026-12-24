@@ -421,9 +421,9 @@ public class EpubDocument internal constructor(
      * The cascade's style of [el], an element of a script's own tree for [chapter], under the
      * rules the chapter was last laid out with (#41).
      */
-    internal fun scriptStyleOf(chapter: Int, el: KiteXmlNode.Element): ComputedStyle {
+    internal fun scriptStyleOf(chapter: Int, el: KiteXmlNode.Element, chain: MutableList<ComputedStyle>? = null): ComputedStyle {
         val (width, height) = scriptViewportOf(chapter)
-        return styleIn(parsed.layoutSpine(chapter).rules, width, height, directionFor(chapter), el, fixedSizeScaleOf(chapter), vertical = !parsed.isFixed(chapter))
+        return styleIn(parsed.layoutSpine(chapter).rules, width, height, directionFor(chapter), el, fixedSizeScaleOf(chapter), vertical = !parsed.isFixed(chapter), styles = chain)
     }
 
     /** The style sheets that [chapter], or the frame of it showing [frame], was last laid out with (#1377). */
@@ -439,10 +439,13 @@ public class EpubDocument internal constructor(
         ).liveSvgHostStyle(svg)
     }
 
-    /** The cascade's style of [el] under [rules], in a window [width] by [height] points. */
+    /**
+     * The cascade's style of [el] under [rules], in a window [width] by [height] points. The style of each
+     * element from the document element down to [el] goes into [styles].
+     */
     private fun styleIn(
         rules: List<StyleRule>, width: Double, height: Double, direction: Direction, el: KiteXmlNode.Element, fixedSizeScale: Double,
-        vertical: Boolean,
+        vertical: Boolean, styles: MutableList<ComputedStyle>? = null,
     ): ComputedStyle {
         val resolver = StyleResolver(
             rules, settings.fontSize, width, direction, height,
@@ -456,6 +459,7 @@ public class EpubDocument internal constructor(
         val ancestors = ArrayList<KiteXmlNode.Element>()
         for (e in chain.asReversed()) {
             style = resolver.compute(e, ancestors.toList(), style)
+            styles?.add(style)
             ancestors.add(0, e)
         }
         return style
@@ -645,10 +649,10 @@ public class EpubDocument internal constructor(
     internal fun frameVersionOf(chapter: Int, path: String): Int = parsed.frameVersion(chapter, path)
 
     /** The style of [el], an element of a script's tree for the frame of [chapter] showing [path] (#528). */
-    internal fun frameStyleOf(chapter: Int, path: String, el: KiteXmlNode.Element): ComputedStyle {
+    internal fun frameStyleOf(chapter: Int, path: String, el: KiteXmlNode.Element, chain: MutableList<ComputedStyle>? = null): ComputedStyle {
         val (width, height) = frameViewportOf(chapter, path)
         val sp = parsed.frameLayoutSpine(chapter, path)
-        return styleIn(sp?.rules.orEmpty(), width, height, directionOf(sp?.tree), el, fixedSizeScaleOf(chapter), vertical = false)
+        return styleIn(sp?.rules.orEmpty(), width, height, directionOf(sp?.tree), el, fixedSizeScaleOf(chapter), vertical = false, styles = chain)
     }
 
     /** Where [element] of the frame's laid-out tree is in the frame, in the frame's display space (#528). */
@@ -3228,7 +3232,6 @@ public class EpubPage internal constructor(
         }
     }
 
-    /** CSS 2.1, section 14.2: every inline fragment paints its own background, with its alpha (#253). */
     /** Paints formula [m] with its baseline at ([x], [baseline]) in the page's y-up space (#32). */
     private fun paintMath(canvas: KiteCanvas, ctm: KiteMatrix, m: PlacedMath, x: Double, baseline: Double) {
         for (item in m.box.items) when (item) {
@@ -3254,6 +3257,7 @@ public class EpubPage internal constructor(
         }
     }
 
+    /** CSS 2.1, section 14.2: every inline fragment paints its own background, with its alpha (#253). */
     private fun paintRunBackground(run: PlacedRun, canvas: KiteCanvas, ctm: KiteMatrix) {
         val box = run.box
         if (box != null) {

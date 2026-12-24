@@ -840,6 +840,7 @@ public final class io/github/yuroyami/kitepdf/PdfFormState {
 	public final fun getRevision ()I
 	public final fun isChanged (Ljava/lang/String;)Z
 	public final fun isHidden (Ljava/lang/String;)Z
+	public final fun isHidden (Ljava/lang/String;I)Z
 	public final fun isReadOnly (Ljava/lang/String;)Z
 	public final fun onChange (Lkotlin/jvm/functions/Function1;)Lkotlin/jvm/functions/Function0;
 	public final fun reset (Ljava/lang/String;)V
@@ -850,6 +851,7 @@ public final class io/github/yuroyami/kitepdf/PdfFormState {
 	public final fun setChoiceSelection (Ljava/lang/String;Lio/github/yuroyami/kitepdf/PdfChoiceSelection;)Z
 	public final fun setChoiceSelection (Ljava/lang/String;Lio/github/yuroyami/kitepdf/PdfChoiceSelection;I)Z
 	public final fun setFormattedValue (Ljava/lang/String;Ljava/lang/String;)V
+	public final fun setHidden (Ljava/lang/String;IZ)V
 	public final fun setHidden (Ljava/lang/String;Z)V
 	public final fun setReadOnly (Ljava/lang/String;Z)V
 	public final fun setTextColor (Ljava/lang/String;Ljava/util/List;)V
@@ -970,7 +972,7 @@ public final class io/github/yuroyami/kitepdf/PdfOutline$Companion {
 
 public final class io/github/yuroyami/kitepdf/PdfPage : io/github/yuroyami/kitepdf/core/KitePage {
 	public fun displayToDeviceBase ()Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;
-	public final fun extractText ()Ljava/lang/String;
+	public fun extractText ()Ljava/lang/String;
 	public final fun formFieldAt (DD)Lio/github/yuroyami/kitepdf/PdfFormField;
 	public fun getAnimations ()Ljava/util/List;
 	public final fun getAnnotationReferences ()Ljava/util/List;
@@ -991,6 +993,7 @@ public final class io/github/yuroyami/kitepdf/PdfPage : io/github/yuroyami/kitep
 	public final fun getLabel ()Ljava/lang/String;
 	public final fun getMediaBox ()Lio/github/yuroyami/kitepdf/core/KiteRectangle;
 	public final fun getOpenAction ()Lio/github/yuroyami/kitepdf/PdfAction;
+	public fun getPointsPerUnit ()D
 	public final fun getReference ()Lio/github/yuroyami/kitepdf/core/parser/PdfReference;
 	public final fun getResources ()Lio/github/yuroyami/kitepdf/core/parser/PdfDictionary;
 	public final fun getRotatedHeight ()D

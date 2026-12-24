@@ -224,21 +224,33 @@ public sealed class PdfAction {
         }
 
         /**
+         * The text of a `/JS` stream, or an empty script when its filters fail: the action then
+         * does nothing, and parsing the page's annotations does not fail with it (#334).
+         *
+         * A text stream has the encodings of a text string (ISO 32000-1, 7.9.3): a byte order mark
+         * names UTF-16 or UTF-8, and a stream without one is PDFDocEncoding. Many writers put UTF-8
+         * there with no mark, so bytes that are valid UTF-8 are read as that first (#1155).
+         */
+        private fun scriptText(stream: PdfStream): String {
+            val bytes = try {
+                io.github.yuroyami.kitepdf.core.filters.FilterChain.decode(stream)
+            } catch (failure: Exception) {
+                io.github.yuroyami.kitepdf.core.kiteWarn { "action: a JavaScript stream cannot be decoded: ${failure.message}" }
+                return ""
+            }
+            val utf8 = try {
+                bytes.decodeToString(throwOnInvalidSequence = true)
+            } catch (_: CharacterCodingException) {
+                return PdfString(bytes).asText()
+            }
+            return utf8.removePrefix("\uFEFF")
+        }
+
+        /**
          * The /F entry can be a string filename or a full FileSpec dict
          * (ISO 32000-1 §7.11). For the dict form, /UF (Unicode) is preferred
          * over /F. We return whichever flavour we can recover as text.
          */
-        /**
-         * The text of a `/JS` stream, or an empty script when its filters fail: the action then
-         * does nothing, and parsing the page's annotations does not fail with it (#334).
-         */
-        private fun scriptText(stream: PdfStream): String = try {
-            io.github.yuroyami.kitepdf.core.filters.FilterChain.decode(stream).decodeToString()
-        } catch (failure: Exception) {
-            io.github.yuroyami.kitepdf.core.kiteWarn { "action: a JavaScript stream cannot be decoded: ${failure.message}" }
-            ""
-        }
-
         private fun fileSpecToString(obj: PdfObject?, refs: IndirectResolver): String? {
             val resolved = when (obj) {
                 is PdfReference -> refs.resolve(obj)

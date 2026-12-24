@@ -215,4 +215,16 @@ class KiteXmlTest {
         assertEquals("one", a.attrs["b"])
         assertEquals("two &no_name; a&b_c", a.text())
     }
+
+    /** HTML, 13.2.5.4 and 13.2.5.5: a comment mark and a reference in a script or a style are its text (#1268). */
+    @Test
+    fun an_html_script_and_style_keep_their_comment_marks() {
+        fun texts(markup: String) = KiteXml.tokenizeHtml(markup).filterIsInstance<KiteXmlToken.Text>().map { it.text }
+        assertEquals(listOf("<!--\ngo('&lt;');\n// -->", "after"), texts("<script><!--\ngo('&lt;');\n// --></script>after"))
+        assertEquals(listOf("<!-- p { color: red } -->"), texts("<style><!-- p { color: red } --></style>"))
+        assertEquals(listOf(" p { color: red } "), texts("<style><![CDATA[ p { color: red } ]]></style>"))
+        // A style of an inline SVG is read as XML's vocabularies are.
+        assertEquals(listOf("a<b", "<!-- c -->"), texts("<svg><style><!-- x -->a&lt;b</style></svg><style><!-- c --></style>"))
+        assertEquals(emptyList(), KiteXml.tokenize("<script><!-- go() --></script>").filterIsInstance<KiteXmlToken.Text>())
+    }
 }

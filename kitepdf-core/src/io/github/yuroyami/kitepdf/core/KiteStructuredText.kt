@@ -583,15 +583,6 @@ public class KiteCaret(
 )
 
 /**
- * One search match: display-space [quads] (one per line touched) at [location].
- * The location is a coordinate in the current layout, so it and the quads must
- * be recomputed when that layout changes. It is not a reflow-stable content anchor.
- *
- * Document search keeps [pageIndex] as a global page index. A standalone
- * [KiteStructuredText.search] keeps the caller's supplied index, or -1 when unknown.
- * Located consumers use [location] when present, even if the old index is stale.
- */
-/**
  * How a search matches its needle (#943). The defaults are the search's own: case ignored, any
  * position, diacritics counted.
  *
@@ -610,6 +601,15 @@ public data class KiteSearchOptions(
     val ignoreDiacritics: Boolean = false,
 )
 
+/**
+ * One search match: display-space [quads] (one per line touched) at [location].
+ * The location is a coordinate in the current layout, so it and the quads must
+ * be recomputed when that layout changes. It is not a reflow-stable content anchor.
+ *
+ * Document search keeps [pageIndex] as a global page index. A standalone
+ * [KiteStructuredText.search] keeps the caller's supplied index, or -1 when unknown.
+ * Located consumers use [location] when present, even if the old index is stale.
+ */
 public class KiteSearchHit(
     public val pageIndex: Int,
     public val quads: List<KiteRectangle>,

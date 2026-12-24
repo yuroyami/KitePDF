@@ -1,0 +1,38 @@
+package io.github.yuroyami.kitepdf.javascript
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlinx.coroutines.test.TestResult
+
+/** `offsetParent` and the offsets in it (CSSOM View, 7.1; #1264). */
+class OffsetParentTest {
+
+    @Test
+    fun a_walk_over_offset_parents_ends(): TestResult = scriptTest {
+        val script = """
+            var el = $('#pic'), n = 0, x = 0;
+            while (el && n < 100) { x += el.offsetLeft; el = el.offsetParent; n++; }
+            log(n + ' ' + (x === Math.round($('#pic').getBoundingClientRect().left)));
+            log([document.body.offsetParent, document.documentElement.offsetParent, $('#hidden').offsetParent, $('#inHidden').offsetParent, $('#fixed').offsetParent, document.createElement('p').offsetParent].join(' '));
+        """.trimIndent()
+        assertEquals(
+            listOf("2 true", "     "),
+            logOf(scripted("<p id=\"pic\">x</p><div id=\"hidden\" style=\"display:none\"><p id=\"inHidden\">y</p></div><p id=\"fixed\" style=\"position:fixed\">z</p>", script)),
+        )
+    }
+
+    @Test
+    fun the_offsets_start_in_the_padding_box_of_the_offset_parent(): TestResult = scriptTest {
+        val script = """
+            var a = $('#a'), cell = $('td'), b = $('#b'), c = $('#c');
+            log(a.offsetParent.id + ' ' + a.offsetLeft + ' ' + a.offsetTop);
+            log(b.offsetParent.tagName + ' ' + (cell.offsetParent === $('table')) + ' ' + ($('table').offsetParent === document.body));
+            log(c.offsetParent.id);
+            log($('#box').clientLeft + ' ' + $('#box').clientTop + ' ' + document.documentElement.clientTop);
+        """.trimIndent()
+        val markup = "<div id=\"box\" style=\"position:relative; margin:30px; border:5px solid; padding:7px\"><div><p id=\"a\" style=\"margin:0\">x</p></div>" +
+            "</div><div id=\"over\" style=\"position:relative\"><div style=\"position:static\"><div id=\"c\" style=\"position:absolute; left:0; top:0\">y</div></div></div>" +
+            "<table><tr><td><p id=\"b\">cell</p></td></tr></table>"
+        assertEquals(listOf("box 7 7", "TD true true", "over", "5 5 0"), logOf(scripted(markup, script)))
+    }
+}

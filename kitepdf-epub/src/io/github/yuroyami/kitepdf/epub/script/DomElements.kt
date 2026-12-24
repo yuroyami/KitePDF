@@ -496,9 +496,9 @@ reflectAll(HTMLElement.prototype, 'title lang dir:edir accessKey inert:b autocap
   });
   def(p, 'offsetWidth', function () { return MathRound(boxOf(this)[2]); });
   def(p, 'offsetHeight', function () { return MathRound(boxOf(this)[3]); });
-  def(p, 'offsetLeft', function () { return MathRound(boxOf(this)[0]); });
-  def(p, 'offsetTop', function () { return MathRound(boxOf(this)[1]); });
-  def(p, 'offsetParent', function () { idOf(this); return bodyOf(rootId); });
+  def(p, 'offsetLeft', function () { return MathRound(K.offsets(idOf(this))[1]); });
+  def(p, 'offsetTop', function () { return MathRound(K.offsets(idOf(this))[2]); });
+  def(p, 'offsetParent', function () { return wrap(K.offsets(idOf(this))[0]); });
   p.click = function () { drain(clickSteps(wrap(idOf(this)))); };
   p.showPopover = function () { idOf(this); };
   p.hidePopover = function () { idOf(this); };
@@ -795,7 +795,10 @@ var HTMLScriptElement = elementInterface('HTMLScriptElement', HTMLElement, 'src:
   def(p, 'text', function () { return textOf(this); }, function (v) { setTextOf(this, v); });
 });
 HTMLScriptElement.supports = function (type) { var t = domString(type); return t === 'classic' || t === 'module' || t === 'importmap'; };
-var HTMLTemplateElement = elementInterface('HTMLTemplateElement', HTMLElement);
+var HTMLTemplateElement = elementInterface('HTMLTemplateElement', HTMLElement, '', function (p) {
+  // The fragment that holds what is in the template, whose own children are none (HTML, 4.12.3; #1275).
+  def(p, 'content', function () { return wrap(K.content(idOf(this))); });
+});
 var HTMLSlotElement = elementInterface('HTMLSlotElement', HTMLElement, 'name', function (p) {
   p.assignedNodes = function () { idOf(this); return []; };
   p.assignedElements = function () { idOf(this); return []; };
@@ -880,7 +883,7 @@ function tableHeadBefore(id) {
   for (var i = 0; i < c.length; i++) { var l = nameOf(c[i]).local; if (l !== 'caption' && l !== 'colgroup') return wrap(c[i]); }
   return null;
 }
-function firstChildWrap(id) { var c = childIds(id); return c.length ? wrap(c[0]) : null; }
+function firstChildWrap(id) { return wrap(K.child(id, false, false)); }
 function createTablePart(table, local, before) {
   var id = idOf(table), old = firstChildNamed(id, local);
   if (old != null) return wrap(old);

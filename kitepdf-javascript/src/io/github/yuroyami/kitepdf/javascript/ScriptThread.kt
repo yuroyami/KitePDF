@@ -57,15 +57,17 @@ internal interface ScriptThread {
 /**
  * Runs [block] here while the caller suspends instead of blocking its thread (#865). A cancelled
  * caller calls [onCancel], which stops the script at its next deadline check, waits for [block]
- * to end, so that the next call does not run beside it, and then ends with its cancellation.
+ * to end, so that the next call does not run beside it, and then ends with its cancellation. With
+ * [onCancel] null, [block] runs on to its end and a cancelled caller does not wait for it (#1244).
  */
-internal suspend fun <T> ScriptThread.callSuspending(onCancel: () -> Unit, block: () -> T): T {
+internal suspend fun <T> ScriptThread.callSuspending(onCancel: (() -> Unit)?, block: () -> T): T {
     if (isHere) return block()
     val result = kotlinx.coroutines.CompletableDeferred<Result<T>>()
     post { result.complete(runCatching(block)) }
     val outcome = try {
         result.await()
     } catch (e: kotlinx.coroutines.CancellationException) {
+        if (onCancel == null) throw e
         onCancel()
         kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { result.join() }
         throw e

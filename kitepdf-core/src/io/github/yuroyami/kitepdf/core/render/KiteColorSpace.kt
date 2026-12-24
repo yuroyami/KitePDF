@@ -50,11 +50,6 @@ public sealed class KiteColorSpace {
     public open val paintsNothing: Boolean get() = false
 
     /**
-     * The value component [index] takes at the lowest and the highest sample:
-     * the default `/Decode` of ISO 32000-1, Table 90. That is 0 to 1 except
-     * where the space declares its own range, as Lab does.
-     */
-    /**
      * 8-bit inks of a four-component space as 0xRRGGBB, the path of an 8-bit CMYK image.
      * DeviceCMYK and a CMYK ICC table convert with no allocation.
      */
@@ -64,6 +59,11 @@ public sealed class KiteColorSpace {
         return (byte(rgb.r) shl 16) or (byte(rgb.g) shl 8) or byte(rgb.b)
     }
 
+    /**
+     * The value component [index] takes at the lowest and the highest sample:
+     * the default `/Decode` of ISO 32000-1, Table 90. That is 0 to 1 except
+     * where the space declares its own range, as Lab does.
+     */
     internal open fun componentMin(index: Int): Double = 0.0
     internal open fun componentMax(index: Int): Double = 1.0
 
@@ -221,10 +221,6 @@ public sealed class KiteColorSpace {
     }
 
     /**
-     * CIE 1976 L*a*b* colour space (§8.6.5.4). Components are actual L (0..100)
-     * and a/b (per /Range), converted via XYZ to sRGB using the /WhitePoint.
-     */
-    /**
      * CalGray (ISO 32000-1, 8.6.5.2): XYZ = WhitePoint * A^Gamma, then the
      * shared XYZ-to-sRGB conversion. A whitepoint input renders exactly white.
      */
@@ -273,6 +269,10 @@ public sealed class KiteColorSpace {
         }
     }
 
+    /**
+     * CIE 1976 L*a*b* colour space (§8.6.5.4). Components are actual L (0..100)
+     * and a/b (per /Range), converted via XYZ to sRGB using the /WhitePoint.
+     */
     public class Lab(
         private val whitePoint: DoubleArray,
         private val rangeAB: DoubleArray,

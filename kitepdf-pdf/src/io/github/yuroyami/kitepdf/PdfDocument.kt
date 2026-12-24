@@ -777,10 +777,6 @@ public class PdfDocument private constructor(
     }
 
     /**
-     * Optional Content / layers metadata (read-only). `null` when the
-     * catalog has no `/OCProperties`.
-     */
-    /**
      * The layer states that rendering and text extraction follow (#938): [optionalContent], the
      * document's default configuration, until a host sets others, built from it with
      * [PdfOptionalContent.withVisible], [PdfOptionalContent.withConfiguration] or
@@ -818,6 +814,10 @@ public class PdfDocument private constructor(
     @kotlin.concurrent.Volatile
     internal var layersVersion: Int = 0
 
+    /**
+     * Optional Content / layers metadata (read-only). `null` when the
+     * catalog has no `/OCProperties`.
+     */
     public val optionalContent: PdfOptionalContent? by lazy {
         // Lenient salvage: an unreadable configuration leaves every layer visible (#252).
         runCatching { PdfOptionalContent.parse(catalog, this) }.getOrNull()
@@ -891,7 +891,6 @@ public class PdfDocument private constructor(
         PdfDocument(version, revision, chain.entries, chain.trailer, security).takeIf { isStructurallyUsable(it) }
     }.getOrNull()
 
-    /** Look up a form field by its fully-qualified name; null if not present. */
     /**
      * The values of the form as XFDF (ISO 19444-1; #950): `<xfdf><fields><field name>`, nested as
      * the field names are, each value in a `<value>`, several for a list box. [sourceFile] goes
@@ -906,6 +905,7 @@ public class PdfDocument private constructor(
      */
     public fun exportFdf(sourceFile: String? = null): ByteArray = FormData.fdf(this, sourceFile)
 
+    /** Look up a form field by its fully-qualified name; null if not present. */
     public fun formField(fullyQualifiedName: String): PdfFormField? =
         formFields.firstOrNull { it.fullyQualifiedName == fullyQualifiedName }
 
@@ -1329,6 +1329,14 @@ public class PdfDocument private constructor(
         }
 
         /**
+         * [open] with [warnings] as the document's [PdfDocument.warnings], which also receives the
+         * warnings of the open itself, such as a repaired cross-reference table (#899).
+         */
+        @Throws(io.github.yuroyami.kitepdf.core.PdfFormatException::class, io.github.yuroyami.kitepdf.core.KiteWrongPasswordException::class)
+        public fun open(bytes: ByteArray, password: String, warnings: io.github.yuroyami.kitepdf.core.KiteWarningListener?): PdfDocument =
+            io.github.yuroyami.kitepdf.core.KiteWarningScope.with(warnings, null, null) { open(bytes, password) }.also { it.warnings = warnings }
+
+        /**
          * [open] with a String password.
          *
          * Encoding rule (follows MuPDF): the password is tried as raw UTF-8
@@ -1340,14 +1348,6 @@ public class PdfDocument private constructor(
          * PDFDocEncoding rule legacy R<=4 files expect. The ByteArray
          * overload remains the escape hatch for exotic encodings.
          */
-        /**
-         * [open] with [warnings] as the document's [PdfDocument.warnings], which also receives the
-         * warnings of the open itself, such as a repaired cross-reference table (#899).
-         */
-        @Throws(io.github.yuroyami.kitepdf.core.PdfFormatException::class, io.github.yuroyami.kitepdf.core.KiteWrongPasswordException::class)
-        public fun open(bytes: ByteArray, password: String, warnings: io.github.yuroyami.kitepdf.core.KiteWarningListener?): PdfDocument =
-            io.github.yuroyami.kitepdf.core.KiteWarningScope.with(warnings, null, null) { open(bytes, password) }.also { it.warnings = warnings }
-
         @Throws(io.github.yuroyami.kitepdf.core.PdfFormatException::class, io.github.yuroyami.kitepdf.core.KiteWrongPasswordException::class)
         public fun open(
             bytes: ByteArray,

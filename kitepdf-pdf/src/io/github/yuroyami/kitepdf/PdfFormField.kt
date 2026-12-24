@@ -66,6 +66,14 @@ public class PdfFormField internal constructor(
      * [widgetReference] and [widgetDict] describe.
      */
     public val widgets: List<Widget> = emptyList(),
+    /**
+     * The scripts of the field. The keystroke, format, validate and calculate scripts belong to the
+     * field (ISO 32000-1, 12.6.3, Table 196), so one that the first widget does not have comes from
+     * the field's own `/AA`, or from the nearest parent field that has it (#1151). The mouse and
+     * focus scripts are those of the first widget. Each button of a radio group has such scripts of
+     * its own: read those from [widgets].
+     */
+    public val additionalActions: PdfWidgetActions? = null,
 ) {
     public enum class FieldType { Text, Button, Choice, Signature, Unknown }
 
@@ -99,12 +107,6 @@ public class PdfFormField internal constructor(
     ) {
         override fun toString(): String = "Widget(rect=$rect, onState=$onStateName)"
     }
-
-    /**
-     * The scripts of the field's first widget, or of the field itself when the two are merged.
-     * Each button of a radio group has scripts of its own: read those from [widgets].
-     */
-    public val additionalActions: PdfWidgetActions? get() = widgets.firstOrNull()?.additionalActions
 
     /** `/Ff` bit 1: the field is read-only. */
     public val isReadOnly: Boolean get() = (flags and 0b1) != 0
@@ -425,8 +427,11 @@ public class PdfFormField internal constructor(
                     options = choiceSnapshot(choiceOptions.map { it.label }),
                     defaultValue = if (choice) scalar(defaultChoice) else inheritedText(node, "DV", refs),
                     maxLength = (inheritedValue(node, "MaxLen", refs) as? PdfInt)?.value?.toInt(),
-                    tooltip = (missingAsNull { widgetDict["TU"]?.resolve(refs) } as? PdfString)?.asText(),
+                    // The field has the tooltip (12.7.3.1, Table 220), and a widget of its own may too (#1151).
+                    tooltip = (missingAsNull { widgetDict["TU"]?.resolve(refs) } as? PdfString)?.asText()
+                        ?: (inheritedValue(node, "TU", refs) as? PdfString)?.asText(),
                     widgets = widgets,
+                    additionalActions = PdfWidgetActions.ofField(widgets.first(), node, refs, MAX_PARENT_DEPTH),
                 ).also { field ->
                     field.parsedChoices = choiceSnapshot(choiceOptions)
                     field.choicePadding = widgets.map { widget ->
