@@ -161,6 +161,51 @@ val kindle = EpubDocument.openMobi(mobiBytes).edit().apply { metadata { language
 
 The metadata, the cover, the contents, the pictures and the style go over. The markup becomes strict XHTML, with CSS for what HTML has no element for any more, such as `font` and `center`. Scripts and forms do not go over, a link that leads nowhere becomes text, and a picture that the file does not hold is left out.
 
+## Signatures
+
+A book can carry digital signatures in `META-INF/signatures.xml`. `signatures` lists them, and `validate` checks one against the files of the book:
+
+```kotlin
+// DER certificates that your app trusts
+val anchors = listOf(rootCertificateDer)
+
+for (signature in book.signatures) {
+    val result = signature.validate(anchors)
+    println("${result.signer?.commonName}: ${result.status}")
+    if (!result.coversWholeBook) println("Not signed: ${result.uncoveredFiles}")
+}
+```
+
+`status` is `Valid`, `DigestMismatch`, `Invalid`, `Unsupported` or `Malformed`, as for a [PDF signature](reading.md#signatures). A signer chooses the files to sign, so look at `coversWholeBook` as well: a file that was added later leaves a signature valid, and shows in `uncoveredFiles`. `isTrusted` says whether the certificate leads to one of your anchors. `changedFiles` and `missingFiles` name what is not as it was signed. KitePDF gets nothing from the network, and you can pass CRLs and OCSP responses as `revocationData`.
+
+`EpubSigner` gives you the bytes to sign, and takes the signature back. The private key stays in your app. This is the whole way with `java.security`:
+
+```kotlin
+import java.io.FileInputStream
+import java.security.KeyStore
+import java.security.PrivateKey
+import java.security.Signature
+
+val keyStore = KeyStore.getInstance("PKCS12").apply { load(FileInputStream("ada.p12"), password) }
+val privateKey = keyStore.getKey("ada", password) as PrivateKey
+val certificates = keyStore.getCertificateChain("ada").map { it.encoded }
+
+val signer = EpubSigner(EpubDocument.open(epubBytes), certificates, signingTime = System.currentTimeMillis() / 1000)
+val value = Signature.getInstance("SHA256withRSA").run {
+    initSign(privateKey)
+    update(signer.signedBytes)
+    sign()
+}
+val signedBook: ByteArray = signer.embed(value)
+```
+
+- `signer.method` says how to sign. By default it is `RsaSha256`, or for an elliptic curve key `EcdsaSha256`, `EcdsaSha384` or `EcdsaSha512` by its curve. An ECDSA value can be in the ASN.1 form that `java.security` gives.
+- Every file is signed. Pass `files` with the zip paths of some files to sign only those.
+- `signingTime` is optional. EPUB defines no place for it, so KitePDF writes a `dc:date` that other programs may not show.
+- Sign the signed book again to add a second signature. The first one stays valid.
+- Do all edits first: a change by `edit()` takes the signatures out.
+- Few reading apps show signatures, so do not count on a reader to see that a book was changed.
+
 ## Limits
 
 - KitePDF does not write encrypted books. A file under DRM cannot be read or changed. A book whose chapters are encrypted does not open.

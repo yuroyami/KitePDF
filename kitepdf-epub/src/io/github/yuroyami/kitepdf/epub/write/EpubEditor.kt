@@ -27,6 +27,10 @@ import io.github.yuroyami.kitepdf.epub.EpubSpread
  * EPUB 2. A Kindle, FB2, HTML or text book, which [EpubDocument] opens as well, becomes an EPUB 3
  * book here.
  *
+ * A digital signature covers the bytes of the files, so [save] takes the signatures of a changed book
+ * out. A save without a change keeps them. [EpubDocument.signatures] says whether there are any, and an
+ * [EpubSigner] signs the saved book again.
+ *
  * Chapters are counted from 0, as [EpubDocument] counts them, and a number means the chapter that
  * has it when the call is made. Files have their zip paths, such as `OEBPS/images/map.png`. The
  * document that the editor came from does not change: open the saved bytes to see the result.

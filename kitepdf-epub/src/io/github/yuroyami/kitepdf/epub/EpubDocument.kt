@@ -121,6 +121,13 @@ public class EpubDocument internal constructor(
      */
     public fun edit(): EpubEditor = EpubEditor(BookChanges(EpubBook.open(parsed.zip)).also { if (ConvertedBook.isOne(it.book)) ConvertedBook(it).finish() })
 
+    /**
+     * The digital signatures of the book in the order of `META-INF/signatures.xml` (EPUB 3.3,
+     * 4.2.6.3.6). [EpubSignature.validate] checks one, and an
+     * [EpubSigner][io.github.yuroyami.kitepdf.epub.write.EpubSigner] adds one.
+     */
+    public val signatures: List<EpubSignature> by lazy { EpubSignature.of(parsed.zip) }
+
     /** EPUB-specific metadata (title, authors, cover path, reading direction). */
     public val epubMetadata: EpubMetadata get() = parsed.metadata
 
