@@ -701,12 +701,12 @@ function tagOf(el) { return K.kind(idOf(el)) === 1 ? K.tag(el.__id) : ''; }
 /* ---- events ---- */
 
 /* Adds a listener, unless one with the same callback and capture is there; answers its entry, or null. */
-function addListener(t, type, fn, capture, once) {
+function addListener(t, type, fn, capture, once, passive) {
   settleTarget(t);
   var all = listenersOf(t);
   var entries = all[type] || (all[type] = []);
   for (var i = 0; i < entries.length; i++) if (entries[i].fn === fn && entries[i].capture === capture) return null;
-  var entry = { __proto__: null, fn: fn, handler: null, capture: capture, once: once, removed: false };
+  var entry = { __proto__: null, fn: fn, handler: null, capture: capture, once: once, passive: !!passive, removed: false };
   ArrayPush(entries, entry);
   return entry;
 }
@@ -730,10 +730,11 @@ function EventTarget() {
 /* The members of the options are read in their lexicographic order, before the steps run. A
    listener added with a signal goes when the signal aborts, and an aborted one adds nothing (#607). */
 EventTarget.prototype.addEventListener = function (type, fn, options) {
-  var capture = options === true, once = false, signal;
+  var capture = options === true, once = false, passive = false, signal;
   if (options && typeof options === 'object') {
     capture = !!options.capture;
     once = !!options.once;
+    passive = !!options.passive;
     signal = options.signal;
     if (signal !== undefined && !isSignal(signal)) {
       throw new TypeError("Failed to execute 'addEventListener' on 'EventTarget': Failed to read the 'signal' property from 'AddEventListenerOptions': Failed to convert value to 'AbortSignal'.");
@@ -741,7 +742,7 @@ EventTarget.prototype.addEventListener = function (type, fn, options) {
   }
   if (fn == null) return;
   if (signal !== undefined && signalState(signal).aborted) return;
-  var t = this, name = String(type), entry = addListener(t, name, fn, capture, once);
+  var t = this, name = String(type), entry = addListener(t, name, fn, capture, once, passive);
   if (entry !== null && signal !== undefined) addAbortAlgorithm(signal, function () { if (!entry.removed) removeEntry(t, name, entry); });
 };
 EventTarget.prototype.removeEventListener = function (type, fn, options) {
@@ -779,12 +780,12 @@ function Event(type, init) {
   WeakMapSet(eventStates, this, {
     __proto__: null, type: String(type), bubbles: !!init.bubbles, cancelable: !!init.cancelable, composed: !!init.composed,
     defaultPrevented: false, target: null, currentTarget: null, eventPhase: 0, isTrusted: false, timeStamp: K.now(),
-    stop: false, stopNow: false, dispatching: false, initialized: true,
+    stop: false, stopNow: false, dispatching: false, initialized: true, passive: false, path: [],
   });
   ObjectDefineProperty(this, 'isTrusted', { __proto__: null, get: isTrustedOf, enumerable: true, configurable: false });
 }
 constants(Event, ['NONE', 'CAPTURING_PHASE', 'AT_TARGET', 'BUBBLING_PHASE'], 0);
-function preventDefaultOf(event) { var s = eventState(event); if (s.cancelable) s.defaultPrevented = true; }
+function preventDefaultOf(event) { var s = eventState(event); if (s.cancelable && !s.passive) s.defaultPrevented = true; }
 /* initEvent does nothing while the event is dispatched (DOM Standard, 2.2). */
 function initEventOf(event, type, bubbles, cancelable) {
   var s = eventState(event);
@@ -796,7 +797,8 @@ Event.prototype.preventDefault = function () { preventDefaultOf(this); };
 Event.prototype.stopPropagation = function () { eventState(this).stop = true; };
 Event.prototype.stopImmediatePropagation = function () { var s = eventState(this); s.stop = true; s.stopNow = true; };
 Event.prototype.initEvent = function (type, bubbles, cancelable) { initEventOf(this, type, bubbles, cancelable); };
-Event.prototype.composedPath = function () { var out = []; for (var t = eventState(this).target; t; t = parentTarget(t)) ArrayPush(out, t); return out; };
+/* The targets of the dispatch at hand, and none before or after it (DOM Standard, 2.2). */
+Event.prototype.composedPath = function () { return listSlice(eventState(this).path); };
 function eventGetter(name) { def(Event.prototype, name, function () { return eventState(this)[name]; }); }
 eventGetter('type'); eventGetter('target'); eventGetter('currentTarget'); eventGetter('eventPhase'); eventGetter('bubbles');
 eventGetter('cancelable'); eventGetter('defaultPrevented'); eventGetter('composed'); eventGetter('timeStamp');
@@ -870,20 +872,25 @@ function parentTarget(t) {
    GeneratorNext, where yield* would call the next of the generator prototype (#540). */
 /* The event's dispatch flag is set while its steps run, and the flags of a stop go once they
    end (DOM Standard, 2.9). [shownTarget], when given, is the target the event names, as the
-   load event of a window names its document (HTML, 8.4.1, the legacy target override flag). */
+   load event of a window names its document (HTML, 8.4.1, the legacy target override flag).
+   The capture listeners of the whole path run first, from the window down to the target, and then
+   the others from the target up, so on the target too a capture listener runs before the rest (#1246). */
 function* dispatchSteps(target, event, shownTarget) {
   var s = eventState(event);
   s.dispatching = true;
   s.target = shownTarget || target;
   var path = [];
   for (var t = target; t; t = parentTarget(t)) ArrayPush(path, t);
-  s.eventPhase = 1;
-  for (var i = path.length - 1; i > 0 && !s.stop; i--) for (var a = invokeSteps(path[i], event, 1); !GeneratorNext(a).done;) yield;
-  if (!s.stop) { s.eventPhase = 2; for (var b = invokeSteps(path[0], event, 2); !GeneratorNext(b).done;) yield; }
-  if (s.bubbles) {
-    s.eventPhase = 3;
-    for (var j = 1; j < path.length && !s.stop; j++) for (var c = invokeSteps(path[j], event, 3); !GeneratorNext(c).done;) yield;
+  s.path = path;
+  for (var i = path.length - 1; i >= 0 && !s.stop; i--) {
+    s.eventPhase = i === 0 ? 2 : 1;
+    for (var a = invokeSteps(path[i], event, true); !GeneratorNext(a).done;) yield;
   }
+  for (var j = 0; j < (s.bubbles ? path.length : 1) && !s.stop; j++) {
+    s.eventPhase = j === 0 ? 2 : 3;
+    for (var b = invokeSteps(path[j], event, false); !GeneratorNext(b).done;) yield;
+  }
+  s.path = [];
   s.eventPhase = 0;
   s.currentTarget = null;
   s.dispatching = false;
@@ -891,18 +898,19 @@ function* dispatchSteps(target, event, shownTarget) {
   s.stopNow = false;
   return !s.defaultPrevented;
 }
-function* invokeSteps(t, event, phase) {
+/* Runs the listeners of [t] for [event], the capture ones or the others. */
+function* invokeSteps(t, event, capture) {
   var s = eventState(event);
   s.currentTarget = t;
   settleTarget(t);
   var entries = listSlice(listenersOf(t)[s.type] || []);
   for (var i = 0; i < entries.length && !s.stopNow; i++) {
     var l = entries[i];
-    if (l.removed) continue;
-    if (phase === 1 && !l.capture) continue;
-    if (phase === 3 && l.capture) continue;
+    if (l.removed || l.capture !== capture) continue;
     if (l.once) removeListener(t, s.type, l.fn, l.capture);
+    s.passive = l.passive;
     if (l.handler !== null) runHandler(t, event); else call(l.fn, t, event);
+    s.passive = false;
     yield;
   }
 }
@@ -983,7 +991,7 @@ function setHandler(t, type, value, source) {
     if (st.entry) removeEntry(t, type, st.entry);
     st.entry = null;
   } else if (!st.entry) {
-    st.entry = { __proto__: null, fn: null, handler: type, capture: false, once: false, removed: false };
+    st.entry = { __proto__: null, fn: null, handler: type, capture: false, once: false, passive: false, removed: false };
     var all = listenersOf(t);
     ArrayPush(all[type] || (all[type] = []), st.entry);
   }
