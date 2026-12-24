@@ -7,6 +7,7 @@ import io.github.yuroyami.kitepdf.core.script.KiteScriptEngine
 import io.github.yuroyami.kitepdf.core.script.KiteScriptException
 import io.github.yuroyami.kitepdf.core.withLock
 import io.github.yuroyami.kitepdf.epub.EpubDocument
+import io.github.yuroyami.kitepdf.epub.EpubPage
 import io.github.yuroyami.kitepdf.epub.EpubScriptHandler
 import io.github.yuroyami.kitepdf.epub.EpubScriptSession
 import kotlinx.coroutines.sync.Mutex
@@ -144,6 +145,9 @@ public class EpubScriptRunner(
 
     override suspend fun tap(page: io.github.yuroyami.kitepdf.core.KitePage, x: Double, y: Double): Boolean {
         if (!policy.enabled) return false
+        // The tap runs the scripts of a chapter that nothing opened yet, and those run to their end
+        // although the caller is cancelled, as in chapterOpened (#1244).
+        if (page is EpubPage) call(cancellable = false) { it.chapterOpened(page.chapter) }
         return call { it.tap(page, x, y) } ?: false
     }
 
