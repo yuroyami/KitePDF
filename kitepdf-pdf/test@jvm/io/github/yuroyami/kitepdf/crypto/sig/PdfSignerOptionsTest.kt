@@ -15,6 +15,7 @@ import java.util.concurrent.TimeUnit
 import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -99,6 +100,65 @@ class PdfSignerOptionsTest {
         assertContains(output, "Signature Field Name: Approval")
         assertContains(output, "Signer Certificate Common Name: Options Signer")
         assertTrue("Reason" !in output || "I approve" in output, output)
+
+        file.writeBytes(sign(sign(formToSign(), "SignHere", null, options), "Second", null, options))
+        val both = ProcessBuilder("pdfsig", "-nocert", file.path).redirectErrorStream(true).start().run { inputStream.readBytes().decodeToString().also { waitFor(30, TimeUnit.SECONDS) } }
+        assertEquals(listOf("Second", "SignHere"), Regex("Signature Field Name: (\\S+)").findAll(both).map { it.groupValues[1] }.toList().sorted(), both)
+    }
+
+    /** A form with a text field and an empty signature field that its author placed and gave a lock (#1110). */
+    private fun formToSign(): ByteArray {
+        val sb = StringBuilder("%PDF-1.7\n")
+        val offsets = IntArray(6)
+        fun obj(n: Int, body: String) { offsets[n] = sb.length; sb.append("$n 0 obj\n$body\nendobj\n") }
+        obj(1, "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [4 0 R 5 0 R] >> >>")
+        obj(2, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>")
+        obj(3, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Annots [4 0 R 5 0 R] >>")
+        obj(4, "<< /Type /Annot /Subtype /Widget /FT /Tx /T (Name) /Rect [20 200 200 220] /F 4 /P 3 0 R /V (before) >>")
+        obj(5, "<< /Type /Annot /Subtype /Widget /FT /Sig /T (SignHere) /Rect [20 40 180 90] /F 4 /P 3 0 R /Lock << /Type /SigFieldLock /Action /Include /Fields [(Name)] >> >>")
+        val xref = sb.length
+        sb.append("xref\n0 6\n0000000000 65535 f \n")
+        for (n in 1..5) sb.append(offsets[n].toString().padStart(10, '0') + " 00000 n \n")
+        sb.append("trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n$xref\n%%EOF\n")
+        return sb.toString().encodeToByteArray()
+    }
+
+    @Test
+    fun anEmptySignatureFieldOfTheFormIsSigned() {
+        val out = sign(formToSign(), "SignHere", null, options)
+        val doc = PdfDocument.open(out)
+        val field = doc.formFields.single { it.fullyQualifiedName == "SignHere" }
+        assertEquals(listOf("Name", "SignHere"), doc.formFields.map { it.fullyQualifiedName })
+        assertEquals(KiteRectangle(20.0, 40.0, 180.0, 90.0), field.rect)
+        assertEquals(2, doc.pages[0].annotations.size)
+        assertNotNull(field.widgetDict["AP"], "a visible field shows the signature")
+        val reference = field.fieldDict.getDict("V", doc)!!.getArray("Reference", doc)!!.single() as io.github.yuroyami.kitepdf.core.parser.PdfDictionary
+        assertEquals("FieldMDP", reference.getName("TransformMethod"))
+        assertEquals("Include", reference.getDict("TransformParams", doc)!!.getName("Action"))
+        assertEquals(Status.Valid, doc.signatures.single().validate(listOf(root.cert)).status)
+        // The lock names the text field, so filling it in after the signature is not allowed.
+        val filled = doc.edit().apply { setTextFieldValue(doc.formField("Name")!!, "after") }.saveIncremental()
+        val result = PdfDocument.open(filled).signatures.single().validate(listOf(root.cert))
+        assertEquals(false, result.areChangesPermitted, "${result.changes}")
+    }
+
+    @Test
+    fun aNameThatCannotBeSignedIsRefused() {
+        val once = sign(formToSign(), "SignHere", null, options)
+        assertContains(assertFailsWith<IllegalArgumentException> { sign(once, "SignHere", null, options) }.message!!, "SignHere")
+        assertContains(assertFailsWith<IllegalArgumentException> { sign(once, "Name", null, options) }.message!!, "Name")
+        assertContains(assertFailsWith<IllegalArgumentException> { sign(once, "a.b", null, options) }.message!!, "a.b")
+        assertEquals(2, PdfDocument.open(sign(once, "Second", null, options)).signatures.size)
+    }
+
+    @Test
+    fun eachArchiveTimestampHasAFieldOfItsOwn() {
+        fun stamp(pdf: ByteArray): ByteArray {
+            val doc = PdfDocument.open(pdf)
+            return PdfSigner(doc, doc.edit(), placeholderSize = 64).apply { prepareDocumentTimestamp() }.saveForSigning().bytes
+        }
+        val doc = PdfDocument.open(stamp(stamp(plain())))
+        assertEquals(listOf("DocTimeStamp", "DocTimeStamp2"), doc.formFields.map { it.fullyQualifiedName })
     }
 
     /** A one-page form with a text field Name, certified at [level]. */
