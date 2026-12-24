@@ -7,7 +7,8 @@ import io.github.yuroyami.kitepdf.core.xml.KiteXmlNode
  * `offset` properties of each element, which [SvgStyles] does not keep because no still picture
  * needs them.
  */
-internal class CssMotionSheet(texts: List<String>, private val width: Double, private val height: Double) {
+internal class CssMotionSheet(texts: List<String>, width: Double, height: Double) {
+    private val media = CssMedia(width, height)
 
     /** One keyframe: where it is between 0 and 1, and its declarations in order. */
     class Keyframe(val offset: Double, val declarations: List<Pair<String, String>>)
@@ -36,7 +37,7 @@ internal class CssMotionSheet(texts: List<String>, private val width: Double, pr
             when {
                 name.endsWith("keyframes") -> rest.trim('"', '\'').takeIf { it.isNotEmpty() }?.let { keyframes[it] = frames(body) }
                 depth > MAX_NESTING -> Unit
-                name == "media" -> if (mediaMatches(rest, width, height)) read(body, depth + 1)
+                name == "media" -> if (media.matches(rest)) read(body, depth + 1)
                 name == "supports" || name == "layer" -> read(body, depth + 1)
             }
         }
@@ -250,32 +251,6 @@ internal class CssMotionSheet(texts: List<String>, private val width: Double, pr
                     at = s.indexOf("*/", open + 2).let { if (it < 0) s.length else it + 2 }
                 }
             }
-        }
-
-        /**
-         * Whether a media query list holds for a picture on a screen that may move (Media Queries 5).
-         * A sheet for reduced motion does not: a viewer that follows that wish plays nothing at all.
-         */
-        private fun mediaMatches(raw: String, width: Double, height: Double): Boolean = split(raw.lowercase(), ',').any { query ->
-            val negated = query.startsWith("not ")
-            val holds = query.removePrefix("not ").removePrefix("only ").split(" and ").all { part ->
-                val p = part.trim()
-                if (!p.startsWith('(')) return@all p == "screen" || p == "all"
-                val name = p.trim('(', ')', ' ').substringBefore(':').trim()
-                val value = p.trim('(', ')', ' ').substringAfter(':', "").trim()
-                fun length() = SvgImage.lengthOrNull(value, 16.0) ?: Double.NaN
-                when (name) {
-                    "prefers-reduced-motion" -> value == "no-preference"
-                    "prefers-color-scheme" -> value == "light"
-                    "min-width" -> width >= length()
-                    "max-width" -> width <= length()
-                    "min-height" -> height >= length()
-                    "max-height" -> height <= length()
-                    "orientation" -> value == if (width > height) "landscape" else "portrait"
-                    else -> false
-                }
-            }
-            holds != negated
         }
     }
 }

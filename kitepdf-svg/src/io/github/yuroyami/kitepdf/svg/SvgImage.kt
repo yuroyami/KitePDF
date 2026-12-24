@@ -100,7 +100,7 @@ public class SvgImage private constructor(
     @KiteRawApi
     public val source: KiteXmlNode.Element get() = root
 
-    internal val styles: SvgStyles by lazy { SvgStyles(root, hostStyle, live) }
+    internal val styles: SvgStyles by lazy { SvgStyles(root, hostStyle, live, CssMedia(width, height)) }
 
     /** Whether an id led into another SVG, whose elements have the styles of that SVG. */
     private var usesSiblings = false

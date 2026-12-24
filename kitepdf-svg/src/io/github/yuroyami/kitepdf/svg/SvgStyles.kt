@@ -23,6 +23,8 @@ internal class SvgStyles(
     private val host: ((KiteXmlNode.Element) -> String?)? = null,
     /** True over a tree that a script changes: each element cascades when it is first asked for, until [forget] (#1377). */
     private val live: Boolean = false,
+    /** What the `@media` rules and the `media` of a `<style>` are asked for. */
+    private val media: CssMedia = CssMedia(300.0, 150.0),
 ) {
     private val values: Map<KiteXmlNode.Element, Map<String, String>> = if (live) emptyMap() else cascadeAll()
 
@@ -71,10 +73,9 @@ internal class SvgStyles(
             if (el.tag != "style") continue
             val type = el.attrs["type"] ?: root.attrs["contentstyletype"] ?: "text/css"
             if (!type.trim().equals("text/css", ignoreCase = true)) continue
-            val media = el.attrs["media"]?.trim().orEmpty()
-            if (media.isNotEmpty() && media.split(',').none { it.trim().lowercase() in setOf("all", "screen") }) continue
+            if (!media.matches(el.attrs["media"].orEmpty())) continue
             val text = el.children.filterIsInstance<KiteXmlNode.Text>().joinToString("") { it.text }
-            rules.addAll(parseRules(text))
+            parseRules(withoutComments(text), media, 0, rules)
         }
         return rules
     }
@@ -151,6 +152,10 @@ internal class SvgStyles(
             "normal", "multiply", "screen", "overlay", "darken", "lighten", "color-dodge", "color-burn",
             "hard-light", "soft-light", "difference", "exclusion", "hue", "saturation", "color", "luminosity",
         )
+
+        /** How deep an at-rule in an at-rule is read. */
+        private const val MAX_NESTING = 16
+
         /** The marker longhands, which the `marker` shorthand sets together (SVG 2, 13.7.5). */
         private val MARKERS = listOf("marker-start", "marker-mid", "marker-end")
 
@@ -201,9 +206,8 @@ internal class SvgStyles(
             return selected?.value ?: el.attrs[name]
         }
 
-        private fun parseRules(raw: String): List<Rule> {
-            val s = withoutComments(raw)
-            val out = ArrayList<Rule>()
+        /** Adds the rules of the sheet [s] to [out], with those inside `@media`, `@supports` and `@layer` that hold. */
+        private fun parseRules(s: String, media: CssMedia, depth: Int, out: MutableList<Rule>) {
             var at = 0
             while (at < s.length) {
                 while (at < s.length && s[at].isWhitespace()) at++
@@ -215,9 +219,18 @@ internal class SvgStyles(
                 if (s[end] != '{') { at = end + 1; continue }
                 val close = closingBrace(s, end + 1)
                 val prelude = s.substring(at, end).trim()
-                // At-rules (including nested @media) are deliberately skipped.
-                // Reading their inner text as ordinary rules would leak styles.
-                if (!prelude.startsWith('@')) {
+                if (prelude.startsWith('@')) {
+                    // The inside of any other at-rule, such as @font-face, is not a list of rules.
+                    val name = prelude.drop(1).takeWhile { it.isLetterOrDigit() || it == '-' }.lowercase()
+                    val condition = prelude.drop(1 + name.length).trim()
+                    val holds = when (name) {
+                        "media" -> media.matches(condition)
+                        "supports" -> !condition.startsWith("not", ignoreCase = true)
+                        "layer" -> true
+                        else -> false
+                    }
+                    if (holds && depth < MAX_NESTING) parseRules(s.substring(end + 1, close), media, depth + 1, out)
+                } else {
                     SvgSelector.orNull(prelude, StyledTree)?.let { selector ->
                         val declarations = declarations(s.substring(end + 1, close))
                         if (declarations.isNotEmpty()) out.add(Rule(selector, declarations))
@@ -225,7 +238,6 @@ internal class SvgStyles(
                 }
                 at = (close + 1).coerceAtMost(s.length)
             }
-            return out
         }
 
         private fun declarations(raw: String): List<Declaration> {
