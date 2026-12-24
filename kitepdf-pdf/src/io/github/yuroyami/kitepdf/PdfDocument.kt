@@ -726,6 +726,12 @@ public class PdfDocument private constructor(
         PdfArticleThread.parseAll(catalog, this, pageRefToIndex)
     }
 
+    /** [address], a link of this document, seen from the base address of the catalog, `/URI /Base`, when it has one (#1162). */
+    internal fun webAddress(address: String): String {
+        val base = missingAsNull { catalog.getDict("URI", this)?.getText("Base", this) } ?: return address
+        return UriReference.resolve(address, base)
+    }
+
     /** Document language tag (BCP 47), e.g. "en-US", "fr-CA". `null` when /Lang is absent. */
     public val language: String? get() = catalog.getText("Lang", this)
 

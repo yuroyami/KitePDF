@@ -86,6 +86,11 @@ public sealed class PdfAction {
         override val raw: PdfDictionary,
     ) : PdfAction()
 
+    /**
+     * Opens a web address. A relative [uri] is joined to the base address of the document, the
+     * catalog's `/URI /Base` (ISO 32000-1, 12.6.4.7, Table 207). Without one it stays as the file has
+     * it, relative to the place of the document, which only the app knows. [raw] keeps the stored text.
+     */
     public data class Uri(
         val uri: String,
         /** /IsMap: true if the URL is an image-map and the click point should be appended. */
@@ -177,7 +182,7 @@ public sealed class PdfAction {
                 "URI" -> {
                     val uri = dict.getText("URI", refs) ?: return Unknown(s, dict)
                     val isMap = dict.getBoolean("IsMap", refs) ?: false
-                    Uri(uri, isMap, dict)
+                    Uri((refs as? PdfDocument)?.webAddress(uri) ?: uri, isMap, dict)
                 }
                 "Named" -> {
                     val n = dict.getName("N", refs) ?: return Unknown(s, dict)

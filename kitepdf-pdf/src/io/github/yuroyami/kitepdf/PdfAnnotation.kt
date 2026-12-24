@@ -34,7 +34,10 @@ public data class PdfAnnotation(
     val contents: String,
     /** Border / highlight / underline colour, or null when /C is omitted. */
     val color: RgbColor?,
-    /** Link annotation: URL for /A /URI actions; null otherwise. */
+    /**
+     * Link annotation: the address of a /A /URI action, or null. A relative one is joined to the
+     * catalog's `/URI /Base`; without a base it is as the file has it, such as `guide.html`.
+     */
     val uri: String?,
     /** Parsed `/A` action (typed). `null` when the annotation has no action dict. */
     val action: PdfAction?,
@@ -234,7 +237,8 @@ public data class PdfAnnotation(
          */
         private fun legacyUriFallback(dict: PdfDictionary, refs: IndirectResolver): String? {
             val action = dict.getDict("A", refs) ?: return null
-            return action.getText("URI", refs)
+            val uri = action.getText("URI", refs) ?: return null
+            return (refs as? PdfDocument)?.webAddress(uri) ?: uri
         }
 
         private fun parseSubtype(name: String): Subtype = when (name) {
