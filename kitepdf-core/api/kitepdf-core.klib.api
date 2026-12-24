@@ -1430,6 +1430,8 @@ final class io.github.yuroyami.kitepdf.core.render/KiteDisplayList : io.github.y
                 final fun <get-evenOdd>(): kotlin/Boolean // io.github.yuroyami.kitepdf.core.render/KiteDisplayList.Item.Clip.evenOdd.<get-evenOdd>|<get-evenOdd>(){}[0]
             final val path // io.github.yuroyami.kitepdf.core.render/KiteDisplayList.Item.Clip.path|{}path[0]
                 final fun <get-path>(): io.github.yuroyami.kitecanvas.vector/KitePath // io.github.yuroyami.kitepdf.core.render/KiteDisplayList.Item.Clip.path.<get-path>|<get-path>(){}[0]
+            final val rectangle // io.github.yuroyami.kitepdf.core.render/KiteDisplayList.Item.Clip.rectangle|{}rectangle[0]
+                final fun <get-rectangle>(): io.github.yuroyami.kitepdf.core/KiteRectangle? // io.github.yuroyami.kitepdf.core.render/KiteDisplayList.Item.Clip.rectangle.<get-rectangle>|<get-rectangle>(){}[0]
         }
 
         final class Fill : io.github.yuroyami.kitepdf.core.render/KiteDisplayList.Item { // io.github.yuroyami.kitepdf.core.render/KiteDisplayList.Item.Fill|null[0]

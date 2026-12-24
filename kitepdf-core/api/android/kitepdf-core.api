@@ -2001,7 +2001,6 @@ public final class io/github/yuroyami/kitepdf/core/render/KiteColorSpace$Unsuppo
 }
 
 public final class io/github/yuroyami/kitepdf/core/render/KiteDisplayList : io/github/yuroyami/kitepdf/core/render/KiteCanvas {
-	public fun <init> ()V
 	public fun <init> (Lio/github/yuroyami/kitepdf/core/KiteRectangle;DLkotlin/jvm/functions/Function2;)V
 	public synthetic fun <init> (Lio/github/yuroyami/kitepdf/core/KiteRectangle;DLkotlin/jvm/functions/Function2;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public fun applySoftMask (Lio/github/yuroyami/kitepdf/core/render/SoftMask$Kind;Lio/github/yuroyami/kitepdf/core/KiteRectangle;Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;Lio/github/yuroyami/kitepdf/core/render/KiteMaskTransfer;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function1;)V
@@ -2038,6 +2037,7 @@ public final class io/github/yuroyami/kitepdf/core/render/KiteDisplayList$Item$C
 	public final fun getCtm ()Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;
 	public final fun getEvenOdd ()Z
 	public final fun getPath ()Lio/github/yuroyami/kitecanvas/vector/KitePath;
+	public final fun getRectangle ()Lio/github/yuroyami/kitepdf/core/KiteRectangle;
 }
 
 public abstract class io/github/yuroyami/kitepdf/core/render/KiteDisplayList$Item$Container : io/github/yuroyami/kitepdf/core/render/KiteDisplayList$Item {
