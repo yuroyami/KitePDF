@@ -1992,6 +1992,133 @@ public final class io/github/yuroyami/kitepdf/core/render/KiteColorSpace$Unsuppo
 	public fun toRgb ([D)Lio/github/yuroyami/kitepdf/core/render/RgbColor;
 }
 
+public final class io/github/yuroyami/kitepdf/core/render/KiteDisplayList : io/github/yuroyami/kitepdf/core/render/KiteCanvas {
+	public fun <init> ()V
+	public fun <init> (Lio/github/yuroyami/kitepdf/core/KiteRectangle;DLkotlin/jvm/functions/Function2;)V
+	public synthetic fun <init> (Lio/github/yuroyami/kitepdf/core/KiteRectangle;DLkotlin/jvm/functions/Function2;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun applySoftMask (Lio/github/yuroyami/kitepdf/core/render/SoftMask$Kind;Lio/github/yuroyami/kitepdf/core/KiteRectangle;Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;Lio/github/yuroyami/kitepdf/core/render/KiteMaskTransfer;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function1;)V
+	public fun applySoftMask (Lio/github/yuroyami/kitepdf/core/render/SoftMask$Kind;Lio/github/yuroyami/kitepdf/core/KiteRectangle;Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function1;)V
+	public fun beginPage (DDLio/github/yuroyami/kitecanvas/vector/KiteMatrix;)V
+	public fun beginTransparencyGroup (Lio/github/yuroyami/kitepdf/core/KiteRectangle;Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;ZZDLio/github/yuroyami/kitecanvas/vector/KiteBlendMode;)V
+	public fun clipDeviceBounds ()Lio/github/yuroyami/kitepdf/core/KiteRectangle;
+	public fun drawGlyphs (Ljava/util/List;DIZLio/github/yuroyami/kitepdf/core/font/FontSpec;Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;Lio/github/yuroyami/kitepdf/core/render/RgbColor;DLio/github/yuroyami/kitecanvas/vector/KiteBlendMode;)V
+	public fun drawImage (Lio/github/yuroyami/kitepdf/core/render/KiteImageData;Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;D)V
+	public fun drawImage (Lio/github/yuroyami/kitepdf/core/render/KiteImageData;Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;DLio/github/yuroyami/kitecanvas/vector/KiteBlendMode;)V
+	public final fun drawOn (Lio/github/yuroyami/kitepdf/core/render/KiteCanvas;Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;)V
+	public static synthetic fun drawOn$default (Lio/github/yuroyami/kitepdf/core/render/KiteDisplayList;Lio/github/yuroyami/kitepdf/core/render/KiteCanvas;Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;ILjava/lang/Object;)V
+	public final fun drawUpTo (Lio/github/yuroyami/kitepdf/core/render/KiteDisplayList$Item;ZLio/github/yuroyami/kitepdf/core/render/KiteCanvas;Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;)Z
+	public static synthetic fun drawUpTo$default (Lio/github/yuroyami/kitepdf/core/render/KiteDisplayList;Lio/github/yuroyami/kitepdf/core/render/KiteDisplayList$Item;ZLio/github/yuroyami/kitepdf/core/render/KiteCanvas;Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;ILjava/lang/Object;)Z
+	public fun endPage ()V
+	public fun endTransparencyGroup ()V
+	public fun fillPath (Lio/github/yuroyami/kitecanvas/vector/KitePath;Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;Lio/github/yuroyami/kitepdf/core/render/RgbColor;ZDLio/github/yuroyami/kitecanvas/vector/KiteBlendMode;)V
+	public fun fillShading (Lio/github/yuroyami/kitepdf/core/render/KiteShading;Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;Lio/github/yuroyami/kitecanvas/vector/KitePath;DLio/github/yuroyami/kitecanvas/vector/KiteBlendMode;)V
+	public final fun getItems ()Ljava/util/List;
+	public fun getResolvesGlyphOutlines ()Z
+	public fun hostGlyphOutline (Ljava/lang/String;Lio/github/yuroyami/kitepdf/core/font/FontSpec;)Lio/github/yuroyami/kitecanvas/vector/KitePath;
+	public fun popClip ()V
+	public fun pushClip (Lio/github/yuroyami/kitecanvas/vector/KitePath;Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;Z)V
+	public fun rasterStep (Lio/github/yuroyami/kitepdf/core/KiteRectangle;Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;Lio/github/yuroyami/kitepdf/core/render/KiteRasterStep;)Z
+	public fun strokePath (Lio/github/yuroyami/kitecanvas/vector/KitePath;Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;Lio/github/yuroyami/kitepdf/core/render/RgbColor;DDLio/github/yuroyami/kitecanvas/vector/KiteBlendMode;Ljava/util/List;DIID)V
+}
+
+public abstract class io/github/yuroyami/kitepdf/core/render/KiteDisplayList$Item {
+	public abstract fun drawOn (Lio/github/yuroyami/kitepdf/core/render/KiteCanvas;Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;)V
+	public abstract fun getBox ()Lio/github/yuroyami/kitepdf/core/KiteRectangle;
+}
+
+public final class io/github/yuroyami/kitepdf/core/render/KiteDisplayList$Item$Clip : io/github/yuroyami/kitepdf/core/render/KiteDisplayList$Item$Container {
+	public final fun getCtm ()Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;
+	public final fun getEvenOdd ()Z
+	public final fun getPath ()Lio/github/yuroyami/kitecanvas/vector/KitePath;
+}
+
+public abstract class io/github/yuroyami/kitepdf/core/render/KiteDisplayList$Item$Container : io/github/yuroyami/kitepdf/core/render/KiteDisplayList$Item {
+	public fun drawOn (Lio/github/yuroyami/kitepdf/core/render/KiteCanvas;Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;)V
+	public fun getBox ()Lio/github/yuroyami/kitepdf/core/KiteRectangle;
+	public final fun getItems ()Ljava/util/List;
+}
+
+public final class io/github/yuroyami/kitepdf/core/render/KiteDisplayList$Item$Fill : io/github/yuroyami/kitepdf/core/render/KiteDisplayList$Item {
+	public fun drawOn (Lio/github/yuroyami/kitepdf/core/render/KiteCanvas;Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;)V
+	public final fun getAlpha ()D
+	public final fun getBlendMode ()Lio/github/yuroyami/kitecanvas/vector/KiteBlendMode;
+	public fun getBox ()Lio/github/yuroyami/kitepdf/core/KiteRectangle;
+	public final fun getColor ()Lio/github/yuroyami/kitepdf/core/render/RgbColor;
+	public final fun getCtm ()Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;
+	public final fun getEvenOdd ()Z
+	public final fun getPath ()Lio/github/yuroyami/kitecanvas/vector/KitePath;
+}
+
+public final class io/github/yuroyami/kitepdf/core/render/KiteDisplayList$Item$Glyphs : io/github/yuroyami/kitepdf/core/render/KiteDisplayList$Item {
+	public fun drawOn (Lio/github/yuroyami/kitepdf/core/render/KiteCanvas;Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;)V
+	public final fun getAlpha ()D
+	public final fun getBlendMode ()Lio/github/yuroyami/kitecanvas/vector/KiteBlendMode;
+	public fun getBox ()Lio/github/yuroyami/kitepdf/core/KiteRectangle;
+	public final fun getColor ()Lio/github/yuroyami/kitepdf/core/render/RgbColor;
+	public final fun getFontSize ()D
+	public final fun getFontSpec ()Lio/github/yuroyami/kitepdf/core/font/FontSpec;
+	public final fun getGlyphs ()Ljava/util/List;
+	public final fun getHasOutlines ()Z
+	public final fun getTextToDevice ()Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;
+	public final fun getUnitsPerEm ()I
+}
+
+public final class io/github/yuroyami/kitepdf/core/render/KiteDisplayList$Item$Group : io/github/yuroyami/kitepdf/core/render/KiteDisplayList$Item$Container {
+	public final fun getAlpha ()D
+	public final fun getBbox ()Lio/github/yuroyami/kitepdf/core/KiteRectangle;
+	public final fun getBlendMode ()Lio/github/yuroyami/kitecanvas/vector/KiteBlendMode;
+	public final fun getCtm ()Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;
+	public final fun getIsolated ()Z
+	public final fun getKnockout ()Z
+}
+
+public final class io/github/yuroyami/kitepdf/core/render/KiteDisplayList$Item$Image : io/github/yuroyami/kitepdf/core/render/KiteDisplayList$Item {
+	public fun drawOn (Lio/github/yuroyami/kitepdf/core/render/KiteCanvas;Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;)V
+	public final fun getAlpha ()D
+	public final fun getBlendMode ()Lio/github/yuroyami/kitecanvas/vector/KiteBlendMode;
+	public fun getBox ()Lio/github/yuroyami/kitepdf/core/KiteRectangle;
+	public final fun getCtm ()Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;
+	public final fun getImage ()Lio/github/yuroyami/kitepdf/core/render/KiteImageData;
+}
+
+public final class io/github/yuroyami/kitepdf/core/render/KiteDisplayList$Item$Masked : io/github/yuroyami/kitepdf/core/render/KiteDisplayList$Item$Container {
+	public final fun getMask ()Lio/github/yuroyami/kitepdf/core/render/KiteDisplayList$Mask;
+}
+
+public final class io/github/yuroyami/kitepdf/core/render/KiteDisplayList$Item$Shade : io/github/yuroyami/kitepdf/core/render/KiteDisplayList$Item {
+	public fun drawOn (Lio/github/yuroyami/kitepdf/core/render/KiteCanvas;Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;)V
+	public final fun getAlpha ()D
+	public final fun getBlendMode ()Lio/github/yuroyami/kitecanvas/vector/KiteBlendMode;
+	public fun getBox ()Lio/github/yuroyami/kitepdf/core/KiteRectangle;
+	public final fun getClipPath ()Lio/github/yuroyami/kitecanvas/vector/KitePath;
+	public final fun getCtm ()Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;
+	public final fun getShading ()Lio/github/yuroyami/kitepdf/core/render/KiteShading;
+}
+
+public final class io/github/yuroyami/kitepdf/core/render/KiteDisplayList$Item$Stroke : io/github/yuroyami/kitepdf/core/render/KiteDisplayList$Item {
+	public fun drawOn (Lio/github/yuroyami/kitepdf/core/render/KiteCanvas;Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;)V
+	public final fun getAlpha ()D
+	public final fun getBlendMode ()Lio/github/yuroyami/kitecanvas/vector/KiteBlendMode;
+	public fun getBox ()Lio/github/yuroyami/kitepdf/core/KiteRectangle;
+	public final fun getColor ()Lio/github/yuroyami/kitepdf/core/render/RgbColor;
+	public final fun getCtm ()Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;
+	public final fun getDashArray ()Ljava/util/List;
+	public final fun getDashPhase ()D
+	public final fun getLineCap ()I
+	public final fun getLineJoin ()I
+	public final fun getLineWidth ()D
+	public final fun getMiterLimit ()D
+	public final fun getPath ()Lio/github/yuroyami/kitecanvas/vector/KitePath;
+}
+
+public final class io/github/yuroyami/kitepdf/core/render/KiteDisplayList$Mask {
+	public final fun getBbox ()Lio/github/yuroyami/kitepdf/core/KiteRectangle;
+	public final fun getCtm ()Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;
+	public final fun getItems ()Ljava/util/List;
+	public final fun getKind ()Lio/github/yuroyami/kitepdf/core/render/SoftMask$Kind;
+	public final fun getTransfer ()Lio/github/yuroyami/kitepdf/core/render/KiteMaskTransfer;
+}
+
 public abstract class io/github/yuroyami/kitepdf/core/render/KiteFunction {
 	public static final field Companion Lio/github/yuroyami/kitepdf/core/render/KiteFunction$Companion;
 	public final fun evaluate ([D)[D
@@ -2512,6 +2639,34 @@ public final class io/github/yuroyami/kitepdf/core/render/NoopCanvas : io/github
 	public fun strokePath (Lio/github/yuroyami/kitecanvas/vector/KitePath;Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;Lio/github/yuroyami/kitepdf/core/render/RgbColor;DDLio/github/yuroyami/kitecanvas/vector/KiteBlendMode;Ljava/util/List;DIID)V
 }
 
+public abstract class io/github/yuroyami/kitepdf/core/render/PaddedGradient {
+	public abstract fun getRegion ()Lio/github/yuroyami/kitecanvas/vector/KitePath;
+	public abstract fun getStops ()Lio/github/yuroyami/kitepdf/core/render/GradientStops;
+}
+
+public final class io/github/yuroyami/kitepdf/core/render/PaddedGradient$Linear : io/github/yuroyami/kitepdf/core/render/PaddedGradient {
+	public fun getRegion ()Lio/github/yuroyami/kitecanvas/vector/KitePath;
+	public fun getStops ()Lio/github/yuroyami/kitepdf/core/render/GradientStops;
+	public final fun getX0 ()D
+	public final fun getX1 ()D
+	public final fun getY0 ()D
+	public final fun getY1 ()D
+}
+
+public final class io/github/yuroyami/kitepdf/core/render/PaddedGradient$Radial : io/github/yuroyami/kitepdf/core/render/PaddedGradient {
+	public final fun getCenterX ()D
+	public final fun getCenterY ()D
+	public final fun getFocusX ()D
+	public final fun getFocusY ()D
+	public final fun getRadius ()D
+	public fun getRegion ()Lio/github/yuroyami/kitecanvas/vector/KitePath;
+	public fun getStops ()Lio/github/yuroyami/kitepdf/core/render/GradientStops;
+}
+
+public final class io/github/yuroyami/kitepdf/core/render/PaddedGradientKt {
+	public static final fun toPaddedGradient (Lio/github/yuroyami/kitepdf/core/render/KiteShading;Lio/github/yuroyami/kitepdf/core/KiteRectangle;)Lio/github/yuroyami/kitepdf/core/render/PaddedGradient;
+}
+
 public final class io/github/yuroyami/kitepdf/core/render/PaintedBox {
 	public fun <init> (Lio/github/yuroyami/kitepdf/core/render/KiteRaster;Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;)V
 	public final fun getCtm ()Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;
@@ -2519,8 +2674,8 @@ public final class io/github/yuroyami/kitepdf/core/render/PaintedBox {
 }
 
 public final class io/github/yuroyami/kitepdf/core/render/PaintedBoxKt {
-	public static final fun paintBox (Lio/github/yuroyami/kitepdf/core/KiteRectangle;DILio/github/yuroyami/kitepdf/core/render/KiteCanvas;Lkotlin/jvm/functions/Function2;)Lio/github/yuroyami/kitepdf/core/render/PaintedBox;
-	public static synthetic fun paintBox$default (Lio/github/yuroyami/kitepdf/core/KiteRectangle;DILio/github/yuroyami/kitepdf/core/render/KiteCanvas;Lkotlin/jvm/functions/Function2;ILjava/lang/Object;)Lio/github/yuroyami/kitepdf/core/render/PaintedBox;
+	public static final fun paintBox (Lio/github/yuroyami/kitepdf/core/KiteRectangle;DILkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function2;)Lio/github/yuroyami/kitepdf/core/render/PaintedBox;
+	public static synthetic fun paintBox$default (Lio/github/yuroyami/kitepdf/core/KiteRectangle;DILkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function2;ILjava/lang/Object;)Lio/github/yuroyami/kitepdf/core/render/PaintedBox;
 }
 
 public final class io/github/yuroyami/kitepdf/core/render/PathDataKt {
