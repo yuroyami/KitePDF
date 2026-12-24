@@ -1,0 +1,95 @@
+package io.github.yuroyami.kitepdf.svg
+
+import io.github.yuroyami.kitecanvas.vector.KiteMatrix
+import io.github.yuroyami.kitepdf.core.KitePage
+import io.github.yuroyami.kitepdf.core.KiteRectangle
+import io.github.yuroyami.kitepdf.core.compression.KiteGzip
+import io.github.yuroyami.kitepdf.core.render.KiteCanvas
+import io.github.yuroyami.kitepdf.core.render.KiteDisplayList
+import io.github.yuroyami.kitepdf.core.toPlainDecimal
+import io.github.yuroyami.kitepdf.core.xml.XmlEscape
+
+/**
+ * A [KiteCanvas] that writes what is drawn on it as an SVG image of [width] by [height] points. The
+ * origin is at the top left, and y runs down.
+ *
+ * ```kotlin
+ * val canvas = SvgCanvas(200.0, 100.0)
+ * canvas.fillPath(path, KiteMatrix.IDENTITY, RgbColor.BLACK, evenOdd = false)
+ * val svg = canvas.toByteArray()
+ * ```
+ *
+ * [toSvg] does this for a page. To put a drawing between elements of your own, use
+ * [SvgScope.canvas] in an [SvgBuilder] or an [SvgEditor].
+ */
+public class SvgCanvas private constructor(
+    public val width: Double,
+    public val height: Double,
+    private val options: SvgOptions,
+    private val list: KiteDisplayList,
+) : KiteCanvas by list {
+
+    public constructor(width: Double, height: Double, options: SvgOptions = SvgOptions()) : this(
+        width, height, options, recorder(width, height, options),
+    )
+
+    /** The image as it is now: the same bytes for the same drawing. More can be drawn after this. */
+    public fun toByteArray(): ByteArray = toByteArray("")
+
+    /** As above, with [last], some markup, over the drawing. */
+    internal fun toByteArray(last: String): ByteArray {
+        val writer = SvgWriter(options, KiteRectangle(0.0, 0.0, width, height), SvgIds())
+        writer.write(list.items)
+        val out = StringBuilder()
+        val w = width.toPlainDecimal(4)
+        val h = height.toPlainDecimal(4)
+        out.append("<svg xmlns=\"").append(SVG_NS).append("\" width=\"").append(w).append(options.unit.suffix)
+            .append("\" height=\"").append(h).append(options.unit.suffix).append("\" viewBox=\"0 0 ").append(w).append(' ').append(h).append("\">\n")
+        if (writer.defs.isNotEmpty()) out.append("<defs>\n").append(writer.defs).append("</defs>\n")
+        out.append(writer.body).append(last).append("</svg>\n")
+        val bytes = out.toString().encodeToByteArray()
+        return if (options.compressed) KiteGzip.encode(bytes) else bytes
+    }
+
+    internal companion object {
+        fun recorder(width: Double, height: Double, options: SvgOptions): KiteDisplayList {
+            require(width > 0.0 && height > 0.0 && width.isFinite() && height.isFinite()) { "An SVG image of $width by $height is not possible: both have to be above 0" }
+            return KiteDisplayList(KiteRectangle(0.0, 0.0, width, height), options.pixelsPerPoint, options.outlines())
+        }
+    }
+}
+
+/**
+ * This page as an SVG image, whatever format the page is of: a PDF, a book, a comic, an XPS or another
+ * SVG. Lines, shapes, gradients, clips, masks and text stay what they are, so the image is sharp at
+ * every size. The few things that SVG cannot say, such as a mesh of colours, become pixels.
+ *
+ * ```kotlin
+ * val svg = document.pages[0].toSvg()
+ * val forTheWeb = document.pages[0].toSvg(SvgOptions(text = SvgTextMode.OutlinesWithText, links = true))
+ * ```
+ *
+ * The same page gives the same bytes.
+ */
+public fun KitePage.toSvg(options: SvgOptions = SvgOptions()): ByteArray {
+    val canvas = SvgCanvas(displayWidth, displayHeight, options)
+    renderTo(canvas, displayToDeviceBase())
+    return canvas.toByteArray(if (options.links) linkMarkup(this) else "")
+}
+
+/** A rectangle that shows nothing over each link that leaves the document. A place in the document has no address outside it. */
+private fun linkMarkup(page: KitePage): String = buildString {
+    for (link in page.hyperlinks) {
+        val address = link.uri?.trim()?.takeIf(::isSafeAddress) ?: continue
+        val r = link.rect.normalized()
+        if (!(r.width > 0.0 && r.height > 0.0) || !(r.left + r.bottom + r.width + r.height).isFinite()) continue
+        append("<a href=\"").append(XmlEscape.attribute(address)).append("\"><rect x=\"").append(r.left.n()).append("\" y=\"").append(r.bottom.n())
+            .append("\" width=\"").append(r.width.n()).append("\" height=\"").append(r.height.n()).append("\" fill-opacity=\"0\"/></a>\n")
+    }
+}
+
+/** False for an address that runs code or holds a document of its own, which a page from elsewhere must not put into a web site. */
+private fun isSafeAddress(address: String): Boolean {
+    val plain = address.filter { it > ' ' }.lowercase()
+    return plain.isNotEmpty() && listOf("javascript:", "vbscript:", "data:").none { plain.startsWith(it) }
+}
