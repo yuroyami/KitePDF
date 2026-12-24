@@ -2,6 +2,7 @@ package io.github.yuroyami.kitepdf.epub
 
 import io.github.yuroyami.kitepdf.core.KiteLocation
 import io.github.yuroyami.kitepdf.core.render.RecordingCanvas
+import io.github.yuroyami.kitepdf.core.xml.KiteXmlNode
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -136,5 +137,34 @@ class DeepNestingTest {
             extra = listOf("OEBPS/chapter1.smil" to smil.encodeToByteArray()),
         )
         assertEquals(listOf("deep"), assertNotNull(doc.mediaOverlayOf(0)).clips.map { it.id })
+    }
+
+    /** The text of the pages of [body] as single words, in reading order. */
+    private fun words(body: String): List<String> {
+        val doc = book(body)
+        return (0 until doc.pageCountIn(0)).flatMap { doc.page(KiteLocation(0, it)).textContent().plainText.split(Regex("\\s+")) }.filter { it.isNotEmpty() }
+    }
+
+    private fun depthOf(e: KiteXmlNode.Element): Int = 1 + (e.children.filterIsInstance<KiteXmlNode.Element>().maxOfOrNull(::depthOf) ?: 0)
+
+    @Test
+    fun text_after_a_deep_element_stays_after_it() {
+        for (tag in listOf("div", "span", "blockquote")) for (depth in listOf(45, 200)) for (space in listOf("", "\n")) {
+            // A line of narrow quotes breaks inside a word, so the margins go.
+            val open = if (tag == "blockquote") "<$tag style=\"margin:0\">" else "<$tag>"
+            val body = (0 until depth).joinToString("") { "$open${space}w$it " } + "end " + (depth - 1 downTo 0).joinToString("") { "</$tag>$space e$it " }
+            val expected = (0 until depth).map { "w$it" } + "end" + (depth - 1 downTo 0).map { "e$it" }
+            assertEquals(expected, words("<div>$body</div>"), "$depth of $tag")
+            // The root of the parser is above the levels of the document.
+            assertTrue(depthOf(HtmlParser.parse("<html><body>$body</body></html>")) <= HtmlParser.MAX_DEPTH + 2)
+        }
+    }
+
+    @Test
+    fun rows_after_a_deep_cell_stay_after_it() {
+        for (pad in 24..32) {
+            val table = "<table><tr><td><div><p>a</p> b</div></td><td>c</td></tr><tr><td>d</td></tr></table>"
+            assertEquals("abcdf".map(Char::toString), words("<div>".repeat(pad) + table + "</div>".repeat(pad) + "f"), "in $pad elements")
+        }
     }
 }
