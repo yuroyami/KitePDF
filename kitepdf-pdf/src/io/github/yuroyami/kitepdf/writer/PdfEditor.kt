@@ -237,40 +237,7 @@ public class PdfEditor internal constructor(
             updateObject(catalogRef(), PdfDictionary(catalog))
             return
         }
-        // The descendants that show when the item is open (Table 153).
-        fun shown(item: PdfOutlineItem): Int = item.children.size + item.children.filter { it.open }.sumOf { shown(it) }
-        val root = allocateReference()
-        fun write(level: List<PdfOutlineItem>, parent: PdfReference): Pair<PdfReference, PdfReference> {
-            val refs = level.map { allocateReference() }
-            for ((i, item) in level.withIndex()) {
-                val dict = linkedMapOf<String, PdfObject>("Title" to text(item.title), "Parent" to parent)
-                if (i > 0) dict["Prev"] = refs[i - 1]
-                if (i < level.lastIndex) dict["Next"] = refs[i + 1]
-                if (item.children.isNotEmpty()) {
-                    val (first, last) = write(item.children, refs[i])
-                    dict["First"] = first
-                    dict["Last"] = last
-                    dict["Count"] = PdfInt(if (item.open) shown(item).toLong() else -shown(item).toLong())
-                }
-                when {
-                    item.namedDestination != null -> dict["Dest"] = text(item.namedDestination)
-                    item.pageIndex != null -> {
-                        val page = pageRefAt(item.pageIndex)
-                        val nul = io.github.yuroyami.kitepdf.core.parser.PdfNull
-                        dict["Dest"] = io.github.yuroyami.kitepdf.core.parser.PdfArray(
-                            if (item.top != null) listOf(page, PdfName("XYZ"), nul, io.github.yuroyami.kitepdf.core.parser.PdfReal(item.top), nul)
-                            else listOf(page, PdfName("Fit")),
-                        )
-                    }
-                }
-                updateObject(refs[i], PdfDictionary(dict))
-            }
-            return refs.first() to refs.last()
-        }
-        val (first, last) = write(items, root)
-        val count = items.size + items.filter { it.open }.sumOf { shown(it) }
-        updateObject(root, PdfDictionary(linkedMapOf("Type" to PdfName("Outlines"), "First" to first, "Last" to last, "Count" to PdfInt(count.toLong()))))
-        catalog["Outlines"] = root
+        catalog["Outlines"] = writeOutline(items, ::allocateReference, ::pageRefAt, ::updateObject)
         updateObject(catalogRef(), PdfDictionary(catalog))
     }
 
@@ -285,17 +252,7 @@ public class PdfEditor internal constructor(
         if (labels.isEmpty()) {
             catalog.remove("PageLabels")
         } else {
-            val sorted = labels.sortedBy { it.firstPage }
-            require(sorted.first().firstPage == 0) { "the page labels must start at page 0" }
-            require(sorted.zipWithNext().all { (a, b) -> a.firstPage < b.firstPage }) { "two page label ranges start at the same page" }
-            val nums = sorted.flatMap { label ->
-                val dict = linkedMapOf<String, PdfObject>()
-                label.style?.let { dict["S"] = PdfName(it.code) }
-                if (label.prefix.isNotEmpty()) dict["P"] = text(label.prefix)
-                if (label.start != 1) dict["St"] = PdfInt(label.start.toLong())
-                listOf(PdfInt(label.firstPage.toLong()), PdfDictionary(dict))
-            }
-            catalog["PageLabels"] = addObject(PdfDictionary(linkedMapOf("Nums" to io.github.yuroyami.kitepdf.core.parser.PdfArray(nums))))
+            catalog["PageLabels"] = addObject(pageLabelsOf(labels))
         }
         updateObject(catalogRef(), PdfDictionary(catalog))
     }
@@ -1814,7 +1771,7 @@ public class PdfEditor internal constructor(
 
         val entries = ArrayList<ClassicXrefWriter.Entry>()
         fun append(num: Long, generation: Int, value: PdfObject) {
-            entries.add(ClassicXrefWriter.Entry(num, out.size(), generation))
+            entries.add(ClassicXrefWriter.Entry(num, out.size().toLong(), generation))
             out.append("$num $generation obj\n".encodeToByteArray())
             PdfObjectWriter.writeObject(value, out)
             out.append("\nendobj\n".encodeToByteArray())
@@ -1831,7 +1788,7 @@ public class PdfEditor internal constructor(
                 if (num <= 0L || num in staged) continue
                 when (entry) {
                     // The save holds the file in one array, and fileSize throws for a larger one, so the offset fits an Int.
-                    is XrefEntry.InUse -> entries.add(ClassicXrefWriter.Entry(num, entry.offset.toInt(), entry.generation))
+                    is XrefEntry.InUse -> entries.add(ClassicXrefWriter.Entry(num, entry.offset, entry.generation))
                     is XrefEntry.Compressed -> {
                         val value = base.resolve(PdfReference(num, 0)) ?: continue
                         append(num, 0, if (num == encryptNum) value else encryptor?.encryptIndirect(num, 0, value) ?: value)
@@ -2015,7 +1972,7 @@ public class PdfEditor internal constructor(
         for (old in ordered) {
             val obj = effectiveObject(old) ?: continue
             val newNum = remap.getValue(old)
-            xrefEntries.add(ClassicXrefWriter.Entry(newNum, out.size(), 0))
+            xrefEntries.add(ClassicXrefWriter.Entry(newNum, out.size().toLong(), 0))
             out.append("$newNum 0 obj\n".encodeToByteArray())
             val remapped = remapReferences(obj, remap)
             PdfObjectWriter.writeObject(encryption?.encryptor?.encryptIndirect(newNum, 0, remapped) ?: remapped, out)
@@ -2023,7 +1980,7 @@ public class PdfEditor internal constructor(
         }
         val encryptNum = ordered.size + 1L
         if (encryption != null) {
-            xrefEntries.add(ClassicXrefWriter.Entry(encryptNum, out.size(), 0))
+            xrefEntries.add(ClassicXrefWriter.Entry(encryptNum, out.size().toLong(), 0))
             out.append("$encryptNum 0 obj\n".encodeToByteArray())
             PdfObjectWriter.writeObject(encryption.dictionary, out)
             out.append("\nendobj\n".encodeToByteArray())

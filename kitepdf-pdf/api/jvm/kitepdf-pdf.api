@@ -1757,7 +1757,12 @@ public final class io/github/yuroyami/kitepdf/writer/FlattenMode : java/lang/Enu
 }
 
 public final class io/github/yuroyami/kitepdf/writer/PdfBuilder {
+	public static final field Companion Lio/github/yuroyami/kitepdf/writer/PdfBuilder$Companion;
 	public fun <init> ()V
+	public final fun addDocument (Lio/github/yuroyami/kitepdf/core/KiteDocument;Ljava/util/List;Lkotlin/jvm/functions/Function1;)Lio/github/yuroyami/kitepdf/writer/PdfBuilder;
+	public final fun addDocument (Lio/github/yuroyami/kitepdf/core/KiteDocumentPlan;Lkotlin/jvm/functions/Function1;)Lio/github/yuroyami/kitepdf/writer/PdfBuilder;
+	public static synthetic fun addDocument$default (Lio/github/yuroyami/kitepdf/writer/PdfBuilder;Lio/github/yuroyami/kitepdf/core/KiteDocument;Ljava/util/List;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Lio/github/yuroyami/kitepdf/writer/PdfBuilder;
+	public static synthetic fun addDocument$default (Lio/github/yuroyami/kitepdf/writer/PdfBuilder;Lio/github/yuroyami/kitepdf/core/KiteDocumentPlan;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Lio/github/yuroyami/kitepdf/writer/PdfBuilder;
 	public final fun addPage (DDLio/github/yuroyami/kitepdf/writer/ContentStreamBuilder;)Lio/github/yuroyami/kitepdf/writer/PdfBuilder;
 	public final fun addPage (Lio/github/yuroyami/kitepdf/core/KitePage;Ljava/lang/Double;Ljava/lang/Double;Lkotlin/jvm/functions/Function1;)Lio/github/yuroyami/kitepdf/writer/PdfBuilder;
 	public final fun addPage (Lio/github/yuroyami/kitepdf/writer/PdfCanvas;)Lio/github/yuroyami/kitepdf/writer/PdfBuilder;
@@ -1790,6 +1795,10 @@ public final class io/github/yuroyami/kitepdf/writer/PdfBuilder {
 	public static synthetic fun setInfo$default (Lio/github/yuroyami/kitepdf/writer/PdfBuilder;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lio/github/yuroyami/kitepdf/writer/PdfBuilder;
 	public final fun viewerPreferences (Lio/github/yuroyami/kitepdf/PdfViewerPreferences;)Lio/github/yuroyami/kitepdf/writer/PdfBuilder;
 	public final fun xmpMetadata (Ljava/lang/String;)Lio/github/yuroyami/kitepdf/writer/PdfBuilder;
+}
+
+public final class io/github/yuroyami/kitepdf/writer/PdfBuilder$Companion {
+	public final fun write (Lio/github/yuroyami/kitepdf/core/KiteByteSink;Lkotlin/jvm/functions/Function1;)V
 }
 
 public final class io/github/yuroyami/kitepdf/writer/PdfCanvas : io/github/yuroyami/kitepdf/core/render/KiteCanvas {
