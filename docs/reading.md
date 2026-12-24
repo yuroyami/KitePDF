@@ -177,6 +177,20 @@ val tapped = text.wordAt(x, y)
 
 Words follow the rules of Unicode Standard Annex #29 that need no dictionary. Letters and digits run on together across an apostrophe, as in "don't", and digits across a point or a comma, as in "3.14". Each Han ideograph and each hiragana is a word of its own, and a run of katakana is one word. Thai, Lao, Khmer and Myanmar need a dictionary to split, which KitePDF does not have, so a run of one of them is one word. Spaces and punctuation are in no word. EPUB and XPS pages give the same `KiteStructuredText`, so the calls work for them too.
 
+## Images
+
+`page.images()` lists the images that a page draws, in the order of its content, with those inside form XObjects and inline images. Nothing is decoded until you ask for it:
+
+```kotlin
+for (image in page.images()) {
+    println("${image.width} x ${image.height} ${image.colorSpace} at ${image.matrix}")
+    val file = image.encoded()        // the JPEG or JPEG 2000 file as the PDF stores it, or null
+    val pixels = image.toRgba()       // RGBA, top row first, with the soft mask as alpha
+}
+```
+
+An image that is drawn twice is in the list twice, with the same `reference`. To find the scan of a page for an OCR engine, take the image with the most pixels.
+
 ## Search
 
 ```kotlin

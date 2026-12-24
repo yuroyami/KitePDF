@@ -476,6 +476,19 @@ public class PdfPage internal constructor(
     }
 
     /**
+     * The images that the page draws, in the order of its content: those inside form XObjects and
+     * inline images count, and an image that is drawn twice is there twice, with the same
+     * [PdfPageImage.reference]. An image on a layer that is off is not there, and neither is one that
+     * only an annotation, a pattern or a glyph draws. No image is decoded for the list (#1241).
+     *
+     * ```kotlin
+     * val scan = page.images().maxByOrNull { it.width.toLong() * it.height }
+     * val jpeg = scan?.encoded()?.takeIf { it.format == PdfPageImage.Format.Jpeg }?.bytes
+     * ```
+     */
+    public fun images(): List<PdfPageImage> = io.github.yuroyami.kitepdf.render.PageImages(document, this).find()
+
+    /**
      * Render this page into a [KiteCanvas] (typically the Compose binding's
      * `ComposeCanvas`). [deviceCtm] is applied on top of user-space. Pass an
      * identity matrix for a 1pt = 1pt rendering, or a scaled / Y-flipped

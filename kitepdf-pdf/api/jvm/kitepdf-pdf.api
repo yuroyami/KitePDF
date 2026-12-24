@@ -1003,6 +1003,7 @@ public final class io/github/yuroyami/kitepdf/PdfPage : io/github/yuroyami/kitep
 	public final fun getTrimBox ()Lio/github/yuroyami/kitepdf/core/KiteRectangle;
 	public final fun getUserUnit ()D
 	public final fun getWidth ()D
+	public final fun images ()Ljava/util/List;
 	public fun isContentLoaded ()Z
 	public fun loadContent ()V
 	public final fun pageToDeviceBase ()Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;
@@ -1027,6 +1028,32 @@ public final class io/github/yuroyami/kitepdf/PdfPage : io/github/yuroyami/kitep
 	public static synthetic fun visibleWidgets$default (Lio/github/yuroyami/kitepdf/PdfPage;Lio/github/yuroyami/kitepdf/PdfFormState;ILjava/lang/Object;)Ljava/util/List;
 	public final fun widgetAt (DDLio/github/yuroyami/kitepdf/PdfFormState;)Lio/github/yuroyami/kitepdf/PdfWidgetHit;
 	public static synthetic fun widgetAt$default (Lio/github/yuroyami/kitepdf/PdfPage;DDLio/github/yuroyami/kitepdf/PdfFormState;ILjava/lang/Object;)Lio/github/yuroyami/kitepdf/PdfWidgetHit;
+}
+
+public final class io/github/yuroyami/kitepdf/PdfPageImage {
+	public final fun encoded ()Lio/github/yuroyami/kitepdf/PdfPageImage$Encoded;
+	public final fun getBitsPerComponent ()I
+	public final fun getColorSpace ()Ljava/lang/String;
+	public final fun getHeight ()I
+	public final fun getMatrix ()Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;
+	public final fun getReference ()Lio/github/yuroyami/kitepdf/core/parser/PdfReference;
+	public final fun getWidth ()I
+	public final fun isStencil ()Z
+	public final fun toRgba ()[B
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/yuroyami/kitepdf/PdfPageImage$Encoded {
+	public final fun getBytes ()[B
+	public final fun getFormat ()Lio/github/yuroyami/kitepdf/PdfPageImage$Format;
+}
+
+public final class io/github/yuroyami/kitepdf/PdfPageImage$Format : java/lang/Enum {
+	public static final field Jpeg Lio/github/yuroyami/kitepdf/PdfPageImage$Format;
+	public static final field Jpeg2000 Lio/github/yuroyami/kitepdf/PdfPageImage$Format;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lio/github/yuroyami/kitepdf/PdfPageImage$Format;
+	public static fun values ()[Lio/github/yuroyami/kitepdf/PdfPageImage$Format;
 }
 
 public final class io/github/yuroyami/kitepdf/PdfPermissions {

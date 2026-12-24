@@ -1584,6 +1584,7 @@ final class io.github.yuroyami.kitepdf/PdfPage : io.github.yuroyami.kitepdf.core
     final fun displayToDeviceBase(): io.github.yuroyami.kitecanvas.vector/KiteMatrix // io.github.yuroyami.kitepdf/PdfPage.displayToDeviceBase|displayToDeviceBase(){}[0]
     final fun extractText(): kotlin/String // io.github.yuroyami.kitepdf/PdfPage.extractText|extractText(){}[0]
     final fun formFieldAt(kotlin/Double, kotlin/Double): io.github.yuroyami.kitepdf/PdfFormField? // io.github.yuroyami.kitepdf/PdfPage.formFieldAt|formFieldAt(kotlin.Double;kotlin.Double){}[0]
+    final fun images(): kotlin.collections/List<io.github.yuroyami.kitepdf/PdfPageImage> // io.github.yuroyami.kitepdf/PdfPage.images|images(){}[0]
     final fun pageToDeviceBase(): io.github.yuroyami.kitecanvas.vector/KiteMatrix // io.github.yuroyami.kitepdf/PdfPage.pageToDeviceBase|pageToDeviceBase(){}[0]
     final fun readingOrder(): kotlin.collections/List<io.github.yuroyami.kitepdf.core/KiteReadingItem> // io.github.yuroyami.kitepdf/PdfPage.readingOrder|readingOrder(){}[0]
     final fun renderAnnotationsForPrint(io.github.yuroyami.kitepdf.core.render/KiteCanvas, io.github.yuroyami.kitecanvas.vector/KiteMatrix, io.github.yuroyami.kitepdf/PdfFormState? = ..., kotlin/Function1<io.github.yuroyami.kitepdf/PdfAnnotation, kotlin/Boolean> = ...) // io.github.yuroyami.kitepdf/PdfPage.renderAnnotationsForPrint|renderAnnotationsForPrint(io.github.yuroyami.kitepdf.core.render.KiteCanvas;io.github.yuroyami.kitecanvas.vector.KiteMatrix;io.github.yuroyami.kitepdf.PdfFormState?;kotlin.Function1<io.github.yuroyami.kitepdf.PdfAnnotation,kotlin.Boolean>){}[0]
@@ -1598,6 +1599,44 @@ final class io.github.yuroyami.kitepdf/PdfPage : io.github.yuroyami.kitepdf.core
     final fun textContent(): io.github.yuroyami.kitepdf.core/KiteStructuredText // io.github.yuroyami.kitepdf/PdfPage.textContent|textContent(){}[0]
     final fun visibleWidgets(io.github.yuroyami.kitepdf/PdfFormState? = ...): kotlin.collections/List<io.github.yuroyami.kitepdf/PdfWidgetHit> // io.github.yuroyami.kitepdf/PdfPage.visibleWidgets|visibleWidgets(io.github.yuroyami.kitepdf.PdfFormState?){}[0]
     final fun widgetAt(kotlin/Double, kotlin/Double, io.github.yuroyami.kitepdf/PdfFormState? = ...): io.github.yuroyami.kitepdf/PdfWidgetHit? // io.github.yuroyami.kitepdf/PdfPage.widgetAt|widgetAt(kotlin.Double;kotlin.Double;io.github.yuroyami.kitepdf.PdfFormState?){}[0]
+}
+
+final class io.github.yuroyami.kitepdf/PdfPageImage { // io.github.yuroyami.kitepdf/PdfPageImage|null[0]
+    final val bitsPerComponent // io.github.yuroyami.kitepdf/PdfPageImage.bitsPerComponent|{}bitsPerComponent[0]
+        final fun <get-bitsPerComponent>(): kotlin/Int // io.github.yuroyami.kitepdf/PdfPageImage.bitsPerComponent.<get-bitsPerComponent>|<get-bitsPerComponent>(){}[0]
+    final val colorSpace // io.github.yuroyami.kitepdf/PdfPageImage.colorSpace|{}colorSpace[0]
+        final fun <get-colorSpace>(): kotlin/String? // io.github.yuroyami.kitepdf/PdfPageImage.colorSpace.<get-colorSpace>|<get-colorSpace>(){}[0]
+    final val height // io.github.yuroyami.kitepdf/PdfPageImage.height|{}height[0]
+        final fun <get-height>(): kotlin/Int // io.github.yuroyami.kitepdf/PdfPageImage.height.<get-height>|<get-height>(){}[0]
+    final val isStencil // io.github.yuroyami.kitepdf/PdfPageImage.isStencil|{}isStencil[0]
+        final fun <get-isStencil>(): kotlin/Boolean // io.github.yuroyami.kitepdf/PdfPageImage.isStencil.<get-isStencil>|<get-isStencil>(){}[0]
+    final val matrix // io.github.yuroyami.kitepdf/PdfPageImage.matrix|{}matrix[0]
+        final fun <get-matrix>(): io.github.yuroyami.kitecanvas.vector/KiteMatrix // io.github.yuroyami.kitepdf/PdfPageImage.matrix.<get-matrix>|<get-matrix>(){}[0]
+    final val reference // io.github.yuroyami.kitepdf/PdfPageImage.reference|{}reference[0]
+        final fun <get-reference>(): io.github.yuroyami.kitepdf.core.parser/PdfReference? // io.github.yuroyami.kitepdf/PdfPageImage.reference.<get-reference>|<get-reference>(){}[0]
+    final val width // io.github.yuroyami.kitepdf/PdfPageImage.width|{}width[0]
+        final fun <get-width>(): kotlin/Int // io.github.yuroyami.kitepdf/PdfPageImage.width.<get-width>|<get-width>(){}[0]
+
+    final fun encoded(): io.github.yuroyami.kitepdf/PdfPageImage.Encoded? // io.github.yuroyami.kitepdf/PdfPageImage.encoded|encoded(){}[0]
+    final fun toRgba(): kotlin/ByteArray? // io.github.yuroyami.kitepdf/PdfPageImage.toRgba|toRgba(){}[0]
+    final fun toString(): kotlin/String // io.github.yuroyami.kitepdf/PdfPageImage.toString|toString(){}[0]
+    final enum class Format : kotlin/Enum<io.github.yuroyami.kitepdf/PdfPageImage.Format> { // io.github.yuroyami.kitepdf/PdfPageImage.Format|null[0]
+        enum entry Jpeg // io.github.yuroyami.kitepdf/PdfPageImage.Format.Jpeg|null[0]
+        enum entry Jpeg2000 // io.github.yuroyami.kitepdf/PdfPageImage.Format.Jpeg2000|null[0]
+
+        final val entries // io.github.yuroyami.kitepdf/PdfPageImage.Format.entries|#static{}entries[0]
+            final fun <get-entries>(): kotlin.enums/EnumEntries<io.github.yuroyami.kitepdf/PdfPageImage.Format> // io.github.yuroyami.kitepdf/PdfPageImage.Format.entries.<get-entries>|<get-entries>#static(){}[0]
+
+        final fun valueOf(kotlin/String): io.github.yuroyami.kitepdf/PdfPageImage.Format // io.github.yuroyami.kitepdf/PdfPageImage.Format.valueOf|valueOf#static(kotlin.String){}[0]
+        final fun values(): kotlin/Array<io.github.yuroyami.kitepdf/PdfPageImage.Format> // io.github.yuroyami.kitepdf/PdfPageImage.Format.values|values#static(){}[0]
+    }
+
+    final class Encoded { // io.github.yuroyami.kitepdf/PdfPageImage.Encoded|null[0]
+        final val bytes // io.github.yuroyami.kitepdf/PdfPageImage.Encoded.bytes|{}bytes[0]
+            final fun <get-bytes>(): kotlin/ByteArray // io.github.yuroyami.kitepdf/PdfPageImage.Encoded.bytes.<get-bytes>|<get-bytes>(){}[0]
+        final val format // io.github.yuroyami.kitepdf/PdfPageImage.Encoded.format|{}format[0]
+            final fun <get-format>(): io.github.yuroyami.kitepdf/PdfPageImage.Format // io.github.yuroyami.kitepdf/PdfPageImage.Encoded.format.<get-format>|<get-format>(){}[0]
+    }
 }
 
 final class io.github.yuroyami.kitepdf/PdfPermissions { // io.github.yuroyami.kitepdf/PdfPermissions|null[0]
