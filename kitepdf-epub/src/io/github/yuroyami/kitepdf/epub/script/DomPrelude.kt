@@ -29,6 +29,7 @@ internal val DOM_PRELUDE: String = buildString {
     append(DOM_PRELUDE_ELEMENTS)
     append(DOM_PRELUDE_SCRIPTS)
     append(DOM_PRELUDE_FORMS)
+    append(DOM_PRELUDE_SVG)
     append(DOM_PRELUDE_CANVAS)
     append(DOM_PRELUDE_TAIL)
 }
@@ -1024,7 +1025,7 @@ function attributeChanged(el, name, set) {
   if (name === 'nonce') WeakMapSet(nonces, el, set ? K.attr(el.__id, 'nonce') : '');
   if (name === 'async' && set) WeakMapSet(forceAsync, el, false);
   // Setting the src of a script element that waited without one prepares it (#935).
-  if (name === 'src' && set && isHtml(el.__id, 'script')) prepareScript(el.__id);
+  if (set && (name === 'src' || name === 'href') && isScript(el.__id)) prepareScript(el.__id);
   if (name === 'type') inputTypeChanged(el);
   if (name === 'src' && isImageElement(el.__id) && ownerDocId(el.__id) === rootId) {
     var r = MapGet(imageRequests, el.__id);
@@ -1058,7 +1059,7 @@ function handlerValue(t, type) {
       fn = type === 'error' ? new Function('event', 'source', 'lineno', 'colno', 'error', code) : new Function('event', code);
     } else {
       var scoped = new Function('__kiteDocument', '__kiteForm', '__kiteScope',
-        'with (__kiteDocument) { with (__kiteForm) { with (__kiteScope) { return function (event) {\n' + code + '\n}; } } }');
+        'with (__kiteDocument) { with (__kiteForm) { with (__kiteScope) { return function (event) {' + (namespaceOfId(source.__id) === SVG_NS ? 'var evt = event;' : '') + '\n' + code + '\n}; } } }');
       fn = ReflectApply(scoped, null, [document, formScope(formOwnerOf(source)), source]);
     }
   } catch (e) { report(e); }
@@ -1796,7 +1797,7 @@ function control(el) {
     var tag = K.tag(t);
     if (tag === 'input' || tag === 'button' || tag === 'select' || tag === 'textarea' || tag === 'summary') return wrap(t);
     if (tag === 'label') return wrap(t);
-    if (tag === 'a' && K.attr(t, 'href') != null) return wrap(t);
+    if (tag === 'a' && hrefOf(t) != null) return wrap(t);
   }
   return null;
 }
@@ -1846,7 +1847,7 @@ function* activateSteps(target, click, trusted) {
   } else if (tag === 'button' && formOf(c) && buttonType(c) === 'reset') {
     for (var e = resetSteps(formOf(c)); !GeneratorNext(e).done;) yield;
   } else if (tag === 'a' && !trusted) {
-    var from = K.navigate(K.attr(c.__id, 'href'));
+    var from = K.navigate(hrefOf(c.__id));
     if (from != null) for (var h = fragmentSteps(from); !GeneratorNext(h).done;) yield;
   }
   return false;
@@ -1895,10 +1896,15 @@ function madeBy(docId, id) {
   if (docId !== rootId) MapSet(nodeDocuments, id, docId);
   var node = wrap(id);
   // A script element that the parser did not make runs as if async until its async is set (HTML, 4.12.1).
-  if (K.kind(id) === 1 && isHtml(id, 'script')) { WeakMapSet(forceAsync, node, true); scriptsMade++; }
+  if (K.kind(id) === 1 && isScript(id)) { WeakMapSet(forceAsync, node, true); scriptsMade++; }
   return node;
 }
 def(Document.prototype, 'documentElement', function () { return wrap(documentElementId(idOf(this))); });
+/* The document element when it is an svg (SVG 2, 5.11.1). */
+def(Document.prototype, 'rootElement', function () {
+  var id = documentElementId(idOf(this)), n = id == null ? null : nameOf(id);
+  return n !== null && n.ns === SVG_NS && n.local === 'svg' ? wrap(id) : null;
+});
 def(Document.prototype, 'head', function () { return headOf(idOf(this)); });
 def(Document.prototype, 'body', function () { return bodyOf(idOf(this)); });
 def(Document.prototype, 'title', function () {
@@ -2083,8 +2089,16 @@ Document.prototype.write = function () { htmlOnly(this, 'write', 'write'); write
 Document.prototype.writeln = function () { htmlOnly(this, 'writeln', 'write'); writeHtml(this, ArrayJoin(listMap(arguments, domString), '') + '\n'); };
 Document.prototype.open = function () { htmlOnly(this, 'open', 'open'); return this; };
 Document.prototype.close = function () { htmlOnly(this, 'close', 'close'); };
-Document.prototype.elementFromPoint = function () { idOf(this); return null; };
-Document.prototype.elementsFromPoint = function () { idOf(this); return []; };
+/* The elements at a point of the window, in CSS pixels, the topmost first (CSSOM View, 5): on a page
+   of several, those of the first page with something there. */
+function pointIds(doc, args, method) {
+  var id = idOf(doc), what = "Failed to execute '" + method + "' on 'Document'";
+  needArgs(args, 2, what);
+  var x = webIdlDouble(args[0], what), y = webIdlDouble(args[1], what);
+  return id === rootId ? K.fromPoint(x, y) : [];
+}
+Document.prototype.elementFromPoint = function (x, y) { var ids = pointIds(this, arguments, 'elementFromPoint'); return ids.length ? wrap(ids[0]) : null; };
+Document.prototype.elementsFromPoint = function (x, y) { return listMap(pointIds(this, arguments, 'elementsFromPoint'), wrap); };
 Document.prototype.execCommand = function () { idOf(this); return false; };
 Document.prototype.queryCommandSupported = function () { idOf(this); return false; };
 Document.prototype.getSelection = function () { return idOf(this) === rootId ? selection : null; };
@@ -2574,6 +2588,10 @@ var api = {
   for (var i = 0; i < INTERFACES.length; i++) hidden(global, INTERFACES[i].name, INTERFACES[i].ctor);
   hidden(global, 'webkitURL', URL);
   hidden(global, 'WebKitCSSMatrix', DOMMatrix);
+  // SVG 2, 4.5.3 and 8.13: the SVG names of these are other names for them.
+  hidden(global, 'SVGMatrix', DOMMatrix);
+  hidden(global, 'SVGPoint', DOMPoint);
+  hidden(global, 'SVGRect', DOMRect);
 })();
 hidden(global, '__listeners', ObjectCreate(null));
 /* The number of the window's frames, a replaceable attribute (HTML, 7.2.1). */
@@ -2617,6 +2635,12 @@ function* loadedSteps() {
   for (var h = frameLoadSteps(); !GeneratorNext(h).done;) yield;
   document.__ready = 'complete';
   for (var c = dispatchSteps(document, new Event('readystatechange')); !GeneratorNext(c).done;) yield;
+  // Each outermost svg has a load event of its own, which a script's onload on it waits for (SVG 2, 15.6).
+  var svgs = queryAll(rootId, 'svg');
+  for (var s = 0; s < svgs.length; s++) {
+    if (namespaceOfId(svgs[s]) !== SVG_NS || svgAncestor(svgs[s]) != null) continue;
+    for (var l = dispatchSteps(wrap(svgs[s]), new Event('load')); !GeneratorNext(l).done;) yield;
+  }
   for (var d = dispatchSteps(global, new Event('load'), document); !GeneratorNext(d).done;) yield;
   for (var e = dispatchSteps(global, new Event('pageshow')); !GeneratorNext(e).done;) yield;
 }

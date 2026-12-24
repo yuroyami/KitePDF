@@ -4,6 +4,7 @@ import io.github.yuroyami.kitepdf.core.KiteDataUrl
 import io.github.yuroyami.kitepdf.core.KiteLock
 import io.github.yuroyami.kitepdf.core.KiteRectangle
 import io.github.yuroyami.kitepdf.core.font.FontSpec
+import io.github.yuroyami.kitecanvas.vector.KiteMatrix
 import io.github.yuroyami.kitecanvas.vector.KitePath
 import io.github.yuroyami.kitepdf.core.script.KiteScriptEngine
 import io.github.yuroyami.kitepdf.core.script.KiteScriptException
@@ -19,6 +20,7 @@ import io.github.yuroyami.kitepdf.epub.script.CanvasSource
 import io.github.yuroyami.kitepdf.epub.script.CssMatrixParser
 import io.github.yuroyami.kitepdf.epub.script.DOM_PRELUDE
 import io.github.yuroyami.kitepdf.epub.script.ScriptDom
+import io.github.yuroyami.kitepdf.epub.script.SvgHost
 import io.github.yuroyami.kitepdf.epub.script.WhatwgDecoder
 import io.github.yuroyami.kitepdf.epub.script.WhatwgEncoding
 import io.github.yuroyami.kitepdf.epub.script.WhatwgMimeType
@@ -171,8 +173,13 @@ public class EpubScriptSession(
         settle()
     }
 
-    override suspend fun tap(page: io.github.yuroyami.kitepdf.core.KitePage, x: Double, y: Double): Boolean =
-        page is EpubPage && tapBookPage(page, x, y)
+    override suspend fun tap(page: io.github.yuroyami.kitepdf.core.KitePage, x: Double, y: Double): Boolean {
+        val stage = document.stage ?: return page is EpubPage && tapBookPage(page, x, y)
+        // The page of a standalone SVG counts its own pixels (#1377).
+        if (stage.image.pages.none { it === page }) return false
+        val scripts = open(0)?.main ?: return false
+        return tapElement(scripts, scripts.elementsFromPoint(x, y).firstOrNull(), x, y)
+    }
 
     private suspend fun tapBookPage(page: EpubPage, x: Double, y: Double): Boolean {
         if (!page.document.sharesBookWith(document)) return false
@@ -194,10 +201,14 @@ public class EpubScriptSession(
             break
         }
         if (scripts == null) return false
-        val target = at.elementAt(px, py)?.let { scripts.dom.fromLayout[it] }
-            ?: scripts.dom.root.children.firstOrNull { it is KiteXmlNode.Element }
-            ?: scripts.dom.root
-        val prevented = scripts.steps("tap", "__kite_tap(${scripts.dom.idOf(target)}, ${px / PT_PER_PX}, ${py / PT_PER_PX})") == "true"
+        val laid = at.elementAt(px, py)
+        val target = laid?.let { scripts.dom.fromLayout[it] }?.let { scripts.insideSvg(it, at.svgPlaceOf(laid), px, py).firstOrNull() ?: it }
+        return tapElement(scripts, target, px / PT_PER_PX, py / PT_PER_PX)
+    }
+
+    private suspend fun tapElement(scripts: ChapterScripts, hit: KiteXmlNode.Element?, x: Double, y: Double): Boolean {
+        val target = hit ?: scripts.dom.root.children.firstOrNull { it is KiteXmlNode.Element } ?: scripts.dom.root
+        val prevented = scripts.steps("tap", "__kite_tap(${scripts.dom.idOf(target)}, $x, $y)") == "true"
         scripts.commit()
         settle()
         return prevented
@@ -510,9 +521,74 @@ public class EpubScriptSession(
             fontOutlines = fontOutlines,
         )
 
+        /** The SVG elements of the live tree: their boxes, matrices and lengths, and which one is at a point (#1377). */
+        val svg = SvgHost(
+            dom,
+            hostStyle = { root -> if (document.stage != null) null else document.scriptSvgStyleOf(chapter, svgRules(), root) },
+            styleSheets = { if (document.stage != null) null else svgRules() },
+            place = ::svgPlace,
+            load = { href -> document.svgResource(dir, href, chapter) },
+            layOut = { if (document.stage == null) layoutForMeasure() },
+        )
+
+        private var svgRulesVersion = -1
+        private var svgRulesRead: List<io.github.yuroyami.kitepdf.epub.css.StyleRule> = emptyList()
+
+        /** The style sheets of the page. A change of one shows once the page is laid out, as in [computed]. */
+        private fun svgRules(): List<io.github.yuroyami.kitepdf.epub.css.StyleRule> {
+            if (svgRulesVersion != dom.version) {
+                svgRulesVersion = dom.version
+                svgRulesRead = document.scriptRulesOf(chapter, frame)
+            }
+            return svgRulesRead
+        }
+
+        /** The matrix from the CSS pixels of [root], an outermost `svg`, to those of the window. */
+        private fun svgPlace(root: KiteXmlNode.Element): KiteMatrix? {
+            if (document.stage != null) return KiteMatrix.IDENTITY
+            layoutForMeasure()
+            val laid = dom.toLayout[root] ?: return null
+            return document.scriptSvgPlaceOf(chapter, frame, laid)?.let(::inPixels)
+        }
+
+        private fun inPixels(m: KiteMatrix) =
+            KiteMatrix(m.a / PT_PER_PX, m.b / PT_PER_PX, m.c / PT_PER_PX, m.d / PT_PER_PX, m.e / PT_PER_PX, m.f / PT_PER_PX)
+
+        /**
+         * What [el], an element the layout found at the point in display space, holds there when it is an
+         * outermost `svg` that [place] puts on the page: its shapes, the topmost first (#1377).
+         */
+        fun insideSvg(el: KiteXmlNode.Element, place: KiteMatrix?, x: Double, y: Double): List<KiteXmlNode.Element> {
+            if (place == null || svg.rootOf(el) !== el) return emptyList()
+            return svg.elementsAt(el, inPixels(place), x / PT_PER_PX, y / PT_PER_PX)
+        }
+
+        /** The elements at a point of the window, in CSS pixels, the topmost first (CSSOM View, 5). */
+        fun elementsFromPoint(x: Double, y: Double): List<KiteXmlNode.Element> {
+            if (document.stage != null) {
+                val root = dom.root.children.firstOrNull { it is KiteXmlNode.Element } as? KiteXmlNode.Element ?: return emptyList()
+                val (w, h) = document.scriptViewportOf(chapter)
+                if (x < 0 || y < 0 || x > w / PT_PER_PX || y > h / PT_PER_PX) return emptyList()
+                return (if (svg.rootOf(root) === root) svg.elementsAt(root, x, y) else emptyList()) + root
+            }
+            layoutForMeasure()
+            val laid = document.scriptElementAt(chapter, frame, x * PT_PER_PX, y * PT_PER_PX) ?: return emptyList()
+            val el = dom.fromLayout[laid] ?: return emptyList()
+            val out = ArrayList(if (svg.rootOf(el) === el) svg.elementsAt(el, x, y) else emptyList())
+            // Then the element and those around it whose boxes hold the point. What a box covers of its siblings is not listed.
+            var at: KiteXmlNode.Element? = el
+            while (at != null && at !== dom.root) {
+                val box = dom.toLayout[at]?.let(::boundsOf)
+                if (at === el || (box != null && x * PT_PER_PX in box.left..box.right && y * PT_PER_PX in box.bottom..box.top)) out += at
+                at = at.parent
+            }
+            return out
+        }
+
         init {
             // A canvas of a tree that the script and every document let go keeps no context (#885).
-            dom.purged = { canvases.forget(it) }
+            dom.purged = { canvases.forget(it); svg.forget(it) }
+            dom.listener = svg
         }
 
         /** The size of each image a canvas drew, by its address, or null for one that does not decode. */
@@ -700,7 +776,7 @@ public class EpubScriptSession(
             val scripts = ArrayList<Pair<KiteXmlNode.Element, Int>>()
             fun walk(e: KiteXmlNode.Element) {
                 if (dom.attributes(e).any { it.namespace == null && it.localName.length > 2 && it.localName.startsWith("on") }) handlers.add(dom.idOf(e))
-                if (e.tag == "script") scripts.add(e to handlers.size) else for (c in e.children) if (c is KiteXmlNode.Element) walk(c)
+                if (isScript(e)) scripts.add(e to handlers.size) else for (c in e.children) if (c is KiteXmlNode.Element) walk(c)
             }
             walk(dom.root)
             if (handlers.isNotEmpty()) call("markup") { engine.evaluate("__kite_markup([${handlers.joinToString(",")}])", "markup") }
@@ -711,7 +787,7 @@ public class EpubScriptSession(
             val deferred = ArrayList<KiteXmlNode.Element>()
             val async = ArrayList<KiteXmlNode.Element>()
             for ((script, reached) in scripts) {
-                val external = !dom.attr(script, "src")?.trim().isNullOrEmpty()
+                val external = !sourceOf(script)?.trim().isNullOrEmpty()
                 when {
                     external && dom.attr(script, "async") != null -> async += script
                     external && dom.attr(script, "defer") != null -> deferred += script
@@ -754,6 +830,14 @@ public class EpubScriptSession(
             call("current") { engine.evaluate("__kite_current(null)", "current") }
         }
 
+        private fun isScript(el: KiteXmlNode.Element): Boolean =
+            el.tag == "script" && dom.nameOf(el).namespace.let { it == ScriptDom.XHTML_NS || it == ScriptDom.SVG_NS || it == null }
+
+        /** The address of the file of [script]: HTML's `src`, or the `href` or `xlink:href` of an SVG one (SVG 2, 15.4 and 16.1.6). */
+        private fun sourceOf(script: KiteXmlNode.Element): String? =
+            if (dom.nameOf(script).namespace != ScriptDom.SVG_NS) dom.attr(script, "src")
+            else dom.attr(script, "href") ?: dom.attr(script, "href", ScriptDom.XLINK_NS)
+
         /** Whether [script] is a classic script, which runs: no type, or a JavaScript one. A module and a data block do not. */
         private fun isClassic(script: KiteXmlNode.Element): Boolean {
             val type = dom.attr(script, "type")?.substringBefore(';')?.trim()?.lowercase().orEmpty()
@@ -765,8 +849,14 @@ public class EpubScriptSession(
          * when the src is outside the book or not in it, which goes on the failure list (#935).
          */
         private fun scriptSource(script: KiteXmlNode.Element): Pair<String, String>? {
-            val src = dom.attr(script, "src")?.trim()
+            val src = sourceOf(script)?.trim()
             if (src.isNullOrEmpty()) return "$path#script" to dom.textOf(script)
+            document.stage?.let { stage ->
+                // What a standalone SVG loads is the app's to say, whatever the address (#1377).
+                val code = if (KiteDataUrl.isDataUrl(src)) KiteDataUrl.decode(src)?.bytes else stage.load(src)
+                if (code == null) recordFailure(KiteScriptException("$label: the app gave no script for $src"))
+                return code?.let { src to it.decodeToString().removePrefix("\uFEFF") }
+            }
             val at = EpubDocument.resolvePath(dir, src)
             if (isRemoteUrl(at)) {
                 recordFailure(KiteScriptException("$label: $src is outside the book, so it does not run"))
@@ -843,7 +933,7 @@ public class EpubScriptSession(
             // The prelude walked the tree itself with four calls here for each node, and each innerHTML
             // looks for the scripts it made, so 30,000 elements outran the budget of a debug native build.
             def("scripts") { args ->
-                node(args, 0)?.let { n -> elementsAt(n, inside = false) { dom.kind(it) == 1 && isHtml(it, "script") }.map(dom::idOf) } ?: emptyList<Int>()
+                node(args, 0)?.let { n -> elementsAt(n, inside = false) { dom.kind(it) == 1 && isScript(it) }.map(dom::idOf) } ?: emptyList<Int>()
             }
             def("matrixParse") { args ->
                 when (val r = CssMatrixParser.parse(string(args, 0))) {
@@ -901,12 +991,22 @@ public class EpubScriptSession(
             def("scriptSource") { args -> element(args, 0)?.let(::scriptSource)?.let { (name, source) -> listOf(name, withoutCommentMarks(source)) } }
             def("rect") { args ->
                 val live = element(args, 0) ?: return@def null
+                val image = svg.rootOf(live)
+                if (image != null && (image !== live || document.stage != null)) {
+                    val box = if (image === live) document.scriptViewportOf(chapter).let { (w, h) -> KiteRectangle(0.0, 0.0, w / PT_PER_PX, h / PT_PER_PX) }
+                    else svg.clientBox(live, image)
+                    return@def box?.let { listOf(it.left, it.bottom, it.right - it.left, it.top - it.bottom) }
+                }
+                if (document.stage != null) return@def null
                 // A browser lays the page out again when a script measures after a change (#499).
                 layoutForMeasure()
                 val laid = dom.toLayout[live] ?: return@def null
                 val r = boundsOf(laid) ?: return@def null
                 listOf(r.left / PT_PER_PX, r.bottom / PT_PER_PX, r.width / PT_PER_PX, r.height / PT_PER_PX)
             }
+            // The geometry of SVG elements, by the name of what is asked (#1377).
+            def("svg") { args -> svg.call(args) }
+            def("fromPoint") { args -> elementsFromPoint(args.getOrNull(0) as? Double ?: 0.0, args.getOrNull(1) as? Double ?: 0.0).map(dom::idOf) }
             def("computed") { args -> element(args, 0)?.let { computed(it, string(args, 1)) } }
             def("viewport") {
                 val (w, h) = if (frame == null) document.scriptViewportOf(chapter) else document.frameViewportOf(chapter, frame)
@@ -931,7 +1031,8 @@ public class EpubScriptSession(
                 val hash = href.indexOf('#')
                 val old = if (hash >= 0 && target.substringBefore('#') == path) moveToFragment(href.substring(hash + 1)) else null
                 // A frame's scripts move within their own document only: the book's place is the reader's (#528).
-                if (frame == null) navigate(target)
+                // A standalone SVG has no paths, so its reader gets the address as the script wrote it (#1377).
+                if (frame == null) navigate(if (document.stage == null) target else string(args, 0).let { if (it.startsWith("$origin/$path#")) it.substring("$origin/$path".length) else it })
                 else if (old == null) recordFailure(KiteScriptException("$label: a frame's script may not open another page"))
                 old
             }
@@ -1089,8 +1190,17 @@ public class EpubScriptSession(
                 "left" -> style.pageLeftPt?.takeIf { style.position != CssPosition.STATIC }?.let(::px) ?: "auto"
                 "top" -> style.pageTopPt?.takeIf { style.position != CssPosition.STATIC }?.let(::px) ?: "auto"
                 "transform" -> style.transform?.takeIf { it.isNotEmpty() }?.let { transformValue(el, it) } ?: "none"
-                else -> style.customProperties[property].orEmpty()
+                else -> style.customProperties[property]
+                    ?: svg.rootOf(el)?.let { svg.geometryOf(it).styleOf(el, property) }?.let { svgComputed(property, it) } ?: ""
             }
+        }
+
+        /** The [value] of an SVG property as a computed style has it: a colour as `rgb()`, a plain number for a length as `px`, anything else as written. */
+        private fun svgComputed(property: String, value: String): String {
+            if (property == "stroke-width" || property == "stroke-dashoffset") return if (value.toDoubleOrNull() != null) value + "px" else value
+            val c = io.github.yuroyami.kitepdf.core.css.CssValues.color(value) ?: return value
+            fun v(x: Double) = (x.coerceIn(0.0, 1.0) * 255).roundToLong()
+            return "rgb(${v(c.r)}, ${v(c.g)}, ${v(c.b)})"
         }
 
         /**

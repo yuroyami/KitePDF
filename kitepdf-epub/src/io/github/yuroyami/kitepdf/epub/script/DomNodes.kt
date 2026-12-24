@@ -1196,6 +1196,7 @@ var rects = new WeakMap();
 function rectOf(r) {
   var d = r !== null && typeof r === 'object' ? WeakMapGet(rects, r) : undefined;
   if (d === undefined) throw new TypeError('Illegal invocation');
+  if (d.sync) { var sync = d.sync; sync(); }
   return d;
 }
 function initRect(self, ctor, name, args) {
@@ -1210,7 +1211,7 @@ DOMRect.prototype = ObjectCreate(DOMRectReadOnly.prototype);
 (function (names) {
   for (var i = 0; i < names.length; i++) (function (n) {
     def(DOMRectReadOnly.prototype, n, function () { return rectOf(this)[n]; });
-    def(DOMRect.prototype, n, function () { return rectOf(this)[n]; }, function (v) { rectOf(this)[n] = +v; });
+    def(DOMRect.prototype, n, function () { return rectOf(this)[n]; }, function (v) { var r = rectOf(this); r[n] = +v; touch(r); });
   })(names[i]);
 })(['x', 'y', 'width', 'height']);
 def(DOMRectReadOnly.prototype, 'top', function () { var r = rectOf(this); return MathMin(r.y, r.y + r.height); });
