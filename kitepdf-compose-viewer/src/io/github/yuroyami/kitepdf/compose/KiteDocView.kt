@@ -447,9 +447,15 @@ public fun KiteDocView(
                 // The scripts see the tap first; a link there is followed only when none prevented it (#41).
                 val (handler, page, point) = scripted
                 tapScope.launch {
-                    val prevented = withContext(scriptLane) { scriptCall("tap", false) { handler.tap(page, point.x.toDouble(), point.y.toDouble()) } }
+                    // The keys that the reader typed before the tap reach the scripts before it.
+                    state.bookInputSettled?.invoke()
+                    val (prevented, control) = withContext(scriptLane) {
+                        val prevented = scriptCall("tap", false) { handler.tap(page, point.x.toDouble(), point.y.toDouble()) }
+                        prevented to scriptCall("focusedControl", null) { handler.focusedControl() }
+                    }
                     state.epubScriptsRan()
                     backOnComposeThread()
+                    state.openBookControl(handler, control)
                     if (!prevented) tapAsUsual(offset)
                 }
             }
@@ -477,7 +483,7 @@ public fun KiteDocView(
             .focusRequester(keyFocus)
             .onKeyEvent { event ->
                 // A field with the caret keeps its keys, even the ones it does not use.
-                if (state.focusedField != null || state.choiceField != null) return@onKeyEvent false
+                if (state.focusedField != null || state.choiceField != null || state.bookControl != null) return@onKeyEvent false
                 val action = keyAction(event, layout, direction, paging = userScrollEnabled, zooming = zoomSpec.pinchEnabled)
                     ?: return@onKeyEvent false
                 tapScope.launch { action(state) }
@@ -496,6 +502,7 @@ public fun KiteDocView(
         // The keyboard input of the field with the caret: inside this box, so the host's layout
         // never sees it, and first, so the pages above it take every tap (#362).
         KiteFormInput(state, scripts, scriptLane)
+        KiteBookTextInput(state, scriptLane)
         if (state.itemCount > 0) {
             // A new state gets a new layout, containers and all, so nothing of the old document's
             // strip reaches the new one's pages (#346).
@@ -534,6 +541,8 @@ public fun KiteDocView(
             }
         }
         KiteChoiceInput(state, scripts)
+        KiteBookFocusRing(state)
+        KiteBookChoice(state, scriptLane)
         overlay?.invoke(this, state)
         KiteExternalLinkPrompt(state)
     }

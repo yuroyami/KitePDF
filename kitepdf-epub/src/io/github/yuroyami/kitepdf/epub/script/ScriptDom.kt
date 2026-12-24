@@ -1655,11 +1655,9 @@ internal class ScriptDom(
         val out = KiteXmlNode.Element(el.tag, el.attrs)
         out.parent = parent
         if (link) { from[el] = out; to[out] = el } else { from[out] = el; to[el] = out }
-        // A canvas shows its drawing, not its fallback content, where scripts run.
-        if (!link) canvasContent?.invoke(el)?.let { svg ->
-            out.attrs = out.attrs + (FormStates.STATE + CANVAS_STATE to "")
-            svg.parent = out
-            out.children.add(svg)
+        // Where scripts run, a canvas shows its drawing, not its fallback content, and a form control its value (#1280).
+        if (!link) shownFor(el)?.let {
+            it.putInto(out)
             return out
         }
         if (link && commented != null) written[out] = commented.attrs
@@ -1717,11 +1715,9 @@ internal class ScriptDom(
                     moved.parent = cap
                     from[moved] = c; to[c] = moved
                     cap.children.add(moved)
-                    val canvas = canvasContent?.invoke(c)
-                    if (canvas != null) {
-                        moved.attrs = moved.attrs + (FormStates.STATE + CANVAS_STATE to "")
-                        canvas.parent = moved
-                        moved.children.add(canvas)
+                    val shown = shownFor(c)
+                    if (shown != null) {
+                        shown.putInto(moved)
                     } else {
                         stack.add(Triple(c, moved, intArrayOf(0)))
                     }
@@ -1730,6 +1726,21 @@ internal class ScriptDom(
             }
         }
     }
+
+    /** What a page shows for an element instead of its children: one node, under the state [state] with [value], which marks it for the layout. */
+    class Shown(private val state: String, private val value: String, private val content: KiteXmlNode) {
+        fun putInto(el: KiteXmlNode.Element) {
+            el.attrs = el.attrs + (FormStates.STATE + state to value)
+            if (content is KiteXmlNode.Element) content.parent = el
+            el.children.add(content)
+        }
+    }
+
+    /** What a form control shows, or null for an element that shows its own children (#1280). */
+    var controlContent: ((KiteXmlNode.Element) -> Shown?)? = null
+
+    private fun shownFor(el: KiteXmlNode.Element): Shown? =
+        canvasContent?.invoke(el)?.let { Shown(CANVAS_STATE, "", it) } ?: controlContent?.invoke(el)
 
     /** Whether [commented] is [plain] with comments among it: the same elements by tag and texts, in order. */
     private fun sameExceptComments(commented: List<KiteXmlNode>, plain: List<KiteXmlNode>): Boolean {
@@ -1761,6 +1772,9 @@ internal class ScriptDom(
 
         /** The state key that marks a canvas whose drawing a snapshot holds (#501). */
         const val CANVAS_STATE = "canvas"
+
+        /** The state that marks a form control that shows its value, whose value names its look: `field`, `area`, `list`, `button` or `mark` (#1280). */
+        const val CONTROL_STATE = "control"
 
         /** The elements whose start tag ends SVG or MathML content (HTML, 13.2.6.5). */
         private val ENDS_FOREIGN = setOf(

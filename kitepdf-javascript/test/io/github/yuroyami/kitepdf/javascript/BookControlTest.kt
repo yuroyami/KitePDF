@@ -1,0 +1,129 @@
+package io.github.yuroyami.kitepdf.javascript
+
+import io.github.yuroyami.kitepdf.core.KiteLocation
+import io.github.yuroyami.kitepdf.core.KiteScriptControl
+import io.github.yuroyami.kitepdf.epub.EpubDocument
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlinx.coroutines.test.TestResult
+
+/** The form controls of a book with scripts: what the page shows, and what the reader does to them (#1280, #1270). */
+class BookControlTest {
+
+    private fun textOf(book: EpubDocument): String =
+        (0 until book.pageCountIn(0)).joinToString("\n") { book.page(KiteLocation(0, it)).textContent().plainText }.replace('\u00A0', ' ')
+
+    /** Where the middle of each control is on its page, in points, as [ready] logs it. */
+    private val places = HashMap<String, Pair<Double, Double>>()
+
+    /** Logs the place of each control, once the chapter has loaded. */
+    private val ready = """
+        ;window.addEventListener('load', function () { document.querySelectorAll('input, select').forEach(function (e) {
+          var r = e.getBoundingClientRect(); console.info(e.id + ' ' + (r.left + r.right) / 2 + ' ' + (r.top + r.bottom) / 2); }); });
+    """.trimIndent()
+
+    private suspend fun tap(scripts: EpubScriptRunner, id: String) {
+        val (x, y) = assertNotNull(places[id])
+        scripts.tap(scripts.document.page(KiteLocation(0, 0)), x * 0.75, y * 0.75)
+    }
+
+    /** Opens [book], runs [then], and answers what its script logged. */
+    private suspend fun played(book: EpubDocument, then: suspend (EpubScriptRunner) -> Unit): List<String> {
+        val log = ArrayList<String>()
+        EpubScriptRunner(book, onConsole = { level, message ->
+            if (level == "log") log += message
+            else message.split(' ').let { (id, x, y) -> places[id] = x.toDouble() to y.toDouble() }
+        }).use { scripts ->
+            scripts.chapterOpened(0)
+            then(scripts)
+            assertEquals(emptyList(), scripts.failures.map { it.message })
+        }
+        return log
+    }
+
+    @Test
+    fun the_page_shows_the_value_of_each_control(): TestResult = scriptTest {
+        val markup = "<p><input value=\"typed\"/><input type=\"password\" value=\"abc\"/><input placeholder=\"hint\"/><input type=\"submit\"/>" +
+            "<input type=\"hidden\" value=\"secret\"/><textarea>two\nlines</textarea><select id=\"s\"><option>one</option><option selected=\"\">two!</option></select></p>"
+        for (html in listOf(true, false)) {
+            val book = scripted(markup, "", html)
+            logOf(book)
+            val text = textOf(book)
+            for (part in listOf("typed", "\u2022\u2022\u2022", "hint", "Submit", "lines", "two!")) assertTrue(part in text, "$part in $text")
+            for (part in listOf("secret", "one", "abc")) assertTrue(part !in text, "$part not in $text")
+        }
+    }
+
+    @Test
+    fun a_select_without_a_choice_shows_no_text(): TestResult = scriptTest {
+        val book = scripted("<p>[<select id=\"s\"><option>alpha</option><option>beta</option></select>]</p>", "setTimeout(function () { $('#s').value = 'zz'; }, 1);")
+        logOf(book)
+        val text = textOf(book)
+        assertTrue("alpha" !in text && "beta" !in text && "[" in text, text)
+    }
+
+    private val events = "['beforeinput', 'input', 'change', 'focus', 'blur'].forEach(function (n) { document.addEventListener(n, function (e) { " +
+        "if (e.target.id) log(n + ' ' + e.target.id + ' ' + e.target.value + (e.inputType ? ' ' + e.inputType + ' ' + e.data : '') + ' ' + e.isTrusted); }, true); });"
+
+    @Test
+    fun the_reader_types_into_a_field(): TestResult = scriptTest {
+        val book = scripted("<p><label for=\"a\">Name</label> <input id=\"a\" maxlength=\"3\"/></p><p><input id=\"b\" readonly=\"\"/></p>", events + ready)
+        val log = played(book) { scripts ->
+            assertNull(scripts.focusedControl())
+            tap(scripts, "a")
+            val field = assertNotNull(scripts.focusedControl())
+            assertEquals(listOf(KiteScriptControl.Kind.TextField, "", "text", 3, "Name", KiteLocation(0, 0)), listOf(field.kind, field.value, field.inputType, field.maxLength, field.label, field.location))
+            assertTrue(field.rect.right - field.rect.left > 50 && field.rect.top - field.rect.bottom > 8, "${field.rect}")
+            assertEquals("h", scripts.typeText(field.key, "h")?.value)
+            assertEquals("hi", scripts.typeText(field.key, "hi")?.value)
+            assertEquals("hi", scripts.typeText(field.key, "hiya")?.value, "past the limit")
+            assertTrue("hi" in textOf(book))
+            assertEquals("i", scripts.typeText(field.key, "i")?.value)
+            assertNull(scripts.typeText("other", "x"))
+            // The read-only field takes the focus and no keys.
+            tap(scripts, "b")
+            assertNull(scripts.focusedControl())
+            scripts.blurControl(field.key)
+        }
+        assertEquals(
+            listOf(
+                "focus a  true", "beforeinput a  insertText h true", "input a h insertText h true", "beforeinput a h insertText i true", "input a hi insertText i true",
+                "beforeinput a hi deleteContentBackward null true", "input a i deleteContentBackward null true", "change a i true", "blur a i true", "focus b  true",
+            ),
+            log,
+        )
+    }
+
+    @Test
+    fun a_script_can_refuse_a_key_and_change_the_text(): TestResult = scriptTest {
+        val script = "$('#a').addEventListener('beforeinput', function (e) { if (e.data === 'x') e.preventDefault(); }); $('#a').oninput = function () { this.value = this.value.toUpperCase(); };"
+        val book = scripted("<p><input id=\"a\"/></p>", script + ready)
+        played(book) { scripts ->
+            tap(scripts, "a")
+            val key = assertNotNull(scripts.focusedControl()).key
+            assertEquals("A", scripts.typeText(key, "a")?.value)
+            assertEquals("A", scripts.typeText(key, "Ax")?.value)
+            assertEquals("AB", scripts.typeText(key, "Ab")?.value)
+            scripts.blurControl(key)
+            assertNull(scripts.focusedControl())
+        }
+    }
+
+    @Test
+    fun the_reader_picks_an_option(): TestResult = scriptTest {
+        val book = scripted("<p><select id=\"s\"><option>a</option><option disabled=\"\">b</option><option label=\"See\">c</option></select></p>", events + ready)
+        val log = played(book) { scripts ->
+            tap(scripts, "s")
+            val list = assertNotNull(scripts.focusedControl())
+            assertEquals(KiteScriptControl.Kind.Choice, list.kind)
+            assertEquals(listOf("a true true", "b false false", "See false true"), list.options.map { "${it.label} ${it.isSelected} ${it.isEnabled}" })
+            assertEquals("See", scripts.chooseOptions(list.key, listOf(2))?.value)
+            scripts.chooseOptions(list.key, listOf(2))
+            assertTrue("See" in textOf(book))
+        }
+        assertEquals(listOf("focus s a true", "input s c true", "change s c true"), log)
+    }
+}

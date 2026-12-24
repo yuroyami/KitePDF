@@ -34,6 +34,7 @@ import io.github.yuroyami.kitepdf.PdfDocument
 import io.github.yuroyami.kitepdf.PdfFormField
 import io.github.yuroyami.kitepdf.PdfPage
 import io.github.yuroyami.kitepdf.core.KiteRectangle
+import io.github.yuroyami.kitepdf.core.KiteScriptControl
 import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -619,6 +620,31 @@ public class KiteDocViewState(
 
     /** The book's script handler, when the host gave the viewer one (#41). */
     internal var epubScripts: io.github.yuroyami.kitepdf.core.KiteScriptHandler? = null
+
+    /** The control of a book that the reader changes now, and the handler it belongs to (#1280). Written only on the composition's thread. */
+    internal var bookControl: BookControl? by mutableStateOf(null)
+
+    /** Waits until the scripts have every key the reader typed into [bookControl]. */
+    internal var bookInputSettled: (suspend () -> Unit)? = null
+
+    internal class BookControl(val handler: io.github.yuroyami.kitepdf.core.KiteScriptHandler, val control: KiteScriptControl, val serial: Int)
+
+    /** Shows the keyboard or the options of [control] after a tap, or neither for null. */
+    internal fun openBookControl(handler: io.github.yuroyami.kitepdf.core.KiteScriptHandler, control: KiteScriptControl?) {
+        bookControl = control?.let { BookControl(handler, it, (bookControl?.serial ?: 0) + 1) }
+    }
+
+    /** Takes what the scripts say of the open control now, and closes it for null. */
+    internal fun updateBookControl(key: String, control: KiteScriptControl?) {
+        val open = bookControl?.takeIf { it.control.key == key } ?: return
+        bookControl = control?.let { BookControl(open.handler, it, open.serial) }
+    }
+
+    /** Where the open control of a book is in the viewport, in pixels, or null while its page has no place. */
+    internal fun bookControlArea(): Rect? {
+        val control = bookControl?.control ?: return null
+        return displayRectToViewport(slotOf(control.location) ?: return null, control.rect)
+    }
 
     /**
      * The form field that has the caret, or null when none has. A viewer shows the platform

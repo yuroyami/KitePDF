@@ -33,6 +33,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
@@ -50,6 +51,8 @@ import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.yuroyami.kitepdf.PdfChoiceSelection
@@ -197,7 +200,7 @@ private fun ChoiceControl(state: KiteDocViewState, field: PdfFormField) {
     Box(Modifier.fillMaxSize().then(outside)) {
         Column(
             Modifier
-                .nearChoice(state, field.isCombo, rotation)
+                .nearChoice(state::choiceWidgetArea, field.isCombo, rotation)
                 .clipToBounds()
                 .background(KiteSelectionMenuDefaults.ContainerColor)
                 .border(1.dp, Color(0xFF75808F))
@@ -217,23 +220,11 @@ private fun ChoiceControl(state: KiteDocViewState, field: PdfFormField) {
                 for ((position, option) in options.withIndex()) {
                     val selected = option.index in selection.indices
                     val active = position == candidate
-                    BasicText(
-                        option.label.ifEmpty { strings.emptyOption },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .then(if (field.isCombo) Modifier.heightIn(min = rowHeight) else Modifier.height(rowHeight))
-                            .background(if (selected) Color(0xFFDCEBFA) else if (active) Color(0xFFF0F3F6) else Color.Transparent)
-                            .then(if (active) Modifier.border(1.dp, Color(0xFF4A90D9)) else Modifier)
-                            .focusProperties { canFocus = false }
-                            .selectable(
-                                selected = selected,
-                                enabled = !state.choiceCommitPending,
-                                role = if (field.isMultiSelect) Role.Checkbox else Role.RadioButton,
-                                onClick = { choose(position) },
-                            )
-                            .padding(horizontal = 12.dp, vertical = if (field.isCombo) 12.dp else 0.dp),
-                        style = TextStyle(color = KiteSelectionMenuDefaults.ContentColor, fontSize = if (field.isCombo) 14.sp else with(density) { (field.choiceRowHeight.toFloat() / 1.2f * safeScale).toSp() }),
-                    )
+                    ChoiceRow(
+                        option.label.ifEmpty { strings.emptyOption }, selected, active, enabled = !state.choiceCommitPending, multiple = field.isMultiSelect,
+                        height = if (field.isCombo) Modifier.heightIn(min = rowHeight) else Modifier.height(rowHeight), verticalPadding = if (field.isCombo) 12.dp else 0.dp,
+                        fontSize = if (field.isCombo) 14.sp else with(density) { (field.choiceRowHeight.toFloat() / 1.2f * safeScale).toSp() },
+                    ) { choose(position) }
                 }
             }
             if (state.choiceRejected) {
@@ -243,9 +234,36 @@ private fun ChoiceControl(state: KiteDocViewState, field: PdfFormField) {
     }
 }
 
+/** One option of a list, of a PDF field or of a book's `select`. [active] is the one that the arrow keys are on. */
+@Composable
+internal fun ChoiceRow(
+    label: String,
+    selected: Boolean,
+    active: Boolean,
+    enabled: Boolean,
+    multiple: Boolean,
+    height: Modifier,
+    verticalPadding: Dp,
+    fontSize: TextUnit,
+    onClick: () -> Unit,
+) {
+    BasicText(
+        label,
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(height)
+            .background(if (selected) Color(0xFFDCEBFA) else if (active) Color(0xFFF0F3F6) else Color.Transparent)
+            .then(if (active) Modifier.border(1.dp, Color(0xFF4A90D9)) else Modifier)
+            .focusProperties { canFocus = false }
+            .selectable(selected = selected, enabled = enabled, role = if (multiple) Role.Checkbox else Role.RadioButton, onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = verticalPadding),
+        style = TextStyle(color = KiteSelectionMenuDefaults.ContentColor, fontSize = fontSize),
+    )
+}
+
 /** Clamps a combo above or below its widget, or places a list directly over its widget. */
-private fun Modifier.nearChoice(state: KiteDocViewState, combo: Boolean, rotation: Int): Modifier = layout { measurable, constraints ->
-    val area = state.choiceWidgetArea()
+internal fun Modifier.nearChoice(widgetArea: () -> Rect?, combo: Boolean, rotation: Int): Modifier = layout { measurable, constraints ->
+    val area = widgetArea()
     val viewportWidth = constraints.maxWidth.coerceAtLeast(1)
     val viewportHeight = constraints.maxHeight.coerceAtLeast(1)
     if (!combo && area != null) {

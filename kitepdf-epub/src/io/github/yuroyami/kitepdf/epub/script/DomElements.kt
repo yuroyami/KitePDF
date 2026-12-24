@@ -400,22 +400,30 @@ function sharedElementMembers(proto) {
   proto.focus = function () { drain(focusSteps(wrap(idOf(this)))); };
   proto.blur = function () {
     var el = wrap(idOf(this));
-    if (document.__active !== el) return;
-    document.__active = null;
-    fireEvent(el, new FocusEvent('blur', { __proto__: null }));
-    fireEvent(el, new FocusEvent('focusout', { __proto__: null, bubbles: true }));
+    if (document.__active === el) drain(blurSteps());
   };
+}
+/* The element with the focus loses it: a control that the reader changed first reports it (HTML, 4.10.5.5; #1280). */
+function* blurSteps() {
+  var el = document.__active;
+  if (!el) return;
+  for (var c = changedSteps(el); !GeneratorNext(c).done;) yield;
+  if (document.__active !== el) return;
+  document.__active = null;
+  for (var a = dispatchSteps(el, trustEvent(new FocusEvent('blur', { __proto__: null }))); !GeneratorNext(a).done;) yield;
+  for (var b = dispatchSteps(el, trustEvent(new FocusEvent('focusout', { __proto__: null, bubbles: true }))); !GeneratorNext(b).done;) yield;
 }
 function* focusSteps(el) {
   if (document.__active === el) return;
   var before = document.__active;
+  if (before) for (var h = changedSteps(before); !GeneratorNext(h).done;) yield;
   document.__active = el;
   if (before && before !== el) {
-    for (var a = dispatchSteps(before, new FocusEvent('blur', { __proto__: null, relatedTarget: el })); !GeneratorNext(a).done;) yield;
-    for (var b = dispatchSteps(before, new FocusEvent('focusout', { __proto__: null, bubbles: true, relatedTarget: el })); !GeneratorNext(b).done;) yield;
+    for (var a = dispatchSteps(before, trustEvent(new FocusEvent('blur', { __proto__: null, relatedTarget: el }))); !GeneratorNext(a).done;) yield;
+    for (var b = dispatchSteps(before, trustEvent(new FocusEvent('focusout', { __proto__: null, bubbles: true, relatedTarget: el }))); !GeneratorNext(b).done;) yield;
   }
-  for (var c = dispatchSteps(el, new FocusEvent('focus', { __proto__: null, relatedTarget: before || null })); !GeneratorNext(c).done;) yield;
-  for (var d = dispatchSteps(el, new FocusEvent('focusin', { __proto__: null, bubbles: true, relatedTarget: before || null })); !GeneratorNext(d).done;) yield;
+  for (var c = dispatchSteps(el, trustEvent(new FocusEvent('focus', { __proto__: null, relatedTarget: before || null }))); !GeneratorNext(c).done;) yield;
+  for (var d = dispatchSteps(el, trustEvent(new FocusEvent('focusin', { __proto__: null, bubbles: true, relatedTarget: before || null }))); !GeneratorNext(d).done;) yield;
 }
 function* clickSteps(el) {
   if (el.__clicking) return;

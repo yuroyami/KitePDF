@@ -2,6 +2,7 @@ package io.github.yuroyami.kitepdf.javascript
 
 import io.github.yuroyami.kitepdf.core.KiteDocument
 import io.github.yuroyami.kitepdf.core.KiteLock
+import io.github.yuroyami.kitepdf.core.KiteScriptControl
 import io.github.yuroyami.kitepdf.core.font.FontSpec
 import io.github.yuroyami.kitecanvas.vector.KitePath
 import io.github.yuroyami.kitepdf.core.script.KiteScriptEngine
@@ -168,6 +169,25 @@ public class EpubScriptRunner(
         // although the caller is cancelled, as in chapterOpened (#1244).
         if (page is EpubPage) call(cancellable = false) { it.chapterOpened(page.chapter) }
         return call { it.tap(page, x, y) } ?: false
+    }
+
+    override suspend fun focusedControl(): KiteScriptControl? {
+        if (!policy.enabled) return null
+        return call { it.focusedControl() }
+    }
+
+    override suspend fun typeText(key: String, text: String): KiteScriptControl? {
+        if (!policy.enabled) return null
+        return call { it.typeText(key, text) }
+    }
+
+    override suspend fun chooseOptions(key: String, indices: List<Int>): KiteScriptControl? {
+        if (!policy.enabled) return null
+        return call { it.chooseOptions(key, indices) }
+    }
+
+    override suspend fun blurControl(key: String) {
+        if (policy.enabled) call { it.blurControl(key) }
     }
 
     override suspend fun pumpTimers(nowMillis: Long): Long? {

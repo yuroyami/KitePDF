@@ -165,6 +165,107 @@ class EpubScriptSceneTest {
         }
     }
 
+    /** A fixed-layout page of 300 by 200 CSS pixels with [body], whose elements stand where their styles say. */
+    private fun controlBook(body: String): EpubDocument = book(
+        fixed = true,
+        items = listOf("page.xhtml" to "application/xhtml+xml"),
+        files = mapOf(
+            "page.xhtml" to """<?xml version="1.0"?><html xmlns="http://www.w3.org/1999/xhtml"><head><meta name="viewport" content="width=300, height=200"/>
+                <style type="text/css">body { margin: 0 } #a, #go, #s { position: absolute; left: 10px; top: 20px; width: 120px; height: 24px } #go { top: 100px }
+                #out { position: absolute; left: 10px; top: 150px }</style></head><body>$body</body></html>""",
+        ),
+    )
+
+    /** The middle of the element of [controlBook] that starts [top] pixels down. */
+    private fun middle(state: KiteDocViewState, top: Double): Offset =
+        assertNotNull(state.displayRectToViewport(0, KiteRectangle(7.5, top * 0.75, 97.5, (top + 24) * 0.75))).center
+
+    /** Whether the scene has an input for text that has the focus. */
+    private fun typing(scene: ImageComposeScene): Boolean = onTestUiThread {
+        fun walk(node: androidx.compose.ui.semantics.SemanticsNode): Boolean =
+            node.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Focused) == true &&
+                node.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.EditableText) != null || node.children.any { walk(it) }
+        return@onTestUiThread scene.semanticsOwners.any { walk(it.unmergedRootSemanticsNode) }
+    }
+
+    @OptIn(androidx.compose.ui.InternalComposeUiApi::class)
+    private fun type(scene: ImageComposeScene, text: String) {
+        for (char in text) {
+            val awt = java.awt.event.KeyEvent(
+                javax.swing.JLabel(), java.awt.event.KeyEvent.KEY_TYPED, 0L, 0, java.awt.event.KeyEvent.VK_UNDEFINED, char,
+            )
+            scene.sendKeyEvent(
+                androidx.compose.ui.input.key.KeyEvent(
+                    androidx.compose.ui.input.key.Key.Unknown, androidx.compose.ui.input.key.KeyEventType.Unknown, codePoint = char.code, nativeEvent = awt,
+                ),
+            )
+        }
+    }
+
+    /** The reader types an answer into a field, taps the button, and the page shows what the script says of it (#1280). */
+    @Test
+    fun the_reader_types_into_a_field_of_a_book() = forBothEffectOrders { queued ->
+        val doc = controlBook(
+            """<input id="a" aria-label="Answer"/><button id="go" type="button" onclick="check()">Check</button><p id="out">nothing</p>
+            <script>var changes = 0; document.getElementById('a').onchange = function () { changes++; };
+            function check() { document.getElementById('out').textContent = 'said ' + document.getElementById('a').value + changes; }</script>""",
+        )
+        val scripts = runner(doc)
+        lateinit var state: KiteDocViewState
+        val (scene, driver) = drivenScene(300, 400, queued) {
+            state = rememberKiteDocViewState(doc)
+            KiteDocView(state = state, modifier = Modifier.fillMaxSize(), zoomSpec = KiteZoomSpec(doubleTapEnabled = false), epubScripts = scripts)
+        }
+        scene.use {
+            driver.pumpUntilState { state.pageGeometry.isNotEmpty() }
+            driver.pumpFrames(5)
+            tap(scene, middle(state, 20.0))
+            driver.pumpUntilState { typing(scene) }
+            assertTrue(spoken(scene).any { it == "Answer" }, "the input has the name of the field: ${spoken(scene)}")
+            driver.pumpFrames(2)
+            type(scene, "four")
+            // The tap comes at once, and the scripts still get every key before it.
+            tap(scene, middle(state, 100.0))
+            driver.pumpUntilState { "said four1" in doc.page(KiteLocation(0, 0)).textContent().plainText }
+            driver.pumpUntilState { !typing(scene) }
+            assertEquals(emptyList(), scripts.failures.map { it.message })
+        }
+    }
+
+    /** The reader picks an option of a select, and the script gets one change event (#1280). */
+    @Test
+    fun the_reader_picks_an_option_of_a_book() = forBothEffectOrders { queued ->
+        val doc = controlBook(
+            """<select id="s"><option>red</option><option>green</option><option>blue</option></select><p id="out">nothing</p>
+            <script>var changes = 0; document.getElementById('s').onchange = function () { changes++; document.getElementById('out').textContent = 'got ' + this.value + changes; };</script>""",
+        )
+        val scripts = runner(doc)
+        lateinit var state: KiteDocViewState
+        val (scene, driver) = drivenScene(300, 400, queued) {
+            state = rememberKiteDocViewState(doc)
+            KiteDocView(state = state, modifier = Modifier.fillMaxSize(), zoomSpec = KiteZoomSpec(doubleTapEnabled = false), epubScripts = scripts)
+        }
+        fun optionPlace(label: String): Offset? = onTestUiThread {
+            fun walk(node: androidx.compose.ui.semantics.SemanticsNode): Offset? =
+                if (node.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Text)?.any { it.text == label } == true) node.boundsInRoot.center
+                else node.children.firstNotNullOfOrNull { walk(it) }
+            return@onTestUiThread scene.semanticsOwners.firstNotNullOfOrNull { walk(it.unmergedRootSemanticsNode) }
+        }
+        scene.use {
+            driver.pumpUntilState { state.pageGeometry.isNotEmpty() }
+            driver.pumpFrames(5)
+            tap(scene, middle(state, 20.0))
+            driver.pumpUntilState { optionPlace("blue") != null }
+            driver.pumpFrames(2)
+            tap(scene, optionPlace("blue")!!)
+            driver.pumpUntilState { "got blue1" in doc.page(KiteLocation(0, 0)).textContent().plainText }
+            driver.pumpUntilState { optionPlace("blue") == null }
+            driver.pumpFrames(10)
+            assertTrue("got blue1" in doc.page(KiteLocation(0, 0)).textContent().plainText)
+            assertEquals(emptyList(), scripts.failures.map { it.message })
+        }
+    }
+
     @Test
     fun a_script_that_shows_a_hidden_section_gives_the_view_more_pages() = forBothEffectOrders { queued ->
         val extra = (0 until 40).joinToString("") { "<p>Extra paragraph $it, which the button shows.</p>" }

@@ -1016,7 +1016,7 @@ class EpubScriptTest {
             setTimeout(function (x) { log('timer ' + x); }, 0, 'x');
 
             var tapme = document.getElementById('tapme'), check2 = document.getElementById('check2'), tapped = '';
-            tapme.addEventListener('focus', function () { tapped += 'focus '; });
+            check2.addEventListener('focus', function () { tapped += 'focus '; });
             check2.addEventListener('click', function () { tapped += 'click '; });
             check2.addEventListener('change', function () { tapped += 'change '; log('tap ' + tapped + check2.matches(':checked')); });
             var rs = navigator.epubReadingSystem;

@@ -1422,7 +1422,7 @@ public class EpubDocument internal constructor(
         get() = tableLock.withLock { live.count { it != null } }
 
     /** [chapter]'s page objects, laying it out first. Empty for a chapter off the spine. */
-    private fun pagesIn(chapter: Int): List<EpubPage> {
+    internal fun pagesIn(chapter: Int): List<EpubPage> {
         if (summaryOf(chapter) == null) return emptyList()
         return tableLock.withLock { pageObjects[chapter] } ?: emptyList()
     }

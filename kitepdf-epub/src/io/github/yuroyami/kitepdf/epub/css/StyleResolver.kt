@@ -7,6 +7,7 @@ import io.github.yuroyami.kitepdf.core.render.RgbColor
 import io.github.yuroyami.kitepdf.epub.GeneralCategory
 import io.github.yuroyami.kitepdf.epub.appendCodePoint
 import io.github.yuroyami.kitepdf.epub.codePointsOf
+import io.github.yuroyami.kitepdf.epub.script.ScriptDom
 import io.github.yuroyami.kitepdf.svg.SvgSiblings
 
 /** The property of the reader's own rules that sets the colour of text and keeps its alpha (#1231). */
@@ -306,6 +307,7 @@ internal class StyleResolver(
             val n = t.removeSuffix("%").trim().toDoubleOrNull()?.takeIf { it >= 0.0 && it.isFinite() } ?: return null
             return if (t.endsWith("%")) "$n%" else "${n}px"
         }
+        el.attrs[FormStates.STATE + ScriptDom.CONTROL_STATE]?.let { controlHints(el, it) { p, v -> offer(p, v, w) } }
         val align = attr("align")?.lowercase()
         when (el.tag) {
             // 15.3.3: align on div, p and the headings is text-align.
@@ -362,6 +364,39 @@ internal class StyleResolver(
                 (el.attrs["valign"] ?: ancestors.firstOrNull { it.tag == "tr" }?.attrs?.get("valign"))
                     ?.let { offer("vertical-align", it, w) }
             }
+        }
+    }
+
+    /** The look of a form control of a chapter with scripts, which any rule of the book overrides (HTML, 15.5; #1280). */
+    private fun controlHints(el: KiteXmlNode.Element, look: String, offer: (String, String) -> Unit) {
+        if (look == "none") return offer("display", "none")
+        offer("display", "inline-block")
+        if (look == "mark") {
+            for (side in listOf("left", "right")) offer("margin-$side", "3px")
+            return
+        }
+        for (side in listOf("top", "right", "bottom", "left")) {
+            offer("border-$side-width", "1px")
+            offer("border-$side-style", "solid")
+            offer("border-$side-color", "#767676")
+            offer("padding-$side", if (side == "top" || side == "bottom") "1px" else if (look == "button") "6px" else "2px")
+        }
+        offer("background-color", if (look == "button") "#efefef" else "#ffffff")
+        offer("color", if (look.endsWith("placeholder")) "#757575" else "#000000")
+        offer("text-indent", "0")
+        offer("text-align", if (look == "button") "center" else "start")
+        fun count(name: String, otherwise: Int) = el.attrs[name]?.trim()?.toIntOrNull()?.takeIf { it > 0 } ?: otherwise
+        when (look.substringBefore(' ')) {
+            // A character is about half an em wide, as `size` and `cols` count them.
+            "field" -> { offer("width", "${count("size", 20) * 0.5}em"); offer("white-space", "pre"); offer("overflow", "hidden") }
+            "area" -> {
+                offer("width", "${count("cols", 20) * 0.5}em")
+                offer("min-height", "${count("rows", 2) * 1.2}em")
+                offer("white-space", "pre-wrap")
+            }
+            "open" -> offer("white-space", "pre")
+            "list" -> { offer("min-width", "1em"); offer("white-space", "pre") }
+            else -> offer("white-space", "pre")
         }
     }
 

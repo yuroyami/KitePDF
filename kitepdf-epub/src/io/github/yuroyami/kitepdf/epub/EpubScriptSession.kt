@@ -3,7 +3,9 @@ package io.github.yuroyami.kitepdf.epub
 import io.github.yuroyami.kitepdf.core.KiteDataUrl
 import io.github.yuroyami.kitepdf.core.KiteDocument
 import io.github.yuroyami.kitepdf.core.KiteLock
+import io.github.yuroyami.kitepdf.core.KiteLocation
 import io.github.yuroyami.kitepdf.core.KiteRectangle
+import io.github.yuroyami.kitepdf.core.KiteScriptControl
 import io.github.yuroyami.kitepdf.core.font.FontSpec
 import io.github.yuroyami.kitecanvas.vector.KitePath
 import io.github.yuroyami.kitepdf.core.script.KiteScriptEngine
@@ -27,6 +29,7 @@ import io.github.yuroyami.kitepdf.epub.script.CanvasSource
 import io.github.yuroyami.kitepdf.epub.script.CookieJar
 import io.github.yuroyami.kitepdf.epub.script.CssMatrixParser
 import io.github.yuroyami.kitepdf.epub.script.DOM_PRELUDE
+import io.github.yuroyami.kitepdf.epub.script.FormControls
 import io.github.yuroyami.kitepdf.epub.script.RenderedText
 import io.github.yuroyami.kitepdf.epub.script.ScriptDom
 import io.github.yuroyami.kitepdf.epub.script.TreeChanges
@@ -232,10 +235,36 @@ public class EpubScriptSession(
         val target = at.elementAt(px, py)?.let { scripts.dom.fromLayout[it] }
             ?: scripts.dom.root.children.firstOrNull { it is KiteXmlNode.Element }
             ?: scripts.dom.root
+        tapped = scripts
         val prevented = scripts.steps("tap", "__kite_tap(${scripts.dom.idOf(target)}, ${px / PT_PER_PX}, ${py / PT_PER_PX})") == "true"
         scripts.commit()
         settle()
         return prevented
+    }
+
+    /** The window that the reader tapped last, whose focus the viewer follows. */
+    private var tapped: ChapterScripts? = null
+
+    override suspend fun focusedControl(): KiteScriptControl? = liveTapped()?.focusedControl()
+
+    private fun liveTapped(): ChapterScripts? = tapped?.takeIf { !closed && it in (chapters[it.chapter]?.all ?: emptyList()) }
+
+    override suspend fun typeText(key: String, text: String): KiteScriptControl? = change(key, "input", "__kite_type()", text)
+
+    override suspend fun chooseOptions(key: String, indices: List<Int>): KiteScriptControl? =
+        change(key, "change", "__kite_choose()", indices.map { it.toDouble() })
+
+    override suspend fun blurControl(key: String) { change(key, "blur", "__kite_blur()", null) }
+
+    /** Runs [entry] on the control [key], which reads what the reader did to it from [given]. */
+    private suspend fun change(key: String, what: String, entry: String, given: Any?): KiteScriptControl? {
+        val scripts = liveTapped() ?: return null
+        if (scripts.focusedControl()?.key != key) return null
+        scripts.given = given
+        try { scripts.steps(what, entry) } finally { scripts.given = null }
+        scripts.commit()
+        settle()
+        return liveTapped()?.focusedControl()?.takeIf { it.key == key }
     }
 
     override suspend fun pumpTimers(nowMillis: Long): Long? {
@@ -467,6 +496,25 @@ public class EpubScriptSession(
         /** The message that the host hands this window now, which `__kite.delivery` answers (#613). */
         var delivery: Delivery? = null
 
+        /** What the reader did to the control with the focus, a text or a list of options, which `__kite.given` answers (#1280). */
+        var given: Any? = null
+
+        /** The control with the focus, where the page of the chapter shows it, when the reader can change it (#1280). */
+        fun focusedControl(): KiteScriptControl? {
+            val id = call("focus") { engine.evaluate("__kite_active()", "focus")?.toDoubleOrNull()?.toInt() } ?: return null
+            val el = dom.node(id) as? KiteXmlNode.Element ?: return null
+            val laid = dom.toLayout[el] ?: return null
+            for ((index, page) in document.pagesIn(chapter).withIndex()) {
+                val embed = if (frame == null) null else page.embeds.firstOrNull { it.href.substringBefore('#') == frame } ?: continue
+                val r = (if (embed == null) page.boundsOf(laid) else boundsOf(laid)) ?: continue
+                val dx = embed?.rect?.left ?: 0.0
+                val dy = embed?.rect?.bottom ?: 0.0
+                val rect = KiteRectangle(r.left + dx, r.bottom + dy, r.right + dx, r.top + dy)
+                return controls.control(el, "$label#$id", KiteLocation(chapter, index), rect)
+            }
+            return null
+        }
+
         /** The windows this one names: its own, the one around it or null, and the chapter's. */
         private val windows: ChapterWindows get() = checkNotNull(chapters[chapter])
         private val windowId: Int by lazy { windows.idOf(frame) }
@@ -666,6 +714,8 @@ public class EpubScriptSession(
             return CanvasSource.Image(href, size.first, size.second)
         }
 
+        private val controls = FormControls(dom)
+
         /** The timers and frames its scripts wait on. */
         var timers = 0
 
@@ -677,6 +727,9 @@ public class EpubScriptSession(
         init {
             if (holdsTree) document.holdTree(chapter, true)
             dom.attributeSet = canvases::attributeSet
+            dom.controlContent = controls::shown
+            // The layout of the markup shows no control, so the first commit lays the chapter out again.
+            if (controls.any()) dom.dirty = true
             dom.canvasContent = { el -> if (isHtml(el, "canvas")) canvases.svgOf(el) else null }
         }
 
@@ -1273,6 +1326,10 @@ public class EpubScriptSession(
                 deliveries.addLast(Delivery(to, 0, windowId, string(args, 1)))
                 null
             }
+            def("given") { given }
+            def("shownText") { args -> element(args, 0)?.let { FormStates.textOf(it, dom.selectorTree) } }
+            def("editable") { args -> element(args, 0)?.let { FormStates.isEditable(it, dom.selectorTree) } ?: false }
+            def("maxLength") { args -> element(args, 0)?.let(controls::maxLength) }
             def("delivery") { delivery?.let { listOf(it.end, it.source, it.text) } }
             def("portRoute") { args ->
                 val end = nextEnd

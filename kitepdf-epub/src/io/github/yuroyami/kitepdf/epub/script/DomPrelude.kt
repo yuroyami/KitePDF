@@ -2684,7 +2684,9 @@ function* tapSteps(id, x, y) {
   for (var b = trusted(new MouseEvent('mousedown', init)); !GeneratorNext(b).done;) yield;
   // The tap focuses the control it lands in by the focusing steps, not by a focus() a script may have replaced.
   var c = target === document ? null : control(target);
-  if (c) for (var f = focusSteps(c); !GeneratorNext(f).done;) yield;
+  // A label gives the focus to its control, and a tap beside every control takes it away.
+  if (c && isHtml(c.__id, 'label')) c = labelControl(c);
+  for (var f = c ? focusSteps(c) : blurSteps(); !GeneratorNext(f).done;) yield;
   init.buttons = 0;
   for (var d = trusted(new PointerEvent('pointerup', init)); !GeneratorNext(d).done;) yield;
   for (var e = trusted(new MouseEvent('mouseup', init)); !GeneratorNext(e).done;) yield;
@@ -2729,6 +2731,11 @@ function* resizeSteps() {
 }
 hostEntry('__kite_resize', function () { return begin(resizeSteps()); });
 hostEntry('__kite_fragment', function (oldURL) { return begin(fragmentSteps(oldURL)); });
+/* The control with the focus, by its id, or nothing (#1280). */
+hostEntry('__kite_active', function () { return document.__active ? document.__active.__id : ''; });
+hostEntry('__kite_type', function () { return begin(typeSteps()); });
+hostEntry('__kite_choose', function () { return begin(chooseSteps()); });
+hostEntry('__kite_blur', function () { return begin(blurSteps()); });
 hostEntry('__kite_tap', function (id, x, y) { return begin(tapSteps(id, x, y)); });
 /* Queues the timers due by [now], in the order they fell due, and runs what is queued. */
 hostEntry('__kite_pump', function (now) {

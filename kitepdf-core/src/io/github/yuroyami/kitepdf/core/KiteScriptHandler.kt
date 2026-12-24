@@ -55,6 +55,31 @@ public interface KiteScriptHandler {
     public suspend fun tap(page: KitePage, x: Double, y: Double): Boolean = false
 
     /**
+     * The text field or list with the focus, when the reader can change it, or null. A viewer asks
+     * after each [tap], and shows its keyboard or its list of options (#1280).
+     */
+    public suspend fun focusedControl(): KiteScriptControl? = null
+
+    /**
+     * The reader changed the text of the control [key] to [text]. Unless a script prevents the
+     * `beforeinput` event, the control takes the text and an `input` event follows. Returns the
+     * control after the scripts ran, or null when it has the focus no more.
+     */
+    public suspend fun typeText(key: String, text: String): KiteScriptControl? = null
+
+    /**
+     * The reader chose the options at [indices] of the list [key]. When that changes the choice, the
+     * scripts get `input` and `change`. Returns the control as [typeText] does.
+     */
+    public suspend fun chooseOptions(key: String, indices: List<Int>): KiteScriptControl? = null
+
+    /**
+     * The control [key] loses the focus: the scripts get `change` when the reader changed its text,
+     * then `blur`. Does nothing when the focus is on another control.
+     */
+    public suspend fun blurControl(key: String) {}
+
+    /**
      * Runs the timers and animation frames that scripts set and that are due, and answers how
      * long to wait before the next one in milliseconds, or null when none waits. [nowMillis] is
      * the viewer's frame time; a handler may measure its timers on a clock of its own.

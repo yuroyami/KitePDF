@@ -263,6 +263,10 @@ The viewer runs the scripts of a chapter when the reader first gets to it:
 - A change of `location` that a script asks for goes the same way as a tapped link, through `onLinkTap`.
 - The viewer runs the timers that the scripts set.
 - When a script changes its chapter, the viewer lays the chapter out again, counts its pages again and draws the pages that changed.
+- A tap on a text field or on its label gives the field the focus and opens the keyboard. A ring shows which field has it. The book gets `input` for each change that the reader types and `change` when the field loses the focus, and the field shows what the scripts leave in it. Scripts get no key events, and the page draws no caret.
+- A tap on a select opens a list of its options, as a combo box of a PDF form does.
+
+A host with a viewer of its own does the same with the script handler. After a tap, `focusedControl()` answers the field that has the focus: its place on the page, its value and its options. `typeText` and `chooseOptions` hand over what the reader did and answer the field as the scripts left it, and `blurControl` takes the focus away.
 
 [Scripts in an EPUB](#scripts-in-an-epub) tells what the scripts see.
 

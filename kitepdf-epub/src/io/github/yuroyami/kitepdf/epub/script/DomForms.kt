@@ -361,6 +361,52 @@ function textareaValue(el) { var v = dirtyValue(el); return K.sanitize(el.__id, 
 function dirtyValue(el) { var v = K.state(el.__id, 'value'); return v == null ? undefined : v; }
 function setDirtyValue(el, v) { K.setState(el.__id, 'value', v === null ? '' : domString(v)); K.setState(el.__id, 'typed', null); }
 
+/* What the reader does to the control with the focus (#1280). The value a text control had when the reader
+   started to change it, by control, until its change event. */
+var valuesBefore = new WeakMap();
+function* changedSteps(el) {
+  var before = WeakMapGet(valuesBefore, el);
+  if (before === undefined) return;
+  WeakMapDelete(valuesBefore, el);
+  if (before === K.shownText(el.__id)) return;
+  for (var g = dispatchSteps(el, trustEvent(new Event('change', { __proto__: null, bubbles: true }))); !GeneratorNext(g).done;) yield;
+}
+/* The reader changed the text of the control to what the host gives (Input Events, 4.1; UI Events, 5.6). */
+function* typeSteps() {
+  var el = document.__active, text = K.given();
+  if (!el || !K.editable(el.__id) || typeof text !== 'string') return;
+  var before = K.shownText(el.__id), max = K.maxLength(el.__id);
+  if (text === before || (max != null && text.length > max && text.length > before.length)) return;
+  var start = 0, end = 0, least = MathMin(before.length, text.length);
+  while (start < least && StringCharCodeAt(before, start) === StringCharCodeAt(text, start)) start++;
+  while (end < least - start && StringCharCodeAt(before, before.length - 1 - end) === StringCharCodeAt(text, text.length - 1 - end)) end++;
+  var added = StringSubstring(text, start, text.length - end);
+  var init = { __proto__: null, bubbles: true, cancelable: true, composed: true, view: global,
+    data: added === '' ? null : added, inputType: added === '' ? 'deleteContentBackward' : added === '\n' ? 'insertLineBreak' : 'insertText' };
+  var g = dispatchSteps(el, trustEvent(new InputEvent('beforeinput', init))), r;
+  while (!(r = GeneratorNext(g)).done) yield;
+  if (!r.value) return;
+  if (WeakMapGet(valuesBefore, el) === undefined) WeakMapSet(valuesBefore, el, before);
+  K.setState(el.__id, 'value', text);
+  K.setState(el.__id, 'typed', '1');
+  init.cancelable = false;
+  for (var b = dispatchSteps(el, trustEvent(new InputEvent('input', init))); !GeneratorNext(b).done;) yield;
+}
+/* The reader chose the options of a select whose indices the host gives (HTML, 4.10.7, "send select update notifications"). */
+function* chooseSteps() {
+  var el = document.__active, want = K.given();
+  if (!el || !isHtml(el.__id, 'select') || !K.editable(el.__id) || want == null) return;
+  var o = optionIds(el.__id), before = ArrayJoin(chosenOptions(el.__id), ' ');
+  if (K.attr(el.__id, 'multiple') == null) {
+    if (want.length && want[0] >= 0 && want[0] < o.length) chooseOption(el.__id, o[want[0]]);
+  } else {
+    for (var i = 0; i < o.length; i++) K.setState(o[i], 'selected', ArrayIndexOf(want, i) >= 0 ? '1' : '0');
+  }
+  if (ArrayJoin(chosenOptions(el.__id), ' ') === before) return;
+  for (var a = dispatchSteps(el, trustEvent(new Event('input', { __proto__: null, bubbles: true, composed: true }))); !GeneratorNext(a).done;) yield;
+  for (var b = dispatchSteps(el, trustEvent(new Event('change', { __proto__: null, bubbles: true }))); !GeneratorNext(b).done;) yield;
+}
+
 /* ---- FormData, of XMLHttpRequest, 4.3, over the entry list of a form, of HTML, 4.10.21.4 (#531) ---- */
 
 /* The entry list of a FormData lives in a weak map, as a holder whose list set() and delete()

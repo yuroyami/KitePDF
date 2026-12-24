@@ -203,6 +203,49 @@ internal object FormStates {
     /** Whether the constraint validation of a form looks at [el] (HTML, 4.10.21.1; #1255). */
     fun willValidate(el: KiteXmlNode.Element, tree: SelectorTree): Boolean = html(el, tree).let { it in CONTROLS && candidate(el, it!!, tree) }
 
+    /** The kinds of controls that show their value: a check box or a radio button is a [MARK]. */
+    enum class Look { FIELD, AREA, LIST, BUTTON, MARK, NONE }
+
+    /** How the control [el] looks on a page, or null when it is no control that shows its value (HTML, 15.5; #1280). */
+    fun lookOf(el: KiteXmlNode.Element, tree: SelectorTree): Look? = when (html(el, tree)) {
+        "textarea" -> Look.AREA
+        "select" -> Look.LIST
+        "input" -> when (inputType(el, tree)) {
+            "hidden", "image", "file" -> Look.NONE
+            "submit", "reset", "button" -> Look.BUTTON
+            "checkbox", "radio" -> Look.MARK
+            else -> Look.FIELD
+        }
+        else -> null
+    }
+
+    /** The `type` of the input [el]. */
+    fun typeOf(el: KiteXmlNode.Element, tree: SelectorTree): String = inputType(el, tree)
+
+    /**
+     * The text in the text control [el] as the reader sees it. What the reader typed stays as it was
+     * typed, where the `value` of a number field answers nothing for half a number.
+     */
+    fun textOf(el: KiteXmlNode.Element, tree: SelectorTree): String =
+        (if (tree.state(el, "typed") == "1") tree.state(el, "value") else null) ?: value(el, html(el, tree), tree)
+
+    /** Whether the check box or radio button [el] is checked. */
+    fun isChecked(el: KiteXmlNode.Element, tree: SelectorTree): Boolean = checkedness(el, tree)
+
+    /** The options of the select [el], in order, each with whether it is chosen and whether the reader can choose it. */
+    fun optionsOf(el: KiteXmlNode.Element, tree: SelectorTree): List<Triple<KiteXmlNode.Element, Boolean, Boolean>> {
+        val options = options(el, tree)
+        val one = if (tree.attr(el, "multiple") == null) chosen(el, tree) else null
+        return options.map { Triple(it, if (tree.attr(el, "multiple") != null) marked(it, tree) else it === one, !disabled(it, "option", tree)) }
+    }
+
+    /** Whether the reader can change [el]: a text control that is not read-only, or a select, and neither disabled. */
+    fun isEditable(el: KiteXmlNode.Element, tree: SelectorTree): Boolean = when (val local = html(el, tree)) {
+        "input", "textarea" -> readWrite(el, local, tree)
+        "select" -> !disabled(el, local, tree)
+        else -> false
+    }
+
     /**
      * What is wrong with the value of [el], as the names of `ValidityState` (HTML, 4.10.21.1; #1255). The
      * `patternMismatch` is not among them, as the script side matches a pattern with its own `RegExp`.

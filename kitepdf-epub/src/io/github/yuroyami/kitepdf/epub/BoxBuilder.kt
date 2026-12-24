@@ -524,9 +524,10 @@ internal class BoxBuilder(
         )
     }
 
-    /** The `<svg>` that a snapshot put inside a canvas where scripts run, or null for any other element (#501). */
+    /** The `<svg>` that a snapshot put inside a canvas, a check box or a radio button where scripts run, or null for any other element (#501). */
     private fun canvasDrawing(el: KiteXmlNode.Element): KiteXmlNode.Element? {
-        if (el.tag != "canvas" || FormStates.STATE + ScriptDom.CANVAS_STATE !in el.attrs) return null
+        val drawn = el.tag == "canvas" && FormStates.STATE + ScriptDom.CANVAS_STATE in el.attrs || el.attrs[FormStates.STATE + ScriptDom.CONTROL_STATE] == "mark"
+        if (!drawn) return null
         return el.children.firstOrNull { it is KiteXmlNode.Element && it.tag == "svg" } as? KiteXmlNode.Element
     }
 
@@ -811,6 +812,8 @@ internal class BoxBuilder(
      */
     private fun hasBlockContent(el: KiteXmlNode.Element, ancestors: List<KiteXmlNode.Element>, style: ComputedStyle, depth: Int = 0): Boolean {
         if (depth > 32) return true
+        // A form control that shows its value is a box of its own, so that a tap anywhere in it finds it (#1280).
+        if (style.display == Display.INLINE_BLOCK && el.attrs[FormStates.STATE + ScriptDom.CONTROL_STATE]?.let { it != "mark" } == true) return true
         val childAncestors = listOf(el) + ancestors
         for (child in el.children) {
             if (child !is KiteXmlNode.Element) continue
