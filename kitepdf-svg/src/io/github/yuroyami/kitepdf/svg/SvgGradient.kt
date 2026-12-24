@@ -126,8 +126,11 @@ internal object SvgGradient {
                     val alpha = (colorRaw?.let { CssValues.alpha(it) } ?: 1.0) * opacityOf(declaration(stop, "stop-opacity"))
                     Stop(offset.coerceIn(0.0, 1.0), color, alpha)
                 }
-                .sortedBy { it.offset }
-            if (own.isNotEmpty()) return own
+            if (own.isNotEmpty()) {
+                // An offset below an earlier one is raised to it, and the order stays (SVG 2, 14.2.4.3; #1347).
+                var largest = 0.0
+                return own.map { stop -> largest = maxOf(largest, stop.offset); Stop(largest, stop.color, stop.alpha) }
+            }
             current = hrefOf(current)?.let(byId::get)
         }
         return null
