@@ -41,24 +41,31 @@ import kotlin.math.min
  * val pixels: KiteRaster = canvas.toRaster()
  * ```
  */
-public class KiteRasterCanvas(
+public class KiteRasterCanvas internal constructor(
     public val width: Int,
     public val height: Int,
-    private val hostOutlines: ((text: String, fontSpec: FontSpec) -> KitePath?)? = null,
+    private val hostOutlines: ((text: String, fontSpec: FontSpec) -> KitePath?)?,
+    maxPixels: Long,
 ) : KiteCanvas {
+
+    public constructor(
+        width: Int,
+        height: Int,
+        hostOutlines: ((text: String, fontSpec: FontSpec) -> KitePath?)? = null,
+    ) : this(width, height, hostOutlines, KITE_DEFAULT_MAX_RASTER_PIXELS)
 
     init {
         // Each side is bounded too: the scan keeps rows as wide as the canvas, even when the other side is 0.
         require(
             width in 0..MAX_SIDE && height in 0..MAX_SIDE &&
-                width.toLong() * height <= KITE_DEFAULT_MAX_RASTER_PIXELS,
+                width.toLong() * height <= maxPixels,
         ) {
             "a raster canvas of $width by $height pixels is too large"
         }
     }
 
 
-    private val surface = RasterSurface(width, height, KITE_DEFAULT_MAX_RASTER_PIXELS)
+    private val surface = RasterSurface(width, height, maxPixels)
     private val images = KiteBitmapCache<IntArray>()
 
     /**
@@ -79,7 +86,7 @@ public class KiteRasterCanvas(
     }
 
     /** The pixels as straight ARGB. */
-    public fun toRaster(): KiteRaster = KiteRaster(width, height, surface.toPixelBuffer().ints.copyOf())
+    public fun toRaster(): KiteRaster = KiteRaster(width, height, surface.toPixelBuffer().ints)
 
     /**
      * The pixels as ARGB with each colour channel premultiplied by the alpha, as they are kept.
