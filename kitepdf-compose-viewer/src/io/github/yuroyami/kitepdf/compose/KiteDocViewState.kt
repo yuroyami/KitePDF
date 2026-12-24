@@ -28,8 +28,10 @@ import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.text.TextRange
 import io.github.yuroyami.kitepdf.PdfChoiceSelection
 import io.github.yuroyami.kitepdf.PdfDocument
+import io.github.yuroyami.kitepdf.PdfFieldText
 import io.github.yuroyami.kitepdf.PdfFormField
 import io.github.yuroyami.kitepdf.PdfPage
 import io.github.yuroyami.kitepdf.core.KiteRectangle
@@ -1109,6 +1111,8 @@ public class KiteDocViewState(
         if (focusedField == fieldName && focusedWidget == widgetIndex) return
         if (choiceField != fieldName) blurFocusedField() else blurTextField()
         formInputGeneration++
+        fieldSelection = null
+        caretMove = null
         focusedWidgetBox = box
         focusedField = fieldName
         focusedWidget = widgetIndex
@@ -1225,6 +1229,55 @@ public class KiteDocViewState(
 
     /** What the reader sees in the focused field, which a keystroke script may not have answered for yet. */
     internal var editingText: String? by mutableStateOf(null)
+
+    /** What the input of [focusedField] has selected, which the form layer draws, or null before the input is there (#1305). */
+    internal var fieldSelection: TextRange? by mutableStateOf(null)
+
+    /** Whether the caret of [focusedField] is in the shown part of its blink. */
+    internal var caretShown: Boolean by mutableStateOf(true)
+
+    /** A tap in [focusedField] that puts the insertion point at [offset]. The input takes it. */
+    internal class CaretMove(val offset: Int)
+
+    internal var caretMove: CaretMove? by mutableStateOf(null)
+
+    /** The layout of the focused field that was drawn last, and what it was made from. */
+    private class FieldLayout(val page: PdfPage, val name: String, val widget: Int, val text: String, val revision: Int, val layout: PdfFieldText?)
+
+    private var fieldLayout: FieldLayout? = null
+
+    /** Where the letters of [focusedField] are on [page], the page of [slot], or null when the caret is not on it. */
+    private fun fieldTextOn(page: PdfPage, slot: Int): PdfFieldText? {
+        val name = focusedField ?: return null
+        val handler = scripts ?: return null
+        if (focusedWidgetBox?.slot != slot) return null
+        val text = editingText ?: handler.formState.value(name) ?: ""
+        val revision = handler.formState.revision
+        val kept = fieldLayout
+        if (kept != null && kept.page === page && kept.name == name && kept.widget == focusedWidget && kept.text == text && kept.revision == revision) {
+            return kept.layout
+        }
+        val layout = try {
+            page.visibleWidgets(handler.formState).firstOrNull { it.field.fullyQualifiedName == name && it.widgetIndex == focusedWidget }
+                ?.let { page.fieldText(it, text, handler.formState) }
+        } catch (failure: Exception) {
+            io.github.yuroyami.kitepdf.core.kiteWarn { "form: the text of $name cannot be laid out: ${failure.message}" }
+            null
+        }
+        fieldLayout = FieldLayout(page, name, focusedWidget, text, revision, layout)
+        return layout
+    }
+
+    /** What the form layer of [page], the page of [slot], draws of the text field with the caret, or null when it is not on it. */
+    internal fun editedFieldOn(page: PdfPage, slot: Int): EditedField? {
+        val selection = fieldSelection ?: return null
+        return fieldTextOn(page, slot)?.let { EditedField(it, selection, selection.collapsed && caretShown) }
+    }
+
+    /** Puts the insertion point of [focusedField] at the letter nearest to the point ([x], [y]) of [page], the page of [slot]. */
+    internal fun moveCaretTo(page: PdfPage, slot: Int, x: Double, y: Double) {
+        fieldTextOn(page, slot)?.let { caretMove = CaretMove(it.offsetAt(x, y)) }
+    }
 
     /**
      * Runs [work] on the script lane, or here when there is no view to give one. The form's own

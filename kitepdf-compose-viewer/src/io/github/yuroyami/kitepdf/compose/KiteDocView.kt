@@ -1134,6 +1134,8 @@ private fun PageSlotContent(
             // The form layer draws at screen resolution, so a hairline is one screen pixel unless the spec says else.
             (renderSpec as? KiteRenderSpec.Vectorized)?.hairlineWidthPx ?: 1f,
             state.formRevision, formFailure, colors.theme, formFonts, hostLines = state.hostTextOffMain,
+            edited = { (page as? PdfPage)?.let { state.editedFieldOn(it, pageIndex) } },
+            selectionColor = colors.selectionHighlight,
         )
         .highlightOverlay(state, page, pageIndex, colors)
         // A screen reader names the page, as the page indicator numbers it (#427).

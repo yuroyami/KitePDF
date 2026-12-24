@@ -90,6 +90,9 @@ public class PageRenderer(
      */
     internal var forPrint: Boolean = false
 
+    /** A text field's widget and the value a reader edits in it, which it draws in place of the value of the form (#1305). */
+    internal var editedText: Pair<io.github.yuroyami.kitepdf.PdfAnnotation, String>? = null
+
     /**
      * The canvas the content draws on: the caller's, or a [KnockoutCanvas] over it while a
      * non-isolated knockout group whose paints blend renders (#308).
@@ -711,8 +714,10 @@ public class PageRenderer(
      * and the file's own appearance applies.
      */
     private fun liveWidgetAppearance(annot: io.github.yuroyami.kitepdf.PdfAnnotation): PdfStream? {
-        val state = formState ?: return null
         if (annot.subtype != Subtype.Widget) return null
+        val edited = editedText?.takeIf { it.first === annot }?.second
+        if (edited != null) return editedAppearance(annot, edited)
+        val state = formState ?: return null
         val name = io.github.yuroyami.kitepdf.PdfFormField.qualifiedNameOf(annot.raw, resolver) ?: return null
         val color = state.textColor(name)
         // What the format script made of the value is what the field shows (ISO 32000-1, 12.6.3; #758).
@@ -727,6 +732,15 @@ public class PageRenderer(
 
     /** The interactive form dictionary, which holds the defaults of its fields (ISO 32000-1, 12.7.2, Table 218), or null. */
     private val acroFormDict: PdfDictionary? by lazy { runCatching { document?.acroForm?.raw }.getOrNull() }
+
+    /** The appearance of the text field [annot] while a reader edits [text] in it. */
+    private fun editedAppearance(annot: io.github.yuroyami.kitepdf.PdfAnnotation, text: String): PdfStream? {
+        val name = io.github.yuroyami.kitepdf.PdfFormField.qualifiedNameOf(annot.raw, resolver)
+        return io.github.yuroyami.kitepdf.writer.FieldAppearance.synthesize(
+            annot.raw, annot.rect.width, annot.rect.height, resolver, acroFormDict,
+            valueOverride = text, textColor = name?.let { formState?.textColor(it) },
+        )
+    }
 
     /** Whether the form's `/NeedAppearances` is true, read once per renderer. */
     private val formNeedsAppearances: Boolean by lazy {

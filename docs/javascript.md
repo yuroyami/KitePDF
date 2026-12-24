@@ -202,7 +202,7 @@ With a handler, a tap on a form field does what it does in a desktop viewer:
 
 - A push button runs its press and release scripts.
 - A check box or a radio button changes the value of the form.
-- A text field takes the cursor and opens the keyboard. Each character that the reader types goes through the keystroke script of the field first, so a field for digits refuses a letter. When the reader leaves the field, the viewer runs validate, then calculate, then format, and the field shows the formatted text. While the field has the cursor, it shows the value the reader edits. The viewer brings the field into view, and keeps it in view when your app makes the viewer lower for a keyboard, for example with `Modifier.imePadding()`.
+- A text field takes the cursor and opens the keyboard. The cursor and the selection show in the field, and a tap puts the cursor at the letter it hits. Each character that the reader types goes through the keystroke script of the field first, so a field for digits refuses a letter. When the reader leaves the field, the viewer runs validate, then calculate, then format, and the field shows the formatted text. While the field has the cursor, it shows the value the reader edits. The viewer brings the field into view, and keeps it in view when your app makes the viewer lower for a keyboard, for example with `Modifier.imePadding()`.
 
 The viewer shows a typed character at once. When the keystroke script refuses it, the field goes back to its earlier text.
 

@@ -766,6 +766,16 @@ public final class io/github/yuroyami/kitepdf/PdfDocumentInfo$Trapped : java/lan
 	public static fun values ()[Lio/github/yuroyami/kitepdf/PdfDocumentInfo$Trapped;
 }
 
+public final class io/github/yuroyami/kitepdf/PdfFieldText {
+	public final fun boxesOf (II)Ljava/util/List;
+	public final fun caretAt (I)Lio/github/yuroyami/kitepdf/core/KiteRectangle;
+	public final fun getAnnotation ()Lio/github/yuroyami/kitepdf/PdfAnnotation;
+	public final fun getColor ()Lio/github/yuroyami/kitepdf/core/render/RgbColor;
+	public final fun getText ()Ljava/lang/String;
+	public final fun offsetAt (DD)I
+	public final fun renderTo (Lio/github/yuroyami/kitepdf/core/render/KiteCanvas;Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;)V
+}
+
 public final class io/github/yuroyami/kitepdf/PdfFormField {
 	public static final field Companion Lio/github/yuroyami/kitepdf/PdfFormField$Companion;
 	public final fun choiceContentPadding (I)D
@@ -974,6 +984,8 @@ public final class io/github/yuroyami/kitepdf/PdfPage : io/github/yuroyami/kitep
 	public final fun annotationArea (Lio/github/yuroyami/kitepdf/PdfAnnotation;)Lio/github/yuroyami/kitepdf/core/KiteRectangle;
 	public fun displayToDeviceBase ()Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;
 	public final fun extractText ()Ljava/lang/String;
+	public final fun fieldText (Lio/github/yuroyami/kitepdf/PdfWidgetHit;Ljava/lang/String;Lio/github/yuroyami/kitepdf/PdfFormState;)Lio/github/yuroyami/kitepdf/PdfFieldText;
+	public static synthetic fun fieldText$default (Lio/github/yuroyami/kitepdf/PdfPage;Lio/github/yuroyami/kitepdf/PdfWidgetHit;Ljava/lang/String;Lio/github/yuroyami/kitepdf/PdfFormState;ILjava/lang/Object;)Lio/github/yuroyami/kitepdf/PdfFieldText;
 	public final fun formFieldAt (DD)Lio/github/yuroyami/kitepdf/PdfFormField;
 	public fun getAnimations ()Ljava/util/List;
 	public final fun getAnnotationReferences ()Ljava/util/List;

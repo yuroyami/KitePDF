@@ -8,6 +8,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -45,6 +46,7 @@ import io.github.yuroyami.kitepdf.PdfScriptHandler
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -147,7 +149,8 @@ private fun FieldInput(
         } ?: selected?.freeText ?: selected?.unresolvedValues?.firstOrNull() else null
         KeystrokePipeline(face ?: scripts.formState.value(fieldName) ?: "")
     }
-    var value by remember { mutableStateOf(TextFieldValue(pipeline.screen, TextRange(pipeline.screen.length))) }
+    // The caret starts at the letter that the reader tapped, and at the end when no tap opened the field (#1305).
+    var value by remember { mutableStateOf(TextFieldValue(pipeline.screen, TextRange(state.takeCaretMove(pipeline.screen.length) ?: pipeline.screen.length))) }
     var hadFocus by remember { mutableStateOf(false) }
     val typed = remember { Channel<Unit>(Channel.CONFLATED) }
     var inFlight by remember { mutableStateOf<InputKeystroke?>(null) }
@@ -155,6 +158,20 @@ private fun FieldInput(
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(Unit) { if (current()) requester.requestFocus() }
+
+    // The form layer draws the caret and the selection, since the input itself has no colour (#1305).
+    SideEffect { if (current()) state.fieldSelection = value.selection }
+    LaunchedEffect(state.caretMove) {
+        if (current()) state.takeCaretMove(value.text.length)?.let { value = TextFieldValue(value.text, TextRange(it)) }
+    }
+    LaunchedEffect(value.text, value.selection, state.caretMove) {
+        state.caretShown = true
+        while (true) {
+            delay(CARET_BLINK_MILLIS)
+            backOnComposeThread()
+            state.caretShown = !state.caretShown
+        }
+    }
 
     DisposableEffect(state, session) {
         val capture: (KiteDocViewState.ChoiceSession) -> (suspend () -> Unit)? = capture@{ target ->
@@ -271,6 +288,16 @@ private fun FieldInput(
             },
     )
 }
+
+/** The insertion point that the last tap asked for, in a text of [length], once. */
+private fun KiteDocViewState.takeCaretMove(length: Int): Int? {
+    val move = caretMove ?: return null
+    caretMove = null
+    return move.offset.coerceIn(0, length)
+}
+
+/** How long the caret shows and hides, as a platform text field does. */
+private const val CARET_BLINK_MILLIS = 500L
 
 /**
  * Tab goes to the next field and Shift with Tab to the one before it, as in a list or a choice

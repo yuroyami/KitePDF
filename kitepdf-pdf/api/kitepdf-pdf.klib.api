@@ -1193,6 +1193,20 @@ final class io.github.yuroyami.kitepdf/PdfDocumentInfo { // io.github.yuroyami.k
     final object Companion // io.github.yuroyami.kitepdf/PdfDocumentInfo.Companion|null[0]
 }
 
+final class io.github.yuroyami.kitepdf/PdfFieldText { // io.github.yuroyami.kitepdf/PdfFieldText|null[0]
+    final val annotation // io.github.yuroyami.kitepdf/PdfFieldText.annotation|{}annotation[0]
+        final fun <get-annotation>(): io.github.yuroyami.kitepdf/PdfAnnotation // io.github.yuroyami.kitepdf/PdfFieldText.annotation.<get-annotation>|<get-annotation>(){}[0]
+    final val color // io.github.yuroyami.kitepdf/PdfFieldText.color|{}color[0]
+        final fun <get-color>(): io.github.yuroyami.kitepdf.core.render/RgbColor // io.github.yuroyami.kitepdf/PdfFieldText.color.<get-color>|<get-color>(){}[0]
+    final val text // io.github.yuroyami.kitepdf/PdfFieldText.text|{}text[0]
+        final fun <get-text>(): kotlin/String // io.github.yuroyami.kitepdf/PdfFieldText.text.<get-text>|<get-text>(){}[0]
+
+    final fun boxesOf(kotlin/Int, kotlin/Int): kotlin.collections/List<io.github.yuroyami.kitepdf.core/KiteRectangle> // io.github.yuroyami.kitepdf/PdfFieldText.boxesOf|boxesOf(kotlin.Int;kotlin.Int){}[0]
+    final fun caretAt(kotlin/Int): io.github.yuroyami.kitepdf.core/KiteRectangle // io.github.yuroyami.kitepdf/PdfFieldText.caretAt|caretAt(kotlin.Int){}[0]
+    final fun offsetAt(kotlin/Double, kotlin/Double): kotlin/Int // io.github.yuroyami.kitepdf/PdfFieldText.offsetAt|offsetAt(kotlin.Double;kotlin.Double){}[0]
+    final fun renderTo(io.github.yuroyami.kitepdf.core.render/KiteCanvas, io.github.yuroyami.kitecanvas.vector/KiteMatrix) // io.github.yuroyami.kitepdf/PdfFieldText.renderTo|renderTo(io.github.yuroyami.kitepdf.core.render.KiteCanvas;io.github.yuroyami.kitecanvas.vector.KiteMatrix){}[0]
+}
+
 final class io.github.yuroyami.kitepdf/PdfFormField { // io.github.yuroyami.kitepdf/PdfFormField|null[0]
     final val additionalActions // io.github.yuroyami.kitepdf/PdfFormField.additionalActions|{}additionalActions[0]
         final fun <get-additionalActions>(): io.github.yuroyami.kitepdf/PdfWidgetActions? // io.github.yuroyami.kitepdf/PdfFormField.additionalActions.<get-additionalActions>|<get-additionalActions>(){}[0]
@@ -1516,6 +1530,7 @@ final class io.github.yuroyami.kitepdf/PdfPage : io.github.yuroyami.kitepdf.core
     final fun annotationArea(io.github.yuroyami.kitepdf/PdfAnnotation): io.github.yuroyami.kitepdf.core/KiteRectangle // io.github.yuroyami.kitepdf/PdfPage.annotationArea|annotationArea(io.github.yuroyami.kitepdf.PdfAnnotation){}[0]
     final fun displayToDeviceBase(): io.github.yuroyami.kitecanvas.vector/KiteMatrix // io.github.yuroyami.kitepdf/PdfPage.displayToDeviceBase|displayToDeviceBase(){}[0]
     final fun extractText(): kotlin/String // io.github.yuroyami.kitepdf/PdfPage.extractText|extractText(){}[0]
+    final fun fieldText(io.github.yuroyami.kitepdf/PdfWidgetHit, kotlin/String, io.github.yuroyami.kitepdf/PdfFormState? = ...): io.github.yuroyami.kitepdf/PdfFieldText? // io.github.yuroyami.kitepdf/PdfPage.fieldText|fieldText(io.github.yuroyami.kitepdf.PdfWidgetHit;kotlin.String;io.github.yuroyami.kitepdf.PdfFormState?){}[0]
     final fun formFieldAt(kotlin/Double, kotlin/Double): io.github.yuroyami.kitepdf/PdfFormField? // io.github.yuroyami.kitepdf/PdfPage.formFieldAt|formFieldAt(kotlin.Double;kotlin.Double){}[0]
     final fun pageToDeviceBase(): io.github.yuroyami.kitecanvas.vector/KiteMatrix // io.github.yuroyami.kitepdf/PdfPage.pageToDeviceBase|pageToDeviceBase(){}[0]
     final fun readingOrder(): kotlin.collections/List<io.github.yuroyami.kitepdf.core/KiteReadingItem> // io.github.yuroyami.kitepdf/PdfPage.readingOrder|readingOrder(){}[0]

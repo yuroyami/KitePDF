@@ -427,6 +427,27 @@ public class PdfPage internal constructor(
         AppearancePlacement.area(annotation, rotationNormalized, document)
 
     /**
+     * Where the letters of [text] are in the widget [hit], a text field that a reader edits, for a
+     * viewer that draws a caret and a selection in it and moves the insertion point to a tap. The
+     * page shows [text] in the look it gives a value that a reader types, with the colour that
+     * [formState] holds. Null for a field that is not a text field, and for a widget that
+     * [formState] or its own flags hide.
+     *
+     * ```kotlin
+     * val layout = page.fieldText(hit, "value", state)
+     * val caret = layout?.caretAt(layout.offsetAt(x, y))
+     * ```
+     */
+    public fun fieldText(hit: PdfWidgetHit, text: String, formState: PdfFormState? = null): PdfFieldText? {
+        val field = hit.field
+        val reference = hit.widget.reference
+        if (field.type != PdfFormField.FieldType.Text || reference == null) return null
+        val annotation = annotationEntries.firstOrNull { it.first == reference }?.second ?: return null
+        if (formState?.hiddenOverride(field.fullyQualifiedName, hit.widgetIndex) ?: annotation.isHidden) return null
+        return PdfFieldText.of(this, formState, annotation, field, text)
+    }
+
+    /**
      * The indirect references of this page's annotations, in the order `/Annots` lists them.
      * A caller that has an annotation's reference, such as a form field's widget, uses this to
      * find which page holds it, without building every annotation.
