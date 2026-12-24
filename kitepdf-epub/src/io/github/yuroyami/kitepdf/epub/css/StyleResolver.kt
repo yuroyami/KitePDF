@@ -310,6 +310,18 @@ internal class StyleResolver(
             return if (t.endsWith("%")) "$n%" else "${n}px"
         }
         val align = attr("align")?.lowercase()
+        // 15.3.7: the type of a list and of an item. A letter's case picks the case of the numbers (#1218).
+        if (el.tag in LIST_TAGS) attr("type")?.let { type ->
+            val style = when (type) {
+                "1" -> "decimal"
+                "a" -> "lower-alpha"
+                "A" -> "upper-alpha"
+                "i" -> "lower-roman"
+                "I" -> "upper-roman"
+                else -> type.lowercase().takeIf { it == "disc" || it == "circle" || it == "square" || it == "none" }
+            }
+            style?.let { offer("list-style-type", it, w) }
+        }
         when (el.tag) {
             // 15.3.3: align on div, p and the headings is text-align.
             "div", "p", "h1", "h2", "h3", "h4", "h5", "h6", "caption", "legend", "td", "th", "tr", "thead", "tbody", "tfoot" ->
@@ -1900,6 +1912,7 @@ internal class StyleResolver(
         val ABSOLUTE_UNITS = setOf("px", "pt", "pc", "in", "cm", "mm", "q")
         val AUTO_SKIPPED = setOf("bdi", "script", "style", "textarea")
         val VALID_DIRS = setOf("ltr", "rtl", "auto")
+        val LIST_TAGS = setOf("ol", "ul", "li", "dir", "menu")
 
         /** The elements whose `bgcolor` is their background colour (HTML, 15.3.8 and 15.3.1). */
         val BGCOLOR_TAGS = setOf("body", "table", "thead", "tbody", "tfoot", "tr", "td", "th")

@@ -137,7 +137,10 @@ internal class BoxBuilder(
         private val inl = Inline()
         private var pendingMarker = marker
         private val childAncestors = if (isRoot || anonymous) ancestors else listOf(el) + ancestors
-        private var ordinal = el.attrs["start"]?.toIntOrNull() ?: 1
+        // HTML, 4.4.5: a reversed list counts down from the number of its items (#1218).
+        private val step = if (el.tag == "ol" && "reversed" in el.attrs) -1 else 1
+        private var ordinal = el.attrs["start"]?.trim()?.toIntOrNull()
+            ?: if (step > 0) 1 else el.children.count { it is KiteXmlNode.Element && it.tag == "li" }
         // Ids seen on inline descendants (they get no box of their own). The
         // first block-level box hoisted after an id claims it, so a footnote
         // target like <span id><div>note</div></span> anchors to the note
@@ -198,6 +201,12 @@ internal class BoxBuilder(
             children.addAll(boxes)
         }
 
+        /** The marker of [item], whose number `value` sets, and the next item's number after it (HTML, 4.4.8; #1218). */
+        private fun nextMarker(item: KiteXmlNode.Element, cs: ComputedStyle): String? {
+            item.attrs["value"]?.trim()?.toIntOrNull()?.let { ordinal = it }
+            return marker(cs, ordinal).also { ordinal += step }
+        }
+
         // ::before generated content precedes the element's own children. A
         // block-display pseudo becomes a synthetic block child; anything else
         // flows inline.
@@ -217,7 +226,7 @@ internal class BoxBuilder(
                 Display.NONE -> {}
                 Display.INLINE, Display.INLINE_BLOCK -> processInline(child, cs, childAncestors, inl, pendingAnchors, ::hoist, sem)
                 Display.TABLE -> land(cs, buildTable(child, cs, childAncestors, sem))
-                Display.LIST_ITEM -> return BuildFrame(child, cs, childAncestors, marker(cs, ordinal++).takeIf { cs.visible }, cs.ink, parentSem = sem)
+                Display.LIST_ITEM -> return BuildFrame(child, cs, childAncestors, nextMarker(child, cs).takeIf { cs.visible }, cs.ink, parentSem = sem)
                 // BLOCK, plus stray table parts outside a table: treat as blocks (no text lost).
                 else -> return BuildFrame(child, cs, childAncestors, null, CssColor.BLACK, parentSem = sem)
             }
