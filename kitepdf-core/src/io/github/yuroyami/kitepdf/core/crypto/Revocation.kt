@@ -1,14 +1,28 @@
-package io.github.yuroyami.kitepdf.crypto.sig
+package io.github.yuroyami.kitepdf.core.crypto
 
+import io.github.yuroyami.kitepdf.core.KiteRawApi
 import io.github.yuroyami.kitepdf.core.Sha1
 
 /** What revocation data says about one certificate (#447). */
-internal enum class RevocationState { GOOD, REVOKED, UNKNOWN }
+@KiteRawApi
+public enum class RevocationState {
+    /** The issuer says that the certificate is good. */
+    GOOD,
+
+    /** The issuer says that it was revoked. */
+    REVOKED,
+
+    /** No data that counts says anything. */
+    UNKNOWN,
+}
 
 /** A revocation state and, for a revoked certificate, the time of its revocation as written. */
-internal class RevocationResult(val state: RevocationState, val revokedAt: String? = null) {
-    companion object {
-        val UNKNOWN = RevocationResult(RevocationState.UNKNOWN)
+@KiteRawApi
+public class RevocationResult internal constructor(public val state: RevocationState, public val revokedAt: String? = null) {
+    @KiteRawApi
+    public companion object {
+        /** The answer when nobody says anything. */
+        public val UNKNOWN: RevocationResult = RevocationResult(RevocationState.UNKNOWN)
     }
 }
 
@@ -21,9 +35,10 @@ private fun currentAt(thisUpdate: Long?, nextUpdate: Long?, at: Long): Boolean =
     if (nextUpdate != null) nextUpdate >= at else thisUpdate != null && thisUpdate >= at
 
 /** A certificate revocation list (RFC 5280, 5.1): the serial numbers that its issuer revoked. */
-internal class Crl(
+@KiteRawApi
+public class Crl internal constructor(
     private val tbs: ByteArray,
-    val issuerDer: ByteArray,
+    internal val issuerDer: ByteArray,
     private val revoked: Map<BigNat, String?>,
     private val signatureAlgorithm: String,
     private val signatureParameters: Asn1Node?,
@@ -36,7 +51,7 @@ internal class Crl(
     private val scope: Scope = Scope(),
 ) {
     /** The scope an issuing distribution point gives the list (RFC 5280, 5.2.5). */
-    class Scope(
+    internal class Scope(
         val onlyUserCerts: Boolean = false,
         val onlyCaCerts: Boolean = false,
         val onlySomeReasons: Boolean = false,
@@ -45,7 +60,7 @@ internal class Crl(
     )
 
     /** True when [issuer] signed this list. */
-    fun signedBy(issuer: X509): Boolean =
+    internal fun signedBy(issuer: X509): Boolean =
         issuer.key != null && Signatures.verify(signatureAlgorithm, signatureParameters, null, issuer.key, tbs, signature) == true
 
     /**
@@ -57,7 +72,7 @@ internal class Crl(
      * extension KitePDF does not process, or whose scope leaves [cert] out, says nothing (5.2, 5.2.5,
      * 6.3.3 (b)). With no time of interest, any list that covers [cert] counts.
      */
-    fun check(cert: X509, at: Long? = null): RevocationResult? {
+    internal fun check(cert: X509, at: Long? = null): RevocationResult? {
         if (!usable || scope.onlyAttributeCerts || scope.indirect) return null
         if (scope.onlyCaCerts && !cert.isCa || scope.onlyUserCerts && cert.isCa) return null
         if (revoked.containsKey(cert.serial)) return RevocationResult(RevocationState.REVOKED, revoked[cert.serial])
@@ -67,9 +82,10 @@ internal class Crl(
         return RevocationResult(RevocationState.GOOD)
     }
 
-    companion object {
+    @KiteRawApi
+    public companion object {
         /** The list encoded at [offset] of [bytes], or null when it is not one. */
-        fun parse(bytes: ByteArray, offset: Int = 0): Crl? = runCatching {
+        public fun parse(bytes: ByteArray, offset: Int = 0): Crl? = runCatching {
             val list = Asn1.read(bytes, offset) ?: return null
             if (list.tag != Asn1.SEQUENCE || list.children.size != 3) return null
             val tbs = list.children[0]
@@ -129,7 +145,8 @@ internal class Crl(
  * An OCSP response (RFC 6960, 4.2.1): its signer states the status of certificates that it names
  * by the hashes of their issuer's name and key, and their serial numbers.
  */
-internal class OcspResponse(
+@KiteRawApi
+public class OcspResponse internal constructor(
     private val tbs: ByteArray,
     private val responderName: ByteArray?,
     private val responderKeyHash: ByteArray?,
@@ -139,7 +156,7 @@ internal class OcspResponse(
     private val signature: ByteArray,
     private val certs: List<X509>,
 ) {
-    class Single(
+    internal class Single(
         val hash: Hash,
         val issuerNameHash: ByteArray,
         val issuerKeyHash: ByteArray,
@@ -157,7 +174,7 @@ internal class OcspResponse(
      * of interest [at], a response whose nextUpdate has passed is unreliable (4.2.2.1), and one with
      * no nextUpdate gives a good status only when it was produced at or after [at] (#1001).
      */
-    fun check(cert: X509, issuer: X509, at: Long? = null): RevocationResult? {
+    internal fun check(cert: X509, issuer: X509, at: Long? = null): RevocationResult? {
         val single = responses.firstOrNull { s ->
             s.serial == cert.serial &&
                 s.issuerNameHash.contentEquals(s.hash.digest(cert.issuerDer)) &&
@@ -181,12 +198,13 @@ internal class OcspResponse(
         else -> false
     }
 
-    companion object {
+    @KiteRawApi
+    public companion object {
         private const val BASIC = "1.3.6.1.5.5.7.48.1.1"
         private const val OCSP_SIGNING = "1.3.6.1.5.5.7.3.9"
 
         /** The response encoded at [offset] of [bytes]: a whole OCSPResponse, or the BasicOCSPResponse inside one. */
-        fun parse(bytes: ByteArray, offset: Int = 0): OcspResponse? = runCatching {
+        public fun parse(bytes: ByteArray, offset: Int = 0): OcspResponse? = runCatching {
             val outer = Asn1.read(bytes, offset) ?: return null
             if (outer.tag != Asn1.SEQUENCE) return null
             val basic = if (outer.children.firstOrNull()?.tag == 0x0A) {

@@ -1,16 +1,22 @@
-package io.github.yuroyami.kitepdf.crypto.sig
+package io.github.yuroyami.kitepdf.core.crypto
+
+import io.github.yuroyami.kitepdf.core.KiteRawApi
 
 /**
  * A non-negative integer of any size, for the arithmetic of RSA and elliptic curve signatures
  * (#203). The limbs are 32-bit and little-endian, with no zero limb on top, so zero has none.
  */
-internal class BigNat private constructor(private val mag: IntArray) : Comparable<BigNat> {
+@KiteRawApi
+public class BigNat private constructor(private val mag: IntArray) : Comparable<BigNat> {
 
-    val isZero: Boolean get() = mag.isEmpty()
+    /** Whether this is nought. */
+    internal val isZero: Boolean get() = mag.isEmpty()
 
-    val bitLength: Int get() = if (mag.isEmpty()) 0 else (mag.size - 1) * 32 + (32 - mag.last().countLeadingZeroBits())
+    /** How many bits it takes, without zeros on top. */
+    internal val bitLength: Int get() = if (mag.isEmpty()) 0 else (mag.size - 1) * 32 + (32 - mag.last().countLeadingZeroBits())
 
-    fun testBit(n: Int): Boolean {
+    /** Whether bit [n] is set, counted from the lowest one. */
+    internal fun testBit(n: Int): Boolean {
         val i = n ushr 5
         return i < mag.size && (mag[i] ushr (n and 31)) and 1 != 0
     }
@@ -29,7 +35,7 @@ internal class BigNat private constructor(private val mag: IntArray) : Comparabl
 
     override fun hashCode(): Int = mag.contentHashCode()
 
-    operator fun plus(other: BigNat): BigNat {
+    internal operator fun plus(other: BigNat): BigNat {
         val (a, b) = if (mag.size >= other.mag.size) mag to other.mag else other.mag to mag
         val r = IntArray(a.size + 1)
         var carry = 0L
@@ -43,7 +49,7 @@ internal class BigNat private constructor(private val mag: IntArray) : Comparabl
     }
 
     /** This minus [other], which must not be larger. */
-    operator fun minus(other: BigNat): BigNat {
+    internal operator fun minus(other: BigNat): BigNat {
         require(this >= other) { "negative result" }
         val r = IntArray(mag.size)
         var borrow = 0L
@@ -55,7 +61,7 @@ internal class BigNat private constructor(private val mag: IntArray) : Comparabl
         return normalized(r)
     }
 
-    operator fun times(other: BigNat): BigNat {
+    internal operator fun times(other: BigNat): BigNat {
         if (isZero || other.isZero) return ZERO
         val r = IntArray(mag.size + other.mag.size)
         for (i in mag.indices) {
@@ -72,10 +78,11 @@ internal class BigNat private constructor(private val mag: IntArray) : Comparabl
         return normalized(r)
     }
 
-    operator fun rem(m: BigNat): BigNat = divRem(m).second
+    /** The remainder of a division by [m], which is not nought. */
+    internal operator fun rem(m: BigNat): BigNat = divRem(m).second
 
     /** The quotient and the remainder of this by [divisor] (Knuth, TAOCP 4.3.1, algorithm D). */
-    fun divRem(divisor: BigNat): Pair<BigNat, BigNat> {
+    internal fun divRem(divisor: BigNat): Pair<BigNat, BigNat> {
         require(!divisor.isZero) { "division by zero" }
         if (this < divisor) return ZERO to this
         if (divisor.mag.size == 1) {
@@ -141,7 +148,7 @@ internal class BigNat private constructor(private val mag: IntArray) : Comparabl
     }
 
     /** This times 2 to the power [bits]. */
-    fun shl(bits: Int): BigNat {
+    internal fun shl(bits: Int): BigNat {
         if (isZero || bits == 0) return this
         val limbs = bits / 32
         val shifted = shiftLeft(mag, bits % 32, extra = 1)
@@ -149,7 +156,7 @@ internal class BigNat private constructor(private val mag: IntArray) : Comparabl
     }
 
     /** This to the power [exponent], modulo [modulus]. */
-    fun modPow(exponent: BigNat, modulus: BigNat): BigNat {
+    internal fun modPow(exponent: BigNat, modulus: BigNat): BigNat {
         var result = ONE % modulus
         val base = this % modulus
         for (i in exponent.bitLength - 1 downTo 0) {
@@ -160,7 +167,7 @@ internal class BigNat private constructor(private val mag: IntArray) : Comparabl
     }
 
     /** The big-endian bytes of this, left-padded with zeros to [length]. Null when it does not fit. */
-    fun toBytes(length: Int = (bitLength + 7) / 8): ByteArray? {
+    public fun toBytes(length: Int = (bitLength + 7) / 8): ByteArray? {
         if ((bitLength + 7) / 8 > length) return null
         val out = ByteArray(length)
         for (i in 0 until length) {
@@ -171,19 +178,21 @@ internal class BigNat private constructor(private val mag: IntArray) : Comparabl
         return out
     }
 
-    companion object {
+    @KiteRawApi
+    public companion object {
         private const val MASK = 0xFFFFFFFFL
 
-        val ZERO = BigNat(IntArray(0))
-        val ONE = of(1)
+            internal val ZERO = BigNat(IntArray(0))
+        internal val ONE = of(1)
 
-        fun of(value: Long): BigNat {
+        /** [value], which is not negative. */
+        internal fun of(value: Long): BigNat {
             require(value >= 0)
             return normalized(intArrayOf(value.toInt(), (value ushr 32).toInt()))
         }
 
         /** The unsigned big-endian integer in [bytes] from [offset], [length] bytes long. */
-        fun fromBytes(bytes: ByteArray, offset: Int = 0, length: Int = bytes.size - offset): BigNat {
+        public fun fromBytes(bytes: ByteArray, offset: Int = 0, length: Int = bytes.size - offset): BigNat {
             val limbs = IntArray((length + 3) / 4)
             for (i in 0 until length) {
                 val b = bytes[offset + length - 1 - i].toInt() and 0xFF
@@ -192,7 +201,8 @@ internal class BigNat private constructor(private val mag: IntArray) : Comparabl
             return normalized(limbs)
         }
 
-        fun fromHex(hex: String): BigNat {
+        /** The integer that [hex] writes. White space in it counts for nothing. */
+        internal fun fromHex(hex: String): BigNat {
             val clean = hex.filter { !it.isWhitespace() }
             val padded = if (clean.length % 2 == 1) "0$clean" else clean
             return fromBytes(ByteArray(padded.length / 2) { padded.substring(it * 2, it * 2 + 2).toInt(16).toByte() })

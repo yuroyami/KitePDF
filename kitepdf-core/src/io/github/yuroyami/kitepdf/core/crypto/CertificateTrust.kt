@@ -1,0 +1,142 @@
+package io.github.yuroyami.kitepdf.core.crypto
+
+import io.github.yuroyami.kitepdf.core.KiteRawApi
+
+/**
+ * The certificate chain of a signer and whether to trust it (RFC 5280, 6.1): one set of rules for
+ * the signatures of every format. [trustAnchors] are the certificates in DER that the caller
+ * trusts, and [revocationData] CRLs and OCSP responses in DER. Data that does not read is left out.
+ */
+@KiteRawApi
+public class CertificateTrust(trustAnchors: List<ByteArray>, revocationData: List<ByteArray> = emptyList()) {
+
+    /** The trust anchors that read. */
+    public val anchors: List<X509> = trustAnchors.mapNotNull { X509.parse(it) }
+
+    // The revocation data found so far: the caller's, then what a signature brings along.
+    private val crls = ArrayList<Crl>()
+    private val ocsps = ArrayList<OcspResponse>()
+
+    init {
+        for (data in revocationData) {
+            Crl.parse(data)?.let { crls += it } ?: OcspResponse.parse(data)?.let { ocsps += it }
+        }
+    }
+
+    /** Adds the revocation data that a signature carries itself. */
+    public fun add(crls: List<Crl>, ocsps: List<OcspResponse>) {
+        this.crls += crls
+        this.ocsps += ocsps
+    }
+
+    /**
+     * The chain from [cert] upwards through [pool], which should end with [anchors]: each next
+     * certificate names the last one's issuer and signed it.
+     */
+    public fun chainOf(cert: X509, pool: List<X509>): List<X509> {
+        val chain = mutableListOf(cert)
+        while (chain.size < MAX_CHAIN) {
+            val last = chain.last()
+            if (last.issuerDer.contentEquals(last.subjectDer) && last.signedBy(last)) break
+            val issuer = pool.firstOrNull { candidate ->
+                chain.none { it.der.contentEquals(candidate.der) } && candidate.subjectDer.contentEquals(last.issuerDer) && last.signedBy(candidate)
+            } ?: break
+            chain += issuer
+        }
+        return chain
+    }
+
+    /** Where [chain] reaches its first trust anchor, or -1 when it reaches none. */
+    public fun anchorIn(chain: List<X509>): Int = chain.indexOfFirst { c -> anchors.any { it.der.contentEquals(c.der) } }
+
+    /**
+     * Why the path from the signer to the trust anchor at [anchorAt] breaks RFC 5280, 6.1, or null
+     * when it holds (#999). The anchor itself is exempt, as the caller chose to trust it (6.1.1 (d)).
+     */
+    public fun pathProblem(chain: List<X509>, anchorAt: Int): String? {
+        for (i in 0 until anchorAt) {
+            val cert = chain[i]
+            cert.unknownCritical.firstOrNull()?.let {
+                return "the chain is not trusted: ${cert.commonName} has a critical extension $it that KitePDF does not process"
+            }
+            if (i > 0) canIssue(chain, i, anchorAt)?.let { return it }
+        }
+        return null
+    }
+
+    /** Why [chain]'s certificate at [i], below the anchor at [anchorAt], may not issue the one before it, or null. */
+    private fun canIssue(chain: List<X509>, i: Int, anchorAt: Int): String? {
+        if (i >= anchorAt) return null
+        val cert = chain[i]
+        val issued = chain[i - 1].commonName
+        // 6.1.4 (k): an issuer is a CA by its basicConstraints; a certificate without them is none.
+        if (!cert.isCa) return "the chain is not trusted: ${cert.commonName}, which issued $issued, is not a CA"
+        // 6.1.4 (n): a key usage extension must allow certificate signing.
+        if (cert.hasKeyUsage && !cert.keyCertSign) {
+            return "the chain is not trusted: the key usage of ${cert.commonName}, which issued $issued, does not allow certificate signing"
+        }
+        // 6.1.4 (l) and (m): the CAs below this one, the signer left out, may not pass its path length.
+        cert.pathLength?.let { limit ->
+            if (i - 1 > limit) return "the chain is not trusted: ${cert.commonName} allows $limit CAs below it and has ${i - 1}"
+        }
+        return null
+    }
+
+    /**
+     * Why [signer]'s certificate may not sign data, or null (#1000). RFC 5280, 4.2.1.3: a key that
+     * signs data has digitalSignature or nonRepudiation when the certificate limits its key usage.
+     */
+    public fun purposeProblem(signer: X509): String? =
+        if (signer.hasKeyUsage && !signer.signsData) "the chain is not trusted: the key usage of ${signer.commonName} does not allow signing" else null
+
+    /** Why [authority] may not stamp time (RFC 3161, 2.3), or null. */
+    public fun timeStampingProblem(authority: X509): String? {
+        if (authority.extendedKeyUsages == listOf(TIME_STAMPING) && authority.extendedKeyUsageCritical) return null
+        return "the timestamp is not trusted: ${authority.commonName} is not a time stamping authority, " +
+            "whose certificate has the one critical extended key usage id-kp-timeStamping"
+    }
+
+    /**
+     * The first certificate of [chain] that was not valid at [time], in seconds since 1970 in UTC, or
+     * null (RFC 5280, 6.1.3 (a)(2), #634). The anchor at [anchorAt] and what is above it do not count.
+     */
+    public fun expiredIn(chain: List<X509>, anchorAt: Int, time: Long): X509? =
+        (if (anchorAt >= 0) chain.subList(0, anchorAt) else chain).firstOrNull { !validAt(it, time) }
+
+    /** Whether [time] lies inside [cert]'s validity period; a date that does not read limits nothing. */
+    private fun validAt(cert: X509, time: Long): Boolean {
+        val from = asn1Seconds(cert.notBefore)
+        val until = asn1Seconds(cert.notAfter)
+        return (from == null || time >= from) && (until == null || time <= until)
+    }
+
+    /**
+     * What the revocation data says about each certificate of [chain] at the time [at]. Data counts
+     * only from an issuer that may issue: a false issuer signs no CRL. [pathHolds] says that
+     * [pathProblem] found nothing for the anchor at [anchorAt].
+     */
+    public fun revocationsOf(chain: List<X509>, anchorAt: Int, pathHolds: Boolean, at: Long?): List<RevocationResult> = chain.mapIndexed { i, cert ->
+        val issuer = chain.getOrNull(i + 1)?.takeIf { pathHolds || i + 1 <= anchorAt && canIssue(chain, i + 1, anchorAt) == null }
+        revocationOf(cert, issuer, at)
+    }
+
+    /**
+     * What the revocation data says about [cert], issued by [issuer]. Only data that the issuer
+     * signed counts, or an OCSP responder that the issuer delegated to. A revocation outweighs
+     * a good status from another source. Without an issuer, as for a root, nothing is known.
+     */
+    public fun revocationOf(cert: X509, issuer: X509?, at: Long?): RevocationResult {
+        issuer ?: return RevocationResult.UNKNOWN
+        val results = crls.filter { it.issuerDer.contentEquals(cert.issuerDer) && it.signedBy(issuer) }.mapNotNull { it.check(cert, at) } +
+            ocsps.mapNotNull { it.check(cert, issuer, at) }
+        return results.firstOrNull { it.state == RevocationState.REVOKED }
+            ?: results.firstOrNull { it.state == RevocationState.GOOD }
+            ?: RevocationResult.UNKNOWN
+    }
+
+    private companion object {
+        const val TIME_STAMPING = "1.3.6.1.5.5.7.3.8"
+
+        const val MAX_CHAIN = 10
+    }
+}
