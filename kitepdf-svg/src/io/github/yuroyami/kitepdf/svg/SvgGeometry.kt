@@ -83,6 +83,7 @@ public class SvgGeometry(
             element === root || element.tag == "style" -> return reset()
             // A selector of the document around the SVG may look at any element from here.
             hostStyle != null && (local == "class" || local == "id") -> return reset()
+            made?.styles?.looksAround(local) == true -> return reset()
             local == "id" -> made?.forgetIds()
         }
         forget(element)
@@ -92,7 +93,7 @@ public class SvgGeometry(
     /** Reads [parent] again after [child] came into it or went out of it. */
     public fun childChanged(parent: KiteXmlNode.Element, child: KiteXmlNode.Element) {
         epoch++
-        if (hostStyle != null) return reset()
+        if (hostStyle != null || made?.styles?.looksAround(null) == true) return reset()
         var ids = false
         val pending = arrayListOf(child)
         while (pending.isNotEmpty()) {
@@ -110,7 +111,7 @@ public class SvgGeometry(
     /** Reads [parent] again after the text in it changed. */
     public fun textChanged(parent: KiteXmlNode.Element) {
         epoch++
-        if (parent.tag == "style") reset() else forgetAbove(parent)
+        if (parent.tag == "style" || made?.styles?.looksAround(null) == true) reset() else forgetAbove(parent)
     }
 
     /** Reads everything again. */

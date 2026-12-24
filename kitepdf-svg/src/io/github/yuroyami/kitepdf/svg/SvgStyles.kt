@@ -8,7 +8,7 @@ import io.github.yuroyami.kitepdf.core.xml.KiteXmlNode
  * declarations last (SVG 1.1, 6.4 and 6.6; CSS 2.2, 6.4, #89). The immutable
  * result is shared by concurrent renders, including referenced definitions.
  *
- * Selectors cover types, *, classes, IDs and their compounds. A selector list
+ * [SvgSelector] says which selectors there are (#1358). A selector list
  * containing unsupported syntax is ignored as a whole, never shortened into
  * a selector that could match a different element (CSS 2.2, 4.1.7 and 5.2).
  *
@@ -34,8 +34,19 @@ internal class SvgStyles(
         liveValues.remove(el)
     }
 
+    /** Cascades every element again the next time, after a change that a selector looks at from elsewhere. */
+    fun forgetAll() {
+        liveValues.clear()
+    }
+
+    private fun rulesNow(): List<Rule> = liveRules ?: rulesOf(elements()).also { liveRules = it }
+
+    /** Whether the style of one element can change with the [attribute] of another, or with where another is when that is null. */
+    fun looksAround(attribute: String?): Boolean =
+        rulesNow().any { it.selector.looksAround && (attribute == null || attribute in it.selector.attributes) }
+
     private fun liveValue(el: KiteXmlNode.Element, name: String): String? {
-        val rules = liveRules ?: rulesOf(elements()).also { liveRules = it }
+        val rules = rulesNow()
         if (rules.isEmpty() && host == null && "style" !in el.attrs) return el.attrs[name]?.trim()?.takeUnless { '!' in it }
         return liveValues.getOrPut(el) { cascade(el, rules, host?.invoke(el)?.let(::declarations).orEmpty()) }[name]
     }
@@ -95,22 +106,9 @@ internal class SvgStyles(
         }
     }
 
-    private data class Specificity(val ids: Int, val classes: Int, val types: Int) : Comparable<Specificity> {
-        override fun compareTo(other: Specificity): Int =
-            compareValues(ids, other.ids).takeIf { it != 0 }
-                ?: compareValues(classes, other.classes).takeIf { it != 0 }
-                ?: compareValues(types, other.types)
-    }
-
-    private class Selector(val type: String?, val ids: List<String>, val classes: List<String>) {
-        val specificity = Specificity(ids.size, classes.size, if (type == null) 0 else 1)
-        fun matches(el: KiteXmlNode.Element, tokens: Set<String>): Boolean =
-            (type == null || type.lowercase() == el.tag) && ids.all { it == el.attrs["id"] } && classes.all { it in tokens }
-    }
-
     private class Declaration(val name: String, val value: String, val important: Boolean)
-    private class Rule(val selectors: List<Selector>, val declarations: List<Declaration>)
-    private class Winner(val declaration: Declaration, val inline: Boolean, val specificity: Specificity) {
+    private class Rule(val selector: SvgSelector<KiteXmlNode.Element>, val declarations: List<Declaration>)
+    private class Winner(val declaration: Declaration, val inline: Boolean, val specificity: Int) {
         fun replaces(old: Winner): Boolean = when {
             declaration.important != old.declaration.important -> declaration.important
             inline != old.inline -> inline
@@ -120,30 +118,27 @@ internal class SvgStyles(
 
     private fun cascade(el: KiteXmlNode.Element, rules: List<Rule>, hosted: List<Declaration>): Map<String, String> {
         val out = LinkedHashMap<String, Winner>()
-        val zero = Specificity(0, 0, 0)
         // Geometry and other XML attributes remain attributes, not CSS properties.
         for ((name, value) in el.attrs) {
-            if (name in PROPERTIES && '!' !in value) out[name] = Winner(Declaration(name, value.trim(), false), false, zero)
+            if (name in PROPERTIES && '!' !in value) out[name] = Winner(Declaration(name, value.trim(), false), false, 0)
         }
-        fun offer(declaration: Declaration, inline: Boolean, specificity: Specificity) {
+        fun offer(declaration: Declaration, inline: Boolean, specificity: Int) {
             val next = Winner(declaration, inline, specificity)
             val old = out[declaration.name]
             if (old == null || next.replaces(old)) out[declaration.name] = next
         }
-        for (declaration in hosted) offer(declaration, false, zero)
-        val classes = el.attrs["class"].orEmpty().split(CSS_SPACE).filter { it.isNotEmpty() }.toSet()
+        for (declaration in hosted) offer(declaration, false, 0)
         for (rule in rules) {
-            val specificity = rule.selectors.filter { it.matches(el, classes) }.maxOfOrNull { it.specificity } ?: continue
+            val specificity = rule.selector.specificityFor(el)
+            if (specificity < 0) continue
             for (declaration in rule.declarations) offer(declaration, false, specificity)
         }
-        for (declaration in declarations(el.attrs["style"].orEmpty())) offer(declaration, true, zero)
+        for (declaration in declarations(el.attrs["style"].orEmpty())) offer(declaration, true, 0)
         return out.mapValues { it.value.declaration.value }
     }
 
     companion object {
-        private val CSS_SPACE = Regex("[ \\t\\r\\n\\u000c]+")
         private val IMPORTANT = Regex("![ \\t\\n\\u000C\\r]*important[ \\t\\n\\u000C\\r]*$", RegexOption.IGNORE_CASE)
-        private val IDENT = Regex("-?[_a-zA-Z\\u0080-\\uffff][_a-zA-Z0-9\\u0080-\\uffff-]*")
         private val LENGTH = Regex("[+-]?(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?(?:px|pt|pc|in|cm|mm|q|em|ex|%)?", RegexOption.IGNORE_CASE)
         private val BLEND_MODES = setOf(
             "normal", "multiply", "screen", "overlay", "darken", "lighten", "color-dodge", "color-burn",
@@ -189,31 +184,6 @@ internal class SvgStyles(
             return selected?.value ?: el.attrs[name]
         }
 
-        private fun selector(raw: String): Selector? {
-            val s = raw.trim()
-            if (s.isEmpty()) return null
-            var at = 0
-            fun ident(): String? {
-                val match = IDENT.find(s, at)?.takeIf { it.range.first == at } ?: return null
-                at = match.range.last + 1
-                return match.value
-            }
-            val type = when (s[0]) {
-                '*' -> { at++; null }
-                '.', '#' -> null
-                else -> ident() ?: return null
-            }
-            val ids = ArrayList<String>()
-            val classes = ArrayList<String>()
-            while (at < s.length) {
-                val marker = s[at++]
-                if (marker != '.' && marker != '#') return null
-                val name = ident() ?: return null
-                if (marker == '.') classes.add(name) else ids.add(name)
-            }
-            return Selector(type, ids, classes)
-        }
-
         private fun parseRules(raw: String): List<Rule> {
             val s = withoutComments(raw)
             val out = ArrayList<Rule>()
@@ -231,10 +201,9 @@ internal class SvgStyles(
                 // At-rules (including nested @media) are deliberately skipped.
                 // Reading their inner text as ordinary rules would leak styles.
                 if (!prelude.startsWith('@')) {
-                    val selectors = prelude.split(',').map { selector(it) }
-                    if (selectors.isNotEmpty() && selectors.all { it != null }) {
+                    SvgSelector.orNull(prelude, StyledTree)?.let { selector ->
                         val declarations = declarations(s.substring(end + 1, close))
-                        if (declarations.isNotEmpty()) out.add(Rule(selectors.filterNotNull(), declarations))
+                        if (declarations.isNotEmpty()) out.add(Rule(selector, declarations))
                     }
                 }
                 at = (close + 1).coerceAtMost(s.length)

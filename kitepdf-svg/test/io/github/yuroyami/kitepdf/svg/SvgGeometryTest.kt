@@ -38,6 +38,22 @@ class SvgGeometryTest {
 
     private val shapes = Drawing(SHAPES)
 
+    /** A rule may look at the parent or at the place of an element, so a change there moves others too (#1358). */
+    @Test
+    fun a_change_reaches_the_elements_whose_selectors_look_at_it() {
+        val root = assertNotNull(SvgImage.parse("""<svg width="100" height="100"><style>.on rect { visibility: hidden } rect:first-child { stroke-width: 9 }</style><g><rect width="5" height="5"/><rect width="6" height="6"/></g></svg>""".encodeToByteArray())).root
+        val geometry = SvgGeometry(root)
+        val group = root.children.filterIsInstance<KiteXmlNode.Element>().first { it.tag == "g" }
+        val (first, second) = group.children.filterIsInstance<KiteXmlNode.Element>()
+        assertEquals(listOf(null, "9", null), listOf(geometry.styleOf(second, "visibility"), geometry.styleOf(first, "stroke-width"), geometry.styleOf(second, "stroke-width")))
+        group.attrs += "class" to "on"
+        geometry.attributeChanged(group, "class")
+        assertEquals("hidden", geometry.styleOf(second, "visibility"))
+        group.children.remove(first)
+        geometry.childChanged(group, first)
+        assertEquals("9", geometry.styleOf(second, "stroke-width"))
+    }
+
     @Test fun the_box_of_each_element_kind_is_that_of_the_browser() {
         val wrong = ArrayList<String>()
         for (line in BOXES.trim().lines()) {
