@@ -19,7 +19,7 @@ import org.jetbrains.skia.Image
 /**
  * Drives an [ImageComposeScene] until a condition holds, and fails the test when it never does.
  *
- * [KiteDocView] fades a freshly rasterized page in via `Crossfade`, so a page is not
+ * [KiteDocView] fades a freshly rasterized page in, so a page is not
  * fully opaque within the handful of frames a hard-cut raster used to need. This
  * driver advances the virtual frame clock (so the fade animates) and polls after
  * each frame until the condition holds. The frame-time cursor is monotonic across

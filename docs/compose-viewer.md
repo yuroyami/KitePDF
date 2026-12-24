@@ -1121,7 +1121,7 @@ KiteDocView(
 )
 ```
 
-A new bitmap fades in over 160 ms. During a render after a zoom, the old bitmap stays on screen, so the change from the placeholder to the page, and from a soft bitmap to a sharp one, never flashes.
+A new bitmap fades in over 160 ms. During a render after a zoom, the old bitmap stays on screen, so the change from the placeholder to the page, and from a soft bitmap to a sharp one, never flashes. Two changes have no fade: a new frame of an animated image, and a new bitmap of a page on see-through paper, where a fade would show both bitmaps at once.
 
 ## How the viewer stays fast
 

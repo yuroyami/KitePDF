@@ -15,10 +15,9 @@ import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import kotlin.math.pow
-import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.layout.calculateEndPadding
@@ -70,15 +69,16 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ClipOp
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.runtime.mutableStateMapOf
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
@@ -1596,6 +1596,7 @@ private fun KitePageRaster(
 
     // The page the shown bitmap belongs to, so a failed upgrade keeps it for that page only.
     val shownFor = remember { arrayOfNulls<KitePage>(1) }
+    val dissolve = remember { PageDissolve() }
     var render by remember { mutableStateOf(KitePageRenderState.Loading) }
     val retry = state?.retriesOf(pageIndex) ?: 0
     // Keyed on the paper the page is drawn on, so a background change that a theme hides renders nothing again (#394).
@@ -1623,6 +1624,9 @@ private fun KitePageRaster(
             contentVersion = contentVersion,
         )
         backOnComposeThread()
+        // The next frame of an animated image, or a page that a script draws again, follows the one
+        // before it as in a browser. A fade for each would never end (#1302).
+        if (result != null) dissolve.landed(listOf(page, raster, paper, colors.theme, hairline, drawsFormLayer, spec.canvasDecorator, rasterizer))
         // A failed upgrade, such as a crisp-zoom raster out of memory, keeps the last good
         // bitmap of this page instead of blanking it, and says it failed (#430).
         value = when {
@@ -1647,13 +1651,19 @@ private fun KitePageRaster(
     val full = IntSize((settledBase.width * plan.scale).roundToInt(), (settledBase.height * plan.scale).roundToInt())
     val tiled = state != null && bitmap != null && (full.width > raster.width + 1 || full.height > raster.height + 1)
 
-    // Fade the bitmap in once it lands instead of popping (and keep the previous
-    // frame visible across a re-raster), so the placeholder→page hand-off and any
-    // crisp-zoom refresh read as a smooth dissolve rather than a flash.
     // onPageRendered fires only on FRESH rasterization, never on cache hits.
     ReportFreshRaster(rastered) { bmp -> onRendered?.invoke(pageIndex, bmp) }
+    // The paper is part of every bitmap, so a translucent one must not lie on another (#1302, #1320).
+    val opaque = paper.alpha >= 1f
+    var tilePlaces by remember { mutableStateOf<TilePlaces?>(null) }
     Box(modifier) {
-        PageBitmap(bitmap, pageIndex, colors, pagePlaceholder)
+        PageBitmap(
+            bitmap, dissolve, opaque, pageIndex, colors, pagePlaceholder,
+            if (opaque) Modifier else Modifier.drawWithContent {
+                val holes = tilePlaces?.path(size)
+                if (holes == null) drawContent() else clipPath(holes, ClipOp.Difference) { this@drawWithContent.drawContent() }
+            },
+        )
         if (tiled && state != null) {
             // A tile draws at the full size, with quality raster pixels to a screen pixel, not at the
             // capped bitmap's ratio, so its hairline follows its own ratio (#665).
@@ -1662,6 +1672,7 @@ private fun KitePageRaster(
             PageTiles(
                 page, pageIndex, state, full, settledBase, rasterizer, cache,
                 paper, colors, tileHairline, drawsFormLayer, spec.canvasDecorator, contentVersion,
+                onPlaces = { tilePlaces = it },
             )
         }
     }
@@ -1699,35 +1710,91 @@ internal fun rasterPlanFor(base: IntSize, aspect: Float, zoom: Float, spec: Kite
     return RasterPlan(raster, hairline, scale)
 }
 
+/**
+ * What the bitmap of a slot goes through as new ones land: [under] shows in full, null for the
+ * placeholder, and [over] fades in on it. The old bitmap keeps its full alpha until the new one
+ * covers it, since two half-transparent ones let what is behind the page through (#1302).
+ */
+private class PageDissolve {
+    var under: ImageBitmap? by mutableStateOf(null)
+    var over: ImageBitmap? by mutableStateOf(null)
+    val alpha = Animatable(1f)
+
+    private var drawnWith: List<Any?>? = null
+    private var fades = true
+
+    /** A raster landed, drawn with [inputs]. One that differs from the last in the content of the page alone does not fade. */
+    fun landed(inputs: List<Any?>) {
+        fades = inputs != drawnWith
+        drawnWith = inputs
+    }
+
+    /** Brings [bitmap] on screen, with a fade where the last raster asks for one and it is [opaque]. */
+    suspend fun show(bitmap: ImageBitmap?, opaque: Boolean) {
+        // A fade that a newer bitmap cut short ends here.
+        over?.let { under = it }
+        over = null
+        if (bitmap === under) return
+        if (bitmap != null && opaque && fades) {
+            alpha.snapTo(0f)
+            over = bitmap
+            alpha.animateTo(1f, tween(durationMillis = PAGE_FADE_MS))
+        }
+        under = bitmap
+        over = null
+    }
+}
+
 /** The page's whole bitmap, faded in once it lands, or the placeholder until then. */
 @Composable
 private fun PageBitmap(
     bitmap: ImageBitmap?,
+    dissolve: PageDissolve,
+    /** False with a translucent paper, which would show twice in a fade, so the new bitmap replaces the old one. */
+    opaque: Boolean,
     pageIndex: Int,
     colors: KiteDocViewColors,
     pagePlaceholder: (@Composable (Int) -> Unit)?,
+    modifier: Modifier,
 ) {
-    Crossfade(
-        targetState = bitmap,
-        animationSpec = tween(durationMillis = PAGE_FADE_MS),
-        modifier = Modifier.fillMaxSize(),
-        label = "pdf-page-raster",
-    ) { bmp ->
-        if (bmp != null) {
+    LaunchedEffect(bitmap, opaque) { dissolve.show(bitmap, opaque) }
+    Box(Modifier.fillMaxSize().then(modifier)) {
+        val under = dissolve.under
+        if (under != null) {
             // The raster has the page's shape up to rounding, so it fills the slot. Fitted, a
             // raster of a pixel or two kept its rounded shape and drew as a sliver (#422).
-            Image(
-                bitmap = bmp,
-                contentDescription = null,
-                contentScale = ContentScale.FillBounds,
-                modifier = Modifier.fillMaxSize(),
-            )
+            Canvas(Modifier.fillMaxSize()) { drawImage(under, dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt())) }
         } else if (pagePlaceholder != null) {
             pagePlaceholder(pageIndex)
         } else {
             // The theme's paper, so night mode does not flash white before a page lands (#419).
             Box(Modifier.fillMaxSize().background(paperColor(colors.pageBackground, colors.theme)))
         }
+        // Read in the draw, so a fade draws frames and composes none. The alpha is the paint's own:
+        // a layer would hold the bitmap at the slot's resolution, soft while the page is zoomed.
+        dissolve.over?.let { over ->
+            Canvas(Modifier.fillMaxSize()) { drawImage(over, dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()), alpha = dissolve.alpha.value) }
+        }
+    }
+}
+
+/** The tiles that are ready on a page, and where they lie in its slot, whose pixels the page's own scale by [sx] and [sy]. */
+private class TilePlaces(private val bitmaps: Map<IntRect, ImageBitmap>, private val sx: Float, private val sy: Float) {
+
+    /** The place of [tile]. Two tiles that meet round their shared edge the same way, so no seam shows between them. */
+    fun placeOf(tile: IntRect): IntRect = IntRect(
+        (tile.left / sx).roundToInt(), (tile.top / sy).roundToInt(), (tile.right / sx).roundToInt(), (tile.bottom / sy).roundToInt(),
+    )
+
+    /** The part of a slot of [size] that tiles cover, or null for none. */
+    fun path(size: Size): Path? {
+        if (bitmaps.isEmpty() || size.isEmpty()) return null
+        val path = Path()
+        for (tile in bitmaps.keys) {
+            val place = placeOf(tile)
+            if (place.width > 0 && place.height > 0) path.addRect(Rect(place.left.toFloat(), place.top.toFloat(), place.right.toFloat(), place.bottom.toFloat()))
+        }
+        return path
     }
 }
 
@@ -1752,6 +1819,8 @@ private fun PageTiles(
     drawsFormLayer: Boolean,
     canvasDecorator: KiteCanvasDecorator?,
     contentVersion: Int,
+    /** Hears where the tiles lie, and null once they go, so a translucent page can leave them out (#1320). */
+    onPlaces: (TilePlaces?) -> Unit,
 ) {
     if (slot.width <= 0 || slot.height <= 0 || full.width <= 0 || full.height <= 0) return
     // The part on screen, once the view rests on it: a pan does not start tiles on every frame.
@@ -1787,15 +1856,16 @@ private fun PageTiles(
             if (result != null) bitmaps[tile] = result.bitmap
         }
     }
+    val places = remember(bitmaps, sx, sy) { TilePlaces(bitmaps, sx, sy) }
+    DisposableEffect(places) {
+        onPlaces(places)
+        onDispose { onPlaces(null) }
+    }
     Canvas(Modifier.fillMaxSize()) {
         for ((tile, bmp) in bitmaps) {
-            // Two tiles that meet round their shared edge the same way, so no seam shows between them.
-            val left = (tile.left / sx).roundToInt()
-            val top = (tile.top / sy).roundToInt()
-            val right = (tile.right / sx).roundToInt()
-            val bottom = (tile.bottom / sy).roundToInt()
-            if (right <= left || bottom <= top) continue
-            drawImage(bmp, dstOffset = IntOffset(left, top), dstSize = IntSize(right - left, bottom - top))
+            val place = places.placeOf(tile)
+            if (place.width <= 0 || place.height <= 0) continue
+            drawImage(bmp, dstOffset = place.topLeft, dstSize = place.size)
         }
     }
 }

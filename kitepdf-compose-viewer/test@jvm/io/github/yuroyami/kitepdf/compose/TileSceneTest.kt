@@ -2,12 +2,17 @@ package io.github.yuroyami.kitepdf.compose
 
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PixelMap
+import androidx.compose.ui.graphics.toComposeImageBitmap
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
 import io.github.yuroyami.kitepdf.PdfDocument
 import io.github.yuroyami.kitepdf.core.KiteLocation
+import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -126,5 +131,44 @@ class TileSceneTest {
         assertEquals(MAX_TILES, huge.size)
         val middle = huge.first()
         assertTrue(middle.left <= full.width / 2 && full.width / 2 <= middle.right + TILE_PX, "the first tile is near the middle: $middle")
+    }
+
+    /** The colour of the empty paper at the middle of a page with [paper] over black, once [tiles] are there. */
+    private fun paperOver(paper: Color, cap: Int, tiles: Boolean, queued: Boolean): Color {
+        // A checker in the corner says when the tiles are there: only they have its contrast.
+        val checker = (0 until 64).joinToString("") { row -> if (row % 2 == 0) "AA".repeat(8) else "55".repeat(8) }
+        val doc = pdf(200, 300, "q 32 0 0 32 4 4 cm BI /W 64 /H 64 /BPC 1 /CS /G /F /AHx ID $checker> EI Q")
+        val state = KiteDocViewState(doc)
+        val (scene, driver) = drivenScene(200, 300, queued) {
+            KiteDocView(
+                state, Modifier.fillMaxSize(), layout = KiteDocLayout.Paged(),
+                colors = KiteDocViewColors(pageBackground = paper, viewportBackground = Color.Black),
+                renderSpec = KiteRenderSpec.Rasterized(maxBitmapLongSide = cap),
+            )
+        }
+        return scene.use {
+            onTestUiThread { state.setZoom(3f) }
+            driver.pumpUntilState { state.zoom == 3f }
+            onTestUiThread { state.panBy(Offset(1_000f, -1_000f)) }
+            if (tiles) driver.pumpUntil { contrast(it, IntRect(20, 215, 90, 280)) > 0.3f } else driver.pumpFrames(60)
+            // Past the fade of the page's own bitmap too.
+            val pixels = driver.pumpFrames(30).toComposeImageBitmap().toPixelMap()
+            val shown = pixels[190, 20]
+            // The seam between two tiles, or between a tile and the bitmap, shows nowhere on the empty part.
+            for (x in 130 until 200) for (y in 0 until 180) {
+                assertTrue(abs(pixels[x, y].red - shown.red) < 0.02f, "the paper is ${pixels[x, y]} at $x, $y and $shown at 190, 20")
+            }
+            shown
+        }
+    }
+
+    @Test
+    fun a_tile_replaces_the_translucent_paper_under_it() = forBothEffectOrders { queued ->
+        // A tile over the capped bitmap painted the paper twice, #C0C0C0 for #808080 (#1320).
+        val paper = Color(1f, 1f, 1f, 0.5f)
+        val whole = paperOver(paper, cap = 4096, tiles = false, queued)
+        val tiled = paperOver(paper, cap = 128, tiles = true, queued)
+        assertEquals(0.5f, whole.red, 0.02f)
+        assertEquals(whole.red, tiled.red, 0.02f, "the paper changes with the bitmap cap")
     }
 }

@@ -18,6 +18,7 @@ import javax.imageio.ImageIO
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 /**
@@ -150,6 +151,33 @@ class AnimatedImageSceneTest {
             }
             assertFalse(animation.isPrepared, "the page left, and its frames stay in memory")
             assertEquals(0L, animation.frameBytes)
+        }
+    }
+
+    @Test
+    fun a_playing_page_shows_only_the_colours_of_its_frames() = forBothEffectOrders { queued ->
+        // Over black, so whatever lets the background through is darker than both frames (#1302).
+        val state = KiteDocViewState(comic())
+        val (scene, driver) = drivenScene(200, 200, queued) {
+            KiteDocView(state, Modifier.fillMaxSize(), layout = KiteDocLayout.Paged(), colors = KiteDocViewColors(viewportBackground = Color.Black))
+        }
+        scene.use {
+            onTestUiThread { state.animateImages = true }
+            driver.pumpUntil { pixels -> pixels.centre(state)?.isRed() == true }
+            driver.pumpUntil { pixels -> pixels.centre(state)?.isGreen() == true }
+            var frames = 0
+            var turns = 0
+            var last: Color? = null
+            while (turns < 4 && frames < 2_000) {
+                val shown = assertNotNull(driver.pumpFrames(1).toComposeImageBitmap().toPixelMap().centre(state))
+                val red = shown.red > 0.98f && shown.green < 0.02f
+                val green = shown.red < 0.02f && shown.green in 0.76f..0.8f
+                assertTrue(red || green, "frame $frames after $turns turns shows $shown, neither red nor green")
+                if (last != null && last != shown) turns++
+                last = shown
+                frames++
+            }
+            assertEquals(4, turns, "the page did not play")
         }
     }
 }
