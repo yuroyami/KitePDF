@@ -115,6 +115,9 @@ internal object MeshShadingParser {
 
     private class Vertex(val x: Double, val y: Double, val color: VertexColor)
 
+    /** An edge flag. Only its low 2 bits count, whatever /BitsPerFlag is (ISO 32000-1, Table 82, #1081). */
+    private fun readFlag(bs: BitStream, layout: Layout): Int = (bs.read(layout.bpf) and 3L).toInt()
+
     fun parseTriangles(
         type: Int, dict: PdfDictionary, stream: PdfStream,
         cs: KiteColorSpace, bg: RgbColor?, bbox: KiteRectangle?, refs: IndirectResolver,
@@ -174,31 +177,25 @@ internal object MeshShadingParser {
                     warnCut("triangle", triangles.size)
                     break
                 }
-                val flag = bs.read(layout.bpf).toInt()
+                val flag = readFlag(bs, layout)
                 val v = readVertex()
-                when (flag) {
-                    0 -> {
-                        if (bs.remaining < recordBits + layout.bpf + minVertexBits) break
-                        bs.read(layout.bpf) // flags of the 2nd/3rd vertex are 0 by spec
-                        val v2 = readVertex()
-                        bs.read(layout.bpf)
-                        val v3 = readVertex()
-                        va = v; vb = v2; vc = v3
-                        triangles.add(tri(v, v2, v3))
-                    }
-                    1 -> {
-                        val b = vb ?: return null
-                        val c = vc ?: return null
-                        va = b; vb = c; vc = v
-                        triangles.add(tri(b, c, v))
-                    }
-                    2 -> {
-                        val a = va ?: return null
-                        val c = vc ?: return null
-                        vb = c; vc = v
-                        triangles.add(tri(a, c, v))
-                    }
-                    else -> return null
+                val a = va
+                val b = vb
+                val c = vc
+                if ((flag == 1 || flag == 2) && a != null && b != null && c != null) {
+                    val from = if (flag == 1) b else a
+                    va = from; vb = c; vc = v
+                    triangles.add(tri(from, c, v))
+                } else {
+                    // Flag 0, and also flag 3 or a flag with no triangle to continue, which name no
+                    // edge: MuPDF and PDFium start a new triangle there and go on (#1081).
+                    if (bs.remaining < recordBits + layout.bpf + minVertexBits) break
+                    bs.read(layout.bpf) // flags of the 2nd/3rd vertex are 0 by spec
+                    val v2 = readVertex()
+                    bs.read(layout.bpf)
+                    val v3 = readVertex()
+                    va = v; vb = v2; vc = v3
+                    triangles.add(tri(v, v2, v3))
                 }
             }
         }
@@ -228,7 +225,7 @@ internal object MeshShadingParser {
                 warnCut("patch", patches.size)
                 break
             }
-            val flag = bs.read(layout.bpf).toInt()
+            val flag = readFlag(bs, layout)
             val newPoints = if (flag == 0) pointsPerPatch else pointsPerPatch - 4
             val newColors = if (flag == 0) 4 else 2
             val neededBits = newPoints * 2L * layout.bpc + newColors.toLong() * layout.ncomp * layout.bpcomp
