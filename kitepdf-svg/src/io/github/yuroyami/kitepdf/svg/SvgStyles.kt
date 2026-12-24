@@ -128,6 +128,9 @@ internal class SvgStyles(root: KiteXmlNode.Element, host: ((KiteXmlNode.Element)
         return out.mapValues { it.value.declaration.value }
     }
 
+    /** One paint of a shape, in the order that they normally come (SVG 2, 13.8). */
+    enum class PaintStep { Fill, Stroke, Markers }
+
     companion object {
         /** The parts of [s] between spaces and commas, a function such as `rgb()` kept whole. */
         fun words(s: String): List<String> {
@@ -182,12 +185,13 @@ internal class SvgStyles(root: KiteXmlNode.Element, host: ((KiteXmlNode.Element)
             "mask", "mask-type", "filter", "flood-color", "flood-opacity", "lighting-color",
             "color-interpolation-filters", "mix-blend-mode", "isolation", "image-rendering",
             "marker", "marker-start", "marker-mid", "marker-end", "clip-rule", "overflow",
+            "vector-effect", "paint-order",
         )
 
         /** Properties whose values are keywords alone, kept in lower case. */
         private val KEYWORDS = setOf(
             "display", "visibility", "fill-rule", "clip-rule", "overflow", "font-style", "font-weight",
-            "text-anchor", "stroke-linecap", "stroke-linejoin",
+            "text-anchor", "stroke-linecap", "stroke-linejoin", "vector-effect", "paint-order",
         )
 
         /** A CSS `<alpha-value>`, a number or a percentage, clamped to 0..1, or null for anything else (CSS Color 4, 4.2; #1354). */
@@ -195,6 +199,18 @@ internal class SvgStyles(root: KiteXmlNode.Element, host: ((KiteXmlNode.Element)
             val s = raw?.trim() ?: return null
             val value = if (s.endsWith('%')) s.dropLast(1).toDoubleOrNull()?.div(100.0) else CssValues.number(s)
             return value?.takeIf { it.isFinite() }?.coerceIn(0.0, 1.0)
+        }
+
+        /**
+         * The order in which `paint-order` puts the three paints of a shape (SVG 2, 13.8): the ones it
+         * names first, then the others as they come normally. Null for a value in error.
+         */
+        fun paintOrderOf(raw: String): List<PaintStep>? {
+            val named = words(raw.lowercase())
+            if (named == listOf("normal")) return PaintStep.entries
+            val steps = named.map { name -> PaintStep.entries.firstOrNull { it.name.lowercase() == name } ?: return null }
+            if (steps.isEmpty() || steps.toSet().size != steps.size) return null
+            return steps + PaintStep.entries.filter { it !in steps }
         }
 
         /** The same declaration grammar for a standalone gradient parser. */
@@ -306,6 +322,8 @@ internal class SvgStyles(root: KiteXmlNode.Element, host: ((KiteXmlNode.Element)
                 "stroke-width", "stroke-dashoffset", "font-size" -> LENGTH.matches(value) || MATH.matches(value)
                 "stroke-linecap" -> lower in setOf("butt", "round", "square")
                 "stroke-linejoin" -> lower in setOf("miter", "miter-clip", "arcs", "round", "bevel")
+                "vector-effect" -> lower.split(' ').all { it in setOf("none", "non-scaling-stroke", "non-scaling-size", "non-rotation", "fixed-position", "viewport", "screen", "") }
+                "paint-order" -> paintOrderOf(lower) != null
                 "text-anchor" -> lower in setOf("start", "middle", "end")
                 "color-interpolation-filters" -> lower in setOf("auto", "srgb", "linearrgb")
                 "isolation" -> lower in setOf("auto", "isolate")

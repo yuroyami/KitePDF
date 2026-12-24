@@ -245,6 +245,12 @@ public class SvgImage private constructor(
         val lineJoin: Int = 0,
         /** SVG's initial `stroke-miterlimit` is 4, not PDF's 10. */
         val miterLimit: Double = 4.0,
+        /** `paint-order`, inherited (SVG 2, 13.8; #1361). */
+        val order: List<SvgStyles.PaintStep> = SvgStyles.PaintStep.entries,
+        /** `vector-effect: non-scaling-stroke` of this element, which does not inherit: the stroke is in the units of the picture (SVG 2, 8.13). */
+        val fixedStroke: Boolean = false,
+        /** The author's length of this element's path, which its dashes count in, or null (SVG 2, 9.6). */
+        val pathLength: Double? = null,
         /** The viewport's own matrix, which a group's offscreen bounds are given in. */
         val viewport: KiteMatrix = KiteMatrix.IDENTITY,
         /** Percentage bases in current viewport user units (SVG 2, section 8.9). */
@@ -365,23 +371,23 @@ public class SvgImage private constructor(
             "use" -> drawUse(el, ctm, paint, canvas, load, depth, stop)
             "image" -> drawImage(el, ctm, paint, canvas, load, stop)
             "text" -> drawText(el, ctm, paint, canvas, load, depth, stop)
-            "path" -> el.attrs["d"]?.let { val path = parsePath(it); paintShape(path, ctm, paint, canvas, load = load, depth = depth, stop = stop); drawMarkers(el, path, ctm, paint, canvas, load, depth, stop) }
-            "rect" -> paintShape(rect(el.attrs, paint), ctm, paint, canvas, load = load, depth = depth, stop = stop)
-            "circle" -> paintShape(
-                ellipse(num(el, "cx", paint), num(el, "cy", paint), num(el, "r", paint), num(el, "r", paint)),
-                ctm, paint, canvas, load = load, depth = depth, stop = stop,
-            )
-            "ellipse" -> paintShape(
-                ellipse(num(el, "cx", paint), num(el, "cy", paint), num(el, "rx", paint), num(el, "ry", paint)),
-                ctm, paint, canvas, load = load, depth = depth, stop = stop,
-            )
-            "line" -> {
-                val path = lineOf(el, paint)
-                paintShape(path, ctm, paint, canvas, fills = false, load = load, depth = depth, stop = stop)
-                drawMarkers(el, path, ctm, paint, canvas, load, depth, stop)
+            "line" -> drawShape(el, lineOf(el, paint), ctm, paint, canvas, load, depth, stop, fills = false, marks = true)
+            // A path, a polyline and a polygon carry markers (SVG 2, 13.7).
+            else -> shapeOf(el, paint)?.let { path ->
+                drawShape(el, path, ctm, paint, canvas, load, depth, stop, fills = true, marks = el.tag.lowercase() in MARKABLE)
             }
-            "polyline" -> el.attrs["points"]?.let { val path = polyline(it, close = false); paintShape(path, ctm, paint, canvas, load = load, depth = depth, stop = stop); drawMarkers(el, path, ctm, paint, canvas, load, depth, stop) }
-            "polygon" -> el.attrs["points"]?.let { val path = polyline(it, close = true); paintShape(path, ctm, paint, canvas, load = load, depth = depth, stop = stop); drawMarkers(el, path, ctm, paint, canvas, load, depth, stop) }
+        }
+    }
+
+    /** Paints the fill, the stroke and the markers of a shape in its `paint-order`. */
+    private fun drawShape(
+        el: KiteXmlNode.Element, path: KitePath, ctm: KiteMatrix, paint: Paint, canvas: KiteCanvas,
+        load: Resources, depth: Int, stop: KiteCancellation?, fills: Boolean, marks: Boolean,
+    ) {
+        for (step in paint.order) when (step) {
+            SvgStyles.PaintStep.Fill -> if (fills) fillShape(path, ctm, paint, canvas, load, depth, stop)
+            SvgStyles.PaintStep.Stroke -> strokeShape(path, ctm, paint, canvas, load, depth, stop)
+            SvgStyles.PaintStep.Markers -> if (marks) drawMarkers(el, path, ctm, paint, canvas, load, depth, stop)
         }
     }
 
@@ -928,8 +934,8 @@ public class SvgImage private constructor(
      * A path flattened to a polyline, measured along its length, for `textPath` (#940): [at] gives
      * the point at a distance and the direction there in degrees, or null off the path.
      */
-    private class MeasuredPath(private val xs: DoubleArray, private val ys: DoubleArray) {
-        private val lengths = DoubleArray(xs.size).also { l -> for (i in 1 until xs.size) l[i] = l[i - 1] + kotlin.math.hypot(xs[i] - xs[i - 1], ys[i] - ys[i - 1]) }
+    private class MeasuredPath(private val xs: DoubleArray, private val ys: DoubleArray, jumps: Set<Int>) {
+        private val lengths = DoubleArray(xs.size).also { l -> for (i in 1 until xs.size) l[i] = l[i - 1] + if (i in jumps) 0.0 else kotlin.math.hypot(xs[i] - xs[i - 1], ys[i] - ys[i - 1]) }
         val length: Double get() = lengths.lastOrNull() ?: 0.0
 
         fun at(distance: Double): Triple<Double, Double, Double>? {
@@ -945,13 +951,14 @@ public class SvgImage private constructor(
         fun end(): Pair<Double, Double> = (xs.lastOrNull() ?: 0.0) to (ys.lastOrNull() ?: 0.0)
 
         companion object {
-            /** [path]'s first subpath and those after it as one line, each curve in 32 steps. */
+            /** [path]'s subpaths one after the other, each curve in 32 steps. The way from one to the next has no length. */
             fun of(path: KitePath): MeasuredPath {
                 val xs = ArrayList<Double>(); val ys = ArrayList<Double>()
+                val jumps = HashSet<Int>()
                 var cx = 0.0; var cy = 0.0; var sx = 0.0; var sy = 0.0
                 fun add(x: Double, y: Double) { xs += x; ys += y; cx = x; cy = y }
                 for (seg in path.segments) when (seg) {
-                    is KitePath.Segment.MoveTo -> { if (xs.isEmpty()) add(seg.x, seg.y) else { cx = seg.x; cy = seg.y }; sx = seg.x; sy = seg.y }
+                    is KitePath.Segment.MoveTo -> { if (xs.isNotEmpty()) jumps += xs.size; add(seg.x, seg.y); sx = seg.x; sy = seg.y }
                     is KitePath.Segment.LineTo -> add(seg.x, seg.y)
                     is KitePath.Segment.CurveTo -> {
                         val x0 = cx; val y0 = cy
@@ -970,7 +977,7 @@ public class SvgImage private constructor(
                     }
                     KitePath.Segment.Close -> add(sx, sy)
                 }
-                return MeasuredPath(xs.toDoubleArray(), ys.toDoubleArray())
+                return MeasuredPath(xs.toDoubleArray(), ys.toDoubleArray(), jumps)
             }
         }
     }
@@ -980,8 +987,9 @@ public class SvgImage private constructor(
 
     /** The place that the textPath [el] names, by `href`, `xlink:href` or SVG 2's `path`, or null when it names none. */
     private fun textPathPlace(el: KiteXmlNode.Element, paint: Paint): TextPathPlace? {
+        val named = if (el.attrs["path"] != null) null else (el.attrs["href"] ?: el.attrs["xlink:href"])?.trim()?.removePrefix("#")?.let { find(it, el) }
         val shape = el.attrs["path"]?.let { parsePath(it) }
-            ?: (el.attrs["href"] ?: el.attrs["xlink:href"])?.trim()?.removePrefix("#")?.let { find(it, el) }?.let { target ->
+            ?: named?.let { target ->
                 // The referenced element's own transform applies to the path (SVG 1.1, 10.13.1).
                 val d = shapeOf(target, paint) ?: return null
                 styleOrAttr(target, "transform")?.let { transformPath(d, parseTransform(it)) } ?: d
@@ -989,7 +997,11 @@ public class SvgImage private constructor(
             ?: return null
         val measured = MeasuredPath.of(shape)
         val offset = el.attrs["startOffset"] ?: el.attrs["startoffset"]
-        val start = offset?.trim()?.let { if (it.endsWith('%')) (it.removeSuffix("%").toDoubleOrNull() ?: 0.0) / 100.0 * measured.length else parseLen(it, paint.units, measured.length) } ?: 0.0
+        val start = offset?.let { raw ->
+            // A plain distance counts in the author's length of the path, where it gives one (SVG 2, 11.8.1 and 9.6).
+            val unit = if (raw.trim().endsWith('%')) 1.0 else named?.let(::pathLengthOf)?.let { measured.length / it } ?: 1.0
+            parseLen(raw, paint.units, measured.length) * unit
+        } ?: 0.0
         return TextPathPlace(measured, start)
     }
 
@@ -1021,25 +1033,25 @@ public class SvgImage private constructor(
             if (links != null) for (id in run.ids) links.open(null, id)
             val toUser = textSpaceOf(run)
             val p = run.paint
-            val plainFill = p.fill != null && p.fillRef == null
             val stroked = p.strokeW > 0.0 && (p.stroke != null || p.strokeRef != null)
             fun glyphs(color: RgbColor, alpha: Double) = canvas.drawGlyphs(
                 run.glyphs, p.fontSize, unitsPerEm = 1000, hasOutlines = false,
                 fontSpec = p.fontSpec, textToDevice = compose(ctm, toUser), color = color, alpha = alpha,
             )
-            if (plainFill) glyphs(p.fill!!, p.opacity * p.fillOpacity * p.fillAlpha)
-            if (p.fillRef != null || stroked) {
-                // A paint server fill and a stroke need the outline of the text, which the host face gives.
-                val outline = runOutline(run, canvas)
-                when {
-                    outline != null -> paintShape(
-                        transformPath(outline, toUser), ctm,
-                        if (plainFill) p.copy(fill = null, fillRef = null) else p, canvas, load = load, depth = depth, stop = stop,
-                    )
+            // A paint server fill and a stroke need the outline of the text, which the host face gives.
+            val outline = if (p.fillRef != null || stroked) runOutline(run, canvas)?.let { transformPath(it, toUser) } else null
+            for (step in p.order) when (step) {
+                SvgStyles.PaintStep.Fill -> when {
+                    p.fillRef == null -> p.fill?.let { glyphs(it, p.opacity * p.fillOpacity * p.fillAlpha) }
+                    outline != null -> fillShape(outline, ctm, p, canvas, load, depth, stop)
+                    !stroked -> glyphs(p.fill ?: RgbColor.BLACK, p.opacity * p.fillOpacity * p.fillAlpha)
+                }
+                SvgStyles.PaintStep.Stroke -> when {
+                    outline != null -> strokeShape(outline, ctm, p, canvas, load, depth, stop)
                     // With no outline, the text paints filled, as a stroked PDF run does.
                     stroked -> glyphs(p.stroke ?: p.current, p.opacity * p.strokeOpacity * p.strokeAlpha)
-                    else -> glyphs(p.fill ?: RgbColor.BLACK, p.opacity * p.fillOpacity * p.fillAlpha)
                 }
+                SvgStyles.PaintStep.Markers -> Unit
             }
             if (links != null) repeat(run.ids.size) { links.close() }
         }
@@ -1255,53 +1267,65 @@ public class SvgImage private constructor(
         else -> null
     }
 
-    private fun paintShape(
-        path: KitePath, ctm: KiteMatrix, paint: Paint, canvas: KiteCanvas, fills: Boolean = true,
-        // Without defaults, since a caller that leaves them out would draw pattern tiles past the budget.
-        load: Resources, depth: Int, stop: KiteCancellation?,
+    private fun fillShape(
+        path: KitePath, ctm: KiteMatrix, paint: Paint, canvas: KiteCanvas, load: Resources, depth: Int, stop: KiteCancellation?,
     ) {
         if (!paint.visible || path.segments.isEmpty()) return
-        // A line has no area to fill. Its stroke is none unless it has one, like any shape's (SVG 2, 13.5.1).
-        if (fills) {
-            val gradient = paint.fillRef?.let { gradientFor(it, path, paint) }
-            val pattern = if (gradient == null) paint.fillRef?.let { patternFor(it, path, paint) } else null
-            if (gradient != null) {
-                paintGradient(gradient.first, gradient.second, path, ctm, paint.opacity * paint.fillOpacity, canvas, paint.evenOdd)
-            } else if (pattern != null) {
-                paintPattern(pattern, path, paint.evenOdd, ctm, paint.opacity * paint.fillOpacity, paint, canvas, load, depth, stop)
-            } else {
-                paint.fill?.let {
-                    canvas.fillPath(path, ctm, it, paint.evenOdd, paint.opacity * paint.fillOpacity * paint.fillAlpha, KiteBlendMode.Normal)
-                }
-            }
+        // The alpha of the colour is not that of a gradient or a pattern before it.
+        val alpha = paint.opacity * paint.fillOpacity
+        val gradient = paint.fillRef?.let { gradientFor(it, path, paint) }
+        val pattern = if (gradient == null) paint.fillRef?.let { patternFor(it, path, paint) } else null
+        if (gradient != null) {
+            paintGradient(gradient.first, gradient.second, path, ctm, alpha, canvas, paint.evenOdd)
+        } else if (pattern != null) {
+            paintPattern(pattern, path, paint.evenOdd, ctm, alpha, paint, canvas, load, depth, stop)
+        } else {
+            paint.fill?.let { canvas.fillPath(path, ctm, it, paint.evenOdd, alpha * paint.fillAlpha, KiteBlendMode.Normal) }
         }
+    }
+
+    private fun strokeShape(
+        shape: KitePath, shapeCtm: KiteMatrix, paint: Paint, canvas: KiteCanvas, load: Resources, depth: Int, stop: KiteCancellation?,
+    ) {
         // SVG 1.1, 11.4: a stroke width of 0 paints no stroke. The canvas would draw the PDF
         // hairline for it, one device pixel wide (#292).
-        if (paint.strokeW <= 0.0) return
+        if (!paint.visible || shape.segments.isEmpty() || paint.strokeW <= 0.0 || (paint.stroke == null && paint.strokeRef == null)) return
+        // A non-scaling stroke is drawn in the space of the picture's own viewport, where the shape goes
+        // through every transform on the way first (SVG 2, 8.13; #1361).
+        val toHost = if (paint.fixedStroke) paint.viewport.invert()?.let { compose(it, shapeCtm) } else null
+        val path = if (toHost == null) shape else transformPath(shape, toHost)
+        val ctm = if (toHost == null) shapeCtm else paint.viewport
+        // The dashes count in the author's length of the path (SVG 2, 9.6).
+        val unit = if (paint.dash == null || paint.pathLength == null) 1.0
+        else (MeasuredPath.of(path).length / paint.pathLength).takeIf { it > 0.0 && it.isFinite() } ?: 1.0
+        val dash = if (unit == 1.0) paint.dash else paint.dash?.map { it * unit }
+        val dashOffset = paint.dashOffset * unit
+        val alpha = paint.opacity * paint.strokeOpacity
         // A gradient stroke fills the outline of the stroke. Its bounding box units are those
         // of the shape's own geometry (SVG 1.1, 7.11), so the gradient maps as for the fill.
-        val strokeGradient = paint.strokeRef?.let { gradientFor(it, path, paint) }
+        val strokeGradient = paint.strokeRef?.let { gradientFor(it, shape, paint) }
         // A pattern stroke fills the outline of the stroke too, with the shape's bounding box.
-        val strokePattern = if (strokeGradient == null) paint.strokeRef?.let { patternFor(it, path, paint) } else null
+        val strokePattern = if (strokeGradient == null) paint.strokeRef?.let { patternFor(it, shape, paint) } else null
         if (strokeGradient != null || strokePattern != null) {
             val scale = sqrt(ctm.a * ctm.a + ctm.b * ctm.b + ctm.c * ctm.c + ctm.d * ctm.d)
             val outline = path.strokeOutline(
-                pdfStrokeStyle(paint.strokeW, paint.lineCap, paint.lineJoin, paint.miterLimit, paint.dash, paint.dashOffset),
+                pdfStrokeStyle(paint.strokeW, paint.lineCap, paint.lineJoin, paint.miterLimit, dash, dashOffset),
                 tolerance = if (scale > 0.0) 0.25 / scale else 0.1,
             )
             if (outline.isEmpty()) return
             if (strokeGradient != null) {
-                paintGradient(strokeGradient.first, strokeGradient.second, outline, ctm, paint.opacity * paint.strokeOpacity, canvas)
+                val toUser = strokeGradient.second
+                paintGradient(strokeGradient.first, if (toHost == null) toUser else compose(toHost, toUser), outline, ctm, alpha, canvas)
             } else if (strokePattern != null) {
-                paintPattern(strokePattern, outline, false, ctm, paint.opacity * paint.strokeOpacity, paint, canvas, load, depth, stop)
+                paintPattern(if (toHost == null) strokePattern else strokePattern.under(toHost), outline, false, ctm, alpha, paint, canvas, load, depth, stop)
             }
             return
         }
         val middle = paint.strokeRef?.let { strokeColorOf(it, paint) }
         (middle ?: paint.stroke)?.let {
             canvas.strokePath(
-                path, ctm, it, paint.strokeW, paint.opacity * paint.strokeOpacity * (if (middle == null) paint.strokeAlpha else 1.0), KiteBlendMode.Normal,
-                dashArray = paint.dash, dashPhase = paint.dashOffset,
+                path, ctm, it, paint.strokeW, if (middle == null) alpha * paint.strokeAlpha else alpha, KiteBlendMode.Normal,
+                dashArray = dash, dashPhase = dashOffset,
                 lineCap = paint.lineCap, lineJoin = paint.lineJoin, miterLimit = paint.miterLimit,
             )
         }
@@ -1364,7 +1388,10 @@ public class SvgImage private constructor(
         val x: Double, val y: Double, val w: Double, val h: Double,
         val toUser: KiteMatrix,
         val contentMatrix: KiteMatrix,
-    )
+    ) {
+        /** The same tiles where [t] moves the shape's user space to. */
+        fun under(t: KiteMatrix) = PatternTile(def, content, x, y, w, h, compose(t, toUser), contentMatrix)
+    }
 
     /**
      * The tile that [server] gives a shape of outline [path], or null when it is no pattern.
@@ -2160,6 +2187,9 @@ public class SvgImage private constructor(
                 else -> p.lineJoin
             },
             miterLimit = declaration("stroke-miterlimit")?.toDoubleOrNull()?.takeIf { it >= 1.0 } ?: p.miterLimit,
+            order = declaration("paint-order")?.let { SvgStyles.paintOrderOf(it) } ?: p.order,
+            fixedStroke = declaration("vector-effect")?.contains("non-scaling-stroke", ignoreCase = true) == true,
+            pathLength = pathLengthOf(el),
             viewport = p.viewport,
             viewportWidth = p.viewportWidth, viewportHeight = p.viewportHeight,
             patterns = p.patterns, maskDepth = p.maskDepth, filterDepth = p.filterDepth, pictureDepth = p.pictureDepth,
@@ -2167,6 +2197,10 @@ public class SvgImage private constructor(
             useSize = if (el.tag.lowercase() == "svg") p.useSize else null,
         )
     }
+
+    /** The `pathLength` of [el], or null without a usable one: a negative value is in error, and nothing divides by zero. */
+    private fun pathLengthOf(el: KiteXmlNode.Element): Double? =
+        (el.attrs["pathLength"] ?: el.attrs["pathlength"])?.trim()?.toDoubleOrNull()?.takeIf { it > 0.0 && it.isFinite() }
 
     /**
      * `stroke-dasharray` (SVG 1.1, 11.4): an odd list repeats to make it even,
@@ -2360,6 +2394,9 @@ public class SvgImage private constructor(
 
         /** Elements whose opacity composites their children as one group. */
         private val CONTAINERS = setOf("svg", "g", "a", "switch", "use")
+
+        /** Shapes that carry markers, besides a line (SVG 2, 13.7). */
+        private val MARKABLE = setOf("path", "polyline", "polygon")
 
         /** Direct children a `<switch>` may choose between. */
         private val RENDERABLE = setOf(

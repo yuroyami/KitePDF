@@ -1894,6 +1894,7 @@ internal class StyleResolver(
             "mask", "mask-type", "filter", "flood-color", "flood-opacity", "lighting-color",
             "color-interpolation-filters", "mix-blend-mode", "isolation", "image-rendering",
             "marker", "marker-start", "marker-mid", "marker-end", "clip-rule", "overflow",
+            "vector-effect", "paint-order",
         )
 
         /** What `marker` sets (SVG 2, 13.7.1). */
