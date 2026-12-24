@@ -1132,10 +1132,13 @@ public class PdfScriptRunner(
         if (currentToken?.cancelled == true) return true
         if (settingUp) return false
         if (policy.budgetMillis <= 0 && policy.documentBudgetMillis <= 0) return false
-        val now = now()
+        var now = now()
         if (policy.budgetMillis > 0 && now - eventStartedAt > policy.budgetMillis) {
-            val keepGoing = policy.onStillRunning?.invoke(now - eventStartedAt) == true
-            if (!keepGoing) return true
+            val ask = policy.onStillRunning ?: return true
+            val elapsed = now - eventStartedAt
+            // The time the reader takes to answer is no script time, and the new budget starts at the answer (#1273).
+            if (!waiting { ask(elapsed) }) return true
+            now = now()
             eventStartedAt = now
         }
         // The running event counts too, so an event that never ends stops once the document's time
