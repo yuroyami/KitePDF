@@ -2063,7 +2063,7 @@ public class SvgImage private constructor(
 
     /**
      * A `fill` or `stroke` as declared, or only its fallback when its `url()` names no pattern and no
-     * gradient with a stop: that reference is not valid, or paints nothing (SVG 2, 13.2 and 14.2.4.3; #1352).
+     * gradient, since that reference is not valid (SVG 2, 13.2; #1352).
      * A pattern inside a pattern's tile is valid and yet not drawn (#209), so without a fallback of its own
      * it shows as the initial black, not as a hole.
      */
@@ -2075,7 +2075,8 @@ public class SvgImage private constructor(
                 if (patternDepth > 0) return if (raw.substringAfter(')', "").isBlank()) "black" else fallbackOf(raw)
                 true
             }
-            "lineargradient", "radialgradient" -> SvgGradient.hasStops(def, byId)
+            // One without stops is there and paints as none, so the fallback does not stand in for it (SVG 2, 14.2.4.3).
+            "lineargradient", "radialgradient" -> { if (!SvgGradient.hasStops(def, byId)) return "none"; true }
             else -> false
         }
         return if (usable) raw else fallbackOf(raw)

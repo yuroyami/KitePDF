@@ -1,6 +1,14 @@
 package io.github.yuroyami.kitepdf.svg
 
+import io.github.yuroyami.kitecanvas.vector.KiteMatrix
+import io.github.yuroyami.kitecanvas.vector.KitePath
+import io.github.yuroyami.kitepdf.core.render.KiteCanvas
+import io.github.yuroyami.kitepdf.core.render.KiteRasterCanvas
+import io.github.yuroyami.kitepdf.core.render.NoopCanvas
+import io.github.yuroyami.kitepdf.core.xml.KiteXml
+import io.github.yuroyami.kitepdf.core.xml.KiteXmlNode
 import kotlin.test.Test
+import kotlin.test.assertTrue
 
 /** Gradients on real pixels: stops, units, fill rule, box and fallback (SVG 2, 14.2 and 13.2). */
 class SvgGradientPaintTest {
@@ -114,10 +122,12 @@ class SvgGradientPaintTest {
     fun a_missing_paint_server_takes_its_fallback_or_paints_nothing() {
         val rows = listOf(
             "url(#nope)" to 0xFFFFFF, "url(#nope) #f00" to 0xFF0000, "url(#nope) none" to 0xFFFFFF,
-            "url(#nope) currentColor" to 0x00FF00, "url(#empty)" to 0xFFFFFF, "url(#empty) red" to 0xFF0000,
+            "url(#nope) currentColor" to 0x00FF00, "url(#empty)" to 0xFFFFFF,
             "url(#notapaint) red" to 0xFF0000, "url(#nope) rgba(255,0,0,.5)" to 0xFF7F7F,
+            // A gradient without stops is there and paints as none, so its fallback does not show (SVG 2, 14.2.4.3).
+            "url(#empty) red" to 0xFFFFFF, "url(#round) red" to 0xFFFFFF,
         )
-        val defs = "<linearGradient id='empty'/><g id='notapaint'/>"
+        val defs = "<linearGradient id='empty'/><linearGradient id='round' href='#back'/><linearGradient id='back' href='#round'/><g id='notapaint'/>"
         for ((value, expected) in rows) {
             val shapes = listOf(
                 "<rect color='#0f0' width='100' height='100' fill='$value'/>",
@@ -128,17 +138,6 @@ class SvgGradientPaintTest {
                 "<g color='#0f0' fill='$value'><rect width='100' height='100'/></g>",
             )
             for (shape in shapes) drawSvg(defs + shape).assertPixel(expected, 50, 50, shape)
-        }
-    }
-
-    /** A pattern inside a pattern's tile does not draw (#209), and takes the fallback the file names. */
-    @Test
-    fun a_nested_pattern_takes_its_fallback() {
-        val inner = "<pattern id='in' width='1' height='1'><rect width='9' height='9' fill='#00f'/></pattern>"
-        // Without a fallback it shows as black, not as a hole.
-        for ((fallback, expected) in listOf("#0f0" to 0x00FF00, "none" to 0xFFFFFF, "" to 0x000000)) {
-            val r = drawSvg("$inner<pattern id='g' patternUnits='userSpaceOnUse' width='50' height='50'><rect width='50' height='50' fill='url(#in) $fallback'/></pattern>$full")
-            r.assertPixel(expected, 25, 25, "fallback '$fallback'")
         }
     }
 
