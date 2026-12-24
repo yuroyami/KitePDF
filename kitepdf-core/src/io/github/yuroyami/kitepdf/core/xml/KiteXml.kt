@@ -61,7 +61,8 @@ public object KiteXml {
     /**
      * [tokenize] for a document served as `text/html`: a numeric character reference follows
      * HTML's rules, so one to 0x80..0x9F maps through windows-1252 and one to 0, a surrogate or
-     * past U+10FFFF is U+FFFD (HTML, 13.2.5.80; #871). An XHTML document keeps XML's rules.
+     * past U+10FFFF is U+FFFD (HTML, 13.2.5.80; #871). In the text of a `script` or `style`, `<!--`
+     * opens no comment (HTML, 13.2.5.3 and 13.2.5.4; #1179). An XHTML document keeps XML's rules.
      */
     public fun tokenizeHtml(xml: String, keepComments: Boolean = false, keepNames: Boolean = false): List<KiteXmlToken> =
         tokenize(xml, keepComments, keepNames, html = true)
@@ -71,7 +72,7 @@ public object KiteXml {
         var i = 0
         val n = xml.length
         // The script or style element whose text is being read: a < in it opens nothing but its end
-        // tag, a comment or a CDATA section, so a lone < of its code stays text.
+        // tag, a CDATA section or, in XML, a comment, so a lone < of its code stays text.
         var rawText: String? = null
         // Where an end tag of each raw text element was last looked for in vain: none follows from there on.
         val noEndTagFrom = HashMap<String, Int>()
@@ -79,7 +80,7 @@ public object KiteXml {
         var declared: DeclaredEntities? = null
         while (i < n) {
             val c = xml[i]
-            if (c == '<' && (rawText == null || opensInRawText(xml, i, rawText))) {
+            if (c == '<' && (rawText == null || opensInRawText(xml, i, rawText, html))) {
                 when {
                     xml.startsWith("<!--", i) -> {
                         // The end is the first --> after <!, so <!--> and <!---> are empty comments, as HTML has them.
@@ -127,7 +128,7 @@ public object KiteXml {
             } else {
                 var end = xml.indexOf('<', i + 1).let { if (it < 0) n else it }
                 if (rawText != null) {
-                    while (end < n && !opensInRawText(xml, end, rawText)) end = xml.indexOf('<', end + 1).let { if (it < 0) n else it }
+                    while (end < n && !opensInRawText(xml, end, rawText, html)) end = xml.indexOf('<', end + 1).let { if (it < 0) n else it }
                 }
                 val raw = xml.substring(i, end)
                 if (raw.isNotEmpty()) out.add(KiteXmlToken.Text(decodeEntities(raw, declared, html = html)))
@@ -141,7 +142,7 @@ public object KiteXml {
     private fun hasEndTag(xml: String, from: Int, name: String): Boolean {
         var at = xml.indexOf("</", from)
         while (at >= 0) {
-            if (opensInRawText(xml, at, name)) return true
+            if (opensInRawText(xml, at, name, html = true)) return true
             at = xml.indexOf("</", at + 2)
         }
         return false
@@ -150,9 +151,9 @@ public object KiteXml {
     /** The elements whose text is code, where a lone `<` is no tag. */
     private val RAW_TEXT = setOf("script", "style")
 
-    /** Whether the `<` at [at], inside the text of a [rawText] element, opens its end tag, a comment or a CDATA section. */
-    private fun opensInRawText(xml: String, at: Int, rawText: String): Boolean {
-        if (xml.startsWith("<!--", at) || xml.startsWith("<![CDATA[", at)) return true
+    /** Whether the `<` at [at], inside the text of a [rawText] element, opens its end tag, a CDATA section or, outside [html], a comment. */
+    private fun opensInRawText(xml: String, at: Int, rawText: String, html: Boolean): Boolean {
+        if (!html && xml.startsWith("<!--", at) || xml.startsWith("<![CDATA[", at)) return true
         if (!xml.startsWith("</", at)) return false
         // The end tag of the element itself, with or without a namespace prefix.
         var i = at + 2
