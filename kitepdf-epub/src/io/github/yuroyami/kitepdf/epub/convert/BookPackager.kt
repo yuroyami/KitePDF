@@ -3,6 +3,11 @@ package io.github.yuroyami.kitepdf.epub.convert
 import io.github.yuroyami.archivekodec.archive.zip.ZipMethod
 import io.github.yuroyami.archivekodec.archive.zip.ZipWriter
 import io.github.yuroyami.kitepdf.core.kiteWarn
+import io.github.yuroyami.kitepdf.core.xml.XmlElement
+import io.github.yuroyami.kitepdf.epub.write.EpubMetadataEditor
+import io.github.yuroyami.kitepdf.epub.write.NavNode
+import io.github.yuroyami.kitepdf.epub.write.PackageMetadata
+import io.github.yuroyami.kitepdf.epub.write.PackageSkeleton
 
 /**
  * Builds an EPUB 3 package in memory from chapters and resources, so a format that is one file of
@@ -17,8 +22,16 @@ internal class BookPackager(private val title: String, private val language: Str
     /** One table of contents entry and the entries under it. */
     class NavEntry(val label: String, val href: String, val children: List<NavEntry> = emptyList())
 
-    var authors: List<String> = emptyList()
-    var description: String? = null
+    /**
+     * What the book says about itself. A field that the source file gets wrong, such as a language
+     * that is no language tag, reads back as it stands there, and `edit()` repairs it.
+     */
+    val metadata = EpubMetadataEditor().also {
+        it.title = title
+        it.languages = listOf(language)
+        it.identifier = CONVERTED_ID
+    }
+
     var coverImage: String? = null
     private val chapters = ArrayList<Chapter>()
     private val resources = ArrayList<Triple<String, ByteArray, String>>()
@@ -29,38 +42,34 @@ internal class BookPackager(private val title: String, private val language: Str
     fun nav(entry: NavEntry) { nav += entry }
 
     fun build(): ByteArray {
-        val manifest = StringBuilder()
-        chapters.forEachIndexed { i, c -> manifest.append("""<item id="c$i" href="${attr(c.file)}" media-type="${c.mediaType}"/>""") }
-        resources.forEachIndexed { i, r ->
-            val props = if (r.first == coverImage) """ properties="cover-image"""" else ""
-            manifest.append("""<item id="r$i" href="${attr(r.first)}" media-type="${r.third}"$props/>""")
+        val opf = PackageSkeleton.opf()
+        PackageMetadata(opf).apply(EpubMetadataEditor(), metadata, fresh = true, lenient = true)
+        val manifest = opf.root.child("manifest")!!
+        val spine = opf.root.child("spine")!!
+        fun item(id: String, href: String, type: String, properties: String? = null) =
+            manifest.append(XmlElement("item", "id" to id, "href" to href, "media-type" to type, "properties" to properties), ownLine = true)
+        chapters.forEachIndexed { i, c ->
+            item("c$i", c.file, c.mediaType)
+            spine.append(XmlElement("itemref", "idref" to "c$i"), ownLine = true)
         }
-        manifest.append("""<item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>""")
-        val spine = chapters.indices.joinToString("") { """<itemref idref="c$it"/>""" }
-        val creators = authors.joinToString("") { "<dc:creator>${text(it)}</dc:creator>" }
-        val desc = description?.let { "<dc:description>${text(it)}</dc:description>" } ?: ""
-        val opf = """<?xml version="1.0" encoding="UTF-8"?>""" +
-            """<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id">""" +
-            """<metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="id">urn:kitepdf:converted</dc:identifier>""" +
-            """<dc:title>${text(title)}</dc:title><dc:language>${text(language)}</dc:language>$creators$desc</metadata>""" +
-            """<manifest>$manifest</manifest><spine>$spine</spine></package>"""
-        fun list(entries: List<NavEntry>): String = if (entries.isEmpty()) "" else
-            "<ol>" + entries.joinToString("") { """<li><a href="${attr(it.href)}">${text(it.label)}</a>${list(it.children)}</li>""" } + "</ol>"
-        val navDoc = """<?xml version="1.0" encoding="UTF-8"?><html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops">""" +
-            """<head><title>${text(title)}</title></head><body><nav epub:type="toc">${list(nav.ifEmpty { chapters.map { NavEntry(it.file, it.file) } })}</nav></body></html>"""
-        val container = """<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">""" +
-            """<rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>"""
+        resources.forEachIndexed { i, r -> item("r$i", r.first, r.third, "cover-image".takeIf { r.first == coverImage }) }
+        item("nav", "nav.xhtml", "application/xhtml+xml", "nav")
+        fun node(e: NavEntry): NavNode = NavNode(e.label, e.href, e.children.map(::node))
+        val contents = nav.ifEmpty { chapters.map { NavEntry(it.file, it.file) } }.map(::node)
         val entries = ArrayList<Pair<String, ByteArray>>()
-        entries += "mimetype" to "application/epub+zip".encodeToByteArray()
-        entries += "META-INF/container.xml" to container.encodeToByteArray()
-        entries += "OEBPS/content.opf" to opf.encodeToByteArray()
-        entries += "OEBPS/nav.xhtml" to navDoc.encodeToByteArray()
+        entries += "mimetype" to PackageSkeleton.MIMETYPE.encodeToByteArray()
+        entries += PackageSkeleton.CONTAINER to PackageSkeleton.container("OEBPS/content.opf").encodeToByteArray()
+        entries += "OEBPS/content.opf" to opf.toByteArray()
+        entries += "OEBPS/nav.xhtml" to PackageSkeleton.nav(title, null, contents).encodeToByteArray()
         for (c in chapters) entries += "OEBPS/${c.file}" to c.markup.encodeToByteArray()
         for (r in resources) entries += "OEBPS/${r.first}" to r.second
         return storedZip(entries)
     }
 
     companion object {
+        /** The identifier of a book that was not saved as an EPUB yet. Saving gives it one from its content. */
+        const val CONVERTED_ID = "urn:kitepdf:converted"
+
         /** [s] as XML character data. */
         fun text(s: String): String = buildString(s.length) {
             for (c in s) when (c) {
