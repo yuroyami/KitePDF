@@ -321,7 +321,7 @@ public class SvgImage private constructor(
             "switch" -> firstPassingChild(el)?.let { walk(it, ctm, paint, canvas, load, depth + 1, stop) }
             "use" -> drawUse(el, ctm, paint, canvas, load, depth, stop)
             "image" -> drawImage(el, ctm, paint, canvas, load)
-            "text" -> drawText(el, ctm, paint, canvas, depth)
+            "text" -> drawText(el, ctm, paint, canvas, load, depth, stop)
             "path" -> el.attrs["d"]?.let { val path = parsePath(it); paintShape(path, ctm, paint, canvas, load = load, depth = depth, stop = stop); drawMarkers(el, path, ctm, paint, canvas, load, depth, stop) }
             "rect" -> paintShape(rect(el.attrs, paint), ctm, paint, canvas, load = load, depth = depth, stop = stop)
             "circle" -> paintShape(
@@ -876,7 +876,9 @@ public class SvgImage private constructor(
         ctm: KiteMatrix,
         paint: Paint,
         canvas: KiteCanvas,
+        load: ((String) -> ByteArray?)?,
         depth: Int,
+        stop: KiteCancellation?,
     ) {
         if (depth > MAX_DEPTH) return
         // A link pass notes the tspans with an id around the runs they hold, as it does elements (#523).
@@ -900,7 +902,7 @@ public class SvgImage private constructor(
                 when {
                     outline != null -> paintShape(
                         transformPath(outline, toUser), ctm,
-                        if (plainFill) p.copy(fill = null, fillRef = null) else p, canvas,
+                        if (plainFill) p.copy(fill = null, fillRef = null) else p, canvas, load = load, depth = depth, stop = stop,
                     )
                     // With no outline, the text paints filled, as a stroked PDF run does.
                     stroked -> glyphs(p.stroke ?: p.current, p.opacity * p.strokeOpacity * p.strokeAlpha)
@@ -1087,7 +1089,8 @@ public class SvgImage private constructor(
 
     private fun paintShape(
         path: KitePath, ctm: KiteMatrix, paint: Paint, canvas: KiteCanvas, fills: Boolean = true,
-        load: ((String) -> ByteArray?)? = null, depth: Int = 0, stop: KiteCancellation? = null,
+        // Without defaults, since a caller that leaves them out would draw pattern tiles past the budget.
+        load: ((String) -> ByteArray?)?, depth: Int, stop: KiteCancellation?,
     ) {
         if (!paint.visible || path.segments.isEmpty()) return
         // A line has no area to fill. Its stroke is none unless it has one, like any shape's (SVG 2, 13.5.1).

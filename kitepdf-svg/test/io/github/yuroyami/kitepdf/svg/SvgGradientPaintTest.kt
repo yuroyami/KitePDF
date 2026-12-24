@@ -2,7 +2,9 @@ package io.github.yuroyami.kitepdf.svg
 
 import io.github.yuroyami.kitecanvas.vector.KiteMatrix
 import io.github.yuroyami.kitecanvas.vector.KitePath
+import io.github.yuroyami.kitepdf.core.font.FontSpec
 import io.github.yuroyami.kitepdf.core.render.KiteCanvas
+import io.github.yuroyami.kitepdf.core.render.KiteRaster
 import io.github.yuroyami.kitepdf.core.render.KiteRasterCanvas
 import io.github.yuroyami.kitepdf.core.render.NoopCanvas
 import io.github.yuroyami.kitepdf.core.xml.KiteXml
@@ -223,6 +225,30 @@ class SvgGradientPaintTest {
         assertTrue(clips in 12_000..600_000, "$clips clips")
     }
 
+    /** The outlines of text filled with a pattern count in the budget too, and stop when the render is cancelled. */
+    @Test
+    fun nested_patterns_in_text_end_within_the_budget_of_a_render() {
+        val levels = (1..6).joinToString("") { i ->
+            "<pattern id='p$i' patternUnits='userSpaceOnUse' width='.9' height='.9'><text y='100' font-size='100' fill='url(#p${i + 1})'>M</text></pattern>"
+        }
+        val body = "$levels<pattern id='p7' width='1' height='1'/><text y='100' font-size='100' fill='url(#p1)'>M</text>"
+        val svg = SvgImage.parse("<svg width='100' height='100'>$body</svg>".encodeToByteArray())!!
+        var clips = 0
+        val canvas = object : KiteCanvas by NoopCanvas {
+            override val resolvesGlyphOutlines: Boolean get() = true
+            override fun hostGlyphOutline(text: String, fontSpec: FontSpec): KitePath =
+                KitePath.Builder().apply { rectangle(0.0, 0.0, 1000.0, 1000.0) }.build()
+            override fun pushClip(path: KitePath, ctm: KiteMatrix, evenOdd: Boolean) {
+                check(++clips <= 600_000) { "The render goes on past its budget." }
+            }
+        }
+        svg.render(canvas, KiteMatrix.IDENTITY)
+        assertTrue(clips >= 1_000, "$clips clips")
+        clips = 0
+        svg.render(canvas, KiteMatrix.IDENTITY, loadResource = null, stop = { clips >= 100 })
+        assertTrue(clips in 100..200, "$clips clips after a cancellation")
+    }
+
     /** An inline SVG finds an id of another one in its document, styled by that one's own sheet. */
     @Test
     fun an_id_of_another_svg_in_the_document_is_found() {
@@ -232,19 +258,22 @@ class SvgGradientPaintTest {
                 "<p><svg id='a' width='100' height='100'><rect width='100' height='100' fill='url(#g)'/></svg></p>" +
                 "<svg id='b' width='100' height='100'><use href='#r'/></svg></html>",
         )
+        for (id in listOf("a", "b")) drawInline(html, id).assertPixel(0x0000FF, 50, 50, id)
+    }
+
+    /** Draws the inline SVG [id] of the document [html]. */
+    private fun drawInline(html: KiteXmlNode.Element, id: String): KiteRaster {
         val pending = arrayListOf(html)
-        val svgs = HashMap<String?, KiteXmlNode.Element>()
         while (pending.isNotEmpty()) {
             val el = pending.removeAt(0)
-            if (el.tag == "svg") svgs[el.attrs["id"]] = el
+            if (el.tag == "svg" && el.attrs["id"] == id) {
+                val canvas = KiteRasterCanvas(100, 100)
+                SvgImage.fromElement(el, SvgSiblings(html))!!.render(canvas, KiteMatrix.IDENTITY)
+                return canvas.toRaster()
+            }
             pending += el.children.filterIsInstance<KiteXmlNode.Element>()
         }
-        val siblings = SvgSiblings(html)
-        for (id in listOf("a", "b")) {
-            val canvas = KiteRasterCanvas(100, 100)
-            SvgImage.fromElement(svgs.getValue(id), siblings)!!.render(canvas, KiteMatrix.IDENTITY)
-            canvas.toRaster().assertPixel(0x0000FF, 50, 50, id)
-        }
+        error("No SVG $id")
     }
 
     /** #1350: the initial stroke is none, for a line too (SVG 2, 13.5.1). */
