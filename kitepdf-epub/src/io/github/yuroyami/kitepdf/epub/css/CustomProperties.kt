@@ -18,12 +18,13 @@ internal object CustomProperties {
 
     /**
      * How much text the references of one document may stand for, all its elements together. Each
-     * element holds its own replaced values, so a bound on one value alone still lets a page of
-     * many elements fill the memory. A value past the budget is no value. A chapter of 20 000
-     * elements with ten references of 20 characters each stays inside.
+     * element holds its own custom properties, so a bound on one value alone still lets a page of
+     * many elements fill the memory. A value past the budget is no value. The value of an ordinary
+     * property is read and dropped, so it takes only what it has past [FREE], for the time it costs.
      */
     class Budget(private var left: Int = MAX_DOCUMENT) {
-        val spent: Boolean get() = left <= 0
+        /** Whether [chars] more characters fit. */
+        fun holds(chars: Int): Boolean = chars <= left
 
         /** Takes [chars], or all that is left. Returns whether they fit. */
         fun take(chars: Int): Boolean {
@@ -35,6 +36,9 @@ internal object CustomProperties {
 
     /** The characters of a [Budget]. */
     const val MAX_DOCUMENT = 4 * 1024 * 1024
+
+    /** The characters that the value of an ordinary property may have without taking from the budget. */
+    const val FREE = 1024
 
     /** How deep references and fallbacks may nest, for the stack of a secondary thread on Apple platforms (#451). */
     private const val MAX_NESTING = 32
@@ -60,7 +64,7 @@ internal object CustomProperties {
 
     /** [value] with each `var()` replaced from [properties], or null when one has no value and no fallback. */
     fun substitute(value: String, properties: Map<String, String>, budget: Budget): String? =
-        if (!hasReference(value)) value else replace(value, 0, budget) { name, _ -> properties[name] }
+        if (!hasReference(value)) value else replace(value, 0, budget, FREE) { name, _ -> properties[name] }
 
     /** Resolves the properties an element declares, [own], against each other. */
     private class Resolver(private val inherited: Map<String, String>, private val own: Map<String, String>, private val budget: Budget) {
@@ -82,7 +86,7 @@ internal object CustomProperties {
                 "inherit", "unset", "revert", "revert-layer" -> inherited[name]
                 else -> if (!hasReference(raw)) raw else {
                     open += name
-                    val replaced = replace(raw, depth, budget, ::valueOf)
+                    val replaced = replace(raw, depth, budget, 0, ::valueOf)
                     open.removeAt(open.lastIndex)
                     replaced.takeIf { name !in cyclic }
                 }
@@ -92,9 +96,12 @@ internal object CustomProperties {
         }
     }
 
-    /** [value] with its references replaced by [valueOf], which takes a name and a depth, or null when it has no value. */
-    private fun replace(value: String, depth: Int, budget: Budget, valueOf: (String, Int) -> String?): String? {
-        if (depth >= MAX_NESTING || budget.spent) return null
+    /**
+     * [value] with its references replaced by [valueOf], which takes a name and a depth, or null when
+     * it has no value. What the result has past [free] characters comes out of [budget].
+     */
+    private fun replace(value: String, depth: Int, budget: Budget, free: Int, valueOf: (String, Int) -> String?): String? {
+        if (depth >= MAX_NESTING || !budget.holds(1 - free)) return null
         val out = StringBuilder(value.length)
         var i = 0
         while (i < value.length) {
@@ -108,7 +115,7 @@ internal object CustomProperties {
                 c == '\\' && i + 1 < value.length -> { out.append(c).append(value[i + 1]); i += 2 }
                 value.startsWith("var(", i, ignoreCase = true) && (i == 0 || !isNameChar(value[i - 1])) -> {
                     val close = closing(value, i + 3)
-                    val text = reference(value.substring(i + 4, close), depth, budget, valueOf) ?: return null
+                    val text = reference(value.substring(i + 4, close), depth, budget, free, valueOf) ?: return null
                     // What stands beside a reference is another token, never more of the same one.
                     if (out.isNotEmpty() && text.isNotEmpty() && isNameChar(out.last()) && isNameChar(text[0])) out.append(' ')
                     out.append(text)
@@ -119,17 +126,17 @@ internal object CustomProperties {
             }
             if (out.length > MAX_VALUE) return null
         }
-        return if (budget.take(out.length)) out.toString() else null
+        return if (budget.take((out.length - free).coerceAtLeast(0))) out.toString() else null
     }
 
     /** What a `var()` with the arguments [args] stands for: its property's value, else its fallback, else null. */
-    private fun reference(args: String, depth: Int, budget: Budget, valueOf: (String, Int) -> String?): String? {
+    private fun reference(args: String, depth: Int, budget: Budget, free: Int, valueOf: (String, Int) -> String?): String? {
         val comma = args.indexOf(',')
         val name = (if (comma < 0) args else args.substring(0, comma)).trim()
         if (!isCustom(name) || !name.all(::isNameChar)) return null
         val value = valueOf(name, depth + 1)
         // The fallback is read even when it is not used, because a cycle through it counts (2.3).
-        val fallback = if (comma < 0) null else replace(args.substring(comma + 1), depth + 1, budget, valueOf)?.trim()
+        val fallback = if (comma < 0) null else replace(args.substring(comma + 1), depth + 1, budget, free, valueOf)?.trim()
         return value ?: fallback
     }
 

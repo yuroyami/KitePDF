@@ -137,4 +137,17 @@ class CustomPropertyTest {
         val body = (0 until 5000).joinToString("", "<html><body>", "</body></html>") { "<p id='p$it' style='--own:var(--c)'>x</p>" }
         assertEquals(red, StyleFixtures.byId(body, ":root{--c:#f00} p{color:var(--own)}").getValue("p4999").color)
     }
+
+    @Test
+    fun an_ordinary_value_takes_nothing_from_the_budget() {
+        val budget = CustomProperties.Budget(5000)
+        val custom = mapOf("--c" to "#f00", "--big" to "x".repeat(4000))
+        repeat(10_000) { assertEquals("#f00", CustomProperties.substitute("var(--c)", custom, budget)) }
+        assertEquals(4000, CustomProperties.substitute("var(--big)", custom, budget)?.length, "2976 characters past the free ones")
+        assertNull(CustomProperties.substitute("var(--big)", custom, budget), "the rest does not hold them again")
+        assertEquals("#f00", CustomProperties.substitute("var(--c)", custom, budget), "a short one still reads")
+        val own = CustomProperties.Budget(10)
+        assertEquals(mapOf("--c" to "#f00", "--a" to "#f00 #f00"), CustomProperties.of(mapOf("--c" to "#f00"), listOf("--a" to "var(--c) var(--c)"), own))
+        assertEquals(mapOf("--c" to "#f00"), CustomProperties.of(mapOf("--c" to "#f00"), listOf("--a" to "var(--c)"), own), "a custom property takes all it has")
+    }
 }
