@@ -2361,7 +2361,7 @@ internal class BoxLayout(
         // GPOS mark attachment offset in font design units (0 for non-marks).
         var glyphXOffset: Double = 0.0, var glyphYOffset: Double = 0.0,
         // Ruby: the group id + reading shared by every cell of one <ruby> base.
-        val rubyGroup: Int = -1, val rubyText: String? = null,
+        val rubyGroup: Int = -1, val rubyText: String? = null, val rubyVisible: Boolean = true,
         // Link target when inside <a href> (see InlineRun.href).
         val href: String? = null,
         // The pronunciation of the element the character belongs to (see InlineRun.speech).
@@ -2481,7 +2481,7 @@ internal class BoxLayout(
         return Cell(
             0xFFFC, fs + spacing * fs / 1000.0, fs, spec, run.ink, shift, run.underline,
             kernAfter1000 = spacing,
-            rubyGroup = run.rubyGroup, rubyText = run.rubyText, href = run.href, speech = run.speech, ids = run.ids,
+            rubyGroup = run.rubyGroup, rubyText = run.rubyText, rubyVisible = run.rubyVisible, href = run.href, speech = run.speech, ids = run.ids,
             element = run.element, text = text,
             lineThrough = run.lineThrough, overline = run.overline, emphasis = run.emphasis, backgroundColor = run.backgroundColor, visible = run.visible, box = run.box,
             level = level, src = src, combined = Combined(glyphs, f),
@@ -2730,7 +2730,7 @@ internal class BoxLayout(
                 val cell = if (f != null) {
                     val gid = if (smcpGid >= 0) smcpGid else f.gidFor(c)
                     Cell(c, penAdvance1000(f, gid, c, run.textOrientation) * cellFs / 1000.0, cellFs, spec, run.ink, shift, run.underline, f, gid,
-                        rubyGroup = run.rubyGroup, rubyText = run.rubyText, href = run.href, speech = run.speech, ids = run.ids,
+                        rubyGroup = run.rubyGroup, rubyText = run.rubyText, rubyVisible = run.rubyVisible, href = run.href, speech = run.speech, ids = run.ids,
                         element = run.element,
                         lineThrough = run.lineThrough, overline = run.overline, emphasis = run.emphasis, backgroundColor = run.backgroundColor, visible = run.visible, box = run.box, level = level, src = src,
                         orientation = run.textOrientation)
@@ -2739,7 +2739,7 @@ internal class BoxLayout(
                     val advance = if (uprightOnlyByStyle(c, run.textOrientation)) cellFs
                     else FontMetrics.advancePt(c, cellFs, run.bold, run.italic, run.family)
                     Cell(c, advance, cellFs, spec, run.ink, shift, run.underline,
-                        rubyGroup = run.rubyGroup, rubyText = run.rubyText, href = run.href, speech = run.speech, ids = run.ids,
+                        rubyGroup = run.rubyGroup, rubyText = run.rubyText, rubyVisible = run.rubyVisible, href = run.href, speech = run.speech, ids = run.ids,
                         element = run.element,
                         lineThrough = run.lineThrough, overline = run.overline, emphasis = run.emphasis, backgroundColor = run.backgroundColor, visible = run.visible, box = run.box, level = level, src = src,
                         orientation = run.textOrientation)
@@ -2769,7 +2769,7 @@ internal class BoxLayout(
                 val spacing = run.letterSpacingPt + if (isWordSeparator(cp)) run.wordSpacingPt else 0.0
                 return Cell(
                     cp, w + spacing, fs, spec, run.ink, shift, run.underline, face, face?.gidFor(' '.code) ?: -1,
-                    rubyGroup = run.rubyGroup, rubyText = run.rubyText, href = run.href, speech = run.speech, ids = run.ids,
+                    rubyGroup = run.rubyGroup, rubyText = run.rubyText, rubyVisible = run.rubyVisible, href = run.href, speech = run.speech, ids = run.ids,
                     element = run.element,
                     lineThrough = run.lineThrough, overline = run.overline, emphasis = run.emphasis, backgroundColor = run.backgroundColor, visible = run.visible, box = run.box, level = level, src = src,
                 )
@@ -2992,7 +2992,7 @@ internal class BoxLayout(
                 Cell(
                     base.cp, (penAdvance1000(face, g.gid, base.cp, base.orientation) + spacing) * base.fontSize / 1000.0, base.fontSize,
                     base.spec, base.color, base.shift, base.underline, face, g.gid, kernAfter1000 = spacing,
-                    rubyGroup = base.rubyGroup, rubyText = base.rubyText, href = base.href, speech = base.speech, ids = base.ids,
+                    rubyGroup = base.rubyGroup, rubyText = base.rubyText, rubyVisible = base.rubyVisible, href = base.href, speech = base.speech, ids = base.ids,
                     element = base.element,
                     lineThrough = base.lineThrough, overline = base.overline, emphasis = base.emphasis, backgroundColor = base.backgroundColor, visible = base.visible, box = base.box, level = base.level,
                     src = base.src, orientation = base.orientation,
@@ -3655,7 +3655,7 @@ internal class BoxLayout(
         val r = rubyGlyphs(base.rubyText!!, base)
         val x = ((envStart + envEnd) / 2 - r.width / 2).coerceAtLeast(0.0)
         return PlacedRun(
-            r.glyphs, x, base.fontSize * RUBY_SIZE, base.spec, base.color.color, alpha = base.color.alpha, visible = base.visible,
+            r.glyphs, x, base.fontSize * RUBY_SIZE, base.spec, base.color.color, alpha = base.color.alpha, visible = base.rubyVisible,
             // Reading baseline sits on the base text's ascent line: the overlay's
             // own ascent then exactly fills the rubyExtra the line grew by.
             baselineShift = base.fontSize * 0.8,

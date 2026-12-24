@@ -58,4 +58,14 @@ class HiddenInlineTest {
     fun a_hidden_marker() {
         assertEquals("word", calls(open("<ul><li style='$hidden'><span style='visibility:visible'>word</span></li></ul>")).text())
     }
+
+    @Test
+    fun a_reading_takes_its_own_visibility() {
+        for (mode in listOf("horizontal-tb", "vertical-rl")) {
+            fun text(body: String) = calls(open("<p>$body</p>", mode)).text()
+            assertEquals("漢", text("<ruby>漢<rt style='$hidden'>かん</rt></ruby>"), mode)
+            assertEquals("かん", text("<ruby style='$hidden'>漢<rt style='visibility:visible'>かん</rt></ruby>"), mode)
+            assertEquals("", text("<ruby style='$hidden'>漢<rt>かん</rt></ruby>"), mode)
+        }
+    }
 }

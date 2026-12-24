@@ -995,10 +995,14 @@ internal class BoxBuilder(
                 is KiteXmlNode.Element -> if (c.tag != "rp") collectText(c)
             }
         }
-        for (c in el.children) if (c is KiteXmlNode.Element && c.tag == "rt") collectText(c)
+        // A hidden reading keeps its room. Beside a visible one, which it merges with, it gives way.
+        val readings = el.children.filterIsInstance<KiteXmlNode.Element>().filter { it.tag == "rt" }
+            .map { it to resolver.compute(it, childAncestors, style).visible }
+        val visible = readings.any { it.second }
+        for ((rt, shown) in readings) if (shown == visible) collectText(rt)
         val readingText = reading.toString().replace(WHITESPACE, " ").trim()
 
-        inl.beginRuby(readingText.takeIf { it.isNotEmpty() })
+        inl.beginRuby(readingText.takeIf { it.isNotEmpty() }, visible)
         try {
             for (c in el.children) when (c) {
                 is KiteXmlNode.Text -> inl.appendText(c.text, style)
@@ -1054,10 +1058,11 @@ internal class BoxBuilder(
         // reading so the layout can keep the base together and paint the reading.
         private var rubyGroup = -1
         private var rubyText: String? = null
+        private var rubyVisible = true
         private var nextRubyId = 0
 
-        fun beginRuby(reading: String?) {
-            if (reading != null) { rubyGroup = nextRubyId++; rubyText = reading }
+        fun beginRuby(reading: String?, visible: Boolean) {
+            if (reading != null) { rubyGroup = nextRubyId++; rubyText = reading; rubyVisible = visible }
         }
 
         fun endRuby() { rubyGroup = -1; rubyText = null }
@@ -1333,7 +1338,7 @@ internal class BoxBuilder(
             // An inline-block's vertical-align moves its whole box, which the layout places, and not its text (#840).
             color = style.color, colorAlpha = style.colorAlpha, visible = style.visible, valign = if (style === box?.style) CssVAlign.BASELINE else style.verticalAlign, underline = style.underline,
             fontFamilyNames = style.fontFamilyNames,
-            rubyGroup = rubyGroup, rubyText = rubyText,
+            rubyGroup = rubyGroup, rubyText = rubyText, rubyVisible = rubyVisible,
             href = linkHref,
             speech = speech,
             ids = ids,
