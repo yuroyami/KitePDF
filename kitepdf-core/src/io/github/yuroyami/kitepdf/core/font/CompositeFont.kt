@@ -10,6 +10,9 @@ import io.github.yuroyami.kitepdf.core.parser.PdfName
 import io.github.yuroyami.kitepdf.core.parser.PdfObject
 import io.github.yuroyami.kitepdf.core.parser.PdfReal
 import io.github.yuroyami.kitepdf.core.parser.PdfStream
+import io.github.yuroyami.kitepdf.core.parser.arrayAt
+import io.github.yuroyami.kitepdf.core.parser.intAt
+import io.github.yuroyami.kitepdf.core.parser.nameAt
 import io.github.yuroyami.kitecanvas.vector.KitePath
 
 /**
@@ -185,10 +188,10 @@ internal class CompositeFont(
          * when the dict isn't actually a Type 0 or the descendant isn't usable.
          */
         fun from(parentDict: PdfDictionary, refs: IndirectResolver): CompositeFont? {
-            if (parentDict.getName("Subtype") != "Type0") return null
-            val descendants = parentDict.getArray("DescendantFonts", refs) ?: return null
+            if (parentDict.nameAt("Subtype", refs) != "Type0") return null
+            val descendants = parentDict.arrayAt("DescendantFonts", refs) ?: return null
             val descendant = descendants.firstOrNull()?.resolve(refs) as? PdfDictionary ?: return null
-            val descendantSubtype = descendant.getName("Subtype") ?: return null
+            val descendantSubtype = descendant.nameAt("Subtype", refs) ?: return null
 
             // Resolve /Encoding: either a predefined name (Identity-H/V, CJK) or
             // an embedded CMap stream (ISO 32000-1 §9.7.5.3). A stream gives us
@@ -202,7 +205,7 @@ internal class CompositeFont(
             // the CMap it extends, or from a predefined name such as Identity-V (ISO 32000-1,
             // 9.7.5.2 and 9.7.5.3).
             val vertical = if (encodingObj is PdfStream) {
-                (encodingObj.dict.getInt("WMode")?.toInt()
+                (encodingObj.dict.intAt("WMode", refs)?.toInt()
                     ?: encodingCMap?.takeIf { it.declaresWritingMode }?.writingMode
                     ?: baseWritingMode(encodingObj, refs, encodingCMap)) == 1
             } else {
@@ -220,7 +223,7 @@ internal class CompositeFont(
             val cidToGid = CidToGidMap.from(descendant["CIDToGIDMap"]?.resolve(refs))
             val widths = CidWidthTable.from(descendant, refs)
             val toUnicode = loadToUnicodeOnParent(parentDict, refs)
-            val baseFont = parentDict.getName("BaseFont") ?: descendant.getName("BaseFont") ?: "Unknown"
+            val baseFont = parentDict.nameAt("BaseFont", refs) ?: descendant.nameAt("BaseFont", refs) ?: "Unknown"
 
             val verticalWidths = if (vertical) CidVerticalTable.from(descendant, refs) else CidVerticalTable.DEFAULT
             // ISO 32000-1, 9.10.2 takes the collection from the CMap, and the font's own
@@ -231,7 +234,7 @@ internal class CompositeFont(
                 vertical, verticalWidths,
                 unicodeKeyed = encodingCMap == null && PredefinedCMaps.isUnicodeKeyed(encodingName),
                 ordering = ordering,
-                flags = descriptor?.getInt("Flags")?.toInt() ?: 0,
+                flags = descriptor?.intAt("Flags", refs)?.toInt() ?: 0,
             )
         }
 
@@ -344,7 +347,7 @@ internal class CidVerticalTable private constructor(
         val DEFAULT = CidVerticalTable(IntArray(0), IntArray(0), IntArray(0), BooleanArray(0), DoubleArray(0), 880.0, -1000.0)
 
         fun from(descendant: PdfDictionary, refs: IndirectResolver): CidVerticalTable {
-            val dw2 = descendant.getArray("DW2", refs)
+            val dw2 = descendant.arrayAt("DW2", refs)
             val originY = dw2?.getOrNull(0)?.numberOrNull() ?: 880.0
             val displacement = dw2?.getOrNull(1)?.numberOrNull() ?: -1000.0
             val starts = mutableListOf<Int>()
@@ -352,7 +355,7 @@ internal class CidVerticalTable private constructor(
             val offsets = mutableListOf<Int>()
             val perCid = mutableListOf<Boolean>()
             val triples = mutableListOf<Double>()
-            val w2 = descendant.getArray("W2", refs)
+            val w2 = descendant.arrayAt("W2", refs, deep = true)
             var i = 0
             while (w2 != null && i < w2.size) {
                 val first = w2.getOrNull(i)?.asLongOrNull()?.toInt() ?: break
@@ -451,13 +454,15 @@ internal class CidWidthTable private constructor(
 
     companion object {
         fun from(descendant: PdfDictionary, refs: IndirectResolver): CidWidthTable {
-            val defaultW = (descendant.getInt("DW")?.toInt()?.toDouble())
-                ?: (descendant.getReal("DW"))
-                ?: 1000.0
+            val defaultW = when (val dw = descendant["DW"]?.resolve(refs)) {
+                is PdfInt -> dw.value.toDouble()
+                is PdfReal -> dw.value
+                else -> 1000.0
+            }
             // /W is frequently an INDIRECT reference (Word emits it that way), so
             // we must resolve it, otherwise every CID falls back to /DW and the
             // text spreads out (broken Arabic joining, spaced-out Latin/Cyrillic).
-            val arr = descendant.getArray("W", refs) ?: return empty(defaultW)
+            val arr = descendant.arrayAt("W", refs, deep = true) ?: return empty(defaultW)
 
             val starts = mutableListOf<Int>()
             val ends = mutableListOf<Int>()

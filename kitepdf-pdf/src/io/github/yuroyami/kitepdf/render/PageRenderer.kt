@@ -41,6 +41,8 @@ import io.github.yuroyami.kitepdf.core.render.applyExtGState
 import io.github.yuroyami.kitepdf.core.render.pdfStrokeStyle
 import io.github.yuroyami.kitepdf.core.render.rectangleBounds
 import io.github.yuroyami.kitepdf.core.render.withColorRendering
+import io.github.yuroyami.kitepdf.getInt
+import io.github.yuroyami.kitepdf.getName
 import io.github.yuroyami.kitepdf.missingAsNull
 
 /**
@@ -469,7 +471,7 @@ public class PageRenderer(
             else -> operand
         } ?: return NO_MCID
         val dict = missingAsNull { list.resolve(resolver) } as? PdfDictionary ?: return NO_MCID
-        val id = dict.getInt("MCID") ?: return NO_MCID
+        val id = dict.getInt("MCID", resolver) ?: return NO_MCID
         return if (id in 0..Int.MAX_VALUE) id.toInt() else NO_MCID
     }
 
@@ -1122,7 +1124,7 @@ public class PageRenderer(
     }
 
     private fun isTransparencyGroup(form: PdfStream): Boolean =
-        form.dict.getDict("Group", resolver)?.getName("S") == "Transparency"
+        form.dict.getDict("Group", resolver)?.getName("S", resolver) == "Transparency"
 
     private fun renderFormXObjectInner(
         formStream: PdfStream,
@@ -1153,7 +1155,7 @@ public class PageRenderer(
             else -> read()
         }
         val groupDict = formStream.dict.getDict("Group", resolver)
-        val isTransparencyGroup = groupDict?.getName("S") == "Transparency"
+        val isTransparencyGroup = groupDict?.getName("S", resolver) == "Transparency"
         // Isolation only shows when a paint inside blends in a mode other than Normal (#125).
         // Without such a paint, a group that needs a layer anyway takes the cheaper transparent
         // one, and a group at full alpha in Normal paints straight onto the page.

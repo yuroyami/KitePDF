@@ -7,6 +7,7 @@ import io.github.yuroyami.kitepdf.core.parser.PdfDictionary
 import io.github.yuroyami.kitepdf.core.parser.PdfName
 import io.github.yuroyami.kitepdf.core.parser.PdfObject
 import io.github.yuroyami.kitepdf.core.parser.PdfReference
+import io.github.yuroyami.kitepdf.getName
 import io.github.yuroyami.kitepdf.missingAsNull
 
 /**
@@ -24,7 +25,7 @@ internal object OptionalContentVisibility {
         // A missing object is null (ISO 32000-1, 7.3.10), so it hides nothing (#252).
         val dict = missingAsNull { obj.resolve(resolver) } as? PdfDictionary
             ?: return true
-        if (dict.getName("Type") == "OCMD") return evalOcmd(dict, oc, resolver)
+        if (dict.getName("Type", resolver) == "OCMD") return evalOcmd(dict, oc, resolver)
         // Plain OCG: hidden only if explicitly OFF in the default configuration.
         val id = (obj as? PdfReference)?.objectNumber?.toString()
             ?: return true
@@ -51,7 +52,7 @@ internal object OptionalContentVisibility {
         }
         if (refs.isEmpty()) return true
         val visible = refs.map { it.objectNumber.toString() !in oc.offByDefault }
-        return when (dict.getName("P")) {
+        return when (dict.getName("P", resolver)) {
             "AllOn" -> visible.all { it }
             "AnyOff" -> visible.any { !it }
             "AllOff" -> visible.all { !it }

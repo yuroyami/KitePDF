@@ -116,8 +116,8 @@ public class PdfSignature internal constructor(
             fun params(method: String) = transformParams(dict, method, document)
             PdfSignature(
                 field = field,
-                subFilter = dict.getName("SubFilter"),
-                isDocumentTimestamp = dict.getName("Type") == "DocTimeStamp",
+                subFilter = dict.getName("SubFilter", document),
+                isDocumentTimestamp = dict.getName("Type", document) == "DocTimeStamp",
                 name = text("Name"),
                 reason = text("Reason"),
                 location = text("Location"),
@@ -135,12 +135,12 @@ public class PdfSignature internal constructor(
         private fun transformParams(dict: PdfDictionary, method: String, document: PdfDocument): PdfDictionary? =
             dict.getArray("Reference", document).orEmpty()
                 .mapNotNull { it.resolve(document) as? PdfDictionary }
-                .firstOrNull { it.getName("TransformMethod") == method }
+                .firstOrNull { it.getName("TransformMethod", document) == method }
                 ?.let { it.getDict("TransformParams", document) ?: PdfDictionary(emptyMap()) }
 
         /** The certification level of the signature dictionary [dict], or null when it has no DocMDP reference. A DocMDP reference without /P means level 2. */
         private fun docMdpLevel(dict: PdfDictionary, document: PdfDocument): Int? =
-            transformParams(dict, "DocMDP", document)?.let { (it.getInt("P")?.toInt() ?: 2).coerceIn(1, 3) }
+            transformParams(dict, "DocMDP", document)?.let { (it.getInt("P", document)?.toInt() ?: 2).coerceIn(1, 3) }
 
         /**
          * The certification level of [document]: that of the signature the catalog's `/Perms

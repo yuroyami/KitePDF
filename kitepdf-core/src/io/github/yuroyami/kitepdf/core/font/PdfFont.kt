@@ -11,6 +11,9 @@ import io.github.yuroyami.kitepdf.core.parser.PdfName
 import io.github.yuroyami.kitepdf.core.parser.PdfReal
 import io.github.yuroyami.kitepdf.core.parser.PdfReference
 import io.github.yuroyami.kitepdf.core.parser.PdfStream
+import io.github.yuroyami.kitepdf.core.parser.arrayAt
+import io.github.yuroyami.kitepdf.core.parser.intAt
+import io.github.yuroyami.kitepdf.core.parser.nameAt
 import io.github.yuroyami.kitecanvas.vector.KitePath
 import kotlin.math.roundToInt
 
@@ -389,8 +392,8 @@ public class PdfFont private constructor(
                 else -> return fallback()
             }
 
-            val subtype = dict.getName("Subtype") ?: "Type1"
-            val rawName = dict.getName("BaseFont") ?: dict.getName("Name") ?: "Helvetica"
+            val subtype = dict.nameAt("Subtype", refs) ?: "Type1"
+            val rawName = dict.nameAt("BaseFont", refs) ?: dict.nameAt("Name", refs) ?: "Helvetica"
             val baseFont = stripSubsetTag(rawName)
 
             // Type 0 composite fonts get their own pipeline (Identity-H + descendants).
@@ -412,7 +415,7 @@ public class PdfFont private constructor(
 
             // Simple-font pipeline (Type 1 / TrueType / Type1C / Type 3).
             val descriptor = dict["FontDescriptor"]?.resolve(refs) as? PdfDictionary
-            val flags = descriptor?.getInt("Flags")?.toInt() ?: 0
+            val flags = descriptor?.intAt("Flags", refs)?.toInt() ?: 0
 
             // /FontFile3 holds a bare CFF program or, since PDF 1.6, a whole OpenType font.
             val fontFile2 = descriptor?.let { loadEmbeddedTtf(it, refs) }
@@ -463,8 +466,8 @@ public class PdfFont private constructor(
         private fun loadEmbeddedType1(descriptor: PdfDictionary, refs: IndirectResolver): Type1Font? {
             val stream = (descriptor["FontFile"]?.resolve(refs) as? PdfStream) ?: return null
             // The lengths are hints: the parse finds the eexec token itself (#672).
-            val length1 = stream.dict.getInt("Length1")?.toInt() ?: 0
-            val length2 = stream.dict.getInt("Length2")?.toInt() ?: 0
+            val length1 = stream.dict.intAt("Length1", refs)?.toInt() ?: 0
+            val length2 = stream.dict.intAt("Length2", refs)?.toInt() ?: 0
             // A program that yields no charstring is no program, so a host face stands in for it in
             // every render mode, not only in a canvas that falls back for filled text.
             return runCatching {
@@ -502,8 +505,8 @@ public class PdfFont private constructor(
             return when {
                 raw is PdfName -> namedEncoding(raw.value) ?: default
                 raw is PdfDictionary -> {
-                    val baseArr = raw.getName("BaseEncoding")?.let(::namedEncoding) ?: default
-                    applyDifferences(baseArr.copyOf(), raw.getArray("Differences"))
+                    val baseArr = raw.nameAt("BaseEncoding", refs)?.let(::namedEncoding) ?: default
+                    applyDifferences(baseArr.copyOf(), raw.arrayAt("Differences", refs))
                 }
                 else -> default
             }
@@ -652,10 +655,10 @@ public class PdfFont private constructor(
         ): WidthTable {
             val widths = IntArray(256)
             val present = BooleanArray(256)
-            val arr = dict.getArray("Widths", refs) // /Widths is often an indirect reference
+            val arr = dict.arrayAt("Widths", refs) // /Widths is often an indirect reference
             // Table 111 requires /FirstChar, but a writer may leave it out: with /Widths present it
             // reads as 0, as Poppler reads it, so the widths are kept (#657).
-            val firstChar = dict.getInt("FirstChar")?.toInt() ?: if (arr != null) 0 else -1
+            val firstChar = dict.intAt("FirstChar", refs)?.toInt() ?: if (arr != null) 0 else -1
             // Standard-14 metrics seed the table (a real, defined width) for the
             // built-in fonts; these count as "present" so we don't fall back. With
             // no /Widths, a Windows core-font name borrows the metrics of the

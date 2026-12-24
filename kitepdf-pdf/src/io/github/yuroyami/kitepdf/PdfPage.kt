@@ -147,7 +147,11 @@ public class PdfPage internal constructor(
      * 2/72 inch, doubling the effective page size for the same coordinate
      * stream. Useful for very large pages (architectural drawings, posters).
      */
-    public val userUnit: Double get() = node.getReal("UserUnit") ?: 1.0
+    public val userUnit: Double get() = when (val unit = node.resolved("UserUnit", document)) {
+        is PdfInt -> unit.value.toDouble()
+        is PdfReal -> unit.value
+        else -> 1.0
+    }
 
     /**
      * [mediaBox] width, in points. This is the sheet, NOT what a viewer shows:
