@@ -158,14 +158,15 @@ public class PdfScriptRunner(
     /**
      * Runs one call, and after the outermost one what the values that its scripts set ask for: one
      * round of calculations, then the format scripts, as after a commit (Acrobat JavaScript,
-     * Doc.calculate). One round serves however many fields the scripts set (#1269).
+     * Doc.calculate). One round serves however many fields the scripts set, unless a calculate
+     * script asks for the field that started it (#1269).
      */
     private suspend fun <T> settled(block: suspend () -> T): T {
         callDepth++
         try {
             val result = block()
             if (callDepth == 1 && policy.enabled) {
-                if (valuesChanged) recalculate(changedField)
+                if (changedFields.isNotEmpty()) recalculate(changedFields)
                 // A field that a script calculated from inside a format script still has its raw text.
                 if (unformatted) formatAll(skipFocused = true)
             }
@@ -175,9 +176,8 @@ public class PdfScriptRunner(
         }
     }
 
-    /** Whether a script set a value since the last round, and the field it set last (#1269). */
-    private var valuesChanged = false
-    private var changedField: String? = null
+    /** The fields that scripts set since the last round, the one set last at the end (#1269). Null stands for several that no field's event changed. */
+    private val changedFields = LinkedHashSet<String?>()
 
     /** Whether a calculation ran whose fields have not been through their format scripts. */
     private var unformatted = false
@@ -187,15 +187,29 @@ public class PdfScriptRunner(
 
     /** Notes that a value changed outside a commit. [name] is null for several fields, which the running event changed. */
     private fun noteChange(name: String?) {
-        valuesChanged = true
-        changedField = name ?: eventField
+        val field = name ?: eventField
+        changedFields.remove(field)
+        changedFields.add(field)
     }
 
-    /** A calculation round that [source] started, then the format scripts. The values that these scripts set start no other round (#962). */
-    private suspend fun recalculate(source: String?) {
-        calculateAll(source)
+    /** The calculations that [sources] started, then the format scripts. The values that these scripts set start no other round (#962). */
+    private suspend fun recalculate(sources: Collection<String?>) {
+        calculateFor(sources)
         formatAll(skipFocused = true)
-        valuesChanged = false
+        changedFields.clear()
+    }
+
+    /**
+     * A calculation round for each of [sources] in turn, as a viewer that calculates after each
+     * change does. Every round comes to the same when no script of the first one read
+     * `event.source`, so that one then stands for all of them (#1254, #1269).
+     */
+    private suspend fun calculateFor(sources: Collection<String?>) {
+        host.sourceRead = false
+        for ((index, source) in sources.toList().withIndex()) {
+            if (index > 0 && !host.sourceRead) return
+            calculateAll(source)
+        }
     }
 
     private inline fun <T> counted(block: () -> T): T {
@@ -586,12 +600,15 @@ public class PdfScriptRunner(
         }
     }
 
-    /** Performs a form reset or a hide action, or answers false for any other (ISO 32000-1, 12.7.5.3 and 12.6.4.10). */
-    private fun performOnForm(action: PdfAction): Boolean {
+    /**
+     * Performs a form reset or a hide action, or answers false for any other (ISO 32000-1, 12.7.5.3
+     * and 12.6.4.10). [source] is the field whose action it is, or null for the one whose event runs.
+     */
+    private fun performOnForm(action: PdfAction, source: String? = null): Boolean {
         when {
             action is PdfAction.ResetForm -> {
                 formState.resetForm(action)
-                noteChange(null)
+                noteChange(source)
             }
             action is PdfAction.Unknown && action.type == "Hide" -> {
                 val hide = (resolved(action.raw["H"]) as? PdfBoolean)?.value ?: true
@@ -752,9 +769,9 @@ public class PdfScriptRunner(
         }
         candidate = validated(field, candidate) ?: return false
         formState.setValue(fieldName, candidate)
-        calculateAll(source = fieldName)
+        calculateAfter(fieldName)
         formatAll()
-        valuesChanged = false
+        changedFields.clear()
         return true
     }
 
@@ -803,9 +820,9 @@ public class PdfScriptRunner(
         // The revision check and store share the state's lock, including the final flag check.
         if (!formState.setChoiceSelection(fieldName, candidate, revision)) return false
         if (policy.enabled) {
-            calculateAll(source = fieldName)
+            calculateAfter(fieldName)
             formatAll(committed = fieldName)
-            valuesChanged = false
+            changedFields.clear()
         }
         return true
     }
@@ -838,7 +855,7 @@ public class PdfScriptRunner(
      */
     public fun runCalculations(): Unit = onScriptThread {
         ensureEngine()
-        if (policy.enabled) recalculate(source = null)
+        if (policy.enabled) recalculate(listOf(null))
     }
 
     /** `this.calculateNow()`: a round that the field whose script asked for it started (#1254). */
@@ -847,8 +864,10 @@ public class PdfScriptRunner(
         if (calculating) return
         // The call comes from a script, inside its run, so nothing here may pause. The format
         // scripts run once the call that ran the script ends.
+        host.sourceRead = false
         runNow { withPausing(false) { calculateAll(source = eventField) } }
-        valuesChanged = false
+        // A script that asks for the source has yet to hear of the fields that this one set.
+        if (!host.sourceRead) changedFields.clear()
     }
 
     /** The field whose script runs now, or null outside a field's script. */
@@ -859,6 +878,12 @@ public class PdfScriptRunner(
 
     /** Whether the document's scripts leave calculations on: `this.calculate` and `app.calculate` (#781). */
     private suspend fun calculationsOn(): Boolean = evaluate("__kiteCalculateOn()", "calculate-flag") != "false"
+
+    /** The calculations after a commit of [fieldName], and of the fields that its scripts set before. */
+    private suspend fun calculateAfter(fieldName: String) {
+        noteChange(fieldName)
+        calculateFor(changedFields)
+    }
 
     /** Runs every calculate script once. [source] is the field that started the round, `event.source` in them (#1254). */
     private suspend fun calculateAll(source: String? = null) {
@@ -975,7 +1000,7 @@ public class PdfScriptRunner(
         }
         is PdfAction.ResetForm, is PdfAction.Unknown -> pausingCall {
             ensureEngine()
-            performOnForm(action).also { if (action is PdfAction.ResetForm) noteChange(fieldName) }
+            performOnForm(action, source = fieldName)
         }
         else -> false
     }

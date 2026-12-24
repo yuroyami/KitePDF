@@ -774,12 +774,21 @@ internal object AcrobatApi {
       commitKey: info.commitKey === undefined ? 0 : info.commitKey,
       fieldFull: false, keyDown: false, modifier: false, shift: !!info.shift,
       richChange: [], richChangeEx: [], richValue: [],
-      // A calculation names the field that started it, which is seldom its target (#1254).
-      source: info.source ? getField(info.source) : info.field ? getField(info.field) : null,
+      source: info.field ? getField(info.field) : null,
       target: info.field ? getField(info.field) : null,
       targetName: info.field === undefined ? '' : info.field,
     };
     for (var key in built) ev[key] = built[key];
+    if (info.source) {
+      // A calculation names the field that started it, which is seldom its target (#1254). The host
+      // hears that a script asked, since each field that changed then needs a round of its own (#1269).
+      var source = getField(info.source);
+      Object.defineProperty(ev, 'source', {
+        enumerable: true, configurable: true,
+        get: function () { host.sourceRead(); return source; },
+        set: function (v) { source = v; },
+      });
+    }
     g.event = ev;
     try {
       body();

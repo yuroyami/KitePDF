@@ -46,4 +46,47 @@ class CalculateSourceTest {
         PdfScriptRunner(PdfDocument.open(pdf), onAlert = { seen += it.message; 1 }).use { it.setFieldValue("a", "1") }
         assertEquals(listOf("Keystroke a", "Validate a", "Format a"), seen)
     }
+
+    /** `net` starts the total and `note` nothing; `count` counts the rounds and never asks for the source. */
+    private fun totals(script: String, extra: String = "", validate: String = ""): PdfDocument = PdfDocument.open(
+        formPdf(
+            textField("net", "10", "V" to validate), textField("note"),
+            textField("total", "12", "C" to "globalThis.rounds = (globalThis.rounds || 0) + 1; $extra if (event.source && event.source.name === 'net') event.value = getField('net').value * 1.2;"),
+            "/FT /Btn /Ff 65536 /T (go) /AA << /U ${jsAction(script)} >>",
+            order = "6 0 R",
+        ),
+    )
+
+    @Test
+    fun each_field_that_a_script_sets_is_a_source(): TestResult = scriptTest {
+        for (script in listOf(
+            "getField('net').value = 50; getField('note').value = 'done';",
+            "getField('note').value = 'busy'; getField('net').value = 50; getField('note').value = 'done';",
+            "getField('net').value = 50; this.calculateNow();",
+        )) PdfScriptRunner(totals(script)).use { runner ->
+            runner.mouseUp("go")
+            assertEquals("60", runner.formState.value("total"), script)
+            assertEquals(emptyList(), runner.failures.map { it.message })
+            assertEquals("2", runner.js("String(globalThis.rounds)"), "one round for each source: $script")
+        }
+        // A field that the validate script of another one sets is a source next to that one.
+        PdfScriptRunner(totals("", validate = "getField('note').value = 'checked';", extra = "if (event.source.name === 'note') getField('note').value = 'counted';")).use { runner ->
+            runner.setFieldValue("net", "50")
+            assertEquals("60 counted", "${runner.formState.value("total")} ${runner.formState.value("note")}")
+        }
+    }
+
+    @Test
+    fun one_round_does_when_no_script_asks_for_the_source(): TestResult = scriptTest {
+        val pdf = formPdf(
+            textField("a"), textField("b"), textField("t", "", "C" to "globalThis.rounds = (globalThis.rounds || 0) + 1; event.value = getField('a').value + getField('b').value;"),
+            "/FT /Btn /Ff 65536 /T (go) /AA << /U ${jsAction("getField('a').value = 'x'; getField('b').value = 'y';")} >>",
+            order = "6 0 R",
+        )
+        PdfScriptRunner(PdfDocument.open(pdf)).use { runner ->
+            runner.mouseUp("go")
+            assertEquals("xy", runner.formState.value("t"))
+            assertEquals("1", runner.js("String(globalThis.rounds)"))
+        }
+    }
 }

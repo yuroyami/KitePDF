@@ -110,6 +110,7 @@ internal class PdfScriptHost(
         }
         engine.defineFunction("__kite.clearTimer") { args -> clearTimer(args.double(0).toInt()); null }
         engine.defineFunction("__kite.action") { args -> action(args.str(0), args.map(1)); null }
+        engine.defineFunction("__kite.sourceRead") { sourceRead = true; null }
         engine.defineFunction("__kite.eventResult") { args ->
             val map = args.map(0)
             lastEventResult = EventResult(
@@ -518,6 +519,9 @@ internal class PdfScriptHost(
 
     /** Set by the runner, because a calculation round is the runner's own job. */
     var calculateNow: (() -> Unit)? = null
+
+    /** Whether a calculate script read `event.source` since the runner last cleared this (#1269). */
+    var sourceRead: Boolean = false
 
     /** Called when a script changed the value of the field it names, or of several fields for null. Set by the runner. */
     var valueChanged: ((String?) -> Unit)? = null
