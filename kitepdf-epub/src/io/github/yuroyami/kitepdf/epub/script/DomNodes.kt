@@ -601,6 +601,8 @@ Element.prototype.getClientRects = function () {
   var r = boxOf(this);
   return makeList(DOMRectList.prototype, STATIC, fixedSource(r[2] || r[3] ? [newRect(DOMRect, r[0], r[1], r[2], r[3])] : []), null);
 };
+def(Element.prototype, 'clientLeft', function () { return MathRound(K.clientOrigin(idOf(this))[0]); });
+def(Element.prototype, 'clientTop', function () { return MathRound(K.clientOrigin(idOf(this))[1]); });
 def(Element.prototype, 'clientWidth', function () { return MathRound(boxOf(this)[2]); });
 def(Element.prototype, 'clientHeight', function () { return MathRound(boxOf(this)[3]); });
 def(Element.prototype, 'scrollWidth', function () { return MathRound(boxOf(this)[2]); });

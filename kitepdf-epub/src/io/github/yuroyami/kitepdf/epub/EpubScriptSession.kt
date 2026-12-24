@@ -13,6 +13,7 @@ import io.github.yuroyami.kitepdf.core.xml.KiteXmlNode
 import io.github.yuroyami.kitepdf.epub.css.ComputedStyle
 import io.github.yuroyami.kitepdf.epub.css.CssPosition
 import io.github.yuroyami.kitepdf.epub.css.CssTransform
+import io.github.yuroyami.kitepdf.epub.css.Display
 import io.github.yuroyami.kitepdf.epub.css.FormValues
 import io.github.yuroyami.kitepdf.epub.script.CanvasColor
 import io.github.yuroyami.kitepdf.epub.script.CanvasHost
@@ -492,6 +493,43 @@ public class EpubScriptSession(
         private fun styleOf(el: KiteXmlNode.Element): ComputedStyle =
             if (frame == null) document.scriptStyleOf(chapter, el) else document.frameStyleOf(chapter, frame, el)
 
+        /**
+         * The offset parent of [el] and where the border box of [el] starts in its padding box, in points
+         * (CSSOM View, 7.1; #1264): the nearest positioned element above it, or a `td`, `th` or `table`
+         * above an element that is not positioned, or else the body. Null parent for the document
+         * element, the body, an element with no box and one of `position: fixed`, whose place is that
+         * on the page. A body that is not positioned has its place on the page too, as in browsers.
+         */
+        private fun offsetsOf(el: KiteXmlNode.Element): Triple<KiteXmlNode.Element?, Double, Double> {
+            layoutForMeasure()
+            val none = Triple<KiteXmlNode.Element?, Double, Double>(null, 0.0, 0.0)
+            if (!dom.isConnected(el)) return none
+            val styles = ArrayList<ComputedStyle>()
+            if (frame == null) document.scriptStyleOf(chapter, el, styles) else document.frameStyleOf(chapter, frame, el, styles)
+            if (styles.any { it.display == Display.NONE }) return none
+            val box = dom.toLayout[el]?.let(::boundsOf)
+            val x = box?.left ?: 0.0
+            val y = box?.bottom ?: 0.0
+            if (isHtml(el, "body")) return none
+            if (el.parent === dom.root || styles.last().position == CssPosition.FIXED) return Triple(null, x, y)
+            val positioned = styles.last().position != CssPosition.STATIC
+            var at = el.parent
+            var i = styles.size - 2
+            while (at != null && at !== dom.root && i >= 0) {
+                val style = styles[i--]
+                val isBody = isHtml(at, "body")
+                val own = style.position != CssPosition.STATIC
+                val cell = !positioned && (isHtml(at, "td") || isHtml(at, "th") || isHtml(at, "table"))
+                if (own || cell || isBody) {
+                    if (isBody && !own) return Triple(at, x, y)
+                    val outer = dom.toLayout[at]?.let(::boundsOf) ?: return Triple(at, x, y)
+                    return Triple(at, x - outer.left - style.borderLeft.effective, y - outer.bottom - style.borderTop.effective)
+                }
+                at = at.parent
+            }
+            return Triple(null, x, y)
+        }
+
         private fun boundsOf(laid: KiteXmlNode.Element): KiteRectangle? =
             if (frame == null) document.scriptBoundsOf(chapter, laid) else document.frameBoundsOf(chapter, frame, laid)
 
@@ -929,6 +967,16 @@ public class EpubScriptSession(
                 val laid = dom.toLayout[live] ?: return@def null
                 val r = boundsOf(laid) ?: return@def null
                 listOf(r.left / PT_PER_PX, r.bottom / PT_PER_PX, r.width / PT_PER_PX, r.height / PT_PER_PX)
+            }
+            def("offsets") { args ->
+                element(args, 0)?.let(::offsetsOf)?.let { (parent, x, y) -> listOf(id(parent), x / PT_PER_PX, y / PT_PER_PX) }
+            }
+            // Where the padding box starts in the border box, which is the widths of its borders (CSSOM View, 6; #1264).
+            def("clientOrigin") { args ->
+                val el = element(args, 0)?.takeIf(dom::isConnected) ?: return@def listOf(0.0, 0.0)
+                val style = styleOf(el)
+                if (style.display == Display.NONE || style.display == Display.INLINE) listOf(0.0, 0.0)
+                else listOf(style.borderLeft.effective / PT_PER_PX, style.borderTop.effective / PT_PER_PX)
             }
             def("computed") { args -> element(args, 0)?.let { computed(it, string(args, 1)) } }
             def("viewport") {

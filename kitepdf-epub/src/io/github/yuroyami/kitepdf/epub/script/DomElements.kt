@@ -496,9 +496,9 @@ reflectAll(HTMLElement.prototype, 'title lang dir:edir accessKey inert:b autocap
   });
   def(p, 'offsetWidth', function () { return MathRound(boxOf(this)[2]); });
   def(p, 'offsetHeight', function () { return MathRound(boxOf(this)[3]); });
-  def(p, 'offsetLeft', function () { return MathRound(boxOf(this)[0]); });
-  def(p, 'offsetTop', function () { return MathRound(boxOf(this)[1]); });
-  def(p, 'offsetParent', function () { idOf(this); return bodyOf(rootId); });
+  def(p, 'offsetLeft', function () { return MathRound(K.offsets(idOf(this))[1]); });
+  def(p, 'offsetTop', function () { return MathRound(K.offsets(idOf(this))[2]); });
+  def(p, 'offsetParent', function () { return wrap(K.offsets(idOf(this))[0]); });
   p.click = function () { drain(clickSteps(wrap(idOf(this)))); };
   p.showPopover = function () { idOf(this); };
   p.hidePopover = function () { idOf(this); };
