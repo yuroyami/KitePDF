@@ -6,7 +6,9 @@ import io.github.yuroyami.archivekodec.codec.palmdoc.PalmDoc
 import io.github.yuroyami.kitepdf.core.compression.Inflate
 import io.github.yuroyami.kitepdf.core.kiteWarn
 import io.github.yuroyami.kitepdf.core.text.TextEncoding
+import io.github.yuroyami.kitepdf.epub.EpubContributor
 import io.github.yuroyami.kitepdf.epub.EpubFormatException
+import io.github.yuroyami.kitepdf.epub.EpubIdentifier
 
 /**
  * A Kindle book without DRM (#948), a `.mobi` or `.azw3`, as an EPUB package.
@@ -136,8 +138,17 @@ internal object MobiBook {
         }
 
         fun fill(book: BookPackager) {
-            book.authors = exthText(100)
-            book.description = exthText(103).firstOrNull()
+            // The EXTH records, as MobileRead's documentation of the format numbers them.
+            val m = book.metadata
+            m.creators = exthText(100).map { EpubContributor(it, role = "aut") }
+            m.contributors = exthText(108).map { EpubContributor(it) }
+            m.publisher = exthText(101).firstOrNull()
+            m.description = exthText(103).firstOrNull()
+            m.identifiers = exthText(104).map { EpubIdentifier(it, "ISBN") } + exthText(113).map { EpubIdentifier(it, "ASIN") }
+            m.subjects = exthText(105).flatMap { it.split(';') }.map { it.trim() }.filter { it.isNotEmpty() }
+            m.published = exthText(106).firstOrNull()
+            m.rights = exthText(109).firstOrNull()
+            m.source = exthText(112).firstOrNull()
         }
     }
 

@@ -1,8 +1,10 @@
 package io.github.yuroyami.kitepdf.epub.convert
 
 import io.github.yuroyami.kitepdf.core.zip.ZipReader
+import io.github.yuroyami.kitepdf.epub.EpubContributor
 import io.github.yuroyami.kitepdf.epub.EpubDocument
 import io.github.yuroyami.kitepdf.epub.EpubFormatException
+import io.github.yuroyami.kitepdf.epub.EpubIdentifier
 import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
@@ -58,6 +60,30 @@ class MobiBookTest {
         val text = (0 until doc.pageCount).joinToString(" ") { doc.pages[it].textContent().plainText }
         assertContains(text, "Chapter one")
         assertContains(text, "Second chapter text")
+    }
+
+    @Test
+    fun the_exth_records_give_the_publisher_date_subjects_and_identifiers() {
+        fun t(vararg s: String) = s.map { it.encodeToByteArray() }
+        val r0 = record0(
+            compression = 1, textLength = 9, textRecords = 1, firstImage = -1,
+            exth = mapOf(
+                100 to t("Ann Author", "Ben Writer"), 101 to t("Kite Press"), 103 to t("<p>A <b>bold</b> tale.</p><p>And more.</p>"),
+                104 to t("9780000000002"), 105 to t("Fiction; Sea stories", "Kites"), 106 to t("2020-05-01"), 108 to t("A Tool"),
+                109 to t("Public domain"), 112 to t("urn:source:1"), 113 to t("B000000000"), 524 to t("en"),
+            ),
+        )
+        val m = EpubDocument.open(MobiBook.convert(pdb(listOf(r0, "<p>Hi</p>".encodeToByteArray())))).epubMetadata
+        assertEquals(listOf("Ann Author", "Ben Writer"), m.creators)
+        assertEquals(listOf("aut", "aut"), m.creatorDetails.map { it.role })
+        assertEquals("Kite Press", m.publisher)
+        assertEquals("A bold tale.\nAnd more.", m.description)
+        assertEquals(listOf("Fiction", "Sea stories", "Kites"), m.subjects)
+        assertEquals("2020-05-01", m.published)
+        assertEquals(listOf(EpubIdentifier("9780000000002", "ISBN"), EpubIdentifier("B000000000", "ASIN")), m.identifiers)
+        assertEquals(listOf(EpubContributor("A Tool")), m.contributors)
+        assertEquals("Public domain", m.rights)
+        assertEquals("urn:source:1", m.source)
     }
 
     @Test

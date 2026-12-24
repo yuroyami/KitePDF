@@ -7,6 +7,9 @@ import io.github.yuroyami.kitepdf.core.xml.KiteXml
 import io.github.yuroyami.kitepdf.core.xml.KiteXmlError
 import io.github.yuroyami.kitepdf.core.xml.KiteXmlNode
 import io.github.yuroyami.kitepdf.core.xml.KiteXmlToken
+import io.github.yuroyami.kitepdf.core.xml.XmlDocument
+import io.github.yuroyami.kitepdf.epub.write.EpubMetadataEditor
+import io.github.yuroyami.kitepdf.epub.write.PackageMetadata
 
 import io.github.yuroyami.kitepdf.core.KiteByteSource
 import io.github.yuroyami.kitepdf.core.zip.ZipReader
@@ -773,7 +776,7 @@ internal class ParsedEpub(
                 zip = zip,
                 opf = opf,
                 spinePaths = spinePaths,
-                metadata = buildMetadata(opf),
+                metadata = buildMetadata(opf) { zip.read(opfPath) },
                 toc = TocParser.parse(zip, opf, spinePaths) { base, href -> EpubDocument.resolvePath(base, href) },
                 renditions = present.map { opf.renditionAt(it.index) },
                 manifestScripted = present.map { it.item.hasProperty("scripted") },
@@ -831,7 +834,7 @@ internal class ParsedEpub(
             return false
         }
 
-        private fun buildMetadata(opf: OpfPackage): EpubMetadata {
+        private fun buildMetadata(opf: OpfPackage, opfBytes: () -> ByteArray?): EpubMetadata {
             val coverHref = opf.items.firstOrNull { it.hasProperty("cover-image") }?.href
                 ?: opf.metaCoverId?.let { opf.itemsById[it]?.href }
             return EpubMetadata(
@@ -853,6 +856,12 @@ internal class ParsedEpub(
                 narration = opf.narration,
                 titleRightToLeft = opf.title?.let { readsRightToLeft(it, opf.titleDir, opf.packageDir) } == true,
                 creatorsRightToLeft = opf.creators.mapIndexed { i, name -> readsRightToLeft(name, opf.creatorDirs.getOrNull(i), opf.packageDir) },
+                more = {
+                    opfBytes()?.let { bytes ->
+                        runCatching { PackageMetadata(XmlDocument.parse(bytes)).read() }
+                            .onFailure { kiteWarn { "epub: the package metadata does not read: ${it.message}" } }.getOrNull()
+                    } ?: EpubMetadataEditor()
+                },
             )
         }
 

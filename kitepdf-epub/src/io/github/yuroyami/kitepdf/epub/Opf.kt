@@ -5,6 +5,7 @@ import io.github.yuroyami.kitepdf.core.xml.KiteXml
 import io.github.yuroyami.kitepdf.core.xml.KiteXmlToken
 
 import io.github.yuroyami.kitepdf.core.zip.ZipReader
+import io.github.yuroyami.kitepdf.epub.write.EpubMetadataEditor
 
 /**
  * One `<manifest>` entry. [fallback] is the id of the item to use when this one cannot be rendered.
@@ -117,7 +118,59 @@ public class EpubMetadata internal constructor(
     public val titleRightToLeft: Boolean = false,
     /** Whether each of [creators] reads right to left, in the same order and decided as [titleRightToLeft] is (#510). */
     public val creatorsRightToLeft: List<Boolean> = List(creators.size) { false },
+    /** Reads the rest of the metadata, which most readers never show, when somebody asks for it (#1233). */
+    more: () -> EpubMetadataEditor = { EpubMetadataEditor() },
 ) {
+    private val more: EpubMetadataEditor by lazy(more)
+
+    /** The second line under [title], or null (#1233). */
+    public val subtitle: String? get() = more.subtitle
+
+    /** [creators] with their roles, the names they sort by and the names in other scripts (#1233). */
+    public val creatorDetails: List<EpubContributor> get() = more.creators
+
+    /** The people and organizations of `dc:contributor`, such as a translator (#1233). */
+    public val contributors: List<EpubContributor> get() = more.contributors
+
+    /** All languages of the text. [language] is the first (#1233). */
+    public val languages: List<String> get() = more.languages
+
+    /** The identifiers besides [identifier], such as an ISBN (#1233). */
+    public val identifiers: List<EpubIdentifier> get() = more.identifiers
+
+    /** The publisher, or null (#1233). */
+    public val publisher: String? get() = more.publisher
+
+    /** The date of publication as the package writes it, such as `2026-12-24` or `2026`, or null (#1233). */
+    public val published: String? get() = more.published
+
+    /**
+     * What the book is about, or null (#1233). Many books carry HTML here: it comes out as its text,
+     * each block on a line of its own.
+     */
+    public val description: String? get() = more.description
+
+    /** The subjects of the book, such as `Fiction` (#1233). */
+    public val subjects: List<String> get() = more.subjects
+
+    /** The statement of rights, or null (#1233). */
+    public val rights: String? get() = more.rights
+
+    /** The work that the book comes from, or null (#1233). */
+    public val source: String? get() = more.source
+
+    /** The series that the book is part of, or null (#1233). */
+    public val series: EpubSeries? get() = more.series
+
+    /** What the book says about its accessibility (#1233). */
+    public val accessibility: EpubAccessibility get() = more.accessibility
+
+    /** When the book was changed last, in seconds since 1970 UTC, or null (#1233). */
+    public val modified: Long? get() = more.modified
+
+    /** The value of any other `meta` of the package, by its property or its name, or null (#1233). */
+    public fun meta(property: String): String? = more.meta(property)
+
     public companion object {
         internal val EMPTY = EpubMetadata(null, emptyList(), null, null, null, false)
     }
