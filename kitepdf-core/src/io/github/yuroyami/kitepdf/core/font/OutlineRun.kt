@@ -35,19 +35,19 @@ public class OutlineRun(
  * The fonts of a document that a canvas writes, filled by the runs it draws. Runs of one face share
  * a font, so a document has about as many as it had before.
  *
- * Text in a host font has no outlines. It gets them from [host], as
+ * Text in a host font has no outlines. It gets them from [hostOutlines], as
  * [KiteCanvas.hostGlyphOutline][io.github.yuroyami.kitepdf.core.render.KiteCanvas.hostGlyphOutline]
  * gives them, then from the bundled faces of the standard 14 fonts. A character that neither has
  * keeps its place and its text and draws nothing.
  */
 @KiteRawApi
-public class OutlineFonts(private val host: ((text: String, spec: FontSpec) -> KitePath?)? = null) {
+public class OutlineFonts(private val hostOutlines: ((text: String, spec: FontSpec) -> KitePath?)? = null) {
 
     private data class Key(val name: String, val family: KiteFontFamily, val bold: Boolean, val italic: Boolean, val unitsPerEm: Int)
 
     private val open = HashMap<Key, OutlineFont>()
     private val all = ArrayList<OutlineFont>()
-    private val hostOutlines = HashMap<Pair<String, FontSpec>, KitePath?>()
+    private val asked = HashMap<Pair<String, FontSpec>, KitePath?>()
 
     /** Every font so far, in the order of their first use. */
     public val fonts: List<OutlineFont> get() = all
@@ -95,7 +95,7 @@ public class OutlineFonts(private val host: ((text: String, spec: FontSpec) -> K
 
     private fun hostOutline(text: String, spec: FontSpec): KitePath? {
         if (text.isBlank()) return null
-        return hostOutlines.getOrPut(text to spec) { host?.invoke(text, spec) ?: standardFaceOutline(text, spec) }
+        return asked.getOrPut(text to spec) { hostOutlines?.invoke(text, spec) ?: standardFaceOutline(text, spec) }
     }
 
     private fun KitePath.scaled(by: Double): KitePath = KitePath(segments.map { s ->

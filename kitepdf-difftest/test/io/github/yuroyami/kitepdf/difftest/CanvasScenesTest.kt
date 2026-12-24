@@ -2,7 +2,9 @@ package io.github.yuroyami.kitepdf.difftest
 
 import io.github.yuroyami.kitecanvas.vector.KiteMatrix
 import io.github.yuroyami.kitepdf.core.KitePage
+import io.github.yuroyami.kitepdf.core.KiteRectangle
 import io.github.yuroyami.kitepdf.core.render.KiteCanvas
+import io.github.yuroyami.kitepdf.core.render.KiteDisplayList
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -29,6 +31,15 @@ class CanvasScenesTest {
         val blank = CanvasScenes.all.single { it.name == "nothing" }
         val reported = CanvasScenes.failures(tolerance = 0.02) { page(CanvasScene(it.name, it.width, it.height, null, blank.draw)) }.map { it.substringBefore(':') }
         assertEquals(CanvasScenes.all.map { it.name } - "nothing", reported)
+    }
+
+    @Test
+    fun a_display_list_draws_every_scene_as_it_was() {
+        val reported = CanvasScenes.failures(tolerance = 0.0) { scene ->
+            val list = KiteDisplayList(KiteRectangle(0.0, 0.0, scene.width, scene.height), pixelsPerUnit = 2.0).also { scene.draw(it, KiteMatrix.IDENTITY) }
+            page(CanvasScene(scene.name, scene.width, scene.height, null) { ctm -> list.drawOn(this, ctm) })
+        }
+        assertEquals(emptyList(), reported)
     }
 
     @Test
