@@ -680,20 +680,6 @@ internal fun PdfEditor.withoutDetached(
 }
 
 /**
- * Restage each of [objects] without [keys].
- *
- * Redaction takes an annotation out of `/Annots` and a field out of `/Fields`,
- * and then leaves [saveRewritten]'s reachability GC to delete the object. That
- * only holds for the reference paths this editor rewrites: a form's `/XFA`
- * payload carries its own copy of the field tree, and a tagged document names
- * annotations from its `/StructTreeRoot` through an `OBJR` (ISO 32000-1,
- * 14.7.4.3). Scrubbing means an object that something else still names ships
- * empty instead of carrying the content the caller asked to remove.
- *
- * Only objects redaction actually removed are scrubbed. A parent field that kept
- * a widget outside every region is still live and keeps everything it has.
- */
-/**
  * Takes the files that the file attachment annotations [droppedAnnots] carry out of the catalog's
  * `/Names /EmbeddedFiles` name tree (ISO 32000-1, 7.7.4, Table 31, and 7.9.6), matched by their
  * file specification or by its embedded file stream, so the redacted file is not still reachable
@@ -759,6 +745,20 @@ internal fun PdfEditor.removeEmbeddedFilesOf(droppedAnnots: Collection<PdfRefere
     }
 }
 
+/**
+ * Restage each of [objects] without [keys].
+ *
+ * Redaction takes an annotation out of `/Annots` and a field out of `/Fields`,
+ * and then leaves [saveRewritten]'s reachability GC to delete the object. That
+ * only holds for the reference paths this editor rewrites: a form's `/XFA`
+ * payload carries its own copy of the field tree, and a tagged document names
+ * annotations from its `/StructTreeRoot` through an `OBJR` (ISO 32000-1,
+ * 14.7.4.3). Scrubbing means an object that something else still names ships
+ * empty instead of carrying the content the caller asked to remove.
+ *
+ * Only objects redaction actually removed are scrubbed. A parent field that kept
+ * a widget outside every region is still live and keeps everything it has.
+ */
 internal fun PdfEditor.scrub(objects: Collection<PdfReference>, keys: List<String>) {
     for (ref in objects) {
         val dict = effectiveObject(ref.objectNumber) as? PdfDictionary ?: continue
@@ -934,12 +934,6 @@ internal fun PdfEditor.loadFormMatrices(resources: PdfDictionary?): Map<String, 
     return out
 }
 
-/**
- * Per-name form `/BBox`, the box outside which a form paints nothing
- * (ISO 32000-1, 8.10.2, Table 95). A form missing a readable one is left out of
- * the map, and [RedactionEngine] then treats every invocation of it as
- * intersecting, which over-redacts rather than trusting a malformed form (R6).
- */
 /** The ExtGState resources of [resources] by name, parsed as the renderer parses them (#633). */
 internal fun PdfEditor.loadExtGStates(resources: PdfDictionary?): Map<String, io.github.yuroyami.kitepdf.core.render.ExtGState> {
     val states = runCatching { resources?.getDict("ExtGState", effective) }.getOrNull() ?: return emptyMap()
@@ -951,6 +945,12 @@ internal fun PdfEditor.loadExtGStates(resources: PdfDictionary?): Map<String, io
     return out
 }
 
+/**
+ * Per-name form `/BBox`, the box outside which a form paints nothing
+ * (ISO 32000-1, 8.10.2, Table 95). A form missing a readable one is left out of
+ * the map, and [RedactionEngine] then treats every invocation of it as
+ * intersecting, which over-redacts rather than trusting a malformed form (R6).
+ */
 internal fun PdfEditor.loadFormBBoxes(resources: PdfDictionary?): Map<String, KiteRectangle> {
     val xobjects = resources?.getDict("XObject", effective) ?: return emptyMap()
     val out = LinkedHashMap<String, KiteRectangle>()

@@ -72,7 +72,6 @@ public typealias TextSelection = KiteTextSelection
 @Deprecated("Renamed to KitePageHit", ReplaceWith("KitePageHit"))
 public typealias PageHit = KitePageHit
 
-/** Old callbacks took a [PdfAction]; EPUB links were faked into one. */
 /**
  * The link as the old `onLinkTap` took it, or null for a link it never saw. That callback only
  * got the links the viewer could not follow, and a link out of the book as a URI action.

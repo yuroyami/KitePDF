@@ -3127,7 +3127,6 @@ public class EpubPage internal constructor(
         }
     }
 
-    /** CSS 2.1, section 14.2: every inline fragment paints its own background, with its alpha (#253). */
     /** Paints formula [m] with its baseline at ([x], [baseline]) in the page's y-up space (#32). */
     private fun paintMath(canvas: KiteCanvas, ctm: KiteMatrix, m: PlacedMath, x: Double, baseline: Double) {
         for (item in m.box.items) when (item) {
@@ -3153,6 +3152,7 @@ public class EpubPage internal constructor(
         }
     }
 
+    /** CSS 2.1, section 14.2: every inline fragment paints its own background, with its alpha (#253). */
     private fun paintRunBackground(run: PlacedRun, canvas: KiteCanvas, ctm: KiteMatrix) {
         val box = run.box
         if (box != null) {

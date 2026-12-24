@@ -232,7 +232,6 @@ internal object FontEmbedder {
             .append(HEX[(v ushr 4) and 0xF]).append(HEX[v and 0xF])
     }
 
-    /** Append [cp] as UTF-16BE hex, a surrogate pair above the BMP. */
     /** Append [text] as UTF-16BE hex: its UTF-16 units, surrogate pairs as they are. */
     private fun utf16Hex(sb: StringBuilder, text: String) {
         for (c in text) hex4(sb, c.code)

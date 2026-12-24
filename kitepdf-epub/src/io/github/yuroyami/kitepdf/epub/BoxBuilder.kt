@@ -367,7 +367,6 @@ internal class BoxBuilder(
         }
     }
 
-    /** An image announces its `alt` (or `aria-label`); `alt=""` means decorative. */
     /**
      * The box of a `<video>` or an `<audio>` element (#29). The poster fills it, else a placeholder
      * does. The element's children are the path for a reader that plays nothing, so they are not
@@ -466,6 +465,7 @@ internal class BoxBuilder(
         return SpeechHint(phoneme, alphabet?.takeIf { it.isNotEmpty() })
     }
 
+    /** An image announces its `alt` (or `aria-label`); `alt=""` means decorative. */
     private fun imageSemantics(el: KiteXmlNode.Element, parentSem: BoxSemantics?): BoxSemantics {
         val base = BoxSemantics.of(el.tag, el.attrs, parentSem)
         val alt = el.attrs["alt"]
@@ -506,10 +506,6 @@ internal class BoxBuilder(
         )
     }
 
-    /**
-     * The `width` or `height` attribute of an inline `<svg>` in points: a bare number is
-     * CSS pixels, and `em` and `ex` follow the element's own font. Null for a percentage.
-     */
     /** The `<svg>` that a snapshot put inside a canvas where scripts run, or null for any other element (#501). */
     private fun canvasDrawing(el: KiteXmlNode.Element): KiteXmlNode.Element? {
         if (el.tag != "canvas" || FormStates.STATE + ScriptDom.CANVAS_STATE !in el.attrs) return null
@@ -519,6 +515,10 @@ internal class BoxBuilder(
     /** A canvas's size in points: its `width` or `height` in CSS pixels, at 0.75 point each. */
     private fun canvasSizePt(drawing: KiteXmlNode.Element, name: String): Double? = drawing.attrs[name]?.toDoubleOrNull()?.times(0.75)
 
+    /**
+     * The `width` or `height` attribute of an inline `<svg>` in points: a bare number is
+     * CSS pixels, and `em` and `ex` follow the element's own font. Null for a percentage.
+     */
     private fun svgSizePt(raw: String?, style: ComputedStyle): Double? {
         val s = raw?.trim()?.takeIf { it.isNotEmpty() && !it.endsWith('%') } ?: return null
         val pt = s.toDoubleOrNull()?.times(0.75) ?: CssValues.length(s, style.fontSizePt, resolver.initial().fontSizePt, 0.0)

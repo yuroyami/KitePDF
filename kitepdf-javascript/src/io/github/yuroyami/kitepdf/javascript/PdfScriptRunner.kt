@@ -375,6 +375,9 @@ public class PdfScriptRunner(
 
     /* ─── documents and pages ───────────────────────────────────────────── */
 
+    /** Loads the engine, which on JavaScript and WebAssembly has to happen before the first script. */
+    override suspend fun prepare(): Unit = KiteJsScriptEngine.load()
+
     /**
      * Runs the document's own scripts and then its open action, which is what a viewer does when
      * the file opens (ISO 32000-1 §7.7.4 and §12.6.4.16). They run once for each runner, so a
@@ -384,9 +387,6 @@ public class PdfScriptRunner(
      * A cancelled caller does not stop them: every later script of the document needs what they
      * define, and they do not run again (#1244). [close] and the policy's budgets do stop them.
      */
-    /** Loads the engine, which on JavaScript and WebAssembly has to happen before the first script. */
-    override suspend fun prepare(): Unit = KiteJsScriptEngine.load()
-
     override suspend fun documentOpened() {
         pausingCall(cancellable = false) {
             if (!documentOpenRan) {
@@ -1109,15 +1109,6 @@ public class PdfScriptRunner(
     /** When the running outermost event started, for the document's budget, which no grant moves (#961). */
     private var documentEventStartedAt: Long = 0
 
-    /**
-     * True when this event, or the whole document, has used the time the policy allows.
-     *
-     * The clock is only read when there is a budget to compare it against. A policy with no
-     * budget is asked this many times a second and would otherwise read the clock each time for
-     * an answer that is always the same. It also keeps the clock out of the engine's own speed: a
-     * test that fixes the clock so its run is repeatable would otherwise see it move faster the
-     * more instructions the engine ran.
-     */
     /** Runs [block], a wait for the reader, and moves the event's clocks on by the time it took (#872). */
     private fun <T> waiting(block: () -> T): T {
         val started = now()
@@ -1137,6 +1128,15 @@ public class PdfScriptRunner(
     @kotlin.concurrent.Volatile
     private var currentToken: CallToken? = null
 
+    /**
+     * True when this event, or the whole document, has used the time the policy allows.
+     *
+     * The clock is only read when there is a budget to compare it against. A policy with no
+     * budget is asked this many times a second and would otherwise read the clock each time for
+     * an answer that is always the same. It also keeps the clock out of the engine's own speed: a
+     * test that fixes the clock so its run is repeatable would otherwise see it move faster the
+     * more instructions the engine ran.
+     */
     private fun deadlinePassed(): Boolean {
         // The close script has the time that a close waits, whatever the policy's budget (#1252).
         if (closing) return !settingUp && now() - eventStartedAt > CLOSE_WAIT_MILLIS

@@ -264,15 +264,14 @@ public data class PdfAnnotation(
         }
 
         /**
-         * `/Rect` gives two diagonally opposite corners in any order (§7.9.5), so the result is
-         * normalised. Without it a `[x2 y2 x1 y1]` annotation produced an inverted box that no
-         * containment test could match and no border could paint, which made every link on the
-         * page silently dead.
-         */
-        /**
          * An annotation's `/Rect` as the renderer places it (ISO 32000-1, 12.5.2, Table 164): each
          * entry resolved, and one that is no number read as 0. [RectRead.complete] says whether all
          * four were numbers, so redaction can count a damaged rectangle as a hit (#630).
+         *
+         * `/Rect` gives two diagonally opposite corners in any order (7.9.5), so the result is
+         * normalised. Without it a `[x2 y2 x1 y1]` annotation produced an inverted box that no
+         * containment test could match and no border could paint, which made every link on the
+         * page silently dead.
          */
         internal fun rectOf(dict: PdfDictionary, refs: IndirectResolver): RectRead {
             val arr = missingAsNull { dict.getArray("Rect", refs) } ?: PdfArray(emptyList())

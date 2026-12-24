@@ -942,10 +942,10 @@ public class SvgImage private constructor(
         return b.build()
     }
 
-    /** The clip path an element's `clip-path="url(#id)"` names, already in device space. */
     /** A clip path's region: [path] under [evenOdd] or the nonzero rule. */
     private class ClipRegion(val path: KitePath, val evenOdd: Boolean)
 
+    /** The clip path an element's `clip-path="url(#id)"` names, already in device space. */
     private fun clipPathOf(el: KiteXmlNode.Element, ctm: KiteMatrix, paint: Paint): ClipRegion? {
         val id = urlRef(styleOrAttr(el, "clip-path")) ?: return null
         val def = find(id, el) ?: return null

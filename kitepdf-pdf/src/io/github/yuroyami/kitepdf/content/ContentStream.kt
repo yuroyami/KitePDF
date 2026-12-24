@@ -15,19 +15,6 @@ import io.github.yuroyami.kitepdf.core.parser.Token
 import io.github.yuroyami.kitepdf.core.render.KiteColorSpace
 
 /**
- * Content stream parsing (ISO 32000-1 §7.8 + §8 + §9).
- *
- * A content stream is a postfix-operator program: operands come first, then
- * the operator name. We tokenize with the regular [Lexer] (syntax is the same
- * as the body), gather operands on a small stack, and emit one [Operation]
- * per operator we encounter.
- *
- * NOTE: this is just *parsing*. The graphics state machine lives in
- * [io.github.yuroyami.kitepdf.render.PageRenderer], which consumes these
- * operations. Text extraction only inspects which operators were emitted
- * with which operands.
- */
-/**
  * One content-stream operation: an [operator] and its [operands].
  *
  * Inline images (`BI … ID … EI`) are NOT operand-based: their data is binary
@@ -57,6 +44,19 @@ public data class Operation(
     }
 }
 
+/**
+ * Content stream parsing (ISO 32000-1 §7.8 + §8 + §9).
+ *
+ * A content stream is a postfix-operator program: operands come first, then
+ * the operator name. We tokenize with the regular [Lexer] (syntax is the same
+ * as the body), gather operands on a small stack, and emit one [Operation]
+ * per operator we encounter.
+ *
+ * NOTE: this is just *parsing*. The graphics state machine lives in
+ * [io.github.yuroyami.kitepdf.render.PageRenderer], which consumes these
+ * operations. Text extraction only inspects which operators were emitted
+ * with which operands.
+ */
 public object ContentStreamParser {
 
     /**

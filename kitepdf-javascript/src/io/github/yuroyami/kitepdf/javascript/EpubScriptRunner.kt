@@ -248,11 +248,11 @@ public class EpubScriptRunner(
         session = made
     }
 
-    /** True once the call in progress has used the policy's time, or the runner is closing. */
     /** The suspending call the script thread runs now, whose caller's cancellation stops its script (#865). */
     @kotlin.concurrent.Volatile
     private var currentToken: CallToken? = null
 
+    /** True once the call in progress has used the policy's time, or the runner is closing. */
     private fun deadlinePassed(): Boolean {
         if (closed) return true
         // The session's own DOM is set up to its end: the next call needs it, whoever asked for it first (#1244).

@@ -350,12 +350,6 @@ internal class ParsedEpub(
     /** How many times scripts gave [chapter] a new tree: 0 while it shows its document as parsed (#41). */
     fun treeVersion(chapter: Int): Int = spineLock.withLock { treeVersions[chapter] }
 
-    /**
-     * Makes [tree] what the layout reads for [chapter] from now on, with the rules of its own style
-     * elements and links, and returns the chapter's new tree version (#41). A document over this
-     * parse lays the chapter out again when it next needs it. [announceTreeChange] tells the
-     * viewers, once the caller has the new pages ready.
-     */
     /** What a script made [chapter], or null while it shows its own markup, which [restoreTree] puts back (#955). */
     fun scriptedSpine(chapter: Int): ParsedSpine? = spineLock.withLock { scriptedSpines[chapter] }
 
@@ -366,6 +360,12 @@ internal class ParsedEpub(
         ++treeVersions[chapter]
     }
 
+    /**
+     * Makes [tree] what the layout reads for [chapter] from now on, with the rules of its own style
+     * elements and links, and returns the chapter's new tree version (#41). A document over this
+     * parse lays the chapter out again when it next needs it. [announceTreeChange] tells the
+     * viewers, once the caller has the new pages ready.
+     */
     fun replaceTree(chapter: Int, tree: KiteXmlNode.Element): Int {
         val built = buildSpine(chapter, tree)
         return spineLock.withLock {
@@ -1011,18 +1011,18 @@ internal class ParsedEpub(
     }
 }
 
-/**
- * Replaces each `epub:switch` in [el] with the children of its first `case` whose required
- * namespace this engine renders, else with those of its `default` (EPUB 3.0.1 Content Documents,
- * 5.1). The switch is deprecated in EPUB 3.3, but books still carry it, and painting every branch
- * showed the content twice (#27).
- */
 /** A URL with a scheme, which names nothing in the book for a frame (#528). */
 private val URL_SCHEME = Regex("^[a-zA-Z][a-zA-Z0-9+.-]*:")
 
 /** How deep frames nest before [ParsedEpub.isScripted] stops looking, as the page stops painting them (#528). */
 private const val MAX_FRAME_NESTING = 8
 
+/**
+ * Replaces each `epub:switch` in [el] with the children of its first `case` whose required
+ * namespace this engine renders, else with those of its `default` (EPUB 3.0.1 Content Documents,
+ * 5.1). The switch is deprecated in EPUB 3.3, but books still carry it, and painting every branch
+ * showed the content twice (#27).
+ */
 internal fun resolveSwitches(el: KiteXmlNode.Element) {
     var i = 0
     while (i < el.children.size) {

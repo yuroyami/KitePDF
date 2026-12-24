@@ -131,12 +131,6 @@ public class CffFont private constructor(
     }
 
     /**
-     * The `seac` form of `endchar` (Adobe Technical Note 5177, Appendix C): the base glyph at the
-     * origin and the accent moved by ([adx], [ady]), each named by its StandardEncoding code and
-     * found through the charset. The parts draw without a `seac` of their own, so a glyph that names
-     * itself ends. No CFF font supplied this, so an accented letter drew nothing (#649).
-     */
-    /**
      * Whether glyph [glyphId] is built from a base and an accent by the `seac` form of `endchar`
      * (Adobe Technical Note 5177, Appendix C), which finds them by glyph name, so a CID-keyed copy
      * of the charstring draws nothing (#902).
@@ -155,6 +149,12 @@ public class CffFont private constructor(
         return found
     }
 
+    /**
+     * The `seac` form of `endchar` (Adobe Technical Note 5177, Appendix C): the base glyph at the
+     * origin and the accent moved by ([adx], [ady]), each named by its StandardEncoding code and
+     * found through the charset. The parts draw without a `seac` of their own, so a glyph that names
+     * itself ends. No CFF font supplied this, so an accented letter drew nothing (#649).
+     */
     private fun seac(baseCode: Int, accentCode: Int, adx: Double, ady: Double, into: KitePath.Builder) {
         fun part(code: Int): KitePath? {
             val name = Encodings.standardEncoding.getOrNull(code and 0xFF) ?: return null
@@ -679,12 +679,6 @@ public class CffFont private constructor(
             return out
         }
 
-        /**
-         * Predefined charset 0=ISOAdobe, 1=Expert, 2=ExpertSubset. We approximate
-         * by returning SIDs 1..N. The first 391 SIDs are exactly the standard
-         * strings, so for fonts that use predefined charsets this still yields
-         * sensible glyph names for ASCII characters.
-         */
         /**
          * The SIDs of glyphs 1 on of predefined charset [which]: 0 ISOAdobe, 1 Expert and 2 ExpertSubset
          * (Adobe Technical Note 5176, 13 and Appendix C). Each has its own order, so an expert font

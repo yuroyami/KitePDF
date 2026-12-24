@@ -233,7 +233,6 @@ public class TtfCMap private constructor(
             return Format6Subtable(firstCode, mapping)
         }
 
-        /** Format 12: segmented coverage (32-bit codepoints, supplementary planes). */
         /**
          * A format 12 or 13 subtable holds [numGroups] records of 12 bytes after its 16-byte header,
          * within its own [length] and within the font. Three arrays were sized by the count before a
@@ -247,6 +246,7 @@ public class TtfCMap private constructor(
             }
         }
 
+        /** Format 12: segmented coverage (32-bit codepoints, supplementary planes). */
         private fun parseFormat12(reader: TtfReader, base: Int): Subtable {
             reader.skip(2)  // reserved
             val length = reader.u32()

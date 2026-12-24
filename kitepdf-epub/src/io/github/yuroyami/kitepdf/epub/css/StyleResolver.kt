@@ -9,6 +9,16 @@ import io.github.yuroyami.kitepdf.epub.appendCodePoint
 import io.github.yuroyami.kitepdf.epub.codePointsOf
 import io.github.yuroyami.kitepdf.svg.SvgSiblings
 
+/** The property of the reader's own rules that sets the colour of text and keeps its alpha (#1231). */
+internal const val READER_COLOR_PROPERTY = "-kite-text-color"
+
+/** The properties whose percentages are of the containing block's width, resolved again by the layout (#838). */
+internal val WIDTH_PERCENT_PROPERTIES: Set<String> = setOf(
+    "width", "min-width", "max-width", "text-indent",
+    "margin-top", "margin-right", "margin-bottom", "margin-left",
+    "padding-top", "padding-right", "padding-bottom", "padding-left",
+)
+
 /**
  * The cascade. Given the UA sheet plus the document's author CSS, computes a
  * [ComputedStyle] for each element: match rules, pick a winner per property by
@@ -20,16 +30,6 @@ import io.github.yuroyami.kitepdf.svg.SvgSiblings
  * UA important. Inline `style=""` counts as author CSS with above-selector
  * specificity.
  */
-/** The property of the reader's own rules that sets the colour of text and keeps its alpha (#1231). */
-internal const val READER_COLOR_PROPERTY = "-kite-text-color"
-
-/** The properties whose percentages are of the containing block's width, resolved again by the layout (#838). */
-internal val WIDTH_PERCENT_PROPERTIES: Set<String> = setOf(
-    "width", "min-width", "max-width", "text-indent",
-    "margin-top", "margin-right", "margin-bottom", "margin-left",
-    "padding-top", "padding-right", "padding-bottom", "padding-left",
-)
-
 internal class StyleResolver(
     authorRules: List<StyleRule>,
     private val rootFontSizePt: Double,
@@ -1915,7 +1915,6 @@ internal class StyleResolver(
         const val INLINE_SPEC = 0xFFFFFF
         val WHITESPACE = Regex("[ \\t\\n\\u000B\\u000C\\r]+")
 
-        /** The multi-column properties, read with or without the `-webkit-` prefix (#34). */
         /** The properties that inherit, without a prefix, which `unset` inherits (#579). */
         val INHERITED = setOf(
             "color", "font-family", "font-size", "font-style", "font-weight", "font-variant", "font-variant-caps",
@@ -1926,6 +1925,7 @@ internal class StyleResolver(
             "quotes", "visibility", "list-style-type", "list-style", "border-collapse", "border-spacing",
         )
 
+        /** The multi-column properties, read with or without the `-webkit-` prefix (#34). */
         val COLUMN_PROPERTIES = setOf(
             "column-count", "column-width", "columns", "column-rule", "column-rule-width", "column-rule-style",
             "column-rule-color", "column-span",

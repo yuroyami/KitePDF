@@ -537,13 +537,6 @@ public fun KiteDocView(
 }
 
 /**
- * Consumes a tap that lands on a link. PDF pages hit-test their Link annotations (topmost drawn
- * last, so scanned in reverse) in user space; EPUB, XPS and SVG pages hit-test their links in
- * display space. Every link goes to [onLinkTap] first. When that does not take it, a link inside
- * the document moves the view to its target, a PDF page-turn link turns the page, and a PDF
- * script link runs in the view's scripts. Returns true when the tap was consumed.
- */
-/**
  * The book's script handler, the page and the display-space point that a tap at [offset] goes to,
  * when it lands on a page of a scripted chapter whose content is in memory; else null (#41).
  */
@@ -563,6 +556,13 @@ internal fun scriptedTap(
     return if (scripted) Triple(handler, page, Offset(hit.x.toFloat(), hit.y.toFloat())) else null
 }
 
+/**
+ * Consumes a tap that lands on a link. PDF pages hit-test their Link annotations (topmost drawn
+ * last, so scanned in reverse) in user space; EPUB, XPS and SVG pages hit-test their links in
+ * display space. Every link goes to [onLinkTap] first. When that does not take it, a link inside
+ * the document moves the view to its target, a PDF page-turn link turns the page, and a PDF
+ * script link runs in the view's scripts. Returns true when the tap was consumed.
+ */
 internal fun handleLinkTap(
     state: KiteDocViewState,
     scope: kotlinx.coroutines.CoroutineScope,

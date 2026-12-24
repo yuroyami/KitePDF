@@ -457,7 +457,6 @@ public class PageRenderer(
 
     /* ─── Optional-content visibility ────────────────────────────────────────── */
 
-    /** Whether a `BDC /OC <operand>` introduces a hidden section. */
     /**
      * The id of a `BDC` section: [ARTIFACT] for an `/Artifact` tag, else the `/MCID` of its
      * property list, given inline or by a name in `/Properties`, else [NO_MCID] (#208).
@@ -484,6 +483,7 @@ public class PageRenderer(
         return ActualText(text.asText())
     }
 
+    /** Whether a `BDC /OC <operand>` introduces a hidden section. */
     private fun isOcOperandHidden(operand: PdfObject?, properties: Map<String, PdfObject>): Boolean {
         val oc = optionalContent ?: return false
         val target = when (operand) {
@@ -2094,13 +2094,6 @@ public class PageRenderer(
     }
 
     /**
-     * Wrap [paint] in a soft-mask layer when the current graphics state has
-     * one active. Without an SMask the lambda is invoked directly. With an
-     * SMask, the canvas's [KiteCanvas.applySoftMask] gets two callbacks:
-     * one that draws the content, one that re-renders the mask group into
-     * a separate layer, blended via `DstIn`.
-     */
-    /**
      * A soft mask as [withSoftMask] hands it to the canvas: its box, its matrix, its transfer and the
      * callback that renders its group. While the same mask applies in the same coordinate system,
      * which only another `gs` or a restore changes, the same object comes back, so a canvas that
@@ -2117,6 +2110,13 @@ public class PageRenderer(
 
     private var lastMaskPaint: MaskPaint? = null
 
+    /**
+     * Wrap [paint] in a soft-mask layer when the current graphics state has
+     * one active. Without an SMask the lambda is invoked directly. With an
+     * SMask, the canvas's [KiteCanvas.applySoftMask] gets two callbacks:
+     * one that draws the content, one that re-renders the mask group into
+     * a separate layer, blended via `DstIn`.
+     */
     private fun withSoftMask(state: GraphicsState, unmapped: () -> Unit) {
         // The transfer function maps the paint's colours before the mask gates it (ISO 32000-1, 10.4, #909).
         val transfer = state.transfer
@@ -3030,7 +3030,6 @@ public class PageRenderer(
         else -> KiteColorSpace.DeviceCMYK
     }
 
-    /** The colour of the operands [a] in [space]. The device families keep their direct forms. */
     /**
      * The operands of a colour operator in [space], which [GraphicsState.withColorRendering]
      * converts again. A device space converts alike for every intent, so it keeps none.
@@ -3048,6 +3047,7 @@ public class PageRenderer(
     private fun imageIntent(dict: PdfDictionary, s: GraphicsState): KiteRenderingIntent =
         (dict["Intent"] as? PdfName)?.let { KiteRenderingIntent.fromPdfName(it.value) } ?: s.renderingIntent
 
+    /** The colour of the operands [a] in [space]. The device families keep their direct forms. */
     private fun deviceColor(space: KiteColorSpace, a: List<PdfObject>): RgbColor = when (space) {
         KiteColorSpace.DeviceGray -> RgbColor.gray(num(a, 0))
         KiteColorSpace.DeviceRGB -> RgbColor(num(a, 0), num(a, 1), num(a, 2))
