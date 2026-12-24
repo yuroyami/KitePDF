@@ -1,5 +1,8 @@
 package sample
 
+import io.github.yuroyami.kitepdf.epub.EpubContributor
+import io.github.yuroyami.kitepdf.epub.write.EpubBuilder
+
 /**
  * Builds a small EPUB in memory, chapter by chapter, so the sample has a
  * reflowable book to open without shipping someone else's novel.
@@ -49,98 +52,16 @@ object DemoEpub {
     }
 
     private fun build(chapters: Int): ByteArray {
-        val container = """<?xml version="1.0" encoding="UTF-8"?>
-            <container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
-              <rootfiles>
-                <rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/>
-              </rootfiles>
-            </container>"""
-
-        val items = (0 until chapters).joinToString("") {
-            """<item id="c${it + 1}" href="Text/chapter${it + 1}.xhtml" media-type="application/xhtml+xml"/>"""
+        val book = EpubBuilder()
+            .metadata {
+                title = "A Book About Pages"
+                language = "en"
+                creators += EpubContributor("The KitePDF sample")
+            }
+            .stylesheet("Styles/book.css", CSS)
+        for (i in 0 until chapters) {
+            book.chapter("Chapter ${i + 1}", chapterBody(i)) { name = "Text/chapter${i + 1}.xhtml" }
         }
-        val refs = (0 until chapters).joinToString("") { """<itemref idref="c${it + 1}"/>""" }
-        val opf = """<?xml version="1.0" encoding="UTF-8"?>
-            <package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="uid">
-              <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
-                <dc:identifier id="uid">urn:uuid:kitepdf-sample-book</dc:identifier>
-                <dc:title>A Book About Pages</dc:title>
-                <dc:creator>The KitePDF sample</dc:creator>
-                <dc:language>en</dc:language>
-              </metadata>
-              <manifest>
-                <item id="nav" href="nav.xhtml" properties="nav" media-type="application/xhtml+xml"/>
-                <item id="css" href="Styles/book.css" media-type="text/css"/>
-                $items
-              </manifest>
-              <spine>$refs</spine>
-            </package>"""
-
-        val navLinks = (0 until chapters).joinToString("") {
-            """<li><a href="Text/chapter${it + 1}.xhtml#start">Chapter ${it + 1}</a></li>"""
-        }
-        val nav = """<?xml version="1.0" encoding="UTF-8"?>
-            <html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops">
-              <head><title>Contents</title></head>
-              <body><nav epub:type="toc"><h1>Contents</h1><ol>$navLinks</ol></nav></body>
-            </html>"""
-
-        val chapterFiles = (0 until chapters).map { i ->
-            val xhtml = """<?xml version="1.0" encoding="UTF-8"?>
-                <html xmlns="http://www.w3.org/1999/xhtml" lang="en">
-                  <head>
-                    <title>Chapter ${i + 1}</title>
-                    <link rel="stylesheet" type="text/css" href="../Styles/book.css"/>
-                  </head>
-                  <body>${chapterBody(i)}</body>
-                </html>"""
-            "OEBPS/Text/chapter${i + 1}.xhtml" to xhtml.encodeToByteArray()
-        }
-
-        return storedZip(
-            listOf(
-                // The mimetype entry goes first and uncompressed, per the OCF spec.
-                "mimetype" to "application/epub+zip".encodeToByteArray(),
-                "META-INF/container.xml" to container.encodeToByteArray(),
-                "OEBPS/content.opf" to opf.encodeToByteArray(),
-                "OEBPS/nav.xhtml" to nav.encodeToByteArray(),
-                "OEBPS/Styles/book.css" to CSS.encodeToByteArray(),
-            ) + chapterFiles,
-        )
-    }
-
-    /** A STORED (uncompressed) zip. Enough for an OCF container, and no deflate to write. */
-    private fun storedZip(entries: List<Pair<String, ByteArray>>): ByteArray {
-        val out = ArrayList<Byte>()
-        fun u16(v: Int) { out.add((v and 0xFF).toByte()); out.add(((v ushr 8) and 0xFF).toByte()) }
-        fun u32(v: Long) { var s = 0; while (s < 32) { out.add(((v ushr s) and 0xFF).toByte()); s += 8 } }
-        fun raw(b: ByteArray) { for (x in b) out.add(x) }
-
-        class Central(val name: ByteArray, val offset: Int, val size: Int)
-        val central = ArrayList<Central>()
-        for ((name, data) in entries) {
-            val nameBytes = name.encodeToByteArray()
-            val offset = out.size
-            u32(0x04034b50L); u16(20); u16(0); u16(0); u16(0); u16(0)
-            u32(0L); u32(data.size.toLong()); u32(data.size.toLong())
-            u16(nameBytes.size); u16(0)
-            raw(nameBytes); raw(data)
-            central.add(Central(nameBytes, offset, data.size))
-        }
-        val start = out.size
-        for (c in central) {
-            u32(0x02014b50L); u16(20); u16(20); u16(0); u16(0)
-            u16(0); u16(0); u32(0L)
-            u32(c.size.toLong()); u32(c.size.toLong())
-            u16(c.name.size); u16(0); u16(0)
-            u16(0); u16(0); u32(0L)
-            u32(c.offset.toLong())
-            raw(c.name)
-        }
-        val size = out.size - start
-        u32(0x06054b50L); u16(0); u16(0)
-        u16(central.size); u16(central.size)
-        u32(size.toLong()); u32(start.toLong()); u16(0)
-        return out.toByteArray()
+        return book.build()
     }
 }
