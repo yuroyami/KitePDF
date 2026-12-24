@@ -1254,7 +1254,13 @@ public class PdfEditor internal constructor(
     public fun removePage(page: PdfPage) {
         val target = page.reference?.objectNumber
             ?: throw IllegalArgumentException("Page ${page.index} has no indirect reference")
-        changePageOrder { order -> order.removeAll { it.objectNumber == target } }
+        // The page tree may name one page more than once (ISO 32000-1, 7.7.3), and only the place of
+        // this one goes: the n-th that is left, for the n-th page of the document with that object (#1159).
+        val nth = base.pages.subList(0, page.index.coerceIn(0, base.pages.size)).count { it.reference?.objectNumber == target }
+        changePageOrder { order ->
+            val places = order.indices.filter { order[it].objectNumber == target }
+            (places.getOrNull(nth) ?: places.lastOrNull())?.let { order.removeAt(it) }
+        }
     }
 
     /** Append a page deep-copied from [source] (see [graftPage]); returns its new ref. */

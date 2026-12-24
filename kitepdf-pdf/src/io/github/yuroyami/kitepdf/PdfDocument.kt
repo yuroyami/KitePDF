@@ -1154,14 +1154,26 @@ public class PdfDocument private constructor(
         val rootNode = resolve(pagesRef) as? PdfDictionary
             ?: throw PdfFormatException("/Pages did not resolve to a dictionary")
         val acc = mutableListOf<PdfPage>()
-        walkPageTree(rootNode, inherited = PageInheritable(), out = acc, visited = HashSet(), depth = 0)
+        walkPageTree(rootNode, inherited = PageInheritable(), out = acc, walk = PageTreeWalk().apply { path.add(pagesRef.objectNumber) }, depth = 0)
         return acc
     }
 
     /**
-     * Recursively flatten the page tree. Guarded against cyclic and pathologically
-     * deep `/Kids` graphs (malformed/adversarial input) by a visited-ref set and a
-     * depth cap.
+     * What a walk of the page tree has entered: [path], the nodes from the root to the current one,
+     * and [seen], every kid so far. [repeats] is how many kids it entered again.
+     */
+    private class PageTreeWalk {
+        val path = HashSet<Long>()
+        val seen = HashSet<Long>()
+        var repeats = 0
+    }
+
+    /**
+     * Recursively flatten the page tree. A node that is its own ancestor is a cycle and is skipped.
+     * A page that the tree names again is a page again at that place (ISO 32000-1, 7.7.3: the kids are
+     * a list in order, and `/Count` counts the leaves), as MuPDF, PDFium and Poppler show it (#1159).
+     * A small file whose nodes each name the next one twice would grow by a power of two per level,
+     * so past [MAX_REPEATED_KIDS] a kid counts only once, and the depth has a cap of its own.
      *
      * Every kid that is not a page tree node is a page, as MuPDF reads it: a dictionary
      * without `/Type /Page` is read as one, and a kid that is no dictionary is a blank
@@ -1172,7 +1184,7 @@ public class PdfDocument private constructor(
         node: PdfDictionary,
         inherited: PageInheritable,
         out: MutableList<PdfPage>,
-        visited: HashSet<Long>,
+        walk: PageTreeWalk,
         depth: Int,
         sourceRef: PdfReference? = null,
     ) {
@@ -1184,14 +1196,23 @@ public class PdfDocument private constructor(
                 val kids = node.getArray("Kids", this) ?: return
                 for (kidObj in kids) {
                     val kidRef = kidObj as? PdfReference
-                    if (kidRef != null && !visited.add(kidRef.objectNumber)) continue  // cycle guard
+                    val number = kidRef?.objectNumber
+                    if (number != null) {
+                        if (number in walk.path) continue // cycle guard
+                        if (!walk.seen.add(number) && ++walk.repeats > MAX_REPEATED_KIDS) {
+                            if (walk.repeats == MAX_REPEATED_KIDS + 1) kiteWarn { "pages: the page tree repeats more than $MAX_REPEATED_KIDS kids; the rest is dropped" }
+                            continue
+                        }
+                    }
                     val kidDict = (if (kidRef != null) resolve(kidRef) else kidObj) as? PdfDictionary
                     if (kidDict == null) {
                         kiteWarn { "pages: kid ${kidRef?.objectNumber ?: "inline"} is not a dictionary, kept as a blank page" }
                         addPage(BLANK_PAGE, merged, out, kidRef)
                         continue
                     }
-                    walkPageTree(kidDict, merged, out, visited, depth + 1, kidRef)
+                    if (number != null) walk.path.add(number)
+                    walkPageTree(kidDict, merged, out, walk, depth + 1, kidRef)
+                    if (number != null) walk.path.remove(number)
                 }
             }
             // The root of the tree is a page only when it says so; a kid is one unless it is a node.
@@ -1202,7 +1223,8 @@ public class PdfDocument private constructor(
     private fun addPage(node: PdfDictionary, inherited: PageInheritable, out: MutableList<PdfPage>, ref: PdfReference?) {
         val index = out.size
         out.add(PdfPage(this, node, inherited, index, ref))
-        if (ref != null) pageRefToIndex[ref.objectNumber] = index
+        // A destination that names a page the tree lists twice goes to its first place.
+        if (ref != null && ref.objectNumber !in pageRefToIndex) pageRefToIndex[ref.objectNumber] = index
     }
 
     /* ─── Companion: open() ──────────────────────────────────────────────── */
@@ -1521,6 +1543,12 @@ public class PdfDocument private constructor(
 
         /** Bound on page-tree recursion depth. The bound guards against adversarial or cyclic /Kids. */
         private const val MAX_PAGE_TREE_DEPTH = 50
+
+        /**
+         * How many kids of the page tree may name an object that the tree named before. A book repeats
+         * a cover or a blank page a few times, and a form its page once for each copy.
+         */
+        private const val MAX_REPEATED_KIDS = 50_000
 
         /** The page a kid that is no dictionary stands for: nothing but what its parent gives it (#585). */
         private val BLANK_PAGE = PdfDictionary(mapOf("Type" to PdfName("Page")))
