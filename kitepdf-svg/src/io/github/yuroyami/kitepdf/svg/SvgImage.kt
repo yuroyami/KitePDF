@@ -131,19 +131,20 @@ public class SvgImage private constructor(
         ctm: KiteMatrix,
         loadResource: ((String) -> ByteArray?)?,
         stop: KiteCancellation?,
+        pictureDepth: Int = 0,
     ) {
         // One budget of elements for the whole render, the <use> instances included (#991).
         val budget = stop as? RenderBudget ?: RenderBudget(stop)
         val vb = viewBox
         if (vb == null || vb[2] <= 0 || vb[3] <= 0) {
-            rootPaint = Paint(units = baseUnits, viewport = ctm, viewportWidth = width, viewportHeight = height)
+            rootPaint = Paint(units = baseUnits, viewport = ctm, viewportWidth = width, viewportHeight = height, pictureDepth = pictureDepth)
             walk(root, ctm, rootPaint, canvas, loadResource, depth = 0, stop = budget)
             return
         }
         val fit = viewBoxFit(vb, width, height, root.attrs["preserveAspectRatio"] ?: root.attrs["preserveaspectratio"])
         if (fit.slice) canvas.pushClip(KitePath.Builder().apply { rectangle(0.0, 0.0, width, height) }.build(), ctm, evenOdd = false)
         try {
-            rootPaint = Paint(units = baseUnits, viewport = ctm, viewportWidth = vb[2], viewportHeight = vb[3])
+            rootPaint = Paint(units = baseUnits, viewport = ctm, viewportWidth = vb[2], viewportHeight = vb[3], pictureDepth = pictureDepth)
             walk(root, compose(ctm, fit.matrix), rootPaint, canvas, loadResource, depth = 0, stop = budget)
         } finally {
             if (fit.slice) canvas.popClip()
@@ -233,6 +234,8 @@ public class SvgImage private constructor(
         val maskDepth: Int = 0,
         /** How many filters the walk is inside, which bounds a filter whose feImage draws itself (#209). */
         val filterDepth: Int = 0,
+        /** How many `<image>` elements this picture is inside, which bounds an SVG that holds SVGs (#1356). */
+        val pictureDepth: Int = 0,
         /** The targets of the uses the walk is inside, for the cycle check of drawUse (#991). */
         val useTargets: List<KiteXmlNode.Element> = emptyList(),
         /** The size that a `<use>` gives the `<svg>` it references, for that element alone (#1371). */
@@ -338,7 +341,7 @@ public class SvgImage private constructor(
                 for (c in el.children) if (c is KiteXmlNode.Element) walk(c, ctm, paint, canvas, load, depth + 1, stop)
             "switch" -> firstPassingChild(el)?.let { walk(it, ctm, paint, canvas, load, depth + 1, stop) }
             "use" -> drawUse(el, ctm, paint, canvas, load, depth, stop)
-            "image" -> drawImage(el, ctm, paint, canvas, load)
+            "image" -> drawImage(el, ctm, paint, canvas, load, stop)
             "text" -> drawText(el, ctm, paint, canvas, load, depth, stop)
             "path" -> el.attrs["d"]?.let { val path = parsePath(it); paintShape(path, ctm, paint, canvas, load = load, depth = depth, stop = stop); drawMarkers(el, path, ctm, paint, canvas, load, depth, stop) }
             "rect" -> paintShape(rect(el.attrs, paint), ctm, paint, canvas, load = load, depth = depth, stop = stop)
@@ -475,7 +478,7 @@ public class SvgImage private constructor(
         )
         // The content inherits from the marker's ancestors, not from the shape (SVG 2, 13.7.2).
         val chain = generateSequence(marker.parent) { it.parent }.toList().reversed()
-        var inherited = rootPaint.copy(patterns = shapePaint.patterns, maskDepth = shapePaint.maskDepth, filterDepth = shapePaint.filterDepth)
+        var inherited = rootPaint.copy(patterns = shapePaint.patterns, maskDepth = shapePaint.maskDepth, filterDepth = shapePaint.filterDepth, pictureDepth = shapePaint.pictureDepth)
         for (a in chain) inherited = resolvePaint(a, inherited, container = true)
         val markerPaint = resolvePaint(marker, inherited, container = true)
             .copy(viewportWidth = vb?.get(2) ?: mw, viewportHeight = vb?.get(3) ?: mh, useTargets = shapePaint.useTargets + marker)
@@ -652,36 +655,77 @@ public class SvgImage private constructor(
         paint: Paint,
         canvas: KiteCanvas,
         load: ((String) -> ByteArray?)?,
+        stop: KiteCancellation?,
     ) {
         if (!paint.visible) return
-        val image = el.attrs["href"]?.let { pictureOf(it.trim(), load) } ?: return
-        val iw = image.width.toDouble()
-        val ih = image.height.toDouble()
-        val (w, h) = imageSize(el, paint) { image } ?: return
-        // The picture's intrinsic size is its viewBox, which preserveAspectRatio fits into the box:
-        // xMidYMid meet by default, none stretches, slice covers and clips (SVG 1.1, 5.7 and 7.8;
-        // SVG 2, 12.2; #710). The image's unit square has row 0 at v=1, and SVG's y grows down, so
-        // the placement matrix flips y the way a y-down page does.
+        val picture = el.attrs["href"]?.let { pictureOf(it.trim(), load) } ?: return
+        val (w, h) = imageSize(el, paint) { picture } ?: return
         val origin = compose(ctm, KiteMatrix.translation(num(el, "x", paint), num(el, "y", paint)))
-        val par = el.attrs["preserveAspectRatio"] ?: el.attrs["preserveaspectratio"]
-        if (iw <= 0.0 || ih <= 0.0) return
+        drawPicture(picture, el.attrs["preserveAspectRatio"] ?: el.attrs["preserveaspectratio"], w, h, origin, paint.opacity, paint, canvas, stop)
+    }
+
+    /**
+     * Draws [picture] into the box of [w] by [h] whose top left corner is the origin of [origin]. Its
+     * intrinsic size is its viewBox, which the preserveAspectRatio [par] fits into the box: xMidYMid
+     * meet by default, none stretches, slice covers and clips (SVG 1.1, 5.7 and 7.8; SVG 2, 12.2; #710).
+     */
+    private fun drawPicture(
+        picture: SvgPicture, par: String?, w: Double, h: Double, origin: KiteMatrix, alpha: Double, paint: Paint,
+        canvas: KiteCanvas, stop: KiteCancellation?,
+    ) {
+        val iw = picture.width
+        val ih = picture.height
+        if (!(iw > 0.0 && ih > 0.0 && w > 0.0 && h > 0.0)) return
         val fit = viewBoxFit(doubleArrayOf(0.0, 0.0, iw, ih), w, h, par)
-        val placed = compose(origin, compose(fit.matrix, KiteMatrix(iw, 0.0, 0.0, -ih, 0.0, ih)))
+        val placed = compose(origin, fit.matrix)
         if (fit.slice) canvas.pushClip(KitePath.Builder().apply { rectangle(0.0, 0.0, w, h) }.build(), origin, evenOdd = false)
         try {
-            canvas.drawImage(image.withInterpolate(paint.smoothImages && image.interpolate), placed, paint.opacity)
+            val bitmap = picture.bitmap
+            if (bitmap != null) {
+                // The image's unit square has row 0 at v=1, and SVG's y grows down, so the placement
+                // matrix flips y the way a y-down page does.
+                val square = compose(placed, KiteMatrix(iw, 0.0, 0.0, -ih, 0.0, ih))
+                canvas.drawImage(bitmap.withInterpolate(paint.smoothImages && bitmap.interpolate), square, alpha)
+            } else {
+                picture.svg?.let { drawInner(it, placed, alpha, paint, canvas, stop) }
+            }
         } finally {
             if (fit.slice) canvas.popClip()
         }
     }
 
-    /** The picture at [href]: from the host, from a `data:` URL, or from [load]. Null when there is none to read. */
-    private fun pictureOf(href: String, load: ((String) -> ByteArray?)?): KiteImageData? {
-        if (href.isEmpty()) return null
-        return images?.invoke(href) ?: run {
-            val bytes = if (KiteDataUrl.isDataUrl(href)) KiteDataUrl.decode(href)?.bytes else load?.invoke(href)
-            bytes?.let { KiteImageData.fromEncodedImage(it) }
+    /**
+     * Draws the SVG that an `<image>` names, clipped to its own box. It is a still picture that loads
+     * no file of its own (SVG 2, 2.2.6), its opacity applies to it as a whole, and what it draws
+     * counts in the budget of this render. A link pass notes its box alone, since a picture has no
+     * links and no text of the document.
+     */
+    private fun drawInner(svg: SvgImage, placed: KiteMatrix, alpha: Double, paint: Paint, canvas: KiteCanvas, stop: KiteCancellation?) {
+        if (paint.pictureDepth >= MAX_PICTURE_NESTING) return
+        val box = KitePath.Builder().apply { rectangle(0.0, 0.0, svg.width, svg.height) }.build()
+        if (canvas is SvgLinkCanvas) return canvas.fillPath(box, placed, RgbColor.BLACK, false, 1.0, KiteBlendMode.Normal)
+        canvas.pushClip(box, placed, evenOdd = false)
+        val group = alpha < 1.0
+        if (group) {
+            canvas.beginTransparencyGroup(
+                KiteRectangle(0.0, 0.0, svg.width, svg.height), placed,
+                isolated = true, knockout = false, alpha = alpha, blendMode = KiteBlendMode.Normal,
+            )
         }
+        try {
+            svg.render(canvas, placed, loadResource = null, stop = stop, pictureDepth = paint.pictureDepth + 1)
+        } finally {
+            if (group) canvas.endTransparencyGroup()
+            canvas.popClip()
+        }
+    }
+
+    /** The picture at [href]: from the host, from a `data:` URL, or from [load]. Null when there is none to read. */
+    private fun pictureOf(href: String, load: ((String) -> ByteArray?)?): SvgPicture? {
+        if (href.isEmpty()) return null
+        images?.invoke(href)?.let { return SvgPicture(it) }
+        val bytes = if (KiteDataUrl.isDataUrl(href)) KiteDataUrl.decode(href)?.bytes else load?.invoke(href)
+        return bytes?.let { SvgPicture.of(it) }
     }
 
     /**
@@ -689,13 +733,13 @@ public class SvgImage private constructor(
      * unreadable size is auto: it takes the intrinsic size of [picture], or the other side through the
      * intrinsic aspect ratio (#263). An explicit zero still disables rendering (SVG 2, 12.2, #177).
      */
-    private fun imageSize(el: KiteXmlNode.Element, paint: Paint, picture: () -> KiteImageData?): Pair<Double, Double>? {
+    private fun imageSize(el: KiteXmlNode.Element, paint: Paint, picture: () -> SvgPicture?): Pair<Double, Double>? {
         val cssW = el.attrs["width"]?.let { imageSizeOrNull(it, paint.units, paint.viewportWidth) }
         val cssH = el.attrs["height"]?.let { imageSizeOrNull(it, paint.units, paint.viewportHeight) }
         val size = if (cssW != null && cssH != null) cssW to cssH else {
             val image = picture() ?: return null
-            val iw = image.width.toDouble()
-            val ih = image.height.toDouble()
+            val iw = image.width
+            val ih = image.height
             (cssW ?: cssH?.let { if (ih > 0.0) it * iw / ih else iw } ?: iw) to (cssH ?: cssW?.let { if (iw > 0.0) it * ih / iw else ih } ?: ih)
         }
         return size.takeIf { (w, h) -> w > 0.0 && h > 0.0 && w.isFinite() && h.isFinite() }
@@ -1049,7 +1093,7 @@ public class SvgImage private constructor(
         val chain = generateSequence(def) { it.parent }.take(MAX_DEPTH).toList().asReversed()
         var p = Paint(
             units = baseUnits, viewport = user.viewport, viewportWidth = user.viewportWidth, viewportHeight = user.viewportHeight,
-            patterns = user.patterns, maskDepth = user.maskDepth, filterDepth = user.filterDepth,
+            patterns = user.patterns, maskDepth = user.maskDepth, filterDepth = user.filterDepth, pictureDepth = user.pictureDepth,
         )
         for (e in chain) p = resolvePaint(e, p, container = true)
         return p
@@ -1871,24 +1915,11 @@ public class SvgImage private constructor(
             val moved = compose(ctm, KiteMatrix.translation(box[0], box[1]))
             return scope.render { walk(target, moved, paint.copy(filterDepth = paint.filterDepth + 1), canvas, load, depth + 1, stop) }
         }
-        val image = pictureOf(href, load) ?: return null
-        val iw = image.width.toDouble()
-        val ih = image.height.toDouble()
-        val bw = box[2] - box[0]
-        val bh = box[3] - box[1]
-        if (!(iw > 0.0 && ih > 0.0 && bw > 0.0 && bh > 0.0)) return null
-        val fit = viewBoxFit(doubleArrayOf(0.0, 0.0, iw, ih), bw, bh, p.preserveAspectRatio)
+        val picture = pictureOf(href, load) ?: return null
         val origin = compose(ctm, KiteMatrix.translation(box[0], box[1]))
-        // The image's unit square has row 0 at v=1 and SVG's y grows down, as for <image>.
-        val placed = compose(origin, compose(fit.matrix, KiteMatrix(iw, 0.0, 0.0, -ih, 0.0, ih)))
-        return scope.render {
-            if (fit.slice) canvas.pushClip(KitePath.Builder().apply { rectangle(0.0, 0.0, bw, bh) }.build(), origin, evenOdd = false)
-            try {
-                canvas.drawImage(image, placed)
-            } finally {
-                if (fit.slice) canvas.popClip()
-            }
-        }
+        val w = box[2] - box[0]
+        val h = box[3] - box[1]
+        return scope.render { drawPicture(picture, p.preserveAspectRatio, w, h, origin, 1.0, paint.copy(smoothImages = true), canvas, stop) }
     }
 
     /** A number or a percentage as a fraction, such as `0.5` or `50%`, or [fallback] when absent or not one. */
@@ -2105,7 +2136,7 @@ public class SvgImage private constructor(
             miterLimit = declaration("stroke-miterlimit")?.toDoubleOrNull()?.takeIf { it >= 1.0 } ?: p.miterLimit,
             viewport = p.viewport,
             viewportWidth = p.viewportWidth, viewportHeight = p.viewportHeight,
-            patterns = p.patterns, maskDepth = p.maskDepth, filterDepth = p.filterDepth,
+            patterns = p.patterns, maskDepth = p.maskDepth, filterDepth = p.filterDepth, pictureDepth = p.pictureDepth,
             useTargets = p.useTargets,
             useSize = if (el.tag.lowercase() == "svg") p.useSize else null,
         )
@@ -2250,6 +2281,9 @@ public class SvgImage private constructor(
 
         /** The most tiles one pattern fill draws, as for a PDF tiling pattern. */
         private const val MAX_PATTERN_TILES = 20_000.0
+
+        /** How deep an SVG in an `<image>` may hold another one. */
+        private const val MAX_PICTURE_NESTING = 4
 
         /** The longest `href` chain a pattern follows. */
         private const val MAX_HREF_CHAIN = 16
