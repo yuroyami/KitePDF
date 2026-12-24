@@ -977,6 +977,7 @@ public class KiteDocViewState(
     /** Finalizes after queued previews, or cancels them and restores accepted editable input. */
     internal fun dismissChoice(commit: Boolean = true) {
         val session = choiceSession ?: return
+        fieldLeftFocus = hasFocusInside()
         val flushInput = if (commit) captureChoiceInput?.invoke(session) else null
         if (!commit) {
             session.cancelled = true
@@ -1003,36 +1004,61 @@ public class KiteDocViewState(
             scriptsRan()
         }
         val lane = scriptLane
-        fieldLeftFocus = hasFocusInside()
         if (lane == null) runInPlace(work) else laneJob(isolatedScriptScope(lane)) { work() }
     }
 
-    /** Moves keyboard focus among the visible editable text and choice widgets in annotation order. */
-    internal fun focusNextFormField(backwards: Boolean = false) {
-        val handler = scripts ?: return
-        val currentName = choiceField ?: focusedField
-        val currentWidget = choiceSession?.widget ?: focusedWidget
-        data class Entry(val name: String, val widget: Int, val box: WidgetBox)
-        val entries = ArrayList<Entry>()
-        for (slot in pageGeometry.keys.sorted()) {
-            val page = pageAt(slot) as? PdfPage ?: continue
-            for (annotation in page.annotations) {
-                if (annotation.subtype != io.github.yuroyami.kitepdf.PdfAnnotation.Subtype.Widget) continue
-                val rect = page.annotationArea(annotation)
-                val hit = page.widgetAt((rect.left + rect.right) / 2, (rect.bottom + rect.top) / 2, handler.formState) ?: continue
-                val field = hit.field
-                val name = field.fullyQualifiedName
-                if (field.type !in listOf(PdfFormField.FieldType.Text, PdfFormField.FieldType.Choice) || handler.formState.isReadOnly(name)) continue
-                val display = page.pageToDisplay(rect)
-                entries.add(Entry(name, hit.widgetIndex, WidgetBox(slot, Rect(display.left.toFloat(), display.bottom.toFloat(), display.right.toFloat(), display.top.toFloat()))))
-            }
+    /** A widget that Tab stops at: an editable text or choice field. */
+    private class TabStop(val name: String, val widget: Int, val box: WidgetBox)
+
+    /** The [TabStop]s of the page in [slot], in annotation order. */
+    private fun tabStopsOf(slot: Int): List<TabStop> {
+        val form = scripts?.formState ?: return emptyList()
+        val page = pageAt(slot) as? PdfPage ?: return emptyList()
+        // A page whose fields cannot be read acts as a page without fields (#334).
+        val widgets = runCatching { page.visibleWidgets(form) }.getOrDefault(emptyList())
+        return widgets.mapNotNull { hit ->
+            val name = hit.field.fullyQualifiedName
+            val editable = hit.field.type == PdfFormField.FieldType.Text || hit.field.type == PdfFormField.FieldType.Choice
+            val rect = hit.widget.rect
+            if (!editable || rect == null || form.isReadOnly(name)) return@mapNotNull null
+            val display = page.pageToDisplay(rect)
+            TabStop(name, hit.widgetIndex, WidgetBox(slot, Rect(display.left.toFloat(), display.bottom.toFloat(), display.right.toFloat(), display.top.toFloat())))
         }
-        val at = entries.indexOfFirst { it.name == currentName && it.widget == currentWidget }
+    }
+
+    /**
+     * Moves the caret to the next editable text or choice widget in annotation order, or the one
+     * before it with [backwards]: on this page, else on the nearest page that has one, which then
+     * comes into view (#1318). With none left, the caret leaves the field.
+     */
+    internal fun focusNextFormField(backwards: Boolean = false) {
+        if (scripts == null) return
+        val name = choiceField ?: focusedField
+        val widget = choiceSession?.widget ?: focusedWidget
+        var slot = (if (choiceSession != null) choiceWidgetBox else focusedWidgetBox)?.slot ?: currentPage
         blurFocusedField()
-        val next = entries.getOrNull(if (backwards) at - 1 else at + 1) ?: return
-        val field = (document as? PdfDocument)?.formField(next.name) ?: return
-        if (field.type == PdfFormField.FieldType.Choice) openChoice(next.name, next.widget, next.box)
-        else focusField(next.name, next.widget, next.box)
+        val here = tabStopsOf(slot)
+        val at = here.indexOfFirst { it.name == name && it.widget == widget }
+        var next = here.getOrNull(if (backwards) at - 1 else at + 1)
+        var left = TAB_PAGES
+        while (next == null && left-- > 0) {
+            slot += if (backwards) -1 else 1
+            if (slot !in 0 until itemCount) break
+            next = tabStopsOf(slot).let { if (backwards) it.lastOrNull() else it.firstOrNull() }
+        }
+        val stop = next ?: return
+        val scope = scriptScope
+        if (scope == null || stop.box.slot in pageGeometry) {
+            focusField(stop.name, stop.widget, stop.box)
+            return
+        }
+        // A field has its place on screen before it takes the caret: a choice opens over its widget.
+        val generation = formInputGeneration
+        scope.launch {
+            revealWidget(stop.box)
+            backOnComposeThread()
+            if (formInputGeneration == generation) focusField(stop.name, stop.widget, stop.box)
+        }
     }
 
     /** Puts the caret in one widget of a field, telling the document's scripts that it took the focus. */
@@ -1069,11 +1095,18 @@ public class KiteDocViewState(
         if (choiceSession != null) dismissChoice() else blurTextField()
     }
 
+    /** [blurFocusedField] for a field whose input lost the focus to something else, which keeps it. */
+    internal fun blurWithoutFocus() {
+        blurFocusedField()
+        fieldLeftFocus = false
+    }
+
     /** The value of [focusedField] when it took the caret; the live form state follows each keystroke. */
     private var valueAtFocus: String? = null
 
     private fun blurTextField(commit: Boolean = true) {
         val name = focusedField ?: return
+        fieldLeftFocus = hasFocusInside()
         formInputGeneration++
         focusedField = null
         focusedWidgetBox = null
@@ -1121,18 +1154,11 @@ public class KiteDocViewState(
                         open = page
                         scriptCall("pageOpened", Unit) { handler.pageOpened(page) }
                         scriptsRan()
-    /** [blurFocusedField] for a field whose input lost the focus to something else, which keeps it. */
-    internal fun blurWithoutFocus() {
-        blurFocusedField()
-        fieldLeftFocus = false
-    }
-
                     }
                     // The flow takes its next snapshot on the thread this returns on (#443).
                     backOnComposeThread()
                 }
         } finally {
-        fieldLeftFocus = hasFocusInside()
             val last = open
             // The view is leaving and its scope with it, so the close runs on a scope of its own.
             if (last != null) {
@@ -3496,6 +3522,9 @@ public class KiteDocViewState(
 
         /** The share of the view that stays free around a place that a navigation brings into view. */
         private const val REVEAL_MARGIN = 0.05f
+
+        /** How many pages Tab looks through for the next field: a form reads ahead that far, and a long book with one form does not hold the key up. */
+        private const val TAB_PAGES = 100
 
         /**
          * How far a lazy container searches for a key it anchors on, in slots. Compose looks

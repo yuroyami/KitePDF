@@ -214,7 +214,9 @@ A choice field uses the control that its PDF flags ask for (ISO 32000-1, 12.7.4.
 - An editable combo box also takes typed text, and shows the options whose labels match.
 - A list box shows its rows in the field. In a list box with multiple selection, a tap selects or clears one row and keeps the other rows. With `CommitOnSelChange`, each change commits at once. Otherwise the selection commits when the reader leaves the list or presses Enter.
 
-On a keyboard, the arrow keys, Home and End move through the options. Space selects or clears the current row. Enter accepts the selection and Escape discards it. Tab and Shift+Tab move to the next and the previous editable form field. A screen reader hears whether each option is selected.
+On a keyboard, the arrow keys, Home and End move through the options. Space selects or clears the current row. Enter accepts the selection and Escape discards it. A screen reader hears whether each option is selected.
+
+Tab and Shift+Tab move from a text field or a choice field to the next and the previous one, in the order of the page's `/Annots` array, and on to other pages. They pass over read-only fields, check boxes, radio buttons and buttons.
 
 ### Choice fields in code
 

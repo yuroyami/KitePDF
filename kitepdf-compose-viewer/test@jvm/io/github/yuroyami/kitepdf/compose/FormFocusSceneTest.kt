@@ -6,9 +6,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.InternalComposeUiApi
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.unit.dp
 import io.github.yuroyami.kitepdf.PdfChoiceSelection
 import io.github.yuroyami.kitepdf.PdfDocument
@@ -18,10 +21,10 @@ import io.github.yuroyami.kitepdf.PdfScriptHandler
 import io.github.yuroyami.kitepdf.core.KiteRectangle
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
-/** The field that has the caret stays in view (#1304). */
+/** The caret goes from field to field with Tab (#1318), and the field that has it stays in view (#1304). */
+@OptIn(InternalComposeUiApi::class)
 class FormFocusSceneTest {
 
     /** Keeps every key and every choice, as fields with no scripts do. */
@@ -52,6 +55,17 @@ class FormFocusSceneTest {
 
     private fun textField(name: String, rect: String, flags: Int = 0) = "/FT /Tx /T ($name) /V () /Ff $flags /Rect [$rect]"
 
+    private fun ViewerScene.type(char: Char) {
+        val awt = java.awt.event.KeyEvent(javax.swing.JLabel(), java.awt.event.KeyEvent.KEY_TYPED, 0L, 0, java.awt.event.KeyEvent.VK_UNDEFINED, char)
+        scene.sendKeyEvent(KeyEvent(Key.Unknown, KeyEventType.Unknown, codePoint = char.code, nativeEvent = awt))
+        driver.pumpFrames(5)
+    }
+
+    private fun ViewerScene.tab(back: Boolean = false) {
+        scene.sendKeyEvent(KeyEvent(Key.Tab, KeyEventType.KeyDown, isShiftPressed = back))
+        scene.sendKeyEvent(KeyEvent(Key.Tab, KeyEventType.KeyUp, isShiftPressed = back))
+    }
+
     private fun ViewerScene.boxOf(name: String): Rect = onTestUiThread {
         val document = state.document as PdfDocument
         document.pages.forEachIndexed { slot, page ->
@@ -68,6 +82,73 @@ class FormFocusSceneTest {
         viewerSceneOf(state, width, height, content = {
             KiteDocView(state = state, modifier = Modifier.fillMaxWidth().height(shown.dp), layout = layout, scripts = scripts, zoomSpec = KiteZoomSpec(doubleTapEnabled = false))
         }) { block(scripts) { onTestUiThread { shown = it } } }
+    }
+
+    @Test
+    fun tab_goes_from_field_to_field_and_back() {
+        val document = form(
+            1,
+            listOf(
+                0 to textField("first", "20 500 280 540"),
+                // Read only, so Tab goes past it.
+                0 to textField("fixed", "20 440 280 480", flags = 1),
+                0 to "/FT /Ch /T (size) /Ff 131072 /Opt [(Small) (Medium) (Large)] /V (Small) /Rect [20 380 280 420]",
+                0 to textField("notes", "20 200 280 360", flags = 4096),
+            ),
+        )
+        withForm(document) { scripts, _ ->
+            click(boxOf("first").center)
+            driver.pumpUntilState { state.focusedField == "first" }
+            driver.pumpFrames(5)
+            type('a')
+            driver.pumpUntilState { scripts.formState.value("first") == "a" }
+            tab()
+            driver.pumpUntilState { state.choiceField == "size" }
+            driver.pumpFrames(5)
+            tab()
+            driver.pumpUntilState { state.focusedField == "notes" }
+            driver.pumpFrames(5)
+            type('b')
+            driver.pumpUntilState { scripts.formState.value("notes") == "b" }
+            tab(back = true)
+            driver.pumpUntilState { state.choiceField == "size" }
+            driver.pumpFrames(5)
+            tab(back = true)
+            driver.pumpUntilState { state.focusedField == "first" }
+            driver.pumpFrames(5)
+            type('c')
+            driver.pumpUntilState { scripts.formState.value("first").orEmpty().let { it.length == 2 && 'c' in it } }
+            // Before the first field there is none, so the caret leaves, and the page keys work.
+            tab(back = true)
+            driver.pumpUntilState { state.focusedField == null && state.choiceField == null }
+            assertEquals("Small", scripts.formState.value("size"), "a tab through the choice changed it")
+            assertEquals("b", scripts.formState.value("notes"), "a tab was typed into the field of several lines")
+        }
+    }
+
+    @Test
+    fun tab_goes_on_to_the_next_page_that_has_a_field() {
+        for (layout in listOf(KiteDocLayout.Paged(), KiteDocLayout.Continuous(), KiteDocLayout.Spread())) {
+            val document = form(5, listOf(0 to textField("first", "20 500 280 540"), 4 to textField("last", "20 60 280 100")))
+            withForm(document, width = 600, layout = layout) { scripts, _ ->
+                driver.pumpUntilState { state.stripSettled }
+                click(boxOf("first").center)
+                driver.pumpUntilState { state.focusedField == "first" }
+                driver.pumpFrames(5)
+                tab()
+                driver.pumpUntilState { state.focusedField == "last" }
+                driver.pumpFrames(10)
+                assertInView("last", 600, "$layout, on")
+                type('z')
+                driver.pumpUntilState { scripts.formState.value("last") == "z" }
+                tab(back = true)
+                driver.pumpUntilState { state.focusedField == "first" }
+                driver.pumpFrames(10)
+                assertInView("first", 600, "$layout, back")
+                type('y')
+                driver.pumpUntilState { scripts.formState.value("first") == "y" }
+            }
+        }
     }
 
     private fun ViewerScene.assertInView(name: String, height: Int, case: String) {
@@ -92,13 +173,10 @@ class FormFocusSceneTest {
             val document = form(2, listOf(page to textField("low", "20 60 280 90")))
             withForm(document, width = width, layout = layout) { _, setHeight ->
                 driver.pumpUntilState { state.stripSettled && state.pageGeometry.containsKey(page) }
-                onTestUiThread {
-                    state.setZoom(zoom)
-                    val box = assertNotNull(state.displayRectToViewport(page, KiteRectangle(20.0, 510.0, 280.0, 540.0)))
-                    // The bottom of the page, so the reader sees the field that they tap.
-                    state.moveView(Offset(0f, minOf(0f, 590f - box.bottom)))
-                    state.panBy(Offset((width / 2f - box.center.x).coerceIn(-300f, 300f), 0f))
-                }
+                onTestUiThread { state.setZoom(zoom) }
+                driver.pumpFrames(2)
+                // The bottom of the page, so the reader sees the field that they tap.
+                driver.runOnUi { state.scrollTo(state.locationOf(page)!!, KiteRectangle(20.0, 510.0, 280.0, 540.0)) }
                 driver.pumpFrames(5)
                 val at = boxOf("low")
                 assertTrue(at.center.y in 0f..600f && at.center.x in 0f..width.toFloat(), "$case: the field shows at $at")

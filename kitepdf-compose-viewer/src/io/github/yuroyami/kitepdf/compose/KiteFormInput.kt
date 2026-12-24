@@ -20,7 +20,16 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -249,7 +258,7 @@ private fun FieldInput(
             .semantics { contentDescription = label }
             .alpha(0f)
             .focusRequester(requester)
-            .onPreviewKeyEvent { current() && state.choiceKeyHandler?.invoke(it) == true }
+            .onPreviewKeyEvent { current() && (state.choiceKeyHandler?.invoke(it) == true || goesToNextField(state, it)) }
             .onFocusChanged { focus ->
                 // The first event comes when the input attaches, before the request above lands,
                 // and it says "not focused". Only a field that had the caret can lose it (#356).
@@ -261,6 +270,16 @@ private fun FieldInput(
                 }
             },
     )
+}
+
+/**
+ * Tab goes to the next field and Shift with Tab to the one before it, as in a list or a choice
+ * field (#1318). A tab is never typed, also in a field of several lines, as in a browser.
+ */
+private fun goesToNextField(state: KiteDocViewState, event: KeyEvent): Boolean {
+    if (event.key != Key.Tab || event.isCtrlPressed || event.isAltPressed || event.isMetaPressed) return false
+    if (event.type == KeyEventType.KeyDown) state.focusNextFormField(backwards = event.isShiftPressed)
+    return true
 }
 
 /**
