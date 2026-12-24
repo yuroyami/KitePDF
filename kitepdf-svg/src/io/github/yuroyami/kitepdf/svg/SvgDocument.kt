@@ -7,14 +7,18 @@ import io.github.yuroyami.kitepdf.core.KiteDocument
 import io.github.yuroyami.kitepdf.core.KiteFormatException
 import io.github.yuroyami.kitepdf.core.KiteLink
 import io.github.yuroyami.kitepdf.core.KiteLock
+import io.github.yuroyami.kitepdf.core.KiteMetadata
 import io.github.yuroyami.kitepdf.core.KitePage
 import io.github.yuroyami.kitepdf.core.KiteRawApi
 import io.github.yuroyami.kitepdf.core.KiteStructuredText
+import io.github.yuroyami.kitepdf.core.compression.InflateException
+import io.github.yuroyami.kitepdf.core.compression.KiteGzip
 import io.github.yuroyami.kitepdf.core.render.KiteCanvas
 import io.github.yuroyami.kitepdf.core.render.KiteImageData
 import io.github.yuroyami.kitepdf.core.text.TextEncoding
 import io.github.yuroyami.kitepdf.core.withLock
 import io.github.yuroyami.kitepdf.core.xml.KiteXmlNode
+import io.github.yuroyami.kitepdf.core.xml.XmlDocument
 import io.github.yuroyami.kitecanvas.vector.KiteMatrix
 
 /**
@@ -33,11 +37,16 @@ import io.github.yuroyami.kitecanvas.vector.KiteMatrix
  * val doc = SvgDocument.open(bytes)
  * doc.pages.single().renderTo(canvas, ctm)
  * ```
+ *
+ * [edit] changes the image, and [SvgBuilder] makes a new one.
  */
 public class SvgDocument private constructor(
     image: SvgImage,
     /** The SVG's text, which its scripts read, kept only for a scripted one. */
     private val source: String?,
+    /** The file as it was opened, and the `.svgz` around it when there was one. */
+    private val file: ByteArray,
+    private val packed: ByteArray?,
 ) : KiteDocument {
 
     /** What the page shows now. A script's change puts another in its place, so a render that began goes on with its own. */
@@ -54,6 +63,19 @@ public class SvgDocument private constructor(
     override val pages: List<KitePage> = listOf(SvgPage(this))
 
     override val pageCount: Int get() = 1
+
+    /**
+     * The title, the authors and the language: from the `<title>` and the `xml:lang` of the `<svg>` element, else
+     * from its `<metadata>` in Dublin Core, where Inkscape writes them. Empty for a file that says nothing.
+     */
+    override val metadata: KiteMetadata by lazy {
+        try {
+            XmlDocument.parse(file).elements().firstOrNull { it.localName.equals("svg", ignoreCase = true) }?.let { SvgMetadataElement(SvgElement(it)).document() }
+        } catch (_: Exception) {
+            // The reader draws files that are too damaged to be read as XML.
+            null
+        } ?: KiteMetadata()
+    }
 
     /**
      * True when the SVG has a `script` element or an event attribute such as `onclick`. Its scripts run
@@ -116,6 +138,12 @@ public class SvgDocument private constructor(
         }
     }
 
+    /**
+     * Opens the image to change it (#1376), as it was when it was opened: what its scripts changed since then
+     * is not in it. This document stays as it is.
+     */
+    public fun edit(): SvgEditor = SvgEditor(file, packed)
+
     public companion object {
         private const val MAX_PICTURES = 64
 
@@ -130,16 +158,25 @@ public class SvgDocument private constructor(
             return false
         }
 
+        /** The most markup that an `.svgz` may unpack to. */
+        private const val MAX_UNPACKED_BYTES = 256 * 1024 * 1024
+
         /**
-         * Reads [bytes] as an SVG image.
+         * Reads [bytes] as an SVG image, or as an `.svgz`, which is one in gzip.
          *
          * @throws KiteFormatException when there is no `<svg>` element to draw.
          */
         @Throws(io.github.yuroyami.kitepdf.core.KiteFormatException::class)
         public fun open(bytes: ByteArray): SvgDocument {
-            val image = SvgImage.parse(bytes)
+            val packed = bytes.takeIf(KiteGzip::isGzip)
+            val file = if (packed == null) bytes else try {
+                KiteGzip.decode(packed, MAX_UNPACKED_BYTES)
+            } catch (e: InflateException) {
+                throw KiteFormatException("the .svgz of ${bytes.size} bytes does not unpack: ${e.message}")
+            }
+            val image = SvgImage.parse(file)
                 ?: throw KiteFormatException("no <svg> element in ${bytes.size} bytes")
-            return SvgDocument(image, if (hasScripts(image.root)) TextEncoding.decode(bytes) else null)
+            return SvgDocument(image, if (hasScripts(image.root)) TextEncoding.decode(file) else null, file, packed)
         }
 
         /** [open], but null instead of an exception on anything unreadable. */

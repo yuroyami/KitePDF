@@ -8,6 +8,7 @@ import io.github.yuroyami.kitepdf.core.KiteCancellation
 import io.github.yuroyami.kitepdf.core.KiteDataUrl
 import io.github.yuroyami.kitepdf.core.KiteRawApi
 import io.github.yuroyami.kitepdf.core.KiteRectangle
+import io.github.yuroyami.kitepdf.core.compression.KiteGzip
 import io.github.yuroyami.kitepdf.core.css.CssValues
 import io.github.yuroyami.kitepdf.core.font.FontSpec
 import io.github.yuroyami.kitepdf.core.font.KiteFontFamily
@@ -2272,8 +2273,9 @@ public class SvgImage private constructor(
             "circle", "ellipse", "line", "polyline", "polygon", "foreignobject",
         )
 
-        /** True when [bytes] open like an SVG file. */
+        /** True when [bytes] open like an SVG file, or like an `.svgz`, which is one in gzip. */
         public fun isSvg(bytes: ByteArray): Boolean {
+            if (KiteGzip.isGzip(bytes)) return KiteGzip.decodeStart(bytes).let { it.isNotEmpty() && !KiteGzip.isGzip(it) && isSvg(it) }
             val head = TextEncoding.decode(bytes.copyOfRange(0, minOf(bytes.size, 512)))
             if (head.contains("<svg")) return true
             // XML 1.0, 2.8: the prolog, a declaration, comments, processing instructions and a
