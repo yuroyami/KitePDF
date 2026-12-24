@@ -1962,6 +1962,7 @@ public final class io/github/yuroyami/kitepdf/core/render/KiteImageAnimation {
 	public final fun isFinished (J)Z
 	public final fun isPrepared ()Z
 	public final fun prepare (J)Z
+	public final fun prepare (JLkotlin/jvm/functions/Function0;)Z
 	public static synthetic fun prepare$default (Lio/github/yuroyami/kitepdf/core/render/KiteImageAnimation;JILjava/lang/Object;)Z
 	public final fun release ()V
 	public final fun setFrameIndex (I)V

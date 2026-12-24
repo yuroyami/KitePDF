@@ -1332,6 +1332,7 @@ final class io.github.yuroyami.kitepdf.core.render/KiteImageAnimation { // io.gi
     final fun currentFrame(): io.github.yuroyami.kitepdf.core.render/KiteImageData? // io.github.yuroyami.kitepdf.core.render/KiteImageAnimation.currentFrame|currentFrame(){}[0]
     final fun frameAt(kotlin/Long): kotlin/Int // io.github.yuroyami.kitepdf.core.render/KiteImageAnimation.frameAt|frameAt(kotlin.Long){}[0]
     final fun isFinished(kotlin/Long): kotlin/Boolean // io.github.yuroyami.kitepdf.core.render/KiteImageAnimation.isFinished|isFinished(kotlin.Long){}[0]
+    final fun prepare(kotlin/Long, kotlin/Function0<kotlin/Unit>?): kotlin/Boolean // io.github.yuroyami.kitepdf.core.render/KiteImageAnimation.prepare|prepare(kotlin.Long;kotlin.Function0<kotlin.Unit>?){}[0]
     final fun prepare(kotlin/Long = ...): kotlin/Boolean // io.github.yuroyami.kitepdf.core.render/KiteImageAnimation.prepare|prepare(kotlin.Long){}[0]
     final fun release() // io.github.yuroyami.kitepdf.core.render/KiteImageAnimation.release|release(){}[0]
 

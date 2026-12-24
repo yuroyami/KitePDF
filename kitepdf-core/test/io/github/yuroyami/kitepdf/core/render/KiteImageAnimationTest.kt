@@ -57,6 +57,29 @@ class KiteImageAnimationTest {
     }
 
     @Test
+    fun a_check_that_throws_stops_the_decode_and_keeps_no_frames() {
+        class Left : Exception("the page left")
+        for (file in listOf(gifForever, webpForever)) {
+            // Every number of checks before the throw, so the first frame decodes in some of them.
+            var stops = 0
+            for (allowed in 0..200) {
+                val animation = assertNotNull(KiteImageData.fromEncodedImage(file)?.animation)
+                var checks = 0
+                val thrown = runCatching { animation.prepare(KiteImageAnimation.DEFAULT_MAX_BYTES) { if (checks++ == allowed) throw Left() } }.exceptionOrNull()
+                if (thrown == null) {
+                    assertTrue(animation.isPrepared, "a decode that ran to its end keeps its frames")
+                    break
+                }
+                assertTrue(thrown is Left, "the check's own exception comes out, got $thrown")
+                assertFalse(animation.isPrepared, "a decode that was stopped after $allowed checks kept its frames")
+                assertEquals(0L, animation.frameBytes)
+                stops++
+            }
+            assertTrue(stops >= 3, "the check ran $stops times for two frames")
+        }
+    }
+
+    @Test
     fun a_counted_loop_stops_on_its_last_frame() {
         val animation = assertNotNull(KiteImageData.fromEncodedImage(gifThree)?.animation)
         assertTrue(animation.loopCount > 0, "the file counts its loops: ${animation.loopCount}")

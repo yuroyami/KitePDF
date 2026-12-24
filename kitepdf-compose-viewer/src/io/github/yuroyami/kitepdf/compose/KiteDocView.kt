@@ -116,6 +116,9 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.job
 import androidx.compose.runtime.withFrameMillis
 import io.github.yuroyami.kitepdf.core.render.KiteImageAnimation
 import kotlinx.coroutines.launch
@@ -1144,10 +1147,21 @@ private fun AnimatedImages(state: KiteDocViewState, page: KitePage, pageIndex: I
             kotlinx.coroutines.delay(CONTENT_POLL_MS)
             backOnComposeThread()
         }
-        val animations = withContext(Dispatchers.Default) { runCatching { page.animations.filter { it.prepare() } }.getOrDefault(emptyList()) }
-        backOnComposeThread()
-        if (animations.isEmpty()) return@LaunchedEffect
+        // The page can leave while its frames decode. The check stops the decode, and the release
+        // below drops what it kept, so the decode is inside the same try as the frames it gives (#1285).
+        var decoding: List<KiteImageAnimation> = emptyList()
         try {
+            val animations = withContext(Dispatchers.Default) {
+                val job = currentCoroutineContext().job
+                decoding = runCatching { page.animations }.getOrDefault(emptyList())
+                decoding.filter { animation ->
+                    // A decode that fails keeps the first frame, and a decode that is stopped ends here.
+                    runCatching { animation.prepare(KiteImageAnimation.DEFAULT_MAX_BYTES) { job.ensureActive() } }.getOrDefault(false)
+                        .also { job.ensureActive() }
+                }
+            }
+            backOnComposeThread()
+            if (animations.isEmpty()) return@LaunchedEffect
             while (true) {
                 snapshotFlow { pageIndex in state.visiblePages }.first { it }
                 val start = withFrameMillis { it }
@@ -1167,7 +1181,7 @@ private fun AnimatedImages(state: KiteDocViewState, page: KitePage, pageIndex: I
                 state.showAnimationFrames(page, animations)
             }
         } finally {
-            for (a in animations) a.release()
+            for (a in decoding) a.release()
             state.forgetAnimationFrames(page)
         }
     }

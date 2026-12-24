@@ -51,16 +51,42 @@ public class KiteImageAnimation internal constructor(
      * Returns true when the frames are ready, false when the file is over the budget or does not
      * decode, and the image then stays its first frame.
      */
-    public fun prepare(maxBytes: Long = DEFAULT_MAX_BYTES): Boolean {
+    public fun prepare(maxBytes: Long = DEFAULT_MAX_BYTES): Boolean = prepare(maxBytes, null)
+
+    /**
+     * [prepare] for a decode that can lose its reader: [cancellationCheck] runs while the file
+     * decodes, and throws to stop it. What it throws comes out of this call, and no frames are kept
+     * then (#1285).
+     */
+    public fun prepare(maxBytes: Long, cancellationCheck: (() -> Unit)?): Boolean {
         lock.withLock { if (frames != null) return true }
+        // A throw of the check is not a broken file, so it must come through where a decode error does not.
+        var stopped: Throwable? = null
+        val check = cancellationCheck?.let { check ->
+            {
+                try {
+                    check()
+                } catch (stop: Throwable) {
+                    stopped = stop
+                    throw stop
+                }
+            }
+        }
+        check?.invoke()
         val info = runCatching { ImageKodec.probe(bytes) }.getOrNull() ?: return false
         if (info.width.toLong() * info.height * 4 * frameCount > maxBytes) return false
-        val animation = runCatching { ImageKodec.decodeAnimation(bytes, applyOrientation) }
+        val decode = runCatching { ImageKodec.decodeAnimation(bytes, applyOrientation, cancellationCheck = check) }
+        stopped?.let { throw it }
+        val animation = decode
             .onFailure { kiteWarn { "an animated image did not decode: ${it.message}" } }
             .getOrNull() ?: return false
         if (animation.frames.size < 2) return false
-        val decoded = animation.frames.map { it.bitmap.toKiteImageData().copy(interpolate = true) }
+        val decoded = animation.frames.map { frame ->
+            check?.invoke()
+            frame.bitmap.toKiteImageData().copy(interpolate = true)
+        }
         val times = IntArray(animation.frames.size) { animation.frames[it].delayMillis.coerceAtLeast(MIN_DELAY_MS) }
+        check?.invoke()
         lock.withLock {
             if (frames == null) { frames = decoded; delays = times }
         }
