@@ -807,6 +807,7 @@ internal class BoxLayout(
         for (a in asides) if (a.box.style.cssFloat != CssFloat.NONE) a.float = layoutFloat(a.box, contentLeft, contentW, topY)
         fun lay(runs: List<InlineRun>) =
             layoutInline(runs, contentW, contentLeft, topY, box.style, box.marker, box.markerColor, box.pageStartOffset, asides)
+        layoutAtoms(box.runs, contentW)
         val floatsAround = activeFloats.size
         var lines = lay(box.runs)
         // A nowrap run holds its line only while the line fits: past the content box of a
@@ -1392,6 +1393,7 @@ internal class BoxLayout(
         activeFloats = ArrayList()
         val cells = laidCells
         laidCells = HashMap()
+        layoutAtoms(box.runs, FLEX_UNBOUNDED)
         val lines = layoutInline(box.runs, FLEX_UNBOUNDED, 0.0, 0.0, box.style, box.marker, box.markerColor)
         laidCells = cells
         activeFloats = around
@@ -3929,29 +3931,43 @@ internal class BoxLayout(
      * The line moves the laid-out box to where the cell lands.
      */
     private fun blockCell(block: BlockBox, inline: InlineRun, contentW: Double, level: Int, src: Int): Cell {
-        val cw = boxContainingWidth(contentW)
-        val s = block.style.within(cw)
-        val insets = s.borderLeft.effective + s.paddingLeftPt + s.paddingRightPt + s.borderRight.effective
+        val s = block.style.within(boxContainingWidth(contentW))
         val margins = s.marginLeftPt + s.marginRightPt
-        val atom = laidCells[block]?.takeIf { it.first == contentW }?.second ?: run {
-            var width = s.widthPt ?: (
-                minOf(maxOf(minContentWidth(block, cw) - insets, contentW - insets - margins), maxContentWidth(block, cw) - insets) + SHRINK_SLACK
-            )
-            s.maxWidthPt?.let { if (width > it) width = it }
-            s.minWidthPt?.let { if (width < it) width = it }
-            layoutBlock(block, s.marginLeftPt, cw, 0.0, forcedWidth = insets + width.coerceAtLeast(0.0))
-            val baseline = if (s.clipsOverflow) null else lastBaseline(block)?.minus(block.y)
-            BoxMetrics(
-                block.style,
-                above = baseline ?: (block.borderBoxHeight + s.marginBottomPt),
-                below = if (baseline != null) block.borderBoxHeight - baseline else -s.marginBottomPt,
-                marginTop = s.marginTopPt, marginBottom = s.marginBottomPt, marginLeft = s.marginLeftPt,
-            )
-        }.also { laidCells[block] = contentW to it }
+        val atom = atomOf(block, contentW)
         return Cell(
             0xFFFC, block.borderBoxWidth + margins, inline.fontSizePt, fontSpec(inline.family, inline.bold, inline.italic), inline.ink, 0.0, null,
             href = inline.href, element = inline.element, block = block, atom = atom, level = level, src = src,
         )
+    }
+
+    /**
+     * Lays the inline-blocks of [runs] that hold blocks out before the lines that take them. Nested ones would
+     * otherwise put the large frames of the line layout on the stack once for each level (#450).
+     */
+    private fun layoutAtoms(runs: List<InlineRun>, contentW: Double) {
+        for (run in runs) if (run.block != null) atomOf(run.block, contentW)
+    }
+
+    /** The metrics of [block], laid out for a line [contentW] wide, once for each text block that holds it. */
+    private fun atomOf(block: BlockBox, contentW: Double): BoxMetrics {
+        laidCells[block]?.let { (width, atom) -> if (width == contentW) return atom }
+        val cw = boxContainingWidth(contentW)
+        val s = block.style.within(cw)
+        val insets = s.borderLeft.effective + s.paddingLeftPt + s.paddingRightPt + s.borderRight.effective
+        val margins = s.marginLeftPt + s.marginRightPt
+        var width = s.widthPt ?: (
+            minOf(maxOf(minContentWidth(block, cw) - insets, contentW - insets - margins), maxContentWidth(block, cw) - insets) + SHRINK_SLACK
+        )
+        s.maxWidthPt?.let { if (width > it) width = it }
+        s.minWidthPt?.let { if (width < it) width = it }
+        layoutBlock(block, s.marginLeftPt, cw, 0.0, forcedWidth = insets + width.coerceAtLeast(0.0))
+        val baseline = if (s.clipsOverflow) null else lastBaseline(block)?.minus(block.y)
+        return BoxMetrics(
+            block.style,
+            above = baseline ?: (block.borderBoxHeight + s.marginBottomPt),
+            below = if (baseline != null) block.borderBoxHeight - baseline else -s.marginBottomPt,
+            marginTop = s.marginTopPt, marginBottom = s.marginBottomPt, marginLeft = s.marginLeftPt,
+        ).also { laidCells[block] = contentW to it }
     }
 
     /** The document y of the baseline of the last line box in normal flow under [b], or null when it has none (CSS 2.1, 10.8.1). */

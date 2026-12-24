@@ -209,129 +209,133 @@ internal class BoxBuilder(
 
         /** Places [child]. A block or list-item element comes back as the frame that builds it. */
         fun place(child: KiteXmlNode): BuildFrame? {
-            when (child) {
-                is KiteXmlNode.Text -> inl.appendText(child.text, style)
-                is KiteXmlNode.Comment -> {}
-                is KiteXmlNode.Element -> {
-                    if (child.tag == "br") { lineBreak(child, childAncestors, style, inl); return null }
-                    if (child.tag == "img" || child.tag == "image") {
-                        // An image's id is an anchor, as an inline element's is, so a link or a fragment finds its page (#36).
-                        child.attrs["id"]?.takeIf { it.isNotBlank() }?.let(pendingAnchors::add)
-                        val src = child.attrs["src"] ?: child.attrs["href"] ?: child.attrs["xlink:href"]
-                        if (src != null && src.isNotBlank()) {
-                            val cs = resolver.compute(child, childAncestors, style)
-                            // A hidden image generates no box: it is not decoded, drawn or given room
-                            // (CSS Display 3, 2.5, #424).
-                            if (cs.display == Display.NONE) return null
-                            val aw = child.attrs["width"]?.trim()?.removeSuffix("px")?.toDoubleOrNull()
-                            val ah = child.attrs["height"]?.trim()?.removeSuffix("px")?.toDoubleOrNull()
-                            // img is inline by default (CSS): it flows on the line
-                            // unless the author blocks or floats it.
-                            if ((cs.display == Display.INLINE || cs.display == Display.INLINE_BLOCK) &&
-                                cs.cssFloat == CssFloat.NONE
-                            ) {
-                                inl.addImage(
-                                    resolveHref(src), style, cs.pageDeclaredWidthPt ?: aw?.times(0.75), cs.pageDeclaredHeightPt ?: ah?.times(0.75), child.attrs["alt"], cs.objectFit, smoothImages = cs.smoothImages, visible = cs.visible,
-                                    element = child.takeIf { tracksElements },
-                                )
-                            } else {
-                                // The attributes are CSS pixels, 0.75pt each, in block mode too (#112).
-                                val image = ImageBox(cs, resolveHref(src), attrWidth = aw?.times(0.75), attrHeight = ah?.times(0.75))
-                                image.semantics = imageSemantics(child, sem)
-                                image.source = child
-                                landKeepingIds(cs, image)
-                            }
-                        }
-                        return null
-                    }
-                    if (child.tag == "video" || child.tag == "audio") {
-                        val cs = resolver.compute(child, childAncestors, style)
-                        if (cs.display != Display.NONE) mediaBox(child, cs, sem)?.let { box -> landKeepingIds(cs, box) }
-                        return null
-                    }
-                    if (child.tag == "math") {
-                        val cs = resolver.compute(child, childAncestors, style)
-                        if (cs.display == Display.NONE) return null
-                        child.attrs["id"]?.takeIf { it.isNotBlank() }?.let(pendingAnchors::add)
-                        val math = MathParser.parse(child)
-                        when {
-                            // The layout sets formulas horizontally only, so vertical text keeps the linear text.
-                            style.writingMode != WritingMode.HORIZONTAL -> inl.appendText(math.readingText, cs)
-                            math.display || cs.display == Display.BLOCK -> landKeepingIds(cs, mathBlock(math, cs))
-                            else -> inl.addMath(math, cs)
-                        }
-                        return null
-                    }
-                    if (child.tag == "iframe" || child.tag == "object") {
-                        val cs = resolver.compute(child, childAncestors, style)
-                        if (cs.display == Display.NONE) return null
-                        val box = embedBox(child, cs, childAncestors, sem)
-                        if (box != null) {
-                            box.source = child
-                            landKeepingIds(cs, box)
-                            return null
-                        }
-                        // Any other object shows its fallback children, as it did.
-                    }
-                    canvasDrawing(child)?.let { drawing ->
-                        // A canvas where scripts run shows what they drew, as an svg shows its picture (#501).
-                        val cs = resolver.compute(child, childAncestors, style)
-                        if (cs.display == Display.NONE) return null
-                        child.attrs["id"]?.takeIf { it.isNotBlank() }?.let(pendingAnchors::add)
-                        val svg = SvgImage.fromElement(drawing, null, canvasImages) ?: return null
-                        val w = canvasSizePt(drawing, "width")
-                        val h = canvasSizePt(drawing, "height")
-                        if ((cs.display == Display.INLINE || cs.display == Display.INLINE_BLOCK) && cs.cssFloat == CssFloat.NONE &&
-                            hasTextBeside(child)
-                        ) {
-                            inl.addImage("", style, cs.pageDeclaredWidthPt ?: w, cs.pageDeclaredHeightPt ?: h, alt = "", objectFit = cs.objectFit, smoothImages = cs.smoothImages, visible = cs.visible, svg = svg, element = child.takeIf { tracksElements })
-                        } else {
-                            landKeepingIds(cs, ImageBox(cs, "", svg, attrWidth = w, attrHeight = h).also { it.source = child })
-                        }
-                        return null
-                    }
-                    if (child.tag == "svg") { // inline SVG: paint as a vector image box
-                        val cs = resolver.compute(child, childAncestors, style)
-                        // An svg is inline, as an img is (CSS 2.1, 10.3.2), so one with text beside it flows on
-                        // the line (#580). One alone in its block keeps a box of its own, as a cover page has it.
-                        if ((cs.display == Display.INLINE || cs.display == Display.INLINE_BLOCK) && cs.cssFloat == CssFloat.NONE &&
-                            hasTextBeside(child)
-                        ) {
-                            SvgImage.fromElement(child, resolver.svgSiblings(child))?.let { svg ->
-                                pendingAnchors += svgIds(child)
-                                val svgSem = svgSemantics(child, sem)
-                                inl.addImage(
-                                    "", style, cs.pageDeclaredWidthPt ?: svgSizePt(child.attrs["width"], cs), cs.pageDeclaredHeightPt ?: svgSizePt(child.attrs["height"], cs),
-                                    alt = if (svgSem.hidden) "" else svgSem.label, objectFit = cs.objectFit, smoothImages = cs.smoothImages, visible = cs.visible, svg = svg,
-                                    element = child.takeIf { tracksElements },
-                                )
-                            }
-                            return null
-                        }
-                        // A hidden sprite sheet or glyph cache generates no box (CSS 2.1, 9.2.4, #275).
-                        if (cs.display != Display.NONE) SvgImage.fromElement(child, resolver.svgSiblings(child))?.let {
-                            // Its width and height attributes are its intrinsic size, as on the line (#565).
-                            val image = ImageBox(
-                                cs, "", it,
-                                attrWidth = svgSizePt(child.attrs["width"], cs), attrHeight = svgSizePt(child.attrs["height"], cs),
-                            )
-                            image.anchors += svgIds(child)
-                            landKeepingIds(cs, image.also { box -> box.semantics = svgSemantics(child, sem); box.source = child })
-                        }
-                        return null
-                    }
-                    val cs = resolver.compute(child, childAncestors, style)
-                    when (cs.display) {
-                        Display.NONE -> {}
-                        Display.INLINE, Display.INLINE_BLOCK -> processInline(child, cs, childAncestors, inl, pendingAnchors, ::hoist, sem)
-                        Display.TABLE -> land(cs, buildTable(child, cs, childAncestors, sem))
-                        Display.LIST_ITEM -> return BuildFrame(child, cs, childAncestors, marker(cs, ordinal++).takeIf { cs.visible }, cs.ink, parentSem = sem)
-                        // BLOCK, plus stray table parts outside a table: treat as blocks (no text lost).
-                        else -> return BuildFrame(child, cs, childAncestors, null, CssColor.BLACK, parentSem = sem)
-                    }
-                }
+            if (child is KiteXmlNode.Text) inl.appendText(child.text, style)
+            if (child !is KiteXmlNode.Element || placeReplaced(child)) return null
+            val cs = resolver.compute(child, childAncestors, style)
+            when (cs.display) {
+                Display.NONE -> {}
+                Display.INLINE, Display.INLINE_BLOCK -> processInline(child, cs, childAncestors, inl, pendingAnchors, ::hoist, sem)
+                Display.TABLE -> land(cs, buildTable(child, cs, childAncestors, sem))
+                Display.LIST_ITEM -> return BuildFrame(child, cs, childAncestors, marker(cs, ordinal++).takeIf { cs.visible }, cs.ink, parentSem = sem)
+                // BLOCK, plus stray table parts outside a table: treat as blocks (no text lost).
+                else -> return BuildFrame(child, cs, childAncestors, null, CssColor.BLACK, parentSem = sem)
             }
             return null
+        }
+
+        /**
+         * Places [child] when it is a break, a picture or another replaced element, and returns whether it was one.
+         * It is apart from [place], whose frame is on the stack once for each level of nested inline-blocks (#450).
+         */
+        private fun placeReplaced(child: KiteXmlNode.Element): Boolean {
+            if (child.tag == "br") { lineBreak(child, childAncestors, style, inl); return true }
+            if (child.tag == "img" || child.tag == "image") {
+                // An image's id is an anchor, as an inline element's is, so a link or a fragment finds its page (#36).
+                child.attrs["id"]?.takeIf { it.isNotBlank() }?.let(pendingAnchors::add)
+                val src = child.attrs["src"] ?: child.attrs["href"] ?: child.attrs["xlink:href"]
+                if (src != null && src.isNotBlank()) {
+                    val cs = resolver.compute(child, childAncestors, style)
+                    // A hidden image generates no box: it is not decoded, drawn or given room
+                    // (CSS Display 3, 2.5, #424).
+                    if (cs.display == Display.NONE) return true
+                    val aw = child.attrs["width"]?.trim()?.removeSuffix("px")?.toDoubleOrNull()
+                    val ah = child.attrs["height"]?.trim()?.removeSuffix("px")?.toDoubleOrNull()
+                    // img is inline by default (CSS): it flows on the line
+                    // unless the author blocks or floats it.
+                    if ((cs.display == Display.INLINE || cs.display == Display.INLINE_BLOCK) &&
+                        cs.cssFloat == CssFloat.NONE
+                    ) {
+                        inl.addImage(
+                            resolveHref(src), style, cs.pageDeclaredWidthPt ?: aw?.times(0.75), cs.pageDeclaredHeightPt ?: ah?.times(0.75), child.attrs["alt"], cs.objectFit, smoothImages = cs.smoothImages, visible = cs.visible,
+                            element = child.takeIf { tracksElements },
+                        )
+                    } else {
+                        // The attributes are CSS pixels, 0.75pt each, in block mode too (#112).
+                        val image = ImageBox(cs, resolveHref(src), attrWidth = aw?.times(0.75), attrHeight = ah?.times(0.75))
+                        image.semantics = imageSemantics(child, sem)
+                        image.source = child
+                        landKeepingIds(cs, image)
+                    }
+                }
+                return true
+            }
+            if (child.tag == "video" || child.tag == "audio") {
+                val cs = resolver.compute(child, childAncestors, style)
+                if (cs.display != Display.NONE) mediaBox(child, cs, sem)?.let { box -> landKeepingIds(cs, box) }
+                return true
+            }
+            if (child.tag == "math") {
+                val cs = resolver.compute(child, childAncestors, style)
+                if (cs.display == Display.NONE) return true
+                child.attrs["id"]?.takeIf { it.isNotBlank() }?.let(pendingAnchors::add)
+                val math = MathParser.parse(child)
+                when {
+                    // The layout sets formulas horizontally only, so vertical text keeps the linear text.
+                    style.writingMode != WritingMode.HORIZONTAL -> inl.appendText(math.readingText, cs)
+                    math.display || cs.display == Display.BLOCK -> landKeepingIds(cs, mathBlock(math, cs))
+                    else -> inl.addMath(math, cs)
+                }
+                return true
+            }
+            if (child.tag == "iframe" || child.tag == "object") {
+                val cs = resolver.compute(child, childAncestors, style)
+                if (cs.display == Display.NONE) return true
+                val box = embedBox(child, cs, childAncestors, sem)
+                if (box != null) {
+                    box.source = child
+                    landKeepingIds(cs, box)
+                    return true
+                }
+                // Any other object shows its fallback children, as it did.
+            }
+            canvasDrawing(child)?.let { drawing ->
+                // A canvas where scripts run shows what they drew, as an svg shows its picture (#501).
+                val cs = resolver.compute(child, childAncestors, style)
+                if (cs.display == Display.NONE) return true
+                child.attrs["id"]?.takeIf { it.isNotBlank() }?.let(pendingAnchors::add)
+                val svg = SvgImage.fromElement(drawing, null, canvasImages) ?: return true
+                val w = canvasSizePt(drawing, "width")
+                val h = canvasSizePt(drawing, "height")
+                if ((cs.display == Display.INLINE || cs.display == Display.INLINE_BLOCK) && cs.cssFloat == CssFloat.NONE &&
+                    hasTextBeside(child)
+                ) {
+                    inl.addImage("", style, cs.pageDeclaredWidthPt ?: w, cs.pageDeclaredHeightPt ?: h, alt = "", objectFit = cs.objectFit, smoothImages = cs.smoothImages, visible = cs.visible, svg = svg, element = child.takeIf { tracksElements })
+                } else {
+                    landKeepingIds(cs, ImageBox(cs, "", svg, attrWidth = w, attrHeight = h).also { it.source = child })
+                }
+                return true
+            }
+            if (child.tag == "svg") { // inline SVG: paint as a vector image box
+                val cs = resolver.compute(child, childAncestors, style)
+                // An svg is inline, as an img is (CSS 2.1, 10.3.2), so one with text beside it flows on
+                // the line (#580). One alone in its block keeps a box of its own, as a cover page has it.
+                if ((cs.display == Display.INLINE || cs.display == Display.INLINE_BLOCK) && cs.cssFloat == CssFloat.NONE &&
+                    hasTextBeside(child)
+                ) {
+                    SvgImage.fromElement(child, resolver.svgSiblings(child))?.let { svg ->
+                        pendingAnchors += svgIds(child)
+                        val svgSem = svgSemantics(child, sem)
+                        inl.addImage(
+                            "", style, cs.pageDeclaredWidthPt ?: svgSizePt(child.attrs["width"], cs), cs.pageDeclaredHeightPt ?: svgSizePt(child.attrs["height"], cs),
+                            alt = if (svgSem.hidden) "" else svgSem.label, objectFit = cs.objectFit, smoothImages = cs.smoothImages, visible = cs.visible, svg = svg,
+                            element = child.takeIf { tracksElements },
+                        )
+                    }
+                    return true
+                }
+                // A hidden sprite sheet or glyph cache generates no box (CSS 2.1, 9.2.4, #275).
+                if (cs.display != Display.NONE) SvgImage.fromElement(child, resolver.svgSiblings(child))?.let {
+                    // Its width and height attributes are its intrinsic size, as on the line (#565).
+                    val image = ImageBox(
+                        cs, "", it,
+                        attrWidth = svgSizePt(child.attrs["width"], cs), attrHeight = svgSizePt(child.attrs["height"], cs),
+                    )
+                    image.anchors += svgIds(child)
+                    landKeepingIds(cs, image.also { box -> box.semantics = svgSemantics(child, sem); box.source = child })
+                }
+                return true
+            }
+            return false
         }
 
         /** [land] for a replaced element, whose own id is already waiting for the block that holds it. */
@@ -870,96 +874,7 @@ internal class BoxBuilder(
                 is KiteXmlNode.Text -> inl.appendText(child.text, style)
                 is KiteXmlNode.Comment -> {}
                 is KiteXmlNode.Element -> {
-                    if (child.tag == "br") { lineBreak(child, childAncestors, style, inl); continue }
-                    if (child.tag == "img" || child.tag == "image") {
-                        // Inline image: flows on the line, bottom on the baseline.
-                        child.attrs["id"]?.takeIf { it.isNotBlank() }?.let(anchorSink::add)
-                        val src = child.attrs["src"] ?: child.attrs["href"] ?: child.attrs["xlink:href"]
-                        if (src != null && src.isNotBlank()) {
-                            val cs = resolver.compute(child, childAncestors, style)
-                            // A hidden image generates no box, in inline content too (#424).
-                            if (cs.display == Display.NONE) continue
-                            val aw = child.attrs["width"]?.trim()?.removeSuffix("px")?.toDoubleOrNull()?.times(0.75)
-                            val ah = child.attrs["height"]?.trim()?.removeSuffix("px")?.toDoubleOrNull()?.times(0.75)
-                            if (cs.outOfFlow) {
-                                // A floated picture leaves the line, inside a link or an em too (#1192).
-                                val image = ImageBox(cs, resolveHref(src), attrWidth = aw, attrHeight = ah)
-                                image.semantics = imageSemantics(child, parentSem)
-                                image.source = child
-                                inl.addAsides(linked(listOf(image), inl))
-                                continue
-                            }
-                            inl.addImage(resolveHref(src), style, cs.pageDeclaredWidthPt ?: aw, cs.pageDeclaredHeightPt ?: ah, child.attrs["alt"], cs.objectFit, smoothImages = cs.smoothImages, visible = cs.visible, element = child.takeIf { tracksElements })
-                        }
-                        continue
-                    }
-                    if (child.tag == "video" || child.tag == "audio") {
-                        // A media element takes a block of its own, as a block image does.
-                        val cs = resolver.compute(child, childAncestors, style)
-                        if (cs.display != Display.NONE) mediaBox(child, cs, parentSem)?.let { land(cs, listOf(it), inl, hoist) }
-                        continue
-                    }
-                    if (child.tag == "math") {
-                        val cs = resolver.compute(child, childAncestors, style)
-                        if (cs.display == Display.NONE) continue
-                        child.attrs["id"]?.takeIf { it.isNotBlank() }?.let(anchorSink::add)
-                        val math = MathParser.parse(child)
-                        when {
-                            style.writingMode != WritingMode.HORIZONTAL -> inl.appendText(math.readingText, cs)
-                            // A display formula inside a paragraph takes a block of its own, centred.
-                            math.display || cs.display == Display.BLOCK -> land(cs, listOf(mathBlock(math, cs)), inl, hoist)
-                            else -> inl.addMath(math, cs)
-                        }
-                        continue
-                    }
-                    if (child.tag == "iframe" || child.tag == "object") {
-                        // An embedded document takes a block of its own, as a media element does.
-                        val cs = resolver.compute(child, childAncestors, style)
-                        if (cs.display == Display.NONE) continue
-                        val box = embedBox(child, cs, childAncestors, parentSem)
-                        if (box != null) {
-                            box.source = child
-                            land(cs, linked(listOf(box), inl), inl, hoist)
-                            continue
-                        }
-                    }
-                    val drawing = canvasDrawing(child)
-                    if (drawing != null) {
-                        val cs = resolver.compute(child, childAncestors, style)
-                        if (cs.display != Display.NONE) SvgImage.fromElement(drawing, null, canvasImages)?.let { svg ->
-                            child.attrs["id"]?.takeIf { it.isNotBlank() }?.let(anchorSink::add)
-                            if (cs.outOfFlow) {
-                                val image = ImageBox(cs, "", svg, attrWidth = canvasSizePt(drawing, "width"), attrHeight = canvasSizePt(drawing, "height"))
-                                image.source = child
-                                inl.addAsides(linked(listOf(image), inl))
-                            } else inl.addImage(
-                                "", style, cs.pageDeclaredWidthPt ?: canvasSizePt(drawing, "width"), cs.pageDeclaredHeightPt ?: canvasSizePt(drawing, "height"),
-                                alt = "", objectFit = cs.objectFit, smoothImages = cs.smoothImages, visible = cs.visible, svg = svg, element = child.takeIf { tracksElements },
-                            )
-                        }
-                        continue
-                    }
-                    if (child.tag == "svg") {
-                        // An <svg> in inline content is an inline replaced element, like an
-                        // <img>: it flows on the line (CSS 2.1, 10.3.2, #275).
-                        val cs = resolver.compute(child, childAncestors, style)
-                        if (cs.display != Display.NONE) SvgImage.fromElement(child, resolver.svgSiblings(child))?.let { svg ->
-                            // Its ids are an inline element's: the block that holds the line claims them (#523).
-                            anchorSink += svgIds(child)
-                            val sem = svgSemantics(child, parentSem)
-                            if (cs.outOfFlow) {
-                                val image = ImageBox(cs, "", svg, attrWidth = svgSizePt(child.attrs["width"], cs), attrHeight = svgSizePt(child.attrs["height"], cs))
-                                image.semantics = sem
-                                image.source = child
-                                inl.addAsides(linked(listOf(image), inl))
-                            } else inl.addImage(
-                                "", style, cs.pageDeclaredWidthPt ?: svgSizePt(child.attrs["width"], cs), cs.pageDeclaredHeightPt ?: svgSizePt(child.attrs["height"], cs),
-                                alt = if (sem.hidden) "" else sem.label, objectFit = cs.objectFit, smoothImages = cs.smoothImages, visible = cs.visible, svg = svg,
-                                element = child.takeIf { tracksElements },
-                            )
-                        }
-                        continue
-                    }
+                    if (inlineReplaced(child, style, childAncestors, inl, anchorSink, hoist, parentSem)) continue
                     val cs = resolver.compute(child, childAncestors, style)
                     when (cs.display) {
                         Display.NONE -> {}
@@ -986,6 +901,112 @@ internal class BoxBuilder(
             if (speech != null) inl.endSpeech()
             if (link != null) inl.endLink()
         }
+    }
+
+    /**
+     * Places [child] of an inline element of [style] when it is a break, a picture or another replaced element, and
+     * returns whether it was one. It is apart from [processInline], whose frame is on the stack once for each level (#450).
+     */
+    private fun inlineReplaced(
+        child: KiteXmlNode.Element,
+        style: ComputedStyle,
+        childAncestors: List<KiteXmlNode.Element>,
+        inl: Inline,
+        anchorSink: MutableList<String>,
+        hoist: (List<LayoutBox>) -> Unit,
+        parentSem: BoxSemantics?,
+    ): Boolean {
+        if (child.tag == "br") { lineBreak(child, childAncestors, style, inl); return true }
+        if (child.tag == "img" || child.tag == "image") {
+            // Inline image: flows on the line, bottom on the baseline.
+            child.attrs["id"]?.takeIf { it.isNotBlank() }?.let(anchorSink::add)
+            val src = child.attrs["src"] ?: child.attrs["href"] ?: child.attrs["xlink:href"]
+            if (src != null && src.isNotBlank()) {
+                val cs = resolver.compute(child, childAncestors, style)
+                // A hidden image generates no box, in inline content too (#424).
+                if (cs.display == Display.NONE) return true
+                val aw = child.attrs["width"]?.trim()?.removeSuffix("px")?.toDoubleOrNull()?.times(0.75)
+                val ah = child.attrs["height"]?.trim()?.removeSuffix("px")?.toDoubleOrNull()?.times(0.75)
+                if (cs.outOfFlow) {
+                    // A floated picture leaves the line, inside a link or an em too (#1192).
+                    val image = ImageBox(cs, resolveHref(src), attrWidth = aw, attrHeight = ah)
+                    image.semantics = imageSemantics(child, parentSem)
+                    image.source = child
+                    inl.addAsides(linked(listOf(image), inl))
+                    return true
+                }
+                inl.addImage(resolveHref(src), style, cs.pageDeclaredWidthPt ?: aw, cs.pageDeclaredHeightPt ?: ah, child.attrs["alt"], cs.objectFit, smoothImages = cs.smoothImages, visible = cs.visible, element = child.takeIf { tracksElements })
+            }
+            return true
+        }
+        if (child.tag == "video" || child.tag == "audio") {
+            // A media element takes a block of its own, as a block image does.
+            val cs = resolver.compute(child, childAncestors, style)
+            if (cs.display != Display.NONE) mediaBox(child, cs, parentSem)?.let { land(cs, listOf(it), inl, hoist) }
+            return true
+        }
+        if (child.tag == "math") {
+            val cs = resolver.compute(child, childAncestors, style)
+            if (cs.display == Display.NONE) return true
+            child.attrs["id"]?.takeIf { it.isNotBlank() }?.let(anchorSink::add)
+            val math = MathParser.parse(child)
+            when {
+                style.writingMode != WritingMode.HORIZONTAL -> inl.appendText(math.readingText, cs)
+                // A display formula inside a paragraph takes a block of its own, centred.
+                math.display || cs.display == Display.BLOCK -> land(cs, listOf(mathBlock(math, cs)), inl, hoist)
+                else -> inl.addMath(math, cs)
+            }
+            return true
+        }
+        if (child.tag == "iframe" || child.tag == "object") {
+            // An embedded document takes a block of its own, as a media element does.
+            val cs = resolver.compute(child, childAncestors, style)
+            if (cs.display == Display.NONE) return true
+            val box = embedBox(child, cs, childAncestors, parentSem)
+            if (box != null) {
+                box.source = child
+                land(cs, linked(listOf(box), inl), inl, hoist)
+                return true
+            }
+        }
+        val drawing = canvasDrawing(child)
+        if (drawing != null) {
+            val cs = resolver.compute(child, childAncestors, style)
+            if (cs.display != Display.NONE) SvgImage.fromElement(drawing, null, canvasImages)?.let { svg ->
+                child.attrs["id"]?.takeIf { it.isNotBlank() }?.let(anchorSink::add)
+                if (cs.outOfFlow) {
+                    val image = ImageBox(cs, "", svg, attrWidth = canvasSizePt(drawing, "width"), attrHeight = canvasSizePt(drawing, "height"))
+                    image.source = child
+                    inl.addAsides(linked(listOf(image), inl))
+                } else inl.addImage(
+                    "", style, cs.pageDeclaredWidthPt ?: canvasSizePt(drawing, "width"), cs.pageDeclaredHeightPt ?: canvasSizePt(drawing, "height"),
+                    alt = "", objectFit = cs.objectFit, smoothImages = cs.smoothImages, visible = cs.visible, svg = svg, element = child.takeIf { tracksElements },
+                )
+            }
+            return true
+        }
+        if (child.tag == "svg") {
+            // An <svg> in inline content is an inline replaced element, like an
+            // <img>: it flows on the line (CSS 2.1, 10.3.2, #275).
+            val cs = resolver.compute(child, childAncestors, style)
+            if (cs.display != Display.NONE) SvgImage.fromElement(child, resolver.svgSiblings(child))?.let { svg ->
+                // Its ids are an inline element's: the block that holds the line claims them (#523).
+                anchorSink += svgIds(child)
+                val sem = svgSemantics(child, parentSem)
+                if (cs.outOfFlow) {
+                    val image = ImageBox(cs, "", svg, attrWidth = svgSizePt(child.attrs["width"], cs), attrHeight = svgSizePt(child.attrs["height"], cs))
+                    image.semantics = sem
+                    image.source = child
+                    inl.addAsides(linked(listOf(image), inl))
+                } else inl.addImage(
+                    "", style, cs.pageDeclaredWidthPt ?: svgSizePt(child.attrs["width"], cs), cs.pageDeclaredHeightPt ?: svgSizePt(child.attrs["height"], cs),
+                    alt = if (sem.hidden) "" else sem.label, objectFit = cs.objectFit, smoothImages = cs.smoothImages, visible = cs.visible, svg = svg,
+                    element = child.takeIf { tracksElements },
+                )
+            }
+            return true
+        }
+        return false
     }
 
     /**
