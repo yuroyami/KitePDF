@@ -11,8 +11,8 @@ import io.github.yuroyami.kitepdf.core.font.TextGlyph
  * A reading theme: a page [background] plus a [mapColor] transform applied to
  * every text / vector / border / CSS-background colour a page paints. That covers
  * a stencil mask, such as a glyph of a bitmap font, because it paints with the fill
- * colour. Images and gradients pass through untouched, so photos never invert.
- * [withImages] lets the theme recolour the images that are line art too.
+ * colour, and the colours of a gradient. Images pass through untouched, so photos never
+ * invert. [withImages] lets the theme recolour the images that are line art too.
  *
  * [Dark] and [Sepia] keep text readable: a colour with a contrast of 4.5 or more
  * on white paper keeps at least 4.5 on the theme's paper, and a weaker colour keeps
@@ -208,7 +208,7 @@ internal class ThemeContrast(
 /**
  * A [KiteCanvas] decorator that remaps every content colour through [mapColor]
  * before forwarding to [inner]. Fill / stroke / glyph colours (text, vector art,
- * borders, CSS backgrounds, stencil masks) are themed; images, gradients, clips, groups and
+ * borders, CSS backgrounds, stencil masks, gradients) are themed; images, clips, groups and
  * soft masks pass through so photos keep their real colours. Drives [ReaderTheme].
  */
 internal class ThemedCanvas(
@@ -233,9 +233,9 @@ internal class ThemedCanvas(
         dashArray: List<Double>?, dashPhase: Double, lineCap: Int, lineJoin: Int, miterLimit: Double,
     ) = inner.strokePath(path, ctm, mapColor(color), lineWidth, alpha, blendMode, dashArray, dashPhase, lineCap, lineJoin, miterLimit)
 
-    // Gradients pass through unthemed (rare in books; their colours live inside the shading).
+    // A gradient takes the theme as a flat fill does, or the text on it turns light on light (#1068).
     override fun fillShading(shading: KiteShading, ctm: KiteMatrix, clipPath: KitePath?, alpha: Double, blendMode: KiteBlendMode) =
-        inner.fillShading(shading, ctm, clipPath, alpha, blendMode)
+        inner.fillShading(shading.recoloured(mapColor), ctm, clipPath, alpha, blendMode)
 
     override fun drawGlyphs(
         glyphs: List<TextGlyph>, fontSize: Double, unitsPerEm: Int, hasOutlines: Boolean, fontSpec: FontSpec,

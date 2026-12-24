@@ -440,7 +440,7 @@ A reading theme changes the colors of the page content at render time, so a chan
 KiteDocView(state, colors = KiteDocViewColors(theme = ReaderTheme.Dark))
 ```
 
-A theme does not change images, so a photo keeps its colors. A black symbol or equation that a book draws as an image then stays black on dark paper. `withImages(ReaderImages.LineArt)` tells the theme to change line art as it changes text:
+The colors of a gradient change too, so text on a light gradient stays readable. A theme does not change images, so a photo keeps its colors. A black symbol or equation that a book draws as an image then stays black on dark paper. `withImages(ReaderImages.LineArt)` tells the theme to change line art as it changes text:
 
 ```kotlin
 val theme = ReaderTheme.Dark.withImages(ReaderImages.LineArt)

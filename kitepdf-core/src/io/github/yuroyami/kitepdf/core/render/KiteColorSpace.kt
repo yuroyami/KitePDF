@@ -479,6 +479,23 @@ public sealed class KiteColorSpace {
     }
 }
 
+/** [base] with each colour mapped through [map], a reading theme's colour function (#1068). */
+internal class RecolouredSpace(private val base: KiteColorSpace, private val map: (RgbColor) -> RgbColor) : KiteColorSpace() {
+    override val componentCount: Int get() = base.componentCount
+    override val paintsNothing: Boolean get() = base.paintsNothing
+    override fun toRgb(components: DoubleArray): RgbColor = map(base.toRgb(components))
+    override fun defaultColor(): RgbColor = map(base.defaultColor())
+    override fun componentMin(index: Int): Double = base.componentMin(index)
+    override fun componentMax(index: Int): Double = base.componentMax(index)
+    override fun withIntent(intent: KiteRenderingIntent, blackPointCompensation: Boolean): KiteColorSpace {
+        val space = base.withIntent(intent, blackPointCompensation)
+        return if (space === base) this else RecolouredSpace(space, map)
+    }
+
+    override fun equals(other: Any?): Boolean = other is RecolouredSpace && base == other.base && map === other.map
+    override fun hashCode(): Int = 31 * base.hashCode() + map.hashCode()
+}
+
 /**
  * A colour conversion in three parts: [curves] take each component to linear light,
  * [toLinearSrgb] is a row-major 3x3 matrix from those values to linear sRGB, and the
