@@ -283,11 +283,19 @@ public class PdfFont private constructor(
                 // A (1,0) subtable is keyed by Mac OS Roman codes: a nonsymbolic font maps the
                 // code's glyph name to its Mac code first (ISO 32000-1, 9.6.6.4; #677).
                 val symbolic = (flags and FLAG_SYMBOLIC) != 0 && (flags and FLAG_NONSYMBOLIC) == 0
-                var g = if (ttf.cmap.isMacRoman && !symbolic) {
-                    glyphNameForByte[code and 0xFF]?.let { macRomanCodeOf(it) }?.let { ttf.glyphIdForCodePoint(it) } ?: 0
-                } else {
-                    ttf.glyphIdForCodePoint(resolveByteToUnicode(code))
+                val name = glyphNameForByte[code and 0xFF]
+                // A symbolic font whose dictionary names no glyph looks its codes up in the (3,0) or
+                // the (1,0) subtable, whatever a Unicode one says (#1136). Many files set the flag on a
+                // font that has an /Encoding, and mean the names, as Poppler reads them.
+                var g = if (symbolic && glyphNameForByte.all { it == null }) ttf.cmap.glyphIdForSymbol(code) else 0
+                if (g == 0) g = when {
+                    ttf.cmap.isMacRoman && !symbolic -> name?.let { macRomanCodeOf(it) }?.let { ttf.glyphIdForCodePoint(it) } ?: 0
+                    // The glyph of the raw code is a guess, so a name that has no Unicode value asks `post` first.
+                    name != null && textForByte[code and 0xFF]?.let(::singleCodePoint) == null -> 0
+                    else -> ttf.glyphIdForCodePoint(resolveByteToUnicode(code))
                 }
+                // A name that the cmap does not find may be in the `post` table (#1140).
+                if (g == 0 && name != null && name != ".notdef") g = ttf.glyphIdForPostName(name)
                 if (g == 0) g = ttf.glyphIdForCodePoint(code and 0xFF)
                 if (g == 0) g = ttf.glyphIdForCodePoint(0xF000 or (code and 0xFF))
                 if (g == 0 && (code and 0xFF) in 1 until ttf.numGlyphs) g = code and 0xFF

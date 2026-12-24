@@ -18,7 +18,14 @@ public class TtfCMap private constructor(
     private val subtable: Subtable,
     private val macRoman: Boolean = false,
     private val variations: VariationSequences? = null,
+    private val symbols: Subtable? = null,
 ) {
+
+    /**
+     * The glyph of the byte [code] in a symbolic font: by the (3,0) subtable, whose codes stand in the
+     * range from 0xF000, or else by the (1,0) one, or 0 when the font has neither (ISO 32000-1, 9.6.6.4; #1136).
+     */
+    internal fun glyphIdForSymbol(code: Int): Int = symbols?.glyphId(code and 0xFF) ?: 0
 
     /**
      * The glyph that [codePoint] followed by the variation selector [selector] draws, by the
@@ -81,8 +88,7 @@ public class TtfCMap private constructor(
                     null
                 }
             }
-            val ranked = records.sortedBy { rank(it.platform, it.encoding) }
-            for (rec in ranked) {
+            fun subtableOf(rec: Record): Subtable {
                 val base = table.offset + rec.offset
                 // A malformed offset/subtable throws while parsing; treat that like an
                 // unsupported subtable and fall through to the next candidate rather
@@ -94,13 +100,22 @@ public class TtfCMap private constructor(
                 } catch (_: RuntimeException) {
                     EmptySubtable
                 }
+                // (3,0) symbol subtables map into the private-use F000..F0FF
+                // range; wrap so callers can still pass a bare 0x20..0xFF code.
+                return if (sub !== EmptySubtable && rec.platform == 3 && rec.encoding == 0) SymbolSubtable(sub) else sub
+            }
+            val ranked = records.sortedBy { rank(it.platform, it.encoding) }
+            for (rec in ranked) {
+                val sub = subtableOf(rec)
                 if (sub !== EmptySubtable) {
-                    // (3,0) symbol subtables map into the private-use F000..F0FF
-                    // range; wrap so callers can still pass a bare 0x20..0xFF code.
+                    // A symbolic font takes the (3,0) or the (1,0) subtable though a Unicode one is there (#1136).
+                    val symbols = ranked.filter { (it.platform == 3 && it.encoding == 0) || (it.platform == 1 && it.encoding == 0) }
+                        .firstNotNullOfOrNull { r -> (if (r === rec) sub else subtableOf(r)).takeIf { it !== EmptySubtable } }
                     return TtfCMap(
-                        if (rec.platform == 3 && rec.encoding == 0) SymbolSubtable(sub) else sub,
+                        sub,
                         macRoman = rec.platform == 1 && rec.encoding == 0,
                         variations = variations,
+                        symbols = symbols,
                     )
                 }
             }
