@@ -54,15 +54,15 @@ public class SvgEditor internal constructor(private val source: ByteArray, priva
      * The elements that a CSS [selector] takes, in the order of the markup. It knows types, `*`, `#id`,
      * `.class`, `[name]`, `[name="value"]` and the tests `~=`, `|=`, `^=`, `$=` and `*=`, the combinators
      * (a space, `>`, `+` and `~`), lists with commas, `:not()`, `:is()`, `:first-child`, `:last-child`, `:only-child`,
-     * `:nth-child()`, `:nth-last-child()`, `:first-of-type`, `:last-of-type`, `:empty` and `:root`. An attribute with a
-     * prefix is written as in the markup: `[xlink:href^="#"]`.
+     * `:nth-child()`, `:nth-last-child()`, `:first-of-type`, `:last-of-type`, `:empty`, `:any-link` and `:root`. Lists
+     * in brackets go up to 8 deep. An attribute with a prefix is written as in the markup: `[xlink:href^="#"]`.
      *
      * @throws IllegalArgumentException for anything else, with the place where it stops being a selector.
      */
-    public fun select(selector: String): List<SvgElement> = SvgSelector.of(selector, XmlTree).let { s -> all().filter { s.matches(it.xml) }.toList() }
+    public fun select(selector: String): List<SvgElement> = SvgSelector.of(selector, XmlTree).let { s -> val round = SelectorRound(XmlTree); all().filter { s.matches(it.xml, round) }.toList() }
 
     /** The first element that [selector] takes, or null. */
-    public fun selectFirst(selector: String): SvgElement? = SvgSelector.of(selector, XmlTree).let { s -> all().firstOrNull { s.matches(it.xml) } }
+    public fun selectFirst(selector: String): SvgElement? = SvgSelector.of(selector, XmlTree).let { s -> val round = SelectorRound(XmlTree); all().firstOrNull { s.matches(it.xml, round) } }
 
     private fun all(): Sequence<SvgElement> = sequenceOf(root) + root.descendants()
 

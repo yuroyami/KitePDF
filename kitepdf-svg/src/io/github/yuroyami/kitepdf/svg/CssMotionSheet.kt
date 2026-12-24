@@ -17,6 +17,7 @@ internal class CssMotionSheet(texts: List<String>, width: Double, height: Double
     private class Rule(val selector: SvgSelector<KiteXmlNode.Element>, val declarations: List<Declared>)
 
     private val rules = ArrayList<Rule>()
+    private val round = SelectorRound(StyledTree)
 
     /** The keyframes by the name of their rule. The last rule of a name counts (CSS Animations 1, 3). */
     val keyframes = HashMap<String, List<Keyframe>>()
@@ -74,7 +75,7 @@ internal class CssMotionSheet(texts: List<String>, width: Double, height: Double
         fun own(text: String, weight: Long) { if (mentions(text)) for (d in motion(declarations(withoutComments(text)))) offer(d, weight) }
         if (host != null) own(host, 1)
         for (rule in rules) {
-            val specificity = rule.selector.specificityFor(el)
+            val specificity = rule.selector.specificityFor(el, round)
             if (specificity >= 0) for (d in rule.declarations) offer(d, 2L + specificity)
         }
         el.attrs["style"]?.let { own(it, INLINE) }

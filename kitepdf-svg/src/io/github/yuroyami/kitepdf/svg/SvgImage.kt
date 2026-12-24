@@ -58,8 +58,8 @@ import kotlin.math.sqrt
  * luminance or by alpha. Embedded `<style>` rules support type, universal,
  * class, ID and attribute selectors, the combinators, and the pseudo-classes
  * about where an element stands, with specificity, source order and
- * `!important` (SVG 1.1, section 6). At-rules, except for `@keyframes`, and
- * external stylesheets are not interpreted.
+ * `!important` (SVG 1.1, section 6), and `@media`, `@supports`, `@layer` and
+ * `@keyframes`. External stylesheets are not interpreted.
  *
  * Text is measured against standard-font metrics and drawn through a host
  * typeface, because SVG ships no font file of its own.
