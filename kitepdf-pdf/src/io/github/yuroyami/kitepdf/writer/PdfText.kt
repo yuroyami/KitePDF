@@ -43,6 +43,19 @@ internal object PdfText {
     fun encodeContentString(s: String): ByteArray =
         ByteArray(s.length) { (winAnsiCode(s[it]) ?: '?'.code).toByte() }
 
+    /**
+     * [encodeContentString] for [font]. Symbol and ZapfDingbats have encodings of their own (ISO
+     * 32000-1, Annex D.5 and D.6), so there a character is the code of its sign: U+03B1 is 0x61 in
+     * Symbol and U+2714 is 0x34 in ZapfDingbats. A character that is no sign of the font stands for its
+     * WinAnsi byte, as it did before the signs were known, so "4" is a tick too. Where the font has
+     * nothing at that byte either, Symbol draws a question mark and ZapfDingbats, which has none, a
+     * space (#1111).
+     */
+    fun encodeContentString(s: String, font: StandardFont): ByteArray {
+        val symbols = SymbolText.of(font) ?: return encodeContentString(s)
+        return ByteArray(s.length) { symbols.codeOrDefault(s[it]).toByte() }
+    }
+
     /** Whether a standard font can draw all of [s], so [encodeContentString] puts no '?' in place of a character (#1092). */
     fun drawable(s: String): Boolean = s.all { it.code < 0x20 || winAnsiCode(it) != null }
 

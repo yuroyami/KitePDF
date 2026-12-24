@@ -43,6 +43,9 @@ public class ContentStreamBuilder internal constructor(
     // standard-14 font is selected (the default single-byte path).
     private var currentEmbedded: EmbeddedBinding? = null
 
+    /** The standard font that the last `Tf` set, whose encoding [showText] writes for. */
+    private var currentStandard = StandardFont.Helvetica
+
     /** The size of the font that the last `Tf` set, which [showGlyphs] scales a text rise by. */
     private var currentSize = 0.0
 
@@ -73,20 +76,24 @@ public class ContentStreamBuilder internal constructor(
      * [raw] content sets is outside what the builder tracks.
      */
     public fun save(): ContentStreamBuilder {
-        savedEmbedded.add(currentEmbedded)
-        savedSizes.add(currentSize)
+        savedFonts.add(FontState(currentEmbedded, currentStandard, currentSize))
         return op("q")
     }
 
     /** `Q`, back to the font that the matching [save] saw; with no matching save, the font stays. */
     public fun restore(): ContentStreamBuilder {
-        if (savedEmbedded.isNotEmpty()) currentEmbedded = savedEmbedded.removeAt(savedEmbedded.lastIndex)
-        if (savedSizes.isNotEmpty()) currentSize = savedSizes.removeAt(savedSizes.lastIndex)
+        if (savedFonts.isNotEmpty()) {
+            val saved = savedFonts.removeAt(savedFonts.lastIndex)
+            currentEmbedded = saved.embedded
+            currentStandard = saved.standard
+            currentSize = saved.size
+        }
         return op("Q")
     }
 
-    private val savedEmbedded = ArrayList<EmbeddedBinding?>()
-    private val savedSizes = ArrayList<Double>()
+    private class FontState(val embedded: EmbeddedBinding?, val standard: StandardFont, val size: Double)
+
+    private val savedFonts = ArrayList<FontState>()
 
     /** Concatenate [a b c d e f] onto the current transformation matrix (`cm`). */
     public fun transform(a: Double, b: Double, c: Double, d: Double, e: Double, f: Double): ContentStreamBuilder {
@@ -196,6 +203,7 @@ public class ContentStreamBuilder internal constructor(
     public fun endText(): ContentStreamBuilder = op("ET")
     public fun setFont(font: StandardFont, size: Double): ContentStreamBuilder {
         currentEmbedded = null
+        currentStandard = font
         currentSize = size
         name(fontResolver(font)); num(size); return op("Tf")
     }
@@ -312,6 +320,12 @@ public class ContentStreamBuilder internal constructor(
     /**
      * Convenience: draw a single line of [text] in [font] at [size], with its
      * baseline at ([x], [y]). Wraps `BT/Tf/Td/Tj/ET`.
+     *
+     * A Latin font draws a question mark for a character that WinAnsiEncoding lacks. In
+     * [StandardFont.Symbol] and [StandardFont.ZapfDingbats] a character draws the sign of its own,
+     * such as a Greek letter or a tick. One that is no sign of the font draws what the font has at its
+     * WinAnsi byte, so "4" in ZapfDingbats is a tick as well, and else a question mark in Symbol and a
+     * space in ZapfDingbats (#1111).
      */
     public fun text(font: StandardFont, size: Double, x: Double, y: Double, text: String): ContentStreamBuilder {
         beginText(); setFont(font, size); moveText(x, y); showText(text); return endText()
@@ -336,7 +350,7 @@ public class ContentStreamBuilder internal constructor(
 
     private fun num(d: Double) { out.appendAscii(PdfObjectWriter.formatComputed(d)); sp() }
     private fun name(n: String) { PdfObjectWriter.writeObject(PdfName(n), out); sp() }
-    private fun string(s: String) { PdfObjectWriter.writeObject(PdfString(PdfText.encodeContentString(s)), out); sp() }
+    private fun string(s: String) { PdfObjectWriter.writeObject(PdfString(PdfText.encodeContentString(s, currentStandard)), out); sp() }
 
     /**
      * Emit [text] as a show string for the embedded [binding]: each Unicode code

@@ -12,11 +12,14 @@ import io.github.yuroyami.kitepdf.core.font.Standard14Widths
  * non-symbolic standard-14 fonts) to glyph names, then summed from the AFM
  * widths in [Standard14Widths]. Characters with no WinAnsi glyph (or any glyph
  * absent from the metrics) fall back to [fallbackWidth] thousandths-of-em.
+ * In Symbol and ZapfDingbats a character counts as the sign of its own that
+ * [ContentStreamBuilder.text] draws for it, whose rule for the others applies (#1111).
  *
  * Use it to lay out or truncate text before drawing, e.g. fit a string into a
  * column and append an ellipsis when it overflows.
  */
 public fun StandardFont.stringWidth(text: String, fontSize: Double, fallbackWidth: Int = 500): Double {
+    SymbolText.of(this)?.let { symbols -> return text.sumOf { symbols.width(symbols.codeOrDefault(it)) } / 1000.0 * fontSize }
     var total = 0
     for (ch in text) {
         // The byte the writer draws the character with, so the width is of what is drawn (#670).

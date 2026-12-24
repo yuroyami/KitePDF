@@ -116,6 +116,15 @@ The 14 standard fonts need no font file, because every PDF reader has them:
 
 A Latin standard font has the characters of WinAnsiEncoding: Latin-1 from U+00A0 on, and the curly quotes, the dashes, the euro sign, the ellipsis, `Œ`, `Š`, `Ž` and the other characters that WinAnsi places at 0x80 to 0x9F. The builder names `/WinAnsiEncoding` in the font dictionary, so "café" reads back as written in every reader, and writes a question mark for each character that WinAnsi lacks. To write other scripts, [embed a font](#embedded-fonts).
 
+`Symbol` and `ZapfDingbats` have signs in place of letters. Write the sign itself:
+
+```kotlin
+text(StandardFont.Symbol, 14.0, 72.0, 700.0, "α ≤ β")
+text(StandardFont.ZapfDingbats, 14.0, 72.0, 680.0, "✔")
+```
+
+A character that is no sign of the font draws the sign at its WinAnsi code, so `"4"` in `ZapfDingbats` is a tick too. Where the font has no sign at that code either, `Symbol` draws a question mark and `ZapfDingbats` a space.
+
 ### Text width
 
 `stringWidth` measures a string in a standard font, so you can center it, fit it in a column or cut it short:
