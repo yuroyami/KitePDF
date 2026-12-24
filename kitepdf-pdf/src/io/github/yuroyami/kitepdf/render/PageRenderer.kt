@@ -1703,7 +1703,9 @@ public class PageRenderer(
         val image = decodeImageCached(slot, state.current.fillColor, res.colorSpaces)
             .withIntent(imageIntent(slot.stream.dict, state.current), state.current.blackPointCompensation)
         if (paintsNothing(image, state.current)) return
-        element(state) { withSoftMask(state.current) { paintImage(image, state.current) } }
+        // The image's own soft mask takes the place of the current one (Table 89, #1076).
+        val masked = if (hasOwnSoftMask(slot.stream.dict)) state.current.copy(softMask = null, softMaskCtm = null) else state.current
+        element(state) { withSoftMask(masked) { paintImage(image, state.current) } }
     }
 
     // A transparency group takes the soft mask once, on its composited
@@ -1832,6 +1834,11 @@ public class PageRenderer(
         }
         return true
     }
+
+    /** Whether the image [dict] brings a soft mask, as `/SMask` or in its JPEG 2000 data (ISO 32000-1, 11.6.5.3 and Table 89). */
+    private fun hasOwnSoftMask(dict: PdfDictionary): Boolean =
+        missingAsNull { dict["SMask"]?.resolve(resolver) } is PdfStream ||
+            ((missingAsNull { dict["SMaskInData"]?.resolve(resolver) } as? PdfInt)?.value ?: 0L) in 1L..2L
 
     /**
      * An image in a None separation, or a stencil mask painting a None
