@@ -1225,6 +1225,17 @@ public class KiteDocViewState(
      */
     internal fun animationVersionOf(page: KitePage): Int = (animationFrames[page] ?: 0) * ANIMATION_VERSION_STEP
 
+    /** What the bitmap of each page's slot was last drawn with, or failed with: [contentVersionOf] and [animationVersionOf]. */
+    private val drawnVersions = mutableStateMapOf<KitePage, Int>()
+
+    /** The slot of [page] is done with [version], or shows [page] no longer when null. */
+    internal fun noteDrawn(page: KitePage, version: Int?) {
+        if (version == null) drawnVersions.remove(page) else drawnVersions[page] = version
+    }
+
+    /** Whether the slot of [page] shows what the page is now, so the next frame of an animation cancels no bitmap. */
+    internal fun isDrawn(page: KitePage): Boolean = drawnVersions[page] == contentVersionOf(page) + animationVersionOf(page)
+
     /** Counts the layer changes, so each page draws again and no bitmap of the old states is found (#938). */
     private var layerRevision by mutableIntStateOf(0)
 
