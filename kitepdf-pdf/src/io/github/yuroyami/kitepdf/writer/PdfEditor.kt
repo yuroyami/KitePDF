@@ -22,6 +22,7 @@ import io.github.yuroyami.kitepdf.core.parser.PdfReference
 import io.github.yuroyami.kitepdf.core.parser.PdfStream
 import io.github.yuroyami.kitepdf.core.parser.PdfString
 import io.github.yuroyami.kitepdf.getBoolean
+import io.github.yuroyami.kitepdf.getName
 import io.github.yuroyami.kitepdf.parser.XrefEntry
 import io.github.yuroyami.kitepdf.parser.XrefParser
 import kotlin.math.abs
@@ -929,6 +930,34 @@ public class PdfEditor internal constructor(
         val fields = (form["Fields"]?.resolve(effective) as? io.github.yuroyami.kitepdf.core.parser.PdfArray)?.items.orEmpty()
         if (fields.isNotEmpty()) return
         updateObject(rootRef, withoutKeys(catalog, listOf("AcroForm")))
+    }
+
+    /**
+     * Runs [write], a save, with the fonts staged, and with the form fields off the form whose widgets are only
+     * on pages that left the document. `/AcroForm` leads to a field without its page (ISO 32000-1, 12.7.2), so its
+     * value and its appearance stayed in the file. The objects are as they were afterwards, since the
+     * caller may put the page back in.
+     */
+    private fun withoutFieldsOfRemovedPages(write: () -> ByteArray): ByteArray {
+        stageEmbeddedFonts()
+        val order = currentOrder().mapTo(LinkedHashSet()) { it.objectNumber }
+        fun widgetsOf(page: Long) = runCatching { effectivePageDict(PdfReference(page, 0)).getArray("Annots", effective) }.getOrNull()
+            ?.items.orEmpty().filterIsInstance<PdfReference>()
+            .filter { (effectiveObject(it.objectNumber) as? PdfDictionary)?.getName("Subtype", effective) == "Widget" }
+        val left = originalPlaces.filterNotNull().map { it.objectNumber }.distinct().filter { it !in order }.flatMap(::widgetsOf).distinct()
+        if (left.isEmpty()) return write()
+        val shown = order.flatMapTo(HashSet()) { page -> widgetsOf(page).map { it.objectNumber } }
+        val before = LinkedHashMap(staged)
+        try {
+            val gone = left.filter { it.objectNumber !in shown }
+            // A broken field tree keeps no other field in the file, and no save from being written.
+            runCatching { detachRedactedFields(gone) }.onFailure { for (widget in gone) runCatching { detachRedactedFields(listOf(widget)) } }
+            dropEmptyForm()
+            return write()
+        } finally {
+            staged.clear()
+            staged.putAll(before)
+        }
     }
 
     private fun fmtNum(v: Double): String = PdfObjectWriter.formatComputed(v)
@@ -2114,7 +2143,10 @@ public class PdfEditor internal constructor(
             "Redaction was staged; call saveRewritten() instead. An incremental save " +
                 "would leave the original, unredacted content recoverable in the file."
         }
-        stageEmbeddedFonts()
+        return withoutFieldsOfRemovedPages(::incrementalSave)
+    }
+
+    private fun incrementalSave(): ByteArray {
         if (staged.isEmpty() && trailerOverrides.isEmpty()) return base.bytes
 
         val out = ByteArrayBuilder(incrementalSaveCapacity(base.fileSize))
@@ -2218,11 +2250,11 @@ public class PdfEditor internal constructor(
      * encrypted. False writes every object in clear, with no `/Encrypt`, so the copy opens with
      * no password and loses its permissions.
      */
-    public fun saveRewritten(useObjectStreams: Boolean, keepEncryption: Boolean): ByteArray {
+    public fun saveRewritten(useObjectStreams: Boolean, keepEncryption: Boolean): ByteArray = withoutFieldsOfRemovedPages {
         val (ordered, encryption) = rewritePlan(keepEncryption)
         val remap = HashMap<Long, Long>(ordered.size)
         ordered.forEachIndexed { i, old -> remap[old] = (i + 1).toLong() }
-        return if (useObjectStreams) {
+        if (useObjectStreams) {
             writeWithObjectStreams(ordered, remap, encryption)
         } else {
             writeWithClassicXref(ordered, remap, encryption)
@@ -2243,14 +2275,14 @@ public class PdfEditor internal constructor(
      * one keeps the old first page section in front, and readers then take the file as an
      * ordinary one, as the standard says they must (F.2).
      */
-    public fun saveLinearized(keepEncryption: Boolean = true): ByteArray {
+    public fun saveLinearized(keepEncryption: Boolean = true): ByteArray = withoutFieldsOfRemovedPages {
         val (ordered, encryption) = rewritePlan(keepEncryption)
         val catalog = ((trailerOverrides["Root"] ?: base.trailer["Root"]) as? PdfReference)?.objectNumber
             ?: throw IllegalStateException("Cannot write document with no /Root")
         val info = ((trailerOverrides["Info"] ?: base.trailer["Info"]) as? PdfReference)?.objectNumber
         val objects = LinkedHashMap<Long, PdfObject>()
         for (old in ordered) effectiveObject(old)?.let { objects[old] = it }
-        return LinearizedWriter(
+        LinearizedWriter(
             source = objects,
             catalog = catalog,
             info = info?.takeIf { it in objects },
@@ -2262,7 +2294,6 @@ public class PdfEditor internal constructor(
 
     /** What a full rewrite writes: the objects it keeps, by their numbers now, and how it encrypts them. */
     private fun rewritePlan(keepEncryption: Boolean): Pair<List<Long>, Encryption?> {
-        stageEmbeddedFonts()
         val roots = buildList {
             for (key in listOf("Root", "Info")) {
                 ((trailerOverrides[key] ?: base.trailer[key]) as? PdfReference)?.let { add(it) }

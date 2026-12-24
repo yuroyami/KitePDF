@@ -165,4 +165,49 @@ class FlattenTest {
         assertTrue("STAMPED" !in out.pages[0].extractText())
         assertEquals(0x0000FF, render(out).at(160, 160), "the first page keeps its square")
     }
+
+    /** Two pages with one field each, and one field, `both`, with a widget on each. */
+    private fun twoPages(): ByteArray = TestPdf.build(
+        listOf(
+            "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [5 0 R 6 0 R 7 0 R] /DA (/Helv 10 Tf 0 g) >> >>",
+            "<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 /MediaBox [0 0 200 200] >>",
+            "<< /Type /Page /Parent 2 0 R /Annots [5 0 R 8 0 R] >>",
+            "<< /Type /Page /Parent 2 0 R /Annots [6 0 R 9 0 R] >>",
+            "<< /Type /Annot /Subtype /Widget /FT /Tx /T (kept) /Rect [10 150 110 170] /F 4 /V (KEPTV) /AP << /N 10 0 R >> >>",
+            "<< /Type /Annot /Subtype /Widget /FT /Tx /T (secret) /Rect [10 150 110 170] /F 4 /V (SECRETV) /AP << /N 11 0 R >> >>",
+            "<< /FT /Tx /T (both) /V (BOTHV) /Kids [8 0 R 9 0 R] >>",
+            "<< /Type /Annot /Subtype /Widget /Parent 7 0 R /Rect [10 100 110 120] /F 4 /AP << /N 10 0 R >> >>",
+            "<< /Type /Annot /Subtype /Widget /Parent 7 0 R /Rect [10 100 110 120] /F 4 /AP << /N 10 0 R >> >>",
+            box("0 1 0"),
+            TestPdf.stream("% SECRETLOOK", "/Type /XObject /Subtype /Form /BBox [0 0 40 20]"),
+        ),
+    )
+
+    @Test
+    fun the_fields_of_a_removed_page_leave_the_file() {
+        for (linear in listOf(false, true)) for (flat in listOf(false, true)) {
+            val doc = PdfDocument.open(twoPages())
+            val editor = doc.edit()
+            editor.removePage(doc.pages[1])
+            if (flat) editor.flatten()
+            val bytes = if (linear) editor.saveLinearized() else editor.saveRewritten()
+            assertTrue("SECRET" !in bytes.decodeToString(), "flattened: $flat, linearized: $linear")
+            val out = PdfDocument.open(bytes)
+            assertEquals(if (flat) emptyList() else listOf("kept", "both"), out.formFields.map { it.fullyQualifiedName })
+            if (flat) assertNull(out.catalog["AcroForm"]) else assertEquals("BOTHV", out.formField("both")!!.value)
+        }
+    }
+
+    @Test
+    fun a_page_that_comes_back_after_a_save_has_its_fields() {
+        val doc = PdfDocument.open(twoPages())
+        val editor = doc.edit()
+        editor.removePage(doc.pages[1])
+        assertEquals(1, PdfDocument.open(editor.saveIncremental()).formField("both")!!.widgets.size)
+        editor.saveRewritten()
+        editor.insertPageAt(1, doc.pages[1].reference!!)
+        val out = PdfDocument.open(editor.saveRewritten())
+        assertEquals("SECRETV", out.formField("secret")!!.value)
+        assertEquals(2, out.formField("both")!!.widgets.size)
+    }
 }
