@@ -12,6 +12,9 @@ import io.github.yuroyami.kitepdf.svg.SvgSiblings
 /** The property of the reader's own rules that sets the colour of text and keeps its alpha (#1231). */
 internal const val READER_COLOR_PROPERTY = "-kite-text-color"
 
+/** The reader's `text-align` for body text, which leaves a centred or an end-aligned block as the book sets it (#1212). */
+internal const val READER_ALIGN_PROPERTY = "-kite-text-align"
+
 /** The properties whose percentages are of the containing block's width, resolved again by the layout (#838). */
 internal val WIDTH_PERCENT_PROPERTIES: Set<String> = setOf(
     "width", "min-width", "max-width", "text-indent",
@@ -956,6 +959,7 @@ internal class StyleResolver(
             "background-position-y" -> backgrounds(b).offsets(v)?.let { b.bgYs = it }
             "background-repeat" -> backgrounds(b).repeats(v)?.let { b.bgRepeats = it }
             "text-align" -> parseAlign(v)?.let { b.textAlign = it }
+            READER_ALIGN_PROPERTY -> parseAlign(v)?.let { b.readerAlign = it }
             "overflow-wrap", "word-wrap" -> when (v.trim().lowercase()) {
                 "normal" -> b.overflowWrap = false
                 "break-word", "anywhere" -> b.overflowWrap = true
@@ -1730,6 +1734,8 @@ internal class StyleResolver(
         var columnSpanAll = false // not inherited
         var quotes = parent.quotes // inherited
         var textAlignLast = parent.textAlignLast // inherited
+        /** The reader's alignment of body text, which only this element's own text takes, or null (#1212). */
+        var readerAlign: TextAlign? = null
         var overflowWrap = parent.overflowWrap // inherited
         var wordBreak = parent.wordBreak // inherited
         var lineBreak = parent.lineBreak // inherited
@@ -1799,6 +1805,10 @@ internal class StyleResolver(
             // CSS 2.1, 9.7: a floated or absolute inline box computes to a block, so it leaves its line (#1192).
             val fromLine = outOfFlow && (display == Display.INLINE || display == Display.INLINE_BLOCK)
             if (fromLine) display = Display.BLOCK
+            readerAlign?.let {
+                val end = if (direction == Direction.RTL) TextAlign.LEFT else TextAlign.RIGHT
+                if (textAlign != TextAlign.CENTER && textAlign != TextAlign.END && textAlign != end) { textAlign = it; textAlignLast = null }
+            }
             val ink = CssColor(color, colorAlpha)
             val line = decorationColor ?: ink
             val own = DecorationLine(line.color, fontSizePt, raised = verticalAlign != CssVAlign.BASELINE, alpha = line.alpha)

@@ -16,6 +16,7 @@ import io.github.yuroyami.kitepdf.epub.css.CssParser
 import io.github.yuroyami.kitepdf.epub.css.Direction
 import io.github.yuroyami.kitepdf.epub.css.Origin
 import io.github.yuroyami.kitepdf.epub.css.ObjectFit
+import io.github.yuroyami.kitepdf.epub.css.READER_ALIGN_PROPERTY
 import io.github.yuroyami.kitepdf.epub.css.StyleResolver
 import io.github.yuroyami.kitepdf.epub.css.StyleRule
 import io.github.yuroyami.kitepdf.epub.css.TextOrientation
@@ -740,7 +741,7 @@ public class EpubDocument internal constructor(
             // lightness, so the reader drops backgrounds with it (#253).
             settings.textColor?.let { append("*{${io.github.yuroyami.kitepdf.epub.css.READER_COLOR_PROPERTY}:${cssColor(it)};background-color:transparent;background:transparent}") }
             // Body text only: a heading, a table cell or a centred block keeps its own alignment (#855).
-            settings.justify?.let { append("body,p,li,dd,dt,blockquote{text-align:${if (it) "justify" else "start"};text-align-last:auto}") }
+            settings.justify?.let { append("body,p,li,dd,dt,blockquote{$READER_ALIGN_PROPERTY:${if (it) "justify" else "start"}}") }
             settings.hyphenate?.let { append("*{hyphens:${if (it) "auto" else "manual"}}") }
         }
         if (css.isEmpty()) emptyList() else CssParser.parse(css, Origin.READER)
