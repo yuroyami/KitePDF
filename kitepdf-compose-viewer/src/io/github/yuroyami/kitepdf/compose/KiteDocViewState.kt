@@ -1100,6 +1100,12 @@ public class KiteDocViewState(
         }
     }
 
+    /**
+     * The shape of [page] for a slot. It reads [chapterRevision], so a slot takes the new size of a page
+     * that a script resized: the page of an SVG stays one object while its size changes (#1377).
+     */
+    internal fun aspectOf(page: KitePage): Float = if (chapterRevision < 0) 1f else kitePageAspect(page)
+
     /** A visit to a fragment of a chapter, which a serial number tells apart from an earlier one to the same fragment (#550). */
     internal class FragmentVisit(val serial: Int, val chapter: Int, val fragment: String)
 
