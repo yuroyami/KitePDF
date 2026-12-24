@@ -259,6 +259,21 @@ for (annotation in page.annotations) {
 
 Each `PdfAnnotation` has its `subtype`, its `rect` in page space, its `contents`, `color`, `uri`, `action` and `rawDestination`, and its appearance stream. It also has the geometry of its type (`quadPoints`, `inkLists` or `vertices`), its border, and its `flags` with `isHidden`, `isInvisible` and `isNoZoom`. `raw` gives the annotation dictionary for any other entry.
 
+For the links alone, `page.hyperlinks` gives each link that leads to an address or to a page of the document as a `KiteLink`, as a page of every other format does:
+
+```kotlin
+import io.github.yuroyami.kitepdf.core.KiteBookmark
+
+for (link in page.hyperlinks) {
+    when (val target = link.target) {
+        is KiteBookmark.Page -> println("To the page at index ${target.pageIndex}, ${link.targetY ?: 0.0} points down")
+        else -> println("To ${link.uri}")
+    }
+}
+```
+
+The `rect` of a `KiteLink` is in points from the top left corner of the page as it shows, with its rotation and its crop box. A link that runs a script, turns the page or opens another file is in `annotations` only, with its `action`.
+
 A media annotation (`Screen`, `Movie` or `RichMedia`) draws its own appearance, which is usually a poster image. KitePDF does not play the media.
 
 ## Form fields

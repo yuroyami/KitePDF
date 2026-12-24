@@ -90,9 +90,9 @@ public interface KitePage {
     public fun readingOrder(): List<KiteReadingItem> = emptyList()
 
     /**
-     * The links of this page, each with its area and where it leads (#433). XPS, SVG and EPUB
-     * pages give theirs here. A PDF page gives its links with their actions as
-     * `PdfPage.annotations`, so this list is empty for a PDF page.
+     * The links of this page, each with its area and where it leads (#433): an address, or a place
+     * in the document. A link of a PDF page can also hold another action, such as a script, and
+     * `PdfPage.annotations` has those too.
      */
     public val hyperlinks: List<KiteLink> get() = emptyList()
 

@@ -1,6 +1,7 @@
 package io.github.yuroyami.kitepdf
 
 import io.github.yuroyami.kitepdf.core.KiteCancellation
+import io.github.yuroyami.kitepdf.core.KiteLink
 import io.github.yuroyami.kitepdf.core.KiteRectangle
 
 import io.github.yuroyami.kitepdf.core.KitePage
@@ -429,6 +430,13 @@ public class PdfPage internal constructor(
      * the page's `/Annots` array; empty when the page has none.
      */
     public val annotations: List<PdfAnnotation> by lazy { annotationEntries.map { it.second } }
+
+    /**
+     * The links of this page that lead to an address or to a page of this document, as every format
+     * gives them. A link of a PDF can also run a script, turn the page or open another file, and then
+     * it is in [annotations] alone, with its [PdfAction].
+     */
+    override val hyperlinks: List<KiteLink> get() = linksIn(document)
 
     /** The page's annotations in `/Annots` order, each with the reference that reaches it, or null for an inline one. */
     internal val annotationEntries: List<Pair<PdfReference?, PdfAnnotation>> by lazy {
