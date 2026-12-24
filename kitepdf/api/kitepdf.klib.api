@@ -26,6 +26,18 @@ final enum class io.github.yuroyami.kitepdf.document/KiteDocFormat : kotlin/Enum
     final fun values(): kotlin/Array<io.github.yuroyami.kitepdf.document/KiteDocFormat> // io.github.yuroyami.kitepdf.document/KiteDocFormat.values|values#static(){}[0]
 }
 
+final enum class io.github.yuroyami.kitepdf.document/KitePageImageFormat : kotlin/Enum<io.github.yuroyami.kitepdf.document/KitePageImageFormat> { // io.github.yuroyami.kitepdf.document/KitePageImageFormat|null[0]
+    enum entry Auto // io.github.yuroyami.kitepdf.document/KitePageImageFormat.Auto|null[0]
+    enum entry Jpeg // io.github.yuroyami.kitepdf.document/KitePageImageFormat.Jpeg|null[0]
+    enum entry Png // io.github.yuroyami.kitepdf.document/KitePageImageFormat.Png|null[0]
+
+    final val entries // io.github.yuroyami.kitepdf.document/KitePageImageFormat.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<io.github.yuroyami.kitepdf.document/KitePageImageFormat> // io.github.yuroyami.kitepdf.document/KitePageImageFormat.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): io.github.yuroyami.kitepdf.document/KitePageImageFormat // io.github.yuroyami.kitepdf.document/KitePageImageFormat.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<io.github.yuroyami.kitepdf.document/KitePageImageFormat> // io.github.yuroyami.kitepdf.document/KitePageImageFormat.values|values#static(){}[0]
+}
+
 final enum class io.github.yuroyami.kitepdf.writer/TextAlign : kotlin/Enum<io.github.yuroyami.kitepdf.writer/TextAlign> { // io.github.yuroyami.kitepdf.writer/TextAlign|null[0]
     enum entry Center // io.github.yuroyami.kitepdf.writer/TextAlign.Center|null[0]
     enum entry End // io.github.yuroyami.kitepdf.writer/TextAlign.End|null[0]
@@ -53,6 +65,139 @@ final enum class io.github.yuroyami.kitepdf.writer/TextDirection : kotlin/Enum<i
     final fun values(): kotlin/Array<io.github.yuroyami.kitepdf.writer/TextDirection> // io.github.yuroyami.kitepdf.writer/TextDirection.values|values#static(){}[0]
 }
 
+final class io.github.yuroyami.kitepdf.document/KiteConversionProblem { // io.github.yuroyami.kitepdf.document/KiteConversionProblem|null[0]
+    constructor <init>(kotlin/Int?, io.github.yuroyami.kitepdf.document/KiteConversionProblem.Kind, kotlin/String, kotlin/Throwable? = ...) // io.github.yuroyami.kitepdf.document/KiteConversionProblem.<init>|<init>(kotlin.Int?;io.github.yuroyami.kitepdf.document.KiteConversionProblem.Kind;kotlin.String;kotlin.Throwable?){}[0]
+
+    final val cause // io.github.yuroyami.kitepdf.document/KiteConversionProblem.cause|{}cause[0]
+        final fun <get-cause>(): kotlin/Throwable? // io.github.yuroyami.kitepdf.document/KiteConversionProblem.cause.<get-cause>|<get-cause>(){}[0]
+    final val kind // io.github.yuroyami.kitepdf.document/KiteConversionProblem.kind|{}kind[0]
+        final fun <get-kind>(): io.github.yuroyami.kitepdf.document/KiteConversionProblem.Kind // io.github.yuroyami.kitepdf.document/KiteConversionProblem.kind.<get-kind>|<get-kind>(){}[0]
+    final val message // io.github.yuroyami.kitepdf.document/KiteConversionProblem.message|{}message[0]
+        final fun <get-message>(): kotlin/String // io.github.yuroyami.kitepdf.document/KiteConversionProblem.message.<get-message>|<get-message>(){}[0]
+    final val pageIndex // io.github.yuroyami.kitepdf.document/KiteConversionProblem.pageIndex|{}pageIndex[0]
+        final fun <get-pageIndex>(): kotlin/Int? // io.github.yuroyami.kitepdf.document/KiteConversionProblem.pageIndex.<get-pageIndex>|<get-pageIndex>(){}[0]
+
+    final fun toString(): kotlin/String // io.github.yuroyami.kitepdf.document/KiteConversionProblem.toString|toString(){}[0]
+
+    final enum class Kind : kotlin/Enum<io.github.yuroyami.kitepdf.document/KiteConversionProblem.Kind> { // io.github.yuroyami.kitepdf.document/KiteConversionProblem.Kind|null[0]
+        enum entry Changed // io.github.yuroyami.kitepdf.document/KiteConversionProblem.Kind.Changed|null[0]
+        enum entry MissingLetter // io.github.yuroyami.kitepdf.document/KiteConversionProblem.Kind.MissingLetter|null[0]
+        enum entry PageFailed // io.github.yuroyami.kitepdf.document/KiteConversionProblem.Kind.PageFailed|null[0]
+
+        final val entries // io.github.yuroyami.kitepdf.document/KiteConversionProblem.Kind.entries|#static{}entries[0]
+            final fun <get-entries>(): kotlin.enums/EnumEntries<io.github.yuroyami.kitepdf.document/KiteConversionProblem.Kind> // io.github.yuroyami.kitepdf.document/KiteConversionProblem.Kind.entries.<get-entries>|<get-entries>#static(){}[0]
+
+        final fun valueOf(kotlin/String): io.github.yuroyami.kitepdf.document/KiteConversionProblem.Kind // io.github.yuroyami.kitepdf.document/KiteConversionProblem.Kind.valueOf|valueOf#static(kotlin.String){}[0]
+        final fun values(): kotlin/Array<io.github.yuroyami.kitepdf.document/KiteConversionProblem.Kind> // io.github.yuroyami.kitepdf.document/KiteConversionProblem.Kind.values|values#static(){}[0]
+    }
+}
+
+final class io.github.yuroyami.kitepdf.document/KiteConversionResult { // io.github.yuroyami.kitepdf.document/KiteConversionResult|null[0]
+    constructor <init>(kotlin/Int, kotlin.collections/List<io.github.yuroyami.kitepdf.document/KiteConversionProblem>) // io.github.yuroyami.kitepdf.document/KiteConversionResult.<init>|<init>(kotlin.Int;kotlin.collections.List<io.github.yuroyami.kitepdf.document.KiteConversionProblem>){}[0]
+
+    final val pageCount // io.github.yuroyami.kitepdf.document/KiteConversionResult.pageCount|{}pageCount[0]
+        final fun <get-pageCount>(): kotlin/Int // io.github.yuroyami.kitepdf.document/KiteConversionResult.pageCount.<get-pageCount>|<get-pageCount>(){}[0]
+    final val problems // io.github.yuroyami.kitepdf.document/KiteConversionResult.problems|{}problems[0]
+        final fun <get-problems>(): kotlin.collections/List<io.github.yuroyami.kitepdf.document/KiteConversionProblem> // io.github.yuroyami.kitepdf.document/KiteConversionResult.problems.<get-problems>|<get-problems>(){}[0]
+
+    final fun toString(): kotlin/String // io.github.yuroyami.kitepdf.document/KiteConversionResult.toString|toString(){}[0]
+}
+
+final class io.github.yuroyami.kitepdf.document/KiteConvertOptions { // io.github.yuroyami.kitepdf.document/KiteConvertOptions|null[0]
+    final var authors // io.github.yuroyami.kitepdf.document/KiteConvertOptions.authors|{}authors[0]
+        final fun <get-authors>(): kotlin.collections/List<kotlin/String>? // io.github.yuroyami.kitepdf.document/KiteConvertOptions.authors.<get-authors>|<get-authors>(){}[0]
+        final fun <set-authors>(kotlin.collections/List<kotlin/String>?) // io.github.yuroyami.kitepdf.document/KiteConvertOptions.authors.<set-authors>|<set-authors>(kotlin.collections.List<kotlin.String>?){}[0]
+    final var bookLayout // io.github.yuroyami.kitepdf.document/KiteConvertOptions.bookLayout|{}bookLayout[0]
+        final fun <get-bookLayout>(): io.github.yuroyami.kitepdf.epub/EpubSettings? // io.github.yuroyami.kitepdf.document/KiteConvertOptions.bookLayout.<get-bookLayout>|<get-bookLayout>(){}[0]
+        final fun <set-bookLayout>(io.github.yuroyami.kitepdf.epub/EpubSettings?) // io.github.yuroyami.kitepdf.document/KiteConvertOptions.bookLayout.<set-bookLayout>|<set-bookLayout>(io.github.yuroyami.kitepdf.epub.EpubSettings?){}[0]
+    final var cancellation // io.github.yuroyami.kitepdf.document/KiteConvertOptions.cancellation|{}cancellation[0]
+        final fun <get-cancellation>(): io.github.yuroyami.kitepdf.core/KiteCancellation? // io.github.yuroyami.kitepdf.document/KiteConvertOptions.cancellation.<get-cancellation>|<get-cancellation>(){}[0]
+        final fun <set-cancellation>(io.github.yuroyami.kitepdf.core/KiteCancellation?) // io.github.yuroyami.kitepdf.document/KiteConvertOptions.cancellation.<set-cancellation>|<set-cancellation>(io.github.yuroyami.kitepdf.core.KiteCancellation?){}[0]
+    final var hostOutlines // io.github.yuroyami.kitepdf.document/KiteConvertOptions.hostOutlines|{}hostOutlines[0]
+        final fun <get-hostOutlines>(): kotlin/Function2<kotlin/String, io.github.yuroyami.kitepdf.core.font/FontSpec, io.github.yuroyami.kitecanvas.vector/KitePath?>? // io.github.yuroyami.kitepdf.document/KiteConvertOptions.hostOutlines.<get-hostOutlines>|<get-hostOutlines>(){}[0]
+        final fun <set-hostOutlines>(kotlin/Function2<kotlin/String, io.github.yuroyami.kitepdf.core.font/FontSpec, io.github.yuroyami.kitecanvas.vector/KitePath?>?) // io.github.yuroyami.kitepdf.document/KiteConvertOptions.hostOutlines.<set-hostOutlines>|<set-hostOutlines>(kotlin.Function2<kotlin.String,io.github.yuroyami.kitepdf.core.font.FontSpec,io.github.yuroyami.kitecanvas.vector.KitePath?>?){}[0]
+    final var jpegQuality // io.github.yuroyami.kitepdf.document/KiteConvertOptions.jpegQuality|{}jpegQuality[0]
+        final fun <get-jpegQuality>(): kotlin/Int? // io.github.yuroyami.kitepdf.document/KiteConvertOptions.jpegQuality.<get-jpegQuality>|<get-jpegQuality>(){}[0]
+        final fun <set-jpegQuality>(kotlin/Int?) // io.github.yuroyami.kitepdf.document/KiteConvertOptions.jpegQuality.<set-jpegQuality>|<set-jpegQuality>(kotlin.Int?){}[0]
+    final var language // io.github.yuroyami.kitepdf.document/KiteConvertOptions.language|{}language[0]
+        final fun <get-language>(): kotlin/String? // io.github.yuroyami.kitepdf.document/KiteConvertOptions.language.<get-language>|<get-language>(){}[0]
+        final fun <set-language>(kotlin/String?) // io.github.yuroyami.kitepdf.document/KiteConvertOptions.language.<set-language>|<set-language>(kotlin.String?){}[0]
+    final var onProblem // io.github.yuroyami.kitepdf.document/KiteConvertOptions.onProblem|{}onProblem[0]
+        final fun <get-onProblem>(): kotlin/Function1<io.github.yuroyami.kitepdf.document/KiteConversionProblem, kotlin/Unit>? // io.github.yuroyami.kitepdf.document/KiteConvertOptions.onProblem.<get-onProblem>|<get-onProblem>(){}[0]
+        final fun <set-onProblem>(kotlin/Function1<io.github.yuroyami.kitepdf.document/KiteConversionProblem, kotlin/Unit>?) // io.github.yuroyami.kitepdf.document/KiteConvertOptions.onProblem.<set-onProblem>|<set-onProblem>(kotlin.Function1<io.github.yuroyami.kitepdf.document.KiteConversionProblem,kotlin.Unit>?){}[0]
+    final var onProgress // io.github.yuroyami.kitepdf.document/KiteConvertOptions.onProgress|{}onProgress[0]
+        final fun <get-onProgress>(): kotlin/Function2<kotlin/Int, kotlin/Int, kotlin/Unit>? // io.github.yuroyami.kitepdf.document/KiteConvertOptions.onProgress.<get-onProgress>|<get-onProgress>(){}[0]
+        final fun <set-onProgress>(kotlin/Function2<kotlin/Int, kotlin/Int, kotlin/Unit>?) // io.github.yuroyami.kitepdf.document/KiteConvertOptions.onProgress.<set-onProgress>|<set-onProgress>(kotlin.Function2<kotlin.Int,kotlin.Int,kotlin.Unit>?){}[0]
+    final var pageNumber // io.github.yuroyami.kitepdf.document/KiteConvertOptions.pageNumber|{}pageNumber[0]
+        final fun <get-pageNumber>(): kotlin/Function2<kotlin/Int, kotlin/Int, kotlin/String?>? // io.github.yuroyami.kitepdf.document/KiteConvertOptions.pageNumber.<get-pageNumber>|<get-pageNumber>(){}[0]
+        final fun <set-pageNumber>(kotlin/Function2<kotlin/Int, kotlin/Int, kotlin/String?>?) // io.github.yuroyami.kitepdf.document/KiteConvertOptions.pageNumber.<set-pageNumber>|<set-pageNumber>(kotlin.Function2<kotlin.Int,kotlin.Int,kotlin.String?>?){}[0]
+    final var pages // io.github.yuroyami.kitepdf.document/KiteConvertOptions.pages|{}pages[0]
+        final fun <get-pages>(): kotlin.collections/Iterable<kotlin/Int>? // io.github.yuroyami.kitepdf.document/KiteConvertOptions.pages.<get-pages>|<get-pages>(){}[0]
+        final fun <set-pages>(kotlin.collections/Iterable<kotlin/Int>?) // io.github.yuroyami.kitepdf.document/KiteConvertOptions.pages.<set-pages>|<set-pages>(kotlin.collections.Iterable<kotlin.Int>?){}[0]
+    final var paperSize // io.github.yuroyami.kitepdf.document/KiteConvertOptions.paperSize|{}paperSize[0]
+        final fun <get-paperSize>(): io.github.yuroyami.kitepdf.core/KitePaperSize? // io.github.yuroyami.kitepdf.document/KiteConvertOptions.paperSize.<get-paperSize>|<get-paperSize>(){}[0]
+        final fun <set-paperSize>(io.github.yuroyami.kitepdf.core/KitePaperSize?) // io.github.yuroyami.kitepdf.document/KiteConvertOptions.paperSize.<set-paperSize>|<set-paperSize>(io.github.yuroyami.kitepdf.core.KitePaperSize?){}[0]
+    final var pixelsPerPoint // io.github.yuroyami.kitepdf.document/KiteConvertOptions.pixelsPerPoint|{}pixelsPerPoint[0]
+        final fun <get-pixelsPerPoint>(): kotlin/Double // io.github.yuroyami.kitepdf.document/KiteConvertOptions.pixelsPerPoint.<get-pixelsPerPoint>|<get-pixelsPerPoint>(){}[0]
+        final fun <set-pixelsPerPoint>(kotlin/Double) // io.github.yuroyami.kitepdf.document/KiteConvertOptions.pixelsPerPoint.<set-pixelsPerPoint>|<set-pixelsPerPoint>(kotlin.Double){}[0]
+    final var rightToLeft // io.github.yuroyami.kitepdf.document/KiteConvertOptions.rightToLeft|{}rightToLeft[0]
+        final fun <get-rightToLeft>(): kotlin/Boolean? // io.github.yuroyami.kitepdf.document/KiteConvertOptions.rightToLeft.<get-rightToLeft>|<get-rightToLeft>(){}[0]
+        final fun <set-rightToLeft>(kotlin/Boolean?) // io.github.yuroyami.kitepdf.document/KiteConvertOptions.rightToLeft.<set-rightToLeft>|<set-rightToLeft>(kotlin.Boolean?){}[0]
+    final var scale // io.github.yuroyami.kitepdf.document/KiteConvertOptions.scale|{}scale[0]
+        final fun <get-scale>(): kotlin/Double // io.github.yuroyami.kitepdf.document/KiteConvertOptions.scale.<get-scale>|<get-scale>(){}[0]
+        final fun <set-scale>(kotlin/Double) // io.github.yuroyami.kitepdf.document/KiteConvertOptions.scale.<set-scale>|<set-scale>(kotlin.Double){}[0]
+    final var textAsOutlines // io.github.yuroyami.kitepdf.document/KiteConvertOptions.textAsOutlines|{}textAsOutlines[0]
+        final fun <get-textAsOutlines>(): kotlin/Boolean // io.github.yuroyami.kitepdf.document/KiteConvertOptions.textAsOutlines.<get-textAsOutlines>|<get-textAsOutlines>(){}[0]
+        final fun <set-textAsOutlines>(kotlin/Boolean) // io.github.yuroyami.kitepdf.document/KiteConvertOptions.textAsOutlines.<set-textAsOutlines>|<set-textAsOutlines>(kotlin.Boolean){}[0]
+    final var title // io.github.yuroyami.kitepdf.document/KiteConvertOptions.title|{}title[0]
+        final fun <get-title>(): kotlin/String? // io.github.yuroyami.kitepdf.document/KiteConvertOptions.title.<get-title>|<get-title>(){}[0]
+        final fun <set-title>(kotlin/String?) // io.github.yuroyami.kitepdf.document/KiteConvertOptions.title.<set-title>|<set-title>(kotlin.String?){}[0]
+    final var xpsFlavor // io.github.yuroyami.kitepdf.document/KiteConvertOptions.xpsFlavor|{}xpsFlavor[0]
+        final fun <get-xpsFlavor>(): io.github.yuroyami.kitepdf.xps/XpsFlavor // io.github.yuroyami.kitepdf.document/KiteConvertOptions.xpsFlavor.<get-xpsFlavor>|<get-xpsFlavor>(){}[0]
+        final fun <set-xpsFlavor>(io.github.yuroyami.kitepdf.xps/XpsFlavor) // io.github.yuroyami.kitepdf.document/KiteConvertOptions.xpsFlavor.<set-xpsFlavor>|<set-xpsFlavor>(io.github.yuroyami.kitepdf.xps.XpsFlavor){}[0]
+
+    final fun epub(kotlin/Function1<io.github.yuroyami.kitepdf.document/KiteEpubPageOptions, kotlin/Unit>) // io.github.yuroyami.kitepdf.document/KiteConvertOptions.epub|epub(kotlin.Function1<io.github.yuroyami.kitepdf.document.KiteEpubPageOptions,kotlin.Unit>){}[0]
+    final fun images(kotlin/Function1<io.github.yuroyami.kitepdf.document/KitePageImageOptions, kotlin/Unit>) // io.github.yuroyami.kitepdf.document/KiteConvertOptions.images|images(kotlin.Function1<io.github.yuroyami.kitepdf.document.KitePageImageOptions,kotlin.Unit>){}[0]
+    final fun pdf(kotlin/Function1<io.github.yuroyami.kitepdf.writer/PdfBuilder, kotlin/Unit>) // io.github.yuroyami.kitepdf.document/KiteConvertOptions.pdf|pdf(kotlin.Function1<io.github.yuroyami.kitepdf.writer.PdfBuilder,kotlin.Unit>){}[0]
+    final fun xps(kotlin/Function1<io.github.yuroyami.kitepdf.xps/XpsBuilder, kotlin/Unit>) // io.github.yuroyami.kitepdf.document/KiteConvertOptions.xps|xps(kotlin.Function1<io.github.yuroyami.kitepdf.xps.XpsBuilder,kotlin.Unit>){}[0]
+}
+
+final class io.github.yuroyami.kitepdf.document/KiteEpubPageOptions { // io.github.yuroyami.kitepdf.document/KiteEpubPageOptions|null[0]
+    final var asImages // io.github.yuroyami.kitepdf.document/KiteEpubPageOptions.asImages|{}asImages[0]
+        final fun <get-asImages>(): kotlin/Boolean // io.github.yuroyami.kitepdf.document/KiteEpubPageOptions.asImages.<get-asImages>|<get-asImages>(){}[0]
+        final fun <set-asImages>(kotlin/Boolean) // io.github.yuroyami.kitepdf.document/KiteEpubPageOptions.asImages.<set-asImages>|<set-asImages>(kotlin.Boolean){}[0]
+    final var fixedLayout // io.github.yuroyami.kitepdf.document/KiteEpubPageOptions.fixedLayout|{}fixedLayout[0]
+        final fun <get-fixedLayout>(): kotlin/Boolean? // io.github.yuroyami.kitepdf.document/KiteEpubPageOptions.fixedLayout.<get-fixedLayout>|<get-fixedLayout>(){}[0]
+        final fun <set-fixedLayout>(kotlin/Boolean?) // io.github.yuroyami.kitepdf.document/KiteEpubPageOptions.fixedLayout.<set-fixedLayout>|<set-fixedLayout>(kotlin.Boolean?){}[0]
+    final var modified // io.github.yuroyami.kitepdf.document/KiteEpubPageOptions.modified|{}modified[0]
+        final fun <get-modified>(): kotlin/Long? // io.github.yuroyami.kitepdf.document/KiteEpubPageOptions.modified.<get-modified>|<get-modified>(){}[0]
+        final fun <set-modified>(kotlin/Long?) // io.github.yuroyami.kitepdf.document/KiteEpubPageOptions.modified.<set-modified>|<set-modified>(kotlin.Long?){}[0]
+    final var spread // io.github.yuroyami.kitepdf.document/KiteEpubPageOptions.spread|{}spread[0]
+        final fun <get-spread>(): io.github.yuroyami.kitepdf.epub/EpubSpread // io.github.yuroyami.kitepdf.document/KiteEpubPageOptions.spread.<get-spread>|<get-spread>(){}[0]
+        final fun <set-spread>(io.github.yuroyami.kitepdf.epub/EpubSpread) // io.github.yuroyami.kitepdf.document/KiteEpubPageOptions.spread.<set-spread>|<set-spread>(io.github.yuroyami.kitepdf.epub.EpubSpread){}[0]
+}
+
+final class io.github.yuroyami.kitepdf.document/KitePageImageOptions { // io.github.yuroyami.kitepdf.document/KitePageImageOptions|null[0]
+    final var dpi // io.github.yuroyami.kitepdf.document/KitePageImageOptions.dpi|{}dpi[0]
+        final fun <get-dpi>(): kotlin/Double // io.github.yuroyami.kitepdf.document/KitePageImageOptions.dpi.<get-dpi>|<get-dpi>(){}[0]
+        final fun <set-dpi>(kotlin/Double) // io.github.yuroyami.kitepdf.document/KitePageImageOptions.dpi.<set-dpi>|<set-dpi>(kotlin.Double){}[0]
+    final var format // io.github.yuroyami.kitepdf.document/KitePageImageOptions.format|{}format[0]
+        final fun <get-format>(): io.github.yuroyami.kitepdf.document/KitePageImageFormat // io.github.yuroyami.kitepdf.document/KitePageImageOptions.format.<get-format>|<get-format>(){}[0]
+        final fun <set-format>(io.github.yuroyami.kitepdf.document/KitePageImageFormat) // io.github.yuroyami.kitepdf.document/KitePageImageOptions.format.<set-format>|<set-format>(io.github.yuroyami.kitepdf.document.KitePageImageFormat){}[0]
+    final var height // io.github.yuroyami.kitepdf.document/KitePageImageOptions.height|{}height[0]
+        final fun <get-height>(): kotlin/Int? // io.github.yuroyami.kitepdf.document/KitePageImageOptions.height.<get-height>|<get-height>(){}[0]
+        final fun <set-height>(kotlin/Int?) // io.github.yuroyami.kitepdf.document/KitePageImageOptions.height.<set-height>|<set-height>(kotlin.Int?){}[0]
+    final var keepOriginals // io.github.yuroyami.kitepdf.document/KitePageImageOptions.keepOriginals|{}keepOriginals[0]
+        final fun <get-keepOriginals>(): kotlin/Boolean // io.github.yuroyami.kitepdf.document/KitePageImageOptions.keepOriginals.<get-keepOriginals>|<get-keepOriginals>(){}[0]
+        final fun <set-keepOriginals>(kotlin/Boolean) // io.github.yuroyami.kitepdf.document/KitePageImageOptions.keepOriginals.<set-keepOriginals>|<set-keepOriginals>(kotlin.Boolean){}[0]
+    final var renderer // io.github.yuroyami.kitepdf.document/KitePageImageOptions.renderer|{}renderer[0]
+        final fun <get-renderer>(): kotlin/Function2<io.github.yuroyami.kitepdf.core/KitePage, kotlin/Double, kotlin/ByteArray>? // io.github.yuroyami.kitepdf.document/KitePageImageOptions.renderer.<get-renderer>|<get-renderer>(){}[0]
+        final fun <set-renderer>(kotlin/Function2<io.github.yuroyami.kitepdf.core/KitePage, kotlin/Double, kotlin/ByteArray>?) // io.github.yuroyami.kitepdf.document/KitePageImageOptions.renderer.<set-renderer>|<set-renderer>(kotlin.Function2<io.github.yuroyami.kitepdf.core.KitePage,kotlin.Double,kotlin.ByteArray>?){}[0]
+    final var width // io.github.yuroyami.kitepdf.document/KitePageImageOptions.width|{}width[0]
+        final fun <get-width>(): kotlin/Int? // io.github.yuroyami.kitepdf.document/KitePageImageOptions.width.<get-width>|<get-width>(){}[0]
+        final fun <set-width>(kotlin/Int?) // io.github.yuroyami.kitepdf.document/KitePageImageOptions.width.<set-width>|<set-width>(kotlin.Int?){}[0]
+}
+
 final class io.github.yuroyami.kitepdf.writer/PdfParagraph { // io.github.yuroyami.kitepdf.writer/PdfParagraph|null[0]
     constructor <init>(kotlin/Int, kotlin/Double, kotlin/Double, kotlin/String) // io.github.yuroyami.kitepdf.writer/PdfParagraph.<init>|<init>(kotlin.Int;kotlin.Double;kotlin.Double;kotlin.String){}[0]
 
@@ -77,6 +222,30 @@ final class io.github.yuroyami.kitepdf.writer/ShapedFont { // io.github.yuroyami
     }
 }
 
+final class io.github.yuroyami.kitepdf.writer/ShapedXpsFont { // io.github.yuroyami.kitepdf.writer/ShapedXpsFont|null[0]
+    final val shaper // io.github.yuroyami.kitepdf.writer/ShapedXpsFont.shaper|{}shaper[0]
+        final fun <get-shaper>(): io.github.yuroyami.kitepdf.epub/KiteShaper // io.github.yuroyami.kitepdf.writer/ShapedXpsFont.shaper.<get-shaper>|<get-shaper>(){}[0]
+    final val typeface // io.github.yuroyami.kitepdf.writer/ShapedXpsFont.typeface|{}typeface[0]
+        final fun <get-typeface>(): io.github.yuroyami.kitepdf.xps/XpsTypeface // io.github.yuroyami.kitepdf.writer/ShapedXpsFont.typeface.<get-typeface>|<get-typeface>(){}[0]
+
+    final object Companion { // io.github.yuroyami.kitepdf.writer/ShapedXpsFont.Companion|null[0]
+        final fun load(kotlin/ByteArray, kotlin/Int = ..., kotlin/Boolean = ...): io.github.yuroyami.kitepdf.writer/ShapedXpsFont // io.github.yuroyami.kitepdf.writer/ShapedXpsFont.Companion.load|load(kotlin.ByteArray;kotlin.Int;kotlin.Boolean){}[0]
+    }
+}
+
+final class io.github.yuroyami.kitepdf.writer/XpsParagraph { // io.github.yuroyami.kitepdf.writer/XpsParagraph|null[0]
+    constructor <init>(kotlin/Int, kotlin/Double, kotlin/Double, kotlin/String) // io.github.yuroyami.kitepdf.writer/XpsParagraph.<init>|<init>(kotlin.Int;kotlin.Double;kotlin.Double;kotlin.String){}[0]
+
+    final val height // io.github.yuroyami.kitepdf.writer/XpsParagraph.height|{}height[0]
+        final fun <get-height>(): kotlin/Double // io.github.yuroyami.kitepdf.writer/XpsParagraph.height.<get-height>|<get-height>(){}[0]
+    final val lastBaseline // io.github.yuroyami.kitepdf.writer/XpsParagraph.lastBaseline|{}lastBaseline[0]
+        final fun <get-lastBaseline>(): kotlin/Double // io.github.yuroyami.kitepdf.writer/XpsParagraph.lastBaseline.<get-lastBaseline>|<get-lastBaseline>(){}[0]
+    final val lines // io.github.yuroyami.kitepdf.writer/XpsParagraph.lines|{}lines[0]
+        final fun <get-lines>(): kotlin/Int // io.github.yuroyami.kitepdf.writer/XpsParagraph.lines.<get-lines>|<get-lines>(){}[0]
+    final val overflow // io.github.yuroyami.kitepdf.writer/XpsParagraph.overflow|{}overflow[0]
+        final fun <get-overflow>(): kotlin/String // io.github.yuroyami.kitepdf.writer/XpsParagraph.overflow.<get-overflow>|<get-overflow>(){}[0]
+}
+
 final object io.github.yuroyami.kitepdf.bundle/KitePDFBundle { // io.github.yuroyami.kitepdf.bundle/KitePDFBundle|null[0]
     final const val COORDINATE // io.github.yuroyami.kitepdf.bundle/KitePDFBundle.COORDINATE|{}COORDINATE[0]
         final fun <get-COORDINATE>(): kotlin/String // io.github.yuroyami.kitepdf.bundle/KitePDFBundle.COORDINATE.<get-COORDINATE>|<get-COORDINATE>(){}[0]
@@ -96,8 +265,12 @@ final object io.github.yuroyami.kitepdf.document/KiteDoc { // io.github.yuroyami
 final const val io.github.yuroyami.kitepdf.document/DEFAULT_MAX_LOCAL_DOCUMENT_BYTES // io.github.yuroyami.kitepdf.document/DEFAULT_MAX_LOCAL_DOCUMENT_BYTES|{}DEFAULT_MAX_LOCAL_DOCUMENT_BYTES[0]
     final fun <get-DEFAULT_MAX_LOCAL_DOCUMENT_BYTES>(): kotlin/Int // io.github.yuroyami.kitepdf.document/DEFAULT_MAX_LOCAL_DOCUMENT_BYTES.<get-DEFAULT_MAX_LOCAL_DOCUMENT_BYTES>|<get-DEFAULT_MAX_LOCAL_DOCUMENT_BYTES>(){}[0]
 
+final fun (io.github.yuroyami.kitepdf.core/KiteDocument).io.github.yuroyami.kitepdf.document/convertTo(io.github.yuroyami.kitepdf.document/KiteDocFormat, io.github.yuroyami.kitepdf.core/KiteByteSink, kotlin/Function1<io.github.yuroyami.kitepdf.document/KiteConvertOptions, kotlin/Unit> = ...): io.github.yuroyami.kitepdf.document/KiteConversionResult // io.github.yuroyami.kitepdf.document/convertTo|convertTo@io.github.yuroyami.kitepdf.core.KiteDocument(io.github.yuroyami.kitepdf.document.KiteDocFormat;io.github.yuroyami.kitepdf.core.KiteByteSink;kotlin.Function1<io.github.yuroyami.kitepdf.document.KiteConvertOptions,kotlin.Unit>){}[0]
+final fun (io.github.yuroyami.kitepdf.core/KiteDocument).io.github.yuroyami.kitepdf.document/convertTo(io.github.yuroyami.kitepdf.document/KiteDocFormat, kotlin/Function1<io.github.yuroyami.kitepdf.document/KiteConvertOptions, kotlin/Unit> = ...): kotlin/ByteArray // io.github.yuroyami.kitepdf.document/convertTo|convertTo@io.github.yuroyami.kitepdf.core.KiteDocument(io.github.yuroyami.kitepdf.document.KiteDocFormat;kotlin.Function1<io.github.yuroyami.kitepdf.document.KiteConvertOptions,kotlin.Unit>){}[0]
 final fun (io.github.yuroyami.kitepdf.writer/ContentStreamBuilder).io.github.yuroyami.kitepdf.writer/paragraph(io.github.yuroyami.kitepdf.writer/ShapedFont, kotlin/Double, kotlin/Double, kotlin/Double, kotlin/Double, kotlin/Double, kotlin/String, io.github.yuroyami.kitepdf.writer/TextAlign = ..., kotlin/Double = ..., kotlin/String? = ..., io.github.yuroyami.kitepdf.writer/TextDirection = ...): io.github.yuroyami.kitepdf.writer/PdfParagraph // io.github.yuroyami.kitepdf.writer/paragraph|paragraph@io.github.yuroyami.kitepdf.writer.ContentStreamBuilder(io.github.yuroyami.kitepdf.writer.ShapedFont;kotlin.Double;kotlin.Double;kotlin.Double;kotlin.Double;kotlin.Double;kotlin.String;io.github.yuroyami.kitepdf.writer.TextAlign;kotlin.Double;kotlin.String?;io.github.yuroyami.kitepdf.writer.TextDirection){}[0]
 final fun (io.github.yuroyami.kitepdf.writer/ContentStreamBuilder).io.github.yuroyami.kitepdf.writer/shapedText(io.github.yuroyami.kitepdf.writer/ShapedFont, kotlin/Double, kotlin/Double, kotlin/Double, kotlin/String, io.github.yuroyami.kitepdf.writer/TextDirection = ...): kotlin/Double // io.github.yuroyami.kitepdf.writer/shapedText|shapedText@io.github.yuroyami.kitepdf.writer.ContentStreamBuilder(io.github.yuroyami.kitepdf.writer.ShapedFont;kotlin.Double;kotlin.Double;kotlin.Double;kotlin.String;io.github.yuroyami.kitepdf.writer.TextDirection){}[0]
+final fun (io.github.yuroyami.kitepdf.xps/XpsPageScope).io.github.yuroyami.kitepdf.writer/paragraph(io.github.yuroyami.kitepdf.writer/ShapedXpsFont, kotlin/Double, kotlin/Double, kotlin/Double, kotlin/Double, kotlin/Double, kotlin/String, io.github.yuroyami.kitepdf.writer/TextAlign = ..., kotlin/Double = ..., kotlin/String? = ..., io.github.yuroyami.kitepdf.writer/TextDirection = ..., io.github.yuroyami.kitepdf.xps/XpsBrush = ...): io.github.yuroyami.kitepdf.writer/XpsParagraph // io.github.yuroyami.kitepdf.writer/paragraph|paragraph@io.github.yuroyami.kitepdf.xps.XpsPageScope(io.github.yuroyami.kitepdf.writer.ShapedXpsFont;kotlin.Double;kotlin.Double;kotlin.Double;kotlin.Double;kotlin.Double;kotlin.String;io.github.yuroyami.kitepdf.writer.TextAlign;kotlin.Double;kotlin.String?;io.github.yuroyami.kitepdf.writer.TextDirection;io.github.yuroyami.kitepdf.xps.XpsBrush){}[0]
+final fun (io.github.yuroyami.kitepdf.xps/XpsPageScope).io.github.yuroyami.kitepdf.writer/shapedText(io.github.yuroyami.kitepdf.writer/ShapedXpsFont, kotlin/Double, kotlin/Double, kotlin/Double, kotlin/String, io.github.yuroyami.kitepdf.writer/TextDirection = ..., io.github.yuroyami.kitepdf.xps/XpsBrush = ..., kotlin/String? = ...): kotlin/Double // io.github.yuroyami.kitepdf.writer/shapedText|shapedText@io.github.yuroyami.kitepdf.xps.XpsPageScope(io.github.yuroyami.kitepdf.writer.ShapedXpsFont;kotlin.Double;kotlin.Double;kotlin.Double;kotlin.String;io.github.yuroyami.kitepdf.writer.TextDirection;io.github.yuroyami.kitepdf.xps.XpsBrush;kotlin.String?){}[0]
 
 // Targets: [native]
 final fun (io.github.yuroyami.kitepdf.document/KiteDoc).io.github.yuroyami.kitepdf.document/openFile(kotlin/String, kotlin/String = ..., io.github.yuroyami.kitepdf.epub/EpubSettings = ...): io.github.yuroyami.kitepdf.core/KiteDocument // io.github.yuroyami.kitepdf.document/openFile|openFile@io.github.yuroyami.kitepdf.document.KiteDoc(kotlin.String;kotlin.String;io.github.yuroyami.kitepdf.epub.EpubSettings){}[0]

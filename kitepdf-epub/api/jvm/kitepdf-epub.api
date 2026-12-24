@@ -85,6 +85,7 @@ public final class io/github/yuroyami/kitepdf/epub/EpubDocument : io/github/yuro
 	public final fun hasRemoteResources (I)Z
 	public fun isChapterReady (I)Z
 	public fun isComplete ()Z
+	public final fun isConverted ()Z
 	public final fun isFixedLayout ()Z
 	public fun isLinear (I)Z
 	public fun isScripted (I)Z

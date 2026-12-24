@@ -29,7 +29,7 @@ product:
 
 description: >-
   KitePDF umbrella - one dependency that pulls every KitePDF document handler (PDF, EPUB, CBZ, SVG, XPS/OpenXPS) on
-  a shared pure-Kotlin core. Depend on kitepdf-pdf for PDF only.
+  a shared pure-Kotlin core, and saves a document of one format as another. Depend on kitepdf-pdf for PDF only.
 
 apply:
   - //common.module-template.yaml

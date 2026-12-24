@@ -362,20 +362,27 @@ When several pages draw the same `PdfImage` object, the PDF holds the image once
 
 ## Pages of other formats
 
-`addPage` takes a page of any document that KitePDF opens: an EPUB, an XPS file, a comic, an SVG image or another PDF. Text stays text, shapes stay shapes, and a JPEG goes in as the file it was. This turns a book into a PDF:
+`addDocument` takes the pages of any document that KitePDF opens: an EPUB, an XPS file, a comic, an SVG image or another PDF. Text stays text, shapes stay shapes, and a JPEG goes in as the file it was. To turn one document into a PDF, [`convertTo`](converting.md) is shorter.
 
 ```kotlin
 import io.github.yuroyami.kitepdf.document.KiteDoc
 
 val book = KiteDoc.open(epubBytes)
-val builder = PdfBuilder().setInfo(title = book.metadata.title).language("en")
-for (page in book.pages) {
-    builder.addPage(page) { link ->
-        val target = link.target ?: link.href?.let(book::bookmarkOf)
-        target?.let { book.pageIndexOf(book.locate(it)) }
-    }
+val pdf = PdfBuilder()
+    .addDocument(book)
+    .addDocument(KiteDoc.open(svgBytes), pages = listOf(0))
+    .build()
+```
+
+The links between the pages, the outline, the page labels of a PDF, the title, the authors, the language and the reading direction come along. A title that you set first stays.
+
+`addPage` takes one page:
+
+```kotlin
+val cover = PdfBuilder().addPage(book.pages[0]) { link ->
+    val target = link.target ?: link.href?.let(book::bookmarkOf)
+    target?.let { book.pageIndexOf(book.locate(it)) }
 }
-val pdf = builder.build()
 ```
 
 - The page keeps its own size. Pass a `width`, a `height` or both to change it: `addPage(page, width = 595.0, height = 842.0)` puts it on A4 as large as it goes, without stretching, in the middle.
@@ -384,6 +391,8 @@ val pdf = builder.build()
 - The PDF holds each font, image and gradient once, however many pages use it, and only the glyphs that the pages draw.
 - An effect that works on pixels, such as a blur filter of an SVG, becomes an image. So does what sits inside more than 24 transparency groups.
 - A page of a PDF comes as it looks: its form fields and notes are part of the picture. To copy such a page with all that it has, use [`graftPage`](editing.md#pages).
+
+A page longer or wider than 14,400 points gets larger units (`/UserUnit`), so it keeps its size on paper. You still give all numbers in points.
 
 `drawing` puts such a page inside a page of your own. The rectangle starts at its lower left corner, and the height follows from the width:
 
@@ -399,6 +408,23 @@ repeat(3) { i ->
 ```
 
 The logo is in the file once.
+
+## Large documents
+
+`PdfBuilder.write` sends each page to a sink when it is done. A long book then needs the memory of one page and of the fonts:
+
+```kotlin
+import java.io.FileOutputStream
+
+FileOutputStream(target).use { out ->
+    PdfBuilder.write({ bytes, offset, length -> out.write(bytes, offset, length) }) {
+        setInfo(title = "All of it")
+        addDocument(book)
+    }
+}
+```
+
+Call `encrypt` before the first page. `attach` and `xmpMetadata` need the whole file and are not available here.
 
 ## Drawing with a canvas
 
