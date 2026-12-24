@@ -92,6 +92,12 @@ public class SvgImage private constructor(
     /** Whether an id led into another SVG, whose elements have the styles of that SVG. */
     private var usesSiblings = false
 
+    /** The units an element without a font size of its own or of an ancestor's has. The root's size gives the rem. */
+    private val baseUnits: SvgUnits by lazy {
+        val initial = SvgUnits(width = width, height = height)
+        SvgUnits(rem = resolvePaint(root, Paint(units = initial)).fontSize, width = width, height = height)
+    }
+
     /** Every element carrying an `id`, for `<use>`, gradients and `clip-path`. */
     private val ownIds: Map<String, KiteXmlNode.Element> by lazy { idsOf(root) }
 
@@ -130,14 +136,14 @@ public class SvgImage private constructor(
         val budget = stop as? RenderBudget ?: RenderBudget(stop)
         val vb = viewBox
         if (vb == null || vb[2] <= 0 || vb[3] <= 0) {
-            rootPaint = Paint(viewport = ctm, viewportWidth = width, viewportHeight = height)
+            rootPaint = Paint(units = baseUnits, viewport = ctm, viewportWidth = width, viewportHeight = height)
             walk(root, ctm, rootPaint, canvas, loadResource, depth = 0, stop = budget)
             return
         }
         val fit = viewBoxFit(vb, width, height, root.attrs["preserveAspectRatio"] ?: root.attrs["preserveaspectratio"])
         if (fit.slice) canvas.pushClip(KitePath.Builder().apply { rectangle(0.0, 0.0, width, height) }.build(), ctm, evenOdd = false)
         try {
-            rootPaint = Paint(viewport = ctm, viewportWidth = vb[2], viewportHeight = vb[3])
+            rootPaint = Paint(units = baseUnits, viewport = ctm, viewportWidth = vb[2], viewportHeight = vb[3])
             walk(root, compose(ctm, fit.matrix), rootPaint, canvas, loadResource, depth = 0, stop = budget)
         } finally {
             if (fit.slice) canvas.popClip()
@@ -200,7 +206,8 @@ public class SvgImage private constructor(
         /** The alpha of the fill and stroke colours themselves, as `rgba()` or `#rrggbbaa` give it (#723). */
         val fillAlpha: Double = 1.0,
         val strokeAlpha: Double = 1.0,
-        val fontSize: Double = 16.0,
+        /** What the relative units of a length resolve to here, the font size of the element among them. */
+        val units: SvgUnits = SvgUnits(),
         val fontSpec: FontSpec = FontSpec.SansSerif,
         val textAnchor: String? = null,
         val visible: Boolean = true,
@@ -230,7 +237,9 @@ public class SvgImage private constructor(
         val useTargets: List<KiteXmlNode.Element> = emptyList(),
         /** The size that a `<use>` gives the `<svg>` it references, for that element alone (#1371). */
         val useSize: UseSize? = null,
-    )
+    ) {
+        val fontSize: Double get() = units.em
+    }
 
     /** The `width` and `height` of a `<use>` in user units, each null when it has none to give. */
     private class UseSize(val width: Double?, val height: Double?)
@@ -429,8 +438,8 @@ public class SvgImage private constructor(
         // A marker that a shape inside it uses again is cut off, as a use cycle is.
         if (shapePaint.useTargets.any { it === marker }) return
         fun attr(name: String) = marker.attrs[name] ?: marker.attrs[name.lowercase()]
-        val mw = attr("markerWidth")?.let { parseLen(it, shapePaint.fontSize, shapePaint.viewportWidth) } ?: 3.0
-        val mh = attr("markerHeight")?.let { parseLen(it, shapePaint.fontSize, shapePaint.viewportHeight) } ?: 3.0
+        val mw = attr("markerWidth")?.let { parseLen(it, shapePaint.units, shapePaint.viewportWidth) } ?: 3.0
+        val mh = attr("markerHeight")?.let { parseLen(it, shapePaint.units, shapePaint.viewportHeight) } ?: 3.0
         if (!(mw > 0.0 && mh > 0.0)) return
         val units = if (attr("markerUnits")?.trim() == "userSpaceOnUse") 1.0 else shapePaint.strokeW
         // The bisector of the two directions at a corner, the one direction at an end (SVG 2, 13.7.4).
@@ -530,7 +539,7 @@ public class SvgImage private constructor(
 
     /** The viewport of the nested svg [el], or null when it has no area. */
     private fun nestedViewport(el: KiteXmlNode.Element, paint: Paint): Viewport? {
-        fun size(name: String, whole: Double): Double = el.attrs[name]?.let { parseLen(it, paint.fontSize, whole) } ?: whole
+        fun size(name: String, whole: Double): Double = el.attrs[name]?.let { parseLen(it, paint.units, whole) } ?: whole
         return viewportOf(
             el, num(el, "x", paint), num(el, "y", paint),
             paint.useSize?.width ?: size("width", paint.viewportWidth), paint.useSize?.height ?: size("height", paint.viewportHeight), paint,
@@ -544,7 +553,7 @@ public class SvgImage private constructor(
      * [paint] is the use's. Null when it has no area.
      */
     private fun symbolViewport(el: KiteXmlNode.Element, symbol: KiteXmlNode.Element, paint: Paint): Viewport? {
-        fun size(name: String, whole: Double): Double = el.attrs[name]?.let { parseLen(it, paint.fontSize, whole) } ?: whole
+        fun size(name: String, whole: Double): Double = el.attrs[name]?.let { parseLen(it, paint.units, whole) } ?: whole
         val own = resolvePaint(symbol, paint, container = true).copy(useTargets = paint.useTargets + symbol)
         return viewportOf(
             symbol, num(el, "x", paint), num(el, "y", paint), size("width", paint.viewportWidth), size("height", paint.viewportHeight), own,
@@ -595,7 +604,7 @@ public class SvgImage private constructor(
 
     /** What [target] inherits from the use [el] that references it, whose own paint is [paint]. */
     private fun targetPaint(el: KiteXmlNode.Element, target: KiteXmlNode.Element, paint: Paint): Paint {
-        fun size(name: String, whole: Double) = el.attrs[name]?.let { lengthIn(it, paint.fontSize, whole) }?.takeIf { it >= 0.0 && it.isFinite() }
+        fun size(name: String, whole: Double) = el.attrs[name]?.let { lengthIn(it, paint.units, whole) }?.takeIf { it >= 0.0 && it.isFinite() }
         return paint.copy(
             useTargets = paint.useTargets + target,
             useSize = if (target.tag.lowercase() != "svg") null
@@ -681,8 +690,8 @@ public class SvgImage private constructor(
      * intrinsic aspect ratio (#263). An explicit zero still disables rendering (SVG 2, 12.2, #177).
      */
     private fun imageSize(el: KiteXmlNode.Element, paint: Paint, picture: () -> KiteImageData?): Pair<Double, Double>? {
-        val cssW = el.attrs["width"]?.let { imageSizeOrNull(it, paint.fontSize, paint.viewportWidth) }
-        val cssH = el.attrs["height"]?.let { imageSizeOrNull(it, paint.fontSize, paint.viewportHeight) }
+        val cssW = el.attrs["width"]?.let { imageSizeOrNull(it, paint.units, paint.viewportWidth) }
+        val cssH = el.attrs["height"]?.let { imageSizeOrNull(it, paint.units, paint.viewportHeight) }
         val size = if (cssW != null && cssH != null) cssW to cssH else {
             val image = picture() ?: return null
             val iw = image.width.toDouble()
@@ -752,10 +761,10 @@ public class SvgImage private constructor(
             fun fill(values: List<Double>?, get: (Ch) -> Double?, set: (Ch, Double) -> Unit) {
                 values?.forEachIndexed { i, v -> own.getOrNull(i)?.let { if (get(it) == null) set(it, v) } }
             }
-            fill(lengthList(node.attrs["x"], p.fontSize, p.viewportWidth), { it.x }) { c, v -> c.x = v }
-            fill(lengthList(node.attrs["y"], p.fontSize, p.viewportHeight), { it.y }) { c, v -> c.y = v }
-            fill(lengthList(node.attrs["dx"], p.fontSize, p.viewportWidth), { it.dx }) { c, v -> c.dx = v }
-            fill(lengthList(node.attrs["dy"], p.fontSize, p.viewportHeight), { it.dy }) { c, v -> c.dy = v }
+            fill(lengthList(node.attrs["x"], p.units, p.viewportWidth), { it.x }) { c, v -> c.x = v }
+            fill(lengthList(node.attrs["y"], p.units, p.viewportHeight), { it.y }) { c, v -> c.y = v }
+            fill(lengthList(node.attrs["dx"], p.units, p.viewportWidth), { it.dx }) { c, v -> c.dx = v }
+            fill(lengthList(node.attrs["dy"], p.units, p.viewportHeight), { it.dy }) { c, v -> c.dy = v }
             node.attrs["rotate"]?.let { numbers(it) }?.takeIf { it.isNotEmpty() }?.let { angles ->
                 fill(List(own.size) { angles[minOf(it, angles.lastIndex)] }, { it.rotate }) { c, v -> c.rotate = v }
             }
@@ -910,7 +919,7 @@ public class SvgImage private constructor(
             ?: return null
         val measured = MeasuredPath.of(shape)
         val offset = el.attrs["startOffset"] ?: el.attrs["startoffset"]
-        val start = offset?.trim()?.let { if (it.endsWith('%')) (it.removeSuffix("%").toDoubleOrNull() ?: 0.0) / 100.0 * measured.length else parseLen(it, paint.fontSize, measured.length) } ?: 0.0
+        val start = offset?.trim()?.let { if (it.endsWith('%')) (it.removeSuffix("%").toDoubleOrNull() ?: 0.0) / 100.0 * measured.length else parseLen(it, paint.units, measured.length) } ?: 0.0
         return TextPathPlace(measured, start)
     }
 
@@ -1039,7 +1048,7 @@ public class SvgImage private constructor(
     private fun clipPaintOf(def: KiteXmlNode.Element, user: Paint): Paint {
         val chain = generateSequence(def) { it.parent }.take(MAX_DEPTH).toList().asReversed()
         var p = Paint(
-            viewport = user.viewport, viewportWidth = user.viewportWidth, viewportHeight = user.viewportHeight,
+            units = baseUnits, viewport = user.viewport, viewportWidth = user.viewportWidth, viewportHeight = user.viewportHeight,
             patterns = user.patterns, maskDepth = user.maskDepth, filterDepth = user.filterDepth,
         )
         for (e in chain) p = resolvePaint(e, p, container = true)
@@ -1304,10 +1313,10 @@ public class SvgImage private constructor(
         val box = boundsOf(path)
         val x: Double; val y: Double; val w: Double; val h: Double
         if (attr("patternUnits") == "userSpaceOnUse") {
-            x = attr("x")?.let { parseLen(it, paint.fontSize, paint.viewportWidth) } ?: 0.0
-            y = attr("y")?.let { parseLen(it, paint.fontSize, paint.viewportHeight) } ?: 0.0
-            w = attr("width")?.let { parseLen(it, paint.fontSize, paint.viewportWidth) } ?: 0.0
-            h = attr("height")?.let { parseLen(it, paint.fontSize, paint.viewportHeight) } ?: 0.0
+            x = attr("x")?.let { parseLen(it, paint.units, paint.viewportWidth) } ?: 0.0
+            y = attr("y")?.let { parseLen(it, paint.units, paint.viewportHeight) } ?: 0.0
+            w = attr("width")?.let { parseLen(it, paint.units, paint.viewportWidth) } ?: 0.0
+            h = attr("height")?.let { parseLen(it, paint.units, paint.viewportHeight) } ?: 0.0
         } else {
             // objectBoundingBox, the default: fractions of the shape's own box, which must have an area.
             box ?: return null
@@ -1411,10 +1420,10 @@ public class SvgImage private constructor(
         // With objectBoundingBox units, an element with no area shows nothing (SVG 1.1, 14.4).
         val empty = KiteRectangle(0.0, 0.0, 0.0, 0.0)
         val region = if (userUnits) {
-            val x = parseLen(attr("x") ?: "-10%", paint.fontSize, paint.viewportWidth)
-            val y = parseLen(attr("y") ?: "-10%", paint.fontSize, paint.viewportHeight)
-            val w = parseLen(attr("width") ?: "120%", paint.fontSize, paint.viewportWidth)
-            val h = parseLen(attr("height") ?: "120%", paint.fontSize, paint.viewportHeight)
+            val x = parseLen(attr("x") ?: "-10%", paint.units, paint.viewportWidth)
+            val y = parseLen(attr("y") ?: "-10%", paint.units, paint.viewportHeight)
+            val w = parseLen(attr("width") ?: "120%", paint.units, paint.viewportWidth)
+            val h = parseLen(attr("height") ?: "120%", paint.units, paint.viewportHeight)
             KiteRectangle(x, y, x + w, y + h)
         } else if (box == null) {
             empty
@@ -1538,10 +1547,10 @@ public class SvgImage private constructor(
         val bw = box?.let { it[2] - it[0] } ?: 0.0
         val bh = box?.let { it[3] - it[1] } ?: 0.0
         val region = if (attr("filterUnits") == "userSpaceOnUse") {
-            val x = parseLen(attr("x") ?: "-10%", paint.fontSize, paint.viewportWidth)
-            val y = parseLen(attr("y") ?: "-10%", paint.fontSize, paint.viewportHeight)
-            val w = parseLen(attr("width") ?: "120%", paint.fontSize, paint.viewportWidth)
-            val h = parseLen(attr("height") ?: "120%", paint.fontSize, paint.viewportHeight)
+            val x = parseLen(attr("x") ?: "-10%", paint.units, paint.viewportWidth)
+            val y = parseLen(attr("y") ?: "-10%", paint.units, paint.viewportHeight)
+            val w = parseLen(attr("width") ?: "120%", paint.units, paint.viewportWidth)
+            val h = parseLen(attr("height") ?: "120%", paint.units, paint.viewportHeight)
             doubleArrayOf(x, y, x + w, y + h)
         } else if (box == null || bw <= 0.0 || bh <= 0.0) {
             doubleArrayOf(0.0, 0.0, 0.0, 0.0)
@@ -1567,10 +1576,10 @@ public class SvgImage private constructor(
         fun z(v: Double) = if (box) v * sqrt((bw * bw + bh * bh) / 2) else v
         fun positionX(v: Double) = if (box) bx + v * bw else v
         fun positionY(v: Double) = if (box) by + v * bh else v
-        fun left(raw: String?): Double? = raw?.let { if (box) bx + fraction(it, 0.0) * bw else parseLen(it, paint.fontSize, paint.viewportWidth) }
-        fun top(raw: String?): Double? = raw?.let { if (box) by + fraction(it, 0.0) * bh else parseLen(it, paint.fontSize, paint.viewportHeight) }
-        fun width(raw: String?): Double? = raw?.let { if (box) fraction(it, 0.0) * bw else parseLen(it, paint.fontSize, paint.viewportWidth) }
-        fun height(raw: String?): Double? = raw?.let { if (box) fraction(it, 0.0) * bh else parseLen(it, paint.fontSize, paint.viewportHeight) }
+        fun left(raw: String?): Double? = raw?.let { if (box) bx + fraction(it, 0.0) * bw else parseLen(it, paint.units, paint.viewportWidth) }
+        fun top(raw: String?): Double? = raw?.let { if (box) by + fraction(it, 0.0) * bh else parseLen(it, paint.units, paint.viewportHeight) }
+        fun width(raw: String?): Double? = raw?.let { if (box) fraction(it, 0.0) * bw else parseLen(it, paint.units, paint.viewportWidth) }
+        fun height(raw: String?): Double? = raw?.let { if (box) fraction(it, 0.0) * bh else parseLen(it, paint.units, paint.viewportHeight) }
     }
 
     /** One filter primitive element as a [FilterPrimitive], or null for an element that is not one. */
@@ -1728,7 +1737,7 @@ public class SvgImage private constructor(
             if (args.isEmpty()) return fallback
             return if (args.endsWith('%')) args.dropLast(1).trim().toDoubleOrNull()?.div(100.0) else args.toDoubleOrNull()
         }
-        fun length(raw: String): Double? = lengthOrNull(raw, paint.fontSize)
+        fun length(raw: String): Double? = lengthOrNull(raw, paint.units)
         var spread = 0.0
         val p: FilterPrimitive = when (name) {
             "blur" -> {
@@ -1737,7 +1746,7 @@ public class SvgImage private constructor(
                 FilterPrimitive.Blur(sigma, sigma)
             }
             "drop-shadow" -> {
-                val parts = filterArguments(args)
+                val parts = SvgStyles.words(args)
                 val lengths = parts.mapNotNull { length(it) }
                 val color = parts.firstOrNull { length(it) == null }
                 if (lengths.size !in 2..3 || parts.size - lengths.size > 1) return null
@@ -1779,25 +1788,6 @@ public class SvgImage private constructor(
         return FilterStage(listOf(p), doubleArrayOf(b[0] - spread, b[1] - spread, b[2] + spread, b[3] + spread))
     }
 
-    /** The space-separated arguments of a function, a nested function such as `rgb()` kept whole. */
-    private fun filterArguments(args: String): List<String> {
-        val out = ArrayList<String>()
-        val current = StringBuilder()
-        var nesting = 0
-        for (c in args) {
-            if (c == '(') nesting++
-            if (c == ')') nesting--
-            if ((c.isWhitespace() || c == ',') && nesting == 0) {
-                if (current.isNotEmpty()) { out += current.toString(); current.clear() }
-            } else {
-                current.append(c)
-            }
-        }
-        if (current.isNotEmpty()) out += current.toString()
-        return out
-    }
-
-    /** A CSS angle in degrees: deg, rad, grad or turn, or a bare zero. */
     private fun angleOf(raw: String): Double? {
         val s = raw.trim().lowercase()
         return when {
@@ -1919,7 +1909,7 @@ public class SvgImage private constructor(
 
     /** The gradient at [def], its user space coordinates read against the viewport of the shape that uses it. */
     private fun parseGradient(def: KiteXmlNode.Element, paint: Paint): SvgGradient.Parsed? =
-        SvgGradient.parse(def, ::find, ::styleOrAttr) { raw, name -> lengthIn(raw, paint.fontSize, percentageBase(name, paint)) }
+        SvgGradient.parse(def, ::find, ::styleOrAttr) { raw, name -> lengthIn(raw, paint.units, percentageBase(name, paint)) }
 
     /**
      * The shading that the gradient [def] gives a shape of outline [path], plus the matrix from the
@@ -2055,12 +2045,13 @@ public class SvgImage private constructor(
         // em lengths resolve against this element's font size, and font-size itself
         // against the parent's (#178).
         val fontSize = declaration("font-size")?.trim()?.let { raw ->
-            if (raw.endsWith('%')) raw.dropLast(1).toDoubleOrNull()?.let { p.fontSize * it / 100.0 } else lengthOrNull(raw, p.fontSize)
+            lengthIn(raw, p.units, p.fontSize)
         }?.takeIf { it > 0.0 && it.isFinite() } ?: p.fontSize
+        val units = if (fontSize == p.fontSize) p.units else p.units.withFont(fontSize)
         return Paint(
             fill = paintValue(fillRaw, p.fill, current),
             stroke = paintValue(strokeRaw, p.stroke, current),
-            strokeW = declaration("stroke-width")?.let { parseLen(it, fontSize, percentageBase("stroke-width", p)) } ?: p.strokeW,
+            strokeW = declaration("stroke-width")?.let { parseLen(it, units, percentageBase("stroke-width", p)) } ?: p.strokeW,
             // A container's opacity composites it as a group in walk, so only a
             // single shape multiplies its own opacity into the paint (#91).
             opacity = if (container) p.opacity else (SvgStyles.alphaValue(declaration("opacity")) ?: 1.0) * p.opacity,
@@ -2076,7 +2067,7 @@ public class SvgImage private constructor(
             strokeOpacity = SvgStyles.alphaValue(declaration("stroke-opacity")) ?: p.strokeOpacity,
             fillAlpha = paintAlpha(fillRaw, p.fillAlpha, currentAlpha),
             strokeAlpha = paintAlpha(strokeRaw, p.strokeAlpha, currentAlpha),
-            fontSize = fontSize,
+            units = units,
             fontSpec = fontSpecOf(
                 declaration("font-family"), declaration("font-weight"),
                 declaration("font-style"), p.fontSpec,
@@ -2095,10 +2086,10 @@ public class SvgImage private constructor(
             // SVG 1.1, 11.4: the stroke properties are inherited like the rest (#92).
             dash = when (val raw = declaration("stroke-dasharray")?.trim()) {
                 null, "inherit" -> p.dash
-                else -> dashArrayOf(raw, fontSize, percentageBase("stroke-dasharray", p))
+                else -> dashArrayOf(raw, units, percentageBase("stroke-dasharray", p))
             },
             dashOffset = declaration("stroke-dashoffset")?.trim()?.takeIf { it != "inherit" }
-                ?.let { parseLen(it, fontSize, percentageBase("stroke-dashoffset", p)) } ?: p.dashOffset,
+                ?.let { parseLen(it, units, percentageBase("stroke-dashoffset", p)) } ?: p.dashOffset,
             lineCap = when (declaration("stroke-linecap")?.trim()) {
                 "butt" -> 0
                 "round" -> 1
@@ -2124,10 +2115,10 @@ public class SvgImage private constructor(
      * `stroke-dasharray` (SVG 1.1, 11.4): an odd list repeats to make it even,
      * and `none`, a negative value or an all-zero list means solid.
      */
-    private fun dashArrayOf(raw: String, fontSize: Double, reference: Double): List<Double>? {
+    private fun dashArrayOf(raw: String, units: SvgUnits, reference: Double): List<Double>? {
         val s = raw.trim()
         if (s == "none") return null
-        val values = s.split(',', ' ', '\t', '\n').filter { it.isNotBlank() }.map { parseLen(it, fontSize, reference) }
+        val values = SvgStyles.words(s).map { parseLen(it, units, reference) }
         if (values.isEmpty() || values.any { it < 0.0 } || values.all { it == 0.0 }) return null
         return if (values.size % 2 == 1) values + values else values
     }
@@ -2191,8 +2182,8 @@ public class SvgImage private constructor(
         val w = pLen(a, "width", paint); val h = pLen(a, "height", paint)
         // SVG 2, 10.2: no width or height disables the rect, and a negative one is an error (#561).
         if (!(w > 0.0) || !(h > 0.0)) return KitePath(emptyList())
-        var rx = a["rx"]?.let { parseLen(it, paint.fontSize, paint.viewportWidth) } ?: -1.0
-        var ry = a["ry"]?.let { parseLen(it, paint.fontSize, paint.viewportHeight) } ?: -1.0
+        var rx = a["rx"]?.let { parseLen(it, paint.units, paint.viewportWidth) } ?: -1.0
+        var ry = a["ry"]?.let { parseLen(it, paint.units, paint.viewportHeight) } ?: -1.0
         if (rx < 0 && ry >= 0) rx = ry
         if (ry < 0 && rx >= 0) ry = rx
         rx = rx.coerceIn(0.0, w / 2); ry = ry.coerceIn(0.0, h / 2)
@@ -2241,7 +2232,7 @@ public class SvgImage private constructor(
 
     private fun num(el: KiteXmlNode.Element, k: String, paint: Paint) = pLen(el.attrs, k, paint)
     private fun pLen(a: Map<String, String>, k: String, paint: Paint) =
-        a[k]?.let { parseLen(it, paint.fontSize, percentageBase(k, paint)) } ?: 0.0
+        a[k]?.let { parseLen(it, paint.units, percentageBase(k, paint)) } ?: 0.0
 
     /** SVG 2, section 8.9: x/width, y/height, and normalized-diagonal bases. */
     private fun percentageBase(name: String, paint: Paint): Double = when (name) {
@@ -2442,44 +2433,49 @@ public class SvgImage private constructor(
         }
 
         /** A root width or height in user units, or null for a percentage or junk. */
-        private fun lenOrNull(raw: String): Double? = lengthOrNull(raw, 16.0)
+        private fun lenOrNull(raw: String): Double? = lengthOrNull(raw, SvgUnits())
 
         /**
          * A list of lengths such as `x="10 20 30"`, or null when the attribute is absent,
          * empty, or holds a value it cannot read (then the attribute is ignored).
          */
-        private fun lengthList(raw: String?, fontSize: Double, reference: Double): List<Double>? {
-            val parts = raw?.trim()?.split(LIST_SEPARATOR)?.filter { it.isNotEmpty() }?.takeIf { it.isNotEmpty() } ?: return null
-            return parts.map { part -> lengthIn(part, fontSize, reference) ?: return null }
+        private fun lengthList(raw: String?, units: SvgUnits, reference: Double): List<Double>? {
+            val parts = raw?.let { SvgStyles.words(it) }?.takeIf { it.isNotEmpty() } ?: return null
+            return parts.map { part -> lengthIn(part, units, reference) ?: return null }
         }
-
-        private val LIST_SEPARATOR = Regex("[ \\t\\n\\u000B\\u000C\\r,]+")
 
         /** An `<image>` width or height in user units, or null for `auto` and for a value it cannot read. */
-        private fun imageSizeOrNull(raw: String, fontSize: Double, reference: Double): Double? {
+        private fun imageSizeOrNull(raw: String, units: SvgUnits, reference: Double): Double? {
             val s = raw.trim()
-            return if (s == "auto") null else lengthIn(s, fontSize, reference)
+            return if (s == "auto") null else lengthIn(s, units, reference)
         }
 
-        private fun parseLen(raw: String, fontSize: Double = 16.0, reference: Double = 0.0): Double =
-            lengthIn(raw, fontSize, reference) ?: 0.0
+        private fun parseLen(raw: String, units: SvgUnits, reference: Double): Double =
+            lengthIn(raw, units, reference) ?: 0.0
 
         /** A length or a percentage of [reference] in user units, or null for a value it cannot read. */
-        private fun lengthIn(raw: String, fontSize: Double, reference: Double): Double? {
+        private fun lengthIn(raw: String, units: SvgUnits, reference: Double): Double? {
             val s = raw.trim()
             return if (s.endsWith('%')) {
                 s.dropLast(1).toDoubleOrNull()?.takeIf { it.isFinite() }?.let { it * reference / 100.0 }
-            } else lengthOrNull(s, fontSize)
+            } else lengthOrNull(s, units, reference)
         }
 
         /**
          * A length in user units, which are CSS pixels: 96 to the inch, so a point
-         * is 4/3 of one (SVG 2, 8.9; CSS Values 3, 6.2), and em is [fontSize] (#178).
+         * is 4/3 of one (SVG 2, 8.9; CSS Values 3, 6.2), and the relative units are those of
+         * [units] (#178). A math function such as `calc()` gives a length or a plain number, with
+         * its percentages of [reference] (CSS Values 4, 10; #1345).
          * Null for a percentage, which needs the viewport, and for junk.
          */
-        private fun lengthOrNull(raw: String, fontSize: Double): Double? {
+        private fun lengthOrNull(raw: String, units: SvgUnits, reference: Double = Double.NaN): Double? {
             val s = raw.trim()
             s.toDoubleOrNull()?.let { return it }
+            if (s.endsWith(')')) {
+                // The shared reader counts in points, of 4/3 user units each.
+                val points = CssValues.length(s, units.em * 0.75, units.rem * 0.75, reference * 0.75, units.width * 0.75, units.height * 0.75)
+                return (points?.let { it * 4.0 / 3.0 } ?: CssValues.number(s))?.takeIf { it.isFinite() }
+            }
             val unit = s.takeLastWhile { it.isLetter() || it == '%' }
             val value = s.dropLast(unit.length).trim().toDoubleOrNull() ?: return null
             return when (unit.lowercase()) {
@@ -2490,8 +2486,13 @@ public class SvgImage private constructor(
                 "cm" -> value * 96.0 / 2.54
                 "mm" -> value * 96.0 / 25.4
                 "q" -> value * 96.0 / 101.6
-                "em" -> value * fontSize
-                "ex" -> value * fontSize / 2.0
+                "em" -> value * units.em
+                "rem" -> value * units.rem
+                "ex", "ch" -> value * units.em / 2.0
+                "vw" -> value * units.width / 100.0
+                "vh" -> value * units.height / 100.0
+                "vmin" -> value * minOf(units.width, units.height) / 100.0
+                "vmax" -> value * maxOf(units.width, units.height) / 100.0
                 else -> null
             }
         }

@@ -47,8 +47,29 @@ internal class SvgStyles(root: KiteXmlNode.Element, host: ((KiteXmlNode.Element)
         }.toMap()
         // Most SVGs only carry presentation attributes. Keep that common path
         // as direct map reads, without copying each element's attribute map.
-        values = (if (rules.isEmpty()) elements.filter { "style" in it.attrs || it in hosted } else elements)
-            .associateWith { cascade(it, rules, hosted[it].orEmpty()) }
+        val styled = if (rules.isNotEmpty()) elements
+        else elements.filter { el -> "style" in el.attrs || el in hosted || el.attrs.any { (name, value) -> name in PROPERTIES && hasVariable(value) } }
+        // A custom property inherits, so an element computes after its parent: the elements are in document order.
+        val variables = HashMap<KiteXmlNode.Element, SvgVariables>()
+        fun variablesOf(el: KiteXmlNode.Element): SvgVariables {
+            var at: KiteXmlNode.Element? = el
+            while (at != null && at !== root) { variables[at]?.let { return it }; at = at.parent }
+            return variables[root] ?: SvgVariables.NONE
+        }
+        values = styled.associateWith { el ->
+            val winners = cascade(el, rules, hosted[el].orEmpty())
+            val own = winners.filterKeys { it.startsWith("--") }
+            val scope = variablesOf(el).let { if (own.isEmpty()) it else it.with(own).also { inner -> variables[el] = inner } }
+            val out = HashMap<String, String>()
+            for ((name, value) in winners) {
+                if (name.startsWith("--")) continue
+                if (!hasVariable(value)) { out[name] = value; continue }
+                // Without a value for its variable the property is unset, as if nothing declared it (CSS Variables 1, 3.1).
+                val resolved = scope.substitute(value)?.trim() ?: continue
+                if (validValue(name, resolved)) out[name] = normalized(name, resolved)
+            }
+            out
+        }
     }
 
     fun value(el: KiteXmlNode.Element, name: String): String? {
@@ -108,10 +129,40 @@ internal class SvgStyles(root: KiteXmlNode.Element, host: ((KiteXmlNode.Element)
     }
 
     companion object {
+        /** The parts of [s] between spaces and commas, a function such as `rgb()` kept whole. */
+        fun words(s: String): List<String> {
+            val out = ArrayList<String>()
+            val current = StringBuilder()
+            var nesting = 0
+            for (c in s) {
+                if (c == '(') nesting++
+                if (c == ')') nesting--
+                if ((c.isWhitespace() || c == ',') && nesting == 0) {
+                    if (current.isNotEmpty()) { out += current.toString(); current.clear() }
+                } else {
+                    current.append(c)
+                }
+            }
+            if (current.isNotEmpty()) out += current.toString()
+            return out
+        }
+
+        /** Whether [value] takes a part from a custom property. */
+        private fun hasVariable(value: String): Boolean = value.contains("var(", ignoreCase = true)
+
+        /** [value] as the readers of [name] compare it, with its keywords in one case. */
+        private fun normalized(name: String, value: String): String = when {
+            value.equals("currentcolor", ignoreCase = true) -> "currentColor"
+            name in KEYWORDS -> value.lowercase()
+            value.equals("none", ignoreCase = true) -> "none"
+            else -> value
+        }
+
         private val CSS_SPACE = Regex("[ \\t\\r\\n\\u000c]+")
         private val IMPORTANT = Regex("![ \\t\\n\\u000C\\r]*important[ \\t\\n\\u000C\\r]*$", RegexOption.IGNORE_CASE)
         private val IDENT = Regex("-?[_a-zA-Z\\u0080-\\uffff][_a-zA-Z0-9\\u0080-\\uffff-]*")
-        private val LENGTH = Regex("[+-]?(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?(?:px|pt|pc|in|cm|mm|q|em|ex|%)?", RegexOption.IGNORE_CASE)
+        private val LENGTH = Regex("[+-]?(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?(?:px|pt|pc|in|cm|mm|q|em|rem|ex|ch|vw|vh|vmin|vmax|%)?", RegexOption.IGNORE_CASE)
+        private val MATH = Regex("(?:calc|min|max|clamp)\\(.*\\)", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
         private val BLEND_MODES = setOf(
             "normal", "multiply", "screen", "overlay", "darken", "lighten", "color-dodge", "color-burn",
             "hard-light", "soft-light", "difference", "exclusion", "hue", "saturation", "color", "luminosity",
@@ -218,17 +269,16 @@ internal class SvgStyles(root: KiteXmlNode.Element, host: ((KiteXmlNode.Element)
                 val part = s.substring(at, end)
                 val colon = part.indexOf(':')
                 if (colon > 0) {
-                    val name = part.substring(0, colon).trim().lowercase()
+                    // The name of a custom property keeps its case (CSS Variables 1, 2).
+                    val name = part.substring(0, colon).trim().let { if (it.startsWith("--")) it else it.lowercase() }
                     val rawValue = part.substring(colon + 1).trim()
                     val important = IMPORTANT.find(rawValue)
                     val value = (if (important == null) rawValue else rawValue.substring(0, important.range.first)).trim()
-                    if (name in PROPERTIES && validValue(name, value) && boundary(value, 0, "{}!") == value.length) {
-                        val normalized = when {
-                            value.equals("currentcolor", ignoreCase = true) -> "currentColor"
-                            name in KEYWORDS -> value.lowercase()
-                            value.equals("none", ignoreCase = true) -> "none"
-                            else -> value
-                        }
+                    if (name.length > 2 && name.startsWith("--")) {
+                        out.add(Declaration(name, value, important != null))
+                    } else if (name in PROPERTIES && (hasVariable(value) || validValue(name, value)) && boundary(value, 0, "{}!") == value.length) {
+                        // A value with a variable is checked once the variable has its value.
+                        val normalized = if (hasVariable(value)) value else normalized(name, value)
                         val longhands = if (name == "marker") MARKERS else listOf(name)
                         for (longhand in longhands) out.add(Declaration(longhand, normalized, important != null))
                     }
@@ -253,7 +303,7 @@ internal class SvgStyles(root: KiteXmlNode.Element, host: ((KiteXmlNode.Element)
                 "overflow" -> lower in setOf("visible", "hidden", "clip", "scroll", "auto")
                 "opacity", "fill-opacity", "stroke-opacity", "stop-opacity", "flood-opacity" -> alphaValue(value) != null
                 "stroke-miterlimit" -> value.toDoubleOrNull()?.isFinite() == true
-                "stroke-width", "stroke-dashoffset", "font-size" -> LENGTH.matches(value)
+                "stroke-width", "stroke-dashoffset", "font-size" -> LENGTH.matches(value) || MATH.matches(value)
                 "stroke-linecap" -> lower in setOf("butt", "round", "square")
                 "stroke-linejoin" -> lower in setOf("miter", "miter-clip", "arcs", "round", "bevel")
                 "text-anchor" -> lower in setOf("start", "middle", "end")
