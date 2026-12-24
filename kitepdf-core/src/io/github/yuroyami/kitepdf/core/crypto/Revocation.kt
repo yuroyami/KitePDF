@@ -18,12 +18,49 @@ public enum class RevocationState {
 
 /** A revocation state and, for a revoked certificate, the time of its revocation as written. */
 @KiteRawApi
-public class RevocationResult internal constructor(public val state: RevocationState, public val revokedAt: String? = null) {
+public class RevocationResult internal constructor(
+    public val state: RevocationState,
+    public val revokedAt: String? = null,
+    /**
+     * The moment in seconds since 1970 from which the certificate is not to be relied on: the time of
+     * its revocation, or the invalidity date before it, when the issuer states that the key was known
+     * or suspected to be compromised by then (RFC 5280, 5.3.2). Null when it does not read.
+     */
+    internal val countsFrom: Long? = asn1Seconds(revokedAt),
+    /**
+     * Whether the issuer states a reason that has nothing to do with a stolen key, so what a CA
+     * issued before stays good. No reason, or an unspecified one, says nothing (RFC 5280, 5.3.1).
+     */
+    internal val isHarmless: Boolean = false,
+) {
     @KiteRawApi
     public companion object {
         /** The answer when nobody says anything. */
         public val UNKNOWN: RevocationResult = RevocationResult(RevocationState.UNKNOWN)
     }
+}
+
+/** affiliationChanged, superseded, cessationOfOperation and privilegeWithdrawn (RFC 5280, 5.3.1). */
+private val HARMLESS_REASONS = setOf(3, 4, 5, 9)
+
+private const val ENUMERATED = 0x0A
+
+/**
+ * A revocation at [revokedAt] for the CRLReason [reason]. [extensions] are the encoded extensions
+ * of its CRL entry (RFC 5280, 5.3), which an OCSP response can carry too (RFC 6960, 4.4.5).
+ */
+private fun revocation(revokedAt: String?, extensions: List<Asn1Node>, reason: Asn1Node? = null): RevocationResult = runCatching {
+    fun extension(id: String): Asn1Node? = extensions.firstOrNull { it.children.firstOrNull()?.oid() == id }
+    // The value of an extension is the encoding of another value inside an OCTET STRING.
+    fun valueOf(extension: Asn1Node): Asn1Node? = Asn1.read(extension.children.last().content(), 0)
+    val code = (reason ?: extension("2.5.29.21")?.let(::valueOf))?.takeIf { it.tag == ENUMERATED }?.content()?.singleOrNull()?.toInt()
+    val at = asn1Seconds(revokedAt)
+    val invalidity = extension("2.5.29.24")
+    val since = if (invalidity == null) at else asn1Seconds(valueOf(invalidity)?.time())?.let { date -> at?.let { minOf(it, date) } }
+    RevocationResult(RevocationState.REVOKED, revokedAt, since, isHarmless = code in HARMLESS_REASONS)
+}.getOrElse {
+    // The certificate is revoked all the same, and nothing says since when it was unsafe.
+    RevocationResult(RevocationState.REVOKED, revokedAt, countsFrom = null)
 }
 
 /**
@@ -39,7 +76,7 @@ private fun currentAt(thisUpdate: Long?, nextUpdate: Long?, at: Long): Boolean =
 public class Crl internal constructor(
     private val tbs: ByteArray,
     internal val issuerDer: ByteArray,
-    private val revoked: Map<BigNat, String?>,
+    private val revoked: Map<BigNat, RevocationResult>,
     private val signatureAlgorithm: String,
     private val signatureParameters: Asn1Node?,
     private val signature: ByteArray,
@@ -75,7 +112,7 @@ public class Crl internal constructor(
     internal fun check(cert: X509, at: Long? = null): RevocationResult? {
         if (!usable || scope.onlyAttributeCerts || scope.indirect) return null
         if (scope.onlyCaCerts && !cert.isCa || scope.onlyUserCerts && cert.isCa) return null
-        if (revoked.containsKey(cert.serial)) return RevocationResult(RevocationState.REVOKED, revoked[cert.serial])
+        revoked[cert.serial]?.let { return it }
         // A list of some reasons only cannot say a certificate was revoked for none.
         if (scope.onlySomeReasons) return null
         if (at != null && !currentAt(thisUpdate, nextUpdate, at)) return null
@@ -97,10 +134,10 @@ public class Crl internal constructor(
             val thisUpdate = fields[i++].time() ?: return null
             val nextUpdate = fields.getOrNull(i)?.time()
             if (nextUpdate != null) i++
-            val revoked = HashMap<BigNat, String?>()
+            val revoked = HashMap<BigNat, RevocationResult>()
             fields.getOrNull(i)?.takeIf { it.tag == Asn1.SEQUENCE }?.children?.forEach { entry ->
                 val serial = entry.children.getOrNull(0)?.integer() ?: return@forEach
-                revoked[serial] = entry.children.getOrNull(1)?.time()
+                revoked[serial] = revocation(entry.children.getOrNull(1)?.time(), entry.children.getOrNull(2)?.children.orEmpty())
             }
             var usable = true
             var scope = Scope()
@@ -245,7 +282,11 @@ public class OcspResponse internal constructor(
             val status = node.children.getOrNull(1) ?: return null
             val result = when (status.tag) {
                 0x80 -> RevocationResult(RevocationState.GOOD)
-                0xA1 -> RevocationResult(RevocationState.REVOKED, status.children.firstOrNull()?.time())
+                0xA1 -> revocation(
+                    status.children.firstOrNull()?.time(),
+                    extensions = node.children.drop(3).firstOrNull { it.tag == 0xA1 }?.children?.firstOrNull()?.children.orEmpty(),
+                    reason = status.context(0)?.children?.firstOrNull(),
+                )
                 else -> RevocationResult.UNKNOWN
             }
             return Single(

@@ -368,22 +368,11 @@ for (signature in doc.signatures) {
 The result also gives:
 
 - `signer` and `chain`: the signer's certificate, then each issuer that KitePDF finds in the signature, in the document security store (`/DSS`) or in your trust anchors. KitePDF checks the signature of each link in the chain.
-- `isTrusted`: true when the status is `Valid` and the chain has one of your trust anchors.
+- `isTrusted`: true when the status is `Valid`, the chain has one of your trust anchors, its certificates were valid at the signing time, and none of them is known to be [revoked](#revoked-certificates). When it is false for a valid signature, `detail` can say why.
 - `isModifiedAfterSigning`: true when the file has bytes that the signature does not cover. Usually a revision came after the signature. That can be a permitted change, such as a second signature or a filled field.
 - `signedTime`: the time in the signed data. The signer gives it, or for a document timestamp, the timestamp authority gives it.
-- `timestamp`: the signature time-stamp token that a timestamp authority added to the signature, as PAdES B-T and Acrobat do, or null. Its `time` is the time the authority states, `isValid` says that it stamps this signature and the authority's signature holds, and `isTrusted` that the authority's chain reaches one of your trust anchors, was valid at that time, and may stamp time (the one critical extended key usage `id-kp-timeStamping`). `authority` is the authority's certificate and `detail` says what is wrong.
+- `timestamp`: the signature time-stamp token that a timestamp authority added to the signature, as PAdES B-T and Acrobat do, or null. Its `time` is the time the authority states, `isValid` says that it stamps this signature and the authority's signature holds, and `isTrusted` that the authority's chain reaches one of your trust anchors, was valid at that time, was not revoked, and may stamp time (the one critical extended key usage `id-kp-timeStamping`). `authority` is the authority's certificate and `detail` says what is wrong.
 - `certificatesValidAtSigning`: whether every certificate below the trust anchor was inside its validity dates at the signing time. A trusted `timestamp` gives that time, as in Acrobat; without one it is `signedTime`, which the signer chose.
-
-Each certificate of the chain has a `revocation`: `Good`, `Revoked` (with `revokedAt`) or `Unknown`. KitePDF reads the CRLs and OCSP responses that the document has: in its document security store, in the revocation field of the signature, and in Acrobat's `adbe-revocationInfoArchival` attribute. You can add data that you got yourself:
-
-```kotlin
-val result = signature.validate(anchors, revocationData = listOf(crlDer, ocspResponseDer))
-if (result.signer?.revocation == PdfRevocation.Revoked) {
-    println("Revoked on ${result.signer?.revokedAt}")
-}
-```
-
-KitePDF uses only data that the certificate's issuer signed, or that an OCSP responder signed for the issuer. A root certificate has no issuer, so its revocation stays `Unknown`. KitePDF gets nothing from the network. Data says `Good` only when it is current at the signing time: a CRL or OCSP response whose next update is before that time says nothing, and so does one without a next update that was issued before it. A CRL with a critical extension that KitePDF does not process, or whose issuing distribution point leaves the certificate out, says nothing about it either. The time is the one a trusted `timestamp` states, or else the one the signature states, as `signedTime` gives it.
 
 KitePDF checks these encodings: `adbe.pkcs7.detached`, `ETSI.CAdES.detached`, `adbe.pkcs7.sha1`, `adbe.x509.rsa_sha1` and document timestamps (`ETSI.RFC3161`). It checks RSA (PKCS #1 v1.5 and PSS) and ECDSA on the P-256, P-384 and P-521 curves, with SHA-1, SHA-256, SHA-384 and SHA-512.
 
@@ -407,6 +396,31 @@ A certification signature sets what may change (`certificationLevel`, ISO 32000-
 Without a certification signature, the rules of level 3 apply, as in Acrobat. A lock on the signature field (`/Lock`) removes the fields that it names from the fields that may change. The document security store may always grow, and a document timestamp may always come after, as long-term validation needs. Any other change (such as new page content or a new form field) is never permitted. `changes` is null when KitePDF cannot read the signed revision to compare it.
 
 `name`, `reason`, `location` and `signingTime` are what the signing app wrote. When `isModifiedAfterSigning` is true, a later revision can have replaced them.
+
+### Revoked certificates
+
+Each certificate of the chain has a `revocation`: `Good`, `Revoked` (with `revokedAt`) or `Unknown`. KitePDF reads the CRLs and OCSP responses that the document has: in its document security store, in the revocation field of the signature, and in Acrobat's `adbe-revocationInfoArchival` attribute. You can add data that you got yourself:
+
+```kotlin
+val result = signature.validate(anchors, revocationData = listOf(crlDer, ocspResponseDer))
+if (result.signer?.revocation == PdfRevocation.Revoked) {
+    println("Revoked on ${result.signer?.revokedAt}")
+}
+```
+
+KitePDF uses only data that the certificate's issuer signed, or that an OCSP responder signed for the issuer. A root certificate has no issuer, so its revocation stays `Unknown`. KitePDF gets nothing from the network. Data says `Good` only when it is current at the signing time: a CRL or OCSP response whose next update is before that time says nothing, and so does one without a next update that was issued before it. A CRL with a critical extension that KitePDF does not process, or whose issuing distribution point leaves the certificate out, says nothing about it either. The time is the one a trusted `timestamp` states, or else the one the signature states, as `signedTime` gives it.
+
+A `Revoked` certificate below the trust anchor makes `isTrusted` false, and `detail` names it. A trusted `timestamp` can make an exception, because it proves that the signature is older than the revocation:
+
+| Revoked certificate | `isTrusted` |
+| --- | --- |
+| Any certificate, and the signature has no trusted `timestamp` | False. `signedTime` does not help, because the signer chose it. |
+| The signer's, at or before the time of the trusted `timestamp` | False. |
+| The signer's, after the time of the trusted `timestamp` | Not affected. |
+| An issuer's | False, unless it was revoked after the time of the trusted `timestamp` for a reason that rules out a stolen key: `affiliationChanged`, `superseded`, `cessationOfOperation` or `privilegeWithdrawn`. |
+| The timestamp authority's, at any time | The `timestamp` is not trusted, so it makes no exception. |
+
+When the revocation data gives an invalidity date (the date since which the key was perhaps not safe), KitePDF uses that date if it is before the revocation date. `Unknown` does not change `isTrusted`. If your app must know that no certificate was revoked, make sure that each certificate below the anchor is `Good`.
 
 ## Other document properties
 
