@@ -109,4 +109,13 @@ class ShorthandResetTest {
         assertEquals(red, StyleFixtures.ofP("border:3pt solid #f00;border:3pt solid color-mix(in srgb, red, blue)").borderTop.color, "the fallback before it stays")
         assertEquals(0.0, StyleFixtures.ofP("border:3pt solid nonsense").borderTop.effective)
     }
+
+    @Test
+    fun gray_text_is_a_grey_of_its_own() {
+        val grey = RgbColor(128 / 255.0, 128 / 255.0, 128 / 255.0)
+        assertEquals(grey, StyleFixtures.ofP("background:GrayText").backgroundColor?.color)
+        assertEquals(grey, StyleFixtures.ofP("color:graytext").color)
+        assertEquals(grey, StyleFixtures.ofP("border:1pt solid GrayText").borderTop.color)
+        assertNull(StyleFixtures.ofP("background:ButtonBorder").backgroundColor)
+    }
 }

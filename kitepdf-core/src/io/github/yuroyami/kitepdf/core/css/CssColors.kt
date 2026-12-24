@@ -23,6 +23,8 @@ internal object CssColors {
         val s = raw.trim().lowercase()
         if (s.isEmpty()) return null
         if (s == "transparent") return Parsed(RgbColor(0.0, 0.0, 0.0), 0.0)
+        // The system colour of disabled text (CSS Color 4, 6.2), the grey that Windows gave it.
+        if (s == "graytext") return Parsed(rgb(0x808080), 1.0)
         if (s.startsWith("#")) return hex(s.substring(1))
         NAMED[s]?.let { return Parsed(rgb(it), 1.0) }
         val open = s.indexOf('(')

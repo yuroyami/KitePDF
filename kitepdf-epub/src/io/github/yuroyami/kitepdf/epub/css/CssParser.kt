@@ -515,7 +515,6 @@ internal object CssParser {
 
     private val CURRENT_COLORS = setOf(
         "currentcolor", "windowtext", "canvastext", "buttontext", "fieldtext", "captiontext", "infotext", "menutext",
-        "graytext", "windowframe", "buttonborder", "threeddarkshadow",
     )
 
     /** The system colours that are not a text's own (CSS Color 4, 6.2 and Appendix A). */
@@ -523,7 +522,7 @@ internal object CssParser {
         "accentcolor", "accentcolortext", "activetext", "buttonface", "canvas", "field", "highlight", "highlighttext", "linktext",
         "mark", "marktext", "selecteditem", "selecteditemtext", "visitedtext", "activeborder", "activecaption", "appworkspace",
         "background", "buttonhighlight", "buttonshadow", "inactiveborder", "inactivecaption", "inactivecaptiontext",
-        "infobackground", "menu", "scrollbar", "threedface", "threedhighlight", "threedlightshadow", "threedshadow", "window",
+        "infobackground", "windowframe", "buttonborder", "threeddarkshadow", "menu", "scrollbar", "threedface", "threedhighlight", "threedlightshadow", "threedshadow", "window",
     )
 
     /** The functions of CSS Color 5 that make a colour this reader does not work out. */
