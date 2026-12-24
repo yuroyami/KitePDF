@@ -56,6 +56,17 @@ public final class io/github/yuroyami/kitepdf/javascript/KiteJsScriptEngine$Comp
 	public final fun load (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 }
 
+public final class io/github/yuroyami/kitepdf/javascript/PdfDocumentEvent : java/lang/Enum {
+	public static final field DidPrint Lio/github/yuroyami/kitepdf/javascript/PdfDocumentEvent;
+	public static final field DidSave Lio/github/yuroyami/kitepdf/javascript/PdfDocumentEvent;
+	public static final field WillClose Lio/github/yuroyami/kitepdf/javascript/PdfDocumentEvent;
+	public static final field WillPrint Lio/github/yuroyami/kitepdf/javascript/PdfDocumentEvent;
+	public static final field WillSave Lio/github/yuroyami/kitepdf/javascript/PdfDocumentEvent;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lio/github/yuroyami/kitepdf/javascript/PdfDocumentEvent;
+	public static fun values ()[Lio/github/yuroyami/kitepdf/javascript/PdfDocumentEvent;
+}
+
 public final class io/github/yuroyami/kitepdf/javascript/PdfScriptAlert {
 	public final fun getButtons ()I
 	public final fun getIcon ()I
@@ -190,6 +201,7 @@ public final class io/github/yuroyami/kitepdf/javascript/PdfScriptRunner : io/gi
 	public fun close ()V
 	public fun commit (Ljava/lang/String;Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun commitChoice (Ljava/lang/String;Lio/github/yuroyami/kitepdf/PdfChoiceSelection;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun documentEvent (Lio/github/yuroyami/kitepdf/javascript/PdfDocumentEvent;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun documentOpened (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun focus (Ljava/lang/String;ILkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun focus (Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
@@ -217,6 +229,7 @@ public final class io/github/yuroyami/kitepdf/javascript/PdfScriptRunner : io/gi
 	public final fun run (Lio/github/yuroyami/kitepdf/PdfAction$JavaScript;)Ljava/lang/String;
 	public fun runAction (Lio/github/yuroyami/kitepdf/PdfAction$JavaScript;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun runCalculations ()V
+	public final fun runDocumentEvent (Lio/github/yuroyami/kitepdf/javascript/PdfDocumentEvent;)Ljava/util/List;
 	public final fun runDocumentOpen ()Ljava/util/List;
 	public final fun runDocumentScripts ()Ljava/util/List;
 	public final fun runPageClose (I)Lio/github/yuroyami/kitepdf/core/script/KiteScriptException;

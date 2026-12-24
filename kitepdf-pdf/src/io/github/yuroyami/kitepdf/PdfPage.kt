@@ -248,11 +248,6 @@ public class PdfPage internal constructor(
     }
 
     /**
-     * The parsed operations of this page's content, through the document's cache (#118).
-     * [colorSpaces] names the colour spaces an inline image may use, so every reader
-     * splits the content at the same bytes (#266).
-     */
-    /**
      * Hands each operation of the page's content to [action], in order. Operations the
      * document has cached replay from the cache. A content stream longer than
      * [PdfDocument.streamedContentBytes] is parsed as it is drawn, one operation at a time, and never
@@ -273,6 +268,11 @@ public class PdfPage internal constructor(
         for (op in cached) if (!action(op)) return
     }
 
+    /**
+     * The parsed operations of this page's content, through the document's cache (#118).
+     * [colorSpaces] names the colour spaces an inline image may use, so every reader
+     * splits the content at the same bytes (#266).
+     */
     internal fun operations(colorSpaces: Map<String, io.github.yuroyami.kitepdf.core.render.KiteColorSpace>): List<io.github.yuroyami.kitepdf.content.Operation> {
         val parse = { io.github.yuroyami.kitepdf.content.ContentStreamParser.parse(contentBytes, colorSpaces) }
         val number = reference?.objectNumber ?: return parse()
@@ -392,7 +392,7 @@ public class PdfPage internal constructor(
         for ((reference, annotation) in annotationEntries.asReversed()) {
             if (annotation.subtype != PdfAnnotation.Subtype.Widget) continue
             val (field, index) = reference?.let { owners[it] } ?: continue
-            val hidden = formState?.hiddenOverride(field.fullyQualifiedName) ?: annotation.isHidden
+            val hidden = formState?.hiddenOverride(field.fullyQualifiedName, index) ?: annotation.isHidden
             if (hidden) continue
             val rect = annotation.rect
             if (x < rect.left || x > rect.right || y < rect.bottom || y > rect.top) continue
@@ -413,7 +413,7 @@ public class PdfPage internal constructor(
         for ((reference, annotation) in annotationEntries) {
             if (annotation.subtype != PdfAnnotation.Subtype.Widget) continue
             val (field, index) = reference?.let { owners[it] } ?: continue
-            val hidden = formState?.hiddenOverride(field.fullyQualifiedName) ?: annotation.isHidden
+            val hidden = formState?.hiddenOverride(field.fullyQualifiedName, index) ?: annotation.isHidden
             if (!hidden) out += PdfWidgetHit(field, field.widgets[index], index)
         }
         return out

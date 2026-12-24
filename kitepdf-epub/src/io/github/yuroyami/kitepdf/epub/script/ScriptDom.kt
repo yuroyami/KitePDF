@@ -48,6 +48,13 @@ internal class ScriptDom(
     /** Elements made by a script and not yet in the tree, and every fragment, by number. */
     private val fragments = HashSet<KiteXmlNode.Element>()
 
+    /** The fragment that holds what is in each `template` element, which has no children (HTML, 4.12.3; #1275), and the template of each. */
+    private val contents = HashMap<KiteXmlNode.Element, KiteXmlNode.Element>()
+    private val contentHosts = HashMap<KiteXmlNode.Element, KiteXmlNode.Element>()
+
+    /** Where the last look among the children of an element found a child, so that a walk goes on from there (#1253). */
+    private val lastIndex = HashMap<KiteXmlNode.Element, Int>()
+
     /** The documents a script made, each a tree of its own. */
     private val documents = HashSet<KiteXmlNode.Element>()
 
@@ -149,6 +156,7 @@ internal class ScriptDom(
         toLayout = to
         if (markup != null) readPrologue(markup)
         for (c in root.children) if (c is KiteXmlNode.Element) nameTree(c, root, emptyMap(), relayout = false)
+        fillTemplates(listOf(root))
         written.clear()
     }
 
@@ -466,32 +474,6 @@ internal class ScriptDom(
         if (address == null || "url(" !in value || address !in value) value else value.replace("$address#", "#")
 
     /**
-     * Where [b] is from [a], in the bits of `compareDocumentPosition` (DOM, 4.4): 2 before it, 4 after
-     * it, 8 around it, 16 inside it, and 1 and 32 for two trees, in the order the script met them.
-     */
-    fun compare(a: KiteXmlNode, b: KiteXmlNode): Int {
-        if (a === b) return 0
-        fun up(node: KiteXmlNode): List<KiteXmlNode> {
-            val out = arrayListOf(node)
-            var at = parentOf(node)
-            while (at != null) { out += at; at = parentOf(at) }
-            return out.asReversed()
-        }
-        val x = up(a)
-        val y = up(b)
-        if (x[0] !== y[0]) return 1 or 32 or (if (idOf(x[0]) > idOf(y[0])) 2 else 4)
-        var i = 0
-        while (i < x.size && i < y.size && x[i] === y[i]) i++
-        if (i == y.size) return 8 or 2
-        if (i == x.size) return 16 or 4
-        for (child in (x[i - 1] as KiteXmlNode.Element).children) {
-            if (child === x[i]) return 4
-            if (child === y[i]) return 2
-        }
-        return 1 or 32 or 4
-    }
-
-    /**
      * The name a parser gives [el] under [parent]. Its namespace is the one an `xmlns` attribute
      * declares, in an XML document; else SVG's for an `svg` element and MathML's for a `math`
      * one; else HTML's under a point where SVG or MathML holds HTML, as HTML's parser has it;
@@ -515,6 +497,31 @@ internal class ScriptDom(
         return Name(namespace, null, if (namespace == SVG_NS) SVG_TAG_CASE[el.tag] ?: el.tag else el.tag)
     }
 
+    private fun isTemplate(el: KiteXmlNode.Element): Boolean =
+        el.tag == "template" && nameOf(el).let { it.namespace == XHTML_NS && it.localName == "template" }
+
+    /** The fragment that holds what is in the `template` element [el], or null for any other element (HTML, 4.12.3; #1275). */
+    fun contentOf(el: KiteXmlNode.Element): KiteXmlNode.Element? = contents[el]
+        ?: if (isTemplate(el)) createFragment().also { contents[el] = it; contentHosts[it] = el } else null
+
+    /** The nodes that the markup of [el] holds: the content of a template, or the children of any other element. */
+    fun markupChildren(el: KiteXmlNode.Element): List<KiteXmlNode> = (contentOf(el) ?: el).children
+
+    /**
+     * Moves the children of every `template` element at and under [nodes], as a parser made them, into
+     * its content, where the parser of a browser puts them. The names of the nodes are known by now.
+     */
+    private fun fillTemplates(nodes: List<KiteXmlNode>) {
+        val templates = ArrayList<KiteXmlNode.Element>()
+        for (n in nodes) walk(n) { if (it is KiteXmlNode.Element && it.children.isNotEmpty() && isTemplate(it)) templates += it }
+        for (t in templates) {
+            val content = contentOf(t) ?: continue
+            val children = t.children.toList()
+            t.children.clear()
+            for (c in children) append(content, c)
+        }
+    }
+
     fun idOf(node: KiteXmlNode): Int = ids.getOrPut(node) { val id = nextId++; nodes[id] = node; id }
 
     /** How many nodes have a number, which a test counts (#885). */
@@ -523,9 +530,10 @@ internal class ScriptDom(
     /** Told of each element that [purge] forgets, so the canvas host can drop its context (#885). */
     var purged: ((KiteXmlNode.Element) -> Unit)? = null
 
+    /** The top of the tree of [node], which for a node in a template is the tree of the template, whose content lives as long. */
     private fun rootOf(node: KiteXmlNode): KiteXmlNode {
         var at: KiteXmlNode = node
-        while (true) at = parentOf(at) ?: return at
+        while (true) at = parentOf(at) ?: contentHosts[at] ?: return at
     }
 
     /** Whether [node] is in the document or in a document a script made, which keep their nodes. */
@@ -569,10 +577,14 @@ internal class ScriptDom(
     fun purge(id: Int) {
         val node = nodes[id] ?: return
         if (isKept(node)) return
-        walk(rootOf(node)) { n ->
+        val gone = ArrayList<KiteXmlNode>()
+        walk(rootOf(node)) { gone += it }
+        for (n in gone) {
             ids.remove(n)?.let { nodes.remove(it) }
             when (n) {
                 is KiteXmlNode.Element -> {
+                    lastIndex.remove(n)
+                    contents.remove(n)?.let { contentHosts.remove(it) }
                     fragments.remove(n); names.remove(n); attributeLists.remove(n); written.remove(n)
                     declarations.remove(n); quirksDocuments.remove(n)
                     purged?.invoke(n)
@@ -589,7 +601,10 @@ internal class ScriptDom(
         while (pending.isNotEmpty()) {
             val n = pending.removeLast()
             visit(n)
-            if (n is KiteXmlNode.Element) for (c in n.children) pending.addLast(c)
+            if (n is KiteXmlNode.Element) {
+                for (c in n.children) pending.addLast(c)
+                contents[n]?.let(pending::addLast)
+            }
         }
     }
 
@@ -600,6 +615,46 @@ internal class ScriptDom(
     fun parentOf(node: KiteXmlNode): KiteXmlNode.Element? = when (node) {
         is KiteXmlNode.Element -> node.parent
         is KiteXmlNode.Text, is KiteXmlNode.Comment -> leafParents[node]
+    }
+
+    /**
+     * The place of [child] among the children of its parent [parent], or -1. The search starts at both ends
+     * and goes both ways from the place of the last one, so a loop over a long list, which asks for a
+     * neighbour each time, looks at a few children and not at all of them (#1253).
+     */
+    private fun indexIn(parent: KiteXmlNode.Element, child: KiteXmlNode): Int {
+        val children = parent.children
+        val size = children.size
+        if (size <= SHORT_LIST) return children.indexOfFirst { it === child }
+        val hint = (lastIndex[parent] ?: 0).coerceIn(0, size - 1)
+        for (d in 0 until size) {
+            for (i in intArrayOf(d, size - 1 - d, hint - d, hint + d)) {
+                if (i in 0 until size && children[i] === child) {
+                    lastIndex[parent] = i
+                    return i
+                }
+            }
+        }
+        return -1
+    }
+
+    /** The first child of [parent], or the last when [last], an element when [elementsOnly], or null. */
+    fun child(parent: KiteXmlNode.Element, last: Boolean, elementsOnly: Boolean): KiteXmlNode? = when {
+        last -> parent.children.lastOrNull { !elementsOnly || it is KiteXmlNode.Element }
+        else -> parent.children.firstOrNull { !elementsOnly || it is KiteXmlNode.Element }
+    }
+
+    /** The nearest sibling of [node] before it, or after it when [next], an element when [elementsOnly], or null. */
+    fun sibling(node: KiteXmlNode, next: Boolean, elementsOnly: Boolean): KiteXmlNode? {
+        val parent = parentOf(node) ?: return null
+        val children = parent.children
+        val step = if (next) 1 else -1
+        var i = indexIn(parent, node) + step
+        while (i in children.indices) {
+            if (!elementsOnly || children[i] is KiteXmlNode.Element) return children[i]
+            i += step
+        }
+        return null
     }
 
     /**
@@ -712,7 +767,7 @@ internal class ScriptDom(
         if (kind(parent) != 9) return if (childKind == 10) error else null
         if (childKind == 3 || childKind == 4) return error
         val siblings = parent.children
-        val at = if (before == null) siblings.size else siblings.indexOfFirst { it === before }
+        val at = if (before == null) siblings.size else indexIn(parent, before)
         val element = when (childKind) {
             1 -> true
             11 -> {
@@ -742,7 +797,7 @@ internal class ScriptDom(
             return
         }
         detach(child)
-        val at = if (before == null) parent.children.size else parent.children.indexOfFirst { it === before }
+        val at = if (before == null) parent.children.size else indexIn(parent, before)
         parent.children.add(at, child)
         link(parent, child)
         changed()
@@ -758,7 +813,8 @@ internal class ScriptDom(
 
     private fun detach(child: KiteXmlNode) {
         val old = parentOf(child) ?: return
-        old.children.removeAll { it === child }
+        val at = indexIn(old, child)
+        if (at >= 0) old.children.removeAt(at)
         when (child) {
             is KiteXmlNode.Element -> child.parent = null
             is KiteXmlNode.Text, is KiteXmlNode.Comment -> leafParents.remove(child)
@@ -799,9 +855,64 @@ internal class ScriptDom(
         var at: KiteXmlNode.Element? = of
         while (at != null) {
             if (at === candidate) return true
-            at = at.parent
+            // A template holds the nodes of its content too (DOM Standard, 4.2.3: host-including inclusive ancestor).
+            at = at.parent ?: contentHosts[at]
         }
         return false
+    }
+
+    /**
+     * Where [other] is against [node], as the bits of `compareDocumentPosition` (DOM Standard, 4.4; #1260).
+     * Two nodes of different trees keep one order between them: that of their numbers.
+     */
+    fun position(node: KiteXmlNode, other: KiteXmlNode): Int {
+        if (node === other) return 0
+        val a = pathTo(node)
+        val b = pathTo(other)
+        if (a[0] !== b[0]) return DISCONNECTED or IMPLEMENTATION_SPECIFIC or if (idOf(other) < idOf(node)) PRECEDING else FOLLOWING
+        var i = 1
+        while (i < a.size && i < b.size && a[i] === b[i]) i++
+        if (i == b.size) return CONTAINS or PRECEDING
+        if (i == a.size) return CONTAINED_BY or FOLLOWING
+        val parent = a[i - 1] as KiteXmlNode.Element
+        return if (indexIn(parent, b[i]) < indexIn(parent, a[i])) PRECEDING else FOLLOWING
+    }
+
+    /** The nodes from the root of [node]'s tree down to [node]. */
+    private fun pathTo(node: KiteXmlNode): List<KiteXmlNode> =
+        generateSequence(node) { parentOf(it) }.toMutableList().apply { reverse() }
+
+    /** Whether [a] and [b] are equal, as `isEqualNode` has it: of one kind, with the same names, data, attributes in any order and children (DOM Standard, 4.4). */
+    fun equal(a: KiteXmlNode, b: KiteXmlNode): Boolean {
+        // A loop and a stack of its own, so a script's depth costs no call stack (#955).
+        val pending = ArrayList<Pair<KiteXmlNode, KiteXmlNode>>()
+        pending.add(a to b)
+        while (pending.isNotEmpty()) {
+            val (x, y) = pending.removeAt(pending.lastIndex)
+            if (x === y) continue
+            if (kind(x) != kind(y)) return false
+            if (x is KiteXmlNode.Element && y is KiteXmlNode.Element) {
+                if (kind(x) == 1 && !sameElement(x, y)) return false
+                if (x.children.size != y.children.size) return false
+                for (i in x.children.indices) pending.add(x.children[i] to y.children[i])
+            } else {
+                if (textOf(x) != textOf(y) || target(x) != target(y)) return false
+                val d = doctype(x)
+                val e = doctype(y)
+                if (d?.name != e?.name || d?.publicId != e?.publicId || d?.systemId != e?.systemId) return false
+            }
+        }
+        return true
+    }
+
+    private fun sameElement(a: KiteXmlNode.Element, b: KiteXmlNode.Element): Boolean {
+        val x = nameOf(a)
+        val y = nameOf(b)
+        if (x.namespace != y.namespace || x.prefix != y.prefix || x.localName != y.localName) return false
+        val mine = attributes(a)
+        val theirs = attributes(b)
+        return mine.size == theirs.size &&
+            mine.all { m -> theirs.any { it.namespace == m.namespace && it.localName == m.localName && it.value == m.value } }
     }
 
     /** True when [node] is in the document, not in a fragment or on its own. */
@@ -830,6 +941,7 @@ internal class ScriptDom(
                 attributeLists[out] = attributes(node)
             }
             if (deep) for (c in node.children) append(out, clone(c, true))
+            if (deep) contents[node]?.let { from -> val to = contentOf(out) ?: return@let; for (c in from.children) append(to, clone(c, true)) }
             out
         }
     }
@@ -930,7 +1042,7 @@ internal class ScriptDom(
     /** [node] as HTML: its children only, or the element itself too when [outer]. */
     fun html(node: KiteXmlNode, outer: Boolean): String = buildString {
         if (outer || node !is KiteXmlNode.Element) serialize(node, this)
-        else for (c in (node as KiteXmlNode.Element).children) serialize(c, this)
+        else for (c in markupChildren(node as KiteXmlNode.Element)) serialize(c, this)
     }
 
     /** [node] as HTML into [out]. A loop and a stack of its own walk the tree, so a script's depth costs no call stack (#955). */
@@ -960,7 +1072,7 @@ internal class ScriptDom(
                     out.append('<').append(n.tag)
                     for (a in attributes(n)) out.append(' ').append(serializedName(a)).append("=\"").append(escape(a.value, attribute = true)).append('"')
                     out.append('>')
-                    if (n.tag !in VOID) stack.add(n.children.toList().iterator() to n)
+                    if (n.tag !in VOID) stack.add(markupChildren(n).toList().iterator() to n)
                 }
             }
         }
@@ -995,6 +1107,7 @@ internal class ScriptDom(
             val children = htmlDocument(markup).toMutableList()
             found.doctype?.let { insertDoctype(children, it, found.commentsBefore) }
             for (c in children) append(doc, c)
+            fillTemplates(listOf(doc))
             return doc to null
         }
         val parsed = XmlReader.document(markup)
@@ -1003,6 +1116,7 @@ internal class ScriptDom(
             take(parsed)
             parsed.declaration?.let { declarations[doc] = it }
             for (c in parsed.nodes) append(doc, c)
+            fillTemplates(listOf(doc))
             return doc to null
         }
         val root = KiteXmlNode.Element("parsererror", emptyMap())
@@ -1061,7 +1175,7 @@ internal class ScriptDom(
     fun xmlChildren(el: KiteXmlNode.Element): String = buildString {
         val writer = XmlWriter(this)
         val prefixes = hashMapOf<String?, MutableList<String>>(XML_NS to mutableListOf("xml"))
-        for (c in el.children) writer.node(c, null, prefixes)
+        for (c in markupChildren(el)) writer.node(c, null, prefixes)
     }
 
     /** The XML serialization algorithm, over this tree. [prefixes] is its namespace prefix map. */
@@ -1099,7 +1213,8 @@ internal class ScriptDom(
                         } else {
                             val open = element(node, step.context, step.prefixes) ?: continue
                             steps.add(Close(open.qualified))
-                            for (i in node.children.indices.reversed()) steps.add(Visit(node.children[i], open.inherited, open.prefixes))
+                            val inside = markupChildren(node)
+                            for (i in inside.indices.reversed()) steps.add(Visit(inside[i], open.inherited, open.prefixes))
                         }
                 }
             }
@@ -1184,8 +1299,7 @@ internal class ScriptDom(
                 if (prefix != null) out.append(prefix).append(':')
                 out.append(a.localName).append("=\"").append(attributeValue(a.value)).append('"')
             }
-            val children = el.children
-            if (children.isEmpty() && (ns != XHTML_NS || name.localName in VOID)) {
+            if (markupChildren(el).isEmpty() && (ns != XHTML_NS || name.localName in VOID)) {
                 out.append(if (ns == XHTML_NS) " />" else "/>")
                 return null
             }
@@ -1237,8 +1351,9 @@ internal class ScriptDom(
      */
     fun setHtml(el: KiteXmlNode.Element, html: String, xml: Boolean = false): String? {
         val parsed = if (xml) parseXml(html, el).let { (nodes, error) -> error?.let { return it }; nodes } else parse(html, el)
-        clearChildren(el)
-        for (c in parsed) append(el, c)
+        val into = contentOf(el) ?: el
+        clearChildren(into)
+        for (c in parsed) append(into, c)
         changed()
         return null
     }
@@ -1299,6 +1414,7 @@ internal class ScriptDom(
         parsed.error?.let { return emptyList<KiteXmlNode>() to if (it.namespace) "NamespaceError" else "SyntaxError" }
         take(parsed)
         for (c in parsed.nodes) if (c is KiteXmlNode.Element) c.parent = null
+        fillTemplates(parsed.nodes)
         return parsed.nodes to null
     }
 
@@ -1348,6 +1464,7 @@ internal class ScriptDom(
             }
             registerTexts(c)
         }
+        fillTemplates(parsed)
         return parsed
     }
 
@@ -1501,6 +1618,17 @@ internal class ScriptDom(
     }
 
     companion object {
+        // The bits of compareDocumentPosition (DOM Standard, 4.4).
+        private const val DISCONNECTED = 1
+        private const val PRECEDING = 2
+        private const val FOLLOWING = 4
+        private const val CONTAINS = 8
+        private const val CONTAINED_BY = 16
+        private const val IMPLEMENTATION_SPECIFIC = 32
+
+        /** Up to how many children a look goes through all of them, with no place kept (#1253). */
+        private const val SHORT_LIST = 16
+
         /** The state key that marks a canvas whose drawing a snapshot holds (#501). */
         const val CANVAS_STATE = "canvas"
 

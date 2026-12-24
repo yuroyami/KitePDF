@@ -276,13 +276,13 @@ internal object TextShaper {
         }
     }
 
+    /** The variation selectors, U+FE00 to U+FE0F and U+E0100 to U+E01EF, and the Mongolian ones. */
+    fun isVariationSelector(cp: Int): Boolean = cp in 0xFE00..0xFE0F || cp in 0xE0100..0xE01EF || cp in 0x180B..0x180D || cp == 0x180F
+
     /**
      * True for a character HarfBuzz treats as default ignorable, which draws nothing. HarfBuzz
      * leaves out the Hangul fillers, which fonts draw as spacing glyphs.
      */
-    /** The variation selectors, U+FE00 to U+FE0F and U+E0100 to U+E01EF, and the Mongolian ones. */
-    fun isVariationSelector(cp: Int): Boolean = cp in 0xFE00..0xFE0F || cp in 0xE0100..0xE01EF || cp in 0x180B..0x180D || cp == 0x180F
-
     fun isDefaultIgnorable(cp: Int): Boolean =
         cp == 0x00AD || cp == 0x034F || cp == 0x061C || cp in 0x17B4..0x17B5 || cp in 0x180B..0x180E ||
             cp in 0x200B..0x200F || cp in 0x202A..0x202E || cp in 0x2060..0x206F ||

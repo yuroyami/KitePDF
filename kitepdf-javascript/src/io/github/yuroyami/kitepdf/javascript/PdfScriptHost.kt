@@ -43,6 +43,8 @@ internal class PdfScriptHost(
     private val document: PdfDocument,
     private val state: PdfFormState,
     private val hooks: Hooks,
+    /** Reads the text of a page, which a test counts. */
+    private val pageText: (io.github.yuroyami.kitepdf.PdfPage) -> String = { it.extractText() },
 ) {
 
     /** What the host application does with the things a script asks for. */
@@ -76,10 +78,15 @@ internal class PdfScriptHost(
     fun bind(engine: KiteScriptEngine) {
         // ISO 32000-1, 12.7.3.2: a field with kids is a field in its own right, named by its own
         // qualified name, and Field.getArray answers the terminal fields under it (#753).
-        engine.defineFunction("__kite.hasField") { args -> terminalFieldsUnder(args.str(0)).isNotEmpty() }
+        engine.defineFunction("__kite.findField") { args -> findField(args.str(0)) }
         engine.defineFunction("__kite.fieldKids") { args -> terminalFieldsUnder(args.str(0)) }
-        engine.defineFunction("__kite.fieldProp") { args -> fieldProp(args.str(0), args.str(1)) }
-        engine.defineFunction("__kite.setFieldProp") { args -> setFieldProp(args.str(0), args.str(1), args.getOrNull(2)); null }
+        engine.defineFunction("__kite.fieldProp") { args -> fieldProp(args.str(0), args.str(1), args.widget(2)) }
+        engine.defineFunction("__kite.setFieldProp") { args ->
+            setFieldProp(args.str(0), args.str(1), args.getOrNull(2), args.widget(3))
+            null
+        }
+        engine.defineFunction("__kite.checkBox") { args -> checkBox(args.str(0), args.int(1), args.bool(2)); null }
+        engine.defineFunction("__kite.boxState") { args -> boxState(args.str(0), args.int(1), args.bool(2)) }
         engine.defineFunction("__kite.nthFieldName") { args ->
             document.formFields.getOrNull(args.int(0))?.fullyQualifiedName ?: ""
         }
@@ -88,7 +95,8 @@ internal class PdfScriptHost(
         engine.defineFunction("__kite.insertItem") { args -> insertItem(args.str(0), args.str(1), args.int(3)); null }
         engine.defineFunction("__kite.deleteItem") { args -> deleteItem(args.str(0), args.int(1)); null }
         engine.defineFunction("__kite.docProp") { args -> docProp(args.str(0)) }
-        engine.defineFunction("__kite.pageWords") { args -> pageWords(args.int(0)) }
+        engine.defineFunction("__kite.pageWordCount") { args -> (pageWords(args.int(0))?.words?.size ?: 0).toDouble() }
+        engine.defineFunction("__kite.pageWord") { args -> pageWords(args.int(0))?.words?.getOrNull(args.int(1)).orEmpty() }
         engine.defineFunction("__kite.pageBox") { args -> pageBox(args.str(0), args.int(1)) }
         engine.defineFunction("__kite.annots") { args -> annots(args.int(0)) }
         engine.defineFunction("__kite.links") { args -> links(args.int(0)) }
@@ -102,6 +110,7 @@ internal class PdfScriptHost(
         }
         engine.defineFunction("__kite.clearTimer") { args -> clearTimer(args.double(0).toInt()); null }
         engine.defineFunction("__kite.action") { args -> action(args.str(0), args.map(1)); null }
+        engine.defineFunction("__kite.sourceRead") { sourceRead = true; null }
         engine.defineFunction("__kite.eventResult") { args ->
             val map = args.map(0)
             lastEventResult = EventResult(
@@ -115,17 +124,34 @@ internal class PdfScriptHost(
 
     /* ─── fields ────────────────────────────────────────────────────────── */
 
-    private fun fieldProp(name: String, prop: String): Any? {
+    /**
+     * What `getField` finds under [name]: the field and -1, or the field and the widget for a name such
+     * as `choice.1`, whose last part counts the widgets of the field from 0 (Acrobat JavaScript,
+     * Doc.getField; #1256). A field that has the whole name wins, as in PDFium's `ParseFieldName`.
+     */
+    private fun findField(name: String): List<Any>? {
+        if (terminalFieldsUnder(name).isNotEmpty()) return listOf(name, -1.0)
+        val last = name.substringAfterLast('.', "")
+        if (last.isEmpty() || last.any { it !in '0'..'9' }) return null
+        val base = name.substringBeforeLast('.')
+        val index = last.toIntOrNull() ?: return null
+        val field = document.formField(base) ?: return null
+        return if (index in field.widgets.indices) listOf(base, index.toDouble()) else null
+    }
+
+    private fun fieldProp(name: String, prop: String, widgetIndex: Int): Any? {
         val field = document.formField(name) ?: return null
+        // The one widget a `name.n` field stands for, or the first one of the whole field.
+        val widget = field.widgets.getOrNull(widgetIndex.coerceAtLeast(0))
         return when (prop) {
             "value" -> choiceValue(field) ?: state.value(name) ?: ""
             "type" -> typeName(field)
             "readonly" -> state.isReadOnly(name)
-            "hidden" -> state.isHidden(name)
+            "hidden" -> if (widgetIndex < 0) state.isHidden(name) else state.isHidden(name, widgetIndex)
             "required" -> (field.flags and REQUIRED) != 0
             "multiline" -> field.isMultiline
-            "page" -> document.pageIndexOfField(field)?.toDouble() ?: -1.0
-            "rect" -> field.rect?.let { listOf(it.left, it.top, it.right, it.bottom) }
+            "page" -> (if (widgetIndex < 0) document.pageIndexOfField(field) else pageOf(widget))?.toDouble() ?: -1.0
+            "rect" -> (widget?.rect ?: field.rect)?.let { listOf(it.left, it.top, it.right, it.bottom) }
             "numItems" -> ((field.choiceOptions.maxOfOrNull { it.index } ?: -1) + 1).toDouble()
             "defaultValue" -> field.defaultValue ?: ""
             "charLimit" -> (field.maxLength ?: 0).toDouble()
@@ -135,15 +161,13 @@ internal class PdfScriptHost(
             "multipleSelection" -> field.isMultiSelect
             "commitOnSelChange" -> field.commitOnSelectionChange
             "password" -> (field.flags and PASSWORD) != 0
-            "checked" -> isChecked(field)
-            "defaultChecked" -> (field.defaultValue ?: "").let { it.isNotEmpty() && it != "Off" }
-            "caption" -> field.widgets.firstOrNull()?.caption ?: ""
+            "caption" -> widget?.caption ?: ""
             "currentValueIndices" -> state.choiceSelection(name)?.indices.orEmpty().let { indices ->
                 when (indices.size) { 0 -> -1.0; 1 -> indices.single().toDouble(); else -> indices.map { it.toDouble() } }
             }
             "userName" -> field.tooltip ?: ""
             "textSize" -> textSizeOf(field)
-            "borderStyle" -> field.widgets.firstOrNull()?.borderStyle ?: "solid"
+            "borderStyle" -> widget?.borderStyle ?: "solid"
             "lineWidth" -> 1.0
             "textColor" -> state.textColor(name)?.let { c ->
                 listOf(when (c.size) { 1 -> "G"; 3 -> "RGB"; else -> "CMYK" }) + c
@@ -153,15 +177,31 @@ internal class PdfScriptHost(
         }
     }
 
-    private fun setFieldProp(name: String, prop: String, value: Any?) {
+    /** The page that lists [widget] among its annotations, or null. */
+    @OptIn(io.github.yuroyami.kitepdf.core.KiteRawApi::class)
+    private fun pageOf(widget: PdfFormField.Widget?): Int? {
+        val reference = widget?.reference ?: return null
+        return document.pages.indexOfFirst { reference in it.annotationReferences }.takeIf { it >= 0 }
+    }
+
+    /** Stores a value a script set, and tells the runner, which then calculates and formats (#1269). */
+    private fun setValue(name: String, value: String) {
+        state.setValue(name, value)
+        valueChanged?.invoke(name)
+    }
+
+    private fun setChoice(name: String, selection: PdfChoiceSelection) {
+        if (state.setChoiceSelection(name, selection)) valueChanged?.invoke(name)
+    }
+
+    private fun setFieldProp(name: String, prop: String, value: Any?, widgetIndex: Int) {
         val field = document.formField(name) ?: return
         when (prop) {
             "value" -> if (field.type == PdfFormField.FieldType.Choice) {
-                choiceSelection(field, value)?.let { state.setChoiceSelection(name, it) }
-            } else state.setValue(name, text(value))
-            "hidden" -> state.setHidden(name, value == true)
+                choiceSelection(field, value)?.let { setChoice(name, it) }
+            } else setValue(name, text(value))
+            "hidden" -> if (widgetIndex < 0) state.setHidden(name, value == true) else state.setHidden(name, widgetIndex, value == true)
             "readonly" -> state.setReadOnly(name, value == true)
-            "checked" -> state.setValue(name, if (value == true) onStateOf(field) else "Off")
             "currentValueIndices" -> {
                 val values = if (value is List<*>) value else listOf(value)
                 val indices = values.map { entry ->
@@ -169,7 +209,7 @@ internal class PdfScriptHost(
                     if (!number.isFinite() || number % 1.0 != 0.0 || number < -1.0 || number > Int.MAX_VALUE) return
                     number.toInt()
                 }
-                state.setChoiceSelection(name, PdfChoiceSelection(if (indices == listOf(-1)) emptyList() else indices))
+                setChoice(name, PdfChoiceSelection(if (indices == listOf(-1)) emptyList() else indices))
             }
             // Acrobat JavaScript, Field.textColor: a colour array, drawn in the field's text (#766).
             "textColor" -> textColorOf(value)?.let { state.setTextColor(name, it.ifEmpty { null }) }
@@ -221,19 +261,33 @@ internal class PdfScriptHost(
         PdfFormField.FieldType.Unknown -> "text"
     }
 
-
-
-    /** A check box or radio button is on when its value is a state name other than `Off`. */
-    private fun isChecked(field: PdfFormField): Boolean {
-        val value = state.value(field.fullyQualifiedName) ?: return false
-        return value.isNotEmpty() && value != "Off"
+    /**
+     * Whether check box or radio button [index] of the field is on, or is so by default (#1247). Null
+     * when the field has no such button. The buttons of one field differ by the name of their on state
+     * (ISO 32000-1, 12.7.4.2.4); a field with one button is on for any value but `Off`.
+     */
+    private fun boxState(name: String, index: Int, byDefault: Boolean): Boolean? {
+        val field = boxField(name, index) ?: return null
+        val value = (if (byDefault) field.defaultValue else state.value(name)).orEmpty()
+        if (value.isEmpty() || value == "Off") return false
+        return field.widgets.size == 1 || value == field.widgets[index].onStateName
     }
 
-    /** The state name that turns this field on, which a script sets through `checkThisBox`. */
-    private fun onStateOf(field: PdfFormField): String =
-        field.widgets.firstOrNull { it.onStateName != null }?.onStateName ?: "Yes"
+    /** `checkThisBox`: turns button [index] of the field on, or off when it is the one that is on (#1247). */
+    private fun checkBox(name: String, index: Int, on: Boolean) {
+        val field = boxField(name, index) ?: return
+        if (on) {
+            val onState = field.widgets[index].onStateName ?: if (field.widgets.size == 1) "Yes" else return
+            setValue(name, onState)
+        } else if (boxState(name, index, byDefault = false) == true) {
+            setValue(name, "Off")
+        }
+    }
 
-
+    /** The check box or radio button field [name], when it has a widget [index]. */
+    private fun boxField(name: String, index: Int): PdfFormField? = document.formField(name)?.takeIf {
+        it.type == PdfFormField.FieldType.Button && (it.flags and PUSH_BUTTON) == 0 && index in it.widgets.indices
+    }
 
     private fun itemAt(name: String, index: Int, exportValue: Boolean): String {
         val options = document.formField(name)?.choiceOptions ?: return ""
@@ -307,9 +361,22 @@ internal class PdfScriptHost(
     @kotlin.concurrent.Volatile
     var fileName: String = ""
 
-    private fun pageWords(pageIndex: Int): List<String> {
-        val page = document.pages.getOrNull(pageIndex) ?: return emptyList()
-        return pageWordsOf(page.extractText())
+    /** What the word queries know of one page. The words are found once, and their places when a script asks for one. */
+    private class PageWords(val words: List<String>, val quads: Lazy<Map<String, List<List<Double>>>>)
+
+    /**
+     * The words of the pages a script asked for last (#1265). Scripts read a page word by word, and its
+     * content does not change, so one extraction serves the whole loop.
+     */
+    private val wordCache = LinkedHashMap<Int, PageWords>()
+
+    private fun pageWords(pageIndex: Int): PageWords? {
+        val page = document.pages.getOrNull(pageIndex) ?: return null
+        // Taken out and put back, so the page used last is the last to go.
+        val kept = wordCache.remove(pageIndex) ?: PageWords(pageWordsOf(pageText(page)), lazy { placedWords(page) })
+        wordCache[pageIndex] = kept
+        if (wordCache.size > MAX_WORD_PAGES) wordCache.remove(wordCache.keys.first())
+        return kept
     }
 
     /** The pages [pageIndex] names, or every page for -1. */
@@ -356,11 +423,15 @@ internal class PdfScriptHost(
      * occurrence of the same text. Empty when it cannot be placed.
      */
     private fun wordQuads(pageIndex: Int, wordIndex: Int): List<Double> {
-        val page = document.pages.getOrNull(pageIndex) ?: return emptyList()
-        val words = pageWordsOf(page.extractText())
-        val word = words.getOrNull(wordIndex) ?: return emptyList()
-        val occurrence = words.subList(0, wordIndex).count { it == word }
-        var seen = 0
+        val known = pageWords(pageIndex) ?: return emptyList()
+        val word = known.words.getOrNull(wordIndex) ?: return emptyList()
+        val occurrence = known.words.subList(0, wordIndex).count { it == word }
+        return known.quads.value[word]?.getOrNull(occurrence).orEmpty()
+    }
+
+    /** The quads of the page's placed words, by the text of the word and in the order of the page. */
+    private fun placedWords(page: io.github.yuroyami.kitepdf.PdfPage): Map<String, List<List<Double>>> {
+        val out = HashMap<String, MutableList<List<Double>>>()
         for (block in page.structuredText.blocks) for (line in block.lines) for (span in line.spans) {
             val edges = span.charEdgePoints
             var i = 0
@@ -369,17 +440,16 @@ internal class PdfScriptHost(
                 if (text[i].isWhitespace() || text[i] == '\u00A0') { i++; continue }
                 var j = i
                 while (j < text.length && !(text[j].isWhitespace() || text[j] == '\u00A0')) j++
-                if (text.substring(i, j) == word && seen++ == occurrence) {
-                    val x0 = edges?.getOrNull(i)?.first ?: span.bounds.left
-                    val x1 = edges?.getOrNull(j)?.first ?: span.bounds.right
-                    val left = minOf(x0, x1)
-                    val right = maxOf(x0, x1)
-                    return listOf(left, span.bounds.top, right, span.bounds.top, left, span.bounds.bottom, right, span.bounds.bottom)
-                }
+                val x0 = edges?.getOrNull(i)?.first ?: span.bounds.left
+                val x1 = edges?.getOrNull(j)?.first ?: span.bounds.right
+                val left = minOf(x0, x1)
+                val right = maxOf(x0, x1)
+                out.getOrPut(text.substring(i, j)) { ArrayList() } +=
+                    listOf(left, span.bounds.top, right, span.bounds.top, left, span.bounds.bottom, right, span.bounds.bottom)
                 i = j
             }
         }
-        return emptyList()
+        return out
     }
 
     /**
@@ -444,8 +514,17 @@ internal class PdfScriptHost(
         hooks.onRequest(request)
     }
 
+    /** Hands [request] to the host, for a script or for an action that a trigger chains (#1278). */
+    fun request(request: PdfScriptRequest): Unit = hooks.onRequest(request)
+
     /** Set by the runner, because a calculation round is the runner's own job. */
     var calculateNow: (() -> Unit)? = null
+
+    /** Whether a calculate script read `event.source` since the runner last cleared this (#1269). */
+    var sourceRead: Boolean = false
+
+    /** Called when a script changed the value of the field it names, or of several fields for null. Set by the runner. */
+    var valueChanged: ((String?) -> Unit)? = null
 
     /**
      * `doc.resetForm`: every field, or the ones named and every field below them, gets its
@@ -458,6 +537,7 @@ internal class PdfScriptHost(
             else -> listOf(text(fields))
         }
         state.resetForm(names)
+        valueChanged?.invoke(null)
     }
 
     /* ─── timers ────────────────────────────────────────────────────────── */
@@ -523,6 +603,8 @@ internal class PdfScriptHost(
     private fun List<Any?>.str(index: Int): String = text(getOrNull(index))
     private fun List<Any?>.int(index: Int): Int = (getOrNull(index) as? Double)?.toInt() ?: 0
     private fun List<Any?>.double(index: Int): Double = (getOrNull(index) as? Double) ?: 0.0
+    /** A widget index, -1 for the whole field. */
+    private fun List<Any?>.widget(index: Int): Int = (getOrNull(index) as? Double)?.toInt() ?: -1
     private fun List<Any?>.bool(index: Int): Boolean = getOrNull(index) == true
 
     @Suppress("UNCHECKED_CAST")
@@ -539,6 +621,9 @@ internal class PdfScriptHost(
         const val COMB = 1 shl 24
     }
 }
+
+/** How many pages the word queries of a script remember (#1265). */
+private const val MAX_WORD_PAGES = 4
 
 /** The most timers one document may have set at once (#959). */
 private const val MAX_TIMERS = 1000

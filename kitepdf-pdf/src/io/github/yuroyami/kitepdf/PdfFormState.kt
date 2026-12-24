@@ -35,6 +35,9 @@ public class PdfFormState(private val document: PdfDocument) {
     private val choices = HashMap<String, PdfChoiceSelection>()
     private val fieldChanges = HashMap<String, Int>()
     private val hidden = HashMap<String, Boolean>()
+
+    /** What [setHidden] said of single widgets, by field and widget index. */
+    private val hiddenWidgets = HashMap<String, Map<Int, Boolean>>()
     private val readOnly = HashMap<String, Boolean>()
     private val textColors = HashMap<String, List<Double>>()
     private val formatted = HashMap<String, String>()
@@ -67,6 +70,7 @@ public class PdfFormState(private val document: PdfDocument) {
             copy.choices.putAll(choices)
             copy.fieldChanges.putAll(fieldChanges)
             copy.hidden.putAll(hidden)
+            copy.hiddenWidgets.putAll(hiddenWidgets)
             copy.readOnly.putAll(readOnly)
             copy.textColors.putAll(textColors)
             copy.formatted.putAll(formatted)
@@ -145,12 +149,13 @@ public class PdfFormState(private val document: PdfDocument) {
             io.github.yuroyami.kitepdf.core.kiteWarn { "form: refused invalid choice for $fieldName" }
             return false
         }
-        val sourceHidden = isHidden(fieldName)
+        // A visibility that changes after this moves the field's revision, which the lock below checks.
+        val hiddenNow = isHidden(fieldName)
         val scalar = field.choiceValues(valid).firstOrNull() ?: ""
         var event: Change? = null
         val accepted = lock.withLock {
             if (expectedRevision != null && ((fieldChanges[fieldName] ?: 0) != expectedRevision ||
-                    (readOnly[fieldName] ?: field.isReadOnly) || (hidden[fieldName] ?: sourceHidden))) return@withLock false
+                    (readOnly[fieldName] ?: field.isReadOnly) || hiddenNow)) return@withLock false
             if ((choices[fieldName] ?: field.choiceSelection) != valid) {
                 choices[fieldName] = valid
                 values[fieldName] = scalar
@@ -254,11 +259,12 @@ public class PdfFormState(private val document: PdfDocument) {
         val allNames = document.formFields.map { it.fullyQualifiedName }
         val touched = lock.withLock {
             for (name in allNames) invalidate(name)
-            if (values.isEmpty() && hidden.isEmpty() && readOnly.isEmpty() && textColors.isEmpty() && formatted.isEmpty()) return
-            val names = values.keys + hidden.keys + readOnly.keys + textColors.keys + formatted.keys
+            if (values.isEmpty() && hidden.isEmpty() && hiddenWidgets.isEmpty() && readOnly.isEmpty() && textColors.isEmpty() && formatted.isEmpty()) return
+            val names = values.keys + hidden.keys + hiddenWidgets.keys + readOnly.keys + textColors.keys + formatted.keys
             values.clear()
             choices.clear()
             hidden.clear()
+            hiddenWidgets.clear()
             readOnly.clear()
             textColors.clear()
             formatted.clear()
@@ -271,18 +277,46 @@ public class PdfFormState(private val document: PdfDocument) {
     /**
      * Whether the field is drawn: what this state says, or the Hidden flag of the
      * field's own widget (ISO 32000-1 §12.5.3, Table 165, bit 2). A script changes
-     * it through `field.display` or `field.hidden`.
+     * it through `field.display` or `field.hidden`. A field whose widgets were hidden one at a
+     * time counts as hidden when none of them shows.
      */
     public fun isHidden(fieldName: String): Boolean {
-        lock.withLock { hidden[fieldName] }?.let { return it }
-        val widget = document.formField(fieldName)?.widgets?.firstOrNull() ?: return false
+        val (single, whole) = lock.withLock { hiddenWidgets[fieldName] to hidden[fieldName] }
+        val widgets = document.formField(fieldName)?.widgets.orEmpty()
+        if (single != null) return widgets.indices.all { single[it] ?: whole ?: isHiddenInFile(widgets[it]) }
+        return whole ?: isHiddenInFile(widgets.firstOrNull())
+    }
+
+    /**
+     * Whether widget [widgetIndex] of the field is hidden, where the index is its place in
+     * [PdfFormField.widgets]: what this state says of the widget, or of the whole field, or the
+     * Hidden flag of that widget (ISO 32000-1 §12.5.3, Table 165, bit 2). A field drawn in several
+     * places may show one and hide another. False when the field has no such widget (#1256).
+     */
+    public fun isHidden(fieldName: String, widgetIndex: Int): Boolean {
+        val widget = document.formField(fieldName)?.widgets?.getOrNull(widgetIndex) ?: return false
+        return hiddenOverride(fieldName, widgetIndex) ?: isHiddenInFile(widget)
+    }
+
+    private fun isHiddenInFile(widget: PdfFormField.Widget?): Boolean {
+        if (widget == null) return false
         val flags = (widget.dict["F"]?.resolve(document) as? io.github.yuroyami.kitepdf.core.parser.PdfInt)
             ?.value?.toInt() ?: 0
         return (flags and HIDDEN_FLAG) != 0
     }
 
-    /** What this state says about the field's visibility, or null when it leaves that to the file. */
-    internal fun hiddenOverride(fieldName: String): Boolean? = lock.withLock { hidden[fieldName] }
+    /** What this state says about the visibility of one widget, or null when it leaves that to the file. */
+    internal fun hiddenOverride(fieldName: String, widgetIndex: Int): Boolean? =
+        lock.withLock { hiddenWidgets[fieldName]?.get(widgetIndex) ?: hidden[fieldName] }
+
+    /** The same for the widget whose annotation dictionary is [widget], which a renderer holds. */
+    internal fun hiddenOverride(fieldName: String, widget: PdfDictionary): Boolean? {
+        val (single, whole) = lock.withLock { hiddenWidgets[fieldName] to hidden[fieldName] }
+        if (single == null) return whole
+        val widgets = document.formField(fieldName)?.widgets.orEmpty()
+        val index = widgets.indexOfFirst { it.dict === widget }.takeIf { it >= 0 } ?: widgets.indexOfFirst { it.dict == widget }
+        return single[index] ?: whole
+    }
 
     /**
      * Gives each selected field its default value (`/DV`) back, or no value when it has none, as
@@ -330,11 +364,31 @@ public class PdfFormState(private val document: PdfDocument) {
         resetForm(names, exclude = names != null && (action.flags and INCLUDE_EXCLUDE_FLAG) != 0)
     }
 
-    /** Hides or shows the field, whatever the file's own flag says. */
+    /** Hides or shows the whole field, whatever the file's own flags say. */
     public fun setHidden(fieldName: String, value: Boolean) {
         if (document.formField(fieldName) == null) return
         val changed = lock.withLock {
-            if (hidden[fieldName] == value) false else { hidden[fieldName] = value; changed(fieldName); true }
+            val single = hiddenWidgets.remove(fieldName) != null
+            if (hidden[fieldName] == value && !single) false else { hidden[fieldName] = value; changed(fieldName); true }
+        }
+        if (changed) publish(Change(fieldName, this.value(fieldName) ?: "", flagsOnly = true).also { it.typedChoice = choiceSelection(fieldName) })
+    }
+
+    /**
+     * Hides or shows widget [widgetIndex] of the field and leaves its other widgets, as a script does
+     * through `getField("name.1").hidden` (Acrobat JavaScript, Doc.getField; #1256). Does nothing when
+     * the field has no such widget. A later [setHidden] of the whole field counts for every widget again.
+     */
+    public fun setHidden(fieldName: String, widgetIndex: Int, value: Boolean) {
+        val widgets = document.formField(fieldName)?.widgets ?: return
+        if (widgetIndex !in widgets.indices) return
+        val changed = lock.withLock {
+            val single = hiddenWidgets[fieldName].orEmpty()
+            if (single[widgetIndex] == value) false else {
+                hiddenWidgets[fieldName] = single + (widgetIndex to value)
+                changed(fieldName)
+                true
+            }
         }
         if (changed) publish(Change(fieldName, this.value(fieldName) ?: "", flagsOnly = true).also { it.typedChoice = choiceSelection(fieldName) })
     }

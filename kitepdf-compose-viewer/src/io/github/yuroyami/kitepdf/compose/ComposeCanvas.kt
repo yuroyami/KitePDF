@@ -380,11 +380,6 @@ public class ComposeCanvas internal constructor(
     }
 
     /**
-     * The masks of [run] added into one bitmap of [color] over the part of the canvas they
-     * cover, and drawn once. True when drawn, or when none of it lies on the canvas. False, with
-     * nothing drawn, for a run spread so thinly that its box would cost more than its paths.
-     */
-    /**
      * Opaque runs of one colour that wait to draw as one bitmap (#790). The renderer draws a run
      * for each string of a `TJ` array, so a page typeset word by word made a bitmap per word. Runs
      * join while they keep the colour and their box stays as dense as [drawRun] needs, and they
@@ -454,6 +449,11 @@ public class ComposeCanvas internal constructor(
         }
     }
 
+    /**
+     * The masks of [run] added into one bitmap of [color] over the part of the canvas they
+     * cover, and drawn once. True when drawn, or when none of it lies on the canvas. False, with
+     * nothing drawn, for a run spread so thinly that its box would cost more than its paths.
+     */
     private fun drawRun(run: List<RunGlyph>, color: Color): Boolean {
         var left = Int.MAX_VALUE
         var top = Int.MAX_VALUE
@@ -933,13 +933,6 @@ public class ComposeCanvas internal constructor(
         return copy to androidx.compose.ui.unit.IntOffset(left, top)
     }
 
-    /**
-     * Paints the mask group in a layer that composites in [blend]: DstIn keeps the content only
-     * where the mask covers it, and DstOut takes the mask's share out of the page. For a
-     * Luminosity mask (11.6.5.2) the group composites over an opaque black backdrop, and its
-     * luminance becomes the alpha at the layer's restore, as the Skia backend does. The /TR
-     * function then maps the alpha.
-     */
     /** What a kept mask is kept by: everything that decides its pixels in this scope (#912). */
     private data class MaskKey(
         val renderMask: (KiteCanvas) -> Unit,
@@ -1016,6 +1009,13 @@ public class ComposeCanvas internal constructor(
         keptKey = key
     }
 
+    /**
+     * Paints the mask group in a layer that composites in [blend]: DstIn keeps the content only
+     * where the mask covers it, and DstOut takes the mask's share out of the page. For a
+     * Luminosity mask (11.6.5.2) the group composites over an opaque black backdrop, and its
+     * luminance becomes the alpha at the layer's restore, as the Skia backend does. The /TR
+     * function then maps the alpha.
+     */
     private fun maskLayer(kind: SoftMask.Kind, transfer: KiteMaskTransfer?, bounds: Rect, blend: ComposeBlendMode, renderMask: (KiteCanvas) -> Unit) {
         if (blend != ComposeBlendMode.SrcOver) maskRenders++
         val maskPaint = Paint().apply {

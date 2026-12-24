@@ -2,7 +2,7 @@ package io.github.yuroyami.kitepdf.core.render
 
 import io.github.yuroyami.imagekodec.KiteBitmap
 
-/**
+/*
  * Bridge from ImageKodec's ARGB [KiteBitmap] to KitePDF's [KiteImageData] RAW
  * shape (interleaved DeviceRGB samples + an optional soft-mask alpha plane).
  * Since the codec consolidation, KitePDF decodes PNG/GIF/JPEG/JP2 through

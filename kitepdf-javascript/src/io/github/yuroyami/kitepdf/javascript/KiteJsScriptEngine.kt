@@ -1,9 +1,11 @@
 package io.github.yuroyami.kitepdf.javascript
 
 import io.github.yuroyami.kitejs.api.JsEngineError
+import io.github.yuroyami.kitejs.api.JsError
 import io.github.yuroyami.kitejs.api.JsException
 import io.github.yuroyami.kitejs.api.JsObject
 import io.github.yuroyami.kitejs.api.JsScript
+import io.github.yuroyami.kitejs.api.JsSyntaxError
 import io.github.yuroyami.kitejs.api.KiteJs
 import io.github.yuroyami.kitejs.api.function
 import io.github.yuroyami.kitejs.api.obj
@@ -11,6 +13,7 @@ import io.github.yuroyami.kitejs.quickjs.QuickJs
 import io.github.yuroyami.kitepdf.core.KiteLock
 import io.github.yuroyami.kitepdf.core.withLock
 import io.github.yuroyami.kitepdf.core.script.KiteScriptEngine
+import io.github.yuroyami.kitepdf.core.script.KiteScriptError
 import io.github.yuroyami.kitepdf.core.script.KiteScriptException
 
 /**
@@ -136,10 +139,19 @@ public class KiteJsScriptEngine(
         return owner to parts.last()
     }
 
+    /** What a script threw, for the host to report to other scripts; null for a stop of the engine itself. */
+    private fun errorOf(e: JsException): KiteScriptError? = when (e) {
+        is JsError -> e.scriptStack.firstOrNull().let { at ->
+            KiteScriptError(e.name, e.errorMessage, at?.fileName.orEmpty(), at?.lineNumber ?: 0, value = e.value)
+        }
+        is JsSyntaxError -> KiteScriptError("SyntaxError", e.message.orEmpty(), e.fileName.orEmpty(), e.lineNumber, e.columnNumber)
+        else -> null
+    }
+
     private inline fun <T> guarded(name: String, block: () -> T): T = try {
         block()
     } catch (e: JsException) {
-        throw KiteScriptException("$name: ${e.message}", e)
+        throw KiteScriptException("$name: ${e.message}", e, errorOf(e))
     } catch (e: RuntimeException) {
         // A budget stop or any other failure inside the engine is still the script failing.
         throw KiteScriptException("$name: ${e.message ?: e::class.simpleName}", e)

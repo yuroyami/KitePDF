@@ -7,6 +7,10 @@ import io.github.yuroyami.kitepdf.PdfDocument
 import io.github.yuroyami.kitepdf.PdfFormField
 import io.github.yuroyami.kitepdf.PdfFormState
 import io.github.yuroyami.kitepdf.core.parser.PdfArray
+import io.github.yuroyami.kitepdf.core.parser.PdfBoolean
+import io.github.yuroyami.kitepdf.core.parser.PdfObject
+import io.github.yuroyami.kitepdf.core.parser.PdfReference
+import io.github.yuroyami.kitepdf.core.parser.PdfString
 import io.github.yuroyami.kitepdf.core.withLock
 import io.github.yuroyami.kitepdf.core.script.KiteScriptEngine
 import io.github.yuroyami.kitepdf.core.script.KiteScriptException
@@ -115,35 +119,97 @@ public class PdfScriptRunner(
         // until it ends. A blocking call cannot wait there on the one thread, so it refuses at once,
         // before it moves a clock, records a failure or stores a value past a field's scripts (#879).
         check(pausedRuns == 0) { PAUSED_MESSAGE }
-        val counted = { counted { withPausing(false) { runNow(block) } } }
+        val counted = { counted { withPausing(false) { runNow { settled(block) } } } }
         return if (engineSource != null) counted() else scriptThread.value.call(counted)
     }
 
     /**
      * Runs a viewer's call: as [onScriptThread] on a thread of its own, where no engine can pause.
      * Where the work runs where it is called, as on the web, a long script pauses and lets the
-     * page draw, and the next call waits for it (#489).
+     * page draw, and the next call waits for it (#489). Without [cancellable] the scripts run to their
+     * end although the caller is cancelled (#1244).
      */
-    private suspend fun <T> pausingCall(block: suspend () -> T): T {
+    private suspend fun <T> pausingCall(cancellable: Boolean = true, block: suspend () -> T): T {
         check(!closed) { "the script runner is closed" }
         if (engineSource == null && scriptThread.value.isOwnThread) {
             // The caller suspends while the script runs, and its cancellation stops the script (#865).
             val token = CallToken()
-            return scriptThread.value.callSuspending(onCancel = { token.cancelled = true }) {
+            return scriptThread.value.callSuspending(onCancel = if (cancellable) ({ token.cancelled = true }) else null) {
                 counted {
                     val outer = currentToken
                     currentToken = token
                     try {
                         // A call cancelled while it waited in the queue runs nothing.
                         if (token.cancelled) throw kotlinx.coroutines.CancellationException("the caller was cancelled")
-                        withPausing(false) { runNow(block) }
+                        withPausing(false) { runNow { settled(block) } }
                     } finally {
                         currentToken = outer
                     }
                 }
             }
         }
-        return turns.withLock { counted { withPausing(true) { block() } } }
+        suspend fun here() = turns.withLock { counted { withPausing(true) { settled(block) } } }
+        return if (cancellable) here() else kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { here() }
+    }
+
+    /** How many calls of the runner are running, one inside another, as when a callback calls the runner. */
+    private var callDepth = 0
+
+    /**
+     * Runs one call, and after the outermost one what the values that its scripts set ask for: one
+     * round of calculations, then the format scripts, as after a commit (Acrobat JavaScript,
+     * Doc.calculate). One round serves however many fields the scripts set, unless a calculate
+     * script asks for the field that started it (#1269).
+     */
+    private suspend fun <T> settled(block: suspend () -> T): T {
+        callDepth++
+        try {
+            val result = block()
+            if (callDepth == 1 && policy.enabled) {
+                if (changedFields.isNotEmpty()) recalculate(changedFields)
+                // A field that a script calculated from inside a format script still has its raw text.
+                if (unformatted) formatAll(skipFocused = true)
+            }
+            return result
+        } finally {
+            callDepth--
+        }
+    }
+
+    /** The fields that scripts set since the last round, the one set last at the end (#1269). Null stands for several that no field's event changed. */
+    private val changedFields = LinkedHashSet<String?>()
+
+    /** Whether a calculation ran whose fields have not been through their format scripts. */
+    private var unformatted = false
+
+    /** The field that has the caret, whose raw value the reader edits, so a script's change does not format it (#758). */
+    private var focusedField: String? = null
+
+    /** Notes that a value changed outside a commit. [name] is null for several fields, which the running event changed. */
+    private fun noteChange(name: String?) {
+        val field = name ?: eventField
+        changedFields.remove(field)
+        changedFields.add(field)
+    }
+
+    /** The calculations that [sources] started, then the format scripts. The values that these scripts set start no other round (#962). */
+    private suspend fun recalculate(sources: Collection<String?>) {
+        calculateFor(sources)
+        formatAll(skipFocused = true)
+        changedFields.clear()
+    }
+
+    /**
+     * A calculation round for each of [sources] in turn, as a viewer that calculates after each
+     * change does. Every round comes to the same when no script of the first one read
+     * `event.source`, so that one then stands for all of them (#1254, #1269).
+     */
+    private suspend fun calculateFor(sources: Collection<String?>) {
+        host.sourceRead = false
+        for ((index, source) in sources.toList().withIndex()) {
+            if (index > 0 && !host.sourceRead) return
+            calculateAll(source)
+        }
     }
 
     private inline fun <T> counted(block: () -> T): T {
@@ -182,9 +248,14 @@ public class PdfScriptRunner(
         formState,
         // The time the reader takes to answer a dialog is no script time, so the event's clock
         // moves on by it: a reply after the budget stopped the script that asked (#872).
-        PdfScriptHost.Hooks({ waiting { onAlert(it) } }, onConsole, onRequest, { waiting { onResponse(it) } }),
+        // The thread that closes the runner may be the one that shows a dialog, so a close script asks nothing.
+        PdfScriptHost.Hooks(
+            { if (closing) 1 else waiting { onAlert(it) } }, onConsole, onRequest,
+            { if (closing) null else waiting { onResponse(it) } },
+        ),
     ).also { host ->
         host.clock = { now() }
+        host.valueChanged = ::noteChange
         host.timersChanged = { timerLock.withLock { timerListeners.toList() }.forEach { it() } }
     }
 
@@ -286,7 +357,7 @@ public class PdfScriptRunner(
         // seconds after the runner was made it was stopped, leaving an engine without the API (#869).
         settingUp = true
         try {
-            host.calculateNow = { runCalculations() }
+            host.calculateNow = { calculateForScript() }
             host.bind(engine)
             engine.evaluate(AcrobatApi.SOURCE, "acrobat-api")
             engine.evaluate(AformApi.SOURCE, "af-helpers")
@@ -302,24 +373,36 @@ public class PdfScriptRunner(
         started = true
         openEngine = engine
         // An engine that closed to make room for another runner's opens again here. The
-        // document's own scripts define what its fields' scripts call, so they run again first.
-        if (again && documentScriptsRan) runDocumentScripts()
+        // document's own scripts define what its fields' scripts call, so they run again first, to
+        // their end: the call that opened the engine may be cancelled, and the next one needs them (#1244).
+        if (again && documentScriptsRan) {
+            val token = currentToken
+            currentToken = null
+            try {
+                runNow { withPausing(false) { documentScriptsHere() } }
+            } finally {
+                currentToken = token
+            }
+        }
         return true
     }
 
     /* ─── documents and pages ───────────────────────────────────────────── */
+
+    /** Loads the engine, which on JavaScript and WebAssembly has to happen before the first script. */
+    override suspend fun prepare(): Unit = KiteJsScriptEngine.load()
 
     /**
      * Runs the document's own scripts and then its open action, which is what a viewer does when
      * the file opens (ISO 32000-1 §7.7.4 and §12.6.4.16). They run once for each runner, so a
      * viewer that reports the document open again runs nothing (#365). [runDocumentOpen] runs
      * them again and returns the scripts that failed.
+     *
+     * A cancelled caller does not stop them: every later script of the document needs what they
+     * define, and they do not run again (#1244). [close] and the policy's budgets do stop them.
      */
-    /** Loads the engine, which on JavaScript and WebAssembly has to happen before the first script. */
-    override suspend fun prepare(): Unit = KiteJsScriptEngine.load()
-
     override suspend fun documentOpened() {
-        pausingCall {
+        pausingCall(cancellable = false) {
             if (!documentOpenRan) {
                 documentOpenRan = true
                 documentOpenHere()
@@ -393,9 +476,58 @@ public class PdfScriptRunner(
 
     private suspend fun documentOpenHere(): List<KiteScriptException> {
         val before = recordedFailures
+        closeEventDue = true
         documentScriptsHere()
-        (document.openAction as? PdfAction.JavaScript)?.let { runAction(it, "openAction") }
+        // Where a file opens is the viewer's to decide, so a go-to in this chain asks for nothing.
+        perform(document.openAction, moves = false) { runAction(it, "openAction") }
         return failuresSince(before)
+    }
+
+    /**
+     * Runs the script that the document has for [event], from the catalog's `/AA` dictionary (ISO
+     * 32000-1, 12.6.3, Table 197), and returns the scripts that failed. A script sees `event.type`
+     * `Doc` and the name of [event] as `event.name` (#1252).
+     *
+     * Only the host knows when it saves or prints, so it calls this before and after. [close] runs
+     * the close script of a document whose open event ran, unless this did.
+     */
+    public fun runDocumentEvent(event: PdfDocumentEvent): List<KiteScriptException> = onScriptThread { documentEventHere(event) }
+
+    /** As [runDocumentEvent], but suspends the caller while the script runs. */
+    public suspend fun documentEvent(event: PdfDocumentEvent): List<KiteScriptException> = pausingCall { documentEventHere(event) }
+
+    private suspend fun documentEventHere(event: PdfDocumentEvent): List<KiteScriptException> {
+        val before = recordedFailures
+        if (event == PdfDocumentEvent.WillClose) closeEventDue = false
+        val actions = document.additionalActions
+        val action = when (event) {
+            PdfDocumentEvent.WillSave -> actions?.willSave
+            PdfDocumentEvent.DidSave -> actions?.didSave
+            PdfDocumentEvent.WillPrint -> actions?.willPrint
+            PdfDocumentEvent.DidPrint -> actions?.didPrint
+            PdfDocumentEvent.WillClose -> actions?.willClose
+        }
+        if (action != null) ensureEngine()
+        perform(action) { dispatch(it.script, event.name, mapOf("name" to event.name, "type" to "Doc")) }
+        return failuresSince(before)
+    }
+
+    /** True from the document's open event until its close event (#1252). */
+    private var closeEventDue = false
+
+    /** True while [close] runs the close script. */
+    @Volatile
+    private var closing = false
+
+    /** Runs the close script of a document that opened, for at most as long as a close waits. */
+    private fun closeEventHere() {
+        if (!closeEventDue || document.additionalActions?.willClose == null) return
+        closing = true
+        try {
+            runNow { withPausing(false) { settled { documentEventHere(PdfDocumentEvent.WillClose) } } }
+        } finally {
+            closing = false
+        }
     }
 
     /**
@@ -418,16 +550,18 @@ public class PdfScriptRunner(
 
     private suspend fun pageOpenHere(pageIndex: Int): KiteScriptException? {
         currentPage = pageIndex
-        val action = document.pages.getOrNull(pageIndex)?.openAction as? PdfAction.JavaScript
-        return action?.let { runAction(it, "page $pageIndex open") }
+        val before = recordedFailures
+        perform(document.pages.getOrNull(pageIndex)?.openAction) { runAction(it, "page $pageIndex open") }
+        return failuresSince(before).firstOrNull()
     }
 
     /** Runs the page's close script, its `/AA /C` entry. */
     public fun runPageClose(pageIndex: Int): KiteScriptException? = onScriptThread { pageCloseHere(pageIndex) }
 
     private suspend fun pageCloseHere(pageIndex: Int): KiteScriptException? {
-        val action = document.pages.getOrNull(pageIndex)?.closeAction as? PdfAction.JavaScript
-        return action?.let { runAction(it, "page $pageIndex close") }
+        val before = recordedFailures
+        perform(document.pages.getOrNull(pageIndex)?.closeAction) { runAction(it, "page $pageIndex close") }
+        return failuresSince(before).firstOrNull()
     }
 
     /** Runs one JavaScript action, such as a link's or a button's. */
@@ -445,6 +579,88 @@ public class PdfScriptRunner(
         evaluate(action.script, name)
         return failuresSince(before).firstOrNull()
     }
+
+    /**
+     * Performs the action of a trigger and the actions that its `/Next` chains after it, in order
+     * (ISO 32000-1, 12.6.2, Table 193; #1278). [script] runs a script. A reset or a hide changes the
+     * form here, and any other action goes to the host as a request. Without [moves] an action that
+     * moves the reader is left out.
+     */
+    private suspend fun perform(action: PdfAction?, moves: Boolean = true, script: suspend (PdfAction.JavaScript) -> Unit) {
+        if (action == null || !policy.enabled) return
+        val chain = try {
+            action.withNext(document)
+        } catch (_: io.github.yuroyami.kitepdf.core.PdfFormatException) {
+            // A chain that points at a missing object ends there (#441).
+            listOf(action)
+        }
+        for (step in chain) {
+            if (step is PdfAction.JavaScript) script(step)
+            else if (!performOnForm(step)) requestOf(step)?.takeIf { moves || it !is PdfScriptRequest.GoTo }?.let(host::request)
+        }
+    }
+
+    /**
+     * Performs a form reset or a hide action, or answers false for any other (ISO 32000-1, 12.7.5.3
+     * and 12.6.4.10). [source] is the field whose action it is, or null for the one whose event runs.
+     */
+    private fun performOnForm(action: PdfAction, source: String? = null): Boolean {
+        when {
+            action is PdfAction.ResetForm -> {
+                formState.resetForm(action)
+                noteChange(source)
+            }
+            action is PdfAction.Unknown && action.type == "Hide" -> {
+                val hide = (resolved(action.raw["H"]) as? PdfBoolean)?.value ?: true
+                val target = resolved(action.raw["T"])
+                if (target is PdfArray) target.forEach { hideTarget(it, hide) } else hideTarget(action.raw["T"], hide)
+            }
+            else -> return false
+        }
+        return true
+    }
+
+    /** Hides or shows what one `/T` entry of a hide action names: a field by its name, or a widget by its reference. */
+    private fun hideTarget(target: PdfObject?, hide: Boolean) {
+        val name = (resolved(target) as? PdfString)?.asText()
+        for (field in document.formFields) {
+            val full = field.fullyQualifiedName
+            if (name != null) {
+                if (full == name || full.startsWith("$name.")) formState.setHidden(full, hide)
+            } else if (target is PdfReference) {
+                if (field.fieldReference == target) formState.setHidden(full, hide)
+                else field.widgets.forEachIndexed { index, widget -> if (widget.reference == target) formState.setHidden(full, index, hide) }
+            }
+        }
+    }
+
+    private fun resolved(value: PdfObject?): PdfObject? = try {
+        if (value is PdfReference) document.resolve(value) else value
+    } catch (_: io.github.yuroyami.kitepdf.core.PdfFormatException) {
+        null
+    }
+
+    /** The request that an action makes of the host, or null for one that no request stands for. */
+    private fun requestOf(action: PdfAction): PdfScriptRequest? = when (action) {
+        is PdfAction.GoTo -> document.resolveDestination(action.destination)?.pageIndex?.let { PdfScriptRequest.GoTo(it, null) }
+        is PdfAction.Named -> when (action.name) {
+            PdfAction.NamedActionType.NextPage -> pageRequest(currentPage + 1)
+            PdfAction.NamedActionType.PrevPage -> pageRequest(currentPage - 1)
+            PdfAction.NamedActionType.FirstPage -> pageRequest(0)
+            PdfAction.NamedActionType.LastPage -> pageRequest(document.pageCount - 1)
+            PdfAction.NamedActionType.Print -> PdfScriptRequest.Print
+            PdfAction.NamedActionType.Other -> PdfScriptRequest.MenuItem(action.nameRaw)
+        }
+        is PdfAction.Uri -> PdfScriptRequest.LaunchUrl(action.uri)
+        is PdfAction.SubmitForm -> PdfScriptRequest.SubmitForm(action.url.orEmpty())
+        else -> {
+            io.github.yuroyami.kitepdf.core.kiteWarn { "action: a trigger's ${action::class.simpleName} action is not performed" }
+            null
+        }
+    }
+
+    private fun pageRequest(page: Int): PdfScriptRequest? =
+        if (page in 0 until document.pageCount) PdfScriptRequest.GoTo(page, null) else null
 
     /* ─── the form ──────────────────────────────────────────────────────── */
 
@@ -538,6 +754,8 @@ public class PdfScriptRunner(
             formState.setValue(fieldName, value)
             return true
         }
+        // Each script gets the value that the one before it left in event.value, which it may rewrite (#1248).
+        var candidate = value
         keystrokeScript(fieldName)?.let { script ->
             val result = dispatch(
                 script, "keystroke",
@@ -547,18 +765,24 @@ public class PdfScriptRunner(
                 ),
             )
             if (!result.rc) return false
+            candidate = result.value
         }
-        (field.additionalActions?.validate as? PdfAction.JavaScript)?.let { action ->
-            val result = dispatch(
-                action.script, "validate",
-                mapOf("name" to "Validate", "type" to "Field", "field" to fieldName, "value" to value),
-            )
-            if (!result.rc) return false
-            formState.setValue(fieldName, result.value)
-        } ?: formState.setValue(fieldName, value)
-        calculateAll()
+        candidate = validated(field, candidate) ?: return false
+        formState.setValue(fieldName, candidate)
+        calculateAfter(fieldName)
         formatAll()
+        changedFields.clear()
         return true
+    }
+
+    /** [value] as the field's validate script leaves it, or null when the script refused it. */
+    private suspend fun validated(field: PdfFormField, value: String): String? {
+        val action = field.additionalActions?.validate as? PdfAction.JavaScript ?: return value
+        val result = dispatch(
+            action.script, "validate",
+            mapOf("name" to "Validate", "type" to "Field", "field" to field.fullyQualifiedName, "value" to value),
+        )
+        return if (result.rc) result.value else null
     }
 
     private suspend fun commitChoiceOnThread(fieldName: String, selection: PdfChoiceSelection): Boolean {
@@ -596,8 +820,9 @@ public class PdfScriptRunner(
         // The revision check and store share the state's lock, including the final flag check.
         if (!formState.setChoiceSelection(fieldName, candidate, revision)) return false
         if (policy.enabled) {
-            calculateAll()
+            calculateAfter(fieldName)
             formatAll(committed = fieldName)
+            changedFields.clear()
         }
         return true
     }
@@ -625,12 +850,28 @@ public class PdfScriptRunner(
 
     /**
      * Runs every calculate script, in the order of the form's `/CO` array (ISO 32000-1 §12.7.2).
-     * A form with no order runs them in the order its fields appear.
+     * A form with no order runs them in the order its fields appear. Then each field whose value
+     * changed gets its shown text from its format script (#1269).
      */
     public fun runCalculations(): Unit = onScriptThread {
         ensureEngine()
-        if (policy.enabled) calculateAll()
+        if (policy.enabled) recalculate(listOf(null))
     }
+
+    /** `this.calculateNow()`: a round that the field whose script asked for it started (#1254). */
+    private fun calculateForScript() {
+        // Inside a round this does nothing (#962).
+        if (calculating) return
+        // The call comes from a script, inside its run, so nothing here may pause. The format
+        // scripts run once the call that ran the script ends.
+        host.sourceRead = false
+        runNow { withPausing(false) { calculateAll(source = eventField) } }
+        // A script that asks for the source has yet to hear of the fields that this one set.
+        if (!host.sourceRead) changedFields.clear()
+    }
+
+    /** The field whose script runs now, or null outside a field's script. */
+    private var eventField: String? = null
 
     /** True while a calculation round runs, so a calculateNow inside it does nothing (#962). */
     private var calculating = false
@@ -638,33 +879,42 @@ public class PdfScriptRunner(
     /** Whether the document's scripts leave calculations on: `this.calculate` and `app.calculate` (#781). */
     private suspend fun calculationsOn(): Boolean = evaluate("__kiteCalculateOn()", "calculate-flag") != "false"
 
-    private suspend fun calculateAll() {
+    /** The calculations after a commit of [fieldName], and of the fields that its scripts set before. */
+    private suspend fun calculateAfter(fieldName: String) {
+        noteChange(fieldName)
+        calculateFor(changedFields)
+    }
+
+    /** Runs every calculate script once. [source] is the field that started the round, `event.source` in them (#1254). */
+    private suspend fun calculateAll(source: String? = null) {
         // A calculate script that calls calculateNow() started a round inside the running one, and
         // two such fields branched at every level. PDFium and pdf.js ignore such a call, and so does
         // this (CPDFSDK_InteractiveForm::OnCalculate's busy flag, pdf.js's #isCalculating).
         if (calculating) return
         calculating = true
+        unformatted = true
         try {
-            calculateRound()
+            calculateRound(source)
         } finally {
             calculating = false
         }
     }
 
-    private suspend fun calculateRound() {
+    private suspend fun calculateRound(source: String?) {
         for (name in calculationOrder()) {
             val field = document.formField(name) ?: continue
             val action = field.additionalActions?.calculate as? PdfAction.JavaScript ?: continue
             // A script that set this.calculate or app.calculate to false stops the round, even midway (#781).
             if (!calculationsOn()) return
+            val before = formState.choiceSelection(name)?.let { choiceEventValue(field, it, face = false) } ?: formState.value(name).orEmpty()
             val result = dispatch(
                 action.script, "calculate",
-                mapOf(
-                    "name" to "Calculate", "type" to "Field", "field" to name,
-                    "value" to (formState.choiceSelection(name)?.let { choiceEventValue(field, it, face = false) } ?: formState.value(name).orEmpty()),
-                ),
+                mapOf("name" to "Calculate", "type" to "Field", "field" to name, "source" to (source ?: name), "value" to before),
             )
-            if (result.rc && formState.choiceSelection(name)?.indices.orEmpty().size <= 1) formState.setValue(name, result.value)
+            if (!result.rc || formState.choiceSelection(name)?.indices.orEmpty().size > 1) continue
+            // A new value goes through the validate script before it is stored, as in PDFium and pdf.js (#1243).
+            val value = if (result.value == before) before else validated(field, result.value) ?: continue
+            formState.setValue(name, value)
         }
     }
 
@@ -700,14 +950,14 @@ public class PdfScriptRunner(
      * because the reader edits the value (#758).
      */
     override suspend fun focus(fieldName: String): Unit =
-        widgetEvent(fieldName, "Focus", then = { formState.setFormattedValue(fieldName, null) }) { it.focus }
+        widgetEvent(fieldName, "Focus", then = { showRaw(fieldName) }) { it.focus }
 
     /**
      * Runs a widget's blur script, which a viewer fires when the field loses the caret. The field then
      * shows its formatted text again, even when the reader changed nothing (#758).
      */
     override suspend fun blur(fieldName: String): Unit =
-        widgetEvent(fieldName, "Blur", then = { storeFormatted(fieldName) }) { it.blur }
+        widgetEvent(fieldName, "Blur", then = { showFormatted(fieldName) }) { it.blur }
 
     /** Runs the mouse down script of one widget of the field, such as one button of a radio group. */
     override suspend fun mouseDown(fieldName: String, widgetIndex: Int): Unit = widgetEvent(fieldName, "MouseDown", widgetIndex) { it.mouseDown }
@@ -717,16 +967,28 @@ public class PdfScriptRunner(
 
     /** Runs the focus script of one widget of the field. */
     override suspend fun focus(fieldName: String, widgetIndex: Int): Unit =
-        widgetEvent(fieldName, "Focus", widgetIndex, then = { formState.setFormattedValue(fieldName, null) }) { it.focus }
+        widgetEvent(fieldName, "Focus", widgetIndex, then = { showRaw(fieldName) }) { it.focus }
 
     /** Runs the blur script of one widget of the field. */
     override suspend fun blur(fieldName: String, widgetIndex: Int): Unit =
-        widgetEvent(fieldName, "Blur", widgetIndex, then = { storeFormatted(fieldName) }) { it.blur }
+        widgetEvent(fieldName, "Blur", widgetIndex, then = { showFormatted(fieldName) }) { it.blur }
+
+    /** The field has the caret now, and shows its value as it is. */
+    private fun showRaw(fieldName: String) {
+        focusedField = fieldName
+        formState.setFormattedValue(fieldName, null)
+    }
+
+    /** The field lost the caret, and shows its formatted text again. */
+    private suspend fun showFormatted(fieldName: String) {
+        if (focusedField == fieldName) focusedField = null
+        storeFormatted(fieldName)
+    }
 
     /**
      * Performs one action of a widget's `/A` chain. A script runs as the field's mouse up event,
-     * which is where Acrobat keeps a button's mouse up script, and a form reset is followed by a
-     * calculation round, as MuPDF does after one.
+     * which is where Acrobat keeps a button's mouse up script. A form reset is followed by a
+     * calculation round, as MuPDF does after one, and a hide action changes the form's visibility.
      */
     override suspend fun runWidgetAction(fieldName: String, action: PdfAction): Boolean = when (action) {
         is PdfAction.JavaScript -> {
@@ -736,13 +998,9 @@ public class PdfScriptRunner(
             }
             true
         }
-        is PdfAction.ResetForm -> {
-            pausingCall {
-                formState.resetForm(action)
-                ensureEngine()
-                if (policy.enabled) calculateAll()
-            }
-            true
+        is PdfAction.ResetForm, is PdfAction.Unknown -> pausingCall {
+            ensureEngine()
+            performOnForm(action, source = fieldName)
         }
         else -> false
     }
@@ -758,8 +1016,7 @@ public class PdfScriptRunner(
         ensureEngine()
         val field = if (policy.enabled) document.formField(fieldName) else null
         val actions = if (widgetIndex == null) field?.additionalActions else field?.widgets?.getOrNull(widgetIndex)?.additionalActions
-        val action = actions?.let(select) as? PdfAction.JavaScript
-        if (action != null) fieldEvent(fieldName, eventName, action)
+        perform(actions?.let(select)) { fieldEvent(fieldName, eventName, it) }
         then()
     }
 
@@ -824,7 +1081,13 @@ public class PdfScriptRunner(
         // A script that does not compile, or that the engine stops, never reports, so the event
         // answers with its own values, not with what the event before it left (#751).
         host.expectEvent(unchanged)
-        evaluate("__kiteEvent(__kiteEventInfo, function () {\n$script\n})", name)
+        val outer = eventField
+        eventField = info["field"] as? String
+        try {
+            evaluate("__kiteEvent(__kiteEventInfo, function () {\n$script\n})", name)
+        } finally {
+            eventField = outer
+        }
         return host.lastEventResult
     }
 
@@ -871,15 +1134,6 @@ public class PdfScriptRunner(
     /** When the running outermost event started, for the document's budget, which no grant moves (#961). */
     private var documentEventStartedAt: Long = 0
 
-    /**
-     * True when this event, or the whole document, has used the time the policy allows.
-     *
-     * The clock is only read when there is a budget to compare it against. A policy with no
-     * budget is asked this many times a second and would otherwise read the clock each time for
-     * an answer that is always the same. It also keeps the clock out of the engine's own speed: a
-     * test that fixes the clock so its run is repeatable would otherwise see it move faster the
-     * more instructions the engine ran.
-     */
     /** Runs [block], a wait for the reader, and moves the event's clocks on by the time it took (#872). */
     private fun <T> waiting(block: () -> T): T {
         val started = now()
@@ -899,17 +1153,32 @@ public class PdfScriptRunner(
     @kotlin.concurrent.Volatile
     private var currentToken: CallToken? = null
 
+    /**
+     * True when this event, or the whole document, has used the time the policy allows.
+     *
+     * The clock is only read when there is a budget to compare it against. A policy with no
+     * budget is asked this many times a second and would otherwise read the clock each time for
+     * an answer that is always the same. It also keeps the clock out of the engine's own speed: a
+     * test that fixes the clock so its run is repeatable would otherwise see it move faster the
+     * more instructions the engine ran.
+     */
     private fun deadlinePassed(): Boolean {
+        // The close script has the time that a close waits, whatever the policy's budget (#1252).
+        if (closing) return !settingUp && now() - eventStartedAt > CLOSE_WAIT_MILLIS
         // A runner that is closing stops the script it runs at the next check (#365).
         if (closed) return true
-        // So does the cancellation of the call's caller (#865).
-        if (currentToken?.cancelled == true) return true
+        // The set-up is the library's own work, which the next call needs whoever asked for it first (#1244).
         if (settingUp) return false
+        // The cancellation of the call's caller stops its script too (#865).
+        if (currentToken?.cancelled == true) return true
         if (policy.budgetMillis <= 0 && policy.documentBudgetMillis <= 0) return false
-        val now = now()
+        var now = now()
         if (policy.budgetMillis > 0 && now - eventStartedAt > policy.budgetMillis) {
-            val keepGoing = policy.onStillRunning?.invoke(now - eventStartedAt) == true
-            if (!keepGoing) return true
+            val ask = policy.onStillRunning ?: return true
+            val elapsed = now - eventStartedAt
+            // The time the reader takes to answer is no script time, and the new budget starts at the answer (#1273).
+            if (!waiting { ask(elapsed) }) return true
+            now = now()
             eventStartedAt = now
         }
         // The running event counts too, so an event that never ends stops once the document's time
@@ -935,23 +1204,25 @@ public class PdfScriptRunner(
         val byReference = document.formFields.associateBy { it.fieldReference }
         val names = ArrayList<String>()
         for (entry in order) {
-            val reference = entry as? io.github.yuroyami.kitepdf.core.parser.PdfReference ?: continue
+            val reference = entry as? PdfReference ?: continue
             byReference[reference]?.let { names.add(it.fullyQualifiedName) }
         }
         return names
     }
 
-    /** Puts every field's shown text through its format script, after a calculation round. */
     /**
      * Runs the format script of each field whose shown text is out of date, and keeps the text, which
      * the page draws in place of the value (ISO 32000-1, 12.6.3, Table 196; #758). A field whose value
      * did not change keeps the text it had, so a commit does not run every format script of the form.
-     * A choice field keeps no shown text; its script runs only when [committed] is that field.
+     * A choice field keeps no shown text; its script runs only when [committed] is that field. With
+     * [skipFocused], the field that has the caret keeps showing its raw value.
      */
-    private suspend fun formatAll(committed: String? = null) {
+    private suspend fun formatAll(committed: String? = null, skipFocused: Boolean = false) {
+        unformatted = false
         for (field in document.formFields) {
             if (field.additionalActions?.format == null) continue
             val name = field.fullyQualifiedName
+            if (skipFocused && name == focusedField) continue
             if (field.type == PdfFormField.FieldType.Choice) {
                 if (name == committed) formatOnThread(name)
                 continue
@@ -992,6 +1263,11 @@ public class PdfScriptRunner(
      * is running, also from inside one of its callbacks: the running script stops at its next
      * check, and the engine closes when the last call ends (#858, #862). Safe from any thread and
      * from two at once, and it never throws (#860).
+     *
+     * The close script of a document whose open event ran runs first, for at most a second (#1252).
+     * Its dialogs are not shown, because the thread that closes the runner may be the one that shows
+     * them: for a close script that asks the reader something, call [runDocumentEvent] with
+     * [PdfDocumentEvent.WillClose] before this.
      */
     override fun close() {
         if (!closeLock.withLock { if (closed) false else { closed = true; true } }) return
@@ -1011,6 +1287,7 @@ public class PdfScriptRunner(
     private fun closeHere() {
         // Nothing to close when no script ever ran, because no engine was ever opened.
         if (engineSource != null || !scriptThread.isInitialized()) {
+            runCatching { closeEventHere() }
             openEngine?.close()
             return
         }
@@ -1023,6 +1300,7 @@ public class PdfScriptRunner(
             // as an alert's dialog on the UI thread, so a close then waits for nothing (#862).
             thread.callWithin(if (busy > 0) 0L else CLOSE_WAIT_MILLIS) {
                 try {
+                    runCatching { closeEventHere() }
                     openEngine?.close()
                 } finally {
                     openEngine = null
@@ -1033,6 +1311,27 @@ public class PdfScriptRunner(
             thread.close()
         }
     }
+}
+
+/**
+ * A moment of a document's own life that it can have a script for (ISO 32000-1, 12.6.3, Table 197).
+ * [PdfScriptRunner.runDocumentEvent] runs the script. The names are the ones Acrobat gives `event.name`.
+ */
+public enum class PdfDocumentEvent {
+    /** The document is about to be saved, `/WS`. */
+    WillSave,
+
+    /** The document was saved, `/DS`. */
+    DidSave,
+
+    /** The document is about to be printed, `/WP`. */
+    WillPrint,
+
+    /** The document was printed, `/DP`. */
+    DidPrint,
+
+    /** The document is about to close, `/WC`. */
+    WillClose,
 }
 
 /** What a blocking method of a runner says when it is called while a script is paused (#879). */

@@ -85,7 +85,40 @@ internal object AcrobatApi {
     return out;
   }
 
-  /** The scan half: reads a date written in one of the formats above. */
+  /** A two-digit year below 50 is in this century and one from 50 up in the last, as in MuPDF and pdf.js (#1279). */
+  function fullYear(digits) {
+    var year = parseInt(digits, 10);
+    return digits.length > 2 ? year : year < 50 ? 2000 + year : 1900 + year;
+  }
+
+  /** The month whose name starts with the three or more letters of [name], or -1. */
+  function monthIndex(name) {
+    var text = String(name).toLowerCase();
+    if (text.length >= 3) {
+      for (var mi = 0; mi < MONTHS.length; mi++) if (MONTHS[mi].toLowerCase().indexOf(text) === 0) return mi;
+    }
+    return -1;
+  }
+
+  /**
+   * The local date of its parts, or null when no such day or time exists. The Date constructor carries
+   * an overflow into the next unit, so month 13 became January of the next year (#1251).
+   */
+  function localDate(y, m, d, H, Min, S, pm) {
+    if (pm !== null) {
+      if (H > 12) return null;
+      H = H % 12 + (pm ? 12 : 0);
+    }
+    if (m < 0 || m > 11 || H > 23 || Min > 59 || S > 59) return null;
+    var date = new Date(2000, 0, 1, H, Min, S);
+    date.setFullYear(y, m, d);
+    return date.getFullYear() === y && date.getMonth() === m && date.getDate() === d ? date : null;
+  }
+
+  /**
+   * The scan half: reads a date written in one of the formats above. Null when the whole text does not
+   * have the shape of the format, and false when it has but no such date exists.
+   */
   function scanDate(format, text) {
     var order = [];
     var pattern = '';
@@ -96,8 +129,13 @@ internal object AcrobatApi {
       while (i + run.length < format.length && format.charAt(i + run.length) === ch) run += ch;
       var known = true;
       switch (run) {
-        case 'yyyy': pattern += '(\\d{4})'; order.push('y4'); break;
-        case 'yy': pattern += '(\\d{2})'; order.push('y2'); break;
+        case 'yyyy': case 'yy':
+          // A reader may write a year either way, but where the next digits follow at once only the
+          // width of the format tells them apart.
+          var next = format.charAt(i + run.length);
+          pattern += /[A-Za-z]/.test(next) ? '(\\d{' + run.length + '})' : '(\\d{4}|\\d{2})';
+          order.push('y');
+          break;
         case 'mmmm': pattern += '([A-Za-z]+)'; order.push('mname'); break;
         case 'mmm': pattern += '([A-Za-z]{3})'; order.push('mname'); break;
         case 'mm': case 'm': pattern += '(\\d{1,2})'; order.push('m'); break;
@@ -106,6 +144,8 @@ internal object AcrobatApi {
         case 'MM': case 'M': pattern += '(\\d{1,2})'; order.push('Min'); break;
         case 'ss': case 's': pattern += '(\\d{1,2})'; order.push('S'); break;
         case 'tt': pattern += '([AaPp][Mm])'; order.push('ampm'); break;
+        case 't': pattern += '([AaPp])'; order.push('ampm'); break;
+        case 'dddd': case 'ddd': pattern += '[A-Za-z]+'; break;
         default: known = false;
       }
       if (known) {
@@ -115,21 +155,18 @@ internal object AcrobatApi {
         i += run.length;
       }
     }
-    var match = new RegExp('^' + pattern).exec(String(text));
+    // A PDF date may end with its offset from UTC (ISO 32000-1, 7.9.4), as Doc.modDate gives it.
+    if (format.indexOf('D:') === 0) pattern += "(?:Z(?:00'?(?:00'?)?)?|[+-]\\d{2}'?(?:\\d{2}'?)?)?";
+    var match = new RegExp('^\\s*' + pattern + '\\s*$').exec(String(text));
     if (!match) return null;
     var now = new Date();
     var parts = { y: now.getFullYear(), m: 0, d: 1, H: 0, Min: 0, S: 0, pm: null };
     for (var k = 0; k < order.length; k++) {
       var v = match[k + 1];
       switch (order[k]) {
-        case 'y4': parts.y = parseInt(v, 10); break;
-        case 'y2': parts.y = 2000 + parseInt(v, 10); break;
+        case 'y': parts.y = fullYear(v); break;
         case 'm': parts.m = parseInt(v, 10) - 1; break;
-        case 'mname':
-          for (var mi = 0; mi < MONTHS.length; mi++) {
-            if (MONTHS[mi].toLowerCase().indexOf(String(v).toLowerCase()) === 0) parts.m = mi;
-          }
-          break;
+        case 'mname': parts.m = monthIndex(v); break;
         case 'd': parts.d = parseInt(v, 10); break;
         case 'H': parts.H = parseInt(v, 10); break;
         case 'Min': parts.Min = parseInt(v, 10); break;
@@ -137,9 +174,48 @@ internal object AcrobatApi {
         case 'ampm': parts.pm = String(v).toLowerCase().charAt(0) === 'p'; break;
       }
     }
-    if (parts.pm === true && parts.H < 12) parts.H += 12;
-    if (parts.pm === false && parts.H === 12) parts.H = 0;
-    return new Date(parts.y, parts.m, parts.d, parts.H, parts.Min, parts.S);
+    return localDate(parts.y, parts.m, parts.d, parts.H, parts.Min, parts.S, parts.pm) || false;
+  }
+
+  /** A time of day after a date, and the end of the text. */
+  var TIME_AND_END = '(?:,?[T\\s]+(\\d{1,2}):(\\d{2})(?::(\\d{2})(?:\\.\\d+)?)?\\s*(?:([AaPp])[Mm]?)?)?\\s*$';
+
+  /**
+   * Reads a date that a reader wrote in another usual way than [format]: 2024-01-15, 1/15/2024 or 1-15-2024
+   * with the day and the month in the order of the format, or with the name of the month. Each is a local date.
+   * The parser of the engine reads the first one as midnight UTC, the day before west of UTC (#1259),
+   * and carries an overflow into the next unit, so it gets only a text with a time zone, such as the
+   * text of a Date object.
+   */
+  function scanUsualDate(format, text) {
+    var m;
+    // A format of a time alone takes a text with a time of day, whatever date is with it.
+    if (!/[ymd]/.test(format)) {
+      if (!/\d:\d{2}/.test(text)) return null;
+      if ((m = /^\s*(\d{1,2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?\s*(?:([AaPp])[Mm]?)?\s*$/.exec(text))) {
+        return localDate(new Date().getFullYear(), 0, 1, parseInt(m[1], 10), parseInt(m[2], 10), parseInt(m[3] || '0', 10),
+          m[4] ? m[4].toLowerCase() === 'p' : null);
+      }
+    }
+    function build(y, month, d) {
+      return localDate(fullYear(y), month, parseInt(d, 10), parseInt(m[4] || '0', 10), parseInt(m[5] || '0', 10),
+        parseInt(m[6] || '0', 10), m[7] ? m[7].toLowerCase() === 'p' : null);
+    }
+    var week = '^\\s*(?:[A-Za-z]+\\.?,?\\s+)?';
+    if ((m = new RegExp('^\\s*(\\d{4})[-/](\\d{1,2})[-/](\\d{1,2})' + TIME_AND_END).exec(text))) return build(m[1], m[2] - 1, m[3]);
+    if ((m = new RegExp('^\\s*(\\d{1,2})[-/](\\d{1,2})[-/](\\d{4}|\\d{2})' + TIME_AND_END).exec(text))) {
+      var plain = format.replace(/d{3,}/g, '');
+      var dayFirst = plain.indexOf('d') >= 0 && plain.indexOf('d') < plain.indexOf('m');
+      return dayFirst ? build(m[3], m[2] - 1, m[1]) : build(m[3], m[1] - 1, m[2]);
+    }
+    if ((m = new RegExp(week + '([A-Za-z]{3,})\\.?\\s+(\\d{1,2}),?\\s+(\\d{4}|\\d{2})' + TIME_AND_END).exec(text))) return build(m[3], monthIndex(m[1]), m[2]);
+    if ((m = new RegExp(week + '(\\d{1,2})[\\s-]+([A-Za-z]{3,})\\.?,?[\\s-]+(\\d{4}|\\d{2})' + TIME_AND_END).exec(text))) return build(m[3], monthIndex(m[2]), m[1]);
+    if ((m = /^\s*([A-Za-z]{3,})\.?[\s-]+(\d{4})\s*$/.exec(text))) return build(m[2], monthIndex(m[1]), '1');
+    if (/\d:\d{2}.*(?:[\d\s](?:Z|GMT|UTC)\b|\d[+-]\d{2}:?\d{2}\s*$)/.test(text)) {
+      var date = new Date(text);
+      return isNaN(date.getTime()) ? null : date;
+    }
+    return null;
   }
 
   var util = {
@@ -166,9 +242,21 @@ internal object AcrobatApi {
             out = arg === undefined ? '' : String(arg);
           }
           if (sep && (kind === 'd' || kind === 'f')) out = groupThousands(out, sep.charAt(1));
-          if (flags.indexOf('+') >= 0 && Number(arg) >= 0 && kind !== 's') out = '+' + out;
+          // The sign, or the 0x of the # flag, comes before the zeros, as in C (#1266).
+          var prefix = '';
+          if (kind === 'd' || kind === 'f') {
+            if (out.charAt(0) === '-') { prefix = '-'; out = out.substring(1); }
+            else if (flags.indexOf('+') >= 0) prefix = '+';
+            else if (flags.indexOf(' ') >= 0) prefix = ' ';
+          } else if (kind !== 's' && flags.indexOf('#') >= 0 && out !== '0') {
+            prefix = '0' + kind;
+          }
           var w = parseInt(width || '0', 10);
-          while (out.length < w) out = (flags.indexOf('0') >= 0 ? '0' : ' ') + out;
+          if (flags.indexOf('0') >= 0 && (kind !== 'f' || isFinite(Number(arg)))) {
+            while (prefix.length + out.length < w) out = '0' + out;
+          }
+          out = prefix + out;
+          while (out.length < w) out = ' ' + out;
           return out;
         }
       );
@@ -217,9 +305,8 @@ internal object AcrobatApi {
     scand: function (format, text) {
       var f = typeof format === 'number' ? NUMBERED_DATE_FORMATS[format] || NUMBERED_DATE_FORMATS[0] : format;
       var parsed = scanDate(String(f), text);
-      if (parsed) return parsed;
-      var fallback = new Date(String(text));
-      return isNaN(fallback.getTime()) ? null : fallback;
+      // A date that has the shape of the format and does not exist gets no second reading (#1251).
+      return (parsed === null ? scanUsualDate(String(f), String(text)) : parsed) || null;
     },
     byteToChar: function (code) { return String.fromCharCode(Number(code) & 0xff); },
     iconStreamFromIcon: function () { return null; },
@@ -293,21 +380,24 @@ internal object AcrobatApi {
   /** The display values of `field.display` (Acrobat: visible, hidden, noView, noPrint). */
   var display = { visible: 0, hidden: 1, noView: 2, noPrint: 3 };
 
-  function Field(name) {
+  /** A field of the form, or widget [widget] of it when that is given, as getField('name.1') asks for (#1256). */
+  function Field(name, widget) {
     this.__name = name;
+    this.__widget = widget === undefined ? -1 : widget;
   }
 
   function defineFieldProp(prop, reader, writer) {
     Object.defineProperty(Field.prototype, prop, {
-      get: function () { return reader(this.__name); },
-      set: writer ? function (v) { writer(this.__name, v); } : function () {},
+      get: function () { return reader(this.__name, this.__widget); },
+      set: writer ? function (v) { writer(this.__name, v, this.__widget); } : function () {},
       enumerable: true,
       configurable: true,
     });
   }
 
-  function fieldProp(name, prop) { return host.fieldProp(name, prop); }
-  function setFieldProp(name, prop, value) { host.setFieldProp(name, prop, value); }
+  // The widget, or -1 for the whole field, picks the box that a place, a caption or a visibility is about.
+  function fieldProp(name, prop, widget) { return host.fieldProp(name, prop, widget === undefined ? -1 : widget); }
+  function setFieldProp(name, prop, value, widget) { host.setFieldProp(name, prop, value, widget === undefined ? -1 : widget); }
 
   defineFieldProp('value',
     function (n) {
@@ -329,27 +419,27 @@ internal object AcrobatApi {
     var v = host.fieldProp(n, 'value');
     return v === null ? '' : String(v);
   });
-  defineFieldProp('name', function (n) { return n; });
+  defineFieldProp('name', function (n, w) { return w < 0 ? n : n + '.' + w; });
   defineFieldProp('type', function (n) { return fieldProp(n, 'type'); });
-  defineFieldProp('page', function (n) { return fieldProp(n, 'page'); });
-  defineFieldProp('rect', function (n) { return fieldProp(n, 'rect'); },
-    function (n, v) { setFieldProp(n, 'rect', v); });
+  defineFieldProp('page', function (n, w) { return fieldProp(n, 'page', w); });
+  defineFieldProp('rect', function (n, w) { return fieldProp(n, 'rect', w); },
+    function (n, v, w) { setFieldProp(n, 'rect', v, w); });
   defineFieldProp('readonly', function (n) { return !!fieldProp(n, 'readonly'); },
     function (n, v) { setFieldProp(n, 'readonly', !!v); });
   defineFieldProp('required', function (n) { return !!fieldProp(n, 'required'); },
     function (n, v) { setFieldProp(n, 'required', !!v); });
-  defineFieldProp('hidden', function (n) { return !!fieldProp(n, 'hidden'); },
-    function (n, v) { setFieldProp(n, 'hidden', !!v); });
+  defineFieldProp('hidden', function (n, w) { return !!fieldProp(n, 'hidden', w); },
+    function (n, v, w) { setFieldProp(n, 'hidden', !!v, w); });
   defineFieldProp('display',
-    function (n) { return fieldProp(n, 'hidden') ? display.hidden : display.visible; },
-    function (n, v) { setFieldProp(n, 'hidden', Number(v) === display.hidden || Number(v) === display.noView); });
+    function (n, w) { return fieldProp(n, 'hidden', w) ? display.hidden : display.visible; },
+    function (n, v, w) { setFieldProp(n, 'hidden', Number(v) === display.hidden || Number(v) === display.noView, w); });
   defineFieldProp('doc', function () { return globalThis; });
   defineFieldProp('numItems', function (n) { return fieldProp(n, 'numItems'); });
   defineFieldProp('defaultValue', function (n) { return fieldProp(n, 'defaultValue'); });
   defineFieldProp('multiline', function (n) { return !!fieldProp(n, 'multiline'); });
   defineFieldProp('charLimit', function (n) { return fieldProp(n, 'charLimit'); });
-  defineFieldProp('borderStyle', function (n) { return fieldProp(n, 'borderStyle'); },
-    function (n, v) { setFieldProp(n, 'borderStyle', String(v)); });
+  defineFieldProp('borderStyle', function (n, w) { return fieldProp(n, 'borderStyle', w); },
+    function (n, v, w) { setFieldProp(n, 'borderStyle', String(v), w); });
   defineFieldProp('lineWidth', function (n) { return fieldProp(n, 'lineWidth'); },
     function (n, v) { setFieldProp(n, 'lineWidth', Number(v)); });
   defineFieldProp('print', function (n) { return !!fieldProp(n, 'print'); },
@@ -405,14 +495,15 @@ internal object AcrobatApi {
   Field.prototype.signatureGetSeedValue = function () { return null; };
   Field.prototype.signatureSetSeedValue = function () {};
   Field.prototype.signatureSign = function () { return false; };
+  // The box methods take the 0-based index of one check box or radio button of the field (#1247).
+  function boxIndex(field, widget) { return field.__widget >= 0 ? field.__widget : Math.trunc(Number(widget)) || 0; }
   Field.prototype.checkThisBox = function (widget, on) {
-    host.setFieldProp(this.__name, 'checked', on === undefined ? true : !!on);
+    host.checkBox(this.__name, boxIndex(this, widget), on === undefined ? true : !!on);
   };
-  Field.prototype.isBoxChecked = function () { return !!host.fieldProp(this.__name, 'checked'); };
-  Field.prototype.isDefaultChecked = function () { return !!host.fieldProp(this.__name, 'defaultChecked'); };
-  Field.prototype.defaultIsChecked = function (widget, on) {
-    host.setFieldProp(this.__name, 'defaultChecked', !!on);
-  };
+  Field.prototype.isBoxChecked = function (widget) { return !!host.boxState(this.__name, boxIndex(this, widget), false); };
+  Field.prototype.isDefaultChecked = function (widget) { return !!host.boxState(this.__name, boxIndex(this, widget), true); };
+  // The default of a field is part of the file, so this answers for a box that exists and changes nothing.
+  Field.prototype.defaultIsChecked = function (widget) { return host.boxState(this.__name, boxIndex(this, widget), true) != null; };
   // The terminal fields under a field with kids, or the field alone (#753).
   Field.prototype.getArray = function () {
     var names = host.fieldKids(this.__name);
@@ -430,9 +521,9 @@ internal object AcrobatApi {
       index === undefined ? 0 : Number(index));
   };
   Field.prototype.deleteItemAt = function (index) { host.deleteItem(this.__name, Number(index)); };
-  Field.prototype.buttonGetCaption = function () { return host.fieldProp(this.__name, 'caption'); };
+  Field.prototype.buttonGetCaption = function () { return fieldProp(this.__name, 'caption', this.__widget); };
   Field.prototype.buttonSetCaption = function (caption) {
-    host.setFieldProp(this.__name, 'caption', String(caption));
+    setFieldProp(this.__name, 'caption', String(caption), this.__widget);
   };
   Field.prototype.getLock = function () { return null; };
   Field.prototype.setLock = function () {};
@@ -528,8 +619,8 @@ internal object AcrobatApi {
   function getField(name) {
     if (name === undefined || name === null) return null;
     var full = String(name);
-    if (!host.hasField(full)) return null;
-    return new Field(full);
+    var found = host.findField(full);
+    return found ? new Field(found[0], found[1]) : null;
   }
 
   var doc = {
@@ -547,11 +638,9 @@ internal object AcrobatApi {
     closeDoc: function () { host.action('closeDoc', {}); },
     saveAs: function () { host.action('saveAs', {}); },
     gotoNamedDest: function (name) { host.action('gotoNamedDest', { name: String(name) }); },
-    getPageNumWords: function (page) { return host.pageWords(Number(page)).length; },
+    getPageNumWords: function (page) { return host.pageWordCount(Number(page)); },
     getPageNthWord: function (page, index) {
-      var words = host.pageWords(Number(page === undefined ? 0 : page));
-      var i = Number(index === undefined ? 0 : index);
-      return i >= 0 && i < words.length ? words[i] : '';
+      return host.pageWord(Number(page === undefined ? 0 : page), Number(index === undefined ? 0 : index));
     },
     getPageNthWordQuads: function (page, index) {
       var q = host.wordQuads(Number(page === undefined ? 0 : page), Number(index === undefined ? 0 : index));
@@ -690,6 +779,16 @@ internal object AcrobatApi {
       targetName: info.field === undefined ? '' : info.field,
     };
     for (var key in built) ev[key] = built[key];
+    if (info.source) {
+      // A calculation names the field that started it, which is seldom its target (#1254). The host
+      // hears that a script asked, since each field that changed then needs a round of its own (#1269).
+      var source = getField(info.source);
+      Object.defineProperty(ev, 'source', {
+        enumerable: true, configurable: true,
+        get: function () { host.sourceRead(); return source; },
+        set: function (v) { source = v; },
+      });
+    }
     g.event = ev;
     try {
       body();

@@ -28,6 +28,7 @@ internal val DOM_PRELUDE: String = buildString {
     append(DOM_PRELUDE_REFLECTION)
     append(DOM_PRELUDE_ELEMENTS)
     append(DOM_PRELUDE_SCRIPTS)
+    append(DOM_PRELUDE_ERRORS)
     append(DOM_PRELUDE_FORMS)
     append(DOM_PRELUDE_SVG)
     append(DOM_PRELUDE_CANVAS)
@@ -153,6 +154,8 @@ var RE_UPPER = hardened(/[A-Z]/g), RE_ASCII_UPPER = hardened(/[A-Z]/), RE_VENDOR
   RE_BARE_FRACTION = hardened(/(^|[\s,(\/+*-])\.(\d)/g), RE_DASHED = hardened(/-([a-z])/g), RE_ERROR_CODE = hardened(/(\w+) (\d+)/g),
   RE_SPACE = hardened(/\s/), RE_IMPORTANT = hardened(/!\s*important$/i), RE_DIGITS = hardened(/^\d+$/),
   RE_PREFIX = hardened(/^.*:/), RE_WHITESPACE_RUN = hardened(/\s+/g), RE_QUOTE = hardened(/"/g), RE_EPUB_SCHEME = hardened(/^epub:\/\//),
+  // A place in an error's stack: "at f (file:line:column)" or "at file:line:column".
+  RE_FRAME = hardened(/(?:\(|\bat )([^()\n]*):(\d+):(\d+)\)?$/),
   RE_FRAGMENT = hardened(/#.*/), RE_CRLF = hardened(/\r\n?/g), RE_PRINTABLE = hardened(/^[\x20-\x7E]*$/), RE_CAPITAL = hardened(/^[A-Z]/),
   RE_TYPE_NAME = hardened(/^[A-Za-z][A-Za-z0-9-]*$/), RE_ATTRIBUTE_NAME = hardened(/^[^\0\t\n\f\r \/>=]+$/),
   RE_CUSTOM_ELEMENT = hardened(/^[a-z](?:[-.0-9_a-z\u00B7\u00C0-\u00D6\u00D8-\u00F6\u00F8-\u037D\u037F-\u1FFF\u200C\u200D\u203F\u2040\u2070-\u218F\u2C00-\u2FEF\u3001-\uD7FF\uF900-\uFDCF\uFDF0-\uFFFD]|[\uD800-\uDB7F][\uDC00-\uDFFF])*$/),
@@ -336,9 +339,6 @@ function def(proto, name, get, set) {
 }
 function hidden(obj, name, value) {
   ObjectDefineProperty(obj, name, { __proto__: null, value: value, writable: true, configurable: true, enumerable: false });
-}
-function report(e) {
-  try { K.error(e && e.name && e.message !== undefined ? e.name + ': ' + e.message : String(e)); } catch (ignored) {}
 }
 function kebab(name) {
   if (name === 'cssFloat') return 'float';
@@ -658,11 +658,7 @@ function insertNode(parentId, node, before, what) {
   return node;
 }
 function removeNode(parentId, node, what) { check(K.remove(parentId, idOf(node)), what); return node; }
-function elementIds(id) {
-  var all = K.children(id), out = [];
-  if (all) for (var i = 0; i < all.length; i++) if (K.kind(all[i]) === 1) ArrayPush(out, all[i]);
-  return out;
-}
+function elementIds(id) { return K.elements(id); }
 /* The elements at and below [id] that the selector list [selectors] matches, all of them or the
    first. A list that does not parse throws the SyntaxError of a call of [what], or of no call
    when the prelude asks itself. */
@@ -702,12 +698,12 @@ function tagOf(el) { return K.kind(idOf(el)) === 1 ? K.tag(el.__id) : ''; }
 /* ---- events ---- */
 
 /* Adds a listener, unless one with the same callback and capture is there; answers its entry, or null. */
-function addListener(t, type, fn, capture, once) {
+function addListener(t, type, fn, capture, once, passive) {
   settleTarget(t);
   var all = listenersOf(t);
   var entries = all[type] || (all[type] = []);
   for (var i = 0; i < entries.length; i++) if (entries[i].fn === fn && entries[i].capture === capture) return null;
-  var entry = { __proto__: null, fn: fn, handler: null, capture: capture, once: once, removed: false };
+  var entry = { __proto__: null, fn: fn, handler: null, capture: capture, once: once, passive: !!passive, removed: false };
   ArrayPush(entries, entry);
   return entry;
 }
@@ -731,10 +727,11 @@ function EventTarget() {
 /* The members of the options are read in their lexicographic order, before the steps run. A
    listener added with a signal goes when the signal aborts, and an aborted one adds nothing (#607). */
 EventTarget.prototype.addEventListener = function (type, fn, options) {
-  var capture = options === true, once = false, signal;
+  var capture = options === true, once = false, passive = false, signal;
   if (options && typeof options === 'object') {
     capture = !!options.capture;
     once = !!options.once;
+    passive = !!options.passive;
     signal = options.signal;
     if (signal !== undefined && !isSignal(signal)) {
       throw new TypeError("Failed to execute 'addEventListener' on 'EventTarget': Failed to read the 'signal' property from 'AddEventListenerOptions': Failed to convert value to 'AbortSignal'.");
@@ -742,7 +739,7 @@ EventTarget.prototype.addEventListener = function (type, fn, options) {
   }
   if (fn == null) return;
   if (signal !== undefined && signalState(signal).aborted) return;
-  var t = this, name = String(type), entry = addListener(t, name, fn, capture, once);
+  var t = this, name = String(type), entry = addListener(t, name, fn, capture, once, passive);
   if (entry !== null && signal !== undefined) addAbortAlgorithm(signal, function () { if (!entry.removed) removeEntry(t, name, entry); });
 };
 EventTarget.prototype.removeEventListener = function (type, fn, options) {
@@ -755,7 +752,10 @@ EventTarget.prototype.dispatchEvent = function (event) {
   // DOM Standard, 2.7: an event whose dispatch flag is set, or that was never initialized, throws.
   if (s.dispatching || !s.initialized) throw new DOMException("Failed to execute 'dispatchEvent' on 'EventTarget': The event is already being dispatched.", 'InvalidStateError');
   s.isTrusted = false;
-  return dispatch(this, event);
+  // A MouseEvent named click runs the activation behavior, whoever dispatches it (DOM Standard, 2.9; #1274).
+  if (s.type === 'click' && isA(event, MouseEvent) && isNode(this)) drain(activateSteps(this, event, false, true));
+  else dispatch(this, event);
+  return !s.defaultPrevented;
 };
 defineInterface(EventTarget, 'EventTarget');
 
@@ -780,12 +780,12 @@ function Event(type, init) {
   WeakMapSet(eventStates, this, {
     __proto__: null, type: String(type), bubbles: !!init.bubbles, cancelable: !!init.cancelable, composed: !!init.composed,
     defaultPrevented: false, target: null, currentTarget: null, eventPhase: 0, isTrusted: false, timeStamp: K.now(),
-    stop: false, stopNow: false, dispatching: false, initialized: true,
+    stop: false, stopNow: false, dispatching: false, initialized: true, passive: false, path: [],
   });
   ObjectDefineProperty(this, 'isTrusted', { __proto__: null, get: isTrustedOf, enumerable: true, configurable: false });
 }
 constants(Event, ['NONE', 'CAPTURING_PHASE', 'AT_TARGET', 'BUBBLING_PHASE'], 0);
-function preventDefaultOf(event) { var s = eventState(event); if (s.cancelable) s.defaultPrevented = true; }
+function preventDefaultOf(event) { var s = eventState(event); if (s.cancelable && !s.passive) s.defaultPrevented = true; }
 /* initEvent does nothing while the event is dispatched (DOM Standard, 2.2). */
 function initEventOf(event, type, bubbles, cancelable) {
   var s = eventState(event);
@@ -797,7 +797,8 @@ Event.prototype.preventDefault = function () { preventDefaultOf(this); };
 Event.prototype.stopPropagation = function () { eventState(this).stop = true; };
 Event.prototype.stopImmediatePropagation = function () { var s = eventState(this); s.stop = true; s.stopNow = true; };
 Event.prototype.initEvent = function (type, bubbles, cancelable) { initEventOf(this, type, bubbles, cancelable); };
-Event.prototype.composedPath = function () { var out = []; for (var t = eventState(this).target; t; t = parentTarget(t)) ArrayPush(out, t); return out; };
+/* The targets of the dispatch at hand, and none before or after it (DOM Standard, 2.2). */
+Event.prototype.composedPath = function () { return listSlice(eventState(this).path); };
 function eventGetter(name) { def(Event.prototype, name, function () { return eventState(this)[name]; }); }
 eventGetter('type'); eventGetter('target'); eventGetter('currentTarget'); eventGetter('eventPhase'); eventGetter('bubbles');
 eventGetter('cancelable'); eventGetter('defaultPrevented'); eventGetter('composed'); eventGetter('timeStamp');
@@ -850,10 +851,8 @@ var HashChangeEvent = subEvent(Event, 'HashChangeEvent', function (init) {
 var PopStateEvent = subEvent(Event, 'PopStateEvent', function (init) {
   this.state = init.state === undefined ? null : init.state; this.hasUAVisualTransition = !!init.hasUAVisualTransition;
 });
-var TouchEvent = subEvent(UIEvent, 'TouchEvent', function (init) {
-  this.touches = init.touches || []; this.targetTouches = init.targetTouches || []; this.changedTouches = init.changedTouches || [];
-  this.ctrlKey = !!init.ctrlKey; this.shiftKey = !!init.shiftKey; this.altKey = !!init.altKey; this.metaKey = !!init.metaKey;
-});
+/* No touch event reaches a book, so there is no TouchEvent, no ontouchstart and no touch point, as in
+   a browser without touch. A script that asks for one of them first then listens for a click (#1277). */
 
 function parentTarget(t) {
   if (t === global) return null;
@@ -871,20 +870,25 @@ function parentTarget(t) {
    GeneratorNext, where yield* would call the next of the generator prototype (#540). */
 /* The event's dispatch flag is set while its steps run, and the flags of a stop go once they
    end (DOM Standard, 2.9). [shownTarget], when given, is the target the event names, as the
-   load event of a window names its document (HTML, 8.4.1, the legacy target override flag). */
+   load event of a window names its document (HTML, 8.4.1, the legacy target override flag).
+   The capture listeners of the whole path run first, from the window down to the target, and then
+   the others from the target up, so on the target too a capture listener runs before the rest (#1246). */
 function* dispatchSteps(target, event, shownTarget) {
   var s = eventState(event);
   s.dispatching = true;
   s.target = shownTarget || target;
   var path = [];
   for (var t = target; t; t = parentTarget(t)) ArrayPush(path, t);
-  s.eventPhase = 1;
-  for (var i = path.length - 1; i > 0 && !s.stop; i--) for (var a = invokeSteps(path[i], event, 1); !GeneratorNext(a).done;) yield;
-  if (!s.stop) { s.eventPhase = 2; for (var b = invokeSteps(path[0], event, 2); !GeneratorNext(b).done;) yield; }
-  if (s.bubbles) {
-    s.eventPhase = 3;
-    for (var j = 1; j < path.length && !s.stop; j++) for (var c = invokeSteps(path[j], event, 3); !GeneratorNext(c).done;) yield;
+  s.path = path;
+  for (var i = path.length - 1; i >= 0 && !s.stop; i--) {
+    s.eventPhase = i === 0 ? 2 : 1;
+    for (var a = invokeSteps(path[i], event, true); !GeneratorNext(a).done;) yield;
   }
+  for (var j = 0; j < (s.bubbles ? path.length : 1) && !s.stop; j++) {
+    s.eventPhase = j === 0 ? 2 : 3;
+    for (var b = invokeSteps(path[j], event, false); !GeneratorNext(b).done;) yield;
+  }
+  s.path = [];
   s.eventPhase = 0;
   s.currentTarget = null;
   s.dispatching = false;
@@ -892,18 +896,19 @@ function* dispatchSteps(target, event, shownTarget) {
   s.stopNow = false;
   return !s.defaultPrevented;
 }
-function* invokeSteps(t, event, phase) {
+/* Runs the listeners of [t] for [event], the capture ones or the others. */
+function* invokeSteps(t, event, capture) {
   var s = eventState(event);
   s.currentTarget = t;
   settleTarget(t);
   var entries = listSlice(listenersOf(t)[s.type] || []);
   for (var i = 0; i < entries.length && !s.stopNow; i++) {
     var l = entries[i];
-    if (l.removed) continue;
-    if (phase === 1 && !l.capture) continue;
-    if (phase === 3 && l.capture) continue;
+    if (l.removed || l.capture !== capture) continue;
     if (l.once) removeListener(t, s.type, l.fn, l.capture);
+    s.passive = l.passive;
     if (l.handler !== null) runHandler(t, event); else call(l.fn, t, event);
+    s.passive = false;
     yield;
   }
 }
@@ -941,8 +946,8 @@ var GLOBAL_HANDLERS = splitOn('abort animationcancel animationend animationitera
   'loadedmetadata loadstart lostpointercapture mousedown mouseenter mouseleave mousemove mouseout mouseover mouseup paste ' +
   'pause play playing pointercancel pointerdown pointerenter pointerleave pointermove pointerout pointerover ' +
   'pointerrawupdate pointerup progress ratechange reset resize scroll scrollend securitypolicyviolation seeked seeking ' +
-  'select selectionchange selectstart slotchange stalled submit suspend timeupdate toggle touchcancel touchend touchmove ' +
-  'touchstart transitioncancel transitionend transitionrun transitionstart volumechange waiting webkitanimationend ' +
+  'select selectionchange selectstart slotchange stalled submit suspend timeupdate toggle ' +
+  'transitioncancel transitionend transitionrun transitionstart volumechange waiting webkitanimationend ' +
   'webkitanimationiteration webkitanimationstart webkittransitionend wheel', ' ');
 var WINDOW_HANDLER_NAMES = 'afterprint beforeprint beforeunload hashchange languagechange message messageerror offline ' +
   'online pagehide pagereveal pageshow pageswap popstate rejectionhandled storage unhandledrejection unload';
@@ -984,7 +989,7 @@ function setHandler(t, type, value, source) {
     if (st.entry) removeEntry(t, type, st.entry);
     st.entry = null;
   } else if (!st.entry) {
-    st.entry = { __proto__: null, fn: null, handler: type, capture: false, once: false, removed: false };
+    st.entry = { __proto__: null, fn: null, handler: type, capture: false, once: false, passive: false, removed: false };
     var all = listenersOf(t);
     ArrayPush(all[type] || (all[type] = []), st.entry);
   }
@@ -1123,10 +1128,16 @@ function formScope(form) {
 var FORM_ASSOCIATED = nameSet(['button', 'fieldset', 'img', 'input', 'object', 'output', 'select', 'textarea']);
 function formOwnerOf(el) { return FORM_ASSOCIATED[tagOf(el)] ? formOf(el) : null; }
 /* Runs the handler of [t] for [event], as the listener HTML makes of a handler: a value that
-   cannot be called does nothing, and an answer of false cancels the event. */
+   cannot be called does nothing, and an answer of false cancels the event. The window's onerror
+   takes the five parts of an error, and cancels it with true (HTML, 8.1.8.1; #1281). */
 function runHandler(t, event) {
   var h = handlerValue(t, event.type), r;
   if (typeof h !== 'function') return;
+  if (t === global && event.type === 'error' && isA(event, ErrorEvent)) {
+    try { r = ReflectApply(h, t, [event.message, event.filename, event.lineno, event.colno, event.error]); } catch (e) { report(e); return; }
+    if (r === true) preventDefaultOf(event);
+    return;
+  }
   try { r = ReflectApply(h, t, [event]); } catch (e) { report(e); return; }
   if (r === false) preventDefaultOf(event);
 }
@@ -1808,11 +1819,19 @@ function control(el) {
  * submit button submits its form. A link opens only for a [synthetic] click, since the viewer
  * follows the links of a reader's tap itself. The steps read the controls' state and run the
  * DOM's own click, as a browser's activation behavior does, whatever a script made of the
- * properties and methods of the elements.
+ * properties and methods of the elements. A click that a script [dispatched] reaches the
+ * listeners of a disabled control too, which it does not activate, and one that does not
+ * bubble activates its target alone.
  */
-function* activateSteps(target, click, trusted) {
-  var c = control(target), tag = c ? K.tag(c.__id) : '';
-  if ((tag === 'input' || tag === 'button' || tag === 'select' || tag === 'textarea') && disabledOf(c)) return false;
+function* activateSteps(target, click, trusted, dispatched) {
+  var c = isNode(target) && K.kind(target.__id) === 1 ? control(target) : null;
+  if (dispatched && c !== target && !eventState(click).bubbles) c = null;
+  var tag = c ? K.tag(c.__id) : '';
+  if ((tag === 'input' || tag === 'button' || tag === 'select' || tag === 'textarea') && disabledOf(c)) {
+    if (!dispatched) return false;
+    c = null;
+    tag = '';
+  }
   var undo = null;
   if (tag === 'input' && (inputType(c) === 'checkbox' || inputType(c) === 'radio')) {
     var was = checkedOf(c), group = [];
@@ -1882,7 +1901,7 @@ function childByTag(parent, local) {
   for (var i = 0; i < c.length; i++) if (isHtml(c[i], local)) return c[i];
   return null;
 }
-function documentElementId(doc) { var c = elementIds(doc); return c.length ? c[0] : null; }
+function documentElementId(doc) { var c = K.child(doc, false, true); return c == null ? null : c; }
 /* The html element of a document, as an id: its document element when that is one. */
 function htmlElementOf(doc) { var e = documentElementId(doc); return e != null && isHtml(e, 'html') ? e : null; }
 function headOf(doc) { return wrap(childByTag(htmlElementOf(doc), 'head')); }
@@ -1965,17 +1984,9 @@ def(Document.prototype, 'implementation', function () {
   var id = idOf(this);
   return cachedList(this, 'implementation', function () { var i = ObjectCreate(DOMImplementation.prototype); WeakMapSet(implementations, i, id); return i; });
 });
-def(Document.prototype, 'cookie', function () {
-  var c = this.__cookies, out = [];
-  if (c) { var keys = ObjectKeys(c); for (var i = 0; i < keys.length; i++) ArrayPush(out, keys[i] + '=' + c[keys[i]]); }
-  return ArrayJoin(out, '; ');
-}, function (v) {
-  if (!this.__cookies) hidden(this, '__cookies', ObjectCreate(null));
-  var pair = domString(v), end = StringIndexOf(pair, ';');
-  if (end >= 0) pair = StringSubstring(pair, 0, end);
-  var eq = StringIndexOf(pair, '=');
-  if (eq > 0) this.__cookies[StringTrim(StringSubstring(pair, 0, eq))] = StringTrim(StringSubstring(pair, eq + 1));
-});
+/* The book's cookies, which a document that a script made does not have (HTML, 3.1.4; #1250). */
+def(Document.prototype, 'cookie', function () { return idOf(this) === rootId ? K.cookie() : ''; },
+  function (v) { var line = domString(v); if (idOf(this) === rootId) K.setCookie(line); });
 /* The live collections of a document, of HTML, 3.1.3: the HTML elements [selector] matches that [keep] keeps. */
 function documentCollection(prop, selector, keep) {
   def(Document.prototype, prop, function () {
@@ -2062,7 +2073,7 @@ Document.prototype.createAttributeNS = function (namespace, qualifiedName) {
 var EVENT_INTERFACES = {
   __proto__: null, event: Event, events: Event, htmlevents: Event, svgevents: Event, uievent: UIEvent, uievents: UIEvent,
   mouseevent: MouseEvent, mouseevents: MouseEvent, keyboardevent: KeyboardEvent, focusevent: FocusEvent, customevent: CustomEvent,
-  touchevent: TouchEvent, hashchangeevent: HashChangeEvent
+  hashchangeevent: HashChangeEvent
 };
 Document.prototype.createEvent = function (interfaceName) {
   idOf(this);
@@ -2103,7 +2114,7 @@ Document.prototype.execCommand = function () { idOf(this); return false; };
 Document.prototype.queryCommandSupported = function () { idOf(this); return false; };
 Document.prototype.getSelection = function () { return idOf(this) === rootId ? selection : null; };
 Document.prototype.importNode = function (node, deep) {
-  var copy = madeBy(idOf(this), K.clone(idOf(node), !!deep));
+  var copy = madeBy(idOf(this), cloneNodeOf(idOf(node), !!deep));
   startParsedImages(copy.__id);
   return copy;
 };
@@ -2431,6 +2442,7 @@ function step() {
 }
 function begin(steps) {
   current = steps;
+  reporting = false;
   budget = 0;
   framesDue = false;
   outcome = undefined;
@@ -2485,7 +2497,7 @@ var LANGUAGES = ObjectFreeze(['en']);
 var navigator = windowObject('Navigator', null, function (p, I) {
   var values = ['userAgent', 'KitePDF', 'appCodeName', 'Mozilla', 'appName', 'Netscape', 'appVersion', '', 'platform', '', 'product', 'Gecko',
     'productSub', '20030107', 'vendor', '', 'vendorSub', '', 'language', 'en', 'languages', LANGUAGES, 'onLine', false, 'cookieEnabled', true,
-    'maxTouchPoints', 1, 'hardwareConcurrency', 1, 'pdfViewerEnabled', false, 'webdriver', false, 'doNotTrack', null];
+    'maxTouchPoints', 0, 'hardwareConcurrency', 1, 'pdfViewerEnabled', false, 'webdriver', false, 'doNotTrack', null];
   for (var i = 0; i < values.length; i += 2) fixed(I, values[i], values[i + 1]);
   p.javaEnabled = function () { return false; };
 });
@@ -2568,6 +2580,7 @@ var api = {
   requestAnimationFrame: requestFrame,
   cancelAnimationFrame: cancelFrame,
   queueMicrotask: function (fn) { microtask(fn); },
+  reportError: function (e) { needArgs(arguments, 1, "Failed to execute 'reportError' on 'Window'"); report(e); },
   alert: function (message) { K.console('alert', message === undefined ? '' : String(message)); },
   confirm: function (message) { K.console('confirm', message === undefined ? '' : String(message)); return false; },
   prompt: function (message) { K.console('prompt', message === undefined ? '' : String(message)); return null; },
@@ -2694,6 +2707,7 @@ hostEntry('__kite_pump', function (now) {
     ArrayPush(tasks, timerTask(due[i]));
   }
   current = null;
+  reporting = false;
   budget = tasks.length;
   framesDue = true;
   outcome = undefined;

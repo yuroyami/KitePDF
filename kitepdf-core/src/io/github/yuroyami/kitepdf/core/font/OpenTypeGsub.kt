@@ -153,11 +153,6 @@ public class OpenTypeGsub private constructor(
     /* ─── Applying lookups ─────────────────────────────────────────────────── */
 
     /**
-     * One pass of lookups over [glyphs], where [applies] tells which glyphs the features of the
-     * pass reach. [autoZwj] and [autoZwnj] say whether matching passes over a joiner, as
-     * HarfBuzz's auto_zwj and auto_zwnj do.
-     */
-    /**
      * What one [substitute] call may spend, as HarfBuzz charges every lookup application against
      * HB_BUFFER_MAX_OPS_FACTOR times the buffer length and caps the buffer's growth with
      * HB_BUFFER_MAX_LEN_FACTOR. The nesting limit alone let a context lookup whose two records apply
@@ -168,6 +163,11 @@ public class OpenTypeGsub private constructor(
         val maxLength: Int = maxOf(length.toLong() * 64, 16_384L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
     }
 
+    /**
+     * One pass of lookups over [glyphs], where [applies] tells which glyphs the features of the
+     * pass reach. [autoZwj] and [autoZwnj] say whether matching passes over a joiner, as
+     * HarfBuzz's auto_zwj and auto_zwnj do.
+     */
     private inner class Applier(
         val glyphs: MutableList<GsubGlyph>,
         val applies: (GsubGlyph) -> Boolean,

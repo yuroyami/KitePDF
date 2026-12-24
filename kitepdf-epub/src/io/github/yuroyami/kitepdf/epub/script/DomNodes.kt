@@ -122,18 +122,10 @@ def(Node.prototype, 'childNodes', function () {
   var id = idOf(this);
   return cachedList(this, 'childNodes', function () { return liveNodes(function () { return childIds(id); }); });
 });
-def(Node.prototype, 'firstChild', function () { var c = childIds(idOf(this)); return c.length ? wrap(c[0]) : null; });
-def(Node.prototype, 'lastChild', function () { var c = childIds(idOf(this)); return c.length ? wrap(c[c.length - 1]) : null; });
-/* The sibling of [id] [step] places along, an element if [elementsOnly], as an id, or null. */
-function siblingId(id, step, elementsOnly) {
-  var p = K.parent(id);
-  if (p == null) return null;
-  var c = K.children(p);
-  for (var i = ArrayIndexOf(c, id) + step; i >= 0 && i < c.length; i += step) {
-    if (!elementsOnly || K.kind(c[i]) === 1) return c[i];
-  }
-  return null;
-}
+def(Node.prototype, 'firstChild', function () { return wrap(K.child(idOf(this), false, false)); });
+def(Node.prototype, 'lastChild', function () { return wrap(K.child(idOf(this), true, false)); });
+/* The sibling after [id], or before it for a [step] of -1, an element if [elementsOnly], as an id, or null. */
+function siblingId(id, step, elementsOnly) { return K.sibling(id, step > 0, elementsOnly); }
 def(Node.prototype, 'nextSibling', function () { return wrap(siblingId(idOf(this), 1, false)); });
 def(Node.prototype, 'previousSibling', function () { return wrap(siblingId(idOf(this), -1, false)); });
 def(Node.prototype, 'ownerDocument', function () { var id = idOf(this); return K.kind(id) === 9 ? null : wrap(ownerDocId(id)); });
@@ -146,7 +138,7 @@ def(Node.prototype, 'textContent', function () { var id = idOf(this); return has
 function isCharacterData(id) { var kind = K.kind(id); return kind === 3 || kind === 4 || kind === 7 || kind === 8; }
 def(Node.prototype, 'nodeValue', function () { return isCharacterData(idOf(this)) ? K.text(this.__id) : null; },
   function (v) { if (isCharacterData(idOf(this))) K.setText(this.__id, v == null ? '' : domString(v)); });
-Node.prototype.hasChildNodes = function () { return childIds(idOf(this)).length > 0; };
+Node.prototype.hasChildNodes = function () { return K.child(idOf(this), false, false) != null; };
 Node.prototype.appendChild = function (child) { return insertNode(idOf(this), child, null, 'appendChild'); };
 Node.prototype.insertBefore = function (child, ref) { return insertNode(idOf(this), child, ref, 'insertBefore'); };
 Node.prototype.removeChild = function (child) { return removeNode(idOf(this), child, 'removeChild'); };
@@ -155,7 +147,7 @@ Node.prototype.replaceChild = function (child, old) {
   return old;
 };
 Node.prototype.cloneNode = function (deep) {
-  var copy = K.clone(idOf(this), !!deep);
+  var copy = cloneNodeOf(idOf(this), !!deep);
   startParsedImages(copy);
   return wrap(copy);
 };
@@ -165,11 +157,58 @@ Node.prototype.contains = function (other) {
   for (var t = idOf(other); t != null; t = K.parent(t)) if (t === self) return true;
   return false;
 };
+Node.prototype.isSameNode = function (other) { return this === other; };
 Node.prototype.compareDocumentPosition = function (other) {
   needArgs(arguments, 1, "Failed to execute 'compareDocumentPosition' on 'Node'");
-  return K.compare(idOf(this), idOf(other));
+  return K.position(idOf(this), idOf(other));
 };
-Node.prototype.isSameNode = function (other) { return this === other; };
+Node.prototype.isEqualNode = function (other) {
+  needArgs(arguments, 1, "Failed to execute 'isEqualNode' on 'Node'");
+  var id = idOf(this);
+  return other == null ? false : K.equal(id, idOf(other));
+};
+/* The element whose declarations are in force at [id], of the DOM Standard, 4.4, or null. */
+function namespaceElement(id) {
+  var kind = K.kind(id);
+  if (kind === 1) return id;
+  if (kind === 9) return documentElementId(id);
+  if (kind === 10 || kind === 11) return null;
+  var p = K.parent(id);
+  return p != null && K.kind(p) === 1 ? p : null;
+}
+/* The namespace that [prefix], or null for the default one, stands for at [id] ("locate a namespace"). */
+function locateNamespace(id, prefix) {
+  if (prefix === 'xml') return XML_NS;
+  if (prefix === 'xmlns') return XMLNS_NS;
+  for (var e = namespaceElement(id); e != null && K.kind(e) === 1; e = K.parent(e)) {
+    var n = nameOf(e);
+    if (n.ns != null && (n.prefix == null ? null : n.prefix) === prefix) return n.ns;
+    var v = prefix === null ? K.attrNS(e, XMLNS_NS, 'xmlns') : K.attrNS(e, XMLNS_NS, prefix);
+    if (v != null) return v === '' ? null : v;
+  }
+  return null;
+}
+Node.prototype.lookupNamespaceURI = function (prefix) {
+  needArgs(arguments, 1, "Failed to execute 'lookupNamespaceURI' on 'Node'");
+  return locateNamespace(idOf(this), prefix == null || prefix === '' ? null : domString(prefix));
+};
+Node.prototype.isDefaultNamespace = function (namespace) {
+  needArgs(arguments, 1, "Failed to execute 'isDefaultNamespace' on 'Node'");
+  return locateNamespace(idOf(this), null) === (namespace == null || namespace === '' ? null : domString(namespace));
+};
+Node.prototype.lookupPrefix = function (namespace) {
+  needArgs(arguments, 1, "Failed to execute 'lookupPrefix' on 'Node'");
+  var id = idOf(this);
+  if (namespace == null || namespace === '') return null;
+  var ns = domString(namespace);
+  for (var e = namespaceElement(id); e != null && K.kind(e) === 1; e = K.parent(e)) {
+    var n = nameOf(e);
+    if (n.ns === ns && n.prefix != null) return n.prefix;
+    var list = K.attrList(e);
+    for (var i = 0; i < list.length; i += 4) if (list[i + 1] === 'xmlns' && list[i + 3] === ns) return list[i + 2];
+  }
+  return null;
+};
 Node.prototype.normalize = function () {};
 Node.prototype.getRootNode = function () { var t = idOf(this), p; while ((p = K.parent(t)) != null) t = p; return wrap(t); };
 defineInterface(Node, 'Node', EventTarget);
@@ -199,7 +238,7 @@ function ChildNode(proto) {
   proto.before = function () {
     var id = idOf(this), p = K.parent(id); if (p == null) return;
     var nodes = nodesFrom(arguments), previous = viableSibling(id, -1, nodes), node = convertNodes(nodes, 'before');
-    var c = childIds(p), ref = previous == null ? c[0] : siblingId(previous, 1, false);
+    var ref = previous == null ? K.child(p, false, false) : siblingId(previous, 1, false);
     insertNode(p, node, wrap(ref == null ? null : ref), 'before');
   };
   proto.after = function () {
@@ -251,12 +290,12 @@ function ParentNode(proto, iface) {
     return cachedList(this, 'children', function () { return liveElements(function () { return elementIds(id); }); });
   });
   def(proto, 'childElementCount', function () { return elementIds(idOf(this)).length; });
-  def(proto, 'firstElementChild', function () { var c = elementIds(idOf(this)); return c.length ? wrap(c[0]) : null; });
-  def(proto, 'lastElementChild', function () { var c = elementIds(idOf(this)); return c.length ? wrap(c[c.length - 1]) : null; });
+  def(proto, 'firstElementChild', function () { return wrap(K.child(idOf(this), false, true)); });
+  def(proto, 'lastElementChild', function () { return wrap(K.child(idOf(this), true, true)); });
   proto.append = function () { appendNodes(idOf(this), arguments, 'append'); };
   proto.prepend = function () {
-    var id = idOf(this), node = convertNodes(nodesFrom(arguments), 'prepend'), c = childIds(id);
-    insertNode(id, node, c.length ? wrap(c[0]) : null, 'prepend');
+    var id = idOf(this), node = convertNodes(nodesFrom(arguments), 'prepend');
+    insertNode(id, node, wrap(K.child(id, false, false)), 'prepend');
   };
   proto.replaceChildren = function () {
     var id = idOf(this), node = convertNodes(nodesFrom(arguments), 'replaceChildren');
@@ -544,7 +583,7 @@ function insertAdjacent(el, position, node, what) {
   var id = idOf(el), p = K.parent(id);
   switch (StringToLowerCase(String(position))) {
     case 'beforebegin': if (p == null) return null; insertNode(p, node, el, what); break;
-    case 'afterbegin': var c = K.children(id); insertNode(id, node, c && c.length ? wrap(c[0]) : null, what); break;
+    case 'afterbegin': insertNode(id, node, wrap(K.child(id, false, false)), what); break;
     case 'beforeend': insertNode(id, node, null, what); break;
     case 'afterend': if (p == null) return null; insertNode(p, node, wrap(siblingId(id, 1, false)), what); break;
     default: throw new DOMException('not a position: ' + position, 'SyntaxError');
@@ -562,6 +601,8 @@ Element.prototype.getClientRects = function () {
   var r = boxOf(this);
   return makeList(DOMRectList.prototype, STATIC, fixedSource(r[2] || r[3] ? [newRect(DOMRect, r[0], r[1], r[2], r[3])] : []), null);
 };
+def(Element.prototype, 'clientLeft', function () { return MathRound(K.clientOrigin(idOf(this))[0]); });
+def(Element.prototype, 'clientTop', function () { return MathRound(K.clientOrigin(idOf(this))[1]); });
 def(Element.prototype, 'clientWidth', function () { return MathRound(boxOf(this)[2]); });
 def(Element.prototype, 'clientHeight', function () { return MathRound(boxOf(this)[3]); });
 def(Element.prototype, 'scrollWidth', function () { return MathRound(boxOf(this)[2]); });

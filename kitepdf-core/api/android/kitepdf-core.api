@@ -216,6 +216,11 @@ public final class io/github/yuroyami/kitepdf/core/KiteDocument$DefaultImpls {
 	public static fun topOf (Lio/github/yuroyami/kitepdf/core/KiteDocument;Lio/github/yuroyami/kitepdf/core/KiteBookmark;)Ljava/lang/Double;
 }
 
+public final class io/github/yuroyami/kitepdf/core/KiteDocumentSearchKt {
+	public static final fun search (Lio/github/yuroyami/kitepdf/core/KiteDocument;Ljava/lang/String;Lio/github/yuroyami/kitepdf/core/KiteSearchOptions;)Lkotlin/sequences/Sequence;
+	public static synthetic fun search$default (Lio/github/yuroyami/kitepdf/core/KiteDocument;Ljava/lang/String;Lio/github/yuroyami/kitepdf/core/KiteSearchOptions;ILjava/lang/Object;)Lkotlin/sequences/Sequence;
+}
+
 public final class io/github/yuroyami/kitepdf/core/KiteFileSource : io/github/yuroyami/kitepdf/core/KiteByteSource, java/lang/AutoCloseable {
 	public fun <init> (Ljava/io/File;)V
 	public fun close ()V
@@ -349,12 +354,14 @@ public final class io/github/yuroyami/kitepdf/core/KiteOutlineItem {
 
 public abstract interface class io/github/yuroyami/kitepdf/core/KitePage {
 	public abstract fun displayToDeviceBase ()Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;
+	public fun extractText ()Ljava/lang/String;
 	public fun getAnimations ()Ljava/util/List;
 	public fun getContentVersion ()I
 	public abstract fun getDisplayHeight ()D
 	public abstract fun getDisplayWidth ()D
 	public fun getDrawsHostFontText ()Ljava/lang/Boolean;
 	public fun getHyperlinks ()Ljava/util/List;
+	public fun getPointsPerUnit ()D
 	public fun isContentLoaded ()Z
 	public fun loadContent ()V
 	public fun readingOrder ()Ljava/util/List;
@@ -365,16 +372,29 @@ public abstract interface class io/github/yuroyami/kitepdf/core/KitePage {
 }
 
 public final class io/github/yuroyami/kitepdf/core/KitePage$DefaultImpls {
+	public static fun extractText (Lio/github/yuroyami/kitepdf/core/KitePage;)Ljava/lang/String;
 	public static fun getAnimations (Lio/github/yuroyami/kitepdf/core/KitePage;)Ljava/util/List;
 	public static fun getContentVersion (Lio/github/yuroyami/kitepdf/core/KitePage;)I
 	public static fun getDrawsHostFontText (Lio/github/yuroyami/kitepdf/core/KitePage;)Ljava/lang/Boolean;
 	public static fun getHyperlinks (Lio/github/yuroyami/kitepdf/core/KitePage;)Ljava/util/List;
+	public static fun getPointsPerUnit (Lio/github/yuroyami/kitepdf/core/KitePage;)D
 	public static fun isContentLoaded (Lio/github/yuroyami/kitepdf/core/KitePage;)Z
 	public static fun loadContent (Lio/github/yuroyami/kitepdf/core/KitePage;)V
 	public static fun readingOrder (Lio/github/yuroyami/kitepdf/core/KitePage;)Ljava/util/List;
 	public static fun renderTo (Lio/github/yuroyami/kitepdf/core/KitePage;Lio/github/yuroyami/kitepdf/core/render/KiteCanvas;Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;Lio/github/yuroyami/kitepdf/core/KiteCancellation;)V
 	public static synthetic fun renderTo$default (Lio/github/yuroyami/kitepdf/core/KitePage;Lio/github/yuroyami/kitepdf/core/render/KiteCanvas;Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;ILjava/lang/Object;)V
 	public static fun textContent (Lio/github/yuroyami/kitepdf/core/KitePage;)Lio/github/yuroyami/kitepdf/core/KiteStructuredText;
+}
+
+public final class io/github/yuroyami/kitepdf/core/KitePageRasterKt {
+	public static final fun rasterGeometry (Lio/github/yuroyami/kitepdf/core/KitePage;DJ)Lio/github/yuroyami/kitepdf/core/KiteRasterGeometry;
+	public static synthetic fun rasterGeometry$default (Lio/github/yuroyami/kitepdf/core/KitePage;DJILjava/lang/Object;)Lio/github/yuroyami/kitepdf/core/KiteRasterGeometry;
+	public static final fun toJpeg (Lio/github/yuroyami/kitepdf/core/KitePage;DILio/github/yuroyami/kitepdf/core/render/RgbColor;Lio/github/yuroyami/kitepdf/core/render/ReaderTheme;JLkotlin/jvm/functions/Function2;Lio/github/yuroyami/kitepdf/core/KiteCancellation;)[B
+	public static synthetic fun toJpeg$default (Lio/github/yuroyami/kitepdf/core/KitePage;DILio/github/yuroyami/kitepdf/core/render/RgbColor;Lio/github/yuroyami/kitepdf/core/render/ReaderTheme;JLkotlin/jvm/functions/Function2;Lio/github/yuroyami/kitepdf/core/KiteCancellation;ILjava/lang/Object;)[B
+	public static final fun toPng (Lio/github/yuroyami/kitepdf/core/KitePage;DLio/github/yuroyami/kitepdf/core/render/RgbColor;Lio/github/yuroyami/kitepdf/core/render/ReaderTheme;JLkotlin/jvm/functions/Function2;Lio/github/yuroyami/kitepdf/core/KiteCancellation;)[B
+	public static synthetic fun toPng$default (Lio/github/yuroyami/kitepdf/core/KitePage;DLio/github/yuroyami/kitepdf/core/render/RgbColor;Lio/github/yuroyami/kitepdf/core/render/ReaderTheme;JLkotlin/jvm/functions/Function2;Lio/github/yuroyami/kitepdf/core/KiteCancellation;ILjava/lang/Object;)[B
+	public static final fun toRaster (Lio/github/yuroyami/kitepdf/core/KitePage;DLio/github/yuroyami/kitepdf/core/render/RgbColor;Lio/github/yuroyami/kitepdf/core/render/ReaderTheme;JLkotlin/jvm/functions/Function2;Lio/github/yuroyami/kitepdf/core/KiteCancellation;)Lio/github/yuroyami/kitepdf/core/render/KiteRaster;
+	public static synthetic fun toRaster$default (Lio/github/yuroyami/kitepdf/core/KitePage;DLio/github/yuroyami/kitepdf/core/render/RgbColor;Lio/github/yuroyami/kitepdf/core/render/ReaderTheme;JLkotlin/jvm/functions/Function2;Lio/github/yuroyami/kitepdf/core/KiteCancellation;ILjava/lang/Object;)Lio/github/yuroyami/kitepdf/core/render/KiteRaster;
 }
 
 public final class io/github/yuroyami/kitepdf/core/KitePageSide : java/lang/Enum {
@@ -384,6 +404,21 @@ public final class io/github/yuroyami/kitepdf/core/KitePageSide : java/lang/Enum
 	public static fun getEntries ()Lkotlin/enums/EnumEntries;
 	public static fun valueOf (Ljava/lang/String;)Lio/github/yuroyami/kitepdf/core/KitePageSide;
 	public static fun values ()[Lio/github/yuroyami/kitepdf/core/KitePageSide;
+}
+
+public final class io/github/yuroyami/kitepdf/core/KiteRasterGeometry {
+	public fun <init> (IILio/github/yuroyami/kitecanvas/vector/KiteMatrix;)V
+	public final fun component1 ()I
+	public final fun component2 ()I
+	public final fun component3 ()Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;
+	public final fun copy (IILio/github/yuroyami/kitecanvas/vector/KiteMatrix;)Lio/github/yuroyami/kitepdf/core/KiteRasterGeometry;
+	public static synthetic fun copy$default (Lio/github/yuroyami/kitepdf/core/KiteRasterGeometry;IILio/github/yuroyami/kitecanvas/vector/KiteMatrix;ILjava/lang/Object;)Lio/github/yuroyami/kitepdf/core/KiteRasterGeometry;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getDeviceCtm ()Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;
+	public final fun getHeightPx ()I
+	public final fun getWidthPx ()I
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
 }
 
 public abstract interface annotation class io/github/yuroyami/kitepdf/core/KiteRawApi : java/lang/annotation/Annotation {
@@ -3088,9 +3123,22 @@ public final class io/github/yuroyami/kitepdf/core/script/KiteScriptEngine$Defau
 	public static synthetic fun evaluatePausing$default (Lio/github/yuroyami/kitepdf/core/script/KiteScriptEngine;Ljava/lang/String;Ljava/lang/String;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 }
 
+public final class io/github/yuroyami/kitepdf/core/script/KiteScriptError {
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;IILjava/lang/Object;)V
+	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;IILjava/lang/Object;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getColumnNumber ()I
+	public final fun getFileName ()Ljava/lang/String;
+	public final fun getLineNumber ()I
+	public final fun getMessage ()Ljava/lang/String;
+	public final fun getName ()Ljava/lang/String;
+	public final fun getValue ()Ljava/lang/Object;
+}
+
 public final class io/github/yuroyami/kitepdf/core/script/KiteScriptException : java/lang/Exception {
 	public fun <init> (Ljava/lang/String;Ljava/lang/Throwable;)V
 	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/Throwable;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Ljava/lang/String;Ljava/lang/Throwable;Lio/github/yuroyami/kitepdf/core/script/KiteScriptError;)V
+	public final fun getError ()Lio/github/yuroyami/kitepdf/core/script/KiteScriptError;
 }
 
 public final class io/github/yuroyami/kitepdf/core/text/Bidi {

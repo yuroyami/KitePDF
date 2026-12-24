@@ -44,4 +44,35 @@ public interface KiteScriptEngine : AutoCloseable {
 }
 
 /** A script failed: it threw, did not parse, or ran past the engine's limits. */
-public class KiteScriptException(message: String, cause: Throwable? = null) : Exception(message, cause)
+public class KiteScriptException(message: String, cause: Throwable? = null) : Exception(message, cause) {
+
+    /** What the script threw or why it did not parse, or null when a limit stopped it or the engine does not say. */
+    public var error: KiteScriptError? = null
+        private set
+
+    /** A failure of a script that threw [error], or that did not parse. */
+    public constructor(message: String, cause: Throwable?, error: KiteScriptError?) : this(message, cause) {
+        this.error = error
+    }
+}
+
+/**
+ * An error that a script threw and did not catch, or that its source gives an engine that reads it.
+ *
+ * @property name the name of the error, such as `TypeError` or `SyntaxError`.
+ * @property message the message of the error, without its name.
+ * @property fileName the name that [KiteScriptEngine.evaluate] was given for the script, or empty when unknown.
+ * @property lineNumber the line in that script, the first being 1, or 0 when unknown.
+ * @property columnNumber the column in that line, the first being 1, or 0 when unknown.
+ * @property value the thrown value as the engine holds it, which a function of
+ *   [KiteScriptEngine.defineFunction] can return to a script of the same engine. Null when the
+ *   source did not parse, since no script threw then. It is alive only as long as the engine.
+ */
+public class KiteScriptError(
+    public val name: String,
+    public val message: String,
+    public val fileName: String = "",
+    public val lineNumber: Int = 0,
+    public val columnNumber: Int = 0,
+    public val value: Any? = null,
+)

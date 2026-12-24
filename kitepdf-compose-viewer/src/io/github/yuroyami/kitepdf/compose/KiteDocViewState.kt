@@ -1621,12 +1621,6 @@ public class KiteDocViewState(
     }
 
     /**
-     * [offset] kept inside the pan bounds at [zoom]. The bounds follow the content, not the
-     * viewport: on each axis the zoomed content may move by half of what it overflows the
-     * viewport, around the pan that centres it. So a letterboxed page that still fits one axis
-     * does not move on it, and never slides into empty margins (#400).
-     */
-    /**
      * Moves the pan along a continuous strip's scroll axis by [delta] viewport px, within the
      * zoomed strip's bounds, and returns what it moved. Only the strip's ends use it: a
      * one-finger pan leaves that axis to the list (#397).
@@ -1640,6 +1634,12 @@ public class KiteDocViewState(
         return if (vertical) panOffset.y - old.y else panOffset.x - old.x
     }
 
+    /**
+     * [offset] kept inside the pan bounds at [zoom]. The bounds follow the content, not the
+     * viewport: on each axis the zoomed content may move by half of what it overflows the
+     * viewport, around the pan that centres it. So a letterboxed page that still fits one axis
+     * does not move on it, and never slides into empty margins (#400).
+     */
     internal fun clampPan(offset: Offset, zoom: Float): Offset {
         val (centred, slack) = panRoom(zoom)
         return Offset(
@@ -1827,7 +1827,6 @@ public class KiteDocViewState(
         applySelection(text, pageIndex, idx, idx)
     }
 
-    /** The text of the page in slot [index], or null when it cannot be read: such a page acts as one without text (#334). */
     /**
      * Builds [page]'s text on the raster dispatcher. A page keeps its text once built, so the
      * selection gesture then finds it ready instead of building it on the main thread (#380).
@@ -1842,6 +1841,7 @@ public class KiteDocViewState(
         }
     }
 
+    /** The text of the page in slot [index], or null when it cannot be read: such a page acts as one without text (#334). */
     private fun textAt(index: Int): KiteStructuredText? {
         val page = pageAt(index) ?: return null
         // Its chapter would lay out here on the UI thread (#377). The page is on screen, so its

@@ -7,16 +7,19 @@ import io.github.yuroyami.kitepdf.core.font.FontSpec
 import io.github.yuroyami.kitecanvas.vector.KiteMatrix
 import io.github.yuroyami.kitecanvas.vector.KitePath
 import io.github.yuroyami.kitepdf.core.script.KiteScriptEngine
+import io.github.yuroyami.kitepdf.core.script.KiteScriptError
 import io.github.yuroyami.kitepdf.core.script.KiteScriptException
 import io.github.yuroyami.kitepdf.core.withLock
 import io.github.yuroyami.kitepdf.core.xml.KiteXmlNode
 import io.github.yuroyami.kitepdf.epub.css.ComputedStyle
 import io.github.yuroyami.kitepdf.epub.css.CssPosition
 import io.github.yuroyami.kitepdf.epub.css.CssTransform
+import io.github.yuroyami.kitepdf.epub.css.Display
 import io.github.yuroyami.kitepdf.epub.css.FormValues
 import io.github.yuroyami.kitepdf.epub.script.CanvasColor
 import io.github.yuroyami.kitepdf.epub.script.CanvasHost
 import io.github.yuroyami.kitepdf.epub.script.CanvasSource
+import io.github.yuroyami.kitepdf.epub.script.CookieJar
 import io.github.yuroyami.kitepdf.epub.script.CssMatrixParser
 import io.github.yuroyami.kitepdf.epub.script.DOM_PRELUDE
 import io.github.yuroyami.kitepdf.epub.script.ScriptDom
@@ -146,6 +149,9 @@ public class EpubScriptSession(
 
     /** The UTF-16 code units of the keys and values of each store, against [STORAGE_QUOTA] (#957). */
     private val storeSizes = HashMap<String, Long>()
+
+    /** The cookies that the book's scripts set, one jar for the book as for its storage (#1250). */
+    private val cookies = CookieJar { kotlin.time.Clock.System.now().toEpochMilliseconds() }
 
     private val failureList = ArrayList<KiteScriptException>()
 
@@ -462,12 +468,13 @@ public class EpubScriptSession(
 
         /**
          * The elements at and under [node] that [keep] takes, in tree order, looking inside a kept one
-         * only when [inside]. A loop and a stack of its own, as ScriptDom's walks have, because a script
+         * only when [inside], and in the content of a `template` only when [templates]. A loop and a stack of its own, as ScriptDom's walks have, because a script
          * can nest its tree past any call stack: 30,000 levels overflowed it on JS and wasm (#955).
          */
         private fun elementsAt(
             node: KiteXmlNode,
             inside: Boolean = true,
+            templates: Boolean = false,
             keep: (KiteXmlNode.Element) -> Boolean,
         ): List<KiteXmlNode.Element> {
             val out = ArrayList<KiteXmlNode.Element>()
@@ -479,7 +486,8 @@ public class EpubScriptSession(
                     out.add(e)
                     if (!inside) continue
                 }
-                for (i in e.children.indices.reversed()) (e.children[i] as? KiteXmlNode.Element)?.let(stack::add)
+                val children = if (templates) dom.markupChildren(e) else e.children
+                for (i in children.indices.reversed()) (children[i] as? KiteXmlNode.Element)?.let(stack::add)
             }
             return out
         }
@@ -498,6 +506,43 @@ public class EpubScriptSession(
 
         private fun styleOf(el: KiteXmlNode.Element): ComputedStyle =
             if (frame == null) document.scriptStyleOf(chapter, el) else document.frameStyleOf(chapter, frame, el)
+
+        /**
+         * The offset parent of [el] and where the border box of [el] starts in its padding box, in points
+         * (CSSOM View, 7.1; #1264): the nearest positioned element above it, or a `td`, `th` or `table`
+         * above an element that is not positioned, or else the body. Null parent for the document
+         * element, the body, an element with no box and one of `position: fixed`, whose place is that
+         * on the page. A body that is not positioned has its place on the page too, as in browsers.
+         */
+        private fun offsetsOf(el: KiteXmlNode.Element): Triple<KiteXmlNode.Element?, Double, Double> {
+            layoutForMeasure()
+            val none = Triple<KiteXmlNode.Element?, Double, Double>(null, 0.0, 0.0)
+            if (!dom.isConnected(el)) return none
+            val styles = ArrayList<ComputedStyle>()
+            if (frame == null) document.scriptStyleOf(chapter, el, styles) else document.frameStyleOf(chapter, frame, el, styles)
+            if (styles.any { it.display == Display.NONE }) return none
+            val box = dom.toLayout[el]?.let(::boundsOf)
+            val x = box?.left ?: 0.0
+            val y = box?.bottom ?: 0.0
+            if (isHtml(el, "body")) return none
+            if (el.parent === dom.root || styles.last().position == CssPosition.FIXED) return Triple(null, x, y)
+            val positioned = styles.last().position != CssPosition.STATIC
+            var at = el.parent
+            var i = styles.size - 2
+            while (at != null && at !== dom.root && i >= 0) {
+                val style = styles[i--]
+                val isBody = isHtml(at, "body")
+                val own = style.position != CssPosition.STATIC
+                val cell = !positioned && (isHtml(at, "td") || isHtml(at, "th") || isHtml(at, "table"))
+                if (own || cell || isBody) {
+                    if (isBody && !own) return Triple(at, x, y)
+                    val outer = dom.toLayout[at]?.let(::boundsOf) ?: return Triple(at, x, y)
+                    return Triple(at, x - outer.left - style.borderLeft.effective, y - outer.bottom - style.borderTop.effective)
+                }
+                at = at.parent
+            }
+            return Triple(null, x, y)
+        }
 
         private fun boundsOf(laid: KiteXmlNode.Element): KiteRectangle? =
             if (frame == null) document.scriptBoundsOf(chapter, laid) else document.frameBoundsOf(chapter, frame, laid)
@@ -667,6 +712,9 @@ public class EpubScriptSession(
         /** False once the engine or the DOM failed to start, so nothing more runs here. */
         private var usable = opened != null
 
+        /** What the last call that failed threw, until the window has heard of it (#1281). */
+        private var thrown: KiteScriptError? = null
+
         /** Runs [block] against the engine; a failure is recorded, and answers null. */
         inline fun <T> call(what: String, block: () -> T): T? {
             if (!usable) return null
@@ -674,6 +722,7 @@ public class EpubScriptSession(
                 block()
             } catch (failure: KiteScriptException) {
                 recordFailure(KiteScriptException("$label, $what: ${failure.message}", failure))
+                thrown = failure.error
                 null
             }
         }
@@ -827,8 +876,16 @@ public class EpubScriptSession(
             val (name, source) = scriptSource(script) ?: return
             val id = dom.idOf(script)
             call("current") { engine.evaluate("__kite_current($id, $reached)", "current") }
-            call(name) { engine.evaluatePausing(withoutCommentMarks(source), name) }
+            thrown = null
+            call(name) { engine.evaluatePausing(source, name) }
+            val failed = thrown
             call("current") { engine.evaluate("__kite_current(null)", "current") }
+            // The window hears of what the script threw, and not of a limit that stopped it (HTML, 8.1.4.3; #1281).
+            if (failed != null) {
+                thrown = failed
+                steps("error", "__kite_script_error()")
+                thrown = null
+            }
         }
 
         private fun isScript(el: KiteXmlNode.Element): Boolean =
@@ -890,6 +947,13 @@ public class EpubScriptSession(
             def("name") { args -> element(args, 0)?.let(dom::nameOf)?.let { listOf(it.namespace, it.prefix, it.localName) } }
             def("parent") { args -> node(args, 0)?.let(dom::parentOf)?.let(dom::idOf) }
             def("children") { args -> element(args, 0)?.children?.map(dom::idOf) }
+            def("elements") { args -> element(args, 0)?.children?.filterIsInstance<KiteXmlNode.Element>()?.map(dom::idOf).orEmpty() }
+            def("position") { args -> node(args, 0)?.let { a -> node(args, 1)?.let { b -> dom.position(a, b) } } }
+            def("equal") { args -> node(args, 0)?.let { a -> node(args, 1)?.let { b -> dom.equal(a, b) } } }
+            def("content") { args -> element(args, 0)?.let(dom::contentOf)?.let(dom::idOf) }
+            // One child or one sibling, so a step through a long list does not take the list across (#1253).
+            def("child") { args -> element(args, 0)?.let { dom.child(it, args.getOrNull(1) == true, args.getOrNull(2) == true) }?.let(dom::idOf) }
+            def("sibling") { args -> node(args, 0)?.let { dom.sibling(it, args.getOrNull(1) == true, args.getOrNull(2) == true) }?.let(dom::idOf) }
             // An attribute by its local name in no namespace, which is what HTML reflects and reads.
             def("attr") { args -> element(args, 0)?.let { dom.attr(it, string(args, 1)) } }
             def("setAttr") { args -> element(args, 0)?.let { dom.setAttr(it, string(args, 1), string(args, 2)) }; null }
@@ -934,7 +998,8 @@ public class EpubScriptSession(
             // The prelude walked the tree itself with four calls here for each node, and each innerHTML
             // looks for the scripts it made, so 30,000 elements outran the budget of a debug native build.
             def("scripts") { args ->
-                node(args, 0)?.let { n -> elementsAt(n, inside = false) { dom.kind(it) == 1 && isScript(it) }.map(dom::idOf) } ?: emptyList<Int>()
+                val templates = args.getOrNull(1) == true
+                node(args, 0)?.let { n -> elementsAt(n, inside = false, templates = templates) { dom.kind(it) == 1 && isScript(it) }.map(dom::idOf) } ?: emptyList<Int>()
             }
             def("matrixParse") { args ->
                 when (val r = CssMatrixParser.parse(string(args, 0))) {
@@ -989,7 +1054,7 @@ public class EpubScriptSession(
             def("connected") { args -> node(args, 0)?.let(dom::isConnected) ?: false }
             // What a script element that a script inserted runs, and whether it is one that runs (#935).
             def("classicScript") { args -> element(args, 0)?.let(::isClassic) ?: false }
-            def("scriptSource") { args -> element(args, 0)?.let(::scriptSource)?.let { (name, source) -> listOf(name, withoutCommentMarks(source)) } }
+            def("scriptSource") { args -> element(args, 0)?.let(::scriptSource)?.let { (name, source) -> listOf(name, source) } }
             def("rect") { args ->
                 val live = element(args, 0) ?: return@def null
                 val image = svg.rootOf(live)
@@ -1005,15 +1070,19 @@ public class EpubScriptSession(
                 val r = boundsOf(laid) ?: return@def null
                 listOf(r.left / PT_PER_PX, r.bottom / PT_PER_PX, r.width / PT_PER_PX, r.height / PT_PER_PX)
             }
-            // Where the second node is from the first, as bits (DOM, 4.4, compareDocumentPosition).
-            def("compare") { args ->
-                val a = node(args, 0)
-                val b = node(args, 1)
-                if (a == null || b == null) 0 else dom.compare(a, b)
-            }
             // The geometry of SVG elements, by the name of what is asked (#1377).
             def("svg") { args -> svg.call(args) }
             def("fromPoint") { args -> elementsFromPoint(args.getOrNull(0) as? Double ?: 0.0, args.getOrNull(1) as? Double ?: 0.0).map(dom::idOf) }
+            def("offsets") { args ->
+                element(args, 0)?.let(::offsetsOf)?.let { (parent, x, y) -> listOf(id(parent), x / PT_PER_PX, y / PT_PER_PX) }
+            }
+            // Where the padding box starts in the border box, which is the widths of its borders (CSSOM View, 6; #1264).
+            def("clientOrigin") { args ->
+                val el = element(args, 0)?.takeIf(dom::isConnected) ?: return@def listOf(0.0, 0.0)
+                val style = styleOf(el)
+                if (style.display == Display.NONE || style.display == Display.INLINE) listOf(0.0, 0.0)
+                else listOf(style.borderLeft.effective / PT_PER_PX, style.borderTop.effective / PT_PER_PX)
+            }
             def("computed") { args -> element(args, 0)?.let { computed(it, string(args, 1)) } }
             def("viewport") {
                 val (w, h) = if (frame == null) document.scriptViewportOf(chapter) else document.frameViewportOf(chapter, frame)
@@ -1021,8 +1090,13 @@ public class EpubScriptSession(
             }
             def("now") { now().toDouble() }
             def("console") { args -> onConsole(string(args, 0), string(args, 1)); null }
+            // What the script that the host just ran threw, and its name, message, file, line and column (#1281).
+            def("thrown") { thrown?.value }
+            def("thrownAt") { thrown?.let { listOf(it.name, it.message, it.fileName, it.lineNumber, it.columnNumber, it.value == null) } }
             def("error") { args -> recordFailure(KiteScriptException("$label: ${string(args, 0)}")); null }
             def("storage") { args -> storage(string(args, 0), string(args, 1), args.getOrNull(2)?.toString(), args.getOrNull(3)?.toString()) }
+            def("cookie") { cookies.read() }
+            def("setCookie") { args -> cookies.set(string(args, 0)); null }
             def("navigate") { args ->
                 // An address under the book's own origin is a path in the book, from its root.
                 val href = string(args, 0).let { if (it.startsWith("$origin/")) it.substring(origin.length) else it }
@@ -1314,17 +1388,6 @@ public class EpubScriptSession(
             "text/javascript", "application/javascript", "application/ecmascript", "text/ecmascript",
             "application/x-javascript", "text/x-javascript", "text/jscript", "text/livescript",
         )
-
-        /** [source] without the `<!--` and `-->` lines old books wrap their scripts in. */
-        private fun withoutCommentMarks(source: String): String {
-            val lines = source.lines().toMutableList()
-            if (lines.firstOrNull { it.isNotBlank() }?.trim()?.startsWith("<!--") == true) {
-                lines[lines.indexOfFirst { it.isNotBlank() }] = ""
-            }
-            val last = lines.indexOfLast { it.isNotBlank() }
-            if (last >= 0 && lines[last].trim().endsWith("-->")) lines[last] = ""
-            return lines.joinToString("\n")
-        }
     }
 }
 

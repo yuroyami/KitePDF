@@ -1073,16 +1073,6 @@ public class SkiaCanvas(canvas: SkCanvas) : KiteCanvas {
         }
     }
 
-    /**
-     * Paints the mask group in a layer that composites in [blend]: DstIn gates the content by
-     * the mask, and DstOut takes the mask's share out of the page. For an Alpha mask the layer
-     * uses the mask group's own alpha. For a Luminosity mask, the spec (ISO 32000-1, 11.6.5.2)
-     * composites the group over an opaque black backdrop and derives the alpha from the result's
-     * luminance, so unpainted areas mask fully out. A colour matrix maps each pixel's luminance
-     * into its alpha, with the mask kind's weights: 0.30, 0.59 and 0.11 for PDF (10.3.2), as
-     * every other canvas uses, and the CSS weights for an SVG mask (#799, #821). The /TR table
-     * then maps the alpha, also where the group paints nothing.
-     */
     /** What a kept mask is kept by: everything that decides its device pixels (#912). */
     private data class MaskKey(
         val renderMask: (KiteCanvas) -> Unit,
@@ -1194,6 +1184,16 @@ public class SkiaCanvas(canvas: SkCanvas) : KiteCanvas {
         }
     }
 
+    /**
+     * Paints the mask group in a layer that composites in [blend]: DstIn gates the content by
+     * the mask, and DstOut takes the mask's share out of the page. For an Alpha mask the layer
+     * uses the mask group's own alpha. For a Luminosity mask, the spec (ISO 32000-1, 11.6.5.2)
+     * composites the group over an opaque black backdrop and derives the alpha from the result's
+     * luminance, so unpainted areas mask fully out. A colour matrix maps each pixel's luminance
+     * into its alpha, with the mask kind's weights: 0.30, 0.59 and 0.11 for PDF (10.3.2), as
+     * every other canvas uses, and the CSS weights for an SVG mask (#799, #821). The /TR table
+     * then maps the alpha, also where the group paints nothing.
+     */
     private fun maskLayer(kind: SoftMask.Kind, transfer: KiteMaskTransfer?, bounds: org.jetbrains.skia.Rect?, blend: SkiaBlendMode, renderMask: (KiteCanvas) -> Unit) {
         if (blend != SkiaBlendMode.SRC_OVER) maskRenders++
         val table = transfer?.let { org.jetbrains.skia.ColorFilter.makeTableARGB(it.toByteArray(), null, null, null) }

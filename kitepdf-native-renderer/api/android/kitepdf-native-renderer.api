@@ -24,8 +24,10 @@ public final class io/github/yuroyami/kitepdf/nativerenderer/AndroidPdfBitmapRen
 	public static final field INSTANCE Lio/github/yuroyami/kitepdf/nativerenderer/AndroidPdfBitmapRenderer;
 	public final fun renderToBitmap (Lio/github/yuroyami/kitepdf/PdfPage;DI)Landroid/graphics/Bitmap;
 	public final fun renderToBitmap (Lio/github/yuroyami/kitepdf/PdfPage;DIJ)Landroid/graphics/Bitmap;
+	public final fun renderToBitmap (Lio/github/yuroyami/kitepdf/core/KitePage;DILio/github/yuroyami/kitepdf/core/render/ReaderTheme;J)Landroid/graphics/Bitmap;
 	public static synthetic fun renderToBitmap$default (Lio/github/yuroyami/kitepdf/nativerenderer/AndroidPdfBitmapRenderer;Lio/github/yuroyami/kitepdf/PdfPage;DIILjava/lang/Object;)Landroid/graphics/Bitmap;
 	public static synthetic fun renderToBitmap$default (Lio/github/yuroyami/kitepdf/nativerenderer/AndroidPdfBitmapRenderer;Lio/github/yuroyami/kitepdf/PdfPage;DIJILjava/lang/Object;)Landroid/graphics/Bitmap;
+	public static synthetic fun renderToBitmap$default (Lio/github/yuroyami/kitepdf/nativerenderer/AndroidPdfBitmapRenderer;Lio/github/yuroyami/kitepdf/core/KitePage;DILio/github/yuroyami/kitepdf/core/render/ReaderTheme;JILjava/lang/Object;)Landroid/graphics/Bitmap;
 }
 
 public final class io/github/yuroyami/kitepdf/nativerenderer/KitePrintAdapter : android/print/PrintDocumentAdapter {

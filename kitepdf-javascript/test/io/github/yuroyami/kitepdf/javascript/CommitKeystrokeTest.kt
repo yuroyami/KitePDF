@@ -50,4 +50,30 @@ class CommitKeystrokeTest {
             assertEquals("", runner.formState.value("a"), "the commit keystroke stores nothing")
         }
     }
+
+    @Test
+    fun aRewrittenCommitValueIsStored(): TestResult = scriptTest {
+        // The Acrobat reference makes event.value of a Field/Keystroke event writable, and MuPDF and pdf.js store it (#1248).
+        val keystroke = "if (event.willCommit) event.value = event.value.toUpperCase().trim();"
+        for (suspending in listOf(false, true)) {
+            PdfScriptRunner(PdfDocument.open(formPdf(textField("code", "", "K" to keystroke)))).use { runner ->
+                assertTrue(if (suspending) runner.commit("code", " ab12 ") else runner.setFieldValue("code", " ab12 "))
+                assertEquals("AB12", runner.formState.value("code"))
+                assertEquals("AB12", runner.keystroke("code", " ab12 ", 0, 4, commit = true).value)
+            }
+        }
+    }
+
+    @Test
+    fun theValidateScriptSeesTheRewrittenCommitValue(): TestResult = scriptTest {
+        val pdf = formPdf(
+            textField("code", "", "K" to "if (event.willCommit) event.value = event.value.toUpperCase().trim();", "V" to "getField('seen').value = '[' + event.value + ']'"),
+            textField("seen"),
+        )
+        PdfScriptRunner(PdfDocument.open(pdf)).use { runner ->
+            assertTrue(runner.setFieldValue("code", " ab12 "))
+            assertEquals("[AB12]", runner.formState.value("seen"))
+            assertEquals("AB12", runner.formState.value("code"))
+        }
+    }
 }

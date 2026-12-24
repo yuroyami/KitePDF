@@ -41,7 +41,12 @@ internal object AformApi {
     return out;
   }
 
-  /** The number a field holds, whatever separators it was typed with. */
+  /**
+   * The number a field holds, whatever separators it was typed with, or null for a text with no
+   * number, such as N/A. Only the first number of the text counts, so 3 m2 is 3 and not 32, and an e
+   * counts only as its exponent (#1276). A sign or a mark that joins it to more digits, as in 10-20,
+   * makes no number of it.
+   */
   function AFMakeNumber(value) {
     if (typeof value === 'number') return value;
     var text = String(value === undefined || value === null ? '' : value).trim();
@@ -52,8 +57,13 @@ internal object AformApi {
     } else if (text.indexOf(',') >= 0) {
       text = text.replace(/,/g, '.');
     }
-    text = text.replace(/[^0-9.eE+-]/g, '');
-    var n = Number(text);
+    var start = text.search(/\.?\d/);
+    if (start < 0) return null;
+    var sign = text.substring(0, start).replace(/[^+-]/g, '');
+    // Spaces and apostrophes between digits group them.
+    var run = /^(?:[\d.]|[\s'\u2019](?=\d))+(?:[eE][+-]?\d+)?/.exec(text.substring(start))[0];
+    if (/^\s*(?:[+-]|[\/:]\s*\d)/.test(text.substring(start + run.length))) return null;
+    var n = Number(sign + run.replace(/[\s'\u2019]/g, ''));
     return isNaN(n) ? null : n;
   }
 
@@ -122,15 +132,18 @@ internal object AformApi {
     }
   }
 
+  /** Tells the reader why a value was refused when they left the field. */
+  function alertFormat(e) {
+    g.app.alert({ cMsg: 'The value entered does not match the format of the field [ ' + (e.targetName || '') + ' ]' });
+  }
+
   function AFNumber_Keystroke(nDec, sepStyle, negStyle, currStyle, strCurrency, bCurrencyPrepend) {
     var e = g.event;
     var merged = AFMergeChange(e);
     if (!e.willCommit && (merged === '' || merged === '-' || merged === '+')) return;
     if (!isNumberText(merged, sepStyle, e.willCommit)) {
       e.rc = false;
-      if (e.willCommit) {
-        g.app.alert({ cMsg: 'The value entered does not match the format of the field [ ' + (e.targetName || '') + ' ]' });
-      }
+      if (e.willCommit) alertFormat(e);
     }
   }
 
@@ -149,8 +162,8 @@ internal object AformApi {
   function AFDate_FormatEx(cFormat) {
     var e = g.event;
     if (String(e.value).trim() === '') return;
-    var date = g.util.scand(cFormat, e.value) || g.util.scand('m/d/yy', e.value) || new Date(String(e.value));
-    if (!date || isNaN(date.getTime())) return;
+    var date = g.util.scand(cFormat, e.value);
+    if (!date) return;
     e.value = g.util.printd(cFormat, date);
   }
 
@@ -166,8 +179,7 @@ internal object AformApi {
     if (!e.willCommit) return;
     var merged = AFMergeChange(e);
     if (merged === '') return;
-    var date = g.util.scand(cFormat, merged) || new Date(merged);
-    if (!date || isNaN(date.getTime())) {
+    if (!g.util.scand(cFormat, merged)) {
       e.rc = false;
       g.app.alert({ cMsg: 'Invalid date/time: please ensure that the date/time exists. Field [ ' + (e.targetName || '') + ' ]' });
     }
@@ -241,7 +253,21 @@ internal object AformApi {
     var e = g.event;
     var merged = AFMergeChange(e);
     if (merged === '') return;
-    switch (Number(psf)) {
+    var style = Number(psf);
+    if (e.willCommit && style >= 0 && style <= 3) {
+      // The number has to be whole when the reader leaves the field, as in MuPDF and pdf.js (#1272).
+      var digits = merged.replace(/\D/g, '').length;
+      var whole = style === 0 ? /^\d{5}$/.test(merged)
+        : style === 1 ? /^\d{5}-?\d{4}$/.test(merged)
+          : style === 2 ? /^[\d()\s.-]{0,14}$/.test(merged) && (digits === 7 || digits === 10)
+            : /^\d{3}-?\d{2}-?\d{4}$/.test(merged);
+      if (!whole) {
+        e.rc = false;
+        alertFormat(e);
+      }
+      return;
+    }
+    switch (style) {
       case 0: if (!/^\d{0,5}${'$'}/.test(merged)) e.rc = false; break;
       case 1: if (!/^\d{0,5}(-?\d{0,4})?${'$'}/.test(merged)) e.rc = false; break;
       case 2: if (!/^[\d()\s.-]{0,14}${'$'}/.test(merged)) e.rc = false; break;
