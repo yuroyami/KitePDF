@@ -635,9 +635,9 @@ public final class io/github/yuroyami/kitepdf/compose/KiteViewerStringsKt {
 
 public final class io/github/yuroyami/kitepdf/compose/KiteWidgetsKt {
 	public static final fun KiteNavigationControls-t6yy7ic (Lio/github/yuroyami/kitepdf/compose/KiteDocViewState;Landroidx/compose/ui/Modifier;JJLandroidx/compose/ui/text/TextStyle;Landroidx/compose/runtime/Composer;II)V
-	public static final fun KiteOutlinePanel-uPlxQME (Lio/github/yuroyami/kitepdf/compose/KiteDocViewState;Landroidx/compose/ui/Modifier;Ljava/util/List;Landroidx/compose/foundation/layout/PaddingValues;Landroidx/compose/ui/text/TextStyle;JJJFLkotlin/jvm/functions/Function1;Landroidx/compose/runtime/Composer;II)V
+	public static final fun KiteOutlinePanel-MWhGqBo (Lio/github/yuroyami/kitepdf/compose/KiteDocViewState;Landroidx/compose/ui/Modifier;Ljava/util/List;Landroidx/compose/foundation/layout/PaddingValues;Landroidx/compose/ui/text/TextStyle;JJJFLandroidx/compose/foundation/lazy/LazyListState;Lkotlin/jvm/functions/Function1;Landroidx/compose/runtime/Composer;III)V
 	public static final fun KitePageIndicator (Lio/github/yuroyami/kitepdf/compose/KiteDocViewState;Landroidx/compose/ui/Modifier;Landroidx/compose/ui/text/TextStyle;Lkotlin/jvm/functions/Function2;Landroidx/compose/runtime/Composer;II)V
-	public static final fun KiteThumbnailStrip-GwqPG-k (Lio/github/yuroyami/kitepdf/compose/KiteDocViewState;Landroidx/compose/ui/Modifier;FFLandroidx/compose/foundation/layout/PaddingValues;JJLandroidx/compose/runtime/Composer;II)V
+	public static final fun KiteThumbnailStrip-18CubZ8 (Lio/github/yuroyami/kitepdf/compose/KiteDocViewState;Landroidx/compose/ui/Modifier;FFLandroidx/compose/foundation/layout/PaddingValues;JJLandroidx/compose/foundation/lazy/LazyListState;Landroidx/compose/runtime/Composer;II)V
 }
 
 public final class io/github/yuroyami/kitepdf/compose/KiteZoomSpec {

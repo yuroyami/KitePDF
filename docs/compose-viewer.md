@@ -976,6 +976,8 @@ KiteThumbnailStrip(
 
 The strip renders its thumbnails at their own small size and keeps them in a cache of its own, so it does not slow down the main viewer. It draws the pages with the viewer's theme and canvas decorator.
 
+The strip scrolls to the current page when it opens and when the page changes, but not while the reader scrolls the strip. To scroll it from your code, pass a `listState` of your own. `KiteOutlinePanel` takes one too.
+
 ### Outline panel
 
 `KiteOutlinePanel` lists the outline of the document: the bookmarks of a PDF or the table of contents of an EPUB. It indents each entry by its depth:
