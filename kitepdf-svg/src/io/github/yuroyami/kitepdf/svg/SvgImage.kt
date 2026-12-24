@@ -219,8 +219,9 @@ public class SvgImage private constructor(
         /** Percentage bases in current viewport user units (SVG 2, section 8.9). */
         val viewportWidth: Double = 0.0,
         val viewportHeight: Double = 0.0,
-        /** How many pattern tiles and masks the walk is inside, which bounds their nesting (#209). */
-        val patternDepth: Int = 0,
+        /** The patterns whose tiles the walk is inside, which end a pattern that names itself (#209). */
+        val patterns: List<KiteXmlNode.Element> = emptyList(),
+        /** How many masks the walk is inside, which bounds their nesting (#209). */
         val maskDepth: Int = 0,
         /** How many filters the walk is inside, which bounds a filter whose feImage draws itself (#209). */
         val filterDepth: Int = 0,
@@ -462,7 +463,7 @@ public class SvgImage private constructor(
         )
         // The content inherits from the marker's ancestors, not from the shape (SVG 2, 13.7.2).
         val chain = generateSequence(marker.parent) { it.parent }.toList().reversed()
-        var inherited = rootPaint
+        var inherited = rootPaint.copy(patterns = shapePaint.patterns, maskDepth = shapePaint.maskDepth, filterDepth = shapePaint.filterDepth)
         for (a in chain) inherited = resolvePaint(a, inherited, container = true)
         val markerPaint = resolvePaint(marker, inherited, container = true)
             .copy(viewportWidth = vb?.get(2) ?: mw, viewportHeight = vb?.get(3) ?: mh, useTargets = shapePaint.useTargets + marker)
@@ -979,11 +980,14 @@ public class SvgImage private constructor(
     /**
      * The paint a `<clipPath>` gives its children. They inherit from the clip path's
      * own ancestors, not from the element that uses it (SVG 1.1, 14.3.5, #269).
-     * Percentages keep [user]'s viewport.
+     * Percentages keep [user]'s viewport, and the limits on nesting count on from it.
      */
     private fun clipPaintOf(def: KiteXmlNode.Element, user: Paint): Paint {
         val chain = generateSequence(def) { it.parent }.take(MAX_DEPTH).toList().asReversed()
-        var p = Paint(viewport = user.viewport, viewportWidth = user.viewportWidth, viewportHeight = user.viewportHeight)
+        var p = Paint(
+            viewport = user.viewport, viewportWidth = user.viewportWidth, viewportHeight = user.viewportHeight,
+            patterns = user.patterns, maskDepth = user.maskDepth, filterDepth = user.filterDepth,
+        )
         for (e in chain) p = resolvePaint(e, p, container = true)
         return p
     }
@@ -1186,6 +1190,8 @@ public class SvgImage private constructor(
      * space, and the map from content to the tile, whose origin is the tile's top-left corner.
      */
     private class PatternTile(
+        /** The pattern that the shape names, which its href chain may complete. */
+        val def: KiteXmlNode.Element,
         val content: KiteXmlNode.Element,
         val x: Double, val y: Double, val w: Double, val h: Double,
         val toUser: KiteMatrix,
@@ -1194,11 +1200,8 @@ public class SvgImage private constructor(
 
     /**
      * The pattern that `url(#id)` names for a shape of outline [path], or null when it names none.
-     * A pattern inside a pattern's own tile is not drawn, so the shape takes the fallback its paint names,
-     * and nesting cannot multiply tiles without bound (#209).
      */
     private fun patternFor(id: String, path: KitePath, paint: Paint): PatternTile? {
-        if (paint.patternDepth > 0) return null
         // Attributes and children a pattern lacks come from the one its href names (SVG 1.1, 13.3).
         val chain = ArrayList<KiteXmlNode.Element>()
         var def = byId[id]
@@ -1234,7 +1237,7 @@ public class SvgImage private constructor(
             else -> KiteMatrix.IDENTITY
         }
         val toUser = attr("patternTransform")?.let { parseTransform(it) } ?: KiteMatrix.IDENTITY
-        return PatternTile(content, x, y, w, h, toUser, contentMatrix)
+        return PatternTile(chain.first(), content, x, y, w, h, toUser, contentMatrix)
     }
 
     /**
@@ -1257,7 +1260,7 @@ public class SvgImage private constructor(
         if (!tiles.isFinite() || tiles <= 0.0 || tiles > MAX_PATTERN_TILES) return
         val patternCtm = compose(ctm, t.toUser)
         // The content inherits from the pattern's own ancestors, as a clip path's does.
-        val contentPaint = clipPaintOf(t.content, paint).copy(patternDepth = paint.patternDepth + 1, maskDepth = paint.maskDepth, filterDepth = paint.filterDepth)
+        val contentPaint = clipPaintOf(t.content, paint.copy(patterns = paint.patterns + t.def))
         canvas.pushClip(region, ctm, evenOdd)
         // The text of a tile is paint, so a text pass leaves it out (#523).
         val marks = canvas as? SvgLinkCanvas
@@ -1272,6 +1275,8 @@ public class SvgImage private constructor(
             try {
                 for (n in n0.toInt() until n1.toInt()) for (m in m0.toInt() until m1.toInt()) {
                     if (stop?.isCancelled() == true) return
+                    // The tiles of a pattern in a pattern multiply, so they count as elements do (#209).
+                    if (paint.patterns.isNotEmpty() && stop is RenderBudget && !stop.take()) return
                     val ox = t.x + m * t.w
                     val oy = t.y + n * t.h
                     canvas.pushClip(KitePath.Builder().apply { rectangle(ox, oy, t.w, t.h) }.build(), patternCtm, evenOdd = false)
@@ -1346,7 +1351,7 @@ public class SvgImage private constructor(
     ) {
         val r = mask.region
         if (!(r.right > r.left && r.top > r.bottom)) return
-        val contentPaint = clipPaintOf(mask.def, paint).copy(patternDepth = paint.patternDepth, maskDepth = paint.maskDepth + 1, filterDepth = paint.filterDepth)
+        val contentPaint = clipPaintOf(mask.def, paint.copy(maskDepth = paint.maskDepth + 1))
         canvas.pushClip(KitePath.Builder().apply { rectangle(r.left, r.bottom, r.right - r.left, r.top - r.bottom) }.build(), ctm, evenOdd = false)
         try {
             val contentCtm = compose(ctm, mask.contentMatrix)
@@ -1970,8 +1975,8 @@ public class SvgImage private constructor(
         // CssValues.color answers null for transparent, whose alpha of 0 then hides the black (CSS Color 4, 6.3).
         val currentAlpha = colorRaw?.let { CssValues.alpha(it) } ?: p.currentAlpha
         val current = colorRaw?.let { CssValues.color(it) ?: if (CssValues.alpha(it) == 0.0) RgbColor.BLACK else null } ?: p.current
-        val fillRaw = declaration("fill")?.let { usablePaint(it, p.patternDepth) }
-        val strokeRaw = declaration("stroke")?.let { usablePaint(it, p.patternDepth) }
+        val fillRaw = declaration("fill")?.let { usablePaint(it, p) }
+        val strokeRaw = declaration("stroke")?.let { usablePaint(it, p) }
         // em lengths resolve against this element's font size, and font-size itself
         // against the parent's (#178).
         val fontSize = declaration("font-size")?.trim()?.let { raw ->
@@ -2034,7 +2039,7 @@ public class SvgImage private constructor(
             miterLimit = declaration("stroke-miterlimit")?.toDoubleOrNull()?.takeIf { it >= 1.0 } ?: p.miterLimit,
             viewport = p.viewport,
             viewportWidth = p.viewportWidth, viewportHeight = p.viewportHeight,
-            patternDepth = p.patternDepth, maskDepth = p.maskDepth, filterDepth = p.filterDepth,
+            patterns = p.patterns, maskDepth = p.maskDepth, filterDepth = p.filterDepth,
         )
     }
 
@@ -2064,17 +2069,14 @@ public class SvgImage private constructor(
     /**
      * A `fill` or `stroke` as declared, or only its fallback when its `url()` names no pattern and no
      * gradient, since that reference is not valid (SVG 2, 13.2; #1352).
-     * A pattern inside a pattern's tile is valid and yet not drawn (#209), so without a fallback of its own
-     * it shows as the initial black, not as a hole.
+     * So is one to a pattern that already draws around this element, itself or through others, and one
+     * nested deeper than [MAX_PATTERN_NESTING] (#209).
      */
-    private fun usablePaint(raw: String, patternDepth: Int): String {
+    private fun usablePaint(raw: String, p: Paint): String {
         if (!isUrl(raw)) return raw
         val def = urlRef(raw)?.let { byId[it] }
         val usable = def != null && when (def.tag.lowercase()) {
-            "pattern" -> {
-                if (patternDepth > 0) return if (raw.substringAfter(')', "").isBlank()) "black" else fallbackOf(raw)
-                true
-            }
+            "pattern" -> p.patterns.size < MAX_PATTERN_NESTING && p.patterns.none { it === def }
             // One without stops is there and paints as none, so the fallback does not stand in for it (SVG 2, 14.2.4.3).
             "lineargradient", "radialgradient" -> { if (!SvgGradient.hasStops(def, byId)) return "none"; true }
             else -> false
@@ -2183,6 +2185,9 @@ public class SvgImage private constructor(
 
         /** The longest `href` chain a pattern follows. */
         private const val MAX_HREF_CHAIN = 16
+
+        /** How many patterns deep a pattern still draws. */
+        private const val MAX_PATTERN_NESTING = 4
 
         /** How many masks deep a mask still applies. */
         private const val MAX_MASK_NESTING = 2

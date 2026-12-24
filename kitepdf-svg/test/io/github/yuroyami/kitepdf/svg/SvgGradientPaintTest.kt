@@ -175,6 +175,54 @@ class SvgGradientPaintTest {
         radial.assertPixel(0x0000FF, 90, 50, "outside the circle")
     }
 
+    /** A pattern inside a pattern's tile draws, and the element of the pattern may name it for its content. */
+    @Test
+    fun a_pattern_draws_inside_a_pattern() {
+        val inner = "<pattern id='in' patternUnits='userSpaceOnUse' width='10' height='10'><rect width='5' height='10' fill='#00f'/></pattern>"
+        val outer = "id='g' patternUnits='userSpaceOnUse' width='50' height='50'"
+        for (tile in listOf(
+            "<pattern $outer fill='url(#in)'><rect width='50' height='50'/></pattern>",
+            "<pattern $outer><rect width='50' height='50' fill='url(#in) #0f0'/></pattern>",
+        )) {
+            val r = drawSvg("$inner$tile$full")
+            r.assertPixel(0x0000FF, 22, 25, tile)
+            r.assertPixel(0xFFFFFF, 27, 25, tile)
+            r.assertPixel(0x0000FF, 72, 75, tile)
+        }
+    }
+
+    /** A pattern that its own content names again, itself or through another, is in error there (#209). */
+    @Test
+    fun a_pattern_that_names_itself_paints_its_fallback_or_nothing() {
+        val attrs = "patternUnits='userSpaceOnUse' width='50' height='50'"
+        for ((fallback, expected) in listOf("#0f0" to 0x00FF00, "none" to 0xFFFFFF, "" to 0xFFFFFF)) {
+            val self = drawSvg("<pattern id='g' $attrs><rect width='50' height='50' fill='url(#g) $fallback'/></pattern>$full")
+            self.assertPixel(expected, 25, 25, "itself, '$fallback'")
+            val own = drawSvg("<pattern id='g' $attrs fill='url(#g) $fallback'><rect width='50' height='50'/></pattern>$full")
+            own.assertPixel(expected, 25, 25, "on its element, '$fallback'")
+            val pair = drawSvg(
+                "<pattern id='g' $attrs><rect width='50' height='50' fill='url(#h)'/></pattern>" +
+                    "<pattern id='h' $attrs><rect width='50' height='50' fill='url(#g) $fallback'/></pattern>$full",
+            )
+            pair.assertPixel(expected, 25, 25, "a pair, '$fallback'")
+        }
+    }
+
+    /** Patterns in patterns cannot multiply their tiles without bound (#209). */
+    @Test
+    fun nested_patterns_end_within_the_budget_of_a_render() {
+        val levels = (1..6).joinToString("") { i ->
+            "<pattern id='p$i' patternUnits='userSpaceOnUse' width='.9' height='.9'><rect width='100' height='100' fill='url(#p${i + 1})'/></pattern>"
+        }
+        val body = "$levels<pattern id='p7' width='1' height='1'/><rect width='100' height='100' fill='url(#p1)'/>"
+        var clips = 0
+        val canvas = object : KiteCanvas by NoopCanvas {
+            override fun pushClip(path: KitePath, ctm: KiteMatrix, evenOdd: Boolean) { clips++ }
+        }
+        SvgImage.parse("<svg width='100' height='100'>$body</svg>".encodeToByteArray())!!.render(canvas, KiteMatrix.IDENTITY)
+        assertTrue(clips in 12_000..600_000, "$clips clips")
+    }
+
     /** #1350: the initial stroke is none, for a line too (SVG 2, 13.5.1). */
     @Test
     fun a_line_without_a_stroke_does_not_show() {
