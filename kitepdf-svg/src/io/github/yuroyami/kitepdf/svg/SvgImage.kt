@@ -13,6 +13,7 @@ import io.github.yuroyami.kitepdf.core.font.KiteFontFamily
 import io.github.yuroyami.kitepdf.core.font.TextGlyph
 import io.github.yuroyami.kitepdf.core.kiteWarn
 import io.github.yuroyami.kitepdf.core.render.KiteCanvas
+import io.github.yuroyami.kitepdf.core.render.KiteImageAnimation
 import io.github.yuroyami.kitepdf.core.render.KiteImageData
 import io.github.yuroyami.kitepdf.core.render.KiteRaster
 import io.github.yuroyami.kitepdf.core.render.KiteRasterScope
@@ -117,19 +118,32 @@ public class SvgImage private constructor(
      *
      * [loadResource] resolves an `<image href>` that points at another file,
      * relative to wherever this SVG came from. Without it only `data:` images
-     * draw, which is what a self-contained file uses.
+     * draw, which is what a self-contained file uses. A picture that was read stays with this
+     * image for its next draws, within a budget of bytes, so every call resolves an `href` alike.
      */
     public fun render(
         canvas: KiteCanvas,
         ctm: KiteMatrix,
         loadResource: ((String) -> ByteArray?)? = null,
-    ): Unit = render(canvas, ctm, loadResource, stop = null)
+    ): Unit = render(canvas, ctm, Resources(loadResource), stop = null)
+
+    /**
+     * [render] that asks [loadPicture] for the decoded picture of an `<image>` or an `<feImage>`
+     * first, by its `href`. A host that draws many SVGs keeps their pictures within one budget of
+     * its own that way. [loadResource] reads the ones it answers null for, such as another SVG.
+     */
+    public fun render(
+        canvas: KiteCanvas,
+        ctm: KiteMatrix,
+        loadResource: ((String) -> ByteArray?)?,
+        loadPicture: ((String) -> KiteImageData?)?,
+    ): Unit = render(canvas, ctm, Resources(loadResource, loadPicture), stop = null)
 
     /** [render] that stops before the next element once [stop] reads true (#370). */
     internal fun render(
         canvas: KiteCanvas,
         ctm: KiteMatrix,
-        loadResource: ((String) -> ByteArray?)?,
+        load: Resources,
         stop: KiteCancellation?,
         pictureDepth: Int = 0,
     ) {
@@ -138,14 +152,14 @@ public class SvgImage private constructor(
         val vb = viewBox
         if (vb == null || vb[2] <= 0 || vb[3] <= 0) {
             rootPaint = Paint(units = baseUnits, viewport = ctm, viewportWidth = width, viewportHeight = height, pictureDepth = pictureDepth)
-            walk(root, ctm, rootPaint, canvas, loadResource, depth = 0, stop = budget)
+            walk(root, ctm, rootPaint, canvas, load, depth = 0, stop = budget)
             return
         }
         val fit = viewBoxFit(vb, width, height, root.attrs["preserveAspectRatio"] ?: root.attrs["preserveaspectratio"])
         if (fit.slice) canvas.pushClip(KitePath.Builder().apply { rectangle(0.0, 0.0, width, height) }.build(), ctm, evenOdd = false)
         try {
             rootPaint = Paint(units = baseUnits, viewport = ctm, viewportWidth = vb[2], viewportHeight = vb[3], pictureDepth = pictureDepth)
-            walk(root, compose(ctm, fit.matrix), rootPaint, canvas, loadResource, depth = 0, stop = budget)
+            walk(root, compose(ctm, fit.matrix), rootPaint, canvas, load, depth = 0, stop = budget)
         } finally {
             if (fit.slice) canvas.popClip()
         }
@@ -155,7 +169,7 @@ public class SvgImage private constructor(
      * Where the links of the image are, in the space of [ctm]: each `<a>` with an `href` over
      * the box of what it draws, and the box of each element with an `id` (#433).
      */
-    internal fun links(ctm: KiteMatrix): SvgLinkCanvas = SvgLinkCanvas().also { render(it, ctm, loadResource = null, stop = null) }
+    internal fun links(ctm: KiteMatrix): SvgLinkCanvas = SvgLinkCanvas().also { render(it, ctm, Resources(), stop = null) }
 
     /**
      * The text this image draws, where [render] with [ctm] draws it (#523): its lines for search
@@ -163,6 +177,14 @@ public class SvgImage private constructor(
      * tile, a mask or a clip path is not the image's text, and text that a clip hides is left out.
      */
     public fun textContent(ctm: KiteMatrix): SvgTextContent = SvgTextContent.of(links(ctm))
+
+    /** The animated pictures drawn so far, each still on its first frame until a player moves it (#939). */
+    public val animations: List<KiteImageAnimation> get() = pictures.animations
+
+    /** Where the pictures of `<image>` and `<feImage>` come from: files by [bytes], and decoded ones by [picture]. */
+    internal class Resources(val bytes: ((String) -> ByteArray?)? = null, val picture: ((String) -> KiteImageData?)? = null)
+
+    private val pictures = SvgPictureCache(PICTURE_BYTES)
 
     private class Fit(val matrix: KiteMatrix, val slice: Boolean)
 
@@ -255,7 +277,7 @@ public class SvgImage private constructor(
         parentCtm: KiteMatrix,
         parent: Paint,
         canvas: KiteCanvas,
-        load: ((String) -> ByteArray?)?,
+        load: Resources,
         depth: Int,
         stop: KiteCancellation? = null,
     ) {
@@ -327,7 +349,7 @@ public class SvgImage private constructor(
         ctm: KiteMatrix,
         paint: Paint,
         canvas: KiteCanvas,
-        load: ((String) -> ByteArray?)?,
+        load: Resources,
         depth: Int,
         stop: KiteCancellation?,
     ) {
@@ -416,7 +438,7 @@ public class SvgImage private constructor(
      */
     private fun drawMarkers(
         el: KiteXmlNode.Element, path: KitePath, ctm: KiteMatrix, paint: Paint, canvas: KiteCanvas,
-        load: ((String) -> ByteArray?)?, depth: Int, stop: KiteCancellation?,
+        load: Resources, depth: Int, stop: KiteCancellation?,
     ) {
         val start = markerFor(el, "marker-start")
         val mid = markerFor(el, "marker-mid")
@@ -436,7 +458,7 @@ public class SvgImage private constructor(
 
     private fun drawMarker(
         marker: KiteXmlNode.Element, v: Vertex, first: Boolean, ctm: KiteMatrix, shapePaint: Paint, canvas: KiteCanvas,
-        load: ((String) -> ByteArray?)?, depth: Int, stop: KiteCancellation?,
+        load: Resources, depth: Int, stop: KiteCancellation?,
     ) {
         // A marker that a shape inside it uses again is cut off, as a use cycle is.
         if (shapePaint.useTargets.any { it === marker }) return
@@ -514,7 +536,7 @@ public class SvgImage private constructor(
         ctm: KiteMatrix,
         paint: Paint,
         canvas: KiteCanvas,
-        load: ((String) -> ByteArray?)?,
+        load: Resources,
         depth: Int,
         stop: KiteCancellation?,
     ) {
@@ -565,7 +587,7 @@ public class SvgImage private constructor(
 
     /** Draws the children of [v]'s element, clipped to its box unless `overflow` lets them out. */
     private fun drawViewport(
-        v: Viewport, ctm: KiteMatrix, canvas: KiteCanvas, load: ((String) -> ByteArray?)?, depth: Int, stop: KiteCancellation?,
+        v: Viewport, ctm: KiteMatrix, canvas: KiteCanvas, load: Resources, depth: Int, stop: KiteCancellation?,
     ) {
         val clip = clipsOverflow(v.el)
         if (clip) canvas.pushClip(KitePath.Builder().apply { rectangle(0.0, 0.0, v.w, v.h) }.build(), compose(ctm, KiteMatrix.translation(v.x, v.y)), evenOdd = false)
@@ -586,7 +608,7 @@ public class SvgImage private constructor(
         ctm: KiteMatrix,
         paint: Paint,
         canvas: KiteCanvas,
-        load: ((String) -> ByteArray?)?,
+        load: Resources,
         depth: Int,
         stop: KiteCancellation?,
     ) {
@@ -654,14 +676,15 @@ public class SvgImage private constructor(
         ctm: KiteMatrix,
         paint: Paint,
         canvas: KiteCanvas,
-        load: ((String) -> ByteArray?)?,
+        load: Resources,
         stop: KiteCancellation?,
     ) {
         if (!paint.visible) return
-        val picture = el.attrs["href"]?.let { pictureOf(it.trim(), load) } ?: return
+        val href = el.attrs["href"]?.trim() ?: return
+        val picture = pictureOf(href, load) ?: return
         val (w, h) = imageSize(el, paint) { picture } ?: return
         val origin = compose(ctm, KiteMatrix.translation(num(el, "x", paint), num(el, "y", paint)))
-        drawPicture(picture, el.attrs["preserveAspectRatio"] ?: el.attrs["preserveaspectratio"], w, h, origin, paint.opacity, paint, canvas, stop)
+        drawPicture(href, picture, el.attrs["preserveAspectRatio"] ?: el.attrs["preserveaspectratio"], w, h, origin, paint.opacity, paint, canvas, stop)
     }
 
     /**
@@ -670,7 +693,7 @@ public class SvgImage private constructor(
      * meet by default, none stretches, slice covers and clips (SVG 1.1, 5.7 and 7.8; SVG 2, 12.2; #710).
      */
     private fun drawPicture(
-        picture: SvgPicture, par: String?, w: Double, h: Double, origin: KiteMatrix, alpha: Double, paint: Paint,
+        href: String, picture: SvgPicture, par: String?, w: Double, h: Double, origin: KiteMatrix, alpha: Double, paint: Paint,
         canvas: KiteCanvas, stop: KiteCancellation?,
     ) {
         val iw = picture.width
@@ -680,7 +703,8 @@ public class SvgImage private constructor(
         val placed = compose(origin, fit.matrix)
         if (fit.slice) canvas.pushClip(KitePath.Builder().apply { rectangle(0.0, 0.0, w, h) }.build(), origin, evenOdd = false)
         try {
-            val bitmap = picture.bitmap
+            // An animated picture draws the frame its player is on.
+            val bitmap = pictures.animationOf(href, picture)?.currentFrame() ?: picture.bitmap
             if (bitmap != null) {
                 // The image's unit square has row 0 at v=1, and SVG's y grows down, so the placement
                 // matrix flips y the way a y-down page does.
@@ -713,19 +737,21 @@ public class SvgImage private constructor(
             )
         }
         try {
-            svg.render(canvas, placed, loadResource = null, stop = stop, pictureDepth = paint.pictureDepth + 1)
+            svg.render(canvas, placed, Resources(), stop = stop, pictureDepth = paint.pictureDepth + 1)
         } finally {
             if (group) canvas.endTransparencyGroup()
             canvas.popClip()
         }
     }
 
-    /** The picture at [href]: from the host, from a `data:` URL, or from [load]. Null when there is none to read. */
-    private fun pictureOf(href: String, load: ((String) -> ByteArray?)?): SvgPicture? {
+    /** The picture at [href]: from the host, kept from an earlier draw, from a `data:` URL, or from [load]. Null when there is none to read. */
+    private fun pictureOf(href: String, load: Resources): SvgPicture? {
         if (href.isEmpty()) return null
-        images?.invoke(href)?.let { return SvgPicture(it) }
-        val bytes = if (KiteDataUrl.isDataUrl(href)) KiteDataUrl.decode(href)?.bytes else load?.invoke(href)
-        return bytes?.let { SvgPicture.of(it) }
+        (images?.invoke(href) ?: load.picture?.invoke(href))?.let { return SvgPicture(it) }
+        return pictures.get(href) {
+            val bytes = if (KiteDataUrl.isDataUrl(href)) KiteDataUrl.decode(href)?.bytes else load.bytes?.invoke(href)
+            bytes?.let { SvgPicture.of(it) }
+        }
     }
 
     /**
@@ -983,7 +1009,7 @@ public class SvgImage private constructor(
         ctm: KiteMatrix,
         paint: Paint,
         canvas: KiteCanvas,
-        load: ((String) -> ByteArray?)?,
+        load: Resources,
         depth: Int,
         stop: KiteCancellation?,
     ) {
@@ -1049,7 +1075,7 @@ public class SvgImage private constructor(
 
     /** The clip path an element's `clip-path="url(#id)"` names, already in device space. */
     private fun clipPathOf(
-        el: KiteXmlNode.Element, ctm: KiteMatrix, paint: Paint, canvas: KiteCanvas, load: ((String) -> ByteArray?)?,
+        el: KiteXmlNode.Element, ctm: KiteMatrix, paint: Paint, canvas: KiteCanvas, load: Resources,
     ): ClipRegion? {
         val id = urlRef(styleOrAttr(el, "clip-path")) ?: return null
         val def = find(id, el) ?: return null
@@ -1127,7 +1153,7 @@ public class SvgImage private constructor(
      * The object bounding box of [el], [minX, minY, maxX, maxY] in its own user space, or null when it
      * has no area (SVG 2, 8.10). [paint] is the element's own.
      */
-    private fun boundsOfElement(el: KiteXmlNode.Element, paint: Paint, load: ((String) -> ByteArray?)?): DoubleArray? =
+    private fun boundsOfElement(el: KiteXmlNode.Element, paint: Paint, load: Resources): DoubleArray? =
         extentOf(el, paint, load, 0, intArrayOf(MAX_RENDER_ELEMENTS))?.takeIf { it[2] > it[0] && it[3] > it[1] }
 
     /**
@@ -1135,7 +1161,7 @@ public class SvgImage private constructor(
      * group: a shape's, an image's, the em boxes of a text's runs, or what the children of a
      * container have together, with each viewport and transform between (#1351).
      */
-    private fun extentOf(el: KiteXmlNode.Element, paint: Paint, load: ((String) -> ByteArray?)?, depth: Int, budget: IntArray): DoubleArray? {
+    private fun extentOf(el: KiteXmlNode.Element, paint: Paint, load: Resources, depth: Int, budget: IntArray): DoubleArray? {
         if (depth > MAX_DEPTH || --budget[0] < 0) return null
         /** The boxes of [children], whose space [t] maps to this element's. */
         fun together(children: List<KiteXmlNode>, inherited: Paint, t: KiteMatrix): DoubleArray? {
@@ -1232,7 +1258,7 @@ public class SvgImage private constructor(
     private fun paintShape(
         path: KitePath, ctm: KiteMatrix, paint: Paint, canvas: KiteCanvas, fills: Boolean = true,
         // Without defaults, since a caller that leaves them out would draw pattern tiles past the budget.
-        load: ((String) -> ByteArray?)?, depth: Int, stop: KiteCancellation?,
+        load: Resources, depth: Int, stop: KiteCancellation?,
     ) {
         if (!paint.visible || path.segments.isEmpty()) return
         // A line has no area to fill. Its stroke is none unless it has one, like any shape's (SVG 2, 13.5.1).
@@ -1389,7 +1415,7 @@ public class SvgImage private constructor(
      */
     private fun paintPattern(
         t: PatternTile, region: KitePath, evenOdd: Boolean, ctm: KiteMatrix, alpha: Double, paint: Paint,
-        canvas: KiteCanvas, load: ((String) -> ByteArray?)?, depth: Int, stop: KiteCancellation?,
+        canvas: KiteCanvas, load: Resources, depth: Int, stop: KiteCancellation?,
     ) {
         if (!(t.w > 0.0 && t.h > 0.0 && t.w.isFinite() && t.h.isFinite())) return
         val inverse = t.toUser.invert() ?: return
@@ -1453,7 +1479,7 @@ public class SvgImage private constructor(
      * The mask of [el], or null when it names none. A mask inside the content of two masks is
      * not applied, so a mask that names itself ends (#209).
      */
-    private fun maskOf(el: KiteXmlNode.Element, paint: Paint, load: ((String) -> ByteArray?)?): MaskRef? {
+    private fun maskOf(el: KiteXmlNode.Element, paint: Paint, load: Resources): MaskRef? {
         val id = urlRef(styleOrAttr(el, "mask")) ?: return null
         if (paint.maskDepth >= MAX_MASK_NESTING) return null
         val def = find(id, el)?.takeIf { it.tag.lowercase() == "mask" } ?: return null
@@ -1489,7 +1515,7 @@ public class SvgImage private constructor(
     /** Draws the content of [mask] onto [canvas], clipped to the mask's region. */
     private fun drawMask(
         mask: MaskRef, ctm: KiteMatrix, paint: Paint, canvas: KiteCanvas,
-        load: ((String) -> ByteArray?)?, depth: Int, stop: KiteCancellation?,
+        load: Resources, depth: Int, stop: KiteCancellation?,
     ) {
         val r = mask.region
         if (!(r.right > r.left && r.top > r.bottom)) return
@@ -1527,7 +1553,7 @@ public class SvgImage private constructor(
      * is ignored, so the element draws without a filter (Filter Effects 1, 7.1 and 13).
      */
     private fun filterOf(
-        el: KiteXmlNode.Element, paint: Paint, parent: Paint, container: Boolean, load: ((String) -> ByteArray?)?,
+        el: KiteXmlNode.Element, paint: Paint, parent: Paint, container: Boolean, load: Resources,
     ): FilterUse? {
         val raw = styleOrAttr(el, "filter")?.trim() ?: return null
         if (raw.isEmpty() || raw.equals("none", ignoreCase = true)) return null
@@ -1851,7 +1877,7 @@ public class SvgImage private constructor(
      */
     private fun paintFiltered(
         el: KiteXmlNode.Element, ctm: KiteMatrix, paint: Paint, filter: FilterUse, canvas: KiteCanvas,
-        load: ((String) -> ByteArray?)?, depth: Int, stop: KiteCancellation?,
+        load: Resources, depth: Int, stop: KiteCancellation?,
     ) {
         if (filter.blank) return
         val r = filter.region
@@ -1870,7 +1896,7 @@ public class SvgImage private constructor(
 
     private fun runFilter(
         scope: KiteRasterScope, el: KiteXmlNode.Element, ctm: KiteMatrix, filter: FilterUse, canvas: KiteCanvas,
-        load: ((String) -> ByteArray?)?, depth: Int, stop: KiteCancellation?,
+        load: Resources, depth: Int, stop: KiteCancellation?,
     ) {
         val content = filter.content
         val drawn = scope.render { paintElement(el, ctm, content, canvas, load, depth, stop) }
@@ -1907,7 +1933,7 @@ public class SvgImage private constructor(
      */
     private fun feImage(
         scope: KiteRasterScope, p: FilterPrimitive.Image, box: DoubleArray, ctm: KiteMatrix, paint: Paint, canvas: KiteCanvas,
-        load: ((String) -> ByteArray?)?, depth: Int, stop: KiteCancellation?,
+        load: Resources, depth: Int, stop: KiteCancellation?,
     ): KiteRaster? {
         val href = p.href
         if (href.startsWith("#")) {
@@ -1919,7 +1945,7 @@ public class SvgImage private constructor(
         val origin = compose(ctm, KiteMatrix.translation(box[0], box[1]))
         val w = box[2] - box[0]
         val h = box[3] - box[1]
-        return scope.render { drawPicture(picture, p.preserveAspectRatio, w, h, origin, 1.0, paint.copy(smoothImages = true), canvas, stop) }
+        return scope.render { drawPicture(href, picture, p.preserveAspectRatio, w, h, origin, 1.0, paint.copy(smoothImages = true), canvas, stop) }
     }
 
     /** A number or a percentage as a fraction, such as `0.5` or `50%`, or [fallback] when absent or not one. */
@@ -2284,6 +2310,9 @@ public class SvgImage private constructor(
 
         /** How deep an SVG in an `<image>` may hold another one. */
         private const val MAX_PICTURE_NESTING = 4
+
+        /** The most bytes of decoded pictures one SVG keeps. */
+        private const val PICTURE_BYTES = 32L * 1024 * 1024
 
         /** The longest `href` chain a pattern follows. */
         private const val MAX_HREF_CHAIN = 16

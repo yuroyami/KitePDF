@@ -2,6 +2,7 @@ package io.github.yuroyami.kitepdf.svg
 
 import io.github.yuroyami.kitecanvas.vector.KiteMatrix
 import io.github.yuroyami.kitepdf.core.KiteDataUrl
+import io.github.yuroyami.kitepdf.core.render.KiteRasterCanvas
 import io.github.yuroyami.kitepdf.core.render.RecordingCanvas
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -53,6 +54,44 @@ class SvgInnerImageTest {
 
     private fun images(svg: SvgImage, canvas: RecordingCanvas = RecordingCanvas(), load: ((String) -> ByteArray?)? = null) =
         canvas.also { svg.render(it, KiteMatrix.IDENTITY, load) }.calls.filterIsInstance<RecordingCanvas.Call.Image>().map { it.image }
+
+    @Test
+    fun a_picture_decodes_once_for_all_its_draws() {
+        val svg = SvgImage.parse("<svg width='100' height='100'><defs><image id='i' href='a.png' width='10' height='10'/></defs>${"<use href='#i'/>".repeat(10)}</svg>".encodeToByteArray())!!
+        var loads = 0
+        val load = { _: String -> loads++; KiteDataUrl.decode(RED_PNG)!!.bytes }
+        val drawn = (1..3).flatMap { images(svg, load = load) }
+        assertEquals(30, drawn.size)
+        assertEquals(1, loads)
+        // drawImage hands over a view of the picture, whose samples are the one decode's.
+        for (image in drawn) assertSame(drawn[0].pixelBytes, image.pixelBytes)
+        // A data URL as well, and the text pass shares it.
+        val inline = SvgImage.parse("<svg width='100' height='100'><image href='$RED_PNG' width='10' height='10'/></svg>".encodeToByteArray())!!
+        inline.textContent(KiteMatrix.IDENTITY)
+        assertSame(images(inline).single().pixelBytes, images(inline).single().pixelBytes)
+    }
+
+    /** Two frames of 8 by 8, red then green. The picture draws the frame that a player put it on. */
+    @Test
+    fun an_animated_picture_draws_the_frame_of_its_player() {
+        val gif = "data:image/gif;base64,R0lGODlhCAAIAIEAAP8AAAAAAAAAAAAAACH/C05FVFNDQVBFMi4wAwEAAAAh+QQECgAAACwAAAAACAAIAAAIDwABCBxIsKDBgwgTKkwYEAAh+QQFCgABACwAAAAACAAIAIEAyAAAAAAAAAAAAAAIDwABCBxIsKDBgwgTKkwYEAA7"
+        val svg = SvgImage.parse("<svg width='100' height='100'><image href='$gif' width='100' height='100'/></svg>".encodeToByteArray())!!
+        fun draw() = KiteRasterCanvas(100, 100).also { svg.render(it, KiteMatrix.IDENTITY) }.toRaster()
+        draw().assertPixel(0xFF0000, 50, 50)
+        val animation = svg.animations.single()
+        assertTrue(animation.prepare())
+        animation.frameIndex = 1
+        draw().assertPixel(0x00C800, 50, 50)
+        assertSame(animation, svg.animations.single())
+    }
+
+    @Test
+    fun a_file_that_was_missing_is_asked_for_again() {
+        val svg = SvgImage.parse("<svg width='100' height='100'><image href='a.png' width='10' height='10'/></svg>".encodeToByteArray())!!
+        assertTrue(images(svg, load = { null }).isEmpty())
+        assertTrue(images(svg).isEmpty())
+        assertEquals(1, images(svg, load = { KiteDataUrl.decode(RED_PNG)!!.bytes }).size)
+    }
 
     /** #1371: the use's width and height override those of the svg it references (SVG 2, 5.6). */
     @Test

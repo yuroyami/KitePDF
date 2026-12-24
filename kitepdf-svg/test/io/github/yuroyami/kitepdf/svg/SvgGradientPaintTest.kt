@@ -245,7 +245,7 @@ class SvgGradientPaintTest {
         svg.render(canvas, KiteMatrix.IDENTITY)
         assertTrue(clips >= 1_000, "$clips clips")
         clips = 0
-        svg.render(canvas, KiteMatrix.IDENTITY, loadResource = null, stop = { clips >= 100 })
+        svg.render(canvas, KiteMatrix.IDENTITY, SvgImage.Resources(), stop = { clips >= 100 })
         assertTrue(clips in 100..200, "$clips clips after a cancellation")
     }
 

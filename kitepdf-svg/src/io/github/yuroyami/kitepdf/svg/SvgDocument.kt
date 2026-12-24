@@ -8,6 +8,7 @@ import io.github.yuroyami.kitepdf.core.KiteLink
 import io.github.yuroyami.kitepdf.core.KitePage
 import io.github.yuroyami.kitepdf.core.KiteStructuredText
 import io.github.yuroyami.kitepdf.core.render.KiteCanvas
+import io.github.yuroyami.kitepdf.core.render.KiteImageAnimation
 import io.github.yuroyami.kitecanvas.vector.KiteMatrix
 
 /**
@@ -81,10 +82,13 @@ public class SvgPage internal constructor(
         canvas.beginPage(displayWidth, displayHeight, deviceCtm)
         // An image decode reads the cancellation too, so one large embedded image cannot hold the render (#905).
         io.github.yuroyami.kitepdf.core.runCancellableDecodes(cancellation) {
-            image.render(canvas, deviceCtm, loadResource = null, stop = cancellation)
+            image.render(canvas, deviceCtm, SvgImage.Resources(), stop = cancellation)
         }
         canvas.endPage()
     }
+
+    /** The animated images of this picture that a render has drawn, each once (#939). */
+    override val animations: List<KiteImageAnimation> get() = image.animations
 
     private val linkPass: SvgLinkCanvas by lazy { image.links(KiteMatrix.IDENTITY) }
 

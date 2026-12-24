@@ -2589,6 +2589,10 @@ public class EpubPage internal constructor(
     private fun svgLoader(baseDir: String): (String) -> ByteArray? =
         { href -> doc.svgResource(baseDir, href, chapter) }
 
+    /** The decoded picture that an SVG in [baseDir] names, from the pictures the document keeps for all its pages (#1298). */
+    private fun svgPictures(baseDir: String): (String) -> KiteImageData? =
+        { href -> doc.paintPicture(EpubDocument.resolvePath(baseDir, href), chapter) as? KiteImageData }
+
     /**
      * How many remote resources that this page's chapter painted before their bytes landed have
      * landed since (#38). A viewer that keeps the pixels of a page draws it again when this moves,
@@ -3119,7 +3123,7 @@ public class EpubPage internal constructor(
             if (svg != null) {
                 val m = KiteMatrix(dw / intrinsicW, 0.0, 0.0, -dh / intrinsicH, x, y + dh)
                 if (canvas is SvgPlacements) canvas.placed += svg to deviceCtm.concat(m)
-                else svg.render(canvas, deviceCtm.concat(m), svgLoader(baseDir))
+                else svg.render(canvas, deviceCtm.concat(m), svgLoader(baseDir), svgPictures(baseDir))
             } else if (image != null) {
                 val m = KiteMatrix(dw, 0.0, 0.0, dh, x, y)
                 // An animated image draws the frame its player is on (#939).
@@ -3605,8 +3609,8 @@ public class EpubPage internal constructor(
             if (!isContentLoaded) return emptyList()
             val page = laidOut()
             val out = LinkedHashSet<io.github.yuroyami.kitepdf.core.render.KiteImageAnimation>()
-            for (box in page.images) box.image?.animation?.let(out::add)
-            for (line in page.lines) for (im in line.images) im.image?.animation?.let(out::add)
+            for (box in page.images) { box.image?.animation?.let(out::add); box.svg?.animations?.let(out::addAll) }
+            for (line in page.lines) for (im in line.images) { im.image?.animation?.let(out::add); im.svg?.animations?.let(out::addAll) }
             return out.toList()
         }
 
