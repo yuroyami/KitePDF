@@ -289,7 +289,7 @@ public class SvgImage private constructor(
         val maskDepth: Int = 0,
         /** How many filters the walk is inside, which bounds a filter whose feImage draws itself (#209). */
         val filterDepth: Int = 0,
-        /** The targets of the uses the walk is inside, for the cycle check of drawUse (#991). */
+        /** The uses the walk is inside, each with its target after it, for the cycle check of drawUse (#991). */
         val useTargets: List<KiteXmlNode.Element> = emptyList(),
     ) {
         /**
@@ -407,7 +407,7 @@ public class SvgImage private constructor(
                 ctm, paint, canvas, load = load, depth = depth, stop = stop,
             )
             "ellipse" -> paintShape(
-                ellipse(num(el, "cx", paint), num(el, "cy", paint), num(el, "rx", paint), num(el, "ry", paint)),
+                ellipse(el, paint),
                 ctm, paint, canvas, load = load, depth = depth, stop = stop,
             )
             "line" -> {
@@ -618,7 +618,7 @@ public class SvgImage private constructor(
         // three times walked 3^15 groups before the depth limit stopped it (#991).
         if (refersBack(el, target, paint)) return
         val moved = compose(ctm, KiteMatrix.translation(num(el, "x", paint), num(el, "y", paint)))
-        val inner = paint.copy(useTargets = paint.useTargets + target)
+        val inner = paint.copy(useTargets = paint.useTargets + el + target)
         // <symbol> is invisible on its own but paints through <use> as a new viewport (SVG 1.1, 5.5
         // and 5.6; SVG 2, 5.6; #704): the use's width by height, 100% when absent, the symbol's
         // viewBox fitted into it by its preserveAspectRatio, clipped unless overflow is visible, and
@@ -648,12 +648,17 @@ public class SvgImage private constructor(
         }
     }
 
-    /** Whether [target] is [use] itself, an ancestor of it, or a target of a use that this instance is inside. */
-    internal fun refersBack(use: KiteXmlNode.Element, target: KiteXmlNode.Element, paint: Paint): Boolean {
-        if (paint.useTargets.any { it === target }) return true
-        var at: KiteXmlNode.Element? = use
+    /**
+     * Whether [target] is or holds [use], a use that the walk is inside, or the target of one: drawing
+     * it would start again what is not done yet, as browsers read SVG 2, 5.6 (#1393).
+     */
+    internal fun refersBack(use: KiteXmlNode.Element, target: KiteXmlNode.Element, paint: Paint): Boolean =
+        holds(target, use) || paint.useTargets.any { holds(target, it) }
+
+    private fun holds(outer: KiteXmlNode.Element, inner: KiteXmlNode.Element): Boolean {
+        var at: KiteXmlNode.Element? = inner
         while (at != null) {
-            if (at === target) return true
+            if (at === outer) return true
             at = at.parent
         }
         return false
@@ -1230,7 +1235,7 @@ public class SvgImage private constructor(
             "use" -> {
                 val target = el.attrs["href"]?.trim()?.removePrefix("#")?.let { find(it, el) } ?: return null
                 if (refersBack(el, target, paint)) return null
-                val targetPaint = resolvePaint(target, paint).copy(useTargets = paint.useTargets + target)
+                val targetPaint = resolvePaint(target, paint).copy(useTargets = paint.useTargets + el + target)
                 val tb = boundsOfElement(target, targetPaint, depth + 1, budget) ?: return null
                 val moved = KiteMatrix.translation(num(el, "x", paint), num(el, "y", paint))
                 return mapBounds(tb, transformOf(target, targetPaint, depth + 1)?.let { compose(moved, it) } ?: moved)
@@ -1390,7 +1395,7 @@ public class SvgImage private constructor(
         "path" -> el.attrs["d"]?.let { parsePath(it) }
         "rect" -> rect(el.attrs, paint)
         "circle" -> ellipse(num(el, "cx", paint), num(el, "cy", paint), num(el, "r", paint), num(el, "r", paint))
-        "ellipse" -> ellipse(num(el, "cx", paint), num(el, "cy", paint), num(el, "rx", paint), num(el, "ry", paint))
+        "ellipse" -> ellipse(el, paint)
         "polygon" -> el.attrs["points"]?.let { polyline(it, close = true) }
         "polyline" -> el.attrs["points"]?.let { polyline(it, close = false) }
         else -> null
@@ -2351,7 +2356,7 @@ public class SvgImage private constructor(
             miterLimit = declaration("stroke-miterlimit")?.toDoubleOrNull()?.takeIf { it >= 1.0 } ?: p.miterLimit,
             viewport = p.viewport,
             viewportWidth = p.viewportWidth, viewportHeight = p.viewportHeight,
-            patterns = p.patterns, maskDepth = p.maskDepth, filterDepth = p.filterDepth,
+            patterns = p.patterns, maskDepth = p.maskDepth, filterDepth = p.filterDepth, useTargets = p.useTargets,
         )
     }
 
@@ -2426,11 +2431,8 @@ public class SvgImage private constructor(
         val w = pLen(a, "width", paint); val h = pLen(a, "height", paint)
         // SVG 2, 10.2: no width or height disables the rect, and a negative one is an error (#561).
         if (!(w > 0.0) || !(h > 0.0)) return KitePath(emptyList())
-        var rx = a["rx"]?.let { parseLen(it, paint.fontSize, paint.viewportWidth) } ?: -1.0
-        var ry = a["ry"]?.let { parseLen(it, paint.fontSize, paint.viewportHeight) } ?: -1.0
-        if (rx < 0 && ry >= 0) rx = ry
-        if (ry < 0 && rx >= 0) ry = rx
-        rx = rx.coerceIn(0.0, w / 2); ry = ry.coerceIn(0.0, h / 2)
+        val radii = radii(a, paint)
+        val rx = radii.first.coerceIn(0.0, w / 2); val ry = radii.second.coerceIn(0.0, h / 2)
         val b = KitePath.Builder()
         if (rx <= 0.0 || ry <= 0.0) {
             b.moveTo(x, y); b.lineTo(x + w, y); b.lineTo(x + w, y + h); b.lineTo(x, y + h); b.close()
@@ -2444,6 +2446,21 @@ public class SvgImage private constructor(
             b.close()
         }
         return b.build()
+    }
+
+    /**
+     * The `rx` and `ry` of a rectangle or an ellipse. One that is missing, `auto` or negative takes the
+     * length of the other, and is 0 without one (SVG 2, geometry properties, `rx`; #1392).
+     */
+    private fun radii(a: Map<String, String>, paint: Paint): Pair<Double, Double> {
+        val rx = a["rx"]?.let { lengthIn(it, paint.fontSize, paint.viewportWidth) }?.takeIf { it >= 0 }
+        val ry = a["ry"]?.let { lengthIn(it, paint.fontSize, paint.viewportHeight) }?.takeIf { it >= 0 }
+        return (rx ?: ry ?: 0.0) to (ry ?: rx ?: 0.0)
+    }
+
+    private fun ellipse(el: KiteXmlNode.Element, paint: Paint): KitePath {
+        val (rx, ry) = radii(el.attrs, paint)
+        return ellipse(num(el, "cx", paint), num(el, "cy", paint), rx, ry)
     }
 
     private fun ellipse(cx: Double, cy: Double, rx: Double, ry: Double): KitePath {
