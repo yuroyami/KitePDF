@@ -319,6 +319,16 @@ internal class Parser(
         // ISO 32000-1 §7.3.8.1: "stream" should be followed by CRLF or LF. We are
         // lenient: eat an optional CR and/or LF, but never throw if a producer
         // botched it. The body starts at whatever position the reader reaches.
+        // Spaces before the line end belong to the line, as MuPDF's pdf_parse_ind_obj reads them;
+        // they and the line end went into the body, and Flate refused it (#1163). Spaces with no
+        // line end after them are data.
+        var spaces = 0L
+        val at = reader.posLong()
+        while (reader.byteAt(at + spaces) == ' '.code) spaces++
+        if (spaces > 0) {
+            val next = reader.byteAt(at + spaces)
+            if (next == '\r'.code || next == '\n'.code) reader.seek(at + spaces)
+        }
         if (reader.peek() == '\r'.code) reader.readByte()
         if (reader.peek() == '\n'.code) reader.readByte()
     }
