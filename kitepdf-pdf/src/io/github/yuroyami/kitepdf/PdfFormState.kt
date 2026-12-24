@@ -149,12 +149,13 @@ public class PdfFormState(private val document: PdfDocument) {
             io.github.yuroyami.kitepdf.core.kiteWarn { "form: refused invalid choice for $fieldName" }
             return false
         }
-        val sourceHidden = isHidden(fieldName)
+        // A visibility that changes after this moves the field's revision, which the lock below checks.
+        val hiddenNow = isHidden(fieldName)
         val scalar = field.choiceValues(valid).firstOrNull() ?: ""
         var event: Change? = null
         val accepted = lock.withLock {
             if (expectedRevision != null && ((fieldChanges[fieldName] ?: 0) != expectedRevision ||
-                    (readOnly[fieldName] ?: field.isReadOnly) || (hidden[fieldName] ?: sourceHidden))) return@withLock false
+                    (readOnly[fieldName] ?: field.isReadOnly) || hiddenNow)) return@withLock false
             if ((choices[fieldName] ?: field.choiceSelection) != valid) {
                 choices[fieldName] = valid
                 values[fieldName] = scalar

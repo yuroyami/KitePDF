@@ -44,6 +44,29 @@ class WidgetFieldTest {
         }
     }
 
+    /** A field hidden as a whole, with one of its widgets shown again, takes a choice. */
+    @Test
+    fun a_choice_field_with_one_widget_shown_takes_a_value(): TestResult = scriptTest {
+        val pdf = pdfOf(
+            "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [4 0 R] >> >>",
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 400 400] >>",
+            "<< /Type /Page /Parent 2 0 R /Annots [5 0 R 6 0 R] >>",
+            "<< /FT /Ch /Ff 131072 /T (c) /V (B) /Opt [(A) (B)] /Kids [5 0 R 6 0 R] >>",
+            "<< /Type /Annot /Subtype /Widget /Parent 4 0 R /Rect [10 10 90 30] >>",
+            "<< /Type /Annot /Subtype /Widget /Parent 4 0 R /Rect [10 40 90 60] >>",
+        )
+        PdfScriptRunner(PdfDocument.open(pdf)).use { runner ->
+            runner.js("getField('c').hidden = true")
+            assertFalse(runner.setFieldValue("c", "A"), "no widget shows")
+            runner.js("getField('c.1').hidden = false")
+            assertTrue(runner.setFieldValue("c", "A"))
+            assertEquals("A", runner.formState.value("c"))
+            runner.js("getField('c.0').hidden = false; getField('c').hidden = false; getField('c.0').hidden = getField('c.1').hidden = true")
+            assertFalse(runner.setFieldValue("c", "B"), "each widget is hidden on its own")
+            assertEquals("A", runner.formState.value("c"))
+        }
+    }
+
     @Test
     fun a_field_with_the_full_name_wins(): TestResult = scriptTest {
         // Field "row" has a widget 1 of its own, and "row.1" is a field.
