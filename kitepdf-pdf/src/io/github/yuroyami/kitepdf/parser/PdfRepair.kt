@@ -1,5 +1,6 @@
 package io.github.yuroyami.kitepdf.parser
 
+import io.github.yuroyami.kitepdf.core.parser.IndirectResolver
 import io.github.yuroyami.kitepdf.core.parser.Lexer
 import io.github.yuroyami.kitepdf.core.parser.PdfDictionary
 import io.github.yuroyami.kitepdf.core.parser.PdfObject
@@ -143,9 +144,18 @@ internal object PdfRepair {
         }
 
         // ── Pass 3: decode object streams to recover compressed members. ────
+        // The /Length and the filter entries of an object stream may be references to objects of the
+        // file (ISO 32000-1, 7.3.10), which the scan has found by now.
+        val resolver = IndirectResolver { ref ->
+            (entries[ref.objectNumber] as? XrefEntry.InUse)?.let { at ->
+                val r = bytes.fork()
+                r.seek(at.offset)
+                Parser(Lexer(r)).readIndirectObject().value
+            }
+        }
         for (osNum in objStreamNums) {
             val entry = entries[osNum] as? XrefEntry.InUse ?: continue
-            val members = runCatching { objStreamMembers(bytes, entry.offset, osNum, entry.generation, decryptStream) }.getOrNull() ?: continue
+            val members = runCatching { objStreamMembers(bytes, entry.offset, osNum, entry.generation, resolver, decryptStream) }.getOrNull() ?: continue
             for ((index, memberNum) in members) {
                 // The copy later in the file is the newer revision, direct or compressed (ISO 32000-1,
                 // 7.5.6 and 7.5.7), as MuPDF's pdf_repair_obj_stm decides. The direct copy always won,
@@ -182,11 +192,12 @@ internal object PdfRepair {
         offset: Long,
         num: Long,
         gen: Int,
+        resolver: IndirectResolver,
         decryptStream: ((Long, Int, PdfStream) -> PdfStream)?,
     ): List<Pair<Int, Long>> {
         val r = bytes.fork()
         r.seek(offset)
-        val raw = Parser(Lexer(r)).readIndirectObject().value as? PdfStream ?: return emptyList()
+        val raw = Parser(Lexer(r), resolver).readIndirectObject().value as? PdfStream ?: return emptyList()
         val stream = decryptStream?.invoke(num, gen, raw) ?: raw
         val n = stream.dict.getInt("N")?.toInt() ?: return emptyList()
         val decoded = FilterChain.decode(stream)

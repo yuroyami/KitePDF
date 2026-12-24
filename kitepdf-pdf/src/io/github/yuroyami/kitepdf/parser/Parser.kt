@@ -217,13 +217,14 @@ internal class Parser(
      * we follow the reference; otherwise we throw with a clear hint.
      */
     private fun readDictionaryThenMaybeStream(): PdfObject {
-        val dict = readDictionary()
+        val asWritten = readDictionary()
         val checkpoint = reader.posLong()
         val next = lexer.nextToken()
         if (next !is Token.Keyword || next.value != "stream") {
             reader.seek(checkpoint)
-            return dict
+            return asWritten
         }
+        val dict = withDirectFilters(asWritten)
         consumeStreamEol()
         val streamStart = reader.posLong()
 
@@ -294,10 +295,49 @@ internal class Parser(
         if (es >= 0) reader.seek(es + ENDSTREAM.size)
     }
 
+    /**
+     * [dict] with the references of `/Filter` and `/DecodeParms` replaced by what they name. Table 5
+     * (ISO 32000-1, 7.3.8.2) gives these entries no exception from 7.3.10, so each may be indirect,
+     * and so may an item of either array and a number inside the parameters. A filter chain has no
+     * resolver, so such a stream decoded to nothing and its page was blank (#1153).
+     */
+    private fun withDirectFilters(dict: PdfDictionary): PdfDictionary {
+        // A stream inside another object is damage, and resolves nothing here, as its /Length does (#965).
+        val refs = resolver?.takeIf { depth == 0 } ?: return dict
+        val filter = dict["Filter"]
+        val parms = dict["DecodeParms"]
+        if (!hasReference(filter) && !hasReference(parms)) return dict
+        fun direct(value: PdfObject?): PdfObject? {
+            if (value !is PdfReference) return value
+            val position = reader.posLong()
+            val target = runCatching { refs.resolve(value) }.getOrNull()
+            reader.seek(position)
+            return target ?: PdfNull // 7.3.10: a missing object is null
+        }
+        fun directParms(value: PdfObject?): PdfObject? = when (val v = direct(value)) {
+            // /JBIG2Globals names a stream (7.4.7, Table 12), which is always indirect.
+            is PdfDictionary -> PdfDictionary(v.map.mapValues { (key, entry) -> if (key == "JBIG2Globals") entry else direct(entry) ?: PdfNull })
+            else -> v
+        }
+        fun items(value: PdfObject?, read: (PdfObject?) -> PdfObject?): PdfObject? =
+            if (value is PdfArray) PdfArray(value.map { read(it) ?: PdfNull }) else read(value)
+        val out = LinkedHashMap(dict.map)
+        items(direct(filter), ::direct)?.let { out["Filter"] = it }
+        items(direct(parms), ::directParms)?.let { out["DecodeParms"] = it }
+        return PdfDictionary(out)
+    }
+
+    private fun hasReference(value: PdfObject?): Boolean = when (value) {
+        is PdfReference -> true
+        is PdfArray -> value.any(::hasReference)
+        is PdfDictionary -> value.map.any { (key, entry) -> key != "JBIG2Globals" && entry is PdfReference }
+        else -> false
+    }
+
     /** Resolve /Length to a Long, or null if missing/indirect-unresolvable/non-integer. */
     private fun resolveStreamLengthOrNull(dict: PdfDictionary): Long? {
         return when (val raw = dict["Length"]) {
-            is PdfInt -> raw.value
+            is PdfInt, is PdfReal -> raw.asLongOrNull()
             is PdfReference -> {
                 // A stream is an indirect object (ISO 32000-1, 7.3.8.1), so one inside an array or a
                 // dictionary is damage, and its /Length is found by the endstream scan. Resolving it
