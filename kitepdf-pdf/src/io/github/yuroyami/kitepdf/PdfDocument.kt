@@ -1602,6 +1602,9 @@ public class PdfDocument private constructor(
                 return doc
             }
 
+            // Whether the table says that the file holds an /Encrypt object, which a scan may then not find.
+            var encryptListed = false
+
             // Fast path: trust the cross-reference chain, but validate that it
             // actually yields a resolvable catalog + page tree. A wrong-offset or
             // truncated xref silently produces garbage, so we probe before trusting.
@@ -1609,6 +1612,12 @@ public class PdfDocument private constructor(
             // and it says nothing about the table: the repair read the whole file twice first (#1156).
             val normal = runCatching {
                 val m = parseWithPrevChain(reader)
+                // An /Encrypt object that the table lacks may still be in the file, which only a scan tells.
+                val encrypt = (m.trailer["Encrypt"] as? PdfReference)?.objectNumber
+                encryptListed = encrypt?.let(m.entries::get).let { it != null && it !is XrefEntry.Free }
+                if (encrypt != null && encrypt != 0L && encrypt !in m.entries) {
+                    require(PdfRepair.rebuild(reader, file.streamsOnDemand).entries[encrypt] == null) { "xref lacks the /Encrypt dictionary" }
+                }
                 val sec = buildSecurityHandler(m.entries, m.trailer, file, password)
                 refuseIfLocked(sec)
                 val doc = PdfDocument(version, file, m.entries, m.trailer, sec)
@@ -1623,7 +1632,7 @@ public class PdfDocument private constructor(
             // here instead of at its first use (#584).
             kiteWarn { "open: xref chain unusable, rebuilding by byte scan" }
             var repaired = PdfRepair.rebuild(reader, file.streamsOnDemand)
-            val sec = buildSecurityHandler(repaired.entries, repaired.trailer, file, password)
+            val sec = buildSecurityHandler(repaired.entries, repaired.trailer, file, password, encryptListed)
             // Repair reads the members of each object stream, which an encrypted file stores as
             // ciphertext, so once the handler authenticates it reads them again, decrypted (#793).
             if (sec != null && sec.isAuthenticated) {
@@ -1739,23 +1748,31 @@ public class PdfDocument private constructor(
 
         /**
          * Build a [StandardSecurityHandler] if /Encrypt is present in the trailer.
-         * Returns null for unencrypted documents, and throws [PdfFormatException] when the entry
-         * is there and its dictionary cannot be read. The /Encrypt object is resolved
+         * Returns null for unencrypted documents, and throws [PdfFormatException] when [entries] has
+         * the /Encrypt object, or the table of a damaged file had it ([encryptListed]), and its
+         * dictionary cannot be read. The object is resolved
          * via the already-merged xref [entries] (works for repaired docs too).
+         *
+         * A reference to an object that the file does not have is null (ISO 32000-1, 7.3.10), and a
+         * number is no dictionary, so such a file has no encryption, as MuPDF, PDFium and Poppler read it.
          */
         private fun buildSecurityHandler(
             entries: Map<Long, XrefEntry>,
             trailer: PdfDictionary,
             file: PdfFile,
             password: ByteArray,
+            encryptListed: Boolean = false,
         ): StandardSecurityHandler? {
             // A file whose encryption dictionary cannot be read is not a file without one: its
             // pages came out blank and its title as noise, with isEncrypted false (#1169).
             val encryptDict = when (val encryptObj = trailer["Encrypt"]) {
                 null, PdfNull -> return null
                 is PdfDictionary -> encryptObj
-                is PdfReference -> resolveDirect(file, entries, encryptObj) as? PdfDictionary
-                else -> null
+                is PdfReference -> when (entries[encryptObj.objectNumber]) {
+                    null, is XrefEntry.Free -> if (encryptListed) null else return null
+                    else -> resolveDirect(file, entries, encryptObj) as? PdfDictionary
+                }
+                else -> return null
             } ?: throw PdfFormatException("The /Encrypt dictionary cannot be read")
             val fileIdFirst = (trailer["ID"] as? PdfArray)?.let {
                 (it.firstOrNull() as? io.github.yuroyami.kitepdf.core.parser.PdfString)?.bytes

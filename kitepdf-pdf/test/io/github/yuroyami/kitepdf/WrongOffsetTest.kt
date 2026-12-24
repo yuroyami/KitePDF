@@ -106,4 +106,26 @@ class WrongOffsetTest {
         "xx".encodeToByteArray().copyInto(text, lastIndexOf(text, "10 0 obj"))
         assertFailsWith<io.github.yuroyami.kitepdf.core.PdfFormatException> { PdfDocument.open(text) }
     }
+
+    /** MuPDF, PDFium and Poppler read these files, whose streams are not encrypted. */
+    @Test
+    fun an_encrypt_entry_that_leads_to_no_object_means_no_encryption() {
+        for (entry in listOf("99 0 R", "0 0 R", "5", "null")) {
+            for (broken in listOf(false, true)) {
+                val pdf = TestPdf.build(objects).decodeToString().replace("trailer\n<<", "trailer\n<< /Encrypt $entry")
+                assertTrue("/Encrypt $entry" in pdf)
+                val doc = PdfDocument.open((if (broken) pdf.replace("startxref\n", "startxref\n9") else pdf).encodeToByteArray())
+                assertFalse(doc.isEncrypted, entry)
+                assertEquals(expected, texts(doc), entry)
+                assertEquals(broken, doc.isRepaired, entry)
+            }
+        }
+        // The table lacks the dictionary, and the file has it.
+        val lacking = encrypted()
+        val at = lastIndexOf(lacking, "0000000000 65535 f") - "0 11\n".length
+        "0 10".encodeToByteArray().copyInto(lacking, at)
+        val doc = PdfDocument.open(lacking)
+        assertTrue(doc.isEncrypted)
+        assertEquals(expected, texts(doc))
+    }
 }
