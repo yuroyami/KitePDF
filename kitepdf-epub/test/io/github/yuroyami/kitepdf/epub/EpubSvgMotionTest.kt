@@ -62,6 +62,21 @@ class EpubSvgMotionTest {
         assertNull(page("$css<div><img src='pic.svg' alt=''/></div>", listOf("OEBPS/pic.svg" to svg(still).encodeToByteArray())).motion)
     }
 
+    /** An SVG that moves still takes a symbol, a gradient and a style from the others of its page (#1352). */
+    @Test
+    fun a_moving_svg_uses_what_its_neighbour_holds() {
+        val shelf = svg("<style>.y { fill: #0000ff }</style><symbol id='mark'><rect class='y' width='10' height='10'/></symbol><linearGradient id='fade'><stop stop-color='#ff0000'/><stop offset='1' stop-color='#ff0000'/></linearGradient>", "style='display:none'")
+        val moving = svg("<rect y='50' width='10' height='10' fill='url(#fade)'/><use href='#mark'><animate attributeName='x' from='0' to='100' dur='1s'/></use>")
+        val page = page("<div>$shelf</div><div>$moving</div>")
+        fun calls(millis: Long) = RecordingCanvas().also { assertNotNull(page.motion).at(millis).renderTo(it) }.calls
+        fun blue(millis: Long) = calls(millis).filterIsInstance<RecordingCanvas.Call.Fill>().single { it.color.b > 0.9 && it.color.r < 0.1 }
+            .let { c -> (c.path.segments.first() as KitePath.Segment.MoveTo).let { c.ctm.transformX(it.x, it.y) } }
+        assertTrue(blue(500) > blue(0) + 30)
+        val still = RecordingCanvas().also { page.renderTo(it) }.calls
+        assertEquals(still.map { it::class }, calls(500).map { it::class }, "the gradient paints as in the still page")
+        assertTrue(still.size > 1)
+    }
+
     @Test
     fun an_svg_behind_a_box_moves() {
         val page = page("<div style=\"width:200px;height:100px;background-image:url('pic.svg')\">x</div>", listOf("OEBPS/pic.svg" to svg(sliding).encodeToByteArray()))
