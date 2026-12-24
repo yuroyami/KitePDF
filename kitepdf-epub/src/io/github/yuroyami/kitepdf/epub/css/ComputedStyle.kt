@@ -299,6 +299,8 @@ internal data class ComputedStyle(
     val percents: Map<String, Double>? = null,
     /** `font-weight` as a number from 1 to 1000, which an `@font-face` weight matches (CSS Fonts 4, 2.2; #929). Inherited. */
     val fontWeight: Int = 400,
+    /** `font-synthesis` (CSS Fonts 4, 2.8). Inherited. */
+    val synthesis: FontSynthesis = FontSynthesis.ALL,
     val tabLengthPt: Double? = null,
     /**
      * A unitless `line-height`: the number is what computes and inherits, and each element's
@@ -457,4 +459,22 @@ internal fun ComputedStyle.within(containingWidth: Double): ComputedStyle {
             copy(width = ofNullable("width", width), minWidth = ofNullable("min-width", minWidth), maxWidth = ofNullable("max-width", maxWidth))
         },
     ).withContentSizes()
+}
+
+/**
+ * `font-synthesis` (CSS Fonts 4, 2.8): whether bold, oblique and small-capital letters may be made
+ * from a face that does not have them.
+ */
+internal data class FontSynthesis(val weight: Boolean, val style: Boolean, val smallCaps: Boolean) {
+    companion object {
+        val ALL = FontSynthesis(weight = true, style = true, smallCaps = true)
+
+        /** The value [v] of `font-synthesis`, or null for one that CSS does not have. */
+        fun of(v: String): FontSynthesis? {
+            val words = v.trim().lowercase().split(' ', '\t', '\n').filter { it.isNotEmpty() }
+            if (words == listOf("none")) return FontSynthesis(weight = false, style = false, smallCaps = false)
+            if (words.isEmpty() || words.any { it !in setOf("weight", "style", "small-caps", "position") } || words.distinct().size != words.size) return null
+            return FontSynthesis("weight" in words, "style" in words, "small-caps" in words)
+        }
+    }
 }

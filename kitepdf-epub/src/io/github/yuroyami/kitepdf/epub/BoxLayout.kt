@@ -115,6 +115,17 @@ internal class BoxLayout(
         if (upright(cp, orientation)) face.advanceHeight1000(gid) ?: 1000
         else face.advance1000(gid)
 
+    /** The bold and oblique faces that this layout made, so that a face stays one face. */
+    private val syntheticFaces = HashMap<Triple<EmbeddedFace, Boolean, Boolean>, EmbeddedFace>()
+
+    /** [face], or the bold or oblique one made from it that the text of [run] asks for (CSS Fonts 4, 2.8; #1185). */
+    private fun synthesized(face: EmbeddedFace, run: InlineRun): EmbeddedFace {
+        val bold = run.fontWeight >= 600 && run.synthesis.weight
+        val oblique = run.italic && run.synthesis.style
+        if (!bold && !oblique) return face
+        return syntheticFaces.getOrPut(Triple(face, bold, oblique)) { face.synthesized(run.fontWeight, run.italic, bold, oblique) }
+    }
+
     /** The glyphs of [localGid] by face, language and glyph. */
     private val localGids = HashMap<Pair<EmbeddedFace, String>, HashMap<Int, Int>>()
 
@@ -3295,7 +3306,7 @@ internal class BoxLayout(
     private fun combinedCell(run: InlineRun, text: String, face: EmbeddedFace?, spec: FontSpec, shift: Double, level: Int, src: Int): Cell {
         val fs = run.fontSizePt
         val cps = codePointsOf(text)
-        val f = face?.let { own -> own.takeIf { cps.all { own.gidFor(it) != 0 } } ?: fonts.coveringAll(cps) }
+        val f = face?.let { own -> own.takeIf { cps.all { own.gidFor(it) != 0 } } ?: fonts.coveringAll(cps)?.let { synthesized(it, run) } }
         val glyphs = cps.map { cp ->
             if (f == null) glyph(cp, spec)
             else f.gidFor(cp).let { gid -> TextGlyph(0, 1, gid, CharText.of(cp), f.advance1000(gid).toDouble(), f.outline(gid), cp == ' '.code) }
@@ -3471,8 +3482,8 @@ internal class BoxLayout(
             val spec = fontSpec(run.family, run.bold, run.italic)
             val firstChar = run.text.firstOrNull()?.code ?: -1
             // CSS Fonts 4, 5.2 by weight, and the face whose unicode-range holds the run's first character (#929).
-            val face = run.fontFamilyNames.firstNotNullOfOrNull { fonts.match(it, run.fontWeight, run.italic, firstChar) }
-                ?: run.fontFamilyNames.firstNotNullOfOrNull { fonts.match(it, run.fontWeight, run.italic) }
+            val face = (run.fontFamilyNames.firstNotNullOfOrNull { fonts.match(it, run.fontWeight, run.italic, firstChar) }
+                ?: run.fontFamilyNames.firstNotNullOfOrNull { fonts.match(it, run.fontWeight, run.italic) })?.let { synthesized(it, run) }
             // Tate-chu-yoko: the text of one element, which may come as several runs, is one cell an
             // em long down the column, set as an ideograph is between its neighbours. A space or a
             // line break at either end of it is dropped (#508).
@@ -3514,7 +3525,7 @@ internal class BoxLayout(
                     val g0 = face?.gidFor(cp) ?: 0
                     val s = if (g0 != 0) face!!.substSingle("smcp", g0) else 0
                     if (g0 != 0 && s != g0) smcpGid = s
-                    else { c = CaseMapping.uppercase(cp); cellFs = fs * SMALL_CAPS_SCALE }
+                    else if (run.synthesis.smallCaps) { c = CaseMapping.uppercase(cp); cellFs = fs * SMALL_CAPS_SCALE }
                 }
                 // Per-glyph fallback: a codepoint missing from the matched face
                 // (cmap -> gid 0, `.notdef`) must not paint tofu. Try any other
@@ -3528,12 +3539,12 @@ internal class BoxLayout(
                     // A character outside the face's unicode-range goes to the face of the family
                     // list that has it in range, before any other fallback (CSS Fonts 4, 4.5; #929).
                     !face.inRange(c) -> run.fontFamilyNames.firstNotNullOfOrNull { fonts.match(it, run.fontWeight, run.italic, c) }
-                        ?.takeIf { it.gidFor(c) != 0 } ?: fonts.fallbackFor(c, run.bold, run.italic)
+                        ?.takeIf { it.gidFor(c) != 0 }.let { it ?: fonts.fallbackFor(c, run.bold, run.italic) }?.let { synthesized(it, run) }
                     face.gidFor(c) != 0 -> face
                     // A variation selector stays with its base's face, so the word shapes as one and
                     // the selector picks the base's variant glyph there (#914).
                     TextShaper.isVariationSelector(c) -> face
-                    else -> fonts.fallbackFor(c, run.bold, run.italic)
+                    else -> fonts.fallbackFor(c, run.bold, run.italic)?.let { synthesized(it, run) }
                 }
                 val cell = if (f != null) {
                     var gid = if (smcpGid >= 0) smcpGid else f.gidFor(c)
@@ -3894,7 +3905,7 @@ internal class BoxLayout(
             val marks = if (vertical) OpenTypePositioning.MarkAdvance.KEPT else TextShaper.markAdvance(script, gsub)
             val placement = face.positioning.position(glyphs, rtl, plan, marks)
             for ((k, c) in run.withIndex()) {
-                c.glyphXOffset = placement.xOffset[k].toDouble()
+                c.glyphXOffset = placement.xOffset[k] + face.slantAt(placement.yOffset[k].toDouble())
                 c.glyphYOffset = placement.yOffset[k].toDouble()
                 if (c.invisible || placement.xAdvance[k] == glyphs[k].advance) continue
                 val gained = face.to1000(placement.xAdvance[k]) - face.advance1000(c.gid)

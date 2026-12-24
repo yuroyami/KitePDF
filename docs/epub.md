@@ -399,6 +399,7 @@ The layout engine covers what real books use. The open issues with the [`area:ep
 - TrueType, OpenType with CFF outlines, WOFF and WOFF2 (through a Brotli decoder in Kotlin).
 - A fallback for each glyph, so text in mixed scripts never shows empty boxes.
 - KitePDF measures an embedded font from its own tables. Text in a fallback font uses the metrics of the Standard 14 fonts, Cyrillic included.
+- A family without a bold or an italic face gets one from its regular face, thickened or slanted, as in browsers. `font-synthesis` turns that off.
 
 ### Hyphenation
 

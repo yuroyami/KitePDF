@@ -581,6 +581,7 @@ internal class BoxBuilder(
             bold = pc.style.bold, fontWeight = pc.style.fontWeight, italic = pc.style.italic, family = pc.style.fontFamily,
             color = pc.style.color, colorAlpha = pc.style.colorAlpha, visible = pc.style.visible, valign = pc.style.verticalAlign, underline = pc.style.underline,
             fontFamilyNames = pc.style.fontFamilyNames,
+            synthesis = pc.style.synthesis,
             lineThrough = pc.style.lineThrough,
             overline = pc.style.overline,
             emphasis = emphasisOf(pc.style),
@@ -1523,7 +1524,7 @@ internal class BoxBuilder(
             element = element,
             bidi = bidi,
             letterSpacingPt = style.letterSpacingPt, wordSpacingPt = style.wordSpacingPt,
-            smallCaps = style.smallCaps,
+            smallCaps = style.smallCaps, synthesis = style.synthesis,
             // Both break only where white space lets a line wrap, which nowrap does not (CSS Text 3, 5.5; #845).
             overflowWrap = (style.overflowWrap || style.wordBreak == WordBreak.BREAK_WORD) && style.whiteSpace != WhiteSpaceMode.NOWRAP,
             breakAll = style.wordBreak == WordBreak.BREAK_ALL && style.whiteSpace != WhiteSpaceMode.NOWRAP,

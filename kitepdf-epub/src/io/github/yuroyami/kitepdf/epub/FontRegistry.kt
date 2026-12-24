@@ -1,10 +1,12 @@
 package io.github.yuroyami.kitepdf.epub
 
+import io.github.yuroyami.kitepdf.core.KiteLock
 import io.github.yuroyami.kitepdf.core.font.CffFont
 import io.github.yuroyami.kitepdf.core.font.OpenTypeGsub
 import io.github.yuroyami.kitepdf.core.font.OpenTypePositioning
 import io.github.yuroyami.kitepdf.core.font.TrueTypeFont
 import io.github.yuroyami.kitecanvas.vector.KitePath
+import io.github.yuroyami.kitepdf.core.withLock
 
 /**
  * The parsed program behind one or more [EmbeddedFace]s: the SFNT tables, the
@@ -71,7 +73,27 @@ internal class EmbeddedFace(
     val weights: IntRange = if (bold) 700..700 else 400..400,
     /** The characters its `unicode-range` gives it, or null for every one (CSS Fonts 4, 4.5; #929). */
     val unicodeRanges: List<IntRange>? = null,
+    /** Whether the face draws letters thicker or slanted that it has only as they are (#1185). */
+    private val thickened: Boolean = false,
+    private val slanted: Boolean = false,
 ) {
+    /** The outlines made bold or oblique, by glyph id. Pages draw on any thread. */
+    private val synthetic = HashMap<Int, KitePath?>()
+    private val lock = KiteLock()
+
+    /**
+     * This face for text of [weight], [italic] or not, made bold or oblique where it is neither (CSS
+     * Fonts 4, 2.8). [thicken] and [slant] say what `font-synthesis` allows.
+     */
+    fun synthesized(weight: Int, italic: Boolean, thicken: Boolean, slant: Boolean): EmbeddedFace {
+        val bolder = thicken && weight >= 600 && weights.last < 600
+        val oblique = slant && italic && !this.italic
+        return if (!bolder && !oblique) this else EmbeddedFace(family, bold, this.italic, program, weights, unicodeRanges, bolder, oblique)
+    }
+
+    /** How far a glyph drawn [y] above the baseline moves to the right with the slant of its letter. */
+    fun slantAt(y: Double): Double = if (slanted) y * SyntheticOutline.SLANT else 0.0
+
     /** Whether `unicode-range` lets this face draw [codePoint]. */
     fun inRange(codePoint: Int): Boolean = unicodeRanges?.any { codePoint in it } != false
 
@@ -118,7 +140,11 @@ internal class EmbeddedFace(
 
     // TrueType `glyf` outline when present; else the OpenType `CFF ` outline. The
     // glyph id is the shared SFNT glyph order (== the CFF CharStrings index in .otf).
-    fun outline(gid: Int): KitePath? = ttf.outlinePath(gid) ?: cff?.outline(gid)
+    fun outline(gid: Int): KitePath? {
+        val own = ttf.outlinePath(gid) ?: cff?.outline(gid)
+        if (own == null || (!thickened && !slanted)) return own
+        return lock.withLock { synthetic.getOrPut(gid) { SyntheticOutline.of(own, unitsPerEm, thickened, slanted) } }
+    }
 
     /** Advance of [gid] in 1/1000 em. */
     fun advance1000(gid: Int): Int = to1000(ttf.advanceWidth(gid))

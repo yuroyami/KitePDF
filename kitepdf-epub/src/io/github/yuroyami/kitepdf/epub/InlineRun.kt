@@ -7,6 +7,7 @@ import io.github.yuroyami.kitepdf.epub.css.CssColor
 import io.github.yuroyami.kitepdf.epub.css.CssVAlign
 import io.github.yuroyami.kitepdf.epub.css.DecorationLine
 import io.github.yuroyami.kitepdf.epub.css.Emphasis
+import io.github.yuroyami.kitepdf.epub.css.FontSynthesis
 import io.github.yuroyami.kitepdf.epub.css.GenericFont
 import io.github.yuroyami.kitepdf.epub.css.LineBreak
 import io.github.yuroyami.kitepdf.epub.css.TextOrientation
@@ -99,6 +100,8 @@ internal data class InlineRun(
     val wordSpacingPt: Double = 0.0,
     /** `font-variant: small-caps`. */
     val smallCaps: Boolean = false,
+    /** `font-synthesis`: what the layout may make for a face that lacks it (#1185). */
+    val synthesis: FontSynthesis = FontSynthesis.ALL,
     /** A word of this run that cannot fit a line of its own may break between two characters (#574). */
     val overflowWrap: Boolean = false,
     /** `word-break: break-all`: a line may break between any two letters of a word (#508). */

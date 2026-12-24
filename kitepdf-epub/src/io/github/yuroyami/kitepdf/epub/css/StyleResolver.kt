@@ -1155,6 +1155,15 @@ internal class StyleResolver(
                 "small-caps" -> b.smallCaps = true
                 "normal", "none" -> b.smallCaps = false
             }
+            "font-synthesis" -> FontSynthesis.of(v)?.let { b.synthesis = it }
+            "font-synthesis-weight", "font-synthesis-style", "font-synthesis-small-caps" -> {
+                val on = when (v.trim().lowercase()) { "auto" -> true; "none" -> false; else -> null }
+                if (on != null) b.synthesis = when (prop) {
+                    "font-synthesis-weight" -> b.synthesis.copy(weight = on)
+                    "font-synthesis-style" -> b.synthesis.copy(style = on)
+                    else -> b.synthesis.copy(smallCaps = on)
+                }
+            }
             "border-collapse" -> when (v.trim().lowercase()) {
                 "collapse" -> b.borderCollapse = true
                 "separate" -> b.borderCollapse = false
@@ -1187,6 +1196,10 @@ internal class StyleResolver(
             "font-style" -> dst.italic = src.italic
             "font-family" -> { dst.fontFamily = src.fontFamily; dst.fontFamilyNames = src.fontFamilyNames }
             "font-variant", "font-variant-caps" -> dst.smallCaps = src.smallCaps
+            "font-synthesis" -> dst.synthesis = src.synthesis
+            "font-synthesis-weight" -> dst.synthesis = dst.synthesis.copy(weight = src.synthesis.weight)
+            "font-synthesis-style" -> dst.synthesis = dst.synthesis.copy(style = src.synthesis.style)
+            "font-synthesis-small-caps" -> dst.synthesis = dst.synthesis.copy(smallCaps = src.synthesis.smallCaps)
             "color" -> { dst.color = src.color; dst.colorAlpha = src.colorAlpha }
             "background-color" -> { dst.backgroundColor = src.backgroundColor; dst.backgroundCurrent = src.backgroundCurrent }
             "background" -> {
@@ -1678,6 +1691,7 @@ internal class StyleResolver(
         var fontSizePt = parent.fontSizePt
         var bold = parent.bold
         var fontWeight = parent.fontWeight // inherited
+        var synthesis = parent.synthesis // inherited
         var italic = parent.italic
         var fontFamily = parent.fontFamily
         var color = parent.color
@@ -1897,6 +1911,7 @@ internal class StyleResolver(
                 smoothImages = smoothImages,
                 percents = percents.takeIf { it.isNotEmpty() }?.toMap(),
                 fontWeight = fontWeight,
+                synthesis = synthesis,
                 tabLengthPt = tabLengthPt,
                 lineHeightFactor = lineHeightFactor,
                 language = language,
@@ -1975,6 +1990,7 @@ internal class StyleResolver(
         /** The properties that inherit, without a prefix, which `unset` inherits (#579). */
         val INHERITED = setOf(
             "color", "font-family", "font-size", "font-style", "font-weight", "font-variant", "font-variant-caps",
+            "font-synthesis", "font-synthesis-weight", "font-synthesis-style", "font-synthesis-small-caps",
             "text-align", "text-align-last", "text-indent", "line-height", "white-space", "overflow-wrap", "word-wrap",
             "word-break", "line-break", "text-transform", "letter-spacing", "word-spacing", "hyphens", "direction",
             "tab-size", "writing-mode", "text-orientation", "text-combine-upright", "text-combine-horizontal", "text-combine",
