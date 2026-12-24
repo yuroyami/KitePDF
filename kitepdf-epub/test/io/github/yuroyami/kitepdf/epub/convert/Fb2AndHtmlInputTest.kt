@@ -1,14 +1,20 @@
 package io.github.yuroyami.kitepdf.epub.convert
 
+import io.github.yuroyami.kitepdf.core.KiteLocation
 import io.github.yuroyami.kitepdf.core.render.RecordingCanvas
+import io.github.yuroyami.kitepdf.core.zip.ZipReader
 import io.github.yuroyami.kitepdf.epub.EpubDocument
 import io.github.yuroyami.kitepdf.epub.EpubFixtures
+import io.github.yuroyami.kitepdf.epub.EpubPage
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
-/** FictionBook 2 files with several bodies (#1186); FictionBook 2 files with odd beginnings (#1187); HTML files that declare an encoding (#1199); HTML files that name other files (#1200). */
+/**
+ * FictionBook 2 files with several bodies (#1186) and odd beginnings (#1187), HTML files that declare an
+ * encoding (#1199) or name other files (#1200), and long text files without a blank line (#1230).
+ */
 class Fb2AndHtmlInputTest {
 
     private fun textOf(book: EpubDocument): String =
@@ -145,4 +151,42 @@ class Fb2AndHtmlInputTest {
         assertEquals(30.0, text.fontSize, 0.01)
         assertTrue(calls(book).any { it is RecordingCanvas.Call.Image }, "the background of the sheet")
     }
+
+    // ---- #1230 ----
+
+    private val words = "Every line of this file is one paragraph, and no line is blank between them."
+
+    @Test
+    fun a_text_file_without_blank_lines_is_cut_at_line_ends() {
+        val lines = 2_000_000 / (words.length + 1)
+        val bytes = List(lines) { words }.joinToString("\n").encodeToByteArray()
+        val book = EpubDocument.openText(bytes)
+        assertTrue(book.chapterCount in 20..25, "${book.chapterCount} chapters")
+        assertTrue(EpubDocument.openText(bytes.copyOf(bytes.size / 2)).chapterCount in 10..13)
+        // The first page lays out its own chapter alone.
+        assertTrue(textOf(book.page(KiteLocation(0, 0))).startsWith(words))
+        for (chapter in listOf(0, 1)) {
+            val text = (0 until book.pageCountIn(chapter)).joinToString(" ") { textOf(book.page(KiteLocation(chapter, it))) }
+            assertTrue(text.startsWith(words) && text.endsWith(words), "chapter $chapter")
+        }
+    }
+
+    @Test
+    fun one_long_line_is_cut_at_spaces() {
+        val bytes = List(2_000_000 / (words.length + 1)) { words }.joinToString(" ").encodeToByteArray()
+        assertTrue(EpubDocument.openText(bytes).chapterCount in 20..25)
+        assertEquals(3, EpubDocument.openText(ByteArray(250_000) { 'x'.code.toByte() }).chapterCount)
+    }
+
+    @Test
+    fun joined_lines_lose_no_word_and_no_space() {
+        val text = (0 until 20_000).joinToString("\n") { "word$it and" }
+        val zip = ZipReader(TextBook.convert(text.encodeToByteArray(), "t", joinLines = true))
+        val chapters = zip.names.filter { it.startsWith("OEBPS/text") }
+        assertTrue(chapters.size > 1)
+        val joined = chapters.joinToString("") { zip.readText(it)!!.substringAfter("<p>").substringBefore("</p>") }
+        assertEquals(text.replace('\n', ' '), joined)
+    }
+
+    private fun textOf(page: EpubPage): String = page.textContent().plainText.split(Regex("\\s+")).filter { it.isNotEmpty() }.joinToString(" ")
 }

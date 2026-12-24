@@ -2097,7 +2097,8 @@ public class EpubDocument internal constructor(
          * A plain text file as a book (#947): decoded by its BOM, then as UTF-8, then by the
          * WHATWG fallback (windows-1252), each run of blank lines starting a paragraph. Other line
          * breaks are kept, or joined into the paragraph with [joinLines]. A long file splits into
-         * chapters at paragraph ends, so the first page shows before the rest is laid out.
+         * chapters at paragraph ends, and a long paragraph at a line end or a space, so the first
+         * page shows before the rest is laid out.
          */
         public fun openText(bytes: ByteArray, settings: EpubSettings = EpubSettings(), title: String = "Text", joinLines: Boolean = false): EpubDocument =
             open(io.github.yuroyami.kitepdf.epub.convert.TextBook.convert(bytes, title, joinLines), settings)

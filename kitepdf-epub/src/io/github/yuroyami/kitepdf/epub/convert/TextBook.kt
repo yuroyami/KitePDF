@@ -13,7 +13,8 @@ import io.github.yuroyami.kitepdf.epub.textContent
  * A plain text file as a book (#947): decoded by its BOM, then as UTF-8, then by the WHATWG
  * fallback, each run of blank lines starting a paragraph. Other line breaks are kept, or joined
  * by a space with [joinLines]. A long file splits into chapters of about [CHAPTER_CHARS]
- * characters at paragraph ends, so a reader lays out its first page without the whole file.
+ * characters at paragraph ends, and a longer paragraph at a line end, so a reader lays out its
+ * first page without the whole file.
  */
 internal object TextBook {
 
@@ -33,12 +34,41 @@ internal object TextBook {
             current.clear()
         }
         for (p in paragraphs) {
-            val body = if (joinLines) BookPackager.text(p.replace(Regex("[ \t]*\n[ \t]*"), " ")) else p.split('\n').joinToString("<br/>") { BookPackager.text(it) }
-            current.append("<p>").append(body).append("</p>\n")
-            if (current.length >= CHAPTER_CHARS) flush()
+            val parts = parts(if (joinLines) p.replace(Regex("[ \t]*\n[ \t]*"), " ") else p)
+            parts.forEachIndexed { i, part ->
+                current.append("<p>").append(part.split('\n').joinToString("<br/>") { BookPackager.text(it) }).append("</p>\n")
+                if (current.length >= CHAPTER_CHARS || i < parts.lastIndex) flush()
+            }
         }
         if (current.isNotEmpty() || count == 0) flush()
         return book.build()
+    }
+
+    /**
+     * [paragraph] in parts of at most [CHAPTER_CHARS] characters: cut after a line end, which the
+     * chapter end stands for, else after a space, which stays with the word before it, else anywhere
+     * between two characters.
+     */
+    private fun parts(paragraph: String): List<String> {
+        if (paragraph.length <= CHAPTER_CHARS) return listOf(paragraph)
+        val out = ArrayList<String>()
+        var from = 0
+        while (paragraph.length - from > CHAPTER_CHARS) {
+            val limit = from + CHAPTER_CHARS
+            val line = paragraph.lastIndexOf('\n', limit)
+            if (line > from) {
+                out += paragraph.substring(from, line)
+                from = line + 1
+                continue
+            }
+            var end = limit
+            while (end > from && paragraph[end - 1] != ' ' && paragraph[end - 1] != '\t') end--
+            if (end == from) end = if (paragraph[limit].isLowSurrogate() && paragraph[limit - 1].isHighSurrogate()) limit - 1 else limit
+            out += paragraph.substring(from, end)
+            from = end
+        }
+        if (from < paragraph.length) out += paragraph.substring(from)
+        return out
     }
 
     private fun xhtml(title: String, body: String): String =
