@@ -57,6 +57,12 @@ internal class DrawingPool(private val alloc: () -> Long, private val emit: (Lon
         return images.getOrPut(key) { DrawingImages.write(image, if (painted) options.jpegQuality else null, ::shared) }
     }
 
+    /** Lets go of what belongs to one page alone. What is in the file stays known by its content. */
+    fun pageDone() {
+        shadings.clear()
+        masks.clear()
+    }
+
     /** The shading as an object, or null when it paints nothing. With [gray], see [DrawingWriter]. */
     fun shading(shading: KiteShading, gray: Boolean): PdfReference? =
         shadings.getOrPut(shading to gray) { DrawingShadings.write(shading, gray, ::shared)?.let(::shared) }

@@ -380,6 +380,8 @@ final class io.github.yuroyami.kitepdf.writer/PdfBuilder { // io.github.yuroyami
     final val pageCount // io.github.yuroyami.kitepdf.writer/PdfBuilder.pageCount|{}pageCount[0]
         final fun <get-pageCount>(): kotlin/Int // io.github.yuroyami.kitepdf.writer/PdfBuilder.pageCount.<get-pageCount>|<get-pageCount>(){}[0]
 
+    final fun addDocument(io.github.yuroyami.kitepdf.core/KiteDocument, kotlin.collections/List<kotlin/Int>? = ..., kotlin/Function1<io.github.yuroyami.kitepdf.core/KitePage, io.github.yuroyami.kitepdf.core/KitePaperSize>? = ...): io.github.yuroyami.kitepdf.writer/PdfBuilder // io.github.yuroyami.kitepdf.writer/PdfBuilder.addDocument|addDocument(io.github.yuroyami.kitepdf.core.KiteDocument;kotlin.collections.List<kotlin.Int>?;kotlin.Function1<io.github.yuroyami.kitepdf.core.KitePage,io.github.yuroyami.kitepdf.core.KitePaperSize>?){}[0]
+    final fun addDocument(io.github.yuroyami.kitepdf.core/KiteDocumentPlan, kotlin/Function1<io.github.yuroyami.kitepdf.core/KitePage, io.github.yuroyami.kitepdf.core/KitePaperSize>? = ...): io.github.yuroyami.kitepdf.writer/PdfBuilder // io.github.yuroyami.kitepdf.writer/PdfBuilder.addDocument|addDocument(io.github.yuroyami.kitepdf.core.KiteDocumentPlan;kotlin.Function1<io.github.yuroyami.kitepdf.core.KitePage,io.github.yuroyami.kitepdf.core.KitePaperSize>?){}[0]
     final fun addPage(io.github.yuroyami.kitepdf.core/KitePage, kotlin/Double? = ..., kotlin/Double? = ..., kotlin/Function1<io.github.yuroyami.kitepdf.core/KiteLink, kotlin/Int?>? = ...): io.github.yuroyami.kitepdf.writer/PdfBuilder // io.github.yuroyami.kitepdf.writer/PdfBuilder.addPage|addPage(io.github.yuroyami.kitepdf.core.KitePage;kotlin.Double?;kotlin.Double?;kotlin.Function1<io.github.yuroyami.kitepdf.core.KiteLink,kotlin.Int?>?){}[0]
     final fun addPage(io.github.yuroyami.kitepdf.writer/PdfCanvas): io.github.yuroyami.kitepdf.writer/PdfBuilder // io.github.yuroyami.kitepdf.writer/PdfBuilder.addPage|addPage(io.github.yuroyami.kitepdf.writer.PdfCanvas){}[0]
     final fun addPage(kotlin/Double = ..., kotlin/Double = ..., io.github.yuroyami.kitepdf.writer/ContentStreamBuilder): io.github.yuroyami.kitepdf.writer/PdfBuilder // io.github.yuroyami.kitepdf.writer/PdfBuilder.addPage|addPage(kotlin.Double;kotlin.Double;io.github.yuroyami.kitepdf.writer.ContentStreamBuilder){}[0]
@@ -402,6 +404,10 @@ final class io.github.yuroyami.kitepdf.writer/PdfBuilder { // io.github.yuroyami
     final fun setInfo(kotlin/String? = ..., kotlin/String? = ..., kotlin/String? = ..., kotlin/String? = ..., kotlin/String? = ..., kotlin/String? = ...): io.github.yuroyami.kitepdf.writer/PdfBuilder // io.github.yuroyami.kitepdf.writer/PdfBuilder.setInfo|setInfo(kotlin.String?;kotlin.String?;kotlin.String?;kotlin.String?;kotlin.String?;kotlin.String?){}[0]
     final fun viewerPreferences(io.github.yuroyami.kitepdf/PdfViewerPreferences): io.github.yuroyami.kitepdf.writer/PdfBuilder // io.github.yuroyami.kitepdf.writer/PdfBuilder.viewerPreferences|viewerPreferences(io.github.yuroyami.kitepdf.PdfViewerPreferences){}[0]
     final fun xmpMetadata(kotlin/String): io.github.yuroyami.kitepdf.writer/PdfBuilder // io.github.yuroyami.kitepdf.writer/PdfBuilder.xmpMetadata|xmpMetadata(kotlin.String){}[0]
+
+    final object Companion { // io.github.yuroyami.kitepdf.writer/PdfBuilder.Companion|null[0]
+        final fun write(io.github.yuroyami.kitepdf.core/KiteByteSink, kotlin/Function1<io.github.yuroyami.kitepdf.writer/PdfBuilder, kotlin/Unit>) // io.github.yuroyami.kitepdf.writer/PdfBuilder.Companion.write|write(io.github.yuroyami.kitepdf.core.KiteByteSink;kotlin.Function1<io.github.yuroyami.kitepdf.writer.PdfBuilder,kotlin.Unit>){}[0]
+    }
 }
 
 final class io.github.yuroyami.kitepdf.writer/PdfCanvas : io.github.yuroyami.kitepdf.core.render/KiteCanvas { // io.github.yuroyami.kitepdf.writer/PdfCanvas|null[0]

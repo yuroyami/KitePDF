@@ -661,10 +661,14 @@ public class PdfDocument private constructor(
         fun map(nodes: List<PdfOutline>, depth: Int): List<KiteOutlineItem> =
             if (depth > 64) emptyList()
             else nodes.map { node ->
+                val place = resolveDestination(node.rawDestination)
+                val page = place?.pageIndex
                 KiteOutlineItem(
                     title = node.title,
-                    pageIndex = resolveDestination(node.rawDestination)?.pageIndex,
+                    pageIndex = page,
                     children = map(node.children, depth + 1),
+                    target = null,
+                    targetY = { page?.let(pages::getOrNull)?.let(place::topOn) },
                 )
             }
         map(bookmarks, 0)

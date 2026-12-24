@@ -4,6 +4,7 @@ import io.github.yuroyami.kitecanvas.vector.KiteMatrix
 import io.github.yuroyami.kitepdf.PdfPage
 import io.github.yuroyami.kitepdf.core.KitePage
 import io.github.yuroyami.kitepdf.core.KiteRectangle
+import io.github.yuroyami.kitepdf.core.drawUnpaintedText
 import io.github.yuroyami.kitepdf.core.parser.PdfDictionary
 import io.github.yuroyami.kitepdf.core.parser.PdfReference
 import io.github.yuroyami.kitepdf.core.render.KiteCanvas
@@ -48,7 +49,11 @@ internal class PlacedDrawings(private val pool: DrawingPool) {
 
     fun canvasOf(page: KitePage, scale: Double): PdfCanvas {
         page.loadContent()
-        return PdfCanvas.of(page.displayWidth, page.displayHeight, pool.options, scale).also { page.renderTo(it, page.displayToDeviceBase()) }
+        return PdfCanvas.of(page.displayWidth, page.displayHeight, pool.options, scale).also {
+            page.renderTo(it, page.displayToDeviceBase())
+            // The text of a scan and the like, which a reader searches and nobody sees.
+            if (!pool.options.textAsOutlines) page.drawUnpaintedText(it.list, it.list)
+        }
     }
 
     fun canvas(width: Double, height: Double, draw: (KiteCanvas, KiteMatrix) -> Unit): PdfCanvas =
