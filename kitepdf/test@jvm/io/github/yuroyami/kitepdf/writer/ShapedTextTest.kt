@@ -1,6 +1,8 @@
 package io.github.yuroyami.kitepdf.writer
 
 import io.github.yuroyami.kitepdf.PdfDocument
+import io.github.yuroyami.kitepdf.core.text.WordBreakers
+import io.github.yuroyami.kitepdf.core.text.WordScript
 import java.io.File
 import java.util.concurrent.TimeUnit
 import org.junit.Assume.assumeTrue
@@ -224,6 +226,24 @@ class ShapedTextTest {
         val pdf = PdfBuilder().page(width = 300.0, height = 200.0) { shapedText(font, 30.0, 20.0, 100.0, "office") }.build()
         assertEquals("office", PdfDocument.open(pdf).pages[0].extractText().trim())
         pdftotext(pdf)?.let { assertEquals("office", clean(it), "pdftotext") }
+    }
+
+    /** A paragraph of Thai breaks at the words of a breaker, and between syllables without one (#1137). */
+    @Test
+    fun a_thai_line_ends_at_a_word() {
+        val shaper = ShapedFont.load(font("NotoSerifThai-Regular.otf")).shaper
+        val words = listOf("ภาษา", "ไทย", "มี", "ระดับ", "เสียง", "ของ", "คำ").let { w -> List(8) { w }.flatten() }
+        val text = words.joinToString("")
+        fun ends(): List<Int> = breakLines(text, 8_000.0, null) { shaper.shape(it, false) }.drop(1).map { it.start }
+        val free = WordBreakers.syllableStarts(text)!!
+        ends().let { found -> assertTrue(found.size > 3 && found.all { free[it] }, "$found") }
+        val starts = words.runningFold(0) { at, word -> at + word.length }
+        try {
+            WordBreakers.register({ starts }, WordScript.Thai)
+            ends().let { found -> assertTrue(found.size > 3 && found.all { it in starts }, "$found") }
+        } finally {
+            WordBreakers.register(null)
+        }
     }
 
     /** No space breaks a Thai phrase, and each line of it shaped the whole rest again (#1138). */

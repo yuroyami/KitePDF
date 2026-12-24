@@ -2,6 +2,7 @@ package io.github.yuroyami.kitepdf.writer
 
 import io.github.yuroyami.kitepdf.core.text.Bidi
 import io.github.yuroyami.kitepdf.core.text.Hyphenator
+import io.github.yuroyami.kitepdf.core.text.WordBreakers
 import io.github.yuroyami.kitepdf.document.BundledHyphenation
 import io.github.yuroyami.kitepdf.epub.KiteShaper
 import io.github.yuroyami.kitepdf.epub.ShapedLine
@@ -75,7 +76,8 @@ public fun ContentStreamBuilder.shapedText(
  * Lines break after a space, after a hyphen or dash, and around CJK ideographs, and at each
  * line feed, which starts a new paragraph. A word wider than the line breaks at its hyphenation
  * points for [language] (a BCP 47 tag, such as `en-US`; null for none) with a hyphen added, and
- * otherwise between its characters. Baselines are [lineHeight] times [size] apart, the first
+ * otherwise between its characters. Thai, Lao, Khmer and Burmese break at the words that a breaker of
+ * [WordBreakers] finds, and without one between two syllables (#1137). Baselines are [lineHeight] times [size] apart, the first
  * the font's ascent below the top. [align] places each line; [TextAlign.Justify] widens the
  * spaces of every line but the last of a paragraph.
  *
@@ -259,7 +261,10 @@ private fun hyphenSplit(shape: (String) -> ShapedLine, word: String, room: Doubl
     return points.sortedDescending().firstOrNull { p -> p in 1 until letters.length && shape(word.substring(0, p) + "-").width <= room }
 }
 
-/** How many characters of [word] fit [maxWidth], never splitting a mark from its base: at least one character. */
+/**
+ * How many characters of [word] fit [maxWidth], never splitting a mark from its base: at least one
+ * character. A phrase of Thai and its like splits between two syllables where one fits (#1137).
+ */
 private fun characterSplit(shape: (String) -> ShapedLine, word: String, maxWidth: Double): Int {
     // The places where the word may split, each the end of a base with its marks.
     val places = ArrayList<Int>()
@@ -271,13 +276,21 @@ private fun characterSplit(shape: (String) -> ShapedLine, word: String, maxWidth
         i = next
     }
     // The last place whose text fits. A longer text is never narrower, but for a kern or a ligature.
-    var fits = 0
-    var tooWide = places.size
-    while (tooWide - fits > 1) {
-        val middle = (fits + tooWide) / 2
-        if (shape(word.substring(0, places[middle])).width <= maxWidth) fits = middle else tooWide = middle
+    fun lastFit(at: List<Int>): Int {
+        var fits = -1
+        var tooWide = at.size
+        while (tooWide - fits > 1) {
+            val middle = (fits + tooWide) / 2
+            if (shape(word.substring(0, at[middle])).width <= maxWidth) fits = middle else tooWide = middle
+        }
+        return at.getOrElse(fits) { 0 }
     }
-    return places.getOrElse(fits) { 1 }
+    val syllables = WordBreakers.syllableStarts(word)
+    if (syllables != null) {
+        val cut = lastFit(places.filter { it < word.length && syllables[it] })
+        if (cut > 0) return cut
+    }
+    return maxOf(lastFit(places), places.firstOrNull() ?: 1)
 }
 
 /**
@@ -317,7 +330,16 @@ private fun breakUnits(para: String): List<Pair<Int, Int>> {
         i++
     }
     cut(para.length)
-    return out
+    // A phrase of Thai and its like has a unit for each word, when the app has a breaker (#1137).
+    val words = WordBreakers.wordStarts(para)
+    if (words.isEmpty()) return out
+    var w = 0
+    return out.flatMap { (from, to) ->
+        while (w < words.size && words[w] <= from) w++
+        val cuts = arrayListOf(from)
+        while (w < words.size && words[w] < to) cuts += words[w++]
+        cuts.zip(cuts.drop(1) + to)
+    }
 }
 
 /** The opening marks of UAX #14, class OP, and the opening quotes, that Chinese and Japanese text uses. */

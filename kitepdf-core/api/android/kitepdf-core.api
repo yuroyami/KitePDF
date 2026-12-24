@@ -2805,6 +2805,27 @@ public final class io/github/yuroyami/kitepdf/core/text/TextEncoding {
 	public static synthetic fun sniff$default (Lio/github/yuroyami/kitepdf/core/text/TextEncoding;[BLjava/lang/String;ILjava/lang/Object;)Ljava/lang/String;
 }
 
+public abstract interface class io/github/yuroyami/kitepdf/core/text/WordBreaker {
+	public abstract fun boundaries (Ljava/lang/String;)Ljava/util/List;
+}
+
+public final class io/github/yuroyami/kitepdf/core/text/WordBreakers {
+	public static final field INSTANCE Lio/github/yuroyami/kitepdf/core/text/WordBreakers;
+	public final fun register (Lio/github/yuroyami/kitepdf/core/text/WordBreaker;[Lio/github/yuroyami/kitepdf/core/text/WordScript;)V
+	public final fun syllableStarts (Ljava/lang/String;)[Z
+	public final fun wordStarts (Ljava/lang/String;)Ljava/util/List;
+}
+
+public final class io/github/yuroyami/kitepdf/core/text/WordScript : java/lang/Enum {
+	public static final field Khmer Lio/github/yuroyami/kitepdf/core/text/WordScript;
+	public static final field Lao Lio/github/yuroyami/kitepdf/core/text/WordScript;
+	public static final field Myanmar Lio/github/yuroyami/kitepdf/core/text/WordScript;
+	public static final field Thai Lio/github/yuroyami/kitepdf/core/text/WordScript;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lio/github/yuroyami/kitepdf/core/text/WordScript;
+	public static fun values ()[Lio/github/yuroyami/kitepdf/core/text/WordScript;
+}
+
 public final class io/github/yuroyami/kitepdf/core/xml/KiteXml {
 	public static final field INSTANCE Lio/github/yuroyami/kitepdf/core/xml/KiteXml;
 	public final fun htmlEntity (Ljava/lang/String;)Ljava/lang/String;

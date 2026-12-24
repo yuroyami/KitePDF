@@ -1,5 +1,7 @@
 package io.github.yuroyami.kitepdf.core
 
+import io.github.yuroyami.kitepdf.core.text.WordBreakers
+
 /**
  * Format-neutral structured text for a [KitePage]: the minimal
  * blocks → lines → text model a viewer needs for extraction, search
@@ -319,8 +321,9 @@ public class KiteStructuredText(public val blocks: List<KiteTextBlock>) {
      * together, with combining marks, a connector such as `_`, an apostrophe or a colon between
      * two letters, as in "don't", and a point or a comma between two digits, as in "3.14". Each
      * Han ideograph and each hiragana is a word of its own, and a run of katakana is one word.
-     * UAX #29 leaves Thai, Lao, Khmer and Myanmar to a dictionary, which KitePDF does not have,
-     * so a run of one of these scripts is one word. Spaces, punctuation and symbols are in no word.
+     * UAX #29 leaves Thai, Lao, Khmer and Myanmar to a dictionary: a run of one of these scripts
+     * is one word, unless the app registered a breaker for it with
+     * [WordBreakers] (#1137). Spaces, punctuation and symbols are in no word.
      */
     public fun words(): List<KiteWord> = wordList
 
@@ -441,7 +444,9 @@ internal object KiteWordBreaker {
                 Kind.KATAKANA, Kind.COMPLEX -> {
                     var end = i
                     while (end + 1 < text.length && (kinds[end + 1] == kind || kinds[end + 1] == Kind.EXTEND || kinds[end + 1] == Kind.CONNECTOR)) end++
-                    out += i..end
+                    var from = i
+                    if (kind == Kind.COMPLEX) for (b in WordBreakers.wordStarts(text.substring(i, end + 1))) { out += from until i + b; from = i + b }
+                    out += from..end
                     i = end + 1
                 }
                 Kind.LETTER, Kind.NUMBER, Kind.CONNECTOR -> {

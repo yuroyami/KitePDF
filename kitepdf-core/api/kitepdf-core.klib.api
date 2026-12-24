@@ -76,6 +76,19 @@ final enum class io.github.yuroyami.kitepdf.core.render/ReaderImages : kotlin/En
     final fun values(): kotlin/Array<io.github.yuroyami.kitepdf.core.render/ReaderImages> // io.github.yuroyami.kitepdf.core.render/ReaderImages.values|values#static(){}[0]
 }
 
+final enum class io.github.yuroyami.kitepdf.core.text/WordScript : kotlin/Enum<io.github.yuroyami.kitepdf.core.text/WordScript> { // io.github.yuroyami.kitepdf.core.text/WordScript|null[0]
+    enum entry Khmer // io.github.yuroyami.kitepdf.core.text/WordScript.Khmer|null[0]
+    enum entry Lao // io.github.yuroyami.kitepdf.core.text/WordScript.Lao|null[0]
+    enum entry Myanmar // io.github.yuroyami.kitepdf.core.text/WordScript.Myanmar|null[0]
+    enum entry Thai // io.github.yuroyami.kitepdf.core.text/WordScript.Thai|null[0]
+
+    final val entries // io.github.yuroyami.kitepdf.core.text/WordScript.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<io.github.yuroyami.kitepdf.core.text/WordScript> // io.github.yuroyami.kitepdf.core.text/WordScript.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): io.github.yuroyami.kitepdf.core.text/WordScript // io.github.yuroyami.kitepdf.core.text/WordScript.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<io.github.yuroyami.kitepdf.core.text/WordScript> // io.github.yuroyami.kitepdf.core.text/WordScript.values|values#static(){}[0]
+}
+
 final enum class io.github.yuroyami.kitepdf.core/KiteLineEnd : kotlin/Enum<io.github.yuroyami.kitepdf.core/KiteLineEnd> { // io.github.yuroyami.kitepdf.core/KiteLineEnd|null[0]
     enum entry HARD // io.github.yuroyami.kitepdf.core/KiteLineEnd.HARD|null[0]
     enum entry HYPHEN // io.github.yuroyami.kitepdf.core/KiteLineEnd.HYPHEN|null[0]
@@ -167,6 +180,10 @@ abstract fun interface io.github.yuroyami.kitepdf.core.parser/IndirectResolver {
 
 abstract fun interface io.github.yuroyami.kitepdf.core.render/KiteRasterStep { // io.github.yuroyami.kitepdf.core.render/KiteRasterStep|null[0]
     abstract fun run(io.github.yuroyami.kitepdf.core.render/KiteRasterScope): kotlin/Boolean // io.github.yuroyami.kitepdf.core.render/KiteRasterStep.run|run(io.github.yuroyami.kitepdf.core.render.KiteRasterScope){}[0]
+}
+
+abstract fun interface io.github.yuroyami.kitepdf.core.text/WordBreaker { // io.github.yuroyami.kitepdf.core.text/WordBreaker|null[0]
+    abstract fun boundaries(kotlin/String): kotlin.collections/List<kotlin/Int> // io.github.yuroyami.kitepdf.core.text/WordBreaker.boundaries|boundaries(kotlin.String){}[0]
 }
 
 abstract fun interface io.github.yuroyami.kitepdf.core/KiteCancellation { // io.github.yuroyami.kitepdf.core/KiteCancellation|null[0]
@@ -3296,6 +3313,12 @@ final object io.github.yuroyami.kitepdf.core.text/Bidi { // io.github.yuroyami.k
 final object io.github.yuroyami.kitepdf.core.text/TextEncoding { // io.github.yuroyami.kitepdf.core.text/TextEncoding|null[0]
     final fun decode(kotlin/ByteArray, kotlin/String? = ...): kotlin/String // io.github.yuroyami.kitepdf.core.text/TextEncoding.decode|decode(kotlin.ByteArray;kotlin.String?){}[0]
     final fun sniff(kotlin/ByteArray, kotlin/String? = ...): kotlin/String // io.github.yuroyami.kitepdf.core.text/TextEncoding.sniff|sniff(kotlin.ByteArray;kotlin.String?){}[0]
+}
+
+final object io.github.yuroyami.kitepdf.core.text/WordBreakers { // io.github.yuroyami.kitepdf.core.text/WordBreakers|null[0]
+    final fun register(io.github.yuroyami.kitepdf.core.text/WordBreaker?, kotlin/Array<out io.github.yuroyami.kitepdf.core.text/WordScript>...) // io.github.yuroyami.kitepdf.core.text/WordBreakers.register|register(io.github.yuroyami.kitepdf.core.text.WordBreaker?;kotlin.Array<out|io.github.yuroyami.kitepdf.core.text.WordScript>...){}[0]
+    final fun syllableStarts(kotlin/String): kotlin/BooleanArray? // io.github.yuroyami.kitepdf.core.text/WordBreakers.syllableStarts|syllableStarts(kotlin.String){}[0]
+    final fun wordStarts(kotlin/String): kotlin.collections/List<kotlin/Int> // io.github.yuroyami.kitepdf.core.text/WordBreakers.wordStarts|wordStarts(kotlin.String){}[0]
 }
 
 final object io.github.yuroyami.kitepdf.core.xml/KiteXml { // io.github.yuroyami.kitepdf.core.xml/KiteXml|null[0]

@@ -416,6 +416,19 @@ The layout engine covers what real books use. The open issues with the [`area:ep
 - Punctuation next to a word does not stop the hyphenation of that word.
 - `tools/generate_hyphenation.py` generates the sets again from a hyph-utf8 checkout.
 
+### Thai, Lao, Khmer and Burmese
+
+These scripts put no space between words, so the end of a line needs a word list. KitePDF has none. Register the word breaker of your platform before you open a book:
+
+```kotlin
+WordBreakers.register({ text ->
+    val words = BreakIterator.getWordInstance(Locale("th")).apply { setText(text) }
+    generateSequence(words.next()) { words.next() }.takeWhile { it != BreakIterator.DONE }.toList()
+}, WordScript.Thai)
+```
+
+A line then ends between two words, in a book and in a `paragraph` of a PDF that you write, and `KiteStructuredText.words()` gives the words one by one. Without a breaker, a phrase that is too long for its line breaks between two syllables.
+
 ### CJK and vertical writing
 
 - Justification between characters, with the kinsoku rules for line breaks.
