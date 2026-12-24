@@ -1,12 +1,10 @@
 package io.github.yuroyami.kitepdf.xps
 
 import io.github.yuroyami.kitecanvas.vector.KiteMatrix
-import io.github.yuroyami.kitecanvas.vector.KitePath
 import io.github.yuroyami.kitepdf.core.KiteByteSink
 import io.github.yuroyami.kitepdf.core.KiteDocument
 import io.github.yuroyami.kitepdf.core.KitePage
 import io.github.yuroyami.kitepdf.core.KiteRectangle
-import io.github.yuroyami.kitepdf.core.font.FontSpec
 import io.github.yuroyami.kitepdf.core.text.TextEncoding
 import io.github.yuroyami.kitepdf.core.xml.XmlDocument
 import io.github.yuroyami.kitepdf.core.xml.XmlElement
@@ -34,7 +32,7 @@ import io.github.yuroyami.kitepdf.core.zip.ZipReader
 public class XpsEditor internal constructor(
     private val base: ZipReader,
     private val sequencePart: String,
-    hostOutlines: ((text: String, spec: FontSpec) -> KitePath?)?,
+    options: XpsDrawingOptions,
 ) {
     /** A page that is in a package already: this one or another. */
     internal class Origin(val files: XpsFiles, val document: Document, val part: String, val number: Int, val names: List<String>)
@@ -61,7 +59,7 @@ public class XpsEditor internal constructor(
     }
 
     private val files = XpsFiles(base)
-    private val pool = XpsPool(hostOutlines, 200.0 / 72.0)
+    private val pool = XpsPool(options)
     private val own: XpsFlavor
     private val documents: List<Document>
     private val pages = ArrayList<Page>()
@@ -772,7 +770,7 @@ public class XpsEditor internal constructor(
 
         fun saveOutline() {
             val new = newOutline
-            val live = documents.filter { d -> pages.any { it.document === d } }
+            val live = live()
             if (new != null) {
                 val first = live.first()
                 for (d in live) {
@@ -819,13 +817,19 @@ public class XpsEditor internal constructor(
             }
         }
 
-        /** Takes the fixed documents out that have no page any more. */
+        /** The fixed documents that have pages, in the order of the first page of each. */
+        private fun live(): List<Document> = pages.map { it.document }.distinct()
+
+        /** Takes the fixed documents out that have no page any more, and puts the others in the order of their pages. */
         fun saveSequence() {
             val xml = out.xml(sequencePart) ?: return
-            for (d in documents) {
-                if (pages.any { it.document === d }) continue
-                for (r in xml.root.childrenNamed("DocumentReference")) if (resolvePart(sequencePart, r["Source"].orEmpty()).sameAs(d.part)) { r.remove(ownLine = true); out.touch(sequencePart) }
-            }
+            val order = live()
+            if (order == documents) return
+            val references = xml.root.childrenNamed("DocumentReference")
+            val moved = order.mapNotNull { d -> references.firstOrNull { resolvePart(sequencePart, it["Source"].orEmpty()).sameAs(d.part) } }
+            for (r in references) r.remove(ownLine = true)
+            for (r in moved) xml.root.append(r, ownLine = true)
+            out.touch(sequencePart)
         }
 
         /** The hints for a printer when to let go of a part name pages that are not where they were (ECMA-388, 9.1.4 and 16.4.1). They are optional. */

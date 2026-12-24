@@ -1,7 +1,11 @@
 package io.github.yuroyami.kitepdf.xps
 
 import io.github.yuroyami.kitepdf.core.contentUuid
+import io.github.yuroyami.kitecanvas.vector.KiteMatrix
+import io.github.yuroyami.kitepdf.core.KiteRectangle
 import io.github.yuroyami.kitepdf.core.render.KiteImageData
+import io.github.yuroyami.kitepdf.core.render.encodeJpeg
+import io.github.yuroyami.kitepdf.core.render.paintBox
 import io.github.yuroyami.kitepdf.core.render.KiteImageFile
 import io.github.yuroyami.kitepdf.core.render.toImageFile
 
@@ -52,7 +56,17 @@ public class XpsImage internal constructor(
             return of(requireNotNull(decoded.toImageFile()) { "The picture cannot be decoded" })
         }
 
-        internal fun of(file: KiteImageFile): XpsImage = XpsImage(withPlainDensity(file.bytes, file.extension), file.extension, file.width, file.height)
+        /** The file of an image, as a JPEG of [quality] when that is not null, the image is no JPEG and nothing shows through it. */
+        internal fun of(file: KiteImageFile, quality: Int? = null): XpsImage {
+            val raster = if (quality == null || file.extension == "jpg") null else KiteImageData.fromEncodedImage(file.bytes)?.let { image ->
+                val (w, h) = file.width.toDouble() to file.height.toDouble()
+                paintBox(KiteRectangle(0.0, 0.0, w, h), 1.0, Int.MAX_VALUE) { canvas, toPixels -> canvas.drawImage(image, toPixels.concat(KiteMatrix(w, 0.0, 0.0, -h, 0.0, h)), 1.0) }?.raster
+            }
+            if (quality != null && raster != null && raster.width == file.width && raster.height == file.height && raster.pixels.all { it ushr 24 == 255 }) {
+                return XpsImage(withPlainDensity(raster.encodeJpeg(quality), "jpg"), "jpg", file.width, file.height)
+            }
+            return XpsImage(withPlainDensity(file.bytes, file.extension), file.extension, file.width, file.height)
+        }
     }
 }
 
