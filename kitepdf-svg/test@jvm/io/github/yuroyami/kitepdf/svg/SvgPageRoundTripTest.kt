@@ -7,6 +7,8 @@ import io.github.yuroyami.kitepdf.core.render.KiteRasterCanvas
 import io.github.yuroyami.kitepdf.difftest.CanvasScenes
 import io.github.yuroyami.kitepdf.difftest.CorpusSelection
 import io.github.yuroyami.kitepdf.difftest.ImageDiff
+import io.github.yuroyami.kitepdf.difftest.Oracles
+import io.github.yuroyami.kitepdf.difftest.orOracle
 import io.github.yuroyami.kitepdf.xps.XpsDocument
 import org.junit.Assume.assumeTrue
 import java.awt.Color
@@ -15,7 +17,6 @@ import java.awt.image.ConvolveOp
 import java.awt.image.Kernel
 import java.io.ByteArrayOutputStream
 import java.io.File
-import java.util.concurrent.TimeUnit
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import javax.imageio.ImageIO
@@ -137,7 +138,7 @@ class SvgPageRoundTripTest {
     /** librsvg reads the files on its own, so an error that writing and reading share shows here. */
     @Test
     fun librsvg_draws_the_files_as_the_pages_are_drawn() {
-        assumeTrue("rsvg-convert is not here", tool != null)
+        rsvg.orOracle("rsvg-convert of librsvg")
         val corpus = CorpusSelection.repoCorpus("pdf")
         val pages = CanvasScenes.all.map { s ->
             val canvas = SvgCanvas(s.width, s.height, SvgOptions(unit = SvgUnit.Pixels, pixelsPerPoint = 2.0))
@@ -158,7 +159,7 @@ class SvgPageRoundTripTest {
 
     @Test
     fun librsvg_draws_random_drawings_too() {
-        assumeTrue("rsvg-convert is not here", tool != null)
+        rsvg.orOracle("rsvg-convert of librsvg")
         val failures = ((0 until 120) + 245).mapNotNull { seed ->
             val svg = RandomDrawing.svg(seed)
             val direct = picture(seed)
@@ -173,7 +174,7 @@ class SvgPageRoundTripTest {
         return BufferedImage(raster.width, raster.height, BufferedImage.TYPE_INT_ARGB).also { it.setRGB(0, 0, raster.width, raster.height, raster.pixels, 0, raster.width) }
     }
 
-    private val tool: File? = System.getenv("PATH").orEmpty().split(File.pathSeparator).map { File(it, "rsvg-convert") }.firstOrNull { it.canExecute() }
+    private val rsvg: File? = Oracles.program("rsvg-convert")
 
     /** The mean of 3 by 3 pixels, so that two ways to smooth an edge count for little. */
     private fun blurred(image: BufferedImage): BufferedImage {
@@ -186,10 +187,8 @@ class SvgPageRoundTripTest {
         val dir = File("build/svg-rsvg").apply { mkdirs() }
         val source = File(dir, "$name.svg").apply { writeBytes(svg) }
         val picture = File(dir, "$name.png").apply { delete() }
-        val process = ProcessBuilder(tool!!.path, "--unlimited", "-w", "$width", "-h", "$height", "-b", "white", "-o", picture.path, source.path)
-            .redirectErrorStream(true).redirectOutput(File(dir, "$name.log")).start()
-        if (!process.waitFor(60, TimeUnit.SECONDS)) { process.destroyForcibly(); throw AssertionError("rsvg-convert does not end for $name") }
-        assertEquals(0, process.exitValue(), "$name: ${File(dir, "$name.log").readText()}")
+        val run = Oracles.run(rsvg!!.path, "--unlimited", "-w", "$width", "-h", "$height", "-b", "white", "-o", picture.path, source.path)
+        assertEquals(0, run.exitCode, "$name: ${run.errors}")
         return ImageIO.read(picture)
     }
 
