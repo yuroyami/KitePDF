@@ -132,4 +132,29 @@ class TextEncodingTest {
         // A label the standard does not know keeps the old fallback.
         assertEquals("windows-1252", TextEncoding.sniff(doc("x-unknown", 0xE9)))
     }
+
+    // ---- one damaged byte (#1129) ----
+
+    @Test
+    fun a_stray_byte_in_utf8_costs_one_character() {
+        for (head in listOf("", "<?xml version=\"1.0\" encoding=\"utf-8\"?>", "<meta charset=\"utf-8\">")) {
+            val b = (head + "Привет, мир. ").encodeToByteArray() + bytes(0xE9) + "Hello world \u2014 café.".encodeToByteArray()
+            assertEquals("UTF-8", TextEncoding.sniff(b))
+            assertEquals(head + "Привет, мир. \uFFFDHello world \u2014 café.", TextEncoding.decode(b))
+        }
+    }
+
+    @Test
+    fun utf8_that_ends_inside_a_character_stays_utf8() {
+        val whole = "<?xml version=\"1.0\" encoding=\"utf-8\"?>Привет, мир".encodeToByteArray()
+        assertEquals("<?xml version=\"1.0\" encoding=\"utf-8\"?>Привет, ми\uFFFD", TextEncoding.decode(whole.copyOf(whole.size - 1)))
+    }
+
+    @Test
+    fun windows_1252_that_declares_utf8_stays_windows_1252() {
+        val b = "<?xml version=\"1.0\" encoding=\"utf-8\"?>d".encodeToByteArray() + bytes(0xE9) + "j".encodeToByteArray() + bytes(0xE0) +
+            " vu, ".encodeToByteArray() + bytes(0x93) + "caf".encodeToByteArray() + bytes(0xE9, 0x94)
+        assertEquals("windows-1252", TextEncoding.sniff(b))
+        assertTrue(TextEncoding.decode(b).endsWith("déjà vu, \u201Ccafé\u201D"))
+    }
 }

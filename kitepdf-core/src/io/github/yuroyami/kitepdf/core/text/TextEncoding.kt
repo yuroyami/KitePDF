@@ -14,7 +14,8 @@ package io.github.yuroyami.kitepdf.core.text
  * 3. A declaration in the bytes: `<?xml encoding=...?>`, `<meta charset>`,
  *    or the legacy `<meta http-equiv="Content-Type">`.
  * 4. The caller's [hint], e.g. an HTTP `Content-Type`.
- * 5. Valid UTF-8 stays UTF-8; anything else is decoded as Windows-1252,
+ * 5. UTF-8 when most of the bytes above 0x7F form UTF-8 sequences, with U+FFFD for each one that
+ *    does not, so one damaged byte costs one character. Anything else is decoded as Windows-1252,
  *    which never fails and covers the Western-European mojibake case.
  *
  * A declared legacy single-byte encoding of the WHATWG Encoding Standard, such as windows-1251,
@@ -34,7 +35,7 @@ public object TextEncoding {
         return when (val declared = canonical(declaredName(bytes) ?: hint)) {
             UTF_16LE, UTF_16BE, CP1252, ISO_8859_15 -> declared
             else -> if (declared != null && SingleByteEncodings.high(declared) != null) declared
-                else if (isValidUtf8(bytes)) UTF_8 else CP1252
+                else if (readsAsUtf8(bytes)) UTF_8 else CP1252
         }
     }
 
@@ -204,31 +205,41 @@ public object TextEncoding {
         return chars.concatToString()
     }
 
-    /** RFC 3629 validity, rejecting overlong forms, surrogates and out-of-range. */
-    private fun isValidUtf8(b: ByteArray): Boolean {
+    /**
+     * Whether [b] is UTF-8, damaged or not: no byte above 0x7F, or more of them inside the sequences
+     * of RFC 3629 than outside. Windows-1252 text has almost none inside.
+     */
+    private fun readsAsUtf8(b: ByteArray): Boolean {
+        var inside = 0
+        var outside = 0
         var i = 0
         while (i < b.size) {
-            val c = b[i].toInt() and 0xFF
-            val len: Int
-            val min: Int
-            when {
-                c < 0x80 -> { i++; continue }
-                c in 0xC2..0xDF -> { len = 2; min = 0x80 }
-                c in 0xE0..0xEF -> { len = 3; min = 0x800 }
-                c in 0xF0..0xF4 -> { len = 4; min = 0x10000 }
-                else -> return false
-            }
-            if (i + len > b.size) return false
-            var cp = c and (0x7F ushr len)
-            for (k in 1 until len) {
-                val cc = b[i + k].toInt() and 0xFF
-                if (cc !in 0x80..0xBF) return false
-                cp = (cp shl 6) or (cc and 0x3F)
-            }
-            if (cp < min || cp > 0x10FFFF || cp in 0xD800..0xDFFF) return false
-            i += len
+            if (b[i] >= 0) { i++; continue }
+            val length = sequenceAt(b, i)
+            if (length == 0) { outside++; i++ } else { inside += length; i += length }
         }
-        return true
+        return outside == 0 || inside > outside
+    }
+
+    /** The length of the multi-byte sequence at [i], or 0 for none: overlong forms, surrogates and values past U+10FFFF are none. */
+    private fun sequenceAt(b: ByteArray, i: Int): Int {
+        val c = b[i].toInt() and 0xFF
+        val len: Int
+        val min: Int
+        when (c) {
+            in 0xC2..0xDF -> { len = 2; min = 0x80 }
+            in 0xE0..0xEF -> { len = 3; min = 0x800 }
+            in 0xF0..0xF4 -> { len = 4; min = 0x10000 }
+            else -> return 0
+        }
+        if (i + len > b.size) return 0
+        var cp = c and (0x7F ushr len)
+        for (k in 1 until len) {
+            val cc = b[i + k].toInt() and 0xFF
+            if (cc !in 0x80..0xBF) return 0
+            cp = (cp shl 6) or (cc and 0x3F)
+        }
+        return if (cp < min || cp > 0x10FFFF || cp in 0xD800..0xDFFF) 0 else len
     }
 
     private const val UTF_8 = "UTF-8"
