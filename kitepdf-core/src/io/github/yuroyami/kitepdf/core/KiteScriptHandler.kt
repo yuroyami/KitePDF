@@ -31,6 +31,14 @@ public interface KiteScriptHandler {
     public suspend fun prepare() {}
 
     /**
+     * The viewer shows [document] from now on, another layout of the document whose scripts this runs,
+     * such as one at another font size. The scripts go on as they are, measure the new layout, and
+     * hear of a window of another size. A document over another book changes nothing. A viewer calls
+     * it when its document changes, before any call for the new one.
+     */
+    public suspend fun attach(document: KiteDocument) {}
+
+    /**
      * The reader reached a page of [chapter]: run its scripts, the first time only, then fire
      * `DOMContentLoaded` and `load`. A viewer calls this for a chapter that
      * [KiteDocument.isScripted] says has scripts.

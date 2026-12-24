@@ -187,6 +187,8 @@ DisposableEffect(scripts) { onDispose { scripts.close() } }
 KiteDocView(state = state, epubScripts = scripts)
 ```
 
+Key the runner of a book on the document that you opened, not on one that `withSettings` gives you. When the font size or the page size changes, give the new document to the viewer and keep the runner. The viewer then calls `attach` on it: the scripts keep their state, measure the new layout, and get a `resize` event when the size of their window changed. Without `KiteDocView`, call `runner.attach(document)` yourself.
+
 With a PDF handler, the viewer does these things:
 
 - It runs the document scripts and the open and close scripts of each page.

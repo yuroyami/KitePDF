@@ -2492,8 +2492,9 @@ var navigator = windowObject('Navigator', null, function (p, I) {
 ObjectDefineProperty(navigator, 'epubReadingSystem', { __proto__: null, value: readingSystem, enumerable: true });
 var viewport = K.viewport();
 var screen = windowObject('Screen', EventTarget, function (p, I) {
-  var values = ['width', viewport[0], 'height', viewport[1], 'availWidth', viewport[0], 'availHeight', viewport[1], 'availLeft', 0,
-    'availTop', 0, 'colorDepth', 24, 'pixelDepth', 24];
+  function size(name, at) { def(p, name, function () { if (!isA(this, I)) throw new TypeError('Illegal invocation'); return viewport[at]; }); }
+  size('width', 0); size('height', 1); size('availWidth', 0); size('availHeight', 1);
+  var values = ['availLeft', 0, 'availTop', 0, 'colorDepth', 24, 'pixelDepth', 24];
   for (var i = 0; i < values.length; i += 2) fixed(I, values[i], values[i + 1]);
 });
 var history = windowObject('History', null, function (p, I) {
@@ -2674,6 +2675,20 @@ function fragmentOf(url) {
   var at = StringIndexOf(url, '#');
   return at < 0 ? null : StringSubstring(url, at);
 }
+/* The host moved the window to another layout of the book: a window of another size takes the size
+   and gets a resize event (CSSOM View, 13.1; #1271). A script that gave innerWidth a value of its own keeps it. */
+function* resizeSteps() {
+  var size = K.viewport(), before = [viewport[0], viewport[1]];
+  if (size[0] === before[0] && size[1] === before[1]) return;
+  viewport[0] = size[0];
+  viewport[1] = size[1];
+  var names = ['innerWidth', 'innerHeight', 'outerWidth', 'outerHeight'];
+  for (var i = 0; i < names.length; i++) if (global[names[i]] === before[i % 2]) global[names[i]] = viewport[i % 2];
+  var event = new UIEvent('resize', { __proto__: null, view: global });
+  trustEvent(event);
+  for (var g = dispatchSteps(global, event); !GeneratorNext(g).done;) yield;
+}
+hostEntry('__kite_resize', function () { return begin(resizeSteps()); });
 hostEntry('__kite_fragment', function (oldURL) { return begin(fragmentSteps(oldURL)); });
 hostEntry('__kite_tap', function (id, x, y) { return begin(tapSteps(id, x, y)); });
 /* Queues the timers due by [now], in the order they fell due, and runs what is queued. */

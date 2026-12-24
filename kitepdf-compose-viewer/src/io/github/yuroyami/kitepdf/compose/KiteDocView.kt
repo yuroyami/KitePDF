@@ -411,6 +411,9 @@ public fun KiteDocView(
         // Without scripts the book still takes the fragment the reader goes to, for `:target` (#550).
         val handler = epubScripts ?: return@LaunchedEffect state.followChapters(book, null, scriptLane)
         scriptCall("prepare", Unit) { handler.prepare() }
+        // The scripts go on over a new layout of their book, such as one at another font size (#1271).
+        withContext(scriptLane) { scriptCall("attach", Unit) { handler.attach(book) } }
+        backOnComposeThread()
         preparedEpubScripts = handler
         val stop = handler.onNavigate { href ->
             tapScope.launch { followOverlayLink(state, tapScope, currentLinkTap, state.currentPage, href, KiteRectangle(0.0, 0.0, 0.0, 0.0)) }

@@ -1,6 +1,7 @@
 package io.github.yuroyami.kitepdf.epub
 
 import io.github.yuroyami.kitepdf.core.KiteDataUrl
+import io.github.yuroyami.kitepdf.core.KiteDocument
 import io.github.yuroyami.kitepdf.core.KiteLock
 import io.github.yuroyami.kitepdf.core.KiteRectangle
 import io.github.yuroyami.kitepdf.core.font.FontSpec
@@ -93,7 +94,7 @@ import kotlin.math.roundToLong
  *   `getImageData` and `toDataURL` draw text with it. Without it, text reads back as blank.
  */
 public class EpubScriptSession(
-    public val document: EpubDocument,
+    document: EpubDocument,
     private val engineFor: (chapter: Int) -> KiteScriptEngine,
     private val onConsole: (level: String, message: String) -> Unit = { _, _ -> },
     clock: (() -> Long)? = null,
@@ -105,6 +106,11 @@ public class EpubScriptSession(
     init {
         require(liveChapters >= 1) { "liveChapters must be at least 1: $liveChapters" }
     }
+
+    /** The document whose layout the scripts measure: the one the session was made with, or the last that [attach] took. */
+    @kotlin.concurrent.Volatile
+    public var document: EpubDocument = document
+        private set
 
     private val started = kotlin.time.TimeSource.Monotonic.markNow()
     private val now: () -> Long = clock ?: { started.elapsedNow().inWholeMilliseconds }
@@ -170,6 +176,22 @@ public class EpubScriptSession(
     public val failures: List<KiteScriptException> get() = failureCopy
 
     override val hasTimers: Boolean get() = timersWaiting
+
+    /**
+     * Moves the scripts to [document], another layout of the same book, as `EpubDocument.withSettings`
+     * gives one (#1271). Each window keeps its state. One whose viewport has another size then gets a
+     * `resize` event (CSSOM View, 13.1). A document over another book changes nothing.
+     */
+    override suspend fun attach(document: KiteDocument) {
+        check(!closed) { "the script session is closed" }
+        if (document === this.document || document !is EpubDocument || !document.sharesBookWith(this.document)) return
+        this.document = document
+        for (scripts in chapters.values.flatMap { it.all }) {
+            scripts.steps("resize", "__kite_resize()")
+            scripts.commit()
+        }
+        settle()
+    }
 
     override suspend fun chapterOpened(chapter: Int) {
         val windows = open(chapter) ?: return

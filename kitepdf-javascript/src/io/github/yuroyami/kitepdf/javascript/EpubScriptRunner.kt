@@ -1,5 +1,6 @@
 package io.github.yuroyami.kitepdf.javascript
 
+import io.github.yuroyami.kitepdf.core.KiteDocument
 import io.github.yuroyami.kitepdf.core.KiteLock
 import io.github.yuroyami.kitepdf.core.font.FontSpec
 import io.github.yuroyami.kitecanvas.vector.KitePath
@@ -81,13 +82,18 @@ public class EpubScriptPolicy(
  *   with it. Without it, text reads back as blank.
  */
 public class EpubScriptRunner(
-    public val document: EpubDocument,
+    document: EpubDocument,
     public val policy: EpubScriptPolicy = EpubScriptPolicy(),
     private val onConsole: (level: String, message: String) -> Unit = { _, _ -> },
     private val clock: (() -> Long)? = null,
     private val instanceKey: String? = null,
     private val fontOutlines: ((text: String, font: FontSpec) -> KitePath?)? = null,
 ) : EpubScriptHandler, AutoCloseable {
+
+    /** The document whose layout the scripts measure: the one the runner was made with, or the last that [attach] took. */
+    @kotlin.concurrent.Volatile
+    public var document: EpubDocument = document
+        private set
 
     private val startMark = kotlin.time.TimeSource.Monotonic.markNow()
     private fun now(): Long = clock?.invoke() ?: startMark.elapsedNow().inWholeMilliseconds
@@ -135,6 +141,19 @@ public class EpubScriptRunner(
 
     /** Loads the engine, which on JavaScript and WebAssembly has to happen before the first script. */
     override suspend fun prepare(): Unit = KiteJsScriptEngine.load()
+
+    /**
+     * Moves the scripts to [document], another layout of the same book, as `EpubDocument.withSettings`
+     * gives one: they keep their state, measure the new layout, and get a `resize` event when their
+     * window has another size (#1271). `KiteDocView` calls it when its state gets such a document.
+     */
+    override suspend fun attach(document: KiteDocument) {
+        if (!policy.enabled || document === this.document) return
+        call(cancellable = false) {
+            it.attach(document)
+            this.document = it.document
+        }
+    }
 
     override suspend fun chapterOpened(chapter: Int) {
         if (!policy.enabled) return

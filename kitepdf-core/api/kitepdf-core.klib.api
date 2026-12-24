@@ -332,6 +332,7 @@ abstract interface io.github.yuroyami.kitepdf.core/KiteScriptHandler { // io.git
 
     open fun onNavigate(kotlin/Function1<kotlin/String, kotlin/Unit>): kotlin/Function0<kotlin/Unit> // io.github.yuroyami.kitepdf.core/KiteScriptHandler.onNavigate|onNavigate(kotlin.Function1<kotlin.String,kotlin.Unit>){}[0]
     open fun onTimersChanged(kotlin/Function0<kotlin/Unit>): kotlin/Function0<kotlin/Unit> // io.github.yuroyami.kitepdf.core/KiteScriptHandler.onTimersChanged|onTimersChanged(kotlin.Function0<kotlin.Unit>){}[0]
+    open suspend fun attach(io.github.yuroyami.kitepdf.core/KiteDocument) // io.github.yuroyami.kitepdf.core/KiteScriptHandler.attach|attach(io.github.yuroyami.kitepdf.core.KiteDocument){}[0]
     open suspend fun chapterOpened(kotlin/Int) // io.github.yuroyami.kitepdf.core/KiteScriptHandler.chapterOpened|chapterOpened(kotlin.Int){}[0]
     open suspend fun prepare() // io.github.yuroyami.kitepdf.core/KiteScriptHandler.prepare|prepare(){}[0]
     open suspend fun pumpTimers(kotlin/Long): kotlin/Long? // io.github.yuroyami.kitepdf.core/KiteScriptHandler.pumpTimers|pumpTimers(kotlin.Long){}[0]
