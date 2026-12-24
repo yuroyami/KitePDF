@@ -66,9 +66,9 @@ public fun EpubResourceFetcher(
 /**
  * Downloads [url] and opens it as whichever format it turns out to be.
  *
- * The whole document is held in memory, here and everywhere else in KitePDF:
- * the engine has no incremental reader, so a URL is a download followed by
- * [KiteDoc.open]. Nothing is cached; call it once and keep the document.
+ * The whole document is held in memory: this is a download followed by
+ * [KiteDoc.open]. `openUrlRanged` reads the parts by range requests instead,
+ * where a thread can wait for one. Nothing is cached; call it once and keep the document.
  *
  * ```kotlin
  * val client = HttpClient()               // your engine, your config

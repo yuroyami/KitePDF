@@ -4,7 +4,8 @@ import java.io.File
 
 /**
  * Opens the PDF at [path], loading the WHOLE file into memory first (thin
- * sugar over [PdfDocument.open]; there is no incremental file reader).
+ * sugar over [PdfDocument.open]; a `KiteFileSource` reads
+ * a large file in parts).
  *
  * @throws java.io.IOException when the file can't be read.
  * @throws KiteWrongPasswordException when the document is encrypted and
