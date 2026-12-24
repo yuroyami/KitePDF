@@ -569,15 +569,29 @@ public class PdfEditor internal constructor(
         editPageContent(page) { ops -> ops.filter { it.operator !in TEXT_SHOW_OPERATORS } }
     }
 
+    /** How the drawings of later [stampPage] calls go into the file. */
+    public var drawingOptions: PdfDrawingOptions
+        get() = stampParts.pool.options
+        set(value) { stampParts.pool.options = value }
+
+    private val stampParts: StampParts by lazy { StampParts(this) }
+
+    /** [stampPage] of the page at [pageIndex], counted from 0 in the document as it was opened. */
+    public fun stampPage(pageIndex: Int, block: ContentStreamBuilder.() -> Unit) {
+        require(pageIndex in base.pages.indices) { "there is no page $pageIndex: the document has ${base.pages.size}" }
+        stampPage(base.pages[pageIndex], block)
+    }
+
     /**
      * Overlay content onto an existing [page] (a stamp/watermark) drawn by
      * [block]. The existing content is preserved (wrapped in `q`/`Q` so its
      * graphics state can't leak into the overlay), the overlay is appended in
-     * its own `q`/`Q`, and any standard fonts the overlay uses are merged into
-     * the page's `/Resources` under fresh, non-colliding names.
+     * its own `q`/`Q`, and what it uses (fonts, images, opacities and drawings)
+     * is merged into the page's `/Resources` under fresh, non-colliding names.
      *
      * Stamps compose: a second stamp overlays the first rather than replacing
-     * it, and gets its own font resource names.
+     * it, and gets its own resource names. An image, an embedded font or a page
+     * of another document that many stamps use is in the file once.
      */
     public fun stampPage(page: PdfPage, block: ContentStreamBuilder.() -> Unit) {
         val ref = pageReference(page)
@@ -585,16 +599,8 @@ public class PdfEditor internal constructor(
         val pageResources = effectiveResources(ref, page)
         val contentBytes = effectiveContentBytes(ref)
 
-        val existingFonts = pageResources?.getDict("Font", base)
-        val usedNames = HashSet<String>(existingFonts?.keys ?: emptySet())
-        val stampFonts = LinkedHashMap<StandardFont, String>()
-        fun resolveStampFont(font: StandardFont): String = stampFonts.getOrPut(font) {
-            var i = 1
-            while ("KF$i" in usedNames) i++
-            "KF$i".also { usedNames.add(it) }
-        }
-
-        val csb = ContentStreamBuilder(::resolveStampFont)
+        val stamp = StampResources(stampParts) { category -> pageResources?.getDict(category, effective) }
+        val csb = stamp.content()
         csb.block()
         val stampBytes = csb.toByteArray()
 
@@ -609,10 +615,10 @@ public class PdfEditor internal constructor(
         merged.append("Q\n".encodeToByteArray())
         val streamRef = addObject(PdfStreams.flate(merged.toByteArray()))
 
-        // Merge the overlay's fonts into the page's resources.
+        // Merge what the overlay uses into the page's resources.
         val fontDict = LinkedHashMap<String, PdfObject>()
-        existingFonts?.map?.let { fontDict.putAll(it) }
-        for ((font, name) in stampFonts) {
+        pageResources?.getDict("Font", effective)?.map?.let { fontDict.putAll(it) }
+        for ((font, name) in stamp.fonts) {
             fontDict[name] = addObject(
                 PdfDictionary(
                     linkedMapOf(
@@ -626,6 +632,9 @@ public class PdfEditor internal constructor(
         val resources = LinkedHashMap<String, PdfObject>()
         pageResources?.map?.let { resources.putAll(it) }
         resources["Font"] = PdfDictionary(fontDict)
+        for ((category, entries) in stamp.entries()) {
+            resources[category] = PdfDictionary((resources[category]?.resolve(effective) as? PdfDictionary)?.map.orEmpty() + entries)
+        }
 
         var newPage = withEntry(pageDict, "Contents", streamRef)
         newPage = withEntry(newPage, "Resources", PdfDictionary(resources))
