@@ -20,7 +20,11 @@ internal data class PageLabelRange(
     val prefix: String,
     val start: Int,
 ) {
-    enum class NumberStyle { Decimal, UppercaseRoman, LowercaseRoman, UppercaseLetters, LowercaseLetters }
+    enum class NumberStyle(val code: String) { Decimal("D"), UppercaseRoman("R"), LowercaseRoman("r"), UppercaseLetters("A"), LowercaseLetters("a") }
+
+    /** Whether [next], the label of the page after this range of [pages] pages, counts on from it. */
+    fun continuesIn(next: PageLabelRange, pages: Int): Boolean =
+        style == next.style && prefix == next.prefix && (style == null || next.start == start + pages)
 
     fun labelFor(pageIndex: Int): String {
         val offset = pageIndex - firstPageIndex
@@ -38,14 +42,7 @@ internal data class PageLabelRange(
 
     companion object {
         fun parse(firstPageIndex: Int, dict: PdfDictionary, refs: IndirectResolver): PageLabelRange {
-            val style = when (dict.getName("S", refs)) {
-                "D" -> NumberStyle.Decimal
-                "R" -> NumberStyle.UppercaseRoman
-                "r" -> NumberStyle.LowercaseRoman
-                "A" -> NumberStyle.UppercaseLetters
-                "a" -> NumberStyle.LowercaseLetters
-                else -> null
-            }
+            val style = dict.getName("S", refs)?.let { code -> NumberStyle.entries.firstOrNull { it.code == code } }
             val prefix = dict.getText("P", refs) ?: ""
             val start = dict.getInt("St", refs)?.toInt() ?: 1
             return PageLabelRange(firstPageIndex, style, prefix, start)
@@ -63,7 +60,13 @@ internal data class PageLabelRange(
  */
 internal class PageLabelTree(private val ranges: List<PageLabelRange>) {
 
-    fun labelOf(pageIndex: Int): String? {
+    fun labelOf(pageIndex: Int): String? = rangeOf(pageIndex)?.labelFor(pageIndex)
+
+    /** The label of the page [pageIndex] as a range that starts at it, or null when no range covers it. */
+    fun rangeAt(pageIndex: Int): PageLabelRange? =
+        rangeOf(pageIndex)?.let { it.copy(firstPageIndex = pageIndex, start = it.start + pageIndex - it.firstPageIndex) }
+
+    private fun rangeOf(pageIndex: Int): PageLabelRange? {
         if (ranges.isEmpty()) return null
         // Find the last range whose firstPageIndex <= pageIndex.
         var lo = 0
@@ -78,8 +81,7 @@ internal class PageLabelTree(private val ranges: List<PageLabelRange>) {
                 hi = mid - 1
             }
         }
-        if (found < 0) return null
-        return ranges[found].labelFor(pageIndex)
+        return ranges.getOrNull(found)
     }
 
     companion object {

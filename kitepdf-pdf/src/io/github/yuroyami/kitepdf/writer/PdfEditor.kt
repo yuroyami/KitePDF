@@ -297,9 +297,7 @@ public class PdfEditor internal constructor(
                 if (label.start != 1) dict["St"] = PdfInt(label.start.toLong())
                 listOf(PdfInt(label.firstPage.toLong()), PdfDictionary(dict))
             }
-            for ((page, left) in places) left.firstOrNull()?.let(tree::rangeAt)?.let { removedLabels[page] = it }
-        val ref = catalog["PageLabels"] as? PdfReference ?: allocateReference()
-        updateObject(ref, PdfDictionary(linkedMapOf("Nums" to io.github.yuroyami.kitepdf.core.parser.PdfArray(nums))))
+            catalog["PageLabels"] = addObject(PdfDictionary(linkedMapOf("Nums" to io.github.yuroyami.kitepdf.core.parser.PdfArray(nums))))
         }
         updateObject(catalogRef(), PdfDictionary(catalog))
     }
