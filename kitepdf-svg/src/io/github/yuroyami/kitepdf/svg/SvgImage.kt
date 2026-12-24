@@ -272,7 +272,7 @@ public class SvgImage private constructor(
         val blend = blendModeOf(styleOrAttr(el, "mix-blend-mode"))
         val group = groupAlpha < 1.0 || blend != KiteBlendMode.Normal ||
             (container && styleOrAttr(el, "isolation")?.trim()?.lowercase() == "isolate")
-        val clip = clipPathOf(el, ctm, paint, load)
+        val clip = clipPathOf(el, ctm, paint, canvas, load)
         if (clip != null) canvas.pushClip(clip.path, KiteMatrix.IDENTITY, evenOdd = clip.evenOdd)
         if (group) {
             canvas.beginTransparencyGroup(
@@ -922,6 +922,9 @@ public class SvgImage private constructor(
         return compose(KiteMatrix.translation(run.x, run.y), compose(rot, KiteMatrix.translation(-run.x, -run.y)))
     }
 
+    /** The map from the text space of [run] to user space. Text space is y-up; SVG is y-down, so the run is flipped in place. */
+    private fun textSpaceOf(run: TextRun): KiteMatrix = compose(turnOf(run), KiteMatrix(1.0, 0.0, 0.0, -1.0, run.x, run.y))
+
     private fun drawText(
         el: KiteXmlNode.Element,
         ctm: KiteMatrix,
@@ -937,8 +940,7 @@ public class SvgImage private constructor(
         for (run in layoutText(el, paint, depth)) {
             if (!run.paint.visible) continue
             if (links != null) for (id in run.ids) links.open(null, id)
-            // Text space is y-up; SVG is y-down, so the run is flipped in place.
-            val toUser = compose(turnOf(run), KiteMatrix(1.0, 0.0, 0.0, -1.0, run.x, run.y))
+            val toUser = textSpaceOf(run)
             val p = run.paint
             val plainFill = p.fill != null && p.fillRef == null
             val stroked = p.strokeW > 0.0 && (p.stroke != null || p.strokeRef != null)
@@ -993,7 +995,9 @@ public class SvgImage private constructor(
     private class ClipRegion(val path: KitePath, val evenOdd: Boolean)
 
     /** The clip path an element's `clip-path="url(#id)"` names, already in device space. */
-    private fun clipPathOf(el: KiteXmlNode.Element, ctm: KiteMatrix, paint: Paint, load: ((String) -> ByteArray?)?): ClipRegion? {
+    private fun clipPathOf(
+        el: KiteXmlNode.Element, ctm: KiteMatrix, paint: Paint, canvas: KiteCanvas, load: ((String) -> ByteArray?)?,
+    ): ClipRegion? {
         val id = urlRef(styleOrAttr(el, "clip-path")) ?: return null
         val def = find(id, el) ?: return null
         if (def.tag.lowercase() != "clippath") return null
@@ -1018,7 +1022,7 @@ public class SvgImage private constructor(
             if (c !is KiteXmlNode.Element) continue
             val m = compose(clipCtm, styleOrAttr(c, "transform")?.let { parseTransform(it) } ?: KiteMatrix.IDENTITY)
             val evenOdd = (styleOrAttr(c, "clip-rule") ?: defRule)?.trim()?.lowercase() == "evenodd"
-            for (part in clipShapesOf(c, m, resolvePaint(c, clipPaint))) regions += ClipRegion(part, evenOdd)
+            for (part in clipShapesOf(c, m, resolvePaint(c, clipPaint), canvas)) regions += ClipRegion(part, evenOdd)
         }
         // A clip path that yields no geometry clips everything away rather than
         // nothing, so content can never flood past a clip it was given (#175).
@@ -1042,27 +1046,26 @@ public class SvgImage private constructor(
         return p
     }
 
-    /** The device-space geometry one child of a `<clipPath>` contributes under [m]. */
-    private fun clipShapesOf(c: KiteXmlNode.Element, m: KiteMatrix, paint: Paint): List<KitePath> = when (c.tag.lowercase()) {
+    /** The device-space geometry one child of a `<clipPath>` contributes under [m], with the letters of a text as [canvas] draws them. */
+    private fun clipShapesOf(c: KiteXmlNode.Element, m: KiteMatrix, paint: Paint, canvas: KiteCanvas): List<KitePath> = when (c.tag.lowercase()) {
         // A use contributes the shape it references, moved by its x and y (#175).
         "use" -> {
             val target = c.attrs["href"]?.trim()?.removePrefix("#")?.let { find(it, c) }
-            val shape = target?.let { shapeOf(it, resolvePaint(it, paint)) }
-            if (target == null || shape == null) {
+            if (target == null || target.tag.lowercase() == "use") {
                 emptyList()
             } else {
                 val moved = compose(
                     compose(m, KiteMatrix.translation(num(c, "x", paint), num(c, "y", paint))),
                     styleOrAttr(target, "transform")?.let { parseTransform(it) } ?: KiteMatrix.IDENTITY,
                 )
-                listOf(transformPath(shape, moved))
+                clipShapesOf(target, moved, resolvePaint(target, paint), canvas)
             }
         }
-        // Text has no outlines here, so each run clips to its em box, the same
-        // stand-in PDF text clipping uses for a font it has no outlines for.
+        // Text clips to the outlines of its letters (CSS Masking 1, 6.1; #1343). A canvas that has none
+        // for the face clips each run to its em box, the same stand-in PDF text clipping uses.
         "text" -> layoutText(c, paint, 0).map { run ->
             val fs = run.paint.fontSize
-            transformPath(KitePath.Builder().apply { rectangle(run.x, run.y - 0.8 * fs, run.width, fs) }.build(), compose(m, turnOf(run)))
+            runOutline(run, canvas)?.let { transformPath(it, compose(m, textSpaceOf(run))) } ?: transformPath(KitePath.Builder().apply { rectangle(run.x, run.y - 0.8 * fs, run.width, fs) }.build(), compose(m, turnOf(run)))
         }
         else -> shapeOf(c, paint)?.let { listOf(transformPath(it, m)) } ?: emptyList()
     }

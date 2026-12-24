@@ -57,6 +57,22 @@ class SvgElementBoxTest {
         }
     }
 
+    /** #1343: a clip path takes the outlines of its text, and the box of a run only from a canvas without outlines. */
+    @Test
+    fun a_clip_path_of_text_has_the_shape_of_its_letters() {
+        val svg = "<clipPath id='t'><text x='0' y='80' font-size='80' letter-spacing='0'>aa</text></clipPath><rect width='100' height='100' fill='#f00' clip-path='url(#t)'/>"
+        val r = drawSvg(svg, glyphs = { squareGlyph() })
+        // Two squares of 40 by 40 on the baseline at 80. The second starts after the 556 units of an a.
+        r.assertPixel(0xFF0000, 20, 60, "the first letter")
+        r.assertPixel(0xFF0000, 60, 60, "the second letter")
+        r.assertPixel(0xFFFFFF, 42, 60, "between them")
+        r.assertPixel(0xFFFFFF, 20, 30, "above them")
+        val boxes = drawSvg(svg)
+        boxes.assertPixel(0xFF0000, 42, 60, "the box")
+        boxes.assertPixel(0xFFFFFF, 95, 60, "past the box")
+        boxes.assertPixel(0xFFFFFF, 42, 10, "above the box")
+    }
+
     private fun groups(body: String): List<KiteRectangle> {
         val canvas = RecordingCanvas()
         SvgImage.parse("<svg width='1200' height='1200'>$body</svg>".encodeToByteArray())!!.render(canvas, KiteMatrix.IDENTITY)
