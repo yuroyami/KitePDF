@@ -26,6 +26,9 @@ import io.github.yuroyami.kitecanvas.vector.KiteMatrix
  * `<a>` with an `href` as a link in [KitePage.hyperlinks], and the text it
  * draws in [KitePage.textContent].
  *
+ * Scripts in the SVG do not run by themselves. `SvgScriptRunner` of `kitepdf-javascript` runs them,
+ * and the page then draws what they made of the picture (see [isScripted]).
+ *
  * ```kotlin
  * val doc = SvgDocument.open(bytes)
  * doc.pages.single().renderTo(canvas, ctm)
