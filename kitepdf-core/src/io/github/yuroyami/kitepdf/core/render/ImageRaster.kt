@@ -27,9 +27,10 @@ private const val BAND_RGBA_BYTES: Long = 4L * 1024 * 1024
  *   - `/ImageMask` stencils tinted by the current fill colour
  *   - `/SMask` and `/Mask` transparency, in both of `/Mask`'s forms
  *
+ * An image whose data stops early keeps the rows that are there, and the rest is padding (#1296).
+ *
  * Returns null only for things genuinely undecodable here (no pixel data, a
- * colour space that couldn't be resolved, a truncated buffer) → the caller
- * paints a placeholder.
+ * colour space that couldn't be resolved) → the caller paints a placeholder.
  */
 public fun KiteImageData.toRgbaBytes(): ByteArray? {
     val w = width
@@ -50,7 +51,7 @@ public fun KiteImageData.toRgbaBytes(): ByteArray? {
     }
     val sourceComponents = if (cs is KiteColorSpace.Indexed) 1 else cs.componentCount
     val sourceRowBytes = packedRowBytes(w, sourceComponents, bpc) ?: return null
-    if (src.size.toLong() < sourceRowBytes.toLong() * h) return null
+    if (src.size.toLong() < sourceRowBytes.toLong() * h) return rgbaOfShortData(src, sourceRowBytes, cs)
     val out = ByteArray(pixelCount * 4)
     val opaque = 0xFF.toByte()
 
@@ -100,6 +101,46 @@ public fun KiteImageData.toRgbaBytes(): ByteArray? {
     return out
 }
 
+/** Pixels up to which an image is padded even when its data does not fill one row. */
+private const val MAX_PADDED_ROW_PIXELS: Long = 1_000_000L
+
+/** Whether [src] holds nothing to draw: no byte, or not one whole row of a large image. */
+private fun KiteImageData.nothingIn(src: ByteArray, rowBytes: Int): Boolean =
+    src.isEmpty() || (src.size < rowBytes && width.toLong() * height > MAX_PADDED_ROW_PIXELS)
+
+/**
+ * [toRgbaBytes] for samples [src] that stop before the last row, as in a scan that was cut short.
+ * ISO 32000-1 does not say what a reader does then. The rows that are there draw, as in MuPDF,
+ * PDFium and Poppler, and the rest holds [KiteImageData.missingSamples] (#1296). Only the rows with
+ * data and one row of padding convert, so the padding never exists as samples.
+ */
+private fun KiteImageData.rgbaOfShortData(src: ByteArray, rowBytes: Int, space: KiteColorSpace?): ByteArray? {
+    if (nothingIn(src, rowBytes)) return null
+    val rows = minOf(height.toLong(), (src.size.toLong() + rowBytes - 1) / rowBytes + 1).toInt()
+    val out = (rowBand(0, rows, src, rowBytes, space, masked = false).toRgbaBytes() ?: return null).copyOf(width * height * 4)
+    val row = width * 4
+    for (y in rows until height) out.copyInto(out, y * row, (rows - 1) * row, rows * row)
+    if (!isImageMask) {
+        applySoftMaskAlpha(out)
+        unblendMatte(out)
+    }
+    return out
+}
+
+/** The byte that stands for missing samples. A stencil does not paint where its data is missing. */
+private val KiteImageData.padding: Byte
+    get() = if (!isImageMask) missingSamples else if (decode != null && decode.size >= 2 && decode[0] == 1.0) 0 else 0xFF.toByte()
+
+/** The bytes of [src] from [from] until [to], with [padding] past its end. */
+private fun KiteImageData.paddedRange(src: ByteArray, from: Long, to: Long): ByteArray {
+    if (to <= src.size) return src.copyOfRange(from.toInt(), to.toInt())
+    val out = ByteArray((to - from).toInt())
+    val there = (src.size - from).coerceAtLeast(0).toInt()
+    if (there > 0) src.copyInto(out, 0, from.toInt(), src.size)
+    out.fill(padding, there)
+    return out
+}
+
 /**
  * [toRgbaBytes], averaged down by [shrinkX] columns and [shrinkY] rows as [shrinkRgba] does.
  * The image converts a band of rows at a time, so a large scan drawn small never becomes one
@@ -130,16 +171,24 @@ internal fun KiteImageData.toShrunkRgbaBytes(shrinkX: Int, shrinkY: Int, bandByt
         else -> space?.componentCount ?: return null
     }
     val rowBytes = packedRowBytes(w, components, if (isImageMask) 1 else bitsPerComponent) ?: return null
-    if (src.size.toLong() < rowBytes.toLong() * h) return null
-    shrinkSamples(src, rowBytes, space, fx, fy, outWidth, outHeight)?.let { return it }
+    val short = src.size.toLong() < rowBytes.toLong() * h
+    if (short && nothingIn(src, rowBytes)) return null
+    if (!short) shrinkSamples(src, rowBytes, space, fx, fy, outWidth, outHeight)?.let { return it }
     val out = ByteArray(outWidth * outHeight * 4)
     // Whole blocks of shrinkY rows, so each band averages down as the whole image would.
     val bandRows = (bandBytes / (w.toLong() * 4 * fy)).coerceIn(1L, (h / fy + 1).toLong()).toInt() * fy
+    // Every band past the end of short data is the same padding, so it converts once.
+    var padded: ByteArray? = null
     var y = 0
     while (y < h) {
         val rows = minOf(bandRows, h - y)
-        val band = rowBand(y, rows, src, rowBytes, space).toRgbaBytes() ?: return null
-        shrinkRgba(band, w, rows, fx, fy, alphaWeighted).copyInto(out, (y / fy) * outWidth * 4)
+        val past = short && softMaskAlpha == null && rows == bandRows && y.toLong() * rowBytes >= src.size
+        val shrunk = padded.takeIf { past } ?: run {
+            val band = rowBand(y, rows, src, rowBytes, space).toRgbaBytes() ?: return null
+            shrinkRgba(band, w, rows, fx, fy, alphaWeighted)
+        }
+        if (past) padded = shrunk
+        shrunk.copyInto(out, (y / fy) * outWidth * 4)
         y += rows
     }
     return out
@@ -370,10 +419,13 @@ private fun KiteImageData.addSamples(src: ByteArray, start: Int, bits: Int, fx: 
 
 /**
  * Rows [y] until [y] + [rows] of this image, as an image of their own. The alpha plane is taken
- * at the image's size, with the same resampling that [applySoftMaskAlpha] does for the whole image.
+ * at the image's size, with the same resampling that [applySoftMaskAlpha] does for the whole image,
+ * or left out without [masked].
  */
-private fun KiteImageData.rowBand(y: Int, rows: Int, src: ByteArray, rowBytes: Int, space: KiteColorSpace?): KiteImageData {
-    val alpha = softMaskAlpha?.takeIf { softMaskWidth > 0 && softMaskHeight > 0 && softMaskWidth.toLong() * softMaskHeight <= Int.MAX_VALUE }
+private fun KiteImageData.rowBand(
+    y: Int, rows: Int, src: ByteArray, rowBytes: Int, space: KiteColorSpace?, masked: Boolean = true,
+): KiteImageData {
+    val alpha = softMaskAlpha?.takeIf { masked && softMaskWidth > 0 && softMaskHeight > 0 && softMaskWidth.toLong() * softMaskHeight <= Int.MAX_VALUE }
         ?.let { mask ->
             val mw = softMaskWidth
             val mh = softMaskHeight
@@ -391,10 +443,10 @@ private fun KiteImageData.rowBand(y: Int, rows: Int, src: ByteArray, rowBytes: I
         }
     return KiteImageData(
         width = width, height = rows, bitsPerComponent = bitsPerComponent, colorSpace = colorSpace, kind = kind,
-        encodedBytes = encodedBytes, pixelBytes = src.copyOfRange(y * rowBytes, (y + rows) * rowBytes),
+        encodedBytes = encodedBytes, pixelBytes = paddedRange(src, y.toLong() * rowBytes, (y.toLong() + rows) * rowBytes),
         softMaskAlpha = alpha, softMaskWidth = if (alpha != null) width else 0, softMaskHeight = if (alpha != null) rows else 0,
         resolvedColorSpace = space ?: resolvedColorSpace, decode = decode, isImageMask = isImageMask, maskFill = maskFill,
-        colorKeyMask = colorKeyMask, softMaskMatte = softMaskMatte, interpolate = interpolate,
+        colorKeyMask = colorKeyMask, softMaskMatte = softMaskMatte.takeIf { masked }, interpolate = interpolate,
     )
 }
 
@@ -723,7 +775,7 @@ private val SRGB_ENCODE: ByteArray by lazy {
 private fun KiteImageData.rasterizeImageMask(w: Int, h: Int): ByteArray? {
     val src = pixelBytes ?: return null
     val rowBytes = packedRowBytes(w, 1, 1) ?: return null
-    if (src.size.toLong() < rowBytes.toLong() * h) return null
+    if (src.size.toLong() < rowBytes.toLong() * h) return rgbaOfShortData(src, rowBytes, null)
     val fill = maskFill ?: RgbColor.BLACK
     val fr = (fill.r * 255.0).roundToInt().toByte()
     val fg = (fill.g * 255.0).roundToInt().toByte()
@@ -851,7 +903,8 @@ private fun KiteImageData.applySoftMaskAlpha(rgba: ByteArray) {
     }
 }
 
-private fun packedRowBytes(width: Int, components: Int, bitsPerComponent: Int): Int? {
+/** The bytes of one row of samples, which starts on a byte (ISO 32000-1, 8.9.5.2), or null when they pass an [Int]. */
+internal fun packedRowBytes(width: Int, components: Int, bitsPerComponent: Int): Int? {
     if (width <= 0 || components <= 0 || bitsPerComponent <= 0) return null
     val samples = width.toLong() * components.toLong()
     if (samples > (Long.MAX_VALUE - 7L) / bitsPerComponent) return null
