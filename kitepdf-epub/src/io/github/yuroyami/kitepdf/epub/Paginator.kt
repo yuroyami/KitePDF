@@ -217,7 +217,7 @@ internal object Paginator {
 
     /**
      * [line], then the lines and block images of the inline-blocks on it that hold blocks, which
-     * are part of the line's unit and land on its page (#840).
+     * are part of the line's unit and land on its page (#840), the floats in their text among them (#1192).
      */
     private fun withInner(line: PositionedLine, lines: MutableList<PositionedLine>, images: MutableList<ImageBox>) {
         lines.add(line)
@@ -226,7 +226,7 @@ internal object Paginator {
                 is BlockBox -> for (c in box.children) inner(c)
                 is TableBox -> for (r in box.rows) for (cell in r.cells) inner(cell)
                 is TableRowBox -> {}
-                is TextBlockBox -> for (l in box.lines) withInner(l, lines, images)
+                is TextBlockBox -> for (l in box.lines) { for (a in l.asides) inner(a.box); withInner(l, lines, images) }
                 is ImageBox -> images.add(box)
             }
         }

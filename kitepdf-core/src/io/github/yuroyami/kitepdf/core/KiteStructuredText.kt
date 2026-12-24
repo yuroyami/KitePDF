@@ -313,7 +313,8 @@ public class KiteStructuredText(public val blocks: List<KiteTextBlock>) {
     /**
      * The words of the text, in reading order, each with its text, its flattened char range and
      * its bounds in display space (#639). The range works with [textRange], [quadsFor] and
-     * [copyText]. A word lies on one line.
+     * [copyText]. A word lies on one line, or on two that stand side by side, as a drop cap and the
+     * letters after it do.
      *
      * Boundaries follow the word rules of Unicode Standard Annex #29: letters and digits run on
      * together, with combining marks, a connector such as `_`, an apostrophe or a colon between
@@ -332,19 +333,32 @@ public class KiteStructuredText(public val blocks: List<KiteTextBlock>) {
     private val wordList: List<KiteWord> by lazy {
         val out = ArrayList<KiteWord>()
         var base = 0
-        for (block in blocks) for (line in block.lines) {
-            for (range in KiteWordBreaker.wordsOf(line.text)) {
+        for (block in blocks) for (text in joinedLines(block)) {
+            for (range in KiteWordBreaker.wordsOf(text)) {
                 val start = base + range.first
                 val end = base + range.last
                 val quads = quadsFor(start, end)
                 val bounds = quads.reduce { a, b ->
                     KiteRectangle(minOf(a.left, b.left), minOf(a.bottom, b.bottom), maxOf(a.right, b.right), maxOf(a.top, b.top))
                 }
-                out += KiteWord(line.text.substring(range.first, range.last + 1), start, end, bounds)
+                out += KiteWord(text.substring(range.first, range.last + 1), start, end, bounds)
             }
-            base += line.text.length
+            base += text.length
         }
         out
+    }
+
+    /** The texts of the lines of [block], with a line that stands beside the one before it and goes on in its last word, as after a drop cap, joined to it. */
+    private fun joinedLines(block: KiteTextBlock): List<String> {
+        fun beside(a: KiteTextLine, b: KiteTextLine): Boolean = a.vertical == b.vertical &&
+            if (a.vertical) a.bounds.left < b.bounds.right && b.bounds.left < a.bounds.right
+            else a.bounds.bottom < b.bounds.top && b.bounds.bottom < a.bounds.top
+        val out = ArrayList<String>()
+        for ((i, line) in block.lines.withIndex()) {
+            val before = block.lines.getOrNull(i - 1)
+            if (before != null && before.end == KiteLineEnd.NONE && beside(before, line)) out[out.lastIndex] += line.text else out += line.text
+        }
+        return out
     }
 
     /**

@@ -31,6 +31,19 @@ class WordsTest {
     }
 
     @Test
+    fun a_word_goes_on_in_a_line_beside_its_own() {
+        fun part(text: String, left: Double, top: Double, height: Double, end: KiteLineEnd) = KiteTextLine(
+            text, KiteRectangle(left, top, left + text.length * 10.0, top + height), DoubleArray(text.length + 1) { left + it * 10.0 }, false, end,
+        )
+        val cap = part("T", 0.0, 0.0, 40.0, KiteLineEnd.NONE)
+        val text = KiteStructuredText(listOf(KiteTextBlock(listOf(cap, part("he end", 10.0, 0.0, 12.0, KiteLineEnd.NONE), part("ing", 10.0, 12.0, 12.0, KiteLineEnd.HARD)))))
+        assertEquals(listOf("The", "end", "ing"), text.words().map { it.text })
+        assertEquals("The", text.copyText(text.words()[0].start, text.words()[0].endInclusive))
+        assertEquals(KiteRectangle(0.0, 0.0, 30.0, 40.0), text.words()[0].bounds)
+        assertEquals("ing", text.copyText(text.words()[2].start, text.words()[2].endInclusive))
+    }
+
+    @Test
     fun letters_and_digits_join_across_an_apostrophe_or_a_point() {
         assertEquals(listOf("don't", "stop", "3.14", "1,000", "snake_case", "a"), words("don't stop: 3.14 1,000 snake_case a.").map { it.text })
         assertEquals(listOf("l’été", "e.g"), words("l’été e.g.").map { it.text })

@@ -3770,37 +3770,44 @@ public class EpubPage internal constructor(
         var owner: TextBlockBox? = null
         var speech: SpeechHint? = null
         var top = 0.0
-        var words = ArrayList<String>()
+        val words = StringBuilder()
+        var lastEnd = KiteLineEnd.SPACE
         // Where the words are on the page, for a screen reader's focus (#427).
         var bounds: KiteRectangle? = null
 
         fun flushText() {
             val o = owner
             if (o != null && words.isNotEmpty()) {
-                readingItem(o.semantics, words.joinToString(" "), speech, bounds)?.let { out.add(top to it) }
+                readingItem(o.semantics, words.toString(), speech, bounds)?.let { out.add(top to it) }
             }
-            words = ArrayList()
+            words.clear()
             bounds = null
         }
 
-        for (line in page.lines) {
-            val lineRuns = if (id == null) line.runs else line.runs.filter { id in it.ids }
+        for (part in textParts(page)) {
+            val line = part.line
+            val lineRuns = line.runs.filter { part.holds(it.x) && (id == null || id in it.ids) }
             if (id != null && lineRuns.isEmpty()) continue
-            if (line.owner !== owner) { flushText(); owner = line.owner; speech = null; top = line.yTop }
+            // A float that its author names or hides is read, or not, on its own.
+            val own = line.owner
+            val of = if (own !== part.owner && own?.semantics?.let { it.hidden || it.label != null } == true) own else part.owner
+            if (of !== owner) { flushText(); owner = of; speech = null; top = part.top }
             // A pronunciation splits the text, so its phoneme covers exactly its own span. A block
             // that a label replaces is one item, whatever its runs say (#39).
-            val parts = if (owner?.semantics?.label != null) listOf(null to lineRuns) else speechParts(lineRuns)
-            for ((hint, runs) in parts) {
-                if (hint !== speech) { flushText(); speech = hint; top = line.yTop }
+            val spans = if (owner?.semantics?.label != null) listOf(null to lineRuns) else speechParts(lineRuns)
+            for ((hint, runs) in spans) {
+                if (hint !== speech) { flushText(); speech = hint; top = part.top }
                 extractLine(page, line, runs)?.let { text ->
-                    words.add(text.text)
+                    if (words.isNotEmpty() && lastEnd != KiteLineEnd.NONE) words.append(' ')
+                    words.append(text.text)
+                    lastEnd = part.end
                     val box = movedLine(text, displayTransformAt(page, line.paintRank)).bounds
                     bounds = bounds?.union(box) ?: box
                 }
             }
             if (id != null) continue
             for (img in line.images) {
-                if (img.alt?.isEmpty() == true) continue   // decorative
+                if (!part.holds(img.x) || img.alt?.isEmpty() == true) continue   // decorative
                 val box = movedRect(inlineImageRect(page, line, img), displayTransformAt(page, line.paintRank))
                 out.add(line.yTop to KiteReadingItem(KiteRole.IMAGE, img.alt.orEmpty(), bounds = box))
             }
@@ -3869,6 +3876,77 @@ public class EpubPage internal constructor(
         scoped { doc.structuredTextOf(chapter, index) { page -> buildStructuredText(page) } }
 
     /**
+     * A stretch of [line] in the reading order of a page: what starts from [from] and before [to].
+     * It reads in the paragraph [owner], which is another one than the line's own for a floated span,
+     * and joins the text after it as [end] says. [top] is the top of the line of that paragraph.
+     */
+    private class TextPart(val owner: TextBlockBox?, val line: PositionedLine, val from: Double, val to: Double, var end: KiteLineEnd, val top: Double) {
+        fun holds(x: Double) = x >= from && x < to
+    }
+
+    /**
+     * The text of [page] in reading order. The lines of an inline-block that holds blocks (#840), and
+     * those of a float or an absolute box in the text (#1192), read where the box stands in its line,
+     * between the text before it and the text after it.
+     */
+    private fun textParts(page: PageRender): List<TextPart> {
+        val out = ArrayList<TextPart>()
+        val shown = page.lines.toHashSet()
+        fun linesOf(box: LayoutBox, into: MutableCollection<PositionedLine>) {
+            when (box) {
+                is BlockBox -> for (c in box.children) linesOf(c, into)
+                is TableBox -> for (r in box.rows) for (cell in r.cells) linesOf(cell, into)
+                is TextBlockBox -> into.addAll(box.lines)
+                else -> {}
+            }
+        }
+        fun read(line: PositionedLine, owner: TextBlockBox?, top: Double) {
+            fun part(from: Double, to: Double, end: KiteLineEnd) {
+                val part = TextPart(owner, line, from, to, end, top)
+                if (line.runs.any { !it.isAnnotation && it.glyphs.isNotEmpty() && part.holds(it.x) } ||
+                    line.maths.any { part.holds(it.x) } || line.images.any { part.holds(it.x) }
+                ) out += part
+            }
+            val rtl = line.owner?.style?.direction == io.github.yuroyami.kitepdf.epub.css.Direction.RTL
+            // Where the boxes at one x stand in the text.
+            val places = HashMap<LayoutBox, Int>()
+            if (line.asides.isNotEmpty() && line.blocks.isNotEmpty()) {
+                line.owner?.runs?.forEachIndexed { i, run -> (run.aside ?: run.block)?.let { places[it] = i } }
+            }
+            val items = (line.blocks.map { LineAside(it, it.x) } + line.asides)
+                .sortedWith(compareBy<LineAside> { if (rtl) -it.x else it.x }.thenBy { places[it.box] ?: 0 })
+            // How far the line is read, from its left or, in right-to-left text, from its right.
+            var from = Double.NEGATIVE_INFINITY
+            var to = Double.POSITIVE_INFINITY
+            var boxRead = false
+            for (item in items) {
+                val b = item.box
+                val aside = b.style.outOfFlow
+                val own = ArrayList<PositionedLine>()
+                linesOf(b, own)
+                if (aside && own.none { it in shown }) continue
+                val end = if (aside && !b.spaceBefore) KiteLineEnd.NONE else KiteLineEnd.SPACE
+                if (rtl) part(maxOf(from, item.x), to, end) else part(from, minOf(to, item.x), end)
+                val before = out.size
+                // A floated span is part of the paragraph's text, so a drop cap and the letters after it are one word.
+                val inText = b.style.fromLine && b is BlockBox && b.children.all { it is TextBlockBox }
+                for (l in own) if (l in shown) { if (inText) read(l, owner, top) else read(l, l.owner, l.yTop) }
+                boxRead = out.size > before
+                if (inText && boxRead) out.last().end = if (b.spaceBefore || b.spaceAfter) KiteLineEnd.SPACE else KiteLineEnd.NONE
+                if (rtl) to = minOf(to, item.x) else from = maxOf(from, if (aside) item.x else b.x + b.borderBoxWidth)
+            }
+            val before = out.size
+            part(from, to, line.end)
+            // A break after a box that ends the line is still a break.
+            if (out.size == before && boxRead && (line.end == KiteLineEnd.HARD || line.end == KiteLineEnd.SPACE)) out.last().end = line.end
+        }
+        val inner = HashSet<PositionedLine>()
+        for (line in page.lines) for (b in line.boxes) linesOf(b, inner)
+        for (line in page.lines) if (line !in inner) read(line, line.owner, line.yTop)
+        return out
+    }
+
+    /**
      * Blocks = consecutive page lines sharing one owning [TextBlockBox];
      * lines rebuild their text from the placed runs (in x order, ruby
      * overlays excluded), restoring the collapsed inter-word spaces from the
@@ -3888,47 +3966,12 @@ public class EpubPage internal constructor(
             starts[line] = at
             if (at >= 0) at += line.sourceLength
         }
-        fun add(owner: TextBlockBox?, text: KiteTextLine?, line: PositionedLine) {
-            if (text == null) return
-            if (owner !== curOwner) { flush(); curOwner = owner }
+        for (part in textParts(page)) {
+            val line = part.line
+            val text = extractLine(page, line, sourceAt = starts[line] ?: -1, from = part.from, to = part.to, end = part.end) ?: continue
+            if (part.owner !== curOwner) { flush(); curOwner = part.owner }
             curLines += movedLine(text, displayTransformAt(page, line.paintRank))
         }
-        // The lines of an inline-block that holds blocks read where it stands in its line, between
-        // the text before it and the text after it (#840).
-        val inner = HashSet<PositionedLine>()
-        fun linesOf(box: LayoutBox, out: MutableList<PositionedLine>) {
-            when (box) {
-                is BlockBox -> for (c in box.children) linesOf(c, out)
-                is TableBox -> for (r in box.rows) for (cell in r.cells) linesOf(cell, out)
-                is TextBlockBox -> out.addAll(box.lines)
-                else -> {}
-            }
-        }
-        for (line in page.lines) for (b in line.boxes) { val out = ArrayList<PositionedLine>(); linesOf(b, out); inner.addAll(out) }
-        fun read(line: PositionedLine) {
-            val lineAt = starts[line] ?: -1
-            if (line.boxes.isEmpty()) { add(line.owner, extractLine(page, line, sourceAt = lineAt), line); return }
-            var from = Double.NEGATIVE_INFINITY
-            // A float reads at its place in the text, where the line runs on (#1192).
-            val inOrder = line.blocks.map { LineAside(it, it.x) } + line.asides
-            val rtl = line.owner?.style?.direction == io.github.yuroyami.kitepdf.epub.css.Direction.RTL
-            for (item in if (line.asides.isEmpty() || rtl) inOrder else inOrder.sortedBy { it.x }) {
-                val b = item.box
-                val aside = b.style.outOfFlow
-                val own = ArrayList<PositionedLine>()
-                linesOf(b, own)
-                if (aside && own.none { it in starts }) continue
-                add(line.owner, extractLine(page, line, sourceAt = lineAt, from = from, to = item.x, end = if (aside && !b.spaceBefore) KiteLineEnd.NONE else KiteLineEnd.SPACE), line)
-                val inText = b.style.fromLine && b is BlockBox && b.children.all { it is TextBlockBox }
-                for (l in own) if (l in starts) if (inText) {
-                    // A floated span is part of the paragraph's text, so a drop cap and the letters after it are one word.
-                    add(line.owner, extractLine(page, l, sourceAt = starts[l] ?: -1, end = if (l !== own.last()) l.end else if (b.spaceBefore || b.spaceAfter) KiteLineEnd.SPACE else KiteLineEnd.NONE), l)
-                } else read(l)
-                from = if (aside) item.x else b.x + b.borderBoxWidth
-            }
-            add(line.owner, extractLine(page, line, sourceAt = lineAt, from = from), line)
-        }
-        for (line in page.lines) if (line !in inner) read(line)
         flush()
         // The text an SVG draws reads where the SVG stands, before the first block below its own (#523).
         for (svg in svgTexts(page)) for (block in svg.text.blocks) {
@@ -4007,7 +4050,7 @@ public class EpubPage internal constructor(
             // Spaces the layout kept, two or more in preserved white space or the ones a line
             // starts with, are each a space char spanning its share of their room (#576).
             val n = run.spacesBefore
-            val leading = penEnd.isNaN() && sb.isEmpty() && only === line.runs
+            val leading = penEnd.isNaN() && sb.isEmpty() && only === line.runs && from == Double.NEGATIVE_INFINITY
             if (n >= 2 && !penEnd.isNaN() || n >= 1 && leading) {
                 val from = if (penEnd.isNaN()) x - run.spacesWidth else penEnd
                 for (k in 0 until n) { edges.add(from + (x - from) * k / n); sb.append(' '); srcs.add(-1) }
