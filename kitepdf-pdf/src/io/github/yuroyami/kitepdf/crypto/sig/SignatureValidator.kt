@@ -6,6 +6,7 @@ import io.github.yuroyami.kitepdf.PdfRevocation
 import io.github.yuroyami.kitepdf.PdfSignatureTimestamp
 import io.github.yuroyami.kitepdf.PdfSignatureValidation
 import io.github.yuroyami.kitepdf.PdfSignatureValidation.Status
+import io.github.yuroyami.kitepdf.core.Sha1
 
 /**
  * Checks one PDF signature (ISO 32000-1, 12.8; ISO 32000-2, 12.8.3): its byte range, its CMS

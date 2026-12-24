@@ -1,5 +1,6 @@
 package io.github.yuroyami.kitepdf.crypto.sig
 
+import io.github.yuroyami.kitepdf.core.Sha1
 import io.github.yuroyami.kitepdf.crypto.sig.SigFixtures.PSS_SHA256
 import java.math.BigInteger
 import java.security.MessageDigest

@@ -53,7 +53,7 @@ private data class ZipLimits(val maxEntryBytes: Int, val maxEntries: Int)
  * `maxEntryBytes` and `maxEntries` bound decompression and central-directory resource use.
  */
 public class ZipReader private constructor(
-    source: RandomAccessSource,
+    private val source: RandomAccessSource,
     private val strictCrc: Boolean,
     limits: ZipLimits,
 ) {
@@ -171,6 +171,34 @@ public class ZipReader private constructor(
      */
     public fun readText(name: String, encodingHint: String? = null): String? =
         read(name)?.let { TextEncoding.decode(it, encodingHint) }
+
+    // What ZipPackage needs to copy an entry with its compressed bytes.
+
+    /** The length of the archive in bytes. */
+    internal val rawSize: Long get() = source.size
+
+    /** The name of entry [name] as the archive writes it, before its characters were decoded. */
+    internal fun rawName(name: String): ByteArray? = entries[name]?.nameBytes
+
+    /** The central directory with the place of each entry, or null when it cannot be read as one. */
+    internal fun rawDirectory(): ZipDirectory? = readZipDirectory(source.size) { position, length -> rawRead(position, length) }
+
+    /** [length] bytes of the archive from [position], or null when it does not have them. */
+    internal fun rawRead(position: Long, length: Int): ByteArray? {
+        if (position < 0 || length < 0 || position + length > source.size) return null
+        val out = ByteArray(length)
+        return lock.withLock {
+            runCatching {
+                var done = 0
+                while (done < length) {
+                    val n = source.read(position + done, out, done, length - done)
+                    if (n <= 0) return@runCatching null
+                    done += n
+                }
+                out
+            }.getOrNull()
+        }
+    }
 
     private class Body(val data: ByteArray, val crcOk: Boolean)
 

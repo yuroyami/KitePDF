@@ -3,6 +3,7 @@ package io.github.yuroyami.kitepdf.crypto.sig
 import io.github.yuroyami.kitepdf.PdfDocument
 import io.github.yuroyami.kitepdf.PdfRevocation
 import io.github.yuroyami.kitepdf.PdfSignatureValidation.Status
+import io.github.yuroyami.kitepdf.core.Sha1
 import io.github.yuroyami.kitepdf.crypto.sig.SigFixtures.CmsOptions
 import io.github.yuroyami.kitepdf.writer.PdfBuilder
 import io.github.yuroyami.kitepdf.writer.PdfSigner

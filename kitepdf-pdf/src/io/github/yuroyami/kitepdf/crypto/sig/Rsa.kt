@@ -1,5 +1,7 @@
 package io.github.yuroyami.kitepdf.crypto.sig
 
+import io.github.yuroyami.kitepdf.core.Sha1
+
 /** RSA signature verification: PKCS #1 v1.5 and PSS (RFC 8017, 8.2.2 and 8.1.2, #203). */
 internal object Rsa {
 

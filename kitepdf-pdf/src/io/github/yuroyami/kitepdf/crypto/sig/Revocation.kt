@@ -1,5 +1,7 @@
 package io.github.yuroyami.kitepdf.crypto.sig
 
+import io.github.yuroyami.kitepdf.core.Sha1
+
 /** What revocation data says about one certificate (#447). */
 internal enum class RevocationState { GOOD, REVOKED, UNKNOWN }
 

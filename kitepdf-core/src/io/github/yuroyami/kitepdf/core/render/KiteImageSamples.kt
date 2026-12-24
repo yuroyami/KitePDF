@@ -31,6 +31,18 @@ internal class KiteImageSamples private constructor(
     /** The bytes this holds: the encoded image. */
     val encodedSize: Int get() = bytes.size
 
+    /** The encoded image. */
+    val file: ByteArray get() = bytes
+
+    /** True for a JPEG 2000 image, false for a JPEG. */
+    val isJpx: Boolean get() = jpx
+
+    /** True when the samples are ink, which only the colour space of a PDF turns into colours. */
+    val isInk: Boolean get() = colorSpace == "DeviceCMYK"
+
+    /** True when the profile in the file applies to the samples, as a browser applies it. */
+    val usesProfile: Boolean get() = target is ColorTarget.Srgb
+
     /** True when [other] is the very array of the encoded image this holds, so it is not counted twice. */
     fun holds(other: ByteArray): Boolean = other === bytes
 

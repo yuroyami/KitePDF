@@ -206,4 +206,13 @@ class KiteXmlTest {
         assertEquals("svg", kept.name)
         assertEquals(listOf("xlink:href" to "a", "viewBox" to "0 0 1 1", "ID" to "x", "id" to "y"), kept.attrs.toList())
     }
+
+    @Test
+    fun a_declared_entity_may_have_any_xml_name() {
+        val xml = "<!DOCTYPE a [ <!ENTITY ns_svg \"one\"> <!ENTITY my-long.name-that-is-longer-than-any-of-html \"two\"> ]>" +
+            "<a b=\"&ns_svg;\">&my-long.name-that-is-longer-than-any-of-html; &no_name; a&b_c</a>"
+        val a = KiteXml.parse(xml).first("a")!!
+        assertEquals("one", a.attrs["b"])
+        assertEquals("two &no_name; a&b_c", a.text())
+    }
 }

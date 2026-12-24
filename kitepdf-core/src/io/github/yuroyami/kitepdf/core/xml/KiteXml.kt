@@ -138,7 +138,7 @@ public object KiteXml {
     }
 
     /** Whether an end tag of [name] starts after [from]. */
-    private fun hasEndTag(xml: String, from: Int, name: String): Boolean {
+    internal fun hasEndTag(xml: String, from: Int, name: String): Boolean {
         var at = xml.indexOf("</", from)
         while (at >= 0) {
             if (opensInRawText(xml, at, name)) return true
@@ -148,10 +148,10 @@ public object KiteXml {
     }
 
     /** The elements whose text is code, where a lone `<` is no tag. */
-    private val RAW_TEXT = setOf("script", "style")
+    internal val RAW_TEXT = setOf("script", "style")
 
     /** Whether the `<` at [at], inside the text of a [rawText] element, opens its end tag, a comment or a CDATA section. */
-    private fun opensInRawText(xml: String, at: Int, rawText: String): Boolean {
+    internal fun opensInRawText(xml: String, at: Int, rawText: String): Boolean {
         if (xml.startsWith("<!--", at) || xml.startsWith("<![CDATA[", at)) return true
         if (!xml.startsWith("</", at)) return false
         // The end tag of the element itself, with or without a namespace prefix.
@@ -165,7 +165,7 @@ public object KiteXml {
      * value may hold a `>` (XML 1.0, 2.3) and in HTML a `<` too, so the end is the first `>` outside
      * one. A quote that never closes is a typo, not a value, so the tag then ends at the first `>`.
      */
-    private fun tagEnd(xml: String, from: Int): Int {
+    internal fun tagEnd(xml: String, from: Int): Int {
         var quote = '\u0000'
         var afterEquals = false
         var i = from
@@ -243,14 +243,14 @@ public object KiteXml {
      * declares takes its replacement text, before HTML's table (#571). A name that ends in no
      * semicolon, or that no table has, stays as text. [depth] counts the entities being expanded.
      */
-    private fun decodeEntities(s: String, declared: DeclaredEntities? = null, depth: Int = 0, html: Boolean = false): String {
+    internal fun decodeEntities(s: String, declared: DeclaredEntities? = null, depth: Int = 0, html: Boolean = false): String {
         if ('&' !in s) return s
         val sb = StringBuilder(s.length)
         var i = 0
         while (i < s.length) {
             val c = s[i]
             if (c == '&') {
-                val semi = referenceEnd(s, i + 1)
+                val semi = referenceEnd(s, i + 1, declared)
                 if (semi > i + 1) {
                     val ent = s.substring(i + 1, semi)
                     val rep = when {
@@ -276,16 +276,18 @@ public object KiteXml {
     /**
      * The index of the `;` that ends a reference whose name starts at [from], or -1. A name is
      * letters and digits, or `#` and a number, no longer than the longest of HTML's names, so a
-     * lone `&` costs a short look and never a scan of the rest of the text.
+     * lone `&` costs a short look and never a scan of the rest of the text. A name that [declared]
+     * holds may have every character of an XML name, as the `&ns_svg;` of Adobe Illustrator does.
      */
-    private fun referenceEnd(s: String, from: Int): Int {
-        val stop = minOf(s.length, from + HtmlEntities.LONGEST + 1)
+    private fun referenceEnd(s: String, from: Int, declared: DeclaredEntities?): Int {
+        val stop = minOf(s.length, from + maxOf(HtmlEntities.LONGEST, declared?.longestName ?: 0) + 1)
         var i = from
         while (i < stop) {
             val c = s[i]
             when {
                 c == ';' -> return i
                 c in 'a'..'z' || c in 'A'..'Z' || c in '0'..'9' || (c == '#' && i == from) -> i++
+                declared != null && XmlEscape.isNameCharacter(c) -> i++
                 else -> return -1
             }
         }
@@ -293,14 +295,14 @@ public object KiteXml {
     }
 
     /** A DOCTYPE read to its end: the index just past its `>`, and the entities its internal subset declares. */
-    private class Doctype(val end: Int, val entities: DeclaredEntities?)
+    internal class Doctype(val end: Int, val entities: DeclaredEntities?)
 
     /**
      * The DOCTYPE whose body starts at [from], just past `<!DOCTYPE`, or null when it never ends.
      * A quoted literal, and an internal subset in brackets with its declarations, comments and
      * literals, may hold a `>` that ends nothing (XML 1.0, 2.8).
      */
-    private fun readDoctype(xml: String, from: Int): Doctype? {
+    internal fun readDoctype(xml: String, from: Int): Doctype? {
         var i = from
         var entities: DeclaredEntities? = null
         while (i < xml.length) {
@@ -363,8 +365,11 @@ public object KiteXml {
      * expansion stops at a depth and spends a budget of characters for the whole document, so
      * entities that nest cannot grow a page of markup into gigabytes.
      */
-    private class DeclaredEntities(private val internal: Map<String, String>, private val external: Set<String>) {
+    internal class DeclaredEntities(private val internal: Map<String, String>, private val external: Set<String>) {
         private var budget = EXPANSION_BUDGET
+
+        /** The length of the longest declared name. */
+        val longestName: Int = maxOf(internal.keys.maxOfOrNull { it.length } ?: 0, external.maxOfOrNull { it.length } ?: 0)
 
         /** What `&name;` stands for, or null when the subset does not declare it or it may expand no further. */
         fun expand(name: String, depth: Int): String? {

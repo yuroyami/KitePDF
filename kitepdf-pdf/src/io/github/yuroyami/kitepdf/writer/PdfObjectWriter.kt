@@ -13,6 +13,7 @@ import io.github.yuroyami.kitepdf.core.parser.PdfReal
 import io.github.yuroyami.kitepdf.core.parser.PdfReference
 import io.github.yuroyami.kitepdf.core.parser.PdfStream
 import io.github.yuroyami.kitepdf.core.parser.PdfString
+import io.github.yuroyami.kitepdf.core.toPlainDecimal
 
 /**
  * Serializes the [PdfObject] model back to spec-compliant PDF syntax
@@ -67,23 +68,7 @@ public object PdfObjectWriter {
      * coordinates and matrices) with trailing zeros trimmed. NaN/Infinity are
      * not representable in PDF, so they degrade to "0".
      */
-    public fun formatReal(d: Double): String {
-        if (d.isNaN() || d.isInfinite() || d == 0.0) return "0"
-        val neg = d < 0.0
-        val v = if (neg) -d else d
-        val sign = if (neg) "-" else ""
-        // Beyond ~1e12 the fixed-point scaling below would overflow Long; such
-        // magnitudes never occur in real PDFs, so fall back to integer form.
-        if (v >= 1e12) return sign + v.toLong().toString()
-
-        val scale = 1_000_000L
-        val scaled = (v * scale + 0.5).toLong()
-        val intPart = scaled / scale
-        val fracPart = scaled % scale
-        if (fracPart == 0L) return sign + intPart.toString()
-        val frac = fracPart.toString().padStart(6, '0').trimEnd('0')
-        return "$sign$intPart.$frac"
-    }
+    public fun formatReal(d: Double): String = d.toPlainDecimal()
 
     /* ─── Strings (§7.3.4) ───────────────────────────────────────────────── */
 

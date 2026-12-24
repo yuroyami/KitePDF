@@ -8,6 +8,7 @@ import io.github.yuroyami.kitepdf.core.KiteRectangle
 import io.github.yuroyami.kitepdf.content.ContentStreamParser
 import io.github.yuroyami.kitepdf.content.Operation
 import io.github.yuroyami.kitepdf.core.ByteArrayBuilder
+import io.github.yuroyami.kitepdf.core.Sha1
 import io.github.yuroyami.kitepdf.core.font.PdfFont
 import io.github.yuroyami.kitepdf.core.parser.PdfBoolean
 import io.github.yuroyami.kitepdf.core.parser.PdfDictionary
@@ -348,7 +349,7 @@ public class PdfEditor internal constructor(
             val vri = LinkedHashMap((dss["VRI"]?.resolve(effective) as? PdfDictionary)?.map ?: emptyMap())
             for (signature in signatures) {
                 val contents = signature.contents ?: continue
-                val key = io.github.yuroyami.kitepdf.crypto.sig.Sha1.hash(contents).joinToString("") { (it.toInt() and 0xFF).toString(16).padStart(2, '0') }.uppercase()
+                val key = Sha1.hash(contents).joinToString("") { (it.toInt() and 0xFF).toString(16).padStart(2, '0') }.uppercase()
                 val entry = LinkedHashMap<String, PdfObject>()
                 if (added.getValue("Certs").isNotEmpty()) entry["Cert"] = io.github.yuroyami.kitepdf.core.parser.PdfArray(added.getValue("Certs"))
                 if (added.getValue("CRLs").isNotEmpty()) entry["CRL"] = io.github.yuroyami.kitepdf.core.parser.PdfArray(added.getValue("CRLs"))
