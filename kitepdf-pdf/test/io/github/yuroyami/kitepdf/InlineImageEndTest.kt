@@ -5,6 +5,7 @@ import io.github.yuroyami.kitepdf.content.Operation
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 /**
  * The data of an inline image is binary and can hold a space, `EI` and a space. The image ends where
@@ -60,5 +61,31 @@ class InlineImageEndTest {
         val text = ContentStreamParser.parse(image + "\nEI BT (".encodeToByteArray() + byteArrayOf(-1, -2, 1) + ") Tj ET".encodeToByteArray())
         assertEquals(listOf("BI", "BT", "Tj", "ET"), text.map(Operation::operator))
         assertEquals(image.size + 3, text[0].inlineImage!!.size)
+    }
+
+    /** What follows the `EI` of the first image is odd, and the operators up to the next image still run. */
+    @Test
+    fun odd_content_after_an_image_does_not_join_it_to_the_next_one() {
+        val image = "BI /W 2 /H 1 /BPC 8 /CS /G /F /AHx ID 8040>".encodeToByteArray()
+        fun page(after: ByteArray) = image + "\nEI".encodeToByteArray() + after + "0 0 5 5 re f\n".encodeToByteArray() + image + "\nEI Q".encodeToByteArray()
+        val high = byteArrayOf(-23)
+        for ((what, after) in listOf(
+            "NUL" to byteArrayOf(0),
+            "unknown operator" to " 1 foo ".encodeToByteArray(),
+            "comment" to " % caf".encodeToByteArray() + high + "\n".encodeToByteArray(),
+            "name" to " /caf".encodeToByteArray() + high + " gs ".encodeToByteArray(),
+        )) {
+            val ops = ContentStreamParser.parse(page(after)).map(Operation::operator)
+            assertEquals(listOf("BI", "re", "f", "BI", "Q"), ops.filterNot { it == "foo" || it == "gs" }, what)
+        }
+    }
+
+    @Test
+    fun many_images_before_an_unknown_operator_take_linear_time() {
+        val one = "BI /W 1 /H 1 /BPC 8 /CS /G /F /AHx ID 80> EI foo\n"
+        val start = kotlin.time.TimeSource.Monotonic.markNow()
+        val ops = ContentStreamParser.parse(one.repeat(40_000).encodeToByteArray())
+        assertEquals(40_000, ops.count { it.operator == "BI" })
+        assertTrue(start.elapsedNow().inWholeSeconds < 20, "took ${start.elapsedNow()}")
     }
 }

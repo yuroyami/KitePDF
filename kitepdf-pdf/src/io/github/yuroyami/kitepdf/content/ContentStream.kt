@@ -424,7 +424,10 @@ public object ContentStreamParser {
      * The whitespace-before requirement is relaxed to "start of data" so a
      * payload ending flush against `EI` (…dataEI) is matched (bug #2).
      *
-     * If content follows none, the first at a boundary ends the image.
+     * If content follows none before the `BI` of the next image or the end, the first at a boundary
+     * ends the image: a page may go on with an operator that this parser does not know, and the
+     * next image and all between would be lost with it. The `BI` also keeps the scans of a page with
+     * many such images linear.
      * If no boundary-valid `EI` exists, fall back to the first raw `EI` so the
      * scan cannot run to EOF and swallow the remainder of the page. If there is
      * none at all, position at EOF.
@@ -435,14 +438,19 @@ public object ContentStreamParser {
         var firstRaw = -1
         var firstAtBoundary = -1
         while (i <= bytes.size - 2) {
-            if (bytes[i] == 'E'.code.toByte() && bytes[i + 1] == 'I'.code.toByte()) {
-                if (firstRaw < 0) firstRaw = i
+            if (bytes[i + 1] == 'I'.code.toByte() && (bytes[i] == 'E'.code.toByte() || bytes[i] == 'B'.code.toByte())) {
                 val prevOk = i == dataStart ||
                     Lexer.isWhitespace(bytes[i - 1].toInt() and 0xFF)
                 val after = if (i + 2 < bytes.size) bytes[i + 2].toInt() and 0xFF else -1
                 val nextOk = after == -1 ||
                     Lexer.isWhitespace(after) ||
                     Lexer.isDelimiter(after)
+                if (bytes[i] == 'B'.code.toByte()) {
+                    if (prevOk && nextOk && firstRaw >= 0) break
+                    i++
+                    continue
+                }
+                if (firstRaw < 0) firstRaw = i
                 if (prevOk && nextOk) {
                     if (contentFollows(bytes, i + 2)) {
                         reader.seek(i + 2)
@@ -457,14 +465,15 @@ public object ContentStreamParser {
     }
 
     /**
-     * Whether the bytes from [at] read as page content: no control byte and no byte past ASCII among
-     * the first few outside a string, and the first keyword is an operator of ISO 32000-1, Annex A.
+     * Whether the bytes from [at] read as page content: no control byte but white space (a NUL is one,
+     * ISO 32000-1, 7.2.2, Table 1) and no byte past ASCII among the first few outside a string, and
+     * the first keyword is an operator of Annex A.
      */
     private fun contentFollows(bytes: ByteArray, at: Int): Boolean {
         for (i in at until minOf(at + PROBED_BYTES, bytes.size)) {
             val b = bytes[i].toInt() and 0xFF
             if (b == '('.code) break // a string holds any byte
-            if (b !in 0x20..0x7E && b != 9 && b != 10 && b != 12 && b != 13) return false
+            if (b !in 0x20..0x7E && !Lexer.isWhitespace(b)) return false
         }
         // A bounded copy, so a string that never ends costs a few bytes for each EI and not the rest of the page.
         val end = minOf(at + PROBED_TOKENS_BYTES, bytes.size)
