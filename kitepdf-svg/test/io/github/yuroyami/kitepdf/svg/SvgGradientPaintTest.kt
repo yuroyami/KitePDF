@@ -85,6 +85,30 @@ class SvgGradientPaintTest {
         mm.assertPixel(0x0000FF, 40, 50, "mm")
     }
 
+    /** #1342: the box of a curve is the box of the curve, not of its control points (SVG 2, 8.10). */
+    @Test
+    fun a_bounding_box_is_tight_around_a_curve() {
+        val down = "<linearGradient id='g' x2='0' y2='1'>$redBlue</linearGradient>"
+        val quad = drawSvg("$down<path fill='url(#g)' d='M0 75 Q50 -25 100 75Z'/>")
+        quad.assertPixel(0xED0012, 50, 28)
+        quad.assertPixel(0x7D0082, 50, 50)
+        quad.assertPixel(0x0800F7, 50, 73)
+        // A cubic of the same height: its control points at y 5 reach only y 22.5.
+        val cubic = drawSvg("$down<path fill='url(#g)' d='M0 75 C0 5 100 5 100 75Z'/>")
+        cubic.assertPixel(0xF9000A, 50, 23, tolerance = 8)
+        // The unit clip square covers the shape's box, so nothing of the band above y 25 comes from it.
+        val clip = drawSvg(
+            "<clipPath id='c' clipPathUnits='objectBoundingBox'><rect width='1' height='.5'/></clipPath>" +
+                "<path fill='#f00' clip-path='url(#c)' d='M0 75 Q50 -25 100 75Z'/>",
+        )
+        clip.assertPixel(0xFF0000, 50, 48)
+        clip.assertPixel(0xFFFFFF, 50, 52)
+        // An ellipse from four arcs keeps its box.
+        val arcs = drawSvg("$down<path fill='url(#g)' d='M10 50 A40 25 0 0 1 50 25 A40 25 0 0 1 90 50 A40 25 0 0 1 50 75 A40 25 0 0 1 10 50Z'/>")
+        arcs.assertPixel(0x7D0082, 50, 50)
+        arcs.assertPixel(0xF2000D, 50, 27)
+    }
+
     /** #1350: the initial stroke is none, for a line too (SVG 2, 13.5.1). */
     @Test
     fun a_line_without_a_stroke_does_not_show() {

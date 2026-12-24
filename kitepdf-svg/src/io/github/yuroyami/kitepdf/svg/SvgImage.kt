@@ -1863,7 +1863,10 @@ public class SvgImage private constructor(
         return g to m
     }
 
-    /** [minX, minY, maxX, maxY] over the path's points, or null when it has no area. */
+    /**
+     * [minX, minY, maxX, maxY] of the path's geometry, or null when it has no area. A curve counts
+     * where it reaches, not its control points (SVG 2, 8.10; #1342).
+     */
     private fun boundsOf(path: KitePath): DoubleArray? {
         var minX = Double.MAX_VALUE
         var minY = Double.MAX_VALUE
@@ -1875,15 +1878,55 @@ public class SvgImage private constructor(
             if (y < minY) minY = y
             if (y > maxY) maxY = y
         }
-        for (seg in path.segments) when (seg) {
-            is KitePath.Segment.MoveTo -> add(seg.x, seg.y)
-            is KitePath.Segment.LineTo -> add(seg.x, seg.y)
-            is KitePath.Segment.CurveTo -> { add(seg.x1, seg.y1); add(seg.x2, seg.y2); add(seg.x3, seg.y3) }
-            is KitePath.Segment.QuadTo -> { add(seg.x1, seg.y1); add(seg.x2, seg.y2) }
-            else -> {}
+        // The point where the current curve starts, and where its subpath does.
+        var cx = 0.0
+        var cy = 0.0
+        var sx = 0.0
+        var sy = 0.0
+        fun cubic(x1: Double, y1: Double, x2: Double, y2: Double, x: Double, y: Double) {
+            fun at(p0: Double, p1: Double, p2: Double, p3: Double, t: Double): Double {
+                val u = 1 - t
+                return u * u * u * p0 + 3 * u * u * t * p1 + 3 * u * t * t * p2 + t * t * t * p3
+            }
+            for (t in extremes(cx, x1, x2, x) + extremes(cy, y1, y2, y)) add(at(cx, x1, x2, x, t), at(cy, y1, y2, y, t))
+        }
+        for (seg in path.segments) {
+            when (seg) {
+                is KitePath.Segment.MoveTo -> { cx = seg.x; cy = seg.y; sx = cx; sy = cy }
+                is KitePath.Segment.LineTo -> { cx = seg.x; cy = seg.y }
+                is KitePath.Segment.CurveTo -> { cubic(seg.x1, seg.y1, seg.x2, seg.y2, seg.x3, seg.y3); cx = seg.x3; cy = seg.y3 }
+                is KitePath.Segment.QuadTo -> {
+                    // The same curve as a cubic: each control point two thirds of the way to the quadratic's.
+                    cubic(
+                        cx + (seg.x1 - cx) * 2 / 3, cy + (seg.y1 - cy) * 2 / 3,
+                        seg.x2 + (seg.x1 - seg.x2) * 2 / 3, seg.y2 + (seg.y1 - seg.y2) * 2 / 3, seg.x2, seg.y2,
+                    )
+                    cx = seg.x2; cy = seg.y2
+                }
+                KitePath.Segment.Close -> { cx = sx; cy = sy }
+            }
+            add(cx, cy)
         }
         if (maxX <= minX || maxY <= minY) return null
         return doubleArrayOf(minX, minY, maxX, maxY)
+    }
+
+    /** Where one coordinate of a cubic curve turns back, as values of t strictly inside 0 to 1. */
+    private fun extremes(p0: Double, p1: Double, p2: Double, p3: Double): List<Double> {
+        // Both control values between the ends: the curve stays between them too.
+        if (minOf(p1, p2) >= minOf(p0, p3) && maxOf(p1, p2) <= maxOf(p0, p3)) return emptyList()
+        // The derivative over 3: a t^2 + b t + c.
+        val a = p3 - 3 * p2 + 3 * p1 - p0
+        val b = 2 * (p2 - 2 * p1 + p0)
+        val c = p1 - p0
+        val scale = maxOf(abs(a), abs(b), abs(c))
+        val roots = if (abs(a) <= scale * 1e-12) {
+            if (b == 0.0) emptyList() else listOf(-c / b)
+        } else {
+            val d = b * b - 4 * a * c
+            if (d < 0.0) emptyList() else sqrt(d).let { listOf((-b + it) / (2 * a), (-b - it) / (2 * a)) }
+        }
+        return roots.filter { it > 0.0 && it < 1.0 }
     }
 
     /** [path] with every point pushed through [m]. */
