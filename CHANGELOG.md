@@ -9,6 +9,66 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `EpubBuilder` makes an EPUB 3 book: chapters from HTML, XHTML, SVG or text, all metadata, navigation, fonts,
+  fixed layout, right-to-left and vertical books, and narration (#1375).
+- `EpubDocument.edit()` changes an EPUB 2 or 3 book: metadata, cover, chapters, files and navigation. It joins
+  and splits books. What it does not change stays byte for byte (#1375).
+- An FB2, Kindle, HTML or text book saves as an EPUB 3 book with `edit().save()` (#1375).
+- `EpubMetadata` has the subtitle, the contributors with their roles, the identifiers, the publisher, the date,
+  the description, the subjects, the rights, the series, the accessibility metadata and more (#1233).
+  `EpubDocument.pageList`, `landmarks` and `printPageOf` give the page numbers of the printed edition and the
+  parts of the book (#1219).
+- `CbzBuilder` makes a CBZ comic from images, with ComicInfo metadata, page types and bookmarks.
+  `CbzDocument.edit()` changes a comic: metadata, pages and cover. It joins comics, takes pages out as a comic
+  of their own, and saves a CBR, CB7 or CBT as a CBZ. What it does not change keeps its bytes (#1374).
+- `CbzMetadata` has a typed property for every field of ComicInfo 2.0 and the 2.1 draft, and
+  `CbzDocument.coverIndex` gives the cover (#1374).
+- `SvgBuilder` makes SVG images: shapes, text, images, gradients, patterns, clips, masks, markers, symbols and
+  links. `SvgDocument.edit()` changes an image and keeps everything else byte for byte: find elements with CSS
+  selectors, move, resize, crop, merge and edit the metadata (#1376).
+- `KitePage.toSvg()` and `SvgCanvas` save a page of any format as SVG, with the text as outlines, as outlines
+  with selectable text, or as text with its fonts. `.svgz` files open and can be written, and `KiteGzip` packs
+  and unpacks gzip (#1376).
+- SVG animations play, SMIL and CSS, in an image of its own and in a book. `KitePage.motion` gives the page at
+  any time, for a player or an export (#1378).
+- `SvgScriptRunner` in `kitepdf-javascript` runs the scripts of an SVG image over the DOM that the scripts of a
+  book have: load events, taps, moves and keys, timers and animation frames. Scripts can begin, end, pause and
+  seek its animations (#1377, #1378).
+- The DOM for scripts has the SVG interfaces: lengths, lists, matrices and angles, `getBBox`, `getCTM`,
+  `getTotalLength`, `getPointAtLength`, the text measuring methods, `isPointInFill` and `isPointInStroke`
+  (#1377).
+- Style rules in an SVG can use attributes, combinators and pseudo-classes such as `:not()` and `:nth-child()`
+  (#1358).
+- `XpsBuilder` makes an XPS or OpenXPS document: text in embedded fonts, paths, gradients, images, visual
+  brushes, links, an outline, a reading order, thumbnails and print tickets. `XpsDocument.edit()` changes a
+  document: metadata, outline, pages, page sizes, stamps, pages of other documents, and XPS to OpenXPS and back.
+  What it does not change keeps its bytes (#1379).
+- `XpsDocument.properties`, `flavor` and `isSigned` (#1379).
+- `XpsDocument.signatures` checks digital signatures by OPC and by the signing policy of ECMA-388, and
+  `XpsSigner` makes them with a key that stays in your app. A document can also ask for signatures, with
+  `signatureRequest` (#1391).
+- `EpubDocument.signatures` checks the signatures in `META-INF/signatures.xml` and says which files each one
+  covers, and `EpubSigner` adds one (#1391).
+- `convertTo` saves a document of any format as PDF, XPS, EPUB, CBZ or SVG, with progress, cancellation and a
+  report of the problems page by page (#1380).
+- `PdfBuilder.addPage` and `addDocument` take pages of any format that KitePDF opens, with their links, the
+  outline and the metadata. Text stays text, shapes stay shapes, and a JPEG keeps its bytes. `XpsBuilder` has
+  the same two calls (#1379, #1380).
+- `PdfCanvas`, a `KiteCanvas` that writes a PDF page, with `PdfBuilder.drawnPage` and `newPageCanvas`, and
+  `ContentStreamBuilder.drawing` for a page or a drawing inside a page (#1380).
+- `PdfBuilder.write` and `CbzBuilder.write` send a document to a sink page by page, so a long book needs the
+  memory of one page. `PdfBuilder` also has `link`, `language`, `viewerPreferences`, `pageLayout`, `pageMode`
+  and `buildTo` (#1380).
+- `shapedText` and `paragraph` on XPS pages, for Arabic, Indic and other scripts that need shaping (#1380).
+- `KitePaperSize`, `KiteOutlineItem.targetY` and `PdfDestination.topOn` (#1380).
+- `KitePage.toPng`, `toJpeg` and `toRaster` make the image of a page of any format in plain Kotlin, on every
+  target. `KiteDocument.search` and `KitePage.extractText` work for every format. The platform renderers and the
+  new `Canvas2dPageRasterizer` for the browser take a page of any format too (#1387).
+- `readingOrder()` works on XPS, SVG and comic pages, so `KiteDocView` gives a screen reader their text and
+  pictures. XPS follows the `StoryFragments` part, SVG follows SVG Accessibility API Mappings 1.0, and a comic
+  page is a picture with the name of its bookmark (#1390).
+- `KiteReadingItem.description` holds the longer description of a picture, which the viewer says after the name.
+  `KiteViewerStrings.image` is what it says for a picture without a name (#1390).
 - `XmlDocument` in `kitepdf-core`, an XML tree to read, change and write again. What nobody changed is written as
   it was, character for character: comments, white space, prefixes and the order of the attributes. `XmlWriter`
   writes new markup, and `XmlEscape` escapes text and attribute values (#1373).
@@ -17,11 +77,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A CBT comic made with `tar -c .` shows its metadata (#1374).
+- A contents entry of an FB2 book goes to its section, not to the start of the chapter (#1375).
+- A space with a position of its own separates two words in the text of an SVG (#1376). SVG text with both a
+  fill and a stroke is once in the text of the page, not twice (#1390).
+- A negative `stroke-dashoffset` in an SVG moves the dashes (#1378).
+- A link inside an inline `<svg>` of a book is a link of the page. `compareDocumentPosition` answers for every
+  node (#1377).
+- The viewer follows the size of a page that a script resized (#1377). A page with an animated image that takes
+  long to draw no longer stands still (#1378).
+- The outline of a PDF keeps its places on the page as `KiteOutlineItem.targetY`, and a stamp respects the
+  `/UserUnit` of a source page (#1380).
 - An entity that a document type declares under a name with an underscore, a hyphen or a period now reads as its
   text, in EPUB, SVG and XPS markup. Adobe Illustrator declares its namespaces as such entities (#1373).
 
 ### Changed
 
+- `KitePage.hyperlinks` is no longer empty for a PDF page: `PdfPage.hyperlinks` gives the links that lead to an
+  address or to a page, as every other format does (#1380).
+- A stamp of `PdfEditor.stampPage` takes images, embedded fonts, opacity and drawings, and the index of a page.
+  It threw for them before (#1380).
+- A PDF page longer than 14,400 points gets a `/UserUnit` (#1380).
+- `SvgDocument.metadata`, `XpsDocument.metadata` and `XpsDocument.outline` give what the file says (#1376,
+  #1379).
+- `KitePage.readingOrder()` gives the blocks of text of a page whose source has no structure. The text and the
+  named parts of an `<svg>` in a book follow the name of the `<svg>` (#1390).
+- A tap in a book reaches the shape inside an inline SVG, not only the `svg` element (#1377).
+  `KiteDocViewState.animateImages` also turns the animations of SVGs on and off (#1378).
+- The cryptography behind signatures moved to `kitepdf-core`. `Sha256` and `Sha512` are type aliases now, and
+  the constructors of `KiteReadingItem` and `KiteViewerStrings` have one more parameter, so a library built
+  against an earlier KitePDF must be built again (#1390, #1391).
 - `kitepdf-core` depends on ImageKodec 0.5.0, up from 0.4.0. `kitepdf-net` depends on Ktor 3.6.3, up from
   3.6.2. `kitepdf-epub` depends on kotlinx.coroutines 1.12.0-rc01, up from 1.11.0.
 - `kitepdf-core` uses the vector layer of KiteCanvas (`kitecanvas-vector` 0.3.0) for its geometry and its pure

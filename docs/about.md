@@ -1,6 +1,6 @@
 # About KitePDF
 
-KitePDF is a Kotlin Multiplatform library for documents. It reads and shows PDF, EPUB 2 and 3, CBZ, SVG, and XPS or OpenXPS. It also creates and edits PDF files.
+KitePDF is a Kotlin Multiplatform library for documents. It reads, shows, creates and edits PDF, EPUB 2 and 3, CBZ, SVG, and XPS or OpenXPS, and it saves a document of one format as another.
 
 ## Design
 
@@ -29,18 +29,22 @@ KitePDF is not at version 1.0 yet, so its public API can change in a minor relea
 | --- | --- |
 | Formats | PDF, EPUB 2 and 3, CBZ comic archives, SVG, and XPS or OpenXPS. `KiteDoc.open` opens each of them. |
 | Viewing | Continuous and paged layouts, two-page spreads, right-to-left page order, pinch zoom, pan, double-tap zoom, text selection, search highlights, an outline panel and link taps |
-| Text | Text extraction, structured text with positions, and search, for PDF and EPUB |
+| Text | Text extraction, structured text with positions, and search, for every format that has text |
 | EPUB | Reflowable and fixed-layout books: the CSS cascade, embedded fonts (TTF, OTF, WOFF and WOFF2), hyphenation in more than 60 languages, CJK justification, ruby, vertical writing in both directions, floats, tables, absolute positioning, an accessible reading order and reader settings |
 | Forms | Read and fill text, checkbox, radio and choice fields |
-| JavaScript | The scripts of PDF forms and EPUB books, with `kitepdf-javascript` |
+| JavaScript | The scripts of PDF forms, EPUB books and SVG images, with `kitepdf-javascript` |
+| Animation | SVG images with SMIL and CSS animations, and animated GIF, PNG and WebP images. For an export, `KitePage.motion` gives the page of an SVG at any time, and `KitePage.animations` the frames of an image. |
+| Accessibility | A reading order for screen readers in every format: the tags of a PDF, the structure of an XPS page, the elements of a book or an SVG |
 | Media | The audio and video of EPUB books and their media overlays, with `kitepdf-media` |
 | Encryption | Open, edit and create PDF files with a password. New encryption uses AES-256 (revision 6). |
-| Editing | Fill forms, stamp pages, change the page order, and redact content. A redaction removes the content, not only covers it. Save incrementally or rewrite the whole file. |
-| Creating | Text in the standard fonts or in embedded fonts (as a subset), shapes, images and colors |
+| Editing a PDF | Fill forms, stamp pages, change the page order, and redact content. A redaction removes the content, not only covers it. Save incrementally or rewrite the whole file. |
+| Editing the other formats | EPUB: metadata, chapters, contents, cover and files. CBZ: metadata and pages. SVG: elements, styles, size and crop. XPS: pages, stamps, outline and metadata. What you do not change keeps its bytes. |
+| Creating | PDF, EPUB 3, CBZ, SVG, and XPS or OpenXPS documents, with text in embedded fonts (as a subset), shapes, images, gradients, links, an outline and metadata |
+| Converting | A page of any format draws into a PDF, an SVG or an XPS page as vectors, and `convertTo` saves a whole document as PDF, XPS, EPUB, CBZ or SVG. A Kindle, FB2, HTML or text book becomes an EPUB. |
 | Images | ImageKodec, a pure-Kotlin codec library, decodes PNG, JPEG, GIF, BMP, TIFF, WebP, AVIF, JPEG XL and JPEG 2000 images, and the JBIG2 and CCITT data of PDF files |
 | Color | Device color spaces, CalGray and CalRGB, Lab, Indexed, Separation and DeviceN. ICC profiles for gray, RGB and CMYK, with matrix and TRC or with lookup tables, through the rendering intent of the document. A CMYK output intent converts DeviceCMYK. |
-| Signing | `PdfSigner` prepares the signature field and the byte range, then embeds the CMS signature. Your app makes the signature with its own key. |
-| Signature validation | CMS, CAdES and PKCS #1 signatures and document timestamps, with RSA and ECDSA. The result gives the signer, the certificate chain, the trust in the anchors that you give, and the changes made after signing. |
+| Signing | PDF, XPS and EPUB. `PdfSigner`, `XpsSigner` and `EpubSigner` give your app the bytes to sign, then embed the signature that it makes with its own key. |
+| Signature validation | PDF: CMS, CAdES and PKCS #1 signatures and document timestamps, with RSA and ECDSA. The result gives the signer, the certificate chain, the trust in the anchors that you give, and the changes made after signing. XPS and EPUB: XML signatures, with what each one covers. |
 
 The README lists [a few limitations to know about](https://github.com/yuroyami/KitePDF#a-few-limitations-to-know-about). Missing features and known bugs are [open issues](https://github.com/yuroyami/KitePDF/issues).
 

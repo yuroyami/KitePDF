@@ -1,6 +1,6 @@
 # Reading EPUBs
 
-`EpubDocument` reads EPUB 2 and EPUB 3 books, both reflowable and fixed-layout. It is in the `kitepdf-epub` artifact, which the `kitepdf` artifact includes. A book renders through the same canvas as a PDF, so the Compose viewer, the headless renderers, search and text selection work the same way for both formats.
+`EpubDocument` reads EPUB 2 and EPUB 3 books, both reflowable and fixed-layout. It is in the `kitepdf-epub` artifact, which the `kitepdf` artifact includes. A book renders through the same canvas as a PDF, so the Compose viewer, the headless renderers, search and text selection work the same way for both formats. To make a book or to change one, see [Creating and editing EPUBs](writing-epub.md).
 
 [EPUB conformance](epub-conformance.md) shows how KitePDF does against the W3C EPUB 3 test suite, test by test.
 

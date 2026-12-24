@@ -1,6 +1,6 @@
 # KitePDF
 
-A pure-Kotlin document engine for Kotlin Multiplatform. You can read, create, edit and render PDF files, read and render EPUB 2 and 3 books (audio and video included), and run the JavaScript of both formats, all from `commonMain`. KitePDF can also read and render CBZ comics, SVG images, and XPS or OpenXPS documents.
+A pure-Kotlin document engine for Kotlin Multiplatform. You can read, create, edit and render PDF files, EPUB 2 and 3 books (audio and video included), CBZ comics, SVG images, and XPS or OpenXPS documents, and save a document of one format as another, all from `commonMain`. PDF forms, EPUB books and SVG images run their own JavaScript.
 
 ```kotlin
 val doc = PdfDocument.open(bytes)
@@ -36,10 +36,10 @@ That means the logic lives in `commonMain` instead of being handed off to a diff
 | Format | View in Compose | Render to image | Edit | Create | JavaScript |
 | --- | :---: | :---: | :---: | :---: | :---: |
 | **PDF** | ✓ | ✓ | ✓ | ✓ | ✓ |
-| **EPUB 2 and 3** | ✓ | ✓ | Not yet | Not yet | ✓ |
-| **CBZ** | ✓ | ✓ | Not yet | Not yet | n/a |
-| **SVG** | ✓ | ✓ | Not yet | Not yet | Not yet |
-| **XPS and OpenXPS** | ✓ | ✓ | Not yet | Not yet | n/a |
+| **EPUB 2 and 3** | ✓ | ✓ | ✓ | ✓ | ✓ |
+| **CBZ** | ✓ | ✓ | ✓ | ✓ | n/a |
+| **SVG** | ✓ | ✓ | ✓ | ✓ | ✓ |
+| **XPS and OpenXPS** | ✓ | ✓ | ✓ | ✓ | n/a |
 
 ## Install
 
@@ -64,10 +64,14 @@ The `kitepdf` artifact holds every format. [Getting started](getting-started.md)
 | [Reading PDFs](reading.md) | Text, metadata, outlines, annotations, forms, encryption |
 | [Reading EPUBs](epub.md) | Pagination, reader settings, search, typography |
 | [EPUB audio and video](media.md) | Playback of `<audio>`, `<video>` and media overlays |
-| [XPS and OpenXPS](xps.md) | Fixed-layout XPS documents |
-| [Creating PDFs](writing.md) | The builder DSL, fonts and images |
+| [Creating PDFs](writing.md) | The builder DSL, fonts, images, and pages of any other format |
 | [Editing and redaction](editing.md) | Forms, stamps, page changes, redaction, saving |
-| [Headless rendering](rendering.md) | A page to PNG, `Bitmap` or `NSData` without a UI |
-| [JavaScript](javascript.md) | The scripts of PDF forms and EPUB books |
+| [Creating and editing EPUBs](writing-epub.md) | A new book, changes to a book, FB2, Kindle and HTML books as EPUB |
+| [Comics](comics.md) | CBZ: `ComicInfo.xml`, a new comic, changes to a comic, CBR and CB7 as CBZ |
+| [SVG](svg.md) | A new image, changes to an image, any page as SVG, animation |
+| [XPS and OpenXPS](xps.md) | Read, create and edit XPS documents |
+| [Converting between formats](converting.md) | Any document as PDF, XPS, CBZ, EPUB or SVG |
+| [Headless rendering](rendering.md) | A page of any format to PNG, JPEG, `Bitmap` or `NSData` without a UI |
+| [JavaScript](javascript.md) | The scripts of PDF forms, EPUB books and SVG images |
 | [Recipes](recipes.md) | Short patterns for common tasks |
 | [Platform support](platforms.md) | What runs where |

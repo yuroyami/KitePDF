@@ -74,9 +74,9 @@ import kotlin.time.TimeSource
  * [KiteDocView] from anywhere: navigation buttons in your top bar, a zoom
  * slider, a HUD overlay. The state object is the single point of control.
  *
- * Takes any [KiteDocument], so a [io.github.yuroyami.kitepdf.PdfDocument] and
- * an `EpubDocument` both go here; one viewer
- * path serves both formats.
+ * Takes any [KiteDocument]: a [io.github.yuroyami.kitepdf.PdfDocument], an
+ * `EpubDocument`, a comic, an SVG image or an XPS document. One viewer path
+ * serves every format.
  *
  * The state is saved with [KiteDocViewState.saver], so the reading position
  * survives a configuration change and the end of the process. The state is

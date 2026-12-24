@@ -13,7 +13,7 @@ product:
     - macosArm64
 
 description: >-
-  Compose Multiplatform viewer for KitePDF - one KiteDocView composable that renders PDF and EPUB pages into a
+  Compose Multiplatform viewer for KitePDF - one KiteDocView composable that renders the pages of every format into a
   Compose Canvas, with zoom, paging, text selection and navigation widgets.
 
 apply:
