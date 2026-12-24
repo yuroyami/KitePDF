@@ -127,7 +127,8 @@ internal class CompositeFont(
      * The Unicode text of the code of [count] bytes at [offset], whose CID is [cid]. ISO
      * 32000-1, 9.10.2: the ToUnicode map first. Without one, the code of a Unicode-keyed
      * CMap is its own UTF-16 text, and a CID of an Adobe CJK collection finds its text in
-     * that collection's UCS2 CMap (#309). Empty when none of them applies.
+     * that collection's UCS2 CMap (#309). A code that the ToUnicode map leaves out takes those
+     * rules too, and one replacement character when none applies (#1115). Without a map it is then empty.
      */
     fun textOf(bytes: ByteArray, offset: Int, count: Int, cid: Int): String {
         // ISO 32000-1, 9.10.3: the ToUnicode CMap maps the codes of the font's encoding, which the
@@ -137,8 +138,12 @@ internal class CompositeFont(
             var code = 0
             for (k in offset until offset + count) code = (code shl 8) or (bytes[k].toInt() and 0xFF)
             cmap.textFor(code)?.let { return it }
-            return cmap.decodeAll(bytes.copyOfRange(offset, offset + count))
         }
+        return encodedText(bytes, offset, count, cid).ifEmpty { if (toUnicode != null) "\uFFFD" else "" }
+    }
+
+    /** The text of a code from the font's encoding and character collection, or empty. */
+    private fun encodedText(bytes: ByteArray, offset: Int, count: Int, cid: Int): String {
         if (unicodeKeyed) {
             return CharArray(count / 2) { i ->
                 (((bytes[offset + 2 * i].toInt() and 0xFF) shl 8) or (bytes[offset + 2 * i + 1].toInt() and 0xFF)).toChar()
