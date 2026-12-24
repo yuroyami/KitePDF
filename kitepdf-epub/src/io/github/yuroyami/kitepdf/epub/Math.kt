@@ -47,8 +47,11 @@ internal sealed class MathNode {
     /** `mfrac`; [thickness] in ems, or null for the default rule. */
     class Fraction(val numerator: MathNode, val denominator: MathNode, val thickness: Double?) : MathNode()
 
-    /** `msub`, `msup`, `msubsup`, and the post-scripts of `mmultiscripts`. */
+    /** `msub`, `msup`, `msubsup`. */
     class Scripts(val base: MathNode, val sub: MathNode?, val sup: MathNode?) : MathNode()
+
+    /** `mmultiscripts`: pairs of a subscript and a superscript, [post] after the base and [pre] before it (MathML Core, 3.4.3). */
+    class MultiScripts(val base: MathNode, val post: List<Pair<MathNode?, MathNode?>>, val pre: List<Pair<MathNode?, MathNode?>>) : MathNode()
 
     /** `munder`, `mover`, `munderover`. */
     class UnderOver(val base: MathNode, val under: MathNode?, val over: MathNode?, val accent: Boolean, val accentUnder: Boolean) : MathNode()
@@ -94,6 +97,15 @@ internal object MathParser {
     private fun argOrNull(el: KiteXmlNode.Element, i: Int, depth: Int): MathNode? =
         elements(el).getOrNull(i)?.takeIf { it.tag != "none" }?.let { node(it, depth + 1) }
 
+    /** The children after the base are pairs of a subscript and a superscript. Those after `mprescripts` go before the base. */
+    private fun multiScripts(el: KiteXmlNode.Element, depth: Int): MathNode {
+        val children = elements(el)
+        val cut = children.indexOfFirst { it.tag == "mprescripts" }.let { if (it < 0) children.size else it }
+        fun pairs(from: Int, to: Int) = (from until to step 2).map { i -> argOrNull(el, i, depth) to if (i + 1 < to) argOrNull(el, i + 1, depth) else null }
+        val base = if (cut == 0) MathNode.Row(emptyList()) else arg(el, 0, depth)
+        return MathNode.MultiScripts(base, pairs(1, cut), pairs(cut + 1, children.size))
+    }
+
     private fun node(el: KiteXmlNode.Element, depth: Int): MathNode? {
         if (depth > MAX_DEPTH) return null
         val a = el.attrs
@@ -110,8 +122,7 @@ internal object MathParser {
             "msub" -> MathNode.Scripts(arg(el, 0, depth), argOrNull(el, 1, depth), null)
             "msup" -> MathNode.Scripts(arg(el, 0, depth), null, argOrNull(el, 1, depth))
             "msubsup" -> MathNode.Scripts(arg(el, 0, depth), argOrNull(el, 1, depth), argOrNull(el, 2, depth))
-            // Only the first pair of post-scripts: pre-scripts are rare in books.
-            "mmultiscripts" -> MathNode.Scripts(arg(el, 0, depth), argOrNull(el, 1, depth), argOrNull(el, 2, depth))
+            "mmultiscripts" -> multiScripts(el, depth)
             "munder" -> MathNode.UnderOver(arg(el, 0, depth), argOrNull(el, 1, depth), null, false, a["accentunder"] == "true")
             "mover" -> MathNode.UnderOver(arg(el, 0, depth), null, argOrNull(el, 1, depth), a["accent"] == "true", false)
             "munderover" -> MathNode.UnderOver(arg(el, 0, depth), argOrNull(el, 1, depth), argOrNull(el, 2, depth), a["accent"] == "true", a["accentunder"] == "true")
@@ -319,7 +330,8 @@ internal class MathLayout(private val family: GenericFont, private val baseSize:
         is MathNode.Space -> Laid(c.em(node.width).coerceAtLeast(0.0), 0.0, 0.0, emptyList())
         is MathNode.Row -> row(node.children, c)
         is MathNode.Fraction -> fraction(node, c)
-        is MathNode.Scripts -> scripts(node, c)
+        is MathNode.Scripts -> scripts(node.base, listOf(node.sub to node.sup), emptyList(), c)
+        is MathNode.MultiScripts -> scripts(node.base, node.post, node.pre, c)
         is MathNode.UnderOver -> underOver(node, c)
         is MathNode.Radical -> radical(node, c)
         is MathNode.Table -> table(node, c)
@@ -515,28 +527,45 @@ internal class MathLayout(private val family: GenericFont, private val baseSize:
         return Laid(width, up + num.ascent, down + den.descent, items)
     }
 
-    private fun scripts(s: MathNode.Scripts, c: Ctx): Laid {
-        val base = lay(s.base, c)
+    /**
+     * [base] with [post] scripts after it and [pre] scripts before it, each a pair of a subscript and a
+     * superscript. The scripts of every pair stand on the same two lines (MathML Core, 3.4.3).
+     */
+    private fun scripts(base: MathNode, post: List<Pair<MathNode?, MathNode?>>, pre: List<Pair<MathNode?, MathNode?>>, c: Ctx): Laid {
+        val body = lay(base, c)
         val sc = scripted(c)
-        val sub = s.sub?.let { lay(it, sc) }
-        val sup = s.sup?.let { lay(it, sc) }
-        var supUp = max(c.em(0.4), base.ascent - c.em(0.25))
-        var subDown = max(c.em(0.2), base.descent + c.em(0.1))
-        if (sup != null) supUp = max(supUp, sup.descent + c.em(0.25))
-        if (sub != null) subDown = max(subDown, sub.ascent - c.em(0.4))
-        if (sub != null && sup != null) {
+        fun laid(pairs: List<Pair<MathNode?, MathNode?>>) = pairs.map { (sub, sup) -> sub?.let { lay(it, sc) } to sup?.let { lay(it, sc) } }
+        val after = laid(post)
+        val before = laid(pre)
+        val subs = (before + after).mapNotNull { it.first }
+        val sups = (before + after).mapNotNull { it.second }
+        val supUp = maxOf(c.em(0.4), body.ascent - c.em(0.25), (sups.maxOfOrNull { it.descent } ?: 0.0) + c.em(0.25))
+        var subDown = maxOf(c.em(0.2), body.descent + c.em(0.1), (subs.maxOfOrNull { it.ascent } ?: 0.0) - c.em(0.4))
+        for ((sub, sup) in before + after) if (sub != null && sup != null) {
             // Keep a gap of 0.2 em between the two scripts.
             val gap = (supUp - sup.descent) - (sub.ascent - subDown)
             if (gap < c.em(0.2)) subDown += c.em(0.2) - gap
         }
-        val italicKern = if (base.italic) c.em(0.08) else 0.0
-        val items = ArrayList<MathItem>(base.items)
-        sup?.let { items += it.moved(base.width + italicKern, -supUp) }
-        sub?.let { items += it.moved(base.width, subDown) }
-        val width = base.width + max((sup?.width ?: 0.0) + italicKern, sub?.width ?: 0.0) + c.em(0.05)
-        val ascent = max(base.ascent, sup?.let { supUp + it.ascent } ?: 0.0)
-        val descent = max(base.descent, sub?.let { subDown + it.descent } ?: 0.0)
-        return Laid(width, ascent, descent, items)
+        val items = ArrayList<MathItem>()
+        var x = 0.0
+        for ((sub, sup) in before) {
+            // A script before the base ends where the pair does, next to the base.
+            val width = max(sup?.width ?: 0.0, sub?.width ?: 0.0)
+            sup?.let { items += it.moved(x + width - it.width, -supUp) }
+            sub?.let { items += it.moved(x + width - it.width, subDown) }
+            x += width + c.em(0.05)
+        }
+        items += body.moved(x, 0.0)
+        x += body.width
+        after.forEachIndexed { i, (sub, sup) ->
+            val italicKern = if (i == 0 && body.italic) c.em(0.08) else 0.0
+            sup?.let { items += it.moved(x + italicKern, -supUp) }
+            sub?.let { items += it.moved(x, subDown) }
+            x += max((sup?.width ?: 0.0) + italicKern, sub?.width ?: 0.0) + c.em(0.05)
+        }
+        val ascent = max(body.ascent, sups.maxOfOrNull { supUp + it.ascent } ?: 0.0)
+        val descent = max(body.descent, subs.maxOfOrNull { subDown + it.descent } ?: 0.0)
+        return Laid(x, ascent, descent, items)
     }
 
     private fun underOver(u: MathNode.UnderOver, c: Ctx): Laid {
@@ -544,7 +573,7 @@ internal class MathLayout(private val family: GenericFont, private val baseSize:
         val largeOp = baseToken != null && baseToken.kind == MathTokenKind.OPERATOR &&
             (baseToken.largeOp == true || (baseToken.text.length == 1 && baseToken.text[0] in LARGE) || baseToken.text in setOf("lim", "max", "min", "sup", "inf"))
         // Outside display style, the limits of a large operator move to script places (MathML 3, 3.4.4.2).
-        if (largeOp && !c.display && baseToken?.movableLimits != false) return scripts(MathNode.Scripts(u.base, u.under, u.over), c)
+        if (largeOp && !c.display && baseToken?.movableLimits != false) return scripts(u.base, listOf(u.under to u.over), emptyList(), c)
         val base = lay(u.base, c)
         val over = u.over?.let { lay(it, if (u.accent) c else scripted(c)) }
         val under = u.under?.let { lay(it, if (u.accentUnder) c else scripted(c)) }
@@ -686,7 +715,8 @@ internal object MathLinear {
         is MathNode.Space -> " "
         is MathNode.Row -> node.children.joinToString("") { of(it) }
         is MathNode.Fraction -> "${group(node.numerator)}/${group(node.denominator)}"
-        is MathNode.Scripts -> of(node.base) + (node.sub?.let { "_" + group(it) } ?: "") + (node.sup?.let { "^" + group(it) } ?: "")
+        is MathNode.Scripts -> of(node.base) + scripts(listOf(node.sub to node.sup))
+        is MathNode.MultiScripts -> scripts(node.pre) + of(node.base) + scripts(node.post)
         is MathNode.UnderOver -> of(node.base) + (node.under?.let { "_" + group(it) } ?: "") + (node.over?.let { "^" + group(it) } ?: "")
         is MathNode.Radical -> (node.index?.let { "root " + group(it) + " of " } ?: "√") + group(node.body)
         is MathNode.Table -> node.rows.joinToString("; ") { row -> row.joinToString(", ") { of(it) } }
@@ -694,6 +724,11 @@ internal object MathLinear {
         is MathNode.Phantom -> ""
         is MathNode.Enclose -> of(node.child)
     }
+
+    private fun scripts(pairs: List<Pair<MathNode?, MathNode?>>): String = pairs.joinToString("") { (sub, sup) -> script('_', sub) + script('^', sup) }
+
+    /** An empty element holds the place of a script that is not there, and says nothing. */
+    private fun script(mark: Char, node: MathNode?): String = node?.let(::group)?.takeIf { it != "" }?.let { "$mark$it" }.orEmpty()
 
     private fun group(node: MathNode): String {
         val s = of(node)
