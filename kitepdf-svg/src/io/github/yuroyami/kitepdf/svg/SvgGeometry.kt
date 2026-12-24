@@ -4,7 +4,6 @@ import io.github.yuroyami.kitecanvas.vector.KiteBlendMode
 import io.github.yuroyami.kitecanvas.vector.KiteMatrix
 import io.github.yuroyami.kitecanvas.vector.KitePath
 import io.github.yuroyami.kitecanvas.vector.strokeOutline
-import io.github.yuroyami.kitepdf.core.KiteDataUrl
 import io.github.yuroyami.kitepdf.core.KiteRawApi
 import io.github.yuroyami.kitepdf.core.KiteRectangle
 import io.github.yuroyami.kitepdf.core.font.FontSpec
@@ -418,8 +417,7 @@ public class SvgGeometry(
         if (w != null && h != null) return doubleArrayOf(x, y, w, h)
         val href = el.attrs["href"]?.trim()?.takeIf { it.isNotEmpty() } ?: return doubleArrayOf(x, y, w ?: 0.0, h ?: 0.0)
         val size = pictures.getOrPut(href) {
-            val bytes = if (KiteDataUrl.isDataUrl(href)) KiteDataUrl.decode(href)?.bytes else loadResource?.invoke(href)
-            bytes?.let { KiteImageData.fromEncodedImage(it) }?.let { it.width.toDouble() to it.height.toDouble() } ?: (0.0 to 0.0)
+            image.pictureAt(href, loadResource)?.let { it.width to it.height } ?: (0.0 to 0.0)
         }
         val (iw, ih) = size
         return doubleArrayOf(
