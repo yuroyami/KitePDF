@@ -86,8 +86,8 @@ internal data class InlineRun(
      */
     val rubyGroup: Int = -1,
     val rubyText: String? = null,
-    /** Whether the reading paints: the `visibility` of its own `<rt>`, not of the base (CSS 2.1, 11.2; #1197). */
-    val rubyVisible: Boolean = true,
+    /** Which code points of the reading paint, by the `visibility` of their own element and not of the base (CSS 2.1, 11.2; #1197), or null for all. */
+    val rubyShown: List<Boolean>? = null,
     /**
      * Link target when this run sits inside `<a href>`: an external URL kept
      * verbatim, or an internal target resolved to `zip/path.xhtml#fragment`.

@@ -117,4 +117,28 @@ class RubyTest {
         val baseRun = runs.first { "漢" in it.text }
         assertTrue("漢字熟語" in baseRun.text, "the ruby base stays one unbroken run")
     }
+
+    /* ── readings that a style switches off (#1388) ──────────────────────── */
+
+    @Test
+    fun a_reading_without_a_box_is_gone() {
+        fun texts(body: String) = glyphCalls("<body><p>$body</p></body>").map { it.text }
+        val plain = glyphCalls("<body><p>漢字</p><p>次</p></body>")
+        val off = glyphCalls("<head><style>rt{display:none}</style></head><body><p><ruby>漢字<rt>かんじかんじ</rt></ruby></p><p>次</p></body>")
+        assertEquals(plain.map { it.text }, off.map { it.text })
+        assertEquals(plain.map { it.textToDevice.f }, off.map { it.textToDevice.f }, "the line keeps the height of one without ruby")
+        assertEquals(listOf("漢", "字", "じ"), texts("<ruby>漢<rt style='display:none'>かん</rt>字<rt>じ</rt></ruby>").flatMap { it.map(Char::toString) }.sortedBy { "漢字じ".indexOf(it) })
+        assertTrue("かじ" in texts("<ruby>漢字<rt>か<span style='display:none'>ん</span>じ</rt></ruby>"))
+    }
+
+    @Test
+    fun a_hidden_part_of_a_reading_keeps_its_room() {
+        val all = glyphCalls("<body><p><ruby>漢字<rt>かんじ</rt></ruby></p></body>").first { "か" in it.text }
+        val part = glyphCalls("<body><p><ruby>漢字<rt>か<span style='visibility:hidden'>ん</span>じ</rt></ruby></p></body>")
+        assertEquals(listOf("か", "じ"), part.map { it.text }.filter { it in "かんじ" })
+        assertEquals(all.textToDevice.e, part.first { it.text == "か" }.textToDevice.e, 1e-6)
+        assertEquals(all.textToDevice.e + 2 * 6.0, part.first { it.text == "じ" }.textToDevice.e, 1e-6)
+        val two = glyphCalls("<body><p><ruby>漢<rt style='visibility:hidden'>か</rt>字<rt>じ</rt></ruby></p></body>").map { it.text }
+        assertTrue("じ" in two && "か" !in two)
+    }
 }

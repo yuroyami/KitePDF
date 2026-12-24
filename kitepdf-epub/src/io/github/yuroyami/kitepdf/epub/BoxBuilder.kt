@@ -1059,21 +1059,30 @@ internal class BoxBuilder(
     ) {
         val childAncestors = listOf(el) + ancestors
         val reading = StringBuilder()
-        fun collectText(e: KiteXmlNode.Element) {
+        // Which chars of the reading paint: a hidden part of it keeps its room (CSS 2.1, 11.2; #1197).
+        val shown = ArrayList<Boolean>()
+        fun collectText(e: KiteXmlNode.Element, above: List<KiteXmlNode.Element>, parent: ComputedStyle) {
+            val s = resolver.compute(e, above, parent)
+            // An element that generates no box leaves the reading (CSS Display 3, 2.6; #1388).
+            if (s.display == Display.NONE) return
             for (c in e.children) when (c) {
-                is KiteXmlNode.Text -> reading.append(c.text)
+                is KiteXmlNode.Text -> for (ch in c.text) {
+                    // White space collapses to one space, and the reading starts with none.
+                    val space = ch == ' ' || ch == '\t' || ch == '\n' || ch == '\r' || ch == '\u000C'
+                    if (space && (reading.isEmpty() || reading.last() == ' ')) continue
+                    reading.append(if (space) ' ' else ch)
+                    shown += s.visible
+                }
                 is KiteXmlNode.Comment -> {}
-                is KiteXmlNode.Element -> if (c.tag != "rp") collectText(c)
+                is KiteXmlNode.Element -> if (c.tag != "rp") collectText(c, listOf(e) + above, s)
             }
         }
-        // A hidden reading keeps its room. Beside a visible one, which it merges with, it gives way.
-        val readings = el.children.filterIsInstance<KiteXmlNode.Element>().filter { it.tag == "rt" }
-            .map { it to resolver.compute(it, childAncestors, style).visible }
-        val visible = readings.any { it.second }
-        for ((rt, shown) in readings) if (shown == visible) collectText(rt)
-        val readingText = reading.toString().replace(WHITESPACE, " ").trim()
+        for (c in el.children) if (c is KiteXmlNode.Element && c.tag == "rt") collectText(c, childAncestors, style)
+        val readingText = reading.trimEnd().toString()
+        // One entry for each code point: the second half of a surrogate pair has none.
+        val painted = if (shown.all { it }) null else readingText.indices.filterNot { readingText[it].isLowSurrogate() && it > 0 && readingText[it - 1].isHighSurrogate() }.map { shown[it] }
 
-        inl.beginRuby(readingText.takeIf { it.isNotEmpty() }, visible)
+        inl.beginRuby(readingText.takeIf { it.isNotEmpty() }, painted)
         try {
             for (c in el.children) when (c) {
                 is KiteXmlNode.Text -> inl.appendText(c.text, style)
@@ -1129,11 +1138,11 @@ internal class BoxBuilder(
         // reading so the layout can keep the base together and paint the reading.
         private var rubyGroup = -1
         private var rubyText: String? = null
-        private var rubyVisible = true
+        private var rubyShown: List<Boolean>? = null
         private var nextRubyId = 0
 
-        fun beginRuby(reading: String?, visible: Boolean) {
-            if (reading != null) { rubyGroup = nextRubyId++; rubyText = reading; rubyVisible = visible }
+        fun beginRuby(reading: String?, shown: List<Boolean>?) {
+            if (reading != null) { rubyGroup = nextRubyId++; rubyText = reading; rubyShown = shown }
         }
 
         fun endRuby() { rubyGroup = -1; rubyText = null }
@@ -1417,7 +1426,7 @@ internal class BoxBuilder(
             // An inline-block's vertical-align moves its whole box, which the layout places, and not its text (#840).
             color = style.color, colorAlpha = style.colorAlpha, visible = style.visible, valign = if (style === box?.style) CssVAlign.BASELINE else style.verticalAlign, underline = style.underline,
             fontFamilyNames = style.fontFamilyNames,
-            rubyGroup = rubyGroup, rubyText = rubyText, rubyVisible = rubyVisible,
+            rubyGroup = rubyGroup, rubyText = rubyText, rubyShown = rubyShown,
             href = linkHref,
             speech = speech,
             ids = ids,

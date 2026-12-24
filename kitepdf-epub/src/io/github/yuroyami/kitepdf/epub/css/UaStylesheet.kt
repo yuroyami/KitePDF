@@ -67,7 +67,7 @@ internal object UaStylesheet {
         q::before{content:open-quote}
         q::after{content:close-quote}
         rp{display:none}
-        rt{display:none}
+        rtc{display:none}
         script{display:none}
         small{font-size:0.83em}
         style{display:none}
