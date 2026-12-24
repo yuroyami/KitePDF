@@ -2715,7 +2715,143 @@ public class KiteDocViewState(
         scrollToLocation(position.location, animate = false, offsetPx = position.offsetPx)
     }
 
-    /** Jumps to a saved reading position, laying out only its chapter. */
+    /**
+     * Brings [hit] into view: a search hit, or the [KiteHighlight.hit] of a highlight (#1311). The
+     * view moves as little as it takes to show all of the hit with a small margin, along and across
+     * the pages, at the present zoom, and not at all while the hit shows. A hit on another page of a
+     * pager turns to it first, which resets the zoom as any turn does
+     * ([KiteZoomSpec.resetZoomOnPageChange]). A hit larger than the view shows from its start.
+     */
+    public suspend fun scrollTo(hit: KiteSearchHit, animate: Boolean = false): Unit = onViewerThread {
+        val location = hit.location ?: hit.pageIndex.takeIf { it >= 0 }?.let { document.locationOf(it) } ?: return@onViewerThread
+        val quads = hit.quads.map { it.normalized() }
+        if (quads.isEmpty()) scrollToLocation(location, animate, 0)
+        else reveal(
+            location,
+            KiteRectangle(quads.minOf { it.left }, quads.minOf { it.bottom }, quads.maxOf { it.right }, quads.maxOf { it.top }),
+            animate,
+        )
+    }
+
+    /**
+     * Brings [rect] of the page at [location] into view, as [scrollTo] does a search hit (#1311).
+     * [rect] is in the page's display space, as the quads of a hit and the rectangles of
+     * [displayRectToViewport] are.
+     */
+    public suspend fun scrollTo(location: KiteLocation, rect: KiteRectangle, animate: Boolean = false): Unit = onViewerThread {
+        reveal(location, rect.normalized(), animate)
+    }
+
+    private suspend fun reveal(location: KiteLocation, rect: KiteRectangle, animate: Boolean, fromPageTop: Boolean = false) {
+        navigationTarget = location
+        try {
+            prepareFor(location)
+            val slot = navigableSlot(location)
+            val page = pageAt(slot)
+            if (page == null || locationOf(slot) != location || !rect.left.isFinite() || !rect.top.isFinite() || !rect.right.isFinite() || !rect.bottom.isFinite()) {
+                scrollToLocation(location, animate, 0)
+                return
+            }
+            // The rectangle as shares of the page, which hold at any size.
+            val width = page.displayWidth.coerceAtLeast(1.0)
+            val height = page.displayHeight.coerceAtLeast(1.0)
+            val part = Rect(
+                (rect.left / width).coerceIn(0.0, 1.0).toFloat(), (rect.bottom / height).coerceIn(0.0, 1.0).toFloat(),
+                (rect.right / width).coerceIn(0.0, 1.0).toFloat(), (rect.top / height).coerceIn(0.0, 1.0).toFloat(),
+            )
+            val list = adapter as? LazyListScrollAdapter
+            if (list != null) revealInStrip(list, slot, part, animate, fromPageTop) else revealInPager(slot, part, animate)
+        } finally {
+            navigationTarget = null
+        }
+    }
+
+    private suspend fun revealInPager(slot: Int, part: Rect, animate: Boolean) {
+        if (slot != currentPage) {
+            if (!canNavigate) return
+            if (animate) animateScrollToPage(slot) else scrollToPage(slot)
+        }
+        val place = placeIn?.invoke(slot, viewportSize) ?: pageGeometry[slot] ?: return
+        val centre = Offset(viewportSize.width / 2f, viewportSize.height / 2f)
+        fun shown(x: Float, y: Float) = centre + (Offset(place.left + x * place.width, place.top + y * place.height) - centre) * zoom + panOffset
+        val from = shown(part.left, part.top)
+        val to = shown(part.right, part.bottom)
+        val move = Offset(
+            moveToShow(from.x, to.x, 0f, viewportSize.width.toFloat()),
+            moveToShow(from.y, to.y, 0f, viewportSize.height.toFloat()),
+        )
+        panTo(clampPan(panOffset + move, zoom), animate)
+    }
+
+    private suspend fun revealInStrip(list: LazyListScrollAdapter, slot: Int, part: Rect, animate: Boolean, fromPageTop: Boolean) {
+        val vertical = panAxes == PanAxes.XOnly
+        val aspect = pageAt(slot)?.let(::kitePageAspect) ?: return
+        val cross = stripCrossPx
+        val length = if (cross > 0) stripSlotLength(vertical, aspect, cross, stripLengthLimitPx) else 0
+        if (length == 0 || viewportSize == IntSize.Zero) {
+            turnTo(slot, animate)
+            return
+        }
+        val (from, to) = when {
+            vertical -> part.top to part.bottom
+            stripAdvancesLeft -> 1f - part.right to 1f - part.left
+            else -> part.left to part.right
+        }
+        val view = (if (vertical) viewportSize.height else viewportSize.width).toFloat()
+        val padding = list.paddingBefore.toFloat()
+        // Where the page starts in the view: where it is, or at the edge for a page out of sight.
+        val now = list.placeOf(slot)?.takeUnless { fromPageTop }?.let { shownStripPoint(it.start) }
+        val start = now ?: padding
+        val shownFrom = start + from * length * zoom
+        val move = moveToShow(shownFrom, start + to * length * zoom, padding, view - list.paddingAfter)
+        if (now == null || move != 0f) {
+            leaveSelectionFor(slot)
+            park(slot)
+            showInStrip(list, StripPlace(slot, within = from * length, at = shownFrom + move), animate)
+        }
+        // Across the strip the page sits in the middle, and the pan moves it.
+        val across = stripPageCross(vertical, aspect, cross, length)
+        val first = stripCrossStartPx + (cross - across) / 2f
+        val centre = (if (vertical) viewportSize.width else viewportSize.height) / 2f
+        val pan = if (vertical) panOffset.x else panOffset.y
+        fun shown(share: Float) = centre + (first + share * across - centre) * zoom + pan
+        val (left, right) = if (vertical) part.left to part.right else part.top to part.bottom
+        val aside = moveToShow(shown(left), shown(right), 0f, centre * 2f)
+        panTo(clampPan(panOffset + if (vertical) Offset(aside, 0f) else Offset(0f, aside), zoom), animate)
+    }
+
+    /**
+     * How far what shows [from] and [to] moves to lie inside [low]..[high] with a margin: 0 when it
+     * lies there now, and to the start of the room when it is larger than that.
+     */
+    private fun moveToShow(from: Float, to: Float, low: Float, high: Float): Float {
+        if (from >= low - 0.5f && to <= high + 0.5f) return 0f
+        val margin = (high - low) * REVEAL_MARGIN
+        val first = low + margin
+        val last = high - margin
+        val target = if (to - from > last - first) first else from.coerceIn(first, last - (to - from))
+        return target - from
+    }
+
+    private suspend fun panTo(pan: Offset, animate: Boolean) {
+        if ((pan - panOffset).getDistance() <= 0.5f) return
+        if (!animate) {
+            panBy(pan - panOffset)
+            return
+        }
+        val from = panOffset
+        var asked = from
+        animate(0f, 1f) { share, _ ->
+            val next = from + (pan - from) * share
+            panBy(next - asked)
+            asked = next
+        }
+    }
+
+    /**
+     * Jumps to a saved reading position, laying out only its chapter. A [KiteBookmark.Flow] shows
+     * its page from the top, and scrolls on as far as it takes to show the line of its letter.
+     */
     public suspend fun scrollTo(bookmark: KiteBookmark, animate: Boolean = false): Unit = onViewerThread {
         // Cover the locate window too: a publication during locate() must
         // already correct toward the bookmark's chapter, not the old slot.
@@ -2730,8 +2866,16 @@ public class KiteDocViewState(
             val top = if (bookmark is KiteBookmark.Flow && bookmark.fragment != null) {
                 withContext(kitepdfRasterDispatcher()) { runCatching { document.topOf(bookmark) }.getOrNull() }
             } else null
-            if (top == null) {
+            val line = if (top == null && bookmark is KiteBookmark.Flow && bookmark.charOffset > 0) lineOf(bookmark, location) else null
+            if (line != null) {
+                reveal(location, line, animate, fromPageTop = true)
+            } else if (top == null) {
+                val shown = currentPage
                 scrollTo(location, animate)
+                // A pager that shows the page already keeps the pan, which may be far down it (#1311).
+                if (bookmark is KiteBookmark.Flow && currentPage == shown && locationOf(shown) == location && adapter !is LazyListScrollAdapter) {
+                    panToShowAtTop(shown, 0.0)?.let { panTo(it, animate) }
+                }
             } else {
                 prepareFor(location)
                 scrollToPagePoint(navigableSlot(location), top, animate)
@@ -2740,6 +2884,15 @@ public class KiteDocViewState(
             navigationTarget = null
         }
     }
+
+    /** The rectangle of the letter that [bookmark] names on the page at [location], or null when the document does not say (#1311). */
+    private suspend fun lineOf(bookmark: KiteBookmark.Flow, location: KiteLocation): KiteRectangle? =
+        withContext(kitepdfRasterDispatcher()) {
+            runCatching {
+                val letter = document.textRangeOf(bookmark, bookmark.copy(charOffset = bookmark.charOffset + 1)) ?: return@runCatching null
+                document.locate(letter)?.hits?.firstOrNull { it.location == location }?.quads?.firstOrNull()?.normalized()
+            }.getOrNull()
+        }.also { backOnComposeThread() }
 
     private fun flowTarget(bookmark: KiteBookmark.Flow): KiteLocation =
         KiteLocation(bookmark.chapter.coerceIn(0, (document.chapterCount - 1).coerceAtLeast(0)), 0)
@@ -3174,6 +3327,12 @@ public class KiteDocViewState(
     public companion object {
         private const val EPSILON = 0.001f
 
+        /** A slot of a strip that fits whole pages gets its new length one frame after the view does. */
+        private const val ALIGN_TRIES = 6
+
+        /** The share of the view that stays free around a place that a navigation brings into view. */
+        private const val REVEAL_MARGIN = 0.05f
+
         /**
          * How far a lazy container searches for a key it anchors on, in slots. Compose looks
          * within 100 slots of the old index (`LazyLayoutNearestRangeState`), and a landing that
@@ -3192,9 +3351,6 @@ public class KiteDocViewState(
 
         private const val SAVED_SCROLL = 0
         private const val SAVED_FLOW = 1
-
-        /** A slot of a strip that fits whole pages gets its new length one frame after the view does. */
-        private const val ALIGN_TRIES = 6
 
         /**
          * Saves the reading position of a state for [document], so it survives a configuration

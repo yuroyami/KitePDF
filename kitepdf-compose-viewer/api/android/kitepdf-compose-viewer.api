@@ -233,9 +233,13 @@ public final class io/github/yuroyami/kitepdf/compose/KiteDocViewState {
 	public final fun retryPage (I)V
 	public final fun scrollTo (Lio/github/yuroyami/kitepdf/compose/KiteScrollPosition;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun scrollTo (Lio/github/yuroyami/kitepdf/core/KiteBookmark;ZLkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun scrollTo (Lio/github/yuroyami/kitepdf/core/KiteLocation;Lio/github/yuroyami/kitepdf/core/KiteRectangle;ZLkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun scrollTo (Lio/github/yuroyami/kitepdf/core/KiteLocation;ZLkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun scrollTo (Lio/github/yuroyami/kitepdf/core/KiteSearchHit;ZLkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static synthetic fun scrollTo$default (Lio/github/yuroyami/kitepdf/compose/KiteDocViewState;Lio/github/yuroyami/kitepdf/core/KiteBookmark;ZLkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+	public static synthetic fun scrollTo$default (Lio/github/yuroyami/kitepdf/compose/KiteDocViewState;Lio/github/yuroyami/kitepdf/core/KiteLocation;Lio/github/yuroyami/kitepdf/core/KiteRectangle;ZLkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public static synthetic fun scrollTo$default (Lio/github/yuroyami/kitepdf/compose/KiteDocViewState;Lio/github/yuroyami/kitepdf/core/KiteLocation;ZLkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+	public static synthetic fun scrollTo$default (Lio/github/yuroyami/kitepdf/compose/KiteDocViewState;Lio/github/yuroyami/kitepdf/core/KiteSearchHit;ZLkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public final fun scrollToPage (ILkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun scrollToSlot (ILkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun setAnimateImages (Ljava/lang/Boolean;)V

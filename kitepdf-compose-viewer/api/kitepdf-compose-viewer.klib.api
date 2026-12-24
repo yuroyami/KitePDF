@@ -374,7 +374,9 @@ final class io.github.yuroyami.kitepdf.compose/KiteDocViewState { // io.github.y
     final suspend fun previousPage() // io.github.yuroyami.kitepdf.compose/KiteDocViewState.previousPage|previousPage(){}[0]
     final suspend fun scrollTo(io.github.yuroyami.kitepdf.compose/KiteScrollPosition) // io.github.yuroyami.kitepdf.compose/KiteDocViewState.scrollTo|scrollTo(io.github.yuroyami.kitepdf.compose.KiteScrollPosition){}[0]
     final suspend fun scrollTo(io.github.yuroyami.kitepdf.core/KiteBookmark, kotlin/Boolean = ...) // io.github.yuroyami.kitepdf.compose/KiteDocViewState.scrollTo|scrollTo(io.github.yuroyami.kitepdf.core.KiteBookmark;kotlin.Boolean){}[0]
+    final suspend fun scrollTo(io.github.yuroyami.kitepdf.core/KiteLocation, io.github.yuroyami.kitepdf.core/KiteRectangle, kotlin/Boolean = ...) // io.github.yuroyami.kitepdf.compose/KiteDocViewState.scrollTo|scrollTo(io.github.yuroyami.kitepdf.core.KiteLocation;io.github.yuroyami.kitepdf.core.KiteRectangle;kotlin.Boolean){}[0]
     final suspend fun scrollTo(io.github.yuroyami.kitepdf.core/KiteLocation, kotlin/Boolean = ...) // io.github.yuroyami.kitepdf.compose/KiteDocViewState.scrollTo|scrollTo(io.github.yuroyami.kitepdf.core.KiteLocation;kotlin.Boolean){}[0]
+    final suspend fun scrollTo(io.github.yuroyami.kitepdf.core/KiteSearchHit, kotlin/Boolean = ...) // io.github.yuroyami.kitepdf.compose/KiteDocViewState.scrollTo|scrollTo(io.github.yuroyami.kitepdf.core.KiteSearchHit;kotlin.Boolean){}[0]
     final suspend fun scrollToPage(kotlin/Int) // io.github.yuroyami.kitepdf.compose/KiteDocViewState.scrollToPage|scrollToPage(kotlin.Int){}[0]
     final suspend fun scrollToSlot(kotlin/Int) // io.github.yuroyami.kitepdf.compose/KiteDocViewState.scrollToSlot|scrollToSlot(kotlin.Int){}[0]
 

@@ -482,6 +482,25 @@ The edge marker tells a reader that a note is on the page, without a search for 
 
 To clear a list, set it to an empty list.
 
+`state.scrollTo(hit)` brings a hit into view, in every layout and at the present zoom. It moves the view as little as it can, and not at all while the hit shows. This makes a "next hit" button:
+
+```kotlin
+val hits = state.searchHighlights
+var current by remember(hits) { mutableIntStateOf(-1) }
+
+Button(
+    enabled = hits.isNotEmpty(),
+    onClick = {
+        current = (current + 1) % hits.size
+        scope.launch { state.scrollTo(hits[current], animate = true) }
+    },
+) {
+    Text("Next hit")
+}
+```
+
+For a highlight, pass `highlight.hit`. For another place on a page, pass its location and a rectangle in the display space of the page: `state.scrollTo(location, rect)`. A hit on another page of a pager turns the page first, which resets the zoom unless `resetZoomOnPageChange` is `false`.
+
 A tap on a highlight goes to `onHighlightTap` before any link under it. Return `true` to take the tap. `state.highlightAt(offset)` gives the highlight at a point of the viewport, with the `id` that you gave it.
 
 ### Where a highlight is
