@@ -30,6 +30,8 @@ internal val DOM_PRELUDE: String = buildString {
     append(DOM_PRELUDE_SCRIPTS)
     append(DOM_PRELUDE_ERRORS)
     append(DOM_PRELUDE_NAMED)
+    append(DOM_PRELUDE_TRAVERSAL)
+    append(DOM_PRELUDE_RANGE)
     append(DOM_PRELUDE_FORMS)
     append(DOM_PRELUDE_CANVAS)
     append(DOM_PRELUDE_TAIL)
@@ -163,10 +165,20 @@ var RE_UPPER = hardened(/[A-Z]/g), RE_ASCII_UPPER = hardened(/[A-Z]/), RE_VENDOR
   RE_XML_NAME = hardened(/^(?:[:A-Z_a-z\u00C0-\u00D6\u00D8-\u00F6\u00F8-\u02FF\u0370-\u037D\u037F-\u1FFF\u200C\u200D\u2070-\u218F\u2C00-\u2FEF\u3001-\uD7FF\uF900-\uFDCF\uFDF0-\uFFFD]|[\uD800-\uDB7F][\uDC00-\uDFFF])(?:[-.0-9:A-Z_a-z\u00B7\u00C0-\u00D6\u00D8-\u00F6\u00F8-\u037D\u037F-\u1FFF\u200C\u200D\u203F\u2040\u2070-\u218F\u2C00-\u2FEF\u3001-\uD7FF\uF900-\uFDCF\uFDF0-\uFFFD]|[\uD800-\uDB7F][\uDC00-\uDFFF])*$/),
   RE_DOCTYPE_NAME = hardened(/^[^\0\t\n\f\r >]*$/);
 /* The host's functions, in a table of the DOM's own, and the global that held them gone, so a
-   script neither replaces nor calls one. */
+   script neither replaces nor calls one. Those that change the tree tell the mutation observers. */
 var K = (function (host) {
   var table = ObjectCreate(null), names = ReflectOwnKeys(host);
+  function changing(f) {
+    return function () {
+      var r = ReflectApply(f, undefined, arguments);
+      if (mutationObserverCount) treeChanged();
+      return r;
+    };
+  }
   for (var i = 0; i < names.length; i++) table[names[i]] = host[names[i]];
+  var changes = ['insert', 'replace', 'replaceAll', 'remove', 'setText', 'replaceData', 'splitText', 'normalize', 'setHtml', 'insertHtml', 'write',
+    'setAttr', 'setAttrNS', 'removeAttr', 'removeAttrNS'];
+  for (var c = 0; c < changes.length; c++) table[changes[c]] = changing(host[changes[c]]);
   return ObjectFreeze(table);
 })(global.__kite);
 delete global.__kite;
@@ -644,14 +656,16 @@ function listenersOf(t) {
 }
 /* What the DOM's own algorithms do to the tree, on ids, where a script calls the methods. */
 function textNode(data) { return wrap(K.createText(String(data))); }
-function insertNode(parentId, node, before, what) {
+/* Puts [node] into [parentId] before [before], or in place of all its children with [replacing]. */
+function insertNode(parentId, node, before, what, replacing) {
   // The script elements it brings, found before a fragment gives its children away (#935).
   var scripts = scriptsMade > 0 ? scriptElementsAt(idOf(node)) : null;
   // The document may hold them now, so their wrappers stop being weak until the next sweep (#885).
   strengthen(lookup(parentId));
   strengthen(node);
   if (K.kind(idOf(node)) === 11) { var moving = K.children(idOf(node)); if (moving) for (var m = 0; m < moving.length; m++) strengthen(lookup(moving[m])); }
-  check(K.insert(parentId, idOf(node), before == null ? null : idOf(before)), what);
+  if (replacing) K.replaceAll(parentId, idOf(node));
+  else check(K.insert(parentId, idOf(node), before == null ? null : idOf(before)), what);
   if (scripts !== null) prepareScriptsAt(scripts);
   // Text put into a script element that waited without any prepares it.
   if (K.kind(parentId) === 1 && isHtml(parentId, 'script')) prepareScript(parentId);
@@ -1893,7 +1907,6 @@ function Document() {
   needNew(this, Document, 'Document', isNode);
   return madeDocument(K.createDocument(), ObjectGetPrototypeOf(this), false, 'application/xml');
 }
-Document.prototype = ObjectCreate(Node.prototype);
 ParentNode(Document.prototype, 'Document');
 defineHandlers(Document.prototype, GLOBAL_HANDLERS);
 defineHandlers(Document.prototype, ['readystatechange', 'visibilitychange']);

@@ -169,6 +169,7 @@ Node.prototype.isEqualNode = function (other) {
 };
 /* The element whose declarations are in force at [id], of the DOM Standard, 4.4, or null. */
 function namespaceElement(id) {
+  if (id === null) return null;
   var kind = K.kind(id);
   if (kind === 1) return id;
   if (kind === 9) return documentElementId(id);
@@ -176,8 +177,14 @@ function namespaceElement(id) {
   var p = K.parent(id);
   return p != null && K.kind(p) === 1 ? p : null;
 }
+/* The node [o] as an id for the lookup of a namespace, which for an attribute is its element, or null. */
+function namespaceId(o) {
+  var s = o !== null && typeof o === 'object' ? WeakMapGet(attrs, o) : undefined;
+  return s === undefined ? idOf(o) : s.owner ? s.owner.__id : null;
+}
 /* The namespace that [prefix], or null for the default one, stands for at [id] ("locate a namespace"). */
 function locateNamespace(id, prefix) {
+  if (namespaceElement(id) == null) return null;
   if (prefix === 'xml') return XML_NS;
   if (prefix === 'xmlns') return XMLNS_NS;
   for (var e = namespaceElement(id); e != null && K.kind(e) === 1; e = K.parent(e)) {
@@ -190,15 +197,15 @@ function locateNamespace(id, prefix) {
 }
 Node.prototype.lookupNamespaceURI = function (prefix) {
   needArgs(arguments, 1, "Failed to execute 'lookupNamespaceURI' on 'Node'");
-  return locateNamespace(idOf(this), prefix == null || prefix === '' ? null : domString(prefix));
+  return locateNamespace(namespaceId(this), prefix == null || prefix === '' ? null : domString(prefix));
 };
 Node.prototype.isDefaultNamespace = function (namespace) {
   needArgs(arguments, 1, "Failed to execute 'isDefaultNamespace' on 'Node'");
-  return locateNamespace(idOf(this), null) === (namespace == null || namespace === '' ? null : domString(namespace));
+  return locateNamespace(namespaceId(this), null) === (namespace == null || namespace === '' ? null : domString(namespace));
 };
 Node.prototype.lookupPrefix = function (namespace) {
   needArgs(arguments, 1, "Failed to execute 'lookupPrefix' on 'Node'");
-  var id = idOf(this);
+  var id = namespaceId(this);
   if (namespace == null || namespace === '') return null;
   var ns = domString(namespace);
   for (var e = namespaceElement(id); e != null && K.kind(e) === 1; e = K.parent(e)) {
@@ -209,7 +216,7 @@ Node.prototype.lookupPrefix = function (namespace) {
   }
   return null;
 };
-Node.prototype.normalize = function () {};
+Node.prototype.normalize = function () { K.normalize(idOf(this)); };
 Node.prototype.getRootNode = function () { var t = idOf(this), p; while ((p = K.parent(t)) != null) t = p; return wrap(t); };
 defineInterface(Node, 'Node', EventTarget);
 
@@ -300,8 +307,7 @@ function ParentNode(proto, iface) {
   proto.replaceChildren = function () {
     var id = idOf(this), node = convertNodes(nodesFrom(arguments), 'replaceChildren');
     check(K.insertError(id, node.__id, null), 'replaceChildren');
-    K.setText(id, '');
-    insertNode(id, node, null, 'replaceChildren');
+    insertNode(id, node, null, 'replaceChildren', true);
   };
   proto.querySelector = function (selectors) {
     var id = idOf(this), what = "Failed to execute 'querySelector' on '" + iface + "'";
@@ -334,15 +340,14 @@ def(CharacterData.prototype, 'length', function () { return K.text(idOf(this)).l
 function replaceData(node, offset, count, data, what) {
   var id = idOf(node), text = K.text(id), at = unsignedLong(offset);
   if (at > text.length) throw new DOMException(what + ': The offset ' + at + ' is greater than the length ' + text.length + '.', 'IndexSizeError');
-  var end = MathMin(text.length, at + unsignedLong(count));
-  K.setText(id, StringSubstring(text, 0, at) + data + StringSubstring(text, end));
+  K.replaceData(id, at, MathMin(text.length - at, unsignedLong(count)), data);
 }
 CharacterData.prototype.substringData = function (offset, count) {
   var text = K.text(idOf(this)), at = unsignedLong(offset);
   if (at > text.length) throw new DOMException("Failed to execute 'substringData' on 'CharacterData': The offset " + at + ' is greater than the length ' + text.length + '.', 'IndexSizeError');
   return StringSubstring(text, at, MathMin(text.length, at + unsignedLong(count)));
 };
-CharacterData.prototype.appendData = function (data) { var id = idOf(this); K.setText(id, K.text(id) + domString(data)); };
+CharacterData.prototype.appendData = function (data) { var id = idOf(this); K.replaceData(id, K.length(id), 0, domString(data)); };
 CharacterData.prototype.insertData = function (offset, data) { replaceData(this, offset, 0, domString(data), "Failed to execute 'insertData' on 'CharacterData'"); };
 CharacterData.prototype.deleteData = function (offset, count) { replaceData(this, offset, count, '', "Failed to execute 'deleteData' on 'CharacterData'"); };
 CharacterData.prototype.replaceData = function (offset, count, data) { replaceData(this, offset, count, domString(data), "Failed to execute 'replaceData' on 'CharacterData'"); };
@@ -353,7 +358,20 @@ function Text(data) {
   return textNode(arguments.length && data !== undefined ? domString(data) : '');
 }
 Text.prototype = ObjectCreate(CharacterData.prototype);
-def(Text.prototype, 'wholeText', function () { return K.text(idOf(this)); });
+def(Text.prototype, 'wholeText', function () { return K.wholeText(idOf(this)); });
+/* Splits the text node [id] before the code unit [offset], and answers the new node, as an id (#1262). */
+function splitTextAt(id, offset) {
+  var docId = ownerDocId(id), made = K.splitText(id, offset);
+  if (docId !== rootId) MapSet(nodeDocuments, made, docId);
+  return made;
+}
+Text.prototype.splitText = function (offset) {
+  var id = idOf(this), what = "Failed to execute 'splitText' on 'Text'";
+  needArgs(arguments, 1, what);
+  var at = unsignedLong(offset), length = K.length(id);
+  if (at > length) throw new DOMException(what + ': The offset ' + at + " is larger than the Text node's length.", 'IndexSizeError');
+  return wrap(splitTextAt(id, at));
+};
 defineInterface(Text, 'Text', CharacterData, 0);
 function Comment(data) {
   needNew(this, Comment, 'Comment', isNode);
@@ -562,10 +580,12 @@ def(Element.prototype, 'outerHTML', function () {
 }, function (v) {
   var id = idOf(this), p = K.parent(id); if (p == null) return;
   var what = "Failed to set the 'outerHTML' property on 'Element'";
-  checkMarkup(K.insertHtml(id, 'beforebegin', v == null ? '' : String(v), inXmlDocument(id)), what);
-  removeNode(p, this, what);
-  markMarkupScripts(p);
-  startParsedImages(p);
+  if (K.kind(p) === 9) check('NoModificationAllowedError', what);
+  var made = K.parseFragment(K.kind(p) === 1 ? p : null, v == null ? '' : String(v), inXmlDocument(id));
+  checkMarkup(made[1], what);
+  markMarkupScripts(made[0]);
+  startParsedImages(made[0]);
+  check(K.replace(p, made[0], id), what);
 });
 var ADJACENT_POSITIONS = nameSet(['beforebegin', 'afterbegin', 'beforeend', 'afterend']);
 Element.prototype.insertAdjacentHTML = function (position, html) {

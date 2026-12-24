@@ -412,6 +412,17 @@ public class EpubDocument internal constructor(
         return null
     }
 
+    /** The parts of lines that the letters [from] until [until] of [element]'s own text take, which count no white space, as [scriptBoundsOf] places a box (#1262). */
+    internal fun scriptTextRectsOf(chapter: Int, element: KiteXmlNode.Element, from: Int, until: Int): List<KiteRectangle> {
+        val out = ArrayList<KiteRectangle>()
+        var seen = 0
+        for (page in pagesIn(chapter)) {
+            seen = page.textRectsOf(element, from, until, seen, out)
+            if (seen >= until) break
+        }
+        return out
+    }
+
     /**
      * Lays [chapter] out from [tree] from now on, as its scripts changed it, and tells every
      * viewer of the book once the new pages are ready (#41). [tree] belongs to the layout from
@@ -565,6 +576,12 @@ public class EpubDocument internal constructor(
     internal fun frameBoundsOf(chapter: Int, path: String, element: KiteXmlNode.Element): KiteRectangle? {
         val (width, height) = frameViewportOf(chapter, path)
         return framePage(chapter, path, width, height)?.boundsOf(element)
+    }
+
+    /** [scriptTextRectsOf] in the frame of [chapter] showing [path] (#1262). */
+    internal fun frameTextRectsOf(chapter: Int, path: String, element: KiteXmlNode.Element, from: Int, until: Int): List<KiteRectangle> {
+        val (width, height) = frameViewportOf(chapter, path)
+        return ArrayList<KiteRectangle>().also { framePage(chapter, path, width, height)?.textRectsOf(element, from, until, 0, it) }
     }
 
     internal fun frameUsesTarget(chapter: Int, path: String): Boolean =
@@ -2476,6 +2493,54 @@ public class EpubPage internal constructor(
             for (image in line.images) if (inside(image.element)) add(rectOf(image.x, image.x + image.width))
         }
         return if (left > right) null else KiteRectangle(left, top, right, bottom)
+    }
+
+    /**
+     * Adds to [out] where this page shows the letters [from] until [until] of [element]'s own text, one
+     * box for each line, when [seen] of them are on the pages before (#1262). A letter is a char that is
+     * no white space. Answers how many letters the pages show until the end of this one.
+     */
+    internal fun textRectsOf(element: KiteXmlNode.Element, from: Int, until: Int, seen: Int, out: MutableList<KiteRectangle>): Int {
+        val page = laidOut()
+        var count = seen
+        for (line in page.lines) {
+            // Each glyph of the element on the line, its place in the text and its two edges.
+            class Cell(val source: Int, val letters: Int, val start: Double, val end: Double)
+            val cells = ArrayList<Cell>()
+            for (run in line.runs) {
+                if (run.isAnnotation || run.element !== element) continue
+                var x = run.x
+                for ((i, g) in run.glyphs.withIndex()) {
+                    val end = x + g.advanceWidth * run.fontSize / 1000.0
+                    val source = run.sources?.getOrNull(i) ?: cells.size
+                    // The layout added a glyph with no place in the text, such as a hyphen.
+                    if (source >= 0) cells += Cell(source, g.text.count { !it.isWhitespace() }, x, end)
+                    x = end
+                }
+            }
+            if (cells.isEmpty()) continue
+            // A right-to-left run lists its glyphs from the left, and its text goes the other way.
+            cells.sortBy { it.source }
+            var left = Double.POSITIVE_INFINITY
+            var right = Double.NEGATIVE_INFINITY
+            for (c in cells) {
+                val inside = c.letters > 0 && count < until && count + c.letters > from
+                if (inside) { left = minOf(left, c.start); right = maxOf(right, c.end) }
+                count += c.letters
+            }
+            if (left > right) continue
+            out += if (page.vertical) {
+                val a = columnX(page, line.yTop)
+                val b = columnX(page, line.yTop + line.height)
+                KiteRectangle(minOf(a, b), page.margin + left, maxOf(a, b), page.margin + right)
+            } else {
+                movedRect(
+                    KiteRectangle(page.margin + left, displayY(page, line.yTop), page.margin + right, displayY(page, line.yTop + line.height)),
+                    displayTransformAt(page, line.paintRank),
+                )
+            }
+        }
+        return count
     }
 
     /**

@@ -355,6 +355,9 @@ The scripts see a DOM over the chapter.
 
 - `document` has `getElementById`, `querySelector`, `querySelectorAll` and the other finders, `createElement`, `createComment` and fragments.
 - Nodes and elements have the tree walk, `appendChild` and its relatives, `textContent`, `innerHTML`, `outerHTML`, attributes, `id`, `className`, `classList`, `dataset`, `hidden`, `style`, `matches` and `closest`.
+- `createTreeWalker` and `createNodeIterator` walk the tree with a `NodeFilter`, and `splitText` and `normalize` split and join text nodes.
+- A `MutationObserver` hears of each change that a script makes, in a microtask.
+- `createRange` and `Range` select, copy, move and surround parts of the chapter, and `createContextualFragment` parses markup. The rectangles of a range are those of its words on the page. `getSelection` is always empty.
 - Each object has the interface and the class string that a browser gives it. So `String(document.body)` is `[object HTMLBodyElement]`, and `document.body instanceof HTMLBodyElement` is true.
 - An HTML element has the interface that HTML names for its tag, such as `HTMLDivElement`, or `HTMLUnknownElement` for a tag that HTML does not have. Each attribute that reflects its markup reads and writes it with the type, the default and the keywords of HTML.
 - An SVG element has its SVG interface, and a MathML element is a `MathMLElement`.

@@ -24,6 +24,7 @@ import io.github.yuroyami.kitepdf.epub.script.CookieJar
 import io.github.yuroyami.kitepdf.epub.script.CssMatrixParser
 import io.github.yuroyami.kitepdf.epub.script.DOM_PRELUDE
 import io.github.yuroyami.kitepdf.epub.script.ScriptDom
+import io.github.yuroyami.kitepdf.epub.script.TreeChanges
 import io.github.yuroyami.kitepdf.epub.script.WhatwgDecoder
 import io.github.yuroyami.kitepdf.epub.script.WhatwgEncoding
 import io.github.yuroyami.kitepdf.epub.script.WhatwgMimeType
@@ -555,6 +556,44 @@ public class EpubScriptSession(
             return Triple(null, x, y)
         }
 
+        /**
+         * The boxes that [range] selects, in points: of each element it holds whole, and of the part of
+         * each line that the text it holds takes (CSSOM View, 8; #1262). The layout keeps which element a
+         * glyph belongs to and not which text node, so a place in a text is found by the count of the
+         * letters before it in its element, without white space, which the layout collapses.
+         */
+        private fun rectsOf(range: TreeChanges.LiveRange): List<KiteRectangle> {
+            layoutForMeasure()
+            if (!dom.isConnected(range.start.node)) return emptyList()
+            val out = ArrayList<KiteRectangle>()
+            fun letters(text: CharSequence): Int = text.count { !it.isWhitespace() }
+            fun text(node: KiteXmlNode, from: Int, to: Int) {
+                val data = (node as? KiteXmlNode.Text)?.text ?: return
+                val parent = dom.parentOf(node) ?: return
+                val laid = dom.toLayout[parent] ?: return
+                val before = parent.children.takeWhile { it !== node }.sumOf { if (it is KiteXmlNode.Text) letters(it.text) else 0 }
+                val start = before + letters(data.substring(0, from))
+                out += textRectsOf(laid, start, start + letters(data.substring(from, to)))
+            }
+            val start = range.start
+            val end = range.end
+            if (start.node === end.node && start.node is KiteXmlNode.Text) {
+                text(start.node, start.offset, end.offset)
+                return out
+            }
+            text(start.node, start.offset, dom.changes.lengthOf(start.node))
+            for (n in dom.changes.contained(range)) when (n) {
+                is KiteXmlNode.Text -> text(n, 0, n.text.length)
+                is KiteXmlNode.Element -> dom.toLayout[n]?.let(::boundsOf)?.let(out::add)
+                is KiteXmlNode.Comment -> {}
+            }
+            text(end.node, 0, end.offset)
+            return out
+        }
+
+        private fun textRectsOf(laid: KiteXmlNode.Element, from: Int, until: Int): List<KiteRectangle> =
+            if (frame == null) document.scriptTextRectsOf(chapter, laid, from, until) else document.frameTextRectsOf(chapter, frame, laid, from, until)
+
         private fun boundsOf(laid: KiteXmlNode.Element): KiteRectangle? =
             if (frame == null) document.scriptBoundsOf(chapter, laid) else document.frameBoundsOf(chapter, frame, laid)
 
@@ -1004,6 +1043,61 @@ public class EpubScriptSession(
                 writeCursors[scriptId] = dom.writeAfter(writeCursors[scriptId] ?: script, string(args, 1)) ?: return@def null
                 null
             }
+            // Text, mutation observers, traversal and ranges (#1262).
+            fun int(args: List<Any?>, i: Int): Int = (args.getOrNull(i) as? Double)?.toInt() ?: 0
+            fun flag(args: List<Any?>, i: Int): Boolean = args.getOrNull(i) == true
+            val changes = dom.changes
+            def("replaceAll") { args -> element(args, 0)?.let { dom.replaceAllWith(it, node(args, 1)) }; null }
+            def("replaceData") { args -> node(args, 0)?.let { dom.replaceData(it, int(args, 1), int(args, 2), string(args, 3)) }; null }
+            def("splitText") { args -> (node(args, 0) as? KiteXmlNode.Text)?.let { dom.idOf(dom.splitText(it, int(args, 1))) } }
+            def("normalize") { args -> node(args, 0)?.let(dom::normalize); null }
+            def("wholeText") { args -> (node(args, 0) as? KiteXmlNode.Text)?.let(dom::wholeText).orEmpty() }
+            def("parseFragment") { args ->
+                val (fragment, error) = dom.parseFragment(element(args, 0), string(args, 1), flag(args, 2))
+                listOf(id(fragment), error)
+            }
+            def("observe") { args ->
+                val filter = (args.getOrNull(8) as? List<*>)?.map { it.toString() }?.toSet()
+                val options = TreeChanges.Options(
+                    childList = flag(args, 2), attributes = flag(args, 3), characterData = flag(args, 4), subtree = flag(args, 5),
+                    attributeOldValue = flag(args, 6), characterDataOldValue = flag(args, 7), attributeFilter = filter,
+                )
+                node(args, 1)?.let { changes.observe(int(args, 0), it, options) }
+                null
+            }
+            def("disconnect") { args -> changes.disconnect(int(args, 0)); null }
+            def("waitingObservers") { changes.waiting() }
+            def("takeRecords") { args ->
+                changes.take(int(args, 0), notifying = flag(args, 1)).map { r ->
+                    listOf(
+                        r.type, dom.idOf(r.target), r.added.map(dom::idOf), r.removed.map(dom::idOf), id(r.previous), id(r.next),
+                        r.name, r.namespace, r.oldValue,
+                    )
+                }
+            }
+            def("index") { args -> node(args, 0)?.let(dom::indexOf) ?: 0 }
+            def("length") { args -> node(args, 0)?.let(changes::lengthOf) ?: 0 }
+            def("following") { args -> node(args, 0)?.let { n -> node(args, 1)?.let { changes.following(n, it, flag(args, 2)) } }?.let(dom::idOf) }
+            def("preceding") { args -> node(args, 0)?.let { n -> node(args, 1)?.let { changes.preceding(n, it) } }?.let(dom::idOf) }
+            def("newWalk") { args -> node(args, 0)?.let(changes::newWalk) }
+            def("walk") { args -> changes.walks[int(args, 0)]?.let { listOf(dom.idOf(it.reference), it.before) } }
+            def("setWalk") { args ->
+                val walk = changes.walks[int(args, 0)] ?: return@def null
+                walk.reference = node(args, 1) ?: return@def null
+                walk.before = flag(args, 2)
+                null
+            }
+            def("untrack") { args -> for (n in ints(args, 0)) { changes.ranges.remove(n); changes.walks.remove(n) }; null }
+            def("newRange") { args -> node(args, 0)?.let { changes.newRange(it, int(args, 1)) } }
+            def("range") { args -> changes.ranges[int(args, 0)]?.let { listOf(dom.idOf(it.start.node), it.start.offset, dom.idOf(it.end.node), it.end.offset) } }
+            def("setRange") { args ->
+                changes.ranges[int(args, 0)]?.let { r -> node(args, 2)?.let { changes.set(r, end = flag(args, 1), it, int(args, 3)) } }
+                null
+            }
+            def("comparePoints") { args -> node(args, 0)?.let { a -> node(args, 2)?.let { b -> changes.compare(a, int(args, 1), b, int(args, 3)) } } }
+            def("contained") { args -> changes.ranges[int(args, 0)]?.let(changes::contained)?.map(dom::idOf).orEmpty() }
+            def("rangeText") { args -> changes.ranges[int(args, 0)]?.let(changes::textOf).orEmpty() }
+            def("rangeRects") { args -> changes.ranges[int(args, 0)]?.let(::rectsOf).orEmpty().map { r -> listOf(r.left / PT_PER_PX, r.bottom / PT_PER_PX, r.width / PT_PER_PX, r.height / PT_PER_PX) } }
             def("connected") { args -> node(args, 0)?.let(dom::isConnected) ?: false }
             // What a script element that a script inserted runs, and whether it is one that runs (#935).
             def("classicScript") { args -> element(args, 0)?.let(::isClassic) ?: false }
