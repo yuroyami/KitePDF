@@ -46,6 +46,17 @@ class ShapedTextTest {
         }
     }
 
+    /** PDF/UA-1, 7.21.7: a glyph after the first of its cluster has an entry too, an empty one (#1112). */
+    @Test
+    fun every_glyph_drawn_is_in_the_to_unicode_map() {
+        val font = ShapedFont.load(font("NotoSerifDevanagari-Regular.otf"))
+        val text = contents(PdfBuilder().page { shapedText(font, 20.0, 50.0, 100.0, "\u0928\u092E\u0938\u094D\u0924\u0947 \u0915\u093F") }.build())
+        val drawn = Regex("\\[([^\\[\\]]*)] TJ").findAll(text).flatMap { Regex("<(\\p{XDigit}{4})>").findAll(it.groupValues[1]) }.map { it.groupValues[1] }.toSet()
+        val mapped = Regex("<(\\p{XDigit}{4})> <(\\p{XDigit}*)>").findAll(text.substringAfter("beginbfchar")).associate { it.groupValues[1] to it.groupValues[2] }
+        assertTrue(drawn.isNotEmpty() && "" in mapped.values, "$mapped")
+        assertEquals(drawn, mapped.keys)
+    }
+
     /** What pdftotext prints, without the embedding marks it wraps a right-to-left line in. */
     private fun clean(s: String) = s.replace(Regex("[\u202A-\u202E\u200E\u200F\u000C]"), "").trim()
 

@@ -91,6 +91,7 @@ internal class StructureWriter(private val pages: List<ContentStreamBuilder>) {
         // The element that each sequence and each annotation belongs to, for the parent tree (14.7.4.4).
         val sequences = pages.map { arrayOfNulls<PdfReference>(it.sequences) }
         val annotated = ArrayList<PdfReference>()
+        val notes = ArrayList<PdfObject>()
 
         fun write(element: PdfTaggedElement, parent: PdfReference): PdfReference {
             val ref = editor.allocateReference()
@@ -119,6 +120,13 @@ internal class StructureWriter(private val pages: List<ContentStreamBuilder>) {
             element.alt?.let { dict["Alt"] = PdfString(PdfText.encodeTextString(it)) }
             element.actualText?.let { dict["ActualText"] = PdfString(PdfText.encodeTextString(it)) }
             element.language?.let { dict["Lang"] = PdfString(PdfText.encodeTextString(it)) }
+            // PDF/UA-1, 7.9 asks for a unique /ID on every note, and 14.7.2 for a name tree of the ids there are.
+            if (element.tag == PdfTag.Note) {
+                val id = PdfString(PdfText.encodeTextString("note" + (notes.size / 2 + 1).toString().padStart(8, '0')))
+                dict["ID"] = id
+                notes += id
+                notes += ref
+            }
             attributesOf(element).takeIf { it.isNotEmpty() }?.let { dict["A"] = it.singleOrNull() ?: PdfArray(it) }
             editor.updateObject(ref, PdfDictionary(dict))
             return ref
@@ -146,17 +154,14 @@ internal class StructureWriter(private val pages: List<ContentStreamBuilder>) {
             parents += PdfInt((pages.size + k).toLong())
             parents += owner
         }
-        editor.updateObject(
-            root,
-            PdfDictionary(
-                linkedMapOf(
-                    "Type" to PdfName("StructTreeRoot"),
-                    "K" to top,
-                    "ParentTree" to editor.addObject(PdfDictionary(linkedMapOf("Nums" to PdfArray(parents)))),
-                    "ParentTreeNextKey" to PdfInt((pages.size + annotated.size).toLong()),
-                ),
-            ),
+        val tree = linkedMapOf(
+            "Type" to PdfName("StructTreeRoot"),
+            "K" to top,
+            "ParentTree" to editor.addObject(PdfDictionary(linkedMapOf("Nums" to PdfArray(parents)))),
+            "ParentTreeNextKey" to PdfInt((pages.size + annotated.size).toLong()),
         )
+        if (notes.isNotEmpty()) tree["IDTree"] = editor.addObject(PdfDictionary(linkedMapOf("Names" to PdfArray(notes))))
+        editor.updateObject(root, PdfDictionary(tree))
         editor.setCatalogEntry("StructTreeRoot", root)
         editor.setCatalogEntry("MarkInfo", PdfDictionary(linkedMapOf("Marked" to io.github.yuroyami.kitepdf.core.parser.PdfBoolean(true))))
         // A window shows the title and not the name of the file, as PDF/UA-1, 7.1 asks for.

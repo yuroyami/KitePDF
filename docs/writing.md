@@ -459,7 +459,14 @@ val bytes = PdfBuilder()
 - `PdfTagAttributes` says which cells a header cell is for, how many rows and columns a cell spans, and where a figure stands.
 - Tag everything, or mark it as an artifact: what is neither has no place in the reading order.
 
-PDF/UA-1 also asks for embedded fonts, a title, a language and its mark in the XMP metadata, which `xmpMetadata` writes. KitePDF does not check a document against PDF/UA; use veraPDF for that.
+For PDF/UA-1, a document needs four more things, and KitePDF writes what the standard asks of the rest:
+
+- Every font is embedded, so use `EmbeddedFont` or `ShapedFont` and no `StandardFont`. The fonts have every character of the text: the empty box that stands for a missing one is not allowed.
+- `setInfo` gives a title, and `language` the language.
+- Every `Figure` and `Formula` has an `alt`.
+- `xmpMetadata` sets a packet with the title and the mark `pdfuaid:part` 1 of the namespace `http://www.aiim.org/pdfua/ns/id/`.
+
+KitePDF does not check a document against PDF/UA. Use [veraPDF](https://verapdf.org) for that: `verapdf --flavour ua1 invoice.pdf`.
 
 ## Password protection
 

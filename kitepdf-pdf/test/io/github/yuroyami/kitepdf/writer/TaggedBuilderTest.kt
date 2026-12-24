@@ -6,6 +6,7 @@ import io.github.yuroyami.kitepdf.core.KiteRectangle
 import io.github.yuroyami.kitepdf.core.KiteRole
 import io.github.yuroyami.kitepdf.core.parser.PdfDictionary
 import io.github.yuroyami.kitepdf.core.parser.PdfInt
+import io.github.yuroyami.kitepdf.core.parser.PdfString
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -112,6 +113,17 @@ class TaggedBuilderTest {
         val owner = numbers[numbers.indexOfFirst { it is PdfInt && it.value == key } + 1].resolve(document) as PdfDictionary
         assertEquals("Link", owner.getName("S"))
         assertTrue("OBJR" in owner["K"].toString())
+    }
+
+    /** Each note has an id of its own, in the element and in the name tree (PDF/UA-1, 7.9; ISO 32000-1, 14.7.2). */
+    @Test
+    fun a_note_has_an_id() {
+        val document = PdfDocument.open(PdfBuilder().page { tagged(PdfTag.P) { line(700.0, "text"); for (i in 1..12) tagged(PdfTag.Note) { line(700.0 - 20 * i, "$i") } } }.build())
+        val names = document.catalog.getDict("StructTreeRoot", document)!!.getDict("IDTree", document)!!.getArray("Names", document)!!
+        val ids = names.filterIsInstance<PdfString>().map { it.asText() }
+        assertEquals(12, ids.toSet().size)
+        assertEquals(ids.sorted(), ids, "a name tree is sorted")
+        for (i in 0 until 12) assertEquals(ids[i], ((names[2 * i + 1].resolve(document) as PdfDictionary)["ID"] as PdfString).asText())
     }
 
     @Test

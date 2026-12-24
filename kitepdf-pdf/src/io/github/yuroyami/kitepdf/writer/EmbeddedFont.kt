@@ -179,6 +179,13 @@ internal class EmbeddedFontUsage {
         if (gid != 0 && text.isNotEmpty() && text != "\u0000") gidToUnicode.getOrPut(gid) { text }
     }
 
+    /**
+     * The `/ToUnicode` text of every glyph drawn. A glyph that never starts a cluster has the empty
+     * text: PDF/UA-1, 7.21.7 wants an entry for each glyph, and the first glyph gives the text of the
+     * whole cluster (#1112).
+     */
+    fun texts(): Map<Int, String> = usedGids.filter { it != 0 }.associateWith { gidToUnicode[it].orEmpty() }
+
     private fun codePointString(cp: Int): String =
         if (cp < 0x10000) cp.toChar().toString()
         else charArrayOf((0xD800 + ((cp - 0x10000) ushr 10)).toChar(), (0xDC00 + ((cp - 0x10000) and 0x3FF)).toChar()).concatToString()
