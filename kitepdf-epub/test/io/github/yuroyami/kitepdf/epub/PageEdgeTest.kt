@@ -7,8 +7,9 @@ import io.github.yuroyami.kitepdf.core.render.RecordingCanvas
 import io.github.yuroyami.kitepdf.core.render.RgbColor
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
-/** What is at the edges of a page: the lines a break keeps together (#1208). */
+/** What is at the edges of a page: the lines a break keeps together (#1208), and only the boxes of the page (#1216). */
 class PageEdgeTest {
 
     private val settings = EpubSettings(pageWidth = 400.0, pageHeight = 640.0, margin = 48.0)
@@ -83,5 +84,43 @@ class PageEdgeTest {
         val doc = open("<div style='orphans:4'><p>${lines(26)}</p><p style='orphans:initial;widows:inherit'>${lines(5)}</p></div>")
         assertEquals(26, lineCount(doc)[0])
         assertEquals(1, kept("orphans:4} p{orphans:1", 8, 1))
+    }
+
+    // ---- #1216 ----
+
+    @Test
+    fun a_page_paints_nothing_of_the_next_one() {
+        val doc = open(
+            """<p>a</p><h1 style="page-break-before:always;background:red;padding:20pt">Chapter 2</h1>
+            <div style="background:blue;opacity:0.5"><p>words</p><p>words</p></div>""",
+        )
+        assertEquals(emptyList(), fills(doc, 0, red) + fills(doc, 0, blue))
+        assertEquals(1 to 1, fills(doc, 1, red).size to fills(doc, 1, blue).size)
+        assertTrue(RecordingCanvas().also { doc.pages[0].renderTo(it, KiteMatrix.IDENTITY) }.calls.none { "Group" in it::class.simpleName.orEmpty() })
+        val link = open("""<p>a</p><p style="page-break-before:always"><a href="#q" style="display:block">next</a></p>""")
+        assertEquals(listOf(0, 1), link.pages.map { it.links.size })
+        val picture = open("""<p>${lines(20)}</p><img src="a.bmp" style="display:block;height:200pt;border:3pt solid red"/>""")
+        assertEquals(emptyList(), fills(picture, 0, red))
+    }
+
+    @Test
+    fun a_box_over_several_pages_paints_on_each() {
+        val doc = open("<p>a</p><div style='background:red'><p>${lines(60)}</p></div><p>z</p>")
+        assertEquals(3, doc.pageCount)
+        near(top + 20, fills(doc, 0, red).single().first)
+        near(top + room, fills(doc, 0, red).single().second)
+        near(top, fills(doc, 1, red).single().first)
+        near(top, fills(doc, 2, red).single().first)
+        // Its last page has it to its end only.
+        assertTrue(fills(doc, 2, red).single().second < top + 200)
+        // The shorter of two cells side by side goes on beside the longer one.
+        val row = open("<table style='border-spacing:0'><tr><td style='background:red;vertical-align:top;padding:0'>a</td><td style='padding:0'>${lines(40)}</td></tr></table>")
+        assertEquals(listOf(1, 1), listOf(fills(row, 0, red).size, fills(row, 1, red).size))
+    }
+
+    @Test
+    fun a_rule_without_text_paints_on_its_own_page_only() {
+        val doc = open("<p>a</p><div style='height:30pt;background:red'></div><h1 style='page-break-before:always'><span>b</span></h1>")
+        assertEquals(listOf(1, 0), listOf(fills(doc, 0, red).size, fills(doc, 1, red).size))
     }
 }

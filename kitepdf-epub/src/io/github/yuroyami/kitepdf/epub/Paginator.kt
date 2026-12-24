@@ -44,8 +44,8 @@ internal class PageRender(
  * `break-inside: avoid` moves a block whole to the next page when it fits there;
  * and `orphans` and `widows` keep a paragraph from leaving a few dangling
  * lines at a page edge (3.3, #1208).
- * Background/border boxes attach to every page they intersect (clipped when
- * painted).
+ * Background/border boxes attach to every page that shows a part of them (clipped when
+ * painted), and to no page before the one that their content starts on (#1216).
  */
 internal object Paginator {
 
@@ -143,6 +143,12 @@ internal object Paginator {
         }
         for ((b, u) in lastOf) if (b.style.breakAfter) u.breakAfter = true
         val units = ordered.sortedBy { it.top }
+        // The first and the last unit of each box down the pages, by their places in [units].
+        val spans = HashMap<LayoutBox, IntArray>()
+        units.forEachIndexed { i, u ->
+            u.place = i
+            for (b in u.chain) spans.getOrPut(b) { intArrayOf(i, i) }[1] = i
+        }
 
         val starts = ArrayList<Double>()
         val buckets = ArrayList<ArrayList<Unit_>>()
@@ -191,10 +197,23 @@ internal object Paginator {
             buckets.removeAt(buckets.lastIndex); starts.removeAt(starts.lastIndex)
         }
 
+        // The pages that show a part of each box: from the page of its first unit to that of its
+        // last, or further where its own top or bottom reaches. The room at the end of a page
+        // that the next page starts before is on neither (CSS Fragmentation 3, 3.1; #1216).
+        val pageOfUnit = IntArray(units.size)
+        buckets.forEachIndexed { p, us -> for (u in us) pageOfUnit[u.place] = p }
+        val shown = HashMap<LayoutBox, IntRange>()
+        fun pagesOf(b: LayoutBox): IntRange = shown.getOrPut(b) {
+            val top = starts.indexOfLast { it <= b.y + EPS }.coerceAtLeast(0)
+            val end = starts.indexOfLast { it < b.bottom - EPS }.coerceAtLeast(top)
+            val span = spans[b] ?: return@getOrPut top..end
+            minOf(top, pageOfUnit[span[0]])..maxOf(end, pageOfUnit[span[1]])
+        }
         if (hiders.isNotEmpty()) placeHidden(all, hiders, buckets)
 
         return starts.indices.map { p ->
             val start = starts[p]; val end = start + pageContentHeight
+            fun shows(b: LayoutBox) = b.y < end && b.bottom > start && p in pagesOf(b)
             // The pages fill from the top, but an absolute box that keeps its static position reads there.
             val us = buckets[p].sortedWith(compareBy<Unit_> { it.line?.readTop ?: it.image?.readTop ?: it.top }.thenBy { it.line?.readOrder ?: it.image?.readOrder ?: 0 })
             val pageLines = ArrayList<PositionedLine>()
@@ -207,17 +226,15 @@ internal object Paginator {
                 startY = start,
                 lines = pageLines,
                 images = pageImages,
-                decoBoxes = deco.filter { it.y < end && it.bottom > start },
+                decoBoxes = deco.filter(::shows),
                 pageWidth = pageWidth, pageHeight = pageHeight, margin = margin,
                 vertical = vertical,
                 verticalLr = verticalLr,
-                linkBoxes = links.filter { it.y < end && it.bottom > start },
-                // An embed is on the pages that its own units landed on. A page's band reaches past
-                // the top of the next page when a box moved there whole, so a box that only meets
-                // the band is not on this page (#41).
+                linkBoxes = links.filter(::shows),
+                // An embed is on the pages that its own units landed on (#41).
                 embedBoxes = embeds.filter { e -> us.any { it.owner === e || e in it.chain } },
-                effectBoxes = effects.filter { it.y < end && it.bottom > start },
-                hitBoxes = hitBoxes?.filter { it.y < end && it.bottom > start }.orEmpty(),
+                effectBoxes = effects.filter(::shows),
+                hitBoxes = hitBoxes?.filter(::shows).orEmpty(),
             )
         }
     }
@@ -333,6 +350,9 @@ internal object Paginator {
 
         /** This unit starts page-tall columns, so its page starts at its top (#34). */
         var columnStart = false
+
+        /** The place of the unit down the pages. */
+        var place = 0
 
         /** The unit's line takes the inline-blocks on it to its page; false when they are units of their own (#840). */
         var holdsInner = true
