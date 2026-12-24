@@ -1,5 +1,6 @@
 package io.github.yuroyami.kitepdf.document
 
+import io.github.yuroyami.kitepdf.cbz.CbzBuilder
 import io.github.yuroyami.kitepdf.cbz.CbzDocument
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -54,6 +55,17 @@ class KiteDocCbzTest {
     @Test
     fun an_epub_with_images_inside_is_still_epub() {
         assertEquals(KiteDocFormat.Epub, KiteDoc.formatOf(sampleEpub()))
+    }
+
+    /** What the comic writer makes is a comic for the detection too (#1374). */
+    @Test
+    fun a_built_and_an_edited_comic_are_cbz() {
+        val built = CbzBuilder().metadata { title = "Kite" }.page(bmp(), bookmark = "Start").page(bmp()).build()
+        val edited = CbzDocument.open(built).edit().apply { removePage(1); addPage(bmp(), name = "last") }.save()
+        for (bytes in listOf(built, edited)) {
+            assertEquals(KiteDocFormat.Cbz, KiteDoc.formatOf(bytes))
+            assertEquals("Kite", assertIs<CbzDocument>(KiteDoc.open(bytes)).metadata.title)
+        }
     }
 
     /** A damaged CBR or CB7 names its archive kind from both calls, not "no format at all" (#952). */
