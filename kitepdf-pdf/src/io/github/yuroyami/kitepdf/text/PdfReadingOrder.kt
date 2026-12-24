@@ -24,7 +24,7 @@ internal object PdfReadingOrder {
         if (roots != null && pageNumber != null) {
             val contents = markedContent(page, document)
             // A page whose content carries no ids is not tagged, whatever the document says.
-            if (contents.isNotEmpty()) return Builder(pageNumber, contents, document.language, page.pageToDeviceBase()).build(roots)
+            if (contents.isNotEmpty()) return Builder(pageNumber, contents, document.language, page.displayToDeviceBase()).build(roots)
         }
         return page.textContent().blocks.mapNotNull { block ->
             val text = block.lines.joinToString(" ") { it.text.trim() }.trim().takeIf { it.isNotEmpty() } ?: return@mapNotNull null

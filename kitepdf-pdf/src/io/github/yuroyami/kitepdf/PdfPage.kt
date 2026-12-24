@@ -146,21 +146,22 @@ public class PdfPage internal constructor(
      * 1.0: each unit is 1/72 inch. A `/UserUnit` of 2.0 means each unit is
      * 2/72 inch, doubling the effective page size for the same coordinate
      * stream. Useful for very large pages (architectural drawings, posters).
+     * A value that is not a positive number counts as 1.0.
      */
     public val userUnit: Double get() = when (val unit = node.resolved("UserUnit", document)) {
         is PdfInt -> unit.value.toDouble()
         is PdfReal -> unit.value
         else -> 1.0
-    }
+    }.takeIf { it.isFinite() && it > 0.0 } ?: 1.0
 
     /**
-     * [mediaBox] width, in points. This is the sheet, NOT what a viewer shows:
-     * it ignores `/CropBox` and `/Rotate`. For the on-screen size use
-     * [displayWidth] (or [rotatedWidth], the same value).
+     * [mediaBox] width, in units of the page ([userUnit]). This is the sheet, NOT what a
+     * viewer shows: it ignores `/CropBox` and `/Rotate`. For the on-screen size use
+     * [displayWidth].
      */
     public val width: Double get() = mediaBox.right - mediaBox.left
 
-    /** [mediaBox] height, in points. See [width] for why this is not [displayHeight]. */
+    /** [mediaBox] height, in units of the page. See [width] for why this is not [displayHeight]. */
     public val height: Double get() = mediaBox.top - mediaBox.bottom
 
     /**
@@ -178,25 +179,32 @@ public class PdfPage internal constructor(
         if (right > left && top > bottom) KiteRectangle(left, bottom, right, top) else m
     }
 
-    /** Width of [displayBox] after applying [rotationNormalized] (dimensions swap at 90/270). */
+    /** Width of [displayBox] in units of the page, after applying [rotationNormalized] (dimensions swap at 90/270). */
     public val rotatedWidth: Double
         get() = if (rotationNormalized == 90 || rotationNormalized == 270) displayBox.height else displayBox.width
 
-    /** Height of [displayBox] after applying [rotationNormalized] (dimensions swap at 90/270). */
+    /** Height of [displayBox] in units of the page, after applying [rotationNormalized] (dimensions swap at 90/270). */
     public val rotatedHeight: Double
         get() = if (rotationNormalized == 90 || rotationNormalized == 270) displayBox.width else displayBox.height
 
-    // KitePage: display geometry is the rotated box, and the base transform is
-    // the already-verified pageToDeviceBase().
-    override val displayWidth: Double get() = rotatedWidth
-    override val displayHeight: Double get() = rotatedHeight
-    override fun displayToDeviceBase(): KiteMatrix = pageToDeviceBase()
+    /** The on-screen width in points: [rotatedWidth] times [userUnit] (ISO 32000-1, 7.7.3.3, Table 30; #1166). */
+    override val displayWidth: Double get() = rotatedWidth * userUnit
+
+    /** The on-screen height in points: [rotatedHeight] times [userUnit]. */
+    override val displayHeight: Double get() = rotatedHeight * userUnit
+
+    /** [pageToDeviceBase] in points: it maps the page onto `[0, displayWidth] x [0, displayHeight]`. */
+    override fun displayToDeviceBase(): KiteMatrix {
+        val unit = userUnit
+        return if (unit == 1.0) pageToDeviceBase() else KiteMatrix.scaling(unit, unit).concat(pageToDeviceBase())
+    }
 
     /**
      * The unscaled user-space -> device base transform, with the device origin
      * at the top-left and y growing downward. The resulting device box is
-     * `[0, rotatedWidth] x [0, rotatedHeight]`. Compose additional scaling on
-     * top of this to fit a target surface.
+     * `[0, rotatedWidth] x [0, rotatedHeight]`, in units of the page. Compose
+     * additional scaling on top of this to fit a target surface. A viewer takes
+     * [displayToDeviceBase], which counts in points.
      *
      * Verified against pdf.js viewport math for [KiteMatrix]`(a, b, c, d, e, f)`.
      */
@@ -317,7 +325,7 @@ public class PdfPage internal constructor(
     private fun textFor(version: Int): Pair<io.github.yuroyami.kitepdf.text.PdfStructuredText, Lazy<KiteStructuredText>> {
         textCache?.let { (v, st, kite) -> if (v == version) return st to kite }
         val st = scoped { io.github.yuroyami.kitepdf.text.StructuredTextExtractor.extract(this) }
-        val kite = lazy { io.github.yuroyami.kitepdf.text.KiteTextAdapter.toKite(st, pageToDeviceBase()) }
+        val kite = lazy { io.github.yuroyami.kitepdf.text.KiteTextAdapter.toKite(st, displayToDeviceBase()) }
         textCache = Triple(version, st, kite)
         document.pageCachesFilled(this)
         return st to kite
@@ -325,7 +333,7 @@ public class PdfPage internal constructor(
 
     /**
      * Format-neutral structured text in DISPLAY space (y-down, rotation
-     * folded in): [structuredText] pushed through [pageToDeviceBase] by the
+     * folded in): [structuredText] pushed through [displayToDeviceBase] by the
      * Display-space adapter. Built once and memoized; powers the shared search /
      * selection / copy path a viewer uses for every format.
      */

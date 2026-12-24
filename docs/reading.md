@@ -106,6 +106,8 @@ A very large page, such as an architectural drawing or a poster, can set a user 
 val widthInInches = page.width * page.userUnit / 72.0
 ```
 
+`page.displayWidth` and `page.displayHeight` are in points and hold the user unit already, as do text positions, search hits and the coordinates of the viewer.
+
 ## Text
 
 ### Plain text

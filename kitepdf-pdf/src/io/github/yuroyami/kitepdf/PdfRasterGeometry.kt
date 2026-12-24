@@ -32,7 +32,7 @@ public fun PdfPage.rasterGeometry(scale: Double = 1.0): PdfRasterGeometry =
 
 /**
  * The [PdfRasterGeometry] for rendering this page at [scale] device pixels
- * per PDF user-space unit (so `scale = dpi / 72.0`). [maxPixels] prevents an
+ * per point (so `scale = dpi / 72.0`). [maxPixels] prevents an
  * untrusted page size, `/UserUnit`, or accidental scale from requesting an
  * allocation large enough to terminate the host process.
  *
@@ -63,8 +63,7 @@ public fun PdfPage.rasterGeometry(
 ): PdfRasterGeometry {
     require(scale.isFinite() && scale > 0.0) { "scale must be finite and > 0" }
     require(maxPixels > 0L) { "maxPixels must be > 0" }
-    val unit = userUnit.takeIf { it.isFinite() && it > 0.0 } ?: 1.0
-    val effective = scale * unit
+    val effective = scale * userUnit
     require(effective.isFinite() && effective > 0.0) { "scale multiplied by UserUnit is too large" }
     val widthValue = ceil(rotatedWidth * effective)
     val heightValue = ceil(rotatedHeight * effective)
