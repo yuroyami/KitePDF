@@ -44,6 +44,7 @@ import io.github.yuroyami.kitepdf.core.text.Bidi
 import io.github.yuroyami.kitepdf.core.font.KiteFontFamily
 import io.github.yuroyami.kitepdf.core.font.FontSpec
 import io.github.yuroyami.kitepdf.core.font.TextGlyph
+import io.github.yuroyami.kitepdf.core.font.VerticalForms
 import io.github.yuroyami.kitepdf.core.render.KiteImageData
 import io.github.yuroyami.kitepdf.core.text.Hyphenator
 import io.github.yuroyami.kitepdf.core.KiteLineEnd
@@ -123,6 +124,18 @@ internal class BoxLayout(
         val tag = OpenTypeLanguage.tagOf(language)
         if (gsub == null || tag == null) gid else gsub.localForm(gid, TextShaper.script(intArrayOf(cp), gsub), tag) ?: gid
     }
+
+    /** The glyphs of [verticalGid] by face. */
+    private val verticalGids = HashMap<EmbeddedFace, HashMap<Int, Int>>()
+
+    /**
+     * The glyph that upright [cp], glyph [gid] of [face], has in vertical text (CSS Writing Modes
+     * 3, 5.1.1; #1144): the font's own form under `vert`, or `vrt2` in a font that has only
+     * that, else its glyph for the vertical presentation form. Null when it has neither.
+     */
+    private fun verticalGid(face: EmbeddedFace, gid: Int, cp: Int): Int? = verticalGids.getOrPut(face) { HashMap() }.getOrPut(gid) {
+        face.gsub?.let { it.single("vert", gid) ?: it.single("vrt2", gid) } ?: VerticalForms.of(cp)?.let(face::gidFor) ?: 0
+    }.takeIf { it != 0 }
 
     /** Whether [cp] stands upright in this layout's text: vertical text, as [orientation] says (#508). */
     private fun upright(cp: Int, orientation: TextOrientation): Boolean = vertical && when (orientation) {
@@ -3525,11 +3538,16 @@ internal class BoxLayout(
                 val cell = if (f != null) {
                     var gid = if (smcpGid >= 0) smcpGid else f.gidFor(c)
                     if (run.language != null && run.rubyGroup < 0 && FontMetrics.isWide(c)) gid = localGid(f, gid, c, run.language)
-                    Cell(c, penAdvance1000(f, gid, c, run.textOrientation) * cellFs / 1000.0, cellFs, spec, run.ink, shift, run.underline, f, gid,
+                    var orientation = run.textOrientation
+                    if (upright(c, orientation)) {
+                        val form = verticalGid(f, gid, c)
+                        if (form != null) gid = form else if (orientation == TextOrientation.MIXED && turnsWithoutForm(c)) orientation = TextOrientation.SIDEWAYS
+                    }
+                    Cell(c, penAdvance1000(f, gid, c, orientation) * cellFs / 1000.0, cellFs, spec, run.ink, shift, run.underline, f, gid,
                         rubyGroup = run.rubyGroup, rubyText = run.rubyText, rubyShown = run.rubyShown, href = run.href, speech = run.speech, ids = run.ids,
                         element = run.element,
                         lineThrough = run.lineThrough, overline = run.overline, emphasis = run.emphasis, backgroundColor = run.backgroundColor, visible = run.visible, box = run.box, level = level, src = src,
-                        orientation = run.textOrientation)
+                        orientation = orientation)
                 } else {
                     // An upright letter of the generic font takes one em down the column (#508).
                     val advance = if (uprightOnlyByStyle(c, run.textOrientation)) cellFs
@@ -4499,7 +4517,7 @@ internal class BoxLayout(
         val glyphs = ArrayList<TextGlyph>(cps.size)
         for (cp in cps) {
             if (face != null) {
-                val gid = face.gidFor(cp)
+                val gid = face.gidFor(cp).let { if (upright(cp, TextOrientation.MIXED)) verticalGid(face, it, cp) ?: it else it }
                 val adv = penAdvance1000(face, gid, cp).toDouble()
                 glyphs.add(TextGlyph(0, 1, gid, CharText.of(cp), adv, face.outline(gid), cp == ' '.code))
                 w += adv * fs / 1000.0
@@ -4742,4 +4760,15 @@ internal class Margin private constructor(val positive: Double, val negative: Do
         val ZERO: Margin = Margin(0.0, 0.0)
         fun of(margin: Double): Margin = if (!margin.isFinite()) ZERO else Margin(maxOf(0.0, margin), minOf(0.0, margin))
     }
+}
+
+/**
+ * Whether upright [cp] lies on its side in a font without a vertical form for it: a character
+ * of the class Tr of UAX #50, such as a bracket, the wave dash or the long vowel mark.
+ */
+private fun turnsWithoutForm(cp: Int): Boolean = when (cp) {
+    in 0x3008..0x3011, in 0x3014..0x301F, 0x3030, 0x30A0, 0x30FC, 0xFF08, 0xFF09, 0xFF0D, 0xFF1A, 0xFF1B, 0xFF3B, 0xFF3D, 0xFF3F,
+    in 0xFF5B..0xFF60, 0xFFE3,
+    -> true
+    else -> false
 }

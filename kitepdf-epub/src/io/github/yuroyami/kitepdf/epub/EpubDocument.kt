@@ -2,6 +2,7 @@ package io.github.yuroyami.kitepdf.epub
 
 import io.github.yuroyami.kitepdf.core.KiteDataUrl
 import io.github.yuroyami.kitepdf.core.KiteCancellation
+import io.github.yuroyami.kitepdf.core.font.VerticalForms
 import io.github.yuroyami.kitepdf.svg.SvgImage
 import io.github.yuroyami.kitepdf.svg.SvgTextContent
 
@@ -2899,8 +2900,10 @@ public class EpubPage internal constructor(
                         val shifted = !run.hasOutlines && g.xOffset != 0.0
                         val x0 = xAxis + UPRIGHT_CENTER * run.fontSize - advPt / 2.0 + (if (shifted) g.xOffset * run.fontSize / 1000.0 else 0.0)
                         val baseline = pen + advPt / 2.0 + UPRIGHT_CENTER * run.fontSize
+                        // A host face draws the vertical form of a comma, a bracket or a dash (#1144).
+                        val drawn = if (run.hasOutlines) run.glyphs.subList(k, k + 1) else VerticalForms.of(listOf(if (shifted) g.copy(xOffset = 0.0) else g))
                         canvas.drawGlyphs(
-                            if (shifted) listOf(g.copy(xOffset = 0.0)) else run.glyphs.subList(k, k + 1), run.fontSize, unitsPerEm = run.unitsPerEm,
+                            drawn, run.fontSize, unitsPerEm = run.unitsPerEm,
                             hasOutlines = run.hasOutlines, fontSpec = run.fontSpec,
                             textToDevice = deviceCtm.concat(KiteMatrix.translation(x0, displayHeight - baseline)),
                             color = run.color, alpha = run.alpha, blendMode = KiteBlendMode.Normal,

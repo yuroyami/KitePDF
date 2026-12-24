@@ -3253,6 +3253,11 @@ final object io.github.yuroyami.kitepdf.core.font/TrueTypeSubsetter { // io.gith
     }
 }
 
+final object io.github.yuroyami.kitepdf.core.font/VerticalForms { // io.github.yuroyami.kitepdf.core.font/VerticalForms|null[0]
+    final fun of(kotlin.collections/List<io.github.yuroyami.kitepdf.core.font/TextGlyph>): kotlin.collections/List<io.github.yuroyami.kitepdf.core.font/TextGlyph> // io.github.yuroyami.kitepdf.core.font/VerticalForms.of|of(kotlin.collections.List<io.github.yuroyami.kitepdf.core.font.TextGlyph>){}[0]
+    final fun of(kotlin/Int): kotlin/Int? // io.github.yuroyami.kitepdf.core.font/VerticalForms.of|of(kotlin.Int){}[0]
+}
+
 final object io.github.yuroyami.kitepdf.core.parser/PdfNull : io.github.yuroyami.kitepdf.core.parser/PdfObject { // io.github.yuroyami.kitepdf.core.parser/PdfNull|null[0]
     final fun toString(): kotlin/String // io.github.yuroyami.kitepdf.core.parser/PdfNull.toString|toString(){}[0]
 }
