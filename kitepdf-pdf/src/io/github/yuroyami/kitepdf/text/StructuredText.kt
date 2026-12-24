@@ -224,39 +224,19 @@ internal object StructuredTextExtractor {
         return PdfStructuredText(page.width, page.height, mergeByTop(blocks, columnBlocks))
     }
 
-    /**
-     * The runs drawn inside one `/ActualText` sequence read as its text (ISO 32000-1, 14.9.4,
-     * #468). The first run carries it, spread evenly over its glyphs, and the others drop out, so
-     * a gap between runs puts no space inside the replacement.
-     */
+    /** The runs drawn inside one `/ActualText` sequence read as its text, in one run (see [ReplacedRuns]). */
     private fun withActualText(runs: List<TextCollectorCanvas.TextRun>): List<TextCollectorCanvas.TextRun> {
         if (runs.none { it.actualText != null }) return runs
         val out = ArrayList<TextCollectorCanvas.TextRun>(runs.size)
         var i = 0
         while (i < runs.size) {
-            val run = runs[i]
-            val scope = run.actualText
-            if (scope == null) { out += run; i++; continue }
+            val scope = runs[i].actualText
+            if (scope == null) { out += runs[i++]; continue }
+            val from = i
+            while (i < runs.size && runs[i].actualText === scope) i++
             // The replacement is in logical order and joins a line of visual characters, which
             // reads in logical order when it ends, so it stands in visual order meanwhile (#913).
-            val parts = codePoints(LogicalOrder.toVisual(scope.text))
-            val n = run.glyphs.size
-            out += run.copy(glyphs = run.glyphs.mapIndexed { k, g ->
-                g.copy(text = parts.subList(parts.size * k / n, parts.size * (k + 1) / n).joinToString(""))
-            })
-            while (i < runs.size && runs[i].actualText === scope) i++
-        }
-        return out
-    }
-
-    /** [text] split into code points, a surrogate pair kept whole. */
-    private fun codePoints(text: String): List<String> {
-        val out = ArrayList<String>(text.length)
-        var i = 0
-        while (i < text.length) {
-            val pair = text[i].isHighSurrogate() && i + 1 < text.length && text[i + 1].isLowSurrogate()
-            out += text.substring(i, if (pair) i + 2 else i + 1)
-            i += if (pair) 2 else 1
+            out += ReplacedRuns.merge(runs.subList(from, i), LogicalOrder.toVisual(scope.text))
         }
         return out
     }

@@ -28,8 +28,7 @@ class RtlCorpusTest {
 
     /**
      * LibreOffice gives each glyph of the cover an `/ActualText` of its own (#1394). The lines are
-     * the words of pdftotext. The structured text puts a space beside a replacement that starts
-     * with a mark, inside the two words of the fourth line, so the comparison leaves spaces out.
+     * the words of pdftotext, and the structured text has the same ones, spaces included (#1401).
      */
     @Test
     fun the_cover_reads_in_logical_order_as_its_structured_text_does() {
@@ -43,7 +42,6 @@ class RtlCorpusTest {
             ),
             lines,
         )
-        fun letters(lines: List<String>) = lines.map { it.replace(" ", "") }.sorted()
-        assertEquals(letters(lines(page.textContent().plainText)), letters(lines))
+        assertEquals(lines(page.textContent().plainText).sorted(), lines.sorted())
     }
 }
