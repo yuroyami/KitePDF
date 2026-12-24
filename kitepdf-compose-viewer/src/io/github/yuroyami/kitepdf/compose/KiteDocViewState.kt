@@ -1705,6 +1705,9 @@ public class KiteDocViewState(
     public var isSelectionActive: Boolean by mutableStateOf(false)
         private set
 
+    /** True while a mouse press on text waits to become a selection, or is one: the page does not pan under it (#1369). */
+    internal var mouseSelects: Boolean = false
+
     /** True when the last pointer to press or move over the view was a mouse, as [kitePointerKind] keeps it. */
     internal var mousePointer: Boolean by mutableStateOf(false)
 
@@ -1801,6 +1804,13 @@ public class KiteDocViewState(
             }
             return if (left <= right && top <= bottom) androidx.compose.ui.geometry.Rect(left, top, right, bottom) else null
         }
+
+    /** Whether a selection that starts at [viewportOffset] has a char to start on. */
+    internal fun isTextAt(viewportOffset: Offset): Boolean {
+        if (!selectionEnabled) return false
+        val (pageIndex, x, y) = hitTestDisplay(viewportOffset) ?: return false
+        return textAt(pageIndex)?.charIndexAt(x, y) != null
+    }
 
     /** Long-press: anchor the selection at the char under [viewportOffset]. */
     internal fun beginSelection(viewportOffset: Offset) {

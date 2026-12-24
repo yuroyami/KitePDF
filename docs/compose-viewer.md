@@ -538,7 +538,7 @@ A slot is the place of a page in the viewer's strip of pages. While an EPUB lays
 
 ## Text selection
 
-A long press starts a selection, and a drag extends it. A mouse press and drag on text selects at once, with no long press. `state.selection` holds the result, and `state.onSelectionChange` tells you when it changes.
+A long press starts a selection, and a drag extends it. A mouse press and drag on text selects at once, with no long press, from the letter under the press. A mouse drag from an empty place moves the page. `state.selection` holds the result, and `state.onSelectionChange` tells you when it changes.
 
 The viewer never uses the clipboard. Read `selection.text` and copy it in your app. On a desktop, you can bind Ctrl or Cmd with C to that copy:
 

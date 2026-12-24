@@ -107,38 +107,57 @@ internal fun Modifier.kiteSelectionGestures(
 
 /**
  * A mouse press that drags on text selects at once, as text does on a desktop. A finger still
- * needs the long press, since its drag scrolls (#411). The drag must pass the touch slop first,
- * so a click still reaches the tap handlers. A drag that starts off the text is left to the page,
- * which pans or scrolls with it.
+ * needs the long press, since its drag scrolls (#411). The selection starts at the press, once
+ * the mouse has moved [MOUSE_SELECTION_SLOP], so a click with a hand that shakes still reaches the
+ * tap handlers. From the first move on the page holds still for that press: it used to follow the
+ * mouse until the selection started, which then began under another letter (#1369). A drag that
+ * starts off the text is left to the page, which pans or scrolls with it.
  */
 private fun Modifier.kiteMouseSelection(state: KiteDocViewState): Modifier =
     pointerInput(state) {
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false)
             if (down.type != PointerType.Mouse) return@awaitEachGesture
+            val slop = MOUSE_SELECTION_SLOP.toPx()
             var change = down
-            while ((change.position - down.position).getDistance() <= viewConfiguration.touchSlop) {
-                change = awaitPointerEvent().changes.fastFirstOrNull { it.id == down.id } ?: return@awaitEachGesture
-                if (!change.pressed || change.isConsumed) return@awaitEachGesture
-            }
-            // A drag on a selection thumb belongs to the thumb.
-            if (state.handleDragInProgress) return@awaitEachGesture
-            state.beginSelection(down.position)
-            if (state.selection == null) {
+            try {
+                while ((change.position - down.position).getDistance() <= slop) {
+                    change = awaitPointerEvent().changes.fastFirstOrNull { it.id == down.id } ?: return@awaitEachGesture
+                    if (!change.pressed || change.isConsumed) return@awaitEachGesture
+                    // This runs before the pan, which sits outside it, so the page never sees a move of this press.
+                    // The text is looked up at the first move and not at the press, so a plain click reads none.
+                    if (!state.mouseSelects && change.position != down.position) {
+                        if (state.handleDragInProgress || !state.isTextAt(down.position)) return@awaitEachGesture
+                        state.mouseSelects = true
+                    }
+                }
+                // A drag on a selection thumb belongs to the thumb.
+                if (state.handleDragInProgress) return@awaitEachGesture
+                state.beginSelection(down.position)
+                if (state.selection == null) {
+                    state.endSelectionGesture()
+                    return@awaitEachGesture
+                }
+                state.extendSelection(change.position)
+                change.consume()
+                while (true) {
+                    val moved = awaitPointerEvent().changes.fastFirstOrNull { it.id == down.id } ?: break
+                    if (!moved.pressed) break
+                    state.extendSelection(moved.position)
+                    moved.consume()
+                }
                 state.endSelectionGesture()
-                return@awaitEachGesture
+            } finally {
+                state.mouseSelects = false
             }
-            state.extendSelection(change.position)
-            change.consume()
-            while (true) {
-                val moved = awaitPointerEvent().changes.fastFirstOrNull { it.id == down.id } ?: break
-                if (!moved.pressed) break
-                state.extendSelection(moved.position)
-                moved.consume()
-            }
-            state.endSelectionGesture()
         }
     }
+
+/**
+ * How far a mouse goes before its press on text is a selection and not a click. It is less than a
+ * letter of small text and more than a hand shakes during a click.
+ */
+private val MOUSE_SELECTION_SLOP = 3.dp
 
 /**
  * How far from a selection thumb a press still counts as grabbing it.
@@ -309,7 +328,7 @@ internal fun Modifier.kiteTransformGestures(
                     val event = awaitPointerEvent() // Main pass: after the inner scrollable
                     val pointersDown = event.changes.count { it.pressed }
                     if (pointersDown > 1) pinched = true
-                    if (pointersDown == 1 && state.overflows && !state.isSelectionActive) {
+                    if (pointersDown == 1 && state.overflows && !state.isSelectionActive && !state.mouseSelects) {
                         event.changes.fastFirstOrNull { it.pressed }?.let { velocity.addPosition(it.uptimeMillis, it.position) }
                         val pan = event.calculatePan()
                         if (pan != Offset.Zero) {
