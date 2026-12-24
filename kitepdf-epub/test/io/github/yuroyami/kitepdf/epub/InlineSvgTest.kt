@@ -47,6 +47,46 @@ class InlineSvgTest {
         assertEquals(firstLineTop("<p>Text</p>"), firstLineTop("<p><span>${sprites.removePrefix("<div>").removeSuffix("</div>")}</span>Text</p>"), 1e-9)
     }
 
+    /** The words in an `<svg>` are a part of the book, inline and in a block of its own (#1390). */
+    @Test
+    fun the_text_in_an_svg_is_heard_after_its_name() {
+        fun svg(more: String) = """<svg xmlns="http://www.w3.org/2000/svg" width="100" height="40" $more><title>Chart</title><desc>Two months.</desc>""" +
+            """<g><title>Bar</title><rect width="20" height="20"/></g><text x="5" y="35">May</text></svg>"""
+        for (around in listOf<(String) -> String>({ "<p>Before $it after</p><p>End</p>" }, { "<p>Before</p><div>$it</div><p>End</p>" })) {
+            val items = page(around(svg(""))).readingOrder()
+            val at = items.indexOfFirst { it.role == KiteRole.IMAGE }
+            assertEquals(listOf("IMAGE Chart", "IMAGE Bar", "TEXT May"), items.subList(at, at + 3).map { "${it.role} ${it.text}" }, "$items")
+            assertEquals("Two months.", items[at].description)
+            assertEquals("End", items.last().text)
+            val text = items[at + 2].bounds!!
+            val picture = items[at].bounds!!
+            assertTrue(text.left >= picture.left && text.top <= picture.top + 1 && text.bottom >= picture.bottom, "$text is not in $picture")
+
+            val image = page(around(svg("""role="img""""))).readingOrder().filter { it.role == KiteRole.IMAGE || it.text == "May" }
+            assertEquals(listOf("Chart"), image.map { it.text })
+            assertTrue(page(around(svg("""role="presentation""""))).readingOrder().none { it.role == KiteRole.IMAGE || it.text == "May" })
+        }
+    }
+
+    /** A cover is most often an `<image>` without a name in an `<svg>`: one picture, not two (#1390). */
+    @Test
+    fun a_picture_in_an_svg_is_heard_once() {
+        fun pictures(title: String, inner: String) = page(
+            """<div><svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="100" height="50" viewBox="0 0 2 1">$title<image width="2" height="1" xlink:href="pic.bmp">$inner</image></svg></div>""",
+        ).readingOrder().filter { it.role == KiteRole.IMAGE }.map { it.text }
+        assertEquals(listOf(""), pictures("", ""))
+        assertEquals(listOf("Cover"), pictures("<title>Cover</title>", ""))
+        assertEquals(listOf("", "A kite"), pictures("", "<title>A kite</title>"))
+    }
+
+    @Test
+    fun the_heading_beside_an_svg_can_name_it() {
+        val svg = """<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9" aria-labelledby="h"><title>Own</title><rect width="9" height="9"/></svg>"""
+        val item = page("""<h2 id="h">Sales <i>in</i> May</h2><div>$svg</div>""").readingOrder().single { it.role == KiteRole.IMAGE }
+        assertEquals("Sales in May", item.text)
+        assertEquals("Own", item.description)
+    }
+
     @Test
     fun an_svg_hidden_from_assistive_technology_stays_out_of_the_reading_order() {
         val hidden = icon.replace("<svg ", """<svg aria-hidden="true" """)

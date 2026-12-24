@@ -3866,6 +3866,9 @@ public class EpubPage internal constructor(
      * Left out: anything marked `aria-hidden="true"` or `role="presentation"`,
      * and an image with `alt=""`, which is how authors mark decoration.
      *
+     * An `<svg>` written in the chapter gives its name, and then the text and the named
+     * pictures in it, unless its role is `img` (#1390).
+     *
      * Order is the page's own top-to-bottom, which is document order for
      * everything except boxes deliberately overlapped by absolute positioning.
      *
@@ -3898,6 +3901,13 @@ public class EpubPage internal constructor(
             bounds = null
         }
 
+        // The text of an <svg> written in the chapter, and the pictures in it, follow the name of the <svg> (#1390).
+        val drawings by lazy { svgPlaces(page) }
+        // An <image> without a name is left out: the <svg> around it is a picture already, as the usual cover page has it.
+        fun inside(svg: SvgImage?): List<KiteReadingItem> =
+            if (svg == null) emptyList() else drawings.firstOrNull { it.first === svg }?.let { (_, m) -> svg.readingOrder(m, itself = false) }.orEmpty()
+                .filterNot { it.role == KiteRole.IMAGE && it.text.isEmpty() && it.description == null }
+
         for (line in page.lines) {
             val lineRuns = if (id == null) line.runs else line.runs.filter { id in it.ids }
             if (id != null && lineRuns.isEmpty()) continue
@@ -3917,7 +3927,10 @@ public class EpubPage internal constructor(
             for (img in line.images) {
                 if (img.alt?.isEmpty() == true) continue   // decorative
                 val box = movedRect(inlineImageRect(page, line, img), displayTransformAt(page, line.paintRank))
-                out.add(line.yTop to KiteReadingItem(KiteRole.IMAGE, img.alt.orEmpty(), bounds = box))
+                val drawing = img.svg?.takeIf { img.zipPath.isEmpty() }
+                val said = drawing?.source?.let(::svgSaid)
+                out.add(line.yTop to KiteReadingItem(KiteRole.IMAGE, img.alt.orEmpty(), bounds = box, description = said?.description?.takeIf { it != img.alt }))
+                for (item in inside(drawing)) out.add(line.yTop to item)
             }
         }
         flushText()
@@ -3926,7 +3939,8 @@ public class EpubPage internal constructor(
             val sem = img.semantics ?: continue
             if (sem.hidden) continue
             val box = movedRect(imageRect(page, img), displayTransformAt(page, img.contentRank))
-            out.add(img.y to KiteReadingItem(KiteRole.IMAGE, sem.label.orEmpty(), sourceType = sem.epubType, bounds = box))
+            out.add(img.y to KiteReadingItem(KiteRole.IMAGE, sem.label.orEmpty(), sourceType = sem.epubType, bounds = box, description = sem.description))
+            for (item in inside(img.svg?.takeIf { img.zipPath.isEmpty() })) out.add(img.y to item)
         }
         return out.sortedBy { it.first }.map { it.second }
     }

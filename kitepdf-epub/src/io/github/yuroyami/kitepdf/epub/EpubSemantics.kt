@@ -2,6 +2,8 @@ package io.github.yuroyami.kitepdf.epub
 
 import io.github.yuroyami.kitepdf.core.KiteReadingItem
 import io.github.yuroyami.kitepdf.core.KiteRole
+import io.github.yuroyami.kitepdf.core.xml.KiteXmlNode
+import io.github.yuroyami.kitepdf.svg.SvgSemantics
 
 /** What a piece of content is, for readers that speak rather than draw. */
 @Deprecated(
@@ -37,6 +39,8 @@ internal class BoxSemantics(
     val epubType: String? = null,
     /** `aria-hidden="true"` or `role="presentation"`: drawn, never announced. */
     val hidden: Boolean = false,
+    /** What an `<svg>` says about itself beside its name (#1390). */
+    val description: String? = null,
 ) {
     companion object {
         /** Elements where `type` is HTML's own attribute, not `epub:type`. */
@@ -76,4 +80,16 @@ internal class BoxSemantics(
             return BoxSemantics(role, level, label, epubType, hidden)
         }
     }
+}
+
+/** What the `<svg>` element [el] of a chapter says, whose `aria-labelledby` can name any element of the chapter (#1390). */
+internal fun svgSaid(el: KiteXmlNode.Element): SvgSemantics = SvgSemantics.of(el) { id ->
+    val pending = arrayListOf(generateSequence(el) { it.parent }.last())
+    var found: KiteXmlNode.Element? = null
+    while (found == null && pending.isNotEmpty()) {
+        val at = pending.removeAt(pending.lastIndex)
+        if (at.attrs["id"] == id) found = at
+        else for (i in at.children.indices.reversed()) (at.children[i] as? KiteXmlNode.Element)?.let(pending::add)
+    }
+    found
 }

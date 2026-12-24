@@ -496,19 +496,18 @@ internal class BoxBuilder(
     }
 
     /**
-     * An `<svg>` reads as an image named by its `aria-label`, else by its own `<title>`,
-     * else by its `<desc>`, which is how an SVG chapter announces itself (#26).
+     * An `<svg>` reads as an image with the name of SVG-AAM: its `aria-labelledby`, its `aria-label`,
+     * its own `<title>`, and else its `<desc>`, which is how an SVG chapter announces itself (#26, #1390).
      */
     private fun svgSemantics(el: KiteXmlNode.Element, parentSem: BoxSemantics?): BoxSemantics {
         val base = BoxSemantics.of(el.tag, el.attrs, parentSem)
-        fun childText(tag: String): String? = el.children.firstNotNullOfOrNull { c ->
-            (c as? KiteXmlNode.Element)?.takeIf { it.tag == tag }?.let { it.textContent().replace(WHITESPACE, " ").trim() }
-        }?.takeIf { it.isNotEmpty() }
+        val said = svgSaid(el)
         return BoxSemantics(
             role = KiteRole.IMAGE,
-            label = base?.label ?: childText("title") ?: childText("desc"),
+            label = said.name ?: said.description,
             epubType = base?.epubType,
             hidden = base?.hidden == true,
+            description = said.description.takeIf { said.name != null },
         )
     }
 
