@@ -398,6 +398,7 @@ The scripts see a DOM over the chapter.
 - Timers that are due at the same time run in the order in which they fell due. A timer or a frame that an earlier callback cancels does not run.
 - An `on` handler is an entry in the list of listeners of its target, as in HTML. It takes its place when it is first set, keeps that place when it is set again, and leaves the list when it is set to null. A handler in the markup takes its place when the parser of a browser would make its element.
 - The code of an `on` attribute runs with the names of the document, the form of its control and the element in scope.
+- `matchMedia` answers as `@media` does in the style sheets of the chapter. A list gets `change` when the window takes a size that changes its answer.
 - An element is a global by its `id`, and `document.quiz` is the form named `quiz`, as in a browser. A variable or a function of a script with the same name wins.
 - The window handlers of the body element, such as `onload`, belong to the window. `document.onreadystatechange` runs when the state of the document changes.
 

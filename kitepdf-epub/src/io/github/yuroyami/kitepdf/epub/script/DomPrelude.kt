@@ -701,6 +701,7 @@ function tagOf(el) { return K.kind(idOf(el)) === 1 ? K.tag(el.__id) : ''; }
 function addListener(t, type, fn, capture, once, passive) {
   settleTarget(t);
   var all = listenersOf(t);
+  if (type === 'change') watchQuery(t);
   var entries = all[type] || (all[type] = []);
   for (var i = 0; i < entries.length; i++) if (entries[i].fn === fn && entries[i].capture === capture) return null;
   var entry = { __proto__: null, fn: fn, handler: null, capture: capture, once: once, passive: !!passive, removed: false };
@@ -991,6 +992,7 @@ function setHandler(t, type, value, source) {
   } else if (!st.entry) {
     st.entry = { __proto__: null, fn: null, handler: type, capture: false, once: false, passive: false, removed: false };
     var all = listenersOf(t);
+    if (type === 'change') watchQuery(t);
     ArrayPush(all[type] || (all[type] = []), st.entry);
   }
 }
@@ -2522,11 +2524,33 @@ var selection = windowObject('Selection', null, function (p, I) {
     throw new DOMException("Failed to execute 'getRangeAt' on 'Selection': " + unsignedLong(index) + ' is not a valid index.', 'IndexSizeError');
   };
 });
-/* MediaQueryList, of CSSOM View, 4.2, whose query matches nothing a page can tell. */
-var mediaQueries = new WeakMap();
+/* MediaQueryList, of CSSOM View, 4.2: a media query list on the window, which the host reads as it reads @media (#1261). */
+var mediaQueries = new WeakMap(), watchedQueries = [];
 var MediaQueryList = abstractInterface('MediaQueryList', EventTarget);
-def(MediaQueryList.prototype, 'media', function () { var m = WeakMapGet(mediaQueries, this); if (m === undefined) throw new TypeError('Illegal invocation'); return m; });
-def(MediaQueryList.prototype, 'matches', function () { if (!WeakMapHas(mediaQueries, this)) throw new TypeError('Illegal invocation'); return false; });
+function mediaState(m) {
+  var s = m !== null && typeof m === 'object' ? WeakMapGet(mediaQueries, m) : undefined;
+  if (s === undefined) throw new TypeError('Illegal invocation');
+  return s;
+}
+def(MediaQueryList.prototype, 'media', function () { return mediaState(this).media; });
+def(MediaQueryList.prototype, 'matches', function () { return K.media(mediaState(this).media); });
+/* Keeps a list that something listens to for a change, which a window of another size may bring. */
+function watchQuery(t) { if (WeakMapHas(mediaQueries, t) && ArrayIndexOf(watchedQueries, t) < 0) ArrayPush(watchedQueries, t); }
+/* Fires change at each list whose answer is another one now, of CSSOM View, 4.2.1, in the order the lists were first listened to. */
+function* mediaSteps() {
+  var lists = listSlice(watchedQueries);
+  for (var i = 0; i < lists.length; i++) {
+    var s = mediaState(lists[i]), now = K.media(s.media);
+    if (now === s.last) continue;
+    s.last = now;
+    var event = new MediaQueryListEvent('change', { __proto__: null, media: s.media, matches: now });
+    trustEvent(event);
+    for (var g = dispatchSteps(lists[i], event); !GeneratorNext(g).done;) yield;
+  }
+}
+var MediaQueryListEvent = subEvent(Event, 'MediaQueryListEvent', function (init) {
+  this.media = init.media === undefined ? '' : domString(init.media); this.matches = !!init.matches;
+});
 MediaQueryList.prototype.addListener = function (callback) { if (callback != null) addListener(this, 'change', callback, false, false); };
 MediaQueryList.prototype.removeListener = function (callback) { if (callback != null) removeListener(this, 'change', callback, false); };
 defineHandlers(MediaQueryList.prototype, ['change']);
@@ -2535,7 +2559,8 @@ function matchMedia(query) {
   needArgs(arguments, 1, "Failed to execute 'matchMedia' on 'Window'");
   var m = ObjectCreate(MediaQueryList.prototype);
   hidden(m, '__listeners', ObjectCreate(null));
-  WeakMapSet(mediaQueries, m, StringTrim(domString(query)));
+  var media = K.mediaText(domString(query));
+  WeakMapSet(mediaQueries, m, { __proto__: null, media: media, last: K.media(media) });
   return m;
 }
 /* getComputedStyle of the window, of CSSOM, 9: the computed style of an element, which the host answers. */
@@ -2687,6 +2712,7 @@ function* resizeSteps() {
   var event = new UIEvent('resize', { __proto__: null, view: global });
   trustEvent(event);
   for (var g = dispatchSteps(global, event); !GeneratorNext(g).done;) yield;
+  for (var m = mediaSteps(); !GeneratorNext(m).done;) yield;
 }
 hostEntry('__kite_resize', function () { return begin(resizeSteps()); });
 hostEntry('__kite_fragment', function (oldURL) { return begin(fragmentSteps(oldURL)); });

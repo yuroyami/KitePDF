@@ -16,6 +16,7 @@ import io.github.yuroyami.kitepdf.epub.css.CssPosition
 import io.github.yuroyami.kitepdf.epub.css.CssTransform
 import io.github.yuroyami.kitepdf.epub.css.Display
 import io.github.yuroyami.kitepdf.epub.css.FormValues
+import io.github.yuroyami.kitepdf.epub.css.MediaQueries
 import io.github.yuroyami.kitepdf.epub.script.CanvasColor
 import io.github.yuroyami.kitepdf.epub.script.CanvasHost
 import io.github.yuroyami.kitepdf.epub.script.CanvasSource
@@ -1030,6 +1031,12 @@ public class EpubScriptSession(
                 val (w, h) = if (frame == null) document.scriptViewportOf(chapter) else document.frameViewportOf(chapter, frame)
                 listOf(w / PT_PER_PX, h / PT_PER_PX)
             }
+            // A media query list on the window of the chapter, with the evaluator of the style sheets' `@media` (#1261).
+            def("media") { args ->
+                val (w, h) = if (frame == null) document.scriptViewportOf(chapter) else document.frameViewportOf(chapter, frame)
+                MediaQueries.matches(string(args, 0), w, h)
+            }
+            def("mediaText") { args -> MediaQueries.serialize(string(args, 0)) }
             def("now") { now().toDouble() }
             def("console") { args -> onConsole(string(args, 0), string(args, 1)); null }
             // What the script that the host just ran threw, and its name, message, file, line and column (#1281).

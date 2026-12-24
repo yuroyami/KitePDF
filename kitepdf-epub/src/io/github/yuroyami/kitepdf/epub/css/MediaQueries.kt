@@ -18,6 +18,28 @@ internal object MediaQueries {
         return splitTop(text, ',').any { query(it.trim(), widthPt, heightPt) }
     }
 
+    /**
+     * [list] as CSSOM, 4.2 serializes a media query list, which `MediaQueryList.media` answers (#1261):
+     * lowercased, with one space after each colon and comma, and `not all` for a query that does not parse.
+     */
+    fun serialize(list: String): String {
+        val text = list.trim().lowercase().replace(SPACES, " ")
+        if (text.isEmpty()) return ""
+        return splitTop(text, ',').joinToString(", ") { q -> q.trim().let { if (parses(it)) spaced(it) else "not all" } }
+    }
+
+    private fun parses(q: String): Boolean {
+        val rest = q.removePrefix("not ").removePrefix("only ").trim()
+        return rest.isNotEmpty() && splitAnd(rest).withIndex().all { (i, part) ->
+            val p = part.trim()
+            if (p.startsWith("(")) condition(p, 1.0, 1.0) != null else i == 0 && TYPE.matches(p) && p !in NOT_TYPES
+        }
+    }
+
+    /** [q] with no space inside its parentheses and one after each colon in them. */
+    private fun spaced(q: String): String =
+        q.replace("( ", "(").replace(" )", ")").replace(COLON, ": ")
+
     private fun query(q: String, w: Double, h: Double): Boolean {
         if (q.isEmpty()) return false
         var rest = q
@@ -156,4 +178,9 @@ internal object MediaQueries {
 
     private val UNIT = Regex("(-?[0-9]*\\.?[0-9]+)([a-z]+)")
     private const val EPSILON = 1e-6
+
+    private val SPACES = Regex("\\s+")
+    private val COLON = Regex(" ?: ?")
+    private val TYPE = Regex("-?[a-z_][a-z0-9_-]*")
+    private val NOT_TYPES = setOf("and", "or", "not", "only", "layer")
 }
