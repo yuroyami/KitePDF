@@ -56,7 +56,7 @@ public class KiteStructuredText(public val blocks: List<KiteTextBlock>) {
         location: KiteLocation? = null,
     ): List<KiteSearchHit> {
         if (needle.isEmpty()) return emptyList()
-        val needle = expandLigatures(needle).let { if (options.ignoreDiacritics) foldDiacritics(it, null) else it }
+        val needle = PresentationForms.fold(needle).let { if (options.ignoreDiacritics) foldDiacritics(it, null) else it }
         if (needle.isEmpty()) return emptyList()
         val hits = ArrayList<KiteSearchHit>()
         for (block in blocks) {
@@ -84,9 +84,9 @@ public class KiteStructuredText(public val blocks: List<KiteTextBlock>) {
                 }
                 val keep = if (!last && dropsHyphen(line)) line.text.length - 1 else line.text.length
                 for (k in 0 until keep) {
-                    // A ligature presentation form reads as its letters, each mapped back to it,
-                    // so "find" matches a page that draws U+FB01 (#807).
-                    val letters = LIGATURES[line.text[k]]
+                    // A presentation form reads as its letters, each mapped back to it, so "find"
+                    // matches a page that draws U+FB01 (#807), and Arabic letters match its forms (#1133).
+                    val letters = PresentationForms.lettersOf(line.text[k])
                     if (letters == null) { sb.append(line.text[k]); refLine.add(li); refChar.add(k) }
                     else for (c in letters) { sb.append(c); refLine.add(li); refChar.add(k) }
                 }
@@ -630,11 +630,3 @@ internal val LIGATURES: Map<Char, String> = mapOf(
     '\uFB00' to "ff", '\uFB01' to "fi", '\uFB02' to "fl", '\uFB03' to "ffi", '\uFB04' to "ffl",
     '\uFB05' to "st", '\uFB06' to "st",
 )
-
-/** [text] with each ligature of [LIGATURES] written as its letters. */
-internal fun expandLigatures(text: String): String {
-    if (text.none { it in '\uFB00'..'\uFB06' }) return text
-    val sb = StringBuilder(text.length + 4)
-    for (c in text) sb.append(LIGATURES[c] ?: c.toString())
-    return sb.toString()
-}

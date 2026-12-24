@@ -43,4 +43,25 @@ class KiteSearchLineEndTest {
         assertEquals(0.0, hits[0].quads.single().left, 1e-9)
         assertEquals(30.0, hits[0].quads.single().right, 1e-9)
     }
+
+    @Test
+    fun arabicAndHebrewLettersMatchTheirPresentationForms() {
+        // #1133: the word as a page draws it from right to left, one form for each glyph.
+        val forms = "\uFE8D\uFEDF\uFEB4\uFEFC\uFEE1"
+        val edges = DoubleArray(forms.length + 1) { 50.0 - it * 10.0 }
+        val text = KiteStructuredText(listOf(KiteTextBlock(listOf(KiteTextLine(forms, KiteRectangle(0.0, 0.0, 50.0, 10.0), edges)))))
+        val word = text.search("\u0627\u0644\u0633\u0644\u0627\u0645").single()
+        assertEquals(0.0, word.quads.single().left, 1e-9)
+        assertEquals(50.0, word.quads.single().right, 1e-9)
+        // The lam-alef glyph alone: the fourth from the right.
+        val lamAlef = text.search("\u0644\u0627").single().quads.single()
+        assertEquals(10.0, lamAlef.left, 1e-9)
+        assertEquals(20.0, lamAlef.right, 1e-9)
+        assertEquals(1, text.search(forms).size, "a needle pasted from the page still matches")
+        assertEquals(forms, text.plainText, "the text of the page keeps its forms")
+        // Shin with its dot, U+FB2A, reads as the letter and the point.
+        val shin = KiteStructuredText(listOf(KiteTextBlock(listOf(line("\uFB2A", 0.0, KiteLineEnd.HARD)))))
+        assertEquals(1, shin.search("\u05E9\u05C1").size)
+        assertEquals(1, shin.search("\u05E9", KiteSearchOptions(ignoreDiacritics = true)).size)
+    }
 }
