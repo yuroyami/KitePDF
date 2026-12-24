@@ -194,6 +194,26 @@ A hit has one rectangle (`quads`) for each line that it touches, in display spac
 
 `doc.search` is a lazy `Sequence`, so a UI can show the first hits while KitePDF still reads later pages. To paint the hits in the viewer, see [Highlights](compose-viewer.md#highlights).
 
+### Any document
+
+`KiteDocument` has the same search, so one call finds text in a PDF, a book, an SVG drawing or an XPS document. The pages of a comic are pictures, so it gives no hits:
+
+```kotlin
+import io.github.yuroyami.kitepdf.core.KiteDocument
+import io.github.yuroyami.kitepdf.core.KiteSearchOptions
+import io.github.yuroyami.kitepdf.core.search
+
+fun find(document: KiteDocument, words: String) {
+    for (hit in document.search(words, KiteSearchOptions(wholeWord = true))) {
+        println("Page ${hit.pageIndex + 1}: ${hit.text}")
+    }
+}
+```
+
+The search lays out a chapter of a book only when it gets there. `hit.location` is the chapter and the page in it.
+
+`page.extractText()` gives the text of a page of any format, and an empty string for a page without text.
+
 ## Metadata
 
 `doc.info` is the `/Info` dictionary:

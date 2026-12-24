@@ -2,25 +2,52 @@
 
 Headless rendering turns a page into an image without a UI: for thumbnails, server previews or test screenshots.
 
+## Any page, on every target
+
+`toPng` gives the image of a page of any format, in common code. It needs no renderer artifact and no platform code:
+
+```kotlin
+import io.github.yuroyami.kitepdf.core.toPng
+import io.github.yuroyami.kitepdf.document.KiteDoc
+
+val document = KiteDoc.open(bytes)                      // PDF, EPUB, comic, SVG or XPS
+val png: ByteArray = document.pages[0].toPng(scale = 2.0)
+```
+
+| Call | Returns |
+| --- | --- |
+| `page.toRaster(scale)` | A `KiteRaster`: the pixels as ARGB ints |
+| `page.toPng(scale)` | PNG bytes |
+| `page.toJpeg(scale, quality)` | JPEG bytes. JPEG has no alpha, so the image is opaque. |
+| `page.rasterGeometry(scale)` | The size in pixels and the matrix, for a canvas of your own |
+
+- `background` is an `RgbColor` and is white unless you pass one. Null gives a transparent image.
+- `theme` draws the page in a [reader theme](compose-viewer.md#colors-and-themes), such as `ReaderTheme.Dark`, on the paper of the theme.
+- Text in a font that the document does not carry draws in the bundled faces of the standard 14 PDF fonts, which cover the Latin script. A character that they lack stays blank. Pass `hostOutlines` to give the outlines of a font of your own, or use the renderer of the platform, which has the fonts of the system.
+- `cancellation` stops a long page (see [Cancel a render](#cancel-a-render)).
+
+The page draws in plain Kotlin, on the thread that calls. It takes two to four times as long as `AwtPdfRasterizer` on the JVM. At `scale = 2.0`, a page of text took 76 ms against 19 ms, an A4 scan at 300 dpi 240 ms against 95 ms, and a dense map 383 ms against 152 ms. For many pages, use the renderer of the platform.
+
 ## Choose a renderer
 
 | Renderer | Artifact | Targets | Takes |
 | --- | --- | --- | --- |
-| `AwtPdfRasterizer` | `kitepdf-native-renderer` | JVM | `PdfPage` |
-| `AndroidPdfBitmapRenderer` | `kitepdf-native-renderer` | Android | `PdfPage` |
-| `ApplePdfRasterizer` | `kitepdf-native-renderer` | iOS, macOS, tvOS | `PdfPage` |
-| `Canvas2dCanvas` | `kitepdf-native-renderer` | JS | `PdfPage` |
-| `PdfPageRasterizer` | `kitepdf-skia-renderer` | JVM, Android, iOS, macOS, Linux, JS, Wasm | `PdfPage` |
-| `EpubPageRasterizer` | `kitepdf-skia-renderer` | JVM, Android, iOS, macOS, Linux, JS, Wasm | `EpubPage` |
+| `KitePage.toPng`, `toJpeg`, `toRaster` | Every format artifact | Every target | Any `KitePage` |
+| `AwtPdfRasterizer` | `kitepdf-native-renderer` | JVM | Any `KitePage` |
+| `AndroidPdfBitmapRenderer` | `kitepdf-native-renderer` | Android | Any `KitePage` |
+| `ApplePdfRasterizer` | `kitepdf-native-renderer` | iOS, macOS, tvOS | Any `KitePage` |
+| `Canvas2dPageRasterizer` | `kitepdf-native-renderer` | JS | Any `KitePage` |
+| `PdfPageRasterizer` | `kitepdf-skia-renderer` | JVM, Android, iOS, macOS, Linux, JS, Wasm | Any `KitePage` |
 | `KitePageRasterizer` | `kitepdf-compose-viewer` | Every Compose target | Any `KitePage` |
 
-`kitepdf-native-renderer` draws with the canvas of each platform, so it adds no graphics library to your app. `kitepdf-skia-renderer` draws with Skia, so the output is the same on every target. For an EPUB, an XPS document or any other page in a Compose app, use [`KitePageRasterizer`](compose-viewer.md#render-a-page-yourself).
+`kitepdf-native-renderer` draws with the canvas of each platform, so it adds no graphics library to your app. `kitepdf-skia-renderer` draws with Skia, so the output is the same on every target. In a Compose app, use [`KitePageRasterizer`](compose-viewer.md#render-a-page-yourself).
 
 The rasterizers share these rules:
 
 - `scale` is pixels per point. `1.0` gives 72 dpi and `2.0` gives 144 dpi. For a given dpi, pass `dpi / 72.0`.
-- The size of the image comes from the shown box of the page, with its crop box, its rotation and its user unit. `page.rasterGeometry(scale)` gives the size before you render.
+- The size of the image comes from the shown box of the page. For a PDF page, its crop box, its rotation and its user unit count. `page.rasterGeometry(scale)` gives the size before you render.
 - An image of more than 40 million pixels throws `IllegalArgumentException` before the rasterizer allocates memory. A `scale` that is not finite or not positive throws too. Pass `maxPixels` for another limit.
+- `theme` draws a page of any format in a [reader theme](compose-viewer.md#colors-and-themes), on the paper of the theme instead of `background`.
 
 !!! warning
     Keep a pixel limit when you render documents that you do not trust. A page can declare any size, and a large raster can stop your process.
@@ -61,12 +88,12 @@ File("preview.png").writeBytes(pngBytes)
 ```kotlin
 import android.graphics.Bitmap
 import android.graphics.Color
-import io.github.yuroyami.kitepdf.PdfPage
+import io.github.yuroyami.kitepdf.core.KitePage
 import io.github.yuroyami.kitepdf.nativerenderer.AndroidPdfBitmapRenderer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-suspend fun thumbnail(page: PdfPage): Bitmap = withContext(Dispatchers.Default) {
+suspend fun thumbnail(page: KitePage): Bitmap = withContext(Dispatchers.Default) {
     AndroidPdfBitmapRenderer.renderToBitmap(page, scale = 1.5, background = Color.WHITE)
 }
 ```
@@ -80,7 +107,7 @@ suspend fun thumbnail(page: PdfPage): Bitmap = withContext(Dispatchers.Default) 
 `ApplePdfRasterizer` renders with CoreGraphics and encodes with ImageIO:
 
 ```kotlin
-import io.github.yuroyami.kitepdf.PdfPage
+import io.github.yuroyami.kitepdf.core.KitePage
 import io.github.yuroyami.kitepdf.nativerenderer.ApplePdfRasterizer
 import platform.Foundation.NSDocumentDirectory
 import platform.Foundation.NSFileManager
@@ -88,7 +115,7 @@ import platform.Foundation.NSURL
 import platform.Foundation.NSUserDomainMask
 import platform.Foundation.writeToURL
 
-fun savePreview(page: PdfPage) {
+fun savePreview(page: KitePage) {
     val pngData = ApplePdfRasterizer.renderToPngData(page, scale = 2.0) ?: return
     val documents = NSFileManager.defaultManager
         .URLsForDirectory(NSDocumentDirectory, NSUserDomainMask)
@@ -153,11 +180,13 @@ image.close()
 - `renderToImage` returns a Skia `Image`. Call `close()` on it when you are done, because the garbage collector does not see its memory. `encodeToPng` closes its image itself.
 - `background` is a Skia color int (`0xAARRGGBB`) and is white unless you pass one. `0` gives a transparent image.
 
-`EpubPageRasterizer` has the same methods for an `EpubPage`, with one more parameter: `theme` draws the page in a [reader theme](compose-viewer.md#colors-and-themes), such as night mode.
+The same methods take a page of any format, with a `theme`:
 
 ```kotlin
-val png = EpubPageRasterizer.encodeToPng(bookPage, scale = 2.0, theme = ReaderTheme.Dark)
+val png = PdfPageRasterizer.encodeToPng(bookPage, scale = 2.0, theme = ReaderTheme.Dark)
 ```
+
+`EpubPageRasterizer` has these methods for an `EpubPage` only, and gives the same image.
 
 ### Skia on Linux native
 
@@ -175,16 +204,29 @@ On JS and Wasm, the API is the same. Skia adds its WebAssembly module, `skiko.wa
 
 ## Web: Canvas2D
 
-`Canvas2dCanvas` draws on the 2D context of an HTML canvas, with no extra download:
+`Canvas2dPageRasterizer` draws a page onto an HTML canvas of its own, with no extra download:
 
 ```kotlin
-import io.github.yuroyami.kitepdf.PdfPage
+import io.github.yuroyami.kitepdf.core.KitePage
+import io.github.yuroyami.kitepdf.nativerenderer.Canvas2dPageRasterizer
+import kotlinx.browser.document
+
+fun showPage(page: KitePage) {
+    val canvas = Canvas2dPageRasterizer.renderToCanvas(page, scale = 2.0)
+    document.body?.appendChild(canvas)
+}
+```
+
+To draw on a canvas that you have, use `Canvas2dCanvas` with its 2D context:
+
+```kotlin
+import io.github.yuroyami.kitepdf.core.KitePage
+import io.github.yuroyami.kitepdf.core.rasterGeometry
 import io.github.yuroyami.kitepdf.nativerenderer.Canvas2dCanvas
-import io.github.yuroyami.kitepdf.rasterGeometry
 import org.w3c.dom.CanvasRenderingContext2D
 import org.w3c.dom.HTMLCanvasElement
 
-fun drawPage(page: PdfPage, element: HTMLCanvasElement) {
+fun drawPage(page: KitePage, element: HTMLCanvasElement) {
     val geometry = page.rasterGeometry(scale = 2.0)
     element.width = geometry.widthPx
     element.height = geometry.heightPx
