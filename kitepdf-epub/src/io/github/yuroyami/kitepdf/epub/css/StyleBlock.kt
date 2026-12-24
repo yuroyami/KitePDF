@@ -59,7 +59,8 @@ internal class StyleBlock private constructor(val declarations: List<Declaration
     companion object {
         /** Reads the text of a `style` attribute. A declaration that CSS rejects is not in the block. */
         fun parse(text: String): StyleBlock {
-            val out = ArrayList<Declaration>()
+            // By name, in the order of each name's last declaration.
+            val out = LinkedHashMap<String, Declaration>()
             for (part in CssParser.splitTopLevel(CssParser.stripComments(text), ';')) {
                 val colon = part.indexOf(':')
                 if (colon < 0) continue
@@ -72,12 +73,12 @@ internal class StyleBlock private constructor(val declarations: List<Declaration
                 if (important) value = value.substring(0, bang).trim()
                 for ((n, v) in expand(name, value) ?: continue) {
                     // An important declaration wins over a later one that is not.
-                    if (!important && out.any { it.property == n && it.important }) continue
-                    out.removeAll { it.property == n }
-                    out += Declaration(n, v, important)
+                    if (!important && out[n]?.important == true) continue
+                    out.remove(n)
+                    out[n] = Declaration(n, v, important)
                 }
             }
-            return StyleBlock(out)
+            return StyleBlock(out.values.toList())
         }
 
         private fun put(out: MutableList<Declaration>, d: Declaration) {

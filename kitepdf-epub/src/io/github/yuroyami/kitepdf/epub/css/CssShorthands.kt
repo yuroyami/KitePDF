@@ -150,7 +150,7 @@ internal object CssShorthands {
                 for (i in 3..4) if (layer[i] != BACKGROUND_INITIAL[i]) words += layer[i]
                 if (layer[5] != BACKGROUND_INITIAL[5] || layer[6] != BACKGROUND_INITIAL[6]) words += if (layer[5] == layer[6]) layer[5] else "${layer[5]} ${layer[6]}"
                 if (k == count - 1 && values.last() != "transparent") words += values.last()
-                words.joinToString(" ").ifEmpty { if (k == count - 1 && values.last() == "transparent") "transparent" else "none" }
+                words.joinToString(" ").ifEmpty { "none" }
             }
         },
     )
@@ -239,7 +239,7 @@ internal object CssShorthands {
         },
         join = { v ->
             if (v[2] == "none" && v[1] == "none") if (v[0] == "outside") "none" else "${v[0]} none"
-            else joinSet(v, listOf("outside", "none", "disc"), "outside")
+            else joinSet(v, listOf("outside", "none", "disc"), "disc")
         },
     )
 

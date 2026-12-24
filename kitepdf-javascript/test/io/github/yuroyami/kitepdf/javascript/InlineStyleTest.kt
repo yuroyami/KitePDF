@@ -58,6 +58,8 @@ class InlineStyleTest {
             "s.overflow = 'hidden'; s.overflowX" to "hidden",
             "s.textDecoration = 'underline'; s.textDecorationLine" to "underline",
             "s.listStyle = 'none'; s.listStyleType + ' ' + s.listStyle" to "none none",
+            "s.listStyle = 'disc'; s.listStyle" to "disc",
+            "s.background = 'none'; s.background" to "none",
             "s.borderRadius = '4px 2px'; s.borderTopRightRadius + ' ' + s.borderRadius" to "2px 4px 2px",
             "s.inset = '1px'; s.left + ' ' + s.cssText" to "1px top: 1px; right: 1px; bottom: 1px; left: 1px;",
             "s.padding = 'inherit'; s.paddingTop + ' ' + s.padding" to "inherit inherit",
