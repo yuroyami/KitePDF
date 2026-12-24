@@ -58,4 +58,17 @@ class DateScanTest {
             Triple("mm/dd/yyyy", "Mon Jan 15 2024 12:00:00 GMT+0000 (Coordinated Universal Time)", "01/15/2024"),
         )) assertEquals("$shown 0", commit(format, typed), "'$typed' under $format")
     }
+
+    /** Hyphens part the numbers as slashes do, in the order of the format; dots do not (#1251). */
+    @Test
+    fun numbers_with_hyphens_between_them_count_in_the_order_of_the_format(): TestResult = scriptTest {
+        for ((format, typed, shown) in listOf(
+            Triple("mm/dd/yyyy", "01-15-2024", "01/15/2024"), Triple("mm/dd/yyyy", "1-15-2024", "01/15/2024"),
+            Triple("mm/dd/yyyy", "1-15-24 10:30", "01/15/2024"), Triple("dd/mm/yyyy", "15-1-2024", "15/01/2024"),
+            Triple("d-mmm-yy", "5-1-2024", "5-Jan-24"),
+        )) assertEquals("$shown 0", commit(format, typed), "'$typed' under $format")
+        for ((format, typed) in listOf(
+            "mm/dd/yyyy" to "13-45-2024", "mm/dd/yyyy" to "02-30-2024", "dd/mm/yyyy" to "12-31-2024", "mm/dd/yyyy" to "01.15.2024",
+        )) assertEquals("refused old 1", commit(format, typed), "'$typed' under $format")
+    }
 }

@@ -179,8 +179,8 @@ internal object AcrobatApi {
   var TIME_AND_END = '(?:,?[T\\s]+(\\d{1,2}):(\\d{2})(?::(\\d{2})(?:\\.\\d+)?)?\\s*(?:([AaPp])[Mm]?)?)?\\s*$';
 
   /**
-   * Reads a date that a reader wrote in another usual way than [format]: 2024-01-15, 1/15/2024 with the
-   * day and the month in the order of the format, or with the name of the month. Each is a local date.
+   * Reads a date that a reader wrote in another usual way than [format]: 2024-01-15, 1/15/2024 or 1-15-2024
+   * with the day and the month in the order of the format, or with the name of the month. Each is a local date.
    * The parser of the engine reads the first one as midnight UTC, the day before west of UTC (#1259),
    * and carries an overflow into the next unit, so it gets only a text with a time zone, such as the
    * text of a Date object.
@@ -194,7 +194,7 @@ internal object AcrobatApi {
     }
     var week = '^\\s*(?:[A-Za-z]+\\.?,?\\s+)?';
     if ((m = new RegExp('^\\s*(\\d{4})[-/](\\d{1,2})[-/](\\d{1,2})' + TIME_AND_END).exec(text))) return build(m[1], m[2] - 1, m[3]);
-    if ((m = new RegExp('^\\s*(\\d{1,2})/(\\d{1,2})/(\\d{4}|\\d{2})' + TIME_AND_END).exec(text))) {
+    if ((m = new RegExp('^\\s*(\\d{1,2})[-/](\\d{1,2})[-/](\\d{4}|\\d{2})' + TIME_AND_END).exec(text))) {
       var plain = format.replace(/d{3,}/g, '');
       var dayFirst = plain.indexOf('d') >= 0 && plain.indexOf('d') < plain.indexOf('m');
       return dayFirst ? build(m[3], m[2] - 1, m[1]) : build(m[3], m[1] - 1, m[2]);
