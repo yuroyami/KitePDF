@@ -448,6 +448,29 @@ function editableState(id) {
 
 /* HTMLElement, of HTML, 3.2.8. */
 function HTMLElement() { illegal('HTMLElement'); }
+/* The rendered text fragment of [text] for the node [id] (HTML, 3.2.7; #1258): its text, a br for each line break. */
+function renderedFragment(id, text) {
+  var docId = ownerDocId(id), fragment = madeBy(docId, K.createFragment()), start = 0;
+  function put(end) { if (end > start) K.insert(fragment.__id, K.createText(StringSubstring(text, start, end)), null); }
+  for (var i = 0; i < text.length; i++) {
+    var c = StringCharCodeAt(text, i);
+    if (c !== 10 && c !== 13) continue;
+    put(i);
+    if (c === 13 && StringCharCodeAt(text, i + 1) === 10) i++;
+    start = i + 1;
+    K.insert(fragment.__id, createElementId({ __proto__: null, ns: XHTML_NS, prefix: null, local: 'br' }), null);
+  }
+  put(text.length);
+  return fragment;
+}
+/* Joins the text node [id] with the text node after it, where both are text (HTML, 3.2.7). */
+function mergeNextText(id) {
+  if (id == null || K.kind(id) !== 3) return;
+  var next = siblingId(id, 1, false);
+  if (next == null || K.kind(next) !== 3) return;
+  K.replaceData(id, K.length(id), 0, K.text(next));
+  K.remove(K.parent(id), next);
+}
 HTMLElement.prototype = ObjectCreate(Element.prototype);
 sharedElementMembers(HTMLElement.prototype);
 reflectAll(HTMLElement.prototype, 'title lang dir:edir accessKey inert:b autocapitalize:eautocapitalize popover:epopover ' +
@@ -487,12 +510,20 @@ reflectAll(HTMLElement.prototype, 'title lang dir:edir accessKey inert:b autocap
     }
     return false;
   });
-  def(p, 'innerText', function () { return K.text(idOf(this)); }, function (v) { K.setText(idOf(this), v == null ? '' : domString(v)); });
-  def(p, 'outerText', function () { return K.text(idOf(this)); }, function (v) {
-    var el = wrap(idOf(this)), parent = K.parent(el.__id);
+  /* The text as the page shows it (HTML, 3.2.7; #1258). */
+  def(p, 'innerText', function () { return K.innerText(idOf(this)); }, function (v) {
+    insertNode(idOf(this), renderedFragment(idOf(this), v === null ? '' : domString(v)), null, 'innerText', true);
+  });
+  def(p, 'outerText', function () { return K.innerText(idOf(this)); }, function (v) {
+    var el = idOf(this), parent = K.parent(el);
     if (parent == null) throw new DOMException("Failed to set the 'outerText' property on 'HTMLElement': This element has no parent node.", 'NoModificationAllowedError');
-    insertNode(parent, textNode(v == null ? '' : domString(v)), el, 'outerText');
-    removeNode(parent, el, 'outerText');
+    var next = siblingId(el, 1, false), previous = siblingId(el, -1, false);
+    var made = idOf(renderedFragment(el, v === null ? '' : domString(v)));
+    if (K.child(made, false, false) == null) K.insert(made, K.createText(''), null);
+    strengthen(lookup(parent));
+    check(K.replace(parent, made, el), 'outerText');
+    if (next != null) mergeNextText(siblingId(next, -1, false));
+    mergeNextText(previous);
   });
   def(p, 'offsetWidth', function () { return MathRound(boxOf(this)[2]); });
   def(p, 'offsetHeight', function () { return MathRound(boxOf(this)[3]); });

@@ -372,23 +372,25 @@ public class EpubDocument internal constructor(
      * The cascade's style of [el], an element of a script's own tree for [chapter], under the
      * rules the chapter was last laid out with (#41).
      */
-    internal fun scriptStyleOf(chapter: Int, el: KiteXmlNode.Element, chain: MutableList<ComputedStyle>? = null): ComputedStyle {
+    internal fun scriptStyleOf(chapter: Int, el: KiteXmlNode.Element, chain: MutableList<ComputedStyle>? = null): ComputedStyle =
+        styleIn(scriptStylesOf(chapter), el, chain)
+
+    /** The cascade of a script's tree for [chapter], as [scriptStyleOf] runs it, for a walk over many elements (#1258). */
+    internal fun scriptStylesOf(chapter: Int): StyleResolver {
         val (width, height) = scriptViewportOf(chapter)
-        return styleIn(parsed.layoutSpine(chapter).rules, width, height, directionFor(chapter), el, fixedSizeScaleOf(chapter), vertical = !parsed.isFixed(chapter), styles = chain)
+        return resolverFor(parsed.layoutSpine(chapter).rules, width, height, directionFor(chapter), fixedSizeScaleOf(chapter), vertical = !parsed.isFixed(chapter))
     }
 
+    private fun resolverFor(rules: List<StyleRule>, width: Double, height: Double, direction: Direction, fixedSizeScale: Double, vertical: Boolean) = StyleResolver(
+        rules, settings.fontSize, width, direction, height,
+        readerRules = readerRules, useAuthorCss = settings.usePublisherCss, fixedSizeScale = fixedSizeScale, vertical = vertical,
+    )
+
     /**
-     * The cascade's style of [el] under [rules], in a window [width] by [height] points. The style of each
-     * element from the document element down to [el] goes into [styles].
+     * The style of [el] under [resolver]. The style of each element from the document element down to
+     * [el] goes into [styles].
      */
-    private fun styleIn(
-        rules: List<StyleRule>, width: Double, height: Double, direction: Direction, el: KiteXmlNode.Element, fixedSizeScale: Double,
-        vertical: Boolean, styles: MutableList<ComputedStyle>? = null,
-    ): ComputedStyle {
-        val resolver = StyleResolver(
-            rules, settings.fontSize, width, direction, height,
-            readerRules = readerRules, useAuthorCss = settings.usePublisherCss, fixedSizeScale = fixedSizeScale, vertical = vertical,
-        )
+    private fun styleIn(resolver: StyleResolver, el: KiteXmlNode.Element, styles: MutableList<ComputedStyle>? = null): ComputedStyle {
         // The parser's root holds the document, and is no element of it.
         val chain = ArrayList<KiteXmlNode.Element>()
         var at: KiteXmlNode.Element? = el
@@ -409,6 +411,12 @@ public class EpubDocument internal constructor(
      */
     internal fun scriptBoundsOf(chapter: Int, element: KiteXmlNode.Element): KiteRectangle? {
         for (page in pagesIn(chapter)) page.boundsOf(element)?.let { return it }
+        return null
+    }
+
+    /** The box that [element] has in the layout of [chapter], as [scriptBoundsOf] finds the element, or null when it has none of its own, such as an inline element (#1249). */
+    internal fun scriptBoxOf(chapter: Int, element: KiteXmlNode.Element): LayoutBox? {
+        for (page in pagesIn(chapter)) page.boxOf(element)?.let { return it }
         return null
     }
 
@@ -566,16 +574,26 @@ public class EpubDocument internal constructor(
     internal fun frameVersionOf(chapter: Int, path: String): Int = parsed.frameVersion(chapter, path)
 
     /** The style of [el], an element of a script's tree for the frame of [chapter] showing [path] (#528). */
-    internal fun frameStyleOf(chapter: Int, path: String, el: KiteXmlNode.Element, chain: MutableList<ComputedStyle>? = null): ComputedStyle {
+    internal fun frameStyleOf(chapter: Int, path: String, el: KiteXmlNode.Element, chain: MutableList<ComputedStyle>? = null): ComputedStyle =
+        styleIn(frameStylesOf(chapter, path), el, chain)
+
+    /** [scriptStylesOf] for the frame of [chapter] showing [path] (#1258). */
+    internal fun frameStylesOf(chapter: Int, path: String): StyleResolver {
         val (width, height) = frameViewportOf(chapter, path)
         val sp = parsed.frameLayoutSpine(chapter, path)
-        return styleIn(sp?.rules.orEmpty(), width, height, directionOf(sp?.tree), el, fixedSizeScaleOf(chapter), vertical = false, styles = chain)
+        return resolverFor(sp?.rules.orEmpty(), width, height, directionOf(sp?.tree), fixedSizeScaleOf(chapter), vertical = false)
     }
 
     /** Where [element] of the frame's laid-out tree is in the frame, in the frame's display space (#528). */
     internal fun frameBoundsOf(chapter: Int, path: String, element: KiteXmlNode.Element): KiteRectangle? {
         val (width, height) = frameViewportOf(chapter, path)
         return framePage(chapter, path, width, height)?.boundsOf(element)
+    }
+
+    /** [scriptBoxOf] in the frame of [chapter] showing [path] (#1249). */
+    internal fun frameBoxOf(chapter: Int, path: String, element: KiteXmlNode.Element): LayoutBox? {
+        val (width, height) = frameViewportOf(chapter, path)
+        return framePage(chapter, path, width, height)?.boxOf(element)
     }
 
     /** [scriptTextRectsOf] in the frame of [chapter] showing [path] (#1262). */
@@ -2494,6 +2512,9 @@ public class EpubPage internal constructor(
         }
         return if (left > right) null else KiteRectangle(left, top, right, bottom)
     }
+
+    /** The box of [element] on this page, or null when the page has none that is the element's own (#1249). */
+    internal fun boxOf(element: KiteXmlNode.Element): LayoutBox? = laidOut().hitBoxes.firstOrNull { it.source === element }
 
     /**
      * Adds to [out] where this page shows the letters [from] until [until] of [element]'s own text, one

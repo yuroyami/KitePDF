@@ -14,15 +14,18 @@ import io.github.yuroyami.kitepdf.core.xml.KiteXmlNode
 import io.github.yuroyami.kitepdf.epub.css.ComputedStyle
 import io.github.yuroyami.kitepdf.epub.css.CssPosition
 import io.github.yuroyami.kitepdf.epub.css.CssTransform
+import io.github.yuroyami.kitepdf.epub.css.within
 import io.github.yuroyami.kitepdf.epub.css.Display
 import io.github.yuroyami.kitepdf.epub.css.FormValues
 import io.github.yuroyami.kitepdf.epub.css.MediaQueries
+import io.github.yuroyami.kitepdf.epub.css.WritingMode
 import io.github.yuroyami.kitepdf.epub.script.CanvasColor
 import io.github.yuroyami.kitepdf.epub.script.CanvasHost
 import io.github.yuroyami.kitepdf.epub.script.CanvasSource
 import io.github.yuroyami.kitepdf.epub.script.CookieJar
 import io.github.yuroyami.kitepdf.epub.script.CssMatrixParser
 import io.github.yuroyami.kitepdf.epub.script.DOM_PRELUDE
+import io.github.yuroyami.kitepdf.epub.script.RenderedText
 import io.github.yuroyami.kitepdf.epub.script.ScriptDom
 import io.github.yuroyami.kitepdf.epub.script.TreeChanges
 import io.github.yuroyami.kitepdf.epub.script.WhatwgDecoder
@@ -518,6 +521,19 @@ public class EpubScriptSession(
 
         private fun styleOf(el: KiteXmlNode.Element): ComputedStyle =
             if (frame == null) document.scriptStyleOf(chapter, el) else document.frameStyleOf(chapter, frame, el)
+
+        /** The text of [el] as the page shows it (HTML, 3.2.7; #1258), or all its text when the page does not show [el]. */
+        private fun innerTextOf(el: KiteXmlNode.Element): String {
+            val styles = ArrayList<ComputedStyle>()
+            if (dom.isConnected(el)) if (frame == null) document.scriptStyleOf(chapter, el, styles) else document.frameStyleOf(chapter, frame, el, styles)
+            if (styles.isEmpty() || styles.any { it.display == Display.NONE }) return dom.textOf(el)
+            val resolver = if (frame == null) document.scriptStylesOf(chapter) else document.frameStylesOf(chapter, frame)
+            val ancestors = generateSequence(el.parent) { it.parent }.takeWhile { it.parent != null }.toList()
+            return RenderedText(
+                styleOf = { e, above, parent -> resolver.compute(e, above, parent) },
+                tagOf = { e -> dom.nameOf(e).let { if (it.namespace == ScriptDom.XHTML_NS) it.localName else null } },
+            ).of(el, ancestors, styles.last())
+        }
 
         /**
          * The offset parent of [el] and where the border box of [el] starts in its padding box, in points
@@ -1120,6 +1136,7 @@ public class EpubScriptSession(
                 if (style.display == Display.NONE || style.display == Display.INLINE) listOf(0.0, 0.0)
                 else listOf(style.borderLeft.effective / PT_PER_PX, style.borderTop.effective / PT_PER_PX)
             }
+            def("innerText") { args -> element(args, 0)?.let(::innerTextOf).orEmpty() }
             def("computed") { args -> element(args, 0)?.let { computed(it, string(args, 1)) } }
             def("viewport") {
                 val (w, h) = if (frame == null) document.scriptViewportOf(chapter) else document.frameViewportOf(chapter, frame)
@@ -1287,6 +1304,67 @@ public class EpubScriptSession(
         private fun originOf(url: WhatwgUrl): String =
             if (url.scheme == "blob" && document.blobUrls.isLive(url.href())) origin else url.origin(tupleScheme = "epub")
 
+        /** The box that the layout gave [el], or null. */
+        private fun boxOf(el: KiteXmlNode.Element): LayoutBox? {
+            val laid = dom.toLayout[el] ?: return null
+            return if (frame == null) document.scriptBoxOf(chapter, laid) else document.frameBoxOf(chapter, frame, laid)
+        }
+
+        /**
+         * The style of [el] with the lengths that the page used for it, and in the axes of the page the
+         * `width` and the `height` of the box that `box-sizing` names, in points, null where they do not
+         * apply to it, and the four margins (CSSOM, 9; #1249).
+         */
+        private inner class Used(el: KiteXmlNode.Element, computed: ComputedStyle) {
+            val style: ComputedStyle
+            val width: Double?
+            val height: Double?
+            val margins: List<Double>
+
+            init {
+                layoutForMeasure()
+                val box = boxOf(el)
+                val parent = el.parent?.let(::boxOf)
+                // A percentage is of the content of the box around, which an inline element around has none of.
+                val around = generateSequence(el.parent) { it.parent }.firstNotNullOfOrNull(::boxOf)
+                val style = if (around == null) computed else computed.within(around.borderBoxWidth - insets(around.style))
+                this.style = style
+                val drawn = if (box == null && isReplaced(el)) dom.toLayout[el]?.let(::boundsOf) else null
+                // The layout of a vertical chapter is the page turned, so its widths run down the page.
+                val across = if (style.flow == WritingMode.HORIZONTAL) box?.borderBoxWidth else box?.borderBoxHeight
+                val down = if (style.flow == WritingMode.HORIZONTAL) box?.borderBoxHeight else box?.borderBoxWidth
+                val (top, right, bottom, left) = paddingsOf(style).zip(bordersOf(style)) { p, b -> p + b }
+                fun size(v: Double?, inset: Double) = v?.let { if (style.borderBox != null) it else maxOf(0.0, it - inset) }
+                width = size(across ?: drawn?.width, left + right)
+                height = size(down ?: drawn?.height, top + bottom)
+                // The layout centres a box whose two margins are auto.
+                val centred = if (style.marginLeftAuto && style.marginRightAuto && box != null && parent != null) {
+                    maxOf(0.0, box.x - parent.x - parent.style.borderLeft.effective - parent.style.paddingLeftPt)
+                } else {
+                    null
+                }
+                margins = pageSides(style, style.marginTopPt, centred ?: style.marginRightPt, style.marginBottomPt, centred ?: style.marginLeftPt)
+            }
+
+            private fun insets(s: ComputedStyle) = s.borderLeft.effective + s.paddingLeftPt + s.paddingRightPt + s.borderRight.effective
+        }
+
+        /** The four sides of [s], given in the axes of its layout, as the page's top, right, bottom and left. */
+        private fun pageSides(s: ComputedStyle, top: Double, right: Double, bottom: Double, left: Double): List<Double> = when (s.flow) {
+            WritingMode.HORIZONTAL -> listOf(top, right, bottom, left)
+            WritingMode.VERTICAL_RL -> listOf(left, top, right, bottom)
+            WritingMode.VERTICAL_LR -> listOf(left, bottom, right, top)
+        }
+
+        private fun paddingsOf(s: ComputedStyle) = pageSides(s, s.paddingTopPt, s.paddingRightPt, s.paddingBottomPt, s.paddingLeftPt)
+
+        private fun bordersOf(s: ComputedStyle) =
+            pageSides(s, s.borderTop.effective, s.borderRight.effective, s.borderBottom.effective, s.borderLeft.effective)
+
+        private fun isReplaced(el: KiteXmlNode.Element): Boolean = dom.nameOf(el).let {
+            (it.namespace == ScriptDom.XHTML_NS && it.localName in REPLACED) || (it.namespace == ScriptDom.SVG_NS && it.localName == "svg")
+        }
+
         /** What `getComputedStyle` answers for [property] of [el]: the cascade's value, in CSS pixels. */
         private fun computed(el: KiteXmlNode.Element, property: String): String {
             val style = styleOf(el)
@@ -1295,6 +1373,21 @@ public class EpubScriptSession(
                 fun v(x: Double) = (x.coerceIn(0.0, 1.0) * 255).roundToLong()
                 return if (alpha >= 1.0) "rgb(${v(c.r)}, ${v(c.g)}, ${v(c.b)})" else "rgba(${v(c.r)}, ${v(c.g)}, ${v(c.b)}, $alpha)"
             }
+            /** The four sides of a shorthand, as few of them as say them all (CSSOM, 6.7.2). */
+            fun sides(lengths: List<Double>): String {
+                val (t, r, b, l) = lengths.map(::px)
+                return when {
+                    r != l -> "$t $r $b $l"
+                    t != b -> "$t $r $b"
+                    t != r -> "$t $r"
+                    else -> t
+                }
+            }
+            // An element with no box has the lengths of its style, and `auto` for a size without one.
+            val used by lazy { if (style.display == Display.NONE || !dom.isConnected(el)) null else Used(el, style) }
+            val margins by lazy { used?.margins ?: pageSides(style, style.marginTopPt, style.marginRightPt, style.marginBottomPt, style.marginLeftPt) }
+            val paddings by lazy { paddingsOf(used?.style ?: style) }
+            val borders by lazy { bordersOf(style) }
             return when (property) {
                 "display" -> style.display.name.lowercase().replace('_', '-')
                 "visibility" -> if (style.visible) "visible" else "hidden"
@@ -1307,8 +1400,24 @@ public class EpubScriptSession(
                 "text-align" -> style.textAlign.name.lowercase()
                 "position" -> style.position.name.lowercase()
                 "float" -> style.cssFloat.name.lowercase()
-                "width" -> style.pageDeclaredWidthPt?.let(::px) ?: "auto"
-                "height" -> style.pageDeclaredHeightPt?.let(::px) ?: "auto"
+                "width" -> (used?.width ?: style.pageDeclaredWidthPt)?.let(::px) ?: "auto"
+                "height" -> (used?.height ?: style.pageDeclaredHeightPt)?.let(::px) ?: "auto"
+                "margin-top" -> px(margins[0])
+                "margin-right" -> px(margins[1])
+                "margin-bottom" -> px(margins[2])
+                "margin-left" -> px(margins[3])
+                "margin" -> sides(margins)
+                "padding-top" -> px(paddings[0])
+                "padding-right" -> px(paddings[1])
+                "padding-bottom" -> px(paddings[2])
+                "padding-left" -> px(paddings[3])
+                "padding" -> sides(paddings)
+                "border-top-width" -> px(borders[0])
+                "border-right-width" -> px(borders[1])
+                "border-bottom-width" -> px(borders[2])
+                "border-left-width" -> px(borders[3])
+                "border-width" -> sides(borders)
+                "line-height" -> style.lineHeightPt?.let(::px) ?: "normal"
                 "z-index" -> style.zIndex?.toString() ?: "auto"
                 "left" -> style.pageLeftPt?.takeIf { style.position != CssPosition.STATIC }?.let(::px) ?: "auto"
                 "top" -> style.pageTopPt?.takeIf { style.position != CssPosition.STATIC }?.let(::px) ?: "auto"
@@ -1381,6 +1490,9 @@ public class EpubScriptSession(
         /** The elements whose `name` is a property of the document, and of the window (HTML, 3.1.7 and 7.2.2.3; #1263). */
         private val DOCUMENT_NAMED = setOf("embed", "form", "iframe", "img", "object")
         private val WINDOW_NAMED = setOf("embed", "form", "img", "object")
+
+        /** The HTML elements whose content comes from outside, which have a size also when they are inline (#1249). */
+        private val REPLACED = setOf("audio", "canvas", "embed", "iframe", "img", "input", "object", "video")
 
         /** How many failures [failures] keeps. */
         public const val MAX_FAILURES: Int = 100

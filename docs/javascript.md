@@ -354,7 +354,7 @@ The scripts see a DOM over the chapter.
 **The document and its elements**
 
 - `document` has `getElementById`, `querySelector`, `querySelectorAll` and the other finders, `createElement`, `createComment` and fragments.
-- Nodes and elements have the tree walk, `appendChild` and its relatives, `textContent`, `innerHTML`, `outerHTML`, attributes, `id`, `className`, `classList`, `dataset`, `hidden`, `style`, `matches` and `closest`.
+- Nodes and elements have the tree walk, `appendChild` and its relatives, `textContent`, `innerText`, `outerText`, `innerHTML`, `outerHTML`, attributes, `id`, `className`, `classList`, `dataset`, `hidden`, `style`, `matches` and `closest`.
 - `createTreeWalker` and `createNodeIterator` walk the tree with a `NodeFilter`, and `splitText` and `normalize` split and join text nodes.
 - A `MutationObserver` hears of each change that a script makes, in a microtask.
 - `createRange` and `Range` select, copy, move and surround parts of the chapter, and `createContextualFragment` parses markup. The rectangles of a range are those of its words on the page. `getSelection` is always empty.
@@ -382,7 +382,7 @@ The scripts see a DOM over the chapter.
 
 **Style and layout**
 
-- `getComputedStyle` answers `display`, `visibility`, `color`, `background-color`, `font-size`, `font-weight`, `font-style`, `opacity`, `text-align`, `position`, `float`, `width`, `height`, `z-index`, `left`, `top` and `transform`, which it writes as a `matrix()`.
+- `getComputedStyle` answers `display`, `visibility`, `color`, `background-color`, `font-size`, `font-weight`, `font-style`, `opacity`, `text-align`, `position`, `float`, `width`, `height`, `z-index`, `left`, `top`, `line-height`, `margin` and `padding` and each of their sides, `border-width` and `border-top-width` and the other sides, and `transform`, which it writes as a `matrix()`. The size, the margins and the paddings of an element on the page are those that the page used, in pixels.
 - The `style` of an element answers the CSS properties by their camel-case and dashed names. It writes a number back as a browser does, so `.5` reads as `0.5`. Any other name is a plain property of the object.
 - `getBoundingClientRect`, `offsetWidth` and their relatives give the place of the element on its page, in CSS pixels. When the script changed the chapter after the last layout, the chapter lays out again first, as in a browser.
 - `DOMPoint`, `DOMQuad`, `DOMMatrix`, their read-only versions and `WebKitCSSMatrix` follow the Geometry Interfaces. A `DOMMatrix` takes 6 or 16 numbers, a matrix dictionary, or a CSS transform list. A length in that list must be absolute, so `em` and percentages throw a `SyntaxError`.
