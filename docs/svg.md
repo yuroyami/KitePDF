@@ -12,6 +12,8 @@ val page = document.pages.single()
 page.renderTo(canvas, page.displayToDeviceBase())
 ```
 
+An `<image>` shows a PNG, JPEG, GIF, WebP or another SVG, from a `data:` URL or from a file of the book that the image is in. The other SVG is drawn as shapes, so it stays sharp. As in browsers, it stands still and loads no file of its own.
+
 A picture moves its shapes as CSS Transforms says, in a style sheet or in a `style` attribute. That covers every function and unit, such as `translateX(60px)`, `rotate(.25turn)` and `scale(50%)`, with `transform-origin`, `transform-box` and the properties `translate`, `rotate` and `scale`. Clip paths, masks, gradients and patterns take them too.
 
 ## Make an image

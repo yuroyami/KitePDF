@@ -75,6 +75,19 @@ class EpubSvgTest {
         assertEquals(1, images.size, "the cover picture reached the canvas")
     }
 
+    /** An `<image>` can lead to another SVG, from its own folder, in the markup of a chapter and in an SVG file (#1399). */
+    @Test
+    fun an_svg_shows_the_svg_that_its_image_names() {
+        val outer = """<svg xmlns="http://www.w3.org/2000/svg" width="60" height="40"><image href="logo.svg" width="60" height="40"/></svg>"""
+        val logo = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 6 4"><rect width="6" height="4" fill="red"/></svg>"""
+        val extras = listOf("OEBPS/outer.svg" to outer.encodeToByteArray(), "OEBPS/logo.svg" to logo.encodeToByteArray())
+        for (body in listOf("<div>$outer</div>", """<img src="outer.svg" alt=""/>""")) {
+            val red = epubFills(body, extras).single { it.color.r > 0.9 && it.color.g < 0.1 }
+            // 60 CSS pixels are 45 points, over 6 units of the logo.
+            assertEquals(7.5, kotlin.math.abs(red.ctm.a), 1e-6, body)
+        }
+    }
+
     /** A 1x1 24-bit BMP, so a test can tell it from [EpubFixtures.bmp2x1]. */
     private fun bmp1x1(): ByteArray {
         val h = ByteArray(54)
