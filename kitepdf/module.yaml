@@ -1,5 +1,6 @@
-# The umbrella artifact. It carries no code of its own: it re-exports every document handler, so a consumer
-# can depend on one coordinate and get the whole engine. Depend on kitepdf-pdf for PDF only.
+# The umbrella artifact. It re-exports every document handler, so a consumer can depend on one coordinate and
+# get the whole engine, and it has what needs more than one of them: KiteDoc, which opens any format, convertTo,
+# which saves one format as another, and shaped text for PDF and XPS. Depend on kitepdf-pdf for PDF only.
 
 product:
   type: kmp/lib
@@ -53,6 +54,9 @@ dependencies:
   - //kitepdf-cbz: exported
   - //kitepdf-svg: exported
   - //kitepdf-xps: exported
+
+test-dependencies@jvm:
+  - //kitepdf-difftest
 
 settings:
   kotlin:
