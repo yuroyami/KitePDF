@@ -185,4 +185,50 @@ class NeedAppearancesTest {
         write("trailer\n<< /Size $size /Root 1 0 R >>\nstartxref\n$xref\n%%EOF\n")
         return buf.toByteArray()
     }
+
+    @Test
+    fun an_app_font_without_the_letters_of_a_value_does_not_draw_it() {
+        val doc = staleForm(need = false)
+        val font = EmbeddedFont.load(TestFonts.squareAndSpaceTtf(500))
+        val editor = doc.edit()
+        editor.setTextFieldValue(doc.formField("name")!!, "Hello", font)
+        val saved = PdfDocument.open(editor.saveIncremental())
+        assertEquals(false, need(saved) ?: false, "a standard font has the letters")
+        assertTrue("Hello" in drawn(saved))
+        editor.setTextFieldValue(doc.formField("name")!!, "A\u041F", font)
+        val left = PdfDocument.open(editor.saveIncremental())
+        assertEquals(null, left.formField("name")!!.widgetDict["AP"])
+        assertEquals(true, need(left))
+    }
+
+    @Test
+    fun a_control_character_is_never_drawn_as_a_question_mark() {
+        val doc = staleForm(need = false)
+        fun saved(value: String) = PdfDocument.open(doc.edit().apply { setTextFieldValue(doc.formField("name")!!, value) }.saveIncremental())
+        for (value in listOf("a\u0001b", "a\u007Fb")) {
+            assertEquals(null, saved(value).formField("name")!!.widgetDict["AP"])
+            assertEquals(true, need(saved(value)))
+        }
+        // A vertical tab and a form feed end a line, and a tab is a space.
+        for (value in listOf("a\u000Bb", "a\u000Cb", "a\tb", "a\u2028b", "a\r\nb")) {
+            val text = drawn(saved(value))
+            assertTrue("a b" in text && "?" !in text, text)
+        }
+    }
+
+    @Test
+    fun a_tab_in_a_comb_field_leaves_its_cell_empty() {
+        val doc = PdfDocument.open(
+            TestPdf.build(
+                listOf(
+                    "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [4 0 R] /DA (/Helv 10 Tf 0 g) >> >>",
+                    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+                    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Annots [4 0 R] >>",
+                    "<< /Type /Annot /Subtype /Widget /FT /Tx /Ff 16777216 /MaxLen 5 /T (comb) /Rect [10 250 150 270] /F 4 >>",
+                ),
+            ),
+        )
+        val text = drawn(PdfDocument.open(doc.edit().apply { setTextFieldValue(doc.formField("comb")!!, "a\tb") }.saveIncremental()))
+        assertTrue("?" !in text && "a" in text && "b" in text, text)
+    }
 }

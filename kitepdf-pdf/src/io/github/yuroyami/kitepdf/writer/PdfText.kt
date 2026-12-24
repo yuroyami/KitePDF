@@ -61,8 +61,15 @@ internal object PdfText {
 
     private const val BREAKS = "\t\n\u000B\u000C\r\u0085\u2028\u2029"
 
-    /** Whether a standard font can draw all of [s], so [encodeContentString] puts no '?' in place of a character (#1092). */
-    fun drawable(s: String): Boolean = s.all { it.code < 0x20 || winAnsiCode(it) != null }
+    /** [s] with a line feed for each line break and a space for each tab, as a form field draws it. */
+    fun spaced(s: String): String = if (s.none { it in BREAKS }) s else
+        s.replace("\r\n", "\n").map { if (it == '\t') ' ' else if (it in BREAKS) '\n' else it }.joinToString("")
+
+    /**
+     * Whether a standard font can draw all of [s] once [spaced], so [encodeContentString] puts no '?'
+     * in place of a character (#1092). It cannot draw a control character that is neither a tab nor a line break.
+     */
+    fun drawable(s: String): Boolean = s.all { it in BREAKS || winAnsiCode(it) != null }
 
     /** The WinAnsiEncoding byte that draws [ch], or null when the encoding has none (#670). */
     fun winAnsiCode(ch: Char): Int? = WIN_ANSI[ch.code]

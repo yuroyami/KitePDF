@@ -33,6 +33,14 @@ internal class FieldFont(val font: PdfTextFont, val usage: EmbeddedFontUsage) {
 
     fun width(text: String, size: Double): Double = if (text.isEmpty()) 0.0 else font.layOut(text).width * size / 1000.0
 
+    /**
+     * Whether the font has every letter of [text]: glyph 0 is the box or the empty glyph that stands for
+     * a missing one (ISO 32000-1, 9.7.6.3). A character that has no form of its own, such as a joiner, may be missing.
+     */
+    fun draws(text: String): Boolean = PdfText.spaced(text).split('\n').all { line ->
+        line.isEmpty() || font.layOut(line).glyphs.none { g -> g.gid == 0 && g.text.any { it.category != CharCategory.FORMAT && it.category != CharCategory.CONTROL } }
+    }
+
     /** Writes the `Tf` of this font as the resource [name] and the `TJ` of [text], in the text object that [out] has open. */
     fun show(text: String, name: String, size: Double, color: String, out: io.github.yuroyami.kitepdf.core.ByteArrayBuilder) {
         val line = font.layOut(text)

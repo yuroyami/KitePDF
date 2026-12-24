@@ -437,7 +437,7 @@ internal object FieldAppearance {
 
     /** [text] as paragraphs of one style, a line break starting each new one. */
     internal fun plainParagraphs(text: String, font: StandardFont, size: Double, color: String, align: Int, custom: FieldFont? = null): List<FieldParagraph> =
-        text.replace('\t', ' ').split("\r\n", "\r", "\n").map { line -> FieldParagraph(listOf(FieldRun(line, font, size, color, custom = custom)), align) }
+        PdfText.spaced(text).split('\n').map { line -> FieldParagraph(listOf(FieldRun(line, font, size, color, custom = custom)), align) }
 
     /** The rich text value `/RV` of the field, a text string or a text stream, or null (§12.7.3.4). */
     internal fun richValueOf(dict: PdfDictionary, refs: IndirectResolver): String? = when (val rv = inherited(dict, "RV", refs)) {

@@ -987,7 +987,8 @@ public class PdfEditor internal constructor(
      * [setTextFieldValue] in a [font] of the app, which the editor embeds, for a value that no standard
      * font has the letters of, such as Cyrillic, Arabic or Chinese text (#1092).
      *
-     * With null, a value that WinAnsiEncoding cannot write leaves the field without an appearance and
+     * With null, or with a font that lacks a letter of the value, the font of the field draws a value that
+     * WinAnsiEncoding can write. A value that it cannot write leaves the field without an appearance and
      * the form with `/NeedAppearances true`, so that a reader draws the value in a font of its own
      * (ISO 32000-1, 12.7.2, Table 218). It is never drawn as question marks.
      */
@@ -1033,10 +1034,12 @@ public class PdfEditor internal constructor(
     /** The font that a value draws in: its object, the metrics of a standard font, and the font of the app. */
     private class FieldFace(val ref: PdfReference, val metrics: StandardFont, val custom: FieldFont? = null)
 
-    /** [font], or the one that [da] names when it has the letters of all of [texts], or null (#1092). */
+    /** [font], or else the one that [da] names, the first that has the letters of all of [texts], or null (#1092). */
     private fun faceOf(da: FieldAppearance.DefaultAppearance, font: PdfTextFont?, texts: List<String>): FieldFace? {
-        if (font != null) return embeddedFonts.getOrPut(font.embeddedFont) { EmbeddedUse(allocateReference(), EmbeddedFontUsage()) }
-            .let { FieldFace(it.ref, StandardFont.Helvetica, FieldFont(font, it.usage)) }
+        if (font != null && (texts.all(FieldFont(font, EmbeddedFontUsage())::draws))) {
+            return embeddedFonts.getOrPut(font.embeddedFont) { EmbeddedUse(allocateReference(), EmbeddedFontUsage()) }
+                .let { FieldFace(it.ref, StandardFont.Helvetica, FieldFont(font, it.usage)) }
+        }
         if (!texts.all(PdfText::drawable)) return null
         return appearanceFont(da).let { (ref, metrics) -> FieldFace(ref, metrics) }
     }
