@@ -880,7 +880,7 @@ function tableHeadBefore(id) {
   for (var i = 0; i < c.length; i++) { var l = nameOf(c[i]).local; if (l !== 'caption' && l !== 'colgroup') return wrap(c[i]); }
   return null;
 }
-function firstChildWrap(id) { var c = childIds(id); return c.length ? wrap(c[0]) : null; }
+function firstChildWrap(id) { return wrap(K.child(id, false, false)); }
 function createTablePart(table, local, before) {
   var id = idOf(table), old = firstChildNamed(id, local);
   if (old != null) return wrap(old);

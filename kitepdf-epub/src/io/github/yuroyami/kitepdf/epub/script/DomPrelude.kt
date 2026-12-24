@@ -657,11 +657,7 @@ function insertNode(parentId, node, before, what) {
   return node;
 }
 function removeNode(parentId, node, what) { check(K.remove(parentId, idOf(node)), what); return node; }
-function elementIds(id) {
-  var all = K.children(id), out = [];
-  if (all) for (var i = 0; i < all.length; i++) if (K.kind(all[i]) === 1) ArrayPush(out, all[i]);
-  return out;
-}
+function elementIds(id) { return K.elements(id); }
 /* The elements at and below [id] that the selector list [selectors] matches, all of them or the
    first. A list that does not parse throws the SyntaxError of a call of [what], or of no call
    when the prelude asks itself. */
@@ -1904,7 +1900,7 @@ function childByTag(parent, local) {
   for (var i = 0; i < c.length; i++) if (isHtml(c[i], local)) return c[i];
   return null;
 }
-function documentElementId(doc) { var c = elementIds(doc); return c.length ? c[0] : null; }
+function documentElementId(doc) { var c = K.child(doc, false, true); return c == null ? null : c; }
 /* The html element of a document, as an id: its document element when that is one. */
 function htmlElementOf(doc) { var e = documentElementId(doc); return e != null && isHtml(e, 'html') ? e : null; }
 function headOf(doc) { return wrap(childByTag(htmlElementOf(doc), 'head')); }

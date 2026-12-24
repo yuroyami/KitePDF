@@ -816,6 +816,10 @@ public class EpubScriptSession(
             def("name") { args -> element(args, 0)?.let(dom::nameOf)?.let { listOf(it.namespace, it.prefix, it.localName) } }
             def("parent") { args -> node(args, 0)?.let(dom::parentOf)?.let(dom::idOf) }
             def("children") { args -> element(args, 0)?.children?.map(dom::idOf) }
+            def("elements") { args -> element(args, 0)?.children?.filterIsInstance<KiteXmlNode.Element>()?.map(dom::idOf).orEmpty() }
+            // One child or one sibling, so a step through a long list does not take the list across (#1253).
+            def("child") { args -> element(args, 0)?.let { dom.child(it, args.getOrNull(1) == true, args.getOrNull(2) == true) }?.let(dom::idOf) }
+            def("sibling") { args -> node(args, 0)?.let { dom.sibling(it, args.getOrNull(1) == true, args.getOrNull(2) == true) }?.let(dom::idOf) }
             // An attribute by its local name in no namespace, which is what HTML reflects and reads.
             def("attr") { args -> element(args, 0)?.let { dom.attr(it, string(args, 1)) } }
             def("setAttr") { args -> element(args, 0)?.let { dom.setAttr(it, string(args, 1), string(args, 2)) }; null }

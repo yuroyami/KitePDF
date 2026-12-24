@@ -526,6 +526,7 @@ internal class ScriptDom(
             ids.remove(n)?.let { nodes.remove(it) }
             when (n) {
                 is KiteXmlNode.Element -> {
+                    lastIndex.remove(n)
                     fragments.remove(n); names.remove(n); attributeLists.remove(n); written.remove(n)
                     declarations.remove(n); quirksDocuments.remove(n)
                     purged?.invoke(n)
@@ -553,6 +554,49 @@ internal class ScriptDom(
     fun parentOf(node: KiteXmlNode): KiteXmlNode.Element? = when (node) {
         is KiteXmlNode.Element -> node.parent
         is KiteXmlNode.Text, is KiteXmlNode.Comment -> leafParents[node]
+    }
+
+    /** Where the last look among the children of an element found a child, so that a walk goes on from there (#1253). */
+    private val lastIndex = HashMap<KiteXmlNode.Element, Int>()
+
+    /**
+     * The place of [child] among the children of its parent [parent], or -1. The search starts at both ends
+     * and goes both ways from the place of the last one, so a loop over a long list, which asks for a
+     * neighbour each time, looks at a few children and not at all of them (#1253).
+     */
+    private fun indexIn(parent: KiteXmlNode.Element, child: KiteXmlNode): Int {
+        val children = parent.children
+        val size = children.size
+        if (size <= SHORT_LIST) return children.indexOfFirst { it === child }
+        val hint = (lastIndex[parent] ?: 0).coerceIn(0, size - 1)
+        for (d in 0 until size) {
+            for (i in intArrayOf(d, size - 1 - d, hint - d, hint + d)) {
+                if (i in 0 until size && children[i] === child) {
+                    lastIndex[parent] = i
+                    return i
+                }
+            }
+        }
+        return -1
+    }
+
+    /** The first child of [parent], or the last when [last], an element when [elementsOnly], or null. */
+    fun child(parent: KiteXmlNode.Element, last: Boolean, elementsOnly: Boolean): KiteXmlNode? = when {
+        last -> parent.children.lastOrNull { !elementsOnly || it is KiteXmlNode.Element }
+        else -> parent.children.firstOrNull { !elementsOnly || it is KiteXmlNode.Element }
+    }
+
+    /** The nearest sibling of [node] before it, or after it when [next], an element when [elementsOnly], or null. */
+    fun sibling(node: KiteXmlNode, next: Boolean, elementsOnly: Boolean): KiteXmlNode? {
+        val parent = parentOf(node) ?: return null
+        val children = parent.children
+        val step = if (next) 1 else -1
+        var i = indexIn(parent, node) + step
+        while (i in children.indices) {
+            if (!elementsOnly || children[i] is KiteXmlNode.Element) return children[i]
+            i += step
+        }
+        return null
     }
 
     /**
@@ -662,7 +706,7 @@ internal class ScriptDom(
         if (kind(parent) != 9) return if (childKind == 10) error else null
         if (childKind == 3 || childKind == 4) return error
         val siblings = parent.children
-        val at = if (before == null) siblings.size else siblings.indexOfFirst { it === before }
+        val at = if (before == null) siblings.size else indexIn(parent, before)
         val element = when (childKind) {
             1 -> true
             11 -> {
@@ -692,7 +736,7 @@ internal class ScriptDom(
             return
         }
         detach(child)
-        val at = if (before == null) parent.children.size else parent.children.indexOfFirst { it === before }
+        val at = if (before == null) parent.children.size else indexIn(parent, before)
         parent.children.add(at, child)
         link(parent, child)
         changed()
@@ -707,7 +751,8 @@ internal class ScriptDom(
 
     private fun detach(child: KiteXmlNode) {
         val old = parentOf(child) ?: return
-        old.children.removeAll { it === child }
+        val at = indexIn(old, child)
+        if (at >= 0) old.children.removeAt(at)
         when (child) {
             is KiteXmlNode.Element -> child.parent = null
             is KiteXmlNode.Text, is KiteXmlNode.Comment -> leafParents.remove(child)
@@ -1440,6 +1485,9 @@ internal class ScriptDom(
     }
 
     companion object {
+        /** Up to how many children a look goes through all of them, with no place kept (#1253). */
+        private const val SHORT_LIST = 16
+
         /** The state key that marks a canvas whose drawing a snapshot holds (#501). */
         const val CANVAS_STATE = "canvas"
 

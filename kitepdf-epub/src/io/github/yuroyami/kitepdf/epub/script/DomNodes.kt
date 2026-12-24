@@ -122,18 +122,10 @@ def(Node.prototype, 'childNodes', function () {
   var id = idOf(this);
   return cachedList(this, 'childNodes', function () { return liveNodes(function () { return childIds(id); }); });
 });
-def(Node.prototype, 'firstChild', function () { var c = childIds(idOf(this)); return c.length ? wrap(c[0]) : null; });
-def(Node.prototype, 'lastChild', function () { var c = childIds(idOf(this)); return c.length ? wrap(c[c.length - 1]) : null; });
-/* The sibling of [id] [step] places along, an element if [elementsOnly], as an id, or null. */
-function siblingId(id, step, elementsOnly) {
-  var p = K.parent(id);
-  if (p == null) return null;
-  var c = K.children(p);
-  for (var i = ArrayIndexOf(c, id) + step; i >= 0 && i < c.length; i += step) {
-    if (!elementsOnly || K.kind(c[i]) === 1) return c[i];
-  }
-  return null;
-}
+def(Node.prototype, 'firstChild', function () { return wrap(K.child(idOf(this), false, false)); });
+def(Node.prototype, 'lastChild', function () { return wrap(K.child(idOf(this), true, false)); });
+/* The sibling after [id], or before it for a [step] of -1, an element if [elementsOnly], as an id, or null. */
+function siblingId(id, step, elementsOnly) { return K.sibling(id, step > 0, elementsOnly); }
 def(Node.prototype, 'nextSibling', function () { return wrap(siblingId(idOf(this), 1, false)); });
 def(Node.prototype, 'previousSibling', function () { return wrap(siblingId(idOf(this), -1, false)); });
 def(Node.prototype, 'ownerDocument', function () { var id = idOf(this); return K.kind(id) === 9 ? null : wrap(ownerDocId(id)); });
@@ -146,7 +138,7 @@ def(Node.prototype, 'textContent', function () { var id = idOf(this); return has
 function isCharacterData(id) { var kind = K.kind(id); return kind === 3 || kind === 4 || kind === 7 || kind === 8; }
 def(Node.prototype, 'nodeValue', function () { return isCharacterData(idOf(this)) ? K.text(this.__id) : null; },
   function (v) { if (isCharacterData(idOf(this))) K.setText(this.__id, v == null ? '' : domString(v)); });
-Node.prototype.hasChildNodes = function () { return childIds(idOf(this)).length > 0; };
+Node.prototype.hasChildNodes = function () { return K.child(idOf(this), false, false) != null; };
 Node.prototype.appendChild = function (child) { return insertNode(idOf(this), child, null, 'appendChild'); };
 Node.prototype.insertBefore = function (child, ref) { return insertNode(idOf(this), child, ref, 'insertBefore'); };
 Node.prototype.removeChild = function (child) { return removeNode(idOf(this), child, 'removeChild'); };
@@ -195,7 +187,7 @@ function ChildNode(proto) {
   proto.before = function () {
     var id = idOf(this), p = K.parent(id); if (p == null) return;
     var nodes = nodesFrom(arguments), previous = viableSibling(id, -1, nodes), node = convertNodes(nodes, 'before');
-    var c = childIds(p), ref = previous == null ? c[0] : siblingId(previous, 1, false);
+    var ref = previous == null ? K.child(p, false, false) : siblingId(previous, 1, false);
     insertNode(p, node, wrap(ref == null ? null : ref), 'before');
   };
   proto.after = function () {
@@ -247,12 +239,12 @@ function ParentNode(proto, iface) {
     return cachedList(this, 'children', function () { return liveElements(function () { return elementIds(id); }); });
   });
   def(proto, 'childElementCount', function () { return elementIds(idOf(this)).length; });
-  def(proto, 'firstElementChild', function () { var c = elementIds(idOf(this)); return c.length ? wrap(c[0]) : null; });
-  def(proto, 'lastElementChild', function () { var c = elementIds(idOf(this)); return c.length ? wrap(c[c.length - 1]) : null; });
+  def(proto, 'firstElementChild', function () { return wrap(K.child(idOf(this), false, true)); });
+  def(proto, 'lastElementChild', function () { return wrap(K.child(idOf(this), true, true)); });
   proto.append = function () { appendNodes(idOf(this), arguments, 'append'); };
   proto.prepend = function () {
-    var id = idOf(this), node = convertNodes(nodesFrom(arguments), 'prepend'), c = childIds(id);
-    insertNode(id, node, c.length ? wrap(c[0]) : null, 'prepend');
+    var id = idOf(this), node = convertNodes(nodesFrom(arguments), 'prepend');
+    insertNode(id, node, wrap(K.child(id, false, false)), 'prepend');
   };
   proto.replaceChildren = function () {
     var id = idOf(this), node = convertNodes(nodesFrom(arguments), 'replaceChildren');
@@ -540,7 +532,7 @@ function insertAdjacent(el, position, node, what) {
   var id = idOf(el), p = K.parent(id);
   switch (StringToLowerCase(String(position))) {
     case 'beforebegin': if (p == null) return null; insertNode(p, node, el, what); break;
-    case 'afterbegin': var c = K.children(id); insertNode(id, node, c && c.length ? wrap(c[0]) : null, what); break;
+    case 'afterbegin': insertNode(id, node, wrap(K.child(id, false, false)), what); break;
     case 'beforeend': insertNode(id, node, null, what); break;
     case 'afterend': if (p == null) return null; insertNode(p, node, wrap(siblingId(id, 1, false)), what); break;
     default: throw new DOMException('not a position: ' + position, 'SyntaxError');
