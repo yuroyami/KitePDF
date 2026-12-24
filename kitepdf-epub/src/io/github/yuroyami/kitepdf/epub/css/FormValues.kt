@@ -63,7 +63,8 @@ internal object FormValues {
             var n = floor(roundTo((v - base) / step, 9) + 0.5)
             if (base + n * step > max) n = floor((max - base) / step)
             if (base + n * step < min) n = ceil((min - base) / step)
-            v = roundTo(base + n * step, digits)
+            // A step too small for a number of steps to be exact leaves the value where it is.
+            if (abs(n) < EXACT) v = roundTo(base + n * step, digits)
         }
         return jsNumber(v)
     }
@@ -113,6 +114,9 @@ internal object FormValues {
     }
 
     private const val DAY = 86_400_000.0
+
+    /** The numbers under 2 to the power of 53 hold every whole number. */
+    private const val EXACT = 9_007_199_254_740_992.0
 
     private fun millisOf(t: Time): Double = ((t.hour * 60 + t.minute) * 60 + t.second) * 1000.0 + t.fraction.padEnd(3, '0').toInt()
 

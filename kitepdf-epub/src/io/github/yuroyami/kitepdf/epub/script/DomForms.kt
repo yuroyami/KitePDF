@@ -151,7 +151,7 @@ var FORM_HANDLER = {
 
 /* The members of a form-associated element: its form owner. */
 function formControl(p) { def(p, 'form', function () { return formOf(wrap(idOf(this))); }); }
-/* The constraint validation API, of HTML, 4.10.21.3 (#1255). The host knows what is wrong with a value, but for its pattern. */
+/* The constraint validation API, of HTML, 4.10.21.3 (#1255). The host knows what is wrong with a value, but for a few patterns. */
 var ValidityState = abstractInterface('ValidityState'), validityOwners = new WeakMap();
 var PROBLEMS = ['valueMissing', 'typeMismatch', 'patternMismatch', 'tooLong', 'tooShort', 'rangeUnderflow', 'rangeOverflow', 'stepMismatch',
   'badInput', 'customError'];
@@ -161,7 +161,8 @@ var PROBLEM_MESSAGES = {
   rangeUnderflow: 'The value is too small.', rangeOverflow: 'The value is too large.', stepMismatch: 'Please enter a valid value.'
 };
 var PATTERN_TYPES = nameSet(['text', 'search', 'tel', 'url', 'email', 'password']);
-/* Whether the value of the input [el] does not match its pattern, all of it. A pattern that does not parse asks for nothing. */
+/* Whether the value of the input [el] does not match its pattern, all of it, for a pattern that the host's own matcher
+   does not know. A pattern that does not parse asks for nothing. */
 function offPattern(el) {
   var pattern = isHtml(el.__id, 'input') ? K.attr(el.__id, 'pattern') : null;
   if (pattern == null || PATTERN_TYPES[inputType(el)] !== true) return false;
@@ -178,7 +179,7 @@ function offPattern(el) {
 }
 /* What is wrong with the value of [el], as the names of PROBLEMS in their order. */
 function problemsOf(el) {
-  var found = K.problems(el.__id), bad = offPattern(el);
+  var found = K.problems(el.__id), bad = ArrayIndexOf(found, 'patternMismatch') >= 0 || (ArrayIndexOf(found, 'patternUnknown') >= 0 && offPattern(el));
   return listFilter(PROBLEMS, function (n) { return n === 'patternMismatch' ? bad : ArrayIndexOf(found, n) >= 0; });
 }
 function validityOwner(v) { var el = v !== null && typeof v === 'object' ? WeakMapGet(validityOwners, v) : undefined; if (el === undefined) throw new TypeError('Illegal invocation'); return el; }
@@ -701,50 +702,20 @@ var HTMLButtonElement = elementInterface('HTMLButtonElement', HTMLElement, 'disa
   formControl(p); labelable(p); validationMembers(p);
 });
 /* The options of a select, of HTML, 4.10.7: its option children and those of its optgroup children. */
-function optionIds(selectId) {
-  var out = [], c = elementIds(selectId);
-  for (var i = 0; i < c.length; i++) {
-    var n = nameOf(c[i]);
-    if (n.ns !== XHTML_NS) continue;
-    if (n.local === 'option') ArrayPush(out, c[i]);
-    else if (n.local === 'optgroup') { var g = childrenNamed(c[i], 'option'); for (var j = 0; j < g.length; j++) ArrayPush(out, g[j]); }
-  }
-  return out;
-}
+function optionIds(selectId) { return K.options(selectId); }
 /* The select an option belongs to, as an id, or null. */
 function optionSelect(id) {
   var p = K.parent(id);
   if (p != null && isHtml(p, 'optgroup')) p = K.parent(p);
   return p != null && isHtml(p, 'select') ? p : null;
 }
-/* Whether [id] is an option that is chosen by what a script or the reader did, or else by its selected attribute. */
-function markedSelected(id) { var s = K.state(id, 'selected'); return s != null ? s === '1' : K.attr(id, 'selected') != null; }
-/* The display size of the select [id], of HTML, 4.10.7. */
-function displaySize(id) { var n = K.attr(id, 'size'); n = n == null ? null : parseHtmlInteger(n); return n !== null && n > 0 ? n : K.attr(id, 'multiple') == null ? 1 : 4; }
 /* The chosen options of a select, as ids. One of a single choice that shows one option at a time takes the
    last marked one, or else its first option that is not disabled (HTML, 4.10.7, "selectedness setting
    algorithm"). A script that set a value no option has cleared the choice, until the options change (#1270). */
-function chosenOptions(selectId) {
-  var o = optionIds(selectId), marked = listFilter(o, markedSelected);
-  if (K.attr(selectId, 'multiple') != null) return marked;
-  if (marked.length) return [marked[marked.length - 1]];
-  if (displaySize(selectId) > 1 || K.state(selectId, 'none') === String(o.length)) return [];
-  for (var i = 0; i < o.length; i++) {
-    var g = K.parent(o[i]);
-    if (K.attr(o[i], 'disabled') == null && !(isHtml(g, 'optgroup') && K.attr(g, 'disabled') != null)) return [o[i]];
-  }
-  return [];
-}
+function chosenOptions(selectId) { return K.chosen(selectId); }
 /* Chooses the option [chosen] of the select alone, an id, or none for null. */
-function chooseOption(selectId, chosen) {
-  var o = optionIds(selectId);
-  for (var i = 0; i < o.length; i++) K.setState(o[i], 'selected', o[i] === chosen ? '1' : '0');
-  K.setState(selectId, 'none', chosen === null ? String(o.length) : null);
-}
-function selectedOf(option) {
-  var select = optionSelect(option.__id);
-  return select == null ? markedSelected(option.__id) : ArrayIndexOf(chosenOptions(select), option.__id) >= 0;
-}
+function chooseOption(selectId, chosen) { K.choose(selectId, chosen); }
+function selectedOf(option) { return K.selected(option.__id); }
 function setSelected(option, v) {
   var select = optionSelect(option.__id);
   if (v && select != null && K.attr(select, 'multiple') == null) { chooseOption(select, option.__id); return; }
@@ -836,7 +807,9 @@ var HTMLSelectElement = elementInterface('HTMLSelectElement', HTMLElement, 'disa
   def(p, 'length', function () { return optionIds(idOf(this)).length; }, function (v) { optionsOf(wrap(idOf(this))).length = v; });
   def(p, 'selectedOptions', function () {
     var el = wrap(idOf(this));
-    return elementsOf(el, 'selectedOptions', function () { return chosenOptions(el.__id); });
+    return cachedList(el, 'selectedOptions', function () {
+      return makeList(HTMLCollection.prototype, CHOICE, function () { return chosenOptions(el.__id); }, wrap, namedElement, collectionNames);
+    });
   });
   def(p, 'selectedIndex', function () { return selectedIndexOf(wrap(idOf(this))); }, function (v) { setSelectedIndex(wrap(idOf(this)), v); });
   def(p, 'value', function () {

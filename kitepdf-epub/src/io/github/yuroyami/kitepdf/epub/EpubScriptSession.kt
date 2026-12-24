@@ -1016,7 +1016,8 @@ public class EpubScriptSession(
             fun id(node: KiteXmlNode?): Int? = node?.let(dom::idOf)
 
             def("root") { dom.idOf(dom.root) }
-            def("version") { dom.version.toDouble() }
+            def("version") { dom.treeVersion.toDouble() }
+            def("stateVersion") { dom.version.toDouble() }
             def("contentType") { contentType }
             def("kind") { args -> node(args, 0)?.let(dom::kind) }
             def("tag") { args -> element(args, 0)?.tag.orEmpty() }
@@ -1094,6 +1095,11 @@ public class EpubScriptSession(
                     CssMatrixParser.Result.Invalid -> null
                 }
             }
+            // The options of a select, those chosen, whether an option is, and the choice of one alone or of none (#1270).
+            def("options") { args -> element(args, 0)?.let { dom.selectOptions(it).ids }.orEmpty() }
+            def("chosen") { args -> element(args, 0)?.let { dom.selectOptions(it).chosen.map(dom::idOf) }.orEmpty() }
+            def("selected") { args -> element(args, 0)?.let(dom::isSelected) ?: false }
+            def("choose") { args -> element(args, 0)?.let { dom.choose(it, element(args, 1)) }; null }
             // The constraint validation of a control (#1255).
             def("willValidate") { args -> element(args, 0)?.let { FormStates.willValidate(it, dom.selectorTree) } ?: false }
             def("problems") { args -> element(args, 0)?.let { FormStates.problems(it, dom.selectorTree) }.orEmpty() }

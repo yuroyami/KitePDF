@@ -796,7 +796,7 @@ internal const val DOM_PRELUDE_COLLECTIONS: String = """/* ---- lists (#542) ---
    its source once the host's count of the changes to the tree moved, so a script that holds one
    sees the tree as it is now; a static list keeps the items it was made with. */
 var lists = new WeakMap();
-var STATIC = 0, LIVE = 1, ALWAYS = 2;
+var STATIC = 0, LIVE = 1, ALWAYS = 2, CHOICE = 3;
 /* The number an array index names, or -1 for any other key. */
 function arrayIndex(key) {
   if (typeof key !== 'string') return -1;
@@ -810,9 +810,10 @@ function listState(o) {
 }
 /* The items of a list as its source answers them: node ids, or the values themselves. */
 function listItems(s) {
-  if (s.items === null || s.mode === ALWAYS || (s.mode === LIVE && s.version !== K.version())) {
+  var v = s.mode === LIVE ? K.version() : s.mode === CHOICE ? K.stateVersion() : 0;
+  if (s.items === null || s.mode === ALWAYS || s.version !== v) {
     var source = s.source;
-    if (s.mode === LIVE) s.version = K.version();
+    s.version = v;
     s.items = source();
   }
   return s.items;
@@ -896,7 +897,8 @@ var LIST_HANDLER = {
   preventExtensions: function () { return false; }
 };
 /* A list of [proto]'s interface whose items [source] answers, kept as they are for STATIC, read
-   again after a change to the tree for LIVE, and on each use for ALWAYS. [wrapItem] makes an
+   again after a change to the tree for LIVE, or to the choices of the reader too for CHOICE, and on each
+   use for ALWAYS. [wrapItem] makes an
    item of what the source answers (a node of an id unless given), [named] answers the item of a
    name and [names] the names a list has, for one with named properties. */
 function makeList(proto, mode, source, wrapItem, named, names) {

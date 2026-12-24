@@ -8,6 +8,7 @@ import io.github.yuroyami.kitepdf.epub.resolveSwitches
 import io.github.yuroyami.kitepdf.epub.css.FormStates
 import io.github.yuroyami.kitepdf.epub.css.Selector
 import io.github.yuroyami.kitepdf.epub.css.SelectorTree
+import io.github.yuroyami.kitepdf.epub.css.TreeMemo
 import io.github.yuroyami.kitepdf.epub.css.asciiLower
 
 /**
@@ -145,13 +146,25 @@ internal class ScriptDom(
     var dirty: Boolean = false
 
     /**
-     * How many changes a script made to the tree, its attributes and its text: a live collection
-     * of the script side reads its nodes again once this moved (#542).
+     * How many changes a script made to the tree, its attributes and its text, and to the states of its
+     * form controls: what follows from any of them is worked out again once this moved.
      */
     var version: Int = 0
         private set
 
+    /**
+     * [version] without the states of the form controls: a live collection of the script side reads its nodes
+     * again once this moved (#542), and a loop that checks each box of a form does not find them all each time.
+     */
+    var treeVersion: Int = 0
+        private set
+
     private fun changed() {
+        stateChanged()
+        treeVersion++
+    }
+
+    private fun stateChanged() {
         dirty = true
         version++
     }
@@ -412,7 +425,7 @@ internal class ScriptDom(
     fun setState(el: KiteXmlNode.Element, key: String, value: String?, restyle: Boolean = true) {
         if (el.attrs[FormStates.STATE + key] == value) return
         el.attrs = LinkedHashMap(el.attrs).apply { if (value == null) remove(FormStates.STATE + key) else put(FormStates.STATE + key, value) }
-        if (restyle) changed()
+        if (restyle) stateChanged()
     }
 
     /** The element that the fragment of the document's URL indicated when it last changed, which `:target` matches (#550). */
@@ -430,6 +443,38 @@ internal class ScriptDom(
             indicatedElement(root, f, { attr(it, "id") }) { el -> nameOf(el).takeIf { it.localName == "a" && it.namespace == XHTML_NS }?.let { attr(el, "name") } }
         }
         target?.let { setState(it, TARGET_STATE, "", restyle) }
+    }
+
+    /** The options of [select] and the chosen ones at one [version] of the tree. */
+    class SelectOptions(val select: KiteXmlNode.Element, val version: Int, val options: List<KiteXmlNode.Element>, val ids: List<Int>, val chosen: List<KiteXmlNode.Element>)
+
+    private var selectOptions: SelectOptions? = null
+
+    /** The options of [select], found again only after a change, since a loop over them asks for them at each one (#1270). */
+    fun selectOptions(select: KiteXmlNode.Element): SelectOptions {
+        selectOptions?.takeIf { it.select === select && it.version == version }?.let { return it }
+        val options = FormStates.optionList(select, selectorTree)
+        return SelectOptions(select, version, options, options.map(::idOf), FormStates.chosenOptions(select, selectorTree)).also { selectOptions = it }
+    }
+
+    /** Whether the option [el] is chosen (HTML, 4.10.10). */
+    fun isSelected(el: KiteXmlNode.Element): Boolean {
+        val select = FormStates.selectOf(el, selectorTree) ?: return FormStates.isMarked(el, selectorTree)
+        if (attr(select, "multiple") != null) return FormStates.isMarked(el, selectorTree)
+        return selectOptions(select).chosen.any { it === el }
+    }
+
+    /** Chooses [option] of [select] alone, or none of its options for null, which holds until they change. */
+    fun choose(select: KiteXmlNode.Element, option: KiteXmlNode.Element?) {
+        for (o in FormStates.optionList(select, selectorTree)) setState(o, "selected", if (o === option) "1" else "0")
+        setState(select, "none", if (option == null) "1" else null)
+    }
+
+    /** An option or a group of them, [child], came to [parent] or left it: a select that had no choice asks for one again (HTML, 4.10.7). */
+    private fun optionsChanged(parent: KiteXmlNode.Element, child: KiteXmlNode) {
+        if (child !is KiteXmlNode.Element || (child.tag != "option" && child.tag != "optgroup")) return
+        val select = if (parent.tag == "optgroup") parent.parent ?: return else parent
+        if (select.tag == "select") setState(select, "none", null)
     }
 
     /** The value of [el]'s attribute [localName] in [namespace], null for none, or null when it has none. */
@@ -954,6 +999,7 @@ internal class ScriptDom(
         if (at >= 0) {
             changes.removing(child, old, at)
             old.children.removeAt(at)
+            optionsChanged(old, child)
         }
         when (child) {
             is KiteXmlNode.Element -> child.parent = null
@@ -972,6 +1018,7 @@ internal class ScriptDom(
     }
 
     private fun link(parent: KiteXmlNode.Element, child: KiteXmlNode) {
+        optionsChanged(parent, child)
         when (child) {
             is KiteXmlNode.Element -> {
                 child.parent = parent
@@ -1135,6 +1182,15 @@ internal class ScriptDom(
      * have `:empty`.
      */
     val selectorTree: SelectorTree = object : SelectorTree {
+        private val memo = TreeMemo()
+        private var memoVersion = -1
+
+        override fun <T : Any> memo(name: String, el: KiteXmlNode.Element, make: () -> T): T {
+            if (memoVersion != version) memo.clear()
+            memoVersion = version
+            return memo.get(name, el, make)
+        }
+
         override fun localName(el: KiteXmlNode.Element): String = nameOf(el).localName
         override fun namespace(el: KiteXmlNode.Element): String? = nameOf(el).namespace
         override fun namesIgnoreCase(el: KiteXmlNode.Element): Boolean = html

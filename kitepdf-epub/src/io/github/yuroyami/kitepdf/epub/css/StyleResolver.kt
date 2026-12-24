@@ -131,7 +131,7 @@ internal class StyleResolver(
     internal var selectorTests = 0
 
     /** The layout's tree, with the places of its elements among their siblings counted once for this resolver (#990). */
-    private val matchContext = MatchContext(LayoutTree, null, NthIndex { it.tag })
+    private val matchContext = MatchContext(PassTree(), null, NthIndex { it.tag })
 
     /** The highest specificity by which each rule of [index] matches [el], by the rule's order. */
     private fun matchedRules(index: RuleIndex, el: KiteXmlNode.Element, ancestors: List<KiteXmlNode.Element>): Map<Int, Int> {
