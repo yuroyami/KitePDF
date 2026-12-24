@@ -8,34 +8,47 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
- * A page that nests [levels] times, in turn a transparency group, a tiling cell, a Type 3 glyph and a soft mask
- * group, each inside the one before, and then paints a red square: the nesting that takes the most stack.
+ * A page that nests [levels] times and then paints a red square. Level n is of the kind [kinds] gives at n, over
+ * and over: `f` a form, `g` a transparency group, `x` one whose paints blend and which the canvas composites from
+ * rasters, `k` a knockout group of that kind, `p` a tiling cell, `t` a Type 3 glyph, `m` a soft mask group and
+ * `s` a group like `x` under a soft mask.
  */
-internal fun deeplyNestedPage(levels: Int): ByteArray {
-    // Level n is drawn by object 5 + 2 n; a glyph also takes a font, and a mask a group to paint under it.
+internal fun deeplyNestedPage(levels: Int, kinds: String = "gptm"): ByteArray {
+    // Level n is drawn by object 5 + 2 n; a glyph also takes a font, and a mask a paint under it.
     val objects = ArrayList<Any>()
-    val gray = "/Group << /S /Transparency /CS /DeviceGray >>"
     fun resources(next: Int): String {
         val n = 5 + 2 * next
-        return "/XObject << /X $n 0 R >> /Pattern << /P $n 0 R >> /Font << /T ${n + 1} 0 R >> /ExtGState << /G << /SMask << /S /Luminosity /G $n 0 R >> >> >>"
+        return "/XObject << /X $n 0 R >> /Pattern << /P $n 0 R >> /Font << /T ${n + 1} 0 R >> /ExtGState << /G << /SMask << /S /Luminosity /G $n 0 R >> >> " +
+            "/H << /ca 0.5 >> /S << /ca 0.5 /SMask << /S /Luminosity /G ${5 + 2 * levels} 0 R >> >> /N << /ca 1 /BM /Multiply >> >>"
     }
     fun draw(next: Int): String = when {
-        next >= levels -> "1 0 0 rg 0 0 100 100 re f"
-        next % 4 == 0 -> "/X Do"
-        next % 4 == 1 -> "/Pattern cs /P scn 0 0 100 100 re f"
-        next % 4 == 2 -> "BT /T 100 Tf (a) Tj ET"
-        else -> "/G gs 1 g 0 0 100 100 re f"
+        next >= levels -> "/N gs 1 0 0 rg 0 0 100 100 re f"
+        else -> when (kinds[next % kinds.length]) {
+            'p' -> "/Pattern cs /P scn 0 0 100 100 re f"
+            't' -> "BT /T 100 Tf (a) Tj ET"
+            'm' -> "/G gs 1 g 0 0 100 100 re f"
+            'x', 'k' -> "/H gs /X Do"
+            's' -> "/S gs /X Do"
+            else -> "/X Do"
+        }
     }
     for (i in 0 until levels) {
-        val inner = resources(i + 1)
-        objects += when (i % 4) {
-            0 -> form(draw(i + 1), "$gray /Resources << $inner >>")
-            1 -> tilingPattern(draw(i + 1), 100, inner)
-            2 -> TestPdf.stream("1000 0 d0 10 0 0 10 0 0 cm ${draw(i + 1)}")
-            else -> form(draw(i + 1), "$gray /Resources << $inner >>")
+        val kind = kinds[i % kinds.length]
+        val inner = "/Resources << ${resources(i + 1)} >>"
+        val content = draw(i + 1)
+        objects += when (kind) {
+            'p' -> tilingPattern(content, 100 + i, resources(i + 1))
+            't' -> TestPdf.stream("1000 0 d0 10 0 0 10 0 0 cm $content")
+            'f' -> form(content, inner)
+            // The paint in Multiply makes the backdrop count for the group.
+            'x', 's' -> form("/N gs 0 0 1 1 re f $content", "/Group << /S /Transparency >> $inner")
+            'k' -> form("/N gs 0 0 1 1 re f $content", "/Group << /S /Transparency /K true >> $inner")
+            else -> form(content, "/Group << /S /Transparency /CS /DeviceGray >> $inner")
         }
-        objects += if (i % 4 == 2) type3Font(5 + 2 * i, "/Resources << $inner >>") else "null"
+        objects += if (kind == 't') type3Font(5 + 2 * i, inner) else "null"
     }
+    // The mask group of `s`: white, so it lets everything through.
+    objects += form("1 g 0 0 100 100 re f", "/Group << /S /Transparency /CS /DeviceGray >>")
     return smallPage(draw(0), resources(0), objects)
 }
 

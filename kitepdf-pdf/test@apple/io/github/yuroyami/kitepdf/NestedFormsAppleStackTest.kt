@@ -13,10 +13,17 @@ import kotlin.test.assertTrue
  */
 class NestedFormsAppleStackTest {
 
-    @OptIn(ObsoleteWorkersApi::class)
     @Test
-    fun the_deepest_nesting_fits_the_stack_of_a_secondary_thread() {
-        val pdf = deeplyNestedPage(40)
+    fun the_deepest_nesting_fits_the_stack_of_a_secondary_thread() = drawOnWorker(deeplyNestedPage(40))
+
+    // The kinds that take the most stack for each level, by `NestedFormsStackTest` on Linux.
+    @Test
+    fun the_deepest_soft_masks_fit_the_stack_of_a_secondary_thread() {
+        for (kinds in listOf("m", "s")) drawOnWorker(deeplyNestedPage(40, kinds))
+    }
+
+    @OptIn(ObsoleteWorkersApi::class)
+    private fun drawOnWorker(pdf: ByteArray) {
         val worker = Worker.start()
         try {
             val pixels = worker.execute(TransferMode.SAFE, { pdf }) { bytes -> RasterPage(bytes, scale = 1).raster.pixels.size }.result
