@@ -54,7 +54,7 @@ internal object UaStylesheet {
         h6{display:block;font-size:0.67em;font-weight:bold;margin-block:2.33em}
         head{display:none}
         [hidden]{display:none}
-        hr{border-style:solid;border-width:1px;display:block;margin-block:0.5em;text-align:center}
+        hr{border-style:solid;border-width:1px;display:block;margin-block:0.5em;margin-inline:auto;text-align:center}
         html{display:block;overflow-wrap:break-word}
         ins,u{text-decoration:underline}
         li{display:list-item}

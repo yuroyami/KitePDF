@@ -36,4 +36,13 @@ class AutoMarginTest {
         assertEquals(304.0, span("""<div dir="rtl"><table id="b"><tr><td>x</td></tr></table></div>""").second, 0.05)
         assertSpan(204.0, 304.0, """<div dir="rtl"><hr id="b" style="margin:0;width:98.5pt"/></div>""")
     }
+
+    @Test
+    fun a_narrow_rule_is_centred() {
+        assertSpan(75.25, 228.75, """<hr id="b" style="width:50%"/>""")
+        assertSpan(75.25, 228.75, """<hr id="b" width="50%"/>""")
+        assertSpan(0.0, 153.5, """<hr id="b" width="50%" align="left"/>""")
+        assertSpan(150.5, 304.0, """<hr id="b" width="50%" align="right"/>""")
+        assertSpan(0.0, 304.0, """<hr id="b"/>""")
+    }
 }
