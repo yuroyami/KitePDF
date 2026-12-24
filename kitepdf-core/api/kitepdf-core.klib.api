@@ -152,6 +152,7 @@ final enum class io.github.yuroyami.kitepdf.core/KiteWarningKind : kotlin/Enum<i
     enum entry Other // io.github.yuroyami.kitepdf.core/KiteWarningKind.Other|null[0]
     enum entry Parse // io.github.yuroyami.kitepdf.core/KiteWarningKind.Parse|null[0]
     enum entry Script // io.github.yuroyami.kitepdf.core/KiteWarningKind.Script|null[0]
+    enum entry Source // io.github.yuroyami.kitepdf.core/KiteWarningKind.Source|null[0]
 
     final val entries // io.github.yuroyami.kitepdf.core/KiteWarningKind.entries|#static{}entries[0]
         final fun <get-entries>(): kotlin.enums/EnumEntries<io.github.yuroyami.kitepdf.core/KiteWarningKind> // io.github.yuroyami.kitepdf.core/KiteWarningKind.entries.<get-entries>|<get-entries>#static(){}[0]
@@ -2252,6 +2253,19 @@ final class io.github.yuroyami.kitepdf.core/KiteWarning { // io.github.yuroyami.
         final fun <get-pageIndex>(): kotlin/Int? // io.github.yuroyami.kitepdf.core/KiteWarning.pageIndex.<get-pageIndex>|<get-pageIndex>(){}[0]
 
     final fun toString(): kotlin/String // io.github.yuroyami.kitepdf.core/KiteWarning.toString|toString(){}[0]
+}
+
+final class io.github.yuroyami.kitepdf.core/KiteWatchedSource : io.github.yuroyami.kitepdf.core/KiteByteSource { // io.github.yuroyami.kitepdf.core/KiteWatchedSource|null[0]
+    constructor <init>(io.github.yuroyami.kitepdf.core/KiteByteSource) // io.github.yuroyami.kitepdf.core/KiteWatchedSource.<init>|<init>(io.github.yuroyami.kitepdf.core.KiteByteSource){}[0]
+
+    final val size // io.github.yuroyami.kitepdf.core/KiteWatchedSource.size|{}size[0]
+        final fun <get-size>(): kotlin/Long // io.github.yuroyami.kitepdf.core/KiteWatchedSource.size.<get-size>|<get-size>(){}[0]
+
+    final var failedReads // io.github.yuroyami.kitepdf.core/KiteWatchedSource.failedReads|{}failedReads[0]
+        final fun <get-failedReads>(): kotlin/Int // io.github.yuroyami.kitepdf.core/KiteWatchedSource.failedReads.<get-failedReads>|<get-failedReads>(){}[0]
+
+    final fun <#A1: kotlin/Any?> lazily(kotlin/Function0<#A1>): kotlin/Lazy<#A1> // io.github.yuroyami.kitepdf.core/KiteWatchedSource.lazily|lazily(kotlin.Function0<0:0>){0§<kotlin.Any?>}[0]
+    final fun read(kotlin/Long, kotlin/ByteArray, kotlin/Int, kotlin/Int): kotlin/Int // io.github.yuroyami.kitepdf.core/KiteWatchedSource.read|read(kotlin.Long;kotlin.ByteArray;kotlin.Int;kotlin.Int){}[0]
 }
 
 final class io.github.yuroyami.kitepdf.core/KiteWord { // io.github.yuroyami.kitepdf.core/KiteWord|null[0]

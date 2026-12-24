@@ -1,3 +1,5 @@
+@file:OptIn(KiteRawApi::class)
+
 package io.github.yuroyami.kitepdf.xps
 
 import io.github.yuroyami.kitepdf.core.KiteCancellation
@@ -8,6 +10,8 @@ import io.github.yuroyami.kitepdf.core.KiteByteSource
 import io.github.yuroyami.kitepdf.core.KiteMetadata
 import io.github.yuroyami.kitepdf.core.zip.ZipReader
 import io.github.yuroyami.kitepdf.core.KitePage
+import io.github.yuroyami.kitepdf.core.KiteRawApi
+import io.github.yuroyami.kitepdf.core.KiteWatchedSource
 import io.github.yuroyami.kitepdf.core.KiteRectangle
 import io.github.yuroyami.kitepdf.core.KiteStructuredText
 import io.github.yuroyami.kitepdf.core.kiteWarn
@@ -59,7 +63,7 @@ public class XpsDocument private constructor(
          * @throws KiteFormatException as [open] does.
          */
         @Throws(io.github.yuroyami.kitepdf.core.KiteFormatException::class)
-        public fun open(source: KiteByteSource): XpsDocument = open(XpsPackage(ZipReader(source)))
+        public fun open(source: KiteByteSource): XpsDocument = KiteWatchedSource(source).let { open(XpsPackage(ZipReader(it), watched = it)) }
 
         /** [open] from a [KiteByteSource], but null instead of an exception for an unreadable package. */
         public fun openOrNull(source: KiteByteSource): XpsDocument? = try {
@@ -126,7 +130,7 @@ public class XpsPage internal constructor(
      * layout that measures many pages does not parse each one (#385). The full parse stands in
      * when those bytes hold no whole tag, and the PageContent size when the page has none.
      */
-    private val size: Pair<Double, Double> by lazy {
+    private val size: Pair<Double, Double> by packageData.lazily {
         val root = (packageData.rootTag(part) ?: packageData.page(part))?.takeIf { it.tag == "fixedpage" }
         (root?.number("width", fallbackWidth) ?: fallbackWidth) to (root?.number("height", fallbackHeight) ?: fallbackHeight)
     }
@@ -164,7 +168,7 @@ public class XpsPage internal constructor(
     }
 
     /** Built once, on first use: a selection drag asks for it at the rate of pointer events (#380). */
-    private val text: KiteStructuredText by lazy {
+    private val text: KiteStructuredText by packageData.lazily {
         packageData.page(part)?.let {
             XpsRenderer(packageData, part).text(it, KiteMatrix.scaling(POINTS_PER_UNIT, POINTS_PER_UNIT))
         } ?: KiteStructuredText(emptyList())
@@ -173,7 +177,7 @@ public class XpsPage internal constructor(
     override fun textContent(): KiteStructuredText = text
 
     /** Built once, on first use: the page's links and the boxes of its named elements (#433). */
-    private val linkPass: XpsLinkPass by lazy {
+    private val linkPass: XpsLinkPass by packageData.lazily {
         packageData.page(part)?.let {
             XpsRenderer(packageData, part).links(it, KiteMatrix.scaling(POINTS_PER_UNIT, POINTS_PER_UNIT))
         } ?: XpsLinkPass()
@@ -184,7 +188,7 @@ public class XpsPage internal constructor(
      * scheme leaves the document. A relative one leads to a page, or to the element whose `Name`
      * it gives, and brings that element to the top of the view (#433).
      */
-    override val hyperlinks: List<KiteLink> by lazy {
+    override val hyperlinks: List<KiteLink> by packageData.lazily {
         linkPass.links.mapNotNull { (uri, rect) -> linkIndex.link(part, uri, rect) }
     }
 

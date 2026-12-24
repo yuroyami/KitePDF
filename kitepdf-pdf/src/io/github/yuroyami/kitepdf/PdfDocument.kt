@@ -80,9 +80,9 @@ public class PdfDocument private constructor(
      * cannot change the header (ISO 32000-1, 7.5.2 and 7.7.2, Table 28; #1168). A file with no
      * readable header counts as `1.4`.
      */
-    public val version: String by lazy {
+    public val version: String by file.lazily {
         val stated = runCatching { (catalog["Version"]?.resolve(this) as? PdfName)?.value }.getOrNull()
-            ?.let(::versionNumber) ?: return@lazy headerVersion
+            ?.let(::versionNumber) ?: return@lazily headerVersion
         if (isLaterVersion(stated, headerVersion)) stated else headerVersion
     }
 
@@ -92,6 +92,12 @@ public class PdfDocument private constructor(
      */
     @KiteRawApi
     public val xref: Map<Long, XrefEntry> get() = table
+
+    /** How many reads the document's source has failed; see [PdfFile.failedReads]. */
+    internal val failedReads: Int get() = file.failedReads
+
+    /** [PdfFile.lazily], for the pages. */
+    internal fun <T> lazily(initializer: () -> T): Lazy<T> = file.lazily(initializer)
 
     /** The value of [xref]. A repair replaces the map whole, so a thread that reads it sees one or the other. */
     @kotlin.concurrent.Volatile
@@ -218,7 +224,7 @@ public class PdfDocument private constructor(
 
     /** The document catalog (/Root in the trailer): a raw dictionary, which takes the [KiteRawApi] opt-in. */
     @property:KiteRawApi
-    public val catalog: PdfDictionary by lazy {
+    public val catalog: PdfDictionary by file.lazily {
         val rootRef = trailer.getRef("Root")
             ?: throw PdfFormatException("Trailer has no /Root reference")
         resolve(rootRef) as? PdfDictionary
@@ -229,13 +235,13 @@ public class PdfDocument private constructor(
      * Document /Info dictionary (title, author, dates, …). Returns an empty
      * info object if the trailer has no /Info or it doesn't resolve.
      */
-    public val info: PdfDocumentInfo by lazy {
-        val raw = trailer["Info"] ?: return@lazy PdfDocumentInfo()
+    public val info: PdfDocumentInfo by file.lazily {
+        val raw = trailer["Info"] ?: return@lazily PdfDocumentInfo()
         val dict = when (raw) {
             is PdfReference -> resolve(raw) as? PdfDictionary
             is PdfDictionary -> raw
             else -> null
-        } ?: return@lazy PdfDocumentInfo()
+        } ?: return@lazily PdfDocumentInfo()
         PdfDocumentInfo.parse(dict, this)
     }
 
@@ -244,7 +250,7 @@ public class PdfDocument private constructor(
      * for unencrypted documents; reflects the `/P` bit-flags from the security
      * handler otherwise.
      */
-    public val permissions: PdfPermissions by lazy {
+    public val permissions: PdfPermissions by file.lazily {
         PdfPermissions.from(security)
     }
 
@@ -252,20 +258,20 @@ public class PdfDocument private constructor(
      * Raw XMP metadata packet as a UTF-8 string, or `null` if the catalog has
      * no `/Metadata` stream (or it doesn't resolve to one).
      */
-    public val xmpMetadataXml: String? by lazy {
-        val raw = catalog["Metadata"] ?: return@lazy null
+    public val xmpMetadataXml: String? by file.lazily {
+        val raw = catalog["Metadata"] ?: return@lazily null
         val stream = when (raw) {
             is PdfReference -> resolve(raw) as? PdfStream
             is PdfStream -> raw
             else -> null
-        } ?: return@lazy null
+        } ?: return@lazily null
         // The metadata stream is optional (ISO 32000-1, 14.3.2), so one that does not decode reads as
         // no XMP, and metadata falls back to /Info; it threw from every read of metadata (#801).
         val bytes = try {
             io.github.yuroyami.kitepdf.core.filters.FilterChain.decode(stream)
         } catch (e: Exception) {
             kiteWarn { "metadata: the /Metadata stream cannot be decoded: ${e.message}" }
-            return@lazy null
+            return@lazily null
         }
         // XMP packets are UTF-8. Skip a leading BOM if present.
         val start = if (bytes.size >= 3 &&
@@ -279,12 +285,12 @@ public class PdfDocument private constructor(
      * XMP-basic properties. Falls back to the trailer `/Info` dict when XMP
      * is absent. Call [info] explicitly if you need both views.
      */
-    public val xmp: PdfXmpMetadata? by lazy {
+    public val xmp: PdfXmpMetadata? by file.lazily {
         xmpMetadataXml?.let { PdfXmpMetadata.parse(it) }
     }
 
     /** All pages in document order (lazily built from the catalog's /Pages tree). */
-    override val pages: List<PdfPage> by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+    override val pages: List<PdfPage> by file.lazily {
         buildPageList().also { pagesInitialized = true }
     }
 
@@ -326,7 +332,7 @@ public class PdfDocument private constructor(
      * The `/Count` of the root page tree node when it is possible, else null. Read once: the
      * viewer asks [isChapterReady] often.
      */
-    private val declaredPageCount: Int? by lazy {
+    private val declaredPageCount: Int? by file.lazily {
         runCatching { catalog.getDict("Pages", this)?.getInt("Count", this)?.toInt() }.getOrNull()
             ?.takeIf { it >= 0 && it <= xref.size }
     }
@@ -353,7 +359,7 @@ public class PdfDocument private constructor(
      * Each widget annotation's field, and the widget's place among the field's widgets, by the
      * widget's object reference. A tap finds its widget here instead of by rectangle (#359).
      */
-    internal val widgetOwners: Map<PdfReference, Pair<PdfFormField, Int>> by lazy {
+    internal val widgetOwners: Map<PdfReference, Pair<PdfFormField, Int>> by file.lazily {
         val owners = HashMap<PdfReference, Pair<PdfFormField, Int>>()
         for (field in formFields) {
             field.widgets.forEachIndexed { index, widget ->
@@ -426,7 +432,14 @@ public class PdfDocument private constructor(
     internal fun inlineImageIdentity(key: String): KiteImageIdentity = imageIdentities.child("inline").child(key)
 
     /** First writer wins; racing decoders converge on one instance. */
-    internal fun cacheImage(objectNumber: Long, image: KiteImageData, defaults: String? = null): KiteImageData = lock.withLock {
+    internal fun cacheImage(objectNumber: Long, defaults: String? = null, decode: () -> KiteImageData): KiteImageData {
+        val since = failedReads
+        val image = decode()
+        // Without the identity too, under which a canvas keeps the converted bitmap (#1053).
+        return if (failedReads != since) image else keepImage(objectNumber, image, defaults)
+    }
+
+    private fun keepImage(objectNumber: Long, image: KiteImageData, defaults: String?): KiteImageData = lock.withLock {
         val key = ImageKey(objectNumber, defaults)
         decodedImageCache[key]?.let { return@withLock it }
         // Only images whose pixels are independent of the drawing state enter here. Stencils and
@@ -531,6 +544,7 @@ public class PdfDocument private constructor(
      * makes them outside the lock, and the first result stored wins.
      */
     internal fun operations(objectNumber: Long, parse: () -> List<Operation>): List<Operation> {
+        val since = failedReads
         lock.withLock {
             operationCache.remove(objectNumber)?.let { hit ->
                 // Put it back at the end, as the content used most recently.
@@ -543,7 +557,7 @@ public class PdfDocument private constructor(
         return lock.withLock {
             operationParseCount++
             operationCache[objectNumber]?.let { return@withLock it.operations }
-            if (bytes <= operationCacheBudgetBytes) {
+            if (bytes <= operationCacheBudgetBytes && failedReads == since) {
                 operationCache[objectNumber] = CachedOperations(parsed, bytes)
                 cachedOperationBytes += bytes
                 trimOperationCache()
@@ -607,6 +621,7 @@ public class PdfDocument private constructor(
      * outside the lock, and the first font stored wins.
      */
     internal fun font(objectNumber: Long, build: () -> PdfFont): PdfFont {
+        val since = failedReads
         lock.withLock {
             fontCache.remove(objectNumber)?.let { hit ->
                 // Put it back at the end, as the font used most recently.
@@ -619,7 +634,7 @@ public class PdfDocument private constructor(
         return lock.withLock {
             fontParseCount++
             fontCache[objectNumber]?.let { return@withLock it }
-            if (bytes <= fontCacheBudgetBytes) {
+            if (bytes <= fontCacheBudgetBytes && failedReads == since) {
                 fontCache[objectNumber] = built
                 cachedFontBytes += bytes
                 trimFontCache()
@@ -652,8 +667,8 @@ public class PdfDocument private constructor(
      * Parsed `/PageLabels` number tree, or empty if the catalog doesn't have
      * one. Drives [PdfPage.label].
      */
-    internal val pageLabels: PageLabelTree by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
-        val labels = catalog.getDict("PageLabels", this) ?: return@lazy PageLabelTree.EMPTY
+    internal val pageLabels: PageLabelTree by file.lazily {
+        val labels = catalog.getDict("PageLabels", this) ?: return@lazily PageLabelTree.EMPTY
         PageLabelTree.parse(labels, this)
     }
 
@@ -661,7 +676,7 @@ public class PdfDocument private constructor(
      * Named-destination catalog (`/Dests` legacy dict + `/Names /Dests` name
      * tree). Used by [resolveDestination].
      */
-    private val destCatalog: DestinationCatalog by lazy {
+    private val destCatalog: DestinationCatalog by file.lazily {
         DestinationCatalog.build(catalog, this)
     }
 
@@ -673,7 +688,7 @@ public class PdfDocument private constructor(
      * For the format-neutral tree a viewer navigates by, with destinations
      * already resolved to page indices, use [outline] instead.
      */
-    public val bookmarks: List<PdfOutline> by lazy {
+    public val bookmarks: List<PdfOutline> by file.lazily {
         PdfOutline.buildTree(catalog, this)
     }
 
@@ -684,7 +699,7 @@ public class PdfDocument private constructor(
      * Format-neutral metadata for [KiteDocument] viewers: `/Info` values,
      * falling back to XMP where `/Info` is silent, plus the catalog `/Lang`.
      */
-    override val metadata: KiteMetadata by lazy {
+    override val metadata: KiteMetadata by file.lazily {
         KiteMetadata(
             title = info.title ?: xmp?.title,
             authors = info.author?.let { listOf(it) } ?: xmp?.authors ?: emptyList(),
@@ -697,7 +712,7 @@ public class PdfDocument private constructor(
      * Format-neutral outline for [KiteDocument] viewers: [bookmarks] with each
      * destination resolved to a zero-based page index (null when unresolvable).
      */
-    override val outline: List<KiteOutlineItem> by lazy {
+    override val outline: List<KiteOutlineItem> by file.lazily {
         fun map(nodes: List<PdfOutline>, depth: Int): List<KiteOutlineItem> =
             if (depth > 64) emptyList()
             else nodes.map { node ->
@@ -720,8 +735,8 @@ public class PdfDocument private constructor(
      * Viewer-preferences hints (`/ViewerPreferences`). Returns
      * [PdfViewerPreferences.DEFAULT] when the catalog doesn't carry the dict.
      */
-    public val viewerPreferences: PdfViewerPreferences by lazy {
-        val dict = catalog.getDict("ViewerPreferences", this) ?: return@lazy PdfViewerPreferences.DEFAULT
+    public val viewerPreferences: PdfViewerPreferences by file.lazily {
+        val dict = catalog.getDict("ViewerPreferences", this) ?: return@lazily PdfViewerPreferences.DEFAULT
         PdfViewerPreferences.parse(dict, this)
     }
 
@@ -730,7 +745,7 @@ public class PdfDocument private constructor(
      * of bead rectangles on pages. Readers use them to jump between columns
      * in a multi-column layout. Empty list when the catalog has no /Threads.
      */
-    public val articleThreads: List<PdfArticleThread> by lazy {
+    public val articleThreads: List<PdfArticleThread> by file.lazily {
         pages  // touch to populate pageRefToIndex
         PdfArticleThread.parseAll(catalog, this, pageRefToIndex)
     }
@@ -745,7 +760,7 @@ public class PdfDocument private constructor(
     public val language: String? get() = catalog.getText("Lang", this)
 
     /** The logical structure of a tagged PDF, its root elements in logical order, or null without one (#208). */
-    internal val structureElements: List<io.github.yuroyami.kitepdf.text.StructElement>? by lazy {
+    internal val structureElements: List<io.github.yuroyami.kitepdf.text.StructElement>? by file.lazily {
         io.github.yuroyami.kitepdf.text.StructureTree.parse(this)
     }
 
@@ -755,7 +770,7 @@ public class PdfDocument private constructor(
      * or null when the document has no structure tree (#640). A kid that is marked content names
      * its page and its marked-content id. [PdfPage.readingOrder] flattens the same tree.
      */
-    public val structureTree: List<PdfStructElement>? by lazy {
+    public val structureTree: List<PdfStructElement>? by file.lazily {
         pages // fills pageRefToIndex
         structureElements?.map { PdfStructElement.of(it, pageRefToIndex) }
     }
@@ -767,7 +782,7 @@ public class PdfDocument private constructor(
      * The entry may be an action or a destination. A destination is reported as
      * a [PdfAction.GoTo] carrying it, so a caller handles one type either way.
      */
-    public val openAction: PdfAction? by lazy {
+    public val openAction: PdfAction? by file.lazily {
         when (val entry = catalog["OpenAction"]?.resolve(this)) {
             null -> null
             is PdfDictionary -> PdfAction.parse(entry, this)
@@ -780,7 +795,7 @@ public class PdfDocument private constructor(
      * The scripts of the catalog's `/AA` dictionary: the five document triggers
      * of ISO 32000-1 §12.6.3, Table 197. Null when the catalog has no `/AA`.
      */
-    public val additionalActions: PdfDocumentActions? by lazy {
+    public val additionalActions: PdfDocumentActions? by file.lazily {
         PdfDocumentActions.parse(catalog, this)
     }
 
@@ -788,9 +803,9 @@ public class PdfDocument private constructor(
      * Document-level JavaScript scripts from `/Names /JavaScript`. Map keys
      * are the script names; values are the JS source. Empty when none.
      */
-    public val documentJavaScripts: Map<String, String> by lazy {
-        val names = catalog.getDict("Names", this) ?: return@lazy emptyMap()
-        val jsTree = names.getDict("JavaScript", this) ?: return@lazy emptyMap()
+    public val documentJavaScripts: Map<String, String> by file.lazily {
+        val names = catalog.getDict("Names", this) ?: return@lazily emptyMap()
+        val jsTree = names.getDict("JavaScript", this) ?: return@lazily emptyMap()
         val entries = io.github.yuroyami.kitepdf.parser.NameTreeWalker.collect(jsTree, this)
         val out = LinkedHashMap<String, String>()
         for ((name, value) in entries) {
@@ -814,7 +829,7 @@ public class PdfDocument private constructor(
      * Empty list when the document has no /EmbeddedFiles name tree. A file that is only on a page, as
      * a file attachment annotation, is not here: see [pageAttachments].
      */
-    public val attachments: List<PdfAttachment> by lazy {
+    public val attachments: List<PdfAttachment> by file.lazily {
         PdfAttachment.parseAll(catalog, this)
     }
 
@@ -829,7 +844,7 @@ public class PdfDocument private constructor(
      * Tagged-PDF accessibility metadata. `null` when the document has no
      * `/MarkInfo` dict, which means it is not tagged.
      */
-    public val markInfo: PdfMarkInfo? by lazy {
+    public val markInfo: PdfMarkInfo? by file.lazily {
         PdfMarkInfo.parse(catalog.getDict("MarkInfo", this), this)
     }
 
@@ -875,7 +890,7 @@ public class PdfDocument private constructor(
     @kotlin.concurrent.Volatile
     internal var layersVersion: Int = 0
 
-    public val optionalContent: PdfOptionalContent? by lazy {
+    public val optionalContent: PdfOptionalContent? by file.lazily {
         // Lenient salvage: an unreadable configuration leaves every layer visible (#252).
         runCatching { PdfOptionalContent.parse(catalog, this) }.getOrNull()
     }
@@ -885,7 +900,7 @@ public class PdfDocument private constructor(
      * profile is a CMYK profile that KitePDF can read, else null. The renderer uses it as
      * `/DefaultCMYK` wherever the resources name none, as MuPDF does (ISO 32000-1, 14.11.5, #312).
      */
-    internal val cmykOutputIntent: DefaultColorSpaces.OutputIntent? by lazy {
+    internal val cmykOutputIntent: DefaultColorSpaces.OutputIntent? by file.lazily {
         runCatching {
             val intent = catalog.getArray("OutputIntents", this)?.firstOrNull()?.resolve(this) as? PdfDictionary
             val profile = intent?.get("DestOutputProfile") ?: return@runCatching null
@@ -900,7 +915,7 @@ public class PdfDocument private constructor(
      * catalog has no `/AcroForm` entry. The document carries no
      * interactive form fields.
      */
-    public val acroForm: PdfAcroForm? by lazy {
+    public val acroForm: PdfAcroForm? by file.lazily {
         PdfAcroForm.parse(catalog, this)
     }
 
@@ -909,7 +924,7 @@ public class PdfDocument private constructor(
      * fields, with inheritable attributes resolved). Empty when the document
      * has no form. Drives form-filling via [io.github.yuroyami.kitepdf.writer.PdfEditor].
      */
-    public val formFields: List<PdfFormField> by lazy {
+    public val formFields: List<PdfFormField> by file.lazily {
         PdfFormField.collect(catalog, this)
     }
 
@@ -917,7 +932,7 @@ public class PdfDocument private constructor(
      * The digital signatures of the document, one for each signed signature field, in the
      * order of [formFields]. A signature field that is not signed yet is not listed.
      */
-    public val signatures: List<PdfSignature> by lazy {
+    public val signatures: List<PdfSignature> by file.lazily {
         formFields.filter { it.type == PdfFormField.FieldType.Signature }.mapNotNull { PdfSignature.of(it, this) }
     }
 
@@ -1015,6 +1030,7 @@ public class PdfDocument private constructor(
     override fun resolve(ref: PdfReference): PdfObject? {
         lock.withLock { objectCache[ref.objectNumber] }?.let { return it }
         val before = table
+        val since = failedReads
         val entry = before[ref.objectNumber] ?: return null
         // Lenient salvage: a single corrupt object must not abort the whole
         // document (MuPDF resolves objects best-effort). On any parse failure we
@@ -1037,6 +1053,7 @@ public class PdfDocument private constructor(
         return lock.withLock {
             val existing = objectCache[ref.objectNumber]
             if (existing != null) existing
+            else if (failedReads != since) resolved
             else {
                 objectCache[ref.objectNumber] = resolved
                 // A stream of a source holds no copy of its bytes, so it costs nothing to keep (#906).
@@ -1084,8 +1101,7 @@ public class PdfDocument private constructor(
                 correctingThread = currentThreadId()
                 try {
                     kiteWarn { "resolve: an object is not where the xref says, correcting the xref by byte scan" }
-                    replaceWrongEntries()
-                    correctable = false
+                    correctable = !replaceWrongEntries()
                 } catch (e: Exception) {
                     // A source that failed may work at the next lookup.
                     if (e !is PdfFormatException || e.cause == null) correctable = false
@@ -1097,7 +1113,9 @@ public class PdfDocument private constructor(
         }
     }
 
-    private fun replaceWrongEntries() {
+    /** False, and [table] stays, when the source failed a read, which says nothing about an entry (#1053). */
+    private fun replaceWrongEntries(): Boolean {
+        val since = failedReads
         val found = PdfRepair.rebuild(file.reader(), file.streamsOnDemand) { num, gen, stream ->
             maybeDecrypt(num, gen, stream) as PdfStream
         }.entries
@@ -1121,7 +1139,12 @@ public class PdfDocument private constructor(
             inStreams[num] = other
         }
         if (inStreams.isNotEmpty()) table = table + inStreams
+        if (failedReads != since) {
+            table = old
+            return false
+        }
         if (table !== old) isRepaired = true
+        return true
     }
 
     /**
@@ -1238,6 +1261,7 @@ public class PdfDocument private constructor(
 
     private fun objectStream(number: Long): ObjectStream {
         lock.withLock { objStreamCache[number] }?.let { return it }
+        val since = failedReads
         // Claim the container: the cache above is written only after the
         // decode returns, so a crafted ObjStm whose /Length resolves to a
         // member of the same stream re-enters this miss path without bound.
@@ -1248,7 +1272,7 @@ public class PdfDocument private constructor(
             decodeObjectStream(number) // outside the lock
         }
         return lock.withLock {
-            objStreamCache[number] ?: decoded.also { objStreamCache[number] = it }
+            objStreamCache[number] ?: decoded.also { if (failedReads == since) objStreamCache[number] = it }
         }
     }
 

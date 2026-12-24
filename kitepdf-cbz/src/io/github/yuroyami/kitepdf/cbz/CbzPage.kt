@@ -1,7 +1,11 @@
+@file:OptIn(KiteRawApi::class)
+
 package io.github.yuroyami.kitepdf.cbz
 
 import io.github.yuroyami.kitepdf.core.KiteCancellation
 import io.github.yuroyami.kitepdf.core.KitePage
+import io.github.yuroyami.kitepdf.core.KiteRawApi
+import io.github.yuroyami.kitepdf.core.KiteWatchedSource
 import io.github.yuroyami.kitepdf.core.render.KiteCanvas
 import io.github.yuroyami.kitepdf.core.render.KiteImageData
 import io.github.yuroyami.kitepdf.core.render.KiteImageIdentity
@@ -23,6 +27,8 @@ public class CbzPage internal constructor(
     private val decoded: CbzImageCache? = null,
     /** The immutable archive entry, kept distinct from entries of every other comic (#371). */
     private val imageIdentity: KiteImageIdentity = KiteImageIdentity(),
+    /** The source of the comic, which can fail a read and answer the next one; null for a comic in memory. */
+    private val watched: KiteWatchedSource? = null,
 ) : KitePage {
 
     /** Stands in when neither the header nor a full decode yields a size. */
@@ -32,7 +38,7 @@ public class CbzPage internal constructor(
      * The size from the image header, which reads only the start of the entry, so a fling
      * through a comic does not inflate and check each scan to lay out its slot (#386).
      */
-    private val size: Pair<Int, Int> by lazy {
+    private val size: Pair<Int, Int> by lazilyFrom(watched) {
         // A header that does not parse is a placeholder, never a failure of the comic (#760).
         // A photo turned by its EXIF orientation takes its upright size, as it draws upright (#826).
         fun dims(bytes: ByteArray) = runCatching { ImageDims.of(bytes) }.getOrNull()
@@ -58,11 +64,14 @@ public class CbzPage internal constructor(
     override val animations: List<io.github.yuroyami.kitepdf.core.render.KiteImageAnimation>
         get() {
             if (!probed) {
+                val since = watched?.failedReads
                 probed = true
                 if (animation == null) {
                     val found = readEntry()?.let { io.github.yuroyami.kitepdf.core.render.KiteImageAnimation.probe(it) }
                     if (animation == null) animation = found
                 }
+                // A failed read found nothing out (#1053).
+                if (watched?.failedReads != since) probed = false
             }
             return animation?.let(::listOf) ?: emptyList()
         }
@@ -111,3 +120,6 @@ public class CbzPage internal constructor(
         val PLACEHOLDER = RgbColor(0.9, 0.9, 0.9)
     }
 }
+
+/** [lazy], or for a [source] a value that is read again when it was built while a read failed (#1053). */
+internal fun <T> lazilyFrom(source: KiteWatchedSource?, initializer: () -> T): Lazy<T> = source?.lazily(initializer) ?: lazy(initializer)

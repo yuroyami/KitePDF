@@ -31,6 +31,8 @@ KiteFileSource(File("/scans/archive.pdf")).use { source ->
 
 `KiteFileSource` is in `kitepdf-core` on the JVM, Android and every native platform. On the JVM and Android it takes a `File`. On iOS, macOS, tvOS, watchOS, Linux, Windows and Android Native it takes a path, such as `url.path` of a file URL in Swift. On JS and Wasm, implement `KiteByteSource` over your own file handle: `size` and a `read` at an offset.
 
+A read that your source fails by throwing, such as a lost connection, is not damage of the file. The call that needed the bytes goes on without them and raises a warning of kind `KiteWarningKind.Source` with the page, which `PdfDocument.warnings` receives. The document keeps nothing that it built from such a read, so draw the page again to read the bytes again.
+
 A file whose cross-reference table is damaged is rebuilt from a scan of the whole source, a page at a time. Saving or signing the document reads the whole source again, because an incremental update copies the original bytes.
 
 A source may be larger than 2 GiB, since a cross-reference entry gives an offset in ten digits. Two limits remain, because each needs one array:

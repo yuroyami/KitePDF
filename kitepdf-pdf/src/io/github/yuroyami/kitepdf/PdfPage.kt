@@ -93,14 +93,14 @@ public class PdfPage internal constructor(
      * usable box, whether missing, shorter than four numbers or empty, gets a US Letter box of
      * 612 x 792 with a warning, as MuPDF does, so the page still shows (#330).
      */
-    public val mediaBox: KiteRectangle by lazy {
+    public val mediaBox: KiteRectangle by document.lazily {
         val box = readBox("MediaBox") ?: boxOf(inherited.mediaBox)
-        if (box != null && box.right > box.left && box.top > box.bottom) return@lazy box
+        if (box != null && box.right > box.left && box.top > box.bottom) return@lazily box
         kiteWarn { "page ${index + 1}: no usable /MediaBox, so it is shown as US Letter" }
         KiteRectangle(0.0, 0.0, 612.0, 792.0)
     }
 
-    public val cropBox: KiteRectangle by lazy {
+    public val cropBox: KiteRectangle by document.lazily {
         readBox("CropBox") ?: boxOf(inherited.cropBox) ?: mediaBox
     }
 
@@ -109,17 +109,17 @@ public class PdfPage internal constructor(
      * (printing with bleed). Defaults to [cropBox] when `/BleedBox` is
      * absent. ISO 32000-1 §14.11.2.
      */
-    public val bleedBox: KiteRectangle by lazy {
+    public val bleedBox: KiteRectangle by document.lazily {
         readBox("BleedBox") ?: cropBox
     }
 
     /** Intended dimensions of the finished page after trimming. Defaults to [cropBox]. */
-    public val trimBox: KiteRectangle by lazy {
+    public val trimBox: KiteRectangle by document.lazily {
         readBox("TrimBox") ?: cropBox
     }
 
     /** Extent of meaningful content (excluding margins, crop marks). Defaults to [cropBox]. */
-    public val artBox: KiteRectangle by lazy {
+    public val artBox: KiteRectangle by document.lazily {
         readBox("ArtBox") ?: cropBox
     }
 
@@ -169,7 +169,7 @@ public class PdfPage internal constructor(
      * intersection). Falls back to [mediaBox] when the intersection is empty or
      * degenerate (zero/negative width or height).
      */
-    public val displayBox: KiteRectangle by lazy {
+    public val displayBox: KiteRectangle by document.lazily {
         val m = mediaBox
         val c = cropBox
         val left = maxOf(m.left, c.left)
@@ -230,10 +230,21 @@ public class PdfPage internal constructor(
      * content can have is an empty page, which still draws its annotations (#583).
      */
     public val contentBytes: ByteArray
-        get() = contentCache ?: (
+        get() = contentCache ?: kept({ contentCache = it }) {
             PageContents.concatenated(node["Contents"]) { document.resolve(it) }
                 ?: ByteArray(0).also { kiteWarn { "page $index: /Contents is not a stream or an array" } }
-            ).also { contentCache = it; document.pageCachesFilled(this) }
+        }
+
+    /** What [read] gives, handed to [keep] unless a read of the source failed meanwhile, so that the next call reads again (#1053). */
+    private inline fun <T> kept(keep: (T) -> Unit, read: () -> T): T {
+        val since = document.failedReads
+        val value = read()
+        if (document.failedReads == since) {
+            keep(value)
+            document.pageCachesFilled(this)
+        }
+        return value
+    }
 
     /**
      * What this page keeps once it is read: its decoded content and its text. The document keeps
@@ -324,11 +335,10 @@ public class PdfPage internal constructor(
 
     private fun textFor(version: Int): Pair<io.github.yuroyami.kitepdf.text.PdfStructuredText, Lazy<KiteStructuredText>> {
         textCache?.let { (v, st, kite) -> if (v == version) return st to kite }
-        val st = scoped { io.github.yuroyami.kitepdf.text.StructuredTextExtractor.extract(this) }
-        val kite = lazy { io.github.yuroyami.kitepdf.text.KiteTextAdapter.toKite(st, displayToDeviceBase()) }
-        textCache = Triple(version, st, kite)
-        document.pageCachesFilled(this)
-        return st to kite
+        return kept({ (st, kite) -> textCache = Triple(version, st, kite) }) {
+            val st = scoped { io.github.yuroyami.kitepdf.text.StructuredTextExtractor.extract(this) }
+            st to document.lazily { io.github.yuroyami.kitepdf.text.KiteTextAdapter.toKite(st, displayToDeviceBase()) }
+        }
     }
 
     /**
@@ -355,8 +365,7 @@ public class PdfPage internal constructor(
             // One layer state's items, as the text cache keeps one state's text (#1060).
             val version = document.layersVersion
             readingCache?.let { (v, items) -> if (v == version) return items }
-            return io.github.yuroyami.kitepdf.text.PdfReadingOrder.of(this, document)
-                .also { readingCache = version to it; document.pageCachesFilled(this) }
+            return kept({ readingCache = version to it }) { io.github.yuroyami.kitepdf.text.PdfReadingOrder.of(this, document) }
         }
 
     /** Internal accessor used by the structured-text extractor to reach the document resolver. */
@@ -369,7 +378,7 @@ public class PdfPage internal constructor(
      * A viewer runs it when the page becomes the current one. Documents that put
      * a whole program in a page use this trigger to start it.
      */
-    public val openAction: PdfAction? by lazy {
+    public val openAction: PdfAction? by document.lazily {
         PdfAction.parse(node.getDict("AA", document)?.getDict("O", document), document)
     }
 
@@ -377,7 +386,7 @@ public class PdfPage internal constructor(
      * The action the page's `/AA /C` entry names, run when the page closes
      * (ISO 32000-1 §12.6.3, Table 195). Null when the page defines none.
      */
-    public val closeAction: PdfAction? by lazy {
+    public val closeAction: PdfAction? by document.lazily {
         PdfAction.parse(node.getDict("AA", document)?.getDict("C", document), document)
     }
 
@@ -437,7 +446,7 @@ public class PdfPage internal constructor(
      * find which page holds it, without building every annotation.
      */
     @property:KiteRawApi
-    public val annotationReferences: List<PdfReference> by lazy {
+    public val annotationReferences: List<PdfReference> by document.lazily {
         node.getArray("Annots", document)?.filterIsInstance<PdfReference>() ?: emptyList()
     }
 
@@ -445,11 +454,11 @@ public class PdfPage internal constructor(
      * Annotations attached to this page (links, highlights, etc.). Parsed from
      * the page's `/Annots` array; empty when the page has none.
      */
-    public val annotations: List<PdfAnnotation> by lazy { annotationEntries.map { it.second } }
+    public val annotations: List<PdfAnnotation> by document.lazily { annotationEntries.map { it.second } }
 
     /** The page's annotations in `/Annots` order, each with the reference that reaches it, or null for an inline one. */
-    internal val annotationEntries: List<Pair<PdfReference?, PdfAnnotation>> by lazy {
-        val arr = node.getArray("Annots", document) ?: return@lazy emptyList()
+    internal val annotationEntries: List<Pair<PdfReference?, PdfAnnotation>> by document.lazily {
+        val arr = node.getArray("Annots", document) ?: return@lazily emptyList()
         arr.mapNotNull { item ->
             val dict = when (item) {
                 is PdfDictionary -> item

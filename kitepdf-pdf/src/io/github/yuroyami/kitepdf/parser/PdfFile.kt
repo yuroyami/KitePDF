@@ -2,6 +2,7 @@ package io.github.yuroyami.kitepdf.parser
 
 import io.github.yuroyami.kitepdf.core.ByteReader
 import io.github.yuroyami.kitepdf.core.KiteByteSource
+import io.github.yuroyami.kitepdf.core.KiteWatchedSource
 
 /**
  * The bytes of a PDF file: one array, or a [KiteByteSource] that the parser reads through cached
@@ -12,10 +13,22 @@ internal class PdfFile private constructor(
     /** The file as one array, or null for a source. */
     val array: ByteArray?,
     private val root: ByteReader,
+    private val watched: KiteWatchedSource?,
 ) {
-    constructor(bytes: ByteArray) : this(bytes, ByteReader(bytes))
+    constructor(bytes: ByteArray) : this(bytes, ByteReader(bytes), null)
 
-    constructor(source: KiteByteSource) : this(null, ByteReader(source))
+    constructor(source: KiteByteSource) : this(KiteWatchedSource(source))
+
+    private constructor(watched: KiteWatchedSource) : this(null, ByteReader(watched), watched)
+
+    /**
+     * How many reads the source has failed. What is built while it changes holds the salvage of
+     * bytes that may well come the next time, so it must not enter a cache (#1053).
+     */
+    val failedReads: Int get() = watched?.failedReads ?: 0
+
+    /** As [lazy], but a value built while a read failed is built again when next asked (#1053). */
+    fun <T> lazily(initializer: () -> T): Lazy<T> = watched?.lazily(initializer) ?: lazy(initializer)
 
     /** The length of the file, which for a source may pass 2 GiB. */
     val size: Long get() = root.sizeLong

@@ -18,9 +18,13 @@ class CbzByteSourceTest {
 
     private class CountingSource(private val bytes: ByteArray) : KiteByteSource {
         var fetched = 0L
+
+        /** Fails the reads while it is set, as a lost connection does. */
+        var down = false
         override val size: Long get() = bytes.size.toLong()
 
         override fun read(position: Long, into: ByteArray, offset: Int, length: Int): Int {
+            if (down) throw IllegalStateException("connection reset")
             if (position >= bytes.size) return -1
             val n = minOf(length.toLong(), bytes.size - position).toInt()
             bytes.copyInto(into, offset, position.toInt(), position.toInt() + n)
@@ -45,6 +49,19 @@ class CbzByteSourceTest {
         assertEquals(320.0, doc.pages[1].displayWidth)
         assertEquals(1, canvas.calls.filterIsInstance<RecordingCanvas.Call.Image>().size)
         assertTrue(source.fetched < 1024 * 1024, "fetched ${source.fetched} bytes of ${comic.size}")
+    }
+
+    /** The fallback size stayed for the life of the document (#1053). */
+    @Test
+    fun a_page_whose_read_failed_takes_its_size_from_the_next_one() {
+        // Opening the archive reads each local header, and the entries after the page push its block out of the few that stay.
+        val source = CountingSource(CbzFixtures.comic("notes.txt" to ByteArray(40_000), "01.bmp" to CbzFixtures.bmp2x1(), *Array(8) { "after$it.txt" to ByteArray(40_000) }))
+        val page = CbzDocument.open(source).pages[0]
+        source.down = true
+        assertEquals(800.0, page.displayWidth)
+        source.down = false
+        assertEquals(2.0, page.displayWidth)
+        assertEquals(1.0, page.displayHeight)
     }
 
     @Test

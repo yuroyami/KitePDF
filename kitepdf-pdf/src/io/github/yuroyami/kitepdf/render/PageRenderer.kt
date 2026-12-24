@@ -971,7 +971,7 @@ public class PageRenderer(
         if (defaultSpace != null && doc != null && key != null && !masked && DefaultColorSpaces.onlyOutputIntent(colorSpaces, outputIntent)) {
             doc.cachedImage(key)?.let { return it }
             doc.countImageDecode()
-            return doc.cacheImage(key, KiteImageData.from(slot.stream, resolver, fillColor, defaultSpace))
+            return doc.cacheImage(key) { KiteImageData.from(slot.stream, resolver, fillColor, defaultSpace) }
         }
         if (defaultSpace != null) {
             val defaults = (colorSpaces as? ColorSpaceTable)?.defaults
@@ -981,12 +981,13 @@ public class PageRenderer(
             }
             doc.cachedImage(key, defaults)?.let { return it }
             doc.countImageDecode()
-            return doc.cacheImage(key, KiteImageData.from(slot.stream, resolver, fillColor, defaultSpace), defaults)
+            return doc.cacheImage(key, defaults) { KiteImageData.from(slot.stream, resolver, fillColor, defaultSpace) }
         }
         if (doc == null || key == null || masked) {
             doc?.countImageDecode()
+            val since = doc?.failedReads
             val image = KiteImageData.from(slot.stream, resolver, fillColor)
-            if (doc == null || key == null) return image
+            if (doc == null || key == null || doc.failedReads != since) return image
             // Not kept decoded, but the same pixels on every draw, so a converted bitmap is reused (#465).
             // A stencil is painted in the fill colour, which is part of its pixels.
             val id = doc.imageIdentity(key)
@@ -994,7 +995,7 @@ public class PageRenderer(
         }
         doc.cachedImage(key)?.let { return it }
         doc.countImageDecode()
-        return doc.cacheImage(key, KiteImageData.from(slot.stream, resolver, fillColor))
+        return doc.cacheImage(key) { KiteImageData.from(slot.stream, resolver, fillColor) }
     }
 
     /**

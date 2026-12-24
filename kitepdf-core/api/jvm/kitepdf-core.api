@@ -534,6 +534,7 @@ public final class io/github/yuroyami/kitepdf/core/KiteWarningKind : java/lang/E
 	public static final field Other Lio/github/yuroyami/kitepdf/core/KiteWarningKind;
 	public static final field Parse Lio/github/yuroyami/kitepdf/core/KiteWarningKind;
 	public static final field Script Lio/github/yuroyami/kitepdf/core/KiteWarningKind;
+	public static final field Source Lio/github/yuroyami/kitepdf/core/KiteWarningKind;
 	public static fun getEntries ()Lkotlin/enums/EnumEntries;
 	public static fun valueOf (Ljava/lang/String;)Lio/github/yuroyami/kitepdf/core/KiteWarningKind;
 	public static fun values ()[Lio/github/yuroyami/kitepdf/core/KiteWarningKind;
@@ -563,6 +564,14 @@ public final class io/github/yuroyami/kitepdf/core/KiteWarnings {
 public final class io/github/yuroyami/kitepdf/core/KiteWarningsKt {
 	public static final fun kiteWarn (Lio/github/yuroyami/kitepdf/core/KiteWarningKind;Lkotlin/jvm/functions/Function0;)V
 	public static final fun kiteWarn (Lkotlin/jvm/functions/Function0;)V
+}
+
+public final class io/github/yuroyami/kitepdf/core/KiteWatchedSource : io/github/yuroyami/kitepdf/core/KiteByteSource {
+	public fun <init> (Lio/github/yuroyami/kitepdf/core/KiteByteSource;)V
+	public final fun getFailedReads ()I
+	public fun getSize ()J
+	public final fun lazily (Lkotlin/jvm/functions/Function0;)Lkotlin/Lazy;
+	public fun read (J[BII)I
 }
 
 public final class io/github/yuroyami/kitepdf/core/KiteWord {

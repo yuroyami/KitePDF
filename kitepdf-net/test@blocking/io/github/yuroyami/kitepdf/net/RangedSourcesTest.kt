@@ -7,6 +7,9 @@ import io.github.yuroyami.kitepdf.core.parser.PdfDictionary
 import io.github.yuroyami.kitepdf.core.parser.PdfStream
 import io.github.yuroyami.kitepdf.document.KiteDoc
 import io.github.yuroyami.kitepdf.epub.EpubDocument
+import io.github.yuroyami.kitepdf.writer.PdfBuilder
+import io.github.yuroyami.kitepdf.writer.PdfImage
+import io.github.yuroyami.kitepdf.writer.StandardFont
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
@@ -28,6 +31,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.concurrent.atomics.AtomicInt
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.concurrent.atomics.incrementAndFetch
+import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -148,6 +152,38 @@ class RangedSourcesTest {
         assertFailsWith<CancellationException> { call.await() }
         delay(200)
         assertEquals(2, requests.load(), "no request after the cancel")
+    }
+
+    /** The server is healthy after one 503, so the page must not stay blank (#1053). */
+    @Test
+    fun a_page_whose_request_failed_once_reads_the_next_time() = runTest {
+        val noise = Random(9)
+        val image = PdfImage.rgb(noise.nextBytes(300 * 300 * 3), 300, 300)
+        val file = PdfBuilder()
+            .page { drawImage(image, 0.0, 0.0, 300.0, 300.0) }
+            .page { repeat(12_000) { text(StandardFont.Helvetica, 4.0, 10.0, 700.0 - it % 100, "row $it ${noise.nextLong()}") } }
+            .build()
+        val expected = PdfDocument.open(file).pages.map { it.extractText() }
+        var failing = false
+        var failed = 0
+        val client = HttpClient(
+            MockEngine { request ->
+                if (failing) {
+                    failing = false
+                    failed++
+                    return@MockEngine respond("busy", HttpStatusCode.ServiceUnavailable)
+                }
+                val (a, b) = request.headers[HttpHeaders.Range]!!.removePrefix("bytes=").split('-').map { it.toInt() }
+                val last = minOf(b, file.size - 1)
+                respond(file.copyOfRange(a, last + 1), HttpStatusCode.PartialContent, headersOf(HttpHeaders.ContentRange, "bytes $a-$last/${file.size}"))
+            },
+        )
+        val doc = assertIs<PdfDocument>(KiteDoc.openUrlRanged("https://example.org/a.pdf", client))
+        failing = true
+        val first = doc.pages[1].extractText()
+        assertEquals(1, failed, "a request failed")
+        assertTrue(first != expected[1], "the failed request damaged nothing, so the test shows nothing")
+        assertEquals(expected[1], doc.pages[1].extractText())
     }
 
     @Test

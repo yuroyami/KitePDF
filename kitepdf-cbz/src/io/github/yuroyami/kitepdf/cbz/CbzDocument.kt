@@ -1,3 +1,5 @@
+@file:OptIn(KiteRawApi::class)
+
 package io.github.yuroyami.kitepdf.cbz
 
 import io.github.yuroyami.kitepdf.core.KiteByteSource
@@ -7,6 +9,8 @@ import io.github.yuroyami.kitepdf.core.KiteOutlineItem
 import io.github.yuroyami.kitepdf.core.KiteDocument
 import io.github.yuroyami.kitepdf.core.KiteFormatException
 import io.github.yuroyami.kitepdf.core.KitePage
+import io.github.yuroyami.kitepdf.core.KiteRawApi
+import io.github.yuroyami.kitepdf.core.KiteWatchedSource
 import io.github.yuroyami.kitepdf.core.render.KiteImageIdentity
 import io.github.yuroyami.kitepdf.core.zip.ZipReader
 
@@ -35,6 +39,7 @@ internal fun isJunkEntry(name: String): Boolean {
 public class CbzDocument private constructor(
     private val archive: ComicArchive,
     internal val entryNames: List<String>,
+    private val watched: KiteWatchedSource?,
 ) : KiteDocument {
 
     /** The comic's decoded scans, kept for a page drawn again (#386). */
@@ -46,14 +51,14 @@ public class CbzDocument private constructor(
     override val pages: List<KitePage> = entryNames.map { name ->
         CbzPage(
             { archive.read(name) }, name, readHeader = { archive.readPrefix(name, HEADER_BYTES) },
-            decoded = decoded, imageIdentity = imageIdentities.child(name),
+            decoded = decoded, imageIdentity = imageIdentities.child(name), watched = watched,
         )
     }
 
     override val pageCount: Int get() = pages.size
 
     /** Optional ComicInfo.xml declarations, parsed without decoding page images. */
-    public val comicMetadata: CbzMetadata? by lazy {
+    public val comicMetadata: CbzMetadata? by lazilyFrom(watched) {
         // ComicInfo belongs at the ZIP root. A nested file may describe an
         // unrelated bundled archive and must not replace the book metadata.
         val name = archive.names.firstOrNull { it.equals("ComicInfo.xml", ignoreCase = true) }
@@ -97,7 +102,9 @@ public class CbzDocument private constructor(
          * @throws KiteFormatException as [open] does.
          */
         @Throws(io.github.yuroyami.kitepdf.core.KiteFormatException::class)
-        public fun open(source: KiteByteSource): CbzDocument {
+        public fun open(source: KiteByteSource): CbzDocument = open(KiteWatchedSource(source))
+
+        private fun open(source: KiteWatchedSource): CbzDocument {
             val head = ByteArray(minOf(source.size, KIND_HEAD_BYTES.toLong()).toInt())
             var got = 0
             while (got < head.size) {
@@ -105,10 +112,10 @@ public class CbzDocument private constructor(
                 if (n <= 0) break
                 got += n
             }
-            archiveKindOf(head.copyOf(got))?.let { kind -> return open(OtherComicArchive.open(source, kind), kind) }
+            archiveKindOf(head.copyOf(got))?.let { kind -> return open(OtherComicArchive.open(source, kind), kind, source) }
             val zip = runCatching { ZipReader(source) }.getOrNull()
                 ?: throw KiteFormatException("not a readable ZIP archive (${source.size} bytes)")
-            return open(ZipComicArchive(zip), "ZIP")
+            return open(ZipComicArchive(zip), "ZIP", source)
         }
 
         /** [open] from a [KiteByteSource], but null instead of an exception on anything unreadable. */
@@ -119,7 +126,7 @@ public class CbzDocument private constructor(
                 null
             }
 
-        private fun open(archive: ComicArchive, kind: String): CbzDocument {
+        private fun open(archive: ComicArchive, kind: String, watched: KiteWatchedSource? = null): CbzDocument {
             val names = archive.names
                 .filter { !isJunkEntry(it) }
                 .filter { it.substringAfterLast('.').lowercase() in CBZ_IMAGE_EXTENSIONS }
@@ -127,7 +134,7 @@ public class CbzDocument private constructor(
             if (names.isEmpty()) throw KiteFormatException("$kind archive holds no image entries")
             // A RAR 4 archive lists compressed pages that it cannot decode: say so now, not with blank pages.
             if (archive is OtherComicArchive) archive.requireReadable(names.first(), kind)
-            return CbzDocument(archive, names)
+            return CbzDocument(archive, names, watched)
         }
 
         /**
