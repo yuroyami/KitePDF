@@ -16,8 +16,12 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.utils.io.readAvailable
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
+import kotlin.concurrent.Volatile
+import kotlin.coroutines.EmptyCoroutineContext
 
 /**
  * Opens the document at [url] by HTTP range requests (RFC 9110, 14), fetching only the parts that
@@ -37,6 +41,8 @@ import kotlinx.coroutines.withContext
  * [DEFAULT_MAX_REMOTE_DOCUMENT_BYTES]. [configure] applies to every request. The file must not
  * change while the document lives; a range that comes back of another size fails its read, as a
  * damaged file would.
+ *
+ * A cancel stops the request that is running, and the call ends without another one (#1048).
  *
  * Not on JS and Wasm, where a read cannot wait for a request.
  *
@@ -66,7 +72,16 @@ public suspend fun KiteDoc.openUrlRanged(
     if (probe == null) return openUrl(url, client, password, epubSettings, configure)
     val source = HttpRangeSource(url, client, configure, probe.total, probe.bytes)
     return withContext(Dispatchers.Default) {
-        open(source, password, epubSettings, maxWholeBytes = DEFAULT_MAX_REMOTE_DOCUMENT_BYTES)
+        source.openJob = coroutineContext[Job]
+        try {
+            open(source, password, epubSettings, maxWholeBytes = DEFAULT_MAX_REMOTE_DOCUMENT_BYTES).also { ensureActive() }
+        } catch (failure: Exception) {
+            // The parser takes a read that the cancel stopped for damage, so its error says nothing about the file.
+            ensureActive()
+            throw failure
+        } finally {
+            source.openJob = null
+        }
     }
 }
 
@@ -164,7 +179,14 @@ private class HttpRangeSource(
         return n
     }
 
-    private fun fetch(start: Long): ByteArray = runBlocking {
+    /**
+     * The job of the open call while it runs: its reads are children of it, so a cancel ends the
+     * running request and refuses the next one (#1048). Null after, when no coroutine owns a read.
+     */
+    @Volatile
+    var openJob: Job? = null
+
+    private fun fetch(start: Long): ByteArray = runBlocking(openJob ?: EmptyCoroutineContext) {
         rangeGet(url, client, configure, start, minOf(start + CHUNK, size) - 1, sizeKnown = true)?.bytes
             ?: throw KiteFormatException("GET ${urlForDiagnostics(url)} stopped answering ranges")
     }

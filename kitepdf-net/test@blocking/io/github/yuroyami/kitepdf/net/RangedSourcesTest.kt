@@ -14,7 +14,20 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import io.ktor.utils.io.ByteReadChannel
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.concurrent.atomics.AtomicInt
+import kotlin.concurrent.atomics.ExperimentalAtomicApi
+import kotlin.concurrent.atomics.incrementAndFetch
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -25,6 +38,7 @@ import kotlin.test.assertTrue
  * [KiteDoc.openUrlRanged] opens a document by range requests and fetches only what the reader
  * needs, counted by the server; a server without ranges still serves the whole file (#906).
  */
+@OptIn(ExperimentalAtomicApi::class)
 class RangedSourcesTest {
 
     /** A server of [file] that answers ranges as RFC 9110, 14 does, or ignores them, and counts what it sends. */
@@ -109,6 +123,31 @@ class RangedSourcesTest {
             )
             assertFailsWith<KiteFormatException> { KiteDoc.openUrlRanged("https://example.org/a.pdf", client) }
         }
+    }
+
+    /** The parser waits in a read when the cancel comes, on a thread of its own (#1048). */
+    @Test
+    fun a_cancel_ends_the_running_request_and_the_call() = runBlocking {
+        val file = pdfWithUnusedStream()
+        val held = CompletableDeferred<Unit>()
+        val requests = AtomicInt(0)
+        val client = HttpClient(
+            MockEngine { request ->
+                if (requests.incrementAndFetch() > 1) {
+                    held.complete(Unit)
+                    awaitCancellation()
+                }
+                val (a, b) = request.headers[HttpHeaders.Range]!!.removePrefix("bytes=").split('-').map { it.toInt() }
+                respond(file.copyOfRange(a, b + 1), HttpStatusCode.PartialContent, headersOf(HttpHeaders.ContentRange, "bytes $a-$b/${file.size}"))
+            },
+        )
+        val call = async(Dispatchers.Default + SupervisorJob()) { KiteDoc.openUrlRanged("https://example.org/a.pdf", client) }
+        withTimeout(30_000) { held.await() }
+        call.cancel()
+        assertTrue(withTimeoutOrNull(1_000) { call.join(); true } == true, "the call went on after the cancel")
+        assertFailsWith<CancellationException> { call.await() }
+        delay(200)
+        assertEquals(2, requests.load(), "no request after the cancel")
     }
 
     @Test
