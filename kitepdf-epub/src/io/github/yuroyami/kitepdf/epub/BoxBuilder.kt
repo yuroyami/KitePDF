@@ -167,13 +167,16 @@ internal class BoxBuilder(
             injectPseudo(PseudoSide.BEFORE)
         }
 
-        fun flush() {
+        /** Ends the text so far. [beforeBlock] when a block follows, which claims the ids that no text came after. */
+        fun flush(beforeBlock: Boolean = false) {
             if (inl.hasContent()) {
-                children.add(TextBlockBox(style, inl.take(), pendingMarker, markerColor).also { it.semantics = sem })
+                val marks = inl.takeMarks(atEnd = !beforeBlock)
+                children.add(TextBlockBox(style, inl.take(), pendingMarker, markerColor).also { it.semantics = sem; it.marks = marks })
                 pendingMarker = null
             } else {
                 // Floats and absolute boxes with no text around them are children of the block itself.
                 children.addAll(inl.takeAsides())
+                inl.takeMarks(atEnd = false)
                 inl.reset()
             }
         }
@@ -192,7 +195,7 @@ internal class BoxBuilder(
         // were waiting on an inline are claimed by this block so a fragment
         // link lands on the block, not on the top of this container.
         fun hoist(boxes: List<LayoutBox>) {
-            flush()
+            flush(beforeBlock = true)
             if (pendingAnchors.isNotEmpty()) {
                 (boxes.firstOrNull() as? BlockBox)?.let {
                     it.anchors += pendingAnchors
@@ -247,7 +250,7 @@ internal class BoxBuilder(
             if (child.tag == "br") { lineBreak(child, childAncestors, style, inl); return true }
             if (child.tag == "img" || child.tag == "image") {
                 // An image's id is an anchor, as an inline element's is, so a link or a fragment finds its page (#36).
-                child.attrs["id"]?.takeIf { it.isNotBlank() }?.let(pendingAnchors::add)
+                child.attrs["id"]?.takeIf { it.isNotBlank() }?.let { pendingAnchors += it; inl.mark(it) }
                 val src = pictureAddress(child)
                 if (src != null && src.isNotBlank()) {
                     val cs = resolver.compute(child, childAncestors, style)
@@ -283,7 +286,7 @@ internal class BoxBuilder(
             if (child.tag == "math") {
                 val cs = resolver.compute(child, childAncestors, style)
                 if (cs.display == Display.NONE) return true
-                child.attrs["id"]?.takeIf { it.isNotBlank() }?.let(pendingAnchors::add)
+                child.attrs["id"]?.takeIf { it.isNotBlank() }?.let { pendingAnchors += it; inl.mark(it) }
                 val math = MathParser.parse(child)
                 when {
                     // The layout sets formulas horizontally only, so vertical text keeps the linear text.
@@ -308,7 +311,7 @@ internal class BoxBuilder(
                 // A canvas where scripts run shows what they drew, as an svg shows its picture (#501).
                 val cs = resolver.compute(child, childAncestors, style)
                 if (cs.display == Display.NONE) return true
-                child.attrs["id"]?.takeIf { it.isNotBlank() }?.let(pendingAnchors::add)
+                child.attrs["id"]?.takeIf { it.isNotBlank() }?.let { pendingAnchors += it; inl.mark(it) }
                 val svg = SvgImage.fromElement(drawing, null, canvasImages) ?: return true
                 val w = canvasSizePt(drawing, "width")
                 val h = canvasSizePt(drawing, "height")
@@ -329,7 +332,7 @@ internal class BoxBuilder(
                     hasTextBeside(child)
                 ) {
                     SvgImage.fromElement(child, resolver.svgSiblings(child))?.let { svg ->
-                        pendingAnchors += svgIds(child)
+                        for (id in svgIds(child)) { pendingAnchors += id; inl.mark(id) }
                         val svgSem = svgSemantics(child, sem)
                         inl.addImage(
                             "", style, cs.pageDeclaredWidthPt ?: svgSizePt(child.attrs["width"], cs), cs.pageDeclaredHeightPt ?: svgSizePt(child.attrs["height"], cs),
@@ -892,8 +895,8 @@ internal class BoxBuilder(
     ) {
         // Inline elements never get a box; their ids wait for the next hoisted
         // block, and attach to the enclosing block when none follows.
-        el.attrs["id"]?.let(anchorSink::add)
-        if (el.tag == "a") el.attrs["name"]?.let(anchorSink::add)
+        el.attrs["id"]?.let { anchorSink += it; inl.mark(it) }
+        if (el.tag == "a") el.attrs["name"]?.let { anchorSink += it; inl.mark(it) }
 
         val link = if (el.tag == "a") el.attrs["href"]?.takeIf { it.isNotBlank() }?.let(::resolveLink) else null
         if (link != null) inl.beginLink(link)
@@ -975,7 +978,7 @@ internal class BoxBuilder(
         if (child.tag == "br") { lineBreak(child, childAncestors, style, inl); return true }
         if (child.tag == "img" || child.tag == "image") {
             // Inline image: flows on the line, bottom on the baseline.
-            child.attrs["id"]?.takeIf { it.isNotBlank() }?.let(anchorSink::add)
+            child.attrs["id"]?.takeIf { it.isNotBlank() }?.let { anchorSink += it; inl.mark(it) }
             val src = pictureAddress(child)
             if (src != null && src.isNotBlank()) {
                 val cs = resolver.compute(child, childAncestors, style)
@@ -1004,7 +1007,7 @@ internal class BoxBuilder(
         if (child.tag == "math") {
             val cs = resolver.compute(child, childAncestors, style)
             if (cs.display == Display.NONE) return true
-            child.attrs["id"]?.takeIf { it.isNotBlank() }?.let(anchorSink::add)
+            child.attrs["id"]?.takeIf { it.isNotBlank() }?.let { anchorSink += it; inl.mark(it) }
             val math = MathParser.parse(child)
             when {
                 style.writingMode != WritingMode.HORIZONTAL -> inl.appendText(math.readingText, cs)
@@ -1029,7 +1032,7 @@ internal class BoxBuilder(
         if (drawing != null) {
             val cs = resolver.compute(child, childAncestors, style)
             if (cs.display != Display.NONE) SvgImage.fromElement(drawing, null, canvasImages)?.let { svg ->
-                child.attrs["id"]?.takeIf { it.isNotBlank() }?.let(anchorSink::add)
+                child.attrs["id"]?.takeIf { it.isNotBlank() }?.let { anchorSink += it; inl.mark(it) }
                 if (cs.outOfFlow) {
                     val image = ImageBox(cs, "", svg, attrWidth = canvasSizePt(drawing, "width"), attrHeight = canvasSizePt(drawing, "height"))
                     image.source = child
@@ -1047,7 +1050,7 @@ internal class BoxBuilder(
             val cs = resolver.compute(child, childAncestors, style)
             if (cs.display != Display.NONE) SvgImage.fromElement(child, resolver.svgSiblings(child))?.let { svg ->
                 // Its ids are an inline element's: the block that holds the line claims them (#523).
-                anchorSink += svgIds(child)
+                for (id in svgIds(child)) { anchorSink += id; inl.mark(id) }
                 val sem = svgSemantics(child, parentSem)
                 if (cs.outOfFlow) {
                     val image = ImageBox(cs, "", svg, attrWidth = svgSizePt(child.attrs["width"], cs), attrHeight = svgSizePt(child.attrs["height"], cs))
@@ -1263,6 +1266,29 @@ internal class BoxBuilder(
         val activeLink: String? get() = linkHref
 
         fun hasContent() = runs.any { it.text.isNotEmpty() || it.hardBreak }
+
+        /** An id in the text, with how many runs came before it and whether a space waits between them. */
+        private class Mark(val id: String, val runs: Int, val space: Boolean)
+        private var marks = ArrayList<Mark>()
+
+        /** Notes that the element with the [id] starts here, so a link to it finds its line (#1202). */
+        fun mark(id: String) { marks.add(Mark(id, runs.size, pendingSpace && blockHasContent && !lastWasBreak)) }
+
+        /**
+         * The ids noted in the text so far, each with where its element starts in code points. One that
+         * no text follows counts only [atEnd] of the block, where it is on the last line.
+         */
+        fun takeMarks(atEnd: Boolean): List<Pair<String, Int>> {
+            if (marks.isEmpty()) return emptyList()
+            val starts = IntArray(runs.size + 1)
+            for (i in runs.indices) starts[i + 1] = starts[i] + codePointCount(runs[i].text)
+            val out = marks.filter { atEnd || starts[it.runs] < starts[runs.size] }.map { m ->
+                val spaced = m.space && runs.getOrNull(m.runs)?.text?.startsWith(' ') == true
+                m.id to starts[m.runs] + if (spaced) 1 else 0
+            }
+            marks = ArrayList()
+            return out
+        }
 
         fun take(): List<InlineRun> {
             val r = runs; runs = ArrayList(); reset(); return r

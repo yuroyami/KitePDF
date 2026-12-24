@@ -119,6 +119,8 @@ internal class TextBlockBox(
     val markerColor: CssColor = CssColor.BLACK,
 ) : LayoutBox() {
     var lines: List<PositionedLine> = emptyList()
+    /** The ids of the inline elements in the text, each with where it starts there, in code points (#1202). */
+    var marks: List<Pair<String, Int>> = emptyList()
     /** Reader-origin source offset at which a fresh page begins, without changing the text. */
     var pageStartOffset: Int? = null
 }

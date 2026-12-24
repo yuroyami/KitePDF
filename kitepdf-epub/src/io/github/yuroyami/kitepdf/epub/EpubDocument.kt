@@ -1339,8 +1339,10 @@ public class EpubDocument internal constructor(
     /** What a chapter keeps for good, read off its pages and box tree once. */
     private fun summarize(laid: Laid): ChapterSummary {
         val pages = laid.pages
+        val inText = HashMap<String, Double>()
+        collectMarks(laid.root) { id, y -> if (id !in inText) inText[id] = y }
         val anchors = ArrayList<Pair<String, Double>>()
-        collectAnchors(laid.root) { id, y -> anchors.add(id to y) }
+        collectAnchors(laid.root) { id, y -> anchors.add(id to (inText[id] ?: y)) }
         return ChapterSummary(
             pageCount = pages.size,
             startYs = DoubleArray(pages.size) { pages[it].startY },
@@ -1969,6 +1971,19 @@ public class EpubDocument internal constructor(
      */
     private fun textLengthOf(page: PageRender): Int =
         page.lines.sumOf { it.sourceLength }
+
+    /** The ids of the inline elements under [box], each with the top of the line that its element starts on (#1202). */
+    private fun collectMarks(box: LayoutBox, sink: (String, Double) -> Unit) {
+        when (box) {
+            is BlockBox -> for (c in box.children) collectMarks(c, sink)
+            is TableBox -> for (r in box.rows) for (cell in r.cells) collectMarks(cell, sink)
+            is TextBlockBox -> {
+                for ((id, at) in box.marks) (box.lines.lastOrNull { it.sourceStart <= at } ?: box.lines.firstOrNull())?.let { sink(id, it.yTop) }
+                for (line in box.lines) for (b in line.boxes) collectMarks(b, sink)
+            }
+            else -> {}
+        }
+    }
 
     private fun collectAnchors(box: LayoutBox, sink: (String, Double) -> Unit) {
         when (box) {
