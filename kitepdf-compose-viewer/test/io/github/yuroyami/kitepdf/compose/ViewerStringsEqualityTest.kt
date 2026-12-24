@@ -16,6 +16,7 @@ class ViewerStringsEqualityTest {
         assertEquals(KiteViewerStrings().hashCode(), KiteViewerStrings().hashCode())
         assertEquals(KiteViewerStrings(previousPage = "Prev"), KiteViewerStrings(previousPage = "Prev"))
         assertNotEquals(KiteViewerStrings(previousPage = "Prev"), KiteViewerStrings(previousPage = "Back"))
+        assertNotEquals(KiteViewerStrings(image = "Bild"), KiteViewerStrings())
         val page: (Int, Int?) -> String = { number, _ -> "Seite $number" }
         assertEquals(KiteViewerStrings(page = page), KiteViewerStrings(page = page))
         assertNotEquals(KiteViewerStrings(page = page), KiteViewerStrings())
