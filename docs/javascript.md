@@ -39,7 +39,7 @@ PdfScriptRunner(doc, onAlert = { alert -> showDialog(alert.message); 1 }).use { 
 }
 ```
 
-The values go into `runner.formState`, a `PdfFormState`, and the file does not change. The viewer draws from that state. A field with a format script shows the text that the script made, and keeps its value as typed, so a calculation still reads a number. `formState.formattedValue` holds that text; it is null for a field that shows its value as it is. `runner.formattedValue` runs the format script again and returns what it makes. To write the values to a file, see [Save the values to a file](editing.md#save-the-values-to-a-file).
+The values go into `runner.formState`, a `PdfFormState`, and the file does not change. The viewer draws from that state. A field with a format script shows the text that the script made, and keeps its value as typed, so a calculation still reads a number. `formState.formattedValue` holds that text; it is null for a field that shows its value as it is. `runner.formattedValue` runs the format script again and returns what it makes. A value that a script sets, such as the script of a button or a timer, starts the same calculations and format scripts as one that the reader types, once for each call of the runner. A document can turn them off with `this.calculate = false`. To write the values to a file, see [Save the values to a file](editing.md#save-the-values-to-a-file).
 
 `runner.run(action)` runs one `PdfAction.JavaScript`, such as the action of a link that the reader tapped.
 

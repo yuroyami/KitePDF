@@ -183,12 +183,22 @@ internal class PdfScriptHost(
         return document.pages.indexOfFirst { reference in it.annotationReferences }.takeIf { it >= 0 }
     }
 
+    /** Stores a value a script set, and tells the runner, which then calculates and formats (#1269). */
+    private fun setValue(name: String, value: String) {
+        state.setValue(name, value)
+        valueChanged?.invoke(name)
+    }
+
+    private fun setChoice(name: String, selection: PdfChoiceSelection) {
+        if (state.setChoiceSelection(name, selection)) valueChanged?.invoke(name)
+    }
+
     private fun setFieldProp(name: String, prop: String, value: Any?, widgetIndex: Int) {
         val field = document.formField(name) ?: return
         when (prop) {
             "value" -> if (field.type == PdfFormField.FieldType.Choice) {
-                choiceSelection(field, value)?.let { state.setChoiceSelection(name, it) }
-            } else state.setValue(name, text(value))
+                choiceSelection(field, value)?.let { setChoice(name, it) }
+            } else setValue(name, text(value))
             "hidden" -> if (widgetIndex < 0) state.setHidden(name, value == true) else state.setHidden(name, widgetIndex, value == true)
             "readonly" -> state.setReadOnly(name, value == true)
             "currentValueIndices" -> {
@@ -198,7 +208,7 @@ internal class PdfScriptHost(
                     if (!number.isFinite() || number % 1.0 != 0.0 || number < -1.0 || number > Int.MAX_VALUE) return
                     number.toInt()
                 }
-                state.setChoiceSelection(name, PdfChoiceSelection(if (indices == listOf(-1)) emptyList() else indices))
+                setChoice(name, PdfChoiceSelection(if (indices == listOf(-1)) emptyList() else indices))
             }
             // Acrobat JavaScript, Field.textColor: a colour array, drawn in the field's text (#766).
             "textColor" -> textColorOf(value)?.let { state.setTextColor(name, it.ifEmpty { null }) }
@@ -267,9 +277,9 @@ internal class PdfScriptHost(
         val field = boxField(name, index) ?: return
         if (on) {
             val onState = field.widgets[index].onStateName ?: if (field.widgets.size == 1) "Yes" else return
-            state.setValue(name, onState)
+            setValue(name, onState)
         } else if (boxState(name, index, byDefault = false) == true) {
-            state.setValue(name, "Off")
+            setValue(name, "Off")
         }
     }
 
@@ -506,6 +516,9 @@ internal class PdfScriptHost(
     /** Set by the runner, because a calculation round is the runner's own job. */
     var calculateNow: (() -> Unit)? = null
 
+    /** Called when a script changed the value of the field it names, or of several fields for null. Set by the runner. */
+    var valueChanged: ((String?) -> Unit)? = null
+
     /**
      * `doc.resetForm`: every field, or the ones named and every field below them, gets its
      * default value back (#439). A single name counts as a list of one.
@@ -517,6 +530,7 @@ internal class PdfScriptHost(
             else -> listOf(text(fields))
         }
         state.resetForm(names)
+        valueChanged?.invoke(null)
     }
 
     /* ─── timers ────────────────────────────────────────────────────────── */

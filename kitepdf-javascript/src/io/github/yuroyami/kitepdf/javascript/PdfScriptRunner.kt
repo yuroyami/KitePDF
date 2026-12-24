@@ -115,7 +115,7 @@ public class PdfScriptRunner(
         // until it ends. A blocking call cannot wait there on the one thread, so it refuses at once,
         // before it moves a clock, records a failure or stores a value past a field's scripts (#879).
         check(pausedRuns == 0) { PAUSED_MESSAGE }
-        val counted = { counted { withPausing(false) { runNow(block) } } }
+        val counted = { counted { withPausing(false) { runNow { settled(block) } } } }
         return if (engineSource != null) counted() else scriptThread.value.call(counted)
     }
 
@@ -136,14 +136,60 @@ public class PdfScriptRunner(
                     try {
                         // A call cancelled while it waited in the queue runs nothing.
                         if (token.cancelled) throw kotlinx.coroutines.CancellationException("the caller was cancelled")
-                        withPausing(false) { runNow(block) }
+                        withPausing(false) { runNow { settled(block) } }
                     } finally {
                         currentToken = outer
                     }
                 }
             }
         }
-        return turns.withLock { counted { withPausing(true) { block() } } }
+        return turns.withLock { counted { withPausing(true) { settled(block) } } }
+    }
+
+    /** How many calls of the runner are running, one inside another, as when a callback calls the runner. */
+    private var callDepth = 0
+
+    /**
+     * Runs one call, and after the outermost one what the values that its scripts set ask for: one
+     * round of calculations, then the format scripts, as after a commit (Acrobat JavaScript,
+     * Doc.calculate). One round serves however many fields the scripts set (#1269).
+     */
+    private suspend fun <T> settled(block: suspend () -> T): T {
+        callDepth++
+        try {
+            val result = block()
+            if (callDepth == 1 && policy.enabled) {
+                if (valuesChanged) recalculate(changedField)
+                // A field that a script calculated from inside a format script still has its raw text.
+                if (unformatted) formatAll(skipFocused = true)
+            }
+            return result
+        } finally {
+            callDepth--
+        }
+    }
+
+    /** Whether a script set a value since the last round, and the field it set last (#1269). */
+    private var valuesChanged = false
+    private var changedField: String? = null
+
+    /** Whether a calculation ran whose fields have not been through their format scripts. */
+    private var unformatted = false
+
+    /** The field that has the caret, whose raw value the reader edits, so a script's change does not format it (#758). */
+    private var focusedField: String? = null
+
+    /** Notes that a value changed outside a commit. [name] is null for several fields, which the running event changed. */
+    private fun noteChange(name: String?) {
+        valuesChanged = true
+        changedField = name ?: eventField
+    }
+
+    /** A calculation round that [source] started, then the format scripts. The values that these scripts set start no other round (#962). */
+    private suspend fun recalculate(source: String?) {
+        calculateAll(source)
+        formatAll(skipFocused = true)
+        valuesChanged = false
     }
 
     private inline fun <T> counted(block: () -> T): T {
@@ -185,6 +231,7 @@ public class PdfScriptRunner(
         PdfScriptHost.Hooks({ waiting { onAlert(it) } }, onConsole, onRequest, { waiting { onResponse(it) } }),
     ).also { host ->
         host.clock = { now() }
+        host.valueChanged = ::noteChange
         host.timersChanged = { timerLock.withLock { timerListeners.toList() }.forEach { it() } }
     }
 
@@ -555,6 +602,7 @@ public class PdfScriptRunner(
         formState.setValue(fieldName, candidate)
         calculateAll(source = fieldName)
         formatAll()
+        valuesChanged = false
         return true
     }
 
@@ -605,6 +653,7 @@ public class PdfScriptRunner(
         if (policy.enabled) {
             calculateAll(source = fieldName)
             formatAll(committed = fieldName)
+            valuesChanged = false
         }
         return true
     }
@@ -632,17 +681,22 @@ public class PdfScriptRunner(
 
     /**
      * Runs every calculate script, in the order of the form's `/CO` array (ISO 32000-1 §12.7.2).
-     * A form with no order runs them in the order its fields appear.
+     * A form with no order runs them in the order its fields appear. Then each field whose value
+     * changed gets its shown text from its format script (#1269).
      */
     public fun runCalculations(): Unit = onScriptThread {
         ensureEngine()
-        if (policy.enabled) calculateAll()
+        if (policy.enabled) recalculate(source = null)
     }
 
     /** `this.calculateNow()`: a round that the field whose script asked for it started (#1254). */
     private fun calculateForScript() {
-        // The call comes from a script, on its thread and inside its run, so nothing here may pause.
+        // Inside a round this does nothing (#962).
+        if (calculating) return
+        // The call comes from a script, inside its run, so nothing here may pause. The format
+        // scripts run once the call that ran the script ends.
         runNow { withPausing(false) { calculateAll(source = eventField) } }
+        valuesChanged = false
     }
 
     /** The field whose script runs now, or null outside a field's script. */
@@ -661,6 +715,7 @@ public class PdfScriptRunner(
         // this (CPDFSDK_InteractiveForm::OnCalculate's busy flag, pdf.js's #isCalculating).
         if (calculating) return
         calculating = true
+        unformatted = true
         try {
             calculateRound(source)
         } finally {
@@ -718,14 +773,14 @@ public class PdfScriptRunner(
      * because the reader edits the value (#758).
      */
     override suspend fun focus(fieldName: String): Unit =
-        widgetEvent(fieldName, "Focus", then = { formState.setFormattedValue(fieldName, null) }) { it.focus }
+        widgetEvent(fieldName, "Focus", then = { showRaw(fieldName) }) { it.focus }
 
     /**
      * Runs a widget's blur script, which a viewer fires when the field loses the caret. The field then
      * shows its formatted text again, even when the reader changed nothing (#758).
      */
     override suspend fun blur(fieldName: String): Unit =
-        widgetEvent(fieldName, "Blur", then = { storeFormatted(fieldName) }) { it.blur }
+        widgetEvent(fieldName, "Blur", then = { showFormatted(fieldName) }) { it.blur }
 
     /** Runs the mouse down script of one widget of the field, such as one button of a radio group. */
     override suspend fun mouseDown(fieldName: String, widgetIndex: Int): Unit = widgetEvent(fieldName, "MouseDown", widgetIndex) { it.mouseDown }
@@ -735,11 +790,23 @@ public class PdfScriptRunner(
 
     /** Runs the focus script of one widget of the field. */
     override suspend fun focus(fieldName: String, widgetIndex: Int): Unit =
-        widgetEvent(fieldName, "Focus", widgetIndex, then = { formState.setFormattedValue(fieldName, null) }) { it.focus }
+        widgetEvent(fieldName, "Focus", widgetIndex, then = { showRaw(fieldName) }) { it.focus }
 
     /** Runs the blur script of one widget of the field. */
     override suspend fun blur(fieldName: String, widgetIndex: Int): Unit =
-        widgetEvent(fieldName, "Blur", widgetIndex, then = { storeFormatted(fieldName) }) { it.blur }
+        widgetEvent(fieldName, "Blur", widgetIndex, then = { showFormatted(fieldName) }) { it.blur }
+
+    /** The field has the caret now, and shows its value as it is. */
+    private fun showRaw(fieldName: String) {
+        focusedField = fieldName
+        formState.setFormattedValue(fieldName, null)
+    }
+
+    /** The field lost the caret, and shows its formatted text again. */
+    private suspend fun showFormatted(fieldName: String) {
+        if (focusedField == fieldName) focusedField = null
+        storeFormatted(fieldName)
+    }
 
     /**
      * Performs one action of a widget's `/A` chain. A script runs as the field's mouse up event,
@@ -758,7 +825,7 @@ public class PdfScriptRunner(
             pausingCall {
                 formState.resetForm(action)
                 ensureEngine()
-                if (policy.enabled) calculateAll(source = fieldName)
+                noteChange(fieldName)
             }
             true
         }
@@ -965,17 +1032,19 @@ public class PdfScriptRunner(
         return names
     }
 
-    /** Puts every field's shown text through its format script, after a calculation round. */
     /**
      * Runs the format script of each field whose shown text is out of date, and keeps the text, which
      * the page draws in place of the value (ISO 32000-1, 12.6.3, Table 196; #758). A field whose value
      * did not change keeps the text it had, so a commit does not run every format script of the form.
-     * A choice field keeps no shown text; its script runs only when [committed] is that field.
+     * A choice field keeps no shown text; its script runs only when [committed] is that field. With
+     * [skipFocused], the field that has the caret keeps showing its raw value.
      */
-    private suspend fun formatAll(committed: String? = null) {
+    private suspend fun formatAll(committed: String? = null, skipFocused: Boolean = false) {
+        unformatted = false
         for (field in document.formFields) {
             if (field.additionalActions?.format == null) continue
             val name = field.fullyQualifiedName
+            if (skipFocused && name == focusedField) continue
             if (field.type == PdfFormField.FieldType.Choice) {
                 if (name == committed) formatOnThread(name)
                 continue
