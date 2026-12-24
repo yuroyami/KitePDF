@@ -132,15 +132,18 @@ internal object AformApi {
     }
   }
 
+  /** Tells the reader why a value was refused when they left the field. */
+  function alertFormat(e) {
+    g.app.alert({ cMsg: 'The value entered does not match the format of the field [ ' + (e.targetName || '') + ' ]' });
+  }
+
   function AFNumber_Keystroke(nDec, sepStyle, negStyle, currStyle, strCurrency, bCurrencyPrepend) {
     var e = g.event;
     var merged = AFMergeChange(e);
     if (!e.willCommit && (merged === '' || merged === '-' || merged === '+')) return;
     if (!isNumberText(merged, sepStyle, e.willCommit)) {
       e.rc = false;
-      if (e.willCommit) {
-        g.app.alert({ cMsg: 'The value entered does not match the format of the field [ ' + (e.targetName || '') + ' ]' });
-      }
+      if (e.willCommit) alertFormat(e);
     }
   }
 
@@ -250,7 +253,21 @@ internal object AformApi {
     var e = g.event;
     var merged = AFMergeChange(e);
     if (merged === '') return;
-    switch (Number(psf)) {
+    var style = Number(psf);
+    if (e.willCommit && style >= 0 && style <= 3) {
+      // The number has to be whole when the reader leaves the field, as in MuPDF and pdf.js (#1272).
+      var digits = merged.replace(/\D/g, '').length;
+      var whole = style === 0 ? /^\d{5}$/.test(merged)
+        : style === 1 ? /^\d{5}-?\d{4}$/.test(merged)
+          : style === 2 ? /^[\d()\s.-]{0,14}$/.test(merged) && (digits === 7 || digits === 10)
+            : /^\d{3}-?\d{2}-?\d{4}$/.test(merged);
+      if (!whole) {
+        e.rc = false;
+        alertFormat(e);
+      }
+      return;
+    }
+    switch (style) {
       case 0: if (!/^\d{0,5}${'$'}/.test(merged)) e.rc = false; break;
       case 1: if (!/^\d{0,5}(-?\d{0,4})?${'$'}/.test(merged)) e.rc = false; break;
       case 2: if (!/^[\d()\s.-]{0,14}${'$'}/.test(merged)) e.rc = false; break;
