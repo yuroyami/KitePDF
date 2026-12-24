@@ -122,7 +122,7 @@ class PagesToPdfTest {
             .flatMap { (name, doc) -> doc.pages.mapIndexed { i, page -> "$name $i" to page } } +
             // Page 1 has a heading that its style sheet moves off the page. It is not painted, so it is not in the PDF.
             listOf(0, 3, 5, 12).map { "epub $it" to alice.pages[it] } +
-            KiteDoc.open(book("kusamakura-embedded-vertical")).pages.let { pages -> listOf("vertical epub" to pages[pages.size / 2]) } +
+            KiteDoc.open(book("kusamakura-embedded-vertical")).pages.let { pages -> listOf(0, 27, pages.size / 2).map { "vertical epub $it" to pages[it] } } +
             KiteDoc.open(book("idpf-regime-anticancer-arabic")).pages.let { pages -> listOf("arabic epub" to pages[pages.size / 2]) }
         val builder = PdfBuilder().language("en")
         for ((_, page) in sources) builder.addPage(page)
