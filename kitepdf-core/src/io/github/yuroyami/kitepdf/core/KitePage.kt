@@ -99,10 +99,11 @@ public interface KitePage {
 
     /**
      * This page's content in the order a reader that speaks would say it, each item with the
-     * role its source gave it: the elements of an EPUB page, the structure of a tagged PDF page.
-     * Empty when the page has no text or its format gives no order (#208).
+     * role its source gave it: the elements of an EPUB page or an SVG image, the structure of a
+     * tagged PDF page or an XPS page, the picture of a comic page (#208, #1390). A page of a format
+     * without any of it gives the blocks of its [textContent], and none when it has no text.
      */
-    public fun readingOrder(): List<KiteReadingItem> = emptyList()
+    public fun readingOrder(): List<KiteReadingItem> = textContent()?.readingItems().orEmpty()
 
     /**
      * The links of this page, each with its area and where it leads (#433): an address, or a place
