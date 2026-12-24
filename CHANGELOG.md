@@ -91,6 +91,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - An SVG `<ellipse>` with only one radius is a circle, and a rounded `<rect>` takes `auto` for a radius (#1392).
   Groups that use each other in a circle stop where the circle closes, as browsers draw them, and no longer take
   a second to draw (#1393).
+- `isTrusted` of a PDF signature is false when a certificate of its chain was revoked, unless a trusted timestamp
+  proves that the signature is older than the revocation, and `detail` names the certificate (#1397).
+- `extractText()` reads Arabic and Hebrew in logical order when the file gives each letter or word an `/ActualText`
+  of its own, as LibreOffice does (#1394).
 - A link inside an inline `<svg>` of a book is a link of the page. `compareDocumentPosition` answers for every
   node (#1377).
 - The viewer follows the size of a page that a script resized (#1377). A page with an animated image that takes
