@@ -900,7 +900,7 @@ public class ComposeCanvas internal constructor(
         // the pixels under the box, the content paints over that copy, and the mask mixes it in:
         // backdrop x (1 - m) + content x m, a DstOut of the page by the mask and the masked
         // content added with Plus (#764). Elsewhere the content layer starts transparent.
-        val backdrop = if (!byPixels && !knockingOut && stepBounds == null && Save.Layer !in saves) readBackdrop(bounds) else null
+        val backdrop = if (!byPixels && !knockingOut && stepBounds == null && elementBounds == null && Save.Layer !in saves) readBackdrop(bounds) else null
         val mask = maskFor(kind, transfer, bounds, maskBBox, maskCtm, renderMask, keep = !byPixels)
         if (backdrop != null) {
             mask(ComposeBlendMode.DstOut)
@@ -1215,7 +1215,10 @@ public class ComposeCanvas internal constructor(
     /** What a raster step's box is cut to without a clip: the draw scope, or the box of the render it paints in. */
     private var stepBounds: Rect? = null
 
-    private fun wholeBounds(): Rect = stepBounds ?: Rect(0f, 0f, drawScope.size.width, drawScope.size.height)
+    /** The box of the knockout element that paints now, in page units, as its bitmap is no larger. */
+    private var elementBounds: Rect? = null
+
+    private fun wholeBounds(): Rect = stepBounds ?: elementBounds ?: Rect(0f, 0f, drawScope.size.width, drawScope.size.height)
 
     /**
      * The raster step (#209, #308): its box is [region] under [ctm], in the units of the draw
@@ -1260,7 +1263,8 @@ public class ComposeCanvas internal constructor(
 
         override fun backdrop(): KiteRaster? {
             val bitmap = target ?: return null
-            if (layered || scale != 1.0 || x < 0 || y < 0 || x + width > bitmap.width || y + height > bitmap.height) return null
+            // An element of a knockout group paints on a bitmap of its own, not on the target.
+            if (layered || elementBounds != null || scale != 1.0 || x < 0 || y < 0 || x + width > bitmap.width || y + height > bitmap.height) return null
             val argb = IntArray(width * height)
             bitmap.readPixels(argb, x, y, width, height)
             return KiteRaster(width, height, argb)
@@ -1384,7 +1388,7 @@ public class ComposeCanvas internal constructor(
      */
     private class KnockoutElement(
         val bitmap: ImageBitmap, val x: Int, val y: Int, val alpha: Float, val blendMode: ComposeBlendMode,
-        val savedScope: DrawScope, val savedSaves: List<Save>, val savedClips: List<Rect>,
+        val savedScope: DrawScope, val savedSaves: List<Save>, val savedClips: List<Rect>, val savedElement: Rect?,
     )
 
     /**
@@ -1412,9 +1416,10 @@ public class ComposeCanvas internal constructor(
         scope.drawContext.canvas.translate(-left.toFloat(), -top.toFloat())
         val element = KnockoutElement(
             bitmap, left, top, alpha.toFloat().coerceIn(0f, 1f), blendMode.toCompose(),
-            drawScope, saves.toList(), clipBounds.toList(),
+            drawScope, saves.toList(), clipBounds.toList(), elementBounds,
         )
         drawScope = scope
+        elementBounds = Rect(left.toFloat(), top.toFloat(), right.toFloat(), bottom.toFloat())
         saves.clear()
         clipBounds.clear()
         groups.addLast(Group(layered = false, knockout = knockout, element = element))
@@ -1427,6 +1432,7 @@ public class ComposeCanvas internal constructor(
             drawScope.drawContext.canvas.restore()
         }
         drawScope = element.savedScope
+        elementBounds = element.savedElement
         saves.addAll(element.savedSaves)
         clipBounds.clear()
         clipBounds.addAll(element.savedClips)

@@ -77,6 +77,25 @@ class AwtKnockoutGroupTest {
         }
     }
 
+    /** The group that holds the element starts at its box, away from the corner of the page (#1073). */
+    @Test
+    fun a_fine_hatch_strokes_every_side_of_a_box_inside_the_page() {
+        val cell = "/Type /Pattern /PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 1 1] /XStep 1 /YStep 1 /Resources << >>" to "0 0 1 rg 0 0 1 1 re f"
+        val image = render(pdf(listOf(
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Contents 4 0 R " +
+                "/Resources << /ExtGState << /GA << /ca 0.5 /CA 0.5 >> >> /Pattern << /P 5 0 R >> >> >>",
+            "" to "/GA gs 1 0 0 rg /Pattern CS /P SCN 10 w 40 40 50 50 re B", cell,
+        )))
+        val points = mapOf((40 to 65) to 0x8080FF, (90 to 65) to 0x8080FF, (65 to 40) to 0x8080FF, (65 to 90) to 0x8080FF, (65 to 65) to 0xFF8080, (20 to 20) to 0xFFFFFF)
+        for ((at, expected) in points) {
+            val got = image.getRGB(at.first, 99 - at.second) and 0xFFFFFF
+            val near = listOf(16, 8, 0).all { kotlin.math.abs((got shr it and 0xFF) - (expected shr it and 0xFF)) <= 3 }
+            assertTrue(near, "$at: expected ${expected.toString(16)}, got ${got.toString(16)}")
+        }
+    }
+
     @Test
     fun a_nested_group_knocks_out_the_paints_before_it() {
         // A plain fill in the knockout group replaces the red: half-transparent blue over white.

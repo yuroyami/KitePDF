@@ -944,6 +944,10 @@ public class SkiaCanvas(canvas: SkCanvas) : KiteCanvas {
         canvas = offscreen
         openLayers = 0
         layers = 0
+        // The surface has its own device pixels, so the boxes that a raster step is cut to move with it.
+        fun onSurface(b: DoubleArray) = doubleArrayOf(b[0] - left, b[1] - top, b[2] - left, b[3] - top)
+        for (i in clipBounds.indices) clipBounds[i] = onSurface(clipBounds[i])
+        pageBounds = pageBounds?.let(::onSurface)
         groups.addLast(Group(layered = false, knockout = knockout, element = element))
         return true
     }
