@@ -1143,7 +1143,7 @@ internal class BoxBuilder(
 
     /** Puts [boxes] of an element of [cs] inside an inline element: in its text when they leave the flow, else between the blocks. */
     private fun land(cs: ComputedStyle, boxes: List<LayoutBox>, inl: Inline, hoist: (List<LayoutBox>) -> Unit) {
-        if (cs.outOfFlow) inl.addAsides(boxes) else hoist(boxes)
+        linked(boxes, inl).let { if (cs.outOfFlow) inl.addAsides(it) else hoist(it) }
     }
 
     /** Blocks lifted out of an inline `<a href>` stay part of that link (#214). */

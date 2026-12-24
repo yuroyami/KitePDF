@@ -3835,6 +3835,9 @@ public class EpubPage internal constructor(
      */
     public val links: List<EpubLink> get() = doc.linksOf(chapter, index) { page -> buildLinks(page) }
 
+    /** A part of a line that can be in a link: from [start] to [end] along the line, and its own box for a [picture]. */
+    private class LinkPart(val start: Double, val end: Double, val href: String?, val picture: KiteRectangle? = null)
+
     private fun buildLinks(page: PageRender): List<EpubLink> {
         val out = ArrayList<EpubLink>()
         for (line in page.lines) {
@@ -3849,22 +3852,31 @@ public class EpubPage internal constructor(
             } else {
                 acrossLow = displayY(page, line.yTop); acrossHigh = acrossLow + line.height
             }
-            val runs = line.runs.filter { !it.isAnnotation && it.glyphs.isNotEmpty() && it.visible }.sortedBy { it.x }
+            // The text, the pictures and the formulas of the line (#1206), in their order along it.
+            val parts = ArrayList<LinkPart>()
+            for (r in line.runs) if (!r.isAnnotation && r.glyphs.isNotEmpty() && r.visible) parts += LinkPart(page.margin + r.x, runEnd(page, r), r.href)
+            for (m in line.maths) if (m.visible) parts += LinkPart(page.margin + m.x, page.margin + m.x + m.box.width, m.href)
+            for (im in line.images) if (im.visible) {
+                val box = im.frame?.let { displayRect(page, it) } ?: inlineImageRect(page, line, im)
+                parts += if (page.vertical) LinkPart(box.bottom, box.top, im.href, box) else LinkPart(box.left, box.right, im.href, box)
+            }
+            parts.sortBy { it.start }
             var i = 0
-            while (i < runs.size) {
-                val href = runs[i].href
+            while (i < parts.size) {
+                val href = parts[i].href
                 if (href == null) { i++; continue }
                 var j = i
-                while (j + 1 < runs.size && runs[j + 1].href == href) j++
-                val start = page.margin + runs[i].x
-                val end = runEnd(page, runs[j])
+                while (j + 1 < parts.size && parts[j + 1].href == href) j++
+                val start = parts[i].start
+                val end = parts[j].end
+                // A picture alone in its link is the link; with text beside it the link is as high as the line.
+                val alone = parts[i].picture.takeIf { i == j }
                 out.add(
                     EpubLink(
                         // A transformed box moves its links with its paint (#28).
-                        rect = if (page.vertical) {
-                            io.github.yuroyami.kitepdf.core.KiteRectangle(acrossLow, start, acrossHigh, end)
-                        } else {
-                            movedRect(io.github.yuroyami.kitepdf.core.KiteRectangle(start, acrossLow, end, acrossHigh), displayTransformAt(page, line.paintRank))
+                        rect = when {
+                            page.vertical -> alone ?: KiteRectangle(acrossLow, start, acrossHigh, end)
+                            else -> movedRect(alone ?: KiteRectangle(start, acrossLow, end, acrossHigh), displayTransformAt(page, line.paintRank))
                         },
                         href = href,
                         kind = doc.linkKind(chapter, href),

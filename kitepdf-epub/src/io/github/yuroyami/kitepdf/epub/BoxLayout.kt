@@ -4545,7 +4545,7 @@ internal class BoxLayout(
             // A formula cell: emit a PlacedMath and advance the pen (#32).
             if (c.math != null) {
                 closeGroup(x)
-                mathSink?.add(PlacedMath(x + c.padBefore, c.math, c.color.color, c.mathText, alpha = c.color.alpha, visible = c.visible, speech = c.speech, ids = c.ids))
+                mathSink?.add(PlacedMath(x + c.padBefore, c.math, c.color.color, c.mathText, alpha = c.color.alpha, visible = c.visible, speech = c.speech, ids = c.ids, href = c.href))
                 x += c.padBefore + c.width + c.padAfter
                 spaces = 0; spacesWidth = 0.0
                 i++
@@ -4569,7 +4569,7 @@ internal class BoxLayout(
                             left + inset.inlineStart, c.imageWidth, c.imageHeight, picture.image, picture.svg, c.imageAlt, s.objectFit, picture.zipPath, c.element,
                             smooth = s.smoothImages, rise = c.shift + m.raise + up + if (s.flow == WritingMode.VERTICAL_LR) inset.blockStart else inset.blockEnd,
                             visible = c.visible, source = c.src, frame = picture.takeIf { framed },
-                            before = m.marginLeft + inset.inlineStart, after = m.marginRight + inset.inlineEnd,
+                            before = m.marginLeft + inset.inlineStart, after = m.marginRight + inset.inlineEnd, href = c.href,
                         ),
                     )
                 }

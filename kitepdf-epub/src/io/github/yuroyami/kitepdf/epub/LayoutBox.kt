@@ -278,6 +278,8 @@ internal class PlacedImage(
     /** The room before and after the image on its line, from the picture's margins, border and padding. */
     val before: Double = 0.0,
     val after: Double = 0.0,
+    /** The target of the link around the image, or null (#1206). */
+    val href: String? = null,
 )
 
 /** A formula placed on a line, its baseline on the line's, at document-space inline position [x] (#32). */
@@ -295,6 +297,8 @@ internal class PlacedMath(
     /** The pronunciation and the ids of the elements around the formula, as [PlacedRun] has them (#1195). */
     val speech: SpeechHint? = null,
     val ids: List<String> = emptyList(),
+    /** The target of the link around the formula, or null (#1206). */
+    val href: String? = null,
 )
 
 /**
