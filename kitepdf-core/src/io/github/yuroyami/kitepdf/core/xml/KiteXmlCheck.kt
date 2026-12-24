@@ -362,12 +362,12 @@ internal class XmlWellFormedness(private val s: String, private val limit: Int) 
         i = n
     }
 
-    private companion object {
+    internal companion object {
         const val XML_NAMESPACE = "http://www.w3.org/XML/1998/namespace"
-        val PREDEFINED = setOf("lt", "gt", "amp", "apos", "quot")
+        private val PREDEFINED = setOf("lt", "gt", "amp", "apos", "quot")
 
         /** `<!ENTITY`, a `%` for a parameter entity, and the name. */
-        val ENTITY_NAME = Regex("""<!ENTITY\s+(%\s+)?([^\s%"'>]+)""")
+        private val ENTITY_NAME = Regex("""<!ENTITY\s+(%\s+)?([^\s%"'>]+)""")
 
         fun Char.isXmlSpace(): Boolean = this == ' ' || this == '\t' || this == '\n' || this == '\r'
 

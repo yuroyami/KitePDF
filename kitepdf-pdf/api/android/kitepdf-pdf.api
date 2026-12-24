@@ -1489,17 +1489,6 @@ public final class io/github/yuroyami/kitepdf/crypto/Rc4 {
 	public final fun process ([B[B)[B
 }
 
-public final class io/github/yuroyami/kitepdf/crypto/Sha256 {
-	public static final field INSTANCE Lio/github/yuroyami/kitepdf/crypto/Sha256;
-	public final fun hash ([B)[B
-}
-
-public final class io/github/yuroyami/kitepdf/crypto/Sha512 {
-	public static final field INSTANCE Lio/github/yuroyami/kitepdf/crypto/Sha512;
-	public final fun hash ([B)[B
-	public final fun hash384 ([B)[B
-}
-
 public final class io/github/yuroyami/kitepdf/crypto/StandardSecurityHandler {
 	public static final field Companion Lio/github/yuroyami/kitepdf/crypto/StandardSecurityHandler$Companion;
 	public fun <init> (Lio/github/yuroyami/kitepdf/core/parser/PdfDictionary;[B[B[B)V

@@ -11,6 +11,39 @@ open annotation class io.github.yuroyami.kitepdf.core/KiteRawApi : kotlin/Annota
     constructor <init>() // io.github.yuroyami.kitepdf.core/KiteRawApi.<init>|<init>(){}[0]
 }
 
+final enum class io.github.yuroyami.kitepdf.core.crypto/Hash : kotlin/Enum<io.github.yuroyami.kitepdf.core.crypto/Hash> { // io.github.yuroyami.kitepdf.core.crypto/Hash|null[0]
+    enum entry SHA1 // io.github.yuroyami.kitepdf.core.crypto/Hash.SHA1|null[0]
+    enum entry SHA256 // io.github.yuroyami.kitepdf.core.crypto/Hash.SHA256|null[0]
+    enum entry SHA384 // io.github.yuroyami.kitepdf.core.crypto/Hash.SHA384|null[0]
+    enum entry SHA512 // io.github.yuroyami.kitepdf.core.crypto/Hash.SHA512|null[0]
+
+    final val digest // io.github.yuroyami.kitepdf.core.crypto/Hash.digest|{}digest[0]
+        final fun <get-digest>(): kotlin/Function1<kotlin/ByteArray, kotlin/ByteArray> // io.github.yuroyami.kitepdf.core.crypto/Hash.digest.<get-digest>|<get-digest>(){}[0]
+    final val entries // io.github.yuroyami.kitepdf.core.crypto/Hash.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<io.github.yuroyami.kitepdf.core.crypto/Hash> // io.github.yuroyami.kitepdf.core.crypto/Hash.entries.<get-entries>|<get-entries>#static(){}[0]
+    final val oid // io.github.yuroyami.kitepdf.core.crypto/Hash.oid|{}oid[0]
+        final fun <get-oid>(): kotlin/String // io.github.yuroyami.kitepdf.core.crypto/Hash.oid.<get-oid>|<get-oid>(){}[0]
+
+    final fun valueOf(kotlin/String): io.github.yuroyami.kitepdf.core.crypto/Hash // io.github.yuroyami.kitepdf.core.crypto/Hash.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<io.github.yuroyami.kitepdf.core.crypto/Hash> // io.github.yuroyami.kitepdf.core.crypto/Hash.values|values#static(){}[0]
+
+    final object Companion { // io.github.yuroyami.kitepdf.core.crypto/Hash.Companion|null[0]
+        final fun byOid(kotlin/String?): io.github.yuroyami.kitepdf.core.crypto/Hash? // io.github.yuroyami.kitepdf.core.crypto/Hash.Companion.byOid|byOid(kotlin.String?){}[0]
+    }
+}
+
+final enum class io.github.yuroyami.kitepdf.core.crypto/RevocationState : kotlin/Enum<io.github.yuroyami.kitepdf.core.crypto/RevocationState> { // io.github.yuroyami.kitepdf.core.crypto/RevocationState|null[0]
+    enum entry GOOD // io.github.yuroyami.kitepdf.core.crypto/RevocationState.GOOD|null[0]
+    enum entry REVOKED // io.github.yuroyami.kitepdf.core.crypto/RevocationState.REVOKED|null[0]
+    enum entry UNKNOWN // io.github.yuroyami.kitepdf.core.crypto/RevocationState.UNKNOWN|null[0]
+
+    final val entries // io.github.yuroyami.kitepdf.core.crypto/RevocationState.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<io.github.yuroyami.kitepdf.core.crypto/RevocationState> // io.github.yuroyami.kitepdf.core.crypto/RevocationState.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): io.github.yuroyami.kitepdf.core.crypto/RevocationState // io.github.yuroyami.kitepdf.core.crypto/RevocationState.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<io.github.yuroyami.kitepdf.core.crypto/RevocationState> // io.github.yuroyami.kitepdf.core.crypto/RevocationState.values|values#static(){}[0]
+}
+
 final enum class io.github.yuroyami.kitepdf.core.font/KiteCjkScript : kotlin/Enum<io.github.yuroyami.kitepdf.core.font/KiteCjkScript> { // io.github.yuroyami.kitepdf.core.font/KiteCjkScript|null[0]
     enum entry Japanese // io.github.yuroyami.kitepdf.core.font/KiteCjkScript.Japanese|null[0]
     enum entry Korean // io.github.yuroyami.kitepdf.core.font/KiteCjkScript.Korean|null[0]
@@ -76,6 +109,29 @@ final enum class io.github.yuroyami.kitepdf.core.render/ReaderImages : kotlin/En
     final fun values(): kotlin/Array<io.github.yuroyami.kitepdf.core.render/ReaderImages> // io.github.yuroyami.kitepdf.core.render/ReaderImages.values|values#static(){}[0]
 }
 
+final enum class io.github.yuroyami.kitepdf.core.xml/XmlCanonicalForm : kotlin/Enum<io.github.yuroyami.kitepdf.core.xml/XmlCanonicalForm> { // io.github.yuroyami.kitepdf.core.xml/XmlCanonicalForm|null[0]
+    enum entry Exclusive // io.github.yuroyami.kitepdf.core.xml/XmlCanonicalForm.Exclusive|null[0]
+    enum entry ExclusiveWithComments // io.github.yuroyami.kitepdf.core.xml/XmlCanonicalForm.ExclusiveWithComments|null[0]
+    enum entry Xml10 // io.github.yuroyami.kitepdf.core.xml/XmlCanonicalForm.Xml10|null[0]
+    enum entry Xml10WithComments // io.github.yuroyami.kitepdf.core.xml/XmlCanonicalForm.Xml10WithComments|null[0]
+    enum entry Xml11 // io.github.yuroyami.kitepdf.core.xml/XmlCanonicalForm.Xml11|null[0]
+    enum entry Xml11WithComments // io.github.yuroyami.kitepdf.core.xml/XmlCanonicalForm.Xml11WithComments|null[0]
+
+    final val entries // io.github.yuroyami.kitepdf.core.xml/XmlCanonicalForm.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<io.github.yuroyami.kitepdf.core.xml/XmlCanonicalForm> // io.github.yuroyami.kitepdf.core.xml/XmlCanonicalForm.entries.<get-entries>|<get-entries>#static(){}[0]
+    final val uri // io.github.yuroyami.kitepdf.core.xml/XmlCanonicalForm.uri|{}uri[0]
+        final fun <get-uri>(): kotlin/String // io.github.yuroyami.kitepdf.core.xml/XmlCanonicalForm.uri.<get-uri>|<get-uri>(){}[0]
+    final val withComments // io.github.yuroyami.kitepdf.core.xml/XmlCanonicalForm.withComments|{}withComments[0]
+        final fun <get-withComments>(): kotlin/Boolean // io.github.yuroyami.kitepdf.core.xml/XmlCanonicalForm.withComments.<get-withComments>|<get-withComments>(){}[0]
+
+    final fun valueOf(kotlin/String): io.github.yuroyami.kitepdf.core.xml/XmlCanonicalForm // io.github.yuroyami.kitepdf.core.xml/XmlCanonicalForm.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<io.github.yuroyami.kitepdf.core.xml/XmlCanonicalForm> // io.github.yuroyami.kitepdf.core.xml/XmlCanonicalForm.values|values#static(){}[0]
+
+    final object Companion { // io.github.yuroyami.kitepdf.core.xml/XmlCanonicalForm.Companion|null[0]
+        final fun of(kotlin/String?): io.github.yuroyami.kitepdf.core.xml/XmlCanonicalForm? // io.github.yuroyami.kitepdf.core.xml/XmlCanonicalForm.Companion.of|of(kotlin.String?){}[0]
+    }
+}
+
 final enum class io.github.yuroyami.kitepdf.core/KiteLineEnd : kotlin/Enum<io.github.yuroyami.kitepdf.core/KiteLineEnd> { // io.github.yuroyami.kitepdf.core/KiteLineEnd|null[0]
     enum entry HARD // io.github.yuroyami.kitepdf.core/KiteLineEnd.HARD|null[0]
     enum entry HYPHEN // io.github.yuroyami.kitepdf.core/KiteLineEnd.HYPHEN|null[0]
@@ -127,6 +183,18 @@ final enum class io.github.yuroyami.kitepdf.core/KiteReadingFlow : kotlin/Enum<i
     final fun values(): kotlin/Array<io.github.yuroyami.kitepdf.core/KiteReadingFlow> // io.github.yuroyami.kitepdf.core/KiteReadingFlow.values|values#static(){}[0]
 }
 
+final enum class io.github.yuroyami.kitepdf.core/KiteRevocation : kotlin/Enum<io.github.yuroyami.kitepdf.core/KiteRevocation> { // io.github.yuroyami.kitepdf.core/KiteRevocation|null[0]
+    enum entry Good // io.github.yuroyami.kitepdf.core/KiteRevocation.Good|null[0]
+    enum entry Revoked // io.github.yuroyami.kitepdf.core/KiteRevocation.Revoked|null[0]
+    enum entry Unknown // io.github.yuroyami.kitepdf.core/KiteRevocation.Unknown|null[0]
+
+    final val entries // io.github.yuroyami.kitepdf.core/KiteRevocation.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<io.github.yuroyami.kitepdf.core/KiteRevocation> // io.github.yuroyami.kitepdf.core/KiteRevocation.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): io.github.yuroyami.kitepdf.core/KiteRevocation // io.github.yuroyami.kitepdf.core/KiteRevocation.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<io.github.yuroyami.kitepdf.core/KiteRevocation> // io.github.yuroyami.kitepdf.core/KiteRevocation.values|values#static(){}[0]
+}
+
 final enum class io.github.yuroyami.kitepdf.core/KiteRole : kotlin/Enum<io.github.yuroyami.kitepdf.core/KiteRole> { // io.github.yuroyami.kitepdf.core/KiteRole|null[0]
     enum entry CAPTION // io.github.yuroyami.kitepdf.core/KiteRole.CAPTION|null[0]
     enum entry CODE // io.github.yuroyami.kitepdf.core/KiteRole.CODE|null[0]
@@ -143,6 +211,38 @@ final enum class io.github.yuroyami.kitepdf.core/KiteRole : kotlin/Enum<io.githu
 
     final fun valueOf(kotlin/String): io.github.yuroyami.kitepdf.core/KiteRole // io.github.yuroyami.kitepdf.core/KiteRole.valueOf|valueOf#static(kotlin.String){}[0]
     final fun values(): kotlin/Array<io.github.yuroyami.kitepdf.core/KiteRole> // io.github.yuroyami.kitepdf.core/KiteRole.values|values#static(){}[0]
+}
+
+final enum class io.github.yuroyami.kitepdf.core/KiteSignatureMethod : kotlin/Enum<io.github.yuroyami.kitepdf.core/KiteSignatureMethod> { // io.github.yuroyami.kitepdf.core/KiteSignatureMethod|null[0]
+    enum entry EcdsaSha256 // io.github.yuroyami.kitepdf.core/KiteSignatureMethod.EcdsaSha256|null[0]
+    enum entry EcdsaSha384 // io.github.yuroyami.kitepdf.core/KiteSignatureMethod.EcdsaSha384|null[0]
+    enum entry EcdsaSha512 // io.github.yuroyami.kitepdf.core/KiteSignatureMethod.EcdsaSha512|null[0]
+    enum entry RsaPssSha256 // io.github.yuroyami.kitepdf.core/KiteSignatureMethod.RsaPssSha256|null[0]
+    enum entry RsaPssSha384 // io.github.yuroyami.kitepdf.core/KiteSignatureMethod.RsaPssSha384|null[0]
+    enum entry RsaPssSha512 // io.github.yuroyami.kitepdf.core/KiteSignatureMethod.RsaPssSha512|null[0]
+    enum entry RsaSha256 // io.github.yuroyami.kitepdf.core/KiteSignatureMethod.RsaSha256|null[0]
+    enum entry RsaSha384 // io.github.yuroyami.kitepdf.core/KiteSignatureMethod.RsaSha384|null[0]
+    enum entry RsaSha512 // io.github.yuroyami.kitepdf.core/KiteSignatureMethod.RsaSha512|null[0]
+
+    final val entries // io.github.yuroyami.kitepdf.core/KiteSignatureMethod.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<io.github.yuroyami.kitepdf.core/KiteSignatureMethod> // io.github.yuroyami.kitepdf.core/KiteSignatureMethod.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): io.github.yuroyami.kitepdf.core/KiteSignatureMethod // io.github.yuroyami.kitepdf.core/KiteSignatureMethod.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<io.github.yuroyami.kitepdf.core/KiteSignatureMethod> // io.github.yuroyami.kitepdf.core/KiteSignatureMethod.values|values#static(){}[0]
+}
+
+final enum class io.github.yuroyami.kitepdf.core/KiteSignatureStatus : kotlin/Enum<io.github.yuroyami.kitepdf.core/KiteSignatureStatus> { // io.github.yuroyami.kitepdf.core/KiteSignatureStatus|null[0]
+    enum entry DigestMismatch // io.github.yuroyami.kitepdf.core/KiteSignatureStatus.DigestMismatch|null[0]
+    enum entry Invalid // io.github.yuroyami.kitepdf.core/KiteSignatureStatus.Invalid|null[0]
+    enum entry Malformed // io.github.yuroyami.kitepdf.core/KiteSignatureStatus.Malformed|null[0]
+    enum entry Unsupported // io.github.yuroyami.kitepdf.core/KiteSignatureStatus.Unsupported|null[0]
+    enum entry Valid // io.github.yuroyami.kitepdf.core/KiteSignatureStatus.Valid|null[0]
+
+    final val entries // io.github.yuroyami.kitepdf.core/KiteSignatureStatus.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<io.github.yuroyami.kitepdf.core/KiteSignatureStatus> // io.github.yuroyami.kitepdf.core/KiteSignatureStatus.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): io.github.yuroyami.kitepdf.core/KiteSignatureStatus // io.github.yuroyami.kitepdf.core/KiteSignatureStatus.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<io.github.yuroyami.kitepdf.core/KiteSignatureStatus> // io.github.yuroyami.kitepdf.core/KiteSignatureStatus.values|values#static(){}[0]
 }
 
 final enum class io.github.yuroyami.kitepdf.core/KiteWarningKind : kotlin/Enum<io.github.yuroyami.kitepdf.core/KiteWarningKind> { // io.github.yuroyami.kitepdf.core/KiteWarningKind|null[0]
@@ -182,6 +282,11 @@ abstract fun interface io.github.yuroyami.kitepdf.core/KiteWarningListener { // 
 
 abstract fun interface io.github.yuroyami.kitepdf.core/KiteWarningSink { // io.github.yuroyami.kitepdf.core/KiteWarningSink|null[0]
     abstract fun warn(kotlin/String) // io.github.yuroyami.kitepdf.core/KiteWarningSink.warn|warn(kotlin.String){}[0]
+}
+
+abstract interface io.github.yuroyami.kitepdf.core.crypto/XmlSignatureSource { // io.github.yuroyami.kitepdf.core.crypto/XmlSignatureSource|null[0]
+    abstract fun resolve(kotlin/String): io.github.yuroyami.kitepdf.core.crypto/XmlSignedContent // io.github.yuroyami.kitepdf.core.crypto/XmlSignatureSource.resolve|resolve(kotlin.String){}[0]
+    open fun transform(io.github.yuroyami.kitepdf.core.xml/XmlInfoset.Element, io.github.yuroyami.kitepdf.core.crypto/XmlSignedContent.Found, kotlin/ByteArray): kotlin/ByteArray? // io.github.yuroyami.kitepdf.core.crypto/XmlSignatureSource.transform|transform(io.github.yuroyami.kitepdf.core.xml.XmlInfoset.Element;io.github.yuroyami.kitepdf.core.crypto.XmlSignedContent.Found;kotlin.ByteArray){}[0]
 }
 
 abstract interface io.github.yuroyami.kitepdf.core.filters/PdfFilter { // io.github.yuroyami.kitepdf.core.filters/PdfFilter|null[0]
@@ -362,6 +467,261 @@ final class <#A: kotlin/Any> io.github.yuroyami.kitepdf.core.render/KiteBitmapCa
 
 final class io.github.yuroyami.kitepdf.core.compression/InflateException : kotlin/RuntimeException { // io.github.yuroyami.kitepdf.core.compression/InflateException|null[0]
     constructor <init>(kotlin/String, kotlin/Throwable? = ...) // io.github.yuroyami.kitepdf.core.compression/InflateException.<init>|<init>(kotlin.String;kotlin.Throwable?){}[0]
+}
+
+final class io.github.yuroyami.kitepdf.core.crypto/Asn1Node { // io.github.yuroyami.kitepdf.core.crypto/Asn1Node|null[0]
+    final val bytes // io.github.yuroyami.kitepdf.core.crypto/Asn1Node.bytes|{}bytes[0]
+        final fun <get-bytes>(): kotlin/ByteArray // io.github.yuroyami.kitepdf.core.crypto/Asn1Node.bytes.<get-bytes>|<get-bytes>(){}[0]
+    final val children // io.github.yuroyami.kitepdf.core.crypto/Asn1Node.children|{}children[0]
+        final fun <get-children>(): kotlin.collections/List<io.github.yuroyami.kitepdf.core.crypto/Asn1Node> // io.github.yuroyami.kitepdf.core.crypto/Asn1Node.children.<get-children>|<get-children>(){}[0]
+    final val constructed // io.github.yuroyami.kitepdf.core.crypto/Asn1Node.constructed|{}constructed[0]
+        final fun <get-constructed>(): kotlin/Boolean // io.github.yuroyami.kitepdf.core.crypto/Asn1Node.constructed.<get-constructed>|<get-constructed>(){}[0]
+    final val contentEnd // io.github.yuroyami.kitepdf.core.crypto/Asn1Node.contentEnd|{}contentEnd[0]
+        final fun <get-contentEnd>(): kotlin/Int // io.github.yuroyami.kitepdf.core.crypto/Asn1Node.contentEnd.<get-contentEnd>|<get-contentEnd>(){}[0]
+    final val contentStart // io.github.yuroyami.kitepdf.core.crypto/Asn1Node.contentStart|{}contentStart[0]
+        final fun <get-contentStart>(): kotlin/Int // io.github.yuroyami.kitepdf.core.crypto/Asn1Node.contentStart.<get-contentStart>|<get-contentStart>(){}[0]
+    final val end // io.github.yuroyami.kitepdf.core.crypto/Asn1Node.end|{}end[0]
+        final fun <get-end>(): kotlin/Int // io.github.yuroyami.kitepdf.core.crypto/Asn1Node.end.<get-end>|<get-end>(){}[0]
+    final val start // io.github.yuroyami.kitepdf.core.crypto/Asn1Node.start|{}start[0]
+        final fun <get-start>(): kotlin/Int // io.github.yuroyami.kitepdf.core.crypto/Asn1Node.start.<get-start>|<get-start>(){}[0]
+    final val tag // io.github.yuroyami.kitepdf.core.crypto/Asn1Node.tag|{}tag[0]
+        final fun <get-tag>(): kotlin/Int // io.github.yuroyami.kitepdf.core.crypto/Asn1Node.tag.<get-tag>|<get-tag>(){}[0]
+
+    final fun bitString(): kotlin/ByteArray? // io.github.yuroyami.kitepdf.core.crypto/Asn1Node.bitString|bitString(){}[0]
+    final fun content(): kotlin/ByteArray // io.github.yuroyami.kitepdf.core.crypto/Asn1Node.content|content(){}[0]
+    final fun context(kotlin/Int): io.github.yuroyami.kitepdf.core.crypto/Asn1Node? // io.github.yuroyami.kitepdf.core.crypto/Asn1Node.context|context(kotlin.Int){}[0]
+    final fun encoded(): kotlin/ByteArray // io.github.yuroyami.kitepdf.core.crypto/Asn1Node.encoded|encoded(){}[0]
+    final fun integer(): io.github.yuroyami.kitepdf.core.crypto/BigNat? // io.github.yuroyami.kitepdf.core.crypto/Asn1Node.integer|integer(){}[0]
+    final fun oid(): kotlin/String? // io.github.yuroyami.kitepdf.core.crypto/Asn1Node.oid|oid(){}[0]
+    final fun string(): kotlin/String? // io.github.yuroyami.kitepdf.core.crypto/Asn1Node.string|string(){}[0]
+    final fun time(): kotlin/String? // io.github.yuroyami.kitepdf.core.crypto/Asn1Node.time|time(){}[0]
+}
+
+final class io.github.yuroyami.kitepdf.core.crypto/Asn1Time { // io.github.yuroyami.kitepdf.core.crypto/Asn1Time|null[0]
+    constructor <init>(kotlin/Int, kotlin/Int, kotlin/Int, kotlin/Int, kotlin/Int, kotlin/Int, kotlin/Char, kotlin/Int, kotlin/Int) // io.github.yuroyami.kitepdf.core.crypto/Asn1Time.<init>|<init>(kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Char;kotlin.Int;kotlin.Int){}[0]
+
+    final val day // io.github.yuroyami.kitepdf.core.crypto/Asn1Time.day|{}day[0]
+        final fun <get-day>(): kotlin/Int // io.github.yuroyami.kitepdf.core.crypto/Asn1Time.day.<get-day>|<get-day>(){}[0]
+    final val hour // io.github.yuroyami.kitepdf.core.crypto/Asn1Time.hour|{}hour[0]
+        final fun <get-hour>(): kotlin/Int // io.github.yuroyami.kitepdf.core.crypto/Asn1Time.hour.<get-hour>|<get-hour>(){}[0]
+    final val minute // io.github.yuroyami.kitepdf.core.crypto/Asn1Time.minute|{}minute[0]
+        final fun <get-minute>(): kotlin/Int // io.github.yuroyami.kitepdf.core.crypto/Asn1Time.minute.<get-minute>|<get-minute>(){}[0]
+    final val month // io.github.yuroyami.kitepdf.core.crypto/Asn1Time.month|{}month[0]
+        final fun <get-month>(): kotlin/Int // io.github.yuroyami.kitepdf.core.crypto/Asn1Time.month.<get-month>|<get-month>(){}[0]
+    final val second // io.github.yuroyami.kitepdf.core.crypto/Asn1Time.second|{}second[0]
+        final fun <get-second>(): kotlin/Int // io.github.yuroyami.kitepdf.core.crypto/Asn1Time.second.<get-second>|<get-second>(){}[0]
+    final val seconds // io.github.yuroyami.kitepdf.core.crypto/Asn1Time.seconds|{}seconds[0]
+        final fun <get-seconds>(): kotlin/Long // io.github.yuroyami.kitepdf.core.crypto/Asn1Time.seconds.<get-seconds>|<get-seconds>(){}[0]
+    final val year // io.github.yuroyami.kitepdf.core.crypto/Asn1Time.year|{}year[0]
+        final fun <get-year>(): kotlin/Int // io.github.yuroyami.kitepdf.core.crypto/Asn1Time.year.<get-year>|<get-year>(){}[0]
+    final val zoneHour // io.github.yuroyami.kitepdf.core.crypto/Asn1Time.zoneHour|{}zoneHour[0]
+        final fun <get-zoneHour>(): kotlin/Int // io.github.yuroyami.kitepdf.core.crypto/Asn1Time.zoneHour.<get-zoneHour>|<get-zoneHour>(){}[0]
+    final val zoneMinute // io.github.yuroyami.kitepdf.core.crypto/Asn1Time.zoneMinute|{}zoneMinute[0]
+        final fun <get-zoneMinute>(): kotlin/Int // io.github.yuroyami.kitepdf.core.crypto/Asn1Time.zoneMinute.<get-zoneMinute>|<get-zoneMinute>(){}[0]
+    final val zoneSign // io.github.yuroyami.kitepdf.core.crypto/Asn1Time.zoneSign|{}zoneSign[0]
+        final fun <get-zoneSign>(): kotlin/Char // io.github.yuroyami.kitepdf.core.crypto/Asn1Time.zoneSign.<get-zoneSign>|<get-zoneSign>(){}[0]
+
+    final object Companion { // io.github.yuroyami.kitepdf.core.crypto/Asn1Time.Companion|null[0]
+        final fun parse(kotlin/String?): io.github.yuroyami.kitepdf.core.crypto/Asn1Time? // io.github.yuroyami.kitepdf.core.crypto/Asn1Time.Companion.parse|parse(kotlin.String?){}[0]
+    }
+}
+
+final class io.github.yuroyami.kitepdf.core.crypto/BigNat : kotlin/Comparable<io.github.yuroyami.kitepdf.core.crypto/BigNat> { // io.github.yuroyami.kitepdf.core.crypto/BigNat|null[0]
+    final fun compareTo(io.github.yuroyami.kitepdf.core.crypto/BigNat): kotlin/Int // io.github.yuroyami.kitepdf.core.crypto/BigNat.compareTo|compareTo(io.github.yuroyami.kitepdf.core.crypto.BigNat){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // io.github.yuroyami.kitepdf.core.crypto/BigNat.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // io.github.yuroyami.kitepdf.core.crypto/BigNat.hashCode|hashCode(){}[0]
+    final fun toBytes(kotlin/Int = ...): kotlin/ByteArray? // io.github.yuroyami.kitepdf.core.crypto/BigNat.toBytes|toBytes(kotlin.Int){}[0]
+
+    final object Companion { // io.github.yuroyami.kitepdf.core.crypto/BigNat.Companion|null[0]
+        final fun fromBytes(kotlin/ByteArray, kotlin/Int = ..., kotlin/Int = ...): io.github.yuroyami.kitepdf.core.crypto/BigNat // io.github.yuroyami.kitepdf.core.crypto/BigNat.Companion.fromBytes|fromBytes(kotlin.ByteArray;kotlin.Int;kotlin.Int){}[0]
+    }
+}
+
+final class io.github.yuroyami.kitepdf.core.crypto/CertificateTrust { // io.github.yuroyami.kitepdf.core.crypto/CertificateTrust|null[0]
+    constructor <init>(kotlin.collections/List<kotlin/ByteArray>, kotlin.collections/List<kotlin/ByteArray> = ...) // io.github.yuroyami.kitepdf.core.crypto/CertificateTrust.<init>|<init>(kotlin.collections.List<kotlin.ByteArray>;kotlin.collections.List<kotlin.ByteArray>){}[0]
+
+    final val anchors // io.github.yuroyami.kitepdf.core.crypto/CertificateTrust.anchors|{}anchors[0]
+        final fun <get-anchors>(): kotlin.collections/List<io.github.yuroyami.kitepdf.core.crypto/X509> // io.github.yuroyami.kitepdf.core.crypto/CertificateTrust.anchors.<get-anchors>|<get-anchors>(){}[0]
+
+    final fun add(kotlin.collections/List<io.github.yuroyami.kitepdf.core.crypto/Crl>, kotlin.collections/List<io.github.yuroyami.kitepdf.core.crypto/OcspResponse>) // io.github.yuroyami.kitepdf.core.crypto/CertificateTrust.add|add(kotlin.collections.List<io.github.yuroyami.kitepdf.core.crypto.Crl>;kotlin.collections.List<io.github.yuroyami.kitepdf.core.crypto.OcspResponse>){}[0]
+    final fun anchorIn(kotlin.collections/List<io.github.yuroyami.kitepdf.core.crypto/X509>): kotlin/Int // io.github.yuroyami.kitepdf.core.crypto/CertificateTrust.anchorIn|anchorIn(kotlin.collections.List<io.github.yuroyami.kitepdf.core.crypto.X509>){}[0]
+    final fun chainOf(io.github.yuroyami.kitepdf.core.crypto/X509, kotlin.collections/List<io.github.yuroyami.kitepdf.core.crypto/X509>): kotlin.collections/List<io.github.yuroyami.kitepdf.core.crypto/X509> // io.github.yuroyami.kitepdf.core.crypto/CertificateTrust.chainOf|chainOf(io.github.yuroyami.kitepdf.core.crypto.X509;kotlin.collections.List<io.github.yuroyami.kitepdf.core.crypto.X509>){}[0]
+    final fun expiredIn(kotlin.collections/List<io.github.yuroyami.kitepdf.core.crypto/X509>, kotlin/Int, kotlin/Long): io.github.yuroyami.kitepdf.core.crypto/X509? // io.github.yuroyami.kitepdf.core.crypto/CertificateTrust.expiredIn|expiredIn(kotlin.collections.List<io.github.yuroyami.kitepdf.core.crypto.X509>;kotlin.Int;kotlin.Long){}[0]
+    final fun judge(io.github.yuroyami.kitepdf.core.crypto/X509, kotlin.collections/List<io.github.yuroyami.kitepdf.core.crypto/X509>, kotlin/Boolean, kotlin/Long?): io.github.yuroyami.kitepdf.core.crypto/SignerTrust // io.github.yuroyami.kitepdf.core.crypto/CertificateTrust.judge|judge(io.github.yuroyami.kitepdf.core.crypto.X509;kotlin.collections.List<io.github.yuroyami.kitepdf.core.crypto.X509>;kotlin.Boolean;kotlin.Long?){}[0]
+    final fun pathProblem(kotlin.collections/List<io.github.yuroyami.kitepdf.core.crypto/X509>, kotlin/Int): kotlin/String? // io.github.yuroyami.kitepdf.core.crypto/CertificateTrust.pathProblem|pathProblem(kotlin.collections.List<io.github.yuroyami.kitepdf.core.crypto.X509>;kotlin.Int){}[0]
+    final fun purposeProblem(io.github.yuroyami.kitepdf.core.crypto/X509): kotlin/String? // io.github.yuroyami.kitepdf.core.crypto/CertificateTrust.purposeProblem|purposeProblem(io.github.yuroyami.kitepdf.core.crypto.X509){}[0]
+    final fun revocationOf(io.github.yuroyami.kitepdf.core.crypto/X509, io.github.yuroyami.kitepdf.core.crypto/X509?, kotlin/Long?): io.github.yuroyami.kitepdf.core.crypto/RevocationResult // io.github.yuroyami.kitepdf.core.crypto/CertificateTrust.revocationOf|revocationOf(io.github.yuroyami.kitepdf.core.crypto.X509;io.github.yuroyami.kitepdf.core.crypto.X509?;kotlin.Long?){}[0]
+    final fun revocationsOf(kotlin.collections/List<io.github.yuroyami.kitepdf.core.crypto/X509>, kotlin/Int, kotlin/Boolean, kotlin/Long?): kotlin.collections/List<io.github.yuroyami.kitepdf.core.crypto/RevocationResult> // io.github.yuroyami.kitepdf.core.crypto/CertificateTrust.revocationsOf|revocationsOf(kotlin.collections.List<io.github.yuroyami.kitepdf.core.crypto.X509>;kotlin.Int;kotlin.Boolean;kotlin.Long?){}[0]
+    final fun timeStampingProblem(io.github.yuroyami.kitepdf.core.crypto/X509): kotlin/String? // io.github.yuroyami.kitepdf.core.crypto/CertificateTrust.timeStampingProblem|timeStampingProblem(io.github.yuroyami.kitepdf.core.crypto.X509){}[0]
+}
+
+final class io.github.yuroyami.kitepdf.core.crypto/Crl { // io.github.yuroyami.kitepdf.core.crypto/Crl|null[0]
+    final object Companion { // io.github.yuroyami.kitepdf.core.crypto/Crl.Companion|null[0]
+        final fun parse(kotlin/ByteArray, kotlin/Int = ...): io.github.yuroyami.kitepdf.core.crypto/Crl? // io.github.yuroyami.kitepdf.core.crypto/Crl.Companion.parse|parse(kotlin.ByteArray;kotlin.Int){}[0]
+    }
+}
+
+final class io.github.yuroyami.kitepdf.core.crypto/OcspResponse { // io.github.yuroyami.kitepdf.core.crypto/OcspResponse|null[0]
+    final object Companion { // io.github.yuroyami.kitepdf.core.crypto/OcspResponse.Companion|null[0]
+        final fun parse(kotlin/ByteArray, kotlin/Int = ...): io.github.yuroyami.kitepdf.core.crypto/OcspResponse? // io.github.yuroyami.kitepdf.core.crypto/OcspResponse.Companion.parse|parse(kotlin.ByteArray;kotlin.Int){}[0]
+    }
+}
+
+final class io.github.yuroyami.kitepdf.core.crypto/RevocationResult { // io.github.yuroyami.kitepdf.core.crypto/RevocationResult|null[0]
+    final val revokedAt // io.github.yuroyami.kitepdf.core.crypto/RevocationResult.revokedAt|{}revokedAt[0]
+        final fun <get-revokedAt>(): kotlin/String? // io.github.yuroyami.kitepdf.core.crypto/RevocationResult.revokedAt.<get-revokedAt>|<get-revokedAt>(){}[0]
+    final val state // io.github.yuroyami.kitepdf.core.crypto/RevocationResult.state|{}state[0]
+        final fun <get-state>(): io.github.yuroyami.kitepdf.core.crypto/RevocationState // io.github.yuroyami.kitepdf.core.crypto/RevocationResult.state.<get-state>|<get-state>(){}[0]
+
+    final object Companion { // io.github.yuroyami.kitepdf.core.crypto/RevocationResult.Companion|null[0]
+        final val UNKNOWN // io.github.yuroyami.kitepdf.core.crypto/RevocationResult.Companion.UNKNOWN|{}UNKNOWN[0]
+            final fun <get-UNKNOWN>(): io.github.yuroyami.kitepdf.core.crypto/RevocationResult // io.github.yuroyami.kitepdf.core.crypto/RevocationResult.Companion.UNKNOWN.<get-UNKNOWN>|<get-UNKNOWN>(){}[0]
+    }
+}
+
+final class io.github.yuroyami.kitepdf.core.crypto/SignerTrust { // io.github.yuroyami.kitepdf.core.crypto/SignerTrust|null[0]
+    final val certificatesValidAtSigning // io.github.yuroyami.kitepdf.core.crypto/SignerTrust.certificatesValidAtSigning|{}certificatesValidAtSigning[0]
+        final fun <get-certificatesValidAtSigning>(): kotlin/Boolean? // io.github.yuroyami.kitepdf.core.crypto/SignerTrust.certificatesValidAtSigning.<get-certificatesValidAtSigning>|<get-certificatesValidAtSigning>(){}[0]
+    final val chain // io.github.yuroyami.kitepdf.core.crypto/SignerTrust.chain|{}chain[0]
+        final fun <get-chain>(): kotlin.collections/List<io.github.yuroyami.kitepdf.core/KiteCertificate> // io.github.yuroyami.kitepdf.core.crypto/SignerTrust.chain.<get-chain>|<get-chain>(){}[0]
+    final val isTrusted // io.github.yuroyami.kitepdf.core.crypto/SignerTrust.isTrusted|{}isTrusted[0]
+        final fun <get-isTrusted>(): kotlin/Boolean // io.github.yuroyami.kitepdf.core.crypto/SignerTrust.isTrusted.<get-isTrusted>|<get-isTrusted>(){}[0]
+    final val problem // io.github.yuroyami.kitepdf.core.crypto/SignerTrust.problem|{}problem[0]
+        final fun <get-problem>(): kotlin/String? // io.github.yuroyami.kitepdf.core.crypto/SignerTrust.problem.<get-problem>|<get-problem>(){}[0]
+}
+
+final class io.github.yuroyami.kitepdf.core.crypto/X509 { // io.github.yuroyami.kitepdf.core.crypto/X509|null[0]
+    final val commonName // io.github.yuroyami.kitepdf.core.crypto/X509.commonName|{}commonName[0]
+        final fun <get-commonName>(): kotlin/String // io.github.yuroyami.kitepdf.core.crypto/X509.commonName.<get-commonName>|<get-commonName>(){}[0]
+    final val der // io.github.yuroyami.kitepdf.core.crypto/X509.der|{}der[0]
+        final fun <get-der>(): kotlin/ByteArray // io.github.yuroyami.kitepdf.core.crypto/X509.der.<get-der>|<get-der>(){}[0]
+    final val issuer // io.github.yuroyami.kitepdf.core.crypto/X509.issuer|{}issuer[0]
+        final fun <get-issuer>(): kotlin/String // io.github.yuroyami.kitepdf.core.crypto/X509.issuer.<get-issuer>|<get-issuer>(){}[0]
+    final val issuerDer // io.github.yuroyami.kitepdf.core.crypto/X509.issuerDer|{}issuerDer[0]
+        final fun <get-issuerDer>(): kotlin/ByteArray // io.github.yuroyami.kitepdf.core.crypto/X509.issuerDer.<get-issuerDer>|<get-issuerDer>(){}[0]
+    final val key // io.github.yuroyami.kitepdf.core.crypto/X509.key|{}key[0]
+        final fun <get-key>(): io.github.yuroyami.kitepdf.core.crypto/PublicKey? // io.github.yuroyami.kitepdf.core.crypto/X509.key.<get-key>|<get-key>(){}[0]
+    final val notAfter // io.github.yuroyami.kitepdf.core.crypto/X509.notAfter|{}notAfter[0]
+        final fun <get-notAfter>(): kotlin/String? // io.github.yuroyami.kitepdf.core.crypto/X509.notAfter.<get-notAfter>|<get-notAfter>(){}[0]
+    final val notBefore // io.github.yuroyami.kitepdf.core.crypto/X509.notBefore|{}notBefore[0]
+        final fun <get-notBefore>(): kotlin/String? // io.github.yuroyami.kitepdf.core.crypto/X509.notBefore.<get-notBefore>|<get-notBefore>(){}[0]
+    final val serial // io.github.yuroyami.kitepdf.core.crypto/X509.serial|{}serial[0]
+        final fun <get-serial>(): io.github.yuroyami.kitepdf.core.crypto/BigNat // io.github.yuroyami.kitepdf.core.crypto/X509.serial.<get-serial>|<get-serial>(){}[0]
+    final val serialHex // io.github.yuroyami.kitepdf.core.crypto/X509.serialHex|{}serialHex[0]
+        final fun <get-serialHex>(): kotlin/String // io.github.yuroyami.kitepdf.core.crypto/X509.serialHex.<get-serialHex>|<get-serialHex>(){}[0]
+    final val subject // io.github.yuroyami.kitepdf.core.crypto/X509.subject|{}subject[0]
+        final fun <get-subject>(): kotlin/String // io.github.yuroyami.kitepdf.core.crypto/X509.subject.<get-subject>|<get-subject>(){}[0]
+    final val subjectDer // io.github.yuroyami.kitepdf.core.crypto/X509.subjectDer|{}subjectDer[0]
+        final fun <get-subjectDer>(): kotlin/ByteArray // io.github.yuroyami.kitepdf.core.crypto/X509.subjectDer.<get-subjectDer>|<get-subjectDer>(){}[0]
+    final val subjectKeyId // io.github.yuroyami.kitepdf.core.crypto/X509.subjectKeyId|{}subjectKeyId[0]
+        final fun <get-subjectKeyId>(): kotlin/ByteArray? // io.github.yuroyami.kitepdf.core.crypto/X509.subjectKeyId.<get-subjectKeyId>|<get-subjectKeyId>(){}[0]
+
+    final fun signedBy(io.github.yuroyami.kitepdf.core.crypto/X509): kotlin/Boolean // io.github.yuroyami.kitepdf.core.crypto/X509.signedBy|signedBy(io.github.yuroyami.kitepdf.core.crypto.X509){}[0]
+
+    final object Companion { // io.github.yuroyami.kitepdf.core.crypto/X509.Companion|null[0]
+        final fun parse(kotlin/ByteArray, kotlin/Int = ...): io.github.yuroyami.kitepdf.core.crypto/X509? // io.github.yuroyami.kitepdf.core.crypto/X509.Companion.parse|parse(kotlin.ByteArray;kotlin.Int){}[0]
+    }
+}
+
+final class io.github.yuroyami.kitepdf.core.crypto/XmlSignature { // io.github.yuroyami.kitepdf.core.crypto/XmlSignature|null[0]
+    constructor <init>(io.github.yuroyami.kitepdf.core.xml/XmlInfoset, io.github.yuroyami.kitepdf.core.xml/XmlInfoset.Element) // io.github.yuroyami.kitepdf.core.crypto/XmlSignature.<init>|<init>(io.github.yuroyami.kitepdf.core.xml.XmlInfoset;io.github.yuroyami.kitepdf.core.xml.XmlInfoset.Element){}[0]
+
+    final val certificates // io.github.yuroyami.kitepdf.core.crypto/XmlSignature.certificates|{}certificates[0]
+        final fun <get-certificates>(): kotlin.collections/List<kotlin/ByteArray> // io.github.yuroyami.kitepdf.core.crypto/XmlSignature.certificates.<get-certificates>|<get-certificates>(){}[0]
+    final val element // io.github.yuroyami.kitepdf.core.crypto/XmlSignature.element|{}element[0]
+        final fun <get-element>(): io.github.yuroyami.kitepdf.core.xml/XmlInfoset.Element // io.github.yuroyami.kitepdf.core.crypto/XmlSignature.element.<get-element>|<get-element>(){}[0]
+    final val id // io.github.yuroyami.kitepdf.core.crypto/XmlSignature.id|{}id[0]
+        final fun <get-id>(): kotlin/String? // io.github.yuroyami.kitepdf.core.crypto/XmlSignature.id.<get-id>|<get-id>(){}[0]
+    final val objects // io.github.yuroyami.kitepdf.core.crypto/XmlSignature.objects|{}objects[0]
+        final fun <get-objects>(): kotlin.collections/List<io.github.yuroyami.kitepdf.core.xml/XmlInfoset.Element> // io.github.yuroyami.kitepdf.core.crypto/XmlSignature.objects.<get-objects>|<get-objects>(){}[0]
+
+    final fun verify(io.github.yuroyami.kitepdf.core.crypto/XmlSignatureSource, kotlin.collections/List<kotlin/ByteArray> = ...): io.github.yuroyami.kitepdf.core.crypto/XmlSignatureResult // io.github.yuroyami.kitepdf.core.crypto/XmlSignature.verify|verify(io.github.yuroyami.kitepdf.core.crypto.XmlSignatureSource;kotlin.collections.List<kotlin.ByteArray>){}[0]
+
+    final object Companion { // io.github.yuroyami.kitepdf.core.crypto/XmlSignature.Companion|null[0]
+        final const val NAMESPACE // io.github.yuroyami.kitepdf.core.crypto/XmlSignature.Companion.NAMESPACE|{}NAMESPACE[0]
+            final fun <get-NAMESPACE>(): kotlin/String // io.github.yuroyami.kitepdf.core.crypto/XmlSignature.Companion.NAMESPACE.<get-NAMESPACE>|<get-NAMESPACE>(){}[0]
+    }
+}
+
+final class io.github.yuroyami.kitepdf.core.crypto/XmlSignatureDraft { // io.github.yuroyami.kitepdf.core.crypto/XmlSignatureDraft|null[0]
+    constructor <init>(io.github.yuroyami.kitepdf.core/KiteSignatureMethod, kotlin.collections/List<kotlin/ByteArray>, kotlin/String, io.github.yuroyami.kitepdf.core.xml/XmlCanonicalForm, io.github.yuroyami.kitepdf.core.xml/XmlCanonicalForm?, kotlin.collections/List<io.github.yuroyami.kitepdf.core.crypto/XmlSignatureDraft.SignedObject>, kotlin/Function1<kotlin/String, kotlin/String>) // io.github.yuroyami.kitepdf.core.crypto/XmlSignatureDraft.<init>|<init>(io.github.yuroyami.kitepdf.core.KiteSignatureMethod;kotlin.collections.List<kotlin.ByteArray>;kotlin.String;io.github.yuroyami.kitepdf.core.xml.XmlCanonicalForm;io.github.yuroyami.kitepdf.core.xml.XmlCanonicalForm?;kotlin.collections.List<io.github.yuroyami.kitepdf.core.crypto.XmlSignatureDraft.SignedObject>;kotlin.Function1<kotlin.String,kotlin.String>){}[0]
+
+    final val signedBytes // io.github.yuroyami.kitepdf.core.crypto/XmlSignatureDraft.signedBytes|{}signedBytes[0]
+        final fun <get-signedBytes>(): kotlin/ByteArray // io.github.yuroyami.kitepdf.core.crypto/XmlSignatureDraft.signedBytes.<get-signedBytes>|<get-signedBytes>(){}[0]
+
+    final fun embed(kotlin/ByteArray): kotlin/ByteArray // io.github.yuroyami.kitepdf.core.crypto/XmlSignatureDraft.embed|embed(kotlin.ByteArray){}[0]
+
+    final class SignedObject { // io.github.yuroyami.kitepdf.core.crypto/XmlSignatureDraft.SignedObject|null[0]
+        constructor <init>(kotlin/String, kotlin/String?, kotlin/String) // io.github.yuroyami.kitepdf.core.crypto/XmlSignatureDraft.SignedObject.<init>|<init>(kotlin.String;kotlin.String?;kotlin.String){}[0]
+
+        final val id // io.github.yuroyami.kitepdf.core.crypto/XmlSignatureDraft.SignedObject.id|{}id[0]
+            final fun <get-id>(): kotlin/String // io.github.yuroyami.kitepdf.core.crypto/XmlSignatureDraft.SignedObject.id.<get-id>|<get-id>(){}[0]
+        final val markup // io.github.yuroyami.kitepdf.core.crypto/XmlSignatureDraft.SignedObject.markup|{}markup[0]
+            final fun <get-markup>(): kotlin/String // io.github.yuroyami.kitepdf.core.crypto/XmlSignatureDraft.SignedObject.markup.<get-markup>|<get-markup>(){}[0]
+        final val type // io.github.yuroyami.kitepdf.core.crypto/XmlSignatureDraft.SignedObject.type|{}type[0]
+            final fun <get-type>(): kotlin/String? // io.github.yuroyami.kitepdf.core.crypto/XmlSignatureDraft.SignedObject.type.<get-type>|<get-type>(){}[0]
+    }
+
+    final object Companion { // io.github.yuroyami.kitepdf.core.crypto/XmlSignatureDraft.Companion|null[0]
+        final fun digest(io.github.yuroyami.kitepdf.core/KiteSignatureMethod, kotlin/ByteArray): kotlin/String // io.github.yuroyami.kitepdf.core.crypto/XmlSignatureDraft.Companion.digest|digest(io.github.yuroyami.kitepdf.core.KiteSignatureMethod;kotlin.ByteArray){}[0]
+        final fun digestAlgorithm(io.github.yuroyami.kitepdf.core/KiteSignatureMethod): kotlin/String // io.github.yuroyami.kitepdf.core.crypto/XmlSignatureDraft.Companion.digestAlgorithm|digestAlgorithm(io.github.yuroyami.kitepdf.core.KiteSignatureMethod){}[0]
+        final fun methodFor(kotlin.collections/List<kotlin/ByteArray>): io.github.yuroyami.kitepdf.core/KiteSignatureMethod // io.github.yuroyami.kitepdf.core.crypto/XmlSignatureDraft.Companion.methodFor|methodFor(kotlin.collections.List<kotlin.ByteArray>){}[0]
+    }
+}
+
+final class io.github.yuroyami.kitepdf.core.crypto/XmlSignatureException : kotlin/Exception { // io.github.yuroyami.kitepdf.core.crypto/XmlSignatureException|null[0]
+    constructor <init>(io.github.yuroyami.kitepdf.core/KiteSignatureStatus, kotlin/String) // io.github.yuroyami.kitepdf.core.crypto/XmlSignatureException.<init>|<init>(io.github.yuroyami.kitepdf.core.KiteSignatureStatus;kotlin.String){}[0]
+
+    final val status // io.github.yuroyami.kitepdf.core.crypto/XmlSignatureException.status|{}status[0]
+        final fun <get-status>(): io.github.yuroyami.kitepdf.core/KiteSignatureStatus // io.github.yuroyami.kitepdf.core.crypto/XmlSignatureException.status.<get-status>|<get-status>(){}[0]
+}
+
+final class io.github.yuroyami.kitepdf.core.crypto/XmlSignatureReference { // io.github.yuroyami.kitepdf.core.crypto/XmlSignatureReference|null[0]
+    final val element // io.github.yuroyami.kitepdf.core.crypto/XmlSignatureReference.element|{}element[0]
+        final fun <get-element>(): io.github.yuroyami.kitepdf.core.xml/XmlInfoset.Element? // io.github.yuroyami.kitepdf.core.crypto/XmlSignatureReference.element.<get-element>|<get-element>(){}[0]
+    final val manifest // io.github.yuroyami.kitepdf.core.crypto/XmlSignatureReference.manifest|{}manifest[0]
+        final fun <get-manifest>(): io.github.yuroyami.kitepdf.core.xml/XmlInfoset.Element? // io.github.yuroyami.kitepdf.core.crypto/XmlSignatureReference.manifest.<get-manifest>|<get-manifest>(){}[0]
+    final val name // io.github.yuroyami.kitepdf.core.crypto/XmlSignatureReference.name|{}name[0]
+        final fun <get-name>(): kotlin/String? // io.github.yuroyami.kitepdf.core.crypto/XmlSignatureReference.name.<get-name>|<get-name>(){}[0]
+    final val problem // io.github.yuroyami.kitepdf.core.crypto/XmlSignatureReference.problem|{}problem[0]
+        final fun <get-problem>(): kotlin/String? // io.github.yuroyami.kitepdf.core.crypto/XmlSignatureReference.problem.<get-problem>|<get-problem>(){}[0]
+    final val state // io.github.yuroyami.kitepdf.core.crypto/XmlSignatureReference.state|{}state[0]
+        final fun <get-state>(): io.github.yuroyami.kitepdf.core.crypto/XmlSignatureReference.State // io.github.yuroyami.kitepdf.core.crypto/XmlSignatureReference.state.<get-state>|<get-state>(){}[0]
+    final val transforms // io.github.yuroyami.kitepdf.core.crypto/XmlSignatureReference.transforms|{}transforms[0]
+        final fun <get-transforms>(): kotlin.collections/List<io.github.yuroyami.kitepdf.core.xml/XmlInfoset.Element> // io.github.yuroyami.kitepdf.core.crypto/XmlSignatureReference.transforms.<get-transforms>|<get-transforms>(){}[0]
+    final val type // io.github.yuroyami.kitepdf.core.crypto/XmlSignatureReference.type|{}type[0]
+        final fun <get-type>(): kotlin/String? // io.github.yuroyami.kitepdf.core.crypto/XmlSignatureReference.type.<get-type>|<get-type>(){}[0]
+    final val uri // io.github.yuroyami.kitepdf.core.crypto/XmlSignatureReference.uri|{}uri[0]
+        final fun <get-uri>(): kotlin/String // io.github.yuroyami.kitepdf.core.crypto/XmlSignatureReference.uri.<get-uri>|<get-uri>(){}[0]
+
+    final enum class State : kotlin/Enum<io.github.yuroyami.kitepdf.core.crypto/XmlSignatureReference.State> { // io.github.yuroyami.kitepdf.core.crypto/XmlSignatureReference.State|null[0]
+        enum entry Changed // io.github.yuroyami.kitepdf.core.crypto/XmlSignatureReference.State.Changed|null[0]
+        enum entry Malformed // io.github.yuroyami.kitepdf.core.crypto/XmlSignatureReference.State.Malformed|null[0]
+        enum entry Matches // io.github.yuroyami.kitepdf.core.crypto/XmlSignatureReference.State.Matches|null[0]
+        enum entry Missing // io.github.yuroyami.kitepdf.core.crypto/XmlSignatureReference.State.Missing|null[0]
+        enum entry Unsupported // io.github.yuroyami.kitepdf.core.crypto/XmlSignatureReference.State.Unsupported|null[0]
+
+        final val entries // io.github.yuroyami.kitepdf.core.crypto/XmlSignatureReference.State.entries|#static{}entries[0]
+            final fun <get-entries>(): kotlin.enums/EnumEntries<io.github.yuroyami.kitepdf.core.crypto/XmlSignatureReference.State> // io.github.yuroyami.kitepdf.core.crypto/XmlSignatureReference.State.entries.<get-entries>|<get-entries>#static(){}[0]
+
+        final fun valueOf(kotlin/String): io.github.yuroyami.kitepdf.core.crypto/XmlSignatureReference.State // io.github.yuroyami.kitepdf.core.crypto/XmlSignatureReference.State.valueOf|valueOf#static(kotlin.String){}[0]
+        final fun values(): kotlin/Array<io.github.yuroyami.kitepdf.core.crypto/XmlSignatureReference.State> // io.github.yuroyami.kitepdf.core.crypto/XmlSignatureReference.State.values|values#static(){}[0]
+    }
+}
+
+final class io.github.yuroyami.kitepdf.core.crypto/XmlSignatureResult { // io.github.yuroyami.kitepdf.core.crypto/XmlSignatureResult|null[0]
+    final val certificates // io.github.yuroyami.kitepdf.core.crypto/XmlSignatureResult.certificates|{}certificates[0]
+        final fun <get-certificates>(): kotlin.collections/List<io.github.yuroyami.kitepdf.core.crypto/X509> // io.github.yuroyami.kitepdf.core.crypto/XmlSignatureResult.certificates.<get-certificates>|<get-certificates>(){}[0]
+    final val detail // io.github.yuroyami.kitepdf.core.crypto/XmlSignatureResult.detail|{}detail[0]
+        final fun <get-detail>(): kotlin/String? // io.github.yuroyami.kitepdf.core.crypto/XmlSignatureResult.detail.<get-detail>|<get-detail>(){}[0]
+    final val references // io.github.yuroyami.kitepdf.core.crypto/XmlSignatureResult.references|{}references[0]
+        final fun <get-references>(): kotlin.collections/List<io.github.yuroyami.kitepdf.core.crypto/XmlSignatureReference> // io.github.yuroyami.kitepdf.core.crypto/XmlSignatureResult.references.<get-references>|<get-references>(){}[0]
+    final val signedElements // io.github.yuroyami.kitepdf.core.crypto/XmlSignatureResult.signedElements|{}signedElements[0]
+        final fun <get-signedElements>(): kotlin.collections/List<io.github.yuroyami.kitepdf.core.xml/XmlInfoset.Element> // io.github.yuroyami.kitepdf.core.crypto/XmlSignatureResult.signedElements.<get-signedElements>|<get-signedElements>(){}[0]
+    final val signer // io.github.yuroyami.kitepdf.core.crypto/XmlSignatureResult.signer|{}signer[0]
+        final fun <get-signer>(): io.github.yuroyami.kitepdf.core.crypto/X509? // io.github.yuroyami.kitepdf.core.crypto/XmlSignatureResult.signer.<get-signer>|<get-signer>(){}[0]
+    final val status // io.github.yuroyami.kitepdf.core.crypto/XmlSignatureResult.status|{}status[0]
+        final fun <get-status>(): io.github.yuroyami.kitepdf.core/KiteSignatureStatus // io.github.yuroyami.kitepdf.core.crypto/XmlSignatureResult.status.<get-status>|<get-status>(){}[0]
 }
 
 final class io.github.yuroyami.kitepdf.core.filters/TerminalDecodeResult { // io.github.yuroyami.kitepdf.core.filters/TerminalDecodeResult|null[0]
@@ -2263,6 +2623,57 @@ final class io.github.yuroyami.kitepdf.core.xml/XmlElement : io.github.yuroyami.
     final fun set(kotlin/String, kotlin/String?) // io.github.yuroyami.kitepdf.core.xml/XmlElement.set|set(kotlin.String;kotlin.String?){}[0]
 }
 
+final class io.github.yuroyami.kitepdf.core.xml/XmlInfoset { // io.github.yuroyami.kitepdf.core.xml/XmlInfoset|null[0]
+    final val hasDoctype // io.github.yuroyami.kitepdf.core.xml/XmlInfoset.hasDoctype|{}hasDoctype[0]
+        final fun <get-hasDoctype>(): kotlin/Boolean // io.github.yuroyami.kitepdf.core.xml/XmlInfoset.hasDoctype.<get-hasDoctype>|<get-hasDoctype>(){}[0]
+    final val root // io.github.yuroyami.kitepdf.core.xml/XmlInfoset.root|{}root[0]
+        final fun <get-root>(): io.github.yuroyami.kitepdf.core.xml/XmlInfoset.Element // io.github.yuroyami.kitepdf.core.xml/XmlInfoset.root.<get-root>|<get-root>(){}[0]
+
+    final class Attribute { // io.github.yuroyami.kitepdf.core.xml/XmlInfoset.Attribute|null[0]
+        final val name // io.github.yuroyami.kitepdf.core.xml/XmlInfoset.Attribute.name|{}name[0]
+            final fun <get-name>(): kotlin/String // io.github.yuroyami.kitepdf.core.xml/XmlInfoset.Attribute.name.<get-name>|<get-name>(){}[0]
+        final val namespace // io.github.yuroyami.kitepdf.core.xml/XmlInfoset.Attribute.namespace|{}namespace[0]
+            final fun <get-namespace>(): kotlin/String // io.github.yuroyami.kitepdf.core.xml/XmlInfoset.Attribute.namespace.<get-namespace>|<get-namespace>(){}[0]
+        final val value // io.github.yuroyami.kitepdf.core.xml/XmlInfoset.Attribute.value|{}value[0]
+            final fun <get-value>(): kotlin/String // io.github.yuroyami.kitepdf.core.xml/XmlInfoset.Attribute.value.<get-value>|<get-value>(){}[0]
+    }
+
+    final class Element : io.github.yuroyami.kitepdf.core.xml/XmlInfoset.Node { // io.github.yuroyami.kitepdf.core.xml/XmlInfoset.Element|null[0]
+        final val attributes // io.github.yuroyami.kitepdf.core.xml/XmlInfoset.Element.attributes|{}attributes[0]
+            final fun <get-attributes>(): kotlin.collections/List<io.github.yuroyami.kitepdf.core.xml/XmlInfoset.Attribute> // io.github.yuroyami.kitepdf.core.xml/XmlInfoset.Element.attributes.<get-attributes>|<get-attributes>(){}[0]
+        final val elements // io.github.yuroyami.kitepdf.core.xml/XmlInfoset.Element.elements|{}elements[0]
+            final fun <get-elements>(): kotlin.collections/List<io.github.yuroyami.kitepdf.core.xml/XmlInfoset.Element> // io.github.yuroyami.kitepdf.core.xml/XmlInfoset.Element.elements.<get-elements>|<get-elements>(){}[0]
+        final val hasText // io.github.yuroyami.kitepdf.core.xml/XmlInfoset.Element.hasText|{}hasText[0]
+            final fun <get-hasText>(): kotlin/Boolean // io.github.yuroyami.kitepdf.core.xml/XmlInfoset.Element.hasText.<get-hasText>|<get-hasText>(){}[0]
+        final val name // io.github.yuroyami.kitepdf.core.xml/XmlInfoset.Element.name|{}name[0]
+            final fun <get-name>(): kotlin/String // io.github.yuroyami.kitepdf.core.xml/XmlInfoset.Element.name.<get-name>|<get-name>(){}[0]
+        final val namespace // io.github.yuroyami.kitepdf.core.xml/XmlInfoset.Element.namespace|{}namespace[0]
+            final fun <get-namespace>(): kotlin/String // io.github.yuroyami.kitepdf.core.xml/XmlInfoset.Element.namespace.<get-namespace>|<get-namespace>(){}[0]
+        final val parent // io.github.yuroyami.kitepdf.core.xml/XmlInfoset.Element.parent|{}parent[0]
+            final fun <get-parent>(): io.github.yuroyami.kitepdf.core.xml/XmlInfoset.Element? // io.github.yuroyami.kitepdf.core.xml/XmlInfoset.Element.parent.<get-parent>|<get-parent>(){}[0]
+        final val text // io.github.yuroyami.kitepdf.core.xml/XmlInfoset.Element.text|{}text[0]
+            final fun <get-text>(): kotlin/String // io.github.yuroyami.kitepdf.core.xml/XmlInfoset.Element.text.<get-text>|<get-text>(){}[0]
+
+        final fun attribute(kotlin/String, kotlin/String = ...): kotlin/String? // io.github.yuroyami.kitepdf.core.xml/XmlInfoset.Element.attribute|attribute(kotlin.String;kotlin.String){}[0]
+        final fun descendants(): kotlin.sequences/Sequence<io.github.yuroyami.kitepdf.core.xml/XmlInfoset.Element> // io.github.yuroyami.kitepdf.core.xml/XmlInfoset.Element.descendants|descendants(){}[0]
+        final fun elements(kotlin/String, kotlin/String): kotlin.collections/List<io.github.yuroyami.kitepdf.core.xml/XmlInfoset.Element> // io.github.yuroyami.kitepdf.core.xml/XmlInfoset.Element.elements|elements(kotlin.String;kotlin.String){}[0]
+        final fun isNamed(kotlin/String, kotlin/String): kotlin/Boolean // io.github.yuroyami.kitepdf.core.xml/XmlInfoset.Element.isNamed|isNamed(kotlin.String;kotlin.String){}[0]
+        final fun namespaceOf(kotlin/String): kotlin/String? // io.github.yuroyami.kitepdf.core.xml/XmlInfoset.Element.namespaceOf|namespaceOf(kotlin.String){}[0]
+    }
+
+    sealed class Node // io.github.yuroyami.kitepdf.core.xml/XmlInfoset.Node|null[0]
+
+    final object Companion { // io.github.yuroyami.kitepdf.core.xml/XmlInfoset.Companion|null[0]
+        final fun parse(kotlin/ByteArray): io.github.yuroyami.kitepdf.core.xml/XmlInfoset // io.github.yuroyami.kitepdf.core.xml/XmlInfoset.Companion.parse|parse(kotlin.ByteArray){}[0]
+        final fun parse(kotlin/String): io.github.yuroyami.kitepdf.core.xml/XmlInfoset // io.github.yuroyami.kitepdf.core.xml/XmlInfoset.Companion.parse|parse(kotlin.String){}[0]
+    }
+}
+
+final class io.github.yuroyami.kitepdf.core.xml/XmlInfosetException : kotlin/Exception { // io.github.yuroyami.kitepdf.core.xml/XmlInfosetException|null[0]
+    final val unsupported // io.github.yuroyami.kitepdf.core.xml/XmlInfosetException.unsupported|{}unsupported[0]
+        final fun <get-unsupported>(): kotlin/Boolean // io.github.yuroyami.kitepdf.core.xml/XmlInfosetException.unsupported.<get-unsupported>|<get-unsupported>(){}[0]
+}
+
 final class io.github.yuroyami.kitepdf.core.xml/XmlRaw : io.github.yuroyami.kitepdf.core.xml/XmlNode { // io.github.yuroyami.kitepdf.core.xml/XmlRaw|null[0]
     final val isComment // io.github.yuroyami.kitepdf.core.xml/XmlRaw.isComment|{}isComment[0]
         final fun <get-isComment>(): kotlin/Boolean // io.github.yuroyami.kitepdf.core.xml/XmlRaw.isComment.<get-isComment>|<get-isComment>(){}[0]
@@ -2439,6 +2850,29 @@ final class io.github.yuroyami.kitepdf.core/KiteCaret { // io.github.yuroyami.ki
         final fun <get-to>(): kotlin/Double // io.github.yuroyami.kitepdf.core/KiteCaret.to.<get-to>|<get-to>(){}[0]
     final val vertical // io.github.yuroyami.kitepdf.core/KiteCaret.vertical|{}vertical[0]
         final fun <get-vertical>(): kotlin/Boolean // io.github.yuroyami.kitepdf.core/KiteCaret.vertical.<get-vertical>|<get-vertical>(){}[0]
+}
+
+final class io.github.yuroyami.kitepdf.core/KiteCertificate { // io.github.yuroyami.kitepdf.core/KiteCertificate|null[0]
+    final val commonName // io.github.yuroyami.kitepdf.core/KiteCertificate.commonName|{}commonName[0]
+        final fun <get-commonName>(): kotlin/String // io.github.yuroyami.kitepdf.core/KiteCertificate.commonName.<get-commonName>|<get-commonName>(){}[0]
+    final val der // io.github.yuroyami.kitepdf.core/KiteCertificate.der|{}der[0]
+        final fun <get-der>(): kotlin/ByteArray // io.github.yuroyami.kitepdf.core/KiteCertificate.der.<get-der>|<get-der>(){}[0]
+    final val issuer // io.github.yuroyami.kitepdf.core/KiteCertificate.issuer|{}issuer[0]
+        final fun <get-issuer>(): kotlin/String // io.github.yuroyami.kitepdf.core/KiteCertificate.issuer.<get-issuer>|<get-issuer>(){}[0]
+    final val notAfter // io.github.yuroyami.kitepdf.core/KiteCertificate.notAfter|{}notAfter[0]
+        final fun <get-notAfter>(): kotlin/Long? // io.github.yuroyami.kitepdf.core/KiteCertificate.notAfter.<get-notAfter>|<get-notAfter>(){}[0]
+    final val notBefore // io.github.yuroyami.kitepdf.core/KiteCertificate.notBefore|{}notBefore[0]
+        final fun <get-notBefore>(): kotlin/Long? // io.github.yuroyami.kitepdf.core/KiteCertificate.notBefore.<get-notBefore>|<get-notBefore>(){}[0]
+    final val revocation // io.github.yuroyami.kitepdf.core/KiteCertificate.revocation|{}revocation[0]
+        final fun <get-revocation>(): io.github.yuroyami.kitepdf.core/KiteRevocation // io.github.yuroyami.kitepdf.core/KiteCertificate.revocation.<get-revocation>|<get-revocation>(){}[0]
+    final val revokedAt // io.github.yuroyami.kitepdf.core/KiteCertificate.revokedAt|{}revokedAt[0]
+        final fun <get-revokedAt>(): kotlin/Long? // io.github.yuroyami.kitepdf.core/KiteCertificate.revokedAt.<get-revokedAt>|<get-revokedAt>(){}[0]
+    final val serialNumber // io.github.yuroyami.kitepdf.core/KiteCertificate.serialNumber|{}serialNumber[0]
+        final fun <get-serialNumber>(): kotlin/String // io.github.yuroyami.kitepdf.core/KiteCertificate.serialNumber.<get-serialNumber>|<get-serialNumber>(){}[0]
+    final val subject // io.github.yuroyami.kitepdf.core/KiteCertificate.subject|{}subject[0]
+        final fun <get-subject>(): kotlin/String // io.github.yuroyami.kitepdf.core/KiteCertificate.subject.<get-subject>|<get-subject>(){}[0]
+
+    final fun toString(): kotlin/String // io.github.yuroyami.kitepdf.core/KiteCertificate.toString|toString(){}[0]
 }
 
 final class io.github.yuroyami.kitepdf.core/KiteDataUrl { // io.github.yuroyami.kitepdf.core/KiteDataUrl|null[0]
@@ -2805,6 +3239,39 @@ final class io.github.yuroyami.kitepdf.core/Sha1 { // io.github.yuroyami.kitepdf
 
 open class io.github.yuroyami.kitepdf.core/KiteFormatException : kotlin/RuntimeException { // io.github.yuroyami.kitepdf.core/KiteFormatException|null[0]
     constructor <init>(kotlin/String, kotlin/Throwable? = ...) // io.github.yuroyami.kitepdf.core/KiteFormatException.<init>|<init>(kotlin.String;kotlin.Throwable?){}[0]
+}
+
+sealed class io.github.yuroyami.kitepdf.core.crypto/PublicKey { // io.github.yuroyami.kitepdf.core.crypto/PublicKey|null[0]
+    final class EcKey : io.github.yuroyami.kitepdf.core.crypto/PublicKey // io.github.yuroyami.kitepdf.core.crypto/PublicKey.EcKey|null[0]
+
+    final class RsaKey : io.github.yuroyami.kitepdf.core.crypto/PublicKey { // io.github.yuroyami.kitepdf.core.crypto/PublicKey.RsaKey|null[0]
+        final val e // io.github.yuroyami.kitepdf.core.crypto/PublicKey.RsaKey.e|{}e[0]
+            final fun <get-e>(): io.github.yuroyami.kitepdf.core.crypto/BigNat // io.github.yuroyami.kitepdf.core.crypto/PublicKey.RsaKey.e.<get-e>|<get-e>(){}[0]
+        final val n // io.github.yuroyami.kitepdf.core.crypto/PublicKey.RsaKey.n|{}n[0]
+            final fun <get-n>(): io.github.yuroyami.kitepdf.core.crypto/BigNat // io.github.yuroyami.kitepdf.core.crypto/PublicKey.RsaKey.n.<get-n>|<get-n>(){}[0]
+    }
+}
+
+sealed class io.github.yuroyami.kitepdf.core.crypto/XmlSignedContent { // io.github.yuroyami.kitepdf.core.crypto/XmlSignedContent|null[0]
+    final class Found : io.github.yuroyami.kitepdf.core.crypto/XmlSignedContent { // io.github.yuroyami.kitepdf.core.crypto/XmlSignedContent.Found|null[0]
+        constructor <init>(kotlin/String, kotlin/Boolean = ..., kotlin/String? = ..., kotlin/Function0<kotlin/ByteArray?>) // io.github.yuroyami.kitepdf.core.crypto/XmlSignedContent.Found.<init>|<init>(kotlin.String;kotlin.Boolean;kotlin.String?;kotlin.Function0<kotlin.ByteArray?>){}[0]
+
+        final val bytes // io.github.yuroyami.kitepdf.core.crypto/XmlSignedContent.Found.bytes|{}bytes[0]
+            final fun <get-bytes>(): kotlin/Function0<kotlin/ByteArray?> // io.github.yuroyami.kitepdf.core.crypto/XmlSignedContent.Found.bytes.<get-bytes>|<get-bytes>(){}[0]
+        final val isSignature // io.github.yuroyami.kitepdf.core.crypto/XmlSignedContent.Found.isSignature|{}isSignature[0]
+            final fun <get-isSignature>(): kotlin/Boolean // io.github.yuroyami.kitepdf.core.crypto/XmlSignedContent.Found.isSignature.<get-isSignature>|<get-isSignature>(){}[0]
+        final val name // io.github.yuroyami.kitepdf.core.crypto/XmlSignedContent.Found.name|{}name[0]
+            final fun <get-name>(): kotlin/String // io.github.yuroyami.kitepdf.core.crypto/XmlSignedContent.Found.name.<get-name>|<get-name>(){}[0]
+        final val problem // io.github.yuroyami.kitepdf.core.crypto/XmlSignedContent.Found.problem|{}problem[0]
+            final fun <get-problem>(): kotlin/String? // io.github.yuroyami.kitepdf.core.crypto/XmlSignedContent.Found.problem.<get-problem>|<get-problem>(){}[0]
+    }
+
+    final class Missing : io.github.yuroyami.kitepdf.core.crypto/XmlSignedContent { // io.github.yuroyami.kitepdf.core.crypto/XmlSignedContent.Missing|null[0]
+        constructor <init>(kotlin/String) // io.github.yuroyami.kitepdf.core.crypto/XmlSignedContent.Missing.<init>|<init>(kotlin.String){}[0]
+
+        final val name // io.github.yuroyami.kitepdf.core.crypto/XmlSignedContent.Missing.name|{}name[0]
+            final fun <get-name>(): kotlin/String // io.github.yuroyami.kitepdf.core.crypto/XmlSignedContent.Missing.name.<get-name>|<get-name>(){}[0]
+    }
 }
 
 sealed class io.github.yuroyami.kitepdf.core.parser/PdfObject { // io.github.yuroyami.kitepdf.core.parser/PdfObject|null[0]
@@ -3668,6 +4135,50 @@ final object io.github.yuroyami.kitepdf.core.compression/Zlib { // io.github.yur
     final fun encode(kotlin/ByteArray): kotlin/ByteArray // io.github.yuroyami.kitepdf.core.compression/Zlib.encode|encode(kotlin.ByteArray){}[0]
 }
 
+final object io.github.yuroyami.kitepdf.core.crypto/Asn1 { // io.github.yuroyami.kitepdf.core.crypto/Asn1|null[0]
+    final const val BIT_STRING // io.github.yuroyami.kitepdf.core.crypto/Asn1.BIT_STRING|{}BIT_STRING[0]
+        final fun <get-BIT_STRING>(): kotlin/Int // io.github.yuroyami.kitepdf.core.crypto/Asn1.BIT_STRING.<get-BIT_STRING>|<get-BIT_STRING>(){}[0]
+    final const val INTEGER // io.github.yuroyami.kitepdf.core.crypto/Asn1.INTEGER|{}INTEGER[0]
+        final fun <get-INTEGER>(): kotlin/Int // io.github.yuroyami.kitepdf.core.crypto/Asn1.INTEGER.<get-INTEGER>|<get-INTEGER>(){}[0]
+    final const val MAX_CHILDREN // io.github.yuroyami.kitepdf.core.crypto/Asn1.MAX_CHILDREN|{}MAX_CHILDREN[0]
+        final fun <get-MAX_CHILDREN>(): kotlin/Int // io.github.yuroyami.kitepdf.core.crypto/Asn1.MAX_CHILDREN.<get-MAX_CHILDREN>|<get-MAX_CHILDREN>(){}[0]
+    final const val MAX_DEPTH // io.github.yuroyami.kitepdf.core.crypto/Asn1.MAX_DEPTH|{}MAX_DEPTH[0]
+        final fun <get-MAX_DEPTH>(): kotlin/Int // io.github.yuroyami.kitepdf.core.crypto/Asn1.MAX_DEPTH.<get-MAX_DEPTH>|<get-MAX_DEPTH>(){}[0]
+    final const val NULL // io.github.yuroyami.kitepdf.core.crypto/Asn1.NULL|{}NULL[0]
+        final fun <get-NULL>(): kotlin/Int // io.github.yuroyami.kitepdf.core.crypto/Asn1.NULL.<get-NULL>|<get-NULL>(){}[0]
+    final const val OCTET_STRING // io.github.yuroyami.kitepdf.core.crypto/Asn1.OCTET_STRING|{}OCTET_STRING[0]
+        final fun <get-OCTET_STRING>(): kotlin/Int // io.github.yuroyami.kitepdf.core.crypto/Asn1.OCTET_STRING.<get-OCTET_STRING>|<get-OCTET_STRING>(){}[0]
+    final const val OID // io.github.yuroyami.kitepdf.core.crypto/Asn1.OID|{}OID[0]
+        final fun <get-OID>(): kotlin/Int // io.github.yuroyami.kitepdf.core.crypto/Asn1.OID.<get-OID>|<get-OID>(){}[0]
+    final const val SEQUENCE // io.github.yuroyami.kitepdf.core.crypto/Asn1.SEQUENCE|{}SEQUENCE[0]
+        final fun <get-SEQUENCE>(): kotlin/Int // io.github.yuroyami.kitepdf.core.crypto/Asn1.SEQUENCE.<get-SEQUENCE>|<get-SEQUENCE>(){}[0]
+    final const val SET // io.github.yuroyami.kitepdf.core.crypto/Asn1.SET|{}SET[0]
+        final fun <get-SET>(): kotlin/Int // io.github.yuroyami.kitepdf.core.crypto/Asn1.SET.<get-SET>|<get-SET>(){}[0]
+
+    final fun encode(kotlin/Int, kotlin/ByteArray): kotlin/ByteArray // io.github.yuroyami.kitepdf.core.crypto/Asn1.encode|encode(kotlin.Int;kotlin.ByteArray){}[0]
+    final fun oid(kotlin/String): kotlin/ByteArray // io.github.yuroyami.kitepdf.core.crypto/Asn1.oid|oid(kotlin.String){}[0]
+    final fun read(kotlin/ByteArray, kotlin/Int, kotlin/Int = ..., kotlin/Int = ...): io.github.yuroyami.kitepdf.core.crypto/Asn1Node? // io.github.yuroyami.kitepdf.core.crypto/Asn1.read|read(kotlin.ByteArray;kotlin.Int;kotlin.Int;kotlin.Int){}[0]
+    final fun sequence(kotlin/Array<out kotlin/ByteArray>...): kotlin/ByteArray // io.github.yuroyami.kitepdf.core.crypto/Asn1.sequence|sequence(kotlin.Array<out|kotlin.ByteArray>...){}[0]
+}
+
+final object io.github.yuroyami.kitepdf.core.crypto/Rsa { // io.github.yuroyami.kitepdf.core.crypto/Rsa|null[0]
+    final fun hashNamedIn(io.github.yuroyami.kitepdf.core.crypto/BigNat, io.github.yuroyami.kitepdf.core.crypto/BigNat, kotlin/ByteArray): io.github.yuroyami.kitepdf.core.crypto/Hash? // io.github.yuroyami.kitepdf.core.crypto/Rsa.hashNamedIn|hashNamedIn(io.github.yuroyami.kitepdf.core.crypto.BigNat;io.github.yuroyami.kitepdf.core.crypto.BigNat;kotlin.ByteArray){}[0]
+    final fun verifyPkcs1(io.github.yuroyami.kitepdf.core.crypto/BigNat, io.github.yuroyami.kitepdf.core.crypto/BigNat, kotlin/ByteArray, kotlin/String, kotlin/ByteArray): kotlin/Boolean // io.github.yuroyami.kitepdf.core.crypto/Rsa.verifyPkcs1|verifyPkcs1(io.github.yuroyami.kitepdf.core.crypto.BigNat;io.github.yuroyami.kitepdf.core.crypto.BigNat;kotlin.ByteArray;kotlin.String;kotlin.ByteArray){}[0]
+}
+
+final object io.github.yuroyami.kitepdf.core.crypto/Sha256 { // io.github.yuroyami.kitepdf.core.crypto/Sha256|null[0]
+    final fun hash(kotlin/ByteArray): kotlin/ByteArray // io.github.yuroyami.kitepdf.core.crypto/Sha256.hash|hash(kotlin.ByteArray){}[0]
+}
+
+final object io.github.yuroyami.kitepdf.core.crypto/Sha512 { // io.github.yuroyami.kitepdf.core.crypto/Sha512|null[0]
+    final fun hash(kotlin/ByteArray): kotlin/ByteArray // io.github.yuroyami.kitepdf.core.crypto/Sha512.hash|hash(kotlin.ByteArray){}[0]
+    final fun hash384(kotlin/ByteArray): kotlin/ByteArray // io.github.yuroyami.kitepdf.core.crypto/Sha512.hash384|hash384(kotlin.ByteArray){}[0]
+}
+
+final object io.github.yuroyami.kitepdf.core.crypto/Signatures { // io.github.yuroyami.kitepdf.core.crypto/Signatures|null[0]
+    final fun verify(kotlin/String, io.github.yuroyami.kitepdf.core.crypto/Asn1Node?, kotlin/String?, io.github.yuroyami.kitepdf.core.crypto/PublicKey, kotlin/ByteArray, kotlin/ByteArray): kotlin/Boolean? // io.github.yuroyami.kitepdf.core.crypto/Signatures.verify|verify(kotlin.String;io.github.yuroyami.kitepdf.core.crypto.Asn1Node?;kotlin.String?;io.github.yuroyami.kitepdf.core.crypto.PublicKey;kotlin.ByteArray;kotlin.ByteArray){}[0]
+}
+
 final object io.github.yuroyami.kitepdf.core.css/CssValues { // io.github.yuroyami.kitepdf.core.css/CssValues|null[0]
     final fun alpha(kotlin/String): kotlin/Double? // io.github.yuroyami.kitepdf.core.css/CssValues.alpha|alpha(kotlin.String){}[0]
     final fun color(kotlin/String): io.github.yuroyami.kitepdf.core.render/RgbColor? // io.github.yuroyami.kitepdf.core.css/CssValues.color|color(kotlin.String){}[0]
@@ -3884,6 +4395,12 @@ final object io.github.yuroyami.kitepdf.core.xml/KiteXml { // io.github.yuroyami
     final fun wellFormednessErrors(kotlin/String, kotlin/Int = ...): kotlin.collections/List<io.github.yuroyami.kitepdf.core.xml/KiteXmlError> // io.github.yuroyami.kitepdf.core.xml/KiteXml.wellFormednessErrors|wellFormednessErrors(kotlin.String;kotlin.Int){}[0]
 }
 
+final object io.github.yuroyami.kitepdf.core.xml/XmlCanonicalizer { // io.github.yuroyami.kitepdf.core.xml/XmlCanonicalizer|null[0]
+    final fun canonicalize(io.github.yuroyami.kitepdf.core.xml/XmlInfoset, io.github.yuroyami.kitepdf.core.xml/XmlCanonicalForm, kotlin.collections/Set<kotlin/String> = ..., kotlin/Boolean = ..., io.github.yuroyami.kitepdf.core.xml/XmlInfoset.Element? = ..., kotlin/Int = ...): kotlin/ByteArray // io.github.yuroyami.kitepdf.core.xml/XmlCanonicalizer.canonicalize|canonicalize(io.github.yuroyami.kitepdf.core.xml.XmlInfoset;io.github.yuroyami.kitepdf.core.xml.XmlCanonicalForm;kotlin.collections.Set<kotlin.String>;kotlin.Boolean;io.github.yuroyami.kitepdf.core.xml.XmlInfoset.Element?;kotlin.Int){}[0]
+    final fun canonicalizeElement(io.github.yuroyami.kitepdf.core.xml/XmlInfoset, io.github.yuroyami.kitepdf.core.xml/XmlInfoset.Element, io.github.yuroyami.kitepdf.core.xml/XmlCanonicalForm, kotlin.collections/Set<kotlin/String> = ..., kotlin/Boolean = ..., io.github.yuroyami.kitepdf.core.xml/XmlInfoset.Element? = ..., kotlin/Int = ...): kotlin/ByteArray // io.github.yuroyami.kitepdf.core.xml/XmlCanonicalizer.canonicalizeElement|canonicalizeElement(io.github.yuroyami.kitepdf.core.xml.XmlInfoset;io.github.yuroyami.kitepdf.core.xml.XmlInfoset.Element;io.github.yuroyami.kitepdf.core.xml.XmlCanonicalForm;kotlin.collections.Set<kotlin.String>;kotlin.Boolean;io.github.yuroyami.kitepdf.core.xml.XmlInfoset.Element?;kotlin.Int){}[0]
+    final fun compareCodePoints(kotlin/String, kotlin/String): kotlin/Int // io.github.yuroyami.kitepdf.core.xml/XmlCanonicalizer.compareCodePoints|compareCodePoints(kotlin.String;kotlin.String){}[0]
+}
+
 final object io.github.yuroyami.kitepdf.core.xml/XmlEscape { // io.github.yuroyami.kitepdf.core.xml/XmlEscape|null[0]
     final fun attribute(kotlin/String): kotlin/String // io.github.yuroyami.kitepdf.core.xml/XmlEscape.attribute|attribute(kotlin.String){}[0]
     final fun isName(kotlin/String): kotlin/Boolean // io.github.yuroyami.kitepdf.core.xml/XmlEscape.isName|isName(kotlin.String){}[0]
@@ -3957,6 +4474,7 @@ final fun (io.github.yuroyami.kitepdf.core/KitePage).io.github.yuroyami.kitepdf.
 final fun (io.github.yuroyami.kitepdf.core/KitePage).io.github.yuroyami.kitepdf.core/toRaster(kotlin/Double = ..., io.github.yuroyami.kitepdf.core.render/RgbColor? = ..., io.github.yuroyami.kitepdf.core.render/ReaderTheme? = ..., kotlin/Long = ..., kotlin/Function2<kotlin/String, io.github.yuroyami.kitepdf.core.font/FontSpec, io.github.yuroyami.kitecanvas.vector/KitePath?>? = ..., io.github.yuroyami.kitepdf.core/KiteCancellation? = ...): io.github.yuroyami.kitepdf.core.render/KiteRaster // io.github.yuroyami.kitepdf.core/toRaster|toRaster@io.github.yuroyami.kitepdf.core.KitePage(kotlin.Double;io.github.yuroyami.kitepdf.core.render.RgbColor?;io.github.yuroyami.kitepdf.core.render.ReaderTheme?;kotlin.Long;kotlin.Function2<kotlin.String,io.github.yuroyami.kitepdf.core.font.FontSpec,io.github.yuroyami.kitecanvas.vector.KitePath?>?;io.github.yuroyami.kitepdf.core.KiteCancellation?){}[0]
 final fun (io.github.yuroyami.kitepdf.core/KiteRectangle.Companion).io.github.yuroyami.kitepdf.core.parser/fromPdfArray(io.github.yuroyami.kitepdf.core.parser/PdfArray): io.github.yuroyami.kitepdf.core/KiteRectangle // io.github.yuroyami.kitepdf.core.parser/fromPdfArray|fromPdfArray@io.github.yuroyami.kitepdf.core.KiteRectangle.Companion(io.github.yuroyami.kitepdf.core.parser.PdfArray){}[0]
 final fun (kotlin/Double).io.github.yuroyami.kitepdf.core/toPlainDecimal(kotlin/Int = ...): kotlin/String // io.github.yuroyami.kitepdf.core/toPlainDecimal|toPlainDecimal@kotlin.Double(kotlin.Int){}[0]
+final fun io.github.yuroyami.kitepdf.core.crypto/asn1Seconds(kotlin/String?): kotlin/Long? // io.github.yuroyami.kitepdf.core.crypto/asn1Seconds|asn1Seconds(kotlin.String?){}[0]
 final fun io.github.yuroyami.kitepdf.core.font/standardFaceGlyphs(kotlin.collections/List<io.github.yuroyami.kitepdf.core.font/TextGlyph>, io.github.yuroyami.kitepdf.core.font/FontSpec): kotlin.collections/List<io.github.yuroyami.kitepdf.core.font/TextGlyph>? // io.github.yuroyami.kitepdf.core.font/standardFaceGlyphs|standardFaceGlyphs(kotlin.collections.List<io.github.yuroyami.kitepdf.core.font.TextGlyph>;io.github.yuroyami.kitepdf.core.font.FontSpec){}[0]
 final fun io.github.yuroyami.kitepdf.core.render/drawOrderParts(kotlin.collections/List<io.github.yuroyami.kitepdf.core.font/TextGlyph>): kotlin.collections/List<io.github.yuroyami.kitepdf.core.render/DrawOrderPart> // io.github.yuroyami.kitepdf.core.render/drawOrderParts|drawOrderParts(kotlin.collections.List<io.github.yuroyami.kitepdf.core.font.TextGlyph>){}[0]
 final fun io.github.yuroyami.kitepdf.core.render/gridFitImage(io.github.yuroyami.kitecanvas.vector/KiteMatrix): io.github.yuroyami.kitecanvas.vector/KiteMatrix // io.github.yuroyami.kitepdf.core.render/gridFitImage|gridFitImage(io.github.yuroyami.kitecanvas.vector.KiteMatrix){}[0]
