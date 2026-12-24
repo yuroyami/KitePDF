@@ -74,6 +74,17 @@ public data class PdfAnnotation(
     val raw: PdfDictionary,
 ) {
 
+    /** The file as [parse] read it, for [attachment]. */
+    internal var file: PdfAttachment? = null
+
+    /**
+     * The file of a [Subtype.FileAttachment] annotation, the paper clip on a page (`/FS`, ISO 32000-1,
+     * 12.5.6.15), or null for any other annotation and for one without a file specification. A
+     * specification that names a file outside the document has the name and no bytes.
+     * [PdfDocument.pageAttachments] lists the files of all pages.
+     */
+    public val attachment: PdfAttachment? get() = file
+
     /** True when the annotation should not be displayed (Hidden or NoView set). */
     val isHidden: Boolean get() = (flags and FLAG_HIDDEN) != 0 || (flags and FLAG_NOVIEW) != 0
 
@@ -132,7 +143,7 @@ public data class PdfAnnotation(
                 borderWidth = parseBorderWidth(dict, refs), borderStyle = parseBorderStyle(dict, refs),
                 borderDash = parseBorderDash(dict, refs),
                 additionalActions = PdfWidgetActions.parse(dict, refs), raw = dict,
-            )
+            ).also { if (subtype == Subtype.FileAttachment) it.file = PdfAttachment.ofAnnotation(dict, refs) }
         }
 
         /**

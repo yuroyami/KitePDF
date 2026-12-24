@@ -13,8 +13,10 @@ import io.github.yuroyami.kitepdf.core.parser.PdfString
 /**
  * One embedded file attachment from the document (ISO 32000-1 §7.11.4).
  *
- * Attachments live in the catalog's `/Names /EmbeddedFiles` name tree
- * (PDF 1.4+) and/or hang off file-attachment annotations. Each one is a
+ * An attachment lives in the catalog's `/Names /EmbeddedFiles` name tree
+ * (PDF 1.4+), which [PdfDocument.attachments] lists, or on a page as a file
+ * attachment annotation, which [PdfAnnotation.attachment] and
+ * [PdfDocument.pageAttachments] give. A file can be in both places. Each one is a
  * FileSpec dict pointing at one or more embedded-file streams; the
  * preferred one is keyed by `/UF` (Unicode filename) with `/F` as fallback.
  *
@@ -22,7 +24,7 @@ import io.github.yuroyami.kitepdf.core.parser.PdfString
  * the caller asks for it.
  */
 public data class PdfAttachment(
-    /** Name-tree key (often the same as [filename] but not always). */
+    /** Name-tree key (often the same as [filename] but not always). For a file on a page, the filename. */
     val name: String,
     /** Author-supplied filename. */
     val filename: String,
@@ -62,15 +64,23 @@ public data class PdfAttachment(
             return out
         }
 
+        /** The file of the `/FS` of a file attachment annotation: a file specification, or a name alone (7.11.2). */
+        internal fun ofAnnotation(annotation: PdfDictionary, refs: IndirectResolver): PdfAttachment? =
+            when (val spec = annotation.resolved("FS", refs)) {
+                is PdfDictionary -> build(spec.getText("UF", refs) ?: spec.getText("F", refs) ?: "", spec, refs)
+                is PdfString -> build(spec.asText(), PdfDictionary(emptyMap()), refs)
+                else -> null
+            }
+
         private fun build(
             nameKey: String,
             fileSpec: PdfDictionary,
             refs: IndirectResolver,
         ): PdfAttachment {
-            val filename = (fileSpec["UF"] as? PdfString)?.asText()
-                ?: (fileSpec["F"] as? PdfString)?.asText()
+            val filename = fileSpec.getText("UF", refs)
+                ?: fileSpec.getText("F", refs)
                 ?: nameKey
-            val description = (fileSpec["Desc"] as? PdfString)?.asText()
+            val description = fileSpec.getText("Desc", refs)
 
             // /EF carries the actual stream(s). Preferred order: UF, F, DOS, Mac, Unix.
             val efDict = fileSpec.getDict("EF", refs)

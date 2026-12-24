@@ -396,6 +396,8 @@ for (attachment in doc.attachments) {
 }
 ```
 
+`doc.attachments` lists the files of the document's own list. A file that sits on a page as a paper clip is a file attachment annotation: `annotation.attachment` gives it, and `doc.pageAttachments()` collects the files of all pages. A file can be in both places. A PDF that encrypts only its attachments opens without its password, and `attachment.bytes` then throws `KiteWrongPasswordException` until you open the document with it.
+
 `doc.optionalContent` lists the layers of a document (optional content groups) with their names and their default visibility. `doc.layers` holds the states that rendering and text extraction follow; set it to switch layers:
 
 ```kotlin
