@@ -654,29 +654,6 @@ function hasAsciiSpace(s) {
    the interface would, and any other key is a plain property of the object, as in a browser. */
 /* A property name as CSSOM takes it: lowercased, but for a custom property. */
 function propertyName(name) { name = domString(name); return StringSubstring(name, 0, 2) === '--' ? name : asciiLowerCase(name); }
-function parseStyle(text) {
-  var out = [];
-  var parts = [], depth = 0, quote = '', start = 0;
-  for (var i = 0; i < text.length; i++) {
-    var c = StringCharAt(text, i);
-    if (quote) { if (c === quote) quote = ''; }
-    else if (c === '"' || c === "'") quote = c;
-    else if (c === '(') depth++;
-    else if (c === ')') depth--;
-    else if (c === ';' && depth === 0) { ArrayPush(parts, StringSubstring(text, start, i)); start = i + 1; }
-  }
-  ArrayPush(parts, StringSubstring(text, start));
-  for (var j = 0; j < parts.length; j++) {
-    var colon = StringIndexOf(parts[j], ':');
-    if (colon < 0) continue;
-    var name = propertyName(StringTrim(StringSubstring(parts[j], 0, colon)));
-    var value = StringTrim(StringSubstring(parts[j], colon + 1));
-    var important = RegExpTest(RE_IMPORTANT, value);
-    if (important) value = StringTrim(RegExpReplace(RE_IMPORTANT, value, ''));
-    if (name.length) ArrayPush(out, { __proto__: null, name: name, value: value, important: important });
-  }
-  return out;
-}
 var CSSStyleDeclaration = abstractInterface('CSSStyleDeclaration');
 var styles = new WeakMap(), inlineStyles = new WeakMap();
 function styleState(o) {
@@ -684,23 +661,19 @@ function styleState(o) {
   if (s === undefined) throw new TypeError('Illegal invocation');
   return s;
 }
-/* The declarations of [s]: a computed style lists none, as the host answers it a property at a time. */
-function styleDecls(s) { return s.computed ? [] : parseStyle(K.attr(idOf(s.el), 'style') || ''); }
-function writeStyle(s, decls) {
-  var text = '';
-  for (var i = 0; i < decls.length; i++) text += (i ? ' ' : '') + decls[i].name + ': ' + decls[i].value + (decls[i].important ? ' !important' : '') + ';';
-  if (text.length) K.setAttr(idOf(s.el), 'style', text); else K.removeAttr(idOf(s.el), 'style');
-}
+function styleAttr(s) { return K.attr(idOf(s.el), 'style') || ''; }
+/* The names of the declarations of [s]: a computed style lists none, as the host answers it a property at a time. */
+function styleNames(s) { return s.computed ? [] : K.styleNames(styleAttr(s)); }
+function writeStyle(s, text) { if (text.length) K.setAttr(idOf(s.el), 'style', text); else K.removeAttr(idOf(s.el), 'style'); }
 function styleValue(s, name) {
   if (s.computed) return K.computed(idOf(s.el), name) || '';
-  var d = styleDecls(s);
-  for (var i = d.length - 1; i >= 0; i--) if (d[i].name === name) return cssValue(d[i].value);
-  return '';
+  var d = K.styleGet(styleAttr(s), name);
+  return d == null ? '' : cssValue(d[0]);
 }
 function stylePriority(s, name) {
-  var d = styleDecls(s);
-  for (var i = d.length - 1; i >= 0; i--) if (d[i].name === name) return d[i].important ? 'important' : '';
-  return '';
+  if (s.computed) return '';
+  var d = K.styleGet(styleAttr(s), name);
+  return d != null && d[1] ? 'important' : '';
 }
 function writable(s, what) {
   if (s.computed) {
@@ -711,9 +684,8 @@ function writable(s, what) {
 function knownProperty(name) { return StringSubstring(name, 0, 2) === '--' || cssProperty(name) !== null; }
 function removeStyle(s, name) {
   writable(s, 'removeProperty');
-  var old = styleValue(s, name);
-  var d = styleDecls(s), kept = listFilter(d, function (x) { return x.name !== name; });
-  if (kept.length !== d.length) writeStyle(s, kept);
+  var old = styleValue(s, name), text = styleAttr(s), left = K.styleRemove(text, name);
+  if (left !== K.styleText(text)) writeStyle(s, left);
   return old;
 }
 function setStyle(s, name, value, priority) {
@@ -723,21 +695,20 @@ function setStyle(s, name, value, priority) {
   if (v === '') { removeStyle(s, name); return; }
   var p = priority === undefined ? '' : domString(priority);
   if (p !== '' && asciiLowerCase(p) !== 'important') return;
-  var d = listFilter(styleDecls(s), function (x) { return x.name !== name; });
-  ArrayPush(d, { __proto__: null, name: name, value: v, important: p !== '' });
-  writeStyle(s, d);
+  // Null for a value that CSS rejects, which changes nothing (CSSOM, 6.6.1; #1257).
+  var text = K.styleSet(styleAttr(s), name, v, p !== '');
+  if (text != null) writeStyle(s, text);
 }
 (function (p) {
-  def(p, 'cssText', function () { var s = styleState(this); return s.computed ? '' : K.attr(idOf(s.el), 'style') || ''; }, function (v) {
+  def(p, 'cssText', function () { var s = styleState(this); return s.computed ? '' : K.styleText(styleAttr(s)); }, function (v) {
     var s = styleState(this);
     writable(s, 'cssText');
-    var text = v === null ? '' : domString(v);
-    if (text === '') K.removeAttr(idOf(s.el), 'style'); else K.setAttr(idOf(s.el), 'style', text);
+    writeStyle(s, K.styleText(v === null ? '' : domString(v)));
   });
-  def(p, 'length', function () { return styleDecls(styleState(this)).length; });
+  def(p, 'length', function () { return styleNames(styleState(this)).length; });
   def(p, 'parentRule', function () { styleState(this); return null; });
   def(p, 'cssFloat', function () { return styleValue(styleState(this), 'float'); }, function (v) { setStyle(styleState(this), 'float', v, ''); });
-  p.item = function (index) { var d = styleDecls(styleState(this)), i = unsignedLong(index); return i < d.length ? d[i].name : ''; };
+  p.item = function (index) { var d = styleNames(styleState(this)), i = unsignedLong(index); return i < d.length ? d[i] : ''; };
   p.getPropertyValue = function (property) { return styleValue(styleState(this), propertyName(property)); };
   p.getPropertyPriority = function (property) { return stylePriority(styleState(this), propertyName(property)); };
   p.setProperty = function (property, value, priority) {
@@ -758,7 +729,7 @@ var STYLE_HANDLER = {
   get: function (t, key, receiver) {
     if (typeof key === 'string' && !ObjectHasOwn(t, key)) {
       var s = WeakMapGet(styles, t), i = arrayIndex(key);
-      if (i >= 0) { var d = styleDecls(s); return i < d.length ? d[i].name : undefined; }
+      if (i >= 0) { var d = styleNames(s); return i < d.length ? d[i] : undefined; }
       var name = cssProperty(key);
       if (name !== null) return styleValue(s, name);
     }
@@ -775,13 +746,13 @@ var STYLE_HANDLER = {
   has: function (t, key) {
     if (typeof key === 'string') {
       var i = arrayIndex(key);
-      if (i >= 0) return i < styleDecls(WeakMapGet(styles, t)).length;
+      if (i >= 0) return i < styleNames(WeakMapGet(styles, t)).length;
       if (cssProperty(key) !== null) return true;
     }
     return ReflectHas(t, key);
   },
   ownKeys: function (t) {
-    var d = styleDecls(WeakMapGet(styles, t)), out = [], own = ReflectOwnKeys(t);
+    var d = styleNames(WeakMapGet(styles, t)), out = [], own = ReflectOwnKeys(t);
     for (var i = 0; i < d.length; i++) ArrayPush(out, String(i));
     for (var j = 0; j < own.length; j++) ArrayPush(out, own[j]);
     return out;
@@ -789,15 +760,15 @@ var STYLE_HANDLER = {
   getOwnPropertyDescriptor: function (t, key) {
     var i = arrayIndex(key);
     if (i >= 0) {
-      var d = styleDecls(WeakMapGet(styles, t));
-      return i < d.length ? { __proto__: null, value: d[i].name, writable: false, enumerable: true, configurable: true } : undefined;
+      var d = styleNames(WeakMapGet(styles, t));
+      return i < d.length ? { __proto__: null, value: d[i], writable: false, enumerable: true, configurable: true } : undefined;
     }
     return ObjectGetOwnPropertyDescriptor(t, key);
   },
   defineProperty: function (t, key, desc) { return arrayIndex(key) >= 0 ? false : ReflectDefineProperty(t, key, ownDescriptor(desc)); },
   deleteProperty: function (t, key) {
     var i = arrayIndex(key);
-    return i >= 0 ? i >= styleDecls(WeakMapGet(styles, t)).length : ReflectDeleteProperty(t, key);
+    return i >= 0 ? i >= styleNames(WeakMapGet(styles, t)).length : ReflectDeleteProperty(t, key);
   },
   preventExtensions: function () { return false; }
 };

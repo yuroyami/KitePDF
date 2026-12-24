@@ -486,7 +486,7 @@ internal object CssParser {
         return out
     }
 
-    private fun stripComments(css: String): String {
+    internal fun stripComments(css: String): String {
         if ("/*" !in css) return css
         val sb = StringBuilder(css.length)
         var i = 0

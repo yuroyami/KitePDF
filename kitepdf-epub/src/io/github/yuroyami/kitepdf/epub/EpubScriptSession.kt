@@ -14,6 +14,7 @@ import io.github.yuroyami.kitepdf.core.xml.KiteXmlNode
 import io.github.yuroyami.kitepdf.epub.css.ComputedStyle
 import io.github.yuroyami.kitepdf.epub.css.CssPosition
 import io.github.yuroyami.kitepdf.epub.css.CssTransform
+import io.github.yuroyami.kitepdf.epub.css.StyleBlock
 import io.github.yuroyami.kitepdf.epub.css.within
 import io.github.yuroyami.kitepdf.epub.css.Display
 import io.github.yuroyami.kitepdf.epub.css.FormValues
@@ -1136,6 +1137,18 @@ public class EpubScriptSession(
                 if (style.display == Display.NONE || style.display == Display.INLINE) listOf(0.0, 0.0)
                 else listOf(style.borderLeft.effective / PT_PER_PX, style.borderTop.effective / PT_PER_PX)
             }
+            // The declarations of a `style` attribute, given as its text (#1257).
+            var block = "" to StyleBlock.parse("")
+            fun blockOf(args: List<Any?>): StyleBlock {
+                val text = string(args, 0)
+                if (block.first != text) block = text to StyleBlock.parse(text)
+                return block.second
+            }
+            def("styleNames") { args -> blockOf(args).declarations.map { it.property } }
+            def("styleGet") { args -> blockOf(args).get(string(args, 1))?.let { (value, important) -> listOf(value, important) } }
+            def("styleSet") { args -> blockOf(args).with(string(args, 1), string(args, 2), args.getOrNull(3) == true)?.toString() }
+            def("styleRemove") { args -> blockOf(args).without(string(args, 1)).toString() }
+            def("styleText") { args -> blockOf(args).toString() }
             def("innerText") { args -> element(args, 0)?.let(::innerTextOf).orEmpty() }
             def("computed") { args -> element(args, 0)?.let { computed(it, string(args, 1)) } }
             def("viewport") {

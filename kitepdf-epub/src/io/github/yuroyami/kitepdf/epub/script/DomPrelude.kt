@@ -154,7 +154,7 @@ function hardened(re) {
 /* The regular expressions of the DOM. */
 var RE_UPPER = hardened(/[A-Z]/g), RE_ASCII_UPPER = hardened(/[A-Z]/), RE_VENDOR = hardened(/^(webkit|moz|ms|o)-/), RE_VENDOR_ANY = hardened(/^-(webkit|moz|ms|o|epub)-/),
   RE_BARE_FRACTION = hardened(/(^|[\s,(\/+*-])\.(\d)/g), RE_DASHED = hardened(/-([a-z])/g), RE_ERROR_CODE = hardened(/(\w+) (\d+)/g),
-  RE_SPACE = hardened(/\s/), RE_IMPORTANT = hardened(/!\s*important$/i), RE_DIGITS = hardened(/^\d+$/),
+  RE_SPACE = hardened(/\s/), RE_DIGITS = hardened(/^\d+$/),
   RE_PREFIX = hardened(/^.*:/), RE_WHITESPACE_RUN = hardened(/\s+/g), RE_QUOTE = hardened(/"/g), RE_EPUB_SCHEME = hardened(/^epub:\/\//),
   // A place in an error's stack: "at f (file:line:column)" or "at file:line:column".
   RE_FRAME = hardened(/(?:\(|\bat )([^()\n]*):(\d+):(\d+)\)?$/),
