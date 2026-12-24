@@ -141,6 +141,8 @@ for (block in page.structuredText.blocks) {
 - A span is a run of glyphs with the same font, size and baseline.
 - A line is a group of spans whose baselines are at about the same height.
 - A block is a group of lines with no large gap between them, which is usually a paragraph.
+- Columns of running text come one after the other. KitePDF finds them by the gutter that stays empty over several lines. The rows of a table stay whole.
+- The lines of a scan that is a little tilted stay whole too, because KitePDF measures along their baselines.
 
 | Span property | What it is |
 | --- | --- |

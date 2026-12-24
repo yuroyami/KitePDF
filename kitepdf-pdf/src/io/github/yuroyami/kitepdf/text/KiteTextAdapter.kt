@@ -23,9 +23,8 @@ import kotlin.math.abs
  * baseline runs left-to-right (all /Rotate 0 and most /Rotate 180 content)
  * the edges are exact glyph boundaries. A baseline that runs up or down the
  * display, such as vertical CJK text or a page turned by /Rotate 90, makes a
- * vertical line with exact y edges. For a reversed baseline the edges are
- * distributed evenly across the line's display box, which keeps every
- * highlight quad inside the correct box at reduced sub-line precision.
+ * vertical line with exact y edges. On a line that stands on its head in the
+ * display the edges fall from right to left, as its glyphs do.
  */
 internal object KiteTextAdapter {
 
@@ -51,7 +50,7 @@ internal object KiteTextAdapter {
             val edges = (s.charEdgePoints ?: evenEdges(s)).let { if (left) it.reversed() else it }
             val spanText = if (left) s.text.reversed() else s.text
             if (prev != null) {
-                val gap = if (down) prev.bounds.bottom - s.bounds.top else s.bounds.left - prev.bounds.right
+                val gap = prev.gapTo(s, down)
                 val threshold = kotlin.math.max(
                     StructuredTextTuning.SPACE_GAP_MIN_PT,
                     prev.fontSize * StructuredTextTuning.SPACE_GAP,
@@ -105,14 +104,13 @@ internal object KiteTextAdapter {
             }
             return KiteTextLine(text, bounds, edges, vertical = true)
         }
-        if (dx > 0 && dx >= abs(dy)) {
-            // Horizontal, left-to-right in display space: exact edges,
-            // coerced monotonic against numeric jitter.
+        if (dx != 0.0) {
+            // Horizontal: exact edges, coerced monotonic the way the line runs.
             var x = first.first
             edges[0] = x
             for (i in chars.indices) {
                 val p = display.transformPoint(chars[i].end.first, chars[i].end.second)
-                if (p.first > x) x = p.first
+                if (if (dx > 0) p.first > x else p.first < x) x = p.first
                 edges[i + 1] = x
             }
             if (logical != null) {

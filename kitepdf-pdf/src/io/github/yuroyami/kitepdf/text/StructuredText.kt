@@ -83,7 +83,7 @@ public data class PdfTextLine(
             // that the source didn't explicitly mark.
             val prev = prevSpan
             if (prev != null) {
-                val gap = if (down) prev.bounds.bottom - s.bounds.top else s.bounds.left - prev.bounds.right
+                val gap = prev.gapTo(s, down)
                 val threshold = kotlin.math.max(
                     StructuredTextTuning.SPACE_GAP_MIN_PT,
                     prev.fontSize * StructuredTextTuning.SPACE_GAP,
@@ -175,6 +175,32 @@ internal fun PdfTextSpan.flipped(): PdfTextSpan = copy(
 
 private fun KiteRectangle.flipped() = KiteRectangle(-right, -top, -left, -bottom)
 
+/** The angle in radians, up to an eighth of a turn, by which the baseline leans off the nearest quarter turn, or null without one. */
+internal val PdfTextSpan.skew: Double?
+    get() {
+        val edges = charEdgePoints ?: return null
+        val dx = edges.last().first - edges.first().first
+        val dy = edges.last().second - edges.first().second
+        if (dx == 0.0 && dy == 0.0) return null
+        val quarter = kotlin.math.PI / 2
+        val angle = kotlin.math.atan2(dy, dx)
+        return angle - kotlin.math.round(angle / quarter) * quarter
+    }
+
+/** The room between this span and [next], which stands right of it or, when they run [down] the page, below it. */
+internal fun PdfTextSpan.gapTo(next: PdfTextSpan, down: Boolean): Double {
+    val plain = if (down) bounds.bottom - next.bounds.top else next.bounds.left - bounds.right
+    val skew = skew ?: return plain
+    if (kotlin.math.abs(skew) < StructuredTextTuning.LEVEL) return plain
+    // On a leaning baseline the boxes of the spans reach into each other, so measure along it (#1139).
+    val mine = charEdgePoints ?: return plain
+    val others = next.charEdgePoints ?: return plain
+    val ux = if (down) kotlin.math.sin(skew) else kotlin.math.cos(skew)
+    val uy = if (down) -kotlin.math.cos(skew) else kotlin.math.sin(skew)
+    fun along(p: Pair<Double, Double>) = p.first * ux + p.second * uy
+    return minOf(along(others.first()), along(others.last())) - maxOf(along(mine.first()), along(mine.last()))
+}
+
 /** The span's text as its glyphs stand on the page, left to right (#913). */
 internal val PdfTextSpan.visualText: String get() = if (runsLeft) text.reversed() else text
 
@@ -247,6 +273,23 @@ internal object StructuredTextTuning {
     /** How far a script stands from the text before it, at most, in ems of the text. */
     const val SCRIPT_GAP = 0.15
 
+    /** The skew in radians, a hundredth of a degree, under which a baseline counts as level. */
+    const val LEVEL = 0.00017
+
+    /** Skews that lie less than this apart, a quarter of a degree in radians, belong to one tilted text. */
+    const val SKEW_STEP = 0.0044
+
+    /** The narrowest gutter between two columns of text, in ems. A word gap of justified text stays under it. */
+    const val GUTTER = 1.0
+
+    /**
+     * What tells columns of running text from the cells of a table: at least this many lines on both sides
+     * of the gutter, which on average hold this many words and are this many ems wide.
+     */
+    const val COLUMN_LINES = 3
+    const val COLUMN_WORDS = 4
+    const val COLUMN_WIDTH = 9.0
+
     /**
      * X tolerance (× font size) under which spans that run down the page share a
      * column. A column is a shared centre line, and the next column sits a full
@@ -279,10 +322,154 @@ internal object StructuredTextExtractor {
         return PdfStructuredText(page.width, page.height, mergeByTop(cluster(plain), turned))
     }
 
+    /** Clusters [spans] by the lean of their baselines, so the lines of a tilted scan stay whole (#1139). */
     private fun cluster(spans: List<PdfTextSpan>): List<PdfTextBlock> {
+        var out = emptyList<PdfTextBlock>()
+        for ((skew, group) in bySkew(spans)) {
+            out = mergeByTop(out, if (skew == 0.0) clusterLevel(group) else clusterTilted(group, skew))
+        }
+        return out
+    }
+
+    /** [spans] grouped by [PdfTextSpan.skew], each group with the skew that the middle of its text has. */
+    private fun bySkew(spans: List<PdfTextSpan>): List<Pair<Double, List<PdfTextSpan>>> {
+        val skews = spans.map { it.skew ?: 0.0 }
+        if (skews.all { kotlin.math.abs(it) < StructuredTextTuning.LEVEL }) return listOf(0.0 to spans)
+        val order = spans.indices.sortedBy { skews[it] }
+        val out = ArrayList<Pair<Double, List<PdfTextSpan>>>()
+        var from = 0
+        for (k in 1..order.size) {
+            if (k < order.size && skews[order[k]] - skews[order[k - 1]] <= StructuredTextTuning.SKEW_STEP) continue
+            val group = order.subList(from, k)
+            var half = group.sumOf { spans[it].text.length } / 2
+            val middle = group.first { half -= spans[it].text.length; half < 0 || it == group.last() }
+            val skew = skews[middle].let { if (kotlin.math.abs(it) < StructuredTextTuning.LEVEL) 0.0 else it }
+            out += skew to group.sorted().map { spans[it] }
+            from = k
+        }
+        return out
+    }
+
+    /** Clusters [spans] as they stand after a turn by -[skew], which makes their baselines level. */
+    private fun clusterTilted(spans: List<PdfTextSpan>, skew: Double): List<PdfTextBlock> {
+        val cos = kotlin.math.cos(skew)
+        val sin = kotlin.math.sin(skew)
+        fun turn(p: Pair<Double, Double>) = p.first * cos + p.second * sin to p.second * cos - p.first * sin
+        val sources = HashMap<PdfTextSpan, PdfTextSpan>()
+        val level = spans.map { s ->
+            // The bounds are the hull of a leaning box, whose own sides follow from the sides of the hull.
+            val w = s.bounds.width
+            val h = s.bounds.height
+            val lean = kotlin.math.abs(sin)
+            val scale = maxOf(cos * cos - sin * sin, 0.1)
+            val halfWidth = maxOf(w * cos - h * lean, 0.0) / scale / 2
+            val halfHeight = maxOf(h * cos - w * lean, 0.0) / scale / 2
+            val (x, y) = turn((s.bounds.left + s.bounds.right) / 2 to (s.bounds.bottom + s.bounds.top) / 2)
+            s.copy(
+                origin = turn(s.origin),
+                bounds = KiteRectangle(x - halfWidth, y - halfHeight, x + halfWidth, y + halfHeight),
+                charEdgePoints = s.charEdgePoints?.map(::turn),
+            ).also { sources[it] = s }
+        }
+        return clusterLevel(level).map { block ->
+            finishBlock(block.lines.map { line -> line.spans.map { sources.getValue(it) }.let { PdfTextLine(hull(it.map { s -> s.bounds }), it) } })
+        }
+    }
+
+    private fun clusterLevel(spans: List<PdfTextSpan>): List<PdfTextBlock> {
         // Spans that run down the page, such as vertical CJK text, stack into columns.
         val (down, across) = spans.partition { it.runsDown }
-        return mergeByTop(clusterBlocks(joinScripts(clusterLines(across))), clusterColumnBlocks(clusterColumns(down)))
+        val lines = joinScripts(clusterLines(across))
+        return mergeByTop(splitColumns(lines).flatMap { clusterBlocks(it) }, clusterColumnBlocks(clusterColumns(down)))
+    }
+
+    /**
+     * Cuts [lines], in order from the top, where columns of running text start and end, and gives each
+     * column on its own, in reading order (#1141). A gutter is a strip that stays empty over several
+     * lines with running text on both sides, as [parts] tests it. The rows of a table have such strips
+     * too, but short cells beside them, and stay whole.
+     */
+    private fun splitColumns(lines: List<PdfTextLine>): List<List<PdfTextLine>> {
+        if (lines.size < StructuredTextTuning.COLUMN_LINES) return listOf(lines)
+        val out = ArrayList<List<PdfTextLine>>()
+        var whole = 0
+        var i = 0
+        while (i < lines.size) {
+            // Take lines for as long as a strip stays empty in all of them.
+            var strips = strips(lines.subList(i, minOf(i + 2, lines.size)))
+            var end = i + 1
+            var held = strips
+            while (strips.isNotEmpty()) {
+                held = strips
+                end++
+                if (end >= lines.size) break
+                strips = strips.flatMap { cut(it, lines[end]) }
+            }
+            end = end.coerceAtMost(lines.size)
+            val region = lines.subList(i, end)
+            val sides = held.sortedBy { it.first - it.second }.firstNotNullOfOrNull { parts(region, it) }
+            if (sides != null) {
+                if (i > whole) out += lines.subList(whole, i)
+                for (side in sides) out += splitColumns(side)
+                whole = end
+            }
+            i = end
+        }
+        if (whole < lines.size) out += lines.subList(whole, lines.size)
+        return out
+    }
+
+    /** The empty strips between the spans of [lines], each a left and a right edge. */
+    private fun strips(lines: List<PdfTextLine>): List<Pair<Double, Double>> {
+        val spans = lines.flatMap { it.spans }.filter { it.text.isNotBlank() }.sortedBy { it.bounds.left }
+        val out = ArrayList<Pair<Double, Double>>()
+        var right = Double.POSITIVE_INFINITY
+        for (s in spans) {
+            if (s.bounds.left - right >= s.fontSize * StructuredTextTuning.GUTTER) out += right to s.bounds.left
+            right = if (right.isInfinite()) s.bounds.right else maxOf(right, s.bounds.right)
+        }
+        return out
+    }
+
+    /** What [line] leaves of [strip]. */
+    private fun cut(strip: Pair<Double, Double>, line: PdfTextLine): List<Pair<Double, Double>> {
+        var pieces = listOf(strip)
+        for (s in line.spans) {
+            if (s.bounds.right <= strip.first || s.bounds.left >= strip.second || s.text.isBlank()) continue
+            val room = s.fontSize * StructuredTextTuning.GUTTER
+            pieces = pieces.flatMap { (a, b) ->
+                if (s.bounds.right <= a || s.bounds.left >= b) listOf(a to b)
+                else listOf(a to s.bounds.left, s.bounds.right to b).filter { it.second - it.first >= room }
+            }
+        }
+        return pieces
+    }
+
+    /** The two sides of [strip] in reading order, or null when one of them is no column of running text. */
+    private fun parts(lines: List<PdfTextLine>, strip: Pair<Double, Double>): List<List<PdfTextLine>>? {
+        val middle = (strip.first + strip.second) / 2
+        fun side(left: Boolean) = lines.mapNotNull { line ->
+            line.spans.filter { ((it.bounds.left + it.bounds.right) / 2 < middle) == left }
+                .takeIf { spans -> spans.any { it.text.isNotBlank() } }?.let { finishLine(it.toMutableList()) }
+        }
+        val left = side(true)
+        val right = side(false)
+        if (!isRunningText(left) || !isRunningText(right)) return null
+        // A page of right-to-left text starts with its right column.
+        fun rightToLeft(line: PdfTextLine) = line.spans.any { s -> s.text.any { it in '\u0590'..'\u08FF' || it in '\uFB1D'..'\uFEFC' } }
+        return if (lines.count(::rightToLeft) * 2 > lines.size) listOf(right, left) else listOf(left, right)
+    }
+
+    private fun isRunningText(lines: List<PdfTextLine>): Boolean {
+        if (lines.size < StructuredTextTuning.COLUMN_LINES) return false
+        val ems = lines.sumOf { it.bounds.width / it.spans.maxOf { s -> s.fontSize } }
+        if (ems < lines.size * StructuredTextTuning.COLUMN_WIDTH) return false
+        // Chinese and Japanese put no space between words: two characters count as one.
+        val words = lines.sumOf { line ->
+            val text = line.text
+            maxOf(text.split(' ').count { it.isNotEmpty() }, text.count { it in '\u3040'..'\u9FFF' } / 2)
+        }
+        return words >= lines.size * StructuredTextTuning.COLUMN_WORDS
     }
 
     /**
