@@ -4,6 +4,7 @@ import io.github.yuroyami.kitecanvas.vector.KiteMatrix
 import io.github.yuroyami.kitepdf.PdfDocument
 import io.github.yuroyami.kitepdf.core.KiteBookmark
 import io.github.yuroyami.kitepdf.core.render.RgbColor
+import io.github.yuroyami.kitepdf.difftest.XpsSchemas
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals

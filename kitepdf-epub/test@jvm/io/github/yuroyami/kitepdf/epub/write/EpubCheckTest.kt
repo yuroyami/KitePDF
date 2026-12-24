@@ -1,5 +1,6 @@
 package io.github.yuroyami.kitepdf.epub.write
 
+import io.github.yuroyami.kitepdf.difftest.EpubCheck
 import io.github.yuroyami.kitepdf.epub.EpubContributor
 import io.github.yuroyami.kitepdf.epub.EpubDocument
 import io.github.yuroyami.kitepdf.epub.EpubIdentifier

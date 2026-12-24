@@ -5,6 +5,7 @@ import io.github.yuroyami.kitepdf.core.KiteSignatureMethod
 import io.github.yuroyami.kitepdf.core.KiteSignatureStatus
 import io.github.yuroyami.kitepdf.core.zip.ZipPackage
 import io.github.yuroyami.kitepdf.core.zip.ZipReader
+import io.github.yuroyami.kitepdf.difftest.EpubCheck
 import io.github.yuroyami.kitepdf.difftest.Oracles
 import io.github.yuroyami.kitepdf.difftest.TestSigner
 import io.github.yuroyami.kitepdf.epub.EpubDocument
