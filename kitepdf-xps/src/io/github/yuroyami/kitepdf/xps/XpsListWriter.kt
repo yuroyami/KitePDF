@@ -340,16 +340,30 @@ internal class XpsListWriter(private val draft: XpsPageDraft, private val list: 
         out.add("<Path Data=\"").add(data).add("\"")
         if (s.alpha < 1.0) out.add(" Opacity=\"").add(s.alpha.toPlainDecimal(4)).add("\"")
         gradient.region?.let { out.add(" Clip=\"").add(it.data(ctm, evenOdd = true)).add("\"") }
-        val keeps = ctm.keepsAngles
-        val size = ctm.reach
-        val place = if (keeps) ctm else KiteMatrix.scaling(size, size)
-        fun point(x: Double, y: Double) = "${num(place.transformX(x, y))},${num(place.transformY(x, y))}"
-        val common = " MappingMode=\"Absolute\" SpreadMethod=\"Pad\" ColorInterpolationMode=\"SRgbLinearInterpolation\"" +
-            if (keeps) "" else " Transform=\"${ctm.concat(KiteMatrix.scaling(1 / size, 1 / size)).markup()}\""
+        fun point(m: KiteMatrix, x: Double, y: Double) = "${num(m.transformX(x, y))},${num(m.transformY(x, y))}"
+        val common = " MappingMode=\"Absolute\" SpreadMethod=\"Pad\" ColorInterpolationMode=\"SRgbLinearInterpolation\""
         val (tag, own) = when (gradient) {
-            is PaddedGradient.Linear -> "LinearGradientBrush" to " StartPoint=\"${point(gradient.x0, gradient.y0)}\" EndPoint=\"${point(gradient.x1, gradient.y1)}\""
-            is PaddedGradient.Radial -> "RadialGradientBrush" to num(gradient.radius * size).let { r ->
-                " Center=\"${point(gradient.centerX, gradient.centerY)}\" GradientOrigin=\"${point(gradient.focusX, gradient.focusY)}\" RadiusX=\"$r\" RadiusY=\"$r\""
+            is PaddedGradient.Linear -> {
+                // An affine map of a linear gradient is one too, across the lines of one colour. So it needs no transform,
+                // which some readers leave out.
+                val vx = gradient.x1 - gradient.x0
+                val vy = gradient.y1 - gradient.y0
+                val back = ctm.invert() ?: KiteMatrix.IDENTITY
+                val wx = (back.a * vx + back.b * vy) / (vx * vx + vy * vy)
+                val wy = (back.c * vx + back.d * vy) / (vx * vx + vy * vy)
+                val x = ctm.transformX(gradient.x0, gradient.y0)
+                val y = ctm.transformY(gradient.x0, gradient.y0)
+                val square = wx * wx + wy * wy
+                "LinearGradientBrush" to " StartPoint=\"${num(x)},${num(y)}\" EndPoint=\"${num(x + wx / square)},${num(y + wy / square)}\""
+            }
+            is PaddedGradient.Radial -> {
+                val straight = abs(ctm.b) + abs(ctm.c) <= 1e-6 * ctm.reach
+                val size = ctm.reach
+                val place = if (straight || ctm.keepsAngles) ctm else KiteMatrix.scaling(size, size)
+                val transform = if (place === ctm) "" else " Transform=\"${ctm.concat(KiteMatrix.scaling(1 / size, 1 / size)).markup()}\""
+                val rx = num(gradient.radius * if (straight) abs(ctm.a) else size)
+                val ry = num(gradient.radius * if (straight) abs(ctm.d) else size)
+                "RadialGradientBrush" to " Center=\"${point(place, gradient.centerX, gradient.centerY)}\" GradientOrigin=\"${point(place, gradient.focusX, gradient.focusY)}\" RadiusX=\"$rx\" RadiusY=\"$ry\"$transform"
             }
         }
         out.add("><Path.Fill><$tag$own$common><$tag.GradientStops>")

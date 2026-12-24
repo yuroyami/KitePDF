@@ -8,7 +8,6 @@ import io.github.yuroyami.kitepdf.core.KiteLink
 import io.github.yuroyami.kitepdf.core.KiteByteSource
 import io.github.yuroyami.kitepdf.core.KiteMetadata
 import io.github.yuroyami.kitepdf.core.KiteOutlineItem
-import io.github.yuroyami.kitepdf.core.font.FontSpec
 import io.github.yuroyami.kitepdf.core.zip.ZipReader
 import io.github.yuroyami.kitepdf.core.KitePage
 import io.github.yuroyami.kitepdf.core.KiteRectangle
@@ -86,9 +85,9 @@ public class XpsDocument private constructor(
     /**
      * An editor that starts with this document, which stays as it is.
      *
-     * @param hostOutlines the outlines of text without an embedded font on the pages that go in, as [XpsBuilder] takes them.
+     * @param options how the pages of other documents and the canvases that go in are written.
      */
-    public fun edit(hostOutlines: ((text: String, spec: FontSpec) -> KitePath?)? = null): XpsEditor = XpsEditor(packageData.zip, sequencePart, hostOutlines)
+    public fun edit(options: XpsDrawingOptions = XpsDrawingOptions()): XpsEditor = XpsEditor(packageData.zip, sequencePart, options)
 
     public companion object {
         /**

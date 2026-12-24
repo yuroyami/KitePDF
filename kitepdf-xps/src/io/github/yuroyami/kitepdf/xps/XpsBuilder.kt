@@ -6,7 +6,6 @@ import io.github.yuroyami.kitepdf.core.KiteDocument
 import io.github.yuroyami.kitepdf.core.KiteLink
 import io.github.yuroyami.kitepdf.core.KitePage
 import io.github.yuroyami.kitepdf.core.KiteRectangle
-import io.github.yuroyami.kitepdf.core.font.FontSpec
 import io.github.yuroyami.kitepdf.core.xml.XmlEscape
 import io.github.yuroyami.kitepdf.core.zip.ZipPackage
 
@@ -30,22 +29,17 @@ public class XpsPageLink(public val rect: KiteRectangle, public val target: XpsL
  *
  * The same calls give the same bytes: nothing here reads the clock or makes a random number.
  *
- * @param flavor which of the two forms to write.
- * @param rasterDpi how fine the pixels are that stand for what XPS cannot say, such as a blend mode.
- * @param hostOutlines the outlines of text whose document embeds no font for it, as
- *   `KiteCanvas.hostGlyphOutline` gives them. Without it such text takes the bundled faces of the
- *   standard 14 fonts, and a character that they lack draws nothing.
+ * @param flavor which of the two forms to write. OpenXPS is the standard and the default, and Windows
+ *   opens it from Windows 8 on. [XpsFlavor.Microsoft] opens in every Windows since Vista.
+ * @param options how [addPage] and [XpsPageScope.canvas] write what they draw.
  */
 public class XpsBuilder(
     public val flavor: XpsFlavor = XpsFlavor.OpenXps,
-    rasterDpi: Double = 200.0,
-    hostOutlines: ((text: String, spec: FontSpec) -> KitePath?)? = null,
+    options: XpsDrawingOptions = XpsDrawingOptions(),
 ) {
     private class FixedDocument(val printTicket: ByteArray?) { val pages = ArrayList<XpsPageDraft>() }
 
-    init { require(rasterDpi in 36.0..1200.0) { "The pixels go from 36 to 1200 to the inch, not $rasterDpi" } }
-
-    private val pool = XpsPool(hostOutlines, rasterDpi / 72.0)
+    private val pool = XpsPool(options)
     private val metadata = XpsMetadata()
     private val documents = arrayListOf(FixedDocument(null))
     private var outline: List<XpsOutlineItem> = emptyList()

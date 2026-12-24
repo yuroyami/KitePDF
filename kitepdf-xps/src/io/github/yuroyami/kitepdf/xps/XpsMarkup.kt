@@ -154,17 +154,18 @@ internal fun escapeUri(text: String, keep: String): String {
 private fun Char.isUriCharacter() = this in 'a'..'z' || this in 'A'..'Z' || this in '0'..'9' || this in "-._~"
 
 /** What the pages of a document under construction share: its pictures and its fonts, each once. */
-internal class XpsPool(
-    val hostOutlines: ((text: String, spec: FontSpec) -> KitePath?)?,
+internal class XpsPool(options: XpsDrawingOptions) {
+    val hostOutlines: ((text: String, spec: FontSpec) -> KitePath?)? = options.hostOutlines
+
     /** How many pixels a point gets where a page has to become pixels. */
-    val pixelsPerPoint: Double,
-) {
+    val pixelsPerPoint: Double = options.pixelsPerPoint
+    private val jpegQuality = options.jpegQuality
     val outlineFonts = OutlineFonts(hostOutlines)
     private val faces = LinkedHashMap<XpsTypeface, XpsTypefacePart>()
     private val outlines = LinkedHashMap<OutlineFont, XpsOutlinePart>()
     private val loaded = ArrayList<Pair<ByteArray, XpsTypeface>>()
     private var added: XpsImage? = null
-    private val files = KiteImageFiles { _, file: KiteImageFile -> added = XpsImage.of(file) }
+    private val files = KiteImageFiles { _, file: KiteImageFile -> added = XpsImage.of(file, jpegQuality) }
     private val ofCanvas = ArrayList<XpsImage>()
 
     /** The pictures in use, by part name. */

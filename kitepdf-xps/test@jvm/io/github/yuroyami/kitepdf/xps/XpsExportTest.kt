@@ -7,6 +7,7 @@ import io.github.yuroyami.kitepdf.cbz.CbzDocument
 import io.github.yuroyami.kitepdf.core.KitePage
 import io.github.yuroyami.kitepdf.core.KiteRectangle
 import io.github.yuroyami.kitepdf.core.render.KiteCanvas
+import io.github.yuroyami.kitepdf.core.render.KiteDisplayList
 import io.github.yuroyami.kitepdf.core.render.RgbColor
 import io.github.yuroyami.kitepdf.core.render.SoftMask
 import io.github.yuroyami.kitepdf.difftest.CanvasScene
@@ -54,7 +55,7 @@ class XpsExportTest {
 
     @Test
     fun hundreds_of_clips_in_each_other_come_back_the_same() {
-        val scene = CanvasScene("nested-clips", 300.0, 300.0, null) { ctm ->
+        val clips = CanvasScene("nested-clips", 300.0, 300.0, null) { ctm ->
             for (i in 0 until 300) {
                 // Every third clip is the one before it again. The others all cut something off.
                 val step = (i - i / 3) * 0.4
@@ -64,8 +65,12 @@ class XpsExportTest {
             repeat(300) { popClip() }
             fillPath(XpsPaths.parse("M0 0H20V20H0z").path, ctm, RgbColor.BLACK, false)
         }
+        // The display list takes the box of a clip past the 28th, so its own drawing is what the file has to give.
+        val scene = CanvasScene(clips.name, clips.width, clips.height, null) { ctm ->
+            KiteDisplayList(KiteRectangle(0.0, 0.0, 300.0, 300.0)).also { clips.draw(it, KiteMatrix.IDENTITY) }.drawOn(this, ctm)
+        }
         val failures = CanvasScenes.failures(listOf(scene), pictures = File(folder, "scenes")) {
-            val xps = XpsBuilder().page(scene.width, scene.height) { canvas { c -> scene.draw(c, KiteMatrix.IDENTITY) } }.build()
+            val xps = XpsBuilder().page(scene.width, scene.height) { canvas { c -> clips.draw(c, KiteMatrix.IDENTITY) } }.build()
             XpsDocument.open(checked("nested-clips.oxps", xps)).pages.single()
         }
         assertEquals(emptyList(), failures)
@@ -83,7 +88,7 @@ class XpsExportTest {
         }
         val findings = ArrayList<String>()
         val failures = CanvasScenes.failures(scenes, tolerance = 0.03, pictures = File(folder, "scenes")) { scene ->
-            val xps = XpsBuilder(rasterDpi = 144.0).page(scene.width, scene.height) { canvas { c -> scene.draw(c, KiteMatrix.IDENTITY) } }.build()
+            val xps = XpsBuilder(options = XpsDrawingOptions(pixelsPerPoint = 2.0)).page(scene.width, scene.height) { canvas { c -> scene.draw(c, KiteMatrix.IDENTITY) } }.build()
             if (XpsSchemas.isThere) XpsSchemas.findings(xps).mapTo(findings) { "${scene.name}: $it" }
             XpsDocument.open(xps).pages.single()
         }

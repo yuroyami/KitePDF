@@ -5,7 +5,7 @@ package io.github.yuroyami.kitepdf.xps
  * namespaces and relationships.
  */
 public enum class XpsFlavor(internal val namespace: String) {
-    /** OpenXPS as ECMA-388 defines it. Its files end in `.oxps`, and never in `.xps` (ECMA-388, annex D). */
+    /** OpenXPS as ECMA-388 defines it, which Windows opens from Windows 8 on. Its files end in `.oxps`, and never in `.xps` (ECMA-388, annex D). */
     OpenXps("http://schemas.openxps.org/oxps/v1.0"),
 
     /** The first form, of Microsoft, which Windows has read since Vista. Its files end in `.xps`. */
