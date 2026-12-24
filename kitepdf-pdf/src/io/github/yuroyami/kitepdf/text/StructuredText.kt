@@ -66,13 +66,15 @@ public data class PdfTextBlock(
  * ([StructuredTextTuning.Y_CLUSTER_TOL] × font size, floored at
  * [StructuredTextTuning.Y_CLUSTER_TOL_MIN_PT]). Spans are stored
  * left-to-right. A column of vertical text (ISO 32000-1, 9.7.4.3) is a line
- * too: its spans run down the page and are stored top to bottom.
+ * too: its spans run down the page and are stored top to bottom. A line that
+ * stands on its head or runs up the page keeps its spans in the order it reads.
  */
 public data class PdfTextLine(
     val bounds: KiteRectangle,
     val spans: List<PdfTextSpan>,
 ) {
     val text: String by lazy {
+        val spans = upright().spans
         val down = spans.isNotEmpty() && spans.all { it.runsDown }
         val sb = StringBuilder()
         var prevSpan: PdfTextSpan? = null
@@ -95,6 +97,14 @@ public data class PdfTextLine(
         LogicalOrder.fromVisual(sb.toString().trimEnd())
     }
 }
+
+/** Whether the spans of this line are turned by a half turn or run up the page. */
+internal val PdfTextLine.isFlipped: Boolean get() = spans.isNotEmpty() && spans.all { it.isFlipped }
+
+/** This line, or after a half turn of the page when it [isFlipped], so that its text runs right or down. */
+internal fun PdfTextLine.upright(): PdfTextLine = if (isFlipped) flipped() else this
+
+internal fun PdfTextLine.flipped(): PdfTextLine = PdfTextLine(bounds.flipped(), spans.map { it.flipped() })
 
 /**
  * One renderer-`drawText` worth of glyphs that share font, size, and
@@ -131,11 +141,39 @@ public data class PdfTextSpan(
  */
 internal val PdfTextSpan.runsLeft: Boolean
     get() {
+        if (isFlipped) return false
         val edges = charEdgePoints ?: return false
         val dx = edges.last().first - edges.first().first
         val dy = edges.last().second - edges.first().second
         return dx < 0.0 && -dx > kotlin.math.abs(dy)
     }
+
+/**
+ * Whether the glyphs of this span stand on their heads, or its baseline runs up the page. A half turn
+ * makes such a span run right or down, so the same clustering serves all four quarter turns (#1126).
+ *
+ * The letters stand above their baseline by the box that [TextCollectorCanvas.TextRun.toSpan] builds,
+ * four fifths of an em over it and one below. That tells a turned line from right-to-left text.
+ */
+internal val PdfTextSpan.isFlipped: Boolean
+    get() {
+        val edges = charEdgePoints ?: return false
+        val (x0, y0) = edges.first()
+        val (x1, y1) = edges.last()
+        val dx = x1 - x0
+        val dy = y1 - y0
+        return if (kotlin.math.abs(dy) > kotlin.math.abs(dx)) dy > 0.0 && x0 + x1 > bounds.left + bounds.right
+        else dx < 0.0 && y0 + y1 > bounds.bottom + bounds.top
+    }
+
+/** This span after a half turn of the page about its origin. */
+internal fun PdfTextSpan.flipped(): PdfTextSpan = copy(
+    origin = -origin.first to -origin.second,
+    bounds = bounds.flipped(),
+    charEdgePoints = charEdgePoints?.map { (x, y) -> -x to -y },
+)
+
+private fun KiteRectangle.flipped() = KiteRectangle(-right, -top, -left, -bottom)
 
 /** The span's text as its glyphs stand on the page, left to right (#913). */
 internal val PdfTextSpan.visualText: String get() = if (runsLeft) text.reversed() else text
@@ -192,6 +230,24 @@ internal object StructuredTextTuning {
     const val GAP_TO_NEW_BLOCK = 1.0
 
     /**
+     * The widest gap (× median line height) that counts as the line spacing of a page when most of its
+     * lines stand that far apart. Double spacing leaves about 1.3.
+     */
+    const val WIDEST_LINE_SPACING = 2.0
+
+    /** How far two gaps (× median line height) differ and still are one line spacing. */
+    const val SPACING_TOL = 0.05
+
+    /** The largest size of a superscript or subscript, as a part of the size of the text it stands by. */
+    const val SCRIPT_SIZE = 0.85
+
+    /** How far the baseline of a script lies from that of its text, at most, in ems of the text. */
+    const val SCRIPT_SHIFT = 0.6
+
+    /** How far a script stands from the text before it, at most, in ems of the text. */
+    const val SCRIPT_GAP = 0.15
+
+    /**
      * X tolerance (× font size) under which spans that run down the page share a
      * column. A column is a shared centre line, and the next column sits a full
      * em or more away, so a quarter em absorbs glyphs that sit off the line.
@@ -217,36 +273,115 @@ internal object StructuredTextExtractor {
             return PdfStructuredText(page.width, page.height, emptyList())
         }
 
+        // Text that stands on its head or runs up the page clusters after a half turn (#1126).
+        val (flipped, plain) = spans.partition { it.isFlipped }
+        val turned = cluster(flipped.map { it.flipped() }).map { block -> finishBlock(block.lines.map { it.flipped() }) }
+        return PdfStructuredText(page.width, page.height, mergeByTop(cluster(plain), turned))
+    }
+
+    private fun cluster(spans: List<PdfTextSpan>): List<PdfTextBlock> {
         // Spans that run down the page, such as vertical CJK text, stack into columns.
         val (down, across) = spans.partition { it.runsDown }
-        val blocks = clusterBlocks(clusterLines(across))
-        val columnBlocks = clusterColumnBlocks(clusterColumns(down))
-        return PdfStructuredText(page.width, page.height, mergeByTop(blocks, columnBlocks))
+        return mergeByTop(clusterBlocks(joinScripts(clusterLines(across))), clusterColumnBlocks(clusterColumns(down)))
     }
 
     /**
      * The runs drawn inside one `/ActualText` sequence read as its text (ISO 32000-1, 14.9.4,
-     * #468). The first run carries it, spread evenly over its glyphs, and the others drop out, so
-     * a gap between runs puts no space inside the replacement.
+     * #468): one run for each line of the sequence, whose characters share out the places of the
+     * characters that it draws, so a gap between its runs puts no space inside the replacement and
+     * the gap to the next run is the real one (#1114).
      */
     private fun withActualText(runs: List<TextCollectorCanvas.TextRun>): List<TextCollectorCanvas.TextRun> {
         if (runs.none { it.actualText != null }) return runs
         val out = ArrayList<TextCollectorCanvas.TextRun>(runs.size)
         var i = 0
         while (i < runs.size) {
-            val run = runs[i]
-            val scope = run.actualText
-            if (scope == null) { out += run; i++; continue }
-            // The replacement is in logical order and joins a line of visual characters, which
-            // reads in logical order when it ends, so it stands in visual order meanwhile (#913).
-            val parts = codePoints(LogicalOrder.toVisual(scope.text))
-            val n = run.glyphs.size
-            out += run.copy(glyphs = run.glyphs.mapIndexed { k, g ->
-                g.copy(text = parts.subList(parts.size * k / n, parts.size * (k + 1) / n).joinToString(""))
-            })
-            while (i < runs.size && runs[i].actualText === scope) i++
+            val scope = runs[i].actualText
+            if (scope == null) { out += runs[i++]; continue }
+            val lines = ArrayList<ReplacedLine>()
+            while (i < runs.size && runs[i].actualText === scope) {
+                val run = runs[i++]
+                if (run.glyphs.isEmpty()) continue
+                if (lines.lastOrNull()?.add(run) != true) lines += ReplacedLine(run)
+            }
+            val text = codePoints(scope.text)
+            val drawn = lines.sumOf { it.count }
+            var from = 0
+            var before = 0
+            for ((k, line) in lines.withIndex()) {
+                before += line.count
+                val to = if (k == lines.lastIndex) text.size else cutNear(text, text.size * before / drawn, from)
+                // The replacement is in logical order and joins a line of visual characters, which
+                // reads in logical order when it ends, so it stands in visual order meanwhile (#913).
+                out += line.replacedBy(codePoints(LogicalOrder.toVisual(text.subList(from, to).joinToString(""))))
+                from = to
+            }
         }
         return out
+    }
+
+    /** Where to cut [text] between two lines: at [at], or after a space close to it. */
+    private fun cutNear(text: List<String>, at: Int, from: Int): Int {
+        for (d in 0..text.size / 8) {
+            for (cut in intArrayOf(at + d, at - d)) if (cut in from + 1..text.size && text[cut - 1] == " ") return cut
+        }
+        return at.coerceIn(from, text.size)
+    }
+
+    /** The runs of one `/ActualText` sequence that share the baseline of [first], which the replacement takes the place of. */
+    private class ReplacedLine(private val first: TextCollectorCanvas.TextRun) {
+        private val m = first.textMatrix
+        private val square = m.a * m.a + m.b * m.b
+        private val em = kotlin.math.abs(first.fontSize) * kotlin.math.sqrt(m.c * m.c + m.d * m.d)
+
+        /** Where each character drawn starts and ends along the baseline, in the text space of [first]. */
+        private val places = ArrayList<Pair<Double, Double>>()
+
+        /** The characters drawn, a glyph without text counted as one. */
+        val count: Int get() = places.size
+
+        init { place(first) }
+
+        /** Adds [run], or returns false when it stands on another baseline. */
+        fun add(run: TextCollectorCanvas.TextRun): Boolean {
+            val t = run.textMatrix
+            if (square <= 0.0 || first.fontSize == 0.0 || t.a * m.a + t.b * m.b <= 0.0) return false
+            val off = kotlin.math.abs((t.e - m.e) * m.b - (t.f - m.f) * m.a) / kotlin.math.sqrt(square)
+            if (off > em * StructuredTextTuning.SCRIPT_SHIFT) return false
+            place(run)
+            return true
+        }
+
+        private fun place(run: TextCollectorCanvas.TextRun) {
+            val t = run.textMatrix
+            fun along(x: Double) = if (run === first || square <= 0.0) x else ((t.transformX(x, 0.0) - m.e) * m.a + (t.transformY(x, 0.0) - m.f) * m.b) / square
+            var pen = 0.0
+            for (g in run.glyphs) {
+                val advance = g.advanceWidth * run.fontSize / 1000.0 + g.advanceAdjust
+                val n = maxOf(1, g.text.length)
+                for (k in 0 until n) places += along(pen + advance * k / n) to along(pen + advance * (k + 1) / n)
+                pen += advance
+            }
+        }
+
+        /** [first] with a glyph for each of [parts], from the start of the line to its end. */
+        fun replacedBy(parts: List<String>): TextCollectorCanvas.TextRun {
+            val glyph = first.glyphs.first()
+            if (first.fontSize == 0.0) return first.copy(glyphs = listOf(glyph.copy(text = parts.joinToString(""))))
+            val ordered = places.map { (a, b) -> minOf(a, b) to maxOf(a, b) }.sortedBy { it.first }
+            val edges = DoubleArray(ordered.size + 1) { if (it < ordered.size) ordered[it].first else ordered.maxOf { p -> p.second } }
+            fun edge(part: Int): Double {
+                val at = (edges.size - 1).toDouble() * part / maxOf(1, parts.size)
+                val i = at.toInt().coerceAtMost(edges.size - 2)
+                return edges[i] + (edges[i + 1] - edges[i]) * (at - i)
+            }
+            return first.copy(
+                glyphs = parts.indices.map { k ->
+                    glyph.copy(text = parts[k], advanceWidth = (edge(k + 1) - edge(k)) * 1000.0 / first.fontSize, advanceAdjust = 0.0)
+                },
+                textMatrix = m.concat(KiteMatrix.translation(edges[0], 0.0)),
+            )
+        }
     }
 
     /** [text] split into code points, a surrogate pair kept whole. */
@@ -301,7 +436,7 @@ internal object StructuredTextExtractor {
     private fun clusterColumnBlocks(columns: List<PdfTextLine>): List<PdfTextBlock> {
         if (columns.isEmpty()) return emptyList()
         val medianWidth = columns.map { it.bounds.width }.sorted()[columns.size / 2]
-        val threshold = medianWidth * StructuredTextTuning.GAP_TO_NEW_BLOCK
+        val threshold = blockGap(medianWidth, columns.zipWithNext { a, b -> a.bounds.left - b.bounds.right })
         val blocks = mutableListOf<PdfTextBlock>()
         val current = mutableListOf<PdfTextLine>()
         for (column in columns) {
@@ -390,15 +525,79 @@ internal object StructuredTextExtractor {
         return PdfTextLine(KiteRectangle(left, bottom, right, top), spans.toList())
     }
 
+    /**
+     * The gap between two lines above which a block ends: one line height, [height], or the line spacing
+     * of the page when that is wider (#1119). A spacing is a gap that at least two pairs of lines share,
+     * and no other gap is as common, so three lines or more vouch for it. One gap alone says nothing: the
+     * gap between two paragraphs of a line each looks the same as double spacing.
+     */
+    private fun blockGap(height: Double, gaps: List<Double>): Double {
+        val base = height * StructuredTextTuning.GAP_TO_NEW_BLOCK
+        val slack = height * StructuredTextTuning.SPACING_TOL
+        val sorted = gaps.sorted()
+        var best = 1
+        var spacing = 0.0
+        var from = 0
+        for (to in sorted.indices) {
+            while (sorted[to] - sorted[from] > slack) from++
+            if (to - from + 1 > best) {
+                best = to - from + 1
+                spacing = sorted[to]
+            }
+        }
+        return if (spacing <= height * StructuredTextTuning.WIDEST_LINE_SPACING) maxOf(base, spacing) else base
+    }
+
+    /**
+     * Moves each superscript and subscript into the line it belongs to (#1135). A span is a script when
+     * it is clearly smaller than a span of a line close by and starts where that one ends. The rows of a
+     * dense chart have one size and start at an edge of their own, so they stay apart (#23).
+     */
+    private fun joinScripts(lines: List<PdfTextLine>): List<PdfTextLine> {
+        if (lines.size < 2) return lines
+        val spans = lines.map { it.spans.toMutableList() }
+        fun touches(before: PdfTextSpan, s: PdfTextSpan) =
+            kotlin.math.abs(s.bounds.left - before.bounds.right) <= before.fontSize * StructuredTextTuning.SCRIPT_GAP
+        fun baseOf(s: PdfTextSpan, own: Int): Int? {
+            for (step in intArrayOf(-1, 1)) {
+                var i = own + step
+                while (i in lines.indices) {
+                    val shift = kotlin.math.abs(lines[i].spans[0].origin.second - s.origin.second)
+                    var reach = 0.0
+                    for (b in lines[i].spans) {
+                        reach = maxOf(reach, b.fontSize)
+                        if (s.fontSize <= b.fontSize * StructuredTextTuning.SCRIPT_SIZE && shift <= b.fontSize * StructuredTextTuning.SCRIPT_SHIFT && touches(b, s)) return i
+                    }
+                    // The lines are in order from the top, so the ones after a far one are farther.
+                    if (shift > reach) break
+                    i += step
+                }
+            }
+            return null
+        }
+        var moved = false
+        for ((own, line) in lines.withIndex()) {
+            var before: PdfTextSpan? = null
+            var home: Int? = null
+            for (s in line.spans) {
+                // A span that follows another of its own line goes where that one went.
+                if (before == null || !touches(before, s)) home = baseOf(s, own)
+                before = s
+                val to = home ?: continue
+                spans[own].remove(s)
+                spans[to].add(s)
+                moved = true
+            }
+        }
+        if (!moved) return lines
+        return spans.filter { it.isNotEmpty() }.map { finishLine(it) }
+    }
+
     private fun clusterBlocks(lines: List<PdfTextLine>): List<PdfTextBlock> {
         if (lines.isEmpty()) return emptyList()
-        // Threshold derives from the line height (≈ font size), not the gap
-        // distribution. A gap-based threshold is self-referential and breaks
-        // down for 2-line documents (single gap == its own median).
-        // "More than one full line of empty space" is the rule of thumb.
         val medianHeight = lines.map { it.bounds.height }.sorted()
             .let { if (it.isEmpty()) 0.0 else it[it.size / 2] }
-        val threshold = medianHeight * StructuredTextTuning.GAP_TO_NEW_BLOCK
+        val threshold = blockGap(medianHeight, lines.zipWithNext { a, b -> a.bounds.bottom - b.bounds.top })
 
         val blocks = mutableListOf<PdfTextBlock>()
         val current = mutableListOf<PdfTextLine>()
@@ -419,7 +618,7 @@ internal object StructuredTextExtractor {
         return blocks
     }
 
-    private fun finishBlock(lines: MutableList<PdfTextLine>): PdfTextBlock {
+    private fun finishBlock(lines: List<PdfTextLine>): PdfTextBlock {
         val left = lines.minOf { it.bounds.left }
         val right = lines.maxOf { it.bounds.right }
         val bottom = lines.minOf { it.bounds.bottom }

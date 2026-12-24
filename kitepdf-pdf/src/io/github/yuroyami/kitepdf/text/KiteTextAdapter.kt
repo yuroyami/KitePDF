@@ -34,7 +34,11 @@ internal object KiteTextAdapter {
 
     private class Ch(val c: Char, val end: Pair<Double, Double>)
 
-    private fun toLine(line: PdfTextLine, display: KiteMatrix): KiteTextLine {
+    private fun toLine(line: PdfTextLine, display: KiteMatrix): KiteTextLine =
+        if (line.isFlipped) uprightLine(line.flipped(), display.concat(KiteMatrix(-1.0, 0.0, 0.0, -1.0, 0.0, 0.0))) else uprightLine(line, display)
+
+    /** [line], whose text runs right or down, or left in right-to-left script. */
+    private fun uprightLine(line: PdfTextLine, display: KiteMatrix): KiteTextLine {
         // Rebuild the text char-by-char, keeping each char's user-space end
         // boundary (its start is the previous entry's end).
         val chars = ArrayList<Ch>()
