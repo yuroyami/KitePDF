@@ -96,3 +96,23 @@ public class EpubAccessibility(
 
     override fun toString(): String = "EpubAccessibility(features=$features, hazards=$hazards, conformsTo=$conformsTo)"
 }
+
+/**
+ * A place that the publisher names, such as the cover or the start of the text: an entry of the
+ * `landmarks` navigation, or of the `guide` of an EPUB 2 book (EPUB 3.3, 7.4.4; OPF 2.0.1, 2.6; #1219).
+ *
+ * @property type the `epub:type`, such as `cover`, `toc` or `bodymatter`. The types that a `guide`
+ *   calls by another name have the EPUB 3 name here, so `text` reads as `bodymatter`.
+ * @property label the text for a reader.
+ * @property href the zip path of the document, as [EpubDocument.pageOf] and [EpubDocument.bookmarkOf]
+ *   take it, without [fragment], or null for an entry without a link.
+ * @property spineIndex the chapter, or -1 when the target is not one.
+ * @property fragment the id of the element in it, or null.
+ */
+public class EpubLandmark internal constructor(
+    public val type: String,
+    public val label: String,
+    public val href: String?,
+    public val spineIndex: Int,
+    public val fragment: String?,
+)

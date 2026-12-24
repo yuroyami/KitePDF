@@ -104,6 +104,8 @@ internal class TextBlockBox(
     var lines: List<PositionedLine> = emptyList()
     /** Reader-origin source offset at which a fresh page begins, without changing the text. */
     var pageStartOffset: Int? = null
+    /** The ids of the inline elements in the text, each with where in [runs] it starts, in code points (#1219). */
+    var marks: List<Pair<String, Int>> = emptyList()
 }
 
 /** A block-level image, scaled to fit its content width. */

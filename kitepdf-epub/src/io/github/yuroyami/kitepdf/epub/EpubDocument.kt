@@ -114,7 +114,42 @@ public class EpubDocument internal constructor(
     public val epubMetadata: EpubMetadata get() = parsed.metadata
 
     /** Navigation tree from EPUB 3 nav.xhtml or EPUB 2 toc.ncx (empty if none). */
-    public val tableOfContents: TableOfContents get() = parsed.toc
+    public val tableOfContents: TableOfContents get() = parsed.navigation.contents
+
+    /**
+     * The pages of the print edition that the book marks, in reading order, each with the label that
+     * is printed on it: the `page-list` of an EPUB 3 book, or the `pageList` of `toc.ncx` (#1219).
+     * Empty when the book marks none. To go to a page, give [bookmarkOf] the entry's `href` with its
+     * fragment, and [printPageOf] says which page a place in the book is on.
+     */
+    public val pageList: List<TocEntry> get() = parsed.navigation.pages
+
+    /**
+     * The places that the publisher names, such as the cover, the contents and the start of the
+     * text: the `landmarks` of an EPUB 3 book, or the `guide` of an EPUB 2 book (#1219).
+     */
+    public val landmarks: List<EpubLandmark> get() = parsed.navigation.landmarks
+
+    /**
+     * The label of the page of the print edition that [location] shows, or null when [pageList] has
+     * nothing up to it (#1219). It is the first page whose mark is on that page of the screen, and
+     * without a mark there, the last one before it. Lays out the chapter of [location] and no other.
+     */
+    public fun printPageOf(location: KiteLocation): String? {
+        val chapter = location.chapter
+        var before: String? = null
+        for (mark in pageList) {
+            if (mark.spineIndex < 0 || mark.spineIndex > chapter) continue
+            if (mark.spineIndex == chapter) {
+                val summary = summaryOf(chapter) ?: return before
+                val page = mark.fragment?.let { anchorYIn(summary, it) }?.let { localPageOf(summary, it) } ?: 0
+                if (page == location.page) return mark.label
+                if (page > location.page) continue
+            }
+            before = mark.label
+        }
+        return before
+    }
 
     /** Format-neutral title/authors/language for [KiteDocument] viewers. */
     override val metadata: KiteMetadata
@@ -151,7 +186,7 @@ public class EpubDocument internal constructor(
                 children = e.children.map(::map),
                 target = href(e)?.let { bookmarkOf(it) },
             )
-            return parsed.toc.entries.map(::map).also { outlineCache = key to it }
+            return parsed.navigation.contents.entries.map(::map).also { outlineCache = key to it }
         }
 
     /** What an [outline] was built for: whether the book was laid out, its tree revision and its page count. */
@@ -1359,6 +1394,8 @@ public class EpubDocument internal constructor(
     private fun summarize(laid: Laid): ChapterSummary {
         val pages = laid.pages
         val anchors = ArrayList<Pair<String, Double>>()
+        // The line of an inline element comes first, since a box around it only gives where its text starts (#1219).
+        collectMarks(laid.root) { id, y -> anchors.add(id to y) }
         collectAnchors(laid.root) { id, y -> anchors.add(id to y) }
         return ChapterSummary(
             pageCount = pages.size,
@@ -1631,7 +1668,7 @@ public class EpubDocument internal constructor(
     /**
      * `spinePath` and `spinePath#id` -> zero-based page index. Spine starts map
      * to the page holding the spine root's top; anchors to the page holding
-     * their box's top (inline ids anchor to their enclosing block).
+     * their box's top, or for an inline id, the top of its line.
      */
     private var anchorCache: Pair<Int, Map<String, Int>>? = null
 
@@ -1932,6 +1969,19 @@ public class EpubDocument internal constructor(
      */
     private fun textLengthOf(page: PageRender): Int =
         page.lines.sumOf { it.sourceLength }
+
+    /** The ids of the inline elements in [box], each with the top of the line it stands on. */
+    private fun collectMarks(box: LayoutBox, sink: (String, Double) -> Unit) {
+        when (box) {
+            is BlockBox -> for (c in box.children) collectMarks(c, sink)
+            is TableBox -> for (r in box.rows) for (cell in r.cells) collectMarks(cell, sink)
+            is TextBlockBox -> {
+                for ((id, at) in box.marks) (box.lines.lastOrNull { it.sourceStart <= at } ?: box.lines.firstOrNull())?.let { sink(id, it.yTop) }
+                for (line in box.lines) for (b in line.blocks) collectMarks(b, sink)
+            }
+            else -> {}
+        }
+    }
 
     private fun collectAnchors(box: LayoutBox, sink: (String, Double) -> Unit) {
         when (box) {

@@ -27,39 +27,68 @@ public class TableOfContents internal constructor(public val entries: List<TocEn
     }
 }
 
+/** Everything that the navigation of a book gives: the contents, the pages of the print edition and the landmarks (#1219). */
+internal class BookNavigation(val contents: TableOfContents, val pages: List<TocEntry>, val landmarks: List<EpubLandmark>)
+
 /**
- * Builds a [TableOfContents] from EPUB 3 `nav.xhtml` (the manifest item with the
- * `nav` property, its `<nav epub:type="toc">` list) or, failing that, EPUB 2
- * `toc.ncx` (`navMap`/`navPoint`). Both are parsed with the same [HtmlParser]
- * tree. Each entry's href is resolved to a spine index + fragment.
+ * Builds the [BookNavigation] from EPUB 3 `nav.xhtml` (the manifest item with the `nav` property
+ * and its `toc`, `page-list` and `landmarks` lists) or, for what that lacks, from EPUB 2:
+ * `navMap` and `pageList` of `toc.ncx`, and the `guide` of the package. The files are parsed with
+ * the same [HtmlParser] tree. Each entry's href is resolved to a spine index + fragment.
  */
 internal object TocParser {
 
-    fun parse(zip: ZipReader, opf: OpfPackage, spinePaths: List<String>, resolve: (String, String) -> String): TableOfContents {
+    fun parse(zip: ZipReader, opf: OpfPackage, spinePaths: List<String>, resolve: (String, String) -> String): BookNavigation {
         val index = HashMap<String, Int>()
         spinePaths.forEachIndexed { i, p -> if (p !in index) index[p] = i }
 
-        opf.items.firstOrNull { it.hasProperty("nav") }?.let { nav ->
-            val navPath = resolve(opf.baseDir, nav.href)
-            zip.readText(navPath)?.let { xml ->
-                parseNav(xml, navPath.substringBeforeLast('/', ""), index, resolve)?.let { return it }
+        val nav = opf.items.firstOrNull { it.hasProperty("nav") }?.let { resolve(opf.baseDir, it.href) }
+        val navTree = nav?.let(zip::readText)?.let { HtmlParser.parse(it) }
+        val navDir = nav?.substringBeforeLast('/', "").orEmpty()
+        val ncx by lazy {
+            (opf.tocNcxId?.let { opf.itemsById[it] } ?: opf.items.firstOrNull { it.mediaType == "application/x-dtbncx+xml" })
+                ?.let { resolve(opf.baseDir, it.href) }?.let { path -> zip.readText(path)?.let { HtmlParser.parse(it) to path.substringBeforeLast('/', "") } }
+        }
+        val contents = navTree?.let { parseNav(it, navDir, index, resolve) }
+            ?: ncx?.let { (tree, dir) -> parseNcx(tree, dir, index, resolve) }
+            ?: TableOfContents(emptyList())
+        val pages = navTree?.let { findNav(it, "page-list") }?.let { firstDescendantTag(it, "ol") }?.let { parseOl(it, navDir, index, resolve) }
+            ?: ncx?.let { (tree, dir) -> parseNcxPages(tree, dir, index, resolve) }.orEmpty()
+        val landmarks = navTree?.let { findNav(it, "landmarks") }?.let { parseLandmarks(it, navDir, index, resolve) }?.takeIf { it.isNotEmpty() }
+            ?: opf.guide.map { reference ->
+                val (spine, fragment, path) = target(reference.href, opf.baseDir, index, resolve)
+                EpubLandmark(landmarkTypeOf(reference.type), metadataValue(reference.title.orEmpty()), path, spine, fragment)
             }
-        }
-        val ncx = opf.tocNcxId?.let { opf.itemsById[it] } ?: opf.items.firstOrNull { it.mediaType == "application/x-dtbncx+xml" }
-        ncx?.let {
-            val ncxPath = resolve(opf.baseDir, it.href)
-            zip.readText(ncxPath)?.let { xml -> return parseNcx(xml, ncxPath.substringBeforeLast('/', ""), index, resolve) }
-        }
-        return TableOfContents(emptyList())
+        return BookNavigation(contents, pages, landmarks)
     }
 
     // ---- EPUB 3 nav.xhtml ----------------------------------------------------
 
-    private fun parseNav(xml: String, dir: String, index: Map<String, Int>, resolve: (String, String) -> String): TableOfContents? {
-        val root = HtmlParser.parse(xml)
+    private fun parseNav(root: KiteXmlNode.Element, dir: String, index: Map<String, Int>, resolve: (String, String) -> String): TableOfContents? {
         val nav = findNavToc(root) ?: return null
         val ol = firstDescendantTag(nav, "ol") ?: return TableOfContents(emptyList())
         return TableOfContents(parseOl(ol, dir, index, resolve))
+    }
+
+    /** The `nav` whose `epub:type` holds [type]. */
+    private fun findNav(root: KiteXmlNode.Element, type: String): KiteXmlNode.Element? {
+        if (root.tag == "nav" && type in root.attrs["type"].orEmpty().split(' ', '\t', '\n')) return root
+        for (c in root.children) if (c is KiteXmlNode.Element) findNav(c, type)?.let { return it }
+        return null
+    }
+
+    private fun parseLandmarks(nav: KiteXmlNode.Element, dir: String, index: Map<String, Int>, resolve: (String, String) -> String): List<EpubLandmark> {
+        val out = ArrayList<EpubLandmark>()
+        fun walk(e: KiteXmlNode.Element) {
+            if (e.tag == "a") {
+                val (spine, fragment, path) = target(e.attrs["href"], dir, index, resolve)
+                e.attrs["type"]?.let { type -> out.add(EpubLandmark(metadataValue(type), navLabel(e), path, spine, fragment)) }
+                return
+            }
+            for (c in e.children) if (c is KiteXmlNode.Element) walk(c)
+        }
+        walk(nav)
+        return out
     }
 
     private fun parseOl(ol: KiteXmlNode.Element, dir: String, index: Map<String, Int>, resolve: (String, String) -> String): List<TocEntry> =
@@ -98,8 +127,7 @@ internal object TocParser {
 
     // ---- EPUB 2 toc.ncx ------------------------------------------------------
 
-    private fun parseNcx(xml: String, dir: String, index: Map<String, Int>, resolve: (String, String) -> String): TableOfContents {
-        val root = HtmlParser.parse(xml)
+    private fun parseNcx(root: KiteXmlNode.Element, dir: String, index: Map<String, Int>, resolve: (String, String) -> String): TableOfContents {
         val navMap = firstDescendantTag(root, "navmap") ?: return TableOfContents(emptyList())
         return TableOfContents(navMap.children.filterIsInstance<KiteXmlNode.Element>().filter { it.tag == "navpoint" }.map { parseNavPoint(it, dir, index, resolve) })
     }
@@ -110,6 +138,16 @@ internal object TocParser {
         val (spine, frag, path) = target(src, dir, index, resolve)
         val children = np.children.filterIsInstance<KiteXmlNode.Element>().filter { it.tag == "navpoint" }.map { parseNavPoint(it, dir, index, resolve) }
         return TocEntry(label, path, spine, frag, children)
+    }
+
+    /** The `pageTarget`s of the NCX (DAISY 3, 8.4.5; #1219). A label without text falls back on the `value`. */
+    private fun parseNcxPages(root: KiteXmlNode.Element, dir: String, index: Map<String, Int>, resolve: (String, String) -> String): List<TocEntry> {
+        val list = firstDescendantTag(root, "pagelist") ?: return emptyList()
+        return list.children.filterIsInstance<KiteXmlNode.Element>().filter { it.tag == "pagetarget" }.map { page ->
+            val label = firstDescendantTag(page, "navlabel")?.let { navLabel(it) }?.takeIf { it.isNotEmpty() } ?: metadataValue(page.attrs["value"].orEmpty())
+            val (spine, fragment, path) = target(firstDescendantTag(page, "content")?.attrs?.get("src"), dir, index, resolve)
+            TocEntry(label, path, spine, fragment, emptyList())
+        }
     }
 
     // ---- shared --------------------------------------------------------------
@@ -164,4 +202,13 @@ internal object TocParser {
         }
         return null
     }
+}
+
+/** The `epub:type` for a type of the `guide` (OPF 2.0.1, 2.6), which calls some places by other names. */
+internal fun landmarkTypeOf(guideType: String): String = when (val type = guideType.lowercase()) {
+    "text", "start" -> "bodymatter"
+    "title-page" -> "titlepage"
+    "acknowledgements" -> "acknowledgments"
+    "notes" -> "endnotes"
+    else -> type
 }
