@@ -56,6 +56,28 @@ class SkiaKnockoutGroupTest {
         return Triple((p shr 16) and 0xFF, (p shr 8) and 0xFF, p and 0xFF)
     }
 
+    /** A pattern of very many cells draws from pixels (#1073), and is one element of the group too. */
+    @Test
+    fun a_fine_hatch_knocks_out_the_paints_before_it() {
+        val cell = "/Type /Pattern /PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 1 1] /XStep 1 /YStep 1 /Resources << >>" to "0 0 1 rg 0 0 1 1 re f"
+        val resources = "/Resources << /ExtGState << /GA << /ca 0.5 /CA 0.5 >> >> /Pattern << /P 5 0 R >> /XObject << /Out 6 0 R >> >>"
+        val group = "/Type /XObject /Subtype /Form /BBox [0 0 100 100] /Group << /S /Transparency /I true /K true >> $resources" to
+            "1 0 0 rg 0 0 100 100 re f /GA gs /Pattern cs /P scn 0 0 100 100 re f"
+        val pages = mapOf("a group" to "/Out Do", "a stroke over its fill" to "/GA gs 1 0 0 rg /Pattern CS /P SCN 200 w 0 0 100 100 re B")
+        for ((name, content) in pages) {
+            val file = pdf(listOf(
+                "<< /Type /Catalog /Pages 2 0 R >>",
+                "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] $resources /Contents 4 0 R >>",
+                "" to content, cell, group,
+            ))
+            // Half-transparent blue over white.
+            val p = render(file).getRGB(50, 50)
+            val off = listOf(16 to 0x80, 8 to 0x80, 0 to 0xFF).maxOf { (shift, level) -> kotlin.math.abs((p shr shift and 0xFF) - level) }
+            assertTrue(off <= 3, "$name gives ${(p and 0xFFFFFF).toString(16)}")
+        }
+    }
+
     @Test
     fun a_nested_group_knocks_out_the_paints_before_it() {
         // A plain fill in the knockout group replaces the red: half-transparent blue over white.

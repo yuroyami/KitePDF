@@ -2273,6 +2273,8 @@ public class PageRenderer(
         val j1 = kotlin.math.ceil((ys - pat.bbox.bottom) / ys) - 1
         if (!((i1 - i0 + 1) * (j1 - j0 + 1) <= FINE_TILES) || kotlin.math.abs(i0) > FINE_TILES || kotlin.math.abs(j0) > FINE_TILES) return false
         canvas.pushClip(clipPath, s.ctm, evenOdd)
+        // One object to a knockout group, as the cells of [renderTilingCells] are.
+        val grouped = opensTilingGroup(s, alpha) && beginTilingGroup(clipPath, s, alpha)
         try {
             val region = io.github.yuroyami.kitepdf.core.KiteRectangle(dev[0], dev[1], dev[2], dev[3])
             return canvas.rasterStep(region, KiteMatrix.IDENTITY) { scope ->
@@ -2298,10 +2300,11 @@ public class PageRenderer(
                 }
                 val tiled = CellPixels(raster, width, height).tile(scope.width, scope.height, toCell.concat(toPattern)) ?: return@rasterStep false
                 // The fill's alpha and blend mode apply once, to the whole pattern fill (#156).
-                scope.draw(tiled, alpha, s.blendMode)
+                if (grouped) scope.draw(tiled) else scope.draw(tiled, alpha, s.blendMode)
                 true
             }
         } finally {
+            if (grouped) canvas.endTransparencyGroup()
             canvas.popClip()
         }
     }
@@ -2349,7 +2352,7 @@ public class PageRenderer(
         canvas.pushClip(clipPath, s.ctm, evenOdd)
         // The fill's alpha and blend mode apply once, to the whole pattern fill,
         // not again to each cell's own paints (#156).
-        val grouped = (alpha < 1.0 || s.blendMode != KiteBlendMode.Normal || knockingOut) && beginTilingGroup(clipPath, s, alpha)
+        val grouped = opensTilingGroup(s, alpha) && beginTilingGroup(clipPath, s, alpha)
         try {
             paintTilingCells(pat, color, pat.matrix, cells)
         } finally {
@@ -2397,6 +2400,8 @@ public class PageRenderer(
             knockingOut = savedKnockout
         }
     }
+
+    private fun opensTilingGroup(s: GraphicsState, alpha: Double): Boolean = alpha < 1.0 || s.blendMode != KiteBlendMode.Normal || knockingOut
 
     /** Opens the group that a fill in [alpha] and the blend mode of [s] paints its cells into. False when the fill has no box. */
     private fun beginTilingGroup(clipPath: KitePath, s: GraphicsState, alpha: Double): Boolean {

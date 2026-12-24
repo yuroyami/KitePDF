@@ -131,6 +131,27 @@ class FineTilingTest {
         assertEquals(0, at("/BM /Multiply") and 0xFFFFFF, "red times cyan")
     }
 
+    /** Half of the blue over the paper, with nothing of the red that the group painted before it. */
+    @Test
+    fun a_hatch_replaces_the_earlier_paint_of_a_knockout_group() {
+        val pattern = TestPdf.stream("0 0 1 rg 0 0 2 2 re f", "/Type /Pattern /PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 2 2] /XStep 2 /YStep 2 /Resources << >>")
+        val states = "/ExtGState << /G << /ca 0.5 /CA 0.5 >> >> /Pattern << /P 5 0 R >>"
+        val hatched = "/G gs /Pattern cs /P scn 0 0 612 792 re f"
+        val group = form("1 0 0 rg 0 0 612 792 re f $hatched", "/Group << /S /Transparency /I true /K true >> /Resources << $states >>", "0 0 612 792")
+        val pages = mapOf(
+            "a form" to TestPdf.onePage("/Fm Do", "/XObject << /Fm 6 0 R >>", "", "", listOf(pattern, group), mediaBox = "0 0 612 792"),
+            "a stroke over its fill" to TestPdf.onePage(
+                "/G gs 1 0 0 rg /Pattern CS /P SCN 600 w 0 0 612 792 re B", states, "", "", listOf(pattern), mediaBox = "0 0 612 792",
+            ),
+        )
+        for ((name, pdf) in pages) {
+            val at = render(pdf).first[300, 300] and 0xFFFFFF
+            for ((shift, level) in listOf(16 to 0x80, 8 to 0x80, 0 to 0xFF)) {
+                assertTrue(abs((at ushr shift and 0xFF) - level) <= 2, "$name: ${at.toString(16)}")
+            }
+        }
+    }
+
     @Test
     fun the_fill_keeps_its_shape() {
         val raster = render(page("0 0 2 2 re f", 2, "1 0 0 1 0 0", "/Pattern cs /P scn 0 0 m 612 0 l 0 792 l f")).first
