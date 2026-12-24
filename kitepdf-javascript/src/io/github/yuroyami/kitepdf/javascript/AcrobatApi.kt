@@ -186,8 +186,15 @@ internal object AcrobatApi {
    * text of a Date object.
    */
   function scanUsualDate(format, text) {
-    if (!/[ymd]/.test(format)) return null;
     var m;
+    // A format of a time alone takes a text with a time of day, whatever date is with it.
+    if (!/[ymd]/.test(format)) {
+      if (!/\d:\d{2}/.test(text)) return null;
+      if ((m = /^\s*(\d{1,2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?\s*(?:([AaPp])[Mm]?)?\s*$/.exec(text))) {
+        return localDate(new Date().getFullYear(), 0, 1, parseInt(m[1], 10), parseInt(m[2], 10), parseInt(m[3] || '0', 10),
+          m[4] ? m[4].toLowerCase() === 'p' : null);
+      }
+    }
     function build(y, month, d) {
       return localDate(fullYear(y), month, parseInt(d, 10), parseInt(m[4] || '0', 10), parseInt(m[5] || '0', 10),
         parseInt(m[6] || '0', 10), m[7] ? m[7].toLowerCase() === 'p' : null);

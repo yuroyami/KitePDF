@@ -3,6 +3,7 @@ package io.github.yuroyami.kitepdf.javascript
 import io.github.yuroyami.kitepdf.PdfDocument
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 import kotlinx.coroutines.test.TestResult
 
 /** Date fields and `util.scand` take dates that exist and match the format (#1251, #1259). */
@@ -69,6 +70,24 @@ class DateScanTest {
         )) assertEquals("$shown 0", commit(format, typed), "'$typed' under $format")
         for ((format, typed) in listOf(
             "mm/dd/yyyy" to "13-45-2024", "mm/dd/yyyy" to "02-30-2024", "dd/mm/yyyy" to "12-31-2024", "mm/dd/yyyy" to "01.15.2024",
+        )) assertEquals("refused old 1", commit(format, typed), "'$typed' under $format")
+    }
+
+    /** A calculate script sets a Date, whose text a time format reads for its time of day alone. */
+    @Test
+    fun a_time_format_reads_a_text_with_a_time_of_day(): TestResult = scriptTest {
+        val pdf = formPdf(textField("t", "", "C" to "event.value = new Date(2024, 0, 15, 10, 30)", "F" to "AFTime_FormatEx('HH:MM')"), textField("a", "1"), order = "4 0 R")
+        PdfScriptRunner(PdfDocument.open(pdf)).use { runner ->
+            assertTrue(runner.setFieldValue("a", "2"))
+            assertEquals("10:30", runner.formState.formattedValue("t"))
+            assertEquals(emptyList(), runner.failures.map { it.message })
+        }
+        for ((format, typed, shown) in listOf(
+            Triple("HH:MM", "2024-01-15T22:05", "22:05"), Triple("HH:MM", "1/15/2024 9:05 pm", "21:05"), Triple("HH:MM", "10:30:15", "10:30"),
+            Triple("HH:MM", "9:05 pm", "21:05"), Triple("h:MM tt", "21:05", "9:05 pm"), Triple("HH:MM:ss", "9:05", "09:05:00"),
+        )) assertEquals("$shown 0", commit(format, typed), "'$typed' under $format")
+        for ((format, typed) in listOf(
+            "HH:MM" to "2024-01-15", "HH:MM" to "1/15/2024", "HH:MM" to "10:30:99", "h:MM tt" to "25:00", "HH:MM" to "10:30abc", "HH:MM" to "noon",
         )) assertEquals("refused old 1", commit(format, typed), "'$typed' under $format")
     }
 }
