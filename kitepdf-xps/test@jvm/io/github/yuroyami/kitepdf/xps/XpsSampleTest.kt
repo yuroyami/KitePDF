@@ -4,7 +4,6 @@ import io.github.yuroyami.kitepdf.core.KiteBookmark
 import io.github.yuroyami.kitepdf.difftest.CanvasScenes
 import java.io.File
 import javax.imageio.ImageIO
-import org.junit.Assume.assumeTrue
 import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertContentEquals
@@ -42,7 +41,7 @@ class XpsSampleTest {
 
     @Test
     fun the_markup_is_valid_against_the_schemas() {
-        assumeTrue("KITEPDF_XPS_SCHEMAS does not name the folder with the schemas of ECMA-388", XpsSchemas.isThere)
+        XpsSchemas.require()
         for (flavor in XpsFlavor.entries) assertEquals(emptyList(), XpsSchemas.findings(XpsSample.build(flavor)))
     }
 }

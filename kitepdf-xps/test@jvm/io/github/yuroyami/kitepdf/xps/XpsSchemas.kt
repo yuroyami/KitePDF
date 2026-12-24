@@ -1,5 +1,7 @@
 package io.github.yuroyami.kitepdf.xps
 
+import io.github.yuroyami.kitepdf.difftest.Oracles
+import io.github.yuroyami.kitepdf.difftest.orOracle
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.StringReader
@@ -13,11 +15,14 @@ import org.xml.sax.SAXParseException
 
 /**
  * Checks the markup of a package against the W3C schemas of ECMA-388, which the environment variable
- * `KITEPDF_XPS_SCHEMAS` names the folder of. They come with the standard and are not in this repository.
+ * `KITEPDF_XPS_SCHEMAS` names the folder of. They come with the standard and are not in this repository:
+ * https://ecma-international.org/publications-and-standards/standards/ecma-388/ has them as a zip, "W3C Schemas".
  */
 internal object XpsSchemas {
-    private val folder: File? = System.getenv("KITEPDF_XPS_SCHEMAS")?.let(::File)?.takeIf { File(it, "OpenXPSDocument.xsd").isFile }
+    private val folder: File? = Oracles.folder("KITEPDF_XPS_SCHEMAS", "OpenXPSDocument.xsd")
     val isThere: Boolean get() = folder != null
+
+    fun require() { folder.orOracle("The folder of the ECMA-388 schemas (KITEPDF_XPS_SCHEMAS)") }
 
     /** The namespace `xml`, for which the schemas import attributes that a validator has to be told. */
     private const val XML = """<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" targetNamespace="http://www.w3.org/XML/1998/namespace">

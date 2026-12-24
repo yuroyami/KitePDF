@@ -9,7 +9,8 @@ import io.github.yuroyami.kitepdf.difftest.CanvasScenes
 import io.github.yuroyami.kitepdf.difftest.ImageDiff
 import io.github.yuroyami.kitepdf.difftest.MuPdfOracle
 import io.github.yuroyami.kitepdf.difftest.MutoolAcceptance
-import org.junit.Assume.assumeTrue
+import io.github.yuroyami.kitepdf.difftest.Oracles
+import io.github.yuroyami.kitepdf.difftest.orOracle
 import java.awt.image.BufferedImage
 import java.io.ByteArrayInputStream
 import java.io.File
@@ -43,20 +44,19 @@ class PdfCanvasToolsTest {
 
     @Test
     fun mutool_draws_every_scene_without_a_warning() {
-        val mutool = MuPdfOracle.binary
-        assumeTrue("mutool is not installed", mutool != null)
+        val mutool = MuPdfOracle.binary.orOracle("mutool")
         val pdf = file(builder().build())
-        MutoolAcceptance.assertAccepted(MutoolAcceptance.run(mutool!!, "show", pdf.path, "grep"), "the scenes")
+        MutoolAcceptance.assertAccepted(MutoolAcceptance.run(mutool, "show", pdf.path, "grep"), "the scenes")
         compare(emptyMap()) { page -> MutoolAcceptance.render(pdf, page, 144) }
     }
 
     @Test
     fun poppler_draws_every_scene_without_a_warning() {
-        assumeTrue("Poppler is not installed", PdfTools.has("pdftoppm"))
+        Oracles.program("pdftoppm").orOracle("pdftoppm of Poppler")
         val pdf = file(builder().build())
         // Poppler shows a letter through the one that overlaps it, which text knockout forbids (9.3.8).
         compare(mapOf("blend-strokes-and-text" to 0.03)) { page ->
-            val run = PdfTools.run("pdftoppm", "-r", "144", "-f", "$page", "-l", "$page", "-png", pdf.path)
+            val run = Oracles.run("pdftoppm", "-r", "144", "-f", "$page", "-l", "$page", "-png", pdf.path)
             assertEquals("", run.errors, CanvasScenes.all[page - 1].name)
             ImageIO.read(ByteArrayInputStream(run.output))
         }
@@ -64,17 +64,17 @@ class PdfCanvasToolsTest {
 
     @Test
     fun poppler_finds_every_font_embedded_and_reads_the_text() {
-        assumeTrue("Poppler is not installed", PdfTools.has("pdffonts"))
+        Oracles.program("pdffonts").orOracle("pdffonts of Poppler")
         val pdf = file(builder().build())
-        val fonts = PdfTools.run("pdffonts", pdf.path)
+        val fonts = Oracles.run("pdffonts", pdf.path)
         assertEquals("", fonts.errors)
-        val rows = fonts.output.decodeToString().trim().lines().drop(2)
+        val rows = fonts.text.trim().lines().drop(2)
         assertTrue(rows.isNotEmpty())
         // name, type, encoding, embedded, subset, with a map to Unicode.
         for (row in rows) assertTrue(Regex("CID Type 0C +Identity-H +yes yes yes").containsMatchIn(row), row)
         for ((i, scene) in CanvasScenes.all.withIndex()) {
             val text = scene.text ?: continue
-            val read = PdfTools.run("pdftotext", "-f", "${i + 1}", "-l", "${i + 1}", pdf.path, "-").output.decodeToString()
+            val read = Oracles.run("pdftotext", "-f", "${i + 1}", "-l", "${i + 1}", pdf.path, "-").text
             // Poppler puts marks of direction around a line that runs right to left.
             assertEquals(text.filterNot(Char::isWhitespace), read.filterNot { it.isWhitespace() || it in '\u200E'..'\u200F' || it in '\u202A'..'\u202E' }, scene.name)
         }
@@ -82,9 +82,9 @@ class PdfCanvasToolsTest {
 
     @Test
     fun qpdf_finds_nothing_wrong() {
-        assumeTrue("qpdf is not installed", PdfTools.has("qpdf"))
+        Oracles.program("qpdf").orOracle("qpdf")
         fun check(name: String, bytes: ByteArray, vararg options: String) {
-            val run = PdfTools.run("qpdf", *options, "--check", file(bytes).path)
+            val run = Oracles.run("qpdf", *options, "--check", file(bytes).path)
             assertEquals(0 to "", run.exitCode to run.errors, name)
         }
         check("scenes", builder().build())
@@ -98,12 +98,12 @@ class PdfCanvasToolsTest {
 
     @Test
     fun pdfium_draws_every_scene() {
-        assumeTrue("pypdfium2 is not installed", PdfTools.python("pypdfium2, PIL"))
+        val python = Oracles.python("pypdfium2", "PIL").orOracle("a Python with pypdfium2 and Pillow")
         val pdf = file(builder().build())
         val dir = File.createTempFile("kite-pdfium", "").apply { delete(); mkdirs() }
         try {
             val script = "import sys, pypdfium2 as p\nd = p.PdfDocument(sys.argv[1])\nfor i in range(len(d)): d[i].render(scale=2).to_pil().convert('RGB').save(sys.argv[2] + '/%d.png' % (i + 1))"
-            val run = PdfTools.run("python3", "-I", "-c", script, pdf.path, dir.path)
+            val run = Oracles.run(python.path, "-I", "-c", script, pdf.path, dir.path)
             assertEquals(0 to "", run.exitCode to run.errors)
             // PDFium samples a gradient with sharp steps at 256 places, so its stripes stand a little beside ours.
             compare(mapOf("axial-steps" to 0.04)) { page -> ImageIO.read(File(dir, "$page.png")) }
@@ -115,7 +115,7 @@ class PdfCanvasToolsTest {
     /** fontTools reads each font program, and finds an outline for every glyph that the program counts. */
     @Test
     fun fontTools_reads_the_font_programs() {
-        assumeTrue("fontTools is not installed", PdfTools.python("fontTools"))
+        val python = Oracles.python("fontTools").orOracle("a Python with fontTools")
         val doc = PdfDocument.open(builder().build())
         val programs = doc.xref.keys.mapNotNull { doc.resolve(PdfReference(it, 0)) as? PdfStream }.filter { it.dict["Subtype"] == PdfName("CIDFontType0C") }
         assertTrue(programs.isNotEmpty())
@@ -131,9 +131,9 @@ class PdfCanvasToolsTest {
         """.trimMargin()
         for (program in programs) {
             val cff = File.createTempFile("kite-font", ".cff").apply { deleteOnExit(); writeBytes(FilterChain.decode(program)) }
-            val run = PdfTools.run("python3", "-I", "-c", script, cff.path)
+            val run = Oracles.run(python.path, "-I", "-c", script, cff.path)
             assertEquals(0 to "", run.exitCode to run.errors)
-            assertTrue(Regex("\\d+ True").matches(run.output.decodeToString().trim()), run.output.decodeToString())
+            assertTrue(Regex("\\d+ True").matches(run.text.trim()), run.text)
         }
     }
 }

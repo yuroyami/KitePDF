@@ -5,7 +5,6 @@ import io.github.yuroyami.kitepdf.PdfDocument
 import io.github.yuroyami.kitepdf.core.KiteBookmark
 import io.github.yuroyami.kitepdf.core.render.RgbColor
 import java.io.File
-import org.junit.Assume.assumeTrue
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -57,7 +56,7 @@ class XpsConvertTest {
 
     @Test
     fun documents_stay_valid_after_edits() {
-        assumeTrue("KITEPDF_XPS_SCHEMAS does not name the folder with the schemas of ECMA-388", XpsSchemas.isThere)
+        XpsSchemas.require()
         for (flavor in XpsFlavor.entries) {
             val sample = XpsSample.build(flavor)
             val edits = mapOf<String, XpsEditor.() -> Unit>(
