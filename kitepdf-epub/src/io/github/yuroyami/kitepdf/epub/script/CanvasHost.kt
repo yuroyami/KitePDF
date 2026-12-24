@@ -3,14 +3,18 @@ package io.github.yuroyami.kitepdf.epub.script
 import io.github.yuroyami.kitepdf.core.font.FontSpec
 import io.github.yuroyami.kitecanvas.vector.KiteMatrix
 import io.github.yuroyami.kitecanvas.vector.KitePath
+import io.github.yuroyami.kitepdf.core.KiteRectangle
 import io.github.yuroyami.kitepdf.core.render.KiteRaster
 import io.github.yuroyami.kitepdf.core.render.KiteRasterCanvas
+import io.github.yuroyami.kitepdf.core.render.RgbColor
 import io.github.yuroyami.kitepdf.core.render.encodeJpeg
 import io.github.yuroyami.kitepdf.core.render.encodePng
 import io.github.yuroyami.kitepdf.core.render.toImageData
 import io.github.yuroyami.kitepdf.core.xml.KiteXmlNode
 import io.github.yuroyami.kitepdf.svg.SvgImage
 import kotlin.io.encoding.Base64
+import kotlin.math.ceil
+import kotlin.math.floor
 import kotlin.math.roundToInt
 
 /**
@@ -86,10 +90,11 @@ internal class CanvasHost(
         contexts[canvas]?.let { c ->
             val svg = c.bitmap.snapshot()
             shown[canvas] = HashSet<String>().also { CanvasBitmap.imagesIn(svg, it) }
+            collect()
             return svg
         }
         val (w, h) = sizeOf(canvas)
-        return CanvasBitmap(w, h).snapshot()
+        return CanvasBitmap(w, h) { error("a blank canvas has no clip") }.snapshot()
     }
 
     fun call(args: List<Any?>): Any? {
@@ -139,10 +144,66 @@ internal class CanvasHost(
     private fun put(c: CanvasContext, data: Any?, x: Int, y: Int, w: Int, h: Int, p3: Boolean) {
         val base = rasterOf(c).copy()
         if (!CanvasPixels.write(base, data, x, y, w, h, p3)) return
-        c.bitmap.replaceWith(images.add(owner, CanvasPixels.straightened(base).toImageData()))
-        rasters[c] = c.bitmap.version to base
+        replace(c, base)
         changed()
+    }
+
+    /**
+     * Turns what [c] shows into one image, before its drawings nest too deep for the page to paint
+     * (#1245). Text stays only when [fontOutlines] draws it, as for `getImageData`.
+     */
+    fun flatten(c: CanvasContext) {
+        if (c.bitmap.width <= 0 || c.bitmap.height <= 0) return
+        replace(c, rasterOf(c))
+    }
+
+    /** Makes [raster], premultiplied, what [c] shows. */
+    private fun replace(c: CanvasContext, raster: KiteRaster) {
+        c.bitmap.replaceWith { images.add(owner, CanvasPixels.straightened(raster).toImageData()) }
+        rasters[c] = c.bitmap.version to raster
         collect()
+    }
+
+    /**
+     * Draws [source] on the pixels of [c] with the composite operation [op], inside [clips] (#1245).
+     * [bounds] is the box that the source draws in, null when it is not known. An operation that
+     * [keeps] the canvas where the source draws nothing takes the clip as a part of the source, and
+     * any other one leaves the canvas as it was outside the clip.
+     */
+    fun composite(c: CanvasContext, op: String, source: KiteXmlNode.Element, clips: List<CanvasClip>, bounds: KiteRectangle?, keeps: Boolean) {
+        val width = c.bitmap.width
+        val height = c.bitmap.height
+        // A pixel more on each side holds the soft edge of a shape.
+        val left = bounds?.let { floor(it.left - 1).coerceIn(0.0, width.toDouble()).toInt() } ?: 0
+        val top = bounds?.let { floor(it.bottom - 1).coerceIn(0.0, height.toDouble()).toInt() } ?: 0
+        val right = bounds?.let { ceil(it.right + 1).coerceIn(0.0, width.toDouble()).toInt() } ?: width
+        val bottom = bounds?.let { ceil(it.top + 1).coerceIn(0.0, height.toDouble()).toInt() } ?: height
+        if (right <= left || bottom <= top) return
+        val moved = KiteMatrix.translation(-left.toDouble(), -top.toDouble())
+        fun raster(inClips: Boolean, paint: (KiteRasterCanvas) -> Unit): KiteRaster {
+            val canvas = KiteRasterCanvas(right - left, bottom - top, fontOutlines)
+            if (inClips) for (clip in clips) canvas.pushClip(clip.path, moved, clip.evenOdd)
+            paint(canvas)
+            if (inClips) for (clip in clips) canvas.popClip()
+            return canvas.toPremultipliedRaster()
+        }
+        val drawn = raster(inClips = keeps) { SvgImage.fromElement(c.bitmap.alone(source), null, images::get)?.render(it, moved, load) }
+        val area = if (keeps || clips.isEmpty()) null else raster(inClips = true) { cover(it, width, height, moved) }
+        val base = rasterOf(c)
+        CanvasPixels.composite(op, base, drawn, area, left, top)
+        replace(c, base)
+    }
+
+    private fun cover(canvas: KiteRasterCanvas, width: Int, height: Int, ctm: KiteMatrix) =
+        canvas.fillPath(CanvasContext.rectangle(0.0, 0.0, width.toDouble(), height.toDouble()), ctm, RgbColor(1.0, 1.0, 1.0), evenOdd = false)
+
+    /** The area that all of [clips] leaves of a canvas [width] by [height], as the href of an image that is opaque there. */
+    fun clipImage(clips: List<CanvasClip>, width: Int, height: Int): String {
+        val canvas = KiteRasterCanvas(maxOf(1, width), maxOf(1, height), null)
+        for (c in clips) canvas.pushClip(c.path, KiteMatrix.IDENTITY, c.evenOdd)
+        cover(canvas, width, height, KiteMatrix.IDENTITY)
+        for (c in clips) canvas.popClip()
+        return images.add(owner, CanvasPixels.straightened(canvas.toPremultipliedRaster()).toImageData())
     }
 
     /** Forgets the canvas images that no canvas, pattern or drawing in the layout names any more. */

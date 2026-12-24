@@ -102,7 +102,7 @@ internal class CanvasError(val name: String, val message: String)
  * path, and draws into [bitmap] as SVG.
  */
 internal class CanvasContext(val canvas: KiteXmlNode.Element, private val host: CanvasHost, width: Int, height: Int) {
-    val bitmap = CanvasBitmap(width, height)
+    val bitmap: CanvasBitmap = CanvasBitmap(width, height) { host.clipImage(it, bitmap.width, bitmap.height) }
     var state = CanvasState()
     private val stack = ArrayList<CanvasState>()
     val path = CanvasPath()
@@ -324,9 +324,9 @@ internal class CanvasContext(val canvas: KiteXmlNode.Element, private val host: 
     /**
      * Puts [el] on the canvas with the filter, the shadow and the composite operation of the
      * state, in the clip (HTML, 4.12.5.1.21). [bounds] is where it draws in canvas pixels, which
-     * keeps a shadow's filter small. A null [el] draws nothing, which some operations still use.
+     * keeps a shadow's filter small. It is no more than near for text, which is not [exact]. A null [el] draws nothing, which some operations still use.
      */
-    private fun emit(el: KiteXmlNode.Element?, bounds: KiteRectangle?) {
+    private fun emit(el: KiteXmlNode.Element?, bounds: KiteRectangle?, exact: Boolean = true) {
         val op = state.composite
         if (el == null && op in KEEPS_DESTINATION) return
         var node = el ?: element("g")
@@ -334,12 +334,18 @@ internal class CanvasContext(val canvas: KiteXmlNode.Element, private val host: 
         if (el != null) shadow(bounds)?.let { id -> node = element("g", "filter" to "url(#$id)").also { it.children.add(node) } }
         host.changed()
         val clip = state.clip
+        if (bitmap.isPixels && (op == "destination-over" || op !in DRAWS_OVER)) {
+            // Only the box that the source draws in can change, if the rest of the canvas stays.
+            val own = bounds?.takeIf { exact && op in KEEPS_DESTINATION && node === el }
+            host.composite(this, op, node, clip, own, keeps = op in KEEPS_DESTINATION)
+            return
+        }
         when (op) {
             "source-over" -> bitmap.draw(node, clip)
             "destination-over" -> bitmap.drawUnder(node, clip)
             "destination-out" -> bitmap.erase(silhouette(node), clip)
             "copy" -> {
-                bitmap.erase(coverAll(), clip)
+                if (clip.isEmpty()) bitmap.recompose { null } else bitmap.erase(coverAll(), clip)
                 bitmap.draw(node, clip)
             }
             "multiply", "screen", "overlay", "darken", "lighten", "color-dodge", "color-burn", "hard-light",
@@ -350,6 +356,7 @@ internal class CanvasContext(val canvas: KiteXmlNode.Element, private val host: 
             }
             else -> composite(op, node, clip)
         }
+        if (bitmap.depth > MAX_DEPTH) host.flatten(this)
     }
 
     /** The operations that read the canvas as an image: each source or destination masked by the other's alpha. */
@@ -516,7 +523,38 @@ internal class CanvasContext(val canvas: KiteXmlNode.Element, private val host: 
     }
 
     fun clip(target: KitePath, evenOdd: Boolean) {
-        state.clip = state.clip + CanvasClip(target, evenOdd)
+        val clip = CanvasClip(target, evenOdd)
+        // Two rectangles leave a rectangle, so the clips of nested boxes stay one clip (#1245).
+        val inner = state.clip.lastOrNull()?.let { rectangleOf(it.path) }
+        val own = if (inner == null) null else rectangleOf(target)
+        state.clip = if (inner == null || own == null) state.clip + clip else state.clip.dropLast(1) + CanvasClip(common(inner, own), evenOdd = false)
+    }
+
+    /** The rectangle that [path] is, when its one figure is a rectangle along the axes, or null. */
+    private fun rectangleOf(path: KitePath): KiteRectangle? {
+        val points = ArrayList<Pair<Double, Double>>()
+        // `rect` starts a new figure after its own, which has no area.
+        val segments = path.segments.dropLastWhile { it is KitePath.Segment.MoveTo }
+        for ((i, s) in segments.withIndex()) when (s) {
+            is KitePath.Segment.MoveTo -> if (i == 0) points += s.x to s.y else return null
+            is KitePath.Segment.LineTo -> points += s.x to s.y
+            KitePath.Segment.Close -> if (i != segments.lastIndex) return null
+            else -> return null
+        }
+        if (points.size == 5 && points[4] == points[0]) points.removeAt(4)
+        if (points.size != 4) return null
+        val (a, b, c, d) = points
+        val along = a.second == b.second && b.first == c.first && c.second == d.second && d.first == a.first
+        val down = a.first == b.first && b.second == c.second && c.first == d.first && d.second == a.second
+        if (!along && !down) return null
+        return KiteRectangle(min(a.first, c.first), min(a.second, c.second), max(a.first, c.first), max(a.second, c.second))
+    }
+
+    /** What two rectangles share, an empty one where they share nothing. */
+    private fun common(a: KiteRectangle, b: KiteRectangle): KitePath {
+        val left = max(a.left, b.left)
+        val top = max(a.bottom, b.bottom)
+        return rectangle(left, top, max(left, min(a.right, b.right)), max(top, min(a.top, b.top)))
     }
 
     fun isPointInPath(target: KitePath, x: Double, y: Double, evenOdd: Boolean): Boolean = CanvasPath.contains(target, x, y, evenOdd)
@@ -629,16 +667,27 @@ internal class CanvasContext(val canvas: KiteXmlNode.Element, private val host: 
         val base = state.transform.concat(KiteMatrix(scale, 0.0, 0.0, 1.0, x, y))
         val xs = corners.map { (px, py) -> base.transformX(px, py) }
         val ys = corners.map { (px, py) -> base.transformY(px, py) }
-        emit(if (paints) el else null, KiteRectangle(xs.min(), ys.min(), xs.max(), ys.max()))
+        emit(if (paints) el else null, KiteRectangle(xs.min(), ys.min(), xs.max(), ys.max()), exact = false)
     }
 
     companion object {
+        /** How deep the content of a canvas may nest before it becomes pixels. The SVG painter stops at 32, and one operation adds up to ten steps. */
+        private const val MAX_DEPTH = 14
+
+        /** A rectangle in canvas pixels. */
+        fun rectangle(left: Double, top: Double, right: Double, bottom: Double): KitePath = KitePath(
+            listOf(KitePath.Segment.MoveTo(left, top), KitePath.Segment.LineTo(right, top), KitePath.Segment.LineTo(right, bottom), KitePath.Segment.LineTo(left, bottom), KitePath.Segment.Close),
+        )
+
         /** The operations that keep the destination where the source draws nothing. */
         private val KEEPS_DESTINATION = setOf(
             "source-over", "destination-over", "source-atop", "destination-out", "xor", "lighter",
             "multiply", "screen", "overlay", "darken", "lighten", "color-dodge", "color-burn", "hard-light",
             "soft-light", "difference", "exclusion", "hue", "saturation", "color", "luminosity",
         )
+
+        /** The operations that SVG draws over the canvas, or as a mask on it, without folding it. */
+        private val DRAWS_OVER = KEEPS_DESTINATION - setOf("destination-over", "source-atop", "xor", "lighter") + "copy"
 
         /** The hanging baseline, as a share of the ascent. */
         private const val HANGING = 0.8

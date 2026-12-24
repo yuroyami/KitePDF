@@ -419,7 +419,8 @@ When a script changes its chapter, the chapter lays out again from the changed t
 - Text uses the metrics of the standard fonts, so `measureText` is near the value of a browser but not equal to it.
 - `ImageData`, `createImageData`, `getImageData` and `putImageData` read and write pixels, in `rgba-unorm8` or `rgba-float16`, and in sRGB or Display P3. The pixels come from `KiteRasterCanvas`, a rasterizer in plain Kotlin, so they are the same on every target. They keep each color multiplied by its alpha in 8 bits, so a value that a script writes reads back rounded as in Chromium.
 - `toDataURL` and `toBlob` make a PNG, or a JPEG when the script asks for one. Any other type makes a PNG.
-- Text reads back only when the host passes `fontOutlines` to `EpubScriptRunner`, for example the outlines of the canvas that the app draws with. Without it, text reads back blank, but the page still shows it.
+- A canvas whose drawings with operations such as `lighter` or `xor` nest too deep becomes one image, so it then draws as pixels and not as shapes.
+- Text reads back, and stays when a canvas becomes one image, only when the host passes `fontOutlines` to `EpubScriptRunner`, for example the outlines of the canvas that the app draws with. Without it, text reads back blank, but the page still shows it.
 - An `<img>` loads its picture as in a browser. Setting `src` makes it pending, and a later task fires `load` with its natural size, or `error` for a file that is missing or does not decode. The images of a chapter load before the `load` event of the window. `decode()` waits for the load. A canvas draws nothing of an image that has not loaded.
 
 **Origin, location and navigation**
