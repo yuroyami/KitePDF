@@ -2430,6 +2430,18 @@ internal class BoxLayout(
         return IntArray(lines.size) { i -> (if (i + 1 < lines.size) starts[i + 1] else total) - starts[i] }
     }
 
+    /** The origins of the text of [runs], one after the other, or null when none has any (#1262). */
+    private fun originsOf(runs: List<InlineRun>): IntArray? {
+        if (runs.none { it.origins != null }) return null
+        val out = IntArray(runs.sumOf { codePointCount(it.text) }) { -1 }
+        var at = 0
+        for (run in runs) {
+            run.origins?.copyInto(out, at)
+            at += codePointCount(run.text)
+        }
+        return out
+    }
+
     /** Where each of [lines] starts in its block's text of [total] code points, as [sourceLengths] counts (#944). */
     private fun sourceStarts(lines: List<List<Cell>>, total: Int): IntArray {
         val starts = IntArray(lines.size)
@@ -2650,6 +2662,7 @@ internal class BoxLayout(
             lengths[i] += delta
             lengths[i - 1] -= delta
         }
+        val origins = originsOf(runs)
         val visualLines = bidiLines(cellLines, baseLevel) // logical → visual order (UAX #9)
         val out = ArrayList<PositionedLine>(cellLines.size)
         visualLines.forEachIndexed { i, cells ->
@@ -2700,7 +2713,7 @@ internal class BoxLayout(
                 val m = boxes.getValue(b)
                 shiftSubtree(b, x + m.marginLeft - b.x, y + ascent - m.raise - m.above - b.y)
             }
-            out.add(PositionedLine(placed, y, lineHeight, ascent, images, lengths[i], ends[i], maths, starts[i], blocks.map { it.second }).also {
+            out.add(PositionedLine(placed, y, lineHeight, ascent, images, lengths[i], ends[i], maths, starts[i], blocks.map { it.second }, origins = origins).also {
                 it.readerPageStart = i in readerStarts
                 it.insetsHold = !hasFloats || floatInsets(contentLeft, contentW, y, y + lineHeight) == leftInset to rightInset
             })
@@ -4440,6 +4453,9 @@ internal class BoxLayout(
         /** How much a shrink-to-fit width takes past its measure, so rounding does not wrap its last word (#851). */
         const val SHRINK_SLACK = 0.01
 
+        /** The cells from which a word is long enough that its width is added up only as far as a line goes. */
+        const val LONG_WORD = 1_000
+
         /** The ascent and descent of text whose face gives none, in ems (#852). */
         const val DEFAULT_ASCENT = 0.8
         const val DEFAULT_DESCENT = 0.2
@@ -4461,9 +4477,6 @@ internal class BoxLayout(
 
         /** How often one layout sets boxes beside floats again, before it takes them as they come. */
         const val MAX_BESIDE_RETRIES = 10_000
-
-        /** The cells from which a word is long enough that its width is added up only as far as a line goes. */
-        const val LONG_WORD = 1_000
 
         /** The most tracks a grid has on either axis, which bounds a hostile line number or span (#35). */
         const val GRID_MAX_TRACKS = 1000

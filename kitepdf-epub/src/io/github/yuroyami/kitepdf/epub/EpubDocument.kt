@@ -398,14 +398,10 @@ public class EpubDocument internal constructor(
         return null
     }
 
-    /** The parts of lines that the letters [from] until [until] of [element]'s own text take, which count no white space, as [scriptBoundsOf] places a box (#1262). */
+    /** The parts of lines that the chars [from] until [until] of [element]'s own text take, as [scriptBoundsOf] places a box (#1262). */
     internal fun scriptTextRectsOf(chapter: Int, element: KiteXmlNode.Element, from: Int, until: Int): List<KiteRectangle> {
         val out = ArrayList<KiteRectangle>()
-        var seen = 0
-        for (page in pagesIn(chapter)) {
-            seen = page.textRectsOf(element, from, until, seen, out)
-            if (seen >= until) break
-        }
+        for (page in pagesIn(chapter)) page.textRectsOf(element, from, until, out)
         return out
     }
 
@@ -573,7 +569,7 @@ public class EpubDocument internal constructor(
     /** [scriptTextRectsOf] in the frame of [chapter] showing [path] (#1262). */
     internal fun frameTextRectsOf(chapter: Int, path: String, element: KiteXmlNode.Element, from: Int, until: Int): List<KiteRectangle> {
         val (width, height) = frameViewportOf(chapter, path)
-        return ArrayList<KiteRectangle>().also { framePage(chapter, path, width, height)?.textRectsOf(element, from, until, 0, it) }
+        return ArrayList<KiteRectangle>().also { framePage(chapter, path, width, height)?.textRectsOf(element, from, until, it) }
     }
 
     internal fun frameUsesTarget(chapter: Int, path: String): Boolean =
@@ -2441,6 +2437,7 @@ public class EpubPage internal constructor(
      */
     internal fun boundsOf(element: KiteXmlNode.Element): io.github.yuroyami.kitepdf.core.KiteRectangle? {
         val page = laidOut()
+        if (!page.shows(element)) return null
         var left = Double.POSITIVE_INFINITY
         var top = Double.POSITIVE_INFINITY
         var right = Double.NEGATIVE_INFINITY
@@ -2491,37 +2488,28 @@ public class EpubPage internal constructor(
     internal fun boxOf(element: KiteXmlNode.Element): LayoutBox? = laidOut().hitBoxes.firstOrNull { it.source === element }
 
     /**
-     * Adds to [out] where this page shows the letters [from] until [until] of [element]'s own text, one
-     * box for each line, when [seen] of them are on the pages before (#1262). A letter is a char that is
-     * no white space. Answers how many letters the pages show until the end of this one.
+     * Adds to [out] where this page shows the chars [from] until [until] of the text of [element]'s own
+     * text nodes, one box for each line (#1262).
      */
-    internal fun textRectsOf(element: KiteXmlNode.Element, from: Int, until: Int, seen: Int, out: MutableList<KiteRectangle>): Int {
+    internal fun textRectsOf(element: KiteXmlNode.Element, from: Int, until: Int, out: MutableList<KiteRectangle>) {
         val page = laidOut()
-        var count = seen
+        if (!page.shows(element)) return
         for (line in page.lines) {
-            // Each glyph of the element on the line, its place in the text and its two edges.
-            class Cell(val source: Int, val letters: Int, val start: Double, val end: Double)
-            val cells = ArrayList<Cell>()
+            val origins = line.origins ?: continue
+            var left = Double.POSITIVE_INFINITY
+            var right = Double.NEGATIVE_INFINITY
             for (run in line.runs) {
                 if (run.isAnnotation || run.element !== element) continue
+                val sources = run.sources ?: continue
                 var x = run.x
                 for ((i, g) in run.glyphs.withIndex()) {
                     val end = x + g.advanceWidth * run.fontSize / 1000.0
-                    val source = run.sources?.getOrNull(i) ?: cells.size
-                    // The layout added a glyph with no place in the text, such as a hyphen.
-                    if (source >= 0) cells += Cell(source, g.text.count { !it.isWhitespace() }, x, end)
+                    // A glyph that the layout added, such as a hyphen, has no place in the text, and a ligature has one for each letter.
+                    val source = sources[i]
+                    val inside = source >= 0 && (source until source + maxOf(1, codePointCount(g.text))).any { k -> (origins.getOrNull(k) ?: -1).let { it >= 0 && it in from until until } }
+                    if (inside) { left = minOf(left, x); right = maxOf(right, end) }
                     x = end
                 }
-            }
-            if (cells.isEmpty()) continue
-            // A right-to-left run lists its glyphs from the left, and its text goes the other way.
-            cells.sortBy { it.source }
-            var left = Double.POSITIVE_INFINITY
-            var right = Double.NEGATIVE_INFINITY
-            for (c in cells) {
-                val inside = c.letters > 0 && count < until && count + c.letters > from
-                if (inside) { left = minOf(left, c.start); right = maxOf(right, c.end) }
-                count += c.letters
             }
             if (left > right) continue
             out += if (page.vertical) {
@@ -2535,7 +2523,6 @@ public class EpubPage internal constructor(
                 )
             }
         }
-        return count
     }
 
     /**

@@ -150,6 +150,9 @@ internal class BoxBuilder(
         /** The index of the next child of [el] to place. */
         var next = 0
 
+        /** How much text [el] itself had in the children placed so far. */
+        private var ownText = 0
+
         init {
             // A pronunciation on the block covers the text it holds itself (#39).
             speechHint(el, ancestors)?.let(inl::beginSpeech)
@@ -209,7 +212,7 @@ internal class BoxBuilder(
 
         /** Places [child]. A block or list-item element comes back as the frame that builds it. */
         fun place(child: KiteXmlNode): BuildFrame? {
-            if (child is KiteXmlNode.Text) inl.appendText(child.text, style)
+            if (child is KiteXmlNode.Text) { inl.appendText(child.text, style, ownText); ownText += child.text.length }
             if (child !is KiteXmlNode.Element || placeReplaced(child)) return null
             val cs = resolver.compute(child, childAncestors, style)
             when (cs.display) {
@@ -873,8 +876,9 @@ internal class BoxBuilder(
             // block-display pseudo inside an inline element is treated inline).
             resolver.computePseudo(el, ancestors, style, PseudoSide.BEFORE)?.let { appendPseudo(it, inl) }
             val childAncestors = listOf(el) + ancestors
+            var ownText = 0
             for (child in el.children) when (child) {
-                is KiteXmlNode.Text -> inl.appendText(child.text, style)
+                is KiteXmlNode.Text -> { inl.appendText(child.text, style, ownText); ownText += child.text.length }
                 is KiteXmlNode.Comment -> {}
                 is KiteXmlNode.Element -> {
                     if (inlineReplaced(child, style, childAncestors, inl, anchorSink, hoist, parentSem)) continue
@@ -1078,8 +1082,9 @@ internal class BoxBuilder(
 
         inl.beginRuby(readingText.takeIf { it.isNotEmpty() }, visible)
         try {
+            var ownText = 0
             for (c in el.children) when (c) {
-                is KiteXmlNode.Text -> inl.appendText(c.text, style)
+                is KiteXmlNode.Text -> { inl.appendText(c.text, style, ownText); ownText += c.text.length }
                 is KiteXmlNode.Comment -> {}
                 is KiteXmlNode.Element -> when {
                     c.tag == "rt" || c.tag == "rp" -> {}
@@ -1271,12 +1276,18 @@ internal class BoxBuilder(
             )
         }
 
-        fun appendText(raw: String, style: ComputedStyle) {
+        /** Adds [raw], which starts at [origin] in the text of the element at hand, or is generated for -1. */
+        fun appendText(raw: String, style: ComputedStyle, origin: Int = -1) {
             if (raw.isEmpty()) return
+            val origins = if (origin >= 0 && element != null) Origins(raw.length) else null
             if (style.whiteSpace == WhiteSpaceMode.PRE || style.whiteSpace == WhiteSpaceMode.PRE_WRAP || style.whiteSpace == WhiteSpaceMode.PRE_LINE) {
-                val kept = if (style.whiteSpace == WhiteSpaceMode.PRE_LINE) collapsePreLine(raw, lineStart = !blockHasContent || lastWasBreak) else raw
+                val places = if (origins != null && style.whiteSpace == WhiteSpaceMode.PRE_LINE) Origins(raw.length) else null
+                val kept = if (style.whiteSpace == WhiteSpaceMode.PRE_LINE) collapsePreLine(raw, lineStart = !blockHasContent || lastWasBreak, places) else raw
                 if (kept.isEmpty()) return
-                runs.add(makeRun(transformPre(kept, style.textTransform, style.fullWidth, style.language), style))
+                val text = transformPre(kept, style.textTransform, style.fullWidth, style.language) { at, count ->
+                    origins?.add(origin + (places?.get(at) ?: at), count)
+                }
+                runs.add(makeRun(text, style, origins))
                 blockHasContent = true; pendingSpace = false; lastWasBreak = false
                 return
             }
@@ -1284,6 +1295,7 @@ internal class BoxBuilder(
             val sigmas = ArrayList<Int>(0)
             var at = 0
             while (at < raw.length) {
+                val from = at
                 val cp = codePointAt(raw, at)
                 at += charCount(cp)
                 if (collapsible(cp)) {
@@ -1306,15 +1318,32 @@ internal class BoxBuilder(
                         // keeps the line height and the copied space unchanged (#259).
                         val space = pendingSpaceRun
                         if (b.isEmpty() && space != null && !samePaint(space, makeRun("", style))) runs.add(space)
-                        else b.append(' ')
+                        else { b.append(' '); origins?.add(-1, 1) }
                     }
                     pendingSpace = false; lastWasBreak = false
                     if (cp == CAPITAL_SIGMA && style.textTransform == TextTransform.LOWERCASE) sigmas.add(b.length)
-                    b.append(transform(cp, style.textTransform, style.fullWidth, boundary, style.language)); blockHasContent = true
+                    val shown = transform(cp, style.textTransform, style.fullWidth, boundary, style.language)
+                    b.append(shown); blockHasContent = true
+                    origins?.add(origin + from, codePointCount(shown))
                 }
             }
             finalSigmas(b, sigmas)
-            if (b.isNotEmpty()) runs.add(makeRun(b.toString(), style))
+            if (b.isNotEmpty()) runs.add(makeRun(b.toString(), style, origins))
+        }
+
+        /** A growing list of numbers for [InlineRun.origins]. */
+        private class Origins(room: Int) {
+            private var list = IntArray(room)
+            private var size = 0
+
+            fun add(origin: Int, count: Int) {
+                if (size + count > list.size) list = list.copyOf(maxOf(size + count, list.size * 2))
+                repeat(count) { list[size++] = origin }
+            }
+
+            operator fun get(at: Int): Int = list[at]
+
+            fun toArray(): IntArray = if (size == list.size) list else list.copyOf(size)
         }
 
         /**
@@ -1366,39 +1395,41 @@ internal class BoxBuilder(
         /**
          * `white-space: pre-line` keeps only the segment breaks: a run of spaces and tabs collapses
          * to one space, and the spaces next to a break or at the start of a line go (CSS Text 3,
-         * 4.1.1 and 4.1.2; #846).
+         * 4.1.1 and 4.1.2; #846). [places] takes where each kept char was.
          */
-        private fun collapsePreLine(raw: String, lineStart: Boolean): String {
+        private fun collapsePreLine(raw: String, lineStart: Boolean, places: Origins? = null): String {
             val sb = StringBuilder(raw.length)
             var atLineStart = lineStart
             var pending = false
-            for (ch in raw) {
+            for ((at, ch) in raw.withIndex()) {
                 when (ch) {
                     ' ', '\t' -> pending = true
-                    '\n' -> { sb.append('\n'); pending = false; atLineStart = true }
+                    '\n' -> { sb.append('\n'); places?.add(at, 1); pending = false; atLineStart = true }
                     '\r' -> {}
                     else -> {
-                        if (pending && !atLineStart) sb.append(' ')
-                        sb.append(ch); pending = false; atLineStart = false
+                        if (pending && !atLineStart) { sb.append(' '); places?.add(at, 1) }
+                        sb.append(ch); places?.add(at, 1); pending = false; atLineStart = false
                     }
                 }
             }
-            if (pending && !atLineStart) sb.append(' ')
+            if (pending && !atLineStart) { sb.append(' '); places?.add(raw.length - 1, 1) }
             return sb.toString()
         }
 
-        /** Transform preserved-whitespace text: word boundaries follow whitespace. */
-        private fun transformPre(raw: String, tt: TextTransform, wide: Boolean, language: String?): String {
-            if (tt == TextTransform.NONE && !wide) return raw
+        /** Transform preserved-whitespace text: word boundaries follow whitespace. [placed] hears of each char of [raw] and how many code points it became. */
+        private inline fun transformPre(raw: String, tt: TextTransform, wide: Boolean, language: String?, placed: (at: Int, count: Int) -> Unit): String {
             val sb = StringBuilder(raw.length)
             val sigmas = ArrayList<Int>(0)
             var boundary = true
             var at = 0
             while (at < raw.length) {
+                val from = at
                 val cp = codePointAt(raw, at)
                 at += charCount(cp)
                 if (cp == CAPITAL_SIGMA && tt == TextTransform.LOWERCASE) sigmas.add(sb.length)
-                sb.append(transform(cp, tt, wide, boundary, language))
+                val shown = transform(cp, tt, wide, boundary, language)
+                sb.append(shown)
+                placed(from, codePointCount(shown))
                 boundary = cp < 0x10000 && cp.toChar().isWhitespace()
             }
             finalSigmas(sb, sigmas)
@@ -1414,7 +1445,7 @@ internal class BoxBuilder(
                 // A space outside an element's bidi scope stays out of it, as its order there differs (#932).
                 a.bidi == b.bidi
 
-        private fun makeRun(text: String, style: ComputedStyle) = InlineRun(
+        private fun makeRun(text: String, style: ComputedStyle, origins: Origins? = null) = InlineRun(
             text = text, fontSizePt = style.fontSizePt,
             bold = style.bold, fontWeight = style.fontWeight, italic = style.italic, family = style.fontFamily,
             // An inline-block's vertical-align moves its whole box, which the layout places, and not its text (#840).
@@ -1425,6 +1456,7 @@ internal class BoxBuilder(
             speech = speech,
             ids = ids,
             element = element,
+            origins = origins?.toArray(),
             bidi = bidi,
             letterSpacingPt = style.letterSpacingPt, wordSpacingPt = style.wordSpacingPt,
             smallCaps = style.smallCaps,

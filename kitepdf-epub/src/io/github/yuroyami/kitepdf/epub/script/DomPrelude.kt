@@ -2423,6 +2423,7 @@ var budget = 0;
 var framesDue = false;
 var outcome;
 function step() {
+  dropTrackers();
   for (;;) {
     if (!current) {
       if (budget > 0 && tasks.length) {
@@ -2654,6 +2655,7 @@ hostEntry('__kite_markup', function (ids) {
 });
 /* The script about to run, or null once it ran, and how many of those elements come before its end. */
 hostEntry('__kite_current', function (id, reached) {
+  dropTrackers();
   if (reached != null) reachMarkup(reached);
   hidden(document, '__script', id == null ? null : wrap(id));
 });

@@ -635,22 +635,20 @@ public class EpubScriptSession(
 
         /**
          * The boxes that [range] selects, in points: of each element it holds whole, and of the part of
-         * each line that the text it holds takes (CSSOM View, 8; #1262). The layout keeps which element a
-         * glyph belongs to and not which text node, so a place in a text is found by the count of the
-         * letters before it in its element, without white space, which the layout collapses.
+         * each line that the text it holds takes (CSSOM View, 8; #1262). The layout keeps where a glyph is in
+         * the text of its element, which is that of its text nodes one after the other.
          */
         private fun rectsOf(range: TreeChanges.LiveRange): List<KiteRectangle> {
             layoutForMeasure()
             if (!dom.isConnected(range.start.node)) return emptyList()
             val out = ArrayList<KiteRectangle>()
-            fun letters(text: CharSequence): Int = text.count { !it.isWhitespace() }
             fun text(node: KiteXmlNode, from: Int, to: Int) {
-                val data = (node as? KiteXmlNode.Text)?.text ?: return
+                if (node !is KiteXmlNode.Text || from >= to) return
                 val parent = dom.parentOf(node) ?: return
                 val laid = dom.toLayout[parent] ?: return
-                val before = parent.children.takeWhile { it !== node }.sumOf { if (it is KiteXmlNode.Text) letters(it.text) else 0 }
-                val start = before + letters(data.substring(0, from))
-                out += textRectsOf(laid, start, start + letters(data.substring(from, to)))
+                var before = 0
+                for (c in parent.children) { if (c === node) break; if (c is KiteXmlNode.Text) before += c.text.length }
+                out += textRectsOf(laid, before + from, before + to)
             }
             val start = range.start
             val end = range.end
@@ -1170,8 +1168,10 @@ public class EpubScriptSession(
             }
             def("disconnect") { args -> changes.disconnect(int(args, 0)); null }
             def("waitingObservers") { changes.waiting() }
-            def("takeRecords") { args ->
-                changes.take(int(args, 0), notifying = flag(args, 1)).map { r ->
+            // The number and the size of the batch of records, whose records a script reads one at a time.
+            def("takeRecords") { args -> changes.take(int(args, 0), notifying = flag(args, 1)).let { (batch, size) -> listOf(batch, size) } }
+            def("record") { args ->
+                changes.record(int(args, 0), int(args, 1))?.let { r ->
                     listOf(
                         r.type, dom.idOf(r.target), r.added.map(dom::idOf), r.removed.map(dom::idOf), id(r.previous), id(r.next),
                         r.name, r.namespace, r.oldValue,
@@ -1183,14 +1183,14 @@ public class EpubScriptSession(
             def("following") { args -> node(args, 0)?.let { n -> node(args, 1)?.let { changes.following(n, it, flag(args, 2)) } }?.let(dom::idOf) }
             def("preceding") { args -> node(args, 0)?.let { n -> node(args, 1)?.let { changes.preceding(n, it) } }?.let(dom::idOf) }
             def("newWalk") { args -> node(args, 0)?.let(changes::newWalk) }
-            def("walk") { args -> changes.walks[int(args, 0)]?.let { listOf(dom.idOf(it.reference), it.before) } }
+            def("walk") { args -> changes.walks[int(args, 0)]?.let { listOf(dom.idOf(it.node), it.before) } }
             def("setWalk") { args ->
                 val walk = changes.walks[int(args, 0)] ?: return@def null
-                walk.reference = node(args, 1) ?: return@def null
+                changes.move(walk, node(args, 1) ?: return@def null)
                 walk.before = flag(args, 2)
                 null
             }
-            def("untrack") { args -> for (n in ints(args, 0)) { changes.ranges.remove(n); changes.walks.remove(n) }; null }
+            def("untrack") { args -> for (n in ints(args, 0)) changes.untrack(n); null }
             def("newRange") { args -> node(args, 0)?.let { changes.newRange(it, int(args, 1)) } }
             def("range") { args -> changes.ranges[int(args, 0)]?.let { listOf(dom.idOf(it.start.node), it.start.offset, dom.idOf(it.end.node), it.end.offset) } }
             def("setRange") { args ->

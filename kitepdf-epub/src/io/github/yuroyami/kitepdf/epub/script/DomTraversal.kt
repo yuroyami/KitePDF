@@ -24,31 +24,42 @@ function notifyObservers() {
   mutationsQueued = false;
   var ids = K.waitingObservers();
   for (var i = 0; i < ids.length; i++) {
-    var s = MapGet(mutationObservers, ids[i]), records = mutationRecords(K.takeRecords(ids[i], true));
-    if (s === undefined || !records.length) continue;
+    var s = MapGet(mutationObservers, ids[i]), batch = K.takeRecords(ids[i], true);
+    if (s === undefined || !batch[1]) { if (batch[1]) K.untrack([batch[0]]); continue; }
+    var records = mutationRecords(batch);
     try { ReflectApply(s.callback, s.self, [records, s.self]); } catch (e) { report(e); }
   }
 }
-/* MutationRecord, whose attributes the host's [raw] record holds. */
+/* MutationRecord, which reads its attributes from the host's record on the first use, and makes its node lists when
+   they are first read: a script that changes a tree 20,000 times has as many records, and reads few of them. The host
+   holds the records of one batch, and their nodes, until the script let every one of them go. */
 var MutationRecord = abstractInterface('MutationRecord'), mutationRecordStates = new WeakMap();
 (function (names) {
   function member(name, at) {
     def(MutationRecord.prototype, name, function () {
       var s = this !== null && typeof this === 'object' ? WeakMapGet(mutationRecordStates, this) : undefined;
       if (s === undefined) throw new TypeError('Illegal invocation');
-      return s[at];
+      var raw = s.raw;
+      if (raw === null) raw = s.raw = K.record(s.batch.id, s.index);
+      var v = raw[at];
+      if (at === 2 || at === 3) return s[name] || (s[name] = v.length ? makeList(NodeList.prototype, STATIC, heldSource(v, s.batch)) : s.batch.none || (s.batch.none = staticNodes([])));
+      return v == null ? null : at === 1 || at === 4 || at === 5 ? wrap(v) : v;
     });
   }
   for (var i = 0; i < names.length; i++) member(names[i], i);
 })(['type', 'target', 'addedNodes', 'removedNodes', 'previousSibling', 'nextSibling', 'attributeName', 'attributeNamespace', 'oldValue']);
 defineInterface(MutationRecord, 'MutationRecord');
-function mutationRecords(raw) {
-  return listMap(raw, function (r) {
+/* The source of a list of [items] that keeps [batch], and so the nodes, for as long as the list lives. */
+function heldSource(items, batch) { return function () { return batch ? items : null; }; }
+function mutationRecords(taken) {
+  var out = [], batch = { __proto__: null, id: taken[0], none: null };
+  if (taken[1]) track(batch, batch.id);
+  for (var i = 0; i < taken[1]; i++) {
     var o = ObjectCreate(MutationRecord.prototype);
-    WeakMapSet(mutationRecordStates, o, [r[0], wrap(r[1]), staticNodes(r[2]), staticNodes(r[3]), wrap(r[4]), wrap(r[5]),
-      r[6] == null ? null : r[6], r[7] == null ? null : r[7], r[8] == null ? null : r[8]]);
-    return o;
-  });
+    WeakMapSet(mutationRecordStates, o, { __proto__: null, batch: batch, index: i, raw: null });
+    ArrayPush(out, o);
+  }
+  return out;
 }
 function MutationObserver(callback) {
   needNew(this, MutationObserver, 'MutationObserver', function (o) { return WeakMapHas(mutationStates, o); });
@@ -123,8 +134,10 @@ function filterNode(s, id) {
 /* What the host still follows for a script's object, let go once the engine collected the object. */
 var goneTrackers = [];
 var trackers = FinalizationRegistryCtor ? new FinalizationRegistryCtor(function (id) { ArrayPush(goneTrackers, id); }) : null;
+/* Tells the host of the objects that went, at the start of each task and before another is made. */
+function dropTrackers() { if (goneTrackers.length) { var gone = goneTrackers; goneTrackers = []; K.untrack(gone); } }
 function track(o, id) {
-  if (goneTrackers.length) { K.untrack(goneTrackers); goneTrackers = []; }
+  dropTrackers();
   if (trackers !== null) RegistryRegister(trackers, o, id);
 }
 var nodeIterators = new WeakMap(), NodeIterator = abstractInterface('NodeIterator');

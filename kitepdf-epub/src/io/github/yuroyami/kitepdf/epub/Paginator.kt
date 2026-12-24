@@ -1,5 +1,6 @@
 package io.github.yuroyami.kitepdf.epub
 
+import io.github.yuroyami.kitepdf.core.xml.KiteXmlNode
 import io.github.yuroyami.kitepdf.epub.css.ComputedStyle
 import io.github.yuroyami.kitepdf.epub.css.CssFloat
 import io.github.yuroyami.kitepdf.epub.css.CssPosition
@@ -34,7 +35,27 @@ internal class PageRender(
     val effectBoxes: List<LayoutBox> = emptyList(),
     /** The boxes of elements that reach onto this page, in a chapter that scripts run in, for a tap to find (#41). */
     val hitBoxes: List<LayoutBox> = emptyList(),
-)
+) {
+    /**
+     * The elements that have a box, text or an image on this page, or one inside them. A script that asks where
+     * each element of a chapter is reads this for the pages that do not show it, and not all their lines (#1262).
+     */
+    private val shown: Set<KiteXmlNode.Element> by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        val out = HashSet<KiteXmlNode.Element>()
+        fun show(element: KiteXmlNode.Element?) {
+            var e = element
+            while (e != null && out.add(e)) e = e.parent
+        }
+        for (box in hitBoxes) show(box.source)
+        for (line in lines) {
+            for (run in line.runs) show(run.element)
+            for (image in line.images) show(image.element)
+        }
+        out
+    }
+
+    fun shows(element: KiteXmlNode.Element): Boolean = element in shown
+}
 
 /**
  * Slices a positioned box tree into pages. Content units (lines, images) fill

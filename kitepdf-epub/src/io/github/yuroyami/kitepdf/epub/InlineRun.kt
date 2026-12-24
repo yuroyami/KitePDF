@@ -166,6 +166,12 @@ internal data class InlineRun(
      */
     val element: KiteXmlNode.Element? = null,
     /**
+     * Where each code point of [text] comes from: the UTF-16 offset in the text of [element]'s own text
+     * nodes, one after the other, or -1 for a space that stands for white space. Null where the text
+     * is not the element's, such as generated content, and where [element] is (#1262).
+     */
+    val origins: IntArray? = null,
+    /**
      * The inline elements around the text that open an embedding, override or isolate
      * (`unicode-bidi`), outermost first (#932). Each scope is one element, by identity.
      */

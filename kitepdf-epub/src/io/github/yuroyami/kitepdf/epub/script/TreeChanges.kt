@@ -9,12 +9,16 @@ import io.github.yuroyami.kitepdf.core.xml.KiteXmlNode
  */
 internal class TreeChanges(private val dom: ScriptDom) {
 
-    /** A place in the tree: before the child, or the UTF-16 code unit, number [offset] of [node]. */
-    class Point(var node: KiteXmlNode, var offset: Int)
+    /** A place in the tree: before the child, or the UTF-16 code unit, number [offset] of [node]. [TreeChanges.move] moves it to another node. */
+    open class Point(node: KiteXmlNode, var offset: Int) {
+        var node: KiteXmlNode = node
+            internal set
+    }
 
     class LiveRange(val start: Point, val end: Point)
 
-    class Walk(val root: KiteXmlNode, var reference: KiteXmlNode, var before: Boolean)
+    /** A node iterator, whose reference is its [node]. */
+    class Walk(val root: KiteXmlNode, var before: Boolean) : Point(root, 0)
 
     /** What `observe` was asked for. */
     class Options(
@@ -45,18 +49,49 @@ internal class TreeChanges(private val dom: ScriptDom) {
 
     private val registrations = HashMap<KiteXmlNode, ArrayList<Registration>>()
     private val records = LinkedHashMap<Int, ArrayList<Record>>()
-    val ranges = HashMap<Int, LiveRange>()
-    val walks = HashMap<Int, Walk>()
+
+    /** The records that a script took and still holds one of, by the number of their batch. */
+    private val batches = HashMap<Int, List<Record>>()
+    private val live = HashMap<Int, LiveRange>()
+    private val iterators = HashMap<Int, Walk>()
+    val ranges: Map<Int, LiveRange> get() = live
+    val walks: Map<Int, Walk> get() = iterators
     private var made = 0
 
+    /** Every place that ranges and walks have, by its node, so that a change looks only at those it can move. */
+    private val points = HashMap<KiteXmlNode, LinkedHashSet<Point>>()
+
+    private fun <P : Point> placed(p: P): P = p.also { points.getOrPut(it.node) { LinkedHashSet() } += it }
+
+    private fun unplace(p: Point) {
+        val there = points[p.node] ?: return
+        there.remove(p)
+        if (there.isEmpty()) points.remove(p.node)
+    }
+
+    /** Moves [p] to [node], and leaves its offset as it is. */
+    fun move(p: Point, node: KiteXmlNode) {
+        if (p.node === node) return
+        unplace(p)
+        p.node = node
+        placed(p)
+    }
+
     fun newRange(node: KiteXmlNode, offset: Int): Int {
-        ranges[++made] = LiveRange(Point(node, offset), Point(node, offset))
+        live[++made] = LiveRange(placed(Point(node, offset)), placed(Point(node, offset)))
         return made
     }
 
     fun newWalk(root: KiteXmlNode): Int {
-        walks[++made] = Walk(root, root, true)
+        iterators[++made] = placed(Walk(root, true))
         return made
+    }
+
+    /** The script let the range, the node iterator or every record of the batch [id] go. */
+    fun untrack(id: Int) {
+        live.remove(id)?.let { unplace(it.start); unplace(it.end) }
+        iterators.remove(id)?.let(::unplace)
+        batches.remove(id)
     }
 
     // ---- mutation observers ----
@@ -93,11 +128,19 @@ internal class TreeChanges(private val dom: ScriptDom) {
     /** The observers with records that wait, in the order they got the first. */
     fun waiting(): List<Int> = records.keys.toList()
 
-    /** The records of [observer], which it has no more, and with [notifying] no transient registration either (4.3.3). */
-    fun take(observer: Int, notifying: Boolean): List<Record> {
+    /**
+     * Takes the records of [observer], and with [notifying] its transient registrations (4.3.3). Answers the
+     * number of their batch, which [record] reads and [untrack] lets go, and how many they are.
+     */
+    fun take(observer: Int, notifying: Boolean): Pair<Int, Int> {
         if (notifying) forget { it.observer == observer && it.source != null }
-        return records.remove(observer).orEmpty()
+        val taken = records.remove(observer) ?: return 0 to 0
+        batches[++made] = taken
+        return made to taken.size
     }
+
+    /** The record number [index] of [batch]. */
+    fun record(batch: Int, index: Int): Record? = batches[batch]?.getOrNull(index)
 
     /** Queues a record for every observer that is registered for it on [target] or, with its subtree, above it (4.3.2). */
     private fun queue(
@@ -145,20 +188,16 @@ internal class TreeChanges(private val dom: ScriptDom) {
 
     /** A node was put at [index] of [parent], before another. */
     fun inserted(parent: KiteXmlNode.Element, index: Int) {
-        eachPoint { p -> if (p.node === parent && p.offset > index) p.offset++ }
+        for (p in points[parent].orEmpty()) if (p.offset > index) p.offset++
     }
 
     /** [node] leaves [parent], where it is at [index] and still is during this call (4.2.3, "remove"). */
     fun removing(node: KiteXmlNode, parent: KiteXmlNode.Element, index: Int) {
-        eachPoint { p ->
-            if (within(p.node, node)) {
-                p.node = parent
-                p.offset = index
-            } else if (p.node === parent && p.offset > index) {
-                p.offset--
-            }
+        for (p in points[parent].orEmpty()) if (p.offset > index) p.offset--
+        for (p in pointsIn(node)) if (p is Walk) leave(p, node, parent, index) else {
+            move(p, parent)
+            p.offset = index
         }
-        for (w in walks.values) leave(w, node, parent, index)
         if (!observed) return
         val transient = ArrayList<Registration>()
         var at: KiteXmlNode? = parent
@@ -171,48 +210,63 @@ internal class TreeChanges(private val dom: ScriptDom) {
 
     /** Moves the reference of [w] off [node], of the pre-removing steps of a node iterator (6.1). */
     private fun leave(w: Walk, node: KiteXmlNode, parent: KiteXmlNode.Element, index: Int) {
-        if (!within(w.reference, node) || within(w.root, node)) return
+        if (within(w.root, node)) return
         if (w.before) {
             val next = following(node, w.root, skipChildren = true)
             if (next != null) {
-                w.reference = next
+                move(w, next)
                 return
             }
             w.before = false
         }
-        w.reference = if (index == 0) parent else lastInside(parent.children[index - 1])
+        move(w, if (index == 0) parent else lastInside(parent.children[index - 1]))
+    }
+
+    /** The places in [top] and what is under it. It looks at the nodes under [top] or at those with a place, whichever are fewer. */
+    private fun pointsIn(top: KiteXmlNode): List<Point> {
+        if (points.isEmpty()) return emptyList()
+        val out = ArrayList<Point>()
+        val pending = arrayListOf(top)
+        var seen = 0
+        while (pending.isNotEmpty()) {
+            if (seen++ > points.size) return points.keys.filter { within(it, top) }.flatMap { points.getValue(it) }
+            val n = pending.removeAt(pending.lastIndex)
+            points[n]?.let(out::addAll)
+            if (n is KiteXmlNode.Element) {
+                if (n.children.size > points.size) return points.keys.filter { within(it, top) }.flatMap { points.getValue(it) }
+                pending += n.children
+            }
+        }
+        return out
     }
 
     /** The data of [node] has [count] code units at [offset] replaced by [length] others, and was [old] (4.10, "replace data"). */
     fun replacing(node: KiteXmlNode, offset: Int, count: Int, length: Int, old: String) {
         queue("characterData", node, oldValue = old)
-        eachPoint { p ->
-            if (p.node === node && p.offset > offset) p.offset = if (p.offset <= offset + count) offset else p.offset + length - count
+        for (p in points[node].orEmpty()) {
+            if (p.offset > offset) p.offset = if (p.offset <= offset + count) offset else p.offset + length - count
         }
     }
 
     /** The text after [offset] of [node], a child of [parent] at [index], is now in the node after it, [rest] (4.11, "split"). */
     fun split(node: KiteXmlNode, rest: KiteXmlNode, offset: Int, parent: KiteXmlNode, index: Int) {
-        eachPoint { p ->
-            if (p.node === node && p.offset > offset) {
-                p.node = rest
-                p.offset -= offset
-            } else if (p.node === parent && p.offset == index + 1) {
-                p.offset++
-            }
+        for (p in points[parent].orEmpty()) if (p.offset == index + 1) p.offset++
+        for (p in points[node].orEmpty().toList()) if (p.offset > offset) {
+            move(p, rest)
+            p.offset -= offset
         }
     }
 
     /** The text of [node], a child of [parent] at [index], went to the end of [into], which had [length] code units (4.4, "normalize"). */
     fun joining(node: KiteXmlNode, into: KiteXmlNode, length: Int, parent: KiteXmlNode, index: Int) {
-        eachPoint { p ->
-            if (p.node === node) {
-                p.node = into
-                p.offset += length
-            } else if (p.node === parent && p.offset == index) {
-                p.node = into
-                p.offset = length
-            }
+        // A node iterator leaves the node when the node leaves the tree.
+        for (p in points[node].orEmpty().filter { it !is Walk }) {
+            move(p, into)
+            p.offset += length
+        }
+        for (p in points[parent].orEmpty().filter { it !is Walk && it.offset == index }) {
+            move(p, into)
+            p.offset = length
         }
     }
 
@@ -221,12 +275,12 @@ internal class TreeChanges(private val dom: ScriptDom) {
         registrations.remove(node)
     }
 
-    /** The top of every tree that a range or a waiting record still names, which must keep its nodes (#885). */
+    /** The top of every tree that a range or a record still names, which must keep its nodes (#885). */
     fun held(rootOf: (KiteXmlNode) -> KiteXmlNode): Set<KiteXmlNode> {
-        if (ranges.isEmpty() && records.isEmpty()) return emptySet()
+        if (ranges.isEmpty() && records.isEmpty() && batches.isEmpty()) return emptySet()
         val out = HashSet<KiteXmlNode>()
-        eachPoint { out += rootOf(it.node) }
-        for (list in records.values) for (r in list) {
+        for ((node, there) in points) if (there.any { it !is Walk }) out += rootOf(node)
+        for (list in records.values + batches.values) for (r in list) {
             out += rootOf(r.target)
             for (n in r.added) out += rootOf(n)
             for (n in r.removed) out += rootOf(n)
@@ -234,13 +288,6 @@ internal class TreeChanges(private val dom: ScriptDom) {
             r.next?.let { out += rootOf(it) }
         }
         return out
-    }
-
-    private inline fun eachPoint(act: (Point) -> Unit) {
-        for (r in ranges.values) {
-            act(r.start)
-            act(r.end)
-        }
     }
 
     // ---- the tree ----
@@ -315,10 +362,10 @@ internal class TreeChanges(private val dom: ScriptDom) {
         val other = if (end) r.start else r.end
         val order = if (rootOf(other.node) !== rootOf(node)) null else compare(node, offset, other.node, other.offset)
         val moved = if (end) r.end else r.start
-        moved.node = node
+        move(moved, node)
         moved.offset = offset
         if (order == null || (if (end) order < 0 else order > 0)) {
-            other.node = node
+            move(other, node)
             other.offset = offset
         }
     }

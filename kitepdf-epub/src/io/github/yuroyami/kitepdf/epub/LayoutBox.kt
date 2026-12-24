@@ -306,6 +306,8 @@ internal class PositionedLine(
     val blocks: List<BlockBox> = emptyList(),
     /** The floats and absolute boxes whose place is in this line's text, in the text's order (#1192). */
     var asides: List<LineAside> = emptyList(),
+    /** The [InlineRun.origins] of the whole block's text, by code point, in a chapter that scripts run in (#1262). */
+    val origins: IntArray? = null,
 ) {
     /** False when the floats beside the line at its real height leave it another width than it was set in. */
     var insetsHold: Boolean = true
