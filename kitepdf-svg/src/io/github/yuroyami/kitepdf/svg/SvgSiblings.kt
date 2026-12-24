@@ -19,7 +19,10 @@ public class SvgSiblings(
 ) {
     /** One outermost SVG, with the styles of its elements and those of them that have an `id`. */
     internal class Holder(svg: KiteXmlNode.Element, hostStyle: ((KiteXmlNode.Element) -> String?)?) {
-        val styles: SvgStyles by lazy { SvgStyles(svg, hostStyle) }
+        val styles: SvgStyles by lazy {
+            val size = SvgImage.fromElement(svg)
+            SvgStyles(svg, hostStyle, media = CssMedia(size?.width ?: 300.0, size?.height ?: 150.0))
+        }
         val ids: Map<String, KiteXmlNode.Element> by lazy { idsOf(svg) }
     }
 
