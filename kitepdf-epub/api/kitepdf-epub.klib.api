@@ -640,6 +640,10 @@ final class io.github.yuroyami.kitepdf.epub/TocEntry { // io.github.yuroyami.kit
         final fun <get-spineIndex>(): kotlin/Int // io.github.yuroyami.kitepdf.epub/TocEntry.spineIndex.<get-spineIndex>|<get-spineIndex>(){}[0]
 }
 
+final object io.github.yuroyami.kitepdf.epub/SvgScriptBook { // io.github.yuroyami.kitepdf.epub/SvgScriptBook|null[0]
+    final fun of(io.github.yuroyami.kitepdf.svg/SvgDocument, kotlin/Function1<kotlin/String, kotlin/ByteArray?>? = ...): io.github.yuroyami.kitepdf.epub/EpubDocument // io.github.yuroyami.kitepdf.epub/SvgScriptBook.of|of(io.github.yuroyami.kitepdf.svg.SvgDocument;kotlin.Function1<kotlin.String,kotlin.ByteArray?>?){}[0]
+}
+
 final val io.github.yuroyami.kitepdf.epub/epubType // io.github.yuroyami.kitepdf.epub/epubType|@io.github.yuroyami.kitepdf.core.KiteReadingItem{}epubType[0]
     final fun (io.github.yuroyami.kitepdf.core/KiteReadingItem).<get-epubType>(): kotlin/String? // io.github.yuroyami.kitepdf.epub/epubType.<get-epubType>|<get-epubType>@io.github.yuroyami.kitepdf.core.KiteReadingItem(){}[0]
 
