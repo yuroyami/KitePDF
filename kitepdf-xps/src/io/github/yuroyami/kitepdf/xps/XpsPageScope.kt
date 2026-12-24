@@ -83,19 +83,29 @@ public class XpsPageScope internal constructor(
      * `C`, `Q`, `S`, `A` and `Z` (ECMA-388, 11.2.3). `F1` at the start sets the nonzero fill rule.
      *
      * @param name what a link can lead to, by [XpsLink.Name].
+     * @param description what the drawing shows, for a reader who cannot see it. A line or a frame needs none,
+     *   and a drawing of several paths has it on the [group] around them.
+     * @param longDescription more about it than a name should hold (ECMA-388, 16.4.3).
      */
-    public fun path(data: String, fill: XpsBrush? = null, stroke: XpsStroke? = null, name: String? = null) {
+    public fun path(
+        data: String, fill: XpsBrush? = null, stroke: XpsStroke? = null, name: String? = null,
+        description: String? = null, longDescription: String? = null,
+    ) {
         require(DATA.matches(data)) { "\"${data.take(60)}\" is not path data: it starts with M" }
         val geometry = XpsPaths.parse(data)
-        path(geometry.path, fill, stroke, geometry.evenOdd, name)
+        path(geometry.path, fill, stroke, geometry.evenOdd, name, description, longDescription)
     }
 
-    /** Draws [path]. */
-    public fun path(path: KitePath, fill: XpsBrush? = null, stroke: XpsStroke? = null, evenOdd: Boolean = false, name: String? = null) {
+    /** Draws [path]. [description] and [longDescription] say what it shows, for a reader who cannot see it. */
+    public fun path(
+        path: KitePath, fill: XpsBrush? = null, stroke: XpsStroke? = null, evenOdd: Boolean = false, name: String? = null,
+        description: String? = null, longDescription: String? = null,
+    ) {
         val data = path.data(TO_UNITS, evenOdd)
         if (data.isEmpty() || (fill == null && stroke == null)) return
         element("Path", name) {
             attribute("Data", data)
+            describe(description, longDescription)
             stroke?.let(::strokeAttributes)
             fill?.let { brush("Path.Fill", "Fill", it) }
             stroke?.let { brush("Path.Stroke", "Stroke", it.brush) }
@@ -187,17 +197,23 @@ public class XpsPageScope internal constructor(
     /**
      * Draws the picture in the file [bytes] into a rectangle.
      *
-     * @param description what the picture shows, for a reader who cannot see it.
+     * @param description what the picture shows, in a few words, for a reader who cannot see it.
+     * @param longDescription more about it, such as what a chart says, which is heard after [description].
      */
-    public fun image(bytes: ByteArray, x: Double, y: Double, width: Double, height: Double, description: String? = null, name: String? = null): Unit =
-        image(XpsImage.of(bytes), x, y, width, height, description, name)
+    public fun image(
+        bytes: ByteArray, x: Double, y: Double, width: Double, height: Double, description: String? = null, name: String? = null,
+        longDescription: String? = null,
+    ): Unit = image(XpsImage.of(bytes), x, y, width, height, description, name, longDescription)
 
     /** Draws [image] into a rectangle. */
-    public fun image(image: XpsImage, x: Double, y: Double, width: Double, height: Double, description: String? = null, name: String? = null) {
+    public fun image(
+        image: XpsImage, x: Double, y: Double, width: Double, height: Double, description: String? = null, name: String? = null,
+        longDescription: String? = null,
+    ) {
         val box = KiteRectangle(x, y, x + width, y + height)
         element("Path", name) {
             attribute("Data", KitePath.Builder().apply { rectangle(x, y, width, height) }.build().data(TO_UNITS, evenOdd = true))
-            description?.let { attribute("AutomationProperties.Name", plainText(it)) }
+            describe(description, longDescription)
             brush("Path.Fill", "Fill", XpsBrush.Image(image, box))
         }
     }
@@ -211,11 +227,13 @@ public class XpsPageScope internal constructor(
      * @param mask a brush whose opacity becomes that of what is under it. Its colours do not matter.
      * @param clip where the content shows, in the space inside [transform]. [clipEvenOdd] is its fill rule.
      * @param transform goes from the space of the content to the one around it.
-     * @param description what it shows, for a reader who cannot see it.
+     * @param description what it shows, in a few words, for a reader who cannot see it.
+     * @param longDescription more about it, which is heard after [description].
      */
     public fun group(
         opacity: Double = 1.0, mask: XpsBrush? = null, clip: KitePath? = null, clipEvenOdd: Boolean = false,
-        transform: KiteMatrix? = null, name: String? = null, description: String? = null, draw: XpsPageScope.() -> Unit,
+        transform: KiteMatrix? = null, name: String? = null, description: String? = null, longDescription: String? = null,
+        draw: XpsPageScope.() -> Unit,
     ) {
         require(opacity in 0.0..1.0) { "An opacity goes from 0 to 1, not $opacity" }
         val inner = nested { draw() }
@@ -225,7 +243,7 @@ public class XpsPageScope internal constructor(
             if (opacity < 1.0) attribute("Opacity", opacity.toPlainDecimal(4))
             transform?.let { attribute("RenderTransform", invertible(it).inUnits().markup()) }
             clip?.let { attribute("Clip", it.data(TO_UNITS, clipEvenOdd)) }
-            description?.let { attribute("AutomationProperties.Name", plainText(it)) }
+            describe(description, longDescription)
             mask?.let { brush("Canvas.OpacityMask", "OpacityMask", it) }
             children.add(inner)
         }
@@ -347,6 +365,12 @@ public class XpsPageScope internal constructor(
         val children = XpsMarkup()
 
         fun attribute(name: String, value: String) { attributes.add(" ").add(name).add("=\"").add(XmlEscape.attribute(value)).add("\"") }
+
+        /** The short and the long text alternative of a path or a canvas (ECMA-388, 16.4.3). `Glyphs` has none, because its text speaks. */
+        fun describe(short: String?, long: String?) {
+            short?.let { attribute("AutomationProperties.Name", plainText(it)) }
+            long?.let { attribute("AutomationProperties.HelpText", plainText(it)) }
+        }
 
         /** [brush] as the attribute [attribute], or as the property element [property] when it needs more than one word. */
         fun brush(property: String, attribute: String, brush: XpsBrush) {

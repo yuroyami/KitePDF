@@ -377,20 +377,20 @@ public final class io/github/yuroyami/kitepdf/xps/XpsPageScope {
 	public final fun getWidth ()D
 	public final fun glyphs (Ljava/util/List;DDLio/github/yuroyami/kitepdf/xps/XpsTypeface;DLio/github/yuroyami/kitepdf/xps/XpsBrush;Lio/github/yuroyami/kitepdf/xps/XpsStyleSimulation;ZZLjava/lang/String;Ljava/lang/String;)V
 	public static synthetic fun glyphs$default (Lio/github/yuroyami/kitepdf/xps/XpsPageScope;Ljava/util/List;DDLio/github/yuroyami/kitepdf/xps/XpsTypeface;DLio/github/yuroyami/kitepdf/xps/XpsBrush;Lio/github/yuroyami/kitepdf/xps/XpsStyleSimulation;ZZLjava/lang/String;Ljava/lang/String;ILjava/lang/Object;)V
-	public final fun group (DLio/github/yuroyami/kitepdf/xps/XpsBrush;Lio/github/yuroyami/kitecanvas/vector/KitePath;ZLio/github/yuroyami/kitecanvas/vector/KiteMatrix;Ljava/lang/String;Ljava/lang/String;Lkotlin/jvm/functions/Function1;)V
-	public static synthetic fun group$default (Lio/github/yuroyami/kitepdf/xps/XpsPageScope;DLio/github/yuroyami/kitepdf/xps/XpsBrush;Lio/github/yuroyami/kitecanvas/vector/KitePath;ZLio/github/yuroyami/kitecanvas/vector/KiteMatrix;Ljava/lang/String;Ljava/lang/String;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)V
-	public final fun image (Lio/github/yuroyami/kitepdf/xps/XpsImage;DDDDLjava/lang/String;Ljava/lang/String;)V
-	public final fun image ([BDDDDLjava/lang/String;Ljava/lang/String;)V
-	public static synthetic fun image$default (Lio/github/yuroyami/kitepdf/xps/XpsPageScope;Lio/github/yuroyami/kitepdf/xps/XpsImage;DDDDLjava/lang/String;Ljava/lang/String;ILjava/lang/Object;)V
-	public static synthetic fun image$default (Lio/github/yuroyami/kitepdf/xps/XpsPageScope;[BDDDDLjava/lang/String;Ljava/lang/String;ILjava/lang/Object;)V
+	public final fun group (DLio/github/yuroyami/kitepdf/xps/XpsBrush;Lio/github/yuroyami/kitecanvas/vector/KitePath;ZLio/github/yuroyami/kitecanvas/vector/KiteMatrix;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lkotlin/jvm/functions/Function1;)V
+	public static synthetic fun group$default (Lio/github/yuroyami/kitepdf/xps/XpsPageScope;DLio/github/yuroyami/kitepdf/xps/XpsBrush;Lio/github/yuroyami/kitecanvas/vector/KitePath;ZLio/github/yuroyami/kitecanvas/vector/KiteMatrix;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)V
+	public final fun image (Lio/github/yuroyami/kitepdf/xps/XpsImage;DDDDLjava/lang/String;Ljava/lang/String;Ljava/lang/String;)V
+	public final fun image ([BDDDDLjava/lang/String;Ljava/lang/String;Ljava/lang/String;)V
+	public static synthetic fun image$default (Lio/github/yuroyami/kitepdf/xps/XpsPageScope;Lio/github/yuroyami/kitepdf/xps/XpsImage;DDDDLjava/lang/String;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)V
+	public static synthetic fun image$default (Lio/github/yuroyami/kitepdf/xps/XpsPageScope;[BDDDDLjava/lang/String;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)V
 	public final fun link (Lio/github/yuroyami/kitepdf/xps/XpsLink;Lkotlin/jvm/functions/Function1;)V
 	public final fun link (Ljava/lang/String;Lkotlin/jvm/functions/Function1;)V
 	public final fun page (Lio/github/yuroyami/kitepdf/core/KitePage;DDD)V
 	public static synthetic fun page$default (Lio/github/yuroyami/kitepdf/xps/XpsPageScope;Lio/github/yuroyami/kitepdf/core/KitePage;DDDILjava/lang/Object;)V
-	public final fun path (Lio/github/yuroyami/kitecanvas/vector/KitePath;Lio/github/yuroyami/kitepdf/xps/XpsBrush;Lio/github/yuroyami/kitepdf/xps/XpsStroke;ZLjava/lang/String;)V
-	public final fun path (Ljava/lang/String;Lio/github/yuroyami/kitepdf/xps/XpsBrush;Lio/github/yuroyami/kitepdf/xps/XpsStroke;Ljava/lang/String;)V
-	public static synthetic fun path$default (Lio/github/yuroyami/kitepdf/xps/XpsPageScope;Lio/github/yuroyami/kitecanvas/vector/KitePath;Lio/github/yuroyami/kitepdf/xps/XpsBrush;Lio/github/yuroyami/kitepdf/xps/XpsStroke;ZLjava/lang/String;ILjava/lang/Object;)V
-	public static synthetic fun path$default (Lio/github/yuroyami/kitepdf/xps/XpsPageScope;Ljava/lang/String;Lio/github/yuroyami/kitepdf/xps/XpsBrush;Lio/github/yuroyami/kitepdf/xps/XpsStroke;Ljava/lang/String;ILjava/lang/Object;)V
+	public final fun path (Lio/github/yuroyami/kitecanvas/vector/KitePath;Lio/github/yuroyami/kitepdf/xps/XpsBrush;Lio/github/yuroyami/kitepdf/xps/XpsStroke;ZLjava/lang/String;Ljava/lang/String;Ljava/lang/String;)V
+	public final fun path (Ljava/lang/String;Lio/github/yuroyami/kitepdf/xps/XpsBrush;Lio/github/yuroyami/kitepdf/xps/XpsStroke;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V
+	public static synthetic fun path$default (Lio/github/yuroyami/kitepdf/xps/XpsPageScope;Lio/github/yuroyami/kitecanvas/vector/KitePath;Lio/github/yuroyami/kitepdf/xps/XpsBrush;Lio/github/yuroyami/kitepdf/xps/XpsStroke;ZLjava/lang/String;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)V
+	public static synthetic fun path$default (Lio/github/yuroyami/kitepdf/xps/XpsPageScope;Ljava/lang/String;Lio/github/yuroyami/kitepdf/xps/XpsBrush;Lio/github/yuroyami/kitepdf/xps/XpsStroke;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)V
 	public final fun rectangle (DDDDLio/github/yuroyami/kitepdf/xps/XpsBrush;Lio/github/yuroyami/kitepdf/xps/XpsStroke;Ljava/lang/String;)V
 	public static synthetic fun rectangle$default (Lio/github/yuroyami/kitepdf/xps/XpsPageScope;DDDDLio/github/yuroyami/kitepdf/xps/XpsBrush;Lio/github/yuroyami/kitepdf/xps/XpsStroke;Ljava/lang/String;ILjava/lang/Object;)V
 	public final fun setBleedBox (Lio/github/yuroyami/kitepdf/core/KiteRectangle;)V

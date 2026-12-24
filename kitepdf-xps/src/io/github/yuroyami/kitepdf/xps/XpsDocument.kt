@@ -12,10 +12,12 @@ import io.github.yuroyami.kitepdf.core.crypto.XmlSignatureException
 import io.github.yuroyami.kitepdf.core.KiteSignatureStatus
 import io.github.yuroyami.kitepdf.core.zip.ZipReader
 import io.github.yuroyami.kitepdf.core.KitePage
+import io.github.yuroyami.kitepdf.core.KiteReadingItem
 import io.github.yuroyami.kitepdf.core.KiteRectangle
 import io.github.yuroyami.kitepdf.core.KiteStructuredText
 import io.github.yuroyami.kitepdf.core.kiteWarn
 import io.github.yuroyami.kitepdf.core.render.KiteCanvas
+import io.github.yuroyami.kitepdf.core.xml.KiteXmlNode
 import io.github.yuroyami.kitecanvas.vector.KiteMatrix
 import io.github.yuroyami.kitecanvas.vector.KitePath
 import io.github.yuroyami.kitepdf.core.render.RgbColor
@@ -65,17 +67,41 @@ public class XpsDocument private constructor(
         runCatching { XpsEditor.corePart(files)?.let { files.xml(it) }?.let { XpsMetadata.read(it) } }.getOrNull() ?: XpsMetadata()
     }
 
+    init { links.headings = { headings } }
+
     /** The outline that the structure of each fixed document holds (ECMA-388, 9.1.11). */
     override val outline: List<KiteOutlineItem> by lazy {
-        documentParts.flatMap { document ->
-            val part = files.relations(document).firstOrNull { it.type.endsWith("/" + XpsNames.STRUCTURE) }?.target ?: return@flatMap emptyList()
-            val root = packageData.xml(part)?.elements()?.firstOrNull { it.tag == "documentstructure.outline" }?.elements()?.firstOrNull { it.tag == "documentoutline" }
-            val entries = root?.elements().orEmpty().filter { it.tag == "outlineentry" }
+        outlineEntries.flatMap { (part, entries) ->
             outlineTree(entries.map { Triple(it.attrs["outlinelevel"], it.attrs["description"].orEmpty(), it.attrs["outlinetarget"].orEmpty()) }) { title, uri, children ->
                 val target = links.link(part, uri, KiteRectangle(0.0, 0.0, 0.0, 0.0))?.target
                 KiteOutlineItem(title, (target as? KiteBookmark.Page)?.pageIndex, children, target)
             }
         }
+    }
+
+    /** The structure part of each fixed document that has one, with the entries of its outline in order. */
+    private val outlineEntries: List<Pair<String, List<KiteXmlNode.Element>>> by lazy {
+        documentParts.mapNotNull { document ->
+            val part = packageData.related(document, XpsNames.STRUCTURE) ?: return@mapNotNull null
+            val root = packageData.xml(part)?.elements()?.firstOrNull { it.tag == "documentstructure.outline" }?.elements()?.firstOrNull { it.tag == "documentoutline" }
+            part to root?.elements().orEmpty().filter { it.tag == "outlineentry" }
+        }
+    }
+
+    /**
+     * The outline entries that lead to an element, by page. XPS has no other word for a heading, so
+     * an element with the words of its entry is one (#1390).
+     */
+    private val headings: Map<Int, List<XpsHeading>> by lazy {
+        val out = HashMap<Int, ArrayList<XpsHeading>>()
+        for ((part, entries) in outlineEntries) for (entry in entries) {
+            val uri = entry.attrs["outlinetarget"].orEmpty()
+            val name = uri.substringAfter('#', "").trim().ifEmpty { continue }
+            val page = (links.link(part, uri, KiteRectangle(0.0, 0.0, 0.0, 0.0))?.target as? KiteBookmark.Page)?.pageIndex ?: continue
+            val words = XpsReadingOrder.squeezed(entry.attrs["description"].orEmpty()).ifEmpty { continue }
+            out.getOrPut(page) { ArrayList() } += XpsHeading(words, (entry.attrs["outlinelevel"]?.trim()?.toIntOrNull() ?: 1).coerceIn(1, 6), name)
+        }
+        out
     }
 
     /** Which of the two forms the package has. */
@@ -257,6 +283,20 @@ public class XpsPage internal constructor(
     }
 
     override fun textContent(): KiteStructuredText = text
+
+    /**
+     * The content in the order of the page's `StoryFragments` part, with the paragraphs, list items, table
+     * cells and figures that it names, then what the part leaves out in the order of the markup. A page
+     * without the part goes by its markup (ECMA-388, 16.4.1, #1390).
+     */
+    override fun readingOrder(): List<KiteReadingItem> = reading
+
+    private val reading: List<KiteReadingItem> by lazy {
+        val page = packageData.page(part) ?: return@lazy emptyList()
+        val pass = XpsRenderer(packageData, part).reading(page, KiteMatrix.scaling(POINTS_PER_UNIT, POINTS_PER_UNIT))
+        val story = packageData.related(part, XpsNames.FRAGMENTS)?.let { XpsReadingOrder.story(packageData.xml(it)) }
+        XpsReadingOrder(pass, linkIndex.headingsOf(this)).items(story.orEmpty())
+    }
 
     /** Built once, on first use: the page's links and the boxes of its named elements (#433). */
     private val linkPass: XpsLinkPass by lazy {
