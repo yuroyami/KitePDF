@@ -33,13 +33,6 @@ internal object DefaultColorSpaces {
     /** The CMYK output intent of a document: its [source] object, `[/ICCBased profile]`, and the [space] it resolves to. */
     class OutputIntent(val source: PdfArray, val space: KiteColorSpace)
 
-    /** [spaces] with the output intent [intent] as DefaultCMYK, unless they hold a usable DefaultCMYK already. */
-    fun withOutputIntent(spaces: Map<String, KiteColorSpace>, intent: OutputIntent?): Map<String, KiteColorSpace> {
-        if (intent == null) return spaces
-        if (spaces["DefaultCMYK"]?.let { isUsable(it, KiteColorSpace.DeviceCMYK) } == true) return spaces
-        return spaces + ("DefaultCMYK" to intent.space)
-    }
-
     /** True when every default in [spaces] comes from the output intent [intent], which is the same on every page. */
     fun onlyOutputIntent(spaces: Map<String, KiteColorSpace>, intent: OutputIntent?): Boolean =
         intent != null && spaces["DefaultCMYK"] === intent.space && "DefaultGray" !in spaces && "DefaultRGB" !in spaces

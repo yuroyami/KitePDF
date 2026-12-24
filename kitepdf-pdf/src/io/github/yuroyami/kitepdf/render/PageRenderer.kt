@@ -119,7 +119,7 @@ public class PageRenderer(
     // d1-uncolored flag. While true (inside a d1 glyph proc) every colour
     // operator is a spec no-op so the glyph paints with the caller's fill
     // colour (§9.6.5).
-    private val type3Data = HashMap<PdfFont, Type3Data?>()
+    private var type3Data = HashMap<PdfFont, Type3Data?>()
     /** Colour operators are ignored: in a d1 Type 3 glyph (9.6.5) and in an uncoloured tiling cell (8.7.3.3). */
     private var type3IgnoreColor = false
 
@@ -136,25 +136,79 @@ public class PageRenderer(
      *  the rare ref-less inline entry). The number keys the decoded caches. */
     public class XObjectSlot(public val objectNumber: Long?, public val stream: PdfStream)
 
-    /** Parsed form-XObject resources, memoized by the form's object number so a
-     *  form drawn N times (repeated stamps/icons) parses its fonts/colorspaces
-     *  once. Ref-less forms rebuild each time (rare). */
-    private class FormResources(
-        val fonts: Map<String, PdfFont>,
-        val xobjects: Map<String, XObjectSlot>,
-        val colorSpaces: Map<String, KiteColorSpace>,
-        val extGStates: Map<String, ExtGState>,
-        val shadings: Map<String, KiteShading>,
-        val patterns: Map<String, KitePattern>,
-        val properties: Map<String, PdfObject>,
-    )
-    private val formResourceCache = HashMap<Long, FormResources>()
+    /**
+     * What one content stream draws with: the entries of its `/Resources` dictionary [dict], each
+     * read when an operator first names it, as MuPDF looks a resource up (ISO 32000-1, 7.8.3). A
+     * writer that gives every page one dictionary of all its fonts and images made each page load
+     * them all (#1055).
+     */
+    private inner class StreamResources(dict: PdfDictionary?) {
+        val colorSpaces: ColorSpaceTable = ColorSpaceTable(ContentStreamParser.colorSpaces(dict, resolver))
+        val properties: Map<String, PdfObject> by lazy(LazyThreadSafetyMode.NONE) { entries("Properties") }
 
-    /** The resources of the forms without their own, for the page being drawn: [pageResources] (#767). */
-    private val pageFormResourceCache = HashMap<Long, FormResources>()
+        /**
+         * The operations of the streams that borrow these resources, a form or a Type 3 glyph without
+         * its own, by object number (#1088). They stay within the budget of the document's cache.
+         */
+        private val borrowed = HashMap<Long, List<Operation>>()
+        private var borrowedBytes = 0L
+
+        private val resources = dict
+        private val fonts by lazy(LazyThreadSafetyMode.NONE) { Entries(entries("Font"), ::loadFont) }
+        private val xobjects by lazy(LazyThreadSafetyMode.NONE) { Entries(entries("XObject"), ::loadXObject) }
+        private val extGStates by lazy(LazyThreadSafetyMode.NONE) { Entries(entries("ExtGState"), ::loadExtGState) }
+        private val shadings by lazy(LazyThreadSafetyMode.NONE) { Entries(entries("Shading")) { loadShading(it, resources, colorSpaces) } }
+        private val patterns by lazy(LazyThreadSafetyMode.NONE) { Entries(entries("Pattern")) { loadPattern(it, resources, colorSpaces) } }
+
+        private fun entries(category: String): Map<String, PdfObject> = resources?.getDict(category, resolver)?.map ?: emptyMap()
+
+        fun font(name: String?): PdfFont? = fonts[name]
+        fun xobject(name: String): XObjectSlot? = xobjects[name]
+        fun extGState(name: String): ExtGStateUse? = extGStates[name]
+        fun shading(name: String): KiteShading? = shadings[name]
+        fun pattern(name: String): KitePattern? = patterns[name]
+
+        fun borrowedOperations(objectNumber: Long?, parse: () -> List<Operation>): List<Operation> {
+            borrowed[objectNumber]?.let { return it }
+            val parsed = parse()
+            val bytes = ContentStreamParser.retainedBytes(parsed)
+            if (objectNumber != null && borrowedBytes + bytes <= (document?.operationCacheBudgetBytes ?: 0L)) {
+                borrowed[objectNumber] = parsed
+                borrowedBytes += bytes
+            }
+            return parsed
+        }
+    }
+
+    /** A graphics state parameter dictionary: its [state], and the font that its `/Font` sets, if any (#1070). */
+    private inner class ExtGStateUse(val state: ExtGState, private val fontEntry: ExtGStateFont?) {
+        val fontSize: Double get() = fontEntry?.size ?: 0.0
+        val font: PdfFont? by lazy(LazyThreadSafetyMode.NONE) { fontEntry?.let { loadFont(it.font) } }
+    }
+
+    /** The entries of one resource category, each made by [load] when it is first named, and kept, also when it does not read. */
+    private class Entries<V : Any>(private val raw: Map<String, PdfObject>, private val load: (PdfObject) -> V?) {
+        private val loaded = HashMap<String, V?>()
+
+        operator fun get(name: String?): V? {
+            loaded[name]?.let { return it }
+            val value = raw[name] ?: return null
+            if (name == null || name in loaded) return null
+            return load(value).also { loaded[name] = it }
+        }
+    }
+
+    /** The resources of each form that has its own, by the form's object number, so a form drawn N times (stamps, icons) reads them once. */
+    private var formResourceCache = HashMap<Long, StreamResources>()
+
+    /** The resources of the page being drawn, also those of the forms and Type 3 fonts without their own (ISO 32000-1, 7.8.3, #767). */
+    private var pageStreamResources: StreamResources = StreamResources(null)
+
+    /** The resources of each Type 3 font that has its own (#1088). */
+    private var type3Resources = HashMap<Type3Data, StreamResources>()
 
     /** The table of each soft mask transfer function, built once per function. */
-    private val maskTransfers = HashMap<KiteFunction, KiteMaskTransfer>()
+    private var maskTransfers = HashMap<KiteFunction, KiteMaskTransfer>()
 
     // ─── Optional content (layers) ───────────────────────────────────────────
     // Marked-content sections introduced by `BDC /OC <ocg>` are suppressed when
@@ -210,9 +264,6 @@ public class PageRenderer(
     // never pops markedContentStack below markedContentFloor. See StreamScope.
     private var clipSaveFloor = 0
     private var markedContentFloor = 0
-
-    // The page's /Properties, for a nested stream whose own resources lack the name (#56).
-    private var pageProperties: Map<String, PdfObject> = emptyMap()
 
     /**
      * The face for text whose font is missing from the resources: Helvetica,
@@ -294,8 +345,10 @@ public class PageRenderer(
         deviceCtm: KiteMatrix,
         annotations: (io.github.yuroyami.kitepdf.PdfAnnotation) -> Boolean,
     ) {
-        if (pageResources !== page.resources) pageFormResourceCache.clear()
-        pageResources = page.resources
+        if (pageResources !== page.resources) {
+            pageResources = page.resources
+            pageStreamResources = StreamResources(page.resources)
+        }
         optionalContent = if (forPrint) page.internalDocument.printLayers else page.internalDocument.layers
         activeClipCount = 0
         clipSaveStack.clear()
@@ -309,6 +362,7 @@ public class PageRenderer(
         markedContentStack.clear()
         ocHiddenDepth = 0
         clipCapWarned = false
+        nestingCapWarned = false
         canvas.beginPage(page.rotatedWidth, page.rotatedHeight, deviceCtm)
         try {
             renderAnnotations(page, GraphicsStack(GraphicsState(ctm = deviceCtm)), annotations)
@@ -341,15 +395,11 @@ public class PageRenderer(
         deviceCtm: KiteMatrix,
         annotations: (io.github.yuroyami.kitepdf.PdfAnnotation) -> Boolean,
     ) {
-        if (pageResources !== page.resources) pageFormResourceCache.clear()
-        pageResources = page.resources
-        val fonts = loadFonts(page.resources)
-        val xobjects = loadXObjects(page.resources)
-        val colorSpaces = loadColorSpaces(page.resources)
-        val extGStates = loadExtGStates(page.resources)
-        val shadings = loadShadings(page.resources, colorSpaces)
-        val patterns = loadPatterns(page.resources, shadings, colorSpaces)
-        val properties = loadProperties(page.resources)
+        if (pageResources !== page.resources) {
+            pageResources = page.resources
+            pageStreamResources = StreamResources(page.resources)
+        }
+        val resources = pageStreamResources
         val state = GraphicsStack(GraphicsState(ctm = deviceCtm))
         activeClipCount = 0
         clipSaveStack.clear()
@@ -365,11 +415,11 @@ public class PageRenderer(
         markedContentStack.clear()
         ocHiddenDepth = 0
         clipCapWarned = false
+        nestingCapWarned = false
         markedContentOverflow = 0
         deepestMarkedContent = 0
         clipSaveFloor = 0
         markedContentFloor = 0
-        pageProperties = properties
         // A stray d1 on an earlier page must not freeze this page's colours (#52).
         type3IgnoreColor = false
         val pathBuilder = KitePath.Builder()
@@ -380,8 +430,8 @@ public class PageRenderer(
         canvas.beginPage(page.rotatedWidth, page.rotatedHeight, deviceCtm)
         try {
             // One operation at a time: a long content stream is drawn as it is parsed (#978).
-            page.forEachOperation(colorSpaces) { op ->
-                dispatch(op, state, pathBuilder, fonts, xobjects, colorSpaces, extGStates, shadings, patterns, properties)
+            page.forEachOperation(resources.colorSpaces) { op ->
+                dispatch(op, state, pathBuilder, resources)
                 // Past the operator budget or once cancelled, dispatch draws nothing more, so the parse can stop.
                 !cancelled && dispatchedOps <= MAX_DISPATCHED_OPS
             }
@@ -405,10 +455,6 @@ public class PageRenderer(
         }
     }
 
-    /** Named property lists declared in /Resources /Properties (for `BDC /OC`). */
-    private fun loadProperties(resources: PdfDictionary?): Map<String, PdfObject> =
-        resources?.getDict("Properties", resolver)?.map ?: emptyMap()
-
     /* ─── Optional-content visibility ────────────────────────────────────────── */
 
     /** Whether a `BDC /OC <operand>` introduces a hidden section. */
@@ -419,7 +465,7 @@ public class PageRenderer(
     private fun markedContentId(tag: PdfName?, operand: PdfObject?, properties: Map<String, PdfObject>): Int {
         if (tag?.value == "Artifact") return ARTIFACT
         val list = when (operand) {
-            is PdfName -> properties[operand.value] ?: pageProperties[operand.value]
+            is PdfName -> properties[operand.value] ?: pageStreamResources.properties[operand.value]
             else -> operand
         } ?: return NO_MCID
         val dict = missingAsNull { list.resolve(resolver) } as? PdfDictionary ?: return NO_MCID
@@ -430,7 +476,7 @@ public class PageRenderer(
     /** The `/ActualText` of a `BDC` property list, given inline or named in `/Properties`, or null. */
     private fun actualTextOf(operand: PdfObject?, properties: Map<String, PdfObject>): ActualText? {
         val list = when (operand) {
-            is PdfName -> properties[operand.value] ?: pageProperties[operand.value]
+            is PdfName -> properties[operand.value] ?: pageStreamResources.properties[operand.value]
             else -> operand
         } ?: return null
         val dict = missingAsNull { list.resolve(resolver) } as? PdfDictionary ?: return null
@@ -442,7 +488,7 @@ public class PageRenderer(
         val oc = optionalContent ?: return false
         val target = when (operand) {
             // A nested stream whose own resources lack the name reads the page's (#56).
-            is PdfName -> properties[operand.value] ?: pageProperties[operand.value]
+            is PdfName -> properties[operand.value] ?: pageStreamResources.properties[operand.value]
             else -> operand
         } ?: return false
         return !isOcObjectVisible(target, oc)
@@ -459,44 +505,23 @@ public class PageRenderer(
     private fun isOcObjectVisible(obj: PdfObject, oc: io.github.yuroyami.kitepdf.PdfOptionalContent): Boolean =
         OptionalContentVisibility.isVisible(obj, oc, resolver)
 
-    /** Named shadings declared in /Resources /Shading, each in the default space of [colorSpaces] when it names a device family. */
-    private fun loadShadings(resources: PdfDictionary?, colorSpaces: Map<String, KiteColorSpace>): Map<String, KiteShading> {
-        val dict = resources?.getDict("Shading", resolver) ?: return emptyMap()
-        return dict.map.mapNotNull { (name, value) ->
-            val source = DefaultColorSpaces.shading(value, resources, colorSpaces, resolver, outputIntent)
-            val sh = KiteShading.parse(source, resolver) ?: return@mapNotNull null
-            name to sh
-        }.toMap()
-    }
+    /** An entry of /Resources /Shading, in the default space of [colorSpaces] when it names a device family. */
+    private fun loadShading(value: PdfObject, resources: PdfDictionary?, colorSpaces: Map<String, KiteColorSpace>): KiteShading? =
+        KiteShading.parse(DefaultColorSpaces.shading(value, resources, colorSpaces, resolver, outputIntent), resolver)
 
     /**
-     * Named patterns declared in /Resources /Pattern. PatternType 1 (tiling)
+     * An entry of /Resources /Pattern. PatternType 1 (tiling)
      * parses to [KitePattern.Tiling] and [renderTilingPattern] replays its cell
      * content stream across the fill region (bounded by [MAX_TILES]);
      * PatternType 2 (shading) parses to [KitePattern.Shading] and paints
      * through [KiteCanvas.fillShading].
      */
-    private fun loadPatterns(
-        resources: PdfDictionary?,
-        shadings: Map<String, KiteShading>,
-        colorSpaces: Map<String, KiteColorSpace>,
-    ): Map<String, KitePattern> {
-        val dict = resources?.getDict("Pattern", resolver) ?: return emptyMap()
-        return dict.map.mapNotNull { (name, value) ->
-            val source = DefaultColorSpaces.pattern(value, resources, colorSpaces, resolver, outputIntent)
-            val p = KitePattern.parse(source, resolver, shadings) ?: return@mapNotNull null
-            name to p
-        }.toMap()
-    }
+    private fun loadPattern(value: PdfObject, resources: PdfDictionary?, colorSpaces: Map<String, KiteColorSpace>): KitePattern? =
+        KitePattern.parse(DefaultColorSpaces.pattern(value, resources, colorSpaces, resolver, outputIntent), resolver, emptyMap())
 
-    /** Named extended graphics states declared in /Resources /ExtGState. */
-    private fun loadExtGStates(resources: PdfDictionary?): Map<String, ExtGState> {
-        val dict = resources?.getDict("ExtGState", resolver) ?: return emptyMap()
-        return dict.map.mapNotNull { (name, value) ->
-            val resolved = value.resolve(resolver) as? PdfDictionary ?: return@mapNotNull null
-            name to ExtGState.parse(resolved, resolver)
-        }.toMap()
-    }
+    /** An entry of /Resources /ExtGState. */
+    private fun loadExtGState(value: PdfObject): ExtGStateUse? =
+        (value.resolve(resolver) as? PdfDictionary)?.let { ExtGStateUse(ExtGState.parse(it, resolver), ExtGStateFont.of(it, resolver)) }
 
     /**
      * Paint each annotation (ISO 32000-1 §12.5.5). Order: the spec says page
@@ -875,30 +900,45 @@ public class PageRenderer(
         return b.build()
     }
 
-    /**
-     * Named colour spaces declared in /Resources /ColorSpace. An entry that names a device
-     * family selects that family, so the default for it applies (ISO 32000-1, 8.6.5.6).
-     */
     /** The CMYK output intent of the document, the DefaultCMYK of resources that name none (#312). */
-    private val outputIntent: DefaultColorSpaces.OutputIntent? =
-        (resolver as? io.github.yuroyami.kitepdf.PdfDocument)?.cmykOutputIntent
+    private val outputIntent: DefaultColorSpaces.OutputIntent? get() = document?.cmykOutputIntent
 
-    private fun loadColorSpaces(resources: PdfDictionary?): Map<String, KiteColorSpace> {
-        val spaces = DefaultColorSpaces.withOutputIntent(ContentStreamParser.colorSpaces(resources, resolver), outputIntent)
-        if (DefaultColorSpaces.KEYS.none { it in spaces }) return spaces
-        val entries = runCatching { resources?.getDict("ColorSpace", resolver) }.getOrNull() ?: return spaces
-        val resolved = spaces.mapValues { (name, space) ->
-            val device = if (name in DefaultColorSpaces.KEYS) null else DefaultColorSpaces.deviceFamily(entries[name], resolver)
-            if (device != null) DefaultColorSpaces.substitute(device, spaces) else space
+    /**
+     * The colour spaces that /Resources /ColorSpace names, each resolved when it is first named. An
+     * entry that names a device family selects that family, so the default for it applies (ISO 32000-1,
+     * 8.6.5.6), and without a usable DefaultCMYK the output intent is it (#312).
+     */
+    private inner class ColorSpaceTable(private val declared: ContentStreamParser.ColorSpaces) : AbstractMap<String, KiteColorSpace>() {
+        private val spaces = HashMap<String, KiteColorSpace?>()
+
+        override fun get(key: String): KiteColorSpace? {
+            spaces[key]?.let { return it }
+            if (key in spaces) return null
+            return find(key).also { spaces[key] = it }
         }
-        // The default entries as the file writes them, usually references, name the substitution, so
-        // an image decoded under them is shared by every draw under the same ones (#803).
-        val defaults = DefaultColorSpaces.KEYS.sorted().joinToString(";") { "$it=${entries[it] ?: ""}" }
-        return ColorSpaceTable(resolved, defaults)
-    }
 
-    /** The colour spaces of a resource dictionary that names default spaces, with a key for those defaults. */
-    private class ColorSpaceTable(spaces: Map<String, KiteColorSpace>, val defaults: String) : Map<String, KiteColorSpace> by spaces
+        override fun containsKey(key: String): Boolean = get(key) != null
+
+        private fun find(name: String): KiteColorSpace? {
+            if (name == "DefaultCMYK") {
+                val own = declared[name]
+                val intent = outputIntent ?: return own
+                return own?.takeIf { DefaultColorSpaces.isUsable(it, KiteColorSpace.DeviceCMYK) } ?: intent.space
+            }
+            if (name in DefaultColorSpaces.KEYS) return declared[name]
+            val device = declared.raw[name]?.let { DefaultColorSpaces.deviceFamily(it, resolver) } ?: return declared[name]
+            return DefaultColorSpaces.substitute(device, this)
+        }
+
+        override val entries: Set<Map.Entry<String, KiteColorSpace>>
+            get() = (declared.raw.keys + "DefaultCMYK").mapNotNull { name -> get(name)?.let { name to it } }.toMap().entries
+
+        /**
+         * The default entries as the file writes them, usually references. They name the substitution, so
+         * an image decoded under them is shared by every draw under the same ones (#803).
+         */
+        val defaults: String by lazy(LazyThreadSafetyMode.NONE) { DefaultColorSpaces.KEYS.sorted().joinToString(";") { "$it=${declared.raw[it] ?: ""}" } }
+    }
 
     /**
      * Decode an image XObject through the per-document cache: keyed by
@@ -1048,15 +1088,35 @@ public class PageRenderer(
          *  ref-less entries) skips the resource cache. */
         objectNumber: Long? = null,
     ) {
-        // Recursion guard: a form that (transitively) draws itself would overflow
-        // the native stack on malformed/malicious input.
-        if (formDepth >= MAX_FORM_DEPTH) return
+        // A form that draws itself, or a ring of forms, paints nothing when it comes round, as
+        // MuPDF's cycle check for XObjects does. The object number tells it, since the resolver may
+        // read the stream again; a form without a number is told by its stream (#1069).
+        val key: Any = objectNumber ?: formStream
+        if (activeForms.any { it === key || (it is Long && it == key) } || !canNest()) return
+        activeForms.addLast(key)
         formDepth++
         try {
             renderFormXObjectInner(formStream, parentState, objectNumber)
         } finally {
             formDepth--
+            activeForms.removeLast()
         }
+    }
+
+    /** The forms being drawn, each by its object number, or by its stream when it has none (#1069). */
+    private val activeForms = ArrayDeque<Any>()
+
+    // True once this page left out content past MAX_FORM_DEPTH, so it warns once (#1069).
+    private var nestingCapWarned = false
+
+    /** Whether one more content stream may start inside the current one. Warns the first time it may not. */
+    private fun canNest(): Boolean {
+        if (formDepth < MAX_FORM_DEPTH) return true
+        if (!nestingCapWarned) {
+            nestingCapWarned = true
+            kiteWarn { "render: content nested more than $MAX_FORM_DEPTH streams deep is left out" }
+        }
+        return false
     }
 
     private fun isTransparencyGroup(form: PdfStream): Boolean =
@@ -1082,40 +1142,20 @@ public class PageRenderer(
             )
         } ?: io.github.yuroyami.kitepdf.core.KiteRectangle(0.0, 0.0, 1000.0, 1000.0)
         val ownResources = formStream.dict.getDict("Resources", resolver) != null
-        fun buildResources(): FormResources {
-            val resources = formStream.dict.getDict("Resources", resolver) ?: pageResources
-            val colorSpaces = loadColorSpaces(resources)
-            val sh = loadShadings(resources, colorSpaces)
-            return FormResources(
-                fonts = loadFonts(resources),
-                xobjects = loadXObjects(resources),
-                colorSpaces = colorSpaces,
-                extGStates = loadExtGStates(resources),
-                shadings = sh,
-                patterns = loadPatterns(resources, sh, colorSpaces),
-                properties = loadProperties(resources),
-            )
+        fun read() = StreamResources(formStream.dict.getDict("Resources", resolver))
+        // Keyed by object number so lookups don't deep-hash the stream's dictionary. A form without
+        // /Resources takes those of the page it is drawn on (ISO 32000-1, 7.8.3, #767).
+        val res = when {
+            !ownResources -> pageStreamResources
+            objectNumber != null -> formResourceCache.getOrPut(objectNumber) { read() }
+            else -> read()
         }
-        // Keyed by object number so lookups don't deep-hash the stream's
-        // dictionary (the old PdfStream key hashed the whole map + bytes).
-        // A form without /Resources takes those of the page it is drawn on (ISO 32000-1, 7.8.3), so
-        // its entry is the page's own and goes when another page is drawn (#767).
-        val cache = if (ownResources) formResourceCache else pageFormResourceCache
-        val res = objectNumber?.let { cache.getOrPut(it) { buildResources() } }
-            ?: buildResources()
-        val childFonts = res.fonts
-        val childXObjects = res.xobjects
-        val childColorSpaces = res.colorSpaces
-        val childExtGStates = res.extGStates
-        val childShadings = res.shadings
-        val childPatterns = res.patterns
-        val childProperties = res.properties
         val groupDict = formStream.dict.getDict("Group", resolver)
         val isTransparencyGroup = groupDict?.getName("S") == "Transparency"
         // Isolation only shows when a paint inside blends in a mode other than Normal (#125).
         // Without such a paint, a group that needs a layer anyway takes the cheaper transparent
         // one, and a group at full alpha in Normal paints straight onto the page.
-        val blends = formBlends(res.extGStates, res.xobjects)
+        val blends = isTransparencyGroup && formBlends(formStream.dict)
         val declaredIsolated = (groupDict?.get("I") as? io.github.yuroyami.kitepdf.core.parser.PdfBoolean)?.value ?: false
         val isolated = if (blends) {
             declaredIsolated
@@ -1140,17 +1180,19 @@ public class PageRenderer(
             // application). They go to the group, and the in-group state resets to
             // alpha=1 / Normal so inner paints composite plainly onto the group's
             // backdrop. ISO 32000-1, 11.6.6: the soft mask resets to None inside the
-            // group too.
+            // group too. The transfer function maps the finished group (10.4), so it stays outside as
+            // well: each object inside mapped its colour once more (#1087).
             parentState.replace(parentState.current.copy(
                 fillAlpha = 1.0, strokeAlpha = 1.0, blendMode = KiteBlendMode.Normal,
-                softMask = null, softMaskCtm = null,
+                softMask = null, softMaskCtm = null, transfer = null,
             ))
         }
         val ops by lazy {
-            val parse = { ContentStreamParser.parse(io.github.yuroyami.kitepdf.PageContents.decodeNested(formStream, "form XObject"), childColorSpaces) }
+            val parse = { ContentStreamParser.parse(io.github.yuroyami.kitepdf.PageContents.decodeNested(formStream, "form XObject"), res.colorSpaces) }
             // A form with resources of its own parses the same way wherever it is drawn, so its
-            // operations come from the document's cache. Without them it reads the page's (#118).
-            if (ownResources) cachedOperations(objectNumber, parse) else parse()
+            // operations come from the document's cache. Without them it reads the page's (#118), and
+            // parses once for that page.
+            if (ownResources) cachedOperations(objectNumber, parse) else res.borrowedOperations(objectNumber, parse)
         }
         // The content once. An exactly composited group paints it more than once, so it
         // leaves the state, the clips and the scopes as it found them.
@@ -1170,7 +1212,7 @@ public class PageRenderer(
             val scope = openScope()
             try {
                 val pathBuilder = KitePath.Builder()
-                for (op in ops) dispatch(op, parentState, pathBuilder, childFonts, childXObjects, childColorSpaces, childExtGStates, childShadings, childPatterns, childProperties)
+                for (op in ops) dispatch(op, parentState, pathBuilder, res)
             } finally {
                 closeScope(scope, parentState)
                 pendingClip = savedPendingClip
@@ -1267,31 +1309,23 @@ public class PageRenderer(
         else -> 0.0
     }
 
-    /** Build the page resource → font dictionary, lazily resolving each entry. */
-    private fun loadFonts(resources: PdfDictionary?): Map<String, PdfFont> {
-        val fonts = resources?.getDict("Font", resolver) ?: return emptyMap()
-        return fonts.map.mapValues { (_, ref) ->
-            // The document parses a font once for every render of every page that uses it (#383).
-            val font = (ref as? PdfReference)?.let { reference -> document?.font(reference.objectNumber) { PdfFont.from(ref, resolver) } }
-                ?: PdfFont.from(ref, resolver)
-            if (font.subtype == "Type3" && font !in type3Data) {
-                val dict = ref.resolve(resolver) as? PdfDictionary
-                type3Data[font] = dict?.let { Type3Data.parse(it, resolver) }
-            }
-            font
+    /** An entry of /Resources /Font. The document parses a font once for every render of every page that uses it (#383). */
+    private fun loadFont(ref: PdfObject): PdfFont {
+        val font = (ref as? PdfReference)?.let { reference -> document?.font(reference.objectNumber) { PdfFont.from(ref, resolver) } }
+            ?: PdfFont.from(ref, resolver)
+        if (font.subtype == "Type3" && font !in type3Data) {
+            val dict = ref.resolve(resolver) as? PdfDictionary
+            type3Data[font] = dict?.let { Type3Data.parse(it, resolver) }
         }
+        return font
     }
 
-    /** Build the page resource → XObject dictionary. Each entry is a stream. */
-    private fun loadXObjects(resources: PdfDictionary?): Map<String, XObjectSlot> {
-        val xobjs = resources?.getDict("XObject", resolver) ?: return emptyMap()
-        return xobjs.map.mapNotNull { (name, raw) ->
-            val resolved = raw.resolve(resolver) as? PdfStream ?: return@mapNotNull null
-            // Keep the indirect object number: it keys the per-document decoded
-            // caches. Inline (ref-less) entries decode uncached.
-            name to XObjectSlot((raw as? PdfReference)?.objectNumber, resolved)
-        }.toMap()
-    }
+    /**
+     * An entry of /Resources /XObject, a stream. It keeps the indirect object number, which keys the
+     * per-document decoded caches. Inline (ref-less) entries decode uncached.
+     */
+    private fun loadXObject(raw: PdfObject): XObjectSlot? =
+        (raw.resolve(resolver) as? PdfStream)?.let { XObjectSlot((raw as? PdfReference)?.objectNumber, it) }
 
     /**
      * Default device transform: unscaled user-space → device with the origin at
@@ -1309,13 +1343,7 @@ public class PageRenderer(
         op: Operation,
         state: GraphicsStack,
         path: KitePath.Builder,
-        fonts: Map<String, PdfFont>,
-        xobjects: Map<String, XObjectSlot>,
-        colorSpaces: Map<String, KiteColorSpace>,
-        extGStates: Map<String, ExtGState>,
-        shadings: Map<String, KiteShading>,
-        patterns: Map<String, KitePattern>,
-        properties: Map<String, PdfObject>,
+        res: StreamResources,
     ) {
         if (++dispatchedOps > MAX_DISPATCHED_OPS || cancelled) return
         // A caller that gave up on the render stops it between operators, as MuPDF's cookie does (#188).
@@ -1382,12 +1410,12 @@ public class PageRenderer(
             // component count.
             "g", "rg", "k" -> {
                 val s = state.current
-                val space = DefaultColorSpaces.substitute(deviceSpaceOf(op.operator), colorSpaces).withIntent(s.renderingIntent, s.blackPointCompensation)
+                val space = DefaultColorSpaces.substitute(deviceSpaceOf(op.operator), res.colorSpaces).withIntent(s.renderingIntent, s.blackPointCompensation)
                 state.replace(s.copy(fillColor = deviceColor(space, a), fillColorSpace = space, fillPattern = null, fillComponents = components(space, a)))
             }
             "G", "RG", "K" -> {
                 val s = state.current
-                val space = DefaultColorSpaces.substitute(deviceSpaceOf(op.operator), colorSpaces).withIntent(s.renderingIntent, s.blackPointCompensation)
+                val space = DefaultColorSpaces.substitute(deviceSpaceOf(op.operator), res.colorSpaces).withIntent(s.renderingIntent, s.blackPointCompensation)
                 state.replace(s.copy(strokeColor = deviceColor(space, a), strokeColorSpace = space, strokePattern = null, strokeComponents = components(space, a)))
             }
             // cs/CS select the colour space for subsequent sc/scn/SC/SCN. Without them a
@@ -1398,14 +1426,14 @@ public class PageRenderer(
             "cs" -> {
                 val s = state.current
                 val name = (a.firstOrNull() as? io.github.yuroyami.kitepdf.core.parser.PdfName)?.value
-                val csp = (name?.let { namedColorSpace(it, colorSpaces) } ?: KiteColorSpace.DeviceGray)
+                val csp = (name?.let { namedColorSpace(it, res.colorSpaces) } ?: KiteColorSpace.DeviceGray)
                     .withIntent(s.renderingIntent, s.blackPointCompensation)
                 state.replace(s.copy(fillColorSpace = csp, fillColor = csp.defaultColor(), fillPattern = initialPattern(name, csp), fillComponents = null))
             }
             "CS" -> {
                 val s = state.current
                 val name = (a.firstOrNull() as? io.github.yuroyami.kitepdf.core.parser.PdfName)?.value
-                val csp = (name?.let { namedColorSpace(it, colorSpaces) } ?: KiteColorSpace.DeviceGray)
+                val csp = (name?.let { namedColorSpace(it, res.colorSpaces) } ?: KiteColorSpace.DeviceGray)
                     .withIntent(s.renderingIntent, s.blackPointCompensation)
                 state.replace(s.copy(strokeColorSpace = csp, strokeColor = csp.defaultColor(), strokePattern = initialPattern(name, csp), strokeComponents = null))
             }
@@ -1469,7 +1497,7 @@ public class PageRenderer(
             "Tf" -> {
                 val fontName = (a.getOrNull(0) as? PdfName)?.value
                 val fontSize = num(a, 1)
-                val resolved = fonts[fontName] ?: missingFont.also {
+                val resolved = res.font(fontName) ?: missingFont.also {
                     kiteWarn { "render: font $fontName missing from /Resources" }
                 }
                 state.mutateText { it.copy(font = resolved, fontSize = fontSize) }
@@ -1514,14 +1542,15 @@ public class PageRenderer(
             // ─── Extended graphics state (`gs <name>`) ───────────────────
             "gs" -> {
                 val name = (a.firstOrNull() as? PdfName)?.value ?: return
-                val ext = extGStates[name] ?: return
-                state.replace(state.current.applyExtGState(ext))
+                val ext = res.extGState(name) ?: return
+                state.replace(state.current.applyExtGState(ext.state))
+                ext.font?.let { font -> state.mutateText { it.copy(font = font, fontSize = ext.fontSize) } }
             }
 
             // ─── XObject (Image / Form) ──────────────────────────────────
             "Do" -> {
                 val name = (a.firstOrNull() as? PdfName)?.value ?: return
-                val slot = xobjects[name] ?: run {
+                val slot = res.xobject(name) ?: run {
                     kiteWarn { "render: XObject $name missing from /Resources" }
                     return
                 }
@@ -1529,7 +1558,7 @@ public class PageRenderer(
                 if (ocHidden() || isXObjectOcHidden(slot.stream)) return
                 when (slot.stream.dict.getName("Subtype")) {
                     "Image" -> {
-                        val image = decodeImageCached(slot, state.current.fillColor, colorSpaces)
+                        val image = decodeImageCached(slot, state.current.fillColor, res.colorSpaces)
                             .withIntent(imageIntent(slot.stream.dict, state.current), state.current.blackPointCompensation)
                         if (paintsNothing(image, state.current)) return
                         element(state) { withSoftMask(state.current) { paintImage(image, state.current) } }
@@ -1550,7 +1579,7 @@ public class PageRenderer(
             "sh" -> {
                 if (ocHidden()) return
                 val name = (a.firstOrNull() as? PdfName)?.value ?: return
-                val shading = shadings[name] ?: return
+                val shading = res.shading(name) ?: return
                 val s = state.current
                 // sh paints under the active soft mask like every other painting
                 // operator (ISO 32000-1, 11.6.5.1, #65).
@@ -1571,7 +1600,7 @@ public class PageRenderer(
             "BI" -> {
                 if (ocHidden()) return
                 val blob = op.inlineImage ?: return
-                val img = decodeInlineImage(blob, state.current, colorSpaces) ?: return
+                val img = decodeInlineImage(blob, state.current, res.colorSpaces) ?: return
                 if (paintsNothing(img, state.current)) return
                 element(state) { withSoftMask(state.current) { paintImage(img, state.current) } }
             }
@@ -1580,10 +1609,10 @@ public class PageRenderer(
             "BDC" -> {
                 if (markedContentStack.size >= MAX_MARKED_CONTENT_DEPTH) { markedContentOverflow++; return }
                 val tag = a.getOrNull(0) as? PdfName
-                val hidden = tag?.value == "OC" && isOcOperandHidden(a.getOrNull(1), properties)
+                val hidden = tag?.value == "OC" && isOcOperandHidden(a.getOrNull(1), res.properties)
                 markedContentStack.addLast(MarkedSection(
-                    hidden, markedContentId(tag, a.getOrNull(1), properties), inForm = formDepth > 0,
-                    actualText = actualTextOf(a.getOrNull(1), properties),
+                    hidden, markedContentId(tag, a.getOrNull(1), res.properties), inForm = formDepth > 0,
+                    actualText = actualTextOf(a.getOrNull(1), res.properties),
                 ))
                 if (hidden) ocHiddenDepth++
                 if (markedContentStack.size > deepestMarkedContent) deepestMarkedContent = markedContentStack.size
@@ -1606,8 +1635,8 @@ public class PageRenderer(
             // the last operand. We sniff that here and stash a Shading
             // pattern as the current fill source; non-pattern operands fall
             // back to the existing rgb/cmyk/gray paths.
-            "scn" -> handleScnFill(a, patterns, state, stroke = false)
-            "SCN" -> handleScnFill(a, patterns, state, stroke = true)
+            "scn" -> handleScnFill(a, res, state, stroke = false)
+            "SCN" -> handleScnFill(a, res, state, stroke = true)
             "sc" -> handleScFill(a, state, stroke = false)
             "SC" -> handleScFill(a, state, stroke = true)
 
@@ -1923,7 +1952,7 @@ public class PageRenderer(
         // in the spec, so it is salvage: a pattern already painting paints nothing when it comes round
         // again, and cell nesting counts toward the form depth. Without this the render recursed until
         // the stack ran out (#972).
-        if (formDepth >= MAX_FORM_DEPTH || !activeTilings.add(pat)) return
+        if (!canNest() || !activeTilings.add(pat)) return
         formDepth++
         try {
             renderTilingCells(pat, clipPath, s, evenOdd, alpha, color, patternCtm, i0, i1, j0, j1)
@@ -1937,14 +1966,15 @@ public class PageRenderer(
     private val activeTilings = HashSet<KitePattern.Tiling>()
 
     /** What a tiling pattern's cell draws with, loaded once a render for each pattern (#774). */
-    private class TilingCell(
-        val fonts: Map<String, PdfFont>, val xobjects: Map<String, XObjectSlot>, val colorSpaces: Map<String, KiteColorSpace>,
-        val extGStates: Map<String, ExtGState>, val shadings: Map<String, KiteShading>, val patterns: Map<String, KitePattern>,
-        val properties: Map<String, PdfObject>, val ops: List<Operation>,
-    )
+    private class TilingCell(val resources: StreamResources, val ops: List<Operation>)
 
     /** By the pattern object itself: a pattern is a data class, whose hash would walk its resources on each lookup. */
     private val tilingCells = ArrayList<Pair<KitePattern.Tiling, TilingCell>>()
+
+    private fun tilingCell(pat: KitePattern.Tiling): TilingCell = tilingCells.firstOrNull { it.first === pat }?.second ?: run {
+        val res = StreamResources(pat.resources)
+        TilingCell(res, ContentStreamParser.parse(pat.contentBytes, res.colorSpaces)).also { tilingCells += pat to it }
+    }
 
     private fun renderTilingCells(
         pat: KitePattern.Tiling, clipPath: KitePath, s: GraphicsState, evenOdd: Boolean, alpha: Double,
@@ -1955,23 +1985,7 @@ public class PageRenderer(
 
         // The cell's resources and operators load once a render for each pattern, as a form's do,
         // not again for each fill (#774).
-        val cell = tilingCells.firstOrNull { it.first === pat }?.second ?: run {
-            val res = pat.resources
-            val colorSpaces = loadColorSpaces(res)
-            val shadings = loadShadings(res, colorSpaces)
-            TilingCell(
-                loadFonts(res), loadXObjects(res), colorSpaces, loadExtGStates(res), shadings,
-                loadPatterns(res, shadings, colorSpaces), loadProperties(res), ContentStreamParser.parse(pat.contentBytes, colorSpaces),
-            ).also { tilingCells += pat to it }
-        }
-        val fonts = cell.fonts
-        val xobjects = cell.xobjects
-        val colorSpaces = cell.colorSpaces
-        val extGStates = cell.extGStates
-        val shadings = cell.shadings
-        val patterns = cell.patterns
-        val properties = cell.properties
-        val ops = cell.ops
+        val cell = tilingCell(pat)
         val uncolored = pat.paintType == 2
         // ISO 32000-1, 8.7.3.1, Table 75: the pattern's box clips each cell, so a
         // cell that draws past it cannot flood the fill (#95).
@@ -2015,7 +2029,7 @@ public class PageRenderer(
                 val tilePath = KitePath.Builder()
                 val scope = openScope()
                 try {
-                    for (op in ops) dispatch(op, tileState, tilePath, fonts, xobjects, colorSpaces, extGStates, shadings, patterns, properties)
+                    for (op in cell.ops) dispatch(op, tileState, tilePath, cell.resources)
                 } finally {
                     closeScope(scope, null)
                 }
@@ -2211,10 +2225,7 @@ public class PageRenderer(
      * of its group shows (ISO 32000-1, 11.4.5). With Normal paints alone, an isolated group
      * looks the same painted straight onto the page. Looks into nested forms, four deep.
      */
-    private fun formBlends(extGStates: Map<String, ExtGState>, xobjects: Map<String, XObjectSlot>): Boolean {
-        if (extGStates.values.any { it.blendMode != null && it.blendMode != KiteBlendMode.Normal }) return true
-        return xobjects.values.any { slot -> formDictBlends(slot.stream.dict, depth = 1) }
-    }
+    private fun formBlends(form: PdfDictionary): Boolean = formDictBlends(form, depth = 0)
 
     /** [formBlends] from the raw dictionary of a nested form, so nothing is loaded for it. */
     private fun formDictBlends(dict: PdfDictionary, depth: Int): Boolean {
@@ -2316,14 +2327,30 @@ public class PageRenderer(
         val sub = PageRenderer(target, resolver)
         sub.cancellation = cancellation
         sub.formDepth = formDepth
+        sub.nestingCapWarned = nestingCapWarned
         sub.dispatchedOps = dispatchedOps
         sub.activeMaskGroups = activeMaskGroups
+        // The group is a form of this page: it reads the page's resources when it has none, hides the
+        // layers that are off, and a mask inside it covers the same page (11.6.5.2, #1084).
+        sub.pageResources = pageResources
+        sub.pageStreamResources = pageStreamResources
+        sub.optionalContent = optionalContent
+        sub.forPrint = forPrint
+        sub.pageCropBox = pageCropBox
+        sub.pageBaseCtm = pageBaseCtm
+        sub.pageDeviceBounds = pageDeviceBounds
+        // What this renderer has read, it need not read again for each paint under the mask.
+        sub.formResourceCache = formResourceCache
+        sub.type3Data = type3Data
+        sub.type3Resources = type3Resources
+        sub.maskTransfers = maskTransfers
         try {
             val parentState = GraphicsStack(GraphicsState(ctm = baseCtm))
             sub.renderFormXObjectExternally(formStream, parentState)
         } finally {
             activeMaskGroups.removeAt(activeMaskGroups.lastIndex)
             dispatchedOps = sub.dispatchedOps
+            nestingCapWarned = sub.nestingCapWarned
             if (sub.cancelled) cancelled = true
         }
     }
@@ -2349,7 +2376,7 @@ public class PageRenderer(
      */
     private fun handleScnFill(
         a: List<io.github.yuroyami.kitepdf.core.parser.PdfObject>,
-        patterns: Map<String, KitePattern>,
+        res: StreamResources,
         state: GraphicsStack,
         stroke: Boolean,
     ) {
@@ -2359,7 +2386,7 @@ public class PageRenderer(
             // Use the parsed pattern when we have it; otherwise mark it
             // Unsupported so the fill is skipped rather than collapsing to the
             // default (black) colour and flooding the region.
-            val pat = patterns[nameOp.value] ?: KitePattern.Unsupported
+            val pat = res.pattern(nameOp.value) ?: KitePattern.Unsupported
             // With [/Pattern base], the operands before the name are the colour of an
             // uncoloured pattern, in the base space (ISO 32000-1, 8.7.3.3, #94).
             val space = if (stroke) state.current.strokeColorSpace else state.current.fillColorSpace
@@ -2843,7 +2870,7 @@ public class PageRenderer(
         for (b in bytes) {
             val code = b.toInt() and 0xFF
             val proc = data.nameForCode[code]?.let { data.charProcs[it] }
-            if (!hidden && !invisible && !readsText && proc != null && formDepth < MAX_FORM_DEPTH) {
+            if (!hidden && !invisible && !readsText && proc != null && canNest()) {
                 formDepth++
                 try {
                     val glyphToUser = textToUser
@@ -2891,6 +2918,10 @@ public class PageRenderer(
         )
     }
 
+    /** The resources that the glyphs of [data] draw with: the font's, read once, or the page's (ISO 32000-1, 9.6.5, Table 112, #1088). */
+    private fun type3ResourcesOf(data: Type3Data): StreamResources =
+        if (data.resources == null) pageStreamResources else type3Resources.getOrPut(data) { StreamResources(data.resources) }
+
     private fun replayType3Proc(
         proc: PdfStream,
         procObject: Long?,
@@ -2898,14 +2929,7 @@ public class PageRenderer(
         parentState: GraphicsStack,
         glyphToUser: KiteMatrix,
     ) {
-        val res = data.resources ?: pageResources
-        val fonts = loadFonts(res)
-        val xobjects = loadXObjects(res)
-        val colorSpaces = loadColorSpaces(res)
-        val sh = loadShadings(res, colorSpaces)
-        val extGStates = loadExtGStates(res)
-        val patterns = loadPatterns(res, sh, colorSpaces)
-        val properties = loadProperties(res)
+        val res = type3ResourcesOf(data)
 
         parentState.save()
         parentState.replace(parentState.current.copy(
@@ -2921,11 +2945,12 @@ public class PageRenderer(
         val clipBase = activeClipCount
         val scope = openScope()
         try {
-            val parse = { ContentStreamParser.parse(io.github.yuroyami.kitepdf.PageContents.decodeNested(proc, "Type 3 glyph"), colorSpaces) }
-            // A glyph drawn many times parses once, when its font has resources of its own (#118).
-            val ops = if (data.resources != null) cachedOperations(procObject, parse) else parse()
+            val parse = { ContentStreamParser.parse(io.github.yuroyami.kitepdf.PageContents.decodeNested(proc, "Type 3 glyph"), res.colorSpaces) }
+            // A glyph drawn many times parses once: for the document when its font has resources of its
+            // own (#118), and for the page whose resources it reads when it has none (#1088).
+            val ops = if (data.resources != null) cachedOperations(procObject, parse) else res.borrowedOperations(procObject, parse)
             val pathBuilder = KitePath.Builder()
-            for (op in ops) dispatch(op, parentState, pathBuilder, fonts, xobjects, colorSpaces, extGStates, sh, patterns, properties)
+            for (op in ops) dispatch(op, parentState, pathBuilder, res)
         } finally {
             closeScope(scope, parentState)
             type3IgnoreColor = savedIgnore
@@ -2942,18 +2967,22 @@ public class PageRenderer(
      * `q` (8.4.4) and marked content (8.11.3.2). A nested stream, whether a
      * form, a tiling cell or a Type 3 glyph, opens a scope, and closing it undoes
      * whatever the stream left open, so none of it reaches the stream that
-     * invoked it (#47, #48, #50, #51).
+     * invoked it (#47, #48, #50, #51). A text object belongs to its stream too (9.4.1), so the clip
+     * that text modes 4 to 7 gather waits outside (9.3.6, #1085).
      */
     private class StreamScope(
         val clipSaves: Int, val clipSaveFloor: Int,
         val marked: Int, val markedFloor: Int, val markedOverflow: Int, val hidden: Int,
+        val textClip: KitePath.Builder?,
     )
 
     private fun openScope(): StreamScope {
         val scope = StreamScope(
             clipSaveStack.size, clipSaveFloor,
             markedContentStack.size, markedContentFloor, markedContentOverflow, ocHiddenDepth,
+            pendingTextClip,
         )
+        pendingTextClip = null
         clipSaveFloor = clipSaveStack.size
         markedContentFloor = markedContentStack.size
         markedContentOverflow = 0
@@ -2971,6 +3000,7 @@ public class PageRenderer(
         markedContentFloor = scope.markedFloor
         markedContentOverflow = scope.markedOverflow
         ocHiddenDepth = scope.hidden
+        pendingTextClip = scope.textClip
     }
 
     /* ─── Helpers ────────────────────────────────────────────────────────── */
@@ -3038,8 +3068,12 @@ public class PageRenderer(
         // Past this many cells a fill paints nothing; the operator budget bounds the work as well. At
         // 20,000 a fine hatch over a Letter page vanished (#769).
         const val MAX_TILES = 250_000L
-        /** Max Form-XObject nesting depth before bailing (recursion guard). */
-        const val MAX_FORM_DEPTH = 15
+        /**
+         * How deep forms, tiling cells, Type 3 glyphs and soft mask groups may nest in each other.
+         * It only protects the stack, since a stream that draws itself is stopped before (#1069).
+         * A secondary thread of an Apple platform has 512 KB, the smallest stack KitePDF runs on.
+         */
+        const val MAX_FORM_DEPTH = 28
 
         /**
          * The pixels a knockout group composited from rasters may render, three renders of its
