@@ -375,7 +375,7 @@ public class EpubDocument internal constructor(
      */
     internal fun scriptStyleOf(chapter: Int, el: KiteXmlNode.Element, chain: MutableList<ComputedStyle>? = null): ComputedStyle {
         val (width, height) = scriptViewportOf(chapter)
-        return styleIn(parsed.layoutSpine(chapter).rules, width, height, directionFor(chapter), el, fixedSizeScaleOf(chapter), vertical = !parsed.isFixed(chapter), styles = chain)
+        return styleIn(parsed.layoutSpine(chapter).rules, width, height, directionFor(chapter), el, chapter, vertical = !parsed.isFixed(chapter), styles = chain)
     }
 
     /**
@@ -383,12 +383,12 @@ public class EpubDocument internal constructor(
      * element from the document element down to [el] goes into [styles].
      */
     private fun styleIn(
-        rules: List<StyleRule>, width: Double, height: Double, direction: Direction, el: KiteXmlNode.Element, fixedSizeScale: Double,
+        rules: List<StyleRule>, width: Double, height: Double, direction: Direction, el: KiteXmlNode.Element, chapter: Int,
         vertical: Boolean, styles: MutableList<ComputedStyle>? = null,
     ): ComputedStyle {
         val resolver = StyleResolver(
-            rules, settings.fontSize, width, direction, height,
-            readerRules = readerRules, useAuthorCss = settings.usePublisherCss, fixedSizeScale = fixedSizeScale, vertical = vertical,
+            rules, rootSizeOf(chapter), width, direction, height,
+            readerRules = readerRulesOf(chapter), useAuthorCss = settings.usePublisherCss, fixedSizeScale = fixedSizeScaleOf(chapter), vertical = vertical,
         )
         // The parser's root holds the document, and is no element of it.
         val chain = ArrayList<KiteXmlNode.Element>()
@@ -512,8 +512,8 @@ public class EpubDocument internal constructor(
         val sp = parsed.frameLayoutSpine(chapter, path) ?: return null
         val language = ownLanguageOf(sp.tree) ?: parsed.metadata.language?.takeIf { it.isNotBlank() }
         val resolver = StyleResolver(
-            sp.rules, settings.fontSize, width, directionOf(sp.tree), height,
-            readerRules = readerRules, useAuthorCss = settings.usePublisherCss, fixedSizeScale = fixedSizeScaleOf(chapter), vertical = false,
+            sp.rules, rootSizeOf(chapter), width, directionOf(sp.tree), height,
+            readerRules = readerRulesOf(chapter), useAuthorCss = settings.usePublisherCss, fixedSizeScale = fixedSizeScaleOf(chapter), vertical = false,
         )
         val build = BoxBuilder(resolver, sp.path, parsed::mediaTypeOf, true, canvasImages::get, parsed::hasFile) { href -> parsed.storedPath(resolvePath(sp.docDir, href)) }.start(sp.tree)
         while (!build.step()) Unit
@@ -521,7 +521,7 @@ public class EpubDocument internal constructor(
         val fonts = if (sp.localFaces.isEmpty()) parsed.fonts else parsed.fonts.with(sp.localFaces)
         val image: (String) -> KiteImageData? = { p -> loadImage(p) { url -> layoutBytes(chapter, url) } }
         val svg: (String) -> SvgImage? = { p -> loadSvg(p) { url -> layoutBytes(chapter, url) } }
-        BoxLayout(image, svg, height, fonts, language, settings.lineHeightScale, isSvg = parsed::namesSvg).layout(root, width, height)
+        BoxLayout(image, svg, height, fonts, language, lineScaleOf(chapter), isSvg = parsed::namesSvg).layout(root, width, height)
         return Paginator.paginateFixed(root, width, height, true)
     }
 
@@ -559,7 +559,7 @@ public class EpubDocument internal constructor(
     internal fun frameStyleOf(chapter: Int, path: String, el: KiteXmlNode.Element, chain: MutableList<ComputedStyle>? = null): ComputedStyle {
         val (width, height) = frameViewportOf(chapter, path)
         val sp = parsed.frameLayoutSpine(chapter, path)
-        return styleIn(sp?.rules.orEmpty(), width, height, directionOf(sp?.tree), el, fixedSizeScaleOf(chapter), vertical = false, styles = chain)
+        return styleIn(sp?.rules.orEmpty(), width, height, directionOf(sp?.tree), el, chapter, vertical = false, styles = chain)
     }
 
     /** Where [element] of the frame's laid-out tree is in the frame, in the frame's display space (#528). */
@@ -725,7 +725,12 @@ public class EpubDocument internal constructor(
      * that outrank author-important, so the user's font/color/justify choice
      * always wins. Empty for all-default settings (zero cascade impact).
      */
-    private val readerRules: List<StyleRule> by lazy {
+    private val readerRules: List<StyleRule> by lazy { readerRules(settings.justify) }
+
+    /** [readerRules] for a pre-paginated chapter (#1189). */
+    private val fixedReaderRules: List<StyleRule> by lazy { if (settings.justify == null) readerRules else readerRules(justify = null) }
+
+    private fun readerRules(justify: Boolean?): List<StyleRule> {
         val css = buildString {
             settings.fontFamily?.let {
                 val fam = when (it) {
@@ -741,10 +746,10 @@ public class EpubDocument internal constructor(
             // lightness, so the reader drops backgrounds with it (#253).
             settings.textColor?.let { append("*{${io.github.yuroyami.kitepdf.epub.css.READER_COLOR_PROPERTY}:${cssColor(it)};background-color:transparent;background:transparent}") }
             // Body text only: a heading, a table cell or a centred block keeps its own alignment (#855).
-            settings.justify?.let { append("body,p,li,dd,dt,blockquote{$READER_ALIGN_PROPERTY:${if (it) "justify" else "start"}}") }
+            justify?.let { append("body,p,li,dd,dt,blockquote{$READER_ALIGN_PROPERTY:${if (it) "justify" else "start"}}") }
             settings.hyphenate?.let { append("*{hyphens:${if (it) "auto" else "manual"}}") }
         }
-        if (css.isEmpty()) emptyList() else CssParser.parse(css, Origin.READER)
+        return if (css.isEmpty()) emptyList() else CssParser.parse(css, Origin.READER)
     }
 
     private fun cssColor(c: RgbColor): String {
@@ -861,6 +866,18 @@ public class EpubDocument internal constructor(
         if (parsed.isFixed(chapter)) 1.0 else settings.fontSize / CSS_MEDIUM_PT
 
     /**
+     * The root font size of [chapter]: the reader's, or CSS's `medium` in a pre-paginated chapter,
+     * whose text the author placed for that size (#1189).
+     */
+    private fun rootSizeOf(chapter: Int): Double = if (parsed.isFixed(chapter)) CSS_MEDIUM_PT else settings.fontSize
+
+    /** The reader's own style rules for [chapter]: one whose text is placed by coordinates keeps its alignment (#1189). */
+    private fun readerRulesOf(chapter: Int): List<StyleRule> = if (parsed.isFixed(chapter)) fixedReaderRules else readerRules
+
+    /** How much taller the reader makes the lines of [chapter]: not at all in a pre-paginated one (#1189). */
+    private fun lineScaleOf(chapter: Int): Double = if (parsed.isFixed(chapter)) 1.0 else settings.lineHeightScale
+
+    /**
      * Whether [chapter]'s layout fits its content to the width of the page: a reflowable page
      * draws nothing past its content box. A pre-paginated chapter places its content by coordinates.
      */
@@ -872,8 +889,8 @@ public class EpubDocument internal constructor(
         val (layoutWidth, layoutHeight) =
             if (parsed.isFixed(chapter)) viewportOf(chapter) else contentWidth to pageContentHeight
         val resolver = StyleResolver(
-            sp.rules, settings.fontSize, layoutWidth, directionFor(chapter), layoutHeight,
-            readerRules = readerRules, useAuthorCss = settings.usePublisherCss, fixedSizeScale = fixedSizeScaleOf(chapter),
+            sp.rules, rootSizeOf(chapter), layoutWidth, directionFor(chapter), layoutHeight,
+            readerRules = readerRulesOf(chapter), useAuthorCss = settings.usePublisherCss, fixedSizeScale = fixedSizeScaleOf(chapter),
             vertical = !parsed.isFixed(chapter),
         )
         onResolver(resolver)
@@ -1021,7 +1038,7 @@ public class EpubDocument internal constructor(
                 0 -> {
                     val spine = fixedSpine(chapter)
                     if (spine != null) {
-                        BoxLayout(image, svg, spine.height, fonts, languageFor(chapter), settings.lineHeightScale, isSvg = parsed::namesSvg)
+                        BoxLayout(image, svg, spine.height, fonts, languageFor(chapter), lineScaleOf(chapter), isSvg = parsed::namesSvg)
                             .layout(spine.root, spine.width, spine.height)
                         laid = Laid(listOf(Paginator.paginateFixed(spine.root, spine.width, spine.height, hits)), spine.root)
                         return true
@@ -2270,7 +2287,8 @@ public data class EpubSettings(
     /**
      * Body font size in points. The book's own sizes scale with it: relative ones (`em`, `%`,
      * keywords) follow it, and absolute ones (`pt`, `px`) grow by `fontSize / 12`, so a book that
-     * fixes its text at 12pt still grows. A pre-paginated book keeps its sizes.
+     * fixes its text at 12pt still grows. A pre-paginated chapter keeps every size: its root is
+     * 12 points whatever this says.
      */
     val fontSize: Double = 12.0,
     /** Uniform page margin in points (reflowable books only). */
@@ -2280,7 +2298,7 @@ public data class EpubSettings(
      * `samp` and `tt`, and what is inside them, stay monospace, so code keeps its columns (#855).
      */
     val fontFamily: ReaderFontFamily? = null,
-    /** Multiplies every line's height (1.0 = as authored). */
+    /** Multiplies every line's height (1.0 = as authored). A pre-paginated chapter keeps its own. */
     val lineHeightScale: Double = 1.0,
     /** Force all text to this color (night mode); null = as authored. */
     val textColor: RgbColor? = null,
@@ -2289,7 +2307,8 @@ public data class EpubSettings(
     /**
      * true forces justify, false forces start alignment; null = as authored. It reaches body text:
      * the body, paragraphs, list items, definitions and block quotes. Headings, table cells and
-     * centred blocks keep the alignment the book gives them, as Readium CSS does (#855).
+     * centred blocks keep the alignment the book gives them, as Readium CSS does (#855), and so
+     * does a pre-paginated chapter.
      */
     val justify: Boolean? = null,
     /** False drops the publisher's CSS (author rules + inline styles): UA + reader layers only. */
