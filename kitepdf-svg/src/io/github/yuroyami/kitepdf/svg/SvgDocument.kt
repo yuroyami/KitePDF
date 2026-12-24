@@ -10,6 +10,7 @@ import io.github.yuroyami.kitepdf.core.KiteLock
 import io.github.yuroyami.kitepdf.core.KiteMetadata
 import io.github.yuroyami.kitepdf.core.KitePage
 import io.github.yuroyami.kitepdf.core.KiteRawApi
+import io.github.yuroyami.kitepdf.core.KiteReadingItem
 import io.github.yuroyami.kitepdf.core.KiteStructuredText
 import io.github.yuroyami.kitepdf.core.compression.InflateException
 import io.github.yuroyami.kitepdf.core.compression.KiteGzip
@@ -129,6 +130,7 @@ public class SvgDocument private constructor(
     internal class Shown(val image: SvgImage, val version: Int) {
         val linkPass: SvgLinkCanvas by lazy { image.links(KiteMatrix.IDENTITY) }
         val text: KiteStructuredText by lazy { SvgTextContent.of(linkPass).text }
+        val reading: List<KiteReadingItem> by lazy { SvgReadingOrder(image::find).items(linkPass.reading) }
         val hyperlinks: List<KiteLink> by lazy {
             linkPass.links.mapNotNull { (href, rect) ->
                 if (!href.startsWith("#")) return@mapNotNull KiteLink(rect, uri = href)
@@ -228,6 +230,12 @@ public class SvgPage internal constructor(
 
     /** The text the image draws, for search and selection (#523). */
     override fun textContent(): KiteStructuredText = document.shown.text
+
+    /**
+     * The pictures and the text of the image in document order, with the names, descriptions and roles that its
+     * source gives (SVG-AAM 1.0, #1390). For an image that a script changes, those of the picture as it is now.
+     */
+    override fun readingOrder(): List<KiteReadingItem> = document.shown.reading
 
     /**
      * Each `<a>` with an `href`, over the box of what it draws. A link to `#id` brings the

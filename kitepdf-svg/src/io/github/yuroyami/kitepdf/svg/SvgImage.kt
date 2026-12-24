@@ -7,6 +7,7 @@ import io.github.yuroyami.kitecanvas.vector.strokeOutline
 import io.github.yuroyami.kitepdf.core.KiteCancellation
 import io.github.yuroyami.kitepdf.core.KiteDataUrl
 import io.github.yuroyami.kitepdf.core.KiteRawApi
+import io.github.yuroyami.kitepdf.core.KiteReadingItem
 import io.github.yuroyami.kitepdf.core.KiteRectangle
 import io.github.yuroyami.kitepdf.core.compression.KiteGzip
 import io.github.yuroyami.kitepdf.core.css.CssValues
@@ -173,6 +174,17 @@ public class SvgImage private constructor(
      */
     public fun textContent(ctm: KiteMatrix): SvgTextContent = SvgTextContent.of(links(ctm))
 
+    /**
+     * What a screen reader says of this image, in document order, where [render] with [ctm] draws it: its
+     * pictures with their names and descriptions, its text, and the roles that the source gives (SVG-AAM 1.0,
+     * #1390). [SvgPage.readingOrder] is the one of a file of its own.
+     *
+     * @param itself false for only what is inside the `<svg>`, for a host that names the image by its own rules.
+     */
+    @KiteRawApi
+    public fun readingOrder(ctm: KiteMatrix, itself: Boolean = true): List<KiteReadingItem> =
+        SvgReadingOrder(::find, if (itself) null else root).items(links(ctm).reading)
+
     /** The `href` of each `<a>` this image draws, as written, with the box of what the link holds where [render] with [ctm] draws it (#1377). */
     @KiteRawApi
     public fun linkAreas(ctm: KiteMatrix): List<Pair<String, KiteRectangle>> = links(ctm).links
@@ -301,6 +313,7 @@ public class SvgImage private constructor(
         val id = if (links != null) el.attrs["id"]?.takeIf { it.isNotEmpty() } else null
         val noted = href != null || id != null
         if (noted) links?.open(href, id)
+        links?.reading?.enter(el, paint.visible, links.tiles > 0)
         val mask = maskOf(el, paint)
         // Filter Effects 1, 7.1: the filter applies to what the element draws, before its clip, mask and opacity.
         val filter = filterOf(el, paint, parent, container)
@@ -319,6 +332,7 @@ public class SvgImage private constructor(
                 )
             }
         } finally {
+            links?.leave { if (paint.visible) areaOf(el, ctm, paint) else null }
             if (noted) links?.close()
             if (group) canvas.endTransparencyGroup()
             if (clip != null) canvas.popClip()
@@ -581,9 +595,12 @@ public class SvgImage private constructor(
                 .copy(viewportWidth = vb?.get(2) ?: w, viewportHeight = vb?.get(3) ?: h)
             val clip = clipsOverflow(target)
             if (clip) canvas.pushClip(KitePath.Builder().apply { rectangle(0.0, 0.0, w, h) }.build(), moved, evenOdd = false)
+            val links = canvas as? SvgLinkCanvas
+            links?.reading?.enter(target, symbolPaint.visible, links.tiles > 0, instance = true)
             try {
                 for (c in target.children) if (c is KiteXmlNode.Element) walk(c, content, symbolPaint, canvas, load, depth + 1, stop)
             } finally {
+                links?.leave { null }
                 if (clip) canvas.popClip()
             }
         } else {
@@ -672,7 +689,7 @@ public class SvgImage private constructor(
      */
     private class TextRun(
         val paint: Paint, val x: Double, val y: Double, val glyphs: List<TextGlyph>, val width: Double,
-        val rotate: Double = 0.0, val ids: List<String> = emptyList(),
+        val rotate: Double = 0.0, val ids: List<String> = emptyList(), val owner: KiteXmlNode.Element? = null,
     )
 
     /**
@@ -822,7 +839,7 @@ public class SvgImage private constructor(
             // A space with a place of its own draws nothing, and yet it parts two words of the text.
             if (!c.pathHidden) {
                 val glyphs = SvgText.glyphs(text, c.paint.fontSpec)
-                runs.add(TextRun(c.paint, c.penX, c.penY, glyphs, SvgText.width(glyphs, c.paint.fontSize), rotate, c.ids))
+                runs.add(TextRun(c.paint, c.penX, c.penY, glyphs, SvgText.width(glyphs, c.paint.fontSize), rotate, c.ids, c.owner))
             }
             i = j
         }
@@ -922,6 +939,7 @@ public class SvgImage private constructor(
             if (!run.paint.visible) continue
             if (links == null && run.glyphs.all { it.text.isBlank() }) continue
             if (links != null) for (id in run.ids) links.open(null, id)
+            val spans = if (links != null && run.owner != null) links.reading.enterSpans(el, run.owner, links.tiles > 0) else 0
             // Text space is y-up; SVG is y-down, so the run is flipped in place.
             val toUser = compose(turnOf(run), KiteMatrix(1.0, 0.0, 0.0, -1.0, run.x, run.y))
             val p = run.paint
@@ -947,6 +965,7 @@ public class SvgImage private constructor(
                     else -> glyphs(p.fill ?: RgbColor.BLACK, p.opacity * p.fillOpacity * p.fillAlpha)
                 }
             }
+            repeat(spans) { links?.reading?.leave() }
             if (links != null) repeat(run.ids.size) { links.close() }
         }
     }
@@ -1112,6 +1131,13 @@ public class SvgImage private constructor(
             return c
         }
         return null
+    }
+
+    /** Where a shape or an image that paints nothing is, under [ctm], or null for any other element. */
+    private fun areaOf(el: KiteXmlNode.Element, ctm: KiteMatrix, paint: Paint): KiteRectangle? {
+        val image = el.tag.equals("image", ignoreCase = true)
+        val box = (if (image) boundsOf(rect(el.attrs, paint)) else shapeOf(el, paint)?.let(::boundsOf)) ?: return null
+        return mapBounds(box, ctm).let { KiteRectangle(it[0], it[1], it[2], it[3]) }
     }
 
     /** The geometry of one shape element, in its own user coordinates. */
