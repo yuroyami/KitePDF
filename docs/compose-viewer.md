@@ -296,7 +296,7 @@ On the desktop and the web, and on a tablet with a mouse or a keyboard, the view
 | Home and End | Go to the first and the last page | `userScrollEnabled = false` |
 | A mouse press and drag on text | Selects the text at once | `selectionEnabled = false` |
 
-The keys work after the viewer has the focus, which a press on the viewer gives it. A form field that has the caret keeps its keys.
+The keys work after the viewer has the focus, which a press on the viewer gives it. A form field that has the caret keeps its keys. When the caret leaves the field, the keys turn pages again.
 
 ## Rasterized or vectorized
 

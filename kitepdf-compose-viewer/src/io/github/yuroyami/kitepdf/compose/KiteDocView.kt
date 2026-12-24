@@ -482,6 +482,19 @@ public fun KiteDocView(
     // never takes the focus from something inside the view, such as the caret of a form field.
     val keyFocus = remember { FocusRequester() }
     val focusInside = remember { booleanArrayOf(false) }
+    // The input of a field leaves with the caret and would take the focus with it, and then no key
+    // turns a page until the next press on one (#1308).
+    val editing = state.focusedField != null || state.choiceField != null
+    DisposableEffect(state) {
+        val inside = { focusInside[0] }
+        state.hasFocusInside = inside
+        onDispose { if (state.hasFocusInside === inside) state.hasFocusInside = { false } }
+    }
+    LaunchedEffect(state, editing) {
+        if (editing || !state.fieldLeftFocus) return@LaunchedEffect
+        state.fieldLeftFocus = false
+        keyFocus.requestFocus()
+    }
     val wheel = remember(state, layout, userScrollEnabled, zoomSpec.panEnabled, tapScope) {
         WheelPaging(state, layout, enabled = userScrollEnabled, panEnabled = zoomSpec.panEnabled, scope = tapScope)
     }

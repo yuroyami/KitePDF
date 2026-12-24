@@ -764,6 +764,15 @@ public class KiteDocViewState(
     internal var focusedWidgetBox: WidgetBox? = null
         private set
 
+    /** Whether something in the view has the focus, as the view knows it. */
+    internal var hasFocusInside: () -> Boolean = { false }
+
+    /**
+     * True after a field gave the caret up while its input still had the focus, as after a tap on
+     * the page. The view then takes the focus, which would go with the input otherwise (#1308).
+     */
+    internal var fieldLeftFocus: Boolean = false
+
     /**
      * Where the widget with the caret sits in the viewport, in pixels, or null when that is not
      * known. The keyboard input sits there, so the platform keeps the widget in view (#362).
@@ -971,6 +980,7 @@ public class KiteDocViewState(
             scriptsRan()
         }
         val lane = scriptLane
+        fieldLeftFocus = hasFocusInside()
         if (lane == null) runInPlace(work) else laneJob(isolatedScriptScope(lane)) { work() }
     }
 
@@ -1088,11 +1098,18 @@ public class KiteDocViewState(
                         open = page
                         scriptCall("pageOpened", Unit) { handler.pageOpened(page) }
                         scriptsRan()
+    /** [blurFocusedField] for a field whose input lost the focus to something else, which keeps it. */
+    internal fun blurWithoutFocus() {
+        blurFocusedField()
+        fieldLeftFocus = false
+    }
+
                     }
                     // The flow takes its next snapshot on the thread this returns on (#443).
                     backOnComposeThread()
                 }
         } finally {
+        fieldLeftFocus = hasFocusInside()
             val last = open
             // The view is leaving and its scope with it, so the close runs on a scope of its own.
             if (last != null) {

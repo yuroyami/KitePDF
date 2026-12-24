@@ -30,6 +30,21 @@ internal fun sizedPdf(vararg sizes: Pair<Int, Int>, draw: ContentStreamBuilder.(
 internal fun evenPdf(count: Int, width: Int, height: Int, draw: ContentStreamBuilder.(page: Int) -> Unit = {}): PdfDocument =
     sizedPdf(*Array(count) { width to height }, draw = draw)
 
+/** The bytes of a PDF whose objects 1, 2 and so on have [bodies]; object 1 is the catalog. */
+internal fun pdfOf(bodies: List<String>): ByteArray {
+    val data = StringBuilder("%PDF-1.7\n")
+    val offsets = ArrayList<Int>()
+    for ((index, body) in bodies.withIndex()) {
+        offsets += data.length
+        data.append("${index + 1} 0 obj\n$body\nendobj\n")
+    }
+    val xref = data.length
+    data.append("xref\n0 ${bodies.size + 1}\n0000000000 65535 f \n")
+    for (offset in offsets) data.append("${offset.toString().padStart(10, '0')} 00000 n \n")
+    data.append("trailer\n<< /Size ${bodies.size + 1} /Root 1 0 R >>\nstartxref\n$xref\n%%EOF\n")
+    return data.toString().encodeToByteArray()
+}
+
 /** Paints the whole of a page of [width] by [height] points in one colour. */
 internal fun ContentStreamBuilder.flood(color: Color, width: Int, height: Int) {
     setFillRgb(color.red.toDouble(), color.green.toDouble(), color.blue.toDouble())

@@ -257,7 +257,7 @@ private fun FieldInput(
                 if (focus.isFocused) {
                     hadFocus = true
                 } else if (hadFocus && state.focusedField == fieldName) {
-                    state.blurFocusedField()
+                    state.blurWithoutFocus()
                 }
             },
     )
