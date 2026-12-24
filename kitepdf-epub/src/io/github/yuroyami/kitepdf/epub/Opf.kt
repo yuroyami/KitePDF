@@ -22,6 +22,9 @@ internal class OpfItem(
     fun hasProperty(p: String): Boolean = properties?.split(' ', '\t', '\n')?.any { it == p } == true
 }
 
+/** One `reference` of a `guide`: the type, the title and the href as written (#1219). */
+internal class GuideReference(val type: String, val title: String?, val href: String?)
+
 /** Structured view of the OPF package document (parsed in a single pass). */
 internal class OpfPackage(
     val baseDir: String,
@@ -51,6 +54,8 @@ internal class OpfPackage(
     val creatorDirs: List<String?> = emptyList(),
     /** Whether each spine `<itemref>` is in the linear reading order, parallel to [spineIdrefs] (#928). */
     val spineLinear: List<Boolean> = emptyList(),
+    /** The entries of the `guide` of an EPUB 2 package (OPF 2.0.1, 2.6; #1219). */
+    val guide: List<GuideReference> = emptyList(),
 ) {
     val itemsById: Map<String, OpfItem> = items.associateBy { it.id }
 
@@ -200,6 +205,7 @@ internal object Opf {
         var primaryWritingMode: String? = null
         val spineProps = ArrayList<String?>()
         val spineLinear = ArrayList<Boolean>()
+        val guide = ArrayList<GuideReference>()
 
         var capture: String? = null
         var captureIdIsUnique = false
@@ -276,6 +282,7 @@ internal object Opf {
                     }
                     "title" -> { capture = "title"; captureDir = t.attrs["dir"] }
                     "creator" -> { capture = "creator"; captureDir = t.attrs["dir"] }
+                    "reference" -> t.attrs["type"]?.let { guide.add(GuideReference(metadataValue(it), t.attrs["title"], t.attrs["href"])) }
                     "language" -> capture = "language"
                     "identifier" -> { capture = "identifier"; captureIdIsUnique = t.attrs["id"] == uidRef }
                 }
@@ -300,6 +307,7 @@ internal object Opf {
             ),
             overlayDurations = overlayDurations,
             spineLinear = spineLinear,
+            guide = guide,
             packageDir = packageDir,
             titleDir = titleDir,
             creatorDirs = creatorDirs,

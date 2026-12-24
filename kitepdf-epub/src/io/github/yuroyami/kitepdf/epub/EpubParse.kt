@@ -89,7 +89,8 @@ internal class ParsedEpub(
     /** Zip paths of the spine documents, in reading order. Reading this parses nothing. */
     val spinePaths: List<String>,
     val metadata: EpubMetadata,
-    val toc: TableOfContents,
+    /** The contents, the pages of the print edition and the landmarks. */
+    val navigation: BookNavigation,
     /** How each spine document asks to be shown, parallel to [spinePaths] (#37). */
     val renditions: List<EpubRendition>,
     /** Whether the manifest marks each spine document `scripted`, parallel to [spinePaths] (#40). */
@@ -771,13 +772,14 @@ internal class ParsedEpub(
             // The table of contents counts the chapters the book keeps, so an entry after a
             // missing file still finds its chapter (#563).
             val spinePaths = present.map { it.path }
+            val navigation = TocParser.parse(zip, opf, spinePaths) { base, href -> EpubDocument.resolvePath(base, href) }
 
             return ParsedEpub(
                 zip = zip,
                 opf = opf,
                 spinePaths = spinePaths,
                 metadata = buildMetadata(opf) { zip.read(opfPath) },
-                toc = TocParser.parse(zip, opf, spinePaths) { base, href -> EpubDocument.resolvePath(base, href) },
+                navigation = navigation,
                 renditions = present.map { opf.renditionAt(it.index) },
                 manifestScripted = present.map { it.item.hasProperty("scripted") },
                 manifestRemote = present.map { it.item.hasProperty("remote-resources") },
