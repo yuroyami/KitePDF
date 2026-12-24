@@ -1369,7 +1369,8 @@ public class PdfEditor internal constructor(
         for ((srcNum, newNum) in refMap) {
             if (newNum == newPageNum) continue
             val obj = sourceObject(srcNum) ?: continue
-            staged[newNum] = Staged(0, remapReferences(obj, refMap))
+            // The crypt filter a stream names belongs to its own file (7.4.10; #1108).
+            staged[newNum] = Staged(0, io.github.yuroyami.kitepdf.crypto.Encryptor.withoutCryptFilter(remapReferences(obj, refMap)))
         }
         return PdfReference(newPageNum, 0)
     }
@@ -1938,7 +1939,7 @@ public class PdfEditor internal constructor(
             source = objects,
             catalog = catalog,
             info = info?.takeIf { it in objects },
-            encrypt = { num, obj -> encryption?.encryptor?.encryptIndirect(num, 0, obj) ?: obj },
+            encrypt = { num, obj -> sealed(num, obj, encryption) },
             encryptionDictionary = encryption?.dictionary,
             id = { contents -> rewriteId(encryption, contents) },
         ).write()
@@ -1990,6 +1991,14 @@ public class PdfEditor internal constructor(
     /** What a rewrite of an encrypted document encrypts with, and the encryption dictionary it writes. */
     private class Encryption(val encryptor: io.github.yuroyami.kitepdf.crypto.Encryptor, val dictionary: PdfDictionary, val newId: Boolean = false)
 
+    /** [value] as object [number] of a rewrite: encrypted as [encryption] says, or in clear without it. */
+    private fun sealed(number: Long, value: PdfObject, encryption: Encryption?): PdfObject {
+        // A new security handler has other crypt filters, and a decrypted file none, so no stream may name one.
+        val kept = if (encryption != null && !encryption.newId || base.securityHandler == null) value
+        else io.github.yuroyami.kitepdf.crypto.Encryptor.withoutCryptFilter(value)
+        return encryption?.encryptor?.encryptIndirect(number, 0, kept) ?: kept
+    }
+
     /** The `/ID` of a rewrite: a new one when the key is new, else the first string kept (ISO 32000-1, 14.4). */
     private fun rewriteId(encryption: Encryption?, contents: ByteArray): io.github.yuroyami.kitepdf.core.parser.PdfArray =
         if (encryption?.newId == true) DocumentId.generate(contents) else DocumentId.updated(base.trailer["ID"], { base.fileBytes }, contents)
@@ -2018,7 +2027,7 @@ public class PdfEditor internal constructor(
             xrefEntries.add(ClassicXrefWriter.Entry(newNum, out.size(), 0))
             out.append("$newNum 0 obj\n".encodeToByteArray())
             val remapped = remapReferences(obj, remap)
-            PdfObjectWriter.writeObject(encryption?.encryptor?.encryptIndirect(newNum, 0, remapped) ?: remapped, out)
+            PdfObjectWriter.writeObject(sealed(newNum, remapped, encryption), out)
             out.append("\nendobj\n".encodeToByteArray())
         }
         val encryptNum = ordered.size + 1L
@@ -2075,7 +2084,7 @@ public class PdfEditor internal constructor(
             entries.add(XRefStreamWriter.XEntry(newNum, 1, out.size().toLong(), 0))
             out.append("$newNum 0 obj\n".encodeToByteArray())
             val remapped = remapReferences(obj, remap)
-            PdfObjectWriter.writeObject(encryptor?.encryptIndirect(newNum, 0, remapped) ?: remapped, out)
+            PdfObjectWriter.writeObject(sealed(newNum, remapped, encryption), out)
             out.append("\nendobj\n".encodeToByteArray())
         }
 

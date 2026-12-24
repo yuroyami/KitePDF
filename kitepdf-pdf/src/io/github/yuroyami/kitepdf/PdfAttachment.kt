@@ -1,5 +1,6 @@
 package io.github.yuroyami.kitepdf
 
+import io.github.yuroyami.kitepdf.core.KiteWrongPasswordException
 import io.github.yuroyami.kitepdf.core.filters.FilterChain
 import io.github.yuroyami.kitepdf.core.kiteWarn
 import io.github.yuroyami.kitepdf.core.parser.IndirectResolver
@@ -31,7 +32,11 @@ public data class PdfAttachment(
     val mimeType: String?,
     /** Reported size in bytes. May be `null` if /Params /Size is absent. */
     val size: Long?,
-    /** Pulls and decodes the embedded stream lazily. Empty array on failure. */
+    /**
+     * Pulls and decodes the embedded stream lazily. Empty array on failure. Throws
+     * [KiteWrongPasswordException] when the file is encrypted and the document was opened without its
+     * password, which a document that encrypts only its attachments allows (ISO 32000-1, 7.6.5).
+     */
     val bytesProvider: () -> ByteArray,
 ) {
     /** Convenience for callers who want eager-but-cached bytes. */
@@ -90,6 +95,9 @@ public data class PdfAttachment(
                 // Empty on failure, as the KDoc promises: an embedded file that does not decode threw
                 // from every read, and stopped an app that read the attachments in turn (#802).
                 bytesProvider = {
+                    if (stream != null && (refs as? PdfDocument)?.isLocked(stream) == true) {
+                        throw KiteWrongPasswordException("The file $filename is encrypted; open the document with its password to read it")
+                    }
                     if (stream == null) ByteArray(0) else try {
                         FilterChain.decode(stream)
                     } catch (e: Exception) {

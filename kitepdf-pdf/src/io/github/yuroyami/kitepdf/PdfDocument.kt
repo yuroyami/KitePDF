@@ -790,21 +790,32 @@ public class PdfDocument private constructor(
         out
     }
 
+    /** Whether [stream] is still ciphertext, because the document was opened without its password (#1149). */
+    internal fun isLocked(stream: PdfStream): Boolean = security?.locks(stream.dict) == true
+
     /**
      * Embedded file attachments. These are typically the document author's
      * supplementary files: source artwork, datasets, XML schemas, etc.
-     * Empty list when the document has no /EmbeddedFiles name tree.
+     * Empty list when the document has no /EmbeddedFiles name tree. A file that is only on a page, as
+     * a file attachment annotation, is not here: see [pageAttachments].
      */
     public val attachments: List<PdfAttachment> by lazy {
         PdfAttachment.parseAll(catalog, this)
     }
 
     /**
+     * The files of the file attachment annotations, the paper clips, of all pages in page order (ISO
+     * 32000-1, 12.5.6.15). It reads the annotations of every page, so call it off the main thread for a
+     * long document; [PdfAnnotation.attachment] gives the file of one annotation.
+     */
+    public fun pageAttachments(): List<PdfAttachment> = pages.flatMap { page -> page.annotations.mapNotNull { it.attachment } }
+
+    /**
      * Tagged-PDF accessibility metadata. `null` when the document has no
      * `/MarkInfo` dict, which means it is not tagged.
      */
     public val markInfo: PdfMarkInfo? by lazy {
-        PdfMarkInfo.parse(catalog.getDict("MarkInfo", this))
+        PdfMarkInfo.parse(catalog.getDict("MarkInfo", this), this)
     }
 
     /**
@@ -1445,29 +1456,34 @@ public class PdfDocument private constructor(
             // A structurally-good but unauthenticated encrypted document must NOT
             // be handed back silently; its streams/strings decode to ciphertext
             // garbage. Signal it unless the caller opted into read-only access.
-            fun finish(doc: PdfDocument): PdfDocument {
-                if (doc.isEncrypted && !doc.isAuthenticated && !allowInvalidPassword) {
+            fun refuseIfLocked(security: StandardSecurityHandler?) {
+                if (security.needsPassword && !allowInvalidPassword) {
                     throw KiteWrongPasswordException(
                         "PDF is encrypted and the supplied password did not authenticate " +
                             "(pass allowInvalidPassword=true to open read-only)."
                     )
                 }
+            }
+            fun finish(doc: PdfDocument): PdfDocument {
+                refuseIfLocked(doc.security)
                 return doc
             }
 
             // Fast path: trust the cross-reference chain, but validate that it
             // actually yields a resolvable catalog + page tree. A wrong-offset or
             // truncated xref silently produces garbage, so we probe before trusting.
-            // Note: the auth check runs OUTSIDE this runCatching so a wrong password
-            // on a structurally-good doc throws rather than falling to repair.
+            // A wrong password is certain as soon as /Encrypt is read, whose object number was checked,
+            // and it says nothing about the table: the repair read the whole file twice first (#1156).
             val normal = runCatching {
                 val m = parseWithPrevChain(reader)
                 val sec = buildSecurityHandler(m.entries, m.trailer, file, password)
+                refuseIfLocked(sec)
                 val doc = PdfDocument(version, file, m.entries, m.trailer, sec)
-                require(isStructurallyUsable(doc)) { "xref did not resolve a page tree" }
+                require(isStructurallyUsable(doc) || isCatalogLocked(doc)) { "xref did not resolve a page tree" }
                 doc
-            }.getOrNull()
-            if (normal != null) return finish(normal).also { it.correctable = true }
+            }.onFailure { if (it is KiteWrongPasswordException) throw it }.getOrNull()
+            // Without the password an object in an encrypted object stream cannot be read, which is no damage.
+            if (normal != null) return normal.also { it.correctable = !it.security.needsPassword }
 
             // Recovery path: rebuild the xref by scanning the raw bytes, and take the first
             // catalog that leads to a page tree. A file with none is no document, so it fails
@@ -1491,18 +1507,6 @@ public class PdfDocument private constructor(
         }
 
         /**
-         * [open] with a String password.
-         *
-         * Encoding rule (follows MuPDF): the password is tried as raw UTF-8
-         * bytes first. ISO 32000-2 nominally wants SASLprep for R6/V5, but
-         * every real implementation, MuPDF included, uses plain UTF-8. If
-         * UTF-8 fails to authenticate and the string contains non-ASCII
-         * characters, the same string is retried once encoded as Latin-1
-         * (code points above U+00FF become '?'), which is the practical
-         * PDFDocEncoding rule legacy R<=4 files expect. The ByteArray
-         * overload remains the escape hatch for exotic encodings.
-         */
-        /**
          * [open] with [warnings] as the document's [PdfDocument.warnings], which also receives the
          * warnings of the open itself, such as a repaired cross-reference table (#899).
          */
@@ -1510,6 +1514,16 @@ public class PdfDocument private constructor(
         public fun open(bytes: ByteArray, password: String, warnings: io.github.yuroyami.kitepdf.core.KiteWarningListener?): PdfDocument =
             io.github.yuroyami.kitepdf.core.KiteWarningScope.with(warnings, null, null) { open(bytes, password) }.also { it.warnings = warnings }
 
+        /**
+         * [open] with a String password, which is tried as UTF-8 first. ISO 32000-2 wants SASLprep for
+         * revisions 5 and 6, but every reader, MuPDF included, uses plain UTF-8. When that does not
+         * authenticate and the password has a character outside ASCII, it is tried once more in
+         * PDFDocEncoding, which revisions 2 to 4 use (ISO 32000-1, 7.6.3.3, Algorithm 2). The ByteArray
+         * overload takes a password in any other encoding.
+         *
+         * A document that encrypts only its attachments opens without a password (7.6.5, `/AuthEvent
+         * /EFOpen`): [isAuthenticated] is false, and [PdfAttachment.bytes] of such a file throws.
+         */
         @Throws(io.github.yuroyami.kitepdf.core.PdfFormatException::class, io.github.yuroyami.kitepdf.core.KiteWrongPasswordException::class)
         public fun open(
             bytes: ByteArray,
@@ -1570,6 +1584,15 @@ public class PdfDocument private constructor(
             val pagesRef = doc.catalog.getRef("Pages") ?: return@runCatching false
             doc.resolve(pagesRef) is PdfDictionary
         }.getOrDefault(false)
+
+        /** Whether the catalog of [doc] lies in an object stream that needs the password, so it cannot be probed (#1156). */
+        private fun isCatalogLocked(doc: PdfDocument): Boolean = doc.security.needsPassword && runCatching {
+            val entry = doc.table[(doc.trailer["Root"] as PdfReference).objectNumber] as XrefEntry.Compressed
+            (doc.resolve(PdfReference(entry.containingObjectStream, 0)) as PdfStream).dict.getName("Type") == "ObjStm"
+        }.getOrDefault(false)
+
+        private val StandardSecurityHandler?.needsPassword: Boolean
+            get() = this != null && !isAuthenticated && !opensWithoutPassword
 
         /**
          * Build a [StandardSecurityHandler] if /Encrypt is present in the trailer.

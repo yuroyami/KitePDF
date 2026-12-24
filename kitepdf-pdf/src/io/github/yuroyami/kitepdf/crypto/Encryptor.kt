@@ -45,7 +45,9 @@ internal class Encryptor(
         if (type == "XRef") return stream
         if (type == "Metadata" && !handler.encryptMetadata) return stream
         val dict = encryptDict(objNum, genNum, stream.dict)
-        val bytes = handler.encryptStream(objNum, genNum, stream.rawBytes, iv())
+        // The filter the stream names, as [Decryptor] reads it: a stream kept in clear by /Crypt
+        // /Identity was written as ciphertext that said it was clear (#1108).
+        val bytes = handler.encrypt(objNum, genNum, stream.rawBytes, handler.methodOf(stream.dict), iv())
         // /Length is recomputed from rawBytes by PdfObjectWriter, so the dict
         // needs no fixup for the AES IV + padding growth.
         return PdfStream(dict, bytes)
@@ -82,6 +84,27 @@ internal class Encryptor(
     }
 
     companion object {
+
+        /**
+         * [value] without the leading /Crypt filter of a stream, for a file with other crypt filters than
+         * the one it was read from, or with none (ISO 32000-1, 7.4.10; #1108).
+         */
+        fun withoutCryptFilter(value: PdfObject): PdfObject {
+            val stream = value as? PdfStream ?: return value
+            val filter = stream.dict["Filter"]
+            val parms = stream.dict["DecodeParms"]
+            val entries = LinkedHashMap(stream.dict.map)
+            when {
+                (filter as? PdfName)?.value == "Crypt" -> { entries.remove("Filter"); entries.remove("DecodeParms") }
+                filter is PdfArray && (filter.getOrNull(0) as? PdfName)?.value == "Crypt" -> {
+                    entries["Filter"] = PdfArray(filter.drop(1))
+                    if (parms is PdfArray) entries["DecodeParms"] = PdfArray(parms.drop(1))
+                    else entries.remove("DecodeParms")
+                }
+                else -> return value
+            }
+            return PdfStream(PdfDictionary(entries)) { stream.rawBytes }
+        }
 
         /**
          * Create V5/AES-256 R6 encryption material (ISO 32000-2 Algorithms 8,
