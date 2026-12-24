@@ -9,9 +9,10 @@ import io.github.yuroyami.kitepdf.core.font.TextGlyph
 
 /**
  * A reading theme: a page [background] plus a [mapColor] transform applied to
- * every text / vector / border / CSS-background colour a page paints. Images and
- * gradients pass through untouched, so photos never invert. [withImages] lets the
- * theme recolour the images that are line art too.
+ * every text / vector / border / CSS-background colour a page paints. That covers
+ * a stencil mask, such as a glyph of a bitmap font, because it paints with the fill
+ * colour. Images and gradients pass through untouched, so photos never invert.
+ * [withImages] lets the theme recolour the images that are line art too.
  *
  * [Dark] and [Sepia] keep text readable: a colour with a contrast of 4.5 or more
  * on white paper keeps at least 4.5 on the theme's paper, and a weaker colour keeps
@@ -207,7 +208,7 @@ internal class ThemeContrast(
 /**
  * A [KiteCanvas] decorator that remaps every content colour through [mapColor]
  * before forwarding to [inner]. Fill / stroke / glyph colours (text, vector art,
- * borders, CSS backgrounds) are themed; images, gradients, clips, groups and
+ * borders, CSS backgrounds, stencil masks) are themed; images, gradients, clips, groups and
  * soft masks pass through so photos keep their real colours. Drives [ReaderTheme].
  */
 internal class ThemedCanvas(
@@ -246,13 +247,14 @@ internal class ThemedCanvas(
     override fun pushClip(path: KitePath, ctm: KiteMatrix, evenOdd: Boolean) = inner.pushClip(path, ctm, evenOdd)
     override fun popClip() = inner.popClip()
 
-    // Photos keep their real colours. Only line art takes the theme, and only when the theme asks (#458).
+    // Photos keep their real colours. Line art takes the theme when the theme asks (#458). A stencil
+    // mask paints with the current fill colour (ISO 32000-1, 8.9.6.2), so it takes the theme always (#1066).
     override fun drawImage(image: KiteImageData, ctm: KiteMatrix, alpha: Double) = inner.drawImage(themed(image), ctm, alpha)
     override fun drawImage(image: KiteImageData, ctm: KiteMatrix, alpha: Double, blendMode: KiteBlendMode) =
         inner.drawImage(themed(image), ctm, alpha, blendMode)
 
     private fun themed(image: KiteImageData): KiteImageData =
-        if (images == ReaderImages.LineArt) image.themedLineArt(mapColor, key) else image
+        if (image.isImageMask || images == ReaderImages.LineArt) image.themedLineArt(mapColor, key) else image
 
     override fun beginTransparencyGroup(bbox: KiteRectangle, ctm: KiteMatrix, isolated: Boolean, knockout: Boolean, alpha: Double, blendMode: KiteBlendMode) =
         inner.beginTransparencyGroup(bbox, ctm, isolated, knockout, alpha, blendMode)
