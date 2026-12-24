@@ -71,6 +71,23 @@ class RepeatedPageTest {
         assertEquals(listOf("Bl2", "Al3", "Cl4", "Al5"), after(0, 0), "a page that is gone takes no other place with it")
     }
 
+    /** Pages that are no references have no number to count by, and one array of them can stand in many nodes. */
+    @Test
+    fun inline_pages_under_a_repeated_node_stay_bounded() {
+        val inline = "<< /Type /Page /MediaBox [0 0 9 9] >> ".repeat(40)
+        val catalog = "<< /Type /Catalog /Pages 2 0 R >>"
+        for (pdf in listOf(
+            TestPdf.build(listOf(catalog, "<< /Type /Pages /Kids [${"3 0 R ".repeat(50_000)}] /Count 1 >>", "<< /Type /Pages /Kids [$inline] /Count 40 >>")),
+            // Nodes that are inline themselves and share the array, two for each level.
+            TestPdf.build(listOf(catalog, "<< /Type /Pages /Kids 3 0 R /Count 1 >>") + (3..30).map { "[<< /Kids ${it + 1} 0 R >> << /Kids ${it + 1} 0 R >>]" } + "[$inline]"),
+        )) {
+            val pages = PdfDocument.open(pdf).pages.size
+            assertTrue(pages in 40..60_000, "$pages pages")
+        }
+        val plain = TestPdf.build(listOf(catalog, "<< /Type /Pages /Kids [$inline] /Count 40 >>"))
+        assertEquals(40, PdfDocument.open(plain).pages.size)
+    }
+
     @Test
     fun a_node_that_names_itself_or_its_parent_ends() {
         for (kids in listOf("[2 0 R 3 0 R]", "[5 0 R 3 0 R]")) {

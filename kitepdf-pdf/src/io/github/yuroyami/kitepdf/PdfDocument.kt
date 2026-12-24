@@ -1373,7 +1373,7 @@ public class PdfDocument private constructor(
 
     /**
      * What a walk of the page tree has entered: [path], the nodes from the root to the current one,
-     * and [seen], every kid so far. [repeats] is how many kids it entered again.
+     * and [seen], every kid so far. [repeats] is how many kids it entered again, or that have no number.
      */
     private class PageTreeWalk {
         val path = HashSet<Long>()
@@ -1386,7 +1386,9 @@ public class PdfDocument private constructor(
      * A page that the tree names again is a page again at that place (ISO 32000-1, 7.7.3: the kids are
      * a list in order, and `/Count` counts the leaves), as MuPDF, PDFium and Poppler show it (#1159).
      * A small file whose nodes each name the next one twice would grow by a power of two per level,
-     * so past [MAX_REPEATED_KIDS] a kid counts only once, and the depth has a cap of its own.
+     * so past [MAX_REPEATED_KIDS] a kid counts only once, and the depth has a cap of its own. A kid
+     * that is no reference, against 7.7.3.2, has no number to know it by, and one array of them can
+     * stand in many nodes, so each of them counts as repeated.
      *
      * Every kid that is not a page tree node is a page, as MuPDF reads it: a dictionary
      * without `/Type /Page` is read as one, and a kid that is no dictionary is a blank
@@ -1409,12 +1411,10 @@ public class PdfDocument private constructor(
                 for (kidObj in kids) {
                     val kidRef = kidObj as? PdfReference
                     val number = kidRef?.objectNumber
-                    if (number != null) {
-                        if (number in walk.path) continue // cycle guard
-                        if (!walk.seen.add(number) && ++walk.repeats > MAX_REPEATED_KIDS) {
-                            if (walk.repeats == MAX_REPEATED_KIDS + 1) kiteWarn { "pages: the page tree repeats more than $MAX_REPEATED_KIDS kids; the rest is dropped" }
-                            continue
-                        }
+                    if (number != null && number in walk.path) continue // cycle guard
+                    if ((number == null || !walk.seen.add(number)) && ++walk.repeats > MAX_REPEATED_KIDS) {
+                        if (walk.repeats == MAX_REPEATED_KIDS + 1) kiteWarn { "pages: the page tree repeats more than $MAX_REPEATED_KIDS kids; the rest is dropped" }
+                        continue
                     }
                     val kidDict = (if (kidRef != null) resolve(kidRef) else kidObj) as? PdfDictionary
                     if (kidDict == null) {
