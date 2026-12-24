@@ -1820,7 +1820,9 @@ public class PdfEditor internal constructor(
             // needs them encrypted with its own parameters on the way out.
             append(num, s.generation, encryptor?.encryptIndirect(num, s.generation, s.value) ?: s.value)
         }
-        if (base.isRepaired) {
+        // Read once: a lookup may correct the table meanwhile, and the entries and the trailer must agree (#1169).
+        val repaired = base.isRepaired
+        if (repaired) {
             // The encryption dictionary is never encrypted, wherever a broken file keeps it.
             val encryptNum = (base.trailer["Encrypt"] as? PdfReference)?.objectNumber
             for ((num, entry) in base.xref.entries.sortedBy { it.key }) {
@@ -1839,7 +1841,7 @@ public class PdfEditor internal constructor(
 
         val xrefOffset = out.size()
         ClassicXrefWriter.write(out, entries)
-        writeTrailer(out, xrefOffset)
+        writeTrailer(out, xrefOffset, repaired)
         return out.toByteArray()
     }
 
@@ -1850,8 +1852,8 @@ public class PdfEditor internal constructor(
      * fills in the objects this section does not list; a repaired file's section lists them
      * all and names none.
      */
-    private fun writeTrailer(out: ByteArrayBuilder, xrefOffset: Int) {
-        val prevXref = if (base.isRepaired) null else XrefParser.findStartXref(base.fileReader())
+    private fun writeTrailer(out: ByteArrayBuilder, xrefOffset: Int, repaired: Boolean) {
+        val prevXref = if (repaired) null else XrefParser.findStartXref(base.fileReader())
         val maxNum = maxOf(
             base.xref.keys.maxOrNull() ?: 0L,
             staged.keys.maxOrNull() ?: 0L,

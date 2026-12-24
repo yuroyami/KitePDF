@@ -351,14 +351,18 @@ internal class SourcePages(private val source: KiteByteSource) {
         return true
     }
 
-    /** Under [lock]. A short or failed read is damage, as a truncated file is (lenient salvage). */
+    /**
+     * Under [lock]. A short or failed read is damage, as a truncated file is (lenient salvage). A
+     * failed one carries what the source threw as its cause, so a caller can tell it from bytes
+     * that are wrong.
+     */
     private fun fill(start: Long, into: ByteArray, offset: Int, length: Int) {
         var done = 0
         while (done < length) {
             val n = try {
                 source.read(start + done, into, offset + done, length - done)
             } catch (e: Exception) {
-                throw PdfFormatException("Source read failed at ${start + done}: ${e.message}")
+                throw PdfFormatException("Source read failed at ${start + done}: ${e.message}", e)
             }
             if (n <= 0) throw PdfFormatException("Source ended at ${start + done} of $size bytes")
             done += n

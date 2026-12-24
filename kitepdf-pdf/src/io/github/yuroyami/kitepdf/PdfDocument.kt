@@ -26,6 +26,7 @@ import io.github.yuroyami.kitepdf.parser.Parser
 import io.github.yuroyami.kitepdf.core.parser.PdfArray
 import io.github.yuroyami.kitepdf.core.parser.PdfDictionary
 import io.github.yuroyami.kitepdf.core.parser.PdfName
+import io.github.yuroyami.kitepdf.core.parser.PdfNull
 import io.github.yuroyami.kitepdf.core.render.KiteColorSpace
 import io.github.yuroyami.kitepdf.render.DefaultColorSpaces
 import io.github.yuroyami.kitepdf.core.parser.PdfObject
@@ -67,14 +68,10 @@ import io.github.yuroyami.kitepdf.writer.PdfEditor
 public class PdfDocument private constructor(
     private val headerVersion: String,
     private val file: PdfFile,
-    @property:KiteRawApi public val xref: Map<Long, XrefEntry>,
+    entries: Map<Long, XrefEntry>,
     @property:KiteRawApi public val trailer: PdfDictionary,
     private val security: StandardSecurityHandler?,
-    /**
-     * True when [xref] was rebuilt by a byte scan because the file's own table was broken.
-     * An incremental save then appends a table of its own instead of naming the broken one (#586).
-     */
-    internal val isRepaired: Boolean = false,
+    isRepaired: Boolean = false,
 ) : IndirectResolver, KiteDocument {
 
     /**
@@ -88,6 +85,25 @@ public class PdfDocument private constructor(
             ?.let(::versionNumber) ?: return@lazy headerVersion
         if (isLaterVersion(stated, headerVersion)) stated else headerVersion
     }
+
+    /**
+     * Where each object of the file lies (ISO 32000-1, 7.5.4 and 7.5.8). When an object is not
+     * where its entry says, the entries that are wrong are replaced once, by a scan of the file (#1169).
+     */
+    @KiteRawApi
+    public val xref: Map<Long, XrefEntry> get() = table
+
+    /** The value of [xref]. A repair replaces the map whole, so a thread that reads it sees one or the other. */
+    @kotlin.concurrent.Volatile
+    private var table: Map<Long, XrefEntry> = entries
+
+    /**
+     * True when a byte scan rebuilt [xref], or corrected it, because the file's own table was broken.
+     * An incremental save then appends a table of its own instead of naming the broken one (#586).
+     */
+    @kotlin.concurrent.Volatile
+    internal var isRepaired: Boolean = isRepaired
+        private set
 
     /**
      * A copy of the document's bytes. Mutating it cannot affect this
@@ -969,7 +985,8 @@ public class PdfDocument private constructor(
     @KiteRawApi
     override fun resolve(ref: PdfReference): PdfObject? {
         lock.withLock { objectCache[ref.objectNumber] }?.let { return it }
-        val entry = xref[ref.objectNumber] ?: return null
+        val before = table
+        val entry = before[ref.objectNumber] ?: return null
         // Lenient salvage: a single corrupt object must not abort the whole
         // document (MuPDF resolves objects best-effort). On any parse failure we
         // cache null and keep going; the page walk and renderers tolerate nulls.
@@ -977,10 +994,13 @@ public class PdfDocument private constructor(
         // may parse the same object once each and the first non-null cache
         // write wins (a cached null stays retryable, as before).
         val resolved: PdfObject? = runCatching {
-            when (entry) {
-                is XrefEntry.Free -> null
-                is XrefEntry.InUse -> resolveInPlace(entry)
-                is XrefEntry.Compressed -> resolveFromObjectStream(entry)
+            try {
+                read(entry)
+            } catch (e: PdfFormatException) {
+                // The object is not where the table says. A read that the source failed is no
+                // damage of the file, and it has a cause.
+                val corrected = if (e.cause == null && correctTable(before)) table[ref.objectNumber] else null
+                read(corrected ?: throw e)
             }
         }.onFailure { e ->
             kiteWarn { "resolve: object ${ref.objectNumber} failed: ${e.message}" }
@@ -1000,6 +1020,80 @@ public class PdfDocument private constructor(
         }
     }
 
+    private fun read(entry: XrefEntry): PdfObject? = when (entry) {
+        is XrefEntry.Free -> null
+        is XrefEntry.InUse -> resolveInPlace(entry)
+        is XrefEntry.Compressed -> resolveFromObjectStream(entry)
+    }
+
+    /**
+     * True from the moment [open] trusts the file's own table, until the one scan that may correct
+     * it ran. A table that a scan built, and the table of a revision, stay as they are.
+     */
+    @kotlin.concurrent.Volatile
+    private var correctable = false
+
+    /** Held by the thread that scans, so the others wait for the corrected table. */
+    private val correctionLock = KiteLock()
+
+    /** The thread that scans, or null. Its own lookups fail at once instead of waiting for themselves. */
+    @kotlin.concurrent.Volatile
+    private var correctingThread: Long? = null
+
+    /**
+     * Whether [table] is another one than [seen], which an object was not found with, after the one
+     * scan of the file that a document may make (#1169). MuPDF repairs a file at the first object
+     * that is not where the table says, and loads it again (`pdf_cache_object`). Here each entry that
+     * still leads to its object stays, so an object that an update deleted does not come back.
+     */
+    private fun correctTable(seen: Map<Long, XrefEntry>): Boolean {
+        if (!correctable) return table !== seen
+        if (correctingThread == currentThreadId()) return false
+        return correctionLock.withLock {
+            if (correctable) {
+                correctingThread = currentThreadId()
+                try {
+                    kiteWarn { "resolve: an object is not where the xref says, correcting the xref by byte scan" }
+                    replaceWrongEntries()
+                    correctable = false
+                } catch (e: Exception) {
+                    // A source that failed may work at the next lookup.
+                    if (e !is PdfFormatException || e.cause == null) correctable = false
+                } finally {
+                    correctingThread = null
+                }
+            }
+            table !== seen
+        }
+    }
+
+    private fun replaceWrongEntries() {
+        val found = PdfRepair.rebuild(file.reader(), file.streamsOnDemand) { num, gen, stream ->
+            maybeDecrypt(num, gen, stream) as PdfStream
+        }.entries
+        val old = table
+        val inPlace = HashMap<Long, XrefEntry>()
+        for ((num, entry) in old) {
+            val other = found[num] ?: continue
+            if (entry !is XrefEntry.InUse || other == entry || (other is XrefEntry.InUse && other.offset == entry.offset)) continue
+            if (other is XrefEntry.Compressed && other.containingObjectStream !in old) continue
+            if (runCatching { resolveInPlace(entry) }.isFailure) inPlace[num] = other
+        }
+        if (inPlace.isNotEmpty()) table = old + inPlace
+        // An object stream is found through the entries above, so its members come second.
+        val inStreams = HashMap<Long, XrefEntry>()
+        for ((num, entry) in old) {
+            val other = found[num] ?: continue
+            if (entry !is XrefEntry.Compressed) continue
+            if (other is XrefEntry.Compressed && other.containingObjectStream == entry.containingObjectStream) continue
+            if (runCatching { num in objectStream(entry.containingObjectStream) }.getOrDefault(false)) continue
+            if (other is XrefEntry.Compressed && other.containingObjectStream !in old) continue
+            inStreams[num] = other
+        }
+        if (inStreams.isNotEmpty()) table = table + inStreams
+        if (table !== old) isRepaired = true
+    }
+
     /**
      * Cycle guard: objectNumber -> ids of the threads currently parsing it.
      * A cycle is when the SAME thread re-enters the resolution of an object
@@ -1017,7 +1111,7 @@ public class PdfDocument private constructor(
 
     /**
      * Runs [block] with [objectNumber] claimed for the calling thread. Throws
-     * [PdfFormatException] when this thread already holds the claim (a true
+     * [ResolutionLimitException] when this thread already holds the claim (a true
      * cycle) or when its resolution chain is absurdly deep (a crafted file can
      * nest indirections thousands of levels; a stack overflow is an
      * uncatchable crash on Kotlin/Native). The claim is released on every exit
@@ -1028,13 +1122,13 @@ public class PdfDocument private constructor(
         lock.withLock {
             val owners = activelyResolving.getOrPut(objectNumber) { HashSet() }
             if (!owners.add(me)) {
-                throw PdfFormatException("cyclic object reference $objectNumber")
+                throw ResolutionLimitException("cyclic object reference $objectNumber")
             }
             val depth = (resolutionDepth[me] ?: 0) + 1
             if (depth > MAX_RESOLUTION_DEPTH) {
                 owners.remove(me)
                 if (owners.isEmpty()) activelyResolving.remove(objectNumber)
-                throw PdfFormatException(
+                throw ResolutionLimitException(
                     "object $objectNumber exceeds resolution depth $MAX_RESOLUTION_DEPTH"
                 )
             }
@@ -1135,7 +1229,7 @@ public class PdfDocument private constructor(
      */
     private fun decodeObjectStream(objStreamRef: Long): ObjectStream {
         // Look up directly via xref (avoid recursion through resolve cache).
-        val entry = xref[objStreamRef] as? XrefEntry.InUse
+        val entry = table[objStreamRef] as? XrefEntry.InUse
             ?: throw PdfFormatException("ObjStm $objStreamRef not in xref as in-use")
         val localReader = file.reader() // per-call reader
         localReader.seek(entry.offset)
@@ -1373,7 +1467,7 @@ public class PdfDocument private constructor(
                 require(isStructurallyUsable(doc)) { "xref did not resolve a page tree" }
                 doc
             }.getOrNull()
-            if (normal != null) return finish(normal)
+            if (normal != null) return finish(normal).also { it.correctable = true }
 
             // Recovery path: rebuild the xref by scanning the raw bytes, and take the first
             // catalog that leads to a page tree. A file with none is no document, so it fails
@@ -1479,7 +1573,8 @@ public class PdfDocument private constructor(
 
         /**
          * Build a [StandardSecurityHandler] if /Encrypt is present in the trailer.
-         * Returns null for unencrypted documents. The /Encrypt object is resolved
+         * Returns null for unencrypted documents, and throws [PdfFormatException] when the entry
+         * is there and its dictionary cannot be read. The /Encrypt object is resolved
          * via the already-merged xref [entries] (works for repaired docs too).
          */
         private fun buildSecurityHandler(
@@ -1488,12 +1583,14 @@ public class PdfDocument private constructor(
             file: PdfFile,
             password: ByteArray,
         ): StandardSecurityHandler? {
-            val encryptObj = trailer["Encrypt"] ?: return null
-            val encryptDict = when (encryptObj) {
+            // A file whose encryption dictionary cannot be read is not a file without one: its
+            // pages came out blank and its title as noise, with isEncrypted false (#1169).
+            val encryptDict = when (val encryptObj = trailer["Encrypt"]) {
+                null, PdfNull -> return null
                 is PdfDictionary -> encryptObj
-                is PdfReference -> resolveDictDirect(file, entries, encryptObj) ?: return null
-                else -> return null
-            }
+                is PdfReference -> resolveDictDirect(file, entries, encryptObj)
+                else -> null
+            } ?: throw PdfFormatException("The /Encrypt dictionary cannot be read")
             val fileIdFirst = (trailer["ID"] as? PdfArray)?.let {
                 (it.firstOrNull() as? io.github.yuroyami.kitepdf.core.parser.PdfString)?.bytes
             } ?: ByteArray(0)
@@ -1519,9 +1616,9 @@ public class PdfDocument private constructor(
         ): PdfDictionary? {
             val entry = entries[ref.objectNumber] as? XrefEntry.InUse ?: return null
             val reader = file.reader()
-            reader.seek(entry.offset)
             return runCatching {
-                Parser(Lexer(reader)).readIndirectObject().value as? PdfDictionary
+                reader.seek(entry.offset)
+                Parser(Lexer(reader)).readIndirectObject().takeIf { it.number == ref.objectNumber }?.value as? PdfDictionary
             }.getOrNull()
         }
 
