@@ -39,6 +39,8 @@ test-dependencies:
 # condition, so all six are listed. Skiko loads the one that matches the host.
 test-dependencies@jvm:
   - //kitepdf-difftest
+  # Pages that the Compose canvas must draw as the AWT one does (#1329).
+  - //kitepdf-native-renderer
   - //kitepdf-javascript
   # A comic page that is an animated WebP plays in the viewer (#939).
   - //kitepdf-cbz

@@ -137,7 +137,7 @@ public class ComposeCanvas internal constructor(
      * The bitmap this canvas draws into one pixel for one unit, as a rasterizer's is, so a raster
      * step can read the backdrop from it. Null for a canvas on screen, whose pixels Compose keeps.
      */
-    private val target: ImageBitmap? = null,
+    target: ImageBitmap? = null,
     /**
      * True when the host has a face of a spec's family, else the text draws from the bundled
      * standard faces (#593). A test can take the faces away, as a browser has none.
@@ -150,7 +150,29 @@ public class ComposeCanvas internal constructor(
      * the page or calls [flushText] once the render is over. False draws each run at once.
      */
     private val batchText: Boolean = false,
+    /** The bitmap a kept or a gated soft mask draws into, for the canvas that draws its group. Null means [target], if any. */
+    offscreen: Surface? = null,
 ) : KiteCanvas {
+
+    /**
+     * A bitmap that the paints go to: its first pixel is the corner of [box], and it has [scale]
+     * pixels a unit. [box] is in the units of the draw calls, and it is all that the bitmap shows.
+     */
+    internal class Surface(val bitmap: ImageBitmap, val box: Rect, val scale: Double = 1.0)
+
+    /**
+     * The bitmap the paints go to now: the rasterizer's, or the one of a raster step, of an
+     * element of a knockout group or of a soft mask, each of which holds only the box it needs.
+     * Null for a canvas on screen, whose pixels Compose keeps.
+     */
+    private var surface: Surface? = offscreen
+        ?: target?.let { Surface(it, Rect(0f, 0f, it.width.toFloat(), it.height.toFloat())) }
+
+    /**
+     * The box that can show, in the units of the draw calls. The size of [drawScope] is the size
+     * of the bitmap alone: a bitmap of a part of the page starts at that part, not at zero (#1329).
+     */
+    private val visibleBox: Rect get() = surface?.box ?: Rect(Offset.Zero, drawScope.size)
 
     /**
      * A canvas that draws into [drawScope].
@@ -471,10 +493,11 @@ public class ComposeCanvas internal constructor(
             covered += m.width.toLong() * m.height
         }
         // Only the part on the canvas needs pixels.
-        left = maxOf(left, 0)
-        top = maxOf(top, 0)
-        right = minOf(right, ceil(drawScope.size.width).toInt())
-        bottom = minOf(bottom, ceil(drawScope.size.height).toInt())
+        val visible = visibleBox
+        left = maxOf(left, kotlin.math.floor(visible.left).toInt())
+        top = maxOf(top, kotlin.math.floor(visible.top).toInt())
+        right = minOf(right, ceil(visible.right).toInt())
+        bottom = minOf(bottom, ceil(visible.bottom).toInt())
         if (right <= left || bottom <= top) return true
         val w = right - left
         val h = bottom - top
@@ -768,14 +791,14 @@ public class ComposeCanvas internal constructor(
 
         // Without a region the shading covers the whole canvas (the `sh` operator), taken back into shading space.
         val region = clipPath ?: KitePath.Builder().apply {
-            val w = drawScope.size.width.toDouble()
-            val h = drawScope.size.height.toDouble()
+            val v = visibleBox
+            val left = v.left.toDouble(); val top = v.top.toDouble(); val right = v.right.toDouble(); val bottom = v.bottom.toDouble()
             fun corner(x: Double, y: Double, first: Boolean) {
                 val sx = (ctm.d * (x - ctm.e) - ctm.c * (y - ctm.f)) / det
                 val sy = (ctm.a * (y - ctm.f) - ctm.b * (x - ctm.e)) / det
                 if (first) moveTo(sx, sy) else lineTo(sx, sy)
             }
-            corner(0.0, 0.0, true); corner(w, 0.0, false); corner(w, h, false); corner(0.0, h, false)
+            corner(left, top, true); corner(right, top, false); corner(right, bottom, false); corner(left, bottom, false)
             close()
         }.build()
         val composeBlend = paintBlend(blendMode)
@@ -840,7 +863,7 @@ public class ComposeCanvas internal constructor(
     ) {
         val toShading = ctm.invert() ?: return
         val devicePath = toComposePath(region, ctm).apply { fillType = PathFillType.NonZero }
-        val bounds = devicePath.getBounds().intersect(Rect(Offset.Zero, drawScope.size))
+        val bounds = devicePath.getBounds().intersect(visibleBox)
         if (bounds.width <= 0f || bounds.height <= 0f) return
         val left = kotlin.math.floor(bounds.left.toDouble())
         val top = kotlin.math.floor(bounds.top.toDouble())
@@ -896,11 +919,12 @@ public class ComposeCanvas internal constructor(
         val bounds = maskBounds(maskBBox, maskCtm)
         val byPixels = transfer != null && !maskTables && !transfer.isNearlyLinear
         // ISO 32000-1, 11.6.4.3 and 11.3.5: the mask scales each paint's shape, which still blends
-        // with the real backdrop in its own mode. A rasterizer's canvas outside every layer reads
-        // the pixels under the box, the content paints over that copy, and the mask mixes it in:
+        // with the real backdrop in its own mode. A canvas that draws into a bitmap it knows, a
+        // rasterizer's or a raster step's (#1340), reads the pixels under the box outside every
+        // layer, the content paints over that copy, and the mask mixes it in:
         // backdrop x (1 - m) + content x m, a DstOut of the page by the mask and the masked
         // content added with Plus (#764). Elsewhere the content layer starts transparent.
-        val backdrop = if (!byPixels && !knockingOut && stepBounds == null && elementBounds == null && Save.Layer !in saves) readBackdrop(bounds) else null
+        val backdrop = if (!byPixels && !knockingOut && Save.Layer !in saves) readBackdrop(bounds) else null
         val mask = maskFor(kind, transfer, bounds, maskBBox, maskCtm, renderMask, keep = !byPixels)
         if (backdrop != null) {
             mask(ComposeBlendMode.DstOut)
@@ -908,7 +932,7 @@ public class ComposeCanvas internal constructor(
             saves.addLast(Save.Layer)
             groups.addLast(Group(layered = false, knockout = false))
             try {
-                drawScope.drawImage(backdrop.first, dstOffset = backdrop.second, blendMode = ComposeBlendMode.Src)
+                backdrop()
                 render()
                 flushText()
                 mask(ComposeBlendMode.DstIn)
@@ -940,21 +964,36 @@ public class ComposeCanvas internal constructor(
         }
     }
 
-    /** The pixels of the rasterizer's bitmap under [box], as a bitmap and where it goes, or null where there is none. */
-    private fun readBackdrop(box: Rect): Pair<ImageBitmap, androidx.compose.ui.unit.IntOffset>? {
-        val bitmap = target ?: return null
-        val left = kotlin.math.floor(maxOf(box.left, 0f)).toInt()
-        val top = kotlin.math.floor(maxOf(box.top, 0f)).toInt()
-        val right = kotlin.math.ceil(minOf(box.right, bitmap.width.toFloat())).toInt()
-        val bottom = kotlin.math.ceil(minOf(box.bottom, bitmap.height.toFloat())).toInt()
+    /**
+     * Copies the pixels of [surface] under [box]. The result draws the copy back where it was,
+     * over whatever is there. Null where there is no such bitmap or the copy would be too large.
+     */
+    private fun readBackdrop(box: Rect): (() -> Unit)? {
+        val from = surface ?: return null
+        val scale = from.scale.toFloat()
+        val left = kotlin.math.floor(maxOf((box.left - from.box.left) * scale, 0f)).toInt()
+        val top = kotlin.math.floor(maxOf((box.top - from.box.top) * scale, 0f)).toInt()
+        val right = kotlin.math.ceil(minOf((box.right - from.box.left) * scale, from.bitmap.width.toFloat())).toInt()
+        val bottom = kotlin.math.ceil(minOf((box.bottom - from.box.top) * scale, from.bitmap.height.toFloat())).toInt()
         if (right <= left || bottom <= top) return null
         val w = right - left
         val h = bottom - top
         if (w.toLong() * h * STEP_BYTES_PER_PIXEL > stepMaxBytes()) return null
         val argb = IntArray(w * h)
-        bitmap.readPixels(argb, left, top, w, h)
+        from.bitmap.readPixels(argb, left, top, w, h)
         val copy = PixelBuffer.ofInts(argb, w, h, AlphaKind.Straight).toImageBitmap()
-        return copy to androidx.compose.ui.unit.IntOffset(left, top)
+        return {
+            // Back to the pixels of the bitmap, so that each lands on itself.
+            drawScope.withTransform({
+                translate(from.box.left, from.box.top)
+                if (scale != 1f) scale(1f / scale, 1f / scale, pivot = Offset.Zero)
+            }) {
+                drawImage(
+                    copy, dstOffset = androidx.compose.ui.unit.IntOffset(left, top),
+                    blendMode = ComposeBlendMode.Src, filterQuality = FilterQuality.None,
+                )
+            }
+        }
     }
 
     /** What a kept mask is kept by: everything that decides its pixels in this scope (#912). */
@@ -997,7 +1036,7 @@ public class ComposeCanvas internal constructor(
         renderMask: (KiteCanvas) -> Unit, keep: Boolean,
     ): (ComposeBlendMode) -> Unit {
         val layer: (ComposeBlendMode) -> Unit = { blend -> maskLayer(kind, transfer, bounds, blend, renderMask) }
-        if (!keep || !keepMasks || stepBounds != null || bounds.isEmpty || bounds.width * bounds.height > MAX_KEPT_MASK_PIXELS) return layer
+        if (!keep || !keepMasks || (surface?.scale ?: 1.0) != 1.0 || bounds.isEmpty || bounds.width * bounds.height > MAX_KEPT_MASK_PIXELS) return layer
         val key = MaskKey(renderMask, kind, transfer, box, maskCtm, drawScope, clipIds.lastOrNull() ?: 0, bounds)
         if (keptKey != key && lastMaskKey == key) keepMask(key, kind, transfer, bounds, renderMask)
         lastMaskKey = key
@@ -1020,7 +1059,7 @@ public class ComposeCanvas internal constructor(
             translate(-bounds.left, -bounds.top) {
                 val canvas = ComposeCanvas(
                     this, textMeasurer, hairlineWidthPx, skipSystemFontText, magnification, twoCircleShader, maskTables, bitmaps,
-                    inSceneDrawPass, hostLines = hostLines, hostText = hostText, batchText = batchText,
+                    inSceneDrawPass, hostLines = hostLines, hostText = hostText, batchText = batchText, offscreen = Surface(image, bounds),
                 )
                 nested = canvas
                 canvas.maskLayer(kind, transfer, bounds, ComposeBlendMode.SrcOver, renderMask)
@@ -1062,14 +1101,15 @@ public class ComposeCanvas internal constructor(
 
     /**
      * Gates the open layer by a soft mask whose [transfer] only a table gives: draws the mask
-     * group into an image of the whole canvas, turns its pixels into mask values through the
+     * group into an image of all that the canvas shows, turns its pixels into mask values through the
      * table (see [KiteMaskTransfer.toMaskAlpha]), and keeps the layer only where that image is.
-     * The whole canvas, because the mask outside its group is the value of the backdrop. A
+     * All of it, because the mask outside its group is the value of the backdrop. A
      * large canvas draws the mask at a lower resolution and scales it up.
      */
     private fun gateByMaskPixels(kind: SoftMask.Kind, transfer: KiteMaskTransfer, renderMask: (KiteCanvas) -> Unit) {
-        val w = drawScope.size.width.toDouble()
-        val h = drawScope.size.height.toDouble()
+        val visible = visibleBox
+        val w = visible.width.toDouble()
+        val h = visible.height.toDouble()
         if (!(w >= 1.0 && h >= 1.0)) return
         val pixelSize = if (w * h <= MASK_MAX_PIXELS) 1.0 else sqrt(w * h / MASK_MAX_PIXELS)
         val width = kotlin.math.ceil(w / pixelSize).toInt()
@@ -1082,10 +1122,14 @@ public class ComposeCanvas internal constructor(
         ) {
             // Unpainted parts of a luminosity group show the black backdrop, whose luminosity is zero.
             if (luminosity) drawRect(Color.Black)
-            scale(1f / pixelSize.toFloat(), pivot = Offset.Zero) {
+            withTransform({
+                scale(1f / pixelSize.toFloat(), 1f / pixelSize.toFloat(), pivot = Offset.Zero)
+                translate(-visible.left, -visible.top)
+            }) {
                 val canvas = ComposeCanvas(
                     this, textMeasurer, hairlineWidthPx, skipSystemFontText, magnification, twoCircleShader, maskTables, bitmaps,
                     inSceneDrawPass, hostLines = hostLines, hostText = hostText, batchText = batchText,
+                    offscreen = Surface(group, visible, 1.0 / pixelSize),
                 )
                 nested = canvas
                 renderMask(canvas)
@@ -1101,6 +1145,7 @@ public class ComposeCanvas internal constructor(
         val mask = ImageDecoder.decodeRaw(rgba, width, height) ?: return
         drawScope.drawImage(
             image = mask,
+            dstOffset = androidx.compose.ui.unit.IntOffset(visible.left.toInt(), visible.top.toInt()),
             dstSize = IntSize(kotlin.math.ceil(width * pixelSize).toInt(), kotlin.math.ceil(height * pixelSize).toInt()),
             blendMode = ComposeBlendMode.DstIn,
             filterQuality = FilterQuality.Low,
@@ -1117,19 +1162,13 @@ public class ComposeCanvas internal constructor(
             ctm.transformY(box.left, box.bottom), ctm.transformY(box.right, box.bottom),
             ctm.transformY(box.right, box.top), ctm.transformY(box.left, box.top),
         )
-        if (xs.any { !it.isFinite() } || ys.any { !it.isFinite() }) return infiniteRect()
-        val canvas = infiniteRect()
+        if (xs.any { !it.isFinite() } || ys.any { !it.isFinite() }) return visibleBox
+        val canvas = visibleBox
         val left = kotlin.math.floor(xs.min()).toFloat().coerceAtLeast(canvas.left)
         val top = kotlin.math.floor(ys.min()).toFloat().coerceAtLeast(canvas.top)
         val right = kotlin.math.ceil(xs.max()).toFloat().coerceAtMost(canvas.right)
         val bottom = kotlin.math.ceil(ys.max()).toFloat().coerceAtMost(canvas.bottom)
         return if (right > left && bottom > top) Rect(left, top, right, bottom) else Rect.Zero
-    }
-
-    private fun infiniteRect(): Rect {
-        val w = drawScope.size.width
-        val h = drawScope.size.height
-        return Rect(0f, 0f, w, h)
     }
 
     private fun drawBitmap(
@@ -1178,20 +1217,20 @@ public class ComposeCanvas internal constructor(
         canvas.save()
         canvas.clipPath(composePath)
         saves.addLast(Save.Clip)
-        val outer = clipBounds.lastOrNull() ?: wholeBounds()
+        val outer = clipBounds.lastOrNull() ?: visibleBox
         val inner = composePath.getBounds()
         clipBounds.addLast(Rect(maxOf(inner.left, outer.left), maxOf(inner.top, outer.top), minOf(inner.right, outer.right), minOf(inner.bottom, outer.bottom)))
     }
 
     /**
-     * For a rasterizer's canvas, the last clip's box, else a raster step's, else the bitmap, such
-     * as the tile of a zoomed page (#795). Null for any other canvas: the size of its draw scope
-     * is not in the units of the draw calls under a transform the host made, such as the scale of
-     * a mask group, and each clip box is cut to that size.
+     * For a canvas that draws into a bitmap, the last clip's box, else what the bitmap shows, such
+     * as the tile of a zoomed page (#795). Null for a canvas on screen: the size of its draw scope
+     * is not in the units of the draw calls under a transform the host made, and each clip box is
+     * cut to that size.
      */
     override fun clipDeviceBounds(): KiteRectangle? {
-        val bitmap = target ?: return null
-        val r = clipBounds.lastOrNull() ?: stepBounds ?: Rect(0f, 0f, bitmap.width.toFloat(), bitmap.height.toFloat())
+        val whole = surface?.box ?: return null
+        val r = clipBounds.lastOrNull() ?: whole
         return KiteRectangle(r.left.toDouble(), r.top.toDouble(), maxOf(r.left, r.right).toDouble(), maxOf(r.top, r.bottom).toDouble())
     }
 
@@ -1212,21 +1251,13 @@ public class ComposeCanvas internal constructor(
      */
     private val clipBounds = ArrayDeque<Rect>()
 
-    /** What a raster step's box is cut to without a clip: the draw scope, or the box of the render it paints in. */
-    private var stepBounds: Rect? = null
-
-    /** The box of the knockout element that paints now, in page units, as its bitmap is no larger. */
-    private var elementBounds: Rect? = null
-
-    private fun wholeBounds(): Rect = stepBounds ?: elementBounds ?: Rect(0f, 0f, drawScope.size.width, drawScope.size.height)
-
     /**
      * The raster step (#209, #308): its box is [region] under [ctm], in the units of the draw
      * scope, cut to the clip and rounded out to whole units. It works at [magnification] pixels a
      * unit, so a step on a zoomed Vectorized page keeps the detail on screen, and past
      * [STEP_MAX_PIXELS] at a lower resolution. A step whose buffers would pass [stepMaxBytes]
-     * declines, so its group paints as a layer (#789). Only a rasterizer's canvas, which knows the bitmap
-     * it draws into, reads a backdrop, and only outside every layer.
+     * declines, so its group paints as a layer (#789). Only a canvas that knows the bitmap it draws
+     * into, a rasterizer's or one inside a step, reads a backdrop, and only outside every layer.
      */
     override fun rasterStep(region: KiteRectangle, ctm: KiteMatrix, step: KiteRasterStep): Boolean {
         flushText()
@@ -1234,7 +1265,7 @@ public class ComposeCanvas internal constructor(
         val xs = doubleArrayOf(ctm.transformX(b.left, b.bottom), ctm.transformX(b.right, b.bottom), ctm.transformX(b.left, b.top), ctm.transformX(b.right, b.top))
         val ys = doubleArrayOf(ctm.transformY(b.left, b.bottom), ctm.transformY(b.right, b.bottom), ctm.transformY(b.left, b.top), ctm.transformY(b.right, b.top))
         if (!xs.all { it.isFinite() } || !ys.all { it.isFinite() }) return false
-        val clip = clipBounds.lastOrNull() ?: wholeBounds()
+        val clip = clipBounds.lastOrNull() ?: visibleBox
         val left = maxOf(kotlin.math.floor(xs.min()), kotlin.math.floor(clip.left.toDouble()))
         val top = maxOf(kotlin.math.floor(ys.min()), kotlin.math.floor(clip.top.toDouble()))
         val right = minOf(kotlin.math.ceil(xs.max()), kotlin.math.ceil(clip.right.toDouble()))
@@ -1255,6 +1286,7 @@ public class ComposeCanvas internal constructor(
         private val scale: Double, ctm: KiteMatrix,
     ) : KiteRasterScope {
         private val scope = drawScope
+        private val under = surface
         private val layered = Save.Layer in saves
         override val width = maxOf(1, kotlin.math.ceil(boxWidth * scale).toInt())
         override val height = maxOf(1, kotlin.math.ceil(boxHeight * scale).toInt())
@@ -1262,11 +1294,13 @@ public class ComposeCanvas internal constructor(
             .concat(KiteMatrix.translation(-x.toDouble(), -y.toDouble())).concat(ctm)
 
         override fun backdrop(): KiteRaster? {
-            val bitmap = target ?: return null
-            // An element of a knockout group paints on a bitmap of its own, not on the target.
-            if (layered || elementBounds != null || scale != 1.0 || x < 0 || y < 0 || x + width > bitmap.width || y + height > bitmap.height) return null
+            val from = under ?: return null
+            if (layered || scale != 1.0 || from.scale != 1.0) return null
+            val left = x - from.box.left.toInt()
+            val top = y - from.box.top.toInt()
+            if (left < 0 || top < 0 || left + width > from.bitmap.width || top + height > from.bitmap.height) return null
             val argb = IntArray(width * height)
-            bitmap.readPixels(argb, x, y, width, height)
+            from.bitmap.readPixels(argb, left, top, width, height)
             return KiteRaster(width, height, argb)
         }
 
@@ -1281,7 +1315,7 @@ public class ComposeCanvas internal constructor(
                 val savedSaves = saves.toList()
                 val savedGroups = groups.toList()
                 val savedClips = clipBounds.toList()
-                val savedBounds = stepBounds
+                val savedSurface = surface
                 withTransform({
                     scale(scale.toFloat(), scale.toFloat(), pivot = Offset.Zero)
                     translate(-x.toFloat(), -y.toFloat())
@@ -1291,7 +1325,7 @@ public class ComposeCanvas internal constructor(
                         saves.clear()
                         groups.clear()
                         clipBounds.clear()
-                        stepBounds = Rect(x.toFloat(), y.toFloat(), (x + boxWidth).toFloat(), (y + boxHeight).toFloat())
+                        surface = Surface(bitmap, Rect(x.toFloat(), y.toFloat(), (x + boxWidth).toFloat(), (y + boxHeight).toFloat()), scale)
                         content()
                         flushText()
                     } finally {
@@ -1304,7 +1338,7 @@ public class ComposeCanvas internal constructor(
                         groups.addAll(savedGroups)
                         clipBounds.clear()
                         clipBounds.addAll(savedClips)
-                        stepBounds = savedBounds
+                        surface = savedSurface
                     }
                 }
             }
@@ -1388,24 +1422,24 @@ public class ComposeCanvas internal constructor(
      */
     private class KnockoutElement(
         val bitmap: ImageBitmap, val x: Int, val y: Int, val alpha: Float, val blendMode: ComposeBlendMode,
-        val savedScope: DrawScope, val savedSaves: List<Save>, val savedClips: List<Rect>, val savedElement: Rect?,
+        val savedScope: DrawScope, val savedSaves: List<Save>, val savedClips: List<Rect>, val savedSurface: Surface,
     )
 
     /**
      * ISO 32000-1, 11.4.4 and 11.4.6: a group nested in a knockout group is one element of it,
      * and takes the parent's earlier paints away where it draws. A saved layer composites once,
-     * so on a rasterizer's canvas, whose units are the pixels of its bitmap, the group paints into
+     * so on a canvas whose units are the pixels of a bitmap, such as a rasterizer's, the group paints into
      * a bitmap of [box], and its end draws that bitmap twice: with DstOut at full strength, then
      * with the group's alpha and blend mode, as AWT and Skia do (#756). Returns false where the
-     * units are not pixels, inside a raster step or on screen, and the group takes a layer.
+     * units are not pixels, on screen or in a raster step at another resolution, and the group takes a layer.
      */
     private fun beginKnockoutElement(box: Rect, knockout: Boolean, alpha: Double, blendMode: KiteBlendMode): Boolean {
-        val bitmapTarget = target ?: return false
-        if (stepBounds != null) return false
-        val left = kotlin.math.floor(maxOf(box.left, 0f)).toInt()
-        val top = kotlin.math.floor(maxOf(box.top, 0f)).toInt()
-        val right = kotlin.math.ceil(minOf(box.right, bitmapTarget.width.toFloat())).toInt()
-        val bottom = kotlin.math.ceil(minOf(box.bottom, bitmapTarget.height.toFloat())).toInt()
+        val outer = surface ?: return false
+        if (outer.scale != 1.0) return false
+        val left = kotlin.math.floor(maxOf(box.left, outer.box.left)).toInt()
+        val top = kotlin.math.floor(maxOf(box.top, outer.box.top)).toInt()
+        val right = kotlin.math.ceil(minOf(box.right, outer.box.right)).toInt()
+        val bottom = kotlin.math.ceil(minOf(box.bottom, outer.box.bottom)).toInt()
         if (right <= left || bottom <= top) return false
         val bitmap = ImageBitmap(right - left, bottom - top)
         val scope = CanvasDrawScope()
@@ -1416,10 +1450,10 @@ public class ComposeCanvas internal constructor(
         scope.drawContext.canvas.translate(-left.toFloat(), -top.toFloat())
         val element = KnockoutElement(
             bitmap, left, top, alpha.toFloat().coerceIn(0f, 1f), blendMode.toCompose(),
-            drawScope, saves.toList(), clipBounds.toList(), elementBounds,
+            drawScope, saves.toList(), clipBounds.toList(), outer,
         )
         drawScope = scope
-        elementBounds = Rect(left.toFloat(), top.toFloat(), right.toFloat(), bottom.toFloat())
+        surface = Surface(bitmap, Rect(left.toFloat(), top.toFloat(), right.toFloat(), bottom.toFloat()))
         saves.clear()
         clipBounds.clear()
         groups.addLast(Group(layered = false, knockout = knockout, element = element))
@@ -1432,7 +1466,7 @@ public class ComposeCanvas internal constructor(
             drawScope.drawContext.canvas.restore()
         }
         drawScope = element.savedScope
-        elementBounds = element.savedElement
+        surface = element.savedSurface
         saves.addAll(element.savedSaves)
         clipBounds.clear()
         clipBounds.addAll(element.savedClips)

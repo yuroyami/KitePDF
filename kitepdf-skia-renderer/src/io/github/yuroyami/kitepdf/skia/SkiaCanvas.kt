@@ -947,7 +947,7 @@ public class SkiaCanvas(canvas: SkCanvas) : KiteCanvas {
         // The surface has its own device pixels, so the boxes that a raster step is cut to move with it.
         fun onSurface(b: DoubleArray) = doubleArrayOf(b[0] - left, b[1] - top, b[2] - left, b[3] - top)
         for (i in clipBounds.indices) clipBounds[i] = onSurface(clipBounds[i])
-        pageBounds = pageBounds?.let(::onSurface)
+        pageBounds = doubleArrayOf(0.0, 0.0, width.toDouble(), height.toDouble())
         groups.addLast(Group(layered = false, knockout = knockout, element = element))
         return true
     }
@@ -1026,11 +1026,11 @@ public class SkiaCanvas(canvas: SkCanvas) : KiteCanvas {
         val mask = maskFor(kind, transfer, bounds, maskBBox, maskCtm, renderMask)
         // ISO 32000-1, 11.6.4.3 and 11.3.5: the mask scales the shape of each paint, which still
         // blends with the real backdrop in its own mode. Skia reads back only the canvas under
-        // every layer, so outside one the content paints over a copy of the backdrop, and the mask
-        // mixes it in: backdrop x (1 - m) + content x m, a DstOut of the page by the mask and the
-        // masked content added with Plus (#764). Inside a layer the content layer starts
+        // every layer, the page's or a raster step's (#1340), so outside one the content paints
+        // over a copy of the backdrop, and the mask mixes it in: backdrop x (1 - m) + content x m,
+        // a DstOut of the page by the mask and the masked content added with Plus (#764). Inside a layer the content layer starts
         // transparent, where a blend mode sees no backdrop.
-        val backdrop = if (layers == 0 && stepDepth == 0 && !knockingOut) readBackdrop(maskBBox, maskCtm) else null
+        val backdrop = if (layers == 0 && !knockingOut) readBackdrop(maskBBox, maskCtm) else null
         if (backdrop != null) {
             try {
                 mask(SkiaBlendMode.DST_OUT)
@@ -1077,7 +1077,7 @@ public class SkiaCanvas(canvas: SkCanvas) : KiteCanvas {
     /** The device pixels of a box, read back from the canvas, and where they go. */
     private class Backdrop(val image: Image, val x: Int, val y: Int)
 
-    /** The pixels under [box] under [ctm], cut to the page, or null where the canvas cannot read them. */
+    /** The pixels under [box] under [ctm], cut to the page or to the box of a raster step, or null where the canvas cannot read them. */
     private fun readBackdrop(box: KiteRectangle, ctm: KiteMatrix): Backdrop? {
         val b = box.normalized()
         val corners = KitePath.Builder().apply {

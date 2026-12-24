@@ -129,6 +129,26 @@ class AndroidSoftMaskTest {
     }
 
     @Test
+    fun a_masked_paint_in_a_group_keeps_its_blend_mode() {
+        // A blue square, then a red Multiply under an opaque mask, in a group at half alpha over
+        // white: the group is black there, so the page is grey. It came out purple (#1340).
+        for (isolated in listOf(false, true)) {
+            val content = "0 0 1 rg 100 0 100 100 re f /GM gs 1 0 0 rg 100 0 100 100 re f"
+            val group = "<< /Type /XObject /Subtype /Form /BBox [0 0 200 200] /Group << /S /Transparency /I $isolated >> " +
+                "/Resources << /ExtGState << /GM << /BM /Multiply /SMask << /S /Luminosity /G 6 0 R >> >> >> >> " +
+                "/Length ${content.length} >>\nstream\n$content\nendstream"
+            val bitmap = renderOnBitmap(
+                testPage(
+                    "/GH gs /Fm1 Do",
+                    "/ExtGState << /GH << /ca 0.5 >> >> /XObject << /Fm1 5 0 R >>",
+                    listOf(group, groupForm("1 g 0 0 200 200 re f", "")),
+                ),
+            )
+            bitmap.assertPixel(150, 150, listOf(128, 128, 128))
+        }
+    }
+
+    @Test
     fun a_luminosity_mask_group_painted_at_half_alpha_composites_over_black() {
         // ISO 32000-1, 11.6.5.2: the group composites over its black backdrop before its
         // luminosity is read, so white at half alpha gives a mask of half, not of one.
