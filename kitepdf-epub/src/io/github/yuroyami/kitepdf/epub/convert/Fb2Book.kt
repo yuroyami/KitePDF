@@ -65,6 +65,16 @@ internal object Fb2Book {
         val fileOf = HashMap<String, String>()
         val chapters = ArrayList<Pair<String, List<KiteXmlNode.Element>>>()
         val sections = main?.children("section").orEmpty()
+        // A section inside another needs an id, or its entry in the contents goes to the start of the chapter.
+        var made = 0
+        fun name(section: KiteXmlNode.Element) {
+            for (s in section.children("section")) {
+                made++
+                if (s.attrs["id"] == null && s.child("title") != null) s.attrs = s.attrs + ("id" to "kite-section-$made")
+                name(s)
+            }
+        }
+        sections.forEach(::name)
         val before = main?.children?.filterIsInstance<KiteXmlNode.Element>()?.filter { local(it.tag) != "section" }.orEmpty()
         if (sections.isEmpty()) chapters += "ch1.xhtml" to (main?.children?.filterIsInstance<KiteXmlNode.Element>().orEmpty())
         else sections.forEachIndexed { i, s -> chapters += "ch${i + 1}.xhtml" to (if (i == 0) before + s else listOf(s)) }
