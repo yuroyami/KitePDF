@@ -884,7 +884,7 @@ public class KiteDocViewState(
             val page = pageAt(slot) as? PdfPage ?: continue
             for (annotation in page.annotations) {
                 if (annotation.subtype != io.github.yuroyami.kitepdf.PdfAnnotation.Subtype.Widget) continue
-                val rect = annotation.rect
+                val rect = page.annotationArea(annotation)
                 val hit = page.widgetAt((rect.left + rect.right) / 2, (rect.bottom + rect.top) / 2, handler.formState) ?: continue
                 val field = hit.field
                 val name = field.fullyQualifiedName

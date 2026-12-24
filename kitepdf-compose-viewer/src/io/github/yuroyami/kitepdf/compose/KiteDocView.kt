@@ -592,7 +592,7 @@ private fun linkTap(
             val doc = state.document as? PdfDocument ?: return false
             for (ann in page.annotations.asReversed()) {
                 if (ann.subtype != PdfAnnotation.Subtype.Link || ann.isHidden) continue
-                val r = ann.rect
+                val r = page.annotationArea(ann)
                 if (hit.x < r.left || hit.x > r.right || hit.y < r.bottom || hit.y > r.top) continue
                 val rawDest = ann.rawDestination
                     ?: (ann.action as? PdfAction.GoTo)?.destination

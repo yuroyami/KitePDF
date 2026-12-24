@@ -295,6 +295,9 @@ public class PageRenderer(
     /** The page crop box, so a soft mask whose /BBox cannot be read still covers only the page (#255). */
     private var pageCropBox: io.github.yuroyami.kitepdf.core.KiteRectangle? = null
 
+    /** How far the page shows turned, which an annotation with NoRotate does not follow (#1080). */
+    private var pageRotation: Int = 0
+
     /** Form-XObject nesting depth. It guards self/transitively-recursive `Do`. */
     private var formDepth = 0
 
@@ -359,6 +362,7 @@ public class PageRenderer(
         pageBaseCtm = deviceCtm
         patternBaseCtm = deviceCtm
         pageCropBox = page.cropBox
+        pageRotation = page.rotationNormalized
         pageDeviceBounds = deviceBounds(page.cropBox, deviceCtm)
         formDepth = 0
         dispatchedOps = 0L
@@ -411,6 +415,7 @@ public class PageRenderer(
         pageBaseCtm = deviceCtm
         patternBaseCtm = deviceCtm
         pageCropBox = page.cropBox
+        pageRotation = page.rotationNormalized
         pageDeviceBounds = deviceBounds(page.cropBox, deviceCtm)
         formDepth = 0
         dispatchedOps = 0L
@@ -570,9 +575,9 @@ public class PageRenderer(
         val liveAppearance = liveWidgetAppearance(annot) ?: neededAppearance(annot)
         val stream = annot.appearanceStream
         when {
-            liveAppearance != null -> renderAppearanceForRect(liveAppearance, annot.rect, state)
+            liveAppearance != null -> renderAppearance(liveAppearance, annot, state)
             // The stream brings its own transparency, so /CA plays no part (Table 170, #1063).
-            stream != null -> renderAppearanceForRect(stream, annot.rect, state, noZoom = annot.isNoZoom)
+            stream != null -> renderAppearance(stream, annot, state, noZoom = annot.isNoZoom)
             // A state-keyed appearance whose /AS names no entry paints nothing (#59).
             hasStateAppearances(annot) -> Unit
             else -> withOpacity(annot, state) { synthesizeAppearance(annot, state) }
@@ -582,7 +587,7 @@ public class PageRenderer(
     /**
      * Draws with [draw] the shapes that stand for [annot], which has no appearance stream, as one object
      * at its `/CA` (ISO 32000-1, 12.5.6.2, Table 170, #1063). The icon of a note or a stamp takes its
-     * opacity in [renderAppearanceForRect], and a widget or a link is no markup annotation, so has none.
+     * opacity in [renderAppearance], and a widget or a link is no markup annotation, so has none.
      */
     private fun withOpacity(annot: io.github.yuroyami.kitepdf.PdfAnnotation, state: GraphicsStack, draw: () -> Unit) {
         val opacity = if (annot.subtype in SHAPE_ANNOTATIONS) opacityOf(annot) else 1.0
@@ -684,56 +689,23 @@ public class PageRenderer(
      * [renderFormXObjectInner] when it draws the content (so the two compose to
      * BBox → transformed-box → Rect). Previously /Matrix was ignored, so a
      * rotated/skewed appearance landed off its /Rect.
+     *
+     * [AppearancePlacement] works the matrix out, NoZoom and NoRotate included.
      */
-    private fun renderAppearanceForRect(
+    private fun renderAppearance(
         appearance: PdfStream,
-        rect: io.github.yuroyami.kitepdf.core.KiteRectangle,
+        annot: io.github.yuroyami.kitepdf.PdfAnnotation,
         state: GraphicsStack,
         noZoom: Boolean = false,
         opacity: Double = 1.0,
     ) {
-        val bbox = missingAsNull { appearance.dict.getArray("BBox", resolver) }?.let { arr ->
-            io.github.yuroyami.kitepdf.core.KiteRectangle(
-                arr.getOrNull(0).toDouble(), arr.getOrNull(1).toDouble(),
-                arr.getOrNull(2).toDouble(), arr.getOrNull(3).toDouble(),
-            )
-        } ?: io.github.yuroyami.kitepdf.core.KiteRectangle(0.0, 0.0, rect.width, rect.height)
-
-        val matrix = missingAsNull { appearance.dict.getArray("Matrix", resolver) }?.let { arr ->
-            KiteMatrix(
-                arr.getOrNull(0).toDouble(), arr.getOrNull(1).toDouble(),
-                arr.getOrNull(2).toDouble(), arr.getOrNull(3).toDouble(),
-                arr.getOrNull(4).toDouble(), arr.getOrNull(5).toDouble(),
-            )
-        } ?: KiteMatrix.IDENTITY
-
-        // Step 1+2: transform the four BBox corners by /Matrix, enclose upright.
-        val corners = listOf(
-            matrix.transformPoint(bbox.left, bbox.bottom),
-            matrix.transformPoint(bbox.right, bbox.bottom),
-            matrix.transformPoint(bbox.right, bbox.top),
-            matrix.transformPoint(bbox.left, bbox.top),
-        )
-        val tbLeft = corners.minOf { it.first }; val tbRight = corners.maxOf { it.first }
-        val tbBottom = corners.minOf { it.second }; val tbTop = corners.maxOf { it.second }
-        val tbW = tbRight - tbLeft; val tbH = tbTop - tbBottom
-
-        // Step 3: A maps the transformed appearance box onto /Rect. A NoZoom
-        // annotation keeps its own size, the rectangle's upper-left corner fixed
-        // (§12.5.3, Table 165), which is exact at 72 dpi, as MuPDF does it (#63).
-        val mapping = if (noZoom) {
-            KiteMatrix(1.0, 0.0, 0.0, 1.0, rect.left - tbLeft, rect.top - tbTop)
-        } else {
-            val sx = if (tbW != 0.0) rect.width / tbW else 1.0
-            val sy = if (tbH != 0.0) rect.height / tbH else 1.0
-            KiteMatrix(sx, 0.0, 0.0, sy, rect.left - tbLeft * sx, rect.bottom - tbBottom * sy)
-        }
+        val mapping = AppearancePlacement.matrix(appearance, annot, noZoom, pageRotation, resolver)
 
         // The opacity applies once, to the finished appearance, not to each paint in it (#163).
         val grouped = opacity < 1.0
         if (grouped) {
             canvas.beginTransparencyGroup(
-                bbox = rect, ctm = state.current.ctm, isolated = true, knockout = false,
+                bbox = AppearancePlacement.area(annot, pageRotation, resolver), ctm = state.current.ctm, isolated = true, knockout = false,
                 alpha = opacity, blendMode = KiteBlendMode.Normal,
             )
         }
@@ -829,7 +801,7 @@ public class PageRenderer(
                 val appearance = choiceAppearance(annot) ?: io.github.yuroyami.kitepdf.writer.FieldAppearance.synthesize(
                     annot.raw, rect.width, rect.height, resolver,
                 )
-                if (appearance != null) renderAppearanceForRect(appearance, rect, state)
+                if (appearance != null) renderAppearance(appearance, annot, state)
             }
             Subtype.Link -> {
                 // §12.5.4: a declared width of 0 means "no visible border", which is what a link
@@ -848,7 +820,7 @@ public class PageRenderer(
             // so each gets a small appearance of its own, as MuPDF draws them on load (#164).
             Subtype.Text, Subtype.FileAttachment, Subtype.Caret, Subtype.Stamp, Subtype.FreeText ->
                 io.github.yuroyami.kitepdf.writer.AnnotationAppearance.synthesize(annot, resolver)?.let {
-                    renderAppearanceForRect(it, rect, state, noZoom = annot.isNoZoom, opacity = opacityOf(annot))
+                    renderAppearance(it, annot, state, noZoom = annot.isNoZoom, opacity = opacityOf(annot))
                 }
             else -> { /* other annotations: nothing without /AP */ }
         }

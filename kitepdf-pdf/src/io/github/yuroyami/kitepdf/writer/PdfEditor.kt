@@ -705,6 +705,7 @@ public class PdfEditor internal constructor(
         val ref = pageReference(page)
         val pageDict = effectivePageDict(ref)
         val annots = runCatching { pageDict.getArray("Annots", effective) }.getOrNull()?.items ?: return
+        val rotation = shownRotation(page, pageDict)
         val needs = runCatching { base.acroForm?.needAppearances == true }.getOrDefault(false)
         val resources = LinkedHashMap(effectiveResources(ref, page)?.map ?: emptyMap())
         val xobjects = LinkedHashMap((resources["XObject"]?.resolve(effective) as? PdfDictionary)?.map ?: emptyMap())
@@ -743,7 +744,7 @@ public class PdfEditor internal constructor(
             val name = fresh("KFl", xobjects)
             xobjects[name] = appearance
             val stream = appearance.resolve(effective) as PdfStream
-            val m = appearanceMatrix(stream, annot.rect, annot.isNoZoom)
+            val m = io.github.yuroyami.kitepdf.render.AppearancePlacement.matrix(stream, annot, annot.isNoZoom, rotation, effective)
             drawn.append("q ")
             drawn.append("${fmtNum(m.a)} ${fmtNum(m.b)} ${fmtNum(m.c)} ${fmtNum(m.d)} ${fmtNum(m.e)} ${fmtNum(m.f)} cm /$name Do Q\n")
             (item as? PdfReference)?.let(flattened::add)
@@ -788,25 +789,10 @@ public class PdfEditor internal constructor(
         }
     }
 
-    /** The matrix that puts [appearance] on [rect], as ISO 32000-1, 12.5.5 asks and the renderer does. */
-    private fun appearanceMatrix(appearance: PdfStream, rect: io.github.yuroyami.kitepdf.core.KiteRectangle, noZoom: Boolean): io.github.yuroyami.kitecanvas.vector.KiteMatrix {
-        fun nums(key: String) = (appearance.dict[key]?.resolve(effective) as? io.github.yuroyami.kitepdf.core.parser.PdfArray)?.map {
-            when (val v = it.resolve(effective)) {
-                is PdfInt -> v.value.toDouble()
-                is io.github.yuroyami.kitepdf.core.parser.PdfReal -> v.value
-                else -> 0.0
-            }
-        }
-        val b = nums("BBox")?.takeIf { it.size == 4 } ?: listOf(0.0, 0.0, rect.width, rect.height)
-        val mv = nums("Matrix")?.takeIf { it.size == 6 }
-        val matrix = mv?.let { io.github.yuroyami.kitecanvas.vector.KiteMatrix(it[0], it[1], it[2], it[3], it[4], it[5]) } ?: io.github.yuroyami.kitecanvas.vector.KiteMatrix.IDENTITY
-        val corners = listOf(matrix.transformPoint(b[0], b[1]), matrix.transformPoint(b[2], b[1]), matrix.transformPoint(b[2], b[3]), matrix.transformPoint(b[0], b[3]))
-        val left = corners.minOf { it.first }; val right = corners.maxOf { it.first }
-        val bottom = corners.minOf { it.second }; val top = corners.maxOf { it.second }
-        if (noZoom) return io.github.yuroyami.kitecanvas.vector.KiteMatrix(1.0, 0.0, 0.0, 1.0, rect.left - left, rect.top - top)
-        val sx = if (right - left != 0.0) rect.width / (right - left) else 1.0
-        val sy = if (top - bottom != 0.0) rect.height / (top - bottom) else 1.0
-        return io.github.yuroyami.kitecanvas.vector.KiteMatrix(sx, 0.0, 0.0, sy, rect.left - left * sx, rect.bottom - bottom * sy)
+    /** How far [page] shows turned now, in `{0, 90, 180, 270}`: [pageDict] holds what this editor changed. */
+    private fun shownRotation(page: PdfPage, pageDict: PdfDictionary): Int {
+        val degrees = (pageDict["Rotate"]?.resolve(effective) as? PdfInt)?.value ?: page.rotation.toLong()
+        return (((degrees % 360 + 360) % 360 + 45) / 90 * 90 % 360).toInt()
     }
 
     /** Takes `/AcroForm` out of the catalog once its `/Fields` is empty. */
@@ -1662,7 +1648,7 @@ public class PdfEditor internal constructor(
             pageResources?.getDict("XObject", effective)?.get(name) as? PdfReference
         }.toSet()
         val droppedAnnots = ArrayList<PdfReference>()
-        newPage = pruneIntersectingAnnots(newPage, regions, droppedAnnots)
+        newPage = pruneIntersectingAnnots(newPage, shownRotation(page, pageDict), regions, droppedAnnots)
         // Stage the page first: what follows reads effective objects, and a widget's
         // field is only reachable through the /Annots this call just rewrote.
         updateObject(ref, newPage)
