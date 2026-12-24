@@ -1093,7 +1093,7 @@ public class SvgImage private constructor(
             val gradient = paint.fillRef?.let { gradientFor(it, path, paint) }
             val pattern = if (gradient == null) paint.fillRef?.let { patternFor(it, path, paint) } else null
             if (gradient != null) {
-                paintGradient(gradient.first, gradient.second, path, ctm, paint.opacity * paint.fillOpacity * paint.fillAlpha, canvas)
+                paintGradient(gradient.first, gradient.second, path, ctm, paint.opacity * paint.fillOpacity * paint.fillAlpha, canvas, paint.evenOdd)
             } else if (pattern != null) {
                 paintPattern(pattern, path, paint.evenOdd, ctm, paint.opacity * paint.fillOpacity * paint.fillAlpha, paint, canvas, load, depth, stop)
             } else {
@@ -1143,7 +1143,23 @@ public class SvgImage private constructor(
      */
     private fun paintGradient(
         g: SvgGradient.Parsed, local: KiteMatrix, region: KitePath, ctm: KiteMatrix, alpha: Double, canvas: KiteCanvas,
+        evenOdd: Boolean = false,
     ) {
+        if (evenOdd) {
+            // fillShading fills by the nonzero rule, so the even-odd rule goes in a clip (SVG 2, 13.4.2;
+            // #1346). The box filled in it is larger than the shape, so the clip alone makes the edge.
+            val b = boundsOf(region) ?: return
+            val w = b[2] - b[0]
+            val h = b[3] - b[1]
+            canvas.pushClip(region, ctm, evenOdd = true)
+            try {
+                val box = KitePath.Builder().apply { rectangle(b[0] - w / 8, b[1] - h / 8, w * 1.25, h * 1.25) }.build()
+                paintGradient(g, local, box, ctm, alpha, canvas)
+            } finally {
+                canvas.popClip()
+            }
+            return
+        }
         val inverse = local.invert() ?: return
         // The canvas maps the fill region by the gradient's matrix, so the region goes in gradient space.
         val inGradient = transformPath(region, inverse)

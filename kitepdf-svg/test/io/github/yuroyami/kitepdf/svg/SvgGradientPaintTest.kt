@@ -7,6 +7,20 @@ class SvgGradientPaintTest {
     private val full = "<rect width='100' height='100' fill='url(#g)'/>"
     private val redBlue = "<stop offset='0' stop-color='#f00'/><stop offset='1' stop-color='#00f'/>"
 
+    /** #1346 */
+    @Test
+    fun even_odd_leaves_the_hole_of_a_gradient_fill_open() {
+        val faded = "<stop offset='0' stop-color='#f00' stop-opacity='.5'/><stop offset='1' stop-color='#00f'/>"
+        val path = "<path fill='url(#g)' fill-rule='evenodd' d='M0 0H100V100H0Z M25 25H75V75H25Z'/>"
+        for (kind in listOf("linearGradient", "radialGradient")) for (stops in listOf(redBlue, faded)) {
+            val r = drawSvg("<$kind id='g'>$stops</$kind>$path")
+            r.assertPixel(0xFFFFFF, 50, 50, "$kind hole")
+            r.assertPixel(0xFFFFFF, 30, 70, "$kind hole")
+            val solid = drawSvg("<$kind id='g'>$stops</$kind>$full")
+            for ((x, y) in listOf(10 to 50, 50 to 10, 0 to 0, 99 to 99)) r.assertPixel(solid[x, y], x, y, "$kind ring")
+        }
+    }
+
     /** #1347: an offset smaller than an earlier one is raised to it, and the order stays (SVG 2, 14.2.4.3). */
     @Test
     fun a_stop_that_goes_back_takes_the_offset_before_it() {
