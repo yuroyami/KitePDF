@@ -1315,20 +1315,25 @@ private fun SinglePageLayout(
         )
         return
     }
-    PageBox(
-        page = only,
-        pageIndex = slot,
-        zoom = { state.zoom },
-        pan = { state.panOffset },
-        gestures = Modifier.kiteTransformGestures(state, zoomSpec, scope, onTap).kiteSelectionGestures(state, haptics),
-        settledZoom = settledZoom,
-        renderSpec = renderSpec,
-        colors = colors,
-        onPageRendered = onPageRendered,
-        pagePlaceholder = pagePlaceholder,
-        state = state,
-        geometryInto = state,
-    )
+    // Each page has a slot of its own, as in a pager: the bitmap and the size of the old page stayed
+    // on screen, stretched, while the new one drew (#1314). It goes by the page and not by the slot
+    // number, which a chapter landing before the page moves.
+    key(state.anchorAt(slot)) {
+        PageBox(
+            page = only,
+            pageIndex = slot,
+            zoom = { state.zoom },
+            pan = { state.panOffset },
+            gestures = Modifier.kiteTransformGestures(state, zoomSpec, scope, onTap).kiteSelectionGestures(state, haptics),
+            settledZoom = settledZoom,
+            renderSpec = renderSpec,
+            colors = colors,
+            onPageRendered = onPageRendered,
+            pagePlaceholder = pagePlaceholder,
+            state = state,
+            geometryInto = state,
+        )
+    }
 }
 
 /* ── shared page slot (paged/single): letterbox fit + transform ───────────── */

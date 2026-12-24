@@ -22,7 +22,11 @@ import kotlin.test.Test
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.runtime.mutableIntStateOf
 
 /**
  * `SinglePage` names a page of the whole document, as for a PDF. A book that is still laying out
@@ -154,6 +158,48 @@ class SinglePageIndexSceneTest {
             layout = KiteDocLayout.Paged()
             driver.pumpUntil { backIsOn(it) }
             Unit
+        }
+    }
+
+    /** A new index shows the placeholder at the shape of the new page, never the old page, and renders the new page once (#1314). */
+    @Test
+    fun a_new_index_drops_the_old_page_at_once() {
+        for (zoom in listOf(1f, 3f)) {
+            val state = KiteDocViewState(
+                sizedPdf(200 to 300, 300 to 200) { page -> if (page == 0) flood(Color.Red, 200, 300) else flood(Color.Green, 300, 200) },
+            )
+            var index by mutableIntStateOf(0)
+            val held = java.util.concurrent.CountDownLatch(1)
+            releaseAtEnd { held.countDown() }
+            var hold = false
+            val rendered = java.util.Collections.synchronizedList(ArrayList<Pair<Int, Int>>())
+            val spec = KiteRenderSpec.Rasterized(canvasDecorator = { canvas ->
+                if (hold) held.await()
+                canvas
+            })
+            viewerSceneOf(state, 300, 300, content = {
+                KiteDocView(
+                    state = state, modifier = Modifier.fillMaxSize(), layout = KiteDocLayout.SinglePage(index), renderSpec = spec,
+                    onPageRendered = { page, image -> rendered += page to image.width },
+                    pagePlaceholder = { Box(Modifier.fillMaxSize().background(Color.Blue)) },
+                )
+            }) {
+                onTestUiThread { state.setZoom(zoom) }
+                driver.pumpUntil { it[150, 150] == Color.Red }
+                driver.pumpFrames(40)
+                rendered.clear()
+                hold = true
+                onTestUiThread { index = 1 }
+                val old = ArrayList<Int>()
+                repeat(20) { frame -> pixels(1).let { if (it[150, 150] != Color.Blue) old += frame } }
+                // The frame that takes the new index is the first.
+                assertTrue(old.isEmpty(), "zoom $zoom: the old page showed in frames $old")
+                assertEquals(1.5f, placeOf(1).let { it.width / it.height }, 0.02f)
+                held.countDown()
+                driver.pumpUntil { it[150, 150].let { c -> c.green > 0.9f && c.red < 0.1f && c.blue < 0.1f } }
+                driver.pumpFrames(60)
+                assertEquals(listOf(1), rendered.map { it.first }, "zoom $zoom: the new page rendered as $rendered")
+            }
         }
     }
 }
