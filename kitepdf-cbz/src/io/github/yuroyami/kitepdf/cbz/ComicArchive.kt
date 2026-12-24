@@ -22,13 +22,17 @@ internal interface ComicArchive {
 
     /** The first [maxBytes] bytes of [name], or null when it is absent or unreadable. */
     fun readPrefix(name: String, maxBytes: Int): ByteArray?
+
+    /** The length of [name] in bytes, or null when the archive does not say. */
+    fun sizeOf(name: String): Long?
 }
 
 /** A CBZ, through KitePDF's lenient [ZipReader]. */
-internal class ZipComicArchive(private val zip: ZipReader) : ComicArchive {
+internal class ZipComicArchive(val zip: ZipReader) : ComicArchive {
     override val names: Collection<String> get() = zip.names
     override fun read(name: String): ByteArray? = zip.read(name)
     override fun readPrefix(name: String, maxBytes: Int): ByteArray? = zip.readPrefix(name, maxBytes)
+    override fun sizeOf(name: String): Long? = zip.entry(name)?.uncompressedSize?.takeIf { it >= 0 }
 }
 
 /**
@@ -51,6 +55,8 @@ internal class OtherComicArchive private constructor(private val reader: Archive
         val e = entries[name] ?: return null
         return lock.withLock { runCatching { reader.readPrefix(e, maxBytes) }.getOrNull() }
     }
+
+    override fun sizeOf(name: String): Long? = entries[name]?.size?.takeIf { it >= 0 }
 
     /**
      * Throws [KiteFormatException] when [name] cannot be read, with ArchiveKodec's reason. A RAR 4
