@@ -768,7 +768,7 @@ public object TextExtractor {
     private val LIGATURE_LETTERS = arrayOf("ff", "fi", "fl", "ffi", "ffl", "st", "st")
 
     /** Form nesting and operations read per page, the renderer's bounds. */
-    private const val MAX_FORM_DEPTH = 15
+    private const val MAX_FORM_DEPTH = 28
     private const val MAX_OPS = 20_000_000L
 
     /** The depth of the renderer's graphics state stack, MuPDF's limit. */

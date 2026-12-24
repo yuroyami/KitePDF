@@ -309,6 +309,7 @@ public class PageRenderer(
         markedContentStack.clear()
         ocHiddenDepth = 0
         clipCapWarned = false
+        nestingCapWarned = false
         canvas.beginPage(page.rotatedWidth, page.rotatedHeight, deviceCtm)
         try {
             renderAnnotations(page, GraphicsStack(GraphicsState(ctm = deviceCtm)), annotations)
@@ -365,6 +366,7 @@ public class PageRenderer(
         markedContentStack.clear()
         ocHiddenDepth = 0
         clipCapWarned = false
+        nestingCapWarned = false
         markedContentOverflow = 0
         deepestMarkedContent = 0
         clipSaveFloor = 0
@@ -1048,15 +1050,35 @@ public class PageRenderer(
          *  ref-less entries) skips the resource cache. */
         objectNumber: Long? = null,
     ) {
-        // Recursion guard: a form that (transitively) draws itself would overflow
-        // the native stack on malformed/malicious input.
-        if (formDepth >= MAX_FORM_DEPTH) return
+        // A form that draws itself, or a ring of forms, paints nothing when it comes round, as
+        // MuPDF's cycle check for XObjects does. The object number tells it, since the resolver may
+        // read the stream again; a form without a number is told by its stream (#1069).
+        val key: Any = objectNumber ?: formStream
+        if (activeForms.any { it === key || (it is Long && it == key) } || !canNest()) return
+        activeForms.addLast(key)
         formDepth++
         try {
             renderFormXObjectInner(formStream, parentState, objectNumber)
         } finally {
             formDepth--
+            activeForms.removeLast()
         }
+    }
+
+    /** The forms being drawn, each by its object number, or by its stream when it has none (#1069). */
+    private val activeForms = ArrayDeque<Any>()
+
+    // True once this page left out content past MAX_FORM_DEPTH, so it warns once (#1069).
+    private var nestingCapWarned = false
+
+    /** Whether one more content stream may start inside the current one. Warns the first time it may not. */
+    private fun canNest(): Boolean {
+        if (formDepth < MAX_FORM_DEPTH) return true
+        if (!nestingCapWarned) {
+            nestingCapWarned = true
+            kiteWarn { "render: content nested more than $MAX_FORM_DEPTH streams deep is left out" }
+        }
+        return false
     }
 
     private fun isTransparencyGroup(form: PdfStream): Boolean =
@@ -1923,7 +1945,7 @@ public class PageRenderer(
         // in the spec, so it is salvage: a pattern already painting paints nothing when it comes round
         // again, and cell nesting counts toward the form depth. Without this the render recursed until
         // the stack ran out (#972).
-        if (formDepth >= MAX_FORM_DEPTH || !activeTilings.add(pat)) return
+        if (!canNest() || !activeTilings.add(pat)) return
         formDepth++
         try {
             renderTilingCells(pat, clipPath, s, evenOdd, alpha, color, patternCtm, i0, i1, j0, j1)
@@ -2316,6 +2338,7 @@ public class PageRenderer(
         val sub = PageRenderer(target, resolver)
         sub.cancellation = cancellation
         sub.formDepth = formDepth
+        sub.nestingCapWarned = nestingCapWarned
         sub.dispatchedOps = dispatchedOps
         sub.activeMaskGroups = activeMaskGroups
         try {
@@ -2324,6 +2347,7 @@ public class PageRenderer(
         } finally {
             activeMaskGroups.removeAt(activeMaskGroups.lastIndex)
             dispatchedOps = sub.dispatchedOps
+            nestingCapWarned = sub.nestingCapWarned
             if (sub.cancelled) cancelled = true
         }
     }
@@ -2843,7 +2867,7 @@ public class PageRenderer(
         for (b in bytes) {
             val code = b.toInt() and 0xFF
             val proc = data.nameForCode[code]?.let { data.charProcs[it] }
-            if (!hidden && !invisible && !readsText && proc != null && formDepth < MAX_FORM_DEPTH) {
+            if (!hidden && !invisible && !readsText && proc != null && canNest()) {
                 formDepth++
                 try {
                     val glyphToUser = textToUser
@@ -3038,8 +3062,12 @@ public class PageRenderer(
         // Past this many cells a fill paints nothing; the operator budget bounds the work as well. At
         // 20,000 a fine hatch over a Letter page vanished (#769).
         const val MAX_TILES = 250_000L
-        /** Max Form-XObject nesting depth before bailing (recursion guard). */
-        const val MAX_FORM_DEPTH = 15
+        /**
+         * How deep forms, tiling cells, Type 3 glyphs and soft mask groups may nest in each other.
+         * It only protects the stack, since a stream that draws itself is stopped before (#1069).
+         * A secondary thread of an Apple platform has 512 KB, the smallest stack KitePDF runs on.
+         */
+        const val MAX_FORM_DEPTH = 28
 
         /**
          * The pixels a knockout group composited from rasters may render, three renders of its
