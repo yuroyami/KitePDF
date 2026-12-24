@@ -246,9 +246,9 @@ public fun KiteDocView(
     /** Called before links for a saved highlight. Return true to consume the tap. */
     onHighlightTap: ((KiteHighlight) -> Boolean)? = null,
     /**
-     * Runs the scripts of a book's chapters, when the host wants them run (#41).
-     * `EpubScriptRunner` of `kitepdf-javascript` is one; without a handler a scripted chapter
-     * shows what its markup shows, which is the default.
+     * Runs the scripts of a book's chapters, or of an SVG, when the host wants them run (#41, #1377).
+     * `EpubScriptRunner` and `SvgScriptRunner` of `kitepdf-javascript` are such handlers; without one a
+     * scripted chapter shows what its markup shows, which is the default.
      *
      * With a handler the viewer runs a scripted chapter's scripts when the reader first reaches
      * it, gives each tap on one of its pages to the scripts before it follows a link there, and
@@ -939,7 +939,7 @@ private fun androidx.compose.foundation.lazy.LazyItemScope.ContinuousPageItem(
     /** The strip's rasterizer, which every slot shares, or null for a vector strip. */
     rasterizer: KitePageRasterizer?,
 ) {
-    val aspect = kitePageAspect(page)
+    val aspect = state.aspectOf(page)
     val slotDensity = LocalDensity.current
     val sizing = Modifier.stripSlot(orientation, aspect, lengthLimitPx) {
         with(slotDensity) {
@@ -1361,7 +1361,7 @@ private fun PageBox(
         contentAlignment = Alignment.Center,
     ) {
         val density = LocalDensity.current
-        val aspect = kitePageAspect(page)
+        val aspect = state.aspectOf(page)
         val fit = if (fitWidth && constraints.maxWidth > 0 && constraints.maxHeight > 0) {
             // As a Float first: a very long page overflows an Int.
             IntSize(constraints.maxWidth, (constraints.maxWidth / aspect).coerceIn(1f, Int.MAX_VALUE / 2f).toInt())
@@ -2385,7 +2385,7 @@ private fun SpreadBox(
                 }
                 return
             }
-            val fit = fitWithin(regionWidth, fullH, kitePageAspect(page))
+            val fit = fitWithin(regionWidth, fullH, state.aspectOf(page))
             if (fit == IntSize.Zero) return
             val left = regionLeft + (regionWidth - fit.width) / 2f
             val top = (fullH - fit.height) / 2f
