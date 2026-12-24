@@ -884,7 +884,7 @@ internal class ParsedEpub(
         }
 
         /** META-INF/container.xml -> the OPF package path. */
-        private fun containerOpfPath(zip: ZipReader): String? {
+        internal fun containerOpfPath(zip: ZipReader): String? {
             val xml = zip.readText("META-INF/container.xml") ?: return null
             for (t in KiteXml.tokenize(xml)) {
                 // EPUB 3.3, the container file: full-path is a URL string relative to the root, so it
