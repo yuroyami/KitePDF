@@ -55,6 +55,32 @@ rect(0.0, 0.0, 50.0, 50.0).apply {
 
 The builder refuses what no reader can draw, such as a number that is not finite, path data with a mistake or an id that is there twice, with an `IllegalArgumentException` that says why. `buildCompressed()` gives an `.svgz`.
 
+## Accessibility
+
+`page.readingOrder()` gives what a screen reader says of an image, and `KiteDocView` gives it to the screen reader. It follows SVG Accessibility API Mappings 1.0, as browsers do. Give the image a title, a description and a language, and name the parts that mean something:
+
+```kotlin
+val svg = SvgBuilder(width = 200.0, height = 100.0)
+    .title("Sales by month")
+    .description("Sales rise from 10 kites in January to 50 in May.")
+    .attribute("xml:lang", "en")
+    .draw {
+        text("Sales", x = 10.0, y = 16.0, fontSize = 14.0).also { it["role"] = "heading"; it["aria-level"] = "1" }
+        group { rect(10.0, 80.0, 20.0, 10.0) }.title = "January: 10 kites"
+        group { rect(40.0, 40.0, 20.0, 50.0) }.title = "May: 50 kites"
+        // A frame that only decorates
+        rect(0.0, 0.0, 200.0, 100.0, fill = SvgPaint.None, stroke = SvgStroke(RgbColor.BLACK))
+    }
+    .build()
+```
+
+- An element with a name or a description is a picture. The name is its `aria-labelledby`, `aria-label` or `<title>`, and the description its `aria-describedby` or `<desc>`. A shape without either is not heard.
+- What is inside follows, unless the role of the element is `img` or `graphics-symbol`. Give the root `role="img"` when the title says it all.
+- Text is heard as it stands in the image. `role` makes it a heading, a list item, a table cell, code, a quote or a caption, and `aria-label` replaces its words.
+- `aria-hidden="true"` leaves an element out, with all that is inside it.
+
+For an image that a script changes, the order is that of the image as it is now.
+
 ## Change an image
 
 `edit()` opens an editor. What you do not change stays as it was, byte for byte: elements of other programs, comments, white space and the order of attributes. A new value for an attribute changes only the start tag that it is in.

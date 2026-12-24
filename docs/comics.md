@@ -78,6 +78,18 @@ The fields with a star are in the 2.1 draft only. A program that validates again
 
 The rating is rounded to one digit after the point, because the 2.1 draft allows no more.
 
+## Accessibility
+
+A page of a comic is a scan, so a screen reader finds one picture and no text. Its name is the bookmark that `ComicInfo.xml` gives the page, and `page.readingOrder()` also has the type of the page and the language of the comic. In `KiteDocView`, a page without a bookmark says "Image".
+
+Give the pages that matter a bookmark, and set the language. The bookmark is in the outline as well:
+
+```kotlin
+val editor = CbzDocument.open(bytes).edit()
+editor.metadata { language = "en" }
+editor.pageMetadata(0) { type = CbzPageType.FrontCover; bookmark = "Cover: a red kite over the sea" }
+```
+
 ## Edit a comic
 
 `edit()` gives a `CbzEditor`. The document itself does not change.
