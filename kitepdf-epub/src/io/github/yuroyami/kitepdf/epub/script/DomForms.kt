@@ -836,7 +836,12 @@ def(SVGAnimatedString.prototype, 'baseVal', function () { return animatedText(th
   if (s.attr === 'href' && K.attr(id, 'href') == null && K.attrNS(id, XLINK_NS, 'href') != null) setAttrNS(s.el, XLINK_NS, 'xlink', 'href', domString(v));
   else setAttr(s.el, s.attr, domString(v));
 });
-def(SVGAnimatedString.prototype, 'animVal', function () { return animatedText(this); });
+/* The element that has what an animation gives the attribute [attr] of [el] now, or [el] itself (#1378). */
+function moved(el, attr) { var id = K.motion('shadow', el.__id, attr); return id == null ? el : wrap(id); }
+def(SVGAnimatedString.prototype, 'animVal', function () {
+  var s = animatedOf(this), v = K.motion('value', s.el.__id, s.attr);
+  return v == null ? animatedText(this) : v;
+});
 defineInterface(SVGAnimatedString, 'SVGAnimatedString');
 function animatedString(el, attr) {
   return cachedList(el, 'animated ' + attr, function () {
@@ -866,11 +871,7 @@ var SVGTextContentElement = elementInterface('SVGTextContentElement', SVGGraphic
 constants(SVGTextContentElement, ['LENGTHADJUST_UNKNOWN', 'LENGTHADJUST_SPACING', 'LENGTHADJUST_SPACINGANDGLYPHS'], 0);
 var SVG_PARENTS = {
   __proto__: null, E: SVGElement, G: SVGGraphicsElement, M: SVGGeometryElement, C: SVGTextContentElement,
-  N: elementInterface('SVGAnimationElement', SVGElement, '', function (p) {
-    p.beginElement = function () { idOf(this); };
-    p.endElement = function () { idOf(this); };
-    p.getStartTime = function () { idOf(this); return 0; };
-  }),
+  N: elementInterface('SVGAnimationElement', SVGElement, ''),
   R: elementInterface('SVGGradientElement', SVGElement, '', animatedHref),
   P: elementInterface('SVGTextPositioningElement', SVGTextContentElement),
   F: elementInterface('SVGComponentTransferFunctionElement', SVGElement)

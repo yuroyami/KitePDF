@@ -437,6 +437,15 @@ public class EpubDocument internal constructor(
     internal fun scriptRulesOf(chapter: Int, frame: String?): List<StyleRule> =
         (if (frame == null) parsed.layoutSpine(chapter) else parsed.frameLayoutSpine(chapter, frame))?.rules.orEmpty()
 
+    /** The scripts of [chapter] run on [clock], and its pages move on it (#1378). */
+    internal fun setScriptClock(chapter: Int, clock: () -> Long) {
+        stage?.let { it.image.clock = clock } ?: parsed.setScriptClock(chapter, clock)
+    }
+
+    internal fun scriptTimeOf(chapter: Int): Long? = parsed.scriptTime(chapter)
+
+    internal fun showsSvg(url: String): Boolean = parsed.namesSvg(url)
+
     /** What [rules] declare for the elements of [svg], an outermost `svg` of a script's own tree for [chapter] (#1377). */
     internal fun scriptSvgStyleOf(chapter: Int, rules: List<StyleRule>, svg: KiteXmlNode.Element): ((KiteXmlNode.Element) -> String?)? {
         val (width, height) = scriptViewportOf(chapter)
@@ -630,11 +639,11 @@ public class EpubDocument internal constructor(
      * or null when it shows nothing. [ancestors] are the documents of the frames around it, which
      * it does not show again.
      */
-    internal fun framePage(chapter: Int, href: String, width: Double, height: Double, ancestors: Set<String> = emptySet()): EpubPage? {
+    internal fun framePage(chapter: Int, href: String, width: Double, height: Double, ancestors: Set<String> = emptySet(), moment: EpubMoment? = null): EpubPage? {
         val path = framePathOf(href) ?: return null
         if (path in ancestors || ancestors.size >= MAX_FRAME_DEPTH || width <= 0.0 || height <= 0.0) return null
         if (parsed.frameSpine(path) == null) return null
-        return EpubPage(this, chapter, 0, width, height, EpubPage.FrameView(path, ancestors + path))
+        return EpubPage(this, chapter, 0, width, height, EpubPage.FrameView(path, ancestors + path), moment)
     }
 
     /**
@@ -2454,6 +2463,8 @@ public class EpubPage internal constructor(
     private val pageHeight: Double,
     /** The frame this page paints, when it is the page of a frame's document rather than of [chapter] (#528). */
     private val frame: FrameView? = null,
+    /** The time that this page shows, for one that [motion] gave, or null for the page as it stands (#1378). */
+    private val moment: EpubMoment? = null,
 ) : KitePage {
 
     /** The document of a frame of [chapter], and the documents of the frames around it, its own included (#528). */
@@ -2495,7 +2506,7 @@ public class EpubPage internal constructor(
         // eight levels down, painted k^7 frames (#987). The count rides on the cancellation.
         val budget = cancellation as? FrameBudget ?: FrameBudget(cancellation)
         if (++budget.frames > MAX_FRAMES_PAINTED) return true
-        val inner = doc.framePage(chapter, info.href, box.drawWidth, box.drawHeight, frame?.documents ?: setOf(doc.chapterPath(chapter))) ?: return true
+        val inner = doc.framePage(chapter, info.href, box.drawWidth, box.drawHeight, frame?.documents ?: setOf(doc.chapterPath(chapter)), moment) ?: return true
         val clip = KitePath.Builder().apply { rectangle(left, bottom, box.drawWidth, box.drawHeight) }.build()
         canvas.pushClip(clip, ctm, evenOdd = false)
         inner.paintFrame(canvas, ctm.concat(KiteMatrix.translation(left, bottom)), budget)
@@ -3227,7 +3238,7 @@ public class EpubPage internal constructor(
             if (svg != null) {
                 val m = KiteMatrix(dw / intrinsicW, 0.0, 0.0, -dh / intrinsicH, x, y + dh)
                 if (canvas is SvgPlacements) canvas.placed += svg to deviceCtm.concat(m)
-                else svg.render(canvas, deviceCtm.concat(m), svgLoader(baseDir))
+                else if (moment?.render(svg, canvas, deviceCtm.concat(m), svgLoader(baseDir)) != true) svg.render(canvas, deviceCtm.concat(m), svgLoader(baseDir))
             } else if (image != null) {
                 val m = KiteMatrix(dw, 0.0, 0.0, dh, x, y)
                 // An animated image draws the frame its player is on (#939).
@@ -3717,6 +3728,53 @@ public class EpubPage internal constructor(
             for (line in page.lines) for (im in line.images) im.image?.animation?.let(out::add)
             return out.toList()
         }
+
+    /** This page at [moment]. */
+    internal fun at(moment: EpubMoment): EpubPage = EpubPage(doc, chapter, index, pageWidth, pageHeight, frame, moment)
+
+    @kotlin.concurrent.Volatile
+    private var moves: EpubMotion? = null
+
+    /**
+     * The animations of the SVGs on this page, SMIL and CSS, all on one clock: an `svg` in the text,
+     * and an SVG file that an `img`, a background or an inline frame shows (#1378). Null when none
+     * moves, and while the page's content is out of memory: reading it never lays a dropped chapter
+     * out again. The page itself paints the pictures without their animations.
+     */
+    override val motion: io.github.yuroyami.kitepdf.core.KiteMotion?
+        get() {
+            if (moment != null || !isContentLoaded) return null
+            val page = laidOut()
+            if (!mayMove(page)) return null
+            val placements = SvgPlacements()
+            render(placements, displayToDeviceBase(), null)
+            val moving = LinkedHashSet<SvgImage>()
+            for ((svg, _) in placements.placed) if (svg !in moving && svg.motion != null) moving += svg
+            if (moving.isEmpty()) return null
+            val images = moving.toList()
+            moves?.takeIf { it.isOf(images) }?.let { return it }
+            return EpubMotion(this, images, clock = { doc.scriptTimeOf(chapter) }).also { moves = it }
+        }
+
+    /** Whether [page] shows an SVG at all, so a page of text pays only this look. */
+    private fun mayMove(page: PageRender): Boolean =
+        page.images.any { it.svg != null } || page.embedBoxes.isNotEmpty() || page.lines.any { line -> line.images.any { it.svg != null } } ||
+            page.decoBoxes.any { box -> box.style.backgroundLayers.any { layer -> (layer.image as? CssBackgroundImage.Url)?.let { doc.showsSvg(it.url) } == true } }
+
+    /** The elements at ([x], [y]) of the page inside [svg], an outermost `<svg>` of it that moves, as it looks at [millis], or null for one that stands still. */
+    internal fun movingAt(svg: KiteXmlNode.Element, x: Double, y: Double, millis: Long): List<KiteXmlNode.Element>? =
+        svgPointsAt(x, y).firstOrNull { it.first.source === svg }?.let { (image, px, py) -> image.motion?.elementsAt(px, py, millis) }
+
+    /** The `svg` elements of the text whose picture covers ([x], [y]) in display space, in painting order, each with the point in its own space. */
+    internal fun svgPointsAt(x: Double, y: Double): List<Triple<SvgImage, Double, Double>> = svgPlaces(laidOut()).mapNotNull { (svg, m) ->
+        val det = m.a * m.d - m.b * m.c
+        if (det == 0.0 || !det.isFinite()) return@mapNotNull null
+        val dx = x - m.e
+        val dy = y - m.f
+        val px = (dx * m.d - dy * m.c) / det
+        val py = (dy * m.a - dx * m.b) / det
+        if (px in 0.0..svg.width && py in 0.0..svg.height) Triple(svg, px, py) else null
+    }
 
     private fun buildMedia(page: PageRender): List<EpubMedia> = page.images.mapNotNull { box ->
         val info = box.media ?: return@mapNotNull null

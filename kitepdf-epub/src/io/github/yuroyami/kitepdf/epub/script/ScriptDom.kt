@@ -946,6 +946,20 @@ internal class ScriptDom(
         }
     }
 
+    /**
+     * An element like [el] and in its place, but with [value] in [localName], which no list of children
+     * holds, so nothing but its caller finds it (#1378). [kept] is one that this made before, to use again.
+     */
+    fun shadow(el: KiteXmlNode.Element, kept: KiteXmlNode.Element?, localName: String, value: String): KiteXmlNode.Element {
+        val out = kept ?: KiteXmlNode.Element(el.tag, el.attrs)
+        out.parent = el.parent
+        names[out] = nameOf(el)
+        val list = attributes(el).filterNot { it.namespace == null && it.localName == localName } + Attribute(null, null, localName, value)
+        attributeLists[out] = list
+        out.attrs = layoutAttributes(list, el.attrs)
+        return out
+    }
+
     /** The first element whose `id` is [id], in tree order. */
     fun byId(id: String): KiteXmlNode.Element? = find(root) { attr(it, "id") == id }
 

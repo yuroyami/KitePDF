@@ -97,7 +97,11 @@ internal object CssParser {
                 }
             }
             "font-face" -> parseFontFace(css.substring(brace + 1, close))?.let { faces.add(it) }
-            // @page / @keyframes / unknown: skip the whole block.
+            // The layout moves nothing, but an SVG in the document does (#1378). The rule has no
+            // selector, so it styles nothing, and it keeps its place and its media queries.
+            "keyframes", "-webkit-keyframes" ->
+                out.add(StyleRule(emptyList(), listOf(Declaration(KEYFRAMES, "@keyframes" + css.substring(j, close + 1).trimEnd() + "\n", false)), origin, media))
+            // @page / unknown: skip the whole block.
         }
         return close + 1
     }

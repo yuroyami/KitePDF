@@ -24,6 +24,7 @@ import io.github.yuroyami.kitepdf.epub.script.CssMatrixParser
 import io.github.yuroyami.kitepdf.epub.script.DOM_PRELUDE
 import io.github.yuroyami.kitepdf.epub.script.ScriptDom
 import io.github.yuroyami.kitepdf.epub.script.SvgHost
+import io.github.yuroyami.kitepdf.epub.script.SvgMotionHost
 import io.github.yuroyami.kitepdf.epub.script.WhatwgDecoder
 import io.github.yuroyami.kitepdf.epub.script.WhatwgEncoding
 import io.github.yuroyami.kitepdf.epub.script.WhatwgMimeType
@@ -184,7 +185,10 @@ public class EpubScriptSession(
         // The page of a standalone SVG counts its own pixels (#1377).
         if (stage.image.pages.none { it === page }) return false
         val scripts = open(0)?.main ?: return false
-        return tapElement(scripts, scripts.elementsFromPoint(x, y).firstOrNull(), x, y)
+        val motion = stage.image.image.motion ?: return tapElement(scripts, scripts.elementsFromPoint(x, y).firstOrNull(), x, y)
+        // A shape that moves is hit where it is drawn, and the ground between the shapes is the svg's (#1378).
+        val target = motion.elementsAt(x, y, now()).firstNotNullOfOrNull { scripts.dom.fromLayout[it] } ?: scripts.elementsFromPoint(x, y).lastOrNull()
+        return tapElement(scripts, target, x, y)
     }
 
     private suspend fun tapBookPage(page: EpubPage, x: Double, y: Double): Boolean {
@@ -208,13 +212,17 @@ public class EpubScriptSession(
         }
         if (scripts == null) return false
         val laid = at.elementAt(px, py)
-        val target = laid?.let { scripts.dom.fromLayout[it] }?.let { scripts.insideSvg(it, at.svgPlaceOf(laid), px, py).firstOrNull() ?: it }
+        // A shape that moves is hit where it is drawn (#1378).
+        val moving = laid?.let { at.movingAt(it, px, py, now()) }?.mapNotNull { scripts.dom.fromLayout[it] }
+        val target = laid?.let { scripts.dom.fromLayout[it] }?.let { (moving ?: scripts.insideSvg(it, at.svgPlaceOf(laid), px, py)).firstOrNull() ?: it }
         return tapElement(scripts, target, px / PT_PER_PX, py / PT_PER_PX)
     }
 
     private suspend fun tapElement(scripts: ChapterScripts, hit: KiteXmlNode.Element?, x: Double, y: Double): Boolean {
         val target = hit ?: scripts.dom.root.children.firstOrNull { it is KiteXmlNode.Element } ?: scripts.dom.root
-        val prevented = scripts.steps("tap", "__kite_tap(${scripts.dom.idOf(target)}, $x, $y)") == "true"
+        // A link to an animation begins it, so the viewer has nothing to follow (#1378).
+        val prevented = scripts.steps("tap", "__kite_tap(${scripts.dom.idOf(target)}, $x, $y)") == "true" ||
+            (target as? KiteXmlNode.Element)?.let(scripts.motion::follow) == true
         scripts.commit()
         settle()
         return prevented
@@ -225,8 +233,10 @@ public class EpubScriptSession(
         for (scripts in chapters.values.flatMap { it.all }) {
             if (scripts.timers == 0) continue
             scripts.steps("timers", "__kite_pump(${now()})")
+            scripts.tellMotion()
             val wait = scripts.nextTimer()
             scripts.commit()
+            scripts.awaited?.let { next = minOf(next ?: Long.MAX_VALUE, it) }
             if (wait != null && wait >= 0) next = minOf(next ?: Long.MAX_VALUE, wait.roundToLong())
         }
         settle()
@@ -294,6 +304,8 @@ public class EpubScriptSession(
             chapters.remove(eldest)?.let { if (it.timers > 0) dropped = true; it.close() }
         }
         if (dropped) timersChanged()
+        // Its pages move on the clock that its scripts read (#1378).
+        document.setScriptClock(chapter, now)
         val windows = ChapterWindows(chapter)
         for ((path, around) in all) { windows.parents[path] = around; windows.known += path }
         chapters[chapter] = windows
@@ -577,6 +589,14 @@ public class EpubScriptSession(
             layOut = { if (document.stage == null) layoutForMeasure() },
         )
 
+        /** The clocks of the SVGs of the live tree, and what their animations wait for (#1378). */
+        val motion = SvgMotionHost(
+            dom, svg::rootOf,
+            hostStyle = { root -> if (document.stage != null) null else document.scriptSvgStyleOf(chapter, svgRules(), root) },
+            keyframes = { if (document.stage != null) emptyList() else io.github.yuroyami.kitepdf.epub.css.keyframesIn(svgRules()) },
+            now = now,
+        )
+
         private var svgRulesVersion = -1
         private var svgRulesRead: List<io.github.yuroyami.kitepdf.epub.css.StyleRule> = emptyList()
 
@@ -633,7 +653,7 @@ public class EpubScriptSession(
 
         init {
             // A canvas of a tree that the script and every document let go keeps no context (#885).
-            dom.purged = { canvases.forget(it); svg.forget(it) }
+            dom.purged = { canvases.forget(it); svg.forget(it); motion.forget(it) }
             dom.listener = svg
         }
 
@@ -665,6 +685,11 @@ public class EpubScriptSession(
 
         /** The timers and frames its scripts wait on. */
         var timers = 0
+            get() = field + if (awaited != null) 1 else 0
+
+        /** How long until the scripts hear of an animation, as the last call left it, or null when they do not (#1378). */
+        var awaited: Long? = null
+            private set
 
         /** The fragment of the document's URL, which the book's document keeps for a chapter (#550). */
         private var fragment: String? = if (frame == null) document.fragmentOf(chapter) else null
@@ -749,7 +774,8 @@ public class EpubScriptSession(
          */
         fun commit() {
             val tree = try {
-                if (dom.dirty) dom.snapshot() else null
+                if (usable && motion.changed()) dom.dirty = true
+                if (dom.dirty) snapshot() else null
             } catch (failure: Throwable) {
                 if (failure is kotlinx.coroutines.CancellationException) throw failure
                 recordFailure(KiteScriptException("chapter $chapter, layout: ${failure::class.simpleName}: ${failure.message}", failure))
@@ -768,6 +794,17 @@ public class EpubScriptSession(
             // The blob URLs a measured tree names stay with it, as a committed one's do.
             document.blobUrls.settle(blobKey, tree ?: measured)
             measured = null
+            awaited = motion.untilHappening()
+        }
+
+        /** The copy of the tree for the layout, in which the animations of its SVGs go on (#1378). */
+        private fun snapshot(): KiteXmlNode.Element = dom.snapshot().also { motion.write(dom.toLayout) }
+
+        /** Tells the scripts which animations began, repeated or ended since they were last told. */
+        suspend fun tellMotion() {
+            val list = motion.happenings()
+            if (list.isEmpty()) return
+            steps("animation", "__kite_motion([" + list.joinToString(",") { if (it is String) "'" + it + "'" else it.toString() } + "])")
         }
 
         /** The tree a measurement laid out that no announcement has told the viewers of yet (#874). */
@@ -780,7 +817,7 @@ public class EpubScriptSession(
          */
         fun layoutForMeasure() {
             if (!dom.dirty) return
-            val tree = dom.snapshot()
+            val tree = snapshot()
             if (frame == null) document.replaceChapterTree(chapter, tree, announce = false)
             else document.replaceFrameTree(chapter, frame, tree, announce = false)
             measured = tree
@@ -848,6 +885,7 @@ public class EpubScriptSession(
             for (script in async) runScript(script, handlers.size)
             beforeLoad()
             steps("load", "__kite_loaded()")
+            motion.begin()
             commit()
         }
 
@@ -1072,6 +1110,8 @@ public class EpubScriptSession(
             }
             // The geometry of SVG elements, by the name of what is asked (#1377).
             def("svg") { args -> svg.call(args) }
+            // The animations of an SVG (#1378).
+            def("motion") { args -> motion.call(args) }
             def("fromPoint") { args -> elementsFromPoint(args.getOrNull(0) as? Double ?: 0.0, args.getOrNull(1) as? Double ?: 0.0).map(dom::idOf) }
             def("offsets") { args ->
                 element(args, 0)?.let(::offsetsOf)?.let { (parent, x, y) -> listOf(id(parent), x / PT_PER_PX, y / PT_PER_PX) }
@@ -1247,6 +1287,7 @@ public class EpubScriptSession(
 
         /** What `getComputedStyle` answers for [property] of [el]: the cascade's value, in CSS pixels. */
         private fun computed(el: KiteXmlNode.Element, property: String): String {
+            motion.valueOf(el, property)?.let { return it }
             val style = styleOf(el)
             fun px(pt: Double) = "${(pt / PT_PER_PX * 100).roundToLong() / 100.0}px".replace(".0px", "px")
             fun rgb(c: io.github.yuroyami.kitepdf.core.render.RgbColor, alpha: Double = 1.0): String {

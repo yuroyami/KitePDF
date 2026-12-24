@@ -38,3 +38,10 @@ internal class FontFaceRule(
 
 /** Everything the parser pulls from a stylesheet: style rules + `@font-face`s. */
 internal class ParsedCss(val rules: List<StyleRule>, val fontFaces: List<FontFaceRule>)
+
+/** The one declaration of the rule that an `@keyframes` is read as: its text, for an SVG in the document (#1378). */
+internal const val KEYFRAMES = "@keyframes"
+
+/** The text of the `@keyframes` in [rules]. */
+internal fun keyframesIn(rules: List<StyleRule>): List<String> =
+    rules.mapNotNull { rule -> rule.declarations.singleOrNull()?.takeIf { it.property == KEYFRAMES }?.value }

@@ -416,13 +416,14 @@ var SVGPreserveAspectRatio = svgDefine('SVGPreserveAspectRatio', function (p, I)
 });
 
 /* ---- the animated values, of SVG 2, 4.5.4 ----
-   Nothing animates here yet, so animVal is what baseVal is, as SVG 2 has it: the same object for a value that is one. */
+   animVal is what baseVal is, as SVG 2 has it, the same object for a value that is one, until an animation gives the
+   attribute a value: then it is the object of an element that has that value (#1378). */
 var svgAnimated = svgStates();
 function animatedInterface(name) {
   return svgDefine(name, function (p) {
     function get() { var s = stateIn(svgAnimated, this), g = s.get; return g(s.el, s.attr, s.extra); }
     def(p, 'baseVal', get, function (v) { var s = stateIn(svgAnimated, this), set = s.set; if (set) set(s.el, s.attr, s.extra, v); });
-    def(p, 'animVal', get);
+    def(p, 'animVal', function () { var s = stateIn(svgAnimated, this), g = s.get; return g(moved(s.el, s.attr), s.attr, s.extra); });
   });
 }
 var ANIMATED = ObjectCreate(null);
@@ -622,28 +623,12 @@ constants(SVG_TYPES.textPath, ['TEXTPATH_SPACINGTYPE_UNKNOWN', 'TEXTPATH_SPACING
   for (var i = 0; i < names.length; i++) {
     var p = SVG_TYPES[names[i]].prototype;
     def(p, 'points', function () { return attrList(wrap(idOf(this)), 'points', SVGPointList, POINT_KIND); });
-    def(p, 'animatedPoints', function () { return attrList(wrap(idOf(this)), 'points', SVGPointList, POINT_KIND); });
+    def(p, 'animatedPoints', function () { return attrList(moved(wrap(idOf(this)), 'points'), 'points', SVGPointList, POINT_KIND); });
   }
 })(['polygon', 'polyline']);
 
-/* SVGSVGElement, of SVG 2, 5.11.2, with the clock that a document's animations will run on. */
+/* SVGSVGElement, of SVG 2, 5.11.2. Its clock is in the part for animations. */
 (function (p, I) {
-  var clocks = new WeakMap(), started = K.now();
-  function clockOf(el) {
-    var c = WeakMapGet(clocks, el);
-    if (c === undefined) { c = { __proto__: null, base: started, paused: null }; WeakMapSet(clocks, el, c); }
-    return c;
-  }
-  function clock(svg) { return clockOf(wrap(idOf(svg))); }
-  p.getCurrentTime = function () { var c = clock(this); return ((c.paused === null ? K.now() : c.paused) - c.base) / 1000; };
-  p.setCurrentTime = function (seconds) {
-    svgArgs(arguments, 1, 'setCurrentTime', 'SVGSVGElement');
-    var c = clock(this);
-    c.base = (c.paused === null ? K.now() : c.paused) - svgNumber(seconds, "Failed to execute 'setCurrentTime' on 'SVGSVGElement'") * 1000;
-  };
-  p.pauseAnimations = function () { var c = clock(this); if (c.paused === null) c.paused = K.now(); };
-  p.unpauseAnimations = function () { var c = clock(this); if (c.paused !== null) { c.base += K.now() - c.paused; c.paused = null; } };
-  p.animationsPaused = function () { return clock(this).paused !== null; };
   /* The page is drawn once a script returns, so nothing is held back or asked for. */
   p.suspendRedraw = function () { idOf(this); return 1; };
   p.unsuspendRedraw = function () { idOf(this); };

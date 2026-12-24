@@ -560,6 +560,16 @@ internal class ParsedEpub(
     fun mediaTypeOf(path: String): String? =
         if (isBlobUrl(path)) blobs.resolve(path)?.essence else KiteDataUrl.essenceOf(path) ?: itemsByPath[path]?.mediaType
 
+    /** The time of the scripts that run in each chapter, which every layout of the book moves on (#1378). A new map for each change. */
+    @kotlin.concurrent.Volatile
+    private var scriptClocks: Map<Int, () -> Long> = emptyMap()
+
+    fun setScriptClock(chapter: Int, clock: () -> Long) {
+        scriptClocks = scriptClocks + (chapter to clock)
+    }
+
+    fun scriptTime(chapter: Int): Long? = scriptClocks[chapter]?.invoke()
+
     /** True when [path] names an SVG file, by its name or the type it declares, a blob's included (#533). */
     fun namesSvg(path: String): Boolean =
         if (isBlobUrl(path)) blobs.resolve(path)?.essence == "image/svg+xml" else io.github.yuroyami.kitepdf.epub.namesSvg(path)

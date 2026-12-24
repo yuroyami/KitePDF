@@ -31,6 +31,7 @@ internal val DOM_PRELUDE: String = buildString {
     append(DOM_PRELUDE_ERRORS)
     append(DOM_PRELUDE_FORMS)
     append(DOM_PRELUDE_SVG)
+    append(DOM_PRELUDE_MOTION)
     append(DOM_PRELUDE_CANVAS)
     append(DOM_PRELUDE_TAIL)
 }
@@ -697,9 +698,15 @@ function tagOf(el) { return K.kind(idOf(el)) === 1 ? K.tag(el.__id) : ''; }
 
 /* ---- events ---- */
 
+/* The handlers of an animation element of SVG, by the names of their events (SVG Animations 2, 2.17), and the way back. */
+var MOTION_EVENT = { __proto__: null, begin: 'beginEvent', end: 'endEvent', repeat: 'repeatEvent' };
+var MOTION_HANDLER = { __proto__: null, beginEvent: 'begin', endEvent: 'end', repeatEvent: 'repeat' };
+/* The host wakes for the events of animations only once somebody listens for one. */
+function hearMotion(type) { if (MOTION_HANDLER[type]) K.motion('hear'); }
 /* Adds a listener, unless one with the same callback and capture is there; answers its entry, or null. */
 function addListener(t, type, fn, capture, once, passive) {
   settleTarget(t);
+  hearMotion(type);
   var all = listenersOf(t);
   var entries = all[type] || (all[type] = []);
   for (var i = 0; i < entries.length; i++) if (entries[i].fn === fn && entries[i].capture === capture) return null;
@@ -894,6 +901,8 @@ function* dispatchSteps(target, event, shownTarget) {
   s.dispatching = false;
   s.stop = false;
   s.stopNow = false;
+  // An animation can wait for the event (SMIL 3, 5.4.1), whatever a listener did with it.
+  if (target !== global && isNode(target) && namespaceOfId(target.__id) === SVG_NS) K.motion('event', target.__id, s.type, s.bubbles);
   return !s.defaultPrevented;
 }
 /* Runs the listeners of [t] for [event], the capture ones or the others. */
@@ -968,6 +977,7 @@ var markup = [], markupReached = 0, pendingIds = ObjectCreate(null), reachedIds 
    handler of a body element, or null when [type] names no handler of an element. */
 function handlerTarget(el, type) {
   if (tagOf(el) === 'body' && BODY_TO_WINDOW[type]) return global;
+  if (MOTION_EVENT[type]) return isNode(el) && isA(el, SVG_PARENTS.N) ? el : null;
   return IS_GLOBAL_HANDLER[type] ? el : null;
 }
 function handlerState(t, type, make) {
@@ -985,13 +995,15 @@ function setHandler(t, type, value, source) {
   var st = handlerState(t, type, true);
   st.value = value;
   st.source = source;
+  var name = MOTION_EVENT[type] || type;
+  hearMotion(name);
   if (value === null) {
-    if (st.entry) removeEntry(t, type, st.entry);
+    if (st.entry) removeEntry(t, name, st.entry);
     st.entry = null;
   } else if (!st.entry) {
     st.entry = { __proto__: null, fn: null, handler: type, capture: false, once: false, passive: false, removed: false };
     var all = listenersOf(t);
-    ArrayPush(all[type] || (all[type] = []), st.entry);
+    ArrayPush(all[name] || (all[name] = []), st.entry);
   }
 }
 /* The parser reaches [el]: each handler attribute it has sets its handler. */
@@ -1131,7 +1143,7 @@ function formOwnerOf(el) { return FORM_ASSOCIATED[tagOf(el)] ? formOf(el) : null
    cannot be called does nothing, and an answer of false cancels the event. The window's onerror
    takes the five parts of an error, and cancels it with true (HTML, 8.1.8.1; #1281). */
 function runHandler(t, event) {
-  var h = handlerValue(t, event.type), r;
+  var h = handlerValue(t, MOTION_HANDLER[event.type] || event.type), r;
   if (typeof h !== 'function') return;
   if (t === global && event.type === 'error' && isA(event, ErrorEvent)) {
     try { r = ReflectApply(h, t, [event.message, event.filename, event.lineno, event.colno, event.error]); } catch (e) { report(e); return; }
