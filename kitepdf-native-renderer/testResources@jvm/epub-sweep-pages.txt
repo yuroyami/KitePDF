@@ -27,7 +27,7 @@ acb1d027bdcf 7 idpf-cole-voyage-of-life-tol
 d70f642af773 1 image
 b4341fe88482 1 inline-background
 72631037ff41 1 inline-decoration
-d7601cb38bcb 232 kusamakura-embedded-vertical
+d7601cb38bcb 266 kusamakura-embedded-vertical
 27a932a2af5c 2 novel
 e6e77de464e3 203 se-arthur-conan-doyle-the-hound-of-the-baskervilles
 1ef142173f58 101 se-charles-dickens-a-christmas-carol

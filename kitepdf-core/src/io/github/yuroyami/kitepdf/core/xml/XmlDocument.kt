@@ -578,7 +578,7 @@ private class XmlSource(private val s: String, private var entities: KiteXml.Dec
         // The code of a script may hold a lone <, which opens nothing, as KiteXml reads it.
         if (local in KiteXml.RAW_TEXT && KiteXml.hasEndTag(s, last, local)) {
             var end = s.indexOf('<', last + 1)
-            while (end >= 0 && !KiteXml.opensInRawText(s, end, local)) end = s.indexOf('<', end + 1)
+            while (end >= 0 && !KiteXml.opensInRawText(s, end, local, html = false)) end = s.indexOf('<', end + 1)
             if (end > last + 1) {
                 push(element, name)
                 add(XmlText(s.substring(last + 1, end), false, entities))

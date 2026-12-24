@@ -10,7 +10,7 @@ import io.github.yuroyami.kitepdf.core.xml.KiteXmlNode
 
 import io.github.yuroyami.kitepdf.epub.css.BorderStyle
 import io.github.yuroyami.kitepdf.epub.css.ComputedStyle
-import io.github.yuroyami.kitepdf.epub.css.CssBackground
+import io.github.yuroyami.kitepdf.epub.css.CssColor
 import io.github.yuroyami.kitepdf.epub.css.CssFloat
 import io.github.yuroyami.kitepdf.epub.css.CssVAlign
 import io.github.yuroyami.kitepdf.epub.css.Display
@@ -29,7 +29,6 @@ import io.github.yuroyami.kitepdf.epub.css.TextTransform
 import io.github.yuroyami.kitepdf.epub.css.WhiteSpaceMode
 import io.github.yuroyami.kitepdf.epub.css.WordBreak
 import io.github.yuroyami.kitepdf.core.render.KiteImageData
-import io.github.yuroyami.kitepdf.core.render.RgbColor
 
 /**
  * Builds the CSS [LayoutBox] tree from the DOM, driven by the cascade
@@ -58,7 +57,7 @@ internal class BoxBuilder(
     private val resolveHref: (String) -> String,
 ) {
     fun build(root: KiteXmlNode.Element): BlockBox =
-        buildBlock(root, resolver.initial(), emptyList(), marker = null, markerColor = BLACK, isRoot = true)
+        buildBlock(root, resolver.initial(), emptyList(), marker = null, markerColor = CssColor.BLACK, isRoot = true)
 
     /**
      * [build] as a [Run] of steps, each the next child of a block element or the end of a block,
@@ -68,7 +67,7 @@ internal class BoxBuilder(
 
     /** One build of [start], a step at a time. */
     inner class Run internal constructor(root: KiteXmlNode.Element) {
-        private val frames = arrayListOf(BuildFrame(root, resolver.initial(), emptyList(), marker = null, markerColor = BLACK, isRoot = true))
+        private val frames = arrayListOf(BuildFrame(root, resolver.initial(), emptyList(), marker = null, markerColor = CssColor.BLACK, isRoot = true))
 
         /** The root's box, once [step] has returned true. */
         var box: BlockBox? = null
@@ -86,7 +85,7 @@ internal class BoxBuilder(
         style: ComputedStyle,
         ancestors: List<KiteXmlNode.Element>,
         marker: String?,
-        markerColor: RgbColor,
+        markerColor: CssColor,
         isRoot: Boolean = false,
         parentSem: BoxSemantics? = null,
         anonymous: Boolean = false,
@@ -125,7 +124,7 @@ internal class BoxBuilder(
         private val style: ComputedStyle,
         private val ancestors: List<KiteXmlNode.Element>,
         marker: String?,
-        private val markerColor: RgbColor,
+        private val markerColor: CssColor,
         private val isRoot: Boolean = false,
         /** The ancestor's semantics: `aria-hidden` and `epub:type` reach down. */
         parentSem: BoxSemantics? = null,
@@ -221,7 +220,7 @@ internal class BoxBuilder(
                                 cs.cssFloat == CssFloat.NONE
                             ) {
                                 inl.addImage(
-                                    resolveHref(src), style, cs.widthPt ?: aw?.times(0.75), cs.heightPt ?: ah?.times(0.75), child.attrs["alt"], cs.objectFit, smoothImages = cs.smoothImages,
+                                    resolveHref(src), style, cs.pageDeclaredWidthPt ?: aw?.times(0.75), cs.pageDeclaredHeightPt ?: ah?.times(0.75), child.attrs["alt"], cs.objectFit, smoothImages = cs.smoothImages, visible = cs.visible,
                                     element = child.takeIf { tracksElements },
                                 )
                             } else {
@@ -278,7 +277,7 @@ internal class BoxBuilder(
                         if ((cs.display == Display.INLINE || cs.display == Display.INLINE_BLOCK) && cs.cssFloat == CssFloat.NONE &&
                             hasTextBeside(child)
                         ) {
-                            inl.addImage("", style, cs.widthPt ?: w, cs.heightPt ?: h, alt = "", objectFit = cs.objectFit, smoothImages = cs.smoothImages, svg = svg, element = child.takeIf { tracksElements })
+                            inl.addImage("", style, cs.pageDeclaredWidthPt ?: w, cs.pageDeclaredHeightPt ?: h, alt = "", objectFit = cs.objectFit, smoothImages = cs.smoothImages, visible = cs.visible, svg = svg, element = child.takeIf { tracksElements })
                         } else {
                             flush()
                             children.add(ImageBox(cs, "", svg, attrWidth = w, attrHeight = h).also { it.source = child })
@@ -296,8 +295,8 @@ internal class BoxBuilder(
                                 pendingAnchors += svgIds(child)
                                 val svgSem = svgSemantics(child, sem)
                                 inl.addImage(
-                                    "", style, cs.widthPt ?: svgSizePt(child.attrs["width"], cs), cs.heightPt ?: svgSizePt(child.attrs["height"], cs),
-                                    alt = if (svgSem.hidden) "" else svgSem.label, objectFit = cs.objectFit, smoothImages = cs.smoothImages, svg = svg,
+                                    "", style, cs.pageDeclaredWidthPt ?: svgSizePt(child.attrs["width"], cs), cs.pageDeclaredHeightPt ?: svgSizePt(child.attrs["height"], cs),
+                                    alt = if (svgSem.hidden) "" else svgSem.label, objectFit = cs.objectFit, smoothImages = cs.smoothImages, visible = cs.visible, svg = svg,
                                     element = child.takeIf { tracksElements },
                                 )
                             }
@@ -321,9 +320,9 @@ internal class BoxBuilder(
                         Display.NONE -> {}
                         Display.INLINE, Display.INLINE_BLOCK -> processInline(child, cs, childAncestors, inl, pendingAnchors, ::hoist, sem)
                         Display.TABLE -> hoist(buildTable(child, cs, childAncestors, sem))
-                        Display.LIST_ITEM -> return BuildFrame(child, cs, childAncestors, marker(cs, ordinal++), cs.color, parentSem = sem)
+                        Display.LIST_ITEM -> return BuildFrame(child, cs, childAncestors, marker(cs, ordinal++).takeIf { cs.visible }, cs.ink, parentSem = sem)
                         // BLOCK, plus stray table parts outside a table: treat as blocks (no text lost).
-                        else -> return BuildFrame(child, cs, childAncestors, null, BLACK, parentSem = sem)
+                        else -> return BuildFrame(child, cs, childAncestors, null, CssColor.BLACK, parentSem = sem)
                     }
                 }
             }
@@ -449,12 +448,11 @@ internal class BoxBuilder(
                 it.semantics = BoxSemantics.of(el.tag, el.attrs, parentSem)
             }
         }
-        val sized = cs.copy(
-            display = Display.BLOCK,
-            widthPt = cs.widthPt ?: aw ?: EMBED_DEFAULT_WIDTH_PT,
-            heightPt = cs.heightPt ?: ah ?: EMBED_DEFAULT_HEIGHT_PT,
-        )
-        return buildBlock(el, sized, ancestors, null, BLACK, parentSem = parentSem).also { it.embed = info }
+        val w = cs.pageWidthPt ?: cs.attrWidth(aw) ?: EMBED_DEFAULT_WIDTH_PT
+        val h = cs.pageHeightPt ?: cs.attrHeight(ah) ?: EMBED_DEFAULT_HEIGHT_PT
+        val turned = cs.flow != WritingMode.HORIZONTAL
+        val sized = cs.copy(display = Display.BLOCK, widthPt = if (turned) h else w, heightPt = if (turned) w else h)
+        return buildBlock(el, sized, ancestors, null, CssColor.BLACK, parentSem = parentSem).also { it.embed = info }
     }
 
     /**
@@ -532,7 +530,7 @@ internal class BoxBuilder(
         val run = InlineRun(
             text = pc.text, fontSizePt = pc.style.fontSizePt,
             bold = pc.style.bold, fontWeight = pc.style.fontWeight, italic = pc.style.italic, family = pc.style.fontFamily,
-            color = pc.style.color, valign = pc.style.verticalAlign, underline = pc.style.underline,
+            color = pc.style.color, colorAlpha = pc.style.colorAlpha, visible = pc.style.visible, valign = pc.style.verticalAlign, underline = pc.style.underline,
             fontFamilyNames = pc.style.fontFamilyNames,
             lineThrough = pc.style.lineThrough,
             overline = pc.style.overline,
@@ -571,7 +569,7 @@ internal class BoxBuilder(
             for (c in container.children) {
                 if (c !is KiteXmlNode.Element) { stray.add(c); continue }
                 if (c.tag == "caption") {
-                    captions.add(buildBlock(c, resolver.compute(c, anc, containerStyle), anc, null, BLACK, parentSem = parentSem))
+                    captions.add(buildBlock(c, resolver.compute(c, anc, containerStyle), anc, null, CssColor.BLACK, parentSem = parentSem))
                     continue
                 }
                 val cs = resolver.compute(c, anc, containerStyle)
@@ -592,7 +590,7 @@ internal class BoxBuilder(
                 style.copy(
                     borderTop = Edge.NONE, borderRight = Edge.NONE, borderBottom = Edge.NONE, borderLeft = Edge.NONE,
                     paddingTopPt = 0.0, paddingRightPt = 0.0, paddingBottomPt = 0.0, paddingLeftPt = 0.0,
-                ),
+                ).withContentSizes(),
                 collapseBorders(rows, style),
                 scanColWidths(el, style, childAncestors),
             )
@@ -697,7 +695,7 @@ internal class BoxBuilder(
                             s.borderRight, right.map { it.style.borderLeft }, false,
                             table.borderRight.takeIf { cell.gridCol + cell.colspan == colCount },
                         ),
-                    )
+                    ).withContentSizes()
                     if (ns == s) cell else BlockBox(ns, cell.children).also {
                         it.colspan = cell.colspan; it.rowspan = cell.rowspan
                         it.gridRow = cell.gridRow; it.gridCol = cell.gridCol
@@ -758,7 +756,7 @@ internal class BoxBuilder(
             if (stray.any { !it.isTableWhiteSpace() }) {
                 val holder = KiteXmlNode.Element("", emptyMap(), ArrayList(stray))
                 val cellStyle = resolver.anonymous(rowStyle, Display.TABLE_CELL)
-                cells.add(buildBlock(holder, cellStyle, ancestors, null, BLACK, parentSem = parentSem, anonymous = true))
+                cells.add(buildBlock(holder, cellStyle, ancestors, null, CssColor.BLACK, parentSem = parentSem, anonymous = true))
             }
             stray.clear()
         }
@@ -769,7 +767,7 @@ internal class BoxBuilder(
                 Display.NONE -> {}
                 Display.TABLE_CELL -> {
                     flushStray()
-                    cells.add(buildBlock(c, cs, ancestors, null, BLACK, parentSem = parentSem).also { cell ->
+                    cells.add(buildBlock(c, cs, ancestors, null, CssColor.BLACK, parentSem = parentSem).also { cell ->
                         // HTML, 4.9.11: a colspan above 1000 counts as 1000 and a rowspan above 65534 as
                         // 65534, as the DOM that scripts see already clamps them. Unbounded, one
                         // attribute ran the layout out of memory (#986).
@@ -844,7 +842,7 @@ internal class BoxBuilder(
         val outerBox = atom?.let { inl.beginBox(it) }
         try {
             if (blockContent) {
-                val box = buildBlock(el, style, ancestors, null, BLACK, parentSem = parentSem)
+                val box = buildBlock(el, style, ancestors, null, CssColor.BLACK, parentSem = parentSem)
                 if (box.linkHref == null) inl.activeLink?.let { box.linkHref = it }
                 inl.addBlock(box, style)
                 return
@@ -869,7 +867,7 @@ internal class BoxBuilder(
                             if (cs.display == Display.NONE) continue
                             val aw = child.attrs["width"]?.trim()?.removeSuffix("px")?.toDoubleOrNull()?.times(0.75)
                             val ah = child.attrs["height"]?.trim()?.removeSuffix("px")?.toDoubleOrNull()?.times(0.75)
-                            inl.addImage(resolveHref(src), style, cs.widthPt ?: aw, cs.heightPt ?: ah, child.attrs["alt"], cs.objectFit, smoothImages = cs.smoothImages, element = child.takeIf { tracksElements })
+                            inl.addImage(resolveHref(src), style, cs.pageDeclaredWidthPt ?: aw, cs.pageDeclaredHeightPt ?: ah, child.attrs["alt"], cs.objectFit, smoothImages = cs.smoothImages, visible = cs.visible, element = child.takeIf { tracksElements })
                         }
                         continue
                     }
@@ -909,8 +907,8 @@ internal class BoxBuilder(
                         if (cs.display != Display.NONE) SvgImage.fromElement(drawing, null, canvasImages)?.let { svg ->
                             child.attrs["id"]?.takeIf { it.isNotBlank() }?.let(anchorSink::add)
                             inl.addImage(
-                                "", style, cs.widthPt ?: canvasSizePt(drawing, "width"), cs.heightPt ?: canvasSizePt(drawing, "height"),
-                                alt = "", objectFit = cs.objectFit, smoothImages = cs.smoothImages, svg = svg, element = child.takeIf { tracksElements },
+                                "", style, cs.pageDeclaredWidthPt ?: canvasSizePt(drawing, "width"), cs.pageDeclaredHeightPt ?: canvasSizePt(drawing, "height"),
+                                alt = "", objectFit = cs.objectFit, smoothImages = cs.smoothImages, visible = cs.visible, svg = svg, element = child.takeIf { tracksElements },
                             )
                         }
                         continue
@@ -924,8 +922,8 @@ internal class BoxBuilder(
                             anchorSink += svgIds(child)
                             val sem = svgSemantics(child, parentSem)
                             inl.addImage(
-                                "", style, cs.widthPt ?: svgSizePt(child.attrs["width"], cs), cs.heightPt ?: svgSizePt(child.attrs["height"], cs),
-                                alt = if (sem.hidden) "" else sem.label, objectFit = cs.objectFit, smoothImages = cs.smoothImages, svg = svg,
+                                "", style, cs.pageDeclaredWidthPt ?: svgSizePt(child.attrs["width"], cs), cs.pageDeclaredHeightPt ?: svgSizePt(child.attrs["height"], cs),
+                                alt = if (sem.hidden) "" else sem.label, objectFit = cs.objectFit, smoothImages = cs.smoothImages, visible = cs.visible, svg = svg,
                                 element = child.takeIf { tracksElements },
                             )
                         }
@@ -942,7 +940,7 @@ internal class BoxBuilder(
                         // list item hoisted from inline flow gets no marker, a
                         // deliberate simplification (a bare <li> inside a
                         // <span> is not a list).
-                        else -> hoist(linked(listOf(buildBlock(child, cs, childAncestors, null, BLACK, parentSem = parentSem)), inl))
+                        else -> hoist(linked(listOf(buildBlock(child, cs, childAncestors, null, CssColor.BLACK, parentSem = parentSem)), inl))
                     }
                 }
             }
@@ -997,10 +995,14 @@ internal class BoxBuilder(
                 is KiteXmlNode.Element -> if (c.tag != "rp") collectText(c)
             }
         }
-        for (c in el.children) if (c is KiteXmlNode.Element && c.tag == "rt") collectText(c)
+        // A hidden reading keeps its room. Beside a visible one, which it merges with, it gives way.
+        val readings = el.children.filterIsInstance<KiteXmlNode.Element>().filter { it.tag == "rt" }
+            .map { it to resolver.compute(it, childAncestors, style).visible }
+        val visible = readings.any { it.second }
+        for ((rt, shown) in readings) if (shown == visible) collectText(rt)
         val readingText = reading.toString().replace(WHITESPACE, " ").trim()
 
-        inl.beginRuby(readingText.takeIf { it.isNotEmpty() })
+        inl.beginRuby(readingText.takeIf { it.isNotEmpty() }, visible)
         try {
             for (c in el.children) when (c) {
                 is KiteXmlNode.Text -> inl.appendText(c.text, style)
@@ -1028,7 +1030,7 @@ internal class BoxBuilder(
         // for the segment break rules of CSS Text 3, 4.1.3 (#834).
         private var pendingBreak = false
         private var lastCp = 0
-        private var backgroundColor: CssBackground? = null
+        private var backgroundColor: CssColor? = null
         private var box: InlineBox? = null
 
         /** Whether the runs made now are inside an inline-block's box, which a nested one does not split (#840). */
@@ -1043,23 +1045,24 @@ internal class BoxBuilder(
 
         fun endBox(previous: InlineBox?) { box = previous }
 
-        fun beginBackground(color: CssBackground?): CssBackground? {
+        fun beginBackground(color: CssColor?): CssColor? {
             val previous = backgroundColor
             if (color != null) backgroundColor = color
             return previous
         }
 
-        fun endBackground(previous: CssBackground?) { backgroundColor = previous }
+        fun endBackground(previous: CssColor?) { backgroundColor = previous }
         private var blockHasContent = false
         private var lastWasBreak = false
         // Active <ruby> group: runs made between beginRuby/endRuby carry the id +
         // reading so the layout can keep the base together and paint the reading.
         private var rubyGroup = -1
         private var rubyText: String? = null
+        private var rubyVisible = true
         private var nextRubyId = 0
 
-        fun beginRuby(reading: String?) {
-            if (reading != null) { rubyGroup = nextRubyId++; rubyText = reading }
+        fun beginRuby(reading: String?, visible: Boolean) {
+            if (reading != null) { rubyGroup = nextRubyId++; rubyText = reading; rubyVisible = visible }
         }
 
         fun endRuby() { rubyGroup = -1; rubyText = null }
@@ -1165,6 +1168,8 @@ internal class BoxBuilder(
             element: KiteXmlNode.Element? = null,
             /** `image-rendering` other than pixelated (#936). */
             smoothImages: Boolean = true,
+            /** The picture's own `visibility` (#1197). */
+            visible: Boolean = true,
         ) {
             if (pendingSpace && blockHasContent && !lastWasBreak) {
                 runs.add(pendingSpaceRun ?: makeRun(" ", style))
@@ -1173,7 +1178,7 @@ internal class BoxBuilder(
             runs.add(
                 makeRun("￼", style).copy(
                     imageSrc = src, imageSvg = svg, imageCssW = cssW, imageCssH = cssH, imageAlt = alt, imageObjectFit = objectFit,
-                    imageSmooth = smoothImages, element = element ?: this.element,
+                    imageSmooth = smoothImages, visible = visible, element = element ?: this.element,
                 ),
             )
         }
@@ -1322,7 +1327,7 @@ internal class BoxBuilder(
         // place to break (#845).
         private fun samePaint(a: InlineRun, b: InlineRun): Boolean =
             a.underline == b.underline && a.lineThrough == b.lineThrough && a.overline == b.overline && a.backgroundColor == b.backgroundColor &&
-                a.box === b.box &&
+                a.box === b.box && a.visible == b.visible &&
                 a.combineGroup == b.combineGroup && a.noWrap == b.noWrap &&
                 // A space outside an element's bidi scope stays out of it, as its order there differs (#932).
                 a.bidi == b.bidi
@@ -1331,9 +1336,9 @@ internal class BoxBuilder(
             text = text, fontSizePt = style.fontSizePt,
             bold = style.bold, fontWeight = style.fontWeight, italic = style.italic, family = style.fontFamily,
             // An inline-block's vertical-align moves its whole box, which the layout places, and not its text (#840).
-            color = style.color, valign = if (style === box?.style) CssVAlign.BASELINE else style.verticalAlign, underline = style.underline,
+            color = style.color, colorAlpha = style.colorAlpha, visible = style.visible, valign = if (style === box?.style) CssVAlign.BASELINE else style.verticalAlign, underline = style.underline,
             fontFamilyNames = style.fontFamilyNames,
-            rubyGroup = rubyGroup, rubyText = rubyText,
+            rubyGroup = rubyGroup, rubyText = rubyText, rubyVisible = rubyVisible,
             href = linkHref,
             speech = speech,
             ids = ids,
@@ -1391,7 +1396,6 @@ internal class BoxBuilder(
     private fun alpha(n: Int): String = io.github.yuroyami.kitepdf.epub.css.CounterStyles.alpha(n)
 
     private companion object {
-        val BLACK = RgbColor(0.0, 0.0, 0.0)
         const val CAPITAL_SIGMA = 0x3A3
         val WHITESPACE = Regex("[ \\t\\n\\u000B\\u000C\\r]+")
     }

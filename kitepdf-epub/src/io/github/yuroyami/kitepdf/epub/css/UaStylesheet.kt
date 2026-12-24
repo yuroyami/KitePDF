@@ -13,6 +13,9 @@ package io.github.yuroyami.kitepdf.epub.css
  * engine actually honours, and checked against MuPDF, which is the EPUB
  * difftest oracle, so the two agree on what a book should look like.
  *
+ * The sides are flow-relative, as in HTML's own sheet, so a paragraph keeps its gaps in vertical
+ * text and a list in a right-to-left one makes room for its markers on the right (#1181, #1237).
+ *
  * Not covered yet, so the rules or properties are ignored rather than honoured:
  * `@page` and detailed border painting. The `unicode-bidi` of `[dir]`, `bdi` and `bdo`
  * (HTML, 15.3.5) is applied in StyleResolver.compute, under any author rule (#932).
@@ -26,7 +29,7 @@ internal object UaStylesheet {
         address{display:block;font-style:italic}
         article,aside,footer,header,hgroup,main,nav,section{display:block}
         b,strong{font-weight:bold}
-        blockquote{display:block;margin:1em 40px}
+        blockquote{display:block;margin-block:1em;margin-inline:40px}
         body{display:block;margin:1em}
         caption,figcaption{display:block;text-align:center}
         center{display:block;text-align:center}
@@ -35,32 +38,32 @@ internal object UaStylesheet {
         col{display:table-column}
         colgroup{display:table-column-group}
         datalist{display:none}
-        dd{display:block;margin:0 0 0 40px}
+        dd{display:block;margin-inline-start:40px}
         del,s,strike{text-decoration:line-through}
         dialog{display:none}
         dialog[open]{display:block}
         div{display:block}
-        dl{display:block;margin:1em 0}
+        dl{display:block;margin-block:1em}
         dt{display:block;font-weight:bold}
-        figure{display:block;margin:1em 40px}
-        h1{display:block;font-size:2em;font-weight:bold;margin:0.67em 0}
-        h2{display:block;font-size:1.5em;font-weight:bold;margin:0.83em 0}
-        h3{display:block;font-size:1.17em;font-weight:bold;margin:1em 0}
-        h4{display:block;font-size:1em;font-weight:bold;margin:1.33em 0}
-        h5{display:block;font-size:0.83em;font-weight:bold;margin:1.67em 0}
-        h6{display:block;font-size:0.67em;font-weight:bold;margin:2.33em 0}
+        figure{display:block;margin-block:1em;margin-inline:40px}
+        h1{display:block;font-size:2em;font-weight:bold;margin-block:0.67em}
+        h2{display:block;font-size:1.5em;font-weight:bold;margin-block:0.83em}
+        h3{display:block;font-size:1.17em;font-weight:bold;margin-block:1em}
+        h4{display:block;font-size:1em;font-weight:bold;margin-block:1.33em}
+        h5{display:block;font-size:0.83em;font-weight:bold;margin-block:1.67em}
+        h6{display:block;font-size:0.67em;font-weight:bold;margin-block:2.33em}
         head{display:none}
         [hidden]{display:none}
-        hr{border-style:solid;border-width:1px;display:block;margin:0.5em 0;text-align:center}
+        hr{border-style:solid;border-width:1px;display:block;margin-block:0.5em;text-align:center}
         html{display:block;overflow-wrap:break-word}
         ins,u{text-decoration:underline}
         li{display:list-item}
         mark{background-color:yellow}
         noembed{display:none}
         noframes{display:none}
-        ol{display:block;list-style-type:decimal;margin:1em 0;padding:0 0 0 30pt}
-        p{display:block;margin:1em 0}
-        pre{display:block;font-family:monospace;margin:1em 0;white-space:pre}
+        ol{display:block;list-style-type:decimal;margin-block:1em;padding-inline-start:30pt}
+        p{display:block;margin-block:1em}
+        pre{display:block;font-family:monospace;margin-block:1em;white-space:pre}
         q::before{content:open-quote}
         q::after{content:close-quote}
         rp{display:none}
@@ -79,7 +82,7 @@ internal object UaStylesheet {
         thead{display:table-header-group}
         title{display:none}
         tr{display:table-row}
-        ul{display:block;list-style-type:disc;margin:1em 0;padding:0 0 0 30pt}
+        ul{display:block;list-style-type:disc;margin-block:1em;padding-inline-start:30pt}
         ul ul{list-style-type:circle}
         ul ul ul{list-style-type:square}
     """

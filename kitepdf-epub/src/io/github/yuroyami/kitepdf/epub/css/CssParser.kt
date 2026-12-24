@@ -216,17 +216,42 @@ internal object CssParser {
             if (c.isEmpty()) continue
             val colon = c.indexOf(':')
             if (colon <= 0) continue
-            val prop = c.substring(0, colon).trim().lowercase()
+            // A custom property's name keeps its case (CSS Custom Properties 1, 2; #1180).
+            val name = c.substring(0, colon).trim()
+            val custom = CustomProperties.isCustom(name)
+            val prop = if (custom) name else name.lowercase().let { OLD_FLOW_NAMES[it] ?: it }
             var value = c.substring(colon + 1).trim()
-            var important = false
-            val bang = value.lowercase().lastIndexOf("!important")
-            if (bang >= 0) { important = true; value = value.substring(0, bang).trim() }
-            if (prop.isEmpty() || value.isEmpty()) continue
-            expandShorthand(prop, value, important, out)
+            // The last two tokens of a value: `!` and `important`, with white space between them or not,
+            // in any case (CSS Syntax 3, 5.4.6). Its comments are already gone (#1225).
+            val priority = IMPORTANT.find(value)
+            val important = priority != null
+            if (priority != null) value = value.substring(0, priority.range.first).trim()
+            else if (value.endsWith('!')) continue
+            if (prop.isEmpty() || value.isEmpty() && !custom) continue
+            // A value with var() waits for the element that has the property, a shorthand's too.
+            if (custom || CustomProperties.hasReference(value)) out.add(Declaration(prop, value, important))
+            else expandShorthand(prop, value, important, out)
         }
         return out
     }
 
+    /**
+     * What [property] with [value], a value whose `var()`s are replaced, declares: itself, or the
+     * longhands of a shorthand. First each takes `unset`, which stays when the value turns out not
+     * to be valid (CSS Custom Properties 1, 3.1; #1180). Null stands for no value at all.
+     */
+    fun substituted(property: String, value: String?): List<Pair<String, String>> {
+        val out = ArrayList<Declaration>()
+        expandShorthand(property, "unset", false, out)
+        value?.trim()?.takeIf { it.isNotEmpty() }?.let { expandShorthand(property, it, false, out) }
+        return out.map { it.property to it.value }
+    }
+
+    /**
+     * The longhands that [prop] with [value] sets. A shorthand sets every one of its longhands, those
+     * it does not name to their initial values (CSS Cascade 4, 4), and one with a part that is not
+     * valid sets nothing (#1224).
+     */
     private fun expandShorthand(prop: String, value: String, important: Boolean, out: ArrayList<Declaration>) {
         fun emit(p: String, v: String) = out.add(Declaration(p, v, important))
         // A CSS-wide keyword on a shorthand sets each of its longhands (CSS Cascade 4, 7.3, #579).
@@ -235,11 +260,29 @@ internal object CssParser {
             LONGHANDS[prop]?.let { names -> for (n in names) emit(n, keyword); return }
         }
         when (prop) {
-            "margin", "padding" -> {
+            "margin", "padding", "inset" -> {
                 val v = splitWords(value)
-                if (v.isEmpty()) return
+                if (v.size !in 1..4 || v.any { !isLength(it) && !(prop != "padding" && it.equals("auto", ignoreCase = true)) }) return
                 val (top, right, bottom, left) = fourSides(v)
-                emit("$prop-top", top); emit("$prop-right", right); emit("$prop-bottom", bottom); emit("$prop-left", left)
+                val prefix = if (prop == "inset") "" else "$prop-"
+                emit("${prefix}top", top); emit("${prefix}right", right); emit("${prefix}bottom", bottom); emit("${prefix}left", left)
+            }
+            // The two ends of one axis (CSS Logical Properties 1, 4.2 to 4.5; #1181).
+            "margin-block", "margin-inline", "padding-block", "padding-inline", "inset-block", "inset-inline" -> {
+                val v = splitWords(value)
+                if (v.size !in 1..2 || v.any { !isLength(it) && !(!prop.startsWith("padding") && it.equals("auto", ignoreCase = true)) }) return
+                emit("$prop-start", v[0]); emit("$prop-end", v.last())
+            }
+            "border-block", "border-inline" -> emitBorder(listOf("${prop.substringAfter('-')}-start", "${prop.substringAfter('-')}-end"), value, ::emit)
+            "border-block-start", "border-block-end", "border-inline-start", "border-inline-end" ->
+                emitBorder(listOf(prop.substringAfter('-')), value, ::emit)
+            "border-block-width", "border-block-style", "border-block-color",
+            "border-inline-width", "border-inline-style", "border-inline-color" -> {
+                val axis = prop.substringBeforeLast('-')
+                val which = prop.substringAfterLast('-')
+                val v = splitWords(value)
+                if (v.size !in 1..2 || !v.all(borderPart(which))) return
+                emit("$axis-start-$which", v[0]); emit("$axis-end-$which", v.last())
             }
             "border" -> emitBorder(SIDES, value, ::emit)
             "border-top" -> emitBorder(listOf("top"), value, ::emit)
@@ -248,31 +291,99 @@ internal object CssParser {
             "border-left" -> emitBorder(listOf("left"), value, ::emit)
             "border-width", "border-style", "border-color" -> {
                 val which = prop.substringAfter('-') // width|style|color
-                val v = splitWords(value); if (v.isEmpty()) return
+                val v = splitWords(value)
+                if (v.size !in 1..4 || !v.all(borderPart(which))) return
                 val (top, right, bottom, left) = fourSides(v)
                 emit("border-top-$which", top); emit("border-right-$which", right)
                 emit("border-bottom-$which", bottom); emit("border-left-$which", left)
             }
-            "list-style" -> {
-                val kw = splitWords(value).firstOrNull { it.lowercase() in LIST_TYPES }
-                if (kw != null) emit("list-style-type", kw.lowercase())
-                emit(prop, value)
-            }
-            // Keep the supported decoration-line subset in one cascade slot,
-            // so an author longhand can override the UA link shorthand. The
-            // shorthand also sets the colour: an omitted one is currentcolor.
-            "text-decoration" -> {
-                emit("text-decoration-line", value)
-                emit("text-decoration-color", splitWords(value).firstOrNull { CssValues.color(it) != null } ?: "currentcolor")
-            }
+            "list-style" -> expandListStyle(value, ::emit)
+            "text-decoration" -> expandTextDecoration(value, ::emit)
             "font" -> expandFont(value, ::emit)
             else -> emit(prop, value)
         }
     }
 
+    /** Whether [w] is a length or a percentage, whatever it is relative to. */
+    private fun isLength(w: String): Boolean = CssValues.length(w, 1.0, 1.0, 1.0) != null
+
+    /** What a `border-width`, `border-style` or `border-color` value may hold, by the last word of its name. */
+    private fun borderPart(which: String): (String) -> Boolean = when (which) {
+        "width" -> ::isBorderWidth
+        "style" -> { w -> w.lowercase() in BORDER_STYLES }
+        else -> ::isColor
+    }
+
+    private fun isBorderWidth(w: String): Boolean = w.lowercase() in BORDER_WIDTH_KEYWORDS || isLength(w)
+
     /**
-     * Expand the `font:` shorthand subset:
-     * `[style || variant || weight] size[/line-height] family[, ...]`.
+     * Whether [w] is a colour, `currentcolor` and the system colours of text included. One that CSS
+     * has and this reader cannot resolve, such as `color-mix()`, counts too, so the shorthand it
+     * stands in keeps its other parts. The property that takes it then keeps the colour it had.
+     */
+    internal fun isColor(w: String): Boolean {
+        if (isCurrentColor(w) || CssValues.alpha(w) != null) return true
+        val low = w.trim().lowercase()
+        if (low in OTHER_SYSTEM_COLORS) return true
+        val open = low.indexOf('(')
+        if (open < 0 || !low.endsWith(')')) return false
+        // A colour made from another one: `rgb(from red r g b)` (CSS Color 5, 4).
+        return low.substring(0, open) in COLOR_FUNCTIONS_UNREAD || low.startsWith("from ", open + 1)
+    }
+
+    /**
+     * Whether [w] means the text's own colour: `currentcolor`, or a system colour of text, as the
+     * `windowtext` of a page that a word processor saved (CSS Color 4, 6.2 and Appendix A).
+     */
+    internal fun isCurrentColor(w: String): Boolean = w.trim().lowercase() in CURRENT_COLORS
+
+    /** `list-style`: a type, a position and an image in any order (CSS Lists 3, 3.4). */
+    private fun expandListStyle(value: String, emit: (String, String) -> Unit) {
+        var type: String? = null; var position: String? = null; var image: String? = null
+        var nones = 0
+        for (word in splitWords(value)) {
+            val low = word.lowercase()
+            when {
+                low == "none" -> nones++
+                low == "inside" || low == "outside" -> { if (position != null) return; position = low }
+                low.startsWith("url(") || low.contains("gradient(") -> { if (image != null) return; image = word }
+                // A counter style, by its name, or a string.
+                type != null || low.first() !in 'a'..'z' && low.first() !in "\"'-" -> return
+                else -> type = word
+            }
+        }
+        // `none` stands for whichever of the type and the image is not there, and for both when it is alone.
+        val free = (if (type == null) 1 else 0) + (if (image == null) 1 else 0)
+        if (nones > free) return
+        emit("list-style-type", type ?: if (nones > 0) "none" else "disc")
+        emit("list-style-position", position ?: "outside")
+        emit("list-style-image", image ?: "none")
+    }
+
+    /**
+     * `text-decoration`: lines, a style, a colour and a thickness, in any order (CSS Text Decoration
+     * 4, 2.5). The lines keep one cascade slot, so an author longhand can override the shorthand of
+     * the user-agent sheet's links. The style and the thickness are read and not drawn.
+     */
+    private fun expandTextDecoration(value: String, emit: (String, String) -> Unit) {
+        val lines = ArrayList<String>()
+        var color: String? = null
+        for (word in splitWords(value)) {
+            val low = word.lowercase()
+            when {
+                low in DECORATION_LINES -> lines += low
+                low in DECORATION_STYLES || low == "auto" || low == "from-font" || isLength(low) -> Unit
+                isColor(word) -> { if (color != null) return; color = word }
+                else -> return
+            }
+        }
+        emit("text-decoration-line", if (lines.isEmpty()) "none" else lines.joinToString(" "))
+        emit("text-decoration-color", color ?: "currentcolor")
+    }
+
+    /**
+     * Expand the `font:` shorthand:
+     * `[style || variant || weight || stretch] size[/line-height] family[, ...]` (CSS Fonts 4, 2.7).
      * System-font keywords (`caption`, `menu`, ...) are ignored. The size
      * token marks the boundary: everything after it is the family list.
      */
@@ -280,45 +391,54 @@ internal object CssParser {
         val words = splitWords(value)
         if (words.isEmpty()) return
         if (words.size == 1 && words[0].lowercase() in FONT_SYSTEM_KEYWORDS) return
-        var sizeIdx = -1
-        for ((i, w) in words.withIndex()) {
-            val head = w.substringBefore('/')
-            val low = head.lowercase()
-            val looksLikeSize = low in FONT_SIZE_KEYWORDS ||
-                (head.isNotEmpty() && (head[0].isDigit() || head[0] == '.') && head.any { it.isLetter() || it == '%' })
-            if (looksLikeSize) { sizeIdx = i; break }
+        val sizeIdx = words.indexOfFirst { w ->
+            val head = w.substringBefore('/').lowercase()
+            head in FONT_SIZE_KEYWORDS || head.isNotEmpty() && head.last() != '0' && isLength(head) || head.endsWith(')') && isLength(head)
         }
-        if (sizeIdx < 0) return // no size token: invalid shorthand, drop leniently
+        if (sizeIdx < 0) return
+        var style = "normal"; var variant = "normal"; var weight = "normal"
         for (i in 0 until sizeIdx) when (val low = words[i].lowercase()) {
-            "italic", "oblique" -> emit("font-style", low)
-            "small-caps" -> emit("font-variant", low)
-            "bold", "bolder", "lighter" -> emit("font-weight", low)
-            "normal" -> {} // could be any of the three; initial either way
-            else -> words[i].toIntOrNull()?.let { emit("font-weight", words[i]) }
+            "normal" -> {} // could be any of them; initial either way
+            "italic", "oblique" -> style = low
+            "small-caps" -> variant = low
+            "bold", "bolder", "lighter" -> weight = low
+            else -> when {
+                low.toIntOrNull()?.let { it in 1..1000 } == true -> weight = low
+                low in FONT_STRETCHES || low.endsWith("deg") && style == "oblique" -> {}
+                else -> return
+            }
         }
-        val sizeTok = words[sizeIdx]
-        val size = sizeTok.substringBefore('/')
-        emit("font-size", size)
-        if ('/' in sizeTok) sizeTok.substringAfter('/').takeIf { it.isNotEmpty() }?.let { emit("line-height", it) }
-        val family = words.drop(sizeIdx + 1).joinToString(" ")
-        if (family.isNotEmpty()) emit("font-family", family)
+        // The slash before the line height may have white space on either side.
+        var line = words[sizeIdx].substringAfter('/', "")
+        var next = sizeIdx + 1
+        if (line.isEmpty() && ('/' in words[sizeIdx] || words.getOrNull(next)?.startsWith('/') == true)) {
+            line = words.getOrNull(next++)?.removePrefix("/").orEmpty().ifEmpty { if ('/' in words[sizeIdx]) "" else words.getOrNull(next++).orEmpty() }
+            if (line.isEmpty()) return
+        }
+        val family = words.drop(next).joinToString(" ")
+        if (family.isEmpty()) return
+        emit("font-style", style); emit("font-variant", variant); emit("font-weight", weight)
+        emit("font-size", words[sizeIdx].substringBefore('/'))
+        emit("line-height", line.ifEmpty { "normal" })
+        emit("font-family", family)
     }
 
-    /** Expand a `border[-side]: <width> <style> <color>` shorthand for [sides]. */
+    /** Expand a `border[-side]: <width> <style> <color>` shorthand for [sides] (CSS Backgrounds 3, 4.4). */
     private fun emitBorder(sides: List<String>, value: String, emit: (String, String) -> Unit) {
         var width: String? = null; var style: String? = null; var color: String? = null
         for (tok in splitWords(value)) {
             val low = tok.lowercase()
             when {
-                low in BORDER_STYLES -> style = low
-                low in BORDER_WIDTH_KEYWORDS || tok.first().isDigit() || tok.startsWith(".") || tok.startsWith("-") -> width = tok
-                else -> color = tok
+                low in BORDER_STYLES -> { if (style != null) return; style = low }
+                isBorderWidth(low) -> { if (width != null) return; width = tok }
+                isColor(tok) -> { if (color != null) return; color = tok }
+                else -> return
             }
         }
         for (s in sides) {
-            width?.let { emit("border-$s-width", it) }
-            style?.let { emit("border-$s-style", it) }
-            color?.let { emit("border-$s-color", it) }
+            emit("border-$s-width", width ?: "medium")
+            emit("border-$s-style", style ?: "none")
+            emit("border-$s-color", color ?: "currentcolor")
         }
     }
 
@@ -381,10 +501,38 @@ internal object CssParser {
         return sb.toString()
     }
 
-    private val LIST_TYPES = setOf(
-        "disc", "circle", "square", "decimal", "decimal-leading-zero",
-        "lower-roman", "upper-roman", "lower-alpha", "upper-alpha",
-        "lower-latin", "upper-latin", "none",
+    /** The priority at the end of a declaration's value. */
+    private val IMPORTANT = Regex("![ \\t\\n\\r\\u000C]*important$", RegexOption.IGNORE_CASE)
+
+    /** The names of the flow-relative sides in WebKit's and Gecko's first versions, which old books still carry. */
+    private val OLD_FLOW_NAMES: Map<String, String> = buildMap {
+        for (name in listOf("margin", "padding")) {
+            for (vendor in listOf("-webkit-", "-moz-")) { put("$vendor$name-start", "$name-inline-start"); put("$vendor$name-end", "$name-inline-end") }
+            put("-webkit-$name-before", "$name-block-start")
+            put("-webkit-$name-after", "$name-block-end")
+        }
+    }
+
+    private val CURRENT_COLORS = setOf(
+        "currentcolor", "windowtext", "canvastext", "buttontext", "fieldtext", "captiontext", "infotext", "menutext",
+        "graytext", "windowframe", "buttonborder", "threeddarkshadow",
+    )
+
+    /** The system colours that are not a text's own (CSS Color 4, 6.2 and Appendix A). */
+    private val OTHER_SYSTEM_COLORS = setOf(
+        "accentcolor", "accentcolortext", "activetext", "buttonface", "canvas", "field", "highlight", "highlighttext", "linktext",
+        "mark", "marktext", "selecteditem", "selecteditemtext", "visitedtext", "activeborder", "activecaption", "appworkspace",
+        "background", "buttonhighlight", "buttonshadow", "inactiveborder", "inactivecaption", "inactivecaptiontext",
+        "infobackground", "menu", "scrollbar", "threedface", "threedhighlight", "threedlightshadow", "threedshadow", "window",
+    )
+
+    /** The functions of CSS Color 5 that make a colour this reader does not work out. */
+    private val COLOR_FUNCTIONS_UNREAD = setOf("color-mix", "contrast-color", "device-cmyk", "light-dark")
+
+    private val DECORATION_LINES = setOf("none", "underline", "overline", "line-through", "blink")
+    private val DECORATION_STYLES = setOf("solid", "double", "dotted", "dashed", "wavy")
+    private val FONT_STRETCHES = setOf(
+        "ultra-condensed", "extra-condensed", "condensed", "semi-condensed", "semi-expanded", "expanded", "extra-expanded", "ultra-expanded",
     )
 
     private val SIDES = listOf("top", "right", "bottom", "left")
@@ -397,7 +545,15 @@ internal object CssParser {
         put("border", SIDES.flatMap { side -> parts.map { "border-$side-$it" } })
         for (side in SIDES) put("border-$side", parts.map { "border-$side-$it" })
         for (part in parts) put("border-$part", SIDES.map { "border-$it-$part" })
-        put("list-style", listOf("list-style-type"))
+        put("inset", SIDES)
+        for (axis in listOf("block", "inline")) {
+            val ends = listOf("$axis-start", "$axis-end")
+            for (name in listOf("margin", "padding", "inset")) put("$name-$axis", ends.map { "$name-$it" })
+            put("border-$axis", ends.flatMap { end -> parts.map { "border-$end-$it" } })
+            for (end in ends) put("border-$end", parts.map { "border-$end-$it" })
+            for (part in parts) put("border-$axis-$part", ends.map { "border-$it-$part" })
+        }
+        put("list-style", listOf("list-style-type", "list-style-position", "list-style-image"))
         put("text-decoration", listOf("text-decoration-line", "text-decoration-color"))
         put("font", listOf("font-style", "font-variant", "font-weight", "font-size", "line-height", "font-family"))
     }
