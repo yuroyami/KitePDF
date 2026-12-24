@@ -275,11 +275,19 @@ The memory of an image grows with its area. At `scale = 0.5`, an image has a qua
 Pass a `KiteCancellation` to `renderTo` to stop a long page. When the cancellation returns true, the page paints nothing more and returns with the canvas closed. What the page painted before stays on the canvas:
 
 ```kotlin
-suspend fun renderOrStop(page: PdfPage, canvas: KiteCanvas, ctm: KiteMatrix) {
+import io.github.yuroyami.kitecanvas.vector.KiteMatrix
+import io.github.yuroyami.kitepdf.core.KiteCancellation
+import io.github.yuroyami.kitepdf.core.KitePage
+import io.github.yuroyami.kitepdf.core.render.KiteCanvas
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.job
+
+suspend fun renderOrStop(page: KitePage, canvas: KiteCanvas, ctm: KiteMatrix) {
     val job = currentCoroutineContext().job
     page.renderTo(canvas, ctm, KiteCancellation { !job.isActive })
     // A cancelled render leaves a part of the page. Do not show it.
-    ensureActive()
+    job.ensureActive()
 }
 ```
 
