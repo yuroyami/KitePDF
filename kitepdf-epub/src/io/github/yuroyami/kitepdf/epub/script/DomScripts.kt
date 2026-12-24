@@ -58,7 +58,7 @@ function runScriptCode(id, code) {
   if (code == null) return;
   var before = document.__script;
   hidden(document, '__script', wrap(id));
-  try { globalEval(code[1]); } catch (e) { report(e); } finally { hidden(document, '__script', before); }
+  try { globalEval(code[1]); } catch (e) { report(e, code[0]); } finally { hidden(document, '__script', before); }
 }
 /* Runs every script load still waiting, as the window's load event waits for them (HTML, 4.12.1.1). */
 function* pendingScriptSteps() {

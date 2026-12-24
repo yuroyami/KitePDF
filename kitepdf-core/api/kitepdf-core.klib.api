@@ -1843,8 +1843,29 @@ final class io.github.yuroyami.kitepdf.core.render/TextState { // io.github.yuro
     final fun toString(): kotlin/String // io.github.yuroyami.kitepdf.core.render/TextState.toString|toString(){}[0]
 }
 
+final class io.github.yuroyami.kitepdf.core.script/KiteScriptError { // io.github.yuroyami.kitepdf.core.script/KiteScriptError|null[0]
+    constructor <init>(kotlin/String, kotlin/String, kotlin/String = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Any? = ...) // io.github.yuroyami.kitepdf.core.script/KiteScriptError.<init>|<init>(kotlin.String;kotlin.String;kotlin.String;kotlin.Int;kotlin.Int;kotlin.Any?){}[0]
+
+    final val columnNumber // io.github.yuroyami.kitepdf.core.script/KiteScriptError.columnNumber|{}columnNumber[0]
+        final fun <get-columnNumber>(): kotlin/Int // io.github.yuroyami.kitepdf.core.script/KiteScriptError.columnNumber.<get-columnNumber>|<get-columnNumber>(){}[0]
+    final val fileName // io.github.yuroyami.kitepdf.core.script/KiteScriptError.fileName|{}fileName[0]
+        final fun <get-fileName>(): kotlin/String // io.github.yuroyami.kitepdf.core.script/KiteScriptError.fileName.<get-fileName>|<get-fileName>(){}[0]
+    final val lineNumber // io.github.yuroyami.kitepdf.core.script/KiteScriptError.lineNumber|{}lineNumber[0]
+        final fun <get-lineNumber>(): kotlin/Int // io.github.yuroyami.kitepdf.core.script/KiteScriptError.lineNumber.<get-lineNumber>|<get-lineNumber>(){}[0]
+    final val message // io.github.yuroyami.kitepdf.core.script/KiteScriptError.message|{}message[0]
+        final fun <get-message>(): kotlin/String // io.github.yuroyami.kitepdf.core.script/KiteScriptError.message.<get-message>|<get-message>(){}[0]
+    final val name // io.github.yuroyami.kitepdf.core.script/KiteScriptError.name|{}name[0]
+        final fun <get-name>(): kotlin/String // io.github.yuroyami.kitepdf.core.script/KiteScriptError.name.<get-name>|<get-name>(){}[0]
+    final val value // io.github.yuroyami.kitepdf.core.script/KiteScriptError.value|{}value[0]
+        final fun <get-value>(): kotlin/Any? // io.github.yuroyami.kitepdf.core.script/KiteScriptError.value.<get-value>|<get-value>(){}[0]
+}
+
 final class io.github.yuroyami.kitepdf.core.script/KiteScriptException : kotlin/Exception { // io.github.yuroyami.kitepdf.core.script/KiteScriptException|null[0]
     constructor <init>(kotlin/String, kotlin/Throwable? = ...) // io.github.yuroyami.kitepdf.core.script/KiteScriptException.<init>|<init>(kotlin.String;kotlin.Throwable?){}[0]
+    constructor <init>(kotlin/String, kotlin/Throwable?, io.github.yuroyami.kitepdf.core.script/KiteScriptError?) // io.github.yuroyami.kitepdf.core.script/KiteScriptException.<init>|<init>(kotlin.String;kotlin.Throwable?;io.github.yuroyami.kitepdf.core.script.KiteScriptError?){}[0]
+
+    final var error // io.github.yuroyami.kitepdf.core.script/KiteScriptException.error|{}error[0]
+        final fun <get-error>(): io.github.yuroyami.kitepdf.core.script/KiteScriptError? // io.github.yuroyami.kitepdf.core.script/KiteScriptException.error.<get-error>|<get-error>(){}[0]
 }
 
 final class io.github.yuroyami.kitepdf.core.xml/KiteXmlError { // io.github.yuroyami.kitepdf.core.xml/KiteXmlError|null[0]

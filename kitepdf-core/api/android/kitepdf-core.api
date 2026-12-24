@@ -2738,9 +2738,22 @@ public final class io/github/yuroyami/kitepdf/core/script/KiteScriptEngine$Defau
 	public static synthetic fun evaluatePausing$default (Lio/github/yuroyami/kitepdf/core/script/KiteScriptEngine;Ljava/lang/String;Ljava/lang/String;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 }
 
+public final class io/github/yuroyami/kitepdf/core/script/KiteScriptError {
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;IILjava/lang/Object;)V
+	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;IILjava/lang/Object;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getColumnNumber ()I
+	public final fun getFileName ()Ljava/lang/String;
+	public final fun getLineNumber ()I
+	public final fun getMessage ()Ljava/lang/String;
+	public final fun getName ()Ljava/lang/String;
+	public final fun getValue ()Ljava/lang/Object;
+}
+
 public final class io/github/yuroyami/kitepdf/core/script/KiteScriptException : java/lang/Exception {
 	public fun <init> (Ljava/lang/String;Ljava/lang/Throwable;)V
 	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/Throwable;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Ljava/lang/String;Ljava/lang/Throwable;Lio/github/yuroyami/kitepdf/core/script/KiteScriptError;)V
+	public final fun getError ()Lio/github/yuroyami/kitepdf/core/script/KiteScriptError;
 }
 
 public final class io/github/yuroyami/kitepdf/core/text/Bidi {

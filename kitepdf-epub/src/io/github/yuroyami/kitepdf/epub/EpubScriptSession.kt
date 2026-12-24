@@ -6,6 +6,7 @@ import io.github.yuroyami.kitepdf.core.KiteRectangle
 import io.github.yuroyami.kitepdf.core.font.FontSpec
 import io.github.yuroyami.kitecanvas.vector.KitePath
 import io.github.yuroyami.kitepdf.core.script.KiteScriptEngine
+import io.github.yuroyami.kitepdf.core.script.KiteScriptError
 import io.github.yuroyami.kitepdf.core.script.KiteScriptException
 import io.github.yuroyami.kitepdf.core.withLock
 import io.github.yuroyami.kitepdf.core.xml.KiteXmlNode
@@ -594,6 +595,9 @@ public class EpubScriptSession(
         /** False once the engine or the DOM failed to start, so nothing more runs here. */
         private var usable = opened != null
 
+        /** What the last call that failed threw, until the window has heard of it (#1281). */
+        private var thrown: KiteScriptError? = null
+
         /** Runs [block] against the engine; a failure is recorded, and answers null. */
         inline fun <T> call(what: String, block: () -> T): T? {
             if (!usable) return null
@@ -601,6 +605,7 @@ public class EpubScriptSession(
                 block()
             } catch (failure: KiteScriptException) {
                 recordFailure(KiteScriptException("$label, $what: ${failure.message}", failure))
+                thrown = failure.error
                 null
             }
         }
@@ -754,8 +759,16 @@ public class EpubScriptSession(
             val (name, source) = scriptSource(script) ?: return
             val id = dom.idOf(script)
             call("current") { engine.evaluate("__kite_current($id, $reached)", "current") }
+            thrown = null
             call(name) { engine.evaluatePausing(source, name) }
+            val failed = thrown
             call("current") { engine.evaluate("__kite_current(null)", "current") }
+            // The window hears of what the script threw, and not of a limit that stopped it (HTML, 8.1.4.3; #1281).
+            if (failed != null) {
+                thrown = failed
+                steps("error", "__kite_script_error()")
+                thrown = null
+            }
         }
 
         /** Whether [script] is a classic script, which runs: no type, or a JavaScript one. A module and a data block do not. */
@@ -918,6 +931,9 @@ public class EpubScriptSession(
             }
             def("now") { now().toDouble() }
             def("console") { args -> onConsole(string(args, 0), string(args, 1)); null }
+            // What the script that the host just ran threw, and its name, message, file, line and column (#1281).
+            def("thrown") { thrown?.value }
+            def("thrownAt") { thrown?.let { listOf(it.name, it.message, it.fileName, it.lineNumber, it.columnNumber, it.value == null) } }
             def("error") { args -> recordFailure(KiteScriptException("$label: ${string(args, 0)}")); null }
             def("storage") { args -> storage(string(args, 0), string(args, 1), args.getOrNull(2)?.toString(), args.getOrNull(3)?.toString()) }
             def("cookie") { cookies.read() }

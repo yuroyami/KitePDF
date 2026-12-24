@@ -28,6 +28,7 @@ internal val DOM_PRELUDE: String = buildString {
     append(DOM_PRELUDE_REFLECTION)
     append(DOM_PRELUDE_ELEMENTS)
     append(DOM_PRELUDE_SCRIPTS)
+    append(DOM_PRELUDE_ERRORS)
     append(DOM_PRELUDE_FORMS)
     append(DOM_PRELUDE_CANVAS)
     append(DOM_PRELUDE_TAIL)
@@ -152,6 +153,8 @@ var RE_UPPER = hardened(/[A-Z]/g), RE_ASCII_UPPER = hardened(/[A-Z]/), RE_VENDOR
   RE_BARE_FRACTION = hardened(/(^|[\s,(\/+*-])\.(\d)/g), RE_DASHED = hardened(/-([a-z])/g), RE_ERROR_CODE = hardened(/(\w+) (\d+)/g),
   RE_SPACE = hardened(/\s/), RE_IMPORTANT = hardened(/!\s*important$/i), RE_DIGITS = hardened(/^\d+$/),
   RE_PREFIX = hardened(/^.*:/), RE_WHITESPACE_RUN = hardened(/\s+/g), RE_QUOTE = hardened(/"/g), RE_EPUB_SCHEME = hardened(/^epub:\/\//),
+  // A place in an error's stack: "at f (file:line:column)" or "at file:line:column".
+  RE_FRAME = hardened(/(?:\(|\bat )([^()\n]*):(\d+):(\d+)\)?$/),
   RE_FRAGMENT = hardened(/#.*/), RE_CRLF = hardened(/\r\n?/g), RE_PRINTABLE = hardened(/^[\x20-\x7E]*$/), RE_CAPITAL = hardened(/^[A-Z]/),
   RE_TYPE_NAME = hardened(/^[A-Za-z][A-Za-z0-9-]*$/), RE_ATTRIBUTE_NAME = hardened(/^[^\0\t\n\f\r \/>=]+$/),
   RE_CUSTOM_ELEMENT = hardened(/^[a-z](?:[-.0-9_a-z\u00B7\u00C0-\u00D6\u00D8-\u00F6\u00F8-\u037D\u037F-\u1FFF\u200C\u200D\u203F\u2040\u2070-\u218F\u2C00-\u2FEF\u3001-\uD7FF\uF900-\uFDCF\uFDF0-\uFFFD]|[\uD800-\uDB7F][\uDC00-\uDFFF])*$/),
@@ -335,9 +338,6 @@ function def(proto, name, get, set) {
 }
 function hidden(obj, name, value) {
   ObjectDefineProperty(obj, name, { __proto__: null, value: value, writable: true, configurable: true, enumerable: false });
-}
-function report(e) {
-  try { K.error(e && e.name && e.message !== undefined ? e.name + ': ' + e.message : String(e)); } catch (ignored) {}
 }
 function kebab(name) {
   if (name === 'cssFloat') return 'float';
@@ -1131,10 +1131,16 @@ function formScope(form) {
 var FORM_ASSOCIATED = nameSet(['button', 'fieldset', 'img', 'input', 'object', 'output', 'select', 'textarea']);
 function formOwnerOf(el) { return FORM_ASSOCIATED[tagOf(el)] ? formOf(el) : null; }
 /* Runs the handler of [t] for [event], as the listener HTML makes of a handler: a value that
-   cannot be called does nothing, and an answer of false cancels the event. */
+   cannot be called does nothing, and an answer of false cancels the event. The window's onerror
+   takes the five parts of an error, and cancels it with true (HTML, 8.1.8.1; #1281). */
 function runHandler(t, event) {
   var h = handlerValue(t, event.type), r;
   if (typeof h !== 'function') return;
+  if (t === global && event.type === 'error' && isA(event, ErrorEvent)) {
+    try { r = ReflectApply(h, t, [event.message, event.filename, event.lineno, event.colno, event.error]); } catch (e) { report(e); return; }
+    if (r === true) preventDefaultOf(event);
+    return;
+  }
   try { r = ReflectApply(h, t, [event]); } catch (e) { report(e); return; }
   if (r === false) preventDefaultOf(event);
 }
@@ -2426,6 +2432,7 @@ function step() {
 }
 function begin(steps) {
   current = steps;
+  reporting = false;
   budget = 0;
   framesDue = false;
   outcome = undefined;
@@ -2563,6 +2570,7 @@ var api = {
   requestAnimationFrame: requestFrame,
   cancelAnimationFrame: cancelFrame,
   queueMicrotask: function (fn) { microtask(fn); },
+  reportError: function (e) { needArgs(arguments, 1, "Failed to execute 'reportError' on 'Window'"); report(e); },
   alert: function (message) { K.console('alert', message === undefined ? '' : String(message)); },
   confirm: function (message) { K.console('confirm', message === undefined ? '' : String(message)); return false; },
   prompt: function (message) { K.console('prompt', message === undefined ? '' : String(message)); return null; },
@@ -2679,6 +2687,7 @@ hostEntry('__kite_pump', function (now) {
     ArrayPush(tasks, timerTask(due[i]));
   }
   current = null;
+  reporting = false;
   budget = tasks.length;
   framesDue = true;
   outcome = undefined;
