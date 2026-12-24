@@ -2198,7 +2198,7 @@ internal class BoxLayout(
                 if (c.style.position == CssPosition.ABSOLUTE || c.style.position == CssPosition.FIXED) continue
                 val needs = measureOuter(c)
                 when {
-                    c.style.cssFloat != CssFloat.NONE -> side = side.beside(needs)
+                    c.style.cssFloat != CssFloat.NONE -> side = side.beside(needs.plus(SHRINK_SLACK))
                     row -> flow = flow.beside(needs)
                     else -> flow = flow.max(needs)
                 }
@@ -2306,7 +2306,7 @@ internal class BoxLayout(
         for (run in runs) {
             val aside = run.aside
             if (aside != null) {
-                if (aside.style.cssFloat != CssFloat.NONE) floats = floats.beside(measureOuter(aside))
+                if (aside.style.cssFloat != CssFloat.NONE) floats = floats.beside(measureOuter(aside).plus(SHRINK_SLACK))
                 continue
             }
             // An inline-block that holds blocks is one unit as wide as its content and its sides (#840).
@@ -2780,7 +2780,7 @@ internal class BoxLayout(
         for (k in 1 until cells.size) {
             width += cells[k - 1].width + cells[k - 1].padBefore + cells[k - 1].padAfter
             if (joined(cells[k - 1].cp, cells[k].cp)) continue
-            if (width > budget) return if (best == 0 && atLeastOne) k else best
+            if (width > budget + FIT_SLACK) return if (best == 0 && atLeastOne) k else best
             best = k
         }
         return best
@@ -3745,7 +3745,7 @@ internal class BoxLayout(
                         val part = if (tok.breakAll) 1 else points.firstOrNull { it > 0 && it < cells.size }
                         startLine(lines.size, if (part == null) w - hang else cells.subList(0, part).sumOf { it.width + it.padBefore + it.padAfter })
                     }
-                    if (lineW + leading + w - hang <= lineAvail() || (line.isEmpty() && points.isEmpty() && !tok.overflowWrap && !tok.breakAll)) {
+                    if (lineW + leading + w - hang <= lineAvail() + FIT_SLACK || (line.isEmpty() && points.isEmpty() && !tok.overflowWrap && !tok.breakAll)) {
                         if (dropsIn(t, cells, leading)) continue
                         if (line.isNotEmpty() && space > 0.0) { line.addAll(spaces); lineW += space }
                         line.addAll(cells); lineW += w
@@ -3774,7 +3774,7 @@ internal class BoxLayout(
                     for (p in points) {
                         if (p <= 0 || p >= cells.size) continue
                         val hw = hyphenWidth(cells[p - 1])
-                        if (cells.subList(0, p).sumOf { it.width } + hw <= budget) { split = p; splitHyphenW = hw } else break
+                        if (cells.subList(0, p).sumOf { it.width } + hw <= budget + FIT_SLACK) { split = p; splitHyphenW = hw } else break
                     }
                     if (split > 0) {
                         if (dropsIn(t, cells.subList(0, split), leading)) continue
@@ -4355,6 +4355,9 @@ internal class BoxLayout(
 
         /** Room for a rounding difference between a measure and the layout after it, in points (#33). */
         const val FLEX_EPSILON = 0.01
+
+        /** How far text may reach past its line, so a rounding difference does not break a word that fits exactly. */
+        const val FIT_SLACK = 0.005
 
         /** How often the lines of a block beside floats are set again before a last pass takes what comes. */
         const val MAX_FLOAT_PASSES = 4

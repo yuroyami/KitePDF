@@ -32,6 +32,23 @@ class FloatRoomTest {
     private fun LayoutBox.lineOf(word: String) = textLines().first { word in it.text }
 
     @Test
+    fun a_word_that_fits_exactly_stays_whole() {
+        val random = kotlin.random.Random(7)
+        fun word(max: Int) = buildString { repeat(random.nextInt(1, max)) { append('a' + random.nextInt(26)) } }
+        val broken = ArrayList<String>()
+        for (k in 0 until 200) {
+            val floats = List(random.nextInt(1, 4)) { word(5) }
+            val text = word(7)
+            val inner = floats.joinToString("") { """<span style="float:${if (random.nextBoolean()) "left" else "right"}">$it</span>""" }
+            for (html in listOf("""<div style="float:left">$inner$text</div>""", """<table><tr><td>$inner$text</td><td>x</td></tr></table>""")) {
+                val lines = layoutOf(html).words
+                if (text !in lines || floats.any { it !in lines }) broken += "$html: $lines"
+            }
+        }
+        assertEquals(emptyList(), broken)
+    }
+
+    @Test
     fun a_box_out_of_the_flow_is_no_narrower_than_its_min_width() {
         for (style in listOf("position:absolute;right:0", "position:absolute;left:0", "float:left", "float:right")) {
             for (reflow in listOf(true, false)) {
