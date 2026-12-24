@@ -213,6 +213,8 @@ internal class PlacedRun(
     val sources: IntArray? = null,
     /** The alpha of [color] (#1231). */
     val alpha: Double = 1.0,
+    /** False for `visibility: hidden` (see [InlineRun.visible]). */
+    val visible: Boolean = true,
 )
 
 /**
@@ -238,6 +240,8 @@ internal class PlacedImage(
     val smooth: Boolean = true,
     /** How far above the line's baseline the image's bottom sits: an inline-block around it moves it (#840). */
     val rise: Double = 0.0,
+    /** False for `visibility: hidden` (see [InlineRun.visible]). */
+    val visible: Boolean = true,
 )
 
 /** A formula placed on a line, its baseline on the line's, at document-space inline position [x] (#32). */
@@ -250,6 +254,8 @@ internal class PlacedMath(
     val text: String,
     /** The alpha of [color] (#1231). */
     val alpha: Double = 1.0,
+    /** False for `visibility: hidden` (see [InlineRun.visible]). */
+    val visible: Boolean = true,
 )
 
 /** A laid-out line inside a [TextBlockBox]; [yTop] is absolute document-down. */

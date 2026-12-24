@@ -2685,6 +2685,7 @@ public class EpubPage internal constructor(
                 paintRunBackground(run, canvas, ctm.concat(tm))
             }
             for (run in line.runs) {
+                if (!run.visible) continue
                 val tm = KiteMatrix.translation(margin + run.x, base + run.baselineShift)
                 if (run.glyphs.isNotEmpty()) canvas.drawGlyphs(
                     run.glyphs, run.fontSize, unitsPerEm = run.unitsPerEm, hasOutlines = run.hasOutlines,
@@ -2695,6 +2696,7 @@ public class EpubPage internal constructor(
             }
             // Inline images: bottom on the baseline, next to the text runs.
             for (im in line.images) {
+                if (!im.visible) continue
                 if (paintsRemote(im.image, im.svg, im.zipPath)) {
                     paintRemoteImage(canvas, ctm, im.zipPath, im.width, im.height, margin + im.x, base + im.rise, im.objectFit)
                     continue
@@ -2703,7 +2705,7 @@ public class EpubPage internal constructor(
                     margin + im.x, base + im.rise, im.objectFit, resourceDir(im.zipPath), smooth = im.smooth)
             }
             // Formulas: their baselines on the line's (#32).
-            for (m in line.maths) paintMath(canvas, ctm, m, margin + m.x, base)
+            for (m in line.maths) if (m.visible) paintMath(canvas, ctm, m, margin + m.x, base)
         }
 
         paintInOrder(
@@ -2757,6 +2759,7 @@ public class EpubPage internal constructor(
             ))
             for (run in line.runs) paintRunBackground(run, canvas, runTransform(run))
             for (run in line.runs) {
+                if (!run.visible) continue
                 // The horizontal baseline maps to a vertical em axis at this x
                 // (a positive baselineShift moves toward the line-over side, so
                 // ruby lands to the RIGHT of its base column).
@@ -2822,6 +2825,7 @@ public class EpubPage internal constructor(
             // Replaced content stays upright. Its physical width occupies the
             // line-over side of the baseline, while its height advances the inline pen.
             for (im in line.images) {
+                if (!im.visible) continue
                 val top = margin + im.x
                 if (paintsRemote(im.image, im.svg, im.zipPath)) {
                     paintRemoteImage(canvas, deviceCtm, im.zipPath, im.width, im.height, axisX(0.0), displayHeight - top - im.height, im.objectFit)
@@ -2883,9 +2887,10 @@ public class EpubPage internal constructor(
                 }
                 val index = (s and 0x3FFFFFFF).toInt()
                 // A box with visibility hidden keeps its room and paints nothing of its own (CSS 2.1, 11.2).
+                // Each run of a line knows its own visibility (#1197).
                 when ((s ushr 30 and 3).toInt()) {
                     0 -> page.decoBoxes[index].let { if (it.style.visible) deco(it) }
-                    1 -> page.lines[index].let { if (it.owner?.style?.visible != false) line(it) }
+                    1 -> line(page.lines[index])
                     else -> page.images[index].let { if (it.style.visible) image(it) }
                 }
             }
@@ -3151,9 +3156,10 @@ public class EpubPage internal constructor(
     private fun paintRunBackground(run: PlacedRun, canvas: KiteCanvas, ctm: KiteMatrix) {
         val box = run.box
         if (box != null) {
-            paintInlineBox(box, run, canvas, ctm)
+            if (box.style.visible) paintInlineBox(box, run, canvas, ctm)
             return
         }
+        if (!run.visible) return
         run.backgroundColor?.let {
             rectFill(canvas, ctm, 0.0, -0.2 * run.fontSize, run.paintWidth, run.fontSize, it.color, it.alpha)
         }
@@ -3693,7 +3699,7 @@ public class EpubPage internal constructor(
             } else {
                 acrossLow = displayY(page, line.yTop); acrossHigh = acrossLow + line.height
             }
-            val runs = line.runs.filter { !it.isAnnotation && it.glyphs.isNotEmpty() }.sortedBy { it.x }
+            val runs = line.runs.filter { !it.isAnnotation && it.glyphs.isNotEmpty() && it.visible }.sortedBy { it.x }
             var i = 0
             while (i < runs.size) {
                 val href = runs[i].href
@@ -3721,6 +3727,7 @@ public class EpubPage internal constructor(
         // whole box is clickable, cut to this page (#214, #1234).
         for (box in page.linkBoxes) {
             val href = box.linkHref ?: continue
+            if (!box.style.visible) continue
             val rect = displayRect(page, box) ?: continue
             out.add(EpubLink(rect = movedRect(rect, displayTransformAt(page, box.decoRank)), href = href, kind = doc.linkKind(chapter, href)))
         }

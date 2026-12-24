@@ -169,6 +169,8 @@ internal data class InlineRun(
     val bidi: List<BidiScope> = emptyList(),
     /** The alpha of [color] (#1231). */
     val colorAlpha: Double = 1.0,
+    /** False for `visibility: hidden`: the run keeps its room and paints nothing (CSS 2.1, 11.2; #1197). */
+    val visible: Boolean = true,
 ) {
     /** [color] with its alpha, one object for the run's cells to share. */
     val ink: CssColor = CssColor(color, colorAlpha)

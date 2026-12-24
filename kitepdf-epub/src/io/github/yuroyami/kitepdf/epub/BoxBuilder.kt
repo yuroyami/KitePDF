@@ -220,7 +220,7 @@ internal class BoxBuilder(
                                 cs.cssFloat == CssFloat.NONE
                             ) {
                                 inl.addImage(
-                                    resolveHref(src), style, cs.pageDeclaredWidthPt ?: aw?.times(0.75), cs.pageDeclaredHeightPt ?: ah?.times(0.75), child.attrs["alt"], cs.objectFit, smoothImages = cs.smoothImages,
+                                    resolveHref(src), style, cs.pageDeclaredWidthPt ?: aw?.times(0.75), cs.pageDeclaredHeightPt ?: ah?.times(0.75), child.attrs["alt"], cs.objectFit, smoothImages = cs.smoothImages, visible = cs.visible,
                                     element = child.takeIf { tracksElements },
                                 )
                             } else {
@@ -277,7 +277,7 @@ internal class BoxBuilder(
                         if ((cs.display == Display.INLINE || cs.display == Display.INLINE_BLOCK) && cs.cssFloat == CssFloat.NONE &&
                             hasTextBeside(child)
                         ) {
-                            inl.addImage("", style, cs.pageDeclaredWidthPt ?: w, cs.pageDeclaredHeightPt ?: h, alt = "", objectFit = cs.objectFit, smoothImages = cs.smoothImages, svg = svg, element = child.takeIf { tracksElements })
+                            inl.addImage("", style, cs.pageDeclaredWidthPt ?: w, cs.pageDeclaredHeightPt ?: h, alt = "", objectFit = cs.objectFit, smoothImages = cs.smoothImages, visible = cs.visible, svg = svg, element = child.takeIf { tracksElements })
                         } else {
                             flush()
                             children.add(ImageBox(cs, "", svg, attrWidth = w, attrHeight = h).also { it.source = child })
@@ -296,7 +296,7 @@ internal class BoxBuilder(
                                 val svgSem = svgSemantics(child, sem)
                                 inl.addImage(
                                     "", style, cs.pageDeclaredWidthPt ?: svgSizePt(child.attrs["width"], cs), cs.pageDeclaredHeightPt ?: svgSizePt(child.attrs["height"], cs),
-                                    alt = if (svgSem.hidden) "" else svgSem.label, objectFit = cs.objectFit, smoothImages = cs.smoothImages, svg = svg,
+                                    alt = if (svgSem.hidden) "" else svgSem.label, objectFit = cs.objectFit, smoothImages = cs.smoothImages, visible = cs.visible, svg = svg,
                                     element = child.takeIf { tracksElements },
                                 )
                             }
@@ -320,7 +320,7 @@ internal class BoxBuilder(
                         Display.NONE -> {}
                         Display.INLINE, Display.INLINE_BLOCK -> processInline(child, cs, childAncestors, inl, pendingAnchors, ::hoist, sem)
                         Display.TABLE -> hoist(buildTable(child, cs, childAncestors, sem))
-                        Display.LIST_ITEM -> return BuildFrame(child, cs, childAncestors, marker(cs, ordinal++), cs.ink, parentSem = sem)
+                        Display.LIST_ITEM -> return BuildFrame(child, cs, childAncestors, marker(cs, ordinal++).takeIf { cs.visible }, cs.ink, parentSem = sem)
                         // BLOCK, plus stray table parts outside a table: treat as blocks (no text lost).
                         else -> return BuildFrame(child, cs, childAncestors, null, CssColor.BLACK, parentSem = sem)
                     }
@@ -530,7 +530,7 @@ internal class BoxBuilder(
         val run = InlineRun(
             text = pc.text, fontSizePt = pc.style.fontSizePt,
             bold = pc.style.bold, fontWeight = pc.style.fontWeight, italic = pc.style.italic, family = pc.style.fontFamily,
-            color = pc.style.color, colorAlpha = pc.style.colorAlpha, valign = pc.style.verticalAlign, underline = pc.style.underline,
+            color = pc.style.color, colorAlpha = pc.style.colorAlpha, visible = pc.style.visible, valign = pc.style.verticalAlign, underline = pc.style.underline,
             fontFamilyNames = pc.style.fontFamilyNames,
             lineThrough = pc.style.lineThrough,
             overline = pc.style.overline,
@@ -867,7 +867,7 @@ internal class BoxBuilder(
                             if (cs.display == Display.NONE) continue
                             val aw = child.attrs["width"]?.trim()?.removeSuffix("px")?.toDoubleOrNull()?.times(0.75)
                             val ah = child.attrs["height"]?.trim()?.removeSuffix("px")?.toDoubleOrNull()?.times(0.75)
-                            inl.addImage(resolveHref(src), style, cs.pageDeclaredWidthPt ?: aw, cs.pageDeclaredHeightPt ?: ah, child.attrs["alt"], cs.objectFit, smoothImages = cs.smoothImages, element = child.takeIf { tracksElements })
+                            inl.addImage(resolveHref(src), style, cs.pageDeclaredWidthPt ?: aw, cs.pageDeclaredHeightPt ?: ah, child.attrs["alt"], cs.objectFit, smoothImages = cs.smoothImages, visible = cs.visible, element = child.takeIf { tracksElements })
                         }
                         continue
                     }
@@ -908,7 +908,7 @@ internal class BoxBuilder(
                             child.attrs["id"]?.takeIf { it.isNotBlank() }?.let(anchorSink::add)
                             inl.addImage(
                                 "", style, cs.pageDeclaredWidthPt ?: canvasSizePt(drawing, "width"), cs.pageDeclaredHeightPt ?: canvasSizePt(drawing, "height"),
-                                alt = "", objectFit = cs.objectFit, smoothImages = cs.smoothImages, svg = svg, element = child.takeIf { tracksElements },
+                                alt = "", objectFit = cs.objectFit, smoothImages = cs.smoothImages, visible = cs.visible, svg = svg, element = child.takeIf { tracksElements },
                             )
                         }
                         continue
@@ -923,7 +923,7 @@ internal class BoxBuilder(
                             val sem = svgSemantics(child, parentSem)
                             inl.addImage(
                                 "", style, cs.pageDeclaredWidthPt ?: svgSizePt(child.attrs["width"], cs), cs.pageDeclaredHeightPt ?: svgSizePt(child.attrs["height"], cs),
-                                alt = if (sem.hidden) "" else sem.label, objectFit = cs.objectFit, smoothImages = cs.smoothImages, svg = svg,
+                                alt = if (sem.hidden) "" else sem.label, objectFit = cs.objectFit, smoothImages = cs.smoothImages, visible = cs.visible, svg = svg,
                                 element = child.takeIf { tracksElements },
                             )
                         }
@@ -1163,6 +1163,8 @@ internal class BoxBuilder(
             element: KiteXmlNode.Element? = null,
             /** `image-rendering` other than pixelated (#936). */
             smoothImages: Boolean = true,
+            /** The picture's own `visibility` (#1197). */
+            visible: Boolean = true,
         ) {
             if (pendingSpace && blockHasContent && !lastWasBreak) {
                 runs.add(pendingSpaceRun ?: makeRun(" ", style))
@@ -1171,7 +1173,7 @@ internal class BoxBuilder(
             runs.add(
                 makeRun("￼", style).copy(
                     imageSrc = src, imageSvg = svg, imageCssW = cssW, imageCssH = cssH, imageAlt = alt, imageObjectFit = objectFit,
-                    imageSmooth = smoothImages, element = element ?: this.element,
+                    imageSmooth = smoothImages, visible = visible, element = element ?: this.element,
                 ),
             )
         }
@@ -1320,7 +1322,7 @@ internal class BoxBuilder(
         // place to break (#845).
         private fun samePaint(a: InlineRun, b: InlineRun): Boolean =
             a.underline == b.underline && a.lineThrough == b.lineThrough && a.overline == b.overline && a.backgroundColor == b.backgroundColor &&
-                a.box === b.box &&
+                a.box === b.box && a.visible == b.visible &&
                 a.combineGroup == b.combineGroup && a.noWrap == b.noWrap &&
                 // A space outside an element's bidi scope stays out of it, as its order there differs (#932).
                 a.bidi == b.bidi
@@ -1329,7 +1331,7 @@ internal class BoxBuilder(
             text = text, fontSizePt = style.fontSizePt,
             bold = style.bold, fontWeight = style.fontWeight, italic = style.italic, family = style.fontFamily,
             // An inline-block's vertical-align moves its whole box, which the layout places, and not its text (#840).
-            color = style.color, colorAlpha = style.colorAlpha, valign = if (style === box?.style) CssVAlign.BASELINE else style.verticalAlign, underline = style.underline,
+            color = style.color, colorAlpha = style.colorAlpha, visible = style.visible, valign = if (style === box?.style) CssVAlign.BASELINE else style.verticalAlign, underline = style.underline,
             fontFamilyNames = style.fontFamilyNames,
             rubyGroup = rubyGroup, rubyText = rubyText,
             href = linkHref,

@@ -2417,6 +2417,8 @@ internal class BoxLayout(
         val orientation: TextOrientation = TextOrientation.MIXED,
         // A tate-chu-yoko composition (cp = U+FFFC, text its characters): what it draws (#508).
         val combined: Combined? = null,
+        // False for `visibility: hidden` (see InlineRun.visible).
+        val visible: Boolean = true,
     )
 
     /** A tate-chu-yoko composition's glyphs at their own advances across the column, in [face] or the generic font. */
@@ -2481,7 +2483,7 @@ internal class BoxLayout(
             kernAfter1000 = spacing,
             rubyGroup = run.rubyGroup, rubyText = run.rubyText, href = run.href, speech = run.speech, ids = run.ids,
             element = run.element, text = text,
-            lineThrough = run.lineThrough, overline = run.overline, emphasis = run.emphasis, backgroundColor = run.backgroundColor, box = run.box,
+            lineThrough = run.lineThrough, overline = run.overline, emphasis = run.emphasis, backgroundColor = run.backgroundColor, visible = run.visible, box = run.box,
             level = level, src = src, combined = Combined(glyphs, f),
         )
     }
@@ -2610,7 +2612,7 @@ internal class BoxLayout(
                 val inlineSize = if (vertical) h else w
                 val cell = Cell(
                     0xFFFC, inlineSize, run.fontSizePt, fontSpec(run.family, run.bold, run.italic),
-                    run.ink, 0.0, null,
+                    run.ink, 0.0, null, visible = run.visible,
                     href = run.href, element = run.element, imageWidth = w, imageHeight = h, image = img, svgImage = svg,
                     imageAlt = run.imageAlt, imageObjectFit = run.imageObjectFit, imageSmooth = run.imageSmooth, imageZipPath = run.imageSrc,
                     box = run.box, level = levelsOfRun?.get(0) ?: 0, src = src,
@@ -2638,7 +2640,7 @@ internal class BoxLayout(
                     Token.Word(
                         listOf(
                             Cell(
-                                0xFFFC, box.width, run.fontSizePt, fontSpec(run.family, run.bold, run.italic), run.ink, 0.0, null,
+                                0xFFFC, box.width, run.fontSizePt, fontSpec(run.family, run.bold, run.italic), run.ink, 0.0, null, visible = run.visible,
                                 href = run.href, element = run.element, math = box, mathText = run.math.readingText,
                                 level = levelsOfRun?.get(0) ?: 0, src = src,
                             ),
@@ -2730,7 +2732,7 @@ internal class BoxLayout(
                     Cell(c, penAdvance1000(f, gid, c, run.textOrientation) * cellFs / 1000.0, cellFs, spec, run.ink, shift, run.underline, f, gid,
                         rubyGroup = run.rubyGroup, rubyText = run.rubyText, href = run.href, speech = run.speech, ids = run.ids,
                         element = run.element,
-                        lineThrough = run.lineThrough, overline = run.overline, emphasis = run.emphasis, backgroundColor = run.backgroundColor, box = run.box, level = level, src = src,
+                        lineThrough = run.lineThrough, overline = run.overline, emphasis = run.emphasis, backgroundColor = run.backgroundColor, visible = run.visible, box = run.box, level = level, src = src,
                         orientation = run.textOrientation)
                 } else {
                     // An upright letter of the generic font takes one em down the column (#508).
@@ -2739,7 +2741,7 @@ internal class BoxLayout(
                     Cell(c, advance, cellFs, spec, run.ink, shift, run.underline,
                         rubyGroup = run.rubyGroup, rubyText = run.rubyText, href = run.href, speech = run.speech, ids = run.ids,
                         element = run.element,
-                        lineThrough = run.lineThrough, overline = run.overline, emphasis = run.emphasis, backgroundColor = run.backgroundColor, box = run.box, level = level, src = src,
+                        lineThrough = run.lineThrough, overline = run.overline, emphasis = run.emphasis, backgroundColor = run.backgroundColor, visible = run.visible, box = run.box, level = level, src = src,
                         orientation = run.textOrientation)
                 }
                 // letter-spacing: added to every glyph advance, kept in sync
@@ -2769,7 +2771,7 @@ internal class BoxLayout(
                     cp, w + spacing, fs, spec, run.ink, shift, run.underline, face, face?.gidFor(' '.code) ?: -1,
                     rubyGroup = run.rubyGroup, rubyText = run.rubyText, href = run.href, speech = run.speech, ids = run.ids,
                     element = run.element,
-                    lineThrough = run.lineThrough, overline = run.overline, emphasis = run.emphasis, backgroundColor = run.backgroundColor, box = run.box, level = level, src = src,
+                    lineThrough = run.lineThrough, overline = run.overline, emphasis = run.emphasis, backgroundColor = run.backgroundColor, visible = run.visible, box = run.box, level = level, src = src,
                 )
             }
             var at = 0
@@ -2814,7 +2816,7 @@ internal class BoxLayout(
                         tokens.add(Token.Space(Cell(
                             ' '.code, spaceW, fs, spec, run.ink, shift, run.underline,
                             href = run.href, speech = run.speech, ids = run.ids, element = run.element,
-                            lineThrough = run.lineThrough, overline = run.overline, backgroundColor = run.backgroundColor, box = run.box, level = level,
+                            lineThrough = run.lineThrough, overline = run.overline, backgroundColor = run.backgroundColor, visible = run.visible, box = run.box, level = level,
                         ), tab))
                     }
                     // keep-all: CJK letters join the word like Latin ones. A break may still come
@@ -2992,7 +2994,7 @@ internal class BoxLayout(
                     base.spec, base.color, base.shift, base.underline, face, g.gid, kernAfter1000 = spacing,
                     rubyGroup = base.rubyGroup, rubyText = base.rubyText, href = base.href, speech = base.speech, ids = base.ids,
                     element = base.element,
-                    lineThrough = base.lineThrough, overline = base.overline, emphasis = base.emphasis, backgroundColor = base.backgroundColor, box = base.box, level = base.level,
+                    lineThrough = base.lineThrough, overline = base.overline, emphasis = base.emphasis, backgroundColor = base.backgroundColor, visible = base.visible, box = base.box, level = base.level,
                     src = base.src, orientation = base.orientation,
                 ).also {
                     it.ligComponents = g.components; it.ligComponent = g.component; it.text = text
@@ -3304,7 +3306,7 @@ internal class BoxLayout(
         return Cell(
             '-'.code, hyphenWidth(c), c.fontSize, c.spec, c.color, c.shift, c.underline, face, face?.gidFor('-'.code) ?: -1,
             href = c.href, speech = c.speech, ids = c.ids, element = c.element,
-            lineThrough = c.lineThrough, overline = c.overline, emphasis = c.emphasis, backgroundColor = c.backgroundColor, box = c.box, level = c.level, orientation = c.orientation,
+            lineThrough = c.lineThrough, overline = c.overline, emphasis = c.emphasis, backgroundColor = c.backgroundColor, visible = c.visible, box = c.box, level = c.level, orientation = c.orientation,
         )
     }
 
@@ -3505,7 +3507,7 @@ internal class BoxLayout(
                 if (c.underline != null || c.lineThrough != null || c.overline != null || c.backgroundColor != null) {
                     out.add(PlacedRun(
                         emptyList(), x, c.fontSize, c.spec, c.color.color, c.shift, c.underline, alpha = c.color.alpha,
-                        lineThrough = c.lineThrough, overline = c.overline, backgroundColor = c.backgroundColor, paintWidth = width, element = c.element,
+                        lineThrough = c.lineThrough, overline = c.overline, backgroundColor = c.backgroundColor, visible = c.visible, paintWidth = width, element = c.element,
                     ))
                 }
                 spaces++; spacesWidth += width
@@ -3524,7 +3526,7 @@ internal class BoxLayout(
             // A formula cell: emit a PlacedMath and advance the pen (#32).
             if (c.math != null) {
                 closeGroup(x)
-                mathSink?.add(PlacedMath(x + c.padBefore, c.math, c.color.color, c.mathText, alpha = c.color.alpha))
+                mathSink?.add(PlacedMath(x + c.padBefore, c.math, c.color.color, c.mathText, alpha = c.color.alpha, visible = c.visible))
                 x += c.padBefore + c.width + c.padAfter
                 spaces = 0; spacesWidth = 0.0
                 i++
@@ -3534,7 +3536,7 @@ internal class BoxLayout(
             if (c.isImage) {
                 closeGroup(x)
                 imageSink?.add(
-                    PlacedImage(x + c.padBefore, c.imageWidth, c.imageHeight, c.image, c.svgImage, c.imageAlt, c.imageObjectFit, c.imageZipPath, c.element, smooth = c.imageSmooth, rise = c.shift),
+                    PlacedImage(x + c.padBefore, c.imageWidth, c.imageHeight, c.image, c.svgImage, c.imageAlt, c.imageObjectFit, c.imageZipPath, c.element, smooth = c.imageSmooth, rise = c.shift, visible = c.visible),
                 )
                 x += c.padBefore + c.width + c.padAfter
                 spaces = 0; spacesWidth = 0.0
@@ -3558,7 +3560,7 @@ internal class BoxLayout(
                 out.add(PlacedRun(
                     spread, startX, c.fontSize, c.spec, c.color.color, c.shift, c.underline, alpha = c.color.alpha,
                     hasOutlines = comb.face != null, unitsPerEm = comb.face?.unitsPerEm ?: 1000,
-                    href = c.href, speech = c.speech, ids = c.ids, lineThrough = c.lineThrough, overline = c.overline, backgroundColor = c.backgroundColor,
+                    href = c.href, speech = c.speech, ids = c.ids, lineThrough = c.lineThrough, overline = c.overline, backgroundColor = c.backgroundColor, visible = c.visible,
                     paintWidth = c.width, element = c.element, spacesBefore = spaces, spacesWidth = spacesWidth,
                     combined = comb.glyphs, sources = IntArray(spread.size) { k -> if (c.src >= 0) c.src + k else -1 },
                 ))
@@ -3589,7 +3591,7 @@ internal class BoxLayout(
             out.add(PlacedRun(
                 glyphs, startX, fs, spec, col.color, sh, ul, alpha = col.alpha,
                 hasOutlines = face != null, unitsPerEm = face?.unitsPerEm ?: 1000,
-                href = c.href, speech = c.speech, ids = c.ids, lineThrough = c.lineThrough, overline = c.overline, backgroundColor = c.backgroundColor,
+                href = c.href, speech = c.speech, ids = c.ids, lineThrough = c.lineThrough, overline = c.overline, backgroundColor = c.backgroundColor, visible = c.visible,
                 paintWidth = x - startX, element = c.element, spacesBefore = spaces, spacesWidth = spacesWidth,
                 orientation = c.orientation, sources = sources.toIntArray(),
             ))
@@ -3625,7 +3627,7 @@ internal class BoxLayout(
         }
         val ink = e.color ?: c.color
         return PlacedRun(
-            r.glyphs, centre - r.width / 2, m, c.spec, ink.color, alpha = ink.alpha,
+            r.glyphs, centre - r.width / 2, m, c.spec, ink.color, alpha = ink.alpha, visible = c.visible,
             baselineShift = c.shift + lift,
             hasOutlines = r.face != null, unitsPerEm = r.face?.unitsPerEm ?: 1000,
             isAnnotation = true, orientation = TextOrientation.UPRIGHT,
@@ -3653,7 +3655,7 @@ internal class BoxLayout(
         val r = rubyGlyphs(base.rubyText!!, base)
         val x = ((envStart + envEnd) / 2 - r.width / 2).coerceAtLeast(0.0)
         return PlacedRun(
-            r.glyphs, x, base.fontSize * RUBY_SIZE, base.spec, base.color.color, alpha = base.color.alpha,
+            r.glyphs, x, base.fontSize * RUBY_SIZE, base.spec, base.color.color, alpha = base.color.alpha, visible = base.visible,
             // Reading baseline sits on the base text's ascent line: the overlay's
             // own ascent then exactly fills the rubyExtra the line grew by.
             baselineShift = base.fontSize * 0.8,
@@ -3693,7 +3695,7 @@ internal class BoxLayout(
     }
 
     private fun samePaint(c: Cell, other: Cell): Boolean =
-        c.spec == other.spec && c.fontSize == other.fontSize && c.color == other.color &&
+        c.spec == other.spec && c.fontSize == other.fontSize && c.color == other.color && c.visible == other.visible &&
             c.shift == other.shift && c.underline == other.underline && c.face === other.face &&
             c.lineThrough == other.lineThrough && c.overline == other.overline && c.backgroundColor == other.backgroundColor
 
