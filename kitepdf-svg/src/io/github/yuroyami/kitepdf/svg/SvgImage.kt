@@ -191,7 +191,7 @@ public class SvgImage private constructor(
         val current: RgbColor = RgbColor.BLACK,
         /** The alpha of `color`, which `currentColor` carries along. */
         val currentAlpha: Double = 1.0,
-        /** `url(#id)` paint servers, resolved when the shape is painted. */
+        /** `url(#id)` paint servers, resolved when the shape is painted. [fill] and [stroke] then hold their fallbacks. */
         val fillRef: String? = null,
         val strokeRef: String? = null,
         val fillOpacity: Double = 1.0,
@@ -906,7 +906,7 @@ public class SvgImage private constructor(
                     )
                     // With no outline, the text paints filled, as a stroked PDF run does.
                     stroked -> glyphs(p.stroke ?: p.current, p.opacity * p.strokeOpacity * p.strokeAlpha)
-                    else -> glyphs(RgbColor.BLACK, p.opacity * p.fillOpacity)
+                    else -> glyphs(p.fill ?: RgbColor.BLACK, p.opacity * p.fillOpacity * p.fillAlpha)
                 }
             }
             if (links != null) repeat(run.ids.size) { links.close() }
@@ -1194,7 +1194,7 @@ public class SvgImage private constructor(
 
     /**
      * The pattern that `url(#id)` names for a shape of outline [path], or null when it names none.
-     * A pattern inside a pattern's own tile is not drawn, so the shape takes its fallback colour,
+     * A pattern inside a pattern's own tile is not drawn, so the shape takes the fallback its paint names,
      * and nesting cannot multiply tiles without bound (#209).
      */
     private fun patternFor(id: String, path: KitePath, paint: Paint): PatternTile? {
@@ -1957,8 +1957,8 @@ public class SvgImage private constructor(
     /** The id inside `url(#id)`, or null when the value is not one. */
     private fun urlRef(raw: String?): String? {
         val s = raw?.trim() ?: return null
-        if (!s.startsWith("url(")) return null
-        return s.removePrefix("url(").substringBefore(')').trim().trim('"', '\'').removePrefix("#")
+        if (!s.startsWith("url(", ignoreCase = true)) return null
+        return s.drop("url(".length).substringBefore(')').trim().trim('"', '\'').removePrefix("#")
             .takeIf { it.isNotEmpty() }
     }
 
@@ -1970,8 +1970,8 @@ public class SvgImage private constructor(
         // CssValues.color answers null for transparent, whose alpha of 0 then hides the black (CSS Color 4, 6.3).
         val currentAlpha = colorRaw?.let { CssValues.alpha(it) } ?: p.currentAlpha
         val current = colorRaw?.let { CssValues.color(it) ?: if (CssValues.alpha(it) == 0.0) RgbColor.BLACK else null } ?: p.current
-        val fillRaw = declaration("fill")
-        val strokeRaw = declaration("stroke")
+        val fillRaw = declaration("fill")?.let { usablePaint(it, p.patternDepth) }
+        val strokeRaw = declaration("stroke")?.let { usablePaint(it, p.patternDepth) }
         // em lengths resolve against this element's font size, and font-size itself
         // against the parent's (#178).
         val fontSize = declaration("font-size")?.trim()?.let { raw ->
@@ -2050,13 +2050,44 @@ public class SvgImage private constructor(
         return if (values.size % 2 == 1) values + values else values
     }
 
+    private fun isUrl(raw: String): Boolean = raw.startsWith("url(", ignoreCase = true)
+
+    /** What follows the `url()` of a paint, a colour or `none`, which paints when the paint server cannot. */
+    private fun fallbackOf(raw: String): String = raw.substringAfter(')', "").trim().let {
+        when {
+            it.isEmpty() || it.equals("none", ignoreCase = true) -> "none"
+            it.equals("currentcolor", ignoreCase = true) -> "currentColor"
+            else -> it
+        }
+    }
+
+    /**
+     * A `fill` or `stroke` as declared, or only its fallback when its `url()` names no pattern and no
+     * gradient with a stop: that reference is not valid, or paints nothing (SVG 2, 13.2 and 14.2.4.3; #1352).
+     * A pattern inside a pattern's tile is valid and yet not drawn (#209), so without a fallback of its own
+     * it shows as the initial black, not as a hole.
+     */
+    private fun usablePaint(raw: String, patternDepth: Int): String {
+        if (!isUrl(raw)) return raw
+        val def = urlRef(raw)?.let { byId[it] }
+        val usable = def != null && when (def.tag.lowercase()) {
+            "pattern" -> {
+                if (patternDepth > 0) return if (raw.substringAfter(')', "").isBlank()) "black" else fallbackOf(raw)
+                true
+            }
+            "lineargradient", "radialgradient" -> SvgGradient.hasStops(def, byId)
+            else -> false
+        }
+        return if (usable) raw else fallbackOf(raw)
+    }
+
     private fun paintValue(raw: String?, inherited: RgbColor?, current: RgbColor): RgbColor? = when {
         raw == null -> inherited
         raw == "none" -> null
         // CSS Color 4, 6.3: transparent black, which paints nothing, not the inherited paint (#723).
         raw.trim().equals("transparent", ignoreCase = true) -> null
         raw == "currentColor" -> current
-        raw.startsWith("url(") -> inherited // gradient/pattern refs: fall back to the inherited solid
+        isUrl(raw) -> paintValue(fallbackOf(raw), null, current)
         else -> CssValues.color(raw) ?: inherited
     }
 
@@ -2067,7 +2098,8 @@ public class SvgImage private constructor(
     private fun paintAlpha(raw: String?, inherited: Double, current: Double): Double = when {
         raw == null -> inherited
         raw == "currentColor" -> current
-        raw == "none" || raw.startsWith("url(") -> 1.0
+        raw == "none" -> 1.0
+        isUrl(raw) -> paintAlpha(fallbackOf(raw), 1.0, current)
         else -> CssValues.color(raw)?.let { CssValues.alpha(raw)?.coerceIn(0.0, 1.0) ?: 1.0 } ?: inherited
     }
 

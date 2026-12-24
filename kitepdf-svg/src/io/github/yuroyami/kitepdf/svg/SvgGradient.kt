@@ -107,6 +107,17 @@ internal object SvgGradient {
         return Parsed(shading(fn) ?: return null, objectBox, transform, spread, opacityFn?.let(::shading))
     }
 
+    /** Whether the gradient at [el], or one its `href` chain names, has a stop. Without one it paints nothing. */
+    fun hasStops(el: KiteXmlNode.Element, byId: Map<String, KiteXmlNode.Element>): Boolean {
+        val seen = HashSet<KiteXmlNode.Element>()
+        var current: KiteXmlNode.Element? = el
+        while (current != null && seen.add(current)) {
+            if (current.children.any { it is KiteXmlNode.Element && it.tag.lowercase() == "stop" }) return true
+            current = hrefOf(current)?.let(byId::get)
+        }
+        return false
+    }
+
     private class Stop(val offset: Double, val color: RgbColor, val alpha: Double)
 
     /** This gradient's stops, or the first referenced gradient that owns some. */

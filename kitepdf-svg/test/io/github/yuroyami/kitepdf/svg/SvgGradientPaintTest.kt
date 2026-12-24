@@ -109,6 +109,39 @@ class SvgGradientPaintTest {
         arcs.assertPixel(0xF2000D, 50, 27)
     }
 
+    /** #1352: the fallback of a paint server that is not there, or nothing (SVG 2, 13.2). */
+    @Test
+    fun a_missing_paint_server_takes_its_fallback_or_paints_nothing() {
+        val rows = listOf(
+            "url(#nope)" to 0xFFFFFF, "url(#nope) #f00" to 0xFF0000, "url(#nope) none" to 0xFFFFFF,
+            "url(#nope) currentColor" to 0x00FF00, "url(#empty)" to 0xFFFFFF, "url(#empty) red" to 0xFF0000,
+            "url(#notapaint) red" to 0xFF0000, "url(#nope) rgba(255,0,0,.5)" to 0xFF7F7F,
+        )
+        val defs = "<linearGradient id='empty'/><g id='notapaint'/>"
+        for ((value, expected) in rows) {
+            val shapes = listOf(
+                "<rect color='#0f0' width='100' height='100' fill='$value'/>",
+                "<rect color='#0f0' width='100' height='100' style='fill:$value'/>",
+                "<style>.a{fill:$value;color:#0f0}</style><rect class='a' width='100' height='100'/>",
+                "<path color='#0f0' d='M0 50H100' stroke-width='20' stroke='$value'/>",
+                "<style>.a{stroke:$value;color:#0f0}</style><path class='a' d='M0 50H100' stroke-width='20'/>",
+                "<g color='#0f0' fill='$value'><rect width='100' height='100'/></g>",
+            )
+            for (shape in shapes) drawSvg(defs + shape).assertPixel(expected, 50, 50, shape)
+        }
+    }
+
+    /** A pattern inside a pattern's tile does not draw (#209), and takes the fallback the file names. */
+    @Test
+    fun a_nested_pattern_takes_its_fallback() {
+        val inner = "<pattern id='in' width='1' height='1'><rect width='9' height='9' fill='#00f'/></pattern>"
+        // Without a fallback it shows as black, not as a hole.
+        for ((fallback, expected) in listOf("#0f0" to 0x00FF00, "none" to 0xFFFFFF, "" to 0x000000)) {
+            val r = drawSvg("$inner<pattern id='g' patternUnits='userSpaceOnUse' width='50' height='50'><rect width='50' height='50' fill='url(#in) $fallback'/></pattern>$full")
+            r.assertPixel(expected, 25, 25, "fallback '$fallback'")
+        }
+    }
+
     /** #1350: the initial stroke is none, for a line too (SVG 2, 13.5.1). */
     @Test
     fun a_line_without_a_stroke_does_not_show() {

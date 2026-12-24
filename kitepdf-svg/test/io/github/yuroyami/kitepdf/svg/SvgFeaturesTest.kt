@@ -99,11 +99,8 @@ class SvgFeaturesTest {
                  <rect width="10" height="10" fill="url(#a)"/>
                </svg>""",
         )
-        assertEquals(
-            1,
-            drawn.filterIsInstance<RecordingCanvas.Call.Fill>().size,
-            "the cyclic paint server terminates and uses the renderer's flat-colour fallback",
-        )
+        // Neither gradient has a stop, so they paint nothing (SVG 2, 14.2.4.3).
+        assertTrue(drawn.none { it is RecordingCanvas.Call.Fill }, "the cyclic paint server terminates")
     }
 
     @Test
@@ -457,10 +454,9 @@ class SvgFeaturesTest {
     }
 
     @Test
-    fun a_fill_pointing_at_nothing_falls_back_to_the_inherited_colour() {
-        val f = fills("""<svg width="10" height="10" fill="red"><rect width="5" height="5" fill="url(#gone)"/></svg>""")
-        assertEquals(1, f.size)
-        assertEquals(1.0, f[0].color.r, 1e-9)
+    fun a_fill_pointing_at_nothing_paints_its_fallback_and_not_the_inherited_colour() {
+        val f = fills("""<svg width="10" height="10" fill="red"><rect width="5" height="5" fill="url(#gone)"/><rect width="5" height="5" fill="url(#gone) blue"/></svg>""")
+        assertEquals(RgbColor(0.0, 0.0, 1.0), f.single().color)
     }
 
     /* ─── clip and visibility ────────────────────────────────────────────── */
