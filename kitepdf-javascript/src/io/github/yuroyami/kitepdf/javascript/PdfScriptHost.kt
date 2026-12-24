@@ -80,6 +80,8 @@ internal class PdfScriptHost(
         engine.defineFunction("__kite.fieldKids") { args -> terminalFieldsUnder(args.str(0)) }
         engine.defineFunction("__kite.fieldProp") { args -> fieldProp(args.str(0), args.str(1)) }
         engine.defineFunction("__kite.setFieldProp") { args -> setFieldProp(args.str(0), args.str(1), args.getOrNull(2)); null }
+        engine.defineFunction("__kite.checkBox") { args -> checkBox(args.str(0), args.int(1), args.bool(2)); null }
+        engine.defineFunction("__kite.boxState") { args -> boxState(args.str(0), args.int(1), args.bool(2)) }
         engine.defineFunction("__kite.nthFieldName") { args ->
             document.formFields.getOrNull(args.int(0))?.fullyQualifiedName ?: ""
         }
@@ -135,8 +137,6 @@ internal class PdfScriptHost(
             "multipleSelection" -> field.isMultiSelect
             "commitOnSelChange" -> field.commitOnSelectionChange
             "password" -> (field.flags and PASSWORD) != 0
-            "checked" -> isChecked(field)
-            "defaultChecked" -> (field.defaultValue ?: "").let { it.isNotEmpty() && it != "Off" }
             "caption" -> field.widgets.firstOrNull()?.caption ?: ""
             "currentValueIndices" -> state.choiceSelection(name)?.indices.orEmpty().let { indices ->
                 when (indices.size) { 0 -> -1.0; 1 -> indices.single().toDouble(); else -> indices.map { it.toDouble() } }
@@ -161,7 +161,6 @@ internal class PdfScriptHost(
             } else state.setValue(name, text(value))
             "hidden" -> state.setHidden(name, value == true)
             "readonly" -> state.setReadOnly(name, value == true)
-            "checked" -> state.setValue(name, if (value == true) onStateOf(field) else "Off")
             "currentValueIndices" -> {
                 val values = if (value is List<*>) value else listOf(value)
                 val indices = values.map { entry ->
@@ -221,19 +220,33 @@ internal class PdfScriptHost(
         PdfFormField.FieldType.Unknown -> "text"
     }
 
-
-
-    /** A check box or radio button is on when its value is a state name other than `Off`. */
-    private fun isChecked(field: PdfFormField): Boolean {
-        val value = state.value(field.fullyQualifiedName) ?: return false
-        return value.isNotEmpty() && value != "Off"
+    /**
+     * Whether check box or radio button [index] of the field is on, or is so by default (#1247). Null
+     * when the field has no such button. The buttons of one field differ by the name of their on state
+     * (ISO 32000-1, 12.7.4.2.4); a field with one button is on for any value but `Off`.
+     */
+    private fun boxState(name: String, index: Int, byDefault: Boolean): Boolean? {
+        val field = boxField(name, index) ?: return null
+        val value = (if (byDefault) field.defaultValue else state.value(name)).orEmpty()
+        if (value.isEmpty() || value == "Off") return false
+        return field.widgets.size == 1 || value == field.widgets[index].onStateName
     }
 
-    /** The state name that turns this field on, which a script sets through `checkThisBox`. */
-    private fun onStateOf(field: PdfFormField): String =
-        field.widgets.firstOrNull { it.onStateName != null }?.onStateName ?: "Yes"
+    /** `checkThisBox`: turns button [index] of the field on, or off when it is the one that is on (#1247). */
+    private fun checkBox(name: String, index: Int, on: Boolean) {
+        val field = boxField(name, index) ?: return
+        if (on) {
+            val onState = field.widgets[index].onStateName ?: if (field.widgets.size == 1) "Yes" else return
+            state.setValue(name, onState)
+        } else if (boxState(name, index, byDefault = false) == true) {
+            state.setValue(name, "Off")
+        }
+    }
 
-
+    /** The check box or radio button field [name], when it has a widget [index]. */
+    private fun boxField(name: String, index: Int): PdfFormField? = document.formField(name)?.takeIf {
+        it.type == PdfFormField.FieldType.Button && (it.flags and PUSH_BUTTON) == 0 && index in it.widgets.indices
+    }
 
     private fun itemAt(name: String, index: Int, exportValue: Boolean): String {
         val options = document.formField(name)?.choiceOptions ?: return ""

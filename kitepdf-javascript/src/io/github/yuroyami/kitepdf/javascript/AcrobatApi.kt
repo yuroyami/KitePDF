@@ -483,14 +483,15 @@ internal object AcrobatApi {
   Field.prototype.signatureGetSeedValue = function () { return null; };
   Field.prototype.signatureSetSeedValue = function () {};
   Field.prototype.signatureSign = function () { return false; };
+  // The box methods take the 0-based index of one check box or radio button of the field (#1247).
+  function boxIndex(field, widget) { return Math.trunc(Number(widget)) || 0; }
   Field.prototype.checkThisBox = function (widget, on) {
-    host.setFieldProp(this.__name, 'checked', on === undefined ? true : !!on);
+    host.checkBox(this.__name, boxIndex(this, widget), on === undefined ? true : !!on);
   };
-  Field.prototype.isBoxChecked = function () { return !!host.fieldProp(this.__name, 'checked'); };
-  Field.prototype.isDefaultChecked = function () { return !!host.fieldProp(this.__name, 'defaultChecked'); };
-  Field.prototype.defaultIsChecked = function (widget, on) {
-    host.setFieldProp(this.__name, 'defaultChecked', !!on);
-  };
+  Field.prototype.isBoxChecked = function (widget) { return !!host.boxState(this.__name, boxIndex(this, widget), false); };
+  Field.prototype.isDefaultChecked = function (widget) { return !!host.boxState(this.__name, boxIndex(this, widget), true); };
+  // The default of a field is part of the file, so this answers for a box that exists and changes nothing.
+  Field.prototype.defaultIsChecked = function (widget) { return host.boxState(this.__name, boxIndex(this, widget), true) != null; };
   // The terminal fields under a field with kids, or the field alone (#753).
   Field.prototype.getArray = function () {
     var names = host.fieldKids(this.__name);
