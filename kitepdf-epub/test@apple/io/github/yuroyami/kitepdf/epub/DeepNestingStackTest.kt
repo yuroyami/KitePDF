@@ -15,16 +15,26 @@ import kotlin.test.assertTrue
  */
 class DeepNestingStackTest {
 
-    @OptIn(ObsoleteWorkersApi::class)
     @Test
     fun the_heaviest_layout_at_the_depth_limit_fits_the_stack_of_a_secondary_thread() {
         // Flex and grid containers take the most stack for each level of all the layouts.
         val open = """<div style="display:flex"><div style="display:grid">"""
-        val body = open.repeat(500) + "deep words" + "</div></div>".repeat(500) + "<p>After.</p>"
-        val book = EpubFixtures.epub(body)
+        val text = readOnSmallStack(open.repeat(500) + "deep words" + "</div></div>".repeat(500))
+        assertTrue("deep words" in text && "After." in text, "the chapter lays out on the small stack: $text")
+    }
+
+    @Test
+    fun every_nested_layout_fits_the_stack_of_a_secondary_thread() {
+        for ((name, body) in nestedLayouts) assertTrue("After." in readOnSmallStack(body), name)
+    }
+
+    /** Lays out, draws and reads [body] and a last paragraph on a thread with a small stack. */
+    @OptIn(ObsoleteWorkersApi::class)
+    private fun readOnSmallStack(body: String): String {
+        val book = EpubFixtures.epub("$body<p>After.</p>")
         val worker = Worker.start()
         try {
-            val text = worker.execute(TransferMode.SAFE, { book }) { bytes ->
+            return worker.execute(TransferMode.SAFE, { book }) { bytes ->
                 val doc = EpubDocument.open(bytes, EpubSettings(pageWidth = 400.0, pageHeight = 600.0, margin = 36.0))
                 (0 until doc.pageCountIn(0)).joinToString("\n") {
                     val page = doc.page(KiteLocation(0, it))
@@ -32,7 +42,6 @@ class DeepNestingStackTest {
                     page.textContent().plainText
                 }
             }.result
-            assertTrue("deep words" in text && "After." in text, "the chapter lays out on the small stack: $text")
         } finally {
             worker.requestTermination().result
         }
