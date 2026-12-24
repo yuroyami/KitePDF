@@ -26,7 +26,7 @@ product:
     - androidNativeX64
 
 description: >-
-  Pure-Kotlin Multiplatform XPS and OpenXPS document handler for KitePDF.
+  Pure-Kotlin Multiplatform XPS and OpenXPS documents for KitePDF: read, draw, create, edit, and save any page as XPS.
 
 apply:
   - //common.module-template.yaml
@@ -37,6 +37,10 @@ dependencies:
 
 test-dependencies@jvm:
   - //kitepdf-native-renderer
+  - //kitepdf-difftest
+  - //kitepdf-cbz
+  - //kitepdf-pdf
+  - //kitepdf-svg
 
 settings:
   kotlin:

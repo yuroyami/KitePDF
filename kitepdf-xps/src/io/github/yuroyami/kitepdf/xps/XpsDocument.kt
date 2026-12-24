@@ -1,11 +1,14 @@
 package io.github.yuroyami.kitepdf.xps
 
+import io.github.yuroyami.kitepdf.core.KiteBookmark
 import io.github.yuroyami.kitepdf.core.KiteCancellation
 import io.github.yuroyami.kitepdf.core.KiteDocument
 import io.github.yuroyami.kitepdf.core.KiteFormatException
 import io.github.yuroyami.kitepdf.core.KiteLink
 import io.github.yuroyami.kitepdf.core.KiteByteSource
 import io.github.yuroyami.kitepdf.core.KiteMetadata
+import io.github.yuroyami.kitepdf.core.KiteOutlineItem
+import io.github.yuroyami.kitepdf.core.font.FontSpec
 import io.github.yuroyami.kitepdf.core.zip.ZipReader
 import io.github.yuroyami.kitepdf.core.KitePage
 import io.github.yuroyami.kitepdf.core.KiteRectangle
@@ -36,9 +39,56 @@ import io.github.yuroyami.kitepdf.core.render.RgbColor
  */
 public class XpsDocument private constructor(
     override val pages: List<XpsPage>,
-    override val metadata: KiteMetadata,
+    private val packageData: XpsPackage,
+    internal val sequencePart: String,
+    private val links: XpsLinkIndex,
+    private val documentParts: List<String>,
+    private val sequenceLanguage: String?,
 ) : KiteDocument {
     override val pageCount: Int get() = pages.size
+
+    /** The archive, for an editor. */
+    internal val zip: ZipReader get() = packageData.zip
+
+    /** The package as its parts and relationships, which only the properties, the outline and the signature need. */
+    private val files: XpsFiles by lazy { XpsFiles(packageData.zip) }
+
+    /** The core properties of the package (ECMA-376 part 2, 11): the title, the authors and the language. [properties] has all of them. */
+    override val metadata: KiteMetadata by lazy {
+        val said = properties
+        KiteMetadata(title = said.title, authors = said.authors.toList(), language = said.language ?: sequenceLanguage)
+    }
+
+    /** All the core properties that the document sets. A change of them stays here: [edit] is for the file. */
+    public val properties: XpsMetadata by lazy {
+        runCatching { XpsEditor.corePart(files)?.let { files.xml(it) }?.let { XpsMetadata.read(it) } }.getOrNull() ?: XpsMetadata()
+    }
+
+    /** The outline that the structure of each fixed document holds (ECMA-388, 9.1.11). */
+    override val outline: List<KiteOutlineItem> by lazy {
+        documentParts.flatMap { document ->
+            val part = files.relations(document).firstOrNull { it.type.endsWith("/" + XpsNames.STRUCTURE) }?.target ?: return@flatMap emptyList()
+            val root = packageData.xml(part)?.elements()?.firstOrNull { it.tag == "documentstructure.outline" }?.elements()?.firstOrNull { it.tag == "documentoutline" }
+            val entries = root?.elements().orEmpty().filter { it.tag == "outlineentry" }
+            outlineTree(entries.map { Triple(it.attrs["outlinelevel"], it.attrs["description"].orEmpty(), it.attrs["outlinetarget"].orEmpty()) }) { title, uri, children ->
+                val target = links.link(part, uri, KiteRectangle(0.0, 0.0, 0.0, 0.0))?.target
+                KiteOutlineItem(title, (target as? KiteBookmark.Page)?.pageIndex, children, target)
+            }
+        }
+    }
+
+    /** Which of the two forms the package has. */
+    public val flavor: XpsFlavor by lazy { XpsEditor.flavorOf(files.xml(sequencePart)?.root?.namespace) }
+
+    /** Whether the package has a digital signature. KitePDF does not check it, and an [edit] leaves it out. */
+    public val isSigned: Boolean by lazy { XpsEditor.isSigned(files) }
+
+    /**
+     * An editor that starts with this document, which stays as it is.
+     *
+     * @param hostOutlines the outlines of text without an embedded font on the pages that go in, as [XpsBuilder] takes them.
+     */
+    public fun edit(hostOutlines: ((text: String, spec: FontSpec) -> KitePath?)? = null): XpsEditor = XpsEditor(packageData.zip, sequencePart, hostOutlines)
 
     public companion object {
         /**
@@ -75,6 +125,7 @@ public class XpsDocument private constructor(
                 ?: throw KiteFormatException("xps: unreadable fixed document sequence")
             val pages = ArrayList<XpsPage>()
             val links = XpsLinkIndex()
+            val documents = ArrayList<String>()
             for (reference in sequence.elements().filter { it.tag == "documentreference" }) {
                 val docPart = resolvePart(sequencePart, reference.attrs["source"].orEmpty()) ?: continue
                 val document = packageData.xml(docPart)
@@ -82,6 +133,7 @@ public class XpsDocument private constructor(
                     kiteWarn { "xps: unreadable fixed document '$docPart'" }
                     continue
                 }
+                documents.add(docPart)
                 for (page in document.elements().filter { it.tag == "pagecontent" }) {
                     val part = resolvePart(docPart, page.attrs["source"].orEmpty()) ?: continue
                     // The names that links can point at on this page.
@@ -93,7 +145,7 @@ public class XpsDocument private constructor(
             }
             if (pages.isEmpty()) throw KiteFormatException("xps: no page references")
             links.pages = pages
-            return XpsDocument(pages, KiteMetadata(language = sequence.attrs["lang"]))
+            return XpsDocument(pages, packageData, sequencePart, links, documents, sequence.attrs["lang"])
         }
 
         /** [open], but null instead of an exception for an unreadable package. */
