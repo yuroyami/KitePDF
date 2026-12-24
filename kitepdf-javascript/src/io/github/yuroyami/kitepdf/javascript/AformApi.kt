@@ -41,7 +41,12 @@ internal object AformApi {
     return out;
   }
 
-  /** The number a field holds, whatever separators it was typed with. */
+  /**
+   * The number a field holds, whatever separators it was typed with, or null for a text with no
+   * number, such as N/A. Only the first number of the text counts, so 3 m2 is 3 and not 32, and an e
+   * counts only as its exponent (#1276). A sign or a mark that joins it to more digits, as in 10-20,
+   * makes no number of it.
+   */
   function AFMakeNumber(value) {
     if (typeof value === 'number') return value;
     var text = String(value === undefined || value === null ? '' : value).trim();
@@ -52,8 +57,13 @@ internal object AformApi {
     } else if (text.indexOf(',') >= 0) {
       text = text.replace(/,/g, '.');
     }
-    text = text.replace(/[^0-9.eE+-]/g, '');
-    var n = Number(text);
+    var start = text.search(/\.?\d/);
+    if (start < 0) return null;
+    var sign = text.substring(0, start).replace(/[^+-]/g, '');
+    // Spaces and apostrophes between digits group them.
+    var run = /^(?:[\d.]|[\s'\u2019](?=\d))+(?:[eE][+-]?\d+)?/.exec(text.substring(start))[0];
+    if (/^\s*(?:[+-]|[\/:]\s*\d)/.test(text.substring(start + run.length))) return null;
+    var n = Number(sign + run.replace(/[\s'\u2019]/g, ''));
     return isNaN(n) ? null : n;
   }
 
