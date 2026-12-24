@@ -157,6 +157,24 @@ class SvgGradientPaintTest {
         }
     }
 
+    /** #1348: of several stops at one end, the outermost gives the colour outside (SVG 2, 14.2.2.1). */
+    @Test
+    fun two_stops_at_one_end_give_the_colour_outside() {
+        fun stops(a: Double, b: Double) = "<stop offset='$a' stop-color='#f00'/><stop offset='$b' stop-color='#00f'/>"
+        val end = drawSvg("<linearGradient id='g' x2='.5'>${stops(1.0, 1.0)}</linearGradient>$full")
+        end.assertPixel(0xFF0000, 25, 50, "before the end")
+        end.assertPixel(0x0000FF, 75, 50, "past the end")
+        val start = drawSvg("<linearGradient id='g' x1='.5'>${stops(0.0, 0.0)}</linearGradient>$full")
+        start.assertPixel(0xFF0000, 25, 50, "before the start")
+        start.assertPixel(0x0000FF, 75, 50, "past the start")
+        // An offset that goes back is raised to the end (#1347).
+        val raised = drawSvg("<linearGradient id='g' x2='.5'>${stops(1.0, 0.3)}</linearGradient>$full")
+        raised.assertPixel(0x0000FF, 75, 50, "a raised offset")
+        val radial = drawSvg("<radialGradient id='g' r='.25'>${stops(1.0, 1.0)}</radialGradient>$full")
+        radial.assertPixel(0xFF0000, 60, 50, "inside the circle")
+        radial.assertPixel(0x0000FF, 90, 50, "outside the circle")
+    }
+
     /** #1350: the initial stroke is none, for a line too (SVG 2, 13.5.1). */
     @Test
     fun a_line_without_a_stroke_does_not_show() {

@@ -181,7 +181,9 @@ internal object SvgGradient {
                     values(stops[i]), values(stops[i + 1]), 1.0,
                 ),
             )
-            if (i > 0) bounds.add(stops[i].offset)
+            // The function reads 0 and 1 past the ends of the gradient, where the first and the last stop
+            // hold. Another stop at that very offset lies just inside, so it cannot take their place.
+            if (i > 0) bounds.add(stops[i].offset.coerceIn(INSIDE, 1.0 - INSIDE))
             encode.add(0.0); encode.add(1.0)
         }
         return KiteFunction.Type3(
@@ -192,6 +194,9 @@ internal object SvgGradient {
             encode = encode.toDoubleArray(),
         )
     }
+
+    /** How far inside the gradient a stop at one of its ends stands, too little to see. */
+    private const val INSIDE = 1e-6
 
     private fun channels(c: RgbColor) = doubleArrayOf(c.r, c.g, c.b)
 
