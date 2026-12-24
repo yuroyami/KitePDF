@@ -243,6 +243,7 @@ private fun ThumbnailStripContent(
         items(count = state.itemCount, key = { state.items[it].key }) { index ->
             val page = state.pageAt(index)
             val aspect = if (page != null) kitePageAspect(page) else state.placeholderAspect()
+            if (page == null) LaunchedEffect(state, index) { state.readPageSize(index) }
             val widthPx = (heightPx * aspect).roundToInt().coerceAtLeast(1)
             val shownFor = remember { arrayOfNulls<KitePage>(1) }
             // A thumbnail is page paint, so it takes the viewer's theme and decorator (#419).

@@ -23,6 +23,14 @@ public interface KitePage {
     public val displayHeight: Double
 
     /**
+     * False while [displayWidth] and [displayHeight] would read the page's file first, as the size
+     * of a comic page in a [KiteByteSource] does. A source over a network answers slowly, so a
+     * viewer shows a placeholder and reads the size off the main thread (#1062). Reading this
+     * never reads the file. True by default.
+     */
+    public val isSizeKnown: Boolean get() = true
+
+    /**
      * Maps unscaled display space onto a top-left-origin, y-down device box
      * `[0, displayWidth] x [0, displayHeight]`. Compose output scaling on top:
      *

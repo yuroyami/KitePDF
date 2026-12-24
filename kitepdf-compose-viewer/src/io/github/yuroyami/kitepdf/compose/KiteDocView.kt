@@ -2304,7 +2304,10 @@ private fun ChapterGapSlot(
     zoom: () -> Float = NO_ZOOM,
     pan: () -> androidx.compose.ui.geometry.Offset = NO_PAN,
 ) {
-    val chapter = state.chapterAt(index) ?: return
+    val chapter = state.chapterAt(index)
+    // A page whose size is not read yet waits here too (#1062).
+    if (chapter == null && state.locationOf(index) == null) return
+    LaunchedEffect(state, index) { state.readPageSize(index) }
     val aspect = state.placeholderAspect()
     if (letterboxed) {
         // The shape of the page that replaces it, so the slot does not jump when the chapter lands (#353).
@@ -2326,7 +2329,7 @@ private fun ChapterGapSlot(
             if (fit == IntSize.Zero) return@BoxWithConstraints
             val size = with(LocalDensity.current) { DpSize(fit.width.toDp(), fit.height.toDp()) }
             Box(Modifier.size(size).background(paperColor(colors.pageBackground, colors.theme)), contentAlignment = Alignment.Center) {
-                chapterPlaceholder?.invoke(chapter)
+                chapter?.let { chapterPlaceholder?.invoke(it) }
             }
         }
         return
@@ -2342,7 +2345,7 @@ private fun ChapterGapSlot(
         sizing.background(paperColor(colors.pageBackground, colors.theme)),
         contentAlignment = Alignment.Center,
     ) {
-        chapterPlaceholder?.invoke(chapter)
+        chapter?.let { chapterPlaceholder?.invoke(it) }
     }
 }
 

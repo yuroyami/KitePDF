@@ -226,9 +226,31 @@ public class KiteDocViewState(
     /** How many slots the strip has. This is what the lists and pagers count. */
     internal val itemCount: Int get() = items.size
 
-    /** The page in slot [index], or null when that slot is a placeholder. */
-    internal fun pageAt(index: Int): KitePage? =
+    /** Moves when a page's size lands, for the slots that wait for one. */
+    private var sizesRead by mutableIntStateOf(0)
+
+    /**
+     * The page in slot [index], or null when that slot is a placeholder: its chapter is not laid
+     * out, or its size is not read yet, which [readPageSize] does.
+     */
+    internal fun pageAt(index: Int): KitePage? = publishedPage(index)?.takeIf { page ->
+        page.isSizeKnown || run {
+            // Read before the second look, so a size that lands between the two is not missed.
+            sizesRead
+            page.isSizeKnown
+        }
+    }
+
+    private fun publishedPage(index: Int): KitePage? =
         (items.getOrNull(index) as? DocItem.Page)?.let { document.page(it.location) }
+
+    /** Reads the size of the page in slot [index] off this thread, so that [pageAt] gives it (#1062). */
+    internal suspend fun readPageSize(index: Int) {
+        val page = publishedPage(index)?.takeIf { !it.isSizeKnown } ?: return
+        withContext(kitepdfRasterDispatcher()) { runCatching { page.displayWidth } }
+        backOnComposeThread()
+        if (page.isSizeKnown) sizesRead++
+    }
 
     /** The chapter whose placeholder is in slot [index], or null for a page. */
     internal fun chapterAt(index: Int): Int? =
@@ -240,11 +262,12 @@ public class KiteDocViewState(
      * laid out yet.
      */
     internal fun placeholderAspect(): Float {
-        for (i in items.indices) {
+        // A comic on a source knows the size of the pages it showed alone, so the search has an end.
+        for (i in 0 until minOf(items.size, PLACEHOLDER_SEARCH)) {
             val page = pageAt(i) ?: continue
             return kitePageAspect(page)
         }
-        return 1f / 1.4142f
+        return pageAt(currentPage)?.let(::kitePageAspect) ?: (1f / 1.4142f)
     }
 
     /**
@@ -3717,6 +3740,9 @@ public class KiteDocViewState(
 
         /** How many pages Tab looks through for the next field: a form reads ahead that far, and a long book with one form does not hold the key up. */
         private const val TAB_PAGES = 100
+
+        /** How many slots from the start a placeholder looks through for the shape of a page. */
+        private const val PLACEHOLDER_SEARCH = 32
 
         /** How far a selection reaches from the page it starts on, which bounds the text that one drag holds (#1312). */
         private const val SELECTION_PAGES = 200

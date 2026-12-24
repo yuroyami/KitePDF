@@ -295,16 +295,19 @@ public class PdfDocument private constructor(
      * True while the page list of a large document is not built. Then its one chapter is not
      * ready, so a viewer shows a placeholder and builds the list off the main thread with
      * [prepareChapter], instead of building thousands of page objects in its first frame (#387).
-     * A document whose `/Count` is small, missing or impossible builds its list on first use.
+     * A document whose `/Count` is small, missing or impossible builds its list on first use,
+     * unless it reads from a source: a read may wait for a network, whatever the count (#1062).
      */
     private fun pageListDeferred(): Boolean =
-        !pagesInitialized && (declaredPageCount ?: 0) > DEFERRED_PAGE_LIST_ABOVE
+        !pagesInitialized && (file.streamsOnDemand || (declaredPageCount ?: 0) > DEFERRED_PAGE_LIST_ABOVE)
 
     override fun isChapterReady(chapter: Int): Boolean = chapter != 0 || !pageListDeferred()
 
     /** Builds the page list, which is the layout of the one chapter of a PDF. */
     override fun prepareChapter(chapter: Int) {
-        if (chapter == 0) pages
+        if (chapter != 0) return
+        // A box may be an object of its own (ISO 32000-1, 7.3.10), so a source reads each here, off the main thread.
+        if (file.streamsOnDemand) for (page in pages) runCatching { page.displayBox } else pages
     }
 
     override val isComplete: Boolean get() = !pageListDeferred()

@@ -284,6 +284,7 @@ public final class io/github/yuroyami/kitepdf/epub/EpubPage : io/github/yuroyami
 	public final fun getRemoteVersion ()I
 	public final fun getWidth ()D
 	public fun isContentLoaded ()Z
+	public fun isSizeKnown ()Z
 	public fun loadContent ()V
 	public fun readingOrder ()Ljava/util/List;
 	public fun renderTo (Lio/github/yuroyami/kitepdf/core/render/KiteCanvas;Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;)V
