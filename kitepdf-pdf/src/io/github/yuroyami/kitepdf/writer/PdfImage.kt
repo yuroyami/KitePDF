@@ -29,8 +29,9 @@ package io.github.yuroyami.kitepdf.writer
  * The PDF image-space flip is handled by [ContentStreamBuilder.drawImage].
  */
 public class PdfImage private constructor(
-    internal val width: Int,
-    internal val height: Int,
+    /** The samples of a row, and the rows, as the file stores them, before [orientation] turns them. */
+    internal val storedWidth: Int,
+    internal val storedHeight: Int,
     /** The device colour space name, or null to leave `/ColorSpace` out (a JPEG 2000 image's own applies). */
     internal val colorSpace: String?,
     internal val bitsPerComponent: Int,
@@ -46,10 +47,40 @@ public class PdfImage private constructor(
     internal val space: PdfImageColorSpace? = null,
     /** `/Interpolate true`, a hint to smooth the image when it is drawn larger (#920). */
     internal val interpolate: Boolean = false,
+    /**
+     * How a JPEG file from a camera or a phone asks to be shown, as an EXIF orientation from 1 to 8:
+     * 1 is as stored, 3 upside down, and 6 and 8 a quarter turn to the right and to the left (Exif
+     * 2.32, 4.6.4). [ContentStreamBuilder.drawImage] turns the image so, since a PDF reader does not
+     * read the EXIF data (#1097).
+     */
+    public val orientation: Int = 1,
 ) {
+    /** The width in pixels of the image as it is shown, after [orientation]. */
+    public val width: Int get() = if (orientation >= 5) storedHeight else storedWidth
+
+    /** The height in pixels of the image as it is shown, after [orientation]. */
+    public val height: Int get() = if (orientation >= 5) storedWidth else storedHeight
+
     init {
-        require(width > 0 && height > 0) { "image must be non-empty (was ${width}x$height)" }
+        require(storedWidth > 0 && storedHeight > 0) { "image must be non-empty (was ${storedWidth}x$storedHeight)" }
     }
+
+    /**
+     * The matrix `a b c d e f` that puts the unit square of the stored image (ISO 32000-1, 8.9.5.1)
+     * upright into the unit square: the picture's first row and first column are the sides that
+     * [orientation] names.
+     */
+    internal val uprightMatrix: DoubleArray
+        get() = when (orientation) {
+            2 -> doubleArrayOf(-1.0, 0.0, 0.0, 1.0, 1.0, 0.0)
+            3 -> doubleArrayOf(-1.0, 0.0, 0.0, -1.0, 1.0, 1.0)
+            4 -> doubleArrayOf(1.0, 0.0, 0.0, -1.0, 0.0, 1.0)
+            5 -> doubleArrayOf(0.0, -1.0, -1.0, 0.0, 1.0, 1.0)
+            6 -> doubleArrayOf(0.0, -1.0, 1.0, 0.0, 0.0, 1.0)
+            7 -> doubleArrayOf(0.0, 1.0, 1.0, 0.0, 0.0, 0.0)
+            8 -> doubleArrayOf(0.0, 1.0, -1.0, 0.0, 1.0, 0.0)
+            else -> doubleArrayOf(1.0, 0.0, 0.0, 1.0, 0.0, 0.0)
+        }
 
     public companion object {
         /**
@@ -144,6 +175,9 @@ public class PdfImage private constructor(
          * marker stores its samples inverted, as Adobe applications write them, so it gets
          * `/Decode [1 0 1 0 1 0 1 0]` (#745).
          *
+         * An ICC profile in the file, such as the Display P3 one of a phone's photos, becomes the
+         * colour space of the image (8.6.5.5), and the EXIF orientation its [orientation] (#1097).
+         *
          * @throws IllegalArgumentException when [jpegBytes] has no frame header, or the frame has
          *   another component count.
          */
@@ -156,19 +190,23 @@ public class PdfImage private constructor(
                 else -> throw IllegalArgumentException("a JPEG with ${frame.components} components has no PDF device colour space")
             }
             val decode = if (frame.components == 4 && frame.adobe) List(4) { listOf(1.0, 0.0) }.flatten() else null
-            return PdfImage(frame.width, frame.height, space, 8, "DCTDecode", jpegBytes, null, decode)
+            val profile = JpegMetadata.iccProfile(jpegBytes, frame.components)?.let { PdfImageColorSpace.IccBased(it, frame.components) }
+            return PdfImage(
+                frame.width, frame.height, space, 8, "DCTDecode", jpegBytes, null, decode,
+                space = profile, orientation = JpegMetadata.orientation(jpegBytes),
+            )
         }
 
         /**
-         * As the other [jpeg], and checks that the JPEG's own frame is [width] by [height], and that it
+         * As the other [jpeg], and checks that the JPEG's own frame, before its orientation, is [width] by [height], and that it
          * has one component when [grayscale] is set.
          *
          * @throws IllegalArgumentException when the frame differs.
          */
         public fun jpeg(jpegBytes: ByteArray, width: Int, height: Int, grayscale: Boolean = false): PdfImage {
             val image = jpeg(jpegBytes)
-            require(image.width == width && image.height == height) {
-                "the JPEG is ${image.width} x ${image.height}, not $width x $height"
+            require(image.storedWidth == width && image.storedHeight == height) {
+                "the JPEG is ${image.storedWidth} x ${image.storedHeight}, not $width x $height"
             }
             require(!grayscale || image.colorSpace == "DeviceGray") { "the JPEG has colour components, not one grey one" }
             return image

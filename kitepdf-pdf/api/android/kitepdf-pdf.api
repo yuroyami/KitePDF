@@ -1898,6 +1898,9 @@ public final class io/github/yuroyami/kitepdf/writer/PdfGlyphLine {
 
 public final class io/github/yuroyami/kitepdf/writer/PdfImage {
 	public static final field Companion Lio/github/yuroyami/kitepdf/writer/PdfImage$Companion;
+	public final fun getHeight ()I
+	public final fun getOrientation ()I
+	public final fun getWidth ()I
 }
 
 public final class io/github/yuroyami/kitepdf/writer/PdfImage$Companion {

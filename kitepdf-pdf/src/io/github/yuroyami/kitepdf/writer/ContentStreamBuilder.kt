@@ -190,7 +190,9 @@ public class ContentStreamBuilder internal constructor(
     /**
      * Draw [image] into the rectangle ([x], [y]) → ([x]+[width], [y]+[height])
      * in user space ([x], [y] is the bottom-left corner). Wrapped in its own
-     * `q … Q` so the image transform doesn't leak into later drawing.
+     * `q … Q` so the image transform doesn't leak into later drawing. The image is
+     * turned upright as its [PdfImage.orientation] says, and [PdfImage.width] and
+     * [PdfImage.height] are its size as shown.
      *
      * Only available through [PdfBuilder.page]; other contexts throw because
      * they don't register image resources.
@@ -200,7 +202,8 @@ public class ContentStreamBuilder internal constructor(
         // An image XObject is drawn in a 1×1 unit square at the origin; scale it
         // to the requested rectangle. (No Y-flip: top-first raster order is
         // handled by the writer's sample layout.)
-        transform(width, 0.0, 0.0, height, x, y)
+        if (image.orientation == 1) transform(width, 0.0, 0.0, height, x, y)
+        else image.uprightMatrix.let { m -> transform(m[0] * width, m[1] * height, m[2] * width, m[3] * height, x + m[4] * width, y + m[5] * height) }
         resource(imageResolver(image))
         op("Do")
         return restore()

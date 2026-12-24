@@ -331,6 +331,7 @@ val map = PdfImage.jpx(jp2Bytes, width = 2000, height = 1500)
 
 - `rgba` puts the alpha channel in a soft mask. When every pixel is opaque, the image gets no mask.
 - `jpeg` reads the size and the colour space from the JPEG: grey, RGB or CMYK. An Adobe CMYK JPEG gets the `/Decode` its inverted samples need. The overload with `width` and `height` checks them against the file and throws when they differ.
+- A photo from a phone or a camera comes upright: `jpeg` reads the EXIF orientation of the file, `drawImage` turns the picture, and `width` and `height` are its size as shown. An ICC profile in the file, such as Display P3, becomes the colour space of the image.
 - `jpx` does not read the size from the file, so pass the real size of the image. It names no colour space, so the one inside the JPEG 2000 file applies; pass `colorSpace` to override it.
 
 `PdfImage.raw` takes samples in any colour space a PDF image has, at 1, 2, 4, 8 or 16 bits per component, each row padded to a whole byte:

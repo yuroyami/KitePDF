@@ -508,6 +508,13 @@ final class io.github.yuroyami.kitepdf.writer/PdfGlyphLine { // io.github.yuroya
 }
 
 final class io.github.yuroyami.kitepdf.writer/PdfImage { // io.github.yuroyami.kitepdf.writer/PdfImage|null[0]
+    final val height // io.github.yuroyami.kitepdf.writer/PdfImage.height|{}height[0]
+        final fun <get-height>(): kotlin/Int // io.github.yuroyami.kitepdf.writer/PdfImage.height.<get-height>|<get-height>(){}[0]
+    final val orientation // io.github.yuroyami.kitepdf.writer/PdfImage.orientation|{}orientation[0]
+        final fun <get-orientation>(): kotlin/Int // io.github.yuroyami.kitepdf.writer/PdfImage.orientation.<get-orientation>|<get-orientation>(){}[0]
+    final val width // io.github.yuroyami.kitepdf.writer/PdfImage.width|{}width[0]
+        final fun <get-width>(): kotlin/Int // io.github.yuroyami.kitepdf.writer/PdfImage.width.<get-width>|<get-width>(){}[0]
+
     final object Companion { // io.github.yuroyami.kitepdf.writer/PdfImage.Companion|null[0]
         final fun gray(kotlin/ByteArray, kotlin/Int, kotlin/Int): io.github.yuroyami.kitepdf.writer/PdfImage // io.github.yuroyami.kitepdf.writer/PdfImage.Companion.gray|gray(kotlin.ByteArray;kotlin.Int;kotlin.Int){}[0]
         final fun jpeg(kotlin/ByteArray): io.github.yuroyami.kitepdf.writer/PdfImage // io.github.yuroyami.kitepdf.writer/PdfImage.Companion.jpeg|jpeg(kotlin.ByteArray){}[0]

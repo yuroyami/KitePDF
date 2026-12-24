@@ -239,6 +239,7 @@ public class PdfBuilder {
         // image carries an alpha channel). Allocated before the resources dict
         // so it can reference them.
         val imageNum = LinkedHashMap<PdfImage, Long>()
+        val profileNum = ArrayList<Pair<PdfImageColorSpace.IccBased, Long>>()
         for (image in imageResourceNames.keys) {
             var smaskRef: PdfReference? = null
             if (image.alpha != null) {
@@ -249,8 +250,8 @@ public class PdfBuilder {
                         linkedMapOf(
                             "Type" to PdfName("XObject"),
                             "Subtype" to PdfName("Image"),
-                            "Width" to PdfInt(image.width.toLong()),
-                            "Height" to PdfInt(image.height.toLong()),
+                            "Width" to PdfInt(image.storedWidth.toLong()),
+                            "Height" to PdfInt(image.storedHeight.toLong()),
                             "ColorSpace" to PdfName("DeviceGray"),
                             "BitsPerComponent" to PdfInt(8L),
                         ),
@@ -261,16 +262,19 @@ public class PdfBuilder {
             val extra = LinkedHashMap<String, PdfObject>()
             extra["Type"] = PdfName("XObject")
             extra["Subtype"] = PdfName("Image")
-            extra["Width"] = PdfInt(image.width.toLong())
-            extra["Height"] = PdfInt(image.height.toLong())
+            extra["Width"] = PdfInt(image.storedWidth.toLong())
+            extra["Height"] = PdfInt(image.storedHeight.toLong())
             image.colorSpace?.let { extra["ColorSpace"] = PdfName(it) }
             when (val space = image.space) {
                 is PdfImageColorSpace.Indexed -> extra["ColorSpace"] = PdfArray(
                     listOf(PdfName("Indexed"), PdfName(space.base.name), PdfInt(space.entries - 1L), io.github.yuroyami.kitepdf.core.parser.PdfString(space.palette)),
                 )
                 is PdfImageColorSpace.IccBased -> {
-                    val iccN = alloc()
-                    objects.add(iccN to PdfStreams.flate(space.profile, linkedMapOf("N" to PdfInt(space.components.toLong()), "Alternate" to PdfName(space.alternate.name))))
+                    // One stream serves every image with the same profile (#1097).
+                    val iccN = profileNum.firstOrNull { (known, _) -> known.alternate === space.alternate && known.profile.contentEquals(space.profile) }?.second ?: alloc().also { n ->
+                        profileNum += space to n
+                        objects.add(n to PdfStreams.flate(space.profile, linkedMapOf("N" to PdfInt(space.components.toLong()), "Alternate" to PdfName(space.alternate.name))))
+                    }
                     extra["ColorSpace"] = PdfArray(listOf(PdfName("ICCBased"), PdfReference(iccN, 0)))
                 }
                 else -> {}
