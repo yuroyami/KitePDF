@@ -121,10 +121,18 @@ internal class SvgHost(
 
     /* ── the calls of the prelude ──────────────────────────────────────── */
 
+    /** The number and the unit, in lower case, of a CSS length or angle, or null when [text] is neither. */
+    private fun quantity(text: String): List<Any>? {
+        val (number, unit) = QUANTITY.matchEntire(text)?.destructured ?: return null
+        val n = number.toDoubleOrNull()?.takeIf { it.isFinite() } ?: return null
+        return listOf(n, unit.lowercase())
+    }
+
     /** Answers `K.svg(op, id, ...)`: a number, a list of them, or null where the DOM has its own answer. */
     fun call(args: List<Any?>): Any? {
         val op = args.getOrNull(0) as? String ?: return null
         if (op == "numbers") return SvgGeometry.numbers(args.getOrNull(1)?.toString().orEmpty()).toList()
+        if (op == "quantity") return quantity(args.getOrNull(1)?.toString().orEmpty())
         val el = (args.getOrNull(1) as? Double)?.let { dom.element(it.toInt()) } ?: return null
         fun n(i: Int): Double = args.getOrNull(i) as? Double ?: 0.0
         fun flag(i: Int): Boolean = args.getOrNull(i) == true
@@ -187,4 +195,8 @@ internal class SvgHost(
     private fun sides(r: KiteRectangle) = listOf(r.left, r.bottom, r.right - r.left, r.top - r.bottom)
 
     private fun entries(m: KiteMatrix) = listOf(m.a, m.b, m.c, m.d, m.e, m.f)
+
+    private companion object {
+        val QUANTITY = Regex("[ \\t\\r\\n\\u000c]*([+-]?(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?)(%|[a-zA-Z]*)[ \\t\\r\\n\\u000c]*")
+    }
 }

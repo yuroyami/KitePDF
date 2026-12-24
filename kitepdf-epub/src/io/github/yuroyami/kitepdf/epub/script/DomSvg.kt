@@ -44,13 +44,12 @@ function newSvgNumber(v) { var o = ObjectCreate(SVGNumber.prototype); WeakMapSet
 /* The units by their numbers in SVGLength, 1 to 10, and how many pixels an absolute one has. */
 var LENGTH_UNITS = ['', '', '%', 'em', 'ex', 'px', 'cm', 'mm', 'in', 'pt', 'pc'];
 var UNIT_PIXELS = [0, 1, 0, 0, 0, 1, 96 / 2.54, 96 / 25.4, 96, 96 / 72, 16];
-var RE_LENGTH = hardened(/^\s*([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)(%|[a-z]*)\s*$/i);
 /* The number and the unit of [text], or null when it is no length. A unit SVGLength has no number for is 0. */
 function parseLength(text) {
-  var m = ReflectApply(RegExpExec, RE_LENGTH, [text]);
-  if (m === null) return null;
-  var unit = StringToLowerCase(m[2]), at = unit === '' ? 1 : ArrayIndexOf(LENGTH_UNITS, unit);
-  return { __proto__: null, n: +m[1], type: at < 0 ? 0 : at, unit: unit };
+  var m = K.svg('quantity', text);
+  if (m == null) return null;
+  var unit = m[1], at = unit === '' ? 1 : ArrayIndexOf(LENGTH_UNITS, unit);
+  return { __proto__: null, n: m[0], type: at < 0 ? 0 : at, unit: unit };
 }
 /* A length's state: the element and the direction, x, y or o, that its relative units refer to, and its value [n] of [type]. */
 var svgLengths = svgStates();
@@ -114,13 +113,12 @@ function newSvgLength(el, dir, text) {
   return o;
 }
 var svgAngles = svgStates(), ANGLE_UNITS = ['', '', 'deg', 'rad', 'grad'], ANGLE_DEGREES = [1, 1, 1, 180 / MathPI, 0.9];
-var RE_ANGLE = hardened(/^\s*([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)(deg|grad|rad|turn|)\s*$/i);
 function parseAngle(text) {
-  var m = ReflectApply(RegExpExec, RE_ANGLE, [text]);
-  if (m === null) return null;
-  var unit = StringToLowerCase(m[2]);
-  if (unit === 'turn') return { __proto__: null, n: m[1] * 360, type: 2 };
-  return { __proto__: null, n: +m[1], type: unit === '' ? 1 : ArrayIndexOf(ANGLE_UNITS, unit) };
+  var m = K.svg('quantity', text);
+  if (m == null) return null;
+  if (m[1] === 'turn') return { __proto__: null, n: m[0] * 360, type: 2 };
+  var at = m[1] === '' ? 1 : ArrayIndexOf(ANGLE_UNITS, m[1]);
+  return at < 0 ? null : { __proto__: null, n: m[0], type: at };
 }
 function angleState(o) { var s = stateIn(svgAngles, o); if (s.sync) { var sync = s.sync; sync(); } return s; }
 function angleType(v, what) {
@@ -222,12 +220,17 @@ function transformFromMatrix(matrix, what) {
   var m = matrixFromInit(matrix, what).m;
   return newSvgTransform(1, matrix2d(m[0], m[1], m[4], m[5], m[12], m[13]));
 }
-var SEPARATORS = hardened(/^[\s,]+/);
+/* [text] from its first character on that is neither white space nor a comma. */
+function skipSeparators(text) {
+  var i = 0;
+  while (i < text.length && StringIndexOf(' \t\n\r\f,', StringCharAt(text, i)) >= 0) i++;
+  return StringSubstring(text, i);
+}
 /* The functions of a transform attribute, or none when one of them is not valid (SVG 2, 8.5). */
 function parseTransforms(text) {
   var out = [], parts = splitOn(text, ')');
   for (var i = 0; i + 1 < parts.length; i++) {
-    var part = RegExpReplace(SEPARATORS, parts[i], ''), at = StringIndexOf(part, '('), name = at < 0 ? '' : StringTrim(StringSubstring(part, 0, at));
+    var part = skipSeparators(parts[i]), at = StringIndexOf(part, '('), name = at < 0 ? '' : StringTrim(StringSubstring(part, 0, at));
     var type = ArrayIndexOf(TRANSFORM_NAMES, name), a = type > 0 ? K.svg('numbers', StringSubstring(part, at + 1)) : [], n = a.length;
     if (type <= 0 || (type === 1 ? n !== 6 : type === 4 ? n !== 1 && n !== 3 : type > 4 ? n !== 1 : n !== 1 && n !== 2)) return [];
     var t = newSvgTransform(type, matrix2d(1, 0, 0, 1, 0, 0)), s = WeakMapGet(svgTransforms, t);
@@ -390,8 +393,9 @@ function attrList(el, attr, I, kind, dir) {
 var svgRatios = svgStates(), RATIO_NAMES = ['', 'none'];
 (function (parts) { for (var y = 0; y < 3; y++) for (var x = 0; x < 3; x++) ArrayPush(RATIO_NAMES, 'x' + parts[x] + 'Y' + parts[y]); })(['Min', 'Mid', 'Max']);
 function ratioOf(o) {
-  var s = stateIn(svgRatios, o), t = asciiTokens(attrOr(s.el, 'preserveAspectRatio', '')), at = ArrayIndexOf(RATIO_NAMES, t[0] || 'xMidYMid');
-  return at < 1 ? [6, 1] : [at, t[1] === 'slice' ? 2 : 1];
+  var s = stateIn(svgRatios, o), t = asciiTokens(attrOr(s.el, 'preserveAspectRatio', '')), at = ArrayIndexOf(RATIO_NAMES, t.length ? t[0] : 'xMidYMid');
+  // Past the end of an array, a read finds what a script put on Array.prototype.
+  return at < 1 ? [6, 1] : [at, t.length > 1 && t[1] === 'slice' ? 2 : 1];
 }
 function writeRatio(o, r) { setAttr(stateIn(svgRatios, o).el, 'preserveAspectRatio', RATIO_NAMES[r[0]] + ' ' + (r[1] === 2 ? 'slice' : 'meet')); }
 var SVGPreserveAspectRatio = svgDefine('SVGPreserveAspectRatio', function (p, I) {
@@ -456,7 +460,7 @@ var TYPES = {
   }],
   B: ['Boolean', function (el, attr) { return K.attr(el.__id, attr) === 'true'; }, function (el, attr, x, v) { setAttr(el, attr, v ? 'true' : 'false'); }],
   /* An enumeration: the names of its values from 1 on, then the number of the default when it is not the first. */
-  E: ['Enumeration', function (el, attr, x) { var names = splitOn(x, '|'), at = ArrayIndexOf(names, attrOr(el, attr, null)); return at >= 0 ? at + 1 : names[2] === '2' ? 2 : 1; },
+  E: ['Enumeration', function (el, attr, x) { var names = splitOn(x, '|'), at = ArrayIndexOf(names, attrOr(el, attr, null)); return at >= 0 ? at + 1 : names.length > 2 && names[2] === '2' ? 2 : 1; },
     function (el, attr, x, v) {
       var names = splitOn(x, '|'), n = unsignedLong(v);
       if (n < 1 || n > names.length || names[n - 1] === '2') throw new TypeError("Failed to set the 'baseVal' property on 'SVGAnimatedEnumeration': The enumeration value provided (" + n + ') is invalid.');
