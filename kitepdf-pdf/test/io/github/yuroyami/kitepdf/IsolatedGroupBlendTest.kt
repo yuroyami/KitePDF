@@ -3,6 +3,8 @@ package io.github.yuroyami.kitepdf
 import io.github.yuroyami.kitepdf.core.render.RecordingCanvas
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+import kotlin.time.TimeSource
 
 /** Nothing inside an isolated group blends with the page, wherever its blend mode comes from (ISO 32000-1, 11.4.5, #1079). */
 class IsolatedGroupBlendTest {
@@ -48,5 +50,27 @@ class IsolatedGroupBlendTest {
             form("0 0.8 0 rg 0 0 100 100 re f", "$isolated /Resources << /Font << /F << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >> >>"),
         )))
         assertEquals(listOf(false), calls.filterIsInstance<RecordingCanvas.Call.PushGroup>().map { it.isolated })
+    }
+
+    /** Groups that share one resource dictionary are each looked into once, not once for each group. */
+    @Test
+    fun a_shared_dictionary_is_scanned_once() {
+        val count = 4000
+        val shared = "<< /XObject << ${(0 until count).joinToString(" ") { "/X$it ${6 + it} 0 R" }} >> >>"
+        val page = smallPage(
+            (0 until count).joinToString(" ") { "/X$it Do" }, "/XObject << ${(0 until count).joinToString(" ") { "/X$it ${6 + it} 0 R" }} >>",
+            listOf(shared) + List(count) { form("0 0.8 0 rg 0 0 100 100 re f", "$isolated /Resources 5 0 R") },
+        )
+        val start = TimeSource.Monotonic.markNow()
+        RasterPage(page).expect(0x00CC00, 50, 50, "the last form")
+        assertTrue(start.elapsedNow().inWholeSeconds < 20, "took ${start.elapsedNow()}")
+    }
+
+    /** The mode is found at the end of a chain, and each group of the chain is isolated by it. */
+    @Test
+    fun a_blend_mode_at_the_end_of_a_chain_counts_for_every_group_of_it() {
+        val chain = List(20) { form("/Y Do", "$isolated /Resources << /XObject << /Y ${6 + it} 0 R >> >>") }
+        val page = smallPage("$orange /X Do", "/XObject << /X 5 0 R >>", chain + form(green, "/Resources << $multiply >>"))
+        RasterPage(page).expect(0x00CC00, 50, 50, "the chain")
     }
 }

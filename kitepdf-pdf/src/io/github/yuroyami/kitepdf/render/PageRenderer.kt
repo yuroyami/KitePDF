@@ -2582,54 +2582,97 @@ public class PageRenderer(
      * form reaches: a nested form, a tiling cell or a Type 3 glyph, with its own resources or those
      * of the page, and from the graphics state of a shading pattern (#1079).
      */
-    private fun formBlends(form: PdfDictionary, objectNumber: Long?): Boolean {
-        fun scan(): Boolean = BlendScan(state = ::blendsOtherThanNormal).reachesForm(form)
-        return if (objectNumber == null) scan() else blendingForms.getOrPut(objectNumber, ::scan)
-    }
+    private fun formBlends(form: PdfDictionary, objectNumber: Long?): Boolean =
+        objectNumber?.let { blendingForms[it] } ?: BlendScan(blendingForms, state = ::blendsOtherThanNormal).reachesForm(form, objectNumber)
 
-    /** What [formBlends] found for each form of the page being drawn, by object number. */
+    /** What [formBlends] found for the objects of the page being drawn, by object number. */
     private var blendingForms = HashMap<Long, Boolean>()
 
     /**
      * Looks through the graphics states that a content stream can reach by its resources, in nested
      * forms, tiling cells, Type 3 glyphs and shading patterns, for one that [state] accepts, and
-     * through the forms for one that [form] accepts. It looks into each object once, so a ring ends.
-     * Past [MAX_BLEND_SCAN] objects the answer is yes, which is always drawn right and only slower.
+     * through the forms for one that [form] accepts. It looks into each object once, so a ring ends,
+     * and it keeps the dictionaries left to look into in a list, since a file can nest them deeper
+     * than a thread's stack is. What it finds about each object goes into [known], where a later scan
+     * for the same thing reads it. Past [MAX_BLEND_SCAN] objects the answer is yes, which is always
+     * drawn right and only slower.
      */
-    private inner class BlendScan(val state: (PdfDictionary) -> Boolean, val form: (PdfDictionary) -> Boolean = { false }) {
-        /** The objects looked into, by number. */
-        private val seen = HashSet<Long>()
+    private inner class BlendScan(
+        val known: HashMap<Long, Boolean>? = null,
+        val state: (PdfDictionary) -> Boolean,
+        val form: (PdfDictionary, Long?) -> Boolean = { _, _ -> false },
+    ) {
+        /** The objects looked into, by number, each with the object whose resources name it. */
+        private val seen = HashMap<Long, Long?>()
+
+        /** Resources left to look into, and the object they belong to. */
+        private val pending = ArrayDeque<Pair<PdfDictionary, Long?>>()
 
         /** Whether [dict], a form, reaches one through its own resources, or through the page's when it has none. */
-        fun reachesForm(dict: PdfDictionary): Boolean =
-            form(dict) || reaches(missingAsNull { dict.getDict("Resources", resolver) } ?: pageResources)
+        fun reachesForm(dict: PdfDictionary, objectNumber: Long? = null): Boolean {
+            if (form(dict, objectNumber)) return true
+            if (objectNumber != null) seen[objectNumber] = null
+            return reaches(missingAsNull { dict.getDict("Resources", resolver) } ?: pageResources, owner = objectNumber)
+        }
 
-        /** Whether [resources] reach one, of which only the entries in [named] count when it is not null. */
-        fun reaches(resources: PdfDictionary?, named: Set<String>? = null): Boolean {
+        /** Whether [resources] of [owner] reach one, of which only the entries in [named] count when it is not null. */
+        fun reaches(resources: PdfDictionary?, named: Set<String>? = null, owner: Long? = null): Boolean {
             if (resources == null) return false
-            fun any(category: String, test: (PdfObject) -> Boolean): Boolean =
+            if (resources === pageResources && named == null) seen[PAGE_RESOURCES] = owner
+            pending.addLast(resources to owner)
+            var names = named
+            while (pending.isNotEmpty()) {
+                val (next, of) = pending.removeLast()
+                if (holds(next, of, names)) {
+                    // Every object on the way to it reaches it too.
+                    var n = of
+                    while (n != null && known != null && known.put(n, true) != true) n = seen[n]
+                    pending.clear()
+                    return true
+                }
+                names = null
+            }
+            if (known != null) for (n in seen.keys) known[n] = false
+            return false
+        }
+
+        /** Whether an entry of [resources] is one. The resources of the streams among them join [pending]. */
+        private fun holds(resources: PdfDictionary, owner: Long?, named: Set<String>?): Boolean {
+            fun any(category: String, test: (PdfObject, Long?) -> Boolean): Boolean =
                 missingAsNull { resources.getDict(category, resolver) }?.map?.any { (name, entry) ->
                     if (named != null && name !in named) return@any false
-                    if (entry is PdfReference && !seen.add(entry.objectNumber)) return@any false
+                    val number = (entry as? PdfReference)?.objectNumber
+                    if (number != null) {
+                        known?.get(number)?.let { return@any it }
+                        if (number in seen) return@any false
+                        seen[number] = owner
+                    }
                     if (seen.size > MAX_BLEND_SCAN) return@any true
-                    missingAsNull { entry.resolve(resolver) }?.let(test) == true
+                    missingAsNull { entry.resolve(resolver) }?.let { test(it, number) } == true
                 } == true
             // The resources of the page count once: a second stream that borrows them adds nothing.
-            fun inside(dict: PdfDictionary): Boolean =
-                when (val own = missingAsNull { dict.getDict("Resources", resolver) }) {
-                    null -> resources !== pageResources && seen.add(PAGE_RESOURCES) && reaches(pageResources)
-                    else -> reaches(own)
+            fun look(dict: PdfDictionary, number: Long?): Boolean {
+                val own = missingAsNull { dict.getDict("Resources", resolver) }
+                if (own != null) {
+                    pending.addLast(own to (number ?: owner))
+                } else if (PAGE_RESOURCES !in seen) {
+                    seen[PAGE_RESOURCES] = number ?: owner
+                    pageResources?.let { pending.addLast(it to (number ?: owner)) }
                 }
-            return any("ExtGState") { it is PdfDictionary && state(it) } ||
-                any("Pattern") {
+                return false
+            }
+            return any("ExtGState") { it, _ -> it is PdfDictionary && state(it) } ||
+                any("Pattern") { it, number ->
                     when (it) {
-                        is PdfStream -> inside(it.dict)
+                        is PdfStream -> look(it.dict, number)
                         is PdfDictionary -> missingAsNull { it.getDict("ExtGState", resolver) }?.let(state) == true
                         else -> false
                     }
                 } ||
-                any("Font") { it is PdfDictionary && it.getName("Subtype") == "Type3" && inside(it) } ||
-                any("XObject") { it is PdfStream && it.dict.getName("Subtype") == "Form" && (form(it.dict) || inside(it.dict)) }
+                any("Font") { it, number -> it is PdfDictionary && it.getName("Subtype") == "Type3" && look(it, number) } ||
+                any("XObject") { it, number ->
+                    it is PdfStream && it.dict.getName("Subtype") == "Form" && (form(it.dict, number) || look(it.dict, number))
+                }
         }
     }
 
@@ -2650,10 +2693,10 @@ public class PageRenderer(
         listOf("OP", "op").any { (missingAsNull { gs[it]?.resolve(resolver) } as? io.github.yuroyami.kitepdf.core.parser.PdfBoolean)?.value == true }
 
     /** True when [form] is a transparency group that is not isolated and whose paints blend, which reads its backdrop (11.4.8). */
-    private fun isOpenGroup(form: PdfDictionary): Boolean {
+    private fun isOpenGroup(form: PdfDictionary, objectNumber: Long?): Boolean {
         val group = missingAsNull { form.getDict("Group", resolver) }?.takeIf { it.getName("S") == "Transparency" } ?: return false
         val isolated = (missingAsNull { group["I"]?.resolve(resolver) } as? io.github.yuroyami.kitepdf.core.parser.PdfBoolean)?.value == true
-        return !isolated && formBlends(form, null)
+        return !isolated && formBlends(form, objectNumber)
     }
 
     /**
