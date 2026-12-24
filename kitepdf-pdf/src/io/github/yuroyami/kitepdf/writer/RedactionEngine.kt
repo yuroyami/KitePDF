@@ -411,7 +411,7 @@ internal class RedactionEngine(
             is PdfName -> namedPropertyLists[props.value]?.get("MCID")
             else -> null
         }
-        (mcid as? io.github.yuroyami.kitepdf.core.parser.PdfInt)?.value?.toInt()?.let(lostMcids::add)
+        mcid?.asLongOrNull()?.toInt()?.let(lostMcids::add)
         when (props) {
             is PdfDictionary -> if (REPLACEMENT_TEXT_KEYS.any { it in props.map }) {
                 val stripped = PdfDictionary(LinkedHashMap(props.map).apply { for (k in REPLACEMENT_TEXT_KEYS) remove(k) })

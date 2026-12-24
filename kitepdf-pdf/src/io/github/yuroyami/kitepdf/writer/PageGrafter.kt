@@ -11,6 +11,7 @@ import io.github.yuroyami.kitepdf.core.parser.PdfInt
 import io.github.yuroyami.kitepdf.core.parser.PdfName
 import io.github.yuroyami.kitepdf.core.parser.PdfNull
 import io.github.yuroyami.kitepdf.core.parser.PdfObject
+import io.github.yuroyami.kitepdf.core.parser.PdfReal
 import io.github.yuroyami.kitepdf.core.parser.PdfReference
 import io.github.yuroyami.kitepdf.core.parser.PdfStream
 import io.github.yuroyami.kitepdf.core.parser.PdfString
@@ -248,7 +249,7 @@ internal class PageGrafter(private val editor: PdfEditor) {
             val array = missingAsNull { source.document.explicitDestination(raw) } ?: return null
             val page = when (val first = array.items.firstOrNull()) {
                 is PdfReference -> first
-                is PdfInt -> source.document.pages.getOrNull(first.value.toInt())?.reference
+                is PdfInt, is PdfReal -> first.asLongOrNull()?.let { source.document.pages.getOrNull(it.toInt()) }?.reference
                 else -> null
             } ?: return null
             if (page.objectNumber !in source.pageNumbers || page.objectNumber !in local) return null

@@ -83,7 +83,7 @@ class WholeRealNumberTest {
             TestPdf.onePage(
                 "", pageEntries = "/Rotate 90.0",
                 catalogEntries = "/PageLabels << /Nums [0.0 << /S /D /St 3.0 >>] >> /AcroForm << /Fields [5 0 R] >>",
-                extra = listOf("<< /FT /Tx /T (a) /Ff 2.0 /MaxLen 5.0 >>"),
+                extra = listOf("<< /FT /Tx /T (a) /Ff 2.0 /MaxLen 5.0 /Subtype /Widget /F 2.0 /Rect [0 0 9 9] >>"),
             ),
         )
         assertEquals(90, doc.pages[0].rotation)
@@ -91,6 +91,7 @@ class WholeRealNumberTest {
         val field = doc.formFields.single()
         assertEquals(2, field.flags)
         assertEquals(5, field.maxLength)
+        assertTrue(PdfFormState(doc).isHidden("a"))
         val inherited = PdfDocument.open(
             TestPdf.build(listOf("<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Kids [3 0 R] /Count 1.0 /Rotate 270.0 >>", "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 9 9] >>")),
         )
