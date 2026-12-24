@@ -445,20 +445,22 @@ A locked group does not switch. A layer that is off neither draws nor gives text
 
 ## Tagged PDF and reading order
 
-A tagged PDF has a structure tree that names its headings, paragraphs, lists, tables and figures. `doc.markInfo?.marked` is true for such a file.
-
-`readingOrder()` gives the content of a page in the order that a screen reader reads it, each item with its role. An EPUB page gives the same `KiteReadingItem`, so one loop reads both formats:
+`readingOrder()` gives the content of a page in the order that a screen reader reads it, each item with its role. A page of every format gives the same `KiteReadingItem`, so one loop reads them all:
 
 ```kotlin
 for (item in page.readingOrder()) {
     when (item.role) {
         KiteRole.HEADING -> speakHeading(item.text, item.headingLevel)
-        // A figure gives its /Alt text
-        KiteRole.IMAGE -> describe(item.text)
+        // A figure gives its /Alt text. The longer description of XPS and SVG is apart.
+        KiteRole.IMAGE -> describe(item.text, item.description)
         else -> speak(item.text)
     }
 }
 ```
+
+What the items come from in [EPUB](epub.md#accessibility), [XPS](xps.md#accessibility), [SVG](svg.md#accessibility) and [comics](comics.md#accessibility) is on the page of each format. A page whose format has no structure gives its text blocks.
+
+A tagged PDF has a structure tree that names its headings, paragraphs, lists, tables and figures. `doc.markInfo?.marked` is true for such a file.
 
 A tagged page follows its structure tree, not the order in which its content draws:
 

@@ -586,6 +586,7 @@ for (item in page.readingOrder()) {
 
 - Anything with `aria-hidden="true"` or `role="presentation"` stays out, and so does an image with `alt=""`, which is how authors mark decoration.
 - `aria-label` replaces the text of an element.
+- An `<svg>` in a chapter gives its name, and then the text and the named parts in it, unless its role is `img`. An `<image>` without a name in it is not heard again. See [SVG accessibility](svg.md#accessibility).
 - `aria-hidden` and `epub:type` apply to the whole subtree, so the paragraphs of a footnote stay part of the footnote.
 
 A book can tell a speech engine how to say a word, with the `ssml:ph` and `ssml:alphabet` attributes. The item for that element then has them as `pronunciation` and `alphabet`, and holds only the words of that element, so the text around it goes to items of its own. `book.epubMetadata.pronunciationLexicons` lists the pronunciation lexicons (PLS documents) of the book for the speech engine to load:

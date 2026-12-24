@@ -101,7 +101,7 @@ Pass it as `XpsBuilder(XpsFlavor.Microsoft)`. The markup is the same in both, in
 | `image` | A PNG, JPEG or TIFF, whose file goes in as it is, or another format that KitePDF decodes, which goes in as a PNG. |
 | `group` | Content with a transform, a clip, an opacity or an opacity mask of its own. |
 | `link` | Content that leads to an address, a page or a name. |
-| `block` | A part of the reading order: a paragraph, a section, a list, a table, a figure, a header or a footer. Screen readers and copying use it. |
+| `block` | A part of the reading order: a paragraph, a section, a list, a table, a figure, a header or a footer. See [Accessibility](#accessibility). |
 | `page` | A page of any other document, such as an SVG logo. |
 | `canvas` | An `XpsCanvas`, for an app that draws by itself. |
 
@@ -117,6 +117,39 @@ KitePDF follows the embedding rights of the font. A font whose licence forbids e
 
 !!! note
     `text` does not join Arabic letters or choose the forms that Indic scripts need. Shape such text yourself and give the result to `glyphs`, or draw it from a document that is laid out already, such as an EPUB.
+
+## Accessibility
+
+`page.readingOrder()` gives what a screen reader says, and `KiteDocView` gives it to the screen reader. To make a document that reads well, say what each part of a page is:
+
+```kotlin
+XpsBuilder()
+    .metadata { language = "en" }
+    .page(595.0, 842.0) {
+        val font = font(ttfBytes)
+        block(XpsBlock.Paragraph) { text("Sales", 72.0, 72.0, font, 24.0, name = "Sales") }
+        block(XpsBlock.List) {
+            block(XpsBlock.ListItem) { text("May was the best month", 72.0, 110.0, font, 12.0) }
+        }
+        block(XpsBlock.Figure) {
+            image(
+                chart, 72.0, 140.0, 300.0, 200.0,
+                description = "Sales by month",
+                longDescription = "Sales rise from 10 kites in January to 50 in May.",
+            )
+        }
+    }
+    .outline(listOf(XpsOutlineItem("Sales", XpsLink.Name("Sales"))))
+    .build()
+```
+
+- The blocks are heard in the order of the calls, whatever they cover on the page. What is in no block comes after them.
+- A paragraph, a list item and a table cell are one item each. A figure is a picture, and the text in it follows.
+- `description` is the name of a picture, and `longDescription` is heard after it. `path`, `image` and `group` take both. Describe a drawing of several paths once, on the `group` around them. A line or a frame needs no description, and is not heard.
+- XPS has no headings. Text is a heading when an entry of the outline leads to it with the same words, and the level of the entry is that of the heading.
+- `language` of the page, or of a run of `glyphs`, tells the screen reader which voice to use.
+
+A document without this structure reads in the order of its markup, each `Glyphs` element as text of its own.
 
 ## Save a page of another format as XPS
 
