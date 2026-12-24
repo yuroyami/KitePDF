@@ -8,6 +8,8 @@ import io.github.yuroyami.kitepdf.core.KiteLink
 import io.github.yuroyami.kitepdf.core.KiteByteSource
 import io.github.yuroyami.kitepdf.core.KiteMetadata
 import io.github.yuroyami.kitepdf.core.KiteOutlineItem
+import io.github.yuroyami.kitepdf.core.crypto.XmlSignatureException
+import io.github.yuroyami.kitepdf.core.KiteSignatureStatus
 import io.github.yuroyami.kitepdf.core.zip.ZipReader
 import io.github.yuroyami.kitepdf.core.KitePage
 import io.github.yuroyami.kitepdf.core.KiteRectangle
@@ -79,8 +81,36 @@ public class XpsDocument private constructor(
     /** Which of the two forms the package has. */
     public val flavor: XpsFlavor by lazy { XpsEditor.flavorOf(files.xml(sequencePart)?.root?.namespace) }
 
-    /** Whether the package has a digital signature. KitePDF does not check it, and an [edit] leaves it out. */
+    /** Whether the package has a digital signature. [signatures] has them to check, and an [edit] leaves them out. */
     public val isSigned: Boolean by lazy { XpsEditor.isSigned(files) }
+
+    /** The digital signatures (ECMA-388, 17.2), in the order of the package. [XpsSignature.validate] checks one, and [XpsSigner] adds one. */
+    public val signatures: List<XpsSignature> by lazy {
+        val origins = files.relations("").filter { it.type == OpcNames.REL_ORIGIN }.mapNotNull { it.target }
+        origins.flatMap { origin -> files.relations(origin).filter { it.type == OpcNames.REL_SIGNATURE }.mapNotNull { it.target }.map { origin to it } }
+            .distinctBy { it.second.asciiLowercase() }
+            .map { (origin, part) ->
+                val read = runCatching {
+                    val bytes = packageData.read(part) ?: throw XmlSignatureException(KiteSignatureStatus.Malformed, "the package names the signature $part and does not have it")
+                    OpcSignature(part, parseXml(bytes, part))
+                }.onFailure { if (it !is XmlSignatureException) throw it }
+                val request = read.getOrNull()?.xml?.id?.let { id -> signatureRequests.firstOrNull { it.id == id } }
+                // The same reading as the pages get, so that what is checked is what is shown.
+                XpsSignature(part, read, sequencePart, { OpcParts(packageData.zip.names, packageData::read) }, request, XpsEditor.corePart(files), origin)
+            }
+    }
+
+    /**
+     * The places where the document asks for a signature (ECMA-388, 17.2.2). One is answered when a
+     * signature has it as its [XpsSignature.request].
+     */
+    public val signatureRequests: List<XpsSignatureRequest> by lazy {
+        val indices = HashMap<String, Int>()
+        pages.forEachIndexed { i, page -> indices.getOrPut(page.part.asciiLowercase()) { i } }
+        requestParts(files, documentParts).flatMap { part ->
+            files.xml(part)?.let { xml -> XpsSignatureRequest.read(xml, part) { indices[it.asciiLowercase()] } }.orEmpty()
+        }
+    }
 
     /**
      * An editor that starts with this document, which stays as it is.
@@ -90,6 +120,11 @@ public class XpsDocument private constructor(
     public fun edit(options: XpsDrawingOptions = XpsDrawingOptions()): XpsEditor = XpsEditor(packageData.zip, sequencePart, options)
 
     public companion object {
+        /** The parts with the signature requests of [documents]. */
+        internal fun requestParts(files: XpsFiles, documents: List<String>): List<String> = documents.flatMap { document ->
+            files.relations(document).filter { it.type.endsWith("/" + XpsSignaturePolicy.SIGNATURE_DEFINITIONS) }.mapNotNull { it.target }
+        }
+
         /**
          * Reads the OPC package and its page references (ECMA-388 §§9.1.2-4).
          * Page markup and fonts are decoded lazily when needed.
@@ -167,7 +202,7 @@ public class XpsDocument private constructor(
 /** A fixed page, with display coordinates in points (ECMA-388 §10.3). */
 public class XpsPage internal constructor(
     private val packageData: XpsPackage,
-    private val part: String,
+    internal val part: String,
     private val fallbackWidth: Double,
     private val fallbackHeight: Double,
     private val linkIndex: XpsLinkIndex = XpsLinkIndex(),

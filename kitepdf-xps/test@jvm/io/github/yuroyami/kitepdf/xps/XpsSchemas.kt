@@ -30,7 +30,7 @@ internal object XpsSchemas {
 
     private val schema by lazy {
         val factory = SchemaFactory.newInstance(XMLConstants.W3C_XML_SCHEMA_NS_URI)
-        val files = listOf("OpenXPSResourceDictionaryKey.xsd", "OpenXPSDocument.xsd", "OpenXPSDocumentStructure.xsd").map { StreamSource(File(folder, it)) }
+        val files = listOf("OpenXPSResourceDictionaryKey.xsd", "OpenXPSDocument.xsd", "OpenXPSDocumentStructure.xsd", "OpenXPSSignatureDefinitions.xsd").map { StreamSource(File(folder, it)) }
         factory.newSchema((listOf<Source>(StreamSource(StringReader(XML))) + files).toTypedArray())
     }
 
@@ -41,7 +41,7 @@ internal object XpsSchemas {
         while (true) {
             val entry = zip.nextEntry ?: break
             val bytes = zip.readBytes()
-            if (entry.name.substringAfterLast('.') !in setOf("fdseq", "fdoc", "fpage", "struct", "frag")) continue
+            if (entry.name.substringAfterLast('.') !in setOf("fdseq", "fdoc", "fpage", "struct", "frag") && !entry.name.endsWith("SignatureDefinitions.xml")) continue
             // The other flavour has the same markup in namespaces of its own.
             val markup = bytes.decodeToString().replace("http://schemas.microsoft.com/xps/2005/06", "http://schemas.openxps.org/oxps/v1.0")
             val validator = schema.newValidator()

@@ -44,6 +44,7 @@ public class XpsBuilder(
     private var outline: List<XpsOutlineItem> = emptyList()
     private var thumbnail: XpsImage? = null
     private var printTicket: ByteArray? = null
+    private val requests = ArrayList<XpsSignatureRequest>()
 
     private val pages: List<XpsPageDraft> get() = documents.flatMap { it.pages }
 
@@ -113,6 +114,16 @@ public class XpsBuilder(
     /** Sets the settings for a printer for the whole file, as a `PrintTicket` document. */
     public fun printTicket(xml: ByteArray): XpsBuilder = apply { requirePrintTicket(xml); printTicket = xml }
 
+    /**
+     * Asks for a signature of the document, such as in a field that [page] draws. Its page can come
+     * after this call. Whoever signs answers it with an [XpsSigner].
+     */
+    public fun signatureRequest(request: XpsSignatureRequest): XpsBuilder = apply {
+        request.check()
+        require(requests.none { it.id == request.id }) { "The document has a signature request ${request.id} already" }
+        requests += request
+    }
+
     /** The file. */
     public fun build(): ByteArray = assemble().toByteArray(metadata.modified)
 
@@ -140,6 +151,7 @@ public class XpsBuilder(
                 page.entry.part = "Documents/${d + 1}/Pages/${p + 1}.fpage"
             }
         }
+        for (r in requests) require(r.pageIndex == null || r.pageIndex in pages.indices) { "The signature request ${r.id} is on page ${r.pageIndex}, and there are $pageCount" }
         val zip = ZipPackage()
         val parts = XpsParts(zip)
         val fonts = HashMap<String, ByteArray>()
@@ -187,6 +199,14 @@ public class XpsBuilder(
             }
             for (font in document.pages.flatMap { it.fonts }) if (font.previewOnly) ofDocument.add(flavor.relationship(XpsNames.RESTRICTED_FONT), font.part)
             ticket(document.printTicket, "$folder/Metadata/Document_PT.xml", ofDocument)
+            // A request without a page goes to the first document.
+            val asked = requests.filter { r -> if (r.pageIndex == null) d == 0 else pages[r.pageIndex] in document.pages }
+            if (asked.isNotEmpty()) {
+                val name = "$folder/SignatureDefinitions.xml"
+                ofDocument.add(flavor.relationship(XpsSignaturePolicy.SIGNATURE_DEFINITIONS), name)
+                val markup = XpsSignatureRequest.part(flavor, asked.map { it.markup(it.pageIndex?.let { i -> pages[i].entry.part }) })
+                parts.put(name, markup.encodeToByteArray(), XpsSignatureRequest.PART_TYPE)
+            }
             parts.put(part, ofDocument)
             document.pages.forEachIndexed { p, page ->
                 parts.put(page.entry.part, markup.getValue(page).encodeToByteArray(), XpsNames.typeOf("fixedpage"))
