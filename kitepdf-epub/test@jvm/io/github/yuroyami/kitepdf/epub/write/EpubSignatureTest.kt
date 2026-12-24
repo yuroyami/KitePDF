@@ -1,9 +1,11 @@
 package io.github.yuroyami.kitepdf.epub.write
 
+import io.github.yuroyami.kitepdf.core.KiteRevocation
 import io.github.yuroyami.kitepdf.core.KiteSignatureMethod
 import io.github.yuroyami.kitepdf.core.KiteSignatureStatus
 import io.github.yuroyami.kitepdf.core.zip.ZipPackage
 import io.github.yuroyami.kitepdf.core.zip.ZipReader
+import io.github.yuroyami.kitepdf.difftest.Oracles
 import io.github.yuroyami.kitepdf.difftest.TestSigner
 import io.github.yuroyami.kitepdf.epub.EpubDocument
 import io.github.yuroyami.kitepdf.epub.EpubSignature
@@ -57,7 +59,7 @@ class EpubSignatureTest {
 
     /** Unpacks [book] and lets xmlsec1 check its signature [index], every file of the manifest too. */
     private fun xmlsec(book: ByteArray, index: Int): Pair<Int, String> {
-        val tool = listOf("/usr/bin/xmlsec1", "/usr/local/bin/xmlsec1", "/opt/homebrew/bin/xmlsec1").map(::File).firstOrNull { it.canExecute() }.orOracle("xmlsec1")
+        val tool = Oracles.program("xmlsec1").orOracle("xmlsec1")
         val home = File.createTempFile("kitepdf", "book").apply { delete(); mkdirs() }
         try {
             val zip = ZipReader(book)
@@ -101,6 +103,17 @@ class EpubSignatureTest {
         assertEquals("mimetypeapplication/epub+zip", signed.copyOfRange(30, 58).decodeToString())
         assertNull(check(sign(book, time = null)).signingTime)
         assertEquals(KiteSignatureStatus.Valid, check(sign(book, time = null)).status)
+    }
+
+    @Test
+    fun a_revoked_certificate_is_not_trusted() {
+        val signature = EpubDocument.open(sign(book)).signatures.single()
+        assertTrue(signature.validate(listOf(root.certificate), listOf(root.revocationList())).isTrusted)
+        val result = signature.validate(listOf(root.certificate), listOf(root.revocationList(ada)))
+        assertEquals(KiteSignatureStatus.Valid, result.status)
+        assertEquals(KiteRevocation.Revoked, result.signer?.revocation)
+        assertEquals("the chain is not trusted: the certificate of Ada was revoked", result.detail)
+        assertTrue(!result.isTrusted)
     }
 
     @Test

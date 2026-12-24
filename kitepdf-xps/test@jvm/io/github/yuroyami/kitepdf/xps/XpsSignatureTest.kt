@@ -1,5 +1,6 @@
 package io.github.yuroyami.kitepdf.xps
 
+import io.github.yuroyami.kitepdf.core.KiteRevocation
 import io.github.yuroyami.kitepdf.core.KiteSignatureMethod
 import io.github.yuroyami.kitepdf.core.KiteSignatureStatus
 import io.github.yuroyami.kitepdf.core.crypto.XmlSignatureDraft
@@ -39,10 +40,10 @@ class XpsSignatureTest {
         .printTicket(XpsSample.TICKET.encodeToByteArray())
         .page(300.0, 400.0) {
             printTicket = XpsSample.TICKET.encodeToByteArray()
-            text("First page", 36.0, 60.0, font(XpsSample.systemFont("DejaVuSans.ttf")), 18.0)
+            text("First page", 36.0, 60.0, font(XpsSample.fontFile("DejaVuSans.ttf")), 18.0)
             image(XpsSample.picture("jpg"), 36.0, 100.0, 60.0, 40.0)
         }
-        .page(300.0, 400.0) { text("Second page", 36.0, 60.0, font(XpsSample.systemFont("DejaVuSans.ttf")), 18.0) }
+        .page(300.0, 400.0) { text("Second page", 36.0, 60.0, font(XpsSample.fontFile("DejaVuSans.ttf")), 18.0) }
         .newDocument()
         .page(300.0, 400.0) { image(XpsSample.picture("png"), 36.0, 100.0, 60.0, 40.0) }
         .outline(listOf(XpsOutlineItem("Start", XpsLink.Page(0))))
@@ -118,6 +119,19 @@ class XpsSignatureTest {
         assertEquals(KiteSignatureStatus.Valid, result.status)
         assertTrue(!result.isTrusted)
         assertEquals(XpsSignatureState.Questionable, XpsDocument.open(signed).signatures.single().validate().state)
+    }
+
+    @Test
+    fun a_revoked_certificate_makes_a_signature_questionable() {
+        val signature = XpsDocument.open(signed).signatures.single()
+        val good = signature.validate(listOf(root.certificate), listOf(root.revocationList()))
+        assertEquals(XpsSignatureState.Valid, good.state, good.detail)
+        assertEquals(KiteRevocation.Good, good.signer?.revocation)
+        val revoked = signature.validate(listOf(root.certificate), listOf(root.revocationList(ada)))
+        assertEquals(XpsSignatureState.Questionable, revoked.state)
+        assertEquals(KiteRevocation.Revoked, revoked.signer?.revocation)
+        assertEquals("the chain is not trusted: the certificate of Ada was revoked", revoked.detail)
+        assertTrue(!revoked.isTrusted)
     }
 
     @Test
