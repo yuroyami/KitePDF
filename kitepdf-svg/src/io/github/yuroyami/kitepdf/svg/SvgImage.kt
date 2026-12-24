@@ -2054,6 +2054,7 @@ public class SvgImage private constructor(
             viewport = p.viewport,
             viewportWidth = p.viewportWidth, viewportHeight = p.viewportHeight,
             patterns = p.patterns, maskDepth = p.maskDepth, filterDepth = p.filterDepth,
+            useTargets = p.useTargets,
             useSize = if (el.tag.lowercase() == "svg") p.useSize else null,
         )
     }
