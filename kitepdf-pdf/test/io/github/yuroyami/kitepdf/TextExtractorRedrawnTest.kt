@@ -45,7 +45,8 @@ class TextExtractorRedrawnTest {
         // #642: a fake bold strokes each label over its fill, in a text object of its own.
         val content = label("LFLX/CHR", 72.0, 760.0, font = "F1") + label("CHATEAUROUX, FRANCE", 200.0, 760.0) +
             "0.2 w\n" + label("CHATEAUROUX, FRANCE", 200.0, 760.0, mode = 1)
-        assertEquals("LFLX/CHR\nCHATEAUROUX, FRANCE", text(content))
+        // The two labels stand on one line, with a gap between them (#1121).
+        assertEquals("LFLX/CHR CHATEAUROUX, FRANCE", text(content))
     }
 
     @Test
@@ -141,7 +142,8 @@ class TextExtractorRedrawnTest {
     fun the_same_label_elsewhere_reads_twice() {
         // No second pass: one label in two places, and one label right after itself on a line.
         assertEquals("46-53\n46-53", text(label("46-53", 200.0, 700.0) + label("46-53", 300.0, 600.0)))
-        assertEquals("46-53\n46-53", text(label("46-53", 200.0, 700.0) + label("46-53", 220.5, 700.0)))
+        // The second label starts where the first one ends, on its line (#1121).
+        assertEquals("46-5346-53", text(label("46-53", 200.0, 700.0) + label("46-53", 220.5, 700.0)))
         assertEquals("46-5346-53", text("BT /F2 1 Tf 8 0 0 8 200 700 Tm (46-53) Tj (46-53) Tj ET\n"))
         // Both labels start at 0 0 in text space, and the CTM puts them in two places.
         val placed = "q 1 0 0 1 200 700 cm\n" + label("46-53", 0.0, 0.0) + "Q q 1 0 0 1 300 600 cm\n" + label("46-53", 0.0, 0.0) + "Q\n"

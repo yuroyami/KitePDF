@@ -120,7 +120,7 @@ KitePDF decodes each string through the font that draws it. It uses the font's `
 
 The text of a form XObject comes in its place on the page. A marked-content sequence with `/ActualText` gives that text instead of the text inside it.
 
-PDF has no lines, only positions. KitePDF adds a line break where the text moves to a new line, so the line breaks are an approximation.
+PDF has no lines, only positions. KitePDF adds a line break where the text moves to another baseline, and a space where it leaves a gap on the same one, so both are an approximation.
 
 Some producers draw a label twice in one place: a fake bold fills the label and then strokes it, or fills it again a fraction of a point to the side, and a halo strokes it in white under its fill. Such a label reads once. A string drops out when an earlier string drew the same text in its place: at the same size and in the same direction, with both of its ends less than a tenth of an em away. The test compares whole strings, so a second pass that splits the label into other strings than the first reads twice. A string never matches the strings that it follows along a line, so double letters in tight type stay.
 
