@@ -690,9 +690,11 @@ internal class StyleResolver(
     private fun backgrounds(b: Builder) = BackgroundParser { CssValues.length(it, b.fontSizePt, remPt, 0.0, viewportW, viewportH) }
 
     /**
-     * The layer part of the `background` shorthand: for each layer, its image, position, size
-     * after a slash and repeat (#503). As in CSS, the shorthand resets what it does not name
-     * (CSS Backgrounds 3, 3.10).
+     * The `background` shorthand: the colour, and for each layer its image, position, size after a
+     * slash and repeat (#503). As in CSS, the shorthand resets what it does not name, the colour
+     * included, and one with a part that is not valid changes nothing (CSS Backgrounds 3, 3.10;
+     * #1224). A valid image that this engine does not paint leaves the colour beside it, and
+     * without a colour the whole declaration goes, as an engine without that image drops it.
      */
     private fun backgroundShorthand(b: Builder, v: String) {
         val parser = backgrounds(b)
@@ -701,6 +703,8 @@ internal class StyleResolver(
         val xs = ArrayList<CssOffset>()
         val ys = ArrayList<CssOffset>()
         val repeats = ArrayList<Pair<Boolean, Boolean>>()
+        var color: String? = null
+        var unpainted = false
         for (layer in CssParser.splitTopLevel(v, ',').map { it.trim() }) {
             var image: CssBackgroundImage? = null
             val position = ArrayList<String>()
@@ -713,6 +717,13 @@ internal class StyleResolver(
                     image = parser.image(token)
                     continue
                 }
+                if (lower == "none") continue
+                if (UNPAINTED_IMAGES.any { lower.startsWith(it) }) { unpainted = true; continue }
+                if (CssValues.alpha(lower) != null) {
+                    if (color != null) return
+                    color = lower
+                    continue
+                }
                 // A slash starts the size, with or without spaces around it.
                 for ((i, part) in lower.split('/').withIndex()) {
                     if (i > 0) inSize = true
@@ -721,6 +732,7 @@ internal class StyleResolver(
                         parser.repeat(part) != null -> repeat = parser.repeat(part)
                         part == "cover" || part == "contain" || part == "auto" -> size += part
                         part in POSITION_WORDS || parser.offset(part) != null -> if (inSize) size += part else position += part
+                        part !in BACKGROUND_WORDS -> return
                     }
                 }
             }
@@ -731,6 +743,8 @@ internal class StyleResolver(
             ys += y
             repeats += repeat ?: (true to true)
         }
+        if (unpainted && color == null) return
+        b.backgroundColor = color?.let(::background)
         // A value with no layer at all still leaves one of each, so a later longhand finds a value for its layers.
         b.bgImages = images
         b.bgSizes = sizes.ifEmpty { listOf(CssBackgroundSize()) }
@@ -843,12 +857,8 @@ internal class StyleResolver(
             }
             "font-family" -> { b.fontFamily = parseFamily(v); b.fontFamilyNames = specificFamilies(v) }
             "color" -> CssValues.color(v)?.let { b.color = it }
-            "background-color" -> b.backgroundColor = background(v)
-            "background" -> {
-                CssParser.splitTopLevel(v.trim().replace(WHITESPACE, " "), ' ')
-                    .firstOrNull { CssValues.alpha(it) != null }?.let { b.backgroundColor = background(it) }
-                backgroundShorthand(b, v)
-            }
+            "background-color" -> if (CssValues.alpha(v) != null) b.backgroundColor = background(v)
+            "background" -> backgroundShorthand(b, v)
             "background-image" -> b.bgImages = backgrounds(b).images(v)
             "transform", "-webkit-transform" -> transforms(b).transform(v)?.let { b.transform = it.takeIf { list -> list.isNotEmpty() } }
             "transform-origin", "-webkit-transform-origin" -> transforms(b).origin(v, backgrounds(b))?.let { b.transformOrigin = it }
@@ -949,10 +959,10 @@ internal class StyleResolver(
             "border-right-style" -> borderStyle(v)?.let { b.borderRightStyle = it }
             "border-bottom-style" -> borderStyle(v)?.let { b.borderBottomStyle = it }
             "border-left-style" -> borderStyle(v)?.let { b.borderLeftStyle = it }
-            "border-top-color" -> CssValues.color(v)?.let { b.borderTopColor = it }
-            "border-right-color" -> CssValues.color(v)?.let { b.borderRightColor = it }
-            "border-bottom-color" -> CssValues.color(v)?.let { b.borderBottomColor = it }
-            "border-left-color" -> CssValues.color(v)?.let { b.borderLeftColor = it }
+            "border-top-color" -> if (CssParser.isCurrentColor(v)) b.borderTopColor = null else CssValues.color(v)?.let { b.borderTopColor = it }
+            "border-right-color" -> if (CssParser.isCurrentColor(v)) b.borderRightColor = null else CssValues.color(v)?.let { b.borderRightColor = it }
+            "border-bottom-color" -> if (CssParser.isCurrentColor(v)) b.borderBottomColor = null else CssValues.color(v)?.let { b.borderBottomColor = it }
+            "border-left-color" -> if (CssParser.isCurrentColor(v)) b.borderLeftColor = null else CssValues.color(v)?.let { b.borderLeftColor = it }
             "width" -> b.widthPt = sizeValue(b, v, refWidthPt)
             "max-width" -> b.maxWidthPt = sizeValue(b, v, refWidthPt)
             "min-width" -> b.minWidthPt = sizeValue(b, v, refWidthPt)
@@ -1791,6 +1801,10 @@ internal class StyleResolver(
             "open-quote" to ContentPart.OpenQuote, "close-quote" to ContentPart.CloseQuote,
             "no-open-quote" to ContentPart.NoOpenQuote, "no-close-quote" to ContentPart.NoCloseQuote,
         )
+        /** The images of CSS Images 3 and 4 that a valid `background` may hold and this engine does not paint. */
+        val UNPAINTED_IMAGES = listOf("radial-gradient(", "conic-gradient(", "repeating-", "image-set(", "cross-fade(")
+        /** The attachments and boxes of a `background` layer, which are read and change nothing here. */
+        val BACKGROUND_WORDS = setOf("scroll", "fixed", "local", "border-box", "padding-box", "content-box")
         val POSITION_WORDS = setOf("left", "right", "top", "bottom", "center")
         const val INLINE_SPEC = 0xFFFFFF
         val WHITESPACE = Regex("[ \\t\\n\\u000B\\u000C\\r]+")
