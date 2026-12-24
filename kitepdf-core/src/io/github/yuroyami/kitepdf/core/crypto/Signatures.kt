@@ -1,14 +1,17 @@
-package io.github.yuroyami.kitepdf.crypto.sig
+package io.github.yuroyami.kitepdf.core.crypto
+
+import io.github.yuroyami.kitepdf.core.KiteRawApi
 
 /** Checks a signature by the algorithm its identifier names (#203). */
-internal object Signatures {
+@KiteRawApi
+public object Signatures {
 
     /**
      * True when [signature] signs [data] under [key], false when it does not, and null when the
      * algorithm is not one KitePDF checks. [digestOid] gives the hash when the algorithm names
      * only the key kind, as a CMS signer's `rsaEncryption` does.
      */
-    fun verify(algorithm: String, parameters: Asn1Node?, digestOid: String?, key: PublicKey, data: ByteArray, signature: ByteArray): Boolean? {
+    public fun verify(algorithm: String, parameters: Asn1Node?, digestOid: String?, key: PublicKey, data: ByteArray, signature: ByteArray): Boolean? {
         val rsaHash = RSA_ALGORITHMS[algorithm] ?: if (algorithm == RSA_ENCRYPTION) Hash.byOid(digestOid) else null
         val ecHash = EC_ALGORITHMS[algorithm] ?: if (algorithm == EC_PUBLIC_KEY) Hash.byOid(digestOid) else null
         return when {

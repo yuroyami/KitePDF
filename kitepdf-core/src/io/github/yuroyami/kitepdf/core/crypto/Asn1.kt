@@ -1,21 +1,32 @@
-package io.github.yuroyami.kitepdf.crypto.sig
+package io.github.yuroyami.kitepdf.core.crypto
+
+import io.github.yuroyami.kitepdf.core.KiteRawApi
 
 /**
  * One BER or DER element (X.690): its tag, and where its header, content and end are in
  * [bytes]. A constructed element reads its children on demand. An indefinite length, which
  * some signers write, ends at its end-of-contents marker (#203).
  */
-internal class Asn1Node(
-    val bytes: ByteArray,
-    val tag: Int,
-    val start: Int,
-    val contentStart: Int,
-    val contentEnd: Int,
-    val end: Int,
-    val constructed: Boolean,
+@KiteRawApi
+public class Asn1Node internal constructor(
+    /** What the element was read from. */
+    public val bytes: ByteArray,
+    /** The identifier octet, such as [Asn1.SEQUENCE]. */
+    public val tag: Int,
+    /** Where the element starts in [bytes]. */
+    public val start: Int,
+    /** Where its content starts. */
+    public val contentStart: Int,
+    /** Where its content ends. */
+    public val contentEnd: Int,
+    /** Where the element ends, after its end-of-contents marker when it has one. */
+    public val end: Int,
+    /** Whether the content is more elements. */
+    public val constructed: Boolean,
     private val depth: Int,
 ) {
-    val children: List<Asn1Node> by lazy {
+    /** The elements inside, in order. */
+    public val children: List<Asn1Node> by lazy {
         if (!constructed) return@lazy emptyList()
         val out = ArrayList<Asn1Node>()
         var at = contentStart
@@ -28,7 +39,7 @@ internal class Asn1Node(
     }
 
     /** The content octets. A constructed string, which BER allows, joins the contents of its parts. */
-    fun content(): ByteArray {
+    public fun content(): ByteArray {
         if (!constructed) return bytes.copyOfRange(contentStart, contentEnd)
         val parts = children.map { it.content() }
         val out = ByteArray(parts.sumOf { it.size })
@@ -41,10 +52,10 @@ internal class Asn1Node(
     }
 
     /** The whole element as it is encoded. */
-    fun encoded(): ByteArray = bytes.copyOfRange(start, end)
+    public fun encoded(): ByteArray = bytes.copyOfRange(start, end)
 
     /** The dotted object identifier, or null when this is not one. */
-    fun oid(): String? {
+    public fun oid(): String? {
         if (tag != Asn1.OID || contentEnd <= contentStart) return null
         val parts = ArrayList<Long>()
         var value = 0L
@@ -63,17 +74,17 @@ internal class Asn1Node(
     }
 
     /** The integer, as its magnitude: a certificate serial or an RSA number is never negative. */
-    fun integer(): BigNat? = if (tag != Asn1.INTEGER) null else BigNat.fromBytes(bytes, contentStart, contentEnd - contentStart)
+    public fun integer(): BigNat? = if (tag != Asn1.INTEGER) null else BigNat.fromBytes(bytes, contentStart, contentEnd - contentStart)
 
     /** The bits of a BIT STRING, without its unused-bits octet. */
-    fun bitString(): ByteArray? {
+    public fun bitString(): ByteArray? {
         if (tag != Asn1.BIT_STRING) return null
         val c = content()
         return if (c.isEmpty()) null else c.copyOfRange(1, c.size)
     }
 
     /** The text of a string element: UTF-8, printable, IA5, visible, Teletex (read as Latin-1) or BMP. */
-    fun string(): String? {
+    public fun string(): String? {
         val c = content()
         return when (tag) {
             0x0C, 0x13, 0x16, 0x1A, 0x12 -> c.decodeToString()
@@ -84,28 +95,37 @@ internal class Asn1Node(
     }
 
     /** The text of a UTCTime or a GeneralizedTime, as it is written. */
-    fun time(): String? = if (tag == 0x17 || tag == 0x18) content().decodeToString() else null
+    public fun time(): String? = if (tag == 0x17 || tag == 0x18) content().decodeToString() else null
 
     /** The child with the context tag [n], constructed or not. */
-    fun context(n: Int): Asn1Node? = children.firstOrNull { it.tag == 0xA0 + n || it.tag == 0x80 + n }
+    public fun context(n: Int): Asn1Node? = children.firstOrNull { it.tag == 0xA0 + n || it.tag == 0x80 + n }
 }
 
 /** Reads BER and DER. */
-internal object Asn1 {
-    const val INTEGER = 0x02
-    const val BIT_STRING = 0x03
-    const val OCTET_STRING = 0x04
-    const val NULL = 0x05
-    const val OID = 0x06
-    const val SEQUENCE = 0x30
-    const val SET = 0x31
+@KiteRawApi
+public object Asn1 {
+    /** The tag of an INTEGER. */
+    public const val INTEGER: Int = 0x02
+    /** The tag of a BIT STRING. */
+    public const val BIT_STRING: Int = 0x03
+    /** The tag of an OCTET STRING. */
+    public const val OCTET_STRING: Int = 0x04
+    /** The tag of a NULL. */
+    public const val NULL: Int = 0x05
+    /** The tag of an OBJECT IDENTIFIER. */
+    public const val OID: Int = 0x06
+    /** The tag of a SEQUENCE. */
+    public const val SEQUENCE: Int = 0x30
+    /** The tag of a SET. */
+    public const val SET: Int = 0x31
 
     /** Nesting deeper than this, or more children than [MAX_CHILDREN], is not read. */
-    const val MAX_DEPTH = 64
-    const val MAX_CHILDREN = 100_000
+    public const val MAX_DEPTH: Int = 64
+    /** As [MAX_DEPTH] says. */
+    public const val MAX_CHILDREN: Int = 100_000
 
     /** The DER encoding of an element with [tag] and [content]. */
-    fun encode(tag: Int, content: ByteArray): ByteArray {
+    public fun encode(tag: Int, content: ByteArray): ByteArray {
         val n = content.size
         val length = when {
             n < 0x80 -> byteArrayOf(n.toByte())
@@ -118,10 +138,10 @@ internal object Asn1 {
     }
 
     /** The DER encoding of a SEQUENCE of [parts]. */
-    fun sequence(vararg parts: ByteArray): ByteArray = encode(SEQUENCE, parts.fold(ByteArray(0)) { acc, p -> acc + p })
+    public fun sequence(vararg parts: ByteArray): ByteArray = encode(SEQUENCE, parts.fold(ByteArray(0)) { acc, p -> acc + p })
 
     /** The DER encoding of the object identifier [dotted], such as `1.2.840.113549.1.7.2`. */
-    fun oid(dotted: String): ByteArray {
+    public fun oid(dotted: String): ByteArray {
         val arcs = dotted.split('.').map { it.toLong() }
         val out = ArrayList<Byte>()
         fun base128(value: Long) {
@@ -139,7 +159,7 @@ internal object Asn1 {
     }
 
     /** The element at [offset], within [limit], or null when the bytes do not hold one. */
-    fun read(bytes: ByteArray, offset: Int, limit: Int = bytes.size, depth: Int = 0): Asn1Node? {
+    public fun read(bytes: ByteArray, offset: Int, limit: Int = bytes.size, depth: Int = 0): Asn1Node? {
         if (depth > MAX_DEPTH || offset + 2 > limit) return null
         val tag = bytes[offset].toInt() and 0xFF
         if (tag and 0x1F == 0x1F) return null // high tag numbers do not appear in CMS or X.509

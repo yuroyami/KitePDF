@@ -1,9 +1,11 @@
-package io.github.yuroyami.kitepdf.crypto.sig
+package io.github.yuroyami.kitepdf.core.crypto
 
+import io.github.yuroyami.kitepdf.core.KiteRawApi
 import io.github.yuroyami.kitepdf.core.Sha1
 
 /** RSA signature verification: PKCS #1 v1.5 and PSS (RFC 8017, 8.2.2 and 8.1.2, #203). */
-internal object Rsa {
+@KiteRawApi
+public object Rsa {
 
     /** The encoded message that [signature] opens to under the public key ([n], [e]), [length] bytes long, or null. */
     private fun open(n: BigNat, e: BigNat, signature: ByteArray, length: Int): ByteArray? {
@@ -29,7 +31,7 @@ internal object Rsa {
      * names, under ([n], [e]). The DigestInfo must be one of its two DER encodings, with or
      * without NULL parameters: a parser that skips extra bytes there lets a signature be forged.
      */
-    fun verifyPkcs1(n: BigNat, e: BigNat, signature: ByteArray, hashOid: String, digest: ByteArray): Boolean {
+    public fun verifyPkcs1(n: BigNat, e: BigNat, signature: ByteArray, hashOid: String, digest: ByteArray): Boolean {
         val info = digestInfo(n, e, signature) ?: return false
         val oid = Asn1.oid(hashOid)
         val octets = Asn1.encode(Asn1.OCTET_STRING, digest)
@@ -38,13 +40,13 @@ internal object Rsa {
     }
 
     /** The hash a PKCS #1 v1.5 [signature] names inside it, or null. Only picks the hash: [verifyPkcs1] checks the signature. */
-    fun hashNamedIn(n: BigNat, e: BigNat, signature: ByteArray): Hash? {
+    public fun hashNamedIn(n: BigNat, e: BigNat, signature: ByteArray): Hash? {
         val info = digestInfo(n, e, signature) ?: return null
         return Hash.byOid(Asn1.read(info, 0)?.children?.firstOrNull()?.children?.firstOrNull()?.oid())
     }
 
     /** True when [signature] is an RSASSA-PSS signature of [digest] with [hash], MGF1 over [mgfHash], and a salt of [saltLength]. */
-    fun verifyPss(n: BigNat, e: BigNat, signature: ByteArray, hash: Hash, mgfHash: Hash, digest: ByteArray, saltLength: Int): Boolean {
+    internal fun verifyPss(n: BigNat, e: BigNat, signature: ByteArray, hash: Hash, mgfHash: Hash, digest: ByteArray, saltLength: Int): Boolean {
         val emBits = n.bitLength - 1
         val emLen = (emBits + 7) / 8
         if (saltLength < 0) return false
@@ -82,13 +84,20 @@ internal object Rsa {
 }
 
 /** A hash a signature digests with, by the object identifier that names it. */
-internal enum class Hash(val oid: String, val digest: (ByteArray) -> ByteArray) {
+@KiteRawApi
+public enum class Hash(public val oid: String, public val digest: (ByteArray) -> ByteArray) {
+    /** 20 bytes, and broken: a check only. */
     SHA1("1.3.14.3.2.26", Sha1::hash),
-    SHA256("2.16.840.1.101.3.4.2.1", io.github.yuroyami.kitepdf.crypto.Sha256::hash),
-    SHA384("2.16.840.1.101.3.4.2.2", io.github.yuroyami.kitepdf.crypto.Sha512::hash384),
-    SHA512("2.16.840.1.101.3.4.2.3", io.github.yuroyami.kitepdf.crypto.Sha512::hash);
+    /** 32 bytes. */
+    SHA256("2.16.840.1.101.3.4.2.1", Sha256::hash),
+    /** 48 bytes. */
+    SHA384("2.16.840.1.101.3.4.2.2", Sha512::hash384),
+    /** 64 bytes. */
+    SHA512("2.16.840.1.101.3.4.2.3", Sha512::hash);
 
-    companion object {
-        fun byOid(oid: String?): Hash? = entries.firstOrNull { it.oid == oid }
+    @KiteRawApi
+    public companion object {
+        /** The hash that [oid] names, or null for one that KitePDF does not have. */
+        public fun byOid(oid: String?): Hash? = entries.firstOrNull { it.oid == oid }
     }
 }

@@ -1,4 +1,4 @@
-package io.github.yuroyami.kitepdf.crypto.sig
+package io.github.yuroyami.kitepdf.core.crypto
 
 /**
  * A NIST prime curve y² = x³ + ax + b over the field of [p], with the base point ([gx], [gy]) of

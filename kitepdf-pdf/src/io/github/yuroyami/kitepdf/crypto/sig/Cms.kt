@@ -1,5 +1,12 @@
 package io.github.yuroyami.kitepdf.crypto.sig
 
+import io.github.yuroyami.kitepdf.core.crypto.Asn1
+import io.github.yuroyami.kitepdf.core.crypto.Asn1Node
+import io.github.yuroyami.kitepdf.core.crypto.BigNat
+import io.github.yuroyami.kitepdf.core.crypto.Crl
+import io.github.yuroyami.kitepdf.core.crypto.OcspResponse
+import io.github.yuroyami.kitepdf.core.crypto.X509
+
 /** One signer of a CMS SignedData (RFC 5652, 5.3): who signed, with what, and the signed attributes (#203). */
 internal class CmsSigner(
     private val issuerDer: ByteArray?,

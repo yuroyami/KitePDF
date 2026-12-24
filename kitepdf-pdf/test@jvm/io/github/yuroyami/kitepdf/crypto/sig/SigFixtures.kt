@@ -1,5 +1,6 @@
 package io.github.yuroyami.kitepdf.crypto.sig
 
+import io.github.yuroyami.kitepdf.core.crypto.Asn1
 import java.math.BigInteger
 import java.security.KeyPair
 import java.security.KeyPairGenerator

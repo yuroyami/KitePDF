@@ -1,12 +1,13 @@
-package io.github.yuroyami.kitepdf.crypto
+package io.github.yuroyami.kitepdf.core.crypto
 
 /**
  * Pure-Kotlin SHA-256 (FIPS 180-4).
  *
- * Used by PDF Standard Security Handler V5/V6 for password-to-key derivation.
+ * For digital signatures, and for the keys of PDF Standard Security Handler V5/V6.
  */
 public object Sha256 {
 
+    /** The 32 bytes of the hash of [input]. */
     public fun hash(input: ByteArray): ByteArray {
         val state = ShaState()
         state.update(input)
@@ -123,11 +124,12 @@ public object Sha256 {
  * Pure-Kotlin SHA-512 core (FIPS 180-4), with SHA-384 as the same permutation
  * under a different IV and truncated output.
  *
- * Used by PDF Standard Security Handler R6 (PDF 2.0) Algorithm 2.B, which
+ * For digital signatures, and for PDF Standard Security Handler R6 (PDF 2.0) Algorithm 2.B, which
  * selects SHA-256/384/512 per iteration based on the running state.
  */
 public object Sha512 {
 
+    /** The 64 bytes of the hash of [input]. */
     public fun hash(input: ByteArray): ByteArray = digest(input, IV_512, 64)
 
     /** SHA-384 = SHA-512 with a different IV, output truncated to 48 bytes. */

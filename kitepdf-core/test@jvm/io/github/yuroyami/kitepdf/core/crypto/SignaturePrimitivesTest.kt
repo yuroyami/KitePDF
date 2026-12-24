@@ -1,7 +1,7 @@
-package io.github.yuroyami.kitepdf.crypto.sig
+package io.github.yuroyami.kitepdf.core.crypto
 
 import io.github.yuroyami.kitepdf.core.Sha1
-import io.github.yuroyami.kitepdf.crypto.sig.SigFixtures.PSS_SHA256
+import io.github.yuroyami.kitepdf.core.crypto.SigningKeys.PSS_SHA256
 import java.math.BigInteger
 import java.security.MessageDigest
 import java.security.Signature
@@ -15,7 +15,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/** The arithmetic, hashes and signature schemes under PDF signatures, against the JDK's own (#203). */
+/** The arithmetic, hashes and signature schemes under digital signatures, against the JDK's own (#203). */
 class SignaturePrimitivesTest {
 
     private val random = Random(203)
@@ -107,7 +107,7 @@ class SignaturePrimitivesTest {
             Triple("secp521r1", "SHA512withECDSA", "SHA-512"),
             Triple("secp256r1", "SHA512withECDSA", "SHA-512"),
         )) {
-            val keys = SigFixtures.ecKeys(curve)
+            val keys = SigningKeys.ecKeys(curve)
             val message = random.nextBytes(500)
             val der = Signature.getInstance(jca).run { initSign(keys.private); update(message); sign() }
             val pair = Asn1.read(der, 0)!!
@@ -134,7 +134,7 @@ class SignaturePrimitivesTest {
     fun compressedPointsDecode() {
         for (curve in listOf("secp256r1", "secp384r1", "secp521r1")) {
             repeat(4) {
-                val public = SigFixtures.ecKeys(curve).public as ECPublicKey
+                val public = SigningKeys.ecKeys(curve).public as ECPublicKey
                 val kite = EcCurve.byOid(Asn1.read(public.encoded, 0)!!.children[0].children[1].oid()!!)!!
                 val size = (public.params.curve.field.fieldSize + 7) / 8
                 val x = nat(public.w.affineX).toBytes(size)!!
@@ -148,33 +148,33 @@ class SignaturePrimitivesTest {
 
     @Test
     fun rsaPkcs1MatchesTheJdk() {
-        val keys = SigFixtures.rsaKeys()
+        val keys = SigningKeys.rsaKeys()
         val public = keys.public as RSAPublicKey
         val n = nat(public.modulus)
         val e = nat(public.publicExponent)
         val message = random.nextBytes(300)
         val digest = MessageDigest.getInstance("SHA-256").digest(message)
         val signature = Signature.getInstance("SHA256withRSA").run { initSign(keys.private); update(message); sign() }
-        assertTrue(Rsa.verifyPkcs1(n, e, signature, SigFixtures.SHA256, digest))
+        assertTrue(Rsa.verifyPkcs1(n, e, signature, SigningKeys.SHA256, digest))
         assertEquals(Hash.SHA256, Rsa.hashNamedIn(n, e, signature))
-        assertFalse(Rsa.verifyPkcs1(n, e, signature, SigFixtures.SHA256, digest.copyOf().also { it[0] = (it[0] + 1).toByte() }))
-        assertFalse(Rsa.verifyPkcs1(n, e, signature, SigFixtures.SHA384, digest))
+        assertFalse(Rsa.verifyPkcs1(n, e, signature, SigningKeys.SHA256, digest.copyOf().also { it[0] = (it[0] + 1).toByte() }))
+        assertFalse(Rsa.verifyPkcs1(n, e, signature, SigningKeys.SHA384, digest))
 
         // A DigestInfo without the NULL parameters is the other valid encoding (RFC 8017, 9.2, note 2).
         fun rawSign(info: ByteArray) = Signature.getInstance("NONEwithRSA").run { initSign(keys.private); update(info); sign() }
-        val bare = SigFixtures.seq(SigFixtures.algorithm(SigFixtures.SHA256), SigFixtures.octets(digest))
-        assertTrue(Rsa.verifyPkcs1(n, e, rawSign(bare), SigFixtures.SHA256, digest))
+        val bare = SigningKeys.seq(SigningKeys.algorithm(SigningKeys.SHA256), SigningKeys.octets(digest))
+        assertTrue(Rsa.verifyPkcs1(n, e, rawSign(bare), SigningKeys.SHA256, digest))
         // Bytes hidden in the parameters are the forgery route of lenient parsers: refused.
-        val hidden = SigFixtures.seq(SigFixtures.algorithm(SigFixtures.SHA256, SigFixtures.octets(ByteArray(8))), SigFixtures.octets(digest))
-        assertFalse(Rsa.verifyPkcs1(n, e, rawSign(hidden), SigFixtures.SHA256, digest))
-        val trailing = SigFixtures.seq(SigFixtures.algorithm(SigFixtures.SHA256, SigFixtures.NULL), SigFixtures.octets(digest)) + byteArrayOf(0)
-        assertFalse(Rsa.verifyPkcs1(n, e, rawSign(trailing), SigFixtures.SHA256, digest))
+        val hidden = SigningKeys.seq(SigningKeys.algorithm(SigningKeys.SHA256, SigningKeys.octets(ByteArray(8))), SigningKeys.octets(digest))
+        assertFalse(Rsa.verifyPkcs1(n, e, rawSign(hidden), SigningKeys.SHA256, digest))
+        val trailing = SigningKeys.seq(SigningKeys.algorithm(SigningKeys.SHA256, SigningKeys.NULL), SigningKeys.octets(digest)) + byteArrayOf(0)
+        assertFalse(Rsa.verifyPkcs1(n, e, rawSign(trailing), SigningKeys.SHA256, digest))
     }
 
     @Test
     fun rsaPssMatchesTheJdk() {
         // An odd size makes the encoded message a byte shorter than the key (RFC 8017, 9.1.1, emLen).
-        val keys = SigFixtures.rsaKeys(2049)
+        val keys = SigningKeys.rsaKeys(2049)
         val public = keys.public as RSAPublicKey
         val n = nat(public.modulus)
         val e = nat(public.publicExponent)

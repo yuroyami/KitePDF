@@ -1,60 +1,78 @@
-package io.github.yuroyami.kitepdf.crypto.sig
+package io.github.yuroyami.kitepdf.core.crypto
+
+import io.github.yuroyami.kitepdf.core.KiteRawApi
 
 /** The public key of a certificate: RSA, or a point on one of the NIST curves (#203). */
-internal sealed class PublicKey {
-    class RsaKey(val n: BigNat, val e: BigNat) : PublicKey()
-    class EcKey(val curve: EcCurve, val x: BigNat, val y: BigNat) : PublicKey()
+@KiteRawApi
+public sealed class PublicKey {
+    /** An RSA key with the modulus [n] and the exponent [e]. */
+    public class RsaKey internal constructor(public val n: BigNat, public val e: BigNat) : PublicKey()
+
+    /** A point on an elliptic curve. */
+    public class EcKey internal constructor(internal val curve: EcCurve, internal val x: BigNat, internal val y: BigNat) : PublicKey()
 }
 
 /**
  * An X.509 certificate (RFC 5280, 4.1): the parts a signature check reads. [issuerDer] and
  * [subjectDer] are the encoded names, which a chain compares byte for byte.
  */
-internal class X509(
-    val der: ByteArray,
-    val tbs: ByteArray,
-    val serial: BigNat,
+@KiteRawApi
+public class X509 internal constructor(
+    /** The whole certificate. */
+    public val der: ByteArray,
+    internal val tbs: ByteArray,
+    /** The serial number. */
+    public val serial: BigNat,
     /** The serial number in upper-case hexadecimal, without the sign byte of its encoding. */
-    val serialHex: String,
-    val issuerDer: ByteArray,
-    val subjectDer: ByteArray,
-    val issuer: String,
-    val subject: String,
-    val notBefore: String?,
-    val notAfter: String?,
-    val key: PublicKey?,
+    public val serialHex: String,
+    /** The name of the issuer as it is encoded. */
+    public val issuerDer: ByteArray,
+    /** The name of the subject as it is encoded. */
+    public val subjectDer: ByteArray,
+    /** The name of the issuer, such as `CN=Example CA, O=Example, C=US`. */
+    public val issuer: String,
+    /** The name of the subject. */
+    public val subject: String,
+    /** The start of the validity period as it is written. [Asn1Time] reads it. */
+    public val notBefore: String?,
+    /** The end of the validity period as it is written. */
+    public val notAfter: String?,
+    /** The public key, or null for a kind that KitePDF does not check. */
+    public val key: PublicKey?,
     /** The bits of the subject public key, which an OCSP response hashes to name a key. */
-    val publicKeyBits: ByteArray,
-    val signatureAlgorithm: String,
-    val signatureParameters: Asn1Node?,
-    val signature: ByteArray,
-    val subjectKeyId: ByteArray?,
-    val isCa: Boolean,
+    internal val publicKeyBits: ByteArray,
+    internal val signatureAlgorithm: String,
+    internal val signatureParameters: Asn1Node?,
+    internal val signature: ByteArray,
+    /** The key identifier of the subject (RFC 5280, 4.2.1.2), or null. */
+    public val subjectKeyId: ByteArray?,
+    internal val isCa: Boolean,
     /** The basicConstraints path length constraint (RFC 5280, 4.2.1.9), or null when it sets none. */
-    val pathLength: Int?,
+    internal val pathLength: Int?,
     /** Whether a key usage extension (RFC 5280, 4.2.1.3) is present. */
-    val hasKeyUsage: Boolean,
+    internal val hasKeyUsage: Boolean,
     /** Whether that extension sets keyCertSign, bit 5. */
-    val keyCertSign: Boolean,
+    internal val keyCertSign: Boolean,
     /** Whether it sets digitalSignature (bit 0) or nonRepudiation (bit 1), which a key that signs data needs. */
-    val signsData: Boolean,
+    internal val signsData: Boolean,
     /** Whether the extended key usage extension is critical. */
-    val extendedKeyUsageCritical: Boolean,
+    internal val extendedKeyUsageCritical: Boolean,
     /** The OIDs of critical extensions this validator does not process (RFC 5280, 4.2). */
-    val unknownCritical: List<String>,
+    internal val unknownCritical: List<String>,
     /** The extended key usages (RFC 5280, 4.2.1.12), such as OCSP signing. */
-    val extendedKeyUsages: List<String>,
+    internal val extendedKeyUsages: List<String>,
 ) {
     /** The name's common name, or the whole name when it has none. */
-    val commonName: String get() = subject.split(", ").firstOrNull { it.startsWith("CN=") }?.removePrefix("CN=") ?: subject
+    public val commonName: String get() = subject.split(", ").firstOrNull { it.startsWith("CN=") }?.removePrefix("CN=") ?: subject
 
     /** True when [issuer] signed this certificate. */
-    fun signedBy(issuer: X509): Boolean =
+    public fun signedBy(issuer: X509): Boolean =
         issuer.key != null && Signatures.verify(signatureAlgorithm, signatureParameters, null, issuer.key, tbs, signature) == true
 
-    companion object {
+    @KiteRawApi
+    public companion object {
         /** The certificate encoded at [offset] of [bytes], or null when it is not one. */
-        fun parse(bytes: ByteArray, offset: Int = 0): X509? = runCatching {
+        public fun parse(bytes: ByteArray, offset: Int = 0): X509? = runCatching {
             val cert = Asn1.read(bytes, offset) ?: return null
             if (cert.tag != Asn1.SEQUENCE || cert.children.size < 3) return null
             val tbs = cert.children[0]
