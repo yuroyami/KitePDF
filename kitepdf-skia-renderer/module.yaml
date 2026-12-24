@@ -19,8 +19,8 @@ product:
     - linuxArm64
 
 description: >-
-  Compose-free Skia (Skiko) rasterizer for KitePDF - headless page-to-PNG rendering of PDF and EPUB for JVM servers
-  and CLIs.
+  Compose-free Skia (Skiko) rasterizer for KitePDF - headless page-to-PNG rendering of any format for JVM servers and
+  CLIs.
 
 # The targets whose tests draw through Skiko in CI: the JVM, Linux, macOS and the iOS simulator.
 # Android host tests cannot load Skiko's Android library (#768).

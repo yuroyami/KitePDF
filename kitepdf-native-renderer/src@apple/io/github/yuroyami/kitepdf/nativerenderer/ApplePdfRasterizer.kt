@@ -1,8 +1,10 @@
 package io.github.yuroyami.kitepdf.nativerenderer
 
 import io.github.yuroyami.kitepdf.PdfPage
+import io.github.yuroyami.kitepdf.core.KitePage
+import io.github.yuroyami.kitepdf.core.rasterGeometry
 import io.github.yuroyami.kitepdf.core.render.KITE_DEFAULT_MAX_RASTER_PIXELS
-import io.github.yuroyami.kitepdf.rasterGeometry
+import io.github.yuroyami.kitepdf.core.render.ReaderTheme
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.alloc
 import kotlinx.cinterop.memScoped
@@ -37,9 +39,12 @@ import platform.ImageIO.CGImageDestinationFinalize
 
 /**
  * Headless rendering on Apple platforms (iOS, macOS, tvOS). Produces a
- * PNG-encoded [NSData] sized by [PdfPage.rasterGeometry] (rotation, crop box
- * and `/UserUnit` all included), at [scale] device pixels per point.
- * Pure CoreGraphics + ImageIO, no UIKit/AppKit, no Compose dependency.
+ * PNG-encoded [NSData] sized by [KitePage.rasterGeometry] (for a PDF page,
+ * rotation, crop box and `/UserUnit` all included), at [scale] device pixels
+ * per point. Pure CoreGraphics + ImageIO, no UIKit/AppKit, no Compose dependency.
+ *
+ * It takes a page of any format as a [KitePage], and a [PdfPage] through an
+ * overload of its own, which draws the same image.
  *
  * Typical uses:
  *
@@ -80,6 +85,26 @@ public object ApplePdfRasterizer {
         backgroundB: Double = 1.0,
         backgroundA: Double = 1.0,
         maxPixels: Long,
+    ): NSData? = renderToPngData(
+        page, scale, backgroundR, backgroundG, backgroundB, backgroundA,
+        theme = null, maxPixels = maxPixels,
+    )
+
+    /**
+     * Renders a page of any format into a PNG at [scale] pixels per point, or null when
+     * CoreGraphics cannot make the bitmap or the encoder. A [theme] draws the page in its colours,
+     * on its own paper instead of the background colour. An image of more than [maxPixels] pixels
+     * throws an [IllegalArgumentException] before it is allocated.
+     */
+    public fun renderToPngData(
+        page: KitePage,
+        scale: Double = 1.0,
+        backgroundR: Double = 1.0,
+        backgroundG: Double = 1.0,
+        backgroundB: Double = 1.0,
+        backgroundA: Double = 1.0,
+        theme: ReaderTheme? = null,
+        maxPixels: Long = KITE_DEFAULT_MAX_RASTER_PIXELS,
     ): NSData? {
         val geometry = page.rasterGeometry(scale, maxPixels)
         val widthPx = geometry.widthPx.toULong()
@@ -99,10 +124,12 @@ public object ApplePdfRasterizer {
                 bitmapInfo = bitmapInfo,
             ) ?: return null
             try {
-                // Optionally fill background.
-                if (backgroundA > 0) {
+                // Optionally fill background. The theme owns the paper colour when set.
+                val paper = theme?.background
+                if (paper != null || backgroundA > 0) {
                     val rect = CGRectMake(0.0, 0.0, widthPx.toDouble(), heightPx.toDouble())
-                    CGContextSetRGBFillColor(cgContext, backgroundR, backgroundG, backgroundB, backgroundA)
+                    if (paper != null) CGContextSetRGBFillColor(cgContext, paper.r, paper.g, paper.b, 1.0)
+                    else CGContextSetRGBFillColor(cgContext, backgroundR, backgroundG, backgroundB, backgroundA)
                     CGContextFillRect(cgContext, rect)
                 }
                 // The device matrix of the geometry is y-down and a bitmap context is y-up.
@@ -110,7 +137,7 @@ public object ApplePdfRasterizer {
                 CGContextTranslateCTM(cgContext, 0.0, heightPx.toDouble())
                 CGContextScaleCTM(cgContext, 1.0, -1.0)
                 val canvas = CoreGraphicsCanvas(cgContext)
-                page.renderTo(canvas, geometry.deviceCtm)
+                page.renderTo(theme?.wrap(canvas) ?: canvas, geometry.deviceCtm)
 
                 val image = CGBitmapContextCreateImage(cgContext) ?: return null
                 try {
