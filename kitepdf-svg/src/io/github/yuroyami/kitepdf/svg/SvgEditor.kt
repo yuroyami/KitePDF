@@ -59,10 +59,10 @@ public class SvgEditor internal constructor(private val source: ByteArray, priva
      *
      * @throws IllegalArgumentException for anything else, with the place where it stops being a selector.
      */
-    public fun select(selector: String): List<SvgElement> = SvgSelector.of(selector).let { s -> all().filter { s.matches(it.xml) }.toList() }
+    public fun select(selector: String): List<SvgElement> = SvgSelector.of(selector, XmlTree).let { s -> all().filter { s.matches(it.xml) }.toList() }
 
     /** The first element that [selector] takes, or null. */
-    public fun selectFirst(selector: String): SvgElement? = SvgSelector.of(selector).let { s -> all().firstOrNull { s.matches(it.xml) } }
+    public fun selectFirst(selector: String): SvgElement? = SvgSelector.of(selector, XmlTree).let { s -> all().firstOrNull { s.matches(it.xml) } }
 
     private fun all(): Sequence<SvgElement> = sequenceOf(root) + root.descendants()
 
