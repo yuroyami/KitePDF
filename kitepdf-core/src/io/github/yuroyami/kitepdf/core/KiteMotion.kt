@@ -14,8 +14,7 @@ package io.github.yuroyami.kitepdf.core
  * val length = motion.durationMillis ?: 4_000 // one that never ends: four seconds of it
  * for (millis in 0L..length step 40) {
  *     val frame = motion.at(millis)
- *     val image = KiteImageRenderer.render(frame, 512, 512)
- *     save(image, "frame-$millis.png")
+ *     save("frame-$millis.png", frame.toPng(scale = 2.0))
  * }
  * ```
  *
