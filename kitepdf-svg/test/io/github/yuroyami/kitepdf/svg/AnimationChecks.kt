@@ -65,7 +65,7 @@ internal object AnimationChecks {
         }
     }
 
-    private val INITIAL = mapOf("opacity" to "1", "visibility" to "visible", "display" to "inline", "stroke-dasharray" to "none", "fill" to "rgb(0, 0, 0)")
+    private val INITIAL = mapOf("opacity" to "1", "visibility" to "visible", "display" to "inline", "stroke-dasharray" to "none", "fill" to "rgb(0, 0, 0)", "marker-start" to "none", "overflow" to "hidden")
 
     private val NUMBER = Regex("-?(?:[0-9]+(?:\\.[0-9]+)?|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?")
     private val NAMED = mapOf("red" to "rgb(255, 0, 0)")

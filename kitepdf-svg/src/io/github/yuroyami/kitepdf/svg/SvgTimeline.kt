@@ -328,11 +328,14 @@ internal class SvgTimeline private constructor(
         private val FRACTIONS = setOf("lineargradient", "radialgradient", "stop", "pattern", "mask", "filter")
 
         /** What an attribute or a property is when nobody says it (SVG 2, the initial values). */
+        private val VIEWPORTS = setOf("svg", "symbol", "marker", "pattern", "image")
         private val INITIAL: Map<String, String> = mapOf(
             "opacity" to "1", "fill-opacity" to "1", "stroke-opacity" to "1", "stop-opacity" to "1", "flood-opacity" to "1", "fill" to "black",
             "stroke" to "none", "stroke-width" to "1", "stroke-miterlimit" to "4", "stroke-dasharray" to "none", "font-size" to "16",
             "color" to "black", "stop-color" to "black", "flood-color" to "black", "lighting-color" to "white", "visibility" to "visible",
-            "display" to "inline", "fill-rule" to "nonzero", "stroke-linecap" to "butt", "stroke-linejoin" to "miter", "text-anchor" to "start",
+            "display" to "inline", "fill-rule" to "nonzero", "clip-rule" to "nonzero",
+            "marker" to "none", "marker-start" to "none", "marker-mid" to "none", "marker-end" to "none", "overflow" to "visible",
+            "stroke-linecap" to "butt", "stroke-linejoin" to "miter", "text-anchor" to "start",
             "markerwidth" to "3", "markerheight" to "3", "stddeviation" to "0", "points" to "", "viewbox" to "",
         )
 
@@ -373,6 +376,8 @@ internal class SvgTimeline private constructor(
         /** The box attributes that a gradient has when it does not say them. */
         private fun initialOf(el: KiteXmlNode.Element, name: String): String = when {
             el.tag == "lineargradient" && name == "x2" -> "100%"
+            // The browser's own sheet clips what makes a viewport (SVG 2, 8.8 and 14.3.7).
+            name == "overflow" && el.tag in VIEWPORTS -> "hidden"
             el.tag == "radialgradient" && (name == "cx" || name == "cy" || name == "r") -> "50%"
             else -> INITIAL[name] ?: if (AnimationValue.kindOf(name) == AnimationKind.TEXT) "" else "0"
         }

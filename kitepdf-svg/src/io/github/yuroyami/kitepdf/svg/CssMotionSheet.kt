@@ -46,7 +46,7 @@ internal class CssMotionSheet(texts: List<String>, private val width: Double, pr
         val out = ArrayList<Keyframe>()
         blocks(body) { prelude, inner ->
             // An important declaration in a keyframe is in error (CSS Animations 1, 3).
-            val declared = declarations(inner).filter { !it.important }.flatMap { if (it.name == "offset") offset(it) else listOf(it) }.map { it.name to it.value }
+            val declared = declarations(inner).filter { !it.important }.flatMap(::longhands).map { it.name to it.value }
             val offsets = prelude.split(',').map { raw ->
                 when (val s = raw.trim().lowercase()) {
                     "from" -> 0.0
@@ -116,6 +116,13 @@ internal class CssMotionSheet(texts: List<String>, private val width: Double, pr
                 d.name in PARTS || d.name in KEPT -> listOf(d)
                 else -> emptyList()
             }
+        }
+
+        /** What a declaration in a keyframe sets, when it is a shorthand of properties that move one by one. */
+        private fun longhands(d: Declared): List<Declared> = when (d.name) {
+            "offset" -> offset(d)
+            "marker" -> listOf("marker-start", "marker-mid", "marker-end").map { Declared(it, d.value, d.important) }
+            else -> listOf(d)
         }
 
         /** The parts of an `offset` value: the path, how far along it, and the turn. What comes after a `/` is the anchor (Motion Path 1, 2.7). */

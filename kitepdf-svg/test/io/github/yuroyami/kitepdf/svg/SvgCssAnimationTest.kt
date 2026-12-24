@@ -542,6 +542,21 @@ class SvgCssAnimationTest {
         0.6 = 0.2
         1 = 1
         1.5 = 1
+
+        # clip_rule: r:css:clip-rule
+        <style>@keyframes a{from{clip-rule:evenodd}to{clip-rule:nonzero}}#r{animation:a 2s linear}</style><rect id="r" x="20" y="30" width="10" height="40" fill="red"/>
+        0.9 = evenodd
+        1.1 = nonzero
+
+        # markers: r:css:marker-start r:css:marker-end
+        <style>@keyframes a{to{marker:url(#m)}}#r{animation:a 2s linear;marker-end:url(#n)}</style><path id="r" d="M0 0L10 0"/>
+        0.9 = none | url("#n")
+        1.1 = url("#m") | url("#m")
+
+        # overflow: r:css:overflow
+        <style>@keyframes a{to{overflow:visible}}#r{animation:a 2s linear}</style><svg id="r" width="50" height="50"/>
+        0.9 = hidden
+        1.1 = visible
         """,
     )
 }
