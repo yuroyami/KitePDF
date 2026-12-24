@@ -1,6 +1,6 @@
 # About KitePDF
 
-KitePDF is a Kotlin Multiplatform library for documents. It reads and shows PDF, EPUB 2 and 3, CBZ, SVG, and XPS or OpenXPS. It also creates and edits PDF files.
+KitePDF is a Kotlin Multiplatform library for documents. It reads and shows PDF, EPUB 2 and 3, FB2, Kindle books without DRM, HTML, plain text, comic archives, SVG, and XPS or OpenXPS. It also creates and edits PDF files.
 
 ## Design
 
@@ -27,15 +27,16 @@ KitePDF is not at version 1.0 yet, so its public API can change in a minor relea
 
 | Area | What works |
 | --- | --- |
-| Formats | PDF, EPUB 2 and 3, CBZ comic archives, SVG, and XPS or OpenXPS. `KiteDoc.open` opens each of them. |
+| Formats | PDF, EPUB 2 and 3, FB2 (`.fb2`, `.fb2.zip`), MOBI and AZW3 (Kindle books without DRM), HTML, plain text, CBZ, SVG, and XPS or OpenXPS. `KiteDoc.open` opens each of them but plain text, which has no signature and opens with `EpubDocument.openText`. `CbzDocument.open` also reads comics in RAR, 7z and TAR archives. |
 | Viewing | Continuous and paged layouts, two-page spreads, right-to-left page order, pinch zoom, pan, double-tap zoom, text selection, search highlights, an outline panel and link taps |
-| Text | Text extraction, structured text with positions, and search, for PDF and EPUB |
+| Text | Structured text with positions, search and selection, for every format that has text. Plain text extraction for PDF. |
 | EPUB | Reflowable and fixed-layout books: the CSS cascade, embedded fonts (TTF, OTF, WOFF and WOFF2), hyphenation in more than 60 languages, CJK justification, ruby, vertical writing in both directions, floats, tables, absolute positioning, an accessible reading order and reader settings |
-| Forms | Read and fill text, checkbox, radio and choice fields |
+| Forms | Read and fill text, checkbox, radio and choice fields, import and export the data as FDF and XFDF, and flatten a form |
+| Printing | The print dialog of the JVM, Android, iOS, macOS and the browser, with `kitepdf-native-renderer` |
 | JavaScript | The scripts of PDF forms and EPUB books, with `kitepdf-javascript` |
 | Media | The audio and video of EPUB books and their media overlays, with `kitepdf-media` |
 | Encryption | Open, edit and create PDF files with a password. New encryption uses AES-256 (revision 6). |
-| Editing | Fill forms, stamp pages, change the page order, and redact content. A redaction removes the content, not only covers it. Save incrementally or rewrite the whole file. |
+| Editing | Fill forms, add, change, remove and flatten annotations, stamp pages, insert, remove, rotate and reorder pages, merge documents, and redact content. A redaction removes the content, not only covers it. Set attachments, the outline, page labels, the document information and the XMP metadata. Add or remove a password. Save incrementally, rewrite the whole file, or save it linearized for the web. |
 | Creating | Text in the standard fonts or in embedded fonts (as a subset), shapes, images and colors |
 | Images | ImageKodec, a pure-Kotlin codec library, decodes PNG, JPEG, GIF, BMP, TIFF, WebP, AVIF, JPEG XL and JPEG 2000 images, and the JBIG2 and CCITT data of PDF files |
 | Color | Device color spaces, CalGray and CalRGB, Lab, Indexed, Separation and DeviceN. ICC profiles for gray, RGB and CMYK, with matrix and TRC or with lookup tables, through the rendering intent of the document. A CMYK output intent converts DeviceCMYK. |
