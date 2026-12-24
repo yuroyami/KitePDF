@@ -65,7 +65,33 @@ public class KiteRasterCanvas internal constructor(
     }
 
 
-    private val surface = RasterSurface(width, height, maxPixels)
+    private val target = RasterSurface(width, height, maxPixels)
+
+    /** The surface to draw on, without the clip that [popClip] left on it. */
+    private val surface: RasterSurface get() {
+        takeEndedClipOff()
+        return target
+    }
+
+    private fun takeEndedClipOff() {
+        if (ended == null) return
+        ended = null
+        target.popClip()
+    }
+
+    /**
+     * A clip that has ended and is still on the surface. A PDF that Word writes sets the page as the
+     * clip again for every piece of text, and each new clip costs the surface a mask of the whole
+     * page. So a clip stays until the next call, and the same clip set again takes it over.
+     */
+    private var ended: Clip? = null
+
+    /** One clip of the surface: what [pushClip] got. Each has an identity of its own. */
+    private class Clip(val path: KitePath, val ctm: KiteMatrix, val evenOdd: Boolean) {
+        fun isOf(path: KitePath, ctm: KiteMatrix, evenOdd: Boolean): Boolean =
+            evenOdd == this.evenOdd && ctm == this.ctm && path.segments == this.path.segments
+    }
+
     private val images = KiteBitmapCache<IntArray>()
 
     /**
@@ -73,7 +99,7 @@ public class KiteRasterCanvas internal constructor(
      * still applies under the same clips. [bases] holds, for each open group or capture, the count
      * of clips under it: the surface drops the clips of a layer when the layer closes.
      */
-    private val clips = ArrayList<Any>()
+    private val clips = ArrayList<Clip>()
     private val bases = ArrayList<Int>()
     private val clipBase: Int get() = bases.lastOrNull() ?: 0
 
@@ -176,13 +202,14 @@ public class KiteRasterCanvas internal constructor(
     }
 
     override fun pushClip(path: KitePath, ctm: KiteMatrix, evenOdd: Boolean) {
-        surface.pushClip(path, ctm, evenOdd)
-        clips.add(Any())
+        val again = ended?.takeIf { it.isOf(path, ctm, evenOdd) }
+        if (again != null) ended = null else surface.pushClip(path, ctm, evenOdd)
+        clips.add(again ?: Clip(path, ctm, evenOdd))
     }
 
     override fun popClip() {
-        surface.popClip()
-        if (clips.size > clipBase) clips.removeAt(clips.size - 1)
+        takeEndedClipOff()
+        if (clips.size > clipBase) ended = clips.removeAt(clips.size - 1) else target.popClip()
     }
 
     override fun drawImage(image: KiteImageData, ctm: KiteMatrix, alpha: Double): Unit = drawImage(image, ctm, alpha, KiteBlendMode.Normal)
@@ -319,8 +346,14 @@ public class KiteRasterCanvas internal constructor(
         val groupDepth = groups.size
         bases.add(clips.size)
         try {
-            return surface.capture(left, top, w, h, initial, content)
+            return surface.capture(left, top, w, h, initial) {
+                content()
+                // A clip that ended inside goes before the buffer closes.
+                takeEndedClipOff()
+            }
         } finally {
+            // When the content threw, its clips went with its buffer.
+            ended = null
             // The surface closes the layers that the content left open, with their clips.
             while (groups.size > groupDepth) groups.removeAt(groups.size - 1)
             closeTo(depth)
