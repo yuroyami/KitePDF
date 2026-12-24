@@ -49,6 +49,15 @@ public class ContentStreamBuilder internal constructor(
     /** The size of the font that the last `Tf` set, which [showGlyphs] scales a text rise by. */
     private var currentSize = 0.0
 
+    /**
+     * The resource names that this content uses, for its page to hold those alone (ISO 32000-1,
+     * 7.8.3; #1090). The names in [raw] content count too, since it may use a font or an image that
+     * other drawing registered.
+     */
+    internal val resourceNames = HashSet<String>()
+
+    private fun resource(name: String) { resourceNames += name; name(name) }
+
     /** What [annotate] and [link] put on the page, for its owner to write. */
     internal val annotations = ArrayList<Pair<PdfNewAnnotation, PdfAnnotationInfo>>()
 
@@ -154,7 +163,7 @@ public class ContentStreamBuilder internal constructor(
      */
     public fun setAlpha(fill: Double = 1.0, stroke: Double = 1.0): ContentStreamBuilder {
         require(fill in 0.0..1.0 && stroke in 0.0..1.0) { "alpha must be from 0 to 1, got $fill and $stroke" }
-        out.appendAscii("/"); out.appendAscii(alphaResolver(fill, stroke)); sp(); return op("gs")
+        resource(alphaResolver(fill, stroke)); return op("gs")
     }
 
     public fun closePath(): ContentStreamBuilder = op("h")
@@ -192,7 +201,7 @@ public class ContentStreamBuilder internal constructor(
         // to the requested rectangle. (No Y-flip: top-first raster order is
         // handled by the writer's sample layout.)
         transform(width, 0.0, 0.0, height, x, y)
-        name(imageResolver(image))
+        resource(imageResolver(image))
         op("Do")
         return restore()
     }
@@ -205,7 +214,7 @@ public class ContentStreamBuilder internal constructor(
         currentEmbedded = null
         currentStandard = font
         currentSize = size
-        name(fontResolver(font)); num(size); return op("Tf")
+        resource(fontResolver(font)); num(size); return op("Tf")
     }
 
     /**
@@ -224,7 +233,7 @@ public class ContentStreamBuilder internal constructor(
         val binding = embeddedResolver(font)
         currentEmbedded = binding
         currentSize = size
-        name(binding.resourceName); num(size); return op("Tf")
+        resource(binding.resourceName); num(size); return op("Tf")
     }
 
     /**
@@ -341,6 +350,7 @@ public class ContentStreamBuilder internal constructor(
      * in it is outside what the builder tracks, so [showText] keeps encoding for the font it set.
      */
     public fun raw(content: String): ContentStreamBuilder {
+        for (name in RESOURCE_NAME.findAll(content)) resourceNames += name.groupValues[1]
         out.append(content.encodeToByteArray()); return nl()
     }
 
@@ -383,10 +393,14 @@ public class ContentStreamBuilder internal constructor(
         }
     }
     private fun op(operator: String): ContentStreamBuilder { out.appendAscii(operator); return nl() }
-    private val HEX = "0123456789ABCDEF"
     private fun sp() { out.append(' '.code.toByte()) }
     private fun nl(): ContentStreamBuilder { out.append('\n'.code.toByte()); return this }
 }
+
+private const val HEX = "0123456789ABCDEF"
+
+/** A name of the kind [PdfBuilder] gives its resources, such as `/Im12`. */
+private val RESOURCE_NAME = Regex("/([A-Za-z]+[0-9]+)")
 
 /**
  * One glyph that [ContentStreamBuilder.showGlyphs] draws: glyph id [gid] of an [EmbeddedFont], at

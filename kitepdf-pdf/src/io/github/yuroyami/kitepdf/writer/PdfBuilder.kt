@@ -31,7 +31,7 @@ import io.github.yuroyami.kitepdf.core.parser.PdfString
  */
 public class PdfBuilder {
 
-    private class PageSpec(val width: Double, val height: Double, val content: ByteArray, val annotations: List<Pair<PdfNewAnnotation, PdfAnnotationInfo>>)
+    private class PageSpec(val width: Double, val height: Double, val content: ByteArray, val resourceNames: Set<String>, val annotations: List<Pair<PdfNewAnnotation, PdfAnnotationInfo>>)
 
     private val pages = ArrayList<PageSpec>()
     private val fontResourceNames = LinkedHashMap<StandardFont, String>()
@@ -136,7 +136,7 @@ public class PdfBuilder {
      * [newPageContent]). Pages appear in call order.
      */
     public fun addPage(width: Double = 612.0, height: Double = 792.0, content: ContentStreamBuilder): PdfBuilder {
-        pages.add(PageSpec(width, height, content.toByteArray(), content.annotations.toList()))
+        pages.add(PageSpec(width, height, content.toByteArray(), content.resourceNames.toSet(), content.annotations.toList()))
         return this
     }
 
@@ -295,8 +295,9 @@ public class PdfBuilder {
             imageNum[image] = n
         }
 
-        // A single resources dict, inlined into every page (font/image entries
-        // are indirect references to the shared objects above).
+        // Every resource by its name, as references to the shared objects above. A page's own
+        // dictionary holds the ones its content names (ISO 32000-1, 7.8.3), so the file grows with
+        // the pages and not with their square (#1090).
         val fontDict = LinkedHashMap<String, PdfObject>()
         for ((font, resName) in fontResourceNames) {
             fontDict[resName] = PdfReference(fontNum.getValue(font), 0)
@@ -304,25 +305,31 @@ public class PdfBuilder {
         for ((font, resName) in embeddedFontNames) {
             fontDict[resName] = PdfReference(embeddedTypeNum.getValue(font), 0)
         }
-        val resourcesMap = LinkedHashMap<String, PdfObject>()
-        resourcesMap["Font"] = PdfDictionary(fontDict)
-        if (imageResourceNames.isNotEmpty()) {
-            val xobjectDict = LinkedHashMap<String, PdfObject>()
-            for ((image, resName) in imageResourceNames) {
-                xobjectDict[resName] = PdfReference(imageNum.getValue(image), 0)
-            }
-            resourcesMap["XObject"] = PdfDictionary(xobjectDict)
+        val xobjectDict = LinkedHashMap<String, PdfObject>()
+        for ((image, resName) in imageResourceNames) {
+            xobjectDict[resName] = PdfReference(imageNum.getValue(image), 0)
         }
-        if (alphaResourceNames.isNotEmpty()) {
-            val states = LinkedHashMap<String, PdfObject>()
-            for ((alpha, resName) in alphaResourceNames) {
-                states[resName] = PdfDictionary(
-                    linkedMapOf("Type" to PdfName("ExtGState"), "ca" to PdfReal(alpha.first), "CA" to PdfReal(alpha.second)),
-                )
-            }
-            resourcesMap["ExtGState"] = PdfDictionary(states)
+        val states = LinkedHashMap<String, PdfObject>()
+        for ((alpha, resName) in alphaResourceNames) {
+            states[resName] = PdfDictionary(
+                linkedMapOf("Type" to PdfName("ExtGState"), "ca" to PdfReal(alpha.first), "CA" to PdfReal(alpha.second)),
+            )
         }
-        val resourcesDict = PdfDictionary(resourcesMap)
+        // By the order of first use in the document, whatever order the set of a page has.
+        val order = HashMap<String, Int>()
+        for (dict in listOf(fontDict, xobjectDict, states)) for (name in dict.keys) order[name] = order.size
+        fun resourcesOf(page: PageSpec): PdfDictionary {
+            val names = page.resourceNames.filter { it in order }.sortedBy { order.getValue(it) }
+            fun used(all: Map<String, PdfObject>): PdfDictionary {
+                val entries = LinkedHashMap<String, PdfObject>()
+                for (name in names) all[name]?.let { entries[name] = it }
+                return PdfDictionary(entries)
+            }
+            val resources = linkedMapOf<String, PdfObject>("Font" to used(fontDict))
+            used(xobjectDict).takeIf { it.map.isNotEmpty() }?.let { resources["XObject"] = it }
+            used(states).takeIf { it.map.isNotEmpty() }?.let { resources["ExtGState"] = it }
+            return PdfDictionary(resources)
+        }
 
         val pageNums = ArrayList<Long>(pages.size)
         for (page in pages) {
@@ -339,7 +346,7 @@ public class PdfBuilder {
                         "MediaBox" to PdfArray(
                             listOf(PdfReal(0.0), PdfReal(0.0), PdfReal(page.width), PdfReal(page.height)),
                         ),
-                        "Resources" to resourcesDict,
+                        "Resources" to resourcesOf(page),
                         "Contents" to PdfReference(contentNum, 0),
                     ),
                 ),
