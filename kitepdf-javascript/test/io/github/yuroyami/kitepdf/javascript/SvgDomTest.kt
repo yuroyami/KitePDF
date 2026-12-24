@@ -43,6 +43,28 @@ class SvgDomTest {
         assertEquals(expected.joinToString("\n"), logged(ORDER) { files[it]?.encodeToByteArray() }.joinToString("\n"))
     }
 
+    /** The DOM reads a value with what it took before the script ran, and never past the end of an array (#540). */
+    @Test
+    fun a_script_that_replaces_built_ins_changes_no_value(): TestResult = scriptTest {
+        val out = logged(
+            """<svg xmlns="http://www.w3.org/2000/svg" id="s" width="100" height="100" preserveAspectRatio="xMinYMin">
+            <rect id="r" width=" 2IN " height="1e1" transform=" translate(1 2) , rotate(30)"/><marker id="m" orient="0.5turn"/><clipPath id="c"/>
+            <script>
+            RegExp.prototype.exec = RegExp.prototype[Symbol.replace] = function () { throw new Error('replaced'); };
+            String.prototype.trim = String.prototype.charAt = String.prototype.indexOf = function () { throw new Error('replaced'); };
+            Array.prototype.indexOf = Array.prototype.push = function () { throw new Error('replaced'); };
+            Array.prototype[1] = 'slice'; Array.prototype[2] = '2';
+            function get(id) { return document.getElementById(id); }
+            var out = 'SVG', r = get('r'), t = r.transform.baseVal, ratio = get('s').preserveAspectRatio.baseVal;
+            out += '\n' + (r.width.baseVal.value + ' ' + r.height.baseVal.value + ' ' + t.numberOfItems + ' ' + t.getItem(1).angle);
+            out += '\n' + (ratio.align + ' ' + ratio.meetOrSlice + ' ' + get('c').clipPathUnits.baseVal + ' ' + get('m').orientAngle.baseVal.value);
+            try { r.x.baseVal.valueAsString = '1 2'; } catch (e) { out += '\n' + e.name; }
+            console.log(out);
+            </script></svg>""",
+        )
+        assertEquals(listOf("192 10 2 30", "2 1 1 180", "SyntaxError"), out)
+    }
+
     private suspend fun logged(svg: String, load: ((String) -> ByteArray?)? = null): List<String> {
         val console = ArrayList<String>()
         var now = 0L
