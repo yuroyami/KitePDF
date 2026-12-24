@@ -90,4 +90,18 @@ class DateScanTest {
             "HH:MM" to "2024-01-15", "HH:MM" to "1/15/2024", "HH:MM" to "10:30:99", "h:MM tt" to "25:00", "HH:MM" to "10:30abc", "HH:MM" to "noon",
         )) assertEquals("refused old 1", commit(format, typed), "'$typed' under $format")
     }
+
+    /** The date of a PDF ends with the offset of its zone (ISO 32000-1, 7.9.4), which the numbered format 0 leaves out. */
+    @Test
+    fun a_pdf_date_with_a_zone_is_read(): TestResult = scriptTest {
+        for (zone in listOf("", "Z", "Z00\\'00\\'", "-05\\'00\\'", "+01\\'00", "+0530", "-05")) {
+            assertEquals("2024-01-15 10:30:00", scan("D:yyyymmddHHMMss", "D:20240115103000$zone"), "zone '$zone'")
+        }
+        for (tail in listOf("x", "-", "-05\\'00\\'x")) assertEquals("null", scan("D:yyyymmddHHMMss", "D:20240115103000$tail"), tail)
+        assertEquals("null", scan("mm/dd/yyyy", "01/15/2024-05\\'00\\'"), "no other format takes a zone")
+        val pdf = formPdf(textField("d")).decodeToString().replace("/Root 1 0 R", "/Root 1 0 R /Info << /ModDate (D:20240115103000-05'00') >>").encodeToByteArray()
+        PdfScriptRunner(PdfDocument.open(pdf)).use { runner ->
+            assertEquals("2024-01-15 10:30", runner.js("util.printd('yyyy-mm-dd HH:MM', util.scand(0, this.modDate))"))
+        }
+    }
 }

@@ -155,6 +155,8 @@ internal object AcrobatApi {
         i += run.length;
       }
     }
+    // A PDF date may end with its offset from UTC (ISO 32000-1, 7.9.4), as Doc.modDate gives it.
+    if (format.indexOf('D:') === 0) pattern += "(?:Z(?:00'?(?:00'?)?)?|[+-]\\d{2}'?(?:\\d{2}'?)?)?";
     var match = new RegExp('^\\s*' + pattern + '\\s*$').exec(String(text));
     if (!match) return null;
     var now = new Date();
