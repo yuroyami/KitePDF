@@ -520,22 +520,27 @@ public class KiteDocViewState(
         groups
     }
 
-    /** Where each range of [highlights] is in this document's layout, found once a range (#944). */
-    private val rangeHitsCache = HashMap<KiteTextRange, KiteTextRangeHits?>()
+    /** Where a range was at the chapter [revision], with the content versions of its chapters then in [versions]. */
+    private class FoundRange(val revision: Int, val versions: List<Int>, val hits: KiteTextRangeHits?)
+
+    /** Where each range of [highlights] is in this document's layout, found once a range and state of its chapters (#944). */
+    private val foundRanges = HashMap<KiteTextRange, FoundRange>()
 
     /**
      * [range] in this layout, or null while a chapter it touches is not laid out yet, and for a
-     * range whose text is not in the book. The layout of a document never changes, so a range
-     * found once stays found.
+     * range whose text is not in the book. A range found once stays found until a script of the
+     * book changes a chapter it touches, which moves its words, or adds or takes them (#1309).
      */
     private fun rangeHits(range: KiteTextRange): KiteTextRangeHits? {
-        rangeHitsCache[range]?.let { return it }
-        if (rangeHitsCache.containsKey(range)) return null
+        val revision = chapterRevision
+        val found = foundRanges[range]
+        if (found != null && found.revision == revision) return found.hits
         val chapters = range.start.chapter..range.end.chapter
         // Reading the strip makes the marks wait for a chapter landing in it.
         if (items.isEmpty() || chapters.any { it !in 0 until document.chapterCount || !document.isChapterReady(it) }) return null
-        val hits = document.locate(range)
-        rangeHitsCache[range] = hits
+        val versions = chapters.map { if (document.pageCountIn(it) == 0) 0 else document.page(KiteLocation(it, 0)).contentVersion }
+        val hits = if (found != null && found.versions == versions) found.hits else document.locate(range)
+        foundRanges[range] = FoundRange(revision, versions, hits)
         return hits
     }
 

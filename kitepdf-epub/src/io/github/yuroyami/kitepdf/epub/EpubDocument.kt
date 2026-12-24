@@ -1721,14 +1721,16 @@ public class EpubDocument internal constructor(
     }
 
     /** The chapters whose texts [sourceText] keeps, the most recent last (#944). */
-    private val sourceTexts = LinkedHashMap<Int, IntArray>()
+    private val sourceTexts = LinkedHashMap<Int, Pair<Int, IntArray>>()
 
     /**
      * [chapter]'s text by its offsets, one code point for each offset: the char that a page shows
      * there, or a space where none does, as for white space the layout collapsed (#944).
      */
     private fun sourceText(chapter: Int): IntArray {
-        tableLock.withLock { sourceTexts[chapter] }?.let { return it }
+        // A script that changes the chapter changes its text, so the text is kept for one version of it (#1309).
+        val version = chapterVersionOf(chapter)
+        tableLock.withLock { sourceTexts[chapter] }?.let { (of, cps) -> if (of == version) return cps }
         val summary = summaryOf(chapter) ?: return IntArray(0)
         val total = summary.textLengths.sum()
         val cps = IntArray(total) { ' '.code }
@@ -1747,7 +1749,7 @@ public class EpubDocument internal constructor(
             }
         }
         tableLock.withLock {
-            sourceTexts[chapter] = cps
+            sourceTexts[chapter] = version to cps
             while (sourceTexts.size > SOURCE_TEXTS) sourceTexts.remove(sourceTexts.keys.first())
         }
         return cps
