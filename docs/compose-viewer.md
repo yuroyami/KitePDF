@@ -134,6 +134,8 @@ state.nextPage()
 state.previousPage()
 ```
 
+`state.currentPage` is the page that the reader is on. It is the page across the middle of the view. When that page shows whole with others around it, it is the first one that shows at least by half. After a navigation it is the page that you asked for. A call returns when its page has landed, so a zoom that you set next stays.
+
 ### Zoom and pan
 
 ```kotlin
@@ -686,7 +688,7 @@ val reopened = rememberKiteDocViewState(document, saved)
 state.scrollTo(saved)
 ```
 
-The position is the first visible page, which can differ from the page nearest the center of the viewport (`currentLocation`), and the offset into that page in pixels without zoom. It works for both orientations and for a right-to-left layout. The view matches exactly only with the same page layout, viewport and density. The zoom and the pan across the strip are not part of the position. For an EPUB whose font size or page size changes, use `currentBookmark()` instead. `Paged` and `SinglePage` give an offset of zero and come back to the page.
+The position is the first visible page, which can differ from the page that the reader is on (`currentLocation`) when less than half of it shows, and the offset into that page in pixels without zoom. It works for both orientations and for a right-to-left layout. The view matches exactly only with the same page layout, viewport and density. The zoom and the pan across the strip are not part of the position. For an EPUB whose font size or page size changes, use `currentBookmark()` instead. `Paged` and `SinglePage` give an offset of zero and come back to the page.
 
 ## Link taps
 

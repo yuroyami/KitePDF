@@ -78,7 +78,6 @@ class StripEndsSceneTest {
             scene.use {
                 driver.pumpUntil { red(it, 25) }
                 onTestUiThread { state.setZoom(2f) }
-                driver.runOnUi { state.scrollToPage(0) }
                 // At zoom 2 the first page's top band sits 300 px above the viewport.
                 driver.pumpUntil { !red(it, 50) }
 
@@ -91,7 +90,7 @@ class StripEndsSceneTest {
                 // its touch slop, so it moves the page a little less than the finger.
                 drag(scene, driver, from = 500f, to = 300f)
                 assertTrue(state.panOffset.y in 100f..160f, "the pan after a drag back: ${state.panOffset.y}")
-                assertEquals(0, state.currentScrollPosition.offsetPx, "the list scrolled before the pan was spent")
+                assertEquals(0, state.adapter!!.scrollOffsetPx, "the list scrolled before the pan was spent")
                 assertEquals(0, state.currentPage)
 
                 // At the end of the list, an upward drag spends the pan and then reaches the last band.

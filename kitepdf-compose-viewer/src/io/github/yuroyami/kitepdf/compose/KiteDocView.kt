@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -82,7 +83,6 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalUriHandler
@@ -312,6 +312,7 @@ public fun KiteDocView(
         // A strip that the host keeps from scrolling still moves inside a page that overflows (#1316).
         state.stripHoldsPage = layout is KiteDocLayout.Continuous && !userScrollEnabled
         state.stripAdvancesLeft = (layout as? KiteDocLayout.Continuous)?.orientation == Orientation.Horizontal && direction == LayoutDirection.Rtl
+        state.resetsZoomOnTurn = zoomSpec.resetZoomOnPageChange
         state.takeZoomRange(zoomRange)
     }
 
@@ -483,7 +484,13 @@ public fun KiteDocView(
         modifier
             .background(colors.viewportBackground)
             .clipToBounds()
-            .onSizeChanged { state.viewportSize = it }
+            .layout { measurable, constraints ->
+                // Before the pages measure, so a strip still stands where the reader left it (#1041).
+                if (constraints.hasFixedWidth && constraints.hasFixedHeight) state.viewportSize = IntSize(constraints.maxWidth, constraints.maxHeight)
+                val content = measurable.measure(constraints)
+                state.viewportSize = IntSize(content.width, content.height)
+                layout(content.width, content.height) { content.place(0, 0) }
+            }
             .onFocusChanged { focusInside[0] = it.hasFocus }
             .focusRequester(keyFocus)
             .onKeyEvent { event ->
@@ -804,19 +811,28 @@ private fun ContinuousLayout(
     val crossPx = if (vertical) viewport.width - acrossPx else viewport.height - alongPx
     // With fit PAGE a slot is no longer than the viewport on the scroll axis (#437). Until the
     // viewport has a size the strip waits a frame, so no page draws at a size it never keeps.
-    val lengthLimitPx = when {
-        layout.fit != KitePageFit.PAGE -> Int.MAX_VALUE
-        viewport == IntSize.Zero -> return
-        else -> (if (vertical) viewport.height - alongPx else viewport.width - acrossPx).coerceAtLeast(1)
+    val fitsPages = layout.fit == KitePageFit.PAGE
+    if (fitsPages && viewport == IntSize.Zero) return
+    val lengthPaddingPx = if (vertical) alongPx else acrossPx
+    // The slots ask for it in their measure, so they have their new length in the frame that the view
+    // changes its size, where the list goes back to its place (#1041).
+    val lengthLimit: () -> Int = remember(state, fitsPages, vertical, lengthPaddingPx) {
+        {
+            val view = state.viewportSize
+            if (fitsPages) ((if (vertical) view.height else view.width) - lengthPaddingPx).coerceAtLeast(1) else Int.MAX_VALUE
+        }
     }
+    val lengthLimitPx = lengthLimit()
+    val crossStartPx = with(density) { (if (vertical) padding.calculateLeftPadding(direction) else padding.calculateTopPadding()).roundToPx() }
     SideEffect {
         state.stripCrossPx = crossPx
+        state.stripCrossStartPx = crossStartPx
         state.stripLengthLimitPx = lengthLimitPx
     }
-    val listState = remember(orientation) {
-        val (index, offset) = state.stripSeed(orientation, crossPx, lengthLimitPx)
-        LazyListState(index, offset)
-    }
+    // Whether the strip comes back to where it was parked, with its pan, and does not open on a page.
+    val cameBack = remember(orientation) { state.stripParked && state.stripOrientation == orientation }
+    val seed = remember(orientation) { state.stripSeed(orientation, crossPx, lengthLimitPx) }
+    val listState = remember(orientation) { LazyListState(seed.first, seed.second) }
     // One rasterizer for every slot of the strip and for the pages drawn ahead: the bitmap cache
     // key holds the rasterizer's text measurer, so a slot finds what another slot or the strip
     // drew, as the thumbnail strip does (#437, #391). The viewer makes it for every layout (#660).
@@ -826,10 +842,18 @@ private fun ContinuousLayout(
         // A strip on the other axis starts unpanned: the old pan lies on the axis this one scrolls.
         if (state.stripOrientation.let { it != null && it != orientation }) state.panOffset = Offset.Zero
         state.stripOrientation = orientation
-        val adapter = LazyListScrollAdapter(listState)
-        state.adapter = adapter
+        // The strip reads its axis before the viewer's own effect has set it (#1325).
+        state.panAxes = if (vertical) KiteDocViewState.PanAxes.XOnly else KiteDocViewState.PanAxes.YOnly
+        val before = when {
+            vertical -> padding.calculateTopPadding()
+            state.stripAdvancesLeft -> padding.calculateRightPadding(direction)
+            else -> padding.calculateLeftPadding(direction)
+        }
+        val adapter = LazyListScrollAdapter(listState, state::stripWindow, openingPadding = with(density) { before.roundToPx() })
+        state.attachStrip(adapter, seed, cameBack)
         onDispose {
-            state.park(adapter.currentPage, adapter.leadingPage, adapter.scrollOffsetPx, adapter.leadingSlotLength ?: 0)
+            val view = state.takeIf { it.adapter === adapter }?.currentScrollPosition
+            state.park(adapter.currentPage, adapter.leadingPage, adapter.scrollOffsetPx, adapter.leadingSlotLength ?: 0, view)
             if (state.adapter === adapter) state.adapter = null
             state.stripCrossPx = 0
             state.stripLengthLimitPx = Int.MAX_VALUE
@@ -904,14 +928,14 @@ private fun ContinuousLayout(
         val pageItem: @Composable androidx.compose.foundation.lazy.LazyItemScope.(Int) -> Unit = { index ->
             val page = state.pageAt(index)
             if (page == null) {
-                ChapterGapSlot(state, index, layout.orientation, colors, chapterPlaceholder, inStrip = true, lengthLimitPx = lengthLimitPx)
+                ChapterGapSlot(state, index, layout.orientation, colors, chapterPlaceholder, inStrip = true, lengthLimit = lengthLimit)
             } else {
                 ContinuousPageItem(
                     state = state,
                     page = page,
                     pageIndex = index,
                     orientation = layout.orientation,
-                    lengthLimitPx = lengthLimitPx,
+                    lengthLimit = lengthLimit,
                     settledZoom = settledZoom,
                     renderSpec = renderSpec,
                     colors = colors,
@@ -924,7 +948,12 @@ private fun ContinuousLayout(
         // The list is the untransformed-space anchor page slots measure their
         // hit-test geometry against (it sits inside the layer, so its
         // coordinates never see zoom/pan).
-        val anchored = Modifier.fillMaxSize().onGloballyPositioned { state.contentCoordinates = it }
+        val anchored = Modifier.fillMaxSize().layout { measurable, constraints ->
+            val list = measurable.measure(constraints)
+            // The list has its new place, and nothing has drawn yet.
+            state.alignStrip()
+            layout(list.width, list.height) { list.place(0, 0) }
+        }.onGloballyPositioned { state.contentCoordinates = it }
         // The strip's own scrolling yields to a text selection, the same way
         // the pan gesture does: a selection drag must not scroll the page out
         // from under itself, and the page has to stay put while the user acts
@@ -953,14 +982,14 @@ private fun ContinuousLayout(
     }
 }
 
-/** One page in the strip: fills the cross axis at its natural aspect ratio, no longer than [lengthLimitPx]. */
+/** One page in the strip: fills the cross axis at its natural aspect ratio, no longer than [lengthLimit]. */
 @Composable
 private fun androidx.compose.foundation.lazy.LazyItemScope.ContinuousPageItem(
     state: KiteDocViewState,
     page: KitePage,
     pageIndex: Int,
     orientation: Orientation,
-    lengthLimitPx: Int,
+    lengthLimit: () -> Int,
     settledZoom: Float,
     renderSpec: KiteRenderSpec,
     colors: KiteDocViewColors,
@@ -971,7 +1000,7 @@ private fun androidx.compose.foundation.lazy.LazyItemScope.ContinuousPageItem(
 ) {
     val aspect = kitePageAspect(page)
     val slotDensity = LocalDensity.current
-    val sizing = Modifier.stripSlot(orientation, aspect, lengthLimitPx) {
+    val sizing = Modifier.stripSlot(orientation, aspect, lengthLimit) {
         with(slotDensity) {
             (if (orientation == Orientation.Vertical) page.displayWidth else page.displayHeight).dp.roundToPx()
         }
@@ -1162,6 +1191,7 @@ private fun PagedLayout(
     val pagerAdapter = remember(pagerState) { PagerScrollAdapter(pagerState) }
     DisposableEffect(state, pagerAdapter) {
         state.adapter = pagerAdapter
+        state.appearOn(pagerAdapter.landedSlot)
         onDispose {
             state.park(pagerAdapter.currentPage)
             if (state.adapter === pagerAdapter) state.adapter = null
@@ -1178,24 +1208,8 @@ private fun PagedLayout(
             }
         }
     }
-    // Landing on another page recentres the pan (and, per spec, the zoom).
-    // Compared by location, not raw index: a keyed remeasure or a correction
-    // moves the index while the reader stays on the same content, and that
-    // must not cost them their zoom.
-    LaunchedEffect(state, pagerState, zoomSpec.resetZoomOnPageChange) {
-        // The page the pager appears on is not a change of page, so a zoom the host set or
-        // restored before it appeared stays (#403).
-        var last: io.github.yuroyami.kitepdf.core.KiteLocation? = state.anchorAt(pagerState.settledPage)
-        snapshotFlow { pagerState.settledPage }.collect { settled ->
-            val location = state.anchorAt(settled)
-            if (location == last) return@collect
-            last = location
-            state.panOffset = androidx.compose.ui.geometry.Offset.Zero
-            if (zoomSpec.resetZoomOnPageChange) state.resetZoom()
-            // A link to a place on the page shows that place at the top, as far as the pan goes (#433).
-            state.takeLandingPan()?.let { state.panOffset = it }
-        }
-    }
+    // Landing on another page recentres the pan (and, per spec, the zoom), see KiteDocViewState.land.
+    LaunchedEffect(state, pagerState) { snapshotFlow { pagerState.settledPage }.collect { state.land(it) } }
 
     val scope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
@@ -1205,6 +1219,7 @@ private fun PagedLayout(
         // reverseLayout is absolute: the book's direction, not the app's (#652). It turns a vertical pager around too (#1322).
         PageTurn(layout.orientation, reversed = layout.reverseLayout, spread = false)
     }
+    ReportPagePlaces(state, fitWidth = layout.fit == KitePageFit.WIDTH)
     val pagerPlace = remember { NodePlace() }
     val pageContent: @Composable (Int) -> Unit = { index ->
         val isCurrent = index == pagerState.currentPage
@@ -1318,6 +1333,7 @@ private fun SinglePageLayout(
     }
     val scope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
+    ReportPagePlaces(state, fitWidth = false)
     val only = state.pageAt(slot)
     if (only == null) {
         // The same taps and zoom gestures as a page, so a host's onTap still works here (#409).
@@ -1355,6 +1371,33 @@ private fun SinglePageLayout(
 /** The zoom and the pan of a pager slot that is not on screen: none. */
 private val NO_ZOOM: () -> Float = { 1f }
 private val NO_PAN: () -> androidx.compose.ui.geometry.Offset = { androidx.compose.ui.geometry.Offset.Zero }
+
+/** Tells [state] where a slot of [PageBox] draws its page, for any page and size of the view. */
+@Composable
+private fun ReportPagePlaces(state: KiteDocViewState, fitWidth: Boolean) {
+    DisposableEffect(state, fitWidth) {
+        val places: (Int, IntSize) -> Rect? = { slot, view ->
+            state.pageAt(slot)?.let { pagePlace(pageFit(view.width, view.height, kitePageAspect(it), fitWidth), view.width, view.height) }
+        }
+        state.placeIn = places
+        onDispose { if (state.placeIn === places) state.placeIn = null }
+    }
+}
+
+/** The size of a page of [aspect] in a slot of [width] by [height]: whole, or as wide as the slot with [fitWidth] ([KitePageFit.WIDTH]). */
+private fun pageFit(width: Int, height: Int, aspect: Float, fitWidth: Boolean): IntSize =
+    if (fitWidth && width > 0 && height > 0) {
+        // As a Float first: a very long page overflows an Int.
+        IntSize(width, (width / aspect).coerceIn(1f, Int.MAX_VALUE / 2f).toInt())
+    } else fitWithin(width, height, aspect)
+
+/** Where a page of size [fit] sits in a slot of [width] by [height]: in the middle, or at the top when it is taller (#505). */
+private fun pagePlace(fit: IntSize, width: Int, height: Int): Rect? {
+    if (fit == IntSize.Zero) return null
+    val left = (width - fit.width) / 2f
+    val top = if (fit.height > height) 0f else (height - fit.height) / 2f
+    return Rect(left, top, left + fit.width, top + fit.height)
+}
 
 @Composable
 private fun PageBox(
@@ -1400,21 +1443,20 @@ private fun PageBox(
     ) {
         val density = LocalDensity.current
         val aspect = kitePageAspect(page)
-        val fit = if (fitWidth && constraints.maxWidth > 0 && constraints.maxHeight > 0) {
-            // As a Float first: a very long page overflows an Int.
-            IntSize(constraints.maxWidth, (constraints.maxWidth / aspect).coerceIn(1f, Int.MAX_VALUE / 2f).toInt())
-        } else fitWithin(constraints.maxWidth, constraints.maxHeight, aspect)
-        // A page taller than the slot starts at its top, so the pan that centres a page shows its top (#505).
-        val tall = fit.height > constraints.maxHeight
-        if (geometryInto != null && fit != IntSize.Zero) {
-            // Centered letterbox: the page rect in untransformed viewport
-            // space follows directly from the constraints, no coordinates
-            // walk needed (the layer above never affects it).
-            val left = (constraints.maxWidth - fit.width) / 2f
-            val top = if (tall) 0f else (constraints.maxHeight - fit.height) / 2f
-            val rect = Rect(left, top, left + fit.width, top + fit.height)
-            SideEffect { geometryInto.pageGeometry[pageIndex] = rect }
+        // A parent that scrolls gives an axis no bound. The slot is then as long as the page on it (#1315).
+        val fit = when {
+            constraints.hasBoundedWidth || (constraints.hasBoundedHeight && !fitWidth) -> pageFit(constraints.maxWidth, constraints.maxHeight, aspect, fitWidth)
+            else -> with(density) { page.displayWidth.dp.roundToPx() }.coerceAtLeast(1).let { width ->
+                IntSize(width, (width / aspect).coerceIn(1f, Int.MAX_VALUE / 2f).toInt())
+            }
         }
+        val slotWidth = if (constraints.hasBoundedWidth) constraints.maxWidth else maxOf(constraints.minWidth, fit.width)
+        val slotHeight = if (constraints.hasBoundedHeight) constraints.maxHeight else maxOf(constraints.minHeight, fit.height)
+        val tall = fit.height > slotHeight
+        // The page rect in untransformed viewport space follows directly from the constraints, no
+        // coordinates walk needed (the layer above never affects it).
+        val rect = pagePlace(fit, slotWidth, slotHeight)
+        if (geometryInto != null && rect != null) SideEffect { geometryInto.pageGeometry[pageIndex] = rect }
         if (fit != IntSize.Zero) {
             val dpSize = with(density) { DpSize(fit.width.toDp(), fit.height.toDp()) }
             val placed = if (tall) Modifier.wrapContentSize(Alignment.TopCenter, unbounded = true) else Modifier
@@ -2074,7 +2116,7 @@ private fun ChapterGapSlot(
     /** True in the continuous strip, where the slot's length follows its shape and must stay representable. */
     inStrip: Boolean = false,
     /** The longest the slot may be on the strip's scroll axis, when the strip fits whole pages (#437). */
-    lengthLimitPx: Int = Int.MAX_VALUE,
+    lengthLimit: () -> Int = NO_LIMIT,
     /** True in a pager, where the slot fills the viewport and the placeholder is fitted inside it as a page is. */
     letterboxed: Boolean = false,
     /** A pager slot's taps and zoom gestures, and the zoom and pan it draws at, as a page's. */
@@ -2110,7 +2152,7 @@ private fun ChapterGapSlot(
         return
     }
     val sizing = if (inStrip) {
-        Modifier.stripSlot(orientation, aspect, lengthLimitPx) { 1 }
+        Modifier.stripSlot(orientation, aspect, lengthLimit) { 1 }
     } else {
         Modifier
             .then(if (orientation == Orientation.Vertical) Modifier.fillMaxWidth() else Modifier.fillMaxHeight())
@@ -2129,13 +2171,13 @@ private fun ChapterGapSlot(
  * [aspect] gives. Compose packs constraints into one Long, so a slot far longer than wide
  * cannot be represented and threw in measure (#332). Such a page is capped at the longest
  * length Compose can hold, keeps its shape, and is centred on the cross axis. A strip that fits
- * whole pages caps the length at [lengthLimitPx] the same way (#437). [naturalCrossPx] sizes a
+ * whole pages caps the length at [lengthLimit] the same way (#437). [naturalCrossPx] sizes a
  * strip whose cross axis is unbounded.
  */
 private fun Modifier.stripSlot(
     orientation: Orientation,
     aspect: Float,
-    lengthLimitPx: Int = Int.MAX_VALUE,
+    lengthLimit: () -> Int = NO_LIMIT,
     naturalCrossPx: () -> Int,
 ): Modifier =
     layout { measurable, constraints ->
@@ -2143,7 +2185,7 @@ private fun Modifier.stripSlot(
         val bounded = if (vertical) constraints.hasBoundedWidth else constraints.hasBoundedHeight
         val cross = (if (!bounded) naturalCrossPx() else if (vertical) constraints.maxWidth else constraints.maxHeight)
             .coerceAtLeast(1)
-        val length = stripSlotLength(vertical, aspect, cross, lengthLimitPx)
+        val length = stripSlotLength(vertical, aspect, cross, lengthLimit())
         val pageCross = stripPageCross(vertical, aspect, cross, length)
         val placeable = measurable.measure(
             if (vertical) {
@@ -2157,6 +2199,9 @@ private fun Modifier.stripSlot(
             placeable.place(if (vertical) offset else 0, if (vertical) 0 else offset)
         }
     }
+
+/** The length limit of a strip that fits the width of its pages. */
+private val NO_LIMIT: () -> Int = { Int.MAX_VALUE }
 
 /** More than any length Compose can represent, to keep the Float to Int step in range. */
 private const val MAX_SLOT_LENGTH = 1_000_000f
@@ -2275,6 +2320,7 @@ private fun SpreadLayout(
         // The page the state holds, which the pager's last adapter parked when it left (#402).
         val adapter = SpreadScrollAdapter(pagerState, plans, initialPage = state.currentPage)
         state.adapter = adapter
+        state.appearOn(adapter.landedSlot)
         onDispose {
             state.park(adapter.currentPage)
             if (state.adapter === adapter) state.adapter = null
@@ -2283,18 +2329,23 @@ private fun SpreadLayout(
     SideEffect {
         if (plans.current !== plan) (state.adapter as? SpreadScrollAdapter)?.replan(plan) ?: run { plans.current = plan }
     }
-    // Landing on another spread recentres the pan and, per spec, resets the zoom. The spread the
-    // pager appears on is not a change, and a spread is compared by its first page (#403).
-    LaunchedEffect(state, pagerState, zoomSpec.resetZoomOnPageChange) {
-        var last = state.anchorAt(plans.current.firstPageOf(pagerState.settledPage))
-        snapshotFlow { pagerState.settledPage }.collect { settled ->
-            val location = state.anchorAt(plans.current.firstPageOf(settled))
-            if (location == last) return@collect
-            last = location
-            state.panOffset = Offset.Zero
-            if (zoomSpec.resetZoomOnPageChange) state.resetZoom()
-            state.takeLandingPan()?.let { state.panOffset = it }
+    // Landing on another spread recentres the pan and, per spec, resets the zoom. A spread is
+    // compared by its first page (#403).
+    LaunchedEffect(state, pagerState) {
+        snapshotFlow { pagerState.settledPage }.collect { state.land(plans.current.firstPageOf(it)) }
+    }
+    val places: (Int, IntSize) -> Rect? = remember(state, plans, layout.reverseLayout) {
+        { slot, view ->
+            val pages = plans.current.spreads.getOrNull(plans.current.spreadOf(slot))
+            val page = state.pageAt(slot)
+            if (pages == null || page == null) null
+            else spreadRegion(slot, pages[0], pages.getOrNull(1), plans.current.sideOf(plans.current.spreadOf(slot)), layout.reverseLayout, view.width)
+                .let { (left, width) -> spreadPlace(fitWithin(width, view.height, kitePageAspect(page)), left, width, view.height) }
         }
+    }
+    DisposableEffect(state, places) {
+        state.placeIn = places
+        onDispose { if (state.placeIn === places) state.placeIn = null }
     }
 
     val scope = rememberCoroutineScope()
@@ -2359,6 +2410,23 @@ private fun SpreadLayout(
     }
 }
 
+/** The left edge and the width of the half of a spread, or of all of it, that the page in [slot] sits in, in a view [width] px wide. */
+private fun spreadRegion(slot: Int, first: Int, second: Int?, loneSide: SpreadSide?, reverse: Boolean, width: Int): Pair<Int, Int> {
+    val onLeft = when {
+        second != null -> (slot == first) != reverse
+        loneSide == null -> return 0 to width
+        else -> loneSide == SpreadSide.LEFT
+    }
+    return if (onLeft) 0 to width / 2 else width / 2 to width - width / 2
+}
+
+/** Where a page of size [fit] sits in a region of a spread [height] px high. */
+private fun spreadPlace(fit: IntSize, regionLeft: Int, regionWidth: Int, height: Int): Rect {
+    val left = regionLeft + (regionWidth - fit.width) / 2f
+    val top = (height - fit.height) / 2f
+    return Rect(left, top, left + fit.width, top + fit.height)
+}
+
 /**
  * One spread: reading-order pages [leftIndex] and [rightIndex] (null for a
  * page shown alone) letterboxed into the viewport halves. LTR shows [leftIndex]
@@ -2411,8 +2479,17 @@ private fun SpreadBox(
         contentAlignment = AbsoluteAlignment.TopLeft,
     ) {
         val density = LocalDensity.current
-        val fullW = constraints.maxWidth
-        val fullH = constraints.maxHeight
+        // A parent that scrolls gives an axis no bound. The spread is then as large as its pages on it (#1315).
+        val pages = listOfNotNull(leftIndex, rightIndex).mapNotNull { state.pageAt(it) }
+        val halves = if (rightIndex != null || loneSide != null) 2 else 1
+        val fullW = when {
+            constraints.hasBoundedWidth -> constraints.maxWidth
+            constraints.hasBoundedHeight -> halves * (pages.maxOfOrNull { fitWithin(Int.MAX_VALUE, constraints.maxHeight, kitePageAspect(it)).width } ?: constraints.maxHeight)
+            else -> halves * (pages.maxOfOrNull { with(density) { it.displayWidth.dp.roundToPx() } } ?: 1)
+        }.coerceAtLeast(constraints.minWidth)
+        val fullH = if (constraints.hasBoundedHeight) constraints.maxHeight else {
+            (pages.maxOfOrNull { fitWithin(fullW / halves, Int.MAX_VALUE, kitePageAspect(it)).height } ?: fullW).coerceAtLeast(constraints.minHeight)
+        }
 
         @Composable
         fun slot(pageIndex: Int, regionLeft: Int, regionWidth: Int) {
@@ -2427,13 +2504,9 @@ private fun SpreadBox(
             }
             val fit = fitWithin(regionWidth, fullH, kitePageAspect(page))
             if (fit == IntSize.Zero) return
-            val left = regionLeft + (regionWidth - fit.width) / 2f
-            val top = (fullH - fit.height) / 2f
-            if (recordGeometry) {
-                val rect = Rect(left, top, left + fit.width, top + fit.height)
-                SideEffect { state.pageGeometry[pageIndex] = rect }
-            }
-            val dpOffset = with(density) { DpSize(left.toInt().toDp(), top.toInt().toDp()) }
+            val rect = spreadPlace(fit, regionLeft, regionWidth, fullH)
+            if (recordGeometry) SideEffect { state.pageGeometry[pageIndex] = rect }
+            val dpOffset = with(density) { DpSize(rect.left.toInt().toDp(), rect.top.toInt().toDp()) }
             val dpSize = with(density) { DpSize(fit.width.toDp(), fit.height.toDp()) }
             Box(
                 Modifier
@@ -2448,17 +2521,11 @@ private fun SpreadBox(
             }
         }
 
-        if (rightIndex == null) {
-            when (loneSide) {
-                SpreadSide.LEFT -> slot(leftIndex, 0, fullW / 2)
-                SpreadSide.RIGHT -> slot(leftIndex, fullW / 2, fullW - fullW / 2)
-                else -> slot(leftIndex, 0, fullW) // centre alone
-            }
-        } else {
-            val firstVisual = if (reverseOrder) rightIndex else leftIndex
-            val secondVisual = if (reverseOrder) leftIndex else rightIndex
-            slot(firstVisual, 0, fullW / 2)
-            slot(secondVisual, fullW / 2, fullW - fullW / 2)
+        // The size of the spread where the parent has none to give, since offset pages take no room.
+        Spacer(Modifier.size(with(density) { DpSize(fullW.toDp(), fullH.toDp()) }))
+        for (index in listOfNotNull(leftIndex, rightIndex)) {
+            val (left, width) = spreadRegion(index, leftIndex, rightIndex, loneSide, reverseOrder, fullW)
+            slot(index, left, width)
         }
     }
 }

@@ -114,4 +114,98 @@ class PanResizeSceneTest {
             steps = listOf(IntSize(400, 200) to Offset(0f, 100f), IntSize(400, 400) to Offset(0f, 200f)),
         )
     }
+
+    /** Shows [state] in [layout] in a box of [start], and gives [block] a way to resize that box. */
+    private fun resizing(state: KiteDocViewState, layout: KiteDocLayout, start: IntSize, block: ViewerScene.(resize: (IntSize) -> Unit) -> Unit) {
+        var box by mutableStateOf(start)
+        viewerSceneOf(state, 700, 700, content = {
+            Box(Modifier.size(box.width.dp, box.height.dp)) {
+                KiteDocView(state = state, modifier = Modifier.size(box.width.dp, box.height.dp), layout = layout, pageSpacing = 0.dp)
+            }
+        }) {
+            block { size ->
+                box = size
+                // The first frame at the new size is right already.
+                driver.pumpFrames(2)
+            }
+        }
+    }
+
+    private fun ViewerScene.atCentre(size: IntSize) = onTestUiThread { state.hitTestDisplay(Offset(size.width / 2f, size.height / 2f)) }!!
+
+    /** A tall page that scrolls inside a pager keeps the line at the centre of the view (#1310). */
+    @Test
+    fun a_tall_page_in_a_pager_keeps_its_centre_when_the_view_turns() {
+        val upright = IntSize(300, 400)
+        for (orientation in Orientation.entries) for (zoom in listOf(1f, 2f)) {
+            val state = KiteDocViewState(evenPdf(2, 300, 1500))
+            resizing(state, KiteDocLayout.Paged(orientation, fit = KitePageFit.WIDTH), upright) { resize ->
+                onTestUiThread {
+                    state.setZoom(zoom)
+                    state.panBy(Offset(0f, -500f))
+                }
+                val before = atCentre(upright)
+                for (size in listOf(IntSize(600, 300), upright, IntSize(300, 250), IntSize(500, 600), upright)) {
+                    resize(size)
+                    val now = atCentre(size)
+                    assertEquals(before.y, now.y, 2.0, "$orientation at zoom $zoom, $size: y")
+                    assertEquals(before.x, now.x, 2.0, "$orientation at zoom $zoom, $size: x")
+                }
+            }
+        }
+    }
+
+    /** A reader at the top of a tall page is at the top after a resize too, as when a keyboard opens. */
+    @Test
+    fun the_top_of_a_tall_page_stays_at_the_top() {
+        val state = KiteDocViewState(evenPdf(2, 300, 1500))
+        resizing(state, KiteDocLayout.Paged(fit = KitePageFit.WIDTH), IntSize(300, 600)) { resize ->
+            for (size in listOf(IntSize(300, 300), IntSize(600, 300), IntSize(300, 600))) {
+                resize(size)
+                assertEquals(0f, placeOf(0).top, 1f, "$size")
+            }
+        }
+        val strip = KiteDocViewState(evenPdf(4, 300, 400))
+        resizing(strip, KiteDocLayout.Continuous(), IntSize(300, 600)) { resize ->
+            for (size in listOf(IntSize(300, 300), IntSize(600, 300), IntSize(300, 600))) {
+                resize(size)
+                assertEquals(0f, placeOf(0).top, 1f, "strip, $size")
+            }
+        }
+    }
+
+    /** A strip keeps the page and the line at the centre of the view, wherever it stands (#1041). */
+    @Test
+    fun a_strip_keeps_its_centre_when_the_view_turns() {
+        val upright = IntSize(300, 660)
+        val turned = IntSize(660, 300)
+        val layouts = listOf(
+            KiteDocLayout.Continuous(), KiteDocLayout.Continuous(fit = KitePageFit.PAGE),
+            KiteDocLayout.Continuous(Orientation.Horizontal),
+        )
+        for (layout in layouts) for (zoom in listOf(1f, 2f)) for (offset in listOf(0, 150, 360)) {
+            val state = KiteDocViewState(evenPdf(12, 612, 792))
+            val start = if (layout.orientation == Orientation.Vertical) upright else turned
+            resizing(state, layout, start) { resize ->
+                driver.runOnUi { state.scrollTo(KiteScrollPosition(state.locationOf(4)!!, offset)) }
+                onTestUiThread { state.setZoom(zoom) }
+                driver.pumpFrames(3)
+                val before = atCentre(start)
+                val current = state.currentPage
+                for (size in listOf(if (start == upright) turned else upright, start, IntSize(400, 500), start)) {
+                    resize(size)
+                    val name = "$layout at zoom $zoom, offset $offset, $size"
+                    val now = atCentre(size)
+                    assertEquals(before.pageIndex, now.pageIndex, "$name: page at the centre")
+                    // The list stands on whole pixels, and a page is smaller than its 792 points here.
+                    assertEquals(before.y, now.y, 8.0, "$name: y")
+                    assertEquals(before.x, now.x, 8.0, "$name: x")
+                    // A page that reached into the view above the centre can be past its edge in a lower view.
+                    val expected = if (current in state.visiblePages) current else now.pageIndex
+                    assertEquals(expected, state.currentPage, "$name: current page")
+                    if (size == start) assertEquals(current, state.currentPage, "$name: current page")
+                }
+            }
+        }
+    }
 }

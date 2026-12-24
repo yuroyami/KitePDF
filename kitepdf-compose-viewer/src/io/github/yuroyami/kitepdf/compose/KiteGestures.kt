@@ -711,10 +711,7 @@ internal suspend fun KiteDocViewState.scrollWithinPage(layout: KiteDocLayout, fo
     val amount = height * if (byView) PAGE_KEY_SHARE else ARROW_KEY_SHARE
     if (layout is KiteDocLayout.Continuous) {
         if (layout.orientation != Orientation.Vertical) return false
-        val list = adapter as? LazyListScrollAdapter ?: return false
-        // The strip scales about the view, so a view of it is the viewport over the zoom.
-        val moved = list.animateScrollBy((if (forward) amount else -amount) / zoom.coerceAtLeast(EPSILON_ZOOM))
-        return abs(moved) > 0.5f
+        return abs(animateStripBy(if (forward) amount else -amount)) > 0.5f
     }
     if (!overflows) return false
     val moved = panBy(Offset(0f, if (forward) -amount else amount))
@@ -726,8 +723,6 @@ private const val PAGE_KEY_SHARE = 0.9f
 
 /** The share of the view that an arrow key moves. */
 private const val ARROW_KEY_SHARE = 0.1f
-
-private const val EPSILON_ZOOM = 0.01f
 
 /** The zoom factor of one Ctrl or Cmd with plus or minus. */
 private const val KEY_ZOOM_STEP = 1.25f
