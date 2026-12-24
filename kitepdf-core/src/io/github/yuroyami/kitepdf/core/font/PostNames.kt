@@ -22,8 +22,10 @@ internal object PostNames {
                 reader.seek(HEADER)
                 val count = minOf(reader.u16(), (table.size - HEADER - 2) / 2)
                 val index = IntArray(count) { reader.u16() }
+                // Bytes after the last name that a glyph asks for are no names.
+                val wanted = (index.maxOrNull() ?: 0) - MACINTOSH.size + 1
                 val own = ArrayList<String>()
-                while (reader.pos() < table.size) {
+                while (own.size < wanted && reader.pos() < table.size) {
                     val length = reader.u8()
                     if (reader.pos() + length > table.size) break
                     own += CharArray(length) { reader.u8().toChar() }.concatToString()
