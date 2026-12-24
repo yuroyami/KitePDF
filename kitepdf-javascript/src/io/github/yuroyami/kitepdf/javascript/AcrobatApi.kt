@@ -626,11 +626,9 @@ internal object AcrobatApi {
     closeDoc: function () { host.action('closeDoc', {}); },
     saveAs: function () { host.action('saveAs', {}); },
     gotoNamedDest: function (name) { host.action('gotoNamedDest', { name: String(name) }); },
-    getPageNumWords: function (page) { return host.pageWords(Number(page)).length; },
+    getPageNumWords: function (page) { return host.pageWordCount(Number(page)); },
     getPageNthWord: function (page, index) {
-      var words = host.pageWords(Number(page === undefined ? 0 : page));
-      var i = Number(index === undefined ? 0 : index);
-      return i >= 0 && i < words.length ? words[i] : '';
+      return host.pageWord(Number(page === undefined ? 0 : page), Number(index === undefined ? 0 : index));
     },
     getPageNthWordQuads: function (page, index) {
       var q = host.wordQuads(Number(page === undefined ? 0 : page), Number(index === undefined ? 0 : index));

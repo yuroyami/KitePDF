@@ -43,6 +43,8 @@ internal class PdfScriptHost(
     private val document: PdfDocument,
     private val state: PdfFormState,
     private val hooks: Hooks,
+    /** Reads the text of a page, which a test counts. */
+    private val pageText: (io.github.yuroyami.kitepdf.PdfPage) -> String = { it.extractText() },
 ) {
 
     /** What the host application does with the things a script asks for. */
@@ -90,7 +92,8 @@ internal class PdfScriptHost(
         engine.defineFunction("__kite.insertItem") { args -> insertItem(args.str(0), args.str(1), args.int(3)); null }
         engine.defineFunction("__kite.deleteItem") { args -> deleteItem(args.str(0), args.int(1)); null }
         engine.defineFunction("__kite.docProp") { args -> docProp(args.str(0)) }
-        engine.defineFunction("__kite.pageWords") { args -> pageWords(args.int(0)) }
+        engine.defineFunction("__kite.pageWordCount") { args -> (pageWords(args.int(0))?.words?.size ?: 0).toDouble() }
+        engine.defineFunction("__kite.pageWord") { args -> pageWords(args.int(0))?.words?.getOrNull(args.int(1)).orEmpty() }
         engine.defineFunction("__kite.pageBox") { args -> pageBox(args.str(0), args.int(1)) }
         engine.defineFunction("__kite.annots") { args -> annots(args.int(0)) }
         engine.defineFunction("__kite.links") { args -> links(args.int(0)) }
@@ -320,9 +323,22 @@ internal class PdfScriptHost(
     @kotlin.concurrent.Volatile
     var fileName: String = ""
 
-    private fun pageWords(pageIndex: Int): List<String> {
-        val page = document.pages.getOrNull(pageIndex) ?: return emptyList()
-        return pageWordsOf(page.extractText())
+    /** What the word queries know of one page. The words are found once, and their places when a script asks for one. */
+    private class PageWords(val words: List<String>, val quads: Lazy<Map<String, List<List<Double>>>>)
+
+    /**
+     * The words of the pages a script asked for last (#1265). Scripts read a page word by word, and its
+     * content does not change, so one extraction serves the whole loop.
+     */
+    private val wordCache = LinkedHashMap<Int, PageWords>()
+
+    private fun pageWords(pageIndex: Int): PageWords? {
+        val page = document.pages.getOrNull(pageIndex) ?: return null
+        // Taken out and put back, so the page used last is the last to go.
+        val kept = wordCache.remove(pageIndex) ?: PageWords(pageWordsOf(pageText(page)), lazy { placedWords(page) })
+        wordCache[pageIndex] = kept
+        if (wordCache.size > MAX_WORD_PAGES) wordCache.remove(wordCache.keys.first())
+        return kept
     }
 
     /** The pages [pageIndex] names, or every page for -1. */
@@ -369,11 +385,15 @@ internal class PdfScriptHost(
      * occurrence of the same text. Empty when it cannot be placed.
      */
     private fun wordQuads(pageIndex: Int, wordIndex: Int): List<Double> {
-        val page = document.pages.getOrNull(pageIndex) ?: return emptyList()
-        val words = pageWordsOf(page.extractText())
-        val word = words.getOrNull(wordIndex) ?: return emptyList()
-        val occurrence = words.subList(0, wordIndex).count { it == word }
-        var seen = 0
+        val known = pageWords(pageIndex) ?: return emptyList()
+        val word = known.words.getOrNull(wordIndex) ?: return emptyList()
+        val occurrence = known.words.subList(0, wordIndex).count { it == word }
+        return known.quads.value[word]?.getOrNull(occurrence).orEmpty()
+    }
+
+    /** The quads of the page's placed words, by the text of the word and in the order of the page. */
+    private fun placedWords(page: io.github.yuroyami.kitepdf.PdfPage): Map<String, List<List<Double>>> {
+        val out = HashMap<String, MutableList<List<Double>>>()
         for (block in page.structuredText.blocks) for (line in block.lines) for (span in line.spans) {
             val edges = span.charEdgePoints
             var i = 0
@@ -382,17 +402,16 @@ internal class PdfScriptHost(
                 if (text[i].isWhitespace() || text[i] == '\u00A0') { i++; continue }
                 var j = i
                 while (j < text.length && !(text[j].isWhitespace() || text[j] == '\u00A0')) j++
-                if (text.substring(i, j) == word && seen++ == occurrence) {
-                    val x0 = edges?.getOrNull(i)?.first ?: span.bounds.left
-                    val x1 = edges?.getOrNull(j)?.first ?: span.bounds.right
-                    val left = minOf(x0, x1)
-                    val right = maxOf(x0, x1)
-                    return listOf(left, span.bounds.top, right, span.bounds.top, left, span.bounds.bottom, right, span.bounds.bottom)
-                }
+                val x0 = edges?.getOrNull(i)?.first ?: span.bounds.left
+                val x1 = edges?.getOrNull(j)?.first ?: span.bounds.right
+                val left = minOf(x0, x1)
+                val right = maxOf(x0, x1)
+                out.getOrPut(text.substring(i, j)) { ArrayList() } +=
+                    listOf(left, span.bounds.top, right, span.bounds.top, left, span.bounds.bottom, right, span.bounds.bottom)
                 i = j
             }
         }
-        return emptyList()
+        return out
     }
 
     /**
@@ -552,6 +571,9 @@ internal class PdfScriptHost(
         const val COMB = 1 shl 24
     }
 }
+
+/** How many pages the word queries of a script remember (#1265). */
+private const val MAX_WORD_PAGES = 4
 
 /** The most timers one document may have set at once (#959). */
 private const val MAX_TIMERS = 1000
