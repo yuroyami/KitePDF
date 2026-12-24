@@ -135,7 +135,7 @@ public class ContentStreamBuilder internal constructor(
         out.appendAscii("[")
         for ((i, v) in pattern.withIndex()) {
             if (i > 0) out.appendAscii(" ")
-            out.appendAscii(PdfObjectWriter.formatReal(v))
+            out.appendAscii(PdfObjectWriter.formatComputed(v))
         }
         out.appendAscii("] ")
         num(phase); return op("d")
@@ -266,7 +266,7 @@ public class ContentStreamBuilder internal constructor(
             if (!open) { run.append('['); open = true }
             val gap = g.x - pen
             // TJ subtracts its numbers from the pen, in thousandths of an em.
-            if (kotlin.math.abs(gap) > 0.0005) run.append(PdfObjectWriter.formatReal(-gap)).append(' ')
+            if (kotlin.math.abs(gap) > 0.0005) run.append(PdfObjectWriter.formatComputed(-gap)).append(' ')
             run.append('<').append(HEX[(g.gid ushr 12) and 0xF]).append(HEX[(g.gid ushr 8) and 0xF])
                 .append(HEX[(g.gid ushr 4) and 0xF]).append(HEX[g.gid and 0xF]).append("> ")
             emb.usage.record(g.gid, g.text)
@@ -334,7 +334,7 @@ public class ContentStreamBuilder internal constructor(
 
     /* ─── Token emission ─────────────────────────────────────────────────── */
 
-    private fun num(d: Double) { out.appendAscii(PdfObjectWriter.formatReal(d)); sp() }
+    private fun num(d: Double) { out.appendAscii(PdfObjectWriter.formatComputed(d)); sp() }
     private fun name(n: String) { PdfObjectWriter.writeObject(PdfName(n), out); sp() }
     private fun string(s: String) { PdfObjectWriter.writeObject(PdfString(PdfText.encodeContentString(s)), out); sp() }
 

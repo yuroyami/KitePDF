@@ -287,7 +287,7 @@ internal object AnnotationAppearance {
 
     private fun rgb(c: RgbColor) = "${fmt(c.r)} ${fmt(c.g)} ${fmt(c.b)}"
 
-    private fun fmt(d: Double): String = PdfObjectWriter.formatReal(d)
+    private fun fmt(d: Double): String = PdfObjectWriter.formatComputed(d)
 
     private fun ByteArrayBuilder.ascii(s: String) = append(s.encodeToByteArray())
 

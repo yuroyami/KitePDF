@@ -63,18 +63,45 @@ public object PdfObjectWriter {
 
     /**
      * Format a double as a PDF real: a sign, digits, an optional dot, and more
-     * digits, **never** an exponent. Rounded to 6 decimal places (ample for
-     * coordinates and matrices) with trailing zeros trimmed. NaN/Infinity are
-     * not representable in PDF, so they degrade to "0".
+     * digits, **never** an exponent. The digits read back as the same value, so
+     * a number that an edit does not change stays as it was, a matrix factor
+     * like 0.0000123456 too (#1106). NaN/Infinity are not representable in PDF,
+     * so they degrade to "0".
      */
     public fun formatReal(d: Double): String {
         if (d.isNaN() || d.isInfinite() || d == 0.0) return "0"
+        // The shortest digits, which each platform writes in its own form: 1.0E-7, 1e-7 or 100000.0.
+        val text = d.toString()
+        val sign = if (d < 0.0) "-" else ""
+        val at = text.indexOfFirst { it == 'e' || it == 'E' }
+        val mantissa = (if (at < 0) text else text.substring(0, at)).trimStart('-', '+')
+        val exponent = if (at < 0) 0 else text.substring(at + 1).trimStart('+').toInt()
+        val whole = mantissa.substringBefore('.')
+        val digits = whole + mantissa.substringAfter('.', "")
+        val point = whole.length + exponent
+        val integer = (if (point <= 0) "" else digits.take(point).padEnd(point, '0')).trimStart('0')
+        val fraction = (if (point <= 0) "0".repeat(-point) + digits else digits.drop(point)).trimEnd('0')
+        // A reader takes digits with no point as an integer, which ends at 2^63.
+        val tail = if (fraction.isNotEmpty()) ".$fraction" else if (integer.length > 18) ".0" else ""
+        return sign + integer.ifEmpty { "0" } + tail
+    }
+
+    /**
+     * [formatReal] for a number that KitePDF computed or that an app gives to draw with: six decimals, so
+     * 100 / 3 takes no 16 digits, and nine significant digits below 0.1, where a factor of a matrix needs them.
+     * What is smaller than 1e-12, as the cosine of a right angle is, is the error of a computation and goes out as 0.
+     */
+    internal fun formatComputed(d: Double): String {
+        if (d.isNaN() || d.isInfinite() || kotlin.math.abs(d) < 1e-12) return "0"
         val neg = d < 0.0
         val v = if (neg) -d else d
         val sign = if (neg) "-" else ""
-        // Beyond ~1e12 the fixed-point scaling below would overflow Long; such
-        // magnitudes never occur in real PDFs, so fall back to integer form.
-        if (v >= 1e12) return sign + v.toLong().toString()
+        if (v >= 1e12) return formatReal(d)
+        if (v < 0.1) {
+            var scale = 1e9
+            while (v * scale < 1e8) scale *= 10
+            return formatReal(kotlin.math.round(d * scale) / scale)
+        }
 
         val scale = 1_000_000L
         val scaled = (v * scale + 0.5).toLong()

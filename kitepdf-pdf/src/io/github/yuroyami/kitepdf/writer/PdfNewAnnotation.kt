@@ -521,7 +521,7 @@ internal object AnnotationWriter {
 
     private fun rgb(c: RgbColor) = "${fmt(c.r)} ${fmt(c.g)} ${fmt(c.b)}"
 
-    private fun fmt(d: Double): String = PdfObjectWriter.formatReal(d)
+    private fun fmt(d: Double): String = PdfObjectWriter.formatComputed(d)
 
     /** The Print flag of an annotation (12.5.3, Table 165, bit 3). */
     private const val PRINT = 4

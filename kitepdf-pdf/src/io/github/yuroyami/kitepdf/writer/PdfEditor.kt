@@ -920,7 +920,7 @@ public class PdfEditor internal constructor(
         updateObject(rootRef, withoutKeys(catalog, listOf("AcroForm")))
     }
 
-    private fun fmtNum(v: Double): String = PdfObjectWriter.formatReal(v)
+    private fun fmtNum(v: Double): String = PdfObjectWriter.formatComputed(v)
 
     /* ─── Form filling ───────────────────────────────────────────────────── */
 
@@ -1907,7 +1907,7 @@ public class PdfEditor internal constructor(
      */
     private val redactedRegionsByPage = LinkedHashMap<Long, MutableList<KiteRectangle>>()
 
-    private fun fmt(d: Double): String = PdfObjectWriter.formatReal(d)
+    private fun fmt(d: Double): String = PdfObjectWriter.formatComputed(d)
 
     private fun pageReference(page: PdfPage): PdfReference = page.reference
         ?: throw IllegalArgumentException("Page ${page.index} has no indirect reference and cannot be edited")

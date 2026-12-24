@@ -781,7 +781,8 @@ internal class RedactionEngine(
     private fun compensation(shown: Shown): Double? {
         val denom = if (shown.vertical) gs.text.fontSize else gs.text.fontSize * (gs.text.horizontalScaling / 100.0)
         if (kotlin.math.abs(denom) < 1e-9) return null
-        return -shown.advance * 1000.0 / denom
+        // Six decimals: the rest is the error of the computation, and it goes into the file.
+        return kotlin.math.round(-shown.advance * 1e9 / denom) / 1e6
     }
 
     // Every move below is in text space: translate first, then the text matrix,

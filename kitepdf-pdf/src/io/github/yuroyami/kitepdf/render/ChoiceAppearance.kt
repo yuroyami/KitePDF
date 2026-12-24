@@ -32,7 +32,7 @@ internal object ChoiceAppearance {
         val out = ByteArrayBuilder()
         out.append(base.rawBytes)
         fun emit(text: String) { out.append(text.encodeToByteArray()) }
-        fun fmt(value: Double): String = PdfObjectWriter.formatReal(value)
+        fun fmt(value: Double): String = PdfObjectWriter.formatComputed(value)
         emit("q\n${fmt(pad)} ${fmt(pad)} ${fmt((width - 2 * pad).coerceAtLeast(0.0))} ${fmt((height - 2 * pad).coerceAtLeast(0.0))} re W n\n")
         for ((row, option) in field.choiceOptions.drop(first).take(rowCount + 1).withIndex()) {
             val bottom = height - pad - (row + 1) * rowHeight

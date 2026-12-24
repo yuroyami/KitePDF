@@ -152,7 +152,7 @@ internal object RichText {
 
     private fun KiteXmlNode.Element.elements(): List<KiteXmlNode.Element> = children.filterIsInstance<KiteXmlNode.Element>()
 
-    private fun fmt(d: Double): String = PdfObjectWriter.formatReal(d)
+    private fun fmt(d: Double): String = PdfObjectWriter.formatComputed(d)
 
     private const val MAX_DEPTH = 64
     private val WHITESPACE = Regex("[ \\t\\n\\u000B\\u000C\\r]+")

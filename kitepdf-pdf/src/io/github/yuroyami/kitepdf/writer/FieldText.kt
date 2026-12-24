@@ -186,7 +186,7 @@ internal object FieldText {
     private const val ASCENT = 0.8
     private const val LEADING = 1.15
 
-    private fun fmt(d: Double): String = PdfObjectWriter.formatReal(d)
+    private fun fmt(d: Double): String = PdfObjectWriter.formatComputed(d)
 
     private fun ByteArrayBuilder.ascii(s: String) = append(s.encodeToByteArray())
 }
