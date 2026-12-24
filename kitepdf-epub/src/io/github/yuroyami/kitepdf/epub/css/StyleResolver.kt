@@ -19,6 +19,9 @@ import io.github.yuroyami.kitepdf.epub.codePointsOf
  * UA important. Inline `style=""` counts as author CSS with above-selector
  * specificity.
  */
+/** The property of the reader's own rules that sets the colour of text and keeps its alpha (#1231). */
+internal const val READER_COLOR_PROPERTY = "-kite-text-color"
+
 /** The properties whose percentages are of the containing block's width, resolved again by the layout (#838). */
 internal val WIDTH_PERCENT_PROPERTIES: Set<String> = setOf(
     "width", "min-width", "max-width", "text-indent",
@@ -47,7 +50,12 @@ internal class StyleResolver(
      * fixes its sizes. 1.0 keeps them as authored.
      */
     private val fixedSizeScale: Double = 1.0,
+    /** False for a document that lays out horizontally whatever its `writing-mode` says: a frame's or a pre-paginated chapter's. */
+    private val vertical: Boolean = true,
 ) {
+    /** The text that the `var()` references of this document may still stand for. */
+    private val substitution = CustomProperties.Budget()
+
     private val rules: List<StyleRule> =
         (UaStylesheet.rules + (if (useAuthorCss) authorRules else emptyList()) + readerRules).filter { rule ->
             // A page is a screen of the content area's size (CSS Conditional Rules 3, 6; #841).
@@ -143,6 +151,19 @@ internal class StyleResolver(
     private val viewportH: Double get() = if (refHeightPt > 0.0) refHeightPt else refWidthPt
 
     /**
+     * The writing mode the document lays out in: the first vertical one of its root element, of its
+     * body or of the body's first element (CSS Writing Modes 3, 8; #507). The elements after that
+     * one take their sides and sizes turned to it (#1237).
+     */
+    var principalMode: WritingMode = WritingMode.HORIZONTAL
+        private set
+    private var inBody = false
+
+    /** What a percentage of the inline and the block size is of, in the layout's axes: the page's content area, turned with a vertical chapter. */
+    private val refInlinePt: Double get() = if (principalMode == WritingMode.HORIZONTAL) refWidthPt else viewportH
+    private val refBlockPt: Double get() = if (principalMode == WritingMode.HORIZONTAL) refHeightPt else refWidthPt
+
+    /**
      * The style of an anonymous box with [display] inside a box styled [parent]: inherited
      * properties come from [parent], the others take their initial values (CSS 2.1, 17.2.1).
      */
@@ -169,30 +190,44 @@ internal class StyleResolver(
         if (root) remPt = rootFontSizePt
         // Names lose their prefix, so xml:lang reads as lang; an empty value means unknown (HTML, 3.2.6.2).
         val lang = el.attrs["lang"]?.trim()
-        val cascaded = inCascadeOrder(offered)
+        val declared = inCascadeOrder(offered)
+        val custom = CustomProperties.of(parent.customProperties, declared, substitution)
+        val cascaded = withoutReferences(declared, custom)
         countersOf(el, ancestors, cascaded, scopeRoot = ancestors.firstOrNull())
-        val built = build(parent, cascaded)
+        // The HTML `dir` attribute wins over the CSS `direction` property. `dir="auto"`, and a `bdi`
+        // without `dir`, take the direction of the first strong character of the text (HTML, 3.2.6.4).
+        val tag = el.tag.lowercase().substringAfter(':')
+        val dir = el.attrs["dir"]?.trim()?.lowercase()
+        val direction = when (dir) {
+            "rtl" -> Direction.RTL
+            "ltr" -> Direction.LTR
+            "auto" -> autoDirection(el)
+            else -> if (tag == "bdi") autoDirection(el) else null
+        }
+        if (vertical && principalMode == WritingMode.HORIZONTAL && (ancestors.size < 2 || ancestors.size == 2 && !inBody)) {
+            cascaded.lastOrNull { (p, v) -> p in WRITING_MODE_NAMES && writingModeOf(v) != null }?.let { principalMode = writingModeOf(it.second)!! }
+        }
+        val built = build(parent, cascaded, custom, direction)
+        if (ancestors.size == 2 && built.display != Display.NONE) inBody = true
         val cs = if (lang == null) built else built.copy(language = lang.ifEmpty { null })
         if (root) remPt = cs.fontSizePt
         // HTML, 15.3.5: `[dir]` and `bdi` isolate their content, and `bdo` overrides it, under any
         // author `unicode-bidi` (#932).
-        val tag = el.tag.lowercase().substringAfter(':')
-        val dir = el.attrs["dir"]?.trim()?.lowercase()
         val bidi = cascaded.lastOrNull { it.first == "unicode-bidi" }?.second?.let(::unicodeBidiOf)
             ?: when {
                 tag == "bdo" -> UnicodeBidi.BIDI_OVERRIDE
                 tag == "bdi" || dir != null -> UnicodeBidi.ISOLATE
                 else -> UnicodeBidi.NORMAL
             }
-        val styled = if (bidi == cs.unicodeBidi) cs else cs.copy(unicodeBidi = bidi)
-        // The HTML `dir` attribute wins over the CSS `direction` property. `dir="auto"`, and a `bdi`
-        // without `dir`, take the direction of the first strong character of the text (HTML, 3.2.6.4).
-        return when (dir) {
-            "rtl" -> styled.copy(direction = Direction.RTL)
-            "ltr" -> styled.copy(direction = Direction.LTR)
-            "auto" -> styled.copy(direction = autoDirection(el))
-            else -> if (tag == "bdi") styled.copy(direction = autoDirection(el)) else styled
-        }
+        return if (bidi == cs.unicodeBidi) cs else cs.copy(unicodeBidi = bidi)
+    }
+
+    /** The mode a `writing-mode` value names, SVG 1.1's names included, or null for one that is not valid (CSS Writing Modes 3, 3.1). */
+    private fun writingModeOf(v: String): WritingMode? = when (v.trim().lowercase()) {
+        "horizontal-tb", "lr", "lr-tb", "rl", "rl-tb" -> WritingMode.HORIZONTAL
+        "vertical-rl", "tb-rl", "tb" -> WritingMode.VERTICAL_RL
+        "vertical-lr", "tb-lr" -> WritingMode.VERTICAL_LR
+        else -> null
     }
 
     private fun unicodeBidiOf(v: String): UnicodeBidi? = when (v.trim().lowercase()) {
@@ -338,12 +373,14 @@ internal class StyleResolver(
             val spec = matched.getValue(order)
             for (d in rule.declarations) offered.add(Offered(d.property, d.value, weight(rule.origin, d.important, spec, order)))
         }
-        val ordered = inCascadeOrder(offered)
+        val declared = inCascadeOrder(offered)
+        val custom = CustomProperties.of(elementStyle.customProperties, declared, substitution)
+        val ordered = withoutReferences(declared, custom)
         // The last `content` in cascade order wins even when it is one this resolver cannot draw,
         // such as a counter, which then makes the rule inert.
         val raw = ordered.lastOrNull { it.first == "content" }?.second ?: return null
         val parts = parseContentValue(raw) ?: return null
-        val style = build(elementStyle, ordered.filter { it.first != "content" })
+        val style = build(elementStyle, ordered.filter { it.first != "content" }, custom)
         // The pseudo-element is the element's first or last child, so its counters run there (#934).
         countersOf(null, listOf(el) + ancestors, ordered, scopeRoot = el)
         val content = generate(parts, el, ancestors, style.quotes).takeIf { it.isNotEmpty() } ?: return null
@@ -669,17 +706,39 @@ internal class StyleResolver(
     private fun inCascadeOrder(offered: List<Offered>): List<Pair<String, String>> =
         offered.sortedBy { it.weight }.map { it.property to it.value }
 
+    /** [declared] without its custom properties and with each `var()` replaced from [custom] (#1180). */
+    private fun withoutReferences(declared: List<Pair<String, String>>, custom: Map<String, String>): List<Pair<String, String>> {
+        if (declared.none { (p, v) -> CustomProperties.isCustom(p) || CustomProperties.hasReference(v) }) return declared
+        return declared.flatMap { (p, v) ->
+            when {
+                CustomProperties.isCustom(p) -> emptyList()
+                CustomProperties.hasReference(v) -> CssParser.substituted(p, CustomProperties.substitute(v, custom, substitution))
+                else -> listOf(p to v)
+            }
+        }
+    }
+
     /**
      * The style that [declarations], in cascade order, give an element whose parent is styled
      * [parent]. Each declaration applies in turn, so the last one wins, and one whose value this
      * resolver cannot read changes nothing and leaves the value before it, as CSS drops an invalid
      * declaration. A shorthand and its longhand meet in the same order (#575).
      */
-    private fun build(parent: ComputedStyle, declarations: List<Pair<String, String>>): ComputedStyle {
+    private fun build(
+        parent: ComputedStyle, declarations: List<Pair<String, String>>, custom: Map<String, String> = parent.customProperties,
+        /** The direction that the element's `dir` gives it, over its `direction`. */
+        direction: Direction? = null,
+    ): ComputedStyle {
         val b = Builder(parent)
+        b.custom = custom
         // font-size first: everything else's `em`/`%` resolves against the new size.
         for ((prop, v) in declarations) if (prop == "font-size") resolveFontSize(v, parent.fontSizePt)?.let { b.fontSizePt = it }
-        for ((prop, v) in declarations) if (prop != "font-size") apply(b, prop, v)
+        // The direction next, because a flow-relative side means a different side in each (#1181).
+        for ((prop, v) in declarations) if (prop == "direction") apply(b, prop, v)
+        direction?.let { b.direction = it }
+        for ((prop, v) in declarations) if (prop != "font-size" && prop != "direction") {
+            apply(b, FlowSides.slot(prop, principalMode, b.direction), v)
+        }
         return b.build()
     }
 
@@ -690,9 +749,11 @@ internal class StyleResolver(
     private fun backgrounds(b: Builder) = BackgroundParser { CssValues.length(it, b.fontSizePt, remPt, 0.0, viewportW, viewportH) }
 
     /**
-     * The layer part of the `background` shorthand: for each layer, its image, position, size
-     * after a slash and repeat (#503). As in CSS, the shorthand resets what it does not name
-     * (CSS Backgrounds 3, 3.10).
+     * The `background` shorthand: the colour, and for each layer its image, position, size after a
+     * slash and repeat (#503). As in CSS, the shorthand resets what it does not name, the colour
+     * included, and one with a part that is not valid changes nothing (CSS Backgrounds 3, 3.10;
+     * #1224). A valid image that this engine does not paint leaves the colour beside it, and
+     * without a colour the whole declaration goes, as an engine without that image drops it.
      */
     private fun backgroundShorthand(b: Builder, v: String) {
         val parser = backgrounds(b)
@@ -701,6 +762,8 @@ internal class StyleResolver(
         val xs = ArrayList<CssOffset>()
         val ys = ArrayList<CssOffset>()
         val repeats = ArrayList<Pair<Boolean, Boolean>>()
+        var color: String? = null
+        var unpainted = false
         for (layer in CssParser.splitTopLevel(v, ',').map { it.trim() }) {
             var image: CssBackgroundImage? = null
             val position = ArrayList<String>()
@@ -713,6 +776,13 @@ internal class StyleResolver(
                     image = parser.image(token)
                     continue
                 }
+                if (lower == "none") continue
+                if (UNPAINTED_IMAGES.any { lower.startsWith(it) }) { unpainted = true; continue }
+                if (CssValues.alpha(lower) != null || CssParser.isCurrentColor(lower)) {
+                    if (color != null) return
+                    color = lower
+                    continue
+                }
                 // A slash starts the size, with or without spaces around it.
                 for ((i, part) in lower.split('/').withIndex()) {
                     if (i > 0) inSize = true
@@ -721,6 +791,7 @@ internal class StyleResolver(
                         parser.repeat(part) != null -> repeat = parser.repeat(part)
                         part == "cover" || part == "contain" || part == "auto" -> size += part
                         part in POSITION_WORDS || parser.offset(part) != null -> if (inSize) size += part else position += part
+                        part !in BACKGROUND_WORDS -> return
                     }
                 }
             }
@@ -731,6 +802,9 @@ internal class StyleResolver(
             ys += y
             repeats += repeat ?: (true to true)
         }
+        if (unpainted && color == null) return
+        b.backgroundCurrent = color != null && CssParser.isCurrentColor(color)
+        b.backgroundColor = color?.takeUnless { CssParser.isCurrentColor(it) }?.let(::background)
         // A value with no layer at all still leaves one of each, so a later longhand finds a value for its layers.
         b.bgImages = images
         b.bgSizes = sizes.ifEmpty { listOf(CssBackgroundSize()) }
@@ -815,6 +889,7 @@ internal class StyleResolver(
         return n?.takeIf { it.isFinite() }?.coerceIn(0.0, 1.0)
     }
 
+    /** Applies one declaration to [b], its property already in the layout's axes (see [FlowSides]). */
     private fun apply(b: Builder, prop: String, v: String) {
         // The CSS-wide keywords mean the same on every property, so they are read here (CSS Cascade 4, 7.3, #579).
         when (val keyword = v.trim().lowercase()) {
@@ -842,13 +917,14 @@ internal class StyleResolver(
                 else -> b.italic
             }
             "font-family" -> { b.fontFamily = parseFamily(v); b.fontFamilyNames = specificFamilies(v) }
-            "color" -> CssValues.color(v)?.let { b.color = it }
-            "background-color" -> b.backgroundColor = background(v)
-            "background" -> {
-                CssParser.splitTopLevel(v.trim().replace(WHITESPACE, " "), ' ')
-                    .firstOrNull { CssValues.alpha(it) != null }?.let { b.backgroundColor = background(it) }
-                backgroundShorthand(b, v)
-            }
+            // `currentcolor` on `color` itself is the parent's (CSS Color 4, 6.2), which the builder starts from.
+            "color" -> if (CssParser.isCurrentColor(v)) { b.color = b.parent.color; b.colorAlpha = b.parent.colorAlpha }
+                else inkOf(v)?.let { b.color = it.color; b.colorAlpha = it.alpha }
+            // The reader's text colour changes the colour alone, so transparent text stays hidden (#1231).
+            READER_COLOR_PROPERTY -> CssValues.color(v)?.let { b.color = it }
+            "background-color" -> if (CssParser.isCurrentColor(v)) { b.backgroundColor = null; b.backgroundCurrent = true }
+                else if (CssValues.alpha(v) != null) { b.backgroundColor = background(v); b.backgroundCurrent = false }
+            "background" -> backgroundShorthand(b, v)
             "background-image" -> b.bgImages = backgrounds(b).images(v)
             "transform", "-webkit-transform" -> transforms(b).transform(v)?.let { b.transform = it.takeIf { list -> list.isNotEmpty() } }
             "transform-origin", "-webkit-transform-origin" -> transforms(b).origin(v, backgrounds(b))?.let { b.transformOrigin = it }
@@ -889,7 +965,7 @@ internal class StyleResolver(
             }
             "text-emphasis-color", "-epub-text-emphasis-color", "-webkit-text-emphasis-color" -> when (v.trim().lowercase()) {
                 "currentcolor" -> b.emphasisColor = null
-                else -> CssValues.color(v)?.let { b.emphasisColor = it }
+                else -> inkOf(v)?.let { b.emphasisColor = it }
             }
             // The shorthand sets the style and the colour and leaves the position (3.4).
             "text-emphasis", "-epub-text-emphasis", "-webkit-text-emphasis" ->
@@ -912,16 +988,17 @@ internal class StyleResolver(
                 "auto" -> b.textAlignLast = null
                 else -> parseAlign(v)?.let { b.textAlignLast = it }
             }
-            "text-indent" -> len(refWidthPt)?.let { b.textIndentPt = it }
+            "text-indent" -> len(refInlinePt)?.let { b.textIndentPt = it }
             "line-height" -> resolveLineHeight(b, v)
-            "margin-top" -> len(refWidthPt)?.let { b.marginTop = it }
-            "margin-bottom" -> len(refWidthPt)?.let { b.marginBottom = it }
-            "margin-left" -> if (v.trim().lowercase() == "auto") { b.marginLeftAuto = true; b.marginLeft = 0.0 } else len(refWidthPt)?.let { b.marginLeft = it; b.marginLeftAuto = false }
-            "margin-right" -> if (v.trim().lowercase() == "auto") { b.marginRightAuto = true; b.marginRight = 0.0 } else len(refWidthPt)?.let { b.marginRight = it; b.marginRightAuto = false }
-            "padding-top" -> len(refWidthPt)?.let { b.paddingTop = it }
-            "padding-right" -> len(refWidthPt)?.let { b.paddingRight = it }
-            "padding-bottom" -> len(refWidthPt)?.let { b.paddingBottom = it }
-            "padding-left" -> len(refWidthPt)?.let { b.paddingLeft = it }
+            // An auto margin of a block is 0 before and after it (CSS 2.1, 10.6.3).
+            "margin-top" -> if (v.trim().equals("auto", ignoreCase = true)) b.marginTop = 0.0 else len(refInlinePt)?.let { b.marginTop = it }
+            "margin-bottom" -> if (v.trim().equals("auto", ignoreCase = true)) b.marginBottom = 0.0 else len(refInlinePt)?.let { b.marginBottom = it }
+            "margin-left" -> if (v.trim().lowercase() == "auto") { b.marginLeftAuto = true; b.marginLeft = 0.0 } else len(refInlinePt)?.let { b.marginLeft = it; b.marginLeftAuto = false }
+            "margin-right" -> if (v.trim().lowercase() == "auto") { b.marginRightAuto = true; b.marginRight = 0.0 } else len(refInlinePt)?.let { b.marginRight = it; b.marginRightAuto = false }
+            "padding-top" -> len(refInlinePt)?.let { b.paddingTop = it }
+            "padding-right" -> len(refInlinePt)?.let { b.paddingRight = it }
+            "padding-bottom" -> len(refInlinePt)?.let { b.paddingBottom = it }
+            "padding-left" -> len(refInlinePt)?.let { b.paddingLeft = it }
             "white-space" -> parseWhiteSpace(v)?.let { b.whiteSpace = it }
             "list-style-type" -> parseListType(v)?.let { b.listType = it }
             "vertical-align" -> when (v.trim().lowercase()) {
@@ -940,7 +1017,7 @@ internal class StyleResolver(
                 b.ownLineThrough = "line-through" in s
                 b.ownOverline = "overline" in s
             }
-            "text-decoration-color" -> b.decorationColor = CssValues.color(v)
+            "text-decoration-color" -> if (CssParser.isCurrentColor(v)) b.decorationColor = null else inkOf(v)?.let { b.decorationColor = it }
             "border-top-width" -> borderW(b, v)?.let { b.borderTopW = it }
             "border-right-width" -> borderW(b, v)?.let { b.borderRightW = it }
             "border-bottom-width" -> borderW(b, v)?.let { b.borderBottomW = it }
@@ -949,13 +1026,17 @@ internal class StyleResolver(
             "border-right-style" -> borderStyle(v)?.let { b.borderRightStyle = it }
             "border-bottom-style" -> borderStyle(v)?.let { b.borderBottomStyle = it }
             "border-left-style" -> borderStyle(v)?.let { b.borderLeftStyle = it }
-            "border-top-color" -> CssValues.color(v)?.let { b.borderTopColor = it }
-            "border-right-color" -> CssValues.color(v)?.let { b.borderRightColor = it }
-            "border-bottom-color" -> CssValues.color(v)?.let { b.borderBottomColor = it }
-            "border-left-color" -> CssValues.color(v)?.let { b.borderLeftColor = it }
-            "width" -> b.widthPt = sizeValue(b, v, refWidthPt)
-            "max-width" -> b.maxWidthPt = sizeValue(b, v, refWidthPt)
-            "min-width" -> b.minWidthPt = sizeValue(b, v, refWidthPt)
+            "border-top-color" -> if (CssParser.isCurrentColor(v)) b.borderTopColor = null else inkOf(v)?.let { b.borderTopColor = it }
+            "border-right-color" -> if (CssParser.isCurrentColor(v)) b.borderRightColor = null else inkOf(v)?.let { b.borderRightColor = it }
+            "border-bottom-color" -> if (CssParser.isCurrentColor(v)) b.borderBottomColor = null else inkOf(v)?.let { b.borderBottomColor = it }
+            "border-left-color" -> if (CssParser.isCurrentColor(v)) b.borderLeftColor = null else inkOf(v)?.let { b.borderLeftColor = it }
+            "box-sizing", "-webkit-box-sizing", "-moz-box-sizing" -> when (v.trim().lowercase()) {
+                "border-box" -> b.borderBox = true
+                "content-box" -> b.borderBox = false
+            }
+            "width" -> b.widthPt = sizeValue(b, v, refInlinePt)
+            "max-width" -> b.maxWidthPt = sizeValue(b, v, refInlinePt)
+            "min-width" -> b.minWidthPt = sizeValue(b, v, refInlinePt)
             // Percentage heights resolve against the page CONTENT height (the
             // nearest definite vertical reference in a paginated reader).
             "height" -> b.heightPt = heightValue(b, v)
@@ -967,10 +1048,15 @@ internal class StyleResolver(
             "direction" -> when (v.trim().lowercase()) { "rtl" -> b.direction = Direction.RTL; "ltr" -> b.direction = Direction.LTR }
             "hyphens", "-webkit-hyphens", "-epub-hyphens" -> b.hyphensAuto = v.trim().lowercase() == "auto"
             "float" -> b.cssFloat = when (v.trim().lowercase()) {
-                "left" -> CssFloat.LEFT; "right" -> CssFloat.RIGHT; else -> CssFloat.NONE
+                "left" -> CssFloat.LEFT; "right" -> CssFloat.RIGHT
+                "inline-start" -> if (b.direction == Direction.RTL) CssFloat.RIGHT else CssFloat.LEFT
+                "inline-end" -> if (b.direction == Direction.RTL) CssFloat.LEFT else CssFloat.RIGHT
+                else -> CssFloat.NONE
             }
             "clear" -> b.clear = when (v.trim().lowercase()) {
                 "left" -> CssClear.LEFT; "right" -> CssClear.RIGHT
+                "inline-start" -> if (b.direction == Direction.RTL) CssClear.RIGHT else CssClear.LEFT
+                "inline-end" -> if (b.direction == Direction.RTL) CssClear.LEFT else CssClear.RIGHT
                 "both" -> CssClear.BOTH; else -> CssClear.NONE
             }
             "z-index" -> b.zIndex = v.trim().toIntOrNull()
@@ -994,10 +1080,10 @@ internal class StyleResolver(
                 "absolute" -> CssPosition.ABSOLUTE; "fixed" -> CssPosition.FIXED
                 "relative" -> CssPosition.RELATIVE; else -> CssPosition.STATIC
             }
-            "left" -> b.leftPt = sizeValue(b, v, refWidthPt)
-            "top" -> b.topPt = sizeValue(b, v, refWidthPt)
-            "right" -> b.rightPt = sizeValue(b, v, refWidthPt)
-            "bottom" -> b.bottomPt = sizeValue(b, v, refWidthPt)
+            "left" -> b.leftPt = sizeValue(b, v, refInlinePt)
+            "top" -> b.topPt = sizeValue(b, v, refInlinePt)
+            "right" -> b.rightPt = sizeValue(b, v, refInlinePt)
+            "bottom" -> b.bottomPt = sizeValue(b, v, refInlinePt)
             "image-rendering" -> when (v.trim().lowercase()) {
                 "pixelated", "crisp-edges", "optimizespeed", "-webkit-optimize-contrast", "-moz-crisp-edges" -> b.smoothImages = false
                 "auto", "smooth", "high-quality", "optimizequality" -> b.smoothImages = true
@@ -1005,11 +1091,7 @@ internal class StyleResolver(
             "object-fit" -> b.objectFit = when (v.trim().lowercase()) {
                 "contain" -> ObjectFit.CONTAIN; "cover" -> ObjectFit.COVER; else -> ObjectFit.FILL
             }
-            "writing-mode", "-webkit-writing-mode", "-epub-writing-mode" -> b.writingMode = when (v.trim().lowercase()) {
-                "vertical-rl", "tb-rl", "tb" -> WritingMode.VERTICAL_RL
-                "vertical-lr" -> WritingMode.VERTICAL_LR
-                else -> WritingMode.HORIZONTAL
-            }
+            in WRITING_MODE_NAMES -> writingModeOf(v)?.let { b.writingMode = it }
             "quotes" -> b.quotes = quotesValue(v.trim(), b.quotes)
             "text-transform" -> parseTextTransform(v)?.let { (case, wide) -> b.textTransform = case; b.fullWidth = wide }
             "letter-spacing" -> b.letterSpacingPt =
@@ -1036,11 +1118,11 @@ internal class StyleResolver(
             "border-spacing" -> len(b.fontSizePt)?.let { b.borderSpacingPt = it.coerceAtLeast(0.0) }
             "table-layout" -> b.tableLayoutFixed = v.trim().lowercase() == "fixed"
             else -> if (prop.removePrefix("-webkit-") in FlexValues.PROPERTIES) {
-                FlexValues.apply(b.flex, prop, v) { CssValues.length(it, b.fontSizePt, remPt, refWidthPt, viewportW, viewportH) }?.let { b.flex = it }
+                FlexValues.apply(b.flex, prop, v) { CssValues.length(it, b.fontSizePt, remPt, refInlinePt, viewportW, viewportH) }?.let { b.flex = it }
             } else if (prop.removePrefix("-webkit-") in COLUMN_PROPERTIES) {
                 columnValue(b, prop.removePrefix("-webkit-"), v)
             } else if (prop in GridValues.PROPERTIES) {
-                GridValues.apply(b.grid, prop, v) { CssValues.length(it, b.fontSizePt, remPt, refWidthPt, viewportW, viewportH) }?.let { b.grid = it }
+                GridValues.apply(b.grid, prop, v) { CssValues.length(it, b.fontSizePt, remPt, refInlinePt, viewportW, viewportH) }?.let { b.grid = it }
             }
         }
     }
@@ -1061,10 +1143,10 @@ internal class StyleResolver(
             "font-style" -> dst.italic = src.italic
             "font-family" -> { dst.fontFamily = src.fontFamily; dst.fontFamilyNames = src.fontFamilyNames }
             "font-variant", "font-variant-caps" -> dst.smallCaps = src.smallCaps
-            "color" -> dst.color = src.color
-            "background-color" -> dst.backgroundColor = src.backgroundColor
+            "color" -> { dst.color = src.color; dst.colorAlpha = src.colorAlpha }
+            "background-color" -> { dst.backgroundColor = src.backgroundColor; dst.backgroundCurrent = src.backgroundCurrent }
             "background" -> {
-                dst.backgroundColor = src.backgroundColor; dst.bgImages = src.bgImages; dst.bgSizes = src.bgSizes
+                dst.backgroundColor = src.backgroundColor; dst.backgroundCurrent = src.backgroundCurrent; dst.bgImages = src.bgImages; dst.bgSizes = src.bgSizes
                 dst.bgXs = src.bgXs; dst.bgYs = src.bgYs; dst.bgRepeats = src.bgRepeats
             }
             "background-image" -> dst.bgImages = src.bgImages
@@ -1134,6 +1216,7 @@ internal class StyleResolver(
             "border-collapse" -> dst.borderCollapse = src.borderCollapse
             "border-spacing" -> dst.borderSpacingPt = src.borderSpacingPt
             "box-shadow" -> dst.shadows = src.shadows
+            "box-sizing", "-moz-box-sizing" -> dst.borderBox = src.borderBox
             "width" -> dst.widthPt = src.widthPt
             "min-width" -> dst.minWidthPt = src.minWidthPt
             "max-width" -> dst.maxWidthPt = src.maxWidthPt
@@ -1211,7 +1294,7 @@ internal class StyleResolver(
         "thin" -> 0.75
         "medium" -> 2.25
         "thick" -> 3.75
-        else -> CssValues.length(v, b.fontSizePt, remPt, refWidthPt, viewportW, viewportH)
+        else -> CssValues.length(v, b.fontSizePt, remPt, refInlinePt, viewportW, viewportH)
     }
 
     /** A `border-style` value, or null for one that is not a style, which leaves the declaration out. */
@@ -1233,10 +1316,11 @@ internal class StyleResolver(
     private fun columnValue(b: Builder, prop: String, v: String) {
         val t = v.trim().lowercase()
         fun count(w: String): Int? = w.toIntOrNull()?.takeIf { it >= 1 }
-        fun width(w: String): Double? = CssValues.length(w, b.fontSizePt, remPt, refWidthPt, viewportW, viewportH)?.takeIf { it > 0.0 && it.isFinite() }
+        fun width(w: String): Double? = CssValues.length(w, b.fontSizePt, remPt, refInlinePt, viewportW, viewportH)?.takeIf { it > 0.0 && it.isFinite() }
         fun rule(w: String): Boolean {
             borderStyle(w)?.let { b.ruleStyle = it; return true }
-            CssValues.color(w)?.let { b.ruleColor = it; return true }
+            if (CssParser.isCurrentColor(w)) { b.ruleColor = null; return true }
+            inkOf(w)?.let { b.ruleColor = it; return true }
             borderW(b, w)?.takeIf { it >= 0.0 }?.let { b.ruleWidth = it; return true }
             return false
         }
@@ -1261,7 +1345,7 @@ internal class StyleResolver(
             }
             "column-rule-width" -> borderW(b, t)?.takeIf { it >= 0.0 }?.let { b.ruleWidth = it }
             "column-rule-style" -> borderStyle(t)?.let { b.ruleStyle = it }
-            "column-rule-color" -> CssValues.color(t)?.let { b.ruleColor = it }
+            "column-rule-color" -> if (CssParser.isCurrentColor(t)) b.ruleColor = null else inkOf(t)?.let { b.ruleColor = it }
             "column-span" -> when (t) {
                 "all" -> b.columnSpanAll = true
                 "none" -> b.columnSpanAll = false
@@ -1274,14 +1358,14 @@ internal class StyleResolver(
         else -> CssValues.length(v, b.fontSizePt, remPt, ref, viewportW, viewportH)
     }
 
-    /** Vertical size: percentages against [refHeightPt] (null when it is 0). */
+    /** Block size: percentages against [refBlockPt] (null when it is 0). */
     private fun heightValue(b: Builder, v: String): Double? {
         val s = v.trim()
         if (s.endsWith("%")) {
-            if (refHeightPt <= 0.0) return null
-            return s.dropLast(1).toDoubleOrNull()?.let { it / 100.0 * refHeightPt }
+            if (refBlockPt <= 0.0) return null
+            return s.dropLast(1).toDoubleOrNull()?.let { it / 100.0 * refBlockPt }
         }
-        return sizeValue(b, s, refHeightPt)
+        return sizeValue(b, s, refBlockPt)
     }
 
     /** The size [v] gives, or null for a value this resolver cannot read. */
@@ -1370,12 +1454,11 @@ internal class StyleResolver(
         return names
     }
 
+    /** The colour [v] names with its alpha, black at 0 for `transparent` (CSS Color 4, 6.4; #1231), or null for one it cannot read. */
+    private fun inkOf(v: String): CssColor? = CssValues.alpha(v)?.let { CssColor(CssValues.color(v) ?: CssColor.BLACK.color, it) }
+
     /** A background colour with its alpha, or null for a transparent or unreadable one (#253). */
-    private fun background(v: String): CssBackground? {
-        val color = CssValues.color(v) ?: return null
-        val alpha = CssValues.alpha(v) ?: 1.0
-        return if (alpha > 0.0) CssBackground(color, alpha) else null
-    }
+    private fun background(v: String): CssColor? = inkOf(v)?.takeIf { it.alpha > 0.0 }
 
     private fun parseFamily(v: String): GenericFont {
         // A quoted name is a family name even when it reads like a generic one.
@@ -1442,10 +1525,10 @@ internal class StyleResolver(
      * The `text-emphasis` shorthand: a style, `none` or neither, and a colour or none, in either
      * order (3.4). A part it leaves out takes its initial value: no marks, or the text's colour.
      */
-    private fun parseEmphasis(v: String): Pair<EmphasisStyle?, RgbColor?>? {
+    private fun parseEmphasis(v: String): Pair<EmphasisStyle?, CssColor?>? {
         val style = ArrayList<String>()
         var none = false
-        var color: RgbColor? = null
+        var color: CssColor? = null
         var sawColor = false
         for (w in words(v)) {
             val k = w.lowercase()
@@ -1457,7 +1540,7 @@ internal class StyleResolver(
                 }
                 sawColor -> return null
                 k == "currentcolor" -> sawColor = true
-                else -> { color = CssValues.color(w) ?: return null; sawColor = true }
+                else -> { color = inkOf(w) ?: return null; sawColor = true }
             }
         }
         if (!none && style.isEmpty() && !sawColor) return null
@@ -1541,12 +1624,15 @@ internal class StyleResolver(
 
     /** Mutable working style: inherited fields seeded from the parent, the rest initial. */
     private inner class Builder(val parent: ComputedStyle) {
+        /** The custom properties of the element, resolved (#1180). */
+        var custom: Map<String, String> = parent.customProperties
         var fontSizePt = parent.fontSizePt
         var bold = parent.bold
         var fontWeight = parent.fontWeight // inherited
         var italic = parent.italic
         var fontFamily = parent.fontFamily
         var color = parent.color
+        var colorAlpha = parent.colorAlpha
         var textAlign = parent.textAlign
         var textIndentPt = parent.textIndentPt
         /** The width percentages of this element by property, of which only `text-indent` inherits (#838). */
@@ -1560,9 +1646,10 @@ internal class StyleResolver(
         var ownUnderline = false
         var ownLineThrough = false
         var ownOverline = false
-        var decorationColor: RgbColor? = null
+        var decorationColor: CssColor? = null
         var display = Display.INLINE
-        var backgroundColor: CssBackground? = null
+        var backgroundColor: CssColor? = null
+        var backgroundCurrent = false // `background-color: currentcolor`
         var marginTop = 0.0; var marginRight = 0.0; var marginBottom = 0.0; var marginLeft = 0.0
         var paddingTop = 0.0; var paddingRight = 0.0; var paddingBottom = 0.0; var paddingLeft = 0.0
         var verticalAlign = CssVAlign.BASELINE
@@ -1570,9 +1657,10 @@ internal class StyleResolver(
         var borderTopW = 2.25; var borderRightW = 2.25; var borderBottomW = 2.25; var borderLeftW = 2.25
         var borderTopStyle = BorderStyle.NONE; var borderRightStyle = BorderStyle.NONE
         var borderBottomStyle = BorderStyle.NONE; var borderLeftStyle = BorderStyle.NONE
-        var borderTopColor: RgbColor? = null; var borderRightColor: RgbColor? = null
-        var borderBottomColor: RgbColor? = null; var borderLeftColor: RgbColor? = null
+        var borderTopColor: CssColor? = null; var borderRightColor: CssColor? = null
+        var borderBottomColor: CssColor? = null; var borderLeftColor: CssColor? = null
         var widthPt: Double? = null; var heightPt: Double? = null; var maxWidthPt: Double? = null
+        var borderBox = false // not inherited
         var breakBefore = false; var breakAfter = false; var breakInsideAvoid = false
         var marginLeftAuto = false; var marginRightAuto = false
         var fontFamilyNames = parent.fontFamilyNames
@@ -1616,7 +1704,7 @@ internal class StyleResolver(
         var columnWidth: Double? = null // not inherited
         var ruleWidth = 2.25 // medium; not inherited
         var ruleStyle = BorderStyle.NONE // not inherited
-        var ruleColor: io.github.yuroyami.kitepdf.core.render.RgbColor? = null // currentColor; not inherited
+        var ruleColor: CssColor? = null // currentColor; not inherited
         var columnSpanAll = false // not inherited
         var quotes = parent.quotes // inherited
         var textAlignLast = parent.textAlignLast // inherited
@@ -1639,17 +1727,22 @@ internal class StyleResolver(
             s.percents?.let { percents.putAll(it) }
             display = s.display; backgroundColor = s.backgroundColor
             ownUnderline = s.underline != null; ownLineThrough = s.lineThrough != null; ownOverline = s.overline != null
-            decorationColor = (s.underline ?: s.lineThrough ?: s.overline)?.color
+            decorationColor = (s.underline ?: s.lineThrough ?: s.overline)?.let { CssColor(it.color, it.alpha) }
             marginTop = s.marginTopPt; marginRight = s.marginRightPt; marginBottom = s.marginBottomPt; marginLeft = s.marginLeftPt
             marginLeftAuto = s.marginLeftAuto; marginRightAuto = s.marginRightAuto
             paddingTop = s.paddingTopPt; paddingRight = s.paddingRightPt; paddingBottom = s.paddingBottomPt; paddingLeft = s.paddingLeftPt
             verticalAlign = s.verticalAlign
-            borderTopW = s.borderTop.width; borderTopStyle = s.borderTop.style; borderTopColor = s.borderTop.color
-            borderRightW = s.borderRight.width; borderRightStyle = s.borderRight.style; borderRightColor = s.borderRight.color
-            borderBottomW = s.borderBottom.width; borderBottomStyle = s.borderBottom.style; borderBottomColor = s.borderBottom.color
-            borderLeftW = s.borderLeft.width; borderLeftStyle = s.borderLeft.style; borderLeftColor = s.borderLeft.color
+            borderTopW = s.borderTop.width; borderTopStyle = s.borderTop.style; borderTopColor = s.borderTop.let { CssColor(it.color, it.alpha) }
+            borderRightW = s.borderRight.width; borderRightStyle = s.borderRight.style; borderRightColor = s.borderRight.let { CssColor(it.color, it.alpha) }
+            borderBottomW = s.borderBottom.width; borderBottomStyle = s.borderBottom.style; borderBottomColor = s.borderBottom.let { CssColor(it.color, it.alpha) }
+            borderLeftW = s.borderLeft.width; borderLeftStyle = s.borderLeft.style; borderLeftColor = s.borderLeft.let { CssColor(it.color, it.alpha) }
             widthPt = s.widthPt; heightPt = s.heightPt; maxWidthPt = s.maxWidthPt
             minWidthPt = s.minWidthPt; minHeightPt = s.minHeightPt; maxHeightPt = s.maxHeightPt
+            borderBox = s.borderBox != null
+            s.borderBox?.let {
+                widthPt = it.width; heightPt = it.height; maxWidthPt = it.maxWidth
+                minWidthPt = it.minWidth; minHeightPt = it.minHeight; maxHeightPt = it.maxHeight
+            }
             breakBefore = s.breakBefore; breakAfter = s.breakAfter; breakInsideAvoid = s.breakInsideAvoid
             position = s.position; leftPt = s.leftPt; topPt = s.topPt; rightPt = s.rightPt; bottomPt = s.bottomPt
             objectFit = s.objectFit; cssFloat = s.cssFloat; clear = s.clear; tableLayoutFixed = s.tableLayoutFixed
@@ -1662,7 +1755,7 @@ internal class StyleResolver(
             }
             transform = s.transform; transformOrigin = s.transformOrigin; flex = s.flex; grid = s.grid
             columnCount = s.columns.count; columnWidth = s.columns.width; columnSpanAll = s.columns.spanAll
-            s.columns.rule?.let { ruleWidth = it.width; ruleStyle = it.style; ruleColor = it.color }
+            s.columns.rule?.let { ruleWidth = it.width; ruleStyle = it.style; ruleColor = CssColor(it.color, it.alpha) }
         }
 
         fun build(): ComputedStyle {
@@ -1678,7 +1771,10 @@ internal class StyleResolver(
             // CSS Text Decoration 3, 2.1: lines reach in-flow descendants only, never the
             // contents of an inline block or of a floated or positioned box (#265).
             val inherits = display != Display.INLINE_BLOCK && !outOfFlow
-            val own = DecorationLine(decorationColor ?: color, fontSizePt, raised = verticalAlign != CssVAlign.BASELINE)
+            val ink = CssColor(color, colorAlpha)
+            val line = decorationColor ?: ink
+            val own = DecorationLine(line.color, fontSizePt, raised = verticalAlign != CssVAlign.BASELINE, alpha = line.alpha)
+            fun edge(width: Double, own: CssColor?, style: BorderStyle) = (own ?: ink).let { Edge(width, it.color, style, it.alpha) }
             val underline = if (ownUnderline) own.copy(position = underlinePosition) else parent.underline.takeIf { inherits }
             val lineThrough = if (ownLineThrough) own else parent.lineThrough.takeIf { inherits }
             // An overline switches sides with a vertical underline that moves to the right (3.4).
@@ -1690,15 +1786,15 @@ internal class StyleResolver(
                 if (display == Display.INLINE &&
                     (position == CssPosition.ABSOLUTE || position == CssPosition.FIXED)
                 ) Display.BLOCK else display,
-                fontSizePt, bold, italic, fontFamily, color, backgroundColor,
+                fontSizePt, bold, italic, fontFamily, color, if (backgroundCurrent) ink.takeIf { it.alpha > 0.0 } else backgroundColor,
                 textAlign, textIndentPt, lineHeightFactor?.let { it * fontSizePt } ?: lineHeightPt,
                 marginTop, marginRight, marginBottom, marginLeft,
                 paddingTop, paddingRight, paddingBottom, paddingLeft,
                 whiteSpace, listType, verticalAlign, underline,
-                Edge(borderTopW, borderTopColor ?: color, borderTopStyle),
-                Edge(borderRightW, borderRightColor ?: color, borderRightStyle),
-                Edge(borderBottomW, borderBottomColor ?: color, borderBottomStyle),
-                Edge(borderLeftW, borderLeftColor ?: color, borderLeftStyle),
+                edge(borderTopW, borderTopColor, borderTopStyle),
+                edge(borderRightW, borderRightColor, borderRightStyle),
+                edge(borderBottomW, borderBottomColor, borderBottomStyle),
+                edge(borderLeftW, borderLeftColor, borderLeftStyle),
                 widthPt, heightPt, maxWidthPt,
                 breakBefore, breakAfter, breakInsideAvoid,
                 marginLeftAuto, marginRightAuto,
@@ -1721,7 +1817,7 @@ internal class StyleResolver(
                 flex, grid,
                 Columns(
                     count = columnCount, width = columnWidth,
-                    rule = Edge(ruleWidth, ruleColor ?: color, ruleStyle).takeIf { it.visible && ruleWidth > 0.0 },
+                    rule = edge(ruleWidth, ruleColor, ruleStyle).takeIf { it.visible && ruleWidth > 0.0 },
                     spanAll = columnSpanAll,
                 ),
                 quotes = quotes,
@@ -1744,7 +1840,11 @@ internal class StyleResolver(
                 tabLengthPt = tabLengthPt,
                 lineHeightFactor = lineHeightFactor,
                 language = language,
-            )
+                customProperties = custom,
+                flow = principalMode,
+                borderBox = if (borderBox) BorderBoxSizes(widthPt, minWidthPt, maxWidthPt, heightPt, minHeightPt, maxHeightPt) else null,
+                colorAlpha = colorAlpha,
+            ).withContentSizes()
         }
     }
 
@@ -1791,6 +1891,11 @@ internal class StyleResolver(
             "open-quote" to ContentPart.OpenQuote, "close-quote" to ContentPart.CloseQuote,
             "no-open-quote" to ContentPart.NoOpenQuote, "no-close-quote" to ContentPart.NoCloseQuote,
         )
+        /** The images of CSS Images 3 and 4 that a valid `background` may hold and this engine does not paint. */
+        val UNPAINTED_IMAGES = listOf("radial-gradient(", "conic-gradient(", "repeating-", "image-set(", "cross-fade(")
+        /** The attachments and boxes of a `background` layer, which are read and change nothing here. */
+        val BACKGROUND_WORDS = setOf("scroll", "fixed", "local", "border-box", "padding-box", "content-box")
+        val WRITING_MODE_NAMES = setOf("writing-mode", "-webkit-writing-mode", "-epub-writing-mode")
         val POSITION_WORDS = setOf("left", "right", "top", "bottom", "center")
         const val INLINE_SPEC = 0xFFFFFF
         val WHITESPACE = Regex("[ \\t\\n\\u000B\\u000C\\r]+")

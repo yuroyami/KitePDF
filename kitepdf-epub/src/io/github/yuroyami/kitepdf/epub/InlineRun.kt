@@ -2,7 +2,7 @@ package io.github.yuroyami.kitepdf.epub
 
 import io.github.yuroyami.kitepdf.core.xml.KiteXmlNode
 
-import io.github.yuroyami.kitepdf.epub.css.CssBackground
+import io.github.yuroyami.kitepdf.epub.css.CssColor
 import io.github.yuroyami.kitepdf.epub.css.CssVAlign
 import io.github.yuroyami.kitepdf.epub.css.DecorationLine
 import io.github.yuroyami.kitepdf.epub.css.Emphasis
@@ -14,6 +14,7 @@ import io.github.yuroyami.kitepdf.core.render.RgbColor
 import io.github.yuroyami.kitepdf.svg.SvgImage
 import io.github.yuroyami.kitepdf.epub.css.Edge
 import io.github.yuroyami.kitepdf.epub.css.ComputedStyle
+import io.github.yuroyami.kitepdf.epub.css.WritingMode
 import io.github.yuroyami.kitepdf.epub.css.within
 
 /**
@@ -35,7 +36,10 @@ internal class InlineBox(
     val borderRight: Edge get() = style.borderRight
     val borderBottom: Edge get() = style.borderBottom
     val borderLeft: Edge get() = style.borderLeft
-    val background: CssBackground? get() = style.backgroundColor
+    /** The block-side borders by where they stand to the line: over it and under it, which are turned in `vertical-lr`, whose lines have their over side at their end. */
+    val lineOver: Edge get() = if (style.flow == WritingMode.VERTICAL_LR) borderBottom else borderTop
+    val lineUnder: Edge get() = if (style.flow == WritingMode.VERTICAL_LR) borderTop else borderBottom
+    val background: CssColor? get() = style.backgroundColor
 
     /**
      * The box's sizes, padding and margins in a containing block [containingWidth] wide: a
@@ -81,6 +85,8 @@ internal data class InlineRun(
      */
     val rubyGroup: Int = -1,
     val rubyText: String? = null,
+    /** Whether the reading paints: the `visibility` of its own `<rt>`, not of the base (CSS 2.1, 11.2; #1197). */
+    val rubyVisible: Boolean = true,
     /**
      * Link target when this run sits inside `<a href>`: an external URL kept
      * verbatim, or an internal target resolved to `zip/path.xhtml#fragment`.
@@ -138,7 +144,7 @@ internal data class InlineRun(
      */
     val combineGroup: Int = -1,
     /** Inline box background, including the nearest painted inline ancestor. */
-    val backgroundColor: CssBackground? = null,
+    val backgroundColor: CssColor? = null,
     /** The inline-block this run's text is inside, which lays out as one unit on its line, or null (#840). */
     val box: InlineBox? = null,
     /** The pronunciation of the element this run's text belongs to, or null (#39). */
@@ -163,7 +169,14 @@ internal data class InlineRun(
      * (`unicode-bidi`), outermost first (#932). Each scope is one element, by identity.
      */
     val bidi: List<BidiScope> = emptyList(),
+    /** The alpha of [color] (#1231). */
+    val colorAlpha: Double = 1.0,
+    /** False for `visibility: hidden`: the run keeps its room and paints nothing (CSS 2.1, 11.2; #1197). */
+    val visible: Boolean = true,
 ) {
+    /** [color] with its alpha, one object for the run's cells to share. */
+    val ink: CssColor = CssColor(color, colorAlpha)
+
     companion object {
         val BLACK = RgbColor(0.0, 0.0, 0.0)
     }

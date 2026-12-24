@@ -3,7 +3,7 @@ package io.github.yuroyami.kitepdf.epub
 import io.github.yuroyami.kitepdf.svg.SvgImage
 
 import io.github.yuroyami.kitepdf.epub.css.ComputedStyle
-import io.github.yuroyami.kitepdf.epub.css.CssBackground
+import io.github.yuroyami.kitepdf.epub.css.CssColor
 import io.github.yuroyami.kitepdf.epub.css.DecorationLine
 import io.github.yuroyami.kitepdf.epub.css.ObjectFit
 import io.github.yuroyami.kitepdf.epub.css.TextOrientation
@@ -99,7 +99,7 @@ internal class TextBlockBox(
     override val style: ComputedStyle,
     val runs: List<InlineRun>,
     val marker: String? = null,
-    val markerColor: RgbColor = RgbColor(0.0, 0.0, 0.0),
+    val markerColor: CssColor = CssColor.BLACK,
 ) : LayoutBox() {
     var lines: List<PositionedLine> = emptyList()
     /** Reader-origin source offset at which a fresh page begins, without changing the text. */
@@ -178,7 +178,7 @@ internal class PlacedRun(
     val href: String? = null,
     val lineThrough: DecorationLine? = null,
     val overline: DecorationLine? = null,
-    val backgroundColor: CssBackground? = null,
+    val backgroundColor: CssColor? = null,
     /** An inline-block's box, which this run of no glyphs paints behind the box's text, with its padding and border (#840). */
     val box: InlineBox? = null,
     /** For a [box] run: where the border box's bottom edge is, up from the run's baseline, and how tall the border box is. */
@@ -211,6 +211,10 @@ internal class PlacedRun(
      * chapter through these, so a text range follows its words through a reflow (#944).
      */
     val sources: IntArray? = null,
+    /** The alpha of [color] (#1231). */
+    val alpha: Double = 1.0,
+    /** False for `visibility: hidden` (see [InlineRun.visible]). */
+    val visible: Boolean = true,
 )
 
 /**
@@ -236,6 +240,8 @@ internal class PlacedImage(
     val smooth: Boolean = true,
     /** How far above the line's baseline the image's bottom sits: an inline-block around it moves it (#840). */
     val rise: Double = 0.0,
+    /** False for `visibility: hidden` (see [InlineRun.visible]). */
+    val visible: Boolean = true,
 )
 
 /** A formula placed on a line, its baseline on the line's, at document-space inline position [x] (#32). */
@@ -246,6 +252,10 @@ internal class PlacedMath(
     val color: RgbColor,
     /** What the reading order says for the formula: its `alttext`, or a linear form of it. */
     val text: String,
+    /** The alpha of [color] (#1231). */
+    val alpha: Double = 1.0,
+    /** False for `visibility: hidden` (see [InlineRun.visible]). */
+    val visible: Boolean = true,
 )
 
 /** A laid-out line inside a [TextBlockBox]; [yTop] is absolute document-down. */
