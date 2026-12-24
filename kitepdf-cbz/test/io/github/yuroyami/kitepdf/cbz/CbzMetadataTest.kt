@@ -1,6 +1,8 @@
 package io.github.yuroyami.kitepdf.cbz
 
 import io.github.yuroyami.kitepdf.core.KiteBookmark
+import io.github.yuroyami.kitepdf.core.KiteRectangle
+import io.github.yuroyami.kitepdf.core.KiteRole
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -36,6 +38,27 @@ class CbzMetadataTest {
         assertEquals("Part <one>", info.summary)
         assertEquals("2", info.fields["storyarcnumber"])
         assertEquals(3, doc.pageCount)
+    }
+
+    /** A scan has no words, so a page is one picture with what ComicInfo says of it (#1390). */
+    @Test
+    fun a_page_is_heard_as_one_picture_with_its_bookmark() {
+        val doc = book("""
+            <ComicInfo><LanguageISO>ja</LanguageISO><Pages>
+              <Page Image="0" Bookmark=" Cover " Type="FrontCover"/>
+              <Page Image="2" Type="Story"/>
+            </Pages></ComicInfo>
+        """.encodeToByteArray())
+        val items = doc.pages.map { it.readingOrder().single() }
+        assertTrue(items.all { it.role == KiteRole.IMAGE && it.language == "ja" && it.description == null })
+        assertEquals(listOf("Cover", "", ""), items.map { it.text })
+        assertEquals(listOf("FrontCover", null, "Story"), items.map { it.sourceType })
+        assertEquals(KiteRectangle(0.0, 0.0, 2.0, 1.0).toString(), items[0].bounds.toString())
+
+        val bare = CbzDocument.open(CbzFixtures.comic("1.bmp" to CbzFixtures.bmp2x1())).pages.single().readingOrder().single()
+        assertEquals("", bare.text)
+        assertNull(bare.sourceType)
+        assertNull(bare.language)
     }
 
     @Test

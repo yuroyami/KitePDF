@@ -43,10 +43,11 @@ public class CbzDocument private constructor(
     /** Lightweight source keys outlive decoded scans without retaining the archive (#371). */
     private val imageIdentities = KiteImageIdentity()
 
-    override val pages: List<KitePage> = entryNames.map { name ->
+    override val pages: List<KitePage> = entryNames.mapIndexed { index, name ->
         CbzPage(
             { archive.read(name) }, name, readHeader = { archive.readPrefix(name, HEADER_BYTES) },
             decoded = decoded, imageIdentity = imageIdentities.child(name),
+            said = { comicMetadata.let { comic -> comic?.pages?.firstOrNull { it.image == index } to comic?.language } },
         )
     }
 
