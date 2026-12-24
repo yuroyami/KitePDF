@@ -867,11 +867,8 @@ public class PdfEditor internal constructor(
     /** The appearance [flatten] draws for [annot], as an indirect stream, or null when it has none. */
     private fun flattenAppearance(annot: io.github.yuroyami.kitepdf.PdfAnnotation, dict: PdfDictionary, needs: Boolean): PdfReference? {
         if (needs && annot.subtype == io.github.yuroyami.kitepdf.PdfAnnotation.Subtype.Widget) {
-            val type = FieldAppearance.fieldTypeOf(dict, effective)
             // A value that no standard font has the letters of keeps the look it has, or stays in the form (#1092).
-            if ((type == "Tx" || type == "Ch") && PdfText.drawable(FieldAppearance.valueOf(dict, effective))) {
-                FieldAppearance.synthesize(dict, annot.rect.width, annot.rect.height, effective)?.let { return addObject(it) }
-            }
+            FieldAppearance.fromValue(dict, annot.rect.width, annot.rect.height, effective, acroFormDict())?.let { return addObject(it) }
         }
         val n = dict.getDict("AP", effective)?.get("N") ?: return null
         val chosen = when (val resolved = n.resolve(effective)) {

@@ -210,4 +210,33 @@ class FlattenTest {
         assertEquals("SECRETV", out.formField("secret")!!.value)
         assertEquals(2, out.formField("both")!!.widgets.size)
     }
+
+    /** A drop-down list and a list box with paired options, and a drop-down list whose value no option has. */
+    private fun choices(need: Boolean): ByteArray {
+        fun look(text: String) = TestPdf.stream("BT /Helv 10 Tf 2 5 Td ($text) Tj ET", "/Type /XObject /Subtype /Form /BBox [0 0 100 20] /Resources << /Font << /Helv 13 0 R >> >>")
+        return TestPdf.build(
+            listOf(
+                "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [4 0 R 5 0 R 6 0 R] /NeedAppearances $need /DA (/Helv 10 Tf 0 g) /DR << /Font << /Helv 13 0 R >> >> >> >>",
+                "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Annots [7 0 R 5 0 R 6 0 R] >>",
+                "<< /FT /Ch /Ff 131072 /T (combo) /Opt [[(a) (Alpha)] [(b) (Beta)]] /V (b) /Kids [7 0 R] >>",
+                "<< /Type /Annot /Subtype /Widget /FT /Ch /T (list) /Opt [[(x) (Xylo)] [(y) (Yoyo)]] /V (y) /Rect [10 80 110 130] /F 4 /AP << /N 9 0 R >> >>",
+                "<< /Type /Annot /Subtype /Widget /FT /Ch /Ff 131072 /T (odd) /Opt [[(p) (Papa)]] /V (Quebec) /Rect [10 40 110 60] /F 4 /AP << /N 10 0 R >> >>",
+                "<< /Type /Annot /Subtype /Widget /Parent 4 0 R /Rect [10 150 110 170] /F 4 /AP << /N 8 0 R >> >>",
+                look("Beta"), look("Yoyo"), look("Quebec"),
+                TestPdf.stream(""), TestPdf.stream(""),
+                "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+            ),
+        )
+    }
+
+    @Test
+    fun a_choice_field_flattens_to_the_text_of_its_option() {
+        for (need in listOf(true, false)) {
+            val doc = PdfDocument.open(choices(need))
+            val lines = PdfDocument.open(doc.edit().apply { flatten() }.saveRewritten()).pages[0].extractText().lines().map { it.trim() }.filter { it.isNotEmpty() }
+            assertTrue(listOf("Beta", "Yoyo", "Quebec").all { it in lines } && "b" !in lines && "y" !in lines, "$need: $lines")
+            if (need) assertTrue("Xylo" in lines, "a list box shows its other rows: $lines")
+        }
+    }
 }

@@ -294,6 +294,25 @@ public class PdfFormField internal constructor(
             return dict to ref
         }
 
+        /**
+         * The choice field that [widget] shows, read from the widget itself, so it can be one that an editor
+         * changed or copied, or null when it shows another kind. [form] is the `/AcroForm` whose `/DA` and
+         * `/Q` it falls back to.
+         */
+        internal fun choiceOf(widget: PdfDictionary, refs: IndirectResolver, form: PdfDictionary?): PdfFormField? {
+            val (node, _) = ownerOf(widget, null, refs)
+            if ((inheritedValue(node, "FT", refs) as? PdfName)?.value != "Ch") return null
+            val out = ArrayList<PdfFormField>()
+            skipIfBroken {
+                walk(
+                    node, null, refs, parentName = null, inhFT = "Ch", inhDA = inheritedText(node, "DA", refs) ?: form?.getText("DA", refs),
+                    inhFf = inheritedValue(node, "Ff", refs)?.asLongOrNull()?.toInt() ?: 0, inhV = null,
+                    inhQ = inheritedValue(node, "Q", refs)?.asLongOrNull()?.toInt() ?: form?.getInt("Q", refs)?.toInt() ?: 0, out,
+                )
+            }
+            return out.firstOrNull { field -> field.widgets.any { it.dict === widget } } ?: out.firstOrNull()
+        }
+
         /** The dotted name of everything above [node], so a stray widget keeps its full name. */
         private fun parentChainName(node: PdfDictionary, refs: IndirectResolver): String? {
             val names = ArrayList<String>()

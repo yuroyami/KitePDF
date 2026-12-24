@@ -481,6 +481,26 @@ internal object FieldAppearance {
         return if (hasBorderColor) 1.0 else 0.0
     }
 
+    /**
+     * The appearance that shows the value of [widget] of a text or choice field, as the renderer draws it for
+     * `/NeedAppearances` (ISO 32000-1, 12.7.2, Table 218). Null for another field, and for a value that
+     * no standard font has the letters of. [form] is the `/AcroForm` of the widget, for its defaults.
+     */
+    internal fun fromValue(widget: PdfDictionary, width: Double, height: Double, refs: IndirectResolver, form: PdfDictionary?): PdfStream? {
+        when (fieldTypeOf(widget, refs)) {
+            "Tx" -> return if (PdfText.drawable(valueOf(widget, refs))) synthesize(widget, width, height, refs) else null
+            "Ch" -> {}
+            else -> return null
+        }
+        // The option's text shows, and /V holds its export value (12.7.4.4).
+        val field = io.github.yuroyami.kitepdf.PdfFormField.choiceOf(widget, refs, form) ?: return null
+        val selection = field.choiceSelection
+        val shown = if (field.isCombo) listOf(io.github.yuroyami.kitepdf.render.ChoiceAppearance.shownText(field, selection))
+        else field.choiceOptions.map { it.label } + selection.unresolvedValues
+        if (!shown.all(PdfText::drawable)) return null
+        return io.github.yuroyami.kitepdf.render.ChoiceAppearance.build(field, selection, widget, width, height, refs)
+    }
+
     /** The value that [widget] shows, its own or the one of its field, as text. */
     internal fun valueOf(widget: PdfDictionary, refs: IndirectResolver): String = valueText(inherited(widget, "V", refs), refs)
 

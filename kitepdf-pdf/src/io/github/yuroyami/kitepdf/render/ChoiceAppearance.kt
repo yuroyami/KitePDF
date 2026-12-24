@@ -16,16 +16,19 @@ import io.github.yuroyami.kitepdf.writer.StandardFont
 
 /** Live choice appearances preserve export/display distinctions (ISO 32000-1, 12.7.4.4). */
 internal object ChoiceAppearance {
+    /** The text that a drop-down list shows for [selection]: the label of the option, or a value that no option has. */
+    fun shownText(field: PdfFormField, selection: PdfChoiceSelection): String =
+        selection.freeText ?: selection.indices.firstOrNull()?.let { index ->
+            field.choiceOptions.firstOrNull { it.index == index }?.label
+        } ?: selection.unresolvedValues.firstOrNull() ?: ""
+
     fun build(
         field: PdfFormField, selection: PdfChoiceSelection, widget: PdfDictionary,
         width: Double, height: Double, refs: IndirectResolver,
         /** The font of the app and its object, in place of Helvetica (#1092). */
         custom: FieldFont? = null, fontObject: PdfObject? = null,
     ): PdfStream? {
-        val display = selection.freeText ?: selection.indices.firstOrNull()?.let { index ->
-            field.choiceOptions.firstOrNull { it.index == index }?.label
-        } ?: selection.unresolvedValues.firstOrNull() ?: ""
-        if (field.isCombo) return FieldAppearance.synthesize(widget, width, height, refs, valueOverride = display)
+        if (field.isCombo) return FieldAppearance.synthesize(widget, width, height, refs, valueOverride = shownText(field, selection))
         val base = FieldAppearance.synthesize(widget, width, height, refs, valueOverride = "") ?: return null
         val da = FieldAppearance.parseDA(field.defaultAppearance)
         val size = if (da.fontSize > 0.0) da.fontSize else 12.0
