@@ -232,3 +232,19 @@ public final class io/github/yuroyami/kitepdf/javascript/PdfScriptRunner$Keystro
 	public final fun getValue ()Ljava/lang/String;
 }
 
+public final class io/github/yuroyami/kitepdf/javascript/SvgScriptRunner : io/github/yuroyami/kitepdf/core/KiteScriptHandler, java/lang/AutoCloseable {
+	public fun <init> (Lio/github/yuroyami/kitepdf/svg/SvgDocument;Lio/github/yuroyami/kitepdf/javascript/EpubScriptPolicy;Lkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function2;)V
+	public synthetic fun <init> (Lio/github/yuroyami/kitepdf/svg/SvgDocument;Lio/github/yuroyami/kitepdf/javascript/EpubScriptPolicy;Lkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function2;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun chapterOpened (ILkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun close ()V
+	public final fun getDocument ()Lio/github/yuroyami/kitepdf/svg/SvgDocument;
+	public final fun getFailures ()Ljava/util/List;
+	public fun getHasTimers ()Z
+	public final fun getPolicy ()Lio/github/yuroyami/kitepdf/javascript/EpubScriptPolicy;
+	public fun onNavigate (Lkotlin/jvm/functions/Function1;)Lkotlin/jvm/functions/Function0;
+	public fun onTimersChanged (Lkotlin/jvm/functions/Function0;)Lkotlin/jvm/functions/Function0;
+	public fun prepare (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun pumpTimers (JLkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun tap (Lio/github/yuroyami/kitepdf/core/KitePage;DDLkotlin/coroutines/Continuation;)Ljava/lang/Object;
+}
+

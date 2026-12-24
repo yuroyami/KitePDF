@@ -188,6 +188,27 @@ final class io.github.yuroyami.kitepdf.javascript/PdfScriptRunner : io.github.yu
     }
 }
 
+final class io.github.yuroyami.kitepdf.javascript/SvgScriptRunner : io.github.yuroyami.kitepdf.core/KiteScriptHandler, kotlin/AutoCloseable { // io.github.yuroyami.kitepdf.javascript/SvgScriptRunner|null[0]
+    constructor <init>(io.github.yuroyami.kitepdf.svg/SvgDocument, io.github.yuroyami.kitepdf.javascript/EpubScriptPolicy = ..., kotlin/Function2<kotlin/String, kotlin/String, kotlin/Unit> = ..., kotlin/Function1<kotlin/String, kotlin/ByteArray?>? = ..., kotlin/Function0<kotlin/Long>? = ..., kotlin/Function2<kotlin/String, io.github.yuroyami.kitepdf.core.font/FontSpec, io.github.yuroyami.kitecanvas.vector/KitePath?>? = ...) // io.github.yuroyami.kitepdf.javascript/SvgScriptRunner.<init>|<init>(io.github.yuroyami.kitepdf.svg.SvgDocument;io.github.yuroyami.kitepdf.javascript.EpubScriptPolicy;kotlin.Function2<kotlin.String,kotlin.String,kotlin.Unit>;kotlin.Function1<kotlin.String,kotlin.ByteArray?>?;kotlin.Function0<kotlin.Long>?;kotlin.Function2<kotlin.String,io.github.yuroyami.kitepdf.core.font.FontSpec,io.github.yuroyami.kitecanvas.vector.KitePath?>?){}[0]
+
+    final val document // io.github.yuroyami.kitepdf.javascript/SvgScriptRunner.document|{}document[0]
+        final fun <get-document>(): io.github.yuroyami.kitepdf.svg/SvgDocument // io.github.yuroyami.kitepdf.javascript/SvgScriptRunner.document.<get-document>|<get-document>(){}[0]
+    final val failures // io.github.yuroyami.kitepdf.javascript/SvgScriptRunner.failures|{}failures[0]
+        final fun <get-failures>(): kotlin.collections/List<io.github.yuroyami.kitepdf.core.script/KiteScriptException> // io.github.yuroyami.kitepdf.javascript/SvgScriptRunner.failures.<get-failures>|<get-failures>(){}[0]
+    final val hasTimers // io.github.yuroyami.kitepdf.javascript/SvgScriptRunner.hasTimers|{}hasTimers[0]
+        final fun <get-hasTimers>(): kotlin/Boolean // io.github.yuroyami.kitepdf.javascript/SvgScriptRunner.hasTimers.<get-hasTimers>|<get-hasTimers>(){}[0]
+    final val policy // io.github.yuroyami.kitepdf.javascript/SvgScriptRunner.policy|{}policy[0]
+        final fun <get-policy>(): io.github.yuroyami.kitepdf.javascript/EpubScriptPolicy // io.github.yuroyami.kitepdf.javascript/SvgScriptRunner.policy.<get-policy>|<get-policy>(){}[0]
+
+    final fun close() // io.github.yuroyami.kitepdf.javascript/SvgScriptRunner.close|close(){}[0]
+    final fun onNavigate(kotlin/Function1<kotlin/String, kotlin/Unit>): kotlin/Function0<kotlin/Unit> // io.github.yuroyami.kitepdf.javascript/SvgScriptRunner.onNavigate|onNavigate(kotlin.Function1<kotlin.String,kotlin.Unit>){}[0]
+    final fun onTimersChanged(kotlin/Function0<kotlin/Unit>): kotlin/Function0<kotlin/Unit> // io.github.yuroyami.kitepdf.javascript/SvgScriptRunner.onTimersChanged|onTimersChanged(kotlin.Function0<kotlin.Unit>){}[0]
+    final suspend fun chapterOpened(kotlin/Int) // io.github.yuroyami.kitepdf.javascript/SvgScriptRunner.chapterOpened|chapterOpened(kotlin.Int){}[0]
+    final suspend fun prepare() // io.github.yuroyami.kitepdf.javascript/SvgScriptRunner.prepare|prepare(){}[0]
+    final suspend fun pumpTimers(kotlin/Long): kotlin/Long? // io.github.yuroyami.kitepdf.javascript/SvgScriptRunner.pumpTimers|pumpTimers(kotlin.Long){}[0]
+    final suspend fun tap(io.github.yuroyami.kitepdf.core/KitePage, kotlin/Double, kotlin/Double): kotlin/Boolean // io.github.yuroyami.kitepdf.javascript/SvgScriptRunner.tap|tap(io.github.yuroyami.kitepdf.core.KitePage;kotlin.Double;kotlin.Double){}[0]
+}
+
 sealed class io.github.yuroyami.kitepdf.javascript/PdfScriptRequest { // io.github.yuroyami.kitepdf.javascript/PdfScriptRequest|null[0]
     final class Document : io.github.yuroyami.kitepdf.javascript/PdfScriptRequest { // io.github.yuroyami.kitepdf.javascript/PdfScriptRequest.Document|null[0]
         constructor <init>(kotlin/String) // io.github.yuroyami.kitepdf.javascript/PdfScriptRequest.Document.<init>|<init>(kotlin.String){}[0]
