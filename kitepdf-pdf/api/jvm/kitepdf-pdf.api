@@ -1803,6 +1803,7 @@ public final class io/github/yuroyami/kitepdf/writer/PdfEditor {
 	public final fun importFormData ([B)Ljava/util/List;
 	public final fun insertPageAt (ILio/github/yuroyami/kitepdf/core/parser/PdfReference;)V
 	public final fun mergeDocument (Lio/github/yuroyami/kitepdf/PdfDocument;)V
+	public final fun mergeDocument (Lio/github/yuroyami/kitepdf/PdfDocument;Ljava/lang/String;)V
 	public final fun redactRegion (Lio/github/yuroyami/kitepdf/PdfPage;Lio/github/yuroyami/kitepdf/core/KiteRectangle;)V
 	public final fun redactRegion (Lio/github/yuroyami/kitepdf/PdfPage;Lio/github/yuroyami/kitepdf/core/KiteRectangle;Lio/github/yuroyami/kitepdf/writer/RedactImages;)V
 	public final fun redactRegions (Lio/github/yuroyami/kitepdf/PdfPage;Ljava/util/List;)V

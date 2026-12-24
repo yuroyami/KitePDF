@@ -1,5 +1,7 @@
 package io.github.yuroyami.kitepdf.writer
 
+import io.github.yuroyami.kitepdf.PageLabelRange
+import io.github.yuroyami.kitepdf.PageLabelTree
 import io.github.yuroyami.kitepdf.PdfDocument
 import io.github.yuroyami.kitepdf.core.KiteRawApi
 import io.github.yuroyami.kitepdf.PdfFormField
@@ -20,7 +22,6 @@ import io.github.yuroyami.kitepdf.core.parser.PdfReference
 import io.github.yuroyami.kitepdf.core.parser.PdfStream
 import io.github.yuroyami.kitepdf.core.parser.PdfString
 import io.github.yuroyami.kitepdf.getBoolean
-import io.github.yuroyami.kitepdf.getText
 import io.github.yuroyami.kitepdf.parser.XrefEntry
 import io.github.yuroyami.kitepdf.parser.XrefParser
 import kotlin.math.abs
@@ -296,7 +297,9 @@ public class PdfEditor internal constructor(
                 if (label.start != 1) dict["St"] = PdfInt(label.start.toLong())
                 listOf(PdfInt(label.firstPage.toLong()), PdfDictionary(dict))
             }
-            catalog["PageLabels"] = addObject(PdfDictionary(linkedMapOf("Nums" to io.github.yuroyami.kitepdf.core.parser.PdfArray(nums))))
+            for ((page, left) in places) left.firstOrNull()?.let(tree::rangeAt)?.let { removedLabels[page] = it }
+        val ref = catalog["PageLabels"] as? PdfReference ?: allocateReference()
+        updateObject(ref, PdfDictionary(linkedMapOf("Nums" to io.github.yuroyami.kitepdf.core.parser.PdfArray(nums))))
         }
         updateObject(catalogRef(), PdfDictionary(catalog))
     }
@@ -1243,13 +1246,16 @@ public class PdfEditor internal constructor(
      * at the next page operation (#736).
      */
     private inline fun changePageOrder(change: (MutableList<PdfReference>) -> Unit) {
-        val next = currentOrder().toMutableList()
+        val before = currentOrder().toList()
+        val next = before.toMutableList()
         change(next)
         require(next.isNotEmpty()) { "Cannot remove the last page" }
         base.catalog.getRef("Pages")
             ?: throw IllegalStateException("Catalog /Pages is not an indirect reference; cannot reorganise pages")
         pageOrderState = next
         applyPageOrder()
+        movePageLabels(before, next)
+        grafter.sync(next.mapTo(HashSet()) { it.objectNumber })
     }
 
     /** Remove [page] from the document. */
@@ -1277,9 +1283,18 @@ public class PdfEditor internal constructor(
         changePageOrder { order -> order.add(position.coerceIn(0, order.size), pageRef) }
     }
 
-    /** Append every page of [source] to this document (cross-document merge). */
-    public fun mergeDocument(source: PdfDocument) {
-        val refs = source.pages.indices.map { graftPage(source, it) }
+    /**
+     * Appends every page of [source] to this document, as [graftPage] copies each. A link between two
+     * of its pages leads to the copy of that page, and its bookmarks go after the ones of this document.
+     */
+    public fun mergeDocument(source: PdfDocument): Unit = mergeDocument(source, null)
+
+    /**
+     * [mergeDocument] with the bookmarks of [source] below one new bookmark [bookmark], which goes to its
+     * first page. With null they go after the bookmarks of this document, at the top level.
+     */
+    public fun mergeDocument(source: PdfDocument, bookmark: String?) {
+        val refs = grafter.graft(source, source.pages.indices.toList(), outline = true, outlineTitle = bookmark)
         changePageOrder { it.addAll(refs) }
     }
 
@@ -1316,99 +1331,118 @@ public class PdfEditor internal constructor(
     }
 
     /**
-     * Deep-copy one page (and its full transitive object graph: resources, fonts,
-     * content streams, XObjects) from [source] into this editor under fresh object
-     * numbers, returning the new page reference. Inherited `/MediaBox`,
-     * `/Resources`, `/Rotate` are baked onto the copied page so it is
-     * self-contained, and `/Parent` is dropped (set later by [applyPageOrder]).
-     * Mirrors MuPDF's `pdf_graft_page`.
+     * Copies one page of [source], with everything it draws or shows, under fresh object numbers and
+     * returns the reference of the copy. [insertPageAt] puts it into the document. Mirrors MuPDF's
+     * `pdf_graft_page`.
+     *
+     * - Fonts, images and other resources go in once for each source document, however many of its
+     *   pages this editor copies. Each copy of a page has annotations of its own.
+     * - A link or an action that goes to another page of the source, by reference or by name, loses
+     *   its destination. [mergeDocument] keeps the links between the pages it copies.
+     * - The form fields of the page join `/AcroForm` while the page is in the document, with the
+     *   default appearance and the fonts of the form they came from. A top-level name that the target
+     *   uses already gets a number at its end, such as `name_2`, because two fields of one name would
+     *   share a value (ISO 32000-1, 12.7.3.2).
+     * - The layers of the page keep the state that the source gives them (8.11.4).
+     * - The copy is not tagged: the structure tree of the source stays behind (14.7).
      */
-    public fun graftPage(source: PdfDocument, sourceIndex: Int): PdfReference {
-        val page = source.pages.getOrNull(sourceIndex)
-            ?: throw IllegalArgumentException("Source has no page $sourceIndex")
-        val srcPageNum = page.reference?.objectNumber
-            ?: throw IllegalArgumentException("Source page $sourceIndex has no indirect reference")
+    public fun graftPage(source: PdfDocument, sourceIndex: Int): PdfReference = grafter.graft(source, listOf(sourceIndex)).single()
 
-        val effective = graftablePageDict(page)
+    private val grafter by lazy(LazyThreadSafetyMode.NONE) { PageGrafter(this) }
 
-        // The copy holds the page and what it draws or shows, not the rest of the source: no
-        // other page and no page tree node, which a link's destination, an annotation's /P or a
-        // bead reaches, is entered, and a reference to one is copied as null (ISO 32000-1,
-        // 12.3.2.2; #1015). A widget becomes a field of its own, so its field's other widgets,
-        // and their pages, stay behind (12.7.3.1).
-        val otherPages = source.pages.mapNotNull { it.reference?.objectNumber }.filterTo(HashSet()) { it != srcPageNum }
-        val overrides = HashMap<Long, PdfObject>()
-        runCatching { effective.getArray("Annots", source) }.getOrNull()?.forEach { item ->
-            val ref = item as? PdfReference ?: return@forEach
-            val annot = runCatching { source.resolve(ref) }.getOrNull() as? PdfDictionary ?: return@forEach
-            if (annot.getName("Subtype") == "Widget" && annot["Parent"] != null) overrides[ref.objectNumber] = standaloneWidget(annot, source)
-        }
-        fun sourceObject(num: Long): PdfObject? = overrides[num] ?: source.resolve(PdfReference(num, 0))
-        fun outside(num: Long): Boolean {
-            if (num in otherPages) return true
-            val obj = runCatching { source.resolve(PdfReference(num, 0)) }.getOrNull() as? PdfDictionary ?: return false
-            return obj.getName("Type") == "Pages" || obj.getName("Type") == "Catalog"
-        }
+    /** Rewrites `/AcroForm`, or makes one, wherever it is stored. */
+    internal fun changeForm(change: (LinkedHashMap<String, PdfObject>) -> Unit) = changeCatalogDict("AcroForm", change)
 
-        // BFS the source graph, allocating a new number per visited source object.
-        val refMap = HashMap<Long, Long>()
-        val queue = ArrayDeque<Long>()
-        fun enqueue(srcNum: Long) {
-            if (srcNum !in refMap && !outside(srcNum)) { refMap[srcNum] = allocateReference().objectNumber; queue.addLast(srcNum) }
-        }
-        val newPageNum = allocateReference().objectNumber
-        refMap[srcPageNum] = newPageNum
-        collectReferences(effective) { enqueue(it) }
-        while (queue.isNotEmpty()) {
-            val obj = sourceObject(queue.removeFirst()) ?: continue
-            collectReferences(obj) { enqueue(it) }
-        }
-
-        // Stage remapped copies of the page and every reachable object.
-        staged[newPageNum] = Staged(0, remapReferences(effective, refMap))
-        for ((srcNum, newNum) in refMap) {
-            if (newNum == newPageNum) continue
-            val obj = sourceObject(srcNum) ?: continue
-            // The crypt filter a stream names belongs to its own file (7.4.10; #1108).
-            staged[newNum] = Staged(0, io.github.yuroyami.kitepdf.crypto.Encryptor.withoutCryptFilter(remapReferences(obj, refMap)))
-        }
-        return PdfReference(newPageNum, 0)
+    /** Rewrites the dictionary [key] of the catalog, or makes one, wherever it is stored. */
+    internal fun changeCatalogDict(key: String, change: (LinkedHashMap<String, PdfObject>) -> Unit) {
+        val catalog = currentCatalog()
+        val ref = catalog[key] as? PdfReference
+        val dict = LinkedHashMap((catalog[key]?.resolve(effective) as? PdfDictionary)?.map ?: emptyMap())
+        change(dict)
+        if (ref != null) { updateObject(ref, PdfDictionary(dict)); return }
+        catalog[key] = PdfDictionary(dict)
+        updateObject(catalogRef(), PdfDictionary(catalog))
     }
+
+    /** Puts [items] after the last top-level bookmark (ISO 32000-1, 12.3.3), or makes the outline. */
+    internal fun appendOutline(items: List<PageGrafter.Bookmark>) {
+        val catalog = currentCatalog()
+        val old = (catalog["Outlines"]?.resolve(effective) as? PdfDictionary)?.map ?: emptyMap()
+        val root = catalog["Outlines"] as? PdfReference ?: allocateReference()
+        // The last item by /Next, since a damaged /Last would lose the new ones.
+        var last: PdfReference? = null
+        val seen = HashSet<Long>()
+        var at = old["First"] as? PdfReference
+        while (at != null && seen.add(at.objectNumber)) {
+            val item = effectiveObject(at.objectNumber) as? PdfDictionary ?: break
+            if (item["Parent"] != root) updateObject(at, withEntry(item, "Parent", root))
+            last = at
+            at = item["Next"] as? PdfReference
+        }
+        fun write(level: List<PageGrafter.Bookmark>, parent: PdfReference, before: PdfReference?): List<PdfReference> {
+            val refs = level.map { allocateReference() }
+            for ((i, item) in level.withIndex()) {
+                val dict = LinkedHashMap(item.entries.map)
+                dict["Parent"] = parent
+                (refs.getOrNull(i - 1) ?: before)?.let { dict["Prev"] = it }
+                refs.getOrNull(i + 1)?.let { dict["Next"] = it }
+                if (item.children.isNotEmpty()) {
+                    val below = write(item.children, refs[i], null)
+                    dict["First"] = below.first()
+                    dict["Last"] = below.last()
+                    dict["Count"] = PdfInt(if (item.open) item.shown.toLong() else -item.shown.toLong())
+                }
+                updateObject(refs[i], PdfDictionary(dict))
+            }
+            return refs
+        }
+        val added = write(items, root, last)
+        last?.let { updateObject(it, withEntry(effectiveObject(it.objectNumber) as PdfDictionary, "Next", added.first())) }
+        val dict = LinkedHashMap(old)
+        dict["Type"] = PdfName("Outlines")
+        if (last == null) { dict["First"] = added.first(); dict.remove("Count") }
+        dict["Last"] = added.last()
+        val more = items.sumOf { 1 + if (it.open) it.shown else 0 }
+        dict["Count"] = PdfInt((PdfDictionary(dict).getInt("Count") ?: 0L).coerceAtLeast(0L) + more)
+        updateObject(root, PdfDictionary(dict))
+        catalog["Outlines"] = root
+        updateObject(catalogRef(), PdfDictionary(catalog))
+    }
+
+    /** The label of each page that an edit took out, for one that puts it back. */
+    private val removedLabels = HashMap<PdfReference, PageLabelRange>()
 
     /**
-     * [widget] as a field of its own: the field entries it inherits from its `/Parent` chain
-     * (ISO 32000-1, 12.7.3.1, Table 220, and 12.7.3.3) written onto it, its partial names joined
-     * into its full name, and no `/Parent`, so a graft does not pull in the field's other widgets.
+     * Moves the page labels with their pages (ISO 32000-1, 12.4.2; #1105), from the page order
+     * [before] to [after]: a page keeps the label it had, and one of another document takes the label
+     * of its source, or none. MuPDF does the same in `pdf_adjust_page_labels`.
      */
-    private fun standaloneWidget(widget: PdfDictionary, source: PdfDocument): PdfDictionary {
-        val out = LinkedHashMap(widget.map)
-        out.remove("Parent")
-        val names = ArrayList<String>()
-        widget.getText("T", source)?.let(names::add)
-        var parent = runCatching { widget["Parent"]?.resolve(source) }.getOrNull() as? PdfDictionary
-        var depth = 0
-        while (parent != null && depth++ < 32) {
-            for (key in INHERITED_FIELD_KEYS) if (key !in out) parent[key]?.let { out[key] = it }
-            parent.getText("T", source)?.let { names.add(0, it) }
-            parent = runCatching { parent["Parent"]?.resolve(source) }.getOrNull() as? PdfDictionary
+    private fun movePageLabels(before: List<PdfReference>, after: List<PdfReference>) {
+        val catalog = currentCatalog()
+        val labels = catalog["PageLabels"]?.resolve(effective) as? PdfDictionary ?: return
+        val tree = PageLabelTree.parse(labels, effective)
+        val places = HashMap<PdfReference, ArrayDeque<Int>>()
+        for ((i, ref) in before.withIndex()) places.getOrPut(ref) { ArrayDeque() }.addLast(i)
+        val ranges = ArrayList<PageLabelRange>()
+        for ((i, ref) in after.withIndex()) {
+            val was = places[ref]?.removeFirstOrNull()
+            val label = (if (was != null) tree.rangeAt(was) else removedLabels[ref] ?: grafter.labelOf(ref.objectNumber)) ?: PageLabelRange(i, null, "", 1)
+            if (ranges.lastOrNull()?.let { it.continuesIn(label, i - it.firstPageIndex) } != true) ranges += label.copy(firstPageIndex = i)
         }
-        if (names.isNotEmpty()) out["T"] = PdfString(PdfText.encodeTextString(names.joinToString(".")))
-        return PdfDictionary(out)
+        for ((page, left) in places) left.firstOrNull()?.let(tree::rangeAt)?.let { removedLabels[page] = it }
+        val ref = catalog["PageLabels"] as? PdfReference ?: allocateReference()
+        updateObject(ref, PdfDictionary(linkedMapOf("Nums" to io.github.yuroyami.kitepdf.core.parser.PdfArray(ranges.flatMap { range ->
+            val dict = LinkedHashMap<String, PdfObject>()
+            range.style?.let { dict["S"] = PdfName(it.code) }
+            if (range.prefix.isNotEmpty()) dict["P"] = text(range.prefix)
+            if (range.style != null && range.start != 1) dict["St"] = PdfInt(range.start.toLong())
+            listOf(PdfInt(range.firstPageIndex.toLong()), PdfDictionary(dict))
+        }))))
+        catalog["PageLabels"] = ref
+        updateObject(catalogRef(), PdfDictionary(catalog))
     }
 
-    /** A self-contained copy of a page dict: inheritance baked in, /Parent removed. */
-    private fun graftablePageDict(page: PdfPage): PdfDictionary {
-        val m = LinkedHashMap(page.dictionary.map)
-        m.remove("Parent")
-        m["Type"] = PdfName("Page")
-        if ("MediaBox" !in m) m["MediaBox"] = rectToArray(page.mediaBox)
-        if ("CropBox" !in m && page.cropBox != page.mediaBox) m["CropBox"] = rectToArray(page.cropBox)
-        if ("Resources" !in m) page.resources?.let { m["Resources"] = it }
-        if ("Rotate" !in m && page.rotation != 0) m["Rotate"] = PdfInt(page.rotation.toLong())
-        return PdfDictionary(m)
-    }
-
-    private fun rectToArray(r: KiteRectangle): io.github.yuroyami.kitepdf.core.parser.PdfArray =
+    internal fun rectToArray(r: KiteRectangle): io.github.yuroyami.kitepdf.core.parser.PdfArray =
         io.github.yuroyami.kitepdf.core.parser.PdfArray(listOf(
             io.github.yuroyami.kitepdf.core.parser.PdfReal(r.left),
             io.github.yuroyami.kitepdf.core.parser.PdfReal(r.bottom),
@@ -2154,8 +2188,6 @@ public class PdfEditor internal constructor(
     }
 
     internal companion object {
-        /** The field entries a widget takes from its field when it becomes a field of its own (ISO 32000-1, Tables 220 and 222). */
-        private val INHERITED_FIELD_KEYS = listOf("FT", "Ff", "V", "DV", "DA", "Q", "DS", "RV", "MaxLen", "Opt", "TI", "I", "TU", "TM", "AA")
         /** The font subtypes whose single-byte codes the writer's WinAnsi text encoder writes. */
         private val SIMPLE_FONTS = setOf("Type1", "TrueType", "MMType1")
 

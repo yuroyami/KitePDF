@@ -101,7 +101,7 @@ internal object DestinationParser {
      * Unwrap layers of indirection: name-string → catalog lookup → dict-with-/D
      * → finally an explicit destination array.
      */
-    private fun expand(
+    fun expand(
         raw: PdfObject?,
         catalog: DestinationCatalog,
         refs: IndirectResolver,

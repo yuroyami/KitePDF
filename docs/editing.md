@@ -244,12 +244,20 @@ val bytes = editor.saveIncremental()
 | `rotatePage(page, degrees)` | Sets the rotation of the page. The angle must be a multiple of 90. |
 | `removePage(page)` | Removes the page. The last page cannot go. |
 | `appendPage(source, sourceIndex)` | Copies a page of another document to the end. |
-| `mergeDocument(source)` | Copies every page of another document to the end. |
+| `mergeDocument(source)` | Copies every page of another document to the end, with its bookmarks. |
 | `graftPage(source, sourceIndex)` | Copies a page of another document and returns its reference, but does not add it to the pages. |
 | `insertPageAt(position, pageRef)` | Puts a page reference from `graftPage` at a position, counted from 0. |
 | `setPageOrder(refs)` | Makes the pages exactly this list of references. Leave a page out to remove it. |
 
-A copied page brings everything that it uses (fonts, images, content, annotations and their appearances) with it, and nothing of the rest of its source: a link to another page of the source loses its destination, and a form field's widget becomes a field of its own, without the field's other widgets. After `saveIncremental()`, a removed page stays in the bytes of the file. `saveRewritten()` drops it, even when a bookmark, a link, an action, `/OpenAction`, a named destination or a structure element still names it: each such reference is written as `null`, which readers take as no destination.
+A copied page looks as it does in its source. It brings what it uses (fonts, images, content, annotations and their appearances) and nothing else. An editor copies a font or an image of one source once, however many pages use it.
+
+- **Links.** `mergeDocument` keeps the links between the pages it copies, and the bookmarks. `mergeDocument(other, "Part 2")` puts them below one new bookmark. After `appendPage` or `graftPage`, a link to another page of the source has no destination.
+- **Form fields.** The fields of a copied page join the form, with the look they had. A field whose name is taken gets a number at the end of its name, such as `name_2`, because two fields with one name share one value.
+- **Layers.** A layer that the source hides stays hidden, and `optionalContent` lists it.
+- **Tags.** The structure tree of the source stays behind, so a copied page is not tagged.
+- **Page labels.** A page keeps its label when pages before it come or go. A copied page brings the label it had, or has none, and a document without page labels gets none.
+
+After `saveIncremental()`, a removed page stays in the bytes of the file. `saveRewritten()` drops it, even when a bookmark, a link, an action, `/OpenAction`, a named destination or a structure element still names it: each such reference is written as `null`, which readers take as no destination.
 
 ## Metadata
 

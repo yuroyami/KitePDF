@@ -978,6 +978,9 @@ public class PdfDocument private constructor(
         return DestinationParser.resolve(raw, destCatalog, this, pageRefToIndex)
     }
 
+    /** The explicit destination array that [raw] is or names, with the page as it is written. */
+    internal fun explicitDestination(raw: PdfObject?): PdfArray? = DestinationParser.expand(raw, destCatalog, this) as? PdfArray
+
     /* ─── Editing / writing ──────────────────────────────────────────────── */
 
     /**

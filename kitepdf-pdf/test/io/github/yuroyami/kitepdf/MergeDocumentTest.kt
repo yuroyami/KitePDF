@@ -1,0 +1,260 @@
+package io.github.yuroyami.kitepdf
+
+import io.github.yuroyami.kitepdf.core.parser.PdfArray
+import io.github.yuroyami.kitepdf.core.parser.PdfDictionary
+import io.github.yuroyami.kitepdf.core.parser.PdfReference
+import io.github.yuroyami.kitepdf.writer.PdfEditor
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/** What a copied page and a merged document keep of their source (#1098 to #1102). */
+class MergeDocumentTest {
+
+    private fun page(content: String, entries: String = "") =
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Resources << /Font << /F1 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >> >> /Contents $content $entries >>"
+
+    private fun words(text: String) = TestPdf.stream("BT /F1 12 Tf 20 100 Td ($text) Tj ET")
+
+    private fun merged(target: ByteArray, source: ByteArray, edit: PdfEditor.(PdfDocument) -> Unit = { mergeDocument(it) }): PdfDocument {
+        val bytes = PdfDocument.open(target).edit().apply { edit(PdfDocument.open(source)) }
+        val rewritten = PdfDocument.open(bytes.saveRewritten())
+        // Both ways to save hold the same document.
+        assertEquals(rewritten.pages.map { it.extractText() }, PdfDocument.open(bytes.saveIncremental()).pages.map { it.extractText() })
+        return rewritten
+    }
+
+    /* ─── Links and bookmarks (#1098) ─── */
+
+    private fun linked(name: String, sections: String = "/Names << /Dests << /Names [(section.1) [4 0 R /XYZ 0 150 null]] >> >>") = TestPdf.build(
+        listOf(
+            "<< /Type /Catalog /Pages 2 0 R $sections /Outlines 10 0 R >>",
+            "<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>",
+            page("5 0 R", "/Annots [7 0 R 8 0 R 9 0 R]"), page("6 0 R"), words("$name one"), words("$name two"),
+            "<< /Type /Annot /Subtype /Link /Rect [0 0 20 20] /P 3 0 R /Dest [4 0 R /FitH 90] >>",
+            "<< /Type /Annot /Subtype /Link /Rect [0 0 20 20] /A << /S /GoTo /D (section.1) >> >>",
+            "<< /Type /Annot /Subtype /Link /Rect [0 0 20 20] /A << /S /URI /URI (https://example.org/) /Next << /S /GoTo /D (section.1) >> >> >>",
+            "<< /Type /Outlines /First 11 0 R /Last 12 0 R /Count 3 >>",
+            "<< /Title ($name chapter) /Parent 10 0 R /Next 12 0 R /First 13 0 R /Last 13 0 R /Count 1 /C [1 0 0] /F 2 /Dest [3 0 R /Fit] >>",
+            "<< /Title ($name end) /Parent 10 0 R /Prev 11 0 R /A << /S /GoTo /D (section.1) >> >>",
+            "<< /Title ($name section) /Parent 11 0 R /Dest (section.1) >>",
+        ),
+    )
+
+    private fun PdfDocument.linkTargets(page: Int): List<PdfDestination?> = pages[page].annotations.map { annot ->
+        annot.rawDestination?.let(::resolveDestination) ?: (annot.action as? PdfAction.GoTo)?.let { resolveDestination(it.destination) }
+    }
+
+    @Test
+    fun links_inside_a_merged_document_lead_to_its_own_pages() {
+        for (target in listOf(TestPdf.onePage(""), linked("first"))) {
+            val doc = merged(target, linked("second"))
+            val start = doc.pageCount - 2
+            assertEquals("second one", doc.pages[start].extractText().trim())
+            val (explicit, named) = doc.linkTargets(start)
+            assertEquals(start + 1, explicit?.pageIndex)
+            assertEquals(PdfDestination.ViewFit.FitH(90.0), explicit?.view)
+            assertEquals(start + 1, named?.pageIndex)
+            assertEquals(PdfDestination.ViewFit.XYZ(0.0, 150.0, null), named?.view)
+            assertEquals("https://example.org/", doc.pages[start].annotations[2].uri)
+        }
+    }
+
+    @Test
+    fun a_link_of_one_copied_page_leads_nowhere_in_the_target() {
+        val doc = merged(linked("first"), linked("second")) { appendPage(it, 0) }
+        assertEquals(listOf(null, null), doc.linkTargets(2).take(2))
+        val raw = doc.pages[2].annotations.map { it.raw }
+        assertTrue(raw.take(2).none { "Dest" in it || "A" in it }, "$raw")
+        assertEquals("https://example.org/", doc.pages[2].annotations[2].uri)
+    }
+
+    @Test
+    fun the_bookmarks_of_both_documents_are_in_the_result() {
+        val doc = merged(linked("first"), linked("second"))
+        assertEquals(listOf("first chapter", "first end", "second chapter", "second end"), doc.bookmarks.map { it.title })
+        val chapter = doc.bookmarks[2]
+        assertEquals(2, doc.resolveDestination(chapter.rawDestination)?.pageIndex)
+        assertTrue(chapter.bold)
+        assertEquals("second section", chapter.children.single().title)
+        assertEquals(3, doc.resolveDestination(chapter.children.single().rawDestination)?.pageIndex)
+        assertEquals(6, doc.catalog.getDict("Outlines", doc)?.getInt("Count"))
+
+        val under = merged(linked("first"), linked("second")) { mergeDocument(it, "Second paper") }
+        assertEquals(listOf("first chapter", "first end", "Second paper"), under.bookmarks.map { it.title })
+        assertEquals(2, under.resolveDestination(under.bookmarks[2].rawDestination)?.pageIndex)
+        assertEquals(listOf("second chapter", "second end"), under.bookmarks[2].children.map { it.title })
+
+        assertEquals(listOf("second chapter", "second end"), merged(TestPdf.onePage(""), linked("second")).bookmarks.map { it.title })
+    }
+
+    /* ─── Shared objects (#1099) ─── */
+
+    private val shared = TestPdf.build(
+        listOf("<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Kids [${(5..24).joinToString(" ") { "$it 0 R" }}] /Count 20 /MediaBox [0 0 200 200] /Resources << /XObject << /Im 3 0 R >> >> >>") +
+            TestPdf.Stream("/Type /XObject /Subtype /Image /Width 40 /Height 40 /BitsPerComponent 8 /ColorSpace /DeviceGray", ByteArray(1600) { it.toByte() }) +
+            "<< /Type /Annot /Subtype /Square /Rect [1 1 5 5] /Contents (note) >>" +
+            List(20) { "<< /Type /Page /Parent 2 0 R /Annots [4 0 R] >>" },
+    )
+
+    private fun PdfDocument.imageCount() = Regex("/Subtype\\s*/Image").findAll(rawBytes.map { (it.toInt() and 0xFF).toChar() }.joinToString("")).count()
+
+    @Test
+    fun an_image_of_twenty_pages_goes_in_once() {
+        assertEquals(1, merged(TestPdf.onePage(""), shared).imageCount())
+        assertEquals(1, merged(TestPdf.onePage(""), shared) { source -> source.pages.indices.forEach { appendPage(source, it) } }.imageCount())
+    }
+
+    @Test
+    fun a_page_that_is_copied_twice_has_two_of_each_annotation() {
+        val doc = merged(TestPdf.onePage(""), shared) { appendPage(it, 0); appendPage(it, 0) }
+        assertEquals(2, doc.pages.drop(1).map { it.reference }.distinct().size)
+        val annots = doc.pages.drop(1).map { (it.dictionary["Annots"]?.resolve(doc) as PdfArray).single() as PdfReference }
+        assertEquals(2, annots.distinct().size)
+        val edited = PdfDocument.open(doc.edit().apply { removeAnnotation(doc.pages[1], annots[0]) }.saveRewritten())
+        assertEquals(listOf(0, 1), edited.pages.drop(1).map { it.annotations.size })
+        assertEquals(1, doc.imageCount())
+    }
+
+    /* ─── Structure (#1100) ─── */
+
+    @Test
+    fun a_copied_page_has_no_key_into_the_structure_tree_of_the_target() {
+        fun tagged(name: String) = TestPdf.build(
+            listOf(
+                "<< /Type /Catalog /Pages 2 0 R /MarkInfo << /Marked true >> /StructTreeRoot 6 0 R >>",
+                "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+                page("4 0 R", "/StructParents 0 /Annots [5 0 R]"),
+                TestPdf.stream("/H1 << /MCID 0 >> BDC BT /F1 12 Tf 20 100 Td ($name) Tj ET EMC"),
+                "<< /Type /Annot /Subtype /Square /Rect [1 1 5 5] /StructParent 1 >>",
+                "<< /Type /StructTreeRoot /K 7 0 R /ParentTree << /Nums [0 [7 0 R] 1 7 0 R] >> /ParentTreeNextKey 2 >>",
+                "<< /Type /StructElem /S /H1 /P 6 0 R /Pg 3 0 R /K 0 /Alt ($name alt) >>",
+            ),
+        )
+        val doc = merged(tagged("AAA"), tagged("BBB"))
+        assertEquals(0, doc.pages[0].dictionary.getInt("StructParents"))
+        assertFalse("StructParents" in doc.pages[1].dictionary)
+        assertFalse("StructParent" in doc.pages[1].annotations.single().raw)
+        assertFalse("BBB alt" in doc.rawBytes.decodeToString())
+    }
+
+    /* ─── Forms (#1101) ─── */
+
+    private fun form(value: String, da: String = "/DA (/Helv 9 Tf 1 0 0 rg)", font: String = "Helvetica") = TestPdf.build(
+        listOf(
+            "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [6 0 R 7 0 R 10 0 R] /Q 1 $da /DR << /Font << /Helv 12 0 R >> >> >> >>",
+            "<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>",
+            page("5 0 R", "/Annots [6 0 R 8 0 R 11 0 R]"), page("5 0 R", "/Annots [9 0 R]"), words("form"),
+            "<< /Type /Annot /Subtype /Widget /F 4 /FT /Tx /T (name) /V ($value) /Rect [10 10 100 30] >>",
+            "<< /FT /Tx /T (person) /V (Jane) /Kids [8 0 R 9 0 R] >>",
+            "<< /Type /Annot /Subtype /Widget /F 4 /Parent 7 0 R /Rect [10 40 100 60] >>",
+            "<< /Type /Annot /Subtype /Widget /F 4 /Parent 7 0 R /Rect [10 40 100 60] >>",
+            "<< /T (group) /Kids [11 0 R] >>",
+            "<< /Type /Annot /Subtype /Widget /F 4 /FT /Tx /T (kid) /V (inner) /Parent 10 0 R /DA (/Helv 7 Tf 0 g) /Rect [10 70 100 90] >>",
+            "<< /Type /Font /Subtype /Type1 /BaseFont /$font /Encoding /WinAnsiEncoding >>",
+        ),
+    )
+
+    private fun PdfDocument.form(): PdfDictionary? = catalog.getDict("AcroForm", this)
+
+    /** Every widget that `/Fields` reaches. */
+    private fun PdfDocument.reachedWidgets(): Set<PdfReference> {
+        val out = HashSet<PdfReference>()
+        fun visit(ref: PdfReference) {
+            val dict = resolve(ref) as PdfDictionary
+            if (dict.getName("Subtype") == "Widget") out += ref
+            dict.getArray("Kids", this)?.forEach { visit(it as PdfReference) }
+        }
+        form()?.getArray("Fields", this)?.forEach { visit(it as PdfReference) }
+        return out
+    }
+
+    private fun PdfDocument.widgets(): Set<PdfReference> =
+        pages.flatMapTo(HashSet()) { p -> p.dictionary.getArray("Annots", this)?.items.orEmpty().map { it as PdfReference } }
+
+    @Test
+    fun a_form_joins_a_document_without_one() {
+        val doc = merged(TestPdf.onePage(""), form("Ada"))
+        assertEquals(4, doc.widgets().size)
+        assertEquals(doc.widgets(), doc.reachedWidgets())
+        assertNotNull(doc.form()?.getDict("DR", doc)?.getDict("Font", doc)?.getDict("Helv", doc))
+        assertEquals(listOf("group.kid" to "inner", "name" to "Ada", "person" to "Jane"), doc.formFields.map { it.fullyQualifiedName to it.value }.sortedBy { it.first })
+        assertEquals(2, doc.formField("person")?.widgets?.size)
+        assertEquals("/Helv 9 Tf 1 0 0 rg", doc.formField("name")?.defaultAppearance)
+
+        val filled = PdfDocument.open(doc.edit().apply { setTextFieldValue(doc.formField("name")!!, "Bob") }.saveRewritten())
+        val look = filled.formField("name")!!.widgetDict.getDict("AP", filled)!!.get("N")!!.resolve(filled) as io.github.yuroyami.kitepdf.core.parser.PdfStream
+        val drawn = io.github.yuroyami.kitepdf.core.filters.FilterChain.decode(look).decodeToString()
+        assertTrue("1 0 0 rg" in drawn && " 9 Tf" in drawn, drawn)
+    }
+
+    @Test
+    fun two_forms_with_one_field_name_keep_two_values() {
+        val doc = merged(form("Ada"), form("Bob", font = "Courier"))
+        assertEquals("Ada", doc.formField("name")?.value)
+        assertEquals("Bob", doc.formField("name_2")?.value)
+        assertEquals("inner", doc.formField("group_2.kid")?.value)
+        assertEquals(doc.widgets(), doc.reachedWidgets())
+        // The two fonts of one name are two fonts, and each field names its own.
+        val fonts = doc.form()!!.getDict("DR", doc)!!.getDict("Font", doc)!!
+        assertEquals("Helvetica", fonts.getDict("Helv", doc)?.getName("BaseFont"))
+        assertEquals("Courier", fonts.getDict("Helv_2", doc)?.getName("BaseFont"))
+        assertEquals("/Helv_2 9 Tf 1 0 0 rg", doc.formField("name_2")?.defaultAppearance)
+        assertEquals("/Helv_2 7 Tf 0 g", doc.formField("group_2.kid")?.defaultAppearance)
+        val filled = PdfDocument.open(doc.edit().apply { setTextFieldValue(doc.formField("name_2")!!, "Eve") }.saveRewritten())
+        assertEquals(listOf("Ada", "Eve"), listOf("name", "name_2").map { filled.formField(it)?.value })
+
+        val same = merged(form("Ada"), form("Bob"))
+        assertEquals(setOf("Helv"), same.form()!!.getDict("DR", same)!!.getDict("Font", same)!!.keys)
+    }
+
+    @Test
+    fun a_page_that_is_not_in_the_document_leaves_no_field() {
+        assertNull(merged(TestPdf.onePage(""), form("Ada")) { graftPage(it, 0) }.form())
+        val doc = merged(form("Ada"), form("Bob")) { source ->
+            val ref = appendPage(source, 0)
+            setPageOrder(PdfDocument.open(form("Ada")).pages.map { it.reference!! })
+            assertNotNull(ref)
+        }
+        assertEquals(3, doc.form()!!.getArray("Fields", doc)!!.size)
+        assertFalse("Bob" in doc.rawBytes.decodeToString())
+    }
+
+    /* ─── Layers (#1102) ─── */
+
+    private fun layered(hidden: String, shown: String, config: String = "/OFF [6 0 R] /Order [6 0 R [7 0 R]] /Locked [7 0 R]", state: String = "") = TestPdf.build(
+        listOf(
+            "<< /Type /Catalog /Pages 2 0 R /OCProperties << /OCGs [6 0 R 7 0 R] /D << $config $state >> >> >>",
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents 4 0 R /Annots [5 0 R] /Resources << /Font << /F1 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >> " +
+                "/Properties << /MC0 6 0 R /MC1 7 0 R >> >> >>",
+            TestPdf.stream("/OC /MC0 BDC BT /F1 12 Tf 20 100 Td ($hidden) Tj ET EMC /OC /MC1 BDC BT /F1 12 Tf 20 60 Td ($shown) Tj ET EMC"),
+            "<< /Type /Annot /Subtype /Square /F 4 /Rect [1 1 5 5] /OC 6 0 R >>",
+            "<< /Type /OCG /Name ($hidden) >>", "<< /Type /OCG /Name ($shown) >>",
+        ),
+    )
+
+    private fun drawn(doc: PdfDocument, page: Int): List<String> =
+        TestPdf.calls(doc.rawBytes, page).filterIsInstance<io.github.yuroyami.kitepdf.core.render.RecordingCanvas.Call.Glyphs>().map { it.text }
+
+    @Test
+    fun a_layer_keeps_the_state_of_its_source() {
+        val source = layered("HIDDENLAYER", "SHOWNLAYER")
+        val alone = merged(TestPdf.onePage(""), source)
+        assertEquals(listOf("SHOWNLAYER"), drawn(alone, 1))
+        assertEquals(listOf("HIDDENLAYER", "SHOWNLAYER"), alone.optionalContent?.groups?.map { it.name })
+        val hidden = alone.optionalContent!!.offByDefault.single()
+        assertEquals(hidden, (alone.pages[1].annotations.single().raw["OC"] as PdfReference).objectNumber.toString())
+        assertEquals(1, alone.optionalContent!!.locked.size)
+
+        for (config in listOf("/OFF [6 0 R]", "/BaseState /OFF /ON [7 0 R]")) {
+            val doc = merged(layered("A", "B", config), source)
+            assertEquals(listOf("B"), drawn(doc, 0), config)
+            assertEquals(listOf("SHOWNLAYER"), drawn(doc, 1), config)
+            assertEquals(listOf("A", "B", "HIDDENLAYER", "SHOWNLAYER"), doc.optionalContent!!.groups.map { it.name })
+        }
+    }
+}
