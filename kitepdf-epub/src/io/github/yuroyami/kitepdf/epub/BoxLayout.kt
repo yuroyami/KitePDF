@@ -2466,7 +2466,7 @@ internal class BoxLayout(
                 is Token.Space -> space += tok.width
                 is Token.Word -> {
                     add(tok.width)
-                    // A line may break after a soft hyphen, and with break-all after any letter.
+                    // A line may break after a dash and a soft hyphen, and with break-all after any letter.
                     if (tok.breakAll) tok.cells.forEach { maxWord = maxOf(maxWord, it.width + it.padBefore + it.padAfter + lead); lead = 0.0 }
                     else maxWord = maxOf(maxWord, longestPart(tok, lead))
                     lead = 0.0
@@ -3001,6 +3001,30 @@ internal class BoxLayout(
     }
 
     /**
+     * Whether a line may break between [prev] and [cp] because one of them is a hyphen or a dash
+     * that the author wrote (UAX #14; #1120): after a hyphen that no digit follows and that starts
+     * no word (LB20a, LB25), after an en dash, and on both sides of an em dash (class B2). Not at a
+     * quotation mark (LB19), nor before a mark that ends a clause (LB13). [first] when nothing but
+     * dashes comes before [cp] in its word.
+     */
+    private fun breaksAtDash(prev: Int, cp: Int, first: Boolean): Boolean {
+        val after = when (CharText.of(cp).let { if (it.length == 1) it[0].category else CharCategory.OTHER_LETTER }) {
+            CharCategory.DECIMAL_DIGIT_NUMBER -> prev != '-'.code && prev != 0x2010
+            CharCategory.UPPERCASE_LETTER, CharCategory.LOWERCASE_LETTER, CharCategory.TITLECASE_LETTER, CharCategory.MODIFIER_LETTER,
+            CharCategory.OTHER_LETTER, CharCategory.LETTER_NUMBER, CharCategory.OTHER_NUMBER, CharCategory.OTHER_SYMBOL,
+            CharCategory.START_PUNCTUATION,
+            -> true
+            else -> false
+        }
+        return when {
+            cp in EM_DASHES -> prev !in EM_DASHES && prev !in NO_BREAK_AFTER && !isGap(prev) && prev != 0x2011 && prev != 0x2060
+            prev in EM_DASHES -> after
+            prev in HYPHENS -> after && !(first && (prev == '-'.code || prev == 0x2010))
+            else -> false
+        }
+    }
+
+    /**
      * Line content width (trailing spaces excluded, as they hang) + interior word separator count
      * (for justify). A no-break space stretches like a space; the fixed-width spaces do not (#577).
      */
@@ -3110,7 +3134,7 @@ internal class BoxLayout(
     /**
      * A place where a line may break inside a word: before the cell [at], or, when a ligature
      * covers it, after the first [inside] characters of that cell (#1113). [hyphen] when the
-     * layout draws a hyphen there.
+     * layout draws a hyphen there, as at a soft hyphen and not at a dash of the author (#1120).
      * [language] is that of the word, for the two parts of a ligature.
      */
     private class BreakPoint(val at: Int, val inside: Int, val hyphen: Boolean, val language: String?)
@@ -3287,6 +3311,8 @@ internal class BoxLayout(
         var word = ArrayList<Cell>()
         var wordW = 0.0
         var softHyphens = ArrayList<Int>()
+        // Where a line may break in the word at a dash that the author wrote (#1120).
+        var dashes = ArrayList<Int>()
         // Whether a run that the word's characters come from lets it break anywhere (#574).
         var wordWraps = false
         // Whether a run that the word's characters come from lets a line break between its letters (#508).
@@ -3317,6 +3343,7 @@ internal class BoxLayout(
                     softHyphens.associateWithTo(at) { true }
                     val h = if (wordLangSet && wordLang != null) Hyphenator.forLanguage(wordLang) else hyphenator
                     if (hyphensAuto && h != null) hyphenPoints(word, h).associateWithTo(at) { true }
+                    dashes.associateWithTo(at) { false }
                     at.entries.map { (k, hyphen) -> word.subList(0, k).sumOf(::charsOf) to hyphen }.sortedBy { it.first }
                 }
                 // Letters stood upright one per em neither join nor kern (#508).
@@ -3351,7 +3378,7 @@ internal class BoxLayout(
                 } else {
                     tokens.add(Token.Word(word, w, pts, wordWraps, wordBreaksAll, wordLineBreak))
                 }
-                word = ArrayList(); wordW = 0.0; softHyphens = ArrayList(); wordWraps = false; wordBreaksAll = false
+                word = ArrayList(); wordW = 0.0; softHyphens = ArrayList(); dashes = ArrayList(); wordWraps = false; wordBreaksAll = false
                 wordNoWrap = false; wordLang = null; wordLangSet = false
                 wordLineBreak = LineBreak.AUTO
             }
@@ -3646,6 +3673,8 @@ internal class BoxLayout(
                         }
                     }
                     else -> {
+                        val before = word.lastOrNull()
+                        if (before != null && !run.keepAll && breaksAtDash(before.cp, cp, first = word.all { it.cp in HYPHENS || it.cp in EM_DASHES })) dashes.add(word.size)
                         for (c in cluster ?: listOf(cellFor(cp, level, src))) { word.add(c); wordW += c.width }
                         joined(run)
                         wordWraps = wordWraps || breaksLongWord(run)
@@ -4661,6 +4690,10 @@ internal class BoxLayout(
             0xFF1A, 0xFF1B, 0xFF01, 0xFF1F, // fullwidth : ; ! ?
             0x203C, 0x2047, 0x2048, 0x2049, // ‼ ⁇ ⁈ ⁉
         )
+        /** The hyphens and dashes that a line may break after (UAX #14, classes HY and BA; #1120). */
+        val HYPHENS = setOf('-'.code, 0x2010, 0x2012, 0x2013)
+        /** The dashes that a line may break before and after (class B2). */
+        val EM_DASHES = setOf(0x2014, 0x2E3A, 0x2E3B)
         // Iteration marks, which `loose` lets start a line.
         val CJK_ITERATION = setOf(
             0x3005, 0x303B, // 々 〻

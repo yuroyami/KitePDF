@@ -414,6 +414,7 @@ The layout engine covers what real books use. The open issues with the [`area:ep
 - The rest of the tag selects among the sets of one language: `en-GB` for British English, `de-1901` for the traditional German spelling, `el-polyton` for polytonic Greek, and `sr-Latn` or `sr-Cyrl` for an alphabet of Serbian.
 - KitePDF does not hyphenate a language that has no registered set. The library has no set for Czech, whose patterns have only the GPL license. An app can implement `HyphenationSet` for such a language and register it.
 - Punctuation next to a word does not stop the hyphenation of that word.
+- A line can also break after a hyphen or an en dash that the author wrote, as in `state-of-the-art`, and on both sides of an em dash. A hyphen before a digit, and a no-break hyphen, stay in their line.
 - `tools/generate_hyphenation.py` generates the sets again from a hyph-utf8 checkout.
 
 ### CJK and vertical writing

@@ -82,6 +82,43 @@ class WordShapingTest {
         assertEquals("official", copied(doc))
     }
 
+    // ---- The hyphens and dashes of the author (UAX #14; #1120) ----
+
+    private val chain = "He was a well-known state-of-the-art, twenty-year-old, black-and-white photographer. She paused\u2014only for a moment\u2014then " +
+        "said nothing\u2014nothing at all\u2014and left the never-ending conversation."
+
+    @Test
+    fun a_line_breaks_after_a_hyphen_and_around_a_dash() {
+        val doc = open("<p>$chain</p>", null, 180.0, "p{font-size:12pt;hyphens:none;text-align:left}")
+        val all = texts(doc)
+        assertTrue(all.first().endsWith("state-of-"), "$all")
+        assertEquals(KiteLineEnd.NONE, lines(doc).first().end)
+        assertEquals(chain, copied(doc))
+        // As narrow as it gets, every opportunity is taken. These are the parts that Chrome 1 pixel wide gives.
+        fun parts(text: String, css: String = "") = texts(open("<p>$text</p>", null, 1.0, css))
+        assertEquals(listOf("state-", "of-", "the-", "art,"), parts("state-of-the-art,"))
+        assertEquals(listOf("paused", "\u2014", "only", "\u2014", "then"), parts("paused\u2014only\u2014then"))
+        assertEquals(listOf("a\u2013", "b"), parts("a\u2013b"))
+        assertEquals(listOf("well-", "known.\u201D"), parts("well-known.\u201D"))
+        assertEquals(listOf("a", "\u2014,"), parts("a\u2014,"))
+        assertEquals(listOf("\u201Cshe\u201D\u2014", "he"), parts("\u201Cshe\u201D\u2014he"))
+        assertEquals(listOf("well-", "known"), parts("well-<em>known</em>"))
+    }
+
+    @Test
+    fun a_number_a_joined_hyphen_and_a_kept_line_stay_whole() {
+        for (text in listOf("-5", "2010-2015", "a\u2011b", "-abc", "x-\u00A0y")) assertEquals(1, lines(open("<p>$text</p>", null, 1.0)).size, text)
+        assertEquals(1, lines(open("<p>state-of-the-art</p>", null, 30.0, "p{white-space:nowrap}")).size)
+        assertEquals(1, lines(open("<p>state-of-the-art</p>", null, 30.0, "p{word-break:keep-all}")).size)
+    }
+
+    @Test
+    fun a_hyphen_is_drawn_once_where_the_author_wrote_it() {
+        val doc = open("<p>well-known</p>", ShapingFonts.plain, 30.0)
+        assertEquals(1, glyphs(doc).count { it.text == "-" })
+        assertEquals("well-known", copied(doc))
+    }
+
     // ---- Decomposed Korean and Japanese (UAX #29, GB6 to GB9; #1118) ----
 
     private val composed = listOf("\uD55C\uAD6D\uC5B4", "\u304C\u304E\u3050")
