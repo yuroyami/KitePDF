@@ -140,11 +140,18 @@ internal object SvgGradient {
     private fun opacityOf(raw: String?): Double = SvgStyles.alphaValue(raw) ?: 1.0
 
     /** Stops to a stitched exponential function, PDF's own multi-stop shape, with [values] of each stop. */
-    private fun functionOf(stops: List<Stop>, values: (Stop) -> DoubleArray): KiteFunction? {
-        if (stops.isEmpty()) return null
-        if (stops.size == 1) {
-            val c = values(stops[0])
+    private fun functionOf(own: List<Stop>, values: (Stop) -> DoubleArray): KiteFunction? {
+        if (own.isEmpty()) return null
+        if (own.size == 1) {
+            val c = values(own[0])
             return KiteFunction.Type2(doubleArrayOf(0.0, 1.0), null, c, c, 1.0)
+        }
+        // The colours of the first and the last stop hold outside them, whatever their offsets
+        // (SVG 2, 14.2.2.1 and 14.2.3.1; #1348). The function covers 0 to 1, so it needs a stop at each end.
+        val stops = buildList {
+            own.first().let { if (it.offset > 0.0) add(Stop(0.0, it.color, it.alpha)) }
+            addAll(own)
+            own.last().let { if (it.offset < 1.0) add(Stop(1.0, it.color, it.alpha)) }
         }
         val subs = ArrayList<KiteFunction>(stops.size - 1)
         val bounds = ArrayList<Double>(stops.size - 2)

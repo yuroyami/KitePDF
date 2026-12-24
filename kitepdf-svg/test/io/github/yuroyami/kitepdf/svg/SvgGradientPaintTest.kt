@@ -19,4 +19,32 @@ class SvgGradientPaintTest {
         bare.assertPixel(0xFF0000, 40, 50, "hard edge")
         bare.assertPixel(0x0000FF, 60, 50, "hard edge")
     }
+
+    /** #1348: the end stops' colours hold outside them (SVG 2, 14.2.2.1). */
+    @Test
+    fun the_colours_hold_before_the_first_stop_and_after_the_last() {
+        val stops = "<stop offset='0.4' stop-color='#f00'/><stop offset='0.6' stop-color='#00f'/>"
+        val r = drawSvg("<linearGradient id='g'>$stops</linearGradient>$full")
+        r.assertPixel(0xFF0000, 10, 50)
+        r.assertPixel(0xFF0000, 35, 50)
+        r.assertPixel(0x7D0082, 50, 50)
+        r.assertPixel(0x0000FF, 65, 50)
+        r.assertPixel(0x0000FF, 90, 50)
+        val three = drawSvg("<linearGradient id='g'><stop offset='0.4' stop-color='#f00'/><stop offset='0.5' stop-color='#0f0'/><stop offset='0.6' stop-color='#00f'/></linearGradient>$full")
+        three.assertPixel(0xFF0000, 10, 50)
+        three.assertPixel(0x0000FF, 90, 50)
+        val radial = drawSvg("<radialGradient id='g' r='.5'>$stops</radialGradient>$full")
+        radial.assertPixel(0xFF0000, 60, 50, "radial, inside 0.4")
+        radial.assertPixel(0x0000FF, 85, 50, "radial, past 0.6")
+        val faded = drawSvg("<linearGradient id='g'><stop offset='0.4' stop-color='#f00' stop-opacity='.5'/><stop offset='0.6' stop-color='#f00' stop-opacity='0'/></linearGradient>$full")
+        faded.assertPixel(0xFF7F7F, 10, 50, "fade")
+        faded.assertPixel(0xFFFFFF, 90, 50, "fade")
+        // The spread methods repeat the padded gradient, here 50 units long.
+        val repeat = drawSvg("<linearGradient id='g' x2='.5' spreadMethod='repeat'>$stops</linearGradient>$full")
+        repeat.assertPixel(0xFF0000, 55, 50, "repeat")
+        repeat.assertPixel(0x0000FF, 95, 50, "repeat")
+        val reflect = drawSvg("<linearGradient id='g' x2='.5' spreadMethod='reflect'>$stops</linearGradient>$full")
+        reflect.assertPixel(0x0000FF, 55, 50, "reflect")
+        reflect.assertPixel(0xFF0000, 95, 50, "reflect")
+    }
 }
