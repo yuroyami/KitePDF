@@ -495,6 +495,21 @@ public fun KiteDocView(
         state.fieldLeftFocus = false
         keyFocus.requestFocus()
     }
+    // A field that takes the caret comes into view, and stays in it when the view gets smaller, as
+    // for a keyboard (#1304). A reader who then moves the page away from the field is left alone.
+    LaunchedEffect(state) {
+        var last: Pair<KiteDocViewState.WidgetBox?, IntSize> = null to IntSize.Zero
+        snapshotFlow { state.inputWidgetBox to state.viewportSize }.collect { now ->
+            val (box, size) = now
+            val (lastBox, lastSize) = last
+            last = now
+            val shrank = size.width < lastSize.width || size.height < lastSize.height
+            if (box != null && (box !== lastBox || shrank && box.slot in state.visiblePages)) {
+                state.revealWidget(box)
+                backOnComposeThread()
+            }
+        }
+    }
     val wheel = remember(state, layout, userScrollEnabled, zoomSpec.panEnabled, tapScope) {
         WheelPaging(state, layout, enabled = userScrollEnabled, panEnabled = zoomSpec.panEnabled, scope = tapScope)
     }

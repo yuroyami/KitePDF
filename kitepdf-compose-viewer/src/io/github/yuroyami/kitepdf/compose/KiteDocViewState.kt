@@ -761,8 +761,31 @@ public class KiteDocViewState(
     internal class WidgetBox(val slot: Int, val rect: Rect)
 
     /** The widget of [focusedField] that took the caret, or null when that is not known. */
-    internal var focusedWidgetBox: WidgetBox? = null
+    internal var focusedWidgetBox: WidgetBox? by mutableStateOf(null)
         private set
+
+    /** The widget that takes the reader's input: the one with the caret, or an open choice. */
+    internal val inputWidgetBox: WidgetBox? get() = choiceWidgetBox ?: focusedWidgetBox
+
+    /**
+     * Brings [box] into view, as [scrollTo] does a search hit: it does not move while it shows. The
+     * view calls it when a field takes the caret and when the view gets smaller, as it does for a
+     * keyboard (#1304).
+     */
+    internal suspend fun revealWidget(box: WidgetBox): Unit = onViewerThread {
+        // A strip that changes its size first brings its centre back, over some frames (#1041).
+        var frames = ALIGN_TRIES
+        while (aligning != null && frames-- > 0 && kotlinx.coroutines.currentCoroutineContext()[MonotonicFrameClock] != null) {
+            androidx.compose.runtime.withFrameNanos { }
+            backOnComposeThread()
+        }
+        val location = locationOf(box.slot) ?: return@onViewerThread
+        reveal(
+            location,
+            KiteRectangle(box.rect.left.toDouble(), box.rect.top.toDouble(), box.rect.right.toDouble(), box.rect.bottom.toDouble()),
+            animate = false,
+        )
+    }
 
     /** Whether something in the view has the focus, as the view knows it. */
     internal var hasFocusInside: () -> Boolean = { false }
