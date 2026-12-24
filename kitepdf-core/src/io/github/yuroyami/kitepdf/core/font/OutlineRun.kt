@@ -93,7 +93,11 @@ public class OutlineFonts(private val hostOutlines: ((text: String, spec: FontSp
         return OutlineFont(if (units in 16..16384) units else 1000, name, spec.bold, spec.italic).also { open[key] = it; all.add(it) }
     }
 
-    private fun hostOutline(text: String, spec: FontSpec): KitePath? {
+    /**
+     * The outline of [text] in a host font, 1000 units to the em with y up, from the first source that
+     * has one. A canvas that answers `hostGlyphOutline` with it strokes and shades the same letters that it writes.
+     */
+    public fun hostOutline(text: String, spec: FontSpec): KitePath? {
         if (text.isBlank()) return null
         return asked.getOrPut(text to spec) { hostOutlines?.invoke(text, spec) ?: standardFaceOutline(text, spec) }
     }
