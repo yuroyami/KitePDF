@@ -83,6 +83,14 @@ public interface KitePage {
     public val animations: List<io.github.yuroyami.kitepdf.core.render.KiteImageAnimation> get() = emptyList()
 
     /**
+     * How this page moves with time, or null when it stands still, as by default (#1378): the page
+     * of an animated SVG, or of a book that holds one. [renderTo] of this page draws the picture
+     * without its animations, and [KiteMotion.at] gives the page as a time makes it. The answer may
+     * be another one after [contentVersion] or the revision of the chapter moved.
+     */
+    public val motion: KiteMotion? get() = null
+
+    /**
      * Structured text for extraction / search / selection, in display space
      * (see [KiteStructuredText] for the coordinate convention), or `null`
      * when the handler does not expose it. Both handlers implement this:
