@@ -503,7 +503,7 @@ GPOS attaches a mark to a base letter, to a part of a ligature, and to the mark 
 - A box with an opacity or a clip paints where a positioned box with `z-index: 0` paints.
 - `border-radius` rounds the background, the border, a block image and an overflow clip.
 - `box-shadow` paints the outer shadows outside the box.
-- The animations of an SVG play, SMIL and CSS, in the markup of a chapter, in an SVG chapter and in an `<img>`. The styles of the chapter animate the SVGs in its markup too. `page.motion` gives the page at any time: see [Animations](svg.md#animations). HTML boxes do not animate.
+- The animations of an SVG play, SMIL and CSS, in the markup of a chapter, in an SVG chapter and in an `<img>`. The styles of the chapter animate and transform the shapes of the SVGs in its markup too. `page.motion` gives the page at any time: see [Animations](svg.md#animations). HTML boxes do not animate.
 
 ### Backgrounds
 
