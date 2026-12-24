@@ -1180,7 +1180,7 @@ public class PageRenderer(
         if (activeForms.any { it === key || (it is Long && it == key) } || !canNest()) return
         activeForms.addLast(key)
         formDepth++
-        dispatchedOps += FORM_DRAW_COST * formDepth * formDepth
+        dispatchedOps += formDrawCost(formDepth)
         try {
             renderFormXObjectInner(formStream, parentState, objectNumber)
         } finally {
@@ -3650,14 +3650,6 @@ public class PageRenderer(
          * into an effectively unbounded amount of work; this bounds the total.
          */
         const val MAX_DISPATCHED_OPS = 20_000_000L
-
-        /**
-         * What a form draw takes from [MAX_DISPATCHED_OPS], times the square of its depth: its state,
-         * its clip and its resources cost far more than an operator. Forms that each draw the next
-         * twice, 20 deep, then end after some 7,000 draws and not a million, and a plot still has
-         * room for two million markers.
-         */
-        const val FORM_DRAW_COST = 8
     }
 }
 
@@ -3670,3 +3662,17 @@ internal fun glyphToUser(textToUser: KiteMatrix, penX: Double, glyph: TextGlyph,
     textToUser
         .concat(KiteMatrix.translation(penX + glyph.xOffset * unitScale, glyph.yOffset * unitScale))
         .concat(KiteMatrix(unitScale, 0.0, 0.0, unitScale, 0.0, 0.0))
+
+/**
+ * What a form draw at [depth], 1 for a form of the page, takes from the budget of operations of a page, in the
+ * renderer and in text extraction: its state, its clip and its resources cost far more than an operator. A plot
+ * in a figure of an imported page stamps its markers some levels deep, so the cost is flat down to
+ * [FLAT_COST_DEPTH], and a page has room for two million of them. It grows below that, so forms that each draw
+ * the next twice, 20 deep, end after some 10,000 draws and not a million (#1069).
+ */
+internal fun formDrawCost(depth: Int): Long {
+    val below = maxOf(1, depth - FLAT_COST_DEPTH + 1).toLong()
+    return 8 * below * below
+}
+
+private const val FLAT_COST_DEPTH = 6

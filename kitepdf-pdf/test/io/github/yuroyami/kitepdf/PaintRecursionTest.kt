@@ -163,4 +163,31 @@ class PaintRecursionTest {
         PdfDocument.open(file).pages[0].renderTo(counting, KiteMatrix.IDENTITY)
         assertTrue(fills == 300_000, "$fills markers drew")
     }
+
+    /** A plot sits a few forms deep, as a figure in a figure of an imported page, and its bars and labels come after the markers. */
+    @Test
+    fun whatFollowsManyMarkersDeepDownDrawsAndReads() {
+        for (depth in listOf(3, 6)) {
+            val marker = stream("/Type /XObject /Subtype /Form /BBox [0 0 5 5]", "0 0 5 5 re f")
+            val plot = stream(
+                "/Type /XObject /Subtype /Form /BBox [0 0 200 200] /Resources << /XObject << /M 5 0 R >> >>",
+                "/M Do\n".repeat(300_000) + "0 0 1 rg 10 10 20 20 re f BT /F 9 Tf (legend) Tj ET",
+            )
+            // The page draws the last form, each form draws the one before it, and the plot draws the markers.
+            val figures = (0 until depth - 2).map { i ->
+                stream("/Type /XObject /Subtype /Form /BBox [0 0 200 200] /Resources << /XObject << /N ${6 + i} 0 R >> >>", "/N Do")
+            }
+            val file = pdf("/XObject << /N ${4 + depth} 0 R >>", "/N Do", marker, plot, *figures.toTypedArray())
+            var bars = 0
+            val counting = object : KiteCanvas by NoopCanvas {
+                override fun fillPath(path: KitePath, ctm: KiteMatrix, color: RgbColor, evenOdd: Boolean, alpha: Double, blendMode: KiteBlendMode) {
+                    if (color.b == 1.0) bars++
+                }
+            }
+            val page = PdfDocument.open(file).pages[0]
+            page.renderTo(counting, KiteMatrix.IDENTITY)
+            assertTrue(bars == 1, "the bar after the markers at depth $depth")
+            assertTrue("legend" in page.extractText(), "the text after the markers at depth $depth")
+        }
+    }
 }
