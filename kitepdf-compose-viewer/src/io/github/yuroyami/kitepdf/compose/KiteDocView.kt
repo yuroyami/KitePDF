@@ -1029,7 +1029,7 @@ private fun PageSlotContent(
         }
     val pageOverlay = LocalKitePageOverlay.current
     // Animated images play while the page shows (#939).
-    if (state.playsAnimations) AnimatedImages(state, page, pageIndex)
+    if (state.playsAnimations) AnimatedImages(state, page, pageIndex, rasterized = renderSpec is KiteRenderSpec.Rasterized)
     // Remote pictures of the page's chapter that landed since it painted (#38), and the frames
     // its animated images are on (#939).
     val contentVersion = state.contentVersionOf(page) + state.animationVersionOf(page)
@@ -1066,9 +1066,11 @@ private fun PageSlotContent(
  * on the frame clock, so the page draws again only when a frame changes. A page that leaves the
  * viewport goes back to its first frames and starts again when it shows, and one whose images
  * played all their loops stays on their last frames. The frames are dropped when the slot goes.
+ * A [rasterized] page shows each frame before the next one is due, so a page that takes longer to
+ * draw than a frame lasts drops frames, and does not start its bitmap again until none is shown.
  */
 @Composable
-private fun AnimatedImages(state: KiteDocViewState, page: KitePage, pageIndex: Int) {
+private fun AnimatedImages(state: KiteDocViewState, page: KitePage, pageIndex: Int, rasterized: Boolean) {
     LaunchedEffect(state, page) {
         // A page whose content is out of memory waits for the render that brings it back, and never brings it back itself.
         while (!page.isContentLoaded) {
@@ -1092,6 +1094,10 @@ private fun AnimatedImages(state: KiteDocViewState, page: KitePage, pageIndex: I
                     if (changed) state.showAnimationFrames(page, animations)
                     // Every loop played: the last frames stay until the slot goes.
                     if (animations.all { it.isFinished(elapsed) }) awaitCancellation()
+                    if (rasterized) {
+                        snapshotFlow { state.isDrawn(page) || pageIndex !in state.visiblePages }.first { it }
+                        backOnComposeThread()
+                    }
                     elapsed = withFrameMillis { it } - start
                 }
                 for (a in animations) a.frameIndex = 0
@@ -1466,6 +1472,7 @@ private fun KitePageRaster(
         // exception escaping produceState aborts the HOST APP.
         if (raster == IntSize.Zero) {
             value = null
+            state?.noteDrawn(page, contentVersion)
             return@produceState
         }
         render = KitePageRenderState.Loading
@@ -1486,9 +1493,11 @@ private fun KitePageRaster(
             else -> null
         }
         render = if (result != null) KitePageRenderState.Ready else KitePageRenderState.Failed
+        state?.noteDrawn(page, contentVersion)
     }
     val shownRender = render
     if (state != null) {
+        DisposableEffect(state, page) { onDispose { state.noteDrawn(page, null) } }
         SideEffect { state.noteRender(pageIndex, shownRender) }
         DisposableEffect(state, pageIndex) { onDispose { state.noteRender(pageIndex, null) } }
     }

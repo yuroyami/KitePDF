@@ -56,11 +56,11 @@ class AnimatedImageSceneTest {
     private fun Color.isRed() = red > 0.8f && green < 0.3f && blue < 0.3f
     private fun Color.isGreen() = green > 0.6f && red < 0.3f && blue < 0.3f
 
-    private fun plays(document: KiteDocument, queued: Boolean) {
+    private fun plays(document: KiteDocument, queued: Boolean, render: KiteRenderSpec = KiteRenderSpec.Rasterized()) {
         lateinit var state: KiteDocViewState
         val (scene, driver) = drivenScene(200, 200, queued) {
             state = rememberKiteDocViewState(document)
-            KiteDocView(state, Modifier.fillMaxSize(), layout = KiteDocLayout.Paged())
+            KiteDocView(state, Modifier.fillMaxSize(), layout = KiteDocLayout.Paged(), renderSpec = render)
         }
         scene.use {
             state.animateImages = true
@@ -94,6 +94,14 @@ class AnimatedImageSceneTest {
 
     @Test
     fun a_webp_comic_page_plays_and_loops() = forBothEffectOrders { plays(comic(), it) }
+
+    /** A frame that is due would start the bitmap again, and none would ever show. */
+    @Test
+    fun a_page_that_draws_slower_than_its_frames_change_still_moves_on() = forBothEffectOrders { queued ->
+        // Three frames of the image pass while the page draws once.
+        val slow = KiteRenderSpec.Rasterized(canvasDecorator = { canvas -> Thread.sleep(330); canvas })
+        plays(comic(), queued, slow)
+    }
 
     @Test
     fun with_animation_off_both_show_their_first_frame() = forBothEffectOrders { queued ->
