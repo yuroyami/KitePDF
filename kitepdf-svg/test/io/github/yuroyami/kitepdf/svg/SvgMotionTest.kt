@@ -140,4 +140,12 @@ class SvgMotionTest {
         assertNull(SvgDocument.open(svg("<rect width='10' height='10'/>").encodeToByteArray()).pages.single().motion)
         assertTrue(RecordingCanvas().also { frame.renderTo(it) }.calls.any { it is RecordingCanvas.Call.Fill })
     }
+
+    @Test
+    fun a_frame_has_the_reading_order_of_its_time() {
+        val text = "<g role='img' aria-label='A dot'><rect y='20' width='10' height='10'/></g><text y='10' visibility='hidden'>Later<set attributeName='visibility' to='visible' begin='1s'/></text>"
+        val motion = assertNotNull(SvgDocument.open(svg(text).encodeToByteArray()).pages.single().motion)
+        val frames = listOf(0L, 1_000L).map(motion::at)
+        assertEquals(listOf(listOf("A dot"), listOf("A dot", "Later")), frames.map { frame -> frame.readingOrder().map { it.text } })
+    }
 }

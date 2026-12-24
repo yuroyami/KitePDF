@@ -5,6 +5,7 @@ import io.github.yuroyami.kitepdf.core.KiteCancellation
 import io.github.yuroyami.kitepdf.core.KiteLink
 import io.github.yuroyami.kitepdf.core.KiteMotion
 import io.github.yuroyami.kitepdf.core.KitePage
+import io.github.yuroyami.kitepdf.core.KiteReadingItem
 import io.github.yuroyami.kitepdf.core.KiteStructuredText
 import io.github.yuroyami.kitepdf.core.render.KiteCanvas
 import io.github.yuroyami.kitepdf.core.runCancellableDecodes
@@ -44,11 +45,13 @@ internal class SvgPageMotion(
         private fun render(canvas: KiteCanvas, deviceCtm: KiteMatrix, cancellation: KiteCancellation?) =
             image.drawPage(canvas, deviceCtm, cancellation) { moves.render(canvas, deviceCtm, millis, stop = cancellation) }
 
+        /** All of it is found while the tree is this frame's alone. The next frame changes the attributes that it reads. */
         private val seen: SvgDocument.Shown by lazy {
-            moves.at(millis) { stage -> SvgDocument.Shown(stage.image, version, null).also { it.linkPass } }
+            moves.at(millis) { stage -> SvgDocument.Shown(stage.image, version, null).also { it.reading } }
         }
 
         override fun textContent(): KiteStructuredText = seen.text
+        override fun readingOrder(): List<KiteReadingItem> = seen.reading
         override val hyperlinks: List<KiteLink> get() = seen.hyperlinks
     }
 }
