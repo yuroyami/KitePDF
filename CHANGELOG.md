@@ -88,6 +88,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The words of an `<a>` inside a `<text>` are drawn, and are in the text, the reading order and the links of the
   page (#1398).
 - An `<image>` in an SVG shows another SVG, from a `data:` URL or a file of the book (#1399).
+- An SVG `<ellipse>` with only one radius is a circle, and a rounded `<rect>` takes `auto` for a radius (#1392).
+  Groups that use each other in a circle stop where the circle closes, as browsers draw them, and no longer take
+  a second to draw (#1393).
 - A link inside an inline `<svg>` of a book is a link of the page. `compareDocumentPosition` answers for every
   node (#1377).
 - The viewer follows the size of a page that a script resized (#1377). A page with an animated image that takes
