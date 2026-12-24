@@ -1007,6 +1007,10 @@ public class EpubDocument internal constructor(
      * that must draw frames can stop there (#389).
      */
     private inner class ChapterLayout(private val chapter: Int) {
+        init {
+            tableLock.withLock { chapterLayouts++ }
+        }
+
         private val fonts = fontsFor(chapter)
         /** A chapter that scripts run in keeps the boxes a tap can land on (#41). */
         private val hits = parsed.tracksElements(chapter)
@@ -1401,6 +1405,10 @@ public class EpubDocument internal constructor(
     internal fun isChapterLive(chapter: Int): Boolean =
         chapter in parsed.spineIndices && tableLock.withLock { live[chapter] } != null
 
+    /** How many times a chapter was laid out, again after a drop included. For tests and diagnostics. */
+    internal var chapterLayouts: Int = 0
+        private set
+
     /** How many chapters hold their pages in memory. For tests and diagnostics. */
     internal val liveChapterCount: Int
         get() = tableLock.withLock { live.count { it != null } }
@@ -1588,7 +1596,9 @@ public class EpubDocument internal constructor(
      * case-insensitive by default, line breaks read as one space, a
      * hyphenated line break joins directly, matches never cross blocks.
      * Each hit carries its chapter/page location in this layout and its global
-     * page index. Iterating the sequence prepares the whole book, as [pages] does.
+     * page index. The sequence lays the book out a chapter at a time, so the hits of a
+     * chapter come before the next one is laid out. The text of each chapter it has read
+     * stays in memory, so a later search lays out again only the chapters that hold a hit (#1050).
      */
     public fun search(needle: String, ignoreCase: Boolean = true): Sequence<KiteSearchHit> =
         search(needle, KiteSearchOptions(ignoreCase = ignoreCase))
@@ -1596,8 +1606,46 @@ public class EpubDocument internal constructor(
     /** [search] by [options]: case, whole words and diacritics, as [KiteStructuredText.search] takes them (#943). */
     public fun search(needle: String, options: KiteSearchOptions): Sequence<KiteSearchHit> = sequence {
         if (needle.isEmpty()) return@sequence
-        for ((i, page) in pages.withIndex()) {
-            yieldAll(page.textContent().search(needle, options, pageIndex = i, location = page.location))
+        var before = 0
+        for (chapter in parsed.spineIndices) {
+            val pages = pagesIn(chapter)
+            val known = searchText(chapter, pages)
+            for ((i, page) in pages.withIndex()) {
+                if (known.getOrNull(i)?.holds(needle, options) == false) continue
+                yieldAll(page.textContent().search(needle, options, pageIndex = before + i, location = page.location))
+            }
+            before += pages.size
+        }
+    }
+
+    /** The text of [pages], the pages of [chapter], read once for each tree the chapter had. */
+    private fun searchText(chapter: Int, pages: List<EpubPage>): List<PageText> {
+        val version = tableLock.withLock {
+            searchTexts[chapter]?.takeIf { it.version == laidVersions[chapter] }?.let { return it.pages }
+            laidVersions[chapter]
+        }
+        val texts = pages.map { PageText(it.textContent()) }
+        tableLock.withLock { searchTexts[chapter] = ChapterText(version, texts) }
+        return texts
+    }
+
+    /** The text of the pages of a chapter laid out from its tree of [version]. */
+    private class ChapterText(val version: Int, val pages: List<PageText>)
+
+    /** The text of each chapter that a [search] has read, under [tableLock]. It is small beside the pages, and outlives them. */
+    private val searchTexts = arrayOfNulls<ChapterText>(parsed.spineCount)
+
+    /** The lines of a page by block, without their places: enough to tell whether a search finds anything there. */
+    private class PageText(content: KiteStructuredText) {
+        private val blocks = content.blocks.map { block -> block.lines.map { it.text to it.end } }
+
+        /** Asks [KiteStructuredText.search] itself, so that the rules of the match are the same. */
+        fun holds(needle: String, options: KiteSearchOptions): Boolean {
+            val nowhere = KiteRectangle(0.0, 0.0, 0.0, 0.0)
+            val placeless = KiteStructuredText(
+                blocks.map { lines -> KiteTextBlock(lines.map { (text, end) -> KiteTextLine(text, nowhere, DoubleArray(text.length + 1), end = end) }) },
+            )
+            return placeless.search(needle, options).isNotEmpty()
         }
     }
 
