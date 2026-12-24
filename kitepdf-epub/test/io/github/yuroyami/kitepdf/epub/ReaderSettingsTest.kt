@@ -109,6 +109,15 @@ class ReaderSettingsTest {
     }
 
     @Test
+    fun what_is_inside_code_follows_the_code() {
+        // Highlighted code wraps its words in spans, which the reader's family must not reach (#1232).
+        for (tag in listOf("pre", "code", "kbd", "samp", "tt")) {
+            val calls = glyphCalls(open(EpubSettings(fontFamily = ReaderFontFamily.SERIF), "<body><p>x</p><$tag>a<b>bold</b></$tag></body>"))
+            assertEquals(KiteFontFamily.Monospace, calls.first { it.text == "bold" }.fontSpec.family, tag)
+        }
+    }
+
+    @Test
     fun use_publisher_css_false_drops_author_rules_and_inline_styles() {
         val styled = """<body><p style="color:#ff0000; font-family:monospace">Styled text here</p></body>"""
         val default = glyphCalls(open(EpubSettings(), styled))

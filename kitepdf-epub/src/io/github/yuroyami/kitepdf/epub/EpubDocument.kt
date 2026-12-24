@@ -725,7 +725,7 @@ public class EpubDocument internal constructor(
                 }
                 append("*{font-family:$fam}")
                 // Code keeps its monospace face and columns; what is inside it follows it (#855).
-                if (it != ReaderFontFamily.MONOSPACE) append("pre,code,kbd,samp,tt{font-family:monospace}pre *,code *,kbd *,samp *{font-family:inherit}")
+                if (it != ReaderFontFamily.MONOSPACE) append("pre,code,kbd,samp,tt{font-family:monospace}pre *,code *,kbd *,samp *,tt *{font-family:inherit}")
             }
             // A forced text colour could sit on an author background of the same
             // lightness, so the reader drops backgrounds with it (#253).
