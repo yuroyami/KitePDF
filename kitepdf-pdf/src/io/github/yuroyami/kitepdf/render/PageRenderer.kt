@@ -2000,8 +2000,8 @@ public class PageRenderer(
                     // colour, which would flood e.g. a full-page background black.
                 }
                 else -> {
-                    val paint = { canvas.fillPath(built, s.ctm, s.fillColor, evenOdd, alpha = s.fillAlpha, blendMode = s.blendMode) }
-                    if (!overprinted(built, s, fill = true, paint)) paint()
+                    val paint = { mode: KiteBlendMode -> canvas.fillPath(built, s.ctm, s.fillColor, evenOdd, alpha = s.fillAlpha, blendMode = mode) }
+                    if (!overprinted(built, s, fill = true, paint)) paint(s.blendMode)
                 }
             }
         }
@@ -2038,15 +2038,15 @@ public class PageRenderer(
                     // Unsupported pattern. Skip rather than paint a stale colour.
                 }
                 else -> {
-                    val paint = {
+                    val paint = { mode: KiteBlendMode ->
                         canvas.strokePath(
                             built, s.ctm, s.strokeColor, strokeWidth(s),
-                            alpha = s.strokeAlpha, blendMode = s.blendMode,
+                            alpha = s.strokeAlpha, blendMode = mode,
                             dashArray = dashOf(s), dashPhase = dashPhaseOf(s),
                             lineCap = s.lineCap, lineJoin = s.lineJoin, miterLimit = s.miterLimit,
                         )
                     }
-                    if (!overprinted(built, s, fill = false, paint)) paint()
+                    if (!overprinted(built, s, fill = false, paint)) paint(s.blendMode)
                 }
             }
         }
@@ -2056,9 +2056,9 @@ public class PageRenderer(
      * Paints [paint], the fill or the stroke of [path] in [s], under overprint mode 1 when [s]
      * asks for it (ISO 32000-1, 8.6.7, #201). Returns false, having drawn nothing, when the paint
      * does not overprint, or overprints as a plain paint would, or the canvas cannot read its
-     * backdrop. The caller then paints as usual.
+     * backdrop. The caller then paints as usual. [paint] takes the blend mode to paint in.
      */
-    private fun overprinted(path: KitePath, s: GraphicsState, fill: Boolean, paint: () -> Unit): Boolean {
+    private fun overprinted(path: KitePath, s: GraphicsState, fill: Boolean, paint: (KiteBlendMode) -> Unit): Boolean {
         val inks = Overprint.inks(s, fill, outputIntent?.space) ?: return false
         // A paint that sets no ink leaves every ink of the backdrop, so it changes nothing.
         if (inks.paintsNothing) return true
@@ -2066,8 +2066,15 @@ public class PageRenderer(
         if (inks.replacesAll) return false
         // A knockout group paints each object over its own backdrop already (#308).
         if (canvas is KnockoutCanvas) return false
+        // Under a reading theme the pixels hold the colours of the theme, not the inks of the page (#1067).
+        // Multiply adds ink to what is there too, and the theme turns it round for dark paper.
+        if (canvas.recolors) {
+            if (s.blendMode != KiteBlendMode.Normal) return false
+            paint(KiteBlendMode.Multiply)
+            return true
+        }
         val region = inkBounds(path, s, stroked = !fill) ?: return false
-        return Overprint.paint(canvas, region, s.ctm, inks, s.blendMode, paint)
+        return Overprint.paint(canvas, region, s.ctm, inks, s.blendMode) { paint(s.blendMode) }
     }
 
     /**
@@ -3005,23 +3012,23 @@ public class PageRenderer(
 
         // One run to the canvas. A vertical run goes glyph by glyph to a canvas that
         // paints, and as one column to a canvas that reads text, so its line runs down.
-        fun drawRun(color: RgbColor, alpha: Double, unitsPerEm: Int, hasOutlines: Boolean) {
+        fun drawRun(color: RgbColor, alpha: Double, unitsPerEm: Int, hasOutlines: Boolean, blendMode: KiteBlendMode = state.current.blendMode) {
             when {
                 vertical == null -> canvas.drawGlyphs(
                     glyphs, t.fontSize, unitsPerEm, hasOutlines, font.fontSpec, finalMatrix, color,
-                    alpha = alpha, blendMode = state.current.blendMode,
+                    alpha = alpha, blendMode = blendMode,
                 )
                 canvas.resolvesGlyphOutlines -> for ((i, glyph) in painted.withIndex()) {
                     canvas.drawGlyphs(
                         listOf(glyph), t.fontSize, unitsPerEm, hasOutlines, font.fontSpec,
                         pageMatrix.concat(vertical.placements[i]), color,
-                        alpha = alpha, blendMode = state.current.blendMode,
+                        alpha = alpha, blendMode = blendMode,
                     )
                 }
                 else -> canvas.drawGlyphs(
                     vertical.column, t.fontSize, unitsPerEm, hasOutlines, font.fontSpec,
                     pageMatrix.concat(vertical.columnMatrix), color,
-                    alpha = alpha, blendMode = state.current.blendMode,
+                    alpha = alpha, blendMode = blendMode,
                 )
             }
         }
@@ -3048,9 +3055,9 @@ public class PageRenderer(
                         paintFill(shapePath, state, evenOdd = false)
                     } else {
                         withSoftMask(state.current) {
-                            val paint = { drawRun(state.current.fillColor, state.current.fillAlpha, font.unitsPerEm ?: 1000, font.hasOutlines) }
+                            val paint = { mode: KiteBlendMode -> drawRun(state.current.fillColor, state.current.fillAlpha, font.unitsPerEm ?: 1000, font.hasOutlines, mode) }
                             val bounds = if (overprintFill) glyphShapes(shapes, t, textToUser, shapeUnits, placements)?.build() else null
-                            if (bounds == null || !overprinted(bounds, state.current, fill = true, paint)) paint()
+                            if (bounds == null || !overprinted(bounds, state.current, fill = true, paint)) paint(state.current.blendMode)
                         }
                     }
                 } else if (!canvas.resolvesGlyphOutlines) {
@@ -3204,15 +3211,15 @@ public class PageRenderer(
                 else glyphToUser(textToUser, penX, glyph, unitScale)
                 val userPath = transformPath(outline, toUser)
                 withSoftMask(s) {
-                    val paint = {
+                    val paint = { mode: KiteBlendMode ->
                         canvas.strokePath(
                             userPath, s.ctm, s.strokeColor, strokeWidth(s),
-                            alpha = s.strokeAlpha, blendMode = s.blendMode,
+                            alpha = s.strokeAlpha, blendMode = mode,
                             dashArray = dashOf(s), dashPhase = dashPhaseOf(s),
                             lineCap = s.lineCap, lineJoin = s.lineJoin, miterLimit = s.miterLimit,
                         )
                     }
-                    if (!overprinted(userPath, s, fill = false, paint)) paint()
+                    if (!overprinted(userPath, s, fill = false, paint)) paint(s.blendMode)
                 }
             }
             penX += glyph.advanceWidth * advanceScale + glyph.advanceAdjust
