@@ -327,7 +327,8 @@ public class TtfCMap private constructor(
                 if (endCount[mid] < codePoint) lo = mid + 1 else hi = mid
             }
             val i = lo
-            if (codePoint < startCount[i]) return 0
+            // A font may leave out the closing 0xFFFF segment, so the last one can end below the character (#1116).
+            if (codePoint < startCount[i] || codePoint > endCount[i]) return 0
             return if (idRangeOffset[i] == 0) {
                 ((codePoint + idDelta[i]) and 0xFFFF)
             } else {
