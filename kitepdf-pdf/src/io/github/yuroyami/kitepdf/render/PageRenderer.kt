@@ -361,9 +361,9 @@ public class PageRenderer(
         pendingClip = 0
         pageBaseCtm = deviceCtm
         patternBaseCtm = deviceCtm
-        pageCropBox = page.cropBox
+        pageCropBox = page.displayBox
         pageRotation = page.rotationNormalized
-        pageDeviceBounds = deviceBounds(page.cropBox, deviceCtm)
+        pageDeviceBounds = deviceBounds(page.displayBox, deviceCtm)
         formDepth = 0
         dispatchedOps = 0L
         markedContentStack.clear()
@@ -414,9 +414,9 @@ public class PageRenderer(
         pendingClip = 0
         pageBaseCtm = deviceCtm
         patternBaseCtm = deviceCtm
-        pageCropBox = page.cropBox
+        pageCropBox = page.displayBox
         pageRotation = page.rotationNormalized
-        pageDeviceBounds = deviceBounds(page.cropBox, deviceCtm)
+        pageDeviceBounds = deviceBounds(page.displayBox, deviceCtm)
         formDepth = 0
         dispatchedOps = 0L
         cancelled = false
@@ -487,7 +487,7 @@ public class PageRenderer(
         val named = namesIn(page)
         fun uses(scan: BlendScan): Boolean = scan.reaches(pageResources, named) || appearances.any { scan.reachesForm(it) }
         if (!uses(BlendScan(state = ::blendsWithPaper))) return false
-        val box = page.cropBox
+        val box = page.displayBox
         fun begin() = canvas.beginTransparencyGroup(box, deviceCtm, isolated = true, knockout = false, alpha = 1.0, blendMode = KiteBlendMode.Normal)
         fun readsBackdrop(): Boolean {
             val x = (box.left + box.right) / 2

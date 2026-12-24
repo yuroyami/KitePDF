@@ -69,6 +69,16 @@ class PageGroupTest {
         RasterPage(smallPage("$nested /M gs 60 60 20 20 re f", resources, listOf(group))).expect(0x00FF00, 20, 20, "group")
     }
 
+    /** A crop box that is empty or off the page shows the media box, so the layer covers that. */
+    @Test
+    fun a_crop_box_of_no_use_does_not_blank_the_page() {
+        for (box in listOf("0 0 0 0", "500 500 600 600")) {
+            val page = RasterPage(smallPage("$bands /M gs 0.3 0.7 0.4 rg 10 10 40 80 re f", gs("Screen"), pageEntries = "/CropBox [$box]"))
+            page.expect(source, 30, 80, "a blend with the crop box $box")
+            page.expect(0xFF9933, 80, 20, "a plain paint with the crop box $box")
+        }
+    }
+
     @Test
     fun a_page_that_does_not_use_the_blend_opens_no_layer() {
         // Pages often share one resource dictionary, so the entry alone says nothing.
