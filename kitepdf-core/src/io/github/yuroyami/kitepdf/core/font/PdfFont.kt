@@ -43,8 +43,8 @@ public class PdfFont private constructor(
     public val subtype: String,
     /** /Differences-aware glyph-name table for byte codes 0..255 (simple fonts). */
     private val glyphNameForByte: Array<String?>,
-    /** Decoded unicode for each byte slot (0 when unknown). */
-    private val unicodeForByte: IntArray,
+    /** The text of each byte's glyph name, such as the three letters of `f_f_i`, or null when it has none. */
+    private val textForByte: Array<String?>,
     /** /ToUnicode CMap on this font dict, if any. */
     private val toUnicode: CMap?,
     /** /Widths-derived per-byte widths (simple fonts), 1/1000 em. */
@@ -339,36 +339,12 @@ public class PdfFont private constructor(
     }
 
     private fun resolveByteToUnicode(code: Int): Int {
-        val glyphName = glyphNameForByte[code and 0xFF]
-        return when {
-            glyphName != null -> {
-                GlyphList.unicodeFor(glyphName)
-                    ?: parseUniName(glyphName)
-                    ?: unicodeForByte[code and 0xFF].takeIf { it != 0 }
-                    ?: code and 0xFF
-            }
-            else -> unicodeForByte[code and 0xFF].takeIf { it != 0 } ?: (code and 0xFF)
-        }
+        // A name of several letters is no one character of a cmap.
+        return textForByte[code and 0xFF]?.let(::singleCodePoint) ?: (code and 0xFF)
     }
 
-    private fun decodeSingle(code: Int): String {
-        toUnicode?.textFor(code and 0xFF)?.let { return it }
-        val cp = unicodeForByte[code and 0xFF]
-        return when {
-            cp == 0 -> (code and 0xFF).toChar().toString()
-            cp < 0x10000 -> cp.toChar().toString()
-            else -> {
-                val s = cp - 0x10000
-                charArrayOf((0xD800 + (s ushr 10)).toChar(), (0xDC00 + (s and 0x3FF)).toChar()).concatToString()
-            }
-        }
-    }
-
-    private fun parseUniName(name: String): Int? = when {
-        name.startsWith("uni") && name.length >= 7 -> name.substring(3, 7).toIntOrNull(16)
-        name.startsWith("u") && name.length in 5..7 -> name.substring(1).toIntOrNull(16)
-        else -> null
-    }
+    private fun decodeSingle(code: Int): String =
+        toUnicode?.textFor(code and 0xFF) ?: textForByte[code and 0xFF] ?: (code and 0xFF).toChar().toString()
 
     public companion object {
 
@@ -402,7 +378,7 @@ public class PdfFont private constructor(
                 return PdfFont(
                     baseFont, subtype,
                     glyphNameForByte = Array(256) { null },
-                    unicodeForByte = IntArray(256),
+                    textForByte = Array(256) { null },
                     toUnicode = null,
                     simpleWidths = IntArray(256),
                     hasSimpleWidth = BooleanArray(256),
@@ -431,9 +407,8 @@ public class PdfFont private constructor(
             val nameTable = resolveEncoding(dict, baseFont, subtype, flags, refs, builtIn)
             // ZapfDingbats names its glyphs a1 to a206, which only its own list maps (#305).
             val dingbats = Standard14Widths.canonicalName(baseFont) == "ZapfDingbats"
-            val unicodeTable = IntArray(256) { i ->
-                val gn = nameTable[i] ?: return@IntArray 0
-                (if (dingbats) ZapfDingbatsGlyphList.unicodeFor(gn) else null) ?: GlyphList.unicodeFor(gn) ?: 0
+            val textTable = Array(256) { i ->
+                nameTable[i]?.let { name -> (if (dingbats) ZapfDingbatsGlyphList.unicodeFor(name)?.let(::codePointText) else null) ?: GlyphList.textFor(name) }
             }
             val toUnicode = loadToUnicode(dict, refs)
             val wt = resolveWidths(dict, baseFont, nameTable, refs)
@@ -444,7 +419,7 @@ public class PdfFont private constructor(
                 Standard14Fonts.program(baseFont) else null
 
             return PdfFont(
-                baseFont, subtype, nameTable, unicodeTable, toUnicode,
+                baseFont, subtype, nameTable, textTable, toUnicode,
                 wt.widths, wt.present, wt.missingWidth,
                 embeddedTtf, embeddedCff, embeddedType1, composite = null, builtinCff = builtinCff, flags = flags,
             )
@@ -714,7 +689,7 @@ public class PdfFont private constructor(
             baseFont = "Helvetica",
             subtype = "Type1",
             glyphNameForByte = Encodings.standardEncoding,
-            unicodeForByte = IntArray(256) { i -> if (i in 32..126) i else 0 },
+            textForByte = Array(256) { i -> if (i in 32..126) i.toChar().toString() else null },
             toUnicode = null,
             simpleWidths = IntArray(256),
             hasSimpleWidth = BooleanArray(256),
