@@ -176,6 +176,12 @@ internal object FieldText {
         StandardFont.ZapfDingbats -> "ZaDb"
     }
 
+    /** The height that [lines] take in a multi-line field, from the top of the first to under the last. */
+    fun heightOf(lines: List<Line>): Double {
+        val sizes = lines.map { it.size }.filter { it > 0.0 }
+        return sizes.dropLast(1).sumOf { it * LEADING } + (sizes.lastOrNull() ?: 0.0)
+    }
+
     /** How far a line's text reaches above its baseline, and the distance between two baselines, in em. */
     private const val ASCENT = 0.8
     private const val LEADING = 1.15

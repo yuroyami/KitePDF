@@ -76,8 +76,6 @@ internal object FieldAppearance {
         val turn = turnOf(look.rotation, width, height)
         val w = turn.width
         val h = turn.height
-        val size = if (da.fontSize > 0.0) da.fontSize else if (multiline) 12.0 else (h - 2.0).coerceIn(6.0, 12.0)
-
         val content = ByteArrayBuilder(64)
         // ISO 32000-1, 12.7.3.3: the value draws over the widget's /MK background and border (#715).
         val boxed = drawBox(content, look, w, h)
@@ -85,9 +83,11 @@ internal object FieldAppearance {
         val pad = if (boxed) clip else 2.0
         content.ascii("/Tx BMC\nq\n${fmt(clip)} ${fmt(clip)} ${fmt((w - 2 * clip).coerceAtLeast(0.0))} ${fmt((h - 2 * clip).coerceAtLeast(0.0))} re W n\n")
         if (look.combCells > 0) {
+            val size = if (da.fontSize > 0.0) da.fontSize else largestSize(h, multiline, false)
             FieldText.writeComb(value, look.combCells, w, h, size, metrics, da.fontName, da.colorOps, content)
         } else {
-            val paragraphs = plainParagraphs(value, metrics, size, da.colorOps, quadding)
+            val text = { size: Double -> plainParagraphs(value, metrics, size, da.colorOps, quadding) }
+            val paragraphs = text(if (da.fontSize > 0.0) da.fontSize else fittedSize(largestSize(h, multiline, false), w - 2 * pad, h - 2 * pad, multiline, text))
             FieldText.write(FieldText.lines(paragraphs, w - 2 * pad, multiline), w, h, pad, multiline, content) { da.fontName }
         }
         content.ascii("Q\nEMC\n")
@@ -372,20 +372,24 @@ internal object FieldAppearance {
             )
         }
         val multiline = fieldType == "Tx" && (flags and MULTILINE) != 0
-        val size = if (da.fontSize > 0.0) da.fontSize else if (multiline) 12.0 else autoSize(boxHeight, isPushButton)
+        val largest = largestSize(boxHeight, multiline, isPushButton)
         val comb = if (fieldType == "Tx") combCellsOf(flags, inherited(widget, "MaxLen", refs)?.asLongOrNull()?.toInt()) else 0
         // A rich text field draws its styled value (§12.7.3.4) until a reader or a script changes it.
-        val rich = if (fieldType == "Tx" && (flags and RICH_TEXT) != 0 && valueOverride == null) {
-            richValueOf(widget, refs)?.let { rv ->
-                RichText.paragraphs(rv, (inherited(widget, "DS", refs) as? PdfString)?.asText(), size, da.colorOps)
-            }
-        } else null
+        val richValue = if (fieldType == "Tx" && (flags and RICH_TEXT) != 0 && valueOverride == null) richValueOf(widget, refs) else null
+        fun richAt(size: Double) = richValue?.let { rv -> RichText.paragraphs(rv, (inherited(widget, "DS", refs) as? PdfString)?.asText(), size, da.colorOps) }
         // A push button centres its caption; a variable text field follows /Q
         // (ISO 32000-1 §12.7.3.1, Table 222): 0 left, 1 centre, 2 right.
-        val paragraphs = rich ?: plainParagraphs(text, StandardFont.Helvetica, size, da.colorOps, if (isPushButton) 1 else quadding)
+        val pad = (borderWidth + 1.0).coerceAtLeast(1.0)
+        fun paragraphsAt(size: Double) = richAt(size) ?: plainParagraphs(text, StandardFont.Helvetica, size, da.colorOps, if (isPushButton) 1 else quadding)
+        val size = when {
+            da.fontSize > 0.0 -> da.fontSize
+            comb > 0 -> largest
+            else -> fittedSize(largest, boxWidth - 2 * pad, boxHeight - 2 * pad, multiline, ::paragraphsAt)
+        }
+        val rich = richAt(size)
+        val paragraphs = rich ?: paragraphsAt(size)
         val used = LinkedHashSet<StandardFont>()
         if (paragraphs.any { p -> p.runs.any { it.text.isNotEmpty() } }) {
-            val pad = (borderWidth + 1.0).coerceAtLeast(1.0)
             content.ascii("/Tx BMC\nq\n")
             content.ascii("${fmt(pad)} ${fmt(pad)} ${fmt((boxWidth - 2 * pad).coerceAtLeast(0.0))} ${fmt((boxHeight - 2 * pad).coerceAtLeast(0.0))} re W n\n")
             if (comb > 0 && rich == null) {
@@ -484,11 +488,35 @@ internal object FieldAppearance {
     }
 
     /**
-     * The size for `/DA` font size 0, which means "fit the box" (§12.7.3.3). A button's caption
-     * keeps a little more room around it than a field's value.
+     * The largest size for `/DA` font size 0, which means "fit the box" (§12.7.3.3), by the box's
+     * [height]. A button's caption keeps a little more room around it than a field's value.
      */
-    private fun autoSize(height: Double, isButton: Boolean): Double =
-        (height - if (isButton) 4.0 else 2.0).coerceIn(4.0, 12.0)
+    private fun largestSize(height: Double, multiline: Boolean, isButton: Boolean): Double =
+        if (multiline) MAX_AUTO_SIZE else (height - if (isButton) 4.0 else 2.0).coerceIn(4.0, MAX_AUTO_SIZE)
+
+    /**
+     * The size, [largest] or less, at which [text] fits [width] by [height] (12.7.3.3; #1089). One line
+     * shrinks until it is no wider than the box, as MuPDF does. A multi-line field shrinks until its
+     * wrapped lines fit, down to [MIN_AUTO_SIZE], where the rest is cut.
+     */
+    private fun fittedSize(largest: Double, width: Double, height: Double, multiline: Boolean, text: (Double) -> List<FieldParagraph>): Double {
+        if (width <= 0.0 || height <= 0.0) return largest
+        fun widest(lines: List<FieldText.Line>) = lines.maxOfOrNull { it.width } ?: 0.0
+        if (!multiline) {
+            val used = widest(FieldText.lines(text(largest), width, wrap = false))
+            return if (used <= width) largest else largest * width / used
+        }
+        var size = largest
+        while (size > MIN_AUTO_SIZE) {
+            val lines = FieldText.lines(text(size), width, wrap = true)
+            if (widest(lines) <= width && FieldText.heightOf(lines) <= height) break
+            size -= 0.5
+        }
+        return size
+    }
+
+    private const val MAX_AUTO_SIZE = 12.0
+    private const val MIN_AUTO_SIZE = 4.0
 
     /** `/Ff` bit 13: the text field wraps its value on several lines. */
     private const val MULTILINE = 1 shl 12
