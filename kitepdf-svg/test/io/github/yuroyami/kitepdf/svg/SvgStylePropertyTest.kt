@@ -1,0 +1,58 @@
+package io.github.yuroyami.kitepdf.svg
+
+import kotlin.test.Test
+
+/** Every presentation attribute is a CSS property, and the other way round (SVG 2, 6.6 and 6.7). */
+class SvgStylePropertyTest {
+    private val marker = """<marker id="m" markerWidth="20" markerHeight="20" refX="10" refY="10" markerUnits="userSpaceOnUse"><rect width="20" height="20" fill="#f00"/></marker>"""
+
+    /** #1357: each way to give a marker, with and without a style element. */
+    @Test
+    fun markers_draw_from_a_style_attribute_a_rule_and_an_attribute_beside_a_rule() {
+        val rows = listOf(
+            """<path d="M10 50H50" stroke="#000" marker-end="url(#m)"/>""",
+            """<path d="M10 50H50" style="stroke:#000;marker-end:url(#m)"/>""",
+            """<path d="M10 50H50" style="stroke:#000;marker:url(#m)"/>""",
+            """<style>.a{stroke:#000}</style><path class="a" d="M10 50H50" marker-end="url(#m)"/>""",
+            """<style>.a{marker-end:url(#m)}</style><path class="a" d="M10 50H50" stroke="#000"/>""",
+            """<style>.a{marker:url(#m)}</style><path class="a" d="M10 50H50" stroke="#000"/>""",
+        )
+        for (row in rows) drawSvg(marker + row).assertPixel(0xFF0000, 55, 45, row)
+        // A later shorthand resets the longhand, and a stronger longhand wins over a shorthand.
+        val none = """<style>.a{marker-end:url(#m);marker:none}</style><path class="a" d="M10 50H50"/>"""
+        drawSvg(marker + none).assertPixel(0xFFFFFF, 55, 45, none)
+        val end = """<style>path{marker:none}.a{marker-end:url(#m)}</style><path class="a" d="M10 50H50"/>"""
+        drawSvg(marker + end).assertPixel(0xFF0000, 55, 45, end)
+    }
+
+    @Test
+    fun clip_rule_applies_from_a_style_attribute_and_beside_a_rule() {
+        val hole = "d='M0 0H100V100H0Z M25 25H75V75H25Z'"
+        val rows = listOf(
+            "<clipPath id='c'><path clip-rule='evenodd' $hole/></clipPath>",
+            "<clipPath id='c'><path style='clip-rule:evenodd' $hole/></clipPath>",
+            "<style>.x{fill:#000}</style><clipPath id='c'><path clip-rule='evenodd' $hole/></clipPath>",
+            "<style>.x{clip-rule:EvenOdd}</style><clipPath id='c'><path class='x' $hole/></clipPath>",
+        )
+        for (row in rows) {
+            val r = drawSvg("$row<rect width='100' height='100' fill='#f00' clip-path='url(#c)'/>")
+            r.assertPixel(0xFFFFFF, 50, 50, row)
+            r.assertPixel(0xFF0000, 10, 50, row)
+        }
+    }
+
+    @Test
+    fun overflow_visible_shows_what_leaves_a_symbol_and_a_nested_svg() {
+        val rect = "<rect width='80' height='80' fill='#f00'/>"
+        val rows = listOf(
+            "<symbol id='s' overflow='visible'>$rect</symbol><use href='#s' width='20' height='20'/>",
+            "<style>.x{fill:#000}</style><symbol id='s' overflow='visible'>$rect</symbol><use href='#s' width='20' height='20'/>",
+            "<symbol id='s' overflow='visible' style='overflow:visible'>$rect</symbol><use href='#s' width='20' height='20'/>",
+            "<svg width='20' height='20' overflow='visible'>$rect</svg>",
+            "<svg width='20' height='20' style='overflow:visible'>$rect</svg>",
+        )
+        for (row in rows) drawSvg(row).assertPixel(0xFF0000, 50, 50, row)
+        val clipped = "<svg width='20' height='20'>$rect</svg>"
+        drawSvg(clipped).assertPixel(0xFFFFFF, 50, 50, clipped)
+    }
+}

@@ -464,8 +464,7 @@ public class SvgImage private constructor(
         for (a in chain) inherited = resolvePaint(a, inherited, container = true)
         val markerPaint = resolvePaint(marker, inherited, container = true)
             .copy(viewportWidth = vb?.get(2) ?: mw, viewportHeight = vb?.get(3) ?: mh, useTargets = shapePaint.useTargets + marker)
-        val overflow = styleOrAttr(marker, "overflow")?.trim()?.lowercase()
-        val clip = overflow != "visible" && overflow != "auto"
+        val clip = clipsOverflow(marker)
         if (clip) canvas.pushClip(KitePath.Builder().apply { rectangle(0.0, 0.0, mw, mh) }.build(), placed, evenOdd = false)
         try {
             val content = compose(placed, view)
@@ -475,6 +474,12 @@ public class SvgImage private constructor(
         }
     }
 
+    /** Whether the viewport of a nested `<svg>`, a `<symbol>` or a `<marker>` clips, which `overflow` decides (SVG 2, 3.8). */
+    private fun clipsOverflow(el: KiteXmlNode.Element): Boolean {
+        val overflow = styleOrAttr(el, "overflow")?.trim()?.lowercase()
+        return overflow != "visible" && overflow != "auto"
+    }
+
     /** Display removes the subtree; inherited visibility can be overridden below it. */
     private fun isDisplayNone(el: KiteXmlNode.Element): Boolean =
         styleOrAttr(el, "display")?.trim() == "none"
@@ -482,7 +487,7 @@ public class SvgImage private constructor(
     /**
      * A nested `<svg>` opens a new viewport (SVG 1.1, 7.9, #176): the box at its
      * x and y, width by height, clips what it holds, and its own viewBox maps
-     * into that box. A zero width or height draws nothing. A percentage
+     * into that box. `overflow` visible or auto lets the content out of it. A zero width or height draws nothing. A percentage
      * resolves against its nearest containing viewport.
      */
     private fun drawNestedSvg(
@@ -506,11 +511,12 @@ public class SvgImage private constructor(
         val inner = if (vb == null) origin
         else compose(origin, viewBoxFit(vb, w, h, el.attrs["preserveAspectRatio"] ?: el.attrs["preserveaspectratio"]).matrix)
         val innerPaint = paint.copy(viewportWidth = vb?.get(2) ?: w, viewportHeight = vb?.get(3) ?: h)
-        canvas.pushClip(KitePath.Builder().apply { rectangle(0.0, 0.0, w, h) }.build(), origin, evenOdd = false)
+        val clip = clipsOverflow(el)
+        if (clip) canvas.pushClip(KitePath.Builder().apply { rectangle(0.0, 0.0, w, h) }.build(), origin, evenOdd = false)
         try {
             for (c in el.children) if (c is KiteXmlNode.Element) walk(c, inner, innerPaint, canvas, load, depth + 1, stop)
         } finally {
-            canvas.popClip()
+            if (clip) canvas.popClip()
         }
     }
 
@@ -549,8 +555,7 @@ public class SvgImage private constructor(
             else compose(moved, viewBoxFit(vb, w, h, target.attrs["preserveAspectRatio"] ?: target.attrs["preserveaspectratio"]).matrix)
             val symbolPaint = resolvePaint(target, inner, container = true)
                 .copy(viewportWidth = vb?.get(2) ?: w, viewportHeight = vb?.get(3) ?: h)
-            val overflow = styleOrAttr(target, "overflow")?.trim()?.lowercase()
-            val clip = overflow != "visible" && overflow != "auto"
+            val clip = clipsOverflow(target)
             if (clip) canvas.pushClip(KitePath.Builder().apply { rectangle(0.0, 0.0, w, h) }.build(), moved, evenOdd = false)
             try {
                 for (c in target.children) if (c is KiteXmlNode.Element) walk(c, content, symbolPaint, canvas, load, depth + 1, stop)

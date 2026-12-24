@@ -1881,11 +1881,12 @@ internal class StyleResolver(
             "font-weight", "font-style", "text-anchor", "stroke-dasharray", "stroke-dashoffset",
             "stroke-linecap", "stroke-linejoin", "stroke-miterlimit", "stop-color", "stop-opacity",
             "mask", "mask-type", "filter", "flood-color", "flood-opacity", "lighting-color",
-            "color-interpolation-filters", "image-rendering",
+            "color-interpolation-filters", "mix-blend-mode", "isolation", "image-rendering",
+            "marker", "marker-start", "marker-mid", "marker-end", "clip-rule", "overflow",
         )
 
         /** What the layout applies to the outermost `svg` as a box, so the SVG must not apply it again. */
-        val BOX_PROPERTIES = setOf("display", "visibility", "opacity", "transform", "clip-path", "mask", "filter")
+        val BOX_PROPERTIES = setOf("display", "visibility", "opacity", "transform", "clip-path", "mask", "filter", "mix-blend-mode", "isolation", "overflow")
 
         val QUOTE_KEYWORDS = linkedMapOf(
             "open-quote" to ContentPart.OpenQuote, "close-quote" to ContentPart.CloseQuote,

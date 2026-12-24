@@ -110,13 +110,27 @@ internal class SvgStyles(root: KiteXmlNode.Element, host: ((KiteXmlNode.Element)
             "normal", "multiply", "screen", "overlay", "darken", "lighten", "color-dodge", "color-burn",
             "hard-light", "soft-light", "difference", "exclusion", "hue", "saturation", "color", "luminosity",
         )
-        private val PROPERTIES = setOf(
+        /** The marker longhands, which the `marker` shorthand sets together (SVG 2, 13.7.5). */
+        private val MARKERS = listOf("marker-start", "marker-mid", "marker-end")
+
+        /**
+         * The properties the cascade keeps. One that is missing here reads as absent on every
+         * element that has a cascaded map, its presentation attribute included (#1357).
+         */
+        internal val PROPERTIES = setOf(
             "color", "fill", "stroke", "stroke-width", "opacity", "fill-opacity", "stroke-opacity",
             "fill-rule", "display", "visibility", "transform", "clip-path", "font-size", "font-family",
             "font-weight", "font-style", "text-anchor", "stroke-dasharray", "stroke-dashoffset",
             "stroke-linecap", "stroke-linejoin", "stroke-miterlimit", "stop-color", "stop-opacity",
             "mask", "mask-type", "filter", "flood-color", "flood-opacity", "lighting-color",
             "color-interpolation-filters", "mix-blend-mode", "isolation", "image-rendering",
+            "marker", "marker-start", "marker-mid", "marker-end", "clip-rule", "overflow",
+        )
+
+        /** Properties whose values are keywords alone, kept in lower case. */
+        private val KEYWORDS = setOf(
+            "display", "visibility", "fill-rule", "clip-rule", "overflow", "font-style", "font-weight",
+            "text-anchor", "stroke-linecap", "stroke-linejoin",
         )
 
         /** The same declaration grammar for a standalone gradient parser. */
@@ -198,11 +212,12 @@ internal class SvgStyles(root: KiteXmlNode.Element, host: ((KiteXmlNode.Element)
                     if (name in PROPERTIES && validValue(name, value) && boundary(value, 0, "{}!") == value.length) {
                         val normalized = when {
                             value.equals("currentcolor", ignoreCase = true) -> "currentColor"
-                            name in setOf("display", "visibility", "fill-rule", "font-style", "font-weight", "text-anchor", "stroke-linecap", "stroke-linejoin") -> value.lowercase()
+                            name in KEYWORDS -> value.lowercase()
                             value.equals("none", ignoreCase = true) -> "none"
                             else -> value
                         }
-                        out.add(Declaration(name, normalized, important != null))
+                        val longhands = if (name == "marker") MARKERS else listOf(name)
+                        for (longhand in longhands) out.add(Declaration(longhand, normalized, important != null))
                     }
                 }
                 at = end + 1
@@ -219,7 +234,9 @@ internal class SvgStyles(root: KiteXmlNode.Element, host: ((KiteXmlNode.Element)
                 "color", "stop-color", "flood-color", "lighting-color" -> lower == "currentcolor" || CssValues.color(value) != null
                 "fill", "stroke" -> lower in setOf("none", "currentcolor") || CssValues.color(value) != null ||
                     (value.startsWith("url(") && value.indexOf(')') > 4)
-                "fill-rule" -> lower in setOf("nonzero", "evenodd")
+                "fill-rule", "clip-rule" -> lower in setOf("nonzero", "evenodd")
+                "marker", "marker-start", "marker-mid", "marker-end" -> lower == "none" || (lower.startsWith("url(") && value.indexOf(')') > 4)
+                "overflow" -> lower in setOf("visible", "hidden", "clip", "scroll", "auto")
                 "opacity", "fill-opacity", "stroke-opacity", "stop-opacity", "stroke-miterlimit", "flood-opacity" ->
                     value.toDoubleOrNull()?.isFinite() == true
                 "stroke-width", "stroke-dashoffset", "font-size" -> LENGTH.matches(value)
