@@ -585,12 +585,36 @@ public class SkiaCanvas(canvas: SkCanvas) : KiteCanvas {
         else -> FontStyle.NORMAL
     }
 
+    /**
+     * A shading in a knockout group replaces the earlier paints by its own shape, and a gradient end that
+     * is not extended, or a part outside a mesh, has no shape (ISO 32000-1, 11.4.6 and 8.7.4.5.3). A
+     * replacing paint would erase there too, so the shading paints twice: it takes the earlier paints
+     * away at full strength, then paints over the place (#1072).
+     */
     override fun fillShading(
         shading: KiteShading,
         ctm: KiteMatrix,
         clipPath: KitePath?,
         alpha: Double,
         blendMode: KiteBlendMode,
+    ) {
+        if (!knockingOut || shadingBlend != null) return paintShading(shading, ctm, clipPath, alpha, blendMode)
+        try {
+            shadingBlend = SkiaBlendMode.DST_OUT
+            paintShading(shading, ctm, clipPath, 1.0, KiteBlendMode.Normal)
+            shadingBlend = SkiaBlendMode.SRC_OVER
+            paintShading(shading, ctm, clipPath, alpha, KiteBlendMode.Normal)
+        } finally {
+            shadingBlend = null
+        }
+    }
+
+    /** How the shading that [fillShading] paints now composites in a knockout group, null outside one. */
+    private var shadingBlend: SkiaBlendMode? = null
+
+    private fun paintShading(
+        shading: KiteShading, ctm: KiteMatrix, clipPath: KitePath?,
+        alpha: Double, blendMode: KiteBlendMode,
     ) {
         drawing {
             if (paintComplexShading(shading, ctm, clipPath, alpha, blendMode)) return
@@ -963,7 +987,7 @@ public class SkiaCanvas(canvas: SkCanvas) : KiteCanvas {
      */
     private val knockingOut: Boolean get() = groups.lastOrNull()?.knockout == true
 
-    private fun paintBlend(mode: KiteBlendMode): SkiaBlendMode = if (knockingOut) SkiaBlendMode.SRC else mode.toSkia()
+    private fun paintBlend(mode: KiteBlendMode): SkiaBlendMode = if (knockingOut) shadingBlend ?: SkiaBlendMode.SRC else mode.toSkia()
 
     override fun endTransparencyGroup() {
         val ended = groups.removeLastOrNull()

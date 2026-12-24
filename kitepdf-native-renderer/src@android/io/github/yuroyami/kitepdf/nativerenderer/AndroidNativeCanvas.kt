@@ -349,7 +349,31 @@ public class AndroidNativeCanvas(canvas: AndroidCanvas) : KiteCanvas {
         return Typeface.create(base, style)
     }
 
+    /**
+     * A shading in a knockout group replaces the earlier paints by its own shape, and a gradient end that
+     * is not extended, or a part outside a mesh, has no shape (ISO 32000-1, 11.4.6 and 8.7.4.5.3). A
+     * replacing paint would erase there too, so the shading paints twice: it takes the earlier paints
+     * away at full strength, then paints over the place (#1072).
+     */
     override fun fillShading(
+        shading: KiteShading, ctm: KiteMatrix, clipPath: KitePath?,
+        alpha: Double, blendMode: KiteBlendMode,
+    ) {
+        if (!knockingOut || shadingBlend != null) return paintShading(shading, ctm, clipPath, alpha, blendMode)
+        try {
+            shadingBlend = AndroidBlendMode.DST_OUT
+            paintShading(shading, ctm, clipPath, 1.0, KiteBlendMode.Normal)
+            shadingBlend = AndroidBlendMode.SRC_OVER
+            paintShading(shading, ctm, clipPath, alpha, KiteBlendMode.Normal)
+        } finally {
+            shadingBlend = null
+        }
+    }
+
+    /** How the shading that [fillShading] paints now composites in a knockout group, null outside one. */
+    private var shadingBlend: AndroidBlendMode? = null
+
+    private fun paintShading(
         shading: KiteShading, ctm: KiteMatrix, clipPath: KitePath?,
         alpha: Double, blendMode: KiteBlendMode,
     ) {
@@ -720,7 +744,7 @@ public class AndroidNativeCanvas(canvas: AndroidCanvas) : KiteCanvas {
     private val knockingOut: Boolean get() = groups.lastOrNull()?.knockout == true
 
     private fun Paint.applyPaintBlend(mode: KiteBlendMode) {
-        if (knockingOut) blendMode = AndroidBlendMode.SRC else applyBlendMode(mode)
+        if (knockingOut) blendMode = shadingBlend ?: AndroidBlendMode.SRC else applyBlendMode(mode)
     }
 
     override fun endTransparencyGroup() {
