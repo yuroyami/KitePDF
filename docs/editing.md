@@ -142,6 +142,7 @@ val out = doc.edit().apply {
 - `widgetsOnly = true` flattens only the form; links and popups always stay.
 - A field whose widgets are all flattened leaves the form, and a form with no field left goes. An annotation with no appearance stays, since nothing would draw it.
 - `flatten()` also takes the pages that this editor added. `flatten(page)` flattens one page.
+- An annotation on a layer stays on it, so it shows only while the layer does.
 
 ## Stamps and watermarks
 

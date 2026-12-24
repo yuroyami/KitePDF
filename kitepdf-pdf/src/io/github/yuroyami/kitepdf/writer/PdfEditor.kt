@@ -778,6 +778,8 @@ public class PdfEditor internal constructor(
      * value rather than from its stored appearance (12.7.2). An annotation that has no appearance
      * stays on the page, since nothing would draw it.
      *
+     * An annotation of a layer (`/OC`) stays on that layer, so it shows when the layer does (#1095).
+     *
      * A widget that goes takes its field with it, as a redaction does, and a form left with no
      * field loses `/AcroForm`.
      */
@@ -865,11 +867,26 @@ public class PdfEditor internal constructor(
             is PdfDictionary -> dict.getName("AS")?.let { resolved[it] } ?: return null
             else -> return null
         }
-        return when (chosen) {
-            is PdfReference -> chosen.takeIf { effectiveObject(it.objectNumber) is PdfStream }
-            is PdfStream -> addObject(chosen)
-            else -> null
+        val stream = chosen.resolve(effective) as? PdfStream ?: return null
+        // `Do` knows a form by its /Subtype, and needs its /BBox (8.10.2, Table 95), which an appearance
+        // draws without. The layer of the annotation goes onto the form too (8.11.3.3; #1094, #1095).
+        val layer = dict["OC"]?.takeIf { it.resolve(effective) is PdfDictionary }
+        if (chosen is PdfReference && layer == null && stream.dict.getName("Subtype") == "Form" && "BBox" in stream.dict) return chosen
+        val entries = LinkedHashMap(stream.dict.map)
+        entries["Type"] = PdfName("XObject")
+        entries["Subtype"] = PdfName("Form")
+        if ("BBox" !in entries) entries["BBox"] = rectToArray(KiteRectangle(0.0, 0.0, annot.rect.width, annot.rect.height))
+        if (layer != null && "OC" in entries) {
+            // The form has a layer of its own, and one entry holds one layer, so a second form around it has the other.
+            val outer = LinkedHashMap(entries.filterKeys { it in FORM_PLACE_KEYS })
+            entries.remove("Matrix")
+            val inner = addObject(PdfStream(PdfDictionary(entries), stream.rawBytes))
+            outer["OC"] = layer
+            outer["Resources"] = PdfDictionary(linkedMapOf("XObject" to PdfDictionary(linkedMapOf("Fm" to inner as PdfObject))))
+            return addObject(PdfStreams.flate("/Fm Do\n".encodeToByteArray(), outer))
         }
+        if (layer != null) entries["OC"] = layer
+        return addObject(PdfStream(PdfDictionary(entries), stream.rawBytes))
     }
 
     /** The matrix that puts [appearance] on [rect], as ISO 32000-1, 12.5.5 asks and the renderer does. */
@@ -2280,6 +2297,9 @@ public class PdfEditor internal constructor(
         private const val FLAG_HIDDEN = 1 shl 1
         private const val FLAG_PRINT = 1 shl 2
         private const val FLAG_NOVIEW = 1 shl 5
+
+        /** The entries that place a form XObject, which a form wrapped around it takes over (8.10.2, Table 95). */
+        private val FORM_PLACE_KEYS = setOf("Type", "Subtype", "BBox", "Matrix")
 
         /** Text-showing operators (§9.4.3). */
         val TEXT_SHOW_OPERATORS = setOf("Tj", "TJ", "'", "\"")

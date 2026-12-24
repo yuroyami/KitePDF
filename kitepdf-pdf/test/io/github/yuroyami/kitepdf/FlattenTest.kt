@@ -5,6 +5,7 @@ import io.github.yuroyami.kitepdf.core.render.KiteRaster
 import io.github.yuroyami.kitepdf.core.render.KiteRasterCanvas
 import io.github.yuroyami.kitepdf.core.render.RgbColor
 import io.github.yuroyami.kitepdf.core.KiteRectangle
+import io.github.yuroyami.kitepdf.core.parser.PdfStream
 import io.github.yuroyami.kitepdf.writer.FlattenMode
 import io.github.yuroyami.kitepdf.writer.PdfNewAnnotation
 import io.github.yuroyami.kitepdf.writer.StandardFont
@@ -88,6 +89,50 @@ class FlattenTest {
         val after = render(out, annotations = false)
         assertEquals(0xFF00FF, after.at(130, 70), "a stamp that does not print still shows on screen")
         assertEquals(0xFFFFFF, after.at(80, 70), "the hidden stamp is left out")
+    }
+
+    /** One page with a stamp whose dictionary has [stampKeys], drawn by the stream [look], and the catalog's [catalogKeys]. */
+    private fun stamped(look: TestPdf.Stream, stampKeys: String = "", catalogKeys: String = ""): PdfDocument = PdfDocument.open(
+        TestPdf.build(
+            listOf(
+                "<< /Type /Catalog /Pages 2 0 R $catalogKeys >>",
+                "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Annots [4 0 R] >>",
+                "<< /Type /Annot /Subtype /Stamp /F 4 /Rect [10 60 50 80] $stampKeys /AP << /N 5 0 R >> >>",
+                look,
+                "<< /Type /OCG /Name (Stamps) >>",
+                "<< /Type /OCG /Name (Forms) >>",
+            ),
+        ),
+    )
+
+    private fun flattened(doc: PdfDocument) = PdfDocument.open(doc.edit().apply { flatten() }.saveRewritten())
+
+    @Test
+    fun an_appearance_without_a_subtype_or_a_box_is_drawn_too() {
+        for (keys in listOf("/BBox [0 0 40 20]", "", "/Subtype /Form")) {
+            val doc = stamped(TestPdf.stream("1 0 1 rg 0 0 40 20 re f", keys))
+            val out = flattened(doc)
+            assertEquals(0xFF00FF, render(doc).at(30, 70), "$keys before")
+            assertEquals(0xFF00FF, render(out).at(30, 70), "$keys after")
+            val form = out.pages[0].resources!!.getDict("XObject", out)!!.map.values.single().resolve(out) as PdfStream
+            assertEquals("Form", form.dict.getName("Subtype"))
+            assertEquals(4, form.dict.getArray("BBox", out)?.size)
+        }
+    }
+
+    @Test
+    fun a_stamp_stays_on_its_layer() {
+        fun look(keys: String) = TestPdf.stream("1 0 1 rg 0 0 40 20 re f", "/Type /XObject /Subtype /Form /BBox [0 0 40 20] $keys")
+        fun layers(off: String) = "/OCProperties << /OCGs [6 0 R 7 0 R] /D << /OFF [$off] >> >>"
+        for (own in listOf("", "/OC 7 0 R", "/OC 7 0 R /Matrix [0.5 0 0 0.5 3 3]")) {
+            val hidden = flattened(stamped(look(own), "/OC 6 0 R", layers("6 0 R")))
+            assertEquals(0xFFFFFF, render(hidden).at(30, 70), "the layer is off: $own")
+            hidden.layers = hidden.layers!!.let { all -> all.withVisible(all.groups.single { it.name == "Stamps" }.id, true) }
+            assertEquals(0xFF00FF, render(hidden).at(30, 70), "the layer is on: $own")
+        }
+        val both = flattened(stamped(look("/OC 7 0 R"), "/OC 6 0 R", layers("7 0 R")))
+        assertEquals(0xFFFFFF, render(both).at(30, 70), "the layer of the appearance itself counts too")
     }
 
     @Test
