@@ -1766,7 +1766,27 @@ public class PdfEditor internal constructor(
         // A sequence that lost content loses its replacement text, a named list through a copy (#1008).
         val (marked, markedResources) = stripNamedPropertyLists(pageResources, engine.namedPropertyStrips, applySoftMaskRedaction(filtered, maskRedaction))
         val finalOps = applyFormRedaction(marked, formRedaction)
-        val body = ContentStreamWriter.serialize(finalOps)
+        // Rebuild the page dict: new /Contents, pruned /XObject, filtered /Annots. The thumbnail
+        // is a picture of the page before the redaction (ISO 32000-1, 12.3.4), and page-piece
+        // data belongs to the application that wrote it, which can keep the whole page there
+        // (14.5): the editor cannot redact either, so a redacted page loses both (#1011).
+        var newPage = withoutKeys(pageDict, UNREDACTABLE_KEYS)
+        // Resources may be inherited from an ancestor /Pages node rather than present
+        // on the leaf dict. Bake the effective resources (plus any form clones) onto
+        // the page before pruning so the image XObject entry is actually removed
+        // (pruning a missing local /Resources no-ops and the image stream survives).
+        val resourcesWithClones = withSoftMaskAdditions(withFormAdditions(markedResources, formRedaction) ?: markedResources, maskRedaction, finalOps)
+        if (resourcesWithClones != null) newPage = withEntry(newPage, "Resources", resourcesWithClones)
+        newPage = prunePageResourceXObjects(newPage, engine.droppedImageNames, engine.survivingImageNames)
+        newPage = prunePageResourceXObjects(newPage, formRedaction.droppedNames, namesStillDrawn(finalOps))
+        // A font that only the redacted text used goes, Type 3 glyph pictures and all (#1013).
+        var written = finalOps
+        newPage.getDict("Resources", effective)?.let { res ->
+            val pruned = withoutUnpaintedPatterns(withoutUnshownFonts(res, finalOps, keepAll = lendsFonts(res)), finalOps, engine.tilingPatternNames)
+            if (pruned != null && pruned !== res) newPage = withEntry(newPage, "Resources", pruned)
+            written = withoutTfOfPrunedFonts(finalOps, res, pruned)
+        }
+        val body = ContentStreamWriter.serialize(written)
 
         val out = ByteArrayBuilder(body.size + 64)
         // The boxes go in default user space, whatever q and Q the content leaves unbalanced (#1014).
@@ -1790,25 +1810,7 @@ public class PdfEditor internal constructor(
             out.append(box.encodeToByteArray())
         }
         val streamRef = addObject(PdfStreams.flate(out.toByteArray()))
-
-        // Rebuild the page dict: new /Contents, pruned /XObject, filtered /Annots. The thumbnail
-        // is a picture of the page before the redaction (ISO 32000-1, 12.3.4), and page-piece
-        // data belongs to the application that wrote it, which can keep the whole page there
-        // (14.5): the editor cannot redact either, so a redacted page loses both (#1011).
-        var newPage = withEntry(withoutKeys(pageDict, UNREDACTABLE_KEYS), "Contents", streamRef)
-        // Resources may be inherited from an ancestor /Pages node rather than present
-        // on the leaf dict. Bake the effective resources (plus any form clones) onto
-        // the page before pruning so the image XObject entry is actually removed
-        // (pruning a missing local /Resources no-ops and the image stream survives).
-        val resourcesWithClones = withSoftMaskAdditions(withFormAdditions(markedResources, formRedaction) ?: markedResources, maskRedaction, finalOps)
-        if (resourcesWithClones != null) newPage = withEntry(newPage, "Resources", resourcesWithClones)
-        newPage = prunePageResourceXObjects(newPage, engine.droppedImageNames, engine.survivingImageNames)
-        newPage = prunePageResourceXObjects(newPage, formRedaction.droppedNames, namesStillDrawn(finalOps))
-        // A font that only the redacted text used goes, Type 3 glyph pictures and all (#1013).
-        newPage.getDict("Resources", effective)?.let { res ->
-            val pruned = withoutUnpaintedPatterns(withoutUnshownFonts(res, finalOps, keepAll = lendsFonts(res)), finalOps, engine.tilingPatternNames)
-            if (pruned != null && pruned !== res) newPage = withEntry(newPage, "Resources", pruned)
-        }
+        newPage = withEntry(newPage, "Contents", streamRef)
         // The images whose Do went, and the forms whose Do now names a redacted copy, which a shared
         // or inherited resource dictionary still names (#1010, #1007).
         val drawnNow = namesStillDrawn(finalOps)

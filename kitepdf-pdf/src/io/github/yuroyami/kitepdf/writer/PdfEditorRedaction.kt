@@ -447,7 +447,6 @@ internal fun PdfEditor.redactFormXObject(
         val masks = redactSoftMasks(formResources, engine.softMaskHits)
         val (marked, strippedResources) = stripNamedPropertyLists(formResources, engine.namedPropertyStrips, applySoftMaskRedaction(filtered, masks))
         val finalOps = applyFormRedaction(marked, nested)
-        val body = ContentStreamWriter.serialize(finalOps)
 
         // Keep every non-encoding dict entry (/BBox, /Matrix, /Group, /Type,
         // /Subtype) intact, prune the XObjects nothing draws any more so the GC
@@ -461,10 +460,12 @@ internal fun PdfEditor.redactFormXObject(
         val formOwnResources = newDict.getDict("Resources", effective)?.let { own ->
             strippedResources?.getDict("Properties", effective)?.let { withEntry(own, "Properties", it) } ?: own
         }
-        val newResources = withSoftMaskAdditions(withFormAdditions(formOwnResources, nested), masks, finalOps)
+        val withFonts = withSoftMaskAdditions(withFormAdditions(formOwnResources, nested) ?: formOwnResources, masks, finalOps)
+        val newResources = withFonts
             ?.let { withoutUnshownFonts(it, finalOps, keepAll = lendsFonts(it)) }
             ?.let { withoutUnpaintedPatterns(it, finalOps, engine.tilingPatternNames) }
         if (newResources != null) newDict = withEntry(newDict, "Resources", newResources)
+        val body = ContentStreamWriter.serialize(withoutTfOfPrunedFonts(finalOps, withFonts, newResources))
         updateObject(target, PdfStreams.flate(body, extraFrom(newDict)))
     } catch (e: Throwable) {
         // Nothing was staged for [target]. Leaving the cache entry would let a
@@ -1011,14 +1012,65 @@ internal fun withoutKeys(dict: PdfDictionary, keys: List<String>): PdfDictionary
 internal fun fontsStillShown(ops: List<Operation>): Set<String> {
     val used = HashSet<String>()
     var current: String? = null
+    // The font is part of the graphics state that q saves (8.4.1, Table 52).
+    val saved = ArrayDeque<String?>()
     for (op in ops) when (op.operator) {
+        "q" -> saved.addLast(current)
+        "Q" -> if (saved.isNotEmpty()) current = saved.removeLast()
         "Tf" -> current = (op.operands.firstOrNull() as? PdfName)?.value
-        "Tj", "'" -> if ((op.operands.lastOrNull() as? io.github.yuroyami.kitepdf.core.parser.PdfString)?.bytes?.isNotEmpty() == true) current?.let(used::add)
-        "\"" -> if ((op.operands.getOrNull(2) as? io.github.yuroyami.kitepdf.core.parser.PdfString)?.bytes?.isNotEmpty() == true) current?.let(used::add)
-        "TJ" -> if ((op.operands.firstOrNull() as? io.github.yuroyami.kitepdf.core.parser.PdfArray)?.any { it is io.github.yuroyami.kitepdf.core.parser.PdfString && it.bytes.isNotEmpty() } == true) current?.let(used::add)
+        else -> if (showsText(op)) current?.let(used::add)
     }
     return used
 }
+
+/** Whether [op] shows a string that is not empty (9.4.3, Table 109). */
+private fun showsText(op: Operation): Boolean = when (op.operator) {
+    "Tj", "'", "\"" -> (op.operands.lastOrNull() as? io.github.yuroyami.kitepdf.core.parser.PdfString)?.bytes?.isNotEmpty() == true
+    "TJ" -> (op.operands.firstOrNull() as? io.github.yuroyami.kitepdf.core.parser.PdfArray)
+        ?.any { it is io.github.yuroyami.kitepdf.core.parser.PdfString && it.bytes.isNotEmpty() } == true
+    else -> false
+}
+
+/**
+ * [ops] without the `Tf` of each font that [resources] has and [pruned] lacks, as an operand of `Tf`
+ * names a font of the resources (ISO 32000-1, 9.3.1, Table 105; #1107). A `TJ` that only moves the text
+ * position under such a font goes too, unless text follows it on its line. That `TJ` counts in the
+ * font's size, so its `Tf` stays and names a font that is left.
+ */
+internal fun PdfEditor.withoutTfOfPrunedFonts(ops: List<Operation>, resources: PdfDictionary?, pruned: PdfDictionary?): List<Operation> {
+    fun fonts(from: PdfDictionary?) = runCatching { from?.getDict("Font", effective) }.getOrNull()?.map?.keys.orEmpty()
+    val left = fonts(pruned)
+    val gone = fonts(resources) - left
+    if (gone.isEmpty()) return ops
+    val remove = HashSet<Int>()
+    val rename = HashSet<Int>()
+    var tf = -1 // the last Tf, when it names a font that went
+    val saved = ArrayDeque<Int>()
+    for ((i, op) in ops.withIndex()) when (op.operator) {
+        "q" -> saved.addLast(tf)
+        "Q" -> if (saved.isNotEmpty()) tf = saved.removeLast()
+        "Tf" -> {
+            tf = if ((op.operands.firstOrNull() as? PdfName)?.value in gone) i else -1
+            if (tf >= 0) remove += i
+        }
+        "Tj", "TJ" -> if (tf >= 0) {
+            // A Td, a Tm or the next line starts from the line, not from where the last text ended (9.4.2).
+            var next = i + 1
+            while (next < ops.size && !showsText(ops[next]) && ops[next].operator !in POSITIONS_TEXT) next++
+            if (next < ops.size && ops[next].operator !in POSITIONS_TEXT) rename += tf else remove += i
+        }
+    }
+    return ops.mapIndexedNotNull { i, op ->
+        when (i) {
+            in rename -> Operation("Tf", listOf<io.github.yuroyami.kitepdf.core.parser.PdfObject>(PdfName(left.first())) + op.operands.drop(1))
+            in remove -> null
+            else -> op
+        }
+    }
+}
+
+/** The operators after which the text position no longer depends on the text before (9.4.2 and 9.4.3, Tables 107 to 109). */
+private val POSITIONS_TEXT = setOf("BT", "ET", "Td", "TD", "Tm", "T*", "'", "\"")
 
 /**
  * [resources] without the fonts that only redacted text used, so their programs, and the glyph
