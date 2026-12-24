@@ -1371,6 +1371,9 @@ private fun PageBox(
         Modifier
             .fillMaxSize()
             .then(gestures)
+            // A page taller than its slot, or a zoomed one, ends at the slot: a vertical pager drew the
+            // rest of it over the page beside it (#1370).
+            .clipToBounds()
             .graphicsLayer {
                 val z = zoom()
                 val p = pan()
@@ -2381,6 +2384,8 @@ private fun SpreadBox(
         Modifier
             .fillMaxSize()
             .then(gestures)
+            // As in PageBox: a zoomed spread ends at its slot while another one turns in (#1370).
+            .clipToBounds()
             .graphicsLayer {
                 val z = zoom()
                 val p = pan()
