@@ -143,8 +143,8 @@ class SvgPatternMaskRasterTest {
                     """<rect width="100" height="100" fill="url(#n)"/>""",
             ),
         )
-        // The inner fill cannot use the pattern, so the rectangle draws in the colour it inherits, black.
-        assertPixel(image, 5, 5, 0, 0, 0)
+        // The inner fill cannot use the pattern, so the rectangle draws in the fallback it names (SVG 2, 13.2; #1352).
+        assertPixel(image, 5, 5, 0, 255, 0)
         assertPixel(image, 15, 15, 255, 255, 255)
     }
 

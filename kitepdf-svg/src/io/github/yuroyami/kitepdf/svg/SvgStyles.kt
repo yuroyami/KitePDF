@@ -81,9 +81,18 @@ internal class SvgStyles(
     }
 
     fun value(el: KiteXmlNode.Element, name: String): String? {
-        if (live) return liveValue(el, name)
         val cascaded = values[el]
-        return if (cascaded != null) cascaded[name] else el.attrs[name]?.trim()?.takeUnless { '!' in it }
+        val value = when {
+            live -> liveValue(el, name)
+            cascaded != null -> cascaded[name]
+            else -> el.attrs[name]?.trim()?.takeUnless { '!' in it }
+        }
+        // Keywords are case-insensitive (CSS Values 4, 2.4), and the readers compare with these two.
+        return when {
+            value.equals("currentcolor", ignoreCase = true) -> "currentColor"
+            value.equals("none", ignoreCase = true) -> "none"
+            else -> value
+        }
     }
 
     private data class Specificity(val ids: Int, val classes: Int, val types: Int) : Comparable<Specificity> {
@@ -140,14 +149,35 @@ internal class SvgStyles(
             "normal", "multiply", "screen", "overlay", "darken", "lighten", "color-dodge", "color-burn",
             "hard-light", "soft-light", "difference", "exclusion", "hue", "saturation", "color", "luminosity",
         )
-        private val PROPERTIES = setOf(
+        /** The marker longhands, which the `marker` shorthand sets together (SVG 2, 13.7.5). */
+        private val MARKERS = listOf("marker-start", "marker-mid", "marker-end")
+
+        /**
+         * The properties the cascade keeps. One that is missing here reads as absent on every
+         * element that has a cascaded map, its presentation attribute included (#1357).
+         */
+        internal val PROPERTIES = setOf(
             "color", "fill", "stroke", "stroke-width", "opacity", "fill-opacity", "stroke-opacity",
             "fill-rule", "display", "visibility", "transform", "clip-path", "font-size", "font-family",
             "font-weight", "font-style", "text-anchor", "stroke-dasharray", "stroke-dashoffset",
             "stroke-linecap", "stroke-linejoin", "stroke-miterlimit", "stop-color", "stop-opacity",
             "mask", "mask-type", "filter", "flood-color", "flood-opacity", "lighting-color",
             "color-interpolation-filters", "mix-blend-mode", "isolation", "image-rendering", "pointer-events",
+            "marker", "marker-start", "marker-mid", "marker-end", "clip-rule", "overflow",
         )
+
+        /** Properties whose values are keywords alone, kept in lower case. */
+        private val KEYWORDS = setOf(
+            "display", "visibility", "fill-rule", "clip-rule", "overflow", "font-style", "font-weight",
+            "text-anchor", "stroke-linecap", "stroke-linejoin",
+        )
+
+        /** A CSS `<alpha-value>`, a number or a percentage, clamped to 0..1, or null for anything else (CSS Color 4, 4.2; #1354). */
+        fun alphaValue(raw: String?): Double? {
+            val s = raw?.trim() ?: return null
+            val value = if (s.endsWith('%')) s.dropLast(1).toDoubleOrNull()?.div(100.0) else CssValues.number(s)
+            return value?.takeIf { it.isFinite() }?.coerceIn(0.0, 1.0)
+        }
 
         /** The same declaration grammar for a standalone gradient parser. */
         fun inlineValue(el: KiteXmlNode.Element, name: String): String? {
@@ -228,11 +258,12 @@ internal class SvgStyles(
                     if (name in PROPERTIES && validValue(name, value) && boundary(value, 0, "{}!") == value.length) {
                         val normalized = when {
                             value.equals("currentcolor", ignoreCase = true) -> "currentColor"
-                            name in setOf("display", "visibility", "fill-rule", "font-style", "font-weight", "text-anchor", "stroke-linecap", "stroke-linejoin") -> value.lowercase()
+                            name in KEYWORDS -> value.lowercase()
                             value.equals("none", ignoreCase = true) -> "none"
                             else -> value
                         }
-                        out.add(Declaration(name, normalized, important != null))
+                        val longhands = if (name == "marker") MARKERS else listOf(name)
+                        for (longhand in longhands) out.add(Declaration(longhand, normalized, important != null))
                     }
                 }
                 at = end + 1
@@ -246,12 +277,15 @@ internal class SvgStyles(
             val lower = value.lowercase()
             if (lower == "inherit") return true
             return when (name) {
-                "color", "stop-color", "flood-color", "lighting-color" -> lower == "currentcolor" || CssValues.color(value) != null
-                "fill", "stroke" -> lower in setOf("none", "currentcolor") || CssValues.color(value) != null ||
+                // CSS Color 4, 6.3: transparent is a colour too, transparent black (#1360).
+                "color", "stop-color", "flood-color", "lighting-color" -> lower in setOf("currentcolor", "transparent") || CssValues.color(value) != null
+                "fill", "stroke" -> lower in setOf("none", "currentcolor", "transparent") || CssValues.color(value) != null ||
                     (value.startsWith("url(") && value.indexOf(')') > 4)
-                "fill-rule" -> lower in setOf("nonzero", "evenodd")
-                "opacity", "fill-opacity", "stroke-opacity", "stop-opacity", "stroke-miterlimit", "flood-opacity" ->
-                    value.toDoubleOrNull()?.isFinite() == true
+                "fill-rule", "clip-rule" -> lower in setOf("nonzero", "evenodd")
+                "marker", "marker-start", "marker-mid", "marker-end" -> lower == "none" || (lower.startsWith("url(") && value.indexOf(')') > 4)
+                "overflow" -> lower in setOf("visible", "hidden", "clip", "scroll", "auto")
+                "opacity", "fill-opacity", "stroke-opacity", "stop-opacity", "flood-opacity" -> alphaValue(value) != null
+                "stroke-miterlimit" -> value.toDoubleOrNull()?.isFinite() == true
                 "stroke-width", "stroke-dashoffset", "font-size" -> LENGTH.matches(value)
                 "stroke-linecap" -> lower in setOf("butt", "round", "square")
                 "stroke-linejoin" -> lower in setOf("miter", "miter-clip", "arcs", "round", "bevel")

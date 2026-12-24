@@ -99,11 +99,8 @@ class SvgFeaturesTest {
                  <rect width="10" height="10" fill="url(#a)"/>
                </svg>""",
         )
-        assertEquals(
-            1,
-            drawn.filterIsInstance<RecordingCanvas.Call.Fill>().size,
-            "the cyclic paint server terminates and uses the renderer's flat-colour fallback",
-        )
+        // Neither gradient has a stop, so they paint nothing (SVG 2, 14.2.4.3).
+        assertTrue(drawn.none { it is RecordingCanvas.Call.Fill }, "the cyclic paint server terminates")
     }
 
     @Test
@@ -297,14 +294,14 @@ class SvgFeaturesTest {
         return find(root)!!
     }
 
-    private fun byId(svg: String): Map<String, KiteXmlNode.Element> {
+    private fun find(svg: String): (String, KiteXmlNode.Element) -> KiteXmlNode.Element? {
         val out = LinkedHashMap<String, KiteXmlNode.Element>()
         fun scan(el: KiteXmlNode.Element) {
             el.attrs["id"]?.let { if (it !in out) out[it] = el }
             for (c in el.children) if (c is KiteXmlNode.Element) scan(c)
         }
         scan(KiteXml.parse(svg))
-        return out
+        return { id, _ -> out[id] }
     }
 
     @Test
@@ -314,7 +311,7 @@ class SvgFeaturesTest {
               <stop offset="0" stop-color="#ff0000"/><stop offset="1" stop-color="#0000ff"/>
             </linearGradient></svg>
         """.trimIndent()
-        val parsed = SvgGradient.parse(gradient(svg, "g"), byId(svg))
+        val parsed = SvgGradient.parse(gradient(svg, "g"), find(svg))
         assertNotNull(parsed)
         val axial = parsed.shading as KiteShading.Axial
         assertTrue(parsed.objectBoundingBox, "objectBoundingBox is the default")
@@ -332,7 +329,7 @@ class SvgFeaturesTest {
               <stop offset="0" stop-color="white"/><stop offset="1" stop-color="black"/>
             </radialGradient></svg>
         """.trimIndent()
-        val parsed = SvgGradient.parse(gradient(svg, "g"), byId(svg))!!
+        val parsed = SvgGradient.parse(gradient(svg, "g"), find(svg))!!
         val radial = parsed.shading as KiteShading.Radial
         assertEquals(listOf(0.5, 0.5, 0.0, 0.5, 0.5, 0.5), radial.coords.toList())
     }
@@ -345,7 +342,7 @@ class SvgFeaturesTest {
                   <stop offset="0" stop-color="white"/><stop offset="1" stop-color="black"/>
                 </radialGradient></svg>
             """.trimIndent()
-            return (SvgGradient.parse(gradient(svg, "g"), byId(svg))!!.shading as KiteShading.Radial).coords.toList()
+            return (SvgGradient.parse(gradient(svg, "g"), find(svg))!!.shading as KiteShading.Radial).coords.toList()
         }
         assertEquals(listOf(0.4, 0.5, 0.1, 0.5, 0.5, 0.5), coords("0.1"))
         assertEquals(0.0, coords("-0.2")[2], "a negative radius is no circle")
@@ -358,7 +355,7 @@ class SvgFeaturesTest {
               <stop offset="0" stop-color="white"/><stop offset="1" stop-color="black"/>
             </radialGradient></svg>
         """.trimIndent()
-        val radial = SvgGradient.parse(gradient(svg, "g"), byId(svg))!!.shading as KiteShading.Radial
+        val radial = SvgGradient.parse(gradient(svg, "g"), find(svg))!!.shading as KiteShading.Radial
         assertEquals(listOf(0.5, 0.5, 0.0, 0.5, 0.5, 0.5), radial.coords.toList())
     }
 
@@ -370,7 +367,7 @@ class SvgFeaturesTest {
               <linearGradient id="g" href="#base" x1="0" y1="0" x2="0" y2="1"/>
             </svg>
         """.trimIndent()
-        val parsed = SvgGradient.parse(gradient(svg, "g"), byId(svg))!!
+        val parsed = SvgGradient.parse(gradient(svg, "g"), find(svg))!!
         val axial = parsed.shading as KiteShading.Axial
         assertEquals(1.0, axial.function.evaluate(doubleArrayOf(0.0))[0], 1e-9, "red from the referenced stops")
         assertEquals(listOf(0.0, 0.0, 0.0, 1.0), axial.coords.toList(), "its own geometry")
@@ -383,7 +380,7 @@ class SvgFeaturesTest {
               <stop offset="0%" stop-color="red"/><stop offset="50%" stop-color="lime"/><stop offset="100%" stop-color="blue"/>
             </linearGradient></svg>
         """.trimIndent()
-        val axial = SvgGradient.parse(gradient(svg, "g"), byId(svg))!!.shading as KiteShading.Axial
+        val axial = SvgGradient.parse(gradient(svg, "g"), find(svg))!!.shading as KiteShading.Axial
         assertEquals(1.0, axial.function.evaluate(doubleArrayOf(0.5))[1], 1e-9, "lime at the midpoint")
     }
 
@@ -457,10 +454,9 @@ class SvgFeaturesTest {
     }
 
     @Test
-    fun a_fill_pointing_at_nothing_falls_back_to_the_inherited_colour() {
-        val f = fills("""<svg width="10" height="10" fill="red"><rect width="5" height="5" fill="url(#gone)"/></svg>""")
-        assertEquals(1, f.size)
-        assertEquals(1.0, f[0].color.r, 1e-9)
+    fun a_fill_pointing_at_nothing_paints_its_fallback_and_not_the_inherited_colour() {
+        val f = fills("""<svg width="10" height="10" fill="red"><rect width="5" height="5" fill="url(#gone)"/><rect width="5" height="5" fill="url(#gone) blue"/></svg>""")
+        assertEquals(RgbColor(0.0, 0.0, 1.0), f.single().color)
     }
 
     /* ─── clip and visibility ────────────────────────────────────────────── */

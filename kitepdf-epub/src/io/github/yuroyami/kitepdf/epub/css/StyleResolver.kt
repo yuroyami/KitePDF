@@ -7,6 +7,7 @@ import io.github.yuroyami.kitepdf.core.render.RgbColor
 import io.github.yuroyami.kitepdf.epub.GeneralCategory
 import io.github.yuroyami.kitepdf.epub.appendCodePoint
 import io.github.yuroyami.kitepdf.epub.codePointsOf
+import io.github.yuroyami.kitepdf.svg.SvgSiblings
 
 /**
  * The cascade. Given the UA sheet plus the document's author CSS, computes a
@@ -397,26 +398,33 @@ internal class StyleResolver(
     }
 
     /**
-     * What the document's style sheets declare for each element of [svg], an SVG it includes, as
-     * a `style` attribute holds it, for the SVG to cascade with its own styles (EPUB 3.3, SVG
-     * embedded by inclusion, #509). Null when no rule reaches it, as in most books. The outermost
-     * `svg` is a box of this document's layout, which already applies its box properties.
+     * The SVGs of the document that includes [svg], with what its style sheets declare for each of
+     * their elements, as a `style` attribute holds it, for the SVG to cascade with its own styles
+     * (EPUB 3.3, SVG embedded by inclusion, #509). The outermost `svg` is a box of this document's
+     * layout, which already applies its box properties. One index serves every SVG of the document,
+     * since they can name each other's ids and a book can hold thousands.
      */
-    fun svgHostStyle(svg: KiteXmlNode.Element): ((KiteXmlNode.Element) -> String?)? {
-        if (svgRules.isEmpty()) return null
-        val out = HashMap<KiteXmlNode.Element, String>()
-        val pending = arrayListOf(svg)
-        while (pending.isNotEmpty()) {
-            val el = pending.removeAt(pending.lastIndex)
-            svgDeclarations(el, root = el === svg)?.let { out[el] = it }
-            for (child in el.children) if (child is KiteXmlNode.Element) pending.add(child)
+    fun svgSiblings(svg: KiteXmlNode.Element): SvgSiblings {
+        val document = generateSequence(svg) { it.parent }.last()
+        siblings?.takeIf { it.first === document }?.let { return it.second }
+        val styles = HashMap<KiteXmlNode.Element, String>()
+        // Each element, and whether an SVG holds it.
+        val pending = arrayListOf(document to false)
+        while (svgRules.isNotEmpty() && pending.isNotEmpty()) {
+            val (el, inside) = pending.removeAt(pending.lastIndex)
+            val inSvg = inside || el.tag == "svg"
+            if (inSvg) svgDeclarations(el, root = !inside)?.let { styles[el] = it }
+            for (child in el.children) if (child is KiteXmlNode.Element) pending.add(child to inSvg)
         }
-        return if (out.isEmpty()) null else out::get
+        return SvgSiblings(document, if (styles.isEmpty()) null else styles::get).also { siblings = document to it }
     }
 
-    /** [svgHostStyle] for an [svg] that a script changes: each element is matched when it is asked for (#1377). */
+    /** What the style sheets declare for an [svg] that a script changes: each element is matched when it is asked for (#1377). */
     fun liveSvgHostStyle(svg: KiteXmlNode.Element): ((KiteXmlNode.Element) -> String?)? =
         if (svgRules.isEmpty()) null else { el -> svgDeclarations(el, root = el === svg) }
+
+    /** The last document [svgSiblings] indexed. */
+    private var siblings: Pair<KiteXmlNode.Element, SvgSiblings>? = null
 
     private fun svgDeclarations(el: KiteXmlNode.Element, root: Boolean): String? {
         val bestWeight = HashMap<String, Long>()
@@ -428,12 +436,15 @@ internal class StyleResolver(
             for (d in rule.declarations) {
                 if (d.property !in SVG_PROPERTIES || (root && d.property in BOX_PROPERTIES)) continue
                 val w = weight(rule.origin, d.important, spec, order)
-                val prev = bestWeight[d.property]
-                if (prev == null || w >= prev) { bestWeight[d.property] = w; winner[d.property] = d }
+                // The shorthand competes as each of its longhands, or the order of the two would be lost here.
+                for (name in if (d.property == "marker") MARKER_LONGHANDS else listOf(d.property)) {
+                    val prev = bestWeight[name]
+                    if (prev == null || w >= prev) { bestWeight[name] = w; winner[name] = d }
+                }
             }
         }
         if (winner.isEmpty()) return null
-        return winner.values.joinToString("; ") { "${it.property}: ${it.value}" + if (it.important) " !important" else "" }
+        return winner.entries.joinToString("; ") { (name, d) -> "$name: ${d.value}" + if (d.important) " !important" else "" }
     }
 
     /**
@@ -1885,11 +1896,15 @@ internal class StyleResolver(
             "font-weight", "font-style", "text-anchor", "stroke-dasharray", "stroke-dashoffset",
             "stroke-linecap", "stroke-linejoin", "stroke-miterlimit", "stop-color", "stop-opacity",
             "mask", "mask-type", "filter", "flood-color", "flood-opacity", "lighting-color",
-            "color-interpolation-filters", "image-rendering", "pointer-events",
+            "color-interpolation-filters", "mix-blend-mode", "isolation", "image-rendering", "pointer-events",
+            "marker", "marker-start", "marker-mid", "marker-end", "clip-rule", "overflow",
         )
 
+        /** What `marker` sets (SVG 2, 13.7.1). */
+        val MARKER_LONGHANDS = listOf("marker-start", "marker-mid", "marker-end")
+
         /** What the layout applies to the outermost `svg` as a box, so the SVG must not apply it again. */
-        val BOX_PROPERTIES = setOf("display", "visibility", "opacity", "transform", "clip-path", "mask", "filter")
+        val BOX_PROPERTIES = setOf("display", "visibility", "opacity", "transform", "clip-path", "mask", "filter", "overflow")
 
         val QUOTE_KEYWORDS = linkedMapOf(
             "open-quote" to ContentPart.OpenQuote, "close-quote" to ContentPart.CloseQuote,

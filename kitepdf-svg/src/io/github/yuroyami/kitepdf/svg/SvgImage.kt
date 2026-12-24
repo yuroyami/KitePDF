@@ -86,6 +86,8 @@ public class SvgImage private constructor(
     internal val images: ((String) -> KiteImageData?)? = null,
     /** True over a tree that a script changes, whose [SvgGeometry] says what to read again (#1377). */
     private val live: Boolean = false,
+    /** The SVGs of the document that includes this one, whose ids it can name. */
+    private val siblings: SvgSiblings? = null,
 ) {
 
     /** The `<svg>` element that this image draws, which a host finds the image of an element by. */
@@ -94,10 +96,13 @@ public class SvgImage private constructor(
 
     internal val styles: SvgStyles by lazy { SvgStyles(root, hostStyle, live) }
 
+    /** Whether an id led into another SVG, whose elements have the styles of that SVG. */
+    private var usesSiblings = false
+
     /** Every element carrying an `id`, for `<use>`, gradients and `clip-path`. */
-    internal val byId: Map<String, KiteXmlNode.Element>
-        get() = if (live) liveIds ?: elementsById().also { liveIds = it } else fixedIds
-    private val fixedIds: Map<String, KiteXmlNode.Element> by lazy { elementsById() }
+    private val ownIds: Map<String, KiteXmlNode.Element>
+        get() = if (live) liveIds ?: idsOf(root).also { liveIds = it } else fixedIds
+    private val fixedIds: Map<String, KiteXmlNode.Element> by lazy { idsOf(root) }
     private var liveIds: Map<String, KiteXmlNode.Element>? = null
 
     /** Reads the ids of a live tree again, after a script changed one. */
@@ -105,20 +110,14 @@ public class SvgImage private constructor(
         liveIds = null
     }
 
-    private fun elementsById(): Map<String, KiteXmlNode.Element> {
-        val out = LinkedHashMap<String, KiteXmlNode.Element>()
-        val pending = ArrayList<KiteXmlNode.Element>()
-        pending.add(root)
-        while (pending.isNotEmpty()) {
-            val el = pending.removeAt(pending.lastIndex)
-            el.attrs["id"]?.let { if (it.isNotEmpty() && it !in out) out[it] = el }
-            // Reverse push preserves document order while keeping traversal
-            // iterative: hostile SVG nesting must not consume the call stack.
-            for (i in el.children.indices.reversed()) {
-                (el.children[i] as? KiteXmlNode.Element)?.let(pending::add)
-            }
-        }
-        return out
+    /**
+     * The element with [id] that [from] names: one of the SVG that holds [from], which `<use>` may have
+     * borrowed from another SVG of the document, else the first in the document.
+     */
+    internal fun find(id: String, from: KiteXmlNode.Element): KiteXmlNode.Element? {
+        if (siblings == null) return ownIds[id]
+        val ids = (if (usesSiblings) siblings.holderOf(from, root)?.ids else null) ?: ownIds
+        return ids[id] ?: siblings.ids[id]?.also { usesSiblings = true }
     }
 
     /**
@@ -210,9 +209,11 @@ public class SvgImage private constructor(
         val opacity: Double = 1.0,
         val evenOdd: Boolean = false,
         val current: RgbColor = RgbColor.BLACK,
-        /** `url(#id)` paint servers, resolved when the shape is painted. */
-        val fillRef: String? = null,
-        val strokeRef: String? = null,
+        /** The alpha of `color`, which `currentColor` carries along. */
+        val currentAlpha: Double = 1.0,
+        /** The gradients and patterns that `url(#id)` names where the paint is declared. [fill] and [stroke] then hold their fallbacks. */
+        val fillRef: KiteXmlNode.Element? = null,
+        val strokeRef: KiteXmlNode.Element? = null,
         val fillOpacity: Double = 1.0,
         val strokeOpacity: Double = 1.0,
         /** The alpha of the fill and stroke colours themselves, as `rgba()` or `#rrggbbaa` give it (#723). */
@@ -238,8 +239,9 @@ public class SvgImage private constructor(
         /** Percentage bases in current viewport user units (SVG 2, section 8.9). */
         val viewportWidth: Double = 0.0,
         val viewportHeight: Double = 0.0,
-        /** How many pattern tiles and masks the walk is inside, which bounds their nesting (#209). */
-        val patternDepth: Int = 0,
+        /** The patterns whose tiles the walk is inside, which end a pattern that names itself (#209). */
+        val patterns: List<KiteXmlNode.Element> = emptyList(),
+        /** How many masks the walk is inside, which bounds their nesting (#209). */
         val maskDepth: Int = 0,
         /** How many filters the walk is inside, which bounds a filter whose feImage draws itself (#209). */
         val filterDepth: Int = 0,
@@ -273,12 +275,12 @@ public class SvgImage private constructor(
         // it paints both a fill and a stroke: opacity applies to the element as a
         // whole, so the inner half of the stroke must not stack on the fill (CSS
         // Color 4, 3.2; #720). A filter applies the opacity itself, after it runs.
-        val ownOpacity = if (container) 1.0 else (styleOrAttr(el, "opacity")?.toDoubleOrNull() ?: 1.0).coerceIn(0.0, 1.0)
+        val opacity = SvgStyles.alphaValue(styleOrAttr(el, "opacity")) ?: 1.0
+        val ownOpacity = if (container) 1.0 else opacity
         val shapeGroup = !container && ownOpacity < 1.0 && styleOrAttr(el, "filter") == null &&
             (resolved.fill != null || resolved.fillRef != null) && (resolved.stroke != null || resolved.strokeRef != null) && resolved.strokeW > 0.0
         val paint = if (shapeGroup) resolved.copy(opacity = parent.opacity) else resolved
-        val groupAlpha = if (container) (styleOrAttr(el, "opacity")?.toDoubleOrNull() ?: 1.0).coerceIn(0.0, 1.0)
-            else if (shapeGroup) ownOpacity else 1.0
+        val groupAlpha = if (container) opacity else if (shapeGroup) ownOpacity else 1.0
         // Compositing and Blending 1, 3.2 and 3.3: mix-blend-mode blends what the element draws
         // with what is under it, and isolation stops the blends inside a group at its edge.
         val blend = blendModeOf(styleOrAttr(el, "mix-blend-mode"))
@@ -342,7 +344,7 @@ public class SvgImage private constructor(
             "switch" -> firstPassingChild(el)?.let { walk(it, ctm, paint, canvas, load, depth + 1, stop) }
             "use" -> drawUse(el, ctm, paint, canvas, load, depth, stop)
             "image" -> drawImage(el, ctm, paint, canvas, load)
-            "text" -> drawText(el, ctm, paint, canvas, depth)
+            "text" -> drawText(el, ctm, paint, canvas, load, depth, stop)
             "path" -> el.attrs["d"]?.let { val path = parsePath(it); paintShape(path, ctm, paint, canvas, load = load, depth = depth, stop = stop); drawMarkers(el, path, ctm, paint, canvas, load, depth, stop) }
             "rect" -> paintShape(rect(el.attrs, paint), ctm, paint, canvas, load = load, depth = depth, stop = stop)
             "circle" -> paintShape(
@@ -358,7 +360,7 @@ public class SvgImage private constructor(
                     moveTo(num(el, "x1", paint), num(el, "y1", paint))
                     lineTo(num(el, "x2", paint), num(el, "y2", paint))
                 }.build()
-                paintShape(path, ctm, paint, canvas, forceStroke = true, load = load, depth = depth, stop = stop)
+                paintShape(path, ctm, paint, canvas, fills = false, load = load, depth = depth, stop = stop)
                 drawMarkers(el, path, ctm, paint, canvas, load, depth, stop)
             }
             "polyline" -> el.attrs["points"]?.let { val path = polyline(it, close = false); paintShape(path, ctm, paint, canvas, load = load, depth = depth, stop = stop); drawMarkers(el, path, ctm, paint, canvas, load, depth, stop) }
@@ -406,7 +408,7 @@ public class SvgImage private constructor(
             val value = styleOrAttr(at, property) ?: styleOrAttr(at, "marker")
             if (value != null) {
                 if (value.trim().lowercase() == "none") return null
-                return urlRef(value)?.let { byId[it] }?.takeIf { it.tag.lowercase() == "marker" }
+                return urlRef(value)?.let { find(it, at) }?.takeIf { it.tag.lowercase() == "marker" }
             }
             at = at.parent
         }
@@ -481,12 +483,11 @@ public class SvgImage private constructor(
         )
         // The content inherits from the marker's ancestors, not from the shape (SVG 2, 13.7.2).
         val chain = generateSequence(marker.parent) { it.parent }.toList().reversed()
-        var inherited = rootPaint
+        var inherited = rootPaint.copy(patterns = shapePaint.patterns, maskDepth = shapePaint.maskDepth, filterDepth = shapePaint.filterDepth)
         for (a in chain) inherited = resolvePaint(a, inherited, container = true)
         val markerPaint = resolvePaint(marker, inherited, container = true)
             .copy(viewportWidth = vb?.get(2) ?: mw, viewportHeight = vb?.get(3) ?: mh, useTargets = shapePaint.useTargets + marker)
-        val overflow = styleOrAttr(marker, "overflow")?.trim()?.lowercase()
-        val clip = overflow != "visible" && overflow != "auto"
+        val clip = clipsOverflow(marker)
         if (clip) canvas.pushClip(KitePath.Builder().apply { rectangle(0.0, 0.0, mw, mh) }.build(), placed, evenOdd = false)
         try {
             val content = compose(placed, view)
@@ -496,6 +497,12 @@ public class SvgImage private constructor(
         }
     }
 
+    /** Whether the viewport of a nested `<svg>`, a `<symbol>` or a `<marker>` clips, which `overflow` decides (SVG 2, 3.8). */
+    internal fun clipsOverflow(el: KiteXmlNode.Element): Boolean {
+        val overflow = styleOrAttr(el, "overflow")?.trim()?.lowercase()
+        return overflow != "visible" && overflow != "auto"
+    }
+
     /** Display removes the subtree; inherited visibility can be overridden below it. */
     internal fun isDisplayNone(el: KiteXmlNode.Element): Boolean =
         styleOrAttr(el, "display")?.trim() == "none"
@@ -503,7 +510,7 @@ public class SvgImage private constructor(
     /**
      * A nested `<svg>` opens a new viewport (SVG 1.1, 7.9, #176): the box at its
      * x and y, width by height, clips what it holds, and its own viewBox maps
-     * into that box. A zero width or height draws nothing. A percentage
+     * into that box. `overflow` visible or auto lets the content out of it. A zero width or height draws nothing. A percentage
      * resolves against its nearest containing viewport.
      */
     private fun drawNestedSvg(
@@ -527,11 +534,12 @@ public class SvgImage private constructor(
         val inner = if (vb == null) origin
         else compose(origin, viewBoxFit(vb, w, h, el.attrs["preserveAspectRatio"] ?: el.attrs["preserveaspectratio"]).matrix)
         val innerPaint = paint.copy(viewportWidth = vb?.get(2) ?: w, viewportHeight = vb?.get(3) ?: h)
-        canvas.pushClip(KitePath.Builder().apply { rectangle(0.0, 0.0, w, h) }.build(), origin, evenOdd = false)
+        val clip = clipsOverflow(el)
+        if (clip) canvas.pushClip(KitePath.Builder().apply { rectangle(0.0, 0.0, w, h) }.build(), origin, evenOdd = false)
         try {
             for (c in el.children) if (c is KiteXmlNode.Element) walk(c, inner, innerPaint, canvas, load, depth + 1, stop)
         } finally {
-            canvas.popClip()
+            if (clip) canvas.popClip()
         }
     }
 
@@ -549,7 +557,7 @@ public class SvgImage private constructor(
         stop: KiteCancellation?,
     ) {
         val id = el.attrs["href"]?.trim()?.removePrefix("#")?.takeIf { it.isNotEmpty() } ?: return
-        val target = byId[id] ?: return
+        val target = find(id, el) ?: return
         // SVG 2, 5.6: a use whose reference leads back to itself or to an ancestor in the instance
         // tree is in error and renders nothing, as browsers do. Without this a group that used itself
         // three times walked 3^15 groups before the depth limit stopped it (#991).
@@ -570,8 +578,7 @@ public class SvgImage private constructor(
             else compose(moved, viewBoxFit(vb, w, h, target.attrs["preserveAspectRatio"] ?: target.attrs["preserveaspectratio"]).matrix)
             val symbolPaint = resolvePaint(target, inner, container = true)
                 .copy(viewportWidth = vb?.get(2) ?: w, viewportHeight = vb?.get(3) ?: h)
-            val overflow = styleOrAttr(target, "overflow")?.trim()?.lowercase()
-            val clip = overflow != "visible" && overflow != "auto"
+            val clip = clipsOverflow(target)
             if (clip) canvas.pushClip(KitePath.Builder().apply { rectangle(0.0, 0.0, w, h) }.build(), moved, evenOdd = false)
             try {
                 for (c in target.children) if (c is KiteXmlNode.Element) walk(c, content, symbolPaint, canvas, load, depth + 1, stop)
@@ -877,7 +884,7 @@ public class SvgImage private constructor(
     /** The place that the textPath [el] names, by `href`, `xlink:href` or SVG 2's `path`, or null when it names none. */
     private fun textPathPlace(el: KiteXmlNode.Element, paint: Paint): TextPathPlace? {
         val shape = el.attrs["path"]?.let { parsePath(it) }
-            ?: (el.attrs["href"] ?: el.attrs["xlink:href"])?.trim()?.removePrefix("#")?.let { byId[it] }?.let { target ->
+            ?: (el.attrs["href"] ?: el.attrs["xlink:href"])?.trim()?.removePrefix("#")?.let { find(it, el) }?.let { target ->
                 // The referenced element's own transform applies to the path (SVG 1.1, 10.13.1).
                 val d = shapeOf(target, paint) ?: return null
                 styleOrAttr(target, "transform")?.let { transformPath(d, parseTransform(it)) } ?: d
@@ -902,7 +909,9 @@ public class SvgImage private constructor(
         ctm: KiteMatrix,
         paint: Paint,
         canvas: KiteCanvas,
+        load: ((String) -> ByteArray?)?,
         depth: Int,
+        stop: KiteCancellation?,
     ) {
         if (depth > MAX_DEPTH) return
         // A link pass notes the tspans with an id around the runs they hold, as it does elements (#523).
@@ -926,11 +935,11 @@ public class SvgImage private constructor(
                 when {
                     outline != null -> paintShape(
                         transformPath(outline, toUser), ctm,
-                        if (plainFill) p.copy(fill = null, fillRef = null) else p, canvas,
+                        if (plainFill) p.copy(fill = null, fillRef = null) else p, canvas, load = load, depth = depth, stop = stop,
                     )
                     // With no outline, the text paints filled, as a stroked PDF run does.
                     stroked -> glyphs(p.stroke ?: p.current, p.opacity * p.strokeOpacity * p.strokeAlpha)
-                    else -> glyphs(RgbColor.BLACK, p.opacity * p.fillOpacity)
+                    else -> glyphs(p.fill ?: RgbColor.BLACK, p.opacity * p.fillOpacity * p.fillAlpha)
                 }
             }
             if (links != null) repeat(run.ids.size) { links.close() }
@@ -968,7 +977,7 @@ public class SvgImage private constructor(
 
     internal fun clipPathOf(el: KiteXmlNode.Element, ctm: KiteMatrix, paint: Paint): ClipRegion? {
         val id = urlRef(styleOrAttr(el, "clip-path")) ?: return null
-        val def = byId[id] ?: return null
+        val def = find(id, el) ?: return null
         if (def.tag.lowercase() != "clippath") return null
         // objectBoundingBox units map the clip's 0..1 box onto the element's own
         // bounds (SVG 1.1, 14.3.5, #174). With no area there is nothing to show.
@@ -1003,11 +1012,14 @@ public class SvgImage private constructor(
     /**
      * The paint a `<clipPath>` gives its children. They inherit from the clip path's
      * own ancestors, not from the element that uses it (SVG 1.1, 14.3.5, #269).
-     * Percentages keep [user]'s viewport.
+     * Percentages keep [user]'s viewport, and the limits on nesting count on from it.
      */
     private fun clipPaintOf(def: KiteXmlNode.Element, user: Paint): Paint {
         val chain = generateSequence(def) { it.parent }.take(MAX_DEPTH).toList().asReversed()
-        var p = Paint(viewport = user.viewport, viewportWidth = user.viewportWidth, viewportHeight = user.viewportHeight)
+        var p = Paint(
+            viewport = user.viewport, viewportWidth = user.viewportWidth, viewportHeight = user.viewportHeight,
+            patterns = user.patterns, maskDepth = user.maskDepth, filterDepth = user.filterDepth,
+        )
         for (e in chain) p = resolvePaint(e, p, container = true)
         return p
     }
@@ -1016,7 +1028,7 @@ public class SvgImage private constructor(
     private fun clipShapesOf(c: KiteXmlNode.Element, m: KiteMatrix, paint: Paint): List<KitePath> = when (c.tag.lowercase()) {
         // A use contributes the shape it references, moved by its x and y (#175).
         "use" -> {
-            val target = c.attrs["href"]?.trim()?.removePrefix("#")?.let { byId[it] }
+            val target = c.attrs["href"]?.trim()?.removePrefix("#")?.let { find(it, c) }
             val shape = target?.let { shapeOf(it, resolvePaint(it, paint)) }
             if (target == null || shape == null) {
                 emptyList()
@@ -1045,7 +1057,7 @@ public class SvgImage private constructor(
             "g", "svg", "a", "symbol" -> el.children.filterIsInstance<KiteXmlNode.Element>()
             "switch" -> listOfNotNull(firstPassingChild(el))
             "use" -> {
-                val target = el.attrs["href"]?.trim()?.removePrefix("#")?.let { byId[it] } ?: return null
+                val target = el.attrs["href"]?.trim()?.removePrefix("#")?.let { find(it, el) } ?: return null
                 if (refersBack(el, target, paint)) return null
                 val tb = boundsOfElement(target, resolvePaint(target, paint).copy(useTargets = paint.useTargets + target), depth + 1, budget) ?: return null
                 return mapBounds(tb, compose(KiteMatrix.translation(num(el, "x", paint), num(el, "y", paint)), transformOf(target)))
@@ -1109,17 +1121,19 @@ public class SvgImage private constructor(
     }
 
     private fun paintShape(
-        path: KitePath, ctm: KiteMatrix, paint: Paint, canvas: KiteCanvas, forceStroke: Boolean = false,
-        load: ((String) -> ByteArray?)? = null, depth: Int = 0, stop: KiteCancellation? = null,
+        path: KitePath, ctm: KiteMatrix, paint: Paint, canvas: KiteCanvas, fills: Boolean = true,
+        // Without defaults, since a caller that leaves them out would draw pattern tiles past the budget.
+        load: ((String) -> ByteArray?)?, depth: Int, stop: KiteCancellation?,
     ) {
         if (!paint.visible || path.segments.isEmpty()) return
-        if (!forceStroke) {
-            val gradient = paint.fillRef?.let { gradientFor(it, path) }
+        // A line has no area to fill. Its stroke is none unless it has one, like any shape's (SVG 2, 13.5.1).
+        if (fills) {
+            val gradient = paint.fillRef?.let { gradientFor(it, path, paint) }
             val pattern = if (gradient == null) paint.fillRef?.let { patternFor(it, path, paint) } else null
             if (gradient != null) {
-                paintGradient(gradient.first, gradient.second, path, ctm, paint.opacity * paint.fillOpacity * paint.fillAlpha, canvas)
+                paintGradient(gradient.first, gradient.second, path, ctm, paint.opacity * paint.fillOpacity, canvas, paint.evenOdd)
             } else if (pattern != null) {
-                paintPattern(pattern, path, paint.evenOdd, ctm, paint.opacity * paint.fillOpacity * paint.fillAlpha, paint, canvas, load, depth, stop)
+                paintPattern(pattern, path, paint.evenOdd, ctm, paint.opacity * paint.fillOpacity, paint, canvas, load, depth, stop)
             } else {
                 paint.fill?.let {
                     canvas.fillPath(path, ctm, it, paint.evenOdd, paint.opacity * paint.fillOpacity * paint.fillAlpha, KiteBlendMode.Normal)
@@ -1131,7 +1145,7 @@ public class SvgImage private constructor(
         if (paint.strokeW <= 0.0) return
         // A gradient stroke fills the outline of the stroke. Its bounding box units are those
         // of the shape's own geometry (SVG 1.1, 7.11), so the gradient maps as for the fill.
-        val strokeGradient = paint.strokeRef?.let { gradientFor(it, path) }
+        val strokeGradient = paint.strokeRef?.let { gradientFor(it, path, paint) }
         // A pattern stroke fills the outline of the stroke too, with the shape's bounding box.
         val strokePattern = if (strokeGradient == null) paint.strokeRef?.let { patternFor(it, path, paint) } else null
         if (strokeGradient != null || strokePattern != null) {
@@ -1142,16 +1156,16 @@ public class SvgImage private constructor(
             )
             if (outline.isEmpty()) return
             if (strokeGradient != null) {
-                paintGradient(strokeGradient.first, strokeGradient.second, outline, ctm, paint.opacity * paint.strokeOpacity * paint.strokeAlpha, canvas)
+                paintGradient(strokeGradient.first, strokeGradient.second, outline, ctm, paint.opacity * paint.strokeOpacity, canvas)
             } else if (strokePattern != null) {
-                paintPattern(strokePattern, outline, false, ctm, paint.opacity * paint.strokeOpacity * paint.strokeAlpha, paint, canvas, load, depth, stop)
+                paintPattern(strokePattern, outline, false, ctm, paint.opacity * paint.strokeOpacity, paint, canvas, load, depth, stop)
             }
             return
         }
-        val sc = paint.strokeRef?.let { strokeColorOf(it) } ?: paint.stroke ?: if (forceStroke) RgbColor.BLACK else null
-        sc?.let {
+        val middle = paint.strokeRef?.let { strokeColorOf(it, paint) }
+        (middle ?: paint.stroke)?.let {
             canvas.strokePath(
-                path, ctm, it, paint.strokeW, paint.opacity * paint.strokeOpacity * paint.strokeAlpha, KiteBlendMode.Normal,
+                path, ctm, it, paint.strokeW, paint.opacity * paint.strokeOpacity * (if (middle == null) paint.strokeAlpha else 1.0), KiteBlendMode.Normal,
                 dashArray = paint.dash, dashPhase = paint.dashOffset,
                 lineCap = paint.lineCap, lineJoin = paint.lineJoin, miterLimit = paint.miterLimit,
             )
@@ -1167,7 +1181,23 @@ public class SvgImage private constructor(
      */
     private fun paintGradient(
         g: SvgGradient.Parsed, local: KiteMatrix, region: KitePath, ctm: KiteMatrix, alpha: Double, canvas: KiteCanvas,
+        evenOdd: Boolean = false,
     ) {
+        if (evenOdd) {
+            // fillShading fills by the nonzero rule, so the even-odd rule goes in a clip (SVG 2, 13.4.2;
+            // #1346). The box filled in it is larger than the shape, so the clip alone makes the edge.
+            val b = boundsOf(region) ?: return
+            val w = b[2] - b[0]
+            val h = b[3] - b[1]
+            canvas.pushClip(region, ctm, evenOdd = true)
+            try {
+                val box = KitePath.Builder().apply { rectangle(b[0] - w / 8, b[1] - h / 8, w * 1.25, h * 1.25) }.build()
+                paintGradient(g, local, box, ctm, alpha, canvas)
+            } finally {
+                canvas.popClip()
+            }
+            return
+        }
         val inverse = local.invert() ?: return
         // The canvas maps the fill region by the gradient's matrix, so the region goes in gradient space.
         val inGradient = transformPath(region, inverse)
@@ -1193,6 +1223,8 @@ public class SvgImage private constructor(
      * space, and the map from content to the tile, whose origin is the tile's top-left corner.
      */
     private class PatternTile(
+        /** The pattern that the shape names, which its href chain may complete. */
+        val def: KiteXmlNode.Element,
         val content: KiteXmlNode.Element,
         val x: Double, val y: Double, val w: Double, val h: Double,
         val toUser: KiteMatrix,
@@ -1200,18 +1232,15 @@ public class SvgImage private constructor(
     )
 
     /**
-     * The pattern that `url(#id)` names for a shape of outline [path], or null when it names none.
-     * A pattern inside a pattern's own tile is not drawn, so the shape takes its fallback colour,
-     * and nesting cannot multiply tiles without bound (#209).
+     * The tile that [server] gives a shape of outline [path], or null when it is no pattern.
      */
-    private fun patternFor(id: String, path: KitePath, paint: Paint): PatternTile? {
-        if (paint.patternDepth > 0) return null
+    private fun patternFor(server: KiteXmlNode.Element, path: KitePath, paint: Paint): PatternTile? {
         // Attributes and children a pattern lacks come from the one its href names (SVG 1.1, 13.3).
         val chain = ArrayList<KiteXmlNode.Element>()
-        var def = byId[id]
+        var def: KiteXmlNode.Element? = server
         while (def != null && def.tag.lowercase() == "pattern" && chain.size < MAX_HREF_CHAIN && def !in chain) {
             chain += def
-            def = def.attrs["href"]?.trim()?.removePrefix("#")?.let { byId[it] }
+            def = def.let { at -> at.attrs["href"]?.trim()?.removePrefix("#")?.let { find(it, at) } }
         }
         if (chain.isEmpty()) return null
         fun attr(name: String): String? = chain.firstNotNullOfOrNull { it.attrs[name] ?: it.attrs[name.lowercase()] }?.trim()
@@ -1241,7 +1270,7 @@ public class SvgImage private constructor(
             else -> KiteMatrix.IDENTITY
         }
         val toUser = attr("patternTransform")?.let { parseTransform(it) } ?: KiteMatrix.IDENTITY
-        return PatternTile(content, x, y, w, h, toUser, contentMatrix)
+        return PatternTile(chain.first(), content, x, y, w, h, toUser, contentMatrix)
     }
 
     /**
@@ -1264,7 +1293,7 @@ public class SvgImage private constructor(
         if (!tiles.isFinite() || tiles <= 0.0 || tiles > MAX_PATTERN_TILES) return
         val patternCtm = compose(ctm, t.toUser)
         // The content inherits from the pattern's own ancestors, as a clip path's does.
-        val contentPaint = clipPaintOf(t.content, paint).copy(patternDepth = paint.patternDepth + 1, maskDepth = paint.maskDepth, filterDepth = paint.filterDepth)
+        val contentPaint = clipPaintOf(t.content, paint.copy(patterns = paint.patterns + t.def))
         canvas.pushClip(region, ctm, evenOdd)
         // The text of a tile is paint, so a text pass leaves it out (#523).
         val marks = canvas as? SvgLinkCanvas
@@ -1279,6 +1308,8 @@ public class SvgImage private constructor(
             try {
                 for (n in n0.toInt() until n1.toInt()) for (m in m0.toInt() until m1.toInt()) {
                     if (stop?.isCancelled() == true) return
+                    // The tiles of a pattern in a pattern multiply, so they count as elements do (#209).
+                    if (paint.patterns.isNotEmpty() && stop is RenderBudget && !stop.take()) return
                     val ox = t.x + m * t.w
                     val oy = t.y + n * t.h
                     canvas.pushClip(KitePath.Builder().apply { rectangle(ox, oy, t.w, t.h) }.build(), patternCtm, evenOdd = false)
@@ -1316,7 +1347,7 @@ public class SvgImage private constructor(
     private fun maskOf(el: KiteXmlNode.Element, paint: Paint): MaskRef? {
         val id = urlRef(styleOrAttr(el, "mask")) ?: return null
         if (paint.maskDepth >= MAX_MASK_NESTING) return null
-        val def = byId[id]?.takeIf { it.tag.lowercase() == "mask" } ?: return null
+        val def = find(id, el)?.takeIf { it.tag.lowercase() == "mask" } ?: return null
         fun attr(name: String): String? = (def.attrs[name] ?: def.attrs[name.lowercase()])?.trim()
         val userUnits = attr("maskUnits") == "userSpaceOnUse"
         val contentBox = attr("maskContentUnits") == "objectBoundingBox"
@@ -1353,7 +1384,7 @@ public class SvgImage private constructor(
     ) {
         val r = mask.region
         if (!(r.right > r.left && r.top > r.bottom)) return
-        val contentPaint = clipPaintOf(mask.def, paint).copy(patternDepth = paint.patternDepth, maskDepth = paint.maskDepth + 1, filterDepth = paint.filterDepth)
+        val contentPaint = clipPaintOf(mask.def, paint.copy(maskDepth = paint.maskDepth + 1))
         canvas.pushClip(KitePath.Builder().apply { rectangle(r.left, r.bottom, r.right - r.left, r.top - r.bottom) }.build(), ctm, evenOdd = false)
         try {
             val contentCtm = compose(ctm, mask.contentMatrix)
@@ -1395,7 +1426,7 @@ public class SvgImage private constructor(
         val stages = ArrayList<FilterStage>()
         for (item in items) {
             stages += if (item.startsWith("url(", ignoreCase = true)) {
-                filterStage(urlRef(item) ?: return null, box, paint) ?: return null
+                filterStage(urlRef(item) ?: return null, el, box, paint) ?: return null
             } else {
                 // A function widens what the stage before it gave, so a blur after a blur keeps its spread.
                 functionStage(item, box, stages.lastOrNull()?.region, paint) ?: return null
@@ -1407,7 +1438,7 @@ public class SvgImage private constructor(
             doubleArrayOf(minOf(a[0], b[0]), minOf(a[1], b[1]), maxOf(a[2], b[2]), maxOf(a[3], b[3]))
         }
         // A shape folds its own opacity into its paint, which must wait until the filter has run.
-        val alpha = if (container) 1.0 else (styleOrAttr(el, "opacity")?.toDoubleOrNull() ?: 1.0).coerceIn(0.0, 1.0)
+        val alpha = if (container) 1.0 else SvgStyles.alphaValue(styleOrAttr(el, "opacity")) ?: 1.0
         val content = (if (container) paint else paint.copy(opacity = parent.opacity)).copy(filterDepth = paint.filterDepth + 1)
         return FilterUse(stages, region, blank, alpha, content)
     }
@@ -1456,10 +1487,10 @@ public class SvgImage private constructor(
      * 7.3). The region defaults to the box widened by a tenth on each side. An element without a
      * box gets an empty region under objectBoundingBox units, which shows nothing, as in a
      * browser. A filter takes nothing from one its `href` names: Filter Effects 1 dropped the
-     * attribute, and browsers ignore it. Null when [id] names no filter.
+     * attribute, and browsers ignore it. Null when [id], which [el] names, is no filter.
      */
-    private fun filterStage(id: String, box: DoubleArray?, paint: Paint): FilterStage? {
-        val def = byId[id]?.takeIf { it.tag.lowercase() == "filter" } ?: return null
+    private fun filterStage(id: String, el: KiteXmlNode.Element, box: DoubleArray?, paint: Paint): FilterStage? {
+        val def = find(id, el)?.takeIf { it.tag.lowercase() == "filter" } ?: return null
         fun attr(name: String): String? = (def.attrs[name] ?: def.attrs[name.lowercase()])?.trim()
         val bx = box?.get(0) ?: 0.0
         val by = box?.get(1) ?: 0.0
@@ -1517,7 +1548,7 @@ public class SvgImage private constructor(
             val current = raw.equals("currentColor", ignoreCase = true)
             val rgb = if (current) own.current else CssValues.color(raw) ?: CssValues.color(fallback) ?: RgbColor.BLACK
             val alpha = if (current) 1.0 else CssValues.alpha(raw) ?: 1.0
-            val opacity = opacityName?.let { styleOrAttr(e, it)?.toDoubleOrNull() } ?: 1.0
+            val opacity = opacityName?.let { SvgStyles.alphaValue(styleOrAttr(e, it)) } ?: 1.0
             return floatArrayOf(rgb.r.toFloat(), rgb.g.toFloat(), rgb.b.toFloat()) to (alpha * opacity).coerceIn(0.0, 1.0)
         }
         val p: FilterPrimitive = when (e.tag.lowercase()) {
@@ -1568,7 +1599,7 @@ public class SvgImage private constructor(
                 FilterPrimitive.Morphology(units.x(it[0]), units.y(it[1]), erode = attr("operator")?.lowercase() != "dilate")
             }
             "fetile" -> FilterPrimitive.Tile()
-            "feimage" -> FilterPrimitive.Image(attr("href") ?: return null, attr("preserveAspectRatio"))
+            "feimage" -> FilterPrimitive.Image(e, attr("href") ?: return null, attr("preserveAspectRatio"))
             "feturbulence" -> {
                 val base = pair("baseFrequency", 0.0)
                 // A negative frequency is an error, which disables the primitive: it draws transparent black.
@@ -1805,7 +1836,7 @@ public class SvgImage private constructor(
     ): KiteRaster? {
         val href = p.href
         if (href.startsWith("#")) {
-            val target = byId[href.drop(1)] ?: return null
+            val target = find(href.drop(1), p.element) ?: return null
             val moved = compose(ctm, KiteMatrix.translation(box[0], box[1]))
             return scope.render { walk(target, moved, paint.copy(filterDepth = paint.filterDepth + 1), canvas, load, depth + 1, stop) }
         }
@@ -1844,19 +1875,21 @@ public class SvgImage private constructor(
      * shape: the gradient's middle. A shape with no area has no bounding box for the
      * gradient, and dropping the stroke made a shape whose only paint it was vanish (#90).
      */
-    private fun strokeColorOf(id: String): RgbColor? {
-        val def = byId[id] ?: return null
-        return SvgGradient.parse(def, byId, styles::value)?.shading?.sampleStops(3)?.colors?.get(1)
+    private fun strokeColorOf(def: KiteXmlNode.Element, paint: Paint): RgbColor? {
+        return parseGradient(def, paint)?.shading?.sampleStops(3)?.colors?.get(1)
     }
 
+    /** The gradient at [def], its user space coordinates read against the viewport of the shape that uses it. */
+    private fun parseGradient(def: KiteXmlNode.Element, paint: Paint): SvgGradient.Parsed? =
+        SvgGradient.parse(def, ::find, ::styleOrAttr) { raw, name -> lengthIn(raw, paint.fontSize, percentageBase(name, paint)) }
+
     /**
-     * The shading a `url(#id)` fill resolves to, plus the matrix from the
+     * The shading that the gradient [def] gives a shape of outline [path], plus the matrix from the
      * gradient's space to the shape's user space. `objectBoundingBox` units
      * (the default) map the gradient's 0..1 box onto the shape's own bounds.
      */
-    private fun gradientFor(id: String, path: KitePath): Pair<SvgGradient.Parsed, KiteMatrix>? {
-        val def = byId[id] ?: return null
-        val g = SvgGradient.parse(def, byId, styles::value) ?: return null
+    private fun gradientFor(def: KiteXmlNode.Element, path: KitePath, paint: Paint): Pair<SvgGradient.Parsed, KiteMatrix>? {
+        val g = parseGradient(def, paint) ?: return null
         var m = KiteMatrix.IDENTITY
         if (g.objectBoundingBox) {
             val b = boundsOf(path) ?: return null
@@ -1866,7 +1899,10 @@ public class SvgImage private constructor(
         return g to m
     }
 
-    /** [minX, minY, maxX, maxY] over the path's points, or null when it has no area. */
+    /**
+     * [minX, minY, maxX, maxY] of the path's geometry, or null when it has no area. A curve counts
+     * where it reaches, not its control points (SVG 2, 8.10; #1342).
+     */
     private fun boundsOf(path: KitePath): DoubleArray? {
         var minX = Double.MAX_VALUE
         var minY = Double.MAX_VALUE
@@ -1878,15 +1914,55 @@ public class SvgImage private constructor(
             if (y < minY) minY = y
             if (y > maxY) maxY = y
         }
-        for (seg in path.segments) when (seg) {
-            is KitePath.Segment.MoveTo -> add(seg.x, seg.y)
-            is KitePath.Segment.LineTo -> add(seg.x, seg.y)
-            is KitePath.Segment.CurveTo -> { add(seg.x1, seg.y1); add(seg.x2, seg.y2); add(seg.x3, seg.y3) }
-            is KitePath.Segment.QuadTo -> { add(seg.x1, seg.y1); add(seg.x2, seg.y2) }
-            else -> {}
+        // The point where the current curve starts, and where its subpath does.
+        var cx = 0.0
+        var cy = 0.0
+        var sx = 0.0
+        var sy = 0.0
+        fun cubic(x1: Double, y1: Double, x2: Double, y2: Double, x: Double, y: Double) {
+            fun at(p0: Double, p1: Double, p2: Double, p3: Double, t: Double): Double {
+                val u = 1 - t
+                return u * u * u * p0 + 3 * u * u * t * p1 + 3 * u * t * t * p2 + t * t * t * p3
+            }
+            for (t in extremes(cx, x1, x2, x) + extremes(cy, y1, y2, y)) add(at(cx, x1, x2, x, t), at(cy, y1, y2, y, t))
+        }
+        for (seg in path.segments) {
+            when (seg) {
+                is KitePath.Segment.MoveTo -> { cx = seg.x; cy = seg.y; sx = cx; sy = cy }
+                is KitePath.Segment.LineTo -> { cx = seg.x; cy = seg.y }
+                is KitePath.Segment.CurveTo -> { cubic(seg.x1, seg.y1, seg.x2, seg.y2, seg.x3, seg.y3); cx = seg.x3; cy = seg.y3 }
+                is KitePath.Segment.QuadTo -> {
+                    // The same curve as a cubic: each control point two thirds of the way to the quadratic's.
+                    cubic(
+                        cx + (seg.x1 - cx) * 2 / 3, cy + (seg.y1 - cy) * 2 / 3,
+                        seg.x2 + (seg.x1 - seg.x2) * 2 / 3, seg.y2 + (seg.y1 - seg.y2) * 2 / 3, seg.x2, seg.y2,
+                    )
+                    cx = seg.x2; cy = seg.y2
+                }
+                KitePath.Segment.Close -> { cx = sx; cy = sy }
+            }
+            add(cx, cy)
         }
         if (maxX <= minX || maxY <= minY) return null
         return doubleArrayOf(minX, minY, maxX, maxY)
+    }
+
+    /** Where one coordinate of a cubic curve turns back, as values of t strictly inside 0 to 1. */
+    private fun extremes(p0: Double, p1: Double, p2: Double, p3: Double): List<Double> {
+        // Both control values between the ends: the curve stays between them too.
+        if (minOf(p1, p2) >= minOf(p0, p3) && maxOf(p1, p2) <= maxOf(p0, p3)) return emptyList()
+        // The derivative over 3: a t^2 + b t + c.
+        val a = p3 - 3 * p2 + 3 * p1 - p0
+        val b = 2 * (p2 - 2 * p1 + p0)
+        val c = p1 - p0
+        val scale = maxOf(abs(a), abs(b), abs(c))
+        val roots = if (abs(a) <= scale * 1e-12) {
+            if (b == 0.0) emptyList() else listOf(-c / b)
+        } else {
+            val d = b * b - 4 * a * c
+            if (d < 0.0) emptyList() else sqrt(d).let { listOf((-b + it) / (2 * a), (-b - it) / (2 * a)) }
+        }
+        return roots.filter { it > 0.0 && it < 1.0 }
     }
 
     /** [path] with every point pushed through [m]. */
@@ -1912,13 +1988,16 @@ public class SvgImage private constructor(
     }
 
     /** The author's cascaded value, including embedded sheets (SVG 1.1, 6.4). */
-    internal fun styleOrAttr(el: KiteXmlNode.Element, name: String): String? = styles.value(el, name)
+    internal fun styleOrAttr(el: KiteXmlNode.Element, name: String): String? {
+        val owner = if (usesSiblings) siblings?.holderOf(el, root)?.styles else null
+        return (owner ?: styles).value(el, name)
+    }
 
     /** The id inside `url(#id)`, or null when the value is not one. */
     private fun urlRef(raw: String?): String? {
         val s = raw?.trim() ?: return null
-        if (!s.startsWith("url(")) return null
-        return s.removePrefix("url(").substringBefore(')').trim().trim('"', '\'').removePrefix("#")
+        if (!s.startsWith("url(", ignoreCase = true)) return null
+        return s.drop("url(".length).substringBefore(')').trim().trim('"', '\'').removePrefix("#")
             .takeIf { it.isNotEmpty() }
     }
 
@@ -1926,9 +2005,12 @@ public class SvgImage private constructor(
         // Inherited paint properties use the parent's computed value, including
         // relative lengths and paint-server references (CSS 2.2, 6.2, #89).
         fun declaration(name: String): String? = styleOrAttr(el, name)?.takeUnless { it.equals("inherit", ignoreCase = true) }
-        val current = declaration("color")?.let { CssValues.color(it) } ?: p.current
-        val fillRaw = declaration("fill")
-        val strokeRaw = declaration("stroke")
+        val colorRaw = declaration("color")?.takeUnless { it.trim().equals("currentcolor", ignoreCase = true) }
+        // CssValues.color answers null for transparent, whose alpha of 0 then hides the black (CSS Color 4, 6.3).
+        val currentAlpha = colorRaw?.let { CssValues.alpha(it) } ?: p.currentAlpha
+        val current = colorRaw?.let { CssValues.color(it) ?: if (CssValues.alpha(it) == 0.0) RgbColor.BLACK else null } ?: p.current
+        val fillRaw = declaration("fill")?.let { usablePaint(it, el, p) }
+        val strokeRaw = declaration("stroke")?.let { usablePaint(it, el, p) }
         // em lengths resolve against this element's font size, and font-size itself
         // against the parent's (#178).
         val fontSize = declaration("font-size")?.trim()?.let { raw ->
@@ -1940,19 +2022,19 @@ public class SvgImage private constructor(
             strokeW = declaration("stroke-width")?.let { parseLen(it, fontSize, percentageBase("stroke-width", p)) } ?: p.strokeW,
             // A container's opacity composites it as a group in walk, so only a
             // single shape multiplies its own opacity into the paint (#91).
-            opacity = if (container) p.opacity else (declaration("opacity")?.toDoubleOrNull() ?: 1.0) * p.opacity,
+            opacity = if (container) p.opacity else (SvgStyles.alphaValue(declaration("opacity")) ?: 1.0) * p.opacity,
             evenOdd = when (declaration("fill-rule")) {
                 "evenodd" -> true
                 "nonzero" -> false
                 else -> p.evenOdd
             },
-            current = current,
-            fillRef = if (fillRaw != null) urlRef(fillRaw) else p.fillRef,
-            strokeRef = if (strokeRaw != null) urlRef(strokeRaw) else p.strokeRef,
-            fillOpacity = declaration("fill-opacity")?.toDoubleOrNull() ?: p.fillOpacity,
-            strokeOpacity = declaration("stroke-opacity")?.toDoubleOrNull() ?: p.strokeOpacity,
-            fillAlpha = paintAlpha(fillRaw, p.fillAlpha),
-            strokeAlpha = paintAlpha(strokeRaw, p.strokeAlpha),
+            current = current, currentAlpha = currentAlpha,
+            fillRef = if (fillRaw != null) urlRef(fillRaw)?.let { find(it, el) } else p.fillRef,
+            strokeRef = if (strokeRaw != null) urlRef(strokeRaw)?.let { find(it, el) } else p.strokeRef,
+            fillOpacity = SvgStyles.alphaValue(declaration("fill-opacity")) ?: p.fillOpacity,
+            strokeOpacity = SvgStyles.alphaValue(declaration("stroke-opacity")) ?: p.strokeOpacity,
+            fillAlpha = paintAlpha(fillRaw, p.fillAlpha, currentAlpha),
+            strokeAlpha = paintAlpha(strokeRaw, p.strokeAlpha, currentAlpha),
             fontSize = fontSize,
             fontSpec = fontSpecOf(
                 declaration("font-family"), declaration("font-weight"),
@@ -1991,7 +2073,7 @@ public class SvgImage private constructor(
             miterLimit = declaration("stroke-miterlimit")?.toDoubleOrNull()?.takeIf { it >= 1.0 } ?: p.miterLimit,
             viewport = p.viewport,
             viewportWidth = p.viewportWidth, viewportHeight = p.viewportHeight,
-            patternDepth = p.patternDepth, maskDepth = p.maskDepth, filterDepth = p.filterDepth,
+            patterns = p.patterns, maskDepth = p.maskDepth, filterDepth = p.filterDepth,
         )
     }
 
@@ -2007,23 +2089,55 @@ public class SvgImage private constructor(
         return if (values.size % 2 == 1) values + values else values
     }
 
+    private fun isUrl(raw: String): Boolean = raw.startsWith("url(", ignoreCase = true)
+
+    /** What follows the `url()` of a paint, a colour or `none`, which paints when the paint server cannot. */
+    private fun fallbackOf(raw: String): String = raw.substringAfter(')', "").trim().let {
+        when {
+            it.isEmpty() || it.equals("none", ignoreCase = true) -> "none"
+            it.equals("currentcolor", ignoreCase = true) -> "currentColor"
+            else -> it
+        }
+    }
+
+    /**
+     * A `fill` or `stroke` as declared, or only its fallback when its `url()` names no pattern and no
+     * gradient, since that reference is not valid (SVG 2, 13.2; #1352).
+     * So is one to a pattern that already draws around this element, itself or through others, and one
+     * nested deeper than [MAX_PATTERN_NESTING] (#209).
+     */
+    private fun usablePaint(raw: String, el: KiteXmlNode.Element, p: Paint): String {
+        if (!isUrl(raw)) return raw
+        val def = urlRef(raw)?.let { find(it, el) }
+        val usable = def != null && when (def.tag.lowercase()) {
+            "pattern" -> p.patterns.size < MAX_PATTERN_NESTING && p.patterns.none { it === def }
+            // One without stops is there and paints as none, so the fallback does not stand in for it (SVG 2, 14.2.4.3).
+            "lineargradient", "radialgradient" -> { if (!SvgGradient.hasStops(def, ::find)) return "none"; true }
+            else -> false
+        }
+        return if (usable) raw else fallbackOf(raw)
+    }
+
     private fun paintValue(raw: String?, inherited: RgbColor?, current: RgbColor): RgbColor? = when {
         raw == null -> inherited
         raw == "none" -> null
         // CSS Color 4, 6.3: transparent black, which paints nothing, not the inherited paint (#723).
         raw.trim().equals("transparent", ignoreCase = true) -> null
         raw == "currentColor" -> current
-        raw.startsWith("url(") -> inherited // gradient/pattern refs: fall back to the inherited solid
+        isUrl(raw) -> paintValue(fallbackOf(raw), null, current)
         else -> CssValues.color(raw) ?: inherited
     }
 
     /**
      * The alpha of the colour [raw] names, which multiplies with `fill-opacity` or `stroke-opacity`
-     * (SVG 2, 13.2; CSS Color 4, 4.2 and 5.2; #723). 1 for a paint server or `currentColor`.
+     * (SVG 2, 13.2; CSS Color 4, 4.2 and 5.2; #723): that of `color` for `currentColor`, and that of the
+     * fallback for a paint server, which a gradient or a pattern that paints does not use.
      */
-    private fun paintAlpha(raw: String?, inherited: Double): Double = when {
+    private fun paintAlpha(raw: String?, inherited: Double, current: Double): Double = when {
         raw == null -> inherited
-        raw == "none" || raw == "currentColor" || raw.startsWith("url(") -> 1.0
+        raw == "currentColor" -> current
+        raw == "none" -> 1.0
+        isUrl(raw) -> paintAlpha(fallbackOf(raw), 1.0, current)
         else -> CssValues.color(raw)?.let { CssValues.alpha(raw)?.coerceIn(0.0, 1.0) ?: 1.0 } ?: inherited
     }
 
@@ -2088,8 +2202,8 @@ public class SvgImage private constructor(
 
     /** SVG 2, section 8.9: x/width, y/height, and normalized-diagonal bases. */
     private fun percentageBase(name: String, paint: Paint): Double = when (name) {
-        "x", "x1", "x2", "cx", "rx", "width" -> paint.viewportWidth
-        "y", "y1", "y2", "cy", "ry", "height" -> paint.viewportHeight
+        "x", "x1", "x2", "cx", "fx", "rx", "width" -> paint.viewportWidth
+        "y", "y1", "y2", "cy", "fy", "ry", "height" -> paint.viewportHeight
         else -> sqrt((paint.viewportWidth * paint.viewportWidth + paint.viewportHeight * paint.viewportHeight) / 2.0)
     }
 
@@ -2105,6 +2219,9 @@ public class SvgImage private constructor(
 
         /** The longest `href` chain a pattern follows. */
         private const val MAX_HREF_CHAIN = 16
+
+        /** How many patterns deep a pattern still draws. */
+        private const val MAX_PATTERN_NESTING = 4
 
         /** How many masks deep a mask still applies. */
         private const val MAX_MASK_NESTING = 2
@@ -2230,13 +2347,22 @@ public class SvgImage private constructor(
             svg: KiteXmlNode.Element,
             hostStyle: ((KiteXmlNode.Element) -> String?)?,
             images: ((String) -> KiteImageData?)?,
-        ): SvgImage? = fromElement(svg, hostStyle, images, live = false)
+        ): SvgImage? = build(svg, hostStyle, images)
 
-        internal fun fromElement(
+        /**
+         * [fromElement] for an inline SVG of the document that [siblings] indexes, with the styles
+         * that document gives it. A paint, a `<use>` or a clip path can name an element of another
+         * SVG there, also of one that is not displayed.
+         */
+        public fun fromElement(svg: KiteXmlNode.Element, siblings: SvgSiblings): SvgImage? =
+            build(svg, siblings.hostStyle, siblings = siblings)
+
+        internal fun build(
             svg: KiteXmlNode.Element,
             hostStyle: ((KiteXmlNode.Element) -> String?)?,
-            images: ((String) -> KiteImageData?)?,
-            live: Boolean,
+            images: ((String) -> KiteImageData?)? = null,
+            live: Boolean = false,
+            siblings: SvgSiblings? = null,
         ): SvgImage? {
             if (!svg.tag.equals("svg", true)) return null
             // The XHTML parser lower-cases attribute names, so camelCase SVG
@@ -2257,7 +2383,7 @@ public class SvgImage private constructor(
             val w = givenW ?: givenH?.let { h -> ratio?.let { h / it } } ?: vb?.get(2) ?: 300.0
             val h = givenH ?: givenW?.let { w -> ratio?.let { w * it } } ?: vb?.get(3) ?: 150.0
             if (!w.isFinite() || !h.isFinite() || w <= 0 || h <= 0) return null
-            return SvgImage(svg, w, h, givenW != null || givenH != null || ratio == null, vb, hostStyle, images, live)
+            return SvgImage(svg, w, h, givenW != null || givenH != null || ratio == null, vb, hostStyle, images, live, siblings)
         }
 
         internal fun findSvg(el: KiteXmlNode.Element): KiteXmlNode.Element? {
@@ -2282,11 +2408,7 @@ public class SvgImage private constructor(
          */
         private fun lengthList(raw: String?, fontSize: Double, reference: Double): List<Double>? {
             val parts = raw?.trim()?.split(LIST_SEPARATOR)?.filter { it.isNotEmpty() }?.takeIf { it.isNotEmpty() } ?: return null
-            return parts.map { part ->
-                if (part.endsWith('%')) {
-                    part.dropLast(1).toDoubleOrNull()?.takeIf { it.isFinite() }?.let { it * reference / 100.0 } ?: return null
-                } else lengthOrNull(part, fontSize) ?: return null
-            }
+            return parts.map { part -> lengthIn(part, fontSize, reference) ?: return null }
         }
 
         private val LIST_SEPARATOR = Regex("[ \\t\\n\\u000B\\u000C\\r,]+")
@@ -2294,17 +2416,18 @@ public class SvgImage private constructor(
         /** An `<image>` width or height in user units, or null for `auto` and for a value it cannot read. */
         internal fun imageSizeOrNull(raw: String, fontSize: Double, reference: Double): Double? {
             val s = raw.trim()
-            if (s == "auto") return null
+            return if (s == "auto") null else lengthIn(s, fontSize, reference)
+        }
+
+        internal fun parseLen(raw: String, fontSize: Double = 16.0, reference: Double = 0.0): Double =
+            lengthIn(raw, fontSize, reference) ?: 0.0
+
+        /** A length or a percentage of [reference] in user units, or null for a value it cannot read. */
+        private fun lengthIn(raw: String, fontSize: Double, reference: Double): Double? {
+            val s = raw.trim()
             return if (s.endsWith('%')) {
                 s.dropLast(1).toDoubleOrNull()?.takeIf { it.isFinite() }?.let { it * reference / 100.0 }
             } else lengthOrNull(s, fontSize)
-        }
-
-        internal fun parseLen(raw: String, fontSize: Double = 16.0, reference: Double = 0.0): Double {
-            val s = raw.trim()
-            return if (s.endsWith('%')) {
-                s.dropLast(1).toDoubleOrNull()?.takeIf { it.isFinite() }?.let { it * reference / 100.0 } ?: 0.0
-            } else lengthOrNull(s, fontSize) ?: 0.0
         }
 
         /**
