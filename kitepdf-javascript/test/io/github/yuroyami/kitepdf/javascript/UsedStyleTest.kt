@@ -66,4 +66,39 @@ class UsedStyleTest {
             )
         }
     }
+
+    /** A box that is taller than its height for its content has the height that the style sets (CSS 2.1, 10.6.3). */
+    @Test
+    fun a_set_size_does_not_follow_the_content(): TestResult = scriptTest {
+        val css = """
+            #a { height: 12px } #b { height: 0 } #c { height: 50px; max-height: 20px } #d { height: 5px; min-height: 9px; width: 60px; max-width: 40px }
+            #e { box-sizing: border-box; height: 4px; padding: 5px } #f { width: 50%; height: 8px } #row { display: flex } #g { width: 4000px; height: 3px }
+        """.trimIndent()
+        val markup = "<style>$css</style>" + "abcdef".map { "<div id=\"$it\">Some text</div>" }.joinToString("") + "<div id=\"row\"><div id=\"g\">x</div></div>"
+        val script = "abcdef".map { "log(getComputedStyle($('#$it')).height);" }.joinToString("\n") + """
+            log(getComputedStyle($('#d')).width);
+            log(parseFloat(getComputedStyle($('#g')).width) < 4000);
+            // A box that a script closes a pixel at a time.
+            var h = 30, n = 0; $('#a').style.height = '30px';
+            while (parseFloat(getComputedStyle($('#a')).height) > 0 && n < 100) { $('#a').style.height = --h + 'px'; n++; }
+            log(n);
+        """.trimIndent()
+        assertEquals(listOf("12px", "0px", "20px", "9px", "10px", "8px", "40px", "true", "30"), logOf(scripted(markup, script)))
+    }
+
+    /** A length that the style sets on its own takes no layout, so a loop that changes and reads stays in its budget. */
+    @Test
+    fun a_set_length_is_read_without_a_layout(): TestResult = scriptTest {
+        val markup = "<style>p { margin: 3px 0; padding: 2px; height: 20px; width: 80px }</style>" + (1..200).joinToString("") { "<p>Paragraph $it</p>" }
+        val script = """
+            var ps = document.querySelectorAll('p'), sum = 0;
+            for (var r = 0; r < 60; r++) for (var i = 0; i < ps.length; i += 10) {
+              ps[i].style.paddingTop = (r % 5) + 'px';
+              var s = getComputedStyle(ps[i]);
+              sum += parseFloat(s.height) + parseFloat(s.width) + parseFloat(s.marginTop) + parseFloat(s.paddingLeft);
+            }
+            log(sum);
+        """.trimIndent()
+        assertEquals(listOf((60 * 20 * 105).toString()), logOf(scripted(markup, script)))
+    }
 }

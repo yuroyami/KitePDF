@@ -1093,13 +1093,13 @@ public class EpubScriptSession(
                     CssMatrixParser.Result.Invalid -> null
                 }
             }
+            // The constraint validation of a control (#1255).
+            def("willValidate") { args -> element(args, 0)?.let { FormStates.willValidate(it, dom.selectorTree) } ?: false }
             // The options of a select, those chosen, whether an option is, and the choice of one alone or of none (#1270).
             def("options") { args -> element(args, 0)?.let { dom.selectOptions(it).ids }.orEmpty() }
             def("chosen") { args -> element(args, 0)?.let { dom.selectOptions(it).chosen.map(dom::idOf) }.orEmpty() }
             def("selected") { args -> element(args, 0)?.let(dom::isSelected) ?: false }
             def("choose") { args -> element(args, 0)?.let { dom.choose(it, element(args, 1)) }; null }
-            // The constraint validation of a control (#1255).
-            def("willValidate") { args -> element(args, 0)?.let { FormStates.willValidate(it, dom.selectorTree) } ?: false }
             def("problems") { args -> element(args, 0)?.let { FormStates.problems(it, dom.selectorTree) }.orEmpty() }
             def("sanitize") { args -> element(args, 0)?.let { el -> FormValues.sanitize(string(args, 1), string(args, 2)) { dom.attr(el, it) } } ?: string(args, 2) }
             def("createFragment") { dom.idOf(dom.createFragment()) }
@@ -1456,6 +1456,33 @@ public class EpubScriptSession(
             private fun insets(s: ComputedStyle) = s.borderLeft.effective + s.paddingLeftPt + s.paddingRightPt + s.borderRight.effective
         }
 
+        /**
+         * The width of [el] on the page, or its height unless [across], that its [style] sets on its own, or null
+         * where the layout has a say in it: an `auto` or a percentage, a table and its parts, which grow with
+         * their content, and an item that a flex container stretches or shrinks. The layout makes a box taller
+         * for content that does not fit in it, which the `height` of the style does not follow (CSS 2.1, 10.6.3).
+         */
+        private fun setSize(el: KiteXmlNode.Element, style: ComputedStyle, across: Boolean): Double? {
+            // The percentages have their names in the axes of the layout, which a vertical chapter turns.
+            val inline = across == (style.flow == WritingMode.HORIZONTAL)
+            val asks = style.percents?.keys.orEmpty().any { (inline && it.endsWith("width")) || (style.borderBox != null && it.startsWith("padding")) }
+            if (asks) return null
+            when (style.display) {
+                Display.BLOCK, Display.LIST_ITEM, Display.INLINE_BLOCK, Display.FLEX, Display.GRID -> {}
+                Display.INLINE -> if (!isReplaced(el)) return null
+                else -> return null
+            }
+            val size = (if (across) style.pageDeclaredWidthPt else style.pageDeclaredHeightPt) ?: return null
+            if (!dom.isConnected(el)) return null
+            val inFlow = style.position != CssPosition.ABSOLUTE && style.position != CssPosition.FIXED
+            if (inFlow && el.parent?.takeIf { it !== dom.root }?.let(::styleOf)?.display == Display.FLEX) return null
+            val box = style.borderBox
+            val least = if (box == null) (if (across) style.pageMinWidthPt else style.pageMinHeightPt) else if (inline) box.minWidth else box.minHeight
+            val most = if (box == null) (if (across) style.pageMaxWidthPt else style.pageMaxHeightPt) else if (inline) box.maxWidth else box.maxHeight
+            val sides = if (box == null) 0.0 else paddingsOf(style).zip(bordersOf(style)) { p, b -> p + b }.let { if (across) it[1] + it[3] else it[0] + it[2] }
+            return maxOf(minOf(size, most ?: size), least ?: 0.0, sides)
+        }
+
         /** The four sides of [s], given in the axes of its layout, as the page's top, right, bottom and left. */
         private fun pageSides(s: ComputedStyle, top: Double, right: Double, bottom: Double, left: Double): List<Double> = when (s.flow) {
             WritingMode.HORIZONTAL -> listOf(top, right, bottom, left)
@@ -1492,8 +1519,13 @@ public class EpubScriptSession(
             }
             // An element with no box has the lengths of its style, and `auto` for a size without one.
             val used by lazy { if (style.display == Display.NONE || !dom.isConnected(el)) null else Used(el, style) }
-            val margins by lazy { used?.margins ?: pageSides(style, style.marginTopPt, style.marginRightPt, style.marginBottomPt, style.marginLeftPt) }
-            val paddings by lazy { paddingsOf(used?.style ?: style) }
+            // A percentage and two auto margins are of the box around, which the layout knows. The other sides are as the style has them.
+            fun relative(what: String) = style.percents?.keys?.any { it.startsWith(what) } == true
+            val margins by lazy {
+                val laid = if (relative("margin") || (style.marginLeftAuto && style.marginRightAuto)) used?.margins else null
+                laid ?: pageSides(style, style.marginTopPt, style.marginRightPt, style.marginBottomPt, style.marginLeftPt)
+            }
+            val paddings by lazy { paddingsOf((if (relative("padding")) used?.style else null) ?: style) }
             val borders by lazy { bordersOf(style) }
             return when (property) {
                 "display" -> style.display.name.lowercase().replace('_', '-')
@@ -1507,8 +1539,8 @@ public class EpubScriptSession(
                 "text-align" -> style.textAlign.name.lowercase()
                 "position" -> style.position.name.lowercase()
                 "float" -> style.cssFloat.name.lowercase()
-                "width" -> (used?.width ?: style.pageDeclaredWidthPt)?.let(::px) ?: "auto"
-                "height" -> (used?.height ?: style.pageDeclaredHeightPt)?.let(::px) ?: "auto"
+                "width" -> (setSize(el, style, across = true) ?: used?.width ?: style.pageDeclaredWidthPt)?.let(::px) ?: "auto"
+                "height" -> (setSize(el, style, across = false) ?: used?.height ?: style.pageDeclaredHeightPt)?.let(::px) ?: "auto"
                 "margin-top" -> px(margins[0])
                 "margin-right" -> px(margins[1])
                 "margin-bottom" -> px(margins[2])
