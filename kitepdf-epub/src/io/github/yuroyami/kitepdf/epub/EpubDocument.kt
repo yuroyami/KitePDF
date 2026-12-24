@@ -1352,8 +1352,8 @@ public class EpubDocument internal constructor(
 
     /**
      * What [pages] hold in memory: [BYTES_PER_GLYPH] per glyph (measured on
-     * the JVM over the corpus, an estimate everywhere), the samples of every
-     * image on them and the size of every SVG file they draw, each counted
+     * the JVM over the corpus, an estimate everywhere), what every
+     * image on them holds and the size of every SVG file they draw, each counted
      * once, and [BYTES_PER_PAGE] for each page. A chapter of SVG images
      * counted as nothing, so no budget ever dropped it (#396).
      */
@@ -1364,7 +1364,7 @@ public class EpubDocument internal constructor(
         val seenSvg = HashSet<String>()
         fun count(image: KiteImageData?) {
             if (image != null && seen.add(image)) {
-                imageBytes += image.encodedBytes.size.toLong() + (image.pixelBytes?.size ?: 0)
+                imageBytes += image.retainedBytes()
             }
         }
         // A floor for the tree the parse of an SVG file keeps: its size in the book.
@@ -2056,7 +2056,7 @@ public class EpubDocument internal constructor(
         val bytes: (String) -> ByteArray? = { url -> paintBytes(chapter, url) }
         val picture: Any? = if (parsed.namesSvg(zipPath)) loadSvg(zipPath, bytes) else loadImage(zipPath, bytes)
         if (remote && settings.resourceFetcher != null && parsed.remote.mayLand(zipPath)) return picture
-        val size = (picture as? KiteImageData)?.let { (it.pixelBytes?.size ?: it.encodedBytes.size).toLong() } ?: 1024L
+        val size = (picture as? KiteImageData)?.let { it.retainedBytes() } ?: 1024L
         backgroundLock.withLock {
             if (size > BACKGROUND_BYTES) return picture
             backgrounds.remove(zipPath)?.let { backgroundBytes -= sizeOfBackground(it) }
@@ -2074,7 +2074,7 @@ public class EpubDocument internal constructor(
     }
 
     private fun sizeOfBackground(picture: Any?): Long =
-        (picture as? KiteImageData)?.let { (it.pixelBytes?.size ?: it.encodedBytes.size).toLong() } ?: 1024L
+        (picture as? KiteImageData)?.let { it.retainedBytes() } ?: 1024L
 
     /**
      * Reads a file an `<image>` inside an SVG points at, resolved against the

@@ -39,6 +39,6 @@ internal class CbzImageCache(private val maxBytes: Long) {
         }
     }
 
-    private fun sizeOf(image: KiteImageData): Long =
-        (image.pixelBytes?.size ?: image.encodedBytes.size).toLong() + (image.softMaskAlpha?.size ?: 0)
+    /** What [image] holds in memory. A JPEG stays encoded until it draws, and asking for its pixels would decode it (#1047). */
+    private fun sizeOf(image: KiteImageData): Long = image.retainedBytes()
 }
