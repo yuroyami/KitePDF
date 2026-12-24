@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -35,10 +36,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Color
 import io.github.yuroyami.kitepdf.KitePDF
 import io.github.yuroyami.kitepdf.PdfDocument
+import io.github.yuroyami.kitepdf.cbz.CbzDocument
 import io.github.yuroyami.kitepdf.core.KiteBookmark
 import io.github.yuroyami.kitepdf.core.KiteDocument
 import io.github.yuroyami.kitepdf.document.KiteDoc
 import io.github.yuroyami.kitepdf.epub.EpubDocument
+import io.github.yuroyami.kitepdf.svg.SvgDocument
+import io.github.yuroyami.kitepdf.xps.XpsDocument
+import io.github.yuroyami.kitepdf.xps.XpsFlavor
 import io.github.yuroyami.kitepdf.compose.KiteDocLayout
 import io.github.yuroyami.kitepdf.compose.KiteNavigationControls
 import io.github.yuroyami.kitepdf.compose.KiteThumbnailStrip
@@ -62,7 +67,7 @@ fun App() {
             var fontSize by remember { mutableStateOf(12.0) }
             var resume by remember { mutableStateOf<KiteBookmark?>(null) }
 
-            val opened = remember(demo) { runCatching { KiteDoc.open(demo.bytes) } }
+            val opened = remember(demo) { runCatching { KiteDoc.open(demo.bytes()) } }
             // withFontSize re-flows the same parsed book. It never re-reads the file.
             val doc = remember(opened, fontSize) {
                 opened.map { if (it is EpubDocument && it.fontSize != fontSize) it.withFontSize(fontSize) else it }
@@ -112,7 +117,7 @@ private fun Header() {
             color = MaterialTheme.colorScheme.primary,
         )
         Text(
-            text = "Pure-Kotlin PDF library, v${KitePDF.VERSION}",
+            text = "PDF, EPUB, CBZ, SVG and XPS in pure Kotlin, v${KitePDF.VERSION}",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f),
         )
@@ -121,7 +126,10 @@ private fun Header() {
 
 @Composable
 private fun DemoSelector(current: Demo, onSelect: (Demo) -> Unit) {
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(
+        modifier = Modifier.horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
         for (d in Demo.entries) {
             FilterChip(
                 selected = d == current,
@@ -161,7 +169,7 @@ private fun DocumentDisplay(
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             AssistChip(
                 onClick = {},
-                label = { Text(if (book != null) "EPUB" else "PDF ${(doc as PdfDocument).version}") },
+                label = { Text(formatName(doc)) },
             )
             AssistChip(
                 onClick = {},
@@ -256,10 +264,9 @@ private fun DocumentDisplay(
                     // would lay out every chapter of a reflowable book.
                     val here = state.currentLocation
                     Text(
-                        text = runCatching { doc.page(here).textContent()?.plainText }
-                            .getOrNull()
-                            ?.ifEmpty { "(empty)" }
-                            ?: "(laying out chapter ${here.chapter + 1}…)",
+                        // A comic page is a picture, so it has no words.
+                        text = runCatching { doc.page(here).textContent()?.plainText.orEmpty().ifEmpty { "(no text)" } }
+                            .getOrDefault("(laying out chapter ${here.chapter + 1}…)"),
                         fontFamily = FontFamily.Monospace,
                         style = MaterialTheme.typography.bodyMedium,
                     )
@@ -267,6 +274,15 @@ private fun DocumentDisplay(
             }
         }
     }
+}
+
+private fun formatName(doc: KiteDocument): String = when (doc) {
+    is PdfDocument -> "PDF ${doc.version}"
+    is EpubDocument -> "EPUB"
+    is CbzDocument -> "CBZ"
+    is SvgDocument -> "SVG"
+    is XpsDocument -> if (doc.flavor == XpsFlavor.OpenXps) "OpenXPS" else "XPS"
+    else -> "Document"
 }
 
 @Composable
@@ -316,16 +332,20 @@ private fun ReaderSettings(
     }
 }
 
-private enum class Demo(val label: String, val bytes: ByteArray) {
-    EPUB("EPUB book", DemoEpub.book),
-    RECT("Rectangles & color", DemoPdf.rectanglesAndText),
-    FONTS("Multiple fonts", DemoPdf.multipleFonts),
-    CLIP("Clipping (W)", DemoPdf.clippedShapes),
-    BLEND("Transparency + blends", DemoPdf.transparencyAndBlending),
-    CMYK("CMYK + annotations", DemoPdf.cmykAndAnnotations),
-    IMAGE("Image XObject", DemoPdf.imagePlaceholder),
-    TWO_PAGE("Two pages", DemoPdf.twoPages),
-    HELLO("Hello world", DemoPdf.helloWorld),
+/** What there is to open. Each document is made when somebody picks it. */
+private enum class Demo(val label: String, val bytes: () -> ByteArray) {
+    EPUB("EPUB book", { DemoEpub.book }),
+    SVG("SVG that moves", { DemoFormats.svg }),
+    COMIC("Comic", { DemoFormats.comic }),
+    XPS("OpenXPS", { DemoFormats.xps }),
+    RECT("Rectangles & color", { DemoPdf.rectanglesAndText }),
+    FONTS("Multiple fonts", { DemoPdf.multipleFonts }),
+    CLIP("Clipping (W)", { DemoPdf.clippedShapes }),
+    BLEND("Transparency + blends", { DemoPdf.transparencyAndBlending }),
+    CMYK("CMYK + annotations", { DemoPdf.cmykAndAnnotations }),
+    IMAGE("Image XObject", { DemoPdf.imagePlaceholder }),
+    TWO_PAGE("Two pages", { DemoPdf.twoPages }),
+    HELLO("Hello world", { DemoPdf.helloWorld }),
 }
 
 /**
