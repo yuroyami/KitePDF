@@ -3808,14 +3808,25 @@ internal class BoxLayout(
                 pendingSpaces = ArrayList()
                 while (true) {
                     val leading = if (line.isNotEmpty()) space else 0.0
-                    val w = cells.sumOf { it.width + it.padBefore + it.padAfter }
                     // Spaces at the end of the word may hang past the end of the line (#577).
                     val hang = cells.asReversed().takeWhile { isGap(it.cp) }.sumOf { it.width }
+                    val whole = line.isEmpty() && points.isEmpty() && !tok.overflowWrap && !tok.breakAll
+                    // What is left of a word of many lines is not added up to its end for each of them.
+                    fun width(): Double {
+                        val enough = if (whole || cells.size < LONG_WORD) Double.POSITIVE_INFINITY else lineAvail() - lineW - leading + hang + 1.0
+                        var sum = 0.0
+                        for (c in cells) { sum += c.width + c.padBefore + c.padAfter; if (sum > enough) break }
+                        return sum
+                    }
+                    var w = width()
                     if (startLine != null && line.isEmpty() && w > hang) {
                         val part = if (tok.breakAll) 1 else points.firstOrNull { it > 0 && it < cells.size }
-                        startLine(lines.size, if (part == null) w - hang else cells.subList(0, part).sumOf { it.width + it.padBefore + it.padAfter })
+                        val least = if (part == null) cells else cells.subList(0, part)
+                        startLine(lines.size, least.sumOf { it.width + it.padBefore + it.padAfter } - if (part == null) hang else 0.0)
+                        // The line may be a wider one now.
+                        w = width()
                     }
-                    if (lineW + leading + w - hang <= lineAvail() + FIT_SLACK || (line.isEmpty() && points.isEmpty() && !tok.overflowWrap && !tok.breakAll)) {
+                    if (lineW + leading + w - hang <= lineAvail() + FIT_SLACK || whole) {
                         if (dropsIn(t, cells, leading)) continue
                         if (line.isNotEmpty() && space > 0.0) { line.addAll(spaces); lineW += space }
                         line.addAll(cells); lineW += w
@@ -3862,7 +3873,7 @@ internal class BoxLayout(
                         val cut = if (tok.overflowWrap) longestFit(cells, lineAvail()) else 0
                         if (dropsIn(t, if (cut == 0) cells else cells.subList(0, cut), leading)) continue
                         if (cut == 0) {
-                            line.addAll(cells); lineW += w // unsplittable + nothing before: overflow rather than loop
+                            line.addAll(cells); lineW += cells.sumOf { it.width + it.padBefore + it.padAfter } // unsplittable + nothing before: overflow rather than loop
                             break
                         }
                         val prefix = cells.subList(0, cut)
@@ -4450,6 +4461,9 @@ internal class BoxLayout(
 
         /** How often one layout sets boxes beside floats again, before it takes them as they come. */
         const val MAX_BESIDE_RETRIES = 10_000
+
+        /** The cells from which a word is long enough that its width is added up only as far as a line goes. */
+        const val LONG_WORD = 1_000
 
         /** The most tracks a grid has on either axis, which bounds a hostile line number or span (#35). */
         const val GRID_MAX_TRACKS = 1000
