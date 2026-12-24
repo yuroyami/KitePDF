@@ -1017,6 +1017,10 @@ internal class StyleResolver(
             "border-right-color" -> if (CssParser.isCurrentColor(v)) b.borderRightColor = null else CssValues.color(v)?.let { b.borderRightColor = it }
             "border-bottom-color" -> if (CssParser.isCurrentColor(v)) b.borderBottomColor = null else CssValues.color(v)?.let { b.borderBottomColor = it }
             "border-left-color" -> if (CssParser.isCurrentColor(v)) b.borderLeftColor = null else CssValues.color(v)?.let { b.borderLeftColor = it }
+            "box-sizing", "-webkit-box-sizing", "-moz-box-sizing" -> when (v.trim().lowercase()) {
+                "border-box" -> b.borderBox = true
+                "content-box" -> b.borderBox = false
+            }
             "width" -> b.widthPt = sizeValue(b, v, refInlinePt)
             "max-width" -> b.maxWidthPt = sizeValue(b, v, refInlinePt)
             "min-width" -> b.minWidthPt = sizeValue(b, v, refInlinePt)
@@ -1199,6 +1203,7 @@ internal class StyleResolver(
             "border-collapse" -> dst.borderCollapse = src.borderCollapse
             "border-spacing" -> dst.borderSpacingPt = src.borderSpacingPt
             "box-shadow" -> dst.shadows = src.shadows
+            "box-sizing", "-moz-box-sizing" -> dst.borderBox = src.borderBox
             "width" -> dst.widthPt = src.widthPt
             "min-width" -> dst.minWidthPt = src.minWidthPt
             "max-width" -> dst.maxWidthPt = src.maxWidthPt
@@ -1640,6 +1645,7 @@ internal class StyleResolver(
         var borderTopColor: RgbColor? = null; var borderRightColor: RgbColor? = null
         var borderBottomColor: RgbColor? = null; var borderLeftColor: RgbColor? = null
         var widthPt: Double? = null; var heightPt: Double? = null; var maxWidthPt: Double? = null
+        var borderBox = false // not inherited
         var breakBefore = false; var breakAfter = false; var breakInsideAvoid = false
         var marginLeftAuto = false; var marginRightAuto = false
         var fontFamilyNames = parent.fontFamilyNames
@@ -1717,6 +1723,11 @@ internal class StyleResolver(
             borderLeftW = s.borderLeft.width; borderLeftStyle = s.borderLeft.style; borderLeftColor = s.borderLeft.color
             widthPt = s.widthPt; heightPt = s.heightPt; maxWidthPt = s.maxWidthPt
             minWidthPt = s.minWidthPt; minHeightPt = s.minHeightPt; maxHeightPt = s.maxHeightPt
+            borderBox = s.borderBox != null
+            s.borderBox?.let {
+                widthPt = it.width; heightPt = it.height; maxWidthPt = it.maxWidth
+                minWidthPt = it.minWidth; minHeightPt = it.minHeight; maxHeightPt = it.maxHeight
+            }
             breakBefore = s.breakBefore; breakAfter = s.breakAfter; breakInsideAvoid = s.breakInsideAvoid
             position = s.position; leftPt = s.leftPt; topPt = s.topPt; rightPt = s.rightPt; bottomPt = s.bottomPt
             objectFit = s.objectFit; cssFloat = s.cssFloat; clear = s.clear; tableLayoutFixed = s.tableLayoutFixed
@@ -1813,7 +1824,8 @@ internal class StyleResolver(
                 language = language,
                 customProperties = custom,
                 flow = principalMode,
-            )
+                borderBox = if (borderBox) BorderBoxSizes(widthPt, minWidthPt, maxWidthPt, heightPt, minHeightPt, maxHeightPt) else null,
+            ).withContentSizes()
         }
     }
 

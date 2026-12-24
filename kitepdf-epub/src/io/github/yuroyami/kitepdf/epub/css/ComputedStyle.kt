@@ -110,6 +110,15 @@ internal data class EmphasisPosition(val over: Boolean = true, val right: Boolea
 internal data class Emphasis(val style: EmphasisStyle, val color: RgbColor?, val position: EmphasisPosition)
 
 /**
+ * The sizes a rule gives a `box-sizing: border-box` element, which are of its border box (CSS Box
+ * Sizing 3, 3.3; #1175). [ComputedStyle] holds the sizes of the content that these leave.
+ */
+internal data class BorderBoxSizes(
+    val width: Double?, val minWidth: Double?, val maxWidth: Double?,
+    val height: Double?, val minHeight: Double?, val maxHeight: Double?,
+)
+
+/**
  * The fully-resolved style of one element: the cascade's output. Lengths are in
  * absolute points; inherited properties already carry the parent's value.
  * Box-model fields (margins/padding/background) are computed here; the layout
@@ -310,7 +319,31 @@ internal data class ComputedStyle(
      * column. [FlowSides] turns them, and the names below turn them back (#1237).
      */
     val flow: WritingMode = WritingMode.HORIZONTAL,
+    /** The declared sizes under `box-sizing: border-box`, or null under `content-box`. Not inherited. */
+    val borderBox: BorderBoxSizes? = null,
 ) {
+    /** The paddings and borders at the two ends of a line of the box, and on its block sides. */
+    private val inlineInsets: Double get() = paddingLeftPt + paddingRightPt + borderLeft.effective + borderRight.effective
+    private val blockInsets: Double get() = paddingTopPt + paddingBottomPt + borderTop.effective + borderBottom.effective
+
+    /**
+     * This style with the content sizes that its [borderBox] sizes leave inside its paddings and
+     * borders, none below 0. Whoever changes a padding or a border calls it again.
+     */
+    fun withContentSizes(): ComputedStyle {
+        val b = borderBox ?: return this
+        fun inline(v: Double?) = v?.let { (it - inlineInsets).coerceAtLeast(0.0) }
+        fun block(v: Double?) = v?.let { (it - blockInsets).coerceAtLeast(0.0) }
+        return copy(
+            widthPt = inline(b.width), minWidthPt = inline(b.minWidth), maxWidthPt = inline(b.maxWidth),
+            heightPt = block(b.height), minHeightPt = block(b.minHeight), maxHeightPt = block(b.maxHeight),
+        )
+    }
+
+    /** The content width or height of a picture whose `width` or `height` attribute, a hint for the property, is [attr]. */
+    fun attrWidth(attr: Double?): Double? = attr?.let { if (borderBox == null) it else (it - if (flow == WritingMode.HORIZONTAL) inlineInsets else blockInsets).coerceAtLeast(0.0) }
+    fun attrHeight(attr: Double?): Double? = attr?.let { if (borderBox == null) it else (it - if (flow == WritingMode.HORIZONTAL) blockInsets else inlineInsets).coerceAtLeast(0.0) }
+
     /** The CSS `width` and `height`, the sizes across and down the page, which a picture keeps in every writing mode. */
     val pageWidthPt: Double? get() = if (flow == WritingMode.HORIZONTAL) widthPt else heightPt
     val pageHeightPt: Double? get() = if (flow == WritingMode.HORIZONTAL) heightPt else widthPt
@@ -318,6 +351,10 @@ internal data class ComputedStyle(
     val pageMinHeightPt: Double? get() = if (flow == WritingMode.HORIZONTAL) minHeightPt else minWidthPt
     val pageMaxWidthPt: Double? get() = if (flow == WritingMode.HORIZONTAL) maxWidthPt else maxHeightPt
     val pageMaxHeightPt: Double? get() = if (flow == WritingMode.HORIZONTAL) maxHeightPt else maxWidthPt
+
+    /** The CSS `width` and `height` as the rules declare them, of the box that `box-sizing` names. */
+    val pageDeclaredWidthPt: Double? get() = borderBox?.run { if (flow == WritingMode.HORIZONTAL) width else height } ?: pageWidthPt
+    val pageDeclaredHeightPt: Double? get() = borderBox?.run { if (flow == WritingMode.HORIZONTAL) height else width } ?: pageHeightPt
 
     /** The CSS `left` and `top`, from the page's own left and top. */
     val pageLeftPt: Double? get() = when (flow) {
@@ -372,5 +409,8 @@ internal fun ComputedStyle.within(containingWidth: Double): ComputedStyle {
         marginBottomPt = of("margin-bottom", marginBottomPt), marginLeftPt = of("margin-left", marginLeftPt),
         paddingTopPt = of("padding-top", paddingTopPt), paddingRightPt = of("padding-right", paddingRightPt),
         paddingBottomPt = of("padding-bottom", paddingBottomPt), paddingLeftPt = of("padding-left", paddingLeftPt),
-    )
+        borderBox = borderBox?.run {
+            copy(width = ofNullable("width", width), minWidth = ofNullable("min-width", minWidth), maxWidth = ofNullable("max-width", maxWidth))
+        },
+    ).withContentSizes()
 }

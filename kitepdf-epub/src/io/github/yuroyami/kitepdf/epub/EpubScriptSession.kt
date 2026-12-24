@@ -1083,8 +1083,8 @@ public class EpubScriptSession(
                 "text-align" -> style.textAlign.name.lowercase()
                 "position" -> style.position.name.lowercase()
                 "float" -> style.cssFloat.name.lowercase()
-                "width" -> style.pageWidthPt?.let(::px) ?: "auto"
-                "height" -> style.pageHeightPt?.let(::px) ?: "auto"
+                "width" -> style.pageDeclaredWidthPt?.let(::px) ?: "auto"
+                "height" -> style.pageDeclaredHeightPt?.let(::px) ?: "auto"
                 "z-index" -> style.zIndex?.toString() ?: "auto"
                 "left" -> style.pageLeftPt?.takeIf { style.position != CssPosition.STATIC }?.let(::px) ?: "auto"
                 "top" -> style.pageTopPt?.takeIf { style.position != CssPosition.STATIC }?.let(::px) ?: "auto"

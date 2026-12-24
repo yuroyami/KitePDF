@@ -628,8 +628,8 @@ internal class BoxLayout(
     }
 
     private fun layoutImage(box: ImageBox, contentLeft: Double, contentW: Double, topY: Double) {
-        val ew = box.style.pageWidthPt ?: box.attrWidth
-        val eh = box.style.pageHeightPt ?: box.attrHeight
+        val ew = box.style.pageWidthPt ?: box.style.attrWidth(box.attrWidth)
+        val eh = box.style.pageHeightPt ?: box.style.attrHeight(box.attrHeight)
         // A remote picture whose box is sized on both sides keeps that box whether or not its
         // bytes have landed, and the page paints it once they have (#38).
         val remoteBox = if (box.svg == null && isRemoteUrl(box.zipPath) && ew != null && eh != null && ew > 0.0 && eh > 0.0) ew to eh else null
@@ -766,6 +766,10 @@ internal class BoxLayout(
         else flexColumn(box, items, contentLeft, contentW, contentTop, definiteHeight)
     }
 
+    /** The outer size that a `flex-basis` of [size] gives [b], whose paddings and borders are [insets]: `box-sizing` applies to it too (7.2.3; #1175). */
+    private fun flexBase(b: LayoutBox, size: Double, insets: Double): Double =
+        if (b !is TextBlockBox && b.style.borderBox != null) maxOf(size, insets) else size + insets
+
     private fun flexRow(box: BlockBox, items: List<FlexItem>, contentLeft: Double, contentW: Double, contentTop: Double, definiteHeight: Double?): Double {
         val fs = box.style.flex
         // Main-start is the right side in a right-to-left row and in a left-to-right reversed one.
@@ -785,8 +789,8 @@ internal class BoxLayout(
             val width = if (anonymous || b is ImageBox) null else s.widthPt
             // 9.2.3: the flex base size, from flex-basis, else from the width, else from the content.
             item.base = when (val basis = item.flex.basis) {
-                is FlexBasis.Length -> basis.pt + insets
-                is FlexBasis.Percent -> basis.fraction * contentW + insets
+                is FlexBasis.Length -> flexBase(b, basis.pt, insets)
+                is FlexBasis.Percent -> flexBase(b, basis.fraction * contentW, insets)
                 FlexBasis.Content -> maxContentWidth(b, contentW)
                 FlexBasis.Auto -> width?.let { it + insets } ?: maxContentWidth(b, contentW)
             }
@@ -906,8 +910,8 @@ internal class BoxLayout(
             val insets = verticalInsets(b)
             val content = b.borderBoxHeight
             item.base = when (val basis = item.flex.basis) {
-                is FlexBasis.Length -> basis.pt + insets
-                is FlexBasis.Percent -> definiteHeight?.let { basis.fraction * it + insets } ?: content
+                is FlexBasis.Length -> flexBase(b, basis.pt, insets)
+                is FlexBasis.Percent -> definiteHeight?.let { flexBase(b, basis.fraction * it, insets) } ?: content
                 else -> if (!anonymous && b !is ImageBox && s.heightPt != null) s.heightPt + insets else content
             }
             // Laid-out content is never cut, so an item never shrinks below it.
