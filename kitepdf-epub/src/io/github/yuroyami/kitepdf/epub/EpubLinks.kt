@@ -118,7 +118,7 @@ internal fun linkKindsIn(root: KiteXmlNode.Element, resolve: (String) -> String)
 
 /** The target of [fragment] in one chapter's tree, or null when the chapter has no such id. */
 internal fun linkTargetIn(root: KiteXmlNode.Element, chapter: Int, href: String, fragment: String): EpubLinkTarget? {
-    val anchor = elementById(root, fragment) ?: return null
+    val anchor = elementById(root, fragment) ?: elementById(root, EpubDocument.percentDecode(fragment)) ?: return null
     val bookmark = KiteBookmark.Flow(chapter, 0, fragment)
     // EPUB 3.3 does not allow epub:type on the head or what it holds, and a reading system ignores
     // it there (Reading Systems 3.3, 10), so a target there is a place in the chapter and no more (#527).
@@ -153,7 +153,7 @@ private fun inBody(el: KiteXmlNode.Element): Boolean {
 }
 
 /** The element whose `id` is [id], or a legacy `<a name>` of that name. */
-private fun elementById(root: KiteXmlNode.Element, id: String): KiteXmlNode.Element? {
+internal fun elementById(root: KiteXmlNode.Element, id: String): KiteXmlNode.Element? {
     if (root.attrs["id"] == id || (root.tag == "a" && root.attrs["name"] == id)) return root
     for (c in root.children) if (c is KiteXmlNode.Element) elementById(c, id)?.let { return it }
     return null

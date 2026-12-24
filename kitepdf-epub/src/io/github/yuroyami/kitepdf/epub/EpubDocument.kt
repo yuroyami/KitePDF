@@ -636,8 +636,9 @@ public class EpubDocument internal constructor(
     public fun locateFragment(href: String): EpubFragmentBox? {
         val id = href.substringAfter('#', "").takeIf { it.isNotEmpty() } ?: return null
         val chapter = chapterOfPath(href.substringBefore('#')) ?: return null
+        val element = idOf(chapter, id)
         for ((index, page) in pagesIn(chapter).withIndex()) {
-            val rects = page.rectsOf(id)
+            val rects = page.rectsOf(element)
             if (rects.isNotEmpty()) return EpubFragmentBox(KiteLocation(chapter, index), rects)
         }
         val summary = summaryOf(chapter) ?: return null
@@ -655,7 +656,7 @@ public class EpubDocument internal constructor(
     public fun readingOrderOf(href: String): List<KiteReadingItem> {
         val id = href.substringAfter('#', "").takeIf { it.isNotEmpty() } ?: return emptyList()
         val chapter = chapterOfPath(href.substringBefore('#')) ?: return emptyList()
-        return pagesIn(chapter).flatMap { it.readingItems(id) }
+        return idOf(chapter, id).let { element -> pagesIn(chapter).flatMap { it.readingItems(element) } }
     }
 
     /**
@@ -676,7 +677,7 @@ public class EpubDocument internal constructor(
         val target = href?.let { h ->
             val id = h.substringAfter('#', "").takeIf { it.isNotEmpty() }
             val chapter = chapterOfPath(h.substringBefore('#'))
-            if (id == null || chapter == null) null else NarrationMark(chapter, id, playing)
+            if (id == null || chapter == null) null else NarrationMark(chapter, idOf(chapter, id), playing)
         }
         val old = parsed.narrationMark
         val same = old != null && target != null && old.chapter == target.chapter && old.id == target.id && old.playing == target.playing
@@ -1878,9 +1879,21 @@ public class EpubDocument internal constructor(
         return summary.margin + (y - summary.startYs[localPageOf(summary, y)])
     }
 
-    /** Chapter-local y of an element id, or null when the chapter has no such id. */
-    private fun anchorYIn(summary: ChapterSummary, id: String): Double? =
-        summary.anchors.firstOrNull { it.first == id }?.second
+    /**
+     * Chapter-local y of the element that [fragment] names, or null when the chapter has none. The id
+     * is the fragment as written, else the fragment percent-decoded (HTML, 7.4.6.4; #1220).
+     */
+    private fun anchorYIn(summary: ChapterSummary, fragment: String): Double? {
+        val at = summary.anchors.firstOrNull { it.first == fragment }
+            ?: percentDecode(fragment).takeIf { it != fragment }?.let { id -> summary.anchors.firstOrNull { it.first == id } }
+        return at?.second
+    }
+
+    /** The id that [fragment] names in [chapter]: as written when an element has it, else percent-decoded (#1220). */
+    private fun idOf(chapter: Int, fragment: String): String {
+        val id = percentDecode(fragment)
+        return if (id == fragment || elementById(parsed.layoutSpine(chapter).tree, fragment) != null) fragment else id
+    }
 
     /**
      * Characters of the book's text on one page, the unit [KiteBookmark.Flow.charOffset] counts
@@ -1913,7 +1926,7 @@ public class EpubDocument internal constructor(
         val clean = href.trim()
         val path = clean.substringBefore('#')
         val frag = clean.substringAfter('#', "")
-        return if (frag.isNotEmpty()) anchorPages["$path#$frag"] ?: anchorPages[path]
+        return if (frag.isNotEmpty()) anchorPages["$path#$frag"] ?: anchorPages["$path#${percentDecode(frag)}"] ?: anchorPages[path]
         else anchorPages[path]
     }
 
@@ -2190,18 +2203,19 @@ public class EpubDocument internal constructor(
             return stack.joinToString("/")
         }
 
-        private fun percentDecode(s: String): String {
+        internal fun percentDecode(s: String): String {
             if ('%' !in s) return s
             val bytes = ArrayList<Byte>(s.length)
             var i = 0
             while (i < s.length) {
-                val c = s[i]
-                if (c == '%' && i + 2 < s.length) {
+                if (s[i] == '%' && i + 2 < s.length) {
                     val hi = hexVal(s[i + 1]); val lo = hexVal(s[i + 2])
                     if (hi >= 0 && lo >= 0) { bytes.add(((hi shl 4) or lo).toByte()); i += 3; continue }
                 }
-                for (b in c.toString().encodeToByteArray()) bytes.add(b)
-                i++
+                // The text up to the next escape as one, since a character may be a pair of surrogates.
+                val end = s.indexOf('%', i + 1).let { if (it < 0) s.length else it }
+                for (b in s.substring(i, end).encodeToByteArray()) bytes.add(b)
+                i = end
             }
             return bytes.toByteArray().decodeToString()
         }

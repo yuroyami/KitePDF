@@ -300,4 +300,25 @@ class MetadataTocTest {
         assertEquals(3, doc.chapterCount, "the chapter stays a chapter")
         assertEquals(listOf(true, false, true), (0 until 3).map(doc::isLinear))
     }
+
+    @Test
+    fun a_contents_entry_with_a_percent_encoded_anchor() {
+        // #1220.
+        val nav = """<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><body>
+            <nav epub:type="toc"><ol><li><a href="ch2.xhtml#%C3%A91">Part</a></li></ol></nav></body></html>"""
+        val opf = """<?xml version="1.0"?>
+            <package xmlns="http://www.idpf.org/2007/opf" version="3.0">
+              <manifest>
+                <item id="c1" href="ch1.xhtml" media-type="application/xhtml+xml"/>
+                <item id="c2" href="ch2.xhtml" media-type="application/xhtml+xml"/>
+                <item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>
+              </manifest>
+              <spine><itemref idref="c1"/><itemref idref="c2"/></spine>
+            </package>"""
+        val words = "word ".repeat(1500)
+        val doc = EpubDocument.open(pkg(opf, listOf("OEBPS/ch1.xhtml" to chapter("a"), "OEBPS/ch2.xhtml" to bytes("""<?xml version="1.0"?><html xmlns="http://www.w3.org/1999/xhtml"><body><p>$words<a id="é1">MARK</a> $words</p></body></html>"""), "OEBPS/nav.xhtml" to bytes(nav))))
+        assertTrue("MARK" in doc.page(doc.locate(doc.outline.single().target!!)).textContent().plainText)
+        doc.pageCount
+        assertTrue("MARK" in doc.pages[doc.outline.single().pageIndex!!].textContent().plainText)
+    }
 }
