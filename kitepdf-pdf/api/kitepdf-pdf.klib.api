@@ -419,8 +419,10 @@ final class io.github.yuroyami.kitepdf.writer/PdfEditor { // io.github.yuroyami.
     final fun addSecurityStore(kotlin.collections/List<kotlin/ByteArray> = ..., kotlin.collections/List<kotlin/ByteArray> = ..., kotlin.collections/List<kotlin/ByteArray> = ..., kotlin.collections/List<io.github.yuroyami.kitepdf/PdfSignature> = ...) // io.github.yuroyami.kitepdf.writer/PdfEditor.addSecurityStore|addSecurityStore(kotlin.collections.List<kotlin.ByteArray>;kotlin.collections.List<kotlin.ByteArray>;kotlin.collections.List<kotlin.ByteArray>;kotlin.collections.List<io.github.yuroyami.kitepdf.PdfSignature>){}[0]
     final fun allocateReference(): io.github.yuroyami.kitepdf.core.parser/PdfReference // io.github.yuroyami.kitepdf.writer/PdfEditor.allocateReference|allocateReference(){}[0]
     final fun appendPage(io.github.yuroyami.kitepdf/PdfDocument, kotlin/Int): io.github.yuroyami.kitepdf.core.parser/PdfReference // io.github.yuroyami.kitepdf.writer/PdfEditor.appendPage|appendPage(io.github.yuroyami.kitepdf.PdfDocument;kotlin.Int){}[0]
+    final fun editPageContent(io.github.yuroyami.kitepdf.core.parser/PdfReference, kotlin/Function1<kotlin.collections/List<io.github.yuroyami.kitepdf.content/Operation>, kotlin.collections/List<io.github.yuroyami.kitepdf.content/Operation>>) // io.github.yuroyami.kitepdf.writer/PdfEditor.editPageContent|editPageContent(io.github.yuroyami.kitepdf.core.parser.PdfReference;kotlin.Function1<kotlin.collections.List<io.github.yuroyami.kitepdf.content.Operation>,kotlin.collections.List<io.github.yuroyami.kitepdf.content.Operation>>){}[0]
     final fun editPageContent(io.github.yuroyami.kitepdf/PdfPage, kotlin/Function1<kotlin.collections/List<io.github.yuroyami.kitepdf.content/Operation>, kotlin.collections/List<io.github.yuroyami.kitepdf.content/Operation>>) // io.github.yuroyami.kitepdf.writer/PdfEditor.editPageContent|editPageContent(io.github.yuroyami.kitepdf.PdfPage;kotlin.Function1<kotlin.collections.List<io.github.yuroyami.kitepdf.content.Operation>,kotlin.collections.List<io.github.yuroyami.kitepdf.content.Operation>>){}[0]
     final fun encrypt(kotlin/String, kotlin/String = ..., io.github.yuroyami.kitepdf/PdfPermissions = ..., kotlin/Boolean = ..., kotlin.random/Random) // io.github.yuroyami.kitepdf.writer/PdfEditor.encrypt|encrypt(kotlin.String;kotlin.String;io.github.yuroyami.kitepdf.PdfPermissions;kotlin.Boolean;kotlin.random.Random){}[0]
+    final fun flatten(io.github.yuroyami.kitepdf.core.parser/PdfReference, io.github.yuroyami.kitepdf.writer/FlattenMode = ..., kotlin/Boolean = ...) // io.github.yuroyami.kitepdf.writer/PdfEditor.flatten|flatten(io.github.yuroyami.kitepdf.core.parser.PdfReference;io.github.yuroyami.kitepdf.writer.FlattenMode;kotlin.Boolean){}[0]
     final fun flatten(io.github.yuroyami.kitepdf.writer/FlattenMode = ..., kotlin/Boolean = ...) // io.github.yuroyami.kitepdf.writer/PdfEditor.flatten|flatten(io.github.yuroyami.kitepdf.writer.FlattenMode;kotlin.Boolean){}[0]
     final fun flatten(io.github.yuroyami.kitepdf/PdfPage, io.github.yuroyami.kitepdf.writer/FlattenMode = ..., kotlin/Boolean = ...) // io.github.yuroyami.kitepdf.writer/PdfEditor.flatten|flatten(io.github.yuroyami.kitepdf.PdfPage;io.github.yuroyami.kitepdf.writer.FlattenMode;kotlin.Boolean){}[0]
     final fun graftPage(io.github.yuroyami.kitepdf/PdfDocument, kotlin/Int): io.github.yuroyami.kitepdf.core.parser/PdfReference // io.github.yuroyami.kitepdf.writer/PdfEditor.graftPage|graftPage(io.github.yuroyami.kitepdf.PdfDocument;kotlin.Int){}[0]
@@ -430,13 +432,16 @@ final class io.github.yuroyami.kitepdf.writer/PdfEditor { // io.github.yuroyami.
     final fun mergeDocument(io.github.yuroyami.kitepdf/PdfDocument, kotlin/String?) // io.github.yuroyami.kitepdf.writer/PdfEditor.mergeDocument|mergeDocument(io.github.yuroyami.kitepdf.PdfDocument;kotlin.String?){}[0]
     final fun redactRegion(io.github.yuroyami.kitepdf/PdfPage, io.github.yuroyami.kitepdf.core/KiteRectangle) // io.github.yuroyami.kitepdf.writer/PdfEditor.redactRegion|redactRegion(io.github.yuroyami.kitepdf.PdfPage;io.github.yuroyami.kitepdf.core.KiteRectangle){}[0]
     final fun redactRegion(io.github.yuroyami.kitepdf/PdfPage, io.github.yuroyami.kitepdf.core/KiteRectangle, io.github.yuroyami.kitepdf.writer/RedactImages) // io.github.yuroyami.kitepdf.writer/PdfEditor.redactRegion|redactRegion(io.github.yuroyami.kitepdf.PdfPage;io.github.yuroyami.kitepdf.core.KiteRectangle;io.github.yuroyami.kitepdf.writer.RedactImages){}[0]
+    final fun redactRegions(io.github.yuroyami.kitepdf.core.parser/PdfReference, kotlin.collections/List<io.github.yuroyami.kitepdf.core/KiteRectangle>, io.github.yuroyami.kitepdf.writer/RedactImages = ...) // io.github.yuroyami.kitepdf.writer/PdfEditor.redactRegions|redactRegions(io.github.yuroyami.kitepdf.core.parser.PdfReference;kotlin.collections.List<io.github.yuroyami.kitepdf.core.KiteRectangle>;io.github.yuroyami.kitepdf.writer.RedactImages){}[0]
     final fun redactRegions(io.github.yuroyami.kitepdf/PdfPage, kotlin.collections/List<io.github.yuroyami.kitepdf.core/KiteRectangle>) // io.github.yuroyami.kitepdf.writer/PdfEditor.redactRegions|redactRegions(io.github.yuroyami.kitepdf.PdfPage;kotlin.collections.List<io.github.yuroyami.kitepdf.core.KiteRectangle>){}[0]
     final fun redactRegions(io.github.yuroyami.kitepdf/PdfPage, kotlin.collections/List<io.github.yuroyami.kitepdf.core/KiteRectangle>, io.github.yuroyami.kitepdf.writer/RedactImages) // io.github.yuroyami.kitepdf.writer/PdfEditor.redactRegions|redactRegions(io.github.yuroyami.kitepdf.PdfPage;kotlin.collections.List<io.github.yuroyami.kitepdf.core.KiteRectangle>;io.github.yuroyami.kitepdf.writer.RedactImages){}[0]
     final fun removeAllText(io.github.yuroyami.kitepdf/PdfPage) // io.github.yuroyami.kitepdf.writer/PdfEditor.removeAllText|removeAllText(io.github.yuroyami.kitepdf.PdfPage){}[0]
+    final fun removeAnnotation(io.github.yuroyami.kitepdf.core.parser/PdfReference, io.github.yuroyami.kitepdf.core.parser/PdfReference): kotlin/Boolean // io.github.yuroyami.kitepdf.writer/PdfEditor.removeAnnotation|removeAnnotation(io.github.yuroyami.kitepdf.core.parser.PdfReference;io.github.yuroyami.kitepdf.core.parser.PdfReference){}[0]
     final fun removeAnnotation(io.github.yuroyami.kitepdf/PdfPage, io.github.yuroyami.kitepdf.core.parser/PdfReference): kotlin/Boolean // io.github.yuroyami.kitepdf.writer/PdfEditor.removeAnnotation|removeAnnotation(io.github.yuroyami.kitepdf.PdfPage;io.github.yuroyami.kitepdf.core.parser.PdfReference){}[0]
     final fun removeAttachment(kotlin/String) // io.github.yuroyami.kitepdf.writer/PdfEditor.removeAttachment|removeAttachment(kotlin.String){}[0]
     final fun removeEncryption() // io.github.yuroyami.kitepdf.writer/PdfEditor.removeEncryption|removeEncryption(){}[0]
     final fun removePage(io.github.yuroyami.kitepdf/PdfPage) // io.github.yuroyami.kitepdf.writer/PdfEditor.removePage|removePage(io.github.yuroyami.kitepdf.PdfPage){}[0]
+    final fun rotatePage(io.github.yuroyami.kitepdf.core.parser/PdfReference, kotlin/Int) // io.github.yuroyami.kitepdf.writer/PdfEditor.rotatePage|rotatePage(io.github.yuroyami.kitepdf.core.parser.PdfReference;kotlin.Int){}[0]
     final fun rotatePage(io.github.yuroyami.kitepdf/PdfPage, kotlin/Int) // io.github.yuroyami.kitepdf.writer/PdfEditor.rotatePage|rotatePage(io.github.yuroyami.kitepdf.PdfPage;kotlin.Int){}[0]
     final fun saveIncremental(): kotlin/ByteArray // io.github.yuroyami.kitepdf.writer/PdfEditor.saveIncremental|saveIncremental(){}[0]
     final fun saveLinearized(kotlin/Boolean = ...): kotlin/ByteArray // io.github.yuroyami.kitepdf.writer/PdfEditor.saveLinearized|saveLinearized(kotlin.Boolean){}[0]
@@ -453,14 +458,15 @@ final class io.github.yuroyami.kitepdf.writer/PdfEditor { // io.github.yuroyami.
     final fun setTextFieldValue(io.github.yuroyami.kitepdf/PdfFormField, kotlin/String) // io.github.yuroyami.kitepdf.writer/PdfEditor.setTextFieldValue|setTextFieldValue(io.github.yuroyami.kitepdf.PdfFormField;kotlin.String){}[0]
     final fun setTrailerEntry(kotlin/String, io.github.yuroyami.kitepdf.core.parser/PdfObject) // io.github.yuroyami.kitepdf.writer/PdfEditor.setTrailerEntry|setTrailerEntry(kotlin.String;io.github.yuroyami.kitepdf.core.parser.PdfObject){}[0]
     final fun setXmpMetadata(kotlin/String) // io.github.yuroyami.kitepdf.writer/PdfEditor.setXmpMetadata|setXmpMetadata(kotlin.String){}[0]
+    final fun stampPage(io.github.yuroyami.kitepdf.core.parser/PdfReference, kotlin/Function1<io.github.yuroyami.kitepdf.writer/ContentStreamBuilder, kotlin/Unit>) // io.github.yuroyami.kitepdf.writer/PdfEditor.stampPage|stampPage(io.github.yuroyami.kitepdf.core.parser.PdfReference;kotlin.Function1<io.github.yuroyami.kitepdf.writer.ContentStreamBuilder,kotlin.Unit>){}[0]
     final fun stampPage(io.github.yuroyami.kitepdf/PdfPage, kotlin/Function1<io.github.yuroyami.kitepdf.writer/ContentStreamBuilder, kotlin/Unit>) // io.github.yuroyami.kitepdf.writer/PdfEditor.stampPage|stampPage(io.github.yuroyami.kitepdf.PdfPage;kotlin.Function1<io.github.yuroyami.kitepdf.writer.ContentStreamBuilder,kotlin.Unit>){}[0]
+    final fun updateAnnotation(io.github.yuroyami.kitepdf.core.parser/PdfReference, io.github.yuroyami.kitepdf.writer/PdfNewAnnotation, io.github.yuroyami.kitepdf.writer/PdfAnnotationInfo? = ...) // io.github.yuroyami.kitepdf.writer/PdfEditor.updateAnnotation|updateAnnotation(io.github.yuroyami.kitepdf.core.parser.PdfReference;io.github.yuroyami.kitepdf.writer.PdfNewAnnotation;io.github.yuroyami.kitepdf.writer.PdfAnnotationInfo?){}[0]
     final fun updateObject(io.github.yuroyami.kitepdf.core.parser/PdfReference, io.github.yuroyami.kitepdf.core.parser/PdfObject) // io.github.yuroyami.kitepdf.writer/PdfEditor.updateObject|updateObject(io.github.yuroyami.kitepdf.core.parser.PdfReference;io.github.yuroyami.kitepdf.core.parser.PdfObject){}[0]
 }
 
 final class io.github.yuroyami.kitepdf.writer/PdfGlyph { // io.github.yuroyami.kitepdf.writer/PdfGlyph|null[0]
     constructor <init>(kotlin/Int, kotlin/Double, kotlin/Double = ..., kotlin/String = ...) // io.github.yuroyami.kitepdf.writer/PdfGlyph.<init>|<init>(kotlin.Int;kotlin.Double;kotlin.Double;kotlin.String){}[0]
 
-    final fun updateAnnotation(io.github.yuroyami.kitepdf.core.parser/PdfReference, io.github.yuroyami.kitepdf.writer/PdfNewAnnotation, io.github.yuroyami.kitepdf.writer/PdfAnnotationInfo? = ...) // io.github.yuroyami.kitepdf.writer/PdfEditor.updateAnnotation|updateAnnotation(io.github.yuroyami.kitepdf.core.parser.PdfReference;io.github.yuroyami.kitepdf.writer.PdfNewAnnotation;io.github.yuroyami.kitepdf.writer.PdfAnnotationInfo?){}[0]
     final val gid // io.github.yuroyami.kitepdf.writer/PdfGlyph.gid|{}gid[0]
         final fun <get-gid>(): kotlin/Int // io.github.yuroyami.kitepdf.writer/PdfGlyph.gid.<get-gid>|<get-gid>(){}[0]
     final val text // io.github.yuroyami.kitepdf.writer/PdfGlyph.text|{}text[0]
@@ -630,14 +636,14 @@ final class io.github.yuroyami.kitepdf/PdfAnnotation { // io.github.yuroyami.kit
         final fun <get-contents>(): kotlin/String // io.github.yuroyami.kitepdf/PdfAnnotation.contents.<get-contents>|<get-contents>(){}[0]
     final val flags // io.github.yuroyami.kitepdf/PdfAnnotation.flags|{}flags[0]
         final fun <get-flags>(): kotlin/Int // io.github.yuroyami.kitepdf/PdfAnnotation.flags.<get-flags>|<get-flags>(){}[0]
+    final val info // io.github.yuroyami.kitepdf/PdfAnnotation.info|{}info[0]
+        final fun <get-info>(): io.github.yuroyami.kitepdf.writer/PdfAnnotationInfo // io.github.yuroyami.kitepdf/PdfAnnotation.info.<get-info>|<get-info>(){}[0]
     final val inkLists // io.github.yuroyami.kitepdf/PdfAnnotation.inkLists|{}inkLists[0]
         final fun <get-inkLists>(): kotlin.collections/List<kotlin.collections/List<kotlin/Double>>? // io.github.yuroyami.kitepdf/PdfAnnotation.inkLists.<get-inkLists>|<get-inkLists>(){}[0]
     final val interiorColor // io.github.yuroyami.kitepdf/PdfAnnotation.interiorColor|{}interiorColor[0]
         final fun <get-interiorColor>(): io.github.yuroyami.kitepdf.core.render/RgbColor? // io.github.yuroyami.kitepdf/PdfAnnotation.interiorColor.<get-interiorColor>|<get-interiorColor>(){}[0]
     final val isHidden // io.github.yuroyami.kitepdf/PdfAnnotation.isHidden|{}isHidden[0]
         final fun <get-isHidden>(): kotlin/Boolean // io.github.yuroyami.kitepdf/PdfAnnotation.isHidden.<get-isHidden>|<get-isHidden>(){}[0]
-    final val info // io.github.yuroyami.kitepdf/PdfAnnotation.info|{}info[0]
-        final fun <get-info>(): io.github.yuroyami.kitepdf.writer/PdfAnnotationInfo // io.github.yuroyami.kitepdf/PdfAnnotation.info.<get-info>|<get-info>(){}[0]
     final val isInvisible // io.github.yuroyami.kitepdf/PdfAnnotation.isInvisible|{}isInvisible[0]
         final fun <get-isInvisible>(): kotlin/Boolean // io.github.yuroyami.kitepdf/PdfAnnotation.isInvisible.<get-isInvisible>|<get-isInvisible>(){}[0]
     final val isNoZoom // io.github.yuroyami.kitepdf/PdfAnnotation.isNoZoom|{}isNoZoom[0]
@@ -2136,12 +2142,6 @@ sealed class io.github.yuroyami.kitepdf.writer/PdfNewAnnotation { // io.github.y
             final fun <get-width>(): kotlin/Double // io.github.yuroyami.kitepdf.writer/PdfNewAnnotation.Circle.width.<get-width>|<get-width>(){}[0]
     }
 
-    final class FreeText : io.github.yuroyami.kitepdf.writer/PdfNewAnnotation { // io.github.yuroyami.kitepdf.writer/PdfNewAnnotation.FreeText|null[0]
-        constructor <init>(io.github.yuroyami.kitepdf.core/KiteRectangle, kotlin/String, kotlin/Double = ..., io.github.yuroyami.kitepdf.core.render/RgbColor = ..., io.github.yuroyami.kitepdf.core.render/RgbColor = ..., kotlin/Double = ..., io.github.yuroyami.kitepdf.core.render/RgbColor? = ...) // io.github.yuroyami.kitepdf.writer/PdfNewAnnotation.FreeText.<init>|<init>(io.github.yuroyami.kitepdf.core.KiteRectangle;kotlin.String;kotlin.Double;io.github.yuroyami.kitepdf.core.render.RgbColor;io.github.yuroyami.kitepdf.core.render.RgbColor;kotlin.Double;io.github.yuroyami.kitepdf.core.render.RgbColor?){}[0]
-
-        final val borderWidth // io.github.yuroyami.kitepdf.writer/PdfNewAnnotation.FreeText.borderWidth|{}borderWidth[0]
-            final fun <get-borderWidth>(): kotlin/Double // io.github.yuroyami.kitepdf.writer/PdfNewAnnotation.FreeText.borderWidth.<get-borderWidth>|<get-borderWidth>(){}[0]
-        final val color // io.github.yuroyami.kitepdf.writer/PdfNewAnnotation.FreeText.color|{}color[0]
     final class FileAttachment : io.github.yuroyami.kitepdf.writer/PdfNewAnnotation { // io.github.yuroyami.kitepdf.writer/PdfNewAnnotation.FileAttachment|null[0]
         constructor <init>(io.github.yuroyami.kitepdf.core/KiteRectangle, kotlin/String, kotlin/ByteArray, kotlin/String? = ..., kotlin/String = ..., io.github.yuroyami.kitepdf.core.render/RgbColor = ..., kotlin/String = ...) // io.github.yuroyami.kitepdf.writer/PdfNewAnnotation.FileAttachment.<init>|<init>(io.github.yuroyami.kitepdf.core.KiteRectangle;kotlin.String;kotlin.ByteArray;kotlin.String?;kotlin.String;io.github.yuroyami.kitepdf.core.render.RgbColor;kotlin.String){}[0]
 
@@ -2161,11 +2161,17 @@ sealed class io.github.yuroyami.kitepdf.writer/PdfNewAnnotation { // io.github.y
             final fun <get-rect>(): io.github.yuroyami.kitepdf.core/KiteRectangle // io.github.yuroyami.kitepdf.writer/PdfNewAnnotation.FileAttachment.rect.<get-rect>|<get-rect>(){}[0]
     }
 
+    final class FreeText : io.github.yuroyami.kitepdf.writer/PdfNewAnnotation { // io.github.yuroyami.kitepdf.writer/PdfNewAnnotation.FreeText|null[0]
+        constructor <init>(io.github.yuroyami.kitepdf.core/KiteRectangle, kotlin/String, kotlin/Double = ..., io.github.yuroyami.kitepdf.core.render/RgbColor = ..., io.github.yuroyami.kitepdf.core.render/RgbColor = ..., kotlin/Double = ..., io.github.yuroyami.kitepdf.core.render/RgbColor? = ...) // io.github.yuroyami.kitepdf.writer/PdfNewAnnotation.FreeText.<init>|<init>(io.github.yuroyami.kitepdf.core.KiteRectangle;kotlin.String;kotlin.Double;io.github.yuroyami.kitepdf.core.render.RgbColor;io.github.yuroyami.kitepdf.core.render.RgbColor;kotlin.Double;io.github.yuroyami.kitepdf.core.render.RgbColor?){}[0]
+
+        final val background // io.github.yuroyami.kitepdf.writer/PdfNewAnnotation.FreeText.background|{}background[0]
+            final fun <get-background>(): io.github.yuroyami.kitepdf.core.render/RgbColor? // io.github.yuroyami.kitepdf.writer/PdfNewAnnotation.FreeText.background.<get-background>|<get-background>(){}[0]
+        final val borderWidth // io.github.yuroyami.kitepdf.writer/PdfNewAnnotation.FreeText.borderWidth|{}borderWidth[0]
+            final fun <get-borderWidth>(): kotlin/Double // io.github.yuroyami.kitepdf.writer/PdfNewAnnotation.FreeText.borderWidth.<get-borderWidth>|<get-borderWidth>(){}[0]
+        final val color // io.github.yuroyami.kitepdf.writer/PdfNewAnnotation.FreeText.color|{}color[0]
             final fun <get-color>(): io.github.yuroyami.kitepdf.core.render/RgbColor // io.github.yuroyami.kitepdf.writer/PdfNewAnnotation.FreeText.color.<get-color>|<get-color>(){}[0]
         final val contents // io.github.yuroyami.kitepdf.writer/PdfNewAnnotation.FreeText.contents|{}contents[0]
             final fun <get-contents>(): kotlin/String // io.github.yuroyami.kitepdf.writer/PdfNewAnnotation.FreeText.contents.<get-contents>|<get-contents>(){}[0]
-        final val background // io.github.yuroyami.kitepdf.writer/PdfNewAnnotation.FreeText.background|{}background[0]
-            final fun <get-background>(): io.github.yuroyami.kitepdf.core.render/RgbColor? // io.github.yuroyami.kitepdf.writer/PdfNewAnnotation.FreeText.background.<get-background>|<get-background>(){}[0]
         final val fontSize // io.github.yuroyami.kitepdf.writer/PdfNewAnnotation.FreeText.fontSize|{}fontSize[0]
             final fun <get-fontSize>(): kotlin/Double // io.github.yuroyami.kitepdf.writer/PdfNewAnnotation.FreeText.fontSize.<get-fontSize>|<get-fontSize>(){}[0]
         final val rect // io.github.yuroyami.kitepdf.writer/PdfNewAnnotation.FreeText.rect|{}rect[0]
@@ -2230,12 +2236,6 @@ sealed class io.github.yuroyami.kitepdf.writer/PdfNewAnnotation { // io.github.y
             final fun <get-uri>(): kotlin/String // io.github.yuroyami.kitepdf.writer/PdfNewAnnotation.Link.uri.<get-uri>|<get-uri>(){}[0]
     }
 
-    final class Square : io.github.yuroyami.kitepdf.writer/PdfNewAnnotation { // io.github.yuroyami.kitepdf.writer/PdfNewAnnotation.Square|null[0]
-        constructor <init>(io.github.yuroyami.kitepdf.core/KiteRectangle, io.github.yuroyami.kitepdf.core.render/RgbColor = ..., io.github.yuroyami.kitepdf.core.render/RgbColor? = ..., kotlin/Double = ..., kotlin/String = ...) // io.github.yuroyami.kitepdf.writer/PdfNewAnnotation.Square.<init>|<init>(io.github.yuroyami.kitepdf.core.KiteRectangle;io.github.yuroyami.kitepdf.core.render.RgbColor;io.github.yuroyami.kitepdf.core.render.RgbColor?;kotlin.Double;kotlin.String){}[0]
-
-        final val color // io.github.yuroyami.kitepdf.writer/PdfNewAnnotation.Square.color|{}color[0]
-            final fun <get-color>(): io.github.yuroyami.kitepdf.core.render/RgbColor // io.github.yuroyami.kitepdf.writer/PdfNewAnnotation.Square.color.<get-color>|<get-color>(){}[0]
-        final val contents // io.github.yuroyami.kitepdf.writer/PdfNewAnnotation.Square.contents|{}contents[0]
     final class PageLink : io.github.yuroyami.kitepdf.writer/PdfNewAnnotation { // io.github.yuroyami.kitepdf.writer/PdfNewAnnotation.PageLink|null[0]
         constructor <init>(io.github.yuroyami.kitepdf.core/KiteRectangle, kotlin/Int, kotlin/Double? = ..., kotlin/String = ...) // io.github.yuroyami.kitepdf.writer/PdfNewAnnotation.PageLink.<init>|<init>(io.github.yuroyami.kitepdf.core.KiteRectangle;kotlin.Int;kotlin.Double?;kotlin.String){}[0]
 
@@ -2279,6 +2279,12 @@ sealed class io.github.yuroyami.kitepdf.writer/PdfNewAnnotation { // io.github.y
             final fun <get-width>(): kotlin/Double // io.github.yuroyami.kitepdf.writer/PdfNewAnnotation.Polygon.width.<get-width>|<get-width>(){}[0]
     }
 
+    final class Square : io.github.yuroyami.kitepdf.writer/PdfNewAnnotation { // io.github.yuroyami.kitepdf.writer/PdfNewAnnotation.Square|null[0]
+        constructor <init>(io.github.yuroyami.kitepdf.core/KiteRectangle, io.github.yuroyami.kitepdf.core.render/RgbColor = ..., io.github.yuroyami.kitepdf.core.render/RgbColor? = ..., kotlin/Double = ..., kotlin/String = ...) // io.github.yuroyami.kitepdf.writer/PdfNewAnnotation.Square.<init>|<init>(io.github.yuroyami.kitepdf.core.KiteRectangle;io.github.yuroyami.kitepdf.core.render.RgbColor;io.github.yuroyami.kitepdf.core.render.RgbColor?;kotlin.Double;kotlin.String){}[0]
+
+        final val color // io.github.yuroyami.kitepdf.writer/PdfNewAnnotation.Square.color|{}color[0]
+            final fun <get-color>(): io.github.yuroyami.kitepdf.core.render/RgbColor // io.github.yuroyami.kitepdf.writer/PdfNewAnnotation.Square.color.<get-color>|<get-color>(){}[0]
+        final val contents // io.github.yuroyami.kitepdf.writer/PdfNewAnnotation.Square.contents|{}contents[0]
             final fun <get-contents>(): kotlin/String // io.github.yuroyami.kitepdf.writer/PdfNewAnnotation.Square.contents.<get-contents>|<get-contents>(){}[0]
         final val interiorColor // io.github.yuroyami.kitepdf.writer/PdfNewAnnotation.Square.interiorColor|{}interiorColor[0]
             final fun <get-interiorColor>(): io.github.yuroyami.kitepdf.core.render/RgbColor? // io.github.yuroyami.kitepdf.writer/PdfNewAnnotation.Square.interiorColor.<get-interiorColor>|<get-interiorColor>(){}[0]
@@ -2299,12 +2305,6 @@ sealed class io.github.yuroyami.kitepdf.writer/PdfNewAnnotation { // io.github.y
             final fun <get-quadPoints>(): kotlin.collections/List<kotlin/Double> // io.github.yuroyami.kitepdf.writer/PdfNewAnnotation.Squiggly.quadPoints.<get-quadPoints>|<get-quadPoints>(){}[0]
     }
 
-    final class StrikeOut : io.github.yuroyami.kitepdf.writer/PdfNewAnnotation.TextMarkup { // io.github.yuroyami.kitepdf.writer/PdfNewAnnotation.StrikeOut|null[0]
-        constructor <init>(kotlin.collections/List<kotlin/Double>, io.github.yuroyami.kitepdf.core.render/RgbColor = ..., kotlin/String = ...) // io.github.yuroyami.kitepdf.writer/PdfNewAnnotation.StrikeOut.<init>|<init>(kotlin.collections.List<kotlin.Double>;io.github.yuroyami.kitepdf.core.render.RgbColor;kotlin.String){}[0]
-
-        final val color // io.github.yuroyami.kitepdf.writer/PdfNewAnnotation.StrikeOut.color|{}color[0]
-            final fun <get-color>(): io.github.yuroyami.kitepdf.core.render/RgbColor // io.github.yuroyami.kitepdf.writer/PdfNewAnnotation.StrikeOut.color.<get-color>|<get-color>(){}[0]
-        final val contents // io.github.yuroyami.kitepdf.writer/PdfNewAnnotation.StrikeOut.contents|{}contents[0]
     final class Stamp : io.github.yuroyami.kitepdf.writer/PdfNewAnnotation { // io.github.yuroyami.kitepdf.writer/PdfNewAnnotation.Stamp|null[0]
         constructor <init>(io.github.yuroyami.kitepdf.core/KiteRectangle, kotlin/String = ..., io.github.yuroyami.kitepdf.core.render/RgbColor = ..., kotlin/String = ...) // io.github.yuroyami.kitepdf.writer/PdfNewAnnotation.Stamp.<init>|<init>(io.github.yuroyami.kitepdf.core.KiteRectangle;kotlin.String;io.github.yuroyami.kitepdf.core.render.RgbColor;kotlin.String){}[0]
 
@@ -2318,6 +2318,12 @@ sealed class io.github.yuroyami.kitepdf.writer/PdfNewAnnotation { // io.github.y
             final fun <get-rect>(): io.github.yuroyami.kitepdf.core/KiteRectangle // io.github.yuroyami.kitepdf.writer/PdfNewAnnotation.Stamp.rect.<get-rect>|<get-rect>(){}[0]
     }
 
+    final class StrikeOut : io.github.yuroyami.kitepdf.writer/PdfNewAnnotation.TextMarkup { // io.github.yuroyami.kitepdf.writer/PdfNewAnnotation.StrikeOut|null[0]
+        constructor <init>(kotlin.collections/List<kotlin/Double>, io.github.yuroyami.kitepdf.core.render/RgbColor = ..., kotlin/String = ...) // io.github.yuroyami.kitepdf.writer/PdfNewAnnotation.StrikeOut.<init>|<init>(kotlin.collections.List<kotlin.Double>;io.github.yuroyami.kitepdf.core.render.RgbColor;kotlin.String){}[0]
+
+        final val color // io.github.yuroyami.kitepdf.writer/PdfNewAnnotation.StrikeOut.color|{}color[0]
+            final fun <get-color>(): io.github.yuroyami.kitepdf.core.render/RgbColor // io.github.yuroyami.kitepdf.writer/PdfNewAnnotation.StrikeOut.color.<get-color>|<get-color>(){}[0]
+        final val contents // io.github.yuroyami.kitepdf.writer/PdfNewAnnotation.StrikeOut.contents|{}contents[0]
             final fun <get-contents>(): kotlin/String // io.github.yuroyami.kitepdf.writer/PdfNewAnnotation.StrikeOut.contents.<get-contents>|<get-contents>(){}[0]
         final val quadPoints // io.github.yuroyami.kitepdf.writer/PdfNewAnnotation.StrikeOut.quadPoints|{}quadPoints[0]
             final fun <get-quadPoints>(): kotlin.collections/List<kotlin/Double> // io.github.yuroyami.kitepdf.writer/PdfNewAnnotation.StrikeOut.quadPoints.<get-quadPoints>|<get-quadPoints>(){}[0]

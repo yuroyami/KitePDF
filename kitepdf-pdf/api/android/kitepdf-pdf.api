@@ -1813,11 +1813,14 @@ public final class io/github/yuroyami/kitepdf/writer/PdfEditor {
 	public final fun allocateReference ()Lio/github/yuroyami/kitepdf/core/parser/PdfReference;
 	public final fun appendPage (Lio/github/yuroyami/kitepdf/PdfDocument;I)Lio/github/yuroyami/kitepdf/core/parser/PdfReference;
 	public final fun editPageContent (Lio/github/yuroyami/kitepdf/PdfPage;Lkotlin/jvm/functions/Function1;)V
+	public final fun editPageContent (Lio/github/yuroyami/kitepdf/core/parser/PdfReference;Lkotlin/jvm/functions/Function1;)V
 	public final fun encrypt (Ljava/lang/String;Ljava/lang/String;Lio/github/yuroyami/kitepdf/PdfPermissions;ZLkotlin/random/Random;)V
 	public static synthetic fun encrypt$default (Lio/github/yuroyami/kitepdf/writer/PdfEditor;Ljava/lang/String;Ljava/lang/String;Lio/github/yuroyami/kitepdf/PdfPermissions;ZLkotlin/random/Random;ILjava/lang/Object;)V
 	public final fun flatten (Lio/github/yuroyami/kitepdf/PdfPage;Lio/github/yuroyami/kitepdf/writer/FlattenMode;Z)V
+	public final fun flatten (Lio/github/yuroyami/kitepdf/core/parser/PdfReference;Lio/github/yuroyami/kitepdf/writer/FlattenMode;Z)V
 	public final fun flatten (Lio/github/yuroyami/kitepdf/writer/FlattenMode;Z)V
 	public static synthetic fun flatten$default (Lio/github/yuroyami/kitepdf/writer/PdfEditor;Lio/github/yuroyami/kitepdf/PdfPage;Lio/github/yuroyami/kitepdf/writer/FlattenMode;ZILjava/lang/Object;)V
+	public static synthetic fun flatten$default (Lio/github/yuroyami/kitepdf/writer/PdfEditor;Lio/github/yuroyami/kitepdf/core/parser/PdfReference;Lio/github/yuroyami/kitepdf/writer/FlattenMode;ZILjava/lang/Object;)V
 	public static synthetic fun flatten$default (Lio/github/yuroyami/kitepdf/writer/PdfEditor;Lio/github/yuroyami/kitepdf/writer/FlattenMode;ZILjava/lang/Object;)V
 	public final fun getPendingObjectCount ()I
 	public final fun graftPage (Lio/github/yuroyami/kitepdf/PdfDocument;I)Lio/github/yuroyami/kitepdf/core/parser/PdfReference;
@@ -1829,12 +1832,16 @@ public final class io/github/yuroyami/kitepdf/writer/PdfEditor {
 	public final fun redactRegion (Lio/github/yuroyami/kitepdf/PdfPage;Lio/github/yuroyami/kitepdf/core/KiteRectangle;Lio/github/yuroyami/kitepdf/writer/RedactImages;)V
 	public final fun redactRegions (Lio/github/yuroyami/kitepdf/PdfPage;Ljava/util/List;)V
 	public final fun redactRegions (Lio/github/yuroyami/kitepdf/PdfPage;Ljava/util/List;Lio/github/yuroyami/kitepdf/writer/RedactImages;)V
+	public final fun redactRegions (Lio/github/yuroyami/kitepdf/core/parser/PdfReference;Ljava/util/List;Lio/github/yuroyami/kitepdf/writer/RedactImages;)V
+	public static synthetic fun redactRegions$default (Lio/github/yuroyami/kitepdf/writer/PdfEditor;Lio/github/yuroyami/kitepdf/core/parser/PdfReference;Ljava/util/List;Lio/github/yuroyami/kitepdf/writer/RedactImages;ILjava/lang/Object;)V
 	public final fun removeAllText (Lio/github/yuroyami/kitepdf/PdfPage;)V
 	public final fun removeAnnotation (Lio/github/yuroyami/kitepdf/PdfPage;Lio/github/yuroyami/kitepdf/core/parser/PdfReference;)Z
+	public final fun removeAnnotation (Lio/github/yuroyami/kitepdf/core/parser/PdfReference;Lio/github/yuroyami/kitepdf/core/parser/PdfReference;)Z
 	public final fun removeAttachment (Ljava/lang/String;)V
 	public final fun removeEncryption ()V
 	public final fun removePage (Lio/github/yuroyami/kitepdf/PdfPage;)V
 	public final fun rotatePage (Lio/github/yuroyami/kitepdf/PdfPage;I)V
+	public final fun rotatePage (Lio/github/yuroyami/kitepdf/core/parser/PdfReference;I)V
 	public final fun saveIncremental ()[B
 	public final fun saveLinearized (Z)[B
 	public static synthetic fun saveLinearized$default (Lio/github/yuroyami/kitepdf/writer/PdfEditor;ZILjava/lang/Object;)[B
@@ -1855,6 +1862,7 @@ public final class io/github/yuroyami/kitepdf/writer/PdfEditor {
 	public final fun setTrailerEntry (Ljava/lang/String;Lio/github/yuroyami/kitepdf/core/parser/PdfObject;)V
 	public final fun setXmpMetadata (Ljava/lang/String;)V
 	public final fun stampPage (Lio/github/yuroyami/kitepdf/PdfPage;Lkotlin/jvm/functions/Function1;)V
+	public final fun stampPage (Lio/github/yuroyami/kitepdf/core/parser/PdfReference;Lkotlin/jvm/functions/Function1;)V
 	public final fun updateAnnotation (Lio/github/yuroyami/kitepdf/core/parser/PdfReference;Lio/github/yuroyami/kitepdf/writer/PdfNewAnnotation;Lio/github/yuroyami/kitepdf/writer/PdfAnnotationInfo;)V
 	public static synthetic fun updateAnnotation$default (Lio/github/yuroyami/kitepdf/writer/PdfEditor;Lio/github/yuroyami/kitepdf/core/parser/PdfReference;Lio/github/yuroyami/kitepdf/writer/PdfNewAnnotation;Lio/github/yuroyami/kitepdf/writer/PdfAnnotationInfo;ILjava/lang/Object;)V
 	public final fun updateObject (Lio/github/yuroyami/kitepdf/core/parser/PdfReference;Lio/github/yuroyami/kitepdf/core/parser/PdfObject;)V

@@ -4,7 +4,10 @@ import io.github.yuroyami.kitecanvas.vector.KiteMatrix
 import io.github.yuroyami.kitepdf.core.render.KiteRaster
 import io.github.yuroyami.kitepdf.core.render.KiteRasterCanvas
 import io.github.yuroyami.kitepdf.core.render.RgbColor
+import io.github.yuroyami.kitepdf.core.KiteRectangle
 import io.github.yuroyami.kitepdf.writer.FlattenMode
+import io.github.yuroyami.kitepdf.writer.PdfNewAnnotation
+import io.github.yuroyami.kitepdf.writer.StandardFont
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -85,5 +88,36 @@ class FlattenTest {
         val after = render(out, annotations = false)
         assertEquals(0xFF00FF, after.at(130, 70), "a stamp that does not print still shows on screen")
         assertEquals(0xFFFFFF, after.at(80, 70), "the hidden stamp is left out")
+    }
+
+    @Test
+    fun the_pages_that_the_editor_added_are_flattened_too() {
+        val doc = PdfDocument.open(form())
+        val editor = doc.edit()
+        editor.mergeDocument(PdfDocument.open(form()))
+        editor.appendPage(PdfDocument.open(form()), 0)
+        editor.insertPageAt(0, editor.graftPage(PdfDocument.open(form()), 0))
+        editor.flatten()
+        val out = PdfDocument.open(editor.saveRewritten())
+        assertEquals(4, out.pages.size)
+        for (page in out.pages) assertTrue(page.annotations.none { it.subtype == PdfAnnotation.Subtype.Widget }, "page ${page.index}")
+        assertEquals(0, out.formFields.size)
+    }
+
+    @Test
+    fun an_added_page_takes_the_edits_that_a_page_of_the_document_takes() {
+        val doc = PdfDocument.open(form())
+        val editor = doc.edit()
+        val added = editor.appendPage(PdfDocument.open(form()), 0)
+        editor.stampPage(added) { text(StandardFont.Helvetica, 12.0, 20.0, 20.0, "STAMPED") }
+        editor.rotatePage(added, 90)
+        editor.redactRegions(added, listOf(KiteRectangle(140.0, 140.0, 180.0, 180.0)))
+        val note = editor.addAnnotation(added, PdfNewAnnotation.Highlight(listOf(20.0, 30.0, 60.0, 30.0, 20.0, 18.0, 60.0, 18.0)))
+        assertTrue(editor.removeAnnotation(added, note))
+        val out = PdfDocument.open(editor.saveRewritten())
+        assertEquals(90, out.pages[1].rotation)
+        assertTrue("STAMPED" in out.pages[1].extractText(), out.pages[1].extractText())
+        assertTrue("STAMPED" !in out.pages[0].extractText())
+        assertEquals(0x0000FF, render(out).at(160, 160), "the first page keeps its square")
     }
 }

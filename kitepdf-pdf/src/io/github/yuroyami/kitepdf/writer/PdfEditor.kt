@@ -594,8 +594,11 @@ public class PdfEditor internal constructor(
      * page does not list it (#638). The annotation's objects stay in the file, unreferenced, as
      * an incremental update keeps them; [saveRewritten] leaves them out.
      */
-    public fun removeAnnotation(page: PdfPage, annotation: PdfReference): Boolean {
-        val pageRef = pageReference(page)
+    public fun removeAnnotation(page: PdfPage, annotation: PdfReference): Boolean = removeAnnotation(pageReference(page), annotation)
+
+    /** The same for the page [page] names, such as one that [appendPage] or [graftPage] made (#1096). */
+    public fun removeAnnotation(page: PdfReference, annotation: PdfReference): Boolean {
+        val pageRef = page
         val pageDict = effectivePageDict(pageRef)
         val existing = (pageDict["Annots"]?.resolve(effective) as? io.github.yuroyami.kitepdf.core.parser.PdfArray)?.items ?: return false
         val kept = existing.filter { it != annotation }
@@ -618,13 +621,16 @@ public class PdfEditor internal constructor(
      * doesn't introduce new resource dependencies. To overlay new content (with
      * its own fonts), use [stampPage].
      */
-    public fun editPageContent(page: PdfPage, transform: (List<Operation>) -> List<Operation>) {
-        val ref = pageReference(page)
-        val colorSpaces = ContentStreamParser.colorSpaces(effectiveResources(ref, page), effective)
-        val ops = ContentStreamParser.parse(effectiveContentBytes(ref), colorSpaces)
+    public fun editPageContent(page: PdfPage, transform: (List<Operation>) -> List<Operation>): Unit =
+        editPageContent(pageReference(page), transform)
+
+    /** The same for the page [page] names, such as one that [appendPage] or [graftPage] made (#1096). */
+    public fun editPageContent(page: PdfReference, transform: (List<Operation>) -> List<Operation>) {
+        val colorSpaces = ContentStreamParser.colorSpaces(effectiveResources(page), effective)
+        val ops = ContentStreamParser.parse(effectiveContentBytes(page), colorSpaces)
         val newContent = ContentStreamWriter.serialize(transform(ops))
         val streamRef = addObject(PdfStreams.flate(newContent))
-        updateObject(ref, withEntry(effectivePageDict(ref), "Contents", streamRef))
+        updateObject(page, withEntry(effectivePageDict(page), "Contents", streamRef))
     }
 
     /**
@@ -649,13 +655,16 @@ public class PdfEditor internal constructor(
      * Stamps compose: a second stamp overlays the first rather than replacing
      * it, and gets its own font resource names.
      */
-    public fun stampPage(page: PdfPage, block: ContentStreamBuilder.() -> Unit) {
-        val ref = pageReference(page)
+    public fun stampPage(page: PdfPage, block: ContentStreamBuilder.() -> Unit): Unit = stampPage(pageReference(page), block)
+
+    /** The same for the page [page] names, such as one that [appendPage] or [graftPage] made (#1096). */
+    public fun stampPage(page: PdfReference, block: ContentStreamBuilder.() -> Unit) {
+        val ref = page
         val pageDict = effectivePageDict(ref)
-        val pageResources = effectiveResources(ref, page)
+        val pageResources = effectiveResources(ref)
         val contentBytes = effectiveContentBytes(ref)
 
-        val existingFonts = pageResources?.getDict("Font", base)
+        val existingFonts = pageResources?.getDict("Font", effective)
         val usedNames = HashSet<String>(existingFonts?.keys ?: emptySet())
         val stampFonts = LinkedHashMap<StandardFont, String>()
         fun resolveStampFont(font: StandardFont): String = stampFonts.getOrPut(font) {
@@ -700,6 +709,7 @@ public class PdfEditor internal constructor(
         var newPage = withEntry(pageDict, "Contents", streamRef)
         newPage = withEntry(newPage, "Resources", PdfDictionary(resources))
         updateObject(ref, newPage)
+        for ((annotation, info) in csb.annotations) addAnnotation(page, annotation, info)
     }
 
     /**
@@ -709,7 +719,6 @@ public class PdfEditor internal constructor(
      * [setChoiceValue], several values to a list box, so the appearances are written as a fill
      * writes them. Returns the names it could not apply: a field the form does not have, or a
      * value that names no state of its button. Neither is an error.
-        for ((annotation, info) in csb.annotations) addAnnotation(page, annotation, info)
      */
     public fun importFormData(data: ByteArray): List<String> {
         val skipped = ArrayList<String>()
@@ -750,9 +759,9 @@ public class PdfEditor internal constructor(
 
     /* ─── Flattening (#949) ──────────────────────────────────────────────── */
 
-    /** [flatten] on every page of the document. */
+    /** [flatten] on every page that the document has now, the ones that this editor added too (#1096). */
     public fun flatten(mode: FlattenMode = FlattenMode.Print, widgetsOnly: Boolean = false) {
-        for (page in base.pages) flatten(page, mode, widgetsOnly)
+        for (ref in currentOrder().distinct()) flatten(ref, mode, widgetsOnly)
     }
 
     /**
@@ -772,12 +781,16 @@ public class PdfEditor internal constructor(
      * A widget that goes takes its field with it, as a redaction does, and a form left with no
      * field loses `/AcroForm`.
      */
-    public fun flatten(page: PdfPage, mode: FlattenMode = FlattenMode.Print, widgetsOnly: Boolean = false) {
-        val ref = pageReference(page)
+    public fun flatten(page: PdfPage, mode: FlattenMode = FlattenMode.Print, widgetsOnly: Boolean = false): Unit =
+        flatten(pageReference(page), mode, widgetsOnly)
+
+    /** The same for the page [page] names, such as one that [appendPage] or [graftPage] made (#1096). */
+    public fun flatten(page: PdfReference, mode: FlattenMode = FlattenMode.Print, widgetsOnly: Boolean = false) {
+        val ref = page
         val pageDict = effectivePageDict(ref)
         val annots = runCatching { pageDict.getArray("Annots", effective) }.getOrNull()?.items ?: return
-        val needs = runCatching { base.acroForm?.needAppearances == true }.getOrDefault(false)
-        val resources = LinkedHashMap(effectiveResources(ref, page)?.map ?: emptyMap())
+        val needs = needsAppearances
+        val resources = LinkedHashMap(effectiveResources(ref)?.map ?: emptyMap())
         val xobjects = LinkedHashMap((resources["XObject"]?.resolve(effective) as? PdfDictionary)?.map ?: emptyMap())
         val drawn = StringBuilder()
         val kept = ArrayList<PdfObject>()
@@ -1275,9 +1288,12 @@ public class PdfEditor internal constructor(
      * Set the page `/Rotate` (clockwise, must be a multiple of 90). Normalised to
      * 0/90/180/270.
      */
-    public fun rotatePage(page: PdfPage, degrees: Int) {
+    public fun rotatePage(page: PdfPage, degrees: Int): Unit = rotatePage(pageReference(page), degrees)
+
+    /** The same for the page [page] names, such as one that [appendPage] or [graftPage] made (#1096). */
+    public fun rotatePage(page: PdfReference, degrees: Int) {
         require(degrees % 90 == 0) { "Rotation must be a multiple of 90, got $degrees" }
-        val ref = pageReference(page)
+        val ref = page
         val norm = ((degrees % 360) + 360) % 360
         updateObject(ref, withEntry(effectivePageDict(ref), "Rotate", PdfInt(norm.toLong())))
     }
@@ -1505,6 +1521,16 @@ public class PdfEditor internal constructor(
             io.github.yuroyami.kitepdf.core.parser.PdfReal(r.top),
         ))
 
+    /** The pages of the document as it was opened, by object number. A page that this editor added has its own resources. */
+    private val basePages: Map<Long, PdfPage> by lazy {
+        base.pages.mapNotNull { p -> p.reference?.let { it.objectNumber to p } }.toMap()
+    }
+
+    /** Whether the form asked for new appearances, when it was opened or now (12.7.2). */
+    private val needsAppearances: Boolean
+        get() = runCatching { base.acroForm?.needAppearances == true }.getOrDefault(false) ||
+            acroFormDict()?.getBoolean("NeedAppearances", effective) == true
+
     /** Effective (staged-or-base) page dictionary for [ref]. */
     private fun effectivePageDict(ref: PdfReference): PdfDictionary =
         effectiveObject(ref.objectNumber) as? PdfDictionary
@@ -1528,14 +1554,14 @@ public class PdfEditor internal constructor(
      * always carries its own `/Resources`; an untouched page may inherit them
      * from an ancestor `/Pages` node, which [PdfPage.resources] already walks.
      */
-    private fun effectiveResources(ref: PdfReference, page: PdfPage): PdfDictionary? =
+    private fun effectiveResources(ref: PdfReference): PdfDictionary? =
         when (val resources = effectivePageDict(ref)["Resources"]) {
             is PdfDictionary -> resources
             // A reference that fails to resolve to a dictionary returns null here,
             // it does not fall back to inheritance like the absent-key case below;
             // every call site already null-checks this result.
             is PdfReference -> effectiveObject(resources.objectNumber) as? PdfDictionary
-            else -> page.resources
+            else -> basePages[ref.objectNumber]?.resources
         }
 
     /* ─── Redaction ──────────────────────────────────────────────────────── */
@@ -1554,7 +1580,7 @@ public class PdfEditor internal constructor(
         for (other in base.pages) {
             val otherRef = other.reference ?: continue
             if (otherRef == pageRef) continue
-            val res = runCatching { effectiveResources(otherRef, other) }.getOrNull() ?: continue
+            val res = runCatching { effectiveResources(otherRef) }.getOrNull() ?: continue
             val xobjects = runCatching { res.getDict("XObject", effective) }.getOrNull() ?: continue
             val named = xobjects.map.filterValues { it is PdfReference && it in dropped }
             if (named.isEmpty()) continue
@@ -1676,7 +1702,11 @@ public class PdfEditor internal constructor(
      * everything up to the matching `Q` is clipped by it (8.5.4) and dropping it
      * would let all of that paint over the rest of the page.
      */
-    public fun redactRegions(page: PdfPage, rectangles: List<KiteRectangle>, images: RedactImages) {
+    public fun redactRegions(page: PdfPage, rectangles: List<KiteRectangle>, images: RedactImages): Unit =
+        redactRegions(pageReference(page), rectangles, images)
+
+    /** The same for the page [page] names, such as one that [appendPage] or [graftPage] made (#1096). */
+    public fun redactRegions(page: PdfReference, rectangles: List<KiteRectangle>, images: RedactImages = RedactImages.Remove) {
         if (rectangles.isEmpty()) return
         redactionImages = images
         // ISO 32000-1, 7.9.5: a rectangle is two opposite corners in EITHER order and
@@ -1685,9 +1715,9 @@ public class PdfEditor internal constructor(
         // get a file they believe is redacted.
         val regions = rectangles.map { it.normalized() }
         beginRedactionCall()
-        val ref = pageReference(page)
+        val ref = page
         val pageDict = effectivePageDict(ref)
-        val pageResources = effectiveResources(ref, page)
+        val pageResources = effectiveResources(ref)
         redactionPageResources = pageResources
         // Split inline images at the renderer's bytes, or a redaction can miss drawn text (#266).
         val ops = ContentStreamParser.parse(effectiveContentBytes(ref), ContentStreamParser.colorSpaces(pageResources, effective))

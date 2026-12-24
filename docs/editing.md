@@ -141,7 +141,7 @@ val out = doc.edit().apply {
 - `FlattenMode.Print`, the default, draws what prints; `FlattenMode.Display` draws what shows on screen. A hidden annotation, and one the mode leaves out, stays an annotation.
 - `widgetsOnly = true` flattens only the form; links and popups always stay.
 - A field whose widgets are all flattened leaves the form, and a form with no field left goes. An annotation with no appearance stays, since nothing would draw it.
-- `flatten(page)` flattens one page.
+- `flatten()` also takes the pages that this editor added. `flatten(page)` flattens one page.
 
 ## Stamps and watermarks
 
@@ -260,6 +260,13 @@ val bytes = editor.saveIncremental()
 | `setPageOrder(refs)` | Makes the pages exactly this list of references. Leave a page out to remove it. |
 
 A copied page looks as it does in its source. It brings what it uses (fonts, images, content, annotations and their appearances) and nothing else. An editor copies a font or an image of one source once, however many pages use it.
+
+The page calls (`stampPage`, `rotatePage`, `editPageContent`, `redactRegions`, `addAnnotation`, `removeAnnotation`, `flatten`) also take the reference that `appendPage` and `graftPage` return, so you can change a page that you just added:
+
+```kotlin
+val added = editor.appendPage(other, sourceIndex = 0)
+editor.rotatePage(added, 90)
+```
 
 - **Links.** `mergeDocument` keeps the links between the pages it copies, and the bookmarks. `mergeDocument(other, "Part 2")` puts them below one new bookmark. After `appendPage` or `graftPage`, a link to another page of the source has no destination.
 - **Form fields.** The fields of a copied page join the form, with the look they had. A field whose name is taken gets a number at the end of its name, such as `name_2`, because two fields with one name share one value.
