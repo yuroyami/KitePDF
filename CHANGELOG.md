@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `XmlDocument` in `kitepdf-core`, an XML tree to read, change and write again. What nobody changed is written as
+  it was, character for character: comments, white space, prefixes and the order of the attributes. `XmlWriter`
+  writes new markup, and `XmlEscape` escapes text and attribute values (#1373).
+- `KiteByteSink` in `kitepdf-core`, the write side of `KiteByteSource`: a document that is larger than the heap goes
+  to a file or a socket in pieces (#1373).
+
+### Fixed
+
+- An entity that a document type declares under a name with an underscore, a hyphen or a period now reads as its
+  text, in EPUB, SVG and XPS markup. Adobe Illustrator declares its namespaces as such entities (#1373).
+
 ### Changed
 
 - `kitepdf-core` depends on ImageKodec 0.5.0, up from 0.4.0. `kitepdf-net` depends on Ktor 3.6.3, up from

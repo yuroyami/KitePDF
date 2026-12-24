@@ -1,0 +1,348 @@
+package io.github.yuroyami.kitepdf.core.zip
+
+import io.github.yuroyami.archivekodec.checksum.Crc32 as StreamCrc32
+import io.github.yuroyami.archivekodec.codec.deflate.Deflate
+import io.github.yuroyami.archivekodec.codec.deflate.DeflateOptions
+import io.github.yuroyami.kitepdf.core.ByteArrayBuilder
+import io.github.yuroyami.kitepdf.core.CivilTime
+import io.github.yuroyami.kitepdf.core.KiteByteSink
+import io.github.yuroyami.kitepdf.core.KiteByteSource
+import io.github.yuroyami.kitepdf.core.KiteRawApi
+
+/**
+ * The parts of a document that is a ZIP archive, in order, to build or to change: what an EPUB, a
+ * comic and an XPS document are. It starts empty, or with the entries of an archive:
+ *
+ * ```kotlin
+ * val pkg = ZipPackage(reader)
+ * pkg.put("ComicInfo.xml", newInfo)
+ * pkg.remove("advert.jpg")
+ * val saved = pkg.toByteArray()
+ * ```
+ *
+ * An entry of the archive that nobody changed goes into the new one with its compressed bytes, its
+ * time and its attributes, so a change of one page of a 500 MB comic compresses one page, and an
+ * entry that KitePDF cannot decode is not lost. Nothing is read or compressed before [write].
+ *
+ * What [put] adds has its sizes in the local header and no data descriptor, which the first entry
+ * of an EPUB needs (OCF 3.3, 4.3) and a reader that streams the archive relies on. It carries the
+ * time 1980-01-01 unless [write] is given another, so that the same parts give the same file.
+ *
+ * Not safe to change from two threads at once.
+ */
+@KiteRawApi
+public class ZipPackage private constructor(private val base: ZipReader?, names: Collection<String>) {
+
+    /** A package with no parts. */
+    public constructor() : this(null, emptyList())
+
+    /** A package with the entries of [base], in the order of its central directory. */
+    public constructor(base: ZipReader) : this(base, base.names)
+
+    /** Where the bytes of a part come from. */
+    private sealed class Content {
+        /** Entry [entry] of the archive that the package started from. */
+        class Kept(val entry: String) : Content()
+        class Bytes(val bytes: ByteArray, val compress: Boolean?) : Content()
+        class Loaded(val load: () -> ByteArray, val compress: Boolean?) : Content()
+        class Source(val source: KiteByteSource) : Content()
+    }
+
+    private class Part(var name: String, var content: Content)
+
+    private val parts = ArrayList<Part>(names.size).apply { for (n in names) add(Part(n, Content.Kept(n))) }
+    private val byName = HashMap<String, Part>(names.size * 2).apply { for (p in parts) put(p.name, p) }
+
+    /** The names of the parts, in the order that [write] writes them. */
+    public val names: List<String> get() = parts.map { it.name }
+
+    /** How many parts there are. */
+    public val size: Int get() = parts.size
+
+    public operator fun contains(name: String): Boolean = name in byName
+
+    /** The bytes of the part [name], or null when there is none or it does not decode. */
+    public fun read(name: String): ByteArray? = when (val c = byName[name]?.content) {
+        null -> null
+        is Content.Kept -> base?.read(c.entry)
+        is Content.Bytes -> c.bytes
+        is Content.Loaded -> c.load()
+        is Content.Source -> readAll(c.source)
+    }
+
+    /** The first [maxBytes] bytes of [name] or all of them when it is shorter, or null as [read] gives. */
+    public fun readPrefix(name: String, maxBytes: Int): ByteArray? = when (val c = byName[name]?.content) {
+        is Content.Kept -> base?.readPrefix(c.entry, maxBytes)
+        is Content.Source -> ByteArray(minOf(maxBytes.toLong(), c.source.size).toInt()).also { readFully(c.source, 0, it) }
+        else -> read(name)?.let { if (it.size > maxBytes) it.copyOf(maxBytes) else it }
+    }
+
+    /** Whether [name] is an entry of the archive that the package started from, with the bytes it had there. */
+    public fun isKept(name: String): Boolean = byName[name]?.content is Content.Kept
+
+    /**
+     * Adds the part [name], or gives an existing part new [bytes] in its place. A new part goes
+     * last, or to [index].
+     *
+     * [compress] says whether to deflate it. By default a part whose format is compressed already,
+     * such as a JPEG or a WOFF2 font, is stored, and so is one that deflating does not make smaller.
+     *
+     * @throws IllegalArgumentException when [name] is not a relative path that every system can hold:
+     *   empty, absolute, with a backslash, with a `.` or `..` step, or with a control character.
+     */
+    public fun put(name: String, bytes: ByteArray, compress: Boolean? = null, index: Int = -1) {
+        put(name, Content.Bytes(bytes, compress), index)
+    }
+
+    /** As above, with bytes that [load] gives when the package is written or read, and that it does not keep. */
+    public fun put(name: String, compress: Boolean? = null, index: Int = -1, load: () -> ByteArray) {
+        put(name, Content.Loaded(load, compress), index)
+    }
+
+    /**
+     * As above, with the bytes of [source], stored as they are and copied in pieces, for a part that
+     * is larger than the heap such as a video. [source] stays open until the package is written.
+     */
+    public fun put(name: String, source: KiteByteSource, index: Int = -1) {
+        put(name, Content.Source(source), index)
+    }
+
+    private fun put(name: String, content: Content, index: Int) {
+        val existing = byName[name]
+        if (existing != null) {
+            existing.content = content
+            if (index >= 0) move(name, index)
+            return
+        }
+        requireSafeName(name)
+        val part = Part(name, content)
+        if (index < 0) parts.add(part) else parts.add(index.coerceAtMost(parts.size), part)
+        byName[name] = part
+    }
+
+    /** Takes the part [name] out. False when there is none. */
+    public fun remove(name: String): Boolean {
+        val part = byName.remove(name) ?: return false
+        parts.remove(part)
+        return true
+    }
+
+    /**
+     * Gives the part [from] the name [to], in the same place and with the same bytes.
+     *
+     * @throws IllegalArgumentException when there is no part [from], when there is one called [to], or
+     *   when [to] is a name that [put] refuses.
+     */
+    public fun rename(from: String, to: String) {
+        val part = requireNotNull(byName[from]) { "There is no part called $from" }
+        if (from == to) return
+        require(to !in byName) { "There is a part called $to already" }
+        requireSafeName(to)
+        byName.remove(from)
+        part.name = to
+        byName[to] = part
+    }
+
+    /** Moves the part [name] so that it is number [index], counted from 0. Past the end means last. */
+    public fun move(name: String, index: Int) {
+        val part = requireNotNull(byName[name]) { "There is no part called $name" }
+        parts.remove(part)
+        parts.add(index.coerceIn(0, parts.size), part)
+    }
+
+    /**
+     * Writes the archive to [sink]. [modified] is the time that new and changed parts carry, in
+     * seconds since 1970 UTC, and 1980-01-01, the first time a ZIP can hold, when it is null. Parts
+     * of the archive that the package started from keep theirs.
+     *
+     * The package can be changed and written again.
+     */
+    public fun write(sink: KiteByteSink, modified: Long? = null) {
+        val out = ZipRecordWriter(sink)
+        val directory = base?.rawDirectory()
+        val records = directory?.records?.associateBy { it.nameBytes.latin1() }.orEmpty()
+        val (time, date) = dosTime(modified)
+        for (part in parts) {
+            val kept = part.content as? Content.Kept
+            val record = kept?.let { records[base?.rawName(it.entry)?.latin1()] }
+            if (kept != null && record != null && copyRaw(out, part, kept, record)) continue
+            writeNew(out, part, time, date)
+        }
+        out.finish(directory?.comment ?: ByteArray(0))
+    }
+
+    /** [write] into an array. */
+    public fun toByteArray(modified: Long? = null): ByteArray {
+        val out = ByteArrayBuilder(64 * 1024)
+        write({ bytes, offset, length -> out.append(bytes, offset, length) }, modified)
+        return out.toByteArray()
+    }
+
+    /** Copies an entry of [base] with its compressed bytes. False when its local header is not where the directory says. */
+    private fun copyRaw(out: ZipRecordWriter, part: Part, kept: Content.Kept, record: ZipRecord): Boolean {
+        val archive = base ?: return false
+        // A writer that streamed can leave the sizes out of the directory as well, and the reader then
+        // finds the end of the entry by decoding it. Copied by its size, such an entry would be empty.
+        if (record.compressedSize == 0L && archive.read(kept.entry)?.isNotEmpty() == true) return false
+        val header = archive.rawRead(record.localOffset, LOCAL_SIZE) ?: return false
+        if (header.u32(0) != LOCAL_SIGNATURE) return false
+        val nameLength = header.u16(26)
+        val extraLength = header.u16(28)
+        val dataAt = record.localOffset + LOCAL_SIZE + nameLength + extraLength
+        if (dataAt + record.compressedSize > archive.rawSize) return false
+        val localExtra = if (extraLength == 0) ByteArray(0) else {
+            val raw = archive.rawRead(record.localOffset + LOCAL_SIZE + nameLength, extraLength) ?: return false
+            withoutZip64(raw, 0, raw.size)
+        }
+        val renamed = part.name != kept.entry
+        val named = if (!renamed) record else {
+            val name = part.name.encodeToByteArray()
+            ZipRecord(
+                name, record.madeBy, record.needed, utf8Flag(record.flags, name), record.method, record.time, record.date, record.crc,
+                record.compressedSize, record.size, record.internalAttributes, record.externalAttributes,
+                record.extra.withoutUnicodePath(), record.comment, record.localOffset,
+            )
+        }
+        out.entry(named, if (renamed) localExtra.withoutUnicodePath() else localExtra) { sink ->
+            var at = dataAt
+            var left = record.compressedSize
+            while (left > 0) {
+                val chunk = archive.rawRead(at, minOf(left, COPY_CHUNK.toLong()).toInt())
+                    ?: throw IllegalStateException("The archive could not be read while it was copied")
+                sink.write(chunk, 0, chunk.size)
+                at += chunk.size
+                left -= chunk.size
+            }
+        }
+        return true
+    }
+
+    private fun writeNew(out: ZipRecordWriter, part: Part, time: Int, date: Int) {
+        val name = part.name.encodeToByteArray()
+        fun record(method: Int, crc: Long, compressed: Long, size: Long) = ZipRecord(
+            nameBytes = name, madeBy = 20, needed = if (method == DEFLATED || '/' in part.name) 20 else 10, flags = utf8Flag(0, name),
+            method = method, time = time, date = date, crc = crc, compressedSize = compressed, size = size,
+            internalAttributes = 0, externalAttributes = 0, extra = ByteArray(0), comment = ByteArray(0), localOffset = 0,
+        )
+        val content = part.content
+        if (content is Content.Source) {
+            // Two passes: the local header needs the CRC-32 before the bytes.
+            val crc = StreamCrc32()
+            eachChunk(content.source) { chunk, n -> crc.update(chunk, 0, n) }
+            val size = content.source.size
+            out.entry(record(STORED, crc.value(), size, size), ByteArray(0)) { sink ->
+                eachChunk(content.source) { chunk, n -> sink.write(chunk, 0, n) }
+            }
+            return
+        }
+        val bytes = when (content) {
+            is Content.Bytes -> content.bytes
+            is Content.Loaded -> content.load()
+            // The raw copy did not work, so the entry goes through its decoded bytes.
+            is Content.Kept -> base?.read(content.entry)
+                ?: throw IllegalStateException("The part ${part.name} cannot be read, and its compressed bytes cannot be found")
+            is Content.Source -> return
+        }
+        val wanted = when (content) {
+            is Content.Bytes -> content.compress
+            is Content.Loaded -> content.compress
+            else -> null
+        }
+        val deflated = if (wanted == false || (wanted == null && isCompressedFormat(bytes))) null else {
+            Deflate.encode(bytes, DeflateOptions { level = 6; usePlatformDeflater = true }).takeIf { wanted == true || it.size < bytes.size }
+        }
+        val data = deflated ?: bytes
+        val method = if (deflated != null) DEFLATED else STORED
+        out.entry(record(method, Crc32.of(bytes), data.size.toLong(), bytes.size.toLong()), ByteArray(0)) { it.write(data, 0, data.size) }
+    }
+
+    private companion object {
+        const val STORED = 0
+        const val DEFLATED = 8
+        const val COPY_CHUNK = 64 * 1024
+
+        fun utf8Flag(flags: Int, name: ByteArray): Int = if (name.any { it < 0 }) flags or FLAG_UTF8 else flags and FLAG_UTF8.inv()
+
+        /** The bytes as a map key. Every byte is one character, so two names never meet. */
+        fun ByteArray.latin1(): String = CharArray(size) { (this[it].toInt() and 0xFF).toChar() }.concatToString()
+
+        fun requireSafeName(name: String) {
+            require(name.isNotEmpty()) { "A part needs a name" }
+            require(name[0] != '/' && '\\' !in name && ':' !in name.substringBefore('/')) { "The part name $name is not a relative path" }
+            require(name.none { it.isISOControl() }) { "A part name has a control character" }
+            require(name.split('/').none { it == "." || it == ".." }) { "The part name $name has a . or .. step" }
+            require(name.encodeToByteArray().size <= 0xFFFF) { "A part name is longer than a ZIP can hold" }
+        }
+
+        fun readAll(source: KiteByteSource): ByteArray? {
+            if (source.size > Int.MAX_VALUE - 16) return null
+            return ByteArray(source.size.toInt()).also { readFully(source, 0, it) }
+        }
+
+        fun readFully(source: KiteByteSource, position: Long, into: ByteArray, length: Int = into.size) {
+            var done = 0
+            while (done < length) {
+                val n = source.read(position + done, into, done, length - done)
+                check(n > 0) { "A source ended ${length - done} bytes before its size" }
+                done += n
+            }
+        }
+
+        inline fun eachChunk(source: KiteByteSource, use: (ByteArray, Int) -> Unit) {
+            val chunk = ByteArray(COPY_CHUNK)
+            var at = 0L
+            while (at < source.size) {
+                val n = minOf(source.size - at, COPY_CHUNK.toLong()).toInt()
+                readFully(source, at, chunk, n)
+                use(chunk, n)
+                at += n
+            }
+        }
+
+        /** The extra fields but for the Info-ZIP Unicode path (4.6.9), which holds the old name of a renamed entry. */
+        fun ByteArray.withoutUnicodePath(): ByteArray {
+            val out = ByteArray(size)
+            var n = 0
+            var p = 0
+            while (p + 4 <= size) {
+                val end = p + 4 + u16(p + 2)
+                if (end > size) break
+                if (u16(p) != 0x7075) { copyInto(out, n, p, end); n += end - p }
+                p = end
+            }
+            return out.copyOf(n)
+        }
+
+        /** The MS-DOS time and date of [epochSeconds] UTC (4.4.6), held between 1980 and 2107. */
+        fun dosTime(epochSeconds: Long?): Pair<Int, Int> {
+            val first = 0 to ((1 shl 5) or 1)
+            if (epochSeconds == null) return first
+            val t = CivilTime.of(epochSeconds)
+            if (t.year < 1980) return first
+            if (t.year > 2107) return ((23 shl 11) or (59 shl 5) or 29) to ((127 shl 9) or (12 shl 5) or 31)
+            return ((t.hour shl 11) or (t.minute shl 5) or (t.second / 2)) to (((t.year - 1980) shl 9) or (t.month shl 5) or t.day)
+        }
+    }
+}
+
+/** Whether [b] starts like a format that is compressed inside, so that deflating it again only costs time. */
+internal fun isCompressedFormat(b: ByteArray): Boolean {
+    if (b.size < 12) return false
+    fun at(i: Int) = b[i].toInt() and 0xFF
+    fun ascii(from: Int, text: String) = text.indices.all { at(from + it) == text[it].code }
+    return when (at(0)) {
+        0xFF -> (at(1) == 0xD8 && at(2) == 0xFF) || at(1) == 0x0A || at(1) and 0xE6 == 0xE2 // JPEG, JPEG XL, MP3
+        0x89 -> ascii(1, "PNG")
+        0x1F -> at(1) == 0x8B // gzip
+        0x1A -> at(1) == 0x45 && at(2) == 0xDF && at(3) == 0xA3 // WebM
+        0x00 -> ascii(4, "ftyp") || ascii(4, "JXL ") || ascii(4, "jP  ") // AVIF, HEIC and MP4, JPEG XL, JPEG 2000
+        'G'.code -> ascii(0, "GIF8")
+        'R'.code -> ascii(0, "RIFF") && ascii(8, "WEBP")
+        'O'.code -> ascii(0, "OggS")
+        'I'.code -> ascii(0, "ID3")
+        'w'.code -> ascii(0, "wOF")
+        'f'.code -> ascii(0, "fLaC")
+        'P'.code -> at(1) == 'K'.code && at(2) == 3 && at(3) == 4
+        else -> false
+    }
+}

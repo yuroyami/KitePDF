@@ -46,6 +46,27 @@ public final class io/github/yuroyami/kitepdf/core/ByteReader {
 	public final fun unread ()V
 }
 
+public final class io/github/yuroyami/kitepdf/core/CivilTime {
+	public static final field Companion Lio/github/yuroyami/kitepdf/core/CivilTime$Companion;
+	public fun <init> (IIIIII)V
+	public final fun getDay ()I
+	public final fun getHour ()I
+	public final fun getMinute ()I
+	public final fun getMonth ()I
+	public final fun getSecond ()I
+	public final fun getYear ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/yuroyami/kitepdf/core/CivilTime$Companion {
+	public final fun now ()Lio/github/yuroyami/kitepdf/core/CivilTime;
+	public final fun of (J)Lio/github/yuroyami/kitepdf/core/CivilTime;
+}
+
+public final class io/github/yuroyami/kitepdf/core/ContentUuidKt {
+	public static final fun contentUuid ([[B)Ljava/lang/String;
+}
+
 public abstract class io/github/yuroyami/kitepdf/core/KiteBookmark {
 	public abstract fun getChapter ()I
 }
@@ -76,6 +97,14 @@ public final class io/github/yuroyami/kitepdf/core/KiteBookmark$Page : io/github
 	public final fun getPageIndex ()I
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
+}
+
+public abstract interface class io/github/yuroyami/kitepdf/core/KiteByteSink {
+	public abstract fun write ([BII)V
+}
+
+public final class io/github/yuroyami/kitepdf/core/KiteByteSinkKt {
+	public static final fun write (Lio/github/yuroyami/kitepdf/core/KiteByteSink;[B)V
 }
 
 public abstract interface class io/github/yuroyami/kitepdf/core/KiteByteSource {
@@ -199,6 +228,20 @@ public class io/github/yuroyami/kitepdf/core/KiteFormatException : java/lang/Run
 	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/Throwable;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 }
 
+public final class io/github/yuroyami/kitepdf/core/KiteImageInfo {
+	public static final field Companion Lio/github/yuroyami/kitepdf/core/KiteImageInfo$Companion;
+	public final fun getExtension ()Ljava/lang/String;
+	public final fun getHasAlpha ()Z
+	public final fun getHeight ()I
+	public final fun getMediaType ()Ljava/lang/String;
+	public final fun getWidth ()I
+	public final fun isAnimated ()Z
+}
+
+public final class io/github/yuroyami/kitepdf/core/KiteImageInfo$Companion {
+	public final fun of ([B)Lio/github/yuroyami/kitepdf/core/KiteImageInfo;
+}
+
 public final class io/github/yuroyami/kitepdf/core/KiteLineEnd : java/lang/Enum {
 	public static final field HARD Lio/github/yuroyami/kitepdf/core/KiteLineEnd;
 	public static final field HYPHEN Lio/github/yuroyami/kitepdf/core/KiteLineEnd;
@@ -263,6 +306,17 @@ public final class io/github/yuroyami/kitepdf/core/KiteLockKt {
 
 public final class io/github/yuroyami/kitepdf/core/KiteLock_jvmKt {
 	public static final fun currentThreadId ()J
+}
+
+public final class io/github/yuroyami/kitepdf/core/KiteMediaType {
+	public static final field INSTANCE Lio/github/yuroyami/kitepdf/core/KiteMediaType;
+	public static final field SVG Ljava/lang/String;
+	public static final field UNKNOWN Ljava/lang/String;
+	public static final field XHTML Ljava/lang/String;
+	public final fun extensionOf (Ljava/lang/String;)Ljava/lang/String;
+	public final fun of (Ljava/lang/String;[B)Ljava/lang/String;
+	public final fun ofBytes ([B)Ljava/lang/String;
+	public final fun ofName (Ljava/lang/String;)Ljava/lang/String;
 }
 
 public final class io/github/yuroyami/kitepdf/core/KiteMetadata {
@@ -582,6 +636,23 @@ public final class io/github/yuroyami/kitepdf/core/KiteWrongPasswordException : 
 public final class io/github/yuroyami/kitepdf/core/PdfFormatException : io/github/yuroyami/kitepdf/core/KiteFormatException {
 	public fun <init> (Ljava/lang/String;Ljava/lang/Throwable;)V
 	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/Throwable;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+}
+
+public final class io/github/yuroyami/kitepdf/core/PlainDecimalKt {
+	public static final fun toPlainDecimal (DI)Ljava/lang/String;
+	public static synthetic fun toPlainDecimal$default (DIILjava/lang/Object;)Ljava/lang/String;
+}
+
+public final class io/github/yuroyami/kitepdf/core/Sha1 {
+	public static final field Companion Lio/github/yuroyami/kitepdf/core/Sha1$Companion;
+	public fun <init> ()V
+	public final fun digest ()[B
+	public final fun update ([BII)V
+	public static synthetic fun update$default (Lio/github/yuroyami/kitepdf/core/Sha1;[BIIILjava/lang/Object;)V
+}
+
+public final class io/github/yuroyami/kitepdf/core/Sha1$Companion {
+	public final fun hash ([B)[B
 }
 
 public final class io/github/yuroyami/kitepdf/core/compression/Deflate {
@@ -1027,6 +1098,42 @@ public final class io/github/yuroyami/kitepdf/core/font/OpenTypePositioning$Plac
 public final class io/github/yuroyami/kitepdf/core/font/OpenTypePositioning$Plan {
 }
 
+public final class io/github/yuroyami/kitepdf/core/font/OutlineFont {
+	public fun <init> (ILjava/lang/String;ZZ)V
+	public synthetic fun <init> (ILjava/lang/String;ZZILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun advanceOf (I)D
+	public final fun codePointOf (I)I
+	public final fun getBold ()Z
+	public final fun getGlyphCount ()I
+	public final fun getItalic ()Z
+	public final fun getName ()Ljava/lang/String;
+	public final fun getPostScriptName ()Ljava/lang/String;
+	public final fun getUnitsPerEm ()I
+	public final fun glyph (Lio/github/yuroyami/kitecanvas/vector/KitePath;DLjava/lang/String;)I
+	public final fun hasRoomFor (I)Z
+	public final fun outlineOf (I)Lio/github/yuroyami/kitecanvas/vector/KitePath;
+	public final fun textOf (I)Ljava/lang/String;
+	public final fun toCff ()[B
+	public final fun toOpenType ()[B
+}
+
+public final class io/github/yuroyami/kitepdf/core/font/OutlineFonts {
+	public fun <init> ()V
+	public fun <init> (Lkotlin/jvm/functions/Function2;)V
+	public synthetic fun <init> (Lkotlin/jvm/functions/Function2;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getFonts ()Ljava/util/List;
+	public final fun place (Ljava/util/List;DIZLio/github/yuroyami/kitepdf/core/font/FontSpec;Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;)Lio/github/yuroyami/kitepdf/core/font/OutlineRun;
+}
+
+public final class io/github/yuroyami/kitepdf/core/font/OutlineRun {
+	public fun <init> (Lio/github/yuroyami/kitepdf/core/font/OutlineFont;DLio/github/yuroyami/kitecanvas/vector/KiteMatrix;Ljava/util/List;)V
+	public final fun getFont ()Lio/github/yuroyami/kitepdf/core/font/OutlineFont;
+	public final fun getFontSize ()D
+	public final fun getGlyphs ()Ljava/util/List;
+	public final fun getText ()Ljava/lang/String;
+	public final fun getTextToDevice ()Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;
+}
+
 public final class io/github/yuroyami/kitepdf/core/font/PdfFont {
 	public static final field Companion Lio/github/yuroyami/kitepdf/core/font/PdfFont$Companion;
 	public final fun decode ([B)Ljava/lang/String;
@@ -1057,6 +1164,14 @@ public final class io/github/yuroyami/kitepdf/core/font/PdfVerticalMetrics {
 	public final fun getDisplacement ()D
 	public final fun getOriginX ()D
 	public final fun getOriginY ()D
+}
+
+public final class io/github/yuroyami/kitepdf/core/font/PlacedGlyph {
+	public fun <init> (IDDD)V
+	public final fun getAdvance ()D
+	public final fun getGid ()I
+	public final fun getX ()D
+	public final fun getY ()D
 }
 
 public final class io/github/yuroyami/kitepdf/core/font/Standard14Widths {
@@ -2020,6 +2135,25 @@ public final class io/github/yuroyami/kitepdf/core/render/KiteImageData$Kind : j
 	public static fun values ()[Lio/github/yuroyami/kitepdf/core/render/KiteImageData$Kind;
 }
 
+public final class io/github/yuroyami/kitepdf/core/render/KiteImageFile {
+	public final fun getBytes ()[B
+	public final fun getExtension ()Ljava/lang/String;
+	public final fun getHeight ()I
+	public final fun getMediaType ()Ljava/lang/String;
+	public final fun getWidth ()I
+}
+
+public final class io/github/yuroyami/kitepdf/core/render/KiteImageFileKt {
+	public static final fun toImageFile (Lio/github/yuroyami/kitepdf/core/render/KiteImageData;Z)Lio/github/yuroyami/kitepdf/core/render/KiteImageFile;
+	public static synthetic fun toImageFile$default (Lio/github/yuroyami/kitepdf/core/render/KiteImageData;ZILjava/lang/Object;)Lio/github/yuroyami/kitepdf/core/render/KiteImageFile;
+}
+
+public final class io/github/yuroyami/kitepdf/core/render/KiteImageFiles {
+	public fun <init> (ZLkotlin/jvm/functions/Function2;)V
+	public synthetic fun <init> (ZLkotlin/jvm/functions/Function2;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun add (Lio/github/yuroyami/kitepdf/core/render/KiteImageData;)I
+}
+
 public final class io/github/yuroyami/kitepdf/core/render/KiteImageIdentity {
 	public fun <init> ()V
 	public final fun child (Ljava/lang/String;)Lio/github/yuroyami/kitepdf/core/render/KiteImageIdentity;
@@ -2376,6 +2510,22 @@ public final class io/github/yuroyami/kitepdf/core/render/NoopCanvas : io/github
 	public fun pushClip (Lio/github/yuroyami/kitecanvas/vector/KitePath;Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;Z)V
 	public fun rasterStep (Lio/github/yuroyami/kitepdf/core/KiteRectangle;Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;Lio/github/yuroyami/kitepdf/core/render/KiteRasterStep;)Z
 	public fun strokePath (Lio/github/yuroyami/kitecanvas/vector/KitePath;Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;Lio/github/yuroyami/kitepdf/core/render/RgbColor;DDLio/github/yuroyami/kitecanvas/vector/KiteBlendMode;Ljava/util/List;DIID)V
+}
+
+public final class io/github/yuroyami/kitepdf/core/render/PaintedBox {
+	public fun <init> (Lio/github/yuroyami/kitepdf/core/render/KiteRaster;Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;)V
+	public final fun getCtm ()Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;
+	public final fun getRaster ()Lio/github/yuroyami/kitepdf/core/render/KiteRaster;
+}
+
+public final class io/github/yuroyami/kitepdf/core/render/PaintedBoxKt {
+	public static final fun paintBox (Lio/github/yuroyami/kitepdf/core/KiteRectangle;DILio/github/yuroyami/kitepdf/core/render/KiteCanvas;Lkotlin/jvm/functions/Function2;)Lio/github/yuroyami/kitepdf/core/render/PaintedBox;
+	public static synthetic fun paintBox$default (Lio/github/yuroyami/kitepdf/core/KiteRectangle;DILio/github/yuroyami/kitepdf/core/render/KiteCanvas;Lkotlin/jvm/functions/Function2;ILjava/lang/Object;)Lio/github/yuroyami/kitepdf/core/render/PaintedBox;
+}
+
+public final class io/github/yuroyami/kitepdf/core/render/PathDataKt {
+	public static final fun toPathData (Lio/github/yuroyami/kitecanvas/vector/KitePath;Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;I)Ljava/lang/String;
+	public static synthetic fun toPathData$default (Lio/github/yuroyami/kitecanvas/vector/KitePath;Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;IILjava/lang/Object;)Ljava/lang/String;
 }
 
 public final class io/github/yuroyami/kitepdf/core/render/ReaderImages : java/lang/Enum {
@@ -2893,6 +3043,97 @@ public final class io/github/yuroyami/kitepdf/core/xml/KiteXmlToken$Text : io/gi
 	public fun toString ()Ljava/lang/String;
 }
 
+public final class io/github/yuroyami/kitepdf/core/xml/XmlDocument {
+	public static final field Companion Lio/github/yuroyami/kitepdf/core/xml/XmlDocument$Companion;
+	public final fun byId (Ljava/lang/String;)Lio/github/yuroyami/kitepdf/core/xml/XmlElement;
+	public final fun elements ()Lkotlin/sequences/Sequence;
+	public final fun getNodes ()Ljava/util/List;
+	public final fun getRoot ()Lio/github/yuroyami/kitepdf/core/xml/XmlElement;
+	public final fun toByteArray ()[B
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/yuroyami/kitepdf/core/xml/XmlDocument$Companion {
+	public final fun parse (Ljava/lang/String;)Lio/github/yuroyami/kitepdf/core/xml/XmlDocument;
+	public final fun parse ([B)Lio/github/yuroyami/kitepdf/core/xml/XmlDocument;
+}
+
+public final class io/github/yuroyami/kitepdf/core/xml/XmlElement : io/github/yuroyami/kitepdf/core/xml/XmlNode {
+	public fun <init> (Ljava/lang/String;[Lkotlin/Pair;)V
+	public final fun append (Lio/github/yuroyami/kitepdf/core/xml/XmlNode;Z)V
+	public static synthetic fun append$default (Lio/github/yuroyami/kitepdf/core/xml/XmlElement;Lio/github/yuroyami/kitepdf/core/xml/XmlNode;ZILjava/lang/Object;)V
+	public final fun appendMarkup (Ljava/lang/String;)Ljava/util/List;
+	public final fun attribute (Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;
+	public final fun child (Ljava/lang/String;)Lio/github/yuroyami/kitepdf/core/xml/XmlElement;
+	public final fun childrenNamed (Ljava/lang/String;)Ljava/util/List;
+	public final fun clear ()V
+	public final fun copy ()Lio/github/yuroyami/kitepdf/core/xml/XmlElement;
+	public final fun descendants ()Lkotlin/sequences/Sequence;
+	public final fun get (Ljava/lang/String;)Ljava/lang/String;
+	public final fun getAttributes ()Ljava/util/Map;
+	public final fun getChildren ()Ljava/util/List;
+	public final fun getElements ()Ljava/util/List;
+	public final fun getLocalName ()Ljava/lang/String;
+	public final fun getName ()Ljava/lang/String;
+	public final fun getNamespace ()Ljava/lang/String;
+	public final fun getPrefix ()Ljava/lang/String;
+	public final fun getText ()Ljava/lang/String;
+	public final fun insertAfter (Lio/github/yuroyami/kitepdf/core/xml/XmlNode;Lio/github/yuroyami/kitepdf/core/xml/XmlNode;Z)V
+	public static synthetic fun insertAfter$default (Lio/github/yuroyami/kitepdf/core/xml/XmlElement;Lio/github/yuroyami/kitepdf/core/xml/XmlNode;Lio/github/yuroyami/kitepdf/core/xml/XmlNode;ZILjava/lang/Object;)V
+	public final fun insertBefore (Lio/github/yuroyami/kitepdf/core/xml/XmlNode;Lio/github/yuroyami/kitepdf/core/xml/XmlNode;Z)V
+	public static synthetic fun insertBefore$default (Lio/github/yuroyami/kitepdf/core/xml/XmlElement;Lio/github/yuroyami/kitepdf/core/xml/XmlNode;Lio/github/yuroyami/kitepdf/core/xml/XmlNode;ZILjava/lang/Object;)V
+	public final fun namespaceOf (Ljava/lang/String;)Ljava/lang/String;
+	public final fun set (Ljava/lang/String;Ljava/lang/String;)V
+	public final fun setName (Ljava/lang/String;)V
+	public final fun setText (Ljava/lang/String;)V
+}
+
+public final class io/github/yuroyami/kitepdf/core/xml/XmlEscape {
+	public static final field INSTANCE Lio/github/yuroyami/kitepdf/core/xml/XmlEscape;
+	public final fun attribute (Ljava/lang/String;)Ljava/lang/String;
+	public final fun isName (Ljava/lang/String;)Z
+	public final fun text (Ljava/lang/String;)Ljava/lang/String;
+}
+
+public abstract class io/github/yuroyami/kitepdf/core/xml/XmlNode {
+	public final fun getMarkup ()Ljava/lang/String;
+	public final fun getParent ()Lio/github/yuroyami/kitepdf/core/xml/XmlElement;
+	public final fun remove (Z)V
+	public static synthetic fun remove$default (Lio/github/yuroyami/kitepdf/core/xml/XmlNode;ZILjava/lang/Object;)V
+}
+
+public final class io/github/yuroyami/kitepdf/core/xml/XmlRaw : io/github/yuroyami/kitepdf/core/xml/XmlNode {
+	public static final field Companion Lio/github/yuroyami/kitepdf/core/xml/XmlRaw$Companion;
+	public final fun isComment ()Z
+}
+
+public final class io/github/yuroyami/kitepdf/core/xml/XmlRaw$Companion {
+	public final fun comment (Ljava/lang/String;)Lio/github/yuroyami/kitepdf/core/xml/XmlRaw;
+}
+
+public final class io/github/yuroyami/kitepdf/core/xml/XmlText : io/github/yuroyami/kitepdf/core/xml/XmlNode {
+	public fun <init> (Ljava/lang/String;)V
+	public final fun getText ()Ljava/lang/String;
+	public final fun setText (Ljava/lang/String;)V
+}
+
+public final class io/github/yuroyami/kitepdf/core/xml/XmlWriter {
+	public fun <init> ()V
+	public fun <init> (Ljava/lang/StringBuilder;Ljava/lang/String;)V
+	public synthetic fun <init> (Ljava/lang/StringBuilder;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun attribute (Ljava/lang/String;Ljava/lang/String;)Lio/github/yuroyami/kitepdf/core/xml/XmlWriter;
+	public final fun comment (Ljava/lang/String;)Lio/github/yuroyami/kitepdf/core/xml/XmlWriter;
+	public final fun declaration ()Lio/github/yuroyami/kitepdf/core/xml/XmlWriter;
+	public final fun element (Ljava/lang/String;Ljava/lang/String;[Lkotlin/Pair;)Lio/github/yuroyami/kitepdf/core/xml/XmlWriter;
+	public final fun element (Ljava/lang/String;[Lkotlin/Pair;Lkotlin/jvm/functions/Function1;)Lio/github/yuroyami/kitepdf/core/xml/XmlWriter;
+	public final fun empty (Ljava/lang/String;[Lkotlin/Pair;)Lio/github/yuroyami/kitepdf/core/xml/XmlWriter;
+	public final fun end ()Lio/github/yuroyami/kitepdf/core/xml/XmlWriter;
+	public final fun raw (Ljava/lang/String;)Lio/github/yuroyami/kitepdf/core/xml/XmlWriter;
+	public final fun start (Ljava/lang/String;[Lkotlin/Pair;)Lio/github/yuroyami/kitepdf/core/xml/XmlWriter;
+	public final fun text (Ljava/lang/String;)Lio/github/yuroyami/kitepdf/core/xml/XmlWriter;
+	public fun toString ()Ljava/lang/String;
+}
+
 public final class io/github/yuroyami/kitepdf/core/zip/Crc32 {
 	public static final field INSTANCE Lio/github/yuroyami/kitepdf/core/zip/Crc32;
 	public final fun of ([BII)J
@@ -2905,6 +3146,30 @@ public final class io/github/yuroyami/kitepdf/core/zip/ZipEntryInfo {
 	public final fun getMethod ()I
 	public final fun getName ()Ljava/lang/String;
 	public final fun getUncompressedSize ()J
+}
+
+public final class io/github/yuroyami/kitepdf/core/zip/ZipPackage {
+	public fun <init> ()V
+	public fun <init> (Lio/github/yuroyami/kitepdf/core/zip/ZipReader;)V
+	public final fun contains (Ljava/lang/String;)Z
+	public final fun getNames ()Ljava/util/List;
+	public final fun getSize ()I
+	public final fun isKept (Ljava/lang/String;)Z
+	public final fun move (Ljava/lang/String;I)V
+	public final fun put (Ljava/lang/String;Lio/github/yuroyami/kitepdf/core/KiteByteSource;I)V
+	public final fun put (Ljava/lang/String;Ljava/lang/Boolean;ILkotlin/jvm/functions/Function0;)V
+	public final fun put (Ljava/lang/String;[BLjava/lang/Boolean;I)V
+	public static synthetic fun put$default (Lio/github/yuroyami/kitepdf/core/zip/ZipPackage;Ljava/lang/String;Lio/github/yuroyami/kitepdf/core/KiteByteSource;IILjava/lang/Object;)V
+	public static synthetic fun put$default (Lio/github/yuroyami/kitepdf/core/zip/ZipPackage;Ljava/lang/String;Ljava/lang/Boolean;ILkotlin/jvm/functions/Function0;ILjava/lang/Object;)V
+	public static synthetic fun put$default (Lio/github/yuroyami/kitepdf/core/zip/ZipPackage;Ljava/lang/String;[BLjava/lang/Boolean;IILjava/lang/Object;)V
+	public final fun read (Ljava/lang/String;)[B
+	public final fun readPrefix (Ljava/lang/String;I)[B
+	public final fun remove (Ljava/lang/String;)Z
+	public final fun rename (Ljava/lang/String;Ljava/lang/String;)V
+	public final fun toByteArray (Ljava/lang/Long;)[B
+	public static synthetic fun toByteArray$default (Lio/github/yuroyami/kitepdf/core/zip/ZipPackage;Ljava/lang/Long;ILjava/lang/Object;)[B
+	public final fun write (Lio/github/yuroyami/kitepdf/core/KiteByteSink;Ljava/lang/Long;)V
+	public static synthetic fun write$default (Lio/github/yuroyami/kitepdf/core/zip/ZipPackage;Lio/github/yuroyami/kitepdf/core/KiteByteSink;Ljava/lang/Long;ILjava/lang/Object;)V
 }
 
 public final class io/github/yuroyami/kitepdf/core/zip/ZipReader {

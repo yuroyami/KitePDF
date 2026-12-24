@@ -1,5 +1,7 @@
 package io.github.yuroyami.kitepdf.epub
 
+import io.github.yuroyami.kitepdf.core.Sha1
+
 /**
  * De-obfuscates EPUB embedded fonts. Publishers mangle font files (to satisfy
  * foundry licensing) by XOR-ing a prefix with a key derived from the publication
@@ -30,7 +32,7 @@ internal object Deobfuscate {
 
     fun idpf(font: ByteArray, uniqueId: String): ByteArray {
         val stripped = uniqueId.filterNot { it == ' ' || it == '\t' || it == '\r' || it == '\n' }
-        return xorPrefix(font, Sha1.digest(stripped.encodeToByteArray()), 1040)
+        return xorPrefix(font, Sha1.hash(stripped.encodeToByteArray()), 1040)
     }
 
     fun adobe(font: ByteArray, uniqueId: String): ByteArray {
