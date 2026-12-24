@@ -73,7 +73,7 @@ internal object XpsSample {
                     block(XpsBlock.Table) {
                         for (r in 0..1) block(XpsBlock.TableRow) { for (c in 0..1) block(XpsBlock.TableCell) { text("r$r c$c", 300.0 + 60 * c, 150.0 + 16 * r, font, 11.0) } }
                     }
-                    block(XpsBlock.Figure) { image(picture("png"), 36.0, 190.0, 120.0, 80.0, description = "A gradient", name = "Picture") }
+                    block(XpsBlock.Figure) { image(picture("png"), 36.0, 190.0, 120.0, 80.0, description = "A gradient", name = "Picture", longDescription = "From blue to yellow, with a red corner.") }
                 }
                 image(picture("jpg"), 170.0, 190.0, 120.0, 80.0)
                 image(picture("tif"), 304.0, 190.0, 120.0, 80.0)
