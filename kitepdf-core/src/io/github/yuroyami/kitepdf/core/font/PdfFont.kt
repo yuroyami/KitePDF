@@ -48,14 +48,14 @@ public class PdfFont private constructor(
     /** /ToUnicode CMap on this font dict, if any. */
     private val toUnicode: CMap?,
     /** /Widths-derived per-byte widths (simple fonts), 1/1000 em. */
-    private val simpleWidths: IntArray,
+    private val simpleWidths: DoubleArray,
     /**
      * Presence flag paralleling [simpleWidths]: true when a width is DEFINED for
      * this code (from /Widths or standard-14 metrics), even if that width is 0.
      * Distinguishes a real 0 (combining marks) from "absent → use fallback".
      */
     private val hasSimpleWidth: BooleanArray,
-    private val defaultWidth: Int,
+    private val defaultWidth: Double,
     /** Embedded TrueType (/FontFile2): for simple TrueType subtypes. */
     private val embeddedTtf: TrueTypeFont?,
     /** Embedded CFF (/FontFile3): for simple Type1C subtypes. */
@@ -159,7 +159,7 @@ public class PdfFont private constructor(
             val code = byteVal.toInt() and 0xFF
             val gid = simpleGid(code)
             val outline = if (resolveOutlines) simpleOutline(code) else null
-            val width = simpleWidth(code, gid).toDouble()
+            val width = simpleWidth(code, gid)
             val text = decodeSingle(code)
             out.add(TextGlyph(
                 byteOffset = offset, byteCount = 1, gid = gid,
@@ -212,7 +212,7 @@ public class PdfFont private constructor(
         }
         for (b in bytes) {
             val code = b.toInt() and 0xFF
-            action(simpleWidth(code, simpleGid(code)).toDouble(), code == 0x20)
+            action(simpleWidth(code, simpleGid(code)), code == 0x20)
         }
     }
 
@@ -236,13 +236,16 @@ public class PdfFont private constructor(
 
     /* ─── Width-only fast paths (kept for callers that already had byte codes) ─── */
 
-    /** Width (1/1000 em) for a single byte code in a simple font. Composite use [layoutBytes]. */
+    /**
+     * Width (1/1000 em) for a single byte code in a simple font, without its decimals. Composite use
+     * [layoutBytes]. [forEachGlyphAdvance] and [layoutBytes] give the width as the file has it (#1282).
+     */
     public fun widthOf(byteCode: Int): Int {
         val code = byteCode and 0xFF
         // A DEFINED width wins even when it is exactly 0 (e.g. combining marks);
         // only a truly absent entry falls back to /MissingWidth (defaultWidth).
         // A code with none takes the embedded program's advance before /MissingWidth (#916).
-        return if (hasSimpleWidth[code]) simpleWidths[code] else if (composite == null) simpleWidth(code, simpleGid(code)) else defaultWidth
+        return (if (hasSimpleWidth[code]) simpleWidths[code] else if (composite == null) simpleWidth(code, simpleGid(code)) else defaultWidth).toInt()
     }
 
     /** True iff the underlying embedded font has its own advance metrics. */
@@ -322,7 +325,7 @@ public class PdfFont private constructor(
         return null
     }
 
-    private fun simpleWidth(code: Int, gid: Int): Int {
+    private fun simpleWidth(code: Int, gid: Int): Double {
         // ISO 32000-1 §9.6.2.1 / MuPDF: the font dictionary's /Widths array is
         // AUTHORITATIVE. A width defined there (or by standard-14 metrics) wins
         // over the embedded font's own advance. The embedded hmtx/CFF advance is
@@ -331,12 +334,12 @@ public class PdfFont private constructor(
         if (hasSimpleWidth[c]) return simpleWidths[c]
         embeddedTtf?.let { ttf ->
             val w = ttf.advanceWidth(gid)
-            if (w > 0) return scaleToEm(w, ttf.unitsPerEm)
+            if (w > 0) return scaleToEm(w, ttf.unitsPerEm).toDouble()
         }
         // A CFF or Type 1 program gives the advance its charstring sets (#916).
-        embeddedCff?.glyphSpaceAdvance(gid)?.let { if (it > 0.0) return it.roundToInt() }
+        embeddedCff?.glyphSpaceAdvance(gid)?.let { if (it > 0.0) return it.roundToInt().toDouble() }
         embeddedType1?.let { t1 ->
-            glyphNameForByte[c]?.let { t1.advanceForGlyphName(it) }?.let { if (it > 0.0) return it.roundToInt() }
+            glyphNameForByte[c]?.let { t1.advanceForGlyphName(it) }?.let { if (it > 0.0) return it.roundToInt().toDouble() }
         }
         return defaultWidth
     }
@@ -388,9 +391,9 @@ public class PdfFont private constructor(
                     glyphNameForByte = Array(256) { null },
                     textForByte = Array(256) { null },
                     toUnicode = null,
-                    simpleWidths = IntArray(256),
+                    simpleWidths = DoubleArray(256),
                     hasSimpleWidth = BooleanArray(256),
-                    defaultWidth = 1000,
+                    defaultWidth = 1000.0,
                     embeddedTtf = null, embeddedCff = null, embeddedType1 = null,
                     composite = comp,
                     flags = comp.flags,
@@ -636,7 +639,7 @@ public class PdfFont private constructor(
             nameTable: Array<String?>,
             refs: IndirectResolver,
         ): WidthTable {
-            val widths = IntArray(256)
+            val widths = DoubleArray(256)
             val present = BooleanArray(256)
             val arr = dict.arrayAt("Widths", refs) // /Widths is often an indirect reference
             // Table 111 requires /FirstChar, but a writer may leave it out: with /Widths present it
@@ -650,7 +653,7 @@ public class PdfFont private constructor(
             for (i in 0..255) {
                 val gn = nameTable[i] ?: continue
                 val w = Standard14Widths.widthOf(metricsName, gn) ?: continue
-                widths[i] = w
+                widths[i] = w.toDouble()
                 present[i] = true
             }
             if (firstChar in 0..255 && arr != null) {
@@ -660,8 +663,9 @@ public class PdfFont private constructor(
                     // A width present in /Widths is authoritative, even a 0 (which
                     // is a real advance for combining marks), so mark it present.
                     when (w) {
-                        is PdfInt -> { widths[code] = w.value.toInt(); present[code] = true }
-                        is PdfReal -> { widths[code] = w.value.toInt(); present[code] = true }
+                        is PdfInt -> { widths[code] = w.value.toInt().toDouble(); present[code] = true }
+                        // A width is a number, whose decimals add up along a line (#1282).
+                        is PdfReal -> if (w.value.isFinite()) { widths[code] = w.value; present[code] = true }
                         else -> { /* keep any standard-14 seed */ }
                     }
                 }
@@ -678,14 +682,14 @@ public class PdfFont private constructor(
                     else -> null
                 }
             }?.takeIf { it.isFinite() }
-            val fallback = missing?.toInt() ?: if (hasWidthsArray) 0 else 500
+            val fallback = missing ?: if (hasWidthsArray) 0.0 else 500.0
             return WidthTable(widths, present, fallback)
         }
 
         private class WidthTable(
-            val widths: IntArray,
+            val widths: DoubleArray,
             val present: BooleanArray,
-            val missingWidth: Int,
+            val missingWidth: Double,
         )
 
         private fun stripSubsetTag(name: String): String {
@@ -699,9 +703,9 @@ public class PdfFont private constructor(
             glyphNameForByte = Encodings.standardEncoding,
             textForByte = Array(256) { i -> if (i in 32..126) i.toChar().toString() else null },
             toUnicode = null,
-            simpleWidths = IntArray(256),
+            simpleWidths = DoubleArray(256),
             hasSimpleWidth = BooleanArray(256),
-            defaultWidth = 500,
+            defaultWidth = 500.0,
             embeddedTtf = null, embeddedCff = null, embeddedType1 = null,
             composite = null,
         )
