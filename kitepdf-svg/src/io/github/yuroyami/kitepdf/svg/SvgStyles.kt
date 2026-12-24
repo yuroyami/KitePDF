@@ -53,7 +53,13 @@ internal class SvgStyles(root: KiteXmlNode.Element, host: ((KiteXmlNode.Element)
 
     fun value(el: KiteXmlNode.Element, name: String): String? {
         val cascaded = values[el]
-        return if (cascaded != null) cascaded[name] else el.attrs[name]?.trim()?.takeUnless { '!' in it }
+        val value = if (cascaded != null) cascaded[name] else el.attrs[name]?.trim()?.takeUnless { '!' in it }
+        // Keywords are case-insensitive (CSS Values 4, 2.4), and the readers compare with these two.
+        return when {
+            value.equals("currentcolor", ignoreCase = true) -> "currentColor"
+            value.equals("none", ignoreCase = true) -> "none"
+            else -> value
+        }
     }
 
     private data class Specificity(val ids: Int, val classes: Int, val types: Int) : Comparable<Specificity> {
@@ -132,6 +138,13 @@ internal class SvgStyles(root: KiteXmlNode.Element, host: ((KiteXmlNode.Element)
             "display", "visibility", "fill-rule", "clip-rule", "overflow", "font-style", "font-weight",
             "text-anchor", "stroke-linecap", "stroke-linejoin",
         )
+
+        /** A CSS `<alpha-value>`, a number or a percentage, clamped to 0..1, or null for anything else (CSS Color 4, 4.2; #1354). */
+        fun alphaValue(raw: String?): Double? {
+            val s = raw?.trim() ?: return null
+            val value = if (s.endsWith('%')) s.dropLast(1).toDoubleOrNull()?.div(100.0) else CssValues.number(s)
+            return value?.takeIf { it.isFinite() }?.coerceIn(0.0, 1.0)
+        }
 
         /** The same declaration grammar for a standalone gradient parser. */
         fun inlineValue(el: KiteXmlNode.Element, name: String): String? {
@@ -238,8 +251,8 @@ internal class SvgStyles(root: KiteXmlNode.Element, host: ((KiteXmlNode.Element)
                 "fill-rule", "clip-rule" -> lower in setOf("nonzero", "evenodd")
                 "marker", "marker-start", "marker-mid", "marker-end" -> lower == "none" || (lower.startsWith("url(") && value.indexOf(')') > 4)
                 "overflow" -> lower in setOf("visible", "hidden", "clip", "scroll", "auto")
-                "opacity", "fill-opacity", "stroke-opacity", "stop-opacity", "stroke-miterlimit", "flood-opacity" ->
-                    value.toDoubleOrNull()?.isFinite() == true
+                "opacity", "fill-opacity", "stroke-opacity", "stop-opacity", "flood-opacity" -> alphaValue(value) != null
+                "stroke-miterlimit" -> value.toDoubleOrNull()?.isFinite() == true
                 "stroke-width", "stroke-dashoffset", "font-size" -> LENGTH.matches(value)
                 "stroke-linecap" -> lower in setOf("butt", "round", "square")
                 "stroke-linejoin" -> lower in setOf("miter", "miter-clip", "arcs", "round", "bevel")

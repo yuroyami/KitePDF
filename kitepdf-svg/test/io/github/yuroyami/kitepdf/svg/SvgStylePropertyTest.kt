@@ -73,4 +73,36 @@ class SvgStylePropertyTest {
             "<rect $shape fill='url(#g)'/>"
         drawSvg(fade).assertPixel(0xFFFFFF, 50, 50, fade)
     }
+
+    /** #1354: an opacity is a number or a percentage (CSS Color 4, 3.1). */
+    @Test
+    fun opacities_in_percent_fade_the_paint() {
+        val flood = "<filter id='f' x='0' y='0' width='1' height='1' color-interpolation-filters='sRGB'><feFlood flood-color='#f00' OPACITY/></filter><rect width='100' height='100' filter='url(#f)'/>"
+        val stop = "<linearGradient id='g'><stop stop-color='#f00' OPACITY/></linearGradient><rect width='100' height='100' fill='url(#g)'/>"
+        val rows = listOf(
+            "opacity" to "<rect width='100' height='100' fill='#f00' OPACITY/>",
+            "opacity" to "<g OPACITY><rect width='100' height='100' fill='#f00'/></g>",
+            "opacity" to "<rect width='100' height='100' fill='#f00' stroke='#f00' OPACITY/>",
+            "fill-opacity" to "<rect width='100' height='100' fill='#f00' OPACITY/>",
+            "stroke-opacity" to "<path d='M0 50H100' stroke='#f00' stroke-width='100' OPACITY/>",
+            "stop-opacity" to stop,
+            "flood-opacity" to flood,
+        )
+        for ((name, row) in rows) for (form in listOf("$name='50%'", "style='$name:50%'", "$name='.5'")) {
+            val body = row.replace("OPACITY", form)
+            drawSvg(body).assertPixel(0xFF7F7F, 50, 50, body)
+        }
+        // Out of range values clamp before they multiply (CSS Color 4, 3.1).
+        val clamped = "<rect width='100' height='100' fill='#f00' fill-opacity='200%' opacity='50%'/>"
+        drawSvg(clamped).assertPixel(0xFF7F7F, 50, 50, clamped)
+    }
+
+    /** Keywords are case-insensitive (CSS Values 4, 2.4). */
+    @Test
+    fun paint_keywords_read_in_any_case() {
+        for (attr in listOf("fill='currentcolor'", "fill='CURRENTCOLOR'", "style='fill:currentcolor'")) {
+            drawSvg("<g color='#f00'><rect width='100' height='100' $attr/></g>").assertPixel(0xFF0000, 50, 50, attr)
+        }
+        drawSvg("<rect width='100' height='100' fill='None'/>").assertPixel(0xFFFFFF, 50, 50)
+    }
 }

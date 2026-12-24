@@ -254,12 +254,12 @@ public class SvgImage private constructor(
         // it paints both a fill and a stroke: opacity applies to the element as a
         // whole, so the inner half of the stroke must not stack on the fill (CSS
         // Color 4, 3.2; #720). A filter applies the opacity itself, after it runs.
-        val ownOpacity = if (container) 1.0 else (styleOrAttr(el, "opacity")?.toDoubleOrNull() ?: 1.0).coerceIn(0.0, 1.0)
+        val opacity = SvgStyles.alphaValue(styleOrAttr(el, "opacity")) ?: 1.0
+        val ownOpacity = if (container) 1.0 else opacity
         val shapeGroup = !container && ownOpacity < 1.0 && styleOrAttr(el, "filter") == null &&
             (resolved.fill != null || resolved.fillRef != null) && (resolved.stroke != null || resolved.strokeRef != null) && resolved.strokeW > 0.0
         val paint = if (shapeGroup) resolved.copy(opacity = parent.opacity) else resolved
-        val groupAlpha = if (container) (styleOrAttr(el, "opacity")?.toDoubleOrNull() ?: 1.0).coerceIn(0.0, 1.0)
-            else if (shapeGroup) ownOpacity else 1.0
+        val groupAlpha = if (container) opacity else if (shapeGroup) ownOpacity else 1.0
         // Compositing and Blending 1, 3.2 and 3.3: mix-blend-mode blends what the element draws
         // with what is under it, and isolation stops the blends inside a group at its edge.
         val blend = blendModeOf(styleOrAttr(el, "mix-blend-mode"))
@@ -1383,7 +1383,7 @@ public class SvgImage private constructor(
             doubleArrayOf(minOf(a[0], b[0]), minOf(a[1], b[1]), maxOf(a[2], b[2]), maxOf(a[3], b[3]))
         }
         // A shape folds its own opacity into its paint, which must wait until the filter has run.
-        val alpha = if (container) 1.0 else (styleOrAttr(el, "opacity")?.toDoubleOrNull() ?: 1.0).coerceIn(0.0, 1.0)
+        val alpha = if (container) 1.0 else SvgStyles.alphaValue(styleOrAttr(el, "opacity")) ?: 1.0
         val content = (if (container) paint else paint.copy(opacity = parent.opacity)).copy(filterDepth = paint.filterDepth + 1)
         return FilterUse(stages, region, blank, alpha, content)
     }
@@ -1493,7 +1493,7 @@ public class SvgImage private constructor(
             val current = raw.equals("currentColor", ignoreCase = true)
             val rgb = if (current) own.current else CssValues.color(raw) ?: CssValues.color(fallback) ?: RgbColor.BLACK
             val alpha = if (current) 1.0 else CssValues.alpha(raw) ?: 1.0
-            val opacity = opacityName?.let { styleOrAttr(e, it)?.toDoubleOrNull() } ?: 1.0
+            val opacity = opacityName?.let { SvgStyles.alphaValue(styleOrAttr(e, it)) } ?: 1.0
             return floatArrayOf(rgb.r.toFloat(), rgb.g.toFloat(), rgb.b.toFloat()) to (alpha * opacity).coerceIn(0.0, 1.0)
         }
         val p: FilterPrimitive = when (e.tag.lowercase()) {
@@ -1919,7 +1919,7 @@ public class SvgImage private constructor(
             strokeW = declaration("stroke-width")?.let { parseLen(it, fontSize, percentageBase("stroke-width", p)) } ?: p.strokeW,
             // A container's opacity composites it as a group in walk, so only a
             // single shape multiplies its own opacity into the paint (#91).
-            opacity = if (container) p.opacity else (declaration("opacity")?.toDoubleOrNull() ?: 1.0) * p.opacity,
+            opacity = if (container) p.opacity else (SvgStyles.alphaValue(declaration("opacity")) ?: 1.0) * p.opacity,
             evenOdd = when (declaration("fill-rule")) {
                 "evenodd" -> true
                 "nonzero" -> false
@@ -1928,8 +1928,8 @@ public class SvgImage private constructor(
             current = current, currentAlpha = currentAlpha,
             fillRef = if (fillRaw != null) urlRef(fillRaw) else p.fillRef,
             strokeRef = if (strokeRaw != null) urlRef(strokeRaw) else p.strokeRef,
-            fillOpacity = declaration("fill-opacity")?.toDoubleOrNull() ?: p.fillOpacity,
-            strokeOpacity = declaration("stroke-opacity")?.toDoubleOrNull() ?: p.strokeOpacity,
+            fillOpacity = SvgStyles.alphaValue(declaration("fill-opacity")) ?: p.fillOpacity,
+            strokeOpacity = SvgStyles.alphaValue(declaration("stroke-opacity")) ?: p.strokeOpacity,
             fillAlpha = paintAlpha(fillRaw, p.fillAlpha, currentAlpha),
             strokeAlpha = paintAlpha(strokeRaw, p.strokeAlpha, currentAlpha),
             fontSize = fontSize,

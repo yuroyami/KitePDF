@@ -134,11 +134,7 @@ internal object SvgGradient {
     }
 
     /** A `stop-opacity` from 0 to 1, as a number or a percentage. Anything else is opaque. */
-    private fun opacityOf(raw: String?): Double {
-        val s = raw?.trim() ?: return 1.0
-        val value = if (s.endsWith("%")) s.dropLast(1).toDoubleOrNull()?.div(100.0) else s.toDoubleOrNull()
-        return value?.takeIf(Double::isFinite)?.coerceIn(0.0, 1.0) ?: 1.0
-    }
+    private fun opacityOf(raw: String?): Double = SvgStyles.alphaValue(raw) ?: 1.0
 
     /** Stops to a stitched exponential function, PDF's own multi-stop shape, with [values] of each stop. */
     private fun functionOf(stops: List<Stop>, values: (Stop) -> DoubleArray): KiteFunction? {
