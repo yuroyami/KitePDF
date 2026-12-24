@@ -3,6 +3,7 @@ package io.github.yuroyami.kitepdf.svg
 import io.github.yuroyami.kitecanvas.vector.KiteMatrix
 import io.github.yuroyami.kitepdf.core.KitePage
 import io.github.yuroyami.kitepdf.core.KiteRectangle
+import io.github.yuroyami.kitepdf.core.drawUnpaintedText
 import io.github.yuroyami.kitepdf.core.compression.KiteGzip
 import io.github.yuroyami.kitepdf.core.render.KiteCanvas
 import io.github.yuroyami.kitepdf.core.render.KiteDisplayList
@@ -36,15 +37,18 @@ public class SvgCanvas private constructor(
     /** The image as it is now: the same bytes for the same drawing. More can be drawn after this. */
     public fun toByteArray(): ByteArray = toByteArray("")
 
-    /** As above, with [last], some markup, over the drawing. */
-    internal fun toByteArray(last: String): ByteArray {
+    /** Adds the text that [page] has and did not draw here. */
+    internal fun unpaintedTextOf(page: KitePage): Unit = page.drawUnpaintedText(list, list)
+
+    /** As above, with [last], some markup, over the drawing, and each unit of the drawing [pointsPerUnit] points large. */
+    internal fun toByteArray(last: String, pointsPerUnit: Double = 1.0): ByteArray {
         val writer = SvgWriter(options, KiteRectangle(0.0, 0.0, width, height), SvgIds())
         writer.write(list.items)
         val out = StringBuilder()
         val w = width.toPlainDecimal(4)
         val h = height.toPlainDecimal(4)
-        out.append("<svg xmlns=\"").append(SVG_NS).append("\" width=\"").append(w).append(options.unit.suffix)
-            .append("\" height=\"").append(h).append(options.unit.suffix).append("\" viewBox=\"0 0 ").append(w).append(' ').append(h).append("\">\n")
+        out.append("<svg xmlns=\"").append(SVG_NS).append("\" width=\"").append((width * pointsPerUnit).toPlainDecimal(4)).append(options.unit.suffix)
+            .append("\" height=\"").append((height * pointsPerUnit).toPlainDecimal(4)).append(options.unit.suffix).append("\" viewBox=\"0 0 ").append(w).append(' ').append(h).append("\">\n")
         if (writer.defs.isNotEmpty()) out.append("<defs>\n").append(writer.defs).append("</defs>\n")
         out.append(writer.body).append(last).append("</svg>\n")
         val bytes = out.toString().encodeToByteArray()
@@ -62,7 +66,9 @@ public class SvgCanvas private constructor(
 /**
  * This page as an SVG image, whatever format the page is of: a PDF, a book, a comic, an XPS or another
  * SVG. Lines, shapes, gradients, clips, masks and text stay what they are, so the image is sharp at
- * every size. The few things that SVG cannot say, such as a mesh of colours, become pixels.
+ * every size. The few things that SVG cannot say, such as a mesh of colours, become pixels. Text that
+ * the page has and does not draw, such as the recognized text of a scan, is in the image where
+ * [SvgOptions.text] keeps text, and nobody sees it.
  *
  * ```kotlin
  * val svg = document.pages[0].toSvg()
@@ -74,7 +80,8 @@ public class SvgCanvas private constructor(
 public fun KitePage.toSvg(options: SvgOptions = SvgOptions()): ByteArray {
     val canvas = SvgCanvas(displayWidth, displayHeight, options)
     renderTo(canvas, displayToDeviceBase())
-    return canvas.toByteArray(if (options.links) linkMarkup(this) else "")
+    if (options.text != SvgTextMode.Outlines) canvas.unpaintedTextOf(this)
+    return canvas.toByteArray(if (options.links) linkMarkup(this) else "", pointsPerUnit)
 }
 
 /** A rectangle that shows nothing over each link that leaves the document. A place in the document has no address outside it. */
