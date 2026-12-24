@@ -1,15 +1,20 @@
 package io.github.yuroyami.kitepdf.skia
 
 import io.github.yuroyami.kitepdf.PdfPage
+import io.github.yuroyami.kitepdf.core.KitePage
+import io.github.yuroyami.kitepdf.core.rasterGeometry
 import io.github.yuroyami.kitepdf.core.render.KITE_DEFAULT_MAX_RASTER_PIXELS
-import io.github.yuroyami.kitepdf.rasterGeometry
+import io.github.yuroyami.kitepdf.core.render.ReaderTheme
+import io.github.yuroyami.kitepdf.core.render.RgbColor
 import org.jetbrains.skia.Color
 import org.jetbrains.skia.EncodedImageFormat
 import org.jetbrains.skia.Image
 import org.jetbrains.skia.Surface
 
 /**
- * Headless raster output for a [PdfPage] using Skia (no Compose).
+ * Headless raster output for a page of any format using Skia (no Compose). A
+ * [PdfPage] has overloads of its own, which draw the same image as those for a
+ * [KitePage].
  *
  * Typical use cases:
  *
@@ -20,9 +25,9 @@ import org.jetbrains.skia.Surface
  *    JavaFX) by drawing the returned [Image] / [ByteArray] through their
  *    own image APIs.
  *
- * The result is a sRGB raster sized by [PdfPage.rasterGeometry] (rotation,
- * crop box and `/UserUnit` all included), at [scale] device pixels per PDF
- * user-space point. Pass `scale = 2.0` for retina / "2× density" thumbnails.
+ * The result is a sRGB raster sized by [KitePage.rasterGeometry] (for a PDF
+ * page, rotation, crop box and `/UserUnit` all included), at [scale] device
+ * pixels per point. Pass `scale = 2.0` for retina / "2× density" thumbnails.
  */
 public object PdfPageRasterizer {
 
@@ -43,15 +48,30 @@ public object PdfPageRasterizer {
         scale: Double = 1.0,
         background: Int = Color.WHITE,
         maxPixels: Long,
+    ): Image = renderToImage(page, scale, background, theme = null, maxPixels = maxPixels)
+
+    /**
+     * Renders a page of any format into a new Skia [Image] at [scale] pixels per point. The caller
+     * owns the image and closes it. A [theme] draws the page in its colours, on its own paper
+     * instead of [background], where 0 is transparent. An image of more than [maxPixels] pixels
+     * throws an [IllegalArgumentException] before it is allocated.
+     */
+    public fun renderToImage(
+        page: KitePage,
+        scale: Double = 1.0,
+        background: Int = Color.WHITE,
+        theme: ReaderTheme? = null,
+        maxPixels: Long = KITE_DEFAULT_MAX_RASTER_PIXELS,
     ): Image {
         val geometry = page.rasterGeometry(scale, maxPixels)
         val surface = Surface.makeRasterN32Premul(geometry.widthPx, geometry.heightPx)
         try {
             val skCanvas = surface.canvas
-            if (background != 0) skCanvas.clear(background)
+            val paper = theme?.background?.let(::skiaColor) ?: background
+            if (paper != 0) skCanvas.clear(paper)
 
-            val pdfCanvas = SkiaCanvas(skCanvas)
-            page.renderTo(pdfCanvas, geometry.deviceCtm)
+            val canvas = SkiaCanvas(skCanvas)
+            page.renderTo(theme?.wrap(canvas) ?: canvas, geometry.deviceCtm)
             return surface.makeImageSnapshot()
         } finally {
             surface.close()
@@ -71,8 +91,17 @@ public object PdfPageRasterizer {
         scale: Double = 1.0,
         background: Int = Color.WHITE,
         maxPixels: Long,
+    ): ByteArray = encodeToPng(page, scale, background, theme = null, maxPixels = maxPixels)
+
+    /** A page of any format as PNG bytes. The parameters are those of [renderToImage]. */
+    public fun encodeToPng(
+        page: KitePage,
+        scale: Double = 1.0,
+        background: Int = Color.WHITE,
+        theme: ReaderTheme? = null,
+        maxPixels: Long = KITE_DEFAULT_MAX_RASTER_PIXELS,
     ): ByteArray {
-        val image = renderToImage(page, scale, background, maxPixels)
+        val image = renderToImage(page, scale, background, theme, maxPixels)
         try {
             val data = image.encodeToData(EncodedImageFormat.PNG)
                 ?: error("Skia: failed to encode page to PNG")
@@ -84,5 +113,11 @@ public object PdfPageRasterizer {
         } finally {
             image.close()
         }
+    }
+
+    /** [c] as an opaque ARGB int, the shape a Skia colour is. */
+    private fun skiaColor(c: RgbColor): Int {
+        fun ch(v: Double) = (v.coerceIn(0.0, 1.0) * 255.0 + 0.5).toInt()
+        return (0xFF shl 24) or (ch(c.r) shl 16) or (ch(c.g) shl 8) or ch(c.b)
     }
 }

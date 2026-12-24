@@ -1,13 +1,17 @@
 package io.github.yuroyami.kitepdf.nativerenderer.difftest
 
 import io.github.yuroyami.kitepdf.KitePDF
+import io.github.yuroyami.kitepdf.PdfDocument
 import io.github.yuroyami.kitepdf.core.compression.Zlib
+import io.github.yuroyami.kitepdf.core.toRaster
 import io.github.yuroyami.kitepdf.nativerenderer.AwtPdfRasterizer
 import io.github.yuroyami.kitepdf.writer.PdfBuilder
+import io.github.yuroyami.kitepdf.writer.PdfImage
 import io.github.yuroyami.kitepdf.writer.StandardFont
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.Locale
+import java.util.Random
 import java.util.zip.Deflater
 import java.util.zip.Inflater
 import kotlin.test.Test
@@ -42,6 +46,7 @@ class BenchmarkTest {
         md.appendLine("Fastest of the timed runs after warmup (warmups and runs times KITEPDF_BENCH_SCALE = $scale). Lower ms = faster.").appendLine()
 
         benchReadPath(md)
+        benchPlainKotlin(md)
         benchWritePath(md)
         benchCodec(md)
 
@@ -67,6 +72,42 @@ class BenchmarkTest {
             val renderMs = if (page != null) bench(2, 5) { AwtPdfRasterizer.renderToImage(page, scale = 96.0 / 72.0) } else Double.NaN
             val extractMs = if (page != null) bench(2, 5) { page.extractText() } else Double.NaN
             md.appendLine("| ${f.nameWithoutExtension.take(28)} | ${f.length() / 1024} | ${fmt(openMs)} | ${fmt(renderMs)} | ${fmt(extractMs)} |")
+        }
+        md.appendLine()
+    }
+
+    /* ─── The image of common code next to AWT's (#1387) ─────────────────── */
+
+    private fun benchPlainKotlin(md: StringBuilder) {
+        val text = corpusFiles().firstOrNull { it.nameWithoutExtension == "public-joss-10604" } ?: return
+        val textPage = PdfDocument.open(text.readBytes()).pages[2]
+        // An A4 page scanned at 300 dpi.
+        val scan = PdfBuilder().page(595.0, 842.0) {
+            drawImage(PdfImage.jpeg(AwtPdfRasterizer.encodeToJpeg(textPage, scale = 300.0 / 72.0)), 0.0, 0.0, 595.0, 842.0)
+        }.build()
+        // 60,000 pieces of contour lines, 3,000 filled plots.
+        val random = Random(7)
+        val map = PdfBuilder().page(842.0, 595.0) {
+            repeat(3_000) {
+                setFillRgb(random.nextDouble(), random.nextDouble(), random.nextDouble())
+                rectangle(random.nextDouble() * 820, random.nextDouble() * 580, 14.0, 9.0).fill()
+            }
+            setLineWidth(0.3)
+            repeat(1_500) {
+                var x = random.nextDouble() * 842
+                var y = random.nextDouble() * 595
+                moveTo(x, y)
+                repeat(40) { x += random.nextDouble() * 8 - 3; y += random.nextDouble() * 8 - 4; lineTo(x, y) }
+                stroke()
+            }
+        }.build()
+        md.appendLine("## A page at scale 2: common code next to AWT").appendLine()
+        md.appendLine("| Page | KitePage.toRaster ms | AwtPdfRasterizer ms |")
+        md.appendLine("|---|---:|---:|")
+        for ((name, page) in listOf("text" to textPage, "scan" to PdfDocument.open(scan).pages[0], "map" to PdfDocument.open(map).pages[0])) {
+            val own = bench(5, 9) { page.toRaster(scale = 2.0) }
+            val awt = bench(5, 9) { AwtPdfRasterizer.renderToImage(page, scale = 2.0) }
+            md.appendLine("| $name | ${fmt(own)} | ${fmt(awt)} |")
         }
         md.appendLine()
     }
