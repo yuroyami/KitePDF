@@ -55,4 +55,22 @@ class SvgStylePropertyTest {
         val clipped = "<svg width='20' height='20'>$rect</svg>"
         drawSvg(clipped).assertPixel(0xFFFFFF, 50, 50, clipped)
     }
+
+    /** #1360: transparent is a colour, transparent black (CSS Color 4, 6.3). */
+    @Test
+    fun transparent_paints_nothing_wherever_it_is_written() {
+        val shape = "width='100' height='100'"
+        val rows = listOf(
+            "<rect $shape fill='transparent'/>",
+            "<rect $shape style='fill:transparent'/>",
+            "<style>.a{fill:Transparent}</style><rect class='a' $shape/>",
+            "<g stroke='#f00' stroke-width='90'><rect $shape fill='none' stroke='transparent'/></g>",
+            "<g stroke='#f00' stroke-width='90'><rect $shape fill='none' style='stroke:transparent'/></g>",
+            "<rect $shape style='color:transparent;fill:currentColor'/>",
+        )
+        for (row in rows) drawSvg(row).assertPixel(0xFFFFFF, 50, 50, row)
+        val fade = "<linearGradient id='g'><stop offset='0' style='stop-color:transparent'/><stop offset='1' style='stop-color:transparent'/></linearGradient>" +
+            "<rect $shape fill='url(#g)'/>"
+        drawSvg(fade).assertPixel(0xFFFFFF, 50, 50, fade)
+    }
 }

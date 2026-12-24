@@ -231,8 +231,9 @@ internal class SvgStyles(root: KiteXmlNode.Element, host: ((KiteXmlNode.Element)
             val lower = value.lowercase()
             if (lower == "inherit") return true
             return when (name) {
-                "color", "stop-color", "flood-color", "lighting-color" -> lower == "currentcolor" || CssValues.color(value) != null
-                "fill", "stroke" -> lower in setOf("none", "currentcolor") || CssValues.color(value) != null ||
+                // CSS Color 4, 6.3: transparent is a colour too, transparent black (#1360).
+                "color", "stop-color", "flood-color", "lighting-color" -> lower in setOf("currentcolor", "transparent") || CssValues.color(value) != null
+                "fill", "stroke" -> lower in setOf("none", "currentcolor", "transparent") || CssValues.color(value) != null ||
                     (value.startsWith("url(") && value.indexOf(')') > 4)
                 "fill-rule", "clip-rule" -> lower in setOf("nonzero", "evenodd")
                 "marker", "marker-start", "marker-mid", "marker-end" -> lower == "none" || (lower.startsWith("url(") && value.indexOf(')') > 4)

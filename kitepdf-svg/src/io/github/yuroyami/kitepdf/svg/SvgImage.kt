@@ -189,6 +189,8 @@ public class SvgImage private constructor(
         val opacity: Double = 1.0,
         val evenOdd: Boolean = false,
         val current: RgbColor = RgbColor.BLACK,
+        /** The alpha of `color`, which `currentColor` carries along. */
+        val currentAlpha: Double = 1.0,
         /** `url(#id)` paint servers, resolved when the shape is painted. */
         val fillRef: String? = null,
         val strokeRef: String? = null,
@@ -1900,7 +1902,10 @@ public class SvgImage private constructor(
         // Inherited paint properties use the parent's computed value, including
         // relative lengths and paint-server references (CSS 2.2, 6.2, #89).
         fun declaration(name: String): String? = styleOrAttr(el, name)?.takeUnless { it.equals("inherit", ignoreCase = true) }
-        val current = declaration("color")?.let { CssValues.color(it) } ?: p.current
+        val colorRaw = declaration("color")?.takeUnless { it.trim().equals("currentcolor", ignoreCase = true) }
+        // CssValues.color answers null for transparent, whose alpha of 0 then hides the black (CSS Color 4, 6.3).
+        val currentAlpha = colorRaw?.let { CssValues.alpha(it) } ?: p.currentAlpha
+        val current = colorRaw?.let { CssValues.color(it) ?: if (CssValues.alpha(it) == 0.0) RgbColor.BLACK else null } ?: p.current
         val fillRaw = declaration("fill")
         val strokeRaw = declaration("stroke")
         // em lengths resolve against this element's font size, and font-size itself
@@ -1920,13 +1925,13 @@ public class SvgImage private constructor(
                 "nonzero" -> false
                 else -> p.evenOdd
             },
-            current = current,
+            current = current, currentAlpha = currentAlpha,
             fillRef = if (fillRaw != null) urlRef(fillRaw) else p.fillRef,
             strokeRef = if (strokeRaw != null) urlRef(strokeRaw) else p.strokeRef,
             fillOpacity = declaration("fill-opacity")?.toDoubleOrNull() ?: p.fillOpacity,
             strokeOpacity = declaration("stroke-opacity")?.toDoubleOrNull() ?: p.strokeOpacity,
-            fillAlpha = paintAlpha(fillRaw, p.fillAlpha),
-            strokeAlpha = paintAlpha(strokeRaw, p.strokeAlpha),
+            fillAlpha = paintAlpha(fillRaw, p.fillAlpha, currentAlpha),
+            strokeAlpha = paintAlpha(strokeRaw, p.strokeAlpha, currentAlpha),
             fontSize = fontSize,
             fontSpec = fontSpecOf(
                 declaration("font-family"), declaration("font-weight"),
@@ -1993,11 +1998,12 @@ public class SvgImage private constructor(
 
     /**
      * The alpha of the colour [raw] names, which multiplies with `fill-opacity` or `stroke-opacity`
-     * (SVG 2, 13.2; CSS Color 4, 4.2 and 5.2; #723). 1 for a paint server or `currentColor`.
+     * (SVG 2, 13.2; CSS Color 4, 4.2 and 5.2; #723). 1 for a paint server, and that of `color` for `currentColor`.
      */
-    private fun paintAlpha(raw: String?, inherited: Double): Double = when {
+    private fun paintAlpha(raw: String?, inherited: Double, current: Double): Double = when {
         raw == null -> inherited
-        raw == "none" || raw == "currentColor" || raw.startsWith("url(") -> 1.0
+        raw == "currentColor" -> current
+        raw == "none" || raw.startsWith("url(") -> 1.0
         else -> CssValues.color(raw)?.let { CssValues.alpha(raw)?.coerceIn(0.0, 1.0) ?: 1.0 } ?: inherited
     }
 
