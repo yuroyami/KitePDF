@@ -65,7 +65,7 @@ import io.github.yuroyami.kitepdf.writer.PdfEditor
  * including the same page, simultaneously.
  */
 public class PdfDocument private constructor(
-    public val version: String,
+    private val headerVersion: String,
     private val file: PdfFile,
     @property:KiteRawApi public val xref: Map<Long, XrefEntry>,
     @property:KiteRawApi public val trailer: PdfDictionary,
@@ -76,6 +76,18 @@ public class PdfDocument private constructor(
      */
     internal val isRepaired: Boolean = false,
 ) : IndirectResolver, KiteDocument {
+
+    /**
+     * The version of PDF that the document conforms to, such as `1.7`: the header's, or the
+     * catalog's `/Version` when that one is later, as an incremental update states it because it
+     * cannot change the header (ISO 32000-1, 7.5.2 and 7.7.2, Table 28; #1168). A file with no
+     * readable header counts as `1.4`.
+     */
+    public val version: String by lazy {
+        val stated = runCatching { (catalog["Version"]?.resolve(this) as? PdfName)?.value }.getOrNull()
+            ?.let(::versionNumber) ?: return@lazy headerVersion
+        if (isLaterVersion(stated, headerVersion)) stated else headerVersion
+    }
 
     /**
      * A copy of the document's bytes. Mutating it cannot affect this
@@ -891,7 +903,7 @@ public class PdfDocument private constructor(
         if (end <= 0 || end > file.size) return null
         val revision = file.prefix(end)
         val chain = parseWithPrevChain(revision.reader())
-        PdfDocument(version, revision, chain.entries, chain.trailer, security).takeIf { isStructurallyUsable(it) }
+        PdfDocument(headerVersion, revision, chain.entries, chain.trailer, security).takeIf { isStructurallyUsable(it) }
     }.getOrNull()
 
     /** Look up a form field by its fully-qualified name; null if not present. */
@@ -1593,18 +1605,23 @@ public class PdfDocument private constructor(
             val signature = "%PDF-".encodeToByteArray()
             for (i in 0 until minOf(1024L, reader.sizeLong - signature.size).toInt()) {
                 if (reader.matches(signature, at = i)) {
-                    val sb = StringBuilder()
-                    var p = i + signature.size
-                    while (p < reader.sizeLong && p < i + signature.size + 8) {
-                        val b = reader.byteAt(p)
-                        if (b == '\r'.code || b == '\n'.code) break
-                        sb.append(b.toChar())
-                        p++
-                    }
-                    return sb.toString()
+                    val start = i + signature.size
+                    val text = CharArray(8) { reader.byteAt(start + it).coerceAtLeast(0).toChar() }.concatToString()
+                    return versionNumber(text) ?: throw PdfFormatException("PDF header without a version")
                 }
             }
             throw PdfFormatException("PDF header not found")
+        }
+
+        /** The version number that [text] starts with, such as `1.4` of `1.4 %comment`, or null (#1168). */
+        private fun versionNumber(text: String): String? = VERSION_NUMBER.find(text)?.value
+
+        private val VERSION_NUMBER = Regex("^[0-9]+\\.[0-9]+")
+
+        private fun isLaterVersion(a: String, b: String): Boolean {
+            val (majorA, minorA) = a.split('.').map { it.toLongOrNull() ?: 0L }
+            val (majorB, minorB) = b.split('.').map { it.toLongOrNull() ?: 0L }
+            return if (majorA != majorB) majorA > majorB else minorA > minorB
         }
     }
 }
