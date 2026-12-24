@@ -1177,7 +1177,7 @@ public class PageRenderer(
         // MuPDF's cycle check for XObjects does. The object number tells it, since the resolver may
         // read the stream again; a form without a number is told by its stream (#1069).
         val key: Any = objectNumber ?: formStream
-        if (activeForms.any { it === key || (it is Long && it == key) } || !canNest()) return
+        if (isBeingDrawn(key) || !canNest()) return
         activeForms.addLast(key)
         formDepth++
         dispatchedOps += formDrawCost(formDepth)
@@ -1188,6 +1188,8 @@ public class PageRenderer(
             activeForms.removeLast()
         }
     }
+
+    private fun isBeingDrawn(key: Any): Boolean = activeForms.any { it === key || (it is Long && it == key) }
 
     /** The forms being drawn, each by its object number, or by its stream when it has none (#1069). */
     private val activeForms = ArrayDeque<Any>()
@@ -1743,14 +1745,21 @@ public class PageRenderer(
 
     /** Runs a text-showing operator (ISO 32000-1, 9.4.3, Table 109). */
     private fun showTextOperator(operator: String, a: List<PdfObject>, state: GraphicsStack) {
+        if (operator != "Tj" && operator != "TJ") startNextLine(operator, a, state)
+        val shown = if (operator == "\"") a.lastOrNull() else a.firstOrNull()
         if (operator == "TJ") {
-            (a.firstOrNull() as? PdfArray)?.let { arr -> element(state) { showTextArray(state, arr) } }
-            return
+            if (shown is PdfArray) element(state) { showTextArray(state, shown) }
+        } else if (shown is PdfString) {
+            showString(state, shown)
         }
+    }
+
+    private fun showString(state: GraphicsStack, string: PdfString) = element(state) { showText(state, string.bytes) }
+
+    /** What `'` and `"` do before they show their string (ISO 32000-1, 9.4.3, Table 109). */
+    private fun startNextLine(operator: String, a: List<PdfObject>, state: GraphicsStack) {
         if (operator == "\"") state.mutateText { it.copy(wordSpacing = num(a, 0), charSpacing = num(a, 1)) }
-        if (operator != "Tj") moveText(state, 0.0, -state.current.text.leading, setLeading = false)
-        val shown = (if (operator == "\"") a.lastOrNull() else a.firstOrNull()) as? PdfString ?: return
-        element(state) { showText(state, shown.bytes) }
+        moveText(state, 0.0, -state.current.text.leading, setLeading = false)
     }
 
     private fun showTextArray(state: GraphicsStack, array: PdfArray) {
@@ -2533,14 +2542,11 @@ public class PageRenderer(
         // The transfer function maps the paint's colours before the mask gates it (ISO 32000-1, 10.4, #909).
         val transfer = state.transfer
         val paint = if (transfer == null) unmapped else ({ withTransfer(transfer, unmapped) })
-        val mask = state.softMask as? SoftMask.MaskGroup
-        if (mask == null) {
+        val memo = maskPaintOf(state)
+        if (memo == null) {
             paint(); return
         }
-        // The mask lives in the coordinate system in force when gs set it, so a
-        // later cm moves the content, never the mask (ISO 32000-1, 11.6.5.2, #67).
-        val baseCtm = state.softMaskCtm ?: state.ctm
-        val memo = lastMaskPaint?.takeIf { it.mask === mask && it.baseCtm == baseCtm } ?: maskPaint(mask, baseCtm).also { lastMaskPaint = it }
+        val mask = memo.mask
         // Without a transfer function, the overload that every canvas and wrapper knows.
         // A wrapper that delegates with `by` sends the other overload past itself.
         if (memo.transfer == null) {
@@ -2548,6 +2554,15 @@ public class PageRenderer(
         } else {
             canvas.applySoftMask(mask.kind, memo.maskBBox, memo.maskCtm, memo.transfer, paint, memo.renderMask)
         }
+    }
+
+    /** The soft mask of [state], or null when it has none. */
+    private fun maskPaintOf(state: GraphicsState): MaskPaint? {
+        val mask = state.softMask as? SoftMask.MaskGroup ?: return null
+        // The mask lives in the coordinate system in force when gs set it, so a
+        // later cm moves the content, never the mask (ISO 32000-1, 11.6.5.2, #67).
+        val baseCtm = state.softMaskCtm ?: state.ctm
+        return lastMaskPaint?.takeIf { it.mask === mask && it.baseCtm == baseCtm } ?: maskPaint(mask, baseCtm).also { lastMaskPaint = it }
     }
 
     /**
@@ -2604,9 +2619,7 @@ public class PageRenderer(
             // colour paints over the whole page before the group does. Some backends
             // mask past the mask box, and there the backdrop must show too.
             if (backdrop != null) {
-                val b = if (pageCropBox != null) pageBoxIn(maskCtm) else maskBBox
-                val box = KitePath.Builder().apply { rectangle(b.left, b.bottom, b.right - b.left, b.top - b.bottom) }.build()
-                childCanvas.fillPath(box, maskCtm, backdrop, evenOdd = false, alpha = 1.0, blendMode = KiteBlendMode.Normal)
+                paintMaskBackdrop(childCanvas, if (pageCropBox != null) pageBoxIn(maskCtm) else maskBBox, maskCtm, backdrop)
             }
             // Recurse into the same renderer pipeline but onto whatever
             // canvas the backend handed us. The mask group's content
@@ -2811,6 +2824,11 @@ public class PageRenderer(
         return io.github.yuroyami.kitepdf.core.KiteRectangle(xs.min(), ys.min(), xs.max(), ys.max())
     }
 
+    private fun paintMaskBackdrop(target: KiteCanvas, b: io.github.yuroyami.kitepdf.core.KiteRectangle, maskCtm: KiteMatrix, color: RgbColor) {
+        val box = KitePath.Builder().apply { rectangle(b.left, b.bottom, b.right - b.left, b.top - b.bottom) }.build()
+        target.fillPath(box, maskCtm, color, evenOdd = false, alpha = 1.0, blendMode = KiteBlendMode.Normal)
+    }
+
     private fun renderMaskGroup(formStream: PdfStream, target: KiteCanvas, baseCtm: KiteMatrix) {
         // The state starts from the CALLER's CTM (device transform included:
         // starting from IDENTITY rendered the mask unflipped and unscaled,
@@ -2826,13 +2844,20 @@ public class PageRenderer(
         activeMaskGroups.add(formStream)
         val sub = maskRenderer(target)
         try {
-            sub.renderFormXObjectExternally(formStream, GraphicsStack(GraphicsState(ctm = baseCtm)))
+            sub.renderFormXObjectExternally(formStream, freshState(baseCtm))
         } finally {
-            activeMaskGroups.removeAt(activeMaskGroups.lastIndex)
-            dispatchedOps = sub.dispatchedOps
-            nestingCapWarned = sub.nestingCapWarned
-            if (sub.cancelled) cancelled = true
+            leaveMaskGroup(sub)
         }
+    }
+
+    // Functions of their own, so that their frames are gone while a mask renders, which can hold masks (#1069).
+    private fun freshState(ctm: KiteMatrix) = GraphicsStack(GraphicsState(ctm = ctm))
+
+    private fun leaveMaskGroup(sub: PageRenderer) {
+        activeMaskGroups.removeAt(activeMaskGroups.lastIndex)
+        dispatchedOps = sub.dispatchedOps
+        nestingCapWarned = sub.nestingCapWarned
+        if (sub.cancelled) cancelled = true
     }
 
     // We need a sub-renderer so the mask paints into [target] rather
@@ -2976,43 +3001,68 @@ public class PageRenderer(
     private fun showText(state: GraphicsStack, bytes: ByteArray) {
         val t = state.current.text
         if (bytes.isEmpty()) return
-        val hScale = t.horizontalScaling / 100.0
-
         // Text shown before any Tf uses the missing-font substitute as well.
         val font = t.font ?: missingFont
 
-        // Combined text-space-to-user-space matrix:
-        //   text matrix × CTM, with font size + horizontal scale already
-        //   baked in to the per-glyph advance.
-        val pageMatrix = state.current.ctm
-        val textMatrix = t.textMatrix
-        // text-space → device = text matrix THEN current CTM. Since
-        // concat(other) applies `other` first, that's pageMatrix.concat(textMatrix)
-        // (NOT the reverse, which would apply the device matrix first and fling
-        // the text off-page). The text-space pre-transform bakes in the horizontal
-        // scaling (Tz) on x and the rise (Ts) on y, so condensed/expanded type
-        // renders at the right glyph proportions, not just the right spacing.
-        // text-space → user-space (Tm + Tz + Ts, without the CTM). Stroking uses
-        // this + s.ctm separately so the stroke width scales by the CTM only, as
-        // the spec prescribes; drawText takes the fully-combined finalMatrix.
-        val textToUser = textMatrix.concat(KiteMatrix(hScale, 0.0, 0.0, 1.0, 0.0, t.rise))
-        val finalMatrix = pageMatrix.concat(textToUser)
-
         // Type3 fonts draw by replaying char-proc content streams.
-        type3Data[font]?.let { data ->
-            showTextType3(state, font, bytes, t, data, textToUser)
+        val data = type3Data[font]
+        if (data != null) {
+            showTextType3(state, font, bytes, t, data, textToUser(t))
             return
         }
 
-        showTextGlyphs(state, font, bytes, t, textMatrix, hScale, textToUser, finalMatrix)
+        val run = layOutText(state, font, bytes, t, textToUser(t))
+        if (!run.hidden) paintText(run, state)
+        state.mutateText { it.copy(textMatrix = it.textMatrix.concat(run.advance)) }
     }
 
-    /** The rest of [showText], for a font whose glyphs are outlines or the host's. A frame of its own, since a Type 3 glyph nests (#1069). */
-    private fun showTextGlyphs(
-        state: GraphicsStack, font: PdfFont, bytes: ByteArray, t: TextState,
-        textMatrix: KiteMatrix, hScale: Double, textToUser: KiteMatrix, finalMatrix: KiteMatrix,
+    /**
+     * Text space to user space: the text matrix, Tz and Ts, without the CTM. Since `concat(other)` applies
+     * `other` first, the horizontal scaling (Tz) on x and the rise (Ts) on y go in before the text matrix, so
+     * condensed or expanded type has the right glyph proportions, not just the right spacing. Stroking uses
+     * this and the CTM apart, so the stroke width scales by the CTM only, as the spec prescribes.
+     */
+    private fun textToUser(t: TextState): KiteMatrix =
+        t.textMatrix.concat(KiteMatrix(t.horizontalScaling / 100.0, 0.0, 0.0, 1.0, 0.0, t.rise))
+
+    /**
+     * One string laid out in a font whose glyphs are outlines or the host's, with what painting it needs. The
+     * soft mask of a paint can hold a page of its own, so the layout is done, and its frame gone, when the
+     * painting starts (#1069).
+     */
+    private class TextRun(
+        val font: PdfFont,
+        val text: TextState,
+        /** True inside hidden optional content, where the text only moves the pen. */
+        val hidden: Boolean,
+        val fills: Boolean,
+        val strokes: Boolean,
+        /** The glyphs, and the same ones as a column shows them. */
+        val glyphs: List<TextGlyph>,
+        val painted: List<TextGlyph>,
+        val vertical: VerticalRun?,
+        /** The glyphs with the outlines to stroke, clip and fill with a pattern, of [shapeUnits] to the em. */
+        val shapes: List<TextGlyph>,
+        val shapeUnits: Int,
+        /** Whether [shapes] have outlines at all. */
+        val hasShapes: Boolean,
+        val patternFill: Boolean,
+        val overprintFill: Boolean,
+        /** The maps from user space and from text space to the device, and from text space to user space. */
+        val pageMatrix: KiteMatrix,
+        val textToDevice: KiteMatrix,
+        val textToUser: KiteMatrix,
+        /** How far the run moves the text matrix. */
+        val advance: KiteMatrix,
     ) {
-        val pageMatrix = state.current.ctm
+        val unitsPerEm: Int get() = font.unitsPerEm ?: 1000
+    }
+
+    private fun layOutText(
+        state: GraphicsStack, font: PdfFont, bytes: ByteArray, t: TextState, textToUser: KiteMatrix,
+    ): TextRun {
+        val textMatrix = t.textMatrix
+        val hScale = t.horizontalScaling / 100.0
         // Text render mode (Tr, §9.3.3): 3 = invisible; 7 = clip only (no paint).
         //   fill component:   modes 0,2,4,6
         //   stroke component: modes 1,2,5,6
@@ -3044,89 +3094,97 @@ public class PageRenderer(
         // A host face draws a column in its vertical presentation forms, and extraction keeps the text (#471).
         val painted = if (vertical != null && !font.hasOutlines) VerticalForms.of(glyphs) else glyphs
 
-        // One run to the canvas. A vertical run goes glyph by glyph to a canvas that
-        // paints, and as one column to a canvas that reads text, so its line runs down.
-        fun drawRun(color: RgbColor, alpha: Double, unitsPerEm: Int, hasOutlines: Boolean, blendMode: KiteBlendMode = state.current.blendMode) {
-            when {
-                vertical == null -> canvas.drawGlyphs(
-                    glyphs, t.fontSize, unitsPerEm, hasOutlines, font.fontSpec, finalMatrix, color,
-                    alpha = alpha, blendMode = blendMode,
-                )
-                canvas.resolvesGlyphOutlines -> for ((i, glyph) in painted.withIndex()) {
-                    canvas.drawGlyphs(
-                        listOf(glyph), t.fontSize, unitsPerEm, hasOutlines, font.fontSpec,
-                        pageMatrix.concat(vertical.placements[i]), color,
-                        alpha = alpha, blendMode = blendMode,
-                    )
-                }
-                else -> canvas.drawGlyphs(
-                    vertical.column, t.fontSize, unitsPerEm, hasOutlines, font.fontSpec,
-                    pageMatrix.concat(vertical.columnMatrix), color,
-                    alpha = alpha, blendMode = blendMode,
-                )
+        // A pattern fills the glyph shapes, as it fills a path (ISO 32000-1, 8.7.3.1 and 9.3.6).
+        val fillPattern = state.current.fillPattern
+        val patternFill = doFill && canvas.resolvesGlyphOutlines &&
+            (fillPattern is KitePattern.Shading || fillPattern is KitePattern.Tiling)
+        // A font without a program strokes, clips and fills with a pattern through the
+        // outlines of the host face that stands in for it (ISO 32000-1, 9.3.6 and 9.6.2.2, #85).
+        val overprintFill = doFill && canvas.resolvesGlyphOutlines &&
+            Overprint.inks(state.current, fill = true, outputIntent?.space) != null
+        val hostShapes = if (!hidden && (doStroke || doClip || patternFill || overprintFill) && !font.hasOutlines) hostOutlined(painted, font) else null
+        val shapes = hostShapes ?: glyphs
+        val shapeUnits = if (hostShapes != null) HOST_UNITS_PER_EM else font.unitsPerEm ?: 1000
+        if (doClip && !hidden) accumulateTextClip(shapes, font, t, textToUser, state.current.ctm, shapeUnits, vertical?.placements)
+        return TextRun(
+            font, t, hidden, doFill, doStroke, glyphs, painted, vertical, shapes, shapeUnits,
+            hasShapes = font.hasOutlines || hostShapes != null, patternFill = patternFill, overprintFill = overprintFill,
+            pageMatrix = state.current.ctm, textToDevice = state.current.ctm.concat(textToUser), textToUser = textToUser,
+            // Advance Tm by the total width of this run. The advance is in text space,
+            // so translate first then apply the text matrix (see moveText), otherwise a
+            // size-in-Tm run advances in output space and the next run on the line overlaps.
+            advance = if (vertical != null) KiteMatrix.translation(0.0, vertical.displacement)
+            else KiteMatrix.translation(totalAdvance(glyphs, t), 0.0),
+        )
+    }
+
+    private fun paintText(run: TextRun, state: GraphicsStack) {
+        // Text mode 2 and 6 fill and stroke as one operator, as B does (#1072).
+        if (run.fills && run.strokes && canvas.resolvesGlyphOutlines && run.hasShapes) {
+            fillAndStroke(state, { shapesOf(run)?.build() }, { fillText(run, state) }, { strokeText(run, state) })
+        } else {
+            fillText(run, state)
+            strokeText(run, state)
+        }
+    }
+
+    private fun fillText(run: TextRun, state: GraphicsStack) {
+        if (run.fills && !state.current.fillColorSpace.paintsNothing && state.current.fillPattern !is KitePattern.Unsupported) {
+            // Without any glyph shape, the run keeps the colour the pattern falls back to.
+            val shapePath = if (run.patternFill) shapesOf(run) else null
+            if (shapePath != null) paintFill(shapePath, state, evenOdd = false)
+            else withSoftMask(state.current) { fillGlyphs(run, state.current) }
+        } else if (!canvas.resolvesGlyphOutlines) {
+            // A canvas that reads text gets the runs that fill nothing too: an OCR layer
+            // (mode 3), outlined and clipping text are text all the same (9.3.6, #274).
+            drawRun(run, state.current.fillColor, state.current.fillAlpha, run.unitsPerEm, run.font.hasOutlines, state.current.blendMode)
+        }
+    }
+
+    private fun fillGlyphs(run: TextRun, s: GraphicsState) {
+        val paint = { mode: KiteBlendMode -> drawRun(run, s.fillColor, s.fillAlpha, run.unitsPerEm, run.font.hasOutlines, mode) }
+        val bounds = if (run.overprintFill) shapesOf(run)?.build() else null
+        if (bounds == null || !overprinted(bounds, s, fill = true, paint)) paint(s.blendMode)
+    }
+
+    private fun strokeText(run: TextRun, state: GraphicsStack) {
+        if (!run.strokes || state.current.strokeColorSpace.paintsNothing) return
+        if (run.hasShapes) {
+            strokeTextGlyphs(state, run.text, run.shapes, run.shapeUnits, run.textToUser, run.vertical?.placements)
+        } else if (!run.fills && canvas.resolvesGlyphOutlines) {
+            // This canvas has no host outlines, and a filled run beats a blank one.
+            withSoftMask(state.current) {
+                drawRun(run, state.current.strokeColor, state.current.strokeAlpha, HOST_UNITS_PER_EM, false, state.current.blendMode)
             }
         }
+    }
 
-        if (!hidden) {
-            // A pattern fills the glyph shapes, as it fills a path (ISO 32000-1, 8.7.3.1 and 9.3.6).
-            val fillPattern = state.current.fillPattern
-            val patternFill = doFill && canvas.resolvesGlyphOutlines &&
-                (fillPattern is KitePattern.Shading || fillPattern is KitePattern.Tiling)
-            // A font without a program strokes, clips and fills with a pattern through the
-            // outlines of the host face that stands in for it (ISO 32000-1, 9.3.6 and 9.6.2.2, #85).
-            val overprintFill = doFill && canvas.resolvesGlyphOutlines &&
-                Overprint.inks(state.current, fill = true, outputIntent?.space) != null
-            val hostShapes = if ((doStroke || doClip || patternFill || overprintFill) && !font.hasOutlines) hostOutlined(painted, font) else null
-            val shapes = hostShapes ?: glyphs
-            val shapeUnits = if (hostShapes != null) HOST_UNITS_PER_EM else font.unitsPerEm ?: 1000
-            val placements = vertical?.placements
-            if (doClip) accumulateTextClip(shapes, font, t, textToUser, state.current.ctm, shapeUnits, placements)
-            val fillRun = {
-                if (doFill && !state.current.fillColorSpace.paintsNothing && fillPattern !is KitePattern.Unsupported) {
-                    // Without any glyph shape, the run keeps the colour the pattern falls back to.
-                    val shapePath = if (patternFill) glyphShapes(shapes, t, textToUser, shapeUnits, placements) else null
-                    if (shapePath != null) {
-                        paintFill(shapePath, state, evenOdd = false)
-                    } else {
-                        withSoftMask(state.current) {
-                            val paint = { mode: KiteBlendMode -> drawRun(state.current.fillColor, state.current.fillAlpha, font.unitsPerEm ?: 1000, font.hasOutlines, mode) }
-                            val bounds = if (overprintFill) glyphShapes(shapes, t, textToUser, shapeUnits, placements)?.build() else null
-                            if (bounds == null || !overprinted(bounds, state.current, fill = true, paint)) paint(state.current.blendMode)
-                        }
-                    }
-                } else if (!canvas.resolvesGlyphOutlines) {
-                    // A canvas that reads text gets the runs that fill nothing too: an OCR layer
-                    // (mode 3), outlined and clipping text are text all the same (9.3.6, #274).
-                    drawRun(state.current.fillColor, state.current.fillAlpha, font.unitsPerEm ?: 1000, font.hasOutlines)
-                }
+    private fun shapesOf(run: TextRun): KitePath.Builder? =
+        glyphShapes(run.shapes, run.text, run.textToUser, run.shapeUnits, run.vertical?.placements)
+
+    // One run to the canvas. A vertical run goes glyph by glyph to a canvas that
+    // paints, and as one column to a canvas that reads text, so its line runs down.
+    private fun drawRun(run: TextRun, color: RgbColor, alpha: Double, unitsPerEm: Int, hasOutlines: Boolean, blendMode: KiteBlendMode) {
+        val vertical = run.vertical
+        val size = run.text.fontSize
+        when {
+            vertical == null -> canvas.drawGlyphs(
+                run.glyphs, size, unitsPerEm, hasOutlines, run.font.fontSpec, run.textToDevice, color,
+                alpha = alpha, blendMode = blendMode,
+            )
+            canvas.resolvesGlyphOutlines -> for ((i, glyph) in run.painted.withIndex()) {
+                canvas.drawGlyphs(
+                    listOf(glyph), size, unitsPerEm, hasOutlines, run.font.fontSpec,
+                    run.pageMatrix.concat(vertical.placements[i]), color,
+                    alpha = alpha, blendMode = blendMode,
+                )
             }
-            val strokeRun = {
-                if (doStroke && !state.current.strokeColorSpace.paintsNothing) {
-                    if (font.hasOutlines || hostShapes != null) {
-                        strokeTextGlyphs(state, t, shapes, shapeUnits, textToUser, placements)
-                    } else if (!doFill && canvas.resolvesGlyphOutlines) {
-                        // This canvas has no host outlines, and a filled run beats a blank one.
-                        withSoftMask(state.current) {
-                            drawRun(state.current.strokeColor, state.current.strokeAlpha, HOST_UNITS_PER_EM, false)
-                        }
-                    }
-                }
-            }
-            // Text mode 2 and 6 fill and stroke as one operator, as B does (#1072).
-            if (doFill && doStroke && canvas.resolvesGlyphOutlines && (font.hasOutlines || hostShapes != null)) {
-                fillAndStroke(state, { glyphShapes(shapes, t, textToUser, shapeUnits, placements)?.build() }, fillRun, strokeRun)
-            } else {
-                fillRun()
-                strokeRun()
-            }
+            else -> canvas.drawGlyphs(
+                vertical.column, size, unitsPerEm, hasOutlines, run.font.fontSpec,
+                run.pageMatrix.concat(vertical.columnMatrix), color,
+                alpha = alpha, blendMode = blendMode,
+            )
         }
-
-        // Advance Tm by the total width of this run. The advance is in text space,
-        // so translate first then apply the text matrix (see moveText), otherwise a
-        // size-in-Tm run advances in output space and the next run on the line overlaps.
-        val move = if (vertical != null) KiteMatrix.translation(0.0, vertical.displacement)
-        else KiteMatrix.translation(totalAdvance(glyphs, t), 0.0)
-        state.mutateText { it.copy(textMatrix = it.textMatrix.concat(move)) }
     }
 
     /**
