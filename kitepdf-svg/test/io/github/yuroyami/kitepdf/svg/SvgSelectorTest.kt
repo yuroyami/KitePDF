@@ -3,6 +3,7 @@ package io.github.yuroyami.kitepdf.svg
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertTrue
 
 /** The selectors that find elements to edit (#1376). */
 class SvgSelectorTest {
@@ -30,8 +31,57 @@ class SvgSelectorTest {
     }
 
     @Test
+    fun a_link_and_the_escapes_of_a_name_are_read() {
+        val more = SvgDocument.open(
+            """<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"><a id="123" href="#x"/><a id="b"/><a id="c" xlink:href="y"/><g id="&#x1F600;" class="a b"/></svg>""".encodeToByteArray(),
+        ).edit()
+        for ((selector, expected) in listOf(
+            ":link" to "123 c", "a:not(:any-link)" to "b", "#\\31 23" to "123", "#\\00003123" to "123", "#\\62" to "b", "[id='\\62 ']" to "b", "[id=B i]" to "b", "[id=\"B\"i]" to "b", "[id=b s]" to "b", "[id=B s]" to "",
+            "#\\1F600" to "\uD83D\uDE00",
+        )) assertEquals(expected, more.select(selector).map { it.id }.joinToString(" "), selector)
+    }
+
+    @Test
     fun what_is_no_selector_is_refused_with_its_place() {
-        for (bad in listOf("", "path >", "[a", "[a=", ":hover", "a b,", "g:not(", ".", "#", "a!", ":nth-child(x)")) assertFailsWith<IllegalArgumentException>(bad) { ids(bad) }
+        for (bad in listOf("", "path >", "[a", "[a=", ":hover", "a b,", "g:not(", ".", "#", "a!", ":nth-child(x)", "path::before", ":is(rect, :hover)", ":not(".repeat(100_000), ":not(".repeat(9) + "rect" + ")".repeat(9))) assertFailsWith<IllegalArgumentException>(bad) { ids(bad) }
         assertEquals("\":hover\" is no selector: the pseudo-class :hover is not known at 7", assertFailsWith<IllegalArgumentException> { ids(":hover") }.message)
+    }
+
+    /** A tree of numbers: each is under [up] and beside [beside], and [asked] counts the questions. */
+    private class Counted(val up: (Int) -> Int?, val beside: List<Int>) : SelectorTree<Int> {
+        var asked = 0
+        var lists = 0
+        override fun isNamed(e: Int, type: String): Boolean { asked++; return type == "x" }
+        override fun nameOf(e: Int): String = "x"
+        override fun hasId(e: Int, id: String): Boolean = false
+        override fun hasClass(e: Int, name: String): Boolean = false
+        override fun attribute(e: Int, name: String): String? = null
+        override fun parent(e: Int): Int? = up(e)
+        override fun siblings(e: Int): List<Int> { lists++; return beside }
+        override fun isEmpty(e: Int): Boolean = true
+        override fun isLink(e: Int): Boolean = false
+    }
+
+    @Test
+    fun a_chain_of_ancestors_asks_each_of_them_once_for_each_part() {
+        val tree = Counted({ if (it > 0) it - 1 else null }, emptyList())
+        assertEquals(false, SvgSelector.of("y " + "x ".repeat(12) + "x", tree).matches(200))
+        assertTrue(tree.asked <= 14 * 200, "${tree.asked} questions")
+        // Neither the parser nor the matcher calls itself for each part.
+        assertEquals(true, SvgSelector.of("x" + " > x".repeat(30_001), tree).matches(30_001))
+        val nested = ":is(x x ".repeat(8) + "x" + ")".repeat(8)
+        tree.asked = 0
+        assertEquals(true, SvgSelector.of("$nested, y", tree).matches(200))
+        assertTrue(tree.asked < 20_000, "${tree.asked} questions")
+    }
+
+    @Test
+    fun the_places_among_many_siblings_are_counted_once() {
+        val all = List(5_000) { it }
+        val tree = Counted({ null }, all)
+        val round = SelectorRound(tree)
+        val selector = SvgSelector.of(":nth-child(3n+1):nth-last-of-type(even):not(:only-child)", tree)
+        assertEquals(all.count { it % 3 == 0 && (5_000 - it) % 2 == 0 }, all.count { selector.matches(it, round) })
+        assertEquals(1, tree.lists)
     }
 }

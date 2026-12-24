@@ -51,8 +51,8 @@ internal object SvgReferences {
 /** The parts of a style sheet that a merge has to change. Everything else stays as it is written. */
 internal object SvgCss {
 
-    /** [css] with each selector list through [change], those inside `@media` and the like too. */
-    fun mapSelectors(css: String, change: (String) -> String): String {
+    /** [css] with each selector list through [change], those inside `@media` and the like too, as deep as [SvgStyles] reads them. */
+    fun mapSelectors(css: String, depth: Int = 0, change: (String) -> String): String {
         val out = StringBuilder(css.length + 16)
         var i = 0
         while (i < css.length) {
@@ -70,7 +70,8 @@ internal object SvgCss {
             val inside = css.substring(end + 1, close)
             when {
                 !prelude.startsWith("@") -> out.append(change(prelude)).append('{').append(inside)
-                GROUPS.any { prelude.startsWith(it, ignoreCase = true) } -> out.append(prelude).append('{').append(mapSelectors(inside, change))
+                depth < SvgStyles.MAX_NESTING && GROUPS.any { prelude.startsWith(it, ignoreCase = true) } ->
+                    out.append(prelude).append('{').append(mapSelectors(inside, depth + 1, change))
                 else -> out.append(prelude).append('{').append(inside)
             }
             if (close < css.length) out.append('}')
@@ -82,13 +83,18 @@ internal object SvgCss {
     /** At-rules that hold rules (CSS Conditional 3). */
     private val GROUPS = listOf("@media", "@supports", "@layer", "@container", "@scope", "@-moz-document")
 
-    /** [selector] with every name after [marker], `.` for a class and `#` for an id, through [change]. */
+    /** [selector] with every name after [marker], `.` for a class and `#` for an id, through [change], which takes and gives it without escapes. */
     fun mapNames(selector: String, marker: Char, change: (String) -> String): String {
         val out = StringBuilder(selector.length + 8)
         walk(selector, { from, to -> out.append(selector, from, to) }) { i, _ ->
             if (selector[i] == marker) {
-                val end = nameEnd(selector, i + 1)
-                if (end > i + 1) { out.append(marker).append(change(selector.substring(i + 1, end))); return@walk end }
+                val name = StringBuilder()
+                val end = readName(selector, i + 1, false, name)
+                if (end > i + 1) {
+                    val now = change(name.toString())
+                    out.append(marker).append(if (now.contentEquals(name)) selector.substring(i + 1, end) else identifier(now))
+                    return@walk end
+                }
             }
             out.append(selector[i])
             i + 1
@@ -160,14 +166,48 @@ internal object SvgCss {
         return out.toString()
     }
 
-    private fun nameEnd(s: String, from: Int): Int {
+    private fun nameEnd(s: String, from: Int): Int = readName(s, from, false, StringBuilder())
+
+    /** Reads the name at [from] of [s] into [out] and gives where it ends (CSS Syntax 3, 4.3.11). A [colon] can be part of it. */
+    fun readName(s: String, from: Int, colon: Boolean, out: StringBuilder): Int {
         var i = from
         while (i < s.length) {
-            if (s[i] == '\\' && i + 1 < s.length) i += 2
-            else if (s[i].isLetterOrDigit() || s[i] == '-' || s[i] == '_' || s[i] > '\u007F') i++
-            else break
+            val c = s[i]
+            if (c == '\\' && i + 1 < s.length) { i = readEscape(s, i, out); continue }
+            if (!(c.isLetterOrDigit() || c == '-' || c == '_' || c > '\u007F' || (colon && c == ':'))) break
+            out.append(c)
+            i++
         }
         return i
+    }
+
+    /**
+     * Reads the backslash at [from] of [s] with what it escapes into [out] and gives where it ends: up to
+     * six hexadecimal digits with a white space after them, or a character as it is (CSS Syntax 3, 4.3.7).
+     */
+    fun readEscape(s: String, from: Int, out: StringBuilder): Int {
+        var i = from + 1
+        if (i >= s.length) return i
+        var code = 0
+        while (i < s.length && i < from + 7 && s[i].digitToIntOrNull(16) != null) code = code * 16 + s[i++].digitToInt(16)
+        if (i == from + 1) { if (s[i] != '\n') out.append(s[i]); return i + 1 }
+        when {
+            code == 0 || code > 0x10FFFF || code in 0xD800..0xDFFF -> out.append('\uFFFD')
+            code > 0xFFFF -> out.append(((code - 0x10000 shr 10) + 0xD800).toChar()).append(((code - 0x10000 and 0x3FF) + 0xDC00).toChar())
+            else -> out.append(code.toChar())
+        }
+        if (s.startsWith("\r\n", i)) i++
+        return if (i < s.length && s[i].isWhitespace()) i + 1 else i
+    }
+
+    /** [name] as a selector writes it, with an escape for what is no part of a name (CSSOM, 2.1). */
+    private fun identifier(name: String): String = buildString {
+        for ((i, c) in name.withIndex()) when {
+            c in '0'..'9' && (i == 0 || i == 1 && name[0] == '-') -> append('\\').append(c.code.toString(16)).append(' ')
+            c.isLetterOrDigit() || c == '-' || c == '_' || c > '\u007F' -> append(c)
+            c < ' ' -> append('\\').append(c.code.toString(16)).append(' ')
+            else -> append('\\').append(c)
+        }
     }
 
     /**

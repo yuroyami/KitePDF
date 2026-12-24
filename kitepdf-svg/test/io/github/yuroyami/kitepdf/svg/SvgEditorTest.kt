@@ -296,6 +296,27 @@ class SvgEditorTest {
     }
 
     @Test
+    fun a_merge_renames_what_a_sheet_names_with_an_escape() {
+        fun image(color: String) = "<svg $ns width=\"9\" height=\"9\"><style>#a\\.b,#\\31 {fill:$color}.\\32 c{stroke:$color}</style><g id=\"a.b\"/><g id=\"1\"/><g class=\"2c\"/></svg>"
+        val host = edit(image("#f00"))
+        val part = host.merge(SvgDocument.open(image("#00f").encodeToByteArray()), x = 9.0)
+        val ids = part.xml.descendants().mapNotNull { it["id"] }.toList()
+        assertEquals(listOf("a.b-1", "1-1"), ids)
+        for (id in ids) assertTrue(id !in listOf("a.b", "1"), id)
+        val css = part.xml.descendants().single { it.localName == "style" }.text
+        assertEquals(".part1#a\\.b-1,#\\31 -1.part1{fill:#00f}.\\32 c-1.part1{stroke:#00f}", css)
+        assertEquals(listOf("a.b", "1"), host.root.xml.descendants().mapNotNull { it["id"] }.take(2).toList())
+    }
+
+    @Test
+    fun a_sheet_with_blocks_inside_blocks_without_end_merges() {
+        val guest = "<svg $ns width=\"9\" height=\"9\"><style>${"@media all{".repeat(20_000)}.a{fill:#f00}</style><g class=\"a\"/></svg>"
+        val host = edit("<svg $ns width=\"9\" height=\"9\"><g class=\"a\"/></svg>")
+        host.merge(SvgDocument.open(guest.encodeToByteArray()), x = 9.0)
+        assertTrue(host.text().endsWith("</svg>"))
+    }
+
+    @Test
     fun an_image_without_a_namespace_opens_edits_and_merges() {
         val editor = edit("<svg width=\"9\" height=\"9\"><rect width=\"9\" height=\"9\"/></svg>")
         editor.byTag("rect").single().setFill(red)

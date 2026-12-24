@@ -97,6 +97,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   of its own, as LibreOffice does (#1394).
 - `textContent()`, search and selection keep a word whole when the file draws one `/ActualText` as several runs,
   such as an Arabic letter and its mark, and each character keeps its box on its glyph (#1401).
+- The style sheet of an SVG reads `:any-link`, `:link`, escapes such as `#\31 23` and the flag `s`. A pseudo-element or a
+  state such as `:checked` matches nothing and leaves the rest of its rule alone. A selector or an `@media` that nests
+  without end no longer overflows the stack, and a merge renames ids and classes that a sheet names with an escape (#1408).
 - A link inside an inline `<svg>` of a book is a link of the page. `compareDocumentPosition` answers for every
   node (#1377).
 - The viewer follows the size of a page that a script resized (#1377). A page with an animated image that takes

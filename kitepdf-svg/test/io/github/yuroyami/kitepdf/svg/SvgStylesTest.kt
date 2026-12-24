@@ -233,6 +233,25 @@ class SvgStylesTest {
     }
 
     @Test
+    fun a_valid_selector_that_matches_nothing_does_not_take_its_rule_along() {
+        for (selector in listOf(
+            "rect, rect::before", "rect, rect:after", "rect, rect::-webkit-scrollbar", "rect, ::part(a, b)", "rect, rect::selection:hover", "rect:not(:checked)", "rect:not(:enabled, :disabled)",
+            ":is(rect, :unheard-of)", ":where(::before, rect)", ":is(!, 'a)', rect)", "#\\31 23", "[id='123' s]", "a:link > rect", "a:any-link rect",
+        )) assertEquals(green, fills("<style>$selector { fill: lime }</style><a href='#'>${rect("id='123'")}</a>").single().color, selector)
+        for (selector in listOf("rect, rect::unheard-of", "rect, :not(::before)", "rect, rect::before g", "rect, :not(:unheard-of)", "rect::before", ":is()", "rect:checked")) {
+            assertEquals(RgbColor.BLACK, fills("<style>$selector { fill: lime }</style><a href='#'>${rect("id='123'")}</a>").single().color, selector)
+        }
+    }
+
+    @Test
+    fun a_sheet_that_nests_without_end_costs_its_own_rule_only() {
+        for (open in listOf(":not(", ":is(", ":where(:not(", "@media screen {", "g ")) {
+            val sheet = "rect { fill: lime } ${open.repeat(100_000)} rect { fill: red }"
+            assertEquals(green, fills("<style>$sheet</style>" + rect()).single().color, open)
+        }
+    }
+
+    @Test
     fun unsupported_stylesheet_types_and_media_do_not_apply() {
         val drawn = fills("""
             <style type='text/other'>rect { fill:red }</style>

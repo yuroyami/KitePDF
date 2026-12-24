@@ -31,14 +31,19 @@ internal class SvgStyles(
     private val liveValues = HashMap<KiteXmlNode.Element, Map<String, String>>()
     private var liveRules: List<Rule>? = null
 
+    /** What the selectors know about a live tree until it changes. */
+    private var liveRound = SelectorRound(StyledTree)
+
     /** Cascades [el] again the next time, after a script changed its attributes. */
     fun forget(el: KiteXmlNode.Element) {
         liveValues.remove(el)
+        liveRound = SelectorRound(StyledTree)
     }
 
     /** Cascades every element again the next time, after a change that a selector looks at from elsewhere. */
     fun forgetAll() {
         liveValues.clear()
+        liveRound = SelectorRound(StyledTree)
     }
 
     private fun rulesNow(): List<Rule> = liveRules ?: rulesOf(elements()).also { liveRules = it }
@@ -50,7 +55,7 @@ internal class SvgStyles(
     private fun liveValue(el: KiteXmlNode.Element, name: String): String? {
         val rules = rulesNow()
         if (rules.isEmpty() && host == null && "style" !in el.attrs) return if (name in CSS_ONLY) null else el.attrs[name]?.trim()?.takeUnless { '!' in it }
-        return liveValues.getOrPut(el) { cascade(el, rules, host?.invoke(el)?.let(::declarations).orEmpty()) }[name]
+        return liveValues.getOrPut(el) { cascade(el, rules, host?.invoke(el)?.let(::declarations).orEmpty(), liveRound) }[name]
     }
 
     private fun elements(): List<KiteXmlNode.Element> {
@@ -86,10 +91,11 @@ internal class SvgStyles(
         val hosted = if (host == null) emptyMap() else elements.mapNotNull { el ->
             host(el)?.let(::declarations)?.takeIf { it.isNotEmpty() }?.let { el to it }
         }.toMap()
+        val round = SelectorRound(StyledTree)
         // Most SVGs only carry presentation attributes. Keep that common path
         // as direct map reads, without copying each element's attribute map.
         return (if (rules.isEmpty()) elements.filter { "style" in it.attrs || it in hosted } else elements)
-            .associateWith { cascade(it, rules, hosted[it].orEmpty()) }
+            .associateWith { cascade(it, rules, hosted[it].orEmpty(), round) }
     }
 
     fun value(el: KiteXmlNode.Element, name: String): String? {
@@ -118,7 +124,9 @@ internal class SvgStyles(
         }
     }
 
-    private fun cascade(el: KiteXmlNode.Element, rules: List<Rule>, hosted: List<Declaration>): Map<String, String> {
+    private fun cascade(
+        el: KiteXmlNode.Element, rules: List<Rule>, hosted: List<Declaration>, round: SelectorRound<KiteXmlNode.Element>,
+    ): Map<String, String> {
         val out = LinkedHashMap<String, Winner>()
         // Geometry and other XML attributes remain attributes, not CSS properties.
         for ((name, value) in el.attrs) {
@@ -135,7 +143,7 @@ internal class SvgStyles(
         }
         for (declaration in hosted) offer(declaration, false, 0)
         for (rule in rules) {
-            val specificity = rule.selector.specificityFor(el)
+            val specificity = rule.selector.specificityFor(el, round)
             if (specificity < 0) continue
             for (declaration in rule.declarations) offer(declaration, false, specificity)
         }
@@ -154,7 +162,7 @@ internal class SvgStyles(
         )
 
         /** How deep an at-rule in an at-rule is read. */
-        private const val MAX_NESTING = 16
+        const val MAX_NESTING = 16
 
         /** The marker longhands, which the `marker` shorthand sets together (SVG 2, 13.7.5). */
         private val MARKERS = listOf("marker-start", "marker-mid", "marker-end")
