@@ -17,7 +17,7 @@ internal class SvgTextRun(
     val textToDevice: KiteMatrix,
     val box: KiteRectangle,
     val ids: List<String>,
-)
+) : SvgReadPart
 
 /**
  * The text an [SvgImage] draws, in the space that [SvgImage.textContent] was given (#523).
@@ -138,24 +138,25 @@ public class SvgTextContent private constructor(
 
     internal companion object {
         fun of(pass: SvgLinkCanvas): SvgTextContent {
+            val blocks = blocksOf(pass.texts)
+            return SvgTextContent(KiteStructuredText(blocks.map { it.first }), blocks.flatMap { it.second }, pass.ids)
+        }
+
+        /** The blocks that [runs] make, each with the runs of its lines. */
+        fun blocksOf(runs: List<SvgTextRun>): List<Pair<KiteTextBlock, List<List<SvgTextRun>>>> {
             val lines = ArrayList<Line>()
-            for (run in pass.texts) {
+            for (run in runs) {
                 val p = Placed(run)
                 val last = lines.lastOrNull()
                 if (last != null && last.continues(p)) last.take(p) else lines += Line(p).also { it.take(p) }
             }
             val built = lines.mapNotNull { line -> line.build()?.let { line to it } }
-            val blocks = ArrayList<KiteTextBlock>()
-            var current = ArrayList<KiteTextLine>()
+            val blocks = ArrayList<ArrayList<Pair<Line, KiteTextLine>>>()
             for ((i, pair) in built.withIndex()) {
-                if (i > 0 && !built[i - 1].first.joins(pair.first)) {
-                    blocks += KiteTextBlock(current)
-                    current = ArrayList()
-                }
-                current += pair.second
+                if (i == 0 || !built[i - 1].first.joins(pair.first)) blocks += ArrayList<Pair<Line, KiteTextLine>>()
+                blocks.last() += pair
             }
-            if (current.isNotEmpty()) blocks += KiteTextBlock(current)
-            return SvgTextContent(KiteStructuredText(blocks), built.map { it.first.runs }, pass.ids)
+            return blocks.map { block -> KiteTextBlock(block.map { it.second }) to block.map { it.first.runs } }
         }
     }
 }

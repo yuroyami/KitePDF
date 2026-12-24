@@ -246,6 +246,8 @@ public final class io/github/yuroyami/kitepdf/svg/SvgImage {
 	public final fun getSource ()Lio/github/yuroyami/kitepdf/core/xml/KiteXmlNode$Element;
 	public final fun getWidth ()D
 	public final fun linkAreas (Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;)Ljava/util/List;
+	public final fun readingOrder (Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;Z)Ljava/util/List;
+	public static synthetic fun readingOrder$default (Lio/github/yuroyami/kitepdf/svg/SvgImage;Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;ZILjava/lang/Object;)Ljava/util/List;
 	public final fun render (Lio/github/yuroyami/kitepdf/core/render/KiteCanvas;Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;Lkotlin/jvm/functions/Function1;)V
 	public static synthetic fun render$default (Lio/github/yuroyami/kitepdf/svg/SvgImage;Lio/github/yuroyami/kitepdf/core/render/KiteCanvas;Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)V
 	public final fun textContent (Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;)Lio/github/yuroyami/kitepdf/svg/SvgTextContent;
@@ -400,6 +402,23 @@ public final class io/github/yuroyami/kitepdf/svg/SvgScope {
 	public final fun use (Ljava/lang/String;DDLjava/lang/Double;Ljava/lang/Double;)Lio/github/yuroyami/kitepdf/svg/SvgElement;
 	public static synthetic fun use$default (Lio/github/yuroyami/kitepdf/svg/SvgScope;Lio/github/yuroyami/kitepdf/svg/SvgSymbol;DDLjava/lang/Double;Ljava/lang/Double;ILjava/lang/Object;)Lio/github/yuroyami/kitepdf/svg/SvgElement;
 	public static synthetic fun use$default (Lio/github/yuroyami/kitepdf/svg/SvgScope;Ljava/lang/String;DDLjava/lang/Double;Ljava/lang/Double;ILjava/lang/Object;)Lio/github/yuroyami/kitepdf/svg/SvgElement;
+}
+
+public final class io/github/yuroyami/kitepdf/svg/SvgSemantics {
+	public static final field Companion Lio/github/yuroyami/kitepdf/svg/SvgSemantics$Companion;
+	public final fun getDescription ()Ljava/lang/String;
+	public final fun getHidesContent ()Z
+	public final fun getLabel ()Ljava/lang/String;
+	public final fun getLanguage ()Ljava/lang/String;
+	public final fun getName ()Ljava/lang/String;
+	public final fun getRole ()Ljava/lang/String;
+	public final fun getRoleDescription ()Ljava/lang/String;
+	public final fun isHidden ()Z
+	public final fun isPresentational ()Z
+}
+
+public final class io/github/yuroyami/kitepdf/svg/SvgSemantics$Companion {
+	public final fun of (Lio/github/yuroyami/kitepdf/core/xml/KiteXmlNode$Element;Lkotlin/jvm/functions/Function1;)Lio/github/yuroyami/kitepdf/svg/SvgSemantics;
 }
 
 public final class io/github/yuroyami/kitepdf/svg/SvgSiblings {

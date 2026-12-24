@@ -13,6 +13,27 @@ class SvgGuideTest {
     private val logo = SvgBuilder(20.0, 20.0).draw { circle(10.0, 10.0, 9.0).id = "logo" }.build()
 
     @Test
+    fun the_accessible_image_of_the_guide_says_what_it_shows() {
+        val svg = SvgBuilder(width = 200.0, height = 100.0)
+            .title("Sales by month")
+            .description("Sales rise from 10 kites in January to 50 in May.")
+            .attribute("xml:lang", "en")
+            .draw {
+                text("Sales", x = 10.0, y = 16.0, fontSize = 14.0).also { it["role"] = "heading"; it["aria-level"] = "1" }
+                group { rect(10.0, 80.0, 20.0, 10.0) }.title = "January: 10 kites"
+                group { rect(40.0, 40.0, 20.0, 50.0) }.title = "May: 50 kites"
+                rect(0.0, 0.0, 200.0, 100.0, fill = SvgPaint.None, stroke = SvgStroke(RgbColor.BLACK))
+            }
+            .build()
+        val items = SvgDocument.open(svg).pages.single().readingOrder()
+        assertEquals(
+            listOf("IMAGE Sales by month", "HEADING Sales", "IMAGE January: 10 kites", "IMAGE May: 50 kites"),
+            items.map { "${it.role} ${it.text}" },
+        )
+        assertEquals("Sales rise from 10 kites in January to 50 in May.", items[0].description)
+    }
+
+    @Test
     fun the_examples_of_the_guide_run() {
         val svg: ByteArray = SvgBuilder(width = 200.0, height = 100.0)
             .title("A kite")
