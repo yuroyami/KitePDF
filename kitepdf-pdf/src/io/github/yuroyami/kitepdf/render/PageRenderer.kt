@@ -1848,9 +1848,8 @@ public class PageRenderer(
         withSoftMask(s) {
             val pat = s.fillPattern
             when {
-                // The pattern /Matrix maps pattern space to the page's DEFAULT
-                // coordinate system, not the current user space (§8.7.3.1). Use
-                // pageBaseCtm, matching the tiling path below, instead of s.ctm.
+                // The pattern /Matrix maps pattern space to the default space of the stream that
+                // set the colour, not the current user space (§8.7.3.1), so s.ctm plays no part.
                 pat is KitePattern.Shading -> paintShadingPattern(pat, built, s, evenOdd, stroke = false)
                 pat is KitePattern.Tiling -> renderTilingPattern(pat, built, s, evenOdd, s.fillAlpha, s.fillColor)
                 pat != null -> {
@@ -1939,7 +1938,6 @@ public class PageRenderer(
     /**
      * Strokes [path] in the pattern colour [pat]: the pattern fills the area the stroke
      * covers, with its width, dashes, caps and joins (ISO 32000-1, 8.7.3.1 and 8.5.3.2, #284).
-     * The pattern /Matrix is relative to the default space of the stream that paints.
      */
     private fun strokeWithPattern(pat: KitePattern, path: KitePath, s: GraphicsState) {
         val ctm = s.ctm
@@ -1980,8 +1978,8 @@ public class PageRenderer(
      * A shading pattern fill. The pattern's own graphics state is in effect
      * (ISO 32000-1, Table 76, #158), its /Background covers the region first
      * (Table 78 limits that to pattern fills, never `sh`, #155), and the
-     * shading then paints clipped to its box. The pattern matrix maps to the
-     * default space of the stream that paints, like the tiling path.
+     * shading then paints clipped to its box. The matrix of [pat] maps to the
+     * device, as [handleScnFill] left it.
      */
     private fun paintShadingPattern(pat: KitePattern.Shading, region: KitePath, s: GraphicsState, evenOdd: Boolean, stroke: Boolean) {
         val ps = pat.extGState?.let { s.applyExtGState(it) } ?: s
@@ -1994,7 +1992,7 @@ public class PageRenderer(
         canvas.pushClip(region, s.ctm, evenOdd)
         try {
             val shading = pat.shading.withIntent(ps.renderingIntent, ps.blackPointCompensation)
-            fillShadingInBBox(shading, patternBaseCtm.concat(pat.matrix), null, alpha, ps.blendMode)
+            fillShadingInBBox(shading, pat.matrix, null, alpha, ps.blendMode)
         } finally {
             canvas.popClip()
         }
@@ -2003,8 +2001,8 @@ public class PageRenderer(
     /**
      * Fill [clipPath] with a tiling pattern (ISO 32000-1 §8.7.3): clip to the
      * region, then replay the pattern cell's content stream at every
-     * `/XStep`,`/YStep` offset that intersects the region. The pattern matrix is
-     * relative to the default space of the stream that paints. An uncoloured
+     * `/XStep`,`/YStep` offset that intersects the region. The matrix of [pat]
+     * maps to the device, as [handleScnFill] left it. An uncoloured
      * pattern (PaintType 2) paints in [color], the colour the `scn` operands gave,
      * and its cell cannot set a colour of its own (ISO 32000-1, 8.7.3.3, #94).
      */
@@ -2012,19 +2010,20 @@ public class PageRenderer(
         pat: KitePattern.Tiling, clipPath: KitePath, s: GraphicsState, evenOdd: Boolean, alpha: Double,
         color: RgbColor,
     ) {
-        val patternCtm = patternBaseCtm.concat(pat.matrix)
-        val cells = tilingRange(pat, clipPath, s, patternCtm) ?: return
+        val cells = tilingRange(pat, clipPath, s) ?: return
         // A cell that paints with its own pattern, or a ring of patterns that name each other, is not
         // in the spec, so it is salvage: a pattern already painting paints nothing when it comes round
         // again, and cell nesting counts toward the form depth. Without this the render recursed until
         // the stack ran out (#972).
-        if (!canNest() || !activeTilings.add(pat)) return
+        // A ring moves the pattern to a new place each time round, so its matrix does not count.
+        val placeless = pat.copy(matrix = KiteMatrix.IDENTITY)
+        if (!canNest() || !activeTilings.add(placeless)) return
         formDepth++
         try {
-            renderTilingCells(pat, clipPath, s, evenOdd, alpha, color, patternCtm, cells)
+            renderTilingCells(pat, clipPath, s, evenOdd, alpha, color, cells)
         } finally {
             formDepth--
-            activeTilings.remove(pat)
+            activeTilings.remove(placeless)
         }
     }
 
@@ -2032,11 +2031,11 @@ public class PageRenderer(
     private class TilingRange(val i0: Int, val i1: Int, val j0: Int, val j1: Int)
 
     /** The cells of [pat] that can touch the fill of [clipPath], or null when there are none or too many. */
-    private fun tilingRange(pat: KitePattern.Tiling, clipPath: KitePath, s: GraphicsState, patternCtm: KiteMatrix): TilingRange? {
+    private fun tilingRange(pat: KitePattern.Tiling, clipPath: KitePath, s: GraphicsState): TilingRange? {
         val xs = pat.xStep
         val ys = pat.yStep
         if (xs == 0.0 || ys == 0.0) return null
-        val toPattern = patternCtm.invert() ?: return null
+        val toPattern = pat.matrix.invert() ?: return null
         // Only the part of the fill on the page can show, so the cells are counted there: a fill that
         // ran far past the page counted cells that nothing draws and reached the limit (#769).
         val dev = deviceBounds(clipPath, s.ctm)?.let { b -> pageDeviceBounds?.let { p -> intersectBounds(b, p) } ?: b } ?: return null
@@ -2073,17 +2072,17 @@ public class PageRenderer(
     /** What a tiling pattern's cell draws with, loaded once a render for each pattern (#774). */
     private class TilingCell(val resources: StreamResources, val ops: List<Operation>)
 
-    /** By the pattern object itself: a pattern is a data class, whose hash would walk its resources on each lookup. */
+    /** By the content and resource objects of the pattern, which its copies in other places share; a hash of them would walk both on each lookup. */
     private val tilingCells = ArrayList<Pair<KitePattern.Tiling, TilingCell>>()
 
-    private fun tilingCell(pat: KitePattern.Tiling): TilingCell = tilingCells.firstOrNull { it.first === pat }?.second ?: run {
+    private fun tilingCell(pat: KitePattern.Tiling): TilingCell = tilingCells.firstOrNull { it.first.contentBytes === pat.contentBytes && it.first.resources === pat.resources }?.second ?: run {
         val res = StreamResources(pat.resources)
         TilingCell(res, ContentStreamParser.parse(pat.contentBytes, res.colorSpaces)).also { tilingCells += pat to it }
     }
 
     private fun renderTilingCells(
         pat: KitePattern.Tiling, clipPath: KitePath, s: GraphicsState, evenOdd: Boolean, alpha: Double,
-        color: RgbColor, patternCtm: KiteMatrix, cells: TilingRange,
+        color: RgbColor, cells: TilingRange,
     ) {
         // The cell's resources and operators load once a render for each pattern, as a form's do,
         // not again for each fill (#774).
@@ -2112,7 +2111,7 @@ public class PageRenderer(
                 // Table 75: a step may be negative, and the lattice is the same as for its absolute
                 // value, which the index range is weighed by; the signed step placed the mirror image
                 // of the cells the fill needs, which the fill clip cut away (#771).
-                val tileCtm = patternCtm.concat(KiteMatrix.translation(i * kotlin.math.abs(pat.xStep), j * kotlin.math.abs(pat.yStep)))
+                val tileCtm = pat.matrix.concat(KiteMatrix.translation(i * kotlin.math.abs(pat.xStep), j * kotlin.math.abs(pat.yStep)))
                 renderTilingCell(cell, cellBox, tileCtm, color.takeIf { uncolored })
                 // Drop any clips the tile's content left unbalanced.
                 popClipsTo(clipBase)
@@ -2499,7 +2498,14 @@ public class PageRenderer(
             // Use the parsed pattern when we have it; otherwise mark it
             // Unsupported so the fill is skipped rather than collapsing to the
             // default (black) colour and flooding the region.
-            val pat = res.pattern(nameOp.value) ?: KitePattern.Unsupported
+            // The matrix maps to the default space of the stream that names the pattern, and a form or a
+            // glyph that inherits the colour keeps that space (8.7.3.1, #1077). So the state holds the
+            // pattern with its matrix to the device.
+            val pat = when (val named = res.pattern(nameOp.value) ?: KitePattern.Unsupported) {
+                is KitePattern.Tiling -> named.copy(matrix = patternBaseCtm.concat(named.matrix))
+                is KitePattern.Shading -> named.copy(matrix = patternBaseCtm.concat(named.matrix))
+                else -> named
+            }
             // With [/Pattern base], the operands before the name are the colour of an
             // uncoloured pattern, in the base space (ISO 32000-1, 8.7.3.3, #94).
             val space = if (stroke) state.current.strokeColorSpace else state.current.fillColorSpace
