@@ -23,6 +23,14 @@ public interface KitePage {
     public val displayHeight: Double
 
     /**
+     * How many points one unit of [displayWidth] and [displayHeight] is, for a page whose units are
+     * not points: `/UserUnit` of a PDF page (ISO 32000-1, 14.11.2). [rasterGeometry] multiplies by
+     * it, so an image has the physical size of the page. A viewer that fits the page to its window
+     * needs only the ratio of the sides and leaves it out. Always finite and above 0; 1 by default.
+     */
+    public val pointsPerUnit: Double get() = 1.0
+
+    /**
      * Maps unscaled display space onto a top-left-origin, y-down device box
      * `[0, displayWidth] x [0, displayHeight]`. Compose output scaling on top:
      *
@@ -81,6 +89,13 @@ public interface KitePage {
      * EPUB pages natively, PDF pages by adapting their structured text.
      */
     public fun textContent(): KiteStructuredText? = null
+
+    /**
+     * The text of this page as one string, or an empty string for a page without text, as a comic
+     * page is. A page gives the [KiteStructuredText.plainText] of its [textContent] by default. A
+     * PDF page gives its strings in the order of its content instead.
+     */
+    public fun extractText(): String = textContent()?.plainText ?: ""
 
     /**
      * This page's content in the order a reader that speaks would say it, each item with the
