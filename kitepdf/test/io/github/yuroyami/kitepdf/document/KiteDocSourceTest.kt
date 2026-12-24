@@ -77,6 +77,43 @@ class KiteDocSourceTest {
         assertTrue("Hello page" in page.page(KiteLocation(0, 0)).textContent()!!.plainText)
     }
 
+    /** The first half of [bytes], then what [end] does. */
+    private class HalfSource(private val bytes: ByteArray, private val end: () -> Int) : KiteByteSource {
+        override val size: Long get() = bytes.size.toLong()
+
+        override fun read(position: Long, into: ByteArray, offset: Int, length: Int): Int {
+            val half = bytes.size / 2
+            if (position >= half) return end()
+            val n = minOf(length, half - position.toInt())
+            bytes.copyInto(into, offset, position.toInt(), position.toInt() + n)
+            return n
+        }
+    }
+
+    @Test
+    fun a_format_read_whole_fails_with_its_source() {
+        val words = "a paragraph of text "
+        val svg = """<svg xmlns="http://www.w3.org/2000/svg" width="64" height="32">${"<rect width='8' height='8'/>".repeat(500)}</svg>"""
+        val books = mapOf(
+            "html" to "<html><body>${"<p>$words</p>".repeat(500)}</body></html>",
+            "fb2" to fb2.replace("<p>Once upon a time.</p>", "<p>$words</p>".repeat(500)),
+            "svg" to svg,
+        )
+        for ((name, text) in books) {
+            val bytes = text.encodeToByteArray()
+            assertTrue(KiteDoc.open(CountingSource(bytes)).pageCount > 0, name)
+            val failed = assertFailsWith<KiteFormatException>(name) { KiteDoc.open(HalfSource(bytes) { throw IllegalStateException("connection reset") }) }
+            assertTrue("byte ${bytes.size / 2} of ${bytes.size}" in failed.message.orEmpty() && "connection reset" in failed.message.orEmpty(), failed.message)
+            assertEquals("connection reset", failed.cause?.message)
+            val ended = assertFailsWith<KiteFormatException>(name) { KiteDoc.open(HalfSource(bytes) { -1 }) }
+            assertTrue("ended at byte ${bytes.size / 2}" in ended.message.orEmpty(), ended.message)
+            assertNull(KiteDoc.openOrNull(HalfSource(bytes) { -1 }), name)
+        }
+        // Plain text has no signature, and its failure comes before that is known.
+        val text = words.repeat(500).encodeToByteArray()
+        assertTrue("connection reset" in assertFailsWith<KiteFormatException> { KiteDoc.open(HalfSource(text) { throw IllegalStateException("connection reset") }) }.message.orEmpty())
+    }
+
     @OptIn(io.github.yuroyami.kitepdf.core.KiteRawApi::class)
     @Test
     fun a_pdf_from_a_source_reads_page_one_without_its_unused_stream() {
