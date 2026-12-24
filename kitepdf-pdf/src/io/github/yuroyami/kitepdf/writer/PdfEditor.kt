@@ -1086,7 +1086,7 @@ public class PdfEditor internal constructor(
 
     /** The fields and widgets whose appearances this editor saw to, and those whose value no font at hand could draw. */
     private val drawnFields = HashSet<Long>()
-    private val undrawnFields = HashSet<Long>()
+    internal val undrawnFields = HashSet<Long>()
     private var othersDrawn = false
 
     /**

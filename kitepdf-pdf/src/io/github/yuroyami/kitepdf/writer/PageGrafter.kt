@@ -5,7 +5,10 @@ import io.github.yuroyami.kitepdf.PageLabelTree
 import io.github.yuroyami.kitepdf.PdfDocument
 import io.github.yuroyami.kitepdf.PdfPage
 import io.github.yuroyami.kitepdf.core.parser.IndirectResolver
+import io.github.yuroyami.kitepdf.core.KiteRectangle
+import io.github.yuroyami.kitepdf.core.parser.fromPdfArray
 import io.github.yuroyami.kitepdf.core.parser.PdfArray
+import io.github.yuroyami.kitepdf.core.parser.PdfBoolean
 import io.github.yuroyami.kitepdf.core.parser.PdfDictionary
 import io.github.yuroyami.kitepdf.core.parser.PdfInt
 import io.github.yuroyami.kitepdf.core.parser.PdfName
@@ -45,6 +48,9 @@ internal class PageGrafter(private val editor: PdfEditor) {
     private class Field(val top: PdfReference, val nodes: List<PdfReference>, val fonts: Map<String, PdfObject>) {
         val pages = HashSet<Long>()
         var attached = false
+
+        /** The widgets of [nodes] whose value the editor could not draw, though the source asks for it. */
+        val undrawn = ArrayList<PdfReference>()
     }
 
     private val sources = ArrayList<Source>()
@@ -164,15 +170,33 @@ internal class PageGrafter(private val editor: PdfEditor) {
             } + directTops.map { (ref, on) -> listOf(ref) to hashSetOf(on) }
             drain()
             val fonts = source.form?.dict("DR", refs)?.dict("Font", refs)
+            val added = ArrayList<Field>()
             for ((nodes, on) in found) {
                 val used = LinkedHashMap<String, PdfObject>()
                 for (node in nodes) {
                     val name = fontNameOf(editor.effectiveObject(node.objectNumber) as? PdfDictionary) ?: continue
                     fonts?.get(name)?.let { used[name] = remap(it, false) }
                 }
-                fields += Field(nodes.first(), nodes, used).also { it.pages += on }
+                fields += Field(nodes.first(), nodes, used).also { it.pages += on; added += it }
             }
             drain()
+            if (missingAsNull { source.form?.get("NeedAppearances")?.resolve(refs) } == PdfBoolean(true)) added.forEach(::drawValues)
+        }
+
+        /**
+         * Draws the text and choice fields of [field] from their values. The source says by its `/NeedAppearances`
+         * that the appearances are out of date (ISO 32000-1, 12.7.2, Table 218), and the flag stays behind, as
+         * it would speak for the fields of the target too (#1404).
+         */
+        private fun drawValues(field: Field) {
+            for (node in field.nodes) {
+                val widget = editor.effectiveObject(node.objectNumber) as? PdfDictionary ?: continue
+                if (FieldAppearance.fieldTypeOf(widget, editor.effective).let { it != "Tx" && it != "Ch" }) continue
+                val rect = (widget.resolved("Rect", editor.effective) as? PdfArray)?.takeIf { it.size >= 4 }?.let { KiteRectangle.fromPdfArray(it) } ?: continue
+                val look = FieldAppearance.fromValue(widget, rect.width, rect.height, editor.effective, form = null)
+                if (look == null) { field.undrawn += node; continue }
+                editor.updateObject(node, editor.withEntry(widget, "AP", PdfDictionary(linkedMapOf("N" to (editor.addObject(look) as PdfObject)))))
+            }
         }
 
         /** Notes [widget] and the fields above it for the copy, and returns the number of the topmost one (12.7.3.1). */
@@ -388,6 +412,12 @@ internal class PageGrafter(private val editor: PdfEditor) {
             }
         }
         form["Fields"] = PdfArray(list)
+        // What the editor cannot draw is left to the reader, as for a value that it stores itself.
+        val undrawn = joining.flatMap { it.undrawn }
+        if (undrawn.isNotEmpty()) {
+            editor.undrawnFields += undrawn.map { it.objectNumber }
+            form["NeedAppearances"] = PdfBoolean(true)
+        }
         if (fonts.isNotEmpty()) { resources["Font"] = PdfDictionary(fonts); form["DR"] = PdfDictionary(resources) }
     }
 

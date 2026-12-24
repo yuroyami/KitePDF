@@ -257,4 +257,45 @@ class MergeDocumentTest {
             assertEquals(listOf("A", "B", "HIDDENLAYER", "SHOWNLAYER"), doc.optionalContent!!.groups.map { it.name })
         }
     }
+
+    /* ─── Appearances (#1404) ─── */
+
+    /** Two fields whose appearances draw STALECITY, with the flag [need] that calls them old. */
+    private fun staleForm(need: Boolean, city: String = "(NEWCITY)") = TestPdf.build(
+        listOf(
+            "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [4 0 R 5 0 R] /NeedAppearances $need /DA (/Helv 10 Tf 0 g) /DR << /Font << /Helv 7 0 R >> >> >> >>",
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Annots [4 0 R 5 0 R] >>",
+            "<< /Type /Annot /Subtype /Widget /FT /Tx /T (city) /V $city /Rect [10 150 110 170] /F 4 /AP << /N 6 0 R >> >>",
+            "<< /Type /Annot /Subtype /Widget /FT /Ch /Ff 131072 /T (choice) /Opt [[(b) (Beta)]] /V (b) /Rect [10 100 110 120] /F 4 /AP << /N 6 0 R >> >>",
+            TestPdf.stream("BT /Helv 10 Tf 2 5 Td (STALECITY) Tj ET", "/Type /XObject /Subtype /Form /BBox [0 0 100 20] /Resources << /Font << /Helv 7 0 R >> >>"),
+            "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
+        ),
+    )
+
+    private fun PdfDocument.shown(page: Int) = PdfDocument.open(edit().apply { flatten() }.saveRewritten()).pages[page].extractText()
+
+    private val PdfDocument.asksForAppearances get() = acroForm?.needAppearances == true
+
+    @Test
+    fun a_merged_field_whose_appearance_is_out_of_date_shows_its_value() {
+        for (target in listOf(TestPdf.onePage(""), staleForm(need = false, city = "(TARGET)"))) {
+            val doc = merged(target, staleForm(need = true))
+            assertFalse(doc.asksForAppearances, "the flag would speak for the fields of the target")
+            val text = doc.shown(1)
+            assertTrue("NEWCITY" in text && "Beta" in text && "STALECITY" !in text, text)
+            if (doc.formFields.size > 2) assertTrue("STALECITY" in doc.shown(0), "a field of the target keeps its look")
+        }
+        assertTrue("STALECITY" in merged(TestPdf.onePage(""), staleForm(need = false)).shown(1), "without the flag the look is right")
+    }
+
+    @Test
+    fun a_merged_value_that_no_standard_font_can_draw_is_left_to_the_reader() {
+        val doc = merged(TestPdf.onePage(""), staleForm(need = true, city = "<FEFF041F>"))
+        assertTrue(doc.asksForAppearances)
+        assertEquals("\u041F", doc.formField("city")!!.value)
+        // A copy that is not in the document asks for nothing.
+        val unplaced = merged(TestPdf.onePage(""), staleForm(need = true, city = "<FEFF041F>")) { graftPage(it, 0) }
+        assertFalse(unplaced.asksForAppearances)
+    }
 }
