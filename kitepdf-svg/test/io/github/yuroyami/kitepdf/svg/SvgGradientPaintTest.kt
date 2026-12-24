@@ -141,6 +141,22 @@ class SvgGradientPaintTest {
         }
     }
 
+    /** The alpha of a fallback belongs to the fallback, not to the paint server that stands before it (SVG 2, 13.2). */
+    @Test
+    fun a_paint_server_is_not_faded_by_its_unused_fallback() {
+        val tiles = "<pattern id='t' patternUnits='userSpaceOnUse' width='10' height='10'><rect width='10' height='10' fill='#00f'/></pattern>"
+        for (fallback in listOf("rgba(0,255,0,.5)", "currentColor", "transparent")) {
+            val attrs = "color='transparent' width='100' height='100'"
+            val fill = drawSvg("<linearGradient id='g'>$redBlue</linearGradient><rect $attrs fill='url(#g) $fallback'/>")
+            fill.assertPixel(0xF1000E, 5, 50, "gradient fill, $fallback")
+            drawSvg("$tiles<rect $attrs fill='url(#t) $fallback'/>").assertPixel(0x0000FF, 5, 50, "pattern fill, $fallback")
+            val line = "color='transparent' d='M0 40H100V60' fill='none' stroke-width='30'"
+            val stroke = drawSvg("<linearGradient id='g'>$redBlue</linearGradient><path $line stroke='url(#g) $fallback'/>")
+            stroke.assertPixel(0xF1000E, 5, 40, "gradient stroke, $fallback")
+            drawSvg("$tiles<path $line stroke='url(#t) $fallback'/>").assertPixel(0x0000FF, 5, 40, "pattern stroke, $fallback")
+        }
+    }
+
     /** #1350: the initial stroke is none, for a line too (SVG 2, 13.5.1). */
     @Test
     fun a_line_without_a_stroke_does_not_show() {

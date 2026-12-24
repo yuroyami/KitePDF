@@ -1094,9 +1094,9 @@ public class SvgImage private constructor(
             val gradient = paint.fillRef?.let { gradientFor(it, path, paint) }
             val pattern = if (gradient == null) paint.fillRef?.let { patternFor(it, path, paint) } else null
             if (gradient != null) {
-                paintGradient(gradient.first, gradient.second, path, ctm, paint.opacity * paint.fillOpacity * paint.fillAlpha, canvas, paint.evenOdd)
+                paintGradient(gradient.first, gradient.second, path, ctm, paint.opacity * paint.fillOpacity, canvas, paint.evenOdd)
             } else if (pattern != null) {
-                paintPattern(pattern, path, paint.evenOdd, ctm, paint.opacity * paint.fillOpacity * paint.fillAlpha, paint, canvas, load, depth, stop)
+                paintPattern(pattern, path, paint.evenOdd, ctm, paint.opacity * paint.fillOpacity, paint, canvas, load, depth, stop)
             } else {
                 paint.fill?.let {
                     canvas.fillPath(path, ctm, it, paint.evenOdd, paint.opacity * paint.fillOpacity * paint.fillAlpha, KiteBlendMode.Normal)
@@ -1119,16 +1119,16 @@ public class SvgImage private constructor(
             )
             if (outline.isEmpty()) return
             if (strokeGradient != null) {
-                paintGradient(strokeGradient.first, strokeGradient.second, outline, ctm, paint.opacity * paint.strokeOpacity * paint.strokeAlpha, canvas)
+                paintGradient(strokeGradient.first, strokeGradient.second, outline, ctm, paint.opacity * paint.strokeOpacity, canvas)
             } else if (strokePattern != null) {
-                paintPattern(strokePattern, outline, false, ctm, paint.opacity * paint.strokeOpacity * paint.strokeAlpha, paint, canvas, load, depth, stop)
+                paintPattern(strokePattern, outline, false, ctm, paint.opacity * paint.strokeOpacity, paint, canvas, load, depth, stop)
             }
             return
         }
-        val sc = paint.strokeRef?.let { strokeColorOf(it, paint) } ?: paint.stroke
-        sc?.let {
+        val middle = paint.strokeRef?.let { strokeColorOf(it, paint) }
+        (middle ?: paint.stroke)?.let {
             canvas.strokePath(
-                path, ctm, it, paint.strokeW, paint.opacity * paint.strokeOpacity * paint.strokeAlpha, KiteBlendMode.Normal,
+                path, ctm, it, paint.strokeW, paint.opacity * paint.strokeOpacity * (if (middle == null) paint.strokeAlpha else 1.0), KiteBlendMode.Normal,
                 dashArray = paint.dash, dashPhase = paint.dashOffset,
                 lineCap = paint.lineCap, lineJoin = paint.lineJoin, miterLimit = paint.miterLimit,
             )
@@ -2094,7 +2094,8 @@ public class SvgImage private constructor(
 
     /**
      * The alpha of the colour [raw] names, which multiplies with `fill-opacity` or `stroke-opacity`
-     * (SVG 2, 13.2; CSS Color 4, 4.2 and 5.2; #723). 1 for a paint server, and that of `color` for `currentColor`.
+     * (SVG 2, 13.2; CSS Color 4, 4.2 and 5.2; #723): that of `color` for `currentColor`, and that of the
+     * fallback for a paint server, which a gradient or a pattern that paints does not use.
      */
     private fun paintAlpha(raw: String?, inherited: Double, current: Double): Double = when {
         raw == null -> inherited
