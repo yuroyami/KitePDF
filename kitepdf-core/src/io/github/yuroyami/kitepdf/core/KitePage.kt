@@ -163,7 +163,21 @@ public class KiteOutlineItem(
      * its own chapter to resolve. Null when the destination is unresolvable.
      */
     public val target: KiteBookmark? = null,
-)
+) {
+    private var top: Lazy<Double?>? = null
+
+    /** An entry that leads to a height on its page: [targetY] finds it, on the first use of the property. */
+    public constructor(title: String, pageIndex: Int?, children: List<KiteOutlineItem>, target: KiteBookmark?, targetY: () -> Double?) :
+        this(title, pageIndex, children, target) {
+        top = lazy(targetY)
+    }
+
+    /**
+     * The height on the target page, in display space, that the entry brings to the top of the view,
+     * or null for the top of the page and where only [KiteDocument.topOf] of [target] says it.
+     */
+    public val targetY: Double? get() = top?.value
+}
 
 /**
  * A parsed document from any handler: the `fz_document` equivalent. Lets a

@@ -218,19 +218,13 @@ public class ZipPackage private constructor(private val base: ZipReader?, names:
     }
 
     private fun writeNew(out: ZipRecordWriter, part: Part, time: Int, date: Int) {
-        val name = part.name.encodeToByteArray()
-        fun record(method: Int, crc: Long, compressed: Long, size: Long) = ZipRecord(
-            nameBytes = name, madeBy = 20, needed = if (method == DEFLATED || '/' in part.name) 20 else 10, flags = utf8Flag(0, name),
-            method = method, time = time, date = date, crc = crc, compressedSize = compressed, size = size,
-            internalAttributes = 0, externalAttributes = 0, extra = ByteArray(0), comment = ByteArray(0), localOffset = 0,
-        )
         val content = part.content
         if (content is Content.Source) {
             // Two passes: the local header needs the CRC-32 before the bytes.
             val crc = StreamCrc32()
             eachChunk(content.source) { chunk, n -> crc.update(chunk, 0, n) }
             val size = content.source.size
-            out.entry(record(STORED, crc.value(), size, size), ByteArray(0)) { sink ->
+            out.entry(newRecord(part.name, STORED, time, date, crc.value(), size, size), ByteArray(0)) { sink ->
                 eachChunk(content.source) { chunk, n -> sink.write(chunk, 0, n) }
             }
             return
@@ -248,23 +242,37 @@ public class ZipPackage private constructor(private val base: ZipReader?, names:
             is Content.Loaded -> content.compress
             else -> null
         }
-        val deflated = if (wanted == false || (wanted == null && isCompressedFormat(bytes))) null else {
-            Deflate.encode(bytes, DeflateOptions { level = 6; usePlatformDeflater = true }).takeIf { wanted == true || it.size < bytes.size }
-        }
-        val data = deflated ?: bytes
-        val method = if (deflated != null) DEFLATED else STORED
-        out.entry(record(method, Crc32.of(bytes), data.size.toLong(), bytes.size.toLong()), ByteArray(0)) { it.write(data, 0, data.size) }
+        newEntry(out, part.name, bytes, wanted, time, date)
     }
 
-    private companion object {
-        const val STORED = 0
-        const val DEFLATED = 8
-        const val COPY_CHUNK = 64 * 1024
+    internal companion object {
+        private const val STORED = 0
+        private const val DEFLATED = 8
+        private const val COPY_CHUNK = 64 * 1024
 
-        fun utf8Flag(flags: Int, name: ByteArray): Int = if (name.any { it < 0 }) flags or FLAG_UTF8 else flags and FLAG_UTF8.inv()
+        private fun newRecord(name: String, method: Int, time: Int, date: Int, crc: Long, compressed: Long, size: Long): ZipRecord {
+            val encoded = name.encodeToByteArray()
+            return ZipRecord(
+                nameBytes = encoded, madeBy = 20, needed = if (method == DEFLATED || '/' in name) 20 else 10, flags = utf8Flag(0, encoded),
+                method = method, time = time, date = date, crc = crc, compressedSize = compressed, size = size,
+                internalAttributes = 0, externalAttributes = 0, extra = ByteArray(0), comment = ByteArray(0), localOffset = 0,
+            )
+        }
+
+        /** Writes a part with [bytes], deflated as [ZipPackage.put] says for [compress]. */
+        internal fun newEntry(out: ZipRecordWriter, name: String, bytes: ByteArray, compress: Boolean?, time: Int, date: Int) {
+            val deflated = if (compress == false || (compress == null && isCompressedFormat(bytes))) null else {
+                Deflate.encode(bytes, DeflateOptions { level = 6; usePlatformDeflater = true }).takeIf { compress == true || it.size < bytes.size }
+            }
+            val data = deflated ?: bytes
+            val method = if (deflated != null) DEFLATED else STORED
+            out.entry(newRecord(name, method, time, date, Crc32.of(bytes), data.size.toLong(), bytes.size.toLong()), ByteArray(0)) { it.write(data, 0, data.size) }
+        }
+
+        private fun utf8Flag(flags: Int, name: ByteArray): Int = if (name.any { it < 0 }) flags or FLAG_UTF8 else flags and FLAG_UTF8.inv()
 
         /** The bytes as a map key. Every byte is one character, so two names never meet. */
-        fun ByteArray.latin1(): String = CharArray(size) { (this[it].toInt() and 0xFF).toChar() }.concatToString()
+        private fun ByteArray.latin1(): String = CharArray(size) { (this[it].toInt() and 0xFF).toChar() }.concatToString()
 
         fun requireSafeName(name: String) {
             require(name.isNotEmpty()) { "A part needs a name" }
@@ -274,12 +282,12 @@ public class ZipPackage private constructor(private val base: ZipReader?, names:
             require(name.encodeToByteArray().size <= 0xFFFF) { "A part name is longer than a ZIP can hold" }
         }
 
-        fun readAll(source: KiteByteSource): ByteArray? {
+        private fun readAll(source: KiteByteSource): ByteArray? {
             if (source.size > Int.MAX_VALUE - 16) return null
             return ByteArray(source.size.toInt()).also { readFully(source, 0, it) }
         }
 
-        fun readFully(source: KiteByteSource, position: Long, into: ByteArray, length: Int = into.size) {
+        private fun readFully(source: KiteByteSource, position: Long, into: ByteArray, length: Int = into.size) {
             var done = 0
             while (done < length) {
                 val n = source.read(position + done, into, done, length - done)
@@ -288,7 +296,7 @@ public class ZipPackage private constructor(private val base: ZipReader?, names:
             }
         }
 
-        inline fun eachChunk(source: KiteByteSource, use: (ByteArray, Int) -> Unit) {
+        private inline fun eachChunk(source: KiteByteSource, use: (ByteArray, Int) -> Unit) {
             val chunk = ByteArray(COPY_CHUNK)
             var at = 0L
             while (at < source.size) {
@@ -300,7 +308,7 @@ public class ZipPackage private constructor(private val base: ZipReader?, names:
         }
 
         /** The extra fields but for the Info-ZIP Unicode path (4.6.9), which holds the old name of a renamed entry. */
-        fun ByteArray.withoutUnicodePath(): ByteArray {
+        private fun ByteArray.withoutUnicodePath(): ByteArray {
             val out = ByteArray(size)
             var n = 0
             var p = 0
