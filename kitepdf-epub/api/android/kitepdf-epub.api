@@ -12,6 +12,39 @@ public final class io/github/yuroyami/kitepdf/core/text/Hyphenator$Companion {
 	public final fun register ([Lio/github/yuroyami/kitepdf/core/text/HyphenationSet;)V
 }
 
+public final class io/github/yuroyami/kitepdf/epub/EpubAccessibility {
+	public fun <init> ()V
+	public fun <init> (Ljava/util/List;Ljava/util/List;Ljava/util/List;Ljava/util/List;Ljava/lang/String;Ljava/util/List;Ljava/lang/String;)V
+	public synthetic fun <init> (Ljava/util/List;Ljava/util/List;Ljava/util/List;Ljava/util/List;Ljava/lang/String;Ljava/util/List;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getAccessModes ()Ljava/util/List;
+	public final fun getCertifiedBy ()Ljava/lang/String;
+	public final fun getConformsTo ()Ljava/util/List;
+	public final fun getFeatures ()Ljava/util/List;
+	public final fun getHazards ()Ljava/util/List;
+	public final fun getSufficientAccessModes ()Ljava/util/List;
+	public final fun getSummary ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/yuroyami/kitepdf/epub/EpubContributor {
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/Boolean;Ljava/util/Map;)V
+	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/Boolean;Ljava/util/Map;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Ljava/lang/String;Ljava/util/List;Ljava/lang/String;Ljava/lang/String;Ljava/lang/Boolean;Ljava/util/Map;)V
+	public synthetic fun <init> (Ljava/lang/String;Ljava/util/List;Ljava/lang/String;Ljava/lang/String;Ljava/lang/Boolean;Ljava/util/Map;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getAlternateNames ()Ljava/util/Map;
+	public final fun getLanguage ()Ljava/lang/String;
+	public final fun getName ()Ljava/lang/String;
+	public final fun getRightToLeft ()Ljava/lang/Boolean;
+	public final fun getRole ()Ljava/lang/String;
+	public final fun getRoles ()Ljava/util/List;
+	public final fun getSortName ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
 public final class io/github/yuroyami/kitepdf/epub/EpubDocument : io/github/yuroyami/kitepdf/core/KiteDocument {
 	public static final field Companion Lio/github/yuroyami/kitepdf/epub/EpubDocument$Companion;
 	public fun awaitLayoutResources-8Mi8wO0 (IJLkotlin/coroutines/Continuation;)Ljava/lang/Object;
@@ -21,6 +54,7 @@ public final class io/github/yuroyami/kitepdf/epub/EpubDocument : io/github/yuro
 	public synthetic fun bookmarkOf (Ljava/lang/String;)Lio/github/yuroyami/kitepdf/core/KiteBookmark;
 	public final fun chapterPath (I)Ljava/lang/String;
 	public fun close ()V
+	public final fun edit ()Lio/github/yuroyami/kitepdf/epub/write/EpubEditor;
 	public final fun fetchRemoteResources (IZLkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static synthetic fun fetchRemoteResources$default (Lio/github/yuroyami/kitepdf/epub/EpubDocument;IZLkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public final fun fragmentOf (I)Ljava/lang/String;
@@ -30,11 +64,13 @@ public final class io/github/yuroyami/kitepdf/epub/EpubDocument : io/github/yuro
 	public final fun getEpubMetadata ()Lio/github/yuroyami/kitepdf/epub/EpubMetadata;
 	public final fun getFontSize ()D
 	public fun getKnownPageCount ()I
+	public final fun getLandmarks ()Ljava/util/List;
 	public final fun getMargin ()D
 	public fun getMetadata ()Lio/github/yuroyami/kitepdf/core/KiteMetadata;
 	public fun getOutline ()Ljava/util/List;
 	public fun getPageCount ()I
 	public final fun getPageHeight ()D
+	public final fun getPageList ()Ljava/util/List;
 	public final fun getPageWidth ()D
 	public fun getPages ()Ljava/util/List;
 	public fun getReadingFlow ()Lio/github/yuroyami/kitepdf/core/KiteReadingFlow;
@@ -69,6 +105,7 @@ public final class io/github/yuroyami/kitepdf/epub/EpubDocument : io/github/yuro
 	public final fun pageOf (Ljava/lang/String;)Ljava/lang/Integer;
 	public fun prepareChapter (I)V
 	public fun prepareChapter (ILkotlin/jvm/functions/Function1;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun printPageOf (Lio/github/yuroyami/kitepdf/core/KiteLocation;)Ljava/lang/String;
 	public final fun readingOrderOf (Ljava/lang/String;)Ljava/util/List;
 	public final fun renditionOf (I)Lio/github/yuroyami/kitepdf/epub/EpubRendition;
 	public final fun resource (Ljava/lang/String;)[B
@@ -147,6 +184,24 @@ public final class io/github/yuroyami/kitepdf/epub/EpubFragmentBox {
 	public final fun getRects ()Ljava/util/List;
 }
 
+public final class io/github/yuroyami/kitepdf/epub/EpubIdentifier {
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;)V
+	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getScheme ()Ljava/lang/String;
+	public final fun getValue ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/yuroyami/kitepdf/epub/EpubLandmark {
+	public final fun getFragment ()Ljava/lang/String;
+	public final fun getHref ()Ljava/lang/String;
+	public final fun getLabel ()Ljava/lang/String;
+	public final fun getSpineIndex ()I
+	public final fun getType ()Ljava/lang/String;
+}
+
 public final class io/github/yuroyami/kitepdf/epub/EpubLayout : java/lang/Enum {
 	public static final field PRE_PAGINATED Lio/github/yuroyami/kitepdf/epub/EpubLayout;
 	public static final field REFLOWABLE Lio/github/yuroyami/kitepdf/epub/EpubLayout;
@@ -223,17 +278,32 @@ public final class io/github/yuroyami/kitepdf/epub/EpubMediaTrack {
 
 public final class io/github/yuroyami/kitepdf/epub/EpubMetadata {
 	public static final field Companion Lio/github/yuroyami/kitepdf/epub/EpubMetadata$Companion;
+	public final fun getAccessibility ()Lio/github/yuroyami/kitepdf/epub/EpubAccessibility;
+	public final fun getContributors ()Ljava/util/List;
 	public final fun getCoverImagePath ()Ljava/lang/String;
+	public final fun getCreatorDetails ()Ljava/util/List;
 	public final fun getCreators ()Ljava/util/List;
 	public final fun getCreatorsRightToLeft ()Ljava/util/List;
+	public final fun getDescription ()Ljava/lang/String;
 	public final fun getIdentifier ()Ljava/lang/String;
+	public final fun getIdentifiers ()Ljava/util/List;
 	public final fun getLanguage ()Ljava/lang/String;
+	public final fun getLanguages ()Ljava/util/List;
+	public final fun getModified ()Ljava/lang/Long;
 	public final fun getNarration ()Lio/github/yuroyami/kitepdf/epub/EpubNarration;
 	public final fun getPronunciationLexicons ()Ljava/util/List;
+	public final fun getPublished ()Ljava/lang/String;
+	public final fun getPublisher ()Ljava/lang/String;
 	public final fun getRendition ()Lio/github/yuroyami/kitepdf/epub/EpubRendition;
 	public final fun getRightToLeft ()Z
+	public final fun getRights ()Ljava/lang/String;
+	public final fun getSeries ()Lio/github/yuroyami/kitepdf/epub/EpubSeries;
+	public final fun getSource ()Ljava/lang/String;
+	public final fun getSubjects ()Ljava/util/List;
+	public final fun getSubtitle ()Ljava/lang/String;
 	public final fun getTitle ()Ljava/lang/String;
 	public final fun getTitleRightToLeft ()Z
+	public final fun meta (Ljava/lang/String;)Ljava/lang/String;
 }
 
 public final class io/github/yuroyami/kitepdf/epub/EpubMetadata$Companion {
@@ -338,6 +408,16 @@ public final class io/github/yuroyami/kitepdf/epub/EpubScriptSession$Companion {
 
 public final class io/github/yuroyami/kitepdf/epub/EpubSemanticsKt {
 	public static final fun getEpubType (Lio/github/yuroyami/kitepdf/core/KiteReadingItem;)Ljava/lang/String;
+}
+
+public final class io/github/yuroyami/kitepdf/epub/EpubSeries {
+	public fun <init> (Ljava/lang/String;Ljava/lang/Double;)V
+	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/Double;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getName ()Ljava/lang/String;
+	public final fun getPosition ()Ljava/lang/Double;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
 }
 
 public final class io/github/yuroyami/kitepdf/epub/EpubSettings {
@@ -480,5 +560,210 @@ public final class io/github/yuroyami/kitepdf/epub/TocEntry {
 	public final fun getHref ()Ljava/lang/String;
 	public final fun getLabel ()Ljava/lang/String;
 	public final fun getSpineIndex ()I
+}
+
+public final class io/github/yuroyami/kitepdf/epub/write/EpubAccessibilityEditor {
+	public final fun getAccessModes ()Ljava/util/List;
+	public final fun getCertifiedBy ()Ljava/lang/String;
+	public final fun getConformsTo ()Ljava/util/List;
+	public final fun getFeatures ()Ljava/util/List;
+	public final fun getHazards ()Ljava/util/List;
+	public final fun getSufficientAccessModes ()Ljava/util/List;
+	public final fun getSummary ()Ljava/lang/String;
+	public final fun setAccessModes (Ljava/util/List;)V
+	public final fun setCertifiedBy (Ljava/lang/String;)V
+	public final fun setConformsTo (Ljava/util/List;)V
+	public final fun setFeatures (Ljava/util/List;)V
+	public final fun setHazards (Ljava/util/List;)V
+	public final fun setSufficientAccessModes (Ljava/util/List;)V
+	public final fun setSummary (Ljava/lang/String;)V
+}
+
+public final class io/github/yuroyami/kitepdf/epub/write/EpubBuilder {
+	public fun <init> ()V
+	public final fun build ()[B
+	public final fun buildTo (Lio/github/yuroyami/kitepdf/core/KiteByteSink;)V
+	public final fun chapter (Ljava/lang/String;Ljava/lang/String;Lkotlin/jvm/functions/Function1;)Lio/github/yuroyami/kitepdf/epub/write/EpubBuilder;
+	public final fun chapter (Ljava/lang/String;[BLkotlin/jvm/functions/Function1;)Lio/github/yuroyami/kitepdf/epub/write/EpubBuilder;
+	public static synthetic fun chapter$default (Lio/github/yuroyami/kitepdf/epub/write/EpubBuilder;Ljava/lang/String;Ljava/lang/String;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Lio/github/yuroyami/kitepdf/epub/write/EpubBuilder;
+	public static synthetic fun chapter$default (Lio/github/yuroyami/kitepdf/epub/write/EpubBuilder;Ljava/lang/String;[BLkotlin/jvm/functions/Function1;ILjava/lang/Object;)Lio/github/yuroyami/kitepdf/epub/write/EpubBuilder;
+	public final fun contentsPage (Ljava/lang/String;)Lio/github/yuroyami/kitepdf/epub/write/EpubBuilder;
+	public static synthetic fun contentsPage$default (Lio/github/yuroyami/kitepdf/epub/write/EpubBuilder;Ljava/lang/String;ILjava/lang/Object;)Lio/github/yuroyami/kitepdf/epub/write/EpubBuilder;
+	public final fun cover ([BLjava/lang/String;)Lio/github/yuroyami/kitepdf/epub/write/EpubBuilder;
+	public static synthetic fun cover$default (Lio/github/yuroyami/kitepdf/epub/write/EpubBuilder;[BLjava/lang/String;ILjava/lang/Object;)Lio/github/yuroyami/kitepdf/epub/write/EpubBuilder;
+	public final fun font (Ljava/lang/String;[BZ)Lio/github/yuroyami/kitepdf/epub/write/EpubBuilder;
+	public static synthetic fun font$default (Lio/github/yuroyami/kitepdf/epub/write/EpubBuilder;Ljava/lang/String;[BZILjava/lang/Object;)Lio/github/yuroyami/kitepdf/epub/write/EpubBuilder;
+	public final fun landmark (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Lio/github/yuroyami/kitepdf/epub/write/EpubBuilder;
+	public final fun metadata (Lkotlin/jvm/functions/Function1;)Lio/github/yuroyami/kitepdf/epub/write/EpubBuilder;
+	public final fun narration (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Lio/github/yuroyami/kitepdf/epub/write/EpubBuilder;
+	public static synthetic fun narration$default (Lio/github/yuroyami/kitepdf/epub/write/EpubBuilder;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lio/github/yuroyami/kitepdf/epub/write/EpubBuilder;
+	public final fun pageList (Ljava/util/List;)Lio/github/yuroyami/kitepdf/epub/write/EpubBuilder;
+	public final fun rendition (Lio/github/yuroyami/kitepdf/epub/EpubLayout;Lio/github/yuroyami/kitepdf/epub/EpubOrientation;Lio/github/yuroyami/kitepdf/epub/EpubSpread;Lio/github/yuroyami/kitepdf/epub/EpubFlow;)Lio/github/yuroyami/kitepdf/epub/write/EpubBuilder;
+	public static synthetic fun rendition$default (Lio/github/yuroyami/kitepdf/epub/write/EpubBuilder;Lio/github/yuroyami/kitepdf/epub/EpubLayout;Lio/github/yuroyami/kitepdf/epub/EpubOrientation;Lio/github/yuroyami/kitepdf/epub/EpubSpread;Lio/github/yuroyami/kitepdf/epub/EpubFlow;ILjava/lang/Object;)Lio/github/yuroyami/kitepdf/epub/write/EpubBuilder;
+	public final fun resource (Ljava/lang/String;Lio/github/yuroyami/kitepdf/core/KiteByteSource;Ljava/lang/String;)Lio/github/yuroyami/kitepdf/epub/write/EpubBuilder;
+	public final fun resource (Ljava/lang/String;Ljava/lang/String;Lkotlin/jvm/functions/Function0;)Lio/github/yuroyami/kitepdf/epub/write/EpubBuilder;
+	public final fun resource (Ljava/lang/String;[BLjava/lang/String;)Lio/github/yuroyami/kitepdf/epub/write/EpubBuilder;
+	public static synthetic fun resource$default (Lio/github/yuroyami/kitepdf/epub/write/EpubBuilder;Ljava/lang/String;Lio/github/yuroyami/kitepdf/core/KiteByteSource;Ljava/lang/String;ILjava/lang/Object;)Lio/github/yuroyami/kitepdf/epub/write/EpubBuilder;
+	public static synthetic fun resource$default (Lio/github/yuroyami/kitepdf/epub/write/EpubBuilder;Ljava/lang/String;Ljava/lang/String;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)Lio/github/yuroyami/kitepdf/epub/write/EpubBuilder;
+	public static synthetic fun resource$default (Lio/github/yuroyami/kitepdf/epub/write/EpubBuilder;Ljava/lang/String;[BLjava/lang/String;ILjava/lang/Object;)Lio/github/yuroyami/kitepdf/epub/write/EpubBuilder;
+	public final fun rightToLeft (Z)Lio/github/yuroyami/kitepdf/epub/write/EpubBuilder;
+	public static synthetic fun rightToLeft$default (Lio/github/yuroyami/kitepdf/epub/write/EpubBuilder;ZILjava/lang/Object;)Lio/github/yuroyami/kitepdf/epub/write/EpubBuilder;
+	public final fun stylesheet (Ljava/lang/String;Ljava/lang/String;)Lio/github/yuroyami/kitepdf/epub/write/EpubBuilder;
+	public final fun tableOfContents (Ljava/util/List;)Lio/github/yuroyami/kitepdf/epub/write/EpubBuilder;
+	public final fun textChapter (Ljava/lang/String;Ljava/lang/String;Lkotlin/jvm/functions/Function1;)Lio/github/yuroyami/kitepdf/epub/write/EpubBuilder;
+	public static synthetic fun textChapter$default (Lio/github/yuroyami/kitepdf/epub/write/EpubBuilder;Ljava/lang/String;Ljava/lang/String;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Lio/github/yuroyami/kitepdf/epub/write/EpubBuilder;
+	public final fun vertical ()Lio/github/yuroyami/kitepdf/epub/write/EpubBuilder;
+}
+
+public final class io/github/yuroyami/kitepdf/epub/write/EpubChapterOptions {
+	public final fun getFlow ()Lio/github/yuroyami/kitepdf/epub/EpubFlow;
+	public final fun getId ()Ljava/lang/String;
+	public final fun getInContents ()Z
+	public final fun getLanguage ()Ljava/lang/String;
+	public final fun getLayout ()Lio/github/yuroyami/kitepdf/epub/EpubLayout;
+	public final fun getLinear ()Z
+	public final fun getName ()Ljava/lang/String;
+	public final fun getNarration ()Ljava/util/List;
+	public final fun getOrientation ()Lio/github/yuroyami/kitepdf/epub/EpubOrientation;
+	public final fun getPageSpread ()Lio/github/yuroyami/kitepdf/epub/EpubPageSpread;
+	public final fun getScripts ()Ljava/util/List;
+	public final fun getSpread ()Lio/github/yuroyami/kitepdf/epub/EpubSpread;
+	public final fun getType ()Ljava/lang/String;
+	public final fun setFlow (Lio/github/yuroyami/kitepdf/epub/EpubFlow;)V
+	public final fun setId (Ljava/lang/String;)V
+	public final fun setInContents (Z)V
+	public final fun setLanguage (Ljava/lang/String;)V
+	public final fun setLayout (Lio/github/yuroyami/kitepdf/epub/EpubLayout;)V
+	public final fun setLinear (Z)V
+	public final fun setName (Ljava/lang/String;)V
+	public final fun setNarration (Ljava/util/List;)V
+	public final fun setOrientation (Lio/github/yuroyami/kitepdf/epub/EpubOrientation;)V
+	public final fun setPageSpread (Lio/github/yuroyami/kitepdf/epub/EpubPageSpread;)V
+	public final fun setScripts (Ljava/util/List;)V
+	public final fun setSpread (Lio/github/yuroyami/kitepdf/epub/EpubSpread;)V
+	public final fun setType (Ljava/lang/String;)V
+	public final fun viewport (II)V
+}
+
+public final class io/github/yuroyami/kitepdf/epub/write/EpubEditor {
+	public final fun addChapter (Ljava/lang/String;Ljava/lang/String;Lkotlin/jvm/functions/Function1;)Ljava/lang/String;
+	public final fun addChapter (Ljava/lang/String;[BLkotlin/jvm/functions/Function1;)Ljava/lang/String;
+	public static synthetic fun addChapter$default (Lio/github/yuroyami/kitepdf/epub/write/EpubEditor;Ljava/lang/String;Ljava/lang/String;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ljava/lang/String;
+	public static synthetic fun addChapter$default (Lio/github/yuroyami/kitepdf/epub/write/EpubEditor;Ljava/lang/String;[BLkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ljava/lang/String;
+	public final fun addResource (Ljava/lang/String;Lio/github/yuroyami/kitepdf/core/KiteByteSource;Ljava/lang/String;)V
+	public final fun addResource (Ljava/lang/String;Ljava/lang/String;Lkotlin/jvm/functions/Function0;)V
+	public final fun addResource (Ljava/lang/String;[BLjava/lang/String;)V
+	public static synthetic fun addResource$default (Lio/github/yuroyami/kitepdf/epub/write/EpubEditor;Ljava/lang/String;Lio/github/yuroyami/kitepdf/core/KiteByteSource;Ljava/lang/String;ILjava/lang/Object;)V
+	public static synthetic fun addResource$default (Lio/github/yuroyami/kitepdf/epub/write/EpubEditor;Ljava/lang/String;Ljava/lang/String;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)V
+	public static synthetic fun addResource$default (Lio/github/yuroyami/kitepdf/epub/write/EpubEditor;Ljava/lang/String;[BLjava/lang/String;ILjava/lang/Object;)V
+	public final fun addStylesheet (Ljava/lang/String;Ljava/lang/String;Ljava/util/List;)V
+	public static synthetic fun addStylesheet$default (Lio/github/yuroyami/kitepdf/epub/write/EpubEditor;Ljava/lang/String;Ljava/lang/String;Ljava/util/List;ILjava/lang/Object;)V
+	public final fun appendChapters (Lio/github/yuroyami/kitepdf/epub/EpubDocument;Ljava/util/List;Ljava/lang/String;)V
+	public static synthetic fun appendChapters$default (Lio/github/yuroyami/kitepdf/epub/write/EpubEditor;Lio/github/yuroyami/kitepdf/epub/EpubDocument;Ljava/util/List;Ljava/lang/String;ILjava/lang/Object;)V
+	public final fun chapterMarkup (I)Ljava/lang/String;
+	public final fun chapterPath (I)Ljava/lang/String;
+	public final fun getChapterCount ()I
+	public final fun getPageList ()Ljava/util/List;
+	public final fun getResourceNames ()Ljava/util/List;
+	public final fun getRightToLeft ()Ljava/lang/Boolean;
+	public final fun getTableOfContents ()Ljava/util/List;
+	public final fun getVersion ()Ljava/lang/String;
+	public final fun insertChapter (ILjava/lang/String;Ljava/lang/String;Lkotlin/jvm/functions/Function1;)Ljava/lang/String;
+	public static synthetic fun insertChapter$default (Lio/github/yuroyami/kitepdf/epub/write/EpubEditor;ILjava/lang/String;Ljava/lang/String;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ljava/lang/String;
+	public final fun keepChapters (Ljava/util/List;)V
+	public final fun metadata (Lkotlin/jvm/functions/Function1;)V
+	public final fun moveChapter (II)V
+	public final fun removeChapter (I)V
+	public final fun removeResource (Ljava/lang/String;)V
+	public final fun removeUnusedResources ()Ljava/util/List;
+	public final fun renameResource (Ljava/lang/String;Ljava/lang/String;)V
+	public final fun rendition (Lio/github/yuroyami/kitepdf/epub/EpubLayout;Lio/github/yuroyami/kitepdf/epub/EpubOrientation;Lio/github/yuroyami/kitepdf/epub/EpubSpread;Lio/github/yuroyami/kitepdf/epub/EpubFlow;)V
+	public static synthetic fun rendition$default (Lio/github/yuroyami/kitepdf/epub/write/EpubEditor;Lio/github/yuroyami/kitepdf/epub/EpubLayout;Lio/github/yuroyami/kitepdf/epub/EpubOrientation;Lio/github/yuroyami/kitepdf/epub/EpubSpread;Lio/github/yuroyami/kitepdf/epub/EpubFlow;ILjava/lang/Object;)V
+	public final fun replaceChapter (ILjava/lang/String;)V
+	public final fun replaceResource (Ljava/lang/String;[B)Ljava/lang/String;
+	public final fun resource (Ljava/lang/String;)[B
+	public final fun save ()[B
+	public final fun saveTo (Lio/github/yuroyami/kitepdf/core/KiteByteSink;)V
+	public final fun setChapterOrder (Ljava/util/List;)V
+	public final fun setCover ([BLjava/lang/String;)V
+	public static synthetic fun setCover$default (Lio/github/yuroyami/kitepdf/epub/write/EpubEditor;[BLjava/lang/String;ILjava/lang/Object;)V
+	public final fun setLandmark (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V
+	public final fun setNarration (ILjava/util/List;)V
+	public final fun setPageList (Ljava/util/List;)V
+	public final fun setRightToLeft (Ljava/lang/Boolean;)V
+	public final fun setTableOfContents (Ljava/util/List;)V
+	public final fun setTocLabel (ILjava/lang/String;)V
+}
+
+public final class io/github/yuroyami/kitepdf/epub/write/EpubMetadataEditor {
+	public final fun accessibility (Lkotlin/jvm/functions/Function1;)V
+	public final fun getAccessibility ()Lio/github/yuroyami/kitepdf/epub/EpubAccessibility;
+	public final fun getAlternateTitles ()Ljava/util/Map;
+	public final fun getContributors ()Ljava/util/List;
+	public final fun getCreators ()Ljava/util/List;
+	public final fun getDescription ()Ljava/lang/String;
+	public final fun getIdentifier ()Ljava/lang/String;
+	public final fun getIdentifiers ()Ljava/util/List;
+	public final fun getLanguage ()Ljava/lang/String;
+	public final fun getLanguages ()Ljava/util/List;
+	public final fun getModified ()Ljava/lang/Long;
+	public final fun getPublished ()Ljava/lang/String;
+	public final fun getPublisher ()Ljava/lang/String;
+	public final fun getRights ()Ljava/lang/String;
+	public final fun getSeries ()Lio/github/yuroyami/kitepdf/epub/EpubSeries;
+	public final fun getSource ()Ljava/lang/String;
+	public final fun getSubjects ()Ljava/util/List;
+	public final fun getSubtitle ()Ljava/lang/String;
+	public final fun getTitle ()Ljava/lang/String;
+	public final fun getTitleLanguage ()Ljava/lang/String;
+	public final fun getTitleRightToLeft ()Ljava/lang/Boolean;
+	public final fun getTitleSortName ()Ljava/lang/String;
+	public final fun meta (Ljava/lang/String;)Ljava/lang/String;
+	public final fun meta (Ljava/lang/String;Ljava/lang/String;)V
+	public final fun prefix (Ljava/lang/String;Ljava/lang/String;)V
+	public final fun setAccessibility (Lio/github/yuroyami/kitepdf/epub/EpubAccessibility;)V
+	public final fun setAlternateTitles (Ljava/util/Map;)V
+	public final fun setContributors (Ljava/util/List;)V
+	public final fun setCreators (Ljava/util/List;)V
+	public final fun setDescription (Ljava/lang/String;)V
+	public final fun setIdentifier (Ljava/lang/String;)V
+	public final fun setIdentifiers (Ljava/util/List;)V
+	public final fun setLanguage (Ljava/lang/String;)V
+	public final fun setLanguages (Ljava/util/List;)V
+	public final fun setModified (Ljava/lang/Long;)V
+	public final fun setPublished (Ljava/lang/String;)V
+	public final fun setPublisher (Ljava/lang/String;)V
+	public final fun setRights (Ljava/lang/String;)V
+	public final fun setSeries (Lio/github/yuroyami/kitepdf/epub/EpubSeries;)V
+	public final fun setSource (Ljava/lang/String;)V
+	public final fun setSubjects (Ljava/util/List;)V
+	public final fun setSubtitle (Ljava/lang/String;)V
+	public final fun setTitle (Ljava/lang/String;)V
+	public final fun setTitleLanguage (Ljava/lang/String;)V
+	public final fun setTitleRightToLeft (Ljava/lang/Boolean;)V
+	public final fun setTitleSortName (Ljava/lang/String;)V
+}
+
+public final class io/github/yuroyami/kitepdf/epub/write/EpubNarrationClip {
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;DD)V
+	public final fun getAudio ()Ljava/lang/String;
+	public final fun getBegin ()D
+	public final fun getEnd ()D
+	public final fun getFragment ()Ljava/lang/String;
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/yuroyami/kitepdf/epub/write/EpubNavEntry {
+	public fun <init> (Lio/github/yuroyami/kitepdf/epub/TocEntry;)V
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/util/List;)V
+	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/util/List;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun copy (Ljava/lang/String;Ljava/lang/String;Ljava/util/List;)Lio/github/yuroyami/kitepdf/epub/write/EpubNavEntry;
+	public static synthetic fun copy$default (Lio/github/yuroyami/kitepdf/epub/write/EpubNavEntry;Ljava/lang/String;Ljava/lang/String;Ljava/util/List;ILjava/lang/Object;)Lio/github/yuroyami/kitepdf/epub/write/EpubNavEntry;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getChildren ()Ljava/util/List;
+	public final fun getHref ()Ljava/lang/String;
+	public final fun getLabel ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
 }
 
