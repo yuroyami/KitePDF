@@ -45,6 +45,7 @@ import io.github.yuroyami.kitepdf.core.KitePage
 import io.github.yuroyami.kitepdf.core.KiteSearchHit
 import io.github.yuroyami.kitepdf.core.KiteTextRange
 import io.github.yuroyami.kitepdf.core.KiteTextRangeHits
+import io.github.yuroyami.kitepdf.core.KiteLineEnd
 import io.github.yuroyami.kitepdf.core.KiteStructuredText
 import io.github.yuroyami.kitepdf.core.render.KiteBitmapCache
 import io.github.yuroyami.kitepdf.core.kiteWarn
@@ -53,10 +54,13 @@ import kotlin.coroutines.ContinuationInterceptor
 import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.math.abs
+import kotlin.math.sign
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
@@ -540,15 +544,20 @@ public class KiteDocViewState(
         val asked = if (vertical) delta.y else delta.x
         if (!asked.isFinite() || asked == 0f || zoom <= 0f) return panned
         val room = stripPageRoom()
-        val wanted = asked.coerceIn(room.start, room.endInclusive)
+        val moved = moveStrip(list, asked.coerceIn(room.start, room.endInclusive))
+        return panned + if (vertical) Offset(0f, moved) else Offset(moved, 0f)
+    }
+
+    /** Moves what the strip shows by [wanted] viewport px along its axis, as far as the strip goes, and returns what it moved. */
+    private fun moveStrip(list: LazyListScrollAdapter, wanted: Float): Float {
         // The pan that shows an end of the strip goes back first, and takes what the list cannot, as StripEndsPan has it.
-        val pan = if (vertical) panOffset.y else panOffset.x
+        val pan = if (panAxes == PanAxes.XOnly) panOffset.y else panOffset.x
         var moved = if (pan != 0f && (wanted > 0f) != (pan > 0f)) panAlongScrollAxis(if (abs(wanted) > abs(pan)) -pan else wanted) else 0f
         val sign = if (stripAdvancesLeft) 1f else -1f
         val rest = wanted - moved
         if (rest != 0f) moved += list.scrollNow(sign * rest / zoom) * sign * zoom
         if (abs(wanted - moved) > EPSILON) moved += panAlongScrollAxis(wanted - moved)
-        return panned + if (vertical) Offset(0f, moved) else Offset(moved, 0f)
+        return moved
     }
 
     /**
@@ -638,8 +647,13 @@ public class KiteDocViewState(
      * move, and for a selection of no text of the book.
      */
     public fun textRangeOf(selection: KiteTextSelection): KiteTextRange? {
-        val location = selection.location ?: locationOf(selection.pageIndex) ?: return null
-        return document.textRangeOf(location, selection.start, selection.end)
+        fun rangeOf(part: KiteTextSelectionPart): KiteTextRange? =
+            (part.location ?: locationOf(part.pageIndex))?.let { document.textRangeOf(it, part.start, part.end) }
+        // The parts are in reading order, so the range goes from the first with text of the book to the last (#1312).
+        val first = selection.parts.firstNotNullOfOrNull(::rangeOf) ?: return null
+        if (selection.parts.size == 1) return first
+        val last = selection.parts.asReversed().firstNotNullOfOrNull(::rangeOf) ?: return null
+        return document.textRangeOf(first.start, last.end)
     }
 
     /**
@@ -2163,7 +2177,7 @@ public class KiteDocViewState(
         internal set
 
     /**
-     * The carets at the start and the end of [selection], in its page's display space, set
+     * The carets at the start and the end of [selection], each in the display space of its own page, set
      * with it. The handles sit on them in every direction of text (#406).
      */
     internal var selectionCarets: Pair<io.github.yuroyami.kitepdf.core.KiteCaret?, io.github.yuroyami.kitepdf.core.KiteCaret?>? = null
@@ -2248,13 +2262,33 @@ public class KiteDocViewState(
         }
 
     /**
-     * The fixed anchor of an active drag: the page and a flattened char index. A location, not a
+     * The fixed end of an active drag: a page, and the flattened chars [start] to [end] on it, which
+     * the selection always holds: one char, or the word of a long press (#1040). A location, not a
      * slot, so a chapter landing mid-drag does not strand it (#350).
      */
-    private var selectionAnchor: Pair<KiteLocation, Int>? = null
+    private class SelectionAnchor(val location: KiteLocation, val start: Int, val end: Int)
+
+    private var selectionAnchor: SelectionAnchor? = null
+
+    /** Whole pages between the ends of the drag, so each is read once and not on every move (#1312). */
+    private val wholePages = HashMap<KiteLocation, SelectedText>()
+
+    /** A part of a selection, and how the last line of its page ends when the part goes to that end. */
+    private class SelectedText(val part: KiteTextSelectionPart, val endOfPage: KiteLineEnd?)
+
+    /** Where the pointer that drags a selection is, or null while none does, and where it took it up. */
+    internal var selectionPointer: Offset? by mutableStateOf(null)
+        private set
+    private var selectionPointerStart: Offset? = null
+
+    /** From the pointer to the end of the selection it drags: a thumb is held beside its caret, and a word is not. */
+    internal var selectionGrab: Offset = Offset.Zero
+        private set
 
     public fun clearSelection() {
         selectionAnchor = null
+        wholePages.clear()
+        selectionPointer = null
         isSelectionActive = false
         selectionInProgress = false
         handleDragInProgress = false
@@ -2267,7 +2301,7 @@ public class KiteDocViewState(
 
     /**
      * The bounds of [selection] in viewport pixels, under the current zoom and pan, or null without
-     * a selection or while its page has no place on screen. It reads snapshot state, so a menu
+     * a selection or while none of its pages has a place on screen. It reads snapshot state, so a menu
      * placed by it follows the page as it moves (#408).
      */
     public val selectionBounds: androidx.compose.ui.geometry.Rect?
@@ -2277,9 +2311,10 @@ public class KiteDocViewState(
             var top = Float.POSITIVE_INFINITY
             var right = Float.NEGATIVE_INFINITY
             var bottom = Float.NEGATIVE_INFINITY
-            for (quad in sel.quads) {
+            for (part in sel.parts) for (quad in part.quads) {
                 for ((x, y) in listOf(quad.left to quad.bottom, quad.right to quad.top)) {
-                    val point = displayToViewport(sel.pageIndex, x, y) ?: return null
+                    // A pager places only its current page, and the menu goes to the part that shows there.
+                    val point = displayToViewport(part.pageIndex, x, y) ?: continue
                     left = minOf(left, point.x)
                     top = minOf(top, point.y)
                     right = maxOf(right, point.x)
@@ -2296,10 +2331,17 @@ public class KiteDocViewState(
         return textAt(pageIndex)?.charIndexAt(x, y) != null
     }
 
-    /** Long-press: anchor the selection at the char under [viewportOffset]. */
-    internal fun beginSelection(viewportOffset: Offset) {
+    /**
+     * Anchors a selection at the char under [viewportOffset], or with [wholeWord], as a long press
+     * does, at the word there (#1040). A press on a space or on punctuation hits no word, and
+     * takes its char.
+     */
+    internal fun beginSelection(viewportOffset: Offset, wholeWord: Boolean = false) {
         if (!selectionEnabled) return
         selectionAnchor = null
+        wholePages.clear()
+        selectionPointerStart = null
+        selectionGrab = Offset.Zero
         val (pageIndex, x, y) = hitTestDisplay(viewportOffset) ?: return
         // A page without text, such as a scan or a comic page, never takes the lock, so the
         // press still pans it (#408).
@@ -2311,8 +2353,10 @@ public class KiteDocViewState(
         selectionInProgress = true
         val location = anchorAt(pageIndex) ?: return
         val idx = text.charIndexAt(x, y) ?: return
-        selectionAnchor = location to idx
-        applySelection(text, pageIndex, idx, idx)
+        val word = if (wholeWord) text.wordAt(x, y) else null
+        val anchor = SelectionAnchor(location, word?.start ?: idx, word?.endInclusive ?: idx)
+        selectionAnchor = anchor
+        applySelection(listOf(partOf(text, pageIndex, anchor.start, anchor.end)), text, text)
     }
 
     /**
@@ -2344,18 +2388,131 @@ public class KiteDocViewState(
     }
 
     /**
-     * Drag: extend from the anchor to the char under [viewportOffset].
-     * Both ends stay on the anchor page (cross-page selection is out of
-     * scope); points past the page or off any line keep the last state.
+     * The pointer that drags the selection is at [viewportOffset]: extends the selection to it, and
+     * keeps the point for [scrollUnderSelection].
+     */
+    internal fun dragSelectionTo(viewportOffset: Offset) {
+        if (selectionPointerStart == null) selectionPointerStart = viewportOffset
+        selectionPointer = viewportOffset
+        val point = viewportOffset + selectionGrab
+        // Past the edge of the view, the selection ends at the edge until the page under it moves.
+        extendSelection(
+            Offset(
+                point.x.coerceIn(0f, (viewportSize.width - 1f).coerceAtLeast(0f)),
+                point.y.coerceIn(0f, (viewportSize.height - 1f).coerceAtLeast(0f)),
+            ),
+        )
+    }
+
+    /**
+     * Drag: extend from the anchor to the char under [viewportOffset], over the page breaks between
+     * the two (#1312). Points past the pages or off any line keep the last state, and so does a
+     * point more than [SELECTION_PAGES] pages away.
      */
     internal fun extendSelection(viewportOffset: Offset) {
-        val (location, anchor) = selectionAnchor ?: return
-        val page = indexOf(location)
+        val anchor = selectionAnchor ?: return
+        val fixed = indexOf(anchor.location)
         val (pageIndex, x, y) = hitTestDisplay(viewportOffset) ?: return
-        if (page < 0 || pageIndex != page) return
-        val text = textAt(page) ?: return
+        if (fixed < 0 || abs(pageIndex - fixed) > SELECTION_PAGES) return
+        val text = textAt(pageIndex) ?: return
         val idx = text.charIndexAt(x, y) ?: return
-        applySelection(text, page, minOf(anchor, idx), maxOf(anchor, idx))
+        if (pageIndex == fixed) {
+            applySelection(listOf(partOf(text, fixed, minOf(anchor.start, idx), maxOf(anchor.end, idx))), text, text)
+            return
+        }
+        val home = wholeTextOf(fixed) ?: return
+        val forward = pageIndex > fixed
+        val parts = ArrayList<SelectedText>()
+        parts += if (forward) partOf(home, fixed, anchor.start, home.charCount - 1) else partOf(text, pageIndex, idx, text.charCount - 1)
+        for (slot in minOf(fixed, pageIndex) + 1 until maxOf(fixed, pageIndex)) {
+            // A chapter that is not laid out has no pages yet, and a page of pictures has no text.
+            val location = locationOf(slot) ?: continue
+            val whole = wholePages[location] ?: wholeTextOf(slot)?.takeIf { it.charCount > 0 }
+                ?.let { partOf(it, slot, 0, it.charCount - 1) }?.also { wholePages[location] = it }
+            if (whole != null) parts += if (whole.part.pageIndex == slot) whole else SelectedText(whole.part.copy(pageIndex = slot), whole.endOfPage)
+        }
+        parts += if (forward) partOf(text, pageIndex, 0, idx) else partOf(home, fixed, 0, anchor.end)
+        applySelection(parts, if (forward) home else text, if (forward) text else home)
+    }
+
+    /**
+     * The text of a page inside the selection. Such a page was on screen, so it has its text as a
+     * rule; one whose chapter went out of memory since lays out again, since a copy without it would
+     * lose a page of words (#1312).
+     */
+    private fun wholeTextOf(slot: Int): KiteStructuredText? = textAt(slot) ?: try {
+        pageAt(slot)?.textContent()
+    } catch (failure: Throwable) {
+        kiteWarn { "selection: the text of page $slot cannot be read: ${failure.message}" }
+        null
+    }
+
+    /**
+     * How the pointer of a selection pulls at the edges of the view: -1 to 1 on each axis, 0 away from
+     * them. A press near an edge pulls only once it goes nearer to it, so a selection that starts
+     * there does not run off.
+     */
+    private fun selectionPull(edge: Float): Offset {
+        val at = selectionPointer ?: return Offset.Zero
+        val from = selectionPointerStart ?: return Offset.Zero
+        if (selection == null || edge <= 0f) return Offset.Zero
+        fun pull(at: Float, from: Float, length: Float): Float {
+            if (length <= 0f) return 0f
+            val before = minOf(edge, from - PULL_SLACK * edge, length / 4)
+            val after = minOf(edge, length - from - PULL_SLACK * edge, length / 4)
+            return when {
+                at < before -> ((at - before) / edge).coerceIn(-1f, 0f)
+                at > length - after -> ((at - length + after) / edge).coerceIn(0f, 1f)
+                else -> 0f
+            }
+        }
+        return Offset(pull(at.x, from.x, viewportSize.width.toFloat()), pull(at.y, from.y, viewportSize.height.toFloat()))
+    }
+
+    /**
+     * Brings more text under a selection drag that rests at an edge of the view (#1312): a strip
+     * scrolls, a page larger than the view pans, and a pager turns its page after a moment, to the
+     * next one from the bottom or from the side the pages go to. [edge] is how far in from the edge that
+     * begins, in pixels, and [turn] turns the page of a pager, or null in a layout that has no turns.
+     */
+    internal suspend fun scrollUnderSelection(edge: Float, forwardIsLeft: Boolean, turn: (suspend (forward: Boolean) -> Unit)?) {
+        androidx.compose.runtime.snapshotFlow { selectionPull(edge).let { sign(it.x).toInt() to sign(it.y).toInt() } }
+            .distinctUntilChanged()
+            .collectLatest { (x, y) ->
+                if (x == 0 && y == 0) return@collectLatest
+                backOnComposeThread()
+                val forward = if (y != 0) y > 0 else (x > 0) != forwardIsLeft
+                var rested = 0L
+                var last = androidx.compose.runtime.withFrameNanos { it }
+                while (selectionInProgress) {
+                    val now = androidx.compose.runtime.withFrameNanos { it }
+                    val step = ((now - last) / 1_000_000L).coerceIn(0L, 100L)
+                    last = now
+                    val pull = selectionPull(edge)
+                    // A tenth of the full speed at the inner border of the edge, and all of it at the border of the view.
+                    fun speed(pull: Float) = if (pull == 0f) 0f else -sign(pull) * (0.1f + 0.9f * abs(pull)) * edge * PULL_EDGES_PER_SECOND * step / 1000f
+                    val asked = Offset(speed(pull.x), speed(pull.y))
+                    val list = adapter as? LazyListScrollAdapter
+                    val vertical = panAxes == PanAxes.XOnly
+                    var moved = panBy(if (list == null) asked else if (vertical) asked.copy(y = 0f) else asked.copy(x = 0f))
+                    if (list != null) moved += moveStrip(list, if (vertical) asked.y else asked.x).let { if (vertical) Offset(0f, it) else Offset(it, 0f) }
+                    if (moved.getDistance() > EPSILON) {
+                        rested = 0L
+                    } else {
+                        rested += step
+                        if (turn != null && rested >= PULL_REST_MS) {
+                            rested = 0L
+                            // A pointer that leaves the edge must not stop the pager between two pages.
+                            withContext(NonCancellable) { turn(forward) }
+                            backOnComposeThread()
+                            last = androidx.compose.runtime.withFrameNanos { it }
+                        }
+                    }
+                    if (!selectionInProgress) break
+                    // The page moved under a pointer that did not.
+                    selectionPointer?.let(::dragSelectionTo)
+                }
+            }
     }
 
     /**
@@ -2368,6 +2525,9 @@ public class KiteDocViewState(
     internal fun endSelectionGesture() {
         selectionInProgress = false
         handleDragInProgress = false
+        selectionPointer = null
+        selectionPointerStart = null
+        wholePages.clear()
         if (selection == null) isSelectionActive = false
     }
 
@@ -2380,11 +2540,15 @@ public class KiteDocViewState(
      * two indices, hauling one thumb past the other swaps the ends instead of
      * collapsing the selection. A no-op when nothing is selected.
      */
-    internal fun beginHandleDrag(edge: KiteSelectionHandleEdge) {
+    internal fun beginHandleDrag(edge: KiteSelectionHandleEdge, grab: Offset = Offset.Zero) {
         if (!selectionEnabled) return
-        val sel = selection ?: return
-        val location = anchorAt(sel.pageIndex) ?: return
-        selectionAnchor = location to if (edge == KiteSelectionHandleEdge.Start) sel.end else sel.start
+        val parts = selection?.parts ?: return
+        val fixed = if (edge == KiteSelectionHandleEdge.Start) parts.last() else parts.first()
+        val location = fixed.location ?: anchorAt(fixed.pageIndex) ?: return
+        val char = if (edge == KiteSelectionHandleEdge.Start) fixed.end else fixed.start
+        selectionAnchor = SelectionAnchor(location, char, char)
+        selectionPointerStart = null
+        selectionGrab = grab
         isSelectionActive = true
         selectionInProgress = true
         handleDragInProgress = true
@@ -2408,7 +2572,8 @@ public class KiteDocViewState(
         // it too, and a still grab there would add that char to the selection.
         val along = caret.position + (caret.inside - caret.position) * 0.25
         val across = (caret.from + caret.to) / 2.0
-        return if (caret.vertical) displayToViewport(sel.pageIndex, across, along) else displayToViewport(sel.pageIndex, along, across)
+        val page = (if (edge == KiteSelectionHandleEdge.Start) sel.parts.first() else sel.parts.last()).pageIndex
+        return if (caret.vertical) displayToViewport(page, across, along) else displayToViewport(page, along, across)
     }
 
     /**
@@ -2430,20 +2595,45 @@ public class KiteDocViewState(
         return best
     }
 
-    private fun applySelection(text: KiteStructuredText, page: Int, start: Int, end: Int) {
-        val sel = KiteTextSelection(
-            pageIndex = page,
+    /** The chars [start] to [end] of [text], the text of the page in [slot]. */
+    private fun partOf(text: KiteStructuredText, slot: Int, start: Int, end: Int): SelectedText = SelectedText(
+        KiteTextSelectionPart(
+            pageIndex = slot,
             start = start,
             end = end,
             // As a reader copies it: a wrapped paragraph is one line, a hyphenated word whole (#438).
             text = text.copyText(start, end),
             quads = text.quadsFor(start, end),
-            location = locationOf(page),
-        )
-        if (sel.start == selection?.start && sel.end == selection?.end && sel.pageIndex == selection?.pageIndex) return
-        selectionCarets = text.caretAt(start, after = false) to text.caretAt(end, after = true)
+            location = locationOf(slot),
+        ),
+        if (end >= text.charCount - 1) text.blocks.lastOrNull()?.lines?.lastOrNull()?.end else null,
+    )
+
+    /** Shows [selected], the selection in reading order, whose first page has the text [first] and whose last has [last]. */
+    private fun applySelection(selected: List<SelectedText>, first: KiteStructuredText, last: KiteStructuredText) {
+        val parts = selected.map { it.part }
+        val shown = selection?.parts
+        if (shown != null && shown.size == parts.size && shown.indices.all { shown[it].start == parts[it].start && shown[it].end == parts[it].end && shown[it].pageIndex == parts[it].pageIndex }) return
+        val head = parts.first()
+        selectionCarets = first.caretAt(head.start, after = false) to last.caretAt(parts.last().end, after = true)
+        val sel = KiteTextSelection(head.pageIndex, head.start, head.end, joinedText(selected), head.quads, head.location, parts)
         selection = sel
         onSelectionChange?.invoke(sel)
+    }
+
+    /** The text of [selected], where the line that a page ends with joins the next page as it joins the next line of its paragraph (#1312). */
+    private fun joinedText(selected: List<SelectedText>): String {
+        if (selected.size == 1) return selected[0].part.text
+        return buildString(selected.sumOf { it.part.text.length + 1 }) {
+            for ((i, piece) in selected.withIndex()) {
+                append(piece.part.text)
+                if (i < selected.lastIndex) when (piece.endOfPage) {
+                    KiteLineEnd.SPACE -> append(' ')
+                    KiteLineEnd.HYPHEN, KiteLineEnd.NONE -> Unit
+                    else -> append('\n')
+                }
+            }
+        }
     }
 
     /* ── hit testing ──────────────────────────────────────────────────────── */
@@ -2746,7 +2936,8 @@ public class KiteDocViewState(
      */
     private fun leaveSelectionFor(slot: Int) {
         val selected = selection
-        if (selected != null && selected.pageIndex != slot) clearSelection()
+        // A drag that turns the page goes on with its selection there (#1312).
+        if (selected != null && !selectionInProgress && selected.parts.none { it.pageIndex == slot }) clearSelection()
     }
 
     /**
@@ -3219,11 +3410,11 @@ public class KiteDocViewState(
         val keyedSlot = if (captured != null) adapter.keyedSlot else -1
         val keyed = items.getOrNull(keyedSlot)
         val parkedLeading = if (adapter == null) pendingLeadingPage?.let { readerAnchorAt(it) } else null
-        val selected = selection?.let { it to (it.location ?: locationOf(it.pageIndex)) }
+        val selected = selection?.let { sel -> sel to sel.parts.map { it.location ?: locationOf(it.pageIndex) } }
 
         onChapterReady()
 
-        selected?.let { (sel, location) -> moveSelection(sel, location) }
+        selected?.let { (sel, locations) -> moveSelection(sel, locations) }
         val target = reader?.let { slotOf(it) } ?: return
         if (adapter == null) {
             pendingPage = target
@@ -3256,12 +3447,13 @@ public class KiteDocViewState(
     }
 
     /** Keeps the selection on its words after the strip changed, and tells the host (#350). */
-    private fun moveSelection(sel: KiteTextSelection, location: KiteLocation?) {
-        val moved = location?.let { indexOf(it) } ?: -1
+    private fun moveSelection(sel: KiteTextSelection, locations: List<KiteLocation?>) {
+        val slots = locations.map { location -> location?.let { indexOf(it) } ?: -1 }
         when {
-            moved < 0 -> clearSelection()
-            moved != sel.pageIndex -> {
-                val next = sel.copy(pageIndex = moved)
+            slots.any { it < 0 } -> clearSelection()
+            slots.indices.any { slots[it] != sel.parts[it].pageIndex } -> {
+                val parts = sel.parts.mapIndexed { i, part -> part.copy(pageIndex = slots[i]) }
+                val next = KiteTextSelection(slots[0], sel.start, sel.end, sel.text, sel.quads, sel.location, parts)
                 selection = next
                 onSelectionChange?.invoke(next)
             }
@@ -3526,6 +3718,18 @@ public class KiteDocViewState(
         /** How many pages Tab looks through for the next field: a form reads ahead that far, and a long book with one form does not hold the key up. */
         private const val TAB_PAGES = 100
 
+        /** How far a selection reaches from the page it starts on, which bounds the text that one drag holds (#1312). */
+        private const val SELECTION_PAGES = 200
+
+        /** How much nearer to an edge, as a part of the edge zone, a drag that starts in the zone goes before it scrolls. */
+        private const val PULL_SLACK = 0.25f
+
+        /** The full speed under a selection drag, in edge zones a second. */
+        private const val PULL_EDGES_PER_SECOND = 30f
+
+        /** How long a selection drag rests at an edge before the page of a pager turns, and between two turns. */
+        private const val PULL_REST_MS = 700L
+
         /**
          * How far a lazy container searches for a key it anchors on, in slots. Compose looks
          * within 100 slots of the old index (`LazyLayoutNearestRangeState`), and a landing that
@@ -3620,14 +3824,31 @@ public data class KitePageHit(
         KitePageHit(pageIndex, x, y, location)
 }
 
+/** The part of a [KiteTextSelection] on one page: its chars [start] to [end], inclusive, with their [text] and their [quads] (#1312). */
+public data class KiteTextSelectionPart(
+    /** The viewer slot when this selection was produced. Persist [location] instead. */
+    val pageIndex: Int,
+    val start: Int,
+    val end: Int,
+    val text: String,
+    val quads: List<KiteRectangle>,
+    /** Exact page in this layout, as [KiteTextSelection.location]. */
+    val location: KiteLocation? = null,
+)
+
 /**
- * A finalized or in-progress text selection on one page (cross-page
- * selection is out of scope). [start]/[end] are INCLUSIVE flattened char
- * indices into the page's [io.github.yuroyami.kitepdf.core.KiteStructuredText]
- * reading order; [text] is the range as a reader copies it
+ * A finalized or in-progress text selection, on one page or over several.
+ *
+ * [text] is the whole of it as a reader copies it
  * ([io.github.yuroyami.kitepdf.core.KiteStructuredText.copyText]): `\n\n`
- * between blocks, and a wrapped paragraph of a book as one line; [quads] are
- * display-space, one per line touched.
+ * between blocks, and a wrapped paragraph of a book as one line. A page break counts as the line
+ * break it falls on: a space inside a paragraph of a book, else `\n`.
+ *
+ * [parts] has one entry for each page with selected text, in reading order. [pageIndex], [start],
+ * [end], [quads] and [location] are those of the first part, so they describe all of a selection on
+ * one page. [start]/[end] are INCLUSIVE flattened char
+ * indices into that page's [io.github.yuroyami.kitepdf.core.KiteStructuredText]
+ * reading order; [quads] are display-space, one per line touched.
  */
 public data class KiteTextSelection(
     /** The viewer slot when this selection was produced. Persist [location] instead. */
@@ -3638,7 +3859,13 @@ public data class KiteTextSelection(
     val quads: List<io.github.yuroyami.kitepdf.core.KiteRectangle>,
     /** Exact page in this layout. A reflow changes both this coordinate and the quads. */
     val location: KiteLocation? = null,
+    /** The selection page by page, in reading order: never empty, and one entry for a selection on one page (#1312). */
+    val parts: List<KiteTextSelectionPart> = listOf(KiteTextSelectionPart(pageIndex, start, end, text, quads, location)),
 ) {
+    /** The constructor of a selection on one page. */
+    public constructor(pageIndex: Int, start: Int, end: Int, text: String, quads: List<KiteRectangle>, location: KiteLocation? = null) :
+        this(pageIndex, start, end, text, quads, location, listOf(KiteTextSelectionPart(pageIndex, start, end, text, quads, location)))
+
     /** Legacy constructor for callers that do not yet carry a location. */
     public constructor(pageIndex: Int, start: Int, end: Int, text: String, quads: List<KiteRectangle>) :
         this(pageIndex, start, end, text, quads, null)
@@ -3650,7 +3877,19 @@ public data class KiteTextSelection(
         end: Int = this.end,
         text: String = this.text,
         quads: List<KiteRectangle> = this.quads,
-    ): KiteTextSelection = KiteTextSelection(pageIndex, start, end, text, quads, location)
+    ): KiteTextSelection = copy(pageIndex, start, end, text, quads, location)
+
+    /** Keeps the copy signature from before [parts], and preserves the parts of a selection over several pages. */
+    public fun copy(
+        pageIndex: Int = this.pageIndex,
+        start: Int = this.start,
+        end: Int = this.end,
+        text: String = this.text,
+        quads: List<KiteRectangle> = this.quads,
+        location: KiteLocation? = this.location,
+    ): KiteTextSelection =
+        if (parts.size > 1) KiteTextSelection(pageIndex, start, end, text, quads, location, parts)
+        else KiteTextSelection(pageIndex, start, end, text, quads, location)
 }
 
 /**

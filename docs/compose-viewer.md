@@ -560,7 +560,22 @@ A slot is the place of a page in the viewer's strip of pages. While an EPUB lays
 
 ## Text selection
 
-A long press starts a selection, and a drag extends it. A mouse press and drag on text selects at once, with no long press, from the letter under the press. A mouse drag from an empty place moves the page. `state.selection` holds the result, and `state.onSelectionChange` tells you when it changes.
+A long press selects the word under the finger, and a drag extends the selection from that word. A long press on a space or on punctuation starts with that one character. A mouse press and drag on text selects at once, with no long press, from the letter under the press. A mouse drag from an empty place moves the page. `state.selection` holds the result, and `state.onSelectionChange` tells you when it changes.
+
+A selection goes over page breaks. When the drag rests at an edge of the view, a strip scrolls, a page that is larger than the view moves, and a pager turns its page after 0.7 seconds. One drag reaches up to 200 pages from the page where it starts.
+
+- `selection.text` is the text of all its pages. In a book, a page break inside a paragraph reads as a space, or as nothing inside a hyphenated word. Every other page break reads as a line break.
+- `selection.parts` has one `KiteTextSelectionPart` for each page, in reading order, with its own `location`, `text` and `quads`.
+- `selection.pageIndex`, `location`, `start`, `end` and `quads` describe the first part.
+- `state.textRangeOf(selection)` gives one range over all the parts of a book.
+
+To highlight a selection in a PDF, make one highlight for each part:
+
+```kotlin
+state.highlights = selection.parts.map { part ->
+    KiteHighlight(KiteSearchHit(part.pageIndex, part.quads, part.text, part.location))
+}
+```
 
 The viewer never uses the clipboard. Read `selection.text` and copy it in your app. On a desktop, you can bind Ctrl or Cmd with C to that copy:
 
@@ -585,7 +600,7 @@ fun CopyableViewer(state: KiteDocViewState, copy: (String) -> Unit) {
 }
 ```
 
-While a selection is on screen, `state.isSelectionActive` is `true`. The viewer then stops one-finger panning and the scroll of the strip or pager, so the page cannot move under the selection. A two-finger pinch still zooms. The flag turns on when the long press fires and stays on until `state.clearSelection()`, which a tap or a swipe on the page also calls.
+While a selection is on screen, `state.isSelectionActive` is `true`. The viewer then stops one-finger panning and the scroll of the strip or pager, so the page cannot move under the selection, except for a selection drag at the edge of the view. A two-finger pinch still zooms. The flag turns on when the long press fires and stays on until `state.clearSelection()`, which a tap or a swipe on the page also calls.
 
 `state.selectionInProgress` is `true` only while the finger is down on the drag that builds the selection. Use it to show a menu: a menu that shows during the drag covers the words that the reader is choosing. `isSelectionActive` stays on after the finger lifts, so it cannot tell these two cases apart.
 

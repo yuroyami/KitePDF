@@ -120,7 +120,8 @@ class MouseSelectionSceneTest {
                 fun middleOf(char: Int) = onTestUiThread {
                     assertNotNull(state.displayToViewport(0, (line.charEdges[char] + line.charEdges[char + 1]) / 2, y))
                 }
-                val shown = line.text.indices.filter { middleOf(it).x in 5f..395f && middleOf(it).y in 5f..395f }
+                // Off the edges of the view, where a drag moves the page on purpose (#1312).
+                val shown = line.text.indices.filter { middleOf(it).x in 30f..370f && middleOf(it).y in 30f..370f }
                 assertTrue(shown.size >= 6, "$layout at $zoom: only the letters $shown show")
                 val first = shown.first()
                 for ((from, to) in listOf(first to first + 5, first + 5 to first, first to first + 1)) for (move in listOf(1f, 4f, 12f)) {

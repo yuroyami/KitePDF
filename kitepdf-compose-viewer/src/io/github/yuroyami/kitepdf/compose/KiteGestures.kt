@@ -52,8 +52,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
 /**
- * Text-selection gesture: long-press anchors a selection at the char
- * under the finger, dragging extends it, release keeps it. Runs through
+ * How a text selection starts: a long press anchors it at the word under the finger, or at the char
+ * where there is no word (#1040). [kiteSelectionDrag] then extends it and ends it. Runs through
  * [androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress],
  * which claims the drag once the long-press fires; pages without
  * `textContent()` make the whole gesture a no-op (the anchor never sets).
@@ -77,39 +77,73 @@ internal fun Modifier.kiteSelectionGestures(
 ): Modifier {
     if (!state.selectionEnabled) return this
     return kiteHandleDragGesture(state, haptics).kiteMouseSelection(state).pointerInput(state, haptics) {
-        // The finger is on the words it is choosing, so the words are covered.
-        // The ticks are the channel that is not: a long-press buzz when the
-        // anchor lands, then one tick per change of the selected TEXT while
-        // dragging. Text, not position: pixels change every frame of a drag,
-        // and a tick per frame is a rattle, but the selection growing by a
-        // character is exactly as often as the platform text fields tick.
-        var lastSelectedText: String? = null
         detectDragGesturesAfterLongPress(
             onDragStart = onDragStart@{ pos ->
                 // The detector also sees a press that a thumb claimed, and a finger held still
                 // on the thumb reaches the timeout. That gesture belongs to the thumb (#313).
                 if (state.handleDragInProgress) return@onDragStart
-                state.beginSelection(pos)
-                lastSelectedText = state.selection?.text
+                state.beginSelection(pos, wholeWord = true)
                 if (state.isSelectionActive) {
                     haptics?.performHapticFeedback(HapticFeedbackType.LongPress)
                 }
             },
-            onDragEnd = { state.endSelectionGesture() },
-            onDragCancel = { state.endSelectionGesture() },
-            onDrag = onDrag@{ change, _ ->
-                if (state.handleDragInProgress) return@onDrag
-                state.extendSelection(change.position)
-                val text = state.selection?.text
-                if (text != null && text != lastSelectedText) {
-                    lastSelectedText = text
-                    haptics?.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                }
-                change.consume()
-            },
+            // The view's own box has the drag and its end, so it goes on when the page under it turns.
+            onDrag = { change, _ -> change.consume() },
         )
     }
 }
+
+/**
+ * The drag of a text selection, on the box of the whole view: it extends the selection to the
+ * pointer and keeps it when the pointer lifts. The page that the drag started on starts the
+ * selection, and in a pager it leaves the composition when a page turns under the drag, so it
+ * cannot have the rest of it (#1312). This runs first, on the Initial pass, and takes every move,
+ * so no page or strip moves under a pointer that selects.
+ */
+internal fun Modifier.kiteSelectionDrag(state: KiteDocViewState, haptics: HapticFeedback?): Modifier =
+    pointerInput(state, haptics) {
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            // The finger is on the words it is choosing, so the words are covered.
+            // The ticks are the channel that is not: a long-press buzz when the
+            // anchor lands, then one tick per change of the selected TEXT while
+            // dragging. Text, not position: pixels change every frame of a drag,
+            // and a tick per frame is a rattle, but the selection growing by a
+            // character is exactly as often as the platform text fields tick.
+            var ticked: String? = null
+            var drags = false
+            try {
+                while (true) {
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                    val change = event.changes.fastFirstOrNull { it.id == down.id } ?: break
+                    // The wheel still scrolls the strip under a mouse that selects.
+                    if (event.type == PointerEventType.Scroll) continue
+                    if (!state.selectionInProgress) {
+                        if (!change.pressed) break
+                        continue
+                    }
+                    if (!drags) {
+                        drags = true
+                        ticked = state.selection?.text
+                    }
+                    change.consume()
+                    if (!change.pressed) break
+                    state.dragSelectionTo(change.position)
+                    val text = state.selection?.text
+                    if (text != null && text != ticked) {
+                        ticked = text
+                        haptics?.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    }
+                }
+            } finally {
+                // Also when the view leaves between the start of a selection and its first move.
+                if (state.selectionInProgress) state.endSelectionGesture()
+            }
+        }
+    }
+
+/** How near to the edge of the view a selection drag brings the text past it. */
+internal val SELECTION_EDGE = 24.dp
 
 /**
  * A mouse press that drags on text selects at once, as text does on a desktop. A finger still
@@ -146,13 +180,7 @@ private fun Modifier.kiteMouseSelection(state: KiteDocViewState): Modifier =
                 }
                 state.extendSelection(change.position)
                 change.consume()
-                while (true) {
-                    val moved = awaitPointerEvent().changes.fastFirstOrNull { it.id == down.id } ?: break
-                    if (!moved.pressed) break
-                    state.extendSelection(moved.position)
-                    moved.consume()
-                }
-                state.endSelectionGesture()
+                // [kiteSelectionDrag] has the rest of the drag.
             } finally {
                 state.mouseSelects = false
             }
@@ -199,24 +227,10 @@ private fun Modifier.kiteHandleDragGesture(
             // Read per gesture, not once per block: the block's keys do not
             // include density, so a display change would freeze a stale radius.
             val edge = state.handleAt(down.position, HandleGrabRadius.toPx()) ?: return@awaitEachGesture
-            val grabOffset = (state.handlePoint(edge) ?: down.position) - down.position
-            state.beginHandleDrag(edge)
+            state.beginHandleDrag(edge, grab = (state.handlePoint(edge) ?: down.position) - down.position)
             haptics?.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-            var lastSelectedText = state.selection?.text
+            // [kiteSelectionDrag] has the rest of the drag. A press that lifts without a move ends there too.
             down.consume()
-            while (true) {
-                val event = awaitPointerEvent(PointerEventPass.Initial)
-                val change = event.changes.fastFirstOrNull { it.id == down.id } ?: break
-                change.consume()
-                if (!change.pressed) break
-                state.extendSelection(change.position + grabOffset)
-                val text = state.selection?.text
-                if (text != null && text != lastSelectedText) {
-                    lastSelectedText = text
-                    haptics?.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                }
-            }
-            state.endSelectionGesture()
         }
     }
 

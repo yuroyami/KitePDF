@@ -495,6 +495,19 @@ public fun KiteDocView(
         state.fieldLeftFocus = false
         keyFocus.requestFocus()
     }
+    // A selection drag that rests at an edge brings the text past it (#1312).
+    val haptics = LocalHapticFeedback.current
+    val selectionEdge = with(LocalDensity.current) { SELECTION_EDGE.toPx() }
+    LaunchedEffect(state, layout, selectionEdge) {
+        val (forwardIsLeft, spread) = when (layout) {
+            is KiteDocLayout.Paged -> (layout.orientation == Orientation.Horizontal && layout.reverseLayout) to false
+            is KiteDocLayout.Spread -> (layout.orientation == Orientation.Horizontal && layout.reverseLayout) to true
+            is KiteDocLayout.Continuous -> (layout.orientation == Orientation.Horizontal && layout.reverseLayout) to false
+            is KiteDocLayout.SinglePage -> false to false
+        }
+        val pager = layout is KiteDocLayout.Paged || layout is KiteDocLayout.Spread
+        state.scrollUnderSelection(selectionEdge, forwardIsLeft, if (pager) ({ forward -> state.turn(forward, spread) }) else null)
+    }
     // A field that takes the caret comes into view, and stays in it when the view gets smaller, as
     // for a keyboard (#1304). A reader who then moves the page away from the field is left alone.
     LaunchedEffect(state) {
@@ -540,6 +553,7 @@ public fun KiteDocView(
             .focusable()
             .kiteWheelPaging(wheel)
             .kitePointerKind(state)
+            .kiteSelectionDrag(state, haptics)
             .pointerInput(keyFocus) {
                 awaitEachGesture {
                     awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
@@ -2124,10 +2138,13 @@ private fun Modifier.highlightOverlay(
             drawEdgeMarker(hit.quads, sx, sy, highlight.edgeMarkerColor ?: fill, highlight.edgeMarkerSide)
         }
     }
-    state.selection?.takeIf { it.pageIndex == pageIndex }?.let { sel ->
-        for (q in sel.quads) quad(q, colors.selectionHighlight)
+    val selected = state.selection?.parts
+    selected?.firstOrNull { it.pageIndex == pageIndex }?.let { part ->
+        for (q in part.quads) quad(q, colors.selectionHighlight)
+        // Each handle shows on the page that its end of the selection is on.
+        val (start, end) = state.selectionCarets ?: return@let
         drawSelectionHandles(
-            state.selectionCarets, sx, sy, colors.selectionHandle,
+            start.takeIf { selected.first() === part } to end.takeIf { selected.last() === part }, sx, sy, colors.selectionHandle,
             colors.selectionHandlePainter ?: KiteSelectionHandleDefaults.CaretAndDot,
         )
     }
