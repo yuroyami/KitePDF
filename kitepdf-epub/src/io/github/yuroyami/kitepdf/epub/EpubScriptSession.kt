@@ -31,6 +31,7 @@ import io.github.yuroyami.kitepdf.epub.script.CssMatrixParser
 import io.github.yuroyami.kitepdf.epub.script.DOM_PRELUDE
 import io.github.yuroyami.kitepdf.epub.script.FormControls
 import io.github.yuroyami.kitepdf.epub.script.RenderedText
+import io.github.yuroyami.kitepdf.epub.script.ScriptCascade
 import io.github.yuroyami.kitepdf.epub.script.ScriptDom
 import io.github.yuroyami.kitepdf.epub.script.TreeChanges
 import io.github.yuroyami.kitepdf.epub.script.WhatwgDecoder
@@ -569,15 +570,26 @@ public class EpubScriptSession(
             markup = if (frame == null) document.chapterText(chapter) else document.frameText(frame),
         )
 
-        private fun styleOf(el: KiteXmlNode.Element): ComputedStyle =
-            if (frame == null) document.scriptStyleOf(chapter, el) else document.frameStyleOf(chapter, frame, el)
+        private var cascade: ScriptCascade? = null
+
+        /** The style of each element from the document element down to [el], in the script's tree. */
+        private fun stylesTo(el: KiteXmlNode.Element): List<ComputedStyle> {
+            val document = document
+            val versions = listOf(dom.version, document.chapterVersionOf(chapter), if (frame == null) 0 else document.frameVersionOf(chapter, frame))
+            val current = cascade?.takeIf { it.document === document && it.versions == versions }
+                ?: ScriptCascade(document, versions, resolver()).also { cascade = it }
+            return current.stylesTo(el)
+        }
+
+        private fun resolver() = if (frame == null) document.scriptStylesOf(chapter) else document.frameStylesOf(chapter, frame)
+
+        private fun styleOf(el: KiteXmlNode.Element): ComputedStyle = stylesTo(el).lastOrNull() ?: resolver().initial()
 
         /** The text of [el] as the page shows it (HTML, 3.2.7; #1258), or all its text when the page does not show [el]. */
         private fun innerTextOf(el: KiteXmlNode.Element): String {
-            val styles = ArrayList<ComputedStyle>()
-            if (dom.isConnected(el)) if (frame == null) document.scriptStyleOf(chapter, el, styles) else document.frameStyleOf(chapter, frame, el, styles)
+            val styles = if (dom.isConnected(el)) stylesTo(el) else emptyList()
             if (styles.isEmpty() || styles.any { it.display == Display.NONE }) return dom.textOf(el)
-            val resolver = if (frame == null) document.scriptStylesOf(chapter) else document.frameStylesOf(chapter, frame)
+            val resolver = resolver()
             val ancestors = generateSequence(el.parent) { it.parent }.takeWhile { it.parent != null }.toList()
             return RenderedText(
                 styleOf = { e, above, parent -> resolver.compute(e, above, parent) },
@@ -596,8 +608,7 @@ public class EpubScriptSession(
             layoutForMeasure()
             val none = Triple<KiteXmlNode.Element?, Double, Double>(null, 0.0, 0.0)
             if (!dom.isConnected(el)) return none
-            val styles = ArrayList<ComputedStyle>()
-            if (frame == null) document.scriptStyleOf(chapter, el, styles) else document.frameStyleOf(chapter, frame, el, styles)
+            val styles = stylesTo(el)
             if (styles.any { it.display == Display.NONE }) return none
             val box = dom.toLayout[el]?.let(::boundsOf)
             val x = box?.left ?: 0.0

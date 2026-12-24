@@ -368,14 +368,7 @@ public class EpubDocument internal constructor(
     internal fun scriptViewportOf(chapter: Int): Pair<Double, Double> =
         if (parsed.isFixed(chapter)) viewportOf(chapter) else contentWidth to pageContentHeight
 
-    /**
-     * The cascade's style of [el], an element of a script's own tree for [chapter], under the
-     * rules the chapter was last laid out with (#41).
-     */
-    internal fun scriptStyleOf(chapter: Int, el: KiteXmlNode.Element, chain: MutableList<ComputedStyle>? = null): ComputedStyle =
-        styleIn(scriptStylesOf(chapter), el, chain)
-
-    /** The cascade of a script's tree for [chapter], as [scriptStyleOf] runs it, for a walk over many elements (#1258). */
+    /** The cascade of a script's own tree for [chapter], under the rules the chapter was last laid out with (#41). */
     internal fun scriptStylesOf(chapter: Int): StyleResolver {
         val (width, height) = scriptViewportOf(chapter)
         return resolverFor(parsed.layoutSpine(chapter).rules, width, height, directionFor(chapter), fixedSizeScaleOf(chapter), vertical = !parsed.isFixed(chapter))
@@ -385,25 +378,6 @@ public class EpubDocument internal constructor(
         rules, settings.fontSize, width, direction, height,
         readerRules = readerRules, useAuthorCss = settings.usePublisherCss, fixedSizeScale = fixedSizeScale, vertical = vertical,
     )
-
-    /**
-     * The style of [el] under [resolver]. The style of each element from the document element down to
-     * [el] goes into [styles].
-     */
-    private fun styleIn(resolver: StyleResolver, el: KiteXmlNode.Element, styles: MutableList<ComputedStyle>? = null): ComputedStyle {
-        // The parser's root holds the document, and is no element of it.
-        val chain = ArrayList<KiteXmlNode.Element>()
-        var at: KiteXmlNode.Element? = el
-        while (at != null && at.parent != null) { chain.add(at); at = at.parent }
-        var style = resolver.initial()
-        val ancestors = ArrayList<KiteXmlNode.Element>()
-        for (e in chain.asReversed()) {
-            style = resolver.compute(e, ancestors.toList(), style)
-            styles?.add(style)
-            ancestors.add(0, e)
-        }
-        return style
-    }
 
     /**
      * Where [element], an element of the tree [chapter] was laid out from, is on the first page
@@ -572,10 +546,6 @@ public class EpubDocument internal constructor(
     internal fun frameText(path: String): String = parsed.frameText(path)
 
     internal fun frameVersionOf(chapter: Int, path: String): Int = parsed.frameVersion(chapter, path)
-
-    /** The style of [el], an element of a script's tree for the frame of [chapter] showing [path] (#528). */
-    internal fun frameStyleOf(chapter: Int, path: String, el: KiteXmlNode.Element, chain: MutableList<ComputedStyle>? = null): ComputedStyle =
-        styleIn(frameStylesOf(chapter, path), el, chain)
 
     /** [scriptStylesOf] for the frame of [chapter] showing [path] (#1258). */
     internal fun frameStylesOf(chapter: Int, path: String): StyleResolver {

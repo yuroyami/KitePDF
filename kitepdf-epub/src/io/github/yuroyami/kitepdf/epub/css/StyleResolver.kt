@@ -62,7 +62,7 @@ internal class StyleResolver(
     private val vertical: Boolean = true,
 ) {
     /** The text that the `var()` references of this document may still stand for. */
-    private val substitution = CustomProperties.Budget()
+    private var substitution = CustomProperties.Budget()
 
     private val rules: List<StyleRule> =
         (UaStylesheet.rules + (if (useAuthorCss) authorRules else emptyList()) + readerRules).filter { rule ->
@@ -176,6 +176,24 @@ internal class StyleResolver(
      * properties come from [parent], the others take their initial values (CSS 2.1, 17.2.1).
      */
     fun anonymous(parent: ComputedStyle, display: Display): ComputedStyle = build(parent, emptyList()).copy(display = display)
+
+    /** A style that [read] gave, with what the resolver keeps from the elements above for those below. */
+    class Read(val style: ComputedStyle, internal val remPt: Double, internal val mode: WritingMode, internal val inBody: Boolean)
+
+    /**
+     * The style of [el] outside the order of the document, as a new resolver answers it: only the
+     * elements above, whose last gave [above], count, and no element that was read before (#1264).
+     */
+    fun read(el: KiteXmlNode.Element, ancestors: List<KiteXmlNode.Element>, above: Read?): Read {
+        remPt = above?.remPt ?: rootFontSizePt
+        principalMode = above?.mode ?: WritingMode.HORIZONTAL
+        inBody = above?.inBody ?: false
+        substitution = CustomProperties.Budget()
+        counters.clear()
+        counted.clear()
+        val style = compute(el, ancestors, above?.style ?: initial())
+        return Read(style, remPt, principalMode, inBody)
+    }
 
     /** [ancestors]: immediate parent first, outward to the root. [parent] = its computed style. */
     fun compute(el: KiteXmlNode.Element, ancestors: List<KiteXmlNode.Element>, parent: ComputedStyle): ComputedStyle {
