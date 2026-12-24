@@ -80,6 +80,15 @@ class SvgPercentageTest {
         assertPoint(200.0, 10.0, corner.x3 to corner.y3)
     }
 
+    /** 90 on and 150 off, moved by 70 to the right, starts 170 into the 240 of them. */
+    @Test
+    fun a_negative_dash_offset_moves_the_dashes_on() {
+        fun phase(attrs: String) = calls("<path d='M0 0H200' stroke='black' $attrs/>").filterIsInstance<RecordingCanvas.Call.Stroke>().single().dashPhase
+        assertEquals(170.0, phase("stroke-dasharray='90 150' stroke-dashoffset='-70'"), 1e-8)
+        assertEquals(2.0, phase("stroke-dasharray='3' stroke-dashoffset='-10'"), 1e-8)
+        assertEquals(300.0, phase("stroke-dasharray='90 150' stroke-dashoffset='300'"), 1e-8)
+    }
+
     @Test
     fun line_and_stroke_percentages_use_axis_and_diagonal_bases() {
         val line = calls("<line x1='10%' y1='20%' x2='90%' y2='80%' stroke='black' stroke-width='1%' stroke-dasharray='2%,1%' stroke-dashoffset='1%'/>")
