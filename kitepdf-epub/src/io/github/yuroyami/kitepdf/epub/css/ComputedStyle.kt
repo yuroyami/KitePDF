@@ -335,6 +335,9 @@ internal data class ComputedStyle(
     val fromLine: Boolean = false,
     /** `caption-side: bottom`: a caption stands below its table (CSS 2.1, 17.4.1; #1228). */
     val captionBottom: Boolean = false,
+    /** The fewest lines of the block that a page break leaves before it and after it (CSS Fragmentation 3, 3.3; #1208). Both inherit. */
+    val orphans: Int = 2,
+    val widows: Int = 2,
 ) {
     /** True for a float or an absolute box, which leaves the flow of its container (CSS 2.1, 9.3). */
     val outOfFlow: Boolean get() = cssFloat != CssFloat.NONE || position == CssPosition.ABSOLUTE || position == CssPosition.FIXED

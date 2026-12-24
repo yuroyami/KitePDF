@@ -42,15 +42,12 @@ internal class PageRender(
  * around a unit, not only the text block that owns a line (CSS Fragmentation 3,
  * 3.1 and 3.2, #423): a forced `break-before`/`break-after` starts a new page;
  * `break-inside: avoid` moves a block whole to the next page when it fits there;
- * and orphans/widows (min 2) keep a paragraph from leaving a single dangling
- * line at a page edge.
+ * and `orphans` and `widows` keep a paragraph from leaving a few dangling
+ * lines at a page edge (3.3, #1208).
  * Background/border boxes attach to every page they intersect (clipped when
  * painted).
  */
 internal object Paginator {
-
-    private const val ORPHANS = 2
-    private const val WIDOWS = 2
 
     /**
      * Fixed-layout: one spine document = one page at its declared viewport size, with
@@ -298,18 +295,24 @@ internal object Paginator {
         if (u.chain.any { it.inColumns }) return 0
         val line = u.line ?: return 0
         val owner = u.owner as? TextBlockBox ?: return 0
-        var onPage = 0
+        var last = 0
         var k = cur.lastIndex
-        while (k >= 0 && cur[k].owner === owner) { onPage++; k-- }
-        // Nothing precedes this block on the page. Pulling would just leave it blank.
-        if (onPage >= cur.size) return 0
+        while (k >= 0 && cur[k].owner === owner) { last++; k-- }
+        val onPage = last + (0..k).count { cur[it].owner === owner }
+        // With nothing before the block on the page, moving all of it would just leave the page blank.
+        val canMove = onPage < cur.size
 
-        if (owner.style.breakInsideAvoid) return if (owner.borderBoxHeight <= pageContentHeight) onPage else 0
+        if (owner.style.breakInsideAvoid) return if (canMove && owner.borderBoxHeight <= pageContentHeight) last else 0
+        if (onPage == 0) return 0
 
-        var pull = if (onPage in 1 until ORPHANS) onPage else 0
-        val widows = u.ownerCount - line.ownerIndex // this line + the rest go to the next page
-        if (widows in 1 until WIDOWS) pull = maxOf(pull, minOf(onPage, WIDOWS - widows))
-        return pull
+        // CSS Fragmentation 3, 3.3: as many lines stay on this page as `orphans` says, and as many
+        // go to the next as `widows` says, this line and the rest among them. When both cannot be,
+        // the whole block moves (#1208).
+        val pull = (owner.style.widows - (u.ownerCount - line.ownerIndex)).coerceAtLeast(0)
+        val all = if (canMove) onPage else 0
+        val want = if (onPage - pull >= owner.style.orphans) pull else all
+        // Lines of the block beside those of others, as in two cells of a row, stay.
+        return if (want <= last) want else 0
     }
 
     private class Unit_(

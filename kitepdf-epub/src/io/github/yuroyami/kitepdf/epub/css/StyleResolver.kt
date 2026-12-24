@@ -1086,6 +1086,9 @@ internal class StyleResolver(
             "break-before", "page-break-before" -> b.breakBefore = forcesBreak(v)
             "break-after", "page-break-after" -> b.breakAfter = forcesBreak(v)
             "break-inside", "page-break-inside" -> b.breakInsideAvoid = v.trim().lowercase() == "avoid"
+            // A positive integer, and anything else is not valid.
+            "orphans" -> v.trim().toIntOrNull()?.takeIf { it > 0 }?.let { b.orphans = it }
+            "widows" -> v.trim().toIntOrNull()?.takeIf { it > 0 }?.let { b.widows = it }
             "direction" -> when (v.trim().lowercase()) { "rtl" -> b.direction = Direction.RTL; "ltr" -> b.direction = Direction.LTR }
             "hyphens", "-webkit-hyphens", "-epub-hyphens" -> b.hyphensAuto = v.trim().lowercase() == "auto"
             "float" -> b.cssFloat = when (v.trim().lowercase()) {
@@ -1268,6 +1271,8 @@ internal class StyleResolver(
             "break-before", "page-break-before" -> dst.breakBefore = src.breakBefore
             "break-after", "page-break-after" -> dst.breakAfter = src.breakAfter
             "break-inside", "page-break-inside" -> dst.breakInsideAvoid = src.breakInsideAvoid
+            "orphans" -> dst.orphans = src.orphans
+            "widows" -> dst.widows = src.widows
             "float" -> dst.cssFloat = src.cssFloat
             "clear" -> dst.clear = src.clear
             "position" -> dst.position = src.position
@@ -1711,6 +1716,7 @@ internal class StyleResolver(
         var fontFamilyNames = parent.fontFamilyNames
         var direction = parent.direction
         var hyphensAuto = parent.hyphensAuto
+        var orphans = parent.orphans; var widows = parent.widows
         var position = CssPosition.STATIC // not inherited
         var leftPt: Double? = null; var topPt: Double? = null; var rightPt: Double? = null; var bottomPt: Double? = null
         var objectFit = ObjectFit.FILL // not inherited
@@ -1781,6 +1787,7 @@ internal class StyleResolver(
             marginTopAuto = s.marginTopAuto; marginBottomAuto = s.marginBottomAuto
             paddingTop = s.paddingTopPt; paddingRight = s.paddingRightPt; paddingBottom = s.paddingBottomPt; paddingLeft = s.paddingLeftPt
             verticalAlign = s.verticalAlign; captionBottom = s.captionBottom
+            orphans = s.orphans; widows = s.widows
             borderTopW = s.borderTop.width; borderTopStyle = s.borderTop.style; borderTopColor = s.borderTop.let { CssColor(it.color, it.alpha) }
             borderRightW = s.borderRight.width; borderRightStyle = s.borderRight.style; borderRightColor = s.borderRight.let { CssColor(it.color, it.alpha) }
             borderBottomW = s.borderBottom.width; borderBottomStyle = s.borderBottom.style; borderBottomColor = s.borderBottom.let { CssColor(it.color, it.alpha) }
@@ -1901,6 +1908,8 @@ internal class StyleResolver(
                 marginBottomAuto = marginBottomAuto,
                 fromLine = fromLine,
                 captionBottom = captionBottom,
+                orphans = orphans,
+                widows = widows,
             ).withContentSizes()
         }
     }
@@ -1970,7 +1979,7 @@ internal class StyleResolver(
             "word-break", "line-break", "text-transform", "letter-spacing", "word-spacing", "hyphens", "direction",
             "tab-size", "writing-mode", "text-orientation", "text-combine-upright", "text-combine-horizontal", "text-combine",
             "text-underline-position", "text-emphasis", "text-emphasis-style", "text-emphasis-color", "text-emphasis-position",
-            "quotes", "visibility", "caption-side", "list-style-type", "list-style", "border-collapse", "border-spacing",
+            "quotes", "visibility", "orphans", "widows", "caption-side", "list-style-type", "list-style", "border-collapse", "border-spacing",
         )
 
         /** The multi-column properties, read with or without the `-webkit-` prefix (#34). */
