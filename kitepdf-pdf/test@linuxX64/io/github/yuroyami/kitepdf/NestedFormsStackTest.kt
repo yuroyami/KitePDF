@@ -70,7 +70,7 @@ class NestedFormsStackTest {
 
     @Test
     fun the_deepest_nesting_leaves_room_on_a_small_stack() {
-        for (kinds in listOf("f", "g", "p", "t", "m", "x", "k", "s", "gptm", "sm")) {
+        for (kinds in listOf("f", "g", "p", "t", "m", "x", "k", "s", "gptm", "sm", "hh" + "m".repeat(26), "m".repeat(26) + "hh")) {
             val pdf = deeplyNestedPage(40, kinds)
             assertFits("drawing $kinds") { RasterPage(pdf, scale = 1) }
         }

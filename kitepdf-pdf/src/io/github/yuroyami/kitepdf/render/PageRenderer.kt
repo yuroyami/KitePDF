@@ -2197,7 +2197,7 @@ public class PageRenderer(
         if (!canNest() || !activeTilings.add(placeless)) return
         formDepth++
         try {
-            if (cells.count > FINE_TILES && renderFineTiling(pat, clipPath, s, evenOdd, alpha, color, cells.area)) return
+            if (cells.count > FINE_TILES && renderFineTiling(pat, clipPath, s, evenOdd, alpha, color, cells)) return
             if (!cells.canReplay) {
                 kiteWarn { "pattern: a fill of ${cells.count} cells is left out, as the canvas cannot repeat the pixels of one" }
                 return
@@ -2255,58 +2255,86 @@ public class PageRenderer(
     }
 
     /**
-     * Fills [clipPath] with very many cells of [pat]: the cell draws once, into pixels, and each
-     * pixel of the fill in [dev] takes the mean of what it covers of the lattice (#1073). MuPDF and
+     * Fills [clipPath] with [cells], very many of them, of [pat]: the cell draws once, into pixels, and
+     * each pixel of the fill takes the mean of what it covers of the lattice (#1073). MuPDF and
      * PDFium repeat a bitmap of the cell too, and ISO 32000-1, 8.7.3.1 knows no limit to the count.
-     * Returns false, having drawn nothing, when the canvas has no pixels to give.
+     * Returns false, having drawn nothing, when the canvas has no pixels to give, or fewer than the
+     * page has and the cells are few enough to draw each of them.
+     *
+     * A cell drawn this way takes more of the stack than one that is replayed, so only [MAX_FINE_TILINGS]
+     * draw inside each other, and the cells inside those are replayed (#1069).
      */
     private fun renderFineTiling(
         pat: KitePattern.Tiling, clipPath: KitePath, s: GraphicsState, evenOdd: Boolean, alpha: Double,
-        color: RgbColor, dev: DoubleArray,
+        color: RgbColor, cells: TilingRange,
     ): Boolean {
-        val xs = kotlin.math.abs(pat.xStep)
-        val ys = kotlin.math.abs(pat.yStep)
-        // The cells whose box reaches into the period from the pattern's origin to one step.
-        val i0 = kotlin.math.floor(-pat.bbox.right / xs) + 1
-        val i1 = kotlin.math.ceil((xs - pat.bbox.left) / xs) - 1
-        val j0 = kotlin.math.floor(-pat.bbox.top / ys) + 1
-        val j1 = kotlin.math.ceil((ys - pat.bbox.bottom) / ys) - 1
-        if (!((i1 - i0 + 1) * (j1 - j0 + 1) <= FINE_TILES) || kotlin.math.abs(i0) > FINE_TILES || kotlin.math.abs(j0) > FINE_TILES) return false
+        if (fineTilings >= MAX_FINE_TILINGS) return false
+        val period = cellsOfOnePeriod(pat, cells.area) ?: return false
         canvas.pushClip(clipPath, s.ctm, evenOdd)
         // One object to a knockout group, as the cells of [renderTilingCells] are.
         val grouped = opensTilingGroup(s, alpha) && beginTilingGroup(clipPath, s, alpha)
+        fineTilings++
         try {
-            val region = io.github.yuroyami.kitepdf.core.KiteRectangle(dev[0], dev[1], dev[2], dev[3])
-            return canvas.rasterStep(region, KiteMatrix.IDENTITY) { scope ->
-                val toPixels = scope.toPixels.concat(pat.matrix)
-                val toPattern = toPixels.invert() ?: return@rasterStep false
-                val toDevice = scope.toPixels.invert() ?: return@rasterStep false
-                // Larger than on the page, so that a mean over part of a cell pixel stays exact enough.
-                val pixelsX = kotlin.math.hypot(toPixels.a, toPixels.b) * xs
-                val pixelsY = kotlin.math.hypot(toPixels.c, toPixels.d) * ys
-                if (!(pixelsX > 0.0 && pixelsY > 0.0)) return@rasterStep false
-                val width = cellSide(pixelsX, scope.width)
-                val height = cellSide(pixelsY, scope.height)
-                val toCell = KiteMatrix(width / xs, 0.0, 0.0, height / ys, 0.0, 0.0)
-                val cellCtm = toDevice.concat(toCell)
-                val savedScale = cellScale
-                cellScale *= scaleOf(cellCtm) / scaleOf(pat.matrix)
-                val raster = try {
-                    scope.render(null) {
-                        paintTilingCells(pat, color, cellCtm, TilingRange(i0, i1, j0, j1, dev))
-                    }
-                } finally {
-                    cellScale = savedScale
-                }
-                val tiled = CellPixels(raster, width, height).tile(scope.width, scope.height, toCell.concat(toPattern)) ?: return@rasterStep false
+            val area = cells.area
+            return canvas.rasterStep(io.github.yuroyami.kitepdf.core.KiteRectangle(area[0], area[1], area[2], area[3]), KiteMatrix.IDENTITY) { scope ->
+                val tiled = if (cells.canReplay && scaleOf(scope.toPixels) < 0.999) null else tiledPixels(scope, pat, color, period)
                 // The fill's alpha and blend mode apply once, to the whole pattern fill (#156).
-                if (grouped) scope.draw(tiled) else scope.draw(tiled, alpha, s.blendMode)
-                true
+                if (tiled != null) {
+                    if (grouped) scope.draw(tiled) else scope.draw(tiled, alpha, s.blendMode)
+                }
+                tiled != null
             }
         } finally {
+            fineTilings--
             if (grouped) canvas.endTransparencyGroup()
             canvas.popClip()
         }
+    }
+
+    /** The fills of [renderFineTiling] that are open, one inside the other. */
+    private var fineTilings = 0
+
+    /** The cells of [pat] whose box reaches into the period from the pattern's origin to one step, or null when they are many. */
+    private fun cellsOfOnePeriod(pat: KitePattern.Tiling, area: DoubleArray): TilingRange? {
+        val xs = kotlin.math.abs(pat.xStep)
+        val ys = kotlin.math.abs(pat.yStep)
+        val cells = TilingRange(
+            kotlin.math.floor(-pat.bbox.right / xs) + 1, kotlin.math.ceil((xs - pat.bbox.left) / xs) - 1,
+            kotlin.math.floor(-pat.bbox.top / ys) + 1, kotlin.math.ceil((ys - pat.bbox.bottom) / ys) - 1, area,
+        )
+        return cells.takeIf { it.count <= FINE_TILES && kotlin.math.abs(it.i0) <= FINE_TILES && kotlin.math.abs(it.j0) <= FINE_TILES }
+    }
+
+    /** How the cell of [renderFineTiling] draws: its size in pixels, the maps from the pattern to those pixels and to the device, and from the pixels of the fill to the pattern. */
+    private class CellPlan(val width: Int, val height: Int, val toCell: KiteMatrix, val toDevice: KiteMatrix, val toPattern: KiteMatrix)
+
+    private fun cellPlan(scope: KiteRasterScope, pat: KitePattern.Tiling): CellPlan? {
+        val xs = kotlin.math.abs(pat.xStep)
+        val ys = kotlin.math.abs(pat.yStep)
+        val toPixels = scope.toPixels.concat(pat.matrix)
+        val toPattern = toPixels.invert() ?: return null
+        val toDevice = scope.toPixels.invert() ?: return null
+        // Larger than on the page, so that a mean over part of a cell pixel stays exact enough.
+        val pixelsX = kotlin.math.hypot(toPixels.a, toPixels.b) * xs
+        val pixelsY = kotlin.math.hypot(toPixels.c, toPixels.d) * ys
+        if (!(pixelsX > 0.0 && pixelsY > 0.0)) return null
+        val width = cellSide(pixelsX, scope.width)
+        val height = cellSide(pixelsY, scope.height)
+        val toCell = KiteMatrix(width / xs, 0.0, 0.0, height / ys, 0.0, 0.0)
+        return CellPlan(width, height, toCell, toDevice.concat(toCell), toPattern)
+    }
+
+    /** The lattice of [pat] over the box of [scope], from one drawing of [period]. */
+    private fun tiledPixels(scope: KiteRasterScope, pat: KitePattern.Tiling, color: RgbColor, period: TilingRange): KiteRaster? {
+        val plan = cellPlan(scope, pat) ?: return null
+        val savedScale = cellScale
+        cellScale *= scaleOf(plan.toDevice) / scaleOf(pat.matrix)
+        val raster = try {
+            scope.render(null) { paintTilingCells(pat, color, plan.toDevice, period) }
+        } finally {
+            cellScale = savedScale
+        }
+        return CellPixels(raster, plan.width, plan.height).tile(scope.width, scope.height, plan.toCell.concat(plan.toPattern))
     }
 
     /** The side in pixels at which a cell of [pixels] on the page draws, in a raster that has [room]: twice the size, and at least 16. */
@@ -2817,6 +2845,7 @@ public class PageRenderer(
         sub.formDepth = formDepth
         sub.nestingCapWarned = nestingCapWarned
         sub.exactGroups = exactGroups
+        sub.fineTilings = fineTilings
         sub.dispatchedOps = dispatchedOps
         sub.activeMaskGroups = activeMaskGroups
         // The group is a form of this page: it reads the page's resources when it has none, hides the
@@ -3593,6 +3622,9 @@ public class PageRenderer(
 
         /** How many exactly composited groups may paint inside each other: 16 or more renders of the innermost. Past it a group paints as a layer. */
         const val MAX_EXACT_GROUPS = 4
+
+        /** How many fills of [renderFineTiling] may draw inside each other. */
+        const val MAX_FINE_TILINGS = 2
 
         /** The markup annotations that [synthesizeAppearance] draws from their own geometry. */
         val SHAPE_ANNOTATIONS = setOf(

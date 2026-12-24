@@ -10,7 +10,8 @@ import kotlin.test.assertTrue
 /**
  * A page that nests [levels] times and then paints a red square. Level n is of the kind [kinds] gives at n, over
  * and over: `f` a form, `g` a transparency group, `x` one whose paints blend and which the canvas composites from
- * rasters, `k` a knockout group of that kind, `p` a tiling cell, `t` a Type 3 glyph, `m` a soft mask group and
+ * rasters, `k` a knockout group of that kind, `p` a tiling cell, `h` one that is
+ * so small that it draws once into pixels, `t` a Type 3 glyph, `m` a soft mask group and
  * `s` a group like `x` under a soft mask.
  */
 internal fun deeplyNestedPage(levels: Int, kinds: String = "gptm"): ByteArray {
@@ -24,7 +25,7 @@ internal fun deeplyNestedPage(levels: Int, kinds: String = "gptm"): ByteArray {
     fun draw(next: Int): String = when {
         next >= levels -> "/N gs 1 0 0 rg 0 0 100 100 re f"
         else -> when (kinds[next % kinds.length]) {
-            'p' -> "/Pattern cs /P scn 0 0 100 100 re f"
+            'p', 'h' -> "/Pattern cs /P scn 0 0 100 100 re f"
             't' -> "BT /T 100 Tf (a) Tj ET"
             'm' -> "/G gs 1 g 0 0 100 100 re f"
             'x', 'k' -> "/H gs /X Do"
@@ -38,6 +39,7 @@ internal fun deeplyNestedPage(levels: Int, kinds: String = "gptm"): ByteArray {
         val content = draw(i + 1)
         objects += when (kind) {
             'p' -> tilingPattern(content, 100 + i, resources(i + 1))
+            'h' -> tilingPattern(content, 2, resources(i + 1))
             't' -> TestPdf.stream("1000 0 d0 10 0 0 10 0 0 cm $content")
             'f' -> form(content, inner)
             // The paint in Multiply makes the backdrop count for the group.

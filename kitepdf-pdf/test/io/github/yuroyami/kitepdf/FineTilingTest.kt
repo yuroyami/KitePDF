@@ -3,10 +3,13 @@ package io.github.yuroyami.kitepdf
 import io.github.yuroyami.kitecanvas.vector.KiteBlendMode
 import io.github.yuroyami.kitecanvas.vector.KiteMatrix
 import io.github.yuroyami.kitecanvas.vector.KitePath
+import io.github.yuroyami.kitepdf.core.KiteRectangle
 import io.github.yuroyami.kitepdf.core.render.KiteCanvas
 import io.github.yuroyami.kitepdf.core.render.KiteImageData
 import io.github.yuroyami.kitepdf.core.render.KiteRaster
 import io.github.yuroyami.kitepdf.core.render.KiteRasterCanvas
+import io.github.yuroyami.kitepdf.core.render.KiteRasterScope
+import io.github.yuroyami.kitepdf.core.render.KiteRasterStep
 import io.github.yuroyami.kitepdf.core.render.ReaderTheme
 import io.github.yuroyami.kitepdf.core.render.RgbColor
 import kotlin.math.abs
@@ -150,6 +153,26 @@ class FineTilingTest {
                 assertTrue(abs((at ushr shift and 0xFF) - level) <= 2, "$name: ${at.toString(16)}")
             }
         }
+    }
+
+    /** A canvas that gives a step fewer pixels than the page has would show a soft hatch, so it gets the cells. */
+    @Test
+    fun a_canvas_with_too_few_pixels_draws_the_cells() {
+        fun calls(pdf: ByteArray): Int {
+            val raster = KiteRasterCanvas(918, 1188)
+            val counting = CountingCanvas(object : KiteCanvas by raster {
+                override fun rasterStep(region: KiteRectangle, ctm: KiteMatrix, step: KiteRasterStep): Boolean =
+                    raster.rasterStep(region, ctm) { scope ->
+                        step.run(object : KiteRasterScope by scope {
+                            override val toPixels = KiteMatrix.scaling(0.5, 0.5).concat(scope.toPixels)
+                        })
+                    }
+            })
+            PdfDocument.open(pdf).pages[0].renderTo(counting, KiteMatrix(1.5, 0.0, 0.0, -1.5, 0.0, 1188.0))
+            return counting.calls
+        }
+        assertTrue(calls(hatchAt(300)) > 100_000, "the cells of a 300 dpi hatch")
+        assertTrue(calls(hatchAt(600)) in 1..100, "too many cells to draw each of them")
     }
 
     @Test
