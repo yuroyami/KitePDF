@@ -162,7 +162,7 @@ public class OutlineFont(
         }
         val maxp = table(6) { appendU32BE(0x00005000); i16(glyphs.size) }
         return SfntWriter.assemble(
-            mapOf("CFF " to toCff(), "OS/2" to os2, "cmap" to cmap(codes), "head" to head, "hhea" to hhea, "hmtx" to hmtx, "maxp" to maxp, "name" to nameTable(), "post" to post),
+            mapOf("CFF " to toCff(), "OS/2" to os2, "cmap" to cmapTable(byCodePoint), "head" to head, "hhea" to hhea, "hmtx" to hmtx, "maxp" to maxp, "name" to nameTable(), "post" to post),
             SfntWriter.SFNT_CFF,
         )
     }
@@ -197,41 +197,6 @@ public class OutlineFont(
                 offset += texts[i].size
             }
             for (t in texts) append(t)
-        }
-    }
-
-    /** Format 4 for the first plane, and format 12 as well when a code point is past it or format 4 cannot hold them all. */
-    private fun cmap(codes: List<Int>): ByteArray {
-        val runs = ArrayList<IntArray>() // first code, last code, first glyph
-        for (c in codes) {
-            val gid = byCodePoint.getValue(c)
-            val last = runs.lastOrNull()
-            if (last != null && last[1] + 1 == c && last[2] + c - last[0] == gid && c != 0x10000) last[1] = c else runs += intArrayOf(c, c, gid)
-        }
-        // The last segment is the required one for U+FFFF. A length is 16 bits.
-        val segments = runs.filter { it[1] < 0xFFFF }.take((0xFFFF - 16) / 8 - 1) + intArrayOf(0xFFFF, 0xFFFF, 0)
-        val n = segments.size
-        val power = 31 - n.countLeadingZeroBits()
-        val format4 = table(16 + 8 * n) {
-            i16(4); i16(16 + 8 * n); i16(0); i16(2 * n)
-            i16(2 shl power); i16(power); i16(2 * n - (2 shl power))
-            for (s in segments) i16(s[1])
-            i16(0)
-            for (s in segments) i16(s[0])
-            for (s in segments) i16(if (s[0] == 0xFFFF) 1 else s[2] - s[0])
-            for (s in segments) i16(0)
-        }
-        val both = segments.size - 1 < runs.size
-        return table(4 + 16 + format4.size + if (both) 16 + 12 * runs.size else 0) {
-            i16(0); i16(if (both) 2 else 1)
-            val first = if (both) 20 else 12
-            i16(3); i16(1); appendU32BE(first)
-            if (both) { i16(3); i16(10); appendU32BE(first + format4.size) }
-            append(format4)
-            if (both) {
-                i16(12); i16(0); appendU32BE(16 + 12 * runs.size); appendU32BE(0); appendU32BE(runs.size)
-                for (r in runs) { appendU32BE(r[0]); appendU32BE(r[1]); appendU32BE(r[2]) }
-            }
         }
     }
 
