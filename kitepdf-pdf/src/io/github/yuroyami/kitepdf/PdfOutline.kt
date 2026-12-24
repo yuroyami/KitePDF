@@ -7,7 +7,6 @@ import io.github.yuroyami.kitepdf.core.parser.PdfInt
 import io.github.yuroyami.kitepdf.core.parser.PdfObject
 import io.github.yuroyami.kitepdf.core.parser.PdfReal
 import io.github.yuroyami.kitepdf.core.parser.PdfReference
-import io.github.yuroyami.kitepdf.core.parser.PdfString
 import io.github.yuroyami.kitepdf.core.render.RgbColor
 
 /**
@@ -79,7 +78,7 @@ public data class PdfOutline(
             depth: Int,
             visited: MutableSet<Long>,
         ): PdfOutline {
-            val title = (dict["Title"] as? PdfString)?.asText() ?: ""
+            val title = dict.getText("Title", refs) ?: ""
             val children = dict["First"]?.let {
                 walkSiblings(it, refs, depth + 1, visited)
             } ?: emptyList()
@@ -89,8 +88,8 @@ public data class PdfOutline(
             // can use rawDestination uniformly. Other action types (URI, Launch)
             // leave rawDestination null and surface via [action].
             val actionDest = if (rawDest == null) (action as? PdfAction.GoTo)?.destination else null
-            val count = dict.getInt("Count")?.toInt() ?: 0
-            val flags = dict.getInt("F")?.toInt() ?: 0
+            val count = dict.getInt("Count", refs)?.toInt() ?: 0
+            val flags = dict.getInt("F", refs)?.toInt() ?: 0
             val color = (dict.getArray("C", refs))?.let { parseRgb(it) }
             return PdfOutline(
                 title = title,

@@ -214,8 +214,8 @@ public class PdfFormField internal constructor(
          */
         internal fun collect(catalog: PdfDictionary, refs: IndirectResolver): List<PdfFormField> {
             val acro = missingAsNull { catalog.getDict("AcroForm", refs) }
-            val acroDA = (acro?.get("DA") as? PdfString)?.asText()
-            val acroQ = acro?.getInt("Q")?.toInt() ?: 0
+            val acroDA = acro?.getText("DA", refs)
+            val acroQ = acro?.getInt("Q", refs)?.toInt() ?: 0
             val out = ArrayList<PdfFormField>()
             for (item in missingAsNull { acro?.getArray("Fields", refs) } ?: emptyList()) {
                 val (dict, ref) = resolveDictRef(item, refs) ?: continue
@@ -300,7 +300,7 @@ public class PdfFormField internal constructor(
             var current = missingAsNull { node["Parent"]?.resolve(refs) } as? PdfDictionary
             var guard = 0
             while (current != null && guard++ < MAX_PARENT_DEPTH) {
-                (current["T"] as? PdfString)?.asText()?.let { names.add(0, it) }
+                current.getText("T", refs)?.let { names.add(0, it) }
                 current = missingAsNull { current.get("Parent")?.resolve(refs) } as? PdfDictionary
             }
             return names.takeIf { it.isNotEmpty() }?.joinToString(".")
@@ -354,17 +354,17 @@ public class PdfFormField internal constructor(
             // depth cap. A /Kids that named its own field recursed until the stack ran out, and built
             // a longer dotted name at every level (#964).
             if (depth > MAX_FIELD_DEPTH || (ref != null && !entered.add(ref))) return
-            val partial = (node["T"] as? PdfString)?.asText()
+            val partial = node.getText("T", refs)
             val name = when {
                 partial == null -> parentName
                 parentName == null -> partial
                 else -> "$parentName.$partial"
             }
-            val ft = node.getName("FT") ?: inhFT
-            val da = (node["DA"] as? PdfString)?.asText() ?: inhDA
-            val ff = node.getInt("Ff")?.toInt() ?: inhFf
-            val q = node.getInt("Q")?.toInt() ?: inhQ
-            val v = node["V"]?.let { valueToString(it, refs) } ?: inhV
+            val ft = node.getName("FT", refs) ?: inhFT
+            val da = node.getText("DA", refs) ?: inhDA
+            val ff = node.getInt("Ff", refs)?.toInt() ?: inhFf
+            val q = node.getInt("Q", refs)?.toInt() ?: inhQ
+            val v = valueToString(node.resolved("V", refs)) ?: inhV
 
             // A kid is a *sub-field* if it has its own /T; otherwise it's a widget.
             val kids = missingAsNull { node.getArray("Kids", refs) }
@@ -526,18 +526,14 @@ public class PdfFormField internal constructor(
             var guard = 0
             while (current != null && guard++ < MAX_PARENT_DEPTH) {
                 val dict: PdfDictionary = current
-                missingAsNull { dict[key]?.resolve(refs) }?.let { return it }
+                dict.resolved(key, refs)?.let { return it }
                 current = missingAsNull { dict["Parent"]?.resolve(refs) } as? PdfDictionary
             }
             return null
         }
 
         private fun inheritedText(node: PdfDictionary, key: String, refs: IndirectResolver): String? =
-            when (val value = inheritedValue(node, key, refs)) {
-                is PdfString -> value.asText()
-                is PdfName -> value.value
-                else -> null
-            }
+            valueToString(inheritedValue(node, key, refs))
 
         /**
          * The fully qualified name of the field a widget belongs to: its own `/T` if it has one,
@@ -549,7 +545,7 @@ public class PdfFormField internal constructor(
             var node: PdfDictionary? = widget
             var guard = 0
             while (node != null && guard++ < MAX_PARENT_DEPTH) {
-                (node["T"] as? PdfString)?.asText()?.let { names.add(0, it) }
+                node.getText("T", refs)?.let { names.add(0, it) }
                 val child: PdfDictionary = node
                 node = missingAsNull { child["Parent"]?.resolve(refs) } as? PdfDictionary
             }
@@ -572,12 +568,8 @@ public class PdfFormField internal constructor(
                 else -> null
             }
 
-        private fun valueToString(value: PdfObject, refs: IndirectResolver): String? =
-            when (val v = missingAsNull { value.resolve(refs) }) {
-                is PdfString -> v.asText()
-                is PdfName -> v.value
-                else -> null
-            }
+        /** A resolved `/V` or `/DV` as text: a text string, a text stream (#1165) or a name. */
+        private fun valueToString(value: PdfObject?): String? = (value as? PdfName)?.value ?: fieldTextOf(value)
 
         private fun fieldType(ft: String?): FieldType = when (ft) {
             "Tx" -> FieldType.Text

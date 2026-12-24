@@ -33,7 +33,7 @@ internal object RevisionChanges {
         companion object {
             /** The lock that [dict] describes, a `/Lock` or the `/TransformParams` of a FieldMDP reference, or null. */
             fun of(dict: PdfDictionary?, refs: IndirectResolver): FieldLock? {
-                val action = dict?.getName("Action") ?: return null
+                val action = dict?.getName("Action", refs) ?: return null
                 val fields = dict.getArray("Fields", refs).orEmpty().mapNotNull { (it.resolve(refs) as? PdfString)?.asText() }
                 return FieldLock(action, fields)
             }
@@ -265,8 +265,8 @@ internal object RevisionChanges {
             if (depth > MAX_DEPTH) return
             if (node is PdfReference && !entered.add(node)) return
             val dict = node.resolve(doc) as? PdfDictionary ?: return
-            val partial = (dict["T"] as? PdfString)?.asText()
-            if (partial == null && dict.getName("Subtype") == "Widget" && parent != null) {
+            val partial = dict.getText("T", doc)
+            if (partial == null && dict.getName("Subtype", doc) == "Widget" && parent != null) {
                 if (node is PdfReference) listing.inForm[node.objectNumber] = parent
                 mark(node, Place(Role.WIDGET, "a widget of field $parent", parent))
                 dict["AP"]?.let { reach(doc, it, Place(Role.WIDGET_LOOK, "the appearance of field $parent", parent), out) }
@@ -278,7 +278,7 @@ internal object RevisionChanges {
             dict["AP"]?.let { reach(doc, it, Place(Role.WIDGET_LOOK, "the appearance of field $name", name), out) }
             dict["V"]?.let { value ->
                 val signature = value.resolve(doc) as? PdfDictionary
-                if (signature != null && dict.getName("FT") == "Sig") {
+                if (signature != null && dict.getName("FT", doc) == "Sig") {
                     val role = if (signature.getName("Type") == "DocTimeStamp") Role.TIMESTAMP else Role.SIGNATURE
                     mark(value, Place(role, if (role == Role.TIMESTAMP) "a document timestamp" else "the signature of field $name", name))
                 }

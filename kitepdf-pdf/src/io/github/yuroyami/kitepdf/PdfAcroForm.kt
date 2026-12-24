@@ -1,9 +1,7 @@
 package io.github.yuroyami.kitepdf
 
 import io.github.yuroyami.kitepdf.core.parser.IndirectResolver
-import io.github.yuroyami.kitepdf.core.parser.PdfBoolean
 import io.github.yuroyami.kitepdf.core.parser.PdfDictionary
-import io.github.yuroyami.kitepdf.core.parser.PdfString
 
 /**
  * Top-level interactive form metadata: catalog `/AcroForm` (ISO 32000-1
@@ -58,10 +56,10 @@ public data class PdfAcroForm(
         internal fun parse(catalog: PdfDictionary, refs: IndirectResolver): PdfAcroForm? {
             val dict = catalog.getDict("AcroForm", refs) ?: return null
             val fields = dict.getArray("Fields", refs)?.size ?: 0
-            val needAp = (dict["NeedAppearances"] as? PdfBoolean)?.value ?: false
-            val sigFlags = dict.getInt("SigFlags")?.toInt() ?: 0
-            val da = (dict["DA"] as? PdfString)?.asText()
-            val q = dict.getInt("Q")?.toInt() ?: 0
+            val needAp = dict.getBoolean("NeedAppearances", refs) ?: false
+            val sigFlags = dict.getInt("SigFlags", refs)?.toInt() ?: 0
+            val da = dict.getText("DA", refs)
+            val q = dict.getInt("Q", refs)?.toInt() ?: 0
             return PdfAcroForm(fields, needAp, sigFlags, da, q, dict)
         }
     }

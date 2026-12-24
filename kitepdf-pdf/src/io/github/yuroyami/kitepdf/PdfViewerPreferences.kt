@@ -1,7 +1,6 @@
 package io.github.yuroyami.kitepdf
 
 import io.github.yuroyami.kitepdf.core.parser.IndirectResolver
-import io.github.yuroyami.kitepdf.core.parser.PdfBoolean
 import io.github.yuroyami.kitepdf.core.parser.PdfDictionary
 
 /**
@@ -101,14 +100,14 @@ public data class PdfViewerPreferences(
 
         internal fun parse(dict: PdfDictionary, refs: IndirectResolver): PdfViewerPreferences {
             fun bool(key: String, default: Boolean = false): Boolean =
-                (dict[key] as? PdfBoolean)?.value ?: default
+                dict.getBoolean(key, refs) ?: default
 
             val range = (dict.getArray("PrintPageRange", refs))?.let { arr ->
                 val out = mutableListOf<IntRange>()
                 var i = 0
                 while (i + 1 < arr.size) {
-                    val a = arr[i].asLongOrNull()?.toInt()
-                    val b = arr[i + 1].asLongOrNull()?.toInt()
+                    val a = missingAsNull { arr[i].resolve(refs) }?.asLongOrNull()?.toInt()
+                    val b = missingAsNull { arr[i + 1].resolve(refs) }?.asLongOrNull()?.toInt()
                     if (a != null && b != null && a <= b) out += a..b
                     i += 2
                 }
@@ -122,16 +121,16 @@ public data class PdfViewerPreferences(
                 fitWindow = bool("FitWindow"),
                 centerWindow = bool("CenterWindow"),
                 displayDocTitle = bool("DisplayDocTitle"),
-                nonFullScreenPageMode = PageMode.fromName(dict.getName("NonFullScreenPageMode")),
-                direction = ReadingDirection.fromName(dict.getName("Direction")),
-                viewArea = PageBoxName.fromName(dict.getName("ViewArea")),
-                viewClip = PageBoxName.fromName(dict.getName("ViewClip")),
-                printArea = PageBoxName.fromName(dict.getName("PrintArea")),
-                printClip = PageBoxName.fromName(dict.getName("PrintClip")),
-                printScaling = PrintScaling.fromName(dict.getName("PrintScaling")),
-                duplex = Duplex.fromName(dict.getName("Duplex")),
+                nonFullScreenPageMode = PageMode.fromName(dict.getName("NonFullScreenPageMode", refs)),
+                direction = ReadingDirection.fromName(dict.getName("Direction", refs)),
+                viewArea = PageBoxName.fromName(dict.getName("ViewArea", refs)),
+                viewClip = PageBoxName.fromName(dict.getName("ViewClip", refs)),
+                printArea = PageBoxName.fromName(dict.getName("PrintArea", refs)),
+                printClip = PageBoxName.fromName(dict.getName("PrintClip", refs)),
+                printScaling = PrintScaling.fromName(dict.getName("PrintScaling", refs)),
+                duplex = Duplex.fromName(dict.getName("Duplex", refs)),
                 pickTrayByPdfSize = bool("PickTrayByPDFSize"),
-                numCopies = dict.getInt("NumCopies")?.toInt()?.coerceAtLeast(1) ?: 1,
+                numCopies = dict.getInt("NumCopies", refs)?.toInt()?.coerceAtLeast(1) ?: 1,
                 printPageRange = range,
             )
         }

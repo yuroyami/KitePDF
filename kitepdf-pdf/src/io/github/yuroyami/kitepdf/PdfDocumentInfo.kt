@@ -1,8 +1,7 @@
 package io.github.yuroyami.kitepdf
 
+import io.github.yuroyami.kitepdf.core.parser.IndirectResolver
 import io.github.yuroyami.kitepdf.core.parser.PdfDictionary
-import io.github.yuroyami.kitepdf.core.parser.PdfName
-import io.github.yuroyami.kitepdf.core.parser.PdfString
 
 /**
  * Contents of the trailer's `/Info` dictionary (ISO 32000-1 §14.3.3).
@@ -38,20 +37,20 @@ public data class PdfDocumentInfo(
             "Creator", "Producer", "CreationDate", "ModDate", "Trapped",
         )
 
-        internal fun parse(dict: PdfDictionary): PdfDocumentInfo {
-            fun text(key: String): String? = (dict[key] as? PdfString)?.asText()
+        internal fun parse(dict: PdfDictionary, refs: IndirectResolver): PdfDocumentInfo {
+            fun text(key: String): String? = dict.getText(key, refs)
             fun date(key: String): PdfDate? =
-                (dict[key] as? PdfString)?.asText()?.let(PdfDate::parse)
+                text(key)?.let(PdfDate::parse)
 
-            val trapped = when ((dict["Trapped"] as? PdfName)?.value) {
+            val trapped = when (dict.getName("Trapped", refs)) {
                 "True" -> Trapped.True
                 "False" -> Trapped.False
                 else -> Trapped.Unknown
             }
             val custom = buildMap {
-                for ((k, v) in dict.map) {
+                for (k in dict.map.keys) {
                     if (k in STANDARD_KEYS) continue
-                    val s = (v as? PdfString)?.asText() ?: continue
+                    val s = dict.getText(k, refs) ?: continue
                     put(k, s)
                 }
             }

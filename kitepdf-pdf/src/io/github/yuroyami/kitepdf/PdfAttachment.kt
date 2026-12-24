@@ -77,9 +77,9 @@ public data class PdfAttachment(
                 is PdfStream -> streamObj
                 else -> null
             }
-            val mimeType = stream?.dict?.getName("Subtype")?.replace("#2F", "/")
+            val mimeType = stream?.dict?.getName("Subtype", refs)?.replace("#2F", "/")
             val size = stream?.dict?.getDict("Params", refs)
-                ?.getInt("Size")
+                ?.getInt("Size", refs)
 
             return PdfAttachment(
                 name = nameKey,

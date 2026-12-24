@@ -12,7 +12,9 @@ import io.github.yuroyami.kitepdf.core.parser.PdfReal
 import io.github.yuroyami.kitepdf.core.parser.PdfReference
 import io.github.yuroyami.kitepdf.core.parser.PdfStream
 import io.github.yuroyami.kitepdf.core.parser.PdfString
+import io.github.yuroyami.kitepdf.fieldTextOf
 import io.github.yuroyami.kitepdf.missingAsNull
+import io.github.yuroyami.kitepdf.resolved
 
 /**
  * Generates a form field's `/AP /N` appearance, the Form XObject a conforming
@@ -458,7 +460,7 @@ internal object FieldAppearance {
         var guard = 0
         while (node != null && guard++ < MAX_PARENT_DEPTH) {
             val current: PdfDictionary = node
-            missingAsNull { current[key]?.resolve(refs) }?.let { return it }
+            current.resolved(key, refs)?.let { return it }
             node = missingAsNull { current["Parent"]?.resolve(refs) } as? PdfDictionary
         }
         return null
@@ -475,7 +477,7 @@ internal object FieldAppearance {
 
     /** A field value as the text to draw: a string for text, a name for a choice. */
     private fun valueText(value: PdfObject?, refs: IndirectResolver): String = when (val v = missingAsNull { value?.resolve(refs) }) {
-        is PdfString -> v.asText()
+        is PdfString, is PdfStream -> fieldTextOf(v) ?: ""
         is PdfName -> v.value
         is PdfArray -> (missingAsNull { v.getOrNull(0)?.resolve(refs) } as? PdfString)?.asText() ?: ""
         else -> ""

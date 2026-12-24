@@ -3,7 +3,6 @@ package io.github.yuroyami.kitepdf
 import io.github.yuroyami.kitepdf.core.parser.IndirectResolver
 import io.github.yuroyami.kitepdf.core.parser.PdfDictionary
 import io.github.yuroyami.kitepdf.core.parser.PdfReference
-import io.github.yuroyami.kitepdf.core.parser.PdfString
 
 /**
  * One `/PageLabels` range entry (ISO 32000-1 §12.4.2 Table 159).
@@ -38,8 +37,8 @@ internal data class PageLabelRange(
     }
 
     companion object {
-        fun parse(firstPageIndex: Int, dict: PdfDictionary): PageLabelRange {
-            val style = when (dict.getName("S")) {
+        fun parse(firstPageIndex: Int, dict: PdfDictionary, refs: IndirectResolver): PageLabelRange {
+            val style = when (dict.getName("S", refs)) {
                 "D" -> NumberStyle.Decimal
                 "R" -> NumberStyle.UppercaseRoman
                 "r" -> NumberStyle.LowercaseRoman
@@ -47,8 +46,8 @@ internal data class PageLabelRange(
                 "a" -> NumberStyle.LowercaseLetters
                 else -> null
             }
-            val prefix = (dict["P"] as? PdfString)?.asText() ?: ""
-            val start = dict.getInt("St")?.toInt() ?: 1
+            val prefix = dict.getText("P", refs) ?: ""
+            val start = dict.getInt("St", refs)?.toInt() ?: 1
             return PageLabelRange(firstPageIndex, style, prefix, start)
         }
     }
@@ -112,14 +111,14 @@ internal class PageLabelTree(private val ranges: List<PageLabelRange>) {
             if (nums != null) {
                 var i = 0
                 while (i + 1 < nums.size) {
-                    val key = nums[i].asLongOrNull()?.toInt()
+                    val key = missingAsNull { nums[i].resolve(refs) }?.asLongOrNull()?.toInt()
                     val valueDict = when (val v = nums[i + 1]) {
                         is PdfReference -> refs.resolve(v) as? PdfDictionary
                         is PdfDictionary -> v
                         else -> null
                     }
                     if (key != null && valueDict != null) {
-                        out += PageLabelRange.parse(key, valueDict)
+                        out += PageLabelRange.parse(key, valueDict, refs)
                     }
                     i += 2
                 }

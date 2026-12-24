@@ -1,6 +1,6 @@
 package io.github.yuroyami.kitepdf
 
-import io.github.yuroyami.kitepdf.core.parser.PdfBoolean
+import io.github.yuroyami.kitepdf.core.parser.IndirectResolver
 import io.github.yuroyami.kitepdf.core.parser.PdfDictionary
 
 /**
@@ -22,9 +22,9 @@ public data class PdfMarkInfo(
     val suspects: Boolean = false,
 ) {
     public companion object {
-        internal fun parse(dict: PdfDictionary?): PdfMarkInfo? {
+        internal fun parse(dict: PdfDictionary?, refs: IndirectResolver): PdfMarkInfo? {
             if (dict == null) return null
-            fun b(key: String) = (dict[key] as? PdfBoolean)?.value ?: false
+            fun b(key: String) = dict.getBoolean(key, refs) ?: false
             return PdfMarkInfo(
                 marked = b("Marked"),
                 userProperties = b("UserProperties"),

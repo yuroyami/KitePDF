@@ -2,10 +2,7 @@ package io.github.yuroyami.kitepdf
 
 import io.github.yuroyami.kitepdf.core.parser.IndirectResolver
 import io.github.yuroyami.kitepdf.core.parser.PdfArray
-import io.github.yuroyami.kitepdf.core.parser.PdfBoolean
 import io.github.yuroyami.kitepdf.core.parser.PdfDictionary
-import io.github.yuroyami.kitepdf.core.parser.PdfInt
-import io.github.yuroyami.kitepdf.core.parser.PdfName
 import io.github.yuroyami.kitepdf.core.parser.PdfObject
 import io.github.yuroyami.kitepdf.core.parser.PdfReference
 import io.github.yuroyami.kitepdf.core.parser.PdfStream
@@ -154,7 +151,7 @@ public sealed class PdfAction {
          */
         public fun parse(dict: PdfDictionary?, refs: IndirectResolver): PdfAction? {
             if (dict == null) return null
-            val s = dict.getName("S") ?: return Unknown("", dict)
+            val s = dict.getName("S", refs) ?: return Unknown("", dict)
             return when (s) {
                 "GoTo" -> {
                     val d = dict["D"] ?: return Unknown(s, dict)
@@ -162,28 +159,28 @@ public sealed class PdfAction {
                 }
                 "GoToR" -> {
                     val filename = fileSpecToString(dict["F"], refs)
-                    val newWindow = (dict["NewWindow"] as? PdfBoolean)?.value ?: false
+                    val newWindow = dict.getBoolean("NewWindow", refs) ?: false
                     GoToR(filename ?: "", dict["D"], newWindow, dict)
                 }
                 "GoToE" -> {
                     val target = dict.getDict("T", refs)
-                    val newWindow = (dict["NewWindow"] as? PdfBoolean)?.value ?: false
+                    val newWindow = dict.getBoolean("NewWindow", refs) ?: false
                     GoToE(target, dict["D"], newWindow, dict)
                 }
                 "Launch" -> {
                     val filename = fileSpecToString(dict["F"], refs)
                         // Acrobat-platform-specific subdicts: /Win, /Mac, /Unix each can carry an /F.
                         ?: launchPlatformFilename(dict, refs)
-                    val newWindow = (dict["NewWindow"] as? PdfBoolean)?.value ?: false
+                    val newWindow = dict.getBoolean("NewWindow", refs) ?: false
                     Launch(filename ?: "", newWindow, dict)
                 }
                 "URI" -> {
-                    val uri = (dict["URI"] as? PdfString)?.asText() ?: return Unknown(s, dict)
-                    val isMap = (dict["IsMap"] as? PdfBoolean)?.value ?: false
+                    val uri = dict.getText("URI", refs) ?: return Unknown(s, dict)
+                    val isMap = dict.getBoolean("IsMap", refs) ?: false
                     Uri(uri, isMap, dict)
                 }
                 "Named" -> {
-                    val n = dict.getName("N") ?: return Unknown(s, dict)
+                    val n = dict.getName("N", refs) ?: return Unknown(s, dict)
                     val typed = when (n) {
                         "NextPage" -> NamedActionType.NextPage
                         "PrevPage" -> NamedActionType.PrevPage
@@ -195,14 +192,9 @@ public sealed class PdfAction {
                     Named(typed, n, dict)
                 }
                 "JavaScript" -> {
-                    val script = when (val js = dict["JS"]) {
+                    val script = when (val js = dict.resolved("JS", refs)) {
                         is PdfString -> js.asText()
                         is PdfStream -> scriptText(js)
-                        is PdfReference -> when (val resolved = refs.resolve(js)) {
-                            is PdfString -> resolved.asText()
-                            is PdfStream -> scriptText(resolved)
-                            else -> ""
-                        }
                         else -> ""
                     }
                     JavaScript(script, dict)
@@ -210,12 +202,12 @@ public sealed class PdfAction {
                 "SubmitForm" -> {
                     val url = fileSpecToString(dict["F"], refs)
                     val fields = (dict.getArray("Fields", refs))?.toList()
-                    val flags = dict.getInt("Flags")?.toInt() ?: 0
+                    val flags = dict.getInt("Flags", refs)?.toInt() ?: 0
                     SubmitForm(url, fields, flags, dict)
                 }
                 "ResetForm" -> {
                     val fields = (dict.getArray("Fields", refs))?.toList()
-                    val flags = dict.getInt("Flags")?.toInt() ?: 0
+                    val flags = dict.getInt("Flags", refs)?.toInt() ?: 0
                     ResetForm(fields, flags, dict)
                 }
                 "Thread" -> Thread(dict["D"], dict["B"], dict)
@@ -246,8 +238,8 @@ public sealed class PdfAction {
             } ?: return null
             return when (resolved) {
                 is PdfString -> resolved.asText()
-                is PdfDictionary -> (resolved["UF"] as? PdfString)?.asText()
-                    ?: (resolved["F"] as? PdfString)?.asText()
+                is PdfDictionary -> resolved.getText("UF", refs)
+                    ?: resolved.getText("F", refs)
                 else -> null
             }
         }

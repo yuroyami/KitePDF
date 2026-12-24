@@ -227,7 +227,7 @@ public class PdfDocument private constructor(
             is PdfDictionary -> raw
             else -> null
         } ?: return@lazy PdfDocumentInfo()
-        PdfDocumentInfo.parse(dict)
+        PdfDocumentInfo.parse(dict, this)
     }
 
     /**
@@ -299,7 +299,7 @@ public class PdfDocument private constructor(
 
     private fun declaredCountOrWalk(): Int {
         val declared = runCatching {
-            catalog.getDict("Pages", this)?.getInt("Count")?.toInt()
+            catalog.getDict("Pages", this)?.getInt("Count", this)?.toInt()
         }.getOrNull()
         // Every page is an object of its own, so a count above the object count cannot be true.
         return if (declared != null && declared >= 0 && declared <= xref.size) declared else pages.size
@@ -318,7 +318,7 @@ public class PdfDocument private constructor(
      * viewer asks [isChapterReady] often.
      */
     private val declaredPageCount: Int? by lazy {
-        runCatching { catalog.getDict("Pages", this)?.getInt("Count")?.toInt() }.getOrNull()
+        runCatching { catalog.getDict("Pages", this)?.getInt("Count", this)?.toInt() }.getOrNull()
             ?.takeIf { it >= 0 && it <= xref.size }
     }
 
@@ -702,10 +702,10 @@ public class PdfDocument private constructor(
     }
 
     /** Initial UI panel hint (`/PageMode`). [PageMode.UseNone] when absent. */
-    public val pageMode: PageMode get() = PageMode.fromName(catalog.getName("PageMode"))
+    public val pageMode: PageMode get() = PageMode.fromName(catalog.getName("PageMode", this))
 
     /** Initial page-layout hint (`/PageLayout`). [PageLayout.SinglePage] when absent. */
-    public val pageLayout: PageLayout get() = PageLayout.fromName(catalog.getName("PageLayout"))
+    public val pageLayout: PageLayout get() = PageLayout.fromName(catalog.getName("PageLayout", this))
 
     /**
      * Viewer-preferences hints (`/ViewerPreferences`). Returns
@@ -727,7 +727,7 @@ public class PdfDocument private constructor(
     }
 
     /** Document language tag (BCP 47), e.g. "en-US", "fr-CA". `null` when /Lang is absent. */
-    public val language: String? get() = (catalog["Lang"] as? PdfString)?.asText()
+    public val language: String? get() = catalog.getText("Lang", this)
 
     /** The logical structure of a tagged PDF, its root elements in logical order, or null without one (#208). */
     internal val structureElements: List<io.github.yuroyami.kitepdf.text.StructElement>? by lazy {
@@ -1588,16 +1588,22 @@ public class PdfDocument private constructor(
             val encryptDict = when (val encryptObj = trailer["Encrypt"]) {
                 null, PdfNull -> return null
                 is PdfDictionary -> encryptObj
-                is PdfReference -> resolveDictDirect(file, entries, encryptObj)
+                is PdfReference -> resolveDirect(file, entries, encryptObj) as? PdfDictionary
                 else -> null
             } ?: throw PdfFormatException("The /Encrypt dictionary cannot be read")
             val fileIdFirst = (trailer["ID"] as? PdfArray)?.let {
                 (it.firstOrNull() as? io.github.yuroyami.kitepdf.core.parser.PdfString)?.bytes
             } ?: ByteArray(0)
+            // The entries may be references as in any dictionary (ISO 32000-1, 7.3.10; #1164).
+            fun resolved(value: PdfObject, depth: Int): PdfObject = when {
+                value is PdfReference -> resolveDirect(file, entries, value) ?: PdfNull
+                value is PdfDictionary && depth < 3 -> PdfDictionary(value.map.mapValues { resolved(it.value, depth + 1) })
+                else -> value
+            }
             // The single password the user supplies is tried as BOTH the user and
             // the owner password (either one authenticates the document).
             return StandardSecurityHandler(
-                encryptDict,
+                resolved(encryptDict, 0) as PdfDictionary,
                 fileIdFirst,
                 userPassword = password,
                 ownerPassword = password,
@@ -1605,20 +1611,20 @@ public class PdfDocument private constructor(
         }
 
         /**
-         * Resolve a direct (in-file) indirect reference to a dictionary using the
+         * Resolve a direct (in-file) indirect reference using the
          * merged xref, without a full [PdfDocument] resolver. Used for /Encrypt,
          * which must be an unencrypted in-file dictionary (never in an ObjStm).
          */
-        private fun resolveDictDirect(
+        private fun resolveDirect(
             file: PdfFile,
             entries: Map<Long, XrefEntry>,
             ref: PdfReference,
-        ): PdfDictionary? {
+        ): PdfObject? {
             val entry = entries[ref.objectNumber] as? XrefEntry.InUse ?: return null
             val reader = file.reader()
             return runCatching {
                 reader.seek(entry.offset)
-                Parser(Lexer(reader)).readIndirectObject().takeIf { it.number == ref.objectNumber }?.value as? PdfDictionary
+                Parser(Lexer(reader)).readIndirectObject().takeIf { it.number == ref.objectNumber }?.value
             }.getOrNull()
         }
 

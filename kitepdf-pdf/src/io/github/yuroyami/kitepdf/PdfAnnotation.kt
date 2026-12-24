@@ -7,7 +7,6 @@ import io.github.yuroyami.kitepdf.core.parser.PdfInt
 import io.github.yuroyami.kitepdf.core.parser.PdfName
 import io.github.yuroyami.kitepdf.core.parser.PdfReal
 import io.github.yuroyami.kitepdf.core.parser.PdfStream
-import io.github.yuroyami.kitepdf.core.parser.PdfString
 import io.github.yuroyami.kitepdf.core.render.RgbColor
 
 /**
@@ -107,13 +106,10 @@ public data class PdfAnnotation(
     public companion object {
 
         public fun parse(dict: PdfDictionary, refs: IndirectResolver): PdfAnnotation {
-            val subtypeName = dict.getName("Subtype") ?: ""
+            val subtypeName = dict.getName("Subtype", refs) ?: ""
             val subtype = parseSubtype(subtypeName)
             val rect = rectOf(dict, refs).rect
-            val contents = when (val c = dict["Contents"]) {
-                is PdfString -> c.asText()
-                else -> ""
-            }
+            val contents = dict.getText("Contents", refs) ?: ""
             val color = (dict.getArray("C", refs))?.let { parseColor(it) }
             val action = PdfAction.parse(dict.getDict("A", refs), refs)
             val uri = (action as? PdfAction.Uri)?.uri ?: legacyUriFallback(dict, refs)
@@ -216,7 +212,7 @@ public data class PdfAnnotation(
          */
         private fun legacyUriFallback(dict: PdfDictionary, refs: IndirectResolver): String? {
             val action = dict.getDict("A", refs) ?: return null
-            return (action["URI"] as? PdfString)?.asText()
+            return action.getText("URI", refs)
         }
 
         private fun parseSubtype(name: String): Subtype = when (name) {

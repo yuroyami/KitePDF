@@ -6,7 +6,6 @@ import io.github.yuroyami.kitepdf.core.parser.PdfDictionary
 import io.github.yuroyami.kitepdf.core.parser.PdfName
 import io.github.yuroyami.kitepdf.core.parser.PdfObject
 import io.github.yuroyami.kitepdf.core.parser.PdfReference
-import io.github.yuroyami.kitepdf.core.parser.PdfString
 
 /**
  * Optional Content metadata (ISO 32000-1 §8.11). Optional Content Groups
@@ -66,7 +65,7 @@ public data class PdfOptionalContent(
     public fun withConfiguration(name: String): PdfOptionalContent? {
         val (props, refs) = source ?: return null
         val config = missingAsNull { props.getArray("Configs", refs) }?.firstNotNullOfOrNull { c ->
-            (missingAsNull { c.resolve(refs) } as? PdfDictionary)?.takeIf { (it["Name"] as? PdfString)?.asText() == name }
+            (missingAsNull { c.resolve(refs) } as? PdfDictionary)?.takeIf { it.getText("Name", refs) == name }
         } ?: return null
         return fromConfiguration(props, config, refs, "View")
     }
@@ -119,7 +118,7 @@ public data class PdfOptionalContent(
                 buildList {
                     for (item in arr) {
                         val (dict, id) = unwrap(item, refs) ?: continue
-                        val name = (dict["Name"] as? PdfString)?.asText() ?: id
+                        val name = dict.getText("Name", refs) ?: id
                         val intent = parseIntent(dict["Intent"])
                         val usage = missingAsNull { dict.getDict("Usage", refs) }
                         add(OptionalContentGroup(id, name, intent, usage))
@@ -128,10 +127,10 @@ public data class PdfOptionalContent(
             } ?: emptyList()
 
             // A broken /D leaves every group on, the /BaseState default.
-            val defaultName = (defaultConfig?.get("Name") as? PdfString)?.asText()
+            val defaultName = defaultConfig?.getText("Name", refs)
 
             // /BaseState: ON (all on by default), OFF (all off), Unchanged. Default ON.
-            val baseState = defaultConfig?.getName("BaseState") ?: "ON"
+            val baseState = defaultConfig?.getName("BaseState", refs) ?: "ON"
             val allIds = ocgs.map { it.id }.toSet()
 
             val onIds = mutableSetOf<String>()
@@ -175,7 +174,7 @@ public data class PdfOptionalContent(
             } ?: emptyList()
             val locked = ids(missingAsNull { defaultConfig?.getArray("Locked", refs) })
             val configs = missingAsNull { props.getArray("Configs", refs) }?.mapNotNull { c ->
-                ((missingAsNull { c.resolve(refs) } as? PdfDictionary)?.get("Name") as? PdfString)?.asText()
+                (missingAsNull { c.resolve(refs) } as? PdfDictionary)?.getText("Name", refs)
             } ?: emptyList()
             return PdfOptionalContent(ocgs, onIds, offIds, defaultName, radios, locked, configs).also { it.source = props to refs }
         }

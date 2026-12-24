@@ -19,6 +19,8 @@ import io.github.yuroyami.kitepdf.core.parser.PdfReal
 import io.github.yuroyami.kitepdf.core.parser.PdfReference
 import io.github.yuroyami.kitepdf.core.parser.PdfStream
 import io.github.yuroyami.kitepdf.core.parser.PdfString
+import io.github.yuroyami.kitepdf.getBoolean
+import io.github.yuroyami.kitepdf.getText
 import io.github.yuroyami.kitepdf.parser.XrefEntry
 import io.github.yuroyami.kitepdf.parser.XrefParser
 import kotlin.math.abs
@@ -1175,7 +1177,7 @@ public class PdfEditor internal constructor(
             val text = when (val e = entry.resolve(base)) {
                 is PdfString -> e.asText()
                 is io.github.yuroyami.kitepdf.core.parser.PdfArray ->
-                    (e.getOrNull(0) as? PdfString)?.asText() ?: (e.getOrNull(1) as? PdfString)?.asText()
+                    (e.getOrNull(0)?.resolve(base) as? PdfString)?.asText() ?: (e.getOrNull(1)?.resolve(base) as? PdfString)?.asText()
                 else -> null
             }
             if (text == value) return i
@@ -1194,7 +1196,7 @@ public class PdfEditor internal constructor(
         val acroRef = catalog["AcroForm"] as? PdfReference
         val acro = (if (acroRef != null) effectiveObject(acroRef.objectNumber) else catalog["AcroForm"])
             as? PdfDictionary ?: return
-        if ((acro["NeedAppearances"] as? PdfBoolean)?.value != true) return
+        if (acro.getBoolean("NeedAppearances", base) != true) return
         val cleared = withEntry(acro, "NeedAppearances", PdfBoolean(false))
         if (acroRef != null) {
             updateObject(acroRef, cleared)
@@ -1381,12 +1383,12 @@ public class PdfEditor internal constructor(
         val out = LinkedHashMap(widget.map)
         out.remove("Parent")
         val names = ArrayList<String>()
-        (widget["T"] as? PdfString)?.asText()?.let(names::add)
+        widget.getText("T", source)?.let(names::add)
         var parent = runCatching { widget["Parent"]?.resolve(source) }.getOrNull() as? PdfDictionary
         var depth = 0
         while (parent != null && depth++ < 32) {
             for (key in INHERITED_FIELD_KEYS) if (key !in out) parent[key]?.let { out[key] = it }
-            (parent["T"] as? PdfString)?.asText()?.let { names.add(0, it) }
+            parent.getText("T", source)?.let { names.add(0, it) }
             parent = runCatching { parent["Parent"]?.resolve(source) }.getOrNull() as? PdfDictionary
         }
         if (names.isNotEmpty()) out["T"] = PdfString(PdfText.encodeTextString(names.joinToString(".")))

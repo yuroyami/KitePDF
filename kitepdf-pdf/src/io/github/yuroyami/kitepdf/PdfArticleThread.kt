@@ -3,10 +3,8 @@ package io.github.yuroyami.kitepdf
 import io.github.yuroyami.kitepdf.core.KiteRectangle
 
 import io.github.yuroyami.kitepdf.core.parser.IndirectResolver
-import io.github.yuroyami.kitepdf.core.parser.PdfArray
 import io.github.yuroyami.kitepdf.core.parser.PdfDictionary
 import io.github.yuroyami.kitepdf.core.parser.PdfReference
-import io.github.yuroyami.kitepdf.core.parser.PdfString
 import io.github.yuroyami.kitepdf.core.parser.fromPdfArray
 
 /**
@@ -65,10 +63,10 @@ public data class PdfArticleThread(
             pageRefToIndex: Map<Long, Int>,
         ): PdfArticleThread {
             val info = threadDict.getDict("I", refs)
-            val title = (info?.get("Title") as? PdfString)?.asText()
-            val author = (info?.get("Author") as? PdfString)?.asText()
-            val subject = (info?.get("Subject") as? PdfString)?.asText()
-            val keywords = (info?.get("Keywords") as? PdfString)?.asText()
+            val title = info?.getText("Title", refs)
+            val author = info?.getText("Author", refs)
+            val subject = info?.getText("Subject", refs)
+            val keywords = info?.getText("Keywords", refs)
 
             val beads = walkBeads(threadDict, refs, pageRefToIndex)
             return PdfArticleThread(title, author, subject, keywords, beads)
