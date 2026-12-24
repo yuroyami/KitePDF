@@ -232,7 +232,11 @@ public class PdfScriptRunner(
         formState,
         // The time the reader takes to answer a dialog is no script time, so the event's clock
         // moves on by it: a reply after the budget stopped the script that asked (#872).
-        PdfScriptHost.Hooks({ waiting { onAlert(it) } }, onConsole, onRequest, { waiting { onResponse(it) } }),
+        // The thread that closes the runner may be the one that shows a dialog, so a close script asks nothing.
+        PdfScriptHost.Hooks(
+            { if (closing) 1 else waiting { onAlert(it) } }, onConsole, onRequest,
+            { if (closing) null else waiting { onResponse(it) } },
+        ),
     ).also { host ->
         host.clock = { now() }
         host.valueChanged = ::noteChange
@@ -444,10 +448,58 @@ public class PdfScriptRunner(
 
     private suspend fun documentOpenHere(): List<KiteScriptException> {
         val before = recordedFailures
+        closeEventDue = true
         documentScriptsHere()
         // Where a file opens is the viewer's to decide, so a go-to in this chain asks for nothing.
         perform(document.openAction, moves = false) { runAction(it, "openAction") }
         return failuresSince(before)
+    }
+
+    /**
+     * Runs the script that the document has for [event], from the catalog's `/AA` dictionary (ISO
+     * 32000-1, 12.6.3, Table 197), and returns the scripts that failed. A script sees `event.type`
+     * `Doc` and the name of [event] as `event.name` (#1252).
+     *
+     * Only the host knows when it saves or prints, so it calls this before and after. [close] runs
+     * the close script of a document whose open event ran, unless this did.
+     */
+    public fun runDocumentEvent(event: PdfDocumentEvent): List<KiteScriptException> = onScriptThread { documentEventHere(event) }
+
+    /** As [runDocumentEvent], but suspends the caller while the script runs. */
+    public suspend fun documentEvent(event: PdfDocumentEvent): List<KiteScriptException> = pausingCall { documentEventHere(event) }
+
+    private suspend fun documentEventHere(event: PdfDocumentEvent): List<KiteScriptException> {
+        val before = recordedFailures
+        if (event == PdfDocumentEvent.WillClose) closeEventDue = false
+        val actions = document.additionalActions
+        val action = when (event) {
+            PdfDocumentEvent.WillSave -> actions?.willSave
+            PdfDocumentEvent.DidSave -> actions?.didSave
+            PdfDocumentEvent.WillPrint -> actions?.willPrint
+            PdfDocumentEvent.DidPrint -> actions?.didPrint
+            PdfDocumentEvent.WillClose -> actions?.willClose
+        }
+        if (action != null) ensureEngine()
+        perform(action) { dispatch(it.script, event.name, mapOf("name" to event.name, "type" to "Doc")) }
+        return failuresSince(before)
+    }
+
+    /** True from the document's open event until its close event (#1252). */
+    private var closeEventDue = false
+
+    /** True while [close] runs the close script. */
+    @Volatile
+    private var closing = false
+
+    /** Runs the close script of a document that opened, for at most as long as a close waits. */
+    private fun closeEventHere() {
+        if (!closeEventDue || document.additionalActions?.willClose == null) return
+        closing = true
+        try {
+            runNow { withPausing(false) { settled { documentEventHere(PdfDocumentEvent.WillClose) } } }
+        } finally {
+            closing = false
+        }
     }
 
     /**
@@ -1072,6 +1124,8 @@ public class PdfScriptRunner(
     private var currentToken: CallToken? = null
 
     private fun deadlinePassed(): Boolean {
+        // The close script has the time that a close waits, whatever the policy's budget (#1252).
+        if (closing) return !settingUp && now() - eventStartedAt > CLOSE_WAIT_MILLIS
         // A runner that is closing stops the script it runs at the next check (#365).
         if (closed) return true
         // So does the cancellation of the call's caller (#865).
@@ -1166,6 +1220,11 @@ public class PdfScriptRunner(
      * is running, also from inside one of its callbacks: the running script stops at its next
      * check, and the engine closes when the last call ends (#858, #862). Safe from any thread and
      * from two at once, and it never throws (#860).
+     *
+     * The close script of a document whose open event ran runs first, for at most a second (#1252).
+     * Its dialogs are not shown, because the thread that closes the runner may be the one that shows
+     * them: for a close script that asks the reader something, call [runDocumentEvent] with
+     * [PdfDocumentEvent.WillClose] before this.
      */
     override fun close() {
         if (!closeLock.withLock { if (closed) false else { closed = true; true } }) return
@@ -1185,6 +1244,7 @@ public class PdfScriptRunner(
     private fun closeHere() {
         // Nothing to close when no script ever ran, because no engine was ever opened.
         if (engineSource != null || !scriptThread.isInitialized()) {
+            runCatching { closeEventHere() }
             openEngine?.close()
             return
         }
@@ -1197,6 +1257,7 @@ public class PdfScriptRunner(
             // as an alert's dialog on the UI thread, so a close then waits for nothing (#862).
             thread.callWithin(if (busy > 0) 0L else CLOSE_WAIT_MILLIS) {
                 try {
+                    runCatching { closeEventHere() }
                     openEngine?.close()
                 } finally {
                     openEngine = null
@@ -1207,6 +1268,27 @@ public class PdfScriptRunner(
             thread.close()
         }
     }
+}
+
+/**
+ * A moment of a document's own life that it can have a script for (ISO 32000-1, 12.6.3, Table 197).
+ * [PdfScriptRunner.runDocumentEvent] runs the script. The names are the ones Acrobat gives `event.name`.
+ */
+public enum class PdfDocumentEvent {
+    /** The document is about to be saved, `/WS`. */
+    WillSave,
+
+    /** The document was saved, `/DS`. */
+    DidSave,
+
+    /** The document is about to be printed, `/WP`. */
+    WillPrint,
+
+    /** The document was printed, `/DP`. */
+    DidPrint,
+
+    /** The document is about to close, `/WC`. */
+    WillClose,
 }
 
 /** What a blocking method of a runner says when it is called while a script is paused (#879). */

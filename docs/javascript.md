@@ -53,7 +53,25 @@ The values go into `runner.formState`, a `PdfFormState`, and the file does not c
 | The reader uses a field or a button | `field.additionalActions`, with `keystroke`, `format`, `validate`, `calculate`, `mouseDown`, `mouseUp`, `focus` and `blur` |
 | Before any other script | `doc.documentJavaScripts`, the document's own library |
 
-`PdfScriptRunner` runs the document and page scripts, and the field scripts while the reader fills in a form. `KiteDocView` calls the runner for each of these events when you [pass it a runner](#scripts-in-the-compose-viewer).
+`PdfScriptRunner` runs the document and page scripts, and the field scripts while the reader fills in a form. `KiteDocView` calls the runner for the document open, the pages and the fields when you [pass it a runner](#scripts-in-the-compose-viewer).
+
+Only your code knows when it saves or prints, so call the runner before and after:
+
+```kotlin
+runner.runDocumentEvent(PdfDocumentEvent.WillSave)
+val saved = doc.edit().apply {
+    for (field in doc.formFields) if (field.type == PdfFormField.FieldType.Text) {
+        setTextFieldValue(field, runner.formState.value(field.fullyQualifiedName).orEmpty())
+    }
+}.saveIncremental()
+runner.runDocumentEvent(PdfDocumentEvent.DidSave)
+
+runner.runDocumentEvent(PdfDocumentEvent.WillPrint)
+KitePrintable.print(doc)
+runner.runDocumentEvent(PdfDocumentEvent.DidPrint)
+```
+
+In a coroutine, call `documentEvent`, which suspends instead of blocking. `runner.close()` runs the close script of a document whose open event ran, for at most a second and without its dialogs. When a close script asks the reader something, call `runDocumentEvent(PdfDocumentEvent.WillClose)` yourself before you close the runner.
 
 An action can chain others after it, and the runner performs the whole chain in order. It runs the scripts, resets the form and hides or shows fields. It sends a link, a submit, a print or a go-to to `onRequest`, except a go-to in the open action, because the viewer decides where a file opens.
 

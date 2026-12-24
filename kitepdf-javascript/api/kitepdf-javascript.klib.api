@@ -6,6 +6,20 @@
 // - Show declarations: true
 
 // Library unique name: <io.github.yuroyami:kitepdf-javascript>
+final enum class io.github.yuroyami.kitepdf.javascript/PdfDocumentEvent : kotlin/Enum<io.github.yuroyami.kitepdf.javascript/PdfDocumentEvent> { // io.github.yuroyami.kitepdf.javascript/PdfDocumentEvent|null[0]
+    enum entry DidPrint // io.github.yuroyami.kitepdf.javascript/PdfDocumentEvent.DidPrint|null[0]
+    enum entry DidSave // io.github.yuroyami.kitepdf.javascript/PdfDocumentEvent.DidSave|null[0]
+    enum entry WillClose // io.github.yuroyami.kitepdf.javascript/PdfDocumentEvent.WillClose|null[0]
+    enum entry WillPrint // io.github.yuroyami.kitepdf.javascript/PdfDocumentEvent.WillPrint|null[0]
+    enum entry WillSave // io.github.yuroyami.kitepdf.javascript/PdfDocumentEvent.WillSave|null[0]
+
+    final val entries // io.github.yuroyami.kitepdf.javascript/PdfDocumentEvent.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<io.github.yuroyami.kitepdf.javascript/PdfDocumentEvent> // io.github.yuroyami.kitepdf.javascript/PdfDocumentEvent.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): io.github.yuroyami.kitepdf.javascript/PdfDocumentEvent // io.github.yuroyami.kitepdf.javascript/PdfDocumentEvent.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<io.github.yuroyami.kitepdf.javascript/PdfDocumentEvent> // io.github.yuroyami.kitepdf.javascript/PdfDocumentEvent.values|values#static(){}[0]
+}
+
 final class io.github.yuroyami.kitepdf.javascript/EpubScriptPolicy { // io.github.yuroyami.kitepdf.javascript/EpubScriptPolicy|null[0]
     constructor <init>(kotlin/Boolean = ..., kotlin/Long = ..., kotlin/Int = ..., kotlin/Long = ...) // io.github.yuroyami.kitepdf.javascript/EpubScriptPolicy.<init>|<init>(kotlin.Boolean;kotlin.Long;kotlin.Int;kotlin.Long){}[0]
 
@@ -154,6 +168,7 @@ final class io.github.yuroyami.kitepdf.javascript/PdfScriptRunner : io.github.yu
     final fun onTimersChanged(kotlin/Function0<kotlin/Unit>): kotlin/Function0<kotlin/Unit> // io.github.yuroyami.kitepdf.javascript/PdfScriptRunner.onTimersChanged|onTimersChanged(kotlin.Function0<kotlin.Unit>){}[0]
     final fun run(io.github.yuroyami.kitepdf/PdfAction.JavaScript): kotlin/String? // io.github.yuroyami.kitepdf.javascript/PdfScriptRunner.run|run(io.github.yuroyami.kitepdf.PdfAction.JavaScript){}[0]
     final fun runCalculations() // io.github.yuroyami.kitepdf.javascript/PdfScriptRunner.runCalculations|runCalculations(){}[0]
+    final fun runDocumentEvent(io.github.yuroyami.kitepdf.javascript/PdfDocumentEvent): kotlin.collections/List<io.github.yuroyami.kitepdf.core.script/KiteScriptException> // io.github.yuroyami.kitepdf.javascript/PdfScriptRunner.runDocumentEvent|runDocumentEvent(io.github.yuroyami.kitepdf.javascript.PdfDocumentEvent){}[0]
     final fun runDocumentOpen(): kotlin.collections/List<io.github.yuroyami.kitepdf.core.script/KiteScriptException> // io.github.yuroyami.kitepdf.javascript/PdfScriptRunner.runDocumentOpen|runDocumentOpen(){}[0]
     final fun runDocumentScripts(): kotlin.collections/List<io.github.yuroyami.kitepdf.core.script/KiteScriptException> // io.github.yuroyami.kitepdf.javascript/PdfScriptRunner.runDocumentScripts|runDocumentScripts(){}[0]
     final fun runPageClose(kotlin/Int): io.github.yuroyami.kitepdf.core.script/KiteScriptException? // io.github.yuroyami.kitepdf.javascript/PdfScriptRunner.runPageClose|runPageClose(kotlin.Int){}[0]
@@ -165,6 +180,7 @@ final class io.github.yuroyami.kitepdf.javascript/PdfScriptRunner : io.github.yu
     final suspend fun choiceKeystroke(kotlin/String, io.github.yuroyami.kitepdf/PdfChoiceSelection, io.github.yuroyami.kitepdf/PdfChoiceSelection): io.github.yuroyami.kitepdf/PdfChoiceSelection? // io.github.yuroyami.kitepdf.javascript/PdfScriptRunner.choiceKeystroke|choiceKeystroke(kotlin.String;io.github.yuroyami.kitepdf.PdfChoiceSelection;io.github.yuroyami.kitepdf.PdfChoiceSelection){}[0]
     final suspend fun commit(kotlin/String, kotlin/String): kotlin/Boolean // io.github.yuroyami.kitepdf.javascript/PdfScriptRunner.commit|commit(kotlin.String;kotlin.String){}[0]
     final suspend fun commitChoice(kotlin/String, io.github.yuroyami.kitepdf/PdfChoiceSelection): kotlin/Boolean // io.github.yuroyami.kitepdf.javascript/PdfScriptRunner.commitChoice|commitChoice(kotlin.String;io.github.yuroyami.kitepdf.PdfChoiceSelection){}[0]
+    final suspend fun documentEvent(io.github.yuroyami.kitepdf.javascript/PdfDocumentEvent): kotlin.collections/List<io.github.yuroyami.kitepdf.core.script/KiteScriptException> // io.github.yuroyami.kitepdf.javascript/PdfScriptRunner.documentEvent|documentEvent(io.github.yuroyami.kitepdf.javascript.PdfDocumentEvent){}[0]
     final suspend fun documentOpened() // io.github.yuroyami.kitepdf.javascript/PdfScriptRunner.documentOpened|documentOpened(){}[0]
     final suspend fun focus(kotlin/String) // io.github.yuroyami.kitepdf.javascript/PdfScriptRunner.focus|focus(kotlin.String){}[0]
     final suspend fun focus(kotlin/String, kotlin/Int) // io.github.yuroyami.kitepdf.javascript/PdfScriptRunner.focus|focus(kotlin.String;kotlin.Int){}[0]
