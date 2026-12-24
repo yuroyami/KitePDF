@@ -9,7 +9,8 @@ class MatchMediaTest {
 
     private val queries = listOf(
         "(min-width:100px)", "screen", "all", "(orientation:portrait)", "(orientation:landscape)", "(prefers-color-scheme: dark)",
-        "print", "not print", "unknown", "", "screen and (max-width: 10px), all", "(min-width: 5000px)",
+        "print", "not print", "(width >= 100px)", "(width < 100px)", "(width < 1px) or (width > 1px)", "(100px <= width <= 5000px)", "(hover: none)", "(hover: hover)",
+        "(any-pointer: fine)", "(prefers-reduced-motion: no-preference)", "not (unknown)", "screen and (not (width < 1px))", "unknown", "", "screen and (max-width: 10px), all", "(min-width: 5000px)",
     )
 
     @Test
@@ -22,15 +23,17 @@ class MatchMediaTest {
         val log = logOf(scripted(markup, script))
         for ((i, q) in queries.withIndex()) log[i].split(' ').let { (script, sheet) -> assertEquals(sheet, script, "'$q'") }
         val answers = queries.zip(log.map { it.startsWith("true") }).toMap()
-        assertEquals(setOf("(min-width:100px)", "screen", "all", "not print", "", "screen and (max-width: 10px), all"), answers.filterValues { it }.keys - "(orientation:portrait)" - "(orientation:landscape)")
+        assertEquals(setOf("(min-width:100px)", "screen", "all", "not print", "", "screen and (max-width: 10px), all", "(width >= 100px)", "(width < 1px) or (width > 1px)",
+            "(100px <= width <= 5000px)", "(hover: none)", "(any-pointer: fine)", "(prefers-reduced-motion: no-preference)", "screen and (not (width < 1px))"), answers.filterValues { it }.keys - "(orientation:portrait)" - "(orientation:landscape)")
         assertEquals(true, answers["(orientation:portrait)"] != answers["(orientation:landscape)"])
     }
 
     @Test
     fun media_is_the_serialized_list(): TestResult = scriptTest {
-        val given = listOf("(MIN-width:100px)", " Screen  and ( max-width : 5em ),print ", "", "(", "screen and", "and", "only screen")
+        val given = listOf("(MIN-width:100px)", " Screen  and ( max-width : 5em ),print ", "", "(", "screen and", "and", "only screen", "(WIDTH>=600px)", "all and (hover:none)", "((color)or (grid)) or (new  thing)")
         assertEquals(
-            listOf("[(min-width: 100px)]", "[screen and (max-width: 5em), print]", "[]", "[not all]", "[not all]", "[not all]", "[only screen]"),
+            listOf("[(min-width: 100px)]", "[screen and (max-width: 5em), print]", "[]", "[not all]", "[not all]", "[not all]", "[only screen]",
+                "[(width >= 600px)]", "[(hover: none)]", "[((color) or (grid)) or (new thing)]"),
             logOf(scripted("<p>x</p>", given.joinToString("\n") { "log('[' + matchMedia('$it').media + ']');" })),
         )
     }
