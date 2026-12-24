@@ -79,6 +79,7 @@ public final class io/github/yuroyami/kitepdf/epub/EpubDocument : io/github/yuro
 	public fun getResourceRevision ()I
 	public final fun getScriptedChapters ()Ljava/util/List;
 	public final fun getSettings ()Lio/github/yuroyami/kitepdf/epub/EpubSettings;
+	public final fun getSignatures ()Ljava/util/List;
 	public final fun getTableOfContents ()Lio/github/yuroyami/kitepdf/epub/TableOfContents;
 	public final fun getWarnings ()Lio/github/yuroyami/kitepdf/core/KiteWarningListener;
 	public final fun hasRemoteResources (I)Z
@@ -461,6 +462,32 @@ public final class io/github/yuroyami/kitepdf/epub/EpubSettings {
 	public fun toString ()Ljava/lang/String;
 }
 
+public final class io/github/yuroyami/kitepdf/epub/EpubSignature {
+	public final fun getAllowsMoreSignatures ()Z
+	public final fun getFiles ()Ljava/util/List;
+	public final fun getId ()Ljava/lang/String;
+	public final fun getSigningTime ()Ljava/lang/Long;
+	public fun toString ()Ljava/lang/String;
+	public final fun validate (Ljava/util/List;Ljava/util/List;)Lio/github/yuroyami/kitepdf/epub/EpubSignatureValidation;
+	public static synthetic fun validate$default (Lio/github/yuroyami/kitepdf/epub/EpubSignature;Ljava/util/List;Ljava/util/List;ILjava/lang/Object;)Lio/github/yuroyami/kitepdf/epub/EpubSignatureValidation;
+}
+
+public final class io/github/yuroyami/kitepdf/epub/EpubSignatureValidation {
+	public final fun getCertificatesValidAtSigning ()Ljava/lang/Boolean;
+	public final fun getChain ()Ljava/util/List;
+	public final fun getChangedFiles ()Ljava/util/List;
+	public final fun getCoveredFiles ()Ljava/util/List;
+	public final fun getCoversWholeBook ()Z
+	public final fun getDetail ()Ljava/lang/String;
+	public final fun getMissingFiles ()Ljava/util/List;
+	public final fun getSigner ()Lio/github/yuroyami/kitepdf/core/KiteCertificate;
+	public final fun getSigningTime ()Ljava/lang/Long;
+	public final fun getStatus ()Lio/github/yuroyami/kitepdf/core/KiteSignatureStatus;
+	public final fun getUncoveredFiles ()Ljava/util/List;
+	public final fun isTrusted ()Z
+	public fun toString ()Ljava/lang/String;
+}
+
 public final class io/github/yuroyami/kitepdf/epub/EpubSpread : java/lang/Enum {
 	public static final field AUTO Lio/github/yuroyami/kitepdf/epub/EpubSpread;
 	public static final field BOTH Lio/github/yuroyami/kitepdf/epub/EpubSpread;
@@ -767,5 +794,15 @@ public final class io/github/yuroyami/kitepdf/epub/write/EpubNavEntry {
 	public final fun getLabel ()Ljava/lang/String;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/yuroyami/kitepdf/epub/write/EpubSigner {
+	public fun <init> (Lio/github/yuroyami/kitepdf/epub/EpubDocument;Ljava/util/List;Ljava/lang/Long;Lio/github/yuroyami/kitepdf/core/KiteSignatureMethod;Ljava/util/List;)V
+	public synthetic fun <init> (Lio/github/yuroyami/kitepdf/epub/EpubDocument;Ljava/util/List;Ljava/lang/Long;Lio/github/yuroyami/kitepdf/core/KiteSignatureMethod;Ljava/util/List;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun embed ([B)[B
+	public final fun embedTo ([BLio/github/yuroyami/kitepdf/core/KiteByteSink;)V
+	public final fun getBrokenSignatures ()Ljava/util/List;
+	public final fun getMethod ()Lio/github/yuroyami/kitepdf/core/KiteSignatureMethod;
+	public final fun getSignedBytes ()[B
 }
 

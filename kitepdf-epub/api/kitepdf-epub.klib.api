@@ -406,6 +406,20 @@ final class io.github.yuroyami.kitepdf.epub.write/EpubNavEntry { // io.github.yu
     final fun toString(): kotlin/String // io.github.yuroyami.kitepdf.epub.write/EpubNavEntry.toString|toString(){}[0]
 }
 
+final class io.github.yuroyami.kitepdf.epub.write/EpubSigner { // io.github.yuroyami.kitepdf.epub.write/EpubSigner|null[0]
+    constructor <init>(io.github.yuroyami.kitepdf.epub/EpubDocument, kotlin.collections/List<kotlin/ByteArray>, kotlin/Long? = ..., io.github.yuroyami.kitepdf.core/KiteSignatureMethod? = ..., kotlin.collections/List<kotlin/String>? = ...) // io.github.yuroyami.kitepdf.epub.write/EpubSigner.<init>|<init>(io.github.yuroyami.kitepdf.epub.EpubDocument;kotlin.collections.List<kotlin.ByteArray>;kotlin.Long?;io.github.yuroyami.kitepdf.core.KiteSignatureMethod?;kotlin.collections.List<kotlin.String>?){}[0]
+
+    final val brokenSignatures // io.github.yuroyami.kitepdf.epub.write/EpubSigner.brokenSignatures|{}brokenSignatures[0]
+        final fun <get-brokenSignatures>(): kotlin.collections/List<io.github.yuroyami.kitepdf.epub/EpubSignature> // io.github.yuroyami.kitepdf.epub.write/EpubSigner.brokenSignatures.<get-brokenSignatures>|<get-brokenSignatures>(){}[0]
+    final val method // io.github.yuroyami.kitepdf.epub.write/EpubSigner.method|{}method[0]
+        final fun <get-method>(): io.github.yuroyami.kitepdf.core/KiteSignatureMethod // io.github.yuroyami.kitepdf.epub.write/EpubSigner.method.<get-method>|<get-method>(){}[0]
+    final val signedBytes // io.github.yuroyami.kitepdf.epub.write/EpubSigner.signedBytes|{}signedBytes[0]
+        final fun <get-signedBytes>(): kotlin/ByteArray // io.github.yuroyami.kitepdf.epub.write/EpubSigner.signedBytes.<get-signedBytes>|<get-signedBytes>(){}[0]
+
+    final fun embed(kotlin/ByteArray): kotlin/ByteArray // io.github.yuroyami.kitepdf.epub.write/EpubSigner.embed|embed(kotlin.ByteArray){}[0]
+    final fun embedTo(kotlin/ByteArray, io.github.yuroyami.kitepdf.core/KiteByteSink) // io.github.yuroyami.kitepdf.epub.write/EpubSigner.embedTo|embedTo(kotlin.ByteArray;io.github.yuroyami.kitepdf.core.KiteByteSink){}[0]
+}
+
 final class io.github.yuroyami.kitepdf.epub/EpubAccessibility { // io.github.yuroyami.kitepdf.epub/EpubAccessibility|null[0]
     constructor <init>(kotlin.collections/List<kotlin/String> = ..., kotlin.collections/List<kotlin/String> = ..., kotlin.collections/List<kotlin/String> = ..., kotlin.collections/List<kotlin/String> = ..., kotlin/String? = ..., kotlin.collections/List<kotlin/String> = ..., kotlin/String? = ...) // io.github.yuroyami.kitepdf.epub/EpubAccessibility.<init>|<init>(kotlin.collections.List<kotlin.String>;kotlin.collections.List<kotlin.String>;kotlin.collections.List<kotlin.String>;kotlin.collections.List<kotlin.String>;kotlin.String?;kotlin.collections.List<kotlin.String>;kotlin.String?){}[0]
 
@@ -500,6 +514,8 @@ final class io.github.yuroyami.kitepdf.epub/EpubDocument : io.github.yuroyami.ki
         final fun <get-scriptedChapters>(): kotlin.collections/List<kotlin/Int> // io.github.yuroyami.kitepdf.epub/EpubDocument.scriptedChapters.<get-scriptedChapters>|<get-scriptedChapters>(){}[0]
     final val settings // io.github.yuroyami.kitepdf.epub/EpubDocument.settings|{}settings[0]
         final fun <get-settings>(): io.github.yuroyami.kitepdf.epub/EpubSettings // io.github.yuroyami.kitepdf.epub/EpubDocument.settings.<get-settings>|<get-settings>(){}[0]
+    final val signatures // io.github.yuroyami.kitepdf.epub/EpubDocument.signatures|{}signatures[0]
+        final fun <get-signatures>(): kotlin.collections/List<io.github.yuroyami.kitepdf.epub/EpubSignature> // io.github.yuroyami.kitepdf.epub/EpubDocument.signatures.<get-signatures>|<get-signatures>(){}[0]
     final val tableOfContents // io.github.yuroyami.kitepdf.epub/EpubDocument.tableOfContents|{}tableOfContents[0]
         final fun <get-tableOfContents>(): io.github.yuroyami.kitepdf.epub/TableOfContents // io.github.yuroyami.kitepdf.epub/EpubDocument.tableOfContents.<get-tableOfContents>|<get-tableOfContents>(){}[0]
 
@@ -930,6 +946,49 @@ final class io.github.yuroyami.kitepdf.epub/EpubSettings { // io.github.yuroyami
     final fun equals(kotlin/Any?): kotlin/Boolean // io.github.yuroyami.kitepdf.epub/EpubSettings.equals|equals(kotlin.Any?){}[0]
     final fun hashCode(): kotlin/Int // io.github.yuroyami.kitepdf.epub/EpubSettings.hashCode|hashCode(){}[0]
     final fun toString(): kotlin/String // io.github.yuroyami.kitepdf.epub/EpubSettings.toString|toString(){}[0]
+}
+
+final class io.github.yuroyami.kitepdf.epub/EpubSignature { // io.github.yuroyami.kitepdf.epub/EpubSignature|null[0]
+    final val allowsMoreSignatures // io.github.yuroyami.kitepdf.epub/EpubSignature.allowsMoreSignatures|{}allowsMoreSignatures[0]
+        final fun <get-allowsMoreSignatures>(): kotlin/Boolean // io.github.yuroyami.kitepdf.epub/EpubSignature.allowsMoreSignatures.<get-allowsMoreSignatures>|<get-allowsMoreSignatures>(){}[0]
+    final val files // io.github.yuroyami.kitepdf.epub/EpubSignature.files|{}files[0]
+        final fun <get-files>(): kotlin.collections/List<kotlin/String> // io.github.yuroyami.kitepdf.epub/EpubSignature.files.<get-files>|<get-files>(){}[0]
+    final val id // io.github.yuroyami.kitepdf.epub/EpubSignature.id|{}id[0]
+        final fun <get-id>(): kotlin/String? // io.github.yuroyami.kitepdf.epub/EpubSignature.id.<get-id>|<get-id>(){}[0]
+    final val signingTime // io.github.yuroyami.kitepdf.epub/EpubSignature.signingTime|{}signingTime[0]
+        final fun <get-signingTime>(): kotlin/Long? // io.github.yuroyami.kitepdf.epub/EpubSignature.signingTime.<get-signingTime>|<get-signingTime>(){}[0]
+
+    final fun toString(): kotlin/String // io.github.yuroyami.kitepdf.epub/EpubSignature.toString|toString(){}[0]
+    final fun validate(kotlin.collections/List<kotlin/ByteArray> = ..., kotlin.collections/List<kotlin/ByteArray> = ...): io.github.yuroyami.kitepdf.epub/EpubSignatureValidation // io.github.yuroyami.kitepdf.epub/EpubSignature.validate|validate(kotlin.collections.List<kotlin.ByteArray>;kotlin.collections.List<kotlin.ByteArray>){}[0]
+}
+
+final class io.github.yuroyami.kitepdf.epub/EpubSignatureValidation { // io.github.yuroyami.kitepdf.epub/EpubSignatureValidation|null[0]
+    final val certificatesValidAtSigning // io.github.yuroyami.kitepdf.epub/EpubSignatureValidation.certificatesValidAtSigning|{}certificatesValidAtSigning[0]
+        final fun <get-certificatesValidAtSigning>(): kotlin/Boolean? // io.github.yuroyami.kitepdf.epub/EpubSignatureValidation.certificatesValidAtSigning.<get-certificatesValidAtSigning>|<get-certificatesValidAtSigning>(){}[0]
+    final val chain // io.github.yuroyami.kitepdf.epub/EpubSignatureValidation.chain|{}chain[0]
+        final fun <get-chain>(): kotlin.collections/List<io.github.yuroyami.kitepdf.core/KiteCertificate> // io.github.yuroyami.kitepdf.epub/EpubSignatureValidation.chain.<get-chain>|<get-chain>(){}[0]
+    final val changedFiles // io.github.yuroyami.kitepdf.epub/EpubSignatureValidation.changedFiles|{}changedFiles[0]
+        final fun <get-changedFiles>(): kotlin.collections/List<kotlin/String> // io.github.yuroyami.kitepdf.epub/EpubSignatureValidation.changedFiles.<get-changedFiles>|<get-changedFiles>(){}[0]
+    final val coveredFiles // io.github.yuroyami.kitepdf.epub/EpubSignatureValidation.coveredFiles|{}coveredFiles[0]
+        final fun <get-coveredFiles>(): kotlin.collections/List<kotlin/String> // io.github.yuroyami.kitepdf.epub/EpubSignatureValidation.coveredFiles.<get-coveredFiles>|<get-coveredFiles>(){}[0]
+    final val coversWholeBook // io.github.yuroyami.kitepdf.epub/EpubSignatureValidation.coversWholeBook|{}coversWholeBook[0]
+        final fun <get-coversWholeBook>(): kotlin/Boolean // io.github.yuroyami.kitepdf.epub/EpubSignatureValidation.coversWholeBook.<get-coversWholeBook>|<get-coversWholeBook>(){}[0]
+    final val detail // io.github.yuroyami.kitepdf.epub/EpubSignatureValidation.detail|{}detail[0]
+        final fun <get-detail>(): kotlin/String? // io.github.yuroyami.kitepdf.epub/EpubSignatureValidation.detail.<get-detail>|<get-detail>(){}[0]
+    final val isTrusted // io.github.yuroyami.kitepdf.epub/EpubSignatureValidation.isTrusted|{}isTrusted[0]
+        final fun <get-isTrusted>(): kotlin/Boolean // io.github.yuroyami.kitepdf.epub/EpubSignatureValidation.isTrusted.<get-isTrusted>|<get-isTrusted>(){}[0]
+    final val missingFiles // io.github.yuroyami.kitepdf.epub/EpubSignatureValidation.missingFiles|{}missingFiles[0]
+        final fun <get-missingFiles>(): kotlin.collections/List<kotlin/String> // io.github.yuroyami.kitepdf.epub/EpubSignatureValidation.missingFiles.<get-missingFiles>|<get-missingFiles>(){}[0]
+    final val signer // io.github.yuroyami.kitepdf.epub/EpubSignatureValidation.signer|{}signer[0]
+        final fun <get-signer>(): io.github.yuroyami.kitepdf.core/KiteCertificate? // io.github.yuroyami.kitepdf.epub/EpubSignatureValidation.signer.<get-signer>|<get-signer>(){}[0]
+    final val signingTime // io.github.yuroyami.kitepdf.epub/EpubSignatureValidation.signingTime|{}signingTime[0]
+        final fun <get-signingTime>(): kotlin/Long? // io.github.yuroyami.kitepdf.epub/EpubSignatureValidation.signingTime.<get-signingTime>|<get-signingTime>(){}[0]
+    final val status // io.github.yuroyami.kitepdf.epub/EpubSignatureValidation.status|{}status[0]
+        final fun <get-status>(): io.github.yuroyami.kitepdf.core/KiteSignatureStatus // io.github.yuroyami.kitepdf.epub/EpubSignatureValidation.status.<get-status>|<get-status>(){}[0]
+    final val uncoveredFiles // io.github.yuroyami.kitepdf.epub/EpubSignatureValidation.uncoveredFiles|{}uncoveredFiles[0]
+        final fun <get-uncoveredFiles>(): kotlin.collections/List<kotlin/String> // io.github.yuroyami.kitepdf.epub/EpubSignatureValidation.uncoveredFiles.<get-uncoveredFiles>|<get-uncoveredFiles>(){}[0]
+
+    final fun toString(): kotlin/String // io.github.yuroyami.kitepdf.epub/EpubSignatureValidation.toString|toString(){}[0]
 }
 
 final class io.github.yuroyami.kitepdf.epub/KiteShaper { // io.github.yuroyami.kitepdf.epub/KiteShaper|null[0]
