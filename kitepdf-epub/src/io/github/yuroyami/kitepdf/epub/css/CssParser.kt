@@ -218,9 +218,12 @@ internal object CssParser {
             if (colon <= 0) continue
             val prop = c.substring(0, colon).trim().lowercase()
             var value = c.substring(colon + 1).trim()
-            var important = false
-            val bang = value.lowercase().lastIndexOf("!important")
-            if (bang >= 0) { important = true; value = value.substring(0, bang).trim() }
+            // The last two tokens of a value: `!` and `important`, with white space between them or not,
+            // in any case (CSS Syntax 3, 5.4.6). Its comments are already gone (#1225).
+            val priority = IMPORTANT.find(value)
+            val important = priority != null
+            if (priority != null) value = value.substring(0, priority.range.first).trim()
+            else if (value.endsWith('!')) continue
             if (prop.isEmpty() || value.isEmpty()) continue
             expandShorthand(prop, value, important, out)
         }
@@ -380,6 +383,9 @@ internal object CssParser {
         }
         return sb.toString()
     }
+
+    /** The priority at the end of a declaration's value. */
+    private val IMPORTANT = Regex("![ \\t\\n\\r\\u000C]*important$", RegexOption.IGNORE_CASE)
 
     private val LIST_TYPES = setOf(
         "disc", "circle", "square", "decimal", "decimal-leading-zero",
