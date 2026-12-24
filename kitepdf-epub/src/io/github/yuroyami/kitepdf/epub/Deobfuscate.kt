@@ -21,10 +21,14 @@ internal object Deobfuscate {
     /** The obfuscations [deobfuscate] undoes; every other algorithm of encryption.xml is encryption (#875). */
     val ALGORITHMS: Set<String> = setOf(IDPF_ALGORITHM, ADOBE_ALGORITHM)
 
-    /** Reverse [algorithm] obfuscation on [font] using [uniqueId], or return it unchanged. */
-    fun deobfuscate(font: ByteArray, algorithm: String, uniqueId: String): ByteArray = when (algorithm) {
+    /**
+     * Reverse [algorithm] obfuscation on [font], or null when no identifier gives a key. The IDPF key
+     * comes from the package's [uniqueId] alone (OCF 3.3, 4.4). Adobe's needs a UUID, so with an ISBN
+     * as the unique identifier it comes from the first of [identifiers] that is one (#1171).
+     */
+    fun deobfuscate(font: ByteArray, algorithm: String, uniqueId: String, identifiers: List<String> = emptyList()): ByteArray? = when (algorithm) {
         IDPF_ALGORITHM -> idpf(font, uniqueId)
-        ADOBE_ALGORITHM -> adobe(font, uniqueId)
+        ADOBE_ALGORITHM -> adobeKey((listOf(uniqueId) + identifiers).firstOrNull(::isUuid) ?: uniqueId)?.let { xorPrefix(font, it, 1024) }
         else -> font
     }
 
@@ -52,6 +56,12 @@ internal object Deobfuscate {
         val hex = uniqueId.substringAfterLast(':').filter { hexVal(it) >= 0 }
         if (hex.length < 32) return null
         return ByteArray(16) { i -> ((hexVal(hex[i * 2]) shl 4) or hexVal(hex[i * 2 + 1])).toByte() }
+    }
+
+    /** `urn:uuid:` and a UUID, or the UUID alone, with its dashes or without. */
+    private fun isUuid(identifier: String): Boolean {
+        val digits = identifier.trim().substringAfterLast(':')
+        return digits.count { it != '-' } == 32 && digits.all { it == '-' || hexVal(it) >= 0 }
     }
 
     private fun hexVal(c: Char): Int = when (c) {

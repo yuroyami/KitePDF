@@ -638,7 +638,10 @@ internal class ParsedEpub(
     private fun programAt(path: String): FontProgram? {
         programLock.withLock { if (programCache.containsKey(path)) return programCache[path] }
         val raw = readAt(path) ?: return null
-        val bytes = obfuscation[path]?.let { Deobfuscate.deobfuscate(raw, it, opf.uniqueId ?: "") } ?: raw
+        val bytes = obfuscation[path]?.let { algorithm ->
+            Deobfuscate.deobfuscate(raw, algorithm, opf.uniqueId ?: "", opf.identifiers)
+                .also { if (it == null) kiteWarn { "epub: the font '$path' is scrambled with a key from a UUID, and the package has no identifier that is one" } }
+        } ?: raw
         val parsed = FontProgram.parse(bytes)
         // Parsing ran outside the lock; the first to publish wins, as for chapters.
         return programLock.withLock {
