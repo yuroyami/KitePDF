@@ -2054,7 +2054,7 @@ internal class BoxLayout(
         if (s.tableLayoutFixed) {
             fixedColumnWidths(box, cols, widths, target ?: availCells)
         } else {
-            autoColumnWidths(box, allCells, cols, widths, availCells, target)
+            autoColumnWidths(box, cols, widths, spacing, availCells, target)
         }
 
         // A reflowable page draws nothing past its content box, so a table wider than its room
@@ -2102,54 +2102,128 @@ internal class BoxLayout(
         }
     }
 
-    /** The default: measure every cell, then distribute the available width. */
+    /**
+     * What the columns of a table ask for before the table shares out its width (CSS 2.1, 17.5.2.2;
+     * CSS Tables 3, 4.1): the needs of their cells, a [share] of the table where a cell has a width in
+     * percent, and [fixed] where a cell or a `<col>` has one in points.
+     */
+    private class ColumnNeeds(cols: Int) {
+        val preferred = DoubleArray(cols)
+        val minimum = DoubleArray(cols)
+        val hard = DoubleArray(cols)
+        val share = DoubleArray(cols)
+        val fixed = BooleanArray(cols)
+    }
+
+    private fun columnNeeds(box: TableBox, cols: Int, spacing: Double): ColumnNeeds {
+        val out = ColumnNeeds(cols)
+        val cells = box.rows.flatMap { it.cells }
+        // Single-column cells set the base; spanning cells top up their columns, narrower ones first.
+        for (cell in cells) if (cell.colspan == 1) {
+            val c = cell.gridCol
+            val needs = measureCell(cell)
+            out.minimum[c] = maxOf(out.minimum[c], needs.minimum)
+            out.hard[c] = maxOf(out.hard[c], needs.hard)
+            val share = cell.style.percents?.get("width")
+            val width = cell.style.widthPt
+            when {
+                share != null -> { out.share[c] = maxOf(out.share[c], share); out.preferred[c] = maxOf(out.preferred[c], needs.preferred) }
+                // The width of a cell is the wanted width of its column, and its longest word the least one (#1226).
+                width != null -> { out.fixed[c] = true; out.preferred[c] = maxOf(out.preferred[c], width + horizontalInsets(cell)) }
+                else -> out.preferred[c] = maxOf(out.preferred[c], needs.preferred)
+            }
+        }
+        for (cell in cells.filter { it.colspan > 1 }.sortedBy { it.colspan }) {
+            val needs = measureCell(cell)
+            val gaps = spacing * (cell.colspan - 1)
+            val share = cell.style.percents?.get("width")
+            val width = if (share == null) cell.style.widthPt?.let { it + horizontalInsets(cell) } else null
+            spread(out.minimum, cell.gridCol, cell.colspan, needs.minimum - gaps)
+            spread(out.hard, cell.gridCol, cell.colspan, needs.hard - gaps)
+            spread(out.preferred, cell.gridCol, cell.colspan, maxOf(width ?: needs.preferred, needs.minimum) - gaps)
+            val span = cell.gridCol until (cell.gridCol + cell.colspan).coerceAtMost(cols)
+            if (width != null && span.none { out.share[it] > 0.0 }) for (c in span) out.fixed[c] = true
+            if (share != null) {
+                // The share that the columns below do not have goes to those without one.
+                val open = span.filter { out.share[it] == 0.0 }
+                val left = share - span.sumOf { out.share[it] }
+                if (left > 0.0) for (c in open) out.share[c] = left / open.size
+            }
+        }
+        // <col>/<colgroup> widths pin their columns.
+        for ((c, w) in box.colWidths) if (c in 0 until cols) {
+            out.preferred[c] = w; out.minimum[c] = w; out.hard[c] = minOf(out.hard[c], w); out.fixed[c] = true; out.share[c] = 0.0
+        }
+        // Shares past the whole table count no more.
+        var given = 0.0
+        for (c in 0 until cols) {
+            out.share[c] = out.share[c].coerceAtMost((1.0 - given).coerceAtLeast(0.0))
+            given += out.share[c]
+            out.preferred[c] = maxOf(out.preferred[c], out.minimum[c])
+        }
+        return out
+    }
+
+    /** The width of all columns at which none of them wraps and each share is met, at most [room]. */
+    private fun preferredTotal(needs: ColumnNeeds, room: Double): Double {
+        var total = needs.preferred.sum()
+        val given = needs.share.sum()
+        if (given <= 0.0) return minOf(total, room)
+        for (c in needs.share.indices) if (needs.share[c] > 0.0) total = maxOf(total, needs.preferred[c] / needs.share[c])
+        val rest = needs.preferred.indices.sumOf { if (needs.share[it] > 0.0) 0.0 else needs.preferred[it] }
+        if (rest > 0.0) total = if (given < 1.0) maxOf(total, rest / (1.0 - given)) else room
+        return minOf(total, room)
+    }
+
+    /**
+     * The default: measure every cell, then share the width out (CSS Tables 3, 4.4). The columns
+     * grow in turn from their least widths: first those with a share of the table, then those with a
+     * width in points, then the others up to their text on one line. What is left goes to the columns
+     * that asked for no width. A picture gives way before a word does when even the least widths do
+     * not fit.
+     */
     private fun autoColumnWidths(
         box: TableBox,
-        allCells: List<BlockBox>,
         cols: Int,
         widths: DoubleArray,
+        spacing: Double,
         availCells: Double,
         target: Double?,
     ) {
-        // Column widths: single-column cells set the base; spanning cells top up their columns.
-        val colPref = DoubleArray(cols); val colMin = DoubleArray(cols)
-        for (cell in allCells) if (cell.colspan == 1) {
-            val needs = measureCell(cell)
-            val p = needs.preferred; val m = needs.hard
-            if (p > colPref[cell.gridCol]) colPref[cell.gridCol] = p
-            if (m > colMin[cell.gridCol]) colMin[cell.gridCol] = m
+        val needs = columnNeeds(box, cols, spacing)
+        val least = needs.minimum.sum()
+        val total = when {
+            target != null -> maxOf(target, if (least <= availCells) least else minOf(least, maxOf(needs.hard.sum(), availCells)))
+            else -> maxOf(preferredTotal(needs, availCells), minOf(least, maxOf(needs.hard.sum(), availCells)))
         }
-        for (cell in allCells) if (cell.colspan > 1) {
-            val needs = measureCell(cell)
-            val p = needs.preferred; val m = needs.hard
-            spread(colPref, cell.gridCol, cell.colspan, p)
-            spread(colMin, cell.gridCol, cell.colspan, m)
+        if (least > total) {
+            val firm = needs.hard.sum()
+            val soft = least - firm
+            for (c in 0 until cols) widths[c] = needs.hard[c] + if (soft > 0.0) (total - firm).coerceAtLeast(0.0) * (needs.minimum[c] - needs.hard[c]) / soft else 0.0
+            return
         }
-        // <col>/<colgroup> widths pin their columns before distribution.
-        for ((c, w) in box.colWidths) if (c in 0 until cols) { colPref[c] = w; colMin[c] = w }
-
-        val totalPref = colPref.sum(); val totalMin = colMin.sum()
-        when {
-            target != null && target > totalMin -> distribute(widths, colPref, colMin, target)
-            totalPref <= availCells -> for (c in 0 until cols) widths[c] = colPref[c]
-            totalMin <= availCells -> {
-                val slack = availCells - totalMin; val prefSlack = totalPref - totalMin
-                for (c in 0 until cols) widths[c] = colMin[c] + (if (prefSlack > 0) slack * (colPref[c] - colMin[c]) / prefSlack else slack / cols)
-            }
-            else -> for (c in 0 until cols) widths[c] = colMin[c]
+        val shared = DoubleArray(cols) { if (needs.share[it] > 0.0) maxOf(needs.share[it] * total, needs.minimum[it]) else needs.minimum[it] }
+        val specified = DoubleArray(cols) { if (needs.share[it] == 0.0 && needs.fixed[it]) needs.preferred[it] else shared[it] }
+        val full = DoubleArray(cols) { if (needs.share[it] == 0.0) needs.preferred[it] else shared[it] }
+        val steps = listOf(needs.minimum, shared, specified, full)
+        for (k in 1 until steps.size) {
+            val from = steps[k - 1]
+            val to = steps[k]
+            if (to.sum() < total) continue
+            val grown = to.sum() - from.sum()
+            val part = if (grown > 0.0) ((total - from.sum()) / grown).coerceIn(0.0, 1.0) else 0.0
+            for (c in 0 until cols) widths[c] = from[c] + (to[c] - from[c]) * part
+            return
         }
-        // Pins are hard: re-assert them after distribution and move the delta
-        // onto the unpinned columns (distribution slack must not leak into a
-        // pinned column).
-        val free = (0 until cols).filter { it !in box.colWidths }
-        if (box.colWidths.isNotEmpty()) {
-            var delta = 0.0
-            for ((c, w) in box.colWidths) if (c in 0 until cols) { delta += widths[c] - w; widths[c] = w }
-            if (free.isNotEmpty() && delta != 0.0) {
-                val add = delta / free.size
-                for (c in free) widths[c] = (widths[c] + add).coerceAtLeast(0.0)
-            }
-        }
+        // Room to spare: to the columns with no width of their own, by what they hold, then to the others.
+        val spare = total - full.sum()
+        val open = (0 until cols).filter { needs.share[it] == 0.0 && !needs.fixed[it] }
+            .ifEmpty { (0 until cols).filter { needs.share[it] == 0.0 && it !in box.colWidths } }
+            .ifEmpty { (0 until cols).filter { needs.share[it] > 0.0 } }
+            .ifEmpty { (0 until cols).toList() }
+        val weight = open.sumOf { full[it] }
+        for (c in 0 until cols) widths[c] = full[c]
+        for (c in open) widths[c] += if (weight > 0.0) spare * full[c] / weight else spare / open.size
     }
 
     /** Place rows and cells once the column widths are settled. */
@@ -2242,15 +2316,6 @@ internal class BoxLayout(
         if (total > cur) { val add = (total - cur) / (end - start); for (c in start until end) arr[c] += add }
     }
 
-    private fun distribute(widths: DoubleArray, pref: DoubleArray, min: DoubleArray, target: Double) {
-        val sumMin = min.sum(); val prefSlack = pref.sum() - sumMin; val slack = target - sumMin
-        for (c in widths.indices) widths[c] = min[c] + when {
-            slack <= 0 -> 0.0
-            prefSlack > 0 -> slack * (pref[c] - min[c]) / prefSlack
-            else -> slack / widths.size
-        }
-    }
-
     /**
      * What a box asks for across: [preferred] with nothing wrapped, [minimum] with every break taken,
      * and [hard], the part of the minimum that words need, since a picture shrinks to the room it gets.
@@ -2325,23 +2390,10 @@ internal class BoxLayout(
         val spacing = if (s.borderCollapse) 0.0 else s.borderSpacingPt.coerceAtLeast(0.0)
         val sides = horizontalInsets(s) + horizontalMargins(box) + spacing * (cols + 1)
         if (cols == 0) return Needs.NONE.plus(sides)
-        val pref = DoubleArray(cols)
-        val min = DoubleArray(cols)
-        val cells = box.rows.flatMap { it.cells }
-        for (cell in cells) if (cell.colspan == 1) {
-            val needs = measureCell(cell)
-            pref[cell.gridCol] = maxOf(pref[cell.gridCol], needs.preferred)
-            min[cell.gridCol] = maxOf(min[cell.gridCol], needs.hard)
-        }
-        for (cell in cells) if (cell.colspan > 1) {
-            val needs = measureCell(cell)
-            spread(pref, cell.gridCol, cell.colspan, needs.preferred)
-            spread(min, cell.gridCol, cell.colspan, needs.hard)
-        }
-        for ((c, w) in box.colWidths) if (c in 0 until cols) { pref[c] = w; min[c] = w }
-        val least = min.sum()
+        val needs = columnNeeds(box, cols, spacing)
+        val least = needs.minimum.sum()
         val width = if (s.percents?.containsKey("width") == true) null else s.widthPt?.let { (it - spacing * (cols + 1)).coerceAtLeast(0.0) }
-        return Needs(maxOf(width ?: pref.sum(), least), maxOf(width ?: 0.0, least), least).plus(sides)
+        return Needs(maxOf(width ?: preferredTotal(needs, pageCb.width), least), maxOf(width ?: 0.0, least), needs.hard.sum()).plus(sides)
     }
 
     /**

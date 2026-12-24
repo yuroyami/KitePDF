@@ -4,8 +4,59 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
-/** Columns from the right (CSS 2.1, 17.5; #1222). */
+/** The widths of cells in the automatic table layout (CSS 2.1, 17.5.2.2; #1226), and columns from the right (17.5; #1222). */
 class TableCellWidthTest {
+
+    private val css = "table{border-spacing:0} td{padding:0}"
+
+    private fun x(html: String, word: String) = layoutOf(html, css, width = 304.0).lineOf(word).left
+
+    // ---- #1226 ----
+
+    @Test
+    fun a_share_of_the_table() {
+        for (cell in listOf("width=\"20%\"", "style=\"width:20%\"")) {
+            assertEquals(60.8, x("""<table width="100%"><tr><td $cell>a</td><td width="80%">b</td></tr></table>""", "b"), 0.05)
+            assertEquals(60.8, x("""<table width="100%"><tr><td $cell>a</td><td>b</td></tr></table>""", "b"), 0.05)
+        }
+    }
+
+    @Test
+    fun a_width_in_points() {
+        assertEquals(100.0, x("""<table><tr><td style="width:100pt">a</td><td>b</td></tr></table>""", "b"), 0.05)
+        assertEquals(110.0, x("""<table><tr><td style="width:100pt;padding:0 5pt">a</td><td>b</td></tr></table>""", "b"), 0.05)
+        assertEquals(100.0, x("""<table width="100%"><tr><td style="width:100pt">a</td><td>b</td></tr></table>""", "b"), 0.05)
+    }
+
+    @Test
+    fun a_cell_over_two_columns() {
+        val html = """<table><tr><td colspan="2" style="width:100pt">a</td><td>c</td></tr><tr><td>x</td><td>y</td><td>z</td></tr></table>"""
+        assertEquals(100.0, x(html, "z"), 0.05)
+        val share = """<table width="100%"><tr><td colspan="2" width="50%">a</td><td>c</td></tr><tr><td>x</td><td>y</td><td>z</td></tr></table>"""
+        assertEquals(152.0, x(share, "z"), 0.05)
+        assertEquals(76.0, x(share, "y"), 0.05)
+    }
+
+    @Test
+    fun a_width_below_the_longest_word() {
+        val root = layoutOf("""<table><tr><td style="width:10pt">unbreakable word</td><td>b</td></tr></table>""", css)
+        assertEquals(listOf("unbreakable", "word"), root.textLines().filter { it.text != "b" }.map { it.text })
+    }
+
+    @Test
+    fun widths_that_ask_for_more_than_the_room() {
+        val root = layoutOf("""<table id="t"><tr><td style="width:400pt">a</td><td style="width:400pt">b</td></tr></table>""", css)
+        assertEquals(300.0, root.byId("t").borderBoxWidth, 0.05)
+        assertEquals(150.0, root.lineOf("b").left, 0.5)
+    }
+
+    @Test
+    fun a_nested_table() {
+        val inner = """<table id="t"><tr><td style="width:100pt">a</td><td>b</td></tr></table>"""
+        val root = layoutOf("""<table><tr><td>$inner</td><td>c</td></tr></table>""", css)
+        assertEquals(100.0, root.lineOf("b").left, 0.05)
+        assertTrue(root.lineOf("c").left > root.lineOf("b").right - 0.05)
+    }
 
     // ---- #1222 ----
 
