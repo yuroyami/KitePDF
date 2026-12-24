@@ -429,7 +429,8 @@ internal object FieldAppearance {
      * The font that a `/DA` names [name]: an entry of the `/DR` of [acroForm] (ISO 32000-1, 12.7.3.3)
      * when the writer can encode for it, which is a simple font with WinAnsiEncoding, measured by its
      * standard 14 metrics when its base font is one, else by Helvetica's (#707). A standard 14 font
-     * without an `/Encoding` is used with that encoding. A font the writer cannot encode for, a Type0
+     * without a `/FontDescriptor`, whose glyphs every reader has, is used with that encoding whatever its own
+     * is: the `/DR` of most forms gives it PDFDocEncoding as `/Differences`. A font the writer cannot encode for, a Type0
      * or a symbolic one, or a name `/DR` lacks, gives a new Helvetica, which draws the value rather
      * than nothing.
      */
@@ -441,7 +442,7 @@ internal object FieldAppearance {
             val standard = StandardFont.entries.firstOrNull { it.baseFont == baseFont && it != StandardFont.Symbol && it != StandardFont.ZapfDingbats }
             val encoding = missingAsNull { font["Encoding"]?.resolve(refs) }
             if ((encoding as? PdfName)?.value == "WinAnsiEncoding") return FieldFont(entry, standard ?: StandardFont.Helvetica)
-            if (encoding == null && standard != null && font["FontDescriptor"] == null) return FieldFont(standardFontDict(standard), standard)
+            if (standard != null && font["FontDescriptor"] == null) return FieldFont(standardFontDict(standard), standard)
         }
         return FieldFont(standardFontDict(StandardFont.Helvetica), StandardFont.Helvetica)
     }
