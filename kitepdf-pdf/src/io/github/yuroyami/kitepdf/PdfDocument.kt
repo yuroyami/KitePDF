@@ -173,7 +173,11 @@ public class PdfDocument private constructor(
         val held = lock.withLock { pagesWithCaches.toList().also { pagesWithCaches.clear() } }
         for (page in held) page.dropCaches()
     }
-    private val objStreamCache = HashMap<Long, Map<Int, PdfObject>>()
+    private val objStreamCache = HashMap<Long, ObjectStream>()
+
+    /** True once a wrong index of an object stream was reported, which a file has for many objects at once (#1160). */
+    @kotlin.concurrent.Volatile
+    private var wrongIndexReported = false
 
     /** The document catalog (/Root in the trailer): a raw dictionary, which takes the [KiteRawApi] opt-in. */
     @property:KiteRawApi
@@ -1067,22 +1071,49 @@ public class PdfDocument private constructor(
     }
 
     private fun resolveFromObjectStream(entry: XrefEntry.Compressed): PdfObject? {
-        lock.withLock { objStreamCache[entry.containingObjectStream] }
-            ?.let { return it[entry.indexInObjectStream] }
+        val stream = objectStream(entry.containingObjectStream)
+        // The object number in the stream's header decides, and the index is a shortcut to it (ISO
+        // 32000-1, 7.5.7): the member at a wrong index stood in for the object, so a page came back
+        // as the catalog or as another page (#1160).
+        val index = stream.indexOf(entry.objectNumber, entry.indexInObjectStream)
+        if (index != entry.indexInObjectStream && !wrongIndexReported) {
+            wrongIndexReported = true
+            kiteWarn { "xref: object ${entry.objectNumber} is not at index ${entry.indexInObjectStream} of ObjStm ${entry.containingObjectStream}; looking it up by its number" }
+        }
+        if (index < 0) throw PdfFormatException("ObjStm ${entry.containingObjectStream} does not hold object ${entry.objectNumber}")
+        return stream.members[index]
+    }
+
+    /**
+     * The members of one object stream. [numbers] holds the object number of each, from the header
+     * pairs (ISO 32000-1, 7.5.7), and [members] the value of each index that parsed.
+     */
+    private class ObjectStream(val numbers: LongArray, val members: Map<Int, PdfObject>) {
+        /** The index of each number, for a file whose indices are wrong. The first of two members with one number counts, as in MuPDF. */
+        private val indexByNumber: Map<Long, Int> by lazy {
+            HashMap<Long, Int>(numbers.size).also { for (i in numbers.indices) if (numbers[i] !in it) it[numbers[i]] = i }
+        }
+
+        fun indexOf(objectNumber: Long, likely: Int): Int =
+            if (likely in numbers.indices && numbers[likely] == objectNumber) likely else indexByNumber[objectNumber] ?: -1
+
+        operator fun contains(objectNumber: Long): Boolean = objectNumber in indexByNumber
+    }
+
+    private fun objectStream(number: Long): ObjectStream {
+        lock.withLock { objStreamCache[number] }?.let { return it }
         // Claim the container: the cache above is written only after the
         // decode returns, so a crafted ObjStm whose /Length resolves to a
         // member of the same stream re-enters this miss path without bound.
-        // The claim turns that re-entry into a PdfFormatException, which the
+        // The claim turns that re-entry into an exception, which the
         // parser's /Length salvage swallows (it falls back to the endstream
         // scan) and resolve()'s runCatching turns into a cached null.
-        val members = withCycleClaim(entry.containingObjectStream) {
-            decodeObjectStream(entry.containingObjectStream) // outside the lock
+        val decoded = withCycleClaim(number) {
+            decodeObjectStream(number) // outside the lock
         }
-        val winner = lock.withLock {
-            objStreamCache[entry.containingObjectStream]
-                ?: members.also { objStreamCache[entry.containingObjectStream] = it }
+        return lock.withLock {
+            objStreamCache[number] ?: decoded.also { objStreamCache[number] = it }
         }
-        return winner[entry.indexInObjectStream]
     }
 
     /**
@@ -1090,7 +1121,7 @@ public class PdfDocument private constructor(
      * starts with N pairs of (objNum, offset) integers, then the N objects
      * concatenated. We parse the header and slice each object out.
      */
-    private fun decodeObjectStream(objStreamRef: Long): Map<Int, PdfObject> {
+    private fun decodeObjectStream(objStreamRef: Long): ObjectStream {
         // Look up directly via xref (avoid recursion through resolve cache).
         val entry = xref[objStreamRef] as? XrefEntry.InUse
             ?: throw PdfFormatException("ObjStm $objStreamRef not in xref as in-use")
@@ -1098,6 +1129,9 @@ public class PdfDocument private constructor(
         localReader.seek(entry.offset)
         val parser = Parser(Lexer(localReader), resolver = this)
         val indirect = parser.readIndirectObject()
+        if (indirect.number != objStreamRef) {
+            throw PdfFormatException("xref offset for ObjStm $objStreamRef parsed object ${indirect.number}")
+        }
         // An object stream is encrypted as a whole, with its own object number, and its members are
         // not encrypted again (ISO 32000-1, 7.5.7 and 7.6.2). Its ciphertext went to Flate, so an
         // encrypted file whose page tree sits in an object stream did not open (#793).
@@ -1115,14 +1149,15 @@ public class PdfDocument private constructor(
         if (n < 0 || n > decoded.size / 4) throw PdfFormatException("ObjStm $objStreamRef /N $n for ${decoded.size} bytes")
 
         // Parse the header (N pairs of integers) from the decoded bytes. The
-        // pair's object number is validated but not stored. The member's
-        // index inside the stream is the lookup key, per XrefEntry.Compressed.
+        // object number says which object a member is, and the index in the
+        // cross-reference stream only where to look first.
         val headerParser = Lexer(ByteReader(decoded))
+        val numbers = LongArray(n)
         val offsets = IntArray(n)
         for (i in 0 until n) {
-            if (headerParser.nextToken() !is Token.Integer) {
-                throw PdfFormatException("ObjStm header: expected obj num")
-            }
+            val numberTok = headerParser.nextToken() as? Token.Integer
+                ?: throw PdfFormatException("ObjStm header: expected obj num")
+            numbers[i] = numberTok.value
             val offsetTok = headerParser.nextToken() as? Token.Integer
                 ?: throw PdfFormatException("ObjStm header: expected obj offset")
             offsets[i] = offsetTok.value.toInt()
@@ -1143,7 +1178,7 @@ public class PdfDocument private constructor(
                 kiteWarn { "ObjStm $objStreamRef: member $i cannot be read: ${e.message}" }
             }
         }
-        return out
+        return ObjectStream(numbers, out)
     }
 
     /* ─── Page tree ──────────────────────────────────────────────────────── */
