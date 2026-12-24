@@ -108,4 +108,62 @@ class RedactionFontTest {
         val content = FilterChain.decode(form).decodeToString()
         assertFalse("Tf" in content || "TJ" in content, content)
     }
+
+    private val vertical = "<< /Type /Font /Subtype /Type0 /BaseFont /Down /Encoding /Identity-V /DescendantFonts [<< /Type /Font /Subtype /CIDFontType0 " +
+        "/BaseFont /Down /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /FontDescriptor << /Type /FontDescriptor /FontName /Down /Flags 4 " +
+        "/FontBBox [0 -200 1000 800] /ItalicAngle 0 /Ascent 800 /Descent -200 /CapHeight 700 /StemV 80 >> >>] >>"
+
+    /** A page of [content] with the fonts [fonts], and the page after the redaction of [region]. */
+    private fun withFonts(fonts: Map<String, String>, content: String, region: KiteRectangle): Pair<PdfDocument, PdfDocument> {
+        val doc = PdfDocument.open(
+            TestPdf.build(
+                listOf(
+                    "<< /Type /Catalog /Pages 2 0 R >>",
+                    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+                    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << ${fonts.entries.joinToString(" ") { "/${it.key} ${it.value}" }} >> >> >>",
+                    TestPdf.stream(content),
+                ),
+            ),
+        )
+        return doc to PdfDocument.open(doc.edit().apply { redactRegion(doc.pages[0], region) }.saveRewritten())
+    }
+
+    private fun boundsOf(doc: PdfDocument, text: String) = doc.pages[0].structuredText.spans.first { text in it.text }.bounds
+
+    private val helvetica = "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"
+    private val times = "<< /Type /Font /Subtype /Type1 /BaseFont /SecretTimes >>"
+
+    @Test
+    fun the_move_of_a_removed_word_keeps_its_writing_mode() {
+        val fonts = linkedMapOf("V1" to vertical, "F1" to helvetica, "F2" to times)
+        val content = "BT /V1 12 Tf 500 700 Td <00410042> Tj ET BT /F2 24 Tf 72 700 Td (SECRET) Tj /F1 12 Tf ( after) Tj ET"
+        for (left in listOf(fonts, linkedMapOf("V1" to vertical, "F2" to times))) {
+            val (whole, out) = withFonts(left, content, KiteRectangle(60.0, 690.0, 150.0, 740.0))
+            assertFalse("SECRET" in out.pages[0].extractText())
+            // Without /F1 the word after it draws in a font that the reader picks, at the same place.
+            val (a, b) = listOf(whole, out).map { boundsOf(it, "after") }
+            assertEquals(a.right, b.right, 0.01)
+            assertEquals(a.bottom, b.bottom, 0.01)
+            assertFalse("SecretTimes" in out.pages[0].resources!!.getDict("Font", out)!!.map.values.joinToString { it.resolve(out).toString() })
+        }
+    }
+
+    @Test
+    fun a_word_after_one_of_a_font_that_went_and_with_no_other_font_left_keeps_its_place() {
+        val (whole, out) = withFonts(mapOf("F1" to times), "BT /F1 24 Tf 72 700 Td (SECRET) Tj /F9 12 Tf ( after) Tj ET", KiteRectangle(60.0, 690.0, 150.0, 740.0))
+        assertFalse("SECRET" in out.pages[0].extractText())
+        assertEquals(boundsOf(whole, "after").right, boundsOf(out, "after").right, 0.01)
+        val font = out.pages[0].resources!!.getDict("Font", out)!!.getDict("F1", out)!!
+        assertEquals("Helvetica", font.getName("BaseFont"), "an empty font has the name")
+    }
+
+    @Test
+    fun a_vertical_word_that_went_moves_down_the_page() {
+        val fonts = linkedMapOf("V1" to vertical, "F1" to helvetica)
+        val (whole, out) = withFonts(fonts, "BT /V1 24 Tf 300 700 Td <00410042> Tj /F1 12 Tf (after) Tj ET", KiteRectangle(280.0, 660.0, 320.0, 700.0))
+        val (a, b) = listOf(whole, out).map { boundsOf(it, "after") }
+        assertEquals(a.left, b.left, 0.01)
+        assertEquals(a.bottom, b.bottom, 0.01)
+        assertTrue("Tf" in out.pages[0].contentBytes.decodeToString())
+    }
 }

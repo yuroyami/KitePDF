@@ -464,8 +464,9 @@ internal fun PdfEditor.redactFormXObject(
         val newResources = withFonts
             ?.let { withoutUnshownFonts(it, finalOps, keepAll = lendsFonts(it)) }
             ?.let { withoutUnpaintedPatterns(it, finalOps, engine.tilingPatternNames) }
-        if (newResources != null) newDict = withEntry(newDict, "Resources", newResources)
-        val body = ContentStreamWriter.serialize(withoutTfOfPrunedFonts(finalOps, withFonts, newResources))
+        val (written, leftResources) = withoutTfOfPrunedFonts(finalOps, withFonts, newResources)
+        if (leftResources != null) newDict = withEntry(newDict, "Resources", leftResources)
+        val body = ContentStreamWriter.serialize(written)
         updateObject(target, PdfStreams.flate(body, extraFrom(newDict)))
     } catch (e: Throwable) {
         // Nothing was staged for [target]. Leaving the cache entry would let a
@@ -1034,14 +1035,19 @@ private fun showsText(op: Operation): Boolean = when (op.operator) {
 /**
  * [ops] without the `Tf` of each font that [resources] has and [pruned] lacks, as an operand of `Tf`
  * names a font of the resources (ISO 32000-1, 9.3.1, Table 105; #1107). A `TJ` that only moves the text
- * position under such a font goes too, unless text follows it on its line. That `TJ` counts in the
- * font's size, so its `Tf` stays and names a font that is left.
+ * [ops] without the `Tf` of each font that [resources] has and [pruned] lacks, as an operand of `Tf`
+ * names a font of the resources (ISO 32000-1, 9.3.1, Table 105; #1107), and the resources to write.
+ * A `TJ` that only moves the text position under such a font goes too, unless text follows it on its
+ * line. That `TJ` counts in the font's size and goes along its writing mode (9.4.4), so its `Tf` stays
+ * and names a font of the same mode that is left. Where none is, its own name stands for an empty font.
  */
-internal fun PdfEditor.withoutTfOfPrunedFonts(ops: List<Operation>, resources: PdfDictionary?, pruned: PdfDictionary?): List<Operation> {
-    fun fonts(from: PdfDictionary?) = runCatching { from?.getDict("Font", effective) }.getOrNull()?.map?.keys.orEmpty()
+internal fun PdfEditor.withoutTfOfPrunedFonts(
+    ops: List<Operation>, resources: PdfDictionary?, pruned: PdfDictionary?,
+): Pair<List<Operation>, PdfDictionary?> {
+    fun fonts(from: PdfDictionary?) = runCatching { from?.getDict("Font", effective) }.getOrNull()?.map.orEmpty()
     val left = fonts(pruned)
-    val gone = fonts(resources) - left
-    if (gone.isEmpty()) return ops
+    val gone = fonts(resources) - left.keys
+    if (gone.isEmpty()) return ops to pruned
     val remove = HashSet<Int>()
     val rename = HashSet<Int>()
     var tf = -1 // the last Tf, when it names a font that went
@@ -1050,7 +1056,7 @@ internal fun PdfEditor.withoutTfOfPrunedFonts(ops: List<Operation>, resources: P
         "q" -> saved.addLast(tf)
         "Q" -> if (saved.isNotEmpty()) tf = saved.removeLast()
         "Tf" -> {
-            tf = if ((op.operands.firstOrNull() as? PdfName)?.value in gone) i else -1
+            tf = if ((op.operands.firstOrNull() as? PdfName)?.value?.let(gone::containsKey) == true) i else -1
             if (tf >= 0) remove += i
         }
         "Tj", "TJ" -> if (tf >= 0) {
@@ -1060,13 +1066,58 @@ internal fun PdfEditor.withoutTfOfPrunedFonts(ops: List<Operation>, resources: P
             if (next < ops.size && ops[next].operator !in POSITIONS_TEXT) rename += tf else remove += i
         }
     }
-    return ops.mapIndexedNotNull { i, op ->
+    val stands = HashMap<String, String>()
+    val empty = LinkedHashMap<String, io.github.yuroyami.kitepdf.core.parser.PdfObject>()
+    val written = ops.mapIndexedNotNull { i, op ->
         when (i) {
-            in rename -> Operation("Tf", listOf<io.github.yuroyami.kitepdf.core.parser.PdfObject>(PdfName(left.first())) + op.operands.drop(1))
+            in rename -> {
+                val name = (op.operands[0] as PdfName).value
+                val stand = stands.getOrPut(name) {
+                    val vertical = writesDown(gone[name])
+                    left.entries.firstOrNull { writesDown(it.value) == vertical }?.key ?: name.also { empty[it] = emptyFont(vertical) }
+                }
+                Operation("Tf", listOf<io.github.yuroyami.kitepdf.core.parser.PdfObject>(PdfName(stand)) + op.operands.drop(1))
+            }
             in remove -> null
             else -> op
         }
     }
+    if (empty.isEmpty()) return written to pruned
+    return written to withEntry(pruned ?: PdfDictionary(LinkedHashMap()), "Font", PdfDictionary(LinkedHashMap(left + empty)))
+}
+
+/** Whether text in [font] runs down the page: a Type 0 font whose CMap has writing mode 1 (ISO 32000-1, 9.7.5.2, 9.7.5.3). */
+private fun PdfEditor.writesDown(font: io.github.yuroyami.kitepdf.core.parser.PdfObject?): Boolean {
+    fun read(value: io.github.yuroyami.kitepdf.core.parser.PdfObject?) = runCatching { value?.resolve(effective) }.getOrNull()
+    val dict = read(font) as? PdfDictionary ?: return false
+    if ((read(dict["Subtype"]) as? PdfName)?.value != "Type0") return false
+    return when (val cmap = read(dict["Encoding"])) {
+        is PdfName -> cmap.value == "V" || cmap.value.endsWith("-V")
+        is PdfStream -> read(cmap.dict["WMode"])?.asLongOrNull() == 1L
+        else -> false
+    }
+}
+
+/** A font without a font program, for a `TJ` that only moves the text position across or, [vertical], down the page. */
+private fun emptyFont(vertical: Boolean): PdfDictionary {
+    fun dict(vararg entries: Pair<String, io.github.yuroyami.kitepdf.core.parser.PdfObject>) = PdfDictionary(linkedMapOf(*entries))
+    val base = PdfName("Helvetica")
+    if (!vertical) return dict("Type" to PdfName("Font"), "Subtype" to PdfName("Type1"), "BaseFont" to base, "Encoding" to PdfName("WinAnsiEncoding"))
+    fun ints(vararg values: Int) = io.github.yuroyami.kitepdf.core.parser.PdfArray(values.map { PdfInt(it.toLong()) })
+    fun text(value: String) = io.github.yuroyami.kitepdf.core.parser.PdfString(value.encodeToByteArray())
+    val descriptor = dict(
+        "Type" to PdfName("FontDescriptor"), "FontName" to base, "Flags" to PdfInt(4), "FontBBox" to ints(0, -200, 1000, 800),
+        "ItalicAngle" to PdfInt(0), "Ascent" to PdfInt(800), "Descent" to PdfInt(-200), "CapHeight" to PdfInt(700), "StemV" to PdfInt(80),
+    )
+    val descendant = dict(
+        "Type" to PdfName("Font"), "Subtype" to PdfName("CIDFontType0"), "BaseFont" to base,
+        "CIDSystemInfo" to dict("Registry" to text("Adobe"), "Ordering" to text("Identity"), "Supplement" to PdfInt(0)),
+        "FontDescriptor" to descriptor,
+    )
+    return dict(
+        "Type" to PdfName("Font"), "Subtype" to PdfName("Type0"), "BaseFont" to PdfName("Helvetica-Identity-V"),
+        "Encoding" to PdfName("Identity-V"), "DescendantFonts" to io.github.yuroyami.kitepdf.core.parser.PdfArray(listOf(descendant)),
+    )
 }
 
 /** The operators after which the text position no longer depends on the text before (9.4.2 and 9.4.3, Tables 107 to 109). */

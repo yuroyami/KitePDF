@@ -1988,8 +1988,9 @@ public class PdfEditor internal constructor(
         var written = finalOps
         newPage.getDict("Resources", effective)?.let { res ->
             val pruned = withoutUnpaintedPatterns(withoutUnshownFonts(res, finalOps, keepAll = lendsFonts(res)), finalOps, engine.tilingPatternNames)
-            if (pruned != null && pruned !== res) newPage = withEntry(newPage, "Resources", pruned)
-            written = withoutTfOfPrunedFonts(finalOps, res, pruned)
+            val (ops, left) = withoutTfOfPrunedFonts(finalOps, res, pruned)
+            if (left != null && left !== res) newPage = withEntry(newPage, "Resources", left)
+            written = ops
         }
         val body = ContentStreamWriter.serialize(written)
 
