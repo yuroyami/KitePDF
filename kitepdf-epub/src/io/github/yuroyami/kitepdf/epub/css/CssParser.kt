@@ -216,7 +216,10 @@ internal object CssParser {
             if (c.isEmpty()) continue
             val colon = c.indexOf(':')
             if (colon <= 0) continue
-            val prop = c.substring(0, colon).trim().lowercase()
+            // A custom property's name keeps its case (CSS Custom Properties 1, 2; #1180).
+            val name = c.substring(0, colon).trim()
+            val custom = CustomProperties.isCustom(name)
+            val prop = if (custom) name else name.lowercase()
             var value = c.substring(colon + 1).trim()
             // The last two tokens of a value: `!` and `important`, with white space between them or not,
             // in any case (CSS Syntax 3, 5.4.6). Its comments are already gone (#1225).
@@ -224,10 +227,24 @@ internal object CssParser {
             val important = priority != null
             if (priority != null) value = value.substring(0, priority.range.first).trim()
             else if (value.endsWith('!')) continue
-            if (prop.isEmpty() || value.isEmpty()) continue
-            expandShorthand(prop, value, important, out)
+            if (prop.isEmpty() || value.isEmpty() && !custom) continue
+            // A value with var() waits for the element that has the property, a shorthand's too.
+            if (custom || CustomProperties.hasReference(value)) out.add(Declaration(prop, value, important))
+            else expandShorthand(prop, value, important, out)
         }
         return out
+    }
+
+    /**
+     * What [property] with [value], a value whose `var()`s are replaced, declares: itself, or the
+     * longhands of a shorthand. First each takes `unset`, which stays when the value turns out not
+     * to be valid (CSS Custom Properties 1, 3.1; #1180). Null stands for no value at all.
+     */
+    fun substituted(property: String, value: String?): List<Pair<String, String>> {
+        val out = ArrayList<Declaration>()
+        expandShorthand(property, "unset", false, out)
+        value?.trim()?.takeIf { it.isNotEmpty() }?.let { expandShorthand(property, it, false, out) }
+        return out.map { it.property to it.value }
     }
 
     /**

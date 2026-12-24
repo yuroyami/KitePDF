@@ -302,6 +302,8 @@ internal data class ComputedStyle(
      * that an inline element opens around its content for the bidi algorithm (#932).
      */
     val unicodeBidi: UnicodeBidi = UnicodeBidi.NORMAL,
+    /** The custom properties, `--name` to value, with their own references replaced (CSS Custom Properties 1, 2; #1180). Inherited. */
+    val customProperties: Map<String, String> = emptyMap(),
 ) {
     val mono: Boolean get() = fontFamily == GenericFont.MONO
 

@@ -1089,7 +1089,7 @@ public class EpubScriptSession(
                 "left" -> style.leftPt?.takeIf { style.position != CssPosition.STATIC }?.let(::px) ?: "auto"
                 "top" -> style.topPt?.takeIf { style.position != CssPosition.STATIC }?.let(::px) ?: "auto"
                 "transform" -> style.transform?.takeIf { it.isNotEmpty() }?.let { transformValue(el, it) } ?: "none"
-                else -> ""
+                else -> style.customProperties[property].orEmpty()
             }
         }
 

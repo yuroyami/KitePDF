@@ -169,9 +169,11 @@ internal class StyleResolver(
         if (root) remPt = rootFontSizePt
         // Names lose their prefix, so xml:lang reads as lang; an empty value means unknown (HTML, 3.2.6.2).
         val lang = el.attrs["lang"]?.trim()
-        val cascaded = inCascadeOrder(offered)
+        val declared = inCascadeOrder(offered)
+        val custom = CustomProperties.of(parent.customProperties, declared)
+        val cascaded = withoutReferences(declared, custom)
         countersOf(el, ancestors, cascaded, scopeRoot = ancestors.firstOrNull())
-        val built = build(parent, cascaded)
+        val built = build(parent, cascaded, custom)
         val cs = if (lang == null) built else built.copy(language = lang.ifEmpty { null })
         if (root) remPt = cs.fontSizePt
         // HTML, 15.3.5: `[dir]` and `bdi` isolate their content, and `bdo` overrides it, under any
@@ -338,12 +340,14 @@ internal class StyleResolver(
             val spec = matched.getValue(order)
             for (d in rule.declarations) offered.add(Offered(d.property, d.value, weight(rule.origin, d.important, spec, order)))
         }
-        val ordered = inCascadeOrder(offered)
+        val declared = inCascadeOrder(offered)
+        val custom = CustomProperties.of(elementStyle.customProperties, declared)
+        val ordered = withoutReferences(declared, custom)
         // The last `content` in cascade order wins even when it is one this resolver cannot draw,
         // such as a counter, which then makes the rule inert.
         val raw = ordered.lastOrNull { it.first == "content" }?.second ?: return null
         val parts = parseContentValue(raw) ?: return null
-        val style = build(elementStyle, ordered.filter { it.first != "content" })
+        val style = build(elementStyle, ordered.filter { it.first != "content" }, custom)
         // The pseudo-element is the element's first or last child, so its counters run there (#934).
         countersOf(null, listOf(el) + ancestors, ordered, scopeRoot = el)
         val content = generate(parts, el, ancestors, style.quotes).takeIf { it.isNotEmpty() } ?: return null
@@ -669,14 +673,29 @@ internal class StyleResolver(
     private fun inCascadeOrder(offered: List<Offered>): List<Pair<String, String>> =
         offered.sortedBy { it.weight }.map { it.property to it.value }
 
+    /** [declared] without its custom properties and with each `var()` replaced from [custom] (#1180). */
+    private fun withoutReferences(declared: List<Pair<String, String>>, custom: Map<String, String>): List<Pair<String, String>> {
+        if (declared.none { (p, v) -> CustomProperties.isCustom(p) || CustomProperties.hasReference(v) }) return declared
+        return declared.flatMap { (p, v) ->
+            when {
+                CustomProperties.isCustom(p) -> emptyList()
+                CustomProperties.hasReference(v) -> CssParser.substituted(p, CustomProperties.substitute(v, custom))
+                else -> listOf(p to v)
+            }
+        }
+    }
+
     /**
      * The style that [declarations], in cascade order, give an element whose parent is styled
      * [parent]. Each declaration applies in turn, so the last one wins, and one whose value this
      * resolver cannot read changes nothing and leaves the value before it, as CSS drops an invalid
      * declaration. A shorthand and its longhand meet in the same order (#575).
      */
-    private fun build(parent: ComputedStyle, declarations: List<Pair<String, String>>): ComputedStyle {
+    private fun build(
+        parent: ComputedStyle, declarations: List<Pair<String, String>>, custom: Map<String, String> = parent.customProperties,
+    ): ComputedStyle {
         val b = Builder(parent)
+        b.custom = custom
         // font-size first: everything else's `em`/`%` resolves against the new size.
         for ((prop, v) in declarations) if (prop == "font-size") resolveFontSize(v, parent.fontSizePt)?.let { b.fontSizePt = it }
         for ((prop, v) in declarations) if (prop != "font-size") apply(b, prop, v)
@@ -1551,6 +1570,8 @@ internal class StyleResolver(
 
     /** Mutable working style: inherited fields seeded from the parent, the rest initial. */
     private inner class Builder(val parent: ComputedStyle) {
+        /** The custom properties of the element, resolved (#1180). */
+        var custom: Map<String, String> = parent.customProperties
         var fontSizePt = parent.fontSizePt
         var bold = parent.bold
         var fontWeight = parent.fontWeight // inherited
@@ -1754,6 +1775,7 @@ internal class StyleResolver(
                 tabLengthPt = tabLengthPt,
                 lineHeightFactor = lineHeightFactor,
                 language = language,
+                customProperties = custom,
             )
         }
     }
