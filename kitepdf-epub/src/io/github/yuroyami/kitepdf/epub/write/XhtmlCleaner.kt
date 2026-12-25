@@ -29,6 +29,9 @@ internal class XhtmlCleaner(private val converted: Boolean) {
     /** The ids in the document, once [clean] ran. */
     val ids = LinkedHashSet<String>()
 
+    /** The number to try next for an id that the document has more than once. */
+    private val nextNumbers = HashMap<String, Int>()
+
     private var mainSeen = false
 
     /** What the element around says about what may stand in it. */
@@ -403,16 +406,23 @@ internal class XhtmlCleaner(private val converted: Boolean) {
 
     /** Wraps every run of content of [e] whose elements [allowed] does not accept into a new [tag]. */
     private fun wrapOthers(e: XmlElement, tag: String, allowed: (String) -> Boolean) {
-        val run = ArrayList<XmlNode>()
-        fun flush() {
-            while (run.isNotEmpty() && run.last().isSpace()) run.removeAt(run.lastIndex)
-            if (run.isNotEmpty()) wrap(run, tag).also { if (tag == "li") style(it, "list-style-type: none") }
-            run.clear()
-        }
-        for (n in e.children.toList()) when {
-            n is XmlElement && allowed(n.localName.lowercase()) -> flush()
-            n is XmlElement || !n.isSpace() -> run.add(n)
-            run.isNotEmpty() -> run.add(n)
+        val inside = e.children.toList()
+        if (inside.none { if (it is XmlElement) !allowed(it.localName.lowercase()) else !it.isSpace() }) return
+        // All children go back in one after the other, since to find the place of each would take the longer the more there are.
+        e.clear()
+        var made: XmlElement? = null
+        // White space that belongs to the run only when more of the run follows it.
+        val space = ArrayList<XmlNode>()
+        fun flush() { for (n in space) e.append(n); space.clear() }
+        for (n in inside) when {
+            n is XmlElement && allowed(n.localName.lowercase()) -> { made = null; flush(); e.append(n) }
+            n is XmlElement || !n.isSpace() -> {
+                val home = made ?: XmlElement(tag).also { made = it; flush(); e.append(it); if (tag == "li") style(it, "list-style-type: none") }
+                for (s in space) home.append(s)
+                space.clear()
+                home.append(n)
+            }
+            else -> space.add(n)
         }
         flush()
     }
@@ -421,11 +431,10 @@ internal class XhtmlCleaner(private val converted: Boolean) {
 
     /** Wraps [e] and the siblings after it that [same] accepts into a new [tag]. */
     private fun gather(e: XmlElement, tag: String, same: (XmlElement) -> Boolean): XmlElement? {
-        val siblings = e.parent?.children?.toList() ?: return null
+        if (e.parent == null) return null
         val run = ArrayList<XmlNode>()
-        for (n in siblings.drop(siblings.indexOfFirst { it === e })) {
-            if (n is XmlElement && same(n) || n.isSpace()) run.add(n) else break
-        }
+        var n: XmlNode? = e
+        while (n != null && (n is XmlElement && same(n) || n.isSpace())) { run.add(n); n = n.nextSibling }
         while (run.last().isSpace()) run.removeAt(run.lastIndex)
         return wrap(run, tag)
     }
@@ -536,8 +545,9 @@ internal class XhtmlCleaner(private val converted: Boolean) {
         if (now.isEmpty()) { e["id"] = null; return }
         if (now in ids) {
             if (now == id) { e["id"] = null; return }
-            var n = 2
+            var n = nextNumbers[now] ?: 2
             while ("$now-$n" in ids) n++
+            nextNumbers[now] = n + 1
             now = "$now-$n"
         }
         ids += now

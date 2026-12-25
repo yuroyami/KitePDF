@@ -2,6 +2,7 @@ package io.github.yuroyami.kitepdf.core.xml
 
 import io.github.yuroyami.kitepdf.core.ByteArrayBuilder
 import io.github.yuroyami.kitepdf.core.KiteFormatException
+import io.github.yuroyami.kitepdf.core.KiteRawApi
 import io.github.yuroyami.kitepdf.core.text.RawText
 import io.github.yuroyami.kitepdf.core.text.TextEncoding
 
@@ -162,8 +163,15 @@ public sealed class XmlNode {
     public var parent: XmlElement? = null
         internal set
 
+    /** Where this last stood among the children of [parent]. It is near there still, since a change moves the others by a few places. */
+    internal var slot: Int = 0
+
     /** Whether this stands at the top of a document. */
     internal var isTop: Boolean = false
+
+    /** The node that follows this one in its element, or null for the last one and for a node that is in none. */
+    @KiteRawApi
+    public val nextSibling: XmlNode? get() = parent?.let { it.kids.getOrNull(it.indexOf(this) + 1) }
 
     /** The node as it is written. */
     public val markup: String get() = RawText.readable(StringBuilder().also { writeTo(it, resolve = false) }.toString())
@@ -177,7 +185,7 @@ public sealed class XmlNode {
      */
     public fun remove(ownLine: Boolean = false) {
         val home = parent?.kids ?: return
-        val at = home.indexOfFirst { it === this }
+        val at = parent!!.indexOf(this)
         home.removeAt(at)
         parent = null
         if (ownLine && at > 0) {
@@ -390,7 +398,7 @@ public class XmlElement internal constructor(private var tag: String, private va
      */
     public fun append(node: XmlNode, ownLine: Boolean = false) {
         if (ownLine) {
-            val last = elements.lastOrNull()
+            val last = kids.lastOrNull { it is XmlElement }
             if (last != null) return insertAfter(node, last, ownLine = true)
             val outer = lineBefore(this)
             if (outer != null && kids.all { it is XmlText && it.raw.isBlank() }) {
@@ -494,19 +502,38 @@ public class XmlElement internal constructor(private var tag: String, private va
         // Also for an element that the document never closes, or what is added would end up outside it.
         if (endTag.isEmpty()) endTag = "</$name>"
         node.parent = this
+        node.slot = index
         kids.add(index, node)
     }
 
+    /** How far the child that was last looked for had moved. The one after it has most likely moved as far. */
+    private var drift = 0
+
+    /** Where [child] stands in this element, or -1. The search goes both ways from where it should be by now. */
+    internal fun indexOf(child: XmlNode): Int {
+        if (child.parent !== this) return -1
+        if (kids.getOrNull(child.slot) === child) return child.slot
+        var low = (child.slot + drift).coerceIn(0, kids.lastIndex)
+        var high = low + 1
+        while (low >= 0 || high < kids.size) {
+            val at = if (low >= 0 && kids[low] === child) low else if (high < kids.size && kids[high] === child) high else -1
+            if (at >= 0) { drift = at - child.slot; child.slot = at; return at }
+            low--
+            high++
+        }
+        return -1
+    }
+
     private fun placeOf(child: XmlNode): Int {
-        val at = kids.indexOfFirst { it === child }
+        val at = indexOf(child)
         require(at >= 0) { "The sibling is not a child of this element" }
         return at
     }
 
     /** The line break and the indentation in front of [node], or null when it does not start a line. */
     private fun lineBefore(node: XmlNode): String? {
-        val home = node.parent?.kids ?: return null
-        val before = home.getOrNull(home.indexOfFirst { it === node } - 1)
+        val home = node.parent ?: return null
+        val before = home.kids.getOrNull(home.indexOf(node) - 1)
         return (before as? XmlText)?.takeIf { it.isLineBreak }?.lastLine()
     }
 
@@ -607,7 +634,7 @@ private class XmlSource(private val s: String, private var entities: KiteXml.Dec
 
     private fun add(node: XmlNode) {
         val e = open.lastOrNull()
-        if (e == null) top.add(node) else { node.parent = e; e.kids.add(node) }
+        if (e == null) top.add(node) else { node.parent = e; node.slot = e.kids.size; e.kids.add(node) }
     }
 
     fun read(): MutableList<XmlNode> {
