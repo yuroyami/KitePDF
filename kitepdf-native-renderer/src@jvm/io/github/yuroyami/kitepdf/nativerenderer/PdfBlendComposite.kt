@@ -32,11 +32,16 @@ internal class PdfBlendComposite(
         srcColorModel: ColorModel,
         dstColorModel: ColorModel,
         hints: RenderingHints?,
-    ): CompositeContext = Context(mode, alpha)
+    ): CompositeContext = Context(mode, alpha, srcColorModel.isPremultiplied, dstColorModel.isPremultiplied)
+
+    /** Whether the colours of this model come multiplied by their alpha. Java2D scales a picture into such pixels. */
+    private val ColorModel.isPremultiplied: Boolean get() = hasAlpha() && isAlphaPremultiplied
 
     private class Context(
         private val mode: KiteBlendMode,
         private val alpha: Float,
+        private val srcPremultiplied: Boolean,
+        private val dstPremultiplied: Boolean,
     ) : CompositeContext {
 
         override fun compose(src: Raster, dstIn: Raster, dstOut: WritableRaster) {
@@ -61,7 +66,12 @@ internal class PdfBlendComposite(
                     if (srcOpaque) srcPx[3] = 255
                     if (dstOpaque) dstPx[3] = 255
 
-                    // Premultiply by alpha and normalise to [0..1].
+                    // The blend functions take the colour itself, not its product with the alpha
+                    // (ISO 32000-1, 11.3.3, #1326).
+                    if (srcPremultiplied) divideByAlpha(srcPx)
+                    if (dstPremultiplied) divideByAlpha(dstPx)
+
+                    // Normalise to [0..1].
                     val srcA = (srcPx[3] / 255f) * alpha
                     val sr = srcPx[0] / 255f
                     val sg = srcPx[1] / 255f
@@ -93,9 +103,10 @@ internal class PdfBlendComposite(
                     val outG = (1 - k) * dg + k * ((1 - dstA) * sg + dstA * bg)
                     val outB = (1 - k) * db + k * ((1 - dstA) * sb + dstA * bb)
 
-                    out[0] = (outR * 255).toInt().coerceIn(0, 255)
-                    out[1] = (outG * 255).toInt().coerceIn(0, 255)
-                    out[2] = (outB * 255).toInt().coerceIn(0, 255)
+                    val channel = if (dstPremultiplied) 255 * outA else 255f
+                    out[0] = (outR * channel).toInt().coerceIn(0, 255)
+                    out[1] = (outG * channel).toInt().coerceIn(0, 255)
+                    out[2] = (outB * channel).toInt().coerceIn(0, 255)
                     out[3] = (outA * 255).toInt().coerceIn(0, 255)
                     dstOut.setPixel(x, y, out)
                 }
@@ -103,6 +114,13 @@ internal class PdfBlendComposite(
         }
 
         override fun dispose() {}
+
+        /** Takes the alpha of [px] out of its three channels. */
+        private fun divideByAlpha(px: IntArray) {
+            val a = px[3]
+            if (a == 0 || a == 255) return
+            for (i in 0..2) px[i] = ((px[i] * 255 + a / 2) / a).coerceAtMost(255)
+        }
 
         /** Write blend(src, dst) for [mode] into [o] (size 3) with no allocation. */
         private fun blendInto(
