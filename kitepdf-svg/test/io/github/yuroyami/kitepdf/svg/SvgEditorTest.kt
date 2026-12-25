@@ -59,7 +59,7 @@ class SvgEditorTest {
     @Test
     fun a_new_title_does_not_move_what_a_style_rule_counts() {
         fun edited(rule: String) = SvgDocument.open("<svg $ns width='20' height='10'><style>$rule{fill:#f00}</style><rect width='9' height='9'/></svg>".encodeToByteArray()).edit()
-        for (rule in listOf("rect:nth-child(2)", "svg :first-child + rect", ":Nth-Child(2)")) {
+        for (rule in listOf("rect:nth-child(2)", "svg :first-child + rect", ":Nth-Child(2)", "* + *", "* ~ rect")) {
             val out = edited(rule).also { it.title = "T"; it.description = "D" }.save().decodeToString()
             assertTrue(out.indexOf("<rect") < out.indexOf("<title>T"), out)
             assertTrue(out.indexOf("<title>") in 0 until out.indexOf("<desc>D"), out)

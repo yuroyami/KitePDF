@@ -51,9 +51,9 @@ internal object SvgReferences {
 /** The parts of a style sheet that a merge has to change. Everything else stays as it is written. */
 internal object SvgCss {
 
-    private val COUNTING = Regex(":(first|nth|only)-child", RegexOption.IGNORE_CASE)
+    private val COUNTING = Regex(":(first|nth|only)-child|[+~]", RegexOption.IGNORE_CASE)
 
-    /** Whether a style sheet around [element] counts children from the front. */
+    /** Whether a style sheet around [element] counts children from the front, or looks at the one before, as in `* + *`. */
     fun countsChildren(element: XmlElement): Boolean {
         val top = generateSequence(element) { it.parent }.last()
         return top.descendants().any { it.localName == "style" && COUNTING.containsMatchIn(it.text) }
