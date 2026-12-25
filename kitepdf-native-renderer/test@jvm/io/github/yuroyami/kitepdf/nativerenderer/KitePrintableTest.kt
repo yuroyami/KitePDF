@@ -1,6 +1,7 @@
 package io.github.yuroyami.kitepdf.nativerenderer
 
 import io.github.yuroyami.kitepdf.PdfDocument
+import io.github.yuroyami.kitepdf.writer.PdfBuilder
 import java.awt.Color
 import java.awt.image.BufferedImage
 import java.awt.print.PageFormat
@@ -10,11 +11,15 @@ import java.awt.print.PrinterJob
 import java.io.ByteArrayOutputStream
 import javax.print.DocFlavor
 import javax.print.StreamPrintServiceFactory
+import javax.print.attribute.HashPrintRequestAttributeSet
 import javax.print.attribute.standard.Copies
+import javax.print.attribute.standard.MediaPrintableArea
+import javax.print.attribute.standard.MediaSizeName
 import javax.print.attribute.standard.PageRanges
 import javax.print.attribute.standard.Sides
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 /**
@@ -141,6 +146,50 @@ class KitePrintableTest {
         draw(PdfDocument.open(pdf), g)
         g.dispose()
         return (0 until side).map { 255 - (image.getRGB(side / 2, it) and 0xFF) }.filter { it > 0 }
+    }
+
+    /** A job on the JDK's PostScript stream service, and the bytes it writes. */
+    private fun postScriptJob(out: ByteArrayOutputStream): PrinterJob = PrinterJob.getPrinterJob().apply {
+        printService = StreamPrintServiceFactory
+            .lookupStreamPrintServiceFactories(DocFlavor.SERVICE_FORMATTED.PAGEABLE, "application/postscript")[0].getPrintService(out)
+    }
+
+    private fun a4(content: String) =
+        PdfDocument.open(PdfBuilder().page(width = 595.0, height = 842.0) { raw(content) }.build())
+
+    /** The paper that the reader picks in the dialog is the one the pages are laid out for (#1334). */
+    @Test
+    fun a_job_prints_on_the_paper_that_its_attributes_name() {
+        val out = ByteArrayOutputStream()
+        val attributes = HashPrintRequestAttributeSet(MediaSizeName.ISO_A3)
+        KitePrintable.print(a4("1 0 0 rg 0 0 595 842 re f\n"), postScriptJob(out), attributes, null)
+        val ps = out.toByteArray().decodeToString()
+        val sheet = assertNotNull(Regex("""/PageSize \[ *([\d.]+) +([\d.]+)""").find(ps), "a page size").destructured.toList().map { it.toDouble() }
+        assertTrue(sheet[0] in 840.0..843.0 && sheet[1] in 1189.0..1192.0, "the paper is $sheet")
+    }
+
+    @Test
+    fun a_page_fills_the_printable_area_of_the_attributes() {
+        val job = postScriptJob(ByteArrayOutputStream())
+        /** The box of the ink, in points, of an A4 page filled with black on the sheet of [attributes]. */
+        fun ink(attributes: HashPrintRequestAttributeSet): List<Int> {
+            val format = KitePrintable.pageFormatOf(job, attributes)
+            val image = BufferedImage(format.width.toInt() + 1, format.height.toInt() + 1, BufferedImage.TYPE_INT_RGB)
+            val g = image.createGraphics()
+            g.color = Color.WHITE
+            g.fillRect(0, 0, image.width, image.height)
+            KitePrintable(a4("0 g 0 0 595 842 re f\n"), format).print(g, format, 0)
+            g.dispose()
+            val dark = (0 until image.width * image.height).filter { image.getRGB(it % image.width, it / image.width) and 0xFF < 128 }
+            return listOf(dark.minOf { it % image.width }, dark.minOf { it / image.width }, dark.maxOf { it % image.width } + 1, dark.maxOf { it / image.width } + 1)
+        }
+        // 5 mm is 14.2 points, so the page has 566.9 points of the 595 that it is wide: a scale of 0.95.
+        val narrow = ink(HashPrintRequestAttributeSet(MediaSizeName.ISO_A4).apply { add(MediaPrintableArea(5f, 5f, 200f, 287f, MediaPrintableArea.MM)) })
+        assertTrue(narrow[0] in 13..15 && narrow[2] in 580..582 && narrow[2] - narrow[0] in 566..568, "margins of 5 mm: $narrow")
+        // The service has margins of half an inch, where a default page has an inch on each side.
+        val full = ink(HashPrintRequestAttributeSet(MediaSizeName.ISO_A3))
+        assertTrue(full[2] - full[0] in 768..772 && full[3] - full[1] in 1087..1091, "A3 without a printable area: $full")
+        assertTrue(KitePrintable.pageFormatOf(job, HashPrintRequestAttributeSet()).let { it.imageableWidth > 0.85 * it.width }, "no paper named")
     }
 
     /** A mesh takes its pixels from the printer, so its edge is as sharp as a path's (#1335). */

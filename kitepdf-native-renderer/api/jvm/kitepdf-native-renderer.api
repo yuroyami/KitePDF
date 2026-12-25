@@ -49,6 +49,7 @@ public final class io/github/yuroyami/kitepdf/nativerenderer/KitePrintable : jav
 
 public final class io/github/yuroyami/kitepdf/nativerenderer/KitePrintable$Companion {
 	public final fun attributesOf (Lio/github/yuroyami/kitepdf/core/KiteDocument;)Ljavax/print/attribute/PrintRequestAttributeSet;
+	public final fun pageFormatOf (Ljava/awt/print/PrinterJob;Ljavax/print/attribute/PrintRequestAttributeSet;)Ljava/awt/print/PageFormat;
 	public final fun print (Lio/github/yuroyami/kitepdf/core/KiteDocument;Ljava/awt/print/PrinterJob;ZLio/github/yuroyami/kitepdf/PdfFormState;)Z
 	public static synthetic fun print$default (Lio/github/yuroyami/kitepdf/nativerenderer/KitePrintable$Companion;Lio/github/yuroyami/kitepdf/core/KiteDocument;Ljava/awt/print/PrinterJob;ZLio/github/yuroyami/kitepdf/PdfFormState;ILjava/lang/Object;)Z
 }

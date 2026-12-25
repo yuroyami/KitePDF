@@ -276,17 +276,21 @@ A page prints differently from how it shows. `PdfPage.renderForPrint` draws an a
 page.renderForPrint(canvas, deviceCtm, formState)
 ```
 
-On the JVM, `KitePrintable` of `kitepdf-native-renderer` prints any document with `java.awt.print`. It draws each page onto the printer's own `Graphics2D`, so text and paths stay vector. Each page is centred in the paper's printable area, turned to landscape when it is wider than tall, and scaled to fit, unless the PDF asks for `/PrintScaling /None`. The print dialog starts from the file's `/NumCopies`, `/Duplex` and `/PrintPageRange`:
+On the JVM, `KitePrintable` of `kitepdf-native-renderer` prints any document with `java.awt.print`. It draws each page onto the printer's own `Graphics2D`, so text and paths stay vector. Each page is centred in the printable area of the paper that the reader picks in the print dialog, turned to landscape when it is wider than tall, and scaled to fit, unless the PDF asks for `/PrintScaling /None`. The print dialog starts from the file's `/NumCopies`, `/Duplex` and `/PrintPageRange`:
 
 ```kotlin
 KitePrintable.print(document)                       // the print dialog, then the printer
 
 val job = PrinterJob.getPrinterJob()                // or drive the job yourself
-job.setPageable(KitePrintable(document, job.defaultPage(), formState))
-job.print(KitePrintable.attributesOf(document))
+val attributes = KitePrintable.attributesOf(document)
+if (job.printDialog(attributes)) {
+    // After the dialog, which writes the paper and its margins into the attributes.
+    job.setPageable(KitePrintable(document, KitePrintable.pageFormatOf(job, attributes), formState))
+    job.print(attributes)
+}
 ```
 
-In a web page, `KiteBrowserPrint` of `kitepdf-native-renderer` draws each page onto a canvas through `Canvas2dCanvas`, at 150 dots per inch unless you ask for another resolution, and opens the browser's print dialog. While the dialog is open the web page shows only the document:
+In a web page, `KiteBrowserPrint` of `kitepdf-native-renderer` draws each page onto a canvas through `Canvas2dCanvas`, at 150 dots per inch unless you ask for another resolution, and opens the browser's print dialog when the last page is drawn. The browser gets a turn between two pages, so a long document does not freeze the web page. The print asks for a sheet of each page's own size, and a page shrinks to fit smaller paper, unless the PDF asks for `/PrintScaling /None`. While the dialog is open the web page shows only the document:
 
 ```kotlin
 KiteBrowserPrint.print(document)
