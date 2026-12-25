@@ -20,16 +20,73 @@ import kotlin.math.abs
 import kotlin.math.hypot
 
 internal data class XpsResource(val node: KiteXmlNode.Element, val base: String)
-internal typealias XpsResources = Map<String, XpsResource>
 
-/** A page-wide work ceiling also bounds recursive resource fan-out. */
+/** The resources that an element can name: its [own] and those of the elements around it, which it does not copy (ECMA-388, 14.2.4). */
+internal class XpsResources(private val own: Map<String, XpsResource>, private val parent: XpsResources?) {
+    operator fun get(key: String): XpsResource? {
+        var at: XpsResources? = this
+        while (at != null) {
+            at.own[key]?.let { return it }
+            at = at.parent
+        }
+        return null
+    }
+
+    companion object {
+        val NONE = XpsResources(emptyMap(), null)
+    }
+}
+
+/**
+ * The work of a page that its file can multiply. The size of the markup bounds the elements of the page itself,
+ * so they are not counted: only what a visual brush draws again, resource dictionaries, and tiles (#1364).
+ */
 internal class XpsRenderBudget {
-    var remaining: Int = 100_000
-        private set
-    fun take(count: Int = 1): Boolean {
-        if (count > remaining) { remaining = 0; return false }
-        remaining -= count
-        return true
+    private var repeated = REPEATED
+    private var visuals = 0
+
+    /** Runs [block], the drawing of a visual brush, with its work counted. */
+    fun visual(block: () -> Unit) {
+        visuals++
+        try { block() } finally { visuals-- }
+    }
+
+    /** Whether [count] elements, brushes or glyphs may be drawn. */
+    fun take(count: Int = 1): Boolean = visuals == 0 || takeRepeated(count)
+
+    private val weights = HashMap<KiteXmlNode.Element, Int>()
+
+    /**
+     * Whether [el] may be drawn, or used as a brush or a geometry. The first time is one step, since the file has
+     * the markup of it once. After that it counts by the length of that markup, without the elements that it
+     * holds, and a long path more than its length, since a canvas may sort all of its edges in one row of pixels.
+     */
+    fun take(el: KiteXmlNode.Element): Boolean {
+        if (visuals == 0) return true
+        weights[el]?.let { return takeRepeated(it) }
+        val chars = charsOf(el)
+        weights[el] = (1 + maxOf(0, chars - FREE_CHARS) / STEP_CHARS + chars * chars / LONG_CHARS).coerceAtMost(REPEATED.toLong()).toInt()
+        return takeRepeated()
+    }
+
+    private fun charsOf(el: KiteXmlNode.Element): Long {
+        var chars = 0L
+        val pending = arrayListOf(el)
+        while (pending.isNotEmpty()) {
+            val at = pending.removeAt(pending.lastIndex)
+            chars += at.tag.length + at.attrs.values.sumOf { it.length.toLong() }
+            // The elements of a page that a canvas holds are counted when they are drawn, and resources when they are read.
+            for (child in at.elements()) if (child.tag !in COUNTED && !child.tag.endsWith(".resources")) pending += child
+        }
+        return chars
+    }
+
+    /** Counts work that can multiply outside a visual brush too. */
+    fun takeRepeated(count: Int = 1): Boolean {
+        if (count <= repeated) { repeated -= count; return true }
+        repeated = 0
+        warnOnce("the work of visual brushes and resource dictionaries of a page ends after $REPEATED steps")
+        return false
     }
 
     private var tiles = TILES
@@ -45,6 +102,19 @@ internal class XpsRenderBudget {
     }
 
     companion object {
+        /** The most elements, brushes and glyphs that the visual brushes of a page draw, and dictionaries that it reads. */
+        const val REPEATED: Int = 500_000
+
+        /** How many characters of markup, such as the data of a path, are part of the first step, and how many make one more. */
+        private const val FREE_CHARS = 64
+        private const val STEP_CHARS = 32
+
+        /** The square of the characters that makes one more step, from about two thousand characters. */
+        private const val LONG_CHARS = 1L shl 22
+
+        /** The elements that are drawn one by one. */
+        private val COUNTED = setOf("canvas", "path", "glyphs", "alternatecontent")
+
         /** The most tiles of all brushes of a page. */
         const val TILES: Int = 500_000
     }
@@ -76,7 +146,7 @@ internal class XpsRenderer(
         packageData, budget, page = { rectangle(pageBox).rectangleBounds(pageCtm) }, cancelled = { cancellation?.isCancelled() == true },
     ) { resource, canvas, ctm, scope, depth ->
         if (activeVisuals.add(resource.node)) {
-            try { walk(resource.node, resource.base, scope, canvas, ctm, depth) }
+            try { budget.visual { walk(resource.node, resource.base, scope, canvas, ctm, depth) } }
             finally { activeVisuals.remove(resource.node) }
         } else kiteWarn { "xps: recursive visual brush skipped" }
     }
@@ -84,7 +154,7 @@ internal class XpsRenderer(
     fun render(root: KiteXmlNode.Element, canvas: KiteCanvas, ctm: KiteMatrix) {
         pageBox = KiteRectangle(0.0, 0.0, root.number("width", 816.0), root.number("height", 1056.0))
         pageCtm = ctm
-        walk(root, pagePart, emptyMap(), canvas, ctm, 0)
+        walk(root, pagePart, XpsResources.NONE, canvas, ctm, 0)
     }
 
     fun text(root: KiteXmlNode.Element, ctm: KiteMatrix): KiteStructuredText {
@@ -130,7 +200,8 @@ internal class XpsRenderer(
         canvas: KiteCanvas, parent: KiteMatrix, depth: Int,
     ) {
         if (cancellation?.isCancelled() == true) return
-        if (depth > 64 || !budget.take()) { kiteWarn { "xps: drawing work limit" }; return }
+        if (depth > MAX_DEPTH) { budget.warnOnce("elements nested deeper than $MAX_DEPTH are left out"); return }
+        if (!budget.take(el)) return
         try {
             val scope = resources(el, base, inherited)
             val ctm = parent.concat(transform(el, scope, "rendertransform"))
@@ -371,9 +442,10 @@ internal class XpsRenderer(
         canvas: KiteCanvas, ctm: KiteMatrix, depth: Int,
     ) {
         val font = el.attrs["fonturi"]?.let { packageData.font(base, it) }
-        val run = layoutGlyphs(el, font, textLines == null && linkPass == null && canvas.resolvesGlyphOutlines, budget.remaining)
-        budget.take(run.glyphs.size)
-        if (run.fontSize <= 0) return
+        // A cluster names its glyphs by a count, so without a bound a few letters of markup would make many (#1364).
+        val most = el.attrs["unicodestring"].orEmpty().length + el.attrs["indices"].orEmpty().length
+        val run = layoutGlyphs(el, font, textLines == null && linkPass == null && canvas.resolvesGlyphOutlines, most)
+        if (run.fontSize <= 0 || !budget.take(run.glyphs.size)) return
         textLines?.let { lines -> extract(run, ctm)?.let(lines::add); return }
         if (linkPass != null) {
             // Each glyph's advance, from 0.2 em below the baseline to 0.8 em above it, as text boxes are.
@@ -462,29 +534,46 @@ internal class XpsRenderer(
         )
     }
 
+    /** The dictionaries of other parts that this render read, by the name of the part. */
+    private val dictionaries = HashMap<String, KiteXmlNode.Element?>()
+
     private fun resources(el: KiteXmlNode.Element, base: String, parent: XpsResources): XpsResources {
         val local = el.elements().firstOrNull { it.tag == "${el.tag}.resources" } ?: return parent
-        val result = parent.toMutableMap()
+        val own = HashMap<String, XpsResource>()
+        // The page has the text of its own dictionaries once, but each element can name the same part again.
         fun read(dictionary: KiteXmlNode.Element, dictionaryBase: String, seen: Set<String>, depth: Int) {
-            if (depth > 32 || !budget.take()) return
+            if (depth > 32 || !budget.takeRepeated()) return
+            val named = seen.isNotEmpty()
             val source = dictionary.attrs["source"]?.let { resolvePart(dictionaryBase, it) }
             if (source != null && source.lowercase() !in seen) {
-                packageData.xml(source)?.let { read(it, source, seen + source.lowercase(), depth + 1) }
+                dictionaries.getOrPut(source) { packageData.xml(source) }?.let { read(it, source, seen + source.lowercase(), depth + 1) }
             }
             for (child in dictionary.elements()) {
+                if (!(if (named) budget.takeRepeated() else budget.take())) return
                 if (child.tag == "resourcedictionary.mergeddictionaries") {
                     for (nested in child.elements()) read(nested, dictionaryBase, seen, depth + 1)
-                } else child.attrs["key"]?.let { result[it] = XpsResource(child, dictionaryBase) }
+                } else child.attrs["key"]?.let { own[it] = XpsResource(child, dictionaryBase) }
             }
         }
         for (dictionary in local.elements()) read(dictionary, base, emptySet(), 0)
-        return result
+        return if (own.isEmpty()) parent else XpsResources(own, parent)
+    }
+
+    private fun geometry(el: KiteXmlNode.Element, name: String, scope: XpsResources): XpsGeometry? {
+        el.attrs[name]?.let { raw ->
+            resourceKey(raw)?.let { key -> return scope[key]?.node?.takeIf(budget::take)?.let(XpsPaths::parse) }
+            return XpsPaths.parse(raw)
+        }
+        return el.elements().firstOrNull { it.tag == "${el.tag}.$name" }?.elements()?.firstOrNull()?.let(XpsPaths::parse)
     }
 }
 
 internal fun resourceKey(raw: String): String? = raw.trim().takeIf {
     it.startsWith("{StaticResource ") && it.endsWith('}')
 }?.removePrefix("{StaticResource ")?.dropLast(1)?.trim()
+
+/** How deep elements may nest, brushes and the elements inside them included. */
+private const val MAX_DEPTH = 64
 
 /** The box of what may paint anywhere. */
 private val ANYWHERE = KiteRectangle(Double.NEGATIVE_INFINITY, Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY)
@@ -506,14 +595,6 @@ internal fun transform(el: KiteXmlNode.Element, scope: XpsResources, name: Strin
     }
     return el.elements().firstOrNull { it.tag == "${el.tag}.$name" }?.elements()?.firstOrNull()
         ?.attrs?.get("matrix")?.let(::matrix) ?: KiteMatrix.IDENTITY
-}
-
-private fun geometry(el: KiteXmlNode.Element, name: String, scope: XpsResources): XpsGeometry? {
-    el.attrs[name]?.let { raw ->
-        resourceKey(raw)?.let { key -> return scope[key]?.node?.let(XpsPaths::parse) }
-        return XpsPaths.parse(raw)
-    }
-    return el.elements().firstOrNull { it.tag == "${el.tag}.$name" }?.elements()?.firstOrNull()?.let(XpsPaths::parse)
 }
 
 internal fun rectangle(box: KiteRectangle): KitePath = KitePath.Builder().apply {

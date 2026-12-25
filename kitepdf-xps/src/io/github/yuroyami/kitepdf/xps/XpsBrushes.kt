@@ -62,7 +62,7 @@ internal class XpsBrushes(
         resource: XpsResource, path: KitePath, evenOdd: Boolean, canvas: KiteCanvas,
         ctm: KiteMatrix, scope: XpsResources, depth: Int,
     ) {
-        if (depth > 64 || path.isEmpty() || !budget.take()) return
+        if (depth > 64 || path.isEmpty() || !budget.take(resource.node)) return
         solid(resource)?.let { canvas.fillPath(path, ctm, it.color, evenOdd, it.alpha); return }
         canvas.pushClip(path, ctm, evenOdd)
         try {
