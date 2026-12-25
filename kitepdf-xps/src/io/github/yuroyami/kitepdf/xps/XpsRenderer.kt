@@ -31,6 +31,23 @@ internal class XpsRenderBudget {
         remaining -= count
         return true
     }
+
+    private var tiles = TILES
+
+    /** One more tile of a brush. The tiles have a count of their own, so a pattern costs no other element its place (#1364). */
+    fun takeTile(): Boolean = tiles > 0 && tiles-- > 0
+
+    private val warned = HashSet<String>()
+
+    /** Tells the app once a page that a limit cut something off. */
+    fun warnOnce(message: String) {
+        if (warned.add(message)) kiteWarn { "xps: $message" }
+    }
+
+    companion object {
+        /** The most tiles of all brushes of a page. */
+        const val TILES: Int = 500_000
+    }
 }
 
 /** FixedPage/Canvas/Path/Glyphs traversal, ECMA-388 §§10-14 and §16. */
@@ -55,7 +72,9 @@ internal class XpsRenderer(
     private val clipBoxes = ArrayList<KiteRectangle?>()
     private val budget = XpsRenderBudget()
     private val activeVisuals = HashSet<KiteXmlNode.Element>()
-    private val brushes = XpsBrushes(packageData, budget) { resource, canvas, ctm, scope, depth ->
+    private val brushes = XpsBrushes(
+        packageData, budget, page = { rectangle(pageBox).rectangleBounds(pageCtm) }, cancelled = { cancellation?.isCancelled() == true },
+    ) { resource, canvas, ctm, scope, depth ->
         if (activeVisuals.add(resource.node)) {
             try { walk(resource.node, resource.base, scope, canvas, ctm, depth) }
             finally { activeVisuals.remove(resource.node) }
