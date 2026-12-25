@@ -440,7 +440,7 @@ builder.drawnPage(width = 400.0, height = 300.0) { canvas, ctm ->
 }
 ```
 
-- `drawing(x, y, width, height) { canvas, ctm -> }` does the same for a part of a page.
+- `drawing(x, y, width, height) { canvas, ctm -> }` does the same for a part of a page. A blend mode there mixes with what the page painted under the drawing, not with the white paper.
 - When a block cannot hold the drawing, for example in a suspend function, get a canvas from `newPageCanvas(width, height)`, draw on it, and add it with `addPage(canvas)`.
 
 `drawingOptions` says how drawings and pages of other formats go into the file. It counts for what you add after it:

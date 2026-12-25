@@ -201,6 +201,10 @@ public class ContentStreamBuilder internal constructor(
      * is [width] by [height] points, with the origin at its top left corner and y down, and the matrix
      * that [draw] gets says so.
      *
+     * A blend mode mixes with what this page painted under the drawing, and not with the white paper,
+     * because a page is an isolated group (ISO 32000-1, 11.4.7). Fill the rectangle with white first
+     * when the drawing blends with its background.
+     *
      * Only available through [PdfBuilder.page] and [PdfEditor.stampPage].
      */
     public fun drawing(x: Double, y: Double, width: Double, height: Double, draw: (canvas: KiteCanvas, ctm: KiteMatrix) -> Unit): ContentStreamBuilder {
