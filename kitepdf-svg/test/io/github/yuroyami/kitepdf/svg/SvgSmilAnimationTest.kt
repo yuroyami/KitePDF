@@ -831,7 +831,8 @@ class SvgSmilAnimationTest {
             assertEquals(3_000_000, past.startTime(0, 0))
             val ahead = SmilSchedule(listOf(animation(times.map { SmilCondition.At(-it.time) })))
             ahead.advance(60_000_000_000)
-            assertEquals(60_000, ahead.intervals(0).size)
+            assertEquals(60_000_000_000, ahead.intervalAt(0, 60_000_000_000)?.begin)
+            assertTrue(ahead.intervals(0).size <= 2_000, "what is long past goes")
         }
         assertTrue(took < 20.seconds, "$took")
     }

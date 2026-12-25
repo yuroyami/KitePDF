@@ -171,7 +171,8 @@ internal class SmilInput(
 /**
  * The intervals of all the animations of a document (SMIL 3, 5.4: the timing model). It runs the
  * document forward from one begin or end to the next, as far as somebody asks, and remembers the
- * intervals, so an earlier time is a look into a list.
+ * intervals, so an earlier time is a look into a list. It forgets those of long ago, and a schedule
+ * for a time before [forgotten] has to start again.
  */
 internal class SmilSchedule(val timed: List<SmilTimed>, inputs: List<SmilInput> = emptyList()) {
 
@@ -215,7 +216,10 @@ internal class SmilSchedule(val timed: List<SmilTimed>, inputs: List<SmilInput> 
     private val inputs = inputs.sortedBy { it.time }
     private var nextInput = 0
     private var now = 0L
+    /** The steps of the question that is being answered. */
     private var steps = 0
+    /** Whether the document stands still from here on, because it asks for work without an end. */
+    private var stopped = false
     private val waitingToLook = ArrayDeque<State>()
 
     init {
@@ -238,7 +242,7 @@ internal class SmilSchedule(val timed: List<SmilTimed>, inputs: List<SmilInput> 
         var strictly = last != null && last.begin == last.end
         var used = last?.end
         repeat(s.begins.size + 1) {
-            if (++steps > MAX_STEPS) return null
+            if (++steps > MAX_STEPS) { stopped = true; return null }
             val begin = s.begins.first(after, strictly)
             if (begin == SMIL_INDEFINITE) return null
             val interval = t.interval(begin, endAfter(s, begin, used) ?: return null)
@@ -289,7 +293,7 @@ internal class SmilSchedule(val timed: List<SmilTimed>, inputs: List<SmilInput> 
         var looks = 0
         while (waitingToLook.isNotEmpty()) {
             // Animations that move each other's begin back and back never agree.
-            if (++looks > MAX_LOOKS) { waitingToLook.clear(); steps = MAX_STEPS + 1; return }
+            if (++looks > MAX_LOOKS) { waitingToLook.clear(); stopped = true; return }
             refresh(waitingToLook.removeFirst())
         }
     }
@@ -335,7 +339,7 @@ internal class SmilSchedule(val timed: List<SmilTimed>, inputs: List<SmilInput> 
 
     /** The time of the next step, or [SMIL_INDEFINITE] when there is none. */
     private fun next(): Long {
-        if (steps > MAX_STEPS) return SMIL_INDEFINITE
+        if (stopped) return SMIL_INDEFINITE
         var first = if (nextInput < inputs.size) maxOf(inputs[nextInput].time, now) else SMIL_INDEFINITE
         for (s in states) first = minOf(first, nextOf(s))
         return first
@@ -345,12 +349,16 @@ internal class SmilSchedule(val timed: List<SmilTimed>, inputs: List<SmilInput> 
         now = time
         while (nextInput < inputs.size && inputs[nextInput].time <= time) take(inputs[nextInput++], time)
         for (s in states) while (nextOf(s) == time) {
-            if (++steps > MAX_STEPS) return
+            if (++steps > MAX_STEPS) { stopped = true; return }
             val current = s.current ?: break
             if (!s.begun) {
                 s.begun = true
                 s.begunAt = time
                 s.intervals += current
+                if (s.intervals.size > 2 * KEPT_INTERVALS) {
+                    s.intervals.subList(0, KEPT_INTERVALS).clear()
+                    forgotten = maxOf(forgotten, s.intervals.first().begin)
+                }
                 // Times that a finished interval left behind are of no more use.
                 if (s.begins.came.size > KEPT_TIMES) s.begins.came.removeAll { it.source != null && it.time < current.begin }
                 if (s.ends.came.size > KEPT_TIMES) s.ends.came.removeAll { it.source != null && it.time < current.begin }
@@ -395,11 +403,27 @@ internal class SmilSchedule(val timed: List<SmilTimed>, inputs: List<SmilInput> 
 
     /* ── the answers ───────────────────────────────────────────────────── */
 
-    /** Runs the document up to [time], with what happens at that time. */
+    /** The intervals before this time may be gone. */
+    var forgotten: Long = Long.MIN_VALUE
+        private set
+
+    /** Whether the last [advance] did not come as far as it was asked. Another one goes on from there. */
+    var isBehind: Boolean = false
+        private set
+
+    /** Runs the document up to [time], with what happens at that time, or as far as [ENOUGH_STEPS] bring it. */
     fun advance(time: Long) {
+        steps = 0
+        isBehind = false
+        val from = now
         while (true) {
             val next = next()
             if (next == SMIL_INDEFINITE || next > time) break
+            if (steps > ENOUGH_STEPS) {
+                if (now - from >= SLOWEST) { isBehind = true; return }
+                stopped = true
+                break
+            }
             step(next)
         }
         if (time > now) now = time
@@ -415,7 +439,7 @@ internal class SmilSchedule(val timed: List<SmilTimed>, inputs: List<SmilInput> 
         return false
     }
 
-    /** The intervals of animation [index] that have begun so far. */
+    /** The intervals of animation [index] that have begun so far, without those before [forgotten]. */
     fun intervals(index: Int): List<SmilInterval> = states[index].intervals
 
     /** The interval of [index] that [time] is in or after, or null before the first. Call [advance] before. */
@@ -451,8 +475,13 @@ internal class SmilSchedule(val timed: List<SmilTimed>, inputs: List<SmilInput> 
     }
 
     private companion object {
-        /** The steps after which a document stands still: animations that start each other in no time never end. */
-        const val MAX_STEPS = 400_000
+        /** The steps after which one question has its answer. A loader of 36 animations that start each other takes an hour and a half for them. */
+        const val ENOUGH_STEPS = 400_000
+        /** A document that comes less far than this in [ENOUGH_STEPS] stands still: animations that start each other in no time never end. */
+        const val SLOWEST = 1_000_000L
+        /** The same for what happens at one time. */
+        const val MAX_STEPS = 2 * ENOUGH_STEPS
+        const val KEPT_INTERVALS = 1_000
         const val MAX_LOOKS = 200_000
         const val SETTLE_STEPS = 2_000
         const val KEPT_TIMES = 64
