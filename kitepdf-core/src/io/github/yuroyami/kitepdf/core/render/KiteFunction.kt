@@ -242,7 +242,7 @@ public sealed class KiteFunction {
      */
     public class ArrayCombination(
         override val domain: DoubleArray,
-        private val parts: List<KiteFunction>,
+        internal val parts: List<KiteFunction>,
     ) : KiteFunction() {
         override val range: DoubleArray? = null
         override val outputCount: Int get() = parts.size
