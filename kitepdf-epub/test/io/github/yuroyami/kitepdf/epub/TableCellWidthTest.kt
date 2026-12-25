@@ -38,6 +38,25 @@ class TableCellWidthTest {
     }
 
     @Test
+    fun a_width_in_points_holds_over_longer_text_in_another_row() {
+        val long = "nine words that would like one line for themselves"
+        assertEquals(60.0, x("""<table><tr><td style="width:60pt">a</td><td>b</td></tr><tr><td>$long</td><td>x</td></tr></table>""", "x"), 0.05)
+        assertEquals(60.0, x("""<table><tr><td>$long</td><td>x</td></tr><tr><td width="80">a</td><td>b</td></tr></table>""", "b"), 0.05)
+        assertEquals(60.0, x("""<table><tr><td width="80">a</td><td>b</td></tr><tr><td>$long</td><td>$long</td></tr></table>""", "b"), 0.05)
+        // The longest word of any row is still the least width.
+        val word = layoutOf("""<table><tr><td style="width:10pt">a</td><td>b</td></tr><tr><td>unbreakable word</td><td>x</td></tr></table>""", css, width = 304.0)
+        assertTrue(word.lineOf("x").left >= word.lineOf("unbreakable").right - 0.05)
+    }
+
+    @Test
+    fun a_heading_over_the_table_widens_the_columns_without_a_width() {
+        val heading = """<tr><td colspan="2">A heading of a few words</td></tr>"""
+        assertEquals(30.0, x("""<table>$heading<tr><td style="width:30pt">a</td><td>b</td></tr></table>""", "b"), 0.05)
+        val all = """<table>$heading<tr><td style="width:30pt">a</td><td style="width:30pt">b</td></tr></table>"""
+        assertTrue(layoutOf(all, css, width = 304.0).textLines().size == 3, "the heading still stands on one line")
+    }
+
+    @Test
     fun a_width_below_the_longest_word() {
         val root = layoutOf("""<table><tr><td style="width:10pt">unbreakable word</td><td>b</td></tr></table>""", css)
         assertEquals(listOf("unbreakable", "word"), root.textLines().filter { it.text != "b" }.map { it.text })

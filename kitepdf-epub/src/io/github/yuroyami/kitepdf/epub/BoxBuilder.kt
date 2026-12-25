@@ -247,7 +247,7 @@ internal class BoxBuilder(
                         cs.cssFloat == CssFloat.NONE
                     ) {
                         inl.addImage(
-                            resolveHref(src), style, cs.pageDeclaredWidthPt ?: aw?.times(0.75), cs.pageDeclaredHeightPt ?: ah?.times(0.75), child.attrs["alt"], cs.objectFit, smoothImages = cs.smoothImages, visible = cs.visible,
+                            resolveHref(src), style, cs.pageDeclaredWidthPt ?: aw?.times(0.75), cs.pageDeclaredHeightPt ?: ah?.times(0.75), child.attrs["alt"], cs.objectFit, smoothImages = cs.smoothImages, visible = cs.visible, percents = cs.percents?.keys.orEmpty(),
                             element = child.takeIf { tracksElements },
                         )
                     } else {
@@ -300,7 +300,7 @@ internal class BoxBuilder(
                 if ((cs.display == Display.INLINE || cs.display == Display.INLINE_BLOCK) && cs.cssFloat == CssFloat.NONE &&
                     hasTextBeside(child)
                 ) {
-                    inl.addImage("", style, cs.pageDeclaredWidthPt ?: w, cs.pageDeclaredHeightPt ?: h, alt = "", objectFit = cs.objectFit, smoothImages = cs.smoothImages, visible = cs.visible, svg = svg, element = child.takeIf { tracksElements })
+                    inl.addImage("", style, cs.pageDeclaredWidthPt ?: w, cs.pageDeclaredHeightPt ?: h, alt = "", objectFit = cs.objectFit, smoothImages = cs.smoothImages, visible = cs.visible, percents = cs.percents?.keys.orEmpty(), svg = svg, element = child.takeIf { tracksElements })
                 } else {
                     landKeepingIds(cs, ImageBox(cs, "", svg, attrWidth = w, attrHeight = h).also { it.source = child })
                 }
@@ -318,7 +318,7 @@ internal class BoxBuilder(
                         val svgSem = svgSemantics(child, sem)
                         inl.addImage(
                             "", style, cs.pageDeclaredWidthPt ?: svgSizePt(child.attrs["width"], cs), cs.pageDeclaredHeightPt ?: svgSizePt(child.attrs["height"], cs),
-                            alt = if (svgSem.hidden) "" else svgSem.label, objectFit = cs.objectFit, smoothImages = cs.smoothImages, visible = cs.visible, svg = svg,
+                            alt = if (svgSem.hidden) "" else svgSem.label, objectFit = cs.objectFit, smoothImages = cs.smoothImages, visible = cs.visible, percents = cs.percents?.keys.orEmpty(), svg = svg,
                             element = child.takeIf { tracksElements },
                         )
                     }
@@ -942,7 +942,7 @@ internal class BoxBuilder(
                     inl.addAsides(linked(listOf(image), inl))
                     return true
                 }
-                inl.addImage(resolveHref(src), style, cs.pageDeclaredWidthPt ?: aw, cs.pageDeclaredHeightPt ?: ah, child.attrs["alt"], cs.objectFit, smoothImages = cs.smoothImages, visible = cs.visible, element = child.takeIf { tracksElements })
+                inl.addImage(resolveHref(src), style, cs.pageDeclaredWidthPt ?: aw, cs.pageDeclaredHeightPt ?: ah, child.attrs["alt"], cs.objectFit, smoothImages = cs.smoothImages, visible = cs.visible, percents = cs.percents?.keys.orEmpty(), element = child.takeIf { tracksElements })
             }
             return true
         }
@@ -987,7 +987,7 @@ internal class BoxBuilder(
                     inl.addAsides(linked(listOf(image), inl))
                 } else inl.addImage(
                     "", style, cs.pageDeclaredWidthPt ?: canvasSizePt(drawing, "width"), cs.pageDeclaredHeightPt ?: canvasSizePt(drawing, "height"),
-                    alt = "", objectFit = cs.objectFit, smoothImages = cs.smoothImages, visible = cs.visible, svg = svg, element = child.takeIf { tracksElements },
+                    alt = "", objectFit = cs.objectFit, smoothImages = cs.smoothImages, visible = cs.visible, percents = cs.percents?.keys.orEmpty(), svg = svg, element = child.takeIf { tracksElements },
                 )
             }
             return true
@@ -1007,7 +1007,7 @@ internal class BoxBuilder(
                     inl.addAsides(linked(listOf(image), inl))
                 } else inl.addImage(
                     "", style, cs.pageDeclaredWidthPt ?: svgSizePt(child.attrs["width"], cs), cs.pageDeclaredHeightPt ?: svgSizePt(child.attrs["height"], cs),
-                    alt = if (sem.hidden) "" else sem.label, objectFit = cs.objectFit, smoothImages = cs.smoothImages, visible = cs.visible, svg = svg,
+                    alt = if (sem.hidden) "" else sem.label, objectFit = cs.objectFit, smoothImages = cs.smoothImages, visible = cs.visible, percents = cs.percents?.keys.orEmpty(), svg = svg,
                     element = child.takeIf { tracksElements },
                 )
             }
@@ -1271,6 +1271,8 @@ internal class BoxBuilder(
             smoothImages: Boolean = true,
             /** The picture's own `visibility` (#1197). */
             visible: Boolean = true,
+            /** The properties of the picture that are a percentage (see [InlineRun.imagePercents]). */
+            percents: Set<String> = emptySet(),
         ) {
             if (pendingSpace && blockHasContent && !lastWasBreak) {
                 runs.add(pendingSpaceRun ?: makeRun(" ", style))
@@ -1279,7 +1281,7 @@ internal class BoxBuilder(
             runs.add(
                 makeRun("￼", style).copy(
                     imageSrc = src, imageSvg = svg, imageCssW = cssW, imageCssH = cssH, imageAlt = alt, imageObjectFit = objectFit,
-                    imageSmooth = smoothImages, visible = visible, element = element ?: this.element,
+                    imageSmooth = smoothImages, visible = visible, element = element ?: this.element, imagePercents = percents,
                 ),
             )
         }

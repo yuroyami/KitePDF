@@ -38,6 +38,20 @@ class PictureRoomTest {
     }
 
     @Test
+    fun a_picture_with_a_width_in_percent_does_not_widen_its_column() {
+        val words = "word ".repeat(20).trim()
+        for (style in listOf("width:100%", "width:50%", "max-width:100%", "display:block;width:100%", "display:block;max-width:100%")) {
+            fun left(cell: String): Double {
+                val html = """<table cellspacing="0" cellpadding="0"><tr><td $cell>${picture("style=\"$style\"")}<br/>w</td><td>$words</td></tr></table>"""
+                return layoutOf(html, width = 304.0).textLines().first { "word" in it.text }.left
+            }
+            assertEquals(91.2, left("style=\"width:30%\""), 0.1, style)
+            assertEquals(60.0, left("style=\"width:60pt\""), 0.1, style)
+            assertTrue(left("") < 180.0, "$style: ${left("")}")
+        }
+    }
+
+    @Test
     fun the_other_boxes_that_shrink_to_fit() {
         assertSize(300.0, 225.0, """<div style="display:inline-block"><div>${picture()}</div></div>""")
         assertSize(300.0, 225.0, """<div style="display:flex"><div>${picture()}</div></div>""")

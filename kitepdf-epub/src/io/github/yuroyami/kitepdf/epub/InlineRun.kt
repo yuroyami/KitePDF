@@ -130,6 +130,8 @@ internal data class InlineRun(
     val imageSvg: SvgImage? = null,
     val imageCssW: Double? = null,
     val imageCssH: Double? = null,
+    /** The CSS properties of the image that are a percentage, of a width that a column or a box that shrinks to fit does not know yet (#1201). */
+    val imagePercents: Set<String> = emptySet(),
     /** The image's `alt`, for the reading order. Empty string means decorative. */
     val imageAlt: String? = null,
     val imageObjectFit: ObjectFit = ObjectFit.FILL,

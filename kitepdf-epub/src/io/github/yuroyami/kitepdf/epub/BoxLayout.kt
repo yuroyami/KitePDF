@@ -2113,6 +2113,9 @@ internal class BoxLayout(
         val hard = DoubleArray(cols)
         val share = DoubleArray(cols)
         val fixed = BooleanArray(cols)
+
+        /** The widest width in points that a cell of the column asks for. */
+        val points = DoubleArray(cols)
     }
 
     private fun columnNeeds(box: TableBox, cols: Int, spacing: Double): ColumnNeeds {
@@ -2129,10 +2132,12 @@ internal class BoxLayout(
             when {
                 share != null -> { out.share[c] = maxOf(out.share[c], share); out.preferred[c] = maxOf(out.preferred[c], needs.preferred) }
                 // The width of a cell is the wanted width of its column, and its longest word the least one (#1226).
-                width != null -> { out.fixed[c] = true; out.preferred[c] = maxOf(out.preferred[c], width + horizontalInsets(cell)) }
+                width != null -> { out.fixed[c] = true; out.points[c] = maxOf(out.points[c], width + horizontalInsets(cell)) }
                 else -> out.preferred[c] = maxOf(out.preferred[c], needs.preferred)
             }
         }
+        // The width in points of one cell outweighs what the others hold on one line, but not their longest word.
+        for (c in 0 until cols) if (out.fixed[c] && out.share[c] == 0.0) out.preferred[c] = maxOf(out.points[c], out.minimum[c])
         for (cell in cells.filter { it.colspan > 1 }.sortedBy { it.colspan }) {
             val needs = measureCell(cell)
             val gaps = spacing * (cell.colspan - 1)
@@ -2140,8 +2145,16 @@ internal class BoxLayout(
             val width = if (share == null) cell.style.widthPt?.let { it + horizontalInsets(cell) } else null
             spread(out.minimum, cell.gridCol, cell.colspan, needs.minimum - gaps)
             spread(out.hard, cell.gridCol, cell.colspan, needs.hard - gaps)
-            spread(out.preferred, cell.gridCol, cell.colspan, maxOf(width ?: needs.preferred, needs.minimum) - gaps)
             val span = cell.gridCol until (cell.gridCol + cell.colspan).coerceAtMost(cols)
+            // What the cell wants past its columns goes to those without a width of their own.
+            val loose = span.filter { !out.fixed[it] }
+            val wanted = maxOf(width ?: needs.preferred, needs.minimum) - gaps
+            if (loose.isEmpty() || loose.size == span.count()) {
+                spread(out.preferred, cell.gridCol, cell.colspan, wanted)
+            } else {
+                val missing = wanted - span.sumOf { out.preferred[it] }
+                if (missing > 0.0) for (c in loose) out.preferred[c] += missing / loose.size
+            }
             if (width != null && span.none { out.share[it] > 0.0 }) for (c in span) out.fixed[c] = true
             if (share != null) {
                 // The share that the columns below do not have goes to those without one.
@@ -2374,9 +2387,13 @@ internal class BoxLayout(
 
     /** The needs of a picture's border box: its own size, down to nothing when it has to shrink. */
     private fun measurePicture(box: ImageBox): Needs {
-        if (box.style.percents?.containsKey("width") == true) {
+        val s = box.style
+        val share = s.percents?.containsKey("width") == true
+        val shareAtMost = s.percents?.containsKey("max-width") == true
+        if (share || shareAtMost) {
             // A share of a width that is not known yet counts as auto, and as nothing for the least width (CSS Sizing 3, 5.2.1).
-            layoutImage(box, 0.0, pageCb.width, 0.0, box.style.copy(widthPt = null, percents = null, borderBox = null))
+            val own = s.copy(widthPt = s.widthPt.takeIf { !share }, maxWidthPt = s.maxWidthPt.takeIf { !shareAtMost }, percents = null, borderBox = s.borderBox.takeIf { !share })
+            layoutImage(box, 0.0, pageCb.width, 0.0, own)
             return Needs(box.borderBoxWidth, 0.0, 0.0)
         }
         val width = maxContentWidth(box, pageCb.width)
@@ -2449,9 +2466,11 @@ internal class BoxLayout(
             when {
                 run.imageSrc != null -> {
                     measureText()
-                    val w = inlinePicture(run, room, Double.MAX_VALUE)?.let { if (vertical) it.height else it.width } ?: continue
+                    val sized = if ("width" in run.imagePercents) run.copy(imageCssW = null) else run
+                    val w = inlinePicture(sized, room, Double.MAX_VALUE)?.let { if (vertical) it.height else it.width } ?: continue
                     add(w)
-                    maxPicture = maxOf(maxPicture, w + lead)
+                    // A share of a width that is not known yet counts as auto, and as nothing for the least width (CSS Sizing 3, 5.2.1).
+                    if ("width" !in run.imagePercents && "max-width" !in run.imagePercents) maxPicture = maxOf(maxPicture, w + lead)
                     lead = 0.0
                 }
                 run.math != null -> {
