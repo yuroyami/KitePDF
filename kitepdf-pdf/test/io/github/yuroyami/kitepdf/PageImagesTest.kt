@@ -105,4 +105,15 @@ class PageImagesTest {
         )
         assertEquals(2, PdfDocument.open(pdf).pages[0].images().size)
     }
+
+    @Test
+    fun the_bytes_of_forms_without_operations_count_as_work() {
+        // Two forms by turns, so that neither is at hand from the last time: 100 times 4 MB of blanks.
+        val blank = TestPdf.stream(" ".repeat(4_000_000), "/Type /XObject /Subtype /Form /BBox [0 0 9 9]")
+        val pdf = TestPdf.onePage(
+            "/Im Do\n" + "/A Do /B Do\n".repeat(50) + "/Im Do", resources = "/XObject << /Im 5 0 R /A 6 0 R /B 7 0 R >>",
+            extra = listOf(gray(byteArrayOf(0), 1, 1), blank, blank),
+        )
+        assertEquals(1, PdfDocument.open(pdf).pages[0].images().size, "the image after the limit is left out")
+    }
 }

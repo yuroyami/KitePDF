@@ -42,4 +42,13 @@ class PlainTextLayoutTest {
         // Two lines of small print set close keep their own lines.
         assertEquals("one\ntwo", page("BT /F1 10 Tf 72 700 Td (one) Tj 20 -4 Td (two) Tj ET").extractText())
     }
+
+    @Test
+    fun the_bytes_of_forms_without_operations_count_as_work() {
+        val pdf = TestPdf.onePage(
+            "BT /F1 12 Tf 72 700 Td (before) Tj ET\n" + "/A Do\n".repeat(100) + "BT /F1 12 Tf 72 600 Td (after) Tj ET", resources = "/Font << /F1 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >> /XObject << /A 5 0 R >>",
+            extra = listOf(TestPdf.stream(" ".repeat(4_000_000), "/Type /XObject /Subtype /Form /BBox [0 0 9 9]")),
+        )
+        assertEquals("before", PdfDocument.open(pdf).pages[0].extractText().trim())
+    }
 }

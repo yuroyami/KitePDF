@@ -87,7 +87,12 @@ internal class PageImages(private val document: PdfDocument, private val page: P
         try {
             val own = stream.dict.getDict("Resources", document)
             val resources = own ?: page.resources
-            val parse = { ContentStreamParser.parse(PageContents.decodeNested(stream, "form XObject"), ContentStreamParser.colorSpaces(resources, document)) }
+            val parse = {
+                val content = PageContents.decodeNested(stream, "form XObject")
+                // A form of blanks or comments has work in its bytes and none in its operations.
+                operations += content.size / BYTES_PER_OPERATION
+                ContentStreamParser.parse(content, ContentStreamParser.colorSpaces(resources, document))
+            }
             val ops = when {
                 number == null -> parse()
                 own != null -> document.operations(number, parse)
@@ -126,6 +131,9 @@ internal class PageImages(private val document: PdfDocument, private val page: P
 
         /** The operations that one page may run, as in the renderer: forms that draw each other twice grow without end. */
         const val MAX_OPERATIONS = 20_000_000L
+
+        /** How many bytes of the content of a form cost as much as one operation of [MAX_OPERATIONS]. */
+        const val BYTES_PER_OPERATION = 8
         const val MAX_IMAGES = 100_000
         const val MAX_SAVED = 4096
     }

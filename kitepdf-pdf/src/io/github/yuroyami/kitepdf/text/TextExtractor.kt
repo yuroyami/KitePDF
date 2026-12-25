@@ -584,12 +584,17 @@ public object TextExtractor {
             val oc = doc.layers
             if (oc != null) stream.dict["OC"]?.let { if (!OptionalContentVisibility.isVisible(it, oc, doc)) return }
             val number = (entry as? PdfReference)?.objectNumber
-            if (number != null && !openForms.add(number)) return
+            if (budget <= 0 || (number != null && !openForms.add(number))) return
             try {
                 val own = stream.dict.getDict("Resources", doc)
                 val formResources = own ?: pageResources
                 val colorSpaces = ContentStreamParser.colorSpaces(formResources, doc)
-                val parse = { ContentStreamParser.parse(PageContents.decodeNested(stream, "form XObject"), colorSpaces) }
+                val parse = {
+                    val content = PageContents.decodeNested(stream, "form XObject")
+                    // A form of blanks or comments has work in its bytes and none in its operations.
+                    budget -= content.size / BYTES_PER_OP
+                    ContentStreamParser.parse(content, colorSpaces)
+                }
                 // A form with resources of its own parses the same way wherever it is drawn (#118).
                 val ops = if (own != null && number != null) doc.operations(number, parse) else parse()
                 // The form matrix maps form space to the user space of the `Do` (ISO 32000-1, 8.10.1).
@@ -918,6 +923,9 @@ public object TextExtractor {
     private const val SCRIPT_TOLERANCE = 0.45
 
     private const val MAX_OPS = 20_000_000L
+
+    /** How many bytes of the content of a form cost as much as one operation of [MAX_OPS]. */
+    private const val BYTES_PER_OP = 8
 
     /** The depth of the renderer's graphics state stack, MuPDF's limit. */
     private const val MAX_SAVES = 4096
