@@ -45,12 +45,21 @@ internal class PageGrafter(private val editor: PdfEditor) {
     }
 
     /** A copied top-level form field: [nodes] is it and its children, [pages] where its widgets are. */
-    private class Field(val top: PdfReference, val nodes: List<PdfReference>, val fonts: Map<String, PdfObject>) {
+    private class Field(val top: PdfReference, val nodes: List<PdfReference>, val fonts: Map<String, PdfObject>, val name: String?, val siblings: Siblings) {
         val pages = HashSet<Long>()
         var attached = false
 
         /** The widgets of [nodes] whose value the editor could not draw, though the source asks for it. */
         val undrawn = ArrayList<PdfReference>()
+    }
+
+    /**
+     * The fields that one copy brings, and the name that each name of the source has in the target. Two
+     * top-level fields of one name are one field (12.7.3.2), in the source as in the target.
+     */
+    private class Siblings {
+        val names = HashMap<String, String>()
+        val attached = HashMap<String, Int>()
     }
 
     private val sources = ArrayList<Source>()
@@ -100,6 +109,7 @@ internal class PageGrafter(private val editor: PdfEditor) {
         private val refs: IndirectResolver = source.document
         private val local = HashMap(pages)
         private val queue = ArrayDeque<Triple<PdfObject, Long, Boolean>>()
+        private val siblings = Siblings()
 
         /** Each field dictionary above a copied widget, by source number, with the children that came along. */
         private val kids = LinkedHashMap<Long, LinkedHashSet<PdfObject>>()
@@ -180,7 +190,8 @@ internal class PageGrafter(private val editor: PdfEditor) {
                     val name = fontNameOf(editor.effectiveObject(node.objectNumber) as? PdfDictionary) ?: continue
                     fonts?.get(name)?.let { used[name] = remap(it, false) }
                 }
-                fields += Field(nodes.first(), nodes, used).also { it.pages += on; added += it }
+                val name = (editor.effectiveObject(nodes.first().objectNumber) as? PdfDictionary)?.getText("T", editor.effective)
+                fields += Field(nodes.first(), nodes, used, name, siblings).also { it.pages += on; added += it }
             }
             drain()
             if (missingAsNull { source.form?.get("NeedAppearances")?.resolve(refs) } == PdfBoolean(true)) added.forEach(::drawValues)
@@ -411,7 +422,10 @@ internal class PageGrafter(private val editor: PdfEditor) {
         if (left.isNotEmpty()) {
             val nodes = left.flatMapTo(HashSet()) { it.nodes }
             editor.changeForm { form -> (PdfDictionary(form).resolved("Fields", editor.effective) as? PdfArray)?.let { form["Fields"] = PdfArray(it.items.filter { f -> f !in nodes }) } }
-            left.forEach { it.attached = false }
+            for (field in left) {
+                field.attached = false
+                field.name?.let { field.siblings.attached[it] = field.siblings.attached.getValue(it) - 1 }
+            }
         }
         val joining = fields.filter { !it.attached && it.pages.any(order::contains) }
         if (joining.isNotEmpty()) attach(joining)
@@ -429,10 +443,16 @@ internal class PageGrafter(private val editor: PdfEditor) {
             list += field.top
             val top = editor.effectiveObject(field.top.objectNumber) as? PdfDictionary ?: continue
             // Two fields of one name are one field and share a value (12.7.3.2), so a taken name gets a number.
-            top.getText("T", effective)?.let { name ->
-                val free = if (name !in names) name else generateSequence(2) { it + 1 }.map { "${name}_$it" }.first { it !in names }
+            // Fields that were one in the source stay one, so they take the same number.
+            field.name?.let { name ->
+                val siblings = field.siblings
+                val given = siblings.names[name] ?: name
+                val shared = siblings.attached[name] ?: 0
+                val free = if (shared > 0 || given !in names) given else generateSequence(2) { it + 1 }.map { "${name}_$it" }.first { it !in names }
                 names += free
-                if (free != name) editor.updateObject(field.top, editor.withEntry(top, "T", PdfString(PdfText.encodeTextString(free))))
+                siblings.names[name] = free
+                siblings.attached[name] = shared + 1
+                if (free != top.getText("T", effective)) editor.updateObject(field.top, editor.withEntry(top, "T", PdfString(PdfText.encodeTextString(free))))
             }
             for ((name, font) in field.fonts) {
                 val there = fonts[name]
