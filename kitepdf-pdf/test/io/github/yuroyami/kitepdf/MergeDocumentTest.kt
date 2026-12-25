@@ -324,6 +324,24 @@ class MergeDocumentTest {
     }
 
     @Test
+    fun an_array_of_actions_that_is_an_object_is_copied_once() {
+        fun uri(name: String, next: String = "") = "<< /S /URI /URI (https://example.org/$name) $next >>"
+        fun pair(name: String, next: Int) = "[${uri("$name/a", "/Next $next 0 R")} ${uri("$name/b", "/Next $next 0 R")}]"
+        // Each level names the next one twice, and the last names itself.
+        val levels = 40
+        val doc = merged(TestPdf.onePage(""), withAction(uri("start", "/Next 6 0 R"), *Array(levels) { pair("$it", minOf(7 + it, 5 + levels)) }))
+        assertTrue(doc.rawBytes.size < 20_000, "${doc.rawBytes.size} bytes")
+        assertEquals("https://example.org/start", doc.pages[1].annotations.single().uri)
+        val text = doc.rawBytes.decodeToString()
+        for (level in 0 until levels) assertEquals(1, Regex("example.org/$level/b").findAll(text).count(), "level $level")
+        val first = doc.pages[1].annotations.single().raw.getDict("A", doc)?.getArray("Next", doc)
+        assertEquals(2, first?.items?.size)
+        // An array cannot stand for an action to a page left behind, however it is written.
+        val skipped = merged(TestPdf.onePage(""), withAction("<< /S /GoTo /D [99 0 R /Fit] /Next 6 0 R >>", "[${uri("next")}]"))
+        assertNull(skipped.pages[1].annotations.single().action)
+    }
+
+    @Test
     fun an_order_of_layers_that_shares_its_parts_is_copied_once() {
         val levels = 30
         fun source() = TestPdf.build(

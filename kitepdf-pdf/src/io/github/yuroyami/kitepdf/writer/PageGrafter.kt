@@ -282,21 +282,32 @@ internal class PageGrafter(private val editor: PdfEditor) {
         }
 
         /**
-         * Each action that the source names by reference, as this copy names it, or null for one that is
-         * left out. The chains of many actions may share their rest, so each is copied once, as an object of
-         * its own: written out at each place, 18 levels of two `/Next` entries each gave 14 MB. The reference
-         * holds a number below zero, which no source has, and [local] leads it to the object of the target.
+         * Each action that the source names by reference, and each array of them, as this copy names it, or
+         * null for one that is left out. The chains of many actions may share their rest, so each is copied
+         * once, as an object of its own: written out at each place, 18 levels of two `/Next` entries each
+         * gave 14 MB. The reference holds a number below zero, which no source has, and [local] leads it to
+         * the object of the target.
          */
         private val actions = HashMap<Long, PdfObject?>()
 
         private fun action(value: PdfObject, depth: Int): PdfObject? {
             if (depth > MAX_DEPTH) return null
-            if (value !is PdfReference) return ownAction(value, depth)
-            val number = value.objectNumber
+            return if (value is PdfReference) once(value.objectNumber) { ownAction(value, depth) } else ownAction(value, depth)
+        }
+
+        /** The `/Next` entry [raw]: one action, or an array of them, which may be an object that many actions name (12.6.2). */
+        private fun nextActions(raw: PdfObject, depth: Int): PdfObject? {
+            val list = missingAsNull { raw.resolve(refs) } as? PdfArray ?: return action(raw, depth)
+            fun own() = PdfArray(list.items.mapNotNull { action(it, depth) }).takeIf { it.items.isNotEmpty() }
+            return if (raw is PdfReference) once(raw.objectNumber) { own() } else own()
+        }
+
+        /** What [make] gives for the object [number] of the source, copied once. */
+        private fun once(number: Long, make: () -> PdfObject?): PdfObject? {
             if (number in actions) return actions[number]
             actions[number] = null // an action that leads back to itself ends there
-            val own = ownAction(value, depth)
-            if (own !is PdfDictionary) return own.also { actions[number] = it }
+            val own = make()
+            if (own !is PdfDictionary && own !is PdfArray) return own.also { actions[number] = it }
             val copy = PdfReference(-1L - number, 0)
             val target = editor.allocateReference().objectNumber
             local[copy.objectNumber] = target
@@ -307,15 +318,13 @@ internal class PageGrafter(private val editor: PdfEditor) {
 
         private fun ownAction(value: PdfObject, depth: Int): PdfObject? {
             val dict = missingAsNull { value.resolve(refs) } as? PdfDictionary ?: return null
-            val next = dict.resolved("Next", refs)?.let { n ->
-                if (n is PdfArray) PdfArray(n.items.mapNotNull { action(it, depth + 1) }).takeIf { it.items.isNotEmpty() } else action(n, depth + 1)
-            }
+            val next = dict["Next"]?.let { nextActions(it, depth + 1) }
             val out = LinkedHashMap(dict.map)
             out.remove("Next")
             if (dict.getName("S", refs) == "GoTo") {
                 // The structure destination names the structure tree, which stays behind.
                 out.remove("SD")
-                out["D"] = explicit(dict["D"]) ?: return next.takeIf { it !is PdfArray }
+                out["D"] = explicit(dict["D"]) ?: return next.takeIf { dict.resolved("Next", refs) !is PdfArray }
             }
             next?.let { out["Next"] = it }
             return PdfDictionary(out)
