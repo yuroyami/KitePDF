@@ -217,6 +217,30 @@ public class KitePageRasterizer(
         }.also { kotlinx.coroutines.currentCoroutineContext().ensureActive() }
     }
 
+    private fun keyOf(
+        page: KitePage, widthPx: Int, heightPx: Int, background: Color, hairlineWidthPx: Float, theme: ReaderTheme?,
+        skipWidgets: Boolean, canvasDecorator: KiteCanvasDecorator?, region: IntRect?, contentVersion: Int,
+    ) = PageBitmapCache.Key(
+        pageIdentity = page,
+        w = widthPx,
+        h = heightPx,
+        bgArgb = paperColor(background, theme).toArgb(),
+        theme = theme,
+        hairlineBits = hairlineWidthPx.toRawBits(),
+        withoutWidgets = skipWidgets,
+        canvasDecorator = canvasDecorator,
+        fontEnvironment = textMeasurer,
+        region = region,
+        contentVersion = contentVersion,
+    )
+
+    /** What [rasterizeCachedOffMain] would find in [cache] for the same page, without drawing or waiting. */
+    internal fun cachedOrNull(
+        cache: PageBitmapCache?, page: KitePage, widthPx: Int, heightPx: Int, background: Color, hairlineWidthPx: Float, theme: ReaderTheme?,
+        skipWidgets: Boolean = false, canvasDecorator: KiteCanvasDecorator? = null, contentVersion: Int = 0,
+    ): PageRaster? = cache?.get(keyOf(page, widthPx, heightPx, background, hairlineWidthPx, theme, skipWidgets, canvasDecorator, null, contentVersion))
+        ?.let { PageRaster(it.bitmap, fresh = false, it.fonts) }
+
     /**
      * [rasterizeOffMain] through [cache]: a hit returns the cached bitmap at once, a miss
      * waits for a slot of [rasterGate] at [priority], then rasterizes and inserts.
@@ -238,21 +262,7 @@ public class KitePageRasterizer(
         region: IntRect? = null,
         contentVersion: Int = 0,
     ): PageRaster {
-        val key = cache?.let {
-            PageBitmapCache.Key(
-                pageIdentity = page,
-                w = widthPx,
-                h = heightPx,
-                bgArgb = paperColor(background, theme).toArgb(),
-                theme = theme,
-                hairlineBits = hairlineWidthPx.toRawBits(),
-                withoutWidgets = skipWidgets,
-                canvasDecorator = canvasDecorator,
-                fontEnvironment = textMeasurer,
-                region = region,
-                contentVersion = contentVersion,
-            )
-        }
+        val key = cache?.let { keyOf(page, widthPx, heightPx, background, hairlineWidthPx, theme, skipWidgets, canvasDecorator, region, contentVersion) }
         if (cache != null && key != null) cache.get(key)?.let { return PageRaster(it.bitmap, fresh = false, it.fonts) }
         return rasterGate.withPermit(priority) {
             // Another raster of the same page may have filled the cache while this one waited.

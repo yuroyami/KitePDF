@@ -1075,6 +1075,8 @@ private fun PageSlotContent(
  */
 @Composable
 private fun AnimatedImages(state: KiteDocViewState, page: KitePage, pageIndex: Int, rasterized: Boolean) {
+    // Read while the images play, so they go on where they are when the app changes how the viewer draws (#1412).
+    val waitsForBitmap by rememberUpdatedState(rasterized)
     LaunchedEffect(state, page) {
         // A page whose content is out of memory waits for the render that brings it back, and never brings it back itself.
         while (!page.isContentLoaded) {
@@ -1098,8 +1100,8 @@ private fun AnimatedImages(state: KiteDocViewState, page: KitePage, pageIndex: I
                     if (changed) state.showAnimationFrames(page, animations)
                     // Every loop played: the last frames stay until the slot goes.
                     if (animations.all { it.isFinished(elapsed) }) awaitCancellation()
-                    if (rasterized) {
-                        snapshotFlow { state.isDrawn(page) || pageIndex !in state.visiblePages }.first { it }
+                    if (waitsForBitmap) {
+                        snapshotFlow { !waitsForBitmap || state.isDrawn(page) || pageIndex !in state.visiblePages }.first { it }
                         backOnComposeThread()
                     }
                     elapsed = withFrameMillis { it } - start
@@ -1482,8 +1484,13 @@ private fun KitePageRaster(
         }
         render = KitePageRenderState.Loading
         // A page that moves starts with the frame of its time, so its still picture does not flash
-        // first (#1378). Its frames are never asked for again, so they stay out of the cache.
-        val known = if (page.isContentLoaded) state?.playedMotionOf(page) else null
+        // first (#1378). Its frames are never asked for again, so they stay out of the cache. A page that
+        // is in the cache and has not moved yet shows at once, and is asked whether it moves after that.
+        val ready = if (state?.motionKeptOf(page) != null) null else rasterizer.cachedOrNull(
+            cache, page, raster.width, raster.height, colors.pageBackground, hairline, colors.theme,
+            skipWidgets = drawsFormLayer, canvasDecorator = spec.canvasDecorator, contentVersion = contentVersion,
+        )
+        val known = if (ready == null && page.isContentLoaded) state?.playedMotionOf(page) else null
         suspend fun draw(drawn: KitePage, store: PageBitmapCache?): PageRaster? {
             val result = rasterizer.rasterizeCachedOrNull(
                 store, drawn, raster.width, raster.height,
@@ -1497,7 +1504,7 @@ private fun KitePageRaster(
             return result
         }
         var time = known?.timeNow() ?: 0L
-        val result = if (known != null) draw(known.motion.at(time), null) else draw(page, cache)
+        val result = ready ?: if (known != null) draw(known.motion.at(time), null) else draw(page, cache)
         if (known != null && result != null) known.bitmap = result.bitmap
         // A failed upgrade, such as a crisp-zoom raster out of memory, keeps the last good
         // bitmap of this page instead of blanking it, and says it failed (#430).
