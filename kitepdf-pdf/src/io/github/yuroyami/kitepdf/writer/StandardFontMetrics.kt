@@ -19,6 +19,8 @@ import io.github.yuroyami.kitepdf.core.font.Standard14Widths
  * column and append an ellipsis when it overflows.
  */
 public fun StandardFont.stringWidth(text: String, fontSize: Double, fallbackWidth: Int = 500): Double {
+    // A zero width space draws nothing (#1410).
+    if (PdfText.ZERO_WIDTH_SPACE in text) return stringWidth(text.filter { it != PdfText.ZERO_WIDTH_SPACE }, fontSize, fallbackWidth)
     SymbolText.of(this)?.let { symbols -> return text.sumOf { symbols.width(symbols.codeOrDefault(it)) } / 1000.0 * fontSize }
     var total = 0
     for (ch in text) {

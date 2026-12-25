@@ -48,7 +48,10 @@ public class EmbeddedFont private constructor(
      */
     public fun hasGlyph(codePoint: Int): Boolean = glyphIdForCodePoint(codePoint) != 0
 
-    /** One glyph a character, in the order of the string, with no shaping. A tab or a line break is a space, as in [ContentStreamBuilder.showText]. */
+    /**
+     * One glyph a character, in the order of the string, with no shaping. A tab or a line break is a
+     * space, as in [ContentStreamBuilder.showText], and a zero width space has no glyph.
+     */
     override fun layOut(text: String): PdfGlyphLine = layOutLine(PdfText.oneLine(text))
 
     private fun layOutLine(text: String): PdfGlyphLine {
@@ -59,12 +62,13 @@ public class EmbeddedFont private constructor(
             val pair = text[i].isHighSurrogate() && i + 1 < text.length && text[i + 1].isLowSurrogate()
             val character = text.substring(i, i + if (pair) 2 else 1)
             val cp = if (pair) 0x10000 + ((character[0].code - 0xD800) shl 10) + (character[1].code - 0xDC00) else character[0].code
+            i += character.length
+            if (cp == PdfText.ZERO_WIDTH_SPACE.code) continue
             val gid = glyphIdForCodePoint(cp)
             glyphs += PdfGlyph(gid, x, text = character)
             x += kotlin.math.round(ttf.advanceWidth(gid) * 1000.0 / ttf.unitsPerEm)
-            i += character.length
         }
-        return PdfGlyphLine(glyphs, x)
+        return PdfGlyphLine(glyphs, x, actualText = text.takeIf { PdfText.ZERO_WIDTH_SPACE in it })
     }
 
     /** True for OpenType/CFF (`.otf`) fonts (embedded as CIDFontType0); false for TrueType. */
@@ -168,15 +172,21 @@ internal class EmbeddedFontUsage {
      */
     val gidToUnicode = HashMap<Int, String>()
 
+    /** The glyphs that were first drawn for no text of their own. They stay so in the map, for the runs already drawn (#1409). */
+    private val textless = HashSet<Int>()
+
+    /** The text that a reader takes [gid] for by the map, empty for a glyph without one of its own, or null when it was not drawn yet. */
+    fun textOf(gid: Int): String? = gidToUnicode[gid] ?: if (gid in textless) "" else null
+
     fun record(gid: Int, codePoint: Int) {
-        usedGids.add(gid)
-        if (gid != 0 && codePoint > 0) gidToUnicode.getOrPut(gid) { codePointString(codePoint) }
+        if (codePoint > 0) record(gid, codePointString(codePoint)) else usedGids.add(gid)
     }
 
     /** [gid] drawn for [text]; an empty [text] is a later glyph of a cluster and maps to nothing. */
     fun record(gid: Int, text: String) {
         usedGids.add(gid)
-        if (gid != 0 && text.isNotEmpty() && text != "\u0000") gidToUnicode.getOrPut(gid) { text }
+        if (gid == 0 || text == "\u0000" || textOf(gid) != null) return
+        if (text.isEmpty()) textless += gid else gidToUnicode[gid] = text
     }
 
     /**
@@ -186,7 +196,7 @@ internal class EmbeddedFontUsage {
      */
     fun texts(): Map<Int, String> = usedGids.filter { it != 0 }.associateWith { gidToUnicode[it].orEmpty() }
 
-    private fun codePointString(cp: Int): String =
+    fun codePointString(cp: Int): String =
         if (cp < 0x10000) cp.toChar().toString()
         else charArrayOf((0xD800 + ((cp - 0x10000) ushr 10)).toChar(), (0xDC00 + ((cp - 0x10000) and 0x3FF)).toChar()).concatToString()
 }

@@ -73,7 +73,7 @@ public fun ContentStreamBuilder.shapedText(
  * [text] laid out in the box whose lower left corner is ([x], [y]), [width] wide and [height]
  * high (#945). Each line is shaped as [shapedText] shapes one.
  *
- * Lines break after a space, after a hyphen or dash, and around CJK ideographs, and at each
+ * Lines break after a space or a zero width space (U+200B), after a hyphen or dash, and around CJK ideographs, and at each
  * line feed, which starts a new paragraph. A word wider than the line breaks at its hyphenation
  * points for [language] (a BCP 47 tag, such as `en-US`; null for none) with a hyphen added, and
  * otherwise between its characters. Thai, Lao, Khmer and Burmese break at the words that a breaker of
@@ -211,7 +211,7 @@ internal fun breakLines(para: String, maxWidth: Double, hyphenator: Hyphenator?,
         val (us, ue) = units[i]
         val from = if (pendingStart >= 0) pendingStart else us
         var end = ue
-        while (end > from && para[end - 1].isWhitespace()) end--
+        while (end > from && (para[end - 1].isWhitespace() || para[end - 1] == ZERO_WIDTH_SPACE)) end--
         // How much of the unit shows whether it fits: all of it, or a first part that is too wide by far.
         var upTo = minOf(from + FIRST_PART, end)
         var width = widthOf(from, upTo)
@@ -245,6 +245,9 @@ internal fun breakLines(para: String, maxWidth: Double, hyphenator: Hyphenator?,
     if (lineStart < para.length) out += BrokenLine(lineStart, para.substring(lineStart).trimEnd())
     return out
 }
+
+/** Draws nothing, and a line may end after it (UAX #14, LB8; #1410). */
+private const val ZERO_WIDTH_SPACE = '\u200B'
 
 /** The characters of a unit that are measured first, about a line of a book. */
 private const val FIRST_PART = 64
@@ -294,7 +297,7 @@ private fun characterSplit(widthOf: (String) -> Double, word: String, maxWidth: 
 }
 
 /**
- * The break units of [para], each a range of it: a unit ends after its spaces, after a hyphen,
+ * The break units of [para], each a range of it: a unit ends after its spaces of any width, after a hyphen,
  * dash or slash that letters follow, and a CJK ideograph is a unit of its own. Closing
  * punctuation stays with the ideograph before it, and opening punctuation goes with what
  * follows it, whatever that is, so no line ends with it (UAX #14, LB13 and LB14; #1130).
@@ -307,9 +310,9 @@ private fun breakUnits(para: String): List<Pair<Int, Int>> {
     while (i < para.length) {
         val c = para[i]
         when {
-            c == ' ' || c == '　' -> {
+            c == ' ' || c == '　' || c == ZERO_WIDTH_SPACE -> {
                 var j = i
-                while (j < para.length && (para[j] == ' ' || para[j] == '　')) j++
+                while (j < para.length && (para[j] == ' ' || para[j] == '　' || para[j] == ZERO_WIDTH_SPACE)) j++
                 cut(j); i = j
                 continue
             }

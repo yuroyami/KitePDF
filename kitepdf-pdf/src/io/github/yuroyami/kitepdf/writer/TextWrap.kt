@@ -2,7 +2,7 @@ package io.github.yuroyami.kitepdf.writer
 
 /**
  * Breaks a paragraph into lines for a form field and a free text annotation. A line ends after a
- * space, or beside an ideograph, a kana or a Hangul syllable, except before a closing mark and after
+ * space or a zero width space, or beside an ideograph, a kana or a Hangul syllable, except before a closing mark and after
  * an opening one (UAX #14). What is wider than the box between two such places is cut between characters.
  *
  * The length of a line is searched for by doubling and then by halves, and no measurement goes far past the
@@ -86,8 +86,8 @@ internal object TextWrap {
     private fun mayBreak(text: String, i: Int): Boolean {
         val next = text[i]
         val last = text[i - 1]
-        if (next == ' ') return false
-        if (last == ' ') return true
+        if (next == ' ' || next == PdfText.ZERO_WIDTH_SPACE) return false
+        if (last == ' ' || last == PdfText.ZERO_WIDTH_SPACE) return true
         return mayCut(text, i) && (isIdeographic(text, i) || isIdeographic(text, i - 1)) && next !in CLOSING && last !in OPENING
     }
 

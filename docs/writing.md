@@ -250,7 +250,7 @@ PdfBuilder().page {
 - Each word runs through the font's GSUB with the shaper of its script: Arabic joining forms, Indic, Khmer, Myanmar and the Universal Shaping Engine. Marks attach by their GPOS anchors, and pairs kern.
 - A line is put in display order by the Unicode bidi algorithm (UAX #9). `direction` sets the paragraph direction; by default it comes from the first strong character.
 - Each glyph maps to the characters it stands for in the font's `/ToUnicode`, so `pdftotext` and KitePDF read the text back in logical order. A line that the map cannot give back gets an `/ActualText`, for example when one glyph id stands for two clusters.
-- `paragraph` breaks lines after spaces, after hyphens and dashes, and around CJK ideographs, and starts a paragraph at each line feed. A word wider than the line breaks at its hyphenation points for `language`, with a hyphen added, or else between its characters.
+- `paragraph` breaks lines after spaces, after a zero width space (U+200B), which draws nothing, after hyphens and dashes, and around CJK ideographs, and starts a paragraph at each line feed. A word wider than the line breaks at its hyphenation points for `language`, with a hyphen added, or else between its characters.
 - `align` is `Start` (the default), `End`, `Left`, `Right`, `Center` or `Justify`. `Start` and `End` follow the paragraph direction, and `Justify` leaves the last line of each paragraph at its start.
 - The result gives the number of lines, the height they took, the last baseline and the overflow.
 

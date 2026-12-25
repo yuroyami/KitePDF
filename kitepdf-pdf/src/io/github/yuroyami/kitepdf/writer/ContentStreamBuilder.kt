@@ -459,13 +459,17 @@ public class ContentStreamBuilder internal constructor(
         op("BDC")
     }
 
-    /** Whether a glyph of [glyphs] stands for other text than the map of [usage], or an earlier glyph of the run, gives its id. */
+    /**
+     * Whether a glyph of [glyphs] stands for other text than the map of [usage], or an earlier glyph of
+     * the run, gives its id, or for none, as a later glyph of a cluster does: the map can give no
+     * empty text, and readers write U+FFFD for a glyph that is not in it (#1409).
+     */
     private fun ambiguous(usage: EmbeddedFontUsage, glyphs: List<PdfGlyph>): Boolean {
         val run = HashMap<Int, String>()
         for (g in glyphs) {
-            val known = usage.gidToUnicode[g.gid] ?: run[g.gid]
-            if (known != null && known != g.text) return true
-            if (g.text.isNotEmpty()) run.getOrPut(g.gid) { g.text }
+            val known = usage.textOf(g.gid) ?: run[g.gid]
+            if (g.text.isEmpty() || known != null && known != g.text) return true
+            run.getOrPut(g.gid) { g.text }
         }
         return false
     }
@@ -489,18 +493,21 @@ public class ContentStreamBuilder internal constructor(
      * In an embedded font a tab and a line break draw as a space, since `Tj` shows one line. A
      * character that the font lacks draws the font's empty box, and the text gets an `/ActualText`
      * (ISO 32000-1, 14.9.4), so it copies and searches as it was written; [EmbeddedFont.hasGlyph]
-     * tells beforehand (#1091).
+     * tells beforehand (#1091). A zero width space draws nothing and stays in the text the same way (#1410).
      */
     public fun showText(text: String): ContentStreamBuilder {
         val emb = currentEmbedded
-        if (emb == null) { string(text); return op("Tj") }
-        val line = PdfText.oneLine(text)
-        var missing = false
-        forEachCodePoint(line) { if (!emb.font.hasGlyph(it)) missing = true }
-        if (missing) openSpan(line)
-        embeddedString(emb, line)
+        val line = if (emb == null) text else PdfText.oneLine(text)
+        val shown = line.filter { it != PdfText.ZERO_WIDTH_SPACE }
+        var other = shown.length < line.length
+        if (emb != null) forEachCodePoint(shown) { cp ->
+            val known = emb.usage.textOf(emb.font.glyphIdForCodePoint(cp))
+            if (!emb.font.hasGlyph(cp) || known?.isEmpty() == true) other = true
+        }
+        if (other) openSpan(line)
+        if (emb == null) string(shown) else embeddedString(emb, shown)
         op("Tj")
-        return if (missing) op("EMC") else this
+        return if (other) op("EMC") else this
     }
 
     /**
