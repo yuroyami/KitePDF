@@ -56,6 +56,7 @@ for (link in page.hyperlinks) {
 - Abbreviated and expanded path geometry.
 - Glyph runs, with embedded TrueType and OpenType CFF fonts, TTC faces and obfuscated font resources.
 - Resource dictionaries.
+- Markup compatibility: `mc:AlternateContent` gives the first `mc:Choice` that names only XPS and OpenXPS namespaces, or else the `mc:Fallback`. `mc:Ignorable` and `mc:ProcessContent` apply to elements and attributes of other namespaces.
 - Solid color brushes, gradient brushes with each spread method (pad, reflect and repeat), image brushes and visual brushes, with transforms and clipping.
 - An image brush whose `ImageSource` names an ICC profile with `{ColorConvertedBitmap image profile}` reads its RGB samples through that profile. A profile for grey or CMYK samples is not applied yet.
 

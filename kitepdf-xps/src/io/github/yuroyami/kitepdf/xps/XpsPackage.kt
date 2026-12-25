@@ -68,6 +68,9 @@ internal class XpsPackage(
         zip.readPrefix(name, maxBytes)
     }.getOrNull()
 
+    /** The text of a part, with the markup compatibility rules applied (#1363). */
+    private fun markup(bytes: ByteArray): String = XpsCompatibility.apply(TextEncoding.decode(bytes))
+
     /**
      * The root element of [part] with its attributes and without children, read from the first
      * bytes of the part only. Null when those bytes hold no whole start tag (#385).
@@ -75,7 +78,7 @@ internal class XpsPackage(
     fun rootTag(part: String): KiteXmlNode.Element? {
         val head = readPrefix(part, ROOT_TAG_BYTES) ?: return null
         // The tokenizer of the full parse, so the tag reads the same either way.
-        val tag = KiteXml.tokenize(TextEncoding.decode(head)).firstOrNull { it is KiteXmlToken.Open } as KiteXmlToken.Open?
+        val tag = KiteXml.tokenize(markup(head)).firstOrNull { it is KiteXmlToken.Open } as KiteXmlToken.Open?
         return tag?.let { KiteXmlNode.Element(it.name, it.attrs) }
     }
 
@@ -88,7 +91,7 @@ internal class XpsPackage(
         val key = part.lowercase()
         lock.withLock { pages.get(key) }?.let { return it.root }
         val bytes = read(part) ?: return null
-        val root = runCatching { KiteXml.parse(TextEncoding.decode(bytes)).elements().firstOrNull() }.getOrNull()
+        val root = runCatching { KiteXml.parse(markup(bytes)).elements().firstOrNull() }.getOrNull()
             ?.takeIf { it.tag == "fixedpage" } ?: return null
         lock.withLock { pages.put(key, ParsedPage(root, bytes.size.toLong())) }
         return root
@@ -112,7 +115,7 @@ internal class XpsPackage(
     }
 
     fun xml(part: String): KiteXmlNode.Element? = read(part)?.let { bytes ->
-        runCatching { KiteXml.parse(TextEncoding.decode(bytes)).elements().firstOrNull() }.getOrNull()
+        runCatching { KiteXml.parse(markup(bytes)).elements().firstOrNull() }.getOrNull()
     }
 
     fun sequencePart(): String? {

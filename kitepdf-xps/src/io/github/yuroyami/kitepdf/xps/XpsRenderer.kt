@@ -166,8 +166,8 @@ internal class XpsRenderer(
                             "path" -> drawPath(el, base, scope, canvas, ctm, depth)
                             "glyphs" -> drawGlyphs(el, base, scope, canvas, ctm, depth)
                             "alternatecontent" -> {
-                                // Unknown extension choices are not understood. The
-                                // standard fallback is the usable content, MCE §10.
+                                // XpsCompatibility has chosen already. One is left here only when the
+                                // page does not declare its prefix, and then its fallback is what is usable.
                                 val fallback = el.elements().firstOrNull { it.tag == "fallback" }
                                 for (child in fallback?.elements().orEmpty()) walk(child, base, scope, canvas, ctm, depth + 1)
                             }
