@@ -3759,6 +3759,7 @@ public class EpubPage internal constructor(
      *
      * Order is the page's own top-to-bottom, which is document order for
      * everything except boxes deliberately overlapped by absolute positioning.
+     * An absolute box with no `top` or `bottom` reads where it stands in the document.
      *
      * ```kotlin
      * for (item in page.readingOrder()) speak(item.role, item.text)
@@ -3815,7 +3816,7 @@ public class EpubPage internal constructor(
             for (img in line.images) {
                 if (!part.holds(img.x) || img.alt?.isEmpty() == true) continue   // decorative
                 val box = movedRect(inlineImageRect(page, line, img), displayTransformAt(page, line.paintRank))
-                out.add(line.yTop to KiteReadingItem(KiteRole.IMAGE, img.alt.orEmpty(), bounds = box))
+                out.add(line.readTop to KiteReadingItem(KiteRole.IMAGE, img.alt.orEmpty(), bounds = box))
             }
         }
         flushText()
@@ -3824,7 +3825,7 @@ public class EpubPage internal constructor(
             val sem = img.semantics ?: continue
             if (sem.hidden) continue
             val box = movedRect(imageRect(page, img), displayTransformAt(page, img.contentRank))
-            out.add(img.y to KiteReadingItem(KiteRole.IMAGE, sem.label.orEmpty(), sourceType = sem.epubType, bounds = box))
+            out.add(img.readTop to KiteReadingItem(KiteRole.IMAGE, sem.label.orEmpty(), sourceType = sem.epubType, bounds = box))
         }
         return out.sortedBy { it.first }.map { it.second }
     }
@@ -3936,7 +3937,7 @@ public class EpubPage internal constructor(
                 val before = out.size
                 // A floated span is part of the paragraph's text, so a drop cap and the letters after it are one word.
                 val inText = b.style.fromLine && b is BlockBox && b.children.all { it is TextBlockBox }
-                for (l in own) if (l in shown) { if (inText) read(l, owner, top) else read(l, l.owner, l.yTop) }
+                for (l in own) if (l in shown) { if (inText) read(l, owner, top) else read(l, l.owner, l.readTop) }
                 boxRead = out.size > before
                 if (inText && boxRead) out.last().end = item.after
                 if (rtl) to = minOf(to, item.x) else from = maxOf(from, if (aside) item.x else b.x + b.borderBoxWidth)
@@ -3948,7 +3949,7 @@ public class EpubPage internal constructor(
         }
         val inner = HashSet<PositionedLine>()
         for (line in page.lines) for (b in line.boxes) linesOf(b, inner)
-        for (line in page.lines) if (line !in inner) read(line, line.owner, line.yTop)
+        for (line in page.lines) if (line !in inner) read(line, line.owner, line.readTop)
         return out
     }
 

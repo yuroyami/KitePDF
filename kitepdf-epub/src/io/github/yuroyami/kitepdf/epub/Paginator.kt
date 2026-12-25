@@ -59,6 +59,7 @@ internal object Paginator {
      */
     fun paginateFixed(root: BlockBox, pageWidth: Double, pageHeight: Double, hits: Boolean = false): PageRender {
         numberPaintOrder(root)
+        setReadTops(root, null)
         val lines = ArrayList<PositionedLine>()
         val images = ArrayList<ImageBox>()
         val deco = ArrayList<LayoutBox>()
@@ -80,6 +81,7 @@ internal object Paginator {
      */
     fun paginateScrolled(root: BlockBox, pageWidth: Double, minHeight: Double, margin: Double, hits: Boolean = false): PageRender {
         numberPaintOrder(root)
+        setReadTops(root, null)
         val lines = ArrayList<PositionedLine>()
         val images = ArrayList<ImageBox>()
         val deco = ArrayList<LayoutBox>()
@@ -114,6 +116,7 @@ internal object Paginator {
         // but the per-page budget is the physical page WIDTH (columns).
         val pageContentHeight = (if (vertical) pageWidth else pageHeight) - 2 * margin
         numberPaintOrder(root)
+        setReadTops(root, null)
         val lines = ArrayList<PositionedLine>()
         val images = ArrayList<ImageBox>()
         val deco = ArrayList<LayoutBox>()
@@ -129,6 +132,7 @@ internal object Paginator {
         gatherUnits(root, emptyList(), ordered, pageContentHeight)
         val firstOf = HashMap<LayoutBox, Unit_>()
         val lastOf = HashMap<LayoutBox, Unit_>()
+        ordered.forEachIndexed { i, u -> u.index = i }
         for (u in ordered) for (b in u.chain) {
             if (b !in firstOf) firstOf[b] = u
             lastOf[b] = u
@@ -189,7 +193,8 @@ internal object Paginator {
 
         return starts.indices.map { p ->
             val start = starts[p]; val end = start + pageContentHeight
-            val us = buckets[p]
+            // The pages fill from the top, but an absolute box that keeps its static position reads there.
+            val us = buckets[p].sortedWith(compareBy<Unit_> { it.line?.readTop ?: it.image?.readTop ?: it.top }.thenBy { it.index })
             val pageLines = ArrayList<PositionedLine>()
             val pageImages = ArrayList<ImageBox>()
             for (u in us) {
@@ -272,6 +277,9 @@ internal object Paginator {
         /** The boxes around the unit, from the root down to [owner]. */
         val chain: List<LayoutBox>,
     ) {
+        /** The place of the unit in tree order. */
+        var index = 0
+
         /** A block this unit starts forces a page break before it. */
         var breakBefore = false
 
@@ -347,6 +355,28 @@ internal object Paginator {
             }
             // An image paints its own background and border (CSS 2.1, 14.2, #101).
             is ImageBox -> { if (decorated(box.style)) deco.add(box); images.add(box) }
+        }
+    }
+
+    /**
+     * Sets where the lines and the block images under [box] read, from the top of the document. An
+     * absolute box with no `top` or `bottom` reads whole at its static position, without its own
+     * margin, so a heading moved off the page still reads before the text after it (#1170). [at] is
+     * that position of the box around [box], if any. Two places a rounding apart are one, so there
+     * the document's order decides.
+     */
+    private fun setReadTops(box: LayoutBox, at: Double?) {
+        fun rounded(y: Double) = kotlin.math.floor(y * 1000 + 0.5) / 1000
+        val top = at ?: box.staticMargin?.let { box.y - it }
+        when (box) {
+            is BlockBox -> for (c in box.children) setReadTops(c, top)
+            is TableBox -> for (r in box.rows) for (cell in r.cells) setReadTops(cell, top)
+            is TableRowBox -> {}
+            is TextBlockBox -> for (l in box.lines) {
+                l.readTop = rounded(top ?: l.yTop)
+                for (b in l.boxes) setReadTops(b, top)
+            }
+            is ImageBox -> box.readTop = rounded(top ?: box.y)
         }
     }
 

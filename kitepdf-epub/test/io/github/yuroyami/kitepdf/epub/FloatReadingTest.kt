@@ -103,6 +103,17 @@ class FloatReadingTest {
     }
 
     @Test
+    fun an_absolute_heading_with_no_top_reads_at_its_place_in_the_document() {
+        // The title page of Standard Ebooks: the words stand off the page, under a picture of them.
+        val hidden = "position:absolute;left:-999em"
+        val body = """<h1 style="$hidden;margin:3em 0">The Title</h1><p style="$hidden;margin:0">By the Author</p>""" +
+            """<h2 style="$hidden;margin:2em 0">Part One</h2><p style="margin:0">First.</p><p>Second.</p>"""
+        val order = listOf("The Title", "By the Author", "Part One", "First.", "Second.")
+        assertEquals(order, page(body).readingOrder().map { it.text })
+        assertEquals(order, copied(body).split("\n\n"))
+    }
+
+    @Test
     fun a_hidden_drop_cap_stays_silent() {
         val html = """<p><span aria-hidden="true" style="float:left">T</span>he first.</p>"""
         assertEquals(listOf("he first."), page(html).readingOrder().map { it.text })

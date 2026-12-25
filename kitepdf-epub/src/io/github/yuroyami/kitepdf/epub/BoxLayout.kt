@@ -614,6 +614,7 @@ internal class BoxLayout(
             else -> pending.anchor.y + pending.dy + s.marginTopPt
         }
         if (newX != box.x || newY != box.y) shiftSubtree(box, newX - box.x, newY - box.y)
+        box.staticMargin = if (top == null && bottom == null) s.marginTopPt else null
     }
 
     /** The content width [width] between the `min-width` and the `max-width` of [s], of which the first wins (CSS 2.1, 10.4). */
