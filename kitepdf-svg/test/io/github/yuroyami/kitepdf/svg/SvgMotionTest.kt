@@ -76,6 +76,42 @@ class SvgMotionTest {
         assertEquals(40, chained.lefts(2_000).single())
     }
 
+    /** A timer that nobody sees goes on starting what somebody does, also through another one, and one that animates nothing at all. */
+    @Test
+    fun a_hidden_timer_goes_on() {
+        val hidden = "<defs><rect><animate id='p' attributeName='x' to='5' begin='0s;p.end+1s' dur='1s'/><set id='q' attributeName='y' to='1' begin='p.begin' dur='1s'/></rect></defs>"
+        val nothing = "<rect width='1' height='1'><animate id='p' begin='0s;p.end+1s' dur='1s'/><set id='q' begin='p.begin' dur='1s'/></rect>"
+        for (timer in listOf(hidden, nothing)) for (by in listOf("p", "q")) {
+            val motion = motion("$timer<rect y='20' width='10' height='10'><animate attributeName='x' to='100' begin='$by.begin' dur='0.5s'/></rect>")
+            // Where the time stands after each wait between two rounds.
+            val rounds = generateSequence(0L) { motion.nextChange(it) }.zipWithNext().filter { (a, b) -> b - a > 1 }.map { it.second }.take(6).toList()
+            assertTrue(4_000L in rounds, "$by in $timer: $rounds")
+            assertEquals(50, motion.lefts(4_250).last())
+        }
+    }
+
+    /** Animations that start each other need many steps in a long time, and forget the rounds of long ago (#1412). */
+    @Test
+    fun a_loader_never_stops_and_can_go_back() {
+        fun loader() = motion("<rect width='10' height='10'><animate id='a' attributeName='x' to='100' begin='0;b.end' dur='10ms'/><animate id='b' attributeName='y' to='100' begin='a.end' dur='10ms'/></rect>")
+        val motion = loader()
+        // 200 steps for each second.
+        for (second in 0L..4_000L step 500) assertEquals(50, motion.lefts(second * 1_000 + 5).single(), "after $second s")
+        assertEquals(4_000_006L, motion.nextChange(4_000_005))
+        assertEquals(listOf(50, 0, 50), listOf(1_005L, 2_015L, 500_005L).map { motion.lefts(it).single() }, "times that are long gone")
+        // A jump that takes more steps than one question may: the next one goes on from there.
+        val late = loader()
+        for (more in 0L..4L) assertEquals(6_000_006L + more, late.nextChange(6_000_005 + more))
+        assertEquals(90, late.lefts(6_000_009).single())
+    }
+
+    @Test
+    fun animations_that_start_each_other_in_no_time_stand_still() {
+        val motion = motion("<rect width='10' height='10'><animate id='a' attributeName='x' to='100' begin='0;b.end' dur='0.001ms'/><animate id='b' attributeName='y' to='100' begin='a.end' dur='0.001ms'/></rect>")
+        motion.lefts(60_000)
+        assertNull(motion.nextChange(60_000))
+    }
+
     @Test
     fun a_tap_starts_what_waits_for_it_and_leaves_the_motion_before_as_it_was() {
         val before = motion(slide("begin='click' fill='freeze'"))

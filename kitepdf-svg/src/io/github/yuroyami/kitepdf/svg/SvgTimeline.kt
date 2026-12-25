@@ -36,7 +36,7 @@ internal class SvgTimeline private constructor(
         internal val values: MutableMap<String, MutableList<Use>>,
         internal val base: (String) -> Any?,
         internal val sheet: List<CssAnimation>,
-        /** False for an element that nobody can see at any time, such as one in a definition that nothing uses. It moves, and no frame is drawn for it (#1412). */
+        /** False for an element that nobody can see at any time, such as one in a definition that nothing uses. It moves, and no frame is drawn for it, except when it starts or ends one that is seen (#1412). */
         internal val isSeen: Boolean = true,
     )
 
@@ -66,7 +66,30 @@ internal class SvgTimeline private constructor(
         }
     }
 
-    private val schedule = SmilSchedule(timed, inputs)
+    private var schedule = SmilSchedule(timed, inputs)
+
+    /** Runs the schedule up to [time]. One that forgot what was at [from] starts again. */
+    private fun advance(time: Long, from: Long = time) {
+        if (from < schedule.forgotten) schedule = SmilSchedule(timed, inputs)
+        schedule.advance(time)
+    }
+
+    /** The animations that one that somebody sees waits for, and those that these wait for. */
+    private val timers: Set<Int> by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        val places = HashMap<KiteXmlNode.Element, Int>()
+        timed.forEachIndexed { i, t -> places[t.element] = i }
+        val out = HashSet<Int>()
+        val open = ArrayList<Int>()
+        for (target in targets) if (target.isSeen) for (list in target.values.values) list.mapTo(open) { it.index }
+        while (open.isNotEmpty()) {
+            val t = timed[open.removeAt(open.lastIndex)]
+            for (list in listOf(t.begins, t.ends)) for (c in list) {
+                val base = (c as? SmilCondition.Sync)?.let { places[it.base] } ?: continue
+                if (out.add(base)) open += base
+            }
+        }
+        out
+    }
 
     /** The places in [targets], those deepest in the tree first: the box of a group is around what moves in it. */
     val innerFirst: List<Int> by lazy { targets.indices.sortedByDescending { i -> generateSequence(targets[i].element) { it.parent }.count() } }
@@ -78,7 +101,7 @@ internal class SvgTimeline private constructor(
 
     /** What [time] gives each of [targets], in the same order. Null for one that is as it is without animation. */
     fun frames(time: Long): List<Frame?> = lock.withLock {
-        schedule.advance(time)
+        advance(time)
         targets.map { frame(it, time) }
     }
 
@@ -182,7 +205,7 @@ internal class SvgTimeline private constructor(
     /** The value that [time] gives the attribute [name] of [element], as text, or null when no animation gives it one. */
     fun valueOf(element: KiteXmlNode.Element, name: String, time: Long): String? = lock.withLock {
         val target = targets.firstOrNull { it.element === element } ?: return null
-        schedule.advance(time)
+        advance(time)
         val frame = frame(target, time) ?: return null
         frame.attributes[name] ?: frame.properties[name]
     }
@@ -191,8 +214,11 @@ internal class SvgTimeline private constructor(
 
     /** When the picture looks different next after [time], [time] itself while it moves all the time, or null when it never does again by itself. */
     fun nextChange(time: Long): Long? = lock.withLock {
-        schedule.advance(time)
+        advance(time)
+        if (schedule.isBehind) return time
         var next = SMIL_INDEFINITE
+        // One that nobody sees can be what starts one that somebody does.
+        for (i in timers) next = minOf(next, schedule.nextEvent(i, time))
         for (target in targets) if (target.isSeen) {
             for (list in target.values.values) for (use in list) {
                 next = minOf(next, schedule.nextEvent(use.index, time))
@@ -260,7 +286,7 @@ internal class SvgTimeline private constructor(
     fun isAnimation(element: KiteXmlNode.Element): Boolean = timed.any { it.element === element }
 
     fun startTime(element: KiteXmlNode.Element, time: Long): Long? = lock.withLock {
-        schedule.advance(time)
+        advance(time)
         val i = timed.indexOfFirst { it.element === element }
         if (i < 0) null else schedule.startTime(i, time)
     }
@@ -272,7 +298,7 @@ internal class SvgTimeline private constructor(
 
     /** What begins, repeats and ends after [from] and not after [to], in order. */
     fun happenings(from: Long, to: Long): List<Happening> = lock.withLock {
-        schedule.advance(to)
+        advance(to, from)
         val out = ArrayList<Happening>()
         for ((i, t) in timed.withIndex()) for (interval in schedule.intervals(i)) {
             if (interval.begin > to) break
@@ -292,7 +318,8 @@ internal class SvgTimeline private constructor(
 
     /** When something that a script hears of happens next after [time], or null. */
     fun nextHappening(time: Long): Long? = lock.withLock {
-        schedule.advance(time)
+        advance(time)
+        if (schedule.isBehind) return time
         var next = SMIL_INDEFINITE
         for ((i, t) in timed.withIndex()) {
             next = minOf(next, schedule.nextEvent(i, time))
