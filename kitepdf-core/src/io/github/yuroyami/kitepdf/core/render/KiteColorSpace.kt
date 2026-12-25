@@ -11,6 +11,7 @@ import io.github.yuroyami.kitepdf.core.parser.PdfObject
 import io.github.yuroyami.kitepdf.core.parser.PdfReal
 import io.github.yuroyami.kitepdf.core.parser.PdfStream
 import io.github.yuroyami.kitepdf.core.parser.PdfString
+import io.github.yuroyami.kitepdf.core.parser.withDirectValues
 import kotlin.math.pow
 
 /**
@@ -345,14 +346,16 @@ public sealed class KiteColorSpace {
             else -> DeviceGray
         }
 
-        private fun resolveArray(arr: PdfArray, refs: IndirectResolver, depth: Int): KiteColorSpace {
+        private fun resolveArray(array: PdfArray, refs: IndirectResolver, depth: Int): KiteColorSpace {
+            // A number or a name of the array may be a reference (ISO 32000-1, 7.3.10, #1075).
+            val arr = array.withDirectValues(refs)
             val tag = (arr.firstOrNull() as? PdfName)?.value ?: return DeviceGray
             return when (tag) {
                 "DeviceGray", "G" -> DeviceGray
                 "DeviceRGB", "RGB" -> DeviceRGB
                 "DeviceCMYK", "CMYK", "CalCMYK" -> DeviceCMYK
                 "CalGray" -> {
-                    val params = arr.getOrNull(1)?.resolve(refs) as? PdfDictionary
+                    val params = arr.getOrNull(1)?.resolve(refs).directDictionary(refs)
                     CalGray(
                         whitePoint = whitePointOf(params),
                         gamma = (params?.get("Gamma")?.resolve(refs)).let {
@@ -361,7 +364,7 @@ public sealed class KiteColorSpace {
                     )
                 }
                 "CalRGB" -> {
-                    val params = arr.getOrNull(1)?.resolve(refs) as? PdfDictionary
+                    val params = arr.getOrNull(1)?.resolve(refs).directDictionary(refs)
                     CalRGB(
                         whitePoint = whitePointOf(params),
                         gamma = numbersOf(params?.getArray("Gamma"), 3, 1.0),
@@ -373,7 +376,7 @@ public sealed class KiteColorSpace {
                     // /ICCBased [/ICCBased <stream>]: the stream IS the profile,
                     // and its dict carries /N as the component count.
                     val streamObj = arr.getOrNull(1)?.resolve(refs) as? PdfStream
-                    val n = streamObj?.dict?.getInt("N")?.toInt() ?: 3
+                    val n = streamObj?.dict?.withDirectValues(refs)?.getInt("N")?.toInt() ?: 3
                     val profile = streamObj?.let { st ->
                         runCatching { IccProfile.parse(FilterChain.decode(st)) }.getOrNull()
                     }
@@ -403,6 +406,9 @@ public sealed class KiteColorSpace {
                 else -> DeviceGray
             }
         }
+
+        /** The parameters of a CIE-based space, with their numbers direct (#1075). */
+        private fun PdfObject?.directDictionary(refs: IndirectResolver): PdfDictionary? = (this as? PdfDictionary)?.withDirectValues(refs)
 
         private fun resolveSeparation(arr: PdfArray, refs: IndirectResolver, depth: Int): KiteColorSpace {
             // [/Separation name alternateSpace tintTransform]
@@ -438,7 +444,7 @@ public sealed class KiteColorSpace {
             }
 
         private fun resolveLab(arr: PdfArray, refs: IndirectResolver): KiteColorSpace {
-            val params = arr.getOrNull(1)?.resolve(refs) as? PdfDictionary
+            val params = arr.getOrNull(1)?.resolve(refs).directDictionary(refs)
             val wp = params?.getArray("WhitePoint")?.let { wpArr ->
                 DoubleArray(3) { i -> (wpArr.getOrNull(i) as? PdfReal)?.value
                     ?: (wpArr.getOrNull(i) as? PdfInt)?.value?.toDouble() ?: 1.0 }
@@ -478,6 +484,23 @@ public sealed class KiteColorSpace {
             return Indexed(base, hival, lookup)
         }
     }
+}
+
+/** [base] with each colour mapped through [map], a reading theme's colour function (#1068). */
+internal class RecolouredSpace(private val base: KiteColorSpace, private val map: (RgbColor) -> RgbColor) : KiteColorSpace() {
+    override val componentCount: Int get() = base.componentCount
+    override val paintsNothing: Boolean get() = base.paintsNothing
+    override fun toRgb(components: DoubleArray): RgbColor = map(base.toRgb(components))
+    override fun defaultColor(): RgbColor = map(base.defaultColor())
+    override fun componentMin(index: Int): Double = base.componentMin(index)
+    override fun componentMax(index: Int): Double = base.componentMax(index)
+    override fun withIntent(intent: KiteRenderingIntent, blackPointCompensation: Boolean): KiteColorSpace {
+        val space = base.withIntent(intent, blackPointCompensation)
+        return if (space === base) this else RecolouredSpace(space, map)
+    }
+
+    override fun equals(other: Any?): Boolean = other is RecolouredSpace && base == other.base && map === other.map
+    override fun hashCode(): Int = 31 * base.hashCode() + map.hashCode()
 }
 
 /**

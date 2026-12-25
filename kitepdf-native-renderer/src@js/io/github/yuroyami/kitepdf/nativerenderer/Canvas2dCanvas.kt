@@ -268,7 +268,31 @@ public class Canvas2dCanvas(ctx: CanvasRenderingContext2D) : KiteCanvas {
         return "$italic$bold${sizePx}px $family"
     }
 
+    /**
+     * A shading in a knockout group replaces the earlier paints by its own shape, and a gradient end that
+     * is not extended, or a part outside a mesh, has no shape (ISO 32000-1, 11.4.6 and 8.7.4.5.3). A
+     * replacing paint would erase there too, so the shading paints twice: it takes the earlier paints
+     * away at full strength, then paints over the place (#1072).
+     */
     override fun fillShading(
+        shading: KiteShading, ctm: KiteMatrix, clipPath: KitePath?,
+        alpha: Double, blendMode: KiteBlendMode,
+    ) {
+        if (!knockingOut || shadingOperation != null) return paintShading(shading, ctm, clipPath, alpha, blendMode)
+        try {
+            shadingOperation = "destination-out"
+            paintShading(shading, ctm, clipPath, 1.0, KiteBlendMode.Normal)
+            shadingOperation = "source-over"
+            paintShading(shading, ctm, clipPath, alpha, KiteBlendMode.Normal)
+        } finally {
+            shadingOperation = null
+        }
+    }
+
+    /** How the shading that [fillShading] paints now composites in a knockout group, null outside one. */
+    private var shadingOperation: String? = null
+
+    private fun paintShading(
         shading: KiteShading, ctm: KiteMatrix, clipPath: KitePath?,
         alpha: Double, blendMode: KiteBlendMode,
     ) {
@@ -506,7 +530,10 @@ public class Canvas2dCanvas(ctx: CanvasRenderingContext2D) : KiteCanvas {
      * transparent backdrop, where any blend mode gives the paint's own colour (#125).
      */
     private inline fun paint(mode: KiteBlendMode, draw: () -> Unit) {
-        if (knockingOut) {
+        val shading = shadingOperation
+        if (knockingOut && shading != null) {
+            ctx.globalCompositeOperation = shading
+        } else if (knockingOut) {
             val fill = ctx.fillStyle
             val stroke = ctx.strokeStyle
             val alpha = ctx.globalAlpha

@@ -682,6 +682,8 @@ final class io.github.yuroyami.kitepdf/PdfAnnotation { // io.github.yuroyami.kit
         final fun <get-isHidden>(): kotlin/Boolean // io.github.yuroyami.kitepdf/PdfAnnotation.isHidden.<get-isHidden>|<get-isHidden>(){}[0]
     final val isInvisible // io.github.yuroyami.kitepdf/PdfAnnotation.isInvisible|{}isInvisible[0]
         final fun <get-isInvisible>(): kotlin/Boolean // io.github.yuroyami.kitepdf/PdfAnnotation.isInvisible.<get-isInvisible>|<get-isInvisible>(){}[0]
+    final val isNoRotate // io.github.yuroyami.kitepdf/PdfAnnotation.isNoRotate|{}isNoRotate[0]
+        final fun <get-isNoRotate>(): kotlin/Boolean // io.github.yuroyami.kitepdf/PdfAnnotation.isNoRotate.<get-isNoRotate>|<get-isNoRotate>(){}[0]
     final val isNoZoom // io.github.yuroyami.kitepdf/PdfAnnotation.isNoZoom|{}isNoZoom[0]
         final fun <get-isNoZoom>(): kotlin/Boolean // io.github.yuroyami.kitepdf/PdfAnnotation.isNoZoom.<get-isNoZoom>|<get-isNoZoom>(){}[0]
     final val isPrinted // io.github.yuroyami.kitepdf/PdfAnnotation.isPrinted|{}isPrinted[0]
@@ -1586,6 +1588,7 @@ final class io.github.yuroyami.kitepdf/PdfPage : io.github.yuroyami.kitepdf.core
     final val width // io.github.yuroyami.kitepdf/PdfPage.width|{}width[0]
         final fun <get-width>(): kotlin/Double // io.github.yuroyami.kitepdf/PdfPage.width.<get-width>|<get-width>(){}[0]
 
+    final fun annotationArea(io.github.yuroyami.kitepdf/PdfAnnotation): io.github.yuroyami.kitepdf.core/KiteRectangle // io.github.yuroyami.kitepdf/PdfPage.annotationArea|annotationArea(io.github.yuroyami.kitepdf.PdfAnnotation){}[0]
     final fun displayToDeviceBase(): io.github.yuroyami.kitecanvas.vector/KiteMatrix // io.github.yuroyami.kitepdf/PdfPage.displayToDeviceBase|displayToDeviceBase(){}[0]
     final fun extractText(): kotlin/String // io.github.yuroyami.kitepdf/PdfPage.extractText|extractText(){}[0]
     final fun formFieldAt(kotlin/Double, kotlin/Double): io.github.yuroyami.kitepdf/PdfFormField? // io.github.yuroyami.kitepdf/PdfPage.formFieldAt|formFieldAt(kotlin.Double;kotlin.Double){}[0]

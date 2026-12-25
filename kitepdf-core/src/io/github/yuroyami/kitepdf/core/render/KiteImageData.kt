@@ -18,6 +18,7 @@ import io.github.yuroyami.kitepdf.core.parser.PdfNull
 import io.github.yuroyami.kitepdf.core.parser.PdfObject
 import io.github.yuroyami.kitepdf.core.parser.PdfReal
 import io.github.yuroyami.kitepdf.core.parser.PdfStream
+import io.github.yuroyami.kitepdf.core.parser.withDirectValues
 
 /**
  * One image a document handler produced, ready for a [KiteCanvas]: the samples
@@ -315,7 +316,9 @@ public class KiteImageData internal constructor(
             fillColor: RgbColor?,
             colorSpace: KiteColorSpace?,
         ): KiteImageData {
-            val dict = stream.dict
+            // Any value here may be a reference (ISO 32000-1, 7.3.10): an indirect /Width read as absent (#1075).
+            val source = direct(stream, refs)
+            val dict = source.dict
             val width = positiveDimension(dict, "Width") ?: 0
             val height = positiveDimension(dict, "Height") ?: 0
             val isMask = (dict["ImageMask"] as? PdfBoolean)?.value == true ||
@@ -350,7 +353,7 @@ public class KiteImageData internal constructor(
                     encodedBytes = ByteArray(0),
                     // Decode failures (truncated/garbled streams) degrade to a
                     // placeholder rather than aborting the whole page.
-                    pixelBytes = runCatching { FilterChain.decode(stream) }.onFailure { e ->
+                    pixelBytes = runCatching { FilterChain.decode(source) }.onFailure { e ->
                         kiteWarn { "image: decode fell back to placeholder: ${e.message}" }
                     }.getOrNull(),
                     softMaskAlpha = alpha, softMaskWidth = smW, softMaskHeight = smH, softMaskMatte = matte,
@@ -365,7 +368,7 @@ public class KiteImageData internal constructor(
                 Kind.JPEG -> {
                     // Prefix filters, e.g. /Filter [/ASCII85Decode /DCTDecode], must
                     // be undone before the bytes are a JFIF file at all (D-5).
-                    val terminal = terminalBytesOf(stream)
+                    val terminal = terminalBytesOf(source)
                     // ISO 32000-1, 8.9.5.2: /ColorSpace and /Decode belong to the image, not to
                     // its filter. The decoder returns RGB, which holds the samples of a grey or a
                     // three-component JPEG exactly, so those keep the declared space (#72).
@@ -428,7 +431,7 @@ public class KiteImageData internal constructor(
                     // Same prefix-filter requirement as JPEG above, plus the
                     // globals lookup keyed off the JBIG2 filter's own
                     // /DecodeParms entry (see loadJbig2Globals) (D-5).
-                    val terminal = terminalBytesOf(stream)
+                    val terminal = terminalBytesOf(source)
                     val globals = loadJbig2Globals(terminal.terminalParams, dict["DecodeParms"], refs)
                     val decoded = decodeOrNull { Jbig2Decoder.decode(terminal.bytes, globals, width, height, cancellationCheck = decodeCheck()) }
                     if (decoded != null) KiteImageData(
@@ -450,7 +453,7 @@ public class KiteImageData internal constructor(
                 // back to the encoded kind (platform code may still handle them).
                 Kind.JPEG2000 -> {
                     // Same prefix-filter requirement as JPEG above (D-5).
-                    val terminal = terminalBytesOf(stream)
+                    val terminal = terminalBytesOf(source)
                     // ISO 32000-1, 8.9.5.2, Table 89: a /ColorSpace in the dictionary overrides the space
                     // in the data, and the samples are read in it. The decoder returns one or three
                     // components as stored unless the file converts them, so those keep the declared
@@ -518,7 +521,7 @@ public class KiteImageData internal constructor(
                 // For the remaining encoded kinds, hand the raw bytes through:
                 // platform code (or a future native decoder) interprets them.
                 else -> KiteImageData(
-                    width, height, bpc, cs, kind, stream.rawBytes,
+                    width, height, bpc, cs, kind, source.rawBytes,
                     softMaskAlpha = alpha, softMaskWidth = smW, softMaskHeight = smH, softMaskMatte = matte,
                     resolvedColorSpace = resolvedCs, decode = decodeArr,
                     isImageMask = isMask, maskFill = fillColor, colorKeyMask = colorKey,
@@ -682,6 +685,9 @@ public class KiteImageData internal constructor(
             return out.takeIf { d -> d.all { it.isFinite() } }
         }
 
+        /** [stream] with the values of its dictionary direct, where there is a resolver to read them with (#1075). */
+        private fun direct(stream: PdfStream, refs: IndirectResolver?): PdfStream = if (refs == null) stream else stream.withDirectValues(refs)
+
         /** Convert an untrusted PDF integer without wrapping a Long into Int. */
         private fun positiveDimension(dict: PdfDictionary, key: String): Int? =
             dict.getInt(key)
@@ -709,7 +715,7 @@ public class KiteImageData internal constructor(
                 refs != null -> runCatching { raw.resolve(refs) }.getOrNull() as? PdfStream ?: return none
                 else -> return none
             }
-            return softMaskPlane(mask)
+            return softMaskPlane(direct(mask, refs))
         }
 
         /** The samples of the mask image [mask] as an 8-bit alpha plane, or no mask when they cannot be read. */
@@ -792,8 +798,7 @@ public class KiteImageData internal constructor(
             val raw = dict["SMask"] ?: return null
             val mask = (if (raw is PdfStream || refs == null) raw else runCatching { raw.resolve(refs) }.getOrNull())
                 as? PdfStream ?: return null
-            val entry = mask.dict["Matte"]?.let { m -> if (refs == null) m else runCatching { m.resolve(refs) }.getOrNull() }
-            val matte = readDecode(entry) ?: return null
+            val matte = readDecode(direct(mask, refs).dict["Matte"]) ?: return null
             if (matte.size != cs.componentCount) return null
             return runCatching { cs.toRgb(matte) }.getOrNull()
         }
@@ -835,7 +840,7 @@ public class KiteImageData internal constructor(
                 raw is PdfStream -> raw
                 refs != null -> runCatching { raw.resolve(refs) }.getOrNull() as? PdfStream ?: return none
                 else -> return none
-            }
+            }.let { direct(it, refs) }
             val mdict = mask.dict
             val isStencil = (mdict["ImageMask"] as? PdfBoolean)?.value == true ||
                 (mdict["IM"] as? PdfBoolean)?.value == true
@@ -908,6 +913,7 @@ public class KiteImageData internal constructor(
                 refs != null -> runCatching { raw.resolve(refs) }.getOrNull() as? PdfArray ?: return null
                 else -> return null
             }
+            // The caller's dictionary holds its values direct already, the items of this array too.
             if (arr.isEmpty() || arr.size % 2 != 0) return null
             val out = IntArray(arr.size)
             for (i in arr.indices) out[i] = (arr[i] as? PdfInt)?.value?.toInt() ?: return null

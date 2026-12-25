@@ -277,7 +277,7 @@ for (annotation in page.annotations) {
 
 `PdfAnnotation.Subtype` has one value for each annotation type of ISO 32000-1 (such as `Link`, `Highlight`, `Text`, `Ink` and `Widget`), and `Other` for any other type.
 
-Each `PdfAnnotation` has its `subtype`, its `rect` in page space, its `contents`, `color`, `uri`, `action` and `rawDestination`, and its appearance stream. It also has the geometry of its type (`quadPoints`, `inkLists` or `vertices`), its border, and its `flags` with `isHidden`, `isInvisible` and `isNoZoom`. `raw` gives the annotation dictionary for any other entry.
+Each `PdfAnnotation` has its `subtype`, its `rect` in page space, its `contents`, `color`, `uri`, `action` and `rawDestination`, and its appearance stream. It also has the geometry of its type (`quadPoints`, `inkLists` or `vertices`), its border, and its `flags` with `isHidden`, `isInvisible`, `isNoZoom` and `isNoRotate`. The last two can move an appearance off the `rect`: `page.annotationArea(annotation)` gives the area it covers. `raw` gives the annotation dictionary for any other entry.
 
 For the links alone, `page.hyperlinks` gives each link that leads to an address or to a page of the document as a `KiteLink`, as a page of every other format does:
 

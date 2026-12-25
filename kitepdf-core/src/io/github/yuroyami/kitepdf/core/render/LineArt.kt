@@ -8,8 +8,7 @@ public enum class ReaderImages {
     /**
      * An image that is line art takes the theme's colours, as text does. Line art is an image whose
      * visible pixels are all grey and fall into one or two narrow bands of lightness, such as a black
-     * or grey symbol or equation on white paper or on none. A stencil mask, which paints with the fill
-     * colour, counts too. A photo and coloured artwork keep their own colours.
+     * or grey symbol or equation on white paper or on none. A photo and coloured artwork keep their own colours.
      */
     LineArt,
 }

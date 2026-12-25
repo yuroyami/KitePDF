@@ -637,7 +637,7 @@ public class PdfEditor internal constructor(
         val (fontRef, metrics) = appearanceFont(da)
         val label = field.choiceOptions.firstOrNull { it.index in selection.indices }?.label ?: values.first()
         writeFieldValue(field, fieldRef, buttonWidgets(field), entries) { w, h, widget ->
-            io.github.yuroyami.kitepdf.render.ChoiceAppearance.build(field, selection, widget, w, h, base)
+            io.github.yuroyami.kitepdf.render.ChoiceAppearance.build(field, selection, widget, w, h, base, acroFormDict())
                 ?: FieldAppearance.build(label, w, h, da, fontRef, metrics = metrics, look = FieldAppearance.lookOf(widget, base, field.flags, null))
         }
         clearNeedAppearances()
@@ -657,8 +657,9 @@ public class PdfEditor internal constructor(
      * every annotation does, except links and popups, which stay.
      *
      * The appearance is drawn where the renderer draws it (ISO 32000-1, 12.5.5): its `/BBox`
-     * through its `/Matrix`, fitted to `/Rect`, at its own size for NoZoom, the `/AS` state of a
-     * check box or radio button, and `/CA` as the opacity of its paints. It becomes a form XObject
+     * through its `/Matrix`, fitted to `/Rect`, at its own size for NoZoom, and the `/AS` state of a
+     * check box or radio button. `/CA` plays no part, since it "shall not be used if the annotation
+     * has an appearance stream" (12.5.6.2, Table 170). The appearance becomes a form XObject
      * of the page's resources, drawn with `q cm Do Q` after the page's own content, which stays as
      * it was. With the form's `/NeedAppearances` set, a text or choice widget is drawn from its
      * value rather than from its stored appearance (12.7.2). An annotation that has no appearance
@@ -671,10 +672,10 @@ public class PdfEditor internal constructor(
         val ref = pageReference(page)
         val pageDict = effectivePageDict(ref)
         val annots = runCatching { pageDict.getArray("Annots", effective) }.getOrNull()?.items ?: return
+        val rotation = shownRotation(page, pageDict)
         val needs = runCatching { base.acroForm?.needAppearances == true }.getOrDefault(false)
         val resources = LinkedHashMap(effectiveResources(ref, page)?.map ?: emptyMap())
         val xobjects = LinkedHashMap((resources["XObject"]?.resolve(effective) as? PdfDictionary)?.map ?: emptyMap())
-        val states = LinkedHashMap((resources["ExtGState"]?.resolve(effective) as? PdfDictionary)?.map ?: emptyMap())
         val drawn = StringBuilder()
         val kept = ArrayList<PdfObject>()
         val flattened = ArrayList<PdfReference>()
@@ -710,18 +711,8 @@ public class PdfEditor internal constructor(
             val name = fresh("KFl", xobjects)
             xobjects[name] = appearance
             val stream = appearance.resolve(effective) as PdfStream
-            val m = appearanceMatrix(stream, annot.rect, annot.isNoZoom)
+            val m = io.github.yuroyami.kitepdf.render.AppearancePlacement.matrix(stream, annot, annot.isNoZoom, rotation, effective)
             drawn.append("q ")
-            val opacity = when (val ca = dict["CA"]?.resolve(effective)) {
-                is io.github.yuroyami.kitepdf.core.parser.PdfReal -> ca.value
-                is PdfInt -> ca.value.toDouble()
-                else -> 1.0
-            }.coerceIn(0.0, 1.0)
-            if (opacity < 1.0) {
-                val gs = fresh("KGs", states)
-                states[gs] = PdfDictionary(linkedMapOf("CA" to io.github.yuroyami.kitepdf.core.parser.PdfReal(opacity), "ca" to io.github.yuroyami.kitepdf.core.parser.PdfReal(opacity)))
-                drawn.append("/$gs gs ")
-            }
             drawn.append("${fmtNum(m.a)} ${fmtNum(m.b)} ${fmtNum(m.c)} ${fmtNum(m.d)} ${fmtNum(m.e)} ${fmtNum(m.f)} cm /$name Do Q\n")
             (item as? PdfReference)?.let(flattened::add)
         }
@@ -735,7 +726,6 @@ public class PdfEditor internal constructor(
         out.append("\n${wrap.close}".encodeToByteArray())
         out.append(drawn.toString().encodeToByteArray())
         resources["XObject"] = PdfDictionary(xobjects)
-        if (states.isNotEmpty()) resources["ExtGState"] = PdfDictionary(states)
         var newPage = withEntry(pageDict, "Contents", addObject(PdfStreams.flate(out.toByteArray())))
         newPage = withEntry(newPage, "Resources", PdfDictionary(resources))
         newPage = if (kept.isEmpty()) withoutKeys(newPage, listOf("Annots")) else withEntry(newPage, "Annots", io.github.yuroyami.kitepdf.core.parser.PdfArray(kept))
@@ -750,7 +740,7 @@ public class PdfEditor internal constructor(
         if (needs && annot.subtype == io.github.yuroyami.kitepdf.PdfAnnotation.Subtype.Widget) {
             val type = FieldAppearance.fieldTypeOf(dict, effective)
             if (type == "Tx" || type == "Ch") {
-                FieldAppearance.synthesize(dict, annot.rect.width, annot.rect.height, effective)?.let { return addObject(it) }
+                FieldAppearance.synthesize(dict, annot.rect.width, annot.rect.height, effective, acroFormDict())?.let { return addObject(it) }
             }
         }
         val n = dict.getDict("AP", effective)?.get("N") ?: return null
@@ -766,25 +756,10 @@ public class PdfEditor internal constructor(
         }
     }
 
-    /** The matrix that puts [appearance] on [rect], as ISO 32000-1, 12.5.5 asks and the renderer does. */
-    private fun appearanceMatrix(appearance: PdfStream, rect: io.github.yuroyami.kitepdf.core.KiteRectangle, noZoom: Boolean): io.github.yuroyami.kitecanvas.vector.KiteMatrix {
-        fun nums(key: String) = (appearance.dict[key]?.resolve(effective) as? io.github.yuroyami.kitepdf.core.parser.PdfArray)?.map {
-            when (val v = it.resolve(effective)) {
-                is PdfInt -> v.value.toDouble()
-                is io.github.yuroyami.kitepdf.core.parser.PdfReal -> v.value
-                else -> 0.0
-            }
-        }
-        val b = nums("BBox")?.takeIf { it.size == 4 } ?: listOf(0.0, 0.0, rect.width, rect.height)
-        val mv = nums("Matrix")?.takeIf { it.size == 6 }
-        val matrix = mv?.let { io.github.yuroyami.kitecanvas.vector.KiteMatrix(it[0], it[1], it[2], it[3], it[4], it[5]) } ?: io.github.yuroyami.kitecanvas.vector.KiteMatrix.IDENTITY
-        val corners = listOf(matrix.transformPoint(b[0], b[1]), matrix.transformPoint(b[2], b[1]), matrix.transformPoint(b[2], b[3]), matrix.transformPoint(b[0], b[3]))
-        val left = corners.minOf { it.first }; val right = corners.maxOf { it.first }
-        val bottom = corners.minOf { it.second }; val top = corners.maxOf { it.second }
-        if (noZoom) return io.github.yuroyami.kitecanvas.vector.KiteMatrix(1.0, 0.0, 0.0, 1.0, rect.left - left, rect.top - top)
-        val sx = if (right - left != 0.0) rect.width / (right - left) else 1.0
-        val sy = if (top - bottom != 0.0) rect.height / (top - bottom) else 1.0
-        return io.github.yuroyami.kitecanvas.vector.KiteMatrix(sx, 0.0, 0.0, sy, rect.left - left * sx, rect.bottom - bottom * sy)
+    /** How far [page] shows turned now, in `{0, 90, 180, 270}`: [pageDict] holds what this editor changed. */
+    private fun shownRotation(page: PdfPage, pageDict: PdfDictionary): Int {
+        val degrees = (pageDict["Rotate"]?.resolve(effective) as? PdfInt)?.value ?: page.rotation.toLong()
+        return (((degrees % 360 + 360) % 360 + 45) / 90 * 90 % 360).toInt()
     }
 
     /** Takes `/AcroForm` out of the catalog once its `/Fields` is empty. */
@@ -995,7 +970,7 @@ public class PdfEditor internal constructor(
         val label = field.choiceOptions.firstOrNull { it.index in selection.indices }?.label ?: value
         writeFieldValue(field, fieldRef, buttonWidgets(field), entries) { w, h, widget ->
             val combo = { FieldAppearance.build(label, w, h, da, fontRef, metrics = metrics, look = FieldAppearance.lookOf(widget, base, field.flags, null)) }
-            if (field.isCombo) combo() else io.github.yuroyami.kitepdf.render.ChoiceAppearance.build(field, selection, widget, w, h, base) ?: combo()
+            if (field.isCombo) combo() else io.github.yuroyami.kitepdf.render.ChoiceAppearance.build(field, selection, widget, w, h, base, acroFormDict()) ?: combo()
         }
         clearNeedAppearances()
     }
@@ -1055,38 +1030,10 @@ public class PdfEditor internal constructor(
         return v
     }
 
-    /**
-     * The font a field appearance draws in, and the metrics it is measured with. ISO 32000-1,
-     * 12.7.3.3: the font operand of `/DA` names a resource of the form's `/DR`, so the appearance
-     * references that font object when the writer can encode for it: a simple font with
-     * WinAnsiEncoding, measured by its standard 14 metrics when its base font is one, else by
-     * Helvetica's (#707). A font the writer cannot encode for, a Type0 or a symbolic one, or a name
-     * `/DR` lacks, gives a new Helvetica object, which draws the value rather than nothing.
-     */
+    /** The font a field appearance draws in, as an indirect object, and the metrics it is measured with. */
     private fun appearanceFont(da: FieldAppearance.DefaultAppearance): Pair<PdfReference, StandardFont> {
-        acroFormDict()?.let { acro ->
-            val entry = (acro["DR"]?.resolve(base) as? PdfDictionary)?.let { (it["Font"]?.resolve(base) as? PdfDictionary)?.get(da.fontName) }
-            val font = entry?.let { (if (it is PdfReference) effectiveObject(it.objectNumber) else it) as? PdfDictionary }
-            if (entry != null && font != null && font.getName("Subtype") in SIMPLE_FONTS &&
-                font["Encoding"]?.resolve(base).let { it is PdfName && it.value == "WinAnsiEncoding" }
-            ) {
-                val baseFont = font.getName("BaseFont")?.substringAfter('+')
-                val metrics = StandardFont.entries.firstOrNull { it.baseFont == baseFont && it != StandardFont.Symbol && it != StandardFont.ZapfDingbats }
-                    ?: StandardFont.Helvetica
-                return (entry as? PdfReference ?: addObject(font)) to metrics
-            }
-        }
-        val helvetica = addObject(
-            PdfDictionary(
-                linkedMapOf(
-                    "Type" to PdfName("Font"),
-                    "Subtype" to PdfName("Type1"),
-                    "BaseFont" to PdfName("Helvetica"),
-                    "Encoding" to PdfName("WinAnsiEncoding"),
-                ),
-            ),
-        )
-        return helvetica to StandardFont.Helvetica
+        val font = FieldAppearance.fontOf(da.fontName, acroFormDict(), effective)
+        return (font.resource as? PdfReference ?: addObject(font.resource)) to font.metrics
     }
 
     private fun acroFormDict(): PdfDictionary? {
@@ -1640,7 +1587,7 @@ public class PdfEditor internal constructor(
             pageResources?.getDict("XObject", effective)?.get(name) as? PdfReference
         }.toSet()
         val droppedAnnots = ArrayList<PdfReference>()
-        newPage = pruneIntersectingAnnots(newPage, regions, droppedAnnots)
+        newPage = pruneIntersectingAnnots(newPage, shownRotation(page, pageDict), regions, droppedAnnots)
         // Stage the page first: what follows reads effective objects, and a widget's
         // field is only reachable through the /Annots this call just rewrote.
         updateObject(ref, newPage)
@@ -2104,9 +2051,6 @@ public class PdfEditor internal constructor(
     internal companion object {
         /** The field entries a widget takes from its field when it becomes a field of its own (ISO 32000-1, Tables 220 and 222). */
         private val INHERITED_FIELD_KEYS = listOf("FT", "Ff", "V", "DV", "DA", "Q", "DS", "RV", "MaxLen", "Opt", "TI", "I", "TU", "TM", "AA")
-        /** The font subtypes whose single-byte codes the writer's WinAnsi text encoder writes. */
-        private val SIMPLE_FONTS = setOf("Type1", "TrueType", "MMType1")
-
         /** The annotation flags [flatten] reads (ISO 32000-1, 12.5.3, Table 165). */
         private const val FLAG_HIDDEN = 1 shl 1
         private const val FLAG_PRINT = 1 shl 2

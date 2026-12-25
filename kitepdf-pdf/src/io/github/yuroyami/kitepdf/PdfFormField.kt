@@ -105,6 +105,11 @@ public class PdfFormField internal constructor(
          */
         public val action: PdfAction? = null,
     ) {
+        /** This widget with [area], where it draws on its page, for its [rect]. */
+        internal fun at(area: KiteRectangle): Widget =
+            if (rect == null || area == rect.normalized()) this
+            else Widget(area, reference, onStateName, additionalActions, caption, borderStyle, dict, action)
+
         override fun toString(): String = "Widget(rect=$rect, onState=$onStateName)"
     }
 

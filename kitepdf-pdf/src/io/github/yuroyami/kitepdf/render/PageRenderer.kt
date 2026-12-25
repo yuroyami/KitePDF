@@ -295,6 +295,9 @@ public class PageRenderer(
     /** The page crop box, so a soft mask whose /BBox cannot be read still covers only the page (#255). */
     private var pageCropBox: io.github.yuroyami.kitepdf.core.KiteRectangle? = null
 
+    /** How far the page shows turned, which an annotation with NoRotate does not follow (#1080). */
+    private var pageRotation: Int = 0
+
     /** Form-XObject nesting depth. It guards self/transitively-recursive `Do`. */
     private var formDepth = 0
 
@@ -350,6 +353,7 @@ public class PageRenderer(
         if (pageResources !== page.resources) {
             pageResources = page.resources
             pageStreamResources = StreamResources(page.resources)
+            blendingForms.clear()
         }
         optionalContent = if (forPrint) page.internalDocument.printLayers else page.internalDocument.layers
         activeClipCount = 0
@@ -357,8 +361,9 @@ public class PageRenderer(
         pendingClip = 0
         pageBaseCtm = deviceCtm
         patternBaseCtm = deviceCtm
-        pageCropBox = page.cropBox
-        pageDeviceBounds = deviceBounds(page.cropBox, deviceCtm)
+        pageCropBox = page.displayBox
+        pageRotation = page.rotationNormalized
+        pageDeviceBounds = deviceBounds(page.displayBox, deviceCtm)
         formDepth = 0
         dispatchedOps = 0L
         markedContentStack.clear()
@@ -400,6 +405,7 @@ public class PageRenderer(
         if (pageResources !== page.resources) {
             pageResources = page.resources
             pageStreamResources = StreamResources(page.resources)
+            blendingForms.clear()
         }
         val resources = pageStreamResources
         val state = GraphicsStack(GraphicsState(ctm = deviceCtm))
@@ -408,8 +414,9 @@ public class PageRenderer(
         pendingClip = 0
         pageBaseCtm = deviceCtm
         patternBaseCtm = deviceCtm
-        pageCropBox = page.cropBox
-        pageDeviceBounds = deviceBounds(page.cropBox, deviceCtm)
+        pageCropBox = page.displayBox
+        pageRotation = page.rotationNormalized
+        pageDeviceBounds = deviceBounds(page.displayBox, deviceCtm)
         formDepth = 0
         dispatchedOps = 0L
         cancelled = false
@@ -430,7 +437,9 @@ public class PageRenderer(
         // into [0,rotatedWidth] x [0,rotatedHeight], so width/height must be
         // swapped for /Rotate 90/270 to match.
         canvas.beginPage(page.rotatedWidth, page.rotatedHeight, deviceCtm)
+        var grouped = false
         try {
+            grouped = beginPageGroup(page, deviceCtm, annotations)
             // One operation at a time: a long content stream is drawn as it is parsed (#978).
             page.forEachOperation(resources.colorSpaces) { op ->
                 dispatch(op, state, pathBuilder, resources)
@@ -453,9 +462,71 @@ public class PageRenderer(
             ocHiddenDepth = 0
             renderAnnotations(page, GraphicsStack(GraphicsState(ctm = deviceCtm)), annotations)
         } finally {
+            if (grouped) {
+                while (activeClipCount > 0) { canvas.popClip(); activeClipCount-- }
+                canvas.endTransparencyGroup()
+            }
             canvas.endPage()
         }
     }
+
+    /**
+     * Opens the group that the page is (ISO 32000-1, 11.4.7), and says whether it did. The page is an
+     * isolated group, whatever its `/Group` says, so the paper takes no part in a blend: a paint in
+     * Screen on bare paper shows in its own colour, where a blend with white gives white (#1064).
+     *
+     * The group costs a layer of the page, so it opens only where it shows: when a paint of the page
+     * or of an annotation can use a mode that white paper changes. It also stays closed when an
+     * overprint or a group that is not isolated has to read what is under it and the canvas cannot
+     * read that inside a layer.
+     */
+    private fun beginPageGroup(
+        page: PdfPage, deviceCtm: KiteMatrix, annotations: (io.github.yuroyami.kitepdf.PdfAnnotation) -> Boolean,
+    ): Boolean {
+        val appearances by lazy(LazyThreadSafetyMode.NONE) { page.annotations.filter(annotations).mapNotNull { it.appearanceStream?.dict } }
+        val named = namesIn(page)
+        fun uses(scan: BlendScan): Boolean = scan.reaches(pageResources, named) || appearances.any { scan.reachesForm(it) }
+        if (!uses(BlendScan(state = ::blendsWithPaper))) return false
+        val box = page.displayBox
+        fun begin() = canvas.beginTransparencyGroup(box, deviceCtm, isolated = true, knockout = false, alpha = 1.0, blendMode = KiteBlendMode.Normal)
+        fun readsBackdrop(): Boolean {
+            val x = (box.left + box.right) / 2
+            val y = (box.bottom + box.top) / 2
+            return canvas.rasterStep(io.github.yuroyami.kitepdf.core.KiteRectangle(x, y, x + 1, y + 1), deviceCtm) { it.backdrop() != null }
+        }
+        val needsBackdrop = uses(BlendScan(state = ::overprints, form = ::isOpenGroup)) && readsBackdrop()
+        begin()
+        if (!needsBackdrop || readsBackdrop()) return true
+        canvas.endTransparencyGroup()
+        return false
+    }
+
+    /**
+     * Every name that the content of [page] holds, so a scan of its resources looks at nothing that
+     * the page leaves alone: a dictionary that many pages share names every image of them. The names
+     * come from the operations when the document keeps them, else from the bytes, which costs no
+     * second parse. Null when the content writes a name with an escape (ISO 32000-1, 7.3.5) or outside ASCII.
+     */
+    private fun namesIn(page: PdfPage): Set<String>? {
+        val names = HashSet<String>()
+        val kept = page.reference?.let { page.internalDocument.cachedOperations(it.objectNumber) }
+        if (kept != null) {
+            for (op in kept) for (operand in op.operands) if (operand is PdfName) names.add(operand.value)
+            return names
+        }
+        val bytes = page.contentBytes
+        var i = 0
+        while (i < bytes.size) {
+            if (bytes[i++] != '/'.code.toByte()) continue
+            val start = i
+            while (i < bytes.size && isRegularCharacter(bytes[i].toInt())) if (bytes[i] < 0 || bytes[i++] == '#'.code.toByte()) return null
+            names.add(bytes.decodeToString(start, i))
+        }
+        return names
+    }
+
+    /** True for a byte that goes on a name: neither white space nor a delimiter (ISO 32000-1, 7.2.2). */
+    private fun isRegularCharacter(byte: Int): Boolean = byte !in 0..32 && byte.toChar() !in "()<>[]{}/%"
 
     /* ─── Optional-content visibility ────────────────────────────────────────── */
 
@@ -568,14 +639,55 @@ public class PageRenderer(
         val liveAppearance = liveWidgetAppearance(annot) ?: neededAppearance(annot)
         val stream = annot.appearanceStream
         when {
-            liveAppearance != null -> renderAppearanceForRect(liveAppearance, annot.rect, state)
-            stream != null -> renderAppearanceForRect(
-                stream, annot.rect, state, noZoom = annot.isNoZoom, opacity = opacityOf(annot),
-            )
+            liveAppearance != null -> renderAppearance(liveAppearance, annot, state)
+            // The stream brings its own transparency, so /CA plays no part (Table 170, #1063).
+            stream != null -> renderAppearance(stream, annot, state, noZoom = annot.isNoZoom)
             // A state-keyed appearance whose /AS names no entry paints nothing (#59).
             hasStateAppearances(annot) -> Unit
-            else -> synthesizeAppearance(annot, state)
+            else -> withOpacity(annot, state) { synthesizeAppearance(annot, state) }
         }
+    }
+
+    /**
+     * Draws with [draw] the shapes that stand for [annot], which has no appearance stream, as one object
+     * at its `/CA` (ISO 32000-1, 12.5.6.2, Table 170, #1063). The icon of a note or a stamp takes its
+     * opacity in [renderAppearance], and a widget or a link is no markup annotation, so has none.
+     */
+    private fun withOpacity(annot: io.github.yuroyami.kitepdf.PdfAnnotation, state: GraphicsStack, draw: () -> Unit) {
+        val opacity = if (annot.subtype in SHAPE_ANNOTATIONS) opacityOf(annot) else 1.0
+        if (opacity >= 1.0) return draw()
+        // A highlight multiplies onto the page (#60), so its group does.
+        val mode = if (annot.subtype == Subtype.Highlight) KiteBlendMode.Multiply else KiteBlendMode.Normal
+        val ctm = state.current.ctm
+        val box = shapeBox(annot, ctm) ?: return
+        canvas.beginTransparencyGroup(box, ctm, isolated = true, knockout = false, alpha = opacity, blendMode = mode)
+        try {
+            draw()
+        } finally {
+            canvas.endTransparencyGroup()
+        }
+    }
+
+    /**
+     * The part of the page that the shapes of [synthesizeAppearance] for [annot] can mark, or null when
+     * they lie off the page. Each of 500 highlights composites a layer, so the layer has to be as small
+     * as the shape.
+     */
+    private fun shapeBox(annot: io.github.yuroyami.kitepdf.PdfAnnotation, ctm: KiteMatrix): io.github.yuroyami.kitepdf.core.KiteRectangle? {
+        val points = when (annot.subtype) {
+            Subtype.Highlight, Subtype.Underline, Subtype.StrikeOut, Subtype.Squiggly -> annot.quadPoints?.takeIf { it.size >= 8 }
+            Subtype.Line, Subtype.Polygon, Subtype.PolyLine -> annot.vertices
+            Subtype.Ink -> annot.inkLists?.flatten()
+            else -> null
+        }
+        val rect = annot.rect
+        val xs = points?.filterIndexed { i, _ -> i % 2 == 0 }?.takeIf { it.isNotEmpty() } ?: listOf(rect.left, rect.right)
+        val ys = points?.filterIndexed { i, _ -> i % 2 == 1 }?.takeIf { it.isNotEmpty() } ?: listOf(rect.bottom, rect.top)
+        val outline = KitePath.Builder().apply { rectangle(xs.min(), ys.min(), xs.max() - xs.min(), ys.max() - ys.min()) }.build()
+        // The line of a strikeout is 0.06 of the height of the text wide, and so less than that of its diagonal.
+        val lined = annot.subtype == Subtype.StrikeOut || annot.subtype == Subtype.Underline || annot.subtype == Subtype.Squiggly
+        val width = maxOf(borderWidthOf(annot), if (lined) 0.06 * kotlin.math.hypot(xs.max() - xs.min(), ys.max() - ys.min()) else 0.0)
+        return inkBounds(outline, GraphicsState(ctm = ctm, lineWidth = width), stroked = true)
     }
 
     /**
@@ -606,10 +718,13 @@ public class PageRenderer(
         if (!state.isChanged(name) && color == null && shown == null) return null
         if (state.isChanged(name)) choiceAppearance(annot, state.choiceSelection(name))?.let { return it }
         return io.github.yuroyami.kitepdf.writer.FieldAppearance.synthesize(
-            annot.raw, annot.rect.width, annot.rect.height, resolver, valueOverride = shown ?: state.value(name) ?: "",
+            annot.raw, annot.rect.width, annot.rect.height, resolver, acroFormDict, valueOverride = shown ?: state.value(name) ?: "",
             textColor = color,
         )
     }
+
+    /** The interactive form dictionary, which holds the defaults of its fields (ISO 32000-1, 12.7.2, Table 218), or null. */
+    private val acroFormDict: PdfDictionary? by lazy { runCatching { document?.acroForm?.raw }.getOrNull() }
 
     /** Whether the form's `/NeedAppearances` is true, read once per renderer. */
     private val formNeedsAppearances: Boolean by lazy {
@@ -628,7 +743,7 @@ public class PageRenderer(
         val type = io.github.yuroyami.kitepdf.writer.FieldAppearance.fieldTypeOf(annot.raw, resolver)
         if (type != "Tx" && type != "Ch") return null
         return choiceAppearance(annot) ?: io.github.yuroyami.kitepdf.writer.FieldAppearance.synthesize(
-            annot.raw, annot.rect.width, annot.rect.height, resolver,
+            annot.raw, annot.rect.width, annot.rect.height, resolver, acroFormDict,
         )
     }
 
@@ -639,10 +754,10 @@ public class PageRenderer(
     ): PdfStream? {
         val name = io.github.yuroyami.kitepdf.PdfFormField.qualifiedNameOf(annot.raw, resolver) ?: return null
         val field = document?.formField(name)?.takeIf { it.type == io.github.yuroyami.kitepdf.PdfFormField.FieldType.Choice } ?: return null
-        return ChoiceAppearance.build(field, selection ?: field.choiceSelection, annot.raw, annot.rect.width, annot.rect.height, resolver)
+        return ChoiceAppearance.build(field, selection ?: field.choiceSelection, annot.raw, annot.rect.width, annot.rect.height, resolver, acroFormDict)
     }
 
-    /** `/CA`, the annotation's constant opacity (ISO 32000-1, Table 164), 1 when absent. */
+    /** `/CA`, the constant opacity of a markup annotation without an appearance stream (ISO 32000-1, Table 170), 1 when absent. */
     private fun opacityOf(annot: io.github.yuroyami.kitepdf.PdfAnnotation): Double =
         when (val ca = annot.raw["CA"]?.resolve(resolver)) {
             is PdfInt -> ca.value.toDouble()
@@ -664,56 +779,23 @@ public class PageRenderer(
      * [renderFormXObjectInner] when it draws the content (so the two compose to
      * BBox → transformed-box → Rect). Previously /Matrix was ignored, so a
      * rotated/skewed appearance landed off its /Rect.
+     *
+     * [AppearancePlacement] works the matrix out, NoZoom and NoRotate included.
      */
-    private fun renderAppearanceForRect(
+    private fun renderAppearance(
         appearance: PdfStream,
-        rect: io.github.yuroyami.kitepdf.core.KiteRectangle,
+        annot: io.github.yuroyami.kitepdf.PdfAnnotation,
         state: GraphicsStack,
         noZoom: Boolean = false,
         opacity: Double = 1.0,
     ) {
-        val bbox = missingAsNull { appearance.dict.getArray("BBox", resolver) }?.let { arr ->
-            io.github.yuroyami.kitepdf.core.KiteRectangle(
-                arr.getOrNull(0).toDouble(), arr.getOrNull(1).toDouble(),
-                arr.getOrNull(2).toDouble(), arr.getOrNull(3).toDouble(),
-            )
-        } ?: io.github.yuroyami.kitepdf.core.KiteRectangle(0.0, 0.0, rect.width, rect.height)
+        val mapping = AppearancePlacement.matrix(appearance, annot, noZoom, pageRotation, resolver)
 
-        val matrix = missingAsNull { appearance.dict.getArray("Matrix", resolver) }?.let { arr ->
-            KiteMatrix(
-                arr.getOrNull(0).toDouble(), arr.getOrNull(1).toDouble(),
-                arr.getOrNull(2).toDouble(), arr.getOrNull(3).toDouble(),
-                arr.getOrNull(4).toDouble(), arr.getOrNull(5).toDouble(),
-            )
-        } ?: KiteMatrix.IDENTITY
-
-        // Step 1+2: transform the four BBox corners by /Matrix, enclose upright.
-        val corners = listOf(
-            matrix.transformPoint(bbox.left, bbox.bottom),
-            matrix.transformPoint(bbox.right, bbox.bottom),
-            matrix.transformPoint(bbox.right, bbox.top),
-            matrix.transformPoint(bbox.left, bbox.top),
-        )
-        val tbLeft = corners.minOf { it.first }; val tbRight = corners.maxOf { it.first }
-        val tbBottom = corners.minOf { it.second }; val tbTop = corners.maxOf { it.second }
-        val tbW = tbRight - tbLeft; val tbH = tbTop - tbBottom
-
-        // Step 3: A maps the transformed appearance box onto /Rect. A NoZoom
-        // annotation keeps its own size, the rectangle's upper-left corner fixed
-        // (§12.5.3, Table 165), which is exact at 72 dpi, as MuPDF does it (#63).
-        val mapping = if (noZoom) {
-            KiteMatrix(1.0, 0.0, 0.0, 1.0, rect.left - tbLeft, rect.top - tbTop)
-        } else {
-            val sx = if (tbW != 0.0) rect.width / tbW else 1.0
-            val sy = if (tbH != 0.0) rect.height / tbH else 1.0
-            KiteMatrix(sx, 0.0, 0.0, sy, rect.left - tbLeft * sx, rect.bottom - tbBottom * sy)
-        }
-
-        // /CA applies once, to the finished appearance, not to each paint in it (#163).
+        // The opacity applies once, to the finished appearance, not to each paint in it (#163).
         val grouped = opacity < 1.0
         if (grouped) {
             canvas.beginTransparencyGroup(
-                bbox = rect, ctm = state.current.ctm, isolated = true, knockout = false,
+                bbox = AppearancePlacement.area(annot, pageRotation, resolver), ctm = state.current.ctm, isolated = true, knockout = false,
                 alpha = opacity, blendMode = KiteBlendMode.Normal,
             )
         }
@@ -807,9 +889,9 @@ public class PageRenderer(
             // a form written without appearance streams renders as an empty sheet (#127).
             Subtype.Widget -> {
                 val appearance = choiceAppearance(annot) ?: io.github.yuroyami.kitepdf.writer.FieldAppearance.synthesize(
-                    annot.raw, rect.width, rect.height, resolver,
+                    annot.raw, rect.width, rect.height, resolver, acroFormDict,
                 )
-                if (appearance != null) renderAppearanceForRect(appearance, rect, state)
+                if (appearance != null) renderAppearance(appearance, annot, state)
             }
             Subtype.Link -> {
                 // §12.5.4: a declared width of 0 means "no visible border", which is what a link
@@ -828,7 +910,7 @@ public class PageRenderer(
             // so each gets a small appearance of its own, as MuPDF draws them on load (#164).
             Subtype.Text, Subtype.FileAttachment, Subtype.Caret, Subtype.Stamp, Subtype.FreeText ->
                 io.github.yuroyami.kitepdf.writer.AnnotationAppearance.synthesize(annot, resolver)?.let {
-                    renderAppearanceForRect(it, rect, state, noZoom = annot.isNoZoom, opacity = opacityOf(annot))
+                    renderAppearance(it, annot, state, noZoom = annot.isNoZoom, opacity = opacityOf(annot))
                 }
             else -> { /* other annotations: nothing without /AP */ }
         }
@@ -963,7 +1045,8 @@ public class PageRenderer(
         val doc = resolver as? io.github.yuroyami.kitepdf.PdfDocument
         val key = slot.objectNumber
         val dict = slot.stream.dict
-        val stencil = (dict["ImageMask"] as? io.github.yuroyami.kitepdf.core.parser.PdfBoolean)?.value == true
+        // An indirect /ImageMask is one too, or the stencil would stay cached in its first colour (#1075).
+        val stencil = (missingAsNull { dict["ImageMask"]?.resolve(resolver) } as? io.github.yuroyami.kitepdf.core.parser.PdfBoolean)?.value == true
         val masked = stencil || dict["Mask"] != null
         val defaultSpace = if (stencil) null else DefaultColorSpaces.imageSpace(dict["ColorSpace"], colorSpaces, resolver)
         if (defaultSpace != null && doc != null && key != null && !masked && DefaultColorSpaces.onlyOutputIntent(colorSpaces, outputIntent)) {
@@ -1094,9 +1177,10 @@ public class PageRenderer(
         // MuPDF's cycle check for XObjects does. The object number tells it, since the resolver may
         // read the stream again; a form without a number is told by its stream (#1069).
         val key: Any = objectNumber ?: formStream
-        if (activeForms.any { it === key || (it is Long && it == key) } || !canNest()) return
+        if (isBeingDrawn(key) || !canNest()) return
         activeForms.addLast(key)
         formDepth++
+        dispatchedOps += formDrawCost(formDepth)
         try {
             renderFormXObjectInner(formStream, parentState, objectNumber)
         } finally {
@@ -1104,6 +1188,8 @@ public class PageRenderer(
             activeForms.removeLast()
         }
     }
+
+    private fun isBeingDrawn(key: Any): Boolean = activeForms.any { it === key || (it is Long && it == key) }
 
     /** The forms being drawn, each by its object number, or by its stream when it has none (#1069). */
     private val activeForms = ArrayDeque<Any>()
@@ -1173,7 +1259,7 @@ public class PageRenderer(
         // Isolation only shows when a paint inside blends in a mode other than Normal (#125).
         // Without such a paint, a group that needs a layer anyway takes the cheaper transparent
         // one, and a group at full alpha in Normal paints straight onto the page.
-        val blends = isTransparencyGroup && formBlends(formStream.dict)
+        val blends = isTransparencyGroup && formBlends(formStream.dict, objectNumber)
         val declaredIsolated = (groupDict?.get("I") as? io.github.yuroyami.kitepdf.core.parser.PdfBoolean)?.value ?: false
         return FormContent(
             bbox = bbox, resources = res, isGroup = isTransparencyGroup,
@@ -1365,9 +1451,10 @@ public class PageRenderer(
         objects.element(reset = { state.replace(before) }) { paint() }
     }
 
-    private fun PdfObject?.toDouble(): Double = when (this) {
-        is PdfInt -> value.toDouble()
-        is PdfReal -> value
+    /** A number, which an item of an array may give as a reference (ISO 32000-1, 7.3.10, #1075), or 0. */
+    private fun PdfObject?.toDouble(): Double = when (val v = if (this is PdfReference) missingAsNull { resolve(resolver) } else this) {
+        is PdfInt -> v.value.toDouble()
+        is PdfReal -> v.value
         else -> 0.0
     }
 
@@ -1641,31 +1728,38 @@ public class PageRenderer(
      */
     private fun paintPath(operator: String, path: KitePath.Builder, state: GraphicsStack) {
         if (operator == "s" || operator == "b" || operator == "b*") path.close()
-        if (!ocHidden()) element(state) { fillAndStroke(operator, path, state) }
+        if (!ocHidden()) element(state) { paintShape(operator, path, state) }
         applyPendingClip(path, state)
         path.reset()
     }
 
-    private fun fillAndStroke(operator: String, path: KitePath.Builder, state: GraphicsStack) {
+    private fun paintShape(operator: String, path: KitePath.Builder, state: GraphicsStack) {
         when (operator) {
-            "f", "F", "B", "b" -> paintFill(path, state, evenOdd = false)
-            "f*", "B*", "b*" -> paintFill(path, state, evenOdd = true)
-        }
-        when (operator) {
-            "S", "s", "B", "B*", "b", "b*" -> paintStroke(path, state)
+            "f", "F" -> paintFill(path, state, evenOdd = false)
+            "f*" -> paintFill(path, state, evenOdd = true)
+            "S", "s" -> paintStroke(path, state)
+            "B", "b" -> fillAndStroke(path, state, evenOdd = false)
+            "B*", "b*" -> fillAndStroke(path, state, evenOdd = true)
         }
     }
 
     /** Runs a text-showing operator (ISO 32000-1, 9.4.3, Table 109). */
     private fun showTextOperator(operator: String, a: List<PdfObject>, state: GraphicsStack) {
+        if (operator != "Tj" && operator != "TJ") startNextLine(operator, a, state)
+        val shown = if (operator == "\"") a.lastOrNull() else a.firstOrNull()
         if (operator == "TJ") {
-            (a.firstOrNull() as? PdfArray)?.let { arr -> element(state) { showTextArray(state, arr) } }
-            return
+            if (shown is PdfArray) element(state) { showTextArray(state, shown) }
+        } else if (shown is PdfString) {
+            showString(state, shown)
         }
+    }
+
+    private fun showString(state: GraphicsStack, string: PdfString) = element(state) { showText(state, string.bytes) }
+
+    /** What `'` and `"` do before they show their string (ISO 32000-1, 9.4.3, Table 109). */
+    private fun startNextLine(operator: String, a: List<PdfObject>, state: GraphicsStack) {
         if (operator == "\"") state.mutateText { it.copy(wordSpacing = num(a, 0), charSpacing = num(a, 1)) }
-        if (operator != "Tj") moveText(state, 0.0, -state.current.text.leading, setLeading = false)
-        val shown = (if (operator == "\"") a.lastOrNull() else a.firstOrNull()) as? PdfString ?: return
-        element(state) { showText(state, shown.bytes) }
+        moveText(state, 0.0, -state.current.text.leading, setLeading = false)
     }
 
     private fun showTextArray(state: GraphicsStack, array: PdfArray) {
@@ -1701,7 +1795,9 @@ public class PageRenderer(
         val image = decodeImageCached(slot, state.current.fillColor, res.colorSpaces)
             .withIntent(imageIntent(slot.stream.dict, state.current), state.current.blackPointCompensation)
         if (paintsNothing(image, state.current)) return
-        element(state) { withSoftMask(state.current) { paintImage(image, state.current) } }
+        // The image's own soft mask takes the place of the current one (Table 89, #1076).
+        val masked = if (hasOwnSoftMask(slot.stream.dict)) state.current.copy(softMask = null, softMaskCtm = null) else state.current
+        element(state) { withSoftMask(masked) { paintImage(image, state.current) } }
     }
 
     // A transparency group takes the soft mask once, on its composited
@@ -1831,6 +1927,18 @@ public class PageRenderer(
         return true
     }
 
+    /** Whether the image [dict] brings a soft mask, as `/SMask` or in its JPEG 2000 data (ISO 32000-1, 11.6.5.3 and Table 89). */
+    private fun hasOwnSoftMask(dict: PdfDictionary): Boolean =
+        missingAsNull { dict["SMask"]?.resolve(resolver) } is PdfStream ||
+            (isJpeg2000(dict) && ((missingAsNull { dict["SMaskInData"]?.resolve(resolver) } as? PdfInt)?.value ?: 0L) in 1L..2L)
+
+    /** Whether the last filter of [dict] is JPXDecode, the only one whose data can hold a mask (ISO 32000-1, Table 89). */
+    private fun isJpeg2000(dict: PdfDictionary): Boolean {
+        val filter = missingAsNull { dict["Filter"]?.resolve(resolver) }
+        val last = if (filter is io.github.yuroyami.kitepdf.core.parser.PdfArray) missingAsNull { filter.items.lastOrNull()?.resolve(resolver) } else filter
+        return (last as? PdfName)?.value == "JPXDecode"
+    }
+
     /**
      * An image in a None separation, or a stencil mask painting a None
      * separation's colour, has no effect on the page (ISO 32000-1, 8.6.6.4).
@@ -1838,6 +1946,50 @@ public class PageRenderer(
     private fun paintsNothing(image: KiteImageData, s: GraphicsState): Boolean =
         image.resolvedColorSpace?.paintsNothing == true ||
             (image.maskFill != null && s.fillColorSpace.paintsNothing)
+
+    private fun fillAndStroke(path: KitePath.Builder, state: GraphicsStack, evenOdd: Boolean) =
+        fillAndStroke(state, { path.takeUnless { it.isEmpty() }?.build() }, { paintFill(path, state, evenOdd) }, { paintStroke(path, state) })
+
+    /**
+     * Paints [fill] and then [stroke] of one operator, over the shape that [shape] gives. ISO 32000-1,
+     * 11.7.4.4: the two are a knockout group, so the stroke replaces the fill under it, and a transparent
+     * stroke does not show it. An opaque Normal stroke looks the same without the group. A pair that
+     * overprints reads the page under it, which a group would hide, so it paints as two objects (#1072).
+     */
+    private fun fillAndStroke(state: GraphicsStack, shape: () -> KitePath?, fill: () -> Unit, stroke: () -> Unit) {
+        val s = state.current
+        fun blendsItself(pattern: KitePattern?) = (pattern as? KitePattern.Shading)?.extGState?.blendMode != null
+        val plain = (s.fillAlpha >= 1.0 && s.strokeAlpha >= 1.0 && s.blendMode == KiteBlendMode.Normal) ||
+            s.fillColorSpace.paintsNothing || s.strokeColorSpace.paintsNothing ||
+            // A pattern cell can be transparent itself, and a mask makes the stroke so.
+            (s.strokeAlpha >= 1.0 && s.blendMode == KiteBlendMode.Normal && s.strokePattern == null && s.softMask == null) ||
+            blendsItself(s.fillPattern) || blendsItself(s.strokePattern) ||
+            Overprint.inks(s, fill = true, outputIntent?.space) != null || Overprint.inks(s, fill = false, outputIntent?.space) != null
+        val bounds = if (plain) null else shape()?.let { inkBounds(it, s, stroked = true) }
+        if (bounds == null) {
+            fill()
+            stroke()
+            return
+        }
+        withSoftMask(s) {
+            canvas.beginTransparencyGroup(bounds, s.ctm, isolated = true, knockout = true, alpha = 1.0, blendMode = s.blendMode)
+            val outer = knockingOut
+            knockingOut = true
+            // Each part keeps its alpha. The mask, the transfer and the blend mode are the group's.
+            state.replace(s.copy(blendMode = KiteBlendMode.Normal, softMask = null, softMaskCtm = null, transfer = null))
+            try {
+                fill()
+                stroke()
+            } finally {
+                state.replace(s)
+                knockingOut = outer
+                canvas.endTransparencyGroup()
+            }
+        }
+    }
+
+    /** True while the group of [fillAndStroke] is open, where the cells of a pattern must land as one object. */
+    private var knockingOut = false
 
     private fun paintFill(path: KitePath.Builder, state: GraphicsStack, evenOdd: Boolean) {
         if (path.isEmpty()) return
@@ -1848,9 +2000,8 @@ public class PageRenderer(
         withSoftMask(s) {
             val pat = s.fillPattern
             when {
-                // The pattern /Matrix maps pattern space to the page's DEFAULT
-                // coordinate system, not the current user space (§8.7.3.1). Use
-                // pageBaseCtm, matching the tiling path below, instead of s.ctm.
+                // The pattern /Matrix maps pattern space to the default space of the stream that
+                // set the colour, not the current user space (§8.7.3.1), so s.ctm plays no part.
                 pat is KitePattern.Shading -> paintShadingPattern(pat, built, s, evenOdd, stroke = false)
                 pat is KitePattern.Tiling -> renderTilingPattern(pat, built, s, evenOdd, s.fillAlpha, s.fillColor)
                 pat != null -> {
@@ -1858,8 +2009,8 @@ public class PageRenderer(
                     // colour, which would flood e.g. a full-page background black.
                 }
                 else -> {
-                    val paint = { canvas.fillPath(built, s.ctm, s.fillColor, evenOdd, alpha = s.fillAlpha, blendMode = s.blendMode) }
-                    if (!overprinted(built, s, fill = true, paint)) paint()
+                    val paint = { mode: KiteBlendMode -> canvas.fillPath(built, s.ctm, s.fillColor, evenOdd, alpha = s.fillAlpha, blendMode = mode) }
+                    if (!overprinted(built, s, fill = true, paint)) paint(s.blendMode)
                 }
             }
         }
@@ -1896,15 +2047,15 @@ public class PageRenderer(
                     // Unsupported pattern. Skip rather than paint a stale colour.
                 }
                 else -> {
-                    val paint = {
+                    val paint = { mode: KiteBlendMode ->
                         canvas.strokePath(
-                            built, s.ctm, s.strokeColor, s.lineWidth,
-                            alpha = s.strokeAlpha, blendMode = s.blendMode,
+                            built, s.ctm, s.strokeColor, strokeWidth(s),
+                            alpha = s.strokeAlpha, blendMode = mode,
                             dashArray = dashOf(s), dashPhase = dashPhaseOf(s),
                             lineCap = s.lineCap, lineJoin = s.lineJoin, miterLimit = s.miterLimit,
                         )
                     }
-                    if (!overprinted(built, s, fill = false, paint)) paint()
+                    if (!overprinted(built, s, fill = false, paint)) paint(s.blendMode)
                 }
             }
         }
@@ -1914,9 +2065,9 @@ public class PageRenderer(
      * Paints [paint], the fill or the stroke of [path] in [s], under overprint mode 1 when [s]
      * asks for it (ISO 32000-1, 8.6.7, #201). Returns false, having drawn nothing, when the paint
      * does not overprint, or overprints as a plain paint would, or the canvas cannot read its
-     * backdrop. The caller then paints as usual.
+     * backdrop. The caller then paints as usual. [paint] takes the blend mode to paint in.
      */
-    private fun overprinted(path: KitePath, s: GraphicsState, fill: Boolean, paint: () -> Unit): Boolean {
+    private fun overprinted(path: KitePath, s: GraphicsState, fill: Boolean, paint: (KiteBlendMode) -> Unit): Boolean {
         val inks = Overprint.inks(s, fill, outputIntent?.space) ?: return false
         // A paint that sets no ink leaves every ink of the backdrop, so it changes nothing.
         if (inks.paintsNothing) return true
@@ -1924,22 +2075,20 @@ public class PageRenderer(
         if (inks.replacesAll) return false
         // A knockout group paints each object over its own backdrop already (#308).
         if (canvas is KnockoutCanvas) return false
-        val box = path.rectangleBounds() ?: return false
-        val det = kotlin.math.abs(s.ctm.a * s.ctm.d - s.ctm.b * s.ctm.c)
-        if (!(det > 0.0) || !det.isFinite()) return false
-        // The stroke reaches past the path by half its width, more at a miter join or a square cap,
-        // and antialiasing by a pixel more.
-        val pixel = 1.0 / kotlin.math.sqrt(det)
-        val reach = if (fill) 0.0 else maxOf(s.lineWidth, pixel) / 2 * maxOf(if (s.lineJoin == 0) s.miterLimit else 1.0, 1.5)
-        val grow = reach + 2 * pixel
-        val region = io.github.yuroyami.kitepdf.core.KiteRectangle(box.left - grow, box.bottom - grow, box.right + grow, box.top + grow)
-        return Overprint.paint(canvas, region, s.ctm, inks, s.blendMode, paint)
+        // Under a reading theme the pixels hold the colours of the theme, not the inks of the page (#1067).
+        // Multiply adds ink to what is there too, and the theme turns it round for dark paper.
+        if (canvas.recolors) {
+            if (s.blendMode != KiteBlendMode.Normal) return false
+            paint(KiteBlendMode.Multiply)
+            return true
+        }
+        val region = inkBounds(path, s, stroked = !fill) ?: return false
+        return Overprint.paint(canvas, region, s.ctm, inks, s.blendMode) { paint(s.blendMode) }
     }
 
     /**
      * Strokes [path] in the pattern colour [pat]: the pattern fills the area the stroke
      * covers, with its width, dashes, caps and joins (ISO 32000-1, 8.7.3.1 and 8.5.3.2, #284).
-     * The pattern /Matrix is relative to the default space of the stream that paints.
      */
     private fun strokeWithPattern(pat: KitePattern, path: KitePath, s: GraphicsState) {
         val ctm = s.ctm
@@ -1960,9 +2109,9 @@ public class PageRenderer(
         }
     }
 
-    /** Paints [shading] clipped to its own /BBox, which lives in shading space (ISO 32000-1, 8.7.4.3, #154). */
+    /** Paints [shading] over [under], both clipped to the shading's /BBox, which lives in shading space (ISO 32000-1, Table 78, #154, #1083). */
     private fun fillShadingInBBox(
-        shading: KiteShading, ctm: KiteMatrix, clipPath: KitePath?, alpha: Double, blendMode: KiteBlendMode,
+        shading: KiteShading, ctm: KiteMatrix, clipPath: KitePath?, alpha: Double, blendMode: KiteBlendMode, under: () -> Unit = {},
     ) {
         val box = shading.bbox?.takeIf { it.right > it.left && it.top > it.bottom }
         if (box != null) {
@@ -1970,6 +2119,7 @@ public class PageRenderer(
             canvas.pushClip(rect, ctm, evenOdd = false)
         }
         try {
+            under()
             canvas.fillShading(shading, ctm, clipPath, alpha = alpha, blendMode = blendMode)
         } finally {
             if (box != null) canvas.popClip()
@@ -1980,31 +2130,65 @@ public class PageRenderer(
      * A shading pattern fill. The pattern's own graphics state is in effect
      * (ISO 32000-1, Table 76, #158), its /Background covers the region first
      * (Table 78 limits that to pattern fills, never `sh`, #155), and the
-     * shading then paints clipped to its box. The pattern matrix maps to the
-     * default space of the stream that paints, like the tiling path.
+     * shading then paints, both clipped to its box. The two are one colour for each point,
+     * so an alpha or a blend mode applies to their result, not to each (#1074). The matrix
+     * of [pat] maps to the device, as [handleScnFill] left it.
      */
     private fun paintShadingPattern(pat: KitePattern.Shading, region: KitePath, s: GraphicsState, evenOdd: Boolean, stroke: Boolean) {
         val ps = pat.extGState?.let { s.applyExtGState(it) } ?: s
         val alpha = if (stroke) ps.strokeAlpha else ps.fillAlpha
-        pat.shading.background?.let { bg ->
-            canvas.fillPath(region, s.ctm, bg, evenOdd, alpha = alpha, blendMode = ps.blendMode)
-        }
+        val background = pat.shading.background
+        val bounds = if (background == null) null else inkBounds(region, s, stroked = false)
+        val grouped = bounds != null && (alpha < 1.0 || ps.blendMode != KiteBlendMode.Normal)
         // The region is the path under the CTM at the paint operator (8.5.3.1). Only the
         // shading follows the pattern matrix, so the two cannot share one matrix (#93).
         canvas.pushClip(region, s.ctm, evenOdd)
         try {
-            val shading = pat.shading.withIntent(ps.renderingIntent, ps.blackPointCompensation)
-            fillShadingInBBox(shading, patternBaseCtm.concat(pat.matrix), null, alpha, ps.blendMode)
+            if (grouped) canvas.beginTransparencyGroup(bounds!!, s.ctm, isolated = true, knockout = false, alpha = alpha, blendMode = ps.blendMode)
+            try {
+                val shading = pat.shading.withIntent(ps.renderingIntent, ps.blackPointCompensation)
+                val ownAlpha = if (grouped) 1.0 else alpha
+                val ownMode = if (grouped) KiteBlendMode.Normal else ps.blendMode
+                fillShadingInBBox(shading, pat.matrix, null, ownAlpha, ownMode) {
+                    // The clip cuts the background to the region.
+                    if (background != null && bounds != null) {
+                        val box = KitePath.Builder().apply { rectangle(bounds.left, bounds.bottom, bounds.right - bounds.left, bounds.top - bounds.bottom) }.build()
+                        canvas.fillPath(box, s.ctm, background, evenOdd = false, alpha = ownAlpha, blendMode = ownMode)
+                    }
+                }
+            } finally {
+                if (grouped) canvas.endTransparencyGroup()
+            }
         } finally {
             canvas.popClip()
         }
     }
 
+    /** The box in user space that the fill or the stroke of [path] in [s] can mark on the page, or null when it marks nothing there. */
+    private fun inkBounds(path: KitePath, s: GraphicsState, stroked: Boolean): io.github.yuroyami.kitepdf.core.KiteRectangle? {
+        val box = path.rectangleBounds() ?: return null
+        val det = kotlin.math.abs(s.ctm.a * s.ctm.d - s.ctm.b * s.ctm.c)
+        if (!(det > 0.0) || !det.isFinite()) return null
+        // The stroke reaches past the path by half its width, more at a miter join or a square cap,
+        // and antialiasing by a pixel more.
+        val pixel = 1.0 / kotlin.math.sqrt(det)
+        val reach = if (!stroked) 0.0 else maxOf(s.lineWidth, pixel) / 2 * maxOf(if (s.lineJoin == 0) s.miterLimit else 1.0, 1.5)
+        val grow = reach + 2 * pixel
+        val page = pageClipIn(s.ctm)?.rectangleBounds() ?: return io.github.yuroyami.kitepdf.core.KiteRectangle(box.left - grow, box.bottom - grow, box.right + grow, box.top + grow)
+        // Two pixels past the page too, so its edge stays inside.
+        val edge = 2 * pixel
+        val left = maxOf(box.left - grow, page.left - edge)
+        val bottom = maxOf(box.bottom - grow, page.bottom - edge)
+        val right = minOf(box.right + grow, page.right + edge)
+        val top = minOf(box.top + grow, page.top + edge)
+        return if (left < right && bottom < top) io.github.yuroyami.kitepdf.core.KiteRectangle(left, bottom, right, top) else null
+    }
+
     /**
      * Fill [clipPath] with a tiling pattern (ISO 32000-1 §8.7.3): clip to the
      * region, then replay the pattern cell's content stream at every
-     * `/XStep`,`/YStep` offset that intersects the region. The pattern matrix is
-     * relative to the default space of the stream that paints. An uncoloured
+     * `/XStep`,`/YStep` offset that intersects the region. The matrix of [pat]
+     * maps to the device, as [handleScnFill] left it. An uncoloured
      * pattern (PaintType 2) paints in [color], the colour the `scn` operands gave,
      * and its cell cannot set a colour of its own (ISO 32000-1, 8.7.3.3, #94).
      */
@@ -2012,31 +2196,46 @@ public class PageRenderer(
         pat: KitePattern.Tiling, clipPath: KitePath, s: GraphicsState, evenOdd: Boolean, alpha: Double,
         color: RgbColor,
     ) {
-        val patternCtm = patternBaseCtm.concat(pat.matrix)
-        val cells = tilingRange(pat, clipPath, s, patternCtm) ?: return
+        val cells = tilingRange(pat, clipPath, s) ?: return
         // A cell that paints with its own pattern, or a ring of patterns that name each other, is not
         // in the spec, so it is salvage: a pattern already painting paints nothing when it comes round
         // again, and cell nesting counts toward the form depth. Without this the render recursed until
         // the stack ran out (#972).
-        if (!canNest() || !activeTilings.add(pat)) return
+        // A ring moves the pattern to a new place each time round, so its matrix does not count.
+        val placeless = pat.copy(matrix = KiteMatrix.IDENTITY)
+        if (!canNest() || !activeTilings.add(placeless)) return
         formDepth++
         try {
-            renderTilingCells(pat, clipPath, s, evenOdd, alpha, color, patternCtm, cells)
+            if (cells.count > FINE_TILES && renderFineTiling(pat, clipPath, s, evenOdd, alpha, color, cells)) return
+            if (!cells.canReplay) {
+                kiteWarn { "pattern: a fill of ${cells.count} cells is left out, as the canvas cannot repeat the pixels of one" }
+                return
+            }
+            renderTilingCells(pat, clipPath, s, evenOdd, alpha, color, cells)
         } finally {
             formDepth--
-            activeTilings.remove(pat)
+            activeTilings.remove(placeless)
         }
     }
 
-    /** The cells of a tiling pattern that a fill needs, by column and by row. */
-    private class TilingRange(val i0: Int, val i1: Int, val j0: Int, val j1: Int)
+    /**
+     * The cells of a tiling pattern that a fill needs, by column [i0] to [i1] and by row [j0] to [j1], and the
+     * part of the device, [area], that they fill. The lattice is unbounded, so the numbers can pass an Int.
+     */
+    private class TilingRange(val i0: Double, val i1: Double, val j0: Double, val j1: Double, val area: DoubleArray) {
+        val count: Double get() = (i1 - i0 + 1) * (j1 - j0 + 1)
 
-    /** The cells of [pat] that can touch the fill of [clipPath], or null when there are none or too many. */
-    private fun tilingRange(pat: KitePattern.Tiling, clipPath: KitePath, s: GraphicsState, patternCtm: KiteMatrix): TilingRange? {
+        /** Whether the cells are few enough to draw each of them. */
+        val canReplay: Boolean
+            get() = count <= MAX_TILES && i0 >= Int.MIN_VALUE && i1 <= Int.MAX_VALUE && j0 >= Int.MIN_VALUE && j1 <= Int.MAX_VALUE
+    }
+
+    /** The cells of [pat] that can touch the fill of [clipPath], or null when there are none. */
+    private fun tilingRange(pat: KitePattern.Tiling, clipPath: KitePath, s: GraphicsState): TilingRange? {
         val xs = pat.xStep
         val ys = pat.yStep
         if (xs == 0.0 || ys == 0.0) return null
-        val toPattern = patternCtm.invert() ?: return null
+        val toPattern = pat.matrix.invert() ?: return null
         // Only the part of the fill on the page can show, so the cells are counted there: a fill that
         // ran far past the page counted cells that nothing draws and reached the limit (#769).
         val dev = deviceBounds(clipPath, s.ctm)?.let { b -> pageDeviceBounds?.let { p -> intersectBounds(b, p) } ?: b } ?: return null
@@ -2060,12 +2259,114 @@ public class PageRenderer(
         val fi1 = kotlin.math.ceil((pMaxX - pat.bbox.left) / axs) - 1
         val fj0 = kotlin.math.floor((pMinY - pat.bbox.top) / ays) + 1
         val fj1 = kotlin.math.ceil((pMaxY - pat.bbox.bottom) / ays) - 1
-        val spanI = fi1 - fi0 + 1
-        val spanJ = fj1 - fj0 + 1
-        if (!(spanI >= 1.0 && spanJ >= 1.0 && spanI * spanJ <= MAX_TILES)) return null
-        if (fi0 < Int.MIN_VALUE || fi1 > Int.MAX_VALUE || fj0 < Int.MIN_VALUE || fj1 > Int.MAX_VALUE) return null
-        return TilingRange(fi0.toInt(), fi1.toInt(), fj0.toInt(), fj1.toInt())
+        if (!(fi1 >= fi0 && fj1 >= fj0)) return null
+        return TilingRange(fi0, fi1, fj0, fj1, dev)
     }
+
+    /**
+     * Fills [clipPath] with [cells], very many of them, of [pat]: the cell draws once, into pixels, and
+     * each pixel of the fill takes the mean of what it covers of the lattice (#1073). MuPDF and
+     * PDFium repeat a bitmap of the cell too, and ISO 32000-1, 8.7.3.1 knows no limit to the count.
+     * Returns false, having drawn nothing, when the canvas has no pixels to give, or fewer than the
+     * page has and the cells are few enough to draw each of them.
+     *
+     * A cell drawn this way takes more of the stack than one that is replayed, so only [MAX_FINE_TILINGS]
+     * draw inside each other, and the cells inside those are replayed (#1069).
+     */
+    private fun renderFineTiling(
+        pat: KitePattern.Tiling, clipPath: KitePath, s: GraphicsState, evenOdd: Boolean, alpha: Double,
+        color: RgbColor, cells: TilingRange,
+    ): Boolean {
+        if (fineTilings >= MAX_FINE_TILINGS) return false
+        val period = cellsOfOnePeriod(pat, cells.area) ?: return false
+        canvas.pushClip(clipPath, s.ctm, evenOdd)
+        // One object to a knockout group, as the cells of [renderTilingCells] are.
+        val grouped = opensTilingGroup(s, alpha) && beginTilingGroup(clipPath, s, alpha)
+        fineTilings++
+        try {
+            val area = cells.area
+            return canvas.rasterStep(io.github.yuroyami.kitepdf.core.KiteRectangle(area[0], area[1], area[2], area[3]), KiteMatrix.IDENTITY) { scope ->
+                val tiled = if (cells.canReplay && scaleOf(scope.toPixels) < 0.999) null else tiledPixels(scope, pat, color, period)
+                // The fill's alpha and blend mode apply once, to the whole pattern fill (#156).
+                if (tiled != null) {
+                    if (grouped) scope.draw(tiled) else scope.draw(tiled, alpha, s.blendMode)
+                }
+                tiled != null
+            }
+        } finally {
+            fineTilings--
+            if (grouped) canvas.endTransparencyGroup()
+            canvas.popClip()
+        }
+    }
+
+    /** The fills of [renderFineTiling] that are open, one inside the other. */
+    private var fineTilings = 0
+
+    /** The cells of [pat] whose box reaches into the period from the pattern's origin to one step, or null when they are many. */
+    private fun cellsOfOnePeriod(pat: KitePattern.Tiling, area: DoubleArray): TilingRange? {
+        val xs = kotlin.math.abs(pat.xStep)
+        val ys = kotlin.math.abs(pat.yStep)
+        val cells = TilingRange(
+            kotlin.math.floor(-pat.bbox.right / xs) + 1, kotlin.math.ceil((xs - pat.bbox.left) / xs) - 1,
+            kotlin.math.floor(-pat.bbox.top / ys) + 1, kotlin.math.ceil((ys - pat.bbox.bottom) / ys) - 1, area,
+        )
+        return cells.takeIf { it.count <= FINE_TILES && kotlin.math.abs(it.i0) <= FINE_TILES && kotlin.math.abs(it.j0) <= FINE_TILES }
+    }
+
+    /** How the cell of [renderFineTiling] draws: its size in pixels, the maps from the pattern to those pixels and to the device, and from the pixels of the fill to the pattern. */
+    private class CellPlan(val width: Int, val height: Int, val toCell: KiteMatrix, val toDevice: KiteMatrix, val toPattern: KiteMatrix)
+
+    private fun cellPlan(scope: KiteRasterScope, pat: KitePattern.Tiling): CellPlan? {
+        val xs = kotlin.math.abs(pat.xStep)
+        val ys = kotlin.math.abs(pat.yStep)
+        val toPixels = scope.toPixels.concat(pat.matrix)
+        val toPattern = toPixels.invert() ?: return null
+        val toDevice = scope.toPixels.invert() ?: return null
+        // Larger than on the page, so that a mean over part of a cell pixel stays exact enough.
+        val pixelsX = kotlin.math.hypot(toPixels.a, toPixels.b) * xs
+        val pixelsY = kotlin.math.hypot(toPixels.c, toPixels.d) * ys
+        if (!(pixelsX > 0.0 && pixelsY > 0.0)) return null
+        val width = cellSide(pixelsX, scope.width)
+        val height = cellSide(pixelsY, scope.height)
+        val toCell = KiteMatrix(width / xs, 0.0, 0.0, height / ys, 0.0, 0.0)
+        return CellPlan(width, height, toCell, toDevice.concat(toCell), toPattern)
+    }
+
+    /** The lattice of [pat] over the box of [scope], from one drawing of [period]. */
+    private fun tiledPixels(scope: KiteRasterScope, pat: KitePattern.Tiling, color: RgbColor, period: TilingRange): KiteRaster? {
+        val plan = cellPlan(scope, pat) ?: return null
+        val savedScale = cellScale
+        cellScale *= scaleOf(plan.toDevice) / scaleOf(pat.matrix)
+        val raster = try {
+            scope.render(null) { paintTilingCells(pat, color, plan.toDevice, period) }
+        } finally {
+            cellScale = savedScale
+        }
+        return CellPixels(raster, plan.width, plan.height).tile(scope.width, scope.height, plan.toCell.concat(plan.toPattern))
+    }
+
+    /** The side in pixels at which a cell of [pixels] on the page draws, in a raster that has [room]: twice the size, and at least 16. */
+    private fun cellSide(pixels: Double, room: Int): Int {
+        val factor = maxOf(2.0, kotlin.math.ceil(MIN_CELL_SIDE / pixels))
+        return kotlin.math.round(pixels * factor).coerceIn(1.0, room.toDouble().coerceAtLeast(1.0)).toInt()
+    }
+
+    /** How much larger than on the page the cell of [renderFineTiling] draws now. A thin line has a least width on the page. */
+    private var cellScale = 1.0
+
+    /**
+     * The line width of [s] for the canvas. A canvas gives a width of 0 one pixel and every other
+     * line a fifth of one at least, which in an enlarged cell are [cellScale] times as much.
+     */
+    private fun strokeWidth(s: GraphicsState): Double {
+        if (cellScale == 1.0) return s.lineWidth
+        val pixel = cellScale / scaleOf(s.ctm)
+        return if (!pixel.isFinite()) s.lineWidth else if (s.lineWidth > 0.0) maxOf(s.lineWidth, pixel / 5) else pixel
+    }
+
+    /** How much larger [m] makes a length, as the mean over both directions. */
+    private fun scaleOf(m: KiteMatrix): Double = kotlin.math.sqrt(kotlin.math.abs(m.a * m.d - m.b * m.c))
 
     /** The tiling patterns whose cells are being painted, for the cycle check of [renderTilingPattern]. */
     private val activeTilings = HashSet<KitePattern.Tiling>()
@@ -2073,18 +2374,32 @@ public class PageRenderer(
     /** What a tiling pattern's cell draws with, loaded once a render for each pattern (#774). */
     private class TilingCell(val resources: StreamResources, val ops: List<Operation>)
 
-    /** By the pattern object itself: a pattern is a data class, whose hash would walk its resources on each lookup. */
+    /** By the content and resource objects of the pattern, which its copies in other places share; a hash of them would walk both on each lookup. */
     private val tilingCells = ArrayList<Pair<KitePattern.Tiling, TilingCell>>()
 
-    private fun tilingCell(pat: KitePattern.Tiling): TilingCell = tilingCells.firstOrNull { it.first === pat }?.second ?: run {
+    private fun tilingCell(pat: KitePattern.Tiling): TilingCell = tilingCells.firstOrNull { it.first.contentBytes === pat.contentBytes && it.first.resources === pat.resources }?.second ?: run {
         val res = StreamResources(pat.resources)
         TilingCell(res, ContentStreamParser.parse(pat.contentBytes, res.colorSpaces)).also { tilingCells += pat to it }
     }
 
     private fun renderTilingCells(
         pat: KitePattern.Tiling, clipPath: KitePath, s: GraphicsState, evenOdd: Boolean, alpha: Double,
-        color: RgbColor, patternCtm: KiteMatrix, cells: TilingRange,
+        color: RgbColor, cells: TilingRange,
     ) {
+        canvas.pushClip(clipPath, s.ctm, evenOdd)
+        // The fill's alpha and blend mode apply once, to the whole pattern fill,
+        // not again to each cell's own paints (#156).
+        val grouped = opensTilingGroup(s, alpha) && beginTilingGroup(clipPath, s, alpha)
+        try {
+            paintTilingCells(pat, color, pat.matrix, cells)
+        } finally {
+            if (grouped) canvas.endTransparencyGroup()
+            canvas.popClip()
+        }
+    }
+
+    /** Paints [cells] of the lattice of [pat], whose space [patternCtm] maps to the device. */
+    private fun paintTilingCells(pat: KitePattern.Tiling, color: RgbColor, patternCtm: KiteMatrix, cells: TilingRange) {
         // The cell's resources and operators load once a render for each pattern, as a form's do,
         // not again for each fill (#774).
         val cell = tilingCell(pat)
@@ -2092,11 +2407,6 @@ public class PageRenderer(
         // ISO 32000-1, 8.7.3.1, Table 75: the pattern's box clips each cell, so a
         // cell that draws past it cannot flood the fill (#95).
         val cellBox = boxPath(pat.bbox)
-
-        canvas.pushClip(clipPath, s.ctm, evenOdd)
-        // The fill's alpha and blend mode apply once, to the whole pattern fill,
-        // not again to each cell's own paints (#156).
-        val grouped = (alpha < 1.0 || s.blendMode != KiteBlendMode.Normal) && beginTilingGroup(clipPath, s, alpha)
         val clipBase = activeClipCount
         // A pending W/W* belongs to the enclosing stream, not the tile cell.
         val savedPendingClip = pendingClip
@@ -2104,8 +2414,10 @@ public class PageRenderer(
         val savedPatternBase = patternBaseCtm
         val savedIgnore = type3IgnoreColor
         type3IgnoreColor = uncolored
+        val savedKnockout = knockingOut
+        knockingOut = false
         try {
-            cells@ for (j in cells.j0..cells.j1) for (i in cells.i0..cells.i1) {
+            cells@ for (j in cells.j0.toInt()..cells.j1.toInt()) for (i in cells.i0.toInt()..cells.i1.toInt()) {
                 // A spent operator budget or a cancelled render ends the lattice too: dispatch alone
                 // returns at once, but each cell still pushed a clip and built its state (#971).
                 if (cancelled || dispatchedOps > MAX_DISPATCHED_OPS) break@cells
@@ -2122,10 +2434,11 @@ public class PageRenderer(
             pendingClip = savedPendingClip
             patternBaseCtm = savedPatternBase
             type3IgnoreColor = savedIgnore
-            if (grouped) canvas.endTransparencyGroup()
-            canvas.popClip()
+            knockingOut = savedKnockout
         }
     }
+
+    private fun opensTilingGroup(s: GraphicsState, alpha: Double): Boolean = alpha < 1.0 || s.blendMode != KiteBlendMode.Normal || knockingOut
 
     /** Opens the group that a fill in [alpha] and the blend mode of [s] paints its cells into. False when the fill has no box. */
     private fun beginTilingGroup(clipPath: KitePath, s: GraphicsState, alpha: Double): Boolean {
@@ -2229,14 +2542,11 @@ public class PageRenderer(
         // The transfer function maps the paint's colours before the mask gates it (ISO 32000-1, 10.4, #909).
         val transfer = state.transfer
         val paint = if (transfer == null) unmapped else ({ withTransfer(transfer, unmapped) })
-        val mask = state.softMask as? SoftMask.MaskGroup
-        if (mask == null) {
+        val memo = maskPaintOf(state)
+        if (memo == null) {
             paint(); return
         }
-        // The mask lives in the coordinate system in force when gs set it, so a
-        // later cm moves the content, never the mask (ISO 32000-1, 11.6.5.2, #67).
-        val baseCtm = state.softMaskCtm ?: state.ctm
-        val memo = lastMaskPaint?.takeIf { it.mask === mask && it.baseCtm == baseCtm } ?: maskPaint(mask, baseCtm).also { lastMaskPaint = it }
+        val mask = memo.mask
         // Without a transfer function, the overload that every canvas and wrapper knows.
         // A wrapper that delegates with `by` sends the other overload past itself.
         if (memo.transfer == null) {
@@ -2244,6 +2554,15 @@ public class PageRenderer(
         } else {
             canvas.applySoftMask(mask.kind, memo.maskBBox, memo.maskCtm, memo.transfer, paint, memo.renderMask)
         }
+    }
+
+    /** The soft mask of [state], or null when it has none. */
+    private fun maskPaintOf(state: GraphicsState): MaskPaint? {
+        val mask = state.softMask as? SoftMask.MaskGroup ?: return null
+        // The mask lives in the coordinate system in force when gs set it, so a
+        // later cm moves the content, never the mask (ISO 32000-1, 11.6.5.2, #67).
+        val baseCtm = state.softMaskCtm ?: state.ctm
+        return lastMaskPaint?.takeIf { it.mask === mask && it.baseCtm == baseCtm } ?: maskPaint(mask, baseCtm).also { lastMaskPaint = it }
     }
 
     /**
@@ -2300,9 +2619,7 @@ public class PageRenderer(
             // colour paints over the whole page before the group does. Some backends
             // mask past the mask box, and there the backdrop must show too.
             if (backdrop != null) {
-                val b = if (pageCropBox != null) pageBoxIn(maskCtm) else maskBBox
-                val box = KitePath.Builder().apply { rectangle(b.left, b.bottom, b.right - b.left, b.top - b.bottom) }.build()
-                childCanvas.fillPath(box, maskCtm, backdrop, evenOdd = false, alpha = 1.0, blendMode = KiteBlendMode.Normal)
+                paintMaskBackdrop(childCanvas, if (pageCropBox != null) pageBoxIn(maskCtm) else maskBBox, maskCtm, backdrop)
             }
             // Recurse into the same renderer pipeline but onto whatever
             // canvas the backend handed us. The mask group's content
@@ -2329,35 +2646,127 @@ public class PageRenderer(
     }
 
     /**
-     * True when a paint inside a form can blend in a mode other than Normal, so the isolation
+     * True when a paint inside [form] can blend in a mode other than Normal, so the isolation
      * of its group shows (ISO 32000-1, 11.4.5). With Normal paints alone, an isolated group
-     * looks the same painted straight onto the page. Looks into nested forms, four deep.
+     * looks the same painted straight onto the page. The mode can come from any stream that the
+     * form reaches: a nested form, a tiling cell or a Type 3 glyph, with its own resources or those
+     * of the page, and from the graphics state of a shading pattern (#1079).
      */
-    private fun formBlends(form: PdfDictionary): Boolean = formDictBlends(form, depth = 0)
+    private fun formBlends(form: PdfDictionary, objectNumber: Long?): Boolean =
+        objectNumber?.let { blendingForms[it] } ?: BlendScan(blendingForms, state = ::blendsOtherThanNormal).reachesForm(form, objectNumber)
 
-    /** [formBlends] from the raw dictionary of a nested form, so nothing is loaded for it. */
-    private fun formDictBlends(dict: PdfDictionary, depth: Int): Boolean {
-        if (depth > 4 || dict.getName("Subtype") != "Form") return false
-        val resources = missingAsNull { dict.getDict("Resources", resolver) } ?: return false
-        val states = missingAsNull { resources.getDict("ExtGState", resolver) }
-        if (states != null && states.map.values.any { v -> (missingAsNull { v.resolve(resolver) } as? PdfDictionary)?.let(::blendsOtherThanNormal) == true }) {
-            return true
+    /** What [formBlends] found for the objects of the page being drawn, by object number. */
+    private var blendingForms = HashMap<Long, Boolean>()
+
+    /**
+     * Looks through the graphics states that a content stream can reach by its resources, in nested
+     * forms, tiling cells, Type 3 glyphs and shading patterns, for one that [state] accepts, and
+     * through the forms for one that [form] accepts. It looks into each object once, so a ring ends,
+     * and it keeps the dictionaries left to look into in a list, since a file can nest them deeper
+     * than a thread's stack is. What it finds about each object goes into [known], where a later scan
+     * for the same thing reads it. Past [MAX_BLEND_SCAN] objects the answer is yes, which is always
+     * drawn right and only slower.
+     */
+    private inner class BlendScan(
+        val known: HashMap<Long, Boolean>? = null,
+        val state: (PdfDictionary) -> Boolean,
+        val form: (PdfDictionary, Long?) -> Boolean = { _, _ -> false },
+    ) {
+        /** The objects looked into, by number, each with the object whose resources name it. */
+        private val seen = HashMap<Long, Long?>()
+
+        /** Resources left to look into, and the object they belong to. */
+        private val pending = ArrayDeque<Pair<PdfDictionary, Long?>>()
+
+        /** Whether [dict], a form, reaches one through its own resources, or through the page's when it has none. */
+        fun reachesForm(dict: PdfDictionary, objectNumber: Long? = null): Boolean {
+            if (form(dict, objectNumber)) return true
+            if (objectNumber != null) seen[objectNumber] = null
+            return reaches(missingAsNull { dict.getDict("Resources", resolver) } ?: pageResources, owner = objectNumber)
         }
-        val forms = missingAsNull { resources.getDict("XObject", resolver) } ?: return false
-        return forms.map.values.any { v ->
-            (missingAsNull { v.resolve(resolver) } as? io.github.yuroyami.kitepdf.core.parser.PdfStream)?.let { formDictBlends(it.dict, depth + 1) } == true
+
+        /** Whether [resources] of [owner] reach one, of which only the entries in [named] count when it is not null. */
+        fun reaches(resources: PdfDictionary?, named: Set<String>? = null, owner: Long? = null): Boolean {
+            if (resources == null) return false
+            if (resources === pageResources && named == null) seen[PAGE_RESOURCES] = owner
+            pending.addLast(resources to owner)
+            var names = named
+            while (pending.isNotEmpty()) {
+                val (next, of) = pending.removeLast()
+                if (holds(next, of, names)) {
+                    // Every object on the way to it reaches it too.
+                    var n = of
+                    while (n != null && known != null && known.put(n, true) != true) n = seen[n]
+                    pending.clear()
+                    return true
+                }
+                names = null
+            }
+            if (known != null) for (n in seen.keys) known[n] = false
+            return false
+        }
+
+        /** Whether an entry of [resources] is one. The resources of the streams among them join [pending]. */
+        private fun holds(resources: PdfDictionary, owner: Long?, named: Set<String>?): Boolean {
+            fun any(category: String, test: (PdfObject, Long?) -> Boolean): Boolean =
+                missingAsNull { resources.getDict(category, resolver) }?.map?.any { (name, entry) ->
+                    if (named != null && name !in named) return@any false
+                    val number = (entry as? PdfReference)?.objectNumber
+                    if (number != null) {
+                        known?.get(number)?.let { return@any it }
+                        if (number in seen) return@any false
+                        seen[number] = owner
+                    }
+                    if (seen.size > MAX_BLEND_SCAN) return@any true
+                    missingAsNull { entry.resolve(resolver) }?.let { test(it, number) } == true
+                } == true
+            // The resources of the page count once: a second stream that borrows them adds nothing.
+            fun look(dict: PdfDictionary, number: Long?): Boolean {
+                val own = missingAsNull { dict.getDict("Resources", resolver) }
+                if (own != null) {
+                    pending.addLast(own to (number ?: owner))
+                } else if (PAGE_RESOURCES !in seen) {
+                    seen[PAGE_RESOURCES] = number ?: owner
+                    pageResources?.let { pending.addLast(it to (number ?: owner)) }
+                }
+                return false
+            }
+            return any("ExtGState") { it, _ -> it is PdfDictionary && state(it) } ||
+                any("Pattern") { it, number ->
+                    when (it) {
+                        is PdfStream -> look(it.dict, number)
+                        is PdfDictionary -> missingAsNull { it.getDict("ExtGState", resolver) }?.let(state) == true
+                        else -> false
+                    }
+                } ||
+                any("Font") { it, number -> it is PdfDictionary && it.getName("Subtype") == "Type3" && look(it, number) } ||
+                any("XObject") { it, number ->
+                    it is PdfStream && it.dict.getName("Subtype") == "Form" && (form(it.dict, number) || look(it.dict, number))
+                }
         }
     }
 
-    /** True when the /BM of [gs], a name or an array of names, names a mode other than Normal. */
-    private fun blendsOtherThanNormal(gs: PdfDictionary): Boolean {
-        val bm = gs["BM"] ?: return false
-        val names = when (bm) {
-            is PdfName -> listOf(bm.value)
-            is io.github.yuroyami.kitepdf.core.parser.PdfArray -> bm.items.mapNotNull { (it as? PdfName)?.value }
-            else -> emptyList()
-        }
-        return names.any { it != "Normal" && it != "Compatible" }
+    /** The modes that the /BM of [gs] names, one or an array of them (ISO 32000-1, Table 58). */
+    private fun blendModesOf(gs: PdfDictionary): List<String> = when (val bm = missingAsNull { gs["BM"]?.resolve(resolver) }) {
+        is PdfName -> listOf(bm.value)
+        is io.github.yuroyami.kitepdf.core.parser.PdfArray -> bm.items.mapNotNull { (missingAsNull { it.resolve(resolver) } as? PdfName)?.value }
+        else -> emptyList()
+    }
+
+    private fun blendsOtherThanNormal(gs: PdfDictionary): Boolean = blendModesOf(gs).any { it != "Normal" && it != "Compatible" }
+
+    /** True when [gs] names a mode that gives another colour over white paper than over nothing. */
+    private fun blendsWithPaper(gs: PdfDictionary): Boolean = blendModesOf(gs).any { it !in PAPER_NEUTRAL_MODES }
+
+    /** True when [gs] turns overprint on, which reads the colours under a paint (ISO 32000-1, 8.6.7). */
+    private fun overprints(gs: PdfDictionary): Boolean =
+        listOf("OP", "op").any { (missingAsNull { gs[it]?.resolve(resolver) } as? io.github.yuroyami.kitepdf.core.parser.PdfBoolean)?.value == true }
+
+    /** True when [form] is a transparency group that is not isolated and whose paints blend, which reads its backdrop (11.4.8). */
+    private fun isOpenGroup(form: PdfDictionary, objectNumber: Long?): Boolean {
+        val group = missingAsNull { form.getDict("Group", resolver) }?.takeIf { it.getName("S") == "Transparency" } ?: return false
+        val isolated = (missingAsNull { group["I"]?.resolve(resolver) } as? io.github.yuroyami.kitepdf.core.parser.PdfBoolean)?.value == true
+        return !isolated && formBlends(form, objectNumber)
     }
 
     /**
@@ -2415,6 +2824,11 @@ public class PageRenderer(
         return io.github.yuroyami.kitepdf.core.KiteRectangle(xs.min(), ys.min(), xs.max(), ys.max())
     }
 
+    private fun paintMaskBackdrop(target: KiteCanvas, b: io.github.yuroyami.kitepdf.core.KiteRectangle, maskCtm: KiteMatrix, color: RgbColor) {
+        val box = KitePath.Builder().apply { rectangle(b.left, b.bottom, b.right - b.left, b.top - b.bottom) }.build()
+        target.fillPath(box, maskCtm, color, evenOdd = false, alpha = 1.0, blendMode = KiteBlendMode.Normal)
+    }
+
     private fun renderMaskGroup(formStream: PdfStream, target: KiteCanvas, baseCtm: KiteMatrix) {
         // The state starts from the CALLER's CTM (device transform included:
         // starting from IDENTITY rendered the mask unflipped and unscaled,
@@ -2430,13 +2844,20 @@ public class PageRenderer(
         activeMaskGroups.add(formStream)
         val sub = maskRenderer(target)
         try {
-            sub.renderFormXObjectExternally(formStream, GraphicsStack(GraphicsState(ctm = baseCtm)))
+            sub.renderFormXObjectExternally(formStream, freshState(baseCtm))
         } finally {
-            activeMaskGroups.removeAt(activeMaskGroups.lastIndex)
-            dispatchedOps = sub.dispatchedOps
-            nestingCapWarned = sub.nestingCapWarned
-            if (sub.cancelled) cancelled = true
+            leaveMaskGroup(sub)
         }
+    }
+
+    // Functions of their own, so that their frames are gone while a mask renders, which can hold masks (#1069).
+    private fun freshState(ctm: KiteMatrix) = GraphicsStack(GraphicsState(ctm = ctm))
+
+    private fun leaveMaskGroup(sub: PageRenderer) {
+        activeMaskGroups.removeAt(activeMaskGroups.lastIndex)
+        dispatchedOps = sub.dispatchedOps
+        nestingCapWarned = sub.nestingCapWarned
+        if (sub.cancelled) cancelled = true
     }
 
     // We need a sub-renderer so the mask paints into [target] rather
@@ -2449,6 +2870,7 @@ public class PageRenderer(
         sub.formDepth = formDepth
         sub.nestingCapWarned = nestingCapWarned
         sub.exactGroups = exactGroups
+        sub.fineTilings = fineTilings
         sub.dispatchedOps = dispatchedOps
         sub.activeMaskGroups = activeMaskGroups
         // The group is a form of this page: it reads the page's resources when it has none, hides the
@@ -2462,6 +2884,7 @@ public class PageRenderer(
         sub.pageDeviceBounds = pageDeviceBounds
         // What this renderer has read, it need not read again for each paint under the mask.
         sub.formResourceCache = formResourceCache
+        sub.blendingForms = blendingForms
         sub.type3Data = type3Data
         sub.type3Resources = type3Resources
         sub.maskTransfers = maskTransfers
@@ -2499,7 +2922,14 @@ public class PageRenderer(
             // Use the parsed pattern when we have it; otherwise mark it
             // Unsupported so the fill is skipped rather than collapsing to the
             // default (black) colour and flooding the region.
-            val pat = res.pattern(nameOp.value) ?: KitePattern.Unsupported
+            // The matrix maps to the default space of the stream that names the pattern, and a form or a
+            // glyph that inherits the colour keeps that space (8.7.3.1, #1077). So the state holds the
+            // pattern with its matrix to the device.
+            val pat = when (val named = res.pattern(nameOp.value) ?: KitePattern.Unsupported) {
+                is KitePattern.Tiling -> named.copy(matrix = patternBaseCtm.concat(named.matrix))
+                is KitePattern.Shading -> named.copy(matrix = patternBaseCtm.concat(named.matrix))
+                else -> named
+            }
             // With [/Pattern base], the operands before the name are the colour of an
             // uncoloured pattern, in the base space (ISO 32000-1, 8.7.3.3, #94).
             val space = if (stroke) state.current.strokeColorSpace else state.current.fillColorSpace
@@ -2571,43 +3001,68 @@ public class PageRenderer(
     private fun showText(state: GraphicsStack, bytes: ByteArray) {
         val t = state.current.text
         if (bytes.isEmpty()) return
-        val hScale = t.horizontalScaling / 100.0
-
         // Text shown before any Tf uses the missing-font substitute as well.
         val font = t.font ?: missingFont
 
-        // Combined text-space-to-user-space matrix:
-        //   text matrix × CTM, with font size + horizontal scale already
-        //   baked in to the per-glyph advance.
-        val pageMatrix = state.current.ctm
-        val textMatrix = t.textMatrix
-        // text-space → device = text matrix THEN current CTM. Since
-        // concat(other) applies `other` first, that's pageMatrix.concat(textMatrix)
-        // (NOT the reverse, which would apply the device matrix first and fling
-        // the text off-page). The text-space pre-transform bakes in the horizontal
-        // scaling (Tz) on x and the rise (Ts) on y, so condensed/expanded type
-        // renders at the right glyph proportions, not just the right spacing.
-        // text-space → user-space (Tm + Tz + Ts, without the CTM). Stroking uses
-        // this + s.ctm separately so the stroke width scales by the CTM only, as
-        // the spec prescribes; drawText takes the fully-combined finalMatrix.
-        val textToUser = textMatrix.concat(KiteMatrix(hScale, 0.0, 0.0, 1.0, 0.0, t.rise))
-        val finalMatrix = pageMatrix.concat(textToUser)
-
         // Type3 fonts draw by replaying char-proc content streams.
-        type3Data[font]?.let { data ->
-            showTextType3(state, font, bytes, t, data, textToUser)
+        val data = type3Data[font]
+        if (data != null) {
+            showTextType3(state, font, bytes, t, data, textToUser(t))
             return
         }
 
-        showTextGlyphs(state, font, bytes, t, textMatrix, hScale, textToUser, finalMatrix)
+        val run = layOutText(state, font, bytes, t, textToUser(t))
+        if (!run.hidden) paintText(run, state)
+        state.mutateText { it.copy(textMatrix = it.textMatrix.concat(run.advance)) }
     }
 
-    /** The rest of [showText], for a font whose glyphs are outlines or the host's. A frame of its own, since a Type 3 glyph nests (#1069). */
-    private fun showTextGlyphs(
-        state: GraphicsStack, font: PdfFont, bytes: ByteArray, t: TextState,
-        textMatrix: KiteMatrix, hScale: Double, textToUser: KiteMatrix, finalMatrix: KiteMatrix,
+    /**
+     * Text space to user space: the text matrix, Tz and Ts, without the CTM. Since `concat(other)` applies
+     * `other` first, the horizontal scaling (Tz) on x and the rise (Ts) on y go in before the text matrix, so
+     * condensed or expanded type has the right glyph proportions, not just the right spacing. Stroking uses
+     * this and the CTM apart, so the stroke width scales by the CTM only, as the spec prescribes.
+     */
+    private fun textToUser(t: TextState): KiteMatrix =
+        t.textMatrix.concat(KiteMatrix(t.horizontalScaling / 100.0, 0.0, 0.0, 1.0, 0.0, t.rise))
+
+    /**
+     * One string laid out in a font whose glyphs are outlines or the host's, with what painting it needs. The
+     * soft mask of a paint can hold a page of its own, so the layout is done, and its frame gone, when the
+     * painting starts (#1069).
+     */
+    private class TextRun(
+        val font: PdfFont,
+        val text: TextState,
+        /** True inside hidden optional content, where the text only moves the pen. */
+        val hidden: Boolean,
+        val fills: Boolean,
+        val strokes: Boolean,
+        /** The glyphs, and the same ones as a column shows them. */
+        val glyphs: List<TextGlyph>,
+        val painted: List<TextGlyph>,
+        val vertical: VerticalRun?,
+        /** The glyphs with the outlines to stroke, clip and fill with a pattern, of [shapeUnits] to the em. */
+        val shapes: List<TextGlyph>,
+        val shapeUnits: Int,
+        /** Whether [shapes] have outlines at all. */
+        val hasShapes: Boolean,
+        val patternFill: Boolean,
+        val overprintFill: Boolean,
+        /** The maps from user space and from text space to the device, and from text space to user space. */
+        val pageMatrix: KiteMatrix,
+        val textToDevice: KiteMatrix,
+        val textToUser: KiteMatrix,
+        /** How far the run moves the text matrix. */
+        val advance: KiteMatrix,
     ) {
-        val pageMatrix = state.current.ctm
+        val unitsPerEm: Int get() = font.unitsPerEm ?: 1000
+    }
+
+    private fun layOutText(
+        state: GraphicsStack, font: PdfFont, bytes: ByteArray, t: TextState, textToUser: KiteMatrix,
+    ): TextRun {
+        val textMatrix = t.textMatrix
+        val hScale = t.horizontalScaling / 100.0
         // Text render mode (Tr, §9.3.3): 3 = invisible; 7 = clip only (no paint).
         //   fill component:   modes 0,2,4,6
         //   stroke component: modes 1,2,5,6
@@ -2639,78 +3094,97 @@ public class PageRenderer(
         // A host face draws a column in its vertical presentation forms, and extraction keeps the text (#471).
         val painted = if (vertical != null && !font.hasOutlines) VerticalForms.of(glyphs) else glyphs
 
-        // One run to the canvas. A vertical run goes glyph by glyph to a canvas that
-        // paints, and as one column to a canvas that reads text, so its line runs down.
-        fun drawRun(color: RgbColor, alpha: Double, unitsPerEm: Int, hasOutlines: Boolean) {
-            when {
-                vertical == null -> canvas.drawGlyphs(
-                    glyphs, t.fontSize, unitsPerEm, hasOutlines, font.fontSpec, finalMatrix, color,
-                    alpha = alpha, blendMode = state.current.blendMode,
-                )
-                canvas.resolvesGlyphOutlines -> for ((i, glyph) in painted.withIndex()) {
-                    canvas.drawGlyphs(
-                        listOf(glyph), t.fontSize, unitsPerEm, hasOutlines, font.fontSpec,
-                        pageMatrix.concat(vertical.placements[i]), color,
-                        alpha = alpha, blendMode = state.current.blendMode,
-                    )
-                }
-                else -> canvas.drawGlyphs(
-                    vertical.column, t.fontSize, unitsPerEm, hasOutlines, font.fontSpec,
-                    pageMatrix.concat(vertical.columnMatrix), color,
-                    alpha = alpha, blendMode = state.current.blendMode,
-                )
+        // A pattern fills the glyph shapes, as it fills a path (ISO 32000-1, 8.7.3.1 and 9.3.6).
+        val fillPattern = state.current.fillPattern
+        val patternFill = doFill && canvas.resolvesGlyphOutlines &&
+            (fillPattern is KitePattern.Shading || fillPattern is KitePattern.Tiling)
+        // A font without a program strokes, clips and fills with a pattern through the
+        // outlines of the host face that stands in for it (ISO 32000-1, 9.3.6 and 9.6.2.2, #85).
+        val overprintFill = doFill && canvas.resolvesGlyphOutlines &&
+            Overprint.inks(state.current, fill = true, outputIntent?.space) != null
+        val hostShapes = if (!hidden && (doStroke || doClip || patternFill || overprintFill) && !font.hasOutlines) hostOutlined(painted, font) else null
+        val shapes = hostShapes ?: glyphs
+        val shapeUnits = if (hostShapes != null) HOST_UNITS_PER_EM else font.unitsPerEm ?: 1000
+        if (doClip && !hidden) accumulateTextClip(shapes, font, t, textToUser, state.current.ctm, shapeUnits, vertical?.placements)
+        return TextRun(
+            font, t, hidden, doFill, doStroke, glyphs, painted, vertical, shapes, shapeUnits,
+            hasShapes = font.hasOutlines || hostShapes != null, patternFill = patternFill, overprintFill = overprintFill,
+            pageMatrix = state.current.ctm, textToDevice = state.current.ctm.concat(textToUser), textToUser = textToUser,
+            // Advance Tm by the total width of this run. The advance is in text space,
+            // so translate first then apply the text matrix (see moveText), otherwise a
+            // size-in-Tm run advances in output space and the next run on the line overlaps.
+            advance = if (vertical != null) KiteMatrix.translation(0.0, vertical.displacement)
+            else KiteMatrix.translation(totalAdvance(glyphs, t), 0.0),
+        )
+    }
+
+    private fun paintText(run: TextRun, state: GraphicsStack) {
+        // Text mode 2 and 6 fill and stroke as one operator, as B does (#1072).
+        if (run.fills && run.strokes && canvas.resolvesGlyphOutlines && run.hasShapes) {
+            fillAndStroke(state, { shapesOf(run)?.build() }, { fillText(run, state) }, { strokeText(run, state) })
+        } else {
+            fillText(run, state)
+            strokeText(run, state)
+        }
+    }
+
+    private fun fillText(run: TextRun, state: GraphicsStack) {
+        if (run.fills && !state.current.fillColorSpace.paintsNothing && state.current.fillPattern !is KitePattern.Unsupported) {
+            // Without any glyph shape, the run keeps the colour the pattern falls back to.
+            val shapePath = if (run.patternFill) shapesOf(run) else null
+            if (shapePath != null) paintFill(shapePath, state, evenOdd = false)
+            else withSoftMask(state.current) { fillGlyphs(run, state.current) }
+        } else if (!canvas.resolvesGlyphOutlines) {
+            // A canvas that reads text gets the runs that fill nothing too: an OCR layer
+            // (mode 3), outlined and clipping text are text all the same (9.3.6, #274).
+            drawRun(run, state.current.fillColor, state.current.fillAlpha, run.unitsPerEm, run.font.hasOutlines, state.current.blendMode)
+        }
+    }
+
+    private fun fillGlyphs(run: TextRun, s: GraphicsState) {
+        val paint = { mode: KiteBlendMode -> drawRun(run, s.fillColor, s.fillAlpha, run.unitsPerEm, run.font.hasOutlines, mode) }
+        val bounds = if (run.overprintFill) shapesOf(run)?.build() else null
+        if (bounds == null || !overprinted(bounds, s, fill = true, paint)) paint(s.blendMode)
+    }
+
+    private fun strokeText(run: TextRun, state: GraphicsStack) {
+        if (!run.strokes || state.current.strokeColorSpace.paintsNothing) return
+        if (run.hasShapes) {
+            strokeTextGlyphs(state, run.text, run.shapes, run.shapeUnits, run.textToUser, run.vertical?.placements)
+        } else if (!run.fills && canvas.resolvesGlyphOutlines) {
+            // This canvas has no host outlines, and a filled run beats a blank one.
+            withSoftMask(state.current) {
+                drawRun(run, state.current.strokeColor, state.current.strokeAlpha, HOST_UNITS_PER_EM, false, state.current.blendMode)
             }
         }
+    }
 
-        if (!hidden) {
-            // A pattern fills the glyph shapes, as it fills a path (ISO 32000-1, 8.7.3.1 and 9.3.6).
-            val fillPattern = state.current.fillPattern
-            val patternFill = doFill && canvas.resolvesGlyphOutlines &&
-                (fillPattern is KitePattern.Shading || fillPattern is KitePattern.Tiling)
-            // A font without a program strokes, clips and fills with a pattern through the
-            // outlines of the host face that stands in for it (ISO 32000-1, 9.3.6 and 9.6.2.2, #85).
-            val overprintFill = doFill && canvas.resolvesGlyphOutlines &&
-                Overprint.inks(state.current, fill = true, outputIntent?.space) != null
-            val hostShapes = if ((doStroke || doClip || patternFill || overprintFill) && !font.hasOutlines) hostOutlined(painted, font) else null
-            val shapes = hostShapes ?: glyphs
-            val shapeUnits = if (hostShapes != null) HOST_UNITS_PER_EM else font.unitsPerEm ?: 1000
-            val placements = vertical?.placements
-            if (doClip) accumulateTextClip(shapes, font, t, textToUser, state.current.ctm, shapeUnits, placements)
-            if (doFill && !state.current.fillColorSpace.paintsNothing && fillPattern !is KitePattern.Unsupported) {
-                // Without any glyph shape, the run keeps the colour the pattern falls back to.
-                val shapePath = if (patternFill) glyphShapes(shapes, t, textToUser, shapeUnits, placements) else null
-                if (shapePath != null) {
-                    paintFill(shapePath, state, evenOdd = false)
-                } else {
-                    withSoftMask(state.current) {
-                        val paint = { drawRun(state.current.fillColor, state.current.fillAlpha, font.unitsPerEm ?: 1000, font.hasOutlines) }
-                        val bounds = if (overprintFill) glyphShapes(shapes, t, textToUser, shapeUnits, placements)?.build() else null
-                        if (bounds == null || !overprinted(bounds, state.current, fill = true, paint)) paint()
-                    }
-                }
-            } else if (!canvas.resolvesGlyphOutlines) {
-                // A canvas that reads text gets the runs that fill nothing too: an OCR layer
-                // (mode 3), outlined and clipping text are text all the same (9.3.6, #274).
-                drawRun(state.current.fillColor, state.current.fillAlpha, font.unitsPerEm ?: 1000, font.hasOutlines)
+    private fun shapesOf(run: TextRun): KitePath.Builder? =
+        glyphShapes(run.shapes, run.text, run.textToUser, run.shapeUnits, run.vertical?.placements)
+
+    // One run to the canvas. A vertical run goes glyph by glyph to a canvas that
+    // paints, and as one column to a canvas that reads text, so its line runs down.
+    private fun drawRun(run: TextRun, color: RgbColor, alpha: Double, unitsPerEm: Int, hasOutlines: Boolean, blendMode: KiteBlendMode) {
+        val vertical = run.vertical
+        val size = run.text.fontSize
+        when {
+            vertical == null -> canvas.drawGlyphs(
+                run.glyphs, size, unitsPerEm, hasOutlines, run.font.fontSpec, run.textToDevice, color,
+                alpha = alpha, blendMode = blendMode,
+            )
+            canvas.resolvesGlyphOutlines -> for ((i, glyph) in run.painted.withIndex()) {
+                canvas.drawGlyphs(
+                    listOf(glyph), size, unitsPerEm, hasOutlines, run.font.fontSpec,
+                    run.pageMatrix.concat(vertical.placements[i]), color,
+                    alpha = alpha, blendMode = blendMode,
+                )
             }
-            if (doStroke && !state.current.strokeColorSpace.paintsNothing) {
-                if (font.hasOutlines || hostShapes != null) {
-                    strokeTextGlyphs(state, t, shapes, shapeUnits, textToUser, placements)
-                } else if (!doFill && canvas.resolvesGlyphOutlines) {
-                    // This canvas has no host outlines, and a filled run beats a blank one.
-                    withSoftMask(state.current) {
-                        drawRun(state.current.strokeColor, state.current.strokeAlpha, HOST_UNITS_PER_EM, false)
-                    }
-                }
-            }
+            else -> canvas.drawGlyphs(
+                vertical.column, size, unitsPerEm, hasOutlines, run.font.fontSpec,
+                run.pageMatrix.concat(vertical.columnMatrix), color,
+                alpha = alpha, blendMode = blendMode,
+            )
         }
-
-        // Advance Tm by the total width of this run. The advance is in text space,
-        // so translate first then apply the text matrix (see moveText), otherwise a
-        // size-in-Tm run advances in output space and the next run on the line overlaps.
-        val move = if (vertical != null) KiteMatrix.translation(0.0, vertical.displacement)
-        else KiteMatrix.translation(totalAdvance(glyphs, t), 0.0)
-        state.mutateText { it.copy(textMatrix = it.textMatrix.concat(move)) }
     }
 
     /**
@@ -2829,15 +3303,15 @@ public class PageRenderer(
                 else glyphToUser(textToUser, penX, glyph, unitScale)
                 val userPath = transformPath(outline, toUser)
                 withSoftMask(s) {
-                    val paint = {
+                    val paint = { mode: KiteBlendMode ->
                         canvas.strokePath(
-                            userPath, s.ctm, s.strokeColor, s.lineWidth,
-                            alpha = s.strokeAlpha, blendMode = s.blendMode,
+                            userPath, s.ctm, s.strokeColor, strokeWidth(s),
+                            alpha = s.strokeAlpha, blendMode = mode,
                             dashArray = dashOf(s), dashPhase = dashPhaseOf(s),
                             lineCap = s.lineCap, lineJoin = s.lineJoin, miterLimit = s.miterLimit,
                         )
                     }
-                    if (!overprinted(userPath, s, fill = false, paint)) paint()
+                    if (!overprinted(userPath, s, fill = false, paint)) paint(s.blendMode)
                 }
             }
             penX += glyph.advanceWidth * advanceScale + glyph.advanceAdjust
@@ -3186,9 +3660,15 @@ public class PageRenderer(
         val EMPTY_OUTLINE: KitePath = KitePath.Builder().build()
 
         /** Safety cap on tiling-pattern tile count to bound adversarial inputs. */
-        // Past this many cells a fill paints nothing; the operator budget bounds the work as well. At
-        // 20,000 a fine hatch over a Letter page vanished (#769).
+        // It counts only on a canvas that cannot repeat the pixels of one cell (#1073). Past it a fill
+        // paints nothing there. At 20,000 a fine hatch over a Letter page vanished (#769).
         const val MAX_TILES = 250_000L
+
+        /** From this many cells a pattern fill draws one cell and repeats its pixels (#1073). */
+        const val FINE_TILES = 2_000
+
+        /** The least side in pixels at which the cell of such a fill draws. */
+        const val MIN_CELL_SIDE = 16.0
         /**
          * How deep forms, tiling cells, Type 3 glyphs and soft mask groups may nest in each other.
          * It only protects the stack, since a stream that draws itself is stopped before (#1069).
@@ -3200,6 +3680,24 @@ public class PageRenderer(
 
         /** How many exactly composited groups may paint inside each other: 16 or more renders of the innermost. Past it a group paints as a layer. */
         const val MAX_EXACT_GROUPS = 4
+
+        /** How many fills of [renderFineTiling] may draw inside each other. */
+        const val MAX_FINE_TILINGS = 2
+
+        /** The markup annotations that [synthesizeAppearance] draws from their own geometry. */
+        val SHAPE_ANNOTATIONS = setOf(
+            Subtype.Highlight, Subtype.Underline, Subtype.StrikeOut, Subtype.Squiggly, Subtype.Square,
+            Subtype.Circle, Subtype.Line, Subtype.Polygon, Subtype.PolyLine, Subtype.Ink,
+        )
+
+        /** The blend modes in which white paper leaves the source colour as nothing under it does (ISO 32000-1, 11.3.5). */
+        val PAPER_NEUTRAL_MODES = setOf("Normal", "Compatible", "Multiply", "Darken")
+
+        /** The most objects that a [BlendScan] looks into. */
+        const val MAX_BLEND_SCAN = 5000
+
+        /** Stands for the resources of the page among object numbers. */
+        const val PAGE_RESOURCES = -1L
 
         /**
          * The pixels a knockout group composited from rasters may render, three renders of its
@@ -3254,3 +3752,17 @@ internal fun glyphToUser(textToUser: KiteMatrix, penX: Double, glyph: TextGlyph,
     textToUser
         .concat(KiteMatrix.translation(penX + glyph.xOffset * unitScale, glyph.yOffset * unitScale))
         .concat(KiteMatrix(unitScale, 0.0, 0.0, unitScale, 0.0, 0.0))
+
+/**
+ * What a form draw at [depth], 1 for a form of the page, takes from the budget of operations of a page, in the
+ * renderer and in text extraction: its state, its clip and its resources cost far more than an operator. A plot
+ * in a figure of an imported page stamps its markers some levels deep, so the cost is flat down to
+ * [FLAT_COST_DEPTH], and a page has room for two million of them. It grows below that, so forms that each draw
+ * the next twice, 20 deep, end after some 10,000 draws and not a million (#1069).
+ */
+internal fun formDrawCost(depth: Int): Long {
+    val below = maxOf(1, depth - FLAT_COST_DEPTH + 1).toLong()
+    return 8 * below * below
+}
+
+private const val FLAT_COST_DEPTH = 6

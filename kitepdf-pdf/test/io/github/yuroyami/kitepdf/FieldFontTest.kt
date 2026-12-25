@@ -36,6 +36,18 @@ class FieldFontTest {
         assertTrue("/TiRo 12 Tf" in content, content)
     }
 
+    /** Acrobat writes the fonts of `/DR` with PDFDocEncoding as differences, and they stay the fonts that `/DA` names. */
+    @Test
+    fun aStandardFontKeepsItsFaceWhateverItsEncoding() {
+        val encodings = listOf("<< /Type /Encoding /Differences [24 /breve /caron 128 /bullet /dagger] >>", "/MacRomanEncoding", "/StandardEncoding")
+        for (encoding in encodings) for (face in listOf("Times-Roman", "Courier")) {
+            val doc = PdfDocument.open(pdf("Fo", "<< /Type /Font /Subtype /Type1 /BaseFont /$face /Encoding $encoding >>"))
+            val saved = PdfDocument.open(doc.edit().apply { setTextFieldValue(doc.formField("Serif")!!, "Serif text") }.saveIncremental())
+            val fonts = saved.pages[0].annotations.first().appearanceStream!!.dict.getDict("Resources", saved)!!.getDict("Font", saved)!!
+            assertEquals(face, fonts.getDict("Fo", saved)?.getName("BaseFont"), encoding)
+        }
+    }
+
     @Test
     fun aFontTheWriterCannotEncodeForFallsBackToHelvetica() {
         val type0 = "<< /Type /Font /Subtype /Type0 /BaseFont /SomeCJK /Encoding /Identity-H /DescendantFonts [] >>"

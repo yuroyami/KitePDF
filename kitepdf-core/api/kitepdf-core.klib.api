@@ -297,6 +297,8 @@ abstract interface io.github.yuroyami.kitepdf.core.filters/PdfFilter { // io.git
 }
 
 abstract interface io.github.yuroyami.kitepdf.core.render/KiteCanvas { // io.github.yuroyami.kitepdf.core.render/KiteCanvas|null[0]
+    open val recolors // io.github.yuroyami.kitepdf.core.render/KiteCanvas.recolors|{}recolors[0]
+        open fun <get-recolors>(): kotlin/Boolean // io.github.yuroyami.kitepdf.core.render/KiteCanvas.recolors.<get-recolors>|<get-recolors>(){}[0]
     open val resolvesGlyphOutlines // io.github.yuroyami.kitepdf.core.render/KiteCanvas.resolvesGlyphOutlines|{}resolvesGlyphOutlines[0]
         open fun <get-resolvesGlyphOutlines>(): kotlin/Boolean // io.github.yuroyami.kitepdf.core.render/KiteCanvas.resolvesGlyphOutlines.<get-resolvesGlyphOutlines>|<get-resolvesGlyphOutlines>(){}[0]
 

@@ -19,7 +19,7 @@ class NestedFormsAppleStackTest {
     // The kinds that take the most stack for each level, by `NestedFormsStackTest` on Linux.
     @Test
     fun the_deepest_soft_masks_fit_the_stack_of_a_secondary_thread() {
-        for (kinds in listOf("m", "s")) drawOnWorker(deeplyNestedPage(40, kinds))
+        for (kinds in listOf("m", "s", "b")) drawOnWorker(deeplyNestedPage(40, kinds))
     }
 
     @OptIn(ObsoleteWorkersApi::class)

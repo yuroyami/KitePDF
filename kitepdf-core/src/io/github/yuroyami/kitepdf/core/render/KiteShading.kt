@@ -49,6 +49,9 @@ public sealed class KiteShading {
     /** Optional clipping rectangle (`/BBox`) in shading-space. */
     public abstract val bbox: KiteRectangle?
 
+    /** What [recoloured] last made of this shading, with the colour map it used. */
+    internal var recolouring: Pair<(RgbColor) -> RgbColor, KiteShading>? = null
+
     /**
      * This shading with its colours converting through [intent], with or without black point
      * compensation (ISO 32000-1, 8.6.5.8). A mesh converts its colours when it is read, and
@@ -144,8 +147,11 @@ public sealed class KiteShading {
 
         override fun withIntent(intent: KiteRenderingIntent, blackPointCompensation: Boolean): KiteShading {
             val cs = colorSpace.withIntent(intent, blackPointCompensation)
-            return if (cs === colorSpace) this else FunctionBased(cs, background, bbox, domain, matrix, function)
+            return if (cs === colorSpace) this else withColors(cs, background)
         }
+
+        internal fun withColors(colorSpace: KiteColorSpace, background: RgbColor?): FunctionBased =
+            FunctionBased(colorSpace, background, bbox, domain, matrix, function)
     }
 
     /**

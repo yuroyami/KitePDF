@@ -306,6 +306,7 @@ public final class io/github/yuroyami/kitepdf/PdfAnnotation {
 	public fun hashCode ()I
 	public final fun isHidden ()Z
 	public final fun isInvisible ()Z
+	public final fun isNoRotate ()Z
 	public final fun isNoZoom ()Z
 	public final fun isPrinted ()Z
 	public fun toString ()Ljava/lang/String;
@@ -971,6 +972,7 @@ public final class io/github/yuroyami/kitepdf/PdfOutline$Companion {
 }
 
 public final class io/github/yuroyami/kitepdf/PdfPage : io/github/yuroyami/kitepdf/core/KitePage {
+	public final fun annotationArea (Lio/github/yuroyami/kitepdf/PdfAnnotation;)Lio/github/yuroyami/kitepdf/core/KiteRectangle;
 	public fun displayToDeviceBase ()Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;
 	public fun extractText ()Ljava/lang/String;
 	public final fun formFieldAt (DD)Lio/github/yuroyami/kitepdf/PdfFormField;

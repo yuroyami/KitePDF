@@ -97,7 +97,7 @@ class RichTextFieldTest {
                 "RV" to PdfString(rich.encodeToByteArray()),
             ),
         )
-        val stream = FieldAppearance.synthesize(widget, 200.0, 40.0, IndirectResolver { null }, valueOverride = "Typed")!!
+        val stream = FieldAppearance.synthesize(widget, 200.0, 40.0, IndirectResolver { null }, null, valueOverride = "Typed")!!
         val content = stream.rawBytes.decodeToString()
         assertTrue("(Typed) Tj" in content, content)
         assertFalse("Bold" in content, "the old rich value does not draw")

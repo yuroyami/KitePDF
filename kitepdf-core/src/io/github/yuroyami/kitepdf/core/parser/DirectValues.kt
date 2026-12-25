@@ -19,6 +19,18 @@ internal fun PdfDictionary.withDirectValues(refs: IndirectResolver): PdfDictiona
     return if (changed) PdfDictionary(out) else this
 }
 
+/**
+ * This stream with the values of its dictionary made direct, as the other [withDirectValues] does.
+ * It holds the same body, and is this very stream when nothing in the dictionary was a reference.
+ */
+internal fun PdfStream.withDirectValues(refs: IndirectResolver): PdfStream {
+    val direct = dict.withDirectValues(refs)
+    return if (direct === dict) this else PdfStream(direct) { rawBytes }
+}
+
+/** This array with its items made direct, as the values of a dictionary are. */
+internal fun PdfArray.withDirectValues(refs: IndirectResolver): PdfArray = directArray(this, refs, 0)
+
 private fun directValue(v: PdfObject, refs: IndirectResolver, depth: Int): PdfObject = when (v) {
     is PdfReference -> {
         val r = runCatching { refs.resolve(v) }.getOrNull()

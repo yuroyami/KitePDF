@@ -106,7 +106,7 @@ internal fun contentNodes(page: KitePage, strings: KiteViewerStrings): List<Page
     when (page) {
         is PdfPage -> for (annotation in runCatching { page.annotations }.getOrDefault(emptyList())) {
             if (annotation.subtype != PdfAnnotation.Subtype.Link || annotation.isHidden) continue
-            val rect = page.pageToDisplay(annotation.rect)
+            val rect = page.pageToDisplay(page.annotationArea(annotation))
             out += PageAccessNode(rect, textIn(text, rect) ?: annotation.uri ?: strings.link, AccessKind.LINK)
         }
         else -> for (link in runCatching { page.hyperlinks }.getOrDefault(emptyList())) {
