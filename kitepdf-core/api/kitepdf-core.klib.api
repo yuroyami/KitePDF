@@ -569,6 +569,7 @@ final class io.github.yuroyami.kitepdf.core.crypto/CertificateTrust { // io.gith
     final fun revocationsOf(kotlin.collections/List<io.github.yuroyami.kitepdf.core.crypto/X509>, kotlin/Int, kotlin/Boolean, kotlin/Long?): kotlin.collections/List<io.github.yuroyami.kitepdf.core.crypto/RevocationResult> // io.github.yuroyami.kitepdf.core.crypto/CertificateTrust.revocationsOf|revocationsOf(kotlin.collections.List<io.github.yuroyami.kitepdf.core.crypto.X509>;kotlin.Int;kotlin.Boolean;kotlin.Long?){}[0]
     final fun revokedIn(kotlin.collections/List<io.github.yuroyami.kitepdf.core.crypto/X509>, kotlin/Int, kotlin.collections/List<io.github.yuroyami.kitepdf.core.crypto/RevocationResult>, kotlin/Long?): io.github.yuroyami.kitepdf.core.crypto/X509? // io.github.yuroyami.kitepdf.core.crypto/CertificateTrust.revokedIn|revokedIn(kotlin.collections.List<io.github.yuroyami.kitepdf.core.crypto.X509>;kotlin.Int;kotlin.collections.List<io.github.yuroyami.kitepdf.core.crypto.RevocationResult>;kotlin.Long?){}[0]
     final fun timeStampingProblem(io.github.yuroyami.kitepdf.core.crypto/X509): kotlin/String? // io.github.yuroyami.kitepdf.core.crypto/CertificateTrust.timeStampingProblem|timeStampingProblem(io.github.yuroyami.kitepdf.core.crypto.X509){}[0]
+    final fun undatedRemark(kotlin/Long?): kotlin/String? // io.github.yuroyami.kitepdf.core.crypto/CertificateTrust.undatedRemark|undatedRemark(kotlin.Long?){}[0]
 }
 
 final class io.github.yuroyami.kitepdf.core.crypto/Crl { // io.github.yuroyami.kitepdf.core.crypto/Crl|null[0]
@@ -1139,6 +1140,7 @@ final class io.github.yuroyami.kitepdf.core.font/OutlineFont { // io.github.yuro
     final fun codePointOf(kotlin/Int): kotlin/Int // io.github.yuroyami.kitepdf.core.font/OutlineFont.codePointOf|codePointOf(kotlin.Int){}[0]
     final fun glyph(io.github.yuroyami.kitecanvas.vector/KitePath?, kotlin/Double, kotlin/String): kotlin/Int // io.github.yuroyami.kitepdf.core.font/OutlineFont.glyph|glyph(io.github.yuroyami.kitecanvas.vector.KitePath?;kotlin.Double;kotlin.String){}[0]
     final fun hasRoomFor(kotlin/Int): kotlin/Boolean // io.github.yuroyami.kitepdf.core.font/OutlineFont.hasRoomFor|hasRoomFor(kotlin.Int){}[0]
+    final fun holds(kotlin/Int): kotlin/Boolean // io.github.yuroyami.kitepdf.core.font/OutlineFont.holds|holds(kotlin.Int){}[0]
     final fun outlineOf(kotlin/Int): io.github.yuroyami.kitecanvas.vector/KitePath? // io.github.yuroyami.kitepdf.core.font/OutlineFont.outlineOf|outlineOf(kotlin.Int){}[0]
     final fun textOf(kotlin/Int): kotlin/String // io.github.yuroyami.kitepdf.core.font/OutlineFont.textOf|textOf(kotlin.Int){}[0]
     final fun toCff(): kotlin/ByteArray // io.github.yuroyami.kitepdf.core.font/OutlineFont.toCff|toCff(){}[0]

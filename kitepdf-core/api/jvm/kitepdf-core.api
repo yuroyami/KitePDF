@@ -963,6 +963,7 @@ public final class io/github/yuroyami/kitepdf/core/crypto/CertificateTrust {
 	public final fun revocationsOf (Ljava/util/List;IZLjava/lang/Long;)Ljava/util/List;
 	public final fun revokedIn (Ljava/util/List;ILjava/util/List;Ljava/lang/Long;)Lio/github/yuroyami/kitepdf/core/crypto/X509;
 	public final fun timeStampingProblem (Lio/github/yuroyami/kitepdf/core/crypto/X509;)Ljava/lang/String;
+	public final fun undatedRemark (Ljava/lang/Long;)Ljava/lang/String;
 }
 
 public final class io/github/yuroyami/kitepdf/core/crypto/Crl {
@@ -1618,6 +1619,7 @@ public final class io/github/yuroyami/kitepdf/core/font/OutlineFont {
 	public final fun getUnitsPerEm ()I
 	public final fun glyph (Lio/github/yuroyami/kitecanvas/vector/KitePath;DLjava/lang/String;)I
 	public final fun hasRoomFor (I)Z
+	public final fun holds (I)Z
 	public final fun outlineOf (I)Lio/github/yuroyami/kitecanvas/vector/KitePath;
 	public final fun textOf (I)Ljava/lang/String;
 	public final fun toCff ()[B
