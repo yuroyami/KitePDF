@@ -175,6 +175,45 @@ class TextLayoutTest {
         assertEquals("Item Price Total\nBlue pencil 1.20 2.40\nPaper 4.00 8.00\nInk 7.50 7.50", page(table).structuredText.plainText)
     }
 
+    /** The rows of a table, drawn row by row, with the cells of each at [xs]. */
+    private fun rows(xs: List<Int>, cells: List<List<String>>, top: Int = 700) = cells.withIndex().joinToString(" ") { (i, row) ->
+        row.withIndex().joinToString(" ") { (k, cell) -> "BT /F1 11 Tf ${xs[k]} ${top - 14 * i} Td ($cell) Tj ET" }
+    }
+
+    @Test
+    fun a_table_with_long_cells_stays_whole() {
+        val prices = listOf(
+            listOf("Blue pencil with a soft core", "1.20 euro for each box of ten"),
+            listOf("Drawing paper of heavy weight", "4.00 euro for each pack of fifty"),
+            listOf("Black ink in a glass bottle", "7.50 euro for each full bottle"),
+            listOf("A brush of the finest hair", "9.10 euro for each brush alone"),
+        )
+        assertEquals(prices.map { it.joinToString(" ") }, page(rows(listOf(72, 320), prices)).structuredText.plainText.lines())
+        val form = listOf(
+            listOf("Full name of the applicant", "Maria Lopez de la Cruz"),
+            listOf("Street and number of the house", "14 Long Road at the lake"),
+            listOf("Reason for this new request", "The old card was lost"),
+        )
+        assertEquals(form.map { it.joinToString(" ") }, page(rows(listOf(72, 320), form)).structuredText.plainText.lines())
+        // A gap in one long row is no gutter either when its neighbours leave it open.
+        val years = List(12) { listOf("${2001 + it} to ${2002 + it}", "Engineer for bridges and roads", "at the office of the city") }
+        assertEquals(years.map { it.joinToString(" ") }, page(rows(listOf(72, 180, 380), years)).structuredText.plainText.lines())
+    }
+
+    @Test
+    fun a_table_whose_cells_hold_several_lines_stays_whole() {
+        val content = (0 until 4).joinToString(" ") { column(72, left, 700 - 60 * it) + " " + column(320, right, 700 - 60 * it) }
+        val lines = left.zip(right) { a, b -> "$a $b" }
+        assertEquals(List(4) { lines }.flatten(), page(content).structuredText.plainText.lines().filter { it.isNotEmpty() })
+    }
+
+    @Test
+    fun a_table_under_two_columns_keeps_its_rows() {
+        val cells = listOf(listOf("Item", "Price"), listOf("Pencil", "1.20"), listOf("Paper", "4.00"), listOf("Ink", "7.50"))
+        val content = column(72, left) + " " + column(320, right) + " " + rows(listOf(72, 320), cells, top = 658)
+        assertEquals(left + right + cells.map { it.joinToString(" ") }, page(content).structuredText.plainText.lines().filter { it.isNotEmpty() })
+    }
+
     // --- #1135
 
     @Test

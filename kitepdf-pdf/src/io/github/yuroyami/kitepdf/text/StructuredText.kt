@@ -299,6 +299,10 @@ internal object StructuredTextTuning {
     const val COLUMN_WORDS = 4
     const val COLUMN_WIDTH = 9.0
 
+    /** How often the content may go from one column to the other, and how many gutters a region tries, the widest first. */
+    const val COLUMN_CHANGES = 2
+    const val GUTTERS_TRIED = 3
+
     /**
      * X tolerance (× font size) under which spans that run down the page share a
      * column. A column is a shared centre line, and the next column sits a full
@@ -390,37 +394,44 @@ internal object StructuredTextExtractor {
         // Spans that run down the page, such as vertical CJK text, stack into columns.
         val (down, across) = spans.partition { it.runsDown }
         val lines = joinScripts(clusterLines(across))
-        return mergeByTop(splitColumns(lines).flatMap { clusterBlocks(it) }, clusterColumnBlocks(clusterColumns(down)))
+        val order = HashMap<Pair<Double, Double>, Int>()
+        for ((i, s) in across.withIndex()) order[s.origin] = i
+        return mergeByTop(splitColumns(lines, order).flatMap { clusterBlocks(it) }, clusterColumnBlocks(clusterColumns(down)))
     }
 
     /**
      * Cuts [lines], in order from the top, where columns of running text start and end, and gives each
      * column on its own, in reading order (#1141). A gutter is a strip that stays empty over several
      * lines with running text on both sides, as [parts] tests it. The rows of a table have such strips
-     * too, but short cells beside them, and stay whole.
+     * too, but the page draws them row by row, while it draws one column after the other. [order] is
+     * the place of each span in the content, by its origin.
      */
-    private fun splitColumns(lines: List<PdfTextLine>): List<List<PdfTextLine>> {
+    private fun splitColumns(lines: List<PdfTextLine>, order: Map<Pair<Double, Double>, Int>): List<List<PdfTextLine>> {
         if (lines.size < StructuredTextTuning.COLUMN_LINES) return listOf(lines)
+        // The spans of a table row stand together in the content, so a gap inside one is no gutter.
+        val free = lines.map { line ->
+            val places = line.spans.mapNotNull { order[it.origin] }
+            FreeSpace.of(line, isRow = places.isNotEmpty() && places.max() - places.min() < line.spans.size)
+        }
         val out = ArrayList<List<PdfTextLine>>()
         var whole = 0
         var i = 0
         while (i < lines.size) {
             // Take lines for as long as a strip stays empty in all of them.
-            var strips = strips(lines.subList(i, minOf(i + 2, lines.size)))
             var end = i + 1
-            var held = strips
-            while (strips.isNotEmpty()) {
-                held = strips
+            var held = free[i]
+            while (end < lines.size) {
+                val left = held.cut(free[end])
+                if (!left.inside) break
+                held = left
                 end++
-                if (end >= lines.size) break
-                strips = strips.flatMap { cut(it, lines[end]) }
             }
-            end = end.coerceAtMost(lines.size)
             val region = lines.subList(i, end)
-            val sides = held.sortedBy { it.first - it.second }.firstNotNullOfOrNull { parts(region, it) }
+            val sides = if (region.size < StructuredTextTuning.COLUMN_LINES) null else held.strips().sortedBy { it.first - it.second }
+                .take(StructuredTextTuning.GUTTERS_TRIED).firstNotNullOfOrNull { parts(region, it, order) }
             if (sides != null) {
                 if (i > whole) out += lines.subList(whole, i)
-                for (side in sides) out += splitColumns(side)
+                for (side in sides) out += splitColumns(side, order)
                 whole = end
             }
             i = end
@@ -429,37 +440,72 @@ internal object StructuredTextExtractor {
         return out
     }
 
-    /** The empty strips between the spans of [lines], each a left and a right edge. */
-    private fun strips(lines: List<PdfTextLine>): List<Pair<Double, Double>> {
-        val spans = lines.flatMap { it.spans }.filter { it.text.isNotBlank() }.sortedBy { it.bounds.left }
-        val out = ArrayList<Pair<Double, Double>>()
-        var right = Double.POSITIVE_INFINITY
-        for (s in spans) {
-            if (s.bounds.left - right >= s.fontSize * StructuredTextTuning.GUTTER) out += right to s.bounds.left
-            right = if (right.isInfinite()) s.bounds.right else maxOf(right, s.bounds.right)
-        }
-        return out
-    }
+    /**
+     * What the text of one or more lines leaves empty, from the left: place `k` goes from [from] to [to],
+     * with text of the size [room] beside it. The first and the last one have no text on their far side.
+     */
+    private class FreeSpace(private val from: DoubleArray, private val to: DoubleArray, private val room: DoubleArray) {
+        /** Whether one of the places has text on both sides. */
+        val inside: Boolean get() = from.indices.any { it.isGutter() }
 
-    /** What [line] leaves of [strip]. */
-    private fun cut(strip: Pair<Double, Double>, line: PdfTextLine): List<Pair<Double, Double>> {
-        var pieces = listOf(strip)
-        for (s in line.spans) {
-            if (s.bounds.right <= strip.first || s.bounds.left >= strip.second || s.text.isBlank()) continue
-            val room = s.fontSize * StructuredTextTuning.GUTTER
-            pieces = pieces.flatMap { (a, b) ->
-                if (s.bounds.right <= a || s.bounds.left >= b) listOf(a to b)
-                else listOf(a to s.bounds.left, s.bounds.right to b).filter { it.second - it.first >= room }
+        private fun Int.isGutter() = from[this] != Double.NEGATIVE_INFINITY && to[this] != Double.POSITIVE_INFINITY
+
+        fun strips(): List<Pair<Double, Double>> = from.indices.filter { it.isGutter() }.map { from[it] to to[it] }
+
+        /** The places that both this and [other] leave empty. */
+        fun cut(other: FreeSpace): FreeSpace {
+            val out = Builder(from.size + 2)
+            var i = 0
+            var j = 0
+            while (i < from.size && j < other.from.size) {
+                out.add(maxOf(from[i], other.from[j]), minOf(to[i], other.to[j]), maxOf(room[i], other.room[j]))
+                if (to[i] < other.to[j]) i++ else j++
+            }
+            return out.build()
+        }
+
+        private class Builder(size: Int) {
+            private val from = ArrayList<Double>(size)
+            private val to = ArrayList<Double>(size)
+            private val room = ArrayList<Double>(size)
+
+            fun add(a: Double, b: Double, size: Double) {
+                if (b - a < size * StructuredTextTuning.GUTTER || b <= a) return
+                from += a; to += b; room += size
+            }
+
+            fun build() = FreeSpace(from.toDoubleArray(), to.toDoubleArray(), room.toDoubleArray())
+        }
+
+        companion object {
+            /** What [line] leaves empty, only on its two sides when it [isRow]. */
+            fun of(line: PdfTextLine, isRow: Boolean): FreeSpace {
+                val out = Builder(line.spans.size + 1)
+                var right = Double.NEGATIVE_INFINITY
+                var size = 0.0
+                // The spans of a line stand from left to right.
+                for (s in line.spans) {
+                    if (s.text.isBlank()) continue
+                    if (right == Double.NEGATIVE_INFINITY) out.add(right, s.bounds.left, 0.0)
+                    else if (!isRow) out.add(right, s.bounds.left, maxOf(size, s.fontSize))
+                    if (s.bounds.right > right) { right = s.bounds.right; size = s.fontSize }
+                }
+                out.add(right, Double.POSITIVE_INFINITY, 0.0)
+                return out.build()
             }
         }
-        return pieces
     }
 
     /** The two sides of [strip] in reading order, or null when one of them is no column of running text. */
-    private fun parts(lines: List<PdfTextLine>, strip: Pair<Double, Double>): List<List<PdfTextLine>>? {
+    private fun parts(lines: List<PdfTextLine>, strip: Pair<Double, Double>, order: Map<Pair<Double, Double>, Int>): List<List<PdfTextLine>>? {
         val middle = (strip.first + strip.second) / 2
+        fun isLeft(s: PdfTextSpan) = (s.bounds.left + s.bounds.right) / 2 < middle
+        // Two columns change sides once in the content, and a footnote or a figure twice more. Cells of several lines do at each row.
+        val sided = lines.flatMap { it.spans }.filter { it.text.isNotBlank() }.map { (order[it.origin] ?: 0) to isLeft(it) }.sortedBy { it.first }
+        val changes = (1 until sided.size).count { sided[it].second != sided[it - 1].second }
+        if (changes > StructuredTextTuning.COLUMN_CHANGES + lines.size / 20) return null
         fun side(left: Boolean) = lines.mapNotNull { line ->
-            line.spans.filter { ((it.bounds.left + it.bounds.right) / 2 < middle) == left }
+            line.spans.filter { isLeft(it) == left }
                 .takeIf { spans -> spans.any { it.text.isNotBlank() } }?.let { finishLine(it.toMutableList()) }
         }
         val left = side(true)
