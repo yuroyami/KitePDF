@@ -530,7 +530,10 @@ internal class BoxLayout(
             // content. Clipping would make following siblings (and the next spine)
             // overlap the overflow at pagination, silently losing book content
             // (html,body{height:100%} is everywhere in real EPUB CSS).
-            if (contentH < natural) contentH = natural
+            // A box that cuts what flows over and is no higher than a hairline shows no text in any
+            // reader: it holds words for screen readers, and keeps its height.
+            val hairline = s.clipsOverflow && contentH + verticalInsets(s) < HAIRLINE
+            if (contentH < natural && !hairline) contentH = natural
             forcedHeight?.let { contentH = maxOf(contentH, it - verticalInsets(s)) }
             box.borderBoxHeight = s.borderTop.effective + s.paddingTopPt + contentH + s.paddingBottomPt + s.borderBottom.effective
 

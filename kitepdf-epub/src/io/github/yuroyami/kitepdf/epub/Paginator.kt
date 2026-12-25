@@ -94,7 +94,7 @@ internal object Paginator {
         gatherUnits(root, emptyList(), units)
         // The content ends at the lowest box that paints, which a float or a positioned box can push past the root.
         var bottom = root.bottom
-        for (u in units) bottom = maxOf(bottom, u.bottom)
+        for (u in units) if (hiderOf(u, pageWidth, margin) == null) bottom = maxOf(bottom, u.bottom)
         for (box in deco) bottom = maxOf(bottom, box.bottom)
         for (box in effects) bottom = maxOf(bottom, box.bottom)
         for (box in embeds) bottom = maxOf(bottom, box.bottom)
@@ -128,8 +128,12 @@ internal object Paginator {
 
         // In tree order, each unit with the blocks around it, so a break on any of them applies:
         // before the first unit of a block and after its last one.
-        val ordered = ArrayList<Unit_>()
-        gatherUnits(root, emptyList(), ordered, pageContentHeight)
+        val all = ArrayList<Unit_>()
+        gatherUnits(root, emptyList(), all, pageContentHeight)
+        // A unit that no page can show opens none, and joins the page of the text around it.
+        val hiders = HashMap<Unit_, LayoutBox>()
+        for (u in all) hiderOf(u, if (vertical) pageHeight else pageWidth, margin)?.let { hiders[u] = it }
+        val ordered = if (hiders.isEmpty()) all else all.filter { it !in hiders }
         val firstOf = HashMap<LayoutBox, Unit_>()
         val lastOf = HashMap<LayoutBox, Unit_>()
         for (u in ordered) for (b in u.chain) {
@@ -190,6 +194,8 @@ internal object Paginator {
             buckets.removeAt(buckets.lastIndex); starts.removeAt(starts.lastIndex)
         }
 
+        if (hiders.isNotEmpty()) placeHidden(all, hiders, buckets)
+
         return starts.indices.map { p ->
             val start = starts[p]; val end = start + pageContentHeight
             // The pages fill from the top, but an absolute box that keeps its static position reads there.
@@ -237,6 +243,43 @@ internal object Paginator {
         for (b in line.blocks) inner(b)
     }
 
+    /**
+     * The box that keeps every page from showing [u], or null. That is an absolute box wholly
+     * beside a page of [inlineSize] points, as a heading for screen readers at `left: -999em` is, or
+     * a box that cuts what flows over and ends above the unit, as one of a pixel with such text does.
+     */
+    private fun hiderOf(u: Unit_, inlineSize: Double, margin: Double): LayoutBox? {
+        for (b in u.chain) {
+            // A transform may bring the box back.
+            if (b is TextBlockBox) continue
+            if (b.style.transform != null) return null
+            val absolute = b.style.position == CssPosition.ABSOLUTE || b.style.position == CssPosition.FIXED
+            if (absolute && (b.x + b.borderBoxWidth <= EPS - margin || b.x >= inlineSize - margin - EPS)) return b
+            if (b.style.clipsOverflow && (b.borderBoxHeight < HAIRLINE || u.top >= b.bottom - EPS)) return b
+        }
+        return null
+    }
+
+    /**
+     * Puts each unit of [all] that a box hides, from [hiders], into one of the pages [buckets]: with
+     * the part of its box that shows, else with the text after it in the document, else with the
+     * text before it.
+     */
+    private fun placeHidden(all: List<Unit_>, hiders: Map<Unit_, LayoutBox>, buckets: List<MutableList<Unit_>>) {
+        val pageOf = HashMap<Unit_, Int>()
+        buckets.forEachIndexed { p, us -> for (u in us) pageOf[u] = p }
+        // The page of the first shown unit from each place on.
+        val after = arrayOfNulls<Int>(all.size)
+        for (i in all.indices.reversed()) after[i] = pageOf[all[i]] ?: after.getOrNull(i + 1)
+        var shown: Unit_? = null
+        all.forEachIndexed { i, u ->
+            val hider = hiders[u]
+            val before = shown
+            if (hider == null) shown = u
+            else buckets[(if (before != null && hider in before.chain) pageOf[before] else null) ?: after[i] ?: before?.let { pageOf[it] } ?: 0] += u
+        }
+    }
+
     /** How many trailing units of [u]'s block to push to the next page (widows/orphans/avoid). */
     private fun pullback(u: Unit_, cur: List<Unit_>, pageContentHeight: Double): Int {
         // break-inside: avoid on a block around the unit, outermost first: the block's units on
@@ -270,12 +313,15 @@ internal object Paginator {
     }
 
     private class Unit_(
-        val top: Double, val bottom: Double,
+        val top: Double, bottom: Double,
         val line: PositionedLine?, val image: ImageBox?,
         val owner: LayoutBox, val ownerIndex: Int, val ownerCount: Int,
         /** The boxes around the unit, from the root down to [owner]. */
         val chain: List<LayoutBox>,
     ) {
+        /** Where the unit ends, or the first box around it that cuts what flows over. */
+        val bottom: Double = chain.fold(bottom) { end, b -> if (b !is TextBlockBox && b.style.clipsOverflow) minOf(end, maxOf(b.bottom, top)) else end }
+
         /** A block this unit starts forces a page break before it. */
         var breakBefore = false
 
@@ -450,4 +496,7 @@ internal object Paginator {
         s.backgroundColor != null || s.shadows.isNotEmpty() || s.backgroundLayers.isNotEmpty() ||
             s.borderTop.effective > 0 || s.borderRight.effective > 0 ||
             s.borderBottom.effective > 0 || s.borderLeft.effective > 0
+
+    /** How far two places may differ and still be one, in points. */
+    private const val EPS = 1e-6
 }

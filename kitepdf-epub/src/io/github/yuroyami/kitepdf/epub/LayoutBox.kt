@@ -331,3 +331,6 @@ internal class PositionedLine(
     /** Reader-origin page boundary, stronger than a paragraph's orphan/widow preference. */
     var readerPageStart: Boolean = false
 }
+
+/** A box below this height, in points, that cuts what flows over shows no text: it holds words for screen readers. */
+internal const val HAIRLINE = 2.0
