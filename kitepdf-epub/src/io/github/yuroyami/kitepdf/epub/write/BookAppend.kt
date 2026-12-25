@@ -1,7 +1,6 @@
 package io.github.yuroyami.kitepdf.epub.write
 
 import io.github.yuroyami.kitepdf.core.KiteMediaType
-import io.github.yuroyami.kitepdf.core.text.TextEncoding
 import io.github.yuroyami.kitepdf.core.xml.XmlElement
 import io.github.yuroyami.kitepdf.epub.EpubLayout
 
@@ -12,6 +11,8 @@ internal class BookAppend(private val to: BookChanges, private val from: BookCha
         val ours = to.book
         val theirs = from.book
         for (item in theirs.items()) if (item.path in theirs.zip) theirs.requireUnlocked(item.path)
+        // Chapters of the other version are written again as a whole, so all of them must be readable before the first change.
+        if (theirs.epub3 != ours.epub3) for (item in theirs.items()) if (isDocument(item) && item.path in theirs.zip) theirs.textForEdit(item.path)
         val nav = from.contents.navPath
         val chapters = theirs.chapters()
         val entries = from.contents.contents()
@@ -37,7 +38,7 @@ internal class BookAppend(private val to: BookChanges, private val from: BookCha
                 continue
             }
             var type = item.element["media-type"].orEmpty().trim()
-            if (theirs.epub3 != ours.epub3 && (item.mediaType == KiteMediaType.XHTML || item.mediaType == "text/html")) {
+            if (theirs.epub3 != ours.epub3 && isDocument(item)) {
                 val (markup, changedIds) = convert(theirs, item)
                 ours.zip.put(target, markup)
                 if (changedIds.isNotEmpty()) renamed[target] = changedIds
@@ -93,10 +94,12 @@ internal class BookAppend(private val to: BookChanges, private val from: BookCha
         ours.changed()
     }
 
+    private fun isDocument(item: BookItem) = item.mediaType == KiteMediaType.XHTML || item.mediaType == "text/html"
+
     /** The document of [item] in the version of the other book, and the ids that had to change. */
     private fun convert(book: EpubBook, item: BookItem): Pair<ByteArray, Map<String, String>> {
         val cleaner = XhtmlCleaner(converted = false)
-        val doc = cleaner.clean(TextEncoding.decode(book.zip.read(item.path)!!), html = item.mediaType == "text/html", title = "Untitled", language = null)
+        val doc = cleaner.clean(book.textForEdit(item.path)!!, html = item.mediaType == "text/html", title = "Untitled", language = null)
         if (to.book.epub3) return doc.toByteArray() to cleaner.renamedIds
         val old = Xhtml11()
         val text = old.convert(doc)

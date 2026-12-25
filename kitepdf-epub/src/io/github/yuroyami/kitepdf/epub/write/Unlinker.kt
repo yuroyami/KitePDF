@@ -1,6 +1,5 @@
 package io.github.yuroyami.kitepdf.epub.write
 
-import io.github.yuroyami.kitepdf.core.text.TextEncoding
 import io.github.yuroyami.kitepdf.core.toPlainDecimal
 import io.github.yuroyami.kitepdf.core.xml.XmlDocument
 import io.github.yuroyami.kitepdf.core.xml.XmlElement
@@ -34,9 +33,9 @@ internal class Unlinker(private val book: EpubBook) {
         val path = item.path
         if (item.mediaType == "text/css") {
             if (linksOnly) return
-            val text = TextEncoding.decode(bytes)
-            val now = CssEdit.without(text) { gone(LinkUse(null, null, it.url, it.isImport)) }
-            if (now != text) { book.write(path, now.encodeToByteArray()); book.stale += path }
+            val sheet = SheetText(bytes)
+            val now = CssEdit.without(sheet.text) { gone(LinkUse(null, null, sheet.urlOf(it.url), it.isImport)) }
+            if (now != sheet.text) { book.write(path, sheet.write(now)); book.stale += path }
         } else if (item.mediaType == EpubBook.SMIL) overlay(item, gone)
         else book.edit(path) { doc -> markup(doc, linksOnly, gone).also { if (it) book.stale += path } }
     }

@@ -119,7 +119,7 @@ editor.removeChapter(7)
 val changed: ByteArray = editor.save()
 ```
 
-The editor changes what you ask for and keeps the rest byte for byte, also what KitePDF does not know. A save without a change gives every file of the book back as it was. A changed book gets a new date of change, and loses `META-INF/signatures.xml`, since its signatures no longer hold.
+The editor changes what you ask for and keeps the rest byte for byte, also what KitePDF does not know. A save without a change gives every file of the book back as it was. An edit that reaches a file in another encoding than UTF-8 writes it in UTF-8, or keeps its bytes when KitePDF does not know the encoding. `chapterMarkup` refuses such a chapter. A changed book gets a new date of change, and loses `META-INF/signatures.xml`, since its signatures no longer hold.
 
 An EPUB 2 book stays an EPUB 2 book. Its metadata, its NCX and its guide are written the way EPUB 2 writes them, and a new chapter becomes XHTML 1.1. What EPUB 2 has no place for, such as a reading direction or a narration, throws an `IllegalArgumentException`.
 

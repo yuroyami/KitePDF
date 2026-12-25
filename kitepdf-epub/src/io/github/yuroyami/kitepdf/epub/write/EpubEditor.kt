@@ -85,11 +85,16 @@ public class EpubEditor internal constructor(internal val changes: BookChanges) 
     /** The zip path of chapter [index]. */
     public fun chapterPath(index: Int): String = changes.chapter(index).shown.path
 
-    /** The markup of chapter [index] as it is in the file. */
+    /**
+     * The markup of chapter [index] as it is in the file.
+     *
+     * @throws IllegalArgumentException when the chapter is encrypted, or in an encoding that KitePDF
+     *   cannot read. The other edits leave the bytes of such a chapter alone.
+     */
     public fun chapterMarkup(index: Int): String {
         val path = chapterPath(index)
         book.requireUnlocked(path)
-        return book.text(path) ?: throw IllegalArgumentException("$path cannot be read")
+        return book.textForEdit(path) ?: throw IllegalArgumentException("$path cannot be read")
     }
 
     /**
@@ -107,7 +112,11 @@ public class EpubEditor internal constructor(internal val changes: BookChanges) 
 
     /** [addChapter] with the bytes of a document, such as an SVG file. */
     public fun addChapter(title: String?, content: ByteArray, options: EpubChapterOptions.() -> Unit = {}): String =
-        insertChapter(chapterCount, title, TextEncoding.decode(content), options)
+        insertChapter(
+            chapterCount, title,
+            requireNotNull(TextEncoding.decodeForEdit(content)) { "The chapter is in the encoding ${TextEncoding.encodingOf(content)}, which KitePDF cannot read. Convert it to UTF-8 first" },
+            options,
+        )
 
     /** [addChapter], in front of chapter [index]. */
     public fun insertChapter(index: Int, title: String?, content: String, options: EpubChapterOptions.() -> Unit = {}): String {

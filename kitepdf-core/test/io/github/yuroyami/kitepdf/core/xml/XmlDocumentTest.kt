@@ -287,4 +287,45 @@ class XmlDocumentTest {
         doc.root.elements[0].text = "x"
         assertTrue(doc.toString().startsWith("<a><b>x</b><c/>"), doc.toString())
     }
+
+    private fun raw(s: String) = ByteArray(s.length) { s[it].code.toByte() }
+
+    @Test
+    fun a_document_in_a_single_byte_encoding_becomes_utf_8_and_says_so() {
+        val declared = XmlDocument.parse(raw("\n<?xml version='1.0' encoding='windows-1251'?><a>\u00C6</a>"))
+        assertEquals("\n<?xml version='1.0' encoding='UTF-8'?><a>\u0416</a>", declared.toByteArray().decodeToString())
+        val meta = XmlDocument.parse(raw("<html><head><meta charset='iso-8859-1'/><meta http-equiv='content-type' content='text/html;charset=iso-8859-1'/></head><p>\u00E9</p></html>"))
+        assertEquals("<html><head><meta charset='utf-8'/><meta http-equiv='content-type' content='text/html;charset=utf-8'/></head><p>\u00E9</p></html>", meta.toByteArray().decodeToString())
+        // A document of nobody knows which encoding, but all in ASCII, is UTF-8 as well.
+        assertContentEquals("<a>x</a>".encodeToByteArray(), XmlDocument.parse("<a>x</a>".encodeToByteArray()).toByteArray())
+    }
+
+    @Test
+    fun a_document_whose_encoding_nobody_knows_keeps_its_bytes() {
+        val head = "<?xml version='1.0' encoding='Shift_JIS'?>"
+        val doc = XmlDocument.parse(raw("$head<a><!--\u0095\u005C--><b c='\u0093\u00FA'>\u0096\u007B</b><d/></a>"))
+        doc.root.child("d")!!["e"] = "\u65E5"
+        doc.root.child("d")!!.text = "Caf\u00E9 \uD83D\uDE00"
+        doc.root.appendMarkup("<f><![CDATA[1 \u00E9]]></f>")
+        assertContentEquals(
+            raw("$head<a><!--\u0095\u005C--><b c='\u0093\u00FA'>\u0096\u007B</b><d e=\"&#x65E5;\">Caf&#xE9; &#x1F600;</d><f><![CDATA[1 ]]>&#xE9;<![CDATA[]]></f></a>"),
+            doc.toByteArray(),
+        )
+        doc.root.append(XmlRaw.comment("\u00E9"))
+        assertFailsWith<KiteFormatException> { doc.toByteArray() }
+    }
+
+    @Test
+    fun one_bad_byte_does_not_change_how_the_rest_of_a_document_reads() {
+        val bytes = "<a b=\"\u65E5\">Caf\u00E9 ".encodeToByteArray() + raw("\u00E9</a>")
+        val doc = XmlDocument.parse(bytes)
+        assertEquals("\u65E5", doc.root["b"])
+        assertEquals("Caf\u00E9 \u00E9", doc.root.text)
+        assertEquals("<a b=\"\u65E5\">Caf\u00E9 \u00E9</a>", doc.toString())
+        assertContentEquals(bytes, doc.toByteArray())
+        // In a document of its own, a copy is text like any other.
+        val other = XmlDocument.parse("<r/>".encodeToByteArray())
+        other.root.append(doc.root.copy())
+        assertEquals("<r><a b=\"\u65E5\">Caf\u00E9 \u00E9</a></r>", other.toByteArray().decodeToString())
+    }
 }

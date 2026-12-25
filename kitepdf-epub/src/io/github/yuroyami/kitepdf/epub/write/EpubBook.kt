@@ -318,6 +318,17 @@ internal class EpubBook(val zip: ZipPackage, val opfPath: String, val opf: XmlDo
 
     fun text(path: String): String? = zip.read(path)?.let { TextEncoding.decode(it) }
 
+    /**
+     * The text of the content document at [path], for a step that writes all of it again, or null
+     * when it cannot be read.
+     *
+     * @throws IllegalArgumentException when it is in an encoding that KitePDF cannot read, since the
+     *   text would be lost.
+     */
+    fun textForEdit(path: String): String? = zip.read(path)?.let { bytes ->
+        requireNotNull(TextEncoding.decodeForEdit(bytes)) { "$path is in the encoding ${TextEncoding.encodingOf(bytes)}, which KitePDF cannot read, so its text would be lost. Convert the file to UTF-8 first" }
+    }
+
     /* ── the spine ───────────────────────────────────────────────────── */
 
     private fun chain(item: BookItem): List<BookItem> {
@@ -385,7 +396,7 @@ internal class EpubBook(val zip: ZipPackage, val opfPath: String, val opf: XmlDo
             val bytes = zip.read(item.path) ?: continue
             if (!mayNameAny(bytes, names)) continue
             fun visit(use: LinkUse) { if (counts(item.path, use)) EpubPaths.resolve(item.path, use.url)?.let(out::add) }
-            if (css) for (u in CssEdit.urls(TextEncoding.decode(bytes))) visit(LinkUse(null, null, u.url, u.isImport))
+            if (css) SheetText(bytes).let { sheet -> for (u in CssEdit.urls(sheet.text)) visit(LinkUse(null, null, sheet.urlOf(u.url), u.isImport)) }
             else runCatching { XmlDocument.parse(bytes) }.getOrNull()?.let { MarkupLinks.all(it, ::visit) }
         }
         return out
@@ -396,9 +407,9 @@ internal class EpubBook(val zip: ZipPackage, val opfPath: String, val opf: XmlDo
         if (item.mediaType == "text/css") {
             val bytes = zip.read(path) ?: return
             if (name != null && !mayName(bytes, name)) return
-            val css = TextEncoding.decode(bytes)
-            val now = CssEdit.rewrite(css) { map(path, it.url) }
-            if (now != css) write(path, now.encodeToByteArray())
+            val sheet = SheetText(bytes)
+            val now = CssEdit.rewrite(sheet.text) { map(path, sheet.urlOf(it.url)) }
+            if (now != sheet.text) write(path, sheet.write(now))
         } else if (isMarkup(item)) {
             val known = docs[path]
             val bytes = if (known == null) zip.read(path) ?: return else ByteArray(0)
