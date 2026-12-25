@@ -67,11 +67,23 @@ internal class ViewerScene(val scene: EdtImageComposeScene, val driver: SceneTes
         scene.sendPointerEvent(PointerEventType.Scroll, at, scrollDelta = delta, timeMillis = clock, type = PointerType.Mouse)
     }
 
-    /** A click of the mouse at [at]. */
-    fun click(at: Offset) {
+    /** One flick of a trackpad at [at]: [parts] wheel events 16 ms apart that slow down, [total] in all. */
+    fun flick(total: Offset, at: Offset, parts: Int = 40) {
         clock += 1_000
-        scene.sendPointerEvent(PointerEventType.Press, at, timeMillis = clock, type = PointerType.Mouse, buttons = PointerButtons(isPrimaryPressed = true))
-        scene.sendPointerEvent(PointerEventType.Release, at, timeMillis = clock + 20, type = PointerType.Mouse, buttons = PointerButtons())
+        val sum = parts * (parts + 1) / 2f
+        for (part in parts downTo 1) {
+            clock += 16
+            scene.sendPointerEvent(PointerEventType.Scroll, at, scrollDelta = total * (part / sum), timeMillis = clock, type = PointerType.Mouse)
+            driver.pumpFrames(1)
+        }
+    }
+
+    /** A click of the mouse at [at], or a tap of a finger. */
+    fun click(at: Offset, type: PointerType = PointerType.Mouse) {
+        clock += 1_000
+        val mouse = type == PointerType.Mouse
+        scene.sendPointerEvent(PointerEventType.Press, at, timeMillis = clock, type = type, buttons = if (mouse) PointerButtons(isPrimaryPressed = true) else null)
+        scene.sendPointerEvent(PointerEventType.Release, at, timeMillis = clock + 20, type = type, buttons = if (mouse) PointerButtons() else null)
     }
 
     fun pixels(frames: Int = 0): PixelMap = driver.pumpFrames(frames).toComposeImageBitmap().toPixelMap()

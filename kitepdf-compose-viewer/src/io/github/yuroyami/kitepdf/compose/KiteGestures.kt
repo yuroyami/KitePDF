@@ -563,6 +563,16 @@ internal class WheelPaging(
         else -> false
     }
 
+    /**
+     * True for a vertical pager that runs up. Compose's pager turns to the wrong side for a wheel
+     * event there, so at the ends of the document the event does not go on to it.
+     */
+    private val runsUp: Boolean = vertical && when (layout) {
+        is KiteDocLayout.Paged -> layout.reverseLayout
+        is KiteDocLayout.Spread -> layout.reverseLayout
+        else -> false
+    }
+
     /** True when the wheel has nothing to do here. */
     val idle: Boolean get() = turnsSpread == null && !pans
 
@@ -571,6 +581,7 @@ internal class WheelPaging(
 
     private var last = -1L
     private var armed = true
+    private var turned = false
     private var sumX = 0f
     private var sumY = 0f
 
@@ -580,6 +591,7 @@ internal class WheelPaging(
         val time = change.uptimeMillis
         if (last < 0 || time < last || time - last > WHEEL_TURN_PAUSE_MILLIS) {
             armed = true
+            turned = false
             sumX = 0f
             sumY = 0f
         }
@@ -589,6 +601,11 @@ internal class WheelPaging(
         sumY += change.scrollDelta.y
         if (change.isConsumed) return
         if (event.keyboardModifiers.isCtrlPressed || event.keyboardModifiers.isMetaPressed) return
+        // The tail of the gesture that turned the page does not move the new one.
+        if (turned) {
+            change.consume()
+            return
+        }
         // Whether the page overflows decides, not how far the zoom is from its minimum (#1306).
         val overflows = state.overflows
         if (pans && overflows) {
@@ -600,14 +617,18 @@ internal class WheelPaging(
                 return
             }
             // At either end of a vertical pager the container around the viewer may take it.
-            if (turnsSpread == null || !vertical || !armed || canTurn(sumY > 0f)) change.consume()
+            if (turnsSpread == null || !vertical || runsUp || !armed || canTurn(sumY > 0f)) change.consume()
         } else if (overflows && state.isZoomed) return
         val spread = turnsSpread ?: return
         if (abs(sumY) <= abs(sumX)) return
-        if (armed && vertical && !canTurn(sumY > 0f)) return
+        if (armed && vertical && !canTurn(sumY > 0f)) {
+            if (runsUp) change.consume()
+            return
+        }
         change.consume()
         if (!armed || abs(sumY) < WHEEL_TURN_DELTA) return
         armed = false
+        turned = true
         val forward = sumY > 0f
         scope.launch { state.turn(forward, spread) }
     }

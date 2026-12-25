@@ -233,4 +233,48 @@ class ScrolledFlowSceneTest {
             assertEquals(1, state.currentPage)
         }
     }
+
+    /** At the ends of a vertical pager that runs up, the wheel turns nothing (#1321). */
+    @Test
+    fun at_the_ends_of_a_reversed_vertical_pager_the_wheel_turns_nothing() {
+        val layouts = listOf(KiteDocLayout.Paged(Orientation.Vertical, reverseLayout = true), KiteDocLayout.Spread(Orientation.Vertical, reverseLayout = true))
+        for (layout in layouts) for (zoom in listOf(1f, 2f)) for (first in listOf(true, false)) {
+            viewerScene(KiteDocViewState(evenPdf(6, 200, 300), initialPage = if (first) 0 else 5), 200, 300, layout = layout) {
+                onTestUiThread {
+                    state.setZoom(zoom)
+                    state.panBy(Offset(0f, if (first) 10_000f else -10_000f))
+                }
+                driver.pumpFrames(3)
+                val page = state.currentPage
+                repeat(20) {
+                    notch(Offset(0f, if (first) -1f else 1f), Offset(100f, 150f))
+                    driver.pumpFrames(2)
+                }
+                driver.pumpUntilState { !state.isScrollInProgress }
+                driver.pumpFrames(10)
+                assertEquals(page, state.currentPage, "$layout at zoom $zoom from page $page")
+            }
+        }
+    }
+
+    /** The tail of a flick that turned the page leaves the new page at its top (#1321). */
+    @Test
+    fun the_tail_of_a_flick_that_turned_the_page_does_not_move_the_next_one() {
+        for (layout in listOf(KiteDocLayout.Paged(fit = KitePageFit.WIDTH), KiteDocLayout.Paged(Orientation.Vertical, fit = KitePageFit.WIDTH))) {
+            viewerScene(KiteDocViewState(evenPdf(4, 200, 600)), 200, 300, layout = layout) {
+                val at = Offset(100f, 150f)
+                notch(Offset(0f, 20f), at)
+                driver.pumpFrames(3)
+                assertEquals(-300f, state.panOffset.y, 1f, "$layout: the page is not at its end")
+                flick(Offset(0f, 10f), at)
+                driver.pumpUntilState { !state.isScrollInProgress && state.currentPage != 0 }
+                driver.pumpFrames(10)
+                assertEquals(1, state.currentPage, "$layout")
+                assertEquals(0f, state.panOffset.y, 0.5f, "$layout: the tail of the flick moved the new page")
+                notch(Offset(0f, 1f), at)
+                driver.pumpFrames(3)
+                assertTrue(state.panOffset.y < -20f, "$layout: the next notch did not move the page")
+            }
+        }
+    }
 }
