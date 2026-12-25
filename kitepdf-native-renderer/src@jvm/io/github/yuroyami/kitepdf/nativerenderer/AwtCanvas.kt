@@ -1767,11 +1767,20 @@ public class AwtCanvas(g: Graphics2D) : KiteCanvas {
      */
     private fun toAwtPath(src: KitePath, ctm: KiteMatrix, into: Path2D.Double? = null): Path2D.Double {
         val out = into?.apply { reset(); windingRule = Path2D.WIND_NON_ZERO } ?: Path2D.Double(Path2D.WIND_NON_ZERO, pointCount(src))
+        // After a close the current point is the start of the subpath (ISO 32000-1, 8.5.2.1). Java2D draws
+        // the next segment from the start of the subpath before it, so the new one opens with a move (#1355).
+        var startX = 0.0
+        var startY = 0.0
+        var closed = false
         for (seg in src.segments) {
+            if (closed && seg !is KitePath.Segment.MoveTo && seg != KitePath.Segment.Close) out.moveTo(startX, startY)
+            closed = seg == KitePath.Segment.Close
             when (seg) {
                 is KitePath.Segment.MoveTo -> {
                     val x = ctm.transformX(seg.x, seg.y)
                     val y = ctm.transformY(seg.x, seg.y)
+                    startX = x
+                    startY = y
                     out.moveTo(x, y)
                 }
                 is KitePath.Segment.LineTo -> {

@@ -1,0 +1,70 @@
+package io.github.yuroyami.kitepdf.nativerenderer
+
+import io.github.yuroyami.kitecanvas.vector.KiteMatrix
+import io.github.yuroyami.kitecanvas.vector.KitePath
+import io.github.yuroyami.kitepdf.PdfDocument
+import io.github.yuroyami.kitepdf.core.KitePage
+import io.github.yuroyami.kitepdf.core.render.KiteCanvas
+import io.github.yuroyami.kitepdf.core.render.RgbColor
+import io.github.yuroyami.kitepdf.svg.SvgDocument
+import java.awt.Color
+import java.awt.image.BufferedImage
+import kotlin.test.Test
+import kotlin.test.assertEquals
+
+/** What Java2D reads in another way than a page means it: the point after a close. */
+class AwtSubpathTest {
+
+    private fun draw(paint: (KiteCanvas) -> Unit): BufferedImage {
+        val image = BufferedImage(100, 100, BufferedImage.TYPE_INT_RGB)
+        val g = image.createGraphics()
+        g.color = Color.WHITE
+        g.fillRect(0, 0, 100, 100)
+        paint(AwtCanvas(g))
+        g.dispose()
+        return image
+    }
+
+    private fun draw(page: KitePage): BufferedImage = draw { page.renderTo(it, KiteMatrix.IDENTITY) }
+
+    private fun svg(body: String): BufferedImage =
+        draw(SvgDocument.open("""<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">$body</svg>""".encodeToByteArray()).pages.single())
+
+    private fun assertPixel(rgb: Int, image: BufferedImage, x: Int, y: Int, what: String = "") =
+        assertEquals(rgb.toString(16), (image.getRGB(x, y) and 0xFFFFFF).toString(16), "$what ($x, $y)")
+
+    /** A segment after a close starts where the closed subpath started (ISO 32000-1, 8.5.2.1; SVG 2, 9.3.4; #1355). */
+    @Test
+    fun a_segment_after_a_close_starts_at_the_closed_subpath() {
+        val fromSvg = svg("""<rect width="20" height="20" fill="red"/><path d="M60 60zl20 0v20h-20z"/>""")
+        val content = "1 0 0 rg 0 0 20 20 re f 0 g 60 60 m h 80 60 l 80 80 l 60 80 l h f"
+        val pdf = "%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n" +
+            "2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 100 100] >>\nendobj\n" +
+            "3 0 obj\n<< /Type /Page /Parent 2 0 R /Resources << >> /Contents 4 0 R >>\nendobj\n" +
+            "4 0 obj\n<< /Length ${content.length} >>\nstream\n$content\nendstream\nendobj\ntrailer\n<< /Root 1 0 R >>\n%%EOF"
+        // Without the turn of the page, so both pictures have the same places.
+        val fromPdf = draw(PdfDocument.open(pdf.encodeToByteArray()).pages.single())
+        for ((name, image) in listOf("svg" to fromSvg, "pdf" to fromPdf)) {
+            assertPixel(0, image, 70, 70, name)
+            assertPixel(0xFFFFFF, image, 40, 40, name)
+            assertPixel(0xFFFFFF, image, 60, 40, name)
+        }
+    }
+
+    @Test
+    fun a_clip_after_a_close_starts_at_the_closed_subpath() {
+        val square = KitePath.Builder().apply {
+            moveTo(60.0, 60.0); close(); lineTo(80.0, 60.0); lineTo(80.0, 80.0); lineTo(60.0, 80.0); close()
+        }.build()
+        val all = KitePath.Builder().apply { rectangle(0.0, 0.0, 100.0, 100.0) }.build()
+        val image = draw {
+            it.fillPath(KitePath.Builder().apply { rectangle(0.0, 0.0, 20.0, 20.0) }.build(), KiteMatrix.IDENTITY, RgbColor.WHITE, false)
+            it.pushClip(square, KiteMatrix.IDENTITY, false)
+            it.fillPath(all, KiteMatrix.IDENTITY, RgbColor.BLACK, false)
+            it.popClip()
+        }
+        assertPixel(0, image, 70, 70)
+        assertPixel(0xFFFFFF, image, 40, 40)
+        assertPixel(0xFFFFFF, image, 10, 10)
+    }
+}
