@@ -2,7 +2,6 @@ package io.github.yuroyami.kitepdf.svg
 
 import io.github.yuroyami.kitecanvas.vector.KiteMatrix
 import io.github.yuroyami.kitepdf.core.render.KiteRasterCanvas
-import kotlin.io.encoding.Base64
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -70,10 +69,7 @@ class NestedSvgStackTest {
         assertTrue(used <= 384 * 1024, "$what took $used bytes of stack")
     }
 
-    private fun svg(body: String) = """<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20">$body</svg>"""
-
-    private fun assertDraws(what: String, source: String) {
-        val bytes = source.encodeToByteArray()
+    private fun assertDraws(what: String, bytes: ByteArray) {
         assertFits("drawing $what") {
             val page = SvgDocument.open(bytes).pages.single()
             page.renderTo(KiteRasterCanvas(20, 20), KiteMatrix.IDENTITY)
@@ -83,16 +79,6 @@ class NestedSvgStackTest {
 
     @Test
     fun groups_of_every_kind_in_images_in_each_other_leave_room_on_a_small_stack() {
-        val definitions = """<defs><mask id="m"><rect width="20" height="20" fill="#fff"/></mask><clipPath id="c"><rect width="20" height="20"/></clipPath>""" +
-            """<filter id="f"><feOffset dx="0"/></filter></defs>"""
-        val kinds = listOf("g" to "<g>", "g" to "<g opacity='0.9'>", "g" to "<g mask='url(#m)'>", "g" to "<g clip-path='url(#c)' style='mix-blend-mode:multiply'>", "g" to "<g filter='url(#f)'>", "svg" to "<svg>", "a" to "<a>")
-        for (images in listOf(0, 1, 2, 6)) for ((tag, open) in kinds) {
-            var inner = svg("<rect width='20' height='20' fill='red'/>")
-            repeat(images + 1) { level ->
-                val image = if (level == 0) "<rect width='20' height='20' fill='red'/>" else "<image width='20' height='20' href='data:image/svg+xml;base64,${Base64.encode(inner.encodeToByteArray())}'/>"
-                inner = svg(definitions + open.repeat(28) + image + "</$tag>".repeat(28))
-            }
-            assertDraws("$images images of $open", inner)
-        }
+        for (images in listOf(0, 1, 2, 6)) for (kind in NestedSvg.KINDS) assertDraws("$images images of $kind", NestedSvg.source(images, kind))
     }
 }
