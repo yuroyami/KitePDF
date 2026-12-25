@@ -53,4 +53,19 @@ class MovedPageLabelTest {
         val saved = PdfDocument.open(book.edit().apply { setPageOrder(book.pages.map { it.reference!! }) }.saveRewritten())
         assertEquals(4, saved.catalog.getDict("PageLabels", saved)!!.getArray("Nums", saved)!!.size)
     }
+
+    @Test
+    fun a_page_in_two_places_leaves_the_label_of_the_other_place() {
+        val twice = PdfDocument.open(
+            TestPdf.build(
+                listOf(
+                    "<< /Type /Catalog /Pages 2 0 R /PageLabels << /Nums [0 << /S /r >> 2 << /S /D >>] >> >>", "<< /Type /Pages /Kids [3 0 R 4 0 R 3 0 R] /Count 3 >>",
+                    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 200] >>", "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 101 200] >>",
+                ),
+            ),
+        )
+        assertEquals(listOf("101:ii", "100:1"), labels(twice) { removePage(twice.pages[0]) })
+        assertEquals(listOf("100:i", "101:ii"), labels(twice) { removePage(twice.pages[2]) })
+        assertEquals(listOf("101:ii", "100:1", "100:i"), labels(twice) { removePage(twice.pages[0]); insertPageAt(2, twice.pages[0].reference!!) })
+    }
 }
