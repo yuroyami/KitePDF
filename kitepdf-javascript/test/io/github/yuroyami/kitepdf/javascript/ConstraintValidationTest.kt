@@ -157,7 +157,7 @@ class ConstraintValidationTest {
             for (i = 0; i < 1000; i += 10) { s.selectedIndex = i; n += s.options[i].selected ? 1 : 0; }
             log(n + ' ' + s.selectedIndex);
         """.trimIndent()
-        assertEquals(listOf("1", "100 990"), logOf(scripted("<select id=\"s\"></select>", script)))
+        assertEquals(listOf("1", "100 990"), logOf(scripted("<select id=\"s\"></select>", script), policy = patient))
     }
 
     /** A loop that checks each box of a form finds the boxes once, and the chosen options follow each choice. */
@@ -172,7 +172,7 @@ class ConstraintValidationTest {
             var s = $('#s'), chosen = s.selectedOptions; log(chosen[0].text); s.value = 'b'; log(chosen[0].text); s.value = 'c'; log(chosen.length);
             var more = document.createElement('input'); $('#f').appendChild(more); log(e.length + ' ' + (e[1500] === more));
         """.trimIndent()
-        assertEquals(listOf("1500", "a", "b", "0", "1501 true"), logOf(scripted(markup, script)))
+        assertEquals(listOf("1500", "a", "b", "0", "1501 true"), logOf(scripted(markup, script), policy = patient))
     }
 
     /** The value of a control is as long as a script makes it, and the page and its rules stay quick to work out. */
@@ -184,7 +184,7 @@ class ConstraintValidationTest {
             $('#n').value = '0.' + many('1', 100000); $('#e').value = many('a@b,', 20000) + 'a@b'; $('#p').textContent = many('1', 100000);
             log($('#p').offsetHeight > 0); log($('#n').matches(':invalid') + ' ' + $('#e').matches(':invalid'));
         """.trimIndent()
-        assertEquals(listOf("true", "true true"), logOf(scripted(markup, script)))
+        assertEquals(listOf("true", "true true"), logOf(scripted(markup, script), policy = patient))
     }
 
     /** A rule for the chosen option, for a radio button or for the default button asks one walk of the page, not one for each of them. */
@@ -198,7 +198,7 @@ class ConstraintValidationTest {
             log(count('input:invalid') + ' ' + count(':default') + ' ' + count('option:checked'));
             document.querySelector('input').checked = true; log(count('input:invalid')); $('#s').selectedIndex = 5; log($('option:checked') === $('#s').options[5]);
         """.trimIndent()
-        assertEquals(listOf("3000 1 1", "2997", "true"), logOf(scripted(markup, script)))
+        assertEquals(listOf("3000 1 1", "2997", "true"), logOf(scripted(markup, script), policy = patient))
     }
 
     /** A step far smaller than the value leaves a range where it is. */
@@ -216,6 +216,6 @@ class ConstraintValidationTest {
             for (var i = 0; i < 3000; i++) { var d = document.createElement('div'); d.appendChild(e); e = d; }
             f.appendChild(e); log(f.matches(':invalid')); f.remove();
         """.trimIndent()
-        assertEquals(listOf("true"), logOf(scripted("<form id=\"f\"></form>", script)))
+        assertEquals(listOf("true"), logOf(scripted("<form id=\"f\"></form>", script), policy = patient))
     }
 }

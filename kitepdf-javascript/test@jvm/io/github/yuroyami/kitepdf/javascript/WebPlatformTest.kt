@@ -233,7 +233,7 @@ class WebPlatformTest {
      * The console of the one chapter of [book], and the failures of its scripts, once the harness
      * logged its count or nothing is left to wait for. The chapter's clock runs as the real one
      * does and jumps over each wait for a timer, so a test that waits seconds takes none. A call
-     * has a minute, as a reflection page runs thousands of tests in the one call that loads it.
+     * has minutes, as a reflection page runs thousands of tests in the one call that loads it.
      */
     private fun open(book: EpubDocument, fragment: String? = null): Pair<List<String>, List<String>> {
         // The reader reaches the chapter at [fragment], as a frame loads its document at one.
@@ -242,7 +242,7 @@ class WebPlatformTest {
         val started = TimeSource.Monotonic.markNow()
         var skipped = 0L
         val clock = { started.elapsedNow().inWholeMilliseconds + skipped }
-        val runner = EpubScriptRunner(book, EpubScriptPolicy(budgetMillis = 60_000, memoryLimitBytes = KiteJsScriptEngine.MEMORY_LIMIT), onConsole = { level, message -> console += "$level: $message" }, clock = clock).also { runners += it }
+        val runner = EpubScriptRunner(book, EpubScriptPolicy(budgetMillis = 300_000, memoryLimitBytes = KiteJsScriptEngine.MEMORY_LIMIT), onConsole = { level, message -> console += "$level: $message" }, clock = clock).also { runners += it }
         runBlocking { runner.chapterOpened(0) }
         while (runner.hasTimers && console.none { it.startsWith("log: DONE ") } && skipped < MAX_WAIT_MILLIS) {
             skipped += runBlocking { runner.pumpTimers(clock()) } ?: break

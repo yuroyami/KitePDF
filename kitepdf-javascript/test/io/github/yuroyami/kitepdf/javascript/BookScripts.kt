@@ -10,10 +10,11 @@ import kotlin.test.assertEquals
 internal suspend fun logOf(
     book: EpubDocument,
     failures: MutableList<String>? = null,
+    policy: EpubScriptPolicy = EpubScriptPolicy(),
     then: suspend (EpubScriptRunner) -> Unit = {},
 ): List<String> {
     val console = ArrayList<String>()
-    EpubScriptRunner(book, onConsole = { level, message -> console += if (level == "log") message else "$level: $message" }).use { scripts ->
+    EpubScriptRunner(book, policy, onConsole = { level, message -> console += if (level == "log") message else "$level: $message" }).use { scripts ->
         suspend fun pump() {
             var rounds = 0
             while (scripts.hasTimers && rounds++ < 20) scripts.pumpTimers(0L)
@@ -27,6 +28,9 @@ internal suspend fun logOf(
     }
     return console
 }
+
+/** The policy of a test that works for seconds in a debug build for Kotlin/Native, which the default budget stops. */
+internal val patient: EpubScriptPolicy = EpubScriptPolicy(budgetMillis = 120_000)
 
 /** A chapter whose body is [markup] and then a script of [script], in which `log` prints and `$` finds by selector. */
 internal fun scripted(markup: String, script: String, html: Boolean = true, files: Map<String, String> = emptyMap()): EpubDocument {

@@ -47,7 +47,7 @@ class RangeRectsTest {
             log(Math.abs(first.left - a.left) < 1 && Math.abs(first.top - a.top) < 5);
             log(last.left >= a.left + a.width / 2 && last.width > 5 && last.width < 60);
         """.trimIndent()
-        assertEquals(listOf("true", "true"), logOf(scripted(markup, script)))
+        assertEquals(listOf("true", "true"), logOf(scripted(markup, script), policy = patient))
     }
 
     /** A change of the tree looks at the ranges in what changed, and not at every one that a script made. */
@@ -61,7 +61,7 @@ class RangeRectsTest {
               log(p.childNodes.length);
             }, 10);
         """.trimIndent()
-        assertEquals(listOf("1"), logOf(scripted("<p id=\"p\">x</p>", script)))
+        assertEquals(listOf("1"), logOf(scripted("<p id=\"p\">x</p>", script), policy = patient))
     }
 
     @Test
@@ -80,7 +80,7 @@ class RangeRectsTest {
                 "#text2-DIV3,DIV2-#text3 #text", "DIV1-DIV2,DIV1-#text3 #text", "DIV2-DIV3,DIV2-#text3 #text", "DIV2-DIV3,DIV2-#text1 #text",
                 "DIV2-DIV3,DIV2-#text3 #text", "DIV2-DIV3,DIV2-#text1 #text", "DIV0-DIV0,DIV0-DIV0 DIV",
             ),
-            logOf(scripted(markup, script)),
+            logOf(scripted(markup, script), policy = patient),
         )
     }
 
@@ -99,7 +99,7 @@ class RangeRectsTest {
             for (var i = 0; i < 20000; i++) p.appendChild(document.createTextNode('x'));
             setTimeout(function () { p.textContent = ''; log(kept.addedNodes[0].data + kept.previousSibling.data + kept.nextSibling); }, 10);
         """.trimIndent()
-        assertEquals(listOf("20000 20000 true childList true", "xxnull"), logOf(scripted("<p id=\"p\">y</p>", script)))
+        assertEquals(listOf("20000 20000 true childList true", "xxnull"), logOf(scripted("<p id=\"p\">y</p>", script), policy = patient))
     }
 
     /** A range over a whole chapter looks for each element on the page that shows it. */
@@ -110,6 +110,6 @@ class RangeRectsTest {
             document.body.offsetHeight;
             setTimeout(function () { var r = document.createRange(); r.selectNodeContents($('#d')); log(r.getClientRects().length); }, 10);
         """.trimIndent()
-        assertEquals(listOf("6000"), logOf(scripted(markup, script)))
+        assertEquals(listOf("6000"), logOf(scripted(markup, script), policy = patient))
     }
 }

@@ -9,6 +9,7 @@ class CanvasDepthTest {
 
     private suspend fun run(script: String): List<String> = logOf(
         scripted("<canvas id=\"c\" width=\"60\" height=\"60\"></canvas>", "var x = $('#c').getContext('2d'); function at(a, b) { return x.getImageData(a, b, 1, 1).data.join(); }\n$script"),
+        policy = patient,
     )
 
     private val operations = listOf(

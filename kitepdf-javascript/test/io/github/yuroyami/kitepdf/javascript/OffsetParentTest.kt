@@ -59,6 +59,6 @@ class OffsetParentTest {
             var before = all[1].offsetLeft; document.body.style.paddingLeft = '40px'; log(all[1].offsetLeft - before);
             all[1].parentNode.style.position = 'relative'; log(all[1].offsetParent === all[1].parentNode); all[1].parentNode.style.display = 'none'; log(all[1].offsetParent);
         """.trimIndent()
-        assertEquals(listOf("1000", "40", "true", "null"), logOf(scripted(markup, script)))
+        assertEquals(listOf("1000", "40", "true", "null"), logOf(scripted(markup, script), policy = patient))
     }
 }

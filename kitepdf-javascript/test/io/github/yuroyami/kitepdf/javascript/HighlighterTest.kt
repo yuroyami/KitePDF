@@ -101,7 +101,7 @@ class HighlighterTest {
             for (var i = 0; i < 6000; i++) { var d = document.createElement('div'); d.innerHTML = '<p>gone</p>'; var r = document.createRange(); r.selectNodeContents(d); }
             log(kept.toString()); log(kept.startContainer.tagName);
         """.trimIndent()
-        val log = logOf(scripted("<p>a</p>", script))
+        val log = logOf(scripted("<p>a</p>", script), policy = patient)
         assertTrue(log == listOf("kept words", "P"), "$log")
     }
 }
