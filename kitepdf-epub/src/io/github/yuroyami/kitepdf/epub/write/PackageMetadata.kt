@@ -622,7 +622,6 @@ internal class PackageMetadata(private val opf: XmlDocument) {
         private val PREFIX = Regex("""(\S+?):\s+(\S+)""")
         private val DATE = Regex("""\d{4}(-(0[1-9]|1[0-2])(-(0[1-9]|[12]\d|3[01])(T\d\d:\d\d(:\d\d(\.\d+)?)?(Z|[+-]\d\d:\d\d))?)?)?""")
         private val UUID = Regex("""[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}""")
-        private val LANGUAGE = Regex("""([a-zA-Z]{2,3}(-[a-zA-Z]{3}){0,3}|[a-zA-Z]{4,8}|[xXiI])(-[a-zA-Z0-9]{1,8})*""")
 
         private const val UUID_URN = "urn:uuid:"
 
@@ -640,7 +639,12 @@ internal class PackageMetadata(private val opf: XmlDocument) {
         fun isDate(value: String): Boolean = DATE.matches(value)
 
         /** Whether [tag] has the form of a BCP 47 language tag. */
-        fun isLanguageTag(tag: String): Boolean = LANGUAGE.matches(tag)
+        fun isLanguageTag(tag: String): Boolean {
+            val parts = tag.split('-')
+            val first = parts[0]
+            return (first.length in 2..8 || first.length == 1 && first[0] in "xXiI") && first.all { it in 'a'..'z' || it in 'A'..'Z' } &&
+                (1 until parts.size).all { i -> parts[i].length in 1..8 && parts[i].all { it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' } }
+        }
 
         /** Seconds since 1970 of a W3C date and time with a zone, or null for another form. */
         fun epochSecondsOf(value: String): Long? {

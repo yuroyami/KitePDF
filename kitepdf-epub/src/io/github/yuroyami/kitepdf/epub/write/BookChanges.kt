@@ -80,8 +80,45 @@ internal class BookChanges(val book: EpubBook) {
     /** What the caller gave as a chapter, read as what it is. */
     private fun chapterText(content: String): Pair<String, Kind> {
         val text = content.removePrefix("\uFEFF")
-        val root = ROOT.find(PROLOG.replace(text, ""))?.groupValues?.get(1)?.lowercase()
+        val root = ROOT.matchAt(text, rootAt(text))?.groupValues?.get(1)?.lowercase()
         return text to when (root) { "svg" -> Kind.SVG; "html" -> Kind.DOCUMENT; else -> Kind.FRAGMENT }
+    }
+
+    /** Where the first element of [text] starts, past the XML declaration, the comments and the document type. */
+    private fun rootAt(text: String): Int {
+        var i = 0
+        while (i < text.length) {
+            if (text[i].isWhitespace()) { i++; continue }
+            val end = when {
+                text.startsWith("<?", i) -> text.indexOf("?>", i + 2).let { if (it < 0) it else it + 2 }
+                text.startsWith("<!--", i) -> text.indexOf("-->", i + 2).let { if (it < 0) it else it + 3 }
+                text.startsWith("<!DOCTYPE", i, ignoreCase = true) -> {
+                    val close = text.indexOf('>', i)
+                    val subset = text.indexOf('[', i)
+                    if (subset < 0 || subset > close) close.let { if (it < 0) it else it + 1 }
+                    else subsetEnd(text, subset + 1).let { if (it < 0) it else text.indexOf('>', it).let { e -> if (e < 0) e else e + 1 } }
+                }
+                else -> return i
+            }
+            if (end < 0) return i
+            i = end
+        }
+        return i
+    }
+
+    /** Where the `]` stands that ends the internal subset from [from] on, past its literals and comments, or -1. */
+    private fun subsetEnd(text: String, from: Int): Int {
+        var i = from
+        while (i in 0 until text.length) {
+            val c = text[i]
+            if (c == ']') return i
+            i = when {
+                text.startsWith("<!--", i) -> text.indexOf("-->", i + 4).let { if (it < 0) return it else it + 3 }
+                c == '"' || c == '\'' -> text.indexOf(c, i + 1).let { if (it < 0) return it else it + 1 }
+                else -> i + 1
+            }
+        }
+        return -1
     }
 
     enum class Kind { SVG, DOCUMENT, FRAGMENT }
@@ -232,7 +269,7 @@ internal class BookChanges(val book: EpubBook) {
     }
 
     /** Plain [text] as a fragment: an empty line ends a paragraph, and the other line breaks stay. */
-    fun paragraphs(text: String): String = text.replace("\r\n", "\n").replace('\r', '\n').split(BLANK_LINES)
+    fun paragraphs(text: String): String = text.replace("\r\n", "\n").replace('\r', '\n').split('\n').joinToString("\n") { line -> if (line.all { it == ' ' || it == '\t' }) "" else line }.split("\n\n")
         .map { it.trim('\n') }.filter { it.isNotBlank() }
         .joinToString("\n") { p -> "<p>" + p.split('\n').joinToString("<br/>") { XmlEscape.text(it.trim()) } + "</p>" }
 
@@ -498,10 +535,8 @@ internal class BookChanges(val book: EpubBook) {
     }
 
     companion object {
-        private val PROLOG = Regex("^\\s*(?:<\\?[\\s\\S]*?\\?>\\s*|<!--[\\s\\S]*?-->\\s*|<!DOCTYPE[^>\\[]*(?:\\[[\\s\\S]*?\\]\\s*)?>\\s*)*", RegexOption.IGNORE_CASE)
-        private val ROOT = Regex("^<(?:[\\w.-]+:)?([\\w.-]+)")
+        private val ROOT = Regex("<(?:[\\w.-]+:)?([\\w.-]+)")
         private val NUMBER = Regex("\\d+")
-        private val BLANK_LINES = Regex("\n[ \\t]*(?:\n[ \\t]*)+")
 
         /** The roles of DPUB-ARIA 1.1 that say on a section what the `epub:type` of that name does. */
         private val ROLES: Map<String, String> = listOf(

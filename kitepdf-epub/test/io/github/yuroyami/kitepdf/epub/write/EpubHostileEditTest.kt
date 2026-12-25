@@ -63,6 +63,23 @@ class EpubHostileEditTest {
     }
 
     @Test
+    fun very_many_comments_before_the_root_do_not_overflow_the_stack() {
+        val editor = WriteFixtures.builder().chapter("One", "<p>a</p>").build().let { EpubDocument.open(it).edit() }
+        editor.replaceChapter(0, "<?xml version=\"1.0\"?><!DOCTYPE html [<!ENTITY a \"]>\">]>" + "<!-- x -->\n".repeat(20_000) + "<html xmlns=\"http://www.w3.org/1999/xhtml\"><head><title>Whole</title></head><body><p>b</p></body></html>")
+        assertTrue("<title>Whole</title>" in editor.chapter(0))
+        editor.replaceChapter(0, "<!-- x -->\n".repeat(20_000) + WriteFixtures.SVG)
+        assertTrue(editor.chapterPath(0).endsWith(".svg"))
+    }
+
+    @Test
+    fun very_many_empty_lines_and_a_long_language_do_not_overflow_the_stack() {
+        assertEquals(2, BookChanges(EpubBook.empty("EPUB/package.opf")).paragraphs("a" + "\n \t".repeat(50_000) + "\n\nb").split("\n").size)
+        assertTrue(PackageMetadata.isLanguageTag("en" + "-x".repeat(50_000)))
+        for (tag in listOf("en", "zh-Hant-TW", "zh-yue-HK", "i-klingon", "x-mine", "de-1996", "abcd")) assertTrue(PackageMetadata.isLanguageTag(tag), tag)
+        for (tag in listOf("", "e", "en-", "en--US", "en-abcdefghi", "english word", "12", "toolongname")) assertFalse(PackageMetadata.isLanguageTag(tag), tag)
+    }
+
+    @Test
     fun a_less_than_sign_in_a_chapter_is_text() {
         val editor = WriteFixtures.builder().chapter("One", "<p>a</p>").build().let { EpubDocument.open(it).edit() }
         for ((given, kept) in listOf(
