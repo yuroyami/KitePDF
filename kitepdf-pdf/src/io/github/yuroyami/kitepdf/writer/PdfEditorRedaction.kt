@@ -1034,8 +1034,6 @@ private fun showsText(op: Operation): Boolean = when (op.operator) {
 
 /**
  * [ops] without the `Tf` of each font that [resources] has and [pruned] lacks, as an operand of `Tf`
- * names a font of the resources (ISO 32000-1, 9.3.1, Table 105; #1107). A `TJ` that only moves the text
- * [ops] without the `Tf` of each font that [resources] has and [pruned] lacks, as an operand of `Tf`
  * names a font of the resources (ISO 32000-1, 9.3.1, Table 105; #1107), and the resources to write.
  * A `TJ` that only moves the text position under such a font goes too, unless text follows it on its
  * line. That `TJ` counts in the font's size and goes along its writing mode (9.4.4), so its `Tf` stays
