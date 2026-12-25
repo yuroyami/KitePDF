@@ -102,4 +102,28 @@ class VisiblePagesSceneTest {
             check("spread at 4", spread, this, 400, 300, listOf(1))
         }
     }
+
+    /** An overlay that asks whether its page is on screen composes when the answer changes, and not in every frame of a pan (#1323). */
+    @Test
+    fun a_pan_composes_no_overlay_that_asks_whether_its_page_shows() {
+        for (layout in listOf(KiteDocLayout.Continuous(), KiteDocLayout.Paged())) {
+            var composed = 0
+            val state = KiteDocViewState(evenPdf(4, 400, 600))
+            viewerSceneOf(state, 400, 600, content = {
+                KiteDocView(state = state, modifier = Modifier.fillMaxSize(), layout = layout, pageOverlay = {
+                    composed++
+                    if (isOnScreen && pageIndex in state.visiblePages) androidx.compose.foundation.layout.Spacer(Modifier)
+                })
+            }) {
+                onTestUiThread { state.setZoom(3f) }
+                driver.pumpFrames(60)
+                val before = composed
+                repeat(50) {
+                    onTestUiThread { state.panBy(Offset(-3f, -2f)) }
+                    driver.pumpFrames(1)
+                }
+                assertTrue(composed - before <= 1, "$layout: ${composed - before} compositions in 50 frames")
+            }
+        }
+    }
 }

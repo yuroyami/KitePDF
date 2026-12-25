@@ -643,8 +643,10 @@ public class KiteDocViewState(
     }
 
     /**
-     * The slot the viewport rests on: the snapped page in paged mode, the page
-     * nearest the viewport centre in continuous mode.
+     * The slot the viewport rests on: the snapped page in paged mode. In continuous mode it is the
+     * page across the viewport's centre, or, where that page shows in full with others around it,
+     * the first page that shows by half. A page that a navigation went to stays the current one
+     * until the strip moves.
      *
      * This counts what is on screen. For a PDF, and for a book that has finished
      * laying out, it is the page index. While a reflowable book is still
@@ -671,12 +673,14 @@ public class KiteDocViewState(
      *     .filterNotNull().collect { pages -> seen += pages }
      * ```
      */
-    public val visiblePages: List<Int>
-        get() {
-            val laidOut = adapter?.visibleSlots() ?: return listOf(currentPage)
-            // The layouts work without the zoom, which moves some of what they lay out off the screen (#1323).
-            return if (zoom == 1f && panOffset == Offset.Zero) laidOut else laidOut.filter(::inZoomedView).ifEmpty { laidOut }
-        }
+    public val visiblePages: List<Int> get() = shownPages.value
+
+    /** [visiblePages]. It reads the pan and the scroll, and tells its readers only when the list changes. */
+    private val shownPages = androidx.compose.runtime.derivedStateOf {
+        val laidOut = adapter?.visibleSlots() ?: return@derivedStateOf listOf(currentPage)
+        // The layouts work without the zoom, which moves some of what they lay out off the screen (#1323).
+        if (zoom == 1f && panOffset == Offset.Zero) laidOut else laidOut.filter(::inZoomedView).ifEmpty { laidOut }
+    }
 
     /** [slot] clamped into the strip, so a start page past the end opens at the last page (#262). */
     private fun inStrip(slot: Int): Int = slot.coerceIn(0, (itemCount - 1).coerceAtLeast(0))
@@ -1399,6 +1403,7 @@ public class KiteDocViewState(
     /** Remembers the position of a viewer that is not attached. */
     internal fun park(page: Int, leadingPage: Int? = null, offsetPx: Int = 0, slotLength: Int = 0, view: KiteScrollPosition? = null) {
         parkedView = view
+        parkedReveal = null
         pendingPage = page
         pendingLeadingPage = leadingPage
         pendingScrollOffset = offsetPx
@@ -1416,6 +1421,9 @@ public class KiteDocViewState(
 
     /** Where the strip's cross axis starts in the view, past the padding on its left or its top. */
     internal var stripCrossStartPx: Int = 0
+
+    /** The strip's padding across the view and down it, both sides together. */
+    internal var stripPaddingPx: IntSize = IntSize.Zero
 
     /** The longest a continuous slot may be on the scroll axis, when the strip fits whole pages (#437). */
     internal var stripLengthLimitPx: Int = Int.MAX_VALUE
@@ -1491,6 +1499,30 @@ public class KiteDocViewState(
         }
     private var viewportSizeState by mutableStateOf(IntSize.Zero)
 
+    /** Whether the parent of the view gives its width and its height no bound, as one that scrolls does (#1315). */
+    private var freeWidth by mutableStateOf(false)
+    private var freeHeight by mutableStateOf(false)
+
+    /** Takes from the view's measure on which axes its parent gives a bound. */
+    internal fun takeBounds(width: Boolean, height: Boolean) {
+        freeWidth = !width
+        freeHeight = !height
+    }
+
+    /** The bounds that a view of [size] has: [size], or [androidx.compose.ui.unit.Constraints.Infinity] on an axis with none. */
+    internal fun boundsIn(size: IntSize): IntSize = IntSize(
+        if (freeWidth) androidx.compose.ui.unit.Constraints.Infinity else size.width,
+        if (freeHeight) androidx.compose.ui.unit.Constraints.Infinity else size.height,
+    )
+
+    /**
+     * The least size of the current slot of a pager. A page shorter than the view has a slot of its
+     * own size where the parent gives no bound, and once it is zoomed it needs the whole view (#1315).
+     */
+    internal val zoomedSlot: IntSize
+        get() = if (zoom == 1f || (!freeWidth && !freeHeight)) IntSize.Zero
+        else IntSize(if (freeWidth) viewportSize.width else 0, if (freeHeight) viewportSize.height else 0)
+
     private fun resize(old: IntSize, new: IntSize) {
         if (new == old) return
         val measured = old.width > 0 && old.height > 0 && new.width > 0 && new.height > 0
@@ -1532,6 +1564,8 @@ public class KiteDocViewState(
      * Keeps the point at the centre of a strip's view from a view of [old] to one of [new] (#1041).
      * The list keeps its offset in pixels, but the slots it counts from change their length. The
      * geometry of the slots is still that of the old view here: a layout reports it once it is done.
+     * A run of resizes keeps the place that the first one found, or every step would round it to a
+     * whole pixel and take the next place from there.
      */
     private fun resizeStrip(old: IntSize, new: IntSize) {
         val vertical = panAxes == PanAxes.XOnly
@@ -1542,33 +1576,56 @@ public class KiteDocViewState(
         val start = stripPointAt(0f)
         val places = pageGeometry.mapValues { (_, rect) -> stripRangeOf(rect, oldLength) }
         val pan = panOffset
+        val run = resizeRun?.takeIf { list != null && it.list === list && (aligning === it.place || it.stood == standing(list)) }
+        resizeRun = null
         viewportSizeState = new
         val aspect = pageAt(reader)?.let(::kitePageAspect) ?: 1f
         fun across(size: IntSize) = if (vertical) size.width.toFloat() else size.height * aspect
         val ratio = across(new) / across(old)
         val across = if (vertical) Offset(pan.x * ratio, 0f) else Offset(0f, pan.y * ratio)
         val held = places.entries.minByOrNull { (_, place) -> maxOf(place.start - centre, centre - place.endInclusive, 0f) }
-        val page = held?.let { pageAt(it.key) }
-        if (list == null || held == null || page == null || held.value.endInclusive <= held.value.start) {
+        val slot = run?.place?.slot ?: held?.key
+        val page = slot?.let(::pageAt)
+        val length = held?.value?.let { it.endInclusive - it.start } ?: 0f
+        if (list == null || page == null || (run == null && length <= 0f)) {
             panOffset = clampPan(pan * ratio, zoom)
             return
         }
         panOffset = clampPan(across, zoom)
+        fun request(place: StripPlace, share: Float?) {
+            requestInStrip(list, place, reader)
+            resizeRun = ResizeRun(list, place, share)
+        }
         val first = places[0]
-        if (first != null && first.start >= start - 0.5f) {
-            requestInStrip(list, StripPlace(0), reader)
+        if (if (run != null) run.share == null else first != null && first.start >= start - 0.5f) {
+            request(StripPlace(0), share = null)
             return
         }
         val crossGrew = if (vertical) new.width - old.width else new.height - old.height
         val lengthGrew = if (vertical) new.height - old.height else new.width - old.width
-        val length = if (stripCrossPx > 0) stripSlotLength(
+        val slotLength = if (stripCrossPx > 0) stripSlotLength(
             vertical, kitePageAspect(page), (stripCrossPx + crossGrew).coerceAtLeast(1),
             if (stripLengthLimitPx == Int.MAX_VALUE) Int.MAX_VALUE else (stripLengthLimitPx + lengthGrew).coerceAtLeast(1),
-        ).toFloat() else (held.value.endInclusive - held.value.start) * ratio
-        val share = ((centre - held.value.start) / (held.value.endInclusive - held.value.start)).coerceIn(0f, 1f)
+        ).toFloat() else length * ratio
+        val share = run?.share ?: ((centre - held!!.value.start) / length).coerceIn(0f, 1f)
         val newLength = (if (vertical) new.height else new.width).toFloat()
-        requestInStrip(list, StripPlace(held.key, within = share * length, at = newLength / 2f, slotLength = length, onlyIfScrolls = true), reader)
+        request(StripPlace(slot, within = share * slotLength, at = newLength / 2f, slotLength = slotLength, onlyIfScrolls = true), share)
     }
+
+    /**
+     * The place that a resize keeps at the centre of the strip: [share] of the way through the slot
+     * of [place], or the start of the strip when it is null. The next resize keeps it too while the
+     * view stands as the last one left it (#1041).
+     */
+    private class ResizeRun(val list: LazyListScrollAdapter, val place: StripPlace, val share: Float?) {
+        /** How the view stood once [place] was in it, see [standing], or null before that. */
+        var stood: List<Any>? = null
+    }
+
+    private var resizeRun: ResizeRun? = null
+
+    /** Where the strip stands: it is another value once the reader scrolls, pans or zooms. */
+    private fun standing(list: LazyListScrollAdapter): List<Any> = listOf(list.standing, panOffset, zoom)
 
     /* ── places in a strip ─────────────────────────────────────────────── */
 
@@ -1670,6 +1727,7 @@ public class KiteDocViewState(
             }
             aligning = null
             settleStrip(list, place)
+            resizeRun?.let { if (it.place === place) it.stood = standing(list) }
         }
     }
 
@@ -2657,7 +2715,7 @@ public class KiteDocViewState(
                 park(index, offsetPx = offsetPx)
                 showInStrip(continuous, StripPlace(index, within = offsetPx.toFloat()), animate = false)
             } else {
-                if (animate) animateSurvivingPublication(location, index) else scrollToPage(index)
+                if (animate) survivingPublication(location, index) { slot, move -> if (move) animateScrollToPage(slot) else scrollToPage(slot) } else scrollToPage(index)
                 if (adapter == null) pendingScrollOffset = offsetPx
             }
         } finally {
@@ -2666,18 +2724,19 @@ public class KiteDocViewState(
     }
 
     /**
-     * Animates to [index], the slot of [location]. A chapter that lands meanwhile publishes a new
-     * strip, and its correction snaps the container, which interrupts the animation with a
-     * cancellation that is not the caller's. The turn then goes on against the new strip, so a
-     * page turn while a book still lays out is not lost (#629).
+     * Lets [go] animate to [index], the slot of [location], as one navigation. A chapter that lands
+     * meanwhile publishes a new strip, and its correction snaps the container, which interrupts the
+     * animation with a cancellation that is not the caller's. The turn then goes on against the new
+     * strip, so a page turn while a book still lays out is not lost (#629). After some
+     * interruptions [go] is asked to jump, with false.
      */
-    private suspend fun animateSurvivingPublication(location: KiteLocation, index: Int) {
+    private suspend fun survivingPublication(location: KiteLocation, index: Int, go: suspend (slot: Int, animate: Boolean) -> Unit) {
         var slot = index
         repeat(INTERRUPTED_TURN_TRIES) {
             val corrections = publicationCorrections
             val mine = navigations + 1
             try {
-                animateScrollToPage(slot)
+                go(slot, true)
                 return
             } catch (interrupted: CancellationException) {
                 // The caller's own cancellation goes on up, and so does an interruption by a newer
@@ -2688,7 +2747,7 @@ public class KiteDocViewState(
                 slot = navigableSlot(location)
             }
         }
-        scrollToPage(slot)
+        go(slot, false)
     }
 
     /**
@@ -2759,39 +2818,108 @@ public class KiteDocViewState(
                 (rect.left / width).coerceIn(0.0, 1.0).toFloat(), (rect.bottom / height).coerceIn(0.0, 1.0).toFloat(),
                 (rect.right / width).coerceIn(0.0, 1.0).toFloat(), (rect.top / height).coerceIn(0.0, 1.0).toFloat(),
             )
-            val list = adapter as? LazyListScrollAdapter
-            if (list != null) revealInStrip(list, slot, part, animate, fromPageTop) else revealInPager(slot, part, animate)
+            if (adapter == null || viewportSize == IntSize.Zero) {
+                // No view has measured the page yet. One that is about to does so here.
+                scrollToPage(slot)
+                if (adapter == null || viewportSize == IntSize.Zero) {
+                    parkedReveal = ParkedReveal(location, part)
+                    return
+                }
+            }
+            suspend fun show(slot: Int, move: Boolean) {
+                navigations++
+                val list = adapter as? LazyListScrollAdapter
+                if (list != null) revealInStrip(list, slot, part, move, fromPageTop) else revealInPager(slot, part, move)
+            }
+            if (animate) survivingPublication(location, slot, ::show) else show(slot, false)
         } finally {
             navigationTarget = null
+        }
+    }
+
+    /** A part of the page at [location] that a navigation asked for before a view showed the document (#1311). */
+    private class ParkedReveal(val location: KiteLocation, val part: Rect)
+
+    private var parkedReveal: ParkedReveal? = null
+
+    /**
+     * Brings the part of a page that a navigation asked for before there was a view into the view
+     * that shows the page now. The view calls it from its measure, before the pages have theirs, so
+     * the first frame shows it.
+     */
+    internal fun revealParked() {
+        val parked = parkedReveal ?: return
+        if (adapter == null || viewportSize == IntSize.Zero) return
+        androidx.compose.runtime.snapshots.Snapshot.withoutReadObservation {
+            val slot = slotOf(parked.location)
+            val list = adapter as? LazyListScrollAdapter
+            // The strip has its padding and its direction here, and takes the part from its own measure.
+            parkedReveal = null
+            when {
+                slot == null -> Unit
+                list != null -> {
+                    val view = viewportSize
+                    val vertical = panAxes == PanAxes.XOnly
+                    val cross = if (vertical) view.width - stripPaddingPx.width else view.height - stripPaddingPx.height
+                    val limit = if (stripLengthLimitPx == Int.MAX_VALUE) Int.MAX_VALUE
+                    else (if (vertical) view.height - stripPaddingPx.height else view.width - stripPaddingPx.width).coerceAtLeast(1)
+                    val to = stripRevealOf(list, slot, parked.part, cross, limit, fromPageTop = true) ?: return@withoutReadObservation
+                    panOffset = clampPan(panOffset + to.pan, zoom)
+                    to.place?.let { requestInStrip(list, it) }
+                }
+                slot in ((adapter as? SpreadScrollAdapter)?.currentSpread ?: listOf(currentPage)) ->
+                    pagerRevealOf(slot, parked.part)?.let { panOffset = clampPan(panOffset + it, zoom) }
+            }
         }
     }
 
     private suspend fun revealInPager(slot: Int, part: Rect, animate: Boolean) {
         if (slot != currentPage) {
             if (!canNavigate) return
-            if (animate) animateScrollToPage(slot) else scrollToPage(slot)
+            turnTo(slot, animate)
         }
-        val place = placeIn?.invoke(slot, viewportSize) ?: pageGeometry[slot] ?: return
+        panTo(clampPan(panOffset + (pagerRevealOf(slot, part) ?: return), zoom), animate)
+    }
+
+    /** How far the pan of a pager moves to show [part] of the page in [slot], or null before the page has a place. */
+    private fun pagerRevealOf(slot: Int, part: Rect): Offset? {
+        val place = placeIn?.invoke(slot, viewportSize) ?: pageGeometry[slot] ?: return null
         val centre = Offset(viewportSize.width / 2f, viewportSize.height / 2f)
         fun shown(x: Float, y: Float) = centre + (Offset(place.left + x * place.width, place.top + y * place.height) - centre) * zoom + panOffset
         val from = shown(part.left, part.top)
         val to = shown(part.right, part.bottom)
-        val move = Offset(
+        return Offset(
             moveToShow(from.x, to.x, 0f, viewportSize.width.toFloat()),
             moveToShow(from.y, to.y, 0f, viewportSize.height.toFloat()),
         )
-        panTo(clampPan(panOffset + move, zoom), animate)
     }
 
     private suspend fun revealInStrip(list: LazyListScrollAdapter, slot: Int, part: Rect, animate: Boolean, fromPageTop: Boolean) {
-        val vertical = panAxes == PanAxes.XOnly
-        val aspect = pageAt(slot)?.let(::kitePageAspect) ?: return
-        val cross = stripCrossPx
-        val length = if (cross > 0) stripSlotLength(vertical, aspect, cross, stripLengthLimitPx) else 0
-        if (length == 0 || viewportSize == IntSize.Zero) {
+        val to = stripRevealOf(list, slot, part, stripCrossPx, stripLengthLimitPx, fromPageTop)
+        if (to == null) {
             turnTo(slot, animate)
             return
         }
+        if (to.place != null) {
+            leaveSelectionFor(slot)
+            park(slot)
+            showInStrip(list, to.place, animate)
+        }
+        panTo(clampPan(panOffset + to.pan, zoom), animate)
+    }
+
+    /** What brings a part of a page into the view of a strip: the place to scroll to, or null for none, and the pan across. */
+    private class StripReveal(val place: StripPlace?, val pan: Offset)
+
+    /**
+     * What shows [part] of the page in [slot] in a strip whose slots are [cross] px across and no
+     * longer than [lengthLimit], or null before the strip has a size.
+     */
+    private fun stripRevealOf(list: LazyListScrollAdapter, slot: Int, part: Rect, cross: Int, lengthLimit: Int, fromPageTop: Boolean): StripReveal? {
+        val vertical = panAxes == PanAxes.XOnly
+        val aspect = pageAt(slot)?.let(::kitePageAspect) ?: return null
+        val length = if (cross > 0) stripSlotLength(vertical, aspect, cross, lengthLimit) else 0
+        if (length == 0 || viewportSize == IntSize.Zero) return null
         val (from, to) = when {
             vertical -> part.top to part.bottom
             stripAdvancesLeft -> 1f - part.right to 1f - part.left
@@ -2804,11 +2932,7 @@ public class KiteDocViewState(
         val start = now ?: padding
         val shownFrom = start + from * length * zoom
         val move = moveToShow(shownFrom, start + to * length * zoom, padding, view - list.paddingAfter)
-        if (now == null || move != 0f) {
-            leaveSelectionFor(slot)
-            park(slot)
-            showInStrip(list, StripPlace(slot, within = from * length, at = shownFrom + move), animate)
-        }
+        val place = if (now == null || move != 0f) StripPlace(slot, within = from * length, at = shownFrom + move) else null
         // Across the strip the page sits in the middle, and the pan moves it.
         val across = stripPageCross(vertical, aspect, cross, length)
         val first = stripCrossStartPx + (cross - across) / 2f
@@ -2817,7 +2941,7 @@ public class KiteDocViewState(
         fun shown(share: Float) = centre + (first + share * across - centre) * zoom + pan
         val (left, right) = if (vertical) part.left to part.right else part.top to part.bottom
         val aside = moveToShow(shown(left), shown(right), 0f, centre * 2f)
-        panTo(clampPan(panOffset + if (vertical) Offset(aside, 0f) else Offset(0f, aside), zoom), animate)
+        return StripReveal(place, if (vertical) Offset(aside, 0f) else Offset(0f, aside))
     }
 
     /**
@@ -3616,6 +3740,8 @@ internal class LazyListScrollAdapter(
     private val window: () -> ClosedFloatingPointRange<Float>? = { null },
     /** What [paddingBefore] is until the list measures. */
     private val openingPadding: Int = 0,
+    /** What [paddingAfter] is until the list measures. */
+    private val openingPaddingAfter: Int = 0,
 ) : KiteScrollAdapter {
     override val isScrollInProgress: Boolean get() = listState.isScrollInProgress
 
@@ -3639,7 +3765,11 @@ internal class LazyListScrollAdapter(
         get() = listState.layoutInfo.let { if (it.viewportSize == IntSize.Zero) openingPadding else it.beforeContentPadding }
 
     /** The strip's padding after its last slot, on the scroll axis. */
-    val paddingAfter: Int get() = listState.layoutInfo.afterContentPadding
+    val paddingAfter: Int
+        get() = listState.layoutInfo.let { if (it.viewportSize == IntSize.Zero) openingPaddingAfter else it.afterContentPadding }
+
+    /** The first slot in the view and how far past its start the list stands. */
+    val standing: Pair<Int, Int> get() = listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset
 
     /** False when the whole strip fits the list, so it has nowhere to scroll. */
     val canScroll: Boolean get() = listState.canScrollForward || listState.canScrollBackward

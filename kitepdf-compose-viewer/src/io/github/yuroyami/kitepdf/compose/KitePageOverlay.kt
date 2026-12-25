@@ -3,8 +3,10 @@ package io.github.yuroyami.kitepdf.compose
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.compositionLocalOf
-import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.node.ModifierNodeElement
@@ -138,7 +140,9 @@ private class PageOverlayScope(
     private val links: (Int, String, KiteRectangle) -> Boolean,
     private val onScreen: (Int) -> Boolean,
 ) : KitePageOverlayScope {
-    override val isOnScreen: Boolean get() = onScreen(pageIndex)
+    // It changes only when the page comes on screen or leaves, so a frame of a pan recomposes no overlay.
+    private val shown by derivedStateOf { onScreen(pageIndex) }
+    override val isOnScreen: Boolean get() = shown
 
     override fun Modifier.displayRect(rect: KiteRectangle): Modifier = this then OverlayRectElement(rect.normalized())
 

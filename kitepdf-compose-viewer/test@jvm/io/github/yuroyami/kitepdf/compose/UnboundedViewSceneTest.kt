@@ -107,4 +107,65 @@ class UnboundedViewSceneTest {
             assertTrue(abs(placeOf(1).top - 50f) < 1f && abs(placeOf(1).left - 200f) < 1f, "${placeOf(1)}")
         }
     }
+
+    /** Pages of unequal size in one pager: a shorter page is at the start of the view, and is where the state says (#1315). */
+    private fun checkUnequal(layout: KiteDocLayout, sideways: Boolean, zoom: Float) {
+        val name = "$layout, ${if (sideways) "row" else "column"}, zoom $zoom"
+        val sizes = if (sideways) listOf(300 to 200, 100 to 200, 300 to 200) else listOf(200 to 300, 200 to 100, 200 to 300)
+        val state = KiteDocViewState(sizedPdf(*sizes.toTypedArray()) { page -> if (page == 1) flood(Color.Green, sizes[page].first, sizes[page].second) })
+        val taps = Collections.synchronizedList(ArrayList<Offset>())
+        viewerSceneOf(state, if (sideways) 400 else 200, if (sideways) 200 else 400, content = {
+            val view: @androidx.compose.runtime.Composable (Modifier) -> Unit = {
+                KiteDocView(state = state, modifier = it, layout = layout, onTap = { at -> taps += at })
+            }
+            if (sideways) Row(Modifier.fillMaxSize().horizontalScroll(rememberScrollState())) { view(Modifier.fillMaxHeight()) }
+            else Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) { view(Modifier.fillMaxWidth()) }
+        }) {
+            driver.runOnUi { state.scrollToPage(1) }
+            onTestUiThread { state.setZoom(zoom) }
+            driver.pumpFrames(5)
+            driver.pumpUntil { map -> (0 until map.height step 5).any { y -> (0 until map.width step 5).any { map[it, y].isGreen() } } }
+            val map = pixels(30)
+            val green = ArrayList<Offset>()
+            for (y in 0 until map.height) for (x in 0 until map.width) if (map[x, y].isGreen()) green += Offset(x.toFloat(), y.toFloat())
+            val place = placeOf(1).intersect(Rect(0f, 0f, state.viewportSize.width.toFloat(), state.viewportSize.height.toFloat()))
+            assertEquals(green.minOf { it.x }, place.left, 1.5f, "$name: left of $place")
+            assertEquals(green.minOf { it.y }, place.top, 1.5f, "$name: top of $place")
+            assertEquals(green.maxOf { it.x } + 1, place.right, 1.5f, "$name: right of $place")
+            assertEquals(green.maxOf { it.y } + 1, place.bottom, 1.5f, "$name: bottom of $place")
+            if (zoom == 1f) assertEquals(Offset.Zero, place.topLeft, "$name: $place")
+            val hit = onTestUiThread { state.hitTestDisplay(place.center) }
+            assertEquals(1, hit?.pageIndex, name)
+            click(place.center)
+            driver.pumpUntilState { taps.isNotEmpty() }
+            assertTrue((taps.single() - place.center).getDistance() < 1.5f, "$name: a tap at ${taps.single()} and not ${place.center}")
+        }
+    }
+
+    @Test
+    fun a_page_shorter_than_its_neighbours_is_where_the_state_says() {
+        for (zoom in listOf(1f, 2f)) {
+            checkUnequal(KiteDocLayout.Paged(Orientation.Horizontal), sideways = false, zoom)
+            checkUnequal(KiteDocLayout.Paged(Orientation.Horizontal, fit = KitePageFit.WIDTH), sideways = false, zoom)
+            checkUnequal(KiteDocLayout.Paged(Orientation.Vertical), sideways = true, zoom)
+        }
+    }
+
+    /** A spread of short pages beside one of tall pages is at the top too. */
+    @Test
+    fun a_spread_shorter_than_its_neighbour_is_where_the_state_says() {
+        val state = KiteDocViewState(sizedPdf(200 to 300, 200 to 300, 200 to 100, 200 to 100) { page -> if (page > 1) flood(Color.Green, 200, 100) })
+        viewerSceneOf(state, 400, 400, content = {
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                KiteDocView(state = state, modifier = Modifier.fillMaxWidth(), layout = KiteDocLayout.Spread())
+            }
+        }) {
+            driver.runOnUi { state.scrollToPage(2) }
+            driver.pumpUntil { it[100, 50].isGreen() }
+            val map = pixels(30)
+            assertTrue(map[100, 5].isGreen() && map[300, 95].isGreen() && !map[100, 110].isGreen(), "the spread is not at the top")
+            assertEquals(Rect(0f, 0f, 200f, 100f), placeOf(2))
+            assertEquals(Rect(200f, 0f, 400f, 100f), placeOf(3))
+        }
+    }
 }

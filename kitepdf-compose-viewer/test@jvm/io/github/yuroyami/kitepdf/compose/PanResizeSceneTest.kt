@@ -208,4 +208,41 @@ class PanResizeSceneTest {
             }
         }
     }
+
+    /** A window that a hand drags changes size by a pixel a frame, and the strip stays in its place all the way (#1041). */
+    @Test
+    fun a_strip_keeps_its_centre_through_a_run_of_small_resizes() {
+        val layouts = listOf(
+            KiteDocLayout.Continuous(), KiteDocLayout.Continuous(fit = KitePageFit.PAGE),
+            KiteDocLayout.Continuous(Orientation.Horizontal), KiteDocLayout.Continuous(Orientation.Horizontal, reverseLayout = true),
+        )
+        for (layout in layouts) for (zoom in listOf(1f, 2f)) {
+            val state = KiteDocViewState(evenPdf(12, 612, 792))
+            val start = IntSize(500, 460)
+            resizing(state, layout, start) { resize ->
+                driver.runOnUi { state.scrollTo(KiteScrollPosition(state.locationOf(4)!!, 150)) }
+                onTestUiThread { state.setZoom(zoom) }
+                driver.pumpFrames(3)
+                val before = atCentre(start)
+                val current = state.currentPage
+                val less = (2..200 step 2).toList()
+                for (by in less + less.reversed() + 0) {
+                    val size = IntSize(start.width - by, start.height - by)
+                    resize(size)
+                    val name = "$layout at zoom $zoom, $size"
+                    val now = atCentre(size)
+                    assertEquals(before.pageIndex, now.pageIndex, "$name: page at the centre")
+                    assertEquals(before.y, now.y, 8.0, "$name: y")
+                    assertEquals(before.x, now.x, 8.0, "$name: x")
+                }
+                assertEquals(current, state.currentPage, "$layout at zoom $zoom: current page")
+                // A reader who scrolls between two resizes keeps the new place, and not the old one.
+                driver.runOnUi { state.scrollTo(KiteScrollPosition(state.locationOf(7)!!, 150)) }
+                driver.pumpFrames(3)
+                val moved = atCentre(start)
+                resize(IntSize(460, 420))
+                assertEquals(moved.pageIndex, atCentre(IntSize(460, 420)).pageIndex, "$layout at zoom $zoom: after a scroll")
+            }
+        }
+    }
 }
