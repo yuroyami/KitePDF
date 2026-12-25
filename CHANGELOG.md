@@ -93,6 +93,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a second to draw (#1393).
 - `isTrusted` of a PDF signature is false when a certificate of its chain was revoked, unless a trusted timestamp
   proves that the signature is older than the revocation, and `detail` names the certificate (#1397).
+- `detail` of a trusted PDF signature says when the signature states no signing time, so that nothing checked the
+  dates of its certificates. `isTrusted` stays true then, also with an expired certificate, and the documentation
+  now says so (#1412).
 - `extractText()` reads Arabic and Hebrew in logical order when the file gives each letter or word an `/ActualText`
   of its own, as LibreOffice does (#1394).
 - `textContent()`, search and selection keep a word whole when the file draws one `/ActualText` as several runs,

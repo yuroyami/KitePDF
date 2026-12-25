@@ -58,7 +58,7 @@ public class PdfSignature internal constructor(
      * [revocationData], each a DER CRL or OCSP response that the caller fetched. KitePDF fetches
      * nothing from the network. [PdfSignatureValidation.certificatesValidAtSigning] says whether
      * the chain was inside its validity period at the signing time, and a chain that was not is
-     * not trusted. A chain with a revoked certificate is not trusted either, except where a trusted
+     * not trusted. A signature that states no time leaves the dates unchecked. A chain with a revoked certificate is not trusted either, except where a trusted
      * timestamp shows that the signature is older (see [PdfSignatureValidation.isTrusted]).
      */
     public fun validate(
@@ -213,6 +213,11 @@ public class PdfSignatureValidation internal constructor(
      * KitePDF does not process. [detail] says which rule a path that fails breaks. A chain whose
      * [certificatesValidAtSigning] is false is not trusted either.
      *
+     * When the signature states no time, [certificatesValidAtSigning] is null, and a chain with an
+     * expired certificate can be trusted: [detail] says that nothing checked the dates. RFC 5280,
+     * 6.1.3 (a)(2) takes the current time there, which KitePDF leaves to you: compare
+     * [PdfCertificate.notAfter] with it when that matters to your app.
+     *
      * Nor is a chain with a revoked certificate below the anchor (RFC 5280, 6.1.3 (a)(3)). A
      * revocation after the time of a trusted [timestamp] does not count, because the certificate was
      * good when it signed (ETSI EN 319 102-1, 5.5.4). Without such a timestamp every revocation
@@ -242,7 +247,7 @@ public class PdfSignatureValidation internal constructor(
      * (RFC 3161, 2.3).
      */
     public val signedTime: PdfDate?,
-    /** Why [status] is not [Status.Valid], or else why the chain is not trusted, in words, or null. */
+    /** Why [status] is not [Status.Valid], or else why the chain is not trusted, or that a trusted one has certificates whose dates nothing checked, in words, or null. */
     public val detail: String?,
     /**
      * The changes that later revisions made after signing, each with whether the certification

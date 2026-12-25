@@ -285,7 +285,8 @@ internal class SignatureValidator(
         val trusted = status == Status.Valid && anchorAt >= 0 && pathProblem == null && revokedProblem == null && validAtSigning != false
         return PdfSignatureValidation(
             status, certificates.firstOrNull(), certificates, trusted, modified, signedTime,
-            detail ?: pathProblem ?: (revokedProblem ?: dateProblem).takeIf { status == Status.Valid },
+            detail ?: pathProblem ?: (revokedProblem ?: dateProblem).takeIf { status == Status.Valid }
+                ?: if (trusted) trust.undatedRemark(times.firstOrNull()?.let(::utcSeconds)) else null,
             certificatesValidAtSigning = validAtSigning,
             timestamp = timestamp,
         )

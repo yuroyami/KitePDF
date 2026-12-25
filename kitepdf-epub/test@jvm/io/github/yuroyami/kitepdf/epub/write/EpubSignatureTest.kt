@@ -107,6 +107,14 @@ class EpubSignatureTest {
     }
 
     @Test
+    fun a_signature_without_a_time_says_that_nobody_checked_the_dates() {
+        val result = check(sign(book, time = null))
+        assertTrue(result.isTrusted)
+        assertNull(result.certificatesValidAtSigning)
+        assertEquals("the signature states no signing time, so the validity dates of its certificates were not checked", result.detail)
+    }
+
+    @Test
     fun a_revoked_certificate_is_not_trusted() {
         val signature = EpubDocument.open(sign(book)).signatures.single()
         assertTrue(signature.validate(listOf(root.certificate), listOf(root.revocationList())).isTrusted)

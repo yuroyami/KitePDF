@@ -106,6 +106,16 @@ public class CertificateTrust(trustAnchors: List<ByteArray>, revocationData: Lis
     public fun expiredIn(chain: List<X509>, anchorAt: Int, time: Long): X509? =
         (if (anchorAt >= 0) chain.subList(0, anchorAt) else chain).firstOrNull { !validAt(it, time) }
 
+    /**
+     * What a result has to say about a trusted chain when the signature states no [time], or null when
+     * it states one. RFC 5280, 6.1.3 (a)(2) checks the dates at the current time then, and ETSI
+     * EN 319 102-1, 5.2.6 finds a certificate that has expired by now indeterminate. KitePDF judges no
+     * date by the clock of the device, so that a file gives the same answer on every day: it leaves the
+     * dates out of the verdict and says so.
+     */
+    public fun undatedRemark(time: Long?): String? =
+        if (time == null) "the signature states no signing time, so the validity dates of its certificates were not checked" else null
+
     /** Whether [time] lies inside [cert]'s validity period; a date that does not read limits nothing. */
     private fun validAt(cert: X509, time: Long): Boolean {
         val from = asn1Seconds(cert.notBefore)
@@ -171,7 +181,8 @@ public class CertificateTrust(trustAnchors: List<ByteArray>, revocationData: Lis
      * The chain of [signer] through [pool] and [anchors], and whether to trust it. [holds] says that the
      * signature is valid: an invalid one claims nothing, so nobody trusts it. [time] is the signing
      * time in seconds since 1970 in UTC, or null when the signature states none. The signer states it,
-     * so it proves nothing, and every revocation counts.
+     * so it proves nothing, and every revocation counts. Without a time the validity dates of the
+     * certificates are not checked, and the result says so ([undatedRemark]).
      */
     public fun judge(signer: X509, pool: List<X509>, holds: Boolean, time: Long?): SignerTrust {
         val chain = chainOf(signer, pool + anchors)
@@ -192,12 +203,14 @@ public class CertificateTrust(trustAnchors: List<ByteArray>, revocationData: Lis
             )
         }
         val revoked = revokedIn(chain, anchorAt, revocations, provenAt = null)
+        val isTrusted = holds && anchorAt >= 0 && pathProblem == null && expired == null && revoked == null
         return SignerTrust(
             certificates,
-            isTrusted = holds && anchorAt >= 0 && pathProblem == null && expired == null && revoked == null,
+            isTrusted = isTrusted,
             certificatesValidAtSigning = if (time == null) null else expired == null,
             problem = pathProblem ?: revoked?.let { "the chain is not trusted: the certificate of ${it.commonName} was revoked" }
-                ?: expired?.let { "the chain is not trusted: ${it.commonName} was not valid at the signing time ${CivilTime.of(time)}" },
+                ?: expired?.let { "the chain is not trusted: ${it.commonName} was not valid at the signing time ${CivilTime.of(time)}" }
+                ?: if (isTrusted) undatedRemark(time) else null,
         )
     }
 
@@ -213,10 +226,17 @@ public class CertificateTrust(trustAnchors: List<ByteArray>, revocationData: Lis
 public class SignerTrust internal constructor(
     /** The signer's certificate and those above it, as far as they are at hand. */
     public val chain: List<KiteCertificate>,
-    /** Whether the chain reaches a trust anchor by the rules of RFC 5280, 6.1, and nothing at hand says that a certificate below it was revoked. */
+    /**
+     * Whether the chain reaches a trust anchor by the rules of RFC 5280, 6.1, and nothing at hand says that a
+     * certificate below it was revoked. The validity dates of the certificates count at the signing time.
+     * When [certificatesValidAtSigning] is null there is none, and a chain with an expired certificate can be trusted.
+     */
     public val isTrusted: Boolean,
-    /** Whether every certificate below the anchor was valid at the signing time, or null without one. */
+    /** Whether every certificate below the anchor was valid at the signing time, or null without one: then nothing checked their dates. */
     public val certificatesValidAtSigning: Boolean?,
-    /** Why the chain is not trusted although it reaches an anchor or states a time, or null. */
+    /**
+     * Why the chain is not trusted although it reaches an anchor or states a time, or for a trusted chain
+     * that the dates of its certificates were not checked, or null.
+     */
     public val problem: String?,
 )

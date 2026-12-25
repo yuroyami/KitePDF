@@ -218,15 +218,24 @@ class XpsSignatureTest {
     }
 
     /** [signed] with a signature that somebody else made, over the references of the first one as [change] gives them. */
-    private fun resigned(change: (List<String>) -> List<String>): ByteArray {
+    private fun resigned(time: String = "2026-12-24T09:00:00Z", change: (List<String>) -> List<String>): ByteArray {
         val text = ZipReader(signed).read(signaturePart)!!.decodeToString()
         val references = change(Regex("<Reference URI=\"/.*?</Reference>").findAll(text).map { it.value }.toList())
-        val content = packageObjectMarkup(references, "Signature1", "2026-12-24T09:00:00Z")
+        val content = packageObjectMarkup(references, "Signature1", time)
         val draft = XmlSignatureDraft(
             KiteSignatureMethod.RsaSha256, ada.chain, "Signature1", XmlCanonicalForm.Xml10, null,
             listOf(XmlSignatureDraft.SignedObject(OpcNames.PACKAGE_OBJECT, null, content)),
         ) { it }
         return change(signed) { put(signaturePart, draft.embed(ada.sign(KiteSignatureMethod.RsaSha256, draft.signedBytes))) }
+    }
+
+    @Test
+    fun a_signature_whose_time_does_not_read_says_that_nobody_checked_the_dates() {
+        val result = check(resigned("yesterday") { it })
+        assertEquals(XpsSignatureState.Valid, result.state, result.detail)
+        assertTrue(result.isTrusted)
+        assertNull(result.certificatesValidAtSigning)
+        assertEquals("the signature states no signing time, so the validity dates of its certificates were not checked", result.detail)
     }
 
     @Test
