@@ -368,6 +368,9 @@ internal class XhtmlCleaner(private val converted: Boolean) {
             if (converted) {
                 if (x.localName == "script" || x.localName == "foreignObject") { x.remove(); continue }
                 for (a in x.attributes.keys) if (a.lowercase().startsWith("on") || ':' in a && a.substringBefore(':') !in setOf("xlink", "xml", "xmlns") || a == "style" && x["style"].isNullOrBlank()) x[a] = null
+                // A link here runs code as well as one of HTML does, and an animation can give it that value later.
+                for (a in x.attributes.keys) if (a.substringAfter(':') == "href") { val was = x[a].orEmpty(); val now = url(was); if (now != was.trim()) x[a] = now }
+                if ((x.localName == "set" || x.localName == "animate") && x["attributeName"]?.trim()?.substringAfter(':') == "href") { x.remove(); continue }
             }
             id(x)
         }
@@ -615,14 +618,15 @@ internal class XhtmlCleaner(private val converted: Boolean) {
     }
 
     /** [v] with every character that a URL cannot have escaped, or null for one that no reader follows. */
-    private fun url(v: String): String? {
+    private fun url(written: String): String? {
+        // What a browser takes out before it looks for the scheme (URL, 4.4).
+        val v = written.trim { it.code <= 0x20 }.filter { it != '\t' && it != '\n' && it != '\r' }
         val scheme = SCHEME.find(v)?.groupValues?.get(1)?.lowercase()
         if (converted && scheme != null && scheme !in setOf("http", "https", "mailto", "tel", "data")) return null
         if ((scheme == "http" || scheme == "https") && !HOST.containsMatchIn(v)) return null
-        if (v.none { it in " \t\n\r<>\"{}|\\^`" } && !BAD_PERCENT.containsMatchIn(v)) return v
+        if (v.none { it in " <>\"{}|\\^`" } && !BAD_PERCENT.containsMatchIn(v)) return v
         val out = StringBuilder()
         for (c in BAD_PERCENT.replace(v, "%25")) when (c) {
-            '\n', '\r', '\t' -> {}
             '\\' -> out.append(if (scheme == null) "/" else "%5C")
             in " <>\"{}|^`" -> out.append('%').append(c.code.toString(16).uppercase())
             else -> out.append(c)

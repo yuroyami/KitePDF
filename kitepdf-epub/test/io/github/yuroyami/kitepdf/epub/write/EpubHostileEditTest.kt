@@ -52,6 +52,17 @@ class EpubHostileEditTest {
     }
 
     @Test
+    fun a_converted_book_keeps_no_link_that_runs_code() {
+        val markup = """<html><body><p><a href="java&#10;script:alert(1)">a</a><a href="&#1; JavaScript:alert(2)">b</a><a href="https://example.com/">c</a></p>
+<svg viewBox="0 0 9 9"><a xlink:href="javascript:alert(3)"><text>d</text></a><a href="java&#9;script:alert(4)"><text>e</text></a>
+<a id="t" href="#x"><set attributeName="href" to="javascript:alert(5)"/><text>f</text></a><rect id="x" width="1" height="1"/></svg>
+<math><mi href="vbscript:alert(6)">x</mi></math></body></html>"""
+        val now = html(markup).edit().chapter(0)
+        assertFalse("script:" in now.lowercase(), now)
+        assertTrue("https://example.com/" in now && "href=\"#x\"" in now, now)
+    }
+
+    @Test
     fun a_less_than_sign_in_a_chapter_is_text() {
         val editor = WriteFixtures.builder().chapter("One", "<p>a</p>").build().let { EpubDocument.open(it).edit() }
         for ((given, kept) in listOf(
