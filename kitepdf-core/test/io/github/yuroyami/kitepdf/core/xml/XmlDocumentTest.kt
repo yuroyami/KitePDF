@@ -334,6 +334,7 @@ class XmlDocumentTest {
     fun very_many_less_than_signs_in_text_read_in_linear_time() {
         val start = TimeSource.Monotonic.markNow()
         lossless("<r>" + "a < b ".repeat(200_000) + "</r>")
+        lossless("<r>" + "x <5 ".repeat(200_000) + "</r>")
         assertTrue(start.elapsedNow().inWholeSeconds < 30, "took ${start.elapsedNow()}")
     }
 }

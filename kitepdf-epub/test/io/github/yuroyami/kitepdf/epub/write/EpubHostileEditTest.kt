@@ -1,0 +1,36 @@
+package io.github.yuroyami.kitepdf.epub.write
+
+import io.github.yuroyami.kitepdf.core.zip.ZipReader
+import io.github.yuroyami.kitepdf.epub.EpubDocument
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+/** Damaged and hostile books, and markup that a converter or a caller gets wrong, in the EPUB writer (#1412). */
+class EpubHostileEditTest {
+
+    private fun ByteArray.entry(name: String): String = ZipReader(this).read(name)!!.decodeToString()
+    private fun EpubEditor.chapter(index: Int): String = save().entry(chapterPath(index))
+
+    private fun html(markup: String) = EpubDocument.openHtml(markup.encodeToByteArray())
+
+    private fun fb2(info: String, body: String = "<p>x</p>") =
+        """<?xml version="1.0" encoding="UTF-8"?><FictionBook xmlns="http://www.gribuser.ru/xml/fictionbook/2.0"><description><title-info><book-title>T</book-title><lang>en</lang></title-info>
+<publish-info>$info</publish-info></description><body><section>$body</section></body></FictionBook>""".encodeToByteArray()
+
+    @Test
+    fun a_less_than_sign_in_a_chapter_is_text() {
+        val editor = WriteFixtures.builder().chapter("One", "<p>a</p>").build().let { EpubDocument.open(it).edit() }
+        for ((given, kept) in listOf(
+            "<p>if x<5 and y>3 then</p>" to "<p>if x&lt;5 and y&gt;3 then</p>",
+            "<p>I <3 you<br>and more</p>" to "<p>I &lt;3 you<br/>and more</p>",
+            "<p>a < b and c > d</p>" to "<p>a &lt; b and c &gt; d</p>",
+        )) {
+            editor.replaceChapter(0, given)
+            val now = editor.chapter(0)
+            assertTrue(kept in now || kept.replace("&gt;", ">") in now, now)
+            val shown = html("<html><body>$given</body></html>").edit().chapter(0)
+            assertTrue(kept in shown || kept.replace("&gt;", ">") in shown, shown)
+        }
+    }
+}
