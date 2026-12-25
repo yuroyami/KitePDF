@@ -9,18 +9,27 @@ import io.github.yuroyami.kitepdf.core.render.KiteCanvas
  * [io.github.yuroyami.kitepdf.epub.EpubPage] implement it, so one viewer /
  * rasterizer path serves every format.
  *
- * All coordinates are in points (`1pt = 1/72in`). [displayToDeviceBase] hides
+ * All coordinates are in the unit of the page, which is a point (`1pt = 1/72in`) unless
+ * [pointsPerUnit] says otherwise, as for a pixel of an SVG image. [displayToDeviceBase] hides
  * the per-format origin convention (PDF is y-up from bottom-left with page
  * rotation; EPUB is y-down from top-left) behind a single mapping onto a
  * top-left-origin, y-down device box `[0, displayWidth] x [0, displayHeight]`.
  */
 public interface KitePage {
 
-    /** On-screen page width in points, after any page rotation. */
+    /** On-screen page width in units of the page, after any page rotation. */
     public val displayWidth: Double
 
-    /** On-screen page height in points, after any page rotation. */
+    /** On-screen page height in units of the page, after any page rotation. */
     public val displayHeight: Double
+
+    /**
+     * How many points one unit of [displayWidth] and [displayHeight] is, for a page whose units are
+     * not points: `/UserUnit` of a PDF page (ISO 32000-1, 14.11.2), or 0.75 for the pixels of an SVG image. [rasterGeometry] multiplies by
+     * it, so an image has the physical size of the page. A viewer that fits the page to its window
+     * needs only the ratio of the sides and leaves it out. Always finite and above 0; 1 by default.
+     */
+    public val pointsPerUnit: Double get() = 1.0
 
     /**
      * Maps unscaled display space onto a top-left-origin, y-down device box
@@ -75,6 +84,14 @@ public interface KitePage {
     public val animations: List<io.github.yuroyami.kitepdf.core.render.KiteImageAnimation> get() = emptyList()
 
     /**
+     * How this page moves with time, or null when it stands still, as by default (#1378): the page
+     * of an animated SVG, or of a book that holds one. [renderTo] of this page draws the picture
+     * without its animations, and [KiteMotion.at] gives the page as a time makes it. The answer may
+     * be another one after [contentVersion] or the revision of the chapter moved.
+     */
+    public val motion: KiteMotion? get() = null
+
+    /**
      * Structured text for extraction / search / selection, in display space
      * (see [KiteStructuredText] for the coordinate convention), or `null`
      * when the handler does not expose it. Both handlers implement this:
@@ -83,16 +100,24 @@ public interface KitePage {
     public fun textContent(): KiteStructuredText? = null
 
     /**
-     * This page's content in the order a reader that speaks would say it, each item with the
-     * role its source gave it: the elements of an EPUB page, the structure of a tagged PDF page.
-     * Empty when the page has no text or its format gives no order (#208).
+     * The text of this page as one string, or an empty string for a page without text, as a comic
+     * page is. A page gives the [KiteStructuredText.plainText] of its [textContent] by default. A
+     * PDF page gives its strings in the order of its content instead.
      */
-    public fun readingOrder(): List<KiteReadingItem> = emptyList()
+    public fun extractText(): String = textContent()?.plainText ?: ""
 
     /**
-     * The links of this page, each with its area and where it leads (#433). XPS, SVG and EPUB
-     * pages give theirs here. A PDF page gives its links with their actions as
-     * `PdfPage.annotations`, so this list is empty for a PDF page.
+     * This page's content in the order a reader that speaks would say it, each item with the
+     * role its source gave it: the elements of an EPUB page or an SVG image, the structure of a
+     * tagged PDF page or an XPS page, the picture of a comic page (#208, #1390). A page of a format
+     * without any of it gives the blocks of its [textContent], and none when it has no text.
+     */
+    public fun readingOrder(): List<KiteReadingItem> = textContent()?.readingItems().orEmpty()
+
+    /**
+     * The links of this page, each with its area and where it leads (#433): an address, or a place
+     * in the document. A link of a PDF page can also hold another action, such as a script, and
+     * `PdfPage.annotations` has those too.
      */
     public val hyperlinks: List<KiteLink> get() = emptyList()
 
@@ -139,7 +164,21 @@ public class KiteOutlineItem(
      * its own chapter to resolve. Null when the destination is unresolvable.
      */
     public val target: KiteBookmark? = null,
-)
+) {
+    private var top: Lazy<Double?>? = null
+
+    /** An entry that leads to a height on its page: [targetY] finds it, on the first use of the property. */
+    public constructor(title: String, pageIndex: Int?, children: List<KiteOutlineItem>, target: KiteBookmark?, targetY: () -> Double?) :
+        this(title, pageIndex, children, target) {
+        top = lazy(targetY)
+    }
+
+    /**
+     * The height on the target page, in display space, that the entry brings to the top of the view,
+     * or null for the top of the page and where only [KiteDocument.topOf] of [target] says it.
+     */
+    public val targetY: Double? get() = top?.value
+}
 
 /**
  * A parsed document from any handler: the `fz_document` equivalent. Lets a

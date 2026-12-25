@@ -7,6 +7,9 @@ import io.github.yuroyami.kitepdf.core.xml.KiteXml
 import io.github.yuroyami.kitepdf.core.xml.KiteXmlError
 import io.github.yuroyami.kitepdf.core.xml.KiteXmlNode
 import io.github.yuroyami.kitepdf.core.xml.KiteXmlToken
+import io.github.yuroyami.kitepdf.core.xml.XmlDocument
+import io.github.yuroyami.kitepdf.epub.write.EpubMetadataEditor
+import io.github.yuroyami.kitepdf.epub.write.PackageMetadata
 
 import io.github.yuroyami.kitepdf.core.KiteByteSource
 import io.github.yuroyami.kitepdf.core.zip.ZipReader
@@ -86,7 +89,8 @@ internal class ParsedEpub(
     /** Zip paths of the spine documents, in reading order. Reading this parses nothing. */
     val spinePaths: List<String>,
     val metadata: EpubMetadata,
-    val toc: TableOfContents,
+    /** The contents, the pages of the print edition and the landmarks. */
+    val navigation: BookNavigation,
     /** How each spine document asks to be shown, parallel to [spinePaths] (#37). */
     val renditions: List<EpubRendition>,
     /** Whether the manifest marks each spine document `scripted`, parallel to [spinePaths] (#40). */
@@ -556,6 +560,16 @@ internal class ParsedEpub(
     fun mediaTypeOf(path: String): String? =
         if (isBlobUrl(path)) blobs.resolve(path)?.essence else KiteDataUrl.essenceOf(path) ?: itemsByPath[path]?.mediaType
 
+    /** The time of the scripts that run in each chapter, which every layout of the book moves on (#1378). A new map for each change. */
+    @kotlin.concurrent.Volatile
+    private var scriptClocks: Map<Int, () -> Long> = emptyMap()
+
+    fun setScriptClock(chapter: Int, clock: () -> Long) {
+        scriptClocks = scriptClocks + (chapter to clock)
+    }
+
+    fun scriptTime(chapter: Int): Long? = scriptClocks[chapter]?.invoke()
+
     /** True when [path] names an SVG file, by its name or the type it declares, a blob's included (#533). */
     fun namesSvg(path: String): Boolean =
         if (isBlobUrl(path)) blobs.resolve(path)?.essence == "image/svg+xml" else io.github.yuroyami.kitepdf.epub.namesSvg(path)
@@ -768,13 +782,14 @@ internal class ParsedEpub(
             // The table of contents counts the chapters the book keeps, so an entry after a
             // missing file still finds its chapter (#563).
             val spinePaths = present.map { it.path }
+            val navigation = TocParser.parse(zip, opf, spinePaths) { base, href -> EpubDocument.resolvePath(base, href) }
 
             return ParsedEpub(
                 zip = zip,
                 opf = opf,
                 spinePaths = spinePaths,
-                metadata = buildMetadata(opf),
-                toc = TocParser.parse(zip, opf, spinePaths) { base, href -> EpubDocument.resolvePath(base, href) },
+                metadata = buildMetadata(opf) { zip.read(opfPath) },
+                navigation = navigation,
                 renditions = present.map { opf.renditionAt(it.index) },
                 manifestScripted = present.map { it.item.hasProperty("scripted") },
                 manifestRemote = present.map { it.item.hasProperty("remote-resources") },
@@ -831,7 +846,7 @@ internal class ParsedEpub(
             return false
         }
 
-        private fun buildMetadata(opf: OpfPackage): EpubMetadata {
+        private fun buildMetadata(opf: OpfPackage, opfBytes: () -> ByteArray?): EpubMetadata {
             val coverHref = opf.items.firstOrNull { it.hasProperty("cover-image") }?.href
                 ?: opf.metaCoverId?.let { opf.itemsById[it]?.href }
             return EpubMetadata(
@@ -853,6 +868,12 @@ internal class ParsedEpub(
                 narration = opf.narration,
                 titleRightToLeft = opf.title?.let { readsRightToLeft(it, opf.titleDir, opf.packageDir) } == true,
                 creatorsRightToLeft = opf.creators.mapIndexed { i, name -> readsRightToLeft(name, opf.creatorDirs.getOrNull(i), opf.packageDir) },
+                more = {
+                    opfBytes()?.let { bytes ->
+                        runCatching { PackageMetadata(XmlDocument.parse(bytes)).read() }
+                            .onFailure { kiteWarn { "epub: the package metadata does not read: ${it.message}" } }.getOrNull()
+                    } ?: EpubMetadataEditor()
+                },
             )
         }
 
@@ -873,7 +894,7 @@ internal class ParsedEpub(
         }
 
         /** META-INF/container.xml -> the OPF package path. */
-        private fun containerOpfPath(zip: ZipReader): String? {
+        internal fun containerOpfPath(zip: ZipReader): String? {
             val xml = zip.readText("META-INF/container.xml") ?: return null
             for (t in KiteXml.tokenize(xml)) {
                 // EPUB 3.3, the container file: full-path is a URL string relative to the root, so it

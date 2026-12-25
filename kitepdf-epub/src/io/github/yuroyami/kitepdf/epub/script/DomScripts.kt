@@ -42,9 +42,12 @@ function cloneNodeOf(id, deep) {
 function prepareScriptsAt(list) {
   for (var i = 0; i < list.length; i++) prepareScript(list[i]);
 }
+/* The address of a script element's file: HTML's src, and the href or xlink:href of an SVG one (SVG 2, 15.4). */
+function scriptAddress(id) { return namespaceOfId(id) === SVG_NS ? hrefOf(id) : K.attr(id, 'src'); }
+function isScript(id) { var n = nameOf(id); return n.local === 'script' && (n.ns === XHTML_NS || n.ns === SVG_NS); }
 function prepareScript(id) {
   if (MapHas(startedScripts, id) || ownerDocId(id) !== rootId || !K.connected(id)) return;
-  var src = K.attr(id, 'src');
+  var src = scriptAddress(id);
   // Without a src and without text it waits: a src set later, or text put in, prepares it then.
   if (src == null && K.text(id) === '') return;
   // A module and a data block do not run, and stay unstarted, as the parser's do.

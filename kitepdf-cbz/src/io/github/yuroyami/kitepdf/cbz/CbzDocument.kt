@@ -33,7 +33,7 @@ internal fun isJunkEntry(name: String): Boolean {
  * the umbrella artifact's `KiteDoc` sniffs and opens it too.
  */
 public class CbzDocument private constructor(
-    private val archive: ComicArchive,
+    internal val archive: ComicArchive,
     internal val entryNames: List<String>,
 ) : KiteDocument {
 
@@ -43,21 +43,27 @@ public class CbzDocument private constructor(
     /** Lightweight source keys outlive decoded scans without retaining the archive (#371). */
     private val imageIdentities = KiteImageIdentity()
 
-    override val pages: List<KitePage> = entryNames.map { name ->
+    override val pages: List<KitePage> = entryNames.mapIndexed { index, name ->
         CbzPage(
             { archive.read(name) }, name, readHeader = { archive.readPrefix(name, HEADER_BYTES) },
             decoded = decoded, imageIdentity = imageIdentities.child(name),
+            said = { comicMetadata.let { comic -> comic?.pages?.firstOrNull { it.image == index } to comic?.language } },
         )
     }
 
     override val pageCount: Int get() = pages.size
 
+    /** The entry that holds the metadata, whatever its letter case, or null when there is none. */
+    internal val infoName: String? get() = archive.names.firstOrNull { isComicInfo(it) }
+
+    /** A tar archive made with `tar -c .` starts each name with `./`, and its root is still the root. */
+    private fun isComicInfo(name: String): Boolean = name.removePrefix("./").equals("ComicInfo.xml", ignoreCase = true)
+
     /** Optional ComicInfo.xml declarations, parsed without decoding page images. */
     public val comicMetadata: CbzMetadata? by lazy {
         // ComicInfo belongs at the ZIP root. A nested file may describe an
         // unrelated bundled archive and must not replace the book metadata.
-        val name = archive.names.firstOrNull { it.equals("ComicInfo.xml", ignoreCase = true) }
-        name?.let { runCatching { archive.read(it)?.let { bytes -> parseComicInfo(bytes, pageCount) } }.getOrNull() }
+        infoName?.let { runCatching { archive.read(it)?.let { bytes -> parseComicInfo(bytes, pageCount) } }.getOrNull() }
     }
 
     override val metadata: KiteMetadata
@@ -70,6 +76,16 @@ public class CbzDocument private constructor(
         get() = comicMetadata?.pages?.sortedBy { it.image }?.mapNotNull { page ->
             page.bookmark?.let { KiteOutlineItem(it, page.image, target = KiteBookmark.Page(page.image)) }
         } ?: emptyList()
+
+    /** The page that is the cover: the first one that ComicInfo marks as `FrontCover`, or page 0. */
+    public val coverIndex: Int
+        get() = comicMetadata?.pages?.filter { CbzPageType.FrontCover in it.types }?.minOfOrNull { it.image } ?: 0
+
+    /**
+     * An editor for this comic, whose [CbzEditor.save] gives a CBZ with the changes. The document
+     * itself does not change. A CBR, CB7 or CBT is edited the same way and saved as a CBZ.
+     */
+    public fun edit(): CbzEditor = CbzEditor(this)
 
     public companion object {
 
@@ -162,7 +178,7 @@ public class CbzDocument private constructor(
  * How much of an entry the size read inflates: every header that ImageDims reads, and the
  * metadata that a JPEG usually puts before its size. A header past it falls back to the whole entry.
  */
-private const val HEADER_BYTES = 128 * 1024
+internal const val HEADER_BYTES = 128 * 1024
 
 /** How much of a source [CbzDocument.archiveKindOf] needs: up to the tar signature at offset 257. */
 private const val KIND_HEAD_BYTES = 512

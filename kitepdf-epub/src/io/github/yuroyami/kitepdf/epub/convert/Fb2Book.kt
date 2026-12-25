@@ -5,6 +5,10 @@ import io.github.yuroyami.kitepdf.core.text.TextEncoding
 import io.github.yuroyami.kitepdf.core.xml.KiteXml
 import io.github.yuroyami.kitepdf.core.xml.KiteXmlNode
 import io.github.yuroyami.kitepdf.core.zip.ZipReader
+import io.github.yuroyami.kitepdf.epub.EpubContributor
+import io.github.yuroyami.kitepdf.epub.EpubIdentifier
+import io.github.yuroyami.kitepdf.epub.EpubSeries
+import io.github.yuroyami.kitepdf.epub.write.EpubMetadataEditor
 
 /**
  * A FictionBook 2 book (#946) as an EPUB package: `description/title-info` gives the metadata,
@@ -27,7 +31,7 @@ internal object Fb2Book {
         zip.read(name)
     }.getOrNull()
 
-    private class Meta(var title: String = "Untitled", var lang: String = "en", val authors: MutableList<String> = ArrayList(), var annotation: String? = null, var cover: String? = null)
+    private class Meta(var title: String = "Untitled", var lang: String = "en", var annotation: String? = null, var cover: String? = null)
 
     fun convert(bytes: ByteArray): ByteArray {
         val root = KiteXml.parse(TextEncoding.decode(bytes)).let { r -> if (local(r.tag) == "fictionbook") r else r.find("fictionbook") ?: r }
@@ -35,16 +39,12 @@ internal object Fb2Book {
         root.child("description")?.child("title-info")?.let { info ->
             info.child("book-title")?.let { meta.title = textOf(it).trim().ifEmpty { meta.title } }
             info.child("lang")?.let { meta.lang = textOf(it).trim().ifEmpty { meta.lang } }
-            for (a in info.children("author")) {
-                val name = listOf("first-name", "middle-name", "last-name").mapNotNull { a.child(it)?.let(::textOf)?.trim() }.filter { it.isNotEmpty() }.joinToString(" ")
-                (name.ifEmpty { a.child("nickname")?.let(::textOf)?.trim().orEmpty() }).takeIf { it.isNotEmpty() }?.let(meta.authors::add)
-            }
-            info.child("annotation")?.let { meta.annotation = textOf(it).trim() }
+            info.child("annotation")?.let { meta.annotation = blocksOf(it) }
             info.child("coverpage")?.child("image")?.let { meta.cover = hrefOf(it)?.removePrefix("#") }
         }
         val book = BookPackager(meta.title, meta.lang)
-        book.authors = meta.authors
-        book.description = meta.annotation
+        book.metadata.description = meta.annotation
+        root.child("description")?.let { fill(book.metadata, it) }
         // The images: base64 inside the file.
         val images = HashMap<String, String>()
         for (bin in root.children("binary")) {
@@ -65,6 +65,16 @@ internal object Fb2Book {
         val fileOf = HashMap<String, String>()
         val chapters = ArrayList<Pair<String, List<KiteXmlNode.Element>>>()
         val sections = main?.children("section").orEmpty()
+        // A section inside another needs an id, or its entry in the contents goes to the start of the chapter.
+        var made = 0
+        fun name(section: KiteXmlNode.Element) {
+            for (s in section.children("section")) {
+                made++
+                if (s.attrs["id"] == null && s.child("title") != null) s.attrs = s.attrs + ("id" to "kite-section-$made")
+                name(s)
+            }
+        }
+        sections.forEach(::name)
         val before = main?.children?.filterIsInstance<KiteXmlNode.Element>()?.filter { local(it.tag) != "section" }.orEmpty()
         if (sections.isEmpty()) chapters += "ch1.xhtml" to (main?.children?.filterIsInstance<KiteXmlNode.Element>().orEmpty())
         else sections.forEachIndexed { i, s -> chapters += "ch${i + 1}.xhtml" to (if (i == 0) before + s else listOf(s)) }
@@ -95,6 +105,37 @@ internal object Fb2Book {
         if (notes != null) book.nav(BookPackager.NavEntry("Notes", "notes.xhtml"))
         return book.build()
     }
+
+    /** The rest of `description` that an EPUB has a place for (FictionBook 2.1: title-info and publish-info). */
+    private fun fill(m: EpubMetadataEditor, description: KiteXmlNode.Element) {
+        val info = description.child("title-info")
+        val print = description.child("publish-info")
+        fun text(of: KiteXmlNode.Element?, name: String) = of?.child(name)?.let(::textOf)?.trim()?.takeIf { it.isNotEmpty() }
+        fun people(name: String, role: String) = info?.children(name).orEmpty().mapNotNull { person(it, role) }
+        m.creators = people("author", "aut")
+        m.contributors = people("translator", "trl")
+        m.subjects = info?.children("genre").orEmpty().map { textOf(it).trim() }.filter { it.isNotEmpty() } +
+            text(info, "keywords").orEmpty().split(',').map { it.trim() }.filter { it.isNotEmpty() }
+        m.publisher = text(print, "publisher")
+        // The year of the print edition, or else the date the work was written, which its value attribute has in ISO form.
+        m.published = text(print, "year") ?: info?.child("date")?.let { it.attrs["value"]?.trim()?.takeIf { v -> v.isNotEmpty() } ?: textOf(it).trim().takeIf { v -> v.isNotEmpty() } }
+        m.identifiers = listOfNotNull(text(print, "isbn")?.let { EpubIdentifier(it, "ISBN") })
+        val sequence = info?.child("sequence") ?: print?.child("sequence")
+        m.series = sequence?.attrs?.get("name")?.trim()?.takeIf { it.isNotEmpty() }
+            ?.let { EpubSeries(it, sequence.attrs["number"]?.trim()?.toDoubleOrNull()?.takeIf { n -> n.isFinite() && n >= 0 }) }
+    }
+
+    private fun person(e: KiteXmlNode.Element, role: String): EpubContributor? {
+        fun part(name: String) = e.child(name)?.let(::textOf)?.trim()?.takeIf { it.isNotEmpty() }
+        val given = listOfNotNull(part("first-name"), part("middle-name")).joinToString(" ")
+        val last = part("last-name")
+        val name = listOf(given, last.orEmpty()).filter { it.isNotEmpty() }.joinToString(" ").ifEmpty { part("nickname") ?: return null }
+        return EpubContributor(name, role, sortName = if (last != null && given.isNotEmpty()) "$last, $given" else null)
+    }
+
+    /** The text of [e], with its paragraphs apart. */
+    private fun blocksOf(e: KiteXmlNode.Element): String =
+        e.children.joinToString(" ") { if (it is KiteXmlNode.Element) textOf(it) else (it as? KiteXmlNode.Text)?.text.orEmpty() }.trim()
 
     private fun page(title: String, body: String): String =
         """<?xml version="1.0" encoding="UTF-8"?><html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><head><title>${BookPackager.text(title)}</title>""" +

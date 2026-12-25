@@ -427,15 +427,19 @@ internal class StyleResolver(
             if (inSvg) svgDeclarations(el, root = !inside)?.let { styles[el] = it }
             for (child in el.children) if (child is KiteXmlNode.Element) pending.add(child to inSvg)
         }
-        return SvgSiblings(document, if (styles.isEmpty()) null else styles::get).also { siblings = document to it }
+        return SvgSiblings(document, if (styles.isEmpty()) null else styles::get, keyframesIn(rules)).also { siblings = document to it }
     }
+
+    /** What the style sheets declare for an [svg] that a script changes: each element is matched when it is asked for (#1377). */
+    fun liveSvgHostStyle(svg: KiteXmlNode.Element): ((KiteXmlNode.Element) -> String?)? =
+        if (svgRules.isEmpty()) null else { el -> svgDeclarations(el, root = el === svg) }
 
     /** The last document [svgSiblings] indexed. */
     private var siblings: Pair<KiteXmlNode.Element, SvgSiblings>? = null
 
     private fun svgDeclarations(el: KiteXmlNode.Element, root: Boolean): String? {
         val bestWeight = HashMap<String, Long>()
-        val winner = HashMap<String, Declaration>()
+        val winner = LinkedHashMap<String, Declaration>()
         for ((order, rule) in svgRules) {
             var spec = -1
             for (sel in rule.selectors) if (sel.pseudoElement == null && sel.matches(el, matchContext)) spec = maxOf(spec, sel.specificity)
@@ -446,12 +450,13 @@ internal class StyleResolver(
                 // The shorthand competes as each of its longhands, or the order of the two would be lost here.
                 for (name in if (d.property == "marker") MARKER_LONGHANDS else listOf(d.property)) {
                     val prev = bestWeight[name]
-                    if (prev == null || w >= prev) { bestWeight[name] = w; winner[name] = d }
+                    if (prev == null || w >= prev) { bestWeight[name] = w; winner.remove(name); winner[name] = d }
                 }
             }
         }
         if (winner.isEmpty()) return null
-        return winner.entries.joinToString("; ") { (name, d) -> "$name: ${d.value}" + if (d.important) " !important" else "" }
+        // In the order of the cascade, because `animation` in a later rule sets what `animation-delay` set before it.
+        return winner.entries.sortedBy { bestWeight.getValue(it.key) }.joinToString("; ") { (name, d) -> "$name: ${d.value}" + if (d.important) " !important" else "" }
     }
 
     /**
@@ -1907,8 +1912,16 @@ internal class StyleResolver(
             "font-weight", "font-style", "text-anchor", "stroke-dasharray", "stroke-dashoffset",
             "stroke-linecap", "stroke-linejoin", "stroke-miterlimit", "stop-color", "stop-opacity",
             "mask", "mask-type", "filter", "flood-color", "flood-opacity", "lighting-color",
-            "color-interpolation-filters", "mix-blend-mode", "isolation", "image-rendering",
+            "color-interpolation-filters", "mix-blend-mode", "isolation", "image-rendering", "pointer-events",
             "marker", "marker-start", "marker-mid", "marker-end", "clip-rule", "overflow",
+            "transform-origin", "transform-box", "translate", "rotate", "scale",
+            // What moves an element (#1378).
+            "animation", "animation-name", "animation-duration", "animation-timing-function", "animation-delay",
+            "animation-iteration-count", "animation-direction", "animation-fill-mode", "animation-play-state",
+            "-webkit-animation", "-webkit-animation-name", "-webkit-animation-duration", "-webkit-animation-timing-function",
+            "-webkit-animation-delay", "-webkit-animation-iteration-count", "-webkit-animation-direction",
+            "-webkit-animation-fill-mode", "-webkit-animation-play-state",
+            "offset", "offset-path", "offset-distance", "offset-rotate",
         )
 
         /** What `marker` sets (SVG 2, 13.7.1). */

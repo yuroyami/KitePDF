@@ -25,6 +25,13 @@ class SvgTextContentTest {
         assertEquals(0, text.search("ago The").size)
     }
 
+    /** A canvas without outlines draws such text twice, once for each paint, and it is one text (#1390). */
+    @Test
+    fun text_with_a_fill_and_a_stroke_is_there_once() {
+        val text = image("""<text x="50" y="50" fill="#fff" stroke="#000">Words</text><text x="50" y="150" fill="none" stroke="#000">Outline</text>""")
+        assertEquals(listOf("Words", "Outline"), text.textContent(KiteMatrix.IDENTITY).text.blocks.map { b -> b.lines.single().text })
+    }
+
     @Test
     fun a_line_sits_where_its_glyphs_are_drawn() {
         val svg = image("""<text x="40" y="100" font-size="20">Hello</text>""")
@@ -85,5 +92,12 @@ class SvgTextContentTest {
         val text = checkNotNull(page.textContent())
         assertEquals("Label", text.plainText)
         assertEquals(1, text.search("abe").size)
+    }
+
+    /** Tight type leaves less room than a space needs, so the space itself has to count (#1376). */
+    @Test
+    fun a_space_with_a_place_of_its_own_parts_two_words() {
+        val text = image("<text font-size=\"10\" y=\"20\" x=\"10 15 20 21.5 26 31\">ab cd</text>").textContent(KiteMatrix.IDENTITY).text
+        assertEquals("ab cd", text.plainText)
     }
 }

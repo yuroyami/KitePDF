@@ -23,8 +23,6 @@ internal object SvgGradient {
         val shading: KiteShading,
         /** True for the default `objectBoundingBox`: coordinates are 0..1 of the shape. */
         val objectBoundingBox: Boolean,
-        /** `gradientTransform`, or null. */
-        val transform: String?,
         /** `spreadMethod`: how the gradient continues past its ends (SVG 1.1, 13.2.2). */
         val spread: KiteGradientSpread = KiteGradientSpread.Pad,
         /**
@@ -56,7 +54,6 @@ internal object SvgGradient {
         }
         val units = attr(el, find, "gradientunits") ?: attr(el, find, "gradientUnits")
         val objectBox = units?.trim() != "userSpaceOnUse"
-        val transform = attr(el, find, "gradienttransform") ?: attr(el, find, "gradientTransform")
 
         fun n(name: String, fallback: Double, least: Double = Double.NEGATIVE_INFINITY): Double {
             val raw = attr(el, find, name)
@@ -104,7 +101,7 @@ internal object SvgGradient {
             }
             else -> null
         }
-        return Parsed(shading(fn) ?: return null, objectBox, transform, spread, opacityFn?.let(::shading))
+        return Parsed(shading(fn) ?: return null, objectBox, spread, opacityFn?.let(::shading))
     }
 
     /** Whether the gradient at [el], or one its `href` chain names, has a stop. Without one it paints nothing. */

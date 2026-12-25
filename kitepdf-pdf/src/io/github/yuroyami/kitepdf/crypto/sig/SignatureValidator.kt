@@ -6,6 +6,16 @@ import io.github.yuroyami.kitepdf.PdfRevocation
 import io.github.yuroyami.kitepdf.PdfSignatureTimestamp
 import io.github.yuroyami.kitepdf.PdfSignatureValidation
 import io.github.yuroyami.kitepdf.PdfSignatureValidation.Status
+import io.github.yuroyami.kitepdf.core.Sha1
+import io.github.yuroyami.kitepdf.core.crypto.Asn1
+import io.github.yuroyami.kitepdf.core.crypto.CertificateTrust
+import io.github.yuroyami.kitepdf.core.crypto.Hash
+import io.github.yuroyami.kitepdf.core.crypto.PublicKey
+import io.github.yuroyami.kitepdf.core.crypto.RevocationResult
+import io.github.yuroyami.kitepdf.core.crypto.RevocationState
+import io.github.yuroyami.kitepdf.core.crypto.Rsa
+import io.github.yuroyami.kitepdf.core.crypto.Signatures
+import io.github.yuroyami.kitepdf.core.crypto.X509
 
 /**
  * Checks one PDF signature (ISO 32000-1, 12.8; ISO 32000-2, 12.8.3): its byte range, its CMS
@@ -25,21 +35,14 @@ internal class SignatureValidator(
     /** CRLs and OCSP responses from the document and the caller, each in DER (#447). */
     revocationData: List<ByteArray> = emptyList(),
 ) {
-    private val anchors = trustAnchors.mapNotNull { X509.parse(it) }
+    private val trust = CertificateTrust(trustAnchors, revocationData)
     private var modified = false
 
     /** The signer's signature time-stamp token, once [cms] has read it (#925). */
     private var timestamp: PdfSignatureTimestamp? = null
 
-    // The revocation data found so far: the document's and the caller's, then the signature's own.
-    private val crls = ArrayList<Crl>()
-    private val ocsps = ArrayList<OcspResponse>()
-
-    init {
-        for (data in revocationData) {
-            Crl.parse(data)?.let { crls += it } ?: OcspResponse.parse(data)?.let { ocsps += it }
-        }
-    }
+    /** The time of [timestamp] when only the revocation of its authority keeps it from being trusted (#1397). */
+    private var disprovenTime: PdfDate? = null
 
     fun validate(): PdfSignatureValidation {
         val ranges = rangesOf() ?: return result(Status.Malformed, "the byte range is not a list of ascending ranges inside the file")
@@ -117,7 +120,7 @@ internal class SignatureValidator(
             ?: return result(Status.Malformed, "the signature is not an OCTET STRING")
         val certs = certStrings.mapNotNull { X509.parse(it) }
         val cert = certs.firstOrNull() ?: return result(Status.Malformed, "the signature has no certificate in /Cert")
-        val chain = chainOf(cert, certs + pool())
+        val chain = trust.chainOf(cert, certs + pool())
         val key = cert.key as? PublicKey.RsaKey ?: return result(Status.Unsupported, "the certificate of an adbe.x509.rsa_sha1 signature holds no RSA key", chain)
         // The hash is SHA-1 or one ISO 32000-1, 12.8.3.2 allows; the DigestInfo inside names it.
         val hash = Rsa.hashNamedIn(key.n, key.e, value) ?: return result(Status.Invalid, "the signature does not match the signer's certificate", chain)
@@ -129,15 +132,11 @@ internal class SignatureValidator(
     private fun cms(contents: ByteArray, signed: ByteArray): PdfSignatureValidation {
         val cms = CmsSignedData.parse(contents) ?: return result(Status.Malformed, "the signature is not a CMS SignedData")
         val signer = cms.signers.firstOrNull() ?: return result(Status.Malformed, "the signature names no signer")
-        crls += cms.crls
-        ocsps += cms.ocsps
-        signer.archivedRevocation().let { (archivedCrls, archivedOcsps) ->
-            crls += archivedCrls
-            ocsps += archivedOcsps
-        }
+        trust.add(cms.crls, cms.ocsps)
+        signer.archivedRevocation().let { (crls, ocsps) -> trust.add(crls, ocsps) }
         val pool = cms.certificates + pool()
         val cert = pool.firstOrNull { signer.names(it) } ?: return result(Status.Malformed, "the signature holds no certificate for its signer")
-        val chain = chainOf(cert, pool)
+        val chain = trust.chainOf(cert, pool)
         timestamp = timestampOf(signer)
         var signedTime = asn1Date(signer.attribute(CmsSignedData.SIGNING_TIME)?.time())
         val content = when (subFilter) {
@@ -205,8 +204,10 @@ internal class SignatureValidator(
      * null when it has none. The token is a SignedData over a TSTInfo whose imprint is the digest
      * of the signer's signature value. It is valid when that imprint matches and the authority's
      * signature holds, and trusted when the authority's chain reaches a trust anchor, its
-     * certificate has the one critical extended key usage id-kp-timeStamping (RFC 3161, 2.3), and
-     * its chain was valid at the time it states.
+     * certificate has the one critical extended key usage id-kp-timeStamping (RFC 3161, 2.3), its
+     * chain was valid at the time it states, and no certificate of it is known to be revoked. Every
+     * revocation counts, whatever its date: nothing but the token itself says when it was made
+     * (ETSI EN 319 102-1, 5.4, #1397).
      */
     private fun timestampOf(signer: CmsSigner): PdfSignatureTimestamp? {
         val node = signer.unsignedAttribute(CmsSignedData.SIGNATURE_TIME_STAMP) ?: return null
@@ -226,8 +227,8 @@ internal class SignatureValidator(
         val authoritySigner = token.signers.firstOrNull() ?: return invalid("the time-stamp token names no signer", time)
         val pool = token.certificates + pool()
         val cert = pool.firstOrNull { authoritySigner.names(it) } ?: return invalid("the time-stamp token holds no certificate for its authority", time)
-        val chain = chainOf(cert, pool)
-        val authority = certificateOf(cert, revocationOf(cert, chain.getOrNull(1), time?.let(::utcSeconds)))
+        val chain = trust.chainOf(cert, pool)
+        val authority = certificateOf(cert, trust.revocationOf(cert, chain.getOrNull(1), time?.let(::utcSeconds)))
         val hash = Hash.byOid(authoritySigner.digestAlgorithm)
             ?: return invalid("the time-stamp token digests with ${authoritySigner.digestAlgorithm}, which KitePDF does not know", time, authority)
         val key = cert.key ?: return invalid("the authority's certificate holds a kind of key KitePDF does not check", time, authority)
@@ -242,143 +243,64 @@ internal class SignatureValidator(
             ?: return invalid("the time-stamp token uses ${authoritySigner.signatureAlgorithm}, which KitePDF does not check", time, authority)
         if (!verified) return invalid("the time-stamp token does not match its authority's certificate", time, authority)
         essProblem(authoritySigner, cert)?.let { return invalid(it, time, authority) }
-        val anchorAt = chain.indexOfFirst { c -> anchors.any { it.der.contentEquals(c.der) } }
-        val below = if (anchorAt >= 0) chain.subList(0, anchorAt) else chain
+        val anchorAt = trust.anchorIn(chain)
         val problem = when {
             anchorAt < 0 -> "the time-stamp authority's chain reaches no trust anchor"
-            else -> pathProblem(chain, anchorAt)
-                ?: timeStampingProblem(cert)
-                ?: time?.let { t -> below.firstOrNull { !validAt(it, t) }?.let { "the time-stamp authority is not trusted: ${it.commonName} was not valid at $t" } }
+            else -> trust.pathProblem(chain, anchorAt)
+                ?: trust.timeStampingProblem(cert)
+                ?: time?.let { t -> trust.expiredIn(chain, anchorAt, utcSeconds(t))?.let { "the time-stamp authority is not trusted: ${it.commonName} was not valid at $t" } }
         }
-        return PdfSignatureTimestamp(time, isValid = true, isTrusted = problem == null && time != null, authority = authority, detail = problem)
+        val revoked = if (problem != null) null
+        else trust.revokedIn(chain, anchorAt, trust.revocationsOf(chain, anchorAt, pathHolds = true, time?.let(::utcSeconds)), provenAt = null)
+        if (revoked != null) disprovenTime = time
+        return PdfSignatureTimestamp(
+            time, isValid = true, isTrusted = problem == null && revoked == null && time != null, authority = authority,
+            detail = problem ?: revoked?.let { "the time-stamp authority is not trusted: the certificate of ${it.commonName} was revoked" },
+        )
     }
 
     /** The certificates outside the signature: the document's own and the trust anchors. */
-    private fun pool(): List<X509> = documentCerts.mapNotNull { X509.parse(it) } + anchors
-
-    /** The chain from [cert] upwards: each next certificate names the last one's issuer and signed it. */
-    private fun chainOf(cert: X509, pool: List<X509>): List<X509> {
-        val chain = mutableListOf(cert)
-        while (chain.size < MAX_CHAIN) {
-            val last = chain.last()
-            if (last.issuerDer.contentEquals(last.subjectDer) && last.signedBy(last)) break
-            val issuer = pool.firstOrNull { candidate ->
-                chain.none { it.der.contentEquals(candidate.der) } && candidate.subjectDer.contentEquals(last.issuerDer) && last.signedBy(candidate)
-            } ?: break
-            chain += issuer
-        }
-        return chain
-    }
+    private fun pool(): List<X509> = documentCerts.mapNotNull { X509.parse(it) } + trust.anchors
 
     private fun result(status: Status, detail: String?, chain: List<X509> = emptyList(), signedTime: PdfDate? = null): PdfSignatureValidation {
         // A trusted time-stamp token proves when the signature existed, so dates and revocation are
         // judged at its time, as Acrobat judges them, and at the signer's claim only without one (#925).
-        val checkTime = timestamp?.takeIf { it.isTrusted }?.time ?: signedTime
+        val provenTime = timestamp?.takeIf { it.isTrusted }?.time
+        val checkTime = provenTime ?: signedTime
         // Trust speaks for the signer only when the signature holds: an invalid one claims nothing.
-        val anchorAt = chain.indexOfFirst { c -> anchors.any { it.der.contentEquals(c.der) } }
-        val pathProblem = if (status == Status.Valid && anchorAt >= 0) pathProblem(chain, anchorAt) ?: purposeProblem(chain[0]) else null
-        // RFC 5280, 6.1.3 (a)(2) at the signing time: every certificate below the anchor (#634).
-        val below = if (anchorAt >= 0) chain.subList(0, anchorAt) else chain
-        val expired = checkTime?.let { t -> below.firstOrNull { !validAt(it, t) } }
-        val validAtSigning = if (checkTime == null || chain.isEmpty()) null else expired == null
-        val dateProblem = expired?.let { "the chain is not trusted: ${it.commonName} was not valid at the signing time $checkTime" }
-        val trusted = status == Status.Valid && anchorAt >= 0 && pathProblem == null && validAtSigning != false
-        // Revocation data counts only from an issuer that may issue: a false issuer signs no CRL.
-        val certificates = chain.mapIndexed { i, cert ->
-            val issuer = chain.getOrNull(i + 1)?.takeIf { pathProblem == null || i + 1 <= anchorAt && canIssue(chain, i + 1, anchorAt) == null }
-            certificateOf(cert, revocationOf(cert, issuer, checkTime?.let(::utcSeconds)))
+        val anchorAt = trust.anchorIn(chain)
+        val pathProblem = if (status == Status.Valid && anchorAt >= 0) trust.pathProblem(chain, anchorAt) ?: purposeProblem(chain[0]) else null
+        // RFC 5280, 6.1.3 (a)(2) at the signing time: every certificate below the anchor (#634). The
+        // time of a revoked authority can only take trust away: the dates must hold at it as well.
+        val times = listOfNotNull(checkTime, disprovenTime)
+        val dateProblem = times.firstNotNullOfOrNull { time ->
+            trust.expiredIn(chain, anchorAt, utcSeconds(time))?.let { "the chain is not trusted: ${it.commonName} was not valid at the signing time $time" }
         }
+        val validAtSigning = if (times.isEmpty() || chain.isEmpty()) null else dateProblem == null
+        val revocations = trust.revocationsOf(chain, anchorAt, pathHolds = pathProblem == null, checkTime?.let(::utcSeconds))
+        val certificates = chain.mapIndexed { i, cert -> certificateOf(cert, revocations[i]) }
+        // 6.1.3 (a)(3): only a trusted timestamp shows that a revocation came after the signature (#1397).
+        val revokedProblem = trust.revokedIn(chain, anchorAt, revocations, provenTime?.let(::utcSeconds))
+            ?.let { "the chain is not trusted: the certificate of ${it.commonName} was revoked" }
+        val trusted = status == Status.Valid && anchorAt >= 0 && pathProblem == null && revokedProblem == null && validAtSigning != false
         return PdfSignatureValidation(
             status, certificates.firstOrNull(), certificates, trusted, modified, signedTime,
-            detail ?: pathProblem ?: dateProblem.takeIf { status == Status.Valid },
+            detail ?: pathProblem ?: (revokedProblem ?: dateProblem).takeIf { status == Status.Valid }
+                ?: if (trusted) trust.undatedRemark(times.firstOrNull()?.let(::utcSeconds)) else null,
             certificatesValidAtSigning = validAtSigning,
             timestamp = timestamp,
         )
     }
 
-    /** Whether [time] lies inside [cert]'s validity period; a date that does not read limits nothing. */
-    private fun validAt(cert: X509, time: PdfDate): Boolean {
-        val t = utcSeconds(time)
-        val from = asn1Date(cert.notBefore)?.let(::utcSeconds)
-        val until = asn1Date(cert.notAfter)?.let(::utcSeconds)
-        return (from == null || t >= from) && (until == null || t <= until)
-    }
-
-
     /**
-     * Why [signer]'s certificate may not make this signature, or null (#1000). RFC 5280, 4.2.1.3: a
-     * key that signs data has digitalSignature or nonRepudiation when the certificate limits its
-     * key usage. RFC 3161, 2.3: a time stamping authority's certificate has one extended key usage,
-     * id-kp-timeStamping, in a critical extension, so a document timestamp (ISO 32000-2, 12.8.5)
-     * by any other certificate states a time nobody vouches for.
+     * Why [signer]'s certificate may not make this signature, or null (#1000). A document timestamp
+     * (ISO 32000-2, 12.8.5) by a certificate that is no time stamping authority's (RFC 3161, 2.3)
+     * states a time nobody vouches for.
      */
-    private fun purposeProblem(signer: X509): String? {
-        if (signer.hasKeyUsage && !signer.signsData) {
-            return "the chain is not trusted: the key usage of ${signer.commonName} does not allow signing"
-        }
-        if (subFilter == "ETSI.RFC3161") return timeStampingProblem(signer)
-        return null
-    }
-
-    /** Why [authority] may not stamp time (RFC 3161, 2.3), or null. */
-    private fun timeStampingProblem(authority: X509): String? {
-        if (authority.extendedKeyUsages == listOf(TIME_STAMPING) && authority.extendedKeyUsageCritical) return null
-        return "the timestamp is not trusted: ${authority.commonName} is not a time stamping authority, " +
-            "whose certificate has the one critical extended key usage id-kp-timeStamping"
-    }
-
-    /**
-     * Why the path from the signer to the trust anchor at [anchorAt] breaks RFC 5280, 6.1, or null
-     * when it holds (#999). The anchor itself is exempt, as the caller chose to trust it (6.1.1 (d)).
-     */
-    private fun pathProblem(chain: List<X509>, anchorAt: Int): String? {
-        for (i in 0 until anchorAt) {
-            val cert = chain[i]
-            cert.unknownCritical.firstOrNull()?.let {
-                return "the chain is not trusted: ${cert.commonName} has a critical extension $it that KitePDF does not process"
-            }
-            if (i > 0) canIssue(chain, i, anchorAt)?.let { return it }
-        }
-        return null
-    }
-
-    /** Why [chain]'s certificate at [i], below the anchor at [anchorAt], may not issue the one before it, or null. */
-    private fun canIssue(chain: List<X509>, i: Int, anchorAt: Int): String? {
-        if (i >= anchorAt) return null
-        val cert = chain[i]
-        val issued = chain[i - 1].commonName
-        // 6.1.4 (k): an issuer is a CA by its basicConstraints; a certificate without them is none.
-        if (!cert.isCa) return "the chain is not trusted: ${cert.commonName}, which issued $issued, is not a CA"
-        // 6.1.4 (n): a key usage extension must allow certificate signing.
-        if (cert.hasKeyUsage && !cert.keyCertSign) {
-            return "the chain is not trusted: the key usage of ${cert.commonName}, which issued $issued, does not allow certificate signing"
-        }
-        // 6.1.4 (l) and (m): the CAs below this one, the signer left out, may not pass its path length.
-        cert.pathLength?.let { limit ->
-            if (i - 1 > limit) return "the chain is not trusted: ${cert.commonName} allows $limit CAs below it and has ${i - 1}"
-        }
-        return null
-    }
-
-    /**
-     * What the revocation data says about [cert], issued by [issuer]. Only data that the issuer
-     * signed counts, or an OCSP responder that the issuer delegated to. A revocation outweighs
-     * a good status from another source. Without an issuer, as for a root, nothing is known.
-     */
-    private fun revocationOf(cert: X509, issuer: X509?, at: Long?): RevocationResult {
-        issuer ?: return RevocationResult.UNKNOWN
-        val results = crls.filter { it.issuerDer.contentEquals(cert.issuerDer) && it.signedBy(issuer) }.mapNotNull { it.check(cert, at) } +
-            ocsps.mapNotNull { it.check(cert, issuer, at) }
-        return results.firstOrNull { it.state == RevocationState.REVOKED }
-            ?: results.firstOrNull { it.state == RevocationState.GOOD }
-            ?: RevocationResult.UNKNOWN
-    }
+    private fun purposeProblem(signer: X509): String? =
+        trust.purposeProblem(signer) ?: if (subFilter == "ETSI.RFC3161") trust.timeStampingProblem(signer) else null
 
     private companion object {
-        const val TIME_STAMPING = "1.3.6.1.5.5.7.3.8"
-
-        const val MAX_CHAIN = 10
-
         fun certificateOf(cert: X509, revocation: RevocationResult) = PdfCertificate(
             subject = cert.subject,
             issuer = cert.issuer,

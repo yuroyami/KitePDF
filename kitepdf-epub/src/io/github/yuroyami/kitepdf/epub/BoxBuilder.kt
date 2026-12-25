@@ -161,9 +161,14 @@ internal class BoxBuilder(
             injectPseudo(PseudoSide.BEFORE)
         }
 
-        fun flush() {
+        /**
+         * Ends the text so far. With [beforeBlock], a block follows that an inline element holds, and
+         * the ids that wait with no text after them name that block, not the end of this text.
+         */
+        fun flush(beforeBlock: Boolean = false) {
             if (inl.hasContent()) {
-                children.add(TextBlockBox(style, inl.take(), pendingMarker, markerColor).also { it.semantics = sem })
+                val marks = inl.takeMarks(beforeBlock)
+                children.add(TextBlockBox(style, inl.take(), pendingMarker, markerColor).also { it.semantics = sem; it.marks = marks })
                 pendingMarker = null
             } else {
                 // Floats and absolute boxes with no text around them are children of the block itself.
@@ -187,7 +192,7 @@ internal class BoxBuilder(
         // link lands on the block, not on the top of this container. (A
         // hoisted table cannot carry anchors; its ids keep waiting.)
         fun hoist(boxes: List<LayoutBox>) {
-            flush()
+            flush(beforeBlock = true)
             if (pendingAnchors.isNotEmpty()) {
                 (boxes.firstOrNull() as? BlockBox)?.let {
                     it.anchors += pendingAnchors
@@ -213,7 +218,8 @@ internal class BoxBuilder(
             if (child !is KiteXmlNode.Element || placeReplaced(child)) return null
             val cs = resolver.compute(child, childAncestors, style)
             when (cs.display) {
-                Display.NONE -> {}
+                // A mark of a printed page shows nothing in many books, and still has a place (#1219).
+                Display.NONE -> if (isPageMark(child)) child.attrs["id"]?.let { pendingAnchors.add(it); inl.mark(it) }
                 Display.INLINE, Display.INLINE_BLOCK -> processInline(child, cs, childAncestors, inl, pendingAnchors, ::hoist, sem)
                 Display.TABLE -> land(cs, buildTable(child, cs, childAncestors, sem))
                 Display.LIST_ITEM -> return BuildFrame(child, cs, childAncestors, marker(cs, ordinal++).takeIf { cs.visible }, cs.ink, parentSem = sem)
@@ -508,19 +514,18 @@ internal class BoxBuilder(
     }
 
     /**
-     * An `<svg>` reads as an image named by its `aria-label`, else by its own `<title>`,
-     * else by its `<desc>`, which is how an SVG chapter announces itself (#26).
+     * An `<svg>` reads as an image with the name of SVG-AAM: its `aria-labelledby`, its `aria-label`,
+     * its own `<title>`, and else its `<desc>`, which is how an SVG chapter announces itself (#26, #1390).
      */
     private fun svgSemantics(el: KiteXmlNode.Element, parentSem: BoxSemantics?): BoxSemantics {
         val base = BoxSemantics.of(el.tag, el.attrs, parentSem)
-        fun childText(tag: String): String? = el.children.firstNotNullOfOrNull { c ->
-            (c as? KiteXmlNode.Element)?.takeIf { it.tag == tag }?.let { it.textContent().replace(WHITESPACE, " ").trim() }
-        }?.takeIf { it.isNotEmpty() }
+        val said = svgSaid(el)
         return BoxSemantics(
             role = KiteRole.IMAGE,
-            label = base?.label ?: childText("title") ?: childText("desc"),
+            label = said.name ?: said.description,
             epubType = base?.epubType,
             hidden = base?.hidden == true,
+            description = said.description.takeIf { said.name != null },
         )
     }
 
@@ -836,8 +841,8 @@ internal class BoxBuilder(
     ) {
         // Inline elements never get a box; their ids wait for the next hoisted
         // block, and attach to the enclosing block when none follows.
-        el.attrs["id"]?.let(anchorSink::add)
-        if (el.tag == "a") el.attrs["name"]?.let(anchorSink::add)
+        el.attrs["id"]?.let { anchorSink.add(it); inl.mark(it) }
+        if (el.tag == "a") el.attrs["name"]?.let { anchorSink.add(it); inl.mark(it) }
 
         val link = if (el.tag == "a") el.attrs["href"]?.takeIf { it.isNotBlank() }?.let(::resolveLink) else null
         if (link != null) inl.beginLink(link)
@@ -877,7 +882,8 @@ internal class BoxBuilder(
                     if (inlineReplaced(child, style, childAncestors, inl, anchorSink, hoist, parentSem)) continue
                     val cs = resolver.compute(child, childAncestors, style)
                     when (cs.display) {
-                        Display.NONE -> {}
+                        // A mark of a printed page shows nothing in many books, and still has a place (#1219).
+                        Display.NONE -> if (isPageMark(child)) child.attrs["id"]?.let { anchorSink.add(it); inl.mark(it) }
                         Display.INLINE, Display.INLINE_BLOCK ->
                             processInline(child, cs, childAncestors, inl, anchorSink, hoist, parentSem)
                         Display.TABLE -> land(cs, linked(buildTable(child, cs, childAncestors, parentSem), inl), inl, hoist)
@@ -1197,6 +1203,16 @@ internal class BoxBuilder(
         /** The `<a href>` target in force, which a block lifted out of the link inherits. */
         val activeLink: String? get() = linkHref
 
+        /** The ids of the inline elements since the last block, each with where in the text it starts (#1219). */
+        private val marks = InlineMarks()
+
+        fun mark(id: String) {
+            // A space that waits belongs before what follows the mark, so it stands before the mark too.
+            if (id.isNotBlank()) marks.add(id, runs, waiting = if (pendingSpace && blockHasContent && !lastWasBreak) 1 else 0)
+        }
+
+        fun takeMarks(beforeBlock: Boolean): List<Pair<String, Int>> = marks.take(runs, beforeBlock)
+
         fun hasContent() = runs.any { it.text.isNotEmpty() || it.hardBreak }
 
         fun take(): List<InlineRun> {
@@ -1204,6 +1220,7 @@ internal class BoxBuilder(
         }
 
         fun reset() {
+            marks.clear()
             runs = ArrayList(); pendingSpace = false; pendingSpaceRun = null; blockHasContent = false; lastWasBreak = false
             pendingBreak = false; lastCp = 0
         }
@@ -1519,6 +1536,10 @@ private val MEDIA_SCHEME = Regex("^[a-zA-Z][a-zA-Z0-9+.-]*:")
 /** The emphasis marks [style] puts over its text, or null when it puts none (CSS Text Decoration 3, 3, #508). */
 private fun emphasisOf(style: ComputedStyle): Emphasis? =
     style.emphasisStyle?.let { Emphasis(it, style.emphasisColor, style.emphasisPosition) }
+
+/** Whether [el] marks where a page of the print edition starts (EPUB 3 Structural Semantics Vocabulary, `pagebreak`). */
+private fun isPageMark(el: KiteXmlNode.Element): Boolean =
+    "pagebreak" in el.attrs["type"].orEmpty().split(' ') || "doc-pagebreak" in el.attrs["role"].orEmpty().split(' ')
 
 /** Whether [href] names an HTML or XHTML document by its extension. */
 internal fun isDocumentPath(href: String): Boolean {

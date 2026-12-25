@@ -246,9 +246,9 @@ public fun KiteDocView(
     /** Called before links for a saved highlight. Return true to consume the tap. */
     onHighlightTap: ((KiteHighlight) -> Boolean)? = null,
     /**
-     * Runs the scripts of a book's chapters, when the host wants them run (#41).
-     * `EpubScriptRunner` of `kitepdf-javascript` is one; without a handler a scripted chapter
-     * shows what its markup shows, which is the default.
+     * Runs the scripts of a book's chapters, or of an SVG, when the host wants them run (#41, #1377).
+     * `EpubScriptRunner` and `SvgScriptRunner` of `kitepdf-javascript` are such handlers; without one a
+     * scripted chapter shows what its markup shows, which is the default.
      *
      * With a handler the viewer runs a scripted chapter's scripts when the reader first reaches
      * it, gives each tap on one of its pages to the scripts before it follows a link there, and
@@ -424,13 +424,14 @@ public fun KiteDocView(
     }
 
     val linkAwareTap: (Offset) -> Unit = remember(state, tapScope) {
-        fun tapAsUsual(offset: Offset) {
+        /** [started] says that the tap started an animation, so it is no tap on the page for the host. */
+        fun tapAsUsual(offset: Offset, started: Boolean) {
             if (!handleWidgetTap(state, currentScripts, offset, tapScope, currentLinkTap)) {
                 state.blurFocusedField()
                 val highlight = state.highlightAt(offset)
                 val consumed = highlight != null && currentHighlightTap?.invoke(highlight) == true
                 val linkConsumed = !consumed && handleLinkTap(state, tapScope, currentLinkTap, offset)
-                if (!consumed && !linkConsumed) {
+                if (!consumed && !linkConsumed && !started) {
                     currentTap?.invoke(offset)
                 }
             }
@@ -439,7 +440,7 @@ public fun KiteDocView(
             state.clearSelection()
             val scripted = scriptedTap(state, currentEpubScripts, offset)
             if (scripted == null) {
-                tapAsUsual(offset)
+                tapMotion(state, tapScope, offset, scripted = false) { started -> tapAsUsual(offset, started) }
             } else {
                 // The scripts see the tap first; a link there is followed only when none prevented it (#41).
                 val (handler, page, point) = scripted
@@ -447,7 +448,8 @@ public fun KiteDocView(
                     val prevented = withContext(scriptLane) { scriptCall("tap", false) { handler.tap(page, point.x.toDouble(), point.y.toDouble()) } }
                     state.epubScriptsRan()
                     backOnComposeThread()
-                    if (!prevented) tapAsUsual(offset)
+                    // The scripts' own clock starts the animations that wait for a tap (#1378).
+                    if (!prevented) tapAsUsual(offset, started = false)
                 }
             }
         }
@@ -617,7 +619,7 @@ private fun linkTap(
                 when {
                     navigates && targetPage != null -> {
                         // A link to a place on the page scrolls to that place, not to the top (#433).
-                        val y = state.pageAt(targetPage)?.let { destination.displayY(it) }
+                        val y = state.pageAt(targetPage)?.let { destination.topOn(it) }
                         scope.launch { state.scrollToPagePoint(targetPage, y) }
                     }
                     // A page turn that a link names, the viewer performs itself (#433).
@@ -688,22 +690,6 @@ internal fun followOverlayLink(
     // Another page has no paths of its own to resolve, so only an address goes to the host.
     val link = io.github.yuroyami.kitepdf.core.KiteLink(rect, uri = href.takeIf { hasScheme(it) })
     return onLinkTap?.invoke(KiteLinkAction.Plain(link, pageIndex)) == true || state.offerExternalLink(link.uri)
-}
-
-/**
- * The display-space height of the top that this destination names on [page], or null when it
- * shows the whole page or keeps the current top (ISO 32000-1, 12.3.2.2, Table 151).
- */
-internal fun io.github.yuroyami.kitepdf.PdfDestination.displayY(page: KitePage): Double? {
-    val (left, top) = when (val fit = view) {
-        is io.github.yuroyami.kitepdf.PdfDestination.ViewFit.XYZ -> (fit.left ?: 0.0) to fit.top
-        is io.github.yuroyami.kitepdf.PdfDestination.ViewFit.FitH -> 0.0 to fit.top
-        is io.github.yuroyami.kitepdf.PdfDestination.ViewFit.FitBH -> 0.0 to fit.top
-        is io.github.yuroyami.kitepdf.PdfDestination.ViewFit.FitR -> fit.left to fit.top
-        else -> return null
-    }
-    if (top == null || !top.isFinite() || !left.isFinite()) return null
-    return page.displayToDeviceBase().transformPoint(left, top).second
 }
 
 /**
@@ -955,7 +941,7 @@ private fun androidx.compose.foundation.lazy.LazyItemScope.ContinuousPageItem(
     /** The strip's rasterizer, which every slot shares, or null for a vector strip. */
     rasterizer: KitePageRasterizer?,
 ) {
-    val aspect = kitePageAspect(page)
+    val aspect = state.aspectOf(page)
     val slotDensity = LocalDensity.current
     val sizing = Modifier.stripSlot(orientation, aspect, lengthLimitPx) {
         with(slotDensity) {
@@ -1045,10 +1031,11 @@ private fun PageSlotContent(
         }
     val pageOverlay = LocalKitePageOverlay.current
     // Animated images play while the page shows (#939).
-    if (state.playsAnimations) AnimatedImages(state, page, pageIndex)
+    if (state.playsAnimations) AnimatedImages(state, page, pageIndex, rasterized = renderSpec is KiteRenderSpec.Rasterized)
     // Remote pictures of the page's chapter that landed since it painted (#38), and the frames
     // its animated images are on (#939).
     val contentVersion = state.contentVersionOf(page) + state.animationVersionOf(page)
+    if (state.playsAnimations && renderSpec is KiteRenderSpec.Vectorized) PlayedVectorMotion(state, page, pageIndex, contentVersion)
     Box(modifier) {
         when (renderSpec) {
             is KiteRenderSpec.Rasterized -> KitePageRaster(
@@ -1066,6 +1053,7 @@ private fun PageSlotContent(
                 contentVersion = contentVersion,
                 hostLines = state.hostTextOffMain,
                 onScreen = { pageIndex in state.visiblePages },
+                motion = { if (state.playsAnimations) state.motionKeptOf(page) else null },
             )
         }
         // What a screen reader finds on the page: its text, links and fields at their places (#427).
@@ -1082,9 +1070,13 @@ private fun PageSlotContent(
  * on the frame clock, so the page draws again only when a frame changes. A page that leaves the
  * viewport goes back to its first frames and starts again when it shows, and one whose images
  * played all their loops stays on their last frames. The frames are dropped when the slot goes.
+ * A [rasterized] page shows each frame before the next one is due, so a page that takes longer to
+ * draw than a frame lasts drops frames, and does not start its bitmap again until none is shown.
  */
 @Composable
-private fun AnimatedImages(state: KiteDocViewState, page: KitePage, pageIndex: Int) {
+private fun AnimatedImages(state: KiteDocViewState, page: KitePage, pageIndex: Int, rasterized: Boolean) {
+    // Read while the images play, so they go on where they are when the app changes how the viewer draws (#1412).
+    val waitsForBitmap by rememberUpdatedState(rasterized)
     LaunchedEffect(state, page) {
         // A page whose content is out of memory waits for the render that brings it back, and never brings it back itself.
         while (!page.isContentLoaded) {
@@ -1108,6 +1100,10 @@ private fun AnimatedImages(state: KiteDocViewState, page: KitePage, pageIndex: I
                     if (changed) state.showAnimationFrames(page, animations)
                     // Every loop played: the last frames stay until the slot goes.
                     if (animations.all { it.isFinished(elapsed) }) awaitCancellation()
+                    if (waitsForBitmap) {
+                        snapshotFlow { !waitsForBitmap || state.isDrawn(page) || pageIndex !in state.visiblePages }.first { it }
+                        backOnComposeThread()
+                    }
                     elapsed = withFrameMillis { it } - start
                 }
                 for (a in animations) a.frameIndex = 0
@@ -1121,7 +1117,7 @@ private fun AnimatedImages(state: KiteDocViewState, page: KitePage, pageIndex: I
 }
 
 /** How often a page waits to see its content back in memory before it plays its animated images (#939). */
-private const val CONTENT_POLL_MS = 250L
+internal const val CONTENT_POLL_MS = 250L
 
 /* ── snap pager ───────────────────────────────────────────────────────────── */
 
@@ -1377,7 +1373,7 @@ private fun PageBox(
         contentAlignment = Alignment.Center,
     ) {
         val density = LocalDensity.current
-        val aspect = kitePageAspect(page)
+        val aspect = state.aspectOf(page)
         val fit = if (fitWidth && constraints.maxWidth > 0 && constraints.maxHeight > 0) {
             // As a Float first: a very long page overflows an Int.
             IntSize(constraints.maxWidth, (constraints.maxWidth / aspect).coerceIn(1f, Int.MAX_VALUE / 2f).toInt())
@@ -1469,10 +1465,11 @@ private fun KitePageRaster(
     val shownFor = remember { arrayOfNulls<KitePage>(1) }
     var render by remember { mutableStateOf(KitePageRenderState.Loading) }
     val retry = state?.retriesOf(pageIndex) ?: 0
+    val plays = state?.playsAnimations == true
     // Keyed on the paper the page is drawn on, so a background change that a theme hides renders nothing again (#394).
     val paper = paperColor(colors.pageBackground, colors.theme)
     // Keyed on the rasterizer too: a new font environment gives a new one, and the text renders again (#421).
-    val rastered by produceState<PageRaster?>(null, page, raster, paper, colors.theme, hairline, cache, drawsFormLayer, spec.canvasDecorator, retry, rasterizer, contentVersion) {
+    val rastered by produceState<PageRaster?>(null, page, raster, paper, colors.theme, hairline, cache, drawsFormLayer, spec.canvasDecorator, retry, rasterizer, contentVersion, plays) {
         // Off the main thread: a 10-30ms page raster on the UI thread
         // janks scroll and pinch. The rasterizer runs two pages at once, a page on
         // screen before a page drawn ahead (#370); the bitmap cache turns scroll-back
@@ -1482,18 +1479,33 @@ private fun KitePageRaster(
         // exception escaping produceState aborts the HOST APP.
         if (raster == IntSize.Zero) {
             value = null
+            state?.noteDrawn(page, contentVersion)
             return@produceState
         }
         render = KitePageRenderState.Loading
-        val result = rasterizer.rasterizeCachedOrNull(
-            cache, page, raster.width, raster.height,
-            colors.pageBackground, hairline, colors.theme, pageIndex,
-            skipWidgets = drawsFormLayer,
-            canvasDecorator = spec.canvasDecorator,
-            priority = { rasterPriorityOf(state, pageIndex) },
-            contentVersion = contentVersion,
+        // A page that moves starts with the frame of its time, so its still picture does not flash
+        // first (#1378). Its frames are never asked for again, so they stay out of the cache. A page that
+        // is in the cache and has not moved yet shows at once, and is asked whether it moves after that.
+        val ready = if (state?.motionKeptOf(page) != null) null else rasterizer.cachedOrNull(
+            cache, page, raster.width, raster.height, colors.pageBackground, hairline, colors.theme,
+            skipWidgets = drawsFormLayer, canvasDecorator = spec.canvasDecorator, contentVersion = contentVersion,
         )
-        backOnComposeThread()
+        val known = if (ready == null && page.isContentLoaded) state?.playedMotionOf(page) else null
+        suspend fun draw(drawn: KitePage, store: PageBitmapCache?): PageRaster? {
+            val result = rasterizer.rasterizeCachedOrNull(
+                store, drawn, raster.width, raster.height,
+                colors.pageBackground, hairline, colors.theme, pageIndex,
+                skipWidgets = drawsFormLayer,
+                canvasDecorator = spec.canvasDecorator,
+                priority = { rasterPriorityOf(state, pageIndex) },
+                contentVersion = contentVersion,
+            )
+            backOnComposeThread()
+            return result
+        }
+        var time = known?.timeNow() ?: 0L
+        val result = ready ?: if (known != null) draw(known.motion.at(time), null) else draw(page, cache)
+        if (known != null && result != null) known.bitmap = result.bitmap
         // A failed upgrade, such as a crisp-zoom raster out of memory, keeps the last good
         // bitmap of this page instead of blanking it, and says it failed (#430).
         value = when {
@@ -1502,9 +1514,27 @@ private fun KitePageRaster(
             else -> null
         }
         render = if (result != null) KitePageRenderState.Ready else KitePageRenderState.Failed
+        state?.noteDrawn(page, contentVersion)
+        if (state == null || result == null) return@produceState
+        val moving = known ?: state.playedMotionOf(page) ?: return@produceState
+        val visible = { pageIndex in state.visiblePages }
+        suspend fun frame(at: KitePage): Boolean = draw(at, null)?.let { moving.bitmap = it.bitmap } != null
+        if (known == null) {
+            snapshotFlow(visible).first { it }
+            backOnComposeThread()
+            time = moving.timeAt(withFrameMillis { it })
+            if (!frame(moving.motion.at(time))) return@produceState
+        }
+        moving.play(time, visible) { frame(it) }
     }
     val shownRender = render
     if (state != null) {
+        DisposableEffect(state, page) {
+            onDispose {
+                state.noteDrawn(page, null)
+                state.motionKeptOf(page)?.bitmap = null
+            }
+        }
         SideEffect { state.noteRender(pageIndex, shownRender) }
         DisposableEffect(state, pageIndex) { onDispose { state.noteRender(pageIndex, null) } }
     }
@@ -1525,13 +1555,23 @@ private fun KitePageRaster(
     ReportFreshRaster(rastered) { bmp -> onRendered?.invoke(pageIndex, bmp) }
     Box(modifier) {
         PageBitmap(bitmap, pageIndex, colors, pagePlaceholder)
-        if (tiled && state != null) {
+        val moving = if (plays) state?.motionKeptOf(page) else null
+        if (moving != null) {
+            // Over the bitmap of the slot and without its fade. The frame is read in the draw, so a
+            // frame composes nothing, and the last one stays until the next is there (#1378).
+            Canvas(Modifier.fillMaxSize()) {
+                moving.bitmap?.let { drawImage(it, dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt())) }
+            }
+        }
+        // The tiles of a page that moves would be old before they show, so they wait until it stands still.
+        val tiledPage = if (moving == null) page else moving.still
+        if (tiled && state != null && tiledPage != null) {
             // A tile draws at the full size, with quality raster pixels to a screen pixel, not at the
             // capped bitmap's ratio, so its hairline follows its own ratio (#665).
             val visualWidth = settledBase.width * (plan.scale / spec.quality)
             val tileHairline = if (spec.preserveHairlines && visualWidth > 0f) max(1f, full.width / visualWidth) else 1f
             PageTiles(
-                page, pageIndex, state, full, settledBase, rasterizer, cache,
+                tiledPage, pageIndex, state, full, settledBase, rasterizer, cache,
                 paper, colors, tileHairline, drawsFormLayer, spec.canvasDecorator, contentVersion,
             )
         }
@@ -1765,6 +1805,8 @@ private fun KitePageVector(
     hostLines: Boolean = hostTextAnyThread,
     /** Whether the page's slot is in the viewport: snapshot state, read only when its content is out of memory. */
     onScreen: () -> Boolean = { true },
+    /** The clock of a page that moves, whose frame is drawn in place of the page (#1378). */
+    motion: () -> PageMotion? = { null },
 ) {
     val textMeasurer = rememberTextMeasurer()
     val theme = colors.theme
@@ -1799,6 +1841,10 @@ private fun KitePageVector(
         // The count of loads is read first, so the page draws again once its content is back,
         // and the content version, so it draws again once a remote picture lands (#38).
         if (loads < 0 || contentVersion < 0 || !page.isContentLoaded) return@Canvas
+        // Snapshot state, read in the draw: a frame draws this layer again and composes nothing.
+        val moving = motion()
+        val drawn = moving?.frame ?: page
+        val began = kotlin.time.TimeSource.Monotonic.markNow()
         val w = size.width
         val h = size.height
         val scale = if (page.displayWidth > 0.0) w / page.displayWidth else 0.0
@@ -1824,12 +1870,13 @@ private fun KitePageVector(
                         it.subtype != PdfAnnotation.Subtype.Widget
                     }
                 } else {
-                    page.renderTo(target, deviceCtm)
+                    drawn.renderTo(target, deviceCtm)
                 }
                 // Read in the draw, so a font that lands for characters drawn as boxes draws the page again (#595).
                 fonts[0] = base.hostFontWatch()?.takeUnless { it.stale }
             }
         }
+        moving?.drawMillis = began.elapsedNow().inWholeMilliseconds
         // Paper over whatever the failed draw left, so the page shows as blank, not half drawn.
         if (failure.failed) drawRect(paper)
     }
@@ -2401,7 +2448,7 @@ private fun SpreadBox(
                 }
                 return
             }
-            val fit = fitWithin(regionWidth, fullH, kitePageAspect(page))
+            val fit = fitWithin(regionWidth, fullH, state.aspectOf(page))
             if (fit == IntSize.Zero) return
             val left = regionLeft + (regionWidth - fit.width) / 2f
             val top = (fullH - fit.height) / 2f

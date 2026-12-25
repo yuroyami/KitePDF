@@ -58,7 +58,8 @@ public class PdfSignature internal constructor(
      * [revocationData], each a DER CRL or OCSP response that the caller fetched. KitePDF fetches
      * nothing from the network. [PdfSignatureValidation.certificatesValidAtSigning] says whether
      * the chain was inside its validity period at the signing time, and a chain that was not is
-     * not trusted.
+     * not trusted. A signature that states no time leaves the dates unchecked. A chain with a revoked certificate is not trusted either, except where a trusted
+     * timestamp shows that the signature is older (see [PdfSignatureValidation.isTrusted]).
      */
     public fun validate(
         trustAnchors: List<ByteArray> = emptyList(),
@@ -178,7 +179,10 @@ public class PdfSignatureTimestamp internal constructor(
     public val isValid: Boolean,
     /**
      * Whether the token is valid, the authority's chain reaches a trust anchor and was valid at
-     * [time], and its certificate has the one critical extended key usage id-kp-timeStamping.
+     * [time], its certificate has the one critical extended key usage id-kp-timeStamping, and no
+     * revocation data at hand says that a certificate of the chain below the anchor was revoked. A
+     * revocation counts whatever its date, because only the token itself says when it was made
+     * (ETSI EN 319 102-1, 5.4).
      */
     public val isTrusted: Boolean,
     /** The authority's certificate, or null when the token holds none. */
@@ -208,6 +212,25 @@ public class PdfSignatureValidation internal constructor(
      * path length constraint holds, and no certificate below the anchor has a critical extension
      * KitePDF does not process. [detail] says which rule a path that fails breaks. A chain whose
      * [certificatesValidAtSigning] is false is not trusted either.
+     *
+     * When the signature states no time, [certificatesValidAtSigning] is null, and a chain with an
+     * expired certificate can be trusted: [detail] says that nothing checked the dates. RFC 5280,
+     * 6.1.3 (a)(2) takes the current time there, which KitePDF leaves to you: compare
+     * [PdfCertificate.notAfter] with it when that matters to your app.
+     *
+     * Nor is a chain with a revoked certificate below the anchor (RFC 5280, 6.1.3 (a)(3)). A
+     * revocation after the time of a trusted [timestamp] does not count, because the certificate was
+     * good when it signed (ETSI EN 319 102-1, 5.5.4). Without such a timestamp every revocation
+     * counts, whatever [signedTime] says, because the signer states that time. Two cases are read on
+     * the safe side:
+     * - When the issuer gives an invalidity date, the date by which the key was known or suspected to
+     *   be compromised (RFC 5280, 5.3.2), that date counts in place of a later revocation date.
+     * - The revocation of a CA counts whatever its date, unless its reason rules out a stolen key:
+     *   affiliationChanged, superseded, cessationOfOperation or privilegeWithdrawn. With a stolen
+     *   key, a certificate for an old signature can be made at any later time.
+     *
+     * A certificate whose [PdfCertificate.revocation] is [PdfRevocation.Unknown] can be trusted, so
+     * look at that too when your app needs proof that nothing was revoked.
      */
     public val isTrusted: Boolean,
     /**
@@ -224,7 +247,7 @@ public class PdfSignatureValidation internal constructor(
      * (RFC 3161, 2.3).
      */
     public val signedTime: PdfDate?,
-    /** Why [status] is not [Status.Valid], or else why the chain is not trusted, in words, or null. */
+    /** Why [status] is not [Status.Valid], or else why the chain is not trusted, or that a trusted one has certificates whose dates nothing checked, in words, or null. */
     public val detail: String?,
     /**
      * The changes that later revisions made after signing, each with whether the certification
@@ -243,7 +266,8 @@ public class PdfSignatureValidation internal constructor(
      * The signature time-stamp token that a timestamp authority added to the signer (RFC 3161,
      * Appendix A; ETSI EN 319 122-1, 5.3), or null when it has none. When it is trusted, its time is
      * the time [certificatesValidAtSigning] and revocation are judged at, rather than [signedTime],
-     * which the signer states (#925).
+     * which the signer states (#925). A token whose authority was revoked proves no time, and
+     * [certificatesValidAtSigning] then holds only when the dates fit the time it states as well.
      */
     public val timestamp: PdfSignatureTimestamp? = null,
 ) {
@@ -313,7 +337,10 @@ public enum class PdfRevocation {
      */
     Good,
 
-    /** A CRL or an OCSP response that the certificate's issuer signed says that it was revoked. */
+    /**
+     * A CRL or an OCSP response that the certificate's issuer signed says that it was revoked, at any
+     * time. [PdfSignatureValidation.isTrusted] weighs that time against a trusted timestamp.
+     */
     Revoked,
 
     /** No revocation data that KitePDF can check covers the certificate, as for a root. */

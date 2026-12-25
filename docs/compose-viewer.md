@@ -836,13 +836,15 @@ A bookmark stays correct after a reflow, so the button also works in a book whos
 
 An animated GIF, APNG or WebP in a book, and a comic page that is one, plays while its page is in the viewport. The viewer decodes the frames off the main thread, up to 64 MiB of RGBA for each image, and draws the page again only when a frame changes, from bitmaps it already drew when a loop comes round. A page that leaves the viewport goes back to its first frame, and one whose image played all its loops stays on the last frame.
 
+An animated [SVG](svg.md#animations) plays too: as a document, in a chapter of a book and in an image of a book. Its time starts when its page first shows, and goes on while the page is out of the viewport, where nothing is drawn. A tap reaches an animation that waits for a click.
+
 ```kotlin
-state.animateImages = false   // every image shows its first frame
+state.animateImages = false   // every image shows its first frame, and an SVG has no animations
 state.animateImages = true    // they play, whatever the platform says
 state.animateImages = null    // the default: they play unless the platform asks for less motion
 ```
 
-The default follows the platform's setting for reduced motion: "Remove animations" on Android, Reduce Motion on iOS and macOS, and `prefers-reduced-motion` in a browser. A page rendered outside the viewer, as a thumbnail or by `KitePageRasterizer`, shows the first frame. `KitePage.animations` lists the animated images of a page, and `KiteImageAnimation` gives their frames to a player of your own.
+The default follows the platform's setting for reduced motion: "Remove animations" on Android, Reduce Motion on iOS and macOS, and `prefers-reduced-motion` in a browser. A page rendered outside the viewer, as a thumbnail or by `KitePageRasterizer`, shows the first frame, and an SVG without its animations. `KitePage.animations` lists the animated images of a page, and `KiteImageAnimation` gives their frames to a player of your own. For an SVG, `KitePage.motion` does both.
 
 ## Scripts
 
@@ -854,9 +856,20 @@ A screen reader finds each page of `KiteDocView` by its name ("Page 3 of 12", or
 
 On the page itself, a screen reader finds:
 
-- The text, as one node for each item of `KitePage.readingOrder()`, in that order and at its place on the page. A heading has the heading role, and a picture reads its alternative text.
+- The text, as one node for each item of `KitePage.readingOrder()`, in that order and at its place on the page. A heading has the heading role. A picture has the image role and reads its alternative text, then its longer description when it has one. A picture that the document does not name says "Image".
 - Each link, as a button with the words under it as its name. Activating it follows the link, as a tap does.
 - With a `scripts` handler, each form field. A text field or a list has its value, and a check box or a radio button has its state. The name is the field's tooltip, or else its name. Activating a field does what a tap does.
+
+What the document says decides what is heard:
+
+| Format | Text | Headings | Pictures |
+| --- | --- | --- | --- |
+| Tagged PDF | Each paragraph, list item and table cell of the structure tree | `H1` to `H6`, `H` and `Title` | Figures with their `/Alt` text |
+| Other PDF | The text blocks of the page | None | None |
+| EPUB | Each block of the chapter, and the text of each `<svg>` in it | `<h1>` to `<h6>` | Images with their `alt`, and each `<svg>` with its name |
+| [XPS](xps.md#accessibility) | Each paragraph, list item and table cell of the `StoryFragments` part, or each run of text | Text that the outline leads to and repeats | Images, and drawings with an `AutomationProperties.Name` |
+| [SVG](svg.md#accessibility) | The text, with the roles that ARIA gives it | `role="heading"` | Images, and elements with a title, a description or an image role |
+| [Comic](comics.md#accessibility) | None | None | The page, with its bookmark as its name |
 
 A page builds these nodes off the main thread, after it shows and the view stops moving.
 
@@ -871,6 +884,7 @@ CompositionLocalProvider(
         previousPage = "Vorherige Seite",
         nextPage = "Nächste Seite",
         link = "Verweis",
+        image = "Bild",
     ),
 ) {
     KiteDocView(state)

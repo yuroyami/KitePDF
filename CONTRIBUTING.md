@@ -31,6 +31,7 @@ Breaking any of these fails the change, however good the code is.
 - **PDFium is the second oracle.** KitePDF must not do worse than PDFium. `PdfiumParityTest` fails where MuPDF and PDFium agree and KitePDF differs from both. A difference that only PDFium shows is not a failure. Install the pinned `pypdfium2` as DIFFTEST.md shows.
 - **HarfBuzz is the shaping oracle for EPUB text.** `GsubOracleTest` shapes real and random words in the Noto fonts of `mupdf-master/resources/fonts/noto`. It compares the glyphs with `hb-shape` of HarfBuzz 14.4, from `/opt/homebrew/bin`, `/usr/local/bin` or `/usr/bin`. A newer HarfBuzz can shape differently, so read its release notes when a word stops matching. Without `hb-shape` or the fonts, the test reports as skipped.
 - **The conformance files of Unicode are the bidi oracle.** `BidiConformanceTest` runs a committed sample of `BidiCharacterTest.txt` and `BidiTest.txt` of Unicode 17 in every build. It runs the full files when they are in `~/.cache/kitepdf/ucd-17`. Its KDoc gives the commands that download them.
+- **EPUBCheck, the schemas of ECMA-388, `qpdf`, Poppler and librsvg judge the files that KitePDF writes.** A test finds a program on the `PATH`. `KITEPDF_EPUBCHECK` names the jar of [EPUBCheck 5.3.0](https://github.com/w3c/epubcheck/releases/tag/v5.3.0). `KITEPDF_XPS_SCHEMAS` names the folder with the W3C schemas of [ECMA-388](https://ecma-international.org/publications-and-standards/standards/ecma-388/). A few tests run a Python with `pypdfium2`, Pillow and fontTools. `Oracles.kt` in `kitepdf-difftest` finds them all.
 
 ## The gate
 
@@ -220,7 +221,7 @@ The PDF sweep scores up to six evenly spaced pages of each document. To score ev
 
 When you touch a feature that no real document covers, grow the corpus. Add a generated fixture at once, and ask for a real file when a synthetic one cannot prove the case.
 
-Some oracle tests read fonts from `mupdf-master/resources/fonts/`, which is also git-ignored, and some run `hb-shape`, `pdfsig`, `opj_compress` or `woff2_compress`. On a clean checkout, these tests report as skipped. CI checks out the fonts of MuPDF at the commit of the pinned oracle, installs the tools, and sets `KITEPDF_REQUIRE_ORACLES=1`, which makes such a test fail when its font or tool is missing. To get the fonts locally, check out `resources/fonts` of MuPDF at that commit into `mupdf-master/`.
+Some oracle tests read fonts from `mupdf-master/resources/fonts/`, which is also git-ignored, and some run `hb-shape`, `pdfsig`, `opj_compress`, `woff2_compress`, `qpdf`, `rsvg-convert` or EPUBCheck. On a clean checkout, these tests report as skipped. CI checks out the fonts of MuPDF at the commit of the pinned oracle, installs the tools, and sets `KITEPDF_REQUIRE_ORACLES=1`, which makes such a test fail when its font or tool is missing. To get the fonts locally, check out `resources/fonts` of MuPDF at that commit into `mupdf-master/`.
 
 ### DoomPDF
 

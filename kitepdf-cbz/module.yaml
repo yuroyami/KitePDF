@@ -1,4 +1,4 @@
-# The CBZ handler: a ZIP of images, read in filename order, on kitepdf-core.
+# The CBZ handler: a ZIP of images, read in filename order, created and edited, on kitepdf-core.
 
 product:
   type: kmp/lib
@@ -26,8 +26,8 @@ product:
     - androidNativeX64
 
 description: >-
-  Pure-Kotlin Multiplatform CBZ reader for KitePDF - opens a comic book archive as one page per image, in natural
-  filename order, on the shared KitePDF core.
+  Pure-Kotlin Multiplatform CBZ reader and writer for KitePDF - opens a comic book archive as one page per image, in
+  natural filename order, and creates and edits comics with their ComicInfo metadata, on the shared KitePDF core.
 
 apply:
   - //common.module-template.yaml
@@ -39,7 +39,7 @@ dependencies:
 
 settings:
   kotlin:
-    optIns: [ kotlin.RequiresOptIn, kotlin.experimental.ExperimentalNativeApi ]
+    optIns: [ kotlin.RequiresOptIn, io.github.yuroyami.kitepdf.core.KiteRawApi, kotlin.experimental.ExperimentalNativeApi ]
   android:
     namespace: io.github.yuroyami.kitepdf.cbz
   publishing:

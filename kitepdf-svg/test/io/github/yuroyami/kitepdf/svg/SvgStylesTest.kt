@@ -201,14 +201,29 @@ class SvgStylesTest {
         assertEquals(green, glyphs.color)
     }
 
+    /** Chromium 159 fills the eight squares with these colours (#1358). */
     @Test
-    fun unsupported_selectors_and_nested_at_rules_cannot_leak_styles() {
+    fun combinators_attributes_and_places_select() {
+        val drawn = fills("""
+            <style>
+              g rect { fill:#010101 } svg > rect { fill:#020202 } rect + rect { fill:#030303 } g ~ rect { fill:#040404 }
+              [data-n="5"] { fill:#050505 } rect:nth-child(4) { fill:#060606 } g > rect:not(.x):last-child { fill:#070707 }
+              g .x { fill:#080808 } .x { fill:#090909 } :is(#q, circle).y { fill:#0a0a0a } #none, :hover { fill:red }
+            </style>
+            ${rect()}<g>${rect()}${rect()}${rect("class='x'")}${rect("data-n='5'")}${rect()}</g>${rect("class='x'")}${rect("id='q' class='y'")}
+        """.trimIndent())
+        assertEquals(listOf(2, 1, 3, 8, 6, 7, 6, 10), drawn.map { (it.color.r * 255 + 0.5).toInt() })
+    }
+
+    @Test
+    fun unsupported_selectors_and_at_rules_that_do_not_hold_cannot_leak_styles() {
         val drawn = fills("""
             <style>
               @import url('anything.css');
-              @media all { rect { fill: red !important } @supports (display:grid) { .a { fill: red } } }
-              g rect { fill:red } g > rect { fill:red } rect + rect { fill:red }
-              [class=a] { fill:red } .a:hover { fill:red } svg|rect { fill:red }
+              @media print { rect { fill: red !important } @supports (display:grid) { .a { fill: red } } }
+              @supports not (display:grid) { rect { fill:red !important } } @font-face { rect { fill:red } } @page { rect { fill:red } }
+              g ! rect { fill:red } g >> rect { fill:red } rect::before { fill:red }
+              [class!=a] { fill:red } .a:hover { fill:red } svg|rect { fill:red }
               .a, :unknown { fill:red } .a, { fill:red } .a\:b { fill:red }
               .a { fill:lime }
             </style>
@@ -218,16 +233,68 @@ class SvgStylesTest {
     }
 
     @Test
+    fun a_valid_selector_that_matches_nothing_does_not_take_its_rule_along() {
+        for (selector in listOf(
+            "rect, rect::before", "rect, rect:after", "rect, rect::-webkit-scrollbar", "rect, ::part(a, b)", "rect, rect::selection:hover", "rect:not(:checked)", "rect:not(:enabled, :disabled)",
+            ":is(rect, :unheard-of)", ":where(::before, rect)", ":is(!, 'a)', rect)", "#\\31 23", "[id='123' s]", "a:link > rect", "a:any-link rect",
+        )) assertEquals(green, fills("<style>$selector { fill: lime }</style><a href='#'>${rect("id='123'")}</a>").single().color, selector)
+        for (selector in listOf("rect, rect::unheard-of", "rect, :not(::before)", "rect, rect::before g", "rect, :not(:unheard-of)", "rect::before", ":is()", "rect:checked")) {
+            assertEquals(RgbColor.BLACK, fills("<style>$selector { fill: lime }</style><a href='#'>${rect("id='123'")}</a>").single().color, selector)
+        }
+    }
+
+    @Test
+    fun a_sheet_that_nests_without_end_costs_its_own_rule_only() {
+        for (open in listOf(":not(", ":is(", ":where(:not(", "@media screen {", "g ")) {
+            val sheet = "rect { fill: lime } ${open.repeat(100_000)} rect { fill: red }"
+            assertEquals(green, fills("<style>$sheet</style>" + rect()).single().color, open)
+        }
+    }
+
+    @Test
     fun unsupported_stylesheet_types_and_media_do_not_apply() {
         val drawn = fills("""
             <style type='text/other'>rect { fill:red }</style>
             <style media='print'>rect { fill:red }</style>
-            <style media='screen and (min-width:1px)'>rect { fill:red }</style>
+            <style media='screen and (min-width:9999px)'>rect { fill:red }</style>
             <style media='screen, print'>rect { fill:lime }</style>
             ${rect()}
         """.trimIndent())
         assertEquals(green, drawn.single().color)
     }
+
+    @Test
+    fun the_rules_inside_a_media_block_that_holds_apply() {
+        fun colour(condition: String) = fills("<style>rect { fill:lime } $condition { rect { fill:blue } }</style>${rect()}").single().color
+        val holds = listOf(
+            "@media screen", "@media all", "@MEDIA Screen", "@media only screen and (min-width: 10px)", "@media print, screen", "@media not print",
+            "@media (prefers-color-scheme: light)", "@media (prefers-reduced-motion: no-preference)", "@media screen { @media (max-width: 9999px)",
+            "@supports (display: grid)", "@layer base",
+        )
+        for (c in holds) assertEquals(RgbColor(0.0, 0.0, 1.0), colour(c), c)
+        for (c in listOf("@media print", "@media (prefers-color-scheme: dark)", "@media not screen", "@media (unheard-of)", "@media not (unheard-of)", "@media (min-width: 9999px)")) {
+            assertEquals(green, colour(c), c)
+        }
+    }
+
+    /** The style sheet and the shapes of a flowchart as Mermaid 11 writes them, with the labels left out (#1358). */
+    @Test
+    fun a_mermaid_flowchart_draws_its_boxes_in_colour_and_its_edges_as_lines() {
+        val chart = """<svg id="m" xmlns="http://www.w3.org/2000/svg" width="100" height="100" class="flowchart"><style>
+            #m{font-family:"trebuchet ms",verdana,arial,sans-serif;font-size:16px;fill:#333;}@keyframes edge-animation-frame{from{stroke-dashoffset:0;}}
+            #m .edge-thickness-normal{stroke-width:1px;}#m .edge-pattern-solid{stroke-dasharray:0;}#m .marker{fill:#333333;stroke:#333333;}
+            #m .node rect,#m .node circle,#m .node ellipse,#m .node polygon,#m .node path{fill:#ECECFF;stroke:#9370DB;stroke-width:1px;}
+            #m .flowchart-link{stroke:#333333;fill:none;}#m :root{--mermaid-font-family:"trebuchet ms",verdana,arial,sans-serif;}</style>
+            <g><g class="edgePaths"><path d="M50 30L70 50L50 70" id="L_A_B_0" class="edge-thickness-normal edge-pattern-solid flowchart-link"/></g>
+            <g class="nodes"><g class="node default" transform="translate(50, 20)"><rect class="basic label-container" x="-30" y="-10" width="60" height="20"/></g>
+            <g class="node default" transform="translate(50, 80)"><rect class="basic label-container" x="-30" y="-10" width="60" height="20"/></g></g></g></svg>"""
+        val calls = RecordingCanvas().also { SvgImage.parse(chart.encodeToByteArray())!!.render(it, KiteMatrix.IDENTITY) }.calls
+        val boxes = calls.filterIsInstance<RecordingCanvas.Call.Fill>()
+        assertEquals(listOf(0xECECFF, 0xECECFF), boxes.map { rgb(it.color) }, "the edge has no fill")
+        assertEquals(listOf(0x333333, 0x9370DB, 0x9370DB), calls.filterIsInstance<RecordingCanvas.Call.Stroke>().map { rgb(it.color) })
+    }
+
+    private fun rgb(c: RgbColor) = listOf(c.r, c.g, c.b).fold(0) { sum, v -> sum * 256 + (v * 255 + 0.5).toInt() }
 
     @Test
     fun invalid_declarations_do_not_displace_valid_fallbacks_or_hide_siblings() {

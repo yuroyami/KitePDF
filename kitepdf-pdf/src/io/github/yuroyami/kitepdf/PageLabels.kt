@@ -67,7 +67,12 @@ internal data class PageLabelRange(
  */
 internal class PageLabelTree(private val ranges: List<PageLabelRange>) {
 
-    fun labelOf(pageIndex: Int): String? {
+    val isEmpty: Boolean get() = ranges.isEmpty()
+
+    fun labelOf(pageIndex: Int): String? = rangeOf(pageIndex)?.labelFor(pageIndex)
+
+    /** The range that labels the page, or null before the first. */
+    fun rangeOf(pageIndex: Int): PageLabelRange? {
         if (ranges.isEmpty()) return null
         // Find the last range whose firstPageIndex <= pageIndex.
         var lo = 0
@@ -83,7 +88,7 @@ internal class PageLabelTree(private val ranges: List<PageLabelRange>) {
             }
         }
         if (found < 0) return null
-        return ranges[found].labelFor(pageIndex)
+        return ranges[found]
     }
 
     companion object {

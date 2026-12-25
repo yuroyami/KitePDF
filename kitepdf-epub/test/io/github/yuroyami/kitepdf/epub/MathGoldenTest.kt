@@ -1,6 +1,7 @@
 package io.github.yuroyami.kitepdf.epub
 
 import io.github.yuroyami.kitepdf.core.KiteLocation
+import io.github.yuroyami.kitepdf.core.Sha1
 import io.github.yuroyami.kitepdf.core.font.FontSpec
 import io.github.yuroyami.kitecanvas.vector.KiteMatrix
 import io.github.yuroyami.kitecanvas.vector.KitePath
@@ -60,7 +61,7 @@ class MathGoldenTest {
         }
     }
 
-    private fun sha1(text: String): String = Sha1.digest(text.encodeToByteArray()).joinToString("") { (it.toInt() and 0xFF).toString(16).padStart(2, '0') }
+    private fun sha1(text: String): String = Sha1.hash(text.encodeToByteArray()).joinToString("") { (it.toInt() and 0xFF).toString(16).padStart(2, '0') }
 
     @Test
     fun theReferenceFormulasDrawAsWhenTheyWereChecked() {

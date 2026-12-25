@@ -30,6 +30,8 @@ internal val DOM_PRELUDE: String = buildString {
     append(DOM_PRELUDE_SCRIPTS)
     append(DOM_PRELUDE_ERRORS)
     append(DOM_PRELUDE_FORMS)
+    append(DOM_PRELUDE_SVG)
+    append(DOM_PRELUDE_MOTION)
     append(DOM_PRELUDE_CANVAS)
     append(DOM_PRELUDE_TAIL)
 }
@@ -696,9 +698,15 @@ function tagOf(el) { return K.kind(idOf(el)) === 1 ? K.tag(el.__id) : ''; }
 
 /* ---- events ---- */
 
+/* The handlers of an animation element of SVG, by the names of their events (SVG Animations 2, 2.17), and the way back. */
+var MOTION_EVENT = { __proto__: null, begin: 'beginEvent', end: 'endEvent', repeat: 'repeatEvent' };
+var MOTION_HANDLER = { __proto__: null, beginEvent: 'begin', endEvent: 'end', repeatEvent: 'repeat' };
+/* The host wakes for the events of animations only once somebody listens for one. */
+function hearMotion(type) { if (MOTION_HANDLER[type]) K.motion('hear'); }
 /* Adds a listener, unless one with the same callback and capture is there; answers its entry, or null. */
 function addListener(t, type, fn, capture, once, passive) {
   settleTarget(t);
+  hearMotion(type);
   var all = listenersOf(t);
   var entries = all[type] || (all[type] = []);
   for (var i = 0; i < entries.length; i++) if (entries[i].fn === fn && entries[i].capture === capture) return null;
@@ -893,6 +901,8 @@ function* dispatchSteps(target, event, shownTarget) {
   s.dispatching = false;
   s.stop = false;
   s.stopNow = false;
+  // An animation can wait for the event (SMIL 3, 5.4.1), whatever a listener did with it.
+  if (target !== global && isNode(target) && namespaceOfId(target.__id) === SVG_NS) K.motion('event', target.__id, s.type, s.bubbles);
   return !s.defaultPrevented;
 }
 /* Runs the listeners of [t] for [event], the capture ones or the others. */
@@ -967,6 +977,7 @@ var markup = [], markupReached = 0, pendingIds = ObjectCreate(null), reachedIds 
    handler of a body element, or null when [type] names no handler of an element. */
 function handlerTarget(el, type) {
   if (tagOf(el) === 'body' && BODY_TO_WINDOW[type]) return global;
+  if (MOTION_EVENT[type]) return isNode(el) && isA(el, SVG_PARENTS.N) ? el : null;
   return IS_GLOBAL_HANDLER[type] ? el : null;
 }
 function handlerState(t, type, make) {
@@ -984,13 +995,15 @@ function setHandler(t, type, value, source) {
   var st = handlerState(t, type, true);
   st.value = value;
   st.source = source;
+  var name = MOTION_EVENT[type] || type;
+  hearMotion(name);
   if (value === null) {
-    if (st.entry) removeEntry(t, type, st.entry);
+    if (st.entry) removeEntry(t, name, st.entry);
     st.entry = null;
   } else if (!st.entry) {
     st.entry = { __proto__: null, fn: null, handler: type, capture: false, once: false, passive: false, removed: false };
     var all = listenersOf(t);
-    ArrayPush(all[type] || (all[type] = []), st.entry);
+    ArrayPush(all[name] || (all[name] = []), st.entry);
   }
 }
 /* The parser reaches [el]: each handler attribute it has sets its handler. */
@@ -1029,7 +1042,7 @@ function attributeChanged(el, name, set) {
   if (name === 'nonce') WeakMapSet(nonces, el, set ? K.attr(el.__id, 'nonce') : '');
   if (name === 'async' && set) WeakMapSet(forceAsync, el, false);
   // Setting the src of a script element that waited without one prepares it (#935).
-  if (name === 'src' && set && isHtml(el.__id, 'script')) prepareScript(el.__id);
+  if (set && (name === 'src' || name === 'href') && isScript(el.__id)) prepareScript(el.__id);
   if (name === 'type') inputTypeChanged(el);
   if (name === 'src' && isImageElement(el.__id) && ownerDocId(el.__id) === rootId) {
     var r = MapGet(imageRequests, el.__id);
@@ -1063,7 +1076,7 @@ function handlerValue(t, type) {
       fn = type === 'error' ? new Function('event', 'source', 'lineno', 'colno', 'error', code) : new Function('event', code);
     } else {
       var scoped = new Function('__kiteDocument', '__kiteForm', '__kiteScope',
-        'with (__kiteDocument) { with (__kiteForm) { with (__kiteScope) { return function (event) {\n' + code + '\n}; } } }');
+        'with (__kiteDocument) { with (__kiteForm) { with (__kiteScope) { return function (event) {' + (namespaceOfId(source.__id) === SVG_NS ? 'var evt = event;' : '') + '\n' + code + '\n}; } } }');
       fn = ReflectApply(scoped, null, [document, formScope(formOwnerOf(source)), source]);
     }
   } catch (e) { report(e); }
@@ -1130,7 +1143,7 @@ function formOwnerOf(el) { return FORM_ASSOCIATED[tagOf(el)] ? formOf(el) : null
    cannot be called does nothing, and an answer of false cancels the event. The window's onerror
    takes the five parts of an error, and cancels it with true (HTML, 8.1.8.1; #1281). */
 function runHandler(t, event) {
-  var h = handlerValue(t, event.type), r;
+  var h = handlerValue(t, MOTION_HANDLER[event.type] || event.type), r;
   if (typeof h !== 'function') return;
   if (t === global && event.type === 'error' && isA(event, ErrorEvent)) {
     try { r = ReflectApply(h, t, [event.message, event.filename, event.lineno, event.colno, event.error]); } catch (e) { report(e); return; }
@@ -1807,7 +1820,7 @@ function control(el) {
     var tag = K.tag(t);
     if (tag === 'input' || tag === 'button' || tag === 'select' || tag === 'textarea' || tag === 'summary') return wrap(t);
     if (tag === 'label') return wrap(t);
-    if (tag === 'a' && K.attr(t, 'href') != null) return wrap(t);
+    if (tag === 'a' && hrefOf(t) != null) return wrap(t);
   }
   return null;
 }
@@ -1865,7 +1878,7 @@ function* activateSteps(target, click, trusted, dispatched) {
   } else if (tag === 'button' && formOf(c) && buttonType(c) === 'reset') {
     for (var e = resetSteps(formOf(c)); !GeneratorNext(e).done;) yield;
   } else if (tag === 'a' && !trusted) {
-    var from = K.navigate(K.attr(c.__id, 'href'));
+    var from = K.navigate(hrefOf(c.__id));
     if (from != null) for (var h = fragmentSteps(from); !GeneratorNext(h).done;) yield;
   }
   return false;
@@ -1914,10 +1927,15 @@ function madeBy(docId, id) {
   if (docId !== rootId) MapSet(nodeDocuments, id, docId);
   var node = wrap(id);
   // A script element that the parser did not make runs as if async until its async is set (HTML, 4.12.1).
-  if (K.kind(id) === 1 && isHtml(id, 'script')) { WeakMapSet(forceAsync, node, true); scriptsMade++; }
+  if (K.kind(id) === 1 && isScript(id)) { WeakMapSet(forceAsync, node, true); scriptsMade++; }
   return node;
 }
 def(Document.prototype, 'documentElement', function () { return wrap(documentElementId(idOf(this))); });
+/* The document element when it is an svg (SVG 2, 5.11.1). */
+def(Document.prototype, 'rootElement', function () {
+  var id = documentElementId(idOf(this)), n = id == null ? null : nameOf(id);
+  return n !== null && n.ns === SVG_NS && n.local === 'svg' ? wrap(id) : null;
+});
 def(Document.prototype, 'head', function () { return headOf(idOf(this)); });
 def(Document.prototype, 'body', function () { return bodyOf(idOf(this)); });
 def(Document.prototype, 'title', function () {
@@ -2094,8 +2112,16 @@ Document.prototype.write = function () { htmlOnly(this, 'write', 'write'); write
 Document.prototype.writeln = function () { htmlOnly(this, 'writeln', 'write'); writeHtml(this, ArrayJoin(listMap(arguments, domString), '') + '\n'); };
 Document.prototype.open = function () { htmlOnly(this, 'open', 'open'); return this; };
 Document.prototype.close = function () { htmlOnly(this, 'close', 'close'); };
-Document.prototype.elementFromPoint = function () { idOf(this); return null; };
-Document.prototype.elementsFromPoint = function () { idOf(this); return []; };
+/* The elements at a point of the window, in CSS pixels, the topmost first (CSSOM View, 5): on a page
+   of several, those of the first page with something there. */
+function pointIds(doc, args, method) {
+  var id = idOf(doc), what = "Failed to execute '" + method + "' on 'Document'";
+  needArgs(args, 2, what);
+  var x = webIdlDouble(args[0], what), y = webIdlDouble(args[1], what);
+  return id === rootId ? K.fromPoint(x, y) : [];
+}
+Document.prototype.elementFromPoint = function (x, y) { var ids = pointIds(this, arguments, 'elementFromPoint'); return ids.length ? wrap(ids[0]) : null; };
+Document.prototype.elementsFromPoint = function (x, y) { return listMap(pointIds(this, arguments, 'elementsFromPoint'), wrap); };
 Document.prototype.execCommand = function () { idOf(this); return false; };
 Document.prototype.queryCommandSupported = function () { idOf(this); return false; };
 Document.prototype.getSelection = function () { return idOf(this) === rootId ? selection : null; };
@@ -2587,6 +2613,10 @@ var api = {
   for (var i = 0; i < INTERFACES.length; i++) hidden(global, INTERFACES[i].name, INTERFACES[i].ctor);
   hidden(global, 'webkitURL', URL);
   hidden(global, 'WebKitCSSMatrix', DOMMatrix);
+  // SVG 2, 4.5.3 and 8.13: the SVG names of these are other names for them.
+  hidden(global, 'SVGMatrix', DOMMatrix);
+  hidden(global, 'SVGPoint', DOMPoint);
+  hidden(global, 'SVGRect', DOMRect);
 })();
 hidden(global, '__listeners', ObjectCreate(null));
 /* The number of the window's frames, a replaceable attribute (HTML, 7.2.1). */
@@ -2630,6 +2660,12 @@ function* loadedSteps() {
   for (var h = frameLoadSteps(); !GeneratorNext(h).done;) yield;
   document.__ready = 'complete';
   for (var c = dispatchSteps(document, new Event('readystatechange')); !GeneratorNext(c).done;) yield;
+  // Each outermost svg has a load event of its own, which a script's onload on it waits for (SVG 2, 15.6).
+  var svgs = queryAll(rootId, 'svg');
+  for (var s = 0; s < svgs.length; s++) {
+    if (namespaceOfId(svgs[s]) !== SVG_NS || svgAncestor(svgs[s]) != null) continue;
+    for (var l = dispatchSteps(wrap(svgs[s]), new Event('load')); !GeneratorNext(l).done;) yield;
+  }
   for (var d = dispatchSteps(global, new Event('load'), document); !GeneratorNext(d).done;) yield;
   for (var e = dispatchSteps(global, new Event('pageshow')); !GeneratorNext(e).done;) yield;
 }

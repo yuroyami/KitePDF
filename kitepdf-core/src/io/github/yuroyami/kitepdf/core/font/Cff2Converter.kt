@@ -19,11 +19,16 @@ import kotlin.math.roundToLong
 public object Cff2Converter {
 
     /** [cff2] at its default instance as a CFF program, its glyphs in the same order. */
-    public fun toCff(cff2: CffFont): ByteArray {
-        val n = cff2.numGlyphs.coerceAtLeast(1)
-        val charStrings = List(n) { gid -> charString(cff2.outline(gid)) }
+    public fun toCff(cff2: CffFont): ByteArray =
+        cidKeyed("KiteCff2", List(cff2.numGlyphs.coerceAtLeast(1)) { gid -> charString(cff2.outline(gid)) }, 1000)
 
-        val nameIndex = index(listOf("KiteCff2".encodeToByteArray()))
+    /**
+     * A CID-keyed CFF program called [name] with one Type 2 charstring for each glyph, whose
+     * outlines have [unitsPerEm] units to the em.
+     */
+    internal fun cidKeyed(name: String, charStrings: List<ByteArray>, unitsPerEm: Int): ByteArray {
+        val n = charStrings.size
+        val nameIndex = index(listOf(name.encodeToByteArray()))
         val stringIndex = index(listOf("Adobe".encodeToByteArray(), "Identity".encodeToByteArray()))
         val gsubrIndex = index(emptyList())
         val charStringsIndex = index(charStrings)
@@ -43,6 +48,11 @@ public object Cff2Converter {
         }.toByteArray()
         fun topDict(charsetOff: Int, charStringsOff: Int, fdArrayOff: Int, fdSelectOff: Int): ByteArray = ByteArrayBuilder(48).apply {
             append(dictInt(391)); append(dictInt(392)); append(dictInt(0)); append(op(0x0C1E)) // ROS
+            if (unitsPerEm != 1000) {
+                val unit = dictFraction(unitsPerEm)
+                append(unit); append(dictInt(0)); append(dictInt(0)); append(unit); append(dictInt(0)); append(dictInt(0))
+                append(op(0x0C07))                                                              // FontMatrix
+            }
             append(dictInt(n)); append(op(0x0C22))                                              // CIDCount
             append(int5(charsetOff)); append(op(15))
             append(int5(charStringsOff)); append(op(17))
@@ -77,14 +87,25 @@ public object Cff2Converter {
         val out = ByteArrayBuilder(64)
         var x = 0.0
         var y = 0.0
+        var startX = 0.0
+        var startY = 0.0
+        var open = false
+        fun moveTo(toX: Double, toY: Double) {
+            num(out, toX - x); num(out, toY - y); out.append(21.toByte())
+            x = toX; y = toY; startX = toX; startY = toY; open = true
+        }
+        // A segment after a close goes on from where the closed contour began.
+        fun ensureOpen() { if (!open) moveTo(startX, startY) }
         if (path != null) for (s in path.segments) when (s) {
-            is KitePath.Segment.MoveTo -> { num(out, s.x - x); num(out, s.y - y); out.append(21.toByte()); x = s.x; y = s.y }
-            is KitePath.Segment.LineTo -> { num(out, s.x - x); num(out, s.y - y); out.append(5.toByte()); x = s.x; y = s.y }
+            is KitePath.Segment.MoveTo -> moveTo(s.x, s.y)
+            is KitePath.Segment.LineTo -> { ensureOpen(); num(out, s.x - x); num(out, s.y - y); out.append(5.toByte()); x = s.x; y = s.y }
             is KitePath.Segment.CurveTo -> {
+                ensureOpen()
                 num(out, s.x1 - x); num(out, s.y1 - y); num(out, s.x2 - s.x1); num(out, s.y2 - s.y1); num(out, s.x3 - s.x2); num(out, s.y3 - s.y2)
                 out.append(8.toByte()); x = s.x3; y = s.y3
             }
             is KitePath.Segment.QuadTo -> {
+                ensureOpen()
                 // The cubic of a quadratic: its control points two thirds of the way to the quadratic's.
                 val c1x = x + 2.0 / 3.0 * (s.x1 - x); val c1y = y + 2.0 / 3.0 * (s.y1 - y)
                 val c2x = s.x2 + 2.0 / 3.0 * (s.x1 - s.x2); val c2y = s.y2 + 2.0 / 3.0 * (s.y1 - s.y2)
@@ -92,14 +113,14 @@ public object Cff2Converter {
                 out.append(8.toByte()); x = s.x2; y = s.y2
             }
             // A Type 2 contour closes at the next moveto or at endchar.
-            KitePath.Segment.Close -> {}
+            KitePath.Segment.Close -> open = false
         }
         out.append(14.toByte())
         return out.toByteArray()
     }
 
     /** A charstring number: an integer in the short forms, anything else as 16.16 fixed. */
-    private fun num(out: ByteArrayBuilder, v: Double) {
+    internal fun num(out: ByteArrayBuilder, v: Double) {
         val r = v.roundToLong()
         if (abs(v - r) < 1e-6 && r in -32768..32767) {
             val i = r.toInt()
@@ -135,6 +156,14 @@ public object Cff2Converter {
         in -1131..-108 -> (-v - 108).let { byteArrayOf(((it shr 8) + 251).toByte(), it.toByte()) }
         in -32768..32767 -> byteArrayOf(28, (v shr 8).toByte(), v.toByte())
         else -> int5(v)
+    }
+
+    /** One over [n] as a real number of a DICT: the digits of a decimal, two to a byte (Technical Note 5176, 4). */
+    private fun dictFraction(n: Int): ByteArray {
+        val digits = (1e14 / n).roundToLong().toString().padStart(14, '0').trimEnd('0')
+        val nibbles = listOf(0, 10) + digits.map { it - '0' } + 15
+        val even = if (nibbles.size % 2 == 0) nibbles else nibbles + 15
+        return byteArrayOf(30) + ByteArray(even.size / 2) { ((even[2 * it] shl 4) or even[2 * it + 1]).toByte() }
     }
 
     private fun int5(v: Int): ByteArray = byteArrayOf(29, (v ushr 24).toByte(), (v ushr 16).toByte(), (v ushr 8).toByte(), v.toByte())

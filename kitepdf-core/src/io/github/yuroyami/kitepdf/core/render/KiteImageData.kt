@@ -120,6 +120,11 @@ public class KiteImageData internal constructor(
     internal val samples: KiteImageSamples? = null,
     /** The coarser samples of an image that its mask's grid carries, in place of [pixelBytes] (#476). */
     internal val ink: InkLayer? = null,
+    /**
+     * The file of a JPEG or JPEG 2000 image that a soft mask or a stencil made decode at once. Nothing here reads it: a
+     * canvas that writes a PDF puts it into the new file as it came ([toImageSource]; #1380).
+     */
+    internal val original: KiteImageSamples? = null,
 ) {
 
     /**
@@ -192,7 +197,7 @@ public class KiteImageData internal constructor(
      */
     public fun retainedBytes(): Long =
         (if (samples?.holds(encodedBytes) == true) 0 else encodedBytes.size).toLong() +
-            (storedPixels?.size ?: 0) + (samples?.encodedSize ?: 0) + (softMaskAlpha?.size ?: 0) + (ink?.samples?.size ?: 0)
+            (storedPixels?.size ?: 0) + (samples?.encodedSize ?: 0) + (softMaskAlpha?.size ?: 0) + (ink?.samples?.size ?: 0) + (original?.encodedSize ?: 0)
 
     /**
      * This image decoded with each side divided by the largest of 1, 2, 4 and 8 that divides
@@ -263,7 +268,7 @@ public class KiteImageData internal constructor(
         encodedBytes = encodedBytes, pixelBytes = storedPixels,
         softMaskAlpha = softMaskAlpha, softMaskWidth = softMaskWidth, softMaskHeight = softMaskHeight,
         resolvedColorSpace = resolvedColorSpace, decode = decode, isImageMask = isImageMask, maskFill = maskFill,
-        colorKeyMask = colorKeyMask, softMaskMatte = softMaskMatte, interpolate = interpolate, samples = samples, ink = ink,
+        colorKeyMask = colorKeyMask, softMaskMatte = softMaskMatte, interpolate = interpolate, samples = samples, ink = ink, original = original,
     ).also {
         it.bitmapIdentity = identity
         it.independentSoftMask = independentSoftMask
@@ -388,6 +393,9 @@ public class KiteImageData internal constructor(
                     } else {
                         null
                     }
+                    val original = if (lazy != null || alpha == null || isMask || declared is KiteColorSpace.Indexed) null else {
+                        KiteImageSamples.jpeg(terminal.bytes, gray = keepsSpace && declaredComps == 1, ink)
+                    }
                     val inked = if (lazy == null && ink != null) JpegInk.decode(terminal.bytes, ink, 1) else null
                     val bm = if (lazy != null || inked != null) null else decodeOrNull { ImageKodec.decode(terminal.bytes, cancellationCheck = decodeCheck()) }
                     // The RGB of a four-component JPEG is converted already, so it stays device RGB.
@@ -402,13 +410,13 @@ public class KiteImageData internal constructor(
                         inked.width, inked.height, 8, cs, Kind.RAW, encodedBytes = ByteArray(0), pixelBytes = inked.bytes,
                         softMaskAlpha = alpha, softMaskWidth = smW, softMaskHeight = smH, softMaskMatte = matte,
                         resolvedColorSpace = declared, decode = decodeArr,
-                        isImageMask = isMask, maskFill = fillColor, colorKeyMask = colorKey,
+                        isImageMask = isMask, maskFill = fillColor, colorKeyMask = colorKey, original = original,
                     ) else if (bm != null) KiteImageData(
                         bm.width, bm.height, 8, if (keep) cs else "DeviceRGB", Kind.RAW,
                         encodedBytes = ByteArray(0), pixelBytes = if (keep && declaredComps == 1) bm.toGrayBytes() else bm.toRgbBytes(),
                         softMaskAlpha = alpha, softMaskWidth = smW, softMaskHeight = smH, softMaskMatte = matte,
                         resolvedColorSpace = if (keep) declared else KiteColorSpace.DeviceRGB, decode = if (keep) decodeArr else null,
-                        isImageMask = isMask, maskFill = fillColor, colorKeyMask = colorKey,
+                        isImageMask = isMask, maskFill = fillColor, colorKeyMask = colorKey, original = original,
                     ) else KiteImageData(
                         width, height, bpc, cs, kind, terminal.bytes,
                         softMaskAlpha = alpha, softMaskWidth = smW, softMaskHeight = smH, softMaskMatte = matte,
@@ -472,6 +480,10 @@ public class KiteImageData internal constructor(
                     } else {
                         null
                     }
+                    // An opacity channel of its own makes this null, and the pixels are written then.
+                    val original = if (lazy != null || alpha == null || isMask || declared is KiteColorSpace.Indexed) null else {
+                        (if (inkSpace) KiteImageSamples.jpxCmyk(terminal.bytes) else null) ?: KiteImageSamples.jpx(terminal.bytes)
+                    }
                     val ink = if (lazy != null || !inkSpace) null else decodeOrNull {
                         ImageKodec.decodeJpxComponents(terminal.bytes, cancellationCheck = decodeCheck())
                     }?.takeIf { it.componentCount == 4 }
@@ -479,7 +491,7 @@ public class KiteImageData internal constructor(
                     if (ink != null) KiteImageData(
                         ink.width, ink.height, 8, cs, Kind.RAW, encodedBytes = ByteArray(0), pixelBytes = ink.samples,
                         softMaskAlpha = alpha, softMaskWidth = smW, softMaskHeight = smH, softMaskMatte = matte,
-                        resolvedColorSpace = declared, colorKeyMask = colorKey, maskFill = fillColor,
+                        resolvedColorSpace = declared, colorKeyMask = colorKey, maskFill = fillColor, original = original,
                     ) else if (lazy != null) KiteImageData(
                         lazy.width, lazy.height, 8, if (keeps(lazy.colorSpace)) cs else lazy.colorSpace, Kind.RAW, encodedBytes = ByteArray(0),
                         resolvedColorSpace = spaceOf(lazy.colorSpace),
@@ -497,7 +509,7 @@ public class KiteImageData internal constructor(
                             softMaskHeight = if (useAlpha) raw.height else smH,
                             softMaskMatte = if (useAlpha) null else matte,
                             resolvedColorSpace = if (isMask) null else spaceOf(raw.colorSpace),
-                            isImageMask = isMask, maskFill = fillColor, colorKeyMask = colorKey,
+                            isImageMask = isMask, maskFill = fillColor, colorKeyMask = colorKey, original = original,
                         )
                     } else KiteImageData(
                         width, height, bpc, cs, kind, terminal.bytes,
@@ -945,7 +957,7 @@ public class KiteImageData internal constructor(
                 softMaskAlpha = softMaskAlpha, softMaskWidth = mw, softMaskHeight = mh, softMaskMatte = softMaskMatte,
                 resolvedColorSpace = resolvedColorSpace, decode = decode,
                 isImageMask = false, maskFill = maskFill, colorKeyMask = colorKeyMask, interpolate = interpolate,
-                ink = InkLayer(width, height, comps, src),
+                ink = InkLayer(width, height, comps, src), original = original,
             )
         }
 

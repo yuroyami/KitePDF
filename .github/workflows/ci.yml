@@ -66,11 +66,12 @@ jobs:
       # The vertical-text corpus PDF names a Japanese font without embedding it.
       # Without a CJK fallback, AWT draws boxes and fails the page baseline (#627).
       # The oracle tests shape against hb-shape, check signatures with pdfsig, write JPEG 2000
-      # with opj_compress and WOFF2 with woff2_compress (#688), and check linearized files with qpdf (#907).
+      # with opj_compress and WOFF2 with woff2_compress (#688), check linearized files with qpdf (#907),
+      # draw written SVG files with rsvg-convert (#1376), and check the signatures of books with xmlsec1 (#1391).
       - name: Install CJK fallback fonts and the oracle tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends fonts-noto-cjk libharfbuzz-bin poppler-utils libopenjp2-tools woff2 qpdf
+          sudo apt-get install -y --no-install-recommends fonts-noto-cjk libharfbuzz-bin poppler-utils libopenjp2-tools woff2 qpdf librsvg2-bin xmlsec1
 
       # The font, shaping and embedding oracle tests read the fonts of MuPDF's resources at the
       # commit of the pinned oracle, from mupdf-master/resources/fonts (#688).
@@ -166,12 +167,61 @@ jobs:
 
       # PDFium is the second oracle. The parity check fails where PDFium does
       # better than KitePDF, and a new PDFium build moves its verdicts, so pin it.
+      # The writer tests save its pictures with Pillow and read written fonts with fontTools (#1380).
       - name: Install the pinned PDFium oracle
         run: |
           python3 -m venv "$RUNNER_TEMP/pdfium-venv"
           "$RUNNER_TEMP/pdfium-venv/bin/python" -m pip install --disable-pip-version-check \
-            --only-binary :all: --no-deps pypdfium2==5.13.0
+            --only-binary :all: --no-deps pypdfium2==5.13.0 pillow==13.0.0 fonttools==4.69.1
           echo "PDFIUM_PYTHON=$RUNNER_TEMP/pdfium-venv/bin/python" >> "$GITHUB_ENV"
+
+      # EPUBCheck judges the books that KitePDF writes (#1375), and the schemas of ECMA-388 judge its
+      # OpenXPS files (#1379). Neither is in the repository, so take each by its SHA-256.
+      - name: Restore the pinned EPUBCheck and the OpenXPS schemas
+        id: checkers-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: .checkers
+          key: checkers-epubcheck-5.3.0-ecma388-v1
+
+      # A server that is down for a while does not fail the run: each file is tried for some minutes, and the
+      # schemas have a second source. The SHA-256 decides which file is good (#1412).
+      - name: Download the pinned EPUBCheck and the OpenXPS schemas
+        if: steps.checkers-cache.outputs.cache-hit != 'true'
+        run: |
+          fetch() {
+            file="$RUNNER_TEMP/$1"; sum="$2"; shift 2
+            for url in "$@"; do
+              if curl -fsSL --connect-timeout 20 --retry 6 --retry-delay 15 --retry-all-errors -o "$file" "$url" &&
+                echo "$sum  $file" | sha256sum -c; then return 0; fi
+              echo "::warning::$url did not give the file"
+            done
+            return 1
+          }
+          rm -rf .checkers && mkdir -p .checkers/ecma388
+          fetch epubcheck.zip 6c07e68584b2e2ce2f89fe06e1246dfead3eb36b46b340e7d93524f29dcff6c5 \
+            https://github.com/w3c/epubcheck/releases/download/v5.3.0/epubcheck-5.3.0.zip
+          ecma=https://ecma-international.org/wp-content/uploads/OpenXPS-WC3-Schemas.zip
+          fetch ecma388.zip 19b309e4e427ac8c2c2ca5ce558da7dcc013d2170890000029bfb9ac1fd95c00 \
+            "$ecma" "https://web.archive.org/web/2024id_/$ecma"
+          unzip -q "$RUNNER_TEMP/epubcheck.zip" -d .checkers
+          unzip -q "$RUNNER_TEMP/ecma388.zip" -d .checkers/ecma388
+
+      # Saved here and not at the end of the job, so that a run with a failing test keeps them too.
+      - name: Save the pinned EPUBCheck and the OpenXPS schemas
+        if: steps.checkers-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: .checkers
+          key: checkers-epubcheck-5.3.0-ecma388-v1
+
+      - name: Select the pinned EPUBCheck and the OpenXPS schemas
+        run: |
+          jar="$GITHUB_WORKSPACE/.checkers/epubcheck-5.3.0/epubcheck.jar"
+          schema=$(find "$GITHUB_WORKSPACE/.checkers/ecma388" -name OpenXPSDocument.xsd -print -quit)
+          test -f "$jar" && test -n "$schema"
+          echo "KITEPDF_EPUBCHECK=$jar" >> "$GITHUB_ENV"
+          echo "KITEPDF_XPS_SCHEMAS=$(dirname "$schema")" >> "$GITHUB_ENV"
 
       # Also builds the debug APK of the Android sample.
       - name: Build every module (JVM, Android)

@@ -1,5 +1,6 @@
-# The umbrella artifact. It carries no code of its own: it re-exports every document handler, so a consumer
-# can depend on one coordinate and get the whole engine. Depend on kitepdf-pdf for PDF only.
+# The umbrella artifact. It re-exports every document handler, so a consumer can depend on one coordinate and
+# get the whole engine, and it has what needs more than one of them: KiteDoc, which opens any format, convertTo,
+# which saves one format as another, and shaped text for PDF and XPS. Depend on kitepdf-pdf for PDF only.
 
 product:
   type: kmp/lib
@@ -28,7 +29,7 @@ product:
 
 description: >-
   KitePDF umbrella - one dependency that pulls every KitePDF document handler (PDF, EPUB, CBZ, SVG, XPS/OpenXPS) on
-  a shared pure-Kotlin core. Depend on kitepdf-pdf for PDF only.
+  a shared pure-Kotlin core, and saves a document of one format as another. Depend on kitepdf-pdf for PDF only.
 
 apply:
   - //common.module-template.yaml
@@ -54,9 +55,12 @@ dependencies:
   - //kitepdf-svg: exported
   - //kitepdf-xps: exported
 
+test-dependencies@jvm:
+  - //kitepdf-difftest
+
 settings:
   kotlin:
-    optIns: [ kotlin.RequiresOptIn, kotlin.experimental.ExperimentalNativeApi ]
+    optIns: [ kotlin.RequiresOptIn, io.github.yuroyami.kitepdf.core.KiteRawApi, kotlin.experimental.ExperimentalNativeApi ]
   android:
     namespace: io.github.yuroyami.kitepdf.bundle
   publishing:

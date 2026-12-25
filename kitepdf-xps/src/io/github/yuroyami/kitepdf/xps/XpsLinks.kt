@@ -28,6 +28,13 @@ internal class XpsLinkIndex {
     /** The pages of the package, which a link reads the named element of. */
     var pages: List<XpsPage> = emptyList()
 
+    /** The entries of the outline that lead to an element, by the index of its page. The document gives them. */
+    var headings: () -> Map<Int, List<XpsHeading>> = { emptyMap() }
+
+    /** Those of [page], for its reading order (#1390). */
+    fun headingsOf(page: XpsPage): List<XpsHeading> =
+        headings().ifEmpty { return emptyList() }.let { all -> all[pages.indexOfFirst { it === page }].orEmpty() }
+
     fun addPage(document: String, part: String, index: Int, names: List<String>) {
         val doc = document.lowercase()
         pageOfPart.getOrPut(part.lowercase()) { index }

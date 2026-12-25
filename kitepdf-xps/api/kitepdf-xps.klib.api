@@ -6,13 +6,173 @@
 // - Show declarations: true
 
 // Library unique name: <io.github.yuroyami:kitepdf-xps>
+final enum class io.github.yuroyami.kitepdf.xps/XpsBlock : kotlin/Enum<io.github.yuroyami.kitepdf.xps/XpsBlock> { // io.github.yuroyami.kitepdf.xps/XpsBlock|null[0]
+    enum entry Figure // io.github.yuroyami.kitepdf.xps/XpsBlock.Figure|null[0]
+    enum entry Footer // io.github.yuroyami.kitepdf.xps/XpsBlock.Footer|null[0]
+    enum entry Header // io.github.yuroyami.kitepdf.xps/XpsBlock.Header|null[0]
+    enum entry List // io.github.yuroyami.kitepdf.xps/XpsBlock.List|null[0]
+    enum entry ListItem // io.github.yuroyami.kitepdf.xps/XpsBlock.ListItem|null[0]
+    enum entry Paragraph // io.github.yuroyami.kitepdf.xps/XpsBlock.Paragraph|null[0]
+    enum entry Section // io.github.yuroyami.kitepdf.xps/XpsBlock.Section|null[0]
+    enum entry Table // io.github.yuroyami.kitepdf.xps/XpsBlock.Table|null[0]
+    enum entry TableCell // io.github.yuroyami.kitepdf.xps/XpsBlock.TableCell|null[0]
+    enum entry TableRow // io.github.yuroyami.kitepdf.xps/XpsBlock.TableRow|null[0]
+
+    final val entries // io.github.yuroyami.kitepdf.xps/XpsBlock.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<io.github.yuroyami.kitepdf.xps/XpsBlock> // io.github.yuroyami.kitepdf.xps/XpsBlock.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): io.github.yuroyami.kitepdf.xps/XpsBlock // io.github.yuroyami.kitepdf.xps/XpsBlock.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<io.github.yuroyami.kitepdf.xps/XpsBlock> // io.github.yuroyami.kitepdf.xps/XpsBlock.values|values#static(){}[0]
+}
+
+final enum class io.github.yuroyami.kitepdf.xps/XpsFlavor : kotlin/Enum<io.github.yuroyami.kitepdf.xps/XpsFlavor> { // io.github.yuroyami.kitepdf.xps/XpsFlavor|null[0]
+    enum entry Microsoft // io.github.yuroyami.kitepdf.xps/XpsFlavor.Microsoft|null[0]
+    enum entry OpenXps // io.github.yuroyami.kitepdf.xps/XpsFlavor.OpenXps|null[0]
+
+    final val entries // io.github.yuroyami.kitepdf.xps/XpsFlavor.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<io.github.yuroyami.kitepdf.xps/XpsFlavor> // io.github.yuroyami.kitepdf.xps/XpsFlavor.entries.<get-entries>|<get-entries>#static(){}[0]
+    final val extension // io.github.yuroyami.kitepdf.xps/XpsFlavor.extension|{}extension[0]
+        final fun <get-extension>(): kotlin/String // io.github.yuroyami.kitepdf.xps/XpsFlavor.extension.<get-extension>|<get-extension>(){}[0]
+    final val mediaType // io.github.yuroyami.kitepdf.xps/XpsFlavor.mediaType|{}mediaType[0]
+        final fun <get-mediaType>(): kotlin/String // io.github.yuroyami.kitepdf.xps/XpsFlavor.mediaType.<get-mediaType>|<get-mediaType>(){}[0]
+
+    final fun valueOf(kotlin/String): io.github.yuroyami.kitepdf.xps/XpsFlavor // io.github.yuroyami.kitepdf.xps/XpsFlavor.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<io.github.yuroyami.kitepdf.xps/XpsFlavor> // io.github.yuroyami.kitepdf.xps/XpsFlavor.values|values#static(){}[0]
+}
+
+final enum class io.github.yuroyami.kitepdf.xps/XpsLineCap : kotlin/Enum<io.github.yuroyami.kitepdf.xps/XpsLineCap> { // io.github.yuroyami.kitepdf.xps/XpsLineCap|null[0]
+    enum entry Flat // io.github.yuroyami.kitepdf.xps/XpsLineCap.Flat|null[0]
+    enum entry Round // io.github.yuroyami.kitepdf.xps/XpsLineCap.Round|null[0]
+    enum entry Square // io.github.yuroyami.kitepdf.xps/XpsLineCap.Square|null[0]
+    enum entry Triangle // io.github.yuroyami.kitepdf.xps/XpsLineCap.Triangle|null[0]
+
+    final val entries // io.github.yuroyami.kitepdf.xps/XpsLineCap.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<io.github.yuroyami.kitepdf.xps/XpsLineCap> // io.github.yuroyami.kitepdf.xps/XpsLineCap.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): io.github.yuroyami.kitepdf.xps/XpsLineCap // io.github.yuroyami.kitepdf.xps/XpsLineCap.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<io.github.yuroyami.kitepdf.xps/XpsLineCap> // io.github.yuroyami.kitepdf.xps/XpsLineCap.values|values#static(){}[0]
+}
+
+final enum class io.github.yuroyami.kitepdf.xps/XpsLineJoin : kotlin/Enum<io.github.yuroyami.kitepdf.xps/XpsLineJoin> { // io.github.yuroyami.kitepdf.xps/XpsLineJoin|null[0]
+    enum entry Bevel // io.github.yuroyami.kitepdf.xps/XpsLineJoin.Bevel|null[0]
+    enum entry Miter // io.github.yuroyami.kitepdf.xps/XpsLineJoin.Miter|null[0]
+    enum entry Round // io.github.yuroyami.kitepdf.xps/XpsLineJoin.Round|null[0]
+
+    final val entries // io.github.yuroyami.kitepdf.xps/XpsLineJoin.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<io.github.yuroyami.kitepdf.xps/XpsLineJoin> // io.github.yuroyami.kitepdf.xps/XpsLineJoin.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): io.github.yuroyami.kitepdf.xps/XpsLineJoin // io.github.yuroyami.kitepdf.xps/XpsLineJoin.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<io.github.yuroyami.kitepdf.xps/XpsLineJoin> // io.github.yuroyami.kitepdf.xps/XpsLineJoin.values|values#static(){}[0]
+}
+
+final enum class io.github.yuroyami.kitepdf.xps/XpsSignatureState : kotlin/Enum<io.github.yuroyami.kitepdf.xps/XpsSignatureState> { // io.github.yuroyami.kitepdf.xps/XpsSignatureState|null[0]
+    enum entry Broken // io.github.yuroyami.kitepdf.xps/XpsSignatureState.Broken|null[0]
+    enum entry Incompliant // io.github.yuroyami.kitepdf.xps/XpsSignatureState.Incompliant|null[0]
+    enum entry Questionable // io.github.yuroyami.kitepdf.xps/XpsSignatureState.Questionable|null[0]
+    enum entry Valid // io.github.yuroyami.kitepdf.xps/XpsSignatureState.Valid|null[0]
+
+    final val entries // io.github.yuroyami.kitepdf.xps/XpsSignatureState.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<io.github.yuroyami.kitepdf.xps/XpsSignatureState> // io.github.yuroyami.kitepdf.xps/XpsSignatureState.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): io.github.yuroyami.kitepdf.xps/XpsSignatureState // io.github.yuroyami.kitepdf.xps/XpsSignatureState.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<io.github.yuroyami.kitepdf.xps/XpsSignatureState> // io.github.yuroyami.kitepdf.xps/XpsSignatureState.values|values#static(){}[0]
+}
+
+final enum class io.github.yuroyami.kitepdf.xps/XpsStyleSimulation : kotlin/Enum<io.github.yuroyami.kitepdf.xps/XpsStyleSimulation> { // io.github.yuroyami.kitepdf.xps/XpsStyleSimulation|null[0]
+    enum entry Bold // io.github.yuroyami.kitepdf.xps/XpsStyleSimulation.Bold|null[0]
+    enum entry BoldItalic // io.github.yuroyami.kitepdf.xps/XpsStyleSimulation.BoldItalic|null[0]
+    enum entry Italic // io.github.yuroyami.kitepdf.xps/XpsStyleSimulation.Italic|null[0]
+    enum entry None // io.github.yuroyami.kitepdf.xps/XpsStyleSimulation.None|null[0]
+
+    final val entries // io.github.yuroyami.kitepdf.xps/XpsStyleSimulation.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<io.github.yuroyami.kitepdf.xps/XpsStyleSimulation> // io.github.yuroyami.kitepdf.xps/XpsStyleSimulation.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): io.github.yuroyami.kitepdf.xps/XpsStyleSimulation // io.github.yuroyami.kitepdf.xps/XpsStyleSimulation.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<io.github.yuroyami.kitepdf.xps/XpsStyleSimulation> // io.github.yuroyami.kitepdf.xps/XpsStyleSimulation.values|values#static(){}[0]
+}
+
+final enum class io.github.yuroyami.kitepdf.xps/XpsTileMode : kotlin/Enum<io.github.yuroyami.kitepdf.xps/XpsTileMode> { // io.github.yuroyami.kitepdf.xps/XpsTileMode|null[0]
+    enum entry FlipX // io.github.yuroyami.kitepdf.xps/XpsTileMode.FlipX|null[0]
+    enum entry FlipXY // io.github.yuroyami.kitepdf.xps/XpsTileMode.FlipXY|null[0]
+    enum entry FlipY // io.github.yuroyami.kitepdf.xps/XpsTileMode.FlipY|null[0]
+    enum entry None // io.github.yuroyami.kitepdf.xps/XpsTileMode.None|null[0]
+    enum entry Tile // io.github.yuroyami.kitepdf.xps/XpsTileMode.Tile|null[0]
+
+    final val entries // io.github.yuroyami.kitepdf.xps/XpsTileMode.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<io.github.yuroyami.kitepdf.xps/XpsTileMode> // io.github.yuroyami.kitepdf.xps/XpsTileMode.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): io.github.yuroyami.kitepdf.xps/XpsTileMode // io.github.yuroyami.kitepdf.xps/XpsTileMode.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<io.github.yuroyami.kitepdf.xps/XpsTileMode> // io.github.yuroyami.kitepdf.xps/XpsTileMode.values|values#static(){}[0]
+}
+
+final class io.github.yuroyami.kitepdf.xps/XpsBuilder { // io.github.yuroyami.kitepdf.xps/XpsBuilder|null[0]
+    constructor <init>(io.github.yuroyami.kitepdf.xps/XpsFlavor = ..., io.github.yuroyami.kitepdf.xps/XpsDrawingOptions = ...) // io.github.yuroyami.kitepdf.xps/XpsBuilder.<init>|<init>(io.github.yuroyami.kitepdf.xps.XpsFlavor;io.github.yuroyami.kitepdf.xps.XpsDrawingOptions){}[0]
+
+    final val flavor // io.github.yuroyami.kitepdf.xps/XpsBuilder.flavor|{}flavor[0]
+        final fun <get-flavor>(): io.github.yuroyami.kitepdf.xps/XpsFlavor // io.github.yuroyami.kitepdf.xps/XpsBuilder.flavor.<get-flavor>|<get-flavor>(){}[0]
+    final val pageCount // io.github.yuroyami.kitepdf.xps/XpsBuilder.pageCount|{}pageCount[0]
+        final fun <get-pageCount>(): kotlin/Int // io.github.yuroyami.kitepdf.xps/XpsBuilder.pageCount.<get-pageCount>|<get-pageCount>(){}[0]
+
+    final fun addDocument(io.github.yuroyami.kitepdf.core/KiteDocument, kotlin.collections/List<kotlin/Int>? = ..., kotlin/Function1<io.github.yuroyami.kitepdf.core/KitePage, io.github.yuroyami.kitepdf.core/KitePaperSize>? = ...): io.github.yuroyami.kitepdf.xps/XpsBuilder // io.github.yuroyami.kitepdf.xps/XpsBuilder.addDocument|addDocument(io.github.yuroyami.kitepdf.core.KiteDocument;kotlin.collections.List<kotlin.Int>?;kotlin.Function1<io.github.yuroyami.kitepdf.core.KitePage,io.github.yuroyami.kitepdf.core.KitePaperSize>?){}[0]
+    final fun addDocument(io.github.yuroyami.kitepdf.core/KiteDocumentPlan, kotlin/Function1<io.github.yuroyami.kitepdf.core/KitePage, io.github.yuroyami.kitepdf.core/KitePaperSize>? = ...): io.github.yuroyami.kitepdf.xps/XpsBuilder // io.github.yuroyami.kitepdf.xps/XpsBuilder.addDocument|addDocument(io.github.yuroyami.kitepdf.core.KiteDocumentPlan;kotlin.Function1<io.github.yuroyami.kitepdf.core.KitePage,io.github.yuroyami.kitepdf.core.KitePaperSize>?){}[0]
+    final fun addPage(io.github.yuroyami.kitepdf.core/KitePage, kotlin.collections/List<io.github.yuroyami.kitepdf.xps/XpsPageLink> = ..., kotlin.collections/Map<kotlin/String, io.github.yuroyami.kitepdf.core/KiteRectangle> = ..., io.github.yuroyami.kitepdf.core/KitePaperSize? = ...): io.github.yuroyami.kitepdf.xps/XpsBuilder // io.github.yuroyami.kitepdf.xps/XpsBuilder.addPage|addPage(io.github.yuroyami.kitepdf.core.KitePage;kotlin.collections.List<io.github.yuroyami.kitepdf.xps.XpsPageLink>;kotlin.collections.Map<kotlin.String,io.github.yuroyami.kitepdf.core.KiteRectangle>;io.github.yuroyami.kitepdf.core.KitePaperSize?){}[0]
+    final fun build(): kotlin/ByteArray // io.github.yuroyami.kitepdf.xps/XpsBuilder.build|build(){}[0]
+    final fun buildTo(io.github.yuroyami.kitepdf.core/KiteByteSink) // io.github.yuroyami.kitepdf.xps/XpsBuilder.buildTo|buildTo(io.github.yuroyami.kitepdf.core.KiteByteSink){}[0]
+    final fun metadata(kotlin/Function1<io.github.yuroyami.kitepdf.xps/XpsMetadata, kotlin/Unit>): io.github.yuroyami.kitepdf.xps/XpsBuilder // io.github.yuroyami.kitepdf.xps/XpsBuilder.metadata|metadata(kotlin.Function1<io.github.yuroyami.kitepdf.xps.XpsMetadata,kotlin.Unit>){}[0]
+    final fun newDocument(kotlin/ByteArray? = ...): io.github.yuroyami.kitepdf.xps/XpsBuilder // io.github.yuroyami.kitepdf.xps/XpsBuilder.newDocument|newDocument(kotlin.ByteArray?){}[0]
+    final fun outline(kotlin.collections/List<io.github.yuroyami.kitepdf.xps/XpsOutlineItem>): io.github.yuroyami.kitepdf.xps/XpsBuilder // io.github.yuroyami.kitepdf.xps/XpsBuilder.outline|outline(kotlin.collections.List<io.github.yuroyami.kitepdf.xps.XpsOutlineItem>){}[0]
+    final fun page(kotlin/Double = ..., kotlin/Double = ..., kotlin/Function1<io.github.yuroyami.kitepdf.xps/XpsPageScope, kotlin/Unit>): io.github.yuroyami.kitepdf.xps/XpsBuilder // io.github.yuroyami.kitepdf.xps/XpsBuilder.page|page(kotlin.Double;kotlin.Double;kotlin.Function1<io.github.yuroyami.kitepdf.xps.XpsPageScope,kotlin.Unit>){}[0]
+    final fun printTicket(kotlin/ByteArray): io.github.yuroyami.kitepdf.xps/XpsBuilder // io.github.yuroyami.kitepdf.xps/XpsBuilder.printTicket|printTicket(kotlin.ByteArray){}[0]
+    final fun signatureRequest(io.github.yuroyami.kitepdf.xps/XpsSignatureRequest): io.github.yuroyami.kitepdf.xps/XpsBuilder // io.github.yuroyami.kitepdf.xps/XpsBuilder.signatureRequest|signatureRequest(io.github.yuroyami.kitepdf.xps.XpsSignatureRequest){}[0]
+    final fun thumbnail(kotlin/ByteArray): io.github.yuroyami.kitepdf.xps/XpsBuilder // io.github.yuroyami.kitepdf.xps/XpsBuilder.thumbnail|thumbnail(kotlin.ByteArray){}[0]
+}
+
+final class io.github.yuroyami.kitepdf.xps/XpsCanvas : io.github.yuroyami.kitepdf.core.render/KiteCanvas { // io.github.yuroyami.kitepdf.xps/XpsCanvas|null[0]
+    final val recolors // io.github.yuroyami.kitepdf.xps/XpsCanvas.recolors|{}recolors[0]
+        final fun <get-recolors>(): kotlin/Boolean // io.github.yuroyami.kitepdf.xps/XpsCanvas.recolors.<get-recolors>|<get-recolors>(){}[0]
+    final val resolvesGlyphOutlines // io.github.yuroyami.kitepdf.xps/XpsCanvas.resolvesGlyphOutlines|{}resolvesGlyphOutlines[0]
+        final fun <get-resolvesGlyphOutlines>(): kotlin/Boolean // io.github.yuroyami.kitepdf.xps/XpsCanvas.resolvesGlyphOutlines.<get-resolvesGlyphOutlines>|<get-resolvesGlyphOutlines>(){}[0]
+
+    final fun applySoftMask(io.github.yuroyami.kitepdf.core.render/SoftMask.Kind, io.github.yuroyami.kitepdf.core/KiteRectangle, io.github.yuroyami.kitecanvas.vector/KiteMatrix, io.github.yuroyami.kitepdf.core.render/KiteMaskTransfer?, kotlin/Function0<kotlin/Unit>, kotlin/Function1<io.github.yuroyami.kitepdf.core.render/KiteCanvas, kotlin/Unit>) // io.github.yuroyami.kitepdf.xps/XpsCanvas.applySoftMask|applySoftMask(io.github.yuroyami.kitepdf.core.render.SoftMask.Kind;io.github.yuroyami.kitepdf.core.KiteRectangle;io.github.yuroyami.kitecanvas.vector.KiteMatrix;io.github.yuroyami.kitepdf.core.render.KiteMaskTransfer?;kotlin.Function0<kotlin.Unit>;kotlin.Function1<io.github.yuroyami.kitepdf.core.render.KiteCanvas,kotlin.Unit>){}[0]
+    final fun applySoftMask(io.github.yuroyami.kitepdf.core.render/SoftMask.Kind, io.github.yuroyami.kitepdf.core/KiteRectangle, io.github.yuroyami.kitecanvas.vector/KiteMatrix, kotlin/Function0<kotlin/Unit>, kotlin/Function1<io.github.yuroyami.kitepdf.core.render/KiteCanvas, kotlin/Unit>) // io.github.yuroyami.kitepdf.xps/XpsCanvas.applySoftMask|applySoftMask(io.github.yuroyami.kitepdf.core.render.SoftMask.Kind;io.github.yuroyami.kitepdf.core.KiteRectangle;io.github.yuroyami.kitecanvas.vector.KiteMatrix;kotlin.Function0<kotlin.Unit>;kotlin.Function1<io.github.yuroyami.kitepdf.core.render.KiteCanvas,kotlin.Unit>){}[0]
+    final fun beginPage(kotlin/Double, kotlin/Double, io.github.yuroyami.kitecanvas.vector/KiteMatrix) // io.github.yuroyami.kitepdf.xps/XpsCanvas.beginPage|beginPage(kotlin.Double;kotlin.Double;io.github.yuroyami.kitecanvas.vector.KiteMatrix){}[0]
+    final fun beginTransparencyGroup(io.github.yuroyami.kitepdf.core/KiteRectangle, io.github.yuroyami.kitecanvas.vector/KiteMatrix, kotlin/Boolean, kotlin/Boolean, kotlin/Double, io.github.yuroyami.kitecanvas.vector/KiteBlendMode) // io.github.yuroyami.kitepdf.xps/XpsCanvas.beginTransparencyGroup|beginTransparencyGroup(io.github.yuroyami.kitepdf.core.KiteRectangle;io.github.yuroyami.kitecanvas.vector.KiteMatrix;kotlin.Boolean;kotlin.Boolean;kotlin.Double;io.github.yuroyami.kitecanvas.vector.KiteBlendMode){}[0]
+    final fun clipDeviceBounds(): io.github.yuroyami.kitepdf.core/KiteRectangle? // io.github.yuroyami.kitepdf.xps/XpsCanvas.clipDeviceBounds|clipDeviceBounds(){}[0]
+    final fun drawGlyphs(kotlin.collections/List<io.github.yuroyami.kitepdf.core.font/TextGlyph>, kotlin/Double, kotlin/Int, kotlin/Boolean, io.github.yuroyami.kitepdf.core.font/FontSpec, io.github.yuroyami.kitecanvas.vector/KiteMatrix, io.github.yuroyami.kitepdf.core.render/RgbColor, kotlin/Double, io.github.yuroyami.kitecanvas.vector/KiteBlendMode) // io.github.yuroyami.kitepdf.xps/XpsCanvas.drawGlyphs|drawGlyphs(kotlin.collections.List<io.github.yuroyami.kitepdf.core.font.TextGlyph>;kotlin.Double;kotlin.Int;kotlin.Boolean;io.github.yuroyami.kitepdf.core.font.FontSpec;io.github.yuroyami.kitecanvas.vector.KiteMatrix;io.github.yuroyami.kitepdf.core.render.RgbColor;kotlin.Double;io.github.yuroyami.kitecanvas.vector.KiteBlendMode){}[0]
+    final fun drawImage(io.github.yuroyami.kitepdf.core.render/KiteImageData, io.github.yuroyami.kitecanvas.vector/KiteMatrix, kotlin/Double) // io.github.yuroyami.kitepdf.xps/XpsCanvas.drawImage|drawImage(io.github.yuroyami.kitepdf.core.render.KiteImageData;io.github.yuroyami.kitecanvas.vector.KiteMatrix;kotlin.Double){}[0]
+    final fun drawImage(io.github.yuroyami.kitepdf.core.render/KiteImageData, io.github.yuroyami.kitecanvas.vector/KiteMatrix, kotlin/Double, io.github.yuroyami.kitecanvas.vector/KiteBlendMode) // io.github.yuroyami.kitepdf.xps/XpsCanvas.drawImage|drawImage(io.github.yuroyami.kitepdf.core.render.KiteImageData;io.github.yuroyami.kitecanvas.vector.KiteMatrix;kotlin.Double;io.github.yuroyami.kitecanvas.vector.KiteBlendMode){}[0]
+    final fun endPage() // io.github.yuroyami.kitepdf.xps/XpsCanvas.endPage|endPage(){}[0]
+    final fun endTransparencyGroup() // io.github.yuroyami.kitepdf.xps/XpsCanvas.endTransparencyGroup|endTransparencyGroup(){}[0]
+    final fun fillPath(io.github.yuroyami.kitecanvas.vector/KitePath, io.github.yuroyami.kitecanvas.vector/KiteMatrix, io.github.yuroyami.kitepdf.core.render/RgbColor, kotlin/Boolean, kotlin/Double, io.github.yuroyami.kitecanvas.vector/KiteBlendMode) // io.github.yuroyami.kitepdf.xps/XpsCanvas.fillPath|fillPath(io.github.yuroyami.kitecanvas.vector.KitePath;io.github.yuroyami.kitecanvas.vector.KiteMatrix;io.github.yuroyami.kitepdf.core.render.RgbColor;kotlin.Boolean;kotlin.Double;io.github.yuroyami.kitecanvas.vector.KiteBlendMode){}[0]
+    final fun fillShading(io.github.yuroyami.kitepdf.core.render/KiteShading, io.github.yuroyami.kitecanvas.vector/KiteMatrix, io.github.yuroyami.kitecanvas.vector/KitePath?, kotlin/Double, io.github.yuroyami.kitecanvas.vector/KiteBlendMode) // io.github.yuroyami.kitepdf.xps/XpsCanvas.fillShading|fillShading(io.github.yuroyami.kitepdf.core.render.KiteShading;io.github.yuroyami.kitecanvas.vector.KiteMatrix;io.github.yuroyami.kitecanvas.vector.KitePath?;kotlin.Double;io.github.yuroyami.kitecanvas.vector.KiteBlendMode){}[0]
+    final fun hostGlyphOutline(kotlin/String, io.github.yuroyami.kitepdf.core.font/FontSpec): io.github.yuroyami.kitecanvas.vector/KitePath? // io.github.yuroyami.kitepdf.xps/XpsCanvas.hostGlyphOutline|hostGlyphOutline(kotlin.String;io.github.yuroyami.kitepdf.core.font.FontSpec){}[0]
+    final fun popClip() // io.github.yuroyami.kitepdf.xps/XpsCanvas.popClip|popClip(){}[0]
+    final fun pushClip(io.github.yuroyami.kitecanvas.vector/KitePath, io.github.yuroyami.kitecanvas.vector/KiteMatrix, kotlin/Boolean) // io.github.yuroyami.kitepdf.xps/XpsCanvas.pushClip|pushClip(io.github.yuroyami.kitecanvas.vector.KitePath;io.github.yuroyami.kitecanvas.vector.KiteMatrix;kotlin.Boolean){}[0]
+    final fun rasterStep(io.github.yuroyami.kitepdf.core/KiteRectangle, io.github.yuroyami.kitecanvas.vector/KiteMatrix, io.github.yuroyami.kitepdf.core.render/KiteRasterStep): kotlin/Boolean // io.github.yuroyami.kitepdf.xps/XpsCanvas.rasterStep|rasterStep(io.github.yuroyami.kitepdf.core.KiteRectangle;io.github.yuroyami.kitecanvas.vector.KiteMatrix;io.github.yuroyami.kitepdf.core.render.KiteRasterStep){}[0]
+    final fun strokePath(io.github.yuroyami.kitecanvas.vector/KitePath, io.github.yuroyami.kitecanvas.vector/KiteMatrix, io.github.yuroyami.kitepdf.core.render/RgbColor, kotlin/Double, kotlin/Double, io.github.yuroyami.kitecanvas.vector/KiteBlendMode, kotlin.collections/List<kotlin/Double>?, kotlin/Double, kotlin/Int, kotlin/Int, kotlin/Double) // io.github.yuroyami.kitepdf.xps/XpsCanvas.strokePath|strokePath(io.github.yuroyami.kitecanvas.vector.KitePath;io.github.yuroyami.kitecanvas.vector.KiteMatrix;io.github.yuroyami.kitepdf.core.render.RgbColor;kotlin.Double;kotlin.Double;io.github.yuroyami.kitecanvas.vector.KiteBlendMode;kotlin.collections.List<kotlin.Double>?;kotlin.Double;kotlin.Int;kotlin.Int;kotlin.Double){}[0]
+}
+
 final class io.github.yuroyami.kitepdf.xps/XpsDocument : io.github.yuroyami.kitepdf.core/KiteDocument { // io.github.yuroyami.kitepdf.xps/XpsDocument|null[0]
+    final val flavor // io.github.yuroyami.kitepdf.xps/XpsDocument.flavor|{}flavor[0]
+        final fun <get-flavor>(): io.github.yuroyami.kitepdf.xps/XpsFlavor // io.github.yuroyami.kitepdf.xps/XpsDocument.flavor.<get-flavor>|<get-flavor>(){}[0]
+    final val isSigned // io.github.yuroyami.kitepdf.xps/XpsDocument.isSigned|{}isSigned[0]
+        final fun <get-isSigned>(): kotlin/Boolean // io.github.yuroyami.kitepdf.xps/XpsDocument.isSigned.<get-isSigned>|<get-isSigned>(){}[0]
     final val metadata // io.github.yuroyami.kitepdf.xps/XpsDocument.metadata|{}metadata[0]
         final fun <get-metadata>(): io.github.yuroyami.kitepdf.core/KiteMetadata // io.github.yuroyami.kitepdf.xps/XpsDocument.metadata.<get-metadata>|<get-metadata>(){}[0]
+    final val outline // io.github.yuroyami.kitepdf.xps/XpsDocument.outline|{}outline[0]
+        final fun <get-outline>(): kotlin.collections/List<io.github.yuroyami.kitepdf.core/KiteOutlineItem> // io.github.yuroyami.kitepdf.xps/XpsDocument.outline.<get-outline>|<get-outline>(){}[0]
     final val pageCount // io.github.yuroyami.kitepdf.xps/XpsDocument.pageCount|{}pageCount[0]
         final fun <get-pageCount>(): kotlin/Int // io.github.yuroyami.kitepdf.xps/XpsDocument.pageCount.<get-pageCount>|<get-pageCount>(){}[0]
     final val pages // io.github.yuroyami.kitepdf.xps/XpsDocument.pages|{}pages[0]
         final fun <get-pages>(): kotlin.collections/List<io.github.yuroyami.kitepdf.xps/XpsPage> // io.github.yuroyami.kitepdf.xps/XpsDocument.pages.<get-pages>|<get-pages>(){}[0]
+    final val properties // io.github.yuroyami.kitepdf.xps/XpsDocument.properties|{}properties[0]
+        final fun <get-properties>(): io.github.yuroyami.kitepdf.xps/XpsMetadata // io.github.yuroyami.kitepdf.xps/XpsDocument.properties.<get-properties>|<get-properties>(){}[0]
+    final val signatureRequests // io.github.yuroyami.kitepdf.xps/XpsDocument.signatureRequests|{}signatureRequests[0]
+        final fun <get-signatureRequests>(): kotlin.collections/List<io.github.yuroyami.kitepdf.xps/XpsSignatureRequest> // io.github.yuroyami.kitepdf.xps/XpsDocument.signatureRequests.<get-signatureRequests>|<get-signatureRequests>(){}[0]
+    final val signatures // io.github.yuroyami.kitepdf.xps/XpsDocument.signatures|{}signatures[0]
+        final fun <get-signatures>(): kotlin.collections/List<io.github.yuroyami.kitepdf.xps/XpsSignature> // io.github.yuroyami.kitepdf.xps/XpsDocument.signatures.<get-signatures>|<get-signatures>(){}[0]
+
+    final fun edit(io.github.yuroyami.kitepdf.xps/XpsDrawingOptions = ...): io.github.yuroyami.kitepdf.xps/XpsEditor // io.github.yuroyami.kitepdf.xps/XpsDocument.edit|edit(io.github.yuroyami.kitepdf.xps.XpsDrawingOptions){}[0]
 
     final object Companion { // io.github.yuroyami.kitepdf.xps/XpsDocument.Companion|null[0]
         final fun isXps(kotlin/ByteArray): kotlin/Boolean // io.github.yuroyami.kitepdf.xps/XpsDocument.Companion.isXps|isXps(kotlin.ByteArray){}[0]
@@ -21,6 +181,146 @@ final class io.github.yuroyami.kitepdf.xps/XpsDocument : io.github.yuroyami.kite
         final fun openOrNull(io.github.yuroyami.kitepdf.core/KiteByteSource): io.github.yuroyami.kitepdf.xps/XpsDocument? // io.github.yuroyami.kitepdf.xps/XpsDocument.Companion.openOrNull|openOrNull(io.github.yuroyami.kitepdf.core.KiteByteSource){}[0]
         final fun openOrNull(kotlin/ByteArray): io.github.yuroyami.kitepdf.xps/XpsDocument? // io.github.yuroyami.kitepdf.xps/XpsDocument.Companion.openOrNull|openOrNull(kotlin.ByteArray){}[0]
     }
+}
+
+final class io.github.yuroyami.kitepdf.xps/XpsDrawingOptions { // io.github.yuroyami.kitepdf.xps/XpsDrawingOptions|null[0]
+    constructor <init>(kotlin/Double = ..., kotlin/Int? = ..., kotlin/Function2<kotlin/String, io.github.yuroyami.kitepdf.core.font/FontSpec, io.github.yuroyami.kitecanvas.vector/KitePath?>? = ...) // io.github.yuroyami.kitepdf.xps/XpsDrawingOptions.<init>|<init>(kotlin.Double;kotlin.Int?;kotlin.Function2<kotlin.String,io.github.yuroyami.kitepdf.core.font.FontSpec,io.github.yuroyami.kitecanvas.vector.KitePath?>?){}[0]
+
+    final val hostOutlines // io.github.yuroyami.kitepdf.xps/XpsDrawingOptions.hostOutlines|{}hostOutlines[0]
+        final fun <get-hostOutlines>(): kotlin/Function2<kotlin/String, io.github.yuroyami.kitepdf.core.font/FontSpec, io.github.yuroyami.kitecanvas.vector/KitePath?>? // io.github.yuroyami.kitepdf.xps/XpsDrawingOptions.hostOutlines.<get-hostOutlines>|<get-hostOutlines>(){}[0]
+    final val jpegQuality // io.github.yuroyami.kitepdf.xps/XpsDrawingOptions.jpegQuality|{}jpegQuality[0]
+        final fun <get-jpegQuality>(): kotlin/Int? // io.github.yuroyami.kitepdf.xps/XpsDrawingOptions.jpegQuality.<get-jpegQuality>|<get-jpegQuality>(){}[0]
+    final val pixelsPerPoint // io.github.yuroyami.kitepdf.xps/XpsDrawingOptions.pixelsPerPoint|{}pixelsPerPoint[0]
+        final fun <get-pixelsPerPoint>(): kotlin/Double // io.github.yuroyami.kitepdf.xps/XpsDrawingOptions.pixelsPerPoint.<get-pixelsPerPoint>|<get-pixelsPerPoint>(){}[0]
+}
+
+final class io.github.yuroyami.kitepdf.xps/XpsEditor { // io.github.yuroyami.kitepdf.xps/XpsEditor|null[0]
+    final val isSigned // io.github.yuroyami.kitepdf.xps/XpsEditor.isSigned|{}isSigned[0]
+        final fun <get-isSigned>(): kotlin/Boolean // io.github.yuroyami.kitepdf.xps/XpsEditor.isSigned.<get-isSigned>|<get-isSigned>(){}[0]
+    final val outline // io.github.yuroyami.kitepdf.xps/XpsEditor.outline|{}outline[0]
+        final fun <get-outline>(): kotlin.collections/List<io.github.yuroyami.kitepdf.xps/XpsOutlineItem> // io.github.yuroyami.kitepdf.xps/XpsEditor.outline.<get-outline>|<get-outline>(){}[0]
+    final val pageCount // io.github.yuroyami.kitepdf.xps/XpsEditor.pageCount|{}pageCount[0]
+        final fun <get-pageCount>(): kotlin/Int // io.github.yuroyami.kitepdf.xps/XpsEditor.pageCount.<get-pageCount>|<get-pageCount>(){}[0]
+
+    final var flavor // io.github.yuroyami.kitepdf.xps/XpsEditor.flavor|{}flavor[0]
+        final fun <get-flavor>(): io.github.yuroyami.kitepdf.xps/XpsFlavor // io.github.yuroyami.kitepdf.xps/XpsEditor.flavor.<get-flavor>|<get-flavor>(){}[0]
+        final fun <set-flavor>(io.github.yuroyami.kitepdf.xps/XpsFlavor) // io.github.yuroyami.kitepdf.xps/XpsEditor.flavor.<set-flavor>|<set-flavor>(io.github.yuroyami.kitepdf.xps.XpsFlavor){}[0]
+
+    final fun addPage(io.github.yuroyami.kitepdf.core/KitePage, kotlin.collections/List<io.github.yuroyami.kitepdf.xps/XpsPageLink> = ..., kotlin.collections/Map<kotlin/String, io.github.yuroyami.kitepdf.core/KiteRectangle> = ...) // io.github.yuroyami.kitepdf.xps/XpsEditor.addPage|addPage(io.github.yuroyami.kitepdf.core.KitePage;kotlin.collections.List<io.github.yuroyami.kitepdf.xps.XpsPageLink>;kotlin.collections.Map<kotlin.String,io.github.yuroyami.kitepdf.core.KiteRectangle>){}[0]
+    final fun addPage(kotlin/Double = ..., kotlin/Double = ..., kotlin/Function1<io.github.yuroyami.kitepdf.xps/XpsPageScope, kotlin/Unit>) // io.github.yuroyami.kitepdf.xps/XpsEditor.addPage|addPage(kotlin.Double;kotlin.Double;kotlin.Function1<io.github.yuroyami.kitepdf.xps.XpsPageScope,kotlin.Unit>){}[0]
+    final fun appendPages(io.github.yuroyami.kitepdf.core/KiteDocument, kotlin.collections/List<kotlin/Int>? = ...) // io.github.yuroyami.kitepdf.xps/XpsEditor.appendPages|appendPages(io.github.yuroyami.kitepdf.core.KiteDocument;kotlin.collections.List<kotlin.Int>?){}[0]
+    final fun insertPage(kotlin/Int, io.github.yuroyami.kitepdf.core/KitePage, kotlin.collections/List<io.github.yuroyami.kitepdf.xps/XpsPageLink> = ..., kotlin.collections/Map<kotlin/String, io.github.yuroyami.kitepdf.core/KiteRectangle> = ...) // io.github.yuroyami.kitepdf.xps/XpsEditor.insertPage|insertPage(kotlin.Int;io.github.yuroyami.kitepdf.core.KitePage;kotlin.collections.List<io.github.yuroyami.kitepdf.xps.XpsPageLink>;kotlin.collections.Map<kotlin.String,io.github.yuroyami.kitepdf.core.KiteRectangle>){}[0]
+    final fun insertPage(kotlin/Int, kotlin/Double = ..., kotlin/Double = ..., kotlin/Function1<io.github.yuroyami.kitepdf.xps/XpsPageScope, kotlin/Unit>) // io.github.yuroyami.kitepdf.xps/XpsEditor.insertPage|insertPage(kotlin.Int;kotlin.Double;kotlin.Double;kotlin.Function1<io.github.yuroyami.kitepdf.xps.XpsPageScope,kotlin.Unit>){}[0]
+    final fun insertPages(kotlin/Int, io.github.yuroyami.kitepdf.core/KiteDocument, kotlin.collections/List<kotlin/Int>? = ...) // io.github.yuroyami.kitepdf.xps/XpsEditor.insertPages|insertPages(kotlin.Int;io.github.yuroyami.kitepdf.core.KiteDocument;kotlin.collections.List<kotlin.Int>?){}[0]
+    final fun keepPages(kotlin.collections/List<kotlin/Int>) // io.github.yuroyami.kitepdf.xps/XpsEditor.keepPages|keepPages(kotlin.collections.List<kotlin.Int>){}[0]
+    final fun metadata(kotlin/Function1<io.github.yuroyami.kitepdf.xps/XpsMetadata, kotlin/Unit>) // io.github.yuroyami.kitepdf.xps/XpsEditor.metadata|metadata(kotlin.Function1<io.github.yuroyami.kitepdf.xps.XpsMetadata,kotlin.Unit>){}[0]
+    final fun movePage(kotlin/Int, kotlin/Int) // io.github.yuroyami.kitepdf.xps/XpsEditor.movePage|movePage(kotlin.Int;kotlin.Int){}[0]
+    final fun outline(kotlin.collections/List<io.github.yuroyami.kitepdf.xps/XpsOutlineItem>) // io.github.yuroyami.kitepdf.xps/XpsEditor.outline|outline(kotlin.collections.List<io.github.yuroyami.kitepdf.xps.XpsOutlineItem>){}[0]
+    final fun removePage(kotlin/Int) // io.github.yuroyami.kitepdf.xps/XpsEditor.removePage|removePage(kotlin.Int){}[0]
+    final fun resizePage(kotlin/Int, kotlin/Double, kotlin/Double, io.github.yuroyami.kitecanvas.vector/KiteMatrix? = ...) // io.github.yuroyami.kitepdf.xps/XpsEditor.resizePage|resizePage(kotlin.Int;kotlin.Double;kotlin.Double;io.github.yuroyami.kitecanvas.vector.KiteMatrix?){}[0]
+    final fun save(): kotlin/ByteArray // io.github.yuroyami.kitepdf.xps/XpsEditor.save|save(){}[0]
+    final fun saveTo(io.github.yuroyami.kitepdf.core/KiteByteSink) // io.github.yuroyami.kitepdf.xps/XpsEditor.saveTo|saveTo(io.github.yuroyami.kitepdf.core.KiteByteSink){}[0]
+    final fun setPageOrder(kotlin.collections/List<kotlin/Int>) // io.github.yuroyami.kitepdf.xps/XpsEditor.setPageOrder|setPageOrder(kotlin.collections.List<kotlin.Int>){}[0]
+    final fun signatureRequest(io.github.yuroyami.kitepdf.xps/XpsSignatureRequest) // io.github.yuroyami.kitepdf.xps/XpsEditor.signatureRequest|signatureRequest(io.github.yuroyami.kitepdf.xps.XpsSignatureRequest){}[0]
+    final fun stampAbove(kotlin/Int, kotlin/Function1<io.github.yuroyami.kitepdf.xps/XpsPageScope, kotlin/Unit>) // io.github.yuroyami.kitepdf.xps/XpsEditor.stampAbove|stampAbove(kotlin.Int;kotlin.Function1<io.github.yuroyami.kitepdf.xps.XpsPageScope,kotlin.Unit>){}[0]
+    final fun stampBelow(kotlin/Int, kotlin/Function1<io.github.yuroyami.kitepdf.xps/XpsPageScope, kotlin/Unit>) // io.github.yuroyami.kitepdf.xps/XpsEditor.stampBelow|stampBelow(kotlin.Int;kotlin.Function1<io.github.yuroyami.kitepdf.xps.XpsPageScope,kotlin.Unit>){}[0]
+}
+
+final class io.github.yuroyami.kitepdf.xps/XpsGlyph { // io.github.yuroyami.kitepdf.xps/XpsGlyph|null[0]
+    constructor <init>(kotlin/Int, kotlin/String, kotlin/Double, kotlin/Double = ..., kotlin/Double = ...) // io.github.yuroyami.kitepdf.xps/XpsGlyph.<init>|<init>(kotlin.Int;kotlin.String;kotlin.Double;kotlin.Double;kotlin.Double){}[0]
+
+    final val advance // io.github.yuroyami.kitepdf.xps/XpsGlyph.advance|{}advance[0]
+        final fun <get-advance>(): kotlin/Double // io.github.yuroyami.kitepdf.xps/XpsGlyph.advance.<get-advance>|<get-advance>(){}[0]
+    final val gid // io.github.yuroyami.kitepdf.xps/XpsGlyph.gid|{}gid[0]
+        final fun <get-gid>(): kotlin/Int // io.github.yuroyami.kitepdf.xps/XpsGlyph.gid.<get-gid>|<get-gid>(){}[0]
+    final val text // io.github.yuroyami.kitepdf.xps/XpsGlyph.text|{}text[0]
+        final fun <get-text>(): kotlin/String // io.github.yuroyami.kitepdf.xps/XpsGlyph.text.<get-text>|<get-text>(){}[0]
+    final val xOffset // io.github.yuroyami.kitepdf.xps/XpsGlyph.xOffset|{}xOffset[0]
+        final fun <get-xOffset>(): kotlin/Double // io.github.yuroyami.kitepdf.xps/XpsGlyph.xOffset.<get-xOffset>|<get-xOffset>(){}[0]
+    final val yOffset // io.github.yuroyami.kitepdf.xps/XpsGlyph.yOffset|{}yOffset[0]
+        final fun <get-yOffset>(): kotlin/Double // io.github.yuroyami.kitepdf.xps/XpsGlyph.yOffset.<get-yOffset>|<get-yOffset>(){}[0]
+}
+
+final class io.github.yuroyami.kitepdf.xps/XpsGradientStop { // io.github.yuroyami.kitepdf.xps/XpsGradientStop|null[0]
+    constructor <init>(kotlin/Double, io.github.yuroyami.kitepdf.core.render/RgbColor, kotlin/Double = ...) // io.github.yuroyami.kitepdf.xps/XpsGradientStop.<init>|<init>(kotlin.Double;io.github.yuroyami.kitepdf.core.render.RgbColor;kotlin.Double){}[0]
+
+    final val alpha // io.github.yuroyami.kitepdf.xps/XpsGradientStop.alpha|{}alpha[0]
+        final fun <get-alpha>(): kotlin/Double // io.github.yuroyami.kitepdf.xps/XpsGradientStop.alpha.<get-alpha>|<get-alpha>(){}[0]
+    final val color // io.github.yuroyami.kitepdf.xps/XpsGradientStop.color|{}color[0]
+        final fun <get-color>(): io.github.yuroyami.kitepdf.core.render/RgbColor // io.github.yuroyami.kitepdf.xps/XpsGradientStop.color.<get-color>|<get-color>(){}[0]
+    final val offset // io.github.yuroyami.kitepdf.xps/XpsGradientStop.offset|{}offset[0]
+        final fun <get-offset>(): kotlin/Double // io.github.yuroyami.kitepdf.xps/XpsGradientStop.offset.<get-offset>|<get-offset>(){}[0]
+}
+
+final class io.github.yuroyami.kitepdf.xps/XpsImage { // io.github.yuroyami.kitepdf.xps/XpsImage|null[0]
+    final val height // io.github.yuroyami.kitepdf.xps/XpsImage.height|{}height[0]
+        final fun <get-height>(): kotlin/Int // io.github.yuroyami.kitepdf.xps/XpsImage.height.<get-height>|<get-height>(){}[0]
+    final val width // io.github.yuroyami.kitepdf.xps/XpsImage.width|{}width[0]
+        final fun <get-width>(): kotlin/Int // io.github.yuroyami.kitepdf.xps/XpsImage.width.<get-width>|<get-width>(){}[0]
+
+    final object Companion { // io.github.yuroyami.kitepdf.xps/XpsImage.Companion|null[0]
+        final fun of(kotlin/ByteArray): io.github.yuroyami.kitepdf.xps/XpsImage // io.github.yuroyami.kitepdf.xps/XpsImage.Companion.of|of(kotlin.ByteArray){}[0]
+    }
+}
+
+final class io.github.yuroyami.kitepdf.xps/XpsMetadata { // io.github.yuroyami.kitepdf.xps/XpsMetadata|null[0]
+    constructor <init>() // io.github.yuroyami.kitepdf.xps/XpsMetadata.<init>|<init>(){}[0]
+
+    final val authors // io.github.yuroyami.kitepdf.xps/XpsMetadata.authors|{}authors[0]
+        final fun <get-authors>(): kotlin.collections/MutableList<kotlin/String> // io.github.yuroyami.kitepdf.xps/XpsMetadata.authors.<get-authors>|<get-authors>(){}[0]
+    final val keywords // io.github.yuroyami.kitepdf.xps/XpsMetadata.keywords|{}keywords[0]
+        final fun <get-keywords>(): kotlin.collections/MutableList<kotlin/String> // io.github.yuroyami.kitepdf.xps/XpsMetadata.keywords.<get-keywords>|<get-keywords>(){}[0]
+
+    final var category // io.github.yuroyami.kitepdf.xps/XpsMetadata.category|{}category[0]
+        final fun <get-category>(): kotlin/String? // io.github.yuroyami.kitepdf.xps/XpsMetadata.category.<get-category>|<get-category>(){}[0]
+        final fun <set-category>(kotlin/String?) // io.github.yuroyami.kitepdf.xps/XpsMetadata.category.<set-category>|<set-category>(kotlin.String?){}[0]
+    final var contentStatus // io.github.yuroyami.kitepdf.xps/XpsMetadata.contentStatus|{}contentStatus[0]
+        final fun <get-contentStatus>(): kotlin/String? // io.github.yuroyami.kitepdf.xps/XpsMetadata.contentStatus.<get-contentStatus>|<get-contentStatus>(){}[0]
+        final fun <set-contentStatus>(kotlin/String?) // io.github.yuroyami.kitepdf.xps/XpsMetadata.contentStatus.<set-contentStatus>|<set-contentStatus>(kotlin.String?){}[0]
+    final var created // io.github.yuroyami.kitepdf.xps/XpsMetadata.created|{}created[0]
+        final fun <get-created>(): kotlin/Long? // io.github.yuroyami.kitepdf.xps/XpsMetadata.created.<get-created>|<get-created>(){}[0]
+        final fun <set-created>(kotlin/Long?) // io.github.yuroyami.kitepdf.xps/XpsMetadata.created.<set-created>|<set-created>(kotlin.Long?){}[0]
+    final var description // io.github.yuroyami.kitepdf.xps/XpsMetadata.description|{}description[0]
+        final fun <get-description>(): kotlin/String? // io.github.yuroyami.kitepdf.xps/XpsMetadata.description.<get-description>|<get-description>(){}[0]
+        final fun <set-description>(kotlin/String?) // io.github.yuroyami.kitepdf.xps/XpsMetadata.description.<set-description>|<set-description>(kotlin.String?){}[0]
+    final var identifier // io.github.yuroyami.kitepdf.xps/XpsMetadata.identifier|{}identifier[0]
+        final fun <get-identifier>(): kotlin/String? // io.github.yuroyami.kitepdf.xps/XpsMetadata.identifier.<get-identifier>|<get-identifier>(){}[0]
+        final fun <set-identifier>(kotlin/String?) // io.github.yuroyami.kitepdf.xps/XpsMetadata.identifier.<set-identifier>|<set-identifier>(kotlin.String?){}[0]
+    final var language // io.github.yuroyami.kitepdf.xps/XpsMetadata.language|{}language[0]
+        final fun <get-language>(): kotlin/String? // io.github.yuroyami.kitepdf.xps/XpsMetadata.language.<get-language>|<get-language>(){}[0]
+        final fun <set-language>(kotlin/String?) // io.github.yuroyami.kitepdf.xps/XpsMetadata.language.<set-language>|<set-language>(kotlin.String?){}[0]
+    final var lastModifiedBy // io.github.yuroyami.kitepdf.xps/XpsMetadata.lastModifiedBy|{}lastModifiedBy[0]
+        final fun <get-lastModifiedBy>(): kotlin/String? // io.github.yuroyami.kitepdf.xps/XpsMetadata.lastModifiedBy.<get-lastModifiedBy>|<get-lastModifiedBy>(){}[0]
+        final fun <set-lastModifiedBy>(kotlin/String?) // io.github.yuroyami.kitepdf.xps/XpsMetadata.lastModifiedBy.<set-lastModifiedBy>|<set-lastModifiedBy>(kotlin.String?){}[0]
+    final var lastPrinted // io.github.yuroyami.kitepdf.xps/XpsMetadata.lastPrinted|{}lastPrinted[0]
+        final fun <get-lastPrinted>(): kotlin/Long? // io.github.yuroyami.kitepdf.xps/XpsMetadata.lastPrinted.<get-lastPrinted>|<get-lastPrinted>(){}[0]
+        final fun <set-lastPrinted>(kotlin/Long?) // io.github.yuroyami.kitepdf.xps/XpsMetadata.lastPrinted.<set-lastPrinted>|<set-lastPrinted>(kotlin.Long?){}[0]
+    final var modified // io.github.yuroyami.kitepdf.xps/XpsMetadata.modified|{}modified[0]
+        final fun <get-modified>(): kotlin/Long? // io.github.yuroyami.kitepdf.xps/XpsMetadata.modified.<get-modified>|<get-modified>(){}[0]
+        final fun <set-modified>(kotlin/Long?) // io.github.yuroyami.kitepdf.xps/XpsMetadata.modified.<set-modified>|<set-modified>(kotlin.Long?){}[0]
+    final var revision // io.github.yuroyami.kitepdf.xps/XpsMetadata.revision|{}revision[0]
+        final fun <get-revision>(): kotlin/String? // io.github.yuroyami.kitepdf.xps/XpsMetadata.revision.<get-revision>|<get-revision>(){}[0]
+        final fun <set-revision>(kotlin/String?) // io.github.yuroyami.kitepdf.xps/XpsMetadata.revision.<set-revision>|<set-revision>(kotlin.String?){}[0]
+    final var subject // io.github.yuroyami.kitepdf.xps/XpsMetadata.subject|{}subject[0]
+        final fun <get-subject>(): kotlin/String? // io.github.yuroyami.kitepdf.xps/XpsMetadata.subject.<get-subject>|<get-subject>(){}[0]
+        final fun <set-subject>(kotlin/String?) // io.github.yuroyami.kitepdf.xps/XpsMetadata.subject.<set-subject>|<set-subject>(kotlin.String?){}[0]
+    final var title // io.github.yuroyami.kitepdf.xps/XpsMetadata.title|{}title[0]
+        final fun <get-title>(): kotlin/String? // io.github.yuroyami.kitepdf.xps/XpsMetadata.title.<get-title>|<get-title>(){}[0]
+        final fun <set-title>(kotlin/String?) // io.github.yuroyami.kitepdf.xps/XpsMetadata.title.<set-title>|<set-title>(kotlin.String?){}[0]
+    final var version // io.github.yuroyami.kitepdf.xps/XpsMetadata.version|{}version[0]
+        final fun <get-version>(): kotlin/String? // io.github.yuroyami.kitepdf.xps/XpsMetadata.version.<get-version>|<get-version>(){}[0]
+        final fun <set-version>(kotlin/String?) // io.github.yuroyami.kitepdf.xps/XpsMetadata.version.<set-version>|<set-version>(kotlin.String?){}[0]
+}
+
+final class io.github.yuroyami.kitepdf.xps/XpsOutlineItem { // io.github.yuroyami.kitepdf.xps/XpsOutlineItem|null[0]
+    constructor <init>(kotlin/String, io.github.yuroyami.kitepdf.xps/XpsLink?, kotlin.collections/List<io.github.yuroyami.kitepdf.xps/XpsOutlineItem> = ...) // io.github.yuroyami.kitepdf.xps/XpsOutlineItem.<init>|<init>(kotlin.String;io.github.yuroyami.kitepdf.xps.XpsLink?;kotlin.collections.List<io.github.yuroyami.kitepdf.xps.XpsOutlineItem>){}[0]
+
+    final val children // io.github.yuroyami.kitepdf.xps/XpsOutlineItem.children|{}children[0]
+        final fun <get-children>(): kotlin.collections/List<io.github.yuroyami.kitepdf.xps/XpsOutlineItem> // io.github.yuroyami.kitepdf.xps/XpsOutlineItem.children.<get-children>|<get-children>(){}[0]
+    final val target // io.github.yuroyami.kitepdf.xps/XpsOutlineItem.target|{}target[0]
+        final fun <get-target>(): io.github.yuroyami.kitepdf.xps/XpsLink? // io.github.yuroyami.kitepdf.xps/XpsOutlineItem.target.<get-target>|<get-target>(){}[0]
+    final val title // io.github.yuroyami.kitepdf.xps/XpsOutlineItem.title|{}title[0]
+        final fun <get-title>(): kotlin/String // io.github.yuroyami.kitepdf.xps/XpsOutlineItem.title.<get-title>|<get-title>(){}[0]
 }
 
 final class io.github.yuroyami.kitepdf.xps/XpsPage : io.github.yuroyami.kitepdf.core/KitePage { // io.github.yuroyami.kitepdf.xps/XpsPage|null[0]
@@ -32,7 +332,301 @@ final class io.github.yuroyami.kitepdf.xps/XpsPage : io.github.yuroyami.kitepdf.
         final fun <get-hyperlinks>(): kotlin.collections/List<io.github.yuroyami.kitepdf.core/KiteLink> // io.github.yuroyami.kitepdf.xps/XpsPage.hyperlinks.<get-hyperlinks>|<get-hyperlinks>(){}[0]
 
     final fun displayToDeviceBase(): io.github.yuroyami.kitecanvas.vector/KiteMatrix // io.github.yuroyami.kitepdf.xps/XpsPage.displayToDeviceBase|displayToDeviceBase(){}[0]
+    final fun readingOrder(): kotlin.collections/List<io.github.yuroyami.kitepdf.core/KiteReadingItem> // io.github.yuroyami.kitepdf.xps/XpsPage.readingOrder|readingOrder(){}[0]
     final fun renderTo(io.github.yuroyami.kitepdf.core.render/KiteCanvas, io.github.yuroyami.kitecanvas.vector/KiteMatrix) // io.github.yuroyami.kitepdf.xps/XpsPage.renderTo|renderTo(io.github.yuroyami.kitepdf.core.render.KiteCanvas;io.github.yuroyami.kitecanvas.vector.KiteMatrix){}[0]
     final fun renderTo(io.github.yuroyami.kitepdf.core.render/KiteCanvas, io.github.yuroyami.kitecanvas.vector/KiteMatrix, io.github.yuroyami.kitepdf.core/KiteCancellation) // io.github.yuroyami.kitepdf.xps/XpsPage.renderTo|renderTo(io.github.yuroyami.kitepdf.core.render.KiteCanvas;io.github.yuroyami.kitecanvas.vector.KiteMatrix;io.github.yuroyami.kitepdf.core.KiteCancellation){}[0]
     final fun textContent(): io.github.yuroyami.kitepdf.core/KiteStructuredText // io.github.yuroyami.kitepdf.xps/XpsPage.textContent|textContent(){}[0]
+}
+
+final class io.github.yuroyami.kitepdf.xps/XpsPageLink { // io.github.yuroyami.kitepdf.xps/XpsPageLink|null[0]
+    constructor <init>(io.github.yuroyami.kitepdf.core/KiteRectangle, io.github.yuroyami.kitepdf.xps/XpsLink) // io.github.yuroyami.kitepdf.xps/XpsPageLink.<init>|<init>(io.github.yuroyami.kitepdf.core.KiteRectangle;io.github.yuroyami.kitepdf.xps.XpsLink){}[0]
+
+    final val rect // io.github.yuroyami.kitepdf.xps/XpsPageLink.rect|{}rect[0]
+        final fun <get-rect>(): io.github.yuroyami.kitepdf.core/KiteRectangle // io.github.yuroyami.kitepdf.xps/XpsPageLink.rect.<get-rect>|<get-rect>(){}[0]
+    final val target // io.github.yuroyami.kitepdf.xps/XpsPageLink.target|{}target[0]
+        final fun <get-target>(): io.github.yuroyami.kitepdf.xps/XpsLink // io.github.yuroyami.kitepdf.xps/XpsPageLink.target.<get-target>|<get-target>(){}[0]
+}
+
+final class io.github.yuroyami.kitepdf.xps/XpsPageScope { // io.github.yuroyami.kitepdf.xps/XpsPageScope|null[0]
+    final val height // io.github.yuroyami.kitepdf.xps/XpsPageScope.height|{}height[0]
+        final fun <get-height>(): kotlin/Double // io.github.yuroyami.kitepdf.xps/XpsPageScope.height.<get-height>|<get-height>(){}[0]
+    final val width // io.github.yuroyami.kitepdf.xps/XpsPageScope.width|{}width[0]
+        final fun <get-width>(): kotlin/Double // io.github.yuroyami.kitepdf.xps/XpsPageScope.width.<get-width>|<get-width>(){}[0]
+
+    final var bleedBox // io.github.yuroyami.kitepdf.xps/XpsPageScope.bleedBox|{}bleedBox[0]
+        final fun <get-bleedBox>(): io.github.yuroyami.kitepdf.core/KiteRectangle? // io.github.yuroyami.kitepdf.xps/XpsPageScope.bleedBox.<get-bleedBox>|<get-bleedBox>(){}[0]
+        final fun <set-bleedBox>(io.github.yuroyami.kitepdf.core/KiteRectangle?) // io.github.yuroyami.kitepdf.xps/XpsPageScope.bleedBox.<set-bleedBox>|<set-bleedBox>(io.github.yuroyami.kitepdf.core.KiteRectangle?){}[0]
+    final var contentBox // io.github.yuroyami.kitepdf.xps/XpsPageScope.contentBox|{}contentBox[0]
+        final fun <get-contentBox>(): io.github.yuroyami.kitepdf.core/KiteRectangle? // io.github.yuroyami.kitepdf.xps/XpsPageScope.contentBox.<get-contentBox>|<get-contentBox>(){}[0]
+        final fun <set-contentBox>(io.github.yuroyami.kitepdf.core/KiteRectangle?) // io.github.yuroyami.kitepdf.xps/XpsPageScope.contentBox.<set-contentBox>|<set-contentBox>(io.github.yuroyami.kitepdf.core.KiteRectangle?){}[0]
+    final var language // io.github.yuroyami.kitepdf.xps/XpsPageScope.language|{}language[0]
+        final fun <get-language>(): kotlin/String? // io.github.yuroyami.kitepdf.xps/XpsPageScope.language.<get-language>|<get-language>(){}[0]
+        final fun <set-language>(kotlin/String?) // io.github.yuroyami.kitepdf.xps/XpsPageScope.language.<set-language>|<set-language>(kotlin.String?){}[0]
+    final var name // io.github.yuroyami.kitepdf.xps/XpsPageScope.name|{}name[0]
+        final fun <get-name>(): kotlin/String? // io.github.yuroyami.kitepdf.xps/XpsPageScope.name.<get-name>|<get-name>(){}[0]
+        final fun <set-name>(kotlin/String?) // io.github.yuroyami.kitepdf.xps/XpsPageScope.name.<set-name>|<set-name>(kotlin.String?){}[0]
+    final var printTicket // io.github.yuroyami.kitepdf.xps/XpsPageScope.printTicket|{}printTicket[0]
+        final fun <get-printTicket>(): kotlin/ByteArray? // io.github.yuroyami.kitepdf.xps/XpsPageScope.printTicket.<get-printTicket>|<get-printTicket>(){}[0]
+        final fun <set-printTicket>(kotlin/ByteArray?) // io.github.yuroyami.kitepdf.xps/XpsPageScope.printTicket.<set-printTicket>|<set-printTicket>(kotlin.ByteArray?){}[0]
+
+    final fun block(io.github.yuroyami.kitepdf.xps/XpsBlock, kotlin/Int = ..., kotlin/Int = ..., kotlin/Function1<io.github.yuroyami.kitepdf.xps/XpsPageScope, kotlin/Unit>) // io.github.yuroyami.kitepdf.xps/XpsPageScope.block|block(io.github.yuroyami.kitepdf.xps.XpsBlock;kotlin.Int;kotlin.Int;kotlin.Function1<io.github.yuroyami.kitepdf.xps.XpsPageScope,kotlin.Unit>){}[0]
+    final fun canvas(io.github.yuroyami.kitepdf.core/KiteRectangle = ..., kotlin/Function1<io.github.yuroyami.kitepdf.xps/XpsCanvas, kotlin/Unit>) // io.github.yuroyami.kitepdf.xps/XpsPageScope.canvas|canvas(io.github.yuroyami.kitepdf.core.KiteRectangle;kotlin.Function1<io.github.yuroyami.kitepdf.xps.XpsCanvas,kotlin.Unit>){}[0]
+    final fun font(kotlin/ByteArray): io.github.yuroyami.kitepdf.xps/XpsTypeface // io.github.yuroyami.kitepdf.xps/XpsPageScope.font|font(kotlin.ByteArray){}[0]
+    final fun glyphs(kotlin.collections/List<io.github.yuroyami.kitepdf.xps/XpsGlyph>, kotlin/Double, kotlin/Double, io.github.yuroyami.kitepdf.xps/XpsTypeface, kotlin/Double, io.github.yuroyami.kitepdf.xps/XpsBrush = ..., io.github.yuroyami.kitepdf.xps/XpsStyleSimulation = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/String? = ..., kotlin/String? = ...) // io.github.yuroyami.kitepdf.xps/XpsPageScope.glyphs|glyphs(kotlin.collections.List<io.github.yuroyami.kitepdf.xps.XpsGlyph>;kotlin.Double;kotlin.Double;io.github.yuroyami.kitepdf.xps.XpsTypeface;kotlin.Double;io.github.yuroyami.kitepdf.xps.XpsBrush;io.github.yuroyami.kitepdf.xps.XpsStyleSimulation;kotlin.Boolean;kotlin.Boolean;kotlin.String?;kotlin.String?){}[0]
+    final fun group(kotlin/Double = ..., io.github.yuroyami.kitepdf.xps/XpsBrush? = ..., io.github.yuroyami.kitecanvas.vector/KitePath? = ..., kotlin/Boolean = ..., io.github.yuroyami.kitecanvas.vector/KiteMatrix? = ..., kotlin/String? = ..., kotlin/String? = ..., kotlin/String? = ..., kotlin/Function1<io.github.yuroyami.kitepdf.xps/XpsPageScope, kotlin/Unit>) // io.github.yuroyami.kitepdf.xps/XpsPageScope.group|group(kotlin.Double;io.github.yuroyami.kitepdf.xps.XpsBrush?;io.github.yuroyami.kitecanvas.vector.KitePath?;kotlin.Boolean;io.github.yuroyami.kitecanvas.vector.KiteMatrix?;kotlin.String?;kotlin.String?;kotlin.String?;kotlin.Function1<io.github.yuroyami.kitepdf.xps.XpsPageScope,kotlin.Unit>){}[0]
+    final fun image(io.github.yuroyami.kitepdf.xps/XpsImage, kotlin/Double, kotlin/Double, kotlin/Double, kotlin/Double, kotlin/String? = ..., kotlin/String? = ..., kotlin/String? = ...) // io.github.yuroyami.kitepdf.xps/XpsPageScope.image|image(io.github.yuroyami.kitepdf.xps.XpsImage;kotlin.Double;kotlin.Double;kotlin.Double;kotlin.Double;kotlin.String?;kotlin.String?;kotlin.String?){}[0]
+    final fun image(kotlin/ByteArray, kotlin/Double, kotlin/Double, kotlin/Double, kotlin/Double, kotlin/String? = ..., kotlin/String? = ..., kotlin/String? = ...) // io.github.yuroyami.kitepdf.xps/XpsPageScope.image|image(kotlin.ByteArray;kotlin.Double;kotlin.Double;kotlin.Double;kotlin.Double;kotlin.String?;kotlin.String?;kotlin.String?){}[0]
+    final fun link(io.github.yuroyami.kitepdf.xps/XpsLink, kotlin/Function1<io.github.yuroyami.kitepdf.xps/XpsPageScope, kotlin/Unit>) // io.github.yuroyami.kitepdf.xps/XpsPageScope.link|link(io.github.yuroyami.kitepdf.xps.XpsLink;kotlin.Function1<io.github.yuroyami.kitepdf.xps.XpsPageScope,kotlin.Unit>){}[0]
+    final fun link(kotlin/String, kotlin/Function1<io.github.yuroyami.kitepdf.xps/XpsPageScope, kotlin/Unit>) // io.github.yuroyami.kitepdf.xps/XpsPageScope.link|link(kotlin.String;kotlin.Function1<io.github.yuroyami.kitepdf.xps.XpsPageScope,kotlin.Unit>){}[0]
+    final fun page(io.github.yuroyami.kitepdf.core/KitePage, kotlin/Double = ..., kotlin/Double = ..., kotlin/Double = ...) // io.github.yuroyami.kitepdf.xps/XpsPageScope.page|page(io.github.yuroyami.kitepdf.core.KitePage;kotlin.Double;kotlin.Double;kotlin.Double){}[0]
+    final fun path(io.github.yuroyami.kitecanvas.vector/KitePath, io.github.yuroyami.kitepdf.xps/XpsBrush? = ..., io.github.yuroyami.kitepdf.xps/XpsStroke? = ..., kotlin/Boolean = ..., kotlin/String? = ..., kotlin/String? = ..., kotlin/String? = ...) // io.github.yuroyami.kitepdf.xps/XpsPageScope.path|path(io.github.yuroyami.kitecanvas.vector.KitePath;io.github.yuroyami.kitepdf.xps.XpsBrush?;io.github.yuroyami.kitepdf.xps.XpsStroke?;kotlin.Boolean;kotlin.String?;kotlin.String?;kotlin.String?){}[0]
+    final fun path(kotlin/String, io.github.yuroyami.kitepdf.xps/XpsBrush? = ..., io.github.yuroyami.kitepdf.xps/XpsStroke? = ..., kotlin/String? = ..., kotlin/String? = ..., kotlin/String? = ...) // io.github.yuroyami.kitepdf.xps/XpsPageScope.path|path(kotlin.String;io.github.yuroyami.kitepdf.xps.XpsBrush?;io.github.yuroyami.kitepdf.xps.XpsStroke?;kotlin.String?;kotlin.String?;kotlin.String?){}[0]
+    final fun rectangle(kotlin/Double, kotlin/Double, kotlin/Double, kotlin/Double, io.github.yuroyami.kitepdf.xps/XpsBrush? = ..., io.github.yuroyami.kitepdf.xps/XpsStroke? = ..., kotlin/String? = ...) // io.github.yuroyami.kitepdf.xps/XpsPageScope.rectangle|rectangle(kotlin.Double;kotlin.Double;kotlin.Double;kotlin.Double;io.github.yuroyami.kitepdf.xps.XpsBrush?;io.github.yuroyami.kitepdf.xps.XpsStroke?;kotlin.String?){}[0]
+    final fun shared(io.github.yuroyami.kitepdf.xps/XpsBrush): io.github.yuroyami.kitepdf.xps/XpsBrush // io.github.yuroyami.kitepdf.xps/XpsPageScope.shared|shared(io.github.yuroyami.kitepdf.xps.XpsBrush){}[0]
+    final fun text(kotlin/String, kotlin/Double, kotlin/Double, io.github.yuroyami.kitepdf.xps/XpsTypeface, kotlin/Double, io.github.yuroyami.kitepdf.xps/XpsBrush = ..., io.github.yuroyami.kitepdf.xps/XpsStyleSimulation = ..., kotlin/Boolean = ..., kotlin/Boolean? = ..., kotlin/String? = ...): kotlin/Double // io.github.yuroyami.kitepdf.xps/XpsPageScope.text|text(kotlin.String;kotlin.Double;kotlin.Double;io.github.yuroyami.kitepdf.xps.XpsTypeface;kotlin.Double;io.github.yuroyami.kitepdf.xps.XpsBrush;io.github.yuroyami.kitepdf.xps.XpsStyleSimulation;kotlin.Boolean;kotlin.Boolean?;kotlin.String?){}[0]
+    final fun textWidth(kotlin/String, io.github.yuroyami.kitepdf.xps/XpsTypeface, kotlin/Double, io.github.yuroyami.kitepdf.xps/XpsStyleSimulation = ..., kotlin/Boolean = ...): kotlin/Double // io.github.yuroyami.kitepdf.xps/XpsPageScope.textWidth|textWidth(kotlin.String;io.github.yuroyami.kitepdf.xps.XpsTypeface;kotlin.Double;io.github.yuroyami.kitepdf.xps.XpsStyleSimulation;kotlin.Boolean){}[0]
+}
+
+final class io.github.yuroyami.kitepdf.xps/XpsSignature { // io.github.yuroyami.kitepdf.xps/XpsSignature|null[0]
+    final val allowsMoreSignatures // io.github.yuroyami.kitepdf.xps/XpsSignature.allowsMoreSignatures|{}allowsMoreSignatures[0]
+        final fun <get-allowsMoreSignatures>(): kotlin/Boolean // io.github.yuroyami.kitepdf.xps/XpsSignature.allowsMoreSignatures.<get-allowsMoreSignatures>|<get-allowsMoreSignatures>(){}[0]
+    final val coversCoreProperties // io.github.yuroyami.kitepdf.xps/XpsSignature.coversCoreProperties|{}coversCoreProperties[0]
+        final fun <get-coversCoreProperties>(): kotlin/Boolean // io.github.yuroyami.kitepdf.xps/XpsSignature.coversCoreProperties.<get-coversCoreProperties>|<get-coversCoreProperties>(){}[0]
+    final val id // io.github.yuroyami.kitepdf.xps/XpsSignature.id|{}id[0]
+        final fun <get-id>(): kotlin/String? // io.github.yuroyami.kitepdf.xps/XpsSignature.id.<get-id>|<get-id>(){}[0]
+    final val parts // io.github.yuroyami.kitepdf.xps/XpsSignature.parts|{}parts[0]
+        final fun <get-parts>(): kotlin.collections/List<kotlin/String> // io.github.yuroyami.kitepdf.xps/XpsSignature.parts.<get-parts>|<get-parts>(){}[0]
+    final val request // io.github.yuroyami.kitepdf.xps/XpsSignature.request|{}request[0]
+        final fun <get-request>(): io.github.yuroyami.kitepdf.xps/XpsSignatureRequest? // io.github.yuroyami.kitepdf.xps/XpsSignature.request.<get-request>|<get-request>(){}[0]
+    final val signingTime // io.github.yuroyami.kitepdf.xps/XpsSignature.signingTime|{}signingTime[0]
+        final fun <get-signingTime>(): kotlin/Long? // io.github.yuroyami.kitepdf.xps/XpsSignature.signingTime.<get-signingTime>|<get-signingTime>(){}[0]
+
+    final fun toString(): kotlin/String // io.github.yuroyami.kitepdf.xps/XpsSignature.toString|toString(){}[0]
+    final fun validate(kotlin.collections/List<kotlin/ByteArray> = ..., kotlin.collections/List<kotlin/ByteArray> = ...): io.github.yuroyami.kitepdf.xps/XpsSignatureValidation // io.github.yuroyami.kitepdf.xps/XpsSignature.validate|validate(kotlin.collections.List<kotlin.ByteArray>;kotlin.collections.List<kotlin.ByteArray>){}[0]
+}
+
+final class io.github.yuroyami.kitepdf.xps/XpsSignatureRequest { // io.github.yuroyami.kitepdf.xps/XpsSignatureRequest|null[0]
+    constructor <init>(kotlin/String, kotlin/String? = ..., kotlin/String? = ..., kotlin/Long? = ..., kotlin/String? = ..., kotlin/Int? = ..., kotlin/Double = ..., kotlin/Double = ...) // io.github.yuroyami.kitepdf.xps/XpsSignatureRequest.<init>|<init>(kotlin.String;kotlin.String?;kotlin.String?;kotlin.Long?;kotlin.String?;kotlin.Int?;kotlin.Double;kotlin.Double){}[0]
+
+    final val id // io.github.yuroyami.kitepdf.xps/XpsSignatureRequest.id|{}id[0]
+        final fun <get-id>(): kotlin/String // io.github.yuroyami.kitepdf.xps/XpsSignatureRequest.id.<get-id>|<get-id>(){}[0]
+    final val intent // io.github.yuroyami.kitepdf.xps/XpsSignatureRequest.intent|{}intent[0]
+        final fun <get-intent>(): kotlin/String? // io.github.yuroyami.kitepdf.xps/XpsSignatureRequest.intent.<get-intent>|<get-intent>(){}[0]
+    final val location // io.github.yuroyami.kitepdf.xps/XpsSignatureRequest.location|{}location[0]
+        final fun <get-location>(): kotlin/String? // io.github.yuroyami.kitepdf.xps/XpsSignatureRequest.location.<get-location>|<get-location>(){}[0]
+    final val pageIndex // io.github.yuroyami.kitepdf.xps/XpsSignatureRequest.pageIndex|{}pageIndex[0]
+        final fun <get-pageIndex>(): kotlin/Int? // io.github.yuroyami.kitepdf.xps/XpsSignatureRequest.pageIndex.<get-pageIndex>|<get-pageIndex>(){}[0]
+    final val signBy // io.github.yuroyami.kitepdf.xps/XpsSignatureRequest.signBy|{}signBy[0]
+        final fun <get-signBy>(): kotlin/Long? // io.github.yuroyami.kitepdf.xps/XpsSignatureRequest.signBy.<get-signBy>|<get-signBy>(){}[0]
+    final val signerName // io.github.yuroyami.kitepdf.xps/XpsSignatureRequest.signerName|{}signerName[0]
+        final fun <get-signerName>(): kotlin/String? // io.github.yuroyami.kitepdf.xps/XpsSignatureRequest.signerName.<get-signerName>|<get-signerName>(){}[0]
+    final val x // io.github.yuroyami.kitepdf.xps/XpsSignatureRequest.x|{}x[0]
+        final fun <get-x>(): kotlin/Double // io.github.yuroyami.kitepdf.xps/XpsSignatureRequest.x.<get-x>|<get-x>(){}[0]
+    final val y // io.github.yuroyami.kitepdf.xps/XpsSignatureRequest.y|{}y[0]
+        final fun <get-y>(): kotlin/Double // io.github.yuroyami.kitepdf.xps/XpsSignatureRequest.y.<get-y>|<get-y>(){}[0]
+
+    final fun toString(): kotlin/String // io.github.yuroyami.kitepdf.xps/XpsSignatureRequest.toString|toString(){}[0]
+}
+
+final class io.github.yuroyami.kitepdf.xps/XpsSignatureValidation { // io.github.yuroyami.kitepdf.xps/XpsSignatureValidation|null[0]
+    final val certificatesValidAtSigning // io.github.yuroyami.kitepdf.xps/XpsSignatureValidation.certificatesValidAtSigning|{}certificatesValidAtSigning[0]
+        final fun <get-certificatesValidAtSigning>(): kotlin/Boolean? // io.github.yuroyami.kitepdf.xps/XpsSignatureValidation.certificatesValidAtSigning.<get-certificatesValidAtSigning>|<get-certificatesValidAtSigning>(){}[0]
+    final val chain // io.github.yuroyami.kitepdf.xps/XpsSignatureValidation.chain|{}chain[0]
+        final fun <get-chain>(): kotlin.collections/List<io.github.yuroyami.kitepdf.core/KiteCertificate> // io.github.yuroyami.kitepdf.xps/XpsSignatureValidation.chain.<get-chain>|<get-chain>(){}[0]
+    final val changedParts // io.github.yuroyami.kitepdf.xps/XpsSignatureValidation.changedParts|{}changedParts[0]
+        final fun <get-changedParts>(): kotlin.collections/List<kotlin/String> // io.github.yuroyami.kitepdf.xps/XpsSignatureValidation.changedParts.<get-changedParts>|<get-changedParts>(){}[0]
+    final val detail // io.github.yuroyami.kitepdf.xps/XpsSignatureValidation.detail|{}detail[0]
+        final fun <get-detail>(): kotlin/String? // io.github.yuroyami.kitepdf.xps/XpsSignatureValidation.detail.<get-detail>|<get-detail>(){}[0]
+    final val isTrusted // io.github.yuroyami.kitepdf.xps/XpsSignatureValidation.isTrusted|{}isTrusted[0]
+        final fun <get-isTrusted>(): kotlin/Boolean // io.github.yuroyami.kitepdf.xps/XpsSignatureValidation.isTrusted.<get-isTrusted>|<get-isTrusted>(){}[0]
+    final val missingParts // io.github.yuroyami.kitepdf.xps/XpsSignatureValidation.missingParts|{}missingParts[0]
+        final fun <get-missingParts>(): kotlin.collections/List<kotlin/String> // io.github.yuroyami.kitepdf.xps/XpsSignatureValidation.missingParts.<get-missingParts>|<get-missingParts>(){}[0]
+    final val signer // io.github.yuroyami.kitepdf.xps/XpsSignatureValidation.signer|{}signer[0]
+        final fun <get-signer>(): io.github.yuroyami.kitepdf.core/KiteCertificate? // io.github.yuroyami.kitepdf.xps/XpsSignatureValidation.signer.<get-signer>|<get-signer>(){}[0]
+    final val state // io.github.yuroyami.kitepdf.xps/XpsSignatureValidation.state|{}state[0]
+        final fun <get-state>(): io.github.yuroyami.kitepdf.xps/XpsSignatureState // io.github.yuroyami.kitepdf.xps/XpsSignatureValidation.state.<get-state>|<get-state>(){}[0]
+    final val status // io.github.yuroyami.kitepdf.xps/XpsSignatureValidation.status|{}status[0]
+        final fun <get-status>(): io.github.yuroyami.kitepdf.core/KiteSignatureStatus // io.github.yuroyami.kitepdf.xps/XpsSignatureValidation.status.<get-status>|<get-status>(){}[0]
+    final val unsignedParts // io.github.yuroyami.kitepdf.xps/XpsSignatureValidation.unsignedParts|{}unsignedParts[0]
+        final fun <get-unsignedParts>(): kotlin.collections/List<kotlin/String> // io.github.yuroyami.kitepdf.xps/XpsSignatureValidation.unsignedParts.<get-unsignedParts>|<get-unsignedParts>(){}[0]
+
+    final fun toString(): kotlin/String // io.github.yuroyami.kitepdf.xps/XpsSignatureValidation.toString|toString(){}[0]
+}
+
+final class io.github.yuroyami.kitepdf.xps/XpsSigner { // io.github.yuroyami.kitepdf.xps/XpsSigner|null[0]
+    constructor <init>(io.github.yuroyami.kitepdf.xps/XpsDocument, kotlin.collections/List<kotlin/ByteArray>, kotlin/Long, io.github.yuroyami.kitepdf.core/KiteSignatureMethod? = ..., io.github.yuroyami.kitepdf.xps/XpsSignatureRequest? = ..., kotlin/Boolean = ..., kotlin/Boolean = ...) // io.github.yuroyami.kitepdf.xps/XpsSigner.<init>|<init>(io.github.yuroyami.kitepdf.xps.XpsDocument;kotlin.collections.List<kotlin.ByteArray>;kotlin.Long;io.github.yuroyami.kitepdf.core.KiteSignatureMethod?;io.github.yuroyami.kitepdf.xps.XpsSignatureRequest?;kotlin.Boolean;kotlin.Boolean){}[0]
+
+    final val brokenSignatures // io.github.yuroyami.kitepdf.xps/XpsSigner.brokenSignatures|{}brokenSignatures[0]
+        final fun <get-brokenSignatures>(): kotlin.collections/List<io.github.yuroyami.kitepdf.xps/XpsSignature> // io.github.yuroyami.kitepdf.xps/XpsSigner.brokenSignatures.<get-brokenSignatures>|<get-brokenSignatures>(){}[0]
+    final val method // io.github.yuroyami.kitepdf.xps/XpsSigner.method|{}method[0]
+        final fun <get-method>(): io.github.yuroyami.kitepdf.core/KiteSignatureMethod // io.github.yuroyami.kitepdf.xps/XpsSigner.method.<get-method>|<get-method>(){}[0]
+    final val signedBytes // io.github.yuroyami.kitepdf.xps/XpsSigner.signedBytes|{}signedBytes[0]
+        final fun <get-signedBytes>(): kotlin/ByteArray // io.github.yuroyami.kitepdf.xps/XpsSigner.signedBytes.<get-signedBytes>|<get-signedBytes>(){}[0]
+
+    final fun embed(kotlin/ByteArray): kotlin/ByteArray // io.github.yuroyami.kitepdf.xps/XpsSigner.embed|embed(kotlin.ByteArray){}[0]
+    final fun embedTo(kotlin/ByteArray, io.github.yuroyami.kitepdf.core/KiteByteSink) // io.github.yuroyami.kitepdf.xps/XpsSigner.embedTo|embedTo(kotlin.ByteArray;io.github.yuroyami.kitepdf.core.KiteByteSink){}[0]
+}
+
+final class io.github.yuroyami.kitepdf.xps/XpsStroke { // io.github.yuroyami.kitepdf.xps/XpsStroke|null[0]
+    constructor <init>(io.github.yuroyami.kitepdf.core.render/RgbColor, kotlin/Double = ..., kotlin.collections/List<kotlin/Double>? = ..., io.github.yuroyami.kitepdf.xps/XpsLineCap = ..., io.github.yuroyami.kitepdf.xps/XpsLineJoin = ..., kotlin/Double = ...) // io.github.yuroyami.kitepdf.xps/XpsStroke.<init>|<init>(io.github.yuroyami.kitepdf.core.render.RgbColor;kotlin.Double;kotlin.collections.List<kotlin.Double>?;io.github.yuroyami.kitepdf.xps.XpsLineCap;io.github.yuroyami.kitepdf.xps.XpsLineJoin;kotlin.Double){}[0]
+    constructor <init>(io.github.yuroyami.kitepdf.xps/XpsBrush, kotlin/Double = ..., kotlin.collections/List<kotlin/Double>? = ..., kotlin/Double = ..., io.github.yuroyami.kitepdf.xps/XpsLineCap = ..., io.github.yuroyami.kitepdf.xps/XpsLineCap = ..., io.github.yuroyami.kitepdf.xps/XpsLineCap = ..., io.github.yuroyami.kitepdf.xps/XpsLineJoin = ..., kotlin/Double = ...) // io.github.yuroyami.kitepdf.xps/XpsStroke.<init>|<init>(io.github.yuroyami.kitepdf.xps.XpsBrush;kotlin.Double;kotlin.collections.List<kotlin.Double>?;kotlin.Double;io.github.yuroyami.kitepdf.xps.XpsLineCap;io.github.yuroyami.kitepdf.xps.XpsLineCap;io.github.yuroyami.kitepdf.xps.XpsLineCap;io.github.yuroyami.kitepdf.xps.XpsLineJoin;kotlin.Double){}[0]
+
+    final val brush // io.github.yuroyami.kitepdf.xps/XpsStroke.brush|{}brush[0]
+        final fun <get-brush>(): io.github.yuroyami.kitepdf.xps/XpsBrush // io.github.yuroyami.kitepdf.xps/XpsStroke.brush.<get-brush>|<get-brush>(){}[0]
+    final val dashCap // io.github.yuroyami.kitepdf.xps/XpsStroke.dashCap|{}dashCap[0]
+        final fun <get-dashCap>(): io.github.yuroyami.kitepdf.xps/XpsLineCap // io.github.yuroyami.kitepdf.xps/XpsStroke.dashCap.<get-dashCap>|<get-dashCap>(){}[0]
+    final val dashOffset // io.github.yuroyami.kitepdf.xps/XpsStroke.dashOffset|{}dashOffset[0]
+        final fun <get-dashOffset>(): kotlin/Double // io.github.yuroyami.kitepdf.xps/XpsStroke.dashOffset.<get-dashOffset>|<get-dashOffset>(){}[0]
+    final val dashes // io.github.yuroyami.kitepdf.xps/XpsStroke.dashes|{}dashes[0]
+        final fun <get-dashes>(): kotlin.collections/List<kotlin/Double>? // io.github.yuroyami.kitepdf.xps/XpsStroke.dashes.<get-dashes>|<get-dashes>(){}[0]
+    final val endCap // io.github.yuroyami.kitepdf.xps/XpsStroke.endCap|{}endCap[0]
+        final fun <get-endCap>(): io.github.yuroyami.kitepdf.xps/XpsLineCap // io.github.yuroyami.kitepdf.xps/XpsStroke.endCap.<get-endCap>|<get-endCap>(){}[0]
+    final val join // io.github.yuroyami.kitepdf.xps/XpsStroke.join|{}join[0]
+        final fun <get-join>(): io.github.yuroyami.kitepdf.xps/XpsLineJoin // io.github.yuroyami.kitepdf.xps/XpsStroke.join.<get-join>|<get-join>(){}[0]
+    final val miterLimit // io.github.yuroyami.kitepdf.xps/XpsStroke.miterLimit|{}miterLimit[0]
+        final fun <get-miterLimit>(): kotlin/Double // io.github.yuroyami.kitepdf.xps/XpsStroke.miterLimit.<get-miterLimit>|<get-miterLimit>(){}[0]
+    final val startCap // io.github.yuroyami.kitepdf.xps/XpsStroke.startCap|{}startCap[0]
+        final fun <get-startCap>(): io.github.yuroyami.kitepdf.xps/XpsLineCap // io.github.yuroyami.kitepdf.xps/XpsStroke.startCap.<get-startCap>|<get-startCap>(){}[0]
+    final val width // io.github.yuroyami.kitepdf.xps/XpsStroke.width|{}width[0]
+        final fun <get-width>(): kotlin/Double // io.github.yuroyami.kitepdf.xps/XpsStroke.width.<get-width>|<get-width>(){}[0]
+}
+
+final class io.github.yuroyami.kitepdf.xps/XpsTypeface { // io.github.yuroyami.kitepdf.xps/XpsTypeface|null[0]
+    final val glyphCount // io.github.yuroyami.kitepdf.xps/XpsTypeface.glyphCount|{}glyphCount[0]
+        final fun <get-glyphCount>(): kotlin/Int // io.github.yuroyami.kitepdf.xps/XpsTypeface.glyphCount.<get-glyphCount>|<get-glyphCount>(){}[0]
+
+    final fun advanceOf(kotlin/Int): kotlin/Double // io.github.yuroyami.kitepdf.xps/XpsTypeface.advanceOf|advanceOf(kotlin.Int){}[0]
+    final fun glyphOf(kotlin/Int): kotlin/Int // io.github.yuroyami.kitepdf.xps/XpsTypeface.glyphOf|glyphOf(kotlin.Int){}[0]
+
+    final object Companion { // io.github.yuroyami.kitepdf.xps/XpsTypeface.Companion|null[0]
+        final fun load(kotlin/ByteArray, kotlin/Int = ..., kotlin/Boolean = ...): io.github.yuroyami.kitepdf.xps/XpsTypeface // io.github.yuroyami.kitepdf.xps/XpsTypeface.Companion.load|load(kotlin.ByteArray;kotlin.Int;kotlin.Boolean){}[0]
+    }
+}
+
+sealed class io.github.yuroyami.kitepdf.xps/XpsBrush { // io.github.yuroyami.kitepdf.xps/XpsBrush|null[0]
+    abstract val opacity // io.github.yuroyami.kitepdf.xps/XpsBrush.opacity|{}opacity[0]
+        abstract fun <get-opacity>(): kotlin/Double // io.github.yuroyami.kitepdf.xps/XpsBrush.opacity.<get-opacity>|<get-opacity>(){}[0]
+    abstract val transform // io.github.yuroyami.kitepdf.xps/XpsBrush.transform|{}transform[0]
+        abstract fun <get-transform>(): io.github.yuroyami.kitecanvas.vector/KiteMatrix? // io.github.yuroyami.kitepdf.xps/XpsBrush.transform.<get-transform>|<get-transform>(){}[0]
+
+    final class Image : io.github.yuroyami.kitepdf.xps/XpsBrush { // io.github.yuroyami.kitepdf.xps/XpsBrush.Image|null[0]
+        constructor <init>(io.github.yuroyami.kitepdf.xps/XpsImage, io.github.yuroyami.kitepdf.core/KiteRectangle, io.github.yuroyami.kitepdf.core/KiteRectangle? = ..., io.github.yuroyami.kitepdf.xps/XpsTileMode = ..., kotlin/Double = ..., io.github.yuroyami.kitecanvas.vector/KiteMatrix? = ...) // io.github.yuroyami.kitepdf.xps/XpsBrush.Image.<init>|<init>(io.github.yuroyami.kitepdf.xps.XpsImage;io.github.yuroyami.kitepdf.core.KiteRectangle;io.github.yuroyami.kitepdf.core.KiteRectangle?;io.github.yuroyami.kitepdf.xps.XpsTileMode;kotlin.Double;io.github.yuroyami.kitecanvas.vector.KiteMatrix?){}[0]
+
+        final val image // io.github.yuroyami.kitepdf.xps/XpsBrush.Image.image|{}image[0]
+            final fun <get-image>(): io.github.yuroyami.kitepdf.xps/XpsImage // io.github.yuroyami.kitepdf.xps/XpsBrush.Image.image.<get-image>|<get-image>(){}[0]
+        final val opacity // io.github.yuroyami.kitepdf.xps/XpsBrush.Image.opacity|{}opacity[0]
+            final fun <get-opacity>(): kotlin/Double // io.github.yuroyami.kitepdf.xps/XpsBrush.Image.opacity.<get-opacity>|<get-opacity>(){}[0]
+        final val tile // io.github.yuroyami.kitepdf.xps/XpsBrush.Image.tile|{}tile[0]
+            final fun <get-tile>(): io.github.yuroyami.kitepdf.xps/XpsTileMode // io.github.yuroyami.kitepdf.xps/XpsBrush.Image.tile.<get-tile>|<get-tile>(){}[0]
+        final val transform // io.github.yuroyami.kitepdf.xps/XpsBrush.Image.transform|{}transform[0]
+            final fun <get-transform>(): io.github.yuroyami.kitecanvas.vector/KiteMatrix? // io.github.yuroyami.kitepdf.xps/XpsBrush.Image.transform.<get-transform>|<get-transform>(){}[0]
+        final val viewbox // io.github.yuroyami.kitepdf.xps/XpsBrush.Image.viewbox|{}viewbox[0]
+            final fun <get-viewbox>(): io.github.yuroyami.kitepdf.core/KiteRectangle? // io.github.yuroyami.kitepdf.xps/XpsBrush.Image.viewbox.<get-viewbox>|<get-viewbox>(){}[0]
+        final val viewport // io.github.yuroyami.kitepdf.xps/XpsBrush.Image.viewport|{}viewport[0]
+            final fun <get-viewport>(): io.github.yuroyami.kitepdf.core/KiteRectangle // io.github.yuroyami.kitepdf.xps/XpsBrush.Image.viewport.<get-viewport>|<get-viewport>(){}[0]
+    }
+
+    final class LinearGradient : io.github.yuroyami.kitepdf.xps/XpsBrush { // io.github.yuroyami.kitepdf.xps/XpsBrush.LinearGradient|null[0]
+        constructor <init>(kotlin/Double, kotlin/Double, kotlin/Double, kotlin/Double, kotlin.collections/List<io.github.yuroyami.kitepdf.xps/XpsGradientStop>, io.github.yuroyami.kitepdf.core.render/KiteGradientSpread = ..., kotlin/Boolean = ..., kotlin/Double = ..., io.github.yuroyami.kitecanvas.vector/KiteMatrix? = ...) // io.github.yuroyami.kitepdf.xps/XpsBrush.LinearGradient.<init>|<init>(kotlin.Double;kotlin.Double;kotlin.Double;kotlin.Double;kotlin.collections.List<io.github.yuroyami.kitepdf.xps.XpsGradientStop>;io.github.yuroyami.kitepdf.core.render.KiteGradientSpread;kotlin.Boolean;kotlin.Double;io.github.yuroyami.kitecanvas.vector.KiteMatrix?){}[0]
+
+        final val linearLight // io.github.yuroyami.kitepdf.xps/XpsBrush.LinearGradient.linearLight|{}linearLight[0]
+            final fun <get-linearLight>(): kotlin/Boolean // io.github.yuroyami.kitepdf.xps/XpsBrush.LinearGradient.linearLight.<get-linearLight>|<get-linearLight>(){}[0]
+        final val opacity // io.github.yuroyami.kitepdf.xps/XpsBrush.LinearGradient.opacity|{}opacity[0]
+            final fun <get-opacity>(): kotlin/Double // io.github.yuroyami.kitepdf.xps/XpsBrush.LinearGradient.opacity.<get-opacity>|<get-opacity>(){}[0]
+        final val spread // io.github.yuroyami.kitepdf.xps/XpsBrush.LinearGradient.spread|{}spread[0]
+            final fun <get-spread>(): io.github.yuroyami.kitepdf.core.render/KiteGradientSpread // io.github.yuroyami.kitepdf.xps/XpsBrush.LinearGradient.spread.<get-spread>|<get-spread>(){}[0]
+        final val stops // io.github.yuroyami.kitepdf.xps/XpsBrush.LinearGradient.stops|{}stops[0]
+            final fun <get-stops>(): kotlin.collections/List<io.github.yuroyami.kitepdf.xps/XpsGradientStop> // io.github.yuroyami.kitepdf.xps/XpsBrush.LinearGradient.stops.<get-stops>|<get-stops>(){}[0]
+        final val transform // io.github.yuroyami.kitepdf.xps/XpsBrush.LinearGradient.transform|{}transform[0]
+            final fun <get-transform>(): io.github.yuroyami.kitecanvas.vector/KiteMatrix? // io.github.yuroyami.kitepdf.xps/XpsBrush.LinearGradient.transform.<get-transform>|<get-transform>(){}[0]
+        final val x0 // io.github.yuroyami.kitepdf.xps/XpsBrush.LinearGradient.x0|{}x0[0]
+            final fun <get-x0>(): kotlin/Double // io.github.yuroyami.kitepdf.xps/XpsBrush.LinearGradient.x0.<get-x0>|<get-x0>(){}[0]
+        final val x1 // io.github.yuroyami.kitepdf.xps/XpsBrush.LinearGradient.x1|{}x1[0]
+            final fun <get-x1>(): kotlin/Double // io.github.yuroyami.kitepdf.xps/XpsBrush.LinearGradient.x1.<get-x1>|<get-x1>(){}[0]
+        final val y0 // io.github.yuroyami.kitepdf.xps/XpsBrush.LinearGradient.y0|{}y0[0]
+            final fun <get-y0>(): kotlin/Double // io.github.yuroyami.kitepdf.xps/XpsBrush.LinearGradient.y0.<get-y0>|<get-y0>(){}[0]
+        final val y1 // io.github.yuroyami.kitepdf.xps/XpsBrush.LinearGradient.y1|{}y1[0]
+            final fun <get-y1>(): kotlin/Double // io.github.yuroyami.kitepdf.xps/XpsBrush.LinearGradient.y1.<get-y1>|<get-y1>(){}[0]
+    }
+
+    final class RadialGradient : io.github.yuroyami.kitepdf.xps/XpsBrush { // io.github.yuroyami.kitepdf.xps/XpsBrush.RadialGradient|null[0]
+        constructor <init>(kotlin/Double, kotlin/Double, kotlin/Double, kotlin/Double, kotlin.collections/List<io.github.yuroyami.kitepdf.xps/XpsGradientStop>, kotlin/Double = ..., kotlin/Double = ..., io.github.yuroyami.kitepdf.core.render/KiteGradientSpread = ..., kotlin/Boolean = ..., kotlin/Double = ..., io.github.yuroyami.kitecanvas.vector/KiteMatrix? = ...) // io.github.yuroyami.kitepdf.xps/XpsBrush.RadialGradient.<init>|<init>(kotlin.Double;kotlin.Double;kotlin.Double;kotlin.Double;kotlin.collections.List<io.github.yuroyami.kitepdf.xps.XpsGradientStop>;kotlin.Double;kotlin.Double;io.github.yuroyami.kitepdf.core.render.KiteGradientSpread;kotlin.Boolean;kotlin.Double;io.github.yuroyami.kitecanvas.vector.KiteMatrix?){}[0]
+
+        final val centerX // io.github.yuroyami.kitepdf.xps/XpsBrush.RadialGradient.centerX|{}centerX[0]
+            final fun <get-centerX>(): kotlin/Double // io.github.yuroyami.kitepdf.xps/XpsBrush.RadialGradient.centerX.<get-centerX>|<get-centerX>(){}[0]
+        final val centerY // io.github.yuroyami.kitepdf.xps/XpsBrush.RadialGradient.centerY|{}centerY[0]
+            final fun <get-centerY>(): kotlin/Double // io.github.yuroyami.kitepdf.xps/XpsBrush.RadialGradient.centerY.<get-centerY>|<get-centerY>(){}[0]
+        final val focusX // io.github.yuroyami.kitepdf.xps/XpsBrush.RadialGradient.focusX|{}focusX[0]
+            final fun <get-focusX>(): kotlin/Double // io.github.yuroyami.kitepdf.xps/XpsBrush.RadialGradient.focusX.<get-focusX>|<get-focusX>(){}[0]
+        final val focusY // io.github.yuroyami.kitepdf.xps/XpsBrush.RadialGradient.focusY|{}focusY[0]
+            final fun <get-focusY>(): kotlin/Double // io.github.yuroyami.kitepdf.xps/XpsBrush.RadialGradient.focusY.<get-focusY>|<get-focusY>(){}[0]
+        final val linearLight // io.github.yuroyami.kitepdf.xps/XpsBrush.RadialGradient.linearLight|{}linearLight[0]
+            final fun <get-linearLight>(): kotlin/Boolean // io.github.yuroyami.kitepdf.xps/XpsBrush.RadialGradient.linearLight.<get-linearLight>|<get-linearLight>(){}[0]
+        final val opacity // io.github.yuroyami.kitepdf.xps/XpsBrush.RadialGradient.opacity|{}opacity[0]
+            final fun <get-opacity>(): kotlin/Double // io.github.yuroyami.kitepdf.xps/XpsBrush.RadialGradient.opacity.<get-opacity>|<get-opacity>(){}[0]
+        final val radiusX // io.github.yuroyami.kitepdf.xps/XpsBrush.RadialGradient.radiusX|{}radiusX[0]
+            final fun <get-radiusX>(): kotlin/Double // io.github.yuroyami.kitepdf.xps/XpsBrush.RadialGradient.radiusX.<get-radiusX>|<get-radiusX>(){}[0]
+        final val radiusY // io.github.yuroyami.kitepdf.xps/XpsBrush.RadialGradient.radiusY|{}radiusY[0]
+            final fun <get-radiusY>(): kotlin/Double // io.github.yuroyami.kitepdf.xps/XpsBrush.RadialGradient.radiusY.<get-radiusY>|<get-radiusY>(){}[0]
+        final val spread // io.github.yuroyami.kitepdf.xps/XpsBrush.RadialGradient.spread|{}spread[0]
+            final fun <get-spread>(): io.github.yuroyami.kitepdf.core.render/KiteGradientSpread // io.github.yuroyami.kitepdf.xps/XpsBrush.RadialGradient.spread.<get-spread>|<get-spread>(){}[0]
+        final val stops // io.github.yuroyami.kitepdf.xps/XpsBrush.RadialGradient.stops|{}stops[0]
+            final fun <get-stops>(): kotlin.collections/List<io.github.yuroyami.kitepdf.xps/XpsGradientStop> // io.github.yuroyami.kitepdf.xps/XpsBrush.RadialGradient.stops.<get-stops>|<get-stops>(){}[0]
+        final val transform // io.github.yuroyami.kitepdf.xps/XpsBrush.RadialGradient.transform|{}transform[0]
+            final fun <get-transform>(): io.github.yuroyami.kitecanvas.vector/KiteMatrix? // io.github.yuroyami.kitepdf.xps/XpsBrush.RadialGradient.transform.<get-transform>|<get-transform>(){}[0]
+    }
+
+    final class Solid : io.github.yuroyami.kitepdf.xps/XpsBrush { // io.github.yuroyami.kitepdf.xps/XpsBrush.Solid|null[0]
+        constructor <init>(io.github.yuroyami.kitepdf.core.render/RgbColor, kotlin/Double = ...) // io.github.yuroyami.kitepdf.xps/XpsBrush.Solid.<init>|<init>(io.github.yuroyami.kitepdf.core.render.RgbColor;kotlin.Double){}[0]
+
+        final val color // io.github.yuroyami.kitepdf.xps/XpsBrush.Solid.color|{}color[0]
+            final fun <get-color>(): io.github.yuroyami.kitepdf.core.render/RgbColor // io.github.yuroyami.kitepdf.xps/XpsBrush.Solid.color.<get-color>|<get-color>(){}[0]
+        final val opacity // io.github.yuroyami.kitepdf.xps/XpsBrush.Solid.opacity|{}opacity[0]
+            final fun <get-opacity>(): kotlin/Double // io.github.yuroyami.kitepdf.xps/XpsBrush.Solid.opacity.<get-opacity>|<get-opacity>(){}[0]
+        final val transform // io.github.yuroyami.kitepdf.xps/XpsBrush.Solid.transform|{}transform[0]
+            final fun <get-transform>(): io.github.yuroyami.kitecanvas.vector/KiteMatrix? // io.github.yuroyami.kitepdf.xps/XpsBrush.Solid.transform.<get-transform>|<get-transform>(){}[0]
+    }
+
+    final class Visual : io.github.yuroyami.kitepdf.xps/XpsBrush { // io.github.yuroyami.kitepdf.xps/XpsBrush.Visual|null[0]
+        constructor <init>(io.github.yuroyami.kitepdf.core/KiteRectangle, io.github.yuroyami.kitepdf.core/KiteRectangle, io.github.yuroyami.kitepdf.xps/XpsTileMode = ..., kotlin/Double = ..., io.github.yuroyami.kitecanvas.vector/KiteMatrix? = ..., kotlin/Function1<io.github.yuroyami.kitepdf.xps/XpsPageScope, kotlin/Unit>) // io.github.yuroyami.kitepdf.xps/XpsBrush.Visual.<init>|<init>(io.github.yuroyami.kitepdf.core.KiteRectangle;io.github.yuroyami.kitepdf.core.KiteRectangle;io.github.yuroyami.kitepdf.xps.XpsTileMode;kotlin.Double;io.github.yuroyami.kitecanvas.vector.KiteMatrix?;kotlin.Function1<io.github.yuroyami.kitepdf.xps.XpsPageScope,kotlin.Unit>){}[0]
+
+        final val opacity // io.github.yuroyami.kitepdf.xps/XpsBrush.Visual.opacity|{}opacity[0]
+            final fun <get-opacity>(): kotlin/Double // io.github.yuroyami.kitepdf.xps/XpsBrush.Visual.opacity.<get-opacity>|<get-opacity>(){}[0]
+        final val tile // io.github.yuroyami.kitepdf.xps/XpsBrush.Visual.tile|{}tile[0]
+            final fun <get-tile>(): io.github.yuroyami.kitepdf.xps/XpsTileMode // io.github.yuroyami.kitepdf.xps/XpsBrush.Visual.tile.<get-tile>|<get-tile>(){}[0]
+        final val transform // io.github.yuroyami.kitepdf.xps/XpsBrush.Visual.transform|{}transform[0]
+            final fun <get-transform>(): io.github.yuroyami.kitecanvas.vector/KiteMatrix? // io.github.yuroyami.kitepdf.xps/XpsBrush.Visual.transform.<get-transform>|<get-transform>(){}[0]
+        final val viewbox // io.github.yuroyami.kitepdf.xps/XpsBrush.Visual.viewbox|{}viewbox[0]
+            final fun <get-viewbox>(): io.github.yuroyami.kitepdf.core/KiteRectangle // io.github.yuroyami.kitepdf.xps/XpsBrush.Visual.viewbox.<get-viewbox>|<get-viewbox>(){}[0]
+        final val viewport // io.github.yuroyami.kitepdf.xps/XpsBrush.Visual.viewport|{}viewport[0]
+            final fun <get-viewport>(): io.github.yuroyami.kitepdf.core/KiteRectangle // io.github.yuroyami.kitepdf.xps/XpsBrush.Visual.viewport.<get-viewport>|<get-viewport>(){}[0]
+    }
+
+    final object Companion { // io.github.yuroyami.kitepdf.xps/XpsBrush.Companion|null[0]
+        final val Black // io.github.yuroyami.kitepdf.xps/XpsBrush.Companion.Black|{}Black[0]
+            final fun <get-Black>(): io.github.yuroyami.kitepdf.xps/XpsBrush // io.github.yuroyami.kitepdf.xps/XpsBrush.Companion.Black.<get-Black>|<get-Black>(){}[0]
+    }
+}
+
+sealed class io.github.yuroyami.kitepdf.xps/XpsLink { // io.github.yuroyami.kitepdf.xps/XpsLink|null[0]
+    final class Address : io.github.yuroyami.kitepdf.xps/XpsLink { // io.github.yuroyami.kitepdf.xps/XpsLink.Address|null[0]
+        constructor <init>(kotlin/String) // io.github.yuroyami.kitepdf.xps/XpsLink.Address.<init>|<init>(kotlin.String){}[0]
+
+        final val uri // io.github.yuroyami.kitepdf.xps/XpsLink.Address.uri|{}uri[0]
+            final fun <get-uri>(): kotlin/String // io.github.yuroyami.kitepdf.xps/XpsLink.Address.uri.<get-uri>|<get-uri>(){}[0]
+    }
+
+    final class Name : io.github.yuroyami.kitepdf.xps/XpsLink { // io.github.yuroyami.kitepdf.xps/XpsLink.Name|null[0]
+        constructor <init>(kotlin/String) // io.github.yuroyami.kitepdf.xps/XpsLink.Name.<init>|<init>(kotlin.String){}[0]
+
+        final val name // io.github.yuroyami.kitepdf.xps/XpsLink.Name.name|{}name[0]
+            final fun <get-name>(): kotlin/String // io.github.yuroyami.kitepdf.xps/XpsLink.Name.name.<get-name>|<get-name>(){}[0]
+    }
+
+    final class Page : io.github.yuroyami.kitepdf.xps/XpsLink { // io.github.yuroyami.kitepdf.xps/XpsLink.Page|null[0]
+        constructor <init>(kotlin/Int) // io.github.yuroyami.kitepdf.xps/XpsLink.Page.<init>|<init>(kotlin.Int){}[0]
+
+        final val index // io.github.yuroyami.kitepdf.xps/XpsLink.Page.index|{}index[0]
+            final fun <get-index>(): kotlin/Int // io.github.yuroyami.kitepdf.xps/XpsLink.Page.index.<get-index>|<get-index>(){}[0]
+    }
 }

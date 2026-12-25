@@ -1,0 +1,202 @@
+package io.github.yuroyami.kitepdf.epub.script
+
+import io.github.yuroyami.kitecanvas.vector.KiteMatrix
+import io.github.yuroyami.kitepdf.core.KiteRectangle
+import io.github.yuroyami.kitepdf.core.xml.KiteXmlNode
+import io.github.yuroyami.kitepdf.svg.SvgGeometry
+
+/**
+ * What the SVG DOM of [DOM_PRELUDE] asks about the SVG in a script's tree (#1377): boxes, matrices,
+ * lengths, characters and the element at a point.
+ *
+ * Each outermost `svg` element has one [SvgGeometry] over the live tree, kept while the tree
+ * around it stands, so a loop that sets an attribute and measures costs neither a copy of the tree
+ * nor a layout. Only where the image is on the page needs the layout, and that is kept until
+ * something outside the image changes.
+ *
+ * @param hostStyle the declarations of the chapter's style sheets for the elements of an outermost `svg`.
+ * @param styleSheets what [hostStyle] reads, compared by identity to see that the sheets changed.
+ * @param place the matrix from the CSS pixels of an outermost `svg`'s image to those of the window,
+ *   or null when no page shows it. It lays the page out when it has to.
+ * @param load the bytes of the file that an `image` names.
+ */
+internal class SvgHost(
+    private val dom: ScriptDom,
+    private val hostStyle: (KiteXmlNode.Element) -> ((KiteXmlNode.Element) -> String?)?,
+    private val styleSheets: () -> Any?,
+    private val place: (KiteXmlNode.Element) -> KiteMatrix?,
+    private val load: ((String) -> ByteArray?)?,
+    /** Lays the page out when it has changed, which is when [styleSheets] takes a new sheet. */
+    private val layOut: () -> Unit,
+) : ScriptDom.Listener {
+
+    private var sheetsChanged = false
+
+    private class Held(val geometry: SvgGeometry, val styled: Boolean, val sheets: Any?)
+
+    private val held = HashMap<KiteXmlNode.Element, Held>()
+    private val places = HashMap<KiteXmlNode.Element, KiteMatrix?>()
+
+    /** Answers for elements in no `svg`, such as a path that a script made to measure. */
+    private val loose: SvgGeometry by lazy { SvgGeometry(KiteXmlNode.Element("svg", emptyMap())) }
+
+    /** The outermost `svg` that holds [el] through SVG elements alone, [el] itself included, or null. */
+    fun rootOf(el: KiteXmlNode.Element): KiteXmlNode.Element? {
+        var root: KiteXmlNode.Element? = null
+        var at: KiteXmlNode.Element? = el
+        while (at != null && dom.nameOf(at).namespace == ScriptDom.SVG_NS) {
+            if (at.tag == "svg") root = at
+            at = at.parent
+        }
+        return root
+    }
+
+    fun geometryOf(root: KiteXmlNode.Element): SvgGeometry {
+        if (sheetsChanged) { sheetsChanged = false; layOut() }
+        val sheets = styleSheets()
+        held[root]?.let { if (it.sheets === sheets) return it.geometry }
+        val host = hostStyle(root)
+        return SvgGeometry(root, host, load).also { held[root] = Held(it, host != null, sheets) }
+    }
+
+    private fun placeOf(root: KiteXmlNode.Element): KiteMatrix? = if (root in places) places[root] else place(root).also { places[root] = it }
+
+    /* ── changes to the tree ───────────────────────────────────────────── */
+
+    override fun attributeChanged(el: KiteXmlNode.Element, name: String) = changed(el, el) { it.attributeChanged(el, name) }
+
+    override fun childChanged(parent: KiteXmlNode.Element, child: KiteXmlNode.Element) {
+        held.remove(child)
+        changed(parent, child) { it.childChanged(parent, child) }
+    }
+
+    override fun textChanged(parent: KiteXmlNode.Element) = changed(parent, parent) { it.textChanged(parent) }
+
+    private inline fun changed(at: KiteXmlNode.Element, what: KiteXmlNode.Element, tell: (SvgGeometry) -> Unit) {
+        if (what.tag == "style" || what.tag == "link" || at.tag == "style") sheetsChanged = true
+        if (held.isEmpty() && places.isEmpty()) return
+        val root = rootOf(at)
+        // The layout sizes and places the outermost svg by what is outside it and by its own attributes.
+        if (root == null || at === root || what.tag == "style" || at.tag == "style") places.clear()
+        if (root == null) {
+            // A selector of the chapter may look at any element above the image.
+            val styled = held.filterValues { it.styled }.keys
+            for (r in styled) held.remove(r)
+            return
+        }
+        val h = held[root] ?: return
+        // A new geometry makes a new resolver too, whose child counts are kept.
+        if (h.styled) held.remove(root) else tell(h.geometry)
+    }
+
+    /** Forgets [el], whose tree no script holds any more. */
+    fun forget(el: KiteXmlNode.Element) {
+        held.remove(el)
+        places.remove(el)
+    }
+
+    /* ── what the window sees ──────────────────────────────────────────── */
+
+    /** Where [el], an element inside an image, is in the window, in CSS pixels, or null when it does not show. */
+    fun clientBox(el: KiteXmlNode.Element, root: KiteXmlNode.Element): KiteRectangle? {
+        if (!dom.isConnected(root)) return null
+        val box = geometryOf(root).imageBox(el) ?: return null
+        val m = placeOf(root) ?: return null
+        val xs = doubleArrayOf(m.transformX(box.left, box.bottom), m.transformX(box.right, box.bottom), m.transformX(box.right, box.top), m.transformX(box.left, box.top))
+        val ys = doubleArrayOf(m.transformY(box.left, box.bottom), m.transformY(box.right, box.bottom), m.transformY(box.right, box.top), m.transformY(box.left, box.top))
+        return KiteRectangle(xs.min(), ys.min(), xs.max(), ys.max())
+    }
+
+    /** The elements of the image of [root] at the point of the window, the topmost first, when [place] puts the image there. */
+    fun elementsAt(root: KiteXmlNode.Element, place: KiteMatrix?, x: Double, y: Double): List<KiteXmlNode.Element> {
+        val m = place ?: return emptyList()
+        val det = m.a * m.d - m.b * m.c
+        if (det == 0.0) return emptyList()
+        val dx = x - m.e
+        val dy = y - m.f
+        return geometryOf(root).elementsAt((m.d * dx - m.c * dy) / det, (m.a * dy - m.b * dx) / det)
+    }
+
+    fun elementsAt(root: KiteXmlNode.Element, x: Double, y: Double): List<KiteXmlNode.Element> = elementsAt(root, placeOf(root), x, y)
+
+    /* ── the calls of the prelude ──────────────────────────────────────── */
+
+    /** The number and the unit, in lower case, of a CSS length or angle, or null when [text] is neither. */
+    private fun quantity(text: String): List<Any>? {
+        val (number, unit) = QUANTITY.matchEntire(text)?.destructured ?: return null
+        val n = number.toDoubleOrNull()?.takeIf { it.isFinite() } ?: return null
+        return listOf(n, unit.lowercase())
+    }
+
+    /** Answers `K.svg(op, id, ...)`: a number, a list of them, or null where the DOM has its own answer. */
+    fun call(args: List<Any?>): Any? {
+        val op = args.getOrNull(0) as? String ?: return null
+        if (op == "numbers") return SvgGeometry.numbers(args.getOrNull(1)?.toString().orEmpty()).toList()
+        if (op == "quantity") return quantity(args.getOrNull(1)?.toString().orEmpty())
+        val el = (args.getOrNull(1) as? Double)?.let { dom.element(it.toInt()) } ?: return null
+        fun n(i: Int): Double = args.getOrNull(i) as? Double ?: 0.0
+        fun flag(i: Int): Boolean = args.getOrNull(i) == true
+        val root = rootOf(el)
+        val shown = root != null && dom.isConnected(root)
+        val g = if (root != null) geometryOf(root) else loose
+        // A tree outside every svg is measured once and forgotten, since nothing tells of its changes.
+        if (root == null) g.reset()
+        return when (op) {
+            "bbox" -> if (shown) g.boundingBox(el, flag(2), flag(3), flag(4), flag(5))?.let(::sides) else null
+            "ctm" -> if (shown) entries(scaleOf(el, root).concat(g.viewportMatrix(el))) else null
+            "screen" -> if (shown) entries((placeOf(root) ?: KiteMatrix.IDENTITY).concat(g.imageMatrix(el))) else null
+            "length" -> g.length(el)
+            "point" -> g.pointAt(el, n(2))?.toList()
+            "fill" -> shown && g.isInFill(el, n(2), n(3))
+            "stroke" -> shown && g.isInStroke(el, n(2), n(3))
+            "chars" -> if (shown) g.charCount(el) else 0
+            "advance" -> if (shown) g.textLength(el, n(2).toInt(), n(3).coerceAtMost(Int.MAX_VALUE.toDouble()).toInt()) else 0.0
+            "char" -> if (!shown) null else g.charPlace(el, n(2).toInt())?.let {
+                listOf(it.startX, it.startY, it.endX, it.endY) + sides(it.box) + it.rotation
+            }
+            "charAt" -> if (shown) g.charAt(el, n(2), n(3)) else -1
+            "in" -> if (!shown) emptyList<Int>() else {
+                val x = n(2)
+                val y = n(3)
+                val area = KiteRectangle(x, y, x + n(4), y + n(5))
+                val within = (args.getOrNull(7) as? Double)?.let { dom.element(it.toInt()) } ?: el
+                inside(within).filter { g.isIn(area, el, it, flag(6)) }.map(dom::idOf)
+            }
+            "units" -> g.unitsOf(el).toList()
+            else -> null
+        }
+    }
+
+    private fun inside(el: KiteXmlNode.Element): List<KiteXmlNode.Element> {
+        val out = ArrayList<KiteXmlNode.Element>()
+        val pending = arrayListOf(el)
+        while (pending.isNotEmpty()) {
+            val e = pending.removeAt(pending.lastIndex)
+            out += e
+            for (i in e.children.indices.reversed()) (e.children[i] as? KiteXmlNode.Element)?.let(pending::add)
+        }
+        return out
+    }
+
+    /**
+     * How much the layout grows the image of [root] when it is the nearest viewport of [el]: the
+     * style of the page can size an outermost `svg`, and its user space then grows with it.
+     */
+    private fun scaleOf(el: KiteXmlNode.Element, root: KiteXmlNode.Element): KiteMatrix {
+        var at = el.parent
+        while (el !== root && at != null && at !== root) {
+            if (at.tag == "svg" || at.tag == "symbol") return KiteMatrix.IDENTITY
+            at = at.parent
+        }
+        val m = placeOf(root) ?: return KiteMatrix.IDENTITY
+        return KiteMatrix(m.a, m.b, m.c, m.d, 0.0, 0.0)
+    }
+
+    private fun sides(r: KiteRectangle) = listOf(r.left, r.bottom, r.right - r.left, r.top - r.bottom)
+
+    private fun entries(m: KiteMatrix) = listOf(m.a, m.b, m.c, m.d, m.e, m.f)
+
+    private companion object {
+        val QUANTITY = Regex("[ \\t\\r\\n\\u000c]*([+-]?(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?)(%|[a-zA-Z]*)[ \\t\\r\\n\\u000c]*")
+    }
+}

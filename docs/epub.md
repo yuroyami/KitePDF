@@ -1,6 +1,6 @@
 # Reading EPUBs
 
-`EpubDocument` reads EPUB 2 and EPUB 3 books, both reflowable and fixed-layout. It is in the `kitepdf-epub` artifact, which the `kitepdf` artifact includes. A book renders through the same canvas as a PDF, so the Compose viewer, the headless renderers, search and text selection work the same way for both formats.
+`EpubDocument` reads EPUB 2 and EPUB 3 books, both reflowable and fixed-layout. It is in the `kitepdf-epub` artifact, which the `kitepdf` artifact includes. A book renders through the same canvas as a PDF, so the Compose viewer, the headless renderers, search and text selection work the same way for both formats. To make a book or to change one, see [Creating and editing EPUBs](writing-epub.md).
 
 [EPUB conformance](epub-conformance.md) shows how KitePDF does against the W3C EPUB 3 test suite, test by test.
 
@@ -97,6 +97,7 @@ val text = EpubDocument.openText(txtBytes, joinLines = true)      // blank lines
 - An HTML page is one chapter. Without a resolver, the style sheets and images it names by a relative URL are left out.
 - A text file decodes by its BOM, then as UTF-8, then as windows-1252. A long file splits into chapters, so its first page shows before the rest is laid out.
 - `KiteDoc.open` recognises FB2, MOBI and HTML by their bytes. Plain text has no signature: open it with `KiteDoc.open(bytes, KiteDocFormat.Text)`.
+- Each of them [saves as an EPUB](writing-epub.md#saving-other-formats-as-epub).
 
 ## Rendering pages
 
@@ -231,6 +232,24 @@ for (entry in book.tableOfContents.entries) {
     println("${entry.label} is on page $page")
 }
 ```
+
+`epubMetadata` also has the subtitle, the contributors with their roles and sort names, the languages, the other identifiers such as an ISBN, the publisher, the date, the description, the subjects, the rights, the series and the accessibility metadata. A field that the book does not give is null or empty.
+
+```kotlin
+for (person in meta.creatorDetails) println("${person.name} (${person.roles.joinToString()}), sorted as ${person.sortName}")
+meta.series?.let { println("Book ${it.position} of ${it.name}") }
+
+// The pages of the print edition, and the one that a place in the book is on
+val pages: List<TocEntry> = book.pageList
+val printed: String? = book.printPageOf(KiteLocation(chapter = 3, page = 0))
+
+// The places that the publisher names: the cover, the contents, the start of the text
+val start = book.landmarks.firstOrNull { it.type == "bodymatter" }
+```
+
+`pageList` and `landmarks` come from the navigation document, or in an EPUB 2 book from the NCX and the guide.
+
+To change any of this, see [Creating and editing EPUBs](writing-epub.md).
 
 The label of an entry is the text of its link. An image in the link reads as its `alt`, or as its `title` when it has no `alt`, and KitePDF collapses the white space. So an entry that is only a picture still has a name in the outline.
 
@@ -484,6 +503,7 @@ GPOS attaches a mark to a base letter, to a part of a ligature, and to the mark 
 - A box with an opacity or a clip paints where a positioned box with `z-index: 0` paints.
 - `border-radius` rounds the background, the border, a block image and an overflow clip.
 - `box-shadow` paints the outer shadows outside the box.
+- The animations of an SVG play, SMIL and CSS, in the markup of a chapter, in an SVG chapter and in an `<img>`. The styles of the chapter animate and transform the shapes of the SVGs in its markup too. `page.motion` gives the page at any time: see [Animations](svg.md#animations). HTML boxes do not animate.
 
 ### Backgrounds
 
@@ -567,6 +587,7 @@ for (item in page.readingOrder()) {
 
 - Anything with `aria-hidden="true"` or `role="presentation"` stays out, and so does an image with `alt=""`, which is how authors mark decoration.
 - `aria-label` replaces the text of an element.
+- An `<svg>` in a chapter gives its name, and then the text and the named parts in it, unless its role is `img`. An `<image>` without a name in it is not heard again. See [SVG accessibility](svg.md#accessibility).
 - `aria-hidden` and `epub:type` apply to the whole subtree, so the paragraphs of a footnote stay part of the footnote.
 
 A book can tell a speech engine how to say a word, with the `ssml:ph` and `ssml:alphabet` attributes. The item for that element then has them as `pronunciation` and `alphabet`, and holds only the words of that element, so the text around it goes to items of its own. `book.epubMetadata.pronunciationLexicons` lists the pronunciation lexicons (PLS documents) of the book for the speech engine to load:

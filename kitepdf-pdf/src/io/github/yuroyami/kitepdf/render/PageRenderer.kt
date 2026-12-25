@@ -2096,10 +2096,10 @@ public class PageRenderer(
         if (!(det > 0.0) || !det.isFinite()) return
         // A width of 0 is the thinnest line the device can show, one pixel (8.4.3.2).
         val width = if (s.lineWidth > 0.0) s.lineWidth else 1.0 / kotlin.math.sqrt(det)
-        // Curves flatten to a quarter of a device pixel. The Frobenius norm bounds the largest scale of the CTM.
+        // A saved file is looked at larger than it was drawn, so curves flatten to a fiftieth of a device pixel (#1412). The Frobenius norm bounds the largest scale of the CTM.
         val scale = kotlin.math.sqrt(ctm.a * ctm.a + ctm.b * ctm.b + ctm.c * ctm.c + ctm.d * ctm.d)
         val outline = path.strokeOutline(
-            pdfStrokeStyle(width, s.lineCap, s.lineJoin, s.miterLimit, dashOf(s), dashPhaseOf(s)), tolerance = 0.25 / scale,
+            pdfStrokeStyle(width, s.lineCap, s.lineJoin, s.miterLimit, dashOf(s), dashPhaseOf(s)), tolerance = 0.02 / scale,
         )
         if (outline.isEmpty()) return
         when (pat) {

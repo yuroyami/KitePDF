@@ -830,9 +830,18 @@ legacyFactory(Audio, 'Audio', 0, HTMLAudioElement);
 var animatedStrings = new WeakMap();
 var SVGAnimatedString = abstractInterface('SVGAnimatedString');
 function animatedOf(a) { var s = a !== null && typeof a === 'object' ? WeakMapGet(animatedStrings, a) : undefined; if (s === undefined) throw new TypeError('Illegal invocation'); return s; }
-def(SVGAnimatedString.prototype, 'baseVal', function () { var s = animatedOf(this), v = K.attr(s.el.__id, s.attr); return v == null ? '' : v; },
-  function (v) { var s = animatedOf(this); setAttr(s.el, s.attr, domString(v)); });
-def(SVGAnimatedString.prototype, 'animVal', function () { var s = animatedOf(this), v = K.attr(s.el.__id, s.attr); return v == null ? '' : v; });
+function animatedText(a) { var s = animatedOf(a), v = s.attr === 'href' ? hrefOf(s.el.__id) : K.attr(s.el.__id, s.attr); return v == null ? '' : v; }
+def(SVGAnimatedString.prototype, 'baseVal', function () { return animatedText(this); }, function (v) {
+  var s = animatedOf(this), id = s.el.__id;
+  if (s.attr === 'href' && K.attr(id, 'href') == null && K.attrNS(id, XLINK_NS, 'href') != null) setAttrNS(s.el, XLINK_NS, 'xlink', 'href', domString(v));
+  else setAttr(s.el, s.attr, domString(v));
+});
+/* The element that has what an animation gives the attribute [attr] of [el] now, or [el] itself (#1378). */
+function moved(el, attr) { var id = K.motion('shadow', el.__id, attr); return id == null ? el : wrap(id); }
+def(SVGAnimatedString.prototype, 'animVal', function () {
+  var s = animatedOf(this), v = K.motion('value', s.el.__id, s.attr);
+  return v == null ? animatedText(this) : v;
+});
 defineInterface(SVGAnimatedString, 'SVGAnimatedString');
 function animatedString(el, attr) {
   return cachedList(el, 'animated ' + attr, function () {
@@ -841,6 +850,9 @@ function animatedString(el, attr) {
     return a;
   });
 }
+/* The href of an SVG element, which reads and writes xlink:href where the element has that and no href (SVG 2, 16.1.6). */
+var XLINK_NS = 'http://www.w3.org/1999/xlink';
+function hrefOf(id) { var v = K.attr(id, 'href'); return v == null && namespaceOfId(id) === SVG_NS ? K.attrNS(id, XLINK_NS, 'href') : v; }
 function animatedHref(p) { def(p, 'href', function () { return animatedString(wrap(idOf(this)), 'href'); }); }
 /* The nearest svg element above [id], as an id, or null. */
 function svgAncestor(id) {
@@ -853,28 +865,13 @@ var SVGElement = elementInterface('SVGElement', Element, '', function (p) {
   def(p, 'ownerSVGElement', function () { return wrap(svgAncestor(idOf(this))); });
   def(p, 'viewportElement', function () { return wrap(svgAncestor(idOf(this))); });
 });
-var SVGGraphicsElement = elementInterface('SVGGraphicsElement', SVGElement, '', function (p) {
-  p.getBBox = function () { var r = boxOf(this); return newRect(DOMRect, r[0], r[1], r[2], r[3]); };
-  p.getCTM = function () { idOf(this); return null; };
-  p.getScreenCTM = function () { idOf(this); return null; };
-});
-var SVGGeometryElement = elementInterface('SVGGeometryElement', SVGGraphicsElement, '', function (p) {
-  p.getTotalLength = function () { idOf(this); return 0; };
-  p.isPointInFill = function () { idOf(this); return false; };
-  p.isPointInStroke = function () { idOf(this); return false; };
-});
-var SVGTextContentElement = elementInterface('SVGTextContentElement', SVGGraphicsElement, '', function (p) {
-  p.getNumberOfChars = function () { return K.text(idOf(this)).length; };
-  p.getComputedTextLength = function () { return boxOf(this)[2]; };
-});
+var SVGGraphicsElement = elementInterface('SVGGraphicsElement', SVGElement, '');
+var SVGGeometryElement = elementInterface('SVGGeometryElement', SVGGraphicsElement, '');
+var SVGTextContentElement = elementInterface('SVGTextContentElement', SVGGraphicsElement, '');
 constants(SVGTextContentElement, ['LENGTHADJUST_UNKNOWN', 'LENGTHADJUST_SPACING', 'LENGTHADJUST_SPACINGANDGLYPHS'], 0);
 var SVG_PARENTS = {
   __proto__: null, E: SVGElement, G: SVGGraphicsElement, M: SVGGeometryElement, C: SVGTextContentElement,
-  N: elementInterface('SVGAnimationElement', SVGElement, '', function (p) {
-    p.beginElement = function () { idOf(this); };
-    p.endElement = function () { idOf(this); };
-    p.getStartTime = function () { idOf(this); return 0; };
-  }),
+  N: elementInterface('SVGAnimationElement', SVGElement, ''),
   R: elementInterface('SVGGradientElement', SVGElement, '', animatedHref),
   P: elementInterface('SVGTextPositioningElement', SVGTextContentElement),
   F: elementInterface('SVGComponentTransferFunctionElement', SVGElement)

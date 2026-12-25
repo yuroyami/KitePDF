@@ -1,0 +1,257 @@
+package io.github.yuroyami.kitepdf.svg
+
+import io.github.yuroyami.kitepdf.core.xml.KiteXmlNode
+
+/**
+ * What the style sheets of an SVG say about motion: the `@keyframes`, and the `animation` and
+ * `offset` properties of each element, which [SvgStyles] does not keep because no still picture
+ * needs them.
+ */
+internal class CssMotionSheet(texts: List<String>, width: Double, height: Double) {
+    private val media = CssMedia(width, height)
+
+    /** One keyframe: where it is between 0 and 1, and its declarations in order. */
+    class Keyframe(val offset: Double, val declarations: List<Pair<String, String>>)
+
+    private class Declared(val name: String, val value: String, val important: Boolean)
+    private class Rule(val selector: SvgSelector<KiteXmlNode.Element>, val declarations: List<Declared>)
+
+    private val rules = ArrayList<Rule>()
+    private val round = SelectorRound(StyledTree)
+
+    /** The keyframes by the name of their rule. The last rule of a name counts (CSS Animations 1, 3). */
+    val keyframes = HashMap<String, List<Keyframe>>()
+
+    init {
+        for (text in texts) read(withoutComments(text), 0)
+    }
+
+    private fun read(s: String, depth: Int) {
+        blocks(s) { prelude, body ->
+            if (!prelude.startsWith('@')) {
+                val declared = motion(declarations(body))
+                if (declared.isNotEmpty()) SvgSelector.orNull(prelude, StyledTree)?.let { rules += Rule(it, declared) }
+                return@blocks
+            }
+            val name = prelude.drop(1).takeWhile { it.isLetterOrDigit() || it == '-' }.lowercase()
+            val rest = prelude.drop(1 + name.length).trim()
+            when {
+                name.endsWith("keyframes") -> rest.trim('"', '\'').takeIf { it.isNotEmpty() }?.let { keyframes[it] = frames(body) }
+                depth > MAX_NESTING -> Unit
+                name == "media" -> if (media.matches(rest)) read(body, depth + 1)
+                name == "supports" || name == "layer" -> read(body, depth + 1)
+            }
+        }
+    }
+
+    private fun frames(body: String): List<Keyframe> {
+        val out = ArrayList<Keyframe>()
+        blocks(body) { prelude, inner ->
+            // An important declaration in a keyframe is in error (CSS Animations 1, 3).
+            val declared = declarations(inner).filter { !it.important }.flatMap(::longhands).map { it.name to it.value }
+            val offsets = prelude.split(',').map { raw ->
+                when (val s = raw.trim().lowercase()) {
+                    "from" -> 0.0
+                    "to" -> 1.0
+                    else -> if (s.endsWith('%')) s.dropLast(1).toDoubleOrNull()?.div(100)?.takeIf { it in 0.0..1.0 } else null
+                }
+            }
+            if (null !in offsets) for (o in offsets) out += Keyframe(o!!, declared)
+        }
+        return out.sortedBy { it.offset }
+    }
+
+    /**
+     * What applies to [el] of the properties this class keeps: [host], the declarations that the
+     * document around the SVG gives it, then the rules, then its own `style`.
+     */
+    fun of(el: KiteXmlNode.Element, host: String?): Map<String, String> {
+        val values = HashMap<String, String>()
+        val weights = HashMap<String, Long>()
+        fun offer(d: Declared, weight: Long) {
+            val w = if (d.important) weight + IMPORTANT else weight
+            if (w >= (weights[d.name] ?: -1)) { weights[d.name] = w; values[d.name] = d.value }
+        }
+        fun own(text: String, weight: Long) { if (mentions(text)) for (d in motion(declarations(withoutComments(text)))) offer(d, weight) }
+        if (host != null) own(host, 1)
+        for (rule in rules) {
+            val specificity = rule.selector.specificityFor(el, round)
+            if (specificity >= 0) for (d in rule.declarations) offer(d, 2L + specificity)
+        }
+        el.attrs["style"]?.let { own(it, INLINE) }
+        return values
+    }
+
+    /** Whether [el] may have motion of its own, apart from what the rules say. */
+    val hasRules: Boolean get() = rules.isNotEmpty()
+
+    companion object {
+        private const val INLINE = 1L shl 40
+        private const val IMPORTANT = 1L shl 41
+        private const val MAX_NESTING = 16
+        private val ANGLES = listOf("deg", "grad", "rad", "turn")
+
+        /** The properties that are kept beside the parts of `animation`. */
+        private val KEPT = setOf("offset", "offset-path", "offset-rotate", "offset-distance")
+
+        /** The parts of the `animation` shorthand, with what each is when it is not said. */
+        val PARTS: Map<String, String> = mapOf(
+            "animation-name" to "none", "animation-duration" to "0s", "animation-timing-function" to "ease", "animation-delay" to "0s",
+            "animation-iteration-count" to "1", "animation-direction" to "normal", "animation-fill-mode" to "none", "animation-play-state" to "running",
+        )
+
+        fun mentions(text: String): Boolean = "animation" in text || KEPT.any { it in text }
+
+        private fun standard(name: String): String = when {
+            name.startsWith("-webkit-") -> name.substring(8)
+            name.startsWith("-moz-") -> name.substring(5)
+            name.startsWith("-o-") -> name.substring(3)
+            name.startsWith("-ms-") -> name.substring(4)
+            else -> name
+        }
+
+        private fun motion(all: List<Declared>): List<Declared> = all.flatMap { d ->
+            when {
+                d.name == "animation" -> shorthand(d.value)?.map { (name, value) -> Declared(name, value, d.important) }.orEmpty()
+                d.name == "offset" -> offset(d)
+                d.name in PARTS || d.name in KEPT -> listOf(d)
+                else -> emptyList()
+            }
+        }
+
+        /** What a declaration in a keyframe sets, when it is a shorthand of properties that move one by one. */
+        private fun longhands(d: Declared): List<Declared> = when (d.name) {
+            "offset" -> offset(d)
+            "marker" -> listOf("marker-start", "marker-mid", "marker-end").map { Declared(it, d.value, d.important) }
+            else -> listOf(d)
+        }
+
+        /** The parts of an `offset` value: the path, how far along it, and the turn. What comes after a `/` is the anchor (Motion Path 1, 2.7). */
+        private fun offset(d: Declared): List<Declared> {
+            val found = linkedMapOf("offset-path" to "none", "offset-distance" to "0px", "offset-rotate" to "auto")
+            var turns = ""
+            for (word in split(split(d.value, '/').firstOrNull() ?: return emptyList(), ' ')) {
+                val w = word.lowercase()
+                when {
+                    w == "auto" || w == "reverse" || ANGLES.any { w.endsWith(it) && w.dropLast(it.length).toDoubleOrNull() != null } -> turns += " $word"
+                    CssLength.parse(w, 16.0) != null -> found["offset-distance"] = word
+                    w == "none" || '(' in w -> found["offset-path"] = word
+                }
+            }
+            if (turns.isNotEmpty()) found["offset-rotate"] = turns.trim()
+            return found.map { (name, value) -> Declared(name, value, d.important) }
+        }
+
+        /** The parts that an `animation` value gives, each a list with an entry for each animation, or null when it is in error (CSS Animations 1, 4.10). */
+        private fun shorthand(raw: String): Map<String, String>? {
+            val lists = PARTS.keys.associateWith { ArrayList<String>() }
+            for (entry in split(raw, ',')) {
+                val found = HashMap<String, String>()
+                for (word in split(entry.trim(), ' ')) {
+                    val w = word.lowercase()
+                    fun put(name: String): Boolean = if (name in found) false else { found[name] = word; true }
+                    val taken = when {
+                        time(w) != null && w.last().isLetter() -> put("animation-duration") || put("animation-delay")
+                        AnimationEasing.parse(w) != null -> put("animation-timing-function")
+                        w == "infinite" || w.toDoubleOrNull() != null -> put("animation-iteration-count")
+                        w in setOf("normal", "reverse", "alternate", "alternate-reverse") -> put("animation-direction")
+                        w in setOf("forwards", "backwards", "both") -> put("animation-fill-mode")
+                        w in setOf("running", "paused") -> put("animation-play-state")
+                        else -> false
+                    }
+                    if (!taken && !put("animation-name")) return null
+                }
+                for ((name, list) in lists) list += found[name] ?: PARTS.getValue(name)
+            }
+            return lists.mapValues { it.value.joinToString(",") }
+        }
+
+        /** A CSS time in milliseconds, or null. */
+        fun time(raw: String): Double? {
+            val s = raw.trim().lowercase()
+            return when {
+                s.endsWith("ms") -> s.dropLast(2).toDoubleOrNull()
+                s.endsWith("s") -> s.dropLast(1).toDoubleOrNull()?.times(1000)
+                else -> null
+            }?.takeIf { it.isFinite() }
+        }
+
+        /** The parts of [s] between [by], which does not count inside brackets and quotes. No part is empty. */
+        fun split(s: String, by: Char): List<String> {
+            val out = ArrayList<String>()
+            var from = 0
+            var at = 0
+            fun part(to: Int) { s.substring(from, to).trim().let { if (it.isNotEmpty()) out += it } }
+            while (at < s.length) {
+                val c = if (s[at].isWhitespace()) ' ' else s[at]
+                if (c == by) { part(at); at++; from = at } else at = skip(s, at)
+            }
+            part(s.length)
+            return out
+        }
+
+        /** The place after the character at [at], or after the whole bracket or string that it opens. */
+        private fun skip(s: String, at: Int): Int {
+            var i = at
+            var depth = 0
+            do {
+                when (val c = s[i]) {
+                    '\\' -> i++
+                    '"', '\'' -> { i++; while (i < s.length && s[i] != c) { if (s[i] == '\\') i++; i++ } }
+                    '(', '[' -> depth++
+                    ')', ']' -> depth--
+                }
+                i++
+            } while (depth > 0 && i < s.length)
+            return minOf(i, s.length)
+        }
+
+        private fun declarations(body: String): List<Declared> = split(body, ';').mapNotNull { part ->
+            val colon = part.indexOf(':')
+            if (colon <= 0) return@mapNotNull null
+            var value = part.substring(colon + 1).trim()
+            val bang = value.lastIndexOf('!')
+            val important = bang >= 0 && value.substring(bang + 1).trim().equals("important", ignoreCase = true)
+            if (important) value = value.substring(0, bang).trim()
+            if (value.isEmpty()) null else Declared(standard(part.substring(0, colon).trim().lowercase()), value, important)
+        }
+
+        /** Calls [each] with the text before and in every block of [s]. */
+        private inline fun blocks(s: String, each: (String, String) -> Unit) {
+            var at = 0
+            var from = 0
+            while (at < s.length) {
+                when (s[at]) {
+                    ';' -> { at++; from = at }
+                    '{' -> {
+                        var depth = 1
+                        var end = at + 1
+                        while (end < s.length) {
+                            if (s[end] == '{') depth++ else if (s[end] == '}' && --depth == 0) break
+                            end = if (s[end] == '{' || s[end] == '}') end + 1 else skip(s, end)
+                        }
+                        val prelude = s.substring(from, at).replace("<!--", "").replace("-->", "").trim()
+                        each(prelude, s.substring(at + 1, minOf(end, s.length)))
+                        at = end + 1
+                        from = at
+                    }
+                    '}' -> { at++; from = at }
+                    else -> at = skip(s, at)
+                }
+            }
+        }
+
+        private fun withoutComments(s: String): String {
+            if ("/*" !in s) return s
+            return buildString(s.length) {
+                var at = 0
+                while (at < s.length) {
+                    val open = s.indexOf("/*", at)
+                    if (open < 0) { append(s, at, s.length); break }
+                    append(s, at, open).append(' ')
+                    at = s.indexOf("*/", open + 2).let { if (it < 0) s.length else it + 2 }
+                }
+            }
+        }
+    }
+}

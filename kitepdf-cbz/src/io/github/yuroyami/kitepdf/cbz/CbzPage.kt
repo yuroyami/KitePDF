@@ -2,6 +2,9 @@ package io.github.yuroyami.kitepdf.cbz
 
 import io.github.yuroyami.kitepdf.core.KiteCancellation
 import io.github.yuroyami.kitepdf.core.KitePage
+import io.github.yuroyami.kitepdf.core.KiteReadingItem
+import io.github.yuroyami.kitepdf.core.KiteRectangle
+import io.github.yuroyami.kitepdf.core.KiteRole
 import io.github.yuroyami.kitepdf.core.render.KiteCanvas
 import io.github.yuroyami.kitepdf.core.render.KiteImageData
 import io.github.yuroyami.kitepdf.core.render.KiteImageIdentity
@@ -23,6 +26,8 @@ public class CbzPage internal constructor(
     private val decoded: CbzImageCache? = null,
     /** The immutable archive entry, kept distinct from entries of every other comic (#371). */
     private val imageIdentity: KiteImageIdentity = KiteImageIdentity(),
+    /** What ComicInfo says of the page, and the language of the comic. */
+    private val said: () -> Pair<CbzPageMetadata?, String?> = { null to null },
 ) : KitePage {
 
     /** Stands in when neither the header nor a full decode yields a size. */
@@ -66,6 +71,23 @@ public class CbzPage internal constructor(
             }
             return animation?.let(::listOf) ?: emptyList()
         }
+
+    /**
+     * One picture, the whole page. Its text is the bookmark that ComicInfo gives the page, and blank without
+     * one, because a scan has no words to read. Its `sourceType` is the type of the page, such as `FrontCover` (#1390).
+     */
+    override fun readingOrder(): List<KiteReadingItem> {
+        val (page, language) = said()
+        return listOf(
+            KiteReadingItem(
+                role = KiteRole.IMAGE,
+                text = page?.bookmark?.trim().orEmpty(),
+                sourceType = page?.type?.trim()?.takeIf { it.isNotEmpty() },
+                language = language,
+                bounds = KiteRectangle(0.0, 0.0, displayWidth, displayHeight),
+            ),
+        )
+    }
 
     override fun renderTo(canvas: KiteCanvas, deviceCtm: KiteMatrix): Unit = render(canvas, deviceCtm, null)
 

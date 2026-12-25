@@ -12,7 +12,7 @@ import io.github.yuroyami.kitepdf.core.ByteArrayBuilder
  */
 internal object ClassicXrefWriter {
 
-    data class Entry(val objNum: Long, val offset: Int, val generation: Int)
+    data class Entry(val objNum: Long, val offset: Long, val generation: Int)
 
     /** Append `xref\n` + the grouped subsections for [entries] to [out]. */
     fun write(out: ByteArrayBuilder, entries: List<Entry>) {
@@ -35,6 +35,6 @@ internal object ClassicXrefWriter {
         }
     }
 
-    private fun pad10(v: Int): String = v.toString().padStart(10, '0')
+    private fun pad10(v: Long): String = v.toString().padStart(10, '0')
     private fun pad5(v: Int): String = v.toString().padStart(5, '0')
 }

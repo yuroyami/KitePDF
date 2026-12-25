@@ -334,6 +334,26 @@ class SvgFeaturesTest {
         assertEquals(listOf(0.5, 0.5, 0.0, 0.5, 0.5, 0.5), radial.coords.toList())
     }
 
+    /** `auto` takes the other radius, and a zero draws nothing (SVG 2, geometry properties, `rx`; #1392). */
+    @Test
+    fun an_ellipse_with_one_radius_is_a_circle() {
+        val inked = { body: String -> drawSvg(body).let { r -> (0 until 100).sumOf { y -> (0 until 100).count { x -> r[x, y] and 0xFFFFFF != 0xFFFFFF } } } }
+        val circle = inked("""<circle cx="50" cy="50" r="30"/>""")
+        assertTrue(circle > 2800)
+        for (radii in listOf("""rx="30" ry="30"""", """rx="30"""", """ry="30"""", """rx="30" ry="auto"""", """rx="auto" ry="30"""", """rx="-1" ry="30"""")) {
+            assertEquals(circle, inked("""<ellipse cx="50" cy="50" $radii/>"""), radii)
+            assertEquals(circle, inked("""<clipPath id="c"><ellipse cx="50" cy="50" $radii/></clipPath><rect width="100" height="100" clip-path="url(#c)"/>"""), "clip, $radii")
+        }
+        for (radii in listOf("", """rx="30" ry="0"""", """rx="auto" ry="auto"""")) assertEquals(0, inked("""<ellipse cx="50" cy="50" $radii/>"""), radii)
+        val root = SvgImage.parse("""<svg xmlns="http://www.w3.org/2000/svg"><ellipse id="e" cx="50" cy="50" rx="30"/></svg>""".encodeToByteArray())!!
+        val box = SvgGeometry(root.source).boundingBox(root.byId("e")!!)!!
+        assertEquals(listOf(20.0, 20.0, 60.0, 60.0), listOf(box.left, box.bottom, box.width, box.height))
+        // The corners of a rectangle follow the same rule.
+        val corner = { radii: String -> drawSvg("""<rect width="100" height="100" $radii/>""")[1, 1] and 0xFFFFFF }
+        assertEquals(0xFFFFFF, corner("""rx="auto" ry="30""""))
+        assertEquals(0, corner("""rx="0" ry="30""""))
+    }
+
     @Test
     fun the_focal_radius_of_svg_2_sizes_the_start_circle() {
         fun coords(fr: String): List<Double> {

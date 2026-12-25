@@ -3,8 +3,8 @@ package io.github.yuroyami.kitepdf.core
 /**
  * A link on a page: the area that a tap follows, and where the link leads (#433).
  *
- * XPS, SVG and EPUB pages give their links as [KitePage.hyperlinks]. A PDF link carries an
- * action, so a PDF page gives its links as `PdfPage.annotations`.
+ * A page of any format gives its links as [KitePage.hyperlinks]. A link of a PDF carries an action,
+ * and `PdfPage.annotations` gives it with that action.
  *
  * @property rect the area, in display space: points from the top-left corner of the page, y
  *   down, with the smaller y in [KiteRectangle.bottom].
