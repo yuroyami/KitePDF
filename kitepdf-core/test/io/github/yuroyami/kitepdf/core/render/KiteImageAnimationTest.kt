@@ -1,5 +1,10 @@
 package io.github.yuroyami.kitepdf.core.render
 
+import io.github.yuroyami.kitepdf.core.zip.Crc32
+import io.github.yuroyami.imagekodec.KiteFrame
+import io.github.yuroyami.imagekodec.KiteBitmap
+import io.github.yuroyami.imagekodec.KiteAnimation
+import io.github.yuroyami.imagekodec.ImageKodec
 import kotlin.io.encoding.Base64
 import kotlin.io.encoding.ExperimentalEncodingApi
 import kotlin.test.Test
@@ -85,5 +90,25 @@ class KiteImageAnimationTest {
         assertFalse(animation.prepare(maxBytes = 100), "two 8 by 8 frames take 512 bytes")
         assertFalse(animation.isPrepared)
         assertTrue(animation.prepare())
+    }
+
+    /** #1284: every frame draws in the colour the file declares, as the still does, or none does. */
+    @Test
+    fun every_frame_takes_the_colour_conversion_of_the_still() {
+        val frame = KiteFrame(KiteBitmap(16, 16, IntArray(256) { 0xFF8040C8.toInt() }), 100, 10)
+        val apng = ImageKodec.encodePng(KiteAnimation(16, 16, listOf(frame, frame), 0))
+        // A gAMA chunk of 1.0, linear light, after IHDR.
+        val body = "gAMA".encodeToByteArray() + byteArrayOf(0, 1, 0x86.toByte(), 0xA0.toByte())
+        val crc = Crc32.of(body).toInt()
+        val chunk = byteArrayOf(0, 0, 0, 4) + body + ByteArray(4) { (crc ushr (24 - 8 * it)).toByte() }
+        val file = apng.copyOfRange(0, 33) + chunk + apng.copyOfRange(33, apng.size)
+        for ((convert, red) in listOf(true to 188, false to 128)) {
+            val still = assertNotNull(KiteImageData.fromEncodedImage(file, applyOrientation = true, convertColor = convert))
+            assertEquals(red, centre(still).first, "the still, converted: $convert")
+            val animation = assertNotNull(still.animation)
+            assertTrue(animation.prepare())
+            animation.frameIndex = 1
+            assertEquals(centre(still), centre(assertNotNull(animation.currentFrame())), "frame 1, converted: $convert")
+        }
     }
 }

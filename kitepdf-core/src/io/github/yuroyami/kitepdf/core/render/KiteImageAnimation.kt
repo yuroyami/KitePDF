@@ -1,5 +1,6 @@
 package io.github.yuroyami.kitepdf.core.render
 
+import io.github.yuroyami.imagekodec.ColorTarget
 import io.github.yuroyami.imagekodec.ImageKodec
 import io.github.yuroyami.kitepdf.core.KiteLock
 import io.github.yuroyami.kitepdf.core.kiteWarn
@@ -24,6 +25,8 @@ public class KiteImageAnimation internal constructor(
     /** How many times the frames play: 0 for ever. */
     public val loopCount: Long,
     private val applyOrientation: Boolean,
+    /** Whether the frames come through the colour the file declares, as the still image does (#1284). */
+    private val convertColor: Boolean,
 ) {
     private val lock = KiteLock()
     private var frames: List<KiteImageData>? = null
@@ -55,7 +58,7 @@ public class KiteImageAnimation internal constructor(
         lock.withLock { if (frames != null) return true }
         val info = runCatching { ImageKodec.probe(bytes) }.getOrNull() ?: return false
         if (info.width.toLong() * info.height * 4 * frameCount > maxBytes) return false
-        val animation = runCatching { ImageKodec.decodeAnimation(bytes, applyOrientation) }
+        val animation = runCatching { ImageKodec.decodeAnimation(bytes, applyOrientation, colorTarget = if (convertColor) ColorTarget.Srgb() else ColorTarget.Source) }
             .onFailure { kiteWarn { "an animated image did not decode: ${it.message}" } }
             .getOrNull() ?: return false
         if (animation.frames.size < 2) return false
@@ -116,12 +119,13 @@ public class KiteImageAnimation internal constructor(
          * [KiteImageData.fromEncodedImage] attaches, for a page that knows its image file before it
          * draws. It reads the header only.
          */
-        public fun probe(bytes: ByteArray, applyOrientation: Boolean = true): KiteImageAnimation? = of(bytes, applyOrientation)
+        public fun probe(bytes: ByteArray, applyOrientation: Boolean = true): KiteImageAnimation? =
+            of(bytes, applyOrientation, convertColor = true)
 
-        internal fun of(bytes: ByteArray, applyOrientation: Boolean): KiteImageAnimation? {
+        internal fun of(bytes: ByteArray, applyOrientation: Boolean, convertColor: Boolean): KiteImageAnimation? {
             val info = runCatching { ImageKodec.probe(bytes) }.getOrNull() ?: return null
             if (info.frameCount < 2) return null
-            return KiteImageAnimation(bytes, info.frameCount, info.loopCount, applyOrientation)
+            return KiteImageAnimation(bytes, info.frameCount, info.loopCount, applyOrientation, convertColor)
         }
     }
 }

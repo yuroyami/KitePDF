@@ -559,7 +559,7 @@ public class KiteImageData internal constructor(
             return when (ImageFormat.sniff(bytes)) {
                 ImageFormat.PNG, ImageFormat.GIF, ImageFormat.WEBP, ImageFormat.AVIF, ImageFormat.JXL ->
                     decodeOrNull { ImageKodec.decode(bytes, applyOrientation, target, cancellationCheck = decodeCheck()) }?.toKiteImageData()
-                        ?.also { it.animation = KiteImageAnimation.of(bytes, applyOrientation) }
+                        ?.also { it.animation = KiteImageAnimation.of(bytes, applyOrientation, convertColor) }
                 ImageFormat.JP2 -> encodedSamples(bytes, applyOrientation, jpx = true, target)
                     ?: decodeOrNull { ImageKodec.decode(bytes, applyOrientation, target, cancellationCheck = decodeCheck()) }?.toKiteImageData()
                 ImageFormat.BMP, ImageFormat.TIFF ->
