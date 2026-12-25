@@ -128,17 +128,17 @@ class ImageIdentityTest {
 
     @Test
     fun a_stencil_drawn_again_in_the_same_colour_reuses_its_bitmap() {
-        // Stencils are decoded on each draw, but their pixels only change with the fill colour (#465).
+        // The pixels of a stencil only change with the fill colour (#465), so the document keeps it for each colour (#1049).
         val document = PdfDocument.open(TestPdf.onePage("1 0 0 rg /Im1 Do", resources = "/XObject << /Im1 5 0 R >>", extra = listOf(stencil)))
         val bitmaps = Bitmaps()
         repeat(2) { document.images().forEach(bitmaps::convert) }
-        assertEquals(2, document.imageDecodeCount)
+        assertEquals(1, document.imageDecodeCount)
         assertEquals(1, bitmaps.conversions)
     }
 
     @Test
     fun an_image_with_a_mask_reuses_its_bitmap_across_draws() {
-        // The ink layer of a scan with a /Mask is not kept decoded, but its pixels never change (#465).
+        // The pixels of the ink layer of a scan with a /Mask never change (#465).
         val document = PdfDocument.open(TestPdf.onePage(
             "/Im1 Do",
             resources = "/XObject << /Im1 5 0 R >>",

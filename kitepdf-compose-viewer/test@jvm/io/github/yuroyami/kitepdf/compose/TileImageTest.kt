@@ -87,6 +87,43 @@ class TileImageTest {
         }
     }
 
+    @Test
+    fun the_viewer_decodes_a_large_image_once_for_all_tiles_of_a_view() = forBothEffectOrders { queued ->
+        // Flate and masked images decode in the document. A budget of one byte makes this one too large for its cache.
+        val document = checker()
+        document.imageCacheBudgetBytes = 1
+        val state = KiteDocViewState(document)
+        val canvases = CopyOnWriteArrayList<ComposeCanvas>()
+        // The samples each draw got, by the canvas: a decode makes an array of its own.
+        val samples = CopyOnWriteArrayList<Pair<ComposeCanvas, ByteArray?>>()
+        val decorator: KiteCanvasDecorator = { inner ->
+            canvases += inner as ComposeCanvas
+            object : KiteCanvas by inner {
+                override fun drawImage(image: KiteImageData, ctm: KiteMatrix, alpha: Double) {
+                    samples += inner to image.pixelBytes
+                    inner.drawImage(image, ctm, alpha)
+                }
+            }
+        }
+        val (scene, driver) = drivenScene(300, 300, queued) {
+            KiteDocView(
+                state = state, modifier = Modifier.fillMaxSize(), layout = KiteDocLayout.SinglePage(0),
+                renderSpec = KiteRenderSpec.Rasterized(maxBitmapLongSide = 128, canvasDecorator = decorator),
+            )
+        }
+        scene.use {
+            driver.pumpUntil { it[150, 150].red < 0.9f }
+            // Zoom 6 rasters in the bucket of 6.7, 2,018 pixels a side, so the middle of the page lies where four tiles meet.
+            onTestUiThread { state.setZoom(6f) }
+            fun tiles() = canvases.filter { canvas -> canvas.clipDeviceBounds()!!.let { it.right - it.left > 128 || it.top - it.bottom > 128 } }
+            // A row of the checker is one black and one white pixel, which only a tile shows.
+            driver.pumpUntil { pixels -> tiles().size >= 4 && (100 until 200).let { row -> row.any { pixels[it, 150].red < 0.2f } && row.any { pixels[it, 150].red > 0.8f } } }
+            val ofTiles = tiles().map { tile -> samples.first { it.first === tile }.second }
+            assertTrue(ofTiles.all { it === ofTiles.first() }, "each of ${ofTiles.size} tiles decoded the image again")
+            assertEquals(1, tiles().sumOf { it.convertedImages })
+        }
+    }
+
     /** A page of 100 by 100 points with one checker of 64 by 64 pixels over all of it. */
     private fun checker(): PdfDocument {
         val hex = (0 until 64).joinToString("") { row -> if (row % 2 == 0) "AA".repeat(8) else "55".repeat(8) } + ">"

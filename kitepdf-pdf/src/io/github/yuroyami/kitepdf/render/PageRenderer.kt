@@ -1028,13 +1028,10 @@ public class PageRenderer(
      * Decode an image XObject through the per-document cache: keyed by
      * the indirect object number, so a logo stamped 40 times (or a background
      * shared by every page) decodes once per document. /ImageMask stencils are
-     * tinted by the CURRENT fill colour, so their decoded form is
-     * state-dependent: never cached. Ref-less images skip the cache too.
-     *
-     * So do images carrying a `/Mask`. Those are the ink layer of an MRC scan:
-     * one use per page, resampled onto the stencil's grid, so caching them
-     * would pin tens of megabytes per page of a scanned book for a reuse that
-     * never comes. This matches how `/ImageMask` stencils are already treated.
+     * tinted by the CURRENT fill colour, so they are cached for each colour.
+     * Ref-less images skip the cache. An image with a `/Mask`, the ink layer of
+     * an MRC scan, takes its place in the cache like any other: each tile of a
+     * deep zoom draws it again (#1049), and the budget bounds what it holds.
      *
      * An image in a device space that a default of [colorSpaces] replaces can meet other defaults
      * on another page, so it is cached under the image and the default entries together (#803).
@@ -1047,16 +1044,15 @@ public class PageRenderer(
         val dict = slot.stream.dict
         // An indirect /ImageMask is one too, or the stencil would stay cached in its first colour (#1075).
         val stencil = (missingAsNull { dict["ImageMask"]?.resolve(resolver) } as? io.github.yuroyami.kitepdf.core.parser.PdfBoolean)?.value == true
-        val masked = stencil || dict["Mask"] != null
         val defaultSpace = if (stencil) null else DefaultColorSpaces.imageSpace(dict["ColorSpace"], colorSpaces, resolver)
-        if (defaultSpace != null && doc != null && key != null && !masked && DefaultColorSpaces.onlyOutputIntent(colorSpaces, outputIntent)) {
+        if (defaultSpace != null && doc != null && key != null && DefaultColorSpaces.onlyOutputIntent(colorSpaces, outputIntent)) {
             doc.cachedImage(key)?.let { return it }
             doc.countImageDecode()
             return doc.cacheImage(key, KiteImageData.from(slot.stream, resolver, fillColor, defaultSpace))
         }
         if (defaultSpace != null) {
             val defaults = (colorSpaces as? ColorSpaceTable)?.defaults
-            if (doc == null || key == null || masked || defaults == null) {
+            if (doc == null || key == null || defaults == null) {
                 doc?.countImageDecode()
                 return KiteImageData.from(slot.stream, resolver, fillColor, defaultSpace)
             }
@@ -1064,18 +1060,15 @@ public class PageRenderer(
             doc.countImageDecode()
             return doc.cacheImage(key, KiteImageData.from(slot.stream, resolver, fillColor, defaultSpace), defaults)
         }
-        if (doc == null || key == null || masked) {
+        if (doc == null || key == null) {
             doc?.countImageDecode()
-            val image = KiteImageData.from(slot.stream, resolver, fillColor)
-            if (doc == null || key == null) return image
-            // Not kept decoded, but the same pixels on every draw, so a converted bitmap is reused (#465).
-            // A stencil is painted in the fill colour, which is part of its pixels.
-            val id = doc.imageIdentity(key)
-            return image.withIdentity(if (stencil) id.child(fillKey(fillColor)) else id)
+            return KiteImageData.from(slot.stream, resolver, fillColor)
         }
-        doc.cachedImage(key)?.let { return it }
+        // A stencil is painted in the fill colour, which is part of its pixels.
+        val variant = if (stencil) fillKey(fillColor) else null
+        doc.cachedImage(key, variant)?.let { return it }
         doc.countImageDecode()
-        return doc.cacheImage(key, KiteImageData.from(slot.stream, resolver, fillColor))
+        return doc.cacheImage(key, KiteImageData.from(slot.stream, resolver, fillColor), variant)
     }
 
     /**

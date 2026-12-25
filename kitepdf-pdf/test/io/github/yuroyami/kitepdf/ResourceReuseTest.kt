@@ -74,6 +74,48 @@ class ResourceReuseTest {
         PdfDocument.open(TestPdf.onePage(content, resources = "/XObject << /Im1 5 0 R >> /Font << /F1 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >>", extra = objects.toList()))
 
     @Test
+    fun an_image_with_a_mask_decodes_once() {
+        val mask = TestPdf.Stream("/Type /XObject /Subtype /Image /Width 8 /Height 8 /BitsPerComponent 1 /ImageMask true", ByteArray(8) { 0x55 })
+        val document = page("/Im1 Do", TestPdf.Stream("$image /Mask 6 0 R", ByteArray(64)), mask)
+        repeat(6) { document.draw() }
+        assertEquals(1, document.imageDecodeCount)
+    }
+
+    @Test
+    fun a_stencil_decodes_once_for_each_colour() {
+        val document = page(
+            "1 0 0 rg /Im1 Do 0 0 1 rg /Im1 Do 1 0 0 rg /Im1 Do",
+            TestPdf.Stream("/Type /XObject /Subtype /Image /Width 8 /Height 8 /BitsPerComponent 1 /ImageMask true", ByteArray(8) { 0x55 }),
+        )
+        repeat(2) {
+            val fills = document.draw().calls.filterIsInstance<RecordingCanvas.Call.Image>().map { it.image.maskFill }
+            assertEquals(fills[0], fills[2])
+            assertNotEquals(fills[0], fills[1])
+        }
+        assertEquals(2, document.imageDecodeCount)
+    }
+
+    @Test
+    fun an_image_over_the_budget_is_kept_only_while_a_caller_holds_it() {
+        val document = page("/Im1 Do", TestPdf.Stream(image, ByteArray(64) { it.toByte() }))
+        document.imageCacheBudgetBytes = 10
+        val outer = document.keepLargeImage()
+        document.keepLargeImage().use { repeat(6) { document.draw() } }
+        document.draw()
+        assertEquals(1, document.imageDecodeCount, "the outer handle still holds it")
+        assertEquals(0L, document.decodedImageBytes, "it does not count as cached")
+        document.dropDecodedImageCache()
+        document.draw()
+        assertEquals(2, document.imageDecodeCount, "an app low on memory gets the image back at once")
+        repeat(2) { outer.close() }
+        repeat(2) { document.draw() }
+        assertEquals(4, document.imageDecodeCount)
+        // The second close above did not take the hold of a later caller away.
+        document.keepLargeImage().use { repeat(3) { document.draw() } }
+        assertEquals(5, document.imageDecodeCount)
+    }
+
+    @Test
     fun text_extraction_decodes_no_image() {
         val inline = "q 10 0 0 10 80 80 cm BI /W 1 /H 1 /CS /G /BPC 8 /F /AHx ID 80> EI Q"
         val text = "BT 3 Tr /F1 12 Tf 10 50 Td (Hidden words) Tj ET"

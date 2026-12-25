@@ -1085,6 +1085,7 @@ final class io.github.yuroyami.kitepdf/PdfDocument : io.github.yuroyami.kitepdf.
     final fun formField(kotlin/String): io.github.yuroyami.kitepdf/PdfFormField? // io.github.yuroyami.kitepdf/PdfDocument.formField|formField(kotlin.String){}[0]
     final fun iccProfile(io.github.yuroyami.kitepdf.core.parser/PdfReference, kotlin/Function0<io.github.yuroyami.kitepdf.core.render/IccProfile?>): io.github.yuroyami.kitepdf.core.render/IccProfile? // io.github.yuroyami.kitepdf/PdfDocument.iccProfile|iccProfile(io.github.yuroyami.kitepdf.core.parser.PdfReference;kotlin.Function0<io.github.yuroyami.kitepdf.core.render.IccProfile?>){}[0]
     final fun isChapterReady(kotlin/Int): kotlin/Boolean // io.github.yuroyami.kitepdf/PdfDocument.isChapterReady|isChapterReady(kotlin.Int){}[0]
+    final fun keepLargeImage(): kotlin/AutoCloseable // io.github.yuroyami.kitepdf/PdfDocument.keepLargeImage|keepLargeImage(){}[0]
     final fun pageCountIn(kotlin/Int): kotlin/Int // io.github.yuroyami.kitepdf/PdfDocument.pageCountIn|pageCountIn(kotlin.Int){}[0]
     final fun pageIndexOfField(io.github.yuroyami.kitepdf/PdfFormField): kotlin/Int? // io.github.yuroyami.kitepdf/PdfDocument.pageIndexOfField|pageIndexOfField(io.github.yuroyami.kitepdf.PdfFormField){}[0]
     final fun prepareChapter(kotlin/Int) // io.github.yuroyami.kitepdf/PdfDocument.prepareChapter|prepareChapter(kotlin.Int){}[0]

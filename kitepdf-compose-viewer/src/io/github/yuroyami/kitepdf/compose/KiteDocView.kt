@@ -1647,19 +1647,25 @@ private fun PageTiles(
         bitmaps.keys.retainAll(tiles.toSet())
         if (shown == null) return@LaunchedEffect
         // tilesOver gives the tiles nearest the middle of the view first.
-        for (tile in tiles) {
-            if (tile in bitmaps) continue
-            val result = rasterizer.rasterizeCachedOrNull(
-                cache, page, full.width, full.height, colors.pageBackground, hairline, colors.theme, pageIndex,
-                skipWidgets = drawsFormLayer,
-                canvasDecorator = canvasDecorator,
-                priority = { rasterPriorityOf(state, pageIndex) },
-                region = tile,
-                contentVersion = contentVersion,
-                images = images,
-            )
-            backOnComposeThread()
-            if (result != null) bitmaps[tile] = result.bitmap
+        val missing = tiles.filterNot { it in bitmaps }
+        // They also share one decode of an image too large for the document's cache (#1049).
+        val held = if (missing.size > 1) (state.document as? io.github.yuroyami.kitepdf.PdfDocument)?.keepLargeImage() else null
+        try {
+            for (tile in missing) {
+                val result = rasterizer.rasterizeCachedOrNull(
+                    cache, page, full.width, full.height, colors.pageBackground, hairline, colors.theme, pageIndex,
+                    skipWidgets = drawsFormLayer,
+                    canvasDecorator = canvasDecorator,
+                    priority = { rasterPriorityOf(state, pageIndex) },
+                    region = tile,
+                    contentVersion = contentVersion,
+                    images = images,
+                )
+                backOnComposeThread()
+                if (result != null) bitmaps[tile] = result.bitmap
+            }
+        } finally {
+            held?.close()
         }
     }
     Canvas(Modifier.fillMaxSize()) {
