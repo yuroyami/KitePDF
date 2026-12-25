@@ -4,6 +4,7 @@ import io.github.yuroyami.kitepdf.core.KiteRawApi
 import io.github.yuroyami.kitepdf.core.parser.IndirectResolver
 import io.github.yuroyami.kitepdf.core.parser.PdfArray
 import io.github.yuroyami.kitepdf.core.parser.PdfDictionary
+import io.github.yuroyami.kitepdf.core.parser.PdfNull
 import io.github.yuroyami.kitepdf.core.parser.PdfObject
 import io.github.yuroyami.kitepdf.core.parser.PdfReference
 import io.github.yuroyami.kitepdf.core.parser.PdfStream
@@ -88,7 +89,7 @@ internal object RevisionChanges {
                 val seen = reachable ?: reachableFrom(new).also { reachable = it }
                 if (number !in seen) continue
             }
-            val (kind, subject) = classify(place, number, before, after) ?: continue
+            val (kind, subject) = classify(old, place, number, before, after) ?: continue
             report(kind, subject, number, place)
         }
         return out.sortedBy { it.objectNumber }
@@ -178,7 +179,7 @@ internal object RevisionChanges {
     }
 
     /** What changed in object [number], or null when the change needs no report of its own. */
-    private fun classify(place: Place?, number: Long, before: PdfObject?, after: PdfObject?): Pair<PdfRevisionChange.Kind, String>? {
+    private fun classify(old: PdfDocument, place: Place?, number: Long, before: PdfObject?, after: PdfObject?): Pair<PdfRevisionChange.Kind, String>? {
         place ?: return PdfRevisionChange.Kind.Other to "object $number"
         val changed = changedKeys(before, after)
         return when (place.role) {
@@ -192,7 +193,7 @@ internal object RevisionChanges {
                 before == null -> PdfRevisionChange.Kind.Other to "the new form field ${place.field}"
                 after == null -> PdfRevisionChange.Kind.Other to "the removal of form field ${place.field}"
                 // A field signed in the signed revision is signed once: a new /V, /Lock or /SV is not signing it (#1002).
-                isSignatureField(before) && (before as? PdfDictionary)?.get("V") != null && changed.any { it in SIGNED_FIELD_KEYS } ->
+                isSignatureField(before) && isSigned(old, before) && changed.any { it in SIGNED_FIELD_KEYS } ->
                     PdfRevisionChange.Kind.Other to "a change to signed field ${place.field}"
                 isSignatureField(after) && changed.all { it in SIGNING_KEYS } -> PdfRevisionChange.Kind.Signature to "the signing of field ${place.field}"
                 changed.all { it in FILLING_KEYS } -> PdfRevisionChange.Kind.FieldValue to "the value of field ${place.field}"
@@ -229,6 +230,10 @@ internal object RevisionChanges {
     }
 
     private fun isSignatureField(obj: PdfObject?): Boolean = (obj as? PdfDictionary)?.getName("FT") == "Sig"
+
+    /** True when the field [obj] of [doc] has a value; a null one is the same as none (ISO 32000-1, 7.3.9). */
+    private fun isSigned(doc: PdfDocument, obj: PdfObject?): Boolean =
+        (obj as? PdfDictionary)?.get("V")?.resolve(doc).let { it != null && it != PdfNull }
 
     private fun isContainer(obj: PdfObject?): Boolean = (obj as? PdfStream)?.dict?.getName("Type").let { it == "XRef" || it == "ObjStm" }
 
