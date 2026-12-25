@@ -8,6 +8,7 @@ import io.github.yuroyami.kitepdf.difftest.CanvasScenes
 import io.github.yuroyami.kitepdf.difftest.CorpusSelection
 import io.github.yuroyami.kitepdf.difftest.EpubCheck
 import io.github.yuroyami.kitepdf.difftest.ImageDiff
+import io.github.yuroyami.kitepdf.difftest.MuPdfOracle
 import io.github.yuroyami.kitepdf.difftest.Oracles
 import io.github.yuroyami.kitepdf.difftest.XpsSchemas
 import io.github.yuroyami.kitepdf.difftest.orOracle
@@ -130,7 +131,7 @@ class ConvertCorpusTest {
     @Test
     fun the_pdf_tools_take_a_whole_book_and_find_its_text() {
         val qpdf = Oracles.program("qpdf").orOracle("qpdf")
-        val mutool = Oracles.program("mutool").orOracle("mutool")
+        val mutool = MuPdfOracle.binary.orOracle("mutool")
         val pdftotext = Oracles.program("pdftotext").orOracle("pdftotext")
         val book = open(samples[4]) as EpubDocument
         val sheet = KitePaperSize.A5
