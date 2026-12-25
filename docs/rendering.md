@@ -340,6 +340,8 @@ Every renderer gives a thin stroke the same weight, so a page looks the same on 
 - A line width of 0 is one device pixel wide, as ISO 32000-1, 8.4.3.2 asks.
 - Any other line thinner than a fifth of a pixel widens to a fifth of a pixel. MuPDF does the same, so the thin grid of an ECG report stays light gray and does not turn black.
 
+In print, one device pixel is one dot of the printer, or 1/300 inch in the PDFs of `KitePrintAdapter` and `KiteApplePrint`.
+
 MuPDF draws a width of 0 at a fifth of a pixel too, so a zero-width line is darker here than in `mutool draw`. In the Compose viewer, `hairlineWidthPx` sets the width of a zero-width stroke (see [Compose viewer](compose-viewer.md)).
 
 ### Clip edges on AWT

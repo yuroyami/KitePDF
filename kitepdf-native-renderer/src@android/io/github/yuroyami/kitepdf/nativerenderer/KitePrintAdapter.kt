@@ -22,9 +22,13 @@ import java.io.OutputStream
 /**
  * Prints a document with Android's print framework (#951): a [PrintDocumentAdapter] that draws
  * each page through [AndroidNativeCanvas] onto the canvas of a PDF page the print service
- * receives, so text, paths and shadings stay vector and only images go as pixels.
+ * receives, so text, paths and most shadings stay vector, and only images and meshes go as pixels, at
+ * 300 dots per inch.
  *
- * Each page is centred on the paper the reader picked, inside its margins, and scaled down to fit,
+ * The pages lay out and draw on a thread of the adapter's own, so a long document does not freeze the
+ * app (#1056). The document must stay open until the print framework calls [onFinish].
+ *
+ * Each page is centred on the paper the reader picked, inside its margins, and scaled to fit,
  * unless [fit] is false, which prints at 100%. A PDF page draws as it prints
  * ([PdfPage.renderForPrint]): annotations by their Print flag, the layers in their print states
  * and the form from [formState]. A page of another format draws as it shows.
@@ -133,6 +137,9 @@ public class KitePrintAdapter(
             }
         }
 
+        /** The dots in a point at the resolution that images, masks and meshes print at: 300 to the inch. */
+        private const val DOTS_PER_POINT = 300.0 / 72.0
+
         /**
          * Draws [page] on [canvas], a sheet of [paper] in points: centred inside the margins, and
          * scaled to fit them when [fit] is true.
@@ -146,9 +153,18 @@ public class KitePrintAdapter(
             val scale = if (fit) minOf(areaW / w, areaH / h) else 1.0
             val dx = paper.left + (areaW - w * scale) / 2
             val dy = paper.top + (areaH - h * scale) / 2
-            val ctm = KiteMatrix.translation(dx, dy).concat(KiteMatrix.scaling(scale, scale).concat(page.displayToDeviceBase()))
-            val kite = AndroidNativeCanvas(canvas)
-            if (page is PdfPage) page.renderForPrint(kite, ctm, formState) else page.renderTo(kite, ctm)
+            val fitted = KiteMatrix.translation(dx, dy).concat(KiteMatrix.scaling(scale, scale).concat(page.displayToDeviceBase()))
+            // The sheet counts in points. The page draws in dots of the print resolution, so an image, a mask or
+            // a mesh keeps the pixels that a printer can show, and a hairline is one dot (#1335, #1336).
+            val ctm = KiteMatrix.scaling(DOTS_PER_POINT, DOTS_PER_POINT).concat(fitted)
+            canvas.save()
+            try {
+                canvas.scale((1 / DOTS_PER_POINT).toFloat(), (1 / DOTS_PER_POINT).toFloat())
+                val kite = AndroidNativeCanvas(canvas).apply { outputScale = DOTS_PER_POINT }
+                if (page is PdfPage) page.renderForPrint(kite, ctm, formState) else page.renderTo(kite, ctm)
+            } finally {
+                canvas.restore()
+            }
         }
 
         /** [indices], ascending, as the fewest page ranges. */

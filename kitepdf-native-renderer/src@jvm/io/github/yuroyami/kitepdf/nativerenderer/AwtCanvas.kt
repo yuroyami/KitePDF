@@ -52,6 +52,7 @@ import java.awt.image.WritableRaster
 import java.awt.image.DataBufferInt
 import kotlin.math.abs
 import kotlin.math.floor
+import kotlin.math.sqrt
 
 /**
  * [KiteCanvas] backed by [java.awt.Graphics2D]. Pure JRE: no Skia, no
@@ -171,6 +172,15 @@ public class AwtCanvas(g: Graphics2D) : KiteCanvas {
                 } finally { g.transform = saved }
             }
         }
+    }
+
+    /**
+     * The width of a device pixel in the units that a ctm maps to: the graphics of a printer or of a 2x
+     * display carries a scale of its own, and a hairline is one pixel of the device (ISO 32000-1, 8.4.3.2, #1336).
+     */
+    private fun userUnitsPerPixel(): Double {
+        val scale = sqrt(abs(g.transform.determinant))
+        return if (scale.isFinite() && scale > 0.0) 1 / scale else 1.0
     }
 
     override fun drawGlyphs(

@@ -6,6 +6,7 @@ import io.github.yuroyami.kitepdf.PdfPage
 import io.github.yuroyami.kitepdf.PdfViewerPreferences
 import io.github.yuroyami.kitepdf.core.KiteDocument
 import io.github.yuroyami.kitepdf.core.KitePage
+import io.github.yuroyami.kitecanvas.vector.KiteMatrix
 import kotlinx.cinterop.ExperimentalForeignApi
 import platform.CoreFoundation.CFDataCreateMutable
 import platform.CoreFoundation.CFRelease
@@ -28,7 +29,8 @@ import platform.Foundation.NSData
 /**
  * Printing on Apple platforms (#951). [printData] draws each page through [CoreGraphicsCanvas]
  * into a PDF, one sheet a page at the page's own size, and the system's print dialog takes that
- * PDF. So text, paths and shadings stay vector, and only images go as pixels.
+ * PDF. So text, paths and most shadings stay vector, and only images, soft masks and meshes go as
+ * pixels, at 300 dots per inch.
  *
  * A PDF page draws as it prints ([PdfPage.renderForPrint]): annotations by their Print flag, the
  * layers in their print states and the form from a [PdfFormState]. A page of another format, such
@@ -74,6 +76,9 @@ public object KiteApplePrint {
         return CFBridgingRelease(data) as NSData
     }
 
+    /** The dots in a point at the resolution that images, masks and meshes print at: 300 to the inch. */
+    private const val DOTS_PER_POINT = 300.0 / 72.0
+
     /** Whether [document] asks to print at 100% rather than fitted to the paper: `/PrintScaling /None` (ISO 32000-1, 12.2). */
     internal fun printsAtFullSize(document: KiteDocument): Boolean =
         (document as? PdfDocument)?.viewerPreferences?.printScaling == PdfViewerPreferences.PrintScaling.None
@@ -89,8 +94,11 @@ public object KiteApplePrint {
             // A page's device space runs down and a PDF context's runs up, as for a bitmap (#288).
             CGContextTranslateCTM(pdf, 0.0, h)
             CGContextScaleCTM(pdf, 1.0, -1.0)
-            val canvas = CoreGraphicsCanvas(pdf)
-            val ctm = page.displayToDeviceBase()
+            // A PDF context counts in points. The page draws in dots of the print resolution, so an image,
+            // a mask or a mesh keeps the pixels that a printer can show, and a hairline is one dot (#1335, #1336).
+            CGContextScaleCTM(pdf, 1 / DOTS_PER_POINT, 1 / DOTS_PER_POINT)
+            val canvas = CoreGraphicsCanvas(pdf).apply { outputScale = DOTS_PER_POINT }
+            val ctm = KiteMatrix.scaling(DOTS_PER_POINT, DOTS_PER_POINT).concat(page.displayToDeviceBase())
             if (page is PdfPage) page.renderForPrint(canvas, ctm, formState) else page.renderTo(canvas, ctm)
         } finally {
             CGContextRestoreGState(pdf)

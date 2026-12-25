@@ -63,8 +63,10 @@ import platform.CoreFoundation.kCFTypeDictionaryValueCallBacks
 import platform.CoreFoundation.CFDataRef
 import platform.CoreFoundation.CFRelease
 import platform.CoreGraphics.CGAffineTransform
+import platform.CoreGraphics.CGAffineTransformConcat
 import platform.CoreGraphics.CGAffineTransformInvert
 import platform.CoreGraphics.CGAffineTransformMake
+import platform.CoreGraphics.CGAffineTransformMakeScale
 import platform.CoreGraphics.CGBitmapContextCreate
 import platform.CoreGraphics.CGBitmapContextCreateImage
 import platform.CoreGraphics.CGColorSpaceCreateDeviceGray
@@ -173,6 +175,24 @@ public class CoreGraphicsCanvas(ctx: CGContextRef) : KiteCanvas {
 
     /** The context that paints go to: the host's, or the bitmap of a raster step's render. */
     private var ctx: CGContextRef = ctx
+
+    /** The host's context, whose device space [outputScale] refines. */
+    private val hostCtx: CGContextRef = ctx
+
+    /**
+     * How many output pixels one unit of the host context's device space holds: 1 for a bitmap or a
+     * screen, and the print resolution over 72 for a PDF context, whose device space is in points. Images,
+     * masks and raster steps take their pixels from it (#1335).
+     */
+    internal var outputScale: Double = 1.0
+
+    /** The transform from the user space of the current context to output pixels. */
+    private fun toOutputPixels(): CValue<CGAffineTransform> {
+        val toDevice = CGContextGetUserSpaceToDeviceSpaceTransform(ctx)
+        // A bitmap of a raster step or a nested group already covers output pixels.
+        if (outputScale == 1.0 || ctx != hostCtx) return toDevice
+        return CGAffineTransformConcat(toDevice, CGAffineTransformMakeScale(outputScale, outputScale))
+    }
 
     private var openLayers = 0
 
@@ -764,7 +784,7 @@ public class CoreGraphicsCanvas(ctx: CGContextRef) : KiteCanvas {
 
     private fun drawCachedImage(image: KiteImageData, ctm: KiteMatrix, alpha: Double, blendMode: KiteBlendMode) {
         // One sampling policy on every canvas (#122, #123), read from the whole transform to device pixels.
-        val userToDevice = CGContextGetUserSpaceToDeviceSpaceTransform(ctx).useContents { KiteMatrix(a, b, c, d, tx, ty) }
+        val userToDevice = toOutputPixels().useContents { KiteMatrix(a, b, c, d, tx, ty) }
         // The edges of an unrotated image move outwards onto whole pixels, as in MuPDF (#300).
         val device = gridFitImage(userToDevice.concat(ctm))
         val local = userToDevice.invert()?.concat(device) ?: ctm
@@ -934,7 +954,7 @@ public class CoreGraphicsCanvas(ctx: CGContextRef) : KiteCanvas {
     private fun beginNestedGroup(
         bbox: KiteRectangle, ctm: KiteMatrix, knockout: Boolean, alpha: Double, blendMode: KiteBlendMode,
     ): Group? {
-        val toDevice = CGContextGetUserSpaceToDeviceSpaceTransform(ctx)
+        val toDevice = toOutputPixels()
         val userToDevice = toDevice.useContents { KiteMatrix(a, b, c, d, tx, ty) }
         val area = maskArea(bbox, userToDevice.concat(ctm), userToDevice) ?: return null
         val width = area[2] - area[0]
@@ -1043,7 +1063,7 @@ public class CoreGraphicsCanvas(ctx: CGContextRef) : KiteCanvas {
      * step reads which way from the context (#308).
      */
     override fun rasterStep(region: KiteRectangle, ctm: KiteMatrix, step: KiteRasterStep): Boolean {
-        val toDevice = CGContextGetUserSpaceToDeviceSpaceTransform(ctx)
+        val toDevice = toOutputPixels()
         val userToDevice = toDevice.useContents { KiteMatrix(a, b, c, d, tx, ty) }
         val area = maskArea(region, userToDevice.concat(ctm), userToDevice) ?: return false
         val width = area[2] - area[0]
@@ -1216,7 +1236,7 @@ public class CoreGraphicsCanvas(ctx: CGContextRef) : KiteCanvas {
         render: () -> Unit,
         renderMask: (KiteCanvas) -> Unit,
     ) {
-        val toDevice = CGContextGetUserSpaceToDeviceSpaceTransform(ctx)
+        val toDevice = toOutputPixels()
         val userToDevice = toDevice.useContents { KiteMatrix(a, b, c, d, tx, ty) }
         val area = maskArea(maskBBox, userToDevice.concat(maskCtm), userToDevice)
         if (area == null) {

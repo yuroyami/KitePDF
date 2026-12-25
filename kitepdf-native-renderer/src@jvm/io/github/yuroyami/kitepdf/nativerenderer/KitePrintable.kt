@@ -18,11 +18,13 @@ import javax.print.attribute.PrintRequestAttributeSet
 import javax.print.attribute.standard.Copies
 import javax.print.attribute.standard.PageRanges
 import javax.print.attribute.standard.Sides
+import kotlin.math.abs
+import kotlin.math.sqrt
 
 /**
  * Prints a document with `java.awt.print` (#951): a [Pageable] whose pages draw through
- * [AwtCanvas] onto the printer's own `Graphics2D`, so text, paths and shadings stay vector and
- * only images go as pixels.
+ * [AwtCanvas] onto the printer's own `Graphics2D`, so text, paths and most shadings stay vector,
+ * and only images and meshes go as pixels, at the resolution of the printer.
  *
  * Each page is centred in the imageable area of [pageFormat], turned to landscape when the page is
  * wider than it is tall, and scaled down to fit it, unless [fit] is false, which prints at 100%.
@@ -72,7 +74,12 @@ public class KitePrintable(
             val dx = area.x + (area.width - w * scale) / 2
             val dy = area.y + (area.height - h * scale) / 2
             g.clip(area)
-            val ctm = KiteMatrix.translation(dx, dy).concat(KiteMatrix.scaling(scale, scale).concat(page.displayToDeviceBase()))
+            val fitted = KiteMatrix.translation(dx, dy).concat(KiteMatrix.scaling(scale, scale).concat(page.displayToDeviceBase()))
+            // The graphics counts in points under a scale to the dots of the printer. The page draws in dots,
+            // so a mesh, which takes its pixels from the ctm, has the printer's resolution (#1335).
+            val dots = sqrt(abs(g.transform.determinant)).takeIf { it.isFinite() && it > 0.0 } ?: 1.0
+            g.scale(1 / dots, 1 / dots)
+            val ctm = KiteMatrix.scaling(dots, dots).concat(fitted)
             val canvas = AwtCanvas(g)
             if (page is PdfPage) page.renderForPrint(canvas, ctm, formState) else page.renderTo(canvas, ctm)
         } finally {

@@ -74,6 +74,20 @@ public class AndroidNativeCanvas(canvas: AndroidCanvas) : KiteCanvas {
      */
     internal var target: android.graphics.Bitmap? = null
 
+    /**
+     * How many output pixels the host canvas's own matrix leaves in one: 1 for a bitmap or a screen, and
+     * the print resolution over 72 for a page of a PDF, whose matrix ends in points. What this canvas
+     * rasterizes in the pixels of that matrix, a kept mask or a knockout element, takes it in (#1335).
+     */
+    internal var outputScale: Double = 1.0
+
+    /** The matrix from the units of a draw call to output pixels. */
+    private fun toOutputPixels(): Matrix = Matrix().also {
+        @Suppress("DEPRECATION")
+        canvas.getMatrix(it)
+        if (outputScale != 1.0 && canvas === hostCanvas) it.postScale(outputScale.toFloat(), outputScale.toFloat())
+    }
+
     override fun beginPage(widthPt: Double, heightPt: Double, deviceCtm: KiteMatrix) {
         dropKeptMask()
         lastMaskKey = null
@@ -695,9 +709,7 @@ public class AndroidNativeCanvas(canvas: AndroidCanvas) : KiteCanvas {
         // The canvas's own matrix maps the group's box to the pixels it paints. On a hardware
         // canvas that matrix may be relative to a layer of the host's, so the end draws back
         // through its inverse rather than in absolute pixels.
-        val toPixels = Matrix()
-        @Suppress("DEPRECATION")
-        canvas.getMatrix(toPixels)
+        val toPixels = toOutputPixels()
         val back = Matrix()
         if (!toPixels.invert(back)) return false
         val box = android.graphics.RectF(local)
@@ -919,9 +931,7 @@ public class AndroidNativeCanvas(canvas: AndroidCanvas) : KiteCanvas {
     ): (AndroidBlendMode) -> Unit {
         val layer: (AndroidBlendMode) -> Unit = { blend -> maskLayer(kind, transfer, bounds, blend, renderMask) }
         if (!keepMasks || bounds == null || (transfer != null && !transfer.isNearlyLinear)) return layer
-        val toPixels = Matrix()
-        @Suppress("DEPRECATION")
-        canvas.getMatrix(toPixels)
+        val toPixels = toOutputPixels()
         val fromPixels = Matrix()
         // A turn would resample the kept bitmap on the way back.
         if (!toPixels.rectStaysRect() || !toPixels.invert(fromPixels)) return layer
