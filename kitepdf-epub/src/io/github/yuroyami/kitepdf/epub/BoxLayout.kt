@@ -812,11 +812,19 @@ internal class BoxLayout(
         laidCells = HashMap()
         // Each float in the text is laid out once, and the lines give it its place as they come to it.
         for (a in asides) if (a.box.style.cssFloat != CssFloat.NONE) a.float = layoutFloat(a.box, contentLeft, contentW, topY)
+        layoutAtoms(box.runs, contentW)
+        layoutTextLines(box, asides, contentLeft, contentW, topY)
+        laidCells = outerCells
+    }
+
+    /**
+     * Sets the lines of [box], whose floats and inline-blocks are laid out. It stands apart from
+     * [layoutTextBlock], whose frame each level of nested boxes keeps on the stack (#450).
+     */
+    private fun layoutTextLines(box: TextBlockBox, asides: List<Aside>, contentLeft: Double, contentW: Double, topY: Double) {
         fun lay(runs: List<InlineRun>) =
             layoutInline(runs, contentW, contentLeft, topY, box.style, box.marker, box.markerColor, box.pageStartOffset, asides)
-        layoutAtoms(box.runs, contentW)
         placeInWords(asides, box.runs)
-        textCuts = asides.filter { it.cutsWord }.map { it.at }
         val floatsAround = activeFloats.size
         var lines = lay(box.runs)
         // A nowrap run holds its line only while the line fits: past the content box of a
@@ -827,7 +835,6 @@ internal class BoxLayout(
             while (activeFloats.size > floatsAround) activeFloats.removeAt(activeFloats.lastIndex)
             lines = lay(box.runs.map { if (it.noWrap && it.box == null && it.block == null) it.copy(noWrap = false) else it })
         }
-        laidCells = outerCells
         textCuts = emptyList()
         if (asides.isNotEmpty()) hangAsides(box, asides, lines, contentLeft, contentW)
         lines.forEachIndexed { i, ln -> ln.owner = box; ln.ownerIndex = i }
@@ -948,6 +955,7 @@ internal class BoxLayout(
             a.before = if (joinsBefore && !a.box.spaceBefore) KiteLineEnd.NONE else KiteLineEnd.SPACE
             a.after = if (spaced || a.afterWord || a.at == end) KiteLineEnd.SPACE else KiteLineEnd.NONE
         }
+        textCuts = asides.filter { it.cutsWord }.map { it.at }
     }
 
     /**
