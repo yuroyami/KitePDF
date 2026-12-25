@@ -265,7 +265,7 @@ val bytes = editor.saveIncremental()
 | `insertPageAt(position, pageRef)` | Puts a page reference from `graftPage` at a position, counted from 0. |
 | `setPageOrder(refs)` | Makes the pages exactly this list of references. Leave a page out to remove it. |
 
-A copied page looks as it does in its source. It brings what it uses (fonts, images, content, annotations and their appearances) and nothing else. An editor copies a font or an image of one source once, however many pages use it.
+A copied page looks as it does in its source, with one exception: the output intents of the source stay behind, so colors in `DeviceCMYK` that the source gives a profile for take the ones of this document. It brings what it uses (fonts, images, content, annotations and their appearances) and nothing else. An editor copies a font or an image of one source once, however many pages use it.
 
 The page calls (`stampPage`, `rotatePage`, `editPageContent`, `redactRegions`, `addAnnotation`, `removeAnnotation`, `flatten`) also take the reference that `appendPage` and `graftPage` return, so you can change a page that you just added:
 
