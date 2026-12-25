@@ -36,11 +36,24 @@ internal class FormControls(private val dom: ScriptDom) {
                 val name = if (look == FormStates.Look.AREA) "area" else "field"
                 val value = FormStates.textOf(el, tree)
                 when {
-                    value.isNotEmpty() -> text(name, if (look == FormStates.Look.FIELD && FormStates.typeOf(el, tree) == "password") "\u2022".repeat(value.length) else value)
-                    else -> dom.attr(el, "placeholder")?.takeIf { it.isNotEmpty() }?.let { text("$name placeholder", it) } ?: text(name, BLANK)
+                    look == FormStates.Look.FIELD && value.isNotEmpty() -> text(
+                        if (tree.state(el, "end") == "1") "field end" else name,
+                        if (FormStates.typeOf(el, tree) == "password") "\u2022".repeat(value.length) else spaced(value),
+                    )
+                    value.isNotEmpty() -> text(name, value)
+                    else -> dom.attr(el, "placeholder")?.takeIf { it.isNotEmpty() }?.let { text("$name placeholder", if (look == FormStates.Look.FIELD) spaced(it) else it) } ?: text(name, BLANK)
                 }
             }
         }
+    }
+
+    /** Whether [el] is no text field, or one whose text is short enough to fit it at any usual width. */
+    fun fits(el: KiteXmlNode.Element): Boolean =
+        FormStates.lookOf(el, tree) != FormStates.Look.FIELD || FormStates.textOf(el, tree).length <= SHORT
+
+    /** [s] with the spaces that a line would collapse as spaces that it keeps, as a one-line field shows them (#1423). */
+    private fun spaced(s: String): String = if ("  " !in s && '\t' !in s && !s.startsWith(' ') && !s.endsWith(' ')) s else buildString {
+        for ((i, c) in s.withIndex()) append(if (c == '\t' || c == ' ' && (i == 0 || i == s.lastIndex || s[i - 1] == ' ' || s[i - 1] == '\t')) '\u00A0' else c)
     }
 
     /** Whether the document holds a control that its pages show. */
@@ -120,5 +133,8 @@ internal class FormControls(private val dom: ScriptDom) {
     private companion object {
         /** What an empty control shows, which gives it the height of a line. */
         const val BLANK = "\u00A0"
+
+        /** The most characters of a text that needs no look at whether its field is too narrow for it. */
+        const val SHORT = 3
     }
 }

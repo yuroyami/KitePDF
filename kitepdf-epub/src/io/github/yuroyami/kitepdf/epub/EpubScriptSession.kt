@@ -215,7 +215,7 @@ public class EpubScriptSession(
 
     private suspend fun tapBookPage(page: EpubPage, x: Double, y: Double): Boolean {
         if (!page.document.sharesBookWith(document)) return false
-        val windows = open(page.chapter) ?: return false
+        val windows = open(page.chapter) ?: return leaveFor(null)
         // A tap on a frame goes to the frame's document, at the point inside the frame (#528).
         var scripts = windows.main
         var at = page
@@ -232,17 +232,31 @@ public class EpubScriptSession(
             py = y - embed.rect.bottom
             break
         }
-        if (scripts == null) return false
+        if (scripts == null) return leaveFor(null)
         val target = at.elementAt(px, py)?.let { scripts.dom.fromLayout[it] }
             ?: scripts.dom.root.children.firstOrNull { it is KiteXmlNode.Element }
             ?: scripts.dom.root
-        // A control of another window loses the focus, with the change that the reader made to it (HTML, 6.6.4).
-        liveTapped()?.takeIf { it !== scripts }?.let { it.steps("blur", "__kite_blur()"); it.commit() }
-        tapped = scripts
+        leaveFor(scripts)
         val prevented = scripts.steps("tap", "__kite_tap(${scripts.dom.idOf(target)}, ${px / PT_PER_PX}, ${py / PT_PER_PX})") == "true"
         scripts.commit()
         settle()
         return prevented
+    }
+
+    /**
+     * The reader tapped in the window [next], or where no script runs for null. A control of another window
+     * loses the focus, with the change that the reader made to it (HTML, 6.6.4). Answers false, as no script
+     * prevented anything.
+     */
+    private suspend fun leaveFor(next: ChapterScripts?): Boolean {
+        val before = liveTapped()?.takeIf { it !== next }
+        tapped = next
+        if (before != null) {
+            before.steps("blur", "__kite_blur()")
+            before.commit()
+            if (next == null) settle()
+        }
+        return false
     }
 
     /** The window that the reader tapped last, whose focus the viewer follows. */
@@ -1364,6 +1378,7 @@ public class EpubScriptSession(
                 null
             }
             def("given") { given }
+            def("fits") { args -> element(args, 0)?.let { controls.fits(it) } }
             def("shownText") { args -> element(args, 0)?.let { FormStates.textOf(it, dom.selectorTree) } }
             def("editable") { args -> element(args, 0)?.let { FormStates.isEditable(it, dom.selectorTree) } ?: false }
             def("maxLength") { args -> element(args, 0)?.let(controls::maxLength) }

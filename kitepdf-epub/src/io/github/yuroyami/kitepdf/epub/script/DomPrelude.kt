@@ -2686,12 +2686,14 @@ function* tapSteps(id, x, y) {
     screenX: x, screenY: y, button: 0, buttons: 1, pointerId: 1, pointerType: 'touch', isPrimary: true };
   function trusted(e) { trustEvent(e); return dispatchSteps(target, e); }
   for (var a = trusted(new PointerEvent('pointerdown', init)); !GeneratorNext(a).done;) yield;
-  for (var b = trusted(new MouseEvent('mousedown', init)); !GeneratorNext(b).done;) yield;
+  var b = trusted(new MouseEvent('mousedown', init)), pressed;
+  while (!(pressed = GeneratorNext(b)).done) yield;
   // The tap focuses the control it lands in by the focusing steps, not by a focus() a script may have replaced.
+  // A listener that prevents the press keeps the focus where it is (UI Events, 3.4.1; #1425).
   var c = target === document ? null : control(target);
   // A label gives the focus to its control, and a tap beside every control takes it away.
   if (c && isHtml(c.__id, 'label')) c = labelControl(c);
-  for (var f = c ? focusSteps(c) : blurSteps(); !GeneratorNext(f).done;) yield;
+  if (pressed.value) for (var f = c ? focusSteps(c) : blurSteps(); !GeneratorNext(f).done;) yield;
   init.buttons = 0;
   for (var d = trusted(new PointerEvent('pointerup', init)); !GeneratorNext(d).done;) yield;
   for (var e = trusted(new MouseEvent('mouseup', init)); !GeneratorNext(e).done;) yield;

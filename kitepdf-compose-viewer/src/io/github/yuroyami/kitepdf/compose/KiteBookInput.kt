@@ -117,9 +117,26 @@ private fun BookTextInput(
     val typed = remember { Channel<Unit>(Channel.CONFLATED) }
     // Whether the scripts have every key, which a tap waits for.
     val idle = remember { MutableStateFlow(true) }
+    // The text past the limit of the field, for the field that the scripts may move the focus to (#1422).
+    val past = remember { StringBuilder() }
+
+    // The keys that came while a script moved the focus here go to the end of the text.
+    fun takeWaiting() {
+        val waiting = state.bookControl?.waiting ?: return
+        if (waiting.isEmpty()) return
+        for (text in waiting) pipeline.typed(Edit(text, pipeline.screen.length, pipeline.screen.length))
+        waiting.clear()
+        value = TextFieldValue(pipeline.screen, TextRange(pipeline.screen.length))
+        idle.value = false
+        typed.trySend(Unit)
+    }
 
     // A tap on the field that is open already asks for the keyboard again.
-    LaunchedEffect(serial) { if (current()) requester.requestFocus() }
+    LaunchedEffect(serial) {
+        if (!current()) return@LaunchedEffect
+        requester.requestFocus()
+        takeWaiting()
+    }
 
     DisposableEffect(state) {
         val settled: suspend () -> Unit = { idle.first { it } }
@@ -174,8 +191,13 @@ private fun BookTextInput(
                 val before = pipeline.screen
                 pipeline.answered(after?.value)
                 if (pipeline.screen != before) value = value.movedTo(pipeline.screen, editOf(before, pipeline.screen))
-                if (moved != null && current()) state.openBookControl(handler, moved) else state.updateBookControl(name, after)
+                if (moved != null && current()) {
+                    // The keys that the scripts have not seen are for the control that has the focus now.
+                    state.moveBookControl(handler, moved, name, pipeline.pendingEdits().map { it.change }.filter { it.isNotEmpty() } + characters(past))
+                    pipeline.finish(pipeline.confirmed)
+                } else state.updateBookControl(name, after)
             }
+            past.setLength(0)
             idle.value = true
         }
     }
@@ -195,13 +217,28 @@ private fun BookTextInput(
     BasicTextField(
         value = value,
         onValueChange = { next ->
-            if (!current()) return@BasicTextField
             val previous = value
+            if (!current()) {
+                // The input of the control that a script moved the focus to is not there yet.
+                val added = editOf(previous.text, next.text).change
+                state.bookControl?.takeIf { it.handler === handler && it.before == name && added.isNotEmpty() }?.waiting?.addLast(added)
+                value = next
+                return@BasicTextField
+            }
             val max = options.maxLength
             // A shorter text is taken even when it is still too long, so the reader can always delete.
-            if (max != null && next.text.length > max && next.text.length > previous.text.length) return@BasicTextField
+            if (max != null && next.text.length > max && next.text.length > previous.text.length) {
+                if (!idle.value) {
+                    // The input may still hold the keys past the limit when the next one comes.
+                    val change = editOf(previous.text, next.text).change
+                    if (change.length > past.length && change.startsWith(past)) past.setLength(0)
+                    past.append(change)
+                }
+                return@BasicTextField
+            }
             value = next
             if (next.text == previous.text) return@BasicTextField
+            past.setLength(0)
             pipeline.typed(editOf(previous.text, next.text))
             idle.value = false
             typed.trySend(Unit)
@@ -237,6 +274,13 @@ internal fun KiteBookChoice(state: KiteDocViewState, lane: CoroutineDispatcher) 
     val open = state.bookControl ?: return
     if (open.control.kind != KiteScriptControl.Kind.Choice) return
     key(open.handler, open.control.key) { BookChoice(state, open.handler, open.control, lane) }
+}
+
+/** The characters of [text], each as a key of its own. */
+private fun characters(text: CharSequence): List<String> {
+    val out = ArrayList<String>()
+    for (c in text) if (c.isLowSurrogate() && out.lastOrNull()?.singleOrNull()?.isHighSurrogate() == true) out[out.lastIndex] += c else out += c.toString()
+    return out
 }
 
 private fun selected(control: KiteScriptControl): Set<Int> = control.options.indices.filterTo(HashSet()) { control.options[it].isSelected }

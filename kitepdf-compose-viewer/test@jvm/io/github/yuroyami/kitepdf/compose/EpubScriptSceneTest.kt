@@ -327,6 +327,20 @@ class EpubScriptSceneTest {
         }
     }
 
+    /** The keys that the reader types while a script moves the focus go to the field that has it, as the boxes of a code need (#1422). */
+    @Test
+    fun quick_keys_follow_the_focus_that_a_script_moves() {
+        val script = "<script>var boxes = Array.from(document.querySelectorAll('input')); boxes.forEach(function (b, i) { b.oninput = function () { if (i < 2) boxes[i + 1].focus(); console.log(boxes.map(function (x) { return x.value; }).join('-')); }; });</script>"
+        for (limit in listOf(" maxlength=\"1\"", "")) controls("<input id=\"a\"$limit/><input id=\"b\"$limit/><input id=\"go\"$limit/>$script") { scene, driver, state, log, _ ->
+            tap(scene, middle(state(), 20.0))
+            driver.pumpUntilState { typing(scene) }
+            driver.pumpFrames(2)
+            type(scene, "xyz")
+            driver.pumpUntilState { log().size == 3 }
+            assertEquals(listOf("x--", "x-y-", "x-y-z"), log())
+        }
+    }
+
     /** A tap that no script gets, and a book that loses its scripts, close the open field (#1280). */
     @Test
     fun a_field_closes_without_a_script_to_take_its_keys() {

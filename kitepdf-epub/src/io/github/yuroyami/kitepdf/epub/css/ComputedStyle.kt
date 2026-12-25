@@ -23,6 +23,9 @@ internal enum class TextTransform { NONE, UPPERCASE, LOWERCASE, CAPITALIZE }
 /** `word-break` (CSS Text 3, 5.2). BREAK_WORD is the legacy keyword that acts as `overflow-wrap: anywhere`. */
 internal enum class WordBreak { NORMAL, BREAK_ALL, KEEP_ALL, BREAK_WORD }
 
+/** The end of its line that a text field shows: the start, or the end while the reader types into it (#1423). */
+internal enum class FieldLine { START, END }
+
 /**
  * `line-break` (CSS Text 3, 5.3): how strictly CJK text keeps its small kana, marks and punctuation
  * off the start of a line. AUTO takes the STRICT rule, as Unicode's line breaking does by default.
@@ -256,6 +259,8 @@ internal data class ComputedStyle(
      * Inherited. `word-break: break-word` has the same effect, through [wordBreak].
      */
     val overflowWrap: Boolean = false,
+    /** Which end of its one line a text field shows when the line is wider than the field, or null outside one (#1423). Inherited. */
+    val fieldLine: FieldLine? = null,
     /** `word-break` or `-epub-word-break` (CSS Text 3, 5.2, #508). Inherited. */
     val wordBreak: WordBreak = WordBreak.NORMAL,
     /** `full-width` (or EPUB's `-epub-fullwidth`) in `text-transform`, beside its case (CSS Text 3, 2.1, #508). Inherited. */

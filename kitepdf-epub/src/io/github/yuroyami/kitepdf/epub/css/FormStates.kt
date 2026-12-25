@@ -287,6 +287,10 @@ internal object FormStates {
         if (required(el, local, tree) && missing(el, local!!, tree)) out += "valueMissing"
         if (local == "select") return out
         val value = value(el, local, tree)
+        // Text of the reader that is no value of its type, such as half a number (HTML, 4.10.5.1.12; #1426).
+        if (value.isEmpty() && local == "input" && inputType(el, tree) in PARSED_TYPES && tree.state(el, "typed") == "1" && !tree.state(el, "value").isNullOrEmpty()) {
+            out += "badInput"
+        }
         if (value.isEmpty()) return out
         val type = if (local == "textarea") "textarea" else inputType(el, tree)
         // Only what the reader typed is too long or too short.
@@ -432,6 +436,8 @@ internal object FormStates {
     private val READONLY_TYPES = setOf(
         "text", "search", "tel", "url", "email", "password", "date", "month", "week", "time", "datetime-local", "number",
     )
+    /** The types whose text the reader types and whose value has a form of its own. */
+    private val PARSED_TYPES = setOf("number", "date", "month", "week", "time", "datetime-local")
     private val PATTERN_TYPES = setOf("text", "search", "tel", "url", "email", "password")
     private val NUMBER_TYPES = setOf("number", "date", "month", "week", "time", "datetime-local")
     private const val EMAIL_SIGNS = ".!#$%&'*+/=?^_`{|}~-"

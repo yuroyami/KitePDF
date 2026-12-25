@@ -158,7 +158,8 @@ var PROBLEMS = ['valueMissing', 'typeMismatch', 'patternMismatch', 'tooLong', 't
 var PROBLEM_MESSAGES = {
   __proto__: null, valueMissing: 'Please fill out this field.', typeMismatch: 'Please enter a valid value.',
   patternMismatch: 'Please match the requested format.', tooLong: 'Please shorten this text.', tooShort: 'Please lengthen this text.',
-  rangeUnderflow: 'The value is too small.', rangeOverflow: 'The value is too large.', stepMismatch: 'Please enter a valid value.'
+  rangeUnderflow: 'The value is too small.', rangeOverflow: 'The value is too large.', stepMismatch: 'Please enter a valid value.',
+  badInput: 'Please enter a valid value.'
 };
 var PATTERN_TYPES = nameSet(['text', 'search', 'tel', 'url', 'email', 'password']);
 /* Whether the value of the input [el] does not match its pattern, all of it, for a pattern that the host's own matcher
@@ -216,7 +217,8 @@ function validationMembers(p) {
     var el = wrap(idOf(this)), found = K.willValidate(el.__id) ? problemsOf(el) : [];
     if (!found.length) return '';
     var custom = K.state(el.__id, 'custom');
-    return custom ? custom : PROBLEM_MESSAGES[found[0]];
+    // A required field with half a number has text, which is what the reader has to change.
+    return custom ? custom : PROBLEM_MESSAGES[ArrayIndexOf(found, 'badInput') >= 0 ? 'badInput' : found[0]];
   });
   def(p, 'willValidate', function () { return K.willValidate(idOf(this)); });
   p.checkValidity = function () { return drain(validateSteps([idOf(this)], false)); };
@@ -372,6 +374,8 @@ function* changedSteps(el) {
   if (before === K.shownText(el.__id)) return;
   for (var g = dispatchSteps(el, trustEvent(new Event('change', { __proto__: null, bubbles: true }))); !GeneratorNext(g).done;) yield;
 }
+/* The open field [el] shows the end of a text that is wider than it, and any other field the start (#1423). */
+function showEnd(el, open) { K.setState(el.__id, 'end', open && !K.fits(el.__id) ? '1' : null); }
 /* The reader changed the text of the control to what the host gives (Input Events, 4.1; UI Events, 5.6). */
 function* typeSteps() {
   var el = document.__active, text = K.given();
@@ -390,6 +394,7 @@ function* typeSteps() {
   if (WeakMapGet(valuesBefore, el) === undefined) WeakMapSet(valuesBefore, el, before);
   K.setState(el.__id, 'value', text);
   K.setState(el.__id, 'typed', '1');
+  showEnd(el, true);
   init.cancelable = false;
   for (var b = dispatchSteps(el, trustEvent(new InputEvent('input', init))); !GeneratorNext(b).done;) yield;
 }

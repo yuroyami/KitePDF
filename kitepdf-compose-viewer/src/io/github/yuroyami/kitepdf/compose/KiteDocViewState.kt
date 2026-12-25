@@ -627,11 +627,23 @@ public class KiteDocViewState(
     /** Waits until the scripts have every key the reader typed into [bookControl]. */
     internal var bookInputSettled: (suspend () -> Unit)? = null
 
-    internal class BookControl(val handler: io.github.yuroyami.kitepdf.core.KiteScriptHandler, val control: KiteScriptControl, val serial: Int)
+    internal class BookControl(val handler: io.github.yuroyami.kitepdf.core.KiteScriptHandler, val control: KiteScriptControl, val serial: Int) {
+        /** What the reader typed while a script moved the focus here, which its input has not taken yet, oldest first (#1422). */
+        val waiting = kotlin.collections.ArrayDeque<String>()
+
+        /** The control that lost the focus to this one, whose input may still get a key. */
+        var before: String? = null
+    }
 
     /** Shows the keyboard or the options of [control] after a tap, or neither for null. */
     internal fun openBookControl(handler: io.github.yuroyami.kitepdf.core.KiteScriptHandler, control: KiteScriptControl?) {
         bookControl = control?.let { BookControl(handler, it, (bookControl?.serial ?: 0) + 1) }
+    }
+
+    /** Opens [control], which a script gave the focus of the control [before], with the [keys] that the scripts have not seen. */
+    internal fun moveBookControl(handler: io.github.yuroyami.kitepdf.core.KiteScriptHandler, control: KiteScriptControl, before: String, keys: List<String>) {
+        openBookControl(handler, control)
+        bookControl?.let { it.before = before; it.waiting.addAll(keys) }
     }
 
     /** Closes the open control, whose input gives the scripts the last keys and the blur as it leaves. */
@@ -642,7 +654,9 @@ public class KiteDocViewState(
     /** Takes what the scripts say of the open control now, and closes it for null. */
     internal fun updateBookControl(key: String, control: KiteScriptControl?) {
         val open = bookControl?.takeIf { it.control.key == key } ?: return
-        bookControl = control?.let { BookControl(open.handler, it, open.serial) }
+        bookControl = control?.let { next ->
+            BookControl(open.handler, next, open.serial).also { it.before = open.before; it.waiting.addAll(open.waiting) }
+        }
     }
 
     /** Where the open control of a book is in the viewport, in pixels, or null while its page has no place. */

@@ -1140,8 +1140,8 @@ internal class ScriptDom(
             doctypes[node]?.let { doctypes[copy] = it }
         }
         is KiteXmlNode.Element -> {
-            // A copy of the target is not the target (#550).
-            val out = KiteXmlNode.Element(if (node === root) FRAGMENT else node.tag, node.attrs - (FormStates.STATE + TARGET_STATE))
+            // A copy of the target is not the target (#550), nor one of the open field the open field.
+            val out = KiteXmlNode.Element(if (node === root) FRAGMENT else node.tag, node.attrs - setOf(FormStates.STATE + TARGET_STATE, FormStates.STATE + "end"))
             fragments.add(out)
             if (node !== root) {
                 names[out] = nameOf(node)

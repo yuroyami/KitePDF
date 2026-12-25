@@ -410,6 +410,7 @@ function* blurSteps() {
   for (var c = changedSteps(el); !GeneratorNext(c).done;) yield;
   if (document.__active !== el) return;
   document.__active = null;
+  showEnd(el, false);
   for (var a = dispatchSteps(el, trustEvent(new FocusEvent('blur', { __proto__: null }))); !GeneratorNext(a).done;) yield;
   for (var b = dispatchSteps(el, trustEvent(new FocusEvent('focusout', { __proto__: null, bubbles: true }))); !GeneratorNext(b).done;) yield;
 }
@@ -418,6 +419,8 @@ function* focusSteps(el) {
   var before = document.__active;
   if (before) for (var h = changedSteps(before); !GeneratorNext(h).done;) yield;
   document.__active = el;
+  if (before) showEnd(before, false);
+  showEnd(el, true);
   if (before && before !== el) {
     for (var a = dispatchSteps(before, trustEvent(new FocusEvent('blur', { __proto__: null, relatedTarget: el }))); !GeneratorNext(a).done;) yield;
     for (var b = dispatchSteps(before, trustEvent(new FocusEvent('focusout', { __proto__: null, bubbles: true, relatedTarget: el }))); !GeneratorNext(b).done;) yield;

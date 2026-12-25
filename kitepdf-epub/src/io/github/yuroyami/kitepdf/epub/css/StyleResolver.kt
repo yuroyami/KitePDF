@@ -13,6 +13,9 @@ import io.github.yuroyami.kitepdf.svg.SvgSiblings
 /** The property of the reader's own rules that sets the colour of text and keeps its alpha (#1231). */
 internal const val READER_COLOR_PROPERTY = "-kite-text-color"
 
+/** The property that keeps a text field on one line, whose value is the end of the line that shows (#1423). */
+private const val FIELD_LINE = "-kite-field-line"
+
 /** The properties whose percentages are of the containing block's width, resolved again by the layout (#838). */
 internal val WIDTH_PERCENT_PROPERTIES: Set<String> = setOf(
     "width", "min-width", "max-width", "text-indent",
@@ -389,6 +392,8 @@ internal class StyleResolver(
     private fun controlHints(el: KiteXmlNode.Element, look: String, offer: (String, String) -> Unit) {
         if (look == "none") return offer("display", "none")
         offer("display", "inline-block")
+        // A control stays whole at the end of a page (CSS Fragmentation 3, 4.1; #1424).
+        offer("break-inside", "avoid")
         if (look == "mark") {
             for (side in listOf("left", "right")) offer("margin-$side", "3px")
             return
@@ -406,7 +411,7 @@ internal class StyleResolver(
         fun count(name: String, otherwise: Int) = el.attrs[name]?.trim()?.toIntOrNull()?.takeIf { it > 0 } ?: otherwise
         when (look.substringBefore(' ')) {
             // A character is about half an em wide, as `size` and `cols` count them.
-            "field" -> { offer("width", "${count("size", 20) * 0.5}em"); offer("white-space", "pre"); offer("overflow", "hidden") }
+            "field" -> { offer("width", "${count("size", 20) * 0.5}em"); offer(FIELD_LINE, if (look.endsWith(" end")) "end" else "start"); offer("overflow", "hidden") }
             "area" -> {
                 offer("width", "${count("cols", 20) * 0.5}em")
                 offer("min-height", "${count("rows", 2) * 1.2}em")
@@ -1009,6 +1014,7 @@ internal class StyleResolver(
             "background-position-y" -> backgrounds(b).offsets(v)?.let { b.bgYs = it }
             "background-repeat" -> backgrounds(b).repeats(v)?.let { b.bgRepeats = it }
             "text-align" -> parseAlign(v)?.let { b.textAlign = it }
+            FIELD_LINE -> b.fieldLine = if (v == "end") FieldLine.END else FieldLine.START
             "overflow-wrap", "word-wrap" -> when (v.trim().lowercase()) {
                 "normal" -> b.overflowWrap = false
                 "break-word", "anywhere" -> b.overflowWrap = true
@@ -1784,6 +1790,7 @@ internal class StyleResolver(
         var quotes = parent.quotes // inherited
         var textAlignLast = parent.textAlignLast // inherited
         var overflowWrap = parent.overflowWrap // inherited
+        var fieldLine = parent.fieldLine // inherited
         var wordBreak = parent.wordBreak // inherited
         var lineBreak = parent.lineBreak // inherited
         var textOrientation = parent.textOrientation // inherited
@@ -1866,7 +1873,7 @@ internal class StyleResolver(
                 textAlign, textIndentPt, lineHeightFactor?.let { it * fontSizePt } ?: lineHeightPt,
                 marginTop, marginRight, marginBottom, marginLeft,
                 paddingTop, paddingRight, paddingBottom, paddingLeft,
-                whiteSpace, listType, verticalAlign, underline,
+                if (fieldLine == null) whiteSpace else WhiteSpaceMode.NOWRAP, listType, verticalAlign, underline,
                 edge(borderTopW, borderTopColor, borderTopStyle),
                 edge(borderRightW, borderRightColor, borderRightStyle),
                 edge(borderBottomW, borderBottomColor, borderBottomStyle),
@@ -1899,6 +1906,7 @@ internal class StyleResolver(
                 quotes = quotes,
                 textAlignLast = textAlignLast,
                 overflowWrap = overflowWrap,
+                fieldLine = fieldLine,
                 wordBreak = wordBreak,
                 fullWidth = fullWidth,
                 lineBreak = lineBreak,

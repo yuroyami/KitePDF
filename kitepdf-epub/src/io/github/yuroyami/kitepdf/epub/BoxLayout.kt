@@ -17,6 +17,7 @@ import io.github.yuroyami.kitepdf.epub.css.CssVAlign
 import io.github.yuroyami.kitepdf.epub.css.DecorationLine
 import io.github.yuroyami.kitepdf.epub.css.Display
 import io.github.yuroyami.kitepdf.epub.css.Edge
+import io.github.yuroyami.kitepdf.epub.css.FieldLine
 import io.github.yuroyami.kitepdf.epub.css.WritingMode
 import io.github.yuroyami.kitepdf.epub.css.Emphasis
 import io.github.yuroyami.kitepdf.epub.css.Direction
@@ -818,7 +819,7 @@ internal class BoxLayout(
         var lines = lay(box.runs)
         // A nowrap run holds its line only while the line fits: past the content box of a
         // reflowable page it wraps as normal text (#1039). An inline-block's own runs stay whole.
-        if (fitToWidth && box.runs.any { it.noWrap && it.box == null && it.block == null } &&
+        if (fitToWidth && box.style.fieldLine == null && box.runs.any { it.noWrap && it.box == null && it.block == null } &&
             lines.any { overflows(it, contentLeft, contentW) }
         ) {
             while (activeFloats.size > floatsAround) activeFloats.removeAt(activeFloats.lastIndex)
@@ -2688,7 +2689,10 @@ internal class BoxLayout(
                 lineAlign == TextAlign.JUSTIFY && interiorSpaces == 0 && justifyCjk(cells, slack)
             // A justified line that cannot stretch sits at the start edge, the right one in
             // right-to-left text (#572).
+            val past = lineWidth + firstIndent - lineAvail
             val alignOffset = when {
+                // The line of a text field that is wider than the field goes past its start or its end (#1423).
+                style.fieldLine != null && past > 0.0 -> if ((style.fieldLine == FieldLine.END) != rtl) -past else 0.0
                 stretched -> 0.0
                 lineAlign == TextAlign.RIGHT -> slack
                 lineAlign == TextAlign.CENTER -> slack / 2
