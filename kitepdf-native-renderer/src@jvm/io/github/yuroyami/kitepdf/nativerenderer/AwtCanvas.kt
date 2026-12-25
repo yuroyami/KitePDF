@@ -141,7 +141,7 @@ public class AwtCanvas(g: Graphics2D) : KiteCanvas {
         dashArray: List<Double>?, dashPhase: Double,
         lineCap: Int, lineJoin: Int, miterLimit: Double,
     ) {
-        val pen = pdfStrokePen(ctm, lineWidth)
+        val pen = pdfStrokePen(ctm, lineWidth, hairlinePx = userUnitsPerPixel())
         val awt = toAwtPath(path, pen.pathMatrix, scratchPath)
         val width = pen.width.toFloat()
         val cap = when (lineCap) { 1 -> BasicStroke.CAP_ROUND; 2 -> BasicStroke.CAP_SQUARE; else -> BasicStroke.CAP_BUTT }
@@ -654,8 +654,8 @@ public class AwtCanvas(g: Graphics2D) : KiteCanvas {
         }
     }
 
-    /** Bitmaps built from images, so that an image drawn many times converts once (#117). */
-    private val bitmaps = KiteBitmapCache<BufferedImage>()
+    /** Bitmaps built from images, so that an image drawn many times converts once (#117). A print that draws a page many times shares one. */
+    internal var bitmaps = KiteBitmapCache<BufferedImage>()
 
     /** The image as a bitmap, averaged down when [sampling] shrinks it, so fine detail fades instead of dropping out (#122). */
     private fun decodeImage(image: KiteImageData, sampling: KiteImageSampling): BufferedImage? = try {

@@ -5,10 +5,12 @@ import io.github.yuroyami.kitepdf.PdfFormState
 import io.github.yuroyami.kitepdf.PdfPage
 import io.github.yuroyami.kitepdf.PdfViewerPreferences
 import io.github.yuroyami.kitepdf.core.KiteDocument
+import io.github.yuroyami.kitepdf.core.render.KiteBitmapCache
 import io.github.yuroyami.kitecanvas.vector.KiteMatrix
 import java.awt.Graphics
 import java.awt.Graphics2D
 import java.awt.geom.Rectangle2D
+import java.awt.image.BufferedImage
 import java.awt.print.PageFormat
 import java.awt.print.Pageable
 import java.awt.print.Printable
@@ -66,6 +68,20 @@ public class KitePrintable(
 
     override fun getPrintable(pageIndex: Int): Printable = this
 
+    /**
+     * The images of the page that prints now. A print path of the JDK, such as the PostScript one, draws the
+     * whole page again for each translucent paint on it, and each time converted every image anew.
+     */
+    internal val bitmaps = KiteBitmapCache<BufferedImage>(PRINT_BITMAP_BYTES)
+    private var bitmapPage = -1
+
+    @Synchronized
+    private fun bitmapsOf(pageIndex: Int): KiteBitmapCache<BufferedImage> {
+        if (pageIndex != bitmapPage) bitmaps.clear()
+        bitmapPage = pageIndex
+        return bitmaps
+    }
+
     override fun print(graphics: Graphics, format: PageFormat, pageIndex: Int): Int {
         if (pageIndex !in 0 until numberOfPages) return Printable.NO_SUCH_PAGE
         val page = document.pages[pageIndex]
@@ -85,7 +101,7 @@ public class KitePrintable(
             val dots = sqrt(abs(g.transform.determinant)).takeIf { it.isFinite() && it > 0.0 } ?: 1.0
             g.scale(1 / dots, 1 / dots)
             val ctm = KiteMatrix.scaling(dots, dots).concat(fitted)
-            val canvas = AwtCanvas(g)
+            val canvas = AwtCanvas(g).also { it.bitmaps = bitmapsOf(pageIndex) }
             if (page is PdfPage) page.renderForPrint(canvas, ctm, formState) else page.renderTo(canvas, ctm)
         } finally {
             g.dispose()
@@ -94,6 +110,9 @@ public class KitePrintable(
     }
 
     public companion object {
+        /** What the images of one printed page may hold: a page scanned at 300 dots per inch in colour, twice. */
+        private const val PRINT_BITMAP_BYTES = 64L * 1024 * 1024
+
         /**
          * The print request attributes [document] asks for in its viewer preferences (ISO 32000-1,
          * 12.2, Table 150): `/NumCopies` as [Copies], `/Duplex` as [Sides] and `/PrintPageRange`

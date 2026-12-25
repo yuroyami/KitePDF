@@ -2,6 +2,7 @@ package io.github.yuroyami.kitepdf.nativerenderer
 
 import io.github.yuroyami.kitepdf.PdfDocument
 import io.github.yuroyami.kitepdf.writer.PdfBuilder
+import io.github.yuroyami.kitepdf.writer.PdfImage
 import java.awt.Color
 import java.awt.image.BufferedImage
 import java.awt.print.PageFormat
@@ -222,6 +223,24 @@ class KitePrintableTest {
         // The long edge runs down the diagonal, one pixel a row, not in steps of 4.
         val ends = (100 until 700).map { y -> (0 until side).last { x -> image.getRGB(x, y) and 0xFFFFFF != 0xFFFFFF } }
         assertTrue(ends.zipWithNext().all { (a, b) -> b - a in 0..2 } && ends.distinct().size > 300, "the edge moves by ${ends.zipWithNext().map { (a, b) -> b - a }.distinct()}")
+    }
+
+    /** The PostScript print of the JDK draws the page again for each translucent paint, with the images it has. */
+    @Test
+    fun a_page_that_draws_again_keeps_its_images() {
+        val image = PdfImage.gray(ByteArray(200 * 200) { it.toByte() }, 200, 200)
+        val doc = PdfDocument.open(
+            PdfBuilder().page(width = 200.0, height = 200.0) { drawImage(image, 0.0, 0.0, 200.0, 200.0) }.page(width = 200.0, height = 200.0) { }.build(),
+        )
+        val printable = KitePrintable(doc, format(200.0))
+        val g = BufferedImage(200, 200, BufferedImage.TYPE_INT_RGB).createGraphics()
+        repeat(2) {
+            printable.print(g, format(200.0), 0)
+            assertEquals(200L * 200 * 4, printable.bitmaps.heldBytes, "one bitmap after ${it + 1} draws")
+        }
+        printable.print(g, format(200.0), 1)
+        assertEquals(0, printable.bitmaps.heldBytes, "the next page lets it go")
+        g.dispose()
     }
 
     /** ISO 32000-1, 8.4.3.2: a line of width 0 is the thinnest the device draws, and the device is the printer (#1336). */
