@@ -87,6 +87,7 @@ internal class PageGrafter(private val editor: PdfEditor) {
             page.reference ?: throw IllegalArgumentException("Source page $i has no indirect reference")
             page
         }
+        if (pages.isEmpty()) return emptyList()
         val source = sources.firstOrNull { it.document === document } ?: Source(document).also(sources::add)
         // The page tree may name a page twice. Links lead to the first copy, and each copy has its own annotations.
         val first = LinkedHashMap<Long, Long>()

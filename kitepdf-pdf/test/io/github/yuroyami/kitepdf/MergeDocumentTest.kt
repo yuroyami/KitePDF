@@ -298,4 +298,104 @@ class MergeDocumentTest {
         val unplaced = merged(TestPdf.onePage(""), staleForm(need = true, city = "<FEFF041F>")) { graftPage(it, 0) }
         assertFalse(unplaced.asksForAppearances)
     }
+
+    /* ─── Damaged and hostile sources ─── */
+
+    /** One page whose link starts [action], object 5, with the objects of [more] after it. */
+    private fun withAction(vararg more: String, catalog: String = "") = TestPdf.build(
+        listOf(
+            "<< /Type /Catalog /Pages 2 0 R $catalog >>", "<< /Type /Pages /Kids [3 0 R] /Count 1 >>", page("4 0 R", "/Annots [<< /Type /Annot /Subtype /Link /Rect [0 0 20 20] /A 5 0 R >>]"), words("x"),
+        ) + more,
+    )
+
+    @Test
+    fun actions_that_share_their_rest_are_copied_once() {
+        val levels = 30
+        val chain = Array(levels) { "<< /S /URI /URI (https://example.org/$it) /Next [${6 + it} 0 R ${6 + it} 0 R] >>" } + "<< /S /URI /URI (https://example.org/end) >>"
+        val doc = merged(TestPdf.onePage(""), withAction(*chain))
+        assertTrue(doc.rawBytes.size < 20_000, "${doc.rawBytes.size} bytes")
+        assertEquals("https://example.org/0", doc.pages[1].annotations.single().uri)
+        assertEquals(1, Regex("example.org/end").findAll(doc.rawBytes.decodeToString()).count())
+        // A chain that leads back to its start ends there, and an action to a page left behind gives way to the next one.
+        val loop = merged(TestPdf.onePage(""), withAction("<< /S /URI /URI (a:b) /Next 6 0 R >>", "<< /S /URI /URI (c:d) /Next 5 0 R >>"))
+        assertEquals("a:b", loop.pages[1].annotations.single().uri)
+        val skipped = merged(TestPdf.onePage(""), withAction("<< /S /GoTo /D [99 0 R /Fit] /Next 6 0 R >>", "<< /S /URI /URI (c:d) >>"))
+        assertEquals("c:d", skipped.pages[1].annotations.single().uri)
+    }
+
+    @Test
+    fun an_order_of_layers_that_shares_its_parts_is_copied_once() {
+        val levels = 30
+        fun source() = TestPdf.build(
+            listOf(
+                "<< /Type /Catalog /Pages 2 0 R /OCProperties << /OCGs [5 0 R] /D << /Order 6 0 R >> >> >>", "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+                page("4 0 R", "/Annots [<< /Type /Annot /Subtype /Square /Rect [1 1 5 5] /OC 5 0 R >>]"), words("x"), "<< /Type /OCG /Name (Layer) >>",
+            ) + List(levels) { "[${7 + it} 0 R ${7 + it} 0 R]" } + "[5 0 R]",
+        )
+        val doc = merged(TestPdf.onePage(""), source())
+        assertTrue(doc.rawBytes.size < 20_000, "${doc.rawBytes.size} bytes")
+        assertEquals(listOf("Layer"), doc.optionalContent?.groups?.map { it.name })
+    }
+
+    @Test
+    fun a_field_below_thousands_of_others_is_copied() {
+        val levels = 10_000
+        val doc = merged(
+            TestPdf.onePage(""),
+            TestPdf.build(
+                listOf(
+                    "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [6 0 R] >> >>", "<< /Type /Pages /Kids [3 0 R] /Count 1 >>", page("4 0 R", "/Annots [5 0 R]"), words("x"),
+                    "<< /Type /Annot /Subtype /Widget /FT /Tx /Rect [10 10 100 30] /Parent ${5 + levels} 0 R >>",
+                ) + List(levels) { "<< /Kids [${if (it == levels - 1) 5 else 7 + it} 0 R] ${if (it == 0) "/T (deep)" else "/Parent ${5 + it} 0 R"} >>" },
+            ),
+        )
+        assertEquals(1, doc.form()!!.getArray("Fields", doc)!!.size)
+    }
+
+    @Test
+    fun a_document_without_pages_adds_nothing() {
+        val empty = TestPdf.build(listOf("<< /Type /Catalog /Pages 2 0 R /Outlines << /First 3 0 R >> >>", "<< /Type /Pages /Kids [] /Count 0 >>", "<< /Title (x) >>"))
+        assertEquals(1, merged(TestPdf.onePage(""), empty) { mergeDocument(it, "Empty") }.pageCount)
+    }
+
+    /* ─── Fields that belong together ─── */
+
+    /** Two radio buttons, whose widgets are on the page in the other order than in `/Kids`, the second on page 2 when [apart]. */
+    private fun radios(apart: Boolean) = TestPdf.build(
+        listOf(
+            "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [6 0 R] >> >>", "<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>",
+            page("5 0 R", if (apart) "/Annots [7 0 R]" else "/Annots [8 0 R 7 0 R]"), page("5 0 R", if (apart) "/Annots [8 0 R]" else ""), words("x"),
+            "<< /FT /Btn /Ff 32768 /T (color) /Opt [(Red) (Blue)] /Kids [7 0 R 8 0 R] >>",
+        ) + List(2) { "<< /Type /Annot /Subtype /Widget /F 4 /Parent 6 0 R /AS /Off /Rect [${10 + 40 * it} 10 ${30 + 40 * it} 30] /AP << /N << /$it 9 0 R /Off 9 0 R >> >> >>" } +
+            TestPdf.stream("", "/Type /XObject /Subtype /Form /BBox [0 0 20 20]"),
+    )
+
+    private fun PdfDocument.choose(value: String): Map<Double, String?> {
+        val doc = PdfDocument.open(edit().apply { setButtonValue(formField("color")!!, value) }.saveRewritten())
+        return doc.pages.flatMap { it.annotations }.associate { it.rect.left to it.raw.getName("AS") }
+    }
+
+    @Test
+    fun a_copied_radio_button_keeps_its_export_value() {
+        val together = merged(TestPdf.onePage(""), radios(apart = false))
+        assertEquals(mapOf(10.0 to "0", 50.0 to "Off"), together.choose("Red"))
+        assertEquals(mapOf(10.0 to "Off", 50.0 to "1"), together.choose("Blue"))
+        val second = merged(TestPdf.onePage(""), radios(apart = true)) { appendPage(it, 1) }
+        assertEquals(mapOf(50.0 to "1"), second.choose("Blue"))
+        assertEquals(1, second.formField("color")!!.fieldDict.getArray("Opt", second)!!.size)
+    }
+
+    @Test
+    fun fields_that_share_a_name_in_the_source_share_the_new_one() {
+        fun doc(vararg values: String) = TestPdf.build(
+            listOf(
+                "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [${values.indices.joinToString(" ") { "${5 + it} 0 R" }}] >> >>", "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+                page("4 0 R", "/Annots [${values.indices.joinToString(" ") { "${5 + it} 0 R" }}]"), words("x"),
+            ) + values.mapIndexed { i, v -> "<< /Type /Annot /Subtype /Widget /F 4 /FT /Tx /T (name) /V ($v) /Rect [10 ${10 + 30 * i} 100 ${30 + 30 * i}] >>" },
+        )
+        fun names(doc: PdfDocument) = doc.form()!!.getArray("Fields", doc)!!.map { (doc.resolve(it as PdfReference) as PdfDictionary).getText("T", doc) }
+        assertEquals(listOf("name", "name", "name"), names(merged(TestPdf.onePage(""), doc("a", "a", "a"))))
+        assertEquals(listOf("name", "name_2", "name_2"), names(merged(doc("b"), doc("a", "a"))))
+        assertEquals(listOf("name", "name_2", "name_2", "name_3", "name_3"), names(merged(doc("b"), doc("a", "a")) { mergeDocument(it); mergeDocument(it) }))
+    }
 }
