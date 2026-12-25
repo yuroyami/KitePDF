@@ -239,19 +239,44 @@ class TextLayoutTest {
     @Test
     fun lines_beside_a_letter_or_a_number_twice_their_size_stay_apart() {
         fun read(content: String) = page(content).structuredText.plainText.lines().filter { it.isNotEmpty() }
-        // An initial of 2 em on the baseline of the second line, with the text in one show or in one a word.
-        val first = listOf("he first line stands high", "second line stands below")
+        // An initial of 2 em, near the baseline of the second line and on it, with the text in one show or in one a word.
+        val apart = read("BT /F1 22 Tf 72 688 Td (T) Tj ET ${column(87, listOf("he first line stands high", "second line stands below"))}")
+        assertEquals(listOf("he first line stands high", "T", "second line stands below"), apart)
         val words = "BT /F1 11 Tf 87 700 Td (he) Tj 15 0 Td (first) Tj 22 0 Td (line) Tj 20 0 Td (stands) Tj ET BT /F1 11 Tf 87 688 Td (second) Tj 40 0 Td (line) Tj ET"
-        for (text in listOf(column(87, first), words)) {
-            val lines = read("BT /F1 22 Tf 72 688 Td (T) Tj ET $text")
-            assertEquals(2, lines.size, "$lines")
-            assertTrue(lines[0].startsWith("he first line stands"), "$lines")
-        }
+        assertEquals(listOf("he first line stands", "Tsecond line"), read("BT /F1 22 Tf 72 688 Td (T) Tj ET $words"))
         val number = read("BT /F1 24 Tf 72 690 Td (42) Tj ET BT /F1 11 Tf 101 699 Td (goals in one season) Tj ET BT /F1 11 Tf 101 684 Td (and no red card at all) Tj ET")
         assertEquals(setOf("42", "goals in one season", "and no red card at all"), number.toSet())
         // A superscript over a subscript joins, and so does a long subscript alone.
         assertEquals(1, read("BT /F1 12 Tf 72 700 Td (T) Tj /F1 8 Tf 7.4 5 Td (n+1) Tj 0 -8 Td (critical) Tj ET").size)
         assertEquals(1, read("BT /F1 12 Tf 72 700 Td (T) Tj /F1 8 Tf 7.4 -3 Td (equilibrium) Tj ET").size)
+    }
+
+    @Test
+    fun indices_and_exponents_at_one_base_join_it() {
+        fun read(content: String) = page(content).structuredText.plainText.lines().filter { it.isNotEmpty() }
+        for (advance in listOf(14.0, 16.5, 20.0)) {
+            val powers = (1..5).joinToString(" ") { i ->
+                "BT /F1 10 Tf ${72 + (i - 1) * advance} 700 Td (p) Tj /F1 7 Tf 5.56 -2 Td ($i) Tj 0 6 Td (12) Tj ET"
+            }
+            assertEquals(listOf("p121 p122 p123 p124 p125"), read(powers), "$advance")
+        }
+        assertEquals(1, read("BT /F1 12 Tf 72 700 Td (E) Tj /F1 8 Tf 8 5 Td (2) Tj 0 -8 Td (interaction) Tj ET").size)
+    }
+
+    @Test
+    fun columns_with_an_initial_or_a_page_number_by_the_gutter_stay_apart() {
+        // The gutter is 24 points wide, less than the size of the initials.
+        fun initial(letter: Char, x: Int) = "BT /F1 33 Tf $x 677 Td ($letter) Tj ET "
+        val one = column(72, left) + " " + initial('R', 230) + column(256, right)
+        for (content in listOf(one, initial('L', 40) + one)) {
+            val lines = page(content).structuredText.plainText.lines()
+            for (text in left + right) assertTrue(text in lines, "$lines")
+            assertTrue(lines.indexOf(left[2]) < lines.indexOf(right[0]), "$lines")
+        }
+        for (y in listOf(650, 658)) {
+            val lines = page(column(72, left) + " " + column(320, right) + " BT /F1 11 Tf 250 $y Td (12) Tj ET").structuredText.plainText.lines()
+            assertEquals(left + right, lines.filter { it.isNotEmpty() && it != "12" }, "$y")
+        }
     }
 
     @Test

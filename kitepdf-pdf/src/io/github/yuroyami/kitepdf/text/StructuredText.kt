@@ -279,8 +279,12 @@ internal object StructuredTextTuning {
     /** The smallest size of a script, in the same measure. An initial over two lines is 2.7 times its text. */
     const val SCRIPT_SIZE_MIN = 0.45
 
-    /** The most letters of a script when text starts above and below the end of its base. */
+    /**
+     * The most letters of a script of several words when text starts above and below the end of its base,
+     * and the most of one without a word gap, as a line of Chinese has none.
+     */
     const val SCRIPT_LETTERS = 8
+    const val SCRIPT_WORD = 24
 
     /** How far the baseline of a script lies from that of its text, at most, in ems of the text. */
     const val SCRIPT_SHIFT = 0.6
@@ -294,8 +298,13 @@ internal object StructuredTextTuning {
     /** Skews that lie less than this apart, a quarter of a degree in radians, belong to one tilted text. */
     const val SKEW_STEP = 0.0044
 
-    /** The narrowest gutter between two columns of text, in ems. A word gap of justified text stays under it. */
+    /**
+     * The narrowest gutter between two columns of text, in ems of the larger text beside it. A word
+     * gap of justified text stays under it. An initial, so many times the size of the text of the page
+     * at least, counts with the size of that text.
+     */
     const val GUTTER = 1.0
+    const val INITIAL_SIZE = 1.9
 
     /**
      * What tells columns of running text from the cells of a table: at least this many lines on both sides
@@ -304,6 +313,9 @@ internal object StructuredTextTuning {
     const val COLUMN_LINES = 3
     const val COLUMN_WORDS = 4
     const val COLUMN_WIDTH = 9.0
+
+    /** A line under this part of the usual width of its column, such as a page number, does not count for the average. */
+    const val COLUMN_STUB = 0.25
 
     /** How often the content may go from one column to the other, and how many gutters a region tries, the widest first. */
     const val COLUMN_CHANGES = 2
@@ -402,7 +414,14 @@ internal object StructuredTextExtractor {
         val lines = joinScripts(clusterLines(across))
         val order = HashMap<Pair<Double, Double>, Int>()
         for ((i, s) in across.withIndex()) order[s.origin] = i
-        return mergeByTop(splitColumns(lines, order).flatMap { clusterBlocks(it) }, clusterColumnBlocks(clusterColumns(down)))
+        return mergeByTop(splitColumns(lines, order, bodySize(across)).flatMap { clusterBlocks(it) }, clusterColumnBlocks(clusterColumns(down)))
+    }
+
+    /** The size that most characters of [spans] have. */
+    private fun bodySize(spans: List<PdfTextSpan>): Double {
+        val counts = HashMap<Double, Int>()
+        for (s in spans) counts[s.fontSize] = (counts[s.fontSize] ?: 0) + s.text.length
+        return counts.maxByOrNull { it.value }?.key ?: 0.0
     }
 
     /**
@@ -410,14 +429,14 @@ internal object StructuredTextExtractor {
      * column on its own, in reading order (#1141). A gutter is a strip that stays empty over several
      * lines with running text on both sides, as [parts] tests it. The rows of a table have such strips
      * too, but the page draws them row by row, while it draws one column after the other. [order] is
-     * the place of each span in the content, by its origin.
+     * the place of each span in the content, by its origin, and [body] the size of the text of the page.
      */
-    private fun splitColumns(lines: List<PdfTextLine>, order: Map<Pair<Double, Double>, Int>): List<List<PdfTextLine>> {
+    private fun splitColumns(lines: List<PdfTextLine>, order: Map<Pair<Double, Double>, Int>, body: Double): List<List<PdfTextLine>> {
         if (lines.size < StructuredTextTuning.COLUMN_LINES) return listOf(lines)
         // The spans of a table row stand together in the content, so a gap inside one is no gutter.
         val free = lines.map { line ->
             val places = line.spans.mapNotNull { order[it.origin] }
-            FreeSpace.of(line, isRow = places.isNotEmpty() && places.max() - places.min() < line.spans.size)
+            FreeSpace.of(line, isRow = places.isNotEmpty() && places.max() - places.min() < line.spans.size, body)
         }
         val out = ArrayList<List<PdfTextLine>>()
         var whole = 0
@@ -437,7 +456,7 @@ internal object StructuredTextExtractor {
                 .take(StructuredTextTuning.GUTTERS_TRIED).firstNotNullOfOrNull { parts(region, it, order) }
             if (sides != null) {
                 if (i > whole) out += lines.subList(whole, i)
-                for (side in sides) out += splitColumns(side, order)
+                for (side in sides) out += splitColumns(side, order, body)
                 whole = end
             }
             i = end
@@ -484,8 +503,10 @@ internal object StructuredTextExtractor {
         }
 
         companion object {
+            private fun room(size: Double, body: Double) = if (size >= body * StructuredTextTuning.INITIAL_SIZE) body else size
+
             /** What [line] leaves empty, only on its two sides when it [isRow]. */
-            fun of(line: PdfTextLine, isRow: Boolean): FreeSpace {
+            fun of(line: PdfTextLine, isRow: Boolean, body: Double): FreeSpace {
                 val out = Builder(line.spans.size + 1)
                 var right = Double.NEGATIVE_INFINITY
                 var size = 0.0
@@ -493,7 +514,7 @@ internal object StructuredTextExtractor {
                 for (s in line.spans) {
                     if (s.text.isBlank()) continue
                     if (right == Double.NEGATIVE_INFINITY) out.add(right, s.bounds.left, 0.0)
-                    else if (!isRow) out.add(right, s.bounds.left, maxOf(size, s.fontSize))
+                    else if (!isRow) out.add(right, s.bounds.left, maxOf(room(size, body), room(s.fontSize, body)))
                     if (s.bounds.right > right) { right = s.bounds.right; size = s.fontSize }
                 }
                 out.add(right, Double.POSITIVE_INFINITY, 0.0)
@@ -524,14 +545,16 @@ internal object StructuredTextExtractor {
 
     private fun isRunningText(lines: List<PdfTextLine>): Boolean {
         if (lines.size < StructuredTextTuning.COLUMN_LINES) return false
-        val ems = lines.sumOf { it.bounds.width / it.spans.maxOf { s -> s.fontSize } }
-        if (ems < lines.size * StructuredTextTuning.COLUMN_WIDTH) return false
+        val stub = lines.map { it.bounds.width }.sorted()[lines.size / 2] * StructuredTextTuning.COLUMN_STUB
+        val full = lines.filter { it.bounds.width >= stub }
+        val ems = full.sumOf { it.bounds.width / it.spans.maxOf { s -> s.fontSize } }
+        if (ems < full.size * StructuredTextTuning.COLUMN_WIDTH) return false
         // Chinese and Japanese put no space between words: two characters count as one.
-        val words = lines.sumOf { line ->
+        val words = full.sumOf { line ->
             val text = line.text
             maxOf(text.split(' ').count { it.isNotEmpty() }, text.count { it in '\u3040'..'\u9FFF' } / 2)
         }
-        return words >= lines.size * StructuredTextTuning.COLUMN_WORDS
+        return words >= full.size * StructuredTextTuning.COLUMN_WORDS
     }
 
     /**
@@ -844,14 +867,33 @@ internal object StructuredTextExtractor {
             }
             return null
         }
-        // Whether the text of [line] from its span [from] on is longer than a script, up to a wide gap.
-        fun runsOn(line: PdfTextLine, from: Int): Boolean {
+        // Whether the line of a base has text between two places, where its next word stands.
+        fun hasText(line: PdfTextLine, left: Double, right: Double): Boolean {
+            var k = line.spans.binarySearch { if (it.bounds.left < left) -1 else 1 }.inv()
+            while (k < line.spans.size && line.spans[k].bounds.left < right) if (line.spans[k++].text.isNotBlank()) return true
+            return false
+        }
+        // Whether the small text of [line] from its span [from] on is longer than a script of [base], which
+        // [baseLine] holds. It ends at a wide gap, at text of the size of the base, and where the base's line goes on.
+        fun runsOn(line: PdfTextLine, from: Int, base: PdfTextSpan, baseLine: PdfTextLine): Boolean {
             var letters = 0
+            var words = 1
             for (k in from until line.spans.size) {
                 val s = line.spans[k]
-                if (k > from && s.bounds.left - line.spans[k - 1].bounds.right > s.fontSize) return false
-                letters += s.text.count { !it.isWhitespace() }
-                if (letters > StructuredTextTuning.SCRIPT_LETTERS) return true
+                if (s.fontSize > base.fontSize * StructuredTextTuning.SCRIPT_SIZE) return false
+                if (k > from) {
+                    val end = line.spans[k - 1].bounds.right
+                    val gap = s.bounds.left - end
+                    if (gap > s.fontSize) return false
+                    if (gap > s.fontSize * StructuredTextTuning.SPACE_GAP) {
+                        if (line !== baseLine && hasText(baseLine, end - gap / 4, s.bounds.left)) return false
+                        words++
+                    }
+                }
+                for (c in s.text) {
+                    if (!c.isWhitespace()) letters++ else if (letters > 0) words++
+                    if (letters > (if (words > 1) StructuredTextTuning.SCRIPT_LETTERS else StructuredTextTuning.SCRIPT_WORD)) return true
+                }
             }
             return false
         }
@@ -862,7 +904,7 @@ internal object StructuredTextExtractor {
             if (k > 0 && touches(line.spans[k - 1], s)) { bases[own][k] = bases[own][k - 1]; continue }
             val base = baseOf(s, own) ?: continue
             bases[own][k] = base
-            beside.getOrPut(base) { Beside() }.add(own, runsOn(line, k))
+            beside.getOrPut(base) { Beside() }.add(own, runsOn(line, k, byRight[base.line]!![base.span], lines[base.line]))
         }
         if (beside.isEmpty()) return lines
         // The line of the base itself may go on beside it in small text.
@@ -872,7 +914,7 @@ internal object StructuredTextExtractor {
             val reach = b.fontSize * StructuredTextTuning.SCRIPT_GAP
             var k = line.spans.binarySearch { if (it.bounds.left < b.bounds.right - reach) -1 else 1 }.inv()
             while (k < line.spans.size && line.spans[k].bounds.left <= b.bounds.right + reach) {
-                if (line.spans[k] !== b && isSmallBeside(line.spans[k], b)) by.add(base.line, runsOn(line, k))
+                if (line.spans[k] !== b && isSmallBeside(line.spans[k], b)) by.add(base.line, runsOn(line, k, b, line))
                 k++
             }
         }
