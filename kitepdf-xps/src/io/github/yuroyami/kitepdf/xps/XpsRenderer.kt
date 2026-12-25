@@ -5,7 +5,6 @@ import io.github.yuroyami.kitecanvas.vector.KitePath
 import io.github.yuroyami.kitecanvas.vector.strokeOutline
 import io.github.yuroyami.kitepdf.core.KiteRectangle
 import io.github.yuroyami.kitepdf.core.KiteStructuredText
-import io.github.yuroyami.kitepdf.core.KiteTextBlock
 import io.github.yuroyami.kitepdf.core.KiteTextLine
 import io.github.yuroyami.kitepdf.core.kiteWarn
 import io.github.yuroyami.kitepdf.core.render.KiteCanvas
@@ -17,6 +16,8 @@ import io.github.yuroyami.kitepdf.core.render.pdfStrokeStyle
 import io.github.yuroyami.kitepdf.core.render.rectangleBounds
 import io.github.yuroyami.kitepdf.core.render.strokedBounds
 import io.github.yuroyami.kitepdf.core.xml.KiteXmlNode
+import kotlin.math.abs
+import kotlin.math.hypot
 
 internal data class XpsResource(val node: KiteXmlNode.Element, val base: String)
 internal typealias XpsResources = Map<String, XpsResource>
@@ -41,7 +42,7 @@ internal class XpsRenderer(
 ) {
     private var pageBox = KiteRectangle(0.0, 0.0, 816.0, 1056.0)
     private var pageCtm = KiteMatrix.IDENTITY
-    private var textLines: MutableList<KiteTextLine>? = null
+    private var textLines: MutableList<XpsTextRun>? = null
     private var linkPass: XpsLinkPass? = null
 
     /** An element with a link or a name that the link pass is inside, with the box of what it draws so far. */
@@ -68,10 +69,10 @@ internal class XpsRenderer(
     }
 
     fun text(root: KiteXmlNode.Element, ctm: KiteMatrix): KiteStructuredText {
-        val lines = ArrayList<KiteTextLine>()
+        val lines = ArrayList<XpsTextRun>()
         textLines = lines
         render(root, NoopCanvas, ctm)
-        return KiteStructuredText(lines.map { KiteTextBlock(listOf(it)) })
+        return XpsTextLines.group(lines)
     }
 
     /**
@@ -327,7 +328,7 @@ internal class XpsRenderer(
 
     /** A cap of [name] at ([x], [y]) facing ([dx], [dy]), added to [b]: nothing for Flat. */
     private fun cap(b: KitePath.Builder, x: Double, y: Double, dx: Double, dy: Double, half: Double, name: String?) {
-        val len = kotlin.math.hypot(dx, dy)
+        val len = hypot(dx, dy)
         if (len == 0.0 || !len.isFinite()) return
         val ux = dx / len * half; val uy = dy / len * half
         val nx = -uy; val ny = ux
@@ -395,7 +396,10 @@ internal class XpsRenderer(
         }
     }
 
-    private fun extract(run: XpsGlyphRun, ctm: KiteMatrix): KiteTextLine? {
+    private fun extract(run: XpsGlyphRun, ctm: KiteMatrix): XpsTextRun? {
+        // The glyphs advance along the x axis of the element, which a transform can turn down the page (#1132).
+        val vertical = abs(ctm.b) > abs(ctm.a)
+        fun along(x: Double, y: Double): Double = ctm.transformPoint(x, y).let { if (vertical) it.second else it.first }
         val text = StringBuilder()
         val edges = ArrayList<Double>()
         val points = ArrayList<Pair<Double, Double>>()
@@ -408,8 +412,8 @@ internal class XpsRenderer(
             while (end < run.glyphs.size && run.glyphs[end].glyph.text.isEmpty()) end++
             if (chars.isEmpty()) { at = end; continue }
             val tail = run.glyphs[end - 1]
-            val from = ctm.transformPoint(position.penX, position.penY).first
-            val to = ctm.transformPoint(tail.penX + tail.advance, tail.penY).first
+            val from = along(position.penX, position.penY)
+            val to = along(tail.penX + tail.advance, tail.penY)
             for (i in chars.indices) edges.add(from + (to - from) * i / chars.length)
             last = to
             text.append(chars)
@@ -428,8 +432,15 @@ internal class XpsRenderer(
         }
         if (text.isEmpty()) return null
         edges.add(last)
-        return KiteTextLine(text.toString(), KiteRectangle(points.minOf { it.first }, points.minOf { it.second },
-            points.maxOf { it.first }, points.maxOf { it.second }), edges.toDoubleArray())
+        val line = KiteTextLine(text.toString(), KiteRectangle(points.minOf { it.first }, points.minOf { it.second },
+            points.maxOf { it.first }, points.maxOf { it.second }), edges.toDoubleArray(), vertical)
+        val first = run.glyphs.first()
+        val across = if (vertical) ctm.c else ctm.d
+        val straight = minOf(abs(ctm.a), abs(ctm.b)) <= maxOf(abs(ctm.a), abs(ctm.b)) * 0.01
+        return XpsTextRun(
+            line, edges.first(), last, ctm.transformPoint(first.penX, first.penY).let { if (vertical) it.first else it.second },
+            run.fontSize * hypot(ctm.c, ctm.d), if (!straight || across == 0.0) 0 else if (across > 0) 1 else -1,
+        )
     }
 
     private fun resources(el: KiteXmlNode.Element, base: String, parent: XpsResources): XpsResources {
