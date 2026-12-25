@@ -1,6 +1,7 @@
 package io.github.yuroyami.kitepdf.core.render
 
 import io.github.yuroyami.kitecanvas.vector.KiteMatrix
+import io.github.yuroyami.kitecanvas.vector.StrokeFloor
 import io.github.yuroyami.kitecanvas.vector.strokePen as canvasStrokePen
 
 /** The stroke pen moved to KiteCanvas. This alias keeps source compatibility for one release cycle. */
@@ -33,7 +34,11 @@ public typealias KiteStrokePen = io.github.yuroyami.kitecanvas.vector.KiteStroke
  * MuPDF measures it, by the square root of the determinant of [ctm].
  */
 public fun pdfStrokePen(ctm: KiteMatrix, lineWidth: Double, hairlinePx: Double = 1.0): io.github.yuroyami.kitecanvas.vector.KiteStrokePen =
-    canvasStrokePen(ctm, lineWidth, zeroWidthPx = hairlinePx, minWidthPx = hairlinePx * THIN_LINE_FLOOR)
+    canvasStrokePen(ctm, lineWidth, pdfStrokeFloor(hairlinePx))
+
+/** The floors of [pdfStrokePen], for a surface that makes the pen itself. */
+internal fun pdfStrokeFloor(hairlinePx: Double = 1.0): StrokeFloor =
+    StrokeFloor(zeroWidthPx = hairlinePx, minWidthPx = hairlinePx * THIN_LINE_FLOOR)
 
 /** The pen for a stroke [lineWidth] user units wide under [ctm], with the PDF floors of [pdfStrokePen]. */
 @Deprecated("Renamed to pdfStrokePen", ReplaceWith("pdfStrokePen(ctm, lineWidth, hairlinePx)"))

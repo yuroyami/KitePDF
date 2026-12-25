@@ -11,7 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `kitepdf-core` depends on ImageKodec 0.5.0, up from 0.4.0. `kitepdf-net` depends on Ktor 3.6.3, up from
   3.6.2. `kitepdf-epub` depends on kotlinx.coroutines 1.12.0-rc01, up from 1.11.0.
-- `kitepdf-core` uses the vector layer of KiteCanvas (`kitecanvas-vector` 0.3.0) for its geometry and its pure
+- `kitepdf-core` uses the vector layer of KiteCanvas (`kitecanvas-vector` 0.4.0) for its geometry and its pure
   Kotlin rasterizer. KiteCanvas is the shared drawing library of the Kite libraries, and `kitepdf-core` exports
   it, because the public `KiteCanvas` interface takes its types.
   - `KiteMatrix`, `KitePath`, `KiteBlendMode` and `KiteStrokePen` moved to `io.github.yuroyami.kitecanvas.vector`.
