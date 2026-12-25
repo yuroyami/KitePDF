@@ -9,22 +9,23 @@ import io.github.yuroyami.kitepdf.core.render.KiteCanvas
  * [io.github.yuroyami.kitepdf.epub.EpubPage] implement it, so one viewer /
  * rasterizer path serves every format.
  *
- * All coordinates are in points (`1pt = 1/72in`). [displayToDeviceBase] hides
+ * All coordinates are in the unit of the page, which is a point (`1pt = 1/72in`) unless
+ * [pointsPerUnit] says otherwise, as for a pixel of an SVG image. [displayToDeviceBase] hides
  * the per-format origin convention (PDF is y-up from bottom-left with page
  * rotation; EPUB is y-down from top-left) behind a single mapping onto a
  * top-left-origin, y-down device box `[0, displayWidth] x [0, displayHeight]`.
  */
 public interface KitePage {
 
-    /** On-screen page width in points, after any page rotation. */
+    /** On-screen page width in units of the page, after any page rotation. */
     public val displayWidth: Double
 
-    /** On-screen page height in points, after any page rotation. */
+    /** On-screen page height in units of the page, after any page rotation. */
     public val displayHeight: Double
 
     /**
      * How many points one unit of [displayWidth] and [displayHeight] is, for a page whose units are
-     * not points: `/UserUnit` of a PDF page (ISO 32000-1, 14.11.2). [rasterGeometry] multiplies by
+     * not points: `/UserUnit` of a PDF page (ISO 32000-1, 14.11.2), or 0.75 for the pixels of an SVG image. [rasterGeometry] multiplies by
      * it, so an image has the physical size of the page. A viewer that fits the page to its window
      * needs only the ratio of the sides and leaves it out. Always finite and above 0; 1 by default.
      */
