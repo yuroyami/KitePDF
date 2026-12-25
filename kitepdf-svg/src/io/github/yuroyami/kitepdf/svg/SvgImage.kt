@@ -1430,7 +1430,8 @@ public class SvgImage private constructor(
             val scale = sqrt(ctm.a * ctm.a + ctm.b * ctm.b + ctm.c * ctm.c + ctm.d * ctm.d)
             val outline = path.strokeOutline(
                 pdfStrokeStyle(paint.strokeW, paint.lineCap, paint.lineJoin, paint.miterLimit, paint.dash, paint.dashPhase),
-                tolerance = if (scale > 0.0) 0.25 / scale else 0.1,
+                // Fine enough for a file, which a reader enlarges: a tenth of a pixel at 7 times the size (#1412).
+                tolerance = if (scale > 0.0) 0.02 / scale else 0.01,
             )
             if (outline.isEmpty()) return
             if (strokeGradient != null) {

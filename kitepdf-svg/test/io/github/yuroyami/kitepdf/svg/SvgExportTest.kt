@@ -44,6 +44,17 @@ class SvgExportTest {
         assertContentEquals(page.toSvg(), page.toSvg(), "the same page gives the same bytes")
     }
 
+    /** The outline of a stroke is straight pieces, which a reader of the file can enlarge (#1412). */
+    @Test
+    fun a_curved_stroke_with_a_gradient_stays_round() {
+        val source = "<svg xmlns='http://www.w3.org/2000/svg' width='100' height='100'><linearGradient id='g'><stop stop-color='red'/><stop offset='1' stop-color='blue'/></linearGradient>" +
+            "<circle cx='50' cy='50' r='40' fill='none' stroke='url(#g)' stroke-width='4'/></svg>"
+        val saved = SvgDocument.open(source.encodeToByteArray()).pages.single().toSvg().decodeToString()
+        val path = Regex(" d=\"([^\"]+)\"").findAll(saved).maxBy { it.value.length }.groupValues[1]
+        val points = Regex("-?[0-9]*\\.?[0-9]+").findAll(path).count() / 2
+        assertTrue(points > 120, "$points points for both sides of the circle")
+    }
+
     @Test
     fun a_link_goes_along_when_it_is_safe() {
         val linked = saved(SvgOptions(links = true))
