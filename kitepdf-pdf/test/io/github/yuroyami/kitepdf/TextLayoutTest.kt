@@ -174,4 +174,14 @@ class TextLayoutTest {
             column(400, listOf("Total", "2.40", "8.00", "7.50"))
         assertEquals("Item Price Total\nBlue pencil 1.20 2.40\nPaper 4.00 8.00\nInk 7.50 7.50", page(table).structuredText.plainText)
     }
+
+    // --- #1135
+
+    @Test
+    fun letters_with_a_rise_of_their_own_stay_on_the_line() {
+        // As a shaped word of Nastaliq climbs (#1134).
+        val page = page("BT /F1 12 Tf 72 700 Td 14 Ts (ab) Tj 7 Ts (cd) Tj 0 Ts (ef) Tj 0 -30 Td (next) Tj ET")
+        assertEquals(listOf("abcdef", "next"), page.structuredText.plainText.lines().filter { it.isNotEmpty() })
+        assertEquals("abcdef\nnext", page.extractText())
+    }
 }

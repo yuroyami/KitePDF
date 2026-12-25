@@ -235,6 +235,10 @@ public class PageRenderer(
     internal val currentActualText: ActualText?
         get() = markedContentStack.firstOrNull { it.actualText != null }?.actualText
 
+    /** The text rise (`Ts`) of the text being drawn. */
+    internal var currentRise: Double = 0.0
+        private set
+
     /**
      * The marked-content id of the page content being drawn, which a tagged PDF's structure
      * points at, or null. Null inside an artifact. The ids a form gives belong to the form's own
@@ -2447,6 +2451,7 @@ public class PageRenderer(
         // the spec prescribes; drawText takes the fully-combined finalMatrix.
         val textToUser = textMatrix.concat(KiteMatrix(hScale, 0.0, 0.0, 1.0, 0.0, t.rise))
         val finalMatrix = pageMatrix.concat(textToUser)
+        currentRise = t.rise
 
         // Type3 fonts draw by replaying char-proc content streams.
         type3Data[font]?.let { data ->

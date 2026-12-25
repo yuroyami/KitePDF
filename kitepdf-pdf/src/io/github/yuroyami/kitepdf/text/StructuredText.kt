@@ -132,7 +132,16 @@ public data class PdfTextSpan(
      * an even split of [bounds]).
      */
     val charEdgePoints: List<Pair<Double, Double>>? = null,
-)
+) {
+    /**
+     * How far the text rise lifts [origin] off the baseline of the line (ISO 32000-1, 9.3.7). A shaped
+     * line sets one for each letter that a font places higher, so lines go by [baseline] (#1134).
+     */
+    internal var lift: Pair<Double, Double> = 0.0 to 0.0
+
+    /** The height of the baseline on the page, without the rise. */
+    internal val baseline: Double get() = origin.second - lift.second
+}
 
 /**
  * True when the glyphs of this horizontal span stand right to left, as a producer that writes
@@ -171,7 +180,7 @@ internal fun PdfTextSpan.flipped(): PdfTextSpan = copy(
     origin = -origin.first to -origin.second,
     bounds = bounds.flipped(),
     charEdgePoints = charEdgePoints?.map { (x, y) -> -x to -y },
-)
+).also { it.lift = -lift.first to -lift.second }
 
 private fun KiteRectangle.flipped() = KiteRectangle(-right, -top, -left, -bottom)
 
@@ -308,6 +317,7 @@ internal object StructuredTextExtractor {
         val collector = TextCollectorCanvas()
         val renderer = PageRenderer(collector, accessDocument(page))
         collector.actualText = { renderer.currentActualText }
+        collector.rise = { renderer.currentRise }
         renderer.render(page, KiteMatrix.IDENTITY)
 
         // A label drawn twice in one place, such as a fake bold, reads once (#642, #643).
@@ -369,7 +379,7 @@ internal object StructuredTextExtractor {
                 origin = turn(s.origin),
                 bounds = KiteRectangle(x - halfWidth, y - halfHeight, x + halfWidth, y + halfHeight),
                 charEdgePoints = s.charEdgePoints?.map(::turn),
-            ).also { sources[it] = s }
+            ).also { it.lift = turn(s.lift); sources[it] = s }
         }
         return clusterLevel(level).map { block ->
             finishBlock(block.lines.map { line -> line.spans.map { sources.getValue(it) }.let { PdfTextLine(hull(it.map { s -> s.bounds }), it) } })
@@ -533,7 +543,10 @@ internal object StructuredTextExtractor {
         fun add(run: TextCollectorCanvas.TextRun): Boolean {
             val t = run.textMatrix
             if (square <= 0.0 || first.fontSize == 0.0 || t.a * m.a + t.b * m.b <= 0.0) return false
-            val off = kotlin.math.abs((t.e - m.e) * m.b - (t.f - m.f) * m.a) / kotlin.math.sqrt(square)
+            // The rise of a letter keeps it on its line, however high it stands (#1134).
+            val dx = t.e - t.c * run.rise - (m.e - m.c * first.rise)
+            val dy = t.f - t.d * run.rise - (m.f - m.d * first.rise)
+            val off = kotlin.math.abs(dx * m.b - dy * m.a) / kotlin.math.sqrt(square)
             if (off > em * StructuredTextTuning.SCRIPT_SHIFT) return false
             place(run)
             return true
@@ -674,7 +687,7 @@ internal object StructuredTextExtractor {
     private fun clusterLines(spans: List<PdfTextSpan>): List<PdfTextLine> {
         // Group by Y; PDF Y increases upwards, so we sort descending so the
         // first line in output order is the topmost on the page.
-        val sorted = spans.sortedByDescending { it.origin.second }
+        val sorted = spans.sortedByDescending { it.baseline }
         val out = mutableListOf<PdfTextLine>()
         val current = mutableListOf<PdfTextSpan>()
         var currentY = Double.NaN
@@ -685,9 +698,9 @@ internal object StructuredTextExtractor {
                 StructuredTextTuning.Y_CLUSTER_TOL_MIN_PT,
                 currentFontSize * StructuredTextTuning.Y_CLUSTER_TOL,
             )
-            if (current.isEmpty() || kotlin.math.abs(s.origin.second - currentY) <= tol) {
+            if (current.isEmpty() || kotlin.math.abs(s.baseline - currentY) <= tol) {
                 if (current.isEmpty()) {
-                    currentY = s.origin.second
+                    currentY = s.baseline
                     currentFontSize = s.fontSize
                 }
                 current.add(s)
@@ -695,7 +708,7 @@ internal object StructuredTextExtractor {
                 out += finishLine(current)
                 current.clear()
                 current.add(s)
-                currentY = s.origin.second
+                currentY = s.baseline
                 currentFontSize = s.fontSize
             }
         }
@@ -828,6 +841,8 @@ internal class TextCollectorCanvas : KiteCanvas {
         val mcid: Int? = null,
         /** The outermost `/ActualText` the run was drawn in, which replaces its text (#468). */
         val actualText: PageRenderer.ActualText? = null,
+        /** The text rise, which [textMatrix] holds already. */
+        val rise: Double = 0.0,
     ) {
         fun toSpan(): PdfTextSpan? {
             if (glyphs.isEmpty()) return null
@@ -894,7 +909,7 @@ internal class TextCollectorCanvas : KiteCanvas {
                     top = top,
                 ),
                 charEdgePoints = if (edgePoints.size == text.length + 1) edgePoints else null,
-            )
+            ).also { if (rise != 0.0) it.lift = textMatrix.c * rise to textMatrix.d * rise }
         }
     }
 
@@ -905,6 +920,9 @@ internal class TextCollectorCanvas : KiteCanvas {
 
     /** Reads the outermost `/ActualText` around the content being drawn (#468). */
     var actualText: () -> PageRenderer.ActualText? = { null }
+
+    /** Reads the text rise of the text being drawn (#1134). */
+    var rise: () -> Double = { 0.0 }
 
     /**
      * When set, the device box of every path and image drawn, by the marked-content id it
@@ -943,7 +961,7 @@ internal class TextCollectorCanvas : KiteCanvas {
         glyphs: List<TextGlyph>, fontSize: Double, unitsPerEm: Int, hasOutlines: Boolean,
         fontSpec: FontSpec, textToDevice: KiteMatrix, color: RgbColor, alpha: Double, blendMode: KiteBlendMode,
     ) {
-        runs.add(TextRun(glyphs, fontSpec, fontSize, textToDevice, mcid(), actualText()))
+        runs.add(TextRun(glyphs, fontSpec, fontSize, textToDevice, mcid(), actualText(), rise()))
     }
     override fun pushClip(path: KitePath, ctm: KiteMatrix, evenOdd: Boolean) {
         if (inkBoxes != null) clips.addLast(clipped(boxOf(path, ctm)))

@@ -35,14 +35,15 @@ internal object HarfBuzzOracle {
      * left, with their positions. `hb-shape` prints a glyph as `gid@dx,dy+advance` and leaves out
      * `@dx,dy` when both are zero.
      */
-    fun positioned(tool: String, font: File, words: List<String>): List<List<Positioned>> =
-        shape(tool, font, words, positions = true)
+    fun positioned(tool: String, font: File, words: List<String>, language: String? = null): List<List<Positioned>> =
+        shape(tool, font, words, positions = true, language = language)
 
     private val glyph = Regex("(\\d+)(?:@(-?\\d+),(-?\\d+))?(?:\\+(-?\\d+))?")
 
-    private fun shape(tool: String, font: File, words: List<String>, positions: Boolean): List<List<Positioned>> {
+    private fun shape(tool: String, font: File, words: List<String>, positions: Boolean, language: String? = null): List<List<Positioned>> {
         val text = File.createTempFile("hb-oracle", ".txt").apply { deleteOnExit(); writeText(words.joinToString("\n", postfix = "\n")) }
-        val flags = listOf("--no-glyph-names", "--no-clusters") + if (positions) emptyList() else listOf("--no-positions")
+        val flags = listOf("--no-glyph-names", "--no-clusters") + (if (positions) emptyList() else listOf("--no-positions")) +
+            if (language != null) listOf("--language=$language") else emptyList()
         val p = ProcessBuilder(listOf(tool) + flags + listOf("--text-file=${text.path}", font.path)).redirectErrorStream(true).start()
         val lines = p.inputStream.bufferedReader().readLines()
         p.waitFor(60, TimeUnit.SECONDS)

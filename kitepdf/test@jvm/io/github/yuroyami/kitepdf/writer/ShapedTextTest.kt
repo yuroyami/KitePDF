@@ -350,4 +350,15 @@ class ShapedTextTest {
         val long = shapedFor(4000)
         assertTrue(long < 5 * short, "$short glyphs for 1000 characters and $long for 4000")
     }
+
+    /** The letters of Nastaliq climb by a rise of their own and stay one line (#1134). */
+    @Test
+    fun a_nastaliq_word_reads_as_one_line() {
+        val font = ShapedFont.load(font("NotoNastaliqUrdu-Regular.otf"))
+        val words = listOf("\u0645\u062D\u0645\u062F", "\u067E\u0627\u06A9\u0633\u062A\u0627\u0646")
+        val pdf = PdfBuilder().page(width = 300.0, height = 400.0) { for ((i, word) in words.withIndex()) shapedText(font, 30.0, 20.0, 300.0 - 100 * i, word) }.build()
+        val page = PdfDocument.open(pdf).pages[0]
+        assertEquals(words, page.structuredText.blocks.flatMap { it.lines }.map { it.text.trim() })
+        assertEquals(words, page.extractText().lines().map { it.trim() }.filter { it.isNotEmpty() })
+    }
 }
