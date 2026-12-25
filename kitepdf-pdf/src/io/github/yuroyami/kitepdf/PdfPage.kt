@@ -17,6 +17,7 @@ import io.github.yuroyami.kitepdf.core.parser.PdfInt
 import io.github.yuroyami.kitepdf.core.parser.PdfReal
 import io.github.yuroyami.kitepdf.core.parser.PdfReference
 import io.github.yuroyami.kitecanvas.vector.KiteMatrix
+import io.github.yuroyami.kitepdf.render.AppearancePlacement
 import io.github.yuroyami.kitepdf.render.PageRenderer
 import io.github.yuroyami.kitepdf.core.render.KiteCanvas
 import io.github.yuroyami.kitepdf.text.TextExtractor
@@ -386,6 +387,8 @@ public class PdfPage internal constructor(
      * layout on every page edits the field of this page, and each button of a radio group is its
      * own (#359). With a [formState], a widget that a script hid lets the tap through to what
      * lies below it, and one that a script showed again takes it (#360).
+     *
+     * The widget's area is its [annotationArea], and the `rect` of the widget returned is that area.
      */
     public fun widgetAt(x: Double, y: Double, formState: PdfFormState? = null): PdfWidgetHit? {
         val owners = document.widgetOwners
@@ -394,9 +397,9 @@ public class PdfPage internal constructor(
             val (field, index) = reference?.let { owners[it] } ?: continue
             val hidden = formState?.hiddenOverride(field.fullyQualifiedName, index) ?: annotation.isHidden
             if (hidden) continue
-            val rect = annotation.rect
+            val rect = annotationArea(annotation)
             if (x < rect.left || x > rect.right || y < rect.bottom || y > rect.top) continue
-            return PdfWidgetHit(field, field.widgets[index], index)
+            return PdfWidgetHit(field, field.widgets[index].at(rect), index)
         }
         return null
     }
@@ -414,10 +417,19 @@ public class PdfPage internal constructor(
             if (annotation.subtype != PdfAnnotation.Subtype.Widget) continue
             val (field, index) = reference?.let { owners[it] } ?: continue
             val hidden = formState?.hiddenOverride(field.fullyQualifiedName, index) ?: annotation.isHidden
-            if (!hidden) out += PdfWidgetHit(field, field.widgets[index], index)
+            if (!hidden) out += PdfWidgetHit(field, field.widgets[index].at(annotationArea(annotation)), index)
         }
         return out
     }
+
+    /**
+     * The area that [annotation], one of [annotations], covers on this page, in page space. It is
+     * the annotation's `rect`, unless its appearance keeps its own size ([PdfAnnotation.isNoZoom])
+     * or stays upright on a page with a `/Rotate` ([PdfAnnotation.isNoRotate]). A viewer hits and
+     * marks the annotation here, where it draws (ISO 32000-1, 12.5.3, Table 165).
+     */
+    public fun annotationArea(annotation: PdfAnnotation): KiteRectangle =
+        AppearancePlacement.area(annotation, rotationNormalized, document)
 
     /**
      * The indirect references of this page's annotations, in the order `/Annots` lists them.

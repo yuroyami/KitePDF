@@ -146,10 +146,12 @@ internal object Overprint {
      * Named-colour images overprint in either mode. Their tint samples, including /Decode
      * and interpolation, must survive: RGB alone cannot tell a process ink from a spot.
      * Render each tint as a grey RGB plane through the backend's own image sampler. The
-     * normal image supplies coverage, including its colour key and soft mask.
+     * normal image supplies coverage, including its colour key and soft mask. A canvas with a
+     * reading theme declines, as its pixels are not the inks of the page (#1067): a theme keeps
+     * the colours of a picture, and Multiply would lose one on dark paper.
      */
     fun image(canvas: KiteCanvas, image: KiteImageData, s: GraphicsState, outputIntent: KiteColorSpace?, content: () -> Unit): Boolean {
-        if (!s.overprintFill || image.isImageMask || image.kind != KiteImageData.Kind.RAW) return false
+        if (canvas.recolors || !s.overprintFill || image.isImageMask || image.kind != KiteImageData.Kind.RAW) return false
         val source = image.resolvedColorSpace as? KiteColorSpace.DeviceN ?: return false
         val inks = namedInks(source, outputIntent?.withIntent(s.renderingIntent, s.blackPointCompensation)) ?: return false
         val bytes = image.pixelBytes ?: return false

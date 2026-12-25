@@ -106,7 +106,9 @@ class MaskPatternShadingTest {
         val fills = calls.filterIsInstance<RecordingCanvas.Call.Fill>()
         assertEquals(2, fills.size, "the background, then the shading")
         assertEquals(RgbColor(0.0, 1.0, 0.0), fills[0].color, "the background comes first")
-        assertTrue(fills.all { it.alpha == 0.5 }, "the pattern's own /ca applies (got ${fills.map { it.alpha }})")
+        // The two are one colour for each point, so the pattern's own /ca applies once, to both together (#1074).
+        assertEquals(0.5, calls.filterIsInstance<RecordingCanvas.Call.PushGroup>().single().alpha)
+        assertEquals(listOf(1.0, 1.0), fills.map { it.alpha })
     }
 
     /** Records every shading fill with the matrix it was given. */

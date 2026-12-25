@@ -1,5 +1,6 @@
 package io.github.yuroyami.kitepdf
 
+import io.github.yuroyami.kitecanvas.vector.KitePath
 import kotlinx.cinterop.ByteVar
 import kotlinx.cinterop.COpaquePointer
 import kotlinx.cinterop.COpaquePointerVar
@@ -68,11 +69,14 @@ class NestedFormsStackTest {
         assertTrue(used <= 384 * 1024, "$what took $used bytes of stack")
     }
 
+    /** Stands for the outline of a host font, so that text can be stroked. */
+    private val glyph = KitePath.Builder().apply { rectangle(0.0, 0.0, 500.0, 700.0) }.build()
+
     @Test
     fun the_deepest_nesting_leaves_room_on_a_small_stack() {
-        for (kinds in listOf("f", "g", "p", "t", "m", "x", "k", "s", "gptm", "sm")) {
+        for (kinds in listOf("f", "g", "p", "t", "m", "x", "k", "s", "gptm", "sm", "a", "b", "c", "hh" + "m".repeat(26), "m".repeat(26) + "hh")) {
             val pdf = deeplyNestedPage(40, kinds)
-            assertFits("drawing $kinds") { RasterPage(pdf, scale = 1) }
+            assertFits("drawing $kinds") { RasterPage(pdf, scale = 1, hostOutlines = { _, _ -> glyph }) }
         }
     }
 

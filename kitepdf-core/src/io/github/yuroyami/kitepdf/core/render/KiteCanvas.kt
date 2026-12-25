@@ -106,6 +106,15 @@ public interface KiteCanvas {
     public val resolvesGlyphOutlines: Boolean get() = true
 
     /**
+     * True when this canvas paints in other colours than it is given, as the canvas that
+     * [ReaderTheme.wrap] returns does. A driver that reads the pixels under a paint and works out
+     * colours from them, as the PDF renderer does for overprint (ISO 32000-1, 8.6.7), would then
+     * mix the colours of the page with those of the theme, so it paints plainly instead (#1067).
+     * A wrapper that delegates with `by` keeps the answer of the canvas it wraps.
+     */
+    public val recolors: Boolean get() = false
+
+    /**
      * Paint one text run, already laid out into [glyphs] by the document handler.
      * Format-neutral: no PDF (or other) font object crosses the seam, so every
      * handler (PDF, EPUB, and others) drives text the same way.

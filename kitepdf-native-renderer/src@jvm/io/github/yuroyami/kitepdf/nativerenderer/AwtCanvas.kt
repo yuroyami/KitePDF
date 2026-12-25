@@ -453,7 +453,31 @@ public class AwtCanvas(g: Graphics2D) : KiteCanvas {
         return Font(family, style, 1).deriveFont(sizePx)
     }
 
+    /**
+     * A shading in a knockout group replaces the earlier paints by its own shape, and a gradient end that
+     * is not extended, or a part outside a mesh, has no shape (ISO 32000-1, 11.4.6 and 8.7.4.5.3). A
+     * replacing paint would erase there too, so the shading paints twice: it takes the earlier paints
+     * away at full strength, then paints over the place (#1072).
+     */
     override fun fillShading(
+        shading: KiteShading, ctm: KiteMatrix, clipPath: KitePath?,
+        alpha: Double, blendMode: KiteBlendMode,
+    ) {
+        if (!knockingOut || shadingRule != null) return paintShading(shading, ctm, clipPath, alpha, blendMode)
+        try {
+            shadingRule = AlphaComposite.DstOut
+            paintShading(shading, ctm, clipPath, 1.0, KiteBlendMode.Normal)
+            shadingRule = AlphaComposite.SrcOver
+            paintShading(shading, ctm, clipPath, alpha, KiteBlendMode.Normal)
+        } finally {
+            shadingRule = null
+        }
+    }
+
+    /** How the shading that [fillShading] paints now composites in a knockout group, null outside one. */
+    private var shadingRule: AlphaComposite? = null
+
+    private fun paintShading(
         shading: KiteShading, ctm: KiteMatrix, clipPath: KitePath?,
         alpha: Double, blendMode: KiteBlendMode,
     ) {
@@ -1724,7 +1748,7 @@ public class AwtCanvas(g: Graphics2D) : KiteCanvas {
         val saved = g.composite
         val a = alpha.toFloat().coerceIn(0f, 1f)
         g.composite = when {
-            knockingOut -> AlphaComposite.Src.derive(a)
+            knockingOut -> (shadingRule ?: AlphaComposite.Src).derive(a)
             blendMode == KiteBlendMode.Normal -> AlphaComposite.SrcOver.derive(a)
             else -> PdfBlendComposite(blendMode, a)
         }

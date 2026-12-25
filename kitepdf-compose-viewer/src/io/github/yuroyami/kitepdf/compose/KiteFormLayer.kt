@@ -252,11 +252,15 @@ internal fun handleWidgetTap(
             state.openChoice(name, target.widgetIndex, inputBox)
             if (!field.isCombo) {
                 val rect = target.widget.rect?.normalized()
+                // The rows run down the widget, which on a turned page is not down the page unless it turned too.
+                val upright = page.annotations.any { it.isNoRotate && page.annotationArea(it) == target.widget.rect }
+                val height = if (upright) inputBox?.rect?.height?.toDouble() ?: 0.0 else rect?.height ?: 0.0
+                val down = if (upright) page.pageToDisplay(io.github.yuroyami.kitepdf.core.KiteRectangle(hit.x, hit.y, hit.x, hit.y)).bottom - (inputBox?.rect?.top ?: 0f) else (rect?.top ?: 0.0) - hit.y
                 val chosen = state.choiceDraft ?: PdfChoiceSelection(emptyList())
                 val padding = field.choiceContentPadding(target.widgetIndex)
-                val visible = (((rect?.height ?: 0.0) - padding * 2) / field.choiceRowHeight).toInt().coerceAtLeast(1)
+                val visible = ((height - padding * 2) / field.choiceRowHeight).toInt().coerceAtLeast(1)
                 val first = field.choiceOptions.indexOfFirst { it.index == field.choiceTopIndexFor(chosen, visible) }.coerceAtLeast(0)
-                val row = rect?.takeIf { hit.y <= it.top - padding && hit.y >= it.bottom + padding }?.let { floor((it.top - hit.y - padding) / field.choiceRowHeight).toInt() }
+                val row = rect?.takeIf { down >= padding && down <= height - padding }?.let { floor((down - padding) / field.choiceRowHeight).toInt() }
                 val option = row?.takeIf { it >= 0 && it <= visible }?.let { field.choiceOptions.getOrNull(first + it) }
                 if (option != null) {
                     val indices = if (field.isMultiSelect) {

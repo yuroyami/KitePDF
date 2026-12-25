@@ -103,8 +103,16 @@ public class KiteRasterCanvas internal constructor(
     private val bases = ArrayList<Int>()
     private val clipBase: Int get() = bases.lastOrNull() ?: 0
 
-    /** The groups being drawn, as the depth of [bases] at which each one opened. */
-    private val groups = ArrayList<Int>()
+    /** For each entry of [bases], whether its paints go to the layer of a knockout group. */
+    private val knockouts = ArrayList<Boolean>()
+    private val knockingOut: Boolean get() = knockouts.lastOrNull() == true
+
+    /**
+     * The groups being drawn: the depth of [bases] at which each one opened, and for a group that is
+     * an element of a knockout group its alpha, which its end applies.
+     */
+    private class OpenGroup(val depth: Int, val elementAlpha: Double?)
+    private val groups = ArrayList<OpenGroup>()
 
     override fun clipDeviceBounds(): KiteRectangle {
         val b = surface.paintBounds()
@@ -238,15 +246,49 @@ public class KiteRasterCanvas internal constructor(
             ?: Bounds(0.0, 0.0, 0.0, 0.0)
         // A non-isolated group in Normal starts from its backdrop and mixes back by its alpha (ISO 32000-1,
         // 11.4.5 and 11.4.8; #759, #1035). The surface does both.
-        surface.pushLayer(alpha, blendMode, box, isolated, knockout)
-        groups.add(bases.size)
+        // An element of a knockout group does not start from the earlier paints of that group, and
+        // [popElement] composites it.
+        val element = knockingOut
+        if (element) surface.pushLayer(1.0, blendMode, box, isolated = true, knockout = knockout)
+        else surface.pushLayer(alpha, blendMode, box, isolated, knockout)
+        groups.add(OpenGroup(bases.size, alpha.takeIf { element }))
         bases.add(clips.size)
+        knockouts.add(knockout)
     }
 
     override fun endTransparencyGroup() {
-        val depth = groups.removeLastOrNull() ?: return
-        surface.popLayer()
-        closeTo(depth)
+        val group = groups.removeLastOrNull() ?: return
+        if (group.elementAlpha == null) {
+            surface.popLayer()
+        } else {
+            // Without the clips of the group, its paint bounds are the box of its layer.
+            while (clips.size > clipBase) popClip()
+            val (left, top, w, h) = paintBox()
+            if (w > 0 && h > 0) popElement(surface.snapshot(left, top, w, h).ints, left, top, w, h, group.elementAlpha) else surface.popLayer()
+        }
+        closeTo(group.depth)
+    }
+
+    /**
+     * Ends the open layer, which holds one element of a knockout group, with the premultiplied
+     * [pixels] of its box in it. ISO 32000-1, 11.4.6: the element composites with the backdrop that
+     * the group started from, and the result replaces the earlier paints by the element's shape. The
+     * alpha of a pixel is its shape, and [alpha], scaled by [mask], is its opacity. The surface keeps
+     * the backdrop of a knockout layer and mixes by the mask that it gets, so the shape is that mask
+     * and the pixels carry the opacity alone (#1386).
+     */
+    private fun popElement(pixels: IntArray, left: Int, top: Int, w: Int, h: Int, alpha: Double, mask: AlphaMask? = null) {
+        val shape = FloatArray(w * h)
+        val colors = IntArray(w * h)
+        for (i in shape.indices) {
+            val p = pixels[i]
+            shape[i] = (p ushr 24) / 255f
+            if (p ushr 24 == 0) continue
+            val opacity = alpha.coerceIn(0.0, 1.0) * (mask?.values?.get(i) ?: 1f)
+            colors[i] = premultiply((opacity * 255 + 0.5).toInt() shl 24 or (unpremultiply(p) and 0xFFFFFF))
+        }
+        surface.writePixels(PixelBuffer.ofInts(colors, w, h, AlphaKind.Premultiplied), left, top)
+        surface.popLayer(AlphaMask(left, top, w, h, shape))
     }
 
     override fun applySoftMask(kind: SoftMask.Kind, maskBBox: KiteRectangle, maskCtm: KiteMatrix, render: () -> Unit, renderMask: (KiteCanvas) -> Unit): Unit =
@@ -259,30 +301,62 @@ public class KiteRasterCanvas internal constructor(
         // The content and the mask cover where the content can composite, not the canvas (#842). A
         // luminosity mask's backdrop can show outside its box, so the mask's box does not bound them.
         val box = paintBox()
-        val (left, top, w, h) = box
-        // The content starts from the page under it, so each paint blends with the real backdrop in
-        // its own mode, and the mask then mixes the result into the page (ISO 32000-1, 11.6.4.3; #764).
-        val content = capture(left, top, w, h, surface.snapshot(left, top, w, h)) { render() }
+        // An element of a knockout group sees none of the earlier paints of that group (11.4.6, #1386).
+        val element = knockingOut
+        val content = maskedContent(box, element, render)
         // The renderer hands the same callback while the same mask applies, so a mask rendered under
         // the same clips serves every paint under it, and its group renders once (#912).
         val key = MaskKey(renderMask, kind, transfer, clips.toList(), bases.size)
-        val mask = lastMask?.takeIf { it.first == key }?.second ?: run {
-            val luminosity = kind.readsColor
-            // A luminosity mask composites its group over opaque black (ISO 32000-1, 11.6.5.2).
-            val start = if (luminosity) PixelBuffer.ofInts(IntArray(w * h) { BLACK }, w, h, AlphaKind.Premultiplied) else null
-            val drawn = capture(left, top, w, h, start) { renderMask(this) }.ints
-            val values = FloatArray(drawn.size)
-            for (i in values.indices) {
-                val p = drawn[i]
-                val level = if (luminosity) kind.levelOf(p ushr 16 and 0xFF, p ushr 8 and 0xFF, p and 0xFF) else p ushr 24
-                values[i] = (transfer?.get(level) ?: level) / 255f
-            }
-            AlphaMask(left, top, w, h, values).also { lastMask = key to it }
+        val mask = keptMask(key) ?: keepMask(key, box, renderedMask(box, kind.readsColor, renderMask))
+        compositeMasked(content, box, mask, element)
+    }
+
+    // A mask can hold a mask, and each level keeps the frames of what renders it, so these steps are
+    // functions of their own, which are off the stack while the mask renders (#1069).
+
+    /** What [render] paints inside [box], for a soft mask to gate. */
+    private fun maskedContent(box: IntArray, element: Boolean, render: () -> Unit): PixelBuffer {
+        val (left, top, w, h) = box
+        // The content starts from the page under it, so each paint blends with the real backdrop in
+        // its own mode, and the mask then mixes the result into the page (ISO 32000-1, 11.6.4.3; #764).
+        return capture(left, top, w, h, if (element) null else surface.snapshot(left, top, w, h)) { render() }
+    }
+
+    private fun keptMask(key: MaskKey): AlphaMask? = lastMask?.takeIf { it.first == key }?.second
+
+    private fun keepMask(key: MaskKey, box: IntArray, drawn: IntArray): AlphaMask =
+        AlphaMask(box[0], box[1], box[2], box[3], maskValues(drawn, key.kind, key.transfer)).also { lastMask = key to it }
+
+    private fun renderedMask(box: IntArray, luminosity: Boolean, renderMask: (KiteCanvas) -> Unit): IntArray =
+        capture(box[0], box[1], box[2], box[3], if (luminosity) blackOver(box) else null) { renderMask(this) }.ints
+
+    /** A luminosity mask composites its group over opaque black (ISO 32000-1, 11.6.5.2). */
+    private fun blackOver(box: IntArray): PixelBuffer =
+        PixelBuffer.ofInts(IntArray(box[2] * box[3]) { BLACK }, box[2], box[3], AlphaKind.Premultiplied)
+
+    private fun compositeMasked(content: PixelBuffer, box: IntArray, mask: AlphaMask, element: Boolean) {
+        val (left, top, w, h) = box
+        val bounds = Bounds(left.toDouble(), top.toDouble(), (left + w).toDouble(), (top + h).toDouble())
+        if (element) {
+            surface.pushLayer(1.0, KiteBlendMode.Normal, bounds)
+            popElement(content.ints, left, top, w, h, 1.0, mask)
+            return
         }
         // A layer from the backdrop that holds the content mixes into the page by the mask and the clip.
-        surface.pushLayer(1.0, KiteBlendMode.Normal, Bounds(left.toDouble(), top.toDouble(), (left + w).toDouble(), (top + h).toDouble()), isolated = false)
+        surface.pushLayer(1.0, KiteBlendMode.Normal, bounds, isolated = false)
         surface.writePixels(content, left, top)
         surface.popLayer(mask)
+    }
+
+    private fun maskValues(drawn: IntArray, kind: SoftMask.Kind, transfer: KiteMaskTransfer?): FloatArray {
+        val luminosity = kind.readsColor
+        val values = FloatArray(drawn.size)
+        for (i in values.indices) {
+            val p = drawn[i]
+            val level = if (luminosity) kind.levelOf(p ushr 16 and 0xFF, p ushr 8 and 0xFF, p and 0xFF) else p ushr 24
+            values[i] = (transfer?.get(level) ?: level) / 255f
+        }
+        return values
     }
 
     /**
@@ -328,9 +402,15 @@ public class KiteRasterCanvas internal constructor(
             }
 
             override fun draw(raster: KiteRaster, alpha: Double, blendMode: KiteBlendMode) {
-                val pixels = PixelBuffer.ofInts(IntArray(w * h) { premultiply(raster.pixels[it]) }, w, h, AlphaKind.Premultiplied)
-                surface.pushLayer(alpha, blendMode, Bounds(left.toDouble(), top.toDouble(), right.toDouble(), bottom.toDouble()))
-                surface.writePixels(pixels, left, top)
+                val pixels = IntArray(w * h) { premultiply(raster.pixels[it]) }
+                val bounds = Bounds(left.toDouble(), top.toDouble(), right.toDouble(), bottom.toDouble())
+                if (knockingOut) {
+                    surface.pushLayer(1.0, blendMode, bounds)
+                    popElement(pixels, left, top, w, h, alpha)
+                    return
+                }
+                surface.pushLayer(alpha, blendMode, bounds)
+                surface.writePixels(PixelBuffer.ofInts(pixels, w, h, AlphaKind.Premultiplied), left, top)
                 surface.popLayer()
             }
         })
@@ -345,6 +425,7 @@ public class KiteRasterCanvas internal constructor(
         val depth = bases.size
         val groupDepth = groups.size
         bases.add(clips.size)
+        knockouts.add(false)
         try {
             return surface.capture(left, top, w, h, initial) {
                 content()
@@ -354,17 +435,24 @@ public class KiteRasterCanvas internal constructor(
         } finally {
             // When the content threw, its clips went with its buffer.
             ended = null
-            // The surface closes the layers that the content left open, with their clips.
-            while (groups.size > groupDepth) groups.removeAt(groups.size - 1)
-            closeTo(depth)
+            closeCapture(depth, groupDepth)
         }
+    }
+
+    /** The surface closes the layers that the content of a capture left open, with their clips. */
+    private fun closeCapture(depth: Int, groupDepth: Int) {
+        while (groups.size > groupDepth) groups.removeAt(groups.size - 1)
+        closeTo(depth)
     }
 
     /** Drops the bookkeeping of the layers above [depth] and of the clips inside them. */
     private fun closeTo(depth: Int) {
         if (bases.size <= depth) return
         val keep = bases[depth]
-        while (bases.size > depth) bases.removeAt(bases.size - 1)
+        while (bases.size > depth) {
+            bases.removeAt(bases.size - 1)
+            knockouts.removeAt(knockouts.size - 1)
+        }
         while (clips.size > keep) clips.removeAt(clips.size - 1)
     }
 

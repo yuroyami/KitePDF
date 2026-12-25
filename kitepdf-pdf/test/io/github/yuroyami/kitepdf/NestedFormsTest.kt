@@ -10,25 +10,29 @@ import kotlin.test.assertTrue
 /**
  * A page that nests [levels] times and then paints a red square. Level n is of the kind [kinds] gives at n, over
  * and over: `f` a form, `g` a transparency group, `x` one whose paints blend and which the canvas composites from
- * rasters, `k` a knockout group of that kind, `p` a tiling cell, `t` a Type 3 glyph, `m` a soft mask group and
- * `s` a group like `x` under a soft mask.
+ * rasters, `k` a knockout group of that kind, `p` a tiling cell, `h` one so small that it draws once into pixels,
+ * `t` a Type 3 glyph, `m` a soft mask group, `s` a group like `x` under a soft mask, and `a`, `b` and `c` a soft
+ * mask group whose mask gates text shown by `Tj`, text shown by `TJ` and text that is filled and stroked.
  */
 internal fun deeplyNestedPage(levels: Int, kinds: String = "gptm"): ByteArray {
     // Level n is drawn by object 5 + 2 n; a glyph also takes a font, and a mask a paint under it.
     val objects = ArrayList<Any>()
     fun resources(next: Int): String {
         val n = 5 + 2 * next
-        return "/XObject << /X $n 0 R >> /Pattern << /P $n 0 R >> /Font << /T ${n + 1} 0 R >> /ExtGState << /G << /SMask << /S /Luminosity /G $n 0 R >> >> " +
+        return "/XObject << /X $n 0 R >> /Pattern << /P $n 0 R >> /Font << /T ${n + 1} 0 R /L << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >> /ExtGState << /G << /SMask << /S /Luminosity /G $n 0 R >> >> " +
             "/H << /ca 0.5 >> /S << /ca 0.5 /SMask << /S /Luminosity /G ${5 + 2 * levels} 0 R >> >> /N << /ca 1 /BM /Multiply >> >>"
     }
     fun draw(next: Int): String = when {
         next >= levels -> "/N gs 1 0 0 rg 0 0 100 100 re f"
         else -> when (kinds[next % kinds.length]) {
-            'p' -> "/Pattern cs /P scn 0 0 100 100 re f"
+            'p', 'h' -> "/Pattern cs /P scn 0 0 100 100 re f"
             't' -> "BT /T 100 Tf (a) Tj ET"
             'm' -> "/G gs 1 g 0 0 100 100 re f"
             'x', 'k' -> "/H gs /X Do"
             's' -> "/S gs /X Do"
+            'a' -> "/G gs 1 g BT /L 9 Tf (aa) Tj ET"
+            'b' -> "/G gs 1 g BT /L 9 Tf [(aa)] TJ ET"
+            'c' -> "/G gs /H gs 1 g 2 Tr BT /L 9 Tf (aa) Tj ET"
             else -> "/X Do"
         }
     }
@@ -38,6 +42,7 @@ internal fun deeplyNestedPage(levels: Int, kinds: String = "gptm"): ByteArray {
         val content = draw(i + 1)
         objects += when (kind) {
             'p' -> tilingPattern(content, 100 + i, resources(i + 1))
+            'h' -> tilingPattern(content, 2, resources(i + 1))
             't' -> TestPdf.stream("1000 0 d0 10 0 0 10 0 0 cm $content")
             'f' -> form(content, inner)
             // The paint in Multiply makes the backdrop count for the group.

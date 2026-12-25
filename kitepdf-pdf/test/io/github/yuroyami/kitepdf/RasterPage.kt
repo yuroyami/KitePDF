@@ -5,15 +5,17 @@ import io.github.yuroyami.kitecanvas.vector.KitePath
 import io.github.yuroyami.kitepdf.core.font.FontSpec
 import io.github.yuroyami.kitepdf.core.render.KiteRaster
 import io.github.yuroyami.kitepdf.core.render.KiteRasterCanvas
-import io.github.yuroyami.kitepdf.core.render.RgbColor
+import io.github.yuroyami.kitepdf.core.render.ReaderTheme
 import kotlin.math.abs
+import kotlin.math.pow
 import kotlin.test.assertTrue
 
-/** The first page of a PDF drawn on white by [KiteRasterCanvas] at [scale] pixels per point, read in page points. */
+/** The first page of a PDF drawn on the paper of [theme] by [KiteRasterCanvas] at [scale] pixels per point, read in page points. */
 internal class RasterPage(
     pdf: ByteArray,
     private val scale: Int = 2,
     hostOutlines: ((String, FontSpec) -> KitePath?)? = null,
+    theme: ReaderTheme = ReaderTheme.Light,
 ) {
     private val height: Int
     val raster: KiteRaster
@@ -22,8 +24,8 @@ internal class RasterPage(
         val page = PdfDocument.open(pdf).pages[0]
         height = page.height.toInt() * scale
         val canvas = KiteRasterCanvas(page.width.toInt() * scale, height, hostOutlines)
-        canvas.clear(RgbColor.WHITE)
-        page.renderTo(canvas, KiteMatrix(scale.toDouble(), 0.0, 0.0, -scale.toDouble(), 0.0, height.toDouble()))
+        canvas.clear(theme.background)
+        page.renderTo(theme.wrap(canvas), KiteMatrix(scale.toDouble(), 0.0, 0.0, -scale.toDouble(), 0.0, height.toDouble()))
         raster = canvas.toRaster()
     }
 
@@ -37,6 +39,22 @@ internal class RasterPage(
         val got = at(x, y)
         val near = listOf(16, 8, 0).all { abs((got shr it and 0xFF) - (expected shr it and 0xFF)) <= tolerance }
         assertTrue(near, "$what at ($x, $y): expected ${hex(expected)}, got ${hex(got)}")
+    }
+
+    /** The WCAG 2.2 contrast ratio of the colours at the two points. */
+    fun contrast(x1: Int, y1: Int, x2: Int, y2: Int): Double {
+        fun luminance(c: Int): Double {
+            fun channel(shift: Int) = ((c shr shift and 0xFF) / 255.0).let { if (it <= 0.04045) it / 12.92 else ((it + 0.055) / 1.055).pow(2.4) }
+            return 0.2126 * channel(16) + 0.7152 * channel(8) + 0.0722 * channel(0)
+        }
+        val (a, b) = luminance(at(x1, y1)) to luminance(at(x2, y2))
+        return (maxOf(a, b) + 0.05) / (minOf(a, b) + 0.05)
+    }
+
+    /** Fails unless the text at the first point has a contrast of 4.5 or more on what is at the second. */
+    fun expectReadable(textX: Int, textY: Int, besideX: Int, besideY: Int, what: String) {
+        val ratio = contrast(textX, textY, besideX, besideY)
+        assertTrue(ratio >= 4.5, "$what: text ${hex(at(textX, textY))} on ${hex(at(besideX, besideY))} has contrast $ratio")
     }
 
     private fun hex(c: Int) = "#" + c.toString(16).uppercase().padStart(6, '0')

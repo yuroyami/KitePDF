@@ -98,6 +98,13 @@ public data class PdfAnnotation(
      */
     val isNoZoom: Boolean get() = (flags and FLAG_NOZOOM) != 0
 
+    /**
+     * The NoRotate flag (§12.5.3, Table 165, bit 5): the appearance does not turn with a page that
+     * has a `/Rotate`, but stays upright with the upper-left corner of the rectangle fixed. See
+     * [PdfPage.annotationArea] for where it then is.
+     */
+    val isNoRotate: Boolean get() = (flags and FLAG_NOROTATE) != 0
+
     public enum class Subtype {
         Link, Highlight, Underline, StrikeOut, Squiggly, Text, FreeText, Line, Square, Circle,
         Polygon, PolyLine, Ink, Stamp, Caret, Popup, FileAttachment, Sound, Movie, Widget,
@@ -207,6 +214,7 @@ public data class PdfAnnotation(
         private const val FLAG_HIDDEN = 1 shl 1   // bit 2
         private const val FLAG_PRINT = 1 shl 2    // bit 3
         private const val FLAG_NOZOOM = 1 shl 3   // bit 4
+        private const val FLAG_NOROTATE = 1 shl 4 // bit 5
         private const val FLAG_NOVIEW = 1 shl 5   // bit 6
 
         /**

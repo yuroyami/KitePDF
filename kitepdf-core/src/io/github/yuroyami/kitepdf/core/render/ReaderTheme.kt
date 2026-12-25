@@ -9,13 +9,16 @@ import io.github.yuroyami.kitepdf.core.font.TextGlyph
 
 /**
  * A reading theme: a page [background] plus a [mapColor] transform applied to
- * every text / vector / border / CSS-background colour a page paints. Images and
- * gradients pass through untouched, so photos never invert. [withImages] lets the
- * theme recolour the images that are line art too.
+ * every text / vector / border / CSS-background colour a page paints. That covers
+ * a stencil mask, such as a glyph of a bitmap font, because it paints with the fill
+ * colour, and the colours of a gradient. Images pass through untouched, so photos never
+ * invert. [withImages] lets the theme recolour the images that are line art too.
  *
  * [Dark] and [Sepia] keep text readable: a colour with a contrast of 4.5 or more
  * on white paper keeps at least 4.5 on the theme's paper, and a weaker colour keeps
- * the contrast it had (WCAG 2.2, 1.4.3).
+ * the contrast it had (WCAG 2.2, 1.4.3). On dark paper light and dark trade places, so
+ * a blend mode that darkens becomes the one that lightens and the reverse: a highlight
+ * that multiplies onto white paper screens onto dark paper, and its text stays readable.
  *
  * Format-neutral: it themes any [KiteCanvas] (PDF or EPUB). Hand a theme to a
  * rasterizer, or wrap a canvas yourself:
@@ -51,7 +54,13 @@ public class ReaderTheme(
 
     /** Decorate [canvas] so its content colours are themed. Returns it unchanged for [Light]. */
     public fun wrap(canvas: KiteCanvas): KiteCanvas =
-        if (mapColor === Light.mapColor) canvas else ThemedCanvas(canvas, mapColor, images, key)
+        if (mapColor === Light.mapColor) canvas else ThemedCanvas(canvas, mapColor, images, key, darkPaper)
+
+    /** How paints blend on the paper of this theme when it is dark, or null on light paper (#1065). */
+    private val darkPaper: DarkPaperBlend? by lazy {
+        val ink = runCatching { mapColor(RgbColor.BLACK) }.getOrNull()
+        if (ink != null && background.grey() < ink.grey()) DarkPaperBlend(background, mapColor) else null
+    }
 
     /**
      * A key of this theme for the images it recolours, so two themes share a bitmap only when they
@@ -204,20 +213,82 @@ internal class ThemeContrast(
     }
 }
 
+/** The lightness of a colour, enough to tell light from dark. */
+private fun RgbColor.grey(): Double = 0.299 * r + 0.587 * g + 0.114 * b
+
+/**
+ * Blending on dark paper (#1065). A theme that turns light into dark turns the neutral colour of each
+ * blend mode round too: white changes nothing under Multiply on white paper, and the dark that the
+ * theme makes of white changes nothing under Screen on dark paper, nearly.
+ */
+internal class DarkPaperBlend(private val paper: RgbColor, private val mapColor: (RgbColor) -> RgbColor) {
+
+    /** The mode that does on dark paper what [mode] does on white. The other modes have no opposite here. */
+    fun opposite(mode: KiteBlendMode): KiteBlendMode = when (mode) {
+        KiteBlendMode.Multiply -> KiteBlendMode.Screen
+        KiteBlendMode.Screen -> KiteBlendMode.Multiply
+        KiteBlendMode.Darken -> KiteBlendMode.Lighten
+        KiteBlendMode.Lighten -> KiteBlendMode.Darken
+        KiteBlendMode.ColorBurn -> KiteBlendMode.ColorDodge
+        KiteBlendMode.ColorDodge -> KiteBlendMode.ColorBurn
+        else -> mode
+    }
+
+    /** Whether a paint in [mode] adds light to the paper once [opposite] turned the mode round. */
+    fun addsToPaper(mode: KiteBlendMode): Boolean = mode == KiteBlendMode.Multiply || mode == KiteBlendMode.ColorBurn
+
+    /**
+     * The theme's colour less the light that the paper itself adds: Screen of this colour on the paper
+     * gives the theme's colour, and white, which the theme maps to the paper, adds nothing.
+     */
+    val aboveThePaper: (RgbColor) -> RgbColor = { color ->
+        val c = mapColor(color)
+        fun less(v: Double, p: Double) = if (p >= 1.0) v else ((v - p) / (1.0 - p)).coerceIn(0.0, 1.0)
+        RgbColor(less(c.r, paper.r), less(c.g, paper.g), less(c.b, paper.b))
+    }
+}
+
 /**
  * A [KiteCanvas] decorator that remaps every content colour through [mapColor]
  * before forwarding to [inner]. Fill / stroke / glyph colours (text, vector art,
- * borders, CSS backgrounds) are themed; images, gradients, clips, groups and
- * soft masks pass through so photos keep their real colours. Drives [ReaderTheme].
+ * borders, CSS backgrounds, stencil masks, gradients) are themed; images, clips, groups and
+ * soft masks pass through so photos keep their real colours. On dark paper the blend modes of
+ * themed paints and of groups turn round, see [DarkPaperBlend]. Drives [ReaderTheme].
  */
 internal class ThemedCanvas(
     private val inner: KiteCanvas,
     private val mapColor: (RgbColor) -> RgbColor,
     private val images: ReaderImages = ReaderImages.Unchanged,
     private val key: String = "",
+    private val darkPaper: DarkPaperBlend? = null,
 ) : KiteCanvas {
 
+    /** What the paints of now meet: the paper, a layer that starts transparent, or a layer that will add light to the paper. */
+    private enum class Under { PAPER, LAYER, ADDED_LAYER }
+
+    private var under = Under.PAPER
+    private val outer = ArrayList<Under>()
+
+    /** The colour function of a paint in [mode], which leaves out the paper's own light where the paint adds to it. */
+    private fun colours(mode: KiteBlendMode): (RgbColor) -> RgbColor {
+        val dark = darkPaper ?: return mapColor
+        return if (under == Under.ADDED_LAYER || (under == Under.PAPER && dark.addsToPaper(mode))) dark.aboveThePaper else mapColor
+    }
+
+    private fun blend(mode: KiteBlendMode): KiteBlendMode = darkPaper?.opposite(mode) ?: mode
+
+    private inline fun <T> inLayer(paint: () -> T): T {
+        val before = under
+        if (under == Under.PAPER) under = Under.LAYER
+        try {
+            return paint()
+        } finally {
+            under = before
+        }
+    }
+
     override val resolvesGlyphOutlines: Boolean get() = inner.resolvesGlyphOutlines
+    override val recolors: Boolean get() = true
 
     override fun beginPage(widthPt: Double, heightPt: Double, deviceCtm: KiteMatrix) =
         inner.beginPage(widthPt, heightPt, deviceCtm)
@@ -225,48 +296,72 @@ internal class ThemedCanvas(
     override fun endPage() = inner.endPage()
 
     override fun fillPath(path: KitePath, ctm: KiteMatrix, color: RgbColor, evenOdd: Boolean, alpha: Double, blendMode: KiteBlendMode) =
-        inner.fillPath(path, ctm, mapColor(color), evenOdd, alpha, blendMode)
+        inner.fillPath(path, ctm, colours(blendMode)(color), evenOdd, alpha, blend(blendMode))
 
     override fun strokePath(
         path: KitePath, ctm: KiteMatrix, color: RgbColor, lineWidth: Double, alpha: Double, blendMode: KiteBlendMode,
         dashArray: List<Double>?, dashPhase: Double, lineCap: Int, lineJoin: Int, miterLimit: Double,
-    ) = inner.strokePath(path, ctm, mapColor(color), lineWidth, alpha, blendMode, dashArray, dashPhase, lineCap, lineJoin, miterLimit)
+    ) = inner.strokePath(path, ctm, colours(blendMode)(color), lineWidth, alpha, blend(blendMode), dashArray, dashPhase, lineCap, lineJoin, miterLimit)
 
-    // Gradients pass through unthemed (rare in books; their colours live inside the shading).
+    // A gradient takes the theme as a flat fill does, or the text on it turns light on light (#1068).
     override fun fillShading(shading: KiteShading, ctm: KiteMatrix, clipPath: KitePath?, alpha: Double, blendMode: KiteBlendMode) =
-        inner.fillShading(shading, ctm, clipPath, alpha, blendMode)
+        inner.fillShading(shading.recoloured(colours(blendMode)), ctm, clipPath, alpha, blend(blendMode))
 
     override fun drawGlyphs(
         glyphs: List<TextGlyph>, fontSize: Double, unitsPerEm: Int, hasOutlines: Boolean, fontSpec: FontSpec,
         textToDevice: KiteMatrix, color: RgbColor, alpha: Double, blendMode: KiteBlendMode,
-    ) = inner.drawGlyphs(glyphs, fontSize, unitsPerEm, hasOutlines, fontSpec, textToDevice, mapColor(color), alpha, blendMode)
+    ) = inner.drawGlyphs(glyphs, fontSize, unitsPerEm, hasOutlines, fontSpec, textToDevice, colours(blendMode)(color), alpha, blend(blendMode))
 
     override fun hostGlyphOutline(text: String, fontSpec: FontSpec): KitePath? = inner.hostGlyphOutline(text, fontSpec)
 
     override fun pushClip(path: KitePath, ctm: KiteMatrix, evenOdd: Boolean) = inner.pushClip(path, ctm, evenOdd)
     override fun popClip() = inner.popClip()
 
-    // Photos keep their real colours. Only line art takes the theme, and only when the theme asks (#458).
-    override fun drawImage(image: KiteImageData, ctm: KiteMatrix, alpha: Double) = inner.drawImage(themed(image), ctm, alpha)
-    override fun drawImage(image: KiteImageData, ctm: KiteMatrix, alpha: Double, blendMode: KiteBlendMode) =
-        inner.drawImage(themed(image), ctm, alpha, blendMode)
+    // Photos keep their real colours. Line art takes the theme when the theme asks (#458). A stencil
+    // mask paints with the current fill colour (ISO 32000-1, 8.9.6.2), so it takes the theme always (#1066).
+    override fun drawImage(image: KiteImageData, ctm: KiteMatrix, alpha: Double) =
+        inner.drawImage(themed(image, KiteBlendMode.Normal), ctm, alpha)
 
-    private fun themed(image: KiteImageData): KiteImageData =
-        if (images == ReaderImages.LineArt) image.themedLineArt(mapColor, key) else image
+    override fun drawImage(image: KiteImageData, ctm: KiteMatrix, alpha: Double, blendMode: KiteBlendMode) {
+        val shown = themed(image, blendMode)
+        // A photo keeps its colours, so it keeps the mode that suits them.
+        inner.drawImage(shown, ctm, alpha, if (shown === image) blendMode else blend(blendMode))
+    }
 
-    override fun beginTransparencyGroup(bbox: KiteRectangle, ctm: KiteMatrix, isolated: Boolean, knockout: Boolean, alpha: Double, blendMode: KiteBlendMode) =
-        inner.beginTransparencyGroup(bbox, ctm, isolated, knockout, alpha, blendMode)
+    private fun themed(image: KiteImageData, mode: KiteBlendMode): KiteImageData {
+        if (!image.isImageMask && images != ReaderImages.LineArt) return image
+        val map = colours(mode)
+        return image.themedLineArt(map, if (map === mapColor) key else "$key above the paper")
+    }
 
-    override fun endTransparencyGroup() = inner.endTransparencyGroup()
+    override fun beginTransparencyGroup(bbox: KiteRectangle, ctm: KiteMatrix, isolated: Boolean, knockout: Boolean, alpha: Double, blendMode: KiteBlendMode) {
+        outer.add(under)
+        if (under == Under.PAPER) {
+            if (darkPaper?.addsToPaper(blendMode) == true) under = Under.ADDED_LAYER else if (isolated) under = Under.LAYER
+        }
+        inner.beginTransparencyGroup(bbox, ctm, isolated, knockout, alpha, blend(blendMode))
+    }
+
+    override fun endTransparencyGroup() {
+        outer.removeLastOrNull()?.let { under = it }
+        inner.endTransparencyGroup()
+    }
 
     override fun applySoftMask(kind: SoftMask.Kind, maskBBox: KiteRectangle, maskCtm: KiteMatrix, render: () -> Unit, renderMask: (KiteCanvas) -> Unit) =
-        inner.applySoftMask(kind, maskBBox, maskCtm, render, renderMask)
+        inner.applySoftMask(kind, maskBBox, maskCtm, { inLayer(render) }, renderMask)
     override fun applySoftMask(kind: SoftMask.Kind, maskBBox: KiteRectangle, maskCtm: KiteMatrix, transfer: KiteMaskTransfer?, render: () -> Unit, renderMask: (KiteCanvas) -> Unit) =
-        inner.applySoftMask(kind, maskBBox, maskCtm, transfer, render, renderMask)
+        inner.applySoftMask(kind, maskBBox, maskCtm, transfer, { inLayer(render) }, renderMask)
 
-    // The step paints through this canvas, so its content takes the theme too.
+    // The step paints through this canvas, so its content takes the theme too, and its result blends as themed paints do.
     override fun rasterStep(region: KiteRectangle, ctm: KiteMatrix, step: KiteRasterStep): Boolean =
-        inner.rasterStep(region, ctm, step)
+        if (darkPaper == null) inner.rasterStep(region, ctm, step) else inner.rasterStep(region, ctm) { step.run(ThemedScope(it)) }
+
+    private inner class ThemedScope(private val scope: KiteRasterScope) : KiteRasterScope by scope {
+        override fun render(initial: KiteRaster?, content: () -> Unit): KiteRaster =
+            scope.render(initial) { if (initial == null) inLayer(content) else content() }
+
+        override fun draw(raster: KiteRaster, alpha: Double, blendMode: KiteBlendMode) = scope.draw(raster, alpha, blend(blendMode))
+    }
 }
 
 /** The colours whose images under a theme's colour function make its key: 33 greys, and six hues and their halves at four levels. */

@@ -22,6 +22,7 @@ import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.sqrt
 import io.github.yuroyami.kitepdf.render.ExtGStateFont
+import io.github.yuroyami.kitepdf.render.formDrawCost
 
 /**
  * Linear text extraction (ISO 32000-1 §9.4).
@@ -536,6 +537,7 @@ public object TextExtractor {
             if (oc != null) stream.dict["OC"]?.let { if (!OptionalContentVisibility.isVisible(it, oc, doc)) return }
             val number = (entry as? PdfReference)?.objectNumber
             if (number != null && !openForms.add(number)) return
+            budget -= formDrawCost(depth + 1)
             try {
                 val own = stream.dict.getDict("Resources", doc)
                 val formResources = own ?: pageResources
@@ -544,7 +546,7 @@ public object TextExtractor {
                 // A form with resources of its own parses the same way wherever it is drawn (#118).
                 val ops = if (own != null && number != null) doc.operations(number, parse) else parse()
                 // The form matrix maps form space to the user space of the `Do` (ISO 32000-1, 8.10.1).
-                val formMatrix = missingAsNull { stream.dict.getArray("Matrix", doc) }?.let { matrix(it) } ?: KiteMatrix.IDENTITY
+                val formMatrix = missingAsNull { stream.dict.getArray("Matrix", doc)?.map { it.resolve(doc) } }?.let { matrix(it) } ?: KiteMatrix.IDENTITY
                 run(ops, formResources, depth + 1, Pen(pen.placementFor(formMatrix)))
             } finally {
                 if (number != null) openForms.remove(number)

@@ -565,7 +565,8 @@ internal fun PdfEditor.prunePageResourceXObjects(
 
 /**
  * Drop annotations from the page `/Annots` whose `/Rect` intersects any
- * redaction rectangle, reporting the ones dropped in [dropped] so the caller
+ * redaction rectangle, or whose appearance does where NoZoom or NoRotate puts it on a page that
+ * shows turned by [rotation] (12.5.3, #1080), reporting the ones dropped in [dropped] so the caller
  * can detach their form fields too. FreeText contents, widget values, and stamp
  * appearance streams inside a redacted region are otherwise left intact and
  * extractable. An annotation whose `/Rect` cannot be read is removed, since the
@@ -573,6 +574,7 @@ internal fun PdfEditor.prunePageResourceXObjects(
  */
 internal fun PdfEditor.pruneIntersectingAnnots(
     dict: PdfDictionary,
+    rotation: Int,
     rectangles: List<KiteRectangle>,
     dropped: MutableList<PdfReference>,
 ): PdfDictionary {
@@ -587,7 +589,7 @@ internal fun PdfEditor.pruneIntersectingAnnots(
         // The rectangle the renderer places the annotation at; one that cannot be read counts as
         // a hit, as the engine removes too much rather than too little (ISO 32000-1, 12.5.2; #630).
         val read = annotDict?.let { io.github.yuroyami.kitepdf.PdfAnnotation.rectOf(it, effective) }
-        if (read != null && (!read.complete || rectangles.any { rectsIntersect(it, read.rect) })) {
+        if (read != null && (!read.complete || rectangles.any { rectsIntersect(it, read.rect) } || drawsElsewhereIn(annotDict, rotation, rectangles))) {
             changed = true // drop it
             // Only an indirect one can be named from anywhere else: a dictionary
             // written straight into /Annots lives nowhere but here, so removing it
@@ -600,6 +602,13 @@ internal fun PdfEditor.pruneIntersectingAnnots(
     if (!changed) return dict
     return withEntry(dict, "Annots", io.github.yuroyami.kitepdf.core.parser.PdfArray(kept))
 }
+
+/** True when the area that the annotation [dict] draws in meets one of [rectangles], or cannot be told. */
+private fun PdfEditor.drawsElsewhereIn(dict: PdfDictionary, rotation: Int, rectangles: List<KiteRectangle>): Boolean = runCatching {
+    val annotation = io.github.yuroyami.kitepdf.PdfAnnotation.parse(dict, effective)
+    val area = io.github.yuroyami.kitepdf.render.AppearancePlacement.area(annotation, rotation, effective)
+    rectangles.any { rectsIntersect(it, area) }
+}.getOrDefault(true)
 
 
 /**
