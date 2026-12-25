@@ -133,7 +133,8 @@ private fun withPlainDensity(b: ByteArray, type: String): ByteArray {
     var density = -1
     when (type) {
         "jpg" -> jpegSegments(b) { marker, from, to ->
-            if (marker == 0xE1) dropped += from until to
+            // Exif, and the block of Photoshop with its resolution (8BIM 0x03ED).
+            if (marker == 0xE1 || marker == 0xED) dropped += from until to
             if (marker == 0xE0 && to - from >= 18 && b.decodeToString(from + 4, from + 8) == "JFIF") density = from + 11
         }
         "png" -> {
