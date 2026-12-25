@@ -405,16 +405,28 @@ internal object Paginator {
      * numbers them in the order of the document, which decides between those at one height. An
      * absolute box with no `top` or `bottom` reads whole at its static position, without its own
      * margin, so a heading moved off the page still reads before the text after it (#1170). [at] is
-     * that position of the box around [box], if any, and [next] the first free number. Two places a
+     * that position of the box around [box], if any. What stands side by side reads one thing after
+     * the other: the columns of a block, the cells of a row, the items of a flex or grid container
+     * and a float beside the text each read whole, so [at] is then the top of what holds them. So does
+     * a box too low for a line, which holds text for screen readers. An absolute box with a `top` or a
+     * `bottom` reads at its own height wherever it is. [next] is the first free number. Two places a
      * rounding apart are one.
      */
     private fun setReadTops(box: LayoutBox, at: Double?, next: Int = 0): Int {
         fun rounded(y: Double) = kotlin.math.floor(y * 1000 + 0.5) / 1000
-        val top = at ?: box.staticMargin?.let { box.y - it }
+        val st = box.style
+        val whole = box is BlockBox &&
+            (box.inColumns || st.display == Display.FLEX || st.display == Display.GRID || st.clipsOverflow && box.borderBoxHeight < st.fontSizePt) ||
+            box !is TextBlockBox && st.cssFloat != CssFloat.NONE
+        val placed = box !is TextBlockBox && (st.position == CssPosition.ABSOLUTE || st.position == CssPosition.FIXED) && box.staticMargin == null
+        val top = at.takeIf { !placed } ?: box.staticMargin?.let { box.y - it } ?: if (whole) box.y else null
         var n = next
         when (box) {
             is BlockBox -> for (c in box.children) n = setReadTops(c, top, n)
-            is TableBox -> for (r in box.rows) for (cell in r.cells) n = setReadTops(cell, top, n)
+            is TableBox -> for (r in box.rows) {
+                val row = top ?: r.cells.minOfOrNull { it.y }
+                for (cell in r.cells) n = setReadTops(cell, row, n)
+            }
             is TableRowBox -> {}
             is TextBlockBox -> for (l in box.lines) {
                 // A box that the text starts with reads before the text.
