@@ -3,7 +3,10 @@ package io.github.yuroyami.kitepdf.xps
 import io.github.yuroyami.kitecanvas.vector.KiteMatrix
 import io.github.yuroyami.kitepdf.core.KiteBookmark
 import io.github.yuroyami.kitepdf.core.KiteRectangle
+import io.github.yuroyami.kitepdf.core.render.KiteImageData
+import io.github.yuroyami.kitepdf.core.render.KiteRasterCanvas
 import io.github.yuroyami.kitepdf.core.render.RgbColor
+import io.github.yuroyami.kitepdf.core.render.encodeJpeg
 import io.github.yuroyami.kitepdf.core.xml.XmlDocument
 import io.github.yuroyami.kitepdf.core.zip.ZipReader
 import kotlin.test.Test
@@ -198,6 +201,20 @@ class XpsBuilderTest {
         assertEquals(listOf(null, "https://example.org"), links.map { it.uri })
         assertEquals(KiteBookmark.Page(1), links[0].target)
         assertEquals(40.0, links[0].targetY!!, 0.01)
+    }
+
+    /** Photoshop writes the resolution into a block of its own, which some readers prefer (#1412). */
+    @Test
+    fun a_jpeg_keeps_no_resolution_of_photoshop() {
+        val jpeg = KiteRasterCanvas(16, 16).toRaster().encodeJpeg(80)
+        // 8BIM 0x03ED, an empty name, 16 bytes: 300 dots to the inch both ways.
+        val resolution = "Photoshop 3.0\u0000".encodeToByteArray() + "8BIM".encodeToByteArray() + byteArrayOf(3, 0xED.toByte(), 0, 0, 0, 0, 0, 16, 1, 44, 0, 0, 0, 1, 0, 1, 1, 44, 0, 0, 0, 1, 0, 1)
+        val size = resolution.size + 2
+        val marked = jpeg.copyOfRange(0, 2) + byteArrayOf(0xFF.toByte(), 0xED.toByte(), (size shr 8).toByte(), size.toByte()) + resolution + jpeg.copyOfRange(2, jpeg.size)
+        val image = XpsImage.of(marked)
+        assertEquals("jpg", image.extension)
+        assertFalse("8BIM" in image.bytes.decodeToString())
+        assertEquals(16, KiteImageData.fromEncodedImage(image.bytes)?.width)
     }
 
     @Test
