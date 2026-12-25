@@ -5,6 +5,7 @@ import io.github.yuroyami.kitepdf.epub.EpubDocument
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import kotlin.time.TimeSource
 
 /** Damaged and hostile books, and markup that a converter or a caller gets wrong, in the EPUB writer (#1412). */
 class EpubHostileEditTest {
@@ -32,5 +33,22 @@ class EpubHostileEditTest {
             val shown = html("<html><body>$given</body></html>").edit().chapter(0)
             assertTrue(kept in shown || kept.replace("&gt;", ">") in shown, shown)
         }
+    }
+
+    @Test
+    fun wrapping_very_many_loose_parts_takes_time_in_proportion() {
+        val start = TimeSource.Monotonic.markNow()
+        val loose = html("<html><body><ul>" + "x<li>y</li>".repeat(80_000) + "</ul></body></html>").edit()
+        assertTrue("<li style=\"list-style-type: none\">x</li><li>y</li>" in loose.chapter(0))
+        val nested = html("<html><body>" + "<ul><li>".repeat(80_000) + "x</body></html>").edit()
+        assertTrue("x" in nested.chapter(0))
+        assertTrue(start.elapsedNow().inWholeSeconds < 90, "took ${start.elapsedNow()}")
+    }
+
+    @Test
+    fun moving_very_many_parts_one_by_one_takes_time_in_proportion() {
+        val start = TimeSource.Monotonic.markNow()
+        for (markup in listOf("<li>a</li><p>b</p>", "<style>a { color: red }</style><p>x</p>", "<a id=\"x \">x</a>")) html("<html><body><div>" + markup.repeat(60_000) + "</div></body></html>").edit()
+        assertTrue(start.elapsedNow().inWholeSeconds < 90, "took ${start.elapsedNow()}")
     }
 }
