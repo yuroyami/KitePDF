@@ -162,7 +162,7 @@ class XpsExportTest {
             val again = XpsDocument.open(xps).pages.single()
             if (flavor == XpsFlavor.Microsoft) continue
             File(folder, "$name-before.txt").writeText(page.textContent()?.plainText.orEmpty()); File(folder, "$name-after.txt").writeText(again.textContent().plainText)
-            val before = CanvasScenes.drawn(page)
+            val before = CanvasScenes.drawn(page, 2.0 * page.pointsPerUnit)
             val after = CanvasScenes.drawn(again)
             ImageIO.write(before, "png", File(folder, "$name-before.png")); ImageIO.write(after, "png", File(folder, "$name-after.png"))
             val diff = ImageDiff.compare(after, before)

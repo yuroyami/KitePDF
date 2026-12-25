@@ -219,8 +219,17 @@ public class SvgPage internal constructor(
     /** Moves each time a script changes the picture, so a viewer draws the page again. */
     override val contentVersion: Int get() = document.shown.version
 
+    /** The width in user units, which are CSS pixels. */
     override val displayWidth: Double get() = image.width
+
+    /** The height in user units, which are CSS pixels. */
     override val displayHeight: Double get() = image.height
+
+    /**
+     * 0.75, because a CSS pixel is 1/96 inch and a point is 1/72 (CSS Values 4, 6.2). So an image of 96 by
+     * 96 pixels is an inch wide in a PDF, and `toPng(scale = 96.0 / 72.0)` gives it at its own size in pixels.
+     */
+    override val pointsPerUnit: Double get() = POINTS_PER_PIXEL
 
     /**
      * SVG display space is already top-left and y-down, which is what the page
@@ -259,3 +268,6 @@ public class SvgPage internal constructor(
     /** The animations of the SVG, SMIL and CSS, or null for one that stands still (#1378). A script's change gives another motion. */
     override val motion: KiteMotion? get() = document.shown.motion
 }
+
+/** A CSS pixel in points: 1/96 inch. */
+internal const val POINTS_PER_PIXEL: Double = 0.75

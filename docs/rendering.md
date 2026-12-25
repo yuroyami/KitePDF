@@ -21,6 +21,7 @@ val png: ByteArray = document.pages[0].toPng(scale = 2.0)
 | `page.toJpeg(scale, quality)` | JPEG bytes. JPEG has no alpha, so the image is opaque. |
 | `page.rasterGeometry(scale)` | The size in pixels and the matrix, for a canvas of your own |
 
+- `scale` is in pixels for each point, so it is the resolution divided by 72. An SVG counts in CSS pixels, of which 96 make an inch: `scale = 96.0 / 72.0` gives its image at its own size in pixels.
 - `background` is an `RgbColor` and is white unless you pass one. Null gives a transparent image.
 - `theme` draws the page in a [reader theme](compose-viewer.md#colors-and-themes), such as `ReaderTheme.Dark`, on the paper of the theme.
 - Text in a font that the document does not carry draws in the bundled faces of the standard 14 PDF fonts, which cover the Latin script. A character that they lack stays blank. Pass `hostOutlines` to give the outlines of a font of your own, or use the renderer of the platform, which has the fonts of the system.

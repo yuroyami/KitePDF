@@ -1,10 +1,12 @@
 package io.github.yuroyami.kitepdf.document
 
 import io.github.yuroyami.kitecanvas.vector.KiteMatrix
+import io.github.yuroyami.kitecanvas.vector.KitePath
 import io.github.yuroyami.kitepdf.PdfDocument
 import io.github.yuroyami.kitepdf.PdfViewerPreferences
 import io.github.yuroyami.kitepdf.cbz.CbzBuilder
 import io.github.yuroyami.kitepdf.cbz.CbzDocument
+import io.github.yuroyami.kitepdf.core.KiteBookmark
 import io.github.yuroyami.kitepdf.core.KiteCancellation
 import io.github.yuroyami.kitepdf.core.KiteDocument
 import io.github.yuroyami.kitepdf.core.KiteLink
@@ -13,12 +15,19 @@ import io.github.yuroyami.kitepdf.core.KiteOutlineItem
 import io.github.yuroyami.kitepdf.core.KitePage
 import io.github.yuroyami.kitepdf.core.KitePaperSize
 import io.github.yuroyami.kitepdf.core.KiteRectangle
+import io.github.yuroyami.kitepdf.core.font.FontSpec
+import io.github.yuroyami.kitepdf.core.font.KiteFontFamily
+import io.github.yuroyami.kitepdf.core.font.TextGlyph
 import io.github.yuroyami.kitepdf.core.render.KiteCanvas
+import io.github.yuroyami.kitepdf.core.render.RgbColor
 import io.github.yuroyami.kitepdf.core.toJpeg
 import io.github.yuroyami.kitepdf.core.zip.ZipReader
 import io.github.yuroyami.kitepdf.epub.EpubDocument
 import io.github.yuroyami.kitepdf.epub.EpubSettings
 import io.github.yuroyami.kitepdf.svg.SvgDocument
+import io.github.yuroyami.kitepdf.svg.SvgOptions
+import io.github.yuroyami.kitepdf.svg.SvgTextMode
+import io.github.yuroyami.kitepdf.svg.toSvg
 import io.github.yuroyami.kitepdf.writer.PdfBuilder
 import io.github.yuroyami.kitepdf.writer.PdfOutlineItem
 import io.github.yuroyami.kitepdf.writer.PdfPageLabel
@@ -171,13 +180,13 @@ class ConvertToTest {
         val doc = PdfDocument.open(SvgDocument.open(svg).convertTo(KiteDocFormat.Pdf) { paperSize = KitePaperSize.A4 })
         assertEquals(KitePaperSize.A4.height, doc.pages[0].displayWidth, 0.01)
         val twice = PdfDocument.open(SvgDocument.open(svg).convertTo(KiteDocFormat.Pdf) { scale = 2.0 })
-        assertEquals(240.0, twice.pages[0].displayWidth, 1e-6)
-        assertEquals(160.0, twice.pages[0].displayHeight, 1e-6)
+        assertEquals(180.0, twice.pages[0].displayWidth, 1e-6)
+        assertEquals(120.0, twice.pages[0].displayHeight, 1e-6)
     }
 
     @Test
     fun a_page_that_is_an_image_keeps_its_file() {
-        val jpeg = SvgDocument.open(svg).pages[0].toJpeg(scale = 3.0)
+        val jpeg = SvgDocument.open(svg).pages[0].toJpeg(scale = 4.0)
         val pdf = CbzDocument.open(CbzBuilder().page(jpeg).build()).convertTo(KiteDocFormat.Pdf)
         val comic = CbzDocument.open(PdfDocument.open(pdf).convertTo(KiteDocFormat.Cbz) { images { width = 20 } })
         val again = assertIs<ByteArray>(ZipReader(PdfDocument.open(pdf).convertTo(KiteDocFormat.Cbz)).read("00001.jpg"))
@@ -297,6 +306,43 @@ class ConvertToTest {
         }
         val picture = KiteDoc.open(BrokenLinks(linked(), all = true) { error("no such object") }.convertTo(KiteDocFormat.Svg) { pages = listOf(0) })
         assertContains(picture.pages[0].extractText(), "First page")
+    }
+
+    /** A PDF of Arabic can call its glyphs by the forms that they have. Nobody types those in a search (#1412). */
+    @Test
+    fun the_letters_of_a_new_file_are_those_that_somebody_types() {
+        val shape = KitePath.Builder().apply { moveTo(0.0, 0.0); lineTo(400.0, 0.0); lineTo(400.0, 500.0); lineTo(0.0, 500.0); close() }.build()
+        // From left to right as they stand: meem, lam with alef, seen.
+        val glyphs = listOf("\uFEE1", "\uFEFC", "\uFEB3").mapIndexed { i, text -> TextGlyph(i, 1, i + 1, text, 500.0, shape, isWordSpace = false) }
+        val empty = SvgDocument.open("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"120\" height=\"80\"/>".encodeToByteArray())
+        val source = object : KiteDocument by empty {
+            override fun page(location: KiteLocation): KitePage {
+                val page = empty.pages[0]
+                return object : KitePage by page {
+                    override fun renderTo(canvas: KiteCanvas, deviceCtm: KiteMatrix) =
+                        canvas.drawGlyphs(glyphs, 20.0, 1000, hasOutlines = true, FontSpec(KiteFontFamily.Serif, bold = false, italic = false), deviceCtm.concat(KiteMatrix(1.0, 0.0, 0.0, -1.0, 10.0, 40.0)), RgbColor(0.0, 0.0, 0.0))
+                    override fun renderTo(canvas: KiteCanvas, deviceCtm: KiteMatrix, cancellation: KiteCancellation) = renderTo(canvas, deviceCtm)
+                }
+            }
+        }
+        val salam = "\u0633\u0644\u0627\u0645"
+        for (to in listOf(KiteDocFormat.Pdf, KiteDocFormat.Xps)) assertEquals(salam, KiteDoc.open(source.convertTo(to)).pages[0].extractText().trim(), "$to")
+        assertContains(source.page(empty.locate(KiteBookmark.Page(0))).toSvg(SvgOptions(text = SvgTextMode.OutlinesWithText)).decodeToString(), ">$salam<")
+    }
+
+    /** A CSS pixel is 1/96 inch, so an SVG keeps its size on paper and does not grow from file to file (#1412). */
+    @Test
+    fun an_svg_keeps_its_size_through_every_format() {
+        val image = SvgDocument.open(svg)
+        fun size(doc: KiteDocument) = doc.pages[0].let { (it.displayWidth * it.pointsPerUnit).toInt() to (it.displayHeight * it.pointsPerUnit).toInt() }
+        assertEquals(90 to 60, size(image))
+        for (to in listOf(KiteDocFormat.Pdf, KiteDocFormat.Xps)) {
+            val copy = KiteDoc.open(image.convertTo(to))
+            assertEquals(90 to 60, size(copy), "$to")
+            assertEquals(90 to 60, size(KiteDoc.open(copy.convertTo(KiteDocFormat.Svg))), "$to and back")
+        }
+        val again = SvgDocument.open(image.pages[0].toSvg())
+        assertEquals(120.0, again.pages[0].displayWidth, 1e-3)
     }
 
     @Test

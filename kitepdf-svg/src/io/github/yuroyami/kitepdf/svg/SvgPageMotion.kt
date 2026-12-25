@@ -38,6 +38,7 @@ internal class SvgPageMotion(
         override val contentVersion: Int get() = version
         override val displayWidth: Double get() = image.width
         override val displayHeight: Double get() = image.height
+        override val pointsPerUnit: Double get() = POINTS_PER_PIXEL
         override fun displayToDeviceBase(): KiteMatrix = KiteMatrix.IDENTITY
         override fun renderTo(canvas: KiteCanvas, deviceCtm: KiteMatrix): Unit = render(canvas, deviceCtm, null)
         override fun renderTo(canvas: KiteCanvas, deviceCtm: KiteMatrix, cancellation: KiteCancellation): Unit = render(canvas, deviceCtm, cancellation)
