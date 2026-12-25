@@ -146,9 +146,15 @@ public class EpubSignatureValidation internal constructor(
     trust: SignerTrust?,
     /** The signing time that the signature covers, in seconds since 1970 in UTC, or null. The signer states it, and nobody else confirms it. */
     public val signingTime: Long?,
-    /** Whether [status] is valid, [chain] reaches a trust anchor by the rules of RFC 5280, 6.1, and no certificate below it is known to be revoked. */
+    /**
+     * Whether [status] is valid, [chain] reaches a trust anchor by the rules of RFC 5280, 6.1, and no
+     * certificate below it is known to be revoked. The validity dates of the certificates count at the
+     * signing time that the signature states. When it states none, [certificatesValidAtSigning] is null, and
+     * a chain with an expired certificate can be trusted: [detail] says that nothing checked the dates.
+     * Compare [KiteCertificate.notAfter] with a time of your own then.
+     */
     public val isTrusted: Boolean,
-    /** What is wrong, or a remark on a valid signature, such as one with SHA-1. Null when there is nothing to say. */
+    /** What is wrong, or a remark on a valid signature, such as one with SHA-1 or without a signing time. Null when there is nothing to say. */
     public val detail: String?,
     /** The files that the signature covers and that are unchanged, by their zip paths. It is empty when the signature itself does not hold. */
     public val coveredFiles: List<String>,
@@ -165,7 +171,7 @@ public class EpubSignatureValidation internal constructor(
     /** The certificate of the signer, or null when none is at hand. */
     public val signer: KiteCertificate? get() = chain.firstOrNull()
 
-    /** Whether the certificates were valid at [signingTime], or null without one. */
+    /** Whether the certificates were valid at [signingTime], or null without one: then nothing checked their dates. */
     public val certificatesValidAtSigning: Boolean? = trust?.certificatesValidAtSigning
 
     /** Whether the signature holds and covers every file of the container but `META-INF/signatures.xml`. */

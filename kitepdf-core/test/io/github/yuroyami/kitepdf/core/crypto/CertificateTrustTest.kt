@@ -75,6 +75,22 @@ class CertificateTrustTest {
         assertEquals(true, trust.certificatesValidAtSigning)
     }
 
+    @Test
+    fun a_trusted_chain_without_a_signing_time_says_that_nobody_checked_its_dates() {
+        fun judge(time: String?, holds: Boolean = true, anchor: ByteArray = root) = CertificateTrust(listOf(anchor)).judge(signer, listOf(issuer), holds, asn1Seconds(time))
+        val undated = judge(null)
+        assertEquals(true, undated.isTrusted)
+        assertEquals(null, undated.certificatesValidAtSigning)
+        assertEquals("the signature states no signing time, so the validity dates of its certificates were not checked", undated.problem)
+        assertEquals(null, judge("20260301000000Z").problem)
+        // The certificates run from 2025 to 2035.
+        val expired = judge("20360101000000Z")
+        assertEquals(false, expired.isTrusted)
+        assertEquals(false, expired.certificatesValidAtSigning)
+        assertEquals(null, judge(null, holds = false).problem, "nobody trusts it, so there is nothing to add")
+        assertEquals(null, judge(null, anchor = Base64.decode(SIGNER_REVOKED)).problem)
+    }
+
     private companion object {
         const val ROOT = "MIIBIDCBxqADAgECAgEBMAoGCCqGSM49BAMCMA8xDTALBgNVBAMMBFJvb3QwHhcNMjUwMTAxMDAwMDAwWhcNMzUwMTAxMDAwMDAwWjAPMQ0wCwYDVQQDDARSb290MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAENLKVRXwDc/8tEByjN9ZalGpTioUZKml/WDa27BJ1wm68GiZGpKXeGxB4ZFri2DVTQmg8MbpY+GPsgBF0Hqv/EqMTMBEwDwYDVR0TAQH/BAUwAwEB/zAKBggqhkjOPQQDAgNJADBGAiEA2EQ0gSpmey1I1Bbf2eJ2Pw4uzwxvFwsYmczD4jFgIAQCIQDjiMezzR3LzgVEXgVap4OR6Zwjz6VlOGHqOKxkNvWlXw=="
         const val ISSUER = "MIIBIjCByKADAgECAgECMAoGCCqGSM49BAMCMA8xDTALBgNVBAMMBFJvb3QwHhcNMjUwMTAxMDAwMDAwWhcNMzUwMTAxMDAwMDAwWjARMQ8wDQYDVQQDDAZJc3N1ZXIwWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAATTSV27iDbno5nxdkkEvJsT6zVuuMTqGrY51AbaaDADUxZTtBT1eKSvyT3rkFx9iNKJpBR6G1Our+bDuxKgQqxEoxMwETAPBgNVHRMBAf8EBTADAQH/MAoGCCqGSM49BAMCA0kAMEYCIQCmwvSApepYf3eBEqskJuxGlc/3jXFbL4Z0dK5oA573NQIhAIAw5eEa3e028Tcpk882ywW4/t4qTHLC0cu4ZDhV+pE3"

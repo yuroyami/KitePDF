@@ -262,8 +262,8 @@ The result also gives:
 
 - `status`: `Valid`, `DigestMismatch`, `Invalid`, `Unsupported` or `Malformed`, as for a [PDF signature](reading.md#signatures). It says only whether the signed parts are unchanged. Go by `state`: a signature can be sound and leave out a page.
 - `changedParts`, `missingParts` and `unsignedParts`: which parts of the package changed, are gone, or belong to the document without being signed.
-- `signer`, `chain`, `isTrusted` and `certificatesValidAtSigning`. Pass CRLs and OCSP responses as `revocationData` to get the `revocation` of each certificate.
-- `detail`: what is wrong. For a valid signature it says when SHA-1 was used, which no longer proves much.
+- `signer`, `chain`, `isTrusted` and `certificatesValidAtSigning`. Pass CRLs and OCSP responses as `revocationData` to get the `revocation` of each certificate. When the signature states no signing time that can be read, `certificatesValidAtSigning` is null, and the dates of the certificates do not count: an expired one can be trusted.
+- `detail`: what is wrong. For a valid signature it says when SHA-1 was used, which no longer proves much, or that the dates of the certificates were not checked because there is no signing time.
 
 Print tickets are not part of what must be signed, so a change of one leaves a signature valid.
 

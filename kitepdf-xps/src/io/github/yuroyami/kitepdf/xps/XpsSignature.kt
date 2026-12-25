@@ -97,7 +97,7 @@ public class XpsSignature internal constructor(
                 verdict.incompliant != null -> result(XpsSignatureState.Incompliant, checked.status, verdict.incompliant, unsigned = verdict.unsigned)
                 verdict.broken != null -> result(XpsSignatureState.Broken, checked.status, verdict.broken, unsigned = verdict.unsigned)
                 doubt != null -> result(XpsSignatureState.Questionable, checked.status, doubt)
-                else -> result(XpsSignatureState.Valid, checked.status, checked.detail)
+                else -> result(XpsSignatureState.Valid, checked.status, checked.detail ?: signer?.problem)
             }
         } catch (e: XmlSignatureException) {
             result(XpsSignatureState.Broken, e.status, e.message)
@@ -136,11 +136,17 @@ public class XpsSignatureValidation internal constructor(
     public val signer: KiteCertificate?,
     /** The certificate of the signer and those above it, as far as they are at hand. */
     public val chain: List<KiteCertificate>,
-    /** Whether [status] is valid, [chain] reaches a trust anchor by the rules of RFC 5280, 6.1, and no certificate below it is known to be revoked. */
+    /**
+     * Whether [status] is valid, [chain] reaches a trust anchor by the rules of RFC 5280, 6.1, and no
+     * certificate below it is known to be revoked. The validity dates of the certificates count at the
+     * signing time that the signature states. When it states none, [certificatesValidAtSigning] is null, and
+     * a chain with an expired certificate can be trusted: [detail] says that nothing checked the dates.
+     * Compare [KiteCertificate.notAfter] with a time of your own then.
+     */
     public val isTrusted: Boolean,
-    /** Whether the certificates were valid at the signing time that the signature states, or null when it states none. */
+    /** Whether the certificates were valid at the signing time that the signature states, or null when it states none: then nothing checked their dates. */
     public val certificatesValidAtSigning: Boolean?,
-    /** Why [state] is not valid, or a remark on a valid signature, such as one with SHA-1. Null when there is nothing to say. */
+    /** Why [state] is not valid, or a remark on a valid signature, such as one with SHA-1 or without a signing time. Null when there is nothing to say. */
     public val detail: String?,
     /** The signed parts that are gone. */
     public val missingParts: List<String>,
