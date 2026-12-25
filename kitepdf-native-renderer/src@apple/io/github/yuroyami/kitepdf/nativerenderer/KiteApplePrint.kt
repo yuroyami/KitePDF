@@ -25,6 +25,11 @@ import platform.CoreGraphics.CGPDFContextCreate
 import platform.CoreGraphics.CGRectMake
 import platform.Foundation.CFBridgingRelease
 import platform.Foundation.NSData
+import platform.darwin.dispatch_async
+import platform.darwin.dispatch_get_global_queue
+import platform.darwin.dispatch_get_main_queue
+import platform.posix.QOS_CLASS_USER_INITIATED
+import kotlin.coroutines.suspendCoroutine
 
 /**
  * Printing on Apple platforms (#951). [printData] draws each page through [CoreGraphicsCanvas]
@@ -78,6 +83,17 @@ public object KiteApplePrint {
 
     /** The dots in a point at the resolution that images, masks and meshes print at: 300 to the inch. */
     private const val DOTS_PER_POINT = 300.0 / 72.0
+
+    /**
+     * [printData] drawn on a background thread, so a long document does not freeze the app (#1056). It
+     * resumes its caller on the main thread, where the print dialog opens.
+     */
+    public suspend fun printDataInBackground(document: KiteDocument, formState: PdfFormState? = null): NSData? = suspendCoroutine { caller ->
+        dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED.toLong(), 0u)) {
+            val data = runCatching { printData(document, formState) }
+            dispatch_async(dispatch_get_main_queue()) { caller.resumeWith(data) }
+        }
+    }
 
     /** Whether [document] asks to print at 100% rather than fitted to the paper: `/PrintScaling /None` (ISO 32000-1, 12.2). */
     internal fun printsAtFullSize(document: KiteDocument): Boolean =

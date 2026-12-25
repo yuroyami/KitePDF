@@ -3,8 +3,19 @@ package io.github.yuroyami.kitepdf.nativerenderer
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.os.CancellationSignal
+import android.os.ParcelFileDescriptor
 import android.print.PageRange
+import android.print.PrintAttributes
+import android.print.RecordingLayout
+import android.print.RecordingWrite
+import io.github.yuroyami.kitecanvas.vector.KiteMatrix
+import io.github.yuroyami.kitepdf.core.KiteDocument
+import io.github.yuroyami.kitepdf.core.KitePage
+import io.github.yuroyami.kitepdf.core.render.KiteCanvas
+import io.github.yuroyami.kitepdf.core.render.RecordingCanvas
 import io.github.yuroyami.kitepdf.PdfDocument
+import io.github.yuroyami.kitepdf.writer.PdfImage
 import io.github.yuroyami.kitepdf.writer.PdfBuilder
 import io.github.yuroyami.kitepdf.writer.StandardFont
 import org.junit.Test
@@ -12,8 +23,18 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.util.concurrent.BlockingQueue
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
+import kotlin.math.abs
+import kotlin.math.sqrt
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertNotEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
@@ -58,6 +79,114 @@ class KitePrintAdapterTest {
         val actual = sheet(0, fit = false)
         assertEquals(Color.RED, actual.getPixel(100, 700), "the box at 100%")
         assertEquals(Color.WHITE, actual.getPixel(180, 600), "above the box at 100%")
+    }
+
+    /** One sheet of [w] by [h] points that [draw] paints. */
+    private class DrawnPage(w: Double, h: Double, private val draw: (KiteCanvas, KiteMatrix) -> Unit) : KitePage {
+        override val displayWidth = w
+        override val displayHeight = h
+        override fun displayToDeviceBase(): KiteMatrix = KiteMatrix(1.0, 0.0, 0.0, -1.0, 0.0, displayHeight)
+        override fun renderTo(canvas: KiteCanvas, deviceCtm: KiteMatrix) = draw(canvas, deviceCtm)
+    }
+
+    private fun documentOf(vararg sheets: KitePage): KiteDocument = object : KiteDocument {
+        override val pageCount get() = sheets.size
+        override val pages = sheets.toList()
+    }
+
+    /** A Letter page scanned at 300 dots per inch. */
+    private fun scan(): PdfDocument {
+        val image = PdfImage.gray(ByteArray(2550 * 3300) { (it / 7).toByte() }, 2550, 3300)
+        return PdfDocument.open(PdfBuilder().page(width = 612.0, height = 792.0) { drawImage(image, 0.0, 0.0, 612.0, 792.0) }.build())
+    }
+
+    /** The largest /Width and /Height that the objects of a PDF name: those of its image. */
+    private fun imageSize(pdf: ByteArray): Pair<Int, Int> {
+        val text = pdf.decodeToString()
+        fun largest(key: String) = Regex("/$key (\\d+)").findAll(text).maxOf { it.groupValues[1].toInt() }
+        return largest("Width") to largest("Height")
+    }
+
+    /** The widths in points of the lines that the first page of [pdf] strokes. */
+    private fun lineWidths(pdf: ByteArray): List<Double> {
+        val page = PdfDocument.open(pdf).pages[0]
+        val calls = RecordingCanvas().also { page.renderTo(it, page.displayToDeviceBase()) }.calls
+        return calls.filterIsInstance<RecordingCanvas.Call.Stroke>().map { it.lineWidth * sqrt(abs(it.ctm.a * it.ctm.d - it.ctm.b * it.ctm.c)) }
+    }
+
+    private fun written(document: KiteDocument): ByteArray {
+        val out = ByteArrayOutputStream()
+        KitePrintAdapter.writePages(document, document.pages.indices.toList(), KitePrintAdapter.Paper(612, 792, 0.0, 0.0, 0.0, 0.0), true, null, { out })
+        return out.toByteArray()
+    }
+
+    /** The sheet of a PDF counts in points, and an image kept one pixel a point (#1335). */
+    @Test
+    fun an_image_prints_with_the_pixels_of_a_print_resolution() {
+        assertEquals(2550 to 3300, imageSize(written(scan())))
+    }
+
+    /** ISO 32000-1, 8.4.3.2: a line of width 0 is the thinnest that the printer draws, not a point (#1336). */
+    @Test
+    fun a_hairline_prints_thinner_than_a_point() {
+        val page = PdfDocument.open(PdfBuilder().page(width = 612.0, height = 792.0) { raw("0 w 0 G 20 100 m 180 100 l S\n") }.build())
+        val widths = lineWidths(written(page))
+        assertTrue(widths.isNotEmpty() && widths.all { it <= 0.25 }, "the widths are $widths")
+    }
+
+    /** The answers of [adapter] to a write of every page, as they come. */
+    private fun write(adapter: KitePrintAdapter, signal: CancellationSignal): BlockingQueue<String> {
+        val answers = LinkedBlockingQueue<String>()
+        val file = File.createTempFile("kitepdf", ".pdf").apply { deleteOnExit() }
+        val descriptor = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_WRITE)
+        adapter.onWrite(arrayOf(PageRange.ALL_PAGES), descriptor, signal, RecordingWrite { answers += it })
+        return answers
+    }
+
+    /** The framework calls on the main thread, which must stay free while the pages draw (#1056). */
+    @Test
+    fun the_pages_draw_off_the_calling_thread() {
+        val threads = LinkedBlockingQueue<Thread>()
+        val document = documentOf(DrawnPage(100.0, 100.0) { _, _ -> threads += Thread.currentThread() })
+        val adapter = KitePrintAdapter(document, fit = true)
+        val answer = write(adapter, CancellationSignal()).poll(20, TimeUnit.SECONDS)
+        assertTrue(answer.orEmpty().startsWith("finished"), "the answer is $answer")
+        assertNotEquals(Thread.currentThread(), threads.single())
+        adapter.onFinish()
+    }
+
+    @Test
+    fun a_layout_counts_the_pages_off_the_calling_thread() {
+        val threads = LinkedBlockingQueue<Thread>()
+        val document = object : KiteDocument {
+            override val pageCount: Int get() = 7.also { threads += Thread.currentThread() }
+            override val pages: List<KitePage> get() = emptyList()
+        }
+        val answers = LinkedBlockingQueue<String>()
+        val adapter = KitePrintAdapter(document, fit = true)
+        adapter.onLayout(null, PrintAttributes.Builder().build(), CancellationSignal(), RecordingLayout { answers += it }, null)
+        assertEquals("finished 7", answers.poll(20, TimeUnit.SECONDS))
+        assertNotEquals(Thread.currentThread(), threads.first())
+        adapter.onFinish()
+    }
+
+    @Test
+    fun a_cancel_is_answered_while_a_page_still_draws() {
+        val drawing = CountDownLatch(1)
+        val go = CountDownLatch(1)
+        val drawn = CountDownLatch(1)
+        val document = documentOf(DrawnPage(100.0, 100.0) { _, _ -> drawing.countDown(); go.await(20, TimeUnit.SECONDS); drawn.countDown() })
+        val adapter = KitePrintAdapter(document, fit = true)
+        val signal = CancellationSignal()
+        val answers = write(adapter, signal)
+        assertTrue(drawing.await(20, TimeUnit.SECONDS), "the page draws")
+        signal.cancel()
+        assertEquals("cancelled", answers.poll(20, TimeUnit.SECONDS))
+        assertEquals(1, drawn.count, "the page still draws")
+        go.countDown()
+        assertTrue(drawn.await(20, TimeUnit.SECONDS))
+        adapter.onFinish()
+        assertNull(answers.poll(500, TimeUnit.MILLISECONDS), "a second answer")
     }
 
     @Test

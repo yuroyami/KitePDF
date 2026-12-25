@@ -296,20 +296,21 @@ In a web page, `KiteBrowserPrint` of `kitepdf-native-renderer` draws each page o
 KiteBrowserPrint.print(document)
 ```
 
-A document script that asks to print sends a `PdfScriptRequest.Print` to its runner's `onRequest`, which can call either of these (see [Requests to the host](javascript.md#requests-to-the-host)). On Android, `KitePrintAdapter` of `kitepdf-native-renderer` is a `PrintDocumentAdapter`. It draws each page through `AndroidNativeCanvas` onto a sheet of the paper the reader picks, centred inside its margins and scaled to fit it unless the PDF asks for `/PrintScaling /None`, and hands the print service the result as a PDF:
+A document script that asks to print sends a `PdfScriptRequest.Print` to its runner's `onRequest`, which can call either of these (see [Requests to the host](javascript.md#requests-to-the-host)). On Android, `KitePrintAdapter` of `kitepdf-native-renderer` is a `PrintDocumentAdapter`. It draws each page through `AndroidNativeCanvas` onto a sheet of the paper the reader picks, centred inside its margins and scaled to fit it unless the PDF asks for `/PrintScaling /None`, and hands the print service the result as a PDF. The pages draw on a thread of the adapter's own, so keep the document open until the print ends:
 
 ```kotlin
 KitePrintAdapter.print(context, document, jobName = "Statement")   // Android's print dialog
 ```
 
-On iOS and macOS, `KiteApplePrint` of `kitepdf-native-renderer` draws each page through `CoreGraphicsCanvas` into a PDF, one sheet a page at the page's own size, and hands that PDF to the system's print dialog. On iOS the dialog is `UIPrintInteractionController`, and the PDF's `/Duplex` sets the default sides. On macOS it is the print operation of PDFKit, which scales each page to fit the paper unless the PDF asks for `/PrintScaling /None`, and the PDF's `/NumCopies` sets the default copies. Call it on the main thread:
+On iOS and macOS, `KiteApplePrint` of `kitepdf-native-renderer` draws each page through `CoreGraphicsCanvas` into a PDF, one sheet a page at the page's own size, and hands that PDF to the system's print dialog. On iOS the dialog is `UIPrintInteractionController`, and the PDF's `/Duplex` sets the default sides. On macOS it is the print operation of PDFKit, which scales each page to fit the paper unless the PDF asks for `/PrintScaling /None`, and the PDF's `/NumCopies` sets the default copies. In both PDFs an image, a soft mask or a mesh has 300 dots per inch. Call it on the main thread. `print` draws every page before the dialog opens, and the `suspend` function `printInBackground` draws them on a background thread:
 
 ```kotlin
 KiteApplePrint.print(document, jobName = "Statement")   // the print dialog of iOS or macOS
+KiteApplePrint.printInBackground(document, jobName = "Statement")   // the same, for a long document
 val pdf: NSData? = KiteApplePrint.printData(document)    // or only the PDF, for a dialog of your own
 ```
 
-tvOS cannot print, so it has `printData` only.
+tvOS cannot print, so it has `printData` and `printDataInBackground` only.
 
 ## Memory
 

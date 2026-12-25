@@ -18,6 +18,8 @@ import io.github.yuroyami.kitepdf.core.KiteDocument
 import io.github.yuroyami.kitecanvas.vector.KiteMatrix
 import java.io.FileOutputStream
 import java.io.OutputStream
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Prints a document with Android's print framework (#951): a [PrintDocumentAdapter] that draws
@@ -47,6 +49,12 @@ public class KitePrintAdapter(
 
     private var attributes: PrintAttributes? = null
 
+    /**
+     * Where the pages lay out and draw: the framework calls [onLayout] and [onWrite] on the main thread and
+     * takes their answers from any other. One thread, so a write that was cancelled ends before the next.
+     */
+    private val worker = Executors.newSingleThreadExecutor { task -> Thread(task, "kitepdf-print").apply { isDaemon = true } }
+
     override fun onLayout(
         oldAttributes: PrintAttributes?,
         newAttributes: PrintAttributes,
@@ -54,13 +62,21 @@ public class KitePrintAdapter(
         callback: LayoutResultCallback,
         extras: Bundle?,
     ) {
-        if (cancellationSignal.isCanceled) return callback.onLayoutCancelled()
         attributes = newAttributes
-        val info = PrintDocumentInfo.Builder(fileName(jobName))
-            .setContentType(PrintDocumentInfo.CONTENT_TYPE_DOCUMENT)
-            .setPageCount(document.pageCount)
-            .build()
-        callback.onLayoutFinished(info, newAttributes != oldAttributes)
+        val answer = Answer(cancellationSignal) { callback.onLayoutCancelled() }
+        worker.execute {
+            // The page count of a book lays out every chapter.
+            val info = try {
+                PrintDocumentInfo.Builder(fileName(jobName))
+                    .setContentType(PrintDocumentInfo.CONTENT_TYPE_DOCUMENT)
+                    .setPageCount(document.pageCount)
+                    .build()
+            } catch (e: Exception) {
+                if (answer.claim()) callback.onLayoutFailed(e.message)
+                return@execute
+            }
+            if (answer.claim()) callback.onLayoutFinished(info, newAttributes != oldAttributes)
+        }
     }
 
     override fun onWrite(
@@ -71,17 +87,59 @@ public class KitePrintAdapter(
     ) {
         val media = attributes?.mediaSize ?: PrintAttributes.MediaSize.ISO_A4
         val margins = attributes?.minMargins ?: PrintAttributes.Margins.NO_MARGINS
-        val wanted = (0 until document.pageCount).filter { index -> pages.any { it.contains(index) } }
-        try {
-            FileOutputStream(destination.fileDescriptor).use { out ->
-                writePages(document, wanted, Paper.of(media, margins), fit, formState, out) { cancellationSignal.isCanceled }
+        val answer = Answer(cancellationSignal) { callback.onWriteCancelled() }
+        worker.execute {
+            val wanted = try {
+                (0 until document.pageCount).filter { index -> pages.any { it.contains(index) } }.also { wanted ->
+                    // The framework closes the file once it has an answer, so a cancelled write leaves it alone.
+                    val open = {
+                        if (!answer.claim()) throw CancelledPrint()
+                        FileOutputStream(destination.fileDescriptor)
+                    }
+                    writePages(document, wanted, Paper.of(media, margins), fit, formState, open) { answer.given }
+                }
+            } catch (_: CancelledPrint) {
+                return@execute
+            } catch (e: Exception) {
+                // Before the file opens the answer is still to take, unless the reader cancelled.
+                if (answer.claim() || answer.claimed) callback.onWriteFailed(e.message)
+                return@execute
             }
-        } catch (_: CancelledPrint) {
-            return callback.onWriteCancelled()
-        } catch (e: Exception) {
-            return callback.onWriteFailed(e.message)
+            callback.onWriteFinished(ranges(wanted))
         }
-        callback.onWriteFinished(ranges(wanted))
+    }
+
+    /** Ends the drawing thread. A print that the framework no longer waits for stops at its next page. */
+    override fun onFinish() {
+        worker.shutdown()
+    }
+
+    /**
+     * Who answers a call of the framework, which takes one answer: the worker, once it [claim]s it, or
+     * [cancelled] at the moment the reader cancels, while a page may still draw (#1056).
+     */
+    private class Answer(signal: CancellationSignal, cancelled: () -> Unit) {
+        private val state = AtomicInteger(OPEN)
+
+        /** Whether the worker has the answer. */
+        val claimed: Boolean get() = state.get() == CLAIMED
+
+        /** Whether the reader cancelled, so nothing waits for the pages. */
+        val given: Boolean get() = state.get() == CANCELLED
+
+        init {
+            // The listener runs at once on a signal that is already cancelled.
+            signal.setOnCancelListener { if (state.compareAndSet(OPEN, CANCELLED)) cancelled() }
+        }
+
+        /** Takes the answer for the worker, or returns false when it is no longer open. */
+        fun claim(): Boolean = state.compareAndSet(OPEN, CLAIMED)
+
+        private companion object {
+            const val OPEN = 0
+            const val CLAIMED = 1
+            const val CANCELLED = 2
+        }
     }
 
     /** A sheet in points: its size and the printable area inside its margins. */
@@ -111,7 +169,8 @@ public class KitePrintAdapter(
 
         /**
          * Draws pages [indices] of [document] onto sheets of [paper], one page a sheet, and writes the
-         * PDF that the print service takes to [out]. [cancelled] is asked before each page.
+         * PDF that the print service takes to the stream that [open] gives once every page is drawn.
+         * [cancelled] is asked before each page.
          */
         internal fun writePages(
             document: KiteDocument,
@@ -119,7 +178,7 @@ public class KitePrintAdapter(
             paper: Paper,
             fit: Boolean,
             formState: PdfFormState?,
-            out: OutputStream,
+            open: () -> OutputStream,
             cancelled: () -> Boolean = { false },
         ) {
             val pdf = AndroidPdfDocument()
@@ -131,7 +190,7 @@ public class KitePrintAdapter(
                     drawSheet(printed.canvas, page, paper, fit, formState)
                     pdf.finishPage(printed)
                 }
-                pdf.writeTo(out)
+                open().use { pdf.writeTo(it) }
             } finally {
                 pdf.close()
             }

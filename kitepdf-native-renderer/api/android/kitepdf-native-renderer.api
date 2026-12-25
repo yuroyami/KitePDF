@@ -33,6 +33,7 @@ public final class io/github/yuroyami/kitepdf/nativerenderer/KitePrintAdapter : 
 	public static final field Companion Lio/github/yuroyami/kitepdf/nativerenderer/KitePrintAdapter$Companion;
 	public fun <init> (Lio/github/yuroyami/kitepdf/core/KiteDocument;Lio/github/yuroyami/kitepdf/PdfFormState;ZLjava/lang/String;)V
 	public synthetic fun <init> (Lio/github/yuroyami/kitepdf/core/KiteDocument;Lio/github/yuroyami/kitepdf/PdfFormState;ZLjava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun onFinish ()V
 	public fun onLayout (Landroid/print/PrintAttributes;Landroid/print/PrintAttributes;Landroid/os/CancellationSignal;Landroid/print/PrintDocumentAdapter$LayoutResultCallback;Landroid/os/Bundle;)V
 	public fun onWrite ([Landroid/print/PageRange;Landroid/os/ParcelFileDescriptor;Landroid/os/CancellationSignal;Landroid/print/PrintDocumentAdapter$WriteResultCallback;)V
 }
