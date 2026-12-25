@@ -171,7 +171,7 @@ class EpubScriptSceneTest {
         items = listOf("page.xhtml" to "application/xhtml+xml"),
         files = mapOf(
             "page.xhtml" to """<?xml version="1.0"?><html xmlns="http://www.w3.org/1999/xhtml"><head><meta name="viewport" content="width=300, height=200"/>
-                <style type="text/css">body { margin: 0 } #a, #go, #s { position: absolute; left: 10px; top: 20px; width: 120px; height: 24px } #go { top: 100px }
+                <style type="text/css">body { margin: 0 } #a, #go, #s { display: block; position: absolute; left: 10px; top: 20px; width: 120px; height: 24px } #go { top: 100px }
                 #out { position: absolute; left: 10px; top: 150px }</style></head><body>$body</body></html>""",
         ),
     )
@@ -247,7 +247,10 @@ class EpubScriptSceneTest {
         }
         fun optionPlace(label: String): Offset? = onTestUiThread {
             fun walk(node: androidx.compose.ui.semantics.SemanticsNode): Offset? =
-                if (node.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Text)?.any { it.text == label } == true) node.boundsInRoot.center
+                // The page says the text of the select too, which is not an option of the list.
+                if (node.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Role) == androidx.compose.ui.semantics.Role.RadioButton &&
+                    node.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Text)?.any { it.text == label } == true
+                ) node.boundsInRoot.center
                 else node.children.firstNotNullOfOrNull { walk(it) }
             return@onTestUiThread scene.semanticsOwners.firstNotNullOfOrNull { walk(it.unmergedRootSemanticsNode) }
         }
