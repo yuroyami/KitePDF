@@ -184,4 +184,48 @@ class CryptFilterTest {
             save("", "a decrypted copy") { saveRewritten(false, keepEncryption = false).also { assertFalse("/Crypt" in it.decodeToString()) } }
         }
     }
+
+    /** Any entry may be a reference (7.3.10): read as clear, the stream kept its ciphertext, and a rewrite lost the predictor. */
+    @Test
+    fun the_parameters_of_a_crypt_filter_may_be_references() {
+        val pdf = onlyAttachments(4, 4, "AESV2")
+        // Two rows of eight bytes, each after its PNG filter type 0.
+        val rows = Zlib.encode(byteArrayOf(0) + hello.copyOf(8) + byteArrayOf(0) + hello.copyOfRange(8, 16))
+        val predictor = "<< /Predictor 12 /Columns 8 >>"
+        for ((entries, parms) in listOf(
+            "/Filter [/Crypt /FlateDecode] /DecodeParms 8 0 R" to "[<< /Name /StdCF >> $predictor]",
+            "/Filter [/Crypt /FlateDecode] /DecodeParms [8 0 R $predictor]" to "<< /Name /StdCF >>",
+        )) {
+            val bytes = pdf.build(
+                listOf("<< /Type /Catalog /Pages 2 0 R /Names << /EmbeddedFiles << /Names [<${"a.txt".encodeToByteArray().let(EncryptedPdf::hex)}> 6 0 R] >> >> >>") +
+                    EncryptedPdf.onePage.drop(1) + contents(page) + TestPdf.Stream("/Type /EmbeddedFile $entries", pdf.aes(5, rows)) +
+                    "<< /Type /Filespec /EF << /F 5 0 R >> >>" + "<< /Title <${EncryptedPdf.hex(title)}> >>" + parms,
+                info = "/Info 7 0 R",
+            )
+            assertEquals("hello attachment", attachment(PdfDocument.open(bytes)), entries)
+            val clear = PdfDocument.open(bytes).edit(Random(5)).apply { removeEncryption() }.saveRewritten()
+            assertFalse("/Crypt" in clear.decodeToString(), entries)
+            assertEquals("hello attachment", attachment(PdfDocument.open(clear)), entries)
+        }
+    }
+
+    /** The ciphertext went into the target as if it were the file (#1149). */
+    @Test
+    fun a_locked_file_does_not_go_into_another_document() {
+        val pdf = onlyAttachments(4, 4, "AESV2", "secret".encodeToByteArray())
+        val bytes = pdf.build(
+            EncryptedPdf.onePage.map { if ("/Type /Page " in "$it ") "$it".replaceFirst("/Type /Page ", "/Type /Page /Annots [6 0 R] ") else it } +
+                contents(page) + TestPdf.Stream("/Type /EmbeddedFile", pdf.aes(5, hello)) +
+                "<< /Type /Annot /Subtype /FileAttachment /Rect [1 1 9 9] /FS << /Type /Filespec /F (a.txt) /EF << /F 5 0 R >> >> >>",
+        )
+        val warned = ArrayList<String>()
+        KiteWarnings.sink = { warned.add(it) }
+        fun copied(password: String): PdfDocument = PdfDocument.open(PdfDocument.open(TestPdf.onePage("")).edit().apply { mergeDocument(PdfDocument.open(bytes, password)) }.saveRewritten())
+        assertEquals("hello attachment", copied("secret").pages[1].annotations.single().attachment!!.bytes.decodeToString())
+        assertTrue(warned.isEmpty(), "$warned")
+        val locked = copied("").pages[1]
+        assertEquals("PAGE1", locked.extractText().trim())
+        assertEquals(0, locked.annotations.single().attachment!!.bytes.size)
+        assertTrue(warned.any { "password" in it }, "$warned")
+    }
 }

@@ -383,7 +383,7 @@ internal class PageGrafter(private val editor: PdfEditor) {
             while (true) {
                 val (obj, number, own) = queue.removeFirstOrNull() ?: return
                 // The crypt filter a stream names belongs to its own file (7.4.10; #1108).
-                editor.updateObject(PdfReference(number, 0), Encryptor.withoutCryptFilter(remap(obj, own)))
+                editor.updateObject(PdfReference(number, 0), remap(Encryptor.withoutCryptFilter(obj, refs), own))
             }
         }
 

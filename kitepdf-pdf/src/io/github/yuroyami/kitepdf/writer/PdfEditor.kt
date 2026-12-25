@@ -2343,7 +2343,7 @@ public class PdfEditor internal constructor(
     private fun sealed(number: Long, value: PdfObject, encryption: Encryption?): PdfObject {
         // A new security handler has other crypt filters, and a decrypted file none, so no stream may name one.
         val kept = if (encryption != null && !encryption.newId || base.securityHandler == null) value
-        else io.github.yuroyami.kitepdf.crypto.Encryptor.withoutCryptFilter(value)
+        else io.github.yuroyami.kitepdf.crypto.Encryptor.withoutCryptFilter(value, effective)
         return encryption?.encryptor?.encryptIndirect(number, 0, kept) ?: kept
     }
 

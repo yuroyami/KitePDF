@@ -136,6 +136,10 @@ public class PdfDocument private constructor(
     /** True if [open] found a working password for an encrypted doc. */
     public val isAuthenticated: Boolean get() = security?.isAuthenticated ?: true
 
+    init {
+        security?.references = this
+    }
+
     /** The security handler, for the write path ([PdfEditor] re-encrypts staged objects). */
     internal val securityHandler: StandardSecurityHandler? get() = security
 

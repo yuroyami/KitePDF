@@ -2,9 +2,12 @@ package io.github.yuroyami.kitepdf.crypto
 
 import io.github.yuroyami.kitepdf.core.PdfFormatException
 import io.github.yuroyami.kitepdf.core.kiteWarn
+import io.github.yuroyami.kitepdf.core.parser.IndirectResolver
 import io.github.yuroyami.kitepdf.core.parser.PdfArray
 import io.github.yuroyami.kitepdf.core.parser.PdfDictionary
 import io.github.yuroyami.kitepdf.core.parser.PdfName
+import io.github.yuroyami.kitepdf.core.parser.PdfObject
+import io.github.yuroyami.kitepdf.core.parser.PdfReference
 
 /**
  * PDF Standard Security Handler (ISO 32000-1 §7.6.4).
@@ -28,6 +31,10 @@ public class StandardSecurityHandler(
 
     /** The encryption dictionary as the file stores it, which a rewrite writes again in clear (#1006). */
     internal val encryptDictionary: PdfDictionary = encryptDict
+
+    /** Reads the entries of a stream dictionary that are references (ISO 32000-1, 7.3.10). The document sets it. */
+    @kotlin.concurrent.Volatile
+    internal var references: IndirectResolver? = null
 
     private val v: Int = encryptDict.getInt("V")?.toInt() ?: 1
     /** Revision number, exposed so the public permissions API can pick the right bit semantics. */
@@ -141,18 +148,19 @@ public class StandardSecurityHandler(
 
     /** The crypt filter that a stream names with a leading /Crypt filter, or null when it names none. */
     private fun cryptFilterName(dict: PdfDictionary): String? {
-        val first = when (val f = dict["Filter"]) {
+        fun read(value: PdfObject?): PdfObject? = if (value is PdfReference) references?.let(value::resolve) else value
+        val first = when (val f = read(dict["Filter"])) {
             is PdfName -> f.value
-            is PdfArray -> (f.getOrNull(0) as? PdfName)?.value
+            is PdfArray -> (read(f.getOrNull(0)) as? PdfName)?.value
             else -> null
         }
         if (first != "Crypt") return null
-        val parms = when (val p = dict["DecodeParms"]) {
+        val parms = when (val p = read(dict["DecodeParms"])) {
             is PdfDictionary -> p
-            is PdfArray -> p.getOrNull(0) as? PdfDictionary
+            is PdfArray -> read(p.getOrNull(0)) as? PdfDictionary
             else -> null
         }
-        return parms?.getName("Name") ?: "Identity"
+        return (read(parms?.get("Name")) as? PdfName)?.value ?: "Identity"
     }
 
     internal fun decrypt(objNum: Long, genNum: Int, ciphertext: ByteArray, method: CryptMethod): ByteArray {
