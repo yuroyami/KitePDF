@@ -99,7 +99,7 @@ fun Reader(document: KiteDocument) {
     | `selectionEnabled` | Lets the reader select text, see [Text selection](#text-selection) |
     | `onPageRendered` | Gets each new screen bitmap of a page, see [When a page renders](#when-a-page-renders) |
     | `pagePlaceholder` | Shows in a page's place until its bitmap is ready, in `Rasterized` mode only |
-    | `chapterPlaceholder` | Shows in the place of a chapter that is not laid out yet |
+    | `chapterPlaceholder` | Shows in the place of a chapter that is not laid out yet, or of a page of a remote PDF that is still to be read |
     | `overlay` | Composables that float over the viewport, see [The overlay slot](#the-overlay-slot) |
     | `pageOverlay` | Composables that draw over each page and move with it, see [Draw over a place on a page](#draw-over-a-place-on-a-page) |
     | `onTap` | Gets a tap on the page that hits no link |
