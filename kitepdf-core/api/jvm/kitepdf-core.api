@@ -332,6 +332,35 @@ public final class io/github/yuroyami/kitepdf/core/KitePageSide : java/lang/Enum
 	public static fun values ()[Lio/github/yuroyami/kitepdf/core/KitePageSide;
 }
 
+public final class io/github/yuroyami/kitepdf/core/KitePaperSize {
+	public static final field Companion Lio/github/yuroyami/kitepdf/core/KitePaperSize$Companion;
+	public fun <init> (DD)V
+	public final fun component1 ()D
+	public final fun component2 ()D
+	public final fun copy (DD)Lio/github/yuroyami/kitepdf/core/KitePaperSize;
+	public static synthetic fun copy$default (Lio/github/yuroyami/kitepdf/core/KitePaperSize;DDILjava/lang/Object;)Lio/github/yuroyami/kitepdf/core/KitePaperSize;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getHeight ()D
+	public final fun getWidth ()D
+	public fun hashCode ()I
+	public final fun landscape ()Lio/github/yuroyami/kitepdf/core/KitePaperSize;
+	public final fun portrait ()Lio/github/yuroyami/kitepdf/core/KitePaperSize;
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/yuroyami/kitepdf/core/KitePaperSize$Companion {
+	public final fun getA3 ()Lio/github/yuroyami/kitepdf/core/KitePaperSize;
+	public final fun getA4 ()Lio/github/yuroyami/kitepdf/core/KitePaperSize;
+	public final fun getA5 ()Lio/github/yuroyami/kitepdf/core/KitePaperSize;
+	public final fun getA6 ()Lio/github/yuroyami/kitepdf/core/KitePaperSize;
+	public final fun getB5 ()Lio/github/yuroyami/kitepdf/core/KitePaperSize;
+	public final fun getJisB5 ()Lio/github/yuroyami/kitepdf/core/KitePaperSize;
+	public final fun getLegal ()Lio/github/yuroyami/kitepdf/core/KitePaperSize;
+	public final fun getLetter ()Lio/github/yuroyami/kitepdf/core/KitePaperSize;
+	public final fun getTabloid ()Lio/github/yuroyami/kitepdf/core/KitePaperSize;
+	public final fun millimeters (DD)Lio/github/yuroyami/kitepdf/core/KitePaperSize;
+}
+
 public abstract interface annotation class io/github/yuroyami/kitepdf/core/KiteRawApi : java/lang/annotation/Annotation {
 }
 

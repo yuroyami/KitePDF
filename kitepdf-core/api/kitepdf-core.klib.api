@@ -2080,6 +2080,47 @@ final class io.github.yuroyami.kitepdf.core/KiteOutlineItem { // io.github.yuroy
         final fun <get-title>(): kotlin/String // io.github.yuroyami.kitepdf.core/KiteOutlineItem.title.<get-title>|<get-title>(){}[0]
 }
 
+final class io.github.yuroyami.kitepdf.core/KitePaperSize { // io.github.yuroyami.kitepdf.core/KitePaperSize|null[0]
+    constructor <init>(kotlin/Double, kotlin/Double) // io.github.yuroyami.kitepdf.core/KitePaperSize.<init>|<init>(kotlin.Double;kotlin.Double){}[0]
+
+    final val height // io.github.yuroyami.kitepdf.core/KitePaperSize.height|{}height[0]
+        final fun <get-height>(): kotlin/Double // io.github.yuroyami.kitepdf.core/KitePaperSize.height.<get-height>|<get-height>(){}[0]
+    final val width // io.github.yuroyami.kitepdf.core/KitePaperSize.width|{}width[0]
+        final fun <get-width>(): kotlin/Double // io.github.yuroyami.kitepdf.core/KitePaperSize.width.<get-width>|<get-width>(){}[0]
+
+    final fun component1(): kotlin/Double // io.github.yuroyami.kitepdf.core/KitePaperSize.component1|component1(){}[0]
+    final fun component2(): kotlin/Double // io.github.yuroyami.kitepdf.core/KitePaperSize.component2|component2(){}[0]
+    final fun copy(kotlin/Double = ..., kotlin/Double = ...): io.github.yuroyami.kitepdf.core/KitePaperSize // io.github.yuroyami.kitepdf.core/KitePaperSize.copy|copy(kotlin.Double;kotlin.Double){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // io.github.yuroyami.kitepdf.core/KitePaperSize.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // io.github.yuroyami.kitepdf.core/KitePaperSize.hashCode|hashCode(){}[0]
+    final fun landscape(): io.github.yuroyami.kitepdf.core/KitePaperSize // io.github.yuroyami.kitepdf.core/KitePaperSize.landscape|landscape(){}[0]
+    final fun portrait(): io.github.yuroyami.kitepdf.core/KitePaperSize // io.github.yuroyami.kitepdf.core/KitePaperSize.portrait|portrait(){}[0]
+    final fun toString(): kotlin/String // io.github.yuroyami.kitepdf.core/KitePaperSize.toString|toString(){}[0]
+
+    final object Companion { // io.github.yuroyami.kitepdf.core/KitePaperSize.Companion|null[0]
+        final val A3 // io.github.yuroyami.kitepdf.core/KitePaperSize.Companion.A3|{}A3[0]
+            final fun <get-A3>(): io.github.yuroyami.kitepdf.core/KitePaperSize // io.github.yuroyami.kitepdf.core/KitePaperSize.Companion.A3.<get-A3>|<get-A3>(){}[0]
+        final val A4 // io.github.yuroyami.kitepdf.core/KitePaperSize.Companion.A4|{}A4[0]
+            final fun <get-A4>(): io.github.yuroyami.kitepdf.core/KitePaperSize // io.github.yuroyami.kitepdf.core/KitePaperSize.Companion.A4.<get-A4>|<get-A4>(){}[0]
+        final val A5 // io.github.yuroyami.kitepdf.core/KitePaperSize.Companion.A5|{}A5[0]
+            final fun <get-A5>(): io.github.yuroyami.kitepdf.core/KitePaperSize // io.github.yuroyami.kitepdf.core/KitePaperSize.Companion.A5.<get-A5>|<get-A5>(){}[0]
+        final val A6 // io.github.yuroyami.kitepdf.core/KitePaperSize.Companion.A6|{}A6[0]
+            final fun <get-A6>(): io.github.yuroyami.kitepdf.core/KitePaperSize // io.github.yuroyami.kitepdf.core/KitePaperSize.Companion.A6.<get-A6>|<get-A6>(){}[0]
+        final val B5 // io.github.yuroyami.kitepdf.core/KitePaperSize.Companion.B5|{}B5[0]
+            final fun <get-B5>(): io.github.yuroyami.kitepdf.core/KitePaperSize // io.github.yuroyami.kitepdf.core/KitePaperSize.Companion.B5.<get-B5>|<get-B5>(){}[0]
+        final val JisB5 // io.github.yuroyami.kitepdf.core/KitePaperSize.Companion.JisB5|{}JisB5[0]
+            final fun <get-JisB5>(): io.github.yuroyami.kitepdf.core/KitePaperSize // io.github.yuroyami.kitepdf.core/KitePaperSize.Companion.JisB5.<get-JisB5>|<get-JisB5>(){}[0]
+        final val Legal // io.github.yuroyami.kitepdf.core/KitePaperSize.Companion.Legal|{}Legal[0]
+            final fun <get-Legal>(): io.github.yuroyami.kitepdf.core/KitePaperSize // io.github.yuroyami.kitepdf.core/KitePaperSize.Companion.Legal.<get-Legal>|<get-Legal>(){}[0]
+        final val Letter // io.github.yuroyami.kitepdf.core/KitePaperSize.Companion.Letter|{}Letter[0]
+            final fun <get-Letter>(): io.github.yuroyami.kitepdf.core/KitePaperSize // io.github.yuroyami.kitepdf.core/KitePaperSize.Companion.Letter.<get-Letter>|<get-Letter>(){}[0]
+        final val Tabloid // io.github.yuroyami.kitepdf.core/KitePaperSize.Companion.Tabloid|{}Tabloid[0]
+            final fun <get-Tabloid>(): io.github.yuroyami.kitepdf.core/KitePaperSize // io.github.yuroyami.kitepdf.core/KitePaperSize.Companion.Tabloid.<get-Tabloid>|<get-Tabloid>(){}[0]
+
+        final fun millimeters(kotlin/Double, kotlin/Double): io.github.yuroyami.kitepdf.core/KitePaperSize // io.github.yuroyami.kitepdf.core/KitePaperSize.Companion.millimeters|millimeters(kotlin.Double;kotlin.Double){}[0]
+    }
+}
+
 final class io.github.yuroyami.kitepdf.core/KiteReadingItem { // io.github.yuroyami.kitepdf.core/KiteReadingItem|null[0]
     constructor <init>(io.github.yuroyami.kitepdf.core/KiteRole, kotlin/String, kotlin/Int = ..., kotlin/String? = ..., kotlin/String? = ..., kotlin/String? = ..., kotlin/String? = ..., io.github.yuroyami.kitepdf.core/KiteRectangle? = ...) // io.github.yuroyami.kitepdf.core/KiteReadingItem.<init>|<init>(io.github.yuroyami.kitepdf.core.KiteRole;kotlin.String;kotlin.Int;kotlin.String?;kotlin.String?;kotlin.String?;kotlin.String?;io.github.yuroyami.kitepdf.core.KiteRectangle?){}[0]
 
