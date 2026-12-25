@@ -71,6 +71,19 @@ class FillStrokeGroupTest {
         page.expect(0xFF4D19, 50, 50, "fill")
     }
 
+    /** The mask is the group's, so it cannot show the fill under an opaque stroke (#1396). */
+    @Test
+    fun an_opaque_stroke_under_a_soft_mask_replaces_the_fill() {
+        val mask = form("0.5 g 0 0 100 100 re f", "/Group << /S /Transparency /CS /DeviceGray >>")
+        val page = RasterPage(smallPage(
+            "$orange /A gs 1 0 0 rg 0 0.6 0 RG 20 w 20 20 60 60 re B",
+            "/ExtGState << /A << /SMask << /S /Luminosity /G 5 0 R >> >> >>", listOf(mask),
+        ))
+        page.expect(0x809919, 15, 50, "outer half")
+        page.expect(0x809919, 25, 50, "inner half")
+        page.expect(0xFF4D19, 50, 50, "fill")
+    }
+
     @Test
     fun an_opaque_fill_and_stroke_opens_no_group() {
         val calls = TestPdf.calls(smallPage("1 0 0 rg 20 20 60 60 re B"))

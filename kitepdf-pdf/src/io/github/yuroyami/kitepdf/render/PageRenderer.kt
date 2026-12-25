@@ -1959,7 +1959,7 @@ public class PageRenderer(
     private fun fillAndStroke(state: GraphicsStack, shape: () -> KitePath?, fill: () -> Unit, stroke: () -> Unit) {
         val s = state.current
         fun blendsItself(pattern: KitePattern?) = (pattern as? KitePattern.Shading)?.extGState?.blendMode != null
-        val plain = (s.fillAlpha >= 1.0 && s.strokeAlpha >= 1.0 && s.blendMode == KiteBlendMode.Normal) ||
+        val plain = (s.fillAlpha >= 1.0 && s.strokeAlpha >= 1.0 && s.blendMode == KiteBlendMode.Normal && s.softMask == null) ||
             s.fillColorSpace.paintsNothing || s.strokeColorSpace.paintsNothing ||
             // A pattern cell can be transparent itself, and a mask makes the stroke so.
             (s.strokeAlpha >= 1.0 && s.blendMode == KiteBlendMode.Normal && s.strokePattern == null && s.softMask == null) ||
