@@ -116,16 +116,44 @@ internal object Predictors {
     }
 
     /**
+     * [applyTiff] in place for components of 1, 2 or 4 bits, packed from the high bit of each byte
+     * down (TIFF 6.0, section 14). The bits that fill up the last byte of a row change with them,
+     * and no reader looks at those.
+     */
+    private fun undoPackedDifferences(out: ByteArray, rowBytes: Int, colors: Int, bits: Int) {
+        val mask = (1 shl bits) - 1
+        // An absurd /Colors has no second pixel in a row, so the row bounds what the pixel to the left needs.
+        val left = IntArray(minOf(colors.toLong(), rowBytes.toLong() * (8 / bits)).toInt())
+        var base = 0
+        while (base < out.size) {
+            left.fill(0)
+            var c = 0
+            for (i in base until minOf(base + rowBytes, out.size)) {
+                val packed = out[i].toInt()
+                var row = 0
+                var shift = 8 - bits
+                while (shift >= 0) {
+                    left[c] = (left[c] + (packed shr shift)) and mask
+                    row = row or (left[c] shl shift)
+                    if (++c == colors) c = 0
+                    shift -= bits
+                }
+                out[i] = row.toByte()
+            }
+            base += rowBytes
+        }
+    }
+
+    /**
      * TIFF predictor 2: each component is encoded as a delta from the same component to its left. A
      * short last row decodes as far as it goes (#814).
      */
     private fun applyTiff(input: ByteArray, rowBytes: Int, colors: Int, bits: Int): ByteArray {
-        if (bits != 8 && bits != 16) {
-            // Sub-byte support would require careful bit packing; rare for PDF.
-            kiteWarn { "filter: TIFF predictor with $bits bits a component reads as is" }
-            return input
-        }
         val out = input.copyOf()
+        if (bits < 8) {
+            undoPackedDifferences(out, rowBytes, colors, bits)
+            return out
+        }
         val step = colors * (bits / 8)
         var base = 0
         while (base < input.size) {
