@@ -115,11 +115,6 @@ public final class io/github/yuroyami/kitepdf/document/KiteDocKt {
 	public static final field DEFAULT_MAX_LOCAL_DOCUMENT_BYTES I
 }
 
-<<<<<<< kitepdf/api/android/kitepdf.api
-public final class io/github/yuroyami/kitepdf/document/Sources_androidKt {
-	public static final fun open (Lio/github/yuroyami/kitepdf/document/KiteDoc;Landroid/content/Context;Landroid/net/Uri;Ljava/lang/String;Lio/github/yuroyami/kitepdf/epub/EpubSettings;)Lio/github/yuroyami/kitepdf/core/KiteDocument;
-	public static final fun open (Lio/github/yuroyami/kitepdf/document/KiteDoc;Landroid/content/Context;Landroid/net/Uri;Ljava/lang/String;Lio/github/yuroyami/kitepdf/epub/EpubSettings;I)Lio/github/yuroyami/kitepdf/core/KiteDocument;
-=======
 public final class io/github/yuroyami/kitepdf/document/KiteEpubPageOptions {
 	public final fun getAsImages ()Z
 	public final fun getFixedLayout ()Ljava/lang/Boolean;
@@ -155,8 +150,9 @@ public final class io/github/yuroyami/kitepdf/document/KitePageImageOptions {
 	public final fun setWidth (Ljava/lang/Integer;)V
 }
 
-public final class io/github/yuroyami/kitepdf/document/Sources_jvmKt {
->>>>>>> kitepdf/api/jvm/kitepdf.api
+public final class io/github/yuroyami/kitepdf/document/Sources_androidKt {
+	public static final fun open (Lio/github/yuroyami/kitepdf/document/KiteDoc;Landroid/content/Context;Landroid/net/Uri;Ljava/lang/String;Lio/github/yuroyami/kitepdf/epub/EpubSettings;)Lio/github/yuroyami/kitepdf/core/KiteDocument;
+	public static final fun open (Lio/github/yuroyami/kitepdf/document/KiteDoc;Landroid/content/Context;Landroid/net/Uri;Ljava/lang/String;Lio/github/yuroyami/kitepdf/epub/EpubSettings;I)Lio/github/yuroyami/kitepdf/core/KiteDocument;
 	public static final fun open (Lio/github/yuroyami/kitepdf/document/KiteDoc;Ljava/io/File;Ljava/lang/String;Lio/github/yuroyami/kitepdf/epub/EpubSettings;)Lio/github/yuroyami/kitepdf/core/KiteDocument;
 	public static final fun open (Lio/github/yuroyami/kitepdf/document/KiteDoc;Ljava/io/File;Ljava/lang/String;Lio/github/yuroyami/kitepdf/epub/EpubSettings;I)Lio/github/yuroyami/kitepdf/core/KiteDocument;
 	public static final fun open (Lio/github/yuroyami/kitepdf/document/KiteDoc;Ljava/io/InputStream;Ljava/lang/String;Lio/github/yuroyami/kitepdf/epub/EpubSettings;)Lio/github/yuroyami/kitepdf/core/KiteDocument;
