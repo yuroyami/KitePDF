@@ -1,5 +1,6 @@
 package io.github.yuroyami.kitepdf.epub
 
+import io.github.yuroyami.kitecanvas.vector.KiteMatrix
 import io.github.yuroyami.kitepdf.core.KiteLocation
 import io.github.yuroyami.kitepdf.core.KiteRole
 import io.github.yuroyami.kitepdf.core.render.RecordingCanvas
@@ -68,7 +69,7 @@ class SpineImageTest {
     }
 
     private fun images(doc: EpubDocument, chapter: Int) =
-        RecordingCanvas().also { doc.page(KiteLocation(chapter, 0)).renderTo(it) }.calls.filterIsInstance<RecordingCanvas.Call.Image>()
+        RecordingCanvas().also { doc.page(KiteLocation(chapter, 0)).renderTo(it, KiteMatrix.IDENTITY) }.calls.filterIsInstance<RecordingCanvas.Call.Image>()
 
     @Test
     fun a_roll_shows_a_spine_image_as_a_page_of_its_own_size() {

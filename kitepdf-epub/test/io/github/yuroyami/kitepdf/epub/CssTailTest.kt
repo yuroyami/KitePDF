@@ -1,5 +1,6 @@
 package io.github.yuroyami.kitepdf.epub
 
+import io.github.yuroyami.kitecanvas.vector.KiteMatrix
 import io.github.yuroyami.kitepdf.core.render.RecordingCanvas
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -13,7 +14,7 @@ class CssTailTest {
         val doc = EpubDocument.open(EpubFixtures.epub(body, extras))
         assertNotNull(doc)
         return doc.pages.flatMap { page ->
-            RecordingCanvas().also { page.renderTo(it) }.calls.filterIsInstance<RecordingCanvas.Call.Fill>()
+            RecordingCanvas().also { page.renderTo(it, KiteMatrix.IDENTITY) }.calls.filterIsInstance<RecordingCanvas.Call.Fill>()
         }
     }
 
@@ -32,7 +33,7 @@ class CssTailTest {
     private fun picture(body: String): Pair<RecordingCanvas.Call.Image, Map<String, Pair<Double, Double>>> {
         val doc = EpubDocument.open(EpubFixtures.epub(body, listOf("OEBPS/pic.bmp" to EpubFixtures.bmp2x1())))
         assertNotNull(doc)
-        val calls = RecordingCanvas().also { doc.pages.single().renderTo(it) }.calls
+        val calls = RecordingCanvas().also { doc.pages.single().renderTo(it, KiteMatrix.IDENTITY) }.calls
         val text = calls.filterIsInstance<RecordingCanvas.Call.Glyphs>().associate { it.text.trim() to (it.textToDevice.e to it.textToDevice.f) }
         return calls.filterIsInstance<RecordingCanvas.Call.Image>().single() to text
     }
@@ -103,7 +104,7 @@ class CssTailTest {
 
     private fun greenFillX(epub: ByteArray): Double {
         val doc = EpubDocument.open(epub); assertNotNull(doc)
-        val green = RecordingCanvas().also { doc.pages[0].renderTo(it) }.calls
+        val green = RecordingCanvas().also { doc.pages[0].renderTo(it, KiteMatrix.IDENTITY) }.calls
             .filterIsInstance<RecordingCanvas.Call.Fill>().single { it.color.g > 0.9 && it.color.r < 0.1 }
         return green.ctm.e
     }

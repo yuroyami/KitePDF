@@ -1,5 +1,6 @@
 package io.github.yuroyami.kitepdf.epub
 
+import io.github.yuroyami.kitecanvas.vector.KiteMatrix
 import io.github.yuroyami.kitepdf.core.KiteLocation
 import io.github.yuroyami.kitepdf.core.render.RecordingCanvas
 import kotlin.native.concurrent.ObsoleteWorkersApi
@@ -38,7 +39,7 @@ class DeepNestingStackTest {
                 val doc = EpubDocument.open(bytes, EpubSettings(pageWidth = 400.0, pageHeight = 600.0, margin = 36.0))
                 (0 until doc.pageCountIn(0)).joinToString("\n") {
                     val page = doc.page(KiteLocation(0, it))
-                    page.renderTo(RecordingCanvas())
+                    page.renderTo(RecordingCanvas(), KiteMatrix.IDENTITY)
                     page.textContent().plainText
                 }
             }.result

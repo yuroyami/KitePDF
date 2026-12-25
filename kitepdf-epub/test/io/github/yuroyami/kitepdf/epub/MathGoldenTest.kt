@@ -49,7 +49,7 @@ class MathGoldenTest {
             EpubFixtures.epub("<div style=\"font-size:24px\">$math</div>"),
             EpubSettings(pageWidth = 400.0, pageHeight = 600.0, margin = 36.0),
         )
-        val calls = RecordingCanvas().also { doc.page(KiteLocation(0, 0)).renderTo(it) }.calls
+        val calls = RecordingCanvas().also { doc.page(KiteLocation(0, 0)).renderTo(it, KiteMatrix.IDENTITY) }.calls
         return calls.joinToString("\n") { c ->
             when (c) {
                 is RecordingCanvas.Call.Glyphs -> "G ${c.text} ${r(c.fontSize)} ${m(c.textToDevice)} ${spec(c.fontSpec)}"

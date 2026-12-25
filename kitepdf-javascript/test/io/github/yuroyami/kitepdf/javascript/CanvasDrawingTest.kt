@@ -1,5 +1,6 @@
 package io.github.yuroyami.kitepdf.javascript
 
+import io.github.yuroyami.kitecanvas.vector.KiteMatrix
 import io.github.yuroyami.kitepdf.core.KiteLocation
 import io.github.yuroyami.kitepdf.core.KiteRectangle
 import io.github.yuroyami.kitepdf.core.render.RecordingCanvas
@@ -32,7 +33,7 @@ class CanvasDrawingTest {
 
     /** The bounds of each fill of [page] in [r], [g], [b] (0 to 255), in page points. */
     private fun fillsOf(page: EpubPage, r: Int, g: Int, b: Int): List<KiteRectangle> =
-        RecordingCanvas().also { page.renderTo(it) }.calls.filterIsInstance<RecordingCanvas.Call.Fill>()
+        RecordingCanvas().also { page.renderTo(it, KiteMatrix.IDENTITY) }.calls.filterIsInstance<RecordingCanvas.Call.Fill>()
             .filter { abs(it.color.r * 255 - r) < 2 && abs(it.color.g * 255 - g) < 2 && abs(it.color.b * 255 - b) < 2 }
             .mapNotNull { it.path.rectangleBounds(it.ctm) }
 
@@ -146,7 +147,7 @@ class CanvasDrawingTest {
             )
             runner(book).chapterOpened(0)
             val canvas = io.github.yuroyami.kitepdf.core.render.RecordingCanvas()
-            book.page(KiteLocation(0, 0)).renderTo(canvas)
+            book.page(KiteLocation(0, 0)).renderTo(canvas, KiteMatrix.IDENTITY)
             return canvas.calls.filterIsInstance<io.github.yuroyami.kitepdf.core.render.RecordingCanvas.Call.Image>().map { it.image.interpolate }
         }
         assertEquals(listOf(false), images(false))
@@ -162,7 +163,7 @@ class CanvasDrawingTest {
         runner(book).chapterOpened(0)
         fun images(doc: EpubDocument): Int {
             val canvas = io.github.yuroyami.kitepdf.core.render.RecordingCanvas()
-            doc.page(KiteLocation(0, 0)).renderTo(canvas)
+            doc.page(KiteLocation(0, 0)).renderTo(canvas, KiteMatrix.IDENTITY)
             return canvas.calls.count { it is io.github.yuroyami.kitepdf.core.render.RecordingCanvas.Call.Image }
         }
         assertEquals(1, images(book))

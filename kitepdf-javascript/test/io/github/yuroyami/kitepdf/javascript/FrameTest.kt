@@ -1,5 +1,6 @@
 package io.github.yuroyami.kitepdf.javascript
 
+import io.github.yuroyami.kitecanvas.vector.KiteMatrix
 import io.github.yuroyami.kitepdf.core.KiteLocation
 import io.github.yuroyami.kitepdf.core.render.RecordingCanvas
 import io.github.yuroyami.kitepdf.epub.EpubDocument
@@ -46,7 +47,7 @@ class FrameTest {
 
     /** The text the first page paints, its frames' included, with its white space folded. */
     private fun painted(page: EpubPage): String =
-        RecordingCanvas().also { page.renderTo(it) }.calls.filterIsInstance<RecordingCanvas.Call.Glyphs>()
+        RecordingCanvas().also { page.renderTo(it, KiteMatrix.IDENTITY) }.calls.filterIsInstance<RecordingCanvas.Call.Glyphs>()
             .joinToString(" ") { call -> call.glyphs.joinToString("") { it.text } }
             .split(' ', '\n', '\t').filter { it.isNotEmpty() }.joinToString(" ")
 

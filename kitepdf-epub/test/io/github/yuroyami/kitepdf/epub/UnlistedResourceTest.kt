@@ -1,5 +1,6 @@
 package io.github.yuroyami.kitepdf.epub
 
+import io.github.yuroyami.kitecanvas.vector.KiteMatrix
 import io.github.yuroyami.kitepdf.core.KiteWarningSink
 import io.github.yuroyami.kitepdf.core.KiteWarnings
 import io.github.yuroyami.kitepdf.core.render.RecordingCanvas
@@ -16,7 +17,7 @@ import kotlin.test.assertTrue
 class UnlistedResourceTest {
 
     private fun images(doc: EpubDocument) =
-        doc.pages.flatMap { page -> RecordingCanvas().also { page.renderTo(it) }.calls }.filterIsInstance<RecordingCanvas.Call.Image>()
+        doc.pages.flatMap { page -> RecordingCanvas().also { page.renderTo(it, KiteMatrix.IDENTITY) }.calls }.filterIsInstance<RecordingCanvas.Call.Image>()
 
     @Test
     fun a_listed_image_draws_and_an_unlisted_one_does_not() {
@@ -32,7 +33,7 @@ class UnlistedResourceTest {
     @Test
     fun an_unlisted_style_sheet_does_not_apply() {
         val css = "p { font-size: 40px }".encodeToByteArray()
-        fun sizes(doc: EpubDocument) = doc.pages.flatMap { page -> RecordingCanvas().also { page.renderTo(it) }.calls }
+        fun sizes(doc: EpubDocument) = doc.pages.flatMap { page -> RecordingCanvas().also { page.renderTo(it, KiteMatrix.IDENTITY) }.calls }
             .filterIsInstance<RecordingCanvas.Call.Glyphs>().map { it.fontSize * it.textToDevice.d }.distinct()
         val body = """<body><link rel="stylesheet" href="big.css"/><p>Text</p></body>"""
         val listed = sizes(EpubDocument.open(EpubFixtures.epub(body, extraEntries = listOf("OEBPS/big.css" to css))))

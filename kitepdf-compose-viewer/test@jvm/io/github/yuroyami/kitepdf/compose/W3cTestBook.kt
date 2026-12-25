@@ -1,5 +1,6 @@
 package io.github.yuroyami.kitepdf.compose
 
+import io.github.yuroyami.kitecanvas.vector.KiteMatrix
 import io.github.yuroyami.kitepdf.core.KiteLocation
 import io.github.yuroyami.kitepdf.core.render.RecordingCanvas
 import io.github.yuroyami.kitepdf.epub.EpubDocument
@@ -68,7 +69,7 @@ internal class W3cTestBook(val folder: File, private val instanceKey: String = "
     fun chapterText(chapter: Int): String = (0 until pages(chapter)).joinToString(" ") { text(chapter, it) }
 
     /** Every call a page makes to a canvas. */
-    fun calls(chapter: Int, page: Int = 0): List<RecordingCanvas.Call> = RecordingCanvas().also { page(chapter, page).renderTo(it) }.calls
+    fun calls(chapter: Int, page: Int = 0): List<RecordingCanvas.Call> = RecordingCanvas().also { page(chapter, page).renderTo(it, KiteMatrix.IDENTITY) }.calls
 
     fun glyphRuns(chapter: Int, page: Int = 0): List<RecordingCanvas.Call.Glyphs> = calls(chapter, page).filterIsInstance<RecordingCanvas.Call.Glyphs>()
 

@@ -1,5 +1,6 @@
 package io.github.yuroyami.kitepdf.javascript
 
+import io.github.yuroyami.kitecanvas.vector.KiteMatrix
 import io.github.yuroyami.kitepdf.PdfAction
 import io.github.yuroyami.kitepdf.PdfDocument
 import io.github.yuroyami.kitepdf.core.KiteLocation
@@ -28,7 +29,7 @@ class RunnerTurnsTest {
 
     private fun <T : AutoCloseable> T.kept(): T = also { opened += it }
 
-    private fun EpubPage.paintsBlue() = RecordingCanvas().also { renderTo(it) }.calls
+    private fun EpubPage.paintsBlue() = RecordingCanvas().also { renderTo(it, KiteMatrix.IDENTITY) }.calls
         .filterIsInstance<RecordingCanvas.Call.Fill>().any { it.color.b > 0.9 && it.color.r < 0.1 && it.color.g < 0.1 }
 
     /** A one-page PDF whose document-level script is [script], with a link whose action is [linkScript]. */

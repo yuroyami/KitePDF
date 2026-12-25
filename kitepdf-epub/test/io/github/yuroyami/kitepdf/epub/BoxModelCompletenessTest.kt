@@ -1,5 +1,6 @@
 package io.github.yuroyami.kitepdf.epub
 
+import io.github.yuroyami.kitecanvas.vector.KiteMatrix
 import io.github.yuroyami.kitepdf.core.xml.KiteXmlNode
 
 import io.github.yuroyami.kitepdf.epub.css.CssParser
@@ -107,7 +108,7 @@ class BoxModelCompletenessTest {
             ),
         )
         val runs = doc.pages.flatMap { page ->
-            RecordingCanvas().also { page.renderTo(it) }.calls.filterIsInstance<RecordingCanvas.Call.Glyphs>()
+            RecordingCanvas().also { page.renderTo(it, KiteMatrix.IDENTITY) }.calls.filterIsInstance<RecordingCanvas.Call.Glyphs>()
         }
         assertEquals(RgbColor(1.0, 0.0, 0.0), runs.first { "x" in it.text }.color, "imported sheet applies")
     }
@@ -128,7 +129,7 @@ class BoxModelCompletenessTest {
             ),
         )
         val runs = doc.pages.flatMap { page ->
-            RecordingCanvas().also { page.renderTo(it) }.calls.filterIsInstance<RecordingCanvas.Call.Glyphs>()
+            RecordingCanvas().also { page.renderTo(it, KiteMatrix.IDENTITY) }.calls.filterIsInstance<RecordingCanvas.Call.Glyphs>()
         }
         assertEquals(RgbColor(0.0, 0.0, 1.0), runs.first { "x" in it.text }.color)
     }
@@ -139,7 +140,7 @@ class BoxModelCompletenessTest {
         val body = """<body><p><img src="i.png" style="display:block;width:50pt;height:50pt;object-fit:cover"/></p></body>"""
         val doc = EpubDocument.open(EpubFixtures.epub(body, listOf("OEBPS/i.png" to minimalGrayPng())))
            
-        val calls = RecordingCanvas().also { doc.pages[0].renderTo(it) }.calls
+        val calls = RecordingCanvas().also { doc.pages[0].renderTo(it, KiteMatrix.IDENTITY) }.calls
         val clipIdx = calls.indexOfFirst { it is RecordingCanvas.Call.PushClip }
         val img = calls.filterIsInstance<RecordingCanvas.Call.Image>().single()
         assertTrue(clipIdx >= 0, "cover clips to the box")

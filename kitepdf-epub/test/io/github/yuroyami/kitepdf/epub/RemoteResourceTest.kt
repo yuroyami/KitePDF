@@ -1,5 +1,6 @@
 package io.github.yuroyami.kitepdf.epub
 
+import io.github.yuroyami.kitecanvas.vector.KiteMatrix
 import io.github.yuroyami.kitepdf.core.KiteLocation
 import io.github.yuroyami.kitepdf.core.KiteLock
 import io.github.yuroyami.kitepdf.core.render.RecordingCanvas
@@ -81,7 +82,7 @@ class RemoteResourceTest {
     }
 
     private fun render(doc: EpubDocument, chapter: Int = 0): RecordingCanvas =
-        RecordingCanvas().also { doc.page(KiteLocation(chapter, 0)).renderTo(it) }
+        RecordingCanvas().also { doc.page(KiteLocation(chapter, 0)).renderTo(it, KiteMatrix.IDENTITY) }
 
     private fun RecordingCanvas.images() = calls.filterIsInstance<RecordingCanvas.Call.Image>()
 

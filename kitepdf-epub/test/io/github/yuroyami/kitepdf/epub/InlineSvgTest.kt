@@ -1,5 +1,6 @@
 package io.github.yuroyami.kitepdf.epub
 
+import io.github.yuroyami.kitecanvas.vector.KiteMatrix
 import io.github.yuroyami.kitepdf.core.KiteRole
 
 import io.github.yuroyami.kitepdf.core.render.RecordingCanvas
@@ -14,7 +15,7 @@ class InlineSvgTest {
         EpubFixtures.epub(body, listOf("OEBPS/pic.bmp" to EpubFixtures.bmp2x1())),
     ).pages[0]
 
-    private fun calls(body: String) = RecordingCanvas().also { page(body).renderTo(it) }.calls
+    private fun calls(body: String) = RecordingCanvas().also { page(body).renderTo(it, KiteMatrix.IDENTITY) }.calls
 
     private val icon = """<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20"><title>icon</title>""" +
         """<rect width="20" height="20" fill="#00ff00"/></svg>"""

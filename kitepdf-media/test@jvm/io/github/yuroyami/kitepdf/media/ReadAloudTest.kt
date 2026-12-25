@@ -10,6 +10,7 @@ import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.runComposeUiTest
 import androidx.compose.ui.unit.dp
+import io.github.yuroyami.kitecanvas.vector.KiteMatrix
 import io.github.yuroyami.kitepdf.compose.KiteDocLayout
 import io.github.yuroyami.kitepdf.compose.KiteDocView
 import io.github.yuroyami.kitepdf.compose.KiteDocViewState
@@ -331,7 +332,7 @@ class ReadAloudTest {
 
     /** The colour each word of the first page of [doc] is drawn in. */
     private fun colors(doc: EpubDocument): Map<String, RgbColor> =
-        RecordingCanvas().also { doc.page(KiteLocation(0, 0)).renderTo(it) }.calls
+        RecordingCanvas().also { doc.page(KiteLocation(0, 0)).renderTo(it, KiteMatrix.IDENTITY) }.calls
             .filterIsInstance<RecordingCanvas.Call.Glyphs>()
             .flatMap { run -> run.text.split(' ').filter { it.isNotBlank() }.map { it to run.color } }.toMap()
 

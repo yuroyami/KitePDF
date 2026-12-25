@@ -33,8 +33,11 @@ public interface KitePage {
      */
     public fun displayToDeviceBase(): KiteMatrix
 
-    /** Paints the page into [canvas] under [deviceCtm]. */
-    public fun renderTo(canvas: KiteCanvas, deviceCtm: KiteMatrix = KiteMatrix.IDENTITY)
+    /**
+     * Paints the page into [canvas] under [deviceCtm]. Without one the page draws upright at one pixel a
+     * point, whichever way its own y axis runs (#1339).
+     */
+    public fun renderTo(canvas: KiteCanvas, deviceCtm: KiteMatrix = displayToDeviceBase())
 
     /**
      * [renderTo] that stops early once [cancellation] reads true: the page returns with the
