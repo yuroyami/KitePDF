@@ -17,6 +17,7 @@ import io.github.yuroyami.kitepdf.core.render.pdfStrokeStyle
 import io.github.yuroyami.kitepdf.core.render.toImageData
 import io.github.yuroyami.kitepdf.core.render.toPaddedGradient
 import io.github.yuroyami.kitepdf.core.text.Bidi
+import io.github.yuroyami.kitepdf.core.text.plainLetters
 import io.github.yuroyami.kitepdf.core.toPlainDecimal
 import kotlin.math.abs
 import kotlin.math.ceil
@@ -458,7 +459,7 @@ internal class XpsListWriter(private val draft: XpsPageDraft, private val list: 
     private fun lineOf(item: Item.Glyphs, hidden: Boolean): Line? {
         if (item.alpha <= 0.0 && !hidden) return null
         val run = pool.outlineFonts.place(item.glyphs, item.fontSize, item.unitsPerEm, item.hasOutlines, item.fontSpec, item.textToDevice) ?: return null
-        val texts = run.glyphs.map { plainText(run.font.textOf(it.gid)) }
+        val texts = run.glyphs.map { plainText(plainLetters(run.font.textOf(it.gid))) }
         // From the space of an element, where y runs down, to the page.
         val m = TO_UNITS.concat(run.textToDevice).concat(KiteMatrix(1.0, 0.0, 0.0, -1.0, 0.0, 0.0))
         val k = sqrt(abs(m.a * m.d - m.b * m.c))
