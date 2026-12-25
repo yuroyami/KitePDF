@@ -23,6 +23,26 @@ class WordBreakersTest {
     }
 
     @Test
+    fun a_silent_letter_and_the_end_of_a_vowel_start_no_thai_syllable() {
+        assertEquals("การ|วิ|เคราะห์|ข้อ|มูล", syllables("การวิเคราะห์ข้อมูล"))
+        assertEquals("พระ|สงฆ์", syllables("พระสงฆ์"))
+        assertEquals("เปียะ", syllables("เปียะ"))
+        assertEquals("เปี๊ยะ", syllables("เปี๊ยะ"))
+        assertEquals("จั๊วะ", syllables("จั๊วะ"))
+        assertEquals("เปรอะ", syllables("เปรอะ"))
+        assertEquals("เลอะ|เทอะ", syllables("เลอะเทอะ"))
+        // Ya and wo before a sara a of their own start a syllable.
+        assertEquals("ข|ยะ", syllables("ขยะ"))
+        assertEquals("ชี|วะ", syllables("ชีวะ"))
+    }
+
+    @Test
+    fun a_final_khmer_cluster_stays_with_its_syllable() {
+        for (word in listOf("មិត្ត", "រដ្ឋ", "ពុទ្ធ", "ចិត្ត")) assertEquals(word, syllables(word))
+        assertEquals("ភា|សា|ស្រី", syllables("ភាសាស្រី"))
+    }
+
+    @Test
     fun lao_khmer_and_burmese_break_at_syllables() {
         assertEquals("ພາ|ສາ|ລາວ", syllables("ພາສາລາວ"))
         assertEquals("ភា|សា|ខ្មែរ", syllables("ភាសាខ្មែរ"))

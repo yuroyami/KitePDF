@@ -129,8 +129,8 @@ public object WordBreakers {
         val before = at(i - 1)
         if (leading(before)) return false // its consonant follows
         if (leading(c)) return true
-        if (before == 0x0E30 || before == 0x0E33) return consonant(c) // sara a and sara am end a syllable
-        if (!consonant(c)) return false
+        if (!consonant(c) || silent(::at, i) || closesVowel(::at, i)) return false
+        if (before == 0x0E30 || before == 0x0E33) return true // sara a and sara am end a syllable
         // Mai han-akat, and the Lao vowel o, take a final consonant.
         if (before == 0x0E31 || (shift != 0 && before == 0x0E3B)) return false
         if (consonant(before)) {
@@ -154,12 +154,37 @@ public object WordBreakers {
         }
     }
 
-    /** Khmer: a syllable starts at a consonant or an independent vowel that has a subscript or a vowel of its own. */
+    /** Whether a thanthakhat silences the consonant at [i], alone or with the vowel sign on it. */
+    private inline fun silent(at: (Int) -> Int, i: Int): Boolean = at(if (at(i + 1) in 0x0E34..0x0E39) i + 2 else i + 1) == 0x0E4C
+
+    /** Whether the letter at [i] is a part of the vowel of its syllable: the last one of เ◌ียะ, ◌ัวะ and เ◌อะ before their sara a. */
+    private inline fun closesVowel(at: (Int) -> Int, i: Int): Boolean {
+        if (at(i + 1) != 0x0E30) return false
+        var k = i - 1
+        while (at(k) in 0x0E48..0x0E4B) k-- // the tone of the syllable
+        return when (at(i)) {
+            0x0E22 -> at(k) == 0x0E35
+            0x0E27 -> at(k) == 0x0E31
+            // One or two consonants stand between the parts of the vowel.
+            0x0E2D -> at(k) in 0x0E01..0x0E2E && (at(k - 1) == 0x0E40 || (at(k - 1) in 0x0E01..0x0E2E && at(k - 2) == 0x0E40))
+            else -> false
+        }
+    }
+
+    /**
+     * Khmer: a syllable starts at a consonant or an independent vowel that has a vowel sign of its own.
+     * One that has only a subscript may start a syllable or be the end of the one before it, as in
+     * មិត្ត, and the spelling does not show which.
+     */
     private fun startsKhmer(text: String, i: Int, to: Int): Boolean {
         if (text[i] !in '\u1780'..'\u17B3' || text[i - 1] == KHMER_COENG) return false
         var k = i + 1
-        while (k < to && text[k] in '\u17C9'..'\u17CA') k++ // a sign that changes the series of the consonant
-        return k < to && (text[k] == KHMER_COENG || text[k] in '\u17B6'..'\u17C8')
+        while (k < to) k += when (text[k]) {
+            KHMER_COENG -> 2 // and the letter that it puts below
+            in '\u17C9'..'\u17CA' -> 1 // a sign that changes the series of the consonant
+            else -> break
+        }
+        return k < to && text[k] in '\u17B6'..'\u17C8'
     }
 
     /** Burmese: a syllable starts at each letter that is not stacked and not a final one, which the asat marks. */
