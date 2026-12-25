@@ -377,4 +377,20 @@ class KiteRasterCanvasTest {
         assertEquals(0, r.alpha(15, 6), "the gap between the squares stays empty")
         assertEquals(255, r.alpha(24, 6), "the other square still paints")
     }
+
+    /** #1367: ISO 32000-1, 8.7.4.5.3 and 8.7.4.5.4. */
+    @Test
+    fun a_gradient_between_one_point_or_two_equal_circles_paints_nothing() {
+        val f = KiteFunction.Type2(doubleArrayOf(0.0, 1.0), null, doubleArrayOf(1.0, 0.0, 0.0), doubleArrayOf(0.0, 0.0, 1.0), 1.0)
+        val one = doubleArrayOf(0.0, 1.0)
+        for (shading in listOf(
+            KiteShading.Axial(KiteColorSpace.DeviceRGB, null, null, doubleArrayOf(5.0, 5.0, 5.0, 5.0), one, f, extendStart = true, extendEnd = true),
+            KiteShading.Radial(KiteColorSpace.DeviceRGB, null, null, doubleArrayOf(5.0, 5.0, 2.0, 5.0, 5.0, 2.0), one, f, extendStart = true, extendEnd = true),
+            KiteShading.Radial(KiteColorSpace.DeviceRGB, null, null, doubleArrayOf(2.0, 5.0, 0.0, 8.0, 5.0, 0.0), one, f, extendStart = true, extendEnd = true),
+        )) {
+            val c = KiteRasterCanvas(10, 10)
+            c.fillShading(shading, KiteMatrix.IDENTITY, null)
+            assertTrue(c.toRaster().pixels.all { it == 0 }, "${shading::class.simpleName}")
+        }
+    }
 }

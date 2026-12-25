@@ -344,7 +344,13 @@ internal class XpsBrushes(
         val coords = if (node.tag == "lineargradientbrush") {
             val start = numbers(node.attrs["startpoint"].orEmpty()).takeIf { it.size == 2 } ?: listOf(0.0, 0.0)
             val end = numbers(node.attrs["endpoint"].orEmpty()).takeIf { it.size == 2 } ?: listOf(1.0, 1.0)
-            doubleArrayOf(start[0], start[1], end[0], end[1])
+            if (start == end) {
+                // One colour, that of the last stop. A shading of one point paints nothing (#1367).
+                stops = listOf(stops.last().copy(offset = 0.0), stops.last())
+                doubleArrayOf(0.0, 0.0, 1.0, 0.0)
+            } else {
+                doubleArrayOf(start[0], start[1], end[0], end[1])
+            }
         } else {
             val center = numbers(node.attrs["center"].orEmpty()).takeIf { it.size == 2 } ?: listOf(0.0, 0.0)
             val origin = numbers(node.attrs["gradientorigin"].orEmpty()).takeIf { it.size == 2 } ?: center

@@ -363,7 +363,12 @@ private fun io.github.yuroyami.kitepdf.core.parser.PdfArray.numAt(i: Int): Doubl
  *    one image of the device pixels they cover, which the canvas draws with
  *    [KiteCanvas.drawImage]. See [paintMesh].
  *
- * Returns false for axial/radial/unsupported so the caller proceeds to its
+ * An axial shading whose start and end are one point, and a radial one of two equal circles or
+ * of two points, paint nothing (ISO 32000-1, 8.7.4.5.3 and 8.7.4.5.4), where a platform gradient
+ * would fill the whole region with an end colour (#1367).
+ *
+ * Returns true when there is nothing left to paint, and false for any other axial or radial
+ * shading and an unsupported one, so the caller proceeds to its
  * native gradient path. [clipPath] (the pattern/`sh` fill region) and the
  * shading /BBox clip via push/popClip around the paint.
  */
@@ -376,6 +381,8 @@ public fun KiteCanvas.paintComplexShading(
 ): Boolean {
     when (shading) {
         is KiteShading.FunctionBased, is KiteShading.TriangleMesh, is KiteShading.PatchMesh -> Unit
+        is KiteShading.Axial -> return shading.coords.let { it[0] == it[2] && it[1] == it[3] }
+        is KiteShading.Radial -> return shading.coords.let { it[2] == it[5] && (it[2] == 0.0 || it[0] == it[3] && it[1] == it[4]) }
         else -> return false
     }
     var clips = 0

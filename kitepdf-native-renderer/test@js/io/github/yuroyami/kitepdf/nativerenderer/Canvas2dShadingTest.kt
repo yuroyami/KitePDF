@@ -40,4 +40,13 @@ class Canvas2dShadingTest {
         ctx.assertPixel(160, 100, listOf(61, 0, 193), tolerance = 6)
         ctx.assertPixel(100, 160, listOf(255, 255, 255))
     }
+
+    /** #1367: ISO 32000-1, 8.7.4.5.3 and 8.7.4.5.4. */
+    @Test
+    fun a_shading_between_one_point_or_two_equal_circles_paints_nothing() {
+        for (geometry in listOf("/ShadingType 2 /Coords [50 50 50 50]", "/ShadingType 3 /Coords [150 50 20 150 50 20]")) {
+            val ctx = renderOnCanvas(page("<< $geometry /ColorSpace /DeviceRGB /Function $redToBlue /Extend [true true] >>"))
+            for ((x, y) in listOf(5 to 5, 50 to 150, 150 to 150, 190 to 190)) ctx.assertPixel(x, y, listOf(255, 255, 255))
+        }
+    }
 }

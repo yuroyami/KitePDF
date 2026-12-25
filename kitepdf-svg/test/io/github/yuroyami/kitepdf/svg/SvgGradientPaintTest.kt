@@ -344,4 +344,22 @@ class SvgGradientPaintTest {
         drawSvg(half).assertPixel(0xFF7F7F, 50, 50, half)
         drawSvg("<linearGradient id='g'><stop stop-color='currentColor'/></linearGradient>$full").assertPixel(0x000000, 50, 50, "the initial color")
     }
+
+    /** #1367: a vector with no length and an end circle with no radius paint the last stop (SVG 2, 14.2.2 and 14.2.3). */
+    @Test
+    fun a_gradient_with_no_length_paints_its_last_stop() {
+        val faded = "<stop offset='0' stop-color='#f00'/><stop offset='1' stop-color='#00f' stop-opacity='.5'/>"
+        for (gradient in listOf(
+            "linearGradient id='g' x1='.5' y1='.5' x2='.5' y2='.5'",
+            "linearGradient id='g' gradientUnits='userSpaceOnUse' x1='50' y1='50' x2='50' y2='50' spreadMethod='repeat'",
+            "radialGradient id='g' r='0'",
+            "radialGradient id='g' r='0' fx='.2'",
+        )) {
+            val name = gradient.substringBefore(' ')
+            val r = drawSvg("<$gradient>$redBlue</$name>$full")
+            for ((x, y) in listOf(5 to 5, 50 to 50, 95 to 95)) r.assertPixel(0x0000FF, x, y, gradient)
+            drawSvg("<$gradient>$faded</$name>$full").assertPixel(0x7F7FFF, 20, 80, gradient)
+            drawSvg("<$gradient>$redBlue</$name><path d='M0 50H100' stroke='url(#g)' stroke-width='20'/>").assertPixel(0x0000FF, 50, 50, "$gradient stroke")
+        }
+    }
 }

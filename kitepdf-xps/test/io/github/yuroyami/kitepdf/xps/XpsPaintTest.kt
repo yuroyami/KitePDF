@@ -88,4 +88,14 @@ class XpsPaintTest {
         )
         assertTrue(b.left in 9.0..11.0 && b.right in 179.0..181.0 && b.bottom in 37.0..39.0 && b.top in 57.0..59.0, "the stroke's area: $b")
     }
+
+    @Test fun aLinearGradientBetweenOnePointPaintsItsLastStop() {
+        // A shading of one point paints nothing, so the brush names its last colour itself (#1367).
+        val raster = io.github.yuroyami.kitepdf.core.render.KiteRasterCanvas(192, 96)
+        XpsDocument.open(XpsFixtures.packageBytes("""<Path Data="M0,0 L192,0 192,96 0,96 Z"><Path.Fill>
+            <LinearGradientBrush MappingMode="Absolute" StartPoint="40,40" EndPoint="40,40"><LinearGradientBrush.GradientStops>
+            <GradientStop Offset="0" Color="#FFFF0000"/><GradientStop Offset="1" Color="#FF0000FF"/>
+            </LinearGradientBrush.GradientStops></LinearGradientBrush></Path.Fill></Path>""")).pages.single().renderTo(raster)
+        assertEquals(0x0000FF, raster.toRaster()[20, 20] and 0xFFFFFF)
+    }
 }
