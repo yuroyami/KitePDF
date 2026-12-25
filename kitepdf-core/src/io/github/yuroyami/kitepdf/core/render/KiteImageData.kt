@@ -456,6 +456,10 @@ public class KiteImageData internal constructor(
                     // Four components are read as stored, past the decoder's colour stage, which would
                     // turn the fourth into opacity or convert the ink to RGB.
                     val inkSpace = declaredComps == 4 && !isMask
+                    // So are two, or more than four, which the decoder has no space for (#1292), and the
+                    // indices of a palette, which it would stretch to 0 to 255 (#1293).
+                    val palette = declared as? KiteColorSpace.Indexed
+                    val asComponents = declaredComps == 2 || declaredComps > 4 || (palette != null && asStored)
                     fun keeps(decodedSpace: String): Boolean =
                         if (decodedSpace == "DeviceCMYK") inkSpace
                         else asStored && declaredComps == (if (decodedSpace == "DeviceRGB") 3 else 1)
@@ -467,17 +471,20 @@ public class KiteImageData internal constructor(
                     // The image keeps its encoded data and decodes at the size it draws (#381), unless
                     // a mask, a colour key or its own opacity channel needs the samples now. A palette
                     // needs exact indices, which a reduced decode averages, so it decodes in full.
-                    val lazy = if (alpha == null && colorKey == null && !isMask && declared !is KiteColorSpace.Indexed) {
-                        (if (inkSpace) KiteImageSamples.jpxCmyk(terminal.bytes) else null) ?: KiteImageSamples.jpx(terminal.bytes)
+                    val unmasked = alpha == null && colorKey == null && !isMask
+                    val lazyInk = if (inkSpace && unmasked) KiteImageSamples.jpxCmyk(terminal.bytes) else null
+                    val stored = if (lazyInk != null || (!inkSpace && !asComponents)) null else decodeOrNull {
+                        ImageKodec.decodeJpxComponents(terminal.bytes, cancellationCheck = decodeCheck())
+                    }?.takeIf { it.componentCount == declaredComps }
+                    val lazy = lazyInk ?: if (stored == null && unmasked && palette == null) {
+                        KiteImageSamples.jpx(terminal.bytes)
                     } else {
                         null
                     }
-                    val ink = if (lazy != null || !inkSpace) null else decodeOrNull {
-                        ImageKodec.decodeJpxComponents(terminal.bytes, cancellationCheck = decodeCheck())
-                    }?.takeIf { it.componentCount == 4 }
-                    val raw = if (lazy != null || ink != null) null else decodeOrNull { JpxDecoder.decode(terminal.bytes, cancellationCheck = decodeCheck()) }
-                    if (ink != null) KiteImageData(
-                        ink.width, ink.height, 8, cs, Kind.RAW, encodedBytes = ByteArray(0), pixelBytes = ink.samples,
+                    val raw = if (lazy != null || stored != null) null else decodeOrNull { JpxDecoder.decode(terminal.bytes, cancellationCheck = decodeCheck()) }
+                    if (stored != null) KiteImageData(
+                        stored.width, stored.height, 8, cs, Kind.RAW, encodedBytes = ByteArray(0),
+                        pixelBytes = if (palette != null) indicesOf(stored.samples, stored.bitDepths[0]) else stored.samples,
                         softMaskAlpha = alpha, softMaskWidth = smW, softMaskHeight = smH, softMaskMatte = matte,
                         resolvedColorSpace = declared, colorKeyMask = colorKey, maskFill = fillColor,
                     ) else if (lazy != null) KiteImageData(
@@ -704,6 +711,13 @@ public class KiteImageData internal constructor(
                 else -> return none
             }
             return softMaskPlane(direct(mask, refs))
+        }
+
+        /** The indices of a palette image of [bits] bits, which ImageKodec stretched to the range 0 to 255 (#1293). */
+        private fun indicesOf(samples: ByteArray, bits: Int): ByteArray {
+            if (bits >= 8) return samples
+            val top = (1 shl bits) - 1
+            return ByteArray(samples.size) { (((samples[it].toInt() and 0xFF) * top + 127) / 255).toByte() }
         }
 
         /** The samples of the mask image [mask] as an 8-bit alpha plane, or no mask when they cannot be read. */
