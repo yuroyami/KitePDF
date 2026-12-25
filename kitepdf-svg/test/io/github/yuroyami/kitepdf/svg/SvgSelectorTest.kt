@@ -67,7 +67,8 @@ class SvgSelectorTest {
     fun a_chain_of_ancestors_asks_each_of_them_a_few_times_for_each_part() {
         val tree = Counted({ if (it > 0) it - 1 else null }, emptyList())
         assertEquals(false, SvgSelector.of("y " + "x ".repeat(12) + "x", tree).matches(200))
-        assertTrue(tree.asked <= 2 * 14 * 200, "${tree.asked} questions")
+        // An answer is kept for every sixteenth element of a walk, so a question looks at no more than that many.
+        assertTrue(tree.asked <= 16 * 14 * 200, "${tree.asked} questions")
         // Neither the parser nor the matcher calls itself for each part.
         assertEquals(true, SvgSelector.of("x" + " > x".repeat(30_001), tree).matches(30_001))
         val nested = ":is(x x ".repeat(8) + "x" + ")".repeat(8)

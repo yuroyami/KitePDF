@@ -165,7 +165,7 @@ internal class SvgSelector<T : Any> private constructor(
             var walked = 0
             if (ask.walks) {
                 var y: T? = ask.from
-                while (y != null && y !== ask.x) {
+                while (y != null && y != ask.x) {
                     if (walked > 0 && walked % MARK_EVERY == 0) round.mark(known, ask.at, y, answer)
                     y = next(y, ask.combinator)
                     walked++
