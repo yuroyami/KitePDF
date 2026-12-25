@@ -1,5 +1,8 @@
 package io.github.yuroyami.kitepdf.nativerenderer
 
+import io.github.yuroyami.kitepdf.core.render.SoftMask
+import io.github.yuroyami.kitepdf.core.render.KiteMaskTransfer
+import io.github.yuroyami.kitepdf.core.KiteRectangle
 import io.github.yuroyami.kitepdf.KitePDF
 import io.github.yuroyami.kitepdf.core.render.KiteCanvas
 import io.github.yuroyami.kitecanvas.vector.KiteMatrix
@@ -105,10 +108,28 @@ class SharedSoftMaskTest {
 
     @Test
     fun many_paints_under_one_mask_render_it_once_on_the_raster_canvas() {
-        val rasterShared = millis(pdf(100), ::raster)
-        val rasterFresh = millis(pdf(100, fresh = true), ::raster)
-        println("raster, 100 squares: one mask $rasterShared ms, a mask each $rasterFresh ms")
-        assertTrue(rasterShared * 3 < rasterFresh, "raster: 100 squares under one mask take $rasterShared ms, under a mask each $rasterFresh ms")
+        // The canvas tells masks apart by their callback, so each callback keeps one counting stand-in.
+        fun maskRenders(pdf: ByteArray): Int {
+            var renders = 0
+            val raster = KiteRasterCanvas(size, size)
+            val counting = java.util.IdentityHashMap<(KiteCanvas) -> Unit, (KiteCanvas) -> Unit>()
+            val canvas = object : KiteCanvas by raster {
+                private fun counted(mask: (KiteCanvas) -> Unit) = counting.getOrPut(mask) { { target -> renders++; mask(target) } }
+
+                override fun applySoftMask(
+                    kind: SoftMask.Kind, maskBBox: KiteRectangle, maskCtm: KiteMatrix, render: () -> Unit, renderMask: (KiteCanvas) -> Unit,
+                ) = raster.applySoftMask(kind, maskBBox, maskCtm, render, counted(renderMask))
+
+                override fun applySoftMask(
+                    kind: SoftMask.Kind, maskBBox: KiteRectangle, maskCtm: KiteMatrix, transfer: KiteMaskTransfer?,
+                    render: () -> Unit, renderMask: (KiteCanvas) -> Unit,
+                ) = raster.applySoftMask(kind, maskBBox, maskCtm, transfer, render, counted(renderMask))
+            }
+            KitePDF.open(pdf).pages[0].renderTo(canvas, flip)
+            return renders
+        }
+        assertEquals(1, maskRenders(pdf(100)), "100 squares under one mask")
+        assertEquals(100, maskRenders(pdf(100, fresh = true)), "100 squares under a mask each")
     }
 
     private fun awt(pdf: ByteArray, bounded: Boolean, keep: Boolean = true): IntArray {
