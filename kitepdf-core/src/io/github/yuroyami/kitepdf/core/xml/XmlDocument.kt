@@ -602,6 +602,9 @@ private class XmlSource(private val s: String, private var entities: KiteXml.Dec
     /** Where the open elements of each name stand in [open], the innermost last. */
     private val places = HashMap<String, ArrayList<Int>>()
 
+    /** Where an end tag of each raw text element was last looked for in vain: none follows from there on. */
+    private val noEndTagFrom = HashMap<String, Int>()
+
     private fun add(node: XmlNode) {
         val e = open.lastOrNull()
         if (e == null) top.add(node) else { node.parent = e; e.kids.add(node) }
@@ -644,6 +647,8 @@ private class XmlSource(private val s: String, private var entities: KiteXml.Dec
     }
 
     private fun tag(from: Int): Int {
+        // Told apart before the search for the >, which would go through the same text again for each < in it.
+        if (s.getOrNull(from + 1)?.isWhitespace() == true) { add(XmlText(s.substring(from, from + 1), false, entities)); return from + 1 }
         val last = KiteXml.tagEnd(s, from + 1)
         // A lone < that no > follows is text.
         if (last < 0) { add(XmlText(s.substring(from), false, entities)); return s.length }
@@ -659,7 +664,7 @@ private class XmlSource(private val s: String, private var entities: KiteXml.Dec
         val name = element.name
         val local = element.localName.lowercase()
         // The code of a script may hold a lone <, which opens nothing, as KiteXml reads it.
-        if (local in KiteXml.RAW_TEXT && KiteXml.hasEndTag(s, last, local)) {
+        if (local in KiteXml.RAW_TEXT && last < (noEndTagFrom[local] ?: s.length) && KiteXml.hasEndTag(s, last, local).also { if (!it) noEndTagFrom[local] = last }) {
             var end = s.indexOf('<', last + 1)
             while (end >= 0 && !KiteXml.opensInRawText(s, end, local, raw = false)) end = s.indexOf('<', end + 1)
             if (end > last + 1) {

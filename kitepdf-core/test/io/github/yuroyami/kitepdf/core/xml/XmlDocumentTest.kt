@@ -1,5 +1,6 @@
 package io.github.yuroyami.kitepdf.core.xml
 
+import kotlin.time.TimeSource
 import io.github.yuroyami.kitepdf.core.KiteFormatException
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -327,5 +328,12 @@ class XmlDocumentTest {
         val other = XmlDocument.parse("<r/>".encodeToByteArray())
         other.root.append(doc.root.copy())
         assertEquals("<r><a b=\"\u65E5\">Caf\u00E9 \u00E9</a></r>", other.toByteArray().decodeToString())
+    }
+
+    @Test
+    fun very_many_less_than_signs_in_text_read_in_linear_time() {
+        val start = TimeSource.Monotonic.markNow()
+        lossless("<r>" + "a < b ".repeat(200_000) + "</r>")
+        assertTrue(start.elapsedNow().inWholeSeconds < 30, "took ${start.elapsedNow()}")
     }
 }
