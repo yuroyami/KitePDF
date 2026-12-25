@@ -677,24 +677,27 @@ public class SkiaCanvas(canvas: SkCanvas) : KiteCanvas {
             // (ISO 32000-1, 8.7.4.5.3 and 8.7.4.5.4). A CTM without an inverse paints nothing.
             val det = ctm.a * ctm.d - ctm.b * ctm.c
             if (det == 0.0 || !det.isFinite()) return
-            val toDevice = pdfMatrixToSkia(ctm)
+            // Skia has no shader for a matrix whose determinant is under about 1e-11, however large the shading
+            // is in its own units. So the size goes into the coordinates, and the matrix keeps an area of 1 (#1416).
+            val k = kotlin.math.sqrt(kotlin.math.abs(det)).takeIf { it < 1e-3 || it > 1e6 } ?: 1.0
+            val toDevice = pdfMatrixToSkia(if (k == 1.0) ctm else ctm.concat(KiteMatrix.scaling(1 / k, 1 / k)))
+            if (!hasInverse(toDevice)) return
+            fun at(v: Double) = (v * k).toFloat()
             val shader: Shader = when (shading) {
                 is KiteShading.Axial -> {
                     val c = shading.coords
-                    Shader.makeLinearGradient(
-                        c[0].toFloat(), c[1].toFloat(),
-                        c[2].toFloat(), c[3].toFloat(),
-                        gradient, toDevice,
-                    )
+                    if (c.any { !at(it).isFinite() }) return
+                    Shader.makeLinearGradient(at(c[0]), at(c[1]), at(c[2]), at(c[3]), gradient, toDevice)
                 }
                 is KiteShading.Radial -> {
                     // True PDF two-circle radial via a two-point conical gradient.
                     // The outer radius is at least a tenth of a device pixel.
                     val c = shading.coords
+                    if (c.any { !at(it).isFinite() }) return
                     val minRadius = 0.1 / kotlin.math.sqrt(kotlin.math.abs(det))
                     Shader.makeTwoPointConicalGradient(
-                        c[0].toFloat(), c[1].toFloat(), c[2].coerceAtLeast(0.0).toFloat(),
-                        c[3].toFloat(), c[4].toFloat(), c[5].coerceAtLeast(minRadius).toFloat(),
+                        at(c[0]), at(c[1]), at(c[2].coerceAtLeast(0.0)),
+                        at(c[3]), at(c[4]), at(c[5].coerceAtLeast(minRadius)),
                         gradient, toDevice,
                     )
                 }
@@ -1601,6 +1604,13 @@ public class SkiaCanvas(canvas: SkCanvas) : KiteCanvas {
             }
         }
         return b.detach()
+    }
+
+    /** Whether Skia can turn [m] round. It takes a determinant under the cube of 1/4096, about 1.5e-11, for 0. */
+    private fun hasInverse(m: Matrix33): Boolean {
+        val v = m.mat
+        val det = v[0].toDouble() * v[4] - v[1].toDouble() * v[3]
+        return v.all { it.isFinite() } && det.isFinite() && kotlin.math.abs(det) > 1e-10
     }
 
     private fun pdfMatrixToSkia(m: KiteMatrix): Matrix33 = Matrix33(
