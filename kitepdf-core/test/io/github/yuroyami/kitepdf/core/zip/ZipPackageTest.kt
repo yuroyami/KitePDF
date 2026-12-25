@@ -1,6 +1,7 @@
 package io.github.yuroyami.kitepdf.core.zip
 
 import io.github.yuroyami.kitepdf.core.KiteByteSource
+import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -216,5 +217,81 @@ class ZipPackageTest {
         assertContentEquals(pkg.toByteArray(), pkg.toByteArray())
         pkg.put("b", long)
         assertContentEquals(long, ZipReader(pkg.toByteArray()).read("b"))
+    }
+
+    private fun ByteArray.put32(at: Int, v: Long) { for (k in 0..3) this[at + k] = (v ushr (8 * k)).toByte() }
+
+    /** Where the central directory record of each entry starts, in an archive without a comment. */
+    private fun recordsOf(zip: ByteArray): List<Int> {
+        val end = zip.size - 22
+        var at = zip.u16(end + 16) or (zip.u16(end + 18) shl 16)
+        return List(zip.u16(end + 10)) { at.also { at += 46 + zip.u16(at + 28) + zip.u16(at + 30) + zip.u16(at + 32) } }
+    }
+
+    /** An archive with [spec], whose name has four characters, and [others] more records that point at the same bytes. */
+    private fun manyOnOne(spec: ZipFixture.Spec, others: Int): ByteArray {
+        // The records of a real archive, with the entries behind them cut out.
+        val zip = ZipFixture.build(listOf(spec) + List(others) { ZipFixture.Spec("p${it + 1}".padEnd(4, '_'), ByteArray(0)) })
+        val records = recordsOf(zip)
+        val directory = zip.copyOfRange(records[0], zip.size)
+        val start = zip.u16(records[1] + 42) or (zip.u16(records[1] + 44) shl 16)
+        for (r in records.drop(1)) zip.copyInto(directory, r - records[0] + 8, records[0] + 8, records[0] + 28)
+        for (r in records) directory.put32(r - records[0] + 42, 0)
+        directory.put32(directory.size - 6, start.toLong())
+        return zip.copyOf(start) + directory
+    }
+
+    /** How many bytes a save of [zip] writes, and why it stopped, or null when it did not. */
+    private fun written(zip: ByteArray): Pair<Long, String?> {
+        var n = 0L
+        val why = runCatching { ZipPackage(ZipReader(zip)).write({ _, _, length -> n += length }) }.exceptionOrNull()?.message
+        return n to why
+    }
+
+    @Test
+    fun many_records_on_one_entry_do_not_multiply_the_archive() {
+        val zip = manyOnOne(ZipFixture.Spec("p0__", ByteArray(300_000) { (it * 31 + it / 251).toByte() }), 400)
+        val reader = ZipReader(zip)
+        assertEquals(401, reader.names.size)
+        val (bytes, why) = written(zip)
+        assertEquals(0, bytes, "a copy of each would take 120 MB, which the directory alone tells")
+        assertTrue(why != null && "overlap" in why, "$why")
+        // The parts that fit can still be saved.
+        val pkg = ZipPackage(reader)
+        for (name in pkg.names.drop(2)) pkg.remove(name)
+        assertContentEquals(reader.read("p0__"), ZipReader(pkg.toByteArray(), strictCrc = true).read("p1__"))
+    }
+
+    @Test
+    fun many_records_without_sizes_on_one_entry_do_not_multiply_the_archive() {
+        // Only the decoder finds the end of such an entry, so it is written from its decoded bytes.
+        val noise = Random(1).nextBytes(100_000)
+        val zip = manyOnOne(ZipFixture.Spec("p0__", noise, deflate = true, dataDescriptor = true, hideSizes = true), 100)
+        assertContentEquals(noise, ZipReader(zip).read("p7__"))
+        val (bytes, why) = written(zip)
+        assertTrue(bytes < 2 * zip.size + 1_300_000, "$bytes bytes out of ${zip.size}")
+        assertTrue(why != null && "overlap" in why, "$why")
+    }
+
+    @Test
+    fun a_shared_local_extra_field_does_not_multiply_the_archive() {
+        // The record of the first entry gives it an extra field of 60,000 bytes, which the payload holds.
+        val extra = 60_000
+        val payload = ByteArray(4 + extra).apply { this[0] = 0x34; this[1] = 0x12; this[2] = (extra - 4).toByte(); this[3] = ((extra - 4) shr 8).toByte() }
+        val zip = manyOnOne(ZipFixture.Spec("p0__", payload), 100)
+        zip[28] = extra.toByte(); zip[29] = (extra shr 8).toByte()
+        for (r in recordsOf(zip)) { zip.put32(r + 20, 4); zip.put32(r + 24, 4) }
+        assertEquals(101, ZipReader(zip).names.size)
+        val (bytes, why) = written(zip)
+        assertTrue(bytes < 2 * zip.size + 1_300_000, "$bytes bytes out of ${zip.size}")
+        assertTrue(why != null && "overlap" in why, "$bytes $why")
+    }
+
+    @Test
+    fun a_few_names_for_one_entry_are_all_saved() {
+        // As a tool that stores equal pages once writes them.
+        val saved = ZipReader(ZipPackage(ZipReader(manyOnOne(ZipFixture.Spec("p0__", long), 9))).toByteArray(), strictCrc = true)
+        assertEquals(10, saved.names.size)
+        for (name in saved.names) assertContentEquals(long, saved.read(name), name)
     }
 }

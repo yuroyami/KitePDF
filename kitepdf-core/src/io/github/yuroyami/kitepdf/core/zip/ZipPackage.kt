@@ -156,17 +156,30 @@ public class ZipPackage private constructor(private val base: ZipReader?, names:
      * of the archive that the package started from keep theirs.
      *
      * The package can be changed and written again.
+     *
+     * Two entries of an archive can share their bytes, and then each is written with bytes of its own.
+     * In a zip bomb thousands share them, which would make gigabytes out of megabytes, so the entries
+     * that are kept may take no more than twice the size of the archive that they come from, and 1 MiB.
+     *
+     * @throws IllegalStateException when they take more, or when a part cannot be read. [remove] takes
+     *   such parts out, and the rest can be written.
      */
     public fun write(sink: KiteByteSink, modified: Long? = null) {
         val out = ZipRecordWriter(sink)
         val directory = base?.rawDirectory()
         val records = directory?.records?.associateBy { it.nameBytes.latin1() }.orEmpty()
         val (time, date) = dosTime(modified)
+        fun recordOf(part: Part) = (part.content as? Content.Kept)?.let { records[base?.rawName(it.entry)?.latin1()] }
+        // What the directory alone gives away stops the save before anything is written.
+        val archiveSize = base?.rawSize ?: 0L
+        val claimed = Allowance(archiveSize)
+        for (part in parts) recordOf(part)?.let { if (it.localOffset + LOCAL_SIZE + it.compressedSize <= archiveSize) claimed.take(it.compressedSize) }
+        val allowance = Allowance(archiveSize)
         for (part in parts) {
             val kept = part.content as? Content.Kept
-            val record = kept?.let { records[base?.rawName(it.entry)?.latin1()] }
-            if (kept != null && record != null && copyRaw(out, part, kept, record)) continue
-            writeNew(out, part, time, date)
+            val record = recordOf(part)
+            if (kept != null && record != null && copyRaw(out, part, kept, record, allowance)) continue
+            writeNew(out, part, time, date, allowance)
         }
         out.finish(directory?.comment ?: ByteArray(0))
     }
@@ -178,8 +191,18 @@ public class ZipPackage private constructor(private val base: ZipReader?, names:
         return out.toByteArray()
     }
 
+    /** The bytes that the entries kept from an archive of [archiveSize] bytes may still take. */
+    private class Allowance(private val archiveSize: Long) {
+        private var left = 2 * archiveSize + OVERLAP_FLOOR
+
+        fun take(bytes: Long) {
+            left -= bytes
+            check(left >= 0) { "The entries of the archive overlap, and a copy of each would take more than twice its $archiveSize bytes, as in a zip bomb" }
+        }
+    }
+
     /** Copies an entry of [base] with its compressed bytes. False when its local header is not where the directory says. */
-    private fun copyRaw(out: ZipRecordWriter, part: Part, kept: Content.Kept, record: ZipRecord): Boolean {
+    private fun copyRaw(out: ZipRecordWriter, part: Part, kept: Content.Kept, record: ZipRecord, allowance: Allowance): Boolean {
         val archive = base ?: return false
         // A writer that streamed can leave the sizes out of the directory as well, and the reader then
         // finds the end of the entry by decoding it. Copied by its size, such an entry would be empty.
@@ -194,6 +217,7 @@ public class ZipPackage private constructor(private val base: ZipReader?, names:
             val raw = archive.rawRead(record.localOffset + LOCAL_SIZE + nameLength, extraLength) ?: return false
             withoutZip64(raw, 0, raw.size)
         }
+        allowance.take(extraLength + record.compressedSize)
         val renamed = part.name != kept.entry
         val named = if (!renamed) record else {
             val name = part.name.encodeToByteArray()
@@ -217,7 +241,7 @@ public class ZipPackage private constructor(private val base: ZipReader?, names:
         return true
     }
 
-    private fun writeNew(out: ZipRecordWriter, part: Part, time: Int, date: Int) {
+    private fun writeNew(out: ZipRecordWriter, part: Part, time: Int, date: Int, allowance: Allowance) {
         val content = part.content
         if (content is Content.Source) {
             // Two passes: the local header needs the CRC-32 before the bytes.
@@ -242,13 +266,17 @@ public class ZipPackage private constructor(private val base: ZipReader?, names:
             is Content.Loaded -> content.compress
             else -> null
         }
-        newEntry(out, part.name, bytes, wanted, time, date)
+        val written = newEntry(out, part.name, bytes, wanted, time, date)
+        if (content is Content.Kept) allowance.take(written)
     }
 
     internal companion object {
         private const val STORED = 0
         private const val DEFLATED = 8
         private const val COPY_CHUNK = 64 * 1024
+
+        /** Deflating a small entry again can take more than another method did, and that is no zip bomb. */
+        private const val OVERLAP_FLOOR = 1024 * 1024L
 
         private fun newRecord(name: String, method: Int, time: Int, date: Int, crc: Long, compressed: Long, size: Long): ZipRecord {
             val encoded = name.encodeToByteArray()
@@ -259,14 +287,15 @@ public class ZipPackage private constructor(private val base: ZipReader?, names:
             )
         }
 
-        /** Writes a part with [bytes], deflated as [ZipPackage.put] says for [compress]. */
-        internal fun newEntry(out: ZipRecordWriter, name: String, bytes: ByteArray, compress: Boolean?, time: Int, date: Int) {
+        /** Writes a part with [bytes], deflated as [ZipPackage.put] says for [compress], and says how many bytes that took. */
+        internal fun newEntry(out: ZipRecordWriter, name: String, bytes: ByteArray, compress: Boolean?, time: Int, date: Int): Long {
             val deflated = if (compress == false || (compress == null && isCompressedFormat(bytes))) null else {
                 Deflate.encode(bytes, DeflateOptions { level = 6; usePlatformDeflater = true }).takeIf { compress == true || it.size < bytes.size }
             }
             val data = deflated ?: bytes
             val method = if (deflated != null) DEFLATED else STORED
             out.entry(newRecord(name, method, time, date, Crc32.of(bytes), data.size.toLong(), bytes.size.toLong()), ByteArray(0)) { it.write(data, 0, data.size) }
+            return data.size.toLong()
         }
 
         private fun utf8Flag(flags: Int, name: ByteArray): Int = if (name.any { it < 0 }) flags or FLAG_UTF8 else flags and FLAG_UTF8.inv()
