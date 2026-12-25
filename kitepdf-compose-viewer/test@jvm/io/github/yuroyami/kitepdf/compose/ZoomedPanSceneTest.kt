@@ -288,6 +288,31 @@ class ZoomedPanSceneTest {
         }
     }
 
+    /** The first click after a pan is a tap, also where the pan ended (#1316). */
+    @Test
+    fun a_click_where_a_drag_ended_is_a_tap() {
+        for (type in listOf(PointerType.Mouse, PointerType.Touch)) {
+            for (layout in listOf(KiteDocLayout.Paged(), KiteDocLayout.Continuous())) {
+                val state = KiteDocViewState(evenPdf(2, 200, 300))
+                val taps = java.util.Collections.synchronizedList(ArrayList<Offset>())
+                viewerSceneOf(state, 200, 300, content = {
+                    KiteDocView(state = state, modifier = Modifier.fillMaxSize(), layout = layout, onTap = { taps += it })
+                }) {
+                    onTestUiThread { state.setZoom(3f) }
+                    driver.pumpFrames(3)
+                    val end = Offset(60f, 150f)
+                    drag(Offset(160f, 150f), end, type = type)
+                    assertTrue(state.panOffset.x < -50f, "$type $layout: the drag did not pan: ${state.panOffset}")
+                    click(end, type)
+                    driver.pumpUntilState { taps.isNotEmpty() }
+                    driver.pumpFrames(30)
+                    assertEquals(listOf(end), taps.toList(), "$type $layout")
+                    assertEquals(3f, state.zoom, "$type $layout: the drag and the click zoomed the page")
+                }
+            }
+        }
+    }
+
     /** With userScrollEnabled false, a zoomed strip of unequal pages keeps the page on screen, and can go back in it (#1316). */
     @Test
     fun with_user_scroll_off_a_strip_of_unequal_pages_stays_in_its_page() {

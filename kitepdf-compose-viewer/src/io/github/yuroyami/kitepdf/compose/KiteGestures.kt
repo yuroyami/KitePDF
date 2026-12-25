@@ -6,7 +6,6 @@ import androidx.compose.foundation.gestures.calculateCentroid
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.isSpecified
@@ -20,13 +19,17 @@ import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.PointerEvent
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.input.pointer.changedToUp
 import androidx.compose.ui.input.pointer.isCtrlPressed
 import androidx.compose.ui.input.pointer.isMetaPressed
+import androidx.compose.ui.input.pointer.isOutOfBounds
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.animation.core.AnimationState
@@ -42,12 +45,11 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.util.fastAll
 import androidx.compose.ui.util.fastAny
 import androidx.compose.ui.util.fastFirstOrNull
 import androidx.compose.ui.util.fastForEach
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 
 /**
@@ -266,6 +268,9 @@ internal fun Modifier.kiteTransformGestures(
                         scope.launch { state.animateZoomTo(target, focal = tapPosition) }
                     }
                 } else null,
+                // A selection holds the page still, so a drag moves nothing. It lets the selection go,
+                // as a tap does, and the next one moves the page.
+                onDrag = { if (state.isSelectionActive) state.clearSelection() },
             )
         }
         // Keyed on every flag the block reads, so a changed flag applies to the next gesture (#404).
@@ -410,47 +415,65 @@ internal fun Modifier.kiteStrayTaps(onTap: ((Offset) -> Unit)?): Modifier =
     if (onTap == null) this else pointerInput(onTap) { detectStillTaps(onTap = onTap) }
 
 /**
- * [detectTapGestures] without the drags. It takes any press that nothing consumed for a tap, and a
- * drag that finds the page at its end is one that nothing consumes, so two of them zoomed the page
- * as a double tap does (#1316).
+ * Compose's detectTapGestures without the drags. That one takes any press that nothing consumed for a
+ * tap, and a drag that finds the page at its end is one that nothing consumes, so two of them zoomed
+ * the page as a double tap does (#1316). Such a drag goes to [onDrag] when it lifts, and it is no part
+ * of a tap: a press after it starts a tap of its own.
  */
-internal suspend fun PointerInputScope.detectStillTaps(onTap: ((Offset) -> Unit)?, onDoubleTap: ((Offset) -> Unit)? = null) {
-    // The last two presses: where each lifted, and whether it had moved like a drag.
-    var before: Pair<Offset, Boolean>? = null
-    var last: Pair<Offset, Boolean>? = null
-    coroutineScope {
-        launch(start = CoroutineStart.UNDISPATCHED) {
-            awaitEachGesture {
-                val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                var at = down.position
-                var dragged = false
-                while (true) {
-                    val change = awaitPointerEvent(PointerEventPass.Initial).changes.fastFirstOrNull { it.id == down.id } ?: break
-                    at = change.position
-                    if ((at - down.position).getDistance() > viewConfiguration.touchSlop) dragged = true
-                    if (!change.pressed) break
-                }
-                before = last
-                last = at to dragged
-            }
+internal suspend fun PointerInputScope.detectStillTaps(
+    onTap: ((Offset) -> Unit)?,
+    onDoubleTap: ((Offset) -> Unit)? = null,
+    onDrag: (() -> Unit)? = null,
+): Unit = awaitEachGesture {
+    val first = awaitLift(awaitFirstDown()) ?: return@awaitEachGesture
+    if (first.dragged) {
+        onDrag?.invoke()
+        return@awaitEachGesture
+    }
+    val next = if (onDoubleTap == null) null else awaitNextDown(first.change)
+    if (next == null) {
+        onTap?.invoke(first.change.position)
+        return@awaitEachGesture
+    }
+    val second = awaitLift(next)
+    if (second != null && !second.dragged) {
+        onDoubleTap?.invoke(second.change.position)
+        return@awaitEachGesture
+    }
+    // The second press was a drag, so the first one is a tap of its own.
+    onTap?.invoke(first.change.position)
+    if (second != null) onDrag?.invoke()
+}
+
+/** The end of a press that nothing took: the event that lifted it, and whether it had moved like a drag. */
+private class Lift(val change: PointerInputChange, val dragged: Boolean)
+
+/** Waits until [down] lifts, or returns null when something else takes it or it leaves the node. */
+private suspend fun AwaitPointerEventScope.awaitLift(down: PointerInputChange): Lift? {
+    down.consume()
+    var dragged = false
+    while (true) {
+        val changes = awaitPointerEvent().changes
+        val at = changes.fastFirstOrNull { it.id == down.id }?.position
+        if (at != null && (at - down.position).getDistance() > viewConfiguration.touchSlop) dragged = true
+        if (changes.fastAll { it.changedToUp() }) {
+            changes[0].consume()
+            return Lift(changes[0], dragged)
         }
-        detectTapGestures(
-            onTap = onTap?.let { tap -> { at -> if (at to true != last && at to true != before) tap(at) } },
-            onDoubleTap = onDoubleTap?.let { doubleTap ->
-                { at ->
-                    val first = before
-                    val second = last
-                    when {
-                        first?.second != true && second?.second != true -> doubleTap(at)
-                        // One of the two was a drag, so the other is a tap of its own.
-                        second?.second != true -> onTap?.invoke(at)
-                        first?.second != true -> first?.let { onTap?.invoke(it.first) }
-                    }
-                }
-            },
-        )
+        if (changes.fastAny { it.isConsumed || it.isOutOfBounds(size, extendedTouchPadding) }) return null
+        // A parent can take the event after this node has seen it.
+        if (awaitPointerEvent(PointerEventPass.Final).changes.fastAny { it.isConsumed }) return null
     }
 }
+
+/** The press that makes a double tap with the one that [up] lifted, or null when none comes in time. */
+private suspend fun AwaitPointerEventScope.awaitNextDown(up: PointerInputChange): PointerInputChange? =
+    withTimeoutOrNull(viewConfiguration.doubleTapTimeoutMillis) {
+        val earliest = up.uptimeMillis + viewConfiguration.doubleTapMinTimeMillis
+        var down: PointerInputChange
+        do down = awaitFirstDown() while (down.uptimeMillis < earliest)
+        down
+    }
 
 /**
  * How the pager around a page turns: along [orientation], with the next page before the

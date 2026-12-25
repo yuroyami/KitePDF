@@ -563,7 +563,7 @@ fun CopyableViewer(state: KiteDocViewState, copy: (String) -> Unit) {
 }
 ```
 
-While a selection is on screen, `state.isSelectionActive` is `true`. The viewer then stops one-finger panning and the scroll of the strip or pager, so the page cannot move under the selection. A two-finger pinch still zooms. The flag turns on when the long press fires and stays on until `state.clearSelection()`, which a tap on the page also calls.
+While a selection is on screen, `state.isSelectionActive` is `true`. The viewer then stops one-finger panning and the scroll of the strip or pager, so the page cannot move under the selection. A two-finger pinch still zooms. The flag turns on when the long press fires and stays on until `state.clearSelection()`, which a tap or a swipe on the page also calls.
 
 `state.selectionInProgress` is `true` only while the finger is down on the drag that builds the selection. Use it to show a menu: a menu that shows during the drag covers the words that the reader is choosing. `isSelectionActive` stays on after the finger lifts, so it cannot tell these two cases apart.
 

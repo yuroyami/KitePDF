@@ -164,4 +164,28 @@ class MouseSelectionSceneTest {
             assertNull(state.selection, "a click selected")
         }
     }
+
+    /** A selection holds the page still, and a swipe that finds it so lets the selection go (#1316). */
+    @Test
+    fun a_swipe_clears_a_selection() {
+        for (layout in listOf(KiteDocLayout.Paged(), KiteDocLayout.Continuous())) {
+            viewerScene(KiteDocViewState(linesPdf()), 400, 400, layout = layout) {
+                onTestUiThread { state.setZoom(3f) }
+                driver.pumpFrames(3)
+                val lines = state.pageAt(0)!!.textContent()!!.blocks.flatMap { it.lines }
+                val on = onTestUiThread {
+                    lines.flatMap { line -> line.charEdges.toList().map { state.displayToViewport(0, it, (line.bounds.bottom + line.bounds.top) / 2)!! } }
+                }.minBy { (it - Offset(200f, 200f)).getDistance() }
+                drag(on, on + Offset(60f, 0f), type = PointerType.Mouse)
+                assertNotNull(state.selection, "$layout: the mouse selected nothing")
+                val pan = state.panOffset
+                val swipe = Offset(300f, 200f) to Offset(150f, 200f)
+                drag(swipe.first, swipe.second)
+                assertNull(state.selection, "$layout: the swipe left the selection")
+                assertEquals(pan, state.panOffset, "$layout: the swipe that cleared the selection moved the page")
+                drag(swipe.first, swipe.second)
+                assertTrue(state.panOffset.x < pan.x - 50f, "$layout: the next swipe did not move the page")
+            }
+        }
+    }
 }

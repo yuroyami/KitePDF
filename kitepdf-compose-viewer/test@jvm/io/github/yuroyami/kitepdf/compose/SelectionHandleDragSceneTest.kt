@@ -235,10 +235,13 @@ class SelectionHandleDragSceneTest {
             scene.sendPointerEvent(PointerEventType.Press, away, type = PointerType.Touch)
             assertFalse(state.selectionInProgress, "a press on bare paper grabs no thumb")
             scene.sendPointerEvent(PointerEventType.Move, away + Offset(20f, 0f), type = PointerType.Touch)
+            assertEquals(line.text, assertNotNull(state.selection).text, "the selection survives an unrelated press")
             scene.sendPointerEvent(PointerEventType.Release, away + Offset(20f, 0f), type = PointerType.Touch)
             driver.pumpFrames(2)
 
-            assertEquals(line.text, assertNotNull(state.selection).text, "the selection survives an unrelated press")
+            // It was a swipe, and one that a selection holds still clears it. It did so before too, but
+            // only after the time that a double tap has.
+            assertNull(state.selection, "the swipe left the selection")
         }
     }
 
