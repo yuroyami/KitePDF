@@ -33,4 +33,13 @@ class PlainTextLayoutTest {
         )
         assertEquals("Every word", page.extractText())
     }
+
+    @Test
+    fun plain_text_keeps_a_script_on_its_line() {
+        // TeX raises an exponent of 7 points by 3.6 points and lowers an index by 1.5.
+        val page = page("BT /F1 10 Tf 72 700 Td (x) Tj /F1 7 Tf 5 3.6 Td (2) Tj /F1 10 Tf 3.9 -3.6 Td ( and y) Tj /F1 7 Tf 27.2 -1.5 Td (1) Tj ET")
+        assertEquals("x2 and y1", page.extractText())
+        // Two lines of small print set close keep their own lines.
+        assertEquals("one\ntwo", page("BT /F1 10 Tf 72 700 Td (one) Tj 20 -4 Td (two) Tj ET").extractText())
+    }
 }

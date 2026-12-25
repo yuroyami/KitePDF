@@ -418,7 +418,10 @@ public object TextExtractor {
             if (at == null || before == null || at.chain == before.chain || nextLineAsked) return
             if (at.vx * before.vx + at.vy * before.vy < RedrawnText.SAME_DIRECTION) return
             val off = abs((at.lineX - before.lineX) * at.vy - (at.lineY - before.lineY) * at.vx)
-            if (off > at.size * BASELINE_TOLERANCE) {
+            // A script is smaller than its text and lies farther off its baseline than two lines of one size may.
+            val larger = max(at.size, before.size)
+            val script = min(at.size, before.size) <= larger * StructuredTextTuning.SCRIPT_SIZE
+            if (off > larger * if (script) SCRIPT_TOLERANCE else BASELINE_TOLERANCE) {
                 if (breaks == 0 && heldBreaks == 0) lineBreak()
                 return
             }
@@ -910,6 +913,9 @@ public object TextExtractor {
 
     /** How far a baseline moves, in ems of the show, before a new line starts: a script stays on its line. */
     private const val BASELINE_TOLERANCE = 0.3
+
+    /** As [BASELINE_TOLERANCE], between two shows of which one is a script: TeX raises an exponent of 7 pt by up to 4.1 pt. */
+    private const val SCRIPT_TOLERANCE = 0.45
 
     private const val MAX_OPS = 20_000_000L
 
