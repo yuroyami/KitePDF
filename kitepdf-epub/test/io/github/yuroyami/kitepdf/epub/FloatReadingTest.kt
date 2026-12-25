@@ -71,6 +71,38 @@ class FloatReadingTest {
     }
 
     @Test
+    fun a_drop_cap_after_a_quotation_mark_reads_between_the_mark_and_the_word() {
+        val html = """<p>“<span style="float:left;font-size:30pt">T</span>he man was born</p>"""
+        assertEquals("“The man was born", copied(html))
+        assertEquals("The", page(html).textContent().words().first().text)
+        assertEquals(listOf("“The man was born"), page(html).readingOrder().map { it.text })
+    }
+
+    @Test
+    fun a_box_inside_a_word_reads_after_the_word() {
+        for (style in listOf("float:right", "float:left", "position:absolute;right:0")) {
+            assertEquals("text, 12 next", copied("""<p>text<span style="$style">12</span>, next</p>"""), style)
+            assertEquals("wording [Pg 12] next", copied("""<p>wor<span style="$style">[Pg 12]</span>ding next</p>"""), style)
+            assertEquals("a wording [Pg 12]", copied("""<p>a wor<span style="$style">[Pg 12]</span>ding</p>"""), style)
+            assertEquals("word 12 next", copied("""<p>word<span style="$style">12</span> next</p>"""), style)
+        }
+        // A break ends a word though it is no character of the text.
+        assertEquals("one\nThe end", copied("""<p>one<br/><span style="float:left">T</span>he end</p>"""))
+    }
+
+    @Test
+    fun a_box_inside_a_word_that_breaks_reads_before_the_word() {
+        val html = """<p style="width:60pt">aa well-<span style="float:right">12</span>known</p>"""
+        assertTrue("well-known" in copied(html), copied(html))
+        assertTrue("12" in copied(html).split(" "), copied(html))
+    }
+
+    @Test
+    fun a_box_between_east_asian_characters_reads_at_its_place() {
+        assertEquals("漢注字", copied("""<p>漢<span style="float:right">注</span>字</p>"""))
+    }
+
+    @Test
     fun a_hidden_drop_cap_stays_silent() {
         val html = """<p><span aria-hidden="true" style="float:left">T</span>he first.</p>"""
         assertEquals(listOf("he first."), page(html).readingOrder().map { it.text })

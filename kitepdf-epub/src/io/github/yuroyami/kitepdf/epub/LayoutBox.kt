@@ -264,11 +264,16 @@ internal class PlacedMath(
     val visible: Boolean = true,
 )
 
-/** A float or an absolute box in the text of a line, whose place there is [x] (#1192). */
+/**
+ * A float or an absolute box in the text of a line, which reads at [x] there (#1192). [before] says how the
+ * text before it joins its own, and [after] how its own joins the text after it.
+ */
 internal class LineAside(
     val box: LayoutBox,
     /** Mutable as [PlacedRun.x] is. */
     var x: Double,
+    val before: KiteLineEnd = KiteLineEnd.SPACE,
+    val after: KiteLineEnd = KiteLineEnd.SPACE,
 )
 
 /** A laid-out line inside a [TextBlockBox]; [yTop] is absolute document-down. */

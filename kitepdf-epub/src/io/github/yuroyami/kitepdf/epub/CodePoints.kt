@@ -43,3 +43,10 @@ internal fun codePointsOf(text: CharSequence): IntArray {
     }
     return if (n == out.size) out else out.copyOf(n)
 }
+
+/** East Asian Width F, W or H and not Hangul: the characters a segment break vanishes between (CSS Text 3, 4.1.3). */
+internal fun eastAsianNoSpace(cp: Int): Boolean =
+    (FontMetrics.isWide(cp) || cp in 0xFF61..0xFFDC || cp in 0xFFE8..0xFFEE) && !hangul(cp)
+
+private fun hangul(cp: Int): Boolean =
+    cp in 0x1100..0x11FF || cp in 0x3130..0x318F || cp in 0xA960..0xA97F || cp in 0xAC00..0xD7FF || cp in 0xFFA0..0xFFDC

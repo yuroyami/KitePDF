@@ -3908,7 +3908,8 @@ public class EpubPage internal constructor(
         }
         fun read(line: PositionedLine, owner: TextBlockBox?, top: Double) {
             fun part(from: Double, to: Double, end: KiteLineEnd) {
-                val part = TextPart(owner, line, from, to, end, top)
+                // A run starts at the end of the one before it but for the rounding.
+                val part = TextPart(owner, line, from - READ_EPSILON, to - READ_EPSILON, end, top)
                 if (line.runs.any { !it.isAnnotation && it.glyphs.isNotEmpty() && part.holds(it.x) } ||
                     line.maths.any { part.holds(it.x) } || line.images.any { part.holds(it.x) }
                 ) out += part
@@ -3931,14 +3932,13 @@ public class EpubPage internal constructor(
                 val own = ArrayList<PositionedLine>()
                 linesOf(b, own)
                 if (aside && own.none { it in shown }) continue
-                val end = if (aside && !b.spaceBefore) KiteLineEnd.NONE else KiteLineEnd.SPACE
-                if (rtl) part(maxOf(from, item.x), to, end) else part(from, minOf(to, item.x), end)
+                if (rtl) part(maxOf(from, item.x), to, item.before) else part(from, minOf(to, item.x), item.before)
                 val before = out.size
                 // A floated span is part of the paragraph's text, so a drop cap and the letters after it are one word.
                 val inText = b.style.fromLine && b is BlockBox && b.children.all { it is TextBlockBox }
                 for (l in own) if (l in shown) { if (inText) read(l, owner, top) else read(l, l.owner, l.yTop) }
                 boxRead = out.size > before
-                if (inText && boxRead) out.last().end = if (b.spaceBefore || b.spaceAfter) KiteLineEnd.SPACE else KiteLineEnd.NONE
+                if (inText && boxRead) out.last().end = item.after
                 if (rtl) to = minOf(to, item.x) else from = maxOf(from, if (aside) item.x else b.x + b.borderBoxWidth)
             }
             val before = out.size
@@ -4125,6 +4125,9 @@ public class EpubPage internal constructor(
     private companion object {
         /** Pen-gap threshold (in em) that reads as a collapsed word space. */
         const val SPACE_GAP_EM = 0.15
+
+        /** How far, in points, rounding may set a run before the place its line is cut at. */
+        const val READ_EPSILON = 1e-6
 
         /** What a frame paints when its document is gone: nothing. */
         val EMPTY_FRAME = PageRender(0.0, emptyList(), emptyList(), emptyList(), 0.0, 0.0, 0.0)

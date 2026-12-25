@@ -179,6 +179,9 @@ internal class BoxLayout(
     /** The inline-blocks that the text block being laid out has laid out, which a second pass over its lines keeps. */
     private var laidCells = HashMap<BlockBox, Pair<Double, BoxMetrics>>()
 
+    /** Where a float or an absolute box reads inside a word of the text block in layout, which cuts the word's run in two (#1192). */
+    private var textCuts: List<Int> = emptyList()
+
     private val pageCb = AbsContainingBlock()
     private var currentCb = pageCb
 
@@ -808,6 +811,8 @@ internal class BoxLayout(
         fun lay(runs: List<InlineRun>) =
             layoutInline(runs, contentW, contentLeft, topY, box.style, box.marker, box.markerColor, box.pageStartOffset, asides)
         layoutAtoms(box.runs, contentW)
+        placeInWords(asides, box.runs)
+        textCuts = asides.filter { it.cutsWord }.map { it.at }
         val floatsAround = activeFloats.size
         var lines = lay(box.runs)
         // A nowrap run holds its line only while the line fits: past the content box of a
@@ -819,6 +824,7 @@ internal class BoxLayout(
             lines = lay(box.runs.map { if (it.noWrap && it.box == null && it.block == null) it.copy(noWrap = false) else it })
         }
         laidCells = outerCells
+        textCuts = emptyList()
         if (asides.isNotEmpty()) hangAsides(box, asides, lines, contentLeft, contentW)
         lines.forEachIndexed { i, ln -> ln.owner = box; ln.ownerIndex = i }
         box.lines = lines
@@ -832,8 +838,10 @@ internal class BoxLayout(
         val blocksAt = placesOfBlocks(box.runs)
         for (a in asides) {
             val line = lines[a.line.coerceAtMost(lines.lastIndex)]
+            val readAt = readingPlace(a, line)
             val x = xInLine(line, a.at, contentLeft, contentW, rtl, blocksAt)
-            line.asides = line.asides + LineAside(a.box, x)
+            val readX = if (readAt == a.at) x else xInLine(line, readAt, contentLeft, contentW, rtl, blocksAt)
+            line.asides = line.asides + LineAside(a.box, readX, a.before, a.after)
             if (a.box.style.cssFloat != CssFloat.NONE) continue
             // The static position of an absolute box: in the text for an inline one, below the text before it for a block (CSS 2.1, 10.3.7).
             if (a.box.style.fromLine) {
@@ -877,6 +885,16 @@ internal class BoxLayout(
         var token = 0
         /** The index of the line that its place is on, from [wrap]. */
         var line = 0
+        /** The word around its place, or the place itself between two words, in code points of the block's text. */
+        var wordStart = at
+        var wordEnd = at
+        /** Whether it reads after that word instead of at its place. */
+        var afterWord = false
+        /** How the text before it joins its own text, and that the text after it (see [LineAside]). */
+        var before = KiteLineEnd.SPACE
+        var after = KiteLineEnd.SPACE
+        /** Whether its place cuts a word in two that read apart from each other. */
+        val cutsWord: Boolean get() = !afterWord && at in wordStart + 1 until wordEnd
     }
 
     private fun asidesIn(runs: List<InlineRun>): List<Aside> {
@@ -888,6 +906,55 @@ internal class BoxLayout(
             at += codePointCount(run.text)
         }
         return out
+    }
+
+    /**
+     * Finds where each of [asides] reads in the text of [runs] (#1192). A box between two words, or
+     * where a word starts, as a drop cap, reads at its place, and so does one after opening
+     * punctuation only and one between two East Asian characters, which need no space. A box inside
+     * any other word, as a page number, reads after the whole word, which stays one.
+     */
+    private fun placeInWords(asides: List<Aside>, runs: List<InlineRun>) {
+        if (asides.isEmpty()) return
+        val text = ArrayList<Int>()
+        // A break is no character, so at the place of a box the runs tell on which side of it the break is.
+        val breaks = HashSet<Int>()
+        val breakBefore = HashSet<LayoutBox>()
+        val breakAfter = HashSet<LayoutBox>()
+        val here = ArrayList<LayoutBox>()
+        var broken = false
+        for (run in runs) {
+            if (run.hardBreak) { breaks += text.size; breakAfter += here; here.clear(); broken = true }
+            run.aside?.let { here += it; if (broken) breakBefore += it }
+            for (cp in codePointsOf(run.text)) { text += cp; here.clear(); broken = false }
+        }
+        fun inWord(cp: Int) = cp != 0xFFFC && !(cp < 0x10000 && cp.toChar().isWhitespace())
+        for (a in asides) {
+            var start = a.at
+            while (start > 0 && (if (start == a.at) a.box !in breakBefore else start !in breaks) && inWord(text[start - 1])) start--
+            var end = a.at
+            while (end < text.size && (if (end == a.at) a.box !in breakAfter else end !in breaks) && inWord(text[end])) end++
+            a.wordStart = start
+            a.wordEnd = end
+            val spaced = a.box.spaceBefore || a.box.spaceAfter
+            val letters = (start until a.at).any { text[it] >= 0x10000 || text[it].toChar().isLetterOrDigit() }
+            val wide = a.at > 0 && a.at > start && eastAsianNoSpace(text[a.at - 1]) || a.at < end && eastAsianNoSpace(text[a.at])
+            a.afterWord = letters && !wide && !spaced && a.at < end
+            val joinsBefore = if (start == a.at) a.at > 0 && text[a.at - 1] == 0xFFFC else !letters || wide
+            a.before = if (joinsBefore && !a.box.spaceBefore) KiteLineEnd.NONE else KiteLineEnd.SPACE
+            a.after = if (spaced || a.afterWord || a.at == end) KiteLineEnd.SPACE else KiteLineEnd.NONE
+        }
+    }
+
+    /**
+     * The place in the block's text where [a] reads on [line]. One inside a word that goes on in the
+     * next line reads before the word, so the halves still join.
+     */
+    private fun readingPlace(a: Aside, line: PositionedLine): Int {
+        if (!a.afterWord) return a.at
+        val lineEnd = line.sourceStart + line.sourceLength
+        val whole = a.wordEnd <= lineEnd || line.end == KiteLineEnd.SPACE || line.end == KiteLineEnd.HARD
+        return if (whole) minOf(a.wordEnd, lineEnd) else a.wordStart
     }
 
     /** The `clear` of a break that ends [runs], with no line after it to go down, or null. */
@@ -4129,10 +4196,12 @@ internal class BoxLayout(
             val glyphs = ArrayList<TextGlyph>()
             val sources = ArrayList<Int>()
             val marks = ArrayList<PlacedRun>()
+            fun cutBefore(k: Int): Boolean = glyphs.isNotEmpty() && textCuts.isNotEmpty() && cells[k - 1].src >= 0 && cells[k].src >= 0 &&
+                textCuts.any { (cells[k - 1].src < it) != (cells[k].src < it) }
             // An image cell always ends a text run, even when glued to a word (#99).
             while (i < cells.size && !isGap(cells[i].cp) && !cells[i].isImage && cells[i].math == null && cells[i].combined == null && cells[i].rubyGroup == c.rubyGroup &&
                 cells[i].href == c.href && cells[i].speech === c.speech && cells[i].ids === c.ids && cells[i].element === c.element &&
-                samePaint(cells[i], c) && cells[i].orientation == c.orientation
+                samePaint(cells[i], c) && cells[i].orientation == c.orientation && !cutBefore(i)
             ) {
                 glyphs.add(glyphFor(cells[i]))
                 sources.add(cells[i].src)
