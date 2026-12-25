@@ -60,7 +60,9 @@ public sealed class KitePattern {
             matrix == other.matrix && paintType == other.paintType &&
             tilingType == other.tilingType && bbox == other.bbox &&
             xStep == other.xStep && yStep == other.yStep &&
-            contentBytes.contentEquals(other.contentBytes)
+            contentBytes.contentEquals(other.contentBytes) &&
+            // Two cells with one text can paint with other colours and patterns of the same names (#1402).
+            resources == other.resources
         override fun hashCode(): Int = 31 * matrix.hashCode() + contentBytes.contentHashCode()
     }
 
