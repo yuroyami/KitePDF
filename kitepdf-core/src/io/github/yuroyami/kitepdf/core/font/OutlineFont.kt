@@ -22,6 +22,10 @@ import kotlin.math.roundToInt
  * Glyph 0 is the empty `.notdef`. The font has CFF outlines (Adobe Technical Notes 5176 and 5177),
  * which hold cubic curves as they are, with a CID for each glyph equal to its number. There is no
  * hinting, because outlines carry none.
+ *
+ * A font cannot hold every outline: a charstring ends at 65,535 bytes and a coordinate at 32,767 units.
+ * A glyph beyond that is empty in the file and keeps its text and its advance. [holds] is false for it,
+ * and what writes the font has to draw [outlineOf] as a path of its own.
  */
 @KiteRawApi
 public class OutlineFont(
@@ -36,7 +40,12 @@ public class OutlineFont(
         require(unitsPerEm in 16..16384) { "A font has 16 to 16384 units per em, not $unitsPerEm" }
     }
 
-    private class Glyph(val outline: KitePath?, val advance: Double, val text: String, val codePoint: Int)
+    private class Glyph(val outline: KitePath?, val advance: Double, val text: String, val codePoint: Int) {
+        val fits = outline == null || fitsCharString(outline)
+
+        /** What the font file draws. */
+        val written: KitePath? get() = if (fits) outline else null
+    }
 
     private val glyphs = ArrayList<Glyph>().apply { add(Glyph(null, 0.0, "", 0)) }
 
@@ -54,8 +63,8 @@ public class OutlineFont(
     /**
      * The number of the glyph that draws [outline] and means [text], added when it is new. [outline]
      * has y up and [unitsPerEm] units to the em, and is null for one that draws nothing, such as a
-     * space. [advance] is in thousandths of the font size, as [TextGlyph.advanceWidth] is; a glyph
-     * that is there already keeps the advance it was added with.
+     * space. [advance] is in thousandths of the font size, as [TextGlyph.advanceWidth] is, and 0 when it
+     * is no finite number; a glyph that is there already keeps the advance it was added with.
      */
     public fun glyph(outline: KitePath?, advance: Double, text: String): Int {
         val shape = outline?.takeIf { !it.isEmpty() }
@@ -67,13 +76,16 @@ public class OutlineFont(
         val gid = glyphs.size
         val codePoint = singleCodePoint(text)?.takeIf { it !in byCodePoint } ?: freePrivateUse()
         byCodePoint[codePoint] = gid
-        glyphs.add(Glyph(shape, advance, text, codePoint))
+        glyphs.add(Glyph(shape, if (advance.isFinite()) advance else 0.0, text, codePoint))
         known.add(gid)
         return gid
     }
 
     /** The outline of glyph [gid], or null when it draws nothing. */
     public fun outlineOf(gid: Int): KitePath? = glyphs[gid].outline
+
+    /** Whether the font file draws glyph [gid] as [outlineOf] has it. False for an outline that is too long or too large for a font. */
+    public fun holds(gid: Int): Boolean = glyphs[gid].fits
 
     /** The advance of glyph [gid], in thousandths of the font size. */
     public fun advanceOf(gid: Int): Double = glyphs[gid].advance
@@ -100,21 +112,25 @@ public class OutlineFont(
             }
         }
 
+    /** The glyphs of the file. The OpenType Sanitizer refuses a CFF program of one glyph, so an empty font gets another empty one. */
+    private fun inFile(): List<Glyph> = if (glyphs.size > 1) glyphs else glyphs + Glyph(null, 0.0, "", 0)
+
     /** The bare CFF program, which a PDF embeds as `CIDFontType0C` (ISO 32000-1, Table 126). Each CID is its glyph's number. */
     public fun toCff(): ByteArray = Cff2Converter.cidKeyed(
         postScriptName,
-        glyphs.map { g ->
+        inFile().map { g ->
             // The width is one more operand of the first operator (Technical Note 5177, 3.1).
             val width = ByteArrayBuilder(4).also { Cff2Converter.num(it, units(g.advance).toDouble()) }.toByteArray()
-            width + Cff2Converter.charString(g.outline)
+            width + Cff2Converter.charString(g.written)
         },
         unitsPerEm,
     )
 
     /** An OpenType font file, for `@font-face` and for XPS. It allows embedding, and holds no time, so equal glyphs give equal bytes. */
     public fun toOpenType(): ByteArray {
+        val glyphs = inFile()
         // An empty glyph has an empty box, which takes no part in the box of the font.
-        val boxes = glyphs.map { it.outline?.bounds() }
+        val boxes = glyphs.map { it.written?.bounds() }
         val drawn = boxes.filterNotNull()
         val left = floor(drawn.minOfOrNull { it.minX } ?: 0.0).toInt()
         val bottom = floor(drawn.minOfOrNull { it.minY } ?: 0.0).toInt()
@@ -208,5 +224,37 @@ public class OutlineFont(
     private companion object {
         /** The start of 2000 in seconds since 1904. A font needs a time, and the same glyphs have to give the same file. */
         const val FIXED_TIME = 0xB492F400.toInt()
+
+        /** The longest charstring that the OpenType Sanitizer takes, which every browser runs over a web font. */
+        const val MAX_CHAR_STRING = 65_535
+
+        /** The bytes of the longest segment: six numbers of five bytes and an operator, after a moveto that a close can make necessary. */
+        const val MAX_SEGMENT = 31 + 11
+
+        /**
+         * Whether a charstring can hold [path]. Every point has to fit the 16 bits of the font's box. A
+         * charstring has the steps between the points (Technical Note 5177, 3.2), and no step is longer
+         * than the path is wide or high.
+         */
+        fun fitsCharString(path: KitePath): Boolean {
+            var left = 0.0; var right = 0.0; var bottom = 0.0; var top = 0.0
+            fun fits(x: Double, y: Double): Boolean {
+                left = minOf(left, x); right = maxOf(right, x); bottom = minOf(bottom, y); top = maxOf(top, y)
+                // False for what is not a number too.
+                return right - left <= 32767.0 && top - bottom <= 32767.0
+            }
+            for (s in path.segments) {
+                val fits = when (s) {
+                    is KitePath.Segment.MoveTo -> fits(s.x, s.y)
+                    is KitePath.Segment.LineTo -> fits(s.x, s.y)
+                    is KitePath.Segment.QuadTo -> fits(s.x1, s.y1) && fits(s.x2, s.y2)
+                    is KitePath.Segment.CurveTo -> fits(s.x1, s.y1) && fits(s.x2, s.y2) && fits(s.x3, s.y3)
+                    KitePath.Segment.Close -> true
+                }
+                if (!fits) return false
+            }
+            // The width is one more number in front.
+            return path.segments.size <= (MAX_CHAR_STRING - 6) / MAX_SEGMENT || Cff2Converter.charString(path).size + 5 <= MAX_CHAR_STRING
+        }
     }
 }

@@ -435,12 +435,15 @@ internal class XpsListWriter(private val draft: XpsPageDraft, private val list: 
     private class Line(val font: XpsOutlinePart, val em: Double, val matrix: KiteMatrix, val fill: String, val opacity: String, val glyphs: ArrayList<Placed>) {
         val end: Double get() = glyphs.last().let { it.pen + it.advance }
 
+        /** Whether it draws nothing and is there for a search. */
+        val isHidden: Boolean get() = fill.length == 9 && fill.startsWith("#00")
+
         /** Takes [next] in when it goes on where this line ends, or ends where it starts, as a line of right-to-left words does. */
         fun goOnWith(next: Line): Boolean {
             if (next.font !== font || next.fill != fill || opacity.isNotEmpty() || next.opacity.isNotEmpty() || abs(next.em - em) > 1e-4 * em) return false
             if (abs(next.matrix.a - matrix.a) > 1e-5 || abs(next.matrix.b - matrix.b) > 1e-5 || abs(next.matrix.c - matrix.c) > 1e-5 || abs(next.matrix.d - matrix.d) > 1e-5) return false
             // What shows through would show twice where two glyphs overlap.
-            if (fill.length == 9 && !fill.startsWith("#00")) return false
+            if (fill.length == 9 && !isHidden) return false
             val back = matrix.invert() ?: return false
             val dx = back.transformX(next.matrix.e, next.matrix.f) / em * 100
             val dy = back.transformY(next.matrix.e, next.matrix.f) / em * 100
@@ -503,6 +506,7 @@ internal class XpsListWriter(private val draft: XpsPageDraft, private val list: 
         val em = line.em
         val m = line.matrix
         draft.fonts += part
+        loose(line, out)
         val straight = abs(m.a - 1) <= 1e-6 && abs(m.d - 1) <= 1e-6 && abs(m.b) <= 1e-6 && abs(m.c) <= 1e-6
         val matrix = if (straight) null else m.markup()
         for ((rtl, all) in directions(withGaps(line))) {
@@ -538,6 +542,21 @@ internal class XpsListWriter(private val draft: XpsPageDraft, private val list: 
             out.add(" Fill=\"").add(line.fill).add("\"").add(line.opacity)
             if (matrix != null) out.add(" RenderTransform=\"").add(matrix).add("\"")
             out.add("/>")
+        }
+    }
+
+    /** The glyphs of [line] that its font cannot hold, as paths. */
+    private fun loose(line: Line, out: XpsMarkup) {
+        if (line.isHidden) return
+        val font = line.font.font
+        val percent = line.em / 100
+        val scale = line.em / font.unitsPerEm
+        for (g in line.glyphs) {
+            if (g.gid == NO_GLYPH || font.holds(g.gid)) continue
+            // The space of a line has y down, and that of an outline y up.
+            val data = font.outlineOf(g.gid)?.data(line.matrix.concat(KiteMatrix(scale, 0.0, 0.0, -scale, g.x * percent, -g.y * percent)), evenOdd = false)
+            if (data.isNullOrEmpty()) continue
+            out.add("<Path Data=\"").add(data).add("\" Fill=\"").add(line.fill).add("\"").add(line.opacity).add("/>")
         }
     }
 

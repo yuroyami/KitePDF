@@ -55,10 +55,14 @@ public class OutlineFonts(private val hostOutlines: ((text: String, spec: FontSp
     /**
      * Puts the glyphs of one `drawGlyphs` call into a font and says where each goes. The parameters
      * are those of [KiteCanvas.drawGlyphs][io.github.yuroyami.kitepdf.core.render.KiteCanvas.drawGlyphs].
-     * Null for a run without glyphs and for one of size zero.
+     * Null for a run without glyphs and for one of size zero. An advance or an offset of a damaged font
+     * that is no finite number counts as 0, so that the rest of the run keeps its place.
+     *
+     * A glyph that [OutlineFont.holds] is false for draws nothing in the font, so its outline has to go
+     * into the document as a path.
      */
     public fun place(glyphs: List<TextGlyph>, fontSize: Double, unitsPerEm: Int, hasOutlines: Boolean, fontSpec: FontSpec, textToDevice: KiteMatrix): OutlineRun? {
-        if (glyphs.isEmpty() || fontSize == 0.0 || fontSize.isNaN()) return null
+        if (glyphs.isEmpty() || fontSize == 0.0 || !fontSize.isFinite()) return null
         val units = if (hasOutlines) unitsPerEm else 1000
         val font = fontFor(fontSpec, units, glyphs.size)
         val scale = fontSize / units
@@ -70,9 +74,9 @@ public class OutlineFonts(private val hostOutlines: ((text: String, spec: FontSp
         val placed = glyphs.map { g ->
             val outline = if (hasOutlines) g.outline else hostOutline(g.text, fontSpec)
             val gid = font.glyph(if (fit == 1.0) outline else outline?.scaled(fit), g.advanceWidth, g.text)
-            val advance = g.advanceWidth * fontSize / 1000.0 + g.advanceAdjust
-            val x = pen + if (hasOutlines) g.xOffset * scale else 0.0
-            val y = if (hasOutlines) g.yOffset * scale else 0.0
+            val advance = (g.advanceWidth * fontSize / 1000.0).orZero() + g.advanceAdjust.orZero()
+            val x = pen + if (hasOutlines) (g.xOffset * scale).orZero() else 0.0
+            val y = if (hasOutlines) (g.yOffset * scale).orZero() else 0.0
             pen += advance
             PlacedGlyph(gid, x * sign, y * sign, advance * sign)
         }
@@ -111,6 +115,8 @@ public class OutlineFonts(private val hostOutlines: ((text: String, spec: FontSp
             KitePath.Segment.Close -> s
         }
     })
+
+    private fun Double.orZero(): Double = if (isFinite()) this else 0.0
 
     private companion object {
         val SUBSET = Regex("^[A-Z]{6}\\+")

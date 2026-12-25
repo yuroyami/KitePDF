@@ -65,6 +65,7 @@ internal class DrawingFonts(options: () -> PdfDrawingOptions, private val alloc:
             val text = font.textOf(gid)
             if (text.isNotEmpty() && text != "\u0000") unicode[gid] = plainLetters(text).let { if (it == text) it else displayOrder(it) }
             widthOf(font, gid).let { counts[it] = (counts[it] ?: 0) + 1 }
+            if (!font.holds(gid)) continue
             val b = font.outlineOf(gid)?.bounds() ?: continue
             left = minOf(left, b.minX * em); bottom = minOf(bottom, b.minY * em)
             right = maxOf(right, b.maxX * em); top = maxOf(top, b.maxY * em)

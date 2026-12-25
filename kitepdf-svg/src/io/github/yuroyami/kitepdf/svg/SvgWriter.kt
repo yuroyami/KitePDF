@@ -688,13 +688,15 @@ internal class SvgWriter(private val options: SvgOptions, private val bounds: Ki
         if (options.text == SvgTextMode.Text) {
             // Inside a mask too: a browser draws the text of a mask as any other.
             texts.write(out, runs, paint)
+            if (items[0].alpha > 0.0) writeOutlines(runs, paint, onlyLoose = true)
             return
         }
         if (items[0].alpha > 0.0) writeOutlines(runs, paint)
         if (options.text == SvgTextMode.OutlinesWithText && gray == null) texts.write(out, runs, " fill-opacity=\"0\"")
     }
 
-    private fun writeOutlines(runs: List<SvgTextRunPart>, paint: String) {
+    /** Fills the outlines of [runs], or with [onlyLoose] those that a font cannot hold. */
+    private fun writeOutlines(runs: List<SvgTextRunPart>, paint: String, onlyLoose: Boolean = false) {
         var i = 0
         while (i < runs.size) {
             val first = runs[i].run
@@ -711,6 +713,7 @@ internal class SvgWriter(private val options: SvgOptions, private val bounds: Ki
                 val dx = if (next == i) 0.0 else back!!.transformX(run.textToDevice.e, run.textToDevice.f)
                 val dy = if (next == i) 0.0 else back!!.transformY(run.textToDevice.e, run.textToDevice.f)
                 for (glyph in run.glyphs) {
+                    if (onlyLoose && run.font.holds(glyph.gid)) continue
                     val id = glyphId(run.font, glyph.gid, digits) ?: continue
                     val x = (dx + glyph.x / scale).toPlainDecimal(digits)
                     val y = (dy + glyph.y / scale).toPlainDecimal(digits)

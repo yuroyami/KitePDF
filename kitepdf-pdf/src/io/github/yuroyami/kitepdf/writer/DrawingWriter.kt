@@ -486,14 +486,17 @@ internal class DrawingWriter(
             if (columns != null) lastColumn = run.textToDevice
             else if (run.glyphs.size > 1 && item.glyphs.any { standsInColumn(it.text) } && lastColumn?.turnsAs(run.textToDevice) == true) lastColumn = null
             if (columns == null) show(run) else for (part in columns) show(run, part)
+            if (run.glyphs.any { !run.font.holds(it.gid) }) { endText(); outlines(run, onlyLoose = true) }
         }
         if (!covers) endText()
     }
 
-    private fun outlines(run: OutlineRun) {
+    /** Fills the outlines of [run], or with [onlyLoose] those that its font cannot hold. */
+    private fun outlines(run: OutlineRun, onlyLoose: Boolean = false) {
         val scale = run.fontSize / run.font.unitsPerEm
         var any = false
         for (g in run.glyphs) {
+            if (onlyLoose && run.font.holds(g.gid)) continue
             val outline = run.font.outlineOf(g.gid) ?: continue
             if (paths.write(outline, run.textToDevice.concat(KiteMatrix(scale, 0.0, 0.0, scale, g.x, g.y)), PathUse.Fill)) any = true
         }
