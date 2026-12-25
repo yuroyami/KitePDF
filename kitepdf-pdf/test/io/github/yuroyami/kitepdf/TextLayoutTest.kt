@@ -223,4 +223,36 @@ class TextLayoutTest {
         assertEquals(listOf("abcdef", "next"), page.structuredText.plainText.lines().filter { it.isNotEmpty() })
         assertEquals("abcdef\nnext", page.extractText())
     }
+
+    @Test
+    fun a_big_first_letter_leaves_the_lines_beside_it_apart() {
+        val beside = listOf("he first line stands high", "second line stands below", "third line stands on it")
+        // Three lines beside an initial on the baseline of the third, then two beside a number between them.
+        val capital = "BT /F1 44 Tf 72 672 Td (T) Tj ET " + column(100, beside)
+        val read = page(capital).structuredText.plainText.lines().filter { it.isNotEmpty() }
+        assertEquals(3, read.size, "$read")
+        for (line in beside) assertEquals(1, read.count { line in it }, "$line in $read")
+        val number = "BT /F1 30 Tf 72 690 Td (42) Tj ET BT /F1 11 Tf 106 703 Td (goals in one season) Tj ET BT /F1 11 Tf 106 684 Td (and no red card at all) Tj ET"
+        assertEquals(setOf("42", "goals in one season", "and no red card at all"), page(number).structuredText.plainText.lines().filter { it.isNotEmpty() }.toSet())
+    }
+
+    @Test
+    fun a_page_of_many_words_takes_a_time_that_grows_with_their_number() {
+        // Each second word is a script beside its base, in lines of 100.
+        fun time(lines: Int): Long {
+            val content = (0 until lines).joinToString(" ") { i ->
+                "BT 1 0 0 1 20 ${40000 - 14 * i} Tm " + List(50) { "/F1 10 Tf (ab) Tj /F1 6 Tf 3 Ts (2) Tj 0 Ts 16 0 Td" }.joinToString(" ") + " ET"
+            }
+            return (0 until 3).minOf {
+                val page = page(content)
+                val start = kotlin.time.TimeSource.Monotonic.markNow()
+                assertEquals(lines, page.structuredText.blocks.sumOf { it.lines.size })
+                start.elapsedNow().inWholeMilliseconds
+            }
+        }
+        time(20)
+        val few = time(40)
+        val many = time(200)
+        assertTrue(many < 13 * maxOf(few, 10L), "five times the words took $many ms after $few ms")
+    }
 }

@@ -276,6 +276,9 @@ internal object StructuredTextTuning {
     /** The largest size of a superscript or subscript, as a part of the size of the text it stands by. */
     const val SCRIPT_SIZE = 0.85
 
+    /** The smallest size of a script, in the same measure. An initial over two lines is 2.7 times its text. */
+    const val SCRIPT_SIZE_MIN = 0.45
+
     /** How far the baseline of a script lies from that of its text, at most, in ems of the text. */
     const val SCRIPT_SHIFT = 0.6
 
@@ -801,26 +804,39 @@ internal object StructuredTextExtractor {
      */
     private fun joinScripts(lines: List<PdfTextLine>): List<PdfTextLine> {
         if (lines.size < 2) return lines
-        val spans = lines.map { it.spans.toMutableList() }
+        val sizes = DoubleArray(lines.size) { i -> lines[i].spans.maxOf { it.fontSize } }
+        // The spans of each line in the order of their right edges, made when a script looks for one there.
+        val byRight = arrayOfNulls<List<PdfTextSpan>>(lines.size)
         fun touches(before: PdfTextSpan, s: PdfTextSpan) =
             kotlin.math.abs(s.bounds.left - before.bounds.right) <= before.fontSize * StructuredTextTuning.SCRIPT_GAP
+        fun hasBase(s: PdfTextSpan, line: Int, shift: Double): Boolean {
+            val ends = byRight[line] ?: lines[line].spans.sortedBy { it.bounds.right }.also { byRight[line] = it }
+            val reach = sizes[line] * StructuredTextTuning.SCRIPT_GAP
+            val first = ends.binarySearch { if (it.bounds.right < s.bounds.left - reach) -1 else 1 }.inv()
+            for (k in first until ends.size) {
+                val b = ends[k]
+                if (b.bounds.right > s.bounds.left + reach) return false
+                // The big first letter of a paragraph is no base for the small lines beside it.
+                if (s.fontSize <= b.fontSize * StructuredTextTuning.SCRIPT_SIZE && s.fontSize >= b.fontSize * StructuredTextTuning.SCRIPT_SIZE_MIN &&
+                    shift <= b.fontSize * StructuredTextTuning.SCRIPT_SHIFT && touches(b, s)
+                ) return true
+            }
+            return false
+        }
         fun baseOf(s: PdfTextSpan, own: Int): Int? {
             for (step in intArrayOf(-1, 1)) {
                 var i = own + step
                 while (i in lines.indices) {
-                    val shift = kotlin.math.abs(lines[i].spans[0].origin.second - s.origin.second)
-                    var reach = 0.0
-                    for (b in lines[i].spans) {
-                        reach = maxOf(reach, b.fontSize)
-                        if (s.fontSize <= b.fontSize * StructuredTextTuning.SCRIPT_SIZE && shift <= b.fontSize * StructuredTextTuning.SCRIPT_SHIFT && touches(b, s)) return i
-                    }
+                    val shift = kotlin.math.abs(lines[i].spans[0].baseline - s.baseline)
+                    if (s.fontSize <= sizes[i] * StructuredTextTuning.SCRIPT_SIZE && shift <= sizes[i] * StructuredTextTuning.SCRIPT_SHIFT && hasBase(s, i, shift)) return i
                     // The lines are in order from the top, so the ones after a far one are farther.
-                    if (shift > reach) break
+                    if (shift > sizes[i]) break
                     i += step
                 }
             }
             return null
         }
+        val spans = List(lines.size) { ArrayList<PdfTextSpan>() }
         var moved = false
         for ((own, line) in lines.withIndex()) {
             var before: PdfTextSpan? = null
@@ -829,10 +845,8 @@ internal object StructuredTextExtractor {
                 // A span that follows another of its own line goes where that one went.
                 if (before == null || !touches(before, s)) home = baseOf(s, own)
                 before = s
-                val to = home ?: continue
-                spans[own].remove(s)
-                spans[to].add(s)
-                moved = true
+                if (home != null) moved = true
+                spans[home ?: own].add(s)
             }
         }
         if (!moved) return lines
