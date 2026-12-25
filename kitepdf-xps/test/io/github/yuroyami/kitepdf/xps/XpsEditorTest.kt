@@ -14,6 +14,8 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.measureTime
 
 /** Each edit is saved and opened again. */
 class XpsEditorTest {
@@ -324,5 +326,15 @@ class XpsEditorTest {
         assertEquals(4, XpsDocument.open(bytes).pages.last().hyperlinks.map { (it.target as KiteBookmark.Page).pageIndex }.single())
         val markup = ZipReader(bytes).readText("Documents/2/FixedDocument.fdoc")!!
         for (name in listOf("a&quot;&lt;b", "c&quot;d")) assertContains(markup, " Name=\"$name\"/>")
+    }
+
+    /** What lies below the levels that are kept is a flat row, which cost the square of its length. */
+    @Test
+    fun an_outline_that_only_goes_down_is_read_in_one_go() {
+        val entries = List(300_000) { Triple("${it + 1}", "$it", "#n") }
+        var made = 0
+        val took = measureTime { assertEquals(listOf(65), outlineTree(entries) { _, _, children: List<Int> -> made++; 1 + (children.maxOrNull() ?: 0) }) }
+        assertEquals(entries.size, made)
+        assertTrue(took < 10.seconds, "$took")
     }
 }
