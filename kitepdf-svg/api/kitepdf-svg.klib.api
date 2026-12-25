@@ -121,6 +121,8 @@ final class io.github.yuroyami.kitepdf.svg/SvgCanvas : io.github.yuroyami.kitepd
 
     final val height // io.github.yuroyami.kitepdf.svg/SvgCanvas.height|{}height[0]
         final fun <get-height>(): kotlin/Double // io.github.yuroyami.kitepdf.svg/SvgCanvas.height.<get-height>|<get-height>(){}[0]
+    final val recolors // io.github.yuroyami.kitepdf.svg/SvgCanvas.recolors|{}recolors[0]
+        final fun <get-recolors>(): kotlin/Boolean // io.github.yuroyami.kitepdf.svg/SvgCanvas.recolors.<get-recolors>|<get-recolors>(){}[0]
     final val resolvesGlyphOutlines // io.github.yuroyami.kitepdf.svg/SvgCanvas.resolvesGlyphOutlines|{}resolvesGlyphOutlines[0]
         final fun <get-resolvesGlyphOutlines>(): kotlin/Boolean // io.github.yuroyami.kitepdf.svg/SvgCanvas.resolvesGlyphOutlines.<get-resolvesGlyphOutlines>|<get-resolvesGlyphOutlines>(){}[0]
     final val width // io.github.yuroyami.kitepdf.svg/SvgCanvas.width|{}width[0]
@@ -473,6 +475,8 @@ final class io.github.yuroyami.kitepdf.svg/SvgPage : io.github.yuroyami.kitepdf.
         final fun <get-hyperlinks>(): kotlin.collections/List<io.github.yuroyami.kitepdf.core/KiteLink> // io.github.yuroyami.kitepdf.svg/SvgPage.hyperlinks.<get-hyperlinks>|<get-hyperlinks>(){}[0]
     final val motion // io.github.yuroyami.kitepdf.svg/SvgPage.motion|{}motion[0]
         final fun <get-motion>(): io.github.yuroyami.kitepdf.core/KiteMotion? // io.github.yuroyami.kitepdf.svg/SvgPage.motion.<get-motion>|<get-motion>(){}[0]
+    final val pointsPerUnit // io.github.yuroyami.kitepdf.svg/SvgPage.pointsPerUnit|{}pointsPerUnit[0]
+        final fun <get-pointsPerUnit>(): kotlin/Double // io.github.yuroyami.kitepdf.svg/SvgPage.pointsPerUnit.<get-pointsPerUnit>|<get-pointsPerUnit>(){}[0]
 
     final fun displayToDeviceBase(): io.github.yuroyami.kitecanvas.vector/KiteMatrix // io.github.yuroyami.kitepdf.svg/SvgPage.displayToDeviceBase|displayToDeviceBase(){}[0]
     final fun readingOrder(): kotlin.collections/List<io.github.yuroyami.kitepdf.core/KiteReadingItem> // io.github.yuroyami.kitepdf.svg/SvgPage.readingOrder|readingOrder(){}[0]
