@@ -159,6 +159,7 @@ internal class SvgStyles(
         private val BLEND_MODES = setOf(
             "normal", "multiply", "screen", "overlay", "darken", "lighten", "color-dodge", "color-burn",
             "hard-light", "soft-light", "difference", "exclusion", "hue", "saturation", "color", "luminosity",
+            "plus-lighter",
         )
 
         /** How deep an at-rule in an at-rule is read. */

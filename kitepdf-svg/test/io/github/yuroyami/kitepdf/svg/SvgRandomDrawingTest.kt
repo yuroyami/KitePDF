@@ -22,20 +22,20 @@ internal object RandomDrawing {
     const val HEIGHT = 40
     private val page = KiteRectangle(0.0, 0.0, 60.0, 40.0)
 
-    fun of(seed: Int): KiteCanvas.() -> Unit {
-        val parts = Random(seed).let { random -> List(5) { part(random, 0) } }
+    fun of(seed: Int, modes: List<KiteBlendMode> = KiteBlendMode.entries): KiteCanvas.() -> Unit {
+        val parts = Random(seed).let { random -> List(5) { part(random, 0, modes) } }
         return {
             fillPath(box(0.0, 0.0, 60.0, 40.0), KiteMatrix.IDENTITY, RgbColor.WHITE, evenOdd = false)
             for (part in parts) part()
         }
     }
 
-    fun svg(seed: Int): ByteArray =
-        SvgCanvas(60.0, 40.0, SvgOptions(unit = SvgUnit.Pixels, pixelsPerPoint = 1.0)).apply(of(seed)).toByteArray()
+    fun svg(seed: Int, modes: List<KiteBlendMode> = KiteBlendMode.entries): ByteArray =
+        SvgCanvas(60.0, 40.0, SvgOptions(unit = SvgUnit.Pixels, pixelsPerPoint = 1.0)).apply(of(seed, modes)).toByteArray()
 
     private fun box(x: Double, y: Double, w: Double, h: Double) = KitePath.Builder().apply { rectangle(x, y, w, h) }.build()
 
-    private fun part(random: Random, depth: Int): KiteCanvas.() -> Unit {
+    private fun part(random: Random, depth: Int, modes: List<KiteBlendMode>): KiteCanvas.() -> Unit {
         val x = random.nextInt(-5, 45).toDouble()
         val y = random.nextInt(-5, 30).toDouble()
         val w = random.nextInt(1, 50).toDouble()
@@ -46,7 +46,7 @@ internal object RandomDrawing {
             lineTo(x + w / 2 - (w / 2) % 1, y + h / 2 - (h / 2) % 1); lineTo(x, y + h / 2 - (h / 2) % 1); close()
         }.build()
         val alpha = listOf(1.0, 0.7, 0.4).random(random)
-        val mode = if (random.nextInt(3) == 0) KiteBlendMode.entries.random(random) else KiteBlendMode.Normal
+        val mode = if (random.nextInt(3) == 0) modes.random(random) else KiteBlendMode.Normal
         val color = RgbColor(random.nextDouble(), random.nextDouble(), random.nextDouble())
         val other = RgbColor(random.nextDouble(), random.nextDouble(), random.nextDouble())
         val isolated = random.nextBoolean()
@@ -54,8 +54,8 @@ internal object RandomDrawing {
         val bbox = if (random.nextInt(4) == 0) KiteRectangle(x, y, x + w, y + h) else page
         val kind = if (random.nextBoolean()) SoftMask.Kind.Alpha else SoftMask.Kind.Luminosity
         val what = if (depth > 5) 0 else random.nextInt(10)
-        val inside = if (what < 4) emptyList() else List(random.nextInt(1, 4)) { part(random, depth + 1) }
-        val mask: KiteCanvas.() -> Unit = if (what != 9) ({}) else part(random, maxOf(depth + 1, 4))
+        val inside = if (what < 4) emptyList() else List(random.nextInt(1, 4)) { part(random, depth + 1, modes) }
+        val mask: KiteCanvas.() -> Unit = if (what != 9) ({}) else part(random, maxOf(depth + 1, 4), modes)
         val shading = KiteShading.Axial(
             KiteColorSpace.DeviceRGB, null, null, doubleArrayOf(x, y, x + w, y), doubleArrayOf(0.0, 1.0),
             KiteFunction.Type2(doubleArrayOf(0.0, 1.0), null, doubleArrayOf(color.r, color.g, color.b), doubleArrayOf(other.r, other.g, other.b), 1.0), true, true,

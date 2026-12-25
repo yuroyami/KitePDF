@@ -1,5 +1,6 @@
 package io.github.yuroyami.kitepdf.svg
 
+import io.github.yuroyami.kitecanvas.vector.KiteBlendMode
 import io.github.yuroyami.kitecanvas.vector.KiteMatrix
 import io.github.yuroyami.kitepdf.PdfDocument
 import io.github.yuroyami.kitepdf.core.KitePage
@@ -161,7 +162,7 @@ class SvgPageRoundTripTest {
     fun librsvg_draws_random_drawings_too() {
         rsvg.orOracle("rsvg-convert of librsvg")
         val failures = ((0 until 120) + 245).mapNotNull { seed ->
-            val svg = RandomDrawing.svg(seed)
+            val svg = RandomDrawing.svg(seed, rsvgModes)
             val direct = picture(seed)
             val worst = ImageDiff.compare(blurred(rsvg("random-$seed", svg, direct.width, direct.height)), blurred(direct)).largestTileError
             if (worst > 0.02) "$seed: ${"%.3f".format(worst)}" else null
@@ -170,9 +171,12 @@ class SvgPageRoundTripTest {
     }
 
     private fun picture(seed: Int): BufferedImage {
-        val raster = KiteRasterCanvas(RandomDrawing.WIDTH, RandomDrawing.HEIGHT).apply(RandomDrawing.of(seed)).toRaster()
+        val raster = KiteRasterCanvas(RandomDrawing.WIDTH, RandomDrawing.HEIGHT).apply(RandomDrawing.of(seed, rsvgModes)).toRaster()
         return BufferedImage(raster.width, raster.height, BufferedImage.TYPE_INT_ARGB).also { it.setRGB(0, 0, raster.width, raster.height, raster.pixels, 0, raster.width) }
     }
+
+    /** librsvg knows the modes of Compositing and Blending 1, and not plus-lighter of level 2. */
+    private val rsvgModes = KiteBlendMode.entries - KiteBlendMode.Plus
 
     private val rsvg: File? = Oracles.program("rsvg-convert")
 

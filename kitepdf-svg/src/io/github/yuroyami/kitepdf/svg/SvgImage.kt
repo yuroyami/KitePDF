@@ -2551,6 +2551,8 @@ public class SvgImage private constructor(
             "saturation" -> KiteBlendMode.Saturation
             "color" -> KiteBlendMode.Color
             "luminosity" -> KiteBlendMode.Luminosity
+            // Compositing and Blending 2, 6.1.
+            "plus-lighter" -> KiteBlendMode.Plus
             else -> KiteBlendMode.Normal
         }
 
