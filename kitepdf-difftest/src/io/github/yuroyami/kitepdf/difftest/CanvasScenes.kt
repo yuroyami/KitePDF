@@ -393,6 +393,21 @@ public object CanvasScenes {
             val ligature = glyphs("H", serif).single().copy(text = "ffi")
             drawGlyphs(listOf(a, other, a, ligature), 30.0, 1000, true, serif, m.concat(baseline(10.0, 40.0)), RgbColor.BLACK)
         },
+        // A font file takes neither of the two outlines in the middle, one for its size and one for its length (#1412).
+        scene("text-too-large-for-a-font", 160.0, 60.0, text = "abcd") { m ->
+            val large = path { moveTo(0.0, 0.0); lineTo(40_000.0, 0.0); lineTo(20_000.0, 40_000.0); close() }
+            // A comb of 10,000 teeth, too thin to see one by one.
+            val long = path {
+                moveTo(0.0, 0.0)
+                for (i in 0 until 10_000) { lineTo(i * 3.0 + 1.5, 30_000.0 + i % 7); lineTo(i * 3.0 + 3.0, 30_000.0) }
+                lineTo(30_000.0, 0.0); close()
+            }
+            val small = path { rectangle(0.0, 0.0, 12_000.0, 12_000.0) }
+            val glyphs = listOf("a" to small, "b" to large, "c" to long, "d" to small).map { (text, outline) ->
+                TextGlyph(0, 1, 1, text, if (outline === small) 1000.0 else 2700.0, outline, isWordSpace = false)
+            }
+            drawGlyphs(glyphs, 18.0, 16_384, true, FontSpec(KiteFontFamily.SansSerif, bold = false, italic = false, name = "Huge"), m.concat(KiteMatrix(1.0, 0.0, 0.0, -1.0, 5.0, 55.0)), blue)
+        },
         scene("text-of-2048-units", text = "Em") { m ->
             val large = glyphs("Em", serif, 800.0).map { g ->
                 g.copy(outline = KitePath(g.outline!!.segments.map { s ->

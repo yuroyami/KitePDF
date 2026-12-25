@@ -1,9 +1,13 @@
 package io.github.yuroyami.kitepdf.svg
 
+import io.github.yuroyami.kitecanvas.vector.KiteBlendMode
 import io.github.yuroyami.kitecanvas.vector.KiteMatrix
 import io.github.yuroyami.kitecanvas.vector.KitePath
 import io.github.yuroyami.kitepdf.core.KiteRectangle
 import io.github.yuroyami.kitepdf.core.compression.KiteGzip
+import io.github.yuroyami.kitepdf.core.font.FontSpec
+import io.github.yuroyami.kitepdf.core.font.KiteFontFamily
+import io.github.yuroyami.kitepdf.core.font.TextGlyph
 import io.github.yuroyami.kitepdf.core.render.KiteCanvas
 import io.github.yuroyami.kitepdf.core.render.KiteDisplayList
 import io.github.yuroyami.kitepdf.core.render.KiteRasterCanvas
@@ -68,6 +72,19 @@ class SvgExportTest {
         assertFailsWith<IllegalArgumentException> { SvgOptions(pixelsPerPoint = 0.0) }
         assertFailsWith<IllegalArgumentException> { SvgOptions(jpegQuality = 101) }
         assertFailsWith<IllegalArgumentException> { SvgCanvas(0.0, 5.0) }
+    }
+
+    @Test
+    fun a_glyph_that_a_font_cannot_hold_is_a_path_beside_the_text() {
+        fun square(size: Double) = KitePath.Builder().apply { rectangle(0.0, 0.0, size, size) }.build()
+        val glyphs = listOf("a" to square(500.0), "b" to square(50_000.0)).map { (text, outline) -> TextGlyph(0, 1, 1, text, 600.0, outline, isWordSpace = false) }
+        val spec = FontSpec(KiteFontFamily.Serif, bold = false, italic = false, name = "Huge")
+        val svg = SvgCanvas(200.0, 100.0, SvgOptions(text = SvgTextMode.Text)).apply {
+            drawGlyphs(glyphs, 1.0, 1000, true, spec, KiteMatrix(1.0, 0.0, 0.0, -1.0, 0.0, 90.0), RgbColor.BLACK, 1.0, KiteBlendMode.Normal)
+        }.toByteArray().decodeToString()
+        assertTrue(">ab</text>" in svg, svg)
+        assertEquals(1, Regex("<path id=").findAll(svg).count(), "the letter that the font holds is only text: $svg")
+        assertEquals(1, Regex("<use ").findAll(svg).count(), svg)
     }
 
     private fun blob(cx: Double, cy: Double, r: Double, turn: Double): KitePath = KitePath.Builder().apply {
