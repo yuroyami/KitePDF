@@ -574,6 +574,8 @@ public class EpubScriptSession(
 
         /** The style of each element from the document element down to [el], in the script's tree. */
         private fun stylesTo(el: KiteXmlNode.Element): List<ComputedStyle> {
+            // The rules are those of the last layout, so a style sheet that changed since needs a new one.
+            if (dom.sheetsChanged()) layoutForMeasure()
             val document = document
             val versions = listOf(dom.version, document.chapterVersionOf(chapter), if (frame == null) 0 else document.frameVersionOf(chapter, frame))
             val current = cascade?.takeIf { it.document === document && it.versions == versions }
@@ -1627,7 +1629,7 @@ public class EpubScriptSession(
 
     public companion object {
         /** The HTML elements whose content comes from outside, which have a size also when they are inline (#1249). */
-        private val REPLACED = setOf("audio", "canvas", "embed", "iframe", "img", "input", "object", "video")
+        private val REPLACED = setOf("audio", "button", "canvas", "embed", "iframe", "img", "input", "object", "select", "textarea", "video")
 
         /** How many failures [failures] keeps. */
         public const val MAX_FAILURES: Int = 100

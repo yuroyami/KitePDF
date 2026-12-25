@@ -159,9 +159,38 @@ internal class ScriptDom(
     var treeVersion: Int = 0
         private set
 
-    private fun changed() {
+    /** How many changes could be to a style sheet: any but one to an attribute of an element that is no `style` and no `link`. */
+    private var sheetVersion: Int = 0
+
+    /** The style sheets of the tree the layout has, and what [sheetsChanged] answered at a [sheetVersion]. */
+    private var laidSheets: List<Any> = emptyList()
+    private var sheetsAnswer: Pair<Int, Boolean> = 0 to false
+
+    private fun changed(sheets: Boolean = true) {
         stateChanged()
         treeVersion++
+        if (sheets) sheetVersion++
+    }
+
+    /** Whether a script changed a style sheet since the last [snapshot], so that the rules of the layout are not those of the tree (#1249). */
+    fun sheetsChanged(): Boolean {
+        if (sheetsAnswer.first != sheetVersion) sheetsAnswer = sheetVersion to (sheets() != laidSheets)
+        return sheetsAnswer.second
+    }
+
+    /** The `style` and `link` elements of the tree, each as its attributes and its text. */
+    private fun sheets(): List<Any> {
+        val out = ArrayList<Any>()
+        walk(root) { n -> if (n is KiteXmlNode.Element && isSheet(n)) { out += n.attrs; for (c in n.children) if (c is KiteXmlNode.Text) out += c.text } }
+        return out
+    }
+
+    private fun isSheet(el: KiteXmlNode.Element): Boolean = el.tag == "style" || el.tag == "link"
+
+    /** Notes that the layout has the style sheets of the tree as it is. */
+    private fun sheetsLaid() {
+        laidSheets = sheets()
+        sheetsAnswer = sheetVersion to false
     }
 
     private fun stateChanged() {
@@ -189,6 +218,7 @@ internal class ScriptDom(
         for (c in root.children) if (c is KiteXmlNode.Element) nameTree(c, root, emptyMap(), relayout = false)
         fillTemplates(listOf(root))
         written.clear()
+        sheetsLaid()
     }
 
     /**
@@ -521,7 +551,7 @@ internal class ScriptDom(
         attributeLists[el] = list
         el.attrs = layoutAttributes(list, el.attrs)
         noteNames(el)
-        changed()
+        changed(sheets = isSheet(el))
     }
 
     /**
@@ -1711,6 +1741,7 @@ internal class ScriptDom(
         fromLayout = from
         toLayout = to
         dirty = false
+        sheetsLaid()
         return out
     }
 

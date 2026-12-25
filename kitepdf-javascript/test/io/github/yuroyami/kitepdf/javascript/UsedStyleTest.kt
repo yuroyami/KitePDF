@@ -89,16 +89,43 @@ class UsedStyleTest {
     /** A length that the style sets on its own takes no layout, so a loop that changes and reads stays in its budget. */
     @Test
     fun a_set_length_is_read_without_a_layout(): TestResult = scriptTest {
-        val markup = "<style>p { margin: 3px 0; padding: 2px; height: 20px; width: 80px }</style>" + (1..200).joinToString("") { "<p>Paragraph $it</p>" }
+        val markup = "<style>p { margin: 3px 0; padding: 2px; height: 20px; width: 80px }</style>" + (1..3000).joinToString("") { "<p>Paragraph $it</p>" }
         val script = """
             var ps = document.querySelectorAll('p'), sum = 0;
-            for (var r = 0; r < 60; r++) for (var i = 0; i < ps.length; i += 10) {
+            for (var r = 0; r < 60; r++) for (var i = 0; i < ps.length; i += 150) {
               ps[i].style.paddingTop = (r % 5) + 'px';
               var s = getComputedStyle(ps[i]);
               sum += parseFloat(s.height) + parseFloat(s.width) + parseFloat(s.marginTop) + parseFloat(s.paddingLeft);
             }
             log(sum);
         """.trimIndent()
-        assertEquals(listOf((60 * 20 * 105).toString()), logOf(scripted(markup, script)))
+        assertEquals(listOf((60 * 20 * 105).toString()), logOf(scripted(markup, script), policy = patient))
+    }
+
+    /** A style sheet that a script changes counts at once, for a length as for a colour (CSSOM View, 6; #1249). */
+    @Test
+    fun a_changed_style_sheet_counts_in_the_same_task(): TestResult = scriptTest {
+        val script = """
+            function read() { var s = getComputedStyle($('#a')); log([s.height, s.marginTop, s.paddingLeft, s.color].join(' ')); }
+            read();
+            $('style').textContent = '#a { height: 30px; margin: 4px; padding: 5px; color: rgb(1, 2, 3) }'; read();
+            var more = document.createElement('style'); more.textContent = '#a { height: 40px }'; document.body.appendChild(more); read();
+            more.firstChild.data = '#a { height: 50px }'; read();
+            more.setAttribute('media', 'print'); read();
+            more.removeAttribute('media'); $('style').remove(); more.remove(); $('#a').style.height = '7px'; read();
+        """.trimIndent()
+        assertEquals(
+            listOf("20px 1px 2px rgb(0, 0, 0)", "30px 4px 5px rgb(1, 2, 3)", "40px 4px 5px rgb(1, 2, 3)", "50px 4px 5px rgb(1, 2, 3)", "30px 4px 5px rgb(1, 2, 3)", "7px 0px 0px rgb(0, 0, 0)"),
+            logOf(scripted("<style>#a { height: 20px; margin: 1px; padding: 2px }</style><div id=\"a\">x</div>", script)),
+        )
+    }
+
+    /** The size that a style sets for a control is the one it reads back, without the border and padding of its look. */
+    @Test
+    fun a_control_reads_its_set_size_back(): TestResult = scriptTest {
+        val markup = "<style>.c { width: 80px; height: 30px }</style>" +
+            "<input class=\"c\"/><textarea class=\"c\"></textarea><select class=\"c\"><option>a</option></select><button class=\"c\">b</button>"
+        val script = "document.querySelectorAll('.c').forEach(function (e) { var s = getComputedStyle(e); log(e.localName + ' ' + s.width + ' ' + s.height); });"
+        assertEquals(listOf("input", "textarea", "select", "button").map { "$it 80px 30px" }, logOf(scripted(markup, script)))
     }
 }
