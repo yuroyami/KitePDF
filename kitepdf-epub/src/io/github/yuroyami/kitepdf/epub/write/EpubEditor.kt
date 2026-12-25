@@ -254,7 +254,10 @@ public class EpubEditor internal constructor(internal val changes: BookChanges) 
         book.rename(from, to)
     }
 
-    /** Takes out every file that no chapter, style sheet or other used file leads to, and answers their paths. */
+    /**
+     * Takes out every file that no chapter, style sheet or other used file leads to, and answers their
+     * paths. A file that another rendition in the same container lists stays.
+     */
     public fun removeUnusedResources(): List<String> = changes.removeUnused()
 
     /** Adds a style sheet at [path] and a link to it in [chapters], or in all of them. */

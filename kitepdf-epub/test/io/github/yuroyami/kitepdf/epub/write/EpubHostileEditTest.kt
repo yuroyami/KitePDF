@@ -79,6 +79,42 @@ class EpubHostileEditTest {
         for (tag in listOf("", "e", "en-", "en--US", "en-abcdefghi", "english word", "12", "toolongname")) assertFalse(PackageMetadata.isLanguageTag(tag), tag)
     }
 
+    /** A container with two renditions, whose packages share the picture. Only the second one shows it. */
+    private fun twoPackages(): ByteArray {
+        fun opf(text: String, more: String) = """<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="u"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+<dc:identifier id="u">x</dc:identifier><dc:title>T</dc:title><dc:language>en</dc:language></metadata>
+<manifest><item id="n" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/><item id="c" href="$text" media-type="application/xhtml+xml"/>
+<item id="p" href="shared.png" media-type="image/png"/>$more</manifest><spine><itemref idref="c"/></spine></package>"""
+        fun page(body: String) = "<html xmlns=\"http://www.w3.org/1999/xhtml\"><head><title>T</title></head><body>$body</body></html>"
+        val container = """<container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles>
+<rootfile full-path="one.opf" media-type="application/oebps-package+xml"/><rootfile full-path="two.opf" media-type="application/oebps-package+xml"/></rootfiles></container>"""
+        return EpubFixtures.storedZip(
+            listOf(
+                "mimetype" to "application/epub+zip", "META-INF/container.xml" to container,
+                "one.opf" to opf("a.xhtml", ""), "two.opf" to opf("b.xhtml", ""),
+                "nav.xhtml" to PackageSkeleton.nav("T", null, listOf(NavNode("A", "a.xhtml", emptyList()))),
+                "a.xhtml" to page("<p>one</p>"), "b.xhtml" to page("<p><img src=\"shared.png\" alt=\"\"/></p>"),
+            ).map { (n, t) -> n to t.encodeToByteArray() } + ("shared.png" to WriteFixtures.png()),
+        )
+    }
+
+    @Test
+    fun a_file_that_another_package_of_the_container_names_stays() {
+        val editor = EpubDocument.open(twoPackages()).edit()
+        assertEquals(emptyList(), editor.removeUnusedResources())
+        val saved = ZipReader(editor.save())
+        assertTrue("shared.png" in saved.names && "href=\"shared.png\"" in saved.read("two.opf")!!.decodeToString())
+    }
+
+    @Test
+    fun a_new_name_reaches_the_other_packages_of_the_container() {
+        val editor = EpubDocument.open(twoPackages()).edit()
+        editor.renameResource("shared.png", "img/map.png")
+        val saved = editor.save()
+        assertTrue("href=\"img/map.png\"" in saved.entry("two.opf"), saved.entry("two.opf"))
+        assertTrue("src=\"img/map.png\"" in saved.entry("b.xhtml"), saved.entry("b.xhtml"))
+    }
+
     @Test
     fun a_less_than_sign_in_a_chapter_is_text() {
         val editor = WriteFixtures.builder().chapter("One", "<p>a</p>").build().let { EpubDocument.open(it).edit() }
