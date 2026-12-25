@@ -115,6 +115,23 @@ class SvgInsideSvgTest {
         drawSvg(image(inner, """width="100" height="100"""")).assertPixel(white, 25, 50)
     }
 
+    /**
+     * The levels of an SVG count on from those of the image that it is in (#1412). A render of 32 levels takes up to
+     * 384 KB of stack in a debug build of Kotlin/Native, and a secondary thread on Apple platforms has 512 KB.
+     */
+    @Test
+    fun an_svg_inside_another_has_only_the_levels_that_are_left() {
+        fun nested(levels: Int, body: String) = "<g>".repeat(levels) + body + "</g>".repeat(levels)
+        val shape = """<rect width="20" height="20" fill="red"/>"""
+        fun picture(levels: Int) = image(svg("""width="20" height="20"""", nested(levels, shape)), """width="100" height="100"""")
+        drawSvg(nested(10, picture(15))).assertPixel(red, 50, 50)
+        drawSvg(nested(10, picture(25))).assertPixel(white, 50, 50)
+        drawSvg(picture(25)).assertPixel(red, 50, 50)
+        val filter = """<filter id="f" x="0" y="0" width="1" height="1"><feImage href="${inBase64(svg("""width="20" height="20"""", nested(25, shape)))}"/></filter>"""
+        drawSvg(filter + """<rect width="100" height="100" filter="url(#f)"/>""").assertPixel(red, 50, 50)
+        drawSvg(filter + nested(10, """<rect width="100" height="100" filter="url(#f)"/>""")).assertPixel(white, 50, 50)
+    }
+
     @Test
     fun the_words_and_links_of_the_svg_are_not_those_of_the_image_around_it() {
         val inner = svg("""width="100" height="50"""", """<a href="https://example.org/in"><text id="t" y="20">inside</text></a>""")

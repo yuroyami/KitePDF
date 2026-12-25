@@ -163,26 +163,27 @@ public class SvgImage private constructor(
         loadResource: ((String) -> ByteArray?)? = null,
     ): Unit = render(canvas, ctm, loadResource, stop = null)
 
-    /** [render] that stops before the next element once [stop] reads true (#370). */
+    /** [render] that stops before the next element once [stop] reads true (#370). [depth] is how deep the walk around this image is already. */
     internal fun render(
         canvas: KiteCanvas,
         ctm: KiteMatrix,
         loadResource: ((String) -> ByteArray?)?,
         stop: KiteCancellation?,
+        depth: Int = 0,
     ) {
         // One budget of elements for the whole render, the <use> instances included (#991).
         val budget = stop as? RenderBudget ?: RenderBudget(stop)
         val vb = viewBox
         if (vb == null || vb[2] <= 0 || vb[3] <= 0) {
             rootPaint = Paint(viewport = ctm, viewportWidth = width, viewportHeight = height)
-            walk(root, ctm, rootPaint, canvas, loadResource, depth = 0, stop = budget)
+            walk(root, ctm, rootPaint, canvas, loadResource, depth, stop = budget)
             return
         }
         val fit = viewBoxFit(vb, width, height, root.attrs["preserveAspectRatio"] ?: root.attrs["preserveaspectratio"])
         if (fit.slice) canvas.pushClip(KitePath.Builder().apply { rectangle(0.0, 0.0, width, height) }.build(), ctm, evenOdd = false)
         try {
             rootPaint = Paint(viewport = ctm, viewportWidth = vb[2], viewportHeight = vb[3])
-            walk(root, compose(ctm, fit.matrix), rootPaint, canvas, loadResource, depth = 0, stop = budget)
+            walk(root, compose(ctm, fit.matrix), rootPaint, canvas, loadResource, depth, stop = budget)
         } finally {
             if (fit.slice) canvas.popClip()
         }
@@ -389,7 +390,7 @@ public class SvgImage private constructor(
         stop: KiteCancellation?,
     ) {
         when (el.tag.lowercase()) {
-            "svg" -> if (depth == 0) {
+            "svg" -> if (el === root) {
                 for (c in el.children) if (c is KiteXmlNode.Element) walk(c, ctm, paint, canvas, load, depth + 1, stop)
             } else {
                 drawNestedSvg(el, ctm, paint, canvas, load, depth, stop)
@@ -398,7 +399,7 @@ public class SvgImage private constructor(
                 for (c in el.children) if (c is KiteXmlNode.Element) walk(c, ctm, paint, canvas, load, depth + 1, stop)
             "switch" -> firstPassingChild(el)?.let { walk(it, ctm, paint, canvas, load, depth + 1, stop) }
             "use" -> drawUse(el, ctm, paint, canvas, load, depth, stop)
-            "image" -> drawImage(el, ctm, paint, canvas, load, stop)
+            "image" -> drawImage(el, ctm, paint, canvas, load, depth, stop)
             "text" -> drawText(el, ctm, paint, canvas, load, depth, stop)
             "path" -> el.attrs["d"]?.let { val path = parsePath(it); paintShape(path, ctm, paint, canvas, load = load, depth = depth, stop = stop); drawMarkers(el, path, ctm, paint, canvas, load, depth, stop) }
             "rect" -> paintShape(rect(el.attrs, paint), ctm, paint, canvas, load = load, depth = depth, stop = stop)
@@ -674,9 +675,6 @@ public class SvgImage private constructor(
         private var elements = 0
         private var spent = false
 
-        /** How many SVGs inside the `<image>`s of others the render is in now. */
-        var nesting = 0
-
         fun take(): Boolean {
             if (++elements <= MAX_RENDER_ELEMENTS) return true
             if (!spent) {
@@ -723,6 +721,7 @@ public class SvgImage private constructor(
         paint: Paint,
         canvas: KiteCanvas,
         load: ((String) -> ByteArray?)?,
+        depth: Int,
         stop: KiteCancellation?,
     ) {
         if (!paint.visible) return
@@ -739,7 +738,7 @@ public class SvgImage private constructor(
         val h = cssH ?: cssW?.let { if (iw > 0.0) it * ih / iw else ih } ?: ih
         val origin = compose(ctm, KiteMatrix.translation(num(el, "x", paint), num(el, "y", paint)))
         val par = el.attrs["preserveAspectRatio"] ?: el.attrs["preserveaspectratio"]
-        drawPicture(picture, w, h, par, origin, paint.opacity, paint.smoothImages, canvas, stop)
+        drawPicture(picture, w, h, par, origin, paint.opacity, paint.smoothImages, canvas, depth, stop)
     }
 
     /**
@@ -749,7 +748,7 @@ public class SvgImage private constructor(
      */
     private fun drawPicture(
         picture: Picture, w: Double, h: Double, par: String?, origin: KiteMatrix, opacity: Double, smooth: Boolean,
-        canvas: KiteCanvas, stop: KiteCancellation?,
+        canvas: KiteCanvas, depth: Int, stop: KiteCancellation?,
     ) {
         if (!(w > 0.0 && h > 0.0) || !w.isFinite() || !h.isFinite()) return
         val drawing = picture.drawing?.inBox(w, h)
@@ -761,7 +760,7 @@ public class SvgImage private constructor(
         if (fit.slice) canvas.pushClip(box(w, h), origin, evenOdd = false)
         try {
             if (drawing != null) {
-                drawing.drawInside(canvas, place, opacity, stop)
+                drawing.drawInside(canvas, place, opacity, depth, stop)
             } else {
                 // The image's unit square has row 0 at v=1, and SVG's y grows down, so the
                 // placement matrix flips y the way a y-down page does.
@@ -776,14 +775,13 @@ public class SvgImage private constructor(
     /**
      * Draws this SVG as the picture of an `<image>` in another, in the secure static mode of SVG
      * Integration, 2.2.5: nothing moves, no script runs and no other file is read (#1399). Its
-     * elements count in the budget of the render that it is a part of.
+     * elements count in the budget of the render that it is a part of, and its levels go on from [depth]:
+     * with levels of its own, two images inside each other overflowed the stack of a small thread (#1412).
      */
-    private fun drawInside(canvas: KiteCanvas, ctm: KiteMatrix, opacity: Double, stop: KiteCancellation?) {
+    private fun drawInside(canvas: KiteCanvas, ctm: KiteMatrix, opacity: Double, depth: Int, stop: KiteCancellation?) {
         // Its links and its words are not those of the image around it, for which it is one picture.
         if (canvas is SvgLinkCanvas) return canvas.fillPath(box(width, height), ctm, RgbColor.BLACK, evenOdd = false)
-        val budget = stop as? RenderBudget ?: RenderBudget(stop)
-        if (budget.nesting >= MAX_NESTING) return
-        budget.nesting++
+        if (depth >= MAX_DEPTH) return
         // An SVG clips what leaves it. One that is opaque in part needs a group, so that its shapes do not show each other.
         canvas.pushClip(box(width, height), ctm, evenOdd = false)
         if (opacity < 1.0) {
@@ -792,11 +790,10 @@ public class SvgImage private constructor(
             )
         }
         try {
-            render(canvas, ctm, loadResource = null, stop = budget)
+            render(canvas, ctm, loadResource = null, stop, depth + 1)
         } finally {
             if (opacity < 1.0) canvas.endTransparencyGroup()
             canvas.popClip()
-            budget.nesting--
         }
     }
 
@@ -2124,7 +2121,7 @@ public class SvgImage private constructor(
         val picture = pictureAt(href, load) ?: return null
         val origin = compose(ctm, KiteMatrix.translation(box[0], box[1]))
         return scope.render {
-            drawPicture(picture, box[2] - box[0], box[3] - box[1], p.preserveAspectRatio, origin, opacity = 1.0, smooth = true, canvas, stop)
+            drawPicture(picture, box[2] - box[0], box[3] - box[1], p.preserveAspectRatio, origin, opacity = 1.0, smooth = true, canvas, depth, stop)
         }
     }
 
@@ -2503,7 +2500,7 @@ public class SvgImage private constructor(
     }
 
     public companion object {
-        /** A `<use>` chain deeper than this is a cycle; stop rather than hang. */
+        /** A `<use>` chain deeper than this is a cycle; stop rather than hang. The SVGs in the `<image>`s of others share it, and it keeps a render inside 512 KB of stack. */
         internal const val MAX_DEPTH = 32
 
         /** The most elements one render walks, every <use> instance counted (#991). */
@@ -2574,9 +2571,6 @@ public class SvgImage private constructor(
             "a" -> generateSequence(el.parent) { it.parent }.any { it.tag.equals("text", ignoreCase = true) }
             else -> false
         }
-
-        /** How deep an SVG in an `<image>` in an SVG can go. */
-        private const val MAX_NESTING = 8
 
         /** How many SVGs an image keeps for its `<image>`s. */
         private const val MAX_DRAWINGS = 64
