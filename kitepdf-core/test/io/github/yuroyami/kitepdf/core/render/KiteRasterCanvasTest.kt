@@ -11,6 +11,7 @@ import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.math.tan
+import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -270,6 +271,58 @@ class KiteRasterCanvasTest {
         knockout.endTransparencyGroup()
         val p = knockout.toRaster()[5, 5]
         assertTrue((p ushr 16 and 0xFF) in 125..130 && (p ushr 8 and 0xFF) in 125..130 && (p and 0xFF) == 255, "half blue over white: ${p.toString(16)}")
+    }
+
+    /** A group that is neither isolated nor knockout, at full strength in Normal, needs no layer (ISO 32000-1, 11.4.8, #1418). */
+    @Test
+    fun a_plain_group_paints_as_its_content_does() {
+        val random = Random(1418)
+        repeat(40) { round ->
+            val seed = random.nextInt()
+            // An alpha a hair under 1 opens the layer and rounds to the same pixels.
+            val (direct, layered) = listOf(1.0, 1.0 - 1e-12).map { alpha ->
+                val r = Random(seed)
+                KiteRasterCanvas(40, 40).also { c ->
+                    c.clear(RgbColor(0.9, 0.8, 0.7))
+                    repeat(3) {
+                        c.pushClip(rect(r.nextInt(10).toDouble(), r.nextInt(10).toDouble(), 28.0, 28.0), KiteMatrix.IDENTITY, evenOdd = false)
+                        c.beginTransparencyGroup(KiteRectangle(0.0, 0.0, 40.0, 40.0), KiteMatrix.IDENTITY, isolated = false, knockout = false, alpha = alpha, blendMode = KiteBlendMode.Normal)
+                        // A clip that the group leaves open ends with it.
+                        c.pushClip(rect(5.0, 5.0, 25.0, 25.0), KiteMatrix.IDENTITY, evenOdd = false)
+                        repeat(4) {
+                            val color = RgbColor(r.nextDouble(), r.nextDouble(), r.nextDouble())
+                            val mode = listOf(KiteBlendMode.Normal, KiteBlendMode.Multiply, KiteBlendMode.Screen)[r.nextInt(3)]
+                            c.fillPath(circle(r.nextDouble(40.0), r.nextDouble(40.0), 4 + r.nextDouble(12.0)), KiteMatrix.IDENTITY, color, evenOdd = false, alpha = r.nextDouble(), blendMode = mode)
+                        }
+                        c.endTransparencyGroup()
+                        c.popClip()
+                    }
+                    c.fillPath(rect(36.0, 36.0, 4.0, 4.0), KiteMatrix.IDENTITY, blue, evenOdd = false)
+                }.toRaster().pixels
+            }
+            for (i in direct.indices) for (shift in listOf(24, 16, 8, 0)) {
+                assertTrue(abs((direct[i] ushr shift and 255) - (layered[i] ushr shift and 255)) <= 1, "round $round, pixel $i: ${direct[i].toUInt().toString(16)}, ${layered[i].toUInt().toString(16)}")
+            }
+            assertEquals(0xFF0000FF.toInt(), direct[38 * 40 + 38], "no clip stays behind")
+        }
+    }
+
+    /** In a knockout group a plain group is one element: its own paints lie over each other (ISO 32000-1, 11.4.6, #1418). */
+    @Test
+    fun a_plain_group_inside_a_knockout_group_is_one_element() {
+        val c = KiteRasterCanvas(10, 10)
+        c.clear(RgbColor.WHITE)
+        val box = KiteRectangle(0.0, 0.0, 10.0, 10.0)
+        val all = rect(0.0, 0.0, 10.0, 10.0)
+        c.beginTransparencyGroup(box, KiteMatrix.IDENTITY, isolated = true, knockout = true, alpha = 1.0, blendMode = KiteBlendMode.Normal)
+        c.fillPath(all, KiteMatrix.IDENTITY, RgbColor(0.0, 1.0, 0.0), evenOdd = false)
+        c.beginTransparencyGroup(box, KiteMatrix.IDENTITY, isolated = false, knockout = false, alpha = 1.0, blendMode = KiteBlendMode.Normal)
+        c.fillPath(all, KiteMatrix.IDENTITY, red, evenOdd = false)
+        c.fillPath(all, KiteMatrix.IDENTITY, blue, evenOdd = false, alpha = 0.5)
+        c.endTransparencyGroup()
+        c.endTransparencyGroup()
+        val p = c.toRaster()[5, 5]
+        assertTrue((p ushr 16 and 255) in 125..130 && (p ushr 8 and 255) <= 1 && (p and 255) in 125..130, "half blue over the red of its own group: ${p.toUInt().toString(16)}")
     }
 
     @Test

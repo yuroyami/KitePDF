@@ -201,6 +201,13 @@ public class KiteRasterCanvas(
     }
 
     override fun beginTransparencyGroup(bbox: KiteRectangle, ctm: KiteMatrix, isolated: Boolean, knockout: Boolean, alpha: Double, blendMode: KiteBlendMode) {
+        val before = Group(surface.mark(), openClips, knockout)
+        // Such a group looks the same painted straight onto what lies under it (ISO 32000-1, 11.4.8, #1418). In a
+        // knockout group its paints would replace each other, so there it is one element, on a layer of its own.
+        val plain = !isolated && !knockout && !knockingOut && alpha >= 1.0 && blendMode == KiteBlendMode.Normal
+        groups.add(before)
+        openClips = 0
+        if (plain) return
         // The group's layer covers its box under the CTM, cut to where it can composite (#842).
         val b = bbox.normalized()
         val box = KitePath.Builder().apply { rectangle(b.left, b.bottom, b.right - b.left, b.top - b.bottom) }.build().bounds(ctm)
@@ -209,9 +216,7 @@ public class KiteRasterCanvas(
         // 11.4.5 and 11.4.8; #759, #1035). The surface does both.
         // Inside a knockout group, the surface also starts the layer from the backdrop of that group and
         // replaces the earlier paints by the shape of the layer (11.4.6, #1386).
-        groups.add(Group(surface.mark(), openClips, knockout))
         surface.pushLayer(alpha, blendMode, box, isolated, knockout)
-        openClips = 0
     }
 
     override fun endTransparencyGroup() {
