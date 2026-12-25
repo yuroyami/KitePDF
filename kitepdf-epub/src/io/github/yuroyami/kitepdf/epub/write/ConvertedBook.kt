@@ -10,6 +10,7 @@ import io.github.yuroyami.kitepdf.core.render.toImageFile
 import io.github.yuroyami.kitepdf.core.text.TextEncoding
 import io.github.yuroyami.kitepdf.core.xml.KiteXml
 import io.github.yuroyami.kitepdf.core.xml.XmlDocument
+import io.github.yuroyami.kitepdf.epub.EpubIdentifier
 import io.github.yuroyami.kitepdf.epub.convert.BookPackager
 import io.github.yuroyami.kitepdf.epub.script.WhatwgUrl
 
@@ -128,7 +129,7 @@ internal class ConvertedBook(private val changes: BookChanges) {
         return if (chapters.size == 1) book.metadata.read().title else "Chapter ${chapters.indexOfFirst { it.shown.path == path } + 1}"
     }
 
-    /** Fields that the source had wrong, and that EPUB does not take: a language that is none, a date in words. */
+    /** Fields that the source had wrong, and that EPUB does not take: a language that is none, a date in words, a UUID that is none. */
     private fun metadata() {
         val was = book.metadata.read()
         val now = book.metadata.read()
@@ -137,6 +138,7 @@ internal class ConvertedBook(private val changes: BookChanges) {
         now.published = was.published?.trim()?.let { d -> if (PackageMetadata.isDate(d)) d else DATE.find(d)?.value }
         now.creators = was.creators.filter { it.name.isNotBlank() }
         now.contributors = was.contributors.filter { it.name.isNotBlank() }
+        now.identifiers = was.identifiers.map { EpubIdentifier(PackageMetadata.repairedIdentifier(it.value), it.scheme) }.filter { it.value.isNotBlank() }
         book.metadata.apply(was, now)
     }
 

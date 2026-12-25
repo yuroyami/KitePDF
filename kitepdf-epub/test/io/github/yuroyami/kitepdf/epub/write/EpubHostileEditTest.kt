@@ -20,6 +20,18 @@ class EpubHostileEditTest {
 <publish-info>$info</publish-info></description><body><section>$body</section></body></FictionBook>""".encodeToByteArray()
 
     @Test
+    fun a_converted_book_with_a_wrong_uuid_opens_and_saves() {
+        for ((written, repaired) in listOf(
+            "urn:uuid:12345" to "12345",
+            "URN:UUID:{00112233-4455-6677-8899-AABBCCDDEEFF}" to "urn:uuid:00112233-4455-6677-8899-AABBCCDDEEFF",
+        )) {
+            val book = EpubDocument.openFb2(fb2("<isbn>$written</isbn>"))
+            assertEquals(listOf(written), book.epubMetadata.identifiers.map { it.value })
+            assertEquals(listOf(repaired), EpubDocument.open(book.edit().save()).epubMetadata.identifiers.map { it.value })
+        }
+    }
+
+    @Test
     fun a_less_than_sign_in_a_chapter_is_text() {
         val editor = WriteFixtures.builder().chapter("One", "<p>a</p>").build().let { EpubDocument.open(it).edit() }
         for ((given, kept) in listOf(
