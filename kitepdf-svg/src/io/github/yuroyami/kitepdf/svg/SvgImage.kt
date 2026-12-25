@@ -455,13 +455,18 @@ public class SvgImage private constructor(
         if (start == null && mid == null && end == null) return
         val vertices = verticesOf(path)
         if (vertices.isEmpty()) return
+        // A marker in the units of the stroke stands on the path where a non-scaling stroke is drawn (SVG 2, 8.13; #1361).
+        val hostVertices = toHostOf(paint, ctm)?.let { verticesOf(transformPath(path, it)) }
         for ((i, v) in vertices.withIndex()) {
             val marker = when (i) {
                 0 -> start
                 vertices.lastIndex -> end
                 else -> mid
             } ?: continue
-            drawMarker(marker, v, i == 0, ctm, paint, canvas, load, depth, stop)
+            val onStroke = hostVertices?.getOrNull(i)
+            val inStroke = (marker.attrs["markerUnits"] ?: marker.attrs["markerunits"])?.trim() != "userSpaceOnUse"
+            if (onStroke != null && inStroke) drawMarker(marker, onStroke, i == 0, paint.viewport, paint, canvas, load, depth, stop)
+            else drawMarker(marker, v, i == 0, ctm, paint, canvas, load, depth, stop)
         }
     }
 
@@ -1005,7 +1010,7 @@ public class SvgImage private constructor(
         val offset = el.attrs["startOffset"] ?: el.attrs["startoffset"]
         val start = offset?.let { raw ->
             // A plain distance counts in the author's length of the path, where it gives one (SVG 2, 11.8.1 and 9.6).
-            val unit = if (raw.trim().endsWith('%')) 1.0 else named?.let(::pathLengthOf)?.let { measured.length / it } ?: 1.0
+            val unit = if (raw.trim().endsWith('%')) 1.0 else named?.let(::pathLengthOf)?.takeIf { it > 0.0 }?.let { measured.length / it } ?: 1.0
             parseLen(raw, paint.units, measured.length) * unit
         } ?: 0.0
         return TextPathPlace(measured, start)
@@ -1380,21 +1385,31 @@ public class SvgImage private constructor(
         }
     }
 
+    /**
+     * The map to the space of the picture's own viewport, where a non-scaling stroke is drawn, once the shape
+     * went through every transform on the way (SVG 2, 8.13; #1361). Null for a stroke that scales.
+     */
+    private fun toHostOf(paint: Paint, ctm: KiteMatrix): KiteMatrix? =
+        if (paint.fixedStroke) paint.viewport.invert()?.let { compose(it, ctm) } else null
+
     private fun strokeShape(
         shape: KitePath, shapeCtm: KiteMatrix, paint: Paint, canvas: KiteCanvas, load: Resources, depth: Int, stop: KiteCancellation?,
     ) {
         // SVG 1.1, 11.4: a stroke width of 0 paints no stroke. The canvas would draw the PDF
         // hairline for it, one device pixel wide (#292).
         if (!paint.visible || shape.segments.isEmpty() || paint.strokeW <= 0.0 || (paint.stroke == null && paint.strokeRef == null)) return
-        // A non-scaling stroke is drawn in the space of the picture's own viewport, where the shape goes
-        // through every transform on the way first (SVG 2, 8.13; #1361).
-        val toHost = if (paint.fixedStroke) paint.viewport.invert()?.let { compose(it, shapeCtm) } else null
+        val toHost = toHostOf(paint, shapeCtm)
         val path = if (toHost == null) shape else transformPath(shape, toHost)
         val ctm = if (toHost == null) shapeCtm else paint.viewport
         // The dashes count in the author's length of the path (SVG 2, 9.6).
         val unit = if (paint.dash == null || paint.pathLength == null) 1.0
         else (MeasuredPath.of(path).length / paint.pathLength).takeIf { it > 0.0 && it.isFinite() } ?: 1.0
-        val dash = if (unit == 1.0) paint.dash else paint.dash?.map { it * unit }
+        val dash = when {
+            // A path of the length 0 scales its dashes without end: the first one that has a length covers all of it.
+            paint.pathLength == 0.0 -> paint.dash?.let { d -> if (d.indexOfFirst { it > 0.0 } % 2 == 1) return else null }
+            unit == 1.0 -> paint.dash
+            else -> paint.dash?.map { it * unit }
+        }
         val dashOffset = paint.dashOffset * unit
         val alpha = paint.opacity * paint.strokeOpacity
         // A gradient stroke fills the outline of the stroke. Its bounding box units are those
@@ -2294,9 +2309,9 @@ public class SvgImage private constructor(
         )
     }
 
-    /** The `pathLength` of [el], or null without a usable one: a negative value is in error, and nothing divides by zero. */
+    /** The `pathLength` of [el], or null without a usable one: a negative value is in error (SVG 2, 9.6). */
     private fun pathLengthOf(el: KiteXmlNode.Element): Double? =
-        (el.attrs["pathLength"] ?: el.attrs["pathlength"])?.trim()?.toDoubleOrNull()?.takeIf { it > 0.0 && it.isFinite() }
+        (el.attrs["pathLength"] ?: el.attrs["pathlength"])?.trim()?.toDoubleOrNull()?.takeIf { it >= 0.0 && it.isFinite() }
 
     /**
      * `stroke-dasharray` (SVG 1.1, 11.4): an odd list repeats to make it even,

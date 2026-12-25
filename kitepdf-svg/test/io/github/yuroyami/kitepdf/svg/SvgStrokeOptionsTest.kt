@@ -37,6 +37,22 @@ class SvgStrokeOptionsTest {
         gradient.assertPixel(white, 50, 60, "gradient")
     }
 
+    /** A marker in the units of a stroke that does not scale stays as large as the stroke is wide (SVG 2, 8.13 and 13.7.1). */
+    @Test
+    fun the_marker_of_a_non_scaling_stroke_keeps_its_size() {
+        fun drawn(units: String) = drawSvg(
+            "<marker id='m' markerWidth='5' markerHeight='5' refY='2.5' $units><rect width='5' height='5' fill='#00f'/></marker>" +
+                "<g transform='scale(10)'><path d='M0 5H5' stroke='#f00' stroke-width='4' vector-effect='non-scaling-stroke' marker-end='url(#m)'/></g>",
+        )
+        val r = drawn("")
+        r.assertPixel(blue, 52, 42)
+        r.assertPixel(blue, 68, 58)
+        r.assertPixel(white, 73, 50)
+        r.assertPixel(white, 60, 65)
+        // One in user units is in those of the shape: 5 by 5 of them.
+        drawn("markerUnits='userSpaceOnUse'").assertPixel(blue, 95, 70)
+    }
+
     @Test
     fun paint_order_puts_the_stroke_under_the_fill() {
         val square = "<rect x='25' y='25' width='50' height='50' fill='#00f' stroke='#f00' stroke-width='20' ORDER/>"
@@ -84,6 +100,8 @@ class SvgStrokeOptionsTest {
         ring.assertPixel(red, 50, 90)
         ring.assertPixel(white, 50, 10)
         // A value in error is no value (SVG 2, 9.6.1).
+        // Any dash of a path that is 0 long reaches its end.
+        drawSvg("<path d='M0 50H100' pathLength='0' stroke-dasharray='5' stroke='#f00' stroke-width='4'/>").let { r -> for (x in 5..95 step 5) r.assertPixel(red, x, 50, "$x") }
         for (bad in listOf("-1", "x")) drawSvg("<path d='M0 50H100' pathLength='$bad' stroke-dasharray='50' stroke='#f00' stroke-width='4'/>").assertPixel(white, 80, 50, bad)
     }
 }
