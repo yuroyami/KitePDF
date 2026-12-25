@@ -349,29 +349,31 @@ public class AndroidNativeCanvas(canvas: AndroidCanvas) : KiteCanvas {
         return Typeface.create(base, style)
     }
 
+    override fun fillShading(shading: KiteShading, ctm: KiteMatrix, clipPath: KitePath?, alpha: Double, blendMode: KiteBlendMode): Unit =
+        asElement(alpha, blendMode) { a, mode -> paintShading(shading, ctm, clipPath, a, mode) }
+
     /**
-     * A shading in a knockout group replaces the earlier paints by its own shape, and a gradient end that
-     * is not extended, or a part outside a mesh, has no shape (ISO 32000-1, 11.4.6 and 8.7.4.5.3). A
-     * replacing paint would erase there too, so the shading paints twice: it takes the earlier paints
-     * away at full strength, then paints over the place (#1072).
+     * Runs [paint], which paints in the alpha and the blend mode it gets, as one element of a knockout
+     * group when one is open. Such an element replaces the earlier paints by its own shape, and the
+     * transparent pixels of an image, a gradient end that is not extended and a part outside a mesh have
+     * no shape (ISO 32000-1, 11.4.6 and 8.7.4.5.3). A replacing paint would erase there too, so the element
+     * paints twice: it takes the earlier paints away at full strength, then paints over the place (#1072, #1395).
      */
-    override fun fillShading(
-        shading: KiteShading, ctm: KiteMatrix, clipPath: KitePath?,
-        alpha: Double, blendMode: KiteBlendMode,
-    ) {
-        if (!knockingOut || shadingBlend != null) return paintShading(shading, ctm, clipPath, alpha, blendMode)
+    private inline fun asElement(alpha: Double, blendMode: KiteBlendMode, paint: (alpha: Double, blendMode: KiteBlendMode) -> Unit) {
+        // A shading can draw as an image, which is a part of the same element.
+        if (!knockingOut || elementBlend != null) return paint(alpha, blendMode)
         try {
-            shadingBlend = AndroidBlendMode.DST_OUT
-            paintShading(shading, ctm, clipPath, 1.0, KiteBlendMode.Normal)
-            shadingBlend = AndroidBlendMode.SRC_OVER
-            paintShading(shading, ctm, clipPath, alpha, KiteBlendMode.Normal)
+            elementBlend = AndroidBlendMode.DST_OUT
+            paint(1.0, KiteBlendMode.Normal)
+            elementBlend = AndroidBlendMode.SRC_OVER
+            paint(alpha, KiteBlendMode.Normal)
         } finally {
-            shadingBlend = null
+            elementBlend = null
         }
     }
 
-    /** How the shading that [fillShading] paints now composites in a knockout group, null outside one. */
-    private var shadingBlend: AndroidBlendMode? = null
+    /** How the element that [asElement] paints now composites in a knockout group, null outside one. */
+    private var elementBlend: AndroidBlendMode? = null
 
     private fun paintShading(
         shading: KiteShading, ctm: KiteMatrix, clipPath: KitePath?,
@@ -555,7 +557,10 @@ public class AndroidNativeCanvas(canvas: AndroidCanvas) : KiteCanvas {
         drawImage(image, ctm, alpha, KiteBlendMode.Normal)
     }
 
-    override fun drawImage(image: KiteImageData, ctm: KiteMatrix, alpha: Double, blendMode: KiteBlendMode) {
+    override fun drawImage(image: KiteImageData, ctm: KiteMatrix, alpha: Double, blendMode: KiteBlendMode): Unit =
+        asElement(alpha, blendMode) { a, mode -> paintImage(image, ctm, a, mode) }
+
+    private fun paintImage(image: KiteImageData, ctm: KiteMatrix, alpha: Double, blendMode: KiteBlendMode) {
         // One sampling policy on every canvas (#122, #123). The ctm maps to this canvas's pixels,
         // and the edges of an unrotated image move outwards onto whole pixels, as in MuPDF (#300).
         val device = gridFitImage(ctm)
@@ -744,7 +749,7 @@ public class AndroidNativeCanvas(canvas: AndroidCanvas) : KiteCanvas {
     private val knockingOut: Boolean get() = groups.lastOrNull()?.knockout == true
 
     private fun Paint.applyPaintBlend(mode: KiteBlendMode) {
-        if (knockingOut) blendMode = shadingBlend ?: AndroidBlendMode.SRC else applyBlendMode(mode)
+        if (knockingOut) blendMode = elementBlend ?: AndroidBlendMode.SRC else applyBlendMode(mode)
     }
 
     override fun endTransparencyGroup() {

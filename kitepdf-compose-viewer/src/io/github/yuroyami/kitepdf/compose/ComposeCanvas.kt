@@ -678,7 +678,10 @@ public class ComposeCanvas internal constructor(
         drawImage(image, ctm, alpha, KiteBlendMode.Normal)
     }
 
-    override fun drawImage(image: KiteImageData, ctm: KiteMatrix, alpha: Double, blendMode: KiteBlendMode) {
+    override fun drawImage(image: KiteImageData, ctm: KiteMatrix, alpha: Double, blendMode: KiteBlendMode): Unit =
+        asElement(alpha, blendMode) { a, mode -> paintImage(image, ctm, a, mode) }
+
+    private fun paintImage(image: KiteImageData, ctm: KiteMatrix, alpha: Double, blendMode: KiteBlendMode) {
         flushText()
         // One sampling policy on every canvas (#122, #123). The ctm maps to this scope's pixels,
         // and the edges of an unrotated image move outwards onto whole pixels, as in MuPDF (#300).
@@ -714,32 +717,35 @@ public class ComposeCanvas internal constructor(
         return ImageDecoder.decodeRaw(rgba, sampling.rasterWidth(image.width), sampling.rasterHeight(image.height))
     }
 
+    override fun fillShading(shading: KiteShading, ctm: KiteMatrix, clipPath: KitePath?, alpha: Double, blendMode: KiteBlendMode): Unit =
+        asElement(alpha, blendMode) { a, mode -> paintShading(shading, ctm, clipPath, a, mode) }
+
     /**
-     * A shading in a knockout group replaces the earlier paints by its own shape, and a gradient end that
-     * is not extended, or a part outside a mesh, has no shape (ISO 32000-1, 11.4.6 and 8.7.4.5.3). A
-     * replacing paint would erase there too, so the shading paints twice: it takes the earlier paints
-     * away at full strength, then paints over the place (#1072).
+     * Runs [paint], which paints in the alpha and the blend mode it gets, as one element of a knockout
+     * group when one is open. Such an element replaces the earlier paints by its own shape, and the
+     * transparent pixels of an image, a gradient end that is not extended and a part outside a mesh have
+     * no shape (ISO 32000-1, 11.4.6 and 8.7.4.5.3). A replacing paint would erase there too, so the element
+     * paints twice: it takes the earlier paints away at full strength, then paints over the place (#1072, #1395).
      */
-    override fun fillShading(
-        shading: KiteShading,
-        ctm: KiteMatrix,
-        clipPath: KitePath?,
-        alpha: Double,
-        blendMode: KiteBlendMode,
-    ) {
-        if (!knockingOut || shadingBlend != null) return paintShading(shading, ctm, clipPath, alpha, blendMode)
+    private inline fun asElement(alpha: Double, blendMode: KiteBlendMode, paint: (alpha: Double, blendMode: KiteBlendMode) -> Unit) {
+        // A shading can draw as an image, which is a part of the same element.
+        if (!knockingOut || elementBlend != null) return paint(alpha, blendMode)
         try {
-            shadingBlend = ComposeBlendMode.DstOut
-            paintShading(shading, ctm, clipPath, 1.0, KiteBlendMode.Normal)
-            shadingBlend = ComposeBlendMode.SrcOver
-            paintShading(shading, ctm, clipPath, alpha, KiteBlendMode.Normal)
+            elementBlend = ComposeBlendMode.DstOut
+            paint(1.0, KiteBlendMode.Normal)
+            elementBlend = ComposeBlendMode.SrcOver
+            paint(alpha, KiteBlendMode.Normal)
         } finally {
-            shadingBlend = null
+            elementBlend = null
         }
     }
 
-    /** How the shading that [fillShading] paints now composites in a knockout group, null outside one. */
-    private var shadingBlend: ComposeBlendMode? = null
+    /** How the element that [asElement] paints now composites in a knockout group, null outside one. */
+    private var elementBlend: ComposeBlendMode? = null
+
+    /** [wholeBounds] as the rectangle that [paintSeparateCircles] takes. */
+    private fun surface(): KiteRectangle =
+        wholeBounds().let { KiteRectangle(it.left.toDouble(), it.top.toDouble(), it.right.toDouble(), it.bottom.toDouble()) }
 
     private fun paintShading(
         shading: KiteShading, ctm: KiteMatrix, clipPath: KitePath?,
@@ -1450,7 +1456,7 @@ public class ComposeCanvas internal constructor(
      */
     private val knockingOut: Boolean get() = groups.lastOrNull()?.knockout == true
 
-    private fun paintBlend(mode: KiteBlendMode): ComposeBlendMode = if (knockingOut) shadingBlend ?: ComposeBlendMode.Src else mode.toCompose()
+    private fun paintBlend(mode: KiteBlendMode): ComposeBlendMode = if (knockingOut) elementBlend ?: ComposeBlendMode.Src else mode.toCompose()
 
     override fun endTransparencyGroup() {
         flushText()
