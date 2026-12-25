@@ -64,7 +64,7 @@ class AwtAnyPageTest {
 
     @Test
     fun a_theme_brings_its_paper_and_its_colours() {
-        val page = svg("""<svg xmlns="http://www.w3.org/2000/svg" width="20" height="10"><rect width="10" height="10"/></svg>""")
+        val page = svg("""<svg xmlns="http://www.w3.org/2000/svg" width="20pt" height="10pt" viewBox="0 0 20 10"><rect width="10" height="10"/></svg>""")
         val image = AwtPdfRasterizer.renderToImage(page, background = Color.GREEN, theme = ReaderTheme.Dark)
         assertEquals(ReaderTheme.Dark.background.opaqueArgb(), image.getRGB(15, 5))
         assertEquals(ReaderTheme.Dark.mapColor(RgbColor.BLACK).opaqueArgb(), image.getRGB(5, 5))
@@ -72,7 +72,7 @@ class AwtAnyPageTest {
 
     @Test
     fun a_background_without_alpha_and_the_pixel_limit_hold_for_any_page() {
-        val page = svg("""<svg xmlns="http://www.w3.org/2000/svg" width="20" height="10"><rect width="10" height="10"/></svg>""")
+        val page = svg("""<svg xmlns="http://www.w3.org/2000/svg" width="20pt" height="10pt" viewBox="0 0 20 10"><rect width="10" height="10"/></svg>""")
         assertEquals(0, AwtPdfRasterizer.renderToImage(page, background = Color(0, 0, 0, 0)).getRGB(15, 5))
         assertFailsWith<IllegalArgumentException> { AwtPdfRasterizer.renderToImage(page, scale = 2.0, maxPixels = 799) }
         assertEquals(40, AwtPdfRasterizer.renderToImage(page, scale = 2.0, maxPixels = 800).width)
