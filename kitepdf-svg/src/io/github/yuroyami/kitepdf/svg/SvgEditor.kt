@@ -192,14 +192,14 @@ public class SvgEditor internal constructor(private val source: ByteArray, priva
         }
         root["viewBox"] = value
         // A size in percent is of the page around the image, and stays.
-        fun side(name: String, pixels: Double) {
+        fun side(name: String, by: Double) {
             val raw = root[name]?.trim() ?: return
-            val unit = raw.takeLastWhile { it.isLetter() || it == '%' }
-            val each = UNITS[unit.lowercase()] ?: return
-            root[name] = number(pixels / each) + unit
+            val unit = raw.takeLastWhile { it.isLetter() }
+            val value = raw.dropLast(unit.length).trim().toDoubleOrNull() ?: return
+            root[name] = number(value * by) + unit
         }
-        side("width", to.width * sx)
-        side("height", to.height * sy)
+        side("width", to.width * sx / w)
+        side("height", to.height * sy / h)
     }
 
     /**
@@ -395,8 +395,5 @@ public class SvgEditor internal constructor(private val source: ByteArray, priva
         /** What stands before the drawing by custom. */
         val NOTES = setOf("title", "desc", "metadata", "namedview", "style")
         val SEPARATOR = Regex("[\\s,]+")
-
-        /** CSS pixels in a unit (CSS Values 3, 6.2). */
-        val UNITS = mapOf("" to 1.0, "px" to 1.0, "pt" to 4.0 / 3.0, "pc" to 16.0, "in" to 96.0, "cm" to 96.0 / 2.54, "mm" to 96.0 / 25.4, "q" to 96.0 / 101.6)
     }
 }

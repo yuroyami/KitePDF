@@ -209,6 +209,12 @@ class SvgEditorTest {
         val fluid = edit("<svg $ns width=\"100%\" viewBox=\"0 0 400 200\"/>")
         fluid.crop(KiteRectangle(0.0, 0.0, 200.0, 200.0))
         assertEquals("<svg $ns width=\"100%\" viewBox=\"0 0 200 200\"/>", fluid.text())
+        // Every other unit shrinks with the box, one that only the page around the image knows among them.
+        for (unit in listOf("em", "rem", "vw", "EM", "pt", "")) {
+            val sized = edit("<svg $ns width=\"40$unit\" height=\"20$unit\" viewBox=\"0 0 400 200\"/>")
+            sized.crop(KiteRectangle(100.0, 50.0, 200.0, 150.0))
+            assertEquals("<svg $ns width=\"10$unit\" height=\"10$unit\" viewBox=\"100 50 100 100\"/>", sized.text())
+        }
         assertFailsWith<IllegalArgumentException> { fluid.crop(KiteRectangle(0.0, 0.0, 0.0, 5.0)) }
         assertFailsWith<IllegalArgumentException> { fluid.resize(-1.0, 5.0) }
     }
