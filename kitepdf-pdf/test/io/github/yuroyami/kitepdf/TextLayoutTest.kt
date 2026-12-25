@@ -237,6 +237,24 @@ class TextLayoutTest {
     }
 
     @Test
+    fun lines_beside_a_letter_or_a_number_twice_their_size_stay_apart() {
+        fun read(content: String) = page(content).structuredText.plainText.lines().filter { it.isNotEmpty() }
+        // An initial of 2 em on the baseline of the second line, with the text in one show or in one a word.
+        val first = listOf("he first line stands high", "second line stands below")
+        val words = "BT /F1 11 Tf 87 700 Td (he) Tj 15 0 Td (first) Tj 22 0 Td (line) Tj 20 0 Td (stands) Tj ET BT /F1 11 Tf 87 688 Td (second) Tj 40 0 Td (line) Tj ET"
+        for (text in listOf(column(87, first), words)) {
+            val lines = read("BT /F1 22 Tf 72 688 Td (T) Tj ET $text")
+            assertEquals(2, lines.size, "$lines")
+            assertTrue(lines[0].startsWith("he first line stands"), "$lines")
+        }
+        val number = read("BT /F1 24 Tf 72 690 Td (42) Tj ET BT /F1 11 Tf 101 699 Td (goals in one season) Tj ET BT /F1 11 Tf 101 684 Td (and no red card at all) Tj ET")
+        assertEquals(setOf("42", "goals in one season", "and no red card at all"), number.toSet())
+        // A superscript over a subscript joins, and so does a long subscript alone.
+        assertEquals(1, read("BT /F1 12 Tf 72 700 Td (T) Tj /F1 8 Tf 7.4 5 Td (n+1) Tj 0 -8 Td (critical) Tj ET").size)
+        assertEquals(1, read("BT /F1 12 Tf 72 700 Td (T) Tj /F1 8 Tf 7.4 -3 Td (equilibrium) Tj ET").size)
+    }
+
+    @Test
     fun a_word_of_a_tilted_scan_is_found_at_its_place() {
         val lines = listOf("This scanned page is a little", "tilted because the paper went", "through the feeder at an angle", "and nobody turned it back again")
         for (degrees in listOf(-3.0, 2.0, 3.0)) for (turn in listOf(0, 90)) {
