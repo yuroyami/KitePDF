@@ -39,7 +39,11 @@ class PdfCanvasScenesTest {
     @Test
     fun a_drawing_on_a_page_looks_as_it_was_drawn() {
         val failures = CanvasScenes.failures(pictures = pictures?.resolve("forms")) { scene ->
-            val pdf = PdfBuilder().page(scene.width, scene.height) { drawing(0.0, 0.0, scene.width, scene.height, scene.draw) }.build()
+            val pdf = PdfBuilder().page(scene.width, scene.height) {
+                // The page is an isolated group (ISO 32000-1, 11.4.7), so a blend needs a paper that the page paints.
+                setFillGray(1.0).rectangle(0.0, 0.0, scene.width, scene.height).fill()
+                drawing(0.0, 0.0, scene.width, scene.height, scene.draw)
+            }.build()
             PdfDocument.open(pdf).pages.single()
         }
         assertEquals("", failures.joinToString("\n"))
