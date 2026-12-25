@@ -1,6 +1,7 @@
 package io.github.yuroyami.kitepdf.core.parser
 
 import io.github.yuroyami.kitepdf.core.KiteRawApi
+import io.github.yuroyami.kitepdf.core.render.IccProfile
 
 /**
  * Sealed hierarchy of PDF value types (ISO 32000-1 §7.3).
@@ -196,4 +197,12 @@ public data class PdfReference(val objectNumber: Long, val generation: Int) : Pd
 public fun interface IndirectResolver {
     @KiteRawApi
     public fun resolve(ref: PdfReference): PdfObject?
+
+    /**
+     * The ICC profile that the stream [ref] names holds (ISO 32000-1, 8.6.5.5), or null when it
+     * cannot be read. [read] reads it. A document reads each profile once and answers from what it
+     * kept, since a press file names one large profile in each of its forms (#1051). This default
+     * keeps nothing and reads each time.
+     */
+    public fun iccProfile(ref: PdfReference, read: () -> IccProfile?): IccProfile? = read()
 }

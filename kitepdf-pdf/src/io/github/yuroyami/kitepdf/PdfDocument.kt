@@ -10,6 +10,7 @@ import io.github.yuroyami.kitepdf.core.ByteReader
 import io.github.yuroyami.kitepdf.core.KiteLock
 import io.github.yuroyami.kitepdf.core.KiteRawApi
 import io.github.yuroyami.kitepdf.core.currentThreadId
+import io.github.yuroyami.kitepdf.core.render.IccProfile
 import io.github.yuroyami.kitepdf.core.withLock
 import io.github.yuroyami.kitepdf.core.PdfFormatException
 import io.github.yuroyami.kitepdf.core.KiteWrongPasswordException
@@ -416,10 +417,11 @@ public class PdfDocument private constructor(
     }
 
     /**
-     * Drops the decoded images, page operations and fonts this document keeps, as the app that
-     * opened it does once it lets it go (#887). A page read after it decodes again. Safe to call twice.
+     * Drops the decoded images, page operations, fonts and colour profiles this document keeps, as the
+     * app that opened it does once it lets it go (#887). A page read after it decodes again. Safe to call twice.
      */
     override fun close() {
+        lock.withLock { iccProfiles.clear() }
         dropDecodedImageCache()
         dropOperationCache()
         dropFontCache()
@@ -606,6 +608,29 @@ public class PdfDocument private constructor(
             fontCache.clear()
             cachedFontBytes = 0L
         }
+    }
+
+    /** The ICC profiles read last, by the object number of their stream, null for one that cannot be read. */
+    private val iccProfiles = LinkedHashMap<Long, IccProfile?>()
+
+    /** Test hook: ICC profiles read through [iccProfile]. */
+    internal var iccProfileReadCount = 0
+        private set
+
+    /**
+     * The profile of the stream that [ref] names, read once for the document, as its fonts are
+     * (#383), so 200 forms that name one press profile do not inflate it 200 times (#1051).
+     */
+    override fun iccProfile(ref: PdfReference, read: () -> IccProfile?): IccProfile? {
+        val key = ref.objectNumber
+        lock.withLock { if (key in iccProfiles) return iccProfiles.remove(key).also { iccProfiles[key] = it } }
+        val profile = read()
+        lock.withLock {
+            iccProfileReadCount++
+            iccProfiles[key] = profile
+            if (iccProfiles.size > KEPT_ICC_PROFILES) iccProfiles.remove(iccProfiles.keys.first())
+        }
+        return profile
     }
 
     /**
@@ -1229,6 +1254,9 @@ public class PdfDocument private constructor(
 
         /** The default of [operationCacheBudgetBytes]: 16 MB, enough for one dense page or many plain ones. */
         public const val DEFAULT_OPERATION_CACHE_BUDGET_BYTES: Long = 16L * 1024 * 1024
+
+        /** A document names a few profiles at most; one with a table for CMYK takes about a megabyte. */
+        private const val KEPT_ICC_PROFILES = 16
 
         /** The default of [fontCacheBudgetBytes]: 32 MB, enough for one large CJK font and many subset fonts. */
         public const val DEFAULT_FONT_CACHE_BUDGET_BYTES: Long = 32L * 1024 * 1024

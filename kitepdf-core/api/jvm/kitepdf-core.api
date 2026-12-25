@@ -1183,7 +1183,12 @@ public final class io/github/yuroyami/kitepdf/core/font/TtfReader {
 }
 
 public abstract interface class io/github/yuroyami/kitepdf/core/parser/IndirectResolver {
+	public fun iccProfile (Lio/github/yuroyami/kitepdf/core/parser/PdfReference;Lkotlin/jvm/functions/Function0;)Lio/github/yuroyami/kitepdf/core/render/IccProfile;
 	public abstract fun resolve (Lio/github/yuroyami/kitepdf/core/parser/PdfReference;)Lio/github/yuroyami/kitepdf/core/parser/PdfObject;
+}
+
+public final class io/github/yuroyami/kitepdf/core/parser/IndirectResolver$DefaultImpls {
+	public static fun iccProfile (Lio/github/yuroyami/kitepdf/core/parser/IndirectResolver;Lio/github/yuroyami/kitepdf/core/parser/PdfReference;Lkotlin/jvm/functions/Function0;)Lio/github/yuroyami/kitepdf/core/render/IccProfile;
 }
 
 public final class io/github/yuroyami/kitepdf/core/parser/Lexer {
