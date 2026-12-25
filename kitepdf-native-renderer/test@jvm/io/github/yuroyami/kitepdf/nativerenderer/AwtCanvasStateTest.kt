@@ -3,6 +3,9 @@ package io.github.yuroyami.kitepdf.nativerenderer
 import io.github.yuroyami.kitecanvas.pixels.asBufferedImage
 import io.github.yuroyami.kitecanvas.pixels.toBufferedImage
 import io.github.yuroyami.kitepdf.core.KiteRectangle
+import io.github.yuroyami.kitepdf.core.render.KiteCanvas
+import io.github.yuroyami.kitepdf.core.render.KiteRasterCanvas
+import io.github.yuroyami.kitepdf.core.render.RgbColor
 import io.github.yuroyami.kitecanvas.vector.KiteBlendMode
 import io.github.yuroyami.kitecanvas.vector.KiteMatrix
 import io.github.yuroyami.kitecanvas.vector.KitePath
@@ -82,6 +85,28 @@ class AwtCanvasStateTest {
         PdfBlendComposite(KiteBlendMode.Multiply, 1f).createContext(src.colorModel, dst.colorModel, null)
             .compose(src.raster, dst.raster, dst.raster)
         assertEquals(0xFF800000.toInt(), dst.getRGB(0, 0))
+    }
+
+    @Test
+    fun plus_adds_two_layers_as_the_plain_canvas_does() {
+        val square = KitePath.Builder().apply { rectangle(0.0, 0.0, 4.0, 4.0) }.build()
+        // The alphas of the two layers: opaque, translucent, a sum over 1, and nothing under the paint.
+        for ((under, over) in listOf(1.0 to 1.0, 0.25 to 0.5, 0.75 to 0.75, 0.0 to 0.5)) {
+            fun KiteCanvas.paint() {
+                if (under > 0.0) fillPath(square, KiteMatrix.IDENTITY, RgbColor(0.25, 0.5, 0.75), evenOdd = false, alpha = under)
+                fillPath(square, KiteMatrix.IDENTITY, RgbColor(0.5, 0.25, 0.5), evenOdd = false, alpha = over, blendMode = KiteBlendMode.Plus)
+            }
+            val img = BufferedImage(4, 4, BufferedImage.TYPE_INT_ARGB)
+            val g = img.createGraphics()
+            AwtCanvas(g).paint()
+            g.dispose()
+            val plain = KiteRasterCanvas(4, 4).apply { paint() }.toRaster().pixels[5]
+            val awt = img.getRGB(1, 1)
+            for (shift in listOf(24, 16, 8, 0)) {
+                val (a, b) = (plain ushr shift and 0xFF) to (awt ushr shift and 0xFF)
+                assertTrue(kotlin.math.abs(a - b) <= 3, "$under under $over: ${plain.toUInt().toString(16)} and ${awt.toUInt().toString(16)}")
+            }
+        }
     }
 
     @Test

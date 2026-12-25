@@ -1448,6 +1448,7 @@ public class CoreGraphicsCanvas(ctx: CGContextRef) : KiteCanvas {
         KiteBlendMode.Saturation -> CGBlendMode.kCGBlendModeSaturation
         KiteBlendMode.Color -> CGBlendMode.kCGBlendModeColor
         KiteBlendMode.Luminosity -> CGBlendMode.kCGBlendModeLuminosity
+        KiteBlendMode.Plus -> CGBlendMode.kCGBlendModePlusLighter
     }
 
     private companion object {

@@ -995,6 +995,7 @@ public class Canvas2dCanvas(ctx: CanvasRenderingContext2D) : KiteCanvas {
         KiteBlendMode.Saturation -> "saturation"
         KiteBlendMode.Color -> "color"
         KiteBlendMode.Luminosity -> "luminosity"
+        KiteBlendMode.Plus -> "lighter"
     }
 }
 

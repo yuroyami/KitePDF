@@ -1572,6 +1572,7 @@ private fun KiteBlendMode.toComposeBlendMode(): ComposeBlendMode = when (this) {
     KiteBlendMode.Saturation -> ComposeBlendMode.Saturation
     KiteBlendMode.Color -> ComposeBlendMode.Color
     KiteBlendMode.Luminosity -> ComposeBlendMode.Luminosity
+    KiteBlendMode.Plus -> ComposeBlendMode.Plus
 }
 
 /**

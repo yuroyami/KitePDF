@@ -1255,6 +1255,7 @@ public class AndroidNativeCanvas(canvas: AndroidCanvas) : KiteCanvas {
             KiteBlendMode.Saturation -> AndroidBlendMode.SATURATION
             KiteBlendMode.Color -> AndroidBlendMode.COLOR
             KiteBlendMode.Luminosity -> AndroidBlendMode.LUMINOSITY
+            KiteBlendMode.Plus -> AndroidBlendMode.PLUS
         }
     }
 }

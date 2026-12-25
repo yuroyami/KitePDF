@@ -1635,6 +1635,7 @@ public class SkiaCanvas(canvas: SkCanvas) : KiteCanvas {
         KiteBlendMode.Saturation -> SkiaBlendMode.SATURATION
         KiteBlendMode.Color -> SkiaBlendMode.COLOR
         KiteBlendMode.Luminosity -> SkiaBlendMode.LUMINOSITY
+        KiteBlendMode.Plus -> SkiaBlendMode.PLUS
     }
 }
 

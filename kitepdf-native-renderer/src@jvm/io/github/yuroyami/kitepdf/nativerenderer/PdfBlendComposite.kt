@@ -7,6 +7,7 @@ import java.awt.RenderingHints
 import java.awt.image.ColorModel
 import java.awt.image.Raster
 import java.awt.image.WritableRaster
+import kotlin.math.roundToInt
 
 /**
  * Pixel-level Java2D [Composite] implementing PDF's 16 blend modes
@@ -18,6 +19,9 @@ import java.awt.image.WritableRaster
  * Each blend mode applies its formula per-RGB channel, then SrcOver-blends
  * with the supplied [alpha]. Non-separable modes operate in the HSL
  * colour space; we follow the spec formulas literally (§11.3.5.3).
+ *
+ * [KiteBlendMode.Plus] is not a mode of PDF. It adds the two layers, colours times alpha, up to full
+ * (Compositing and Blending 1, 9.1.13).
  */
 internal class PdfBlendComposite(
     private val mode: KiteBlendMode,
@@ -67,6 +71,16 @@ internal class PdfBlendComposite(
                     val dg = dstPx[1] / 255f
                     val db = dstPx[2] / 255f
 
+                    if (mode == KiteBlendMode.Plus) {
+                        val sumA = minOf(1f, srcA + dstA)
+                        fun sum(s: Float, d: Float) = if (sumA > 0f) minOf(1f, srcA * s + dstA * d) / sumA else 0f
+                        out[0] = (sum(sr, dr) * 255).roundToInt().coerceIn(0, 255)
+                        out[1] = (sum(sg, dg) * 255).roundToInt().coerceIn(0, 255)
+                        out[2] = (sum(sb, db) * 255).roundToInt().coerceIn(0, 255)
+                        out[3] = (sumA * 255).roundToInt()
+                        dstOut.setPixel(x, y, out)
+                        continue
+                    }
                     blendInto(sr, sg, sb, dr, dg, db, mode, blendRgb)
                     val br = blendRgb[0]; val bg = blendRgb[1]; val bb = blendRgb[2]
 
@@ -130,6 +144,8 @@ internal class PdfBlendComposite(
                 }
                 KiteBlendMode.Color -> { o[0] = sr; o[1] = sg; o[2] = sb; setLumInPlace(o, lum(dr, dg, db)) }
                 KiteBlendMode.Luminosity -> { o[0] = dr; o[1] = dg; o[2] = db; setLumInPlace(o, lum(sr, sg, sb)) }
+                // The loop adds the layers itself, since the sum is not a mix by alpha.
+                KiteBlendMode.Plus -> { o[0] = sr; o[1] = sg; o[2] = sb }
             }
         }
 
