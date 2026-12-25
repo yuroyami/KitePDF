@@ -34,7 +34,8 @@ internal interface SelectorTree<T : Any> {
 
 /**
  * What a run over a tree that does not change found out about it, so that each question is answered
- * once: where an element stands among its siblings, and which nested lists it matches.
+ * once: where an element stands among its siblings, which nested lists it matches, and where the
+ * earlier compounds of a chain match around it.
  */
 internal class SelectorRound<T : Any>(private val tree: SelectorTree<T>) {
 
@@ -61,6 +62,25 @@ internal class SelectorRound<T : Any>(private val tree: SelectorTree<T>) {
     /** Whether [e] matches the nested [list]. One that looks around can be asked for the same element from many others. */
     fun matches(list: SvgSelector<T>, e: T): Boolean =
         if (list.looksAround) answers.getOrPut(list) { HashMap() }.getOrPut(e) { list.matches(e, this) } else list.matches(e, this)
+
+    private val chains = HashMap<Any, Array<HashMap<T, Boolean>?>>()
+    private var marks = 0
+
+    /** What is known of [chain], one map for each of its [size] compounds. */
+    fun answersOf(chain: Any, size: Int): Array<HashMap<T, Boolean>?> = chains.getOrPut(chain) { arrayOfNulls(size) }
+
+    /** Keeps [answer] for [e] and the compound [at] of a chain. All of them go before they fill the memory, because each can be found again. */
+    fun mark(known: Array<HashMap<T, Boolean>?>, at: Int, e: T, answer: Boolean) {
+        if (++marks > MAX_MARKS) {
+            marks = 1
+            for (all in chains.values) all.fill(null)
+        }
+        (known[at] ?: HashMap<T, Boolean>().also { known[at] = it })[e] = answer
+    }
+
+    private companion object {
+        const val MAX_MARKS = 200_000
+    }
 }
 
 private typealias Test<T> = (T, SelectorRound<T>) -> Boolean
@@ -84,12 +104,12 @@ internal class SvgSelector<T : Any> private constructor(
     private class Complex<T : Any>(val steps: List<Step<T>>, val specificity: Int)
 
     /** Whether [e] matches. Many questions about a tree that stays as it is share one [round]. */
-    fun matches(e: T, round: SelectorRound<T> = SelectorRound(tree)): Boolean = alternatives.any { matches(e, it.steps, round) }
+    fun matches(e: T, round: SelectorRound<T> = SelectorRound(tree)): Boolean = alternatives.any { matches(e, it, round) }
 
     /** The specificity of the strongest alternative that matches [e], or -1 when none does (Selectors 4, 17): ids, then classes, then types, ten bits each. */
     fun specificityFor(e: T, round: SelectorRound<T> = SelectorRound(tree)): Int {
         var best = -1
-        for (c in alternatives) if (c.specificity > best && matches(e, c.steps, round)) best = c.specificity
+        for (c in alternatives) if (c.specificity > best && matches(e, c, round)) best = c.specificity
         return best
     }
 
@@ -98,36 +118,64 @@ internal class SvgSelector<T : Any> private constructor(
         return true
     }
 
+    /** The question whether an element of the compound [at], or one before it in the chain, stands where the combinator after it looks from [from]. [x] is tried next. */
+    private class Ask<T : Any>(val at: Int, val combinator: Char, val from: T, var x: T?) {
+        /** Whether the combinator looks at more than one element. */
+        val walks: Boolean get() = combinator == ' ' || combinator == '~'
+    }
+
     /**
-     * Goes from the last compound to the first with all elements that the part so far can start at. Each
-     * element is tried once for each compound, so a long chain in a deep document stays cheap, and the
-     * call stack does not grow with it.
+     * Goes from the last compound to the first, and tries the nearest element first. A question has one
+     * answer in a tree that stays as it is, and [round] keeps those that come again. So a long chain over
+     * many siblings costs its length times their number for all of them together, and the call stack does
+     * not grow with it.
      */
-    private fun matches(e: T, steps: List<Step<T>>, round: SelectorRound<T>): Boolean {
+    private fun matches(e: T, chain: Complex<T>, round: SelectorRound<T>): Boolean {
+        val steps = chain.steps
         if (!passes(e, steps.last(), round)) return false
-        var starts: List<T> = listOf(e)
-        for (at in steps.lastIndex downTo 1) {
-            val step = steps[at - 1]
-            val tried = HashSet<T>()
-            val found = ArrayList<T>()
-            for (start in starts) when (steps[at].combinator) {
-                '>' -> tree.parent(start)?.let { if (tried.add(it) && passes(it, step, round)) found += it }
-                '+' -> round.placeOf(start).run { all.getOrNull(index - 1) }?.let { if (passes(it, step, round)) found += it }
-                '~' -> {
-                    val place = round.placeOf(start)
-                    var i = place.index - 1
-                    // What was tried before had all of its own earlier siblings tried as well.
-                    while (i >= 0 && tried.add(place.all[i])) { if (passes(place.all[i], step, round)) found += place.all[i]; i-- }
+        if (steps.size == 1) return true
+        fun next(e: T, combinator: Char): T? =
+            if (combinator == '+' || combinator == '~') round.placeOf(e).run { all.getOrNull(index - 1) } else tree.parent(e)
+        fun ask(at: Int, from: T) = steps[at + 1].combinator.let { Ask(at, it, from, next(from, it)) }
+
+        val known = round.answersOf(chain, steps.size)
+        val open = arrayListOf(ask(steps.lastIndex - 1, e))
+        // The answer to the question that was asked last, about the element that the one before it tries.
+        var came: Boolean? = null
+        while (true) {
+            val ask = open.last()
+            var answer: Boolean? = null
+            var last = ask.from
+            while (answer == null) {
+                val x = ask.x
+                var matches = came
+                came = null
+                if (matches == null) {
+                    answer = if (ask.walks) known[ask.at]?.get(last) else null
+                    if (answer != null) break
+                    if (x == null) { answer = false; break }
+                    matches = if (!passes(x, steps[ask.at], round)) false else if (ask.at == 0) true else known[ask.at - 1]?.get(x) ?: break
                 }
-                else -> {
-                    var up = tree.parent(start)
-                    while (up != null && tried.add(up)) { if (passes(up, step, round)) found += up; up = tree.parent(up) }
+                if (matches) answer = true
+                else if (!ask.walks) answer = false
+                else { last = x!!; ask.x = next(last, ask.combinator) }
+            }
+            if (answer == null) { open += ask(ask.at - 1, ask.x!!); continue }
+            // Each element on the way has the same answer. A mark at every few of them is enough to stop the next walk.
+            var walked = 0
+            if (ask.walks) {
+                var y: T? = ask.from
+                while (y != null && y !== ask.x) {
+                    if (walked > 0 && walked % MARK_EVERY == 0) round.mark(known, ask.at, y, answer)
+                    y = next(y, ask.combinator)
+                    walked++
                 }
             }
-            if (found.isEmpty()) return false
-            starts = found
+            open.removeLast()
+            if (open.isNotEmpty() || walked >= MARK_EVERY) round.mark(known, ask.at, ask.from, answer)
+            if (open.isEmpty()) return answer
+            came = answer
         }
-        return true
     }
 
     private class Parser<T : Any>(private val s: String, private val tree: SelectorTree<T>) {
@@ -363,6 +411,9 @@ internal class SvgSelector<T : Any> private constructor(
 
         /** How deep `:not()` and its kind nest. The parser and the matcher call themselves once for each level. */
         private const val MAX_DEPTH = 8
+
+        /** How far apart the marks are that a walk over siblings or ancestors leaves. */
+        private const val MARK_EVERY = 16
 
         private val OLD_PSEUDO_ELEMENTS = setOf("before", "after", "first-line", "first-letter")
 
