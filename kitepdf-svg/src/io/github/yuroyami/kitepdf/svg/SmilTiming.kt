@@ -177,9 +177,29 @@ internal class SmilSchedule(val timed: List<SmilTimed>, inputs: List<SmilInput> 
 
     private class Instance(var time: Long, val source: SmilInterval?, val condition: SmilCondition.Sync?)
 
+    /** A `begin` or an `end` list: the times that the file [written] down, which can be very many, and those that [came] from events and other animations. */
+    private class Times(conditions: List<SmilCondition>) {
+        private val written = conditions.filterIsInstance<SmilCondition.At>().map { it.time }.toLongArray().also { it.sort() }
+        val came = ArrayList<Instance>()
+        val size: Int get() = written.size + came.size
+
+        /** The first time from [from] on, or after it when [strictly], or [SMIL_INDEFINITE] for none. */
+        fun first(from: Long, strictly: Boolean): Long {
+            var low = 0
+            var high = written.size
+            while (low < high) {
+                val mid = (low + high) / 2
+                if (written[mid] < from || (strictly && written[mid] == from)) low = mid + 1 else high = mid
+            }
+            var first = if (low < written.size) written[low] else SMIL_INDEFINITE
+            for (i in came) if (i.time < first && (i.time > from || (!strictly && i.time == from))) first = i.time
+            return first
+        }
+    }
+
     private class State(val timed: SmilTimed) {
-        val begins = ArrayList<Instance>()
-        val ends = ArrayList<Instance>()
+        val begins = Times(timed.begins)
+        val ends = Times(timed.ends)
         val intervals = ArrayList<SmilInterval>()
         var current: SmilInterval? = null
         var begun = false
@@ -200,7 +220,6 @@ internal class SmilSchedule(val timed: List<SmilTimed>, inputs: List<SmilInput> 
 
     init {
         for (s in states) for (begin in listOf(true, false)) for (c in if (begin) s.timed.begins else s.timed.ends) when (c) {
-            is SmilCondition.At -> (if (begin) s.begins else s.ends) += Instance(c.time, null, null)
             is SmilCondition.Sync -> byElement[c.base]?.let { dependents.getOrPut(it) { ArrayList() } += Dependent(s, begin, c) }
             else -> Unit
         }
@@ -219,7 +238,8 @@ internal class SmilSchedule(val timed: List<SmilTimed>, inputs: List<SmilInput> 
         var strictly = last != null && last.begin == last.end
         var used = last?.end
         repeat(s.begins.size + 1) {
-            val begin = s.begins.minOfOrNull { if (it.time > after || (!strictly && it.time == after)) it.time else SMIL_INDEFINITE } ?: return null
+            if (++steps > MAX_STEPS) return null
+            val begin = s.begins.first(after, strictly)
             if (begin == SMIL_INDEFINITE) return null
             val interval = t.interval(begin, endAfter(s, begin, used) ?: return null)
             if (last != null || interval.end > 0 || (begin == 0L && interval.end == 0L)) return interval
@@ -233,9 +253,9 @@ internal class SmilSchedule(val timed: List<SmilTimed>, inputs: List<SmilInput> 
 
     /** The end that the `end` list gives an interval from [begin], indefinite for none, or null when it lets no such interval be. */
     private fun endAfter(s: State, begin: Long, used: Long?): Long? {
-        if (s.timed.ends.isEmpty() && s.ends.isEmpty()) return SMIL_INDEFINITE
-        val end = s.ends.minOfOrNull { if (it.time > begin || (it.time == begin && used != begin)) it.time else SMIL_INDEFINITE } ?: SMIL_INDEFINITE
-        return if (end == SMIL_INDEFINITE && s.ends.isNotEmpty() && s.timed.ends.isNotEmpty() && !s.timed.openEnd) null else end
+        if (s.timed.ends.isEmpty() && s.ends.size == 0) return SMIL_INDEFINITE
+        val end = s.ends.first(begin, strictly = used == begin)
+        return if (end == SMIL_INDEFINITE && s.ends.size > 0 && s.timed.ends.isNotEmpty() && !s.timed.openEnd) null else end
     }
 
     /** Makes [next] the interval of [s] to come, and tells the animations that wait for it. */
@@ -244,7 +264,7 @@ internal class SmilSchedule(val timed: List<SmilTimed>, inputs: List<SmilInput> 
         if (before != null && !s.begun) {
             if (next != null && next.begin == before.begin && next.end == before.end) return
             // It never was, so the times it gave are taken back.
-            dependents[s]?.forEach { d -> (if (d.begin) d.state.begins else d.state.ends).removeAll { it.source === before } }
+            dependents[s]?.forEach { d -> (if (d.begin) d.state.begins else d.state.ends).came.removeAll { it.source === before } }
         }
         s.current = next
         s.begun = false
@@ -254,7 +274,7 @@ internal class SmilSchedule(val timed: List<SmilTimed>, inputs: List<SmilInput> 
     private fun tell(s: State, interval: SmilInterval?, fresh: Boolean) {
         val waiting = dependents[s] ?: return
         for (d in waiting) {
-            val list = if (d.begin) d.state.begins else d.state.ends
+            val list = (if (d.begin) d.state.begins else d.state.ends).came
             if (interval != null) {
                 val time = timeOf(s.timed, interval, d.condition)
                 val known = if (fresh) null else list.firstOrNull { it.source === interval && it.condition === d.condition }
@@ -288,7 +308,7 @@ internal class SmilSchedule(val timed: List<SmilTimed>, inputs: List<SmilInput> 
             val next = resolve(s)
             if (current == null && next == null) return
             replace(s, next)
-        } else if (s.timed.ends.isNotEmpty() || s.ends.isNotEmpty()) {
+        } else if (s.timed.ends.isNotEmpty() || s.ends.size > 0) {
             val end = endAfter(s, current.begin, null) ?: return
             val changed = s.timed.interval(current.begin, end)
             // What is past does not change, so an end that comes late counts now.
@@ -310,9 +330,7 @@ internal class SmilSchedule(val timed: List<SmilTimed>, inputs: List<SmilInput> 
 
     private fun restartOf(s: State, current: SmilInterval): Long {
         if (s.timed.restart != SmilTimed.Restart.ALWAYS || s.begins.size < 2) return SMIL_INDEFINITE
-        var first = SMIL_INDEFINITE
-        for (b in s.begins) if (b.time > s.begunAt && b.time < current.end && b.time < first) first = b.time
-        return first
+        return s.begins.first(s.begunAt, strictly = true).let { if (it < current.end) it else SMIL_INDEFINITE }
     }
 
     /** The time of the next step, or [SMIL_INDEFINITE] when there is none. */
@@ -334,8 +352,8 @@ internal class SmilSchedule(val timed: List<SmilTimed>, inputs: List<SmilInput> 
                 s.begunAt = time
                 s.intervals += current
                 // Times that a finished interval left behind are of no more use.
-                if (s.begins.size > KEPT_TIMES) s.begins.removeAll { it.source != null && it.time < current.begin }
-                if (s.ends.size > KEPT_TIMES) s.ends.removeAll { it.source != null && it.time < current.begin }
+                if (s.begins.came.size > KEPT_TIMES) s.begins.came.removeAll { it.source != null && it.time < current.begin }
+                if (s.ends.came.size > KEPT_TIMES) s.ends.came.removeAll { it.source != null && it.time < current.begin }
             } else {
                 if (time < current.end) {
                     current.end = time
@@ -354,13 +372,13 @@ internal class SmilSchedule(val timed: List<SmilTimed>, inputs: List<SmilInput> 
             fun begin(at: Long) {
                 if (active && s.timed.restart != SmilTimed.Restart.ALWAYS) return
                 if (s.intervals.isNotEmpty() && s.timed.restart == SmilTimed.Restart.NEVER) return
-                s.begins += Instance(at, null, null)
+                s.begins.came += Instance(at, null, null)
                 refresh(s)
                 drain()
             }
             fun end(at: Long) {
                 if (!active) return
-                s.ends += Instance(at, null, null)
+                s.ends.came += Instance(at, null, null)
                 refresh(s)
                 drain()
             }

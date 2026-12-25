@@ -1,6 +1,11 @@
 package io.github.yuroyami.kitepdf.svg
 
+import io.github.yuroyami.kitepdf.core.xml.KiteXmlNode
 import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.measureTime
 
 /**
  * The values of SMIL animations at several times (SMIL 3 timing, SVG Animations 2).
@@ -814,4 +819,20 @@ class SvgSmilAnimationTest {
         1 = 50 | rgb(128, 128, 128)
         """,
     )
+
+    /** Two hundred thousand times cost a sort and a walk: looking through all of them for each took minutes. */
+    @Test
+    fun a_very_long_list_of_begins_is_read_once() {
+        val element = KiteXmlNode.Element("animate", emptyMap(), mutableListOf())
+        val times = List(200_000) { SmilCondition.At(-1_000_000L * (it + 1)) } + SmilCondition.At(3_000_000)
+        fun animation(begins: List<SmilCondition>) = SmilTimed(element, begins, emptyList(), 1_000, null, null, 0, SMIL_INDEFINITE, SmilTimed.Restart.ALWAYS, freeze = false)
+        val took = measureTime {
+            val past = SmilSchedule(listOf(animation(times)))
+            assertEquals(3_000_000, past.startTime(0, 0))
+            val ahead = SmilSchedule(listOf(animation(times.map { SmilCondition.At(-it.time) })))
+            ahead.advance(60_000_000_000)
+            assertEquals(60_000, ahead.intervals(0).size)
+        }
+        assertTrue(took < 20.seconds, "$took")
+    }
 }
