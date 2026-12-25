@@ -576,9 +576,13 @@ public class SvgImage private constructor(
         return Viewport(el, x, y, w, h, content, paint.copy(viewportWidth = vb?.get(2) ?: w, viewportHeight = vb?.get(3) ?: h, useSize = null))
     }
 
+    /** The [name] side of a viewport that [el] gives, or null when it gives none it can use: auto, junk, or a negative length, which counts as auto (SVG 2, 7). Chrome draws nothing for that one. */
+    private fun viewportSide(el: KiteXmlNode.Element, name: String, paint: Paint, whole: Double): Double? =
+        el.attrs[name]?.let { lengthIn(it, paint.units, whole) }?.takeIf { it >= 0.0 && it.isFinite() }
+
     /** The viewport of the nested svg [el], or null when it has no area. */
     private fun nestedViewport(el: KiteXmlNode.Element, paint: Paint): Viewport? {
-        fun size(name: String, whole: Double): Double = el.attrs[name]?.let { parseLen(it, paint.units, whole) } ?: whole
+        fun size(name: String, whole: Double): Double = viewportSide(el, name, paint, whole) ?: whole
         return viewportOf(
             el, num(el, "x", paint), num(el, "y", paint),
             paint.useSize?.width ?: size("width", paint.viewportWidth), paint.useSize?.height ?: size("height", paint.viewportHeight), paint,
@@ -592,7 +596,7 @@ public class SvgImage private constructor(
      * [paint] is the use's. Null when it has no area.
      */
     private fun symbolViewport(el: KiteXmlNode.Element, symbol: KiteXmlNode.Element, paint: Paint): Viewport? {
-        fun size(name: String, whole: Double): Double = el.attrs[name]?.let { parseLen(it, paint.units, whole) } ?: whole
+        fun size(name: String, whole: Double): Double = viewportSide(el, name, paint, whole) ?: whole
         val own = resolvePaint(symbol, paint, container = true).copy(useTargets = paint.useTargets + symbol)
         return viewportOf(
             symbol, num(el, "x", paint), num(el, "y", paint), size("width", paint.viewportWidth), size("height", paint.viewportHeight), own,

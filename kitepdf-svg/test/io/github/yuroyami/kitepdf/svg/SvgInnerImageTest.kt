@@ -107,6 +107,9 @@ class SvgInnerImageTest {
         wide.assertPixel(white, 50, 20)
         sprite("").assertPixel(white, 20, 5)
         sprite("width='auto' height='auto'").assertPixel(magenta, 5, 5)
+        // A size that is negative or no length counts as none.
+        for (bad in listOf("-5", "x")) sprite("width='$bad' height='$bad'").assertPixel(magenta, 5, 5, bad)
+        sprite("", size = "width='-5' height='x'").assertPixel(magenta, 90, 90)
         // The size is the referenced svg's alone, not of one inside it.
         val inner = drawSvg("<defs><svg id='s' width='10' height='10'><svg width='5' height='5'><rect width='99' height='99' fill='#f0f'/></svg></svg></defs><use href='#s' width='100' height='100'/>")
         inner.assertPixel(magenta, 3, 3)
