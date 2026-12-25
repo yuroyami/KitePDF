@@ -462,8 +462,11 @@ internal class PackageMetadata(private val opf: XmlDocument) {
     }
 
     private fun removeWithRefinements(e: XmlElement) {
-        for (r in refinementsOf(e)) if (r !== e) removeWithRefinements(r)
-        e.remove(ownLine = true)
+        // What refines it, and what refines that. A damaged package can lead back to where it started.
+        val group = linkedSetOf(e)
+        val queue = arrayListOf(e)
+        while (queue.isNotEmpty()) for (r in refinementsOf(queue.removeAt(queue.lastIndex))) if (group.add(r)) queue += r
+        for (g in group.reversed()) g.remove(ownLine = true)
     }
 
     private fun setSingle(name: String, existing: XmlElement?, value: String?): XmlElement? {
