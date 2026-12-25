@@ -153,7 +153,7 @@ public class AwtCanvas(g: Graphics2D) : KiteCanvas {
         withComposite(blendMode, alpha) {
             g.color = color.toAwt()
             g.stroke = if (dash != null) {
-                BasicStroke(width, cap, join, miter, dash, (dashPhase * pen.dashScale).toFloat().coerceAtLeast(0f))
+                BasicStroke(width, cap, join, miter, dash, awtDashPhase(dash, dashPhase * pen.dashScale))
             } else {
                 BasicStroke(width, cap, join, miter)
             }
@@ -1871,6 +1871,16 @@ internal fun dashCount(shape: java.awt.Shape, dash: FloatArray): Double {
 internal fun awtDash(dashArray: List<Double>?, scale: Double): FloatArray? {
     val d = dashArray?.map { v -> (v * scale).toFloat().let { if (it.isFinite()) it.coerceAtLeast(0f) else 0f } } ?: return null
     return d.takeIf { it.isNotEmpty() && it.any { v -> v > 0f } }?.toFloatArray()
+}
+
+/**
+ * [phase] as the same place in the first period of [dash], since `BasicStroke` refuses a negative
+ * one, which SVG and XPS allow (SVG 2, 13.5.6; #1333). An odd pattern repeats after twice its length.
+ */
+internal fun awtDashPhase(dash: FloatArray, phase: Double): Float {
+    val period = dash.sumOf { it.toDouble() } * (if (dash.size % 2 == 1) 2 else 1)
+    if (!phase.isFinite() || !period.isFinite() || period <= 0.0) return 0f
+    return phase.mod(period).toFloat()
 }
 
 /** Half the side of the square an unclipped shading fills, in the host's user space (#861). */

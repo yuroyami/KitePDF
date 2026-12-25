@@ -12,7 +12,7 @@ import java.awt.image.BufferedImage
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
-/** What Java2D reads in another way than a page means it: the point after a close. */
+/** What Java2D reads in another way than a page means it: the point after a close, and a dash phase below 0. */
 class AwtSubpathTest {
 
     private fun draw(paint: (KiteCanvas) -> Unit): BufferedImage {
@@ -66,5 +66,36 @@ class AwtSubpathTest {
         assertPixel(0, image, 70, 70)
         assertPixel(0xFFFFFF, image, 40, 40)
         assertPixel(0xFFFFFF, image, 10, 10)
+    }
+
+    /** A negative phase is the same place whole periods later (SVG 2, 13.5.6; #1333). */
+    @Test
+    fun a_negative_dash_phase_is_the_same_as_periods_later() {
+        val line = KitePath.Builder().apply { moveTo(5.0, 40.0); lineTo(95.0, 40.0) }.build()
+        fun row(dashes: List<Double>, phase: Double): List<Int> {
+            val image = draw { it.strokePath(line, KiteMatrix.IDENTITY, RgbColor.BLACK, 6.0, dashArray = dashes, dashPhase = phase) }
+            return (0 until 100).map { image.getRGB(it, 40) and 0xFFFFFF }
+        }
+        val two = listOf(10.0, 5.0)
+        assertEquals(row(two, 5.0), row(two, -10.0))
+        assertEquals(row(two, 5.0), row(two, 20.0))
+        assertEquals(0xFFFFFF, row(two, -5.0)[7], "a gap first")
+        assertEquals(0, row(two, -5.0)[12])
+        // Three entries repeat after twice their sum.
+        val three = listOf(10.0, 5.0, 3.0)
+        assertEquals(row(three, 26.0), row(three, -10.0))
+        assertEquals(row(three, 26.0), row(three, 62.0))
+    }
+
+    @Test
+    fun the_slices_of_a_dashed_donut_follow_each_other() {
+        val image = svg(
+            """<g fill="none" stroke-width="20"><circle cx="50" cy="50" r="31.831" stroke="#e00" stroke-dasharray="80 120"/>""" +
+                """<circle cx="50" cy="50" r="31.831" stroke="#0a0" stroke-dasharray="60 140" stroke-dashoffset="-80"/>""" +
+                """<circle cx="50" cy="50" r="31.831" stroke="#00e" stroke-dasharray="60 140" stroke-dashoffset="-140"/></g>""",
+        )
+        assertPixel(0xEE0000, image, 80, 54)
+        assertPixel(0x00AA00, image, 18, 50)
+        assertPixel(0x0000EE, image, 50, 18)
     }
 }

@@ -126,4 +126,22 @@ class XpsRasterTest {
         assertTrue(ink > 8000, "blank output cannot pass")
         assertTrue(mean < 0.025, "mean RGB error $mean; see ${folder.absolutePath}")
     }
+
+    /** ECMA-388, 11.1 allows a negative StrokeDashOffset, which moves the dashes on (#1333). */
+    @Test fun a_negative_dash_offset_moves_the_dashes_on() {
+        fun at(offset: Int, x: Int): Int {
+            val page = XpsDocument.open(XpsFixtures.packageBytes(
+                """<Path Data="M8,40 L180,40" Stroke="#FF000000" StrokeThickness="8" StrokeDashArray="2 1" StrokeDashOffset="$offset"/>""",
+            )).pages.single()
+            val image = BufferedImage(192, 96, BufferedImage.TYPE_INT_RGB)
+            val g = image.createGraphics()
+            g.color = Color.WHITE; g.fillRect(0, 0, 192, 96)
+            page.renderTo(AwtCanvas(g), KiteMatrix.scaling(96.0 / 72.0, 96.0 / 72.0))
+            g.dispose()
+            return image.getRGB(x, 40) and 0xFFFFFF
+        }
+        assertEquals(0xFFFFFF, at(-1, 12), "a gap first")
+        assertEquals(0, at(-1, 24))
+        assertEquals(at(2, 12), at(-1, 12))
+    }
 }
