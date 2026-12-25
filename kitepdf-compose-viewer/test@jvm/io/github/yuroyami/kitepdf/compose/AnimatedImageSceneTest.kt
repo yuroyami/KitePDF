@@ -1,6 +1,9 @@
 package io.github.yuroyami.kitepdf.compose
 
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PixelMap
@@ -101,6 +104,27 @@ class AnimatedImageSceneTest {
         // Three frames of the image pass while the page draws once.
         val slow = KiteRenderSpec.Rasterized(canvasDecorator = { canvas -> Thread.sleep(330); canvas })
         plays(comic(), queued, slow)
+    }
+
+    /** The animation waited for a bitmap of the page, which no slot made any more. */
+    @Test
+    fun a_page_goes_on_when_the_viewer_changes_how_it_draws() = forBothEffectOrders { queued ->
+        val document = comic()
+        lateinit var state: KiteDocViewState
+        var render by mutableStateOf<KiteRenderSpec>(KiteRenderSpec.Rasterized())
+        val (scene, driver) = drivenScene(200, 200, queued) {
+            state = rememberKiteDocViewState(document)
+            KiteDocView(state, Modifier.fillMaxSize(), layout = KiteDocLayout.Paged(), renderSpec = render)
+        }
+        scene.use {
+            state.animateImages = true
+            for (spec in listOf(KiteRenderSpec.Rasterized(), KiteRenderSpec.Vectorized(), KiteRenderSpec.Rasterized())) {
+                driver.pumpUntil { pixels -> pixels.centre(state)?.isGreen() == true }
+                render = spec
+                driver.pumpUntil { pixels -> pixels.centre(state)?.isRed() == true }
+                driver.pumpUntil { pixels -> pixels.centre(state)?.isGreen() == true }
+            }
+        }
     }
 
     @Test
