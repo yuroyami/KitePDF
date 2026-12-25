@@ -38,8 +38,9 @@ internal class PageGrafter(private val editor: PdfEditor) {
         /** Source object number to target number of each object that all copies share. */
         val shared = HashMap<Long, Long>()
 
-        /** The optional content groups among [shared] that the target's `/OCProperties` lists. */
-        val listedLayers = HashSet<Long>()
+        /** The optional content groups among [shared] that the target's `/OCProperties` does not list yet, if the source lists any. */
+        val unlistedLayers = LinkedHashMap<Long, Long>()
+        val hasLayers = "OCProperties" in document.catalog
         val pageNumbers: Set<Long> = document.pages.mapNotNullTo(HashSet()) { it.reference?.objectNumber }
         val form: PdfDictionary? = document.catalog.dict("AcroForm", document)
         val labels: PageLabelTree? = document.catalog.dict("PageLabels", document)?.let { PageLabelTree.parse(it, document) }
@@ -372,6 +373,7 @@ internal class PageGrafter(private val editor: PdfEditor) {
             val mine = own && obj !is PdfStream && type != "OCG" && type != "OCMD" && type != "Font"
             val new = editor.allocateReference().objectNumber
             (if (mine) local else source.shared)[number] = new
+            if (type == "OCG" && source.hasLayers) source.unlistedLayers[number] = new
             queue.addLast(Triple(obj, new, mine))
             return new
         }
@@ -435,7 +437,7 @@ internal class PageGrafter(private val editor: PdfEditor) {
         }
         val joining = fields.filter { !it.attached && it.pages.any(order::contains) }
         if (joining.isNotEmpty()) attach(joining)
-        for (source in sources) if (order.any { sourceOfPage[it] === source }) listLayers(source)
+        for (source in sources) if (source.unlistedLayers.isNotEmpty() && order.any { sourceOfPage[it] === source }) listLayers(source)
     }
 
     private fun attach(joining: List<Field>) = editor.changeForm { form ->
@@ -498,11 +500,8 @@ internal class PageGrafter(private val editor: PdfEditor) {
     /** Adds the copied groups of [source] to the target's `/OCProperties`, in the state they have there (ISO 32000-1, 8.11.4). */
     private fun listLayers(source: Source) {
         val document = source.document
-        val groups = source.shared.filter { (old, _) ->
-            old !in source.listedLayers && (missingAsNull { document.resolve(PdfReference(old, 0)) } as? PdfDictionary)?.getName("Type", document) == "OCG"
-        }
-        if (groups.isEmpty()) return
-        source.listedLayers += groups.keys
+        val groups = LinkedHashMap(source.unlistedLayers)
+        source.unlistedLayers.clear()
         val from = document.catalog.dict("OCProperties", document)?.dict("D", document)
         val off = missingAsNull { document.optionalContent }?.offByDefault.orEmpty()
         editor.changeCatalogDict("OCProperties") { properties ->
