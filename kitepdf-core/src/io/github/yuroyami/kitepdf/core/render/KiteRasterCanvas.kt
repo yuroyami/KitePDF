@@ -180,14 +180,24 @@ public class KiteRasterCanvas(
 
     override fun drawImage(image: KiteImageData, ctm: KiteMatrix, alpha: Double, blendMode: KiteBlendMode) {
         if (ctm.invert() == null) return
-        val sampling = imageSampling(image.width, image.height, ctm, image.interpolate)
+        if (image.kind != KiteImageData.Kind.RAW) return drawPlaceholder(ctm)
+        // An upright image covers whole pixels, as on the other canvases (#300, #1338).
+        val fitted = gridFitImage(ctm)
+        val sampling = imageSampling(image.width, image.height, fitted, image.interpolate)
         val pixels = images.getOrPut(image, sampling, { it.width.toLong() * it.height * 4 }) {
             image.toSampledRgbaBytes(sampling)?.let { bytes ->
                 PixelBuffer.ofBytes(bytes, sampling.rasterWidth(image.width), sampling.rasterHeight(image.height), PixelLayout.RgbaBytes, AlphaKind.Straight)
                     .converted(PixelLayout.ArgbInt, AlphaKind.Premultiplied)
             }
-        } ?: return
-        surface.drawPixels(pixels, ctm.concat(KiteMatrix.forUnitSquare(pixels.width, pixels.height)), alpha, blendMode, sampling.smooth)
+        } ?: return drawPlaceholder(ctm)
+        surface.drawPixels(pixels, fitted.concat(KiteMatrix.forUnitSquare(pixels.width, pixels.height)), alpha, blendMode, sampling.smooth)
+    }
+
+    /** The grey box that stands for an image that did not decode, as every canvas draws it (#184, #1295). */
+    private fun drawPlaceholder(ctm: KiteMatrix) {
+        val box = KitePath.Builder().apply { rectangle(0.0, 0.0, 1.0, 1.0) }.build()
+        fillPath(box, ctm, PLACEHOLDER_FILL, evenOdd = false)
+        strokePath(box, ctm, PLACEHOLDER_EDGE, lineWidth = 0.01)
     }
 
     override fun beginTransparencyGroup(bbox: KiteRectangle, ctm: KiteMatrix, isolated: Boolean, knockout: Boolean, alpha: Double, blendMode: KiteBlendMode) {
@@ -353,6 +363,10 @@ public class KiteRasterCanvas(
 
     private companion object {
         const val BLACK = 0xFF000000.toInt()
+
+        /** The grey of the box for an image that did not decode, and of its edge. */
+        val PLACEHOLDER_FILL = RgbColor(0xE0 / 255.0, 0xE0 / 255.0, 0xE0 / 255.0)
+        val PLACEHOLDER_EDGE = RgbColor(0x88 / 255.0, 0x88 / 255.0, 0x88 / 255.0)
 
         /** The longest side of a canvas, 65,536 pixels, about the most that a browser canvas allows. */
         const val MAX_SIDE = 1 shl 16

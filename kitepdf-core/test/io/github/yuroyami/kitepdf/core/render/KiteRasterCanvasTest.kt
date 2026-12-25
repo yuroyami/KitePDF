@@ -377,4 +377,73 @@ class KiteRasterCanvasTest {
         assertEquals(0, r.alpha(15, 6), "the gap between the squares stays empty")
         assertEquals(255, r.alpha(24, 6), "the other square still paints")
     }
+
+    /** An image that did not decode draws as the grey box of every canvas (#184, #1295). */
+    @Test
+    fun an_image_that_does_not_decode_draws_the_placeholder() {
+        fun image(kind: KiteImageData.Kind, samples: ByteArray?) = KiteImageData(
+            width = 4, height = 4, bitsPerComponent = 8, colorSpace = "DeviceRGB", kind = kind,
+            encodedBytes = ByteArray(8), pixelBytes = samples, resolvedColorSpace = KiteColorSpace.DeviceRGB,
+        )
+        val cases = listOf(
+            "a JPEG" to image(KiteImageData.Kind.JPEG, null),
+            "a JPEG 2000 image" to image(KiteImageData.Kind.JPEG2000, null),
+            "a kind that did not decode, with samples" to image(KiteImageData.Kind.JPEG, ByteArray(48)),
+            "no samples" to image(KiteImageData.Kind.RAW, null),
+        )
+        for ((what, broken) in cases) {
+            val c = KiteRasterCanvas(40, 40)
+            c.drawImage(broken, KiteMatrix(20.0, 0.0, 0.0, -20.0, 10.0, 30.0))
+            val r = c.toRaster()
+            assertEquals(0xFFE0E0E0.toInt(), r[20, 20], "$what: the box")
+            assertEquals(0, r[5, 20], "$what: beside the box")
+            assertEquals(0, r[20, 35], "$what: below the box")
+        }
+    }
+
+    /** One blue pixel, or one black pixel, that a canvas stretches over the unit square. */
+    private fun flat(color: RgbColor) = KiteImageData(
+        width = 1, height = 1, bitsPerComponent = 8, colorSpace = "DeviceRGB", kind = KiteImageData.Kind.RAW,
+        encodedBytes = ByteArray(0), pixelBytes = byteArrayOf((color.r * 255).toInt().toByte(), (color.g * 255).toInt().toByte(), (color.b * 255).toInt().toByte()),
+        resolvedColorSpace = KiteColorSpace.DeviceRGB,
+    )
+
+    /** The edges of an upright image move out to whole pixels, as on every canvas (#300, #1338). */
+    @Test
+    fun two_strips_that_meet_inside_a_pixel_leave_no_line() {
+        for (turned in listOf(false, true)) {
+            val c = KiteRasterCanvas(24, 24)
+            c.clear(RgbColor.WHITE)
+            for (at in listOf(0.5, 10.5)) {
+                val ctm = if (turned) KiteMatrix(0.0, 10.0, 20.0, 0.0, 2.0, at) else KiteMatrix(10.0, 0.0, 0.0, -20.0, at, 22.0)
+                c.drawImage(flat(blue), ctm)
+            }
+            val r = c.toRaster()
+            for (i in 0..20) {
+                assertEquals(0xFF0000FF.toInt(), if (turned) r[12, i] else r[i, 12], "pixel $i, turned $turned")
+            }
+        }
+    }
+
+    @Test
+    fun an_image_thinner_than_a_pixel_fills_its_row() {
+        val c = KiteRasterCanvas(24, 24)
+        c.clear(RgbColor.WHITE)
+        c.drawImage(flat(RgbColor.BLACK), KiteMatrix(20.0, 0.0, 0.0, -0.3, 2.0, 10.5))
+        val r = c.toRaster()
+        for (x in 2..21) assertEquals(0, r.rgb(x, 10), "column $x")
+        assertEquals(0xFFFFFF, r.rgb(12, 9))
+        assertEquals(0xFFFFFF, r.rgb(12, 11))
+    }
+
+    @Test
+    fun a_rotated_image_keeps_its_matrix() {
+        // 10 by 5 pixels, turned by 30 degrees: the ink is the area of the rectangle.
+        val (cos, sin) = cos(PI / 6) to sin(PI / 6)
+        val c = KiteRasterCanvas(24, 24)
+        c.drawImage(flat(blue), KiteMatrix(10 * cos, 10 * sin, -5 * sin, 5 * cos, 8.3, 6.7))
+        val r = c.toRaster()
+        val ink = (0 until 24).sumOf { y -> (0 until 24).sumOf { x -> r.alpha(x, y) } } / 255.0
+        assertEquals(50.0, ink, 1.0)
+    }
 }
