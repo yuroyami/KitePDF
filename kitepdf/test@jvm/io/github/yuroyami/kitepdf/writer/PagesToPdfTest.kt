@@ -85,6 +85,7 @@ class PagesToPdfTest {
 
     private fun raster(page: KitePage, scale: Double): IntArray {
         // Text in a font of the host takes the bundled faces, as it does in the PDF.
+        val scale = scale * page.pointsPerUnit
         val canvas = KiteRasterCanvas((page.displayWidth * scale).roundToInt(), (page.displayHeight * scale).roundToInt()) { text, spec ->
             standardFaceGlyphs(text.map { TextGlyph(0, 1, -1, it.toString(), 500.0, null, isWordSpace = false) }, spec)?.singleOrNull()?.outline
         }
@@ -94,8 +95,8 @@ class PagesToPdfTest {
     }
 
     private fun assertSame(name: String, page: KitePage, again: KitePage) {
-        assertEquals(page.displayWidth, again.displayWidth, 1e-3, name)
-        assertEquals(page.displayHeight, again.displayHeight, 1e-3, name)
+        assertEquals(page.displayWidth * page.pointsPerUnit, again.displayWidth, 1e-3, name)
+        assertEquals(page.displayHeight * page.pointsPerUnit, again.displayHeight, 1e-3, name)
         val expected = raster(page, 2.0)
         val actual = raster(again, 2.0)
         assertEquals(expected.size, actual.size, name)
