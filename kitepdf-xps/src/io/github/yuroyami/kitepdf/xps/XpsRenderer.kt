@@ -141,6 +141,7 @@ internal class XpsRenderer(
     // The box of each open clip in display space, cut by the ones outside it. Null is empty.
     private val clipBoxes = ArrayList<KiteRectangle?>()
     private val budget = XpsRenderBudget()
+    private val bold = XpsBold()
     private val activeVisuals = HashSet<KiteXmlNode.Element>()
     private val brushes = XpsBrushes(
         packageData, budget, page = { rectangle(pageBox).rectangleBounds(pageCtm) }, cancelled = { cancellation?.isCancelled() == true },
@@ -465,17 +466,16 @@ internal class XpsRenderer(
         val substitute by lazy { brushes.representative(brush) }
         for (position in run.glyphs) {
             val transform = ctm.concat(position.transform)
-            val glyph = position.glyph
+            // A bold look that the font does not have is part of the outline, for each kind of brush (#1366).
+            val glyph = position.glyph.let { plain ->
+                val outline = plain.outline
+                if (outline == null || !run.spec.bold || !run.embedded) plain
+                else plain.copy(outline = bold.outline(font, plain.gid, outline, run.unitsPerEm))
+            }
             val outline = glyph.outline
             if (solid != null) {
                 canvas.drawGlyphs(listOf(glyph), run.fontSize, run.unitsPerEm, run.embedded, run.spec,
                     transform, solid.color, solid.alpha)
-                if (run.embedded && run.spec.bold && outline != null) {
-                    canvas.strokePath(outline, transform.concat(KiteMatrix.scaling(
-                        run.fontSize / run.unitsPerEm, run.fontSize / run.unitsPerEm)),
-                        solid.color, run.unitsPerEm * 0.02, alpha = solid.alpha,
-                    )
-                }
             } else if (outline != null) {
                 val path = transformPath(outline, position.transform.concat(
                     KiteMatrix.scaling(run.fontSize / run.unitsPerEm, run.fontSize / run.unitsPerEm)))
