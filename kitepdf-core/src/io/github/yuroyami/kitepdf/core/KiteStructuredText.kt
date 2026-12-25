@@ -1,6 +1,7 @@
 package io.github.yuroyami.kitepdf.core
 
 import io.github.yuroyami.kitepdf.core.text.WordBreakers
+import kotlin.math.abs
 
 /**
  * Format-neutral structured text for a [KitePage]: the minimal
@@ -190,8 +191,7 @@ public class KiteStructuredText(public val blocks: List<KiteTextBlock>) {
             // test is on x and the char walk is on y.
             val along = if (line.vertical) y else x
             val across = if (line.vertical) x else y
-            val bandLow = if (line.vertical) line.bounds.left else line.bounds.bottom
-            val bandHigh = if (line.vertical) line.bounds.right else line.bounds.top
+            val (bandLow, bandHigh) = line.band(along, along)
             if (across < bandLow || across > bandHigh) continue
             val edgeA = line.charEdges[ref.char]
             val edgeB = line.charEdges[ref.char + 1]
@@ -241,11 +241,8 @@ public class KiteStructuredText(public val blocks: List<KiteTextBlock>) {
         val line = blocks[ref.block].lines[ref.line]
         val edge = line.charEdges[if (after) ref.char + 1 else ref.char]
         val inside = line.charEdges[if (after) ref.char else ref.char + 1]
-        return if (line.vertical) {
-            KiteCaret(edge, inside, line.bounds.left, line.bounds.right, vertical = true)
-        } else {
-            KiteCaret(edge, inside, line.bounds.bottom, line.bounds.top, vertical = false)
-        }
+        val (from, to) = line.band(edge, edge)
+        return KiteCaret(edge, inside, from, to, line.vertical)
     }
 
     /**
@@ -389,13 +386,8 @@ public class KiteStructuredText(public val blocks: List<KiteTextBlock>) {
                 from = minOf(from, line.charEdges[char], line.charEdges[char + 1])
                 to = maxOf(to, line.charEdges[char], line.charEdges[char + 1])
             }
-            quads.add(
-                if (line.vertical) {
-                    KiteRectangle(line.bounds.left, from, line.bounds.right, to)
-                } else {
-                    KiteRectangle(from, line.bounds.bottom, to, line.bounds.top)
-                },
-            )
+            val (low, high) = line.band(from, to)
+            quads.add(if (line.vertical) KiteRectangle(low, from, high, to) else KiteRectangle(from, low, to, high))
             i = j + 1
         }
         return quads
@@ -559,10 +551,32 @@ public class KiteTextLine(
      * but keeps its offset, which is what a [KiteTextRange] holds (#944).
      */
     public val sourceOffsets: IntArray? = null,
+    /**
+     * How far the baseline moves across the line for each unit along it: 0 for a level line, and the
+     * tangent of the tilt on a scan that lies askew. [bounds] holds the whole tilted line, and the box
+     * of a part of it is lower: hit tests, carets and highlights use that one (#1139).
+     */
+    public val slope: Double = 0.0,
 ) {
+    /** The line without [slope], with its original signature for existing callers. */
+    public constructor(text: String, bounds: KiteRectangle, charEdges: DoubleArray, vertical: Boolean, end: KiteLineEnd, sourceOffsets: IntArray?) :
+        this(text, bounds, charEdges, vertical, end, sourceOffsets, 0.0)
+
     /** The line without [sourceOffsets], with its original signature for existing callers. */
     public constructor(text: String, bounds: KiteRectangle, charEdges: DoubleArray, vertical: Boolean, end: KiteLineEnd) :
-        this(text, bounds, charEdges, vertical, end, null)
+        this(text, bounds, charEdges, vertical, end, null, 0.0)
+
+    /** Where the part of the line [from] one place [to] another along it lies across it: the lower and the higher edge. */
+    internal fun band(from: Double, to: Double): Pair<Double, Double> {
+        val low = if (vertical) bounds.left else bounds.bottom
+        val high = if (vertical) bounds.right else bounds.top
+        if (slope == 0.0) return low to high
+        val start = if (vertical) bounds.bottom else bounds.left
+        val length = if (vertical) bounds.height else bounds.width
+        val half = maxOf(high - low - abs(slope) * length, 0.0) / 2
+        fun centre(at: Double) = (low + high) / 2 + slope * (at.coerceIn(start, start + length) - start - length / 2)
+        return minOf(centre(from), centre(to)) - half to maxOf(centre(from), centre(to)) + half
+    }
 
     init {
         require(charEdges.size == text.length + 1) {

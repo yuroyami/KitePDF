@@ -237,6 +237,36 @@ class TextLayoutTest {
     }
 
     @Test
+    fun a_word_of_a_tilted_scan_is_found_at_its_place() {
+        val lines = listOf("This scanned page is a little", "tilted because the paper went", "through the feeder at an angle", "and nobody turned it back again")
+        for (degrees in listOf(-3.0, 2.0, 3.0)) for (turn in listOf(0, 90)) {
+            val angle = degrees * kotlin.math.PI / 180
+            val cos = kotlin.math.cos(angle)
+            val sin = kotlin.math.sin(angle)
+            val middles = ArrayList<Triple<String, Double, Double>>()
+            val content = lines.withIndex().joinToString(" ") { (i, line) ->
+                var along = 0.0
+                line.split(' ').joinToString(" ") { word ->
+                    fun at(a: Double, up: Double) = (72 + a * cos + (16 * i - up) * sin) to (600 + a * sin - (16 * i - up) * cos)
+                    val (x, y) = at(along, 0.0)
+                    at(along + word.length * 2.5, 3.0).let { middles += Triple(word, it.first, it.second) }
+                    along += word.length * 7 + 4
+                    "BT /F1 12 Tf $cos $sin ${-sin} $cos $x $y Tm ($word) Tj ET"
+                }
+            }
+            val page = page(content, "/Rotate $turn")
+            val text = page.textContent()
+            for ((word, x, y) in middles) {
+                val (dx, dy) = if (turn == 0) x to 792 - y else y to x
+                assertEquals(word, text.wordAt(dx, dy)?.text, "at $degrees degrees, turned $turn")
+            }
+            val quad = page.search("scanned").single().quads.single()
+            val high = minOf(abs(quad.top - quad.bottom), abs(quad.right - quad.left))
+            assertTrue(high < 18.0, "a quad $high points high at $degrees degrees")
+        }
+    }
+
+    @Test
     fun a_page_of_many_words_takes_a_time_that_grows_with_their_number() {
         // Each second word is a script beside its base, in lines of 100.
         fun time(lines: Int): Long {

@@ -2240,8 +2240,9 @@ final class io.github.yuroyami.kitepdf.core/KiteTextBlock { // io.github.yuroyam
 }
 
 final class io.github.yuroyami.kitepdf.core/KiteTextLine { // io.github.yuroyami.kitepdf.core/KiteTextLine|null[0]
-    constructor <init>(kotlin/String, io.github.yuroyami.kitepdf.core/KiteRectangle, kotlin/DoubleArray, kotlin/Boolean = ..., io.github.yuroyami.kitepdf.core/KiteLineEnd = ..., kotlin/IntArray? = ...) // io.github.yuroyami.kitepdf.core/KiteTextLine.<init>|<init>(kotlin.String;io.github.yuroyami.kitepdf.core.KiteRectangle;kotlin.DoubleArray;kotlin.Boolean;io.github.yuroyami.kitepdf.core.KiteLineEnd;kotlin.IntArray?){}[0]
+    constructor <init>(kotlin/String, io.github.yuroyami.kitepdf.core/KiteRectangle, kotlin/DoubleArray, kotlin/Boolean = ..., io.github.yuroyami.kitepdf.core/KiteLineEnd = ..., kotlin/IntArray? = ..., kotlin/Double = ...) // io.github.yuroyami.kitepdf.core/KiteTextLine.<init>|<init>(kotlin.String;io.github.yuroyami.kitepdf.core.KiteRectangle;kotlin.DoubleArray;kotlin.Boolean;io.github.yuroyami.kitepdf.core.KiteLineEnd;kotlin.IntArray?;kotlin.Double){}[0]
     constructor <init>(kotlin/String, io.github.yuroyami.kitepdf.core/KiteRectangle, kotlin/DoubleArray, kotlin/Boolean, io.github.yuroyami.kitepdf.core/KiteLineEnd) // io.github.yuroyami.kitepdf.core/KiteTextLine.<init>|<init>(kotlin.String;io.github.yuroyami.kitepdf.core.KiteRectangle;kotlin.DoubleArray;kotlin.Boolean;io.github.yuroyami.kitepdf.core.KiteLineEnd){}[0]
+    constructor <init>(kotlin/String, io.github.yuroyami.kitepdf.core/KiteRectangle, kotlin/DoubleArray, kotlin/Boolean, io.github.yuroyami.kitepdf.core/KiteLineEnd, kotlin/IntArray?) // io.github.yuroyami.kitepdf.core/KiteTextLine.<init>|<init>(kotlin.String;io.github.yuroyami.kitepdf.core.KiteRectangle;kotlin.DoubleArray;kotlin.Boolean;io.github.yuroyami.kitepdf.core.KiteLineEnd;kotlin.IntArray?){}[0]
 
     final val bounds // io.github.yuroyami.kitepdf.core/KiteTextLine.bounds|{}bounds[0]
         final fun <get-bounds>(): io.github.yuroyami.kitepdf.core/KiteRectangle // io.github.yuroyami.kitepdf.core/KiteTextLine.bounds.<get-bounds>|<get-bounds>(){}[0]
@@ -2249,6 +2250,8 @@ final class io.github.yuroyami.kitepdf.core/KiteTextLine { // io.github.yuroyami
         final fun <get-charEdges>(): kotlin/DoubleArray // io.github.yuroyami.kitepdf.core/KiteTextLine.charEdges.<get-charEdges>|<get-charEdges>(){}[0]
     final val end // io.github.yuroyami.kitepdf.core/KiteTextLine.end|{}end[0]
         final fun <get-end>(): io.github.yuroyami.kitepdf.core/KiteLineEnd // io.github.yuroyami.kitepdf.core/KiteTextLine.end.<get-end>|<get-end>(){}[0]
+    final val slope // io.github.yuroyami.kitepdf.core/KiteTextLine.slope|{}slope[0]
+        final fun <get-slope>(): kotlin/Double // io.github.yuroyami.kitepdf.core/KiteTextLine.slope.<get-slope>|<get-slope>(){}[0]
     final val sourceOffsets // io.github.yuroyami.kitepdf.core/KiteTextLine.sourceOffsets|{}sourceOffsets[0]
         final fun <get-sourceOffsets>(): kotlin/IntArray? // io.github.yuroyami.kitepdf.core/KiteTextLine.sourceOffsets.<get-sourceOffsets>|<get-sourceOffsets>(){}[0]
     final val text // io.github.yuroyami.kitepdf.core/KiteTextLine.text|{}text[0]

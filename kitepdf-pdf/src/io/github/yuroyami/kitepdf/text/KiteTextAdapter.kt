@@ -93,6 +93,12 @@ internal object KiteTextAdapter {
         val last = display.transformPoint(lastPt.first, lastPt.second)
         val dx = last.first - first.first
         val dy = last.second - first.second
+        // The lean of the line, by its longest span, since a script at its end stands off the baseline (#1139).
+        val lean = line.spans.maxBy { it.text.length }.takeIf { abs(it.skew ?: 0.0) >= StructuredTextTuning.LEVEL }?.charEdgePoints?.let { points ->
+            val a = display.transformPoint(points.first().first, points.first().second)
+            val b = display.transformPoint(points.last().first, points.last().second)
+            if (abs(dy) > abs(dx)) (b.first - a.first) / (b.second - a.second) else (b.second - a.second) / (b.first - a.first)
+        } ?: 0.0
         if (abs(dy) > abs(dx)) {
             // Up or down the display: y edges, coerced monotonic the way the line runs.
             var y = first.second
@@ -102,7 +108,7 @@ internal object KiteTextAdapter {
                 if (if (dy > 0) p > y else p < y) y = p
                 edges[i + 1] = y
             }
-            return KiteTextLine(text, bounds, edges, vertical = true)
+            return KiteTextLine(text, bounds, edges, vertical = true, slope = lean)
         }
         if (dx != 0.0) {
             // Horizontal: exact edges, coerced monotonic the way the line runs.
@@ -123,7 +129,7 @@ internal object KiteTextAdapter {
                 edges[i] = bounds.left + (bounds.right - bounds.left) * i / text.length
             }
         }
-        return KiteTextLine(text, bounds, edges)
+        return KiteTextLine(text, bounds, edges, slope = lean)
     }
 
     /** Even split of the span box for spans without recorded glyph geometry. */

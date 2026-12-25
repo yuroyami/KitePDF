@@ -505,10 +505,12 @@ public final class io/github/yuroyami/kitepdf/core/KiteTextBlock {
 public final class io/github/yuroyami/kitepdf/core/KiteTextLine {
 	public fun <init> (Ljava/lang/String;Lio/github/yuroyami/kitepdf/core/KiteRectangle;[DZLio/github/yuroyami/kitepdf/core/KiteLineEnd;)V
 	public fun <init> (Ljava/lang/String;Lio/github/yuroyami/kitepdf/core/KiteRectangle;[DZLio/github/yuroyami/kitepdf/core/KiteLineEnd;[I)V
-	public synthetic fun <init> (Ljava/lang/String;Lio/github/yuroyami/kitepdf/core/KiteRectangle;[DZLio/github/yuroyami/kitepdf/core/KiteLineEnd;[IILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Ljava/lang/String;Lio/github/yuroyami/kitepdf/core/KiteRectangle;[DZLio/github/yuroyami/kitepdf/core/KiteLineEnd;[ID)V
+	public synthetic fun <init> (Ljava/lang/String;Lio/github/yuroyami/kitepdf/core/KiteRectangle;[DZLio/github/yuroyami/kitepdf/core/KiteLineEnd;[IDILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun getBounds ()Lio/github/yuroyami/kitepdf/core/KiteRectangle;
 	public final fun getCharEdges ()[D
 	public final fun getEnd ()Lio/github/yuroyami/kitepdf/core/KiteLineEnd;
+	public final fun getSlope ()D
 	public final fun getSourceOffsets ()[I
 	public final fun getText ()Ljava/lang/String;
 	public final fun getVertical ()Z
