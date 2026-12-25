@@ -70,6 +70,6 @@ class NestedLayoutStackTest {
         }
         println(used.joinToString("\n") { (name, bytes) -> "STACK $name ${bytes / 1024}K" })
         // An eighth of the stack stays for the frames of the app below it.
-        assertTrue(used.all { it.second <= 448 * 1024 }, used.toString())
+        assertTrue(used.all { it.second <= 400 * 1024 }, used.toString())
     }
 }
