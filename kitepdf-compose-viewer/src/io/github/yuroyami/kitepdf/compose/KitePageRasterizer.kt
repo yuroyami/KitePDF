@@ -1,5 +1,6 @@
 package io.github.yuroyami.kitepdf.compose
 
+import io.github.yuroyami.kitepdf.core.render.KiteBitmapCache
 import kotlinx.coroutines.ensureActive
 import io.github.yuroyami.kitepdf.core.KiteCancellation
 import androidx.compose.runtime.Composable
@@ -192,6 +193,8 @@ public class KitePageRasterizer(
         region: IntRect? = null,
         formState: io.github.yuroyami.kitepdf.PdfFormState? = null,
         watchFonts: Boolean = false,
+        /** The bitmaps of images that several rasters share, as the tiles of one page do (#1300). */
+        images: KiteBitmapCache<ImageBitmap>? = null,
     ): Drawn {
         // A page the viewer no longer needs stops between operators when its coroutine is cancelled (#188).
         val job = kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.Job]
@@ -199,7 +202,7 @@ public class KitePageRasterizer(
         if (textOffMain) {
             // Host-font text needs no UI thread here, so the page draws once, on the pool (#131).
             return kotlinx.coroutines.withContext(kitepdfRasterDispatcher()) {
-                rasterizeInternal(page, widthPx, heightPx, background, hairlineWidthPx, theme, skipSystemFontText = false, skipWidgets = skipWidgets, canvasDecorator = canvasDecorator, cancellation = cancellation, region = region, formState = formState, watchFonts = watchFonts)
+                rasterizeInternal(page, widthPx, heightPx, background, hairlineWidthPx, theme, skipSystemFontText = false, skipWidgets = skipWidgets, canvasDecorator = canvasDecorator, cancellation = cancellation, region = region, formState = formState, images = images, watchFonts = watchFonts)
             }.also { kotlinx.coroutines.currentCoroutineContext().ensureActive() }
         }
         val probe = if (!probesOffMain) null else kotlinx.coroutines.withContext(kitepdfRasterDispatcher()) {
@@ -207,13 +210,13 @@ public class KitePageRasterizer(
             // at once: a probe would draw it in full only to throw the bitmap away (#131). The page
             // answers here, off Main, because an answer can lay its chapter out.
             if (hostFontPage === page || page.drawsHostFontText == true) null
-            else rasterizeInternal(page, widthPx, heightPx, background, hairlineWidthPx, theme, skipSystemFontText = true, skipWidgets = skipWidgets, canvasDecorator = canvasDecorator, cancellation = cancellation, region = region, formState = formState)
+            else rasterizeInternal(page, widthPx, heightPx, background, hairlineWidthPx, theme, skipSystemFontText = true, skipWidgets = skipWidgets, canvasDecorator = canvasDecorator, cancellation = cancellation, region = region, formState = formState, images = images)
         }
         kotlinx.coroutines.currentCoroutineContext().ensureActive()
         if (probe != null && !probe.usedSystemFont) return probe
         hostFontPage = page
         return onHostTextThread {
-            rasterizeInternal(page, widthPx, heightPx, background, hairlineWidthPx, theme, skipSystemFontText = false, skipWidgets = skipWidgets, canvasDecorator = canvasDecorator, cancellation = cancellation, region = region, formState = formState, watchFonts = watchFonts)
+            rasterizeInternal(page, widthPx, heightPx, background, hairlineWidthPx, theme, skipSystemFontText = false, skipWidgets = skipWidgets, canvasDecorator = canvasDecorator, cancellation = cancellation, region = region, formState = formState, images = images, watchFonts = watchFonts)
         }.also { kotlinx.coroutines.currentCoroutineContext().ensureActive() }
     }
 
@@ -237,6 +240,7 @@ public class KitePageRasterizer(
         priority: () -> Int = { RasterPriority.VISIBLE },
         region: IntRect? = null,
         contentVersion: Int = 0,
+        images: KiteBitmapCache<ImageBitmap>? = null,
     ): PageRaster {
         val key = cache?.let {
             PageBitmapCache.Key(
@@ -260,7 +264,7 @@ public class KitePageRasterizer(
             if (hit != null) {
                 PageRaster(hit.bitmap, fresh = false, hit.fonts)
             } else {
-                val drawn = rasterizeOffMainLocked(page, widthPx, heightPx, background, hairlineWidthPx, theme, skipWidgets, canvasDecorator, region, watchFonts = true)
+                val drawn = rasterizeOffMainLocked(page, widthPx, heightPx, background, hairlineWidthPx, theme, skipWidgets, canvasDecorator, region, watchFonts = true, images = images)
                 if (cache != null && key != null) cache.put(key, drawn.bitmap, drawn.fonts)
                 PageRaster(drawn.bitmap, fresh = true, drawn.fonts)
             }
@@ -297,10 +301,11 @@ public class KitePageRasterizer(
         priority: () -> Int = { RasterPriority.VISIBLE },
         region: IntRect? = null,
         contentVersion: Int = 0,
+        images: KiteBitmapCache<ImageBitmap>? = null,
     ): PageRaster? {
         for (attempt in 0 until 2) {
             try {
-                return rasterizeCachedOffMain(cache, page, widthPx, heightPx, background, hairlineWidthPx, theme, skipWidgets, canvasDecorator, priority, region, contentVersion)
+                return rasterizeCachedOffMain(cache, page, widthPx, heightPx, background, hairlineWidthPx, theme, skipWidgets, canvasDecorator, priority, region, contentVersion, images)
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
             } catch (failure: Throwable) {
@@ -407,6 +412,8 @@ public class KitePageRasterizer(
         /** The part of the page drawn [widthPx] × [heightPx] that the bitmap holds, or null for all of it (#375). */
         region: IntRect? = null,
         watchFonts: Boolean = false,
+        /** The bitmaps of images that several rasters share, as the tiles of one page do (#1300). */
+        images: KiteBitmapCache<ImageBitmap>? = null,
     ): Drawn {
         require(widthPx > 0 && heightPx > 0) { "bitmap dimensions must be > 0" }
         require(region == null || (region.width > 0 && region.height > 0)) { "a region must not be empty" }
@@ -453,6 +460,7 @@ public class KitePageRasterizer(
             val base = ComposeCanvas(
                 this, textMeasurer, hairlineWidthPx, skipSystemFontText, magnification = 1f, glyphMasks = glyphMasks,
                 hostLines = textOffMain, target = bitmap, batchText = true,
+                bitmaps = images ?: KiteBitmapCache(),
             )
             val themed = theme?.wrap(base) ?: base
             val canvas = canvasDecorator?.invoke(themed) ?: themed

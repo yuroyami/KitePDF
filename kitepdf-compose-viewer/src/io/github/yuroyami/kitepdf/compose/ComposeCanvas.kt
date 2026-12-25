@@ -680,8 +680,25 @@ public class ComposeCanvas internal constructor(
         drawImage(image, ctm, alpha, KiteBlendMode.Normal)
     }
 
-    override fun drawImage(image: KiteImageData, ctm: KiteMatrix, alpha: Double, blendMode: KiteBlendMode): Unit =
+    override fun drawImage(image: KiteImageData, ctm: KiteMatrix, alpha: Double, blendMode: KiteBlendMode) {
+        if (missesClip(ctm)) return
         asElement(alpha, blendMode) { a, mode -> paintImage(image, ctm, a, mode) }
+    }
+
+    /**
+     * True when the unit square under [ctm] lies outside the bitmap or the clip, so an image there
+     * needs no conversion: each tile of a zoomed page draws the whole page (#1300). One pixel is
+     * left on each side for the edges that move out onto whole pixels.
+     */
+    private fun missesClip(ctm: KiteMatrix): Boolean {
+        val clip = clipDeviceBounds() ?: return false
+        val left = ctm.e + minOf(ctm.a, 0.0) + minOf(ctm.c, 0.0)
+        val right = ctm.e + maxOf(ctm.a, 0.0) + maxOf(ctm.c, 0.0)
+        val top = ctm.f + minOf(ctm.b, 0.0) + minOf(ctm.d, 0.0)
+        val bottom = ctm.f + maxOf(ctm.b, 0.0) + maxOf(ctm.d, 0.0)
+        // The bounds come from a canvas whose y runs down, so its bottom field holds the upper edge.
+        return right < clip.left - 1 || left > clip.right + 1 || bottom < clip.bottom - 1 || top > clip.top + 1
+    }
 
     private fun paintImage(image: KiteImageData, ctm: KiteMatrix, alpha: Double, blendMode: KiteBlendMode) {
         flushText()
