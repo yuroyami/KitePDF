@@ -215,7 +215,6 @@ val pdf = PdfBuilder()
 - The PDF also gets a map from each glyph back to its character, so a reader can copy and search the text.
 - A character that the font lacks draws the empty box of the font. It still copies and searches as itself. `font.hasGlyph(codePoint)` tells you beforehand, so you can choose another font.
 - A tab or a line break in `text` draws as a space.
-- A character that the font does not have draws as the font's missing-glyph shape.
 - `text` and `showText` map each character to one glyph, in the order of the string. They do not shape text, so Arabic letters do not join and right-to-left text runs left to right. Use `shapedText` or `paragraph` below for such scripts.
 - A font with only CFF2 outlines, such as a variable OpenType font with PostScript outlines, embeds at its default instance: its glyphs are written as CFF without hints. The other values of its axes are out of reach.
 
