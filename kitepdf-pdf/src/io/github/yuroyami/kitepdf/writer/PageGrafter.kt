@@ -180,7 +180,7 @@ internal class PageGrafter(private val editor: PdfEditor) {
                 val open = arrayListOf(number)
                 while (open.isNotEmpty()) {
                     val n = open.removeAt(open.lastIndex)
-                    if (nodes.add(PdfReference(local.getValue(n), 0))) kids[n]?.reversed()?.forEach { open += (it as PdfReference).objectNumber }
+                    if (nodes.add(PdfReference(local.getValue(n), 0))) kids[n]?.toList()?.asReversed()?.forEach { open += (it as PdfReference).objectNumber }
                 }
                 nodes.toList() to on
             } + directTops.map { (ref, on) -> listOf(ref) to hashSetOf(on) }
