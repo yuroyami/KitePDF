@@ -953,11 +953,11 @@ internal fun <T> outlineTree(entries: List<Triple<String?, String, String>>, mak
         val out = ArrayList<T>()
         var i = from
         while (i < to) {
+            // A hostile outline can go down thousands of levels, which a recursion must not follow. What is deeper stays on one level.
             var end = i + 1
-            while (end < to && levels[end] > levels[i]) end++
-            // A hostile outline can go down thousands of levels, which a recursion must not follow.
-            out += make(entries[i].second, entries[i].third, if (depth < 64) items(i + 1, end, depth + 1) else emptyList())
-            i = if (depth < 64) end else i + 1
+            if (depth < 64) while (end < to && levels[end] > levels[i]) end++
+            out += make(entries[i].second, entries[i].third, items(i + 1, end, depth + 1))
+            i = end
         }
         return out
     }
