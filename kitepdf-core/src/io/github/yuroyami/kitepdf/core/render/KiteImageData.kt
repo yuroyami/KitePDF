@@ -195,14 +195,14 @@ public class KiteImageData internal constructor(
             (storedPixels?.size ?: 0) + (samples?.encodedSize ?: 0) + (softMaskAlpha?.size ?: 0) + (ink?.samples?.size ?: 0)
 
     /**
-     * This image decoded with each side divided by the largest of 1, 2, 4 and 8 that divides
-     * neither shrink factor past its value, as an image of its own, with that divisor. Null for
-     * an image that holds its samples already.
+     * This image decoded with each side divided by the largest of 1, 2, 4 and 8 that divides both
+     * shrink factors, so that the rest of the shrink is a whole number too (#1297), as an image of
+     * its own, with that divisor. Null for an image that holds its samples already.
      */
     internal fun reducedFor(shrinkX: Int, shrinkY: Int): Pair<KiteImageData, Int>? {
         val source = samples ?: return null
         var r = 1
-        while (r < 8 && r * 2 <= shrinkX && r * 2 <= shrinkY) r *= 2
+        while (r < 8 && shrinkX % (r * 2) == 0 && shrinkY % (r * 2) == 0) r *= 2
         val decoded = source.decode(r) ?: return null
         return KiteImageData(
             decoded.width, decoded.height, 8, colorSpace, Kind.RAW, ByteArray(0), pixelBytes = decoded.bytes,

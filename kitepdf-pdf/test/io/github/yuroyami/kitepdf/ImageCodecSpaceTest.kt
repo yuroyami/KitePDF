@@ -198,4 +198,17 @@ class ImageCodecSpaceTest {
             rgba(image(16, 8, 8, marked, PdfName("DeviceRGB"), filter("DCTDecode"), "DecodeParms" to none)),
         )
     }
+
+    /** Every factor gives the size that the documentation names, whatever reductions the codec has (#1297). */
+    @Test
+    fun a_shrunk_jpeg_has_the_size_of_a_shrunk_png() {
+        val picture = KiteBitmap(100, 60, IntArray(6000) { 0xFF000000.toInt() or it })
+        for ((name, file) in listOf("PNG" to ImageKodec.encodePng(picture), "JPEG" to ImageKodec.encodeJpeg(picture, 90), "JPEG 2000" to ImageKodec.encodeJp2(picture, 90))) {
+            val image = KiteImageData.fromEncodedImage(file)!!
+            for (fx in 1..12) for (fy in 1..12) {
+                val size = ((100 + fx - 1) / fx) * ((60 + fy - 1) / fy) * 4
+                assertEquals(size, image.toShrunkRgbaBytes(fx, fy)!!.size, "$name, $fx by $fy")
+            }
+        }
+    }
 }
