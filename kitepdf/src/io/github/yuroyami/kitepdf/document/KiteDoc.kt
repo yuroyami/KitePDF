@@ -195,13 +195,14 @@ public object KiteDoc {
         if (looksLikeZip(head)) {
             val zip = runCatching { ZipReader(source) }.getOrNull()
             if (zip != null) {
+                // Each format opens over this one listing, which costs a remote file a request for each entry (#1057).
                 val names = zip.names
-                if (looksLikeEpubHead(head) || isEpubDirectory(zip)) return EpubDocument.open(source, epubSettings)
-                XpsDocument.openOrNull(source)?.let { return it }
+                if (looksLikeEpubHead(head) || isEpubDirectory(zip)) return EpubDocument.open(zip, epubSettings)
+                runCatching { XpsDocument.open(zip) }.getOrNull()?.let { return it }
                 names.firstOrNull { it.lowercase().endsWith(".fb2") }?.let { name ->
                     zip.read(name)?.let { return EpubDocument.openFb2(it, epubSettings) }
                 }
-                if (isComicDirectory(names)) return CbzDocument.open(source)
+                if (isComicDirectory(names)) return CbzDocument.open(zip)
             }
         } else if (findPdfHeader(head)) {
             return PdfDocument.open(source, password)

@@ -1,5 +1,6 @@
 package io.github.yuroyami.kitepdf.net
 
+import io.github.yuroyami.kitepdf.cbz.CbzDocument
 import io.github.yuroyami.kitepdf.PdfDocument
 import io.github.yuroyami.kitepdf.core.KiteFormatException
 import io.github.yuroyami.kitepdf.core.KiteRawApi
@@ -91,5 +92,13 @@ class RangedSourcesTest {
     fun another_status_is_a_format_exception() = runTest {
         val client = HttpClient(MockEngine { respond("gone", HttpStatusCode.NotFound) })
         assertFailsWith<KiteFormatException> { KiteDoc.openUrlRanged("https://user:secret@example.org/a.pdf", client) }
+    }
+
+    /** #1057: one listing of the archive, which reads a header before each entry, and not three. */
+    @Test
+    fun a_comic_opens_with_one_listing_of_its_archive() = runTest {
+        val server = Server(NetFixtures.storedZip(List(30) { "p$it.jpg" to ByteArray(280 * 1024) }))
+        assertEquals(30, assertIs<CbzDocument>(KiteDoc.openUrlRanged("https://example.org/a.cbz", server.client)).pageCount)
+        assertTrue(server.requests < 40, "${server.requests} requests")
     }
 }

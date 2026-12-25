@@ -9,8 +9,8 @@ internal fun samplePdf(): ByteArray = PdfBuilder()
     .page { text(StandardFont.Helvetica, 24.0, 72.0, 700.0, "page two") }
     .build()
 
-/** A minimal but conformant EPUB 3: mimetype first and stored, OCF container, one spine item. */
-internal fun sampleEpub(mimetypeFirst: Boolean = true): ByteArray {
+/** A minimal but conformant EPUB 3: mimetype first and stored, OCF container, one spine item, then the entries [more]. */
+internal fun sampleEpub(mimetypeFirst: Boolean = true, more: List<Pair<String, ByteArray>> = emptyList()): ByteArray {
     val container = """<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>"""
     val opf = """<?xml version="1.0"?>
         <package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id">
@@ -27,7 +27,7 @@ internal fun sampleEpub(mimetypeFirst: Boolean = true): ByteArray {
         "META-INF/container.xml" to container.encodeToByteArray(),
         "OEBPS/content.opf" to opf.encodeToByteArray(),
         "OEBPS/ch1.xhtml" to ch1.encodeToByteArray(),
-    )
+    ) + more
     return storedZip(if (mimetypeFirst) listOf(mimetype) + rest else rest + listOf(mimetype))
 }
 

@@ -2164,6 +2164,17 @@ public class EpubDocument internal constructor(
         public fun open(source: KiteByteSource, settings: EpubSettings): EpubDocument =
             EpubDocument(ParsedEpub.parse(source), settings)
 
+        /**
+         * Open the book in a container that [zip] has listed already, so that a caller that looked
+         * into it first does not list it again (#1057). What [zip] reads from stays open while the
+         * document is used.
+         *
+         * @throws EpubFormatException when the container is not a readable EPUB.
+         */
+        @Throws(io.github.yuroyami.kitepdf.epub.EpubFormatException::class)
+        public fun open(zip: io.github.yuroyami.kitepdf.core.zip.ZipReader, settings: EpubSettings): EpubDocument =
+            EpubDocument(ParsedEpub.parse(zip), settings)
+
         /** [open] from a [KiteByteSource], but null instead of [EpubFormatException] on a malformed book. */
         public fun openOrNull(source: KiteByteSource, settings: EpubSettings = EpubSettings()): EpubDocument? =
             try { open(source, settings) } catch (_: EpubFormatException) { null }

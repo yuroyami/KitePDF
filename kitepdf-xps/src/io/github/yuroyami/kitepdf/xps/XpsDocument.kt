@@ -59,7 +59,17 @@ public class XpsDocument private constructor(
          * @throws KiteFormatException as [open] does.
          */
         @Throws(io.github.yuroyami.kitepdf.core.KiteFormatException::class)
-        public fun open(source: KiteByteSource): XpsDocument = open(XpsPackage(ZipReader(source)))
+        public fun open(source: KiteByteSource): XpsDocument = open(ZipReader(source))
+
+        /**
+         * [open] a package whose archive [zip] has listed already, so that a caller that looked into
+         * the archive first does not list it again (#1057). What [zip] reads from stays open while the
+         * document is used.
+         *
+         * @throws KiteFormatException as [open] does.
+         */
+        @Throws(io.github.yuroyami.kitepdf.core.KiteFormatException::class)
+        public fun open(zip: ZipReader): XpsDocument = open(XpsPackage(zip))
 
         /** [open] from a [KiteByteSource], but null instead of an exception for an unreadable package. */
         public fun openOrNull(source: KiteByteSource): XpsDocument? = try {
