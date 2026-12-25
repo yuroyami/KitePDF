@@ -10,6 +10,7 @@ import io.github.yuroyami.kitepdf.core.render.KiteCanvas
 import io.github.yuroyami.kitepdf.core.render.KiteDisplayList
 import io.github.yuroyami.kitepdf.core.render.RgbColor
 import io.github.yuroyami.kitepdf.core.render.SoftMask
+import io.github.yuroyami.kitepdf.core.zip.ZipReader
 import io.github.yuroyami.kitepdf.difftest.CanvasScene
 import io.github.yuroyami.kitepdf.difftest.CanvasScenes
 import io.github.yuroyami.kitepdf.difftest.CorpusSelection
@@ -75,6 +76,33 @@ class XpsExportTest {
             XpsDocument.open(checked("nested-clips.oxps", xps)).pages.single()
         }
         assertEquals(emptyList(), failures)
+    }
+
+    /**
+     * Each paint that XPS cannot blend becomes a picture, and drawing one draws again all that is under it.
+     * A page of a hundred took a minute and a half, so from some point on the rest is one picture (#1412).
+     */
+    @Test
+    fun a_page_of_very_many_blended_paints_ends_in_one_picture() {
+        val scene = CanvasScene("blended", 300.0, 300.0, null) { ctm ->
+            fun square(x: Double, w: Double) = XpsPaths.parse("M$x ${x}h${w}v${w}h-${w}z").path
+            fillPath(square(0.0, 300.0), ctm, RgbColor(0.9, 0.9, 0.4), false)
+            for (i in 0 until 80) {
+                // Some stand in a clip, and a plain paint comes between two of them, so that they do not go into one picture anyway.
+                if (i % 8 == 3) pushClip(square(20.0, 200.0 + i), ctm, evenOdd = false)
+                fillPath(square(i.toDouble(), 220.0), ctm, RgbColor(0.97, 0.99, 0.98), false, 1.0, KiteBlendMode.Multiply)
+                fillPath(square(i * 3.0, 30.0), ctm, RgbColor(i / 80.0, 0.5, 0.2), false)
+                if (i % 8 == 5) popClip()
+            }
+        }
+        var pictures = 0
+        val failures = CanvasScenes.failures(listOf(scene), tolerance = 0.03, pictures = File(folder, "scenes")) {
+            val xps = XpsBuilder(options = XpsDrawingOptions(pixelsPerPoint = 2.0)).page(300.0, 300.0) { canvas { c -> scene.draw(c, KiteMatrix.IDENTITY) } }.build()
+            pictures = ZipReader(checked("blended.oxps", xps)).names.count { it.endsWith(".png") }
+            XpsDocument.open(xps).pages.single()
+        }
+        assertEquals(emptyList(), failures)
+        assertTrue(pictures in 5..30, "$pictures pictures")
     }
 
     /**
