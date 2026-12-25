@@ -96,4 +96,11 @@ class RtlTextOrderTest {
         val word = "(A) Tj -5 0 Td (B) Tj -5 0 Td (C) Tj -5 0 Td (D) Tj"
         assertEquals("سلام سلام", page("BT /F1 10 Tf 100 50 Td $word -10 0 Td $word ET").extractText())
     }
+
+    @Test
+    fun a_line_of_thousands_of_words_keeps_the_order_of_each() {
+        val count = 5_000
+        val page = page("BT /F1 10 Tf 200000 50 Td " + "(DCBA) Tj -25 0 Td ".repeat(count) + "ET")
+        assertEquals(List(count) { "سلام" }.joinToString(" "), page.extractText())
+    }
 }

@@ -147,18 +147,22 @@ public object TextExtractor {
             if (lineReplaced || !LogicalOrder.hasRtl(sb.subSequence(start, sb.length))) {
                 // It reads as it stands.
             } else if (chains.size > 1) {
-                for (chain in chains.asReversed()) {
-                    if (!chain.visual || chain.start < start) continue
+                val line = StringBuilder(sb.length - start)
+                var at = start
+                for (chain in chains) {
+                    if (!chain.visual || chain.start < at) continue
                     val text = sb.substring(chain.start, chain.end)
                     if (!LogicalOrder.hasRtl(text)) continue
+                    line.append(sb.substring(at, chain.start))
+                    at = chain.end
                     val body = text.trim()
                     val lead = text.indexOf(body)
                     // The space on the left of a word stands after it.
-                    val turned = text.substring(lead + body.length) + LogicalOrder.fromVisual(body) + text.substring(0, lead)
-                    val rest = sb.substring(chain.end)
-                    sb.setLength(chain.start)
-                    sb.append(turned).append(rest)
+                    line.append(text.substring(lead + body.length)).append(LogicalOrder.fromVisual(body)).append(text.substring(0, lead))
                 }
+                line.append(sb.substring(at))
+                sb.setLength(start)
+                sb.append(line)
             } else if (chains.none { it.backward }) {
                 val line = sb.substring(start)
                 // Spaces at either end stay where they are.
