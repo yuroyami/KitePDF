@@ -41,14 +41,15 @@ final class io.github.yuroyami.kitepdf.javascript/EpubScriptPolicy { // io.githu
 final class io.github.yuroyami.kitepdf.javascript/EpubScriptRunner : io.github.yuroyami.kitepdf.core/KiteScriptHandler, kotlin/AutoCloseable { // io.github.yuroyami.kitepdf.javascript/EpubScriptRunner|null[0]
     constructor <init>(io.github.yuroyami.kitepdf.epub/EpubDocument, io.github.yuroyami.kitepdf.javascript/EpubScriptPolicy = ..., kotlin/Function2<kotlin/String, kotlin/String, kotlin/Unit> = ..., kotlin/Function0<kotlin/Long>? = ..., kotlin/String? = ..., kotlin/Function2<kotlin/String, io.github.yuroyami.kitepdf.core.font/FontSpec, io.github.yuroyami.kitecanvas.vector/KitePath?>? = ...) // io.github.yuroyami.kitepdf.javascript/EpubScriptRunner.<init>|<init>(io.github.yuroyami.kitepdf.epub.EpubDocument;io.github.yuroyami.kitepdf.javascript.EpubScriptPolicy;kotlin.Function2<kotlin.String,kotlin.String,kotlin.Unit>;kotlin.Function0<kotlin.Long>?;kotlin.String?;kotlin.Function2<kotlin.String,io.github.yuroyami.kitepdf.core.font.FontSpec,io.github.yuroyami.kitecanvas.vector.KitePath?>?){}[0]
 
-    final var document // io.github.yuroyami.kitepdf.javascript/EpubScriptRunner.document|{}document[0]
-        final fun <get-document>(): io.github.yuroyami.kitepdf.epub/EpubDocument // io.github.yuroyami.kitepdf.javascript/EpubScriptRunner.document.<get-document>|<get-document>(){}[0]
     final val failures // io.github.yuroyami.kitepdf.javascript/EpubScriptRunner.failures|{}failures[0]
         final fun <get-failures>(): kotlin.collections/List<io.github.yuroyami.kitepdf.core.script/KiteScriptException> // io.github.yuroyami.kitepdf.javascript/EpubScriptRunner.failures.<get-failures>|<get-failures>(){}[0]
     final val hasTimers // io.github.yuroyami.kitepdf.javascript/EpubScriptRunner.hasTimers|{}hasTimers[0]
         final fun <get-hasTimers>(): kotlin/Boolean // io.github.yuroyami.kitepdf.javascript/EpubScriptRunner.hasTimers.<get-hasTimers>|<get-hasTimers>(){}[0]
     final val policy // io.github.yuroyami.kitepdf.javascript/EpubScriptRunner.policy|{}policy[0]
         final fun <get-policy>(): io.github.yuroyami.kitepdf.javascript/EpubScriptPolicy // io.github.yuroyami.kitepdf.javascript/EpubScriptRunner.policy.<get-policy>|<get-policy>(){}[0]
+
+    final var document // io.github.yuroyami.kitepdf.javascript/EpubScriptRunner.document|{}document[0]
+        final fun <get-document>(): io.github.yuroyami.kitepdf.epub/EpubDocument // io.github.yuroyami.kitepdf.javascript/EpubScriptRunner.document.<get-document>|<get-document>(){}[0]
 
     final fun close() // io.github.yuroyami.kitepdf.javascript/EpubScriptRunner.close|close(){}[0]
     final fun onNavigate(kotlin/Function1<kotlin/String, kotlin/Unit>): kotlin/Function0<kotlin/Unit> // io.github.yuroyami.kitepdf.javascript/EpubScriptRunner.onNavigate|onNavigate(kotlin.Function1<kotlin.String,kotlin.Unit>){}[0]
