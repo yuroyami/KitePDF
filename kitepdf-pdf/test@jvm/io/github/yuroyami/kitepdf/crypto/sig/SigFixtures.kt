@@ -75,7 +75,9 @@ internal object SigFixtures {
         set(seq(oid("2.5.4.3"), utf8(cn))),
     )
 
-    fun sha(algorithm: String, data: ByteArray): ByteArray = MessageDigest.getInstance(algorithm).digest(data)
+    /** SHAKE256 with 64 bytes of output comes from KitePDF's own code, since not every JDK has it. */
+    fun sha(algorithm: String, data: ByteArray): ByteArray =
+        if (algorithm == "SHAKE256") io.github.yuroyami.kitepdf.crypto.Sha3.shake256(data, 64) else MessageDigest.getInstance(algorithm).digest(data)
 
     /** A key pair with its certificate, and how it signs. */
     class Identity(val keys: KeyPair, val cert: ByteArray, val name: ByteArray, val issuerName: ByteArray, val serial: BigInteger, val ski: ByteArray) {
@@ -144,6 +146,8 @@ internal object SigFixtures {
     class CmsOptions(
         val digestOid: String = SHA256,
         val digestJca: String = "SHA-256",
+        /** The length in bits that an `id-shake256-len` digest names. */
+        val digestBits: Long? = null,
         val signedAttributes: Boolean = true,
         val bySubjectKeyId: Boolean = false,
         val extraAttributes: List<ByteArray> = emptyList(),
@@ -173,6 +177,7 @@ internal object SigFixtures {
             *o.extraAttributes.toTypedArray(),
         ) else null
         val covered = attributes ?: content
+        val digest = algorithm(o.digestOid, *listOfNotNull(o.digestBits?.let(::int)).toTypedArray())
         val (sigAlg, signature) = when {
             o.pss != null -> {
                 val params = if (o.pss === PSS_DEFAULTS) seq() else seq(
@@ -191,7 +196,7 @@ internal object SigFixtures {
         val signerInfo = seq(
             int(if (o.bySubjectKeyId) 3 else 1),
             sid,
-            algorithm(o.digestOid),
+            digest,
             *(attributes?.let { arrayOf(byteArrayOf(0xA0.toByte()) + it.copyOfRange(1, it.size)) } ?: emptyArray()),
             sigAlg,
             octets(finalSignature),
@@ -200,7 +205,7 @@ internal object SigFixtures {
         val encapsulated = if (encapsulate) seq(oid(o.contentType), tagged(0xA0, octets(content))) else seq(oid(o.contentType))
         val signedData = seq(
             int(1),
-            set(algorithm(o.digestOid)),
+            set(digest),
             encapsulated,
             *(if (certs.isEmpty()) emptyArray() else arrayOf(tagged(0xA0, *certs.map { it.cert }.toTypedArray()))),
             *(if (o.revocation.isEmpty()) emptyArray() else arrayOf(tagged(0xA1, *o.revocation.toTypedArray()))),

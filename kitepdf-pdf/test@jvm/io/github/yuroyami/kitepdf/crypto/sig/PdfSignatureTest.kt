@@ -96,6 +96,26 @@ class PdfSignatureTest {
         for (identity in listOf(ed25519, ed448)) assertEquals(Status.Invalid, validate(detached(identity, o = broken)).status)
     }
 
+    /** RFC 8419, 2.3 has Ed448 digest with id-shake256-len and 512 bits, as BouncyCastle writes it (#1283). */
+    @Test
+    fun anEd448SignatureDigestsWithTheHashOfItsOwnRfc() {
+        val ed448 = SigFixtures.certificate("KitePDF Ed448 Signer", SigFixtures.edwardsKeys("Ed448"), issuer = root, ca = false, serial = 82)
+        val withLength = "2.16.840.1.101.3.4.2.18"
+        for (options in listOf(
+            CmsOptions(digestOid = withLength, digestJca = "SHAKE256", digestBits = 512),
+            CmsOptions(digestOid = "2.16.840.1.101.3.4.2.12", digestJca = "SHAKE256"),
+        )) {
+            val pdf = detached(ed448, o = options)
+            assertEquals(Status.Valid, validate(pdf).status, "${options.digestOid}: ${validate(pdf).detail}")
+            pdf[String(pdf, Charsets.ISO_8859_1).indexOf("(Testing)") + 1] = 'R'.code.toByte()
+            assertEquals(Status.DigestMismatch, validate(pdf).status, options.digestOid)
+        }
+        // Another length, or none, is another digest.
+        for (bits in listOf(256L, null)) {
+            assertEquals(Status.Unsupported, validate(detached(ed448, o = CmsOptions(digestOid = withLength, digestJca = "SHAKE256", digestBits = bits))).status, "$bits bits")
+        }
+    }
+
     @Test
     fun trustNeedsAnAnchor() {
         val result = validate(detached(), anchors = emptyList())
