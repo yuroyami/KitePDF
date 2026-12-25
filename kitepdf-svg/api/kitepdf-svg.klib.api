@@ -19,8 +19,6 @@ final class io.github.yuroyami.kitepdf.svg/SvgDocument : io.github.yuroyami.kite
 }
 
 final class io.github.yuroyami.kitepdf.svg/SvgImage { // io.github.yuroyami.kitepdf.svg/SvgImage|null[0]
-    final val animations // io.github.yuroyami.kitepdf.svg/SvgImage.animations|{}animations[0]
-        final fun <get-animations>(): kotlin.collections/List<io.github.yuroyami.kitepdf.core.render/KiteImageAnimation> // io.github.yuroyami.kitepdf.svg/SvgImage.animations.<get-animations>|<get-animations>(){}[0]
     final val hasIntrinsicSize // io.github.yuroyami.kitepdf.svg/SvgImage.hasIntrinsicSize|{}hasIntrinsicSize[0]
         final fun <get-hasIntrinsicSize>(): kotlin/Boolean // io.github.yuroyami.kitepdf.svg/SvgImage.hasIntrinsicSize.<get-hasIntrinsicSize>|<get-hasIntrinsicSize>(){}[0]
     final val height // io.github.yuroyami.kitepdf.svg/SvgImage.height|{}height[0]
@@ -28,6 +26,7 @@ final class io.github.yuroyami.kitepdf.svg/SvgImage { // io.github.yuroyami.kite
     final val width // io.github.yuroyami.kitepdf.svg/SvgImage.width|{}width[0]
         final fun <get-width>(): kotlin/Double // io.github.yuroyami.kitepdf.svg/SvgImage.width.<get-width>|<get-width>(){}[0]
 
+    final fun animations(kotlin/Function1<kotlin/String, kotlin/ByteArray?>? = ..., kotlin/Function1<kotlin/String, io.github.yuroyami.kitepdf.core.render/KiteImageData?>? = ...): kotlin.collections/List<io.github.yuroyami.kitepdf.core.render/KiteImageAnimation> // io.github.yuroyami.kitepdf.svg/SvgImage.animations|animations(kotlin.Function1<kotlin.String,kotlin.ByteArray?>?;kotlin.Function1<kotlin.String,io.github.yuroyami.kitepdf.core.render.KiteImageData?>?){}[0]
     final fun render(io.github.yuroyami.kitepdf.core.render/KiteCanvas, io.github.yuroyami.kitecanvas.vector/KiteMatrix, kotlin/Function1<kotlin/String, kotlin/ByteArray?>?, kotlin/Function1<kotlin/String, io.github.yuroyami.kitepdf.core.render/KiteImageData?>?) // io.github.yuroyami.kitepdf.svg/SvgImage.render|render(io.github.yuroyami.kitepdf.core.render.KiteCanvas;io.github.yuroyami.kitecanvas.vector.KiteMatrix;kotlin.Function1<kotlin.String,kotlin.ByteArray?>?;kotlin.Function1<kotlin.String,io.github.yuroyami.kitepdf.core.render.KiteImageData?>?){}[0]
     final fun render(io.github.yuroyami.kitepdf.core.render/KiteCanvas, io.github.yuroyami.kitecanvas.vector/KiteMatrix, kotlin/Function1<kotlin/String, kotlin/ByteArray?>? = ...) // io.github.yuroyami.kitepdf.svg/SvgImage.render|render(io.github.yuroyami.kitepdf.core.render.KiteCanvas;io.github.yuroyami.kitecanvas.vector.KiteMatrix;kotlin.Function1<kotlin.String,kotlin.ByteArray?>?){}[0]
     final fun textContent(io.github.yuroyami.kitecanvas.vector/KiteMatrix): io.github.yuroyami.kitepdf.svg/SvgTextContent // io.github.yuroyami.kitepdf.svg/SvgImage.textContent|textContent(io.github.yuroyami.kitecanvas.vector.KiteMatrix){}[0]

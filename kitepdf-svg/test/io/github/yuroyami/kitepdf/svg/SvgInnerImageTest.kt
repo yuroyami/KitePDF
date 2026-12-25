@@ -71,18 +71,56 @@ class SvgInnerImageTest {
         assertSame(images(inline).single().pixelBytes, images(inline).single().pixelBytes)
     }
 
-    /** Two frames of 8 by 8, red then green. The picture draws the frame that a player put it on. */
+    /** Two frames of 8 by 8, red then green. */
+    private val gif = "data:image/gif;base64,R0lGODlhCAAIAIEAAP8AAAAAAAAAAAAAACH/C05FVFNDQVBFMi4wAwEAAAAh+QQECgAAACwAAAAACAAIAAAIDwABCBxIsKDBgwgTKkwYEAAh+QQFCgABACwAAAAACAAIAIEAyAAAAAAAAAAAAAAIDwABCBxIsKDBgwgTKkwYEAA7"
+
+    /** The picture draws the frame that a player put it on. */
     @Test
     fun an_animated_picture_draws_the_frame_of_its_player() {
-        val gif = "data:image/gif;base64,R0lGODlhCAAIAIEAAP8AAAAAAAAAAAAAACH/C05FVFNDQVBFMi4wAwEAAAAh+QQECgAAACwAAAAACAAIAAAIDwABCBxIsKDBgwgTKkwYEAAh+QQFCgABACwAAAAACAAIAIEAyAAAAAAAAAAAAAAIDwABCBxIsKDBgwgTKkwYEAA7"
         val svg = SvgImage.parse("<svg width='100' height='100'><image href='$gif' width='100' height='100'/></svg>".encodeToByteArray())!!
         fun draw() = KiteRasterCanvas(100, 100).also { svg.render(it, KiteMatrix.IDENTITY) }.toRaster()
         draw().assertPixel(0xFF0000, 50, 50)
-        val animation = svg.animations.single()
+        val animation = svg.animations().single()
         assertTrue(animation.prepare())
         animation.frameIndex = 1
         draw().assertPixel(0x00C800, 50, 50)
-        assertSame(animation, svg.animations.single())
+        assertSame(animation, svg.animations().single())
+    }
+
+    /** A viewer asks for the animations before it draws the page (#1298). */
+    @Test
+    fun the_animations_are_known_before_a_draw() {
+        val inner = url("<svg xmlns='http://www.w3.org/2000/svg' width='8' height='8'><image href='$gif' width='8' height='8'/></svg>")
+        for (body in listOf(
+            "<image href='$gif' width='100' height='100'/>",
+            "<defs><image id='i' href='$gif' width='100' height='100'/></defs><use href='#i'/>",
+            "<filter id='f' x='0' y='0' width='1' height='1'><feImage href='$gif' preserveAspectRatio='none'/></filter><rect width='100' height='100' filter='url(#f)'/>",
+            "<image href='$inner' width='100' height='100'/>",
+        )) {
+            val svg = SvgImage.parse("<svg width='100' height='100'>$body</svg>".encodeToByteArray())!!
+            fun draw() = KiteRasterCanvas(100, 100).also { svg.render(it, KiteMatrix.IDENTITY) }.toRaster()
+            val animation = svg.animations().single()
+            draw().assertPixel(0xFF0000, 50, 50, body)
+            assertTrue(animation.prepare())
+            animation.frameIndex = 1
+            draw().assertPixel(0x00C800, 50, 50, body)
+        }
+        val file = SvgImage.parse("<svg width='100' height='100'><image href='a.gif' width='10' height='10'/></svg>".encodeToByteArray())!!
+        assertEquals(2, file.animations({ KiteDataUrl.decode(gif)!!.bytes }).single().frameCount)
+    }
+
+    /** The SVGs in an SVG keep their pictures in its cache, so all of them share one budget (#1356). */
+    @Test
+    fun the_svgs_in_an_svg_share_its_pictures() {
+        fun inner(size: Int) = url("<svg xmlns='http://www.w3.org/2000/svg' width='$size' height='10'><image href='$RED_PNG' width='10' height='10'/></svg>")
+        val svg = SvgImage.parse("<svg width='100' height='100'><image href='${inner(10)}'/><image href='${inner(11)}'/></svg>".encodeToByteArray())!!
+        val drawn = images(svg)
+        assertEquals(2, drawn.size)
+        assertSame(drawn[0].pixelBytes, drawn[1].pixelBytes)
+        // A file that the outer SVG loaded is none for the inner one.
+        val file = url("<svg xmlns='http://www.w3.org/2000/svg' width='10' height='10'><image href='a.png' width='10' height='10'/></svg>")
+        val outer = SvgImage.parse("<svg width='100' height='100'><image href='a.png' width='10' height='10'/><image href='$file'/></svg>".encodeToByteArray())!!
+        assertEquals(1, images(outer, load = { KiteDataUrl.decode(RED_PNG)!!.bytes }).size)
     }
 
     @Test

@@ -3644,8 +3644,14 @@ public class EpubPage internal constructor(
             if (!isContentLoaded) return emptyList()
             val page = laidOut()
             val out = LinkedHashSet<io.github.yuroyami.kitepdf.core.render.KiteImageAnimation>()
-            for (box in page.images) { box.image?.animation?.let(out::add); box.svg?.animations?.let(out::addAll) }
-            for (line in page.lines) for (im in line.images) { im.image?.animation?.let(out::add); im.svg?.animations?.let(out::addAll) }
+            fun add(image: KiteImageData?, svg: SvgImage?, zipPath: String) {
+                image?.animation?.let(out::add)
+                // An SVG reads its pictures here, since a viewer asks before the first draw of the page (#1298).
+                val dir = resourceDir(zipPath)
+                svg?.animations(svgLoader(dir), svgPictures(dir))?.let(out::addAll)
+            }
+            for (box in page.images) add(box.image, box.svg, box.zipPath)
+            for (line in page.lines) for (im in line.images) add(im.image, im.svg, im.zipPath)
             return out.toList()
         }
 

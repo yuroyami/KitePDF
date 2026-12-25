@@ -44,7 +44,8 @@ public final class io/github/yuroyami/kitepdf/svg/SvgDocument$Companion {
 
 public final class io/github/yuroyami/kitepdf/svg/SvgImage {
 	public static final field Companion Lio/github/yuroyami/kitepdf/svg/SvgImage$Companion;
-	public final fun getAnimations ()Ljava/util/List;
+	public final fun animations (Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;)Ljava/util/List;
+	public static synthetic fun animations$default (Lio/github/yuroyami/kitepdf/svg/SvgImage;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ljava/util/List;
 	public final fun getHasIntrinsicSize ()Z
 	public final fun getHeight ()D
 	public final fun getWidth ()D

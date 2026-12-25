@@ -181,11 +181,52 @@ public class SvgImage private constructor(
      */
     public fun textContent(ctm: KiteMatrix): SvgTextContent = SvgTextContent.of(links(ctm))
 
-    /** The animated pictures drawn so far, each still on its first frame until a player moves it (#939). */
-    public val animations: List<KiteImageAnimation> get() = pictures.animations
+    /**
+     * The animated pictures of this image and of the SVGs in it, each still on its first frame until
+     * a player moves it (#939). It reads the pictures that no draw has read yet, with [loadResource]
+     * and [loadPicture] as [render] takes them, and keeps them for the draws, so call it off the main thread.
+     */
+    public fun animations(
+        loadResource: ((String) -> ByteArray?)? = null,
+        loadPicture: ((String) -> KiteImageData?)? = null,
+    ): List<KiteImageAnimation> {
+        val out = LinkedHashSet<KiteImageAnimation>()
+        moving(Resources(loadResource, loadPicture), 0, out)
+        return out.toList()
+    }
 
-    /** Where the pictures of `<image>` and `<feImage>` come from: files by [bytes], and decoded ones by [picture]. */
-    internal class Resources(val bytes: ((String) -> ByteArray?)? = null, val picture: ((String) -> KiteImageData?)? = null)
+    private fun moving(load: Resources, depth: Int, out: MutableSet<KiteImageAnimation>) {
+        for (href in pictureNames) {
+            // The one picture format of the web that never moves is not worth a decode here.
+            if (href.startsWith("data:image/jp", ignoreCase = true) || JPEG_NAME.containsMatchIn(href)) continue
+            val picture = pictureOf(href, load) ?: continue
+            cacheOf(load).animationOf(href, picture)?.let(out::add)
+            if (depth < MAX_PICTURE_NESTING) picture.svg?.moving(Resources(cache = cacheOf(load)), depth + 1, out)
+        }
+    }
+
+    /** The `href` of each `<image>`, and of each `<feImage>` that names a picture. */
+    private val pictureNames: Set<String> by lazy {
+        val out = LinkedHashSet<String>()
+        val pending = arrayListOf(root)
+        while (pending.isNotEmpty()) {
+            val el = pending.removeAt(pending.lastIndex)
+            if (el.tag.lowercase() in PICTURES) el.attrs["href"]?.trim()?.takeIf { it.isNotEmpty() && !it.startsWith("#") }?.let(out::add)
+            for (i in el.children.indices.reversed()) (el.children[i] as? KiteXmlNode.Element)?.let(pending::add)
+        }
+        out
+    }
+
+    /**
+     * Where the pictures of `<image>` and `<feImage>` come from: files by [bytes], and decoded ones by
+     * [picture]. An SVG inside another keeps its own in the [cache] of the outermost, so a file of many
+     * SVGs has one budget (#1356).
+     */
+    internal class Resources(
+        val bytes: ((String) -> ByteArray?)? = null, val picture: ((String) -> KiteImageData?)? = null, val cache: SvgPictureCache? = null,
+    )
+
+    private fun cacheOf(load: Resources): SvgPictureCache = load.cache ?: pictures
 
     private val pictures = SvgPictureCache(PICTURE_BYTES)
 
@@ -705,7 +746,7 @@ public class SvgImage private constructor(
         val picture = pictureOf(href, load) ?: return
         val (w, h) = imageSize(el, paint) { picture } ?: return
         val origin = compose(ctm, KiteMatrix.translation(num(el, "x", paint), num(el, "y", paint)))
-        drawPicture(href, picture, el.attrs["preserveAspectRatio"] ?: el.attrs["preserveaspectratio"], w, h, origin, paint.opacity, paint, canvas, stop)
+        drawPicture(href, picture, el.attrs["preserveAspectRatio"] ?: el.attrs["preserveaspectratio"], w, h, origin, paint.opacity, paint, canvas, load, stop)
     }
 
     /**
@@ -715,7 +756,7 @@ public class SvgImage private constructor(
      */
     private fun drawPicture(
         href: String, picture: SvgPicture, par: String?, w: Double, h: Double, origin: KiteMatrix, alpha: Double, paint: Paint,
-        canvas: KiteCanvas, stop: KiteCancellation?,
+        canvas: KiteCanvas, load: Resources, stop: KiteCancellation?,
     ) {
         val iw = picture.width
         val ih = picture.height
@@ -725,14 +766,14 @@ public class SvgImage private constructor(
         if (fit.slice) canvas.pushClip(KitePath.Builder().apply { rectangle(0.0, 0.0, w, h) }.build(), origin, evenOdd = false)
         try {
             // An animated picture draws the frame its player is on.
-            val bitmap = pictures.animationOf(href, picture)?.currentFrame() ?: picture.bitmap
+            val bitmap = cacheOf(load).animationOf(href, picture)?.currentFrame() ?: picture.bitmap
             if (bitmap != null) {
                 // The image's unit square has row 0 at v=1, and SVG's y grows down, so the placement
                 // matrix flips y the way a y-down page does.
                 val square = compose(placed, KiteMatrix(iw, 0.0, 0.0, -ih, 0.0, ih))
                 canvas.drawImage(bitmap.withInterpolate(paint.smoothImages && bitmap.interpolate), square, alpha)
             } else {
-                picture.svg?.let { drawInner(it, placed, alpha, paint, canvas, stop) }
+                picture.svg?.let { drawInner(it, placed, alpha, paint, canvas, load, stop) }
             }
         } finally {
             if (fit.slice) canvas.popClip()
@@ -745,7 +786,7 @@ public class SvgImage private constructor(
      * counts in the budget of this render. A link pass notes its box alone, since a picture has no
      * links and no text of the document.
      */
-    private fun drawInner(svg: SvgImage, placed: KiteMatrix, alpha: Double, paint: Paint, canvas: KiteCanvas, stop: KiteCancellation?) {
+    private fun drawInner(svg: SvgImage, placed: KiteMatrix, alpha: Double, paint: Paint, canvas: KiteCanvas, load: Resources, stop: KiteCancellation?) {
         if (paint.pictureDepth >= MAX_PICTURE_NESTING) return
         val box = KitePath.Builder().apply { rectangle(0.0, 0.0, svg.width, svg.height) }.build()
         if (canvas is SvgLinkCanvas) return canvas.fillPath(box, placed, RgbColor.BLACK, false, 1.0, KiteBlendMode.Normal)
@@ -758,7 +799,7 @@ public class SvgImage private constructor(
             )
         }
         try {
-            svg.render(canvas, placed, Resources(), stop = stop, pictureDepth = paint.pictureDepth + 1)
+            svg.render(canvas, placed, Resources(cache = cacheOf(load)), stop = stop, pictureDepth = paint.pictureDepth + 1)
         } finally {
             if (group) canvas.endTransparencyGroup()
             canvas.popClip()
@@ -769,7 +810,9 @@ public class SvgImage private constructor(
     private fun pictureOf(href: String, load: Resources): SvgPicture? {
         if (href.isEmpty()) return null
         (images?.invoke(href) ?: load.picture?.invoke(href))?.let { return SvgPicture(it) }
-        return pictures.get(href) {
+        // An SVG inside another loads no file, not even one that the outer SVG has in the shared cache.
+        if (load.cache != null && !KiteDataUrl.isDataUrl(href)) return null
+        return cacheOf(load).get(href) {
             val bytes = if (KiteDataUrl.isDataUrl(href)) KiteDataUrl.decode(href)?.bytes else load.bytes?.invoke(href)
             bytes?.let { SvgPicture.of(it) }
         }
@@ -2087,7 +2130,7 @@ public class SvgImage private constructor(
         val origin = compose(ctm, KiteMatrix.translation(box[0], box[1]))
         val w = box[2] - box[0]
         val h = box[3] - box[1]
-        return scope.render { drawPicture(href, picture, p.preserveAspectRatio, w, h, origin, 1.0, paint.copy(smoothImages = true), canvas, stop) }
+        return scope.render { drawPicture(href, picture, p.preserveAspectRatio, w, h, origin, 1.0, paint.copy(smoothImages = true), canvas, load, stop) }
     }
 
     /** A number or a percentage as a fraction, such as `0.5` or `50%`, or [fallback] when absent or not one. */
@@ -2460,7 +2503,12 @@ public class SvgImage private constructor(
         /** How deep an SVG in an `<image>` may hold another one. */
         private const val MAX_PICTURE_NESTING = 4
 
-        /** The most bytes of decoded pictures one SVG keeps. */
+        /** The elements that show a picture. */
+        private val PICTURES = setOf("image", "feimage")
+
+        private val JPEG_NAME = Regex("\\.jpe?g(?:[?#]|$)", RegexOption.IGNORE_CASE)
+
+        /** The most bytes of decoded pictures one SVG keeps, those of the SVGs in it included. */
         private const val PICTURE_BYTES = 32L * 1024 * 1024
 
         /** The longest `href` chain a pattern follows. */

@@ -65,12 +65,19 @@ class SvgPictureCacheTest {
         assertSame(images[0], images[1])
     }
 
-    /** A page lists the moving picture of an SVG once it drew it, for a viewer to play. */
+    /** A page lists the moving pictures of its SVGs before it draws, since a viewer asks for them only then. */
     @Test
     fun a_page_lists_the_animation_of_an_svg() {
         val gif = "R0lGODlhCAAIAIEAAP8AAAAAAAAAAAAAACH/C05FVFNDQVBFMi4wAwEAAAAh+QQECgAAACwAAAAACAAIAAAIDwABCBxIsKDBgwgTKkwYEAAh+QQFCgABACwAAAAACAAIAIEAyAAAAAAAAAAAAAAIDwABCBxIsKDBgwgTKkwYEAA7"
-        val page = EpubDocument.open(EpubFixtures.epub("""<svg width="8" height="8"><image href="data:image/gif;base64,$gif" width="8" height="8"/></svg>"""), EpubSettings()).pages.first()
-        repeat(2) { page.renderTo(RecordingCanvas()) }
-        assertEquals(2, page.animations.single().frameCount)
+        val inline = """<svg width="8" height="8"><image href="data:image/gif;base64,$gif" width="8" height="8"/></svg>"""
+        val named = """<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><image href="a.gif" width="8" height="8"/></svg>"""
+        val files = listOf("OEBPS/a.gif" to Base64.decode(gif), "OEBPS/a.svg" to named.encodeToByteArray())
+        for (body in listOf(inline, "<p>text $inline</p>", named, """<img src="a.svg"/>""")) {
+            val page = EpubDocument.open(EpubFixtures.epub(body, files), EpubSettings()).pages.first()
+            val animation = page.animations.single()
+            assertEquals(2, animation.frameCount, body)
+            repeat(2) { page.renderTo(RecordingCanvas()) }
+            assertSame(animation, page.animations.single(), body)
+        }
     }
 }

@@ -17,10 +17,9 @@ internal class SvgPictureCache(private val maxBytes: Long) {
     private val pictures = LinkedHashMap<String, SvgPicture>()
     private var bytes = 0L
     private val identities = HashMap<String, KiteImageIdentity>()
-    private val moving = LinkedHashMap<String, KiteImageAnimation>()
 
-    /** The animations of the pictures drawn so far. They outlive the pictures, since a player may hold one. */
-    val animations: List<KiteImageAnimation> get() = lock.withLock { moving.values.toList() }
+    /** The animations asked for so far. They outlive the pictures, since a player may hold one. */
+    private val moving = HashMap<String, KiteImageAnimation>()
 
     /** The picture at [href], read by [read] when it is not here. One that cannot be read is asked for again. */
     fun get(href: String, read: () -> SvgPicture?): SvgPicture? {

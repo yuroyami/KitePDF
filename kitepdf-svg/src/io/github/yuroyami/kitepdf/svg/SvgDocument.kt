@@ -87,8 +87,8 @@ public class SvgPage internal constructor(
         canvas.endPage()
     }
 
-    /** The animated images of this picture that a render has drawn, each once (#939). */
-    override val animations: List<KiteImageAnimation> get() = image.animations
+    /** The animated images of this picture and of the SVGs in it, each once (#939). */
+    override val animations: List<KiteImageAnimation> get() = image.animations()
 
     private val linkPass: SvgLinkCanvas by lazy { image.links(KiteMatrix.IDENTITY) }
 
