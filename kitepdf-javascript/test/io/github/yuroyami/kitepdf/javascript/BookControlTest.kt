@@ -3,6 +3,7 @@ package io.github.yuroyami.kitepdf.javascript
 import io.github.yuroyami.kitepdf.core.KiteLocation
 import io.github.yuroyami.kitepdf.core.KiteScriptControl
 import io.github.yuroyami.kitepdf.epub.EpubDocument
+import io.github.yuroyami.kitepdf.epub.EpubPage
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -125,5 +126,32 @@ class BookControlTest {
             assertTrue("See" in textOf(book))
         }
         assertEquals(listOf("focus s a true", "input s c true", "change s c true"), log)
+    }
+
+    /** A tap in a frame takes the focus from a control of the chapter, which gets its change and its blur first (HTML, 6.6.4). */
+    @Test
+    fun a_tap_in_another_window_blurs_the_control(): TestResult = scriptTest {
+        val frame = ScriptBooks.xhtml(
+            head = "<style>body { margin: 0 } input { width: 200px; height: 60px }</style>",
+            body = "<input id=\"f\"/><script>document.getElementById('f').onfocus = function () { console.log('focus f'); };</script>",
+        )
+        val markup = "<p><input id=\"a\"/></p><p><iframe src=\"f.xhtml\" width=\"200\" height=\"60\"></iframe></p>"
+        val script = "['change', 'blur'].forEach(function (n) { $('#a').addEventListener(n, function () { log(n + ' ' + this.value); }); });"
+        val book = scripted(markup, script + ready, files = mapOf("f.xhtml" to frame))
+        val log = played(book) { scripts ->
+            tap(scripts, "a")
+            scripts.typeText(assertNotNull(scripts.focusedControl()).key, "hi")
+            val page = book.page(KiteLocation(0, 0)) as EpubPage
+            val rect = page.embeds.single().rect
+            scripts.tap(page, rect.left + 20, rect.bottom + 15)
+            assertEquals("", assertNotNull(scripts.focusedControl()).value)
+        }
+        assertEquals(listOf("change hi", "blur hi", "focus f"), log)
+    }
+
+    /** A timer of the chapter is due when its turn comes, however long it waits. */
+    @Test
+    fun a_test_waits_for_its_timers(): TestResult = scriptTest {
+        assertEquals(listOf("late", "later"), logOf(scripted("", "setTimeout(function () { log('late'); setTimeout(function () { log('later'); }, 9000); }, 5000);")))
     }
 }

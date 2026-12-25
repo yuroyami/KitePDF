@@ -381,6 +381,8 @@ public fun KiteDocView(
     // A field that has the caret when the view leaves commits what the reader typed and lets go
     // of the caret, even when its input never took the focus (#365).
     DisposableEffect(state) { onDispose { state.blurFocusedField() } }
+    // So does a control of a book, also when the book loses its scripts (#1280).
+    DisposableEffect(state, epubScripts) { onDispose { state.closeBookControl() } }
     // A second view of one state overwrites the first one's adapter, zoom range and geometry (#656).
     DisposableEffect(state) {
         state.attachedViews++
@@ -442,6 +444,7 @@ public fun KiteDocView(
             state.clearSelection()
             val scripted = scriptedTap(state, currentEpubScripts, offset)
             if (scripted == null) {
+                state.closeBookControl()
                 tapAsUsual(offset)
             } else {
                 // The scripts see the tap first; a link there is followed only when none prevented it (#41).

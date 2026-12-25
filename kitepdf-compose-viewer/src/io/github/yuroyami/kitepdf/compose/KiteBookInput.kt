@@ -53,7 +53,10 @@ import androidx.compose.ui.unit.sp
 import io.github.yuroyami.kitepdf.core.KiteScriptControl
 import io.github.yuroyami.kitepdf.core.KiteScriptHandler
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -123,12 +126,17 @@ private fun BookTextInput(
         state.bookInputSettled = settled
         onDispose {
             if (state.bookInputSettled === settled) state.bookInputSettled = null
-            idle.value = true
-            // When the view leaves, the scripts still get the last keys and the change.
+            // When the view leaves, the scripts still get the last keys and the change. A tap or a
+            // blur that waits for the keys goes on after them.
             val screen = pipeline.screen.takeIf { it != pipeline.confirmed }
             isolatedScriptScope(lane).launch {
-                if (screen != null) scriptCall("typeText", null) { handler.typeText(name, screen) }
-                scriptCall("blurControl", Unit) { handler.blurControl(name) }
+                try {
+                    if (screen != null) scriptCall("typeText", null) { handler.typeText(name, screen) }
+                    scriptCall("blurControl", Unit) { handler.blurControl(name) }
+                } finally {
+                    idle.value = true
+                }
+                state.epubScriptsRan()
             }
         }
     }
@@ -139,6 +147,7 @@ private fun BookTextInput(
         val now = withContext(lane) { scriptCall("focusedControl", null) { handler.focusedControl() } }
         backOnComposeThread()
         if (!idle.value || !current()) return@LaunchedEffect
+        if (now != null && now.key != name) return@LaunchedEffect state.openBookControl(handler, now)
         state.updateBookControl(name, now?.takeIf { it.key == name })
         if (now != null && now.key == name && now.value != pipeline.confirmed) {
             val shift = editOf(pipeline.confirmed, now.value)
@@ -153,13 +162,19 @@ private fun BookTextInput(
             while (current()) {
                 val edit = pipeline.next() ?: break
                 val text = edit.applyTo(pipeline.confirmed)
-                val after = withContext(lane) { scriptCall("typeText", null) { handler.typeText(name, text) } }
+                // The script of a key runs to its end when the field leaves meanwhile. One that moves the
+                // focus, as the boxes of a code do, opens the control that has it now.
+                val (after, moved) = withContext(lane + NonCancellable) {
+                    val after = scriptCall("typeText", null) { handler.typeText(name, text) }
+                    after to if (after == null) scriptCall("focusedControl", null) { handler.focusedControl() } else null
+                }
                 state.epubScriptsRan()
+                currentCoroutineContext().ensureActive()
                 backOnComposeThread()
                 val before = pipeline.screen
                 pipeline.answered(after?.value)
                 if (pipeline.screen != before) value = value.movedTo(pipeline.screen, editOf(before, pipeline.screen))
-                state.updateBookControl(name, after)
+                if (moved != null && current()) state.openBookControl(handler, moved) else state.updateBookControl(name, after)
             }
             idle.value = true
         }
@@ -224,6 +239,8 @@ internal fun KiteBookChoice(state: KiteDocViewState, lane: CoroutineDispatcher) 
     key(open.handler, open.control.key) { BookChoice(state, open.handler, open.control, lane) }
 }
 
+private fun selected(control: KiteScriptControl): Set<Int> = control.options.indices.filterTo(HashSet()) { control.options[it].isSelected }
+
 @Composable
 private fun BookChoice(state: KiteDocViewState, handler: KiteScriptHandler, control: KiteScriptControl, lane: CoroutineDispatcher) {
     val strings = LocalKiteChoiceStrings.current
@@ -232,19 +249,26 @@ private fun BookChoice(state: KiteDocViewState, handler: KiteScriptHandler, cont
     val requester = remember { FocusRequester() }
     val scope = rememberCoroutineScope()
     var candidate by remember { mutableIntStateOf(options.indexOfFirst { it.isSelected }.coerceAtLeast(0)) }
+    // What the reader has chosen, which the scripts answer later than the reader makes the next choice.
+    var chosen by remember { mutableStateOf(selected(control)) }
+    val waiting = remember { intArrayOf(0) }
     fun close() = state.updateBookControl(control.key, null)
     fun choose(position: Int) {
-        val option = options.getOrNull(position)?.takeIf { it.isEnabled } ?: return
+        if (options.getOrNull(position)?.isEnabled != true) return
         candidate = position
-        val chosen = if (!control.isMultiple) listOf(position)
-        else options.indices.filter { if (it == position) !option.isSelected else options[it].isSelected }
+        chosen = if (!control.isMultiple) setOf(position) else if (position in chosen) chosen - position else chosen + position
+        val sent = chosen.sorted()
+        waiting[0]++
         if (!control.isMultiple) close()
         // Not in the scope of this list, which has closed by the time the scripts run.
         isolatedScriptScope(scope.coroutineContext.minusKey(kotlinx.coroutines.Job)).launch {
-            val after = withContext(lane) { scriptCall("chooseOptions", null) { handler.chooseOptions(control.key, chosen) } }
+            val after = withContext(lane) { scriptCall("chooseOptions", null) { handler.chooseOptions(control.key, sent) } }
             state.epubScriptsRan()
             backOnComposeThread()
-            if (control.isMultiple) state.updateBookControl(control.key, after)
+            // An answer to an earlier choice does not have the later ones.
+            if (--waiting[0] > 0 || !control.isMultiple) return@launch
+            if (after != null) chosen = selected(after)
+            state.updateBookControl(control.key, after)
         }
     }
     LaunchedEffect(Unit) { requester.requestFocus() }
@@ -277,7 +301,7 @@ private fun BookChoice(state: KiteDocViewState, handler: KiteScriptHandler, cont
                     BasicText(strings.noOptions, Modifier.padding(12.dp), style = TextStyle(color = KiteSelectionMenuDefaults.ContentColor, fontSize = 14.sp))
                 }
                 for ((position, option) in options.withIndex()) ChoiceRow(
-                    option.label.ifEmpty { strings.emptyOption }, option.isSelected, active = position == candidate, enabled = option.isEnabled,
+                    option.label.ifEmpty { strings.emptyOption }, position in chosen, active = position == candidate, enabled = option.isEnabled,
                     multiple = control.isMultiple, height = Modifier.heightIn(min = 44.dp), verticalPadding = 12.dp, fontSize = 14.sp,
                 ) { choose(position) }
             }

@@ -634,6 +634,11 @@ public class KiteDocViewState(
         bookControl = control?.let { BookControl(handler, it, (bookControl?.serial ?: 0) + 1) }
     }
 
+    /** Closes the open control, whose input gives the scripts the last keys and the blur as it leaves. */
+    internal fun closeBookControl() {
+        bookControl = null
+    }
+
     /** Takes what the scripts say of the open control now, and closes it for null. */
     internal fun updateBookControl(key: String, control: KiteScriptControl?) {
         val open = bookControl?.takeIf { it.control.key == key } ?: return

@@ -236,6 +236,8 @@ public class EpubScriptSession(
         val target = at.elementAt(px, py)?.let { scripts.dom.fromLayout[it] }
             ?: scripts.dom.root.children.firstOrNull { it is KiteXmlNode.Element }
             ?: scripts.dom.root
+        // A control of another window loses the focus, with the change that the reader made to it (HTML, 6.6.4).
+        liveTapped()?.takeIf { it !== scripts }?.let { it.steps("blur", "__kite_blur()"); it.commit() }
         tapped = scripts
         val prevented = scripts.steps("tap", "__kite_tap(${scripts.dom.idOf(target)}, ${px / PT_PER_PX}, ${py / PT_PER_PX})") == "true"
         scripts.commit()

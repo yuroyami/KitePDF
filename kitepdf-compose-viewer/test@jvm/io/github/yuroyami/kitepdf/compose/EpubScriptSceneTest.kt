@@ -171,7 +171,7 @@ class EpubScriptSceneTest {
         items = listOf("page.xhtml" to "application/xhtml+xml"),
         files = mapOf(
             "page.xhtml" to """<?xml version="1.0"?><html xmlns="http://www.w3.org/1999/xhtml"><head><meta name="viewport" content="width=300, height=200"/>
-                <style type="text/css">body { margin: 0 } #a, #go, #s { display: block; position: absolute; left: 10px; top: 20px; width: 120px; height: 24px } #go { top: 100px }
+                <style type="text/css">body { margin: 0 } #a, #b, #go, #s { display: block; position: absolute; left: 10px; top: 20px; width: 120px; height: 24px } #b { top: 60px } #go { top: 100px }
                 #out { position: absolute; left: 10px; top: 150px }</style></head><body>$body</body></html>""",
         ),
     )
@@ -186,6 +186,17 @@ class EpubScriptSceneTest {
             node.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Focused) == true &&
                 node.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.EditableText) != null || node.children.any { walk(it) }
         return@onTestUiThread scene.semanticsOwners.any { walk(it.unmergedRootSemanticsNode) }
+    }
+
+    /** Where the option [label] of the open list is, or null while no list shows it. */
+    private fun optionPlace(scene: ImageComposeScene, label: String): Offset? = onTestUiThread {
+        fun walk(node: androidx.compose.ui.semantics.SemanticsNode): Offset? =
+            // The page says the text of the select too, which is not an option of the list.
+            if (node.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Role).let { it == androidx.compose.ui.semantics.Role.RadioButton || it == androidx.compose.ui.semantics.Role.Checkbox } &&
+                node.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Text)?.any { it.text == label } == true
+            ) node.boundsInRoot.center
+            else node.children.firstNotNullOfOrNull { walk(it) }
+        return@onTestUiThread scene.semanticsOwners.firstNotNullOfOrNull { walk(it.unmergedRootSemanticsNode) }
     }
 
     @OptIn(androidx.compose.ui.InternalComposeUiApi::class)
@@ -245,27 +256,108 @@ class EpubScriptSceneTest {
             state = rememberKiteDocViewState(doc)
             KiteDocView(state = state, modifier = Modifier.fillMaxSize(), zoomSpec = KiteZoomSpec(doubleTapEnabled = false), epubScripts = scripts)
         }
-        fun optionPlace(label: String): Offset? = onTestUiThread {
-            fun walk(node: androidx.compose.ui.semantics.SemanticsNode): Offset? =
-                // The page says the text of the select too, which is not an option of the list.
-                if (node.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Role) == androidx.compose.ui.semantics.Role.RadioButton &&
-                    node.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Text)?.any { it.text == label } == true
-                ) node.boundsInRoot.center
-                else node.children.firstNotNullOfOrNull { walk(it) }
-            return@onTestUiThread scene.semanticsOwners.firstNotNullOfOrNull { walk(it.unmergedRootSemanticsNode) }
-        }
         scene.use {
             driver.pumpUntilState { state.pageGeometry.isNotEmpty() }
             driver.pumpFrames(5)
             tap(scene, middle(state, 20.0))
-            driver.pumpUntilState { optionPlace("blue") != null }
+            driver.pumpUntilState { optionPlace(scene, "blue") != null }
             driver.pumpFrames(2)
-            tap(scene, optionPlace("blue")!!)
+            tap(scene, optionPlace(scene, "blue")!!)
             driver.pumpUntilState { "got blue1" in doc.page(KiteLocation(0, 0)).textContent().plainText }
-            driver.pumpUntilState { optionPlace("blue") == null }
+            driver.pumpUntilState { optionPlace(scene, "blue") == null }
             driver.pumpFrames(10)
             assertTrue("got blue1" in doc.page(KiteLocation(0, 0)).textContent().plainText)
             assertEquals(emptyList(), scripts.failures.map { it.message })
+        }
+    }
+
+    /** A page of [body] in a view, whose scripts log to the list that [then] gets. The document can change with [then]'s setter. */
+    private fun controls(
+        body: String,
+        then: (ImageComposeScene, SceneTestDriver, () -> KiteDocViewState, () -> List<String>, (EpubDocument?, Boolean) -> Unit) -> Unit,
+    ) = forBothEffectOrders { queued ->
+        val log = ArrayList<String>()
+        val book = controlBook(body)
+        val scripts = EpubScriptRunner(book, onConsole = { _, message -> synchronized(log) { log += message } }).also { runners += it }
+        var doc by mutableStateOf(book)
+        var scripted by mutableStateOf(true)
+        lateinit var state: KiteDocViewState
+        val (scene, driver) = drivenScene(300, 400, queued) {
+            state = rememberKiteDocViewState(doc)
+            KiteDocView(state = state, modifier = Modifier.fillMaxSize(), zoomSpec = KiteZoomSpec(doubleTapEnabled = false), epubScripts = scripts.takeIf { scripted })
+        }
+        scene.use {
+            driver.pumpUntilState { state.pageGeometry.isNotEmpty() }
+            driver.pumpFrames(5)
+            then(scene, driver, { state }, { synchronized(log) { log.toList() } }) { next, on -> driver.runOnUi { if (next != null) doc = next; scripted = on } }
+            assertEquals(emptyList(), scripts.failures.map { it.message })
+        }
+    }
+
+    private val changes = "<script>document.addEventListener('change', function (e) { console.log('change ' + e.target.value); }, true);</script>"
+
+    /** The scripts get the last keys and the change of a field that leaves the screen at once, as at a new font size (#1280). */
+    @Test
+    fun a_field_that_leaves_gives_its_last_keys() {
+        controls("<input id=\"a\"/>$changes") { scene, driver, state, log, show ->
+            tap(scene, middle(state(), 20.0))
+            driver.pumpUntilState { typing(scene) }
+            driver.pumpFrames(2)
+            type(scene, "four")
+            show((state().document as EpubDocument).withSettings(EpubSettings(fontSize = 20.0)), true)
+            driver.pumpUntilState { log().isNotEmpty() }
+            assertEquals(listOf("change four"), log())
+        }
+    }
+
+    /** A script that moves the focus as the reader types, as the boxes of a code do, opens the next field (#1280). */
+    @Test
+    fun the_focus_that_a_script_moves_keeps_the_keyboard() {
+        val script = "<script>var a = document.getElementById('a'), b = document.getElementById('b'); a.oninput = function () { b.focus(); }; b.oninput = function () { console.log(a.value + b.value); };</script>"
+        controls("<input id=\"a\" maxlength=\"1\"/><input id=\"b\" aria-label=\"Second\" maxlength=\"1\"/>$script") { scene, driver, state, log, _ ->
+            tap(scene, middle(state(), 20.0))
+            driver.pumpUntilState { typing(scene) }
+            driver.pumpFrames(2)
+            type(scene, "x")
+            driver.pumpUntilState { typing(scene) && "Second" in spoken(scene) }
+            driver.pumpFrames(2)
+            type(scene, "y")
+            driver.pumpUntilState { log().isNotEmpty() }
+            assertEquals(listOf("xy"), log())
+        }
+    }
+
+    /** A tap that no script gets, and a book that loses its scripts, close the open field (#1280). */
+    @Test
+    fun a_field_closes_without_a_script_to_take_its_keys() {
+        for (byTap in listOf(true, false)) controls("<input id=\"a\"/>$changes") { scene, driver, state, log, show ->
+            tap(scene, middle(state(), 20.0))
+            driver.pumpUntilState { typing(scene) }
+            driver.pumpFrames(2)
+            type(scene, "k")
+            if (byTap) tap(scene, Offset(150f, 395f)) else show(null, false)
+            driver.pumpUntilState { !typing(scene) && state().bookControl == null && log().isNotEmpty() }
+            assertEquals(listOf("change k"), log())
+        }
+    }
+
+    /** Two quick choices in a list of many both count (#1280). */
+    @Test
+    fun quick_choices_in_a_list_of_many_all_count() {
+        val list = "<select id=\"s\" multiple=\"\"><option>red</option><option>green</option><option>blue</option></select>"
+        val script = "<script>document.getElementById('s').onchange = function () { console.log(Array.from(this.selectedOptions).map(function (o) { return o.text; }).join()); };</script>"
+        controls(list + script) { scene, driver, state, log, _ ->
+            tap(scene, middle(state(), 20.0))
+            driver.pumpUntilState { optionPlace(scene, "green") != null }
+            driver.pumpFrames(2)
+            val green = optionPlace(scene, "green")!!
+            val blue = optionPlace(scene, "blue")!!
+            tap(scene, green)
+            tap(scene, blue)
+            driver.pumpUntilState { log().lastOrNull() == "green,blue" }
+            driver.pumpFrames(5)
+            tap(scene, green)
+            driver.pumpUntilState { log().lastOrNull() == "blue" }
         }
     }
 
