@@ -81,7 +81,7 @@ val onPaper = source.convertTo(KiteDocFormat.Pdf) { paperSize = KitePaperSize.A4
 val poster = source.convertTo(KiteDocFormat.Pdf) { scale = 4.0 }
 ```
 
-A pixel of an SVG image is a point at the scale 1. A PDF page longer than 14,400 points gets larger units (`/UserUnit`), so it keeps its size.
+A pixel of an SVG image is 1/96 inch, so an image of 100 pixels becomes 75 points wide at the scale 1. A PDF page longer than 14,400 points gets larger units (`/UserUnit`), so it keeps its size.
 
 `pdf` and `xps` run on the builder before the first page:
 
