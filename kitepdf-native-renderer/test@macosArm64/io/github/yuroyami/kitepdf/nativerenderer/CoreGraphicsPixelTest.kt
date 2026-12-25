@@ -1,5 +1,6 @@
 package io.github.yuroyami.kitepdf.nativerenderer
 
+import io.github.yuroyami.kitecanvas.vector.KitePath
 import io.github.yuroyami.kitepdf.core.render.KiteColorSpace
 import io.github.yuroyami.kitepdf.core.render.KiteFunction
 import io.github.yuroyami.kitepdf.core.render.KiteShading
@@ -137,6 +138,22 @@ class CoreGraphicsPixelTest {
         for (shading in listOf(axial, radial)) {
             val pixels = render { it.fillShading(shading, KiteMatrix.IDENTITY, null) }
             for ((x, y) in listOf(2 to 2, 10 to 10, 20 to 20, 38 to 38)) assertEquals(Triple(255, 255, 255), pixels.px(x, y))
+        }
+    }
+
+    /** #1330: CoreGraphics ignores a clip to an empty path, and one with a NaN corner. */
+    @Test
+    fun a_clip_to_an_empty_or_a_broken_path_hides_everything() {
+        val page = KitePath.Builder().apply { rectangle(0.0, 0.0, side.toDouble(), side.toDouble()) }.build()
+        val empty = KitePath(emptyList())
+        val broken = KitePath.Builder().apply { moveTo(5.0, 5.0); lineTo(35.0, 5.0); lineTo(Double.NaN, 35.0); close() }.build()
+        for ((path, name) in listOf(empty to "empty", broken to "NaN corner")) for (evenOdd in listOf(false, true)) {
+            val pixels = render { canvas ->
+                canvas.pushClip(path, KiteMatrix.IDENTITY, evenOdd)
+                canvas.fillPath(page, KiteMatrix.IDENTITY, RgbColor(1.0, 0.0, 0.0), evenOdd = false, alpha = 1.0, blendMode = KiteBlendMode.Normal)
+                canvas.popClip()
+            }
+            for ((x, y) in listOf(2 to 2, 20 to 10, 38 to 38)) assertEquals(Triple(255, 255, 255), pixels.px(x, y), "$name, even-odd $evenOdd")
         }
     }
 }
