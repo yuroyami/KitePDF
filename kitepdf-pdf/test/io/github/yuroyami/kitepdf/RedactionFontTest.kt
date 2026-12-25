@@ -7,6 +7,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import kotlin.test.fail
 
 /** A font only the redacted text used goes, glyph procedures and all (ISO 32000-1, 9.6.5; #1013). */
 class RedactionFontTest {
@@ -128,10 +129,14 @@ class RedactionFontTest {
         return doc to PdfDocument.open(doc.edit().apply { redactRegion(doc.pages[0], region) }.saveRewritten())
     }
 
-    private fun boundsOf(doc: PdfDocument, text: String) = doc.pages[0].structuredText.spans.first { text in it.text }.bounds
+    private fun boundsOf(doc: PdfDocument, text: String): KiteRectangle {
+        val spans = doc.pages[0].structuredText.spans
+        return spans.firstOrNull { text in it.text }?.bounds ?: fail("no \"$text\" in ${spans.map { it.text }}")
+    }
 
     private val helvetica = "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"
-    private val times = "<< /Type /Font /Subtype /Type1 /BaseFont /SecretTimes >>"
+    // With widths, so that the word is as long in every place and the redacted region ends before the next one.
+    private val times = "<< /Type /Font /Subtype /Type1 /BaseFont /SecretTimes /FirstChar 32 /LastChar 126 /Widths [${"600 ".repeat(95)}] >>"
 
     @Test
     fun the_move_of_a_removed_word_keeps_its_writing_mode() {
@@ -160,7 +165,7 @@ class RedactionFontTest {
     @Test
     fun a_vertical_word_that_went_moves_down_the_page() {
         val fonts = linkedMapOf("V1" to vertical, "F1" to helvetica)
-        val (whole, out) = withFonts(fonts, "BT /V1 24 Tf 300 700 Td <00410042> Tj /F1 12 Tf (after) Tj ET", KiteRectangle(280.0, 660.0, 320.0, 700.0))
+        val (whole, out) = withFonts(fonts, "BT /V1 24 Tf 300 700 Td <00410042> Tj /F1 12 Tf (after) Tj ET", KiteRectangle(280.0, 670.0, 320.0, 700.0))
         val (a, b) = listOf(whole, out).map { boundsOf(it, "after") }
         assertEquals(a.left, b.left, 0.01)
         assertEquals(a.bottom, b.bottom, 0.01)
