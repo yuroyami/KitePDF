@@ -137,6 +137,25 @@ class ImageCodecSpaceTest {
         }
     }
 
+    // JBIG2
+
+    /** 16 by 8 pixels, black (a sample of 0) in the left half. */
+    private val jbig2 = ImageKodec.encodeJbig2(KiteBitmap(16, 8, IntArray(128) { if (it % 16 < 8) 0xFF000000.toInt() else -1 }), Jbig2EncodeOptions(standalone = false))
+
+    @Test
+    fun a_jbig2_image_reads_its_bits_in_its_own_space() {
+        val two = PdfArray(listOf(PdfName("Indexed"), PdfName("DeviceRGB"), PdfInt(1), PdfString(hexBytes("ff00000000ff"))))
+        val plain = rgba(image(16, 8, 1, jbig2, two, filter("JBIG2Decode")))
+        assertEquals(listOf(0xFF0000, 0x0000FF), listOf(plain.rgb(0), plain.rgb(15)))
+        val turned = rgba(image(16, 8, 1, jbig2, two, filter("JBIG2Decode"), "Decode" to ints(1, 0)))
+        assertEquals(listOf(0x0000FF, 0xFF0000), listOf(turned.rgb(0), turned.rgb(15)))
+        val tint = PdfDictionary(mapOf("FunctionType" to PdfInt(2), "Domain" to ints(0, 1), "C0" to ints(1, 1, 1), "C1" to ints(1, 0, 0), "N" to PdfInt(1)))
+        val spot = rgba(image(16, 8, 1, jbig2, PdfArray(listOf(PdfName("Separation"), PdfName("Spot"), PdfName("DeviceRGB"), tint)), filter("JBIG2Decode")))
+        assertEquals(listOf(0xFFFFFF, 0xFF0000), listOf(spot.rgb(0), spot.rgb(15)))
+        val gray = rgba(image(16, 8, 1, jbig2, PdfName("DeviceGray"), filter("JBIG2Decode")))
+        assertEquals(listOf(0x000000, 0xFFFFFF), listOf(gray.rgb(0), gray.rgb(15)))
+    }
+
     // JPEG
 
     private val photo = ImageKodec.encodeJpeg(KiteBitmap(16, 8, IntArray(128) { 0xFF000000.toInt() or (it * 0x010203) }), 95)

@@ -417,7 +417,7 @@ public class KiteImageData internal constructor(
                     )
                 }
                 // JBIG2 (`JBIG2Decode`): pure-Kotlin bilevel decode (§6 arithmetic path)
-                // into a 1-bpc DeviceGray RAW image. Needs the shared `/JBIG2Globals`
+                // into a 1-bpc RAW image. Needs the shared `/JBIG2Globals`
                 // stream from `/DecodeParms`. Falls back to the encoded kind on failure.
                 Kind.JBIG2 -> {
                     // Same prefix-filter requirement as JPEG above, plus the
@@ -426,11 +426,14 @@ public class KiteImageData internal constructor(
                     val terminal = terminalBytesOf(source)
                     val globals = loadJbig2Globals(terminal.terminalParams, dict["DecodeParms"], refs)
                     val decoded = decodeOrNull { Jbig2Decoder.decode(terminal.bytes, globals, width, height, cancellationCheck = decodeCheck()) }
+                    // Its samples are those of any image of one bit, in the space of the dictionary (ISO
+                    // 32000-1, 7.4.7 and 8.9.5.2). A space of more components cannot read them (#1288).
+                    val declared = resolvedCs?.takeIf { it is KiteColorSpace.Indexed || it.componentCount == 1 }
                     if (decoded != null) KiteImageData(
-                        width, height, 1, "DeviceGray", Kind.RAW,
+                        width, height, 1, if (declared != null) cs else "DeviceGray", Kind.RAW,
                         encodedBytes = ByteArray(0), pixelBytes = decoded,
                         softMaskAlpha = alpha, softMaskWidth = smW, softMaskHeight = smH, softMaskMatte = matte,
-                        resolvedColorSpace = if (isMask) null else KiteColorSpace.DeviceGray,
+                        resolvedColorSpace = if (isMask) null else declared ?: KiteColorSpace.DeviceGray,
                         decode = decodeArr, isImageMask = isMask, maskFill = fillColor, colorKeyMask = colorKey,
                     ) else KiteImageData(
                         width, height, bpc, cs, kind, terminal.bytes,
