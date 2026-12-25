@@ -156,6 +156,22 @@ class ImageCodecSpaceTest {
         assertEquals(listOf(0x000000, 0xFFFFFF), listOf(gray.rgb(0), gray.rgb(15)))
     }
 
+    @Test
+    fun a_jbig2_soft_mask_gives_the_opacity() {
+        fun masked(vararg more: Pair<String, PdfObject>, data: ByteArray = jbig2): ByteArray {
+            val mask = image(16, 8, 1, data, PdfName("DeviceGray"), filter("JBIG2Decode"), *more)
+            return rgba(image(16, 8, 8, ByteArray(128 * 3) { -1 }, PdfName("DeviceRGB"), "SMask" to mask))
+        }
+        val plain = masked()
+        assertEquals(listOf(0, 255), listOf(plain.alpha(0), plain.alpha(15)))
+        val turned = masked("Decode" to ints(1, 0))
+        assertEquals(listOf(255, 0), listOf(turned.alpha(0), turned.alpha(15)))
+        // The page information, the first segment, moves to the globals: 11 bytes of header and 19 of data.
+        val globals = PdfStream(PdfDictionary(emptyMap()), jbig2.copyOf(30))
+        val shared = masked("DecodeParms" to PdfDictionary(mapOf("JBIG2Globals" to globals)), data = jbig2.copyOfRange(30, jbig2.size))
+        assertEquals(listOf(0, 255), listOf(shared.alpha(0), shared.alpha(15)))
+    }
+
     // JPEG
 
     private val photo = ImageKodec.encodeJpeg(KiteBitmap(16, 8, IntArray(128) { 0xFF000000.toInt() or (it * 0x010203) }), 95)

@@ -337,6 +337,8 @@ public class KiteImageData internal constructor(
             val hasSMask = hasSoftMask(dict)
             val (alpha, smW, smH) =
                 if (hasSMask) loadSoftMask(dict, refs) else loadStencilMask(dict, refs)
+            // Without its mask, the image would cover what the mask keeps free (#1294).
+            if (smW < 0) return KiteImageData(width, height, bpc, cs, Kind.UNKNOWN, encodedBytes = ByteArray(0))
             val colorKey = if (hasSMask) null else loadColorKeyMask(dict, refs)
             val matte = if (hasSMask && !isMask) loadMatte(dict, refs, resolvedCs) else null
 
@@ -698,7 +700,7 @@ public class KiteImageData internal constructor(
          * 8-bit grayscale buffer (0 = transparent, 255 = opaque).
          *
          * The mask is an ordinary image, so it takes the decoders a base image
-         * takes (every filter chain, JPEG and JPEG 2000), any bit depth, and its
+         * takes (every filter chain, JPEG, JPEG 2000 and JBIG2), any bit depth, and its
          * own `/Decode` (#73, #74). A mask that still cannot decode is logged and
          * leaves the image opaque.
          */
@@ -713,7 +715,7 @@ public class KiteImageData internal constructor(
                 refs != null -> runCatching { raw.resolve(refs) }.getOrNull() as? PdfStream ?: return none
                 else -> return none
             }
-            return softMaskPlane(direct(mask, refs))
+            return softMaskPlane(direct(mask, refs), refs)
         }
 
         /** The indices of a palette image of [bits] bits, which ImageKodec stretched to the range 0 to 255 (#1293). */
@@ -724,31 +726,39 @@ public class KiteImageData internal constructor(
         }
 
         /** The samples of the mask image [mask] as an 8-bit alpha plane, or no mask when they cannot be read. */
-        private fun softMaskPlane(mask: PdfStream): Triple<ByteArray?, Int, Int> {
+        private fun softMaskPlane(mask: PdfStream, refs: IndirectResolver?): Triple<ByteArray?, Int, Int> {
             val none = Triple<ByteArray?, Int, Int>(null, 0, 0)
             val mdict = mask.dict
             val mw = positiveDimension(mdict, "Width") ?: return none
             val mh = positiveDimension(mdict, "Height") ?: return none
-            val sampleCount = mw.toLong() * mh
-            if (sampleCount > MAX_MASK_SAMPLES) return none
+            if (mw.toLong() * mh > MAX_MASK_SOURCE) return tooLarge(mw, mh)
+            val shrink = maskShrink(mw, mh)
+            // The codecs shrink by 2, 4 or 8.
+            val reduction = listOf(1, 2, 4).firstOrNull { it >= shrink } ?: 8
             val decoded: Triple<ByteArray, Int, Int> = when (pickKind(extractFilterNames(mdict["Filter"]))) {
                 Kind.RAW -> {
                     val bytes = runCatching { FilterChain.decode(mask) }.getOrNull()
                     val bpc = (mdict.getInt("BitsPerComponent") ?: 8L).toInt()
-                    bytes?.let { grayPlane(it, bpc, mw, mh) }?.let { Triple(it, mw, mh) }
+                    bytes?.let { grayPlane(it, bpc, mw, mh, shrink) }
                 }
-                Kind.JPEG -> decodeOrNull { ImageKodec.decode(jpegOf(mask).bytes, cancellationCheck = decodeCheck()) }
+                Kind.JPEG -> decodeOrNull {
+                    val jpeg = jpegOf(mask).bytes
+                    if (reduction == 1) ImageKodec.decode(jpeg, cancellationCheck = decodeCheck())
+                    else ImageKodec.decodeReduced(jpeg, reduction, ColorTarget.Source, cancellationCheck = decodeCheck())
+                }
                     ?.takeIf { it.width.toLong() * it.height <= MAX_MASK_SAMPLES }
                     ?.let { bm ->
                         val rgb = bm.toRgbBytes()
                         Triple(ByteArray(bm.width * bm.height) { rgb[it * 3] }, bm.width, bm.height)
                     }
-                Kind.JPEG2000 -> decodeOrNull { JpxDecoder.decode(terminalBytesOf(mask).bytes, cancellationCheck = decodeCheck()) }
+                Kind.JPEG2000 -> decodeOrNull { JpxDecoder.decode(terminalBytesOf(mask).bytes, reduction, cancellationCheck = decodeCheck()) }
                     ?.takeIf { it.width.toLong() * it.height in 1..MAX_MASK_SAMPLES }
                     ?.let { jpx ->
                         val n = (jpx.pixelBytes.size / (jpx.width * jpx.height)).coerceAtLeast(1)
                         Triple(ByteArray(jpx.width * jpx.height) { jpx.pixelBytes[it * n] }, jpx.width, jpx.height)
                     }
+                // One bit of DeviceGray a pixel, where 1 is white and so opaque (7.4.7, 11.6.5.3; #1289).
+                Kind.JBIG2 -> decodeStencilBits(mask, mdict, mw, mh, refs)?.let { grayPlane(it, 1, mw, mh, shrink) }
                 else -> null
             } ?: run {
                 kiteWarn { "image: the soft mask could not be decoded, so the image paints opaque" }
@@ -766,31 +776,59 @@ public class KiteImageData internal constructor(
             return Triple(alpha, aw, ah)
         }
 
-        /** One byte per sample from [bpc]-bit rows (each row starts on a byte), scaled to 0..255. */
-        private fun grayPlane(bytes: ByteArray, bpc: Int, w: Int, h: Int): ByteArray? {
-            when (bpc) {
-                8 -> return if (bytes.size.toLong() >= w.toLong() * h) bytes.copyOf(w * h) else null
-                1 -> return expand1BitToGray(bytes, w, h)
-                2, 4, 16 -> {}
-                else -> return null
-            }
+        /**
+         * One byte per sample from [bpc]-bit rows (each row starts on a byte), scaled to 0..255 and
+         * averaged down by [shrink] on each side, with the size of the plane. Null for data too short.
+         */
+        private fun grayPlane(bytes: ByteArray, bpc: Int, w: Int, h: Int, shrink: Int): Triple<ByteArray, Int, Int>? {
+            if (bpc != 1 && bpc != 2 && bpc != 4 && bpc != 8 && bpc != 16) return null
             val rowBytes = (w.toLong() * bpc + 7) / 8
             if (bytes.size < rowBytes * h) return null
+            if (bpc == 8 && shrink == 1) return Triple(bytes.copyOf(w * h), w, h)
             val max = (1 shl minOf(bpc, 8)) - 1
-            val out = ByteArray(w * h)
-            for (y in 0 until h) {
+            return averagedPlane(w, h, shrink) { x, y ->
                 val row = (y * rowBytes).toInt()
-                for (x in 0 until w) {
-                    out[y * w + x] = if (bpc == 16) {
-                        bytes[row + x * 2] // the high byte of a 16-bit sample
-                    } else {
-                        val bit = x * bpc
-                        val v = (bytes[row + bit / 8].toInt() shr (8 - bpc - bit % 8)) and max
-                        (v * 255 / max).toByte()
-                    }
+                if (bpc >= 8) {
+                    bytes[row + x * (bpc / 8)].toInt() and 0xFF // the high byte of a 16-bit sample
+                } else {
+                    val bit = x.toLong() * bpc
+                    val v = (bytes[row + (bit ushr 3).toInt()].toInt() shr (8 - bpc - (bit and 7).toInt())) and max
+                    v * 255 / max
                 }
             }
-            return out
+        }
+
+        /** The plane of the [sample]s, 0 to 255, of a [w] by [h] image, averaged down by [shrink] on each side, with its size. */
+        private inline fun averagedPlane(w: Int, h: Int, shrink: Int, sample: (x: Int, y: Int) -> Int): Triple<ByteArray, Int, Int> {
+            val outW = (w - 1) / shrink + 1
+            val outH = (h - 1) / shrink + 1
+            val out = ByteArray(outW * outH)
+            for (oy in 0 until outH) {
+                val y0 = oy * shrink
+                val y1 = minOf(h, y0 + shrink)
+                for (ox in 0 until outW) {
+                    val x0 = ox * shrink
+                    val x1 = minOf(w, x0 + shrink)
+                    var sum = 0
+                    for (y in y0 until y1) for (x in x0 until x1) sum += sample(x, y)
+                    val n = (x1 - x0) * (y1 - y0)
+                    out[oy * outW + ox] = ((sum + n / 2) / n).toByte()
+                }
+            }
+            return Triple(out, outW, outH)
+        }
+
+        /** By how much each side of a mask of [w] by [h] pixels averages down, so that its plane holds at most [MAX_MASK_SAMPLES] (#1294). */
+        private fun maskShrink(w: Int, h: Int): Int {
+            var f = 1
+            while (((w - 1L) / f + 1) * ((h - 1L) / f + 1) > MAX_MASK_SAMPLES) f++
+            return f
+        }
+
+        /** Stands for a mask that is too large to read, which is not the same as no mask. The image then draws as a placeholder. */
+        private fun tooLarge(w: Int, h: Int): Triple<ByteArray?, Int, Int> {
+            kiteWarn { "image: a mask of $w by $h pixels is too large, so the image draws as a placeholder" }
+            return Triple(null, -1, -1)
         }
 
         /**
@@ -830,9 +868,9 @@ public class KiteImageData internal constructor(
          * resolution, which the raster path resamples.
          *
          * Scope: masks the filter chain decodes (Flate, LZW, CCITT, …) and
-         * JBIG2 masks, which is what scanner output carries. Anything else, a
-         * mask that fails to decode, or an absurd size returns no mask, leaving
-         * the image painted unmasked rather than blanking the page. A mask with
+         * JBIG2 masks, which is what scanner output carries. Anything else, or a
+         * mask that fails to decode, returns no mask, leaving the image painted
+         * unmasked rather than blanking the page. A mask with
          * more than 1 bit per sample and no stencil flag is read as a soft mask.
          */
         private fun loadStencilMask(
@@ -852,28 +890,21 @@ public class KiteImageData internal constructor(
             // §8.9.6 requires /ImageMask true. A 1-bit stream without the flag is
             // still read as a stencil. A deeper one can only be a soft mask under
             // the wrong key, so its samples become alpha, as in MuPDF (#160).
-            if (!isStencil && (mdict.getInt("BitsPerComponent") ?: 8L) != 1L) return softMaskPlane(mask)
+            if (!isStencil && (mdict.getInt("BitsPerComponent") ?: 8L) != 1L) return softMaskPlane(mask, refs)
             val mw = positiveDimension(mdict, "Width") ?: return none
             val mh = positiveDimension(mdict, "Height") ?: return none
-            // Untrusted dimensions: refuse to allocate a plane no real scan needs.
-            val sampleCount = mw.toLong() * mh
-            if (sampleCount > MAX_MASK_SAMPLES) return none
+            // Untrusted dimensions: refuse to read a mask no real scan needs.
+            if (mw.toLong() * mh > MAX_MASK_SOURCE) return tooLarge(mw, mh)
             val bits = decodeStencilBits(mask, mdict, mw, mh, refs) ?: return none
             val rowBytes = (mw + 7) / 8
             if (bits.size < rowBytes.toLong() * mh) return none
             val invert = readDecode(mdict["Decode"] ?: mdict["D"])
                 ?.let { it.size >= 2 && it[0] == 1.0 } == true
-            val alpha = ByteArray(sampleCount.toInt())
-            var o = 0
-            for (y in 0 until mh) {
-                val rowStart = y * rowBytes
-                for (x in 0 until mw) {
-                    val bit = (bits[rowStart + (x ushr 3)].toInt() shr (7 - (x and 7))) and 1
-                    val masked = if (invert) bit == 0 else bit == 1
-                    alpha[o++] = if (masked) 0x00 else 0xFF.toByte()
-                }
+            val (alpha, aw, ah) = averagedPlane(mw, mh, maskShrink(mw, mh)) { x, y ->
+                val bit = (bits[y * rowBytes + (x ushr 3)].toInt() shr (7 - (x and 7))) and 1
+                if ((bit == 1) == invert) 255 else 0
             }
-            return Triple(alpha, mw, mh)
+            return Triple(alpha, aw, ah)
         }
 
         /** The stencil's 1-bit samples, packed MSB-first per byte-aligned row. */
@@ -966,6 +997,8 @@ public class KiteImageData internal constructor(
          * Resample a masked image up onto its mask's own pixel grid when the
          * mask, stencil or soft, is the finer of the two. A soft edge cut at
          * high resolution over a small photo is the same case as a scan (#75).
+         * A mask that is finer in one direction only keeps its detail there, and
+         * the image keeps its own in the other (#1332).
          *
          * Both are mapped to the same unit square, so either grid composites
          * faithfully, but they are not equally good: MRC scans (the layered
@@ -978,53 +1011,52 @@ public class KiteImageData internal constructor(
          * ink layers). Anything else keeps its grid and is composited by the
          * raster path's nearest-neighbour remap, which still paints the right
          * pixels, just more coarsely. [MAX_ALIGNED_SAMPLES] caps the work,
-         * since both sizes come from an untrusted file.
+         * since both sizes come from an untrusted file. A larger mask averages
+         * down to fit, since the grid of a coarse ink would lose its shapes.
          */
         private fun KiteImageData.alignedToMaskGrid(): KiteImageData {
             // The mask check comes first: reading the samples of an image that decodes on demand decodes it.
             if (softMaskAlpha == null || kind != Kind.RAW || isImageMask) return this
             val src = pixelBytes ?: return this
             if (bitsPerComponent != 8 || width <= 0 || height <= 0) return this
-            val mw = softMaskWidth
-            val mh = softMaskHeight
-            if (mw <= width || mh <= height) return this
-            if (mw.toLong() * mh > MAX_ALIGNED_SAMPLES) return this
+            val mask = softMaskAlpha
+            if (softMaskWidth <= width && softMaskHeight <= height) return this
+            if (mask.size < softMaskWidth.toLong() * softMaskHeight) return this
             val comps = resolvedColorSpace?.componentCount ?: (src.size / (width * height))
             if (comps !in 1..4 || src.size < width.toLong() * height * comps) return this
+            var f = 1
+            while (maxOf((softMaskWidth - 1L) / f + 1, width.toLong()) * maxOf((softMaskHeight - 1L) / f + 1, height.toLong()) > MAX_ALIGNED_SAMPLES) {
+                f++
+                if ((softMaskWidth - 1) / f < width && (softMaskHeight - 1) / f < height) return this
+            }
+            val (fitted, mw, mh) = if (f == 1) Triple(mask, softMaskWidth, softMaskHeight) else {
+                averagedPlane(softMaskWidth, softMaskHeight, f) { x, y -> mask[y * softMaskWidth + x].toInt() and 0xFF }
+            }
+            val gw = maxOf(mw, width)
+            val gh = maxOf(mh, height)
+            val onGrid = if (gw == mw && gh == mh) fitted else ByteArray(gw * gh) { i ->
+                fitted[((i / gw).toLong() * mh / gh).toInt() * mw + ((i % gw).toLong() * mw / gw).toInt()]
+            }
             // The ink keeps its own size: a draw spreads it over the mask's grid at the size it
             // draws, so a page drawn smaller never holds a full copy on that grid (#476).
             return KiteImageData(
-                width = mw, height = mh, bitsPerComponent = 8, colorSpace = colorSpace,
+                width = gw, height = gh, bitsPerComponent = 8, colorSpace = colorSpace,
                 kind = Kind.RAW, encodedBytes = ByteArray(0),
-                softMaskAlpha = softMaskAlpha, softMaskWidth = mw, softMaskHeight = mh, softMaskMatte = softMaskMatte,
+                softMaskAlpha = onGrid, softMaskWidth = gw, softMaskHeight = gh, softMaskMatte = softMaskMatte,
                 resolvedColorSpace = resolvedColorSpace, decode = decode,
                 isImageMask = false, maskFill = maskFill, colorKeyMask = colorKeyMask, interpolate = interpolate,
                 ink = InkLayer(width, height, comps, src),
             )
         }
 
-        /** Ceiling on a stencil's sample count (a 600 dpi A4 page is ~35 M). */
+        /** Ceiling on the samples of a mask in its file: an A0 plan at 300 dpi has 139 million. It caps what a broken file can ask for. */
+        private const val MAX_MASK_SOURCE = 400_000_000L
+
+        /** Ceiling on the samples of the plane that a mask becomes (a 600 dpi A4 page is about 35 million). */
         private const val MAX_MASK_SAMPLES = 40_000_000L
 
         /** Ceiling on the composite grid an image may be resampled up to. */
         private const val MAX_ALIGNED_SAMPLES = 16_000_000L
-
-        private fun expand1BitToGray(raw: ByteArray, w: Int, h: Int): ByteArray? {
-            val rowBytes = ((w.toLong() + 7L) / 8L).toInt() // 1-bit rows are byte-aligned
-            if (raw.size.toLong() < rowBytes.toLong() * h) return null
-            val sampleCount = w.toLong() * h
-            if (sampleCount > MAX_MASK_SAMPLES) return null
-            val out = ByteArray(sampleCount.toInt())
-            var o = 0
-            for (y in 0 until h) {
-                val rowStart = y * rowBytes
-                for (x in 0 until w) {
-                    val bit = (raw[rowStart + (x ushr 3)].toInt() shr (7 - (x and 7))) and 1
-                    out[o++] = if (bit == 1) 0xFF.toByte() else 0x00
-                }
-            }
-            return out
-        }
 
         /**
          * The shared JBIG2 globals stream, decoded. [parms] is the JBIG2
