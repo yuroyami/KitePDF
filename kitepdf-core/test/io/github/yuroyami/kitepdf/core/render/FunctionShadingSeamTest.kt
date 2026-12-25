@@ -2,6 +2,8 @@ package io.github.yuroyami.kitepdf.core.render
 
 import io.github.yuroyami.kitecanvas.vector.KiteBlendMode
 import io.github.yuroyami.kitecanvas.vector.KiteMatrix
+import io.github.yuroyami.kitecanvas.vector.KitePath
+import io.github.yuroyami.kitepdf.core.KiteRectangle
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -41,6 +43,27 @@ class FunctionShadingSeamTest {
                 assertTrue(listOf(16, 8, 0).all { abs((got shr it and 255) - (expected shr it and 255)) <= 1 }, "alpha $alpha, ($x, $y): ${got.toString(16)}")
             }
         }
+    }
+
+    /** ISO 32000-1, 11.4.6: the shading replaces the earlier paint of the group evenly (#1403). */
+    @Test
+    fun a_translucent_shading_replaces_the_paints_of_a_knockout_group_evenly() {
+        val canvas = KiteRasterCanvas(160, 136)
+        canvas.clear(RgbColor.WHITE)
+        val all = KiteRectangle(0.0, 0.0, 160.0, 136.0)
+        canvas.beginTransparencyGroup(all, KiteMatrix.IDENTITY, isolated = true, knockout = true, alpha = 1.0, blendMode = KiteBlendMode.Normal)
+        val page = KitePath.Builder().apply { rectangle(0.0, 0.0, 160.0, 136.0) }.build()
+        canvas.fillPath(page, KiteMatrix.IDENTITY, RgbColor(1.0, 0.0, 0.0), evenOdd = false)
+        val shading = KiteShading.FunctionBased(KiteColorSpace.DeviceRGB, null, null, doubleArrayOf(0.0, 1.0, 0.0, 1.0), KiteMatrix.IDENTITY, flat)
+        canvas.fillShading(shading, ctm, clipPath = null, alpha = 0.5, blendMode = KiteBlendMode.Normal)
+        canvas.endTransparencyGroup()
+        val r = canvas.toRaster()
+        // Half cyan over the white page, with no red of the earlier paint in it.
+        inside { x, y ->
+            val got = r[x, y] and 0xFFFFFF
+            assertTrue(listOf(16, 8, 0).all { abs((got shr it and 255) - (0x80FFFF shr it and 255)) <= 2 }, "($x, $y): ${got.toString(16)}")
+        }
+        outside { x, y -> assertEquals(0xFF0000, r[x, y] and 0xFFFFFF, "outside, ($x, $y)") }
     }
 
     private val ramp = function(doubleArrayOf(0.0, 0.0, 0.5), doubleArrayOf(1.0, 1.0, 0.5))
