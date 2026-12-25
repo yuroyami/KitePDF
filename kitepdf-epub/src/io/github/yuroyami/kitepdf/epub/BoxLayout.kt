@@ -2296,11 +2296,16 @@ internal class BoxLayout(
     ): Int {
         if (joined != null) return longestFitAt(cells, budget, atLeastOne) { k -> joined(cells[k - 1].cp, cells[k].cp) }
         val tied = { k: Int -> tiedToPrevious(cells[k - 1].cp, cells[k].cp) }
-        val starts = charStarts(cells)
+        // Only the cells that fit and the few after them that a syllable at the cut may need, as the
+        // rest of a long word comes here once for each line of it.
+        var room = budget
+        var near = cells.indexOfFirst { room -= it.width + it.padBefore + it.padAfter; room < 0.0 }
+        near = if (near < 0) cells.size else minOf(cells.size, near + SYLLABLE_CELLS)
+        val starts = charStarts(cells.subList(0, near))
         val syllables = WordBreakers.syllableStarts(starts.first)
         if (syllables != null) {
             val at = starts.second
-            val cut = longestFitAt(cells, budget, atLeastOne = false) { k -> tied(k) || at[k] == at[k - 1] || !syllables[at[k]] }
+            val cut = longestFitAt(cells.subList(0, near), budget, atLeastOne = false) { k -> tied(k) || at[k] == at[k - 1] || !syllables[at[k]] }
             if (cut > 0) return cut
         }
         return longestFitAt(cells, budget, atLeastOne, tied)
@@ -2605,7 +2610,11 @@ internal class BoxLayout(
             // A phrase of Thai and its like is one token for each of its words, when the app has a breaker (#1137).
             val starts = if (word.size < 2 || wordNoWrap || word.first().rubyGroup >= 0 || wordBreaksAll) emptyList() else {
                 val (text, at) = charStarts(word)
-                WordBreakers.wordStarts(text).map { at.indexOf(it) }.filter { it > 0 }
+                var k = 0
+                WordBreakers.wordStarts(text).mapNotNull { start ->
+                    while (k < at.size && at[k] < start) k++
+                    k.takeIf { it > 0 && it < at.size && at[it] == start }
+                }
             }
             if (starts.isEmpty()) { addWord(); return }
             val phrase = word
@@ -3851,6 +3860,9 @@ internal class BoxLayout(
     }
 
     private companion object {
+        /** How many cells after a place in a phrase tell whether a syllable starts there (see [longestFit]). */
+        const val SYLLABLE_CELLS = 16
+
         /** How much a shrink-to-fit width takes past its measure, so rounding does not wrap its last word (#851). */
         const val SHRINK_SLACK = 0.01
 
