@@ -4196,6 +4196,8 @@ sealed class io.github.yuroyami.kitepdf.core.xml/KiteXmlToken { // io.github.yur
 sealed class io.github.yuroyami.kitepdf.core.xml/XmlNode { // io.github.yuroyami.kitepdf.core.xml/XmlNode|null[0]
     final val markup // io.github.yuroyami.kitepdf.core.xml/XmlNode.markup|{}markup[0]
         final fun <get-markup>(): kotlin/String // io.github.yuroyami.kitepdf.core.xml/XmlNode.markup.<get-markup>|<get-markup>(){}[0]
+    final val nextSibling // io.github.yuroyami.kitepdf.core.xml/XmlNode.nextSibling|{}nextSibling[0]
+        final fun <get-nextSibling>(): io.github.yuroyami.kitepdf.core.xml/XmlNode? // io.github.yuroyami.kitepdf.core.xml/XmlNode.nextSibling.<get-nextSibling>|<get-nextSibling>(){}[0]
 
     final var parent // io.github.yuroyami.kitepdf.core.xml/XmlNode.parent|{}parent[0]
         final fun <get-parent>(): io.github.yuroyami.kitepdf.core.xml/XmlElement? // io.github.yuroyami.kitepdf.core.xml/XmlNode.parent.<get-parent>|<get-parent>(){}[0]
@@ -4513,6 +4515,8 @@ final object io.github.yuroyami.kitepdf.core.text/Bidi { // io.github.yuroyami.k
 
 final object io.github.yuroyami.kitepdf.core.text/TextEncoding { // io.github.yuroyami.kitepdf.core.text/TextEncoding|null[0]
     final fun decode(kotlin/ByteArray, kotlin/String? = ...): kotlin/String // io.github.yuroyami.kitepdf.core.text/TextEncoding.decode|decode(kotlin.ByteArray;kotlin.String?){}[0]
+    final fun decodeForEdit(kotlin/ByteArray): kotlin/String? // io.github.yuroyami.kitepdf.core.text/TextEncoding.decodeForEdit|decodeForEdit(kotlin.ByteArray){}[0]
+    final fun encodingOf(kotlin/ByteArray): kotlin/String? // io.github.yuroyami.kitepdf.core.text/TextEncoding.encodingOf|encodingOf(kotlin.ByteArray){}[0]
     final fun sniff(kotlin/ByteArray, kotlin/String? = ...): kotlin/String // io.github.yuroyami.kitepdf.core.text/TextEncoding.sniff|sniff(kotlin.ByteArray;kotlin.String?){}[0]
 }
 
