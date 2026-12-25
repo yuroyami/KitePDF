@@ -1208,10 +1208,13 @@ internal class BoxBuilder(
             pendingBreak = false; lastCp = 0
         }
 
-        /** Puts [boxes], which leave the flow, at this place of the text; the white space around them collapses as if they were not there. */
+        /**
+         * Puts [boxes], which leave the flow, at this place of the text; the white space around them collapses as if they
+         * were not there. White space that starts a line goes away, so it does not stand before a box (#1192).
+         */
         fun addAsides(boxes: List<LayoutBox>) {
             for (b in boxes) {
-                b.spaceBefore = pendingSpace
+                b.spaceBefore = pendingSpace && blockHasContent && !lastWasBreak
                 runs.add(InlineRun("", fontSizePt = 0.0, aside = b))
             }
         }

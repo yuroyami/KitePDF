@@ -59,6 +59,18 @@ class FloatReadingTest {
     }
 
     @Test
+    fun white_space_before_a_drop_cap_does_not_split_its_word() {
+        val cap = """<span style="float:left;font-size:30pt">T</span>he man was born"""
+        for (body in listOf("<p>\n  $cap</p>", """<p><a id="x"></a> $cap</p>""", "<p>\n<em>$cap</em></p>", "<p>One<br/> $cap</p>")) {
+            val text = page(body).textContent()
+            assertTrue(text.copyText(0, text.charCount - 1).endsWith("The man was born"), body)
+            assertTrue("The" in text.words().map { it.text }, body)
+            assertEquals(1, text.search("The man").size, body)
+            assertTrue(page(body).readingOrder().last().text.endsWith("The man was born"), body)
+        }
+    }
+
+    @Test
     fun a_hidden_drop_cap_stays_silent() {
         val html = """<p><span aria-hidden="true" style="float:left">T</span>he first.</p>"""
         assertEquals(listOf("he first."), page(html).readingOrder().map { it.text })
