@@ -1,6 +1,8 @@
 package io.github.yuroyami.kitepdf.core.xml
 
+import io.github.yuroyami.kitepdf.core.ByteArrayBuilder
 import io.github.yuroyami.kitepdf.core.KiteFormatException
+import io.github.yuroyami.kitepdf.core.text.RawText
 import io.github.yuroyami.kitepdf.core.text.TextEncoding
 
 /**
@@ -26,6 +28,8 @@ public class XmlDocument private constructor(
     /** The document element. */
     public val root: XmlElement,
     private val byteOrderMark: Boolean,
+    /** Whether the encoding is not known, so that the characters above ASCII stand for bytes, as [RawText] has them. */
+    private val keepsBytes: Boolean,
 ) {
     /** What stands at the top level, in order: the XML declaration, comments, the document type and [root]. */
     public val nodes: List<XmlNode> get() = top
@@ -37,22 +41,83 @@ public class XmlDocument private constructor(
     public fun byId(id: String): XmlElement? = elements().firstOrNull { it["id"] == id || it["xml:id"] == id }
 
     /** The markup. */
-    override fun toString(): String = StringBuilder().also { out -> for (n in top) n.writeTo(out, resolve = false) }.toString()
+    override fun toString(): String = RawText.readable(written())
+
+    private fun written(): String = StringBuilder().also { out -> for (n in top) n.writeTo(out, resolve = false) }.toString()
 
     /**
-     * The markup in UTF-8. When the document was in another encoding, its XML declaration now says
-     * UTF-8. A byte order mark that was there stays.
+     * The markup in UTF-8. When the document was in another encoding, its XML declaration and the
+     * `meta` elements that name an encoding now say UTF-8. A byte order mark that was there stays.
+     *
+     * A document whose encoding cannot be told, because it names one that KitePDF does not read or
+     * because its bytes are not in the one that it names, stays in it instead. Every byte that nobody
+     * changed is written as it was, and a new character that is not ASCII as a character reference.
+     *
+     * @throws KiteFormatException when such a document got a character that is not ASCII in a place
+     *   where a reference means nothing, such as a comment.
      */
     public fun toByteArray(): ByteArray {
-        val first = top.firstOrNull()
-        val text = if (first is XmlRaw && first.markup.startsWith("<?xml")) {
-            val declaration = first.markup.replace(ENCODING) { "${it.groupValues[1]}${it.groupValues[2]}UTF-8${it.groupValues[2]}" }
-            if (UTF_8.containsMatchIn(first.markup)) toString() else declaration + toString().substring(first.markup.length)
-        } else {
-            toString()
-        }
-        val bytes = text.encodeToByteArray()
+        val bytes = if (keepsBytes) keptBytes(written()) else inUtf8().encodeToByteArray()
         return if (byteOrderMark) byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte()) + bytes else bytes
+    }
+
+    private fun inUtf8(): String {
+        val undo = ArrayList<() -> Unit>()
+        try {
+            for (e in elements()) if (e.localName.equals("meta", ignoreCase = true)) {
+                val charset = e["charset"]
+                if (charset != null && !charset.trim().equals("utf-8", ignoreCase = true)) undo += e.setForNow("charset", "utf-8")
+                val content = e["content"]
+                if (content != null && e["http-equiv"]?.trim().equals("content-type", ignoreCase = true)) {
+                    val now = CHARSET.replace(content) { it.groupValues[1] + "utf-8" }
+                    if (!now.equals(content, ignoreCase = true)) undo += e.setForNow("content", now)
+                }
+            }
+            val out = StringBuilder()
+            var declared = false
+            for (n in top) {
+                if (n is XmlRaw && !declared && n.markup.startsWith("<?xml") && n.markup.getOrNull(5)?.isWhitespace() == true) {
+                    declared = true
+                    out.append(if (UTF_8.containsMatchIn(n.markup)) n.markup else n.markup.replace(ENCODING) { "${it.groupValues[1]}${it.groupValues[2]}UTF-8${it.groupValues[2]}" })
+                } else n.writeTo(out, resolve = false)
+            }
+            return RawText.readable(out.toString())
+        } finally {
+            undo.forEach { it() }
+        }
+    }
+
+    /** The bytes of [markup], whose characters above ASCII stand for one byte each or are new. */
+    private fun keptBytes(markup: String): ByteArray {
+        val out = ByteArrayBuilder(markup.length + 16)
+        // What ends the part that is being written, where that part takes no references.
+        var end: String? = null
+        var i = 0
+        while (i < markup.length) {
+            val c = markup[i]
+            if (end == null && c == '<') end = when {
+                markup.startsWith("<!--", i) -> "-->"
+                markup.startsWith(CDATA, i) -> CDATA_END
+                markup.startsWith("<?", i) -> "?>"
+                markup.startsWith("<!", i) -> ">"
+                else -> null
+            } else if (end != null && markup.startsWith(end, i)) end = null
+            when {
+                c.code < 0x80 -> out.append(c.code.toByte())
+                RawText.isByte(markup, i) -> out.append(RawText.byteOf(c))
+                end == null || end == CDATA_END -> {
+                    val low = markup.getOrNull(i + 1)
+                    val pair = c.isHighSurrogate() && low?.isLowSurrogate() == true
+                    val code = if (pair) 0x10000 + ((c.code - 0xD800) shl 10) + (low!!.code - 0xDC00) else c.code
+                    val reference = "&#x${code.toString(16).uppercase()};"
+                    out.append((if (end == null) reference else CDATA_END + reference + CDATA).encodeToByteArray())
+                    if (pair) i++
+                }
+                else -> throw KiteFormatException("The encoding of the document is not known, so '$c' cannot go into a comment or a declaration of it")
+            }
+            i++
+        }
+        return out.toByteArray()
     }
 
     public companion object {
@@ -63,22 +128,30 @@ public class XmlDocument private constructor(
          */
         public fun parse(text: String): XmlDocument {
             val mark = text.startsWith('\uFEFF')
-            return of(XmlSource(if (mark) text.substring(1) else text).read(), mark)
+            return of(XmlSource(if (mark) text.substring(1) else text).read(), mark, keepsBytes = false)
         }
 
-        /** As above, from bytes in the encoding that they declare or look like, as [TextEncoding] finds it. */
+        /**
+         * As above, from bytes in the encoding that their byte order mark, their XML declaration or a
+         * `meta` names. Valid UTF-8 is UTF-8, whatever a `meta` says. Where the encoding cannot be told,
+         * the document reads as far as it can, and [toByteArray] keeps its bytes.
+         */
         public fun parse(bytes: ByteArray): XmlDocument {
             val mark = bytes.size >= 3 && bytes[0] == 0xEF.toByte() && bytes[1] == 0xBB.toByte() && bytes[2] == 0xBF.toByte()
-            return of(XmlSource(TextEncoding.decode(bytes)).read(), mark)
+            val text = TextEncoding.decodeCertain(bytes)
+            return of(XmlSource(text ?: RawText.of(bytes, if (mark) 3 else 0)).read(), mark, keepsBytes = text == null)
         }
 
-        private fun of(nodes: MutableList<XmlNode>, mark: Boolean): XmlDocument {
+        private fun of(nodes: MutableList<XmlNode>, mark: Boolean, keepsBytes: Boolean): XmlDocument {
             val root = nodes.firstNotNullOfOrNull { it as? XmlElement } ?: throw KiteFormatException("The XML has no element")
             for (n in nodes) n.isTop = true
-            return XmlDocument(nodes, root, mark)
+            return XmlDocument(nodes, root, mark, keepsBytes)
         }
 
         private val ENCODING = Regex("""(\sencoding\s*=\s*)(["'])[^"']*\2""")
+        private val CHARSET = Regex("""(charset\s*=\s*)["']?[^\s;"']+["']?""", RegexOption.IGNORE_CASE)
+        private const val CDATA = "<![CDATA["
+        private const val CDATA_END = "]]>"
         private val UTF_8 = Regex("""\sencoding\s*=\s*["'][Uu][Tt][Ff]-8["']""")
     }
 }
@@ -93,7 +166,7 @@ public sealed class XmlNode {
     internal var isTop: Boolean = false
 
     /** The node as it is written. */
-    public val markup: String get() = StringBuilder().also { writeTo(it, resolve = false) }.toString()
+    public val markup: String get() = RawText.readable(StringBuilder().also { writeTo(it, resolve = false) }.toString())
 
     /** Appends the markup. With [resolve], a reference to an entity of the document type becomes its text. */
     internal abstract fun writeTo(out: StringBuilder, resolve: Boolean)
@@ -125,7 +198,7 @@ public class XmlText internal constructor(internal var raw: String, internal var
 
     /** The characters, with every reference read. Setting it writes them again, in a CDATA section where there was one. */
     public var text: String
-        get() = if (cdata) raw.removePrefix("<![CDATA[").removeSuffix("]]>") else KiteXml.decodeEntities(raw, entities)
+        get() = if (cdata) RawText.readable(raw.removePrefix("<![CDATA[").removeSuffix("]]>")) else valueOf(raw, entities)
         set(value) {
             cdata = cdata && "]]>" !in value
             raw = if (cdata) "<![CDATA[$value]]>" else XmlEscape.text(value)
@@ -141,7 +214,7 @@ public class XmlText internal constructor(internal var raw: String, internal var
     }
 
     override fun writeTo(out: StringBuilder, resolve: Boolean) {
-        out.append(if (resolve && !cdata && entities != null && '&' in raw) XmlEscape.text(text) else raw)
+        out.append(if (resolve && !cdata && entities != null && '&' in raw) XmlEscape.text(KiteXml.decodeEntities(raw, entities)) else raw)
     }
 }
 
@@ -220,13 +293,13 @@ public class XmlElement internal constructor(private var tag: String, private va
     public val attributes: Map<String, String>
         get() {
             val out = LinkedHashMap<String, String>()
-            for (a in pieces().attributes) if (a.name !in out) out[a.name] = KiteXml.decodeEntities(a.raw, entities)
+            for (a in pieces().attributes) if (a.name !in out) out[a.name] = valueOf(a.raw, entities)
             return out
         }
 
     /** The value of the attribute written as [name], such as `href` or `xlink:href`, or null when it is not there. */
     public operator fun get(name: String): String? =
-        pieces().attributes.firstOrNull { it.name == name }?.let { KiteXml.decodeEntities(it.raw, entities) }
+        pieces().attributes.firstOrNull { it.name == name }?.let { valueOf(it.raw, entities) }
 
     /**
      * Gives the attribute [name] a [value], or takes it out when that is null. The other attributes
@@ -252,7 +325,7 @@ public class XmlElement internal constructor(private var tag: String, private va
     /** The value of the attribute [localName] in [namespace], whatever prefix the document gives it, or null. */
     public fun attribute(namespace: String, localName: String): String? = pieces().attributes.firstOrNull {
         it.name.substringAfter(':') == localName && ':' in it.name && namespaceOf(it.name.substringBefore(':')) == namespace
-    }?.let { KiteXml.decodeEntities(it.raw, entities) }
+    }?.let { valueOf(it.raw, entities) }
 
     /** What the element holds, in order. It follows every change. */
     public val children: List<XmlNode> get() = kids
@@ -393,6 +466,13 @@ public class XmlElement internal constructor(private var tag: String, private va
         }
     }
 
+    /** Gives the attribute [name] a [value] until the answer is called, which puts the tag back as it was written. */
+    internal fun setForNow(name: String, value: String): () -> Unit {
+        val was = tag
+        set(name, value)
+        return { tag = was; pieces = null }
+    }
+
     private fun resolvedTag(): String {
         if (entities == null || '&' !in tag) return tag
         val p = StartTag(tag)
@@ -434,6 +514,9 @@ public class XmlElement internal constructor(private var tag: String, private va
         require(XmlEscape.isName(name)) { "$name is not an XML name" }
     }
 }
+
+/** The value that the markup [raw] of a text or an attribute stands for. */
+private fun valueOf(raw: String, entities: KiteXml.DeclaredEntities?): String = RawText.readable(KiteXml.decodeEntities(raw, entities))
 
 /** One attribute as written: the white space before it, its name, the equals sign with its white space, and its raw value. */
 private class Attribute(val lead: String, val name: String, var sign: String, var quote: String, var raw: String)

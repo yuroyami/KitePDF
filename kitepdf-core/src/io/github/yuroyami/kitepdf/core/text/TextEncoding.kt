@@ -1,5 +1,7 @@
 package io.github.yuroyami.kitepdf.core.text
 
+import io.github.yuroyami.kitepdf.core.KiteRawApi
+
 /**
  * Turns bytes into text when nobody can be trusted about the encoding.
  *
@@ -52,6 +54,78 @@ public object TextEncoding {
         }
     }
 
+    /**
+     * The text of [bytes] for a file that is about to be written again, or null when they are in an
+     * encoding that this library cannot read, which [encodingOf] names. A guess that is good enough
+     * to show a page would be saved for good here, so the evidence weighs otherwise than in [decode]:
+     *
+     * 1. A byte order mark, and UTF-16 without one.
+     * 2. The XML declaration, when it names a single-byte encoding.
+     * 3. Valid UTF-8, whatever a `meta` says. XML pays no attention to that element.
+     * 4. A `meta` that names a single-byte encoding.
+     *
+     * Bytes that none of these fits are read run by run: a run that is UTF-8 as UTF-8, any other as
+     * Windows-1252. So one bad byte does not change how the rest of the file reads.
+     */
+    @KiteRawApi
+    public fun decodeForEdit(bytes: ByteArray): String? = decodeCertain(bytes)
+        ?: if (isUnreadable(bytes)) null else RawText.readable(RawText.of(bytes, if (bomOf(bytes) == UTF_8) 3 else 0))
+
+    /** The name that [bytes] give their encoding in an XML declaration or a `meta`, as written but in lower case, or null. */
+    @KiteRawApi
+    public fun encodingOf(bytes: ByteArray): String? = declaredName(bytes)
+
+    /** The text of [bytes] when their encoding is beyond doubt, by the order of [decodeForEdit], or null. */
+    internal fun decodeCertain(bytes: ByteArray): String? {
+        bomOf(bytes)?.let { bom -> return if (bom == UTF_8 && !isValidUtf8(bytes)) null else decode(bytes) }
+        if (utf16WithoutBom(bytes) != null) return decode(bytes)
+        if (isShifted(bytes)) return null
+        val head = headOf(bytes)
+        val declared = xmlDeclEncoding(head)
+        if (!declared.isNullOrBlank()) {
+            val name = canonical(declared)
+            if (name == null) return if (bytes.all { it >= 0 }) bytes.decodeToString() else null
+            decodeAs(bytes, name)?.let { return it }
+        }
+        if (isValidUtf8(bytes)) return bytes.decodeToString()
+        val meta = canonical(metaCharset(head)) ?: return null
+        // Text of a single-byte encoding hardly ever looks like UTF-8. Where most of it does, the meta is stale and a few bytes are bad.
+        return if (looksLikeUtf8(bytes)) null else decodeAs(bytes, meta)
+    }
+
+    /** Whether [bytes] name an encoding that has no table here, and do not read as anything else. */
+    private fun isUnreadable(bytes: ByteArray): Boolean {
+        if (isShifted(bytes)) return true
+        val head = headOf(bytes)
+        val name = xmlDeclEncoding(head) ?: metaCharset(head)
+        return !name.isNullOrBlank() && canonical(name) == null
+    }
+
+    /** Whether [b] is in an encoding of seven bits that switches its alphabet on the way, so that it looks like ASCII. */
+    private fun isShifted(b: ByteArray): Boolean {
+        val name = declaredName(b)?.trim() ?: return false
+        return name.startsWith("iso-2022") || name.startsWith("csiso2022") || name.startsWith("hz") || name.startsWith("utf-7")
+    }
+
+    private fun decodeAs(bytes: ByteArray, name: String): String? = when (name) {
+        CP1252 -> decode1252(bytes)
+        ISO_8859_15 -> decodeLatin9(bytes)
+        else -> SingleByteEncodings.high(name)?.let { decodeSingleByte(bytes, it) }
+    }
+
+    /** Whether more of the characters above ASCII in [b] are UTF-8 than are not. */
+    private fun looksLikeUtf8(b: ByteArray): Boolean {
+        var good = 0
+        var bad = 0
+        var i = 0
+        while (i < b.size) {
+            if (b[i] >= 0) { i++; continue }
+            val length = utf8Length(b, i)
+            if (length > 0) { good++; i += length } else { bad++; i++ }
+        }
+        return good > bad
+    }
+
     /* ─── Evidence ───────────────────────────────────────────────────────── */
 
     private fun bomOf(b: ByteArray): String? = when {
@@ -78,16 +152,18 @@ public object TextEncoding {
 
     /** The encoding the document names about itself, from its first kilobyte. */
     private fun declaredName(b: ByteArray): String? {
-        val head = buildString(minOf(b.size, HEAD)) {
-            for (i in 0 until minOf(b.size, HEAD)) {
-                val c = b[i].toInt() and 0xFF
-                append(if (c == 0) ' ' else c.toChar())   // NUL-strip so UTF-16 still reads
-            }
-        }.lowercase()
+        val head = headOf(b)
         xmlDeclEncoding(head)?.let { return it }
         metaCharset(head)?.let { return it }
         return null
     }
+
+    private fun headOf(b: ByteArray): String = buildString(minOf(b.size, HEAD)) {
+        for (i in 0 until minOf(b.size, HEAD)) {
+            val c = b[i].toInt() and 0xFF
+            append(if (c == 0) ' ' else c.toChar())   // NUL-strip so UTF-16 still reads
+        }
+    }.lowercase()
 
     private fun xmlDeclEncoding(head: String): String? {
         val start = head.indexOf("<?xml")
@@ -208,27 +284,33 @@ public object TextEncoding {
     private fun isValidUtf8(b: ByteArray): Boolean {
         var i = 0
         while (i < b.size) {
-            val c = b[i].toInt() and 0xFF
-            val len: Int
-            val min: Int
-            when {
-                c < 0x80 -> { i++; continue }
-                c in 0xC2..0xDF -> { len = 2; min = 0x80 }
-                c in 0xE0..0xEF -> { len = 3; min = 0x800 }
-                c in 0xF0..0xF4 -> { len = 4; min = 0x10000 }
-                else -> return false
-            }
-            if (i + len > b.size) return false
-            var cp = c and (0x7F ushr len)
-            for (k in 1 until len) {
-                val cc = b[i + k].toInt() and 0xFF
-                if (cc !in 0x80..0xBF) return false
-                cp = (cp shl 6) or (cc and 0x3F)
-            }
-            if (cp < min || cp > 0x10FFFF || cp in 0xD800..0xDFFF) return false
-            i += len
+            if (b[i] >= 0) { i++; continue }
+            val length = utf8Length(b, i)
+            if (length == 0) return false
+            i += length
         }
         return true
+    }
+
+    /** How many bytes the UTF-8 character above ASCII at [i] takes, or 0 when none stands there. */
+    internal fun utf8Length(b: ByteArray, i: Int): Int {
+        val c = b[i].toInt() and 0xFF
+        val len: Int
+        val min: Int
+        when (c) {
+            in 0xC2..0xDF -> { len = 2; min = 0x80 }
+            in 0xE0..0xEF -> { len = 3; min = 0x800 }
+            in 0xF0..0xF4 -> { len = 4; min = 0x10000 }
+            else -> return 0
+        }
+        if (i + len > b.size) return 0
+        var cp = c and (0x7F ushr len)
+        for (k in 1 until len) {
+            val cc = b[i + k].toInt() and 0xFF
+            if (cc !in 0x80..0xBF) return 0
+            cp = (cp shl 6) or (cc and 0x3F)
+        }
+        return if (cp < min || cp > 0x10FFFF || cp in 0xD800..0xDFFF) 0 else len
     }
 
     private const val UTF_8 = "UTF-8"
