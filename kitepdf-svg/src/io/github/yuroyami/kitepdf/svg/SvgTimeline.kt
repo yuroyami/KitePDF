@@ -312,6 +312,7 @@ internal class SvgTimeline private constructor(
         private const val PATH = "offset-path"
         private const val TURN = "offset-rotate"
         private const val MAX_HAPPENINGS = 1000
+        private const val MAX_KEYFRAME_VALUES = 1_000_000
         private val TRANSFORMS = setOf("transform", "gradienttransform", "patterntransform")
         private val LISTS = setOf("translate", "rotate", "scale", "transform")
         private val PARTS_OF_ONE = setOf("opacity", "fill-opacity", "stroke-opacity", "stop-opacity", "flood-opacity")
@@ -451,12 +452,15 @@ internal class SvgTimeline private constructor(
             }
             val styled = LinkedHashMap<KiteXmlNode.Element, List<CssAnimation>>()
             val motions = HashMap<KiteXmlNode.Element, Map<String, String>>()
+            var values = 0
             if (sheet != null && sheet.keyframes.isNotEmpty()) for (el in all) {
+                // An element past this stands still, so that a small file cannot ask for work without an end (#1412).
+                if (values > MAX_KEYFRAME_VALUES) break
                 val hosted = host?.invoke(el)
                 if (!sheet.hasRules && hosted == null && el.attrs["style"]?.contains("animation") != true) continue
                 val style = sheet.of(el, hosted)
                 if ("animation-name" !in style) continue
-                val list = CssAnimation.of(style, sheet, { startOf(el, it) }) { name, raw -> read(el, name, raw) }
+                val list = CssAnimation.of(style, sheet, { startOf(el, it) }) { name, raw -> values++; read(el, name, raw) }
                 if (list.isEmpty()) continue
                 styled[el] = list
                 motions[el] = style
