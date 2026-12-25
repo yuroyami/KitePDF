@@ -2912,7 +2912,7 @@ final class io.github.yuroyami.kitepdf.core/KiteDataUrl { // io.github.yuroyami.
 }
 
 final class io.github.yuroyami.kitepdf.core/KiteDocumentPlan { // io.github.yuroyami.kitepdf.core/KiteDocumentPlan|null[0]
-    constructor <init>(io.github.yuroyami.kitepdf.core/KiteDocument, kotlin.collections/List<kotlin/Int>? = ..., io.github.yuroyami.kitepdf.core/KiteCancellation? = ..., kotlin/Function2<kotlin/Int, io.github.yuroyami.kitepdf.core/KitePage, io.github.yuroyami.kitepdf.core/KitePage>? = ..., kotlin/Function2<kotlin/Int, kotlin/Exception, kotlin/Unit>? = ..., kotlin/Function1<kotlin/Int, kotlin/Unit>? = ...) // io.github.yuroyami.kitepdf.core/KiteDocumentPlan.<init>|<init>(io.github.yuroyami.kitepdf.core.KiteDocument;kotlin.collections.List<kotlin.Int>?;io.github.yuroyami.kitepdf.core.KiteCancellation?;kotlin.Function2<kotlin.Int,io.github.yuroyami.kitepdf.core.KitePage,io.github.yuroyami.kitepdf.core.KitePage>?;kotlin.Function2<kotlin.Int,kotlin.Exception,kotlin.Unit>?;kotlin.Function1<kotlin.Int,kotlin.Unit>?){}[0]
+    constructor <init>(io.github.yuroyami.kitepdf.core/KiteDocument, kotlin.collections/List<kotlin/Int>? = ..., io.github.yuroyami.kitepdf.core/KiteCancellation? = ..., kotlin/Function2<kotlin/Int, io.github.yuroyami.kitepdf.core/KitePage, io.github.yuroyami.kitepdf.core/KitePage>? = ..., kotlin/Function2<kotlin/Int, kotlin/Exception, kotlin/Unit>? = ..., kotlin/Function1<kotlin/Int, kotlin/Unit>? = ..., kotlin/Function3<kotlin/Int, kotlin/String, kotlin/Exception?, kotlin/Unit>? = ...) // io.github.yuroyami.kitepdf.core/KiteDocumentPlan.<init>|<init>(io.github.yuroyami.kitepdf.core.KiteDocument;kotlin.collections.List<kotlin.Int>?;io.github.yuroyami.kitepdf.core.KiteCancellation?;kotlin.Function2<kotlin.Int,io.github.yuroyami.kitepdf.core.KitePage,io.github.yuroyami.kitepdf.core.KitePage>?;kotlin.Function2<kotlin.Int,kotlin.Exception,kotlin.Unit>?;kotlin.Function1<kotlin.Int,kotlin.Unit>?;kotlin.Function3<kotlin.Int,kotlin.String,kotlin.Exception?,kotlin.Unit>?){}[0]
 
     final val document // io.github.yuroyami.kitepdf.core/KiteDocumentPlan.document|{}document[0]
         final fun <get-document>(): io.github.yuroyami.kitepdf.core/KiteDocument // io.github.yuroyami.kitepdf.core/KiteDocumentPlan.document.<get-document>|<get-document>(){}[0]
@@ -2929,6 +2929,7 @@ final class io.github.yuroyami.kitepdf.core/KiteDocumentPlan { // io.github.yuro
     final fun <#A1: kotlin/Any> take(kotlin/Int, kotlin/Function1<io.github.yuroyami.kitepdf.core/KitePage, #A1>): #A1? // io.github.yuroyami.kitepdf.core/KiteDocumentPlan.take|take(kotlin.Int;kotlin.Function1<io.github.yuroyami.kitepdf.core.KitePage,0:0>){0§<kotlin.Any>}[0]
     final fun chapterOf(kotlin/Int): kotlin/Int // io.github.yuroyami.kitepdf.core/KiteDocumentPlan.chapterOf|chapterOf(kotlin.Int){}[0]
     final fun links(kotlin/Int): kotlin.collections/List<io.github.yuroyami.kitepdf.core/KiteDocumentPlan.Link> // io.github.yuroyami.kitepdf.core/KiteDocumentPlan.links|links(kotlin.Int){}[0]
+    final fun lose(kotlin/Int, kotlin/String, kotlin/Exception? = ...) // io.github.yuroyami.kitepdf.core/KiteDocumentPlan.lose|lose(kotlin.Int;kotlin.String;kotlin.Exception?){}[0]
     final fun page(kotlin/Int): io.github.yuroyami.kitepdf.core/KitePage // io.github.yuroyami.kitepdf.core/KiteDocumentPlan.page|page(kotlin.Int){}[0]
     final fun sizeAt(kotlin/Int, kotlin/Function1<io.github.yuroyami.kitepdf.core/KitePage, io.github.yuroyami.kitepdf.core/KitePaperSize>? = ...): io.github.yuroyami.kitepdf.core/KitePaperSize // io.github.yuroyami.kitepdf.core/KiteDocumentPlan.sizeAt|sizeAt(kotlin.Int;kotlin.Function1<io.github.yuroyami.kitepdf.core.KitePage,io.github.yuroyami.kitepdf.core.KitePaperSize>?){}[0]
 
@@ -2961,6 +2962,10 @@ final class io.github.yuroyami.kitepdf.core/KiteDocumentPlan { // io.github.yuro
             final fun <get-position>(): kotlin/Int // io.github.yuroyami.kitepdf.core/KiteDocumentPlan.Place.position.<get-position>|<get-position>(){}[0]
         final val top // io.github.yuroyami.kitepdf.core/KiteDocumentPlan.Place.top|{}top[0]
             final fun <get-top>(): kotlin/Double? // io.github.yuroyami.kitepdf.core/KiteDocumentPlan.Place.top.<get-top>|<get-top>(){}[0]
+    }
+
+    final object Companion { // io.github.yuroyami.kitepdf.core/KiteDocumentPlan.Companion|null[0]
+        final fun addressOf(kotlin/String): kotlin/String? // io.github.yuroyami.kitepdf.core/KiteDocumentPlan.Companion.addressOf|addressOf(kotlin.String){}[0]
     }
 }
 
