@@ -38,14 +38,25 @@ public class PdfPageImage internal constructor(
     /** Whether the image is a stencil (`/ImageMask`): one bit a pixel, which the page paints in its fill colour (8.9.6.2). */
     public val isStencil: Boolean = stream.dict.getBoolean("ImageMask", document) == true
 
-    /** The bits of one component of a pixel (`/BitsPerComponent`): 1 for a stencil, and 8 when the entry is missing, as a JPEG 2000 image may leave it. */
-    public val bitsPerComponent: Int = if (isStencil) 1 else stream.dict.getInt("BitsPerComponent", document)?.toInt() ?: 8
+    /**
+     * The bits of one component of a pixel (`/BitsPerComponent`): 1 for a stencil. When the entry is
+     * missing, it is the 1 of a fax or JBIG2 image (Table 89), and else 8, as a JPEG 2000 image may leave it out.
+     */
+    public val bitsPerComponent: Int = if (isStencil) 1 else stream.dict.getInt("BitsPerComponent", document)?.toInt()
+        ?: if (lastFilter() in BILEVEL) 1 else 8
 
     /**
      * The family of the colour space (8.6.3), such as `DeviceRGB`, `ICCBased` or `Indexed`, or null
      * for a stencil and for a JPEG 2000 image that leaves it to its own data.
      */
     public val colorSpace: String? = if (isStencil) null else family(stream.dict["ColorSpace"])
+
+    /** The filter that the data of the image is stored in, under any others. */
+    private fun lastFilter(): String? = when (val f = missingAsNull { stream.dict["Filter"]?.resolve(document) }) {
+        is PdfName -> f.value
+        is PdfArray -> (missingAsNull { f.lastOrNull()?.resolve(document) } as? PdfName)?.value
+        else -> null
+    }
 
     private fun size(key: String): Int = stream.dict.getInt(key, document)?.takeIf { it in 1..Int.MAX_VALUE }?.toInt() ?: 0
 
@@ -62,12 +73,7 @@ public class PdfPageImage internal constructor(
      * different.
      */
     public fun encoded(): Encoded? {
-        val filter = when (val f = missingAsNull { stream.dict["Filter"]?.resolve(document) }) {
-            is PdfName -> f
-            is PdfArray -> missingAsNull { f.lastOrNull()?.resolve(document) } as? PdfName
-            else -> null
-        }
-        val format = when (filter?.value) {
+        val format = when (lastFilter()) {
             "DCTDecode", "DCT" -> Format.Jpeg
             "JPXDecode" -> Format.Jpeg2000
             else -> return null
@@ -110,6 +116,9 @@ public class PdfPageImage internal constructor(
     public enum class Format { Jpeg, Jpeg2000 }
 
     private companion object {
+        /** The filters of images with one bit a pixel (7.4.6 and 7.4.7), with the short name of inline images. */
+        val BILEVEL = setOf("CCITTFaxDecode", "CCF", "JBIG2Decode")
+
         /** The short names of inline images (Table 94). */
         val FAMILIES = mapOf("G" to "DeviceGray", "RGB" to "DeviceRGB", "CMYK" to "DeviceCMYK", "I" to "Indexed")
     }

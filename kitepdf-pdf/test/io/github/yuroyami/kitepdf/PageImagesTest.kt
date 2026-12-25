@@ -72,6 +72,26 @@ class PageImagesTest {
     }
 
     @Test
+    fun a_fax_image_without_the_entry_has_one_bit() {
+        fun image(filter: String) = TestPdf.Stream("/Type /XObject /Subtype /Image /Width 8 /Height 1 /ColorSpace /DeviceGray /Filter $filter", byteArrayOf(0))
+        val pdf = TestPdf.onePage(
+            "/A Do /B Do /C Do", resources = "/XObject << /A 5 0 R /B 6 0 R /C 7 0 R >>",
+            extra = listOf(image("[/FlateDecode /CCITTFaxDecode]"), image("/JBIG2Decode"), image("/JPXDecode")),
+        )
+        assertEquals(listOf(1, 1, 8), PdfDocument.open(pdf).pages[0].images().map { it.bitsPerComponent })
+    }
+
+    @Test
+    fun a_form_that_is_drawn_without_end_stops_at_the_work_limit() {
+        // 400 times 250,000 operations are five times the limit.
+        val pdf = TestPdf.onePage(
+            "/Im Do\n" + "/Big Do\n".repeat(400) + "/Im Do", resources = "/XObject << /Im 5 0 R /Big 6 0 R >>",
+            extra = listOf(gray(byteArrayOf(0), 1, 1), TestPdf.stream("q Q ".repeat(125_000), "/Type /XObject /Subtype /Form /BBox [0 0 9 9]")),
+        )
+        assertEquals(1, PdfDocument.open(pdf).pages[0].images().size, "the image after the limit is left out")
+    }
+
+    @Test
     fun a_hidden_layer_and_a_form_that_draws_itself_do_not_count() {
         val pdf = TestPdf.onePage(
             "/OC /Off BDC /Im Do EMC /Im Do /Loop Do",

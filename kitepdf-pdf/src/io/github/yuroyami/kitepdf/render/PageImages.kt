@@ -23,7 +23,10 @@ internal class PageImages(private val document: PdfDocument, private val page: P
 
     private val found = ArrayList<PdfPageImage>()
     private val openForms = HashSet<Long>()
-    private var forms = 0
+    private var operations = 0L
+
+    /** The operations of the last form that has no resources of its own, as it is often drawn many times in a row. */
+    private var parsed: Pair<Long, List<Operation>>? = null
 
     fun find(): List<PdfPageImage> {
         val spaces = colorSpaces(page.resources)
@@ -46,7 +49,7 @@ internal class PageImages(private val document: PdfDocument, private val page: P
         val hiding = ArrayList<Boolean>()
         var hidden = 0
         for (op in ops) {
-            if (found.size >= MAX_IMAGES) return
+            if (found.size >= MAX_IMAGES || ++operations > MAX_OPERATIONS) return
             when (op.operator) {
                 "q" -> if (saved.size < MAX_SAVED) saved += ctm
                 "Q" -> if (saved.isNotEmpty()) ctm = saved.removeAt(saved.lastIndex)
@@ -80,12 +83,16 @@ internal class PageImages(private val document: PdfDocument, private val page: P
 
     /** Walks a form XObject in place, in its own space and with its own resources (8.10.1). */
     private fun form(stream: PdfStream, number: Long?, ctm: KiteMatrix, depth: Int) {
-        if (depth >= MAX_DEPTH || ++forms > MAX_FORMS || (number != null && !openForms.add(number))) return
+        if (depth >= MAX_DEPTH || operations > MAX_OPERATIONS || (number != null && !openForms.add(number))) return
         try {
             val own = stream.dict.getDict("Resources", document)
             val resources = own ?: page.resources
             val parse = { ContentStreamParser.parse(PageContents.decodeNested(stream, "form XObject"), ContentStreamParser.colorSpaces(resources, document)) }
-            val ops = if (own != null && number != null) document.operations(number, parse) else parse()
+            val ops = when {
+                number == null -> parse()
+                own != null -> document.operations(number, parse)
+                else -> parsed?.takeIf { it.first == number }?.second ?: parse().also { parsed = number to it }
+            }
             val matrix = missingAsNull { stream.dict.getArray("Matrix", document) }?.let { matrix(it.items) } ?: KiteMatrix.IDENTITY
             run(ops, resources, colorSpaces(resources), ctm.concat(matrix), depth + 1)
         } finally {
@@ -114,9 +121,11 @@ internal class PageImages(private val document: PdfDocument, private val page: P
     }
 
     private companion object {
-        /** How deep forms may nest, and how many a page may draw: forms that draw each other twice grow without end. */
-        const val MAX_DEPTH = 24
-        const val MAX_FORMS = 20_000
+        /** How deep forms may nest, as in the renderer. */
+        const val MAX_DEPTH = 28
+
+        /** The operations that one page may run, as in the renderer: forms that draw each other twice grow without end. */
+        const val MAX_OPERATIONS = 20_000_000L
         const val MAX_IMAGES = 100_000
         const val MAX_SAVED = 4096
     }
