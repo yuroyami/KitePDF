@@ -132,7 +132,6 @@ internal object Paginator {
         gatherUnits(root, emptyList(), ordered, pageContentHeight)
         val firstOf = HashMap<LayoutBox, Unit_>()
         val lastOf = HashMap<LayoutBox, Unit_>()
-        ordered.forEachIndexed { i, u -> u.index = i }
         for (u in ordered) for (b in u.chain) {
             if (b !in firstOf) firstOf[b] = u
             lastOf[b] = u
@@ -194,7 +193,7 @@ internal object Paginator {
         return starts.indices.map { p ->
             val start = starts[p]; val end = start + pageContentHeight
             // The pages fill from the top, but an absolute box that keeps its static position reads there.
-            val us = buckets[p].sortedWith(compareBy<Unit_> { it.line?.readTop ?: it.image?.readTop ?: it.top }.thenBy { it.index })
+            val us = buckets[p].sortedWith(compareBy<Unit_> { it.line?.readTop ?: it.image?.readTop ?: it.top }.thenBy { it.line?.readOrder ?: it.image?.readOrder ?: 0 })
             val pageLines = ArrayList<PositionedLine>()
             val pageImages = ArrayList<ImageBox>()
             for (u in us) {
@@ -277,9 +276,6 @@ internal object Paginator {
         /** The boxes around the unit, from the root down to [owner]. */
         val chain: List<LayoutBox>,
     ) {
-        /** The place of the unit in tree order. */
-        var index = 0
-
         /** A block this unit starts forces a page break before it. */
         var breakBefore = false
 
@@ -359,25 +355,32 @@ internal object Paginator {
     }
 
     /**
-     * Sets where the lines and the block images under [box] read, from the top of the document. An
+     * Sets where the lines and the block images under [box] read, from the top of the document, and
+     * numbers them in the order of the document, which decides between those at one height. An
      * absolute box with no `top` or `bottom` reads whole at its static position, without its own
      * margin, so a heading moved off the page still reads before the text after it (#1170). [at] is
-     * that position of the box around [box], if any. Two places a rounding apart are one, so there
-     * the document's order decides.
+     * that position of the box around [box], if any, and [next] the first free number. Two places a
+     * rounding apart are one.
      */
-    private fun setReadTops(box: LayoutBox, at: Double?) {
+    private fun setReadTops(box: LayoutBox, at: Double?, next: Int = 0): Int {
         fun rounded(y: Double) = kotlin.math.floor(y * 1000 + 0.5) / 1000
         val top = at ?: box.staticMargin?.let { box.y - it }
+        var n = next
         when (box) {
-            is BlockBox -> for (c in box.children) setReadTops(c, top)
-            is TableBox -> for (r in box.rows) for (cell in r.cells) setReadTops(cell, top)
+            is BlockBox -> for (c in box.children) n = setReadTops(c, top, n)
+            is TableBox -> for (r in box.rows) for (cell in r.cells) n = setReadTops(cell, top, n)
             is TableRowBox -> {}
             is TextBlockBox -> for (l in box.lines) {
+                // A box that the text starts with reads before the text.
+                for (a in l.asides) if (a.leads) n = setReadTops(a.box, top, n)
                 l.readTop = rounded(top ?: l.yTop)
-                for (b in l.boxes) setReadTops(b, top)
+                l.readOrder = n++
+                for (b in l.blocks) n = setReadTops(b, top, n)
+                for (a in l.asides) if (!a.leads) n = setReadTops(a.box, top, n)
             }
-            is ImageBox -> box.readTop = rounded(top ?: box.y)
+            is ImageBox -> { box.readTop = rounded(top ?: box.y); box.readOrder = n++ }
         }
+        return n
     }
 
     /**

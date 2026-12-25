@@ -128,8 +128,9 @@ internal class ImageBox(
     var media: MediaInfo? = null
     /** When the picture itself paints, after the background and border (#172). */
     var contentRank: Int = 0
-    /** See [PositionedLine.readTop]. */
+    /** See [PositionedLine.readTop] and [PositionedLine.readOrder]. */
     var readTop: Double = 0.0
+    var readOrder: Int = 0
     /** The ids inside an `<svg>` written in the chapter, which a link or an overlay can name (#523). */
     val anchors = ArrayList<String>()
     /** Physical image dimensions; the border box uses the layout's logical axes. */
@@ -279,6 +280,8 @@ internal class LineAside(
     var x: Double,
     val before: KiteLineEnd = KiteLineEnd.SPACE,
     val after: KiteLineEnd = KiteLineEnd.SPACE,
+    /** Whether the text of its block starts with it. */
+    val leads: Boolean = false,
 )
 
 /** A laid-out line inside a [TextBlockBox]; [yTop] is absolute document-down. */
@@ -322,6 +325,9 @@ internal class PositionedLine(
 
     /** The height the line reads at: its top, or the static position of the absolute box around it, from [Paginator] (#1170). */
     var readTop: Double = 0.0
+
+    /** The place of the line among the lines and the block images of the document, from [Paginator]. */
+    var readOrder: Int = 0
     /** Reader-origin page boundary, stronger than a paragraph's orphan/widow preference. */
     var readerPageStart: Boolean = false
 }

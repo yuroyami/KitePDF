@@ -3773,10 +3773,12 @@ public class EpubPage internal constructor(
      */
     internal fun readingItems(id: String?): List<KiteReadingItem> {
         val page = laidOut()
-        val out = ArrayList<Pair<Double, KiteReadingItem>>()
+        // Each item with the height it reads at, and its place in the document among those at one height.
+        val out = ArrayList<Triple<Double, Int, KiteReadingItem>>()
         var owner: TextBlockBox? = null
         var speech: SpeechHint? = null
         var top = 0.0
+        var order = 0
         val words = StringBuilder()
         var lastEnd = KiteLineEnd.SPACE
         // Where the words are on the page, for a screen reader's focus (#427).
@@ -3785,7 +3787,7 @@ public class EpubPage internal constructor(
         fun flushText() {
             val o = owner
             if (o != null && words.isNotEmpty()) {
-                readingItem(o.semantics, words.toString(), speech, bounds)?.let { out.add(top to it) }
+                readingItem(o.semantics, words.toString(), speech, bounds)?.let { out.add(Triple(top, order, it)) }
             }
             words.clear()
             bounds = null
@@ -3798,12 +3800,12 @@ public class EpubPage internal constructor(
             // A float that its author names or hides is read, or not, on its own.
             val own = line.owner
             val of = if (own !== part.owner && own?.semantics?.let { it.hidden || it.label != null } == true) own else part.owner
-            if (of !== owner) { flushText(); owner = of; speech = null; top = part.top }
+            if (of !== owner) { flushText(); owner = of; speech = null; top = part.top; order = line.readOrder }
             // A pronunciation splits the text, so its phoneme covers exactly its own span. A block
             // that a label replaces is one item, whatever its runs say (#39).
             val spans = if (owner?.semantics?.label != null) listOf(null to lineRuns) else speechParts(lineRuns)
             for ((hint, runs) in spans) {
-                if (hint !== speech) { flushText(); speech = hint; top = part.top }
+                if (hint !== speech) { flushText(); speech = hint; top = part.top; order = line.readOrder }
                 extractLine(page, line, runs)?.let { text ->
                     if (words.isNotEmpty() && lastEnd != KiteLineEnd.NONE) words.append(' ')
                     words.append(text.text)
@@ -3816,7 +3818,7 @@ public class EpubPage internal constructor(
             for (img in line.images) {
                 if (!part.holds(img.x) || img.alt?.isEmpty() == true) continue   // decorative
                 val box = movedRect(inlineImageRect(page, line, img), displayTransformAt(page, line.paintRank))
-                out.add(line.readTop to KiteReadingItem(KiteRole.IMAGE, img.alt.orEmpty(), bounds = box))
+                out.add(Triple(line.readTop, line.readOrder, KiteReadingItem(KiteRole.IMAGE, img.alt.orEmpty(), bounds = box)))
             }
         }
         flushText()
@@ -3825,9 +3827,9 @@ public class EpubPage internal constructor(
             val sem = img.semantics ?: continue
             if (sem.hidden) continue
             val box = movedRect(imageRect(page, img), displayTransformAt(page, img.contentRank))
-            out.add(img.readTop to KiteReadingItem(KiteRole.IMAGE, sem.label.orEmpty(), sourceType = sem.epubType, bounds = box))
+            out.add(Triple(img.readTop, img.readOrder, KiteReadingItem(KiteRole.IMAGE, sem.label.orEmpty(), sourceType = sem.epubType, bounds = box)))
         }
-        return out.sortedBy { it.first }.map { it.second }
+        return out.sortedWith(compareBy({ it.first }, { it.second })).map { it.third }
     }
 
     /**

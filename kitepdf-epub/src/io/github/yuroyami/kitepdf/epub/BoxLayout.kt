@@ -842,7 +842,7 @@ internal class BoxLayout(
             val readAt = readingPlace(a, line)
             val x = xInLine(line, a.at, contentLeft, contentW, rtl, blocksAt)
             val readX = if (readAt == a.at) x else xInLine(line, readAt, contentLeft, contentW, rtl, blocksAt)
-            line.asides = line.asides + LineAside(a.box, readX, a.before, a.after)
+            line.asides = line.asides + LineAside(a.box, readX, a.before, a.after, leads = a.at == 0)
             if (a.box.style.cssFloat != CssFloat.NONE) continue
             // The static position of an absolute box: in the text for an inline one, below the text before it for a block (CSS 2.1, 10.3.7).
             if (a.box.style.fromLine) {

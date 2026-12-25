@@ -30,6 +30,16 @@ class ReadingOrderTest {
     }
 
     @Test
+    fun a_picture_at_the_height_of_the_text_beside_it_reads_in_the_order_of_the_document() {
+        fun picture(style: String) = """<img src="cat.bmp" alt="A painting" style="$style"/>"""
+        val text = """<p style="margin:0">Its text</p>"""
+        assertEquals(listOf("A painting", "Its text"), order("<div>" + picture("float:left") + text + "</div>").map { it.text })
+        assertEquals(listOf("A painting", "Its text"), order("<div style=\"float:left\">" + picture("display:block") + "</div>" + text).map { it.text })
+        assertEquals(listOf("A painting", "Its text"), order("<p>" + picture("float:left") + "Its text</p>").map { it.text })
+        assertEquals(listOf("Its text and more", "A painting"), order("<p>Its text " + picture("float:right") + "and more</p>").map { it.text })
+    }
+
+    @Test
     fun list_items_quotes_and_code_are_named() {
         val items = order("<ul><li>one</li></ul><blockquote>quoted</blockquote><pre>code here</pre>")
         assertEquals(
