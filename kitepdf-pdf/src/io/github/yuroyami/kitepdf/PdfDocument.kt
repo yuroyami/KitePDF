@@ -1938,10 +1938,10 @@ public class PdfDocument private constructor(
          */
         private const val MAX_REPEATED_KIDS = 50_000
 
-        /** The page a kid that is no dictionary stands for: nothing but what its parent gives it (#585). */
         /** The most kids of a page tree node that a lookup by `/Count` reads one by one (see [kidsLookLikePages]). */
         private const val CHECKED_KIDS = 8
 
+        /** The page a kid that is no dictionary stands for: nothing but what its parent gives it (#585). */
         private val BLANK_PAGE = PdfDictionary(mapOf("Type" to PdfName("Page")))
 
         private fun parseHeader(reader: ByteReader): String {
