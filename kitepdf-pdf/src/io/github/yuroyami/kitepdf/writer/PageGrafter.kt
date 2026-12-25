@@ -153,7 +153,11 @@ internal class PageGrafter(private val editor: PdfEditor) {
             for ((number, children) in kids) {
                 val dict = missingAsNull { refs.resolve(PdfReference(number, 0)) } as? PdfDictionary ?: continue
                 val kept = LinkedHashMap(dict.map)
-                kept["Kids"] = PdfArray(children.toList())
+                // The entries of a button's /Opt go by the place of its widgets in /Kids (12.7.4.2.3), so both keep their order.
+                val all = (dict.resolved("Kids", refs) as? PdfArray)?.items.orEmpty()
+                kept["Kids"] = PdfArray(all.filter { it in children }.distinct() + (children - all.toSet()))
+                val options = if (isButton(dict)) dict.resolved("Opt", refs) as? PdfArray else null
+                if (options != null) kept["Opt"] = PdfArray(options.items.filterIndexed { i, _ -> all.getOrNull(i)?.let { it in children } == true })
                 val own = withOwnTargets(PdfDictionary(kept))
                 queue.addLast(Triple(if (number in tops) withFormDefaults(own) else own, local.getValue(number), true))
             }
@@ -196,6 +200,16 @@ internal class PageGrafter(private val editor: PdfEditor) {
                 if (look == null) { field.undrawn += node; continue }
                 editor.updateObject(node, editor.withEntry(widget, "AP", PdfDictionary(linkedMapOf("N" to (editor.addObject(look) as PdfObject)))))
             }
+        }
+
+        /** Whether the field type that [field] has, or takes from a field above it, is a button (12.7.3.1). */
+        private fun isButton(field: PdfDictionary): Boolean {
+            var at = field
+            repeat(MAX_DEPTH) {
+                at.getName("FT", refs)?.let { return it == "Btn" }
+                at = missingAsNull { at.resolved("Parent", refs) } as? PdfDictionary ?: return false
+            }
+            return false
         }
 
         /** Notes [widget] and the fields above it for the copy, and returns the number of the topmost one (12.7.3.1). */
