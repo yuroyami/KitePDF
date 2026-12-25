@@ -39,6 +39,7 @@ import io.github.yuroyami.kitepdf.core.render.KiteShading
 import io.github.yuroyami.kitepdf.core.render.RgbColor
 import io.github.yuroyami.kitepdf.core.render.SoftMask
 import io.github.yuroyami.kitepdf.core.render.paintComplexShading
+import io.github.yuroyami.kitepdf.core.render.paintSeparateCircles
 import io.github.yuroyami.kitepdf.core.render.sampleStops
 import io.github.yuroyami.kitepdf.core.render.toSampledRgbaBytes
 import io.github.yuroyami.kitepdf.core.render.twoCircleParameter
@@ -380,6 +381,12 @@ public class AndroidNativeCanvas(canvas: AndroidCanvas) : KiteCanvas {
         alpha: Double, blendMode: KiteBlendMode,
     ) {
         if (paintComplexShading(shading, ctm, clipPath, alpha, blendMode)) return
+        if (shading is KiteShading.Radial) {
+            val b = android.graphics.Rect()
+            if (!canvas.getClipBounds(b)) return
+            val surface = KiteRectangle(b.left.toDouble(), b.top.toDouble(), b.right.toDouble(), b.bottom.toDouble())
+            if (paintSeparateCircles(shading, ctm, clipPath, alpha, blendMode, surface)) return
+        }
         val stops = shading.sampleStops() ?: return
         // An end that is not extended paints nothing past it (ISO 32000-1, 8.7.4.5.3 and
         // 8.7.4.5.4). A transparent stop on that end makes the clamp past it transparent.

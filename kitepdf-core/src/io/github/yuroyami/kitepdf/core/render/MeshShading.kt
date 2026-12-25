@@ -8,6 +8,7 @@ import io.github.yuroyami.kitepdf.core.parser.PdfDictionary
 import io.github.yuroyami.kitepdf.core.parser.PdfInt
 import io.github.yuroyami.kitepdf.core.parser.PdfReal
 import io.github.yuroyami.kitepdf.core.parser.PdfStream
+import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.hypot
@@ -438,6 +439,79 @@ private fun KiteCanvas.paintFunction(shading: KiteShading.FunctionBased, ctm: Ki
     }
 }
 
+/**
+ * Draws a radial [shading] whose circles lie apart, with an end that does not extend, as an image of the
+ * device pixels it covers, and returns true. Returns false, and paints nothing, for any other radial
+ * shading, which the gradient of a platform draws right.
+ *
+ * Where neither circle contains the other, a point can lie on two circles of the shading. It takes the
+ * colour of the larger s, but an s past an end that does not extend is no candidate, so the smaller one
+ * shows (ISO 32000-1, 8.7.4.5.4). A platform gradient takes the larger s first and then finds it
+ * transparent, which cut the end circle out of a cone or a cylinder (#1337).
+ *
+ * The image covers [clipPath] and what [KiteCanvas.clipDeviceBounds] leaves of it. A canvas that does not
+ * know those bounds gives its whole surface as [surface], in the space that [ctm] maps to. With no bounds
+ * at all an extended shading has no end, so this returns false.
+ */
+public fun KiteCanvas.paintSeparateCircles(
+    shading: KiteShading.Radial,
+    ctm: KiteMatrix,
+    clipPath: KitePath?,
+    alpha: Double = 1.0,
+    blendMode: KiteBlendMode = KiteBlendMode.Normal,
+    surface: KiteRectangle? = null,
+): Boolean {
+    if (shading.extendStart && shading.extendEnd) return false
+    val c = shading.coords
+    val r0 = max(c[2], 0.0)
+    val r1 = max(c[5], 0.0)
+    if (hypot(c[3] - c[0], c[4] - c[1]) <= abs(r1 - r0)) return false
+    val toShading = ctm.invert() ?: return false
+    val box = DeviceBox()
+    if (shading.extendStart || shading.extendEnd) {
+        if (clipPath == null && surface == null && clipDeviceBounds() == null) return false
+        box.minX = Double.NEGATIVE_INFINITY; box.maxX = Double.POSITIVE_INFINITY
+        box.minY = Double.NEGATIVE_INFINITY; box.maxY = Double.POSITIVE_INFINITY
+    } else {
+        // Every circle between the two lies inside the box of both.
+        for ((x, y, r) in listOf(Triple(c[0], c[1], r0), Triple(c[3], c[4], r1))) {
+            box.add(ctm, x - r, y - r); box.add(ctm, x + r, y - r); box.add(ctm, x + r, y + r); box.add(ctm, x - r, y + r)
+        }
+    }
+    if (surface != null) box.intersect(DeviceBox().apply { minX = surface.left; minY = surface.bottom; maxX = surface.right; maxY = surface.top })
+    val colors = shading.sampleStops()?.colors ?: return false
+    val r = pixelsOf(box, shading, ctm, clipPath, FUNCTION_MAX_PIXELS) ?: return true
+    val rgb = ByteArray(r.width * r.height * 3)
+    val mask = ByteArray(r.width * r.height)
+    for (row in 0 until r.height) {
+        val y = r.y0 + (row + 0.5) / r.scale
+        for (col in 0 until r.width) {
+            val x = r.x0 + (col + 0.5) / r.scale
+            val s = twoCircleParameter(
+                toShading.transformX(x, y), toShading.transformY(x, y), c[0], c[1], r0, c[3], c[4], r1,
+                shading.extendStart, shading.extendEnd,
+            ) ?: continue
+            val at = s.coerceIn(0.0, 1.0) * (colors.size - 1)
+            val low = at.toInt().coerceAtMost(colors.size - 2)
+            val f = at - low
+            val from = colors[low]
+            val to = colors[low + 1]
+            val i = row * r.width + col
+            rgb[3 * i] = channelByte(from.r + (to.r - from.r) * f)
+            rgb[3 * i + 1] = channelByte(from.g + (to.g - from.g) * f)
+            rgb[3 * i + 2] = channelByte(from.b + (to.b - from.b) * f)
+            mask[i] = -1
+        }
+    }
+    if (clipPath != null) pushClip(clipPath, ctm, evenOdd = false)
+    try {
+        drawPixels(rasterImage(r.width, r.height, rgb, mask), r, alpha, blendMode)
+    } finally {
+        if (clipPath != null) popClip()
+    }
+    return true
+}
+
 /** The image of a shading: [width] by [height] pixels from the device point ([x0], [y0]), [scale] of them to a device unit. */
 private class PixelBox(val x0: Double, val y0: Double, val scale: Double, val width: Int, val height: Int)
 
@@ -789,7 +863,7 @@ private const val MESH_MAX_QUADS = 1L shl 19
 /** The most device pixels a mesh rasterizes at its own resolution: a Letter page at 300 dpi, 32 MB of ARGB (#795). */
 private const val MESH_MAX_PIXELS = 8_388_608.0
 
-/** The most device pixels at which a function gives a colour each: a page of 1,000 by 1,500 points at two pixels a point, with room (#1331). */
+/** The most device pixels at which a function or a pair of circles gives a colour each: a page of 1,000 by 1,500 points at two pixels a point, with room (#1331). */
 private const val FUNCTION_MAX_PIXELS = 4_194_304.0
 
 /** The most device pixels at which a function that is a program (type 4) runs: it takes a microsecond for one of 25 operators, so a page takes a second at most. */

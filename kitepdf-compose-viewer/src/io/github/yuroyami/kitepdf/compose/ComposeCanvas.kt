@@ -1,6 +1,7 @@
 package io.github.yuroyami.kitepdf.compose
 
 import io.github.yuroyami.kitepdf.core.render.paintComplexShading
+import io.github.yuroyami.kitepdf.core.render.paintSeparateCircles
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
@@ -747,12 +748,17 @@ public class ComposeCanvas internal constructor(
     private fun surface(): KiteRectangle =
         wholeBounds().let { KiteRectangle(it.left.toDouble(), it.top.toDouble(), it.right.toDouble(), it.bottom.toDouble()) }
 
+    /** [wholeBounds] as the rectangle that [paintSeparateCircles] takes. */
+    private fun surface(): KiteRectangle =
+        wholeBounds().let { KiteRectangle(it.left.toDouble(), it.top.toDouble(), it.right.toDouble(), it.bottom.toDouble()) }
+
     private fun paintShading(
         shading: KiteShading, ctm: KiteMatrix, clipPath: KitePath?,
         alpha: Double, blendMode: KiteBlendMode,
     ) {
         flushText()
         if (paintComplexShading(shading, ctm, clipPath, alpha, blendMode)) return
+        if (shading is KiteShading.Radial && paintSeparateCircles(shading, ctm, clipPath, alpha, blendMode, surface())) return
         val stops = shading.sampleStops() ?: return
         // An end that is not extended paints nothing past it (ISO 32000-1, 8.7.4.5.3 and
         // 8.7.4.5.4). A transparent stop on that end makes the clamp past it transparent.

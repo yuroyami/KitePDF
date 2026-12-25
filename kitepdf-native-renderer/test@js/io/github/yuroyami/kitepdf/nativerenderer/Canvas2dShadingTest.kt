@@ -32,6 +32,23 @@ class Canvas2dShadingTest {
         ctx.assertPixel(180, 100, listOf(0, 0, 255))
     }
 
+    /**
+     * ISO 32000-1, 8.7.4.5.4: between two circles that lie apart a point takes the largest value that the
+     * shading paints, so without /Extend the end circle of a cylinder shows (#1337).
+     */
+    @Test
+    fun a_radial_shading_between_separate_circles_keeps_its_end_circle() {
+        fun cylinder(extend: String) = page("<< /ShadingType 3 /ColorSpace /DeviceRGB /Coords [130 150 20 170 150 20] /Function $redToBlue /Extend [$extend] >>")
+        for (extend in listOf("false false", "true false")) {
+            val ctx = renderOnCanvas(cylinder(extend))
+            // The circles through (170, 150) have s = 0.5 and 1.5, and the second is past the end.
+            ctx.assertPixel(170, 150, listOf(126, 0, 129), tolerance = 6)
+            ctx.assertPixel(185, 150, listOf(30, 0, 225), tolerance = 6)
+        }
+        // With an extended end the larger value wins.
+        renderOnCanvas(cylinder("false true")).assertPixel(170, 150, listOf(0, 0, 255), tolerance = 3)
+    }
+
     @Test
     fun a_radial_shading_under_a_stretched_matrix_paints_an_ellipse() {
         // A circle of radius 40, stretched twice as wide: 80 across, 40 up.

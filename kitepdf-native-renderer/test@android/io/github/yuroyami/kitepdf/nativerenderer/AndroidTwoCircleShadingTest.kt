@@ -51,6 +51,26 @@ class AndroidTwoCircleShadingTest {
         assertTrue(abs(actual - expected) <= 6, "red at ($x, $y) is $actual, not $expected")
     }
 
+    /** ISO 32000-1, 8.7.4.5.4: a value past an end that does not extend is no candidate, so the end circle shows (#1337). */
+    @Test
+    fun a_cylinder_keeps_its_end_circle() {
+        for (extendStart in listOf(false, true)) {
+            val cylinder = KiteShading.Radial(
+                KiteColorSpace.DeviceRGB, null, null,
+                doubleArrayOf(130.0, 150.0, 20.0, 170.0, 150.0, 20.0), doubleArrayOf(0.0, 1.0),
+                KiteFunction.Type2(doubleArrayOf(0.0, 1.0), null, doubleArrayOf(1.0, 0.0, 0.0), doubleArrayOf(0.0, 0.0, 1.0), 1.0),
+                extendStart = extendStart, extendEnd = false,
+            )
+            val bitmap = Bitmap.createBitmap(200, 200, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bitmap)
+            canvas.drawColor(Color.WHITE)
+            AndroidNativeCanvas(canvas).fillShading(cylinder, KiteMatrix.IDENTITY, null, 1.0, KiteBlendMode.Normal)
+            // The circles through (170, 150) have s = 0.5 and 1.5, and the second is past the end.
+            assertRed(126, bitmap, 170, 150)
+            assertRed(30, bitmap, 185, 150)
+        }
+    }
+
     @Test
     fun the_highlight_stays_on_the_start_circle() {
         val bitmap = draw(region = null)

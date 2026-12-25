@@ -1,6 +1,7 @@
 package io.github.yuroyami.kitepdf.skia
 
 import io.github.yuroyami.kitepdf.core.render.paintComplexShading
+import io.github.yuroyami.kitepdf.core.render.paintSeparateCircles
 import io.github.yuroyami.kitepdf.core.KiteRectangle
 import io.github.yuroyami.kitepdf.core.font.FontSpec
 import io.github.yuroyami.kitepdf.core.font.standardFaceGlyphs
@@ -617,6 +618,7 @@ public class SkiaCanvas(canvas: SkCanvas) : KiteCanvas {
     ) {
         drawing {
             if (paintComplexShading(shading, ctm, clipPath, alpha, blendMode)) return
+            if (shading is KiteShading.Radial && paintSeparateCircles(shading, ctm, clipPath, alpha, blendMode)) return
             val stops = shading.sampleStops() ?: return
 
             // PDF /Extend [start end] controls whether the shading keeps painting

@@ -2365,6 +2365,8 @@ public final class io/github/yuroyami/kitepdf/core/render/KiteTransfer {
 public final class io/github/yuroyami/kitepdf/core/render/MeshShadingKt {
 	public static final fun paintComplexShading (Lio/github/yuroyami/kitepdf/core/render/KiteCanvas;Lio/github/yuroyami/kitepdf/core/render/KiteShading;Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;Lio/github/yuroyami/kitecanvas/vector/KitePath;DLio/github/yuroyami/kitecanvas/vector/KiteBlendMode;)Z
 	public static synthetic fun paintComplexShading$default (Lio/github/yuroyami/kitepdf/core/render/KiteCanvas;Lio/github/yuroyami/kitepdf/core/render/KiteShading;Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;Lio/github/yuroyami/kitecanvas/vector/KitePath;DLio/github/yuroyami/kitecanvas/vector/KiteBlendMode;ILjava/lang/Object;)Z
+	public static final fun paintSeparateCircles (Lio/github/yuroyami/kitepdf/core/render/KiteCanvas;Lio/github/yuroyami/kitepdf/core/render/KiteShading$Radial;Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;Lio/github/yuroyami/kitecanvas/vector/KitePath;DLio/github/yuroyami/kitecanvas/vector/KiteBlendMode;Lio/github/yuroyami/kitepdf/core/KiteRectangle;)Z
+	public static synthetic fun paintSeparateCircles$default (Lio/github/yuroyami/kitepdf/core/render/KiteCanvas;Lio/github/yuroyami/kitepdf/core/render/KiteShading$Radial;Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;Lio/github/yuroyami/kitecanvas/vector/KitePath;DLio/github/yuroyami/kitecanvas/vector/KiteBlendMode;Lio/github/yuroyami/kitepdf/core/KiteRectangle;ILjava/lang/Object;)Z
 }
 
 public final class io/github/yuroyami/kitepdf/core/render/NoopCanvas : io/github/yuroyami/kitepdf/core/render/KiteCanvas {
