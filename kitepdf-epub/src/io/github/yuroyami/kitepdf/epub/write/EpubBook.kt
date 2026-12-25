@@ -67,6 +67,28 @@ internal class EpubBook(val zip: ZipPackage, val opfPath: String, val opf: XmlDo
 
     fun changed() { revision++ }
 
+    /* ── the other packages ──────────────────────────────────────────── */
+
+    /**
+     * The package documents besides [opfPath] that the container names: other renditions of the book
+     * (EPUB 3.3, 4.2.6.3.1), which may share its files. An edit changes this rendition only, and
+     * must leave them whole.
+     */
+    private val others: Map<String, XmlDocument> by lazy {
+        val container = zip.read(PackageSkeleton.CONTAINER)?.let { runCatching { XmlDocument.parse(it) }.getOrNull() }
+        container?.elements().orEmpty().filter { it.localName == "rootfile" }.mapNotNull { root ->
+            val path = root["full-path"]?.let { raw -> EpubDocument.resolvePath("", raw).takeIf { it in zip } ?: raw } ?: return@mapNotNull null
+            if (path == opfPath) return@mapNotNull null
+            zip.read(path)?.let { runCatching { XmlDocument.parse(it) }.getOrNull() }?.let { path to it }
+        }.toMap()
+    }
+
+    private fun itemsOf(path: String, other: XmlDocument): List<BookItem> = other.root.child("manifest")?.childrenNamed("item").orEmpty()
+        .mapNotNull { e -> e["href"]?.let { href -> EpubPaths.resolve(path, href) }?.let { BookItem(e, it) } }
+
+    /** Whether another package of the container lists the file at [path]. */
+    fun isShared(path: String): Boolean = others.any { (home, other) -> itemsOf(home, other).any { it.path == path } }
+
     /* ── the manifest ────────────────────────────────────────────────── */
 
     private var itemList: List<BookItem>? = null
@@ -138,7 +160,10 @@ internal class EpubBook(val zip: ZipPackage, val opfPath: String, val opf: XmlDo
         require(EpubPaths.fold(path) !in foldedNames()) { "The book has a file called $path already, or one whose name differs only in case" }
     }
 
-    /** Takes the file at [path] out of the archive and the manifest. What names it is the caller's to change. */
+    /**
+     * Takes the file at [path] out of the archive and the manifest. What names it is the caller's to
+     * change. A file that another package of the container lists only leaves this manifest.
+     */
     fun dropFile(path: String) {
         val item = itemAt(path)
         if (item != null) {
@@ -154,9 +179,11 @@ internal class EpubBook(val zip: ZipPackage, val opfPath: String, val opf: XmlDo
             item.element.remove(ownLine = true)
             manifestChanged()
         }
-        encryptedData(path)?.let { it.remove(ownLine = true); storeEncryption() }
-        zip.remove(path)
-        dropEmptyFolder(path)
+        if (!isShared(path)) {
+            encryptedData(path)?.let { it.remove(ownLine = true); storeEncryption() }
+            zip.remove(path)
+            dropEmptyFolder(path)
+        }
         folded = null
         docs.remove(path)
         touched.remove(path)
@@ -382,6 +409,10 @@ internal class EpubBook(val zip: ZipPackage, val opfPath: String, val opf: XmlDo
      */
     fun rewriteLinks(name: String? = null, map: (from: String, url: String) -> String?) {
         for (item in items().distinctBy { it.path }) if (item.path in zip && !isLocked(item.path)) rewriteFile(item, name, map = map)
+        for ((home, other) in others) {
+            for (item in itemsOf(home, other).distinctBy { it.path }) if (itemAt(item.path) == null && item.path in zip && !isLocked(item.path)) rewriteFile(item, name, map = map)
+            if (MarkupLinks.rewrite(other) { map(home, it.url) }) { zip.put(home, other.toByteArray()); changed() }
+        }
         MarkupLinks.rewrite(opf) { map(opfPath, it.url) }
         manifestChanged()
         encryptionDoc()?.let { doc -> if (MarkupLinks.rewrite(doc) { map("", it.url) }) storeEncryption() }

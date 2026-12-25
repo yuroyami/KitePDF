@@ -531,7 +531,7 @@ internal class BookChanges(val book: EpubBook) {
         val kept = book.items().filter { it.id in used }.map { it.path }.toSet()
         for (item in gone) if (item.path in kept) { item.element.remove(ownLine = true); book.manifestChanged() } else book.dropFile(item.path)
         if (gone.any { it.mediaType == EpubBook.SMIL }) book.sumDurations()
-        return gone.map { it.path }.filter { it !in kept }.distinct()
+        return gone.map { it.path }.filter { it !in kept && it !in book.zip }.distinct()
     }
 
     companion object {
