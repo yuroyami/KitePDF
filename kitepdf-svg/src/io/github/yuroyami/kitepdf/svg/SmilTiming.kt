@@ -419,15 +419,17 @@ internal class SmilSchedule(val timed: List<SmilTimed>, inputs: List<SmilInput> 
     fun intervals(index: Int): List<SmilInterval> = states[index].intervals
 
     /** The interval of [index] that [time] is in or after, or null before the first. Call [advance] before. */
-    fun intervalAt(index: Int, time: Long): SmilInterval? {
-        val list = states[index].intervals
+    fun intervalAt(index: Int, time: Long): SmilInterval? = states[index].intervals.let { it.getOrNull(firstAfter(it, time) - 1) }
+
+    /** The place in [list] of the first interval that begins after [time]. */
+    private fun firstAfter(list: List<SmilInterval>, time: Long): Int {
         var low = 0
         var high = list.size
         while (low < high) {
             val mid = (low + high) / 2
             if (list[mid].begin <= time) low = mid + 1 else high = mid
         }
-        return list.getOrNull(low - 1)
+        return low
     }
 
     /** When [index] begins or ends next after [time], or [SMIL_INDEFINITE]. Call [advance] before. */
@@ -436,7 +438,7 @@ internal class SmilSchedule(val timed: List<SmilTimed>, inputs: List<SmilInput> 
         var first = SMIL_INDEFINITE
         val at = intervalAt(index, time)
         if (at != null) for (t in longArrayOf(at.playEnd, at.end)) if (t > time) first = minOf(first, t)
-        s.intervals.firstOrNull { it.begin > time }?.let { first = minOf(first, it.begin) }
+        s.intervals.getOrNull(firstAfter(s.intervals, time))?.let { first = minOf(first, it.begin) }
         s.current?.let { if (!s.begun && it.begin > time) first = minOf(first, it.begin) }
         if (now >= time) nextOf(s).let { if (it > time) first = minOf(first, it) }
         return first
@@ -450,7 +452,7 @@ internal class SmilSchedule(val timed: List<SmilTimed>, inputs: List<SmilInput> 
 
     private companion object {
         /** The steps after which a document stands still: animations that start each other in no time never end. */
-        const val MAX_STEPS = 2_000_000
+        const val MAX_STEPS = 400_000
         const val MAX_LOOKS = 200_000
         const val SETTLE_STEPS = 2_000
         const val KEPT_TIMES = 64
