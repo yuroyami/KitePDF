@@ -260,7 +260,7 @@ public class XpsBuilder(
 
         fun boxOf(r: KiteRectangle): KitePath = r.normalized().let { b -> KitePath.Builder().apply { rectangle(b.left, b.bottom, b.width, b.height) }.build() }
 
-        fun addressOrNull(uri: String): XpsLink? = try { XpsLink.Address(uri.trim()) } catch (_: IllegalArgumentException) { null }
+        fun addressOrNull(uri: String): XpsLink? = KiteDocumentPlan.addressOf(uri)?.let(XpsLink::Address)
 
         fun addressesOf(page: KitePage): List<XpsPageLink> =
             page.hyperlinks.mapNotNull { link -> link.uri?.let(::addressOrNull)?.let { XpsPageLink(link.rect, it) } }
@@ -361,6 +361,7 @@ internal class XpsPlaces(private val pool: XpsPool, private val linkTo: (Int) ->
 
     fun links(plan: KiteDocumentPlan, position: Int): List<XpsPageLink> = plan.links(position).mapNotNull { link ->
         val target = link.place?.let(::target) ?: link.uri?.let(XpsBuilder::addressOrNull)
+        if (target == null) plan.lose(position, "The link to ${link.uri} is left out, because XPS takes only a whole address")
         target?.let { XpsPageLink(link.rect, it) }
     }
 

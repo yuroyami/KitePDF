@@ -22,6 +22,8 @@ import kotlin.coroutines.cancellation.CancellationException
  * @param onFailure gets a page that cannot be drawn, which then becomes an empty page. Null lets the
  *   exception out.
  * @param onDone runs after each page, with how many are done.
+ * @param onLoss gets what does not go along although its page does, such as a link: the position of the
+ *   page, a sentence for a person, and the exception behind it, if there is one. Null lets the exception out.
  */
 @KiteRawApi
 public class KiteDocumentPlan(
@@ -31,6 +33,7 @@ public class KiteDocumentPlan(
     private val change: ((position: Int, page: KitePage) -> KitePage)? = null,
     private val onFailure: ((position: Int, failure: Exception) -> Unit)? = null,
     private val onDone: ((done: Int) -> Unit)? = null,
+    private val onLoss: ((position: Int, what: String, failure: Exception?) -> Unit)? = null,
 ) {
 
     /** A place in the new file: a page, and the height on it in display space, or null for its top. */
@@ -127,12 +130,33 @@ public class KiteDocumentPlan(
     /** The chapter of [document] that the page at [position] is in. */
     public fun chapterOf(position: Int): Int = locations[position].chapter
 
-    /** The links of the page at [position] that lead to an address or to a page of the plan. */
-    public fun links(position: Int): List<Link> = document.page(locations[position]).hyperlinks.mapNotNull { link ->
-        val uri = link.uri
-        if (uri != null) return@mapNotNull Link(link.rect, uri, null)
-        val target = link.target ?: link.href?.let(document::bookmarkOf) ?: return@mapNotNull null
-        placeOf(target) { link.targetY }?.let { Link(link.rect, null, it) }
+    /**
+     * The links of the page at [position] that lead to an address or to a page of the plan. One that cannot
+     * be read is left out and told to `onLoss`, so that it does not cost its page.
+     */
+    public fun links(position: Int): List<Link> {
+        fun <T> read(what: String, block: () -> T): T? = try {
+            block()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            lose(position, "$what cannot be read: ${failure.message ?: failure::class.simpleName}", failure)
+            null
+        }
+        return read("The links of the page") { document.page(locations[position]).hyperlinks }.orEmpty().mapNotNull { link ->
+            read("A link of the page") {
+                val uri = link.uri
+                if (uri != null) return@read Link(link.rect, uri, null)
+                val target = link.target ?: link.href?.let(document::bookmarkOf) ?: return@read null
+                placeOf(target) { link.targetY }?.let { Link(link.rect, null, it) }
+            }
+        }
+    }
+
+    /** Tells that something of the page at [position] does not go along: [what] is a sentence for a person. Without `onLoss` a [failure] goes out. */
+    public fun lose(position: Int, what: String, failure: Exception? = null) {
+        val tell = onLoss
+        if (tell != null) tell(position, what, failure) else if (failure != null) throw failure
     }
 
     /** The outline of [document], without the entries that lead nowhere in the plan and have no children that do. */
@@ -173,7 +197,19 @@ public class KiteDocumentPlan(
         return KiteLocation(chapter, index - starts[chapter])
     }
 
-    private companion object {
-        const val MOST_LEVELS = 64
+    @KiteRawApi
+    public companion object {
+        private const val MOST_LEVELS = 64
+        private val SCHEME = Regex("^[a-zA-Z][a-zA-Z0-9+.-]*:.")
+
+        /**
+         * The address that somebody meant with [uri], for a format that takes only whole ones: `www.example.org`
+         * gets its scheme, a space is written as `%20`, and a line break goes, as in every browser (URL Standard,
+         * 4.4). Null for one that has no scheme and does not begin with `www.`.
+         */
+        public fun addressOf(uri: String): String? {
+            val clean = uri.trim { it <= ' ' }.filterNot { it == '\t' || it == '\n' || it == '\r' }.replace(" ", "%20")
+            return if (SCHEME.containsMatchIn(clean)) clean else if (clean.startsWith("www.", ignoreCase = true) && clean.length > 4) "http://$clean" else null
+        }
     }
 }

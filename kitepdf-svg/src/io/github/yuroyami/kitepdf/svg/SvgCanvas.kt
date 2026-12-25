@@ -1,14 +1,17 @@
 package io.github.yuroyami.kitepdf.svg
 
 import io.github.yuroyami.kitecanvas.vector.KiteMatrix
+import io.github.yuroyami.kitepdf.core.KiteDocumentPlan
 import io.github.yuroyami.kitepdf.core.KitePage
 import io.github.yuroyami.kitepdf.core.KiteRectangle
 import io.github.yuroyami.kitepdf.core.drawUnpaintedText
 import io.github.yuroyami.kitepdf.core.compression.KiteGzip
+import io.github.yuroyami.kitepdf.core.kiteWarn
 import io.github.yuroyami.kitepdf.core.render.KiteCanvas
 import io.github.yuroyami.kitepdf.core.render.KiteDisplayList
 import io.github.yuroyami.kitepdf.core.toPlainDecimal
 import io.github.yuroyami.kitepdf.core.xml.XmlEscape
+import kotlin.coroutines.cancellation.CancellationException
 
 /**
  * A [KiteCanvas] that writes what is drawn on it as an SVG image of [width] by [height] points. The
@@ -86,8 +89,16 @@ public fun KitePage.toSvg(options: SvgOptions = SvgOptions()): ByteArray {
 
 /** A rectangle that shows nothing over each link that leaves the document. A place in the document has no address outside it. */
 private fun linkMarkup(page: KitePage): String = buildString {
-    for (link in page.hyperlinks) {
-        val address = link.uri?.trim()?.takeIf(::isSafeAddress) ?: continue
+    val links = try {
+        page.hyperlinks
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (failure: Exception) {
+        kiteWarn { "the links of a page cannot be read, so its image has none: ${failure.message}" }
+        return@buildString
+    }
+    for (link in links) {
+        val address = link.uri?.let { KiteDocumentPlan.addressOf(it) ?: it.trim() }?.takeIf(::isSafeAddress) ?: continue
         val r = link.rect.normalized()
         if (!(r.width > 0.0 && r.height > 0.0) || !(r.left + r.bottom + r.width + r.height).isFinite()) continue
         append("<a href=\"").append(XmlEscape.attribute(address)).append("\"><rect x=\"").append(r.left.n()).append("\" y=\"").append(r.bottom.n())

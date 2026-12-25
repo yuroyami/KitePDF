@@ -7,6 +7,7 @@ import io.github.yuroyami.kitepdf.cbz.CbzBuilder
 import io.github.yuroyami.kitepdf.cbz.CbzDocument
 import io.github.yuroyami.kitepdf.core.KiteCancellation
 import io.github.yuroyami.kitepdf.core.KiteDocument
+import io.github.yuroyami.kitepdf.core.KiteLink
 import io.github.yuroyami.kitepdf.core.KiteLocation
 import io.github.yuroyami.kitepdf.core.KiteOutlineItem
 import io.github.yuroyami.kitepdf.core.KitePage
@@ -254,6 +255,48 @@ class ConvertToTest {
                 assertEquals(612.0, doc.pages[1].displayWidth, 0.5, "$to")
             }
         }
+    }
+
+    @Test
+    fun an_address_without_its_scheme_is_repaired_and_one_that_leads_nowhere_is_reported() {
+        val box = KiteRectangle(72.0, 690.0, 200.0, 730.0)
+        val source = PdfDocument.open(
+            PdfBuilder().page { text(StandardFont.Helvetica, 24.0, 72.0, 700.0, "Links") }
+                .link(box, uri = "www.example.com/a b").link(box, uri = "https://example.com/c d").link(box, uri = "notes.html").build(),
+        )
+        for (to in listOf(KiteDocFormat.Xps, KiteDocFormat.Epub)) {
+            val heard = ArrayList<KiteConversionProblem>()
+            val doc = KiteDoc.open(source.convertTo(to) { onProblem = heard::add })
+            assertEquals(listOf<Any?>("http://www.example.com/a%20b", "https://example.com/c%20d"), targetsOf(doc, 0), "$to")
+            assertEquals(listOf<Any?>(0, KiteConversionProblem.Kind.Changed), heard.single().let { listOf(it.pageIndex, it.kind) }, "$to")
+            assertContains(heard.single().message, "notes.html")
+        }
+    }
+
+    /** [document] with a first page whose links [fail], or which has one good link and one that fails when somebody asks where it leads. */
+    private class BrokenLinks(private val document: KiteDocument, private val all: Boolean, private val fail: () -> Nothing) : KiteDocument by document {
+        override fun page(location: KiteLocation): KitePage {
+            val page = document.page(location)
+            return if (document.pageIndexOf(location) != 0) page else object : KitePage by page {
+                override val hyperlinks: List<KiteLink>
+                    get() = if (all) fail() else page.hyperlinks.take(1) + KiteLink(page.hyperlinks[0].rect, target = page.hyperlinks[0].target, targetY = { fail() })
+            }
+        }
+    }
+
+    @Test
+    fun a_link_that_fails_costs_neither_its_page_nor_the_other_links() {
+        for (to in listOf(KiteDocFormat.Pdf, KiteDocFormat.Xps, KiteDocFormat.Epub)) for (all in listOf(true, false)) {
+            val heard = ArrayList<KiteConversionProblem>()
+            val doc = KiteDoc.open(BrokenLinks(linked(), all) { error("no such object") }.convertTo(to) { onProblem = heard::add })
+            assertContains(doc.pages[0].extractText(), "First page", message = "$to")
+            assertEquals(if (all) emptyList() else listOf<Any?>(2), targetsOf(doc, 0), "$to")
+            assertEquals(listOf<Any?>(0, KiteConversionProblem.Kind.Changed), heard.single().let { listOf(it.pageIndex, it.kind) }, "$to")
+            assertContains(heard.single().message, "no such object")
+            assertFailsWith<CancellationException> { BrokenLinks(linked(), all) { throw CancellationException("enough") }.convertTo(to) }
+        }
+        val picture = KiteDoc.open(BrokenLinks(linked(), all = true) { error("no such object") }.convertTo(KiteDocFormat.Svg) { pages = listOf(0) })
+        assertContains(picture.pages[0].extractText(), "First page")
     }
 
     @Test
