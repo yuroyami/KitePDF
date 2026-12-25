@@ -107,6 +107,6 @@ private fun linkMarkup(page: KitePage): String = buildString {
     }
 }
 
-/** [uri] for a link of the image, or null for one that runs a script. One without a scheme leads to a place next to the image. */
-private fun addressIn(uri: String): String? =
-    KiteDocumentPlan.addressOf(uri) ?: uri.filter { it > ' ' }.takeIf { it.isNotEmpty() && ':' !in it.substringBefore('/') }
+/** [uri] for a link of the image, or null for one that runs a script. One without a scheme leads to a place next to the image, and is written by the same rule. */
+private fun addressIn(uri: String): String? = KiteDocumentPlan.addressOf(uri)
+    ?: KiteDocumentPlan.addressOf("file:" + uri.trim { it <= ' ' })?.removePrefix("file:")?.takeIf { it.isNotEmpty() && ':' !in it.substringBefore('/') }
