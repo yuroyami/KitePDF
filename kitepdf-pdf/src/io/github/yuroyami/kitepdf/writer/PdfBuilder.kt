@@ -143,9 +143,13 @@ public class PdfBuilder {
 
     /**
      * Commit a page sized [width]×[height] points from [content] (obtained via
-     * [newPageContent]). Pages appear in call order.
+     * [newPageContent]). Pages appear in call order. The same content may make several pages, unless it
+     * has [ContentStreamBuilder.tagged] parts: an element of the structure stands on one page (ISO
+     * 32000-1, 14.7.4), so draw those anew for each page.
      */
     public fun addPage(width: Double = 612.0, height: Double = 792.0, content: ContentStreamBuilder): PdfBuilder {
+        require(!content.committed || content.structure.isEmpty() && content.sequences == 0) { "Tagged content makes one page, so draw it anew for the next one" }
+        content.committed = true
         pages.add(PageSpec(width, height, content.toByteArray(), content.resourceNames.toSet(), content, content.annotations.toList()))
         return this
     }

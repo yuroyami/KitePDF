@@ -99,6 +99,9 @@ public class ContentStreamBuilder internal constructor(
     /** Whether the sequence painted something before the `BT` at [textStart]. */
     private var paintedBeforeText = false
 
+    /** Whether the content makes a page already. */
+    internal var committed = false
+
     /** The number of marked-content sequences that belong to an element. */
     internal var sequences = 0
         private set
@@ -149,7 +152,8 @@ public class ContentStreamBuilder internal constructor(
 
     /**
      * Draws [block] as an artifact, which is no part of what the document says: a rule, a background,
-     * a page number (ISO 32000-1, 14.8.2.2). A screen reader passes over it.
+     * a page number (ISO 32000-1, 14.8.2.2). A screen reader passes over it. PDF/UA wants each link
+     * inside a [PdfTag.Link], so a document that must conform has none in an artifact.
      */
     public fun artifact(block: ContentStreamBuilder.() -> Unit): ContentStreamBuilder = apply { within(null, block) }
 

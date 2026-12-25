@@ -136,6 +136,17 @@ class TaggedBuilderTest {
     }
 
     @Test
+    fun tagged_content_makes_one_page_only() {
+        val builder = PdfBuilder()
+        val plain = builder.newPageContent().apply { line(700.0, "letterhead") }
+        builder.addPage(content = plain).addPage(content = plain)
+        val tagged = builder.newPageContent().apply { tagged(PdfTag.P) { line(700.0, "text") } }
+        builder.addPage(content = tagged)
+        assertFailsWith<IllegalArgumentException> { builder.addPage(content = tagged) }
+        assertEquals(3, PdfDocument.open(builder.build()).pages.size)
+    }
+
+    @Test
     fun an_artifact_holds_no_element() {
         assertFailsWith<IllegalStateException> { PdfBuilder().page { artifact { tagged(PdfTag.P) { } } } }
     }
