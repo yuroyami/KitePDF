@@ -37,6 +37,10 @@ dependencies:
   - //kitepdf-core: exported
   - $libs.archivekodec
 
+test-dependencies:
+  # The AVIF and JPEG XL pages of the tests come from its encoders.
+  - $libs.imagekodec
+
 settings:
   kotlin:
     optIns: [ kotlin.RequiresOptIn, kotlin.experimental.ExperimentalNativeApi ]

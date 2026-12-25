@@ -615,6 +615,14 @@ public class KiteImageData internal constructor(
             runCatching { ImageKodec.probe(bytes).orientation.swapsAxes }.getOrDefault(false)
 
         /**
+         * The stored width and height of the image file [bytes] from its header, before any EXIF
+         * orientation, which [swapsAxes] tells; null when it is no image ImageKodec knows. It
+         * decodes no pixels, and [bytes] may be the start of the file only (#1287).
+         */
+        public fun encodedSize(bytes: ByteArray): Pair<Int, Int>? =
+            runCatching { ImageKodec.probe(bytes) }.getOrNull()?.let { it.width to it.height }?.takeIf { (w, h) -> w > 0 && h > 0 }
+
+        /**
          * Width, height and component count of a JPEG from its first SOF marker, or
          * null if [b] is not a JPEG. Walks the segment markers rather than assuming SOF
          * sits right after SOI (real files carry APPn/DQT segments first).

@@ -1,11 +1,13 @@
 package io.github.yuroyami.kitepdf.cbz
 
+import io.github.yuroyami.kitepdf.core.render.KiteImageData
 import kotlin.math.abs
 
 /**
  * Width and height straight from an image file header, so a 300-page archive
- * opens without decoding 300 images. Knows PNG, GIF, BMP, JPEG, WebP and TIFF;
- * anything else answers null and the caller decodes that one image for its size.
+ * opens without decoding 300 images. Reads PNG, GIF, BMP, JPEG, WebP and TIFF
+ * itself and leaves any other format, such as AVIF and JPEG XL, to ImageKodec's header probe (#1287).
+ * Null for a header that neither reads; the caller then decodes that one image for its size.
  */
 internal object ImageDims {
 
@@ -16,7 +18,7 @@ internal object ImageDims {
         isJpeg(bytes) -> jpeg(bytes)
         isWebp(bytes) -> webp(bytes)
         isTiff(bytes) -> tiff(bytes)
-        else -> null
+        else -> KiteImageData.encodedSize(bytes)
     }
 
     private fun isPng(b: ByteArray) = b.size >= 24 &&
