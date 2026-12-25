@@ -41,8 +41,18 @@ public data class PdfAttachment(
      */
     val bytesProvider: () -> ByteArray,
 ) {
-    /** Convenience for callers who want eager-but-cached bytes. */
-    val bytes: ByteArray by lazy { bytesProvider() }
+    /** How many reads of the document's source have failed, so that [bytes] keeps no result of a failed one (#1053). */
+    private var failedReads: () -> Int = { 0 }
+
+    @kotlin.concurrent.Volatile
+    private var kept: ByteArray? = null
+
+    /** Convenience for callers who want eager-but-cached bytes. Bytes that a failed read of the source left empty are read again. */
+    val bytes: ByteArray
+        get() = kept ?: run {
+            val since = failedReads()
+            bytesProvider().also { if (failedReads() == since) kept = it }
+        }
 
     public companion object {
         internal fun parseAll(
@@ -115,7 +125,7 @@ public data class PdfAttachment(
                         ByteArray(0)
                     }
                 },
-            )
+            ).also { if (refs is PdfDocument) it.failedReads = { refs.failedReads } }
         }
     }
 }

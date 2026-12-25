@@ -18,12 +18,14 @@ public class KiteWatchedSource(private val source: KiteByteSource) : KiteByteSou
     public var failedReads: Int = 0
         private set
 
+    private val lock = KiteLock()
+
     override val size: Long get() = source.size
 
     override fun read(position: Long, into: ByteArray, offset: Int, length: Int): Int = try {
         source.read(position, into, offset, length)
     } catch (e: Exception) {
-        failedReads++
+        lock.withLock { failedReads++ }
         // Not the message, which can hold the address of the file and its credentials.
         kiteWarn(KiteWarningKind.Source) { "source: the read at $position failed (${e::class.simpleName}); it is read again when next needed" }
         throw e

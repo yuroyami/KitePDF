@@ -103,4 +103,55 @@ class FailedReadTest {
             assertTrue(damaged > 0, "no failed read damaged a first draw, so the test shows nothing")
         }
     }
+
+    /**
+     * Two pages, the first with a link to the second, and an attached file, with 300 KB between any
+     * two objects, so that each object is a read of its own and the page object fails alone.
+     */
+    private fun spread(): ByteArray {
+        val filler = TestPdf.Stream("", ByteArray(300_000) { 'x'.code.toByte() })
+        fun page(entries: String) = "<< /Type /Page /Parent 3 0 R /MediaBox [0 0 200 200] /Resources << /Font << /F << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >> >> $entries >>"
+        val objects = listOf(
+            "<< /Type /Catalog /Pages 3 0 R /Names << /EmbeddedFiles << /Names [(key) << /Type /Filespec /F (a.txt) /EF << /F 11 0 R >> >>] >> >> >>",
+            "<< /Type /Pages /Count 2 /Kids [5 0 R 7 0 R] >>",
+            page("/Contents 9 0 R /Annots [<< /Type /Annot /Subtype /Link /Rect [0 0 50 50] /Dest [7 0 R /Fit] >>]"),
+            page("/MediaBox [0 0 300 300]"),
+            TestPdf.Stream("", "BT /F 12 Tf 20 100 Td (Read again) Tj ET".encodeToByteArray()),
+            TestPdf.Stream("/Type /EmbeddedFile", "attached".encodeToByteArray()),
+        )
+        return TestPdf.build(objects.flatMap { listOf(it, filler) })
+    }
+
+    @Test
+    fun a_failed_read_of_one_object_is_not_kept() {
+        fun see(doc: PdfDocument): List<Any?> {
+            val page = doc.pages[0]
+            val link = page.annotations.firstOrNull()?.rawDestination?.let { doc.resolveDestination(it) }
+            return listOf(page.extractText(), drawn(page).size, link?.pageIndex, doc.attachments.map { it.bytes.decodeToString() }, doc.pages.map { it.displayWidth })
+        }
+        val file = spread()
+        val healthy = see(PdfDocument.open(file))
+        assertEquals(listOf("Read again", 1, "attached"), listOf((healthy[0] as String).trim(), healthy[2], (healthy[3] as List<*>).single()))
+        val counted = OneFailure(file)
+        val opened = PdfDocument.open(counted).let { doc -> counted.reads.also { see(doc) } }
+        assertTrue(counted.reads - opened >= 5, "only ${counted.reads - opened} reads, so the objects are not apart")
+        for (index in 0 until counted.reads - opened) {
+            val source = OneFailure(file)
+            val doc = PdfDocument.open(source)
+            source.failAt = source.reads + index
+            runCatching { see(doc) }
+            assertEquals(healthy, see(doc), "read $index")
+        }
+    }
+
+    @Test
+    fun an_attachment_whose_read_failed_is_read_again() {
+        val source = OneFailure(spread())
+        val attachment = PdfDocument.open(source).attachments.single()
+        source.failAt = source.reads
+        attachment.bytes
+        assertTrue(source.reads > source.failAt, "the bytes were read before")
+        assertEquals("attached", attachment.bytes.decodeToString())
+        assertEquals(attachment.bytes, attachment.bytes)
+    }
 }
