@@ -60,6 +60,15 @@ class SvgExportTest {
     }
 
     @Test
+    fun a_link_to_a_file_beside_the_image_is_written_as_an_address() {
+        fun link(to: String) = SvgDocument.open("<svg xmlns='http://www.w3.org/2000/svg' width='9' height='9'><a href='$to'><rect width='5' height='5'/></a></svg>".encodeToByteArray())
+            .pages.single().toSvg(SvgOptions(links = true)).decodeToString().let { Regex("<a href=\"([^\"]*)\"").find(it)?.groupValues?.get(1) }
+        assertEquals("My%20File%201.pdf", link(" My File 1.pdf "))
+        assertEquals("a/b:c.html#d", link("a/b:c.html#d"))
+        assertEquals(null, link("java&#9;script:alert(1)"))
+    }
+
+    @Test
     fun a_link_goes_along_when_it_is_safe() {
         val linked = saved(SvgOptions(links = true))
         assertTrue("href=\"https://example.org/?a=1&amp;b=2\"" in linked, linked)
