@@ -28,7 +28,10 @@ public enum class SvgUnit(internal val suffix: String) {
     /** `width="612pt"`: the size that the page has on paper. */
     Points("pt"),
 
-    /** `width="612"`: one CSS pixel for each point, three quarters of the size on paper. KitePDF reads this back at the same size. */
+    /**
+     * `width="612"`: one CSS pixel for each unit of the page. That is a point in most formats, so the image has
+     * three quarters of the size on paper. The page of an SVG has CSS pixels already and keeps its size.
+     */
     Pixels(""),
 }
 

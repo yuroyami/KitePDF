@@ -263,7 +263,7 @@ class SvgTransformTest {
 
     /** The left, top, right and bottom of the red pixels of [page], or null for none. */
     private fun redBox(page: KitePage): List<Int>? {
-        val raster: KiteRaster = page.toRaster()
+        val raster: KiteRaster = page.toRaster(scale = 96.0 / 72.0)
         val xs = ArrayList<Int>()
         val ys = ArrayList<Int>()
         for (y in 0 until raster.height) for (x in 0 until raster.width) {

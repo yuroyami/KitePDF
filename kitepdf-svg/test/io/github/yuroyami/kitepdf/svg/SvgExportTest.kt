@@ -33,7 +33,7 @@ class SvgExportTest {
     @Test
     fun the_options_say_what_is_written() {
         val plain = saved()
-        assertTrue("width=\"40pt\" height=\"20pt\" viewBox=\"0 0 40 20\"" in plain, plain)
+        assertTrue("width=\"30pt\" height=\"15pt\" viewBox=\"0 0 40 20\"" in plain, plain)
         assertTrue("<text" !in plain && "<a " !in plain, plain)
         assertTrue("width=\"40\" height=\"20\"" in saved(SvgOptions(unit = SvgUnit.Pixels)))
         val text = saved(SvgOptions(text = SvgTextMode.OutlinesWithText))

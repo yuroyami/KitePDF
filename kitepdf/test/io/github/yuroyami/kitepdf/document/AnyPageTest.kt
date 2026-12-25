@@ -83,7 +83,7 @@ class AnyPageTest {
 
     @Test
     fun a_page_of_each_format_is_a_png_of_the_expected_size_and_pixels() {
-        val sizes = mapOf("pdf" to (400 to 200), "svg" to (400 to 200), "cbz" to (400 to 200), "xps" to (600 to 300))
+        val sizes = mapOf("pdf" to (400 to 200), "svg" to (300 to 150), "cbz" to (400 to 200), "xps" to (600 to 300))
         for ((name, bytes) in listOf("pdf" to pdf(), "svg" to svg(), "cbz" to cbz(), "xps" to xps())) {
             val png = Read(KiteDoc.open(bytes).pages[0])
             assertEquals(sizes[name], png.size, name)

@@ -43,15 +43,16 @@ public class SvgCanvas private constructor(
     /** Adds the text that [page] has and did not draw here. */
     internal fun unpaintedTextOf(page: KitePage): Unit = page.drawUnpaintedText(list, list)
 
-    /** As above, with [last], some markup, over the drawing, and each unit of the drawing [pointsPerUnit] points large. */
+    /** As above, with [last], some markup, over the drawing. A size in points counts each unit of the drawing as [pointsPerUnit]. */
     internal fun toByteArray(last: String, pointsPerUnit: Double = 1.0): ByteArray {
         val writer = SvgWriter(options, KiteRectangle(0.0, 0.0, width, height), SvgIds())
         writer.write(list.items)
         val out = StringBuilder()
+        val size = if (options.unit == SvgUnit.Points) pointsPerUnit else 1.0
         val w = width.toPlainDecimal(4)
         val h = height.toPlainDecimal(4)
-        out.append("<svg xmlns=\"").append(SVG_NS).append("\" width=\"").append((width * pointsPerUnit).toPlainDecimal(4)).append(options.unit.suffix)
-            .append("\" height=\"").append((height * pointsPerUnit).toPlainDecimal(4)).append(options.unit.suffix).append("\" viewBox=\"0 0 ").append(w).append(' ').append(h).append("\">\n")
+        out.append("<svg xmlns=\"").append(SVG_NS).append("\" width=\"").append((width * size).toPlainDecimal(4)).append(options.unit.suffix)
+            .append("\" height=\"").append((height * size).toPlainDecimal(4)).append(options.unit.suffix).append("\" viewBox=\"0 0 ").append(w).append(' ').append(h).append("\">\n")
         if (writer.defs.isNotEmpty()) out.append("<defs>\n").append(writer.defs).append("</defs>\n")
         out.append(writer.body).append(last).append("</svg>\n")
         val bytes = out.toString().encodeToByteArray()
