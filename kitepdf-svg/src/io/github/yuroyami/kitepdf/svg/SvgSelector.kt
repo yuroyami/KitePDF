@@ -171,7 +171,8 @@ internal class SvgSelector<T : Any> private constructor(
                     walked++
                 }
             }
-            open.removeLast()
+            // removeLast() of a java.util.ArrayList is one of JDK 21 in an Android build, and Android has it from API 35 (#1412).
+            open.removeAt(open.lastIndex)
             if (open.isNotEmpty() || walked >= MARK_EVERY) round.mark(known, ask.at, ask.from, answer)
             if (open.isEmpty()) return answer
             came = answer
