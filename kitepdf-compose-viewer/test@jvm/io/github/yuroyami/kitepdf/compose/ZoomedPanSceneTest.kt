@@ -287,4 +287,33 @@ class ZoomedPanSceneTest {
             assertEquals(before, placeOf(2))
         }
     }
+
+    /** With userScrollEnabled false, a zoomed strip of unequal pages keeps the page on screen, and can go back in it (#1316). */
+    @Test
+    fun with_user_scroll_off_a_strip_of_unequal_pages_stays_in_its_page() {
+        for (start in 0..2) {
+            for (wheel in listOf(false, true)) {
+                val state = KiteDocViewState(sizedPdf(595 to 842, 842 to 595, 595 to 842), initialPage = start)
+                viewerScene(state, 1200, 800, userScrollEnabled = false) {
+                    val name = "page $start with the ${if (wheel) "wheel" else "finger"}"
+                    onTestUiThread { state.setZoom(2f) }
+                    driver.pumpFrames(3)
+                    fun atCentre() = onTestUiThread { state.hitTestDisplay(Offset(600f, 400f)) }?.pageIndex
+                    val shown = atCentre()!!
+                    fun move(up: Boolean) = repeat(16) {
+                        if (wheel) notch(Offset(0f, if (up) -4f else 4f), Offset(600f, 400f))
+                        else drag(Offset(600f, if (up) 150f else 650f), Offset(600f, if (up) 650f else 150f), steps = 5)
+                        driver.pumpFrames(2)
+                        assertEquals(shown, atCentre(), "$name: the strip left its page")
+                    }
+                    move(up = true)
+                    assertEquals(0f, placeOf(shown).top, 1.5f, "$name: the start of the page")
+                    move(up = false)
+                    assertEquals(800f, placeOf(shown).bottom, 1.5f, "$name: the end of the page")
+                    move(up = true)
+                    assertEquals(0f, placeOf(shown).top, 1.5f, "$name: back at the start of the page")
+                }
+            }
+        }
+    }
 }

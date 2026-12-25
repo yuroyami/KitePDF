@@ -470,14 +470,18 @@ public class KiteDocViewState(
 
     /**
      * How far, in viewport px along the scroll axis, the strip may move and still show no page but
-     * the current one where that page can fill the view: back toward the start of the page at most,
-     * and on toward its end.
+     * the one at the centre of it where that page can fill the view: back toward the start of the
+     * page at most, and on toward its end. That page stays at the centre on the way, so it goes on
+     * being the one. [currentPage] counts whole pages of the list, and can name a neighbour that the
+     * zoom moved out of view.
      */
     private fun stripPageRoom(): ClosedFloatingPointRange<Float> {
-        val place = (adapter as? LazyListScrollAdapter)?.placeOf(currentPage) ?: return 0f..0f
+        val list = adapter as? LazyListScrollAdapter ?: return 0f..0f
         val vertical = panAxes == PanAxes.XOnly
         val length = (if (vertical) viewportSize.height else viewportSize.width).toFloat()
         val pan = if (vertical) panOffset.y else panOffset.x
+        val shift = pan / zoom.coerceAtLeast(EPSILON)
+        val place = list.placeNearest(length / 2f + if (stripAdvancesLeft) shift else -shift) ?: return 0f..0f
         val (from, to) = if (stripAdvancesLeft) length - place.endInclusive to length - place.start else place.start to place.endInclusive
         val centre = length / 2f
         val shownFrom = centre + (from - centre) * zoom + pan
@@ -3163,6 +3167,15 @@ internal class LazyListScrollAdapter(private val listState: LazyListState) : Kit
     fun placeOf(slot: Int): ClosedFloatingPointRange<Float>? {
         val info = listState.layoutInfo
         val item = info.visibleItemsInfo.firstOrNull { it.index == slot } ?: return null
+        val start = (item.offset - info.viewportStartOffset).toFloat()
+        return start..start + item.size
+    }
+
+    /** The place of the slot at [point], in the list's own px as [placeOf] gives it, or of the nearest slot when [point] is between two. */
+    fun placeNearest(point: Float): ClosedFloatingPointRange<Float>? {
+        val info = listState.layoutInfo
+        val at = point + info.viewportStartOffset
+        val item = info.visibleItemsInfo.minByOrNull { maxOf(it.offset - at, at - (it.offset + it.size), 0f) } ?: return null
         val start = (item.offset - info.viewportStartOffset).toFloat()
         return start..start + item.size
     }
