@@ -363,7 +363,7 @@ public class KiteImageData internal constructor(
                 Kind.JPEG -> {
                     // Prefix filters, e.g. /Filter [/ASCII85Decode /DCTDecode], must
                     // be undone before the bytes are a JFIF file at all (D-5).
-                    val terminal = terminalBytesOf(source)
+                    val terminal = jpegOf(source)
                     // ISO 32000-1, 8.9.5.2: /ColorSpace and /Decode belong to the image, not to
                     // its filter. The decoder returns RGB, which holds the samples of a grey or a
                     // three-component JPEG exactly, so those keep the declared space (#72).
@@ -734,7 +734,7 @@ public class KiteImageData internal constructor(
                     val bpc = (mdict.getInt("BitsPerComponent") ?: 8L).toInt()
                     bytes?.let { grayPlane(it, bpc, mw, mh) }?.let { Triple(it, mw, mh) }
                 }
-                Kind.JPEG -> decodeOrNull { ImageKodec.decode(terminalBytesOf(mask).bytes, cancellationCheck = decodeCheck()) }
+                Kind.JPEG -> decodeOrNull { ImageKodec.decode(jpegOf(mask).bytes, cancellationCheck = decodeCheck()) }
                     ?.takeIf { it.width.toLong() * it.height <= MAX_MASK_SAMPLES }
                     ?.let { bm ->
                         val rgb = bm.toRgbBytes()
@@ -892,6 +892,43 @@ public class KiteImageData internal constructor(
             }
             else -> null
         }
+
+        /**
+         * [terminalBytesOf] for a `DCTDecode` stream, from its first start marker on: a producer that
+         * writes two line ends after `stream` leaves a byte before the data (#1290). A file of three
+         * components without an Adobe marker gets one that says what `/ColorTransform 0` says, since
+         * that is where the decoder looks (ISO 32000-1, 7.4.8, Table 13; #1286).
+         */
+        private fun jpegOf(stream: PdfStream): TerminalDecodeResult {
+            val terminal = terminalBytesOf(stream)
+            val found = terminal.bytes
+            val start = (0 until minOf(found.size - 1, MAX_JPEG_LEAD)).firstOrNull { found[it] == 0xFF.toByte() && found[it + 1] == 0xD8.toByte() } ?: 0
+            val jpeg = if (start == 0) found else found.copyOfRange(start, found.size)
+            val stored = terminal.terminalParams?.getInt("ColorTransform") == 0L && jpegFrame(jpeg)?.get(2) == 3 && !hasAdobeMarker(jpeg)
+            return TerminalDecodeResult(if (stored) jpeg.copyOf(2) + ADOBE_NO_TRANSFORM + jpeg.copyOfRange(2, jpeg.size) else jpeg, terminal.terminalParams)
+        }
+
+        /** Whether an APP14 segment of Adobe stands before the first scan of [jpeg]. */
+        private fun hasAdobeMarker(jpeg: ByteArray): Boolean {
+            var i = 2
+            while (i + 3 < jpeg.size) {
+                if (jpeg[i] != 0xFF.toByte()) { i++; continue }
+                val marker = jpeg[i + 1].toInt() and 0xFF
+                if (marker == 0xFF) { i++; continue }
+                if (marker == 0xDA) return false
+                if (marker == 0x00 || marker == 0x01 || marker in 0xD0..0xD9) { i += 2; continue }
+                val length = ((jpeg[i + 2].toInt() and 0xFF) shl 8) or (jpeg[i + 3].toInt() and 0xFF)
+                if (marker == 0xEE && length >= 14 && i + 9 <= jpeg.size && jpeg.decodeToString(i + 4, i + 9) == "Adobe") return true
+                i += 2 + maxOf(length, 2)
+            }
+            return false
+        }
+
+        /** The bytes in which the start marker of a JPEG is looked for. */
+        private const val MAX_JPEG_LEAD = 1024
+
+        /** The APP14 segment of Adobe, version 100, with a transform of 0: the components are stored as they are. */
+        private val ADOBE_NO_TRANSFORM = byteArrayOf(-1, 0xEE.toByte(), 0, 14, 'A'.code.toByte(), 'd'.code.toByte(), 'o'.code.toByte(), 'b'.code.toByte(), 'e'.code.toByte(), 0, 100, 0, 0, 0, 0, 0)
 
         /**
          * [FilterChain.decodeToTerminal], defensively: a malformed `/Filter` or

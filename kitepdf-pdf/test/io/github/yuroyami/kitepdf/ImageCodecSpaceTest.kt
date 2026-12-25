@@ -136,4 +136,47 @@ class ImageCodecSpaceTest {
             }
         }
     }
+
+    // JPEG
+
+    private val photo = ImageKodec.encodeJpeg(KiteBitmap(16, 8, IntArray(128) { 0xFF000000.toInt() or (it * 0x010203) }), 95)
+
+    @Test
+    fun bytes_before_a_jpeg_are_skipped() {
+        val clean = rgba(image(16, 8, 8, photo, PdfName("DeviceRGB"), filter("DCTDecode")))
+        val base = ByteArray(128 * 3) { -1 }
+        fun masked(jpeg: ByteArray) = rgba(image(16, 8, 8, base, PdfName("DeviceRGB"), "SMask" to image(16, 8, 8, jpeg, PdfName("DeviceGray"), filter("DCTDecode"))))
+        for (lead in listOf("0a", "0d0a", "0000")) {
+            val late = hexBytes(lead) + photo
+            assertContentEquals(clean, rgba(image(16, 8, 8, late, PdfName("DeviceRGB"), filter("DCTDecode"))), "after $lead")
+            assertContentEquals(masked(photo), masked(late), "a soft mask after $lead")
+        }
+        assertTrue(masked(photo).alpha(0) < 40, "the mask applies")
+    }
+
+    @Test
+    fun a_color_transform_of_0_keeps_the_rgb_of_a_jpeg() {
+        val none = PdfDictionary(mapOf("ColorTransform" to PdfInt(0)))
+        val mask = image(1, 1, 8, byteArrayOf(-1), PdfName("DeviceGray"))
+        fun close(rgba: ByteArray, pixel: Int, rgb: Int) = listOf(16, 8, 0).all { abs((rgba.rgb(pixel) shr it and 255) - (rgb shr it and 255)) <= 3 }
+        val cases = listOf(
+            image(16, 8, 8, rgbJpeg, PdfName("DeviceRGB"), filter("DCTDecode"), "DecodeParms" to none),
+            image(16, 8, 8, rgbJpeg, PdfName("DeviceRGB"), "Filter" to PdfArray(listOf(PdfName("DCTDecode"))), "DecodeParms" to PdfArray(listOf(none))),
+            image(16, 8, 8, rgbJpeg, PdfName("DeviceRGB"), filter("DCTDecode"), "DecodeParms" to none, "SMask" to mask),
+        )
+        for ((i, stream) in cases.withIndex()) {
+            val got = rgba(stream)
+            assertTrue(close(got, 1, 0xC83C14) && close(got, 14, 0x145ADC), "case $i: ${got.rgb(1).toString(16)} and ${got.rgb(14).toString(16)}")
+        }
+        // The decode at a smaller size takes the same path.
+        val small = KiteImageData.from(cases[0], refs = { null }).toShrunkRgbaBytes(8, 8)!!
+        assertTrue(close(small, 0, 0xC83C14) && close(small, 1, 0x145ADC), "shrunk: ${small.rgb(0).toString(16)}")
+        // Without the entry, three components are YCbCr, and an Adobe marker of the file overrides the entry.
+        assertTrue(!close(rgba(image(16, 8, 8, rgbJpeg, PdfName("DeviceRGB"), filter("DCTDecode"))), 1, 0xC83C14))
+        val marked = photo.copyOf(2) + hexBytes("ffee000e41646f626500640000000001") + photo.copyOfRange(2, photo.size)
+        assertContentEquals(
+            rgba(image(16, 8, 8, photo, PdfName("DeviceRGB"), filter("DCTDecode"))),
+            rgba(image(16, 8, 8, marked, PdfName("DeviceRGB"), filter("DCTDecode"), "DecodeParms" to none)),
+        )
+    }
 }
