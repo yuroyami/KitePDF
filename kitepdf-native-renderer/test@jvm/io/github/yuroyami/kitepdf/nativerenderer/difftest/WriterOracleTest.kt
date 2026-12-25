@@ -503,9 +503,10 @@ class WriterOracleTest {
                 val mutool = MutoolAcceptance.run(MuPdfOracle.binary!!, "draw", "-F", "text", "-o", "-", file.absolutePath)
                 MutoolAcceptance.assertAccepted(mutool, "the shaped text")
                 // mutool stands the letters that have no glyph left at the end of the run, and drops a letter that
-                // is there twice as fake bold: the second vowel sign of the first Bengali word.
+                // is there twice as fake bold: the second vowel sign of a Bengali word, when the word comes first in
+                // the file. It reads the word whole when it comes last.
                 val bold = "\u0995\u09CB\u09A8\u09CB"
-                assertEquals(order.map { if (it == bold) it.dropLast(1) else it }, words(mutool.stdout), "mutool, $name")
+                assertEquals(order.mapIndexed { i, it -> if (i == 0 && it == bold) it.dropLast(1) else it }, words(mutool.stdout), "mutool, $name")
                 val poppler = listOf("/opt/homebrew/bin/pdftotext", "/usr/local/bin/pdftotext", "/usr/bin/pdftotext").firstOrNull { File(it).canExecute() } ?: continue
                 val process = ProcessBuilder(poppler, "-enc", "UTF-8", file.path, "-").redirectError(ProcessBuilder.Redirect.DISCARD).start()
                 assertEquals(order, words(process.inputStream.readBytes().decodeToString()), "pdftotext, $name")
