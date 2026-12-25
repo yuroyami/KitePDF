@@ -304,19 +304,26 @@ public class PdfDocument private constructor(
      * so an index that a caller took from it stays good: a slot past the pages of the tree is a
      * blank page, as in a viewer that already laid the slots out (#329).
      */
-    override val pages: List<PdfPage> get() = if (pagesInitialized) allPages else countedPages ?: allPages
+    override val pages: List<PdfPage> get() = countedPages ?: allPages
 
     /** Every page that the page tree holds, from a walk of the whole tree, which also makes [pageRefToIndex]. */
     private val allPages: List<PdfPage> by file.lazily {
-        buildPageList().also { pagesInitialized = true }
+        val since = failedReads
+        buildPageList().also { if (failedReads == since) pagesInitialized = true }
     }
 
-    /** The pages of a source by the declared count, or null for a file in memory and for a count that cannot be true. */
+    /**
+     * The pages of a source by the declared count, or null for a file in memory and for a count that
+     * cannot be true. One that is lower than the number of kids, which only empty nodes could
+     * explain, would hide pages for good, so the walk of the tree decides there.
+     */
     private val countedPages: CountedPages? by file.lazily {
-        if (file.streamsOnDemand) declaredPageCount?.takeIf { it > 0 }?.let(::CountedPages) else null
+        if (!file.streamsOnDemand) return@lazily null
+        val kids = catalog.getDict("Pages", this)?.getArray("Kids", this)?.size ?: 0
+        declaredPageCount?.takeIf { it > 0 && it >= kids }?.let(::CountedPages)
     }
 
-    /** Set inside the [allPages] initializer so [pages] and [pageCount] can switch sources. */
+    /** Set inside the [allPages] initializer so [pageCount] and [countedPages] know that the walk is done. */
     @kotlin.concurrent.Volatile
     private var pagesInitialized = false
 
@@ -332,7 +339,7 @@ public class PdfDocument private constructor(
      * trusted until [pages] exists, so use [pageCountIn] for the exact count.
      */
     override val pageCount: Int
-        get() = if (pagesInitialized) allPages.size else declaredCountOrWalk()
+        get() = countedPages?.size ?: if (pagesInitialized) allPages.size else declaredCountOrWalk()
 
     private fun declaredCountOrWalk(): Int {
         val declared = runCatching {
@@ -1474,8 +1481,7 @@ public class PdfDocument private constructor(
         }
         repeat(MAX_PAGE_TREE_DEPTH) {
             val kids = node.getArray("Kids", this) ?: return null
-            if (node.getInt("Count", this) == kids.size.toLong()) {
-                // As many leaves as kids: each kid is a page, or the one found here says otherwise.
+            if (node.getInt("Count", this) == kids.size.toLong() && kidsLookLikePages(kids, left)) {
                 val kid = kids.getOrNull(left) ?: return null
                 val dict = kid.resolve(this) as? PdfDictionary
                 if (dict == null || !isPageTreeNode(dict)) return page(kid, dict)
@@ -1488,7 +1494,7 @@ public class PdfDocument private constructor(
                     left--
                     continue
                 }
-                val count = dict.getInt("Count", this)?.takeIf { it >= 0 } ?: return null
+                val count = dict.getInt("Count", this)?.takeIf { it >= (dict.getArray("Kids", this)?.size ?: 0) } ?: return null
                 if (left < count) {
                     next = dict
                     break
@@ -1535,6 +1541,7 @@ public class PdfDocument private constructor(
 
         override fun get(index: Int): PdfPage {
             if (index !in 0 until size) throw IndexOutOfBoundsException("page $index of $size")
+            if (pagesInitialized) return allPages[index]
             lock.withLock { found[index] }?.let { return it }
             val since = failedReads
             val page = missingAsNull { pageByCount(index) }
@@ -1543,11 +1550,13 @@ public class PdfDocument private constructor(
             return lock.withLock { found[index] ?: page.also { if (failedReads == since) found[index] = it } }
         }
 
+        fun isRead(index: Int): Boolean = pagesInitialized || lock.withLock { index in found }
+
         /** The page at [index] when it was found already, as the kid [ref]. */
         fun held(index: Int, ref: PdfReference?): PdfPage? = lock.withLock { found[index] }?.takeIf { it.reference == ref }
 
         // Every page is asked for, so one walk of the tree serves better than a lookup for each.
-        override fun iterator(): Iterator<PdfPage> = if (allPages.size == size) allPages.iterator() else super.iterator()
+        override fun iterator(): Iterator<PdfPage> = allPages.iterator()
     }
 
     private fun addPage(node: PdfDictionary, inherited: PageInheritable, out: MutableList<PdfPage>, walk: PageTreeWalk, ref: PdfReference?) {
@@ -1930,6 +1939,9 @@ public class PdfDocument private constructor(
         private const val MAX_REPEATED_KIDS = 50_000
 
         /** The page a kid that is no dictionary stands for: nothing but what its parent gives it (#585). */
+        /** The most kids of a page tree node that a lookup by `/Count` reads one by one (see [kidsLookLikePages]). */
+        private const val CHECKED_KIDS = 8
+
         private val BLANK_PAGE = PdfDictionary(mapOf("Type" to PdfName("Page")))
 
         private fun parseHeader(reader: ByteReader): String {

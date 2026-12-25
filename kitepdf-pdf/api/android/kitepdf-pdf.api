@@ -654,6 +654,7 @@ public final class io/github/yuroyami/kitepdf/PdfDocument : io/github/yuroyami/k
 	public fun isComplete ()Z
 	public final fun isEncrypted ()Z
 	public fun isLinear (I)Z
+	public final fun isPageRead (I)Z
 	public fun isScripted (I)Z
 	public fun keepChapters (Ljava/lang/Object;Ljava/util/Set;)V
 	public fun keepChapters (Ljava/util/Set;)V

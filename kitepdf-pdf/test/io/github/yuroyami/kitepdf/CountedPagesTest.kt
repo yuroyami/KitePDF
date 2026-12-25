@@ -72,7 +72,48 @@ class CountedPagesTest {
         assertEquals("", pages[6].extractText())
         assertEquals(50.0, pages[4].displayWidth)
         assertFailsWith<IndexOutOfBoundsException> { pages[7] }
-        assertEquals(5, doc.pages.size, "the walk found the pages that are there")
+        // Whatever reads the whole tree, the slots that a viewer laid out stay (#329).
+        doc.pages.toList()
+        doc.outline
+        for (list in listOf(pages, doc.pages)) {
+            assertEquals(7, list.size)
+            assertEquals("", list[5].extractText())
+            assertSame(list[6], list[6])
+            assertEquals(listOf(10.0, 20.0, 30.0, 50.0, 50.0), list.take(5).map { it.displayWidth })
+        }
+        assertEquals(7, doc.pageCount)
+        assertEquals(7, doc.pageCountIn(0))
+    }
+
+    @Test
+    fun a_count_that_is_too_small_does_not_hide_the_kids() {
+        assertEquals(5, mixed(3).pages.size, "fewer pages than kids")
+        // The node counts one page and holds two, so the pages after it would move once the tree is read.
+        val doc = mixed(5, nodeCount = "/Count 1")
+        assertEquals(50.0, doc.pages[3].displayWidth)
+        assertEquals(30.0, doc.pages[2].displayWidth)
+    }
+
+    /** An empty node makes the count of a node of two pages come out as the number of kids. */
+    @Test
+    fun an_empty_node_does_not_shift_the_pages_after_a_node() {
+        val bodies = arrayOf("<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Pages /Count 3 /Kids [3 0 R 6 0 R 7 0 R] >>",
+            "<< /Type /Pages /Count 2 /Kids [4 0 R 5 0 R] >>", page(10), page(20), page(30), "<< /Type /Pages /Count 0 /Kids [] >>")
+        for (order in listOf(0..2, 2 downTo 0)) {
+            val doc = file(*bodies)
+            assertEquals(order.map { 10.0 * (it + 1) }, order.map { doc.pages[it].displayWidth })
+        }
+    }
+
+    @Test
+    fun a_document_says_which_pages_are_read() {
+        val doc = mixed(5)
+        assertEquals(List(5) { false }, (0..4).map(doc::isPageRead))
+        doc.pages[1]
+        assertEquals(listOf(false, true, false, false, false), (0..4).map(doc::isPageRead))
+        doc.pages.toList()
+        assertEquals(List(5) { true }, (0..4).map(doc::isPageRead))
     }
 
     @Test
