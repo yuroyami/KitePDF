@@ -188,7 +188,7 @@ import kotlinx.coroutines.launch
  * @param chapterPlaceholder shown in the slot a chapter holds while it is still
  *   being laid out. A reflowable EPUB reaches this, and so does a PDF of more than
  *   200 pages for its first frames, while it builds its page list off the main
- *   thread. [KiteDocLayout.Spread] pairs pages across the whole book, so it shows the
+ *   thread. A page of a PDF that a network brings shows it, for chapter 0, until its page object is read. [KiteDocLayout.Spread] pairs pages across the whole book, so it shows the
  *   placeholder until every chapter is laid out. Defaults to an empty
  *   page-coloured box.
  * @param overlay HUD layer drawn over the viewport; receives [state] and a
@@ -336,6 +336,7 @@ public fun KiteDocView(
     // Lay the rest of the book out behind the reader. One loader for as long as this state is
     // shown: it follows the reader by itself, so it is not keyed on a value read here (#343).
     LaunchedEffect(state, state.document) { state.loadChapters() }
+    LaunchedEffect(state) { state.pageReads.load() }
     // A remote picture that lands draws the pages that painted it again (#38).
     LaunchedEffect(state, state.document) { state.followRemoteArrivals() }
     // A chapter that the book's scripts changed takes its pages again and draws again (#41).
@@ -617,8 +618,7 @@ private fun linkTap(
                 when {
                     navigates && targetPage != null -> {
                         // A link to a place on the page scrolls to that place, not to the top (#433).
-                        val y = state.pageAt(targetPage)?.let { destination.displayY(it) }
-                        scope.launch { state.scrollToPagePoint(targetPage, y) }
+                        scope.launch { state.scrollToPagePoint(targetPage, state.awaitPageAt(targetPage)?.let { destination.displayY(it) }) }
                     }
                     // A page turn that a link names, the viewer performs itself (#433).
                     navigates && turn != null -> scope.launch { state.turnPage(turn) }
@@ -2038,7 +2038,8 @@ private const val PAGE_FADE_MS = 160
 private val NEVER_CANCELLED = io.github.yuroyami.kitepdf.core.KiteCancellation { false }
 
 /**
- * The slot a chapter occupies while it is still being laid out: one page-shaped
+ * The slot a chapter occupies while it is still being laid out, or a page of a remote PDF while it
+ * is read: one page-shaped
  * box, so the strip has a sensible length and scrolling into an unread part of
  * the book does not hit a wall.
  */
@@ -2060,7 +2061,7 @@ private fun ChapterGapSlot(
     zoom: () -> Float = NO_ZOOM,
     pan: () -> androidx.compose.ui.geometry.Offset = NO_PAN,
 ) {
-    val chapter = state.chapterAt(index) ?: return
+    val chapter = state.chapterAt(index) ?: state.locationOf(index)?.chapter ?: return
     val aspect = state.placeholderAspect()
     if (letterboxed) {
         // The shape of the page that replaces it, so the slot does not jump when the chapter lands (#353).

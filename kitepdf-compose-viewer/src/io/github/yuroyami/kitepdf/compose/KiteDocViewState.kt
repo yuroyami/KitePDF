@@ -197,9 +197,20 @@ public class KiteDocViewState(
     /** How many slots the strip has. This is what the lists and pagers count. */
     internal val itemCount: Int get() = items.size
 
-    /** The page in slot [index], or null when that slot is a placeholder. */
+    /** Reads the pages of a PDF that a network brings, off this thread (#1058). */
+    internal val pageReads: PageReads = PageReads(document)
+
+    /** The page in slot [index], or null when that slot is a placeholder, or its page is still to be read. */
     internal fun pageAt(index: Int): KitePage? =
-        (items.getOrNull(index) as? DocItem.Page)?.let { document.page(it.location) }
+        (items.getOrNull(index) as? DocItem.Page)?.let { pageReads.page(it.location) }
+
+    /** [pageAt], after the read that the page may need. Null for a placeholder and after a failed read. */
+    internal suspend fun awaitPageAt(index: Int): KitePage? {
+        pageAt(index)?.let { return it }
+        val read = pageReads.read(locationOf(index) ?: return null)
+        backOnComposeThread()
+        return if (read) pageAt(index) else null
+    }
 
     /** The chapter whose placeholder is in slot [index], or null for a page. */
     internal fun chapterAt(index: Int): Int? =
@@ -212,7 +223,7 @@ public class KiteDocViewState(
      */
     internal fun placeholderAspect(): Float {
         for (i in items.indices) {
-            val page = pageAt(i) ?: continue
+            val page = locationOf(i)?.let(pageReads::pageAtHand) ?: continue
             return kitePageAspect(page)
         }
         return 1f / 1.4142f
@@ -2140,7 +2151,7 @@ public class KiteDocViewState(
      * [animate] false jumps there.
      */
     internal suspend fun scrollToPagePoint(slot: Int, y: Double?, animate: Boolean = true): Unit = onViewerThread {
-        val page = pageAt(slot)
+        val page = if (y == null) null else awaitPageAt(slot)
         suspend fun toPage() = if (animate) animateScrollToPage(slot) else scrollToPage(slot)
         if (y == null || !y.isFinite() || page == null || page.displayHeight <= 0.0) {
             toPage()
