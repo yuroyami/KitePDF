@@ -154,4 +154,17 @@ class BookControlTest {
     fun a_test_waits_for_its_timers(): TestResult = scriptTest {
         assertEquals(listOf("late", "later"), logOf(scripted("", "setTimeout(function () { log('late'); setTimeout(function () { log('later'); }, 9000); }, 5000);")))
     }
+
+    /** A control that the style places by itself is there, on the page and for a tap (CSS 2.1, 9.7). */
+    @Test
+    fun a_positioned_control_is_where_its_style_puts_it(): TestResult = scriptTest {
+        val markup = "<style>body, p { margin: 0 } input, select { position: absolute; left: 30px; width: 120px; height: 24px } #a { top: 20px } #s { top: 60px }</style>" +
+            "<p>Text</p><input id=\"a\"/><select id=\"s\"><option>one</option></select>"
+        val script = "['#a', '#s'].forEach(function (s) { var r = $(s).getBoundingClientRect(), b = document.body.getBoundingClientRect(); log(Math.round(r.left - b.left) + ' ' + Math.round(r.top - b.top)); });$ready"
+        val log = played(scripted(markup, script)) { scripts ->
+            tap(scripts, "a")
+            assertEquals(KiteScriptControl.Kind.TextField, scripts.focusedControl()?.kind)
+        }
+        assertEquals(listOf("30 20", "30 60"), log)
+    }
 }
