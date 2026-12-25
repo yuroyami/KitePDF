@@ -30,13 +30,17 @@ import kotlin.math.sqrt
  *
  * The space of the list is points of the page, and the page has clips, opacity and masks as XPS has
  * them, so most of a list goes over one to one. What XPS cannot say becomes a picture of the area:
- * see [pixels].
+ * see [pixels]. Each picture draws again what is under it, so a page with very many of them becomes one
+ * picture from some point on: see [MAX_REDRAWN].
  */
 internal class XpsListWriter(private val draft: XpsPageDraft, private val list: KiteDisplayList, private val bounds: KiteRectangle) {
     private val pool = draft.pool
 
     /** Where something was drawn so far. */
     private val behind = ArrayList<KiteRectangle>()
+
+    /** How many pixels the pictures so far painted again. */
+    private var redrawn = 0.0
 
     /** For each mask, the box of everything that is drawn under it, so that it becomes one picture. */
     private val maskBoxes = HashMap<KiteDisplayList.Mask, KiteRectangle>()
@@ -70,12 +74,15 @@ internal class XpsListWriter(private val draft: XpsPageDraft, private val list: 
         while (i < items.size) {
             val item = items[i++]
             if (item.box == null) continue
-            if (needsPixels(item)) {
+            val enough = redrawn > MAX_REDRAWN
+            if (needsPixels(item) || (enough && item is Item.Container && blends(item.items))) {
                 closeClip()
                 val from = i - 1
                 var last = from
                 var box = item.box!!
                 var area = box.area
+                if (enough) while (i < items.size) items[i++].box?.let { box = box.union(it) }
+                if (enough) last = items.lastIndex
                 // What touches goes into one picture, so that a row of shadows is not a picture of the page for each.
                 while (i < items.size) {
                     val next = items[i]
@@ -194,6 +201,7 @@ internal class XpsListWriter(private val draft: XpsPageDraft, private val list: 
                 canvas.fillPath(KiteRectangle(box.left - 9, box.bottom - 9, box.right + 9, box.top + 9).path(), toPixels, RgbColor.WHITE, false)
                 list.drawUpTo(last, inclusive, canvas, toPixels)
             }
+        for (under in behind) redrawn += 2 * (REDRAW + (under.cutTo(box)?.area ?: 0.0) * pool.pixelsPerPoint * pool.pixelsPerPoint)
         val before = drawn(items.first(), inclusive = false)
         val after = drawn(items.last(), inclusive = true)
         if (before != null && after != null) {
@@ -559,6 +567,12 @@ internal class XpsListWriter(private val draft: XpsPageDraft, private val list: 
 
     private companion object {
         const val NO_GLYPH = -1
+
+        /** The pixels after which the rest of a page becomes one picture. That is a few seconds of work. */
+        const val MAX_REDRAWN = 1e8
+
+        /** What it costs to look at something that is not in a picture, in pixels. */
+        const val REDRAW = 50.0
 
         /** The width of the thinnest line, in points: a pixel at 144 to the inch. */
         const val HAIRLINE = 0.5
