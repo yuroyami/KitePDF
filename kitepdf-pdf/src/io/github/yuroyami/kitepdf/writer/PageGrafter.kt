@@ -253,9 +253,32 @@ internal class PageGrafter(private val editor: PdfEditor) {
             return PdfDictionary(dict.map.mapNotNull { (key, value) -> action(value, 0)?.let { key to it } }.toMap())
         }
 
+        /**
+         * Each action that the source names by reference, as this copy names it, or null for one that is
+         * left out. The chains of many actions may share their rest, so each is copied once, as an object of
+         * its own: written out at each place, 18 levels of two `/Next` entries each gave 14 MB. The reference
+         * holds a number below zero, which no source has, and [local] leads it to the object of the target.
+         */
+        private val actions = HashMap<Long, PdfObject?>()
+
         private fun action(value: PdfObject, depth: Int): PdfObject? {
-            val dict = missingAsNull { value.resolve(refs) } as? PdfDictionary ?: return null
             if (depth > MAX_DEPTH) return null
+            if (value !is PdfReference) return ownAction(value, depth)
+            val number = value.objectNumber
+            if (number in actions) return actions[number]
+            actions[number] = null // an action that leads back to itself ends there
+            val own = ownAction(value, depth)
+            if (own !is PdfDictionary) return own.also { actions[number] = it }
+            val copy = PdfReference(-1L - number, 0)
+            val target = editor.allocateReference().objectNumber
+            local[copy.objectNumber] = target
+            queue.addLast(Triple(own, target, true))
+            actions[number] = copy
+            return copy
+        }
+
+        private fun ownAction(value: PdfObject, depth: Int): PdfObject? {
+            val dict = missingAsNull { value.resolve(refs) } as? PdfDictionary ?: return null
             val next = dict.resolved("Next", refs)?.let { n ->
                 if (n is PdfArray) PdfArray(n.items.mapNotNull { action(it, depth + 1) }).takeIf { it.items.isNotEmpty() } else action(n, depth + 1)
             }
@@ -264,7 +287,7 @@ internal class PageGrafter(private val editor: PdfEditor) {
             if (dict.getName("S", refs) == "GoTo") {
                 // The structure destination names the structure tree, which stays behind.
                 out.remove("SD")
-                out["D"] = explicit(dict["D"]) ?: return next as? PdfDictionary
+                out["D"] = explicit(dict["D"]) ?: return next.takeIf { it !is PdfArray }
             }
             next?.let { out["Next"] = it }
             return PdfDictionary(out)
@@ -448,13 +471,15 @@ internal class PageGrafter(private val editor: PdfEditor) {
             fun add(map: LinkedHashMap<String, PdfObject>, key: String, more: List<PdfObject>) {
                 if (more.isNotEmpty()) map[key] = PdfArray((PdfDictionary(map).resolved(key, effective) as? PdfArray)?.items.orEmpty() + more)
             }
-            fun mapped(value: PdfObject?, depth: Int = 0): List<PdfObject> {
+            // Each array that is an object of its own counts once, as nested ones that share their parts would grow by a power of two per level.
+            fun mapped(value: PdfObject?, depth: Int = 0, entered: HashSet<Long> = HashSet()): List<PdfObject> {
+                if (value is PdfReference && !entered.add(value.objectNumber)) return emptyList()
                 val array = value?.let { missingAsNull { it.resolve(document) } } as? PdfArray ?: return emptyList()
                 return array.items.mapNotNull { item ->
                     val nested = if (item is PdfReference) groups[item.objectNumber]?.let { return@mapNotNull PdfReference(it, 0) } ?: item else item
                     when {
                         nested is PdfString -> nested
-                        depth < MAX_DEPTH -> mapped(nested, depth + 1).takeIf { inner -> inner.any { it !is PdfString } }?.let(::PdfArray)
+                        depth < MAX_DEPTH -> mapped(nested, depth + 1, entered).takeIf { inner -> inner.any { it !is PdfString } }?.let(::PdfArray)
                         else -> null
                     }
                 }
