@@ -180,7 +180,8 @@ class MouseSelectionSceneTest {
                 assertNotNull(state.selection, "$layout: the mouse selected nothing")
                 val pan = state.panOffset
                 val swipe = Offset(300f, 200f) to Offset(150f, 200f)
-                drag(swipe.first, swipe.second)
+                // Long moves: a frame of a loaded machine takes longer than a long press, which selects a word.
+                drag(swipe.first, swipe.second, steps = 3)
                 assertNull(state.selection, "$layout: the swipe left the selection")
                 assertEquals(pan, state.panOffset, "$layout: the swipe that cleared the selection moved the page")
                 drag(swipe.first, swipe.second)
