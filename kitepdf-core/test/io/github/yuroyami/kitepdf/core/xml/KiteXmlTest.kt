@@ -227,4 +227,21 @@ class KiteXmlTest {
         assertEquals(listOf("a<b", "<!-- c -->"), texts("<svg><style><!-- x -->a&lt;b</style></svg><style><!-- c --></style>"))
         assertEquals(emptyList(), KiteXml.tokenize("<script><!-- go() --></script>").filterIsInstance<KiteXmlToken.Text>())
     }
+
+    @Test
+    fun a_less_than_sign_that_starts_no_tag_is_text() {
+        fun text(tokens: List<KiteXmlToken>) = tokens.filterIsInstance<KiteXmlToken.Text>().map { it.text }
+        // HTML, 13.2.5.6: only a letter, a slash, an exclamation mark and a question mark follow the < of a tag.
+        assertEquals(listOf("if x<5 and y>3 then"), text(KiteXml.tokenizeHtml("<p>if x<5 and y>3 then</p>")))
+        assertEquals(listOf("I <3 you", "and more"), text(KiteXml.tokenizeHtml("<p>I <3 you<br>and more</p>")))
+        assertEquals(listOf("a < p>b", "<>", "<"), text(KiteXml.tokenizeHtml("<i>a < p>b</i><b><></b><")))
+        // XHTML and XML read it so as well, but keep the damaged tag with white space before its name.
+        assertEquals(listOf("if x<5 and y>3 then"), text(KiteXml.tokenize("<p>if x<5 and y>3 then</p>")))
+        assertEquals(listOf("I <3 you", "and more"), text(KiteXml.tokenize("<p>I <3 you<br/>and more</p>")))
+        assertEquals(listOf("a < b and c > d"), text(KiteXml.tokenize("<p>a < b and c > d</p>")))
+        assertEquals(listOf("a < b"), text(KiteXml.tokenize("<p>a < b</p>")))
+        val damaged = KiteXml.parse("< svg width='3'>< \u00E9l\u00E9ment/><\u00E9/>< g >x</g></svg>").children.single() as KiteXmlNode.Element
+        assertEquals("3", damaged.attrs["width"])
+        assertEquals(listOf("\u00E9l\u00E9ment", "\u00E9", "g"), damaged.children.map { (it as KiteXmlNode.Element).tag })
+    }
 }

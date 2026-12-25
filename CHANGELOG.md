@@ -80,6 +80,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Text after a `<` that nobody escaped, as in `x<5` or `I <3 you`, is no longer lost in an EPUB, an HTML page or
+  another format in markup (#1412).
 - A CBT comic made with `tar -c .` shows its metadata (#1374).
 - A contents entry of an FB2 book goes to its section, not to the start of the chapter (#1375).
 - A space with a position of its own separates two words in the text of an SVG (#1376). SVG text with both a

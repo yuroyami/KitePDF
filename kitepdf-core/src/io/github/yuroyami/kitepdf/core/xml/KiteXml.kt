@@ -89,7 +89,7 @@ public object KiteXml {
             val c = xml[i]
             // A comment in a script or a style of HTML is part of its text (HTML, 13.2.5.4; #1268). XML has no raw text.
             val raw = html && foreign == 0
-            if (c == '<' && (rawText == null || opensInRawText(xml, i, rawText, raw, rawEndFrom))) {
+            if (c == '<' && (if (rawText == null) opensTag(xml, i, html) else opensInRawText(xml, i, rawText, raw, rawEndFrom))) {
                 when {
                     xml.startsWith("<!--", i) -> {
                         // The end is the first --> after <!, so <!--> and <!---> are empty comments, as HTML has them.
@@ -144,8 +144,8 @@ public object KiteXml {
                 }
             } else {
                 var end = xml.indexOf('<', i + 1).let { if (it < 0) n else it }
-                if (rawText != null) {
-                    while (end < n && !opensInRawText(xml, end, rawText, raw, rawEndFrom)) end = xml.indexOf('<', end + 1).let { if (it < 0) n else it }
+                while (end < n && !(if (rawText == null) opensTag(xml, end, html) else opensInRawText(xml, end, rawText, raw, rawEndFrom))) {
+                    end = xml.indexOf('<', end + 1).let { if (it < 0) n else it }
                 }
                 val text = xml.substring(i, end)
                 // Raw text has no character references.
@@ -155,6 +155,33 @@ public object KiteXml {
         }
         return out
     }
+
+    /**
+     * Whether the `<` at [at] opens a tag, a comment or the like, and is not a less-than sign that
+     * nobody escaped, as in `x<5` or `I <3 you`. In [html], a letter of ASCII, `/`, `!` or `?` must
+     * follow it (HTML, 13.2.5.6). XML has names of other letters too. There, a damaged tag with white
+     * space before its name is still one, when its name ends the tag or an attribute follows.
+     */
+    internal fun opensTag(xml: String, at: Int, html: Boolean): Boolean {
+        // XML that breaks off after a < loses it, as it loses a tag that breaks off.
+        val next = xml.getOrNull(at + 1) ?: return !html
+        if (next == '/' || next == '!' || next == '?') return true
+        if (html) return next in 'a'..'z' || next in 'A'..'Z'
+        if (!next.isWhitespace()) return startsName(next)
+        fun pastSpace(from: Int): Int { var i = from; while (i < xml.length && xml[i].isWhitespace()) i++; return i }
+        fun pastName(from: Int): Int { var i = from; while (i < xml.length && XmlEscape.isNameCharacter(xml[i])) i++; return i }
+        val name = pastSpace(at + 1)
+        if (name >= xml.length) return false
+        if (xml[name] == '/') return true
+        if (!startsName(xml[name])) return false
+        val after = pastSpace(pastName(name))
+        if (after >= xml.length) return false
+        if (xml[after] == '>' || xml.startsWith("/>", after)) return true
+        val attribute = pastName(after)
+        return attribute > after && xml.getOrNull(pastSpace(attribute)) == '='
+    }
+
+    private fun startsName(c: Char): Boolean = c.isLetter() || c == '_' || c == ':' || c.isSurrogate()
 
     /** Whether an end tag of [name] starts after [from]. */
     internal fun hasEndTag(xml: String, from: Int, name: String): Boolean {

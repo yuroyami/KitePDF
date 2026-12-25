@@ -648,7 +648,7 @@ private class XmlSource(private val s: String, private var entities: KiteXml.Dec
 
     private fun tag(from: Int): Int {
         // Told apart before the search for the >, which would go through the same text again for each < in it.
-        if (s.getOrNull(from + 1)?.isWhitespace() == true) { add(XmlText(s.substring(from, from + 1), false, entities)); return from + 1 }
+        if (s.getOrNull(from + 1)?.isWhitespace() == true || !KiteXml.opensTag(s, from, html = false)) { add(XmlText(s.substring(from, from + 1), false, entities)); return from + 1 }
         val last = KiteXml.tagEnd(s, from + 1)
         // A lone < that no > follows is text.
         if (last < 0) { add(XmlText(s.substring(from), false, entities)); return s.length }
