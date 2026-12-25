@@ -5,6 +5,7 @@ import io.github.yuroyami.kitepdf.core.font.FontSpec
 import io.github.yuroyami.kitepdf.core.font.KiteFontFamily
 import io.github.yuroyami.kitepdf.core.font.OutlineFont
 import io.github.yuroyami.kitepdf.core.font.OutlineRun
+import io.github.yuroyami.kitepdf.core.text.plainLetters
 import io.github.yuroyami.kitepdf.core.toPlainDecimal
 import io.github.yuroyami.kitepdf.core.xml.XmlEscape
 import kotlin.io.encoding.Base64
@@ -75,7 +76,10 @@ internal class SvgTextWriter(private val mode: SvgTextMode, private val ids: Svg
             return
         }
         val characters = ArrayList<String>()
-        val text = XmlEscape.text(font.textOf(gid)).let { if (it.isEmpty()) return else font.textOf(gid) }
+        val text = plainLetters(font.textOf(gid))
+        if (XmlEscape.text(text).isEmpty()) return
+        // The letters of a ligature that reads from right to left stay in their order.
+        if (text.length > 1 && text.all { it.isRightToLeft() }) { into.add(cell(text, from, to)); return }
         var k = 0
         while (k < text.length) {
             val n = if (text[k].isHighSurrogate() && k + 1 < text.length && text[k + 1].isLowSurrogate()) 2 else 1

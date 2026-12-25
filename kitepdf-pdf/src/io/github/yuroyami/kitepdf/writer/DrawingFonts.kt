@@ -10,6 +10,7 @@ import io.github.yuroyami.kitepdf.core.parser.PdfName
 import io.github.yuroyami.kitepdf.core.parser.PdfObject
 import io.github.yuroyami.kitepdf.core.parser.PdfReference
 import io.github.yuroyami.kitepdf.core.parser.PdfString
+import io.github.yuroyami.kitepdf.core.text.plainLetters
 import kotlin.math.ceil
 import kotlin.math.floor
 
@@ -62,7 +63,7 @@ internal class DrawingFonts(options: () -> PdfDrawingOptions, private val alloc:
         var capHeight: Double? = null
         for (gid in 1 until font.glyphCount) {
             val text = font.textOf(gid)
-            if (text.isNotEmpty() && text != "\u0000") unicode[gid] = text.map(::upright).toCharArray().concatToString()
+            if (text.isNotEmpty() && text != "\u0000") unicode[gid] = plainLetters(text).let { if (it == text) it else displayOrder(it) }
             widthOf(font, gid).let { counts[it] = (counts[it] ?: 0) + 1 }
             val b = font.outlineOf(gid)?.bounds() ?: continue
             left = minOf(left, b.minX * em); bottom = minOf(bottom, b.minY * em)
@@ -174,20 +175,6 @@ internal fun displayOrder(text: String): String {
         i = from
     }
     return out.toString()
-}
-
-/**
- * The character that [c] is a form of for vertical text, as the compatibility mappings of Unicode have it,
- * or [c]. A page set in a font that it does not carry asks for such forms, and its text has the plain ones.
- */
-private fun upright(c: Char): Char = when (c) {
-    in '\uFE10'..'\uFE16' -> ",、。:;!?"[c - '\uFE10']
-    in '\uFE17'..'\uFE18' -> "〖〗"[c - '\uFE17']
-    '\uFE19' -> '…'
-    in '\uFE30'..'\uFE34' -> "\u2025\u2014\u2013__"[c - '\uFE30']
-    in '\uFE35'..'\uFE44' -> "(){}〔〕【】《》〈〉「」『』"[c - '\uFE35']
-    in '\uFE47'..'\uFE48' -> "[]"[c - '\uFE47']
-    else -> c
 }
 
 /** The letters of the scripts that run right to left, their presentation forms, and the high surrogates of the planes with more of them. */
