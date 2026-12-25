@@ -6,6 +6,7 @@ import io.github.yuroyami.kitepdf.core.zip.ZipReader
 import io.github.yuroyami.kitepdf.epub.EpubDocument
 import io.github.yuroyami.kitepdf.epub.EpubFixtures
 import io.github.yuroyami.kitepdf.epub.EpubPage
+import io.github.yuroyami.kitepdf.epub.nestedFb2
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -29,6 +30,21 @@ class Fb2AndHtmlInputTest {
 
     private fun fb2(bodies: String) =
         """<?xml version="1.0" encoding="UTF-8"?><FictionBook xmlns="http://www.gribuser.ru/xml/fictionbook/2.0" xmlns:l="http://www.w3.org/1999/xlink">$bodies</FictionBook>""".encodeToByteArray()
+
+    @Test
+    fun a_deeply_nested_book_opens_and_keeps_its_text() {
+        for ((name, book) in nestedFb2()) {
+            assertTrue(EpubDocument.openFb2(book).pages.any { "deep words" in it.textContent().plainText }, name)
+        }
+    }
+
+    @Test
+    fun elements_past_the_depth_limit_keep_their_order() {
+        val inner = "<p id=\"one\">one <emphasis>two</emphasis> three</p><p>four</p>"
+        val book = EpubDocument.openFb2(fb2("<body>" + "<section>".repeat(40) + inner + "</section>".repeat(40) + "</body>"))
+        val words = book.pages.joinToString(" ") { it.textContent().plainText }.split(Regex("\\s+")).filter { it.isNotEmpty() }
+        assertEquals(listOf("one", "two", "three", "four"), words)
+    }
 
     @Test
     fun every_body_is_in_the_book() {

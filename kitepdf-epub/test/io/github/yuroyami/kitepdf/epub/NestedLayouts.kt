@@ -14,3 +14,10 @@ internal val nestedLayouts: Map<String, String> = listOf(
     "absolute spans" to ("w <span style='position:absolute;right:1pt'>w " to "</span>"),
     "inline-blocks" to ("w <div style='display:inline-block'>w <p>w</p>" to "</div>"),
 ).associate { (name, tags) -> name to tags.first.repeat(100) + "deep words" + tags.second.repeat(100) }
+
+/** FB2 books that nest one element 100,000 times around their last words, by its name (#1417). */
+internal fun nestedFb2(): Map<String, ByteArray> = listOf("section", "emphasis").associateWith { tag ->
+    val deep = "<$tag>".repeat(100_000) + (if (tag == "section") "<p>deep words</p>" else "deep words") + "</$tag>".repeat(100_000)
+    val body = if (tag == "section") deep else "<section><p>$deep</p></section>"
+    "<FictionBook xmlns=\"http://www.gribuser.ru/xml/fictionbook/2.0\"><body>$body</body></FictionBook>".encodeToByteArray()
+}

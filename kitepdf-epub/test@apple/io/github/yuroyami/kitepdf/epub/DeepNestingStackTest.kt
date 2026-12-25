@@ -28,14 +28,21 @@ class DeepNestingStackTest {
         for ((name, body) in nestedLayouts) assertTrue("After." in readOnSmallStack(body), name)
     }
 
+    @Test
+    fun a_deeply_nested_fb2_book_opens_on_the_stack_of_a_secondary_thread() {
+        for ((name, book) in nestedFb2()) assertTrue("deep words" in onSmallStack(book) { bytes, settings -> EpubDocument.openFb2(bytes, settings) }, name)
+    }
+
     /** Lays out, draws and reads [body] and a last paragraph on a thread with a small stack. */
+    private fun readOnSmallStack(body: String): String =
+        onSmallStack(EpubFixtures.epub("$body<p>After.</p>")) { bytes, settings -> EpubDocument.open(bytes, settings) }
+
     @OptIn(ObsoleteWorkersApi::class)
-    private fun readOnSmallStack(body: String): String {
-        val book = EpubFixtures.epub("$body<p>After.</p>")
+    private fun onSmallStack(book: ByteArray, open: (ByteArray, EpubSettings) -> EpubDocument): String {
         val worker = Worker.start()
         try {
-            return worker.execute(TransferMode.SAFE, { book }) { bytes ->
-                val doc = EpubDocument.open(bytes, EpubSettings(pageWidth = 400.0, pageHeight = 600.0, margin = 36.0))
+            return worker.execute(TransferMode.SAFE, { book to open }) { (bytes, open) ->
+                val doc = open(bytes, EpubSettings(pageWidth = 400.0, pageHeight = 600.0, margin = 36.0))
                 (0 until doc.pageCountIn(0)).joinToString("\n") {
                     val page = doc.page(KiteLocation(0, it))
                     page.renderTo(RecordingCanvas())

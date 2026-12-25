@@ -5,6 +5,7 @@ import io.github.yuroyami.kitepdf.core.text.TextEncoding
 import io.github.yuroyami.kitepdf.core.xml.KiteXml
 import io.github.yuroyami.kitepdf.core.xml.KiteXmlNode
 import io.github.yuroyami.kitepdf.core.zip.ZipReader
+import io.github.yuroyami.kitepdf.epub.HtmlParser
 
 /**
  * A FictionBook 2 book (#946) as an EPUB package: `description/title-info` gives the metadata,
@@ -62,7 +63,7 @@ internal object Fb2Book {
     private class Meta(var title: String = "Untitled", var lang: String = "en", val authors: MutableList<String> = ArrayList(), var annotation: String? = null, var cover: String? = null)
 
     fun convert(bytes: ByteArray): ByteArray {
-        val root = KiteXml.parse(TextEncoding.decode(bytes)).let { r -> if (local(r.tag) == "fictionbook") r else r.find("fictionbook") ?: r }
+        val root = shallow(KiteXml.parse(TextEncoding.decode(bytes))).let { r -> if (local(r.tag) == "fictionbook") r else r.find("fictionbook") ?: r }
         val meta = Meta()
         root.child("description")?.child("title-info")?.let { info ->
             info.child("book-title")?.let { meta.title = textOf(it).trim().ifEmpty { meta.title } }
@@ -131,6 +132,41 @@ internal object Fb2Book {
         }
         nav.forEach(book::nav)
         return book.build()
+    }
+
+    /** An element of the tree that [shallow] reads: its next child, and the element of the new tree that takes its text. */
+    private class Level(val source: KiteXmlNode.Element, val holder: KiteXmlNode.Element?, var copy: KiteXmlNode.Element?) {
+        var next = 0
+    }
+
+    /**
+     * A copy of the tree of [root] at most [HtmlParser.MAX_DEPTH] elements deep, since what reads the tree calls itself once
+     * for each level (#1417). A deeper element moves up to that level, after what stands before it, and what
+     * follows it goes on in another element like the one it stood in, so the text keeps its order.
+     */
+    private fun shallow(root: KiteXmlNode.Element): KiteXmlNode.Element {
+        fun add(tag: String, attrs: Map<String, String>, to: KiteXmlNode.Element): KiteXmlNode.Element =
+            KiteXmlNode.Element(tag, attrs).also { it.parent = to; to.children.add(it) }
+        val top = KiteXmlNode.Element(root.tag, root.attrs)
+        val stack = arrayListOf(Level(root, null, top))
+        while (stack.isNotEmpty()) {
+            val at = stack.last()
+            val child = at.source.children.getOrNull(at.next++)
+            if (child == null) { stack.removeAt(stack.lastIndex); continue }
+            val holder = at.holder
+            if (child !is KiteXmlNode.Element) {
+                (at.copy ?: add(at.source.tag, emptyMap(), holder!!).also { at.copy = it }).children.add(child)
+            } else if (holder == null) {
+                val copy = at.copy!!
+                stack.add(Level(child, copy.takeIf { stack.size == HtmlParser.MAX_DEPTH }, add(child.tag, child.attrs, copy)))
+            } else {
+                val copy = at.copy
+                if (copy != null && copy.children.isEmpty() && copy.attrs.isEmpty()) holder.children.removeAt(holder.children.lastIndex)
+                at.copy = null
+                stack.add(Level(child, holder, add(child.tag, child.attrs, holder)))
+            }
+        }
+        return top
     }
 
     /** The entry of the table of contents for a [section] with a title, and those of its sections under it. */
