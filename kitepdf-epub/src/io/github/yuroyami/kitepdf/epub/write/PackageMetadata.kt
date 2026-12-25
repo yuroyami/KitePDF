@@ -186,7 +186,7 @@ internal class PackageMetadata(private val opf: XmlDocument) {
         applyPlain("language", was.languages, now.languages)
         applyContributors("creator", was.creators, now.creators, fresh)
         applyContributors("contributor", was.contributors, now.contributors, fresh = false)
-        applyIdentifiers(was.identifiers, now.identifiers)
+        applyIdentifiers(was.identifiers, now.identifiers, lenient)
         if (was.publisher != now.publisher) setSingle("publisher", dc("publisher").firstOrNull(), now.publisher)
         if (was.published != now.published) setSingle("date", publishedElement(), now.published)?.let { made ->
             if (!epub3 && opfAttribute(made, "event") == null) setOpfAttribute(made, "event", "publication")
@@ -327,9 +327,10 @@ internal class PackageMetadata(private val opf: XmlDocument) {
         }
     }
 
-    private fun applyIdentifiers(was: List<EpubIdentifier>, now: List<EpubIdentifier>) {
+    private fun applyIdentifiers(was: List<EpubIdentifier>, wanted: List<EpubIdentifier>, lenient: Boolean) {
+        val now = if (lenient) wanted.filter { metadataValue(it.value).isNotEmpty() } else wanted
         if (was == now) return
-        for (i in now) { require(metadataValue(i.value).isNotEmpty()) { "An identifier needs a value" }; if (i !in was) checkUuid(i.value) }
+        if (!lenient) for (i in now) { require(metadataValue(i.value).isNotEmpty()) { "An identifier needs a value" }; if (i !in was) checkUuid(i.value) }
         applyList(otherIdentifiers(), was, now, { dcElement("identifier", metadataValue(it.value)) }, { e, old, new ->
             if (old != null && old.value != new.value) e.text = metadataValue(new.value)
             if (old?.scheme != new.scheme) {
@@ -585,10 +586,7 @@ internal class PackageMetadata(private val opf: XmlDocument) {
         }
     }
 
-    private fun checkUuid(value: String) {
-        if (!value.trim().startsWith("urn:uuid:", ignoreCase = true)) return
-        require(UUID.matches(value.trim().substring(9))) { "'$value' says that it is a UUID and is none" }
-    }
+    private fun checkUuid(value: String) = require(isUuidOrOther(value)) { "'$value' says that it is a UUID and is none" }
 
     companion object {
         const val DC = "http://purl.org/dc/elements/1.1/"
@@ -622,6 +620,18 @@ internal class PackageMetadata(private val opf: XmlDocument) {
         private val DATE = Regex("""\d{4}(-(0[1-9]|1[0-2])(-(0[1-9]|[12]\d|3[01])(T\d\d:\d\d(:\d\d(\.\d+)?)?(Z|[+-]\d\d:\d\d))?)?)?""")
         private val UUID = Regex("""[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}""")
         private val LANGUAGE = Regex("""([a-zA-Z]{2,3}(-[a-zA-Z]{3}){0,3}|[a-zA-Z]{4,8}|[xXiI])(-[a-zA-Z0-9]{1,8})*""")
+
+        private const val UUID_URN = "urn:uuid:"
+
+        private fun isUuidOrOther(value: String): Boolean = value.trim().let { !it.startsWith(UUID_URN, ignoreCase = true) || UUID.matches(it.substring(UUID_URN.length)) }
+
+        /** [value] without the claim to be a UUID when it is none. One that only stands in braces loses those. */
+        fun repairedIdentifier(value: String): String {
+            if (isUuidOrOther(value)) return value
+            val rest = value.trim().substring(UUID_URN.length).trim()
+            val bare = rest.trim('{', '}').trim()
+            return if (UUID.matches(bare)) UUID_URN + bare else rest
+        }
 
         /** Whether [value] is a date that [EpubMetadataEditor.published] takes. */
         fun isDate(value: String): Boolean = DATE.matches(value)
