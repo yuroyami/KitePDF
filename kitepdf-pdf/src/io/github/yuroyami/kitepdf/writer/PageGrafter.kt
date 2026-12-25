@@ -158,15 +158,14 @@ internal class PageGrafter(private val editor: PdfEditor) {
                 queue.addLast(Triple(if (number in tops) withFormDefaults(own) else own, local.getValue(number), true))
             }
             val found = tops.map { (number, on) ->
-                val nodes = ArrayList<PdfReference>()
-                fun visit(n: Long) {
-                    val copy = PdfReference(local.getValue(n), 0)
-                    if (copy in nodes) return
-                    nodes += copy
-                    kids[n]?.forEach { visit((it as PdfReference).objectNumber) }
+                val nodes = LinkedHashSet<PdfReference>()
+                // A stack of its own, as a chain of thousands of parents overflows the one of the thread.
+                val open = arrayListOf(number)
+                while (open.isNotEmpty()) {
+                    val n = open.removeAt(open.lastIndex)
+                    if (nodes.add(PdfReference(local.getValue(n), 0))) kids[n]?.reversed()?.forEach { open += (it as PdfReference).objectNumber }
                 }
-                visit(number)
-                nodes to on
+                nodes.toList() to on
             } + directTops.map { (ref, on) -> listOf(ref) to hashSetOf(on) }
             drain()
             val fonts = source.form?.dict("DR", refs)?.dict("Font", refs)
