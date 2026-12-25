@@ -64,8 +64,9 @@ import kotlin.coroutines.cancellation.CancellationException
  * looks.
  *
  * A page that cannot be drawn becomes an empty page of its size, and the others go on. [KiteConvertOptions.onProblem]
- * hears of it. The permissions in an encrypted PDF are not looked at, as nowhere else in the library: they
- * are in [PdfDocument.permissions] for an app that wants to keep to them.
+ * hears of it, and of a link that is left out because it cannot be read or the new format does not take its
+ * address. The permissions in an encrypted PDF are not looked at, as nowhere else in the library: they are in
+ * [PdfDocument.permissions] for an app that wants to keep to them.
  *
  * @throws IllegalArgumentException for a format that KitePDF does not write, for the format that the
  *   document has already, whose editor the message names, and for options that do not fit.
@@ -177,6 +178,7 @@ private class Conversion(private val source: KiteDocument, private val format: K
                 reportMissing()
                 options.onProgress?.invoke(done, plan.size)
             },
+            onLoss = { at, what, failure -> report(plan.indices[at], KiteConversionProblem.Kind.Changed, what, failure) },
         )
         return plan
     }

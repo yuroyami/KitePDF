@@ -225,7 +225,8 @@ internal class FixedPagesWriter(
         private fun link(out: StringBuilder, link: KiteDocumentPlan.Link) {
             val r = spot.of(link.rect)
             if (!(r.width > 0.0 && r.height > 0.0) || !(r.left + r.right + r.bottom + r.top).isFinite()) return
-            val to = link.place?.let { pageName(it.position).substringAfter('/') } ?: link.uri?.trim()?.takeIf(::isAddress) ?: return
+            val to = link.place?.let { pageName(it.position).substringAfter('/') } ?: link.uri?.let(KiteDocumentPlan::addressOf)?.takeIf(::isAddress)
+                ?: return plan.lose(at, "The link to ${link.uri} is left out, because a book takes only addresses of the web, of mail and of phones")
             val name = link.place?.let { labelOf(it.position) ?: "${it.position + 1}" } ?: to
             out.append("<a href=\"").append(XmlEscape.attribute(to)).append("\" title=\"").append(XmlEscape.attribute(name)).append("\" style=\"").append(area(r)).append("\"></a>\n")
         }
@@ -315,7 +316,7 @@ internal class FixedPagesWriter(
         /** Whether a book can link to [address]: anywhere on the web, but to nothing that runs or holds a document. */
         fun isAddress(address: String): Boolean {
             val scheme = address.substringBefore(':', "").lowercase()
-            return scheme in setOf("http", "https", "mailto", "tel", "ftp") && address.none { it <= ' ' }
+            return scheme in setOf("http", "https", "mailto", "tel", "ftp")
         }
     }
 }
