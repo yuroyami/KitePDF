@@ -55,6 +55,19 @@ class SvgEditorTest {
         <!-- end -->
     """.trimIndent() + "\r\n"
 
+    /** A title is a child like the others, so a rule that counts them would find another element (#1412). */
+    @Test
+    fun a_new_title_does_not_move_what_a_style_rule_counts() {
+        fun edited(rule: String) = SvgDocument.open("<svg $ns width='20' height='10'><style>$rule{fill:#f00}</style><rect width='9' height='9'/></svg>".encodeToByteArray()).edit()
+        for (rule in listOf("rect:nth-child(2)", "svg :first-child + rect", ":Nth-Child(2)")) {
+            val out = edited(rule).also { it.title = "T"; it.description = "D" }.save().decodeToString()
+            assertTrue(out.indexOf("<rect") < out.indexOf("<title>T"), out)
+            assertTrue(out.indexOf("<title>") in 0 until out.indexOf("<desc>D"), out)
+        }
+        val plain = edited("rect").also { it.title = "T" }.save().decodeToString()
+        assertTrue(plain.indexOf("<title>") in 0 until plain.indexOf("<rect"), plain)
+    }
+
     @Test
     fun without_a_change_every_byte_stays() {
         for (source in listOf(illustrator, "<svg><rect/></svg>", "\uFEFF<svg $ns>\r\n</svg>", "<svg:svg xmlns:svg='http://www.w3.org/2000/svg'/>\n\n")) {

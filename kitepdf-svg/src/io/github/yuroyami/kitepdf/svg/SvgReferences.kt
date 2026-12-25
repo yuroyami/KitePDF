@@ -51,6 +51,14 @@ internal object SvgReferences {
 /** The parts of a style sheet that a merge has to change. Everything else stays as it is written. */
 internal object SvgCss {
 
+    private val COUNTING = Regex(":(first|nth|only)-child", RegexOption.IGNORE_CASE)
+
+    /** Whether a style sheet around [element] counts children from the front. */
+    fun countsChildren(element: XmlElement): Boolean {
+        val top = generateSequence(element) { it.parent }.last()
+        return top.descendants().any { it.localName == "style" && COUNTING.containsMatchIn(it.text) }
+    }
+
     /** [css] with each selector list through [change], those inside `@media` and the like too, as deep as [SvgStyles] reads them. */
     fun mapSelectors(css: String, depth: Int = 0, change: (String) -> String): String {
         val out = StringBuilder(css.length + 16)

@@ -158,7 +158,9 @@ public class SvgElement internal constructor(public val xml: XmlElement) {
             there != null -> there.text = value
             else -> {
                 val note = XmlElement(prefixed(name)).also { it.text = value }
-                // SVG 2, 5.7: the title comes first for the programs of SVG 1.1.
+                // SVG 2, 5.7: the title comes first for the programs of SVG 1.1. A style rule can count the
+                // children from the front, such as `:nth-child(2)`, and then the note goes behind them (#1412).
+                if (SvgCss.countsChildren(xml)) return xml.append(note, ownLine = xml.elements.any())
                 val before = if (name == "desc") xml.child("title") else null
                 val first = xml.children.firstOrNull()
                 when {
