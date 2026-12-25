@@ -91,7 +91,7 @@ public class SvgImage private constructor(
     private val siblings: SvgSiblings? = null,
 ) {
 
-    private val styles: SvgStyles by lazy { SvgStyles(root, hostStyle) }
+    private val styles: SvgStyles by lazy { SvgStyles(root, hostStyle, siblings?.hostVariables?.invoke(root)) }
 
     /** Whether an id led into another SVG, whose elements have the styles of that SVG. */
     private var usesSiblings = false
@@ -312,6 +312,10 @@ public class SvgImage private constructor(
         val useTargets: List<KiteXmlNode.Element> = emptyList(),
         /** The size that a `<use>` gives the `<svg>` it references, for that element alone (#1371). */
         val useSize: UseSize? = null,
+        /** The custom properties of an element that a `<use>` shows, which inherits them from there. Null for one in its own place. */
+        val variables: SvgVariables? = null,
+        /** What the variables of this render may still take. */
+        val variableBudget: SvgVariables.Budget = SvgVariables.Budget(),
     ) {
         val fontSize: Double get() = units.em
     }
@@ -334,9 +338,10 @@ public class SvgImage private constructor(
         if (stop?.isCancelled() == true) return
         if (depth > MAX_DEPTH) return                       // a backstop under the cycle check of drawUse
         if (stop is RenderBudget && !stop.take()) return
-        if (isDisplayNone(el)) return
+        val scope = scopeUnder(el, parent)
+        if (isDisplayNone(el, scope)) return
         // A transform may come from a style declaration too, like any presentation property (#182).
-        val ctm = styleOrAttr(el, "transform")?.let { compose(parentCtm, parseTransform(it)) } ?: parentCtm
+        val ctm = styleOrAttr(el, "transform", scope)?.let { compose(parentCtm, parseTransform(it)) } ?: parentCtm
         val container = el.tag.lowercase() in CONTAINERS
         val resolved = resolvePaint(el, parent, container)
         // SVG 1.1, 14.5: a container's opacity composites its children once, as
@@ -345,17 +350,17 @@ public class SvgImage private constructor(
         // it paints both a fill and a stroke: opacity applies to the element as a
         // whole, so the inner half of the stroke must not stack on the fill (CSS
         // Color 4, 3.2; #720). A filter applies the opacity itself, after it runs.
-        val opacity = SvgStyles.alphaValue(styleOrAttr(el, "opacity")) ?: 1.0
+        val opacity = SvgStyles.alphaValue(styleOrAttr(el, "opacity", scope)) ?: 1.0
         val ownOpacity = if (container) 1.0 else opacity
-        val shapeGroup = !container && ownOpacity < 1.0 && styleOrAttr(el, "filter") == null &&
+        val shapeGroup = !container && ownOpacity < 1.0 && styleOrAttr(el, "filter", scope) == null &&
             (resolved.fill != null || resolved.fillRef != null) && (resolved.stroke != null || resolved.strokeRef != null) && resolved.strokeW > 0.0
         val paint = if (shapeGroup) resolved.copy(opacity = parent.opacity) else resolved
         val groupAlpha = if (container) opacity else if (shapeGroup) ownOpacity else 1.0
         // Compositing and Blending 1, 3.2 and 3.3: mix-blend-mode blends what the element draws
         // with what is under it, and isolation stops the blends inside a group at its edge.
-        val blend = blendModeOf(styleOrAttr(el, "mix-blend-mode"))
+        val blend = blendModeOf(styleOrAttr(el, "mix-blend-mode", scope))
         val group = groupAlpha < 1.0 || blend != KiteBlendMode.Normal ||
-            (container && styleOrAttr(el, "isolation")?.trim()?.lowercase() == "isolate")
+            (container && styleOrAttr(el, "isolation", scope)?.trim()?.lowercase() == "isolate")
         val clips = clipPathsOf(el, ctm, paint, canvas, load)
         for (clip in clips) canvas.pushClip(clip.path, KiteMatrix.IDENTITY, evenOdd = clip.evenOdd)
         if (group) {
@@ -576,8 +581,8 @@ public class SvgImage private constructor(
     }
 
     /** Display removes the subtree; inherited visibility can be overridden below it. */
-    private fun isDisplayNone(el: KiteXmlNode.Element): Boolean =
-        styleOrAttr(el, "display")?.trim() == "none"
+    private fun isDisplayNone(el: KiteXmlNode.Element, scope: SvgVariables? = null): Boolean =
+        styleOrAttr(el, "display", scope)?.trim() == "none"
 
     /**
      * A nested `<svg>` opens a new viewport (SVG 1.1, 7.9, #176): the box at its
@@ -638,7 +643,7 @@ public class SvgImage private constructor(
      */
     private fun symbolViewport(el: KiteXmlNode.Element, symbol: KiteXmlNode.Element, paint: Paint): Viewport? {
         fun size(name: String, whole: Double): Double = viewportSide(el, name, paint, whole) ?: whole
-        val own = resolvePaint(symbol, paint, container = true).copy(useTargets = paint.useTargets + symbol)
+        val own = resolvePaint(symbol, underUse(el, paint), container = true).copy(useTargets = paint.useTargets + symbol)
         return viewportOf(
             symbol, num(el, "x", paint), num(el, "y", paint), size("width", paint.viewportWidth), size("height", paint.viewportHeight), own,
         )
@@ -686,10 +691,14 @@ public class SvgImage private constructor(
         }
     }
 
+    /** [paint], that of the use [el], with the custom properties that its instance inherits (SVG 2, 5.6; #1345). */
+    private fun underUse(el: KiteXmlNode.Element, paint: Paint): Paint =
+        if (paint.variables != null) paint else paint.copy(variables = stylesOf(el).scopeOf(el))
+
     /** What [target] inherits from the use [el] that references it, whose own paint is [paint]. */
     private fun targetPaint(el: KiteXmlNode.Element, target: KiteXmlNode.Element, paint: Paint): Paint {
-        fun size(name: String, whole: Double) = el.attrs[name]?.let { lengthIn(it, paint.units, whole) }?.takeIf { it >= 0.0 && it.isFinite() }
-        return paint.copy(
+        fun size(name: String, whole: Double) = viewportSide(el, name, paint, whole)
+        return underUse(el, paint).copy(
             useTargets = paint.useTargets + target,
             useSize = if (target.tag.lowercase() != "svg") null
             else UseSize(size("width", paint.viewportWidth), size("height", paint.viewportHeight)),
@@ -1152,7 +1161,7 @@ public class SvgImage private constructor(
         val defs = ArrayList<KiteXmlNode.Element>()
         var from = el
         while (defs.size < MAX_DEPTH) {
-            val def = urlRef(styleOrAttr(from, "clip-path"))?.let { find(it, from) } ?: break
+            val def = urlRef(styleOrAttr(from, "clip-path", if (from === el) paint.variables else null))?.let { find(it, from) } ?: break
             if (def.tag.lowercase() != "clippath" || defs.any { it === def }) break
             defs += def
             from = def
@@ -1252,9 +1261,11 @@ public class SvgImage private constructor(
         fun together(children: List<KiteXmlNode>, inherited: Paint, t: KiteMatrix): DoubleArray? {
             var acc: DoubleArray? = null
             for (c in children) {
-                if (c !is KiteXmlNode.Element || isDisplayNone(c)) continue
-                val own = extentOf(c, resolvePaint(c, inherited), load, depth + 1, budget) ?: continue
-                acc = union(acc, mapBounds(own, compose(t, transformOf(c))))
+                if (c !is KiteXmlNode.Element) continue
+                val p = resolvePaint(c, inherited)
+                if (isDisplayNone(c, p.variables)) continue
+                val own = extentOf(c, p, load, depth + 1, budget) ?: continue
+                acc = union(acc, mapBounds(own, compose(t, transformOf(c, p.variables))))
             }
             return acc
         }
@@ -1302,11 +1313,11 @@ public class SvgImage private constructor(
     private fun inkOf(el: KiteXmlNode.Element, ctm: KiteMatrix, paint: Paint, load: Resources, depth: Int, steps: IntArray): KiteRectangle? {
         if (depth > MAX_DEPTH) return null
         if (--steps[0] < 0) return ANYWHERE
-        if (styleOrAttr(el, "filter")?.trim()?.lowercase().let { it != null && it != "none" }) return ANYWHERE
+        if (styleOrAttr(el, "filter", paint.variables)?.trim()?.lowercase().let { it != null && it != "none" }) return ANYWHERE
         fun child(c: KiteXmlNode.Element, inherited: Paint, t: KiteMatrix): KiteRectangle? {
-            if (isDisplayNone(c)) return null
             val p = resolvePaint(c, inherited, c.tag.lowercase() in CONTAINERS)
-            return inkOf(c, compose(t, transformOf(c)), p, load, depth + 1, steps)
+            if (isDisplayNone(c, p.variables)) return null
+            return inkOf(c, compose(t, transformOf(c, p.variables)), p, load, depth + 1, steps)
         }
         fun together(children: List<KiteXmlNode>, inherited: Paint, t: KiteMatrix): KiteRectangle? {
             var acc: KiteRectangle? = null
@@ -1363,8 +1374,8 @@ public class SvgImage private constructor(
     private fun union(a: DoubleArray?, b: DoubleArray): DoubleArray =
         if (a == null) b else doubleArrayOf(minOf(a[0], b[0]), minOf(a[1], b[1]), maxOf(a[2], b[2]), maxOf(a[3], b[3]))
 
-    private fun transformOf(el: KiteXmlNode.Element): KiteMatrix =
-        styleOrAttr(el, "transform")?.let { parseTransform(it) } ?: KiteMatrix.IDENTITY
+    private fun transformOf(el: KiteXmlNode.Element, scope: SvgVariables?): KiteMatrix =
+        styleOrAttr(el, "transform", scope)?.let { parseTransform(it) } ?: KiteMatrix.IDENTITY
 
     /** The box around [b] after [t] moves its four corners. */
     private fun mapBounds(b: DoubleArray, t: KiteMatrix): DoubleArray {
@@ -1665,7 +1676,7 @@ public class SvgImage private constructor(
      * not applied, so a mask that names itself ends (#209).
      */
     private fun maskOf(el: KiteXmlNode.Element, paint: Paint, load: Resources): MaskRef? {
-        val id = urlRef(styleOrAttr(el, "mask")) ?: return null
+        val id = urlRef(styleOrAttr(el, "mask", paint.variables)) ?: return null
         if (paint.maskDepth >= MAX_MASK_NESTING) return null
         val def = find(id, el)?.takeIf { it.tag.lowercase() == "mask" } ?: return null
         fun attr(name: String): String? = (def.attrs[name] ?: def.attrs[name.lowercase()])?.trim()
@@ -1740,7 +1751,7 @@ public class SvgImage private constructor(
     private fun filterOf(
         el: KiteXmlNode.Element, paint: Paint, parent: Paint, container: Boolean, load: Resources,
     ): FilterUse? {
-        val raw = styleOrAttr(el, "filter")?.trim() ?: return null
+        val raw = styleOrAttr(el, "filter", paint.variables)?.trim() ?: return null
         if (raw.isEmpty() || raw.equals("none", ignoreCase = true)) return null
         if (paint.filterDepth >= MAX_FILTER_NESTING) return null
         val items = filterItems(raw) ?: return null
@@ -1760,7 +1771,7 @@ public class SvgImage private constructor(
             doubleArrayOf(minOf(a[0], b[0]), minOf(a[1], b[1]), maxOf(a[2], b[2]), maxOf(a[3], b[3]))
         }
         // A shape folds its own opacity into its paint, which must wait until the filter has run.
-        val alpha = if (container) 1.0 else SvgStyles.alphaValue(styleOrAttr(el, "opacity")) ?: 1.0
+        val alpha = if (container) 1.0 else SvgStyles.alphaValue(styleOrAttr(el, "opacity", paint.variables)) ?: 1.0
         val content = (if (container) paint else paint.copy(opacity = parent.opacity)).copy(filterDepth = paint.filterDepth + 1)
         return FilterUse(stages, region, blank, alpha, content)
     }
@@ -2261,10 +2272,14 @@ public class SvgImage private constructor(
     }
 
     /** The author's cascaded value, including embedded sheets (SVG 1.1, 6.4). */
-    private fun styleOrAttr(el: KiteXmlNode.Element, name: String): String? {
-        val owner = if (usesSiblings) siblings?.holderOf(el, root)?.styles else null
-        return (owner ?: styles).value(el, name)
-    }
+    private fun styleOrAttr(el: KiteXmlNode.Element, name: String, scope: SvgVariables? = null): String? = stylesOf(el).value(el, name, scope)
+
+    /** The styles of the SVG that holds [el]. */
+    private fun stylesOf(el: KiteXmlNode.Element): SvgStyles = (if (usesSiblings) siblings?.holderOf(el, root)?.styles else null) ?: styles
+
+    /** The custom properties of [el] inside [parent], or null where they are those of its place in the document. */
+    private fun scopeUnder(el: KiteXmlNode.Element, parent: Paint): SvgVariables? =
+        parent.variables?.let { stylesOf(el).scopeUnder(it, el, parent.variableBudget) }
 
     /** The id inside `url(#id)`, or null when the value is not one. */
     private fun urlRef(raw: String?): String? {
@@ -2277,7 +2292,8 @@ public class SvgImage private constructor(
     private fun resolvePaint(el: KiteXmlNode.Element, p: Paint, container: Boolean = false): Paint {
         // Inherited paint properties use the parent's computed value, including
         // relative lengths and paint-server references (CSS 2.2, 6.2, #89).
-        fun declaration(name: String): String? = styleOrAttr(el, name)?.takeUnless { it.equals("inherit", ignoreCase = true) }
+        val scope = scopeUnder(el, p)
+        fun declaration(name: String): String? = styleOrAttr(el, name, scope)?.takeUnless { it.equals("inherit", ignoreCase = true) }
         val colorRaw = declaration("color")?.takeUnless { it.trim().equals("currentcolor", ignoreCase = true) }
         // CssValues.color answers null for transparent, whose alpha of 0 then hides the black (CSS Color 4, 6.3).
         val currentAlpha = colorRaw?.let { CssValues.alpha(it) } ?: p.currentAlpha
@@ -2287,7 +2303,8 @@ public class SvgImage private constructor(
         // em lengths resolve against this element's font size, and font-size itself
         // against the parent's (#178).
         val fontSize = declaration("font-size")?.trim()?.let { raw ->
-            lengthIn(raw, p.units, p.fontSize)
+            // In the font size of the root a rem is the initial one (CSS Values 4, 6.1.1).
+            lengthIn(raw, if (el === root) SvgUnits(p.units.em, SvgUnits.INITIAL_FONT, p.units.width, p.units.height) else p.units, p.fontSize)
         }?.takeIf { it > 0.0 && it.isFinite() } ?: p.fontSize
         val units = if (fontSize == p.fontSize) p.units else p.units.withFont(fontSize)
         return Paint(
@@ -2353,6 +2370,7 @@ public class SvgImage private constructor(
             patterns = p.patterns, maskDepth = p.maskDepth, filterDepth = p.filterDepth, pictureDepth = p.pictureDepth,
             useTargets = p.useTargets,
             useSize = if (el.tag.lowercase() == "svg") p.useSize else null,
+            variables = scope, variableBudget = p.variableBudget,
         )
     }
 
@@ -2725,7 +2743,7 @@ public class SvgImage private constructor(
             lengthIn(raw, units, reference) ?: 0.0
 
         /** A length or a percentage of [reference] in user units, or null for a value it cannot read. */
-        private fun lengthIn(raw: String, units: SvgUnits, reference: Double): Double? {
+        internal fun lengthIn(raw: String, units: SvgUnits, reference: Double): Double? {
             val s = raw.trim()
             return if (s.endsWith('%')) {
                 s.dropLast(1).toDoubleOrNull()?.takeIf { it.isFinite() }?.let { it * reference / 100.0 }

@@ -1,6 +1,8 @@
 package io.github.yuroyami.kitepdf.svg
 
+import io.github.yuroyami.kitepdf.core.KiteLock
 import io.github.yuroyami.kitepdf.core.css.CssValues
+import io.github.yuroyami.kitepdf.core.withLock
 import io.github.yuroyami.kitepdf.core.xml.KiteXmlNode
 
 /**
@@ -16,10 +18,18 @@ import io.github.yuroyami.kitepdf.core.xml.KiteXmlNode
  * for an element (#509). The host matched its own selectors, so they may be any
  * it supports. Its declarations come before this SVG's own rules in the document,
  * so they rank above presentation hints and below those rules of any specificity,
- * unless they are important.
+ * unless they are important. [hostVariables] are the custom properties that [root] inherits
+ * from the elements of that document around it (CSS Variables 1, 2).
  */
-internal class SvgStyles(root: KiteXmlNode.Element, host: ((KiteXmlNode.Element) -> String?)? = null) {
+internal class SvgStyles(
+    private val root: KiteXmlNode.Element,
+    host: ((KiteXmlNode.Element) -> String?)? = null,
+    hostVariables: Map<String, String>? = null,
+) {
     private val values: Map<KiteXmlNode.Element, Map<String, String>>
+
+    /** The custom properties that an element declares itself, their values as written. */
+    private val variables: Map<KiteXmlNode.Element, Map<String, String>>
 
     init {
         val elements = ArrayList<KiteXmlNode.Element>()
@@ -48,33 +58,64 @@ internal class SvgStyles(root: KiteXmlNode.Element, host: ((KiteXmlNode.Element)
         // Most SVGs only carry presentation attributes. Keep that common path
         // as direct map reads, without copying each element's attribute map.
         val styled = if (rules.isNotEmpty()) elements
-        else elements.filter { el -> "style" in el.attrs || el in hosted || el.attrs.any { (name, value) -> name in PROPERTIES && hasVariable(value) } }
-        // A custom property inherits, so an element computes after its parent: the elements are in document order.
-        val variables = HashMap<KiteXmlNode.Element, SvgVariables>()
-        fun variablesOf(el: KiteXmlNode.Element): SvgVariables {
-            var at: KiteXmlNode.Element? = el
-            while (at != null && at !== root) { variables[at]?.let { return it }; at = at.parent }
-            return variables[root] ?: SvgVariables.NONE
-        }
+        else elements.filter { "style" in it.attrs || it in hosted }
+        val own = HashMap<KiteXmlNode.Element, Map<String, String>>()
+        // Elements with the same rules share one map of custom properties, and all the maps have a limit,
+        // since a short sheet can give a thousand of them to each element (#1345).
+        val shared = HashMap<Map<String, String>, Map<String, String>>()
+        var room = MAX_VARIABLES
         values = styled.associateWith { el ->
             val winners = cascade(el, rules, hosted[el].orEmpty())
-            val own = winners.filterKeys { it.startsWith("--") }
-            val scope = variablesOf(el).let { if (own.isEmpty()) it else it.with(own).also { inner -> variables[el] = inner } }
-            val out = HashMap<String, String>()
-            for ((name, value) in winners) {
-                if (name.startsWith("--")) continue
-                if (!hasVariable(value)) { out[name] = value; continue }
-                // Without a value for its variable the property is unset, as if nothing declared it (CSS Variables 1, 3.1).
-                val resolved = scope.substitute(value)?.trim() ?: continue
-                if (validValue(name, resolved)) out[name] = normalized(name, resolved)
+            if (winners.keys.none { it.startsWith("--") }) winners else {
+                val declared = winners.filterKeys { it.startsWith("--") }
+                val known = shared[declared] ?: declared.takeIf { it.size <= room }?.also { shared[it] = it; room -= it.size }
+                if (known != null) own[el] = known
+                winners.filterKeys { !it.startsWith("--") }
             }
-            out
+        }
+        variables = own
+    }
+
+    /** What [root] inherits. */
+    private val outer = hostVariables?.let(SvgVariables::of) ?: SvgVariables.NONE
+
+    private val lock = KiteLock()
+    private val budget = SvgVariables.Budget()
+    /** The scope of each element of [variables] that was asked for. */
+    private val scopes = HashMap<KiteXmlNode.Element, SvgVariables>()
+
+    /** The custom properties of [el] where it stands in the document: its own and those of its ancestors. */
+    fun scopeOf(el: KiteXmlNode.Element): SvgVariables {
+        if (variables.isEmpty()) return outer
+        return lock.withLock {
+            val missing = ArrayList<KiteXmlNode.Element>()
+            var known = outer
+            var at: KiteXmlNode.Element? = el
+            while (at != null) {
+                val scope = scopes[at]
+                if (scope != null) { known = scope; break }
+                if (at in variables) missing += at
+                at = if (at === root) null else at.parent
+            }
+            for (e in missing.asReversed()) known = known.with(variables.getValue(e), budget).also { scopes[e] = it }
+            known
         }
     }
 
-    fun value(el: KiteXmlNode.Element, name: String): String? {
+    /**
+     * The custom properties of [el] inside an instance that a `<use>` makes, whose parent has [inherited]
+     * (SVG 2, 5.6: an instance inherits from the `<use>`).
+     */
+    fun scopeUnder(inherited: SvgVariables, el: KiteXmlNode.Element, budget: SvgVariables.Budget): SvgVariables =
+        variables[el]?.let { inherited.with(it, budget) } ?: inherited
+
+    /** The value of [name] for [el], whose variables come from [scope], or from its place in the document without one. */
+    fun value(el: KiteXmlNode.Element, name: String, scope: SvgVariables? = null): String? {
         val cascaded = values[el]
-        val value = if (cascaded != null) cascaded[name] else el.attrs[name]?.trim()?.takeUnless { '!' in it }
+        val raw = if (cascaded != null) cascaded[name] else el.attrs[name]?.trim()?.takeUnless { '!' in it }
+        // Without a value for its variable the property is unset, as if nothing declared it (CSS Variables 1, 3.1).
+        val value = if (raw == null || !hasVariable(raw)) raw
+        else (scope ?: scopeOf(el)).substitute(raw)?.trim()?.takeIf { validValue(name, it) }?.let { normalized(name, it) }
         // Keywords are case-insensitive (CSS Values 4, 2.4), and the readers compare with these two.
         return when {
             value.equals("currentcolor", ignoreCase = true) -> "currentColor"
@@ -132,6 +173,9 @@ internal class SvgStyles(root: KiteXmlNode.Element, host: ((KiteXmlNode.Element)
     enum class PaintStep { Fill, Stroke, Markers }
 
     companion object {
+        /** The most custom properties that the elements of one SVG keep, those with the same ones counted once. */
+        private const val MAX_VARIABLES = 200_000
+
         /** The parts of [s] between spaces and commas, a function such as `rgb()` kept whole. */
         fun words(s: String): List<String> {
             val out = ArrayList<String>()
@@ -165,7 +209,7 @@ internal class SvgStyles(root: KiteXmlNode.Element, host: ((KiteXmlNode.Element)
         private val IMPORTANT = Regex("![ \\t\\n\\u000C\\r]*important[ \\t\\n\\u000C\\r]*$", RegexOption.IGNORE_CASE)
         private val IDENT = Regex("-?[_a-zA-Z\\u0080-\\uffff][_a-zA-Z0-9\\u0080-\\uffff-]*")
         private val LENGTH = Regex("[+-]?(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?(?:px|pt|pc|in|cm|mm|q|em|rem|ex|ch|vw|vh|vmin|vmax|%)?", RegexOption.IGNORE_CASE)
-        private val MATH = Regex("(?:calc|min|max|clamp)\\(.*\\)", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+        private val MATH = Regex("(?:calc|min|max|clamp)\\([\\s\\S]*\\)", RegexOption.IGNORE_CASE)
         private val BLEND_MODES = setOf(
             "normal", "multiply", "screen", "overlay", "darken", "lighten", "color-dodge", "color-burn",
             "hard-light", "soft-light", "difference", "exclusion", "hue", "saturation", "color", "luminosity",
@@ -319,7 +363,7 @@ internal class SvgStyles(root: KiteXmlNode.Element, host: ((KiteXmlNode.Element)
                 "overflow" -> lower in setOf("visible", "hidden", "clip", "scroll", "auto")
                 "opacity", "fill-opacity", "stroke-opacity", "stop-opacity", "flood-opacity" -> alphaValue(value) != null
                 "stroke-miterlimit" -> value.toDoubleOrNull()?.isFinite() == true
-                "stroke-width", "stroke-dashoffset", "font-size" -> LENGTH.matches(value) || MATH.matches(value)
+                "stroke-width", "stroke-dashoffset", "font-size" -> LENGTH.matches(value) || (MATH.matches(value) && SvgImage.lengthIn(value, SvgUnits(), 1.0) != null)
                 "stroke-linecap" -> lower in setOf("butt", "round", "square")
                 "stroke-linejoin" -> lower in setOf("miter", "miter-clip", "arcs", "round", "bevel")
                 "vector-effect" -> lower.split(' ').all { it in setOf("none", "non-scaling-stroke", "non-scaling-size", "non-rotation", "fixed-position", "viewport", "screen", "") }

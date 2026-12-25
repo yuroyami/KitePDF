@@ -5,38 +5,89 @@ package io.github.yuroyami.kitepdf.svg
  * Variables 1, 2 and 3; #1345). A property that refers back to itself has no value, and neither has
  * one that grows past [MAX_LENGTH], since each of n properties can hold the one before it twice.
  */
-internal class SvgVariables private constructor(private val values: Map<String, String>) {
+internal class SvgVariables private constructor(
+    /** The properties declared here. A null value hides the one that would inherit. */
+    private val own: Map<String, String?>,
+    private val parent: SvgVariables?,
+    private val depth: Int,
+) {
+    /**
+     * How much text the values of many scopes may take together, since one variable can stand for
+     * thousands of characters at every element. A value past it is no value.
+     */
+    class Budget(private var left: Int = MAX_TEXT) {
+        fun take(chars: Int): Boolean {
+            val fits = chars <= left
+            left = if (fits) left - chars else 0
+            return fits
+        }
 
-    /** These properties with [own], whose values may use each other, on top. */
-    fun with(own: Map<String, String>): SvgVariables {
-        val out = HashMap(values)
-        out -= own.keys
-        val pending = HashMap(own)
+        /** Gives back [chars] that were taken for nothing. */
+        fun give(chars: Int) { left += chars }
+    }
+
+    private operator fun get(name: String): String? {
+        var at: SvgVariables? = this
+        while (at != null) {
+            if (name in at.own) return at.own[name]
+            at = at.parent
+        }
+        return null
+    }
+
+    /**
+     * These properties with [declared], whose values may use each other, on top. The ones here are shared and not
+     * copied, so only what [declared] changes takes memory.
+     */
+    fun with(declared: Map<String, String>, budget: Budget): SvgVariables {
+        if (declared.isEmpty() || depth >= MAX_SCOPES) return this
+        val done = HashMap<String, String?>()
         val open = ArrayList<String>()
         val cyclic = HashSet<String>()
-        fun valueOf(name: String, depth: Int): String? {
-            val raw = pending[name] ?: return out[name]
+        fun valueOf(name: String, nesting: Int): String? {
+            val raw = declared[name] ?: return this[name]
+            if (name in done) return done[name]
             val again = open.indexOf(name)
             if (again >= 0) { cyclic += open.subList(again, open.size); return null }
-            if (depth > MAX_DEPTH) return null
+            if (nesting > MAX_DEPTH) return null
+            // The keywords of every property hold for these too (CSS Variables 1, 2).
+            when (raw.lowercase()) {
+                "inherit", "unset" -> return this[name]
+                "initial" -> return null
+            }
             open += name
-            val value = substitute(raw, depth + 1, ::valueOf)
+            val value = substitute(raw, nesting + 1, ::valueOf)
             open.removeAt(open.lastIndex)
             // Each property is worked out once, so doubling ones cost no more than their text.
-            pending -= name
-            if (value == null || name in cyclic) return null
-            out[name] = value
-            return value
+            return value?.takeIf { name !in cyclic && budget.take(it.length) }.also { done[name] = it }
         }
-        for (name in own.keys) valueOf(name, 0)
-        return SvgVariables(out)
+        val own = HashMap<String, String?>()
+        for (name in declared.keys) {
+            val value = valueOf(name, 0)
+            // A rule for every element gives each of them what its parent has already.
+            if (value == this[name]) done[name]?.let { budget.give(it.length) }
+            else own[name] = value?.takeIf { budget.take(ENTRY) }
+        }
+        return if (own.isEmpty()) this else SvgVariables(own, this, depth + 1)
     }
 
     /** [value] with each `var()` replaced, or null when one has neither a value nor a fallback. */
-    fun substitute(value: String): String? = substitute(value, 0) { name, _ -> values[name] }
+    fun substitute(value: String): String? = substitute(value, 0) { name, _ -> this[name] }
 
     companion object {
-        val NONE = SvgVariables(emptyMap())
+        val NONE = SvgVariables(emptyMap(), null, 0)
+
+        /** The properties [values], which hold no `var()` any more. */
+        fun of(values: Map<String, String>): SvgVariables = SvgVariables(values, null, 0)
+
+        /** The characters of a [Budget]. */
+        private const val MAX_TEXT = 4 * 1024 * 1024
+
+        /** What one property of a scope takes beside its text, in characters. */
+        private const val ENTRY = 32
+
+        /** How many elements with properties of their own may nest, more than a render goes deep. */
+        private const val MAX_SCOPES = 256
 
         /** The most characters a value grows to. */
         private const val MAX_LENGTH = 16_384

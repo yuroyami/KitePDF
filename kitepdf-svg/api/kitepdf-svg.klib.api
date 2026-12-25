@@ -60,6 +60,7 @@ final class io.github.yuroyami.kitepdf.svg/SvgPage : io.github.yuroyami.kitepdf.
 }
 
 final class io.github.yuroyami.kitepdf.svg/SvgSiblings { // io.github.yuroyami.kitepdf.svg/SvgSiblings|null[0]
+    constructor <init>(io.github.yuroyami.kitepdf.core.xml/KiteXmlNode.Element, kotlin/Function1<io.github.yuroyami.kitepdf.core.xml/KiteXmlNode.Element, kotlin/String?>?, kotlin/Function1<io.github.yuroyami.kitepdf.core.xml/KiteXmlNode.Element, kotlin.collections/Map<kotlin/String, kotlin/String>?>?) // io.github.yuroyami.kitepdf.svg/SvgSiblings.<init>|<init>(io.github.yuroyami.kitepdf.core.xml.KiteXmlNode.Element;kotlin.Function1<io.github.yuroyami.kitepdf.core.xml.KiteXmlNode.Element,kotlin.String?>?;kotlin.Function1<io.github.yuroyami.kitepdf.core.xml.KiteXmlNode.Element,kotlin.collections.Map<kotlin.String,kotlin.String>?>?){}[0]
     constructor <init>(io.github.yuroyami.kitepdf.core.xml/KiteXmlNode.Element, kotlin/Function1<io.github.yuroyami.kitepdf.core.xml/KiteXmlNode.Element, kotlin/String?>? = ...) // io.github.yuroyami.kitepdf.svg/SvgSiblings.<init>|<init>(io.github.yuroyami.kitepdf.core.xml.KiteXmlNode.Element;kotlin.Function1<io.github.yuroyami.kitepdf.core.xml.KiteXmlNode.Element,kotlin.String?>?){}[0]
 }
 

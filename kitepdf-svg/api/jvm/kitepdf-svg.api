@@ -85,6 +85,7 @@ public final class io/github/yuroyami/kitepdf/svg/SvgPage : io/github/yuroyami/k
 public final class io/github/yuroyami/kitepdf/svg/SvgSiblings {
 	public fun <init> (Lio/github/yuroyami/kitepdf/core/xml/KiteXmlNode$Element;Lkotlin/jvm/functions/Function1;)V
 	public synthetic fun <init> (Lio/github/yuroyami/kitepdf/core/xml/KiteXmlNode$Element;Lkotlin/jvm/functions/Function1;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Lio/github/yuroyami/kitepdf/core/xml/KiteXmlNode$Element;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;)V
 }
 
 public final class io/github/yuroyami/kitepdf/svg/SvgTextContent {

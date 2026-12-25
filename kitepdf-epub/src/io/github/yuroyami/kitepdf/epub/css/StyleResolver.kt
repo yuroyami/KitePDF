@@ -394,7 +394,7 @@ internal class StyleResolver(
      * HTML's, and a reader's rules are for the book's text, so neither reaches the SVG.
      */
     private val svgRules: List<IndexedValue<StyleRule>> by lazy {
-        rules.withIndex().filter { (_, rule) -> rule.origin == Origin.AUTHOR && rule.declarations.any { it.property in SVG_PROPERTIES } }
+        rules.withIndex().filter { (_, rule) -> rule.origin == Origin.AUTHOR && rule.declarations.any { it.property in SVG_PROPERTIES || CustomProperties.isCustom(it.property) } }
     }
 
     /**
@@ -410,38 +410,62 @@ internal class StyleResolver(
         val styles = HashMap<KiteXmlNode.Element, String>()
         // Each element, and whether an SVG holds it.
         val pending = arrayListOf(document to false)
-        val passedOn = HashMap<KiteXmlNode.Element, Map<String, String>>()
+        val passedOn = HashMap<KiteXmlNode.Element, PassedOn>()
+        val variables = HashMap<KiteXmlNode.Element, Map<String, String>>()
         while (pending.isNotEmpty()) {
             val (el, inside) = pending.removeAt(pending.lastIndex)
             val inSvg = inside || el.tag == "svg"
-            if (inSvg) svgDeclarations(el, root = !inside, if (inside) emptyMap() else inheritedBySvg(el.parent, passedOn))?.let { styles[el] = it }
+            if (inSvg) {
+                val outer = if (inside) PassedOn.NOTHING else inheritedBySvg(el.parent, passedOn)
+                if (outer.variables.isNotEmpty()) variables[el] = outer.variables
+                svgDeclarations(el, root = !inside, outer.properties)?.let { styles[el] = it }
+            }
             for (child in el.children) if (child is KiteXmlNode.Element) pending.add(child to inSvg)
         }
-        return SvgSiblings(document, if (styles.isEmpty()) null else styles::get).also { siblings = document to it }
+        return SvgSiblings(document, if (styles.isEmpty()) null else styles::get, if (variables.isEmpty()) null else variables::get)
+            .also { siblings = document to it }
     }
 
     /** The last document [svgSiblings] indexed. */
     private var siblings: Pair<KiteXmlNode.Element, SvgSiblings>? = null
 
+    /** What an SVG inherits: the [properties] that SVG reads, and the custom properties, [variables]. */
+    private class PassedOn(val properties: Map<String, String>, val variables: Map<String, String>) {
+        companion object {
+            val NOTHING = PassedOn(emptyMap(), emptyMap())
+        }
+    }
+
+    /** The text that custom properties may still take on their way into the SVGs of the document. */
+    private val svgSubstitution = CustomProperties.Budget()
+
     /**
-     * What an SVG in [el], an element of the document, inherits of `color` and of the properties that
-     * only SVG reads, such as `fill` (SVG 2, 13.2; CSS Cascade 4, 7.2; #1385). [known] keeps the answer of each element.
+     * What an SVG in [el], an element of the document, inherits of `color` and of the properties that only SVG reads,
+     * such as `fill`, and of the custom properties (SVG 2, 13.2; CSS Cascade 4, 7.2; CSS Variables 1, 2;
+     * #1385, #1345). [known] keeps the answer of each element.
      */
-    private fun inheritedBySvg(el: KiteXmlNode.Element?, known: HashMap<KiteXmlNode.Element, Map<String, String>>): Map<String, String> {
+    private fun inheritedBySvg(el: KiteXmlNode.Element?, known: HashMap<KiteXmlNode.Element, PassedOn>): PassedOn {
         val chain = generateSequence(el) { it.parent }.takeWhile { it !in known }.toList()
-        var out = chain.lastOrNull()?.parent.let { if (chain.isEmpty()) el else it }?.let(known::get).orEmpty()
+        var out = chain.lastOrNull()?.parent.let { if (chain.isEmpty()) el else it }?.let(known::get) ?: PassedOn.NOTHING
         for (e in chain.asReversed()) {
-            val own = svgWinners(e, root = false, inline = true).filterKeys { it in INHERITED_BY_SVG }
-            if (own.isNotEmpty()) {
-                val next = HashMap(out)
-                for ((name, d) in own) when (d.value.trim().lowercase()) {
-                    "inherit", "unset" -> Unit
-                    // As the colour itself it means the one of the parent (CSS Color 4, 6.2).
-                    "currentcolor" -> if (name != "color") next[name] = d.value
-                    "initial" -> next.remove(name)
-                    else -> next[name] = d.value
+            val winners = svgWinners(e, root = false, inline = true)
+            val declared = winners.filterKeys(CustomProperties::isCustom).map { (name, d) -> name to d.value }
+            val variables = CustomProperties.of(out.variables, declared, svgSubstitution)
+            val own = winners.filterKeys { it in INHERITED_BY_SVG }
+            if (own.isNotEmpty() || variables !== out.variables) {
+                val next = HashMap(out.properties)
+                for ((name, d) in own) {
+                    // A declaration whose variable has no value is unset, so the property inherits (CSS Variables 1, 3.1).
+                    val value = CustomProperties.substitute(d.value, variables, svgSubstitution) ?: continue
+                    when (value.trim().lowercase()) {
+                        "inherit", "unset" -> Unit
+                        // As the colour itself it means the one of the parent (CSS Color 4, 6.2).
+                        "currentcolor" -> if (name != "color") next[name] = value
+                        "initial" -> next.remove(name)
+                        else -> next[name] = value
+                    }
                 }
-                out = next
+                out = PassedOn(next, variables)
             }
             known[e] = out
         }
@@ -454,6 +478,7 @@ internal class StyleResolver(
      */
     private fun svgDeclarations(el: KiteXmlNode.Element, root: Boolean, inherited: Map<String, String>): String? {
         val winner = svgWinners(el, root, inline = false)
+            .filter { (name, d) -> !CustomProperties.isCustom(name) || svgSubstitution.take(name.length + d.value.length) }
         val taken = inherited.filterKeys { it !in winner && it !in el.attrs && !(it in MARKER_LONGHANDS && "marker" in el.attrs) }
         if (winner.isEmpty() && taken.isEmpty()) return null
         return (taken.map { (name, value) -> "$name: $value" } +
@@ -465,7 +490,7 @@ internal class StyleResolver(
         val bestWeight = HashMap<String, Long>()
         val winner = HashMap<String, Declaration>()
         fun offer(d: Declaration, w: Long) {
-            if (d.property !in SVG_PROPERTIES || (root && d.property in BOX_PROPERTIES)) return
+            if ((d.property !in SVG_PROPERTIES && !CustomProperties.isCustom(d.property)) || (root && d.property in BOX_PROPERTIES)) return
             // The shorthand competes as each of its longhands, or the order of the two would be lost here.
             for (name in if (d.property == "marker") MARKER_LONGHANDS else listOf(d.property)) {
                 val prev = bestWeight[name]
