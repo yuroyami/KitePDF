@@ -30,6 +30,26 @@ internal class BookContents(private val book: EpubBook) {
         /** Tidies [entry] once its children are gone. */
         abstract fun withoutChildren(entry: XmlElement)
 
+        /**
+         * Every entry in [container], each before those under it, with its level from 1. The list has a
+         * stack of its own, since a damaged book can nest its contents deeper than the call stack allows.
+         */
+        fun walk(container: XmlElement = root): List<Pair<XmlElement, Int>> {
+            val out = ArrayList<Pair<XmlElement, Int>>()
+            val open = arrayListOf(entries(container).iterator())
+            while (open.isNotEmpty()) {
+                val it = open.last()
+                if (!it.hasNext()) { open.removeAt(open.lastIndex); continue }
+                val e = it.next()
+                out += e to open.size
+                container(e)?.let { inner -> open += entries(inner).iterator() }
+            }
+            return out
+        }
+
+        /** The entries under [entry], as [walk] gives them. */
+        fun under(entry: XmlElement): List<XmlElement> = container(entry)?.let(::walk).orEmpty().map { it.first }
+
         fun target(entry: XmlElement): String? = href(entry)?.let { target(path, it) }
 
         fun remove(entry: XmlElement) { entry.remove(ownLine = true) }
@@ -62,14 +82,16 @@ internal class BookContents(private val book: EpubBook) {
         override fun label(entry: XmlElement): String {
             val head = head(entry) ?: return ""
             val out = StringBuilder()
-            fun walk(e: XmlElement) {
-                for (c in e.children) when (c) {
-                    is XmlElement -> if (c.localName == "img" || c.localName == "svg") out.append(c["alt"] ?: c["aria-label"] ?: c.child("title")?.text.orEmpty()) else walk(c)
+            val open = arrayListOf(head.children.iterator())
+            while (open.isNotEmpty()) {
+                val it = open.last()
+                if (!it.hasNext()) { open.removeAt(open.lastIndex); continue }
+                when (val c = it.next()) {
+                    is XmlElement -> if (c.localName == "img" || c.localName == "svg") out.append(c["alt"] ?: c["aria-label"] ?: c.child("title")?.text.orEmpty()) else open += c.children.iterator()
                     is XmlText -> out.append(c.text)
                     is XmlRaw -> {}
                 }
             }
-            walk(head)
             return metadataValue(out).ifEmpty { metadataValue(head["title"].orEmpty()) }
         }
 
@@ -139,8 +161,7 @@ internal class BookContents(private val book: EpubBook) {
                 if (p["playOrder"] != n) p["playOrder"] = n
             }
             fun set(name: String, value: Int) = ncx.child("head")?.elements?.firstOrNull { it["name"] == name }?.let { if (it["content"] != "$value") it["content"] = "$value" }
-            fun depth(e: XmlElement): Int = 1 + (entries(e).maxOfOrNull(::depth) ?: 0)
-            set("dtb:depth", (entries(root).maxOfOrNull(::depth) ?: 1))
+            set("dtb:depth", walk().maxOfOrNull { it.second } ?: 1)
             val pages = ncx.child("pageList")?.childrenNamed("pageTarget").orEmpty()
             // No two pages may have one type and one value, as in a book that two others make.
             val taken = HashSet<Pair<String?, String>>()
@@ -234,13 +255,23 @@ internal class BookContents(private val book: EpubBook) {
 
     /* ── reading ─────────────────────────────────────────────────────── */
 
-    private fun read(tree: Tree, container: XmlElement): List<EpubNavEntry> = tree.entries(container).map { e ->
-        EpubNavEntry(tree.label(e), tree.target(e), tree.container(e)?.let { read(tree, it) }.orEmpty())
+    /** The entries of [tree]. One deeper than [MAX_LEVELS] comes as the next one of that level, so that a caller can go through them by recursion. */
+    private fun read(tree: Tree): List<EpubNavEntry> {
+        val top = ArrayList<EpubNavEntry>()
+        // The list that takes the entries of each open level.
+        val lists = arrayListOf<MutableList<EpubNavEntry>>(top)
+        for ((e, level) in tree.walk()) {
+            while (lists.size > minOf(level, MAX_LEVELS)) lists.removeAt(lists.lastIndex)
+            val children = ArrayList<EpubNavEntry>()
+            lists.last() += EpubNavEntry(tree.label(e), tree.target(e), children)
+            lists += children
+        }
+        return top
     }
 
-    fun contents(): List<EpubNavEntry> = trees().firstOrNull()?.let { read(it, it.root) }.orEmpty()
+    fun contents(): List<EpubNavEntry> = trees().firstOrNull()?.let(::read).orEmpty()
 
-    fun pages(): List<EpubNavEntry> = navTree("page-list")?.let { read(it, it.root) }
+    fun pages(): List<EpubNavEntry> = navTree("page-list")?.let(::read)
         ?: ncxTree()?.let { tree -> tree.ncx.child("pageList")?.childrenNamed("pageTarget")?.map { EpubNavEntry(tree.label(it), tree.target(it)) } }.orEmpty()
 
     /** The landmarks as type, label and target. */
@@ -324,12 +355,7 @@ internal class BookContents(private val book: EpubBook) {
 
     /* ── keeping up with the chapters ────────────────────────────────── */
 
-    private fun flatten(tree: Tree): List<XmlElement> {
-        val out = ArrayList<XmlElement>()
-        fun walk(container: XmlElement) { for (e in tree.entries(container)) { out += e; tree.container(e)?.let(::walk) } }
-        walk(tree.root)
-        return out
-    }
+    private fun flatten(tree: Tree): List<XmlElement> = tree.walk().map { it.first }
 
     /**
      * Takes out every entry whose target [gone] accepts, from the contents, the pages, the landmarks
@@ -337,9 +363,9 @@ internal class BookContents(private val book: EpubBook) {
      * never go empty, which no version of EPUB allows: they keep one entry for the first chapter.
      */
     fun prune(gone: (String) -> Boolean) {
-        for (tree in trees()) prune(tree, tree.root, gone)
+        for (tree in trees()) prune(tree, gone)
         for (type in listOf("page-list", "landmarks")) navTree(type)?.let { tree ->
-            prune(tree, tree.root, gone)
+            prune(tree, gone)
             if (tree.entries(tree.root).isEmpty()) tree.nav.remove(ownLine = true)
         }
         ncxTree()?.let { tree ->
@@ -356,23 +382,18 @@ internal class BookContents(private val book: EpubBook) {
         store()
     }
 
-    private fun prune(tree: Tree, container: XmlElement, gone: (String) -> Boolean) {
-        for (e in tree.entries(container)) {
+    private fun prune(tree: Tree, gone: (String) -> Boolean) {
+        // From the end, so that what is under an entry is done before the entry.
+        for (e in flatten(tree).asReversed()) {
             val inner = tree.container(e)
-            if (inner != null) {
-                prune(tree, inner, gone)
-                if (tree.entries(inner).isEmpty()) { tree.withoutChildren(e); if (e.parent == null) continue }
-            }
+            if (inner != null && tree.entries(inner).isEmpty()) { tree.withoutChildren(e); if (e.parent == null) continue }
             if (tree.target(e)?.let(gone) != true) continue
             val first = tree.container(e)?.let { tree.entries(it).firstOrNull() }
             if (first == null) tree.remove(e) else tree.loseTarget(e, firstHref(tree, e))
         }
     }
 
-    private fun firstHref(tree: Tree, entry: XmlElement): String? {
-        for (c in tree.container(entry)?.let(tree::entries).orEmpty()) (tree.href(c) ?: firstHref(tree, c))?.let { return it }
-        return null
-    }
+    private fun firstHref(tree: Tree, entry: XmlElement): String? = tree.under(entry).firstNotNullOfOrNull(tree::href)
 
     private fun keepOne() {
         for (tree in trees()) if (tree.entries(tree.root).isEmpty()) {
@@ -385,10 +406,9 @@ internal class BookContents(private val book: EpubBook) {
     private fun positions(tree: Tree, entries: List<XmlElement>): IntArray {
         val spine = HashMap<String, Int>()
         book.chapters().forEachIndexed { i, c -> spine.getOrPut(c.shown.path) { i } }
-        fun of(e: XmlElement): Int? = tree.target(e)?.let { spine[it.substringBefore('#')] }
-            ?: tree.container(e)?.let { c -> tree.entries(c).firstNotNullOfOrNull(::of) }
+        fun own(e: XmlElement): Int? = tree.target(e)?.let { spine[it.substringBefore('#')] }
         var last = -1
-        return IntArray(entries.size) { i -> (of(entries[i]) ?: last).also { last = it } }
+        return IntArray(entries.size) { i -> (own(entries[i]) ?: tree.under(entries[i]).firstNotNullOfOrNull(::own) ?: last).also { last = it } }
     }
 
     private fun inOrder(p: IntArray): Boolean = (1 until p.size).all { p[it] >= p[it - 1] }
@@ -402,7 +422,7 @@ internal class BookContents(private val book: EpubBook) {
         val all = trees() + listOfNotNull(navTree("page-list"))
         for (tree in all) {
             if (inOrder(positions(tree, flatten(tree)))) continue
-            sortLevels(tree, tree.root)
+            sortLevels(tree)
             if (!inOrder(positions(tree, flatten(tree)))) rebuild(tree)
         }
         ncxTree()?.let { tree ->
@@ -420,22 +440,27 @@ internal class BookContents(private val book: EpubBook) {
         for (i in marks.indices) { home.insertBefore(sorted[i], marks[i]); marks[i].remove() }
     }
 
-    private fun sortLevels(tree: Tree, container: XmlElement) {
-        val entries = tree.entries(container)
-        for (e in entries) tree.container(e)?.let { sortLevels(tree, it) }
-        sort(container, entries, positions(tree, entries))
+    private fun sortLevels(tree: Tree) {
+        // The deepest level first, since a heading has the place of the first entry under it.
+        for (container in flatten(tree).asReversed().mapNotNull(tree::container) + tree.root) {
+            val entries = tree.entries(container)
+            sort(container, entries, positions(tree, entries))
+        }
     }
 
     private fun rebuild(tree: Tree) {
         val entries = flatten(tree)
         val at = positions(tree, entries)
-        val parents = entries.associateWith { e -> generateSequence(e.parent) { it.parent }.filter { p -> entries.any { it === p } }.toList() }
+        // The entry that each one stands under, before any of them moves.
+        val known = entries.toHashSet()
+        val above = HashMap<XmlElement, XmlElement>()
+        for (e in entries) generateSequence(e.parent) { it.parent }.firstOrNull { it in known }?.let { above[e] = it }
         val order = entries.indices.sortedBy { at[it] }.map { entries[it] }
         for (e in entries.asReversed()) tree.remove(e)
         for (e in entries) if (tree is NavTree) e.child("ol")?.remove(ownLine = true)
         val open = ArrayList<XmlElement>()
         for (e in order) {
-            while (open.isNotEmpty() && parents.getValue(e).none { it === open.last() }) open.removeAt(open.lastIndex)
+            while (open.isNotEmpty() && generateSequence(above[e]) { above[it] }.none { it === open.last() }) open.removeAt(open.lastIndex)
             val home = open.lastOrNull()?.let(tree::ensureContainer) ?: tree.root
             tree.insert(e, home, null)
             open += e
@@ -464,6 +489,9 @@ internal class BookContents(private val book: EpubBook) {
     }
 
     companion object {
+        /** Deeper than any table of contents that a person reads, and shallow enough for the stack of a phone. */
+        private const val MAX_LEVELS = 64
+
         private val POINTS = setOf("navPoint", "pageTarget", "navTarget")
 
         /** The attributes that only a link has (HTML, 4.5.1). */

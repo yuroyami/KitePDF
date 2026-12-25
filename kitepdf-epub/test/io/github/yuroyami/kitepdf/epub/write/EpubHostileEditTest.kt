@@ -2,8 +2,10 @@ package io.github.yuroyami.kitepdf.epub.write
 
 import io.github.yuroyami.kitepdf.core.zip.ZipReader
 import io.github.yuroyami.kitepdf.epub.EpubDocument
+import io.github.yuroyami.kitepdf.epub.EpubFixtures
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlin.time.TimeSource
 
@@ -29,6 +31,24 @@ class EpubHostileEditTest {
             assertEquals(listOf(written), book.epubMetadata.identifiers.map { it.value })
             assertEquals(listOf(repaired), EpubDocument.open(book.edit().save()).epubMetadata.identifiers.map { it.value })
         }
+    }
+
+    @Test
+    fun metadata_that_refines_itself_in_a_circle_can_go() {
+        val opf = """<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="u"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+<dc:identifier id="u">x</dc:identifier><dc:title>T</dc:title><dc:language>en</dc:language>
+<dc:creator id="c" refines="#r">Ada</dc:creator><meta id="r" refines="#c" property="file-as">Writer</meta></metadata>
+<manifest><item id="n" href="n.xhtml" media-type="application/xhtml+xml" properties="nav"/></manifest><spine><itemref idref="n"/></spine></package>"""
+        val book = EpubFixtures.storedZip(
+            listOf(
+                "mimetype" to "application/epub+zip".encodeToByteArray(),
+                "META-INF/container.xml" to PackageSkeleton.container("content.opf").encodeToByteArray(),
+                "content.opf" to opf.encodeToByteArray(),
+                "n.xhtml" to PackageSkeleton.nav("T", null, listOf(NavNode("A", "n.xhtml", emptyList()))).encodeToByteArray(),
+            ),
+        )
+        val now = EpubDocument.open(book).edit().also { it.metadata { creators = emptyList() } }.save().entry("content.opf")
+        assertFalse("Ada" in now || "Writer" in now, now)
     }
 
     @Test
