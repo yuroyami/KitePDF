@@ -73,4 +73,27 @@ class RtlTextOrderTest {
         val page = page("BT /F1 10 Tf 20 50 Td (DCBEA) Tj ET")
         assertEquals("\u0633\u064E\u0644\u0627\u0645", page.extractText())
     }
+
+    @Test
+    fun words_placed_from_right_to_left_keep_the_order_of_their_letters() {
+        // Each word stands left of the one before, and its letters run from left to right on the page.
+        assertEquals("سلام لا", page("BT /F1 10 Tf 60 50 Td (DCBA) Tj ET BT /F1 10 Tf 45 50 Td (CB) Tj ET").extractText())
+        assertEquals("سلام لا", page("BT /F1 10 Tf 60 50 Td (DCBA) Tj -15 0 Td (CB) Tj ET").extractText())
+        assertEquals("سلام لا سلام", page("BT /F1 10 Tf 60 50 Td (DCBA) Tj -15 0 Td (CB) Tj -25 0 Td (DCBA) Tj ET").extractText())
+        // The space of a word stands on its left.
+        assertEquals("سلام لا", page("BT /F1 10 Tf 60 50 Td ( DCBA) Tj -10 0 Td (CB) Tj ET").extractText())
+    }
+
+    @Test
+    fun a_row_around_a_number_reads_from_the_right() {
+        assertEquals("سلام 123 لا", page("BT /F1 10 Tf 60 50 Td (DCBA) Tj -20 0 Td (123) Tj -15 0 Td (CB) Tj ET").extractText())
+        // A word in two shows, each right of the one before.
+        assertEquals("سلام 123 سلام", page("BT /F1 10 Tf 60 50 Td (DC) Tj (BA) Tj -20 0 Td (123) Tj -25 0 Td (DC) Tj (BA) Tj ET").extractText())
+    }
+
+    @Test
+    fun words_whose_letters_are_placed_right_to_left_stay_in_logical_order() {
+        val word = "(A) Tj -5 0 Td (B) Tj -5 0 Td (C) Tj -5 0 Td (D) Tj"
+        assertEquals("سلام سلام", page("BT /F1 10 Tf 100 50 Td $word -10 0 Td $word ET").extractText())
+    }
 }

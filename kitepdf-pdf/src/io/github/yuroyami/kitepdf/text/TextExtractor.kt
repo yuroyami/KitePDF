@@ -128,23 +128,38 @@ public object TextExtractor {
         private var lastPlaced: Shown? = null
 
         /**
-         * The line being written: where it starts in the text, and how its shows move along it. A
+         * The line being written: where it starts in the text, and the [Chain]s of its shows. A
          * producer that writes right-to-left text in logical order places each glyph left of the
          * one before; one that writes it in visual order, as most do, places the glyphs left to
-         * right, and such a line is turned into logical order when it ends (#913).
+         * right, and such text is turned into logical order when its line ends (#913). Many place
+         * the words from right to left and the letters inside each one from left to right, so each
+         * chain has an order of its own and the chains keep theirs.
          */
         private var lineStart = 0
-        private var leftward = 0
-        private var rightward = 0
-        private var lastStart = Double.NaN
+        private val chains = ArrayList<Chain>()
 
         /** Whether an `/ActualText` wrote on this line: its text reads in logical order already. */
         private var lineReplaced = false
 
-        /** Ends the line being written: a right-to-left one in visual order turns into logical order. */
+        /** Ends the line being written: what of it is right-to-left in visual order turns into logical order. */
         fun finishLine() {
             val start = lineStart.coerceAtMost(sb.length)
-            if (!lineReplaced && leftward <= rightward && LogicalOrder.hasRtl(sb.subSequence(start, sb.length))) {
+            if (lineReplaced || !LogicalOrder.hasRtl(sb.subSequence(start, sb.length))) {
+                // It reads as it stands.
+            } else if (chains.size > 1) {
+                for (chain in chains.asReversed()) {
+                    if (!chain.visual || chain.start < start) continue
+                    val text = sb.substring(chain.start, chain.end)
+                    if (!LogicalOrder.hasRtl(text)) continue
+                    val body = text.trim()
+                    val lead = text.indexOf(body)
+                    // The space on the left of a word stands after it.
+                    val turned = text.substring(lead + body.length) + LogicalOrder.fromVisual(body) + text.substring(0, lead)
+                    val rest = sb.substring(chain.end)
+                    sb.setLength(chain.start)
+                    sb.append(turned).append(rest)
+                }
+            } else if (chains.none { it.backward }) {
                 val line = sb.substring(start)
                 // Spaces at either end stay where they are.
                 val body = line.trim()
@@ -154,19 +169,28 @@ public object TextExtractor {
                 sb.append(reordered)
             }
             lineStart = sb.length
-            leftward = 0
-            rightward = 0
-            lastStart = Double.NaN
+            chains.clear()
             lineReplaced = false
         }
 
-        /** Counts which way the show at [at] moved along the line from the one before. */
-        private fun track(at: Shown) {
-            val along = at.x0 * at.ux + at.y0 * at.uy
-            val end = at.x1 * at.ux + at.y1 * at.uy
-            if (end < along) leftward++
-            if (!lastStart.isNaN()) { if (along < lastStart) leftward++ else rightward++ }
-            lastStart = along
+        /** Adds the show at [at], whose text is the last [length] characters, to the chain before it or to a new one. */
+        private fun track(at: Shown, length: Int) {
+            val from = at.x0 * at.ux + at.y0 * at.uy
+            val to = at.x1 * at.ux + at.y1 * at.uy
+            val low = min(from, to)
+            val high = max(from, to)
+            val slack = at.size * RedrawnText.MAX_DIST
+            var chain = chains.lastOrNull()
+            // A show that lies left of all the others starts a chain. A mark lies over its letter and does not.
+            if (chain == null || chain.backward || to < from || (high <= chain.low + slack && low < chain.low - slack)) {
+                chain = Chain(sb.length - length, low, high, backward = to < from).also { chains += it }
+            } else {
+                if (low >= chain.high - slack) chain.visual = true
+                chain.low = min(chain.low, low)
+                chain.high = max(chain.high, high)
+            }
+            if (at.glyphs > 1 && !chain.backward) chain.visual = true
+            chain.end = sb.length
         }
 
         /** The shows that stayed, by their text, the latest first. */
@@ -381,7 +405,7 @@ public object TextExtractor {
             place(at)
             write(text)
             lastPlaced = at
-            if (at != null && !blank) track(at)
+            if (at != null && !blank) track(at, text.length)
         }
 
         /**
@@ -458,7 +482,7 @@ public object TextExtractor {
             val first = r.first
             val last = r.last
             val at = if (r.lost || first == null || last == null) null
-            else Shown(first.x0, first.y0, last.x1, last.y1, first.size, first.ux, first.uy, first.chain, first.lineX, first.lineY, first.vx, first.vy)
+            else Shown(first.x0, first.y0, last.x1, last.y1, first.size, first.ux, first.uy, first.chain, first.lineX, first.lineY, first.vx, first.vy, first.glyphs)
             val again = at != null && sb.length == r.end && drawnBefore(r.text, at)
             lastSkipped = again
             lastChain = chain
@@ -724,6 +748,7 @@ public object TextExtractor {
                 return null
             }
             val vertical = font.isVertical
+            glyphs = 0
             // Along the line before Th, or down the column, in text space.
             var pen = 0.0
             when (operand) {
@@ -756,9 +781,12 @@ public object TextExtractor {
             val column = vertical && down > 0.0
             return Shown(
                 m.e, m.f, m.transformX(endX, endY), m.transformY(endX, endY), size, ux, uy, chain,
-                m.e - m.c * p.rise, m.f - m.d * p.rise, if (column) -m.c / down else ux, if (column) -m.d / down else uy,
+                m.e - m.c * p.rise, m.f - m.d * p.rise, if (column) -m.c / down else ux, if (column) -m.d / down else uy, glyphs,
             )
         }
+
+        /** The glyphs of the show that [show] measures. */
+        private var glyphs = 0
 
         /** How far [bytes] move the pen, or NaN for a column whose glyphs have no vertical metrics. */
         private fun advance(bytes: ByteArray, font: PdfFont, vertical: Boolean): Double {
@@ -766,6 +794,7 @@ public object TextExtractor {
             var pen = 0.0
             if (!vertical) {
                 font.forEachGlyphAdvance(bytes) { width, isWordSpace ->
+                    glyphs++
                     pen += width * p.size / 1000.0 + p.charSpacing + (if (isWordSpace) p.wordSpacing else 0.0)
                 }
                 return pen
@@ -799,8 +828,8 @@ public object TextExtractor {
     /**
      * Where one show drew its text: from [x0], [y0] to [x1], [y1] on the page, at [size], along
      * the baseline direction [ux], [uy], with the pen moves counted at [chain]. Its line goes
-     * through [lineX], [lineY], which leaves a rise out, in the direction [vx], [vy]. Once it
-     * stays, [next] is the show before it with the same text.
+     * through [lineX], [lineY], which leaves a rise out, in the direction [vx], [vy]. It drew
+     * [glyphs] glyphs. Once it stays, [next] is the show before it with the same text.
      */
     private class Shown(
         val x0: Double,
@@ -815,8 +844,19 @@ public object TextExtractor {
         val lineY: Double,
         val vx: Double,
         val vy: Double,
+        val glyphs: Int,
     ) {
         var next: Shown? = null
+    }
+
+    /**
+     * Shows of one line that follow each other to the right: their text is from [start] until [end] of
+     * the output, and they lie from [low] to [high] along the line. [visual] says that glyphs stand in
+     * it from left to right, and [backward] that its one show runs to the left.
+     */
+    private class Chain(val start: Int, var low: Double, var high: Double, val backward: Boolean) {
+        var end = start
+        var visual = false
     }
 
     private fun number(v: Any?): Double = when (v) {
