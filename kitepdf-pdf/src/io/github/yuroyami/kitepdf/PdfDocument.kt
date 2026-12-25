@@ -300,12 +300,13 @@ public class PdfDocument private constructor(
      * [io.github.yuroyami.kitepdf.core.KiteByteSource] it takes its size from the `/Count` of the
      * tree and reads each page when that one is first asked for, so page 1 over a network does not
      * wait for the object of every page (#1058). Going through the list, or asking where a
-     * destination leads, still reads the whole tree, and from then on this is the list of the
-     * pages it really holds.
+     * destination leads, still reads the whole tree. The size stays the declared one all the same,
+     * so an index that a caller took from it stays good: a slot past the pages of the tree is a
+     * blank page, as in a viewer that already laid the slots out (#329).
      */
     override val pages: List<PdfPage> get() = if (pagesInitialized) allPages else countedPages ?: allPages
 
-    /** Every page that the page tree holds, from a walk of the whole tree, which also fills [pageRefToIndex]. */
+    /** Every page that the page tree holds, from a walk of the whole tree, which also makes [pageRefToIndex]. */
     private val allPages: List<PdfPage> by file.lazily {
         buildPageList().also { pagesInitialized = true }
     }
@@ -392,9 +393,11 @@ public class PdfDocument private constructor(
     }
 
     /** Indirect-object-number → zero-based page index. Built alongside [allPages].
-     *  Written only inside the synchronized [allPages] lazy; readers touch [allPages]
+     *  Written only inside the synchronized [allPages] lazy, a map of its own for each walk, so
+     *  a walk that a failed read cut short leaves no index behind; readers touch [allPages]
      *  first, so the map is complete and immutable by the time anyone reads it. */
-    private val pageRefToIndex = HashMap<Long, Int>()
+    @kotlin.concurrent.Volatile
+    private var pageRefToIndex: Map<Long, Int> = emptyMap()
 
     /**
      * Decoded image XObjects keyed by object number: a logo stamped 40
@@ -1371,15 +1374,26 @@ public class PdfDocument private constructor(
         val rootNode = resolve(pagesRef) as? PdfDictionary
             ?: throw PdfFormatException("/Pages did not resolve to a dictionary")
         val acc = mutableListOf<PdfPage>()
-        walkPageTree(rootNode, inherited = PageInheritable(), out = acc, walk = PageTreeWalk().apply { path.add(pagesRef.objectNumber) }, depth = 0)
+        val walk = PageTreeWalk(failedReads).apply { path.add(pagesRef.objectNumber) }
+        walkPageTree(rootNode, inherited = PageInheritable(), out = acc, walk = walk, depth = 0)
+        val counted = countedPages
+        if (counted != null && counted.size != acc.size) {
+            kiteWarn { "pages: the tree declares ${counted.size} pages and holds ${acc.size}; the declared count stays" }
+            while (acc.size > counted.size) acc.removeAt(acc.lastIndex)
+            while (acc.size < counted.size) acc.add(counted.held(acc.size, null) ?: blankPage(acc.size))
+            walk.indices.values.removeAll { it >= counted.size }
+        }
+        pageRefToIndex = walk.indices
         return acc
     }
 
     /**
      * What a walk of the page tree has entered: [path], the nodes from the root to the current one,
-     * and [seen], every kid so far. [repeats] is how many kids it entered again, or that have no number.
+     * and [seen], every kid so far. [repeats] is how many kids it entered again, or that have no number,
+     * [indices] the place of each page by its object number, and [since] the failed reads at its start.
      */
-    private class PageTreeWalk {
+    private class PageTreeWalk(val since: Int) {
+        val indices = HashMap<Long, Int>()
         val path = HashSet<Long>()
         val seen = HashSet<Long>()
         var repeats = 0
@@ -1423,7 +1437,7 @@ public class PdfDocument private constructor(
                     val kidDict = (if (kidRef != null) resolve(kidRef) else kidObj) as? PdfDictionary
                     if (kidDict == null) {
                         kiteWarn { "pages: kid ${kidRef?.objectNumber ?: "inline"} is not a dictionary, kept as a blank page" }
-                        addPage(BLANK_PAGE, merged, out, kidRef)
+                        addPage(BLANK_PAGE, merged, out, walk, kidRef)
                         continue
                     }
                     if (number != null) walk.path.add(number)
@@ -1432,7 +1446,7 @@ public class PdfDocument private constructor(
                 }
             }
             // The root of the tree is a page only when it says so; a kid is one unless it is a node.
-            node.getName("Type") == "Page" || depth > 0 -> addPage(node, merged, out, sourceRef)
+            node.getName("Type") == "Page" || depth > 0 -> addPage(node, merged, out, walk, sourceRef)
         }
     }
 
@@ -1446,14 +1460,18 @@ public class PdfDocument private constructor(
      * Page [index] by the `/Count` of the nodes before it, the number of leaves under each
      * (ISO 32000-1, 7.7.3.2), as MuPDF finds it (`pdf_lookup_page_loc_imp`). It reads the nodes on
      * the way and the page, and no page before it in a node whose kids are all pages. Null when a
-     * count is missing or leads nowhere, which only a walk of the whole tree can settle.
+     * count is missing, leads nowhere or is lower than the kids it counts, which only a walk of the
+     * whole tree can settle.
      */
     private fun pageByCount(index: Int): PdfPage? {
         var node = catalog.getDict("Pages", this)?.takeIf(::isPageTreeNode) ?: return null
         var inherited = PageInheritable().merge(node, this)
         var left = index
-        fun page(kid: PdfObject, dict: PdfDictionary?): PdfPage =
-            PdfPage(this, dict ?: BLANK_PAGE, if (dict != null) inherited.merge(dict, this) else inherited, index, kid as? PdfReference)
+        val since = failedReads
+        fun page(kid: PdfObject, dict: PdfDictionary?): PdfPage {
+            val given = if (dict != null) inherited.merge(dict, this) else inherited
+            return PdfPage(this, dict ?: BLANK_PAGE, given, index, kid as? PdfReference, whole = failedReads == since)
+        }
         repeat(MAX_PAGE_TREE_DEPTH) {
             val kids = node.getArray("Kids", this) ?: return null
             if (node.getInt("Count", this) == kids.size.toLong()) {
@@ -1484,9 +1502,33 @@ public class PdfDocument private constructor(
     }
 
     /**
+     * True when each of the first [before] of [kids], in a node that counts as many leaves as kids,
+     * stands for one page. A node of two pages next to an empty node gives that count too, so up to
+     * [CHECKED_KIDS] kids are all read. Reading each of a few hundred costs a request for each over a
+     * network, so of a longer array the first and the last kid speak for the others.
+     */
+    private fun kidsLookLikePages(kids: PdfArray, before: Int): Boolean {
+        val checked = if (before <= CHECKED_KIDS) 0 until minOf(before, kids.size) else listOf(0, kids.size - 1)
+        return checked.none { (kids[it].resolve(this) as? PdfDictionary)?.let(::isPageTreeNode) == true }
+    }
+
+    /** The page of an index that the page tree does not hold. */
+    private fun blankPage(index: Int, whole: Boolean = true): PdfPage =
+        PdfPage(this, BLANK_PAGE, PageInheritable(), index, null, whole)
+
+    /**
+     * True when page [index] is at hand, so that [pages] gives it without a read of the source. For
+     * a document whose bytes a network brings, a viewer reads the other pages off its UI thread and
+     * shows a placeholder until then (#1058). Always true for a file in memory.
+     */
+    @KiteRawApi
+    public fun isPageRead(index: Int): Boolean = countedPages?.isRead(index) ?: true
+
+    /**
      * The pages of a document whose bytes come from a source, [size] of them by the count that the
      * tree declares, each found when it is first asked for (#1058). An index that the tree does
-     * not hold, which a damaged count allows, gives a blank page (#329).
+     * not hold, which a damaged count allows, gives a blank page (#329). Once a walk of the whole
+     * tree is done, the pages are the ones that it found, which destinations go by.
      */
     private inner class CountedPages(override val size: Int) : AbstractList<PdfPage>(), RandomAccess {
         private val found = HashMap<Int, PdfPage>()
@@ -1495,9 +1537,9 @@ public class PdfDocument private constructor(
             if (index !in 0 until size) throw IndexOutOfBoundsException("page $index of $size")
             lock.withLock { found[index] }?.let { return it }
             val since = failedReads
-            val page = (if (pagesInitialized) null else missingAsNull { pageByCount(index) })
-                ?: allPages.getOrNull(index)
-                ?: PdfPage(this@PdfDocument, BLANK_PAGE, PageInheritable(), index, null).also { kiteWarn { "pages: the tree declares $size pages and holds no page $index, shown blank" } }
+            val page = missingAsNull { pageByCount(index) }
+                // A count that a failed read hides is no reason to read the whole tree.
+                ?: if (failedReads == since) allPages[index] else blankPage(index, whole = false)
             return lock.withLock { found[index] ?: page.also { if (failedReads == since) found[index] = it } }
         }
 
@@ -1508,12 +1550,12 @@ public class PdfDocument private constructor(
         override fun iterator(): Iterator<PdfPage> = if (allPages.size == size) allPages.iterator() else super.iterator()
     }
 
-    private fun addPage(node: PdfDictionary, inherited: PageInheritable, out: MutableList<PdfPage>, ref: PdfReference?) {
+    private fun addPage(node: PdfDictionary, inherited: PageInheritable, out: MutableList<PdfPage>, walk: PageTreeWalk, ref: PdfReference?) {
         val index = out.size
         // The page that a reader of the counted list already holds, with what it has read.
-        out.add(countedPages?.held(index, ref) ?: PdfPage(this, node, inherited, index, ref))
+        out.add(countedPages?.held(index, ref) ?: PdfPage(this, node, inherited, index, ref, whole = failedReads == walk.since))
         // A destination that names a page the tree lists twice goes to its first place.
-        if (ref != null && ref.objectNumber !in pageRefToIndex) pageRefToIndex[ref.objectNumber] = index
+        if (ref != null && ref.objectNumber !in walk.indices) walk.indices[ref.objectNumber] = index
     }
 
     /* ─── Companion: open() ──────────────────────────────────────────────── */

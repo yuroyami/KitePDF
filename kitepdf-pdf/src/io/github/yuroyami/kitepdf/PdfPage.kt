@@ -47,6 +47,12 @@ public class PdfPage internal constructor(
      * so it can be removed, though it names no page dictionary (#585).
      */
     @property:KiteRawApi public val reference: PdfReference? = null,
+    /**
+     * False when a read of the source failed while the page was built, so [node] can lack what the
+     * file has. Its content then stays out of the document's cache, which a page built later reads
+     * under the same object number (#1053).
+     */
+    private val whole: Boolean = true,
 ) : KitePage {
 
     /** The raw page dictionary. The writer uses it to rebuild the page on edit. */
@@ -283,7 +289,7 @@ public class PdfPage internal constructor(
         colorSpaces: Map<String, io.github.yuroyami.kitepdf.core.render.KiteColorSpace>,
         action: (io.github.yuroyami.kitepdf.content.Operation) -> Boolean,
     ) {
-        val number = reference?.objectNumber
+        val number = reference?.objectNumber?.takeIf { whole }
         val cached = number?.let { document.cachedOperations(it) }
             ?: if (contentBytes.size > document.streamedContentBytes) {
                 return io.github.yuroyami.kitepdf.content.ContentStreamParser.forEachOperation(contentBytes, colorSpaces, action)
@@ -293,7 +299,7 @@ public class PdfPage internal constructor(
 
     internal fun operations(colorSpaces: Map<String, io.github.yuroyami.kitepdf.core.render.KiteColorSpace>): List<io.github.yuroyami.kitepdf.content.Operation> {
         val parse = { io.github.yuroyami.kitepdf.content.ContentStreamParser.parse(contentBytes, colorSpaces) }
-        val number = reference?.objectNumber ?: return parse()
+        val number = reference?.objectNumber?.takeIf { whole } ?: return parse()
         return document.operations(number, parse)
     }
 
