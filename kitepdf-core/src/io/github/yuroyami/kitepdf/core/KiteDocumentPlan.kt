@@ -200,15 +200,20 @@ public class KiteDocumentPlan(
     @KiteRawApi
     public companion object {
         private const val MOST_LEVELS = 64
+        private val REFUSED = Regex("[\\u0000-\\u0020\"<>\\\\^`{|}\\u007F]")
+        private val UNSAFE = listOf("javascript:", "vbscript:", "data:")
         private val SCHEME = Regex("^[a-zA-Z][a-zA-Z0-9+.-]*:.")
 
         /**
          * The address that somebody meant with [uri], for a format that takes only whole ones: `www.example.org`
-         * gets its scheme, a space is written as `%20`, and a line break goes, as in every browser (URL Standard,
-         * 4.4). Null for one that has no scheme and does not begin with `www.`.
+         * gets its scheme, a line break goes, as in every browser (URL Standard, 4.4), and a character that no
+         * address has, such as a space or a quote, is written as `%20` or `%22` (RFC 3986, 2; RFC 3987, 2.2).
+         * Null for one that has no scheme and does not begin with `www.`, and for one that runs a script or
+         * holds a document of its own, which a file from elsewhere must not bring into a new one.
          */
         public fun addressOf(uri: String): String? {
-            val clean = uri.trim { it <= ' ' }.filterNot { it == '\t' || it == '\n' || it == '\r' }.replace(" ", "%20")
+            val clean = uri.trim { it <= ' ' }.filterNot { it == '\t' || it == '\n' || it == '\r' }.replace(REFUSED) { "%" + it.value[0].code.toString(16).uppercase().padStart(2, '0') }
+            if (UNSAFE.any { clean.startsWith(it, ignoreCase = true) }) return null
             return if (SCHEME.containsMatchIn(clean)) clean else if (clean.startsWith("www.", ignoreCase = true) && clean.length > 4) "http://$clean" else null
         }
     }

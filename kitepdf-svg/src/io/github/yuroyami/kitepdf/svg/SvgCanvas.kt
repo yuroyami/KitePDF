@@ -98,7 +98,7 @@ private fun linkMarkup(page: KitePage): String = buildString {
         return@buildString
     }
     for (link in links) {
-        val address = link.uri?.let { KiteDocumentPlan.addressOf(it) ?: it.trim() }?.takeIf(::isSafeAddress) ?: continue
+        val address = link.uri?.let(::addressIn) ?: continue
         val r = link.rect.normalized()
         if (!(r.width > 0.0 && r.height > 0.0) || !(r.left + r.bottom + r.width + r.height).isFinite()) continue
         append("<a href=\"").append(XmlEscape.attribute(address)).append("\"><rect x=\"").append(r.left.n()).append("\" y=\"").append(r.bottom.n())
@@ -106,8 +106,6 @@ private fun linkMarkup(page: KitePage): String = buildString {
     }
 }
 
-/** False for an address that runs code or holds a document of its own, which a page from elsewhere must not put into a web site. */
-private fun isSafeAddress(address: String): Boolean {
-    val plain = address.filter { it > ' ' }.lowercase()
-    return plain.isNotEmpty() && listOf("javascript:", "vbscript:", "data:").none { plain.startsWith(it) }
-}
+/** [uri] for a link of the image, or null for one that runs a script. One without a scheme leads to a place next to the image. */
+private fun addressIn(uri: String): String? =
+    KiteDocumentPlan.addressOf(uri) ?: uri.filter { it > ' ' }.takeIf { it.isNotEmpty() && ':' !in it.substringBefore('/') }
