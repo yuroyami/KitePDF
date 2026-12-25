@@ -6,6 +6,7 @@ import io.github.yuroyami.kitepdf.PdfDocument
 import io.github.yuroyami.kitepdf.PdfPage
 import io.github.yuroyami.kitepdf.core.parser.IndirectResolver
 import io.github.yuroyami.kitepdf.core.KiteRectangle
+import io.github.yuroyami.kitepdf.core.kiteWarn
 import io.github.yuroyami.kitepdf.core.parser.fromPdfArray
 import io.github.yuroyami.kitepdf.core.parser.PdfArray
 import io.github.yuroyami.kitepdf.core.parser.PdfBoolean
@@ -358,6 +359,11 @@ internal class PageGrafter(private val editor: PdfEditor) {
             source.shared[number]?.let { return it }
             if (number in source.pageNumbers) return null
             val obj = missingAsNull { refs.resolve(PdfReference(number, 0)) } ?: return null
+            if (obj is PdfStream && source.document.isLocked(obj)) {
+                // A copy of the ciphertext would pass for the file itself (#1149).
+                kiteWarn { "merge: object $number is encrypted and its document was opened without the password, so it is left out" }
+                return null
+            }
             val dict = obj as? PdfDictionary
             val type = dict?.getName("Type", refs)
             if (type == "Pages" || type == "Catalog" || type == "StructTreeRoot" || type == "StructElem") return null
