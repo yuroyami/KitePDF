@@ -72,4 +72,51 @@ class ResourceReuseTest {
     private val image = "/Type /XObject /Subtype /Image /Width 8 /Height 8 /BitsPerComponent 8 /ColorSpace /DeviceGray"
     private fun page(content: String, vararg objects: Any) =
         PdfDocument.open(TestPdf.onePage(content, resources = "/XObject << /Im1 5 0 R >> /Font << /F1 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >>", extra = objects.toList()))
+
+    @Test
+    fun text_extraction_decodes_no_image() {
+        val inline = "q 10 0 0 10 80 80 cm BI /W 1 /H 1 /CS /G /BPC 8 /F /AHx ID 80> EI Q"
+        val text = "BT 3 Tr /F1 12 Tf 10 50 Td (Hidden words) Tj ET"
+        val document = page("q 100 0 0 100 0 0 cm /Im1 Do Q $inline $text", TestPdf.Stream("$image /Filter /FlateDecode", Zlib.encode(ByteArray(64))))
+        assertEquals("Hidden words", document.pages[0].structuredText.plainText.trim())
+        assertEquals(1, document.pages[0].search("words").size)
+        assertEquals(0, document.imageDecodeCount)
+    }
+
+    @Test
+    fun a_figure_that_is_an_image_keeps_its_place_in_the_reading_order() {
+        fun pdf(space: String) = PdfDocument.open(TestPdf.build(listOf(
+            "<< /Type /Catalog /Pages 2 0 R /MarkInfo << /Marked true >> /StructTreeRoot 6 0 R >>",
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /StructParents 0 /Resources << /XObject << /Im1 5 0 R >> >> /Contents 4 0 R >>",
+            TestPdf.stream("/Figure <</MCID 0>> BDC q 40 0 0 20 10 30 cm /Im1 Do Q EMC"),
+            TestPdf.Stream("/Type /XObject /Subtype /Image /Width 8 /Height 8 /BitsPerComponent 8 /ColorSpace $space", ByteArray(64)),
+            "<< /Type /StructTreeRoot /K 7 0 R /ParentTree << /Nums [0 [7 0 R]] >> >>",
+            "<< /Type /StructElem /S /Figure /P 6 0 R /Pg 3 0 R /Alt (A photo) /K 0 >>",
+        )))
+        val document = pdf("/DeviceGray")
+        val figure = document.pages[0].readingOrder().single()
+        assertEquals(KiteRole.IMAGE, figure.role)
+        assertEquals(KiteRectangle(10.0, 50.0, 50.0, 70.0), figure.bounds)
+        assertEquals(0, document.imageDecodeCount)
+        // An image in the colorant None paints nothing, so it marks no place (ISO 32000-1, 8.6.6.4).
+        val none = pdf("[/Separation /None /DeviceGray << /FunctionType 2 /Domain [0 1] /C0 [1] /C1 [0] /N 1 >>]")
+        assertEquals(null, none.pages[0].readingOrder().singleOrNull()?.bounds)
+    }
+
+    @Test
+    fun a_wrapped_canvas_passes_its_answer_on_and_a_painting_one_gets_the_samples() {
+        val document = page("/Im1 Do", TestPdf.Stream(image, ByteArray(64)))
+        val seen = ArrayList<KiteImageData>()
+        val places = object : KiteCanvas by NoopCanvas {
+            override val readsImageSamples: Boolean get() = false
+            override fun drawImage(image: KiteImageData, ctm: KiteMatrix, alpha: Double) { seen += image }
+        }
+        document.pages[0].renderTo(object : KiteCanvas by places {}, KiteMatrix.IDENTITY)
+        assertEquals(0, document.imageDecodeCount)
+        assertEquals(listOf(8, 8), seen.single().let { listOf(it.width, it.height) })
+        assertEquals(KiteImageData.Kind.UNKNOWN, seen.single().kind)
+        assertEquals(KiteImageData.Kind.RAW, document.draw().calls.filterIsInstance<RecordingCanvas.Call.Image>().single().image.kind)
+        assertEquals(1, document.imageDecodeCount)
+    }
 }

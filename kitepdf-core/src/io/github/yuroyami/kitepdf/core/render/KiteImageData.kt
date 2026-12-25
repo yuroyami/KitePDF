@@ -288,6 +288,15 @@ public class KiteImageData internal constructor(
     public companion object {
 
         /**
+         * An image of [width] by [height] pixels that was never decoded, of [Kind.UNKNOWN]. A renderer
+         * hands it to a canvas that only needs the place of an image ([KiteCanvas.readsImageSamples]).
+         */
+        public fun undecoded(width: Int, height: Int): KiteImageData = KiteImageData(
+            width = width, height = height, bitsPerComponent = 8, colorSpace = "DeviceGray",
+            kind = Kind.UNKNOWN, encodedBytes = ByteArray(0),
+        )
+
+        /**
          * Pull a stream from a /XObject /Image resource entry into a [KiteImageData].
          * [refs] (when provided) resolves indirect `/ColorSpace`, `/SMask` and
          * `/Mask` references; [fillColor] tints `/ImageMask` stencils (pass the

@@ -189,6 +189,8 @@ abstract interface io.github.yuroyami.kitepdf.core.filters/PdfFilter { // io.git
 }
 
 abstract interface io.github.yuroyami.kitepdf.core.render/KiteCanvas { // io.github.yuroyami.kitepdf.core.render/KiteCanvas|null[0]
+    open val readsImageSamples // io.github.yuroyami.kitepdf.core.render/KiteCanvas.readsImageSamples|{}readsImageSamples[0]
+        open fun <get-readsImageSamples>(): kotlin/Boolean // io.github.yuroyami.kitepdf.core.render/KiteCanvas.readsImageSamples.<get-readsImageSamples>|<get-readsImageSamples>(){}[0]
     open val recolors // io.github.yuroyami.kitepdf.core.render/KiteCanvas.recolors|{}recolors[0]
         open fun <get-recolors>(): kotlin/Boolean // io.github.yuroyami.kitepdf.core.render/KiteCanvas.recolors.<get-recolors>|<get-recolors>(){}[0]
     open val resolvesGlyphOutlines // io.github.yuroyami.kitepdf.core.render/KiteCanvas.resolvesGlyphOutlines|{}resolvesGlyphOutlines[0]
@@ -1411,6 +1413,7 @@ final class io.github.yuroyami.kitepdf.core.render/KiteImageData { // io.github.
         final fun fromEncodedImage(kotlin/ByteArray, kotlin/Boolean): io.github.yuroyami.kitepdf.core.render/KiteImageData? // io.github.yuroyami.kitepdf.core.render/KiteImageData.Companion.fromEncodedImage|fromEncodedImage(kotlin.ByteArray;kotlin.Boolean){}[0]
         final fun fromEncodedImage(kotlin/ByteArray, kotlin/Boolean, kotlin/Boolean): io.github.yuroyami.kitepdf.core.render/KiteImageData? // io.github.yuroyami.kitepdf.core.render/KiteImageData.Companion.fromEncodedImage|fromEncodedImage(kotlin.ByteArray;kotlin.Boolean;kotlin.Boolean){}[0]
         final fun swapsAxes(kotlin/ByteArray): kotlin/Boolean // io.github.yuroyami.kitepdf.core.render/KiteImageData.Companion.swapsAxes|swapsAxes(kotlin.ByteArray){}[0]
+        final fun undecoded(kotlin/Int, kotlin/Int): io.github.yuroyami.kitepdf.core.render/KiteImageData // io.github.yuroyami.kitepdf.core.render/KiteImageData.Companion.undecoded|undecoded(kotlin.Int;kotlin.Int){}[0]
     }
 }
 

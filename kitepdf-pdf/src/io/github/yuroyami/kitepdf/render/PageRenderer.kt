@@ -1079,6 +1079,25 @@ public class PageRenderer(
     }
 
     /**
+     * The image of [dict] with its size and no samples, for a canvas that only needs its place
+     * ([KiteCanvas.readsImageSamples], #1086), or null when it paints nothing: a Separation or
+     * DeviceN image of the colorant `None`, or a stencil in such a colour (ISO 32000-1, 8.6.6.4).
+     */
+    private fun undecodedImage(dict: PdfDictionary, s: GraphicsState, colorSpaces: Map<String, KiteColorSpace>): KiteImageData? {
+        fun value(name: String) = missingAsNull { dict[name]?.resolve(resolver) }
+        val stencil = (value("ImageMask") as? io.github.yuroyami.kitepdf.core.parser.PdfBoolean)?.value == true
+        val space = if (stencil) s.fillColorSpace else when (val declared = value("ColorSpace")) {
+            // Only these two families can paint nothing, and reading any other can cost a profile.
+            is PdfArray -> declared.takeIf { (it.getOrNull(0)?.resolve(resolver) as? PdfName)?.value in INK_SPACE_NAMES }
+                ?.let { runCatching { KiteColorSpace.resolve(it, resolver) }.getOrNull() }
+            is PdfName -> if (declared.value in DEVICE_SPACE_NAMES) null else colorSpaces[declared.value]
+            else -> null
+        }
+        if (space?.paintsNothing == true) return null
+        return KiteImageData.undecoded(value("Width").toDouble().toInt(), value("Height").toDouble().toInt())
+    }
+
+    /**
      * Decode an inline image captured verbatim as `BI … ID <data> EI` (§8.9.7).
      * Parses the abbreviated dictionary, slices the raw data, and builds an
      * [KiteImageData] driven through the normal raster path. The fill colour of [s]
@@ -1102,6 +1121,7 @@ public class PageRenderer(
             if (tok !is io.github.yuroyami.kitepdf.core.parser.Token.Name) return null
             entries[normalizeInlineKey(tok.value)] = runCatching { parser.readObject() }.getOrNull() ?: return null
         }
+        if (!canvas.readsImageSamples) return undecodedImage(PdfDictionary(entries), s, colorSpaces)
         var dataStart = reader.pos()
         val w0 = if (dataStart < blob.size) blob[dataStart].toInt() and 0xFF else -1
         if (w0 == ' '.code || w0 == '\n'.code || w0 == '\r'.code || w0 == '\t'.code) dataStart++
@@ -1792,8 +1812,12 @@ public class PageRenderer(
     }
 
     private fun paintImageXObject(slot: XObjectSlot, state: GraphicsStack, res: StreamResources) {
-        val image = decodeImageCached(slot, state.current.fillColor, res.colorSpaces)
-            .withIntent(imageIntent(slot.stream.dict, state.current), state.current.blackPointCompensation)
+        val image = if (!canvas.readsImageSamples) {
+            undecodedImage(slot.stream.dict, state.current, res.colorSpaces) ?: return
+        } else {
+            decodeImageCached(slot, state.current.fillColor, res.colorSpaces)
+                .withIntent(imageIntent(slot.stream.dict, state.current), state.current.blackPointCompensation)
+        }
         if (paintsNothing(image, state.current)) return
         // The image's own soft mask takes the place of the current one (Table 89, #1076).
         val masked = if (hasOwnSoftMask(slot.stream.dict)) state.current.copy(softMask = null, softMaskCtm = null) else state.current
@@ -2799,6 +2823,10 @@ public class PageRenderer(
      * delegates with `by` sends the other overload past itself (#290).
      */
     private fun paintImage(image: KiteImageData, s: GraphicsState) {
+        if (!canvas.readsImageSamples) {
+            canvas.drawImage(image, s.ctm, s.fillAlpha)
+            return
+        }
         if (image.isImageMask && s.fillPattern != null) {
             paintStencilPattern(image, s)
             return
@@ -3735,6 +3763,9 @@ public class PageRenderer(
 
         /** The names of the device colour spaces an inline image can give, abbreviations included. */
         private val DEVICE_SPACE_NAMES = setOf("DeviceGray", "G", "DeviceRGB", "RGB", "DeviceCMYK", "CMYK")
+
+        /** The families whose colorant can be `None`. */
+        private val INK_SPACE_NAMES = setOf("Separation", "DeviceN")
         private val DEVICE_SPACES = setOf(KiteColorSpace.DeviceGray, KiteColorSpace.DeviceRGB, KiteColorSpace.DeviceCMYK)
 
         /** Clips a page may have active at once. A real page stays far below it (#335). */
