@@ -2682,18 +2682,33 @@ public class PageRenderer(
         fun reachesForm(dict: PdfDictionary, objectNumber: Long? = null): Boolean {
             if (form(dict, objectNumber)) return true
             if (objectNumber != null) seen[objectNumber] = null
-            return reaches(missingAsNull { dict.getDict("Resources", resolver) } ?: pageResources, owner = objectNumber)
+            val shared = sharedResources(dict)
+            if (shared != null) {
+                known?.get(shared)?.let { reached ->
+                    if (objectNumber != null) known[objectNumber] = reached
+                    return reached
+                }
+                seen[shared] = objectNumber
+            }
+            return reaches(missingAsNull { dict.getDict("Resources", resolver) } ?: pageResources, owner = shared ?: objectNumber)
         }
+
+        /**
+         * The object number of the resource dictionary of [dict], when it names one by reference. Many forms
+         * can share one, and a scan looks into it once for all of them.
+         */
+        private fun sharedResources(dict: PdfDictionary): Long? = (dict["Resources"] as? PdfReference)?.let { -2 - it.objectNumber }
 
         /** Whether [resources] of [owner] reach one, of which only the entries in [named] count when it is not null. */
         fun reaches(resources: PdfDictionary?, named: Set<String>? = null, owner: Long? = null): Boolean {
             if (resources == null) return false
             if (resources === pageResources && named == null) seen[PAGE_RESOURCES] = owner
             pending.addLast(resources to owner)
+            var looked = 0
             var names = named
             while (pending.isNotEmpty()) {
                 val (next, of) = pending.removeLast()
-                if (holds(next, of, names)) {
+                if (++looked > MAX_BLEND_SCAN || holds(next, of, names)) {
                     // Every object on the way to it reaches it too.
                     var n = of
                     while (n != null && known != null && known.put(n, true) != true) n = seen[n]
@@ -2722,9 +2737,18 @@ public class PageRenderer(
                 } == true
             // The resources of the page count once: a second stream that borrows them adds nothing.
             fun look(dict: PdfDictionary, number: Long?): Boolean {
+                val shared = sharedResources(dict)
+                if (shared != null) {
+                    known?.get(shared)?.let { reached ->
+                        if (reached && number != null) known[number] = true
+                        return reached
+                    }
+                    if (shared in seen) return false
+                }
                 val own = missingAsNull { dict.getDict("Resources", resolver) }
                 if (own != null) {
-                    pending.addLast(own to (number ?: owner))
+                    if (shared != null) seen[shared] = number ?: owner
+                    pending.addLast(own to (shared ?: number ?: owner))
                 } else if (PAGE_RESOURCES !in seen) {
                     seen[PAGE_RESOURCES] = number ?: owner
                     pageResources?.let { pending.addLast(it to (number ?: owner)) }
@@ -3694,7 +3718,7 @@ public class PageRenderer(
         val PAPER_NEUTRAL_MODES = setOf("Normal", "Compatible", "Multiply", "Darken")
 
         /** The most objects that a [BlendScan] looks into. */
-        const val MAX_BLEND_SCAN = 5000
+        const val MAX_BLEND_SCAN = 10_000
 
         /** Stands for the resources of the page among object numbers. */
         const val PAGE_RESOURCES = -1L

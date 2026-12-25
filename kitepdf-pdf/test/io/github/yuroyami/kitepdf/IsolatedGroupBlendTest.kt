@@ -52,7 +52,10 @@ class IsolatedGroupBlendTest {
         assertEquals(listOf(false), calls.filterIsInstance<RecordingCanvas.Call.PushGroup>().map { it.isolated })
     }
 
-    /** Groups that share one resource dictionary are each looked into once, not once for each group. */
+    /**
+     * Groups that share one resource dictionary are each looked into once, not once for each group. The calls
+     * are recorded and not painted, since 4,000 layers take minutes in a debug build.
+     */
     @Test
     fun a_shared_dictionary_is_scanned_once() {
         val count = 4000
@@ -62,8 +65,42 @@ class IsolatedGroupBlendTest {
             listOf(shared) + List(count) { form("0 0.8 0 rg 0 0 100 100 re f", "$isolated /Resources 5 0 R") },
         )
         val start = TimeSource.Monotonic.markNow()
-        RasterPage(page).expect(0x00CC00, 50, 50, "the last form")
+        val groups = TestPdf.calls(page).filterIsInstance<RecordingCanvas.Call.PushGroup>()
+        assertEquals(List(count) { false }, groups.map { it.isolated }, "groups")
         assertTrue(start.elapsedNow().inWholeSeconds < 20, "took ${start.elapsedNow()}")
+    }
+
+    /** The same with a blend mode in the dictionary, which every group that shares it reaches. */
+    @Test
+    fun a_shared_dictionary_with_a_blend_mode_isolates_every_group() {
+        val count = 50
+        val names = (0 until count).joinToString(" ") { "/X$it ${6 + it} 0 R" }
+        val page = smallPage(
+            (0 until count).joinToString(" ") { "/X$it Do" }, "/XObject << $names >>",
+            listOf("<< /XObject << $names >> $multiply >>") + List(count) { form("0 0.8 0 rg 0 0 100 100 re f", "$isolated /Resources 5 0 R") },
+        )
+        val groups = TestPdf.calls(page).filterIsInstance<RecordingCanvas.Call.PushGroup>()
+        assertEquals(count, groups.count { it.isolated && it.bbox.right <= 100.0 }, "isolated groups")
+    }
+
+    /** In a broken file, a font and the resources of a form can have one number. The form still borrows from the page. */
+    @Test
+    fun resources_with_the_number_of_another_object_do_not_hide_a_blend_mode() {
+        fun page(own: String, inner: String) = smallPage("$orange /X Do", "/XObject << /X 5 0 R >> $multiply", listOf(
+            form("/Y Do", "$isolated /Resources << $own /XObject << /Y 6 0 R >> >>"), form(green, inner),
+        ))
+        RasterPage(page("/Font << /F 9 0 R >>", "/Resources 9 0 R")).expect(0x00CC00, 50, 50, "a missing object")
+        RasterPage(page("", "/Resources 6 0 R")).expect(0x00CC00, 50, 50, "a form that is its own resources")
+    }
+
+    /** A font that is written in the dictionary that its own resources name holds no number, so only a count ends the ring. */
+    @Test
+    fun a_ring_of_direct_resources_ends() {
+        val font = "/Subtype /Type3 /FontMatrix [0.001 0 0 0.001 0 0] /FontBBox [0 0 1 1] /CharProcs << >> /Encoding << >> /Resources << /Font 5 0 R >>"
+        val page = smallPage("$orange /X Do", "/Font 5 0 R /XObject << /X 6 0 R >>", listOf(
+            "<< /T << /Type /Font $font >> >>", form("0 0.8 0 rg 0 0 100 100 re f", isolated),
+        ))
+        RasterPage(page).expect(0x00CC00, 50, 50, "the form")
     }
 
     /** The mode is found at the end of a chain, and each group of the chain is isolated by it. */
