@@ -128,6 +128,8 @@ final class io.github.yuroyami.kitepdf.xps/XpsBuilder { // io.github.yuroyami.ki
 }
 
 final class io.github.yuroyami.kitepdf.xps/XpsCanvas : io.github.yuroyami.kitepdf.core.render/KiteCanvas { // io.github.yuroyami.kitepdf.xps/XpsCanvas|null[0]
+    final val recolors // io.github.yuroyami.kitepdf.xps/XpsCanvas.recolors|{}recolors[0]
+        final fun <get-recolors>(): kotlin/Boolean // io.github.yuroyami.kitepdf.xps/XpsCanvas.recolors.<get-recolors>|<get-recolors>(){}[0]
     final val resolvesGlyphOutlines // io.github.yuroyami.kitepdf.xps/XpsCanvas.resolvesGlyphOutlines|{}resolvesGlyphOutlines[0]
         final fun <get-resolvesGlyphOutlines>(): kotlin/Boolean // io.github.yuroyami.kitepdf.xps/XpsCanvas.resolvesGlyphOutlines.<get-resolvesGlyphOutlines>|<get-resolvesGlyphOutlines>(){}[0]
 
