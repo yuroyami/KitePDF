@@ -311,7 +311,11 @@ public class EpubEditor internal constructor(internal val changes: BookChanges) 
         return out.toByteArray()
     }
 
-    /** [save] into [sink], without the whole file in memory. */
+    /**
+     * [save] into [sink], without the whole file in memory. Do not write over the file that the book
+     * was opened from: its files are read while the new book is written. Write to another file and
+     * put it in the place of the old one afterwards.
+     */
     public fun saveTo(sink: KiteByteSink) {
         ContentCheck(book).run()
         book.write(sink)

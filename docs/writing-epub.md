@@ -141,6 +141,8 @@ Paths are those of the zip file, such as `EPUB/images/map.png`. That goes for th
 - An `identifier` that changes gives obfuscated fonts their new key.
 - `replaceResource` answers the name of the file, which changes when the new bytes are of another type: a PNG in the place of a JPEG cannot be called `.jpg`.
 
+`saveTo` writes the book in pieces, for one larger than the heap. Do not write over the file that the book was opened from: its files are read while the new one is written, so both would be lost.
+
 ### Joining and splitting books
 
 ```kotlin
