@@ -36,6 +36,8 @@ internal class SvgTimeline private constructor(
         internal val values: MutableMap<String, MutableList<Use>>,
         internal val base: (String) -> Any?,
         internal val sheet: List<CssAnimation>,
+        /** False for an element that nobody can see at any time, such as one in a definition that nothing uses. It moves, and no frame is drawn for it (#1412). */
+        internal val isSeen: Boolean = true,
     )
 
     /** What the time gives one element: attributes and properties as they are written, and a transform. */
@@ -191,7 +193,7 @@ internal class SvgTimeline private constructor(
     fun nextChange(time: Long): Long? = lock.withLock {
         schedule.advance(time)
         var next = SMIL_INDEFINITE
-        for (target in targets) {
+        for (target in targets) if (target.isSeen) {
             for (list in target.values.values) for (use in list) {
                 next = minOf(next, schedule.nextEvent(use.index, time))
                 next = minOf(next, nextInside(use, time))
@@ -227,7 +229,7 @@ internal class SvgTimeline private constructor(
             val whole = SmilSchedule(timed, inputs)
             if (!whole.settle()) return@lazy null
             var last = 0L
-            for (target in targets) {
+            for (target in targets) if (target.isSeen) {
                 for (list in target.values.values) for (use in list) {
                     for (interval in whole.intervals(use.index)) {
                         last = maxOf(last, interval.begin)
@@ -468,9 +470,46 @@ internal class SvgTimeline private constructor(
                     el, effects[el] ?: LinkedHashMap(),
                     base = { name -> known.getOrPut(name) { base(el, name, style) } },
                     sheet = styled[el].orEmpty(),
+                    isSeen = isSeen(el) { e -> effects[e]?.containsKey("display") == true || e in styled },
                 )
             }
             return SvgTimeline(root, timed, inputs, targets, styled)
+        }
+
+        /** What the attributes and the sheets lead to with a `#`, or null when an escape in one keeps this from telling. */
+        private val references: Set<String>? by lazy {
+            val out = HashSet<String>()
+            fun read(text: String): Boolean {
+                var at = text.indexOf('#')
+                while (at >= 0) {
+                    var end = at + 1
+                    while (end < text.length && !text[end].isWhitespace() && text[end] !in "\"');,") end++
+                    if (text.indexOfAny(charArrayOf('%', '\\'), at + 1).let { it in 0 until end }) return false
+                    out += text.substring(at + 1, end)
+                    at = text.indexOf('#', end)
+                }
+                return true
+            }
+            val readable = all.all { e ->
+                e.attrs.values.all(::read) && (e.tag != "style" || e.children.all { it !is KiteXmlNode.Text || read(it.text) })
+            }
+            out.takeIf { readable }
+        }
+
+        /** Whether [el] can show: not in what is drawn only where something refers to it, when nothing does, and in nothing with `display: none`, unless [mayShow] says that this can change. */
+        private fun isSeen(el: KiteXmlNode.Element, mayShow: (KiteXmlNode.Element) -> Boolean): Boolean {
+            var e = el
+            while (true) {
+                val defines = e.tag in SvgGeometry.NEVER_DRAWN
+                // `display` says nothing about a definition, a stop of a gradient or a step of a filter (SVG 2, 5.8 and 14.2.4).
+                if (!defines && e.tag != "stop" && !e.tag.startsWith("fe") && !mayShow(e) && geometry.styleOf(e, "display")?.trim() == "none") return false
+                // Another SVG of the same book can refer to every id.
+                val id = e.attrs["id"]
+                if (id != null && (host != null || references?.contains(id) != false)) return true
+                if (defines) return false
+                if (e === root) return true
+                e = e.parent ?: return true
+            }
         }
 
         private fun base(el: KiteXmlNode.Element, name: String, style: Map<String, String>): Any? = when (name) {

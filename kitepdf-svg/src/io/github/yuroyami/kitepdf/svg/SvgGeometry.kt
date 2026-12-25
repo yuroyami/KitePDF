@@ -784,7 +784,7 @@ public class SvgGeometry(
 
         private val MARKED = setOf("path", "line", "polyline", "polygon")
         private val GRAPHICS = setOf("path", "rect", "circle", "ellipse", "line", "polyline", "polygon", "text", "image", "use")
-        private val NEVER_DRAWN = setOf(
+        internal val NEVER_DRAWN = setOf(
             "defs", "symbol", "marker", "clippath", "mask", "pattern", "lineargradient", "radialgradient", "filter", "title", "desc", "metadata", "style", "script",
         )
 

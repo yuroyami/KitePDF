@@ -55,6 +55,27 @@ class SvgMotionTest {
         assertEquals(listOf(0, 25, 50, 75, 100), listOf(0L, 250L, 500L, 750L, 1_000L).map { css.lefts(it).single() })
     }
 
+    /** A page rests while only something moves that nobody can see (#1412). */
+    @Test
+    fun what_nobody_can_see_asks_for_no_frame() {
+        val move = "<animate attributeName='x' from='0' to='100' dur='1s' repeatCount='indefinite'/>"
+        val shape = "<rect id='r' width='10' height='10'>$move</rect>"
+        val turn = "<linearGradient id='g'><stop offset='0' stop-color='red'><animate attributeName='stop-color' to='blue' dur='1s' repeatCount='indefinite'/></stop></linearGradient>"
+        for (unseen in listOf(
+            "<defs>$shape</defs>", "<symbol id='s'>$shape</symbol><rect id='x' fill='#fff' width='5' height='5'/>", "<g display='none'>$shape</g>", "<g style='display:none'>$shape</g>",
+            "<style>.a{display:none}</style><g class='a'>$shape</g>", "<defs>$turn</defs><rect fill='url(#h)' width='5' height='5'/>", "<rect id='r' display='none'>$move</rect><use href='#r'/>",
+        )) motion(unseen).let { assertNull(it.nextChange(0), unseen); assertEquals(0L, it.durationMillis, unseen) }
+        for (seen in listOf(
+            shape, "<defs>$shape</defs><use href='#r'/>", "<symbol id='s'>$shape</symbol><use xlink:href='#s'/>", "<g display='none'>$shape</g><use href='#r'/>",
+            "$turn<rect fill='url(#g)' width='5' height='5'/>", "$turn<style>rect{fill:url(\"#g\")}</style><rect width='5' height='5'/>", "<linearGradient id='g' display='none'><stop><animate attributeName='offset' to='1' dur='9s'/></stop></linearGradient><rect style='fill:url(#g)' width='5' height='5'/>",
+            "<defs>$shape</defs><use href='#%72'/>", "<g display='none'><set attributeName='display' to='inline' begin='2s'/>$shape</g>", "<defs>$shape</defs><use><set attributeName='href' to='#r'/></use>",
+        )) assertNotNull(motion(seen).nextChange(0), seen)
+        // What waits for something hidden still hears of it.
+        val chained = motion("<defs><rect><animate id='a' attributeName='x' to='5' dur='2s'/></rect></defs><rect width='10' height='10'><set attributeName='x' to='40' begin='a.end'/></rect>")
+        assertEquals(2_000L, chained.nextChange(0))
+        assertEquals(40, chained.lefts(2_000).single())
+    }
+
     @Test
     fun a_tap_starts_what_waits_for_it_and_leaves_the_motion_before_as_it_was() {
         val before = motion(slide("begin='click' fill='freeze'"))
