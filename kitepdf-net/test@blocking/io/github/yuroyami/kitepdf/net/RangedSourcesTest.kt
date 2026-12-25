@@ -181,11 +181,18 @@ class RangedSourcesTest {
             },
         )
         val doc = assertIs<PdfDocument>(KiteDoc.openUrlRanged("https://example.org/a.pdf", client))
+        val page = doc.pages[1]
         failing = true
-        val first = doc.pages[1].extractText()
+        val first = page.extractText()
         assertEquals(1, failed, "a request failed")
         assertTrue(first != expected[1], "the failed request damaged nothing, so the test shows nothing")
         assertEquals(expected[1], doc.pages[1].extractText())
+
+        // When the request for the page itself fails, the walk of the page tree asks again at once.
+        val other = assertIs<PdfDocument>(KiteDoc.openUrlRanged("https://example.org/a.pdf", client))
+        failing = true
+        assertEquals(expected[1], other.pages[1].extractText())
+        assertEquals(2, failed, "a request failed")
     }
 
     /** [count] pages, each object in front of its content and an image of 66 KB, with the page tree at the end, as FPDF writes them. */
