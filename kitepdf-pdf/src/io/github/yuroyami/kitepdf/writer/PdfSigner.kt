@@ -90,8 +90,8 @@ public class PdfSigner(
      * and its `/Lock` becomes the FieldMDP reference of the signature (ISO 32000-1, 12.7.4.5 and
      * 12.8.2.4; #1110).
      *
-     * @throws IllegalArgumentException when the field [fieldName] is signed or is no signature
-     *   field, since two fields of one full name are one field (12.7.3.2), and when a new field's
+     * @throws IllegalArgumentException when the field [fieldName] is signed, has fields under it or is
+     *   no signature field, since two fields of one full name are one field (12.7.3.2), and when a new field's
      *   name holds a period, which separates the names of a parent and its child there.
      */
     public fun prepareSignature(fieldName: String, rect: KiteRectangle? = null, pageIndex: Int = 0): Unit =
@@ -113,7 +113,7 @@ public class PdfSigner(
         prepare(fieldName.ifEmpty { freeTimestampName() }, null, pageIndex, Options(), timestamp = true)
 
     private fun freeTimestampName(): String {
-        val taken = doc.formFields.mapTo(HashSet()) { it.fullyQualifiedName }
+        val taken = doc.formFields.flatMapTo(HashSet()) { listOf(it.fullyQualifiedName, it.fullyQualifiedName.substringBefore('.')) }
         return (1..taken.size + 1).map { if (it == 1) "DocTimeStamp" else "DocTimeStamp$it" }.first { it !in taken }
     }
 
@@ -122,6 +122,7 @@ public class PdfSigner(
         val named = doc.formFields.filter { it.fullyQualifiedName == name }
         named.firstOrNull { it.type != PdfFormField.FieldType.Signature }?.let { throw IllegalArgumentException("The field \"$name\" is no signature field but a ${it.type} field") }
         require(named.none { it.fieldDict["V"]?.resolve(doc) is PdfDictionary }) { "The field \"$name\" is signed already" }
+        require(doc.formFields.none { it.fullyQualifiedName.startsWith("$name.") }) { "The field \"$name\" is a group of fields, so it cannot be signed" }
         val field = named.firstOrNull()
         if (field != null) {
             requireNotNull(field.fieldReference) { "The field \"$name\" is no indirect object, so it cannot be signed" }
