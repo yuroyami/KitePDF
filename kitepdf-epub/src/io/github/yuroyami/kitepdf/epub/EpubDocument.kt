@@ -2835,7 +2835,7 @@ public class EpubPage internal constructor(
                 if (scope.kind == EffectKind.TRANSFORM) {
                     saved += ctm
                     ctm = ctm.concat(yUpMatrix(displayTransform(page, scope.box) ?: KiteMatrix.IDENTITY))
-                } else openEffect(page, canvas, ctm, scope)
+                } else openEffect(page, canvas, ctm, deviceCtm, scope)
             },
             end = { scope -> if (scope.kind == EffectKind.TRANSFORM) ctm = saved.removeAt(saved.lastIndex) else closeEffect(canvas, scope) },
             image = { box -> paintImageBox(page, box, canvas, ctm, cancellation) },
@@ -2961,7 +2961,7 @@ public class EpubPage internal constructor(
             page, cancellation,
             deco = { box -> paintBox(page, box, canvas, deviceCtm) },
             line = ::paintLine,
-            begin = { scope -> openEffect(page, canvas, deviceCtm, scope) },
+            begin = { scope -> openEffect(page, canvas, deviceCtm, deviceCtm, scope) },
             end = { scope -> closeEffect(canvas, scope) },
             image = { box -> paintImageBox(page, box, canvas, deviceCtm, cancellation) },
         )
@@ -3135,9 +3135,10 @@ public class EpubPage internal constructor(
 
     /**
      * Opens [scope]'s effect: a clip to the padding box of its box with the corners inside its
-     * border, or a group over the page with the box's opacity.
+     * border, or a group over the page with the box's opacity. [ctm] is the matrix of the box, with
+     * the transforms around it, and [pageCtm] the one of the page.
      */
-    private fun openEffect(page: PageRender, canvas: KiteCanvas, ctm: KiteMatrix, scope: EffectScope) {
+    private fun openEffect(page: PageRender, canvas: KiteCanvas, ctm: KiteMatrix, pageCtm: KiteMatrix, scope: EffectScope) {
         if (scope.clip) {
             val place = placeOf(page, scope.box)
             val b = place.borders
@@ -3145,9 +3146,10 @@ public class EpubPage internal constructor(
             val path = KitePath.Builder().apply { roundedRect(area.left, area.bottom, area.right, area.top, radii) }.build()
             canvas.pushClip(path, ctm, evenOdd = false)
         } else {
-            // The group spans the page, since content can reach outside its box.
+            // The group spans the page, since content can reach outside its box. The page stays where it is
+            // when a transform moves the box (#1413).
             canvas.beginTransparencyGroup(
-                KiteRectangle(0.0, 0.0, displayWidth, displayHeight), ctm,
+                KiteRectangle(0.0, 0.0, displayWidth, displayHeight), pageCtm,
                 isolated = true, knockout = false, alpha = scope.box.style.opacity, blendMode = KiteBlendMode.Normal,
             )
         }
