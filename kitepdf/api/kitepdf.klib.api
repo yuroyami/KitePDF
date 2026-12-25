@@ -87,30 +87,6 @@ final class io.github.yuroyami.kitepdf.writer/PdfListScope { // io.github.yuroya
     final fun item(kotlin/Function1<io.github.yuroyami.kitepdf.writer/PdfLayoutScope, kotlin/Unit>) // io.github.yuroyami.kitepdf.writer/PdfListScope.item|item(kotlin.Function1<io.github.yuroyami.kitepdf.writer.PdfLayoutScope,kotlin.Unit>){}[0]
 }
 
-final class io.github.yuroyami.kitepdf.writer/PdfPageSize { // io.github.yuroyami.kitepdf.writer/PdfPageSize|null[0]
-    constructor <init>(kotlin/Double, kotlin/Double) // io.github.yuroyami.kitepdf.writer/PdfPageSize.<init>|<init>(kotlin.Double;kotlin.Double){}[0]
-
-    final val height // io.github.yuroyami.kitepdf.writer/PdfPageSize.height|{}height[0]
-        final fun <get-height>(): kotlin/Double // io.github.yuroyami.kitepdf.writer/PdfPageSize.height.<get-height>|<get-height>(){}[0]
-    final val width // io.github.yuroyami.kitepdf.writer/PdfPageSize.width|{}width[0]
-        final fun <get-width>(): kotlin/Double // io.github.yuroyami.kitepdf.writer/PdfPageSize.width.<get-width>|<get-width>(){}[0]
-
-    final fun landscape(): io.github.yuroyami.kitepdf.writer/PdfPageSize // io.github.yuroyami.kitepdf.writer/PdfPageSize.landscape|landscape(){}[0]
-
-    final object Companion { // io.github.yuroyami.kitepdf.writer/PdfPageSize.Companion|null[0]
-        final val A3 // io.github.yuroyami.kitepdf.writer/PdfPageSize.Companion.A3|{}A3[0]
-            final fun <get-A3>(): io.github.yuroyami.kitepdf.writer/PdfPageSize // io.github.yuroyami.kitepdf.writer/PdfPageSize.Companion.A3.<get-A3>|<get-A3>(){}[0]
-        final val A4 // io.github.yuroyami.kitepdf.writer/PdfPageSize.Companion.A4|{}A4[0]
-            final fun <get-A4>(): io.github.yuroyami.kitepdf.writer/PdfPageSize // io.github.yuroyami.kitepdf.writer/PdfPageSize.Companion.A4.<get-A4>|<get-A4>(){}[0]
-        final val A5 // io.github.yuroyami.kitepdf.writer/PdfPageSize.Companion.A5|{}A5[0]
-            final fun <get-A5>(): io.github.yuroyami.kitepdf.writer/PdfPageSize // io.github.yuroyami.kitepdf.writer/PdfPageSize.Companion.A5.<get-A5>|<get-A5>(){}[0]
-        final val Legal // io.github.yuroyami.kitepdf.writer/PdfPageSize.Companion.Legal|{}Legal[0]
-            final fun <get-Legal>(): io.github.yuroyami.kitepdf.writer/PdfPageSize // io.github.yuroyami.kitepdf.writer/PdfPageSize.Companion.Legal.<get-Legal>|<get-Legal>(){}[0]
-        final val Letter // io.github.yuroyami.kitepdf.writer/PdfPageSize.Companion.Letter|{}Letter[0]
-            final fun <get-Letter>(): io.github.yuroyami.kitepdf.writer/PdfPageSize // io.github.yuroyami.kitepdf.writer/PdfPageSize.Companion.Letter.<get-Letter>|<get-Letter>(){}[0]
-    }
-}
-
 final class io.github.yuroyami.kitepdf.writer/PdfParagraph { // io.github.yuroyami.kitepdf.writer/PdfParagraph|null[0]
     constructor <init>(kotlin/Int, kotlin/Double, kotlin/Double, kotlin/String) // io.github.yuroyami.kitepdf.writer/PdfParagraph.<init>|<init>(kotlin.Int;kotlin.Double;kotlin.Double;kotlin.String){}[0]
 
@@ -170,20 +146,7 @@ final class io.github.yuroyami.kitepdf.writer/PdfTextStyle { // io.github.yuroya
     final val underline // io.github.yuroyami.kitepdf.writer/PdfTextStyle.underline|{}underline[0]
         final fun <get-underline>(): kotlin/Boolean // io.github.yuroyami.kitepdf.writer/PdfTextStyle.underline.<get-underline>|<get-underline>(){}[0]
 
-    final fun component1(): kotlin/Double // io.github.yuroyami.kitepdf.writer/PdfTextStyle.component1|component1(){}[0]
-    final fun component10(): kotlin/Boolean // io.github.yuroyami.kitepdf.writer/PdfTextStyle.component10|component10(){}[0]
-    final fun component2(): io.github.yuroyami.kitepdf.writer/PdfFontFamily // io.github.yuroyami.kitepdf.writer/PdfTextStyle.component2|component2(){}[0]
-    final fun component3(): kotlin/Boolean // io.github.yuroyami.kitepdf.writer/PdfTextStyle.component3|component3(){}[0]
-    final fun component4(): kotlin/Boolean // io.github.yuroyami.kitepdf.writer/PdfTextStyle.component4|component4(){}[0]
-    final fun component5(): io.github.yuroyami.kitepdf.core.render/RgbColor // io.github.yuroyami.kitepdf.writer/PdfTextStyle.component5|component5(){}[0]
-    final fun component6(): io.github.yuroyami.kitepdf.writer/TextAlign // io.github.yuroyami.kitepdf.writer/PdfTextStyle.component6|component6(){}[0]
-    final fun component7(): kotlin/Double // io.github.yuroyami.kitepdf.writer/PdfTextStyle.component7|component7(){}[0]
-    final fun component8(): kotlin/Boolean // io.github.yuroyami.kitepdf.writer/PdfTextStyle.component8|component8(){}[0]
-    final fun component9(): kotlin/String? // io.github.yuroyami.kitepdf.writer/PdfTextStyle.component9|component9(){}[0]
     final fun copy(kotlin/Double = ..., io.github.yuroyami.kitepdf.writer/PdfFontFamily = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., io.github.yuroyami.kitepdf.core.render/RgbColor = ..., io.github.yuroyami.kitepdf.writer/TextAlign = ..., kotlin/Double = ..., kotlin/Boolean = ..., kotlin/String? = ..., kotlin/Boolean = ...): io.github.yuroyami.kitepdf.writer/PdfTextStyle // io.github.yuroyami.kitepdf.writer/PdfTextStyle.copy|copy(kotlin.Double;io.github.yuroyami.kitepdf.writer.PdfFontFamily;kotlin.Boolean;kotlin.Boolean;io.github.yuroyami.kitepdf.core.render.RgbColor;io.github.yuroyami.kitepdf.writer.TextAlign;kotlin.Double;kotlin.Boolean;kotlin.String?;kotlin.Boolean){}[0]
-    final fun equals(kotlin/Any?): kotlin/Boolean // io.github.yuroyami.kitepdf.writer/PdfTextStyle.equals|equals(kotlin.Any?){}[0]
-    final fun hashCode(): kotlin/Int // io.github.yuroyami.kitepdf.writer/PdfTextStyle.hashCode|hashCode(){}[0]
-    final fun toString(): kotlin/String // io.github.yuroyami.kitepdf.writer/PdfTextStyle.toString|toString(){}[0]
 }
 
 final class io.github.yuroyami.kitepdf.writer/ShapedFont : io.github.yuroyami.kitepdf.writer/PdfTextFont { // io.github.yuroyami.kitepdf.writer/ShapedFont|null[0]
@@ -242,7 +205,7 @@ final const val io.github.yuroyami.kitepdf.document/DEFAULT_MAX_LOCAL_DOCUMENT_B
 
 final fun (io.github.yuroyami.kitepdf.writer/ContentStreamBuilder).io.github.yuroyami.kitepdf.writer/paragraph(io.github.yuroyami.kitepdf.writer/ShapedFont, kotlin/Double, kotlin/Double, kotlin/Double, kotlin/Double, kotlin/Double, kotlin/String, io.github.yuroyami.kitepdf.writer/TextAlign = ..., kotlin/Double = ..., kotlin/String? = ..., io.github.yuroyami.kitepdf.writer/TextDirection = ...): io.github.yuroyami.kitepdf.writer/PdfParagraph // io.github.yuroyami.kitepdf.writer/paragraph|paragraph@io.github.yuroyami.kitepdf.writer.ContentStreamBuilder(io.github.yuroyami.kitepdf.writer.ShapedFont;kotlin.Double;kotlin.Double;kotlin.Double;kotlin.Double;kotlin.Double;kotlin.String;io.github.yuroyami.kitepdf.writer.TextAlign;kotlin.Double;kotlin.String?;io.github.yuroyami.kitepdf.writer.TextDirection){}[0]
 final fun (io.github.yuroyami.kitepdf.writer/ContentStreamBuilder).io.github.yuroyami.kitepdf.writer/shapedText(io.github.yuroyami.kitepdf.writer/ShapedFont, kotlin/Double, kotlin/Double, kotlin/Double, kotlin/String, io.github.yuroyami.kitepdf.writer/TextDirection = ...): kotlin/Double // io.github.yuroyami.kitepdf.writer/shapedText|shapedText@io.github.yuroyami.kitepdf.writer.ContentStreamBuilder(io.github.yuroyami.kitepdf.writer.ShapedFont;kotlin.Double;kotlin.Double;kotlin.Double;kotlin.String;io.github.yuroyami.kitepdf.writer.TextDirection){}[0]
-final fun io.github.yuroyami.kitepdf.writer/pdfDocument(io.github.yuroyami.kitepdf.writer/PdfPageSize = ..., kotlin/Double = ..., io.github.yuroyami.kitepdf.writer/PdfTextStyle = ..., kotlin/String? = ..., kotlin/String? = ..., kotlin/String? = ..., kotlin/Function1<io.github.yuroyami.kitepdf.writer/PdfDocumentScope, kotlin/Unit>): kotlin/ByteArray // io.github.yuroyami.kitepdf.writer/pdfDocument|pdfDocument(io.github.yuroyami.kitepdf.writer.PdfPageSize;kotlin.Double;io.github.yuroyami.kitepdf.writer.PdfTextStyle;kotlin.String?;kotlin.String?;kotlin.String?;kotlin.Function1<io.github.yuroyami.kitepdf.writer.PdfDocumentScope,kotlin.Unit>){}[0]
+final fun io.github.yuroyami.kitepdf.writer/pdfDocument(io.github.yuroyami.kitepdf.core/KitePaperSize = ..., kotlin/Double = ..., io.github.yuroyami.kitepdf.writer/PdfTextStyle = ..., kotlin/String? = ..., kotlin/String? = ..., kotlin/String? = ..., kotlin/Function1<io.github.yuroyami.kitepdf.writer/PdfDocumentScope, kotlin/Unit>): kotlin/ByteArray // io.github.yuroyami.kitepdf.writer/pdfDocument|pdfDocument(io.github.yuroyami.kitepdf.core.KitePaperSize;kotlin.Double;io.github.yuroyami.kitepdf.writer.PdfTextStyle;kotlin.String?;kotlin.String?;kotlin.String?;kotlin.Function1<io.github.yuroyami.kitepdf.writer.PdfDocumentScope,kotlin.Unit>){}[0]
 
 // Targets: [native]
 final fun (io.github.yuroyami.kitepdf.document/KiteDoc).io.github.yuroyami.kitepdf.document/openFile(kotlin/String, kotlin/String = ..., io.github.yuroyami.kitepdf.epub/EpubSettings = ...): io.github.yuroyami.kitepdf.core/KiteDocument // io.github.yuroyami.kitepdf.document/openFile|openFile@io.github.yuroyami.kitepdf.document.KiteDoc(kotlin.String;kotlin.String;io.github.yuroyami.kitepdf.epub.EpubSettings){}[0]

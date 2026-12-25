@@ -137,6 +137,61 @@ class PdfDocumentScopeTest {
     }
 
     @Test
+    fun a_heading_in_the_page_header_makes_no_bookmark() {
+        val doc = open {
+            header { _, _ -> heading(1, "Acme") }
+            heading(1, "one"); pageBreak(); text("two")
+        }
+        assertEquals(listOf("one"), doc.outline.map { it.title })
+    }
+
+    @Test
+    fun a_wide_number_of_a_list_stands_on_one_line() {
+        val doc = open { list(null) { for (i in 1..100) item { text("item") } } }
+        val read = doc.pages.indices.flatMap { p -> lines(doc, p) }
+        val last = read.first { "100." in it.text }
+        assertTrue("item" in last.text || read.any { it.text.trim() == "item" && abs(it.bounds.bottom - last.bounds.bottom) < 0.1 }, last.text)
+        val left = doc.pages.flatMap { it.structuredText.spans }.filter { it.text.trim() == "item" }.map { it.bounds.left }
+        assertTrue(left.size == 100 && left.max() - left.min() < 0.01 && left.first() > last.bounds.left + 20.0, "all items start at one place")
+    }
+
+    @Test
+    fun cells_that_want_too_much_share_the_room() {
+        val doc = open {
+            row {
+                cell { text("narrow") }
+                cell { text(lorem.repeat(3).trim()) }
+                cell { text(lorem.uppercase().repeat(3).trim()) }
+                weight(1.0) { text("the rest of the row") }
+            }
+        }
+        val spans = doc.pages[0].structuredText.spans.filter { it.text.isNotBlank() }
+        assertTrue(spans.all { it.bounds.left >= 55.0 && it.bounds.right <= 595.28 - 55.0 }, spans.toString())
+        assertEquals(1, spans.count { "narrow" in it.text })
+        assertTrue(spans.any { "the rest of the row" in it.text }, "the cell with a weight keeps the room for its content")
+    }
+
+    @Test
+    fun a_table_row_that_fits_the_next_page_is_not_split() {
+        val doc = open {
+            table(1.0) {
+                for (i in 1..12) row { cell { for (k in 1..8) text("row $i line $k") } }
+            }
+        }
+        assertTrue(doc.pages.size > 1)
+        val pages = doc.pages.map { page -> Regex("row (\\d+) line").findAll(page.extractText()).map { it.groupValues[1] }.toSet() }
+        assertEquals(12, pages.sumOf { it.size }, "no row stands on two pages: $pages")
+    }
+
+    @Test
+    fun a_zero_width_space_ends_a_line_and_draws_nothing() {
+        val doc = open { text("ab\u200Bcd " + "wide\u200B".repeat(60)) }
+        val read = lines(doc).map { it.text.trim() }
+        assertTrue(read.size > 1 && read.none { '?' in it }, "$read")
+        assertTrue(read.dropLast(1).all { it.trimEnd('\u200B').endsWith("wide") }, "$read")
+    }
+
+    @Test
     fun a_wrong_size_is_refused() {
         assertFailsWith<IllegalArgumentException> { pdfDocument(margin = 400.0) { } }
         assertFailsWith<IllegalArgumentException> { open { heading(7, "x") } }

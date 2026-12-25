@@ -1,5 +1,6 @@
 package io.github.yuroyami.kitepdf.writer
 
+import io.github.yuroyami.kitepdf.core.KitePaperSize
 import io.github.yuroyami.kitepdf.core.render.RgbColor
 
 /** Keeps the scopes of a [pdfDocument] apart, so a part goes where it is written and not to a scope around it. */
@@ -27,11 +28,12 @@ public annotation class PdfLayoutDsl
  * ```
  *
  * The document is tagged, so a screen reader finds its headings, lists, tables and pictures, and its
- * headings make the outline. Lengths are in points, 1/72 of an inch. [margin] is the white edge on all
+ * headings make the outline. PDF/UA asks for an XMP packet too, which [PdfEditor.setXmpMetadata] sets
+ * on the finished document. Lengths are in points, 1/72 of an inch. [margin] is the white edge on all
  * four sides, and [style] the text style that everything starts from.
  */
 public fun pdfDocument(
-    size: PdfPageSize = PdfPageSize.A4,
+    size: KitePaperSize = KitePaperSize.A4,
     margin: Double = 56.0,
     style: PdfTextStyle = PdfTextStyle(),
     title: String? = null,
@@ -81,24 +83,6 @@ public fun pdfDocument(
 /** The white between the header or the footer and the content. */
 private const val EDGE_GAP = 14.0
 
-/** The size of a page in points. */
-public class PdfPageSize(public val width: Double, public val height: Double) {
-    init {
-        require(width > 0.0 && height > 0.0) { "A page is $width by $height points" }
-    }
-
-    /** The page on its long side. */
-    public fun landscape(): PdfPageSize = if (width >= height) this else PdfPageSize(height, width)
-
-    public companion object {
-        public val A3: PdfPageSize = PdfPageSize(841.89, 1190.55)
-        public val A4: PdfPageSize = PdfPageSize(595.28, 841.89)
-        public val A5: PdfPageSize = PdfPageSize(419.53, 595.28)
-        public val Letter: PdfPageSize = PdfPageSize(612.0, 792.0)
-        public val Legal: PdfPageSize = PdfPageSize(612.0, 1008.0)
-    }
-}
-
 /**
  * The faces of one design. The three families of the standard fonts need no file and have the
  * characters of Western European languages. For other languages, and for a document that must look the
@@ -129,21 +113,35 @@ private val HELVETICA = listOf(StandardFont.Helvetica, StandardFont.HelveticaBol
  * How text looks in a [pdfDocument]. [lineHeight] is a multiple of [size]. [language] is a BCP 47 tag
  * and picks the hyphenation, which [hyphenate] turns on.
  */
-public data class PdfTextStyle(
-    val size: Double = 11.0,
-    val family: PdfFontFamily = PdfFontFamily.Helvetica,
-    val bold: Boolean = false,
-    val italic: Boolean = false,
-    val color: RgbColor = RgbColor.BLACK,
-    val align: TextAlign = TextAlign.Start,
-    val lineHeight: Double = 1.35,
-    val underline: Boolean = false,
-    val language: String? = null,
-    val hyphenate: Boolean = false,
+public class PdfTextStyle(
+    public val size: Double = 11.0,
+    public val family: PdfFontFamily = PdfFontFamily.Helvetica,
+    public val bold: Boolean = false,
+    public val italic: Boolean = false,
+    public val color: RgbColor = RgbColor.BLACK,
+    public val align: TextAlign = TextAlign.Start,
+    public val lineHeight: Double = 1.35,
+    public val underline: Boolean = false,
+    public val language: String? = null,
+    public val hyphenate: Boolean = false,
 ) {
     init {
         require(size > 0.0 && lineHeight > 0.0) { "Text of size $size with lines $lineHeight high has no height" }
     }
+
+    /** This style with the values that you name changed. */
+    public fun copy(
+        size: Double = this.size,
+        family: PdfFontFamily = this.family,
+        bold: Boolean = this.bold,
+        italic: Boolean = this.italic,
+        color: RgbColor = this.color,
+        align: TextAlign = this.align,
+        lineHeight: Double = this.lineHeight,
+        underline: Boolean = this.underline,
+        language: String? = this.language,
+        hyphenate: Boolean = this.hyphenate,
+    ): PdfTextStyle = PdfTextStyle(size, family, bold, italic, color, align, lineHeight, underline, language, hyphenate)
 }
 
 /**
@@ -250,11 +248,17 @@ public open class PdfLayoutScope internal constructor(public val style: PdfTextS
         list(null) { for (line in texts) item { text(line) } }
     }
 
-    /** A list whose items hold any parts, with [marker] before each one, or its number when that is null. */
+    /**
+     * A list whose items hold any parts, with [marker] before each one, or its number when that is null.
+     * The items stand [indent] points in, or further where the widest marker needs it.
+     */
     public fun list(marker: String?, indent: Double = 18.0, spacing: Double = 4.0, content: PdfListScope.() -> Unit) {
-        val items = PdfListScope(style).apply(content).items.mapIndexed { i, item ->
-            val label = TaggedNode(TextNode(TextLines(marker ?: "${i + 1}.", style.copy(align = TextAlign.Start)), null), TagHandle(PdfTag.Lbl))
-            val row = RowNode(listOf(RowCell(label, indent, null), RowCell(TaggedNode(item, TagHandle(PdfTag.LBody)), null, 1.0)), 0.0)
+        val contents = PdfListScope(style).apply(content).items
+        val labels = contents.indices.map { i -> TextLines(marker ?: "${i + 1}.", style.copy(align = TextAlign.Start)) }
+        val room = maxOf(indent, (labels.maxOfOrNull { it.naturalWidth() } ?: 0.0) + style.size * 0.3)
+        val items = contents.mapIndexed { i, item ->
+            val label = TaggedNode(TextNode(labels[i], null), TagHandle(PdfTag.Lbl))
+            val row = RowNode(listOf(RowCell(label, room, null), RowCell(TaggedNode(item, TagHandle(PdfTag.LBody)), null, 1.0)), 0.0)
             TaggedNode(row, TagHandle(PdfTag.LI))
         }
         parts += TaggedNode(ColumnNode(items, spacing), TagHandle(PdfTag.L))
@@ -287,7 +291,10 @@ public class PdfDocumentScope internal constructor(style: PdfTextStyle) : PdfLay
     internal var footer: Edge? = null
     internal var background: (ContentStreamBuilder.(width: Double, height: Double) -> Unit)? = null
 
-    /** The top of each page, which gets the number of the page, from 1, and of all pages. A screen reader passes over it. */
+    /**
+     * The top of each page, which gets the number of the page, from 1, and of all pages. A screen reader
+     * passes over it, so a heading there makes no bookmark. PDF/UA allows no link in it.
+     */
     public fun header(content: PdfLayoutScope.(page: Int, pages: Int) -> Unit) {
         header = Edge(content)
     }
@@ -331,6 +338,7 @@ public class PdfRowScope internal constructor(public val style: PdfTextStyle) {
 public class PdfListScope internal constructor(public val style: PdfTextStyle) {
     internal val items = ArrayList<LayoutNode>()
 
+    /** An item, which holds any parts. */
     public fun item(content: PdfLayoutScope.() -> Unit) {
         items += PdfLayoutScope(style, spacing = 4.0).apply(content).node()
     }
@@ -364,7 +372,8 @@ public class PdfTableScope internal constructor(
 
     private fun rowOf(tag: PdfTag, grid: RowNode.Grid, cells: List<(PdfTextStyle) -> LayoutNode>): LayoutNode {
         require(cells.size <= columns.size) { "The row has ${cells.size} cells and the table ${columns.size} columns" }
-        return TaggedNode(
+        // Whole on a page where one can hold it.
+        val row = TaggedNode(
             RowNode(
                 columns.mapIndexed { i, weight ->
                     val cell = cells.getOrNull(i)?.invoke(align.getOrNull(i)?.let { style.copy(align = it) } ?: style) ?: SpacerNode(0.0)
@@ -374,6 +383,7 @@ public class PdfTableScope internal constructor(
             ),
             TagHandle(PdfTag.TR),
         )
+        return KeepNode(row)
     }
 }
 
@@ -382,6 +392,7 @@ public class PdfTableScope internal constructor(
 public class PdfCellScope internal constructor() {
     internal val cells = ArrayList<PdfLayoutScope.() -> Unit>()
 
+    /** The next cell of the row, from the first column on, which holds any parts. */
     public fun cell(content: PdfLayoutScope.() -> Unit) {
         cells += content
     }

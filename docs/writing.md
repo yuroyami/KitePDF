@@ -49,7 +49,8 @@ val bytes = pdfDocument(title = "Invoice 1042", language = "en") {
 - `header`, `footer` and `pageBackground` draw on each page. The first two get the number of the page and of all pages.
 - `PdfTextStyle` holds the size, the font, the color, the alignment and the height of a line. A scope passes its `style` on to the parts inside.
 - The default font is Helvetica, which has Western European characters only. For other languages, pass a `PdfFontFamily` of your own font files, whose text is shaped as `paragraph` shapes it: `PdfTextStyle(family = PdfFontFamily(ShapedFont.load(regular), bold = ShapedFont.load(bold)))`.
-- The document is [tagged](#tagged-documents), and its headings make the outline.
+- The document is [tagged](#tagged-documents), and its headings make the outline. For PDF/UA, embed the fonts and add the XMP packet to the finished document: `PdfDocument.open(bytes).edit().apply { setXmpMetadata(packet) }.saveRewritten()`.
+- `size` takes a `KitePaperSize`, such as `KitePaperSize.Letter.landscape()`. The default is A4.
 
 The rest of this page is about `PdfBuilder`, which gives you each page to draw on yourself.
 

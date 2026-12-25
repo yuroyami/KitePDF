@@ -250,14 +250,30 @@ internal class RowCell(val node: LayoutNode, val width: Double?, val weight: Dou
 internal class RowNode(private val cells: List<RowCell>, private val spacing: Double, private val grid: Grid? = null) : LayoutNode() {
     class Grid(val padding: Double, val background: RgbColor?, val border: RgbColor?, val borderWidth: Double)
 
-    override fun naturalWidth(): Double = cells.sumOf { it.width ?: it.node.naturalWidth() } + spacing * (cells.size - 1).coerceAtLeast(0)
+    override fun naturalWidth(): Double =
+        cells.sumOf { it.width ?: (it.node.naturalWidth() + 2 * (grid?.padding ?: 0.0)) } + spacing * (cells.size - 1).coerceAtLeast(0)
 
     private fun widths(width: Double): List<Double> {
         val room = (width - spacing * (cells.size - 1)).coerceAtLeast(0.0)
-        val fixed = cells.map { cell -> if (cell.weight != null) 0.0 else (cell.width ?: cell.node.naturalWidth()).coerceAtMost(room) }
-        val shared = (room - fixed.sum()).coerceAtLeast(0.0)
+        val set = cells.sumOf { it.width ?: 0.0 }
+        val free = (room - set).coerceAtLeast(0.0)
+        val taken = arrayOfNulls<Double>(cells.size)
+        val open = cells.indices.filter { cells[it].width == null }
+        for (i in cells.indices) taken[i] = cells[i].width?.let { if (set > room) it * room / set else it }
+        // A cell with a weight takes what is left, but for its content no less than an even share.
+        var ownWidth = 0.0
+        if (open.any { cells[it].weight == null }) {
+            val wanted = open.associateWith { i -> cells[i].node.naturalWidth().let { if (cells[i].weight != null) minOf(it, free / open.size) else it } }
+            if (wanted.values.sum() <= free) for (i in open) taken[i] = wanted.getValue(i)
+            else {
+                // The narrow cells keep their width, and the others share the rest evenly.
+                var left = free
+                open.sortedBy { wanted.getValue(it) }.forEachIndexed { k, i -> taken[i] = minOf(wanted.getValue(i), left / (open.size - k)).also { left -= it } }
+            }
+            ownWidth = open.sumOf { i -> if (cells[i].weight == null) taken[i]!! else 0.0 }
+        }
         val weights = cells.sumOf { it.weight ?: 0.0 }
-        return cells.mapIndexed { i, cell -> cell.weight?.let { shared * it / weights } ?: fixed[i] }
+        return cells.mapIndexed { i, cell -> if (cell.width != null || cell.weight == null) taken[i]!! else (free - ownWidth).coerceAtLeast(0.0) * cell.weight / weights }
     }
 
     override fun lay(width: Double, room: Double, fresh: Boolean): Piece? {
@@ -269,7 +285,7 @@ internal class RowNode(private val cells: List<RowCell>, private val spacing: Do
         }
         val height = (pieces.maxOfOrNull { it.height } ?: 0.0) + 2 * pad
         val rest = if (pieces.all { it.rest == null }) null else
-            RowNode(cells.mapIndexed { i, cell -> RowCell(pieces[i].rest ?: SpacerNode(0.0), widths[i], cell.weight) }, spacing, grid)
+            RowNode(cells.indices.map { i -> RowCell(pieces[i].rest ?: SpacerNode(0.0), widths[i], null) }, spacing, grid)
         return Piece(height, rest) { page, x, top ->
             var at = x
             for ((i, piece) in pieces.withIndex()) {
@@ -286,6 +302,8 @@ internal class RowNode(private val cells: List<RowCell>, private val spacing: Do
 
 /** Rows under a [header] that each page repeats. */
 internal class TableNode(private val header: LayoutNode?, private val rows: ColumnNode, private val continues: Boolean = false) : LayoutNode() {
+    override fun naturalWidth(): Double = maxOf(header?.naturalWidth() ?: 0.0, rows.naturalWidth())
+
     override fun lay(width: Double, room: Double, fresh: Boolean): Piece? {
         val head = header?.lay(width, room, fresh = true)
         // A header that leaves no room for a row does not repeat.
@@ -341,7 +359,8 @@ internal class BookmarkNode(private val child: LayoutNode, private val level: In
     override fun lay(width: Double, room: Double, fresh: Boolean): Piece? {
         val piece = child.lay(width, room, fresh) ?: return null
         return Piece(piece.height, piece.rest) { page, x, top ->
-            page.bookmarks += LayoutPage.Bookmark(level, title, page.index, top)
+            // A heading that each page repeats, as in its header, is no part of the outline.
+            if (page.tagged) page.bookmarks += LayoutPage.Bookmark(level, title, page.index, top)
             piece.draw(page, x, top)
         }
     }
