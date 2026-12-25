@@ -1134,20 +1134,24 @@ public class AndroidNativeCanvas(canvas: AndroidCanvas) : KiteCanvas {
 
     /**
      * Gates the open layer by a soft mask whose [transfer] only a table gives: draws the mask
-     * group into a bitmap of the whole canvas, turns its pixels into mask values through the
+     * group into a bitmap of everything the clip leaves, turns its pixels into mask values through the
      * table (see [KiteMaskTransfer.toMaskAlpha]), and draws that bitmap in [blend], DstIn to keep
      * the layer only where the mask is, DstOut to take the mask's share out of the page. The
-     * whole canvas, because the mask outside its group is the value of the backdrop, cut to the
+     * whole of it, because the mask outside its group is the value of the backdrop, cut to the
      * mask layer's [bounds], beyond which the mask draws nothing either way (#824). A large
-     * canvas draws the mask at a lower resolution and scales it up.
+     * area draws the mask at a lower resolution and scales it up.
      */
     private fun gateByMaskPixels(
         kind: SoftMask.Kind, transfer: KiteMaskTransfer, bounds: android.graphics.RectF?,
         blend: AndroidBlendMode, renderMask: (KiteCanvas) -> Unit,
     ) {
         val luminosity = kind.readsColor
-        val width = canvas.width
-        val height = canvas.height
+        // What the clip leaves of this canvas, in its own units: the bitmap of a knockout element, of a
+        // raster step or of a printed sheet does not start at (0, 0) or counts in other units (#1411).
+        val area = android.graphics.Rect()
+        if (!canvas.getClipBounds(area)) return
+        val width = area.width()
+        val height = area.height()
         if (width <= 0 || height <= 0) return
         val pixels = width.toDouble() * height
         val scale = if (pixels <= MASK_MAX_PIXELS) 1f else kotlin.math.sqrt(MASK_MAX_PIXELS / pixels).toFloat()
@@ -1159,6 +1163,7 @@ public class AndroidNativeCanvas(canvas: AndroidCanvas) : KiteCanvas {
             // Unpainted parts of a luminosity group show the black backdrop, whose luminosity is zero.
             if (luminosity) offscreen.drawColor(Color.BLACK)
             offscreen.scale(scale, scale)
+            offscreen.translate(-area.left.toFloat(), -area.top.toFloat())
             renderMask(AndroidNativeCanvas(offscreen))
             val argb = IntArray(w * h)
             group.getPixels(argb, 0, w, 0, 0, w, h)
@@ -1166,6 +1171,7 @@ public class AndroidNativeCanvas(canvas: AndroidCanvas) : KiteCanvas {
             PixelBuffer.ofInts(argb, w, h, AlphaKind.Straight).toAndroidBitmap(reuse = group)
             canvas.save()
             if (bounds != null) canvas.clipRect(bounds)
+            canvas.translate(area.left.toFloat(), area.top.toFloat())
             canvas.scale(1f / scale, 1f / scale)
             canvas.drawBitmap(group, 0f, 0f, Paint(Paint.FILTER_BITMAP_FLAG).apply { blendMode = blend })
             canvas.restore()
