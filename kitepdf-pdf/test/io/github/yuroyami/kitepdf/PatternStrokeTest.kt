@@ -42,6 +42,13 @@ class PatternStrokeTest {
         assertTrue(calls.none { it is RecordingCanvas.Call.Stroke }, "no stroke in the fallback colour")
     }
 
+    /** The outline goes into saved files, which somebody enlarges (#1412). */
+    @Test
+    fun a_curve_stays_round() {
+        val band = region(calls("/Pattern CS /P1 SCN 4 w 180 100 m 180 144 144 180 100 180 c 56 180 20 144 20 100 c 20 56 56 20 100 20 c 144 20 180 56 180 100 c h S"))
+        assertTrue(band.segments.size > 160, "${band.segments.size} segments for both sides of the circle")
+    }
+
     @Test
     fun an_open_line_paints_its_width() {
         val band = region(calls("/Pattern CS /P1 SCN 10 w 20 100 m 180 100 l S"))
