@@ -12,10 +12,11 @@ import io.github.yuroyami.kitepdf.core.zip.ZipReader
 
 /**
  * Entry extensions that count as comic pages: what the image decoders read, TIFF, AVIF and JPEG XL
- * included (#755). `KiteDoc.looksLikeCbz` keeps the same set.
+ * included (#755), and HEIC, whose page shows a placeholder until the app installs a decoder
+ * (#1291). `KiteDoc.looksLikeCbz` keeps the same set.
  */
 internal val CBZ_IMAGE_EXTENSIONS: Set<String> =
-    setOf("jpg", "jpeg", "jfif", "png", "gif", "bmp", "webp", "tif", "tiff", "avif", "jxl")
+    setOf("jpg", "jpeg", "jfif", "png", "gif", "bmp", "webp", "tif", "tiff", "avif", "jxl", "jp2", "jxr", "wdp", "heic", "heif")
 
 /** Directory markers, hidden files and packaging noise: never pages. */
 internal fun isJunkEntry(name: String): Boolean {

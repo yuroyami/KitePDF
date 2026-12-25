@@ -119,4 +119,13 @@ internal object XpsFixtures {
         u32(cdSize.toLong()); u32(cdStart.toLong()); u16(0)
         return out.toByteArray()
     }
+
+    /** A JPEG XR file of 8 by 4 pixels at 96 dpi, the left half red and the right half blue, by ImageKodec's encoder. */
+    @OptIn(kotlin.io.encoding.ExperimentalEncodingApi::class)
+    fun jxr8x4(): ByteArray = kotlin.io.encoding.Base64.decode(
+        "SUm8AQgAAAAIAAG8AQAQAAAAbgAAAAK8BAABAAAAAAAAAIC8BAABAAAACAAAAIG8BAABAAAABAAAAIK8CwABAAAAAADAQoO8CwABAAAAAADAQsC8BAABAAAA" +
+        "fgAAAMG8BAABAAAApQAAAAAAAAAkw91vA07+S7GFPXd2jckMV01QSE9UTwARBcBxAAcAA3AAoEJKBCSgQkAAAQAAAAAAAAEAZHym1N0AAABAAgAAAAAAAAAA" +
+        "AAAAwg9MIKQwXKABARCAcEBALIaTi0KUoWLLwKLiy1a8Qi1asuBbwRwMIEMIyEEEEERGIQjwzrYI4EECEEZCCCCCIiETPhnesINISFsINMSFiyOCCiCBDOMI" +
+        "IJIRM+kd7BBhhAhHGEEEmJI7SPzAAA==",
+    )
 }

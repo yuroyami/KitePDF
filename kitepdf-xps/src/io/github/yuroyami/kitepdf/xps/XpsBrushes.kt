@@ -419,7 +419,7 @@ private fun contextColor(value: String): XpsColor? {
 private fun encodeSrgb(v: Double): Double = (if (v <= 0.0031308) v * 12.92 else 1.055 * v.pow(1.0 / 2.4) - 0.055).coerceIn(0.0, 1.0)
 private fun decodeSrgb(v: Double): Double = if (v <= 0.04045) v / 12.92 else ((v + 0.055) / 1.055).pow(2.4)
 
-/** PNG pHYs and JPEG JFIF density, ECMA-388 §13.4.1; absent density means 96 dpi. */
+/** PNG pHYs, JPEG JFIF, TIFF and JPEG XR density, ECMA-388 §13.4.1; absent density means 96 dpi. */
 internal fun imageDpi(bytes: ByteArray): Pair<Double, Double> {
     fun u16(at: Int) = ((bytes[at].toInt() and 255) shl 8) or (bytes[at + 1].toInt() and 255)
     fun u32(at: Int): Long {
@@ -500,6 +500,11 @@ private fun tiffDpi(bytes: ByteArray, base: Int, end: Int): Pair<Double, Double>
                 if (tag == 282) x = v else y = v
             }
             296 -> unit = u16(e + 8)
+            // The WidthResolution and HeightResolution of a JPEG XR file, floats per inch (ITU-T T.832, Annex A).
+            0xBC82, 0xBC83 -> {
+                val v = Float.fromBits(u32(e + 8).toInt()).toDouble().takeIf { it.isFinite() } ?: 0.0
+                if (tag == 0xBC82) x = v else y = v
+            }
         }
     }
     val factor = when (unit) { 2 -> 1.0; 3 -> 2.54; else -> return null }

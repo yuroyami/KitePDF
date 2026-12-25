@@ -114,4 +114,16 @@ class CbzDocumentTest {
         val lossy = RecordingCanvas().also { doc.pages[1].renderTo(it) }
         assertEquals(1, images(lossy).size, "a lossy WebP page decodes and draws")
     }
+
+    /** #1291: a page of a format without a decoder stays a page. */
+    @Test
+    fun a_heic_page_without_its_decoder_is_a_placeholder_in_its_place() {
+        val heic = byteArrayOf(0, 0, 0, 24) + "ftypheic".encodeToByteArray() + ByteArray(4) + "mif1heic".encodeToByteArray() + ByteArray(40)
+        val doc = CbzDocument.open(CbzFixtures.comic("1.bmp" to CbzFixtures.bmp2x1(), "2.heic" to heic, "3.bmp" to CbzFixtures.bmp2x1()))
+        assertEquals(3, doc.pageCount)
+        val canvas = RecordingCanvas()
+        doc.pages[1].renderTo(canvas)
+        assertTrue(images(canvas).isEmpty())
+        assertEquals(1, canvas.calls.filterIsInstance<RecordingCanvas.Call.Fill>().size, "a grey sheet stands in")
+    }
 }

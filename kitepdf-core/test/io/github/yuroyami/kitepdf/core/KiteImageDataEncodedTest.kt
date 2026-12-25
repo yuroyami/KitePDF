@@ -1,5 +1,6 @@
 package io.github.yuroyami.kitepdf.core
 
+import io.github.yuroyami.kitepdf.core.render.toRgbaBytes
 import io.github.yuroyami.kitepdf.core.render.KiteImageData
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -83,5 +84,16 @@ class KiteImageDataEncodedTest {
                 "000006010300010000000200000011010400010000008c0000001501030001000000030000001601030001000000040000001701040001" +
                 "000000480000001c010300010000000100000000000000080008000800ff0000ff0000ff00000000ff0000ff0000ffff0000ff0000ff00" +
                 "000000ff0000ff0000ffff0000ff0000ff00000000ff0000ff0000ff00ff0000ff0000ff0000ff0000ff0000ff00"
+    }
+
+    /** #1291: every format that ImageKodec decodes, and null for HEIC, which has no decoder without its module. */
+    @Test
+    fun a_jpeg_xr_decodes_and_a_heic_without_its_module_is_null() {
+        val red = io.github.yuroyami.imagekodec.KiteBitmap(20, 12, IntArray(240) { 0xFFC80000.toInt() })
+        val image = kotlin.test.assertNotNull(KiteImageData.fromEncodedImage(io.github.yuroyami.imagekodec.ImageKodec.encodeJxr(red, 100)))
+        assertEquals(20 to 12, image.width to image.height)
+        val rgba = image.toRgbaBytes()!!
+        assertTrue(kotlin.math.abs((rgba[0].toInt() and 0xFF) - 0xC8) <= 3 && (rgba[1].toInt() and 0xFF) <= 3, "red, got ${rgba[0]} ${rgba[1]}")
+        assertNull(KiteImageData.fromEncodedImage(byteArrayOf(0, 0, 0, 24) + "ftypheic".encodeToByteArray() + ByteArray(4) + "mif1heic".encodeToByteArray() + ByteArray(40)))
     }
 }

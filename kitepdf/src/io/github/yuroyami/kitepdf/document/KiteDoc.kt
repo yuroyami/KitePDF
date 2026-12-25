@@ -341,7 +341,7 @@ public object KiteDoc {
     }.getOrDefault(false)
 
     /** The page extensions of `CbzDocument`, which keeps the same set (#755). */
-    private val cbzImageExtensions = setOf("jpg", "jpeg", "jfif", "png", "gif", "bmp", "webp", "tif", "tiff", "avif", "jxl")
+    private val cbzImageExtensions = setOf("jpg", "jpeg", "jfif", "png", "gif", "bmp", "webp", "tif", "tiff", "avif", "jxl", "jp2", "jxr", "wdp", "heic", "heif")
 
     /** Every real entry is an image: the strict CBZ definition, so a photo backup stays unrecognized. */
     private fun looksLikeCbz(bytes: ByteArray): Boolean = runCatching { isComicDirectory(ZipReader(bytes).names) }.getOrDefault(false)

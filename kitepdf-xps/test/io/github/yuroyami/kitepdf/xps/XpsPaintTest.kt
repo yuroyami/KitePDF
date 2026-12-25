@@ -98,4 +98,14 @@ class XpsPaintTest {
             </LinearGradientBrush.GradientStops></LinearGradientBrush></Path.Fill></Path>""")).pages.single().renderTo(raster)
         assertEquals(0x0000FF, raster.toRaster()[20, 20] and 0xFFFFFF)
     }
+
+    @Test fun aJpegXrGivesItsResolution() {
+        val b = XpsFixtures.jxr8x4()
+        assertEquals(96.0 to 96.0, imageDpi(b))
+        // 96.0f as little endian, in the values of WidthResolution and HeightResolution.
+        for (i in 0 until b.size - 4) if (b[i] == 0.toByte() && b[i + 1] == 0.toByte() && b[i + 2] == 0xC0.toByte() && b[i + 3] == 0x42.toByte()) {
+            b[i + 2] = 0x96.toByte(); b[i + 3] = 0x43 // 300.0f
+        }
+        assertEquals(300.0 to 300.0, imageDpi(b))
+    }
 }
