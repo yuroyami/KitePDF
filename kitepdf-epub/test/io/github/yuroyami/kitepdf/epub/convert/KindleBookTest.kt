@@ -131,4 +131,73 @@ class KindleBookTest {
         val sizes = KindleCompression.entries.map { EpubDocument.open(text).edit().saveAsKindle(it).size }
         assertTrue(sizes[1] < sizes[0], "$sizes")
     }
+
+    private fun html(head: String, body: String) = "<!DOCTYPE html><html xmlns=\"http://www.w3.org/1999/xhtml\"><head><title>1</title>$head</head><body>$body</body></html>"
+
+    private fun kindle(epub: ByteArray) = ZipReader(MobiBook.convert(EpubDocument.open(epub).edit().saveAsKindle()))
+
+    private fun ZipReader.texts(extension: String) = names.filter { it.endsWith(".$extension") }.map { readText(it)!! }
+
+    /** On its page an inline drawing takes the rules, the colour and the symbols of the page, and its file has them all. */
+    @Test
+    fun a_drawing_keeps_what_the_page_gives_it() {
+        val css = "p { color: #123456 } .bar { fill: #abcdef } svg { width: 7em; transform: rotate(5deg) }"
+        val zip = kindle(WriteFixtures.builder().stylesheet("a.css", css).chapter("One",
+            "<p><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"0\" height=\"0\"><symbol id=\"kite\"><path d=\"M0 0L9 9\"/></symbol></svg>" +
+                "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 9 9\" height=\"3ex\"><rect class=\"bar\" width=\"9\" height=\"9\"/><use href=\"#kite\" fill=\"currentColor\"/></svg></p>").build())
+        val drawing = zip.texts("svg").single { "bar" in it }
+        assertTrue("#abcdef" in drawing && "#123456" in drawing && "M0 0L9 9" in drawing, drawing)
+        assertTrue("rotate" !in drawing, drawing)
+        val page = zip.texts("xhtml").single { "<img" in it }
+        val img = Regex("<img[^>]*>").findAll(page).last().value
+        assertTrue("width:7em" in img.replace(": ", ":") && "height:3ex" in img && "rotate" in img && "height=" !in img, img)
+    }
+
+    /** Only a picture that is all of a drawing takes its place. */
+    @Test
+    fun a_drawing_with_a_picture_and_more_stays_a_drawing() {
+        fun svg(attributes: String) = "<p><svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 40 60\"><image href=\"map.png\" $attributes/></svg></p>"
+        fun drawings(attributes: String) = kindle(WriteFixtures.builder().resource("map.png", png).chapter("One", svg(attributes)).build()).texts("svg").size
+        assertEquals(0, drawings("width=\"40\" height=\"60\""))
+        assertEquals(1, drawings("width=\"20\" height=\"30\""))
+        assertEquals(1, drawings("width=\"40\" height=\"60\" transform=\"rotate(9)\""))
+        assertEquals(1, drawings("x=\"5\" width=\"40\" height=\"60\""))
+    }
+
+    /** A cover of 1200 by 1800 units on a page of 600 by 900 pixels fills the page and no more. */
+    @Test
+    fun the_picture_of_a_fixed_page_has_the_size_of_the_page() {
+        val page = html("<meta name=\"viewport\" content=\"width=600, height=900\"/>",
+            "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"100%\" height=\"100%\" viewBox=\"0 0 1200 1800\"><image href=\"map.png\" width=\"1200\" height=\"1800\"/></svg>")
+        val read = kindle(WriteFixtures.builder().rendition(EpubLayout.PRE_PAGINATED).resource("map.png", png).chapter("One", page).build())
+        val img = read.texts("xhtml").firstNotNullOf { Regex("<img[^>]*>").find(it)?.value }
+        assertTrue("width:600px;height:900px" in img, img)
+    }
+
+    @Test
+    fun one_chapter_that_flows_makes_the_book_flow() {
+        val fixed = html("<meta name=\"viewport\" content=\"width=300, height=400\"/>", "<p>Page</p>")
+        val epub = WriteFixtures.builder().rendition(EpubLayout.PRE_PAGINATED).chapter("One", fixed)
+            .chapter("Two", "<p>Flows.</p>") { layout = EpubLayout.REFLOWABLE }.build()
+        assertTrue(!EpubDocument.openMobi(EpubDocument.open(epub).edit().saveAsKindle()).isFixedLayout)
+    }
+
+    @Test
+    fun a_style_sheet_goes_along_whatever_its_type_and_keeps_its_media() {
+        val zip = kindle(WriteFixtures.builder().resource("odd.png", png).resource("odd.txt", "p { color: #010203 }".encodeToByteArray(), fallback = "odd.png")
+            .chapter("One", html("<link rel=\"stylesheet\" href=\"odd.txt\"/><link rel=\"stylesheet\" href=\"data:text/css,p%7Bcolor:%23040506%7D\"/><style media=\"print\">p { color: #070809 }</style>", "<p>One</p>")).build())
+        val css = zip.texts("css").joinToString("\n")
+        for (color in listOf("#010203", "#040506", "#070809")) assertTrue(color in css, "$color in $css")
+        val page = zip.texts("xhtml").single { "One" in it && "<link" in it }
+        assertEquals(1, Regex("<link[^>]*media=\"print\"").findAll(page).count(), page)
+    }
+
+    @Test
+    fun a_chapter_without_content_and_a_font_without_bytes_do_not_stop_the_file() {
+        for (body in listOf("", "<!-- nothing -->", "<?none?>", " ")) {
+            val epub = WriteFixtures.builder().resource("a.ttf", ByteArray(0)).stylesheet("a.css", "@font-face { font-family: A; src: url(a.ttf) }")
+                .chapter("One", html("", body)).chapter("Two", "<p>Text</p>").build()
+            assertEquals(listOf("Text"), words(EpubDocument.openMobi(EpubDocument.open(epub).edit().saveAsKindle())), body)
+        }
+    }
 }

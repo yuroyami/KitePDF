@@ -6,6 +6,7 @@ import io.github.yuroyami.archivekodec.codec.huffcdic.HuffCdic
 import io.github.yuroyami.archivekodec.codec.palmdoc.PalmDoc
 import io.github.yuroyami.kitepdf.core.ByteArrayBuilder
 import io.github.yuroyami.kitepdf.core.KiteDataUrl
+import io.github.yuroyami.kitepdf.core.KiteImageInfo
 import io.github.yuroyami.kitepdf.core.KiteMediaType
 import io.github.yuroyami.kitepdf.core.KiteRawApi
 import io.github.yuroyami.kitepdf.core.compression.Zlib
@@ -15,9 +16,11 @@ import io.github.yuroyami.kitepdf.core.render.toImageFile
 import io.github.yuroyami.kitepdf.core.text.TextEncoding
 import io.github.yuroyami.kitepdf.core.xml.XmlDocument
 import io.github.yuroyami.kitepdf.core.xml.XmlElement
+import io.github.yuroyami.kitepdf.core.xml.XmlText
 import io.github.yuroyami.kitepdf.epub.EpubLayout
 import io.github.yuroyami.kitepdf.epub.EpubOrientation
 import io.github.yuroyami.kitepdf.epub.Woff
+import io.github.yuroyami.kitepdf.epub.css.StyleResolver
 import io.github.yuroyami.kitepdf.epub.Woff2
 import io.github.yuroyami.kitepdf.epub.script.WhatwgUrl
 import io.github.yuroyami.kitepdf.epub.write.BookContents
@@ -61,7 +64,7 @@ internal class KindleBook(private val book: EpubBook, private val contents: Book
             "font/woff2" -> Woff2.toSfnt(bytes)
             "font/ttf", "font/otf" -> bytes
             else -> null
-        }
+        }?.takeIf { it.size > 12 }
         when {
             font != null -> { hasFonts = true; keep(fontRecord(font), if (font[0] == 'O'.code.toByte()) "font/otf" else "font/ttf") }
             type in IMAGES -> keep(bytes, type)
@@ -109,6 +112,12 @@ internal class KindleBook(private val book: EpubBook, private val contents: Book
         doc?.let { svg(path, it); it.toByteArray().decodeToString() } ?: "<svg xmlns=\"${XhtmlCleaner.SVG}\"/>"
     }
 
+    /** The style sheet at [url] in the file at [home], whatever type the book gives it, or null for one that is not there. */
+    private fun sheetAt(home: String, url: String): String? {
+        if (KiteDataUrl.isDataUrl(url)) return KiteDataUrl.decode(url)?.let { data -> flow(url, "text/css") { css(home, TextEncoding.decode(data.bytes)) } }
+        return book.resolve(home, url)?.takeIf { it in book.zip && !book.isLocked(it) }?.let(::sheet)
+    }
+
     /** What a style or a picture at [url] in the file at [home] is in a Kindle file, or null for one that it does not have. */
     private fun shown(home: String, url: String): String? {
         if (KiteDataUrl.isDataUrl(url)) {
@@ -127,7 +136,7 @@ internal class KindleBook(private val book: EpubBook, private val contents: Book
 
     /** The CSS of the file at [home] with the URLs of a Kindle file. What it does not have stays as an empty URL. */
     private fun css(home: String, css: String): String {
-        val now = CssEdit.rewrite(css.trimStart('\uFEFF').replace(CHARSET, "")) { shown(home, it.url) ?: "" }
+        val now = CssEdit.rewrite(css.trimStart('\uFEFF').replace(CHARSET, "")) { (if (it.isImport) sheetAt(home, it.url) else shown(home, it.url)) ?: "" }
         // A font is no WOFF any more, and its format says so.
         return FORMAT.replace(now) { it.groupValues[1] }
     }
@@ -146,7 +155,9 @@ internal class KindleBook(private val book: EpubBook, private val contents: Book
 
     private val chapters = book.chapters().filter { !book.isLocked(it.shown.path) }.distinctBy { it.shown.path }
     private val numberOf = chapters.withIndex().associate { (i, c) -> c.shown.path to i }
-    private val isFixed = book.rendition().layout == EpubLayout.PRE_PAGINATED
+    /** A Kindle file has one layout. The text of a page that flows would not fit on a fixed one, so one such page makes all of them flow. */
+    private val isFixed = chapters.isNotEmpty() && chapters.all { book.renditionOf(it).layout == EpubLayout.PRE_PAGINATED }
+    private val styles = KindleStyles(book)
 
     /** The places that links go to. A link is written with its number, and gets its place when all chapters lie. */
     private val targets = ArrayList<Pair<Int, String>>()
@@ -172,10 +183,12 @@ internal class KindleBook(private val book: EpubBook, private val contents: Book
                     ?: XhtmlCleaner(converted = true).clean(text, html = item.mediaType != KiteMediaType.XHTML, title = title, language = null)
             }
         }
-        for (e in doc.root.descendants().toList()) if (e.parent != null) element(home, e)
+        val boxes = styles.settle(home, doc)
+        val page = if (isFixed) pageSize(doc) else null
+        for (e in doc.root.descendants().toList()) if (e.parent != null) { if (e.localName == "svg" && KindleStyles.isDrawing(e)) drawn(home, e, boxes[e], page) else element(home, e) }
         for (e in doc.elements().toList()) attributes(home, e)
         // A page needs something that a place in the book can name.
-        doc.root.child("body")?.let { if (it.children.isEmpty()) it.append(XmlElement("div")) }
+        doc.root.child("body")?.let { if (it.children.none { n -> n is XmlElement || n is XmlText && n.text.isNotEmpty() }) it.append(XmlElement("div")) }
         return KindleMarkup(doc.root, number)
     }
 
@@ -190,15 +203,13 @@ internal class KindleBook(private val book: EpubBook, private val contents: Book
             "style" -> {
                 val css = e.text
                 if (css.isBlank()) e.remove()
-                else e.replaceWith(XmlElement("link", "rel" to "stylesheet", "type" to "text/css", "href" to flow("$home\n$css", "text/css") { css(home, css) }))
+                else e.replaceWith(XmlElement("link", "rel" to "stylesheet", "type" to "text/css", "media" to e["media"], "href" to flow("$home\n$css", "text/css") { css(home, css) }))
             }
             "link" -> {
-                val isSheet = e["rel"].orEmpty().split(' ').any { it.equals("stylesheet", ignoreCase = true) } && !e["rel"].orEmpty().contains("alternate", ignoreCase = true)
-                val url = if (isSheet) e["href"]?.takeIf { !it.startsWith("kindle:") } else null
-                if (url != null) shown(home, url)?.let { e["href"] = it } ?: e.remove()
+                val url = if (KindleStyles.isSheet(e)) e["href"]?.takeIf { !it.startsWith("kindle:") } else null
+                if (url != null) sheetAt(home, url)?.let { e["href"] = it } ?: e.remove()
                 else if (!e["href"].orEmpty().startsWith("kindle:")) e.remove()
             }
-            "svg" -> if (e.namespace == XhtmlCleaner.SVG || e.namespace == KindleMarkup.XHTML || e.namespace == null) drawn(home, e)
             "audio", "video", "object" -> {
                 val url = e["data"]
                 val image = if (e.localName == "object" && url != null) shown(home, url) else null
@@ -215,29 +226,96 @@ internal class KindleBook(private val book: EpubBook, private val contents: Book
         }
     }
 
-    /** A drawing in the text becomes a flow with an `img` in its place. One that only shows a picture, as on a cover, becomes that picture. */
-    private fun drawn(home: String, e: XmlElement) {
-        val inside = e.descendants().filter { it.localName !in setOf("title", "desc", "metadata", "defs", "g") }.toList()
-        val picture = inside.singleOrNull()?.takeIf { it.localName == "image" }?.let { it.attribute(XLINK, "href") ?: it["xlink:href"] ?: it["href"] }
-        val box = e["viewBox"]?.trim()?.split(Regex("[\\s,]+"))?.mapNotNull { it.toDoubleOrNull() }?.takeIf { it.size == 4 }
-        val url = picture?.let { shown(home, it) } ?: run {
+    /**
+     * A drawing in the text becomes a flow with an `img` in its place, which has the size of the drawing. One that only
+     * shows a picture over its whole area, as on a cover, becomes that picture. [page] is the size of a fixed page.
+     */
+    private fun drawn(home: String, e: XmlElement, box: KindleStyles.Box?, page: Pair<Double, Double>?) {
+        val declared = box?.declared.orEmpty()
+        val view = e["viewBox"]?.trim()?.split(Regex("[\\s,]+"))?.mapNotNull { it.toDoubleOrNull() }?.takeIf { it.size == 4 && it[2] > 0 && it[3] > 0 }
+        val (width, height) = listOf("width", "height").map { (declared[it] ?: e[it])?.trim()?.lowercase()?.takeIf { v -> v.isNotEmpty() && v != "auto" } }
+        val picture = pictureOf(home, e, view, width, height)
+        val url = picture ?: run {
             val doc = XmlDocument.parse(e.copy().markup)
             svg(home, doc)
             val text = doc.toString()
             flow(text, KiteMediaType.SVG) { text }
         }
+        val style = ArrayList<String>()
+        val attributes = arrayOfNulls<String>(2)
+        if (picture != null && isFixed && view != null) style += onPage(view, width, height, page, e["preserveAspectRatio"].orEmpty())
+        else if (picture != null && isWhole(width) && isWhole(height)) style += "max-width:100%;max-height:100%"
+        else for ((i, name) in listOf("width", "height").withIndex()) {
+            // An attribute of an `img` counts pixels and percent only. A rule of the page wins over it, as over the one of the svg.
+            val size = e[name]?.trim()?.takeIf { it.isNotEmpty() } ?: continue
+            if (SIZE.matches(size)) attributes[i] = size.removeSuffix("px")
+            else if (name !in declared) style += "$name:$size"
+        }
+        // The rules that name an svg say nothing about an img, so the box takes what they declare.
+        val own = if (box?.namesTag == true) declared.filter { (name, value) -> name !in SVG_ONLY && !name.startsWith("--") && !value.contains("url(", ignoreCase = true) }
+            .map { (name, value) -> "$name:$value" }.joinToString(";") else (if (box != null) box.style else e["style"])?.trim()?.trimEnd(';')
         val label = e["aria-label"] ?: e.child("title")?.text
-        val size = if (picture == null) null
-            else if (isFixed && box != null) "width:${plain(box[2])}px;height:${plain(box[3])}px"
-            else "max-width:100%;max-height:100%"
         e.replaceWith(XmlElement(
             "img", "src" to url, "alt" to label?.trim().orEmpty(), "id" to e["id"], "class" to e["class"],
-            "style" to listOfNotNull(e["style"]?.trim()?.trimEnd(';'), size).joinToString(";").ifEmpty { null },
-            "width" to e["width"].takeIf { picture == null }, "height" to e["height"].takeIf { picture == null },
+            "style" to (listOfNotNull(own) + style).filter { it.isNotEmpty() }.joinToString(";").ifEmpty { null },
+            "width" to attributes[0], "height" to attributes[1],
         ))
     }
 
-    private fun plain(v: Double) = if (v == v.toInt().toDouble()) v.toInt().toString() else v.toString()
+    /** The picture that [e] shows over its whole area and nothing else, or null for any other drawing. */
+    private fun pictureOf(home: String, e: XmlElement, view: List<Double>?, width: String?, height: String?): String? {
+        var image: XmlElement? = null
+        for (part in e.descendants()) when (part.localName) {
+            "title", "desc", "metadata" -> {}
+            "defs" -> if (part.elements.isNotEmpty()) return null
+            "g" -> if (part.attributes.keys.any { it != "id" }) return null
+            "image" -> if (image != null || CHANGES.any { part[it] != null }) return null else image = part
+            else -> return null
+        }
+        val shown = image ?: return null
+        val href = shown.attribute(XLINK, "href") ?: shown["xlink:href"] ?: shown["href"] ?: return null
+        val bytes = if (KiteDataUrl.isDataUrl(href)) KiteDataUrl.decode(href)?.bytes else book.resolve(home, href)?.takeIf { it in book.zip && !book.isLocked(it) }?.let(book::read)
+        val info = bytes?.let { runCatching { KiteImageInfo.of(it) }.getOrNull() } ?: return null
+        val area = if (view != null) view else listOf(0.0, 0.0, pixels(width) ?: return null, pixels(height) ?: return null)
+        fun near(a: Double, b: Double) = kotlin.math.abs(a - b) <= 0.02 * b
+        fun side(name: String, whole: Double, natural: Int) = shown[name]?.trim().let { if (it == null || it == "auto") natural.toDouble() else if (it == "100%") whole else pixels(it) ?: -1.0 }
+        fun start(name: String) = (shown[name] ?: "0").trim().let { if (it == "0%") 0.0 else pixels(it) ?: Double.NaN }
+        if (start("x") != area[0] || start("y") != area[1]) return null
+        if (!near(side("width", area[2], info.width), area[2]) || !near(side("height", area[3], info.height), area[3])) return null
+        // A picture of another shape leaves a margin inside the drawing, which matters where the drawing has a size of its own.
+        if ((isFixed || !isWhole(width) || !isWhole(height)) && !near(info.width / info.height.toDouble(), area[2] / area[3])) return null
+        return shown(home, href)
+    }
+
+    /** The place on a fixed [page] of a picture that fills the area [view] of a drawing. */
+    private fun onPage(view: List<Double>, width: String?, height: String?, page: Pair<Double, Double>?, fit: String): String {
+        fun side(size: String?, whole: Double?, own: Double) =
+            pixels(size) ?: whole?.let { (size?.removeSuffix("%")?.toDoubleOrNull() ?: 100.0) / 100 * it } ?: own
+        val w = side(width, page?.first, view[2])
+        val h = side(height, page?.second, view[3])
+        val stretched = fit.trim() == "none"
+        val scale = minOf(w / view[2], h / view[3])
+        val iw = if (stretched) w else view[2] * scale
+        val ih = if (stretched) h else view[3] * scale
+        val left = when { "xMin" in fit -> 0.0; "xMax" in fit -> w - iw; else -> (w - iw) / 2 }
+        val top = when { "YMin" in fit -> 0.0; "YMax" in fit -> h - ih; else -> (h - ih) / 2 }
+        val margin = if (left < 0.5 && top < 0.5) "" else ";margin:${plain(top)}px 0 0 ${plain(left)}px"
+        return "width:${plain(iw)}px;height:${plain(ih)}px$margin"
+    }
+
+    /** The pixels that [size] gives without a look at the page, or null. */
+    private fun pixels(size: String?): Double? = size?.trim()?.removeSuffix("px")?.toDoubleOrNull()?.takeIf { it.isFinite() }
+
+    private fun isWhole(size: String?) = size == null || size == "100%"
+
+    /** The size that the viewport of a fixed page gives, in CSS pixels. */
+    private fun pageSize(doc: XmlDocument): Pair<Double, Double>? {
+        val content = doc.elements().firstOrNull { it.localName == "meta" && it["name"].equals("viewport", ignoreCase = true) }?.get("content") ?: return null
+        fun side(name: String) = Regex("(?:^|[\\s,;])$name\\s*=\\s*([0-9.]+)", RegexOption.IGNORE_CASE).find(content)?.groupValues?.get(1)?.toDoubleOrNull()?.takeIf { it > 0 }
+        return (side("width") ?: return null) to (side("height") ?: return null)
+    }
+
+    private fun plain(v: Double) = if (v == v.toInt().toDouble()) v.toInt().toString() else ((v * 1000).toLong() / 1000.0).toString()
 
     private fun attributes(home: String, e: XmlElement) {
         for ((name, value) in e.attributes) {
@@ -570,6 +648,15 @@ internal class KindleBook(private val book: EpubBook, private val contents: Book
         /** Stands in a link for the number of its chunk. No book has that many chunks. */
         private const val PENDING = "VVVV"
         private const val XLINK = "http://www.w3.org/1999/xlink"
+
+        /** The size of an `svg` that an attribute of an `img` can say. */
+        private val SIZE = Regex("[0-9]*\\.?[0-9]+(px|%)?")
+
+        /** What changes the place or the look of an `image` in a drawing. */
+        private val CHANGES = setOf("transform", "style", "class", "clip-path", "mask", "filter", "opacity", "display", "visibility", "preserveAspectRatio")
+
+        /** The properties that say nothing about the box of a drawing. */
+        private val SVG_ONLY = StyleResolver.SVG_PROPERTIES - StyleResolver.BOX_PROPERTIES - setOf("transform-origin", "mix-blend-mode", "isolation")
 
         /** The pictures that go into the file as they are. */
         private val IMAGES = setOf("image/jpeg", "image/png", "image/gif")

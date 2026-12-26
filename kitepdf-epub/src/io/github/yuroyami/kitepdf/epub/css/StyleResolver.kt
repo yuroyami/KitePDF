@@ -246,11 +246,11 @@ internal class StyleResolver(
     }
 
     /** Every declaration for [el], from the hints of its attributes, the rules and its own `style`. */
-    private fun offeredTo(el: KiteXmlNode.Element, ancestors: List<KiteXmlNode.Element>): List<Offered> {
+    private fun offeredTo(el: KiteXmlNode.Element, ancestors: List<KiteXmlNode.Element>, hints: Boolean = true): List<Offered> {
         val offered = ArrayList<Offered>()
         fun offer(prop: String, v: String, weight: Long) { offered.add(Offered(prop, v, weight)) }
 
-        presentationalHints(el, ancestors, ::offer)
+        if (hints) presentationalHints(el, ancestors, ::offer)
         // ::before/::after selectors style generated content ([computePseudo]), never the element itself.
         val matched = matchedRules(elementIndex, el, ancestors)
         for (order in matched.keys.sorted()) {
@@ -607,6 +607,20 @@ internal class StyleResolver(
             val own = svgDeclarations(el, root = el === svg, if (el === svg) outer.properties else emptyMap(), once = false)
             if (el === svg && variables.isNotEmpty()) listOfNotNull(variables, own).joinToString("; ") else own
         }
+    }
+
+    /**
+     * What the rules of the author and its own `style` declare for [svg] as a box of the page, each property with the
+     * value that wins, and whether one of the rules names its tag, so that it is lost on another element (#1442).
+     */
+    fun boxOf(svg: KiteXmlNode.Element): Pair<Map<String, String>, Boolean> {
+        val above = generateSequence(svg.parent) { it.parent }.takeWhile { !it.tag.startsWith('#') }.toList()
+        val declared = LinkedHashMap<String, String>()
+        for ((name, value) in inCascadeOrder(offeredTo(svg, above, hints = false))) { declared.remove(name); declared[name] = value }
+        val named = matchedRules(elementIndex, svg, above).keys.any { order ->
+            rules[order].let { rule -> rule.origin == Origin.AUTHOR && rule.selectors.any { it.parts.last().tag != null && it.matches(svg, matchContext) } }
+        }
+        return declared to named
     }
 
     /** The last document [svgSiblings] indexed. */
@@ -2243,7 +2257,7 @@ internal class StyleResolver(
         return FONT_SIZES[size - 1]
     }
 
-    private companion object {
+    companion object {
         /** CSS pixels are 96 to the inch, and points 72. */
         const val PT_PER_PX = 0.75
 
@@ -2309,7 +2323,7 @@ internal class StyleResolver(
         val OVERFLOWS = setOf(VISIBLE, "hidden", "clip", "scroll", "auto", "overlay", "inherit", "initial", "unset")
         val BOX_PROPERTIES = setOf("display", "visibility", "opacity", "transform", "clip-path", "mask", "filter")
 
-        val QUOTE_KEYWORDS = linkedMapOf(
+        private val QUOTE_KEYWORDS = linkedMapOf(
             "open-quote" to ContentPart.OpenQuote, "close-quote" to ContentPart.CloseQuote,
             "no-open-quote" to ContentPart.NoOpenQuote, "no-close-quote" to ContentPart.NoCloseQuote,
         )

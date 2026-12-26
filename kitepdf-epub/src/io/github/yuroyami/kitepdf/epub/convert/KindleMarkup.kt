@@ -53,11 +53,14 @@ internal class KindleMarkup(root: XmlElement, private val fileNumber: Int) {
 
     /** Writes [root] and answers the span of its `body`. */
     private fun write(root: XmlElement, out: ByteArrayBuilder): Span? {
-        class Open(val e: XmlElement, val span: Span, val name: String, val nodes: Iterator<XmlNode>, val inTable: Boolean)
+        class Open(val e: XmlElement, val span: Span, val name: String, val nodes: Iterator<XmlNode>, val inTable: Boolean, val namespace: String?)
         val stack = ArrayList<Open>()
         var body: Span? = null
         fun start(e: XmlElement, parent: Open?) {
-            val html = e.namespace == null || e.namespace == XHTML
+            // The default namespace comes down with the walk, because a search upward from each element takes the depth of the page.
+            val default = e["xmlns"]?.ifEmpty { null } ?: if (parent == null || e["xmlns"] != null) null else parent.namespace
+            val namespace = if (e.prefix.isEmpty()) default else e.namespace
+            val html = namespace == null || namespace == XHTML
             val name = if (html) e.localName else e.name
             val inTable = parent?.inTable == true || name == "table"
             // A large table with this attribute stops the pages of a Kindle. It has no use on what is not in the body.
@@ -81,7 +84,7 @@ internal class KindleMarkup(root: XmlElement, private val fileNumber: Int) {
                 span.close = out.size()
                 if (html && name !in VOID) out.append("</$name>".encodeToByteArray())
                 span.end = out.size()
-            } else stack += Open(e, span, name, e.children.iterator(), inTable)
+            } else stack += Open(e, span, name, e.children.iterator(), inTable, default)
         }
         start(root, null)
         while (stack.isNotEmpty()) {

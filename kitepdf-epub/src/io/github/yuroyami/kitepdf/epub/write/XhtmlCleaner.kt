@@ -54,8 +54,9 @@ internal class XhtmlCleaner(private val converted: Boolean) {
             root["lang"] = language
             root["xml:lang"] = language
         }
-        val head = root.child("head")!!
-        val body = root.child("body")!!
+        // A title without an end can swallow the rest of a damaged page, its body included.
+        val body = root.child("body") ?: XmlElement("body").also { root.append(it) }
+        val head = root.child("head") ?: XmlElement("head").also { root.insertBefore(it, root.children.first()) }
         cleanHead(head, title)
         moveToHead(body, head)
         cleanAttributes(body)
