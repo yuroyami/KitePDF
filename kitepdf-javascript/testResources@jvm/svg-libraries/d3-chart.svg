@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="500" height="300" viewBox="0 0 500 300" font-family="sans-serif">
+  <title>Bars and a line, drawn by D3 7</title>
+  <script href="d3.js"/>
+  <script><![CDATA[
+    var data = [["Mon", 12], ["Tue", 30], ["Wed", 21], ["Thu", 45], ["Fri", 38]];
+    var width = 430, height = 230;
+    var x = d3.scaleBand().domain(data.map(function (d) { return d[0]; })).range([0, width]).padding(0.2);
+    var y = d3.scaleLinear().domain([0, d3.max(data, function (d) { return d[1]; })]).range([height, 0]);
+    var chart = d3.select("svg").append("g").attr("transform", "translate(50,30)");
+    // The labels are left out, because each program has a font of its own for them.
+    chart.append("g").attr("transform", "translate(0," + height + ")").call(d3.axisBottom(x).tickFormat(""));
+    chart.append("g").call(d3.axisLeft(y).ticks(5).tickFormat(""));
+
+    var bars = chart.selectAll("rect").data(data).join("rect")
+      .attr("x", function (d) { return x(d[0]); }).attr("width", x.bandwidth())
+      .attr("y", height).attr("height", 0).attr("fill", "#4682b4")
+      .on("click", function (event, d) {
+        var at = d3.pointer(event, chart.node());
+        d3.select(this).attr("fill", "#ff8c00");
+        console.log("clicked " + d[0] + " " + at.map(Math.round).join());
+      });
+    bars.transition().duration(800).delay(function (d, i) { return i * 100; })
+      .attr("y", function (d) { return y(d[1]); }).attr("height", function (d) { return height - y(d[1]); })
+      .end().then(function () {
+        console.log("bars " + bars.nodes().map(function (b) { return Math.round(b.getBBox().height); }).join());
+      });
+
+    var line = d3.line().x(function (d) { return x(d[0]) + x.bandwidth() / 2; }).y(function (d) { return y(d[1]) - 12; }).curve(d3.curveMonotoneX);
+    var path = chart.append("path").datum(data).attr("fill", "none").attr("stroke", "#b22222").attr("stroke-width", 3).attr("d", line);
+    var length = path.node().getTotalLength();
+    path.attr("stroke-dasharray", length + " " + length).attr("stroke-dashoffset", length)
+      .transition().duration(600).ease(d3.easeLinear).attr("stroke-dashoffset", 0)
+      .on("end", function () { console.log("path done"); });
+  ]]></script>
+</svg>

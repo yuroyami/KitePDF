@@ -3,6 +3,8 @@ package io.github.yuroyami.kitepdf.difftest
 import java.awt.Color
 import java.awt.RenderingHints
 import java.awt.image.BufferedImage
+import java.awt.image.ConvolveOp
+import java.awt.image.Kernel
 import kotlin.math.abs
 
 /**
@@ -124,6 +126,10 @@ public object ImageDiff {
             heatmap = heatmap,
         )
     }
+
+    /** The mean of 3 by 3 pixels of [image] on white, so that two ways to smooth an edge count for little. */
+    fun blurred(image: BufferedImage): BufferedImage =
+        ConvolveOp(Kernel(3, 3, FloatArray(9) { 1f / 9 }), ConvolveOp.EDGE_NO_OP, null).filter(flattenOntoWhite(image), null)
 
     /** Count of pixels that differ from the (white) page background, used for blank-render detection. */
     fun nonBackgroundPixels(img: BufferedImage): Long {

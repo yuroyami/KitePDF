@@ -41,6 +41,9 @@ test-dependencies:
   # The AVIF and JPEG XL pages of the tests come from its encoders.
   - $libs.imagekodec
 
+test-dependencies@jvm:
+  - //kitepdf-difftest
+
 settings:
   kotlin:
     optIns: [ kotlin.RequiresOptIn, io.github.yuroyami.kitepdf.core.KiteRawApi, kotlin.experimental.ExperimentalNativeApi ]

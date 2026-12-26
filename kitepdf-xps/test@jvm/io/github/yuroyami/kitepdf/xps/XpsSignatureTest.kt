@@ -9,11 +9,11 @@ import io.github.yuroyami.kitepdf.core.zip.ZipPackage
 import io.github.yuroyami.kitepdf.core.zip.ZipReader
 import io.github.yuroyami.kitepdf.difftest.TestSigner
 import io.github.yuroyami.kitepdf.difftest.XpsSchemas
+import io.github.yuroyami.kitepdf.difftest.orOracle
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
-import org.junit.Assume.assumeTrue
 import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertContentEquals
@@ -342,12 +342,14 @@ class XpsSignatureTest {
 
     /**
      * The documents of `KITEPDF_OPC_SIGNATURES`, a folder with signed Office files such as those of the
-     * tests of Apache POI. They are OPC packages, but no XPS, so this checks the layer under the policy.
+     * tests of Apache POI (Apache License 2.0), which has them in `test-data/xmldsign`. They are OPC
+     * packages, but no XPS, so this checks the layer under the policy.
      */
     @Test
     fun signatures_of_office_check() {
-        val files = System.getenv("KITEPDF_OPC_SIGNATURES")?.let(::File)?.listFiles()?.filter { it.extension in setOf("docx", "xlsx", "pptx") }.orEmpty().sortedBy { it.name }
-        assumeTrue("KITEPDF_OPC_SIGNATURES names no folder with Office files", files.isNotEmpty())
+        val files = System.getenv("KITEPDF_OPC_SIGNATURES")?.let(::File)?.listFiles()
+            ?.filter { it.extension in setOf("docx", "xlsx", "pptx") }?.sortedBy { it.name }
+            ?.takeIf { it.isNotEmpty() }.orOracle("The folder with signed Office files (KITEPDF_OPC_SIGNATURES)")
         val counts = HashMap<String, Int>()
         for (file in files) {
             val zip = ZipReader(file.readBytes())

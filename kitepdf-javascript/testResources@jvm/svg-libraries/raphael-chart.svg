@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="500" height="300" viewBox="0 0 500 300">
+  <title>Bars and a star, drawn by Raphael 2.3</title>
+  <g id="chart"/>
+  <script href="raphael.js"/>
+  <script><![CDATA[
+    var paper = Raphael(document.getElementById("chart"), 500, 300);
+    var values = [12, 30, 21, 45, 38];
+    paper.path("M30,20V270H480").attr({ stroke: "#333", "stroke-width": 2 });
+    var bars = values.map(function (value, i) {
+      return paper.rect(50 + i * 60, 269, 40, 0).attr({ fill: "hsb(" + i / 6 + ", 0.6, 0.8)", stroke: "none" });
+    });
+    var ruler = paper.path("M380,150h60v40").attr({ stroke: "#888", "stroke-dasharray": "- " });
+
+    // Five points on a circle of 30 about 400,62, and five on one of 12 between them.
+    var points = [];
+    for (var i = 0; i < 10; i++) {
+      var r = i % 2 ? 12 : 30, a = i * Math.PI / 5;
+      points.push((400 + r * Math.sin(a)).toFixed(3) + "," + (62 - r * Math.cos(a)).toFixed(3));
+    }
+    var star = paper.path("M" + points.join("L") + "Z").attr({ fill: "90-#c00-#fc0", stroke: "#800" });
+    // Not star.click: Raphael reads document.body there, and an SVG document has none in a browser either.
+    star.node.addEventListener("click", function () { star.attr({ fill: "#080" }); console.log("star"); });
+
+    bars.forEach(function (bar, i) {
+      var height = values[i] * 4.6;
+      bar.animate({ y: 269 - height, height: height }, 600 + i * 50, "<>");
+    });
+    star.animate({ transform: "s1.1,1.05" }, 1000, "bounce", function () {
+      var box = star.getBBox();
+      console.log("bars " + bars.map(function (bar) { return Math.round(bar.getBBox().height); }).join() +
+        " star " + [box.x, box.y, box.width, box.height].map(Math.round).join() +
+        " " + Math.round(ruler.getTotalLength()) + " " + Raphael.type);
+    });
+  ]]></script>
+</svg>

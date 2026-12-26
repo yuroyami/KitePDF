@@ -35,6 +35,7 @@ test-dependencies:
   - $libs.kotlinx.coroutines.test
 
 test-dependencies@jvm:
+  - //kitepdf-difftest
   - //kitepdf-native-renderer
 
 # The Android host tests run on the JVM. The desktop QuickJS jar brings the engine for the host.

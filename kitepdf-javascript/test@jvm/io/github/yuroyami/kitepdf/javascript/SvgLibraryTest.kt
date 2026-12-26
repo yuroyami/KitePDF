@@ -2,6 +2,9 @@ package io.github.yuroyami.kitepdf.javascript
 
 import io.github.yuroyami.kitecanvas.vector.KiteMatrix
 import io.github.yuroyami.kitepdf.core.KitePage
+import io.github.yuroyami.kitepdf.difftest.Chromium
+import io.github.yuroyami.kitepdf.difftest.Oracles
+import io.github.yuroyami.kitepdf.difftest.orOracle
 import io.github.yuroyami.kitepdf.nativerenderer.AwtCanvas
 import io.github.yuroyami.kitepdf.svg.SvgDocument
 import java.awt.Color
@@ -14,18 +17,16 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
-import org.junit.Assume.assumeTrue
 
 /**
- * Charts that D3 and Raphael build in a standalone SVG (#1377).
+ * Charts that D3 and Raphael build in a standalone SVG (#1377), beside what Chromium makes of them (#1429).
  *
- * The libraries are not in the repository. `KITEPDF_SVG_LIBRARIES` names a folder with `d3.js`
- * (version 7), `raphael.js`, the two charts `d3-chart.svg` and `raphael-chart.svg`, and in `out`
- * the picture of each from Chromium, as `d3-chart.chromium.png`. The test writes its own beside it.
+ * The libraries are not in the repository. `KITEPDF_SVG_LIBRARIES` names a folder with `d3.js` of
+ * [D3 7](https://registry.npmjs.org/d3/-/d3-7.9.0.tgz) (ISC license) and `raphael.js` of
+ * [Raphael 2.3](https://registry.npmjs.org/raphael/-/raphael-2.3.0.tgz) (MIT license). The charts are test
+ * resources, and `build/svg-libraries` keeps the pictures.
  */
 class SvgLibraryTest {
-
-    private val folder: File? = System.getenv("KITEPDF_SVG_LIBRARIES")?.let(::File)
 
     private fun picture(page: KitePage): BufferedImage {
         val image = BufferedImage(page.displayWidth.toInt(), page.displayHeight.toInt(), BufferedImage.TYPE_INT_ARGB)
@@ -38,10 +39,15 @@ class SvgLibraryTest {
         return image
     }
 
-    /** Runs the chart [name] for two seconds, taps it at the point, and answers what it printed. */
-    private fun run(name: String, x: Double, y: Double): List<String> {
-        assumeTrue("KITEPDF_SVG_LIBRARIES names no folder with $name.svg", folder != null && File(folder, "$name.svg").isFile)
-        val document = SvgDocument.open(File(folder, "$name.svg").readBytes())
+    /** Runs the chart [name] with [library] for two seconds, taps it at the point, and answers what it printed. */
+    private fun run(name: String, library: String, x: Double, y: Double): List<String> {
+        val libraries = Oracles.folder("KITEPDF_SVG_LIBRARIES", library).orOracle("The folder with $library (KITEPDF_SVG_LIBRARIES)")
+        Chromium.require()
+        val folder = File("build/svg-libraries").apply { mkdirs() }
+        // Chromium takes the library from beside the chart.
+        File(libraries, library).copyTo(File(folder, library), overwrite = true)
+        val chart = File(folder, "$name.svg").apply { writeBytes(checkNotNull(SvgLibraryTest::class.java.getResource("/svg-libraries/$name.svg")).readBytes()) }
+        val document = SvgDocument.open(chart.readBytes())
         val console = ArrayList<String>()
         var now = 0L
         val runner = SvgScriptRunner(document, onConsole = { _, m -> console += m }, loadScript = { File(folder, it).readBytes() }, clock = { now })
@@ -52,13 +58,13 @@ class SvgLibraryTest {
             }
             assertEquals(emptyList(), scripts.failures.map { it.message })
             val mine = picture(document.pages.single())
-            ImageIO.write(mine, "png", File(folder, "out/$name.kitepdf.png"))
-            val browser = File(folder, "out/$name.chromium.png")
-            if (browser.isFile) {
-                val far = difference(mine, ImageIO.read(browser))
-                println("$name: mean difference from Chromium $far of 255")
-                assertTrue(far < 4.0, "$name is $far of 255 from Chromium's picture")
+            ImageIO.write(mine, "png", File(folder, "$name.kitepdf.png"))
+            // On a busy machine Chromium can take its picture before the chart stands still.
+            val far = (1..4).firstNotNullOf { round ->
+                difference(mine, Chromium.screenshot(chart, mine.width, mine.height, millis = 5_000 * round)).takeIf { it < 1.0 || round == 4 }
             }
+            println("$name: mean difference from Chromium $far of 255")
+            assertTrue(far < 1.0, "$name is $far of 255 from Chromium's picture")
             runBlocking { scripts.tap(document.pages.single(), x, y) }
             assertEquals(emptyList(), scripts.failures.map { it.message })
         }
@@ -78,11 +84,11 @@ class SvgLibraryTest {
 
     @Test
     fun d3_builds_a_chart_with_axes_a_scale_and_a_transition() {
-        assertEquals(listOf("path done", "bars 61,153,107,230,194", "clicked Wed 210,170"), run("d3-chart", 260.0, 200.0))
+        assertEquals(listOf("path done", "bars 61,153,107,230,194", "clicked Wed 210,170"), run("d3-chart", "d3.js", 260.0, 200.0))
     }
 
     @Test
     fun raphael_draws_and_animates_a_chart() {
-        assertEquals(listOf("bars 55,138,97,207,175 star 369,31,63,57 100 SVG", "star"), run("raphael-chart", 400.0, 60.0))
+        assertEquals(listOf("bars 55,138,97,207,175 star 369,31,63,57 100 SVG", "star"), run("raphael-chart", "raphael.js", 400.0, 60.0))
     }
 }

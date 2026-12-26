@@ -1,7 +1,7 @@
 package io.github.yuroyami.kitepdf.cbz
 
 import io.github.yuroyami.kitepdf.cbz.ArchiveFixtures.bmp
-import org.junit.Assume.assumeTrue
+import io.github.yuroyami.kitepdf.difftest.orOracle
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.util.zip.ZipInputStream
@@ -10,13 +10,15 @@ import javax.xml.transform.stream.StreamSource
 import javax.xml.validation.SchemaFactory
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import org.xml.sax.SAXException
 
 /**
  * Comics that the builder and the editor wrote, read by programs that are not KitePDF (#1374).
  *
  * The schema check needs `ComicInfo-v2.0.xsd` and `ComicInfo-v2.1.xsd` of
- * https://github.com/anansi-project/comicinfo in `~/.cache/kitepdf/comicinfo`, or in the folder
- * that `-Dkitepdf.comicinfo.schemas` names. With `-Dkitepdf.comicinfo.out`, the comics are written to
+ * https://github.com/anansi-project/comicinfo (MIT license) in `~/.cache/kitepdf/comicinfo`, or in the
+ * folder that `KITEPDF_COMICINFO_SCHEMAS` or `-Dkitepdf.comicinfo.schemas` names. With `-Dkitepdf.comicinfo.out`, the comics are written to
  * that folder, to look at them with other tools.
  */
 class ComicFilesTest {
@@ -86,8 +88,8 @@ class ComicFilesTest {
 
     @Test
     fun comicinfo_validates_against_the_published_schemas() {
-        val dir = File(System.getProperty("kitepdf.comicinfo.schemas") ?: "${System.getProperty("user.home")}/.cache/kitepdf/comicinfo")
-        assumeTrue("The ComicInfo schemas are not in $dir", File(dir, "ComicInfo-v2.1.xsd").exists() && File(dir, "ComicInfo-v2.0.xsd").exists())
+        val dir = File(System.getProperty("kitepdf.comicinfo.schemas") ?: System.getenv("KITEPDF_COMICINFO_SCHEMAS") ?: "${System.getProperty("user.home")}/.cache/kitepdf/comicinfo")
+        dir.takeIf { File(it, "ComicInfo-v2.1.xsd").isFile && File(it, "ComicInfo-v2.0.xsd").isFile }.orOracle("The folder of the ComicInfo schemas ($dir)")
         val factory = SchemaFactory.newInstance(XMLConstants.W3C_XML_SCHEMA_NS_URI)
         for (version in listOf("2.0", "2.1")) {
             val schema = factory.newSchema(File(dir, "ComicInfo-v$version.xsd"))
@@ -97,6 +99,9 @@ class ComicFilesTest {
                 val error = runCatching { schema.newValidator().validate(StreamSource(ByteArrayInputStream(xml))) }.exceptionOrNull()
                 assertEquals(null, error?.message, "$name against $version:\n${xml.decodeToString()}")
             }
+            // A schema that takes everything would say nothing about the comics.
+            val wrong = "<ComicInfo><Year>soon</Year></ComicInfo>"
+            assertFailsWith<SAXException>(version) { schema.newValidator().validate(StreamSource(wrong.reader())) }
         }
     }
 }

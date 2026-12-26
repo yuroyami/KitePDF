@@ -68,10 +68,12 @@ jobs:
       # The oracle tests shape against hb-shape, check signatures with pdfsig, write JPEG 2000
       # with opj_compress and WOFF2 with woff2_compress (#688), check linearized files with qpdf (#907),
       # draw written SVG files with rsvg-convert (#1376), and check the signatures of books with xmlsec1 (#1391).
+      # They read written SVG files with xmllint and written XPS files with xpstopng of libgxps (#1429).
       - name: Install CJK fallback fonts and the oracle tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends fonts-noto-cjk libharfbuzz-bin poppler-utils libopenjp2-tools woff2 qpdf librsvg2-bin xmlsec1
+          sudo apt-get install -y --no-install-recommends fonts-noto-cjk libharfbuzz-bin poppler-utils libopenjp2-tools woff2 qpdf librsvg2-bin xmlsec1 \
+            libxml2-utils libgxps-utils
 
       # The font, shaping and embedding oracle tests read the fonts of MuPDF's resources at the
       # commit of the pinned oracle, from mupdf-master/resources/fonts (#688).
@@ -181,18 +183,45 @@ jobs:
             --only-binary :all: --no-deps pypdfium2==5.13.0 pillow==13.0.0 fonttools==4.69.1
           echo "PDFIUM_PYTHON=$RUNNER_TEMP/pdfium-venv/bin/python" >> "$GITHUB_ENV"
 
+      # The OpenType Sanitizer judges the fonts that KitePDF builds, and lxml, with a libxml2 of its own, the
+      # canonical form of XML (#1429). Both have a BSD license. lxml has a file for each Python: 3.12 to 3.14 are here.
+      - name: Install the pinned OpenType Sanitizer and lxml
+        run: |
+          cat > "$RUNNER_TEMP/writer-oracles.txt" <<'EOF'
+          opentype-sanitizer==9.2.0 --hash=sha256:e291475c692286a0dc952dbfb1fd7d21b41b1f2d9298986fd9c0297aa0c31c52
+          lxml==6.2.1 \
+            --hash=sha256:dbddc40890ba9aa021709f81f74ece3af741cdcc49c2e385822c455695ad37d8 \
+            --hash=sha256:0871dd64bfd2e230a8ed6d05edcd94add024f8449f973a19dfec53708917ffc8 \
+            --hash=sha256:e4f933b8cd9364790f72a2492e67d3b72eb41ec551d2833ba08b3d6473b28f71 \
+            --hash=sha256:81307344fdc473cb0755f9162dde016dee27eb33de29066b87c35a2c4b6cc169 \
+            --hash=sha256:585fc40de519e0c54dc0cb6f187cbfe73668b81bd1c9a42e7210437b6bb4fe7e \
+            --hash=sha256:2f42f649a9d5939a73f2a09da4fce97f18f4017a7c54e07f14dcda3e710550a8
+          EOF
+          "$PDFIUM_PYTHON" -m pip install --disable-pip-version-check --only-binary :all: --no-deps \
+            --require-hashes -r "$RUNNER_TEMP/writer-oracles.txt"
+
+      # The runner's image has Google Chrome, and moves it to newer versions. The tests compare its pictures of
+      # written SVG files with a tolerance, and fail where it is missing (#1429).
+      - name: Show the version of Chrome
+        run: google-chrome --version
+
       # EPUBCheck judges the books that KitePDF writes (#1375), and the schemas of ECMA-388 judge its
-      # OpenXPS files (#1379). Neither is in the repository, so take each by its SHA-256.
-      - name: Restore the pinned EPUBCheck and the OpenXPS schemas
+      # OpenXPS files (#1379). The rest is for tests of the format writers (#1429):
+      # - the schemas of ComicInfo, from anansi-project/comicinfo (MIT);
+      # - D3 (ISC) and Raphael (MIT), which draw charts in an SVG;
+      # - signed Office files, from the tests of Apache POI (Apache-2.0);
+      # - animated loaders, from SamHerbert/SVG-Loaders and n3r4zzurr0/svg-spinners (both MIT).
+      # None of it is in the repository, so take each by its SHA-256.
+      - name: Restore the pinned checkers and their files
         id: checkers-cache
         uses: actions/cache/restore@v4
         with:
           path: .checkers
-          key: checkers-epubcheck-5.3.0-ecma388-v1
+          key: checkers-epubcheck-5.3.0-ecma388-writers-v2
 
       # A server that is down for a while does not fail the run: each file is tried for some minutes, and the
       # schemas have a second source. The SHA-256 decides which file is good (#1412).
-      - name: Download the pinned EPUBCheck and the OpenXPS schemas
+      - name: Download the pinned checkers and their files
         if: steps.checkers-cache.outputs.cache-hit != 'true'
         run: |
           fetch() {
@@ -213,21 +242,91 @@ jobs:
           unzip -q "$RUNNER_TEMP/epubcheck.zip" -d .checkers
           unzip -q "$RUNNER_TEMP/ecma388.zip" -d .checkers/ecma388
 
+          # Fetches each "sum name" line of the input from the folder $1 on the web into .checkers/$2, with $3 before its name.
+          fetch_all() {
+            mkdir -p ".checkers/$2"
+            while read -r sum name; do
+              fetch "$name" "$sum" "$1/$name"
+              mv "$RUNNER_TEMP/$name" ".checkers/$2/$3$name"
+            done
+          }
+          comicinfo=https://raw.githubusercontent.com/anansi-project/comicinfo/99e1453a163c777b4b5320a68732f6f133ac7918
+          mkdir -p .checkers/comicinfo .checkers/svg-libraries
+          fetch ComicInfo-v2.0.xsd 3d9109effff705014f5f6076d92b0ad8c8dad90d993f2592d744c10bad45311c "$comicinfo/schema/v2.0/ComicInfo.xsd"
+          fetch ComicInfo-v2.1.xsd c7a925b75a5297ec66b19898f59597077326a6b812d5ce77b3035fc179d75ed9 "$comicinfo/drafts/v2.1/ComicInfo.xsd"
+          mv "$RUNNER_TEMP/ComicInfo-v2.0.xsd" "$RUNNER_TEMP/ComicInfo-v2.1.xsd" .checkers/comicinfo
+          fetch d3.tgz 7e36605710a2ba54846797c8c6d888911341b215ae53257dc32a49a0b824355e \
+            https://registry.npmjs.org/d3/-/d3-7.9.0.tgz
+          fetch raphael.tgz 0100bbfd229950e6ef94e560aa65335d2dcaa76a257bbdf8952d485c6d02c51f \
+            https://registry.npmjs.org/raphael/-/raphael-2.3.0.tgz
+          tar -xzf "$RUNNER_TEMP/d3.tgz" -C .checkers/svg-libraries --strip-components=2 package/dist/d3.js
+          tar -xzf "$RUNNER_TEMP/raphael.tgz" -C .checkers/svg-libraries --strip-components=1 package/raphael.js
+          fetch_all https://raw.githubusercontent.com/apache/poi/6776fd3a34045d7cb1b2f9539b34ef9dccddbc59/test-data/xmldsign office <<'EOF'
+          832ae159e95be7326cfe95bcbd23a9d32905f1b5e5cda90accd8beb8fc50773e Office2010-SP1-XAdES-X-L.docx
+          eb9c7e7ab89fb0fd4d7e18c5910228398ebcc0700a3f4b4f5175beac8f4f455d PPT2016withComment.pptx
+          4b1c6fadaa89813e579408e89582d159f04cafbf7f36869c48cb877d1b3420d3 bug58630.xlsx
+          1a0d53ef6c2902e0c2c7c1c1a1b3dcf44ee55d311da424bf8537abdf6a41c0ca hello-world-office-2010-technical-preview-unsigned.docx
+          95427cdd2c198031ca82ae7367b74274bc84cdf6d8be8c210246215014f5dd60 hello-world-office-2010-technical-preview.docx
+          e95ff2845328a023bb326f99c01a6acbe156a834aec4dd965944adbd03a5277a hello-world-signed-twice.docx
+          9b29a40d57508d1f53d1066792c2da0064a4c36110949d1fad52119ede0ab05e hello-world-signed.docx
+          d119d8160dc912d639cbe8047c526c6dc58ca9dcd6b51bd5870c247d64413163 hello-world-signed.pptx
+          22e2d0f6f1a413d011fbdeba4c386ce842570f1cffc66c4f85956137d86a8f1d hello-world-signed.xlsx
+          2a45959eb038c1e601f925fe79b56b6d9e861a9f914a4dbf136957275bcbe7a5 hello-world-unsigned.docx
+          13738e3ed8cc14aadbc982d4c00e7bea9c154aab0387fd3d15d966285ad9e838 hello-world-unsigned.pptx
+          44b471a6ec07f38c6e4c71a3f2637a1b232029099020e22fa82a121ccc6a8d40 hello-world-unsigned.xlsx
+          f7bbd397b77bc8556bd2f15437edbe871d5536f8779eaee06b917337fee5f7cf hyperlink-example-signed.docx
+          bc55c0362722818823a6dd95f8e0ca9869e179ace972a0915241feb4677bde5f ms-office-2010-signed.docx
+          4d925d282dcca86e62b6716647a458246f8b9ea0eae0ec6664bbbf5a3f91bce1 ms-office-2010-signed.pptx
+          4cbd8cbe613f036b7a0c779ffaaec7c5838710896c6ef26b3f27410d25d5ce45 ms-office-2010-signed.xlsx
+          78e1afe278da7b447165829e11d8f66654af903db0e805afa5c308c0a3082fe4 office2007prettyPrintedRels.docx
+          759682d4b9d443a5504827ec56479e9c39e7c0ffb1340f0a325776b0325108c8 signed.docx
+          EOF
+          fetch_all https://raw.githubusercontent.com/SamHerbert/SVG-Loaders/561eacac2f46e2b02e48df547324dcea94a6a1c5/svg-loaders loaders <<'EOF'
+          229695433094a8a6c2bf20fc0e9e7193241cb39281d34e610cf6b6a310dd5fcf audio.svg
+          da76a0e098b851e1a6c358c3129c3096b150c957091180ea94c1c296d464c0fc ball-triangle.svg
+          6275a1a04ce7add076e83814e6fba53ef080f134b4d4af277be7290581830131 bars.svg
+          b6120d65da841e83fa8c775ff7cc2716d86051f8b3c31db18d1813a48788b386 circles.svg
+          7cbe3464f09b0d3b475daca4c664088a078ae9e06375d34c4896da96d58b9fbb grid.svg
+          c3fe0891a7d69a4c5a72a17e15665c8a05552308400115dd65ff62a9d53b8b57 hearts.svg
+          eec2c40d8b1bb98306990239204d8b90ca030f0def0e00dfe3117ae42991e126 oval.svg
+          e708a72e7c58568de8536de736ea9ef04c1c1304b2ff8102cb9b6be513371d0a puff.svg
+          d887368f18aa4483d5a267a86d1ff5d26a09048bb1c93c0ac9d374e438014342 rings.svg
+          80fa19c8cae533ba1a4bef5157a1795c0713981bc4d664abf8bf73216de91ed8 spinning-circles.svg
+          9ada85fc4e56ffd27456471802c084e2718e3ba4dab684db79fb3cd16639e6ed tail-spin.svg
+          6964e53120c17725a5cc6d0a1f456c84acf3efda18c9104d9395be0bd3f180dd three-dots.svg
+          EOF
+          fetch_all https://raw.githubusercontent.com/n3r4zzurr0/svg-spinners/abfa05c49acf005b8b1e0ef8eb25a67a7057eb20/svg-css loaders css- <<'EOF'
+          22e3453c6af55b809cf406526e106afbc14cfdcb601a811250ee2a53786208ab 3-dots-bounce.svg
+          3f1338670b496d315446593b26ed07c6dc62550500e507cc1b1116a57a1e9a2f 90-ring-with-bg.svg
+          b87fdff67e5df18203c981acca8beafd1574e2b51b100f79253cb57e513e1663 bars-scale.svg
+          dac55f68d83aad50902be14718047a63e7d176af29639e92d88b87dff43e8a7f blocks-shuffle-2.svg
+          1af6ecfa7aa6f0c9c23dd7161648aac9ea5fcadc48eadccf60a5d063ee5aeb99 clock.svg
+          390eba31054dde2d6ae3c06486693f5eda832551f29de8147050b989c963eb8e gooey-balls-1.svg
+          457a4137ab9e9d9aaceb529c5cf522bbb332da7b53dd7222861ce856a105892e pulse-ring.svg
+          92ea24ec7c652bd0342157fe91361b5f8a1640f9fa268027a51f1d0f9bd3cb4b ring-resize.svg
+          4c0344140b699ef7b9e1952329d967c5f0b3b56e275571d11473ce430a7a2efd tadpole.svg
+          c6e1f9dde6ed26140eb0ee93290c8391d6c861ea6bd00f6cbc35a5c6819ab810 wind-toy.svg
+          EOF
+
       # Saved here and not at the end of the job, so that a run with a failing test keeps them too.
-      - name: Save the pinned EPUBCheck and the OpenXPS schemas
+      - name: Save the pinned checkers and their files
         if: steps.checkers-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: .checkers
-          key: checkers-epubcheck-5.3.0-ecma388-v1
+          key: checkers-epubcheck-5.3.0-ecma388-writers-v2
 
-      - name: Select the pinned EPUBCheck and the OpenXPS schemas
+      - name: Select the pinned checkers and their files
         run: |
           jar="$GITHUB_WORKSPACE/.checkers/epubcheck-5.3.0/epubcheck.jar"
           schema=$(find "$GITHUB_WORKSPACE/.checkers/ecma388" -name OpenXPSDocument.xsd -print -quit)
           test -f "$jar" && test -n "$schema"
           echo "KITEPDF_EPUBCHECK=$jar" >> "$GITHUB_ENV"
           echo "KITEPDF_XPS_SCHEMAS=$(dirname "$schema")" >> "$GITHUB_ENV"
+          echo "KITEPDF_COMICINFO_SCHEMAS=$GITHUB_WORKSPACE/.checkers/comicinfo" >> "$GITHUB_ENV"
+          echo "KITEPDF_SVG_LIBRARIES=$GITHUB_WORKSPACE/.checkers/svg-libraries" >> "$GITHUB_ENV"
+          echo "KITEPDF_OPC_SIGNATURES=$GITHUB_WORKSPACE/.checkers/office" >> "$GITHUB_ENV"
+          echo "KITEPDF_SVG_LOADERS=$GITHUB_WORKSPACE/.checkers/loaders" >> "$GITHUB_ENV"
 
       # Also builds the debug APK of the Android sample.
       - name: Build every module (JVM, Android)
@@ -299,6 +398,9 @@ jobs:
             **/build/epub-difftest/**
             **/build/skia-difftest/**
             **/build/xps-difftest/**
+            **/build/written-files/**/*.png
+            **/build/svg-libraries/**
+            **/build/svg-loaders/**
             **/build/benchmark/**
             **/build/fuzz/**
             **/build/epub-hashes.txt
