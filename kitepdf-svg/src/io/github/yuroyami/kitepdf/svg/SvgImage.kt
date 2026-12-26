@@ -959,7 +959,7 @@ public class SvgImage private constructor(
         if (load.cache != null && !KiteDataUrl.isDataUrl(href)) return null
         return cacheOf(load).get(href) {
             val bytes = if (KiteDataUrl.isDataUrl(href)) KiteDataUrl.decode(href)?.bytes else load.bytes?.invoke(href)
-            bytes?.let { SvgPicture.of(it) }
+            bytes?.let { SvgPicture.of(it, href.takeUnless(KiteDataUrl::isDataUrl)) }
         }
     }
 

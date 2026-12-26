@@ -126,7 +126,7 @@ public class CbzPage internal constructor(
         val image = if (small != null) small.image else decoded?.get(entryName) ?: run {
             val bytes = readEntry()
             if (cancellation?.isCancelled() == true) return
-            bytes?.let { KiteImageData.fromEncodedImage(it) }?.withIdentity(imageIdentity)
+            bytes?.let { KiteImageData.fromEncodedImage(it, applyOrientation = true, convertColor = true, name = entryName) }?.withIdentity(imageIdentity)
                 ?.also { decoded?.put(entryName, it) }
         }
         // A scan decoded again keeps the animation a player already holds.

@@ -4,6 +4,7 @@ import io.github.yuroyami.kitepdf.core.render.KiteImageData
 import io.github.yuroyami.kitepdf.core.render.toRgbaBytes
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -101,9 +102,11 @@ class PngDecoderTest {
     }
 
     @Test
-    fun interlaced_is_not_supported() {
+    fun an_interlaced_png_whose_data_ends_early_keeps_its_size() {
+        // The first of the seven passes is there, and a part of the sixth, so no whole row can be read (#1452).
         val png = png(w = 2, h = 1, bitDepth = 8, colorType = 2, interlace = 1, scanlines = byteArrayOf(0, 1, 2, 3, 4, 5, 6))
-        assertNull(KiteImageData.fromEncodedImage(png))
+        val image = assertNotNull(KiteImageData.fromEncodedImage(png))
+        assertEquals(2 to 1, image.width to image.height)
     }
 
     @Test

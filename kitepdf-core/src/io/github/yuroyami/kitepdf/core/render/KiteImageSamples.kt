@@ -4,6 +4,8 @@ import io.github.yuroyami.imagekodec.ColorTarget
 import io.github.yuroyami.imagekodec.ImageKodec
 import io.github.yuroyami.imagekodec.Orientation
 import io.github.yuroyami.imagekodec.codec.JpxDecoder
+import io.github.yuroyami.kitepdf.core.KiteWarningKind
+import io.github.yuroyami.kitepdf.core.kiteWarn
 
 /**
  * The samples of a JPEG or JPEG 2000 image, kept encoded until a draw needs them (#381). A draw
@@ -30,6 +32,8 @@ internal class KiteImageSamples private constructor(
     private val stored: Boolean = false,
     /** True for a JPEG whose EXIF orientation turns it. The samples come out upright, so they differ from those in the file (#1451). */
     val isTurned: Boolean = false,
+    /** The name of the file, for a warning. */
+    private val name: String? = null,
 ) {
     /** What a PDF says of a four-component JPEG without an Adobe marker (ISO 32000-1, Table 13), or null. */
     val colorTransform: Int? get() = ink?.colorTransform
@@ -78,6 +82,7 @@ internal class KiteImageSamples private constructor(
             // A cancelled decode says nothing of the data, so the next draw decodes it again (#905).
             throw cancelled
         } catch (damaged: Exception) {
+            kiteWarn(KiteWarningKind.Image) { "${name ?: "an image"}: the ${if (jpx) "JPEG 2000 file" else "JPEG"} of $width by $height pixels does not decode: ${damaged.message}" }
             null
         } catch (outOfMemory: Throwable) {
             // Running out of memory at this size says nothing of the data: a smaller decode may fit.
@@ -121,6 +126,7 @@ internal class KiteImageSamples private constructor(
          */
         fun jpeg(
             bytes: ByteArray, gray: Boolean, ink: JpegInk.Layout? = null, target: ColorTarget = ColorTarget.Source, upright: Boolean = false,
+            name: String? = null,
         ): KiteImageSamples? {
             val info = runCatching { ImageKodec.probe(bytes) }.getOrNull() ?: return null
             if (!info.isDecodable || info.width <= 0 || info.height <= 0) return null
@@ -128,7 +134,7 @@ internal class KiteImageSamples private constructor(
             val turned = upright && info.orientation != Orientation.Normal
             val width = if (turned) info.displayWidth else info.width
             val height = if (turned) info.displayHeight else info.height
-            return KiteImageSamples(bytes, width, height, jpx = false, gray, ink, space, target, isTurned = turned)
+            return KiteImageSamples(bytes, width, height, jpx = false, gray, ink, space, target, isTurned = turned, name = name)
         }
 
         /**

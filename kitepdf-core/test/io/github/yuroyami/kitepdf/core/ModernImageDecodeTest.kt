@@ -31,10 +31,12 @@ class ModernImageDecodeTest {
     fun damaged_modern_images_are_skipped() {
         for (file in listOf(
             ModernImageFixtures.AVIF_PLAIN, ModernImageFixtures.JXL_LOSSLESS,
-            ModernImageFixtures.JXL_ALPHA, ModernImageFixtures.WEBP_LOSSY,
+            ModernImageFixtures.JXL_ALPHA,
         )) {
             assertNull(KiteImageData.fromEncodedImage(hex(file).copyOf(32)))
         }
+        // A WebP whose header is there is a gray box of its size (#1452).
+        assertEquals(KiteImageData.Kind.UNKNOWN, KiteImageData.fromEncodedImage(hex(ModernImageFixtures.WEBP_LOSSY).copyOf(32))?.kind)
     }
 
     /** Reference hashes are over A, R, G, B samples, before compositing onto a page. */

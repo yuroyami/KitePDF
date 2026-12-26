@@ -2189,15 +2189,18 @@ public class EpubDocument internal constructor(
 
     /**
      * The image at [zipPath], or the first item of its manifest fallback chain that decodes (#27).
-     * A remote URL in the chain reads the bytes [remote] gives for it (#38).
+     * A remote URL in the chain reads the bytes [remote] gives for it (#38). An image without a
+     * readable row draws as a placeholder, when nothing after it in the chain has pixels (#1452).
      */
     private fun loadImage(zipPath: String, remote: (String) -> ByteArray?): KiteImageData? {
+        var placeholder: KiteImageData? = null
         for (path in listOf(zipPath) + parsed.fallbackPaths(zipPath)) {
-            bytesAt(path, remote)?.let { KiteImageData.fromEncodedImage(it) }?.let {
-                return it.withIdentity(parsed.imageIdentities.child(path))
-            }
+            val image = bytesAt(path, remote)?.let { KiteImageData.fromEncodedImage(it, applyOrientation = true, convertColor = true, name = path) }
+                ?.withIdentity(parsed.imageIdentities.child(path)) ?: continue
+            if (image.kind == KiteImageData.Kind.RAW) return image
+            if (placeholder == null) placeholder = image
         }
-        return null
+        return placeholder
     }
 
     private fun loadSvg(zipPath: String, remote: (String) -> ByteArray?): SvgImage? =

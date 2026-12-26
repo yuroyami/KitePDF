@@ -5,6 +5,8 @@ import io.github.yuroyami.imagekodec.ImageFormat
 import io.github.yuroyami.imagekodec.ImageKodec
 import io.github.yuroyami.imagekodec.codec.Jbig2Decoder
 import io.github.yuroyami.imagekodec.codec.JpxDecoder
+import io.github.yuroyami.imagekodec.oriented
+import io.github.yuroyami.kitepdf.core.KiteWarningKind
 import io.github.yuroyami.kitepdf.core.kiteWarn
 import io.github.yuroyami.kitepdf.core.filters.FilterChain
 import io.github.yuroyami.kitepdf.core.filters.TerminalDecodeResult
@@ -599,16 +601,29 @@ public class KiteImageData internal constructor(
          * container that names a profile of its own for them, as an XPS `ColorConvertedBitmap`
          * does, which [withIccProfile] then applies.
          */
-        public fun fromEncodedImage(bytes: ByteArray, applyOrientation: Boolean, convertColor: Boolean): KiteImageData? {
+        public fun fromEncodedImage(bytes: ByteArray, applyOrientation: Boolean, convertColor: Boolean): KiteImageData? =
+            fromEncodedImage(bytes, applyOrientation, convertColor, name = null)
+
+        /**
+         * As the other [fromEncodedImage], for a file that has a [name], such as its path in a book.
+         * The warnings about a damaged picture give it.
+         *
+         * A damaged PNG, GIF, BMP or WebP gives the rows that can be read, and the rest is transparent.
+         * A damaged JPEG gives the part that decodes, and the rest is gray. A picture of these
+         * formats without one readable row is an image of its size that draws as a placeholder (#1452).
+         */
+        public fun fromEncodedImage(bytes: ByteArray, applyOrientation: Boolean, convertColor: Boolean, name: String?): KiteImageData? {
             val target = if (convertColor) ColorTarget.Srgb() else ColorTarget.Source
             return when (ImageFormat.sniff(bytes)) {
                 null -> null
                 ImageFormat.JP2 -> encodedSamples(bytes, applyOrientation, jpx = true, target)
                     ?: decodeOrNull { ImageKodec.decode(bytes, applyOrientation, target, cancellationCheck = decodeCheck()) }?.toKiteImageData()
-                ImageFormat.BMP, ImageFormat.TIFF ->
+                ImageFormat.TIFF ->
                     decodeOrNull { ImageKodec.decode(bytes, applyOrientation, target, cancellationCheck = decodeCheck()) }?.toKiteImageData()
                 ImageFormat.JPEG -> {
-                    encodedSamples(bytes, applyOrientation, jpx = false, target)?.let { return it }
+                    // Such a file decodes to a picture with gray blocks, so nothing but this tells of the damage.
+                    if (jpegEndsEarly(bytes)) kiteWarn(KiteWarningKind.Image) { "${name ?: "an image"}: the JPEG is cut off, so a part of the picture can be gray" }
+                    encodedSamples(bytes, applyOrientation, jpx = false, target, name)?.let { return it }
                     decodeOrNull { ImageKodec.decode(bytes, applyOrientation, target, cancellationCheck = decodeCheck()) }?.let { return it.toKiteImageData() }
                     // A damaged or unsupported JPEG stream keeps
                     // its file and draws as a placeholder (#184), at its upright size.
@@ -626,7 +641,51 @@ public class KiteImageData internal constructor(
                 // installs its module, reads as null (#1291).
                 else -> decodeOrNull { ImageKodec.decode(bytes, applyOrientation, target, cancellationCheck = decodeCheck()) }?.toKiteImageData()
                     ?.also { it.animation = KiteImageAnimation.of(bytes, applyOrientation, convertColor) }
+                    ?: readablePart(bytes, applyOrientation, target, name)
             }
+        }
+
+        /**
+         * The rows that can be read of a PNG, GIF, BMP or WebP file whose decode failed, with the rest
+         * transparent, or an image that draws as a placeholder when there are none (#1452). Null for
+         * another format and for a file whose header does not parse.
+         */
+        private fun readablePart(bytes: ByteArray, applyOrientation: Boolean, target: ColorTarget, name: String?): KiteImageData? {
+            val info = ImageKodec.probeOrNull(bytes)?.takeIf { it.format in SALVAGED && it.width > 0 && it.height > 0 } ?: return null
+            var damage: String? = null
+            val part = decodeOrNull {
+                runCatching { ImageKodec.decodePartial(bytes, cancellationCheck = decodeCheck()) }.onFailure { damage = it.message }.getOrThrow()
+            }
+            val rows = part?.readableRows ?: 0
+            kiteWarn(KiteWarningKind.Image) {
+                "${name ?: "an image"}: the ${info.format} of ${info.width} by ${info.height} pixels is damaged, " +
+                    "and $rows of its rows can be read: ${damage ?: part?.damage?.message}"
+            }
+            if (part == null || rows == 0) {
+                val upright = applyOrientation && info.orientation.swapsAxes
+                return if (upright) undecoded(info.height, info.width) else undecoded(info.width, info.height)
+            }
+            return decodeOrNull {
+                val profile = info.colorProfile
+                val coloured = if (target is ColorTarget.Srgb && profile != null) ImageKodec.convertToSrgb(part.bitmap, profile, target.intent, decodeCheck()) else part.bitmap
+                (if (applyOrientation) coloured.oriented(info.orientation) else coloured).toKiteImageData()
+            }
+        }
+
+        /** The formats that [ImageKodec.decodePartial] reads a part of, where a decode throws. */
+        private val SALVAGED = setOf(ImageFormat.PNG, ImageFormat.GIF, ImageFormat.BMP, ImageFormat.WEBP)
+
+        /** Whether the JPEG [b] has a scan and no end marker after it, as a file that was cut off (ITU-T T.81, B.1.1.3). */
+        private fun jpegEndsEarly(b: ByteArray): Boolean {
+            fun u8(i: Int) = b[i].toInt() and 0xFF
+            var i = 2
+            while (i + 3 < b.size && u8(i) == 0xFF && u8(i + 1) != 0xDA) {
+                i += if (u8(i + 1) == 0xFF) 1 else 2 + ((u8(i + 2) shl 8) or u8(i + 3))
+            }
+            if (i + 3 >= b.size || u8(i) != 0xFF) return false
+            // In a scan, a byte 0xFF is followed by 0 or a restart marker, so this pair is the marker.
+            for (at in b.size - 2 downTo i) if (u8(at) == 0xFF && u8(at + 1) == 0xD9) return false
+            return true
         }
 
         /**
@@ -637,12 +696,14 @@ public class KiteImageData internal constructor(
          * must turn, and for one whose headers name a coding ImageKodec does not decode, which then
          * decodes in full as before.
          */
-        private fun encodedSamples(bytes: ByteArray, applyOrientation: Boolean, jpx: Boolean, target: ColorTarget): KiteImageData? {
+        private fun encodedSamples(
+            bytes: ByteArray, applyOrientation: Boolean, jpx: Boolean, target: ColorTarget, name: String? = null,
+        ): KiteImageData? {
             val info = runCatching { ImageKodec.probe(bytes) }.getOrNull() ?: return null
             if (jpx && applyOrientation && info.orientation != io.github.yuroyami.imagekodec.Orientation.Normal) return null
             // A JPEG 2000 decode at a reduced size does not convert colour, so one with a profile decodes in full (#833).
             if (jpx && target is ColorTarget.Srgb && info.colorProfile != null) return null
-            val lazy = (if (jpx) KiteImageSamples.jpx(bytes) else KiteImageSamples.jpeg(bytes, gray = false, target = target, upright = applyOrientation)) ?: return null
+            val lazy = (if (jpx) KiteImageSamples.jpx(bytes) else KiteImageSamples.jpeg(bytes, gray = false, target = target, upright = applyOrientation, name = name)) ?: return null
             val gray = lazy.colorSpace == "DeviceGray"
             return KiteImageData(
                 lazy.width, lazy.height, 8, if (gray) "DeviceGray" else "DeviceRGB", Kind.RAW, encodedBytes = bytes,

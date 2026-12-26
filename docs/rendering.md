@@ -238,7 +238,7 @@ fun drawPage(page: KitePage, element: HTMLCanvasElement) {
 
 To save the result as a PNG, use the browser's `toBlob()` or `toDataURL()` on the canvas.
 
-An image that the decoders of KitePDF cannot read, such as a JPEG with damaged data, draws as a gray box, as on every canvas.
+An image that the decoders of KitePDF cannot read draws as a gray box, as on every canvas. A damaged or cut JPEG, PNG, GIF, BMP or WebP draws the part that can be read. The rest of a JPEG is gray, and the rest of the other formats is transparent. The log names the picture and the damage.
 
 ## Many pages
 

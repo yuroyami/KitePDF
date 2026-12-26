@@ -624,7 +624,7 @@ The format modules (`kitepdf` with `-pdf`, `-epub`, `-cbz`, `-svg`, `-xps` and `
 - `validate` of a signature does not get revocation data from the network. It uses the data in the file and the data that you give it.
 - KitePDF can open a file that has RC4 encryption, but it cannot edit that file.
 - On an RGB page, overprint is approximately correct.
-- If image data is damaged or in a format that KitePDF cannot decode, the page shows a gray box in its place.
+- If KitePDF cannot decode an image, the page shows a gray box in its place. A damaged JPEG, PNG, GIF, BMP or WebP shows the part that KitePDF can read.
 - KitePDF does not hyphenate Czech, Macedonian, Indonesian, Armenian, Latvian or Romanian. The patterns for these languages use the GPL, the LGPL or no license. An Apache-2.0 library cannot include them.
 
 Missing features and known bugs are [open issues](https://github.com/yuroyami/KitePDF/issues).

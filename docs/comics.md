@@ -233,7 +233,7 @@ A comic that is split, cut off or damaged, and one in a RAR, 7z, TAR or LHA arch
 
 ## Limits
 
-- KitePDF checks the header of an image, and does not decode all of it. An image that is damaged further on goes into the comic and shows as a grey page.
+- KitePDF checks the header of an image, and does not decode all of it. An image that is damaged further on goes into the comic. Its page shows the rows that can be read, or a grey box when there are none.
 - An image file can have up to 128 MiB, which is also what the reader takes.
 - `KiteDoc` takes a ZIP for a comic when it has images and a `ComicInfo.xml` at its root, or when all its files are images, apart from `Thumbs.db`, `desktop.ini` and hidden files. A ZIP with a `readme.txt` and without a `ComicInfo.xml` opens with `CbzDocument.open` and not with `KiteDoc.open`.
 - KitePDF does not write RAR, 7z or TAR.

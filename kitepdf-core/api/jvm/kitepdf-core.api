@@ -2930,6 +2930,7 @@ public final class io/github/yuroyami/kitepdf/core/render/KiteImageData$Companio
 	public final fun fromEncodedImage ([B)Lio/github/yuroyami/kitepdf/core/render/KiteImageData;
 	public final fun fromEncodedImage ([BZ)Lio/github/yuroyami/kitepdf/core/render/KiteImageData;
 	public final fun fromEncodedImage ([BZZ)Lio/github/yuroyami/kitepdf/core/render/KiteImageData;
+	public final fun fromEncodedImage ([BZZLjava/lang/String;)Lio/github/yuroyami/kitepdf/core/render/KiteImageData;
 	public final fun swapsAxes ([B)Z
 	public final fun undecoded (II)Lio/github/yuroyami/kitepdf/core/render/KiteImageData;
 }

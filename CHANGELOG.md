@@ -175,6 +175,9 @@ of single platforms, such as `kitepdf-iosarm64`, are gone. The `-jvm` and `-andr
 - A PNG and a WebP draw upright by their EXIF orientation in a book, a comic and an SVG, as a JPEG does. The page
   of a comic takes the shape of the upright picture, also for a large WebP, which keeps its orientation at its
   end (#1456).
+- A damaged or cut PNG, GIF, BMP or WebP draws the rows that can be read, where it drew nothing. One without a
+  readable row draws a gray box of its size. A warning names the picture and the damage, also for a JPEG that is
+  cut off. `KiteImageData.fromEncodedImage` takes the name for it (#1452).
 
 ### Changed
 
