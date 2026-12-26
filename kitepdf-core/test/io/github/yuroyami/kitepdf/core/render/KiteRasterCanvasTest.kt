@@ -514,6 +514,11 @@ class KiteRasterCanvasTest {
             "a JPEG 2000 image" to image(KiteImageData.Kind.JPEG2000, null),
             "a kind that did not decode, with samples" to image(KiteImageData.Kind.JPEG, ByteArray(48)),
             "no samples" to image(KiteImageData.Kind.RAW, null),
+            // The other canvases do not tell a stencil from an image here.
+            "a stencil without samples" to KiteImageData(
+                width = 4, height = 4, bitsPerComponent = 1, colorSpace = "DeviceGray", kind = KiteImageData.Kind.RAW,
+                encodedBytes = ByteArray(0), isImageMask = true, maskFill = red,
+            ),
         )
         for ((what, broken) in cases) {
             val c = KiteRasterCanvas(40, 40)
