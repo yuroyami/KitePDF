@@ -23,7 +23,7 @@ internal abstract class ZipEntrySource(final override val size: Long) : KiteReso
     }
 
     final override fun close() = lock.withLock {
-        if (!closed) release()
+        if (!closed) { release(); closed() }
         closed = true
     }
 
@@ -31,6 +31,9 @@ internal abstract class ZipEntrySource(final override val size: Long) : KiteReso
     protected abstract fun readAt(position: Long, into: ByteArray, offset: Int, length: Int): Int
 
     protected open fun release() {}
+
+    /** Drops what a closed source needs no more. */
+    protected open fun closed() {}
 }
 
 /** An entry that is stored as it is (APPNOTE 6.3.10, 4.4.5, method 0), so each read goes to its place in the archive. */
@@ -44,18 +47,39 @@ internal class StoredEntrySource(size: Long, private val raw: (position: Long, i
 }
 
 /**
- * A compressed entry, which decodes from its start only. A read behind the last one decodes it again
- * from there, and one further on decodes what is between and drops it. [archive] is the lock of the
+ * A compressed entry, which decodes from its start only. A read behind the last one keeps an entry of up to [keep]
+ * bytes decoded from then on, because a video whose sound lies far from its pictures jumps back and forth all
+ * the time (#1439). A larger one decodes again from its start, and a read further on decodes what is
+ * between and drops it. [archive] is the lock of the
  * reader that [open] reads from. It is held for one piece at a time, so that a long way to a place
  * does not hold up the rest of the document.
  */
-internal class DecodedEntrySource(size: Long, private val archive: KiteLock, private val open: () -> ByteSource) :
+internal class DecodedEntrySource(size: Long, private val archive: KiteLock, private val keep: Long = KEPT, private val open: () -> ByteSource) :
     ZipEntrySource(size) {
     private var decoder: ByteSource? = null
     private var at = 0L
 
+    /** All of the entry, and how much of it is there. */
+    private var kept: ByteArray? = null
+    private var known = 0
+
     override fun readAt(position: Long, into: ByteArray, offset: Int, length: Int): Int {
-        if (position < at) release()
+        if (position < at && kept == null) {
+            release()
+            if (size <= keep) kept = ByteArray(size.toInt())
+        }
+        kept?.let { all ->
+            while (known <= position) {
+                // A failed read opened the entry again, so what is known already goes by.
+                val n = next(all, at.toInt(), minOf(PIECE.toLong(), size - at).toInt())
+                known = maxOf(known, at.toInt())
+                check(n > 0)
+            }
+            if (known.toLong() == size) release()
+            val n = minOf(length, known - position.toInt())
+            all.copyInto(into, offset, position.toInt(), position.toInt() + n)
+            return n
+        }
         if (at < position) {
             val dropped = ByteArray(minOf(PIECE.toLong(), position - at).toInt())
             while (at < position) next(dropped, 0, minOf(dropped.size.toLong(), position - at).toInt())
@@ -79,6 +103,8 @@ internal class DecodedEntrySource(size: Long, private val archive: KiteLock, pri
 
     override fun release() = archive.withLock { letGo() }
 
+    override fun closed() { kept = null }
+
     private fun letGo() {
         decoder?.close()
         decoder = null
@@ -87,5 +113,6 @@ internal class DecodedEntrySource(size: Long, private val archive: KiteLock, pri
 
     private companion object {
         const val PIECE = 64 * 1024
+        const val KEPT = 64L * 1024 * 1024
     }
 }
