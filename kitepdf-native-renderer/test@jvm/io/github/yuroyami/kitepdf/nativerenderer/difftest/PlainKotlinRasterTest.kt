@@ -35,8 +35,7 @@ class PlainKotlinRasterTest {
 
     @Test
     fun drawings_comics_and_xps_pages_are_the_ones_of_awt() {
-        // No page here leans on the pixel grid, so both canvases agree to a few levels. The worst are the
-        // hairlines of a drawing of a crane, at 0.024.
+        // No page here leans on the pixel grid, so both canvases agree to a few levels. The worst is an XPS page, at 0.024.
         check((AnyPages.svg() + AnyPages.cbz() + AnyPages.xps()).asSequence()) { Limit(mean = 0.003, cell = 0.03) }
     }
 

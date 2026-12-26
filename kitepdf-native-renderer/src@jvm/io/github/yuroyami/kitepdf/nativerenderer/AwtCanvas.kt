@@ -141,7 +141,7 @@ public class AwtCanvas(g: Graphics2D) : KiteCanvas {
         lineCap: Int, lineJoin: Int, miterLimit: Double,
     ) {
         val pen = pdfStrokePen(ctm, lineWidth)
-        val awt = toAwtPath(path, pen.pathMatrix, scratchPath)
+        val awt = toAwtPath(path.withoutRepeats(ctm), pen.pathMatrix, scratchPath)
         val width = pen.width.toFloat()
         val cap = when (lineCap) { 1 -> BasicStroke.CAP_ROUND; 2 -> BasicStroke.CAP_SQUARE; else -> BasicStroke.CAP_BUTT }
         val join = when (lineJoin) { 1 -> BasicStroke.JOIN_ROUND; 2 -> BasicStroke.JOIN_BEVEL; else -> BasicStroke.JOIN_MITER }
@@ -1825,6 +1825,81 @@ public class AwtCanvas(g: Graphics2D) : KiteCanvas {
     )
 
     /** Snapshot of Graphics2D state that needs restoring after a clip / group push. */
+}
+
+/** Points of a stroke that are closer than this many pixels count as one, as in KiteCanvas. */
+private const val SAME_POINT_PX = 1e-4
+
+/**
+ * This path for a stroke under [ctm], where points that differ by rounding are one point.
+ *
+ * Java 2D draws a line between two such points. The direction of that line is random, and its joins put a
+ * false tip on the corner. The end of a closed SVG path often misses the start this way, because its points
+ * are sums of relative steps. KiteCanvas, MuPDF and Skia leave the line out too.
+ *
+ * A subpath that is one point keeps a line without length, which a round cap draws as a dot.
+ */
+internal fun KitePath.withoutRepeats(ctm: KiteMatrix): KitePath {
+    val near = SAME_POINT_PX / maxOf(ctm.scaleX(), ctm.scaleY())
+    if (!near.isFinite()) return this
+    // Null while nothing changed, so most paths need no copy.
+    var out: ArrayList<KitePath.Segment>? = null
+    var x = 0.0
+    var y = 0.0
+    var startX = 0.0
+    var startY = 0.0
+    var drawn = false
+    var leftOut = false
+    fun isAt(px: Double, py: Double, qx: Double, qy: Double) = abs(px - qx) <= near && abs(py - qy) <= near
+    fun endSubpath() {
+        if (leftOut && !drawn) out?.add(KitePath.Segment.LineTo(x, y))
+        drawn = false
+        leftOut = false
+    }
+    for (i in segments.indices) {
+        val seg = segments[i]
+        val kept = when (seg) {
+            is KitePath.Segment.MoveTo -> {
+                endSubpath()
+                startX = seg.x; startY = seg.y
+                x = startX; y = startY
+                seg
+            }
+            is KitePath.Segment.LineTo -> when {
+                isAt(seg.x, seg.y, x, y) -> null
+                isAt(seg.x, seg.y, startX, startY) && (seg.x != startX || seg.y != startY) -> KitePath.Segment.LineTo(startX, startY)
+                else -> seg
+            }
+            is KitePath.Segment.CurveTo -> when {
+                isAt(seg.x1, seg.y1, x, y) && isAt(seg.x2, seg.y2, x, y) && isAt(seg.x3, seg.y3, x, y) -> null
+                isAt(seg.x3, seg.y3, startX, startY) && (seg.x3 != startX || seg.y3 != startY) ->
+                    KitePath.Segment.CurveTo(seg.x1, seg.y1, seg.x2, seg.y2, startX, startY)
+                else -> seg
+            }
+            is KitePath.Segment.QuadTo -> when {
+                isAt(seg.x1, seg.y1, x, y) && isAt(seg.x2, seg.y2, x, y) -> null
+                isAt(seg.x2, seg.y2, startX, startY) && (seg.x2 != startX || seg.y2 != startY) ->
+                    KitePath.Segment.QuadTo(seg.x1, seg.y1, startX, startY)
+                else -> seg
+            }
+            KitePath.Segment.Close -> {
+                endSubpath()
+                x = startX; y = startY
+                seg
+            }
+        }
+        if (kept !== seg && out == null) out = ArrayList<KitePath.Segment>(segments.size).apply { addAll(segments.subList(0, i)) }
+        when (kept) {
+            null -> { leftOut = true; continue }
+            is KitePath.Segment.LineTo -> { x = kept.x; y = kept.y; drawn = true }
+            is KitePath.Segment.CurveTo -> { x = kept.x3; y = kept.y3; drawn = true }
+            is KitePath.Segment.QuadTo -> { x = kept.x2; y = kept.y2; drawn = true }
+            else -> Unit
+        }
+        out?.add(kept)
+    }
+    endSubpath()
+    return out?.let(::KitePath) ?: this
 }
 
 /** More dashes than this in one stroke draw it solid (#979). */
