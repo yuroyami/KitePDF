@@ -105,6 +105,27 @@ class SvgTextLayoutTest {
         assertEquals(150.0, marks("<text x='150' y='80' text-anchor='end' direction='rtl'>$text</text>").first().x, 1e-6)
     }
 
+    /** Where a chunk is anchored says the direction of the element of its first character, as in Chromium. */
+    @Test
+    fun a_span_has_the_direction_of_its_chunk() {
+        fun ends(text: String) = marks(text).let { it.first().x to it.last().let { m -> m.x + m.width } }
+        fun assertEnds(from: Double, to: Double, text: String) = ends(text).let { (a, b) -> assertEquals(from, a, 1e-6, text); assertEquals(to, b, 1e-6, text) }
+        val word = em(shalom, 16.0)
+        assertEnds(200 - word, 200.0, "<text y='80'><tspan x='200' direction='rtl'>$shalom</tspan></text>")
+        assertEnds(200.0, 200 + word, "<text y='80'><tspan x='200' direction='rtl' text-anchor='end'>$shalom</tspan></text>")
+        assertEnds(200 - em("abc", 16.0), 200.0, "<text y='80'><tspan x='200' direction='rtl'>abc</tspan></text>")
+        assertEnds(200.0, 200 + em("abc", 16.0), "<text y='80' direction='rtl'><tspan x='200' direction='ltr'>abc</tspan></text>")
+    }
+
+    @Test
+    fun a_word_names_a_font_size() {
+        for ((word, size) in listOf("xx-small" to 9.0, "small" to 13.0, "Medium" to 16.0, "x-large" to 24.0, "xxx-large" to 48.0, "larger" to 24.0, "smaller" to 20 / 1.2, "bogus" to 20.0)) {
+            for (way in ways("font-size", word) { "<text x='0' y='80' $it>a</text>" }) {
+                assertEquals(em("a", size), marks("<g font-size='20'>$way</g>").single().width, 1e-6, way)
+            }
+        }
+    }
+
     @Test
     fun unicode_bidi_orders_what_it_holds() {
         assertEquals("cba", seen("<text y='80' direction='rtl' unicode-bidi='bidi-override'>abc</text>"))

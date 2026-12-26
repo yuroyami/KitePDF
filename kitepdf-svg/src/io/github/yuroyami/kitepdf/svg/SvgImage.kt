@@ -2787,7 +2787,10 @@ public class SvgImage private constructor(
         val strokeRaw = declaration("stroke")?.let { usablePaint(it, el, p) }
         // em lengths resolve against this element's font size, and font-size itself
         // against the parent's (#178).
-        val fontSize = declaration("font-size")?.trim()?.let { raw ->
+        val fontSize = declaration("font-size")?.trim()?.let { value ->
+            val step = SvgStyles.FONT_STEPS[value.lowercase()]
+            if (step != null) return@let step * p.fontSize
+            val raw = SvgStyles.FONT_SIZES[value.lowercase()] ?: value
             // In the font size of the root a rem is the initial one (CSS Values 4, 6.1.1).
             lengthIn(raw, if (el === root && inherited.font == null) SvgUnits(p.units.em, SvgUnits.INITIAL_FONT, p.units.width, p.units.height) else p.units, p.fontSize)
         }?.takeIf { it > 0.0 && it.isFinite() } ?: p.fontSize

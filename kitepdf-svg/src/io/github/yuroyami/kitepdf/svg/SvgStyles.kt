@@ -301,7 +301,9 @@ internal class SvgStyles(
         val TEXT_LINES = setOf("underline", "overline", "line-through")
 
         /** The sizes that a keyword names, in user units (CSS Fonts 4, 2.5). */
-        private val FONT_SIZES = mapOf("xx-small" to "9", "x-small" to "10", "small" to "13", "medium" to "16", "large" to "18", "x-large" to "24", "xx-large" to "32")
+        val FONT_SIZES = mapOf("xx-small" to "9", "x-small" to "10", "small" to "13", "medium" to "16", "large" to "18", "x-large" to "24", "xx-large" to "32", "xxx-large" to "48")
+        /** The words that count from the font size around an element, as shares of it (CSS Fonts 4, 2.5.1). */
+        val FONT_STEPS = mapOf("smaller" to 1 / 1.2, "larger" to 1.2)
         private val FONT_WEIGHTS = setOf("bold", "bolder", "lighter")
 
         /**
@@ -459,7 +461,8 @@ internal class SvgStyles(
                 "overflow" -> lower in setOf("visible", "hidden", "clip", "scroll", "auto")
                 "opacity", "fill-opacity", "stroke-opacity", "stop-opacity", "flood-opacity" -> alphaValue(value) != null
                 "stroke-miterlimit" -> value.toDoubleOrNull()?.isFinite() == true
-                "stroke-width", "stroke-dashoffset", "font-size" -> LENGTH.matches(value) || (MATH.matches(value) && SvgImage.lengthIn(value, SvgUnits(), 1.0) != null)
+                "font-size" -> lower in FONT_SIZES || lower in FONT_STEPS || validValue("stroke-width", value)
+                "stroke-width", "stroke-dashoffset" -> LENGTH.matches(value) || (MATH.matches(value) && SvgImage.lengthIn(value, SvgUnits(), 1.0) != null)
                 "stroke-linecap" -> lower in setOf("butt", "round", "square")
                 "stroke-linejoin" -> lower in setOf("miter", "miter-clip", "arcs", "round", "bevel")
                 "vector-effect" -> lower.split(' ').all { it in setOf("none", "non-scaling-stroke", "non-scaling-size", "non-rotation", "fixed-position", "viewport", "screen", "") }

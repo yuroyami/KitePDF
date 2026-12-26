@@ -149,6 +149,7 @@ of single platforms, such as `kitepdf-iosarm64`, are gone. The `-jvm` and `-andr
 - A damaged picture draws a gray box only as an element. As a background or inside an SVG it covered what is behind it (#1452).
 - A book takes the CSS properties `translate`, `rotate` and `scale`.
 - A drawing in a Kindle book keeps its shape, its opacity and its size in `em` (#1442).
+- SVG text takes the font sizes `small`, `larger` and so on, and a `tspan` is anchored by its own `direction`.
 - `clip-path` of an SVG takes `circle()`, `ellipse()`, `inset()`, `polygon()`, `path()` and a box (#1464).
 - Text after a `<` that nobody escaped, as in `x<5` or `I <3 you`, is no longer lost in an EPUB, an HTML page or
   another format in markup (#1412).

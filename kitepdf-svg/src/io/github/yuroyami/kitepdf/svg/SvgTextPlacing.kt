@@ -56,12 +56,14 @@ internal class SvgTextPlacing(private val chars: List<TextChar>, private val rtl
             // Each absolute position starts a chunk, and so does the text after a textPath.
             while (j < chars.size && chars[j].onPath === path && (path != null || !chars[j].startsChunk)) j++
             val line = order(i, j, chunk++)
+            // Which end of a chunk is its start says the element of its first character, as in browsers.
+            val rtl = first.paint.rightToLeft
             if (path == null) {
                 val x = first.x ?: penX
                 val y = first.y ?: penY
                 // The start of right-to-left text is its right end.
                 val origin = x + (first.dx ?: 0.0) - if (rtl) line.end else line.start
-                val shift = origin + line.anchor(first.paint.textAnchor)
+                val shift = origin + line.anchor(first.paint.textAnchor, rtl)
                 for (k in i until j) chars[k].let { it.penX += shift; it.penY += y }
                 penX = origin + if (rtl) line.start else line.pen
                 penY = y + line.dy
@@ -69,7 +71,7 @@ internal class SvgTextPlacing(private val chars: List<TextChar>, private val rtl
                 // The midpoint of each character at its distance along the path from startOffset, and the
                 // character turned to the tangent there. One whose midpoint lies off the path is not
                 // drawn (SVG 1.1, 10.13.3).
-                val shift = path.start + (if (rtl) -line.end else 0.0) + line.anchor(first.paint.textAnchor, line.pen)
+                val shift = path.start + (if (rtl) -line.end else 0.0) + line.anchor(first.paint.textAnchor, rtl, line.pen)
                 for (k in i until j) {
                     val c = chars[k]
                     val at = path.path.at(shift + c.penX + c.advance / 2)
@@ -175,7 +177,7 @@ internal class SvgTextPlacing(private val chars: List<TextChar>, private val rtl
 
     /** What the characters of a chunk span, from [start] to [end], where the pen is after them, and how far they went down. */
     private inner class Line(val start: Double, val end: Double, val pen: Double, val dy: Double) {
-        fun anchor(anchor: String?, width: Double = end - start): Double = SvgText.anchorShift(anchor, width).let { if (rtl) -it else it }
+        fun anchor(anchor: String?, rtl: Boolean, width: Double = end - start): Double = SvgText.anchorShift(anchor, width).let { if (rtl) -it else it }
     }
 
     /** Places the characters from [from] up to [to] along one line that starts at 0, in the order in which they are seen. */
