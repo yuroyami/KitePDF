@@ -13,9 +13,7 @@ import io.github.yuroyami.kitecanvas.vector.KiteMatrix
 import io.github.yuroyami.kitepdf.core.KiteDocument
 import io.github.yuroyami.kitepdf.core.KitePage
 import io.github.yuroyami.kitepdf.core.render.KiteCanvas
-import io.github.yuroyami.kitepdf.core.render.RecordingCanvas
 import io.github.yuroyami.kitepdf.PdfDocument
-import io.github.yuroyami.kitepdf.writer.PdfImage
 import io.github.yuroyami.kitepdf.writer.PdfBuilder
 import io.github.yuroyami.kitepdf.writer.StandardFont
 import org.junit.Test
@@ -23,14 +21,11 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.concurrent.BlockingQueue
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
-import kotlin.math.abs
-import kotlin.math.sqrt
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
@@ -39,11 +34,12 @@ import kotlin.test.assertTrue
 
 /**
  * [KitePrintAdapter] writes the PDF that Android's print service takes (#951): one sheet of the
- * picked paper a page, each page fitted and centred inside the margins, in the order asked.
+ * picked paper a page, each page fitted and centred inside the margins, in the order asked. What the
+ * written file holds is checked by `PrintedPdfDeviceTest` in `device-test/`.
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [29, 35])
+@Config(sdk = [29, 35], shadows = [ShadowPdfWriter::class])
 class KitePrintAdapterTest {
 
     private fun document(): PdfDocument = PdfDocument.open(
@@ -92,46 +88,6 @@ class KitePrintAdapterTest {
     private fun documentOf(vararg sheets: KitePage): KiteDocument = object : KiteDocument {
         override val pageCount get() = sheets.size
         override val pages = sheets.toList()
-    }
-
-    /** A Letter page scanned at 300 dots per inch. */
-    private fun scan(): PdfDocument {
-        val image = PdfImage.gray(ByteArray(2550 * 3300) { (it / 7).toByte() }, 2550, 3300)
-        return PdfDocument.open(PdfBuilder().page(width = 612.0, height = 792.0) { drawImage(image, 0.0, 0.0, 612.0, 792.0) }.build())
-    }
-
-    /** The largest /Width and /Height that the objects of a PDF name: those of its image. */
-    private fun imageSize(pdf: ByteArray): Pair<Int, Int> {
-        val text = pdf.decodeToString()
-        fun largest(key: String) = Regex("/$key (\\d+)").findAll(text).maxOf { it.groupValues[1].toInt() }
-        return largest("Width") to largest("Height")
-    }
-
-    /** The widths in points of the lines that the first page of [pdf] strokes. */
-    private fun lineWidths(pdf: ByteArray): List<Double> {
-        val page = PdfDocument.open(pdf).pages[0]
-        val calls = RecordingCanvas().also { page.renderTo(it, page.displayToDeviceBase()) }.calls
-        return calls.filterIsInstance<RecordingCanvas.Call.Stroke>().map { it.lineWidth * sqrt(abs(it.ctm.a * it.ctm.d - it.ctm.b * it.ctm.c)) }
-    }
-
-    private fun written(document: KiteDocument): ByteArray {
-        val out = ByteArrayOutputStream()
-        KitePrintAdapter.writePages(document, document.pages.indices.toList(), KitePrintAdapter.Paper(612, 792, 0.0, 0.0, 0.0, 0.0), true, null, { out })
-        return out.toByteArray()
-    }
-
-    /** The sheet of a PDF counts in points, and an image kept one pixel a point (#1335). */
-    @Test
-    fun an_image_prints_with_the_pixels_of_a_print_resolution() {
-        assertEquals(2550 to 3300, imageSize(written(scan())))
-    }
-
-    /** ISO 32000-1, 8.4.3.2: a line of width 0 is the thinnest that the printer draws, not a point (#1336). */
-    @Test
-    fun a_hairline_prints_thinner_than_a_point() {
-        val page = PdfDocument.open(PdfBuilder().page(width = 612.0, height = 792.0) { raw("0 w 0 G 20 100 m 180 100 l S\n") }.build())
-        val widths = lineWidths(written(page))
-        assertTrue(widths.isNotEmpty() && widths.all { it <= 0.25 }, "the widths are $widths")
     }
 
     /** The answers of [adapter] to a write of every page, as they come. */

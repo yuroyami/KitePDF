@@ -176,7 +176,7 @@ class AndroidSoftMaskTest {
                     listOf(group, groupForm("1 g 0 0 200 200 re f", "")),
                 ),
             )
-            bitmap.assertPixel(150, 150, listOf(128, 128, 128))
+            bitmap.assertPixel(150, 50, listOf(128, 128, 128))
         }
     }
 

@@ -162,7 +162,7 @@ The publish writes to `~/.m2`, where other projects on the machine can pick up t
 
 ### Device tests
 
-`device-test/` holds the Android tests that need a device (#641). It draws pages with `AndroidPdfBitmapRenderer` and plays a video and an audio clip through `kitepdf-media`, on the device's own graphics stack and audio output. The Kotlin Toolchain has no device test task, so `device-test/` is a Gradle project that resolves the published modules, like the consumer checks.
+`device-test/` holds the Android tests that need a device (#641). It draws pages with `AndroidPdfBitmapRenderer`, reads the PDF that `KitePrintAdapter` prints, and plays a video and an audio clip through `kitepdf-media`, on the device's own graphics stack and audio output. The Kotlin Toolchain has no device test task, so `device-test/` is a Gradle project that resolves the published modules, like the consumer checks.
 
 CI's `emulator` job runs it on an emulator at API 29 and API 37, after `api` has published the modules. To run it on a device or an emulator of your own:
 
