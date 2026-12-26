@@ -197,9 +197,10 @@ internal class XpsListWriter(private val draft: XpsPageDraft, private val list: 
      * not, so it is clear where they change nothing.
      */
     private fun pixels(items: List<Item>, box: KiteRectangle, out: XpsMarkup) {
+        val whole = wholePoints(box)
         fun drawn(last: Item, inclusive: Boolean): PaintedBox? =
-            paintBox(box, pool.pixelsPerPoint, hostOutlines = pool.hostOutlines) { canvas, toPixels ->
-                canvas.fillPath(KiteRectangle(box.left - 9, box.bottom - 9, box.right + 9, box.top + 9).path(), toPixels, RgbColor.WHITE, false)
+            paintBox(whole, pool.pixelsPerPoint, hostOutlines = pool.hostOutlines) { canvas, toPixels ->
+                canvas.fillPath(KiteRectangle(whole.left - 9, whole.bottom - 9, whole.right + 9, whole.top + 9).path(), toPixels, RgbColor.WHITE, false)
                 list.drawUpTo(last, inclusive, canvas, toPixels)
             }
         for (under in behind) redrawn += 2 * (REDRAW + (under.cutTo(box)?.area ?: 0.0) * pool.pixelsPerPoint * pool.pixelsPerPoint)
@@ -216,6 +217,10 @@ internal class XpsListWriter(private val draft: XpsPageDraft, private val list: 
         for (item in items) text(item)
         behind += box
     }
+
+    /** [box] out to whole points. A viewer moves the edges of a picture onto its pixels, and these are on them already at each whole scale. */
+    private fun wholePoints(box: KiteRectangle): KiteRectangle =
+        KiteRectangle(floor(box.left + 1e-6), floor(box.bottom + 1e-6), ceil(box.right - 1e-6), ceil(box.top - 1e-6))
 
     /* What holds others. */
 
@@ -261,7 +266,7 @@ internal class XpsListWriter(private val draft: XpsPageDraft, private val list: 
 
     /** An opacity mask takes the alpha of a brush (ECMA-388, 14.5), so one that reads colour becomes a picture with that alpha. */
     private fun masked(item: Item.Masked, out: XpsMarkup, within: KiteRectangle) {
-        val mask = maskPictures.getOrPut(item.mask) { picture(item.mask, maskBoxes.getValue(item.mask)) }
+        val mask = maskPictures.getOrPut(item.mask) { picture(item.mask, wholePoints(maskBoxes.getValue(item.mask))) }
         if (mask.hides) return
         val content = XpsMarkup()
         write(item.items, content, within)
@@ -269,7 +274,7 @@ internal class XpsListWriter(private val draft: XpsPageDraft, private val list: 
         val image = mask.image
         if (image == null) { out.add(content); return }
         draft.images += image
-        out.add("<Canvas><Canvas.OpacityMask>").add(imageBrush(image, mask.box.inUnits().markup(), null)).add("</Canvas.OpacityMask>").add(content).add("</Canvas>")
+        out.add("<Canvas><Canvas.OpacityMask>").add(imageBrush(image, mask.box.inUnits().let { viewport(it.left, it.bottom, it.width, it.height) }, null)).add("</Canvas.OpacityMask>").add(content).add("</Canvas>")
     }
 
     private fun picture(mask: KiteDisplayList.Mask, box: KiteRectangle): MaskPicture {
@@ -400,8 +405,8 @@ internal class XpsListWriter(private val draft: XpsPageDraft, private val list: 
         if (alpha < 1.0) out.add(" Opacity=\"").add(alpha.toPlainDecimal(4)).add("\"")
         out.add("><Path.Fill>")
         out.add(
-            if (straight) imageBrush(image, "${num(m.e)},${num(m.f)},${num(w)},${num(h)}", null)
-            else imageBrush(image, "0,0,${num(w)},${num(h)}", m.concat(KiteMatrix.scaling(1 / w, 1 / h))),
+            if (straight) imageBrush(image, viewport(m.e, m.f, w, h), null)
+            else imageBrush(image, viewport(0.0, 0.0, w, h), m.concat(KiteMatrix.scaling(1 / w, 1 / h))),
         )
         out.add("</Path.Fill></Path>")
     }
@@ -421,6 +426,9 @@ internal class XpsListWriter(private val draft: XpsPageDraft, private val list: 
             canvas.drawImage(data, toPixels.concat(KiteMatrix(w, 0.0, 0.0, -h, 0.0, h)), 1.0)
         }?.raster?.toImageData() ?: data
     }
+
+    /** The place of a picture. It has more decimals than a path, or a viewer finds an edge just past a pixel and makes the picture one pixel larger. */
+    private fun viewport(vararg sides: Double): String = sides.joinToString(",") { it.toPlainDecimal(6) }
 
     private fun imageBrush(image: XpsImage, viewport: String, transform: KiteMatrix?): String =
         "<ImageBrush ImageSource=\"${partUri(image.part)}\" Viewbox=\"0,0,${num(image.width * image.unitX)},${num(image.height * image.unitY)}\"" +
