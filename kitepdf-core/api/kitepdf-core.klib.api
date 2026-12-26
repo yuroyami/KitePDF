@@ -2845,6 +2845,7 @@ final class io.github.yuroyami.kitepdf.core.zip/ZipReader { // io.github.yuroyam
         final fun <get-names>(): kotlin.collections/Set<kotlin/String> // io.github.yuroyami.kitepdf.core.zip/ZipReader.names.<get-names>|<get-names>(){}[0]
     final val watched // io.github.yuroyami.kitepdf.core.zip/ZipReader.watched|{}watched[0]
         final fun <get-watched>(): io.github.yuroyami.kitepdf.core/KiteWatchedSource? // io.github.yuroyami.kitepdf.core.zip/ZipReader.watched.<get-watched>|<get-watched>(){}[0]
+
     final var repeatedNames // io.github.yuroyami.kitepdf.core.zip/ZipReader.repeatedNames|{}repeatedNames[0]
         final fun <get-repeatedNames>(): kotlin.collections/Set<kotlin/String> // io.github.yuroyami.kitepdf.core.zip/ZipReader.repeatedNames.<get-repeatedNames>|<get-repeatedNames>(){}[0]
 

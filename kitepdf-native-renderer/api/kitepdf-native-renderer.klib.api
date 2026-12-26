@@ -45,6 +45,8 @@ final object io.github.yuroyami.kitepdf.nativerenderer/KiteApplePrint { // io.gi
 
 // Targets: [ios, macosArm64]
 final fun (io.github.yuroyami.kitepdf.nativerenderer/KiteApplePrint).io.github.yuroyami.kitepdf.nativerenderer/print(io.github.yuroyami.kitepdf.core/KiteDocument, kotlin/String = ..., io.github.yuroyami.kitepdf/PdfFormState? = ...): kotlin/Boolean // io.github.yuroyami.kitepdf.nativerenderer/print|print@io.github.yuroyami.kitepdf.nativerenderer.KiteApplePrint(io.github.yuroyami.kitepdf.core.KiteDocument;kotlin.String;io.github.yuroyami.kitepdf.PdfFormState?){}[0]
+
+// Targets: [ios, macosArm64]
 final suspend fun (io.github.yuroyami.kitepdf.nativerenderer/KiteApplePrint).io.github.yuroyami.kitepdf.nativerenderer/printInBackground(io.github.yuroyami.kitepdf.core/KiteDocument, kotlin/String = ..., io.github.yuroyami.kitepdf/PdfFormState? = ...): kotlin/Boolean // io.github.yuroyami.kitepdf.nativerenderer/printInBackground|printInBackground@io.github.yuroyami.kitepdf.nativerenderer.KiteApplePrint(io.github.yuroyami.kitepdf.core.KiteDocument;kotlin.String;io.github.yuroyami.kitepdf.PdfFormState?){}[0]
 
 // Targets: [js]
