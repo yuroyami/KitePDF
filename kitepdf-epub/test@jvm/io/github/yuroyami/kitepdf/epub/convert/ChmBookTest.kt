@@ -4,6 +4,7 @@ import io.github.yuroyami.kitepdf.core.KiteFailureReason
 import io.github.yuroyami.kitepdf.core.zip.ZipReader
 import io.github.yuroyami.kitepdf.epub.EpubDocument
 import io.github.yuroyami.kitepdf.epub.EpubFormatException
+import java.io.ByteArrayOutputStream
 import java.nio.charset.Charset
 import kotlin.random.Random
 import kotlin.test.Test
@@ -110,5 +111,120 @@ class ChmBookTest {
         val damaged = ChmFile(bytes)
         val same = whole.count { (name, data) -> damaged.read(name).contentEquals(data) }
         assertTrue(same in whole.size / 2 until whole.size, "$same of ${whole.size} files read")
+    }
+
+    /* ── what a review of #1448 found ────────────────────────────────── */
+
+    private class Listed(val name: ByteArray, val data: ByteArray?, val isPacked: Boolean = false)
+
+    /** A help file whose files are not packed. A file without data shares the bytes of the one before it. */
+    private fun chm(lcid: Int, vararg files: Listed): ByteArray {
+        val out = ByteArrayOutputStream()
+        fun u32(v: Int) { for (i in 0..3) out.write(v ushr (8 * i)) }
+        fun number(v: Int, to: ByteArrayOutputStream) {
+            for (shift in listOf(28, 21, 14, 7)) if (v ushr shift != 0) to.write((v ushr shift and 0x7F) or 0x80)
+            to.write(v and 0x7F)
+        }
+        val data = ByteArrayOutputStream()
+        val list = ByteArrayOutputStream()
+        var at = 0
+        var size = 0
+        for (f in files) {
+            if (f.data != null) { at = data.size(); size = f.data.size; data.write(f.data) }
+            number(f.name.size, list); list.write(f.name)
+            number(if (f.isPacked) 1 else 0, list); number(at, list); number(size, list)
+        }
+        val chunk = 1 shl 16
+        out.write("ITSF".encodeToByteArray()); u32(3); u32(0x60); u32(1); u32(0); u32(lcid)
+        out.write(ByteArray(0x48 - 0x18)); u32(0x60); u32(0); u32(0x54 + chunk); u32(0); u32(0x60 + 0x54 + chunk); u32(0)
+        out.write("ITSP".encodeToByteArray()); u32(1); u32(0x54); u32(10); u32(chunk)
+        out.write(ByteArray(0x2C - 0x14)); u32(1); out.write(ByteArray(0x54 - 0x30))
+        out.write("PMGL".encodeToByteArray()); u32(chunk - 0x14 - list.size()); u32(0); u32(-1); u32(-1)
+        out.write(list.toByteArray()); out.write(ByteArray(chunk - 0x14 - list.size()))
+        out.write(data.toByteArray())
+        return out.toByteArray()
+    }
+
+    private fun file(name: String, text: String, charset: Charset = Charsets.UTF_8) = Listed("/$name".toByteArray(charset), text.toByteArray(charset))
+
+    private fun page(body: String) = "<html><body>$body</body></html>"
+
+    private fun entry(name: String, local: String) = "<li><object type=\"text/sitemap\"><param name=\"Name\" value=\"$name\"><param name=\"Local\" value=\"$local\"></object>"
+
+    @Test
+    fun names_and_text_read_in_the_code_page_of_the_file() {
+        for ((lcid, charset, words) in listOf(
+            Triple(0x419, "windows-1251", listOf("глава", "слово")), Triple(0x43F, "windows-1251", listOf("анықтама", "сөз").map { it.replace('қ', 'к').replace('ө', 'о') }),
+            Triple(0x804, "GBK", listOf("帮助文件", "目录")), Triple(0x404, "Big5", listOf("說明檔案", "目錄")),
+            Triple(0x411, "Shift_JIS", listOf("ヘルプ", "目次")), Triple(0x412, "EUC-KR", listOf("도움말", "차례")),
+        )) {
+            val set = Charset.forName(charset)
+            val book = EpubDocument.openChm(chm(
+                lcid, *words.map { file("$it.htm", page("<p>$it ${words[0]}.</p>"), set) }.toTypedArray(),
+                file("toc.hhc", words.reversed().joinToString("", "<ul>", "</ul>") { entry(it, "$it.htm") }, set),
+            ))
+            assertEquals(words.reversed(), book.outline.map { it.title }, charset)
+            assertEquals(words.reversed().joinToString(" ") { "$it ${words[0]}." }, book.text, charset)
+        }
+        val declared = page("<p>帮助</p>").replace("<body>", "<head><meta charset=\"gb2312\"></head><body>")
+        assertEquals("帮助", EpubDocument.openChm(chm(0x409, file("a.htm", declared, Charset.forName("GBK")))).text)
+    }
+
+    @Test
+    fun contents_in_a_folder_name_their_pages_from_the_root() {
+        val book = EpubDocument.openChm(chm(0x409, file("a.htm", page("A")), file("b.htm", page("B")), file("toc/t.hhc", "<ul>${entry("Second", "b.htm")}${entry("First", "a.htm")}</ul>")))
+        assertEquals(listOf("Second", "First"), book.outline.map { it.title })
+        assertEquals("B A", book.text)
+    }
+
+    @Test
+    fun deep_contents_keep_their_levels() {
+        val levels = 40
+        val hhc = (1..levels).joinToString("") { "<ul>" + entry("L$it", "a.htm") } + "</ul>".repeat(levels - 1) + entry("Last", "a.htm") + "</ul>"
+        val book = EpubDocument.openChm(chm(0x409, file("a.htm", page("A")), file("t.hhc", hhc)))
+        assertEquals(listOf("L1", "Last"), book.outline.map { it.title })
+        assertEquals(levels, generateSequence(book.outline[0]) { it.children.firstOrNull() }.count())
+    }
+
+    @Test
+    fun a_page_named_as_the_navigation_file_keeps_the_contents() {
+        val book = EpubDocument.openChm(chm(0x409, file("nav.xhtml", page("Mine")), file("t.hhc", "<ul>${entry("Entry", "nav.xhtml")}</ul>")))
+        assertEquals("Mine", book.text)
+        assertEquals(listOf("Entry"), book.outline.map { it.title })
+    }
+
+    @Test
+    fun links_keep_to_their_own_help_file() {
+        val system = ByteArray(4) + byteArrayOf(6, 0, 4, 0) + "own\u0000".encodeToByteArray()
+        val links = listOf("ms-its:other.chm::/b.htm", "ms-its:own.chm::/B.htm", "mk:@MSITStore:C:\\x\\OWN.chm::/b.htm")
+        val zip = ZipReader(ChmBook.convert(chm(
+            0x409, Listed("/#SYSTEM".encodeToByteArray(), system), file("b.htm", page("B")),
+            file("a.htm", page(links.joinToString("") { "<a title=\"x > y\" href=\"$it\">l</a>" })),
+        )))
+        val hrefs = Regex("href=\"([^\"]*)\"").findAll(zip.readText("OEBPS/a.htm")!!).map { it.groupValues[1] }.toList()
+        assertEquals(listOf(links[0], "b.htm", "b.htm"), hrefs)
+    }
+
+    @Test
+    fun a_file_whose_packed_bytes_are_gone_says_so() {
+        val bytes = manual.copyOf()
+        // The packed files are the end of the file, from here on.
+        for (i in 8_885 until bytes.size) bytes[i] = 0
+        val e = assertFailsWith<EpubFormatException> { EpubDocument.openChm(bytes) }
+        assertEquals(KiteFailureReason.Damaged, e.reason, e.message)
+    }
+
+    @Test
+    fun hostile_files_end_soon() {
+        val shared = arrayOf(file("p.htm", page("x".repeat(1 shl 20)))) + (1..200).map { Listed("/p$it.htm".encodeToByteArray(), null) }
+        assertEquals(KiteFailureReason.TooLarge, assertFailsWith<EpubFormatException> { ChmBook.convert(chm(0x409, *shared)) }.reason)
+        val inside = Listed("/::DataSpace/Storage/MSCompressed/ControlData".encodeToByteArray(), ByteArray(32), isPacked = true)
+        val e = assertFailsWith<EpubFormatException> { ChmBook.convert(chm(0x409, inside, Listed("/a.htm".encodeToByteArray(), ByteArray(9), isPacked = true))) }
+        assertTrue("StackOverflow" !in e.message.orEmpty(), e.message)
+        val clock = System.nanoTime()
+        for (text in listOf("<a", "<a b=\"", "<a b='", "<a \"x")) ChmBook.convert(chm(0x409, file("a.htm", text.repeat(300_000))))
+        for (css in listOf("url(", "url(\"", "url( ")) ChmBook.convert(chm(0x409, file("a.htm", page("A")), file("a.css", css.repeat(300_000))))
+        val seconds = (System.nanoTime() - clock) / 1e9
+        assertTrue(seconds < 20, "seven long texts took $seconds s")
     }
 }

@@ -4,6 +4,7 @@ import io.github.yuroyami.kitepdf.core.KiteFailureReason
 import io.github.yuroyami.kitepdf.core.text.TextEncoding
 import io.github.yuroyami.kitepdf.epub.EpubFormatException
 import io.github.yuroyami.kitepdf.epub.HtmlParser
+import io.github.yuroyami.kitepdf.epub.script.WhatwgEncoding
 import io.github.yuroyami.kitepdf.core.xml.KiteXmlNode
 
 /**
@@ -21,6 +22,11 @@ internal object ChmBook {
         private val language = (systemEntry(LANGUAGE)?.takeIf { it.size >= 4 }?.let { u16(it, 0) } ?: file.language) and 0xFFFF
         private val codePage = codePageOf(language)
 
+        /** The name of the file itself without its extension, which its links to its own pages may give. */
+        private val ownName = systemText(COMPILED)?.lowercase()
+
+        init { file.rename { name -> codePage?.takeIf { it in EAST_ASIAN }?.let { WhatwgEncoding.decode(name, it) } ?: decode(name) } }
+
         fun convert(): ByteArray {
             val pages = file.names.filter(::isPage)
             if (pages.isEmpty()) throw EpubFormatException("the help file has no HTML pages", KiteFailureReason.Unsupported)
@@ -34,18 +40,25 @@ internal object ChmBook {
             order += listed
             order += pages
             val title = systemText(TITLE) ?: "Untitled"
-            val book = BookPackager(title, LANGUAGES[language and 0x3FF]?.first)
+            val book = BookPackager(title, languageTag(language))
+            val files = ArrayList<BookPackager.Later>()
             for (name in order) {
-                val data = file.read(name) ?: continue
-                book.chapter(BookPackager.Chapter(name, relink(TextEncoding.decode(data, codePage), name), "text/html"))
+                files += BookPackager.Later(name, "text/html", isChapter = true) { file.read(name)?.let { BookPackager.marked(relink(decode(it), name)) } }
             }
             for (name in file.names) if (name !in order && !isInternal(name)) {
-                val data = file.read(name) ?: continue
                 val type = HtmlBook.mediaTypeOf(name)
-                book.resource(name, if (type == "text/css") relinkCss(TextEncoding.decode(data, codePage), name).encodeToByteArray() else data, type)
+                files += BookPackager.Later(name, type, isChapter = false) { file.read(name)?.let { if (type == "text/css") relinkCss(decode(it), name).encodeToByteArray() else it } }
             }
             contents.mapNotNull(::entryOf).forEach(book::nav)
-            return book.build()
+            return book.buildLarge(files) ?: throw EpubFormatException("the help file is damaged: none of its pages can be read", KiteFailureReason.Damaged)
+        }
+
+        /** The text of [data]. The Chinese, Japanese and Korean code pages, which #532 brought for scripts, have more than one byte to a letter. */
+        private fun decode(data: ByteArray): String {
+            val named = TextEncoding.encodingOf(data)?.let(WhatwgEncoding::forLabel)
+            val encoding = if (named != null) named.takeIf { it in EAST_ASIAN }
+                else codePage?.takeIf { it in EAST_ASIAN && runCatching { data.decodeToString(throwOnInvalidSequence = true) }.isFailure }
+            return if (encoding != null) WhatwgEncoding.decode(data, encoding) else TextEncoding.decode(data, codePage)
         }
 
         /* ── the table of contents ───────────────────────────────────── */
@@ -70,7 +83,7 @@ internal object ChmBook {
                     }
                     collect(el)
                     val label = params["name"].orEmpty()
-                    val href = params["local"]?.let { address(it, name) }
+                    val href = params["local"]?.let { address(it, name) ?: address(it, "") }
                     if (label.isNotEmpty() || href != null) open.last() += Node(label.ifEmpty { href!! }, href)
                     return
                 }
@@ -79,7 +92,7 @@ internal object ChmBook {
                 for (c in el.children) if (c is KiteXmlNode.Element) walk(c)
                 if (isList) open.removeAt(open.lastIndex)
             }
-            walk(HtmlParser.parse(TextEncoding.decode(data, codePage), html = true))
+            walk(HtmlParser.parse(decode(data), html = true, maxDepth = 3 * MAX_LEVELS))
             return roots
         }
 
@@ -93,8 +106,8 @@ internal object ChmBook {
         /* ── addresses ───────────────────────────────────────────────── */
 
         /** Writes the addresses of [html], the page at [name], as the names of the files that they mean. */
-        private fun relink(html: String, name: String): String = TAG.replace(html) { tag ->
-            ADDRESS.replace(tag.value) { m ->
+        private fun relink(html: String, name: String): String = eachTag(html) { tag ->
+            ADDRESS.replace(tag) { m ->
                 val quoted = m.groupValues[2]
                 val value = quoted.trim('"', '\'')
                 val to = address(value.replace("&amp;", "&"), name) ?: return@replace m.value
@@ -103,7 +116,7 @@ internal object ChmBook {
         }
 
         private fun relinkCss(css: String, name: String): String = CSS_URL.replace(css) { m ->
-            val to = address(m.groupValues[1].trim().trim('"', '\''), name) ?: return@replace m.value
+            val to = address(m.groupValues[1].trim('"', '\''), name) ?: return@replace m.value
             "url(\"" + relative(to, name) + "\")"
         }
 
@@ -111,6 +124,10 @@ internal object ChmBook {
         private fun address(address: String, from: String): String? {
             // `ms-its:manual.chm::/page.htm` and `mk:@MSITStore:manual.chm::/page.htm` name a page of a help file.
             val inside = address.substringAfter("::", "")
+            if (inside.isNotEmpty() && ownName != null && STORE.containsMatchIn(address)) {
+                val other = address.substringBefore("::").substringAfterLast(':').substringAfterLast('/').substringAfterLast('\\').substringBeforeLast('.')
+                if (other.isNotEmpty() && !other.equals(ownName, ignoreCase = true)) return null
+            }
             val plain = (if (inside.isNotEmpty() && STORE.containsMatchIn(address)) "/" + inside.removePrefix("/") else address).trim().replace('\\', '/')
             if (plain.isEmpty() || plain.startsWith("#") || SCHEME.containsMatchIn(plain) || plain.startsWith("//")) return null
             val path = plain.substringBefore('#').substringBefore('?')
@@ -149,7 +166,7 @@ internal object ChmBook {
         private fun systemText(code: Int): String? {
             val data = systemEntry(code) ?: return null
             val end = data.indexOf(0).let { if (it < 0) data.size else it }
-            return TextEncoding.decode(data.copyOf(end), codePage).trim().ifEmpty { null }
+            return decode(data.copyOf(end)).trim().ifEmpty { null }
         }
     }
 
@@ -158,6 +175,38 @@ internal object ChmBook {
     /** The files of the help window itself: its tables, its contents and its index. */
     private fun isInternal(name: String): Boolean =
         name.isEmpty() || name[0] == '#' || name[0] == '$' || name.startsWith("::") || name.substringAfterLast('.', "").lowercase().let { it == "hhc" || it == "hhk" }
+
+    /**
+     * [html] with each start tag as [change] makes it. A `>` inside a quoted value does not end a tag. A text without the
+     * end of a tag or of a quote is read once and no more, however often one starts.
+     */
+    private fun eachTag(html: String, change: (String) -> String): String {
+        val out = StringBuilder(html.length + 64)
+        var done = 0
+        var at = html.indexOf('<')
+        var noDouble = false
+        var noSingle = false
+        while (at >= 0) {
+            val first = html.getOrElse(at + 1) { ' ' }
+            if (first !in 'a'..'z' && first !in 'A'..'Z') { at = html.indexOf('<', at + 1); continue }
+            var i = at + 2
+            var last = ' '
+            while (i < html.length && html[i] != '>') {
+                val c = html[i]
+                if (last == '=' && (c == '"' && !noDouble || c == '\'' && !noSingle)) {
+                    val close = html.indexOf(c, i + 1)
+                    if (close >= 0) i = close else if (c == '"') noDouble = true else noSingle = true
+                }
+                if (!c.isWhitespace()) last = c
+                i++
+            }
+            if (i >= html.length) break
+            out.append(html, done, at).append(change(html.substring(at, i + 1)))
+            done = i + 1
+            at = html.indexOf('<', done)
+        }
+        return if (done == 0) html else out.append(html, done, html.length).toString()
+    }
 
     private fun url(name: String): String = buildString(name.length) {
         val fragment = name.indexOf('#').let { if (it < 0) name.length else it }
@@ -187,9 +236,18 @@ internal object ChmBook {
 
     /** The encoding of a page that does not name its own, by the Windows code page of [lcid]. */
     private fun codePageOf(lcid: Int): String? = when (lcid) {
+        // Taiwan, Hong Kong and Macao write traditional characters.
+        0x0404, 0x0C04, 0x1404 -> "Big5"
         // Serbian, Azeri and Uzbek have a Cyrillic form beside the Latin one.
         0x0C1A, 0x1C1A, 0x201A, 0x082C, 0x0843 -> "windows-1251"
         else -> LANGUAGES[lcid and 0x3FF]?.second
+    }
+
+    private fun languageTag(lcid: Int): String? = when (lcid) {
+        // Croatian, Serbian and Bosnian are one language to Windows.
+        0x0C1A, 0x081A, 0x241A, 0x281A, 0x2C1A, 0x301A -> "sr"
+        0x141A, 0x201A -> "bs"
+        else -> LANGUAGES[lcid and 0x3FF]?.first
     }
 
     // The codes of the entries of #SYSTEM.
@@ -197,27 +255,29 @@ internal object ChmBook {
     private const val TOPIC = 2
     private const val TITLE = 3
     private const val LANGUAGE = 4
+    private const val COMPILED = 6
 
     private const val MAX_LEVELS = 64
 
-    private val TAG = Regex("<[a-zA-Z][^>]*>")
+    private val EAST_ASIAN = setOf("GBK", "gb18030", "Big5", "Shift_JIS", "EUC-JP", "ISO-2022-JP", "EUC-KR")
     private val ADDRESS = Regex("""(\s(?:href|src|background|data|poster)\s*=\s*)("[^"]*"|'[^']*'|[^\s"'>]+)""", RegexOption.IGNORE_CASE)
-    private val CSS_URL = Regex("""url\(([^)]*)\)""", RegexOption.IGNORE_CASE)
+    private val CSS_URL = Regex("""url\(\s*("[^"\n]*"|'[^'\n]*'|[^()"']*)\s*\)""", RegexOption.IGNORE_CASE)
     private val SCHEME = Regex("^[a-zA-Z][a-zA-Z0-9+.-]*:")
     private val STORE = Regex("^(ms-its|its|mk):", RegexOption.IGNORE_CASE)
 
     /** The language tag and the Windows code page of each primary language that a help file names. */
     private val LANGUAGES: Map<Int, Pair<String, String?>> = mapOf(
-        0x01 to ("ar" to "windows-1256"), 0x02 to ("bg" to "windows-1251"), 0x03 to ("ca" to "windows-1252"), 0x04 to ("zh" to null),
+        0x01 to ("ar" to "windows-1256"), 0x02 to ("bg" to "windows-1251"), 0x03 to ("ca" to "windows-1252"), 0x04 to ("zh" to "GBK"),
         0x05 to ("cs" to "windows-1250"), 0x06 to ("da" to "windows-1252"), 0x07 to ("de" to "windows-1252"), 0x08 to ("el" to "windows-1253"),
         0x09 to ("en" to "windows-1252"), 0x0A to ("es" to "windows-1252"), 0x0B to ("fi" to "windows-1252"), 0x0C to ("fr" to "windows-1252"),
         0x0D to ("he" to "windows-1255"), 0x0E to ("hu" to "windows-1250"), 0x0F to ("is" to "windows-1252"), 0x10 to ("it" to "windows-1252"),
-        0x11 to ("ja" to null), 0x12 to ("ko" to null), 0x13 to ("nl" to "windows-1252"), 0x14 to ("no" to "windows-1252"),
+        0x11 to ("ja" to "Shift_JIS"), 0x12 to ("ko" to "EUC-KR"), 0x13 to ("nl" to "windows-1252"), 0x14 to ("no" to "windows-1252"),
         0x15 to ("pl" to "windows-1250"), 0x16 to ("pt" to "windows-1252"), 0x18 to ("ro" to "windows-1250"), 0x19 to ("ru" to "windows-1251"),
         0x1A to ("hr" to "windows-1250"), 0x1B to ("sk" to "windows-1250"), 0x1C to ("sq" to "windows-1250"), 0x1D to ("sv" to "windows-1252"),
         0x1E to ("th" to "windows-874"), 0x1F to ("tr" to "windows-1254"), 0x20 to ("ur" to "windows-1256"), 0x21 to ("id" to "windows-1252"),
         0x22 to ("uk" to "windows-1251"), 0x23 to ("be" to "windows-1251"), 0x24 to ("sl" to "windows-1250"), 0x25 to ("et" to "windows-1257"),
         0x26 to ("lv" to "windows-1257"), 0x27 to ("lt" to "windows-1257"), 0x29 to ("fa" to "windows-1256"), 0x2A to ("vi" to "windows-1258"),
         0x2C to ("az" to "windows-1254"), 0x2F to ("mk" to "windows-1251"), 0x36 to ("af" to "windows-1252"),
+        0x3F to ("kk" to "windows-1251"), 0x40 to ("ky" to "windows-1251"), 0x44 to ("tt" to "windows-1251"), 0x50 to ("mn" to "windows-1251"),
     )
 }

@@ -43,11 +43,11 @@ internal object TocParser {
         spinePaths.forEachIndexed { i, p -> if (p !in index) index[p] = i }
 
         val nav = opf.items.firstOrNull { it.hasProperty("nav") }?.let { resolve(opf.baseDir, it.href) }
-        val navTree = nav?.let(zip::readText)?.let { HtmlParser.parse(it) }
+        val navTree = nav?.let(zip::readText)?.let { HtmlParser.parse(it, maxDepth = MAX_DEPTH) }
         val navDir = nav?.substringBeforeLast('/', "").orEmpty()
         val ncx by lazy {
             (opf.tocNcxId?.let { opf.itemsById[it] } ?: opf.items.firstOrNull { it.mediaType == "application/x-dtbncx+xml" })
-                ?.let { resolve(opf.baseDir, it.href) }?.let { path -> zip.readText(path)?.let { HtmlParser.parse(it) to path.substringBeforeLast('/', "") } }
+                ?.let { resolve(opf.baseDir, it.href) }?.let { path -> zip.readText(path)?.let { HtmlParser.parse(it, maxDepth = MAX_DEPTH) to path.substringBeforeLast('/', "") } }
         }
         val contents = navTree?.let { parseNav(it, navDir, index, resolve) }
             ?: ncx?.let { (tree, dir) -> parseNcx(tree, dir, index, resolve) }
@@ -61,6 +61,9 @@ internal object TocParser {
             }
         return BookNavigation(contents, pages, landmarks)
     }
+
+    /** Two elements for each level of a table of contents. Nothing lays them out, so they may nest deeper than a chapter. */
+    private const val MAX_DEPTH = 100
 
     // ---- EPUB 3 nav.xhtml ----------------------------------------------------
 

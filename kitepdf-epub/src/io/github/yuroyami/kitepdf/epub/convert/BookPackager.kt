@@ -6,6 +6,7 @@ import io.github.yuroyami.archivekodec.base.ArchiveException
 import io.github.yuroyami.archivekodec.codec.CodecId
 import io.github.yuroyami.kitepdf.core.kiteWarn
 import io.github.yuroyami.kitepdf.core.xml.XmlElement
+import io.github.yuroyami.kitepdf.core.zip.ZipPackage
 import io.github.yuroyami.kitepdf.epub.write.EpubMetadataEditor
 import io.github.yuroyami.kitepdf.epub.write.NavNode
 import io.github.yuroyami.kitepdf.epub.write.PackageMetadata
@@ -19,6 +20,9 @@ import io.github.yuroyami.kitepdf.epub.write.PackageSkeleton
  * one to an app (#1229).
  */
 internal class BookPackager(private val title: String, private val language: String? = null) {
+
+    /** A file that [buildLarge] asks for when its turn comes. Null for one that cannot be read, which the book then leaves out. */
+    class Later(val file: String, val mediaType: String, val isChapter: Boolean, val load: () -> ByteArray?)
 
     /** One chapter: its file name in the package, its XHTML or HTML, and its media type. */
     class Chapter(val file: String, val markup: String, val mediaType: String = "application/xhtml+xml")
@@ -61,6 +65,55 @@ internal class BookPackager(private val title: String, private val language: Str
     fun nav(entry: NavEntry) { nav += entry }
 
     fun build(): ByteArray {
+        val entries = ArrayList<Pair<String, ByteArray>>()
+        entries += "mimetype" to PackageSkeleton.MIMETYPE.encodeToByteArray()
+        entries += PackageSkeleton.CONTAINER to PackageSkeleton.container("OEBPS/content.opf").encodeToByteArray()
+        entries += "OEBPS/content.opf" to opf(chapters.map { it.file to it.mediaType }, resources.map { it.first to it.third }, "nav.xhtml")
+        entries += "OEBPS/nav.xhtml" to contents(nav)
+        // The mark says UTF-8 over a declaration of the page's old encoding, which it was decoded from (#1199).
+        for (c in chapters) entries += "OEBPS/${c.file}" to marked(c.markup)
+        for (r in resources) entries += r.first to r.second
+        return storedZip(entries)
+    }
+
+    /**
+     * The book of [files], compressed, with one of them in memory at a time, or null when no chapter can be read.
+     * The package file comes last, because only then is it known which files are there.
+     */
+    fun buildLarge(files: List<Later>): ByteArray? {
+        val zip = ZipPackage()
+        val missing = HashSet<String>()
+        zip.put("mimetype", PackageSkeleton.MIMETYPE.encodeToByteArray(), compress = false)
+        zip.put(PackageSkeleton.CONTAINER, PackageSkeleton.container("OEBPS/content.opf").encodeToByteArray())
+        val taken = hashSetOf("content.opf")
+        val there = files.filter { f ->
+            taken.add(f.file) && runCatching { zip.put("OEBPS/${f.file}") { f.load() ?: ByteArray(0).also { missing += f.file } } }
+                .onFailure { kiteWarn { "book: the entry name '${f.file}' cannot go in a ZIP and is left out" } }.isSuccess
+        }
+        var navName = "nav.xhtml"
+        while (!taken.add(navName)) navName = "_$navName"
+        val gone by lazy { missing.mapTo(HashSet()) { url("OEBPS/$it") } }
+        fun kept(entries: List<NavEntry>): List<NavEntry> = entries.flatMap { e ->
+            val children = kept(e.children)
+            // The entries under one whose page is gone move up.
+            if (e.href.substringBefore('#') in gone) children else listOf(NavEntry(e.label, e.href, children))
+        }
+        zip.put("OEBPS/$navName") { contents(kept(nav)) }
+        zip.put("OEBPS/content.opf") {
+            val (pages, others) = there.filter { it.file !in missing }.partition { it.isChapter }
+            opf(pages.map { it.file to it.mediaType }, others.map { "OEBPS/${it.file}" to it.mediaType }, navName)
+        }
+        val book = zip.toByteArray()
+        return if (there.any { it.isChapter && it.file !in missing }) book else null
+    }
+
+    private fun contents(nav: List<NavEntry>): ByteArray {
+        fun node(e: NavEntry): NavNode = NavNode(e.label, e.href, e.children.map(::node))
+        return PackageSkeleton.nav(title, null, nav.map(::node)).encodeToByteArray()
+    }
+
+    /** The package file of a book with [chapters] and [resources], each a file and its media type. The files of [resources] count from the root. */
+    private fun opf(chapters: List<Pair<String, String>>, resources: List<Pair<String, String>>, navName: String): ByteArray {
         val opf = PackageSkeleton.opf()
         PackageMetadata(opf).apply(EpubMetadataEditor(), metadata, fresh = true, lenient = true)
         if (fixedLayout) opf.root.child("metadata")!!.append(XmlElement("meta", "property" to "rendition:layout").apply { text = "pre-paginated" }, ownLine = true)
@@ -70,27 +123,20 @@ internal class BookPackager(private val title: String, private val language: Str
         fun item(id: String, href: String, type: String, properties: String? = null) =
             manifest.append(XmlElement("item", "id" to id, "href" to href, "media-type" to type, "properties" to properties), ownLine = true)
         chapters.forEachIndexed { i, c ->
-            item("c$i", c.file, c.mediaType)
+            item("c$i", c.first, c.second)
             spine.append(XmlElement("itemref", "idref" to "c$i"), ownLine = true)
         }
-        resources.forEachIndexed { i, r -> item("r$i", url(r.first), r.third, "cover-image".takeIf { r.first == "OEBPS/$coverImage" }) }
-        item("nav", "nav.xhtml", "application/xhtml+xml", "nav")
-        fun node(e: NavEntry): NavNode = NavNode(e.label, e.href, e.children.map(::node))
-        val contents = nav.map(::node)
-        val entries = ArrayList<Pair<String, ByteArray>>()
-        entries += "mimetype" to PackageSkeleton.MIMETYPE.encodeToByteArray()
-        entries += PackageSkeleton.CONTAINER to PackageSkeleton.container("OEBPS/content.opf").encodeToByteArray()
-        entries += "OEBPS/content.opf" to opf.toByteArray()
-        entries += "OEBPS/nav.xhtml" to PackageSkeleton.nav(title, null, contents).encodeToByteArray()
-        // The mark says UTF-8 over a declaration of the page's old encoding, which it was decoded from (#1199).
-        for (c in chapters) entries += "OEBPS/${c.file}" to ("\uFEFF" + c.markup.removePrefix("\uFEFF")).encodeToByteArray()
-        for (r in resources) entries += r.first to r.second
-        return storedZip(entries)
+        resources.forEachIndexed { i, r -> item("r$i", url(r.first), r.second, "cover-image".takeIf { r.first == "OEBPS/$coverImage" }) }
+        item("nav", navName, "application/xhtml+xml", "nav")
+        return opf.toByteArray()
     }
 
     companion object {
         /** The identifier of a book that was not saved as an EPUB yet. Saving gives it one from its content. */
         const val CONVERTED_ID = "urn:kitepdf:converted"
+
+        /** [markup] in UTF-8 with the mark that says so. */
+        fun marked(markup: String): ByteArray = ("\uFEFF" + markup.removePrefix("\uFEFF")).encodeToByteArray()
 
         /** [s] as XML character data. */
         fun text(s: String): String = buildString(s.length) {

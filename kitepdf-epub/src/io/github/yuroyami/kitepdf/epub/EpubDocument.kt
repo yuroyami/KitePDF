@@ -2385,8 +2385,7 @@ public class EpubDocument internal constructor(
          * A Windows help file (#1448), a `.chm`, laid out as a book: its HTML pages in the order of its
          * table of contents, with their pictures, style sheets and links, and then the pages that the
          * contents leave out. A page that does not name its encoding is read in the Windows code page of
-         * the language of the file, and as UTF-8 or windows-1252 for Chinese, Japanese and Korean, whose
-         * code pages have no table here. The title and the language come from the file.
+         * the language of the file. The title and the language come from the file.
          *
          * @throws EpubFormatException when [bytes] are no help file, or a damaged one.
          */
