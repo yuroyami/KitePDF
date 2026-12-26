@@ -20,6 +20,7 @@ wasmJsMain.dependencies { implementation(npm("@js-joda/timezone", "2.23.0")) }
 - [PDF scripts](#pdf-scripts) covers `PdfScriptRunner`.
 - [Scripts in the Compose viewer](#scripts-in-the-compose-viewer) covers `KiteDocView`.
 - [Scripts in an EPUB](#scripts-in-an-epub) covers `EpubScriptRunner`.
+- [Scripts in an SVG](#scripts-in-an-svg) covers `SvgScriptRunner`, and the SVG in a book.
 
 ## PDF scripts
 
@@ -355,7 +356,7 @@ The scripts see a DOM over the chapter.
 - Nodes and elements have the tree walk, `appendChild` and its relatives, `textContent`, `innerHTML`, `outerHTML`, attributes, `id`, `className`, `classList`, `dataset`, `hidden`, `style`, `matches` and `closest`.
 - Each object has the interface and the class string that a browser gives it. So `String(document.body)` is `[object HTMLBodyElement]`, and `document.body instanceof HTMLBodyElement` is true.
 - An HTML element has the interface that HTML names for its tag, such as `HTMLDivElement`, or `HTMLUnknownElement` for a tag that HTML does not have. Each attribute that reflects its markup reads and writes it with the type, the default and the keywords of HTML.
-- An SVG element has its SVG interface, and a MathML element is a `MathMLElement`.
+- An SVG element has its SVG interface, and a MathML element is a `MathMLElement`. [The SVG DOM](#the-svg-dom) tells what an SVG element answers.
 - `childNodes`, `children`, the results of `getElementsByTagName`, `getElementsByClassName` and `getElementsByName`, and collections such as `elements`, `options`, `rows`, `forms` and `links` are live. Each one is the same object on each read and follows the tree as it changes. `querySelectorAll` gives a `NodeList` of the elements that it found when it ran.
 - The tree has the comments of the chapter, as in a browser. The page draws none of them, and `textContent` leaves them out.
 - The document starts with its document type. An XHTML chapter that is well-formed XML also has its processing instructions and CDATA sections.
@@ -453,6 +454,66 @@ A script that calls a method that the DOM does not have fails, and `failures` li
 On the JVM, Android and the native targets, `EpubScriptRunner` runs its calls on a thread of its own, as `PdfScriptRunner` does, and opens the engine of each chapter on a thread of its own too. On the web, it runs them on the thread of the page, and a long script pauses as [Threads](#threads) says. Call `prepare()` once before the first chapter opens.
 
 A listener of `onNavigate` or `onTimersChanged` runs on one of these threads while a script waits for it. So the listener must hand its work on to another thread and must not call the runner.
+
+## Scripts in an SVG
+
+`SvgScriptRunner` runs the scripts of a standalone SVG, such as a chart that a script builds or a map whose regions react to a tap:
+
+```kotlin
+val svg = SvgDocument.open(bytes)
+SvgScriptRunner(svg).use { scripts ->
+    // The scripts, then DOMContentLoaded and load
+    scripts.chapterOpened(0)
+    val page = svg.pages.single()
+    // A click on the shape at this point, in the pixels of the SVG
+    scripts.tap(page, x = 50.0, y = 50.0)
+    // Draws what the scripts made of the picture
+    page.renderTo(canvas)
+}
+```
+
+In the Compose viewer, the runner is the script handler, as for a book:
+
+```kotlin
+val scripts = remember(svg) { SvgScriptRunner(svg) }
+KiteDocView(rememberKiteDocViewState(svg), epubScripts = scripts)
+```
+
+`svg.isScripted(0)` is true for an SVG with a `script` element or an event attribute such as `onclick`. Without a runner nothing in it runs.
+
+- The scripts have the DOM, the budgets and the `EpubScriptPolicy` of [a book's scripts](#scripts-in-an-epub). The `svg` element is the document element, and `document.rootElement` gives it too. There is no `document.body`, as in a browser, so a library that needs one needs an HTML page.
+- The window is as large as the SVG, and one of its pixels is one unit of the page. A script that changes the size of the `svg` changes the size of the page.
+- Each change that a script makes shows on the page. The links and the text of the page follow it, `chapterRevision` counts the changes, and `onRevision` tells about each one.
+- Scripts run in the order of the document. One with an `href` or `xlink:href` runs the file that `loadScript` gives for that address, and does not run without it. `defer` and `async` work as in a book. Then come `DOMContentLoaded`, the `load` of the `svg` element, whose `onload` sees the event as `evt` and `event`, and the `load` of the window.
+- A link that a script opens goes to `onNavigate`, with the address as the script wrote it. A tap on an `<a>` is the reader's to follow, unless a script prevents it.
+- Nothing leaves the file. There is no `fetch` and no `XMLHttpRequest`, storage is in memory, and `loadScript` is the only way in.
+
+```kotlin
+SvgScriptRunner(svg, loadScript = { href -> if (href == "d3.js") d3Bytes else null })
+```
+
+D3 7 and Raphael 2.3 draw and animate their charts this way.
+
+### The SVG DOM
+
+These work in a standalone SVG, in an SVG chapter and in an `<svg>` inside an XHTML or HTML chapter. An SVG that an `<img>` shows is closed: no script runs in it or reaches into it.
+
+- `getBBox`, with the options `fill`, `stroke`, `markers` and `clipped` of SVG 2, `getCTM`, `getScreenCTM` and `getBoundingClientRect` answer from the picture that KitePDF draws.
+- `getTotalLength`, `getPointAtLength`, `isPointInFill` and `isPointInStroke` work for paths and basic shapes.
+- A text has `getNumberOfChars`, `getComputedTextLength`, `getSubStringLength`, `getStartPositionOfChar`, `getEndPositionOfChar`, `getExtentOfChar`, `getRotationOfChar` and `getCharNumAtPosition`. A text in a font that the picture does not carry is measured with the widths of Helvetica, Times or Courier.
+- `document.elementFromPoint` and a tap find the topmost shape, under `pointer-events`, `visibility`, `display`, clip paths and the bounds of a nested `svg`. An event has that shape as its target and bubbles. What a `use` shows has the `use` as its target.
+- `x.baseVal`, `transform.baseVal`, `points`, `viewBox` and their relatives read the attribute and write it back. `animVal` is the same object as `baseVal`, until an animation gives the attribute a value.
+- `beginElement`, `beginElementAt`, `endElement`, `endElementAt`, `getStartTime`, `getCurrentTime` and `getSimpleDuration` work on an animation element, and `beginEvent`, `endEvent` and `repeatEvent` fire. `pauseAnimations`, `unpauseAnimations`, `animationsPaused`, `getCurrentTime` and `setCurrentTime` of the `svg` work on the clock of its animations.
+- `SVGPoint`, `SVGMatrix` and `SVGRect` are other names of `DOMPoint`, `DOMMatrix` and `DOMRect`, as SVG 2 says.
+- `getComputedStyle` answers the SVG properties that KitePDF draws, such as `fill` and `stroke-width`.
+
+What does not work:
+
+- `animationstart`, `animationend` and the other events of CSS animations do not fire, and `element.animate()` moves nothing.
+- The shapes that a `use` shows do not run the event attributes of the originals, only those of the `use`.
+- `foreignObject` content does not draw and takes no tap. Its box counts in `getBBox`.
+- A tap makes `pointerdown`, `mousedown`, `pointerup`, `mouseup` and `click`. There are no move, hover or wheel events.
+- `getPathData` and `setPathData` are missing.
 
 ## Targets
 

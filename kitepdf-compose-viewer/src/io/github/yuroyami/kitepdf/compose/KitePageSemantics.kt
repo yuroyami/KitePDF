@@ -62,7 +62,22 @@ internal class PageAccessNode(
     val enabled: Boolean = true,
     /** A password field: its node says it is one, and carries no value (#953). */
     val password: Boolean = false,
-)
+    /** What the document says about a picture or a text beside its [label] (#1390). */
+    val description: String? = null,
+) {
+    /** [label] and [description] as one text, with a full stop between when the label ends without one. */
+    val spoken: String
+        get() = when {
+            description.isNullOrBlank() -> label
+            label.isBlank() -> description
+            label.trimEnd().last() in SENTENCE_ENDS -> "${label.trimEnd()} $description"
+            else -> "${label.trimEnd()}. $description"
+        }
+
+    private companion object {
+        const val SENTENCE_ENDS = ".!?:;\u2026\u3002\uFF01\uFF1F\u061F\u06D4\u0964"
+    }
+}
 
 /** The viewer's tap, which a link or a field node runs at its centre, as a finger would. */
 internal val LocalViewerTap = compositionLocalOf<((androidx.compose.ui.geometry.Offset) -> Unit)?> { null }
@@ -83,7 +98,9 @@ internal fun contentNodes(page: KitePage, strings: KiteViewerStrings): List<Page
             KiteRole.IMAGE -> AccessKind.IMAGE
             else -> AccessKind.TEXT
         }
-        if (item.text.isNotBlank() || kind == AccessKind.IMAGE) out += PageAccessNode(item.bounds, item.text, kind)
+        // A picture without any words is still there to find, so it gets a name of the viewer's own.
+        val label = if (kind == AccessKind.IMAGE && item.text.isBlank() && item.description.isNullOrBlank()) strings.image else item.text
+        if (label.isNotBlank() || kind == AccessKind.IMAGE) out += PageAccessNode(item.bounds, label, kind, description = item.description)
     }
     val text = runCatching { page.textContent() }.getOrNull()
     when (page) {
@@ -251,13 +268,13 @@ internal fun PageSemantics(state: KiteDocViewState, page: KitePage, pageIndex: I
 /** The name, role, state and action of [node] for a screen reader. */
 private fun androidx.compose.ui.semantics.SemanticsPropertyReceiver.describe(node: PageAccessNode, act: () -> Boolean) {
     when (node.kind) {
-        AccessKind.TEXT -> text = AnnotatedString(node.label)
+        AccessKind.TEXT -> text = AnnotatedString(node.spoken)
         AccessKind.HEADING -> {
-            text = AnnotatedString(node.label)
+            text = AnnotatedString(node.spoken)
             heading()
         }
         AccessKind.IMAGE -> {
-            contentDescription = node.label
+            contentDescription = node.spoken
             role = Role.Image
         }
         AccessKind.LINK -> {

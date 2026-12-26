@@ -14,12 +14,16 @@ public final class io/github/yuroyami/kitepdf/skia/PdfPageRasterizer {
 	public static final field INSTANCE Lio/github/yuroyami/kitepdf/skia/PdfPageRasterizer;
 	public final fun encodeToPng (Lio/github/yuroyami/kitepdf/PdfPage;DI)[B
 	public final fun encodeToPng (Lio/github/yuroyami/kitepdf/PdfPage;DIJ)[B
+	public final fun encodeToPng (Lio/github/yuroyami/kitepdf/core/KitePage;DILio/github/yuroyami/kitepdf/core/render/ReaderTheme;J)[B
 	public static synthetic fun encodeToPng$default (Lio/github/yuroyami/kitepdf/skia/PdfPageRasterizer;Lio/github/yuroyami/kitepdf/PdfPage;DIILjava/lang/Object;)[B
 	public static synthetic fun encodeToPng$default (Lio/github/yuroyami/kitepdf/skia/PdfPageRasterizer;Lio/github/yuroyami/kitepdf/PdfPage;DIJILjava/lang/Object;)[B
+	public static synthetic fun encodeToPng$default (Lio/github/yuroyami/kitepdf/skia/PdfPageRasterizer;Lio/github/yuroyami/kitepdf/core/KitePage;DILio/github/yuroyami/kitepdf/core/render/ReaderTheme;JILjava/lang/Object;)[B
 	public final fun renderToImage (Lio/github/yuroyami/kitepdf/PdfPage;DI)Lorg/jetbrains/skia/Image;
 	public final fun renderToImage (Lio/github/yuroyami/kitepdf/PdfPage;DIJ)Lorg/jetbrains/skia/Image;
+	public final fun renderToImage (Lio/github/yuroyami/kitepdf/core/KitePage;DILio/github/yuroyami/kitepdf/core/render/ReaderTheme;J)Lorg/jetbrains/skia/Image;
 	public static synthetic fun renderToImage$default (Lio/github/yuroyami/kitepdf/skia/PdfPageRasterizer;Lio/github/yuroyami/kitepdf/PdfPage;DIILjava/lang/Object;)Lorg/jetbrains/skia/Image;
 	public static synthetic fun renderToImage$default (Lio/github/yuroyami/kitepdf/skia/PdfPageRasterizer;Lio/github/yuroyami/kitepdf/PdfPage;DIJILjava/lang/Object;)Lorg/jetbrains/skia/Image;
+	public static synthetic fun renderToImage$default (Lio/github/yuroyami/kitepdf/skia/PdfPageRasterizer;Lio/github/yuroyami/kitepdf/core/KitePage;DILio/github/yuroyami/kitepdf/core/render/ReaderTheme;JILjava/lang/Object;)Lorg/jetbrains/skia/Image;
 }
 
 public final class io/github/yuroyami/kitepdf/skia/SkiaCanvas : io/github/yuroyami/kitepdf/core/render/KiteCanvas {

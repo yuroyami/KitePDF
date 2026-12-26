@@ -33,6 +33,8 @@ internal class ScriptDom(
     private val html: Boolean = false,
     commented: KiteXmlNode.Element? = null,
     markup: String? = null,
+    /** The address of the document, under which `url()` can name an element of its own. */
+    private val address: String? = null,
 ) {
 
     private val ids = HashMap<KiteXmlNode, Int>()
@@ -121,6 +123,20 @@ internal class ScriptDom(
         dirty = true
         version++
     }
+
+    /** What reads the live tree between two snapshots, and hears of each change to it (#1377). */
+    interface Listener {
+        /** The attribute [name] of [el] was set or removed. */
+        fun attributeChanged(el: KiteXmlNode.Element, name: String)
+
+        /** [child] came into [parent] or left it. */
+        fun childChanged(parent: KiteXmlNode.Element, child: KiteXmlNode.Element)
+
+        /** The text directly in [parent] changed. */
+        fun textChanged(parent: KiteXmlNode.Element)
+    }
+
+    var listener: Listener? = null
 
     /** Called after a script set or removed an attribute in no namespace, with its local name (#501). */
     var attributeSet: ((KiteXmlNode.Element, String) -> Unit)? = null
@@ -422,7 +438,7 @@ internal class ScriptDom(
         val out = ArrayList(list)
         if (at >= 0) out[at] = Attribute(namespace, if (replace) prefix else list[at].prefix, localName, value)
         else out += Attribute(namespace, prefix, localName, value)
-        setAttributes(el, out)
+        setAttributes(el, out, localName)
         if (namespace == null) attributeSet?.invoke(el, localName)
     }
 
@@ -431,14 +447,15 @@ internal class ScriptDom(
         val list = attributes(el)
         val at = list.indexOfFirst { it.namespace == namespace && it.localName == localName }
         if (at < 0) return
-        setAttributes(el, list.filterIndexed { i, _ -> i != at })
+        setAttributes(el, list.filterIndexed { i, _ -> i != at }, localName)
         if (namespace == null) attributeSet?.invoke(el, localName)
     }
 
-    private fun setAttributes(el: KiteXmlNode.Element, list: List<Attribute>) {
+    private fun setAttributes(el: KiteXmlNode.Element, list: List<Attribute>, name: String) {
         attributeLists[el] = list
         el.attrs = layoutAttributes(list, el.attrs)
         changed()
+        listener?.attributeChanged(el, name)
     }
 
     /**
@@ -447,10 +464,14 @@ internal class ScriptDom(
      */
     private fun layoutAttributes(list: List<Attribute>, old: Map<String, String>): Map<String, String> =
         LinkedHashMap<String, String>(list.size).apply {
-            for (a in list) put(a.qualifiedName.substringAfterLast(':').lowercase(), a.value)
+            for (a in list) put(a.qualifiedName.substringAfterLast(':').lowercase(), ownReference(a.value))
             // A form control's state outlives a change of its attributes (#552).
             for ((k, v) in old) if (k.startsWith(FormStates.STATE)) put(k, v)
         }
+
+    /** [value] with a `url()` of the document's own address and a fragment as the fragment alone, which is what the renderer looks up (CSS Values 4, 4.5). */
+    private fun ownReference(value: String): String =
+        if (address == null || "url(" !in value || address !in value) value else value.replace("$address#", "#")
 
     /**
      * The name a parser gives [el] under [parent]. Its namespace is the one an `xmlns` attribute
@@ -672,7 +693,10 @@ internal class ScriptDom(
 
     fun setText(node: KiteXmlNode, text: String) {
         when (node) {
-            is KiteXmlNode.Text -> node.text = text
+            is KiteXmlNode.Text -> {
+                node.text = text
+                parentOf(node)?.let { listener?.textChanged(it) }
+            }
             is KiteXmlNode.Comment -> node.text = text
             is KiteXmlNode.Element -> {
                 clearChildren(node)
@@ -777,6 +801,7 @@ internal class ScriptDom(
         parent.children.add(at, child)
         link(parent, child)
         changed()
+        tellOf(parent, child)
     }
 
     /** Takes [child] out of its parent. Answers the DOM's error name when [parent] is not its parent. */
@@ -795,6 +820,15 @@ internal class ScriptDom(
             is KiteXmlNode.Text, is KiteXmlNode.Comment -> leafParents.remove(child)
         }
         changed()
+        tellOf(old, child)
+    }
+
+    private fun tellOf(parent: KiteXmlNode.Element, child: KiteXmlNode) {
+        when (child) {
+            is KiteXmlNode.Element -> listener?.childChanged(parent, child)
+            is KiteXmlNode.Text -> listener?.textChanged(parent)
+            is KiteXmlNode.Comment -> {}
+        }
     }
 
     private fun clearChildren(el: KiteXmlNode.Element) {
@@ -804,6 +838,7 @@ internal class ScriptDom(
     private fun append(parent: KiteXmlNode.Element, child: KiteXmlNode) {
         parent.children.add(child)
         link(parent, child)
+        tellOf(parent, child)
     }
 
     private fun link(parent: KiteXmlNode.Element, child: KiteXmlNode) {
@@ -909,6 +944,20 @@ internal class ScriptDom(
             if (deep) contents[node]?.let { from -> val to = contentOf(out) ?: return@let; for (c in from.children) append(to, clone(c, true)) }
             out
         }
+    }
+
+    /**
+     * An element like [el] and in its place, but with [value] in [localName], which no list of children
+     * holds, so nothing but its caller finds it (#1378). [kept] is one that this made before, to use again.
+     */
+    fun shadow(el: KiteXmlNode.Element, kept: KiteXmlNode.Element?, localName: String, value: String): KiteXmlNode.Element {
+        val out = kept ?: KiteXmlNode.Element(el.tag, el.attrs)
+        out.parent = el.parent
+        names[out] = nameOf(el)
+        val list = attributes(el).filterNot { it.namespace == null && it.localName == localName } + Attribute(null, null, localName, value)
+        attributeLists[out] = list
+        out.attrs = layoutAttributes(list, el.attrs)
+        return out
     }
 
     /** The first element whose `id` is [id], in tree order. */

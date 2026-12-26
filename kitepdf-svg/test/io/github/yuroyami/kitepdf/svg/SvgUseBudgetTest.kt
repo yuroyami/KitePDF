@@ -2,6 +2,7 @@ package io.github.yuroyami.kitepdf.svg
 
 import io.github.yuroyami.kitecanvas.vector.KiteMatrix
 import io.github.yuroyami.kitepdf.core.render.RecordingCanvas
+import io.github.yuroyami.kitepdf.core.render.rectangleBounds
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -49,5 +50,33 @@ class SvgUseBudgetTest {
             """<rect id="g0" width="1" height="1"/><g id="g1"><use href="#g0"/><use href="#g0"/></g><g id="g2"><use href="#g1"/><use href="#g1"/></g>""" +
             """</defs><use href="#g2"/></svg>"""
         assertEquals(4, fills(small))
+    }
+
+    /** Where the fills of [svg] are, as "x y". */
+    private fun places(svg: String): List<String> {
+        val canvas = RecordingCanvas()
+        page("""<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">$svg</svg>""").renderTo(canvas, KiteMatrix.IDENTITY)
+        return canvas.calls.filterIsInstance<RecordingCanvas.Call.Fill>().map { it.path.rectangleBounds(it.ctm)!!.let { b -> "${b.left.toInt()} ${b.bottom.toInt()}" } }.sorted()
+    }
+
+    @Test
+    fun groups_that_use_each_other_in_a_circle_stop_where_the_circle_closes() {
+        // As Chromium draws them (SVG 2, 5.6; #1393).
+        val two = """<g id="a"><rect width="1" height="1"/><use href="#b" x="1"/></g><g id="b"><use href="#a" y="1"/></g>"""
+        assertEquals(listOf("0 0", "0 1"), places(two))
+        val three = """<g id="a"><rect width="1" height="1"/><use href="#b" x="3"/></g><g id="b"><rect width="1" height="1" y="10"/><use href="#c" x="3"/></g>""" +
+            """<g id="c"><rect width="1" height="1" y="20"/><use href="#a" x="3"/></g>"""
+        assertEquals(listOf("0 0", "0 10", "0 20", "3 0", "3 10", "3 20", "6 0", "6 10", "6 20"), places(three))
+        val fan = """<g id="a"><rect width="1" height="1"/><use href="#b" x="1"/><use href="#b" x="2"/><use href="#b" x="4"/></g>""" +
+            """<g id="b"><use href="#a" y="1"/><use href="#a" y="2"/><use href="#a" y="4"/></g>"""
+        assertEquals(listOf("0 0", "0 1", "0 2", "0 4"), places(fan))
+    }
+
+    @Test
+    fun a_marker_that_leads_back_to_itself_through_a_use_is_drawn_once() {
+        val svg = """<defs><marker id="m" markerWidth="10" markerHeight="10" markerUnits="userSpaceOnUse" overflow="visible">""" +
+            """<rect width="2" height="2"/><use href="#p"/></marker><path id="p" fill="none" stroke="red" d="M5 5H9" marker-end="url(#m)"/></defs>""" +
+            """<path d="M50 50H60" fill="none" stroke="red" marker-end="url(#m)"/>"""
+        assertEquals(listOf("60 50"), places(svg))
     }
 }

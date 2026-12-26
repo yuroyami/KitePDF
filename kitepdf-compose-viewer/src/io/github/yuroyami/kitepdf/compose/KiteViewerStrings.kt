@@ -35,6 +35,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
  * @param cancel the button that closes the question and opens nothing.
  * @param markupErrors the notice on the first page of a chapter whose markup is not well-formed
  *   XML, from the first error and the count of errors (#517).
+ * @param image the name of a picture that its document gives none (#1390).
  *
  * Two sets of the same words are equal, so a set built inline, as above, does not recompose the
  * viewer when the composable around it recomposes (#675). A function compares by identity: one
@@ -52,16 +53,17 @@ public class KiteViewerStrings(
     public val openLink: String = "Open",
     public val cancel: String = "Cancel",
     public val markupErrors: (first: KiteXmlError, count: Int) -> String = DEFAULT_MARKUP_ERRORS,
+    public val image: String = "Image",
 ) {
     override fun equals(other: Any?): Boolean = this === other || other is KiteViewerStrings &&
         page == other.page && previousPage == other.previousPage && nextPage == other.nextPage &&
         highlightColor == other.highlightColor && formField == other.formField && link == other.link &&
         openLinkQuestion == other.openLinkQuestion && openLink == other.openLink && cancel == other.cancel &&
-        markupErrors == other.markupErrors
+        markupErrors == other.markupErrors && image == other.image
 
     override fun hashCode(): Int {
         var h = page.hashCode()
-        for (part in listOf(previousPage, nextPage, highlightColor, formField, link, openLinkQuestion, openLink, cancel, markupErrors)) {
+        for (part in listOf(previousPage, nextPage, highlightColor, formField, link, openLinkQuestion, openLink, cancel, markupErrors, image)) {
             h = 31 * h + part.hashCode()
         }
         return h

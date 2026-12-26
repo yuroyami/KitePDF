@@ -194,6 +194,26 @@ A hit has one rectangle (`quads`) for each line that it touches, in display spac
 
 `doc.search` is a lazy `Sequence`, so a UI can show the first hits while KitePDF still reads later pages. To paint the hits in the viewer, see [Highlights](compose-viewer.md#highlights).
 
+### Any document
+
+`KiteDocument` has the same search, so one call finds text in a PDF, a book, an SVG drawing or an XPS document. The pages of a comic are pictures, so it gives no hits:
+
+```kotlin
+import io.github.yuroyami.kitepdf.core.KiteDocument
+import io.github.yuroyami.kitepdf.core.KiteSearchOptions
+import io.github.yuroyami.kitepdf.core.search
+
+fun find(document: KiteDocument, words: String) {
+    for (hit in document.search(words, KiteSearchOptions(wholeWord = true))) {
+        println("Page ${hit.pageIndex + 1}: ${hit.text}")
+    }
+}
+```
+
+The search lays out a chapter of a book only when it gets there. `hit.location` is the chapter and the page in it.
+
+`page.extractText()` gives the text of a page of any format, and an empty string for a page without text.
+
 ## Metadata
 
 `doc.info` is the `/Info` dictionary:
@@ -258,6 +278,21 @@ for (annotation in page.annotations) {
 `PdfAnnotation.Subtype` has one value for each annotation type of ISO 32000-1 (such as `Link`, `Highlight`, `Text`, `Ink` and `Widget`), and `Other` for any other type.
 
 Each `PdfAnnotation` has its `subtype`, its `rect` in page space, its `contents`, `color`, `uri`, `action` and `rawDestination`, and its appearance stream. It also has the geometry of its type (`quadPoints`, `inkLists` or `vertices`), its border, and its `flags` with `isHidden`, `isInvisible`, `isNoZoom` and `isNoRotate`. The last two can move an appearance off the `rect`: `page.annotationArea(annotation)` gives the area it covers. `raw` gives the annotation dictionary for any other entry.
+
+For the links alone, `page.hyperlinks` gives each link that leads to an address or to a page of the document as a `KiteLink`, as a page of every other format does:
+
+```kotlin
+import io.github.yuroyami.kitepdf.core.KiteBookmark
+
+for (link in page.hyperlinks) {
+    when (val target = link.target) {
+        is KiteBookmark.Page -> println("To the page at index ${target.pageIndex}, ${link.targetY ?: 0.0} points down")
+        else -> println("To ${link.uri}")
+    }
+}
+```
+
+The `rect` of a `KiteLink` is in points from the top left corner of the page as it shows, with its rotation and its crop box. A link that runs a script, turns the page or opens another file is in `annotations` only, with its `action`.
 
 A media annotation (`Screen`, `Movie` or `RichMedia`) draws its own appearance, which is usually a poster image. KitePDF does not play the media.
 
@@ -333,22 +368,11 @@ for (signature in doc.signatures) {
 The result also gives:
 
 - `signer` and `chain`: the signer's certificate, then each issuer that KitePDF finds in the signature, in the document security store (`/DSS`) or in your trust anchors. KitePDF checks the signature of each link in the chain.
-- `isTrusted`: true when the status is `Valid` and the chain has one of your trust anchors.
+- `isTrusted`: true when the status is `Valid`, the chain has one of your trust anchors, its certificates were valid at the signing time, and none of them is known to be [revoked](#revoked-certificates). When it is false for a valid signature, `detail` can say why. A signature that states no signing time can be trusted with an expired certificate: `certificatesValidAtSigning` is null then, and `detail` says that the dates were not checked. Compare `notAfter` of each certificate in `chain` with a time of your own if that matters to your app.
 - `isModifiedAfterSigning`: true when the file has bytes that the signature does not cover. Usually a revision came after the signature. That can be a permitted change, such as a second signature or a filled field.
 - `signedTime`: the time in the signed data. The signer gives it, or for a document timestamp, the timestamp authority gives it.
-- `timestamp`: the signature time-stamp token that a timestamp authority added to the signature, as PAdES B-T and Acrobat do, or null. Its `time` is the time the authority states, `isValid` says that it stamps this signature and the authority's signature holds, and `isTrusted` that the authority's chain reaches one of your trust anchors, was valid at that time, and may stamp time (the one critical extended key usage `id-kp-timeStamping`). `authority` is the authority's certificate and `detail` says what is wrong.
-- `certificatesValidAtSigning`: whether every certificate below the trust anchor was inside its validity dates at the signing time. A trusted `timestamp` gives that time, as in Acrobat; without one it is `signedTime`, which the signer chose.
-
-Each certificate of the chain has a `revocation`: `Good`, `Revoked` (with `revokedAt`) or `Unknown`. KitePDF reads the CRLs and OCSP responses that the document has: in its document security store, in the revocation field of the signature, and in Acrobat's `adbe-revocationInfoArchival` attribute. You can add data that you got yourself:
-
-```kotlin
-val result = signature.validate(anchors, revocationData = listOf(crlDer, ocspResponseDer))
-if (result.signer?.revocation == PdfRevocation.Revoked) {
-    println("Revoked on ${result.signer?.revokedAt}")
-}
-```
-
-KitePDF uses only data that the certificate's issuer signed, or that an OCSP responder signed for the issuer. A root certificate has no issuer, so its revocation stays `Unknown`. KitePDF gets nothing from the network. Data says `Good` only when it is current at the signing time: a CRL or OCSP response whose next update is before that time says nothing, and so does one without a next update that was issued before it. A CRL with a critical extension that KitePDF does not process, or whose issuing distribution point leaves the certificate out, says nothing about it either. The time is the one a trusted `timestamp` states, or else the one the signature states, as `signedTime` gives it.
+- `timestamp`: the signature time-stamp token that a timestamp authority added to the signature, as PAdES B-T and Acrobat do, or null. Its `time` is the time the authority states, `isValid` says that it stamps this signature and the authority's signature holds, and `isTrusted` that the authority's chain reaches one of your trust anchors, was valid at that time, was not revoked, and may stamp time (the one critical extended key usage `id-kp-timeStamping`). `authority` is the authority's certificate and `detail` says what is wrong.
+- `certificatesValidAtSigning`: whether every certificate below the trust anchor was inside its validity dates at the signing time. A trusted `timestamp` gives that time, as in Acrobat; without one it is `signedTime`, which the signer chose. Null when the signature states no time.
 
 KitePDF checks these encodings: `adbe.pkcs7.detached`, `ETSI.CAdES.detached`, `adbe.pkcs7.sha1`, `adbe.x509.rsa_sha1` and document timestamps (`ETSI.RFC3161`). It checks RSA (PKCS #1 v1.5 and PSS) and ECDSA on the P-256, P-384 and P-521 curves, with SHA-1, SHA-256, SHA-384 and SHA-512.
 
@@ -372,6 +396,31 @@ A certification signature sets what may change (`certificationLevel`, ISO 32000-
 Without a certification signature, the rules of level 3 apply, as in Acrobat. A lock on the signature field (`/Lock`) removes the fields that it names from the fields that may change. The document security store may always grow, and a document timestamp may always come after, as long-term validation needs. Any other change (such as new page content or a new form field) is never permitted. `changes` is null when KitePDF cannot read the signed revision to compare it.
 
 `name`, `reason`, `location` and `signingTime` are what the signing app wrote. When `isModifiedAfterSigning` is true, a later revision can have replaced them.
+
+### Revoked certificates
+
+Each certificate of the chain has a `revocation`: `Good`, `Revoked` (with `revokedAt`) or `Unknown`. KitePDF reads the CRLs and OCSP responses that the document has: in its document security store, in the revocation field of the signature, and in Acrobat's `adbe-revocationInfoArchival` attribute. You can add data that you got yourself:
+
+```kotlin
+val result = signature.validate(anchors, revocationData = listOf(crlDer, ocspResponseDer))
+if (result.signer?.revocation == PdfRevocation.Revoked) {
+    println("Revoked on ${result.signer?.revokedAt}")
+}
+```
+
+KitePDF uses only data that the certificate's issuer signed, or that an OCSP responder signed for the issuer. A root certificate has no issuer, so its revocation stays `Unknown`. KitePDF gets nothing from the network. Data says `Good` only when it is current at the signing time: a CRL or OCSP response whose next update is before that time says nothing, and so does one without a next update that was issued before it. A CRL with a critical extension that KitePDF does not process, or whose issuing distribution point leaves the certificate out, says nothing about it either. The time is the one a trusted `timestamp` states, or else the one the signature states, as `signedTime` gives it.
+
+A `Revoked` certificate below the trust anchor makes `isTrusted` false, and `detail` names it. A trusted `timestamp` can make an exception, because it proves that the signature is older than the revocation:
+
+| Revoked certificate | `isTrusted` |
+| --- | --- |
+| Any certificate, and the signature has no trusted `timestamp` | False. `signedTime` does not help, because the signer chose it. |
+| The signer's, at or before the time of the trusted `timestamp` | False. |
+| The signer's, after the time of the trusted `timestamp` | Not affected. |
+| An issuer's | False, unless it was revoked after the time of the trusted `timestamp` for a reason that rules out a stolen key: `affiliationChanged`, `superseded`, `cessationOfOperation` or `privilegeWithdrawn`. |
+| The timestamp authority's, at any time | The `timestamp` is not trusted, so it makes no exception. |
+
+When the revocation data gives an invalidity date (the date since which the key was perhaps not safe), KitePDF uses that date if it is before the revocation date. `Unknown` does not change `isTrusted`. If your app must know that no certificate was revoked, make sure that each certificate below the anchor is `Good`.
 
 ## Other document properties
 
@@ -410,20 +459,22 @@ A locked group does not switch. A layer that is off neither draws nor gives text
 
 ## Tagged PDF and reading order
 
-A tagged PDF has a structure tree that names its headings, paragraphs, lists, tables and figures. `doc.markInfo?.marked` is true for such a file.
-
-`readingOrder()` gives the content of a page in the order that a screen reader reads it, each item with its role. An EPUB page gives the same `KiteReadingItem`, so one loop reads both formats:
+`readingOrder()` gives the content of a page in the order that a screen reader reads it, each item with its role. A page of every format gives the same `KiteReadingItem`, so one loop reads them all:
 
 ```kotlin
 for (item in page.readingOrder()) {
     when (item.role) {
         KiteRole.HEADING -> speakHeading(item.text, item.headingLevel)
-        // A figure gives its /Alt text
-        KiteRole.IMAGE -> describe(item.text)
+        // A figure gives its /Alt text. The longer description of XPS and SVG is apart.
+        KiteRole.IMAGE -> describe(item.text, item.description)
         else -> speak(item.text)
     }
 }
 ```
+
+What the items come from in [EPUB](epub.md#accessibility), [XPS](xps.md#accessibility), [SVG](svg.md#accessibility) and [comics](comics.md#accessibility) is on the page of each format. A page whose format has no structure gives its text blocks.
+
+A tagged PDF has a structure tree that names its headings, paragraphs, lists, tables and figures. `doc.markInfo?.marked` is true for such a file.
 
 A tagged page follows its structure tree, not the order in which its content draws:
 

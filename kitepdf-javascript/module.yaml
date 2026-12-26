@@ -17,8 +17,8 @@ product:
     - mingwX64
 
 description: >-
-  Runs the JavaScript that PDF documents carry, on the KiteJS engine: document-level scripts and JavaScript actions,
-  under an instruction budget so a script cannot hang the app. Every other KitePDF module stays free of any script
+  Runs the JavaScript that PDF documents, EPUB books and SVG images carry, on the KiteJS engine, under a budget so a
+  script cannot hang the app. Every other KitePDF module stays free of any script
   engine.
 
 apply:

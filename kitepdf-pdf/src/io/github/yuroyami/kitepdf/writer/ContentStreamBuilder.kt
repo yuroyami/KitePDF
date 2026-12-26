@@ -1,8 +1,11 @@
 package io.github.yuroyami.kitepdf.writer
 
+import io.github.yuroyami.kitecanvas.vector.KiteMatrix
 import io.github.yuroyami.kitepdf.core.ByteArrayBuilder
+import io.github.yuroyami.kitepdf.core.KitePage
 import io.github.yuroyami.kitepdf.core.parser.PdfName
 import io.github.yuroyami.kitepdf.core.parser.PdfString
+import io.github.yuroyami.kitepdf.core.render.KiteCanvas
 
 /**
  * Builds a page content stream (ISO 32000-1 §8–§9) from typed drawing
@@ -21,19 +24,20 @@ public class ContentStreamBuilder internal constructor(
     private val fontResolver: (StandardFont) -> String,
     private val imageResolver: (PdfImage) -> String = {
         throw UnsupportedOperationException(
-            "drawImage() is only available via PdfBuilder.page { }; this context doesn't register image resources.",
+            "drawImage() is only available via PdfBuilder.page { } and PdfEditor.stampPage { }; this context doesn't register image resources.",
         )
     },
     private val embeddedResolver: (EmbeddedFont) -> EmbeddedBinding = {
         throw UnsupportedOperationException(
-            "Embedded fonts are only available via PdfBuilder.page { }; this context doesn't register font resources.",
+            "Embedded fonts are only available via PdfBuilder.page { } and PdfEditor.stampPage { }; this context doesn't register font resources.",
         )
     },
     private val alphaResolver: (Double, Double) -> String = { _, _ ->
         throw UnsupportedOperationException(
-            "setAlpha() is only available via PdfBuilder.page { }; this context doesn't register graphics states.",
+            "setAlpha() is only available via PdfBuilder.page { } and PdfEditor.stampPage { }; this context doesn't register graphics states.",
         )
     },
+    private val drawings: DrawingResolver = DrawingResolver.None,
 ) {
     private val out = ByteArrayBuilder(128)
 
@@ -156,8 +160,8 @@ public class ContentStreamBuilder internal constructor(
      * in user space ([x], [y] is the bottom-left corner). Wrapped in its own
      * `q … Q` so the image transform doesn't leak into later drawing.
      *
-     * Only available through [PdfBuilder.page]; other contexts throw because
-     * they don't register image resources.
+     * Only available through [PdfBuilder.page] and [PdfEditor.stampPage]; other
+     * contexts throw because they don't register image resources.
      */
     public fun drawImage(image: PdfImage, x: Double, y: Double, width: Double, height: Double): ContentStreamBuilder {
         save()
@@ -166,6 +170,54 @@ public class ContentStreamBuilder internal constructor(
         // handled by the writer's sample layout.)
         transform(width, 0.0, 0.0, height, x, y)
         name(imageResolver(image))
+        op("Do")
+        return restore()
+    }
+
+    /* ─── Drawings ───────────────────────────────────────────────────────── */
+
+    /** Whether a drawing in this content needs the transparent imaging model. */
+    internal var hasTransparency = false
+        private set
+
+    /**
+     * Draws [page], a page of any document that KitePDF opens, into the rectangle with its lower left
+     * corner at ([x], [y]). Its text stays text and its shapes stay shapes. The height follows from the
+     * [width], and with a [height] of its own the page is stretched to it.
+     *
+     * The page is in the file once, however often it is drawn, so a logo on every page costs little
+     * more than a logo on one. Its links do not come along: [PdfBuilder.link] writes one.
+     *
+     * Only available through [PdfBuilder.page] and [PdfEditor.stampPage].
+     */
+    public fun drawing(page: KitePage, x: Double, y: Double, width: Double, height: Double = width * page.displayHeight / page.displayWidth): ContentStreamBuilder {
+        PdfCanvas.requireSize(width, height)
+        val (name, drawing) = drawings.page(page, maxOf(width / page.displayWidth, height / page.displayHeight))
+        return place(name, drawing, x, y, width, height)
+    }
+
+    /**
+     * Draws what [draw] draws into the rectangle ([x], [y]) → ([x]+[width], [y]+[height]). The canvas
+     * is [width] by [height] points, with the origin at its top left corner and y down, and the matrix
+     * that [draw] gets says so.
+     *
+     * A blend mode mixes with what this page painted under the drawing, and not with the white paper,
+     * because a page is an isolated group (ISO 32000-1, 11.4.7). Fill the rectangle with white first
+     * when the drawing blends with its background.
+     *
+     * Only available through [PdfBuilder.page] and [PdfEditor.stampPage].
+     */
+    public fun drawing(x: Double, y: Double, width: Double, height: Double, draw: (canvas: KiteCanvas, ctm: KiteMatrix) -> Unit): ContentStreamBuilder {
+        PdfCanvas.requireSize(width, height)
+        val (name, drawing) = drawings.drawn(width, height, draw)
+        return place(name, drawing, x, y, width, height)
+    }
+
+    private fun place(name: String, drawing: PlacedDrawing, x: Double, y: Double, width: Double, height: Double): ContentStreamBuilder {
+        if (drawing.hasTransparency) hasTransparency = true
+        save()
+        out.appendAscii("${(width / drawing.width).precise()} 0 0 ${(-height / drawing.height).precise()} ${x.short(5)} ${(y + height).short(5)} cm\n")
+        name(name)
         op("Do")
         return restore()
     }

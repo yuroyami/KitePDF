@@ -1,26 +1,30 @@
 package io.github.yuroyami.kitepdf.core.font
 
 /**
- * Assembles a TrueType (`glyf`-outline) SFNT font from a set of finished tables.
+ * Assembles an SFNT font from a set of finished tables.
  *
  * Handles the parts that have no counterpart on the read side: the table
  * directory (with `searchRange`/`entrySelector`/`rangeShift`), 4-byte table
  * padding, each table's checksum, and `head.checkSumAdjustment` (computed over
- * the whole font with that field zeroed). Used by [TrueTypeSubsetter]; a wrong
+ * the whole font with that field zeroed). Used by [TrueTypeSubsetter] and [OutlineFont]; a wrong
  * checksum makes strict rasterisers reject the font even when the glyph data is
  * fine, so this is deliberately by-the-spec.
  */
 internal object SfntWriter {
 
     private const val SFNT_TRUETYPE = 0x00010000L
+
+    /** The version of a font with CFF outlines, `OTTO`. */
+    const val SFNT_CFF: Long = 0x4F54544FL
     private const val CHECKSUM_MAGIC = 0xB1B0AFBAL
 
     /**
      * Build an SFNT from [tables] (tag → table data, unpadded). Tables are written
      * in tag-sorted order (as the directory requires). The "head" table's
      * `checkSumAdjustment` is zeroed before checksumming and patched at the end.
+     * [version] says which outlines the font has.
      */
-    fun assemble(tables: Map<String, ByteArray>): ByteArray {
+    fun assemble(tables: Map<String, ByteArray>, version: Long = SFNT_TRUETYPE): ByteArray {
         val tags = tables.keys.sorted()
         val n = tags.size
 
@@ -46,7 +50,7 @@ internal object SfntWriter {
         val out = ByteArray(pos)
 
         // sfnt header.
-        u32(out, 0, SFNT_TRUETYPE)
+        u32(out, 0, version)
         val entrySelector = highBit(n)
         val searchRange = (1 shl entrySelector) * 16
         u16(out, 4, n)

@@ -8,6 +8,7 @@ import io.github.yuroyami.kitepdf.core.KiteRectangle
 import io.github.yuroyami.kitepdf.content.ContentStreamParser
 import io.github.yuroyami.kitepdf.content.Operation
 import io.github.yuroyami.kitepdf.core.ByteArrayBuilder
+import io.github.yuroyami.kitepdf.core.Sha1
 import io.github.yuroyami.kitepdf.core.font.PdfFont
 import io.github.yuroyami.kitepdf.core.parser.PdfBoolean
 import io.github.yuroyami.kitepdf.core.parser.PdfDictionary
@@ -236,40 +237,7 @@ public class PdfEditor internal constructor(
             updateObject(catalogRef(), PdfDictionary(catalog))
             return
         }
-        // The descendants that show when the item is open (Table 153).
-        fun shown(item: PdfOutlineItem): Int = item.children.size + item.children.filter { it.open }.sumOf { shown(it) }
-        val root = allocateReference()
-        fun write(level: List<PdfOutlineItem>, parent: PdfReference): Pair<PdfReference, PdfReference> {
-            val refs = level.map { allocateReference() }
-            for ((i, item) in level.withIndex()) {
-                val dict = linkedMapOf<String, PdfObject>("Title" to text(item.title), "Parent" to parent)
-                if (i > 0) dict["Prev"] = refs[i - 1]
-                if (i < level.lastIndex) dict["Next"] = refs[i + 1]
-                if (item.children.isNotEmpty()) {
-                    val (first, last) = write(item.children, refs[i])
-                    dict["First"] = first
-                    dict["Last"] = last
-                    dict["Count"] = PdfInt(if (item.open) shown(item).toLong() else -shown(item).toLong())
-                }
-                when {
-                    item.namedDestination != null -> dict["Dest"] = text(item.namedDestination)
-                    item.pageIndex != null -> {
-                        val page = pageRefAt(item.pageIndex)
-                        val nul = io.github.yuroyami.kitepdf.core.parser.PdfNull
-                        dict["Dest"] = io.github.yuroyami.kitepdf.core.parser.PdfArray(
-                            if (item.top != null) listOf(page, PdfName("XYZ"), nul, io.github.yuroyami.kitepdf.core.parser.PdfReal(item.top), nul)
-                            else listOf(page, PdfName("Fit")),
-                        )
-                    }
-                }
-                updateObject(refs[i], PdfDictionary(dict))
-            }
-            return refs.first() to refs.last()
-        }
-        val (first, last) = write(items, root)
-        val count = items.size + items.filter { it.open }.sumOf { shown(it) }
-        updateObject(root, PdfDictionary(linkedMapOf("Type" to PdfName("Outlines"), "First" to first, "Last" to last, "Count" to PdfInt(count.toLong()))))
-        catalog["Outlines"] = root
+        catalog["Outlines"] = writeOutline(items, ::allocateReference, ::pageRefAt, ::updateObject)
         updateObject(catalogRef(), PdfDictionary(catalog))
     }
 
@@ -284,17 +252,7 @@ public class PdfEditor internal constructor(
         if (labels.isEmpty()) {
             catalog.remove("PageLabels")
         } else {
-            val sorted = labels.sortedBy { it.firstPage }
-            require(sorted.first().firstPage == 0) { "the page labels must start at page 0" }
-            require(sorted.zipWithNext().all { (a, b) -> a.firstPage < b.firstPage }) { "two page label ranges start at the same page" }
-            val nums = sorted.flatMap { label ->
-                val dict = linkedMapOf<String, PdfObject>()
-                label.style?.let { dict["S"] = PdfName(it.code) }
-                if (label.prefix.isNotEmpty()) dict["P"] = text(label.prefix)
-                if (label.start != 1) dict["St"] = PdfInt(label.start.toLong())
-                listOf(PdfInt(label.firstPage.toLong()), PdfDictionary(dict))
-            }
-            catalog["PageLabels"] = addObject(PdfDictionary(linkedMapOf("Nums" to io.github.yuroyami.kitepdf.core.parser.PdfArray(nums))))
+            catalog["PageLabels"] = addObject(pageLabelsOf(labels))
         }
         updateObject(catalogRef(), PdfDictionary(catalog))
     }
@@ -348,7 +306,7 @@ public class PdfEditor internal constructor(
             val vri = LinkedHashMap((dss["VRI"]?.resolve(effective) as? PdfDictionary)?.map ?: emptyMap())
             for (signature in signatures) {
                 val contents = signature.contents ?: continue
-                val key = io.github.yuroyami.kitepdf.crypto.sig.Sha1.hash(contents).joinToString("") { (it.toInt() and 0xFF).toString(16).padStart(2, '0') }.uppercase()
+                val key = Sha1.hash(contents).joinToString("") { (it.toInt() and 0xFF).toString(16).padStart(2, '0') }.uppercase()
                 val entry = LinkedHashMap<String, PdfObject>()
                 if (added.getValue("Certs").isNotEmpty()) entry["Cert"] = io.github.yuroyami.kitepdf.core.parser.PdfArray(added.getValue("Certs"))
                 if (added.getValue("CRLs").isNotEmpty()) entry["CRL"] = io.github.yuroyami.kitepdf.core.parser.PdfArray(added.getValue("CRLs"))
@@ -568,15 +526,29 @@ public class PdfEditor internal constructor(
         editPageContent(page) { ops -> ops.filter { it.operator !in TEXT_SHOW_OPERATORS } }
     }
 
+    /** How the drawings of later [stampPage] calls go into the file. */
+    public var drawingOptions: PdfDrawingOptions
+        get() = stampParts.pool.options
+        set(value) { stampParts.pool.options = value }
+
+    private val stampParts: StampParts by lazy { StampParts(this) }
+
+    /** [stampPage] of the page at [pageIndex], counted from 0 in the document as it was opened. */
+    public fun stampPage(pageIndex: Int, block: ContentStreamBuilder.() -> Unit) {
+        require(pageIndex in base.pages.indices) { "there is no page $pageIndex: the document has ${base.pages.size}" }
+        stampPage(base.pages[pageIndex], block)
+    }
+
     /**
      * Overlay content onto an existing [page] (a stamp/watermark) drawn by
      * [block]. The existing content is preserved (wrapped in `q`/`Q` so its
      * graphics state can't leak into the overlay), the overlay is appended in
-     * its own `q`/`Q`, and any standard fonts the overlay uses are merged into
-     * the page's `/Resources` under fresh, non-colliding names.
+     * its own `q`/`Q`, and what it uses (fonts, images, opacities and drawings)
+     * is merged into the page's `/Resources` under fresh, non-colliding names.
      *
      * Stamps compose: a second stamp overlays the first rather than replacing
-     * it, and gets its own font resource names.
+     * it, and gets its own resource names. An image, an embedded font or a page
+     * of another document that many stamps use is in the file once.
      */
     public fun stampPage(page: PdfPage, block: ContentStreamBuilder.() -> Unit) {
         val ref = pageReference(page)
@@ -584,16 +556,8 @@ public class PdfEditor internal constructor(
         val pageResources = effectiveResources(ref, page)
         val contentBytes = effectiveContentBytes(ref)
 
-        val existingFonts = pageResources?.getDict("Font", base)
-        val usedNames = HashSet<String>(existingFonts?.keys ?: emptySet())
-        val stampFonts = LinkedHashMap<StandardFont, String>()
-        fun resolveStampFont(font: StandardFont): String = stampFonts.getOrPut(font) {
-            var i = 1
-            while ("KF$i" in usedNames) i++
-            "KF$i".also { usedNames.add(it) }
-        }
-
-        val csb = ContentStreamBuilder(::resolveStampFont)
+        val stamp = StampResources(stampParts) { category -> pageResources?.getDict(category, effective) }
+        val csb = stamp.content()
         csb.block()
         val stampBytes = csb.toByteArray()
 
@@ -608,10 +572,10 @@ public class PdfEditor internal constructor(
         merged.append("Q\n".encodeToByteArray())
         val streamRef = addObject(PdfStreams.flate(merged.toByteArray()))
 
-        // Merge the overlay's fonts into the page's resources.
+        // Merge what the overlay uses into the page's resources.
         val fontDict = LinkedHashMap<String, PdfObject>()
-        existingFonts?.map?.let { fontDict.putAll(it) }
-        for ((font, name) in stampFonts) {
+        pageResources?.getDict("Font", effective)?.map?.let { fontDict.putAll(it) }
+        for ((font, name) in stamp.fonts) {
             fontDict[name] = addObject(
                 PdfDictionary(
                     linkedMapOf(
@@ -625,6 +589,9 @@ public class PdfEditor internal constructor(
         val resources = LinkedHashMap<String, PdfObject>()
         pageResources?.map?.let { resources.putAll(it) }
         resources["Font"] = PdfDictionary(fontDict)
+        for ((category, entries) in stamp.entries()) {
+            resources[category] = PdfDictionary((resources[category]?.resolve(effective) as? PdfDictionary)?.map.orEmpty() + entries)
+        }
 
         var newPage = withEntry(pageDict, "Contents", streamRef)
         newPage = withEntry(newPage, "Resources", PdfDictionary(resources))
@@ -1751,7 +1718,7 @@ public class PdfEditor internal constructor(
 
         val entries = ArrayList<ClassicXrefWriter.Entry>()
         fun append(num: Long, generation: Int, value: PdfObject) {
-            entries.add(ClassicXrefWriter.Entry(num, out.size(), generation))
+            entries.add(ClassicXrefWriter.Entry(num, out.size().toLong(), generation))
             out.append("$num $generation obj\n".encodeToByteArray())
             PdfObjectWriter.writeObject(value, out)
             out.append("\nendobj\n".encodeToByteArray())
@@ -1768,7 +1735,7 @@ public class PdfEditor internal constructor(
                 if (num <= 0L || num in staged) continue
                 when (entry) {
                     // The save holds the file in one array, and fileSize throws for a larger one, so the offset fits an Int.
-                    is XrefEntry.InUse -> entries.add(ClassicXrefWriter.Entry(num, entry.offset.toInt(), entry.generation))
+                    is XrefEntry.InUse -> entries.add(ClassicXrefWriter.Entry(num, entry.offset, entry.generation))
                     is XrefEntry.Compressed -> {
                         val value = base.resolve(PdfReference(num, 0)) ?: continue
                         append(num, 0, if (num == encryptNum) value else encryptor?.encryptIndirect(num, 0, value) ?: value)
@@ -1952,7 +1919,7 @@ public class PdfEditor internal constructor(
         for (old in ordered) {
             val obj = effectiveObject(old) ?: continue
             val newNum = remap.getValue(old)
-            xrefEntries.add(ClassicXrefWriter.Entry(newNum, out.size(), 0))
+            xrefEntries.add(ClassicXrefWriter.Entry(newNum, out.size().toLong(), 0))
             out.append("$newNum 0 obj\n".encodeToByteArray())
             val remapped = remapReferences(obj, remap)
             PdfObjectWriter.writeObject(encryption?.encryptor?.encryptIndirect(newNum, 0, remapped) ?: remapped, out)
@@ -1960,7 +1927,7 @@ public class PdfEditor internal constructor(
         }
         val encryptNum = ordered.size + 1L
         if (encryption != null) {
-            xrefEntries.add(ClassicXrefWriter.Entry(encryptNum, out.size(), 0))
+            xrefEntries.add(ClassicXrefWriter.Entry(encryptNum, out.size().toLong(), 0))
             out.append("$encryptNum 0 obj\n".encodeToByteArray())
             PdfObjectWriter.writeObject(encryption.dictionary, out)
             out.append("\nendobj\n".encodeToByteArray())

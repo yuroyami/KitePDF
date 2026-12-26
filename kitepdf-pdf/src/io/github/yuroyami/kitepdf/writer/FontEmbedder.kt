@@ -202,7 +202,7 @@ internal object FontEmbedder {
      * A ToUnicode CMap stream body mapping each used gid (which, under
      * Identity-H, equals its content-stream code) to its Unicode value.
      */
-    private fun toUnicodeCMap(gidToUnicode: Map<Int, String>): ByteArray {
+    internal fun toUnicodeCMap(gidToUnicode: Map<Int, String>): ByteArray {
         val sb = StringBuilder(256)
         sb.append("/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n")
         sb.append("/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def\n")

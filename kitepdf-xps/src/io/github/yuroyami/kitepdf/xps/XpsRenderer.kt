@@ -41,6 +41,10 @@ internal class XpsRenderer(
     private var pageCtm = KiteMatrix.IDENTITY
     private var textLines: MutableList<KiteTextLine>? = null
     private var linkPass: XpsLinkPass? = null
+    private var reading: XpsReadingPass? = null
+
+    /** Whether the pass reads the boxes of what it draws, which the clips around it cut. */
+    private val boxes: Boolean get() = linkPass != null || reading != null
 
     /** An element with a link or a name that the link pass is inside, with the box of what it draws so far. */
     private class Marked(val uri: String?, val name: String?) {
@@ -83,11 +87,25 @@ internal class XpsRenderer(
         return pass
     }
 
+    /**
+     * The text of the page as [text] reads it, with the element that each piece of it came from,
+     * and the pictures between, in the space of [ctm] (#1390).
+     */
+    fun reading(root: KiteXmlNode.Element, ctm: KiteMatrix): XpsReadingPass {
+        val pass = XpsReadingPass()
+        reading = pass
+        textLines = ArrayList()
+        render(root, NoopCanvas, ctm)
+        return pass
+    }
+
+    /** The part of [box] that the open clips show, or null when they hide all of it. */
+    private fun shown(box: KiteRectangle?): KiteRectangle? =
+        if (box == null || clipBoxes.isEmpty()) box else clipBoxes.last()?.let { cut(box, it) }
+
     /** Adds [box] to the innermost open link and to every open named element. */
     private fun mark(box: KiteRectangle?) {
-        box ?: return
-        val clip = clipBoxes.lastOrNull()
-        val shown = if (clipBoxes.isEmpty()) box else clip?.let { cut(box, it) } ?: return
+        val shown = shown(box) ?: return
         var linked = false
         for (i in marked.indices.reversed()) {
             val m = marked[i]
@@ -123,7 +141,8 @@ internal class XpsRenderer(
                 val name = el.attrs["name"]?.trim()?.takeIf { it.isNotEmpty() }
                 if (uri != null || name != null) Marked(uri, name).also { marked += it } else null
             }
-            if (pass != null && clip != null) {
+            reading?.open(el)
+            if (boxes && clip != null) {
                 val box = clip.fill.rectangleBounds(ctm.concat(clip.transform))
                 val outer = clipBoxes.lastOrNull()
                 clipBoxes += if (clipBoxes.isEmpty()) box else if (box == null || outer == null) null else cut(box, outer)
@@ -157,7 +176,8 @@ internal class XpsRenderer(
                 } finally { if (opacity < 1.0) canvas.endTransparencyGroup() }
             } finally {
                 if (clip != null) canvas.popClip()
-                if (pass != null && clip != null) clipBoxes.removeAt(clipBoxes.lastIndex)
+                if (boxes && clip != null) clipBoxes.removeAt(clipBoxes.lastIndex)
+                reading?.close()
                 if (pass != null && mark != null) {
                     marked.removeAt(marked.lastIndex)
                     mark.uri?.let { uri -> mark.linkBox?.let { pass.links += uri to it } }
@@ -176,9 +196,9 @@ internal class XpsRenderer(
         el: KiteXmlNode.Element, base: String, scope: XpsResources,
         canvas: KiteCanvas, ctm: KiteMatrix, depth: Int,
     ) {
-        if (textLines != null) return
+        if (textLines != null && reading == null) return
         val geo = geometry(el, "data", scope) ?: return
-        if (linkPass != null) {
+        if (boxes) {
             // The area is the geometry that the path fills or strokes.
             val m = ctm.concat(geo.transform)
             val fill = if (property(el, "fill", base, scope) != null) geo.fill.rectangleBounds(m) else null
@@ -186,7 +206,8 @@ internal class XpsRenderer(
                 val half = el.number("strokethickness", 1.0).coerceAtLeast(0.0) / 2
                 rectangle(KiteRectangle(box.left - half, box.bottom - half, box.right + half, box.top + half)).rectangleBounds(m)
             }
-            mark(if (fill != null && stroke != null) fill.union(stroke) else fill ?: stroke)
+            val box = if (fill != null && stroke != null) fill.union(stroke) else fill ?: stroke
+            reading?.drew(shown(box), image = property(el, "fill", base, scope)?.node?.tag == "imagebrush") ?: mark(box)
             return
         }
         val fillPath = transformPath(geo.fill, geo.transform)
@@ -302,7 +323,7 @@ internal class XpsRenderer(
         val run = layoutGlyphs(el, font, textLines == null && linkPass == null && canvas.resolvesGlyphOutlines, budget.remaining)
         budget.take(run.glyphs.size)
         if (run.fontSize <= 0) return
-        textLines?.let { lines -> extract(run, ctm)?.let(lines::add); return }
+        textLines?.let { lines -> extract(run, ctm)?.let { lines += it; reading?.text(it) }; return }
         if (linkPass != null) {
             // Each glyph's advance, from 0.2 em below the baseline to 0.8 em above it, as text boxes are.
             var box: KiteRectangle? = null

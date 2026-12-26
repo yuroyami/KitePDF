@@ -74,9 +74,9 @@ import kotlin.time.TimeSource
  * [KiteDocView] from anywhere: navigation buttons in your top bar, a zoom
  * slider, a HUD overlay. The state object is the single point of control.
  *
- * Takes any [KiteDocument], so a [io.github.yuroyami.kitepdf.PdfDocument] and
- * an `EpubDocument` both go here; one viewer
- * path serves both formats.
+ * Takes any [KiteDocument]: a [io.github.yuroyami.kitepdf.PdfDocument], an
+ * `EpubDocument`, a comic, an SVG image or an XPS document. One viewer path
+ * serves every format.
  *
  * The state is saved with [KiteDocViewState.saver], so the reading position
  * survives a configuration change and the end of the process. The state is
@@ -1100,6 +1100,12 @@ public class KiteDocViewState(
         }
     }
 
+    /**
+     * The shape of [page] for a slot. It reads [chapterRevision], so a slot takes the new size of a page
+     * that a script resized: the page of an SVG stays one object while its size changes (#1377).
+     */
+    internal fun aspectOf(page: KitePage): Float = if (chapterRevision < 0) 1f else kitePageAspect(page)
+
     /** A visit to a fragment of a chapter, which a serial number tells apart from an earlier one to the same fragment (#550). */
     internal class FragmentVisit(val serial: Int, val chapter: Int, val fragment: String)
 
@@ -1184,10 +1190,11 @@ public class KiteDocViewState(
     }
 
     /**
-     * Whether animated GIF, APNG and WebP images of a book or a comic play while their page is on
-     * screen (#939). Null, the default, follows the platform's reduced-motion setting: they play
-     * unless the reader asked for less motion. False shows each image's first frame, as a render
-     * outside the viewer does; true plays them whatever the platform says.
+     * Whether animated GIF, APNG and WebP images of a book or a comic (#939), and the animations of
+     * an SVG (#1378), play while their page is on screen. Null, the default, follows the platform's
+     * reduced-motion setting: they play unless the reader asked for less motion. False shows each
+     * image's first frame and an SVG without its animations, as a render outside the viewer does;
+     * true plays them whatever the platform says.
      */
     public var animateImages: Boolean? by mutableStateOf(null)
 
@@ -1196,6 +1203,25 @@ public class KiteDocViewState(
 
     /** Whether the pages play their animated images now: [animateImages], or the platform's setting. */
     internal val playsAnimations: Boolean get() = animateImages ?: !platformReducedMotion
+
+    /** The pages that move, with their clocks (#1378). A page that stands still has no entry. */
+    private var motions by mutableStateOf<Map<KitePage, PageMotion>>(emptyMap())
+
+    /** Keeps [found], the motion that [page] has now, and answers with its clock. */
+    internal fun keepMotion(page: KitePage, found: io.github.yuroyami.kitepdf.core.KiteMotion?): PageMotion? {
+        if (found == null) {
+            if (page in motions) motions = motions - page
+            return null
+        }
+        motions[page]?.let { it.update(found); return it }
+        val fresh = PageMotion(found)
+        // A new layout of a book gives new pages, so the clocks of the oldest pages go.
+        motions = motions.entries.toList().takeLast(MAX_MOTIONS - 1).associate { it.toPair() } + (page to fresh)
+        return fresh
+    }
+
+    /** The clock of [page], if it has moved in this viewer. */
+    internal fun motionKeptOf(page: KitePage): PageMotion? = motions[page]
 
     /** The frames each page's animated images show, as a number that changes with any of them (#939). */
     private val animationFrames = mutableStateMapOf<KitePage, Int>()
@@ -1218,6 +1244,17 @@ public class KiteDocViewState(
      * frames give the same number, so a loop draws from bitmaps it drew before (#939).
      */
     internal fun animationVersionOf(page: KitePage): Int = (animationFrames[page] ?: 0) * ANIMATION_VERSION_STEP
+
+    /** What the bitmap of each page's slot was last drawn with, or failed with: [contentVersionOf] and [animationVersionOf]. */
+    private val drawnVersions = mutableStateMapOf<KitePage, Int>()
+
+    /** The slot of [page] is done with [version], or shows [page] no longer when null. */
+    internal fun noteDrawn(page: KitePage, version: Int?) {
+        if (version == null) drawnVersions.remove(page) else drawnVersions[page] = version
+    }
+
+    /** Whether the slot of [page] shows what the page is now, so the next frame of an animation cancels no bitmap. */
+    internal fun isDrawn(page: KitePage): Boolean = drawnVersions[page] == contentVersionOf(page) + animationVersionOf(page)
 
     /** Counts the layer changes, so each page draws again and no bitmap of the old states is found (#938). */
     private var layerRevision by mutableIntStateOf(0)

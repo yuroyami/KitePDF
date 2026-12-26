@@ -101,6 +101,59 @@ class KiteRasterCanvasTest {
     }
 
     @Test
+    fun a_clip_that_is_set_again_clips_and_ends_as_a_new_one_does() {
+        val edge = rect(0.0, 0.0, 10.5, 20.0)
+        fun KiteRasterCanvas.fill(color: RgbColor, y: Double) = fillPath(rect(0.0, y, 20.0, 1.0), KiteMatrix.IDENTITY, color, evenOdd = false)
+        fun KiteRasterCanvas.clipped(color: RgbColor, y: Double, path: KitePath = edge, ctm: KiteMatrix = KiteMatrix.IDENTITY, evenOdd: Boolean = false) {
+            pushClip(path, ctm, evenOdd); fill(color, y); popClip()
+        }
+        val c = KiteRasterCanvas(20, 20)
+        c.clipped(red, 0.0)
+        c.clipped(red, 1.0)
+        c.fill(red, 2.0)
+        c.clipped(red, 3.0)
+        c.clipped(red, 4.0, ctm = KiteMatrix.scaling(0.5, 1.0))
+        val ring = KitePath(rect(0.0, 0.0, 20.0, 20.0).segments + rect(5.0, 0.0, 10.0, 20.0).segments)
+        c.clipped(red, 5.0, ring)
+        c.clipped(red, 6.0, ring, evenOdd = true)
+        // The same path twice inside itself counts its soft edge twice, and both ends count.
+        c.pushClip(edge, KiteMatrix.IDENTITY, false)
+        c.clipped(red, 7.0)
+        c.clipped(red, 8.0)
+        c.fill(red, 9.0)
+        c.popClip()
+        c.fill(red, 10.0)
+        // A clip that ends just before a group or a capture ends is over after it.
+        c.pushClip(edge, KiteMatrix.IDENTITY, false)
+        c.beginTransparencyGroup(KiteRectangle(0.0, 0.0, 20.0, 20.0), KiteMatrix.IDENTITY, isolated = true, knockout = false, alpha = 1.0)
+        c.clipped(red, 11.0)
+        c.endTransparencyGroup()
+        c.fill(red, 12.0)
+        val box = KiteRectangle(0.0, 0.0, 20.0, 20.0)
+        c.applySoftMask(SoftMask.Kind.Alpha, box, KiteMatrix.IDENTITY, render = { c.clipped(red, 13.0) }) { it.fillPath(rect(0.0, 0.0, 20.0, 20.0), KiteMatrix.IDENTITY, red, evenOdd = false) }
+        c.fill(red, 14.0)
+        assertFailsWith<IllegalStateException> {
+            c.applySoftMask(SoftMask.Kind.Alpha, box, KiteMatrix.IDENTITY, render = { c.clipped(red, 15.0); error("stop") }) {}
+        }
+        c.fill(red, 16.0)
+        c.popClip()
+        c.fill(red, 17.0)
+        val r = c.toRaster()
+        fun row(y: Int) = listOf(2, 7, 10, 18).map { r.alpha(it, y) }
+        val half = 128
+        val expected = mapOf(
+            0 to listOf(255, 255, half, 0), 1 to listOf(255, 255, half, 0), 2 to listOf(255, 255, 255, 255), 3 to listOf(255, 255, half, 0),
+            4 to listOf(255, 0, 0, 0), 5 to listOf(255, 255, 255, 255), 6 to listOf(255, 0, 0, 255),
+            7 to listOf(255, 255, 64, 0), 8 to listOf(255, 255, 64, 0), 9 to listOf(255, 255, half, 0), 10 to listOf(255, 255, 255, 255),
+            11 to listOf(255, 255, 64, 0), 12 to listOf(255, 255, half, 0), 13 to listOf(255, 255, 64, 0), 14 to listOf(255, 255, half, 0),
+            15 to listOf(0, 0, 0, 0), 16 to listOf(255, 255, half, 0), 17 to listOf(255, 255, 255, 255),
+        )
+        for ((y, alphas) in expected) for ((i, a) in alphas.withIndex()) {
+            assertTrue(abs(a - row(y)[i]) <= 1, "row $y: ${row(y)}, not $alphas")
+        }
+    }
+
+    @Test
     fun a_translucent_group_composites_its_overlap_once() {
         val c = KiteRasterCanvas(10, 10)
         c.beginTransparencyGroup(KiteRectangle(0.0, 0.0, 10.0, 10.0), KiteMatrix.IDENTITY, isolated = true, alpha = 0.5)

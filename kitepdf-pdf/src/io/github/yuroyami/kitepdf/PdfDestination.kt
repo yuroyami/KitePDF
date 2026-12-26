@@ -1,5 +1,6 @@
 package io.github.yuroyami.kitepdf
 
+import io.github.yuroyami.kitepdf.core.KitePage
 import io.github.yuroyami.kitepdf.core.parser.IndirectResolver
 import io.github.yuroyami.kitepdf.core.parser.PdfArray
 import io.github.yuroyami.kitepdf.core.parser.PdfDictionary
@@ -38,6 +39,23 @@ public data class PdfDestination(
         public data class FitV(val left: Double?) : ViewFit()
         public data class FitBV(val left: Double?) : ViewFit()
         public data class FitR(val left: Double, val bottom: Double, val right: Double, val top: Double) : ViewFit()
+    }
+
+    /**
+     * The height on [page], which is the page at [pageIndex], that this destination brings to the top
+     * of the window: in display space, so from the top of the page with y down. Null when it shows the
+     * whole page or keeps the height where it is (ISO 32000-1, 12.3.2.2, Table 151).
+     */
+    public fun topOn(page: KitePage): Double? {
+        val (left, top) = when (val fit = view) {
+            is ViewFit.XYZ -> (fit.left ?: 0.0) to fit.top
+            is ViewFit.FitH -> 0.0 to fit.top
+            is ViewFit.FitBH -> 0.0 to fit.top
+            is ViewFit.FitR -> fit.left to fit.top
+            else -> return null
+        }
+        if (top == null || !top.isFinite() || !left.isFinite()) return null
+        return page.displayToDeviceBase().transformPoint(left, top).second
     }
 
     override fun equals(other: Any?): Boolean =

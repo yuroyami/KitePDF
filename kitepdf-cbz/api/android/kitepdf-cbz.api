@@ -1,12 +1,54 @@
+public final class io/github/yuroyami/kitepdf/cbz/CbzAgeRating : java/lang/Enum {
+	public static final field AdultsOnly18Plus Lio/github/yuroyami/kitepdf/cbz/CbzAgeRating;
+	public static final field EarlyChildhood Lio/github/yuroyami/kitepdf/cbz/CbzAgeRating;
+	public static final field Everyone Lio/github/yuroyami/kitepdf/cbz/CbzAgeRating;
+	public static final field Everyone10Plus Lio/github/yuroyami/kitepdf/cbz/CbzAgeRating;
+	public static final field G Lio/github/yuroyami/kitepdf/cbz/CbzAgeRating;
+	public static final field KidsToAdults Lio/github/yuroyami/kitepdf/cbz/CbzAgeRating;
+	public static final field M Lio/github/yuroyami/kitepdf/cbz/CbzAgeRating;
+	public static final field MA15Plus Lio/github/yuroyami/kitepdf/cbz/CbzAgeRating;
+	public static final field Mature17Plus Lio/github/yuroyami/kitepdf/cbz/CbzAgeRating;
+	public static final field PG Lio/github/yuroyami/kitepdf/cbz/CbzAgeRating;
+	public static final field R18Plus Lio/github/yuroyami/kitepdf/cbz/CbzAgeRating;
+	public static final field RatingPending Lio/github/yuroyami/kitepdf/cbz/CbzAgeRating;
+	public static final field Teen Lio/github/yuroyami/kitepdf/cbz/CbzAgeRating;
+	public static final field Unknown Lio/github/yuroyami/kitepdf/cbz/CbzAgeRating;
+	public static final field X18Plus Lio/github/yuroyami/kitepdf/cbz/CbzAgeRating;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public final fun getLabel ()Ljava/lang/String;
+	public static fun valueOf (Ljava/lang/String;)Lio/github/yuroyami/kitepdf/cbz/CbzAgeRating;
+	public static fun values ()[Lio/github/yuroyami/kitepdf/cbz/CbzAgeRating;
+}
+
+public final class io/github/yuroyami/kitepdf/cbz/CbzBuilder {
+	public static final field Companion Lio/github/yuroyami/kitepdf/cbz/CbzBuilder$Companion;
+	public fun <init> ()V
+	public final fun build ()[B
+	public final fun buildTo (Lio/github/yuroyami/kitepdf/core/KiteByteSink;)V
+	public final fun metadata (Lkotlin/jvm/functions/Function1;)Lio/github/yuroyami/kitepdf/cbz/CbzBuilder;
+	public final fun page (Lio/github/yuroyami/kitepdf/cbz/CbzPageType;Ljava/lang/String;ZLjava/lang/String;Ljava/lang/String;Lkotlin/jvm/functions/Function0;)Lio/github/yuroyami/kitepdf/cbz/CbzBuilder;
+	public final fun page (Lio/github/yuroyami/kitepdf/core/KiteByteSource;Lio/github/yuroyami/kitepdf/cbz/CbzPageType;Ljava/lang/String;ZLjava/lang/String;Ljava/lang/String;)Lio/github/yuroyami/kitepdf/cbz/CbzBuilder;
+	public final fun page ([BLio/github/yuroyami/kitepdf/cbz/CbzPageType;Ljava/lang/String;ZLjava/lang/String;Ljava/lang/String;)Lio/github/yuroyami/kitepdf/cbz/CbzBuilder;
+	public static synthetic fun page$default (Lio/github/yuroyami/kitepdf/cbz/CbzBuilder;Lio/github/yuroyami/kitepdf/cbz/CbzPageType;Ljava/lang/String;ZLjava/lang/String;Ljava/lang/String;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)Lio/github/yuroyami/kitepdf/cbz/CbzBuilder;
+	public static synthetic fun page$default (Lio/github/yuroyami/kitepdf/cbz/CbzBuilder;Lio/github/yuroyami/kitepdf/core/KiteByteSource;Lio/github/yuroyami/kitepdf/cbz/CbzPageType;Ljava/lang/String;ZLjava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lio/github/yuroyami/kitepdf/cbz/CbzBuilder;
+	public static synthetic fun page$default (Lio/github/yuroyami/kitepdf/cbz/CbzBuilder;[BLio/github/yuroyami/kitepdf/cbz/CbzPageType;Ljava/lang/String;ZLjava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lio/github/yuroyami/kitepdf/cbz/CbzBuilder;
+}
+
+public final class io/github/yuroyami/kitepdf/cbz/CbzBuilder$Companion {
+	public final fun write (Lio/github/yuroyami/kitepdf/core/KiteByteSink;Lkotlin/jvm/functions/Function1;)V
+}
+
 public final class io/github/yuroyami/kitepdf/cbz/CbzDocument : io/github/yuroyami/kitepdf/core/KiteDocument {
 	public static final field Companion Lio/github/yuroyami/kitepdf/cbz/CbzDocument$Companion;
 	public fun awaitLayoutResources-8Mi8wO0 (IJLkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun bookmarkOf (Lio/github/yuroyami/kitepdf/core/KiteLocation;)Lio/github/yuroyami/kitepdf/core/KiteBookmark;
 	public fun bookmarkOf (Ljava/lang/String;)Lio/github/yuroyami/kitepdf/core/KiteBookmark;
 	public fun close ()V
+	public final fun edit ()Lio/github/yuroyami/kitepdf/cbz/CbzEditor;
 	public fun getChapterCount ()I
 	public fun getChapterRevision ()I
 	public final fun getComicMetadata ()Lio/github/yuroyami/kitepdf/cbz/CbzMetadata;
+	public final fun getCoverIndex ()I
 	public fun getKnownPageCount ()I
 	public fun getMetadata ()Lio/github/yuroyami/kitepdf/core/KiteMetadata;
 	public fun getOutline ()Ljava/util/List;
@@ -46,27 +88,193 @@ public final class io/github/yuroyami/kitepdf/cbz/CbzDocument$Companion {
 	public final fun openOrNull ([B)Lio/github/yuroyami/kitepdf/cbz/CbzDocument;
 }
 
+public final class io/github/yuroyami/kitepdf/cbz/CbzEditor {
+	public final fun addPage (Lio/github/yuroyami/kitepdf/cbz/CbzPageType;Ljava/lang/String;ZLjava/lang/String;Ljava/lang/String;Lkotlin/jvm/functions/Function0;)V
+	public final fun addPage (Lio/github/yuroyami/kitepdf/core/KiteByteSource;Lio/github/yuroyami/kitepdf/cbz/CbzPageType;Ljava/lang/String;ZLjava/lang/String;Ljava/lang/String;)V
+	public final fun addPage ([BLio/github/yuroyami/kitepdf/cbz/CbzPageType;Ljava/lang/String;ZLjava/lang/String;Ljava/lang/String;)V
+	public static synthetic fun addPage$default (Lio/github/yuroyami/kitepdf/cbz/CbzEditor;Lio/github/yuroyami/kitepdf/cbz/CbzPageType;Ljava/lang/String;ZLjava/lang/String;Ljava/lang/String;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)V
+	public static synthetic fun addPage$default (Lio/github/yuroyami/kitepdf/cbz/CbzEditor;Lio/github/yuroyami/kitepdf/core/KiteByteSource;Lio/github/yuroyami/kitepdf/cbz/CbzPageType;Ljava/lang/String;ZLjava/lang/String;Ljava/lang/String;ILjava/lang/Object;)V
+	public static synthetic fun addPage$default (Lio/github/yuroyami/kitepdf/cbz/CbzEditor;[BLio/github/yuroyami/kitepdf/cbz/CbzPageType;Ljava/lang/String;ZLjava/lang/String;Ljava/lang/String;ILjava/lang/Object;)V
+	public final fun appendPages (Lio/github/yuroyami/kitepdf/cbz/CbzDocument;Ljava/lang/Iterable;)V
+	public static synthetic fun appendPages$default (Lio/github/yuroyami/kitepdf/cbz/CbzEditor;Lio/github/yuroyami/kitepdf/cbz/CbzDocument;Ljava/lang/Iterable;ILjava/lang/Object;)V
+	public final fun getPageCount ()I
+	public final fun insertPage (ILio/github/yuroyami/kitepdf/cbz/CbzPageType;Ljava/lang/String;ZLjava/lang/String;Ljava/lang/String;Lkotlin/jvm/functions/Function0;)V
+	public final fun insertPage (ILio/github/yuroyami/kitepdf/core/KiteByteSource;Lio/github/yuroyami/kitepdf/cbz/CbzPageType;Ljava/lang/String;ZLjava/lang/String;Ljava/lang/String;)V
+	public final fun insertPage (I[BLio/github/yuroyami/kitepdf/cbz/CbzPageType;Ljava/lang/String;ZLjava/lang/String;Ljava/lang/String;)V
+	public static synthetic fun insertPage$default (Lio/github/yuroyami/kitepdf/cbz/CbzEditor;ILio/github/yuroyami/kitepdf/cbz/CbzPageType;Ljava/lang/String;ZLjava/lang/String;Ljava/lang/String;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)V
+	public static synthetic fun insertPage$default (Lio/github/yuroyami/kitepdf/cbz/CbzEditor;ILio/github/yuroyami/kitepdf/core/KiteByteSource;Lio/github/yuroyami/kitepdf/cbz/CbzPageType;Ljava/lang/String;ZLjava/lang/String;Ljava/lang/String;ILjava/lang/Object;)V
+	public static synthetic fun insertPage$default (Lio/github/yuroyami/kitepdf/cbz/CbzEditor;I[BLio/github/yuroyami/kitepdf/cbz/CbzPageType;Ljava/lang/String;ZLjava/lang/String;Ljava/lang/String;ILjava/lang/Object;)V
+	public final fun keepPages (Ljava/lang/Iterable;)V
+	public final fun metadata (Lkotlin/jvm/functions/Function1;)V
+	public final fun movePage (II)V
+	public final fun pageMetadata (ILkotlin/jvm/functions/Function1;)V
+	public final fun removePage (I)V
+	public final fun replacePage (ILio/github/yuroyami/kitepdf/core/KiteByteSource;)V
+	public final fun replacePage (ILkotlin/jvm/functions/Function0;)V
+	public final fun replacePage (I[B)V
+	public final fun save ()[B
+	public final fun saveTo (Lio/github/yuroyami/kitepdf/core/KiteByteSink;)V
+	public final fun setCover (I)V
+	public final fun setPageOrder (Ljava/util/List;)V
+}
+
+public final class io/github/yuroyami/kitepdf/cbz/CbzManga : java/lang/Enum {
+	public static final field No Lio/github/yuroyami/kitepdf/cbz/CbzManga;
+	public static final field Unknown Lio/github/yuroyami/kitepdf/cbz/CbzManga;
+	public static final field Yes Lio/github/yuroyami/kitepdf/cbz/CbzManga;
+	public static final field YesAndRightToLeft Lio/github/yuroyami/kitepdf/cbz/CbzManga;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lio/github/yuroyami/kitepdf/cbz/CbzManga;
+	public static fun values ()[Lio/github/yuroyami/kitepdf/cbz/CbzManga;
+}
+
 public final class io/github/yuroyami/kitepdf/cbz/CbzMetadata {
+	public final fun getAgeRating ()Lio/github/yuroyami/kitepdf/cbz/CbzAgeRating;
+	public final fun getAlternateCount ()Ljava/lang/Integer;
+	public final fun getAlternateNumber ()Ljava/lang/String;
+	public final fun getAlternateSeries ()Ljava/lang/String;
+	public final fun getBlackAndWhite ()Ljava/lang/Boolean;
+	public final fun getCharacters ()Ljava/util/List;
+	public final fun getColorists ()Ljava/util/List;
+	public final fun getCommunityRating ()Ljava/lang/Double;
+	public final fun getCount ()Ljava/lang/Integer;
+	public final fun getCoverArtists ()Ljava/util/List;
+	public final fun getDay ()Ljava/lang/Integer;
+	public final fun getEditors ()Ljava/util/List;
 	public final fun getFields ()Ljava/util/Map;
+	public final fun getFormat ()Ljava/lang/String;
+	public final fun getGenres ()Ljava/util/List;
+	public final fun getGtin ()Ljava/lang/String;
+	public final fun getImprint ()Ljava/lang/String;
+	public final fun getInkers ()Ljava/util/List;
 	public final fun getLanguage ()Ljava/lang/String;
+	public final fun getLetterers ()Ljava/util/List;
+	public final fun getLocations ()Ljava/util/List;
+	public final fun getMainCharacterOrTeam ()Ljava/lang/String;
+	public final fun getManga ()Lio/github/yuroyami/kitepdf/cbz/CbzManga;
+	public final fun getMonth ()Ljava/lang/Integer;
+	public final fun getNotes ()Ljava/lang/String;
 	public final fun getNumber ()Ljava/lang/String;
+	public final fun getPageCount ()Ljava/lang/Integer;
 	public final fun getPages ()Ljava/util/List;
+	public final fun getPencillers ()Ljava/util/List;
 	public final fun getPublisher ()Ljava/lang/String;
+	public final fun getReview ()Ljava/lang/String;
 	public final fun getRightToLeft ()Z
+	public final fun getScanInformation ()Ljava/lang/String;
 	public final fun getSeries ()Ljava/lang/String;
+	public final fun getSeriesGroups ()Ljava/util/List;
+	public final fun getStoryArcNumbers ()Ljava/util/List;
+	public final fun getStoryArcs ()Ljava/util/List;
 	public final fun getSummary ()Ljava/lang/String;
+	public final fun getTags ()Ljava/util/List;
+	public final fun getTeams ()Ljava/util/List;
 	public final fun getTitle ()Ljava/lang/String;
+	public final fun getTranslators ()Ljava/util/List;
+	public final fun getVolume ()Ljava/lang/Integer;
+	public final fun getWeb ()Ljava/util/List;
 	public final fun getWriters ()Ljava/util/List;
+	public final fun getYear ()Ljava/lang/Integer;
+}
+
+public final class io/github/yuroyami/kitepdf/cbz/CbzMetadataBuilder {
+	public final fun getAgeRating ()Lio/github/yuroyami/kitepdf/cbz/CbzAgeRating;
+	public final fun getAlternateCount ()Ljava/lang/Integer;
+	public final fun getAlternateNumber ()Ljava/lang/String;
+	public final fun getAlternateSeries ()Ljava/lang/String;
+	public final fun getBlackAndWhite ()Ljava/lang/Boolean;
+	public final fun getCharacters ()Ljava/util/List;
+	public final fun getColorists ()Ljava/util/List;
+	public final fun getCommunityRating ()Ljava/lang/Double;
+	public final fun getCount ()Ljava/lang/Integer;
+	public final fun getCoverArtists ()Ljava/util/List;
+	public final fun getDay ()Ljava/lang/Integer;
+	public final fun getEditors ()Ljava/util/List;
+	public final fun getFormat ()Ljava/lang/String;
+	public final fun getGenres ()Ljava/util/List;
+	public final fun getGtin ()Ljava/lang/String;
+	public final fun getImprint ()Ljava/lang/String;
+	public final fun getInkers ()Ljava/util/List;
+	public final fun getLanguage ()Ljava/lang/String;
+	public final fun getLetterers ()Ljava/util/List;
+	public final fun getLocations ()Ljava/util/List;
+	public final fun getMainCharacterOrTeam ()Ljava/lang/String;
+	public final fun getManga ()Lio/github/yuroyami/kitepdf/cbz/CbzManga;
+	public final fun getMonth ()Ljava/lang/Integer;
+	public final fun getNotes ()Ljava/lang/String;
+	public final fun getNumber ()Ljava/lang/String;
+	public final fun getPencillers ()Ljava/util/List;
+	public final fun getPublisher ()Ljava/lang/String;
+	public final fun getReview ()Ljava/lang/String;
+	public final fun getScanInformation ()Ljava/lang/String;
+	public final fun getSeries ()Ljava/lang/String;
+	public final fun getSeriesGroups ()Ljava/util/List;
+	public final fun getStoryArcNumbers ()Ljava/util/List;
+	public final fun getStoryArcs ()Ljava/util/List;
+	public final fun getSummary ()Ljava/lang/String;
+	public final fun getTags ()Ljava/util/List;
+	public final fun getTeams ()Ljava/util/List;
+	public final fun getTitle ()Ljava/lang/String;
+	public final fun getTranslators ()Ljava/util/List;
+	public final fun getVolume ()Ljava/lang/Integer;
+	public final fun getWeb ()Ljava/util/List;
+	public final fun getWriters ()Ljava/util/List;
+	public final fun getYear ()Ljava/lang/Integer;
+	public final fun setAgeRating (Lio/github/yuroyami/kitepdf/cbz/CbzAgeRating;)V
+	public final fun setAlternateCount (Ljava/lang/Integer;)V
+	public final fun setAlternateNumber (Ljava/lang/String;)V
+	public final fun setAlternateSeries (Ljava/lang/String;)V
+	public final fun setBlackAndWhite (Ljava/lang/Boolean;)V
+	public final fun setCharacters (Ljava/util/List;)V
+	public final fun setColorists (Ljava/util/List;)V
+	public final fun setCommunityRating (Ljava/lang/Double;)V
+	public final fun setCount (Ljava/lang/Integer;)V
+	public final fun setCoverArtists (Ljava/util/List;)V
+	public final fun setDay (Ljava/lang/Integer;)V
+	public final fun setEditors (Ljava/util/List;)V
+	public final fun setFormat (Ljava/lang/String;)V
+	public final fun setGenres (Ljava/util/List;)V
+	public final fun setGtin (Ljava/lang/String;)V
+	public final fun setImprint (Ljava/lang/String;)V
+	public final fun setInkers (Ljava/util/List;)V
+	public final fun setLanguage (Ljava/lang/String;)V
+	public final fun setLetterers (Ljava/util/List;)V
+	public final fun setLocations (Ljava/util/List;)V
+	public final fun setMainCharacterOrTeam (Ljava/lang/String;)V
+	public final fun setManga (Lio/github/yuroyami/kitepdf/cbz/CbzManga;)V
+	public final fun setMonth (Ljava/lang/Integer;)V
+	public final fun setNotes (Ljava/lang/String;)V
+	public final fun setNumber (Ljava/lang/String;)V
+	public final fun setPencillers (Ljava/util/List;)V
+	public final fun setPublisher (Ljava/lang/String;)V
+	public final fun setReview (Ljava/lang/String;)V
+	public final fun setScanInformation (Ljava/lang/String;)V
+	public final fun setSeries (Ljava/lang/String;)V
+	public final fun setSeriesGroups (Ljava/util/List;)V
+	public final fun setStoryArcNumbers (Ljava/util/List;)V
+	public final fun setStoryArcs (Ljava/util/List;)V
+	public final fun setSummary (Ljava/lang/String;)V
+	public final fun setTags (Ljava/util/List;)V
+	public final fun setTeams (Ljava/util/List;)V
+	public final fun setTitle (Ljava/lang/String;)V
+	public final fun setTranslators (Ljava/util/List;)V
+	public final fun setVolume (Ljava/lang/Integer;)V
+	public final fun setWeb (Ljava/util/List;)V
+	public final fun setWriters (Ljava/util/List;)V
+	public final fun setYear (Ljava/lang/Integer;)V
 }
 
 public final class io/github/yuroyami/kitepdf/cbz/CbzPage : io/github/yuroyami/kitepdf/core/KitePage {
 	public fun displayToDeviceBase ()Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;
+	public fun extractText ()Ljava/lang/String;
 	public fun getAnimations ()Ljava/util/List;
 	public fun getContentVersion ()I
 	public fun getDisplayHeight ()D
 	public fun getDisplayWidth ()D
 	public fun getDrawsHostFontText ()Ljava/lang/Boolean;
 	public fun getHyperlinks ()Ljava/util/List;
+	public fun getMotion ()Lio/github/yuroyami/kitepdf/core/KiteMotion;
+	public fun getPointsPerUnit ()D
 	public fun isContentLoaded ()Z
 	public fun loadContent ()V
 	public fun readingOrder ()Ljava/util/List;
@@ -80,6 +288,39 @@ public final class io/github/yuroyami/kitepdf/cbz/CbzPageMetadata {
 	public final fun getBookmark ()Ljava/lang/String;
 	public final fun getDoublePage ()Z
 	public final fun getImage ()I
+	public final fun getImageHeight ()Ljava/lang/Integer;
+	public final fun getImageSize ()Ljava/lang/Long;
+	public final fun getImageWidth ()Ljava/lang/Integer;
+	public final fun getKey ()Ljava/lang/String;
 	public final fun getType ()Ljava/lang/String;
+	public final fun getTypes ()Ljava/util/List;
+}
+
+public final class io/github/yuroyami/kitepdf/cbz/CbzPageMetadataBuilder {
+	public final fun getBookmark ()Ljava/lang/String;
+	public final fun getDoublePage ()Z
+	public final fun getKey ()Ljava/lang/String;
+	public final fun getType ()Lio/github/yuroyami/kitepdf/cbz/CbzPageType;
+	public final fun setBookmark (Ljava/lang/String;)V
+	public final fun setDoublePage (Z)V
+	public final fun setKey (Ljava/lang/String;)V
+	public final fun setType (Lio/github/yuroyami/kitepdf/cbz/CbzPageType;)V
+}
+
+public final class io/github/yuroyami/kitepdf/cbz/CbzPageType : java/lang/Enum {
+	public static final field Advertisement Lio/github/yuroyami/kitepdf/cbz/CbzPageType;
+	public static final field BackCover Lio/github/yuroyami/kitepdf/cbz/CbzPageType;
+	public static final field Deleted Lio/github/yuroyami/kitepdf/cbz/CbzPageType;
+	public static final field Editorial Lio/github/yuroyami/kitepdf/cbz/CbzPageType;
+	public static final field FrontCover Lio/github/yuroyami/kitepdf/cbz/CbzPageType;
+	public static final field InnerCover Lio/github/yuroyami/kitepdf/cbz/CbzPageType;
+	public static final field Letters Lio/github/yuroyami/kitepdf/cbz/CbzPageType;
+	public static final field Other Lio/github/yuroyami/kitepdf/cbz/CbzPageType;
+	public static final field Preview Lio/github/yuroyami/kitepdf/cbz/CbzPageType;
+	public static final field Roundup Lio/github/yuroyami/kitepdf/cbz/CbzPageType;
+	public static final field Story Lio/github/yuroyami/kitepdf/cbz/CbzPageType;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lio/github/yuroyami/kitepdf/cbz/CbzPageType;
+	public static fun values ()[Lio/github/yuroyami/kitepdf/cbz/CbzPageType;
 }
 

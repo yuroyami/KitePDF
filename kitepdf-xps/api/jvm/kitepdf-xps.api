@@ -1,23 +1,162 @@
+public final class io/github/yuroyami/kitepdf/xps/XpsBlock : java/lang/Enum {
+	public static final field Figure Lio/github/yuroyami/kitepdf/xps/XpsBlock;
+	public static final field Footer Lio/github/yuroyami/kitepdf/xps/XpsBlock;
+	public static final field Header Lio/github/yuroyami/kitepdf/xps/XpsBlock;
+	public static final field List Lio/github/yuroyami/kitepdf/xps/XpsBlock;
+	public static final field ListItem Lio/github/yuroyami/kitepdf/xps/XpsBlock;
+	public static final field Paragraph Lio/github/yuroyami/kitepdf/xps/XpsBlock;
+	public static final field Section Lio/github/yuroyami/kitepdf/xps/XpsBlock;
+	public static final field Table Lio/github/yuroyami/kitepdf/xps/XpsBlock;
+	public static final field TableCell Lio/github/yuroyami/kitepdf/xps/XpsBlock;
+	public static final field TableRow Lio/github/yuroyami/kitepdf/xps/XpsBlock;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lio/github/yuroyami/kitepdf/xps/XpsBlock;
+	public static fun values ()[Lio/github/yuroyami/kitepdf/xps/XpsBlock;
+}
+
+public abstract class io/github/yuroyami/kitepdf/xps/XpsBrush {
+	public static final field Companion Lio/github/yuroyami/kitepdf/xps/XpsBrush$Companion;
+	public abstract fun getOpacity ()D
+	public abstract fun getTransform ()Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;
+}
+
+public final class io/github/yuroyami/kitepdf/xps/XpsBrush$Companion {
+	public final fun getBlack ()Lio/github/yuroyami/kitepdf/xps/XpsBrush;
+}
+
+public final class io/github/yuroyami/kitepdf/xps/XpsBrush$Image : io/github/yuroyami/kitepdf/xps/XpsBrush {
+	public fun <init> (Lio/github/yuroyami/kitepdf/xps/XpsImage;Lio/github/yuroyami/kitepdf/core/KiteRectangle;Lio/github/yuroyami/kitepdf/core/KiteRectangle;Lio/github/yuroyami/kitepdf/xps/XpsTileMode;DLio/github/yuroyami/kitecanvas/vector/KiteMatrix;)V
+	public synthetic fun <init> (Lio/github/yuroyami/kitepdf/xps/XpsImage;Lio/github/yuroyami/kitepdf/core/KiteRectangle;Lio/github/yuroyami/kitepdf/core/KiteRectangle;Lio/github/yuroyami/kitepdf/xps/XpsTileMode;DLio/github/yuroyami/kitecanvas/vector/KiteMatrix;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getImage ()Lio/github/yuroyami/kitepdf/xps/XpsImage;
+	public fun getOpacity ()D
+	public final fun getTile ()Lio/github/yuroyami/kitepdf/xps/XpsTileMode;
+	public fun getTransform ()Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;
+	public final fun getViewbox ()Lio/github/yuroyami/kitepdf/core/KiteRectangle;
+	public final fun getViewport ()Lio/github/yuroyami/kitepdf/core/KiteRectangle;
+}
+
+public final class io/github/yuroyami/kitepdf/xps/XpsBrush$LinearGradient : io/github/yuroyami/kitepdf/xps/XpsBrush {
+	public fun <init> (DDDDLjava/util/List;Lio/github/yuroyami/kitepdf/core/render/KiteGradientSpread;ZDLio/github/yuroyami/kitecanvas/vector/KiteMatrix;)V
+	public synthetic fun <init> (DDDDLjava/util/List;Lio/github/yuroyami/kitepdf/core/render/KiteGradientSpread;ZDLio/github/yuroyami/kitecanvas/vector/KiteMatrix;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getLinearLight ()Z
+	public fun getOpacity ()D
+	public final fun getSpread ()Lio/github/yuroyami/kitepdf/core/render/KiteGradientSpread;
+	public final fun getStops ()Ljava/util/List;
+	public fun getTransform ()Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;
+	public final fun getX0 ()D
+	public final fun getX1 ()D
+	public final fun getY0 ()D
+	public final fun getY1 ()D
+}
+
+public final class io/github/yuroyami/kitepdf/xps/XpsBrush$RadialGradient : io/github/yuroyami/kitepdf/xps/XpsBrush {
+	public fun <init> (DDDDLjava/util/List;DDLio/github/yuroyami/kitepdf/core/render/KiteGradientSpread;ZDLio/github/yuroyami/kitecanvas/vector/KiteMatrix;)V
+	public synthetic fun <init> (DDDDLjava/util/List;DDLio/github/yuroyami/kitepdf/core/render/KiteGradientSpread;ZDLio/github/yuroyami/kitecanvas/vector/KiteMatrix;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getCenterX ()D
+	public final fun getCenterY ()D
+	public final fun getFocusX ()D
+	public final fun getFocusY ()D
+	public final fun getLinearLight ()Z
+	public fun getOpacity ()D
+	public final fun getRadiusX ()D
+	public final fun getRadiusY ()D
+	public final fun getSpread ()Lio/github/yuroyami/kitepdf/core/render/KiteGradientSpread;
+	public final fun getStops ()Ljava/util/List;
+	public fun getTransform ()Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;
+}
+
+public final class io/github/yuroyami/kitepdf/xps/XpsBrush$Solid : io/github/yuroyami/kitepdf/xps/XpsBrush {
+	public fun <init> (Lio/github/yuroyami/kitepdf/core/render/RgbColor;D)V
+	public synthetic fun <init> (Lio/github/yuroyami/kitepdf/core/render/RgbColor;DILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getColor ()Lio/github/yuroyami/kitepdf/core/render/RgbColor;
+	public fun getOpacity ()D
+	public fun getTransform ()Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;
+}
+
+public final class io/github/yuroyami/kitepdf/xps/XpsBrush$Visual : io/github/yuroyami/kitepdf/xps/XpsBrush {
+	public fun <init> (Lio/github/yuroyami/kitepdf/core/KiteRectangle;Lio/github/yuroyami/kitepdf/core/KiteRectangle;Lio/github/yuroyami/kitepdf/xps/XpsTileMode;DLio/github/yuroyami/kitecanvas/vector/KiteMatrix;Lkotlin/jvm/functions/Function1;)V
+	public synthetic fun <init> (Lio/github/yuroyami/kitepdf/core/KiteRectangle;Lio/github/yuroyami/kitepdf/core/KiteRectangle;Lio/github/yuroyami/kitepdf/xps/XpsTileMode;DLio/github/yuroyami/kitecanvas/vector/KiteMatrix;Lkotlin/jvm/functions/Function1;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun getOpacity ()D
+	public final fun getTile ()Lio/github/yuroyami/kitepdf/xps/XpsTileMode;
+	public fun getTransform ()Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;
+	public final fun getViewbox ()Lio/github/yuroyami/kitepdf/core/KiteRectangle;
+	public final fun getViewport ()Lio/github/yuroyami/kitepdf/core/KiteRectangle;
+}
+
+public final class io/github/yuroyami/kitepdf/xps/XpsBuilder {
+	public fun <init> ()V
+	public fun <init> (Lio/github/yuroyami/kitepdf/xps/XpsFlavor;Lio/github/yuroyami/kitepdf/xps/XpsDrawingOptions;)V
+	public synthetic fun <init> (Lio/github/yuroyami/kitepdf/xps/XpsFlavor;Lio/github/yuroyami/kitepdf/xps/XpsDrawingOptions;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun addDocument (Lio/github/yuroyami/kitepdf/core/KiteDocument;Ljava/util/List;Lkotlin/jvm/functions/Function1;)Lio/github/yuroyami/kitepdf/xps/XpsBuilder;
+	public final fun addDocument (Lio/github/yuroyami/kitepdf/core/KiteDocumentPlan;Lkotlin/jvm/functions/Function1;)Lio/github/yuroyami/kitepdf/xps/XpsBuilder;
+	public static synthetic fun addDocument$default (Lio/github/yuroyami/kitepdf/xps/XpsBuilder;Lio/github/yuroyami/kitepdf/core/KiteDocument;Ljava/util/List;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Lio/github/yuroyami/kitepdf/xps/XpsBuilder;
+	public static synthetic fun addDocument$default (Lio/github/yuroyami/kitepdf/xps/XpsBuilder;Lio/github/yuroyami/kitepdf/core/KiteDocumentPlan;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Lio/github/yuroyami/kitepdf/xps/XpsBuilder;
+	public final fun addPage (Lio/github/yuroyami/kitepdf/core/KitePage;Ljava/util/List;Ljava/util/Map;Lio/github/yuroyami/kitepdf/core/KitePaperSize;)Lio/github/yuroyami/kitepdf/xps/XpsBuilder;
+	public static synthetic fun addPage$default (Lio/github/yuroyami/kitepdf/xps/XpsBuilder;Lio/github/yuroyami/kitepdf/core/KitePage;Ljava/util/List;Ljava/util/Map;Lio/github/yuroyami/kitepdf/core/KitePaperSize;ILjava/lang/Object;)Lio/github/yuroyami/kitepdf/xps/XpsBuilder;
+	public final fun build ()[B
+	public final fun buildTo (Lio/github/yuroyami/kitepdf/core/KiteByteSink;)V
+	public final fun getFlavor ()Lio/github/yuroyami/kitepdf/xps/XpsFlavor;
+	public final fun getPageCount ()I
+	public final fun metadata (Lkotlin/jvm/functions/Function1;)Lio/github/yuroyami/kitepdf/xps/XpsBuilder;
+	public final fun newDocument ([B)Lio/github/yuroyami/kitepdf/xps/XpsBuilder;
+	public static synthetic fun newDocument$default (Lio/github/yuroyami/kitepdf/xps/XpsBuilder;[BILjava/lang/Object;)Lio/github/yuroyami/kitepdf/xps/XpsBuilder;
+	public final fun outline (Ljava/util/List;)Lio/github/yuroyami/kitepdf/xps/XpsBuilder;
+	public final fun page (DDLkotlin/jvm/functions/Function1;)Lio/github/yuroyami/kitepdf/xps/XpsBuilder;
+	public static synthetic fun page$default (Lio/github/yuroyami/kitepdf/xps/XpsBuilder;DDLkotlin/jvm/functions/Function1;ILjava/lang/Object;)Lio/github/yuroyami/kitepdf/xps/XpsBuilder;
+	public final fun printTicket ([B)Lio/github/yuroyami/kitepdf/xps/XpsBuilder;
+	public final fun signatureRequest (Lio/github/yuroyami/kitepdf/xps/XpsSignatureRequest;)Lio/github/yuroyami/kitepdf/xps/XpsBuilder;
+	public final fun thumbnail ([B)Lio/github/yuroyami/kitepdf/xps/XpsBuilder;
+}
+
+public final class io/github/yuroyami/kitepdf/xps/XpsCanvas : io/github/yuroyami/kitepdf/core/render/KiteCanvas {
+	public fun applySoftMask (Lio/github/yuroyami/kitepdf/core/render/SoftMask$Kind;Lio/github/yuroyami/kitepdf/core/KiteRectangle;Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;Lio/github/yuroyami/kitepdf/core/render/KiteMaskTransfer;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function1;)V
+	public fun applySoftMask (Lio/github/yuroyami/kitepdf/core/render/SoftMask$Kind;Lio/github/yuroyami/kitepdf/core/KiteRectangle;Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function1;)V
+	public fun beginPage (DDLio/github/yuroyami/kitecanvas/vector/KiteMatrix;)V
+	public fun beginTransparencyGroup (Lio/github/yuroyami/kitepdf/core/KiteRectangle;Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;ZZDLio/github/yuroyami/kitecanvas/vector/KiteBlendMode;)V
+	public fun clipDeviceBounds ()Lio/github/yuroyami/kitepdf/core/KiteRectangle;
+	public fun drawGlyphs (Ljava/util/List;DIZLio/github/yuroyami/kitepdf/core/font/FontSpec;Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;Lio/github/yuroyami/kitepdf/core/render/RgbColor;DLio/github/yuroyami/kitecanvas/vector/KiteBlendMode;)V
+	public fun drawImage (Lio/github/yuroyami/kitepdf/core/render/KiteImageData;Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;D)V
+	public fun drawImage (Lio/github/yuroyami/kitepdf/core/render/KiteImageData;Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;DLio/github/yuroyami/kitecanvas/vector/KiteBlendMode;)V
+	public fun endPage ()V
+	public fun endTransparencyGroup ()V
+	public fun fillPath (Lio/github/yuroyami/kitecanvas/vector/KitePath;Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;Lio/github/yuroyami/kitepdf/core/render/RgbColor;ZDLio/github/yuroyami/kitecanvas/vector/KiteBlendMode;)V
+	public fun fillShading (Lio/github/yuroyami/kitepdf/core/render/KiteShading;Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;Lio/github/yuroyami/kitecanvas/vector/KitePath;DLio/github/yuroyami/kitecanvas/vector/KiteBlendMode;)V
+	public fun getRecolors ()Z
+	public fun getResolvesGlyphOutlines ()Z
+	public fun hostGlyphOutline (Ljava/lang/String;Lio/github/yuroyami/kitepdf/core/font/FontSpec;)Lio/github/yuroyami/kitecanvas/vector/KitePath;
+	public fun popClip ()V
+	public fun pushClip (Lio/github/yuroyami/kitecanvas/vector/KitePath;Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;Z)V
+	public fun rasterStep (Lio/github/yuroyami/kitepdf/core/KiteRectangle;Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;Lio/github/yuroyami/kitepdf/core/render/KiteRasterStep;)Z
+	public fun strokePath (Lio/github/yuroyami/kitecanvas/vector/KitePath;Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;Lio/github/yuroyami/kitepdf/core/render/RgbColor;DDLio/github/yuroyami/kitecanvas/vector/KiteBlendMode;Ljava/util/List;DIID)V
+}
+
 public final class io/github/yuroyami/kitepdf/xps/XpsDocument : io/github/yuroyami/kitepdf/core/KiteDocument {
 	public static final field Companion Lio/github/yuroyami/kitepdf/xps/XpsDocument$Companion;
 	public fun awaitLayoutResources-8Mi8wO0 (IJLkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun bookmarkOf (Lio/github/yuroyami/kitepdf/core/KiteLocation;)Lio/github/yuroyami/kitepdf/core/KiteBookmark;
 	public fun bookmarkOf (Ljava/lang/String;)Lio/github/yuroyami/kitepdf/core/KiteBookmark;
 	public fun close ()V
+	public final fun edit (Lio/github/yuroyami/kitepdf/xps/XpsDrawingOptions;)Lio/github/yuroyami/kitepdf/xps/XpsEditor;
+	public static synthetic fun edit$default (Lio/github/yuroyami/kitepdf/xps/XpsDocument;Lio/github/yuroyami/kitepdf/xps/XpsDrawingOptions;ILjava/lang/Object;)Lio/github/yuroyami/kitepdf/xps/XpsEditor;
 	public fun getChapterCount ()I
 	public fun getChapterRevision ()I
+	public final fun getFlavor ()Lio/github/yuroyami/kitepdf/xps/XpsFlavor;
 	public fun getKnownPageCount ()I
 	public fun getMetadata ()Lio/github/yuroyami/kitepdf/core/KiteMetadata;
 	public fun getOutline ()Ljava/util/List;
 	public fun getPageCount ()I
 	public fun getPages ()Ljava/util/List;
+	public final fun getProperties ()Lio/github/yuroyami/kitepdf/xps/XpsMetadata;
 	public fun getReadingFlow ()Lio/github/yuroyami/kitepdf/core/KiteReadingFlow;
 	public fun getResolvesHrefs ()Z
 	public fun getResourceRevision ()I
+	public final fun getSignatureRequests ()Ljava/util/List;
+	public final fun getSignatures ()Ljava/util/List;
 	public fun isChapterReady (I)Z
 	public fun isComplete ()Z
 	public fun isLinear (I)Z
 	public fun isScripted (I)Z
+	public final fun isSigned ()Z
 	public fun keepChapters (Ljava/lang/Object;Ljava/util/Set;)V
 	public fun keepChapters (Ljava/util/Set;)V
 	public fun locate (Lio/github/yuroyami/kitepdf/core/KiteBookmark;)Lio/github/yuroyami/kitepdf/core/KiteLocation;
@@ -45,19 +184,337 @@ public final class io/github/yuroyami/kitepdf/xps/XpsDocument$Companion {
 	public final fun openOrNull ([B)Lio/github/yuroyami/kitepdf/xps/XpsDocument;
 }
 
+public final class io/github/yuroyami/kitepdf/xps/XpsDrawingOptions {
+	public fun <init> ()V
+	public fun <init> (DLjava/lang/Integer;Lkotlin/jvm/functions/Function2;)V
+	public synthetic fun <init> (DLjava/lang/Integer;Lkotlin/jvm/functions/Function2;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getHostOutlines ()Lkotlin/jvm/functions/Function2;
+	public final fun getJpegQuality ()Ljava/lang/Integer;
+	public final fun getPixelsPerPoint ()D
+}
+
+public final class io/github/yuroyami/kitepdf/xps/XpsEditor {
+	public final fun addPage (DDLkotlin/jvm/functions/Function1;)V
+	public final fun addPage (Lio/github/yuroyami/kitepdf/core/KitePage;Ljava/util/List;Ljava/util/Map;)V
+	public static synthetic fun addPage$default (Lio/github/yuroyami/kitepdf/xps/XpsEditor;DDLkotlin/jvm/functions/Function1;ILjava/lang/Object;)V
+	public static synthetic fun addPage$default (Lio/github/yuroyami/kitepdf/xps/XpsEditor;Lio/github/yuroyami/kitepdf/core/KitePage;Ljava/util/List;Ljava/util/Map;ILjava/lang/Object;)V
+	public final fun appendPages (Lio/github/yuroyami/kitepdf/core/KiteDocument;Ljava/util/List;)V
+	public static synthetic fun appendPages$default (Lio/github/yuroyami/kitepdf/xps/XpsEditor;Lio/github/yuroyami/kitepdf/core/KiteDocument;Ljava/util/List;ILjava/lang/Object;)V
+	public final fun getFlavor ()Lio/github/yuroyami/kitepdf/xps/XpsFlavor;
+	public final fun getOutline ()Ljava/util/List;
+	public final fun getPageCount ()I
+	public final fun insertPage (IDDLkotlin/jvm/functions/Function1;)V
+	public final fun insertPage (ILio/github/yuroyami/kitepdf/core/KitePage;Ljava/util/List;Ljava/util/Map;)V
+	public static synthetic fun insertPage$default (Lio/github/yuroyami/kitepdf/xps/XpsEditor;IDDLkotlin/jvm/functions/Function1;ILjava/lang/Object;)V
+	public static synthetic fun insertPage$default (Lio/github/yuroyami/kitepdf/xps/XpsEditor;ILio/github/yuroyami/kitepdf/core/KitePage;Ljava/util/List;Ljava/util/Map;ILjava/lang/Object;)V
+	public final fun insertPages (ILio/github/yuroyami/kitepdf/core/KiteDocument;Ljava/util/List;)V
+	public static synthetic fun insertPages$default (Lio/github/yuroyami/kitepdf/xps/XpsEditor;ILio/github/yuroyami/kitepdf/core/KiteDocument;Ljava/util/List;ILjava/lang/Object;)V
+	public final fun isSigned ()Z
+	public final fun keepPages (Ljava/util/List;)V
+	public final fun metadata (Lkotlin/jvm/functions/Function1;)V
+	public final fun movePage (II)V
+	public final fun outline (Ljava/util/List;)V
+	public final fun removePage (I)V
+	public final fun resizePage (IDDLio/github/yuroyami/kitecanvas/vector/KiteMatrix;)V
+	public static synthetic fun resizePage$default (Lio/github/yuroyami/kitepdf/xps/XpsEditor;IDDLio/github/yuroyami/kitecanvas/vector/KiteMatrix;ILjava/lang/Object;)V
+	public final fun save ()[B
+	public final fun saveTo (Lio/github/yuroyami/kitepdf/core/KiteByteSink;)V
+	public final fun setFlavor (Lio/github/yuroyami/kitepdf/xps/XpsFlavor;)V
+	public final fun setPageOrder (Ljava/util/List;)V
+	public final fun signatureRequest (Lio/github/yuroyami/kitepdf/xps/XpsSignatureRequest;)V
+	public final fun stampAbove (ILkotlin/jvm/functions/Function1;)V
+	public final fun stampBelow (ILkotlin/jvm/functions/Function1;)V
+}
+
+public final class io/github/yuroyami/kitepdf/xps/XpsFlavor : java/lang/Enum {
+	public static final field Microsoft Lio/github/yuroyami/kitepdf/xps/XpsFlavor;
+	public static final field OpenXps Lio/github/yuroyami/kitepdf/xps/XpsFlavor;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public final fun getExtension ()Ljava/lang/String;
+	public final fun getMediaType ()Ljava/lang/String;
+	public static fun valueOf (Ljava/lang/String;)Lio/github/yuroyami/kitepdf/xps/XpsFlavor;
+	public static fun values ()[Lio/github/yuroyami/kitepdf/xps/XpsFlavor;
+}
+
+public final class io/github/yuroyami/kitepdf/xps/XpsGlyph {
+	public fun <init> (ILjava/lang/String;DDD)V
+	public synthetic fun <init> (ILjava/lang/String;DDDILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getAdvance ()D
+	public final fun getGid ()I
+	public final fun getText ()Ljava/lang/String;
+	public final fun getXOffset ()D
+	public final fun getYOffset ()D
+}
+
+public final class io/github/yuroyami/kitepdf/xps/XpsGradientStop {
+	public fun <init> (DLio/github/yuroyami/kitepdf/core/render/RgbColor;D)V
+	public synthetic fun <init> (DLio/github/yuroyami/kitepdf/core/render/RgbColor;DILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getAlpha ()D
+	public final fun getColor ()Lio/github/yuroyami/kitepdf/core/render/RgbColor;
+	public final fun getOffset ()D
+}
+
+public final class io/github/yuroyami/kitepdf/xps/XpsImage {
+	public static final field Companion Lio/github/yuroyami/kitepdf/xps/XpsImage$Companion;
+	public final fun getHeight ()I
+	public final fun getWidth ()I
+}
+
+public final class io/github/yuroyami/kitepdf/xps/XpsImage$Companion {
+	public final fun of ([B)Lio/github/yuroyami/kitepdf/xps/XpsImage;
+}
+
+public final class io/github/yuroyami/kitepdf/xps/XpsLineCap : java/lang/Enum {
+	public static final field Flat Lio/github/yuroyami/kitepdf/xps/XpsLineCap;
+	public static final field Round Lio/github/yuroyami/kitepdf/xps/XpsLineCap;
+	public static final field Square Lio/github/yuroyami/kitepdf/xps/XpsLineCap;
+	public static final field Triangle Lio/github/yuroyami/kitepdf/xps/XpsLineCap;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lio/github/yuroyami/kitepdf/xps/XpsLineCap;
+	public static fun values ()[Lio/github/yuroyami/kitepdf/xps/XpsLineCap;
+}
+
+public final class io/github/yuroyami/kitepdf/xps/XpsLineJoin : java/lang/Enum {
+	public static final field Bevel Lio/github/yuroyami/kitepdf/xps/XpsLineJoin;
+	public static final field Miter Lio/github/yuroyami/kitepdf/xps/XpsLineJoin;
+	public static final field Round Lio/github/yuroyami/kitepdf/xps/XpsLineJoin;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lio/github/yuroyami/kitepdf/xps/XpsLineJoin;
+	public static fun values ()[Lio/github/yuroyami/kitepdf/xps/XpsLineJoin;
+}
+
+public abstract class io/github/yuroyami/kitepdf/xps/XpsLink {
+}
+
+public final class io/github/yuroyami/kitepdf/xps/XpsLink$Address : io/github/yuroyami/kitepdf/xps/XpsLink {
+	public fun <init> (Ljava/lang/String;)V
+	public final fun getUri ()Ljava/lang/String;
+}
+
+public final class io/github/yuroyami/kitepdf/xps/XpsLink$Name : io/github/yuroyami/kitepdf/xps/XpsLink {
+	public fun <init> (Ljava/lang/String;)V
+	public final fun getName ()Ljava/lang/String;
+}
+
+public final class io/github/yuroyami/kitepdf/xps/XpsLink$Page : io/github/yuroyami/kitepdf/xps/XpsLink {
+	public fun <init> (I)V
+	public final fun getIndex ()I
+}
+
+public final class io/github/yuroyami/kitepdf/xps/XpsMetadata {
+	public fun <init> ()V
+	public final fun getAuthors ()Ljava/util/List;
+	public final fun getCategory ()Ljava/lang/String;
+	public final fun getContentStatus ()Ljava/lang/String;
+	public final fun getCreated ()Ljava/lang/Long;
+	public final fun getDescription ()Ljava/lang/String;
+	public final fun getIdentifier ()Ljava/lang/String;
+	public final fun getKeywords ()Ljava/util/List;
+	public final fun getLanguage ()Ljava/lang/String;
+	public final fun getLastModifiedBy ()Ljava/lang/String;
+	public final fun getLastPrinted ()Ljava/lang/Long;
+	public final fun getModified ()Ljava/lang/Long;
+	public final fun getRevision ()Ljava/lang/String;
+	public final fun getSubject ()Ljava/lang/String;
+	public final fun getTitle ()Ljava/lang/String;
+	public final fun getVersion ()Ljava/lang/String;
+	public final fun setCategory (Ljava/lang/String;)V
+	public final fun setContentStatus (Ljava/lang/String;)V
+	public final fun setCreated (Ljava/lang/Long;)V
+	public final fun setDescription (Ljava/lang/String;)V
+	public final fun setIdentifier (Ljava/lang/String;)V
+	public final fun setLanguage (Ljava/lang/String;)V
+	public final fun setLastModifiedBy (Ljava/lang/String;)V
+	public final fun setLastPrinted (Ljava/lang/Long;)V
+	public final fun setModified (Ljava/lang/Long;)V
+	public final fun setRevision (Ljava/lang/String;)V
+	public final fun setSubject (Ljava/lang/String;)V
+	public final fun setTitle (Ljava/lang/String;)V
+	public final fun setVersion (Ljava/lang/String;)V
+}
+
+public final class io/github/yuroyami/kitepdf/xps/XpsOutlineItem {
+	public fun <init> (Ljava/lang/String;Lio/github/yuroyami/kitepdf/xps/XpsLink;Ljava/util/List;)V
+	public synthetic fun <init> (Ljava/lang/String;Lio/github/yuroyami/kitepdf/xps/XpsLink;Ljava/util/List;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getChildren ()Ljava/util/List;
+	public final fun getTarget ()Lio/github/yuroyami/kitepdf/xps/XpsLink;
+	public final fun getTitle ()Ljava/lang/String;
+}
+
 public final class io/github/yuroyami/kitepdf/xps/XpsPage : io/github/yuroyami/kitepdf/core/KitePage {
 	public fun displayToDeviceBase ()Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;
+	public fun extractText ()Ljava/lang/String;
 	public fun getAnimations ()Ljava/util/List;
 	public fun getContentVersion ()I
 	public fun getDisplayHeight ()D
 	public fun getDisplayWidth ()D
 	public fun getDrawsHostFontText ()Ljava/lang/Boolean;
 	public fun getHyperlinks ()Ljava/util/List;
+	public fun getMotion ()Lio/github/yuroyami/kitepdf/core/KiteMotion;
+	public fun getPointsPerUnit ()D
 	public fun isContentLoaded ()Z
 	public fun loadContent ()V
 	public fun readingOrder ()Ljava/util/List;
 	public fun renderTo (Lio/github/yuroyami/kitepdf/core/render/KiteCanvas;Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;)V
 	public fun renderTo (Lio/github/yuroyami/kitepdf/core/render/KiteCanvas;Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;Lio/github/yuroyami/kitepdf/core/KiteCancellation;)V
 	public fun textContent ()Lio/github/yuroyami/kitepdf/core/KiteStructuredText;
+}
+
+public final class io/github/yuroyami/kitepdf/xps/XpsPageLink {
+	public fun <init> (Lio/github/yuroyami/kitepdf/core/KiteRectangle;Lio/github/yuroyami/kitepdf/xps/XpsLink;)V
+	public final fun getRect ()Lio/github/yuroyami/kitepdf/core/KiteRectangle;
+	public final fun getTarget ()Lio/github/yuroyami/kitepdf/xps/XpsLink;
+}
+
+public final class io/github/yuroyami/kitepdf/xps/XpsPageScope {
+	public final fun block (Lio/github/yuroyami/kitepdf/xps/XpsBlock;IILkotlin/jvm/functions/Function1;)V
+	public static synthetic fun block$default (Lio/github/yuroyami/kitepdf/xps/XpsPageScope;Lio/github/yuroyami/kitepdf/xps/XpsBlock;IILkotlin/jvm/functions/Function1;ILjava/lang/Object;)V
+	public final fun canvas (Lio/github/yuroyami/kitepdf/core/KiteRectangle;Lkotlin/jvm/functions/Function1;)V
+	public static synthetic fun canvas$default (Lio/github/yuroyami/kitepdf/xps/XpsPageScope;Lio/github/yuroyami/kitepdf/core/KiteRectangle;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)V
+	public final fun font ([B)Lio/github/yuroyami/kitepdf/xps/XpsTypeface;
+	public final fun getBleedBox ()Lio/github/yuroyami/kitepdf/core/KiteRectangle;
+	public final fun getContentBox ()Lio/github/yuroyami/kitepdf/core/KiteRectangle;
+	public final fun getHeight ()D
+	public final fun getLanguage ()Ljava/lang/String;
+	public final fun getName ()Ljava/lang/String;
+	public final fun getPrintTicket ()[B
+	public final fun getWidth ()D
+	public final fun glyphs (Ljava/util/List;DDLio/github/yuroyami/kitepdf/xps/XpsTypeface;DLio/github/yuroyami/kitepdf/xps/XpsBrush;Lio/github/yuroyami/kitepdf/xps/XpsStyleSimulation;ZZLjava/lang/String;Ljava/lang/String;)V
+	public static synthetic fun glyphs$default (Lio/github/yuroyami/kitepdf/xps/XpsPageScope;Ljava/util/List;DDLio/github/yuroyami/kitepdf/xps/XpsTypeface;DLio/github/yuroyami/kitepdf/xps/XpsBrush;Lio/github/yuroyami/kitepdf/xps/XpsStyleSimulation;ZZLjava/lang/String;Ljava/lang/String;ILjava/lang/Object;)V
+	public final fun group (DLio/github/yuroyami/kitepdf/xps/XpsBrush;Lio/github/yuroyami/kitecanvas/vector/KitePath;ZLio/github/yuroyami/kitecanvas/vector/KiteMatrix;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lkotlin/jvm/functions/Function1;)V
+	public static synthetic fun group$default (Lio/github/yuroyami/kitepdf/xps/XpsPageScope;DLio/github/yuroyami/kitepdf/xps/XpsBrush;Lio/github/yuroyami/kitecanvas/vector/KitePath;ZLio/github/yuroyami/kitecanvas/vector/KiteMatrix;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)V
+	public final fun image (Lio/github/yuroyami/kitepdf/xps/XpsImage;DDDDLjava/lang/String;Ljava/lang/String;Ljava/lang/String;)V
+	public final fun image ([BDDDDLjava/lang/String;Ljava/lang/String;Ljava/lang/String;)V
+	public static synthetic fun image$default (Lio/github/yuroyami/kitepdf/xps/XpsPageScope;Lio/github/yuroyami/kitepdf/xps/XpsImage;DDDDLjava/lang/String;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)V
+	public static synthetic fun image$default (Lio/github/yuroyami/kitepdf/xps/XpsPageScope;[BDDDDLjava/lang/String;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)V
+	public final fun link (Lio/github/yuroyami/kitepdf/xps/XpsLink;Lkotlin/jvm/functions/Function1;)V
+	public final fun link (Ljava/lang/String;Lkotlin/jvm/functions/Function1;)V
+	public final fun page (Lio/github/yuroyami/kitepdf/core/KitePage;DDD)V
+	public static synthetic fun page$default (Lio/github/yuroyami/kitepdf/xps/XpsPageScope;Lio/github/yuroyami/kitepdf/core/KitePage;DDDILjava/lang/Object;)V
+	public final fun path (Lio/github/yuroyami/kitecanvas/vector/KitePath;Lio/github/yuroyami/kitepdf/xps/XpsBrush;Lio/github/yuroyami/kitepdf/xps/XpsStroke;ZLjava/lang/String;Ljava/lang/String;Ljava/lang/String;)V
+	public final fun path (Ljava/lang/String;Lio/github/yuroyami/kitepdf/xps/XpsBrush;Lio/github/yuroyami/kitepdf/xps/XpsStroke;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V
+	public static synthetic fun path$default (Lio/github/yuroyami/kitepdf/xps/XpsPageScope;Lio/github/yuroyami/kitecanvas/vector/KitePath;Lio/github/yuroyami/kitepdf/xps/XpsBrush;Lio/github/yuroyami/kitepdf/xps/XpsStroke;ZLjava/lang/String;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)V
+	public static synthetic fun path$default (Lio/github/yuroyami/kitepdf/xps/XpsPageScope;Ljava/lang/String;Lio/github/yuroyami/kitepdf/xps/XpsBrush;Lio/github/yuroyami/kitepdf/xps/XpsStroke;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)V
+	public final fun rectangle (DDDDLio/github/yuroyami/kitepdf/xps/XpsBrush;Lio/github/yuroyami/kitepdf/xps/XpsStroke;Ljava/lang/String;)V
+	public static synthetic fun rectangle$default (Lio/github/yuroyami/kitepdf/xps/XpsPageScope;DDDDLio/github/yuroyami/kitepdf/xps/XpsBrush;Lio/github/yuroyami/kitepdf/xps/XpsStroke;Ljava/lang/String;ILjava/lang/Object;)V
+	public final fun setBleedBox (Lio/github/yuroyami/kitepdf/core/KiteRectangle;)V
+	public final fun setContentBox (Lio/github/yuroyami/kitepdf/core/KiteRectangle;)V
+	public final fun setLanguage (Ljava/lang/String;)V
+	public final fun setName (Ljava/lang/String;)V
+	public final fun setPrintTicket ([B)V
+	public final fun shared (Lio/github/yuroyami/kitepdf/xps/XpsBrush;)Lio/github/yuroyami/kitepdf/xps/XpsBrush;
+	public final fun text (Ljava/lang/String;DDLio/github/yuroyami/kitepdf/xps/XpsTypeface;DLio/github/yuroyami/kitepdf/xps/XpsBrush;Lio/github/yuroyami/kitepdf/xps/XpsStyleSimulation;ZLjava/lang/Boolean;Ljava/lang/String;)D
+	public static synthetic fun text$default (Lio/github/yuroyami/kitepdf/xps/XpsPageScope;Ljava/lang/String;DDLio/github/yuroyami/kitepdf/xps/XpsTypeface;DLio/github/yuroyami/kitepdf/xps/XpsBrush;Lio/github/yuroyami/kitepdf/xps/XpsStyleSimulation;ZLjava/lang/Boolean;Ljava/lang/String;ILjava/lang/Object;)D
+	public final fun textWidth (Ljava/lang/String;Lio/github/yuroyami/kitepdf/xps/XpsTypeface;DLio/github/yuroyami/kitepdf/xps/XpsStyleSimulation;Z)D
+	public static synthetic fun textWidth$default (Lio/github/yuroyami/kitepdf/xps/XpsPageScope;Ljava/lang/String;Lio/github/yuroyami/kitepdf/xps/XpsTypeface;DLio/github/yuroyami/kitepdf/xps/XpsStyleSimulation;ZILjava/lang/Object;)D
+}
+
+public final class io/github/yuroyami/kitepdf/xps/XpsSignature {
+	public final fun getAllowsMoreSignatures ()Z
+	public final fun getCoversCoreProperties ()Z
+	public final fun getId ()Ljava/lang/String;
+	public final fun getParts ()Ljava/util/List;
+	public final fun getRequest ()Lio/github/yuroyami/kitepdf/xps/XpsSignatureRequest;
+	public final fun getSigningTime ()Ljava/lang/Long;
+	public fun toString ()Ljava/lang/String;
+	public final fun validate (Ljava/util/List;Ljava/util/List;)Lio/github/yuroyami/kitepdf/xps/XpsSignatureValidation;
+	public static synthetic fun validate$default (Lio/github/yuroyami/kitepdf/xps/XpsSignature;Ljava/util/List;Ljava/util/List;ILjava/lang/Object;)Lio/github/yuroyami/kitepdf/xps/XpsSignatureValidation;
+}
+
+public final class io/github/yuroyami/kitepdf/xps/XpsSignatureRequest {
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/Long;Ljava/lang/String;Ljava/lang/Integer;DD)V
+	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/Long;Ljava/lang/String;Ljava/lang/Integer;DDILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getId ()Ljava/lang/String;
+	public final fun getIntent ()Ljava/lang/String;
+	public final fun getLocation ()Ljava/lang/String;
+	public final fun getPageIndex ()Ljava/lang/Integer;
+	public final fun getSignBy ()Ljava/lang/Long;
+	public final fun getSignerName ()Ljava/lang/String;
+	public final fun getX ()D
+	public final fun getY ()D
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/yuroyami/kitepdf/xps/XpsSignatureState : java/lang/Enum {
+	public static final field Broken Lio/github/yuroyami/kitepdf/xps/XpsSignatureState;
+	public static final field Incompliant Lio/github/yuroyami/kitepdf/xps/XpsSignatureState;
+	public static final field Questionable Lio/github/yuroyami/kitepdf/xps/XpsSignatureState;
+	public static final field Valid Lio/github/yuroyami/kitepdf/xps/XpsSignatureState;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lio/github/yuroyami/kitepdf/xps/XpsSignatureState;
+	public static fun values ()[Lio/github/yuroyami/kitepdf/xps/XpsSignatureState;
+}
+
+public final class io/github/yuroyami/kitepdf/xps/XpsSignatureValidation {
+	public final fun getCertificatesValidAtSigning ()Ljava/lang/Boolean;
+	public final fun getChain ()Ljava/util/List;
+	public final fun getChangedParts ()Ljava/util/List;
+	public final fun getDetail ()Ljava/lang/String;
+	public final fun getMissingParts ()Ljava/util/List;
+	public final fun getSigner ()Lio/github/yuroyami/kitepdf/core/KiteCertificate;
+	public final fun getState ()Lio/github/yuroyami/kitepdf/xps/XpsSignatureState;
+	public final fun getStatus ()Lio/github/yuroyami/kitepdf/core/KiteSignatureStatus;
+	public final fun getUnsignedParts ()Ljava/util/List;
+	public final fun isTrusted ()Z
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/yuroyami/kitepdf/xps/XpsSigner {
+	public fun <init> (Lio/github/yuroyami/kitepdf/xps/XpsDocument;Ljava/util/List;JLio/github/yuroyami/kitepdf/core/KiteSignatureMethod;Lio/github/yuroyami/kitepdf/xps/XpsSignatureRequest;ZZ)V
+	public synthetic fun <init> (Lio/github/yuroyami/kitepdf/xps/XpsDocument;Ljava/util/List;JLio/github/yuroyami/kitepdf/core/KiteSignatureMethod;Lio/github/yuroyami/kitepdf/xps/XpsSignatureRequest;ZZILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun embed ([B)[B
+	public final fun embedTo ([BLio/github/yuroyami/kitepdf/core/KiteByteSink;)V
+	public final fun getBrokenSignatures ()Ljava/util/List;
+	public final fun getMethod ()Lio/github/yuroyami/kitepdf/core/KiteSignatureMethod;
+	public final fun getSignedBytes ()[B
+}
+
+public final class io/github/yuroyami/kitepdf/xps/XpsStroke {
+	public fun <init> (Lio/github/yuroyami/kitepdf/core/render/RgbColor;DLjava/util/List;Lio/github/yuroyami/kitepdf/xps/XpsLineCap;Lio/github/yuroyami/kitepdf/xps/XpsLineJoin;D)V
+	public synthetic fun <init> (Lio/github/yuroyami/kitepdf/core/render/RgbColor;DLjava/util/List;Lio/github/yuroyami/kitepdf/xps/XpsLineCap;Lio/github/yuroyami/kitepdf/xps/XpsLineJoin;DILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Lio/github/yuroyami/kitepdf/xps/XpsBrush;DLjava/util/List;DLio/github/yuroyami/kitepdf/xps/XpsLineCap;Lio/github/yuroyami/kitepdf/xps/XpsLineCap;Lio/github/yuroyami/kitepdf/xps/XpsLineCap;Lio/github/yuroyami/kitepdf/xps/XpsLineJoin;D)V
+	public synthetic fun <init> (Lio/github/yuroyami/kitepdf/xps/XpsBrush;DLjava/util/List;DLio/github/yuroyami/kitepdf/xps/XpsLineCap;Lio/github/yuroyami/kitepdf/xps/XpsLineCap;Lio/github/yuroyami/kitepdf/xps/XpsLineCap;Lio/github/yuroyami/kitepdf/xps/XpsLineJoin;DILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getBrush ()Lio/github/yuroyami/kitepdf/xps/XpsBrush;
+	public final fun getDashCap ()Lio/github/yuroyami/kitepdf/xps/XpsLineCap;
+	public final fun getDashOffset ()D
+	public final fun getDashes ()Ljava/util/List;
+	public final fun getEndCap ()Lio/github/yuroyami/kitepdf/xps/XpsLineCap;
+	public final fun getJoin ()Lio/github/yuroyami/kitepdf/xps/XpsLineJoin;
+	public final fun getMiterLimit ()D
+	public final fun getStartCap ()Lio/github/yuroyami/kitepdf/xps/XpsLineCap;
+	public final fun getWidth ()D
+}
+
+public final class io/github/yuroyami/kitepdf/xps/XpsStyleSimulation : java/lang/Enum {
+	public static final field Bold Lio/github/yuroyami/kitepdf/xps/XpsStyleSimulation;
+	public static final field BoldItalic Lio/github/yuroyami/kitepdf/xps/XpsStyleSimulation;
+	public static final field Italic Lio/github/yuroyami/kitepdf/xps/XpsStyleSimulation;
+	public static final field None Lio/github/yuroyami/kitepdf/xps/XpsStyleSimulation;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lio/github/yuroyami/kitepdf/xps/XpsStyleSimulation;
+	public static fun values ()[Lio/github/yuroyami/kitepdf/xps/XpsStyleSimulation;
+}
+
+public final class io/github/yuroyami/kitepdf/xps/XpsTileMode : java/lang/Enum {
+	public static final field FlipX Lio/github/yuroyami/kitepdf/xps/XpsTileMode;
+	public static final field FlipXY Lio/github/yuroyami/kitepdf/xps/XpsTileMode;
+	public static final field FlipY Lio/github/yuroyami/kitepdf/xps/XpsTileMode;
+	public static final field None Lio/github/yuroyami/kitepdf/xps/XpsTileMode;
+	public static final field Tile Lio/github/yuroyami/kitepdf/xps/XpsTileMode;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lio/github/yuroyami/kitepdf/xps/XpsTileMode;
+	public static fun values ()[Lio/github/yuroyami/kitepdf/xps/XpsTileMode;
+}
+
+public final class io/github/yuroyami/kitepdf/xps/XpsTypeface {
+	public static final field Companion Lio/github/yuroyami/kitepdf/xps/XpsTypeface$Companion;
+	public final fun advanceOf (I)D
+	public final fun getGlyphCount ()I
+	public final fun glyphOf (I)I
+}
+
+public final class io/github/yuroyami/kitepdf/xps/XpsTypeface$Companion {
+	public final fun load ([BIZ)Lio/github/yuroyami/kitepdf/xps/XpsTypeface;
+	public static synthetic fun load$default (Lio/github/yuroyami/kitepdf/xps/XpsTypeface$Companion;[BIZILjava/lang/Object;)Lio/github/yuroyami/kitepdf/xps/XpsTypeface;
 }
 

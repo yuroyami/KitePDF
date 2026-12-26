@@ -45,6 +45,18 @@ class OtherComicArchiveTest {
     }
 
     @Test
+    fun a_tar_made_from_a_folder_has_its_metadata_at_the_root() {
+        // `tar -c .` writes ./ComicInfo.xml, which was not found (#1374).
+        val bytes = TarWriter.write(
+            listOf(
+                TarWriter.FileSpec("./1.bmp", CbzFixtures.bmp2x1()),
+                TarWriter.FileSpec("./ComicInfo.xml", "<ComicInfo><Title>Dot</Title></ComicInfo>".encodeToByteArray()),
+            ),
+        )
+        assertEquals("Dot", CbzDocument.open(bytes).metadata.title)
+    }
+
+    @Test
     fun a_tar_without_images_says_so() {
         val bytes = TarWriter.write(listOf(TarWriter.FileSpec("notes.txt", "no pages".encodeToByteArray())))
         val e = assertFailsWith<KiteFormatException> { CbzDocument.open(bytes) }

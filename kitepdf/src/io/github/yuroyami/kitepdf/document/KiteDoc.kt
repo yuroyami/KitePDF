@@ -26,6 +26,7 @@ public enum class KiteDocFormat {
     Pdf,
     Epub,
     Cbz,
+    /** An SVG image, an `.svg` file or an `.svgz`, which is one in gzip. */
     Svg,
     /** XPS and OpenXPS, whose package structure is defined by ECMA-388 §9. */
     Xps,
@@ -75,8 +76,9 @@ public object KiteDoc {
      * `mimetype`, falling back to looking for `META-INF/container.xml` in the
      * central directory for books that got the first entry wrong. CBZ is any
      * other ZIP whose real entries are all images (packaging noise like
-     * `ComicInfo.xml` and `Thumbs.db` is ignored), so a photo backup with a
-     * readme inside stays unrecognized.
+     * `Thumbs.db` is ignored), so a photo backup with a readme inside stays
+     * unrecognized. A ZIP with images and a `ComicInfo.xml` at its root is a
+     * comic whatever else is in it.
      *
      * SVG is an `<svg>` element in the first half kilobyte, checked last so a
      * PDF that happens to embed the text is not mistaken for one.
@@ -343,9 +345,13 @@ public object KiteDoc {
     /** The page extensions of `CbzDocument`, which keeps the same set (#755). */
     private val cbzImageExtensions = setOf("jpg", "jpeg", "jfif", "png", "gif", "bmp", "webp", "tif", "tiff", "avif", "jxl")
 
-    /** Every real entry is an image: the strict CBZ definition, so a photo backup stays unrecognized. */
     private fun looksLikeCbz(bytes: ByteArray): Boolean = runCatching { isComicDirectory(ZipReader(bytes).names) }.getOrDefault(false)
 
+    /**
+     * Every real entry is an image: the strict CBZ definition, so a photo backup with a readme stays
+     * unrecognized. The `ComicInfo.xml` that `CbzDocument` reads the metadata from says that the archive
+     * is a comic, so one with an image beside it can hold other files too, as an edited comic does (#1374).
+     */
     private fun isComicDirectory(entries: Collection<String>): Boolean = runCatching {
         val names = entries.filterNot { name ->
             val base = name.substringAfterLast('/')
@@ -354,7 +360,9 @@ public object KiteDoc {
                 base.equals("desktop.ini", ignoreCase = true) ||
                 base.equals("ComicInfo.xml", ignoreCase = true)
         }
-        names.isNotEmpty() && names.all { it.substringAfterLast('.').lowercase() in cbzImageExtensions }
+        fun isImage(name: String) = name.substringAfterLast('.').lowercase() in cbzImageExtensions
+        val saysSo = entries.any { it.removePrefix("./").equals("ComicInfo.xml", ignoreCase = true) }
+        names.isNotEmpty() && if (saysSo) names.any(::isImage) else names.all(::isImage)
     }.getOrDefault(false)
 
     private fun readU16(bytes: ByteArray, at: Int): Int =

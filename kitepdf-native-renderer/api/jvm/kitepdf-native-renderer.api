@@ -25,16 +25,22 @@ public final class io/github/yuroyami/kitepdf/nativerenderer/AwtPdfRasterizer {
 	public static final field INSTANCE Lio/github/yuroyami/kitepdf/nativerenderer/AwtPdfRasterizer;
 	public final fun encodeToJpeg (Lio/github/yuroyami/kitepdf/PdfPage;DLjava/awt/Color;)[B
 	public final fun encodeToJpeg (Lio/github/yuroyami/kitepdf/PdfPage;DLjava/awt/Color;J)[B
+	public final fun encodeToJpeg (Lio/github/yuroyami/kitepdf/core/KitePage;DLjava/awt/Color;Lio/github/yuroyami/kitepdf/core/render/ReaderTheme;J)[B
 	public static synthetic fun encodeToJpeg$default (Lio/github/yuroyami/kitepdf/nativerenderer/AwtPdfRasterizer;Lio/github/yuroyami/kitepdf/PdfPage;DLjava/awt/Color;ILjava/lang/Object;)[B
 	public static synthetic fun encodeToJpeg$default (Lio/github/yuroyami/kitepdf/nativerenderer/AwtPdfRasterizer;Lio/github/yuroyami/kitepdf/PdfPage;DLjava/awt/Color;JILjava/lang/Object;)[B
+	public static synthetic fun encodeToJpeg$default (Lio/github/yuroyami/kitepdf/nativerenderer/AwtPdfRasterizer;Lio/github/yuroyami/kitepdf/core/KitePage;DLjava/awt/Color;Lio/github/yuroyami/kitepdf/core/render/ReaderTheme;JILjava/lang/Object;)[B
 	public final fun encodeToPng (Lio/github/yuroyami/kitepdf/PdfPage;DLjava/awt/Color;)[B
 	public final fun encodeToPng (Lio/github/yuroyami/kitepdf/PdfPage;DLjava/awt/Color;J)[B
+	public final fun encodeToPng (Lio/github/yuroyami/kitepdf/core/KitePage;DLjava/awt/Color;Lio/github/yuroyami/kitepdf/core/render/ReaderTheme;J)[B
 	public static synthetic fun encodeToPng$default (Lio/github/yuroyami/kitepdf/nativerenderer/AwtPdfRasterizer;Lio/github/yuroyami/kitepdf/PdfPage;DLjava/awt/Color;ILjava/lang/Object;)[B
 	public static synthetic fun encodeToPng$default (Lio/github/yuroyami/kitepdf/nativerenderer/AwtPdfRasterizer;Lio/github/yuroyami/kitepdf/PdfPage;DLjava/awt/Color;JILjava/lang/Object;)[B
+	public static synthetic fun encodeToPng$default (Lio/github/yuroyami/kitepdf/nativerenderer/AwtPdfRasterizer;Lio/github/yuroyami/kitepdf/core/KitePage;DLjava/awt/Color;Lio/github/yuroyami/kitepdf/core/render/ReaderTheme;JILjava/lang/Object;)[B
 	public final fun renderToImage (Lio/github/yuroyami/kitepdf/PdfPage;DLjava/awt/Color;)Ljava/awt/image/BufferedImage;
 	public final fun renderToImage (Lio/github/yuroyami/kitepdf/PdfPage;DLjava/awt/Color;J)Ljava/awt/image/BufferedImage;
+	public final fun renderToImage (Lio/github/yuroyami/kitepdf/core/KitePage;DLjava/awt/Color;Lio/github/yuroyami/kitepdf/core/render/ReaderTheme;J)Ljava/awt/image/BufferedImage;
 	public static synthetic fun renderToImage$default (Lio/github/yuroyami/kitepdf/nativerenderer/AwtPdfRasterizer;Lio/github/yuroyami/kitepdf/PdfPage;DLjava/awt/Color;ILjava/lang/Object;)Ljava/awt/image/BufferedImage;
 	public static synthetic fun renderToImage$default (Lio/github/yuroyami/kitepdf/nativerenderer/AwtPdfRasterizer;Lio/github/yuroyami/kitepdf/PdfPage;DLjava/awt/Color;JILjava/lang/Object;)Ljava/awt/image/BufferedImage;
+	public static synthetic fun renderToImage$default (Lio/github/yuroyami/kitepdf/nativerenderer/AwtPdfRasterizer;Lio/github/yuroyami/kitepdf/core/KitePage;DLjava/awt/Color;Lio/github/yuroyami/kitepdf/core/render/ReaderTheme;JILjava/lang/Object;)Ljava/awt/image/BufferedImage;
 }
 
 public final class io/github/yuroyami/kitepdf/nativerenderer/KitePrintable : java/awt/print/Pageable, java/awt/print/Printable {

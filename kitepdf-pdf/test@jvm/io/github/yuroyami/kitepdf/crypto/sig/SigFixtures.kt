@@ -1,5 +1,6 @@
 package io.github.yuroyami.kitepdf.crypto.sig
 
+import io.github.yuroyami.kitepdf.core.crypto.Asn1
 import java.math.BigInteger
 import java.security.KeyPair
 import java.security.KeyPairGenerator
@@ -220,12 +221,23 @@ internal object SigFixtures {
     /** The bits of [identity]'s public key, which an OCSP response hashes. */
     fun keyBits(identity: Identity): ByteArray = Asn1.read(identity.keys.public.encoded, 0)!!.children[1].bitString()!!
 
-    /** A v2 CRL that [issuer] signs, listing [revoked] serial numbers as revoked on [revokedAt] (RFC 5280, 5.1). */
+    /** The CRL entry extension for the CRLReason [code] (RFC 5280, 5.3.1). */
+    fun reason(code: Int): ByteArray = seq(oid("2.5.29.21"), octets(Asn1.encode(0x0A, byteArrayOf(code.toByte()))))
+
+    /** The CRL entry extension for the invalidity date [time], or for the bytes [value] (RFC 5280, 5.3.2). */
+    fun invalidityDate(time: String, value: ByteArray = generalizedTime(time)): ByteArray = seq(oid("2.5.29.24"), octets(value))
+
+    /**
+     * A v2 CRL that [issuer] signs, listing [revoked] serial numbers as revoked on [revokedAt], each
+     * with [entryExtensions] (RFC 5280, 5.1).
+     */
     fun crl(
         issuer: Identity, revoked: List<BigInteger>, revokedAt: String = "260901000000Z", signer: Identity = issuer,
         thisUpdate: String = "260920000000Z", nextUpdate: String = "261020000000Z", extensions: List<ByteArray> = emptyList(),
+        entryExtensions: List<ByteArray> = emptyList(),
     ): ByteArray {
-        val entries = revoked.map { seq(int(it), utcTime(revokedAt)) }
+        val more = if (entryExtensions.isEmpty()) emptyArray() else arrayOf(seq(*entryExtensions.toTypedArray()))
+        val entries = revoked.map { seq(int(it), utcTime(revokedAt), *more) }
         val tbs = seq(
             int(1),
             signer.signatureAlgorithm,
@@ -238,8 +250,10 @@ internal object SigFixtures {
         return seq(tbs, signer.signatureAlgorithm, bits(signer.sign(tbs)))
     }
 
-    /** One status of an OCSP response: good, or revoked at a time. */
-    class OcspStatus(val cert: Identity, val issuer: Identity, val revokedAt: String? = null)
+    /** One status of an OCSP response: good, or revoked at a time for a CRLReason, with [extensions] of the single response. */
+    class OcspStatus(
+        val cert: Identity, val issuer: Identity, val revokedAt: String? = null, val reason: Int? = null, val extensions: List<ByteArray> = emptyList(),
+    )
 
     /**
      * An OCSP response that [responder] signs about [statuses] (RFC 6960, 4.2.1), naming the
@@ -251,8 +265,11 @@ internal object SigFixtures {
     ): ByteArray {
         val singles = statuses.map { s ->
             val id = seq(algorithm(SHA1, NULL), octets(sha("SHA-1", s.cert.issuerName)), octets(sha("SHA-1", keyBits(s.issuer))), int(s.cert.serial))
-            val status = s.revokedAt?.let { tagged(0xA1, generalizedTime(it)) } ?: byteArrayOf(0x80.toByte(), 0)
-            seq(id, status, generalizedTime(thisUpdate), *listOfNotNull(nextUpdate?.let { tagged(0xA0, generalizedTime(it)) }).toTypedArray())
+            val status = s.revokedAt?.let { at ->
+                tagged(0xA1, generalizedTime(at), *listOfNotNull(s.reason?.let { tagged(0xA0, Asn1.encode(0x0A, byteArrayOf(it.toByte()))) }).toTypedArray())
+            } ?: byteArrayOf(0x80.toByte(), 0)
+            val more = if (s.extensions.isEmpty()) null else tagged(0xA1, seq(*s.extensions.toTypedArray()))
+            seq(id, status, generalizedTime(thisUpdate), *listOfNotNull(nextUpdate?.let { tagged(0xA0, generalizedTime(it)) }, more).toTypedArray())
         }
         val responderId = if (byKey) tagged(0xA2, octets(sha("SHA-1", keyBits(responder)))) else tagged(0xA1, responder.name)
         val data = seq(responderId, generalizedTime("20260925000000Z"), seq(*singles.toTypedArray()))

@@ -210,6 +210,7 @@ public sealed class KiteColorSpace {
      */
     public class IccBased(private val profile: IccProfile) : KiteColorSpace() {
         override val componentCount: Int = profile.componentCount
+        internal val fileBytes: ByteArray? get() = profile.fileBytes
         override fun toRgb(components: DoubleArray): RgbColor = profile.toRgb(components)
         override val curveMatrix: CurveMatrix? get() = profile.curveMatrix
         override fun cmyk8(c: Int, m: Int, y: Int, k: Int): Int = profile.cmyk8(c, m, y, k) ?: super.cmyk8(c, m, y, k)

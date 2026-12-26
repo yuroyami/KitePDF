@@ -1,5 +1,6 @@
 package io.github.yuroyami.kitepdf.document
 
+import io.github.yuroyami.kitepdf.cbz.CbzBuilder
 import io.github.yuroyami.kitepdf.cbz.CbzDocument
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -51,9 +52,34 @@ class KiteDocCbzTest {
         assertNull(KiteDoc.formatOf(zip))
     }
 
+    /** An editor keeps the files that are no pages, and the comic still has to open (#1374). */
+    @Test
+    fun a_root_comicinfo_makes_a_zip_with_other_files_a_comic() {
+        val info = "<ComicInfo><Title>Kite</Title></ComicInfo>".encodeToByteArray()
+        val readme = "readme.txt" to "hi".encodeToByteArray()
+        for (name in listOf("ComicInfo.xml", "comicinfo.XML", "./ComicInfo.xml")) {
+            val comic = storedZip(listOf("p1.bmp" to bmp(), readme, name to info))
+            assertEquals(KiteDocFormat.Cbz, KiteDoc.formatOf(comic), name)
+            assertEquals("Kite", assertIs<CbzDocument>(KiteDoc.open(comic)).metadata.title, name)
+        }
+        assertNull(KiteDoc.formatOf(storedZip(listOf(readme, "ComicInfo.xml" to info))), "no page")
+        assertNull(KiteDoc.formatOf(storedZip(listOf("p1.bmp" to bmp(), readme, "backup/ComicInfo.xml" to info))), "not at the root")
+    }
+
     @Test
     fun an_epub_with_images_inside_is_still_epub() {
         assertEquals(KiteDocFormat.Epub, KiteDoc.formatOf(sampleEpub()))
+    }
+
+    /** What the comic writer makes is a comic for the detection too (#1374). */
+    @Test
+    fun a_built_and_an_edited_comic_are_cbz() {
+        val built = CbzBuilder().metadata { title = "Kite" }.page(bmp(), bookmark = "Start").page(bmp()).build()
+        val edited = CbzDocument.open(built).edit().apply { removePage(1); addPage(bmp(), name = "last") }.save()
+        for (bytes in listOf(built, edited)) {
+            assertEquals(KiteDocFormat.Cbz, KiteDoc.formatOf(bytes))
+            assertEquals("Kite", assertIs<CbzDocument>(KiteDoc.open(bytes)).metadata.title)
+        }
     }
 
     /** A damaged CBR or CB7 names its archive kind from both calls, not "no format at all" (#952). */

@@ -43,24 +43,60 @@ import kotlin.math.floor
  * val pixels: KiteRaster = canvas.toRaster()
  * ```
  */
-public class KiteRasterCanvas(
+public class KiteRasterCanvas internal constructor(
     public val width: Int,
     public val height: Int,
-    private val hostOutlines: ((text: String, fontSpec: FontSpec) -> KitePath?)? = null,
+    private val hostOutlines: ((text: String, fontSpec: FontSpec) -> KitePath?)?,
+    maxPixels: Long,
 ) : KiteCanvas {
+
+    public constructor(
+        width: Int,
+        height: Int,
+        hostOutlines: ((text: String, fontSpec: FontSpec) -> KitePath?)? = null,
+    ) : this(width, height, hostOutlines, KITE_DEFAULT_MAX_RASTER_PIXELS)
 
     init {
         // Each side is bounded too: the scan keeps rows as wide as the canvas, even when the other side is 0.
         require(
             width in 0..MAX_SIDE && height in 0..MAX_SIDE &&
-                width.toLong() * height <= KITE_DEFAULT_MAX_RASTER_PIXELS,
+                width.toLong() * height <= maxPixels,
         ) {
             "a raster canvas of $width by $height pixels is too large"
         }
     }
 
-    private val surface = RasterSurface(width, height, KITE_DEFAULT_MAX_RASTER_PIXELS)
+    private val target = RasterSurface(width, height, maxPixels)
+
+    /** The surface to draw on, without the clip that [popClip] left on it. */
+    private val surface: RasterSurface get() {
+        takeEndedClipOff()
+        return target
+    }
+
+    private fun takeEndedClipOff() {
+        if (ended == null) return
+        ended = null
+        target.popClip()
+    }
+
+    /**
+     * A clip that has ended and is still on the surface. A PDF that Word writes sets the page as the
+     * clip again for every piece of text, and each new clip costs the surface a mask of the whole
+     * page. So a clip stays until the next call, and the same clip set again takes it over.
+     */
+    private var ended: Clip? = null
+
+    /** One clip of the surface: what [pushClip] got. */
+    private class Clip(val path: KitePath, val ctm: KiteMatrix, val evenOdd: Boolean) {
+        fun isOf(path: KitePath, ctm: KiteMatrix, evenOdd: Boolean): Boolean =
+            evenOdd == this.evenOdd && ctm == this.ctm && path.segments == this.path.segments
+    }
+
     private val images = KiteBitmapCache<PixelBuffer>()
+
+    /** The clips that are open, those of the levels around the innermost group or capture included. */
+    private val clips = ArrayList<Clip>()
 
     /** An open group: the clips and layers of the surface before it, the clips that were open in the level around it, and its kind. */
     private class Group(val before: SurfaceMark, val outerClips: Int, val knockout: Boolean)
@@ -166,13 +202,16 @@ public class KiteRasterCanvas(
     }
 
     override fun pushClip(path: KitePath, ctm: KiteMatrix, evenOdd: Boolean) {
-        surface.pushClip(path, ctm, ruleOf(evenOdd))
+        val again = ended?.takeIf { it.isOf(path, ctm, evenOdd) }
+        if (again != null) ended = null else surface.pushClip(path, ctm, ruleOf(evenOdd))
+        clips.add(again ?: Clip(path, ctm, evenOdd))
         openClips++
     }
 
     override fun popClip() {
         if (openClips == 0) return
-        surface.popClip()
+        takeEndedClipOff()
+        ended = clips.removeAt(clips.lastIndex)
         openClips--
     }
 
@@ -208,6 +247,7 @@ public class KiteRasterCanvas(
         if (groups.size == groupBase) return
         val group = groups.removeAt(groups.lastIndex)
         surface.restore(group.before)
+        repeat(openClips) { clips.removeAt(clips.lastIndex) }
         openClips = group.outerClips
     }
 
@@ -333,12 +373,19 @@ public class KiteRasterCanvas(
     private fun capture(box: PixelRect, initial: PixelBuffer?, content: () -> Unit): PixelBuffer {
         val outerBase = groupBase
         val outerClips = openClips
+        val allClips = clips.size
         groupBase = groups.size
         openClips = 0
         try {
-            return surface.capture(box, initial, content)
+            return surface.capture(box, initial) {
+                content()
+                // A clip that ended inside goes before the buffer closes.
+                takeEndedClipOff()
+            }
         } finally {
-            // The surface closes the layers that the content left open, with their clips.
+            // The surface closes the layers that the content left open, with their clips, and an ended clip too.
+            ended = null
+            while (clips.size > allClips) clips.removeAt(clips.lastIndex)
             while (groups.size > groupBase) groups.removeAt(groups.lastIndex)
             groupBase = outerBase
             openClips = outerClips

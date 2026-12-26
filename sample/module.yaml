@@ -1,4 +1,4 @@
-# The shared code of the sample apps: one App() composable that shows a PDF and an EPUB in the viewer.
+# The shared code of the sample apps: one App() composable that shows a document of each format in the viewer.
 # sample-desktop, sample-android and sample-ios start it on each platform.
 product:
   type: kmp/lib

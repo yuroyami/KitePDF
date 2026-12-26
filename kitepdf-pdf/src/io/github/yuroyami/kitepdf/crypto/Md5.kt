@@ -19,7 +19,8 @@ public object Md5 {
         return state.digest()
     }
 
-    private class State {
+    /** The hash of data that comes in pieces: [update] with each, then [finish] and [digest]. */
+    internal class State {
         private var h0 = 0x67452301.toInt()
         private var h1 = 0xEFCDAB89.toInt()
         private var h2 = 0x98BADCFE.toInt()

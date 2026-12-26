@@ -48,5 +48,8 @@ class CertificateDatesTest {
         assertNull(result.signedTime)
         assertNull(result.certificatesValidAtSigning)
         assertTrue(result.isTrusted)
+        // The expired certificate passes, and the result says why (#1412).
+        assertEquals("the signature states no signing time, so the validity dates of its certificates were not checked", result.detail)
+        assertNull(validate(current).detail)
     }
 }

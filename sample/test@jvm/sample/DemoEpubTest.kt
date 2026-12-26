@@ -41,7 +41,7 @@ class DemoEpubTest {
     @Test
     fun a_bookmark_survives_a_font_size_change() {
         val doc = KiteDoc.open(DemoEpub.book) as EpubDocument
-        val at = doc.locate(doc.bookmarkOf("OEBPS/Text/chapter12.xhtml#start")!!)
+        val at = doc.locate(doc.bookmarkOf("EPUB/Text/chapter12.xhtml#start")!!)
         val mark = doc.bookmarkOf(at)
 
         val bigger = doc.withFontSize(19.0)

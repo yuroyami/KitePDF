@@ -1,5 +1,6 @@
 package io.github.yuroyami.kitepdf.epub
 
+import io.github.yuroyami.kitepdf.core.Sha1
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertContentEquals
@@ -12,11 +13,11 @@ class FontObfuscationTest {
 
     @Test
     fun sha1_known_vectors() {
-        assertEquals("da39a3ee5e6b4b0d3255bfef95601890afd80709", Sha1.digest("".encodeToByteArray()).hex())
-        assertEquals("a9993e364706816aba3e25717850c26c9cd0d89d", Sha1.digest("abc".encodeToByteArray()).hex())
+        assertEquals("da39a3ee5e6b4b0d3255bfef95601890afd80709", Sha1.hash("".encodeToByteArray()).hex())
+        assertEquals("a9993e364706816aba3e25717850c26c9cd0d89d", Sha1.hash("abc".encodeToByteArray()).hex())
         assertEquals(
             "84983e441c3bd26ebaae4aa1f95129e5e54670f1",
-            Sha1.digest("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq".encodeToByteArray()).hex(),
+            Sha1.hash("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq".encodeToByteArray()).hex(),
         )
     }
 
@@ -30,7 +31,7 @@ class FontObfuscationTest {
         assertTrue(!obf.take(1040).toByteArray().contentEquals(original.take(1040).toByteArray()), "prefix changed")
         assertContentEquals(original.copyOfRange(1040, 2000), obf.copyOfRange(1040, 2000), "bytes past 1040 untouched")
         assertContentEquals(original, Deobfuscate.idpf(obf, id), "XOR is its own inverse")
-        assertEquals((original[0].toInt() xor Sha1.digest(id.encodeToByteArray())[0].toInt()) and 0xFF, obf[0].toInt() and 0xFF)
+        assertEquals((original[0].toInt() xor Sha1.hash(id.encodeToByteArray())[0].toInt()) and 0xFF, obf[0].toInt() and 0xFF)
     }
 
     @Test

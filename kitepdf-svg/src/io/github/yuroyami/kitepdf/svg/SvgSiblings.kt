@@ -9,15 +9,20 @@ import io.github.yuroyami.kitepdf.core.xml.KiteXmlNode
  * document must not change after the first SVG draws.
  *
  * [document] is any element that holds the SVGs. [hostStyle] gives what the style sheets of the host
- * declare for an element, as a `style` attribute holds it, or null for nothing.
+ * declare for an element, as a `style` attribute holds it, or null for nothing. [keyframes] is the
+ * text of the `@keyframes` rules of those sheets, which move the elements too (#1378).
  */
 public class SvgSiblings(
     private val document: KiteXmlNode.Element,
     internal val hostStyle: ((KiteXmlNode.Element) -> String?)? = null,
+    internal val keyframes: List<String> = emptyList(),
 ) {
     /** One outermost SVG, with the styles of its elements and those of them that have an `id`. */
     internal class Holder(svg: KiteXmlNode.Element, hostStyle: ((KiteXmlNode.Element) -> String?)?) {
-        val styles: SvgStyles by lazy { SvgStyles(svg, hostStyle) }
+        val styles: SvgStyles by lazy {
+            val size = SvgImage.fromElement(svg)
+            SvgStyles(svg, hostStyle, media = CssMedia(size?.width ?: 300.0, size?.height ?: 150.0))
+        }
         val ids: Map<String, KiteXmlNode.Element> by lazy { idsOf(svg) }
     }
 

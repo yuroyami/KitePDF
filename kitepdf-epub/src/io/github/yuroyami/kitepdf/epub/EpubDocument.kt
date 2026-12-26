@@ -61,6 +61,10 @@ import io.github.yuroyami.kitepdf.core.render.NoopCanvas
 import io.github.yuroyami.kitecanvas.vector.KitePath
 import io.github.yuroyami.kitepdf.core.KiteRectangle
 import io.github.yuroyami.kitepdf.core.render.RgbColor
+import io.github.yuroyami.kitepdf.epub.write.BookChanges
+import io.github.yuroyami.kitepdf.epub.write.ConvertedBook
+import io.github.yuroyami.kitepdf.epub.write.EpubBook
+import io.github.yuroyami.kitepdf.epub.write.EpubEditor
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
@@ -86,6 +90,9 @@ public class EpubDocument internal constructor(
 
     internal val zip: ZipReader get() = parsed.zip
 
+    /** The standalone SVG whose scripts run through this book, or null for a book (#1377). */
+    internal var stage: SvgStage? = null
+
     init {
         parsed.remote.retain()
     }
@@ -107,11 +114,64 @@ public class EpubDocument internal constructor(
         parsed.remote.release()
     }
 
+    /**
+     * An editor over the book as it was opened, to change it and save it as an EPUB (#1375). A book
+     * from [openFb2], [openMobi], [openHtml] or [openText] becomes an EPUB 3 book in it. This
+     * document stays as it is. Keep the source of the book open until the last save.
+     */
+    public fun edit(): EpubEditor = EpubEditor(BookChanges(EpubBook.open(parsed.zip)).also { if (ConvertedBook.isOne(it.book)) ConvertedBook(it).finish() })
+
+    /**
+     * The digital signatures of the book in the order of `META-INF/signatures.xml` (EPUB 3.3,
+     * 4.2.6.3.6). [EpubSignature.validate] checks one, and an
+     * [EpubSigner][io.github.yuroyami.kitepdf.epub.write.EpubSigner] adds one.
+     */
+    public val signatures: List<EpubSignature> by lazy { EpubSignature.of(parsed.zip) }
+
+    /** Whether the book came from [openFb2], [openMobi], [openHtml] or [openText], so that [edit] makes a new EPUB of it. */
+    @io.github.yuroyami.kitepdf.core.KiteRawApi
+    public val isConverted: Boolean by lazy { ConvertedBook.isOne(EpubBook.open(parsed.zip)) }
+
     /** EPUB-specific metadata (title, authors, cover path, reading direction). */
     public val epubMetadata: EpubMetadata get() = parsed.metadata
 
     /** Navigation tree from EPUB 3 nav.xhtml or EPUB 2 toc.ncx (empty if none). */
-    public val tableOfContents: TableOfContents get() = parsed.toc
+    public val tableOfContents: TableOfContents get() = parsed.navigation.contents
+
+    /**
+     * The pages of the print edition that the book marks, in reading order, each with the label that
+     * is printed on it: the `page-list` of an EPUB 3 book, or the `pageList` of `toc.ncx` (#1219).
+     * Empty when the book marks none. To go to a page, give [bookmarkOf] the entry's `href` with its
+     * fragment, and [printPageOf] says which page a place in the book is on.
+     */
+    public val pageList: List<TocEntry> get() = parsed.navigation.pages
+
+    /**
+     * The places that the publisher names, such as the cover, the contents and the start of the
+     * text: the `landmarks` of an EPUB 3 book, or the `guide` of an EPUB 2 book (#1219).
+     */
+    public val landmarks: List<EpubLandmark> get() = parsed.navigation.landmarks
+
+    /**
+     * The label of the page of the print edition that [location] shows, or null when [pageList] has
+     * nothing up to it (#1219). It is the first page whose mark is on that page of the screen, and
+     * without a mark there, the last one before it. Lays out the chapter of [location] and no other.
+     */
+    public fun printPageOf(location: KiteLocation): String? {
+        val chapter = location.chapter
+        var before: String? = null
+        for (mark in pageList) {
+            if (mark.spineIndex < 0 || mark.spineIndex > chapter) continue
+            if (mark.spineIndex == chapter) {
+                val summary = summaryOf(chapter) ?: return before
+                val page = mark.fragment?.let { anchorYIn(summary, it) }?.let { localPageOf(summary, it) } ?: 0
+                if (page == location.page) return mark.label
+                if (page > location.page) continue
+            }
+            before = mark.label
+        }
+        return before
+    }
 
     /** Format-neutral title/authors/language for [KiteDocument] viewers. */
     override val metadata: KiteMetadata
@@ -148,7 +208,7 @@ public class EpubDocument internal constructor(
                 children = e.children.map(::map),
                 target = href(e)?.let { bookmarkOf(it) },
             )
-            return parsed.toc.entries.map(::map).also { outlineCache = key to it }
+            return parsed.navigation.contents.entries.map(::map).also { outlineCache = key to it }
         }
 
     /** What an [outline] was built for: whether the book was laid out, its tree revision and its page count. */
@@ -340,7 +400,7 @@ public class EpubDocument internal constructor(
     }
 
     /** How many times scripts changed [chapter], which its pages answer as [EpubPage.chapterVersion] (#41). */
-    internal fun chapterVersionOf(chapter: Int): Int = parsed.treeVersion(chapter) + parsed.framesVersion(chapter)
+    internal fun chapterVersionOf(chapter: Int): Int = stage?.version ?: parsed.treeVersion(chapter) + parsed.framesVersion(chapter)
 
     /**
      * The tree the layout reads for [chapter]: its document as parsed, or the last tree its scripts
@@ -365,8 +425,8 @@ public class EpubDocument internal constructor(
     internal val blobUrls: BlobUrlStore get() = parsed.blobs
 
     /** The window a script of [chapter] sees, in points: a fixed page's viewport, else a page's content box (#41). */
-    internal fun scriptViewportOf(chapter: Int): Pair<Double, Double> =
-        if (parsed.isFixed(chapter)) viewportOf(chapter) else contentWidth to pageContentHeight
+    internal fun scriptViewportOf(chapter: Int): Pair<Double, Double> = stage?.viewport
+        ?: if (parsed.isFixed(chapter)) viewportOf(chapter) else contentWidth to pageContentHeight
 
     /**
      * The cascade's style of [el], an element of a script's own tree for [chapter], under the
@@ -375,6 +435,28 @@ public class EpubDocument internal constructor(
     internal fun scriptStyleOf(chapter: Int, el: KiteXmlNode.Element, chain: MutableList<ComputedStyle>? = null): ComputedStyle {
         val (width, height) = scriptViewportOf(chapter)
         return styleIn(parsed.layoutSpine(chapter).rules, width, height, directionFor(chapter), el, fixedSizeScaleOf(chapter), vertical = !parsed.isFixed(chapter), styles = chain)
+    }
+
+    /** The style sheets that [chapter], or the frame of it showing [frame], was last laid out with (#1377). */
+    internal fun scriptRulesOf(chapter: Int, frame: String?): List<StyleRule> =
+        (if (frame == null) parsed.layoutSpine(chapter) else parsed.frameLayoutSpine(chapter, frame))?.rules.orEmpty()
+
+    /** The scripts of [chapter] run on [clock], and its pages move on it (#1378). */
+    internal fun setScriptClock(chapter: Int, clock: () -> Long) {
+        stage?.let { it.image.clock = clock } ?: parsed.setScriptClock(chapter, clock)
+    }
+
+    internal fun scriptTimeOf(chapter: Int): Long? = parsed.scriptTime(chapter)
+
+    internal fun showsSvg(url: String): Boolean = parsed.namesSvg(url)
+
+    /** What [rules] declare for the elements of [svg], an outermost `svg` of a script's own tree for [chapter] (#1377). */
+    internal fun scriptSvgStyleOf(chapter: Int, rules: List<StyleRule>, svg: KiteXmlNode.Element): ((KiteXmlNode.Element) -> String?)? {
+        val (width, height) = scriptViewportOf(chapter)
+        return StyleResolver(
+            rules, settings.fontSize, width, directionFor(chapter), height,
+            readerRules = readerRules, useAuthorCss = settings.usePublisherCss, fixedSizeScale = fixedSizeScaleOf(chapter),
+        ).liveSvgHostStyle(svg)
     }
 
     /**
@@ -412,6 +494,37 @@ public class EpubDocument internal constructor(
         return null
     }
 
+    /** What [href], as an `<a>` of an `<svg>` in [chapter] or in the frame of it showing [frame] writes it, links to (#1377). */
+    internal fun svgLinkOf(chapter: Int, frame: String?, href: String): String {
+        val dir = frame?.substringBeforeLast('/', "") ?: chapterDir(chapter)
+        return resolveLinkHref(href, frame ?: chapterPath(chapter)) { resolvePath(dir, it) }
+    }
+
+    /** The matrix from the CSS pixels of [svg], an outermost `<svg>` of the tree [chapter] was laid out from, to the first page that shows it (#1377). */
+    internal fun scriptSvgPlaceOf(chapter: Int, frame: String?, svg: KiteXmlNode.Element): KiteMatrix? {
+        if (frame != null) {
+            val (width, height) = frameViewportOf(chapter, frame)
+            return framePage(chapter, frame, width, height)?.svgPlaceOf(svg)
+        }
+        for (page in pagesIn(chapter)) page.svgPlaceOf(svg)?.let { return it }
+        return null
+    }
+
+    /**
+     * The innermost element of [chapter] at the point, in display space, on the first page that has
+     * more than the chapter's `body` there, with that page (#1377).
+     */
+    internal fun scriptElementAt(chapter: Int, frame: String?, x: Double, y: Double): KiteXmlNode.Element? {
+        val pages = if (frame == null) pagesIn(chapter) else frameViewportOf(chapter, frame).let { (w, h) -> listOfNotNull(framePage(chapter, frame, w, h)) }
+        var outer: KiteXmlNode.Element? = null
+        for (page in pages) {
+            val hit = page.elementAt(x, y) ?: continue
+            if (hit.tag != "body" && hit.tag != "html") return hit
+            if (outer == null) outer = hit
+        }
+        return outer
+    }
+
     /**
      * Lays [chapter] out from [tree] from now on, as its scripts changed it, and tells every
      * viewer of the book once the new pages are ready (#41). [tree] belongs to the layout from
@@ -420,6 +533,7 @@ public class EpubDocument internal constructor(
      */
     internal fun replaceChapterTree(chapter: Int, tree: KiteXmlNode.Element, announce: Boolean = true) {
         require(chapter in parsed.spineIndices) { "no chapter $chapter" }
+        stage?.let { return it.replace(tree) }
         val previous = parsed.scriptedSpine(chapter)
         try {
             parsed.replaceTree(chapter, tree)
@@ -529,11 +643,11 @@ public class EpubDocument internal constructor(
      * or null when it shows nothing. [ancestors] are the documents of the frames around it, which
      * it does not show again.
      */
-    internal fun framePage(chapter: Int, href: String, width: Double, height: Double, ancestors: Set<String> = emptySet()): EpubPage? {
+    internal fun framePage(chapter: Int, href: String, width: Double, height: Double, ancestors: Set<String> = emptySet(), moment: EpubMoment? = null): EpubPage? {
         val path = framePathOf(href) ?: return null
         if (path in ancestors || ancestors.size >= MAX_FRAME_DEPTH || width <= 0.0 || height <= 0.0) return null
         if (parsed.frameSpine(path) == null) return null
-        return EpubPage(this, chapter, 0, width, height, EpubPage.FrameView(path, ancestors + path))
+        return EpubPage(this, chapter, 0, width, height, EpubPage.FrameView(path, ancestors + path), moment)
     }
 
     /**
@@ -1315,7 +1429,10 @@ public class EpubDocument internal constructor(
     private fun summarize(laid: Laid): ChapterSummary {
         val pages = laid.pages
         val anchors = ArrayList<Pair<String, Double>>()
-        collectAnchors(laid.root) { id, y -> anchors.add(id to y) }
+        // The line of an inline element comes first, since a box around it only gives where its text starts (#1219).
+        val boxes = ArrayList<Pair<String, Double>>()
+        collectAnchors(laid.root, { id, y -> anchors.add(id to y) }) { id, y -> boxes.add(id to y) }
+        anchors.addAll(boxes)
         return ChapterSummary(
             pageCount = pages.size,
             startYs = DoubleArray(pages.size) { pages[it].startY },
@@ -1587,7 +1704,7 @@ public class EpubDocument internal constructor(
     /**
      * `spinePath` and `spinePath#id` -> zero-based page index. Spine starts map
      * to the page holding the spine root's top; anchors to the page holding
-     * their box's top (inline ids anchor to their enclosing block).
+     * their box's top, or for an inline id, the top of its line.
      */
     private var anchorCache: Pair<Int, Map<String, Int>>? = null
 
@@ -1889,16 +2006,20 @@ public class EpubDocument internal constructor(
     private fun textLengthOf(page: PageRender): Int =
         page.lines.sumOf { it.sourceLength }
 
-    private fun collectAnchors(box: LayoutBox, sink: (String, Double) -> Unit) {
+    /** Gives [marks] the ids of the inline elements in [box], each with the top of its line, and [sink] those of the boxes. */
+    private fun collectAnchors(box: LayoutBox, marks: (String, Double) -> Unit, sink: (String, Double) -> Unit) {
         when (box) {
             is BlockBox -> {
                 for (id in box.anchors) sink(id, box.y)
-                for (c in box.children) collectAnchors(c, sink)
+                for (c in box.children) collectAnchors(c, marks, sink)
             }
-            is TableBox -> for (r in box.rows) for (cell in r.cells) collectAnchors(cell, sink)
+            is TableBox -> for (r in box.rows) for (cell in r.cells) collectAnchors(cell, marks, sink)
             is ImageBox -> for (id in box.anchors) sink(id, box.y)
             // An inline-block that holds blocks keeps its ids in its own boxes (#840).
-            is TextBlockBox -> for (line in box.lines) for (b in line.boxes) collectAnchors(b, sink)
+            is TextBlockBox -> {
+                InlineMarks.place(box.marks, box.lines, marks)
+                for (line in box.lines) for (b in line.boxes) collectAnchors(b, marks, sink)
+            }
             else -> {}
         }
     }
@@ -2346,6 +2467,8 @@ public class EpubPage internal constructor(
     private val pageHeight: Double,
     /** The frame this page paints, when it is the page of a frame's document rather than of [chapter] (#528). */
     private val frame: FrameView? = null,
+    /** The time that this page shows, for one that [motion] gave, or null for the page as it stands (#1378). */
+    private val moment: EpubMoment? = null,
 ) : KitePage {
 
     /** The document of a frame of [chapter], and the documents of the frames around it, its own included (#528). */
@@ -2387,7 +2510,7 @@ public class EpubPage internal constructor(
         // eight levels down, painted k^7 frames (#987). The count rides on the cancellation.
         val budget = cancellation as? FrameBudget ?: FrameBudget(cancellation)
         if (++budget.frames > MAX_FRAMES_PAINTED) return true
-        val inner = doc.framePage(chapter, info.href, box.drawWidth, box.drawHeight, frame?.documents ?: setOf(doc.chapterPath(chapter))) ?: return true
+        val inner = doc.framePage(chapter, info.href, box.drawWidth, box.drawHeight, frame?.documents ?: setOf(doc.chapterPath(chapter)), moment) ?: return true
         val clip = KitePath.Builder().apply { rectangle(left, bottom, box.drawWidth, box.drawHeight) }.build()
         canvas.pushClip(clip, ctm, evenOdd = false)
         inner.paintFrame(canvas, ctm.concat(KiteMatrix.translation(left, bottom)), budget)
@@ -3125,7 +3248,7 @@ public class EpubPage internal constructor(
             if (svg != null) {
                 val m = KiteMatrix(dw / intrinsicW, 0.0, 0.0, -dh / intrinsicH, x, y + dh)
                 if (canvas is SvgPlacements) canvas.placed += svg to deviceCtm.concat(m)
-                else svg.render(canvas, deviceCtm.concat(m), svgLoader(baseDir))
+                else if (moment?.render(svg, canvas, deviceCtm.concat(m), svgLoader(baseDir)) != true) svg.render(canvas, deviceCtm.concat(m), svgLoader(baseDir))
             } else if (image != null) {
                 val m = KiteMatrix(dw, 0.0, 0.0, dh, x, y)
                 // An animated image draws the frame its player is on (#939).
@@ -3616,6 +3739,53 @@ public class EpubPage internal constructor(
             return out.toList()
         }
 
+    /** This page at [moment]. */
+    internal fun at(moment: EpubMoment): EpubPage = EpubPage(doc, chapter, index, pageWidth, pageHeight, frame, moment)
+
+    @kotlin.concurrent.Volatile
+    private var moves: EpubMotion? = null
+
+    /**
+     * The animations of the SVGs on this page, SMIL and CSS, all on one clock: an `svg` in the text,
+     * and an SVG file that an `img`, a background or an inline frame shows (#1378). Null when none
+     * moves, and while the page's content is out of memory: reading it never lays a dropped chapter
+     * out again. The page itself paints the pictures without their animations.
+     */
+    override val motion: io.github.yuroyami.kitepdf.core.KiteMotion?
+        get() {
+            if (moment != null || !isContentLoaded) return null
+            val page = laidOut()
+            if (!mayMove(page)) return null
+            val placements = SvgPlacements()
+            render(placements, displayToDeviceBase(), null)
+            val moving = LinkedHashSet<SvgImage>()
+            for ((svg, _) in placements.placed) if (svg !in moving && svg.motion != null) moving += svg
+            if (moving.isEmpty()) return null
+            val images = moving.toList()
+            moves?.takeIf { it.isOf(images) }?.let { return it }
+            return EpubMotion(this, images, clock = { doc.scriptTimeOf(chapter) }).also { moves = it }
+        }
+
+    /** Whether [page] shows an SVG at all, so a page of text pays only this look. */
+    private fun mayMove(page: PageRender): Boolean =
+        page.images.any { it.svg != null } || page.embedBoxes.isNotEmpty() || page.lines.any { line -> line.images.any { it.svg != null } } ||
+            page.decoBoxes.any { box -> box.style.backgroundLayers.any { layer -> (layer.image as? CssBackgroundImage.Url)?.let { doc.showsSvg(it.url) } == true } }
+
+    /** The elements at ([x], [y]) of the page inside [svg], an outermost `<svg>` of it that moves, as it looks at [millis], or null for one that stands still. */
+    internal fun movingAt(svg: KiteXmlNode.Element, x: Double, y: Double, millis: Long): List<KiteXmlNode.Element>? =
+        svgPointsAt(x, y).firstOrNull { it.first.source === svg }?.let { (image, px, py) -> image.motion?.elementsAt(px, py, millis) }
+
+    /** The `svg` elements of the text whose picture covers ([x], [y]) in display space, in painting order, each with the point in its own space. */
+    internal fun svgPointsAt(x: Double, y: Double): List<Triple<SvgImage, Double, Double>> = svgPlaces(laidOut()).mapNotNull { (svg, m) ->
+        val det = m.a * m.d - m.b * m.c
+        if (det == 0.0 || !det.isFinite()) return@mapNotNull null
+        val dx = x - m.e
+        val dy = y - m.f
+        val px = (dx * m.d - dy * m.c) / det
+        val py = (dy * m.a - dx * m.b) / det
+        if (px in 0.0..svg.width && py in 0.0..svg.height) Triple(svg, px, py) else null
+    }
+
     private fun buildMedia(page: PageRender): List<EpubMedia> = page.images.mapNotNull { box ->
         val info = box.media ?: return@mapNotNull null
         EpubMedia(
@@ -3741,6 +3911,13 @@ public class EpubPage internal constructor(
             val rect = displayRect(page, box) ?: continue
             out.add(EpubLink(rect = movedRect(rect, displayTransformAt(page, box.decoRank)), href = href, kind = doc.linkKind(chapter, href)))
         }
+        // The links inside an <svg> written in the chapter, each over what it draws (SVG 2, 16.1).
+        for ((svg, m) in svgPlaces(page)) {
+            for ((raw, rect) in svg.linkAreas(m)) {
+                val href = doc.svgLinkOf(chapter, frame?.path, raw)
+                out.add(EpubLink(rect, href, doc.linkKind(chapter, href)))
+            }
+        }
         return out
     }
 
@@ -3756,6 +3933,9 @@ public class EpubPage internal constructor(
      *
      * Left out: anything marked `aria-hidden="true"` or `role="presentation"`,
      * and an image with `alt=""`, which is how authors mark decoration.
+     *
+     * An `<svg>` written in the chapter gives its name, and then the text and the named
+     * pictures in it, unless its role is `img` (#1390).
      *
      * Order is the page's own top-to-bottom, which is document order for
      * everything except boxes deliberately overlapped by absolute positioning.
@@ -3791,6 +3971,13 @@ public class EpubPage internal constructor(
             bounds = null
         }
 
+        // The text of an <svg> written in the chapter, and the pictures in it, follow the name of the <svg> (#1390).
+        val drawings by lazy { svgPlaces(page) }
+        // An <image> without a name is left out: the <svg> around it is a picture already, as the usual cover page has it.
+        fun inside(svg: SvgImage?): List<KiteReadingItem> =
+            if (svg == null) emptyList() else drawings.firstOrNull { it.first === svg }?.let { (_, m) -> svg.readingOrder(m, itself = false) }.orEmpty()
+                .filterNot { it.role == KiteRole.IMAGE && it.text.isEmpty() && it.description == null }
+
         for (part in textParts(page)) {
             val line = part.line
             val lineRuns = line.runs.filter { part.holds(it.x) && (id == null || id in it.ids) }
@@ -3816,7 +4003,10 @@ public class EpubPage internal constructor(
             for (img in line.images) {
                 if (!part.holds(img.x) || img.alt?.isEmpty() == true) continue   // decorative
                 val box = movedRect(inlineImageRect(page, line, img), displayTransformAt(page, line.paintRank))
-                out.add(line.readTop to KiteReadingItem(KiteRole.IMAGE, img.alt.orEmpty(), bounds = box))
+                val drawing = img.svg?.takeIf { img.zipPath.isEmpty() }
+                val said = drawing?.source?.let(::svgSaid)
+                out.add(line.readTop to KiteReadingItem(KiteRole.IMAGE, img.alt.orEmpty(), bounds = box, description = said?.description?.takeIf { it != img.alt }))
+                for (item in inside(drawing)) out.add(line.readTop to item)
             }
         }
         flushText()
@@ -3825,7 +4015,8 @@ public class EpubPage internal constructor(
             val sem = img.semantics ?: continue
             if (sem.hidden) continue
             val box = movedRect(imageRect(page, img), displayTransformAt(page, img.contentRank))
-            out.add(img.readTop to KiteReadingItem(KiteRole.IMAGE, sem.label.orEmpty(), sourceType = sem.epubType, bounds = box))
+            out.add(img.readTop to KiteReadingItem(KiteRole.IMAGE, sem.label.orEmpty(), sourceType = sem.epubType, bounds = box, description = sem.description))
+            for (item in inside(img.svg?.takeIf { img.zipPath.isEmpty() })) out.add(img.readTop to item)
         }
         return out.sortedBy { it.first }.map { it.second }
     }
@@ -3996,7 +4187,10 @@ public class EpubPage internal constructor(
      * keeps each SVG with its matrix, so the text lands where the picture does, moved by any
      * transform around it. A page without such an element costs nothing.
      */
-    private fun svgTexts(page: PageRender): List<SvgTextContent> {
+    private fun svgTexts(page: PageRender): List<SvgTextContent> = svgPlaces(page).map { (svg, m) -> svg.textContent(m) }
+
+    /** Each `<svg>` element that [page] paints, with the matrix from its CSS pixels to display space. */
+    private fun svgPlaces(page: PageRender): List<Pair<SvgImage, KiteMatrix>> {
         val elements = HashSet<SvgImage>()
         for (box in page.images) if (box.zipPath.isEmpty()) box.svg?.let(elements::add)
         for (line in page.lines) for (im in line.images) if (im.zipPath.isEmpty()) im.svg?.let(elements::add)
@@ -4004,8 +4198,11 @@ public class EpubPage internal constructor(
         val placements = SvgPlacements()
         // Painting maps the page's y-up space to the device. This flip makes the device the display space.
         render(placements, displayToDeviceBase(), null)
-        return placements.placed.filter { it.first in elements }.map { (svg, m) -> svg.textContent(m) }
+        return placements.placed.filter { it.first in elements }
     }
+
+    /** Where this page paints [svg], an outermost `<svg>` of its chapter's tree, or null when it does not (#1377). */
+    internal fun svgPlaceOf(svg: KiteXmlNode.Element): KiteMatrix? = svgPlaces(laidOut()).firstOrNull { it.first.source === svg }?.second
 
     /**
      * [line] moved by [m] when [m] only moves and scales, so its char edges stay in order along

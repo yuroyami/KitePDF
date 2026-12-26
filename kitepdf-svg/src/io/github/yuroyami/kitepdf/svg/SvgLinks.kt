@@ -24,6 +24,9 @@ internal class SvgLinkCanvas : KiteCanvas {
     val ids = HashMap<String, KiteRectangle>()
     val texts = ArrayList<SvgTextRun>()
 
+    /** The elements that the walk passes, for the reading order (#1390). */
+    val reading = SvgReadingPass()
+
     /** How many pattern tiles the walk is inside. */
     var tiles = 0
 
@@ -45,6 +48,12 @@ internal class SvgLinkCanvas : KiteCanvas {
         m.id?.let { id -> m.idBox?.let { ids.getOrPut(id) { it } } }
     }
 
+    /** Leaves the element that [reading] entered last. One that drew nothing takes [area], its own shape, for its place. */
+    fun leave(area: () -> KiteRectangle?) {
+        if (reading.isBare) shown(area())?.let(reading::drew)
+        reading.leave()
+    }
+
     /** [box] cut by the open clips, or null when they hide all of it. */
     private fun shown(box: KiteRectangle?): KiteRectangle? {
         box ?: return null
@@ -54,6 +63,7 @@ internal class SvgLinkCanvas : KiteCanvas {
     /** Adds [box] to the innermost open link and to every open element with an id. */
     private fun mark(box: KiteRectangle?) {
         val shown = shown(box) ?: return
+        reading.drew(shown)
         var linked = false
         for (i in marked.indices.reversed()) {
             val m = marked[i]
@@ -95,7 +105,7 @@ internal class SvgLinkCanvas : KiteCanvas {
         val box = rectangle(0.0, -fontSize * 0.2, advance, fontSize * 0.8).rectangleBounds(textToDevice)
         mark(box)
         if (tiles == 0 && box != null && shown(box) != null) {
-            texts += SvgTextRun(glyphs, fontSize, textToDevice, box, marked.mapNotNull { it.id })
+            texts += SvgTextRun(glyphs, fontSize, textToDevice, box, marked.mapNotNull { it.id }).also(reading::text)
         }
     }
 
