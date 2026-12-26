@@ -492,6 +492,8 @@ final class io.github.yuroyami.kitepdf.writer/PdfBuilder { // io.github.yuroyami
 final class io.github.yuroyami.kitepdf.writer/PdfCanvas : io.github.yuroyami.kitepdf.core.render/KiteCanvas { // io.github.yuroyami.kitepdf.writer/PdfCanvas|null[0]
     final val height // io.github.yuroyami.kitepdf.writer/PdfCanvas.height|{}height[0]
         final fun <get-height>(): kotlin/Double // io.github.yuroyami.kitepdf.writer/PdfCanvas.height.<get-height>|<get-height>(){}[0]
+    final val readsImageSamples // io.github.yuroyami.kitepdf.writer/PdfCanvas.readsImageSamples|{}readsImageSamples[0]
+        final fun <get-readsImageSamples>(): kotlin/Boolean // io.github.yuroyami.kitepdf.writer/PdfCanvas.readsImageSamples.<get-readsImageSamples>|<get-readsImageSamples>(){}[0]
     final val recolors // io.github.yuroyami.kitepdf.writer/PdfCanvas.recolors|{}recolors[0]
         final fun <get-recolors>(): kotlin/Boolean // io.github.yuroyami.kitepdf.writer/PdfCanvas.recolors.<get-recolors>|<get-recolors>(){}[0]
     final val resolvesGlyphOutlines // io.github.yuroyami.kitepdf.writer/PdfCanvas.resolvesGlyphOutlines|{}resolvesGlyphOutlines[0]

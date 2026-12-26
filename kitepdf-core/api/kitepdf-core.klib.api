@@ -2045,8 +2045,8 @@ final class io.github.yuroyami.kitepdf.core.render/KiteImageAnimation { // io.gi
     final fun currentFrame(): io.github.yuroyami.kitepdf.core.render/KiteImageData? // io.github.yuroyami.kitepdf.core.render/KiteImageAnimation.currentFrame|currentFrame(){}[0]
     final fun frameAt(kotlin/Long): kotlin/Int // io.github.yuroyami.kitepdf.core.render/KiteImageAnimation.frameAt|frameAt(kotlin.Long){}[0]
     final fun isFinished(kotlin/Long): kotlin/Boolean // io.github.yuroyami.kitepdf.core.render/KiteImageAnimation.isFinished|isFinished(kotlin.Long){}[0]
-    final fun prepare(kotlin/Long, kotlin/Function0<kotlin/Unit>?): kotlin/Boolean // io.github.yuroyami.kitepdf.core.render/KiteImageAnimation.prepare|prepare(kotlin.Long;kotlin.Function0<kotlin.Unit>?){}[0]
     final fun prepare(kotlin/Long = ...): kotlin/Boolean // io.github.yuroyami.kitepdf.core.render/KiteImageAnimation.prepare|prepare(kotlin.Long){}[0]
+    final fun prepare(kotlin/Long, kotlin/Function0<kotlin/Unit>?): kotlin/Boolean // io.github.yuroyami.kitepdf.core.render/KiteImageAnimation.prepare|prepare(kotlin.Long;kotlin.Function0<kotlin.Unit>?){}[0]
     final fun release() // io.github.yuroyami.kitepdf.core.render/KiteImageAnimation.release|release(){}[0]
 
     final object Companion { // io.github.yuroyami.kitepdf.core.render/KiteImageAnimation.Companion|null[0]
@@ -2118,9 +2118,9 @@ final class io.github.yuroyami.kitepdf.core.render/KiteImageData { // io.github.
     }
 
     final object Companion { // io.github.yuroyami.kitepdf.core.render/KiteImageData.Companion|null[0]
+        final fun encodedSize(kotlin/ByteArray): kotlin/Pair<kotlin/Int, kotlin/Int>? // io.github.yuroyami.kitepdf.core.render/KiteImageData.Companion.encodedSize|encodedSize(kotlin.ByteArray){}[0]
         final fun from(io.github.yuroyami.kitepdf.core.parser/PdfStream, io.github.yuroyami.kitepdf.core.parser/IndirectResolver? = ..., io.github.yuroyami.kitepdf.core.render/RgbColor? = ...): io.github.yuroyami.kitepdf.core.render/KiteImageData // io.github.yuroyami.kitepdf.core.render/KiteImageData.Companion.from|from(io.github.yuroyami.kitepdf.core.parser.PdfStream;io.github.yuroyami.kitepdf.core.parser.IndirectResolver?;io.github.yuroyami.kitepdf.core.render.RgbColor?){}[0]
         final fun from(io.github.yuroyami.kitepdf.core.parser/PdfStream, io.github.yuroyami.kitepdf.core.parser/IndirectResolver?, io.github.yuroyami.kitepdf.core.render/RgbColor?, io.github.yuroyami.kitepdf.core.render/KiteColorSpace?): io.github.yuroyami.kitepdf.core.render/KiteImageData // io.github.yuroyami.kitepdf.core.render/KiteImageData.Companion.from|from(io.github.yuroyami.kitepdf.core.parser.PdfStream;io.github.yuroyami.kitepdf.core.parser.IndirectResolver?;io.github.yuroyami.kitepdf.core.render.RgbColor?;io.github.yuroyami.kitepdf.core.render.KiteColorSpace?){}[0]
-        final fun encodedSize(kotlin/ByteArray): kotlin/Pair<kotlin/Int, kotlin/Int>? // io.github.yuroyami.kitepdf.core.render/KiteImageData.Companion.encodedSize|encodedSize(kotlin.ByteArray){}[0]
         final fun fromEncodedImage(kotlin/ByteArray): io.github.yuroyami.kitepdf.core.render/KiteImageData? // io.github.yuroyami.kitepdf.core.render/KiteImageData.Companion.fromEncodedImage|fromEncodedImage(kotlin.ByteArray){}[0]
         final fun fromEncodedImage(kotlin/ByteArray, kotlin/Boolean): io.github.yuroyami.kitepdf.core.render/KiteImageData? // io.github.yuroyami.kitepdf.core.render/KiteImageData.Companion.fromEncodedImage|fromEncodedImage(kotlin.ByteArray;kotlin.Boolean){}[0]
         final fun fromEncodedImage(kotlin/ByteArray, kotlin/Boolean, kotlin/Boolean): io.github.yuroyami.kitepdf.core.render/KiteImageData? // io.github.yuroyami.kitepdf.core.render/KiteImageData.Companion.fromEncodedImage|fromEncodedImage(kotlin.ByteArray;kotlin.Boolean;kotlin.Boolean){}[0]
