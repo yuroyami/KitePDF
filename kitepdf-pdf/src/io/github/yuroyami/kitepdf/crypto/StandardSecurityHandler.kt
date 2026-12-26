@@ -1,5 +1,6 @@
 package io.github.yuroyami.kitepdf.crypto
 
+import io.github.yuroyami.kitepdf.core.KiteByteSource
 import io.github.yuroyami.kitepdf.core.PdfFormatException
 import io.github.yuroyami.kitepdf.core.kiteWarn
 import io.github.yuroyami.kitepdf.core.parser.IndirectResolver
@@ -174,6 +175,16 @@ public class StandardSecurityHandler(
         }
     }
 
+    /** [decrypt] for data that is read a piece at a time (#1440). */
+    internal fun decrypt(objNum: Long, genNum: Int, ciphertext: KiteByteSource, method: CryptMethod): KiteByteSource {
+        val key = fileKey ?: return ciphertext
+        return when (method) {
+            CryptMethod.NONE -> ciphertext
+            CryptMethod.AES -> CipherSource.aesDecrypted(if (v >= 5) key else derivePerObjectKey(key, objNum, genNum, useAesV2 = true), ciphertext)
+            CryptMethod.RC4 -> CipherSource.rc4(derivePerObjectKey(key, objNum, genNum, useAesV2 = false), ciphertext)
+        }
+    }
+
     /* ─── Write-side encrypt API ──────────────────────────────────── */
 
     /**
@@ -201,6 +212,16 @@ public class StandardSecurityHandler(
             CryptMethod.NONE -> plaintext
             CryptMethod.AES -> Aes.encryptCbc(if (v >= 5) key else derivePerObjectKey(key, objNum, genNum, useAesV2 = true), iv, plaintext)
             CryptMethod.RC4 -> Rc4.process(derivePerObjectKey(key, objNum, genNum, useAesV2 = false), plaintext)
+        }
+    }
+
+    /** [encrypt] for data that is read a piece at a time (#1440). */
+    internal fun encrypt(objNum: Long, genNum: Int, plaintext: KiteByteSource, method: CryptMethod, iv: ByteArray): KiteByteSource {
+        val key = fileKey ?: throw IllegalStateException("cannot encrypt: document not authenticated")
+        return when (method) {
+            CryptMethod.NONE -> plaintext
+            CryptMethod.AES -> CipherSource.aesEncrypted(if (v >= 5) key else derivePerObjectKey(key, objNum, genNum, useAesV2 = true), iv, plaintext)
+            CryptMethod.RC4 -> CipherSource.rc4(derivePerObjectKey(key, objNum, genNum, useAesV2 = false), plaintext)
         }
     }
 

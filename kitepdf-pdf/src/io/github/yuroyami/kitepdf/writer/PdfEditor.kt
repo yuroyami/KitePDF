@@ -3,6 +3,8 @@ package io.github.yuroyami.kitepdf.writer
 import io.github.yuroyami.kitepdf.PageLabelRange
 import io.github.yuroyami.kitepdf.PageLabelTree
 import io.github.yuroyami.kitepdf.PdfDocument
+import io.github.yuroyami.kitepdf.core.KiteByteSink
+import io.github.yuroyami.kitepdf.core.KiteByteSource
 import io.github.yuroyami.kitepdf.core.KiteRawApi
 import io.github.yuroyami.kitepdf.PdfFormField
 import io.github.yuroyami.kitepdf.PdfPage
@@ -185,6 +187,31 @@ public class PdfEditor internal constructor(
         rewriteAttachments(name, fileSpecification(name, bytes, mimeType, description, modified, relationship), relationship != null)
     }
 
+    /**
+     * [setAttachment] for a large file, such as a video on disk, which stays in [source]. This call reads it once, for
+     * its checksum, and each save reads it again, so keep the source open and its bytes the same until the last save.
+     * With a save to a [KiteByteSink], no array of its size is made.
+     *
+     * The file goes into the PDF as it is, with no filter, because a video, a photo or an archive does not get
+     * smaller. For a file that does, compress it first or give the other overload its bytes.
+     */
+    public fun setAttachment(
+        name: String,
+        source: KiteByteSource,
+        mimeType: String? = null,
+        description: String? = null,
+        modified: io.github.yuroyami.kitepdf.PdfDate? = null,
+        relationship: String? = null,
+    ) {
+        val hash = io.github.yuroyami.kitepdf.crypto.Md5.State()
+        SaveOutput({ bytes, offset, length -> hash.update(bytes, offset, length) }, ByteArray(0)).append(source)
+        hash.finish()
+        val file = embeddedFile(source.size, hash.digest(), mimeType, modified) { dict ->
+            PdfStream(PdfDictionary(dict), body = { SaveOutput.bytesOf(source) }, pieces = { source })
+        }
+        rewriteAttachments(name, fileSpecification(name, file, description, relationship), relationship != null)
+    }
+
     /** A file specification with [bytes] embedded in it (ISO 32000-1, 7.11.3 and 7.11.4). */
     private fun fileSpecification(
         name: String,
@@ -194,14 +221,26 @@ public class PdfEditor internal constructor(
         modified: io.github.yuroyami.kitepdf.PdfDate?,
         relationship: String?,
     ): PdfReference {
-        val params = linkedMapOf<String, PdfObject>(
-            "Size" to PdfInt(bytes.size.toLong()),
-            "CheckSum" to PdfString(io.github.yuroyami.kitepdf.crypto.Md5.hash(bytes)),
-        )
+        val file = embeddedFile(bytes.size.toLong(), io.github.yuroyami.kitepdf.crypto.Md5.hash(bytes), mimeType, modified) { PdfStreams.flate(bytes, it) }
+        return fileSpecification(name, file, description, relationship)
+    }
+
+    /** The stream of a file of [size] bytes with the MD5 [checksum] (Tables 45 and 46), which [stream] makes from its dictionary. */
+    private fun embeddedFile(
+        size: Long,
+        checksum: ByteArray,
+        mimeType: String?,
+        modified: io.github.yuroyami.kitepdf.PdfDate?,
+        stream: (Map<String, PdfObject>) -> PdfStream,
+    ): PdfReference {
+        val params = linkedMapOf<String, PdfObject>("Size" to PdfInt(size), "CheckSum" to PdfString(checksum))
         modified?.let { params["ModDate"] = PdfString(it.toString().encodeToByteArray()) }
         val streamDict = linkedMapOf<String, PdfObject>("Type" to PdfName("EmbeddedFile"), "Params" to PdfDictionary(params))
         mimeType?.let { streamDict["Subtype"] = PdfName(it) }
-        val file = addObject(PdfStreams.flate(bytes, streamDict))
+        return addObject(stream(streamDict))
+    }
+
+    private fun fileSpecification(name: String, file: PdfReference, description: String?, relationship: String?): PdfReference {
         val spec = linkedMapOf<String, PdfObject>(
             "Type" to PdfName("Filespec"),
             "F" to text(name),
@@ -896,7 +935,7 @@ public class PdfEditor internal constructor(
      * value and its appearance stayed in the file. The objects are as they were afterwards, since the
      * caller may put the page back in.
      */
-    private fun withoutFieldsOfRemovedPages(write: () -> ByteArray): ByteArray {
+    private fun <T> withoutFieldsOfRemovedPages(write: () -> T): T {
         stageEmbeddedFonts()
         val order = currentOrder().mapTo(LinkedHashSet()) { it.objectNumber }
         fun widgetsOf(page: Long) = runCatching { effectivePageDict(PdfReference(page, 0)).getArray("Annots", effective) }.getOrNull()
@@ -2065,11 +2104,34 @@ public class PdfEditor internal constructor(
      * and names no `/Prev`, and the objects that lived inside an object stream, which a
      * classic table cannot point into, are written out again (#586).
      *
-     * The result is one array, so a document opened from a source larger than an array holds
-     * cannot be saved: this and [saveRewritten] throw [UnsupportedOperationException] for it
-     * rather than write offsets that wrapped (#906).
+     * The result is one array, so for a document opened from a source larger than an array holds
+     * this and [saveRewritten] throw [UnsupportedOperationException] (#906). Save it to a
+     * [KiteByteSink] instead.
      */
     public fun saveIncremental(): ByteArray {
+        requireIncremental()
+        return withoutFieldsOfRemovedPages {
+            // Without a change it is the file itself.
+            if (staged.isEmpty() && trailerOverrides.isEmpty()) base.bytes else inOneArray(incrementalSaveCapacity(base.fileSize), ::incrementalSave)
+        }
+    }
+
+    /**
+     * [saveIncremental] to [sink], one object after the other, so a large document or a large attachment needs no array
+     * of its size, and the file may pass 2 GiB (#1440):
+     *
+     * ```kotlin
+     * FileOutputStream(target).use { out -> editor.saveIncremental { bytes, offset, length -> out.write(bytes, offset, length) } }
+     * ```
+     *
+     * Do not write over the file that the document was opened from, because the save reads it.
+     */
+    public fun saveIncremental(sink: KiteByteSink) {
+        requireIncremental()
+        withoutFieldsOfRemovedPages { incrementalSave(sink) }
+    }
+
+    private fun requireIncremental() {
         check(securityChange == null && !removesEncryption) {
             "The security of the document was changed; call saveRewritten() instead. An incremental save " +
                 "keeps the bytes already written under the old encryption."
@@ -2078,27 +2140,29 @@ public class PdfEditor internal constructor(
             "Redaction was staged; call saveRewritten() instead. An incremental save " +
                 "would leave the original, unredacted content recoverable in the file."
         }
-        return withoutFieldsOfRemovedPages(::incrementalSave)
     }
 
-    private fun incrementalSave(): ByteArray {
-        if (staged.isEmpty() && trailerOverrides.isEmpty()) return base.bytes
+    /** What [write] writes, as one array that starts with room for [capacity] bytes. */
+    private fun inOneArray(capacity: Int, write: (KiteByteSink) -> Unit): ByteArray {
+        val out = ByteArrayBuilder(capacity)
+        write { bytes, offset, length -> out.append(bytes, offset, length) }
+        return out.toByteArray()
+    }
 
-        val out = ByteArrayBuilder(incrementalSaveCapacity(base.fileSize))
-        out.append(base.fileBytes)
+    private fun incrementalSave(sink: KiteByteSink) {
+        val firstId = firstId()
+        val out = SaveOutput(sink, firstId.bytes)
+        out.append(base.fileSource())
+        if (staged.isEmpty() && trailerOverrides.isEmpty()) return
         // The appended section must start on its own line so byte offsets and
         // the "N G obj" header parse cleanly regardless of how the original ended.
-        val last = base.fileByteAt(base.fileSize - 1)
-        if (last != -1 && last != '\n'.code && last != '\r'.code) {
-            out.append('\n'.code.toByte())
-        }
+        val last = base.fileByteAt(out.size - 1)
+        if (last != -1 && last != '\n'.code && last != '\r'.code) out.append("\n")
 
         val entries = ArrayList<ClassicXrefWriter.Entry>()
         fun append(num: Long, generation: Int, value: PdfObject) {
-            entries.add(ClassicXrefWriter.Entry(num, out.size().toLong(), generation))
-            out.append("$num $generation obj\n".encodeToByteArray())
-            PdfObjectWriter.writeObject(value, out)
-            out.append("\nendobj\n".encodeToByteArray())
+            entries.add(ClassicXrefWriter.Entry(num, out.size, generation))
+            out.writeObject(num, generation, value)
         }
         for ((num, s) in staged.entries.sortedBy { it.key }) {
             // Staged objects live in plain text; an encrypted base document
@@ -2113,7 +2177,6 @@ public class PdfEditor internal constructor(
             for ((num, entry) in base.xref.entries.sortedBy { it.key }) {
                 if (num <= 0L || num in staged) continue
                 when (entry) {
-                    // The save holds the file in one array, and fileSize throws for a larger one, so the offset fits an Int.
                     is XrefEntry.InUse -> entries.add(ClassicXrefWriter.Entry(num, entry.offset, entry.generation))
                     is XrefEntry.Compressed -> {
                         val value = base.resolve(PdfReference(num, 0)) ?: continue
@@ -2124,11 +2187,18 @@ public class PdfEditor internal constructor(
             }
         }
 
-        val xrefOffset = out.size()
-        ClassicXrefWriter.write(out, entries)
-        writeTrailer(out, xrefOffset, repaired)
-        return out.toByteArray()
+        val xrefOffset = out.size
+        out.append { ClassicXrefWriter.write(it, entries) }
+        writeTrailer(out, xrefOffset, repaired, firstId)
     }
+
+    /**
+     * The first string of the `/ID`, which an update keeps: the file key of an encrypted document is made from it (ISO
+     * 32000-1, 14.4; #738). A file without one gets the MD5 of its bytes.
+     */
+    private fun firstId(): PdfString =
+        ((base.trailer["ID"] as? io.github.yuroyami.kitepdf.core.parser.PdfArray)?.getOrNull(0) as? PdfString)
+            ?: PdfString(SaveOutput({ _, _, _ -> }, ByteArray(0)).also { it.append(base.fileSource()) }.digest())
 
     /* ─── xref + trailer ─────────────────────────────────────────────────── */
 
@@ -2137,7 +2207,7 @@ public class PdfEditor internal constructor(
      * fills in the objects this section does not list; a repaired file's section lists them
      * all and names none.
      */
-    private fun writeTrailer(out: ByteArrayBuilder, xrefOffset: Int, repaired: Boolean) {
+    private fun writeTrailer(out: SaveOutput, xrefOffset: Long, repaired: Boolean, firstId: PdfString) {
         val prevXref = if (repaired) null else XrefParser.findStartXref(base.fileReader())
         val maxNum = maxOf(
             base.xref.keys.maxOrNull() ?: 0L,
@@ -2149,15 +2219,14 @@ public class PdfEditor internal constructor(
         base.trailer["Root"]?.let { dict["Root"] = it }
         base.trailer["Info"]?.let { dict["Info"] = it }
         base.trailer["Encrypt"]?.let { dict["Encrypt"] = it }
-        // Keep the permanent first /ID string (the encryption key is made from it) and write a new
-        // second one, as an update does (ISO 32000-1, 14.4; #738).
-        dict["ID"] = DocumentId.updated(base.trailer["ID"], { base.fileBytes }, out.toByteArray())
+        // The second string is a new one, as an update writes it (14.4).
+        dict["ID"] = io.github.yuroyami.kitepdf.core.parser.PdfArray(listOf(firstId, PdfString(out.digest())))
         prevXref?.let { dict["Prev"] = PdfInt(it) }
         for ((k, v) in trailerOverrides) dict[k] = v
 
-        out.append("trailer\n".encodeToByteArray())
-        PdfObjectWriter.writeObject(PdfDictionary(dict), out)
-        out.append("\nstartxref\n$xrefOffset\n%%EOF\n".encodeToByteArray())
+        out.append("trailer\n")
+        out.append { PdfObjectWriter.writeObject(PdfDictionary(dict), it) }
+        out.append("\nstartxref\n$xrefOffset\n%%EOF\n")
     }
 
     /* ─── Full rewrite (garbage-collected) ───────────────────────────────── */
@@ -2193,11 +2262,23 @@ public class PdfEditor internal constructor(
      * without loss (#1455) and Brotli streams (#1443).
      */
     public fun saveRewritten(options: PdfSaveOptions): ByteArray = withoutFieldsOfRemovedPages {
+        inOneArray(base.fileSize) { rewrite(options, it) }
+    }
+
+    /**
+     * [saveRewritten] to [sink], one object after the other, so a large attachment needs no array of its size and the
+     * file may pass 2 GiB (#1440). Do not write over the file that the document was opened from, because the save reads it.
+     */
+    public fun saveRewritten(options: PdfSaveOptions, sink: KiteByteSink): Unit = withoutFieldsOfRemovedPages { rewrite(options, sink) }
+
+    private fun rewrite(options: PdfSaveOptions, sink: KiteByteSink) {
         val (ordered, encryption) = rewritePlan(options.keepEncryption)
         val remap = HashMap<Long, Long>(ordered.size)
         ordered.forEachIndexed { i, old -> remap[old] = (i + 1).toLong() }
         val rewrite = Rewrite(ordered, remap, encryption, options)
-        if (options.useObjectStreams) writeWithObjectStreams(rewrite) else writeWithClassicXref(rewrite)
+        val firstId = if (encryption?.newId == true) null else firstId()
+        val out = SaveOutput(sink, firstId?.bytes ?: ByteArray(0))
+        if (options.useObjectStreams) writeWithObjectStreams(rewrite, out, firstId) else writeWithClassicXref(rewrite, out, firstId)
     }
 
     /** What a full rewrite writes, as [rewritePlan] lists it, and how. */
@@ -2308,11 +2389,14 @@ public class PdfEditor internal constructor(
     private fun rewriteId(encryption: Encryption?, contents: ByteArray): io.github.yuroyami.kitepdf.core.parser.PdfArray =
         if (encryption?.newId == true) DocumentId.generate(contents) else DocumentId.updated(base.trailer["ID"], { base.fileBytes }, contents)
 
-    private fun fileHeader(out: ByteArrayBuilder, version: String) {
-        out.append("%PDF-$version\n".encodeToByteArray())
-        out.append('%'.code.toByte())
+    /** The `/ID` of the file in [out]: [firstId] kept, or without one two new strings, for a new key. */
+    private fun rewriteId(firstId: PdfString?, out: SaveOutput) =
+        PdfString(out.digest()).let { io.github.yuroyami.kitepdf.core.parser.PdfArray(listOf(firstId ?: it, it)) }
+
+    private fun fileHeader(out: SaveOutput, version: String) {
+        out.append("%PDF-$version\n%")
         out.append(byteArrayOf(0xE2.toByte(), 0xE3.toByte(), 0xCF.toByte(), 0xD3.toByte()))
-        out.append('\n'.code.toByte())
+        out.append("\n")
     }
 
     private fun newRootRef(remap: Map<Long, Long>, key: String): PdfReference? {
@@ -2321,43 +2405,37 @@ public class PdfEditor internal constructor(
     }
 
     /** Full rewrite with a classic xref table (PDF 1.4-shaped output). */
-    private fun writeWithClassicXref(rewrite: Rewrite): ByteArray {
+    private fun writeWithClassicXref(rewrite: Rewrite, out: SaveOutput, firstId: PdfString?) {
         val ordered = rewrite.ordered
         val remap = rewrite.remap
         val encryption = rewrite.encryption
-        val out = ByteArrayBuilder(base.fileSize)
         fileHeader(out, rewrite.version("1.7"))
 
         val xrefEntries = ArrayList<ClassicXrefWriter.Entry>(ordered.size)
         for (old in ordered) {
             val obj = rewrite.objectOf(old) ?: continue
             val newNum = remap.getValue(old)
-            xrefEntries.add(ClassicXrefWriter.Entry(newNum, out.size().toLong(), 0))
-            out.append("$newNum 0 obj\n".encodeToByteArray())
-            PdfObjectWriter.writeObject(sealed(newNum, obj, encryption), out)
-            out.append("\nendobj\n".encodeToByteArray())
+            xrefEntries.add(ClassicXrefWriter.Entry(newNum, out.size, 0))
+            out.writeObject(newNum, 0, sealed(newNum, obj, encryption))
         }
         val encryptNum = ordered.size + 1L
         if (encryption != null) {
-            xrefEntries.add(ClassicXrefWriter.Entry(encryptNum, out.size().toLong(), 0))
-            out.append("$encryptNum 0 obj\n".encodeToByteArray())
-            PdfObjectWriter.writeObject(encryption.dictionary, out)
-            out.append("\nendobj\n".encodeToByteArray())
+            xrefEntries.add(ClassicXrefWriter.Entry(encryptNum, out.size, 0))
+            out.writeObject(encryptNum, 0, encryption.dictionary)
         }
 
-        val xrefOffset = out.size()
-        ClassicXrefWriter.write(out, xrefEntries)
+        val xrefOffset = out.size
+        out.append { ClassicXrefWriter.write(it, xrefEntries) }
 
         val trailer = LinkedHashMap<String, PdfObject>()
         trailer["Size"] = PdfInt(if (encryption != null) encryptNum + 1 else ordered.size + 1L)
         newRootRef(remap, "Root")?.let { trailer["Root"] = it }
         newRootRef(remap, "Info")?.let { trailer["Info"] = it }
         if (encryption != null) trailer["Encrypt"] = PdfReference(encryptNum, 0)
-        trailer["ID"] = rewriteId(encryption, out.toByteArray())
-        out.append("trailer\n".encodeToByteArray())
-        PdfObjectWriter.writeObject(PdfDictionary(trailer), out)
-        out.append("\nstartxref\n$xrefOffset\n%%EOF\n".encodeToByteArray())
-        return out.toByteArray()
+        trailer["ID"] = rewriteId(firstId, out)
+        out.append("trailer\n")
+        out.append { PdfObjectWriter.writeObject(PdfDictionary(trailer), it) }
+        out.append("\nstartxref\n$xrefOffset\n%%EOF\n")
     }
 
     /**
@@ -2366,7 +2444,7 @@ public class PdfEditor internal constructor(
      * objects stay in-file, and a single `/Type /XRef` stream replaces the
      * classic table and trailer.
      */
-    private fun writeWithObjectStreams(rewrite: Rewrite): ByteArray {
+    private fun writeWithObjectStreams(rewrite: Rewrite, out: SaveOutput, firstId: PdfString?) {
         val ordered = rewrite.ordered
         val remap = rewrite.remap
         val encryption = rewrite.encryption
@@ -2382,7 +2460,6 @@ public class PdfEditor internal constructor(
         val encryptNum = maxNew + 3
         val encryptor = encryption?.encryptor
 
-        val out = ByteArrayBuilder(base.fileSize)
         fileHeader(out, rewrite.version("1.5"))
         val entries = ArrayList<XRefStreamWriter.XEntry>(ordered.size + 3)
         entries.add(XRefStreamWriter.XEntry(0, 0, 0, 0))   // free-list head
@@ -2391,10 +2468,8 @@ public class PdfEditor internal constructor(
         for (old in streamObjs) {
             val obj = rewrite.objectOf(old) ?: continue
             val newNum = remap.getValue(old)
-            entries.add(XRefStreamWriter.XEntry(newNum, 1, out.size().toLong(), 0))
-            out.append("$newNum 0 obj\n".encodeToByteArray())
-            PdfObjectWriter.writeObject(sealed(newNum, obj, encryption), out)
-            out.append("\nendobj\n".encodeToByteArray())
+            entries.add(XRefStreamWriter.XEntry(newNum, 1, out.size, 0))
+            out.writeObject(newNum, 0, sealed(newNum, obj, encryption))
         }
 
         // Pack the remaining objects into one ObjStm (type 2 entries).
@@ -2407,34 +2482,27 @@ public class PdfEditor internal constructor(
             }
             // The object stream is encrypted as one stream, and its members are not encrypted again (7.6.1).
             val objStm = rewrite.packed(ObjectStreamWriter.build(members))
-            entries.add(XRefStreamWriter.XEntry(objStmNum, 1, out.size().toLong(), 0))
-            out.append("$objStmNum 0 obj\n".encodeToByteArray())
-            PdfObjectWriter.writeObject(encryptor?.encryptIndirect(objStmNum, 0, objStm) ?: objStm, out)
-            out.append("\nendobj\n".encodeToByteArray())
+            entries.add(XRefStreamWriter.XEntry(objStmNum, 1, out.size, 0))
+            out.writeObject(objStmNum, 0, encryptor?.encryptIndirect(objStmNum, 0, objStm) ?: objStm)
         }
         if (encryption != null) {
-            entries.add(XRefStreamWriter.XEntry(encryptNum, 1, out.size().toLong(), 0))
-            out.append("$encryptNum 0 obj\n".encodeToByteArray())
-            PdfObjectWriter.writeObject(encryption.dictionary, out)
-            out.append("\nendobj\n".encodeToByteArray())
+            entries.add(XRefStreamWriter.XEntry(encryptNum, 1, out.size, 0))
+            out.writeObject(encryptNum, 0, encryption.dictionary)
         }
 
         // The cross-reference stream is itself an in-file object.
-        val xrefOffset = out.size()
-        entries.add(XRefStreamWriter.XEntry(xrefStmNum, 1, xrefOffset.toLong(), 0))
+        val xrefOffset = out.size
+        entries.add(XRefStreamWriter.XEntry(xrefStmNum, 1, xrefOffset, 0))
         val root = newRootRef(remap, "Root")
             ?: throw IllegalStateException("Cannot write document with no /Root")
         // Its data stays Flate in a Brotli file too, so that every reader finds the objects and can say what it lacks.
         val xrefStream = XRefStreamWriter.build(
             entries, size = if (encryption != null) encryptNum + 1 else xrefStmNum + 1, root = root, info = newRootRef(remap, "Info"), prev = null,
-            id = rewriteId(encryption, out.toByteArray()),
+            id = rewriteId(firstId, out),
             encrypt = if (encryption != null) PdfReference(encryptNum, 0) else null,
         )
-        out.append("$xrefStmNum 0 obj\n".encodeToByteArray())
-        PdfObjectWriter.writeObject(xrefStream, out)
-        out.append("\nendobj\n".encodeToByteArray())
-        out.append("startxref\n$xrefOffset\n%%EOF\n".encodeToByteArray())
-        return out.toByteArray()
+        out.writeObject(xrefStmNum, 0, xrefStream)
+        out.append("startxref\n$xrefOffset\n%%EOF\n")
     }
 
     /** Staged override if present, else the original object; null for free/missing. */
@@ -2459,7 +2527,7 @@ public class PdfEditor internal constructor(
         is PdfDictionary -> PdfDictionary(
             LinkedHashMap<String, PdfObject>().also { m -> obj.map.forEach { (k, v) -> m[k] = remapReferences(v, remap) } },
         )
-        is PdfStream -> PdfStream(remapReferences(obj.dict, remap) as PdfDictionary, obj.rawBytes)
+        is PdfStream -> obj.withDictionary(remapReferences(obj.dict, remap) as PdfDictionary)
         else -> obj
     }
 

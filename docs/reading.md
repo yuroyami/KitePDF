@@ -38,7 +38,7 @@ A file whose cross-reference table is damaged is rebuilt from a scan of the whol
 A source may be larger than 2 GiB, since a cross-reference entry gives an offset in ten digits. Two limits remain, because each needs one array:
 
 - A stream body must be smaller than 2 GiB to decode. A larger one fails when it is read, as a damaged stream does, and the rest of the document still reads.
-- A document larger than 2 GiB cannot be saved, signed or read whole. `saveIncremental`, `saveRewritten`, `bytes` and `rawBytes` throw `UnsupportedOperationException` for it.
+- A document larger than 2 GiB cannot be signed or read whole. `bytes`, `rawBytes`, and `saveIncremental` and `saveRewritten` without a sink throw `UnsupportedOperationException` for it. The saves to a `KiteByteSink` work, see [Large files](editing.md#large-files).
 
 ### Encrypted PDFs
 
@@ -475,6 +475,17 @@ for (attachment in doc.attachments) {
 ```
 
 `doc.attachments` lists the files of the document's own list. A file that sits on a page as a paper clip is a file attachment annotation: `annotation.attachment` gives it, and `doc.pageAttachments()` collects the files of all pages. A file can be in both places. A PDF that encrypts only its attachments opens without its password, and `attachment.bytes` then throws `KiteWrongPasswordException` until you open the document with it.
+
+`attachment.bytes` holds the whole file in memory, up to 512 MiB, and is empty for a larger one. `writeTo` writes a file of any size a piece at a time, also out of an encrypted PDF:
+
+```kotlin
+FileOutputStream(File(folder, attachment.portableFilename)).use { out ->
+    val copy = attachment.writeTo { bytes, offset, length -> out.write(bytes, offset, length) }
+    if (!copy.isComplete || copy.checksumMatches == false) println("${attachment.filename} is damaged")
+}
+```
+
+Open the document from a `KiteByteSource` for this, or the PDF itself is in memory. Almost every PDF stores its attachments with Flate or no filter, and for those the memory does not grow with the file. Other filters except Brotli decode the file whole first. A small PDF can hold a file of many gigabytes, so check `attachment.size` or stop in the sink: what it throws reaches you.
 
 `attachment.filename` is the name that the PDF gives. It can hold folders, or characters that a file system refuses. Save the file under `attachment.portableFilename`: it has no folders, Windows, macOS and Linux accept it, and it keeps the extension. Two attachments can have the same name, so check for that before you write.
 

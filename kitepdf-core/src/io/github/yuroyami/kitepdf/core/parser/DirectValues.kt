@@ -25,7 +25,7 @@ internal fun PdfDictionary.withDirectValues(refs: IndirectResolver): PdfDictiona
  */
 internal fun PdfStream.withDirectValues(refs: IndirectResolver): PdfStream {
     val direct = dict.withDirectValues(refs)
-    return if (direct === dict) this else PdfStream(direct) { rawBytes }
+    return if (direct === dict) this else withDictionary(direct)
 }
 
 /** This array with its items made direct, as the values of a dictionary are. */

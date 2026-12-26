@@ -328,6 +328,7 @@ editor.setPageLabels(listOf(PdfPageLabel(0, PdfPageLabel.Style.LowercaseRoman), 
 ```
 
 - `setAttachment` replaces an attachment of the same name. The file gets its size, an MD5 checksum and an optional `modified` date. `relationship` also names it in the catalog's `/AF`.
+- For a large file, give `setAttachment` a `KiteByteSource` in the place of the bytes, see [Large files](#large-files).
 - `setOutline` replaces the whole outline. A page index counts the pages in the order the editor has them, so after `mergeDocument` an outline can point to each merged document. `open = false` folds an item.
 - `setPageLabels` replaces the labels. The first range starts at page 0.
 
@@ -433,7 +434,7 @@ val bytes = editor.saveRewritten(PdfSaveOptions(PdfCompression.Flate, PdfJpegPac
 | `jpegs = PdfJpegPacking.Progressive` | The same, as a progressive JPEG where that is smaller. PDF has progressive JPEGs since version 1.3. |
 | `useObjectStreams`, `keepEncryption` | As the parameters of the same name above. |
 
-A stream or an image that does not get smaller keeps its bytes. So does a damaged one, and so does a metadata stream with no filter.
+A stream or an image that does not get smaller keeps its bytes. So does a damaged one, and so do a metadata stream with no filter and a stream of more than 64 MiB.
 
 A smaller file takes more time. Without an option, a save copies the streams and takes as long as before. A paper of 4.5 MB with photos (`public-joss-10131.pdf` of the test corpus), on the JVM on a busy machine:
 
@@ -448,6 +449,24 @@ A smaller file takes more time. Without an option, a save copies the streams and
 
 !!! warning
     Few readers know Brotli. It is an extension of PDF 2.0 that the PDF Association published in 2026 ([BrotliDecode](https://pdfa.org/resource/extension-brotli/)). A reader without it shows empty pages or does not open the file. Use `PdfCompression.Brotli` only where you choose the reader, for example for files that your app shows with KitePDF. KitePDF reads Brotli streams everywhere, with no option.
+
+### Large files
+
+`saveIncremental` and `saveRewritten` also write to a `KiteByteSink`, one object after the other. With a document from a source and an attachment from a source, no array holds the file, which can then be larger than 2 GiB:
+
+```kotlin
+KiteFileSource(File("report.pdf")).use { report ->
+    KiteFileSource(File("film.mp4")).use { film ->
+        val editor = PdfDocument.open(report).edit()
+        editor.setAttachment("film.mp4", film, mimeType = "video/mp4")
+        FileOutputStream("report-with-film.pdf").use { out ->
+            editor.saveIncremental { bytes, offset, length -> out.write(bytes, offset, length) }
+        }
+    }
+}
+```
+
+`setAttachment` reads the source once, for the checksum, and the save reads it again. The file goes in with no filter. Do not write over the file that the document was opened from, because the save reads it.
 
 ## Encrypted documents
 

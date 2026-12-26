@@ -1,9 +1,17 @@
 package io.github.yuroyami.kitepdf.core.filters
 
+import io.github.yuroyami.archivekodec.Codecs
 import io.github.yuroyami.archivekodec.base.ArchiveException
+import io.github.yuroyami.archivekodec.base.ArchiveFormatException
+import io.github.yuroyami.archivekodec.codec.ByteSink
+import io.github.yuroyami.archivekodec.codec.ByteSource
+import io.github.yuroyami.archivekodec.codec.brotli.BrotliCodecs
+import io.github.yuroyami.archivekodec.codec.deflate.InflateException
 import io.github.yuroyami.archivekodec.codec.packbits.PackBits
 import io.github.yuroyami.archivekodec.codec.packbits.PackBitsOptions
 import io.github.yuroyami.archivekodec.security.ArchiveLimits
+import io.github.yuroyami.kitepdf.core.KiteByteSink
+import io.github.yuroyami.kitepdf.core.KiteByteSource
 import io.github.yuroyami.kitepdf.core.KiteRawApi
 import io.github.yuroyami.kitepdf.core.kiteWarn
 import io.github.yuroyami.kitepdf.core.ByteArrayBuilder
@@ -167,6 +175,112 @@ public object FilterChain {
         }
         return UnwrappedStream(current, null, emptyList(), emptyList())
     }
+
+    /**
+     * Writes what [decode] gives for [stream] to [sink], a piece at a time. Data with no filter, or with
+     * FlateDecode alone, goes through with one piece in memory, whatever its size, and so passes the cap of
+     * [MAX_DECODED_STREAM]. BrotliDecode holds its window. Any other chain is decoded whole first, under that cap.
+     *
+     * Returns true when the data was whole. A damaged stream gives its readable part and returns false, and so
+     * does a read of the file that fails. What [sink] throws reaches the caller.
+     */
+    @KiteRawApi
+    public fun decodeTo(stream: PdfStream, sink: KiteByteSink): Boolean {
+        val (names, params) = chainOf(stream.dict)
+        // /Crypt says how the stream was encrypted, which its raw bytes no longer are.
+        val steps = names.indices.filter { names[it] != "Crypt" }
+        val name = steps.singleOrNull()?.takeIf { (params[it]?.getInt("Predictor") ?: 1L) == 1L }?.let(names::get)
+        val writer = CountingSink(sink)
+        val whole = try {
+            when {
+                steps.isEmpty() -> copy(stream.rawSource().asArchiveSource(), writer)
+                name == "FlateDecode" || name == "Fl" -> inflateTo(stream.rawSource(), writer)
+                name == "BrotliDecode" || name == "Br" ->
+                    BrotliCodecs.decoder(largeWindow = true).decompress(stream.rawSource().asArchiveSource(), writer, PIECEWISE).let { true }
+                else -> false
+            }
+        } catch (e: Exception) {
+            writer.failure?.let { throw it }
+            kiteWarn { "filter: ${name ?: "a stream"} stopped after ${writer.written} bytes: ${e.message}" }
+            false
+        }
+        return whole || finishTo(stream, writer)
+    }
+
+    /**
+     * Writes the rest of what [decode] gives, after the bytes that [writer] has: all of it for a chain that has no
+     * decoder for pieces, and the last bytes before the damage for one that has. A damaged stream of a large file
+     * goes without these, because [decode] holds the file whole.
+     */
+    private fun finishTo(stream: PdfStream, writer: CountingSink): Boolean {
+        if (writer.written > MAX_SALVAGE || writer.written > 0 && stream.rawSource().size > MAX_SALVAGE) return false
+        val open = runCatching { unwrap(stream) }.getOrNull()
+        // A filter of an image stays, as in decode, so only the damage of the byte filters counts.
+        val bytes = if (open != null && open.predictor == null && open.filters.isEmpty()) open.bytes else decode(stream)
+        if (bytes.size > writer.written) writer.write(bytes, writer.written.toInt(), bytes.size - writer.written.toInt())
+        return open != null
+    }
+
+    private fun copy(from: ByteSource, writer: CountingSink): Boolean {
+        val piece = ByteArray(PIECE)
+        while (true) {
+            val n = from.read(piece, 0, piece.size)
+            if (n < 0) return true
+            writer.write(piece, 0, n)
+        }
+    }
+
+    /** The zlib data of [raw]. It is read as raw DEFLATE after its header, because the trailer may be wrong or missing (#813). */
+    private fun inflateTo(raw: KiteByteSource, writer: CountingSink): Boolean {
+        val head = ByteArray(2)
+        // Any other header is for the decoder that finds out what is wrong with it.
+        if (raw.size < 2 || raw.read(0, head, 0, 2) != 2) return false
+        val cmf = head[0].toInt() and 0xFF
+        val flags = head[1].toInt() and 0xFF
+        if (cmf and 0x0F != 8 || (cmf shl 8 or flags) % 31 != 0 || flags and 0x20 != 0) return false
+        return try {
+            copy(Codecs.DEFLATE.source(raw.asArchiveSource(2), PIECEWISE), writer)
+        } catch (e: ArchiveFormatException) {
+            // The DEFLATE data ended, and what follows it is the trailer, which this decoder refuses. Damage is an InflateException.
+            if (e is InflateException || writer.failure != null) throw e
+            true
+        }
+    }
+
+    private fun KiteByteSource.asArchiveSource(from: Long = 0): ByteSource {
+        var position = from
+        return ByteSource { into, offset, length ->
+            if (position >= size) return@ByteSource -1
+            val n = read(position, into, offset, length)
+            if (n <= 0 && length > 0) throw PdfFormatException("the data ends at $position of $size bytes")
+            position += n
+            n
+        }
+    }
+
+    /** Counts what goes to [sink], and keeps what it throws apart from damage of the data. */
+    private class CountingSink(private val sink: KiteByteSink) : ByteSink {
+        var written = 0L
+        var failure: Throwable? = null
+
+        override fun write(bytes: ByteArray, offset: Int, length: Int) {
+            try {
+                sink.write(bytes, offset, length)
+            } catch (e: Throwable) {
+                failure = e
+                throw e
+            }
+            written += length
+        }
+    }
+
+    private const val PIECE = 1 shl 16
+
+    /** The most bytes of a damaged stream that [finishTo] decodes a second time. */
+    private const val MAX_SALVAGE = 64L shl 20
+
+    /** No limit on the output, because it is not held: a caller stops it in the sink. */
+    private val PIECEWISE = ArchiveLimits { maxUncompressedBytes = Long.MAX_VALUE }
 
     /** The entries of [params] that describe the predictor, without the ones of one filter such as `/EarlyChange`. */
     private fun predictorOf(params: PdfDictionary) = PdfDictionary(params.map.filterKeys { it in PREDICTOR_KEYS })

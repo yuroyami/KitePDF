@@ -30,10 +30,10 @@ public object Md5 {
         private var byteCount = 0L
         private var finished = false
 
-        fun update(bytes: ByteArray) {
-            byteCount += bytes.size
-            var offset = 0
-            var remaining = bytes.size
+        fun update(bytes: ByteArray, from: Int = 0, length: Int = bytes.size) {
+            byteCount += length
+            var offset = from
+            var remaining = length
             if (bufLen > 0) {
                 val take = minOf(64 - bufLen, remaining)
                 bytes.copyInto(buffer, bufLen, offset, offset + take)

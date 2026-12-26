@@ -1,5 +1,6 @@
 package io.github.yuroyami.kitepdf.core.parser
 
+import io.github.yuroyami.kitepdf.core.KiteByteSource
 import io.github.yuroyami.kitepdf.core.KiteRawApi
 import io.github.yuroyami.kitepdf.core.render.IccProfile
 
@@ -195,18 +196,37 @@ public class PdfStream private constructor(
     public val dict: PdfDictionary,
     private val stored: ByteArray?,
     private val body: (() -> ByteArray)?,
+    private val pieces: (() -> KiteByteSource)?,
 ) : PdfObject() {
 
-    public constructor(dict: PdfDictionary, rawBytes: ByteArray) : this(dict, rawBytes, null)
+    public constructor(dict: PdfDictionary, rawBytes: ByteArray) : this(dict, rawBytes, null, null)
 
     /**
      * A stream whose raw bytes [body] reads when asked, each time, such as from the file that
      * holds it. [body] throws as a damaged stream does, so a decode of it fails as one would.
      */
-    public constructor(dict: PdfDictionary, body: () -> ByteArray) : this(dict, null, body)
+    public constructor(dict: PdfDictionary, body: () -> ByteArray) : this(dict, null, body, null)
+
+    /**
+     * A stream whose raw bytes [body] reads whole, and [pieces] a piece at a time, each time one asks. Both give the
+     * same bytes. A stream of any size then goes from the file that holds it to another without an array of its size (#1440).
+     */
+    @KiteRawApi
+    public constructor(dict: PdfDictionary, body: () -> ByteArray, pieces: () -> KiteByteSource) : this(dict, null, body, pieces)
 
     /** The raw, still-encoded bytes. A stream that reads them on demand reads them again on each call. */
     public val rawBytes: ByteArray get() = stored ?: body!!.invoke()
+
+    /**
+     * [rawBytes] for a caller that reads them a piece at a time, which for a stream of a file on disk needs no array
+     * of their size. Each call gives a new source, for one reader that reads it from the start to the end.
+     */
+    @KiteRawApi
+    public fun rawSource(): KiteByteSource = pieces?.invoke() ?: ByteArraySource(rawBytes)
+
+    /** This stream with [dict] for its dictionary, and the same raw bytes, which it does not read. */
+    @KiteRawApi
+    public fun withDictionary(dict: PdfDictionary): PdfStream = PdfStream(dict, stored, body, pieces)
 
     public operator fun component1(): PdfDictionary = dict
 
@@ -221,6 +241,17 @@ public class PdfStream private constructor(
 
     override fun toString(): String =
         if (stored != null) "stream(${stored.size} bytes, dict=$dict)" else "stream(on demand, dict=$dict)"
+}
+
+private class ByteArraySource(private val bytes: ByteArray) : KiteByteSource {
+    override val size: Long get() = bytes.size.toLong()
+
+    override fun read(position: Long, into: ByteArray, offset: Int, length: Int): Int {
+        if (position >= bytes.size) return -1
+        val n = minOf(length.toLong(), bytes.size - position).toInt()
+        bytes.copyInto(into, offset, position.toInt(), position.toInt() + n)
+        return n
+    }
 }
 
 /** "N G R": an indirect object reference. Use [resolve] with the document's resolver. */

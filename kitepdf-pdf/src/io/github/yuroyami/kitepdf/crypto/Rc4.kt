@@ -10,37 +10,32 @@ package io.github.yuroyami.kitepdf.crypto
 public object Rc4 {
 
     /** Returns the [data] XOR-ed with the RC4 keystream derived from [key]. */
-    public fun process(key: ByteArray, data: ByteArray): ByteArray {
-        val s = ksa(key)
-        return prga(s, data)
-    }
+    public fun process(key: ByteArray, data: ByteArray): ByteArray = ByteArray(data.size).also { State(key).process(data, it) }
 
-    /** Key-Scheduling Algorithm: build the 256-byte permutation table. */
-    private fun ksa(key: ByteArray): IntArray {
-        val s = IntArray(256) { it }
-        var j = 0
-        for (i in 0..255) {
-            j = (j + s[i] + (key[i % key.size].toInt() and 0xFF)) and 0xFF
-            val tmp = s[i]; s[i] = s[j]; s[j] = tmp
-        }
-        return s
-    }
+    /** The keystream of [key], for data that comes in pieces. */
+    internal class State(key: ByteArray) {
+        /** The 256-byte permutation of the Key-Scheduling Algorithm. */
+        private val s = IntArray(256) { it }
+        private var i = 0
+        private var j = 0
 
-    /**
-     * Pseudo-Random Generation Algorithm: XOR each plaintext byte with the
-     * keystream. Mutates [s] in place. `ksa` already returns a fresh array
-     * used nowhere else, so no defensive copy is needed.
-     */
-    private fun prga(s: IntArray, data: ByteArray): ByteArray {
-        var i = 0; var j = 0
-        val out = ByteArray(data.size)
-        for (k in data.indices) {
-            i = (i + 1) and 0xFF
-            j = (j + s[i]) and 0xFF
-            val tmp = s[i]; s[i] = s[j]; s[j] = tmp
-            val key = s[(s[i] + s[j]) and 0xFF]
-            out[k] = (data[k].toInt() xor key).toByte()
+        init {
+            var j = 0
+            for (i in 0..255) {
+                j = (j + s[i] + (key[i % key.size].toInt() and 0xFF)) and 0xFF
+                val tmp = s[i]; s[i] = s[j]; s[j] = tmp
+            }
         }
-        return out
+
+        /** Pseudo-Random Generation Algorithm: XOR each byte of [data] with the keystream, into [out], which may be [data]. */
+        fun process(data: ByteArray, out: ByteArray) {
+            for (k in data.indices) {
+                i = (i + 1) and 0xFF
+                j = (j + s[i]) and 0xFF
+                val tmp = s[i]; s[i] = s[j]; s[j] = tmp
+                val key = s[(s[i] + s[j]) and 0xFF]
+                out[k] = (data[k].toInt() xor key).toByte()
+            }
+        }
     }
 }

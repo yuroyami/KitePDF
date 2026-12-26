@@ -55,7 +55,14 @@ public object Decryptor {
         if (type == "Metadata" && !handler.encryptMetadata) return stream
         val decryptedDict = decryptDict(objNum, genNum, stream.dict, handler)
         val method = handler.methodOf(stream.dict)
-        if (streamsOnDemand) return PdfStream(decryptedDict) { handler.decrypt(objNum, genNum, stream.rawBytes, method) }
+        // An attachment is decrypted as it is read too, because it can be as large as the rest of the file (#1440).
+        if (streamsOnDemand || type == "EmbeddedFile" || "Params" in stream.dict) {
+            return PdfStream(
+                decryptedDict,
+                body = { handler.decrypt(objNum, genNum, stream.rawBytes, method) },
+                pieces = { handler.decrypt(objNum, genNum, stream.rawSource(), method) },
+            )
+        }
         return PdfStream(decryptedDict, handler.decrypt(objNum, genNum, stream.rawBytes, method))
     }
 

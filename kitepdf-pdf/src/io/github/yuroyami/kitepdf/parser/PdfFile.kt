@@ -60,17 +60,19 @@ internal class PdfFile private constructor(
     /** The file as it was when it ended at byte [end], a revision that an incremental update left (ISO 32000-1, 7.5.6). */
     fun prefix(end: Long): PdfFile {
         if (array != null) return PdfFile(array.copyOf(end.toInt()))
-        // Through this file's own pages, which serialize every call to the source.
-        return PdfFile(object : KiteByteSource {
-            override val size: Long get() = end
+        return PdfFile(asSource(end))
+    }
 
-            override fun read(position: Long, into: ByteArray, offset: Int, length: Int): Int {
-                if (position >= end) return -1
-                val n = minOf(length.toLong(), end - position).toInt()
-                reader().apply { seek(position) }.readBytes(n).copyInto(into, offset)
-                return n
-            }
-        })
+    /** The first [end] bytes of the file, through this file's own pages, which serialize every call to the source. */
+    fun asSource(end: Long = size): KiteByteSource = object : KiteByteSource {
+        override val size: Long get() = end
+
+        override fun read(position: Long, into: ByteArray, offset: Int, length: Int): Int {
+            if (position >= end) return -1
+            val n = minOf(length.toLong(), end - position).toInt()
+            reader().apply { seek(position) }.readBytes(n).copyInto(into, offset)
+            return n
+        }
     }
 
     private companion object {

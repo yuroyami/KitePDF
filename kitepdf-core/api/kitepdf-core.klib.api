@@ -1640,6 +1640,7 @@ final class io.github.yuroyami.kitepdf.core.parser/PdfReference : io.github.yuro
 final class io.github.yuroyami.kitepdf.core.parser/PdfStream : io.github.yuroyami.kitepdf.core.parser/PdfObject { // io.github.yuroyami.kitepdf.core.parser/PdfStream|null[0]
     constructor <init>(io.github.yuroyami.kitepdf.core.parser/PdfDictionary, kotlin/ByteArray) // io.github.yuroyami.kitepdf.core.parser/PdfStream.<init>|<init>(io.github.yuroyami.kitepdf.core.parser.PdfDictionary;kotlin.ByteArray){}[0]
     constructor <init>(io.github.yuroyami.kitepdf.core.parser/PdfDictionary, kotlin/Function0<kotlin/ByteArray>) // io.github.yuroyami.kitepdf.core.parser/PdfStream.<init>|<init>(io.github.yuroyami.kitepdf.core.parser.PdfDictionary;kotlin.Function0<kotlin.ByteArray>){}[0]
+    constructor <init>(io.github.yuroyami.kitepdf.core.parser/PdfDictionary, kotlin/Function0<kotlin/ByteArray>, kotlin/Function0<io.github.yuroyami.kitepdf.core/KiteByteSource>) // io.github.yuroyami.kitepdf.core.parser/PdfStream.<init>|<init>(io.github.yuroyami.kitepdf.core.parser.PdfDictionary;kotlin.Function0<kotlin.ByteArray>;kotlin.Function0<io.github.yuroyami.kitepdf.core.KiteByteSource>){}[0]
 
     final val dict // io.github.yuroyami.kitepdf.core.parser/PdfStream.dict|{}dict[0]
         final fun <get-dict>(): io.github.yuroyami.kitepdf.core.parser/PdfDictionary // io.github.yuroyami.kitepdf.core.parser/PdfStream.dict.<get-dict>|<get-dict>(){}[0]
@@ -1651,7 +1652,9 @@ final class io.github.yuroyami.kitepdf.core.parser/PdfStream : io.github.yuroyam
     final fun copy(io.github.yuroyami.kitepdf.core.parser/PdfDictionary = ..., kotlin/ByteArray = ...): io.github.yuroyami.kitepdf.core.parser/PdfStream // io.github.yuroyami.kitepdf.core.parser/PdfStream.copy|copy(io.github.yuroyami.kitepdf.core.parser.PdfDictionary;kotlin.ByteArray){}[0]
     final fun equals(kotlin/Any?): kotlin/Boolean // io.github.yuroyami.kitepdf.core.parser/PdfStream.equals|equals(kotlin.Any?){}[0]
     final fun hashCode(): kotlin/Int // io.github.yuroyami.kitepdf.core.parser/PdfStream.hashCode|hashCode(){}[0]
+    final fun rawSource(): io.github.yuroyami.kitepdf.core/KiteByteSource // io.github.yuroyami.kitepdf.core.parser/PdfStream.rawSource|rawSource(){}[0]
     final fun toString(): kotlin/String // io.github.yuroyami.kitepdf.core.parser/PdfStream.toString|toString(){}[0]
+    final fun withDictionary(io.github.yuroyami.kitepdf.core.parser/PdfDictionary): io.github.yuroyami.kitepdf.core.parser/PdfStream // io.github.yuroyami.kitepdf.core.parser/PdfStream.withDictionary|withDictionary(io.github.yuroyami.kitepdf.core.parser.PdfDictionary){}[0]
 }
 
 final class io.github.yuroyami.kitepdf.core.parser/PdfString : io.github.yuroyami.kitepdf.core.parser/PdfObject { // io.github.yuroyami.kitepdf.core.parser/PdfString|null[0]
@@ -4607,6 +4610,7 @@ final object io.github.yuroyami.kitepdf.core.filters/FilterChain { // io.github.
         final fun <get-MAX_DECODED_STREAM>(): kotlin/Int // io.github.yuroyami.kitepdf.core.filters/FilterChain.MAX_DECODED_STREAM.<get-MAX_DECODED_STREAM>|<get-MAX_DECODED_STREAM>(){}[0]
 
     final fun decode(io.github.yuroyami.kitepdf.core.parser/PdfStream): kotlin/ByteArray // io.github.yuroyami.kitepdf.core.filters/FilterChain.decode|decode(io.github.yuroyami.kitepdf.core.parser.PdfStream){}[0]
+    final fun decodeTo(io.github.yuroyami.kitepdf.core.parser/PdfStream, io.github.yuroyami.kitepdf.core/KiteByteSink): kotlin/Boolean // io.github.yuroyami.kitepdf.core.filters/FilterChain.decodeTo|decodeTo(io.github.yuroyami.kitepdf.core.parser.PdfStream;io.github.yuroyami.kitepdf.core.KiteByteSink){}[0]
     final fun decodeToTerminal(io.github.yuroyami.kitepdf.core.parser/PdfStream): io.github.yuroyami.kitepdf.core.filters/TerminalDecodeResult // io.github.yuroyami.kitepdf.core.filters/FilterChain.decodeToTerminal|decodeToTerminal(io.github.yuroyami.kitepdf.core.parser.PdfStream){}[0]
     final fun unwrap(io.github.yuroyami.kitepdf.core.parser/PdfStream): io.github.yuroyami.kitepdf.core.filters/UnwrappedStream? // io.github.yuroyami.kitepdf.core.filters/FilterChain.unwrap|unwrap(io.github.yuroyami.kitepdf.core.parser.PdfStream){}[0]
 }

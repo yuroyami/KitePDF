@@ -1048,7 +1048,10 @@ public class PdfDocument private constructor(
     internal fun fileReader(): ByteReader = file.reader()
 
     /** The byte at [index] of the file, or -1 outside it. */
-    internal fun fileByteAt(index: Int): Int = file.byteAt(index.toLong())
+    internal fun fileByteAt(index: Long): Int = file.byteAt(index)
+
+    /** The whole file, for a save that copies it a piece at a time. */
+    internal fun fileSource(): io.github.yuroyami.kitepdf.core.KiteByteSource = file.asSource()
 
     /**
      * The document as it was when the file ended at byte [end]: the revision that a signature

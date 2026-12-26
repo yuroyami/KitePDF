@@ -23,6 +23,8 @@ internal class StreamPacker(private val compression: PdfCompression, private val
         if (compression == PdfCompression.Keep && jpegs == PdfJpegPacking.Keep) return stream
         // The data of a stream with /F is in another file (ISO 32000-1, 7.3.8.2).
         if ("F" in stream.dict) return stream
+        // Packing holds the data whole, and a save of a large attachment must not (#1440).
+        if (stream.rawSource().size > MAX_PACKED) return stream
         val open = FilterChain.unwrap(stream) ?: return stream
         val filtered = stream.dict["Filter"].let { it != null && it != PdfNull }
         if (!filtered && stream.dict.getName("Type") == "Metadata") return stream
@@ -70,6 +72,10 @@ internal class StreamPacker(private val compression: PdfCompression, private val
         }
         if (params.any { it != null }) out["DecodeParms"] = if (params.size == 1) params[0]!! else PdfArray(params.map { it ?: PdfNull })
         return PdfStream(PdfDictionary(out), data)
+    }
+
+    private companion object {
+        const val MAX_PACKED = 64L shl 20
     }
 
     private fun sizeOf(stream: PdfStream): Long = PdfObjectWriter.toBytes(stream.dict).size.toLong() + stream.rawBytes.size

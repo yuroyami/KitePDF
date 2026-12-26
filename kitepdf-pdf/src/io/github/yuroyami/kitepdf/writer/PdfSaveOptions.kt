@@ -41,8 +41,9 @@ public enum class PdfJpegPacking {
  * editor.saveRewritten(PdfSaveOptions(PdfCompression.Flate, PdfJpegPacking.Progressive))
  * ```
  *
- * A stream or an image that would not get smaller keeps its bytes, and so does one that is damaged. A metadata
- * stream with no filter stays in clear, because programs that do not read PDF look for it in the file (14.3.2).
+ * A stream or an image that would not get smaller keeps its bytes, and so does one that is damaged or has more than
+ * 64 MiB, because packing holds a stream whole. A metadata stream with no filter stays in clear, because programs
+ * that do not read PDF look for it in the file (14.3.2).
  */
 public class PdfSaveOptions(
     public val compression: PdfCompression = PdfCompression.Keep,

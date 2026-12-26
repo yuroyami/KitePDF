@@ -184,30 +184,36 @@ public object PdfObjectWriter {
     }
 
     private fun writeStream(stream: PdfStream, out: ByteArrayBuilder) {
+        val bytes = stream.rawBytes
+        writeStreamStart(stream.dict, bytes.size.toLong(), out)
+        out.append(bytes)
+        out.ascii("\nendstream")
+    }
+
+    /** The dictionary of a stream of [length] bytes, up to the first of them. */
+    internal fun writeStreamStart(dict: PdfDictionary, length: Long, out: ByteArrayBuilder) {
         // /Length must reflect the actual payload; overwrite whatever was there
         // (including an indirect reference, which would dangle once relocated).
         // Written inline (no map clone / PdfInt / PdfDictionary wrapper) while
         // emitting byte-identical output (Length keeps its original slot if present).
         out.ascii("<<")
         var wroteLength = false
-        for ((k, v) in stream.dict.map) {
+        for ((k, v) in dict.map) {
             out.byte(' '.code)
             writeName(k, out)
             out.byte(' '.code)
             if (k == "Length") {
-                out.appendLong(stream.rawBytes.size.toLong()); wroteLength = true
+                out.appendLong(length); wroteLength = true
             } else {
                 writeObject(v, out)
             }
         }
         if (!wroteLength) {
             out.byte(' '.code); writeName("Length", out); out.byte(' '.code)
-            out.appendLong(stream.rawBytes.size.toLong())
+            out.appendLong(length)
         }
         out.ascii(" >>")
         out.ascii("\nstream\n")
-        out.append(stream.rawBytes)
-        out.ascii("\nendstream")
     }
 
     /* ─── Low-level helpers ──────────────────────────────────────────────── */

@@ -48,10 +48,15 @@ internal class Encryptor(
         val dict = encryptDict(objNum, genNum, stream.dict)
         // The filter the stream names, as [Decryptor] reads it: a stream kept in clear by /Crypt
         // /Identity was written as ciphertext that said it was clear (#1108).
-        val bytes = handler.encrypt(objNum, genNum, stream.rawBytes, handler.methodOf(stream.dict), iv())
-        // /Length is recomputed from rawBytes by PdfObjectWriter, so the dict
+        // /Length is recomputed from the bytes by PdfObjectWriter, so the dict
         // needs no fixup for the AES IV + padding growth.
-        return PdfStream(dict, bytes)
+        val method = handler.methodOf(stream.dict)
+        val iv = iv()
+        return PdfStream(
+            dict,
+            body = { handler.encrypt(objNum, genNum, stream.rawBytes, method, iv) },
+            pieces = { handler.encrypt(objNum, genNum, stream.rawSource(), method, iv) },
+        )
     }
 
     private fun encryptDict(objNum: Long, genNum: Int, dict: PdfDictionary): PdfDictionary {
@@ -100,7 +105,7 @@ internal class Encryptor(
             val entries = LinkedHashMap(stream.dict.map)
             if (filter is PdfArray) entries["Filter"] = PdfArray(filter.drop(1)) else entries.remove("Filter")
             if (filter is PdfArray && parms is PdfArray) entries["DecodeParms"] = PdfArray(parms.drop(1)) else entries.remove("DecodeParms")
-            return PdfStream(PdfDictionary(entries)) { stream.rawBytes }
+            return stream.withDictionary(PdfDictionary(entries))
         }
 
         /**

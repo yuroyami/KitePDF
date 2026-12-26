@@ -1,5 +1,6 @@
 package io.github.yuroyami.kitepdf.parser
 
+import io.github.yuroyami.kitepdf.core.KiteByteSource
 import io.github.yuroyami.kitepdf.core.parser.IndirectResolver
 import io.github.yuroyami.kitepdf.core.parser.Lexer
 import io.github.yuroyami.kitepdf.core.parser.PdfArray
@@ -259,10 +260,14 @@ internal class Parser(
             // A source can start a stream past 2 GiB (#906), but its body becomes one array when it
             // is decoded, so a body that no array holds fails then, as damage, and not at parse time:
             // the object around it and every other object still read.
-            PdfStream(dict) {
-                if (length > MAX_BODY) throw PdfFormatException("Stream from $streamStart has $length bytes, more than an array holds")
-                origin.fork().apply { seek(streamStart) }.readBytes(length.toInt())
-            }
+            PdfStream(
+                dict,
+                body = {
+                    if (length > MAX_BODY) throw PdfFormatException("Stream from $streamStart has $length bytes, more than an array holds")
+                    origin.fork().apply { seek(streamStart) }.readBytes(length.toInt())
+                },
+                pieces = { BodySource(origin.fork(), streamStart, length) },
+            )
         } else {
             reader.seek(streamStart)
             PdfStream(dict, reader.readBytes((bodyEnd - streamStart).toInt()))
@@ -415,3 +420,14 @@ internal class Parser(
 
 /** An object as it appears in the body: number, generation, and the value. */
 public data class IndirectObject(val number: Long, val generation: Int, val value: PdfObject)
+
+/** The [size] bytes of the file of [reader] from [start], for [PdfStream.rawSource]. */
+private class BodySource(private val reader: ByteReader, private val start: Long, override val size: Long) : KiteByteSource {
+    override fun read(position: Long, into: ByteArray, offset: Int, length: Int): Int {
+        if (position >= size) return -1
+        val n = minOf(length.toLong(), size - position).toInt()
+        reader.seek(start + position)
+        reader.readBytes(n).copyInto(into, offset)
+        return n
+    }
+}

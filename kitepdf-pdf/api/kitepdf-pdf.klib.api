@@ -602,10 +602,13 @@ final class io.github.yuroyami.kitepdf.writer/PdfEditor { // io.github.yuroyami.
     final fun rotatePage(io.github.yuroyami.kitepdf.core.parser/PdfReference, kotlin/Int) // io.github.yuroyami.kitepdf.writer/PdfEditor.rotatePage|rotatePage(io.github.yuroyami.kitepdf.core.parser.PdfReference;kotlin.Int){}[0]
     final fun rotatePage(io.github.yuroyami.kitepdf/PdfPage, kotlin/Int) // io.github.yuroyami.kitepdf.writer/PdfEditor.rotatePage|rotatePage(io.github.yuroyami.kitepdf.PdfPage;kotlin.Int){}[0]
     final fun saveIncremental(): kotlin/ByteArray // io.github.yuroyami.kitepdf.writer/PdfEditor.saveIncremental|saveIncremental(){}[0]
+    final fun saveIncremental(io.github.yuroyami.kitepdf.core/KiteByteSink) // io.github.yuroyami.kitepdf.writer/PdfEditor.saveIncremental|saveIncremental(io.github.yuroyami.kitepdf.core.KiteByteSink){}[0]
     final fun saveLinearized(kotlin/Boolean = ...): kotlin/ByteArray // io.github.yuroyami.kitepdf.writer/PdfEditor.saveLinearized|saveLinearized(kotlin.Boolean){}[0]
     final fun saveRewritten(io.github.yuroyami.kitepdf.writer/PdfSaveOptions): kotlin/ByteArray // io.github.yuroyami.kitepdf.writer/PdfEditor.saveRewritten|saveRewritten(io.github.yuroyami.kitepdf.writer.PdfSaveOptions){}[0]
+    final fun saveRewritten(io.github.yuroyami.kitepdf.writer/PdfSaveOptions, io.github.yuroyami.kitepdf.core/KiteByteSink) // io.github.yuroyami.kitepdf.writer/PdfEditor.saveRewritten|saveRewritten(io.github.yuroyami.kitepdf.writer.PdfSaveOptions;io.github.yuroyami.kitepdf.core.KiteByteSink){}[0]
     final fun saveRewritten(kotlin/Boolean = ...): kotlin/ByteArray // io.github.yuroyami.kitepdf.writer/PdfEditor.saveRewritten|saveRewritten(kotlin.Boolean){}[0]
     final fun saveRewritten(kotlin/Boolean, kotlin/Boolean): kotlin/ByteArray // io.github.yuroyami.kitepdf.writer/PdfEditor.saveRewritten|saveRewritten(kotlin.Boolean;kotlin.Boolean){}[0]
+    final fun setAttachment(kotlin/String, io.github.yuroyami.kitepdf.core/KiteByteSource, kotlin/String? = ..., kotlin/String? = ..., io.github.yuroyami.kitepdf/PdfDate? = ..., kotlin/String? = ...) // io.github.yuroyami.kitepdf.writer/PdfEditor.setAttachment|setAttachment(kotlin.String;io.github.yuroyami.kitepdf.core.KiteByteSource;kotlin.String?;kotlin.String?;io.github.yuroyami.kitepdf.PdfDate?;kotlin.String?){}[0]
     final fun setAttachment(kotlin/String, kotlin/ByteArray, kotlin/String? = ..., kotlin/String? = ..., io.github.yuroyami.kitepdf/PdfDate? = ..., kotlin/String? = ...) // io.github.yuroyami.kitepdf.writer/PdfEditor.setAttachment|setAttachment(kotlin.String;kotlin.ByteArray;kotlin.String?;kotlin.String?;io.github.yuroyami.kitepdf.PdfDate?;kotlin.String?){}[0]
     final fun setButtonValue(io.github.yuroyami.kitepdf/PdfFormField, kotlin/String) // io.github.yuroyami.kitepdf.writer/PdfEditor.setButtonValue|setButtonValue(io.github.yuroyami.kitepdf.PdfFormField;kotlin.String){}[0]
     final fun setCheckbox(io.github.yuroyami.kitepdf/PdfFormField, kotlin/Boolean) // io.github.yuroyami.kitepdf.writer/PdfEditor.setCheckbox|setCheckbox(io.github.yuroyami.kitepdf.PdfFormField;kotlin.Boolean){}[0]
@@ -1029,8 +1032,18 @@ final class io.github.yuroyami.kitepdf/PdfAttachment { // io.github.yuroyami.kit
     final fun equals(kotlin/Any?): kotlin/Boolean // io.github.yuroyami.kitepdf/PdfAttachment.equals|equals(kotlin.Any?){}[0]
     final fun hashCode(): kotlin/Int // io.github.yuroyami.kitepdf/PdfAttachment.hashCode|hashCode(){}[0]
     final fun toString(): kotlin/String // io.github.yuroyami.kitepdf/PdfAttachment.toString|toString(){}[0]
+    final fun writeTo(io.github.yuroyami.kitepdf.core/KiteByteSink): io.github.yuroyami.kitepdf/PdfAttachmentCopy // io.github.yuroyami.kitepdf/PdfAttachment.writeTo|writeTo(io.github.yuroyami.kitepdf.core.KiteByteSink){}[0]
 
     final object Companion // io.github.yuroyami.kitepdf/PdfAttachment.Companion|null[0]
+}
+
+final class io.github.yuroyami.kitepdf/PdfAttachmentCopy { // io.github.yuroyami.kitepdf/PdfAttachmentCopy|null[0]
+    final val checksumMatches // io.github.yuroyami.kitepdf/PdfAttachmentCopy.checksumMatches|{}checksumMatches[0]
+        final fun <get-checksumMatches>(): kotlin/Boolean? // io.github.yuroyami.kitepdf/PdfAttachmentCopy.checksumMatches.<get-checksumMatches>|<get-checksumMatches>(){}[0]
+    final val isComplete // io.github.yuroyami.kitepdf/PdfAttachmentCopy.isComplete|{}isComplete[0]
+        final fun <get-isComplete>(): kotlin/Boolean // io.github.yuroyami.kitepdf/PdfAttachmentCopy.isComplete.<get-isComplete>|<get-isComplete>(){}[0]
+    final val size // io.github.yuroyami.kitepdf/PdfAttachmentCopy.size|{}size[0]
+        final fun <get-size>(): kotlin/Long // io.github.yuroyami.kitepdf/PdfAttachmentCopy.size.<get-size>|<get-size>(){}[0]
 }
 
 final class io.github.yuroyami.kitepdf/PdfCertificate { // io.github.yuroyami.kitepdf/PdfCertificate|null[0]
