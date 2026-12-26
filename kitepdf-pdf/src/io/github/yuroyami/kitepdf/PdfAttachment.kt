@@ -41,6 +41,18 @@ public data class PdfAttachment(
      */
     val bytesProvider: () -> ByteArray,
 ) {
+    /**
+     * [filename] as a name to save the file under. The PDF's author chose [filename], so it can name
+     * folders (7.11.2 allows a path), hold characters that Windows refuses, or be `CON.txt`.
+     *
+     * This one is the last part of that path, with `_` for each character that a file system refuses, and
+     * it has at most 255 bytes of UTF-8. A name that is too long loses the end of its stem and keeps its
+     * extension. Without a name it is `attachment`, with an extension that fits [mimeType]. Two attachments
+     * can have the same one.
+     */
+    public val portableFilename: String
+        get() = portableFileName(filename, mimeType)
+
     /** How many reads of the document's source have failed, so that [bytes] keeps no result of a failed one (#1053). */
     private var failedReads: () -> Int = { 0 }
 

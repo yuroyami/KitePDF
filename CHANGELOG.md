@@ -70,6 +70,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `signatureRequest` (#1391).
 - `EpubDocument.signatures` checks the signatures in `META-INF/signatures.xml` and says which files each one
   covers, and `EpubSigner` adds one (#1391).
+- `PdfAttachment.portableFilename` is a name for saving the attachment that Windows, macOS and Linux accept: no
+  folders, no character that Windows refuses, at most 255 bytes, and the extension stays (#1450).
 - `convertTo` saves a document of any format as PDF, XPS, EPUB, CBZ or SVG, with progress, cancellation and a
   report of the problems page by page (#1380).
 - `PdfBuilder.addPage` and `addDocument` take pages of any format that KitePDF opens, with their links, the

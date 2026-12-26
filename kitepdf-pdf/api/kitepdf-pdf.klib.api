@@ -976,6 +976,8 @@ final class io.github.yuroyami.kitepdf/PdfAttachment { // io.github.yuroyami.kit
         final fun <get-mimeType>(): kotlin/String? // io.github.yuroyami.kitepdf/PdfAttachment.mimeType.<get-mimeType>|<get-mimeType>(){}[0]
     final val name // io.github.yuroyami.kitepdf/PdfAttachment.name|{}name[0]
         final fun <get-name>(): kotlin/String // io.github.yuroyami.kitepdf/PdfAttachment.name.<get-name>|<get-name>(){}[0]
+    final val portableFilename // io.github.yuroyami.kitepdf/PdfAttachment.portableFilename|{}portableFilename[0]
+        final fun <get-portableFilename>(): kotlin/String // io.github.yuroyami.kitepdf/PdfAttachment.portableFilename.<get-portableFilename>|<get-portableFilename>(){}[0]
     final val size // io.github.yuroyami.kitepdf/PdfAttachment.size|{}size[0]
         final fun <get-size>(): kotlin/Long? // io.github.yuroyami.kitepdf/PdfAttachment.size.<get-size>|<get-size>(){}[0]
 

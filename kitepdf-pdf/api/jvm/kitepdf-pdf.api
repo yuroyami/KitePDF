@@ -406,6 +406,7 @@ public final class io/github/yuroyami/kitepdf/PdfAttachment {
 	public final fun getFilename ()Ljava/lang/String;
 	public final fun getMimeType ()Ljava/lang/String;
 	public final fun getName ()Ljava/lang/String;
+	public final fun getPortableFilename ()Ljava/lang/String;
 	public final fun getSize ()Ljava/lang/Long;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
