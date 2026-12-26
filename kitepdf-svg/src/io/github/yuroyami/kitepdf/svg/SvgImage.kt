@@ -3038,9 +3038,10 @@ public class SvgImage private constructor(
         internal const val MAX_RENDER_ELEMENTS = 500_000
 
         /** The region of a clip that hides everything. */
+        private val NOTHING = listOf(ClipRegion(KitePath(emptyList()), false))
+
         /** The boxes that count the stroke of an element (CSS Masking 1, 5.1). */
         private val STROKED = setOf("stroke-box", "border-box", "margin-box")
-        private val NOTHING = listOf(ClipRegion(KitePath(emptyList()), false))
 
         /** The most children of clip paths that the clip of one element reads, those of the clips on its children among them. */
         private const val MAX_CLIP_CHILDREN = 100_000
