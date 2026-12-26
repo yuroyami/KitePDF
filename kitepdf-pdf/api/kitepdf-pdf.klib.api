@@ -2958,6 +2958,10 @@ final object io.github.yuroyami.kitepdf/KitePDF { // io.github.yuroyami.kitepdf/
     final const val VERSION // io.github.yuroyami.kitepdf/KitePDF.VERSION|{}VERSION[0]
         final fun <get-VERSION>(): kotlin/String // io.github.yuroyami.kitepdf/KitePDF.VERSION.<get-VERSION>|<get-VERSION>(){}[0]
 
+    final var crypto // io.github.yuroyami.kitepdf/KitePDF.crypto|{}crypto[0]
+        final fun <get-crypto>(): io.github.yuroyami.archivekodec.crypto/CryptoProvider // io.github.yuroyami.kitepdf/KitePDF.crypto.<get-crypto>|<get-crypto>(){}[0]
+        final fun <set-crypto>(io.github.yuroyami.archivekodec.crypto/CryptoProvider) // io.github.yuroyami.kitepdf/KitePDF.crypto.<set-crypto>|<set-crypto>(io.github.yuroyami.archivekodec.crypto.CryptoProvider){}[0]
+
     final fun open(kotlin/ByteArray): io.github.yuroyami.kitepdf/PdfDocument // io.github.yuroyami.kitepdf/KitePDF.open|open(kotlin.ByteArray){}[0]
 }
 

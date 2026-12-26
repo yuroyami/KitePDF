@@ -1,5 +1,5 @@
 # The PDF handler. Its only runtime dependencies are kotlin-stdlib and kitepdf-core, which brings
-# ImageKodec for the image codecs and ArchiveKodec for compression. All common Kotlin, with no cinterop, so every target is on.
+# ImageKodec for the image codecs and ArchiveKodec for compression and AES. All common Kotlin, with no cinterop, so every target is on.
 
 product:
   type: kmp/lib
@@ -37,8 +37,8 @@ dependencies:
   - //kitepdf-core: exported
   # JPEG images packed again on a save. It comes with kitepdf-core anyway, as ArchiveKodec does.
   - $libs.imagekodec
-  # Compression of a save, file names for every system, and the ciphers of the platform.
-  - $libs.archivekodec
+  # Compression of a save, file names for every system, and AES. Exported, because KitePDF.crypto is one of its types.
+  - $libs.archivekodec: exported
 
 test-dependencies@jvm:
   - //kitepdf-difftest

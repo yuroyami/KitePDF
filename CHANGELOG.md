@@ -82,6 +82,8 @@ of single platforms, such as `kitepdf-iosarm64`, are gone. The `-jvm` and `-andr
   `signatureRequest` (#1391).
 - `EpubDocument.signatures` checks the signatures in `META-INF/signatures.xml` and says which files each one
   covers, and `EpubSigner` adds one (#1391).
+- An encrypted PDF opens, draws and saves with the AES of the platform on the JVM and Android, about three times
+  as fast for a scanned document. `KitePDF.crypto` takes another one, such as the AES of Apple platforms (#1447).
 - PDF streams with Brotli (`BrotliDecode`, the 2026 extension of the PDF Association) read everywhere: page
   content, fonts, images and object streams. A damaged one keeps its readable part (#1443).
 - `PdfEditor.saveRewritten` takes a `PdfSaveOptions`. `PdfCompression.Flate` writes the smallest file that every

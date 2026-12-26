@@ -50,6 +50,14 @@ val doc = PdfDocument.open(bytes, password = "secret")
 
 A `String` password goes in as UTF-8 first. When the UTF-8 bytes fail and the password has characters outside ASCII, KitePDF tries it once more as Latin-1, as MuPDF does. For any other encoding, pass the password as a `ByteArray`.
 
+The JVM and Android decrypt AES with the code of the platform. An encrypted PDF of 50 MB with 13 scanned pages took about 6 s to draw with the AES that KitePDF had before, and takes about 2 s now, on a busy machine. The other targets use Kotlin code. On Apple platforms, Linux and Windows, your app can add the AES of the system. Add the artifact `io.github.yuroyami:archivekodec-crypto`, and set it once at the start of the app:
+
+```kotlin
+import io.github.yuroyami.archivekodec.crypto.platform.CryptographyKotlinProvider
+
+KitePDF.crypto = CryptographyKotlinProvider()
+```
+
 With `allowInvalidPassword = true`, a wrong password does not throw. The document then opens with `isAuthenticated` set to false, and its text and images do not decode. `doc.isEncrypted` tells you whether a file has encryption at all.
 
 ### Permissions

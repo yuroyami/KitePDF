@@ -1,7 +1,9 @@
 public final class io/github/yuroyami/kitepdf/KitePDF {
 	public static final field INSTANCE Lio/github/yuroyami/kitepdf/KitePDF;
 	public static final field VERSION Ljava/lang/String;
+	public final fun getCrypto ()Lio/github/yuroyami/archivekodec/crypto/CryptoProvider;
 	public final fun open ([B)Lio/github/yuroyami/kitepdf/PdfDocument;
+	public final fun setCrypto (Lio/github/yuroyami/archivekodec/crypto/CryptoProvider;)V
 }
 
 public final class io/github/yuroyami/kitepdf/OpenFileKt {
