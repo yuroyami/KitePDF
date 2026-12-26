@@ -110,8 +110,8 @@ internal fun contentNodes(page: KitePage, strings: KiteViewerStrings): List<Page
             out += PageAccessNode(rect, textIn(text, rect) ?: annotation.uri ?: strings.link, AccessKind.LINK)
         }
         else -> for (link in runCatching { page.hyperlinks }.getOrDefault(emptyList())) {
-            // An EPUB link names its target by the last part of its href.
-            val name = link.href?.let { href -> href.substringAfterLast('/').ifEmpty { strings.link } } ?: link.uri ?: strings.link
+            // A link out of the book names its address, and one inside it the last part of its href.
+            val name = link.uri ?: link.href?.substringAfterLast('/')?.ifEmpty { null } ?: strings.link
             out += PageAccessNode(link.rect, textIn(text, link.rect) ?: pictureIn(out, link.rect) ?: name, AccessKind.LINK)
         }
     }
