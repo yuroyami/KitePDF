@@ -43,15 +43,17 @@ class PackedSaveCorpusTest {
         return IntArray(width * height) { raster[it % width, it / width] }
     }
 
-    private fun assertSamePages(before: ByteArray, after: ByteArray, what: String) {
+    /** Draws every page of both files, and answers how many there are. */
+    private fun assertSamePages(before: ByteArray, after: ByteArray, what: String): Int {
         val old = PdfDocument.open(before)
         val new = PdfDocument.open(after)
         assertEquals(old.pageCount, new.pageCount, what)
-        for (i in CorpusSelection.Pages(maxPages = PAGES, allPages = false).indices(old.pageCount)) {
-            val expected = runCatching { raster(old.pages[i]) }.getOrNull()
-            assertContentEquals(expected, runCatching { raster(new.pages[i]) }.getOrNull(), "$what, page $i")
+        for (i in 0 until old.pageCount) {
+            // A page that does not draw fails the test, or two that fail alike would count as the same.
+            assertContentEquals(raster(old.pages[i]), raster(new.pages[i]), "$what, page $i")
             assertEquals(old.pages[i].extractText(), new.pages[i].extractText(), "$what, page $i")
         }
+        return old.pageCount
     }
 
     private fun <T> withFile(bytes: ByteArray, block: (File) -> T): T {
@@ -75,35 +77,43 @@ class PackedSaveCorpusTest {
     fun the_smallest_save_makes_no_file_larger_and_changes_no_page() {
         var before = 0L
         var after = 0L
+        var pages = 0
         for (document in documents()) {
             val file = document.file.readBytes()
-            val doc = PdfDocument.openOrNull(file) ?: continue
+            val doc = PdfDocument.open(file)
             val packed = doc.edit().saveRewritten(smallest)
             println("PackedSave: ${document.name}: ${file.size} -> ${packed.size}, plain ${PdfDocument.open(file).edit().saveRewritten().size}")
             assertTrue(packed.size <= file.size, "${document.name}: ${file.size} -> ${packed.size}")
-            assertSamePages(file, packed, document.name)
+            pages += assertSamePages(file, packed, document.name)
             before += file.size
             after += packed.size
         }
-        println("PackedSave: $before -> $after")
+        println("PackedSave: ${documents().size} files with $pages pages, $before -> $after")
     }
 
     @Test
     fun mupdf_and_pdfium_draw_packed_photos_as_before() {
         val oracles = listOf(MuPdfOracle, PdfiumOracle).onEach { oracle -> oracle.takeIf { it.available }.orOracle(oracle.describe()) }
-        for (name in PHOTOS) {
-            val file = document(name)
-            val doc = PdfDocument.open(file.readBytes())
+        var pages = 0
+        val packedFiles = ArrayList<String>()
+        for (document in documents()) {
+            val doc = PdfDocument.open(document.file.readBytes())
+            if (doc.pages.none { page -> page.images().any { it.encoded() != null } }) continue
             val plain = doc.edit().saveRewritten()
-            val page = doc.pages.indexOfFirst { page -> page.images().any { it.encoded() != null } }
-            assertTrue(page >= 0, "$name has no photo")
             for (packing in listOf(PdfJpegPacking.Baseline, PdfJpegPacking.Progressive)) {
-                val packed = PdfDocument.open(file.readBytes()).edit().saveRewritten(PdfSaveOptions(jpegs = packing))
-                assertTrue(packed.size < plain.size, "$name: ${plain.size} -> ${packed.size}")
-                println("PackedSave: $name, $packing: ${plain.size} -> ${packed.size}")
-                withFile(packed) { after -> for (oracle in oracles) assertSameIn(oracle, file, after, page + 1) }
+                val packed = PdfDocument.open(document.file.readBytes()).edit().saveRewritten(PdfSaveOptions(jpegs = packing))
+                assertTrue(packed.size <= plain.size, "${document.name}: ${plain.size} -> ${packed.size}")
+                println("PackedSave: ${document.name}, $packing: ${plain.size} -> ${packed.size}, ${doc.pageCount} pages")
+                // Equal in size only when no JPEG got smaller, and then every image has its old bytes.
+                if (packed.size == plain.size) continue
+                packedFiles += document.name
+                withFile(packed) { after ->
+                    for (oracle in oracles) for (page in 1..doc.pageCount) { assertSameIn(oracle, document.file, after, page); pages++ }
+                }
             }
         }
+        assertTrue(packedFiles.containsAll(PHOTOS), "$packedFiles")
+        println("PackedSave: $pages pages of ${packedFiles.distinct().size} files with photos drawn alike by MuPDF and PDFium")
     }
 
     @Test
@@ -147,10 +157,7 @@ class PackedSaveCorpusTest {
     }
 
     private companion object {
-        /** Pages of each document that are drawn. */
-        const val PAGES = 4
-
-        /** Files with JPEG images. */
+        /** Files whose JPEG images get smaller. */
         val PHOTOS = listOf("public-joss-10131", "public-verapdf-device-cmyk", "public-wikimedia-editing-arabic-wikipedia")
 
         /** Files with embedded fonts and images. */
