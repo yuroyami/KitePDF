@@ -162,6 +162,8 @@ internal class OtherComicArchive(
     }
 
     private fun keep(name: String, bytes: ByteArray) {
+        // The sizes of these pages need no run of their own then (#1430).
+        solid?.note(name, bytes)
         if (bytes.size > AHEAD_BYTES) return
         ahead.remove(name)?.let { aheadBytes -= it.size }
         ahead[name] = bytes
@@ -186,7 +188,17 @@ internal class OtherComicArchive(
             } catch (e: Exception) {
                 throw failure("cannot read the pages of this $kind archive", e)
             }
-            if (name == first && pages.count { it in blocks } > 1) solid = SolidPages(this, pages.filter { it in blocks }).also { it.know(first, bytes) }
+            if (name == first && pages.count { it in blocks } > 1) solid = SolidPages(this, pages.filter { it in blocks }).also { solid ->
+                solid.know(first, bytes)
+                lock.withLock {
+                    for ((page, file) in ahead) solid.note(page, file)
+                    // The reader holds the small block that it decoded for the first page, so its other pages are at hand.
+                    val block = blocks[first]
+                    if (kind == "7z" && block != null && blockSizes.getValue(block) <= SMALL_BLOCK) {
+                        for (page in pages) if (blocks[page] == block && !solid.isKnown(page)) runCatching { solid.note(page, reader.readPrefix(entries.getValue(page), HEADER_BYTES)) }
+                    }
+                }
+            }
         }
     }
 

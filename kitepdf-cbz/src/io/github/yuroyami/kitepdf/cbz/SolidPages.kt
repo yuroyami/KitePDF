@@ -68,6 +68,11 @@ internal class SolidPages(private val archive: OtherComicArchive, private val pa
     /** Notes the size of [name], whose [bytes] are here anyway. */
     fun know(name: String, bytes: ByteArray) = store(name, ImageDims.ofPage(bytes) ?: decodedSize(bytes))
 
+    /** Notes the size of [name] when the start of its [bytes] gives it, for a page that was decoded on the way to another one. */
+    fun note(name: String, bytes: ByteArray) {
+        if (name in this && !isKnown(name)) ImageDims.ofPage(bytes)?.let { store(name, it) }
+    }
+
     fun isKnown(name: String): Boolean = results.withLock { name in sizes }
 
     operator fun contains(name: String): Boolean = name in inBlocks

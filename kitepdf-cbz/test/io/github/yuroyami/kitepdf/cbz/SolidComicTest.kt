@@ -42,10 +42,12 @@ class SolidComicTest {
             val comic = CbzDocument.open(source)
             assertTrue(comic.hasSharedPages, what)
             assertTrue(comic.pages[0].isSizeKnown, "$what: the first page waits for no run")
-            assertFalse(comic.pages[1].isSizeKnown, what)
+            // Opening a 7z decodes the block of the first page whole, and the sizes of its pages come with it (#1430).
+            assertEquals(what.startsWith("7z"), comic.pages[1].isSizeKnown, what)
             source.fetched = 0
             assertEquals(List(14) { 100.0 + it to 700.0 }, comic.pages.map { it.displayWidth to it.displayHeight }, what)
             assertTrue(source.fetched <= bytes.size * 11L / 10, "$what: ${source.fetched} bytes read of a file of ${bytes.size}")
+            if (what == "7z") assertEquals(0, source.fetched, "no second run")
             assertTrue(comic.pages.all { it.isSizeKnown }, what)
         }
     }
