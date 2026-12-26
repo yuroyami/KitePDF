@@ -43,6 +43,9 @@ test-dependencies@jvm:
   - //kitepdf-hyphenation
   - //kitepdf-difftest
 
+test-dependencies@macosArm64:
+  - //kitepdf-svg
+
 test-dependencies@android:
   - $libs.robolectric
 

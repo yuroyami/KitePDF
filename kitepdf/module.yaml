@@ -44,6 +44,8 @@ aliases:
   - posixFile: [ linuxX64, linuxArm64, mingwX64, androidNativeArm32, androidNativeArm64, androidNativeX86, androidNativeX64 ]
   - posixLp64: [ linuxX64, linuxArm64, androidNativeArm64, androidNativeX64 ]
   - posixIlp32: [ androidNativeArm32, androidNativeX86 ]
+  # The two targets whose KiteFileSource reads a java.io.File. Tests only.
+  - javaFiles: [ jvm, android ]
 
 # Re-export every handler, so consumers see their whole API.
 dependencies:

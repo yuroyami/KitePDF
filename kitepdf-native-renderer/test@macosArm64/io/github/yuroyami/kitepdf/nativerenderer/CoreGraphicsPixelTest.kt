@@ -10,6 +10,7 @@ import io.github.yuroyami.kitecanvas.vector.KiteBlendMode
 import io.github.yuroyami.kitepdf.core.render.KiteImageData
 import io.github.yuroyami.kitecanvas.vector.KiteMatrix
 import io.github.yuroyami.kitepdf.core.render.RgbColor
+import io.github.yuroyami.kitepdf.svg.SvgDocument
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.addressOf
 import kotlinx.cinterop.usePinned
@@ -154,6 +155,17 @@ class CoreGraphicsPixelTest {
                 canvas.popClip()
             }
             for ((x, y) in listOf(2 to 2, 20 to 10, 38 to 38)) assertEquals(Triple(255, 255, 255), pixels.px(x, y), "$name, even-odd $evenOdd")
+        }
+    }
+    /** An SVG clip path without an area is such an empty path. */
+    @Test
+    fun an_svg_with_an_empty_clip_path_hides_its_element() {
+        val clip = "<clipPath id=\"c\"><rect width=\"0\" height=\"40\"/></clipPath>"
+        for ((use, color) in listOf(" clip-path=\"url(#c)\"" to Triple(255, 255, 255), "" to Triple(255, 0, 0))) {
+            val svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"40\" height=\"40\">$clip<rect width=\"40\" height=\"40\" fill=\"red\"$use/></svg>"
+            val page = SvgDocument.open(svg.encodeToByteArray()).pages[0]
+            val pixels = render { page.renderTo(it, KiteMatrix.IDENTITY) }
+            assertEquals(color, pixels.px(15, 15), "clip '$use'")
         }
     }
 }
