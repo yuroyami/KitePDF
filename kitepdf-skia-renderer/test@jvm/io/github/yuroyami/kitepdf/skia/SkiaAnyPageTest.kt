@@ -78,11 +78,12 @@ class SkiaAnyPageTest {
     @Test
     fun a_theme_colours_a_pdf_page_too() {
         val any: KitePage = pdfPage
-        val dark = pixels(PdfPageRasterizer.renderToImage(any, theme = ReaderTheme.Dark))
-        assertNotEquals(pixels(PdfPageRasterizer.renderToImage(any)).toList(), dark.toList())
+        fun dark() = PdfPageRasterizer.renderToImage(any, theme = ReaderTheme.Dark)
+        assertNotEquals(pixels(PdfPageRasterizer.renderToImage(any)).toList(), pixels(dark()).toList())
         val paper = ReaderTheme.Dark.background
-        // BGRA, the first pixel of the page.
-        assertEquals(listOf(paper.b, paper.g, paper.r).map { (it * 255 + 0.5).toInt() }, dark.take(3).map { it.toInt() and 255 })
+        // The bytes of a pixel are BGRA or RGBA, as the platform has it, so Skia reads the colour.
+        val first = dark().use { image -> Bitmap.makeFromImage(image).use { it.getColor(0, 0) } }
+        assertEquals(listOf(paper.r, paper.g, paper.b).map { (it * 255 + 0.5).toInt() }, listOf(first shr 16 and 255, first shr 8 and 255, first and 255))
     }
 
     @Test

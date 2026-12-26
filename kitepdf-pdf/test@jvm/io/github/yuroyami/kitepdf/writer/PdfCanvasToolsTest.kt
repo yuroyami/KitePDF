@@ -74,7 +74,8 @@ class PdfCanvasToolsTest {
         for (row in rows) assertTrue(Regex("CID Type 0C +Identity-H +yes yes yes").containsMatchIn(row), row)
         for ((i, scene) in CanvasScenes.all.withIndex()) {
             val text = scene.text ?: continue
-            val read = Oracles.run("pdftotext", "-f", "${i + 1}", "-l", "${i + 1}", pdf.path, "-").text
+            // In the order of the file. Without -raw, Poppler sorts by place and can put an accent before its letter.
+            val read = Oracles.run("pdftotext", "-raw", "-f", "${i + 1}", "-l", "${i + 1}", pdf.path, "-").text
             // Poppler puts marks of direction around a line that runs right to left.
             assertEquals(text.filterNot(Char::isWhitespace), read.filterNot { it.isWhitespace() || it in '\u200E'..'\u200F' || it in '\u202A'..'\u202E' }, scene.name)
         }
