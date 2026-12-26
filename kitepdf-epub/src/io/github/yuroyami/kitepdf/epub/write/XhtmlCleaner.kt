@@ -232,22 +232,34 @@ internal class XhtmlCleaner(private val converted: Boolean) {
 
     /** Moves the style sheets that stand in the body to the head, where HTML has them. */
     private fun moveToHead(body: XmlElement, head: XmlElement) {
-        for (e in body.descendants().toList()) {
+        val sheets = ArrayList<XmlElement>()
+        val out = LinkedHashSet<XmlNode>()
+        for (e in body.descendants()) {
             val name = e.localName
             val sheet = name == "link" && "stylesheet" in e["rel"].orEmpty().lowercase() && !e["href"].isNullOrBlank()
-            if (name == "style" && !insideForeign(e) || sheet) {
-                e.remove()
-                if (name == "style" && converted) e.text = CssEdit.clean(e.text)
-                if (name == "style" && e.text.isBlank()) continue
-                cleanAttributes(e)
-                head.append(e, ownLine = true)
-            } else if (name == "title" && !insideForeign(e) || name == "base" || name == "link" && e["itemprop"] == null || name == "meta" && e["itemprop"] == null) e.remove()
+            if (name == "style" && !insideForeign(e, out) || sheet) {
+                sheets += e
+                out += e
+            } else if (name == "title" && !insideForeign(e, out) || name == "base" || name == "link" && e["itemprop"] == null || name == "meta" && e["itemprop"] == null) out += e
+        }
+        // Each parent is filled again once, since to take out the parts one by one takes the longer the more there are.
+        for (parent in out.mapTo(LinkedHashSet()) { it.parent!! }) {
+            val rest = parent.children.filter { it !in out }
+            parent.clear()
+            for (n in rest) parent.append(n)
+        }
+        for (e in sheets) {
+            if (e.localName == "style" && converted) e.text = CssEdit.clean(e.text)
+            if (e.localName == "style" && e.text.isBlank()) continue
+            cleanAttributes(e)
+            head.append(e, ownLine = true)
         }
     }
 
-    private fun insideForeign(e: XmlElement): Boolean {
+    /** Whether [e] is in a drawing or a formula. What is around a part of [out] does not count, as that part leaves it. */
+    private fun insideForeign(e: XmlElement, out: Set<XmlNode>): Boolean {
         var p = e.parent
-        while (p != null) { if (p.localName == "svg" || p.localName == "math") return true; p = p.parent }
+        while (p != null && p !in out) { if (p.localName == "svg" || p.localName == "math") return true; p = p.parent }
         return false
     }
 
@@ -394,15 +406,20 @@ internal class XhtmlCleaner(private val converted: Boolean) {
     private fun unwrap(e: XmlElement, place: Place) {
         val parent = e.parent ?: return
         val inside = e.children.toList()
-        for (n in inside) { n.remove(); parent.insertBefore(n, e) }
-        e.remove()
+        val only = inside.singleOrNull()
+        if (only != null) {
+            only.remove()
+            e.replaceWith(only)
+        } else {
+            for (n in inside) { n.remove(); parent.insertBefore(n, e) }
+            e.remove()
+        }
         for (n in inside) if (n is XmlElement && n.parent === parent) element(n, place)
     }
 
     private fun wrap(nodes: List<XmlNode>, tag: String): XmlElement {
         val made = XmlElement(tag)
-        val home = nodes.first().parent!!
-        home.insertBefore(made, nodes.first())
+        nodes.first().replaceWith(made)
         for (n in nodes) { n.remove(); made.append(n) }
         return made
     }
