@@ -31,6 +31,7 @@ import io.github.yuroyami.kitepdf.epub.css.StyleResolver
 import io.github.yuroyami.kitepdf.epub.css.TextTransform
 import io.github.yuroyami.kitepdf.epub.css.WhiteSpaceMode
 import io.github.yuroyami.kitepdf.epub.css.WordBreak
+import io.github.yuroyami.kitepdf.epub.css.isAsciiWhitespace
 import io.github.yuroyami.kitepdf.core.render.KiteImageData
 
 /**
@@ -139,7 +140,7 @@ internal class BoxBuilder(
         outer: BuildFrame? = null,
     ) {
         private val children = ArrayList<LayoutBox>()
-        private val inl = Inline()
+        private val inl = Inline(style)
 
         /** The style of the block's first line, until that has come, or null (#1188). */
         private var firstLine: ComputedStyle? = null
@@ -937,6 +938,16 @@ internal class BoxBuilder(
         return false
     }
 
+    /** Whether the inline-block [el] holds nothing and still takes room, by its size, its padding or a border (CSS 2.1, 10.3.9 and 10.6.6). */
+    private fun isEmptyBox(el: KiteXmlNode.Element, ancestors: List<KiteXmlNode.Element>, style: ComputedStyle): Boolean {
+        for (c in el.children) if (c is KiteXmlNode.Element || (c is KiteXmlNode.Text && !c.text.all(::isAsciiWhitespace))) return false
+        val sizes = listOf(style.widthPt, style.heightPt, style.minWidthPt, style.minHeightPt)
+        val around = listOf(style.paddingTopPt, style.paddingRightPt, style.paddingBottomPt, style.paddingLeftPt) +
+            listOf(style.borderTop, style.borderRight, style.borderBottom, style.borderLeft).map { it.effective }
+        if (sizes.none { it != null && it > 0.0 } && around.none { it > 0.0 }) return false
+        return !resolver.mayGenerate(el, ancestors)
+    }
+
     private fun processInline(
         el: KiteXmlNode.Element,
         style: ComputedStyle,
@@ -967,7 +978,7 @@ internal class BoxBuilder(
         // of the line, it is a block formatting context of its own that sits on the line as one
         // cell (CSS 2.1, 9.2.4 and 10.3.9).
         val inlineBlock = style.display == Display.INLINE_BLOCK && style.cssFloat == CssFloat.NONE && !inl.inBox
-        val hasBlocks = inlineBlock && hasBlockContent(el, ancestors, style)
+        val hasBlocks = inlineBlock && (hasBlockContent(el, ancestors, style) || isEmptyBox(el, ancestors, style))
         val blockContent = hasBlocks && el.tag != "ruby"
         val atom = if (inlineBlock && !hasBlocks) InlineBox(style) else null
         val background = inl.beginBackground(if (atom == null && !blockContent) style.backgroundColor else null)
@@ -1267,8 +1278,8 @@ internal class BoxBuilder(
         }
     }
 
-    /** Per-block inline-run accumulator with HTML whitespace collapsing. */
-    private class Inline {
+    /** Per-block inline-run accumulator with HTML whitespace collapsing. [block] is the style of the block when it is an element of its own. */
+    private class Inline(private val block: ComputedStyle? = null) {
         private var runs = ArrayList<InlineRun>()
         private var pendingSpace = false
         private var pendingSpaceRun: InlineRun? = null
@@ -1778,8 +1789,8 @@ internal class BoxBuilder(
             overline = style.overline,
             emphasis = emphasisOf(style),
             combineGroup = combineGroup,
-            // An inline-block's box paints its own background, around its padding too (#840).
-            backgroundColor = style.backgroundColor.takeIf { style.display == Display.INLINE || (style.display == Display.INLINE_BLOCK && box == null) }
+            // An inline-block's box paints its own background, around its padding too (#840), and so does one laid out as a block.
+            backgroundColor = style.backgroundColor.takeIf { style.display == Display.INLINE || (style.display == Display.INLINE_BLOCK && box == null && style !== block) }
                 ?: backgroundColor,
             box = box,
         )

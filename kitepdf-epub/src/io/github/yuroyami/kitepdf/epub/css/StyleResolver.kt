@@ -466,6 +466,10 @@ internal class StyleResolver(
         return if (n.isFinite() && n > 0.0) "${n}px" else null
     }
 
+    /** Whether a rule declares a `content` before or after what [el] holds. It runs no counter, as [computePseudo] does. */
+    fun mayGenerate(el: KiteXmlNode.Element, ancestors: List<KiteXmlNode.Element>): Boolean =
+        listOf(beforeIndex, afterIndex).any { index -> matchedRules(index, el, ancestors).keys.any { order -> rules[order].declarations.any { it.property == "content" } } }
+
     /**
      * Generated content for [el]'s `::before`/`::after` ([side]), or null when
      * no rule with a usable `content:` applies. The pseudo's style inherits

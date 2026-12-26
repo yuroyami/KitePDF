@@ -314,6 +314,10 @@ class InlineBlockTest {
             val next = doc.pages[0].textContent().blocks.last().lines.last().bounds
             if (mode == "vertical-rl") assertTrue(next.right <= box[0] + 1e-6, "$mode '$content'") else assertTrue(next.left >= box[0] + 80.0 - 1e-6, "$mode '$content'")
         }
+        // An empty box runs along a line too, and its bottom stands on the baseline. One without a size shows nothing.
+        val empty = boxes("horizontal-tb", "<p>a<span style='display:inline-block;background:red;width:80pt;height:60pt'></span>b</p>").single()
+        assertEquals(listOf(80.0, 60.0), empty.drop(2).map { kotlin.math.round(it * 1e6) / 1e6 })
+        assertEquals(emptyList(), boxes("horizontal-tb", "<p>a<span style='display:inline-block;background:red'></span>b</p>"))
         // Across a line the two are as ever.
         val across = boxes("horizontal-tb", "<p>a<span style='display:inline-block;background:red;width:80pt;height:60pt'>b</span></p>").single()
         assertEquals(listOf(80.0, 60.0), across.drop(2).map { kotlin.math.round(it * 1e6) / 1e6 })
@@ -323,9 +327,13 @@ class InlineBlockTest {
     fun the_text_of_a_vertical_inline_block_starts_in_its_box() {
         for (mode in listOf("vertical-rl", "vertical-lr")) {
             val doc = EpubDocument.open(EpubFixtures.epub("<style>html{writing-mode:$mode}</style><div>前<span style='display:inline-block;width:80pt;padding:0 5pt'><div>字</div></span></div>"))
-            val lines = doc.pages[0].textContent().blocks.flatMap { it.lines }
-            // The baseline of the box's line is that of the line around it.
-            assertEquals(lines.first().bounds.let { (it.left + it.right) / 2 }, lines.last().bounds.let { (it.left + it.right) / 2 }, 12.0, mode)
+            val calls = RecordingCanvas().also { doc.pages[0].renderTo(it, io.github.yuroyami.kitecanvas.vector.KiteMatrix.IDENTITY) }.calls
+            val (outside, inside) = listOf("前", "字").map { text -> calls.filterIsInstance<RecordingCanvas.Call.Glyphs>().single { it.text == text }.textToDevice.e }
+            // The baseline of the box's line is that of the line around it, as in Chrome.
+            assertEquals(outside, inside, 0.01, mode)
+            // The line starts where the box does: at the right in vertical-rl, and at the left in vertical-lr.
+            val line = doc.pages[0].textContent().blocks.first().lines.first().bounds
+            if (mode == "vertical-rl") assertTrue(line.right - inside < 25.0, "$mode $line $inside") else assertTrue(inside - line.left < 25.0, "$mode $line $inside")
         }
     }
 }
