@@ -68,7 +68,7 @@ internal class KiteImageSamples private constructor(
             } else if (ink != null) {
                 JpegInk.decode(bytes, ink, reduction)
             } else {
-                val bitmap = ImageKodec.decodeReduced(bytes, reduction, target, cancellationCheck = decodeCheck())
+                val bitmap = ImageKodec.decodeReduced(bytes, reduction, colorTarget = target, cancellationCheck = decodeCheck())
                 Decoded(bitmap.width, bitmap.height, if (gray) bitmap.toGrayBytes() else bitmap.toRgbBytes())
             }
         } catch (cancelled: DecodeCancelled) {

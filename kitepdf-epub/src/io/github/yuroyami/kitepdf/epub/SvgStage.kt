@@ -1,7 +1,8 @@
 package io.github.yuroyami.kitepdf.epub
 
-import io.github.yuroyami.archivekodec.archive.zip.ZipMethod
+import io.github.yuroyami.archivekodec.archive.EntrySpec
 import io.github.yuroyami.archivekodec.archive.zip.ZipWriter
+import io.github.yuroyami.archivekodec.codec.CodecId
 import io.github.yuroyami.kitepdf.core.KiteRawApi
 import io.github.yuroyami.kitepdf.core.xml.KiteXmlNode
 import io.github.yuroyami.kitepdf.svg.SvgDocument
@@ -59,7 +60,7 @@ public object SvgScriptBook {
                 "META-INF/container.xml" to container.encodeToByteArray(),
                 "content.opf" to opf.encodeToByteArray(),
                 FILE to image.markup.encodeToByteArray(),
-            ).map { (name, bytes) -> ZipWriter.FileSpec(name, bytes, ZipMethod.STORED) },
+            ).map { (name, bytes) -> EntrySpec.file(name, bytes) { method = CodecId.STORE } },
         )
         return EpubDocument.open(zip).also { it.stage = SvgStage(image, loadScript) }
     }

@@ -24,7 +24,7 @@ public object KiteGzip {
 
     /** What [input] holds. An [InflateException] when it is damaged or holds more than [maxOutputBytes]. */
     public fun decode(input: ByteArray, maxOutputBytes: Int): ByteArray =
-        Flate.archive { ArchiveGzip.decompress(input, maxOutputBytes.toLong()) }
+        Flate.archive { ArchiveGzip.decompress(input, Flate.limits(maxOutputBytes)) }
 
     /**
      * The start of what [input] holds, to see what it is without unpacking all of it: what its first

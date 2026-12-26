@@ -133,8 +133,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The cryptography behind signatures moved to `kitepdf-core`. `Sha256` and `Sha512` are type aliases now, and
   the constructors of `KiteReadingItem` and `KiteViewerStrings` have one more parameter, so a library built
   against an earlier KitePDF must be built again (#1390, #1391).
-- `kitepdf-core` depends on ImageKodec 0.5.0, up from 0.4.0. `kitepdf-net` depends on Ktor 3.6.3, up from
-  3.6.2. `kitepdf-epub` depends on kotlinx.coroutines 1.12.0-rc01, up from 1.11.0.
+- `kitepdf-core` depends on ImageKodec 0.6.1, up from 0.4.0, and on ArchiveKodec 1.0.0-beta01, up from 0.2.0. A
+  JPEG that is cut off draws its readable part, and a fax with a damaged row keeps the rows after it when the
+  data marks where rows start. An app that uses ArchiveKodec itself must move to 1.0.0-beta01 too, because both
+  versions hold the same classes (#1430).
+- `kitepdf-javascript` depends on KiteJS 0.9.1, up from 0.8.0. On JS and Wasm, an app adds
+  `@js-joda/timezone` 3.2.1 in place of 2.23.0. The instruction budget now counts the work inside the built-in
+  functions, so a script reaches its limit sooner. A host function gets a `Date` as an `Instant`, a `Map` as a Map
+  and a `Set` as a List, which all came as an empty map before (#1430).
+- `kitepdf-net` depends on Ktor 3.6.3, up from 3.6.2. `kitepdf-epub` depends on kotlinx.coroutines 1.12.0-rc01, up from 1.11.0.
 - `kitepdf-core` uses the vector layer of KiteCanvas (`kitecanvas-vector` 0.4.0) for its geometry and its pure
   Kotlin rasterizer. KiteCanvas is the shared drawing library of the Kite libraries, and `kitepdf-core` exports
   it, because the public `KiteCanvas` interface takes its types.

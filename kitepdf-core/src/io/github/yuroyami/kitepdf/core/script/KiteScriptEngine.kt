@@ -43,7 +43,8 @@ public interface KiteScriptEngine : AutoCloseable {
      * arrive as Kotlin values (String, Double, Boolean, List, Map or null), and
      * the return value goes back the same way. Binary data crosses as a ByteArray:
      * an `ArrayBuffer`, a typed array or a `DataView` arrives as a copy of the
-     * bytes it views, and a returned ByteArray reaches the script as a `Uint8Array`.
+     * bytes it views, and a returned ByteArray reaches the script as a `Uint8Array`. KiteJS also
+     * gives a `Date` as an `Instant`, a `Map` as a Map and a `Set` as a List.
      */
     public fun defineFunction(name: String, function: (List<Any?>) -> Any?)
 

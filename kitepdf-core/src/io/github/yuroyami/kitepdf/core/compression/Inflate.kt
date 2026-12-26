@@ -1,6 +1,6 @@
 package io.github.yuroyami.kitepdf.core.compression
 
-import io.github.yuroyami.archivekodec.ArchiveException
+import io.github.yuroyami.archivekodec.base.ArchiveException
 import io.github.yuroyami.archivekodec.codec.deflate.Inflate as ArchiveInflate
 import io.github.yuroyami.archivekodec.codec.deflate.InflateOptions
 import io.github.yuroyami.archivekodec.codec.deflate.InflateResult

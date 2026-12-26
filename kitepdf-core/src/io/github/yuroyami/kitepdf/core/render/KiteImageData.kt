@@ -786,7 +786,7 @@ public class KiteImageData internal constructor(
                 Kind.JPEG -> decodeOrNull {
                     val jpeg = jpegOf(mask).bytes
                     if (reduction == 1) ImageKodec.decode(jpeg, cancellationCheck = decodeCheck())
-                    else ImageKodec.decodeReduced(jpeg, reduction, ColorTarget.Source, cancellationCheck = decodeCheck())
+                    else ImageKodec.decodeReduced(jpeg, reduction, colorTarget = ColorTarget.Source, cancellationCheck = decodeCheck())
                 }
                     ?.takeIf { it.width.toLong() * it.height <= MAX_MASK_SAMPLES }
                     ?.let { bm ->

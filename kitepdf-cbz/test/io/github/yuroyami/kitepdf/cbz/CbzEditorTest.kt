@@ -1,5 +1,6 @@
 package io.github.yuroyami.kitepdf.cbz
 
+import io.github.yuroyami.archivekodec.archive.EntrySpec
 import io.github.yuroyami.archivekodec.archive.tar.TarWriter
 import io.github.yuroyami.kitepdf.cbz.ArchiveFixtures.ArraySource
 import io.github.yuroyami.kitepdf.cbz.ArchiveFixtures.bmp
@@ -268,7 +269,7 @@ class CbzEditorTest {
         val files = arrayOf("p10.bmp" to bmp(10), "p2.bmp" to bmp(2), "notes.txt" to "hello".encodeToByteArray(), "ComicInfo.xml" to info.encodeToByteArray())
         val archives = mapOf(
             "RAR" to ArchiveFixtures.rar5(*files), "7z" to ArchiveFixtures.sevenZip(*files),
-            "TAR" to TarWriter.write(files.map { TarWriter.FileSpec(it.first, it.second) }),
+            "TAR" to TarWriter.write(files.map { EntrySpec.file(it.first, it.second) }),
         )
         for ((kind, bytes) in archives) {
             assertEquals(kind, CbzDocument.archiveKindOf(bytes))
@@ -289,7 +290,7 @@ class CbzEditorTest {
     @Test
     fun a_tar_with_dots_and_roots_in_its_names_becomes_a_clean_zip() {
         val tar = TarWriter.write(listOf("./b/1.bmp", "./b/2.bmp", "./ComicInfo.xml").mapIndexed { i, n ->
-            TarWriter.FileSpec(n, if (n.endsWith("xml")) "<ComicInfo><Title>Dot</Title></ComicInfo>".encodeToByteArray() else bmp(i + 1))
+            EntrySpec.file(n, if (n.endsWith("xml")) "<ComicInfo><Title>Dot</Title></ComicInfo>".encodeToByteArray() else bmp(i + 1))
         })
         val doc = CbzDocument.open(tar)
         val out = CbzDocument.open(doc.edit().apply { metadata { series = "S" } }.save())

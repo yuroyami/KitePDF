@@ -1,7 +1,9 @@
 package io.github.yuroyami.kitepdf.epub.convert
 
-import io.github.yuroyami.archivekodec.archive.zip.ZipMethod
+import io.github.yuroyami.archivekodec.archive.EntrySpec
 import io.github.yuroyami.archivekodec.archive.zip.ZipWriter
+import io.github.yuroyami.archivekodec.base.ArchiveException
+import io.github.yuroyami.archivekodec.codec.CodecId
 import io.github.yuroyami.kitepdf.core.kiteWarn
 import io.github.yuroyami.kitepdf.core.xml.XmlElement
 import io.github.yuroyami.kitepdf.epub.write.EpubMetadataEditor
@@ -121,10 +123,11 @@ internal class BookPackager(private val title: String, private val language: Str
          * left out with a warning, so one bad link does not lose the book.
          */
         fun storedZip(entries: List<Pair<String, ByteArray>>): ByteArray {
-            fun spec(entry: Pair<String, ByteArray>) = ZipWriter.FileSpec(entry.first, entry.second, ZipMethod.STORED)
+            fun spec(entry: Pair<String, ByteArray>) = EntrySpec.file(entry.first, entry.second) { method = CodecId.STORE }
             return try {
                 ZipWriter.write(entries.map(::spec))
-            } catch (_: IllegalArgumentException) {
+            } catch (e: Exception) {
+                if (e !is ArchiveException && e !is IllegalArgumentException) throw e
                 val kept = entries.filter { entry ->
                     runCatching { ZipWriter.write(listOf(spec(entry.first to ByteArray(0)))) }.isSuccess.also { ok ->
                         if (!ok) kiteWarn { "book: the entry name '${entry.first}' cannot go in a ZIP and is left out" }

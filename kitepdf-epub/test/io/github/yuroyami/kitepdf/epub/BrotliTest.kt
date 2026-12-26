@@ -1,6 +1,6 @@
 package io.github.yuroyami.kitepdf.epub
 
-import io.github.yuroyami.archivekodec.ArchiveException
+import io.github.yuroyami.archivekodec.base.ArchiveException
 import io.github.yuroyami.archivekodec.security.DecompressionBombException
 import io.github.yuroyami.kitepdf.epub.brotli.Brotli
 import kotlin.test.Test

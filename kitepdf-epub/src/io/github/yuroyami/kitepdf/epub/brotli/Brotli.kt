@@ -1,6 +1,6 @@
 package io.github.yuroyami.kitepdf.epub.brotli
 
-import io.github.yuroyami.archivekodec.ArchiveKodec
+import io.github.yuroyami.archivekodec.Codecs
 import io.github.yuroyami.archivekodec.security.ArchiveLimits
 
 /**
@@ -18,6 +18,6 @@ internal object Brotli {
             maxUncompressedBytes = maxOutputBytes.toLong()
             maxCompressionRatio = Int.MAX_VALUE
         }
-        return ArchiveKodec.brotli.decompress(input, limits)
+        return Codecs.BROTLI.decompress(input, limits)
     }
 }

@@ -1,6 +1,6 @@
 package io.github.yuroyami.kitepdf.core.filters
 
-import io.github.yuroyami.archivekodec.ArchiveException
+import io.github.yuroyami.archivekodec.base.ArchiveException
 import io.github.yuroyami.archivekodec.codec.packbits.PackBits
 import io.github.yuroyami.archivekodec.codec.packbits.PackBitsOptions
 import io.github.yuroyami.archivekodec.security.ArchiveLimits
@@ -312,12 +312,8 @@ public object RunLengthFilter : PdfFilter {
 
     /** ArchiveKodec's `PackBits` decodes it, with the length byte 128 as the end of the data. */
     override fun decode(input: ByteArray, params: PdfDictionary?): ByteArray {
-        val options = PackBitsOptions.PDF_RUN_LENGTH.copy {
-            limits = FilterChain.archiveLimits()
-            keepPartialOutput = true
-        }
         return try {
-            val result = PackBits.decode(input, options)
+            val result = PackBits.decode(input, PackBitsOptions.PDF_RUN_LENGTH, limits = FilterChain.archiveLimits(), keepPartialOutput = true)
             result.error?.let { warnPartial(name, it.message, result.output.size) }
             result.output
         } catch (e: ArchiveException) {

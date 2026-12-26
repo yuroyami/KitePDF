@@ -1,6 +1,6 @@
 package io.github.yuroyami.kitepdf.epub.convert
 
-import io.github.yuroyami.archivekodec.ArchiveException
+import io.github.yuroyami.archivekodec.base.ArchiveException
 import io.github.yuroyami.archivekodec.codec.huffcdic.HuffCdic
 import io.github.yuroyami.archivekodec.codec.palmdoc.PalmDoc
 import io.github.yuroyami.kitepdf.core.compression.Inflate

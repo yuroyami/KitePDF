@@ -1,8 +1,9 @@
 package io.github.yuroyami.kitepdf.cbz
 
-import io.github.yuroyami.archivekodec.ArchiveException
+import io.github.yuroyami.archivekodec.base.ArchiveException
 import io.github.yuroyami.archivekodec.ArchiveKodec
 import io.github.yuroyami.archivekodec.archive.ArchiveEntry
+import io.github.yuroyami.archivekodec.archive.ArchiveOpenOptions
 import io.github.yuroyami.archivekodec.archive.ArchiveReader
 import io.github.yuroyami.archivekodec.archive.RandomAccessSource
 import io.github.yuroyami.archivekodec.security.ArchiveLimits
@@ -60,13 +61,15 @@ internal class OtherComicArchive private constructor(private val reader: Archive
 
     /**
      * Throws [KiteFormatException] when [name] cannot be read, with ArchiveKodec's reason. A RAR 4
-     * archive with compressed entries, for example, lists its pages but cannot decode them.
+     * archive with compressed entries, for example, lists its pages but cannot decode them. It reads
+     * the page in full, because the reader keeps the block of a solid archive only for such a read, and
+     * the headers of the pages after it then come from that block.
      */
     fun requireReadable(name: String, kind: String) {
         val e = entries[name] ?: return
         lock.withLock {
             try {
-                reader.readPrefix(e, 16)
+                reader.read(e)
             } catch (x: ArchiveException) {
                 throw KiteFormatException("cannot read the pages of this $kind archive: ${x.message}")
             }
@@ -75,15 +78,15 @@ internal class OtherComicArchive private constructor(private val reader: Archive
 
     companion object {
         /** Per-entry ceiling, the same as the ZIP reader's default (128 MiB). Names are never written to disk. */
-        private val LIMITS = ArchiveLimits {
-            maxUncompressedBytes = ZipReader.DEFAULT_MAX_ENTRY_BYTES.toLong()
+        private val OPTIONS = ArchiveOpenOptions {
+            limits = ArchiveLimits { maxUncompressedBytes = ZipReader.DEFAULT_MAX_ENTRY_BYTES.toLong() }
             rejectUnsafeNames = false
         }
 
-        fun open(bytes: ByteArray, kind: String): OtherComicArchive = open(kind) { ArchiveKodec.open(bytes, LIMITS) }
+        fun open(bytes: ByteArray, kind: String): OtherComicArchive = open(kind) { ArchiveKodec.open(bytes, OPTIONS) }
 
         fun open(source: KiteByteSource, kind: String): OtherComicArchive =
-            open(kind) { ArchiveKodec.open(SourceAdapter(source), LIMITS) }
+            open(kind) { ArchiveKodec.open(SourceAdapter(source), OPTIONS) }
 
         private inline fun open(kind: String, reader: () -> ArchiveReader): OtherComicArchive = try {
             OtherComicArchive(reader())

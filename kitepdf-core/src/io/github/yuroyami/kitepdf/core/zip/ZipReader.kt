@@ -1,5 +1,6 @@
 package io.github.yuroyami.kitepdf.core.zip
 
+import io.github.yuroyami.archivekodec.Codecs
 import io.github.yuroyami.archivekodec.archive.ArchiveEntry
 import io.github.yuroyami.archivekodec.archive.ArchiveNameDecoder
 import io.github.yuroyami.archivekodec.archive.ArchiveOpenOptions
@@ -122,11 +123,13 @@ public class ZipReader private constructor(
             this.limits = ArchiveLimits {
                 maxUncompressedBytes = maxEntryBytes.toLong()
                 maxEntries = this@ZipReader.maxEntries
-                // Names are looked up, never written to disk, so an odd name is no danger here.
-                rejectUnsafeNames = false
-                rejectDuplicateNames = false
             }
+            // Names are looked up, never written to disk, so an odd name is no danger here.
+            rejectUnsafeNames = false
+            rejectDuplicateNames = false
             nameDecoder = ArchiveNameDecoder.UTF8_OR_CP437
+            // Without it the reader takes stored, DEFLATE and Deflate64 entries only.
+            codecs = Codecs.REGISTRY
             crcPolicy = CrcPolicy.LENIENT
             crcMismatchListener = CrcMismatchListener { _, _, _ -> crcMismatch = true }
         },

@@ -1,6 +1,6 @@
 package io.github.yuroyami.kitepdf.core.filters
 
-import io.github.yuroyami.archivekodec.ArchiveException
+import io.github.yuroyami.archivekodec.base.ArchiveException
 import io.github.yuroyami.archivekodec.codec.lzw.Lzw
 import io.github.yuroyami.archivekodec.codec.lzw.LzwOptions
 import io.github.yuroyami.kitepdf.core.PdfFormatException
@@ -29,13 +29,9 @@ internal object LzwFilter : PdfFilter {
     }
 
     private fun decompress(input: ByteArray, earlyChange: Int): ByteArray {
-        val options = LzwOptions {
-            this.earlyChange = earlyChange != 0
-            limits = FilterChain.archiveLimits()
-            keepPartialOutput = true
-        }
+        val options = LzwOptions { this.earlyChange = earlyChange != 0 }
         return try {
-            val result = Lzw.decode(input, options)
+            val result = Lzw.decode(input, options, limits = FilterChain.archiveLimits(), keepPartialOutput = true)
             result.error?.let { warnPartial(name, it.message, result.output.size) }
             result.output
         } catch (e: ArchiveException) {

@@ -1,5 +1,6 @@
 package io.github.yuroyami.kitepdf.cbz
 
+import io.github.yuroyami.archivekodec.archive.EntrySpec
 import io.github.yuroyami.archivekodec.archive.tar.TarWriter
 import io.github.yuroyami.kitepdf.core.KiteByteSource
 import io.github.yuroyami.kitepdf.core.KiteFormatException
@@ -15,9 +16,9 @@ class OtherComicArchiveTest {
 
     private fun cbt(): ByteArray = TarWriter.write(
         listOf(
-            TarWriter.FileSpec("page10.bmp", CbzFixtures.bmp2x1()),
-            TarWriter.FileSpec("page2.bmp", CbzFixtures.bmp2x1()),
-            TarWriter.FileSpec("ComicInfo.xml", "<ComicInfo><Title>Tar Tale</Title></ComicInfo>".encodeToByteArray()),
+            EntrySpec.file("page10.bmp", CbzFixtures.bmp2x1()),
+            EntrySpec.file("page2.bmp", CbzFixtures.bmp2x1()),
+            EntrySpec.file("ComicInfo.xml", "<ComicInfo><Title>Tar Tale</Title></ComicInfo>".encodeToByteArray()),
         ),
     )
 
@@ -49,8 +50,8 @@ class OtherComicArchiveTest {
         // `tar -c .` writes ./ComicInfo.xml, which was not found (#1374).
         val bytes = TarWriter.write(
             listOf(
-                TarWriter.FileSpec("./1.bmp", CbzFixtures.bmp2x1()),
-                TarWriter.FileSpec("./ComicInfo.xml", "<ComicInfo><Title>Dot</Title></ComicInfo>".encodeToByteArray()),
+                EntrySpec.file("./1.bmp", CbzFixtures.bmp2x1()),
+                EntrySpec.file("./ComicInfo.xml", "<ComicInfo><Title>Dot</Title></ComicInfo>".encodeToByteArray()),
             ),
         )
         assertEquals("Dot", CbzDocument.open(bytes).metadata.title)
@@ -58,7 +59,7 @@ class OtherComicArchiveTest {
 
     @Test
     fun a_tar_without_images_says_so() {
-        val bytes = TarWriter.write(listOf(TarWriter.FileSpec("notes.txt", "no pages".encodeToByteArray())))
+        val bytes = TarWriter.write(listOf(EntrySpec.file("notes.txt", "no pages".encodeToByteArray())))
         val e = assertFailsWith<KiteFormatException> { CbzDocument.open(bytes) }
         assertEquals("TAR archive holds no image entries", e.message)
     }
