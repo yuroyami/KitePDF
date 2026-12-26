@@ -675,7 +675,7 @@ public class OpenTypeGsub private constructor(
         }
 
         private fun parseGdef(b: ByteArray): Gdef {
-            val r = R(b)
+            val r = TableReader(b)
             r.seek(0)
             r.u16()
             val minor = r.u16()
@@ -700,7 +700,7 @@ public class OpenTypeGsub private constructor(
         }
 
         private fun readCoverage(b: ByteArray, off: Int): Coverage {
-            val r = R(b); r.seek(off)
+            val r = TableReader(b); r.seek(off)
             return when (r.u16()) {
                 1 -> {
                     val n = r.u16()
@@ -718,7 +718,7 @@ public class OpenTypeGsub private constructor(
         }
 
         private fun readClassDef(b: ByteArray, off: Int): ClassDef {
-            val r = R(b); r.seek(off)
+            val r = TableReader(b); r.seek(off)
             return when (r.u16()) {
                 1 -> {
                     val start = r.u16()
@@ -747,7 +747,7 @@ public class OpenTypeGsub private constructor(
         private class Parser(private val b: ByteArray) {
 
             fun table(gdef: Gdef?): OpenTypeGsub? {
-                val r = R(b)
+                val r = TableReader(b)
                 r.u16(); r.u16() // major/minor
                 val scriptListOff = r.u16()
                 val featureListOff = r.u16()
@@ -759,7 +759,7 @@ public class OpenTypeGsub private constructor(
 
             private fun scriptList(off: Int): Map<String, Script> {
                 val out = HashMap<String, Script>()
-                val r = R(b); r.seek(off)
+                val r = TableReader(b); r.seek(off)
                 val n = r.u16()
                 repeat(n) {
                     val tag = tagString(r.u32())
@@ -770,7 +770,7 @@ public class OpenTypeGsub private constructor(
             }
 
             private fun script(off: Int): Script {
-                val r = R(b); r.seek(off)
+                val r = TableReader(b); r.seek(off)
                 val defaultOff = r.u16()
                 val n = r.u16()
                 val languages = HashMap<String, LangSys>()
@@ -783,7 +783,7 @@ public class OpenTypeGsub private constructor(
             }
 
             private fun langSys(off: Int): LangSys {
-                val r = R(b); r.seek(off)
+                val r = TableReader(b); r.seek(off)
                 r.u16() // lookupOrder
                 val required = r.u16().let { if (it == 0xFFFF) -1 else it }
                 val n = r.u16()
@@ -791,12 +791,12 @@ public class OpenTypeGsub private constructor(
             }
 
             private fun featureList(off: Int): List<Feature> {
-                val r = R(b); r.seek(off)
+                val r = TableReader(b); r.seek(off)
                 val n = r.u16()
                 return List(n) {
                     val tag = tagString(r.u32())
                     val featOff = off + r.u16()
-                    val fr = R(b); fr.seek(featOff)
+                    val fr = TableReader(b); fr.seek(featOff)
                     fr.u16() // featureParams
                     val count = fr.u16()
                     Feature(tag, IntArray(count) { fr.u16() })
@@ -804,14 +804,14 @@ public class OpenTypeGsub private constructor(
             }
 
             private fun lookupList(off: Int): List<Lookup?> {
-                val r = R(b); r.seek(off)
+                val r = TableReader(b); r.seek(off)
                 val n = r.u16()
                 val offsets = IntArray(n) { r.u16() }
                 return offsets.map { runCatching { lookup(off + it) }.getOrNull() }
             }
 
             private fun lookup(off: Int): Lookup {
-                val r = R(b); r.seek(off)
+                val r = TableReader(b); r.seek(off)
                 val type = r.u16()
                 val flag = r.u16()
                 val n = r.u16()
@@ -824,7 +824,7 @@ public class OpenTypeGsub private constructor(
                     var effType = type
                     if (type == 7) {
                         // Extension: the real type and a 32-bit offset from the extension subtable.
-                        val er = R(b); er.seek(so)
+                        val er = TableReader(b); er.seek(so)
                         er.u16()
                         effType = er.u16()
                         subOff = so + er.u32().toInt()
@@ -836,7 +836,7 @@ public class OpenTypeGsub private constructor(
             }
 
             private fun subtable(type: Int, off: Int): Subtable? {
-                val r = R(b); r.seek(off)
+                val r = TableReader(b); r.seek(off)
                 val format = r.u16()
                 return when (type) {
                     1 -> {
@@ -851,7 +851,7 @@ public class OpenTypeGsub private constructor(
                         val cov = readCoverage(b, off + r.u16())
                         val n = r.u16()
                         val sets = Array(n) { idx ->
-                            val sr = R(b); sr.seek(off + R(b).also { it.seek(off + 6 + 2 * idx) }.u16())
+                            val sr = TableReader(b); sr.seek(off + TableReader(b).also { it.seek(off + 6 + 2 * idx) }.u16())
                             val count = sr.u16()
                             IntArray(count) { sr.u16() }
                         }
@@ -863,11 +863,11 @@ public class OpenTypeGsub private constructor(
                         val setOffsets = IntArray(n) { off + r.u16() }
                         LigatureSubst(cov, Array(n) { idx ->
                             val setBase = setOffsets[idx]
-                            val sr = R(b); sr.seek(setBase)
+                            val sr = TableReader(b); sr.seek(setBase)
                             val count = sr.u16()
                             val ligOffsets = IntArray(count) { setBase + sr.u16() }
                             ligOffsets.map { lo ->
-                                val lr = R(b); lr.seek(lo)
+                                val lr = TableReader(b); lr.seek(lo)
                                 val lig = lr.u16()
                                 val comps = lr.u16()
                                 LigRule(IntArray((comps - 1).coerceAtLeast(0)) { lr.u16() }, lig)
@@ -887,10 +887,10 @@ public class OpenTypeGsub private constructor(
                 }
             }
 
-            private fun records(r: R, count: Int): List<Record> = List(count) { Record(r.u16(), r.u16()) }
+            private fun records(r: TableReader, count: Int): List<Record> = List(count) { Record(r.u16(), r.u16()) }
 
             private fun context(format: Int, off: Int): Subtable? {
-                val r = R(b); r.seek(off + 2)
+                val r = TableReader(b); r.seek(off + 2)
                 return when (format) {
                     1, 2 -> {
                         val cov = readCoverage(b, off + r.u16())
@@ -900,11 +900,11 @@ public class OpenTypeGsub private constructor(
                         val sets = Array(n) { idx ->
                             if (setOffsets[idx] == 0) return@Array emptyList<SeqRule>()
                             val setBase = off + setOffsets[idx]
-                            val sr = R(b); sr.seek(setBase)
+                            val sr = TableReader(b); sr.seek(setBase)
                             val count = sr.u16()
                             val ruleOffsets = IntArray(count) { setBase + sr.u16() }
                             ruleOffsets.map { ro ->
-                                val rr = R(b); rr.seek(ro)
+                                val rr = TableReader(b); rr.seek(ro)
                                 val glyphCount = rr.u16()
                                 val recordCount = rr.u16()
                                 val input = IntArray((glyphCount - 1).coerceAtLeast(0)) { rr.u16() }
@@ -924,7 +924,7 @@ public class OpenTypeGsub private constructor(
             }
 
             private fun chain(format: Int, off: Int): Subtable? {
-                val r = R(b); r.seek(off + 2)
+                val r = TableReader(b); r.seek(off + 2)
                 return when (format) {
                     1, 2 -> {
                         val cov = readCoverage(b, off + r.u16())
@@ -934,11 +934,11 @@ public class OpenTypeGsub private constructor(
                         val sets = Array(n) { idx ->
                             if (setOffsets[idx] == 0) return@Array emptyList<ChainRule>()
                             val setBase = off + setOffsets[idx]
-                            val sr = R(b); sr.seek(setBase)
+                            val sr = TableReader(b); sr.seek(setBase)
                             val count = sr.u16()
                             val ruleOffsets = IntArray(count) { setBase + sr.u16() }
                             ruleOffsets.map { ro ->
-                                val rr = R(b); rr.seek(ro)
+                                val rr = TableReader(b); rr.seek(ro)
                                 val backtrack = IntArray(rr.u16()) { rr.u16() }
                                 val inputCount = rr.u16()
                                 val input = IntArray((inputCount - 1).coerceAtLeast(0)) { rr.u16() }
@@ -958,18 +958,6 @@ public class OpenTypeGsub private constructor(
                     else -> null
                 }
             }
-        }
-    }
-
-    private class R(val b: ByteArray) {
-        private var p = 0
-        fun seek(o: Int) { p = o }
-        fun u16(): Int { val v = ((b[p].toInt() and 0xFF) shl 8) or (b[p + 1].toInt() and 0xFF); p += 2; return v }
-        fun s16(): Int { val v = u16(); return if (v >= 0x8000) v - 0x10000 else v }
-        fun u32(): Long {
-            val v = ((b[p].toLong() and 0xFF) shl 24) or ((b[p + 1].toLong() and 0xFF) shl 16) or
-                ((b[p + 2].toLong() and 0xFF) shl 8) or (b[p + 3].toLong() and 0xFF)
-            p += 4; return v
         }
     }
 }

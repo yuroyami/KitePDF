@@ -512,12 +512,12 @@ public class OpenTypePositioning private constructor(
         }
 
         private fun layout(b: ByteArray): Pair<Map<String, Pair<IntArray?, Map<String, IntArray>>>, List<Pair<String, IntArray>>> {
-            val r = R(b)
+            val r = TableReader(b)
             r.u16(); r.u16()
             val scriptListOff = r.u16()
             val featureListOff = r.u16()
             fun tag(at: Int) = CharArray(4) { (b[at + it].toInt() and 0xFF).toChar() }.concatToString()
-            fun langSys(off: Int): IntArray { val lr = R(b); lr.seek(off + 4); val n = lr.u16(); return IntArray(n) { lr.u16() } }
+            fun langSys(off: Int): IntArray { val lr = TableReader(b); lr.seek(off + 4); val n = lr.u16(); return IntArray(n) { lr.u16() } }
             val scripts = HashMap<String, Pair<IntArray?, Map<String, IntArray>>>()
             r.seek(scriptListOff)
             val scriptCount = r.u16()
@@ -552,7 +552,7 @@ public class OpenTypePositioning private constructor(
 
         /** The glyph classes, the mark attachment classes and the mark glyph sets of a GDEF table. */
         private fun parseGdef(b: ByteArray): Triple<Map<Int, Int>, Map<Int, Int>, List<Set<Int>>> {
-            val r = R(b)
+            val r = TableReader(b)
             r.u16()
             val minor = r.u16()
             val glyphClassOff = r.u16()
@@ -574,7 +574,7 @@ public class OpenTypePositioning private constructor(
         }
 
         private fun parseLookups(b: ByteArray): List<Lookup?> {
-            val r = R(b)
+            val r = TableReader(b)
             r.seek(8)
             val lookupListOff = r.u16()
             r.seek(lookupListOff)
@@ -594,7 +594,7 @@ public class OpenTypePositioning private constructor(
                         var at = base + so
                         var effType = type
                         if (type == 9) {
-                            val er = R(b); er.seek(at)
+                            val er = TableReader(b); er.seek(at)
                             er.u16()
                             effType = er.u16()
                             at += er.u32().toInt()
@@ -618,7 +618,7 @@ public class OpenTypePositioning private constructor(
         }
 
         /** A value record's x placement, y placement and x advance; the y advance and device tables are read past. */
-        private fun readValue(r: R, format: Int): IntArray {
+        private fun readValue(r: TableReader, format: Int): IntArray {
             val v = IntArray(3)
             if (format and 0x1 != 0) v[0] = r.s16()
             if (format and 0x2 != 0) v[1] = r.s16()
@@ -628,7 +628,7 @@ public class OpenTypePositioning private constructor(
         }
 
         private fun parseSingle(b: ByteArray, at: Int): Single {
-            val r = R(b); r.seek(at)
+            val r = TableReader(b); r.seek(at)
             val format = r.u16()
             val coverage = readCoverage(b, at + r.u16())
             val valueFormat = r.u16()
@@ -641,7 +641,7 @@ public class OpenTypePositioning private constructor(
         }
 
         private fun parsePair(b: ByteArray, at: Int): PairAdjustment {
-            val r = R(b); r.seek(at)
+            val r = TableReader(b); r.seek(at)
             val format = r.u16()
             val coverage = readCoverage(b, at + r.u16())
             val format1 = r.u16()
@@ -658,12 +658,12 @@ public class OpenTypePositioning private constructor(
         }
 
         private fun readAnchor(b: ByteArray, off: Int): IntArray {
-            val r = R(b); r.seek(off + 2)
+            val r = TableReader(b); r.seek(off + 2)
             return intArrayOf(r.s16(), r.s16())
         }
 
         private fun parseCursive(b: ByteArray, at: Int): Cursive {
-            val r = R(b); r.seek(at)
+            val r = TableReader(b); r.seek(at)
             require(r.u16() == 1) { "cursive attachment format" }
             val coverage = readCoverage(b, at + r.u16())
             val n = r.u16()
@@ -677,21 +677,21 @@ public class OpenTypePositioning private constructor(
             return Cursive(coverage, entry, exit)
         }
 
-        private fun records(r: R, n: Int): List<Pair<Int, Int>> = List(n) { r.u16() to r.u16() }
+        private fun records(r: TableReader, n: Int): List<Pair<Int, Int>> = List(n) { r.u16() to r.u16() }
 
         private fun parseContext(b: ByteArray, at: Int, chained: Boolean): Context {
-            val r = R(b); r.seek(at)
+            val r = TableReader(b); r.seek(at)
             val format = r.u16()
             val none = IntArray(0)
-            fun ruleSets(setsAt: IntArray, base: Int, read: (R) -> Rule): List<List<Rule>> = setsAt.map { so ->
+            fun ruleSets(setsAt: IntArray, base: Int, read: (TableReader) -> Rule): List<List<Rule>> = setsAt.map { so ->
                 if (so == 0) emptyList() else {
-                    val sr = R(b); sr.seek(base + so)
+                    val sr = TableReader(b); sr.seek(base + so)
                     val n = sr.u16()
                     val ruleOffs = IntArray(n) { sr.u16() }
-                    ruleOffs.map { ro -> val rr = R(b); rr.seek(base + so + ro); read(rr) }
+                    ruleOffs.map { ro -> val rr = TableReader(b); rr.seek(base + so + ro); read(rr) }
                 }
             }
-            fun readRule(rr: R): Rule = if (chained) {
+            fun readRule(rr: TableReader): Rule = if (chained) {
                 val back = IntArray(rr.u16()) { rr.u16() }
                 val input = IntArray(maxOf(0, rr.u16() - 1)) { rr.u16() }
                 val ahead = IntArray(rr.u16()) { rr.u16() }
@@ -743,7 +743,7 @@ public class OpenTypePositioning private constructor(
         private fun classDefAt(b: ByteArray, base: Int, off: Int): Map<Int, Int> = if (off == 0) emptyMap() else readClassDef(b, base + off)
 
         private fun readClassDef(b: ByteArray, off: Int): Map<Int, Int> {
-            val r = R(b); r.seek(off)
+            val r = TableReader(b); r.seek(off)
             val out = HashMap<Int, Int>()
             when (r.u16()) {
                 1 -> { val start = r.u16(); val n = r.u16(); for (i in 0 until n) out[start + i] = r.u16() }
@@ -762,7 +762,7 @@ public class OpenTypePositioning private constructor(
         }
 
         private fun readCoverage(b: ByteArray, off: Int): Map<Int, Int> {
-            val r = R(b); r.seek(off)
+            val r = TableReader(b); r.seek(off)
             val out = HashMap<Int, Int>()
             when (r.u16()) {
                 1 -> { val n = r.u16(); for (i in 0 until n) out[r.u16()] = i }
@@ -778,19 +778,6 @@ public class OpenTypePositioning private constructor(
                 }
             }
             return out
-        }
-    }
-
-    private class R(val b: ByteArray) {
-        var p = 0
-        fun seek(o: Int) { p = o }
-        fun u16(): Int { val v = ((b[p].toInt() and 0xFF) shl 8) or (b[p + 1].toInt() and 0xFF); p += 2; return v }
-        fun s16(): Int { val v = u16(); return if (v >= 0x8000) v - 0x10000 else v }
-        fun u32(): Long {
-            val v = ((b[p].toLong() and 0xFF) shl 24) or ((b[p + 1].toLong() and 0xFF) shl 16) or
-                ((b[p + 2].toLong() and 0xFF) shl 8) or (b[p + 3].toLong() and 0xFF)
-            p += 4
-            return v
         }
     }
 }

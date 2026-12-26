@@ -131,12 +131,12 @@ public class OpenTypeMarks private constructor(
 
         /** The ScriptList and the FeatureList of [b], a GPOS table. */
         private fun layout(b: ByteArray): Pair<Map<String, ScriptRecord>, List<Pair<String, IntArray>>> {
-            val r = R(b)
+            val r = TableReader(b)
             r.u16(); r.u16()
             val scriptOff = r.u16()
             val featureOff = r.u16()
             fun tag(v: Long) = CharArray(4) { ((v ushr (24 - 8 * it)) and 0xFF).toInt().toChar() }.concatToString()
-            fun langSys(off: Int): IntArray { val lr = R(b); lr.seek(off); lr.u16(); lr.u16(); val n = lr.u16(); return IntArray(n) { lr.u16() } }
+            fun langSys(off: Int): IntArray { val lr = TableReader(b); lr.seek(off); lr.u16(); lr.u16(); val n = lr.u16(); return IntArray(n) { lr.u16() } }
             val scripts = HashMap<String, ScriptRecord>()
             if (scriptOff != 0) {
                 r.seek(scriptOff)
@@ -144,7 +144,7 @@ public class OpenTypeMarks private constructor(
                 repeat(n) {
                     val t = tag(r.u32())
                     val so = scriptOff + r.u16()
-                    val sr = R(b); sr.seek(so)
+                    val sr = TableReader(b); sr.seek(so)
                     val defaultOff = sr.u16()
                     val ln = sr.u16()
                     val langs = HashMap<String, IntArray>()
@@ -159,7 +159,7 @@ public class OpenTypeMarks private constructor(
                 repeat(n) {
                     val t = tag(r.u32())
                     val fo = featureOff + r.u16()
-                    val fr = R(b); fr.seek(fo); fr.u16()
+                    val fr = TableReader(b); fr.seek(fo); fr.u16()
                     val c = fr.u16()
                     features += t to IntArray(c) { fr.u16() }
                 }
@@ -169,7 +169,7 @@ public class OpenTypeMarks private constructor(
 
         /** The glyph classes of a GDEF table: 1 base, 2 ligature, 3 mark, 4 component. */
         private fun parseGlyphClasses(b: ByteArray): Map<Int, Int> {
-            val r = R(b)
+            val r = TableReader(b)
             r.seek(4)
             val off = r.u16()
             return if (off != 0) readClassDef(b, off) else emptyMap()
@@ -177,7 +177,7 @@ public class OpenTypeMarks private constructor(
 
         /** The mark attachment classes and the mark glyph sets of a GDEF table. */
         private fun parseGdef(b: ByteArray): Pair<Map<Int, Int>?, List<Set<Int>>> {
-            val r = R(b)
+            val r = TableReader(b)
             r.u16()
             val minor = r.u16()
             r.u16(); r.u16(); r.u16()
@@ -194,7 +194,7 @@ public class OpenTypeMarks private constructor(
         }
 
         private fun readClassDef(b: ByteArray, off: Int): Map<Int, Int> {
-            val r = R(b); r.seek(off)
+            val r = TableReader(b); r.seek(off)
             val out = HashMap<Int, Int>()
             when (r.u16()) {
                 1 -> { val start = r.u16(); val n = r.u16(); for (i in 0 until n) out[start + i] = r.u16() }
@@ -213,7 +213,7 @@ public class OpenTypeMarks private constructor(
         }
 
         private fun parse(b: ByteArray): List<MarkLookup> {
-            val r = R(b)
+            val r = TableReader(b)
             r.u16(); r.u16() // major/minor
             r.u16() // scriptList
             r.u16() // featureList
@@ -237,7 +237,7 @@ public class OpenTypeMarks private constructor(
                     var subBase = base + so
                     var effType = type
                     if (type == 9) { // extension positioning: redirect
-                        val er = R(b); er.seek(subBase)
+                        val er = TableReader(b); er.seek(subBase)
                         er.u16() // format
                         effType = er.u16()
                         subBase += er.u32().toInt()
@@ -261,7 +261,7 @@ public class OpenTypeMarks private constructor(
          * per-component list of anchors rather than one.
          */
         internal fun parseMarkLigature(b: ByteArray, base: Int): MarkLigature? {
-            val r = R(b); r.seek(base)
+            val r = TableReader(b); r.seek(base)
             if (r.u16() != 1) return null // posFormat
             val markCov = readCoverage(b, base + r.u16())
             val ligCov = readCoverage(b, base + r.u16())
@@ -269,7 +269,7 @@ public class OpenTypeMarks private constructor(
             val markArrayOff = base + r.u16()
             val ligArrayOff = base + r.u16()
 
-            val mr = R(b); mr.seek(markArrayOff)
+            val mr = TableReader(b); mr.seek(markArrayOff)
             val markCount = mr.u16()
             val markClass = IntArray(markCount)
             val markAnchor = Array(markCount) { 0.0 to 0.0 }
@@ -279,13 +279,13 @@ public class OpenTypeMarks private constructor(
                 markAnchor[i] = if (anchorOff == 0) 0.0 to 0.0 else readAnchor(b, markArrayOff + anchorOff)
             }
 
-            val lr = R(b); lr.seek(ligArrayOff)
+            val lr = TableReader(b); lr.seek(ligArrayOff)
             val ligCount = lr.u16()
             val ligOffsets = IntArray(ligCount) { lr.u16() }
             val ligAnchors = Array(ligCount) { emptyArray<Array<Pair<Double, Double>?>>() }
             for (i in 0 until ligCount) {
                 val attachBase = ligArrayOff + ligOffsets[i]
-                val ar = R(b); ar.seek(attachBase)
+                val ar = TableReader(b); ar.seek(attachBase)
                 val componentCount = ar.u16()
                 ligAnchors[i] = Array(componentCount) { arrayOfNulls<Pair<Double, Double>>(markClassCount) }
                 for (c in 0 until componentCount) {
@@ -299,7 +299,7 @@ public class OpenTypeMarks private constructor(
         }
 
         internal fun parseMarkBase(b: ByteArray, base: Int): MarkBase? {
-            val r = R(b); r.seek(base)
+            val r = TableReader(b); r.seek(base)
             if (r.u16() != 1) return null // posFormat
             val markCov = readCoverage(b, base + r.u16())
             val baseCov = readCoverage(b, base + r.u16())
@@ -308,7 +308,7 @@ public class OpenTypeMarks private constructor(
             val baseArrayOff = base + r.u16()
 
             // MarkArray: per mark-coverage index → (class, anchor).
-            val mr = R(b); mr.seek(markArrayOff)
+            val mr = TableReader(b); mr.seek(markArrayOff)
             val markCount = mr.u16()
             val markClass = IntArray(markCount)
             val markAnchor = Array(markCount) { 0.0 to 0.0 }
@@ -319,7 +319,7 @@ public class OpenTypeMarks private constructor(
             }
 
             // BaseArray: per base-coverage index → anchor per mark class.
-            val br = R(b); br.seek(baseArrayOff)
+            val br = TableReader(b); br.seek(baseArrayOff)
             val baseCount = br.u16()
             val baseAnchors = Array(baseCount) { arrayOfNulls<Pair<Double, Double>>(markClassCount) }
             for (i in 0 until baseCount) {
@@ -332,14 +332,14 @@ public class OpenTypeMarks private constructor(
         }
 
         private fun readAnchor(b: ByteArray, off: Int): Pair<Double, Double> {
-            val r = R(b); r.seek(off)
+            val r = TableReader(b); r.seek(off)
             r.u16() // anchorFormat (1/2/3): device tables in 3 ignored
             val x = r.s16(); val y = r.s16()
             return x.toDouble() to y.toDouble()
         }
 
         private fun readCoverage(b: ByteArray, off: Int): Map<Int, Int> {
-            val r = R(b); r.seek(off)
+            val r = TableReader(b); r.seek(off)
             val out = HashMap<Int, Int>()
             when (r.u16()) {
                 1 -> { val n = r.u16(); for (i in 0 until n) out[r.u16()] = i }
@@ -397,18 +397,6 @@ public class OpenTypeMarks private constructor(
             val ligA = components[c].getOrNull(markClass[mi]) ?: return null
             val markA = markAnchor[mi]
             return (ligA.first - markA.first) to (ligA.second - markA.second)
-        }
-    }
-
-    private class R(val b: ByteArray) {
-        private var p = 0
-        fun seek(o: Int) { p = o }
-        fun u16(): Int { val v = ((b[p].toInt() and 0xFF) shl 8) or (b[p + 1].toInt() and 0xFF); p += 2; return v }
-        fun s16(): Int { val v = u16(); return if (v >= 0x8000) v - 0x10000 else v }
-        fun u32(): Long {
-            val v = ((b[p].toLong() and 0xFF) shl 24) or ((b[p + 1].toLong() and 0xFF) shl 16) or
-                ((b[p + 2].toLong() and 0xFF) shl 8) or (b[p + 3].toLong() and 0xFF)
-            p += 4; return v
         }
     }
 }

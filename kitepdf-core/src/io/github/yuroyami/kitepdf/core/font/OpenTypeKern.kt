@@ -38,7 +38,7 @@ public class OpenTypeKern private constructor(
 
         // ---- legacy `kern` table (OpenType flavour, format 0 horizontal) -----
         private fun parseKern(b: ByteArray): Map<Long, Int> {
-            val r = R(b)
+            val r = TableReader(b)
             r.u16() // version 0
             val nTables = r.u16()
             val out = HashMap<Long, Int>()
@@ -66,7 +66,7 @@ public class OpenTypeKern private constructor(
 
         // ---- GPOS `kern` and `dist` features, lookup type 2 (pair adjustment) ------------
         private fun parseGposKern(b: ByteArray): List<List<PairPosSubtable>> {
-            val r = R(b)
+            val r = TableReader(b)
             r.u16(); r.u16() // major/minor
             val scriptListOff = r.u16()
             val featureListOff = r.u16()
@@ -78,8 +78,8 @@ public class OpenTypeKern private constructor(
             val featureCount = r.u16()
             for (i in 0 until featureCount) {
                 val rec = featureListOff + 2 + i * 6
-                val tag = R(b).let { it.seek(rec); it.u32() }
-                val featOff = R(b).let { it.seek(rec + 4); it.u16() }
+                val tag = TableReader(b).let { it.seek(rec); it.u32() }
+                val featOff = TableReader(b).let { it.seek(rec + 4); it.u16() }
                 if (tag == 0x6B65726EL || tag == 0x64697374L) { // 'kern', 'dist'
                     val fb = featureListOff + featOff
                     r.seek(fb); r.u16() // featureParams
@@ -109,7 +109,7 @@ public class OpenTypeKern private constructor(
                     if (type == 9) {
                         // OpenType 1.9, GPOS Lookup Type 9: an Extension subtable holds its real type
                         // and a 32-bit offset from itself to the subtable of that type (#784).
-                        val ext = R(b).also { it.seek(at) }
+                        val ext = TableReader(b).also { it.seek(at) }
                         if (ext.u16() != 1 || ext.u16() != 2) continue
                         val offset = ext.u32()
                         if (offset <= 0 || at + offset >= b.size) continue
@@ -123,7 +123,7 @@ public class OpenTypeKern private constructor(
         }
 
         private fun parsePairPos(b: ByteArray, base: Int): PairPosSubtable? {
-            val r = R(b); r.seek(base)
+            val r = TableReader(b); r.seek(base)
             val format = r.u16()
             val coverageOff = r.u16()
             val valueFormat1 = r.u16()
@@ -140,12 +140,12 @@ public class OpenTypeKern private constructor(
                     for ((gid, covIdx) in coverage) {
                         if (covIdx >= pairSetCount) continue
                         val ps = base + pairSetOffsets[covIdx]
-                        val pr = R(b); pr.seek(ps)
+                        val pr = TableReader(b); pr.seek(ps)
                         val pairCount = pr.u16()
                         val m = HashMap<Int, Int>()
                         for (p in 0 until pairCount) {
                             val recBase = ps + 2 + p * (2 + v1size + v2size)
-                            val rr = R(b); rr.seek(recBase)
+                            val rr = TableReader(b); rr.seek(recBase)
                             val second = rr.u16()
                             val xAdv = readXAdvance(rr, valueFormat1)
                             m[second] = xAdv
@@ -168,7 +168,7 @@ public class OpenTypeKern private constructor(
                     val values = IntArray(class1Count * class2Count)
                     for (c1 in 0 until class1Count) for (c2 in 0 until class2Count) {
                         val recBase = recStart + (c1 * class2Count + c2) * recSize
-                        val rr = R(b); rr.seek(recBase)
+                        val rr = TableReader(b); rr.seek(recBase)
                         values[c1 * class2Count + c2] = readXAdvance(rr, valueFormat1)
                     }
                     PairPosSubtable(
@@ -189,7 +189,7 @@ public class OpenTypeKern private constructor(
         }
 
         /** Read the xAdvance (font units) from a ValueRecord, skipping earlier fields. */
-        private fun readXAdvance(r: R, fmt: Int): Int {
+        private fun readXAdvance(r: TableReader, fmt: Int): Int {
             if (fmt and 0x0001 != 0) r.s16() // xPlacement
             if (fmt and 0x0002 != 0) r.s16() // yPlacement
             val x = if (fmt and 0x0004 != 0) r.s16() else 0 // xAdvance
@@ -197,7 +197,7 @@ public class OpenTypeKern private constructor(
         }
 
         private fun parseCoverage(b: ByteArray, off: Int): Map<Int, Int> {
-            val r = R(b); r.seek(off)
+            val r = TableReader(b); r.seek(off)
             val out = HashMap<Int, Int>()
             when (r.u16()) {
                 1 -> { val n = r.u16(); for (i in 0 until n) out[r.u16()] = i }
@@ -218,7 +218,7 @@ public class OpenTypeKern private constructor(
         }
 
         private fun parseClassDef(b: ByteArray, off: Int): Map<Int, Int> {
-            val r = R(b); r.seek(off)
+            val r = TableReader(b); r.seek(off)
             val out = HashMap<Int, Int>()
             when (r.u16()) {
                 1 -> {
@@ -260,19 +260,6 @@ public class OpenTypeKern private constructor(
                 if (idx in classValues.indices) return classValues[idx]
             }
             return null
-        }
-    }
-
-    /** Minimal big-endian cursor over a table blob. */
-    private class R(val b: ByteArray) {
-        private var p = 0
-        fun seek(o: Int) { p = o }
-        fun u16(): Int { val v = ((b[p].toInt() and 0xFF) shl 8) or (b[p + 1].toInt() and 0xFF); p += 2; return v }
-        fun s16(): Int { val v = u16(); return if (v >= 0x8000) v - 0x10000 else v }
-        fun u32(): Long {
-            val v = ((b[p].toLong() and 0xFF) shl 24) or ((b[p + 1].toLong() and 0xFF) shl 16) or
-                ((b[p + 2].toLong() and 0xFF) shl 8) or (b[p + 3].toLong() and 0xFF)
-            p += 4; return v
         }
     }
 }
