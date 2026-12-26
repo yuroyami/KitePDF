@@ -168,14 +168,14 @@ def install_npm_packages(output, module, platform):
     unknown = sorted(imported - versions.keys())
     if unknown:
         raise RuntimeError(f"{module} {platform} imports {', '.join(unknown)}, which no klib of the module lists")
-    missing = []
-    for name in sorted(imported):
-        installed = ROOT / "build/node_modules" / name / "package.json"
-        if not installed.is_file() or json.loads(installed.read_text()).get("version") != versions[name]:
-            missing.append(f"{name}@{versions[name]}")
-    if missing:
+    modules = ROOT / "build/node_modules"
+    have = {p.parent.relative_to(modules).as_posix(): json.loads(p.read_text()).get("version")
+            for p in [*modules.glob("[!@.]*/package.json"), *modules.glob("@*/*/package.json")]}
+    if any(have.get(name) != versions[name] for name in imported):
+        # `--no-save` takes out what is installed already and not named, so the packages of the last run come along.
+        wanted = {name: version for name, version in have.items() if version} | {name: versions[name] for name in imported}
         npm = shutil.which("npm") or str(Path(node()).with_name("npm"))
-        run(npm, "install", "--no-save", "--no-package-lock", "--no-audit", "--no-fund", "--prefix", ROOT / "build", *missing)
+        run(npm, "install", "--no-save", "--no-package-lock", "--no-audit", "--no-fund", "--prefix", ROOT / "build", *(f"{n}@{v}" for n, v in sorted(wanted.items())))
 
 
 def js_entry(module):
