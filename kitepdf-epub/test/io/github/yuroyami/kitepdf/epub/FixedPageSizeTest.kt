@@ -35,7 +35,9 @@ class FixedPageSizeTest {
     fun the_settings_of_the_reader_do_not_move_a_placed_text() {
         val book = PrePaginatedFixture.epub(texts)
         val plain = runs(EpubDocument.open(book, EpubSettings()), 0)
-        assertEquals(listOf(12.0, 18.0, 14.4, 15.0, 12.0, 12.0), plain.map { it[1] })
+        // Each word is a run. The first line has five of them.
+        val sizes = plain.map { kotlin.math.round(it[1] as Double * 1000.0) / 1000.0 }
+        assertEquals(List(5) { 12.0 } + listOf(18.0, 14.4, 15.0, 12.0, 12.0), sizes)
         for (settings in changed) assertEquals(plain, runs(EpubDocument.open(book, settings), 0), "$settings")
     }
 

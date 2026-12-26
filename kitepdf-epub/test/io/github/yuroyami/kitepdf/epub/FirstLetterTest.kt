@@ -11,7 +11,7 @@ import kotlin.test.assertTrue
 class FirstLetterTest {
 
     private fun open(body: String, css: String, width: Double = 300.0): EpubDocument = EpubDocument.open(
-        EpubFixtures.epub("<style>p, div, li { font-size: 12pt; margin: 0 } $css</style>$body"),
+        EpubFixtures.epub("<style>body, p, div, li { font-size: 12pt; margin: 0 } $css</style>$body"),
         EpubSettings(pageWidth = width + 20.0, pageHeight = 2000.0, margin = 10.0),
     )
 
@@ -39,7 +39,8 @@ class FirstLetterTest {
             "<p><b><em>\u201CHe</em>llo</b></p>" to "\u201CH",
             "<p>\u201C<em>H</em>ello</p>" to "\u201CH",
             "<p>E\u0301tude</p>" to "E\u0301",
-            "<p>\u05D0\u05B8\u05D1</p>" to "\u05D0\u05B8",
+            // Drawn from the left, so the mark comes before its letter.
+            "<p>\u05D0\u05B8\u05D1</p>" to "\u05B8\u05D0",
             "<p>\uD835\uDC00bc</p>" to "\uD835\uDC00",
         )
         for ((body, letter) in letters) assertEquals(letter, textAt(open(body, large), 36.0), body)
@@ -47,7 +48,7 @@ class FirstLetterTest {
 
     @Test
     fun a_block_without_a_letter_first_has_none() {
-        for (body in listOf("<p><br/>Hello</p>", "<p>\u2026</p>", "<p> </p>")) {
+        for (body in listOf("<p><br/>Hello</p>", "<p>\u2026</p>", "<p> </p><div>Hello</div>")) {
             assertEquals("", textAt(open(body, "$large p { color: red }"), 36.0).trim('\u2026'), body)
         }
     }
@@ -86,7 +87,8 @@ class FirstLetterTest {
         val cap = all.single { it.fontSize == 36.0 }
         assertEquals("H", cap.glyphs.single().text)
         assertEquals(10.0, cap.textToDevice.e, 0.01)
-        val right = 10.0 + cap.glyphs.single().advanceWidth * 36.0 / 1000.0 + 6.0
+        // The layout gives a box that shrinks to its text a hundredth of a point to spare, here once for the letter and once for its room.
+        val right = 10.0 + cap.glyphs.single().advanceWidth * 36.0 / 1000.0 + 6.0 + 0.02
         val starts = all.filter { it.fontSize == 12.0 }.groupBy { it.textToDevice.f }.toList().sortedBy { it.first }.map { (_, r) -> r.minOf { it.textToDevice.e } }
         val lefts = if (all.first { it.fontSize == 12.0 }.textToDevice.f < all.last().textToDevice.f) starts else starts.reversed()
         assertEquals(right, lefts[0], 0.01)

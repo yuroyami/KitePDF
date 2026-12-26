@@ -356,6 +356,11 @@ internal class StyleResolver(
             attr("width")?.let(::pictureDimension)?.let { offer("width", it, w) }
             attr("height")?.let(::pictureDimension)?.let { offer("height", it, w) }
         }
+        // The size attributes of an <svg> are presentation attributes too (SVG 2, 8.2).
+        if (el.tag == "svg") {
+            attr("width")?.let(::svgDimension)?.let { offer("width", it, w) }
+            attr("height")?.let(::svgDimension)?.let { offer("height", it, w) }
+        }
         when (el.tag) {
             // 15.3.3: align on div, p and the headings is text-align.
             "div", "p", "h1", "h2", "h3", "h4", "h5", "h6", "caption", "legend", "td", "th", "tr", "thead", "tbody", "tfoot" ->
@@ -452,6 +457,13 @@ internal class StyleResolver(
         val m = PICTURE_DIMENSION.find(v) ?: return null
         val n = m.groupValues[1].toDoubleOrNull()?.takeIf { it.isFinite() } ?: return null
         return if (m.groupValues[2].isNotEmpty()) "$n%" else "${n}px"
+    }
+
+    /** A size of an inline `<svg>` as CSS has it, where a bare number is CSS pixels. Null for a percentage. */
+    private fun svgDimension(v: String): String? {
+        val s = v.trim().takeIf { it.isNotEmpty() && !it.endsWith('%') } ?: return null
+        val n = s.toDoubleOrNull() ?: return s
+        return if (n.isFinite() && n > 0.0) "${n}px" else null
     }
 
     /**

@@ -59,11 +59,9 @@ class ConvertedBookTest {
     fun tag_soup_keeps_its_words() {
         val was = EpubDocument.openHtml(EpubCheckTest.UGLY.encodeToByteArray())
         val now = EpubDocument.open(was.edit().save())
-        // Words touch in other places when a line ends elsewhere, so this counts letters.
-        // Words touch in other places when a line ends elsewhere, so this counts letters. A picture
-        // that the page does not have leaves its alternative text, a reading outside of a ruby shows
-        // now, and the one choice of a list, "o", is a part of a form, which goes.
+        // Words touch in other places when a line ends elsewhere, so this counts letters. The one
+        // choice of a list, "o", is a part of a form, which goes.
         fun letters(text: String) = text.filter { it.isLetter() }.toList().sorted()
-        assertEquals(letters(was.words() + "missing" + "q\"q" + "loose"), letters(now.words() + "o"))
+        assertEquals(letters(was.words()), letters(now.words() + "o"))
     }
 }

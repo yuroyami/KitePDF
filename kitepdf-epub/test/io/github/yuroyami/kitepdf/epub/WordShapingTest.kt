@@ -20,12 +20,23 @@ class WordShapingTest {
     private fun open(body: String, font: ByteArray?, width: Double = 400.0, css: String = "", language: String? = null): EpubDocument {
         val face = if (font == null) "" else "@font-face{font-family:F;src:url(f.ttf)} body{font-family:F}"
         return EpubDocument.open(
-            EpubFixtures.epub("<style>$face p{font-size:10pt;margin:0} $css</style>$body", listOfNotNull(font?.let { "OEBPS/f.ttf" to it }), language = language),
+            EpubFixtures.epub("<style>$face body,p{font-size:10pt;margin:0} $css</style>$body", listOfNotNull(font?.let { "OEBPS/f.ttf" to it }), language = language),
             EpubSettings(pageWidth = width + 20.0, pageHeight = 2000.0, margin = 10.0),
         )
     }
 
     private fun lines(doc: EpubDocument): List<KiteTextLine> = doc.pages.flatMap { p -> p.textContent().blocks.flatMap { it.lines } }
+    /** The lines of [body] in a column [width] points wide of a fixed-layout page, where no word breaks only because it is too long. */
+    private fun fixedLines(body: String, width: Double, css: String = ""): List<KiteTextLine> = lines(
+        EpubDocument.open(
+            PrePaginatedFixture.epub(
+                """<html xmlns="http://www.w3.org/1999/xhtml"><head><meta name="viewport" content="width=600, height=800"/>
+                <style>p{font-size:10pt;margin:0;width:${width}pt;overflow-wrap:normal} $css</style></head><body>$body</body></html>""",
+            ),
+            EpubSettings(),
+        ),
+    )
+
     private fun texts(doc: EpubDocument) = lines(doc).map { it.text }
     private fun copied(doc: EpubDocument) = doc.pages[0].textContent().let { it.copyText(0, it.plainText.length) }
 
@@ -72,7 +83,7 @@ class WordShapingTest {
     fun a_break_inside_a_ligature_shapes_its_two_parts() {
         val font = ShapingFonts.ligatures
         // of-ficial at 6.5 letters of room for "official": f, then the ligature fi.
-        val doc = open("<p>of&#173;ficial</p>", font, 25.0)
+        val doc = open("<p>of&#173;ficial</p>", font, 32.5)
         assertEquals("of-", texts(doc).first())
         val whole = glyphs(open("<p>official</p>", font))
         assertEquals(6, whole.size, "o ffi c i a l")
@@ -89,13 +100,13 @@ class WordShapingTest {
 
     @Test
     fun a_line_breaks_after_a_hyphen_and_around_a_dash() {
-        val doc = open("<p>$chain</p>", null, 180.0, "p{font-size:12pt;hyphens:none;text-align:left}")
+        val doc = open("<p>$chain</p>", null, 156.0, "p{font-size:12pt;hyphens:none;text-align:left}")
         val all = texts(doc)
         assertTrue(all.first().endsWith("state-of-"), "$all")
         assertEquals(KiteLineEnd.NONE, lines(doc).first().end)
         assertEquals(chain, copied(doc))
         // As narrow as it gets, every opportunity is taken. These are the parts that Chrome 1 pixel wide gives.
-        fun parts(text: String, css: String = "") = texts(open("<p>$text</p>", null, 1.0, css))
+        fun parts(text: String) = fixedLines("<p>$text</p>", 1.0).map { it.text }
         assertEquals(listOf("state-", "of-", "the-", "art,"), parts("state-of-the-art,"))
         assertEquals(listOf("paused", "\u2014", "only", "\u2014", "then"), parts("paused\u2014only\u2014then"))
         assertEquals(listOf("a\u2013", "b"), parts("a\u2013b"))
@@ -107,9 +118,9 @@ class WordShapingTest {
 
     @Test
     fun a_number_a_joined_hyphen_and_a_kept_line_stay_whole() {
-        for (text in listOf("-5", "2010-2015", "a\u2011b", "-abc", "x-\u00A0y")) assertEquals(1, lines(open("<p>$text</p>", null, 1.0)).size, text)
-        assertEquals(1, lines(open("<p>state-of-the-art</p>", null, 30.0, "p{white-space:nowrap}")).size)
-        assertEquals(1, lines(open("<p>state-of-the-art</p>", null, 30.0, "p{word-break:keep-all}")).size)
+        for (text in listOf("-5", "2010-2015", "a\u2011b", "-abc", "x-\u00A0y")) assertEquals(1, fixedLines("<p>$text</p>", 1.0).size, text)
+        assertEquals(1, fixedLines("<p>state-of-the-art</p>", 30.0, "p{white-space:nowrap}").size)
+        assertEquals(1, fixedLines("<p>state-of-the-art</p>", 30.0, "p{word-break:keep-all}").size)
     }
 
     @Test

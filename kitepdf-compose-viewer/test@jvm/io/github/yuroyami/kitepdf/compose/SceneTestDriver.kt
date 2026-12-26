@@ -267,6 +267,9 @@ internal class LatchedDocument(
 
     fun release() = latch.countDown()
 
+    /** A search lays out the chapters it reads, so [inner] can have the held one before its release. */
+    override fun isChapterReady(chapter: Int): Boolean = (chapter != held || latch.count == 0L) && inner.isChapterReady(chapter)
+
     override fun prepareChapter(chapter: Int) {
         if (chapter == held) latch.await()
         inner.prepareChapter(chapter)

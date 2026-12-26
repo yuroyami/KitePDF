@@ -194,12 +194,12 @@ class TableTest {
 
     @Test
     fun cell_vertical_align_offsets_content_within_the_row() {
-        // First cell is 3 lines tall; single-line neighbours align middle/bottom/top.
+        // First cell is 3 lines tall; single-line neighbours align middle/bottom/top. Middle is the default (HTML, 15.3.8).
         val html = "<table><tr>" +
             "<td>x<br/>y<br/>z</td>" +
             "<td style=\"vertical-align:middle\">m</td>" +
             "<td style=\"vertical-align:bottom\">b</td>" +
-            "<td>t</td></tr></table>"
+            "<td style=\"vertical-align:top\">t</td></tr></table>"
         val t = firstTable(laidOut(html))
         fun firstLineTop(cell: BlockBox): Double {
             var y = Double.NaN

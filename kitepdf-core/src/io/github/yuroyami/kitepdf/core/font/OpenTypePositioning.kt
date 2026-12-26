@@ -228,10 +228,14 @@ public class OpenTypePositioning private constructor(
         var below = at - 1
         while (below >= 0 && (run.glyphs[below].ignorable || skips(lookup.flag and IGNORE_FLAGS.inv(), lookup.markSet, run, below))) below--
         if (below < 0 || run.classes[below] != MARK) return null
-        // Two marks on different components of a ligature do not stack.
+        // Two marks on different components of a ligature do not stack. The parts of a multiple
+        // substitution have a component too, and those stack, such as a vowel on the dots of a letter.
         val a = run.glyphs[at]
         val b = run.glyphs[below]
-        if (a.component != b.component && a.components == 1 && b.components == 1) return null
+        if (a.component != b.component && a.components == 1 && b.components == 1) {
+            val base = baseBefore(run, below) { true }
+            if (base >= 0 && run.glyphs[base].components > 1) return null
+        }
         return attach(run, at, below, sub.table.offset(b.gid, a.gid))
     }
 

@@ -23,7 +23,9 @@ class MobiCorpusTest {
     }
 
     private fun bytes(name: String) = repoFile("corpus/mobi/$name").orSkip("corpus/mobi/$name").readBytes()
-    private fun words(doc: EpubDocument) = (0 until doc.pageCount).flatMap { doc.pages[it].textContent().plainText.split(Regex("\\s+")) }.filter { it.isNotEmpty() }
+    /** The words of the pages. A copy joins a word that a line divides, after a hyphen of its own too (#1120). */
+    private fun words(doc: EpubDocument) = (0 until doc.pageCount)
+        .flatMap { page -> doc.pages[page].textContent().let { it.copyText(0, it.plainText.length) }.split(Regex("\\s+")) }.filter { it.isNotEmpty() }
 
     /** The words of [reference] that [actual] lacks, counted with their multiplicity. */
     private fun missing(reference: List<String>, actual: List<String>): Int {

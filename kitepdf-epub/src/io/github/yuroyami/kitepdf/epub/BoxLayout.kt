@@ -369,6 +369,8 @@ internal class BoxLayout(
         private val forcedHeight: Double? = null,
         /** The direction of the containing block, whose start edge the box keeps to (10.3.3; #1173, #1221). */
         rtl: Boolean = false,
+        /** The frame of the parent while its top margin still collapses with this box's, so the two move down together. */
+        private val collapsing: BlockFrame? = null,
     ) {
         // Percentages of widths are of this box's containing block, the room it is given (#838).
         private val s = placed ?: box.style.within(availWidth)
@@ -513,7 +515,7 @@ internal class BoxLayout(
                 openCursor = cursorY
                 openPending = pending
                 openFirst = first
-                return BlockFrame(child, contentLeft, contentW, cursorY + gap, forcedWidth = null, above = if (first && topCollapses) above!!.with(joined) else joined, rtl = childRtl)
+                return BlockFrame(child, contentLeft, contentW, cursorY + gap, forcedWidth = null, above = if (first && topCollapses) above!!.with(joined) else joined, rtl = childRtl, collapsing = if (first && topCollapses) this else null)
             }
             layoutChild(child, contentLeft, contentW, cursorY + gap, childRtl)
             cursorY = child.bottom
@@ -536,14 +538,23 @@ internal class BoxLayout(
             first = false
         }
 
-        /** Moves this box, and the flow inside it, down by [dy], before any in-flow child has landed. */
+        /**
+         * Moves this box, and the flow inside it, down by [dy], before any in-flow child has landed.
+         * The boxes around it whose top margins collapse with its own move with it (CSS 2.1, 8.3.1).
+         */
         private fun shiftTop(dy: Double) {
-            box.y += dy
-            contentTop += dy
-            cursorY += dy
-            shifted += dy
-            for (f in leadingFloats) shiftSubtree(f, 0.0, dy)
-            for (k in floatsBefore until activeFloats.size) activeFloats[k].run { yTop += dy; yBottom += dy }
+            var frame = this
+            while (true) {
+                frame.box.y += dy
+                frame.contentTop += dy
+                frame.cursorY += dy
+                frame.openCursor += dy
+                frame.shifted += dy
+                for (f in frame.leadingFloats) shiftSubtree(f, 0.0, dy)
+                frame = frame.collapsing ?: break
+            }
+            // The outermost box holds the floats of all of them.
+            for (k in frame.floatsBefore until activeFloats.size) activeFloats[k].run { yTop += dy; yBottom += dy }
         }
 
         /** Sizes the block around its laid-out children and places what waited on its size. */
@@ -2652,7 +2663,7 @@ internal class BoxLayout(
             val mark = if (c.emphasis != null && takesMark(c.cp)) c.fontSize * EMPHASIS_SIZE else 0.0
             if (!read && mark == 0.0) continue
             // A reading and a mark stand on the em box of their base, each as high as its own ascent.
-            if (read) reachOver = maxOf(reachOver, c.shift + c.fontSize * (DEFAULT_ASCENT + RUBY_SIZE * topOfEm))
+            if (read) reachOver = maxOf(reachOver, c.shift + c.fontSize * (topOfEm + RUBY_SIZE * DEFAULT_ASCENT))
             if (mark > 0.0 && marksOver(c)) {
                 val base = c.fontSize * (topOfEm + if (read) RUBY_SIZE else 0.0)
                 reachOver = maxOf(reachOver, c.shift + base + mark * if (vertical) 1.0 else DEFAULT_ASCENT)
@@ -3082,6 +3093,34 @@ internal class BoxLayout(
     }
 
     /**
+     * [cells] up to where [longestFit] ends a line, and the rest, or null when no line may end in
+     * them. A ligature at the end of the line comes apart, so that the line holds the letters it
+     * would hold without the ligature (#1113).
+     */
+    private fun breakAnywhere(
+        cells: List<Cell>,
+        budget: Double,
+        atLeastOne: Boolean,
+        language: String?,
+        joined: (Int, Int) -> Boolean = ::tiedToPrevious,
+    ): Pair<List<Cell>, List<Cell>>? {
+        val cut = longestFit(cells, budget, atLeastOne, joined)
+        fun fits(head: List<Cell>) = widthOf(head) <= budget + FIT_SLACK
+        // The first cell that the line has no room for.
+        val at = if (cut > 0 && fits(cells.subList(0, cut))) cut else 0
+        val parts = cells[at].parts?.takeIf { it.size == charsOf(cells[at]) }
+        var least: Pair<List<Cell>, List<Cell>>? = null
+        if (parts != null) for (inside in parts.size - 1 downTo 1) {
+            if (joined(parts[inside - 1].cp, parts[inside].cp)) continue
+            val split = splitAt(cells, BreakPoint(at, inside, false, language))
+            if (fits(split.first)) return split
+            least = split
+        }
+        if (at == 0 && atLeastOne && least != null) return least
+        return if (cut > 0) cells.subList(0, cut) to cells.subList(cut, cells.size) else null
+    }
+
+    /**
      * True when `word-break: break-all` may not break between [prev] and [cp] (#508): one grapheme
      * cluster, a closing or joining mark that must not start a line, or an opening one that must
      * not end it (UAX 14, LB 13, 16, 19 and 21), as [rule] has them. `line-break: anywhere` keeps
@@ -3349,6 +3388,8 @@ internal class BoxLayout(
             val breakAll: Boolean = false,
             /** The `line-break` of the word's text, which says where [breakAll] may break it (#508). */
             val lineBreak: LineBreak = LineBreak.AUTO,
+            /** The language of the text, for the two parts of a ligature that a line break divides. */
+            val language: String? = null,
         ) : Token()
         /**
          * [tab]: for a tab, the distance between tab stops, so where white space is kept its width is
@@ -3366,10 +3407,11 @@ internal class BoxLayout(
     /**
      * How tall a horizontal inline image may be: the page's content height, less what its line
      * adds below the image, so the image and its line fit one page (#426). An inline image sits on
-     * the baseline, so its line is the image plus the part of the line box below the baseline.
+     * the baseline, so its line is the image plus the part of the line box below the baseline. In
+     * vertical text it may be as wide as the page.
      */
     private fun inlineImageRoom(style: ComputedStyle): Double {
-        if (maxImageHeight == Double.MAX_VALUE || !inFlow) return maxImageHeight
+        if (maxImageHeight == Double.MAX_VALUE || !inFlow || vertical) return maxImageHeight
         val lineHeight = (style.lineHeightPt ?: style.fontSizePt * 1.4) * lineHeightScale
         val below = (lineHeight - style.fontSizePt * 0.8).coerceAtLeast(0.0)
         return (maxImageHeight - below).coerceAtLeast(1.0)
@@ -3506,10 +3548,10 @@ internal class BoxLayout(
                     tokens[tokens.lastIndex] =
                         Token.Word(
                             last.cells + word, last.width + w, pts.map { BreakPoint(it.at + last.cells.size, it.inside, it.hyphen, it.language) },
-                            last.overflowWrap || wordWraps, last.breakAll || wordBreaksAll, wordLineBreak,
+                            last.overflowWrap || wordWraps, last.breakAll || wordBreaksAll, wordLineBreak, wordLang,
                         )
                 } else {
-                    tokens.add(Token.Word(word, w, pts, wordWraps, wordBreaksAll, wordLineBreak))
+                    tokens.add(Token.Word(word, w, pts, wordWraps, wordBreaksAll, wordLineBreak, wordLang))
                 }
                 word = ArrayList(); wordW = 0.0; softHyphens = ArrayList(); dashes = ArrayList(); wordWraps = false; wordBreaksAll = false
                 wordNoWrap = false; wordLang = null; wordLangSet = false
@@ -3897,7 +3939,7 @@ internal class BoxLayout(
         for (i in tokens.indices) {
             val t = tokens[i]
             if (t is Token.Word && t.cells.any { it.box != null }) {
-                tokens[i] = Token.Word(t.cells, t.cells.sumOf { it.width + it.padBefore + it.padAfter }, t.breaks, t.overflowWrap, t.breakAll, t.lineBreak)
+                tokens[i] = Token.Word(t.cells, t.cells.sumOf { it.width + it.padBefore + it.padAfter }, t.breaks, t.overflowWrap, t.breakAll, t.lineBreak, t.language)
             }
         }
     }
@@ -4176,14 +4218,13 @@ internal class BoxLayout(
                     // break-all: as many letters as fit the rest of the line, or, on a line of its own,
                     // one letter at least; a closing mark stays with the letter before it (#508).
                     if (tok.breakAll) {
-                        val cut = longestFit(cells, lineAvail() - lineW - leading, line.isEmpty()) { a, b -> heldTogether(a, b, tok.lineBreak) }
-                        if (cut > 0) {
-                            if (dropsIn(t, cells.subList(0, cut), leading)) continue
+                        val cut = breakAnywhere(cells, lineAvail() - lineW - leading, line.isEmpty(), tok.language) { a, b -> heldTogether(a, b, tok.lineBreak) }
+                        if (cut != null) {
+                            val (prefix, rest) = cut
+                            if (dropsIn(t, prefix, leading)) continue
                             if (line.isNotEmpty() && space > 0.0) { line.addAll(spaces); lineW += space }
-                            val prefix = cells.subList(0, cut)
                             line.addAll(prefix); lineW += widthOf(prefix)
                             commit(KiteLineEnd.NONE)
-                            val rest = cells.subList(cut, cells.size)
                             points = pointsAfter(points, cells, prefix, rest)
                             cells = rest
                             continueAfter(prefix)
@@ -4202,9 +4243,9 @@ internal class BoxLayout(
                     }
                     // overflow-wrap: a word that cannot fit a line of its own breaks after as many
                     // characters as fit, one at least, with no hyphen (#574).
-                    val cut = if (split == null && line.isEmpty() && tok.overflowWrap) longestFit(cells, lineAvail()) else 0
+                    val cut = if (split == null && line.isEmpty() && tok.overflowWrap) breakAnywhere(cells, lineAvail(), true, tok.language) else null
                     // A part that no line holds overflows alone.
-                    if (split == null && cut == 0 && line.isEmpty()) split = points.firstOrNull()
+                    if (split == null && cut == null && line.isEmpty()) split = points.firstOrNull()
                     if (split != null) {
                         if (dropsIn(t, splitAt(cells, split).first, leading)) continue
                         if (line.isNotEmpty() && space > 0.0) { line.addAll(spaces); lineW += space }
@@ -4217,15 +4258,14 @@ internal class BoxLayout(
                         continueAfter(prefix)
                         space = 0.0
                     } else if (line.isEmpty()) {
-                        if (dropsIn(t, if (cut == 0) cells else cells.subList(0, cut), leading)) continue
-                        if (cut == 0) {
+                        if (dropsIn(t, cut?.first ?: cells, leading)) continue
+                        if (cut == null) {
                             line.addAll(cells); lineW += cells.sumOf { it.width + it.padBefore + it.padAfter } // unsplittable + nothing before: overflow rather than loop
                             break
                         }
-                        val prefix = cells.subList(0, cut)
+                        val (prefix, rest) = cut
                         line.addAll(prefix); lineW += widthOf(prefix)
                         commit(KiteLineEnd.NONE)
-                        val rest = cells.subList(cut, cells.size)
                         points = pointsAfter(points, cells, prefix, rest)
                         cells = rest
                         continueAfter(prefix)
@@ -4793,6 +4833,8 @@ internal class BoxLayout(
     private fun rubyRuns(base: Cell, envStart: Double, envEnd: Double): List<PlacedRun> {
         val r = rubyGlyphs(base.rubyText!!, base)
         val size = base.fontSize * RUBY_SIZE
+        // An upright glyph of a column reaches further over its baseline than the ascent of a letter.
+        val topOfEm = if (vertical) UPRIGHT_CENTER + 0.5 else DEFAULT_ASCENT
         var x = ((envStart + envEnd) / 2 - r.width / 2).coerceAtLeast(0.0)
         fun shown(i: Int) = base.rubyShown?.getOrNull(i) ?: true
         val out = ArrayList<PlacedRun>(1)
@@ -4805,7 +4847,7 @@ internal class BoxLayout(
                 part, x, size, base.spec, base.color.color, alpha = base.color.alpha, visible = shown(from),
                 // Reading baseline sits on the base text's ascent line: the overlay's
                 // own ascent then exactly fills the rubyExtra the line grew by.
-                baselineShift = base.fontSize * 0.8 + offsetOf(base.span, 0.0).second,
+                baselineShift = base.fontSize * (topOfEm + RUBY_SIZE * (DEFAULT_ASCENT - topOfEm)) + offsetOf(base.span, 0.0).second,
                 underline = null,
                 hasOutlines = r.face != null, unitsPerEm = r.face?.unitsPerEm ?: 1000,
                 isAnnotation = true,

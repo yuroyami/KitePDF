@@ -35,8 +35,9 @@ class AnchorPlaceTest {
     fun an_entry_of_the_contents_goes_to_the_page_of_its_anchor() {
         for (mark in listOf("""<a id="head0">MARK</a>""", """<span id="head0"/>MARK""")) {
             val doc = EpubDocument.open(EpubFixtures.epubWithToc(1, listOf("<p>${words(1500)} $mark ${words(900)}</p>")))
-            val entry = doc.outline.single()
             val page = doc.pageOf("$path#head0")!!
+            // The contents have their pages once the book is laid out, as it is now.
+            val entry = doc.outline.single()
             assertTrue(page >= 2 && "MARK" in doc.pages[page].textContent().plainText, "$mark: page $page")
             assertEquals(page, entry.pageIndex, mark)
             assertEquals(page, doc.locate(entry.target!!).page, mark)

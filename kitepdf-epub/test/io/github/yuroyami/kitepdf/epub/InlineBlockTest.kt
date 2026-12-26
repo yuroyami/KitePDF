@@ -302,14 +302,15 @@ class InlineBlockTest {
 
     @Test
     fun an_inline_block_of_vertical_text_has_both_its_sizes() {
+        // A div around it, since a div inside a p ends the p.
         for (mode in listOf("vertical-rl", "vertical-lr")) for (content in listOf("字", "<div>字</div>", "字<br/>字", "")) {
             val css = "display:inline-block;background:red;width:80pt;height:60pt"
-            val box = boxes(mode, "<p>前<span style='$css'>$content</span>後</p>").single()
+            val box = boxes(mode, "<div>前<span style='$css'>$content</span>後</div>").single()
             assertEquals(80.0, box[2], 1e-6, "$mode '$content' width")
             assertEquals(60.0, box[3], 1e-6, "$mode '$content' height")
             // It is on the page, and the next column starts past it.
             assertTrue(box[0] >= 36.0 - 1e-6 && box[0] + 80.0 <= 364.0 + 1e-6, "$mode '$content' $box")
-            val doc = EpubDocument.open(EpubFixtures.epub("<style>html{writing-mode:$mode}</style><p>前<span style='$css'>$content</span>後</p><p>次</p>"))
+            val doc = EpubDocument.open(EpubFixtures.epub("<style>html{writing-mode:$mode}</style><div>前<span style='$css'>$content</span>後</div><p>次</p>"))
             val next = doc.pages[0].textContent().blocks.last().lines.last().bounds
             if (mode == "vertical-rl") assertTrue(next.right <= box[0] + 1e-6, "$mode '$content'") else assertTrue(next.left >= box[0] + 80.0 - 1e-6, "$mode '$content'")
         }
@@ -321,7 +322,7 @@ class InlineBlockTest {
     @Test
     fun the_text_of_a_vertical_inline_block_starts_in_its_box() {
         for (mode in listOf("vertical-rl", "vertical-lr")) {
-            val doc = EpubDocument.open(EpubFixtures.epub("<style>html{writing-mode:$mode}</style><p>前<span style='display:inline-block;width:80pt;padding:0 5pt'><div>字</div></span></p>"))
+            val doc = EpubDocument.open(EpubFixtures.epub("<style>html{writing-mode:$mode}</style><div>前<span style='display:inline-block;width:80pt;padding:0 5pt'><div>字</div></span></div>"))
             val lines = doc.pages[0].textContent().blocks.flatMap { it.lines }
             // The baseline of the box's line is that of the line around it.
             assertEquals(lines.first().bounds.let { (it.left + it.right) / 2 }, lines.last().bounds.let { (it.left + it.right) / 2 }, 12.0, mode)

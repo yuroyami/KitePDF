@@ -1738,6 +1738,8 @@ public class EpubDocument internal constructor(
         if (needle.isEmpty()) return@sequence
         var before = 0
         for (chapter in parsed.spineIndices) {
+            // The text is read right after the layout, so the budget must not drop these pages first.
+            if (!isChapterReady(chapter)) loadChapter(chapter)
             val pages = pagesIn(chapter)
             val known = searchText(chapter, pages)
             for ((i, page) in pages.withIndex()) {

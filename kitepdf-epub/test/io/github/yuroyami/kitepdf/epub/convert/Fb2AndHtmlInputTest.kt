@@ -153,7 +153,7 @@ class Fb2AndHtmlInputTest {
 
     @Test
     fun the_files_of_a_style_sheet() {
-        val css = """@import "more.css"; p{font-family:X} body{background:url('../pics/back%20ground.bmp')} @font-face{font-family:X;src:url(square.ttf)}"""
+        val css = """@import "more.css"; p{font-family:X} body{background:url('../pics/back%20ground.bmp') no-repeat} @font-face{font-family:X;src:url(square.ttf)}"""
         val (asked, book) = fetched(
             page("<p>AAA</p>", """<link rel="stylesheet" href="my%20css/main.css">"""),
             mapOf(

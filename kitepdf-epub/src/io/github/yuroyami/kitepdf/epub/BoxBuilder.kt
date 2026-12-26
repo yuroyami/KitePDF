@@ -357,7 +357,7 @@ internal class BoxBuilder(
                         for (id in svgIds(child)) { pendingAnchors += id; inl.mark(id) }
                         val svgSem = svgSemantics(child, sem)
                         inl.addImage(
-                            ImageBox(cs, "", svg, attrWidth = svgSizePt(child.attrs["width"], cs), attrHeight = svgSizePt(child.attrs["height"], cs)), style,
+                            ImageBox(cs, "", svg), style,
                             alt = if (svgSem.hidden) "" else svgSem.label, element = child.takeIf { tracksElements },
                         )
                     }
@@ -366,10 +366,7 @@ internal class BoxBuilder(
                 // A hidden sprite sheet or glyph cache generates no box (CSS 2.1, 9.2.4, #275).
                 if (cs.display != Display.NONE) SvgImage.fromElement(child, resolver.svgSiblings(child))?.let {
                     // Its width and height attributes are its intrinsic size, as on the line (#565).
-                    val image = ImageBox(
-                        cs, "", it,
-                        attrWidth = svgSizePt(child.attrs["width"], cs), attrHeight = svgSizePt(child.attrs["height"], cs),
-                    )
+                    val image = ImageBox(cs, "", it)
                     image.anchors += svgIds(child)
                     landKeepingIds(cs, image.also { box -> box.semantics = svgSemantics(child, sem); box.source = child })
                 }
@@ -626,16 +623,6 @@ internal class BoxBuilder(
 
     /** A canvas's size in points: its `width` or `height` in CSS pixels, at 0.75 point each. */
     private fun canvasSizePt(drawing: KiteXmlNode.Element, name: String): Double? = drawing.attrs[name]?.toDoubleOrNull()?.times(0.75)
-
-    /**
-     * The `width` or `height` attribute of an inline `<svg>` in points: a bare number is
-     * CSS pixels, and `em` and `ex` follow the element's own font. Null for a percentage.
-     */
-    private fun svgSizePt(raw: String?, style: ComputedStyle): Double? {
-        val s = raw?.trim()?.takeIf { it.isNotEmpty() && !it.endsWith('%') } ?: return null
-        val pt = s.toDoubleOrNull()?.times(0.75) ?: CssValues.length(s, style.fontSizePt, resolver.initial().fontSizePt, 0.0)
-        return pt?.takeIf { it.isFinite() && it > 0.0 }
-    }
 
     /** A synthetic block child holding a `display:block` pseudo's content. */
     private fun pseudoBlock(pc: PseudoContent): BlockBox {
@@ -1122,7 +1109,7 @@ internal class BoxBuilder(
                 // Its ids are an inline element's: the block that holds the line claims them (#523).
                 for (id in svgIds(child)) { anchorSink += id; inl.mark(id) }
                 val sem = svgSemantics(child, parentSem)
-                val image = ImageBox(cs, "", svg, attrWidth = svgSizePt(child.attrs["width"], cs), attrHeight = svgSizePt(child.attrs["height"], cs))
+                val image = ImageBox(cs, "", svg)
                 if (cs.outOfFlow) {
                     image.semantics = sem
                     image.source = child

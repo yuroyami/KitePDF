@@ -59,7 +59,7 @@ class InlinePictureTest {
     @Test
     fun margins_and_borders_take_room_on_the_line() {
         for (tag in listOf(image, svg)) {
-            fun styled(style: String) = line("<p>word" + tag.replace("%s", "style=\"height:10pt;$style\"") + "next</p>")
+            fun styled(style: String) = line("<p>word" + tag.replace("%s", "style=\"height:10pt;width:auto;$style\"") + "next</p>")
             val bare = styled("")
             val roomy = styled("margin:0 20pt")
             assertEquals(bare.images[0].x + 20.0, roomy.images[0].x, 0.01)
@@ -142,7 +142,7 @@ class InlinePictureTest {
         assertEquals("ab", textOf("""src="nope.png" alt="""""))
         assertEquals("ab", textOf("""src="nope.png""""))
         assertEquals("aremoteb", textOf("""src="https://example.com/a.png" alt="remote""""))
-        assertEquals("ab", textOf("""src="pic.bmp" alt="shown""""))
+        assertEquals("a b", textOf("""src="pic.bmp" alt="shown""""), "the room of a picture that shows reads as a space, and its alt text is not in the page")
         assertEquals("a block b", textOf("""src="nope.png" alt="block" style="display:block""""))
     }
 

@@ -161,7 +161,8 @@ public class OpenTypeGsub private constructor(
 
     private fun languageSystem(script: String, language: String?): LangSys? {
         val s = scripts[script] ?: scripts["DFLT"] ?: scripts["dflt"] ?: scripts["latn"] ?: return null
-        return language?.let { s.languages[it] } ?: s.default ?: s.languages.values.firstOrNull()
+        // The forms of one language are not for the others, so a script without a default has none for them.
+        return language?.let { s.languages[it] } ?: s.default
     }
 
     /* ─── Applying lookups ─────────────────────────────────────────────────── */
