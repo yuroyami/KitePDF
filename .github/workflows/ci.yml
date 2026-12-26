@@ -309,7 +309,8 @@ jobs:
     permissions:
       contents: read
       actions: read
-    timeout-minutes: 150
+    # The build takes about 66 minutes, and the tests of both platforms, one module at a time, take more than 80.
+    timeout-minutes: 200
     steps:
       - uses: actions/checkout@v4
         with:
@@ -518,7 +519,8 @@ jobs:
   # modules that declare mingwX64 run their tests here: the format modules, kitepdf, -net and -javascript.
   windows:
     runs-on: windows-latest
-    timeout-minutes: 90
+    # The debug programs are slow on this runner, and they run one module at a time.
+    timeout-minutes: 180
     env:
       # As in other-targets: each Kotlin/Native compiler takes up to 3 GB, so the toolchain sees 3 cores.
       KOTLIN_CLI_JAVA_OPTIONS: -XX:ActiveProcessorCount=3
