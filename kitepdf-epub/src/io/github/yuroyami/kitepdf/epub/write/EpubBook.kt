@@ -481,6 +481,30 @@ internal class EpubBook(val zip: ZipPackage, val opfPath: String, val opf: XmlDo
         }
     }
 
+    /** Gives the font at [path], which is a WOFF2 file now, that format in every style that names it. */
+    fun nameWoff2(path: String) {
+        val name = listOf(EpubPaths.nameOf(path))
+        for (item in items().distinctBy { it.path }) {
+            val css = item.mediaType == "text/css"
+            if (item.path !in zip || isLocked(item.path) || !css && !isMarkup(item)) continue
+            val bytes = zip.read(item.path) ?: continue
+            if (!mayNameAny(bytes, name)) continue
+            if (css) {
+                val sheet = SheetText(bytes)
+                val now = CssEdit.asWoff2(sheet.text) { resolve(item.path, sheet.urlOf(it.url)) == path }
+                if (now != sheet.text) write(item.path, sheet.write(now))
+            } else edit(item.path) { doc ->
+                var changed = false
+                for (style in doc.elements().filter { it.localName == "style" }.toList()) {
+                    val text = style.text
+                    val now = CssEdit.asWoff2(text) { resolve(item.path, it.url) == path }
+                    if (now != text) { style.text = now; changed = true }
+                }
+                changed
+            }
+        }
+    }
+
     /** Changes the content document at [path] as a tree with [change], which answers whether it did. */
     fun edit(path: String, change: (XmlDocument) -> Boolean) {
         val known = docs[path]

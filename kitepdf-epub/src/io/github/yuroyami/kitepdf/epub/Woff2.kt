@@ -23,7 +23,7 @@ internal object Woff2 {
             b[2].toInt() == 'F'.code && b[3].toInt() == '2'.code
 
     /** Known-table tags, indexed by the 6-bit table-directory flag (63 = arbitrary tag follows). */
-    private val KNOWN_TAGS = listOf(
+    val KNOWN_TAGS = listOf(
         "cmap", "head", "hhea", "hmtx", "maxp", "name", "OS/2", "post", "cvt ",
         "fpgm", "glyf", "loca", "prep", "CFF ", "VORG", "EBDT", "EBLC", "gasp",
         "hdmx", "kern", "LTSH", "PCLT", "VDMX", "vhea", "vmtx", "BASE", "GDEF",

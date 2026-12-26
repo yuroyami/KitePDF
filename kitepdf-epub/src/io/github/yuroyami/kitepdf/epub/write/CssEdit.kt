@@ -69,6 +69,24 @@ internal object CssEdit {
     }
 
     /**
+     * [css] with the format of WOFF2 for each source of an `@font-face` that [packed] accepts. The hint after
+     * the URL says what the file is, and a reader skips a source whose format it does not know (CSS Fonts 4, 4.3.1).
+     */
+    fun asWoff2(css: String, packed: (Url) -> Boolean): String {
+        var text = css
+        // From the end, so that the places before a change stay right.
+        for (u in urls(css).asReversed()) {
+            if (u.isImport) continue
+            val hint = FORMAT.matchAt(text, u.end) ?: continue
+            if (packed(u)) text = text.replaceRange(
+                u.end, u.end + hint.value.length,
+                " format(\"" + (if (hint.value.contains("variations", ignoreCase = true)) "woff2-variations" else "woff2") + "\")",
+            )
+        }
+        return text
+    }
+
+    /**
      * [css] without the URLs that [gone] accepts: an `@import` goes, a source of an `@font-face`
      * goes and the rule with its last one, and any other value becomes `none`.
      */
@@ -281,6 +299,7 @@ internal object CssEdit {
             s.count { it == '(' } == s.count { it == ')' } && !BAD_SELECTOR.containsMatchIn(s)
 
     /** What a URL without quotes cannot hold (CSS Syntax 3, 4.3.6). */
+    private val FORMAT = Regex("""\s*format\([^)]*\)""", RegexOption.IGNORE_CASE)
     private val UNSAFE = Regex("[\\s\"'()\\\\]|^$")
     private val COMMENT = Regex("""/\*[\s\S]*?\*/""")
     private val DECLARATION = Regex("""^\s*-{0,2}[a-zA-Z_][\w-]*\s*:\s*\S""")

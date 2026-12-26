@@ -2,6 +2,7 @@ package io.github.yuroyami.kitepdf.epub.write
 
 import io.github.yuroyami.kitepdf.core.KiteImageInfo
 import io.github.yuroyami.kitepdf.core.KiteMediaType
+import io.github.yuroyami.kitepdf.core.compression.Zlib
 import io.github.yuroyami.kitepdf.core.toPlainDecimal
 import io.github.yuroyami.kitepdf.core.xml.XmlDocument
 import io.github.yuroyami.kitepdf.core.xml.XmlElement
@@ -14,6 +15,7 @@ import io.github.yuroyami.kitepdf.epub.EpubLayout
 import io.github.yuroyami.kitepdf.epub.EpubOrientation
 import io.github.yuroyami.kitepdf.epub.EpubPageSpread
 import io.github.yuroyami.kitepdf.epub.EpubSpread
+import io.github.yuroyami.kitepdf.epub.Woff2Encoder
 import io.github.yuroyami.kitepdf.epub.script.WhatwgUrl
 
 /** The steps that the builder and the editor share. */
@@ -488,6 +490,32 @@ internal class BookChanges(val book: EpubBook) {
         for (i in marks.indices) { book.spine.insertBefore(refs[order[i]], marks[i]); marks[i].remove() }
         book.spineChanged = true
         contents.reorder()
+    }
+
+    /**
+     * Packs each TrueType and OpenType font that gets smaller than the ZIP makes it as WOFF2, and answers the new names.
+     * The ones in [except] stay, and so do obfuscated ones, and the ones that another package of the file lists too.
+     */
+    fun packFonts(except: Collection<String> = emptyList()): List<String> {
+        val out = ArrayList<String>()
+        // A style that nobody can read can name a font, and would lose it.
+        if (book.items().any { book.isLocked(it.path) && (it.mediaType == "text/css" || book.isMarkup(it)) }) return out
+        for (path in book.items().map { it.path }.distinct()) {
+            if (path in except || path !in book.zip || book.isShared(path) || book.isLocked(path) || book.obfuscation(path) != null) continue
+            if (!Woff2Encoder.isSfnt(book.zip.readPrefix(path, 4) ?: continue)) continue
+            val font = book.zip.read(path) ?: continue
+            val packed = Woff2Encoder.encode(font) ?: continue
+            if (packed.size >= minOf(font.size, Zlib.encode(font).size)) continue
+            val name = EpubPaths.nameOf(path)
+            val to = book.freshPath(path.dropLast(name.length) + name.substringBeforeLast('.') + ".woff2")
+            book.nameWoff2(path)
+            book.write(path, packed)
+            book.rename(path, to)
+            book.itemAt(to)!!.element["media-type"] = "font/woff2"
+            book.manifestChanged()
+            out += to
+        }
+        return out
     }
 
     /** Takes out every file that nothing in the book leads to, and answers their names. */

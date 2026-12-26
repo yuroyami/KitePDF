@@ -77,6 +77,16 @@ builder
 
 `font("Kite.ttf", bytes)` adds a font, and an `@font-face` rule in a style sheet names it. `obfuscate = true` scrambles its first bytes with the method that EPUB defines, which some font licences ask for. It is no protection: every reader undoes it.
 
+`packFonts()` stores the TrueType and OpenType fonts as WOFF2, which every EPUB 3 reader knows, and makes the style sheets name the packed files. It is off by default, because it takes time. `editor.packFonts()` does the same for a book that exists, and answers the new paths. No glyph changes. Three fonts, in bytes:
+
+| Font | As it is | In the ZIP | As WOFF2 |
+|---|---:|---:|---:|
+| Noto Sans (OpenType) | 290,336 | 184,089 | 150,932 |
+| Noto Nastaliq Urdu (OpenType) | 373,220 | 172,329 | 132,736 |
+| Noto Emoji (TrueType) | 418,804 | 293,600 | 272,644 |
+
+A font stays as it is when it does not get smaller, when it is obfuscated, damaged or a collection, and when it is WOFF or WOFF2 already.
+
 ### Fixed layout, right to left and vertical books
 
 ```kotlin
@@ -133,6 +143,7 @@ An EPUB 2 book stays an EPUB 2 book. Its metadata, its NCX and its guide are wri
 | Style | `addStylesheet` |
 | Navigation | `tableOfContents`, `pageList`, `setTocLabel`, `setLandmark` |
 | Files that nothing uses | `removeUnusedResources` |
+| Smaller fonts | `packFonts` |
 
 Paths are those of the zip file, such as `EPUB/images/map.png`. That goes for the targets in the navigation too.
 

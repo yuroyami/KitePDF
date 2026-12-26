@@ -41,6 +41,8 @@ of single platforms, such as `kitepdf-iosarm64`, are gone. The `-jvm` and `-andr
   the JVM, Android and native targets (#1441).
 - `EpubBuilder` makes an EPUB 3 book: chapters from HTML, XHTML, SVG or text, all metadata, navigation, fonts,
   fixed layout, right-to-left and vertical books, and narration (#1375).
+- `EpubBuilder.packFonts` and `EpubEditor.packFonts` store the TrueType and OpenType fonts of an EPUB 3 book as
+  WOFF2. Three Noto fonts got 7 to 23 percent smaller than in the ZIP (#1444).
 - `EpubDocument.edit()` changes an EPUB 2 or 3 book: metadata, cover, chapters, files and navigation. It joins
   and splits books. What it does not change stays byte for byte (#1375).
 - An FB2, Kindle, HTML or text book saves as an EPUB 3 book with `edit().save()` (#1375).

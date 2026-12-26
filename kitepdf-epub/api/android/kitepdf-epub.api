@@ -646,6 +646,7 @@ public final class io/github/yuroyami/kitepdf/epub/write/EpubBuilder {
 	public final fun metadata (Lkotlin/jvm/functions/Function1;)Lio/github/yuroyami/kitepdf/epub/write/EpubBuilder;
 	public final fun narration (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Lio/github/yuroyami/kitepdf/epub/write/EpubBuilder;
 	public static synthetic fun narration$default (Lio/github/yuroyami/kitepdf/epub/write/EpubBuilder;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lio/github/yuroyami/kitepdf/epub/write/EpubBuilder;
+	public final fun packFonts ()Lio/github/yuroyami/kitepdf/epub/write/EpubBuilder;
 	public final fun pageList (Ljava/util/List;)Lio/github/yuroyami/kitepdf/epub/write/EpubBuilder;
 	public final fun rendition (Lio/github/yuroyami/kitepdf/epub/EpubLayout;Lio/github/yuroyami/kitepdf/epub/EpubOrientation;Lio/github/yuroyami/kitepdf/epub/EpubSpread;Lio/github/yuroyami/kitepdf/epub/EpubFlow;)Lio/github/yuroyami/kitepdf/epub/write/EpubBuilder;
 	public static synthetic fun rendition$default (Lio/github/yuroyami/kitepdf/epub/write/EpubBuilder;Lio/github/yuroyami/kitepdf/epub/EpubLayout;Lio/github/yuroyami/kitepdf/epub/EpubOrientation;Lio/github/yuroyami/kitepdf/epub/EpubSpread;Lio/github/yuroyami/kitepdf/epub/EpubFlow;ILjava/lang/Object;)Lio/github/yuroyami/kitepdf/epub/write/EpubBuilder;
@@ -722,6 +723,7 @@ public final class io/github/yuroyami/kitepdf/epub/write/EpubEditor {
 	public final fun keepChapters (Ljava/util/List;)V
 	public final fun metadata (Lkotlin/jvm/functions/Function1;)V
 	public final fun moveChapter (II)V
+	public final fun packFonts ()Ljava/util/List;
 	public final fun removeChapter (I)V
 	public final fun removeResource (Ljava/lang/String;)V
 	public final fun removeUnusedResources ()Ljava/util/List;

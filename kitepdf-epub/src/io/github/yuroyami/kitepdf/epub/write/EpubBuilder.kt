@@ -47,6 +47,7 @@ public class EpubBuilder {
     private var rendition: Build.() -> Unit = {}
     private var rightToLeft: Boolean? = null
     private var vertical: Boolean = false
+    private var packsFonts: Boolean = false
     private var overlay: Triple<String?, String?, String?> = Triple(null, null, null)
 
     /** The state of one [build]. */
@@ -81,6 +82,12 @@ public class EpubBuilder {
         require(book.itemAt(path(name))!!.mediaType.let { "font" in it || "opentype" in it }) { "$name is no font file" }
         if (obfuscate) fonts += path(name)
     }
+
+    /**
+     * Packs the TrueType and OpenType fonts of the book as WOFF2, see [EpubEditor.packFonts]. The style sheets
+     * go on naming the fonts as they were added.
+     */
+    public fun packFonts(): EpubBuilder = apply { packsFonts = true }
 
     /** Sets the cover image, a JPEG, PNG, GIF or WebP file, and gives the book a page that shows it. */
     public fun cover(image: ByteArray, alt: String = "Cover"): EpubBuilder = apply { cover = image to alt }
@@ -218,6 +225,7 @@ public class EpubBuilder {
             val chapters = book.chapters().map { it.shown.path }.filter { it != changes.contents.navPath }
             require(chapters.isNotEmpty()) { "A book needs a chapter" }
             navigation(this, chapters)
+            if (packsFonts) changes.packFonts(except = fonts)
             if (identifier == null) identify(this, ConvertedBook.contentId(book)) else identify(this, identifier)
             for (font in fonts) book.obfuscate(font)
             if (said.modifiedGiven) book.modified = said.modified

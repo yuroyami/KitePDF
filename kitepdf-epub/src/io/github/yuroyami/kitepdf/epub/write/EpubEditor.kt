@@ -263,6 +263,22 @@ public class EpubEditor internal constructor(internal val changes: BookChanges) 
      */
     public fun removeUnusedResources(): List<String> = changes.removeUnused()
 
+    /**
+     * Packs the TrueType and OpenType fonts of the book as WOFF2 (EPUB 3.3, 3.2), which is smaller than the
+     * same font in the ZIP, and answers the paths of the packed files. The style sheets and the manifest name
+     * the new files. No glyph changes.
+     *
+     * A font stays as it is when WOFF2 does not make it smaller, when it is obfuscated or encrypted, when it is
+     * a collection or damaged, and when another rendition in the same container lists it. WOFF and WOFF2 fonts
+     * stay too. When a style sheet or a chapter is encrypted, all fonts stay, since it could name one of them.
+     *
+     * @throws IllegalArgumentException when this book is an EPUB 2 book, whose readers do not know WOFF2.
+     */
+    public fun packFonts(): List<String> {
+        requireEpub3("WOFF2 fonts")
+        return changes.packFonts()
+    }
+
     /** Adds a style sheet at [path] and a link to it in [chapters], or in all of them. */
     public fun addStylesheet(path: String, css: String, chapters: List<Int>? = null) {
         val all = book.chapters()
