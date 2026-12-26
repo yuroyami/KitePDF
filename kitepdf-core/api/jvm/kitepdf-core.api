@@ -510,12 +510,18 @@ public final class io/github/yuroyami/kitepdf/core/KitePage$DefaultImpls {
 public final class io/github/yuroyami/kitepdf/core/KitePageRasterKt {
 	public static final fun rasterGeometry (Lio/github/yuroyami/kitepdf/core/KitePage;DJ)Lio/github/yuroyami/kitepdf/core/KiteRasterGeometry;
 	public static synthetic fun rasterGeometry$default (Lio/github/yuroyami/kitepdf/core/KitePage;DJILjava/lang/Object;)Lio/github/yuroyami/kitepdf/core/KiteRasterGeometry;
+	public static final fun toAvif (Lio/github/yuroyami/kitepdf/core/KitePage;DILio/github/yuroyami/kitepdf/core/render/RgbColor;Lio/github/yuroyami/kitepdf/core/render/ReaderTheme;JLkotlin/jvm/functions/Function2;Lio/github/yuroyami/kitepdf/core/KiteCancellation;)[B
+	public static synthetic fun toAvif$default (Lio/github/yuroyami/kitepdf/core/KitePage;DILio/github/yuroyami/kitepdf/core/render/RgbColor;Lio/github/yuroyami/kitepdf/core/render/ReaderTheme;JLkotlin/jvm/functions/Function2;Lio/github/yuroyami/kitepdf/core/KiteCancellation;ILjava/lang/Object;)[B
 	public static final fun toJpeg (Lio/github/yuroyami/kitepdf/core/KitePage;DILio/github/yuroyami/kitepdf/core/render/RgbColor;Lio/github/yuroyami/kitepdf/core/render/ReaderTheme;JLkotlin/jvm/functions/Function2;Lio/github/yuroyami/kitepdf/core/KiteCancellation;)[B
 	public static synthetic fun toJpeg$default (Lio/github/yuroyami/kitepdf/core/KitePage;DILio/github/yuroyami/kitepdf/core/render/RgbColor;Lio/github/yuroyami/kitepdf/core/render/ReaderTheme;JLkotlin/jvm/functions/Function2;Lio/github/yuroyami/kitepdf/core/KiteCancellation;ILjava/lang/Object;)[B
+	public static final fun toJxl (Lio/github/yuroyami/kitepdf/core/KitePage;DILio/github/yuroyami/kitepdf/core/render/RgbColor;Lio/github/yuroyami/kitepdf/core/render/ReaderTheme;JLkotlin/jvm/functions/Function2;Lio/github/yuroyami/kitepdf/core/KiteCancellation;)[B
+	public static synthetic fun toJxl$default (Lio/github/yuroyami/kitepdf/core/KitePage;DILio/github/yuroyami/kitepdf/core/render/RgbColor;Lio/github/yuroyami/kitepdf/core/render/ReaderTheme;JLkotlin/jvm/functions/Function2;Lio/github/yuroyami/kitepdf/core/KiteCancellation;ILjava/lang/Object;)[B
 	public static final fun toPng (Lio/github/yuroyami/kitepdf/core/KitePage;DLio/github/yuroyami/kitepdf/core/render/RgbColor;Lio/github/yuroyami/kitepdf/core/render/ReaderTheme;JLkotlin/jvm/functions/Function2;Lio/github/yuroyami/kitepdf/core/KiteCancellation;)[B
 	public static synthetic fun toPng$default (Lio/github/yuroyami/kitepdf/core/KitePage;DLio/github/yuroyami/kitepdf/core/render/RgbColor;Lio/github/yuroyami/kitepdf/core/render/ReaderTheme;JLkotlin/jvm/functions/Function2;Lio/github/yuroyami/kitepdf/core/KiteCancellation;ILjava/lang/Object;)[B
 	public static final fun toRaster (Lio/github/yuroyami/kitepdf/core/KitePage;DLio/github/yuroyami/kitepdf/core/render/RgbColor;Lio/github/yuroyami/kitepdf/core/render/ReaderTheme;JLkotlin/jvm/functions/Function2;Lio/github/yuroyami/kitepdf/core/KiteCancellation;)Lio/github/yuroyami/kitepdf/core/render/KiteRaster;
 	public static synthetic fun toRaster$default (Lio/github/yuroyami/kitepdf/core/KitePage;DLio/github/yuroyami/kitepdf/core/render/RgbColor;Lio/github/yuroyami/kitepdf/core/render/ReaderTheme;JLkotlin/jvm/functions/Function2;Lio/github/yuroyami/kitepdf/core/KiteCancellation;ILjava/lang/Object;)Lio/github/yuroyami/kitepdf/core/render/KiteRaster;
+	public static final fun toWebp (Lio/github/yuroyami/kitepdf/core/KitePage;DIZLio/github/yuroyami/kitepdf/core/render/RgbColor;Lio/github/yuroyami/kitepdf/core/render/ReaderTheme;JLkotlin/jvm/functions/Function2;Lio/github/yuroyami/kitepdf/core/KiteCancellation;)[B
+	public static synthetic fun toWebp$default (Lio/github/yuroyami/kitepdf/core/KitePage;DIZLio/github/yuroyami/kitepdf/core/render/RgbColor;Lio/github/yuroyami/kitepdf/core/render/ReaderTheme;JLkotlin/jvm/functions/Function2;Lio/github/yuroyami/kitepdf/core/KiteCancellation;ILjava/lang/Object;)[B
 }
 
 public final class io/github/yuroyami/kitepdf/core/KitePageSide : java/lang/Enum {
@@ -3133,8 +3139,16 @@ public final class io/github/yuroyami/kitepdf/core/render/KiteRasterCanvas : io/
 }
 
 public final class io/github/yuroyami/kitepdf/core/render/KiteRasterImagesKt {
+	public static final fun encodeAvif (Lio/github/yuroyami/kitepdf/core/render/KiteRaster;ILio/github/yuroyami/kitepdf/core/KiteCancellation;)[B
+	public static synthetic fun encodeAvif$default (Lio/github/yuroyami/kitepdf/core/render/KiteRaster;ILio/github/yuroyami/kitepdf/core/KiteCancellation;ILjava/lang/Object;)[B
 	public static final fun encodeJpeg (Lio/github/yuroyami/kitepdf/core/render/KiteRaster;I)[B
+	public static final fun encodeJxl (Lio/github/yuroyami/kitepdf/core/render/KiteRaster;ILio/github/yuroyami/kitepdf/core/KiteCancellation;)[B
+	public static synthetic fun encodeJxl$default (Lio/github/yuroyami/kitepdf/core/render/KiteRaster;ILio/github/yuroyami/kitepdf/core/KiteCancellation;ILjava/lang/Object;)[B
 	public static final fun encodePng (Lio/github/yuroyami/kitepdf/core/render/KiteRaster;)[B
+	public static final fun encodeWebp (Lio/github/yuroyami/kitepdf/core/render/KiteRaster;ILio/github/yuroyami/kitepdf/core/KiteCancellation;)[B
+	public static synthetic fun encodeWebp$default (Lio/github/yuroyami/kitepdf/core/render/KiteRaster;ILio/github/yuroyami/kitepdf/core/KiteCancellation;ILjava/lang/Object;)[B
+	public static final fun encodeWebpLossless (Lio/github/yuroyami/kitepdf/core/render/KiteRaster;Lio/github/yuroyami/kitepdf/core/KiteCancellation;)[B
+	public static synthetic fun encodeWebpLossless$default (Lio/github/yuroyami/kitepdf/core/render/KiteRaster;Lio/github/yuroyami/kitepdf/core/KiteCancellation;ILjava/lang/Object;)[B
 	public static final fun toImageData (Lio/github/yuroyami/kitepdf/core/render/KiteRaster;)Lio/github/yuroyami/kitepdf/core/render/KiteImageData;
 }
 

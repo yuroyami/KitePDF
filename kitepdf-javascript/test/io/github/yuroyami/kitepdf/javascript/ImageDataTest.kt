@@ -333,7 +333,7 @@ class ImageDataTest {
         """done""",
     )
 
-    private suspend fun logged(html: Boolean): List<String> {
+    private suspend fun logged(html: Boolean, script: String = this.script): List<String> {
         val console = ArrayList<String>()
         var now = 0L
         val book = ScriptBooks.chapter("""<p id="p">x</p><script src="a.js"></script>""", extraFiles = mapOf("a.js" to script), html = html)
@@ -355,5 +355,30 @@ class ImageDataTest {
     @Test
     fun an_html_chapter_image_data_as_chromium_does(): TestResult = scriptTest {
         assertEquals(chromium.joinToString("\n"), logged(html = true).joinToString("\n"))
+    }
+
+    /** Chromium gives a WebP too (#1454). Its bytes differ, so this reads the header and the sizes only. */
+    @Test
+    fun a_canvas_gives_a_webp_of_the_quality_asked_for(): TestResult = scriptTest {
+        val webp = """
+            var c = document.createElement('canvas');
+            c.width = 60; c.height = 40;
+            var x = c.getContext('2d');
+            for (var i = 0; i < 60; i++) { x.fillStyle = 'rgb(' + i * 37 % 256 + ',' + i * 91 % 256 + ',' + i * 13 % 256 + ')'; x.fillRect(i, i % 7, 1, 30); }
+            var out = [], url = c.toDataURL('image/webp');
+            out.push(url.slice(0, 23));
+            var bytes = atob(url.slice(23));
+            out.push(bytes.slice(0, 4) + ' ' + bytes.slice(8, 12));
+            out.push(c.toDataURL('IMAGE/WEBP', 0.1).length < c.toDataURL('image/webp', 0.95).length);
+            out.push(url === c.toDataURL('image/webp', 0.8) && url === c.toDataURL('image/webp', 7));
+            c.toBlob(function (b) {
+              out.push(b.type + ' ' + (b.size === bytes.length));
+              var wide = document.createElement('canvas');
+              wide.width = 16384; wide.height = 1;
+              out.push(wide.toDataURL('image/webp').slice(0, 15));
+              console.log('C610\n' + out.join('\n'));
+            }, 'image/webp');
+        """.trimIndent()
+        assertEquals(listOf("data:image/webp;base64,", "RIFF WEBP", "true", "true", "image/webp true", "data:image/png;"), logged(html = false, webp))
     }
 }

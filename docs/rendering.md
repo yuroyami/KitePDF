@@ -19,6 +19,9 @@ val png: ByteArray = document.pages[0].toPng(scale = 2.0)
 | `page.toRaster(scale)` | A `KiteRaster`: the pixels as ARGB ints |
 | `page.toPng(scale)` | PNG bytes |
 | `page.toJpeg(scale, quality)` | JPEG bytes. JPEG has no alpha, so the image is opaque. |
+| `page.toWebp(scale, quality)` | WebP bytes. `lossless = true` keeps every pixel. A side has at most 16,383 pixels. |
+| `page.toAvif(scale, quality)` | AVIF bytes |
+| `page.toJxl(scale, quality)` | JPEG XL bytes |
 | `page.rasterGeometry(scale)` | The size in pixels and the matrix, for a canvas of your own |
 
 - `scale` is in pixels for each point, so it is the resolution divided by 72. An SVG counts in CSS pixels, of which 96 make an inch: `scale = 96.0 / 72.0` gives its image at its own size in pixels.
@@ -28,6 +31,19 @@ val png: ByteArray = document.pages[0].toPng(scale = 2.0)
 - `cancellation` stops a long page (see [Cancel a render](#cancel-a-render)).
 
 The page draws in plain Kotlin, on the thread that calls. It takes two to four times as long as `AwtPdfRasterizer` on the JVM. At `scale = 2.0`, a page of text took 76 ms against 19 ms, an A4 scan at 300 dpi 240 ms against 95 ms, and a dense map 383 ms against 152 ms. For many pages, use the renderer of the platform.
+
+One page of text in each format, 800 x 1280 pixels, a page of *Pride and Prejudice* at `scale = 2.0`, with the quality that each call has by default:
+
+| Format | Size | Time to draw and encode |
+| --- | --- | --- |
+| PNG | 207 KB | 0.2 s |
+| JPEG, quality 90 | 203 KB | 0.1 s |
+| JPEG XL, quality 90 | 142 KB | 1.1 s |
+| WebP without loss | 101 KB | 1.2 s |
+| WebP, quality 80 | 89 KB | 0.7 s |
+| AVIF, quality 50 | 70 KB | 1.4 s |
+
+The times are from one machine that did other work too. The numbers of the qualities do not mean the same in two formats. When `cancellation` reads true, `toWebp`, `toAvif` and `toJxl` throw a `CancellationException`, because a large image takes long to encode.
 
 ## Choose a renderer
 

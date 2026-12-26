@@ -117,6 +117,9 @@ of single platforms, such as `kitepdf-iosarm64`, are gone. The `-jvm` and `-andr
   `KiteScriptEngine` has `runsModules` and `moduleLoader` for it (#1458).
 - `KiteByteSink` in `kitepdf-core`, the write side of `KiteByteSource`: a document that is larger than the heap goes
   to a file or a socket in pieces (#1373).
+- `KitePage.toWebp`, `toAvif` and `toJxl` make the image of a page as WebP with or without loss, as AVIF and as
+  JPEG XL, and `KiteRaster` gains `encodeWebp`, `encodeWebpLossless`, `encodeAvif` and `encodeJxl`. A
+  `KiteCancellation` stops them. A script in a book gets a WebP from `toDataURL` and `toBlob` (#1454).
 
 ### Fixed
 

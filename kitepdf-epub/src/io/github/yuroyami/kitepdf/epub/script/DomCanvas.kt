@@ -488,7 +488,7 @@ C2D.putImageData = function putImageData(imagedata, dx, dy, dirtyX, dirtyY, dirt
   K.cv(ctx.canvas, 'putImageData', out, x + rx, y + ry, rw, rh, d.colorSpace === 'display-p3');
 };
 
-/* toDataURL and toBlob of a canvas: a PNG, or a JPEG when asked; any other type gives a PNG. */
+/* toDataURL and toBlob of a canvas: a PNG, or a JPEG or a WebP when asked; any other type gives a PNG. */
 function canvasId(self) {
   if (!isNode(self) || !isA(self, HTMLCanvasElement)) throw new TypeError('Illegal invocation');
   return idOf(self);

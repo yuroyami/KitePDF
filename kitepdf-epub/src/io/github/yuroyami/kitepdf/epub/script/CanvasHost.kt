@@ -9,6 +9,7 @@ import io.github.yuroyami.kitepdf.core.render.KiteRasterCanvas
 import io.github.yuroyami.kitepdf.core.render.RgbColor
 import io.github.yuroyami.kitepdf.core.render.encodeJpeg
 import io.github.yuroyami.kitepdf.core.render.encodePng
+import io.github.yuroyami.kitepdf.core.render.encodeWebp
 import io.github.yuroyami.kitepdf.core.render.toImageData
 import io.github.yuroyami.kitepdf.core.xml.KiteXmlNode
 import io.github.yuroyami.kitepdf.svg.SvgImage
@@ -217,16 +218,21 @@ internal class CanvasHost(
     }
 
     /**
-     * The canvas as a file for `toDataURL` and `toBlob`: its type and bytes, a JPEG when [type]
-     * asks for one and a PNG otherwise, or null when the canvas has no pixels. A [quality] from 0
-     * to 1 sets the JPEG's, 0.92 when it is missing or out of range.
+     * The canvas as a file for `toDataURL` and `toBlob`: its type and bytes, a JPEG or a WebP
+     * when [type] asks for one and a PNG otherwise, or null when the canvas has no pixels. A canvas too
+     * large for a WebP gives a PNG too. A [quality] from 0 to 1 sets that of the JPEG or the WebP. When
+     * it is missing or out of range, that is 0.92 and 0.8, as in Chromium.
      */
     private fun encode(c: CanvasContext?, canvas: KiteXmlNode.Element, type: String, quality: Any?): Pair<String, ByteArray>? {
         val raster = if (c != null) CanvasPixels.straightened(rasterOf(c)) else sizeOf(canvas).let { (w, h) -> KiteRaster(w, h) }
         if (raster.width == 0 || raster.height == 0) return null
-        if (type.lowercase() != "image/jpeg") return "image/png" to raster.encodePng()
-        val q = (quality as? Number)?.toDouble()?.takeIf { it in 0.0..1.0 } ?: 0.92
-        return "image/jpeg" to raster.encodeJpeg((q * 100).roundToInt())
+        fun percent(default: Double): Int = (((quality as? Number)?.toDouble()?.takeIf { it in 0.0..1.0 } ?: default) * 100).roundToInt()
+        val asked = type.lowercase()
+        return when {
+            asked == "image/jpeg" -> asked to raster.encodeJpeg(percent(0.92))
+            asked == "image/webp" && maxOf(raster.width, raster.height) <= MAX_WEBP_SIDE -> asked to raster.encodeWebp(percent(0.8))
+            else -> "image/png" to raster.encodePng()
+        }
     }
 
     private fun d(args: List<Any?>, i: Int): Double = (args.getOrNull(i) as? Number)?.toDouble() ?: Double.NaN
@@ -473,5 +479,8 @@ internal class CanvasHost(
 
         /** Canvas images a set of canvases keeps before it looks for ones nothing names. */
         const val KEEP_IMAGES = 4
+
+        /** The longest side of a lossy WebP, which has 14 bits for it (RFC 6386, 9.1). */
+        const val MAX_WEBP_SIDE = 16383
     }
 }

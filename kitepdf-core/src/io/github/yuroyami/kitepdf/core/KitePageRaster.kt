@@ -9,8 +9,13 @@ import io.github.yuroyami.kitepdf.core.render.KiteRaster
 import io.github.yuroyami.kitepdf.core.render.KiteRasterCanvas
 import io.github.yuroyami.kitepdf.core.render.ReaderTheme
 import io.github.yuroyami.kitepdf.core.render.RgbColor
+import io.github.yuroyami.kitepdf.core.render.encodeAvif
 import io.github.yuroyami.kitepdf.core.render.encodeJpeg
+import io.github.yuroyami.kitepdf.core.render.encodeJxl
 import io.github.yuroyami.kitepdf.core.render.encodePng
+import io.github.yuroyami.kitepdf.core.render.encodeWebp
+import io.github.yuroyami.kitepdf.core.render.encodeWebpLossless
+import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.ceil
 
 /**
@@ -128,4 +133,62 @@ public fun KitePage.toJpeg(
 ): ByteArray {
     require(quality in 1..100) { "quality must be from 1 to 100, not $quality" }
     return toRaster(scale, background, theme, maxPixels, hostOutlines, cancellation).encodeJpeg(quality)
+}
+
+/**
+ * This page as a WebP file of [quality] from 0 to 100, or without loss when [lossless], which leaves
+ * [quality] unused. A side can have at most 16,383 pixels, and a longer one throws an
+ * [IllegalArgumentException]. The other parameters are those of [toRaster], but the call ends with a
+ * [CancellationException] once [cancellation] reads true.
+ */
+public fun KitePage.toWebp(
+    scale: Double = 1.0,
+    quality: Int = 80,
+    lossless: Boolean = false,
+    background: RgbColor? = RgbColor.WHITE,
+    theme: ReaderTheme? = null,
+    maxPixels: Long = KITE_DEFAULT_MAX_RASTER_PIXELS,
+    hostOutlines: ((text: String, fontSpec: FontSpec) -> KitePath?)? = null,
+    cancellation: KiteCancellation? = null,
+): ByteArray {
+    require(quality in 0..100) { "quality must be from 0 to 100, not $quality" }
+    return toRaster(scale, background, theme, maxPixels, hostOutlines, cancellation)
+        .let { if (lossless) it.encodeWebpLossless(cancellation) else it.encodeWebp(quality, cancellation) }
+}
+
+/**
+ * This page as an AVIF file of [quality] from 0 to 100. This takes the longest of all formats. The
+ * other parameters are those of [toRaster], but the call ends with a [CancellationException] once
+ * [cancellation] reads true.
+ */
+public fun KitePage.toAvif(
+    scale: Double = 1.0,
+    quality: Int = 50,
+    background: RgbColor? = RgbColor.WHITE,
+    theme: ReaderTheme? = null,
+    maxPixels: Long = KITE_DEFAULT_MAX_RASTER_PIXELS,
+    hostOutlines: ((text: String, fontSpec: FontSpec) -> KitePath?)? = null,
+    cancellation: KiteCancellation? = null,
+): ByteArray {
+    require(quality in 0..100) { "quality must be from 0 to 100, not $quality" }
+    return toRaster(scale, background, theme, maxPixels, hostOutlines, cancellation)
+        .encodeAvif(quality, cancellation)
+}
+
+/**
+ * This page as a JPEG XL file of [quality] from 0 to 100. The other parameters are those of
+ * [toRaster], but the call ends with a [CancellationException] once [cancellation] reads true.
+ */
+public fun KitePage.toJxl(
+    scale: Double = 1.0,
+    quality: Int = 90,
+    background: RgbColor? = RgbColor.WHITE,
+    theme: ReaderTheme? = null,
+    maxPixels: Long = KITE_DEFAULT_MAX_RASTER_PIXELS,
+    hostOutlines: ((text: String, fontSpec: FontSpec) -> KitePath?)? = null,
+    cancellation: KiteCancellation? = null,
+): ByteArray {
+    require(quality in 0..100) { "quality must be from 0 to 100, not $quality" }
+    return toRaster(scale, background, theme, maxPixels, hostOutlines, cancellation)
+        .encodeJxl(quality, cancellation)
 }

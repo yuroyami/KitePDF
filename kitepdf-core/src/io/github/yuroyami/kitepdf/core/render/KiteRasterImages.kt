@@ -2,6 +2,8 @@ package io.github.yuroyami.kitepdf.core.render
 
 import io.github.yuroyami.imagekodec.KiteBitmap
 import io.github.yuroyami.imagekodec.ImageKodec
+import io.github.yuroyami.kitepdf.core.KiteCancellation
+import kotlin.coroutines.cancellation.CancellationException
 
 /** These pixels as an image that a canvas draws, smoothed when it is scaled. */
 public fun KiteRaster.toImageData(): KiteImageData = KiteBitmap(width, height, pixels.copyOf()).toKiteImageData()
@@ -26,3 +28,37 @@ public fun KiteRaster.encodeJpeg(quality: Int): ByteArray {
     }
     return ImageKodec.encodeJpeg(KiteBitmap(width, height, opaque), quality.coerceIn(1, 100))
 }
+
+/**
+ * These pixels as a lossy WebP file of [quality] from 0 to 100, with their alpha. A side can have at
+ * most 16,383 pixels, and a longer one throws an [IllegalArgumentException]. The call ends with a
+ * [CancellationException] once [cancellation] reads true.
+ */
+public fun KiteRaster.encodeWebp(quality: Int, cancellation: KiteCancellation? = null): ByteArray =
+    ImageKodec.encodeWebp(KiteBitmap(width, height, pixels), quality.coerceIn(0, 100), cancellation.check())
+
+/**
+ * These pixels as a WebP file without loss, with their alpha. A side can have at most 16,384 pixels,
+ * and a longer one throws an [IllegalArgumentException]. The call ends with a [CancellationException]
+ * once [cancellation] reads true.
+ */
+public fun KiteRaster.encodeWebpLossless(cancellation: KiteCancellation? = null): ByteArray =
+    ImageKodec.encodeWebpLossless(KiteBitmap(width, height, pixels), cancellationCheck = cancellation.check())
+
+/**
+ * These pixels as an AVIF file of [quality] from 0 to 100, with their alpha. This takes the longest of
+ * all formats. The call ends with a [CancellationException] once [cancellation] reads true.
+ */
+public fun KiteRaster.encodeAvif(quality: Int = 50, cancellation: KiteCancellation? = null): ByteArray =
+    ImageKodec.encodeAvif(KiteBitmap(width, height, pixels), quality.coerceIn(0, 100), cancellation.check())
+
+/**
+ * These pixels as a JPEG XL file of [quality] from 0 to 100, with their alpha. The call ends with a
+ * [CancellationException] once [cancellation] reads true.
+ */
+public fun KiteRaster.encodeJxl(quality: Int = 90, cancellation: KiteCancellation? = null): ByteArray =
+    ImageKodec.encodeJxl(KiteBitmap(width, height, pixels), quality.coerceIn(0, 100), cancellation.check())
+
+/** What ImageKodec calls while it encodes: it throws once this reads true. */
+private fun KiteCancellation?.check(): (() -> Unit)? =
+    this?.let { { if (it.isCancelled()) throw CancellationException("the image encode was cancelled") } }
