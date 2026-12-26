@@ -2,6 +2,8 @@ package io.github.yuroyami.kitepdf.epub.write
 
 import io.github.yuroyami.kitepdf.core.KiteMediaType
 import io.github.yuroyami.kitepdf.core.text.TextEncoding
+import io.github.yuroyami.kitepdf.core.xml.KiteXml
+import io.github.yuroyami.kitepdf.core.xml.XmlDocument
 import io.github.yuroyami.kitepdf.core.zip.ZipReader
 import io.github.yuroyami.kitepdf.difftest.EpubCheck
 import io.github.yuroyami.kitepdf.epub.EpubContributor
@@ -13,6 +15,7 @@ import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /** Edits of the real books of the corpus (#1375). */
@@ -61,16 +64,33 @@ class EditCorpusTest {
         }
     }
 
+    /** The first rule of EPUB 3 that a chapter breaks and the cleaner mends, or null for a valid chapter. */
+    private fun fault(text: String): String? {
+        KiteXml.wellFormednessErrors(text, 1).firstOrNull()?.let { return it.toString() }
+        val type = Regex("<!DOCTYPE[^>]*>", RegexOption.IGNORE_CASE).find(text)?.value
+        if (type != null && !Regex("<!DOCTYPE\\s+html\\s*(SYSTEM\\s+[\"']about:legacy-compat[\"']\\s*)?>", RegexOption.IGNORE_CASE).matches(type)) return "the document type $type"
+        val head = XmlDocument.parse(text).root.child("head")!!
+        if (head.child("title")?.text.isNullOrBlank()) return "no title"
+        val encoding = head.elements.firstOrNull { it.name == "meta" && it["http-equiv"].equals("content-type", ignoreCase = true) }?.get("content") ?: return null
+        return if (Regex("text/html;\\s*charset=utf-8", RegexOption.IGNORE_CASE).matches(encoding)) null else "the content type $encoding"
+    }
+
+    /** A chapter that breaks a rule, as in an EPUB 2 book, comes out valid, and a second time changes nothing. */
     @Test
     fun the_cleaner_leaves_every_valid_chapter_as_it_is() {
+        fun clean(text: String) = XhtmlCleaner(converted = false).clean(text, html = false, title = "x", language = "en").toString()
         var count = 0
         for (file in books) {
             val editor = EpubDocument.open(file.readBytes()).edit()
             for (i in 0 until editor.chapterCount) {
                 if (KiteMediaType.of(editor.chapterPath(i), editor.resource(editor.chapterPath(i))!!) != KiteMediaType.XHTML) continue
                 val text = editor.chapterMarkup(i)
-                assertEquals(text, XhtmlCleaner(converted = false).clean(text, html = false, title = "x", language = "en").toString(), "${file.name}: ${editor.chapterPath(i)}")
-                count++
+                val name = "${file.name}: ${editor.chapterPath(i)}"
+                val fault = fault(text)
+                val valid = if (fault == null) text else clean(text)
+                if (fault != null) assertNull(fault(valid), "$name, which had $fault")
+                assertEquals(valid, clean(valid), name)
+                if (fault == null) count++
             }
         }
         assertTrue(count > 300, "$count chapters")
