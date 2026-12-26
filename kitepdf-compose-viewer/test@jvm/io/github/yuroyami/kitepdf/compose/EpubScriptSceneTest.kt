@@ -1,6 +1,9 @@
 package io.github.yuroyami.kitepdf.compose
 
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import io.github.yuroyami.kitepdf.compose.EdtImageComposeScene as ImageComposeScene
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
@@ -162,6 +165,216 @@ class EpubScriptSceneTest {
         }
     }
 
+    /** A fixed-layout page of 300 by 200 CSS pixels with [body], whose elements stand where their styles say. */
+    private fun controlBook(body: String): EpubDocument = book(
+        fixed = true,
+        items = listOf("page.xhtml" to "application/xhtml+xml"),
+        files = mapOf(
+            "page.xhtml" to """<?xml version="1.0"?><html xmlns="http://www.w3.org/1999/xhtml"><head><meta name="viewport" content="width=300, height=200"/>
+                <style type="text/css">body { margin: 0 } #a, #b, #go, #s { position: absolute; left: 10px; top: 20px; width: 120px; height: 24px } #b { top: 60px } #go { top: 100px }
+                #out { position: absolute; left: 10px; top: 150px }</style></head><body>$body</body></html>""",
+        ),
+    )
+
+    /** The middle of the element of [controlBook] that starts [top] pixels down. */
+    private fun middle(state: KiteDocViewState, top: Double): Offset =
+        assertNotNull(state.displayRectToViewport(0, KiteRectangle(7.5, top * 0.75, 97.5, (top + 24) * 0.75))).center
+
+    /** Whether the scene has an input for text that has the focus. */
+    private fun typing(scene: ImageComposeScene): Boolean = onTestUiThread {
+        fun walk(node: androidx.compose.ui.semantics.SemanticsNode): Boolean =
+            node.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Focused) == true &&
+                node.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.EditableText) != null || node.children.any { walk(it) }
+        return@onTestUiThread scene.semanticsOwners.any { walk(it.unmergedRootSemanticsNode) }
+    }
+
+    /** Where the option [label] of the open list is, or null while no list shows it. */
+    private fun optionPlace(scene: ImageComposeScene, label: String): Offset? = onTestUiThread {
+        fun walk(node: androidx.compose.ui.semantics.SemanticsNode): Offset? =
+            // The page says the text of the select too, which is not an option of the list.
+            if (node.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Role).let { it == androidx.compose.ui.semantics.Role.RadioButton || it == androidx.compose.ui.semantics.Role.Checkbox } &&
+                node.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Text)?.any { it.text == label } == true
+            ) node.boundsInRoot.center
+            else node.children.firstNotNullOfOrNull { walk(it) }
+        return@onTestUiThread scene.semanticsOwners.firstNotNullOfOrNull { walk(it.unmergedRootSemanticsNode) }
+    }
+
+    @OptIn(androidx.compose.ui.InternalComposeUiApi::class)
+    private fun type(scene: ImageComposeScene, text: String) {
+        for (char in text) {
+            val awt = java.awt.event.KeyEvent(
+                javax.swing.JLabel(), java.awt.event.KeyEvent.KEY_TYPED, 0L, 0, java.awt.event.KeyEvent.VK_UNDEFINED, char,
+            )
+            scene.sendKeyEvent(
+                androidx.compose.ui.input.key.KeyEvent(
+                    androidx.compose.ui.input.key.Key.Unknown, androidx.compose.ui.input.key.KeyEventType.Unknown, codePoint = char.code, nativeEvent = awt,
+                ),
+            )
+        }
+    }
+
+    /** The reader types an answer into a field, taps the button, and the page shows what the script says of it (#1280). */
+    @Test
+    fun the_reader_types_into_a_field_of_a_book() = forBothEffectOrders { queued ->
+        val doc = controlBook(
+            """<input id="a" aria-label="Answer"/><button id="go" type="button" onclick="check()">Check</button><p id="out">nothing</p>
+            <script>var changes = 0; document.getElementById('a').onchange = function () { changes++; };
+            function check() { document.getElementById('out').textContent = 'said ' + document.getElementById('a').value + changes; }</script>""",
+        )
+        val scripts = runner(doc)
+        lateinit var state: KiteDocViewState
+        val (scene, driver) = drivenScene(300, 400, queued) {
+            state = rememberKiteDocViewState(doc)
+            KiteDocView(state = state, modifier = Modifier.fillMaxSize(), zoomSpec = KiteZoomSpec(doubleTapEnabled = false), epubScripts = scripts)
+        }
+        scene.use {
+            driver.pumpUntilState { state.pageGeometry.isNotEmpty() }
+            driver.pumpFrames(5)
+            tap(scene, middle(state, 20.0))
+            driver.pumpUntilState { typing(scene) }
+            assertTrue(spoken(scene).any { it == "Answer" }, "the input has the name of the field: ${spoken(scene)}")
+            driver.pumpFrames(2)
+            type(scene, "four")
+            // The tap comes at once, and the scripts still get every key before it.
+            tap(scene, middle(state, 100.0))
+            driver.pumpUntilState { "said four1" in doc.page(KiteLocation(0, 0)).textContent().plainText }
+            driver.pumpUntilState { !typing(scene) }
+            assertEquals(emptyList(), scripts.failures.map { it.message })
+        }
+    }
+
+    /** The reader picks an option of a select, and the script gets one change event (#1280). */
+    @Test
+    fun the_reader_picks_an_option_of_a_book() = forBothEffectOrders { queued ->
+        val doc = controlBook(
+            """<select id="s"><option>red</option><option>green</option><option>blue</option></select><p id="out">nothing</p>
+            <script>var changes = 0; document.getElementById('s').onchange = function () { changes++; document.getElementById('out').textContent = 'got ' + this.value + changes; };</script>""",
+        )
+        val scripts = runner(doc)
+        lateinit var state: KiteDocViewState
+        val (scene, driver) = drivenScene(300, 400, queued) {
+            state = rememberKiteDocViewState(doc)
+            KiteDocView(state = state, modifier = Modifier.fillMaxSize(), zoomSpec = KiteZoomSpec(doubleTapEnabled = false), epubScripts = scripts)
+        }
+        scene.use {
+            driver.pumpUntilState { state.pageGeometry.isNotEmpty() }
+            driver.pumpFrames(5)
+            tap(scene, middle(state, 20.0))
+            driver.pumpUntilState { optionPlace(scene, "blue") != null }
+            driver.pumpFrames(2)
+            tap(scene, optionPlace(scene, "blue")!!)
+            driver.pumpUntilState { "got blue1" in doc.page(KiteLocation(0, 0)).textContent().plainText }
+            driver.pumpUntilState { optionPlace(scene, "blue") == null }
+            driver.pumpFrames(10)
+            assertTrue("got blue1" in doc.page(KiteLocation(0, 0)).textContent().plainText)
+            assertEquals(emptyList(), scripts.failures.map { it.message })
+        }
+    }
+
+    /** A page of [body] in a view, whose scripts log to the list that [then] gets. The document can change with [then]'s setter. */
+    private fun controls(
+        body: String,
+        then: (ImageComposeScene, SceneTestDriver, () -> KiteDocViewState, () -> List<String>, (EpubDocument?, Boolean) -> Unit) -> Unit,
+    ) = forBothEffectOrders { queued ->
+        val log = ArrayList<String>()
+        val book = controlBook(body)
+        val scripts = EpubScriptRunner(book, onConsole = { _, message -> synchronized(log) { log += message } }).also { runners += it }
+        var doc by mutableStateOf(book)
+        var scripted by mutableStateOf(true)
+        lateinit var state: KiteDocViewState
+        val (scene, driver) = drivenScene(300, 400, queued) {
+            state = rememberKiteDocViewState(doc)
+            KiteDocView(state = state, modifier = Modifier.fillMaxSize(), zoomSpec = KiteZoomSpec(doubleTapEnabled = false), epubScripts = scripts.takeIf { scripted })
+        }
+        scene.use {
+            driver.pumpUntilState { state.pageGeometry.isNotEmpty() }
+            driver.pumpFrames(5)
+            then(scene, driver, { state }, { synchronized(log) { log.toList() } }) { next, on -> driver.runOnUi { if (next != null) doc = next; scripted = on } }
+            assertEquals(emptyList(), scripts.failures.map { it.message })
+        }
+    }
+
+    private val changes = "<script>document.addEventListener('change', function (e) { console.log('change ' + e.target.value); }, true);</script>"
+
+    /** The scripts get the last keys and the change of a field that leaves the screen at once, as at a new font size (#1280). */
+    @Test
+    fun a_field_that_leaves_gives_its_last_keys() {
+        controls("<input id=\"a\"/>$changes") { scene, driver, state, log, show ->
+            tap(scene, middle(state(), 20.0))
+            driver.pumpUntilState { typing(scene) }
+            driver.pumpFrames(2)
+            type(scene, "four")
+            show((state().document as EpubDocument).withSettings(EpubSettings(fontSize = 20.0)), true)
+            driver.pumpUntilState { log().isNotEmpty() }
+            assertEquals(listOf("change four"), log())
+        }
+    }
+
+    /** A script that moves the focus as the reader types, as the boxes of a code do, opens the next field (#1280). */
+    @Test
+    fun the_focus_that_a_script_moves_keeps_the_keyboard() {
+        val script = "<script>var a = document.getElementById('a'), b = document.getElementById('b'); a.oninput = function () { b.focus(); }; b.oninput = function () { console.log(a.value + b.value); };</script>"
+        controls("<input id=\"a\" maxlength=\"1\"/><input id=\"b\" aria-label=\"Second\" maxlength=\"1\"/>$script") { scene, driver, state, log, _ ->
+            tap(scene, middle(state(), 20.0))
+            driver.pumpUntilState { typing(scene) }
+            driver.pumpFrames(2)
+            type(scene, "x")
+            driver.pumpUntilState { typing(scene) && "Second" in spoken(scene) }
+            driver.pumpFrames(2)
+            type(scene, "y")
+            driver.pumpUntilState { log().isNotEmpty() }
+            assertEquals(listOf("xy"), log())
+        }
+    }
+
+    /** The keys that the reader types while a script moves the focus go to the field that has it, as the boxes of a code need (#1422). */
+    @Test
+    fun quick_keys_follow_the_focus_that_a_script_moves() {
+        val script = "<script>var boxes = Array.from(document.querySelectorAll('input')); boxes.forEach(function (b, i) { b.oninput = function () { if (i < 2) boxes[i + 1].focus(); console.log(boxes.map(function (x) { return x.value; }).join('-')); }; });</script>"
+        for (limit in listOf(" maxlength=\"1\"", "")) controls("<input id=\"a\"$limit/><input id=\"b\"$limit/><input id=\"go\"$limit/>$script") { scene, driver, state, log, _ ->
+            tap(scene, middle(state(), 20.0))
+            driver.pumpUntilState { typing(scene) }
+            driver.pumpFrames(2)
+            type(scene, "xyz")
+            driver.pumpUntilState { log().size == 3 }
+            assertEquals(listOf("x--", "x-y-", "x-y-z"), log())
+        }
+    }
+
+    /** A tap that no script gets, and a book that loses its scripts, close the open field (#1280). */
+    @Test
+    fun a_field_closes_without_a_script_to_take_its_keys() {
+        for (byTap in listOf(true, false)) controls("<input id=\"a\"/>$changes") { scene, driver, state, log, show ->
+            tap(scene, middle(state(), 20.0))
+            driver.pumpUntilState { typing(scene) }
+            driver.pumpFrames(2)
+            type(scene, "k")
+            if (byTap) tap(scene, Offset(150f, 395f)) else show(null, false)
+            driver.pumpUntilState { !typing(scene) && state().bookControl == null && log().isNotEmpty() }
+            assertEquals(listOf("change k"), log())
+        }
+    }
+
+    /** Two quick choices in a list of many both count (#1280). */
+    @Test
+    fun quick_choices_in_a_list_of_many_all_count() {
+        val list = "<select id=\"s\" multiple=\"\"><option>red</option><option>green</option><option>blue</option></select>"
+        val script = "<script>document.getElementById('s').onchange = function () { console.log(Array.from(this.selectedOptions).map(function (o) { return o.text; }).join()); };</script>"
+        controls(list + script) { scene, driver, state, log, _ ->
+            tap(scene, middle(state(), 20.0))
+            driver.pumpUntilState { optionPlace(scene, "green") != null }
+            driver.pumpFrames(2)
+            val green = optionPlace(scene, "green")!!
+            val blue = optionPlace(scene, "blue")!!
+            tap(scene, green)
+            tap(scene, blue)
+            driver.pumpUntilState { log().lastOrNull() == "green,blue" }
+            driver.pumpFrames(5)
+            tap(scene, green)
+            driver.pumpUntilState { log().lastOrNull() == "blue" }
+        }
+    }
+
     @Test
     fun a_script_that_shows_a_hidden_section_gives_the_view_more_pages() = forBothEffectOrders { queued ->
         val extra = (0 until 40).joinToString("") { "<p>Extra paragraph $it, which the button shows.</p>" }
@@ -304,6 +517,72 @@ class EpubScriptSceneTest {
             val band = assertNotNull(state.displayRectToViewport(0, KiteRectangle(0.0, 0.0, 225.0, 45.0))).center
             driver.pumpUntil { isBlue(it, band) }
             assertTrue(!scripts.hasTimers, "nothing waits once the timer ran")
+        }
+    }
+
+    /** A reflowed chapter of [body] on pages of 240 by 400 points. */
+    private fun flowBook(body: String): EpubDocument = book(
+        fixed = false, items = listOf("page.xhtml" to "application/xhtml+xml"),
+        files = mapOf("page.xhtml" to "<html xmlns=\"http://www.w3.org/1999/xhtml\"><head><title>t</title></head><body>$body</body></html>"),
+        settings = EpubSettings(pageWidth = 240.0, pageHeight = 400.0, fontSize = 14.0, margin = 16.0),
+    )
+
+    /** The scripts go on over a document of another page size, measure it and get `resize` (#1271). */
+    @Test
+    fun the_scripts_follow_the_state_to_a_new_layout() = forBothEffectOrders { queued ->
+        val doc = flowBook("<p id=\"out\">start</p><script>var n = 0; addEventListener('resize', function () { n++; document.getElementById('out').textContent = 'resized ' + n + ' to ' + Math.round(innerWidth); });</script>")
+        val scripts = runner(doc)
+        var shown by mutableStateOf(doc)
+        lateinit var state: KiteDocViewState
+        val (scene, driver) = drivenScene(300, 400, queued) {
+            state = rememberKiteDocViewState(shown)
+            KiteDocView(state = state, modifier = Modifier.fillMaxSize(), epubScripts = scripts)
+        }
+        scene.use {
+            driver.pumpUntilState { spoken(scene).any { "start" in it } && !scripts.hasTimers }
+            // The chapter's scripts have run once their engine answers a call after them.
+            kotlinx.coroutines.runBlocking { scripts.chapterOpened(0) }
+            onTestUiThread { shown = doc.withPageSize(300.0, 400.0) }
+            driver.pumpUntilState { spoken(scene).any { "resized 1 to" in it } }
+            assertTrue(spoken(scene).any { "resized 1 to ${Math.round((300.0 - 32.0) / 0.75)}" in it }, "${spoken(scene)}")
+        }
+    }
+
+    /** A highlight on a range follows its words when a script moves them, and finds words that a script adds (#1309). */
+    @Test
+    fun a_highlighted_range_follows_the_changes_of_a_script() = forBothEffectOrders { queued ->
+        fun rangeOf(doc: EpubDocument, words: String): io.github.yuroyami.kitepdf.core.KiteTextRange {
+            val location = KiteLocation(0, 0)
+            val at = doc.page(location).textContent().blocks.flatMap { it.lines }.joinToString("") { it.text }.indexOf(words)
+            assertTrue(at >= 0, "$words is on the page")
+            return assertNotNull(doc.textRangeOf(location, at, at + words.length - 1))
+        }
+        val moving = "<p id=\"a\">First words.</p><p>The marked sentence stays here.</p><p id=\"b\"></p>"
+        val script = "<script>function go() { document.getElementById('a').textContent = 'Many more words that push the marked sentence down the page. '.repeat(6); document.getElementById('b').textContent = 'Words that came late.'; }</script>"
+        val button = "<p onclick=\"go()\">Press</p>"
+        val doc = flowBook(moving + button + script)
+        val marked = rangeOf(doc, "The marked")
+        // The range of the words that come late, from a book that has them from the start.
+        val late = flowBook(moving.replace("<p id=\"b\"></p>", "<p id=\"b\">Words that came late.</p>") + button + script)
+            .let { rangeOf(it, "came late") }
+        val scripts = runner(doc)
+        lateinit var state: KiteDocViewState
+        val (scene, driver) = drivenScene(240, 400, queued) {
+            state = rememberKiteDocViewState(doc)
+            KiteDocView(state = state, modifier = Modifier.fillMaxSize(), epubScripts = scripts)
+        }
+        scene.use {
+            onTestUiThread { state.highlights = listOf(KiteHighlight(marked, id = "moved"), KiteHighlight(late, id = "late")) }
+            fun marks(id: String) = onTestUiThread { state.highlightsByPage.values.flatten().filter { it.id == id }.map { it.hit.location to it.hit.quads } }
+            driver.pumpUntilState { marks("moved").isNotEmpty() }
+            val before = marks("moved")
+            assertTrue(marks("late").isEmpty())
+            val page = doc.page(KiteLocation(0, 0))
+            val press = page.textContent().search("Press").first().quads.first()
+            kotlinx.coroutines.runBlocking { scripts.tap(page, (press.left + press.right) / 2, (press.bottom + press.top) / 2) }
+            driver.pumpUntilState { marks("late").isNotEmpty() && marks("moved") != before }
+            assertEquals(assertNotNull(doc.locate(marked)).hits.map { it.location to it.quads }, marks("moved"))
+            assertEquals(assertNotNull(doc.locate(late)).hits.map { it.location to it.quads }, marks("late"))
         }
     }
 }

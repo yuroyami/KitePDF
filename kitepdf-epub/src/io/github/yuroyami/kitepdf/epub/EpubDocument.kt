@@ -418,8 +418,12 @@ public class EpubDocument internal constructor(
     /** The text of [chapter]'s document, which its scripts' DOM reads for what [sourceChapterTree] drops (#544, #546). */
     internal fun chapterText(chapter: Int): String = parsed.chapterText(chapter)
 
-    /** Whether [other] is a document over the same book, whose scripts' changes it shares (#41). */
-    internal fun sharesBookWith(other: EpubDocument): Boolean = other.parsed === parsed
+    /**
+     * Whether [other] shows the same book as this document, as one of [withSettings] does: the two
+     * share the book's files and what its scripts change (#41). Two documents opened from the same
+     * bytes do not.
+     */
+    public fun sharesBookWith(other: EpubDocument): Boolean = other.parsed === parsed
 
     /** The book's blob URL store, which every document over it shares (#533). */
     internal val blobUrls: BlobUrlStore get() = parsed.blobs
@@ -428,13 +432,10 @@ public class EpubDocument internal constructor(
     internal fun scriptViewportOf(chapter: Int): Pair<Double, Double> = stage?.viewport
         ?: if (parsed.isFixed(chapter)) viewportOf(chapter) else contentWidth to pageContentHeight
 
-    /**
-     * The cascade's style of [el], an element of a script's own tree for [chapter], under the
-     * rules the chapter was last laid out with (#41).
-     */
-    internal fun scriptStyleOf(chapter: Int, el: KiteXmlNode.Element, chain: MutableList<ComputedStyle>? = null): ComputedStyle {
+    /** The cascade of a script's own tree for [chapter], under the rules the chapter was last laid out with (#41). */
+    internal fun scriptStylesOf(chapter: Int): StyleResolver {
         val (width, height) = scriptViewportOf(chapter)
-        return styleIn(parsed.layoutSpine(chapter).rules, width, height, directionFor(chapter), el, fixedSizeScaleOf(chapter), vertical = !parsed.isFixed(chapter), styles = chain)
+        return resolverFor(parsed.layoutSpine(chapter).rules, width, height, directionFor(chapter), fixedSizeScaleOf(chapter), vertical = !parsed.isFixed(chapter))
     }
 
     /** The style sheets that [chapter], or the frame of it showing [frame], was last laid out with (#1377). */
@@ -459,31 +460,10 @@ public class EpubDocument internal constructor(
         ).liveSvgHostStyle(svg)
     }
 
-    /**
-     * The cascade's style of [el] under [rules], in a window [width] by [height] points. The style of each
-     * element from the document element down to [el] goes into [styles].
-     */
-    private fun styleIn(
-        rules: List<StyleRule>, width: Double, height: Double, direction: Direction, el: KiteXmlNode.Element, fixedSizeScale: Double,
-        vertical: Boolean, styles: MutableList<ComputedStyle>? = null,
-    ): ComputedStyle {
-        val resolver = StyleResolver(
-            rules, settings.fontSize, width, direction, height,
-            readerRules = readerRules, useAuthorCss = settings.usePublisherCss, fixedSizeScale = fixedSizeScale, vertical = vertical,
-        )
-        // The parser's root holds the document, and is no element of it.
-        val chain = ArrayList<KiteXmlNode.Element>()
-        var at: KiteXmlNode.Element? = el
-        while (at != null && at.parent != null) { chain.add(at); at = at.parent }
-        var style = resolver.initial()
-        val ancestors = ArrayList<KiteXmlNode.Element>()
-        for (e in chain.asReversed()) {
-            style = resolver.compute(e, ancestors.toList(), style)
-            styles?.add(style)
-            ancestors.add(0, e)
-        }
-        return style
-    }
+    private fun resolverFor(rules: List<StyleRule>, width: Double, height: Double, direction: Direction, fixedSizeScale: Double, vertical: Boolean) = StyleResolver(
+        rules, settings.fontSize, width, direction, height,
+        readerRules = readerRules, useAuthorCss = settings.usePublisherCss, fixedSizeScale = fixedSizeScale, vertical = vertical,
+    )
 
     /**
      * Where [element], an element of the tree [chapter] was laid out from, is on the first page
@@ -523,6 +503,19 @@ public class EpubDocument internal constructor(
             if (outer == null) outer = hit
         }
         return outer
+    }
+
+    /** The box that [element] has in the layout of [chapter], as [scriptBoundsOf] finds the element, or null when it has none of its own, such as an inline element (#1249). */
+    internal fun scriptBoxOf(chapter: Int, element: KiteXmlNode.Element): LayoutBox? {
+        for (page in pagesIn(chapter)) page.boxOf(element)?.let { return it }
+        return null
+    }
+
+    /** The parts of lines that the chars [from] until [until] of [element]'s own text take, as [scriptBoundsOf] places a box (#1262). */
+    internal fun scriptTextRectsOf(chapter: Int, element: KiteXmlNode.Element, from: Int, until: Int): List<KiteRectangle> {
+        val out = ArrayList<KiteRectangle>()
+        for (page in pagesIn(chapter)) page.textRectsOf(element, from, until, out)
+        return out
     }
 
     /**
@@ -668,17 +661,29 @@ public class EpubDocument internal constructor(
 
     internal fun frameVersionOf(chapter: Int, path: String): Int = parsed.frameVersion(chapter, path)
 
-    /** The style of [el], an element of a script's tree for the frame of [chapter] showing [path] (#528). */
-    internal fun frameStyleOf(chapter: Int, path: String, el: KiteXmlNode.Element, chain: MutableList<ComputedStyle>? = null): ComputedStyle {
+    /** [scriptStylesOf] for the frame of [chapter] showing [path] (#1258). */
+    internal fun frameStylesOf(chapter: Int, path: String): StyleResolver {
         val (width, height) = frameViewportOf(chapter, path)
         val sp = parsed.frameLayoutSpine(chapter, path)
-        return styleIn(sp?.rules.orEmpty(), width, height, directionOf(sp?.tree), el, fixedSizeScaleOf(chapter), vertical = false, styles = chain)
+        return resolverFor(sp?.rules.orEmpty(), width, height, directionOf(sp?.tree), fixedSizeScaleOf(chapter), vertical = false)
     }
 
     /** Where [element] of the frame's laid-out tree is in the frame, in the frame's display space (#528). */
     internal fun frameBoundsOf(chapter: Int, path: String, element: KiteXmlNode.Element): KiteRectangle? {
         val (width, height) = frameViewportOf(chapter, path)
         return framePage(chapter, path, width, height)?.boundsOf(element)
+    }
+
+    /** [scriptBoxOf] in the frame of [chapter] showing [path] (#1249). */
+    internal fun frameBoxOf(chapter: Int, path: String, element: KiteXmlNode.Element): LayoutBox? {
+        val (width, height) = frameViewportOf(chapter, path)
+        return framePage(chapter, path, width, height)?.boxOf(element)
+    }
+
+    /** [scriptTextRectsOf] in the frame of [chapter] showing [path] (#1262). */
+    internal fun frameTextRectsOf(chapter: Int, path: String, element: KiteXmlNode.Element, from: Int, until: Int): List<KiteRectangle> {
+        val (width, height) = frameViewportOf(chapter, path)
+        return ArrayList<KiteRectangle>().also { framePage(chapter, path, width, height)?.textRectsOf(element, from, until, it) }
     }
 
     internal fun frameUsesTarget(chapter: Int, path: String): Boolean =
@@ -1504,7 +1509,7 @@ public class EpubDocument internal constructor(
         get() = tableLock.withLock { live.count { it != null } }
 
     /** [chapter]'s page objects, laying it out first. Empty for a chapter off the spine. */
-    private fun pagesIn(chapter: Int): List<EpubPage> {
+    internal fun pagesIn(chapter: Int): List<EpubPage> {
         if (summaryOf(chapter) == null) return emptyList()
         return tableLock.withLock { pageObjects[chapter] } ?: emptyList()
     }
@@ -1838,14 +1843,16 @@ public class EpubDocument internal constructor(
     }
 
     /** The chapters whose texts [sourceText] keeps, the most recent last (#944). */
-    private val sourceTexts = LinkedHashMap<Int, IntArray>()
+    private val sourceTexts = LinkedHashMap<Int, Pair<Int, IntArray>>()
 
     /**
      * [chapter]'s text by its offsets, one code point for each offset: the char that a page shows
      * there, or a space where none does, as for white space the layout collapsed (#944).
      */
     private fun sourceText(chapter: Int): IntArray {
-        tableLock.withLock { sourceTexts[chapter] }?.let { return it }
+        // A script that changes the chapter changes its text, so the text is kept for one version of it (#1309).
+        val version = chapterVersionOf(chapter)
+        tableLock.withLock { sourceTexts[chapter] }?.let { (of, cps) -> if (of == version) return cps }
         val summary = summaryOf(chapter) ?: return IntArray(0)
         val total = summary.textLengths.sum()
         val cps = IntArray(total) { ' '.code }
@@ -1864,7 +1871,7 @@ public class EpubDocument internal constructor(
             }
         }
         tableLock.withLock {
-            sourceTexts[chapter] = cps
+            sourceTexts[chapter] = version to cps
             while (sourceTexts.size > SOURCE_TEXTS) sourceTexts.remove(sourceTexts.keys.first())
         }
         return cps
@@ -2553,6 +2560,7 @@ public class EpubPage internal constructor(
      */
     internal fun boundsOf(element: KiteXmlNode.Element): io.github.yuroyami.kitepdf.core.KiteRectangle? {
         val page = laidOut()
+        if (!page.shows(element)) return null
         var left = Double.POSITIVE_INFINITY
         var top = Double.POSITIVE_INFINITY
         var right = Double.NEGATIVE_INFINITY
@@ -2597,6 +2605,47 @@ public class EpubPage internal constructor(
             for (image in line.images) if (inside(image.element)) add(rectOf(image.x, image.x + image.width))
         }
         return if (left > right) null else KiteRectangle(left, top, right, bottom)
+    }
+
+    /** The box of [element] on this page, or null when the page has none that is the element's own (#1249). */
+    internal fun boxOf(element: KiteXmlNode.Element): LayoutBox? = laidOut().hitBoxes.firstOrNull { it.source === element }
+
+    /**
+     * Adds to [out] where this page shows the chars [from] until [until] of the text of [element]'s own
+     * text nodes, one box for each line (#1262).
+     */
+    internal fun textRectsOf(element: KiteXmlNode.Element, from: Int, until: Int, out: MutableList<KiteRectangle>) {
+        val page = laidOut()
+        if (!page.shows(element)) return
+        for (line in page.lines) {
+            val origins = line.origins ?: continue
+            var left = Double.POSITIVE_INFINITY
+            var right = Double.NEGATIVE_INFINITY
+            for (run in line.runs) {
+                if (run.isAnnotation || run.element !== element) continue
+                val sources = run.sources ?: continue
+                var x = run.x
+                for ((i, g) in run.glyphs.withIndex()) {
+                    val end = x + g.advanceWidth * run.fontSize / 1000.0
+                    // A glyph that the layout added, such as a hyphen, has no place in the text, and a ligature has one for each letter.
+                    val source = sources[i]
+                    val inside = source >= 0 && (source until source + maxOf(1, codePointCount(g.text))).any { k -> (origins.getOrNull(k) ?: -1).let { it >= 0 && it in from until until } }
+                    if (inside) { left = minOf(left, x); right = maxOf(right, end) }
+                    x = end
+                }
+            }
+            if (left > right) continue
+            out += if (page.vertical) {
+                val a = columnX(page, line.yTop)
+                val b = columnX(page, line.yTop + line.height)
+                KiteRectangle(minOf(a, b), page.margin + left, maxOf(a, b), page.margin + right)
+            } else {
+                movedRect(
+                    KiteRectangle(page.margin + left, displayY(page, line.yTop), page.margin + right, displayY(page, line.yTop + line.height)),
+                    displayTransformAt(page, line.paintRank),
+                )
+            }
+        }
     }
 
     /**

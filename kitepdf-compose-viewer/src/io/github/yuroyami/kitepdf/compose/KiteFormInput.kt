@@ -19,6 +19,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.text.TextRange
@@ -109,8 +110,8 @@ private const val DO_NOT_SPELL_CHECK_FLAG = 1 shl 22
  * Sizes and places the input over the widget with the caret, or in the corner when that is not
  * known. The node itself takes no room, so the viewer's box keeps its size.
  */
-private fun Modifier.overFocusedWidget(state: KiteDocViewState): Modifier = layout { measurable, _ ->
-    val area = state.focusedWidgetArea()
+internal fun Modifier.overWidget(widgetArea: () -> Rect?): Modifier = layout { measurable, _ ->
+    val area = widgetArea()
     val width = (area?.width?.roundToInt() ?: 1).coerceAtLeast(1)
     val height = (area?.height?.roundToInt() ?: 1).coerceAtLeast(1)
     val placeable = measurable.measure(Constraints.fixed(width, height))
@@ -245,7 +246,7 @@ private fun FieldInput(
         keyboardActions = KeyboardActions(onDone = { if (current()) state.blurFocusedField() }),
         visualTransformation = if (options.keyboard.keyboardType == KeyboardType.Password) PasswordVisualTransformation() else VisualTransformation.None,
         modifier = Modifier
-            .overFocusedWidget(state)
+            .overWidget(state::focusedWidgetArea)
             .semantics { contentDescription = label }
             .alpha(0f)
             .focusRequester(requester)
@@ -313,7 +314,7 @@ private suspend fun askScript(
 }
 
 /** This value with its text replaced by [text], and its caret moved through [shift]. */
-private fun TextFieldValue.movedTo(text: String, shift: Edit): TextFieldValue =
+internal fun TextFieldValue.movedTo(text: String, shift: Edit): TextFieldValue =
     TextFieldValue(text, TextRange(shift.map(selection.start).coerceIn(0, text.length), shift.map(selection.end).coerceIn(0, text.length)))
 
 /**

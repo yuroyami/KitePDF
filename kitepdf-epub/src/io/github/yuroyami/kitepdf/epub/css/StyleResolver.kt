@@ -7,10 +7,14 @@ import io.github.yuroyami.kitepdf.core.render.RgbColor
 import io.github.yuroyami.kitepdf.epub.GeneralCategory
 import io.github.yuroyami.kitepdf.epub.appendCodePoint
 import io.github.yuroyami.kitepdf.epub.codePointsOf
+import io.github.yuroyami.kitepdf.epub.script.ScriptDom
 import io.github.yuroyami.kitepdf.svg.SvgSiblings
 
 /** The property of the reader's own rules that sets the colour of text and keeps its alpha (#1231). */
 internal const val READER_COLOR_PROPERTY = "-kite-text-color"
+
+/** The property that keeps a text field on one line, whose value is the end of the line that shows (#1423). */
+private const val FIELD_LINE = "-kite-field-line"
 
 /** The properties whose percentages are of the containing block's width, resolved again by the layout (#838). */
 internal val WIDTH_PERCENT_PROPERTIES: Set<String> = setOf(
@@ -61,7 +65,7 @@ internal class StyleResolver(
     private val vertical: Boolean = true,
 ) {
     /** The text that the `var()` references of this document may still stand for. */
-    private val substitution = CustomProperties.Budget()
+    private var substitution = CustomProperties.Budget()
 
     private val rules: List<StyleRule> =
         (UaStylesheet.rules + (if (useAuthorCss) authorRules else emptyList()) + readerRules).filter { rule ->
@@ -130,7 +134,7 @@ internal class StyleResolver(
     internal var selectorTests = 0
 
     /** The layout's tree, with the places of its elements among their siblings counted once for this resolver (#990). */
-    private val matchContext = MatchContext(LayoutTree, null, NthIndex { it.tag })
+    private val matchContext = MatchContext(PassTree(), null, NthIndex { it.tag })
 
     /** The highest specificity by which each rule of [index] matches [el], by the rule's order. */
     private fun matchedRules(index: RuleIndex, el: KiteXmlNode.Element, ancestors: List<KiteXmlNode.Element>): Map<Int, Int> {
@@ -175,6 +179,24 @@ internal class StyleResolver(
      * properties come from [parent], the others take their initial values (CSS 2.1, 17.2.1).
      */
     fun anonymous(parent: ComputedStyle, display: Display): ComputedStyle = build(parent, emptyList()).copy(display = display)
+
+    /** A style that [read] gave, with what the resolver keeps from the elements above for those below. */
+    class Read(val style: ComputedStyle, internal val remPt: Double, internal val mode: WritingMode, internal val inBody: Boolean)
+
+    /**
+     * The style of [el] outside the order of the document, as a new resolver answers it: only the
+     * elements above, whose last gave [above], count, and no element that was read before (#1264).
+     */
+    fun read(el: KiteXmlNode.Element, ancestors: List<KiteXmlNode.Element>, above: Read?): Read {
+        remPt = above?.remPt ?: rootFontSizePt
+        principalMode = above?.mode ?: WritingMode.HORIZONTAL
+        inBody = above?.inBody ?: false
+        substitution = CustomProperties.Budget()
+        counters.clear()
+        counted.clear()
+        val style = compute(el, ancestors, above?.style ?: initial())
+        return Read(style, remPt, principalMode, inBody)
+    }
 
     /** [ancestors]: immediate parent first, outward to the root. [parent] = its computed style. */
     fun compute(el: KiteXmlNode.Element, ancestors: List<KiteXmlNode.Element>, parent: ComputedStyle): ComputedStyle {
@@ -306,6 +328,7 @@ internal class StyleResolver(
             val n = t.removeSuffix("%").trim().toDoubleOrNull()?.takeIf { it >= 0.0 && it.isFinite() } ?: return null
             return if (t.endsWith("%")) "$n%" else "${n}px"
         }
+        el.attrs[FormStates.STATE + ScriptDom.CONTROL_STATE]?.let { controlHints(el, it) { p, v -> offer(p, v, w) } }
         val align = attr("align")?.lowercase()
         when (el.tag) {
             // 15.3.3: align on div, p and the headings is text-align.
@@ -362,6 +385,41 @@ internal class StyleResolver(
                 (el.attrs["valign"] ?: ancestors.firstOrNull { it.tag == "tr" }?.attrs?.get("valign"))
                     ?.let { offer("vertical-align", it, w) }
             }
+        }
+    }
+
+    /** The look of a form control of a chapter with scripts, which any rule of the book overrides (HTML, 15.5; #1280). */
+    private fun controlHints(el: KiteXmlNode.Element, look: String, offer: (String, String) -> Unit) {
+        if (look == "none") return offer("display", "none")
+        offer("display", "inline-block")
+        // A control stays whole at the end of a page (CSS Fragmentation 3, 4.1; #1424).
+        offer("break-inside", "avoid")
+        if (look == "mark") {
+            for (side in listOf("left", "right")) offer("margin-$side", "3px")
+            return
+        }
+        for (side in listOf("top", "right", "bottom", "left")) {
+            offer("border-$side-width", "1px")
+            offer("border-$side-style", "solid")
+            offer("border-$side-color", "#767676")
+            offer("padding-$side", if (side == "top" || side == "bottom") "1px" else if (look == "button") "6px" else "2px")
+        }
+        offer("background-color", if (look == "button") "#efefef" else "#ffffff")
+        offer("color", if (look.endsWith("placeholder")) "#757575" else "#000000")
+        offer("text-indent", "0")
+        offer("text-align", if (look == "button") "center" else "start")
+        fun count(name: String, otherwise: Int) = el.attrs[name]?.trim()?.toIntOrNull()?.takeIf { it > 0 } ?: otherwise
+        when (look.substringBefore(' ')) {
+            // A character is about half an em wide, as `size` and `cols` count them.
+            "field" -> { offer("width", "${count("size", 20) * 0.5}em"); offer(FIELD_LINE, if (look.endsWith(" end")) "end" else "start"); offer("overflow", "hidden") }
+            "area" -> {
+                offer("width", "${count("cols", 20) * 0.5}em")
+                offer("min-height", "${count("rows", 2) * 1.2}em")
+                offer("white-space", "pre-wrap")
+            }
+            "open" -> offer("white-space", "pre")
+            "list" -> { offer("min-width", "1em"); offer("white-space", "pre") }
+            else -> offer("white-space", "pre")
         }
     }
 
@@ -961,6 +1019,7 @@ internal class StyleResolver(
             "background-position-y" -> backgrounds(b).offsets(v)?.let { b.bgYs = it }
             "background-repeat" -> backgrounds(b).repeats(v)?.let { b.bgRepeats = it }
             "text-align" -> parseAlign(v)?.let { b.textAlign = it }
+            FIELD_LINE -> b.fieldLine = if (v == "end") FieldLine.END else FieldLine.START
             "overflow-wrap", "word-wrap" -> when (v.trim().lowercase()) {
                 "normal" -> b.overflowWrap = false
                 "break-word", "anywhere" -> b.overflowWrap = true
@@ -1736,6 +1795,7 @@ internal class StyleResolver(
         var quotes = parent.quotes // inherited
         var textAlignLast = parent.textAlignLast // inherited
         var overflowWrap = parent.overflowWrap // inherited
+        var fieldLine = parent.fieldLine // inherited
         var wordBreak = parent.wordBreak // inherited
         var lineBreak = parent.lineBreak // inherited
         var textOrientation = parent.textOrientation // inherited
@@ -1818,7 +1878,7 @@ internal class StyleResolver(
                 textAlign, textIndentPt, lineHeightFactor?.let { it * fontSizePt } ?: lineHeightPt,
                 marginTop, marginRight, marginBottom, marginLeft,
                 paddingTop, paddingRight, paddingBottom, paddingLeft,
-                whiteSpace, listType, verticalAlign, underline,
+                if (fieldLine == null) whiteSpace else WhiteSpaceMode.NOWRAP, listType, verticalAlign, underline,
                 edge(borderTopW, borderTopColor, borderTopStyle),
                 edge(borderRightW, borderRightColor, borderRightStyle),
                 edge(borderBottomW, borderBottomColor, borderBottomStyle),
@@ -1851,6 +1911,7 @@ internal class StyleResolver(
                 quotes = quotes,
                 textAlignLast = textAlignLast,
                 overflowWrap = overflowWrap,
+                fieldLine = fieldLine,
                 wordBreak = wordBreak,
                 fullWidth = fullWidth,
                 lineBreak = lineBreak,

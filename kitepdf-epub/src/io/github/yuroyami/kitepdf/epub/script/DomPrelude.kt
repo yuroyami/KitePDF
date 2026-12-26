@@ -29,6 +29,10 @@ internal val DOM_PRELUDE: String = buildString {
     append(DOM_PRELUDE_ELEMENTS)
     append(DOM_PRELUDE_SCRIPTS)
     append(DOM_PRELUDE_ERRORS)
+    append(DOM_PRELUDE_REJECTIONS)
+    append(DOM_PRELUDE_NAMED)
+    append(DOM_PRELUDE_TRAVERSAL)
+    append(DOM_PRELUDE_RANGE)
     append(DOM_PRELUDE_FORMS)
     append(DOM_PRELUDE_SVG)
     append(DOM_PRELUDE_MOTION)
@@ -77,7 +81,7 @@ var StringCharAt = uncurry(String.prototype.charAt), StringCharCodeAt = uncurry(
   StringSubstring = uncurry(String.prototype.substring), StringToLowerCase = uncurry(String.prototype.toLowerCase),
   StringToUpperCase = uncurry(String.prototype.toUpperCase), StringTrim = uncurry(String.prototype.trim);
 var RegExpExec = RegExp.prototype.exec, RegExpReplace = uncurry(RegExp.prototype[Symbol.replace]),
-  RegExpTest = uncurry(RegExp.prototype.test);
+  RegExpTest = uncurry(RegExp.prototype.test), RegExpCtor = RegExp;
 var MapGet = uncurry(Map.prototype.get), MapHas = uncurry(Map.prototype.has), MapSet = uncurry(Map.prototype.set);
 var WeakMapGet = uncurry(WeakMap.prototype.get), WeakMapHas = uncurry(WeakMap.prototype.has), WeakMapSet = uncurry(WeakMap.prototype.set),
   WeakMapDelete = uncurry(WeakMap.prototype["delete"]);
@@ -96,7 +100,8 @@ var JSONStringify = JSON.stringify, JSONParse = JSON.parse, DateNow = Date.now, 
 var SymbolHasInstance = Symbol.hasInstance, SymbolIsConcatSpreadable = Symbol.isConcatSpreadable,
   BigIntCtor = typeof BigInt === 'function' ? BigInt : null;
 var ErrorCaptureStackTrace = typeof Error.captureStackTrace === 'function' ? Error.captureStackTrace : null;
-var SymbolIterator = Symbol.iterator, SymbolToStringTag = typeof Symbol.toStringTag === 'symbol' ? Symbol.toStringTag : null;
+var SymbolIterator = Symbol.iterator, SymbolToStringTag = typeof Symbol.toStringTag === 'symbol' ? Symbol.toStringTag : null,
+  SymbolUnscopables = typeof Symbol.unscopables === 'symbol' ? Symbol.unscopables : null;
 /* What structured cloning reads of a value and makes of it (#534). */
 var ObjectCtor = Object, ArrayIsArray = Array.isArray, ObjectToString = uncurry(Object.prototype.toString),
   BooleanValueOf = uncurry(Boolean.prototype.valueOf), NumberValueOf = uncurry(Number.prototype.valueOf),
@@ -134,7 +139,7 @@ var ERROR_TYPES = { __proto__: null, Error: Error, EvalError: EvalError, RangeEr
   SyntaxError: SyntaxError, TypeError: TypeError, URIError: URIError };
 /* What the streams call of a promise, and the prototype their async iterator inherits (#536). An
    engine without async generators gets a prototype whose Symbol.asyncIterator answers this. */
-var PromiseThen = uncurry(Promise.prototype.then), PromiseResolve = Promise.resolve,
+var PromiseThen = uncurry(Promise.prototype.then), PromiseResolve = Promise.resolve, PromiseWithResolvers = Promise.withResolvers,
   SymbolAsyncIterator = typeof Symbol.asyncIterator === 'symbol' ? Symbol.asyncIterator : null;
 var AsyncIteratorPrototype = (function () {
   try { return Object.getPrototypeOf(Object.getPrototypeOf(new Function('return async function* () {}')().prototype)); } catch (e) {}
@@ -153,7 +158,7 @@ function hardened(re) {
 /* The regular expressions of the DOM. */
 var RE_UPPER = hardened(/[A-Z]/g), RE_ASCII_UPPER = hardened(/[A-Z]/), RE_VENDOR = hardened(/^(webkit|moz|ms|o)-/), RE_VENDOR_ANY = hardened(/^-(webkit|moz|ms|o|epub)-/),
   RE_BARE_FRACTION = hardened(/(^|[\s,(\/+*-])\.(\d)/g), RE_DASHED = hardened(/-([a-z])/g), RE_ERROR_CODE = hardened(/(\w+) (\d+)/g),
-  RE_SPACE = hardened(/\s/), RE_IMPORTANT = hardened(/!\s*important$/i), RE_DIGITS = hardened(/^\d+$/),
+  RE_SPACE = hardened(/\s/), RE_DIGITS = hardened(/^\d+$/),
   RE_PREFIX = hardened(/^.*:/), RE_WHITESPACE_RUN = hardened(/\s+/g), RE_QUOTE = hardened(/"/g), RE_EPUB_SCHEME = hardened(/^epub:\/\//),
   // A place in an error's stack: "at f (file:line:column)" or "at file:line:column".
   RE_FRAME = hardened(/(?:\(|\bat )([^()\n]*):(\d+):(\d+)\)?$/),
@@ -164,10 +169,20 @@ var RE_UPPER = hardened(/[A-Z]/g), RE_ASCII_UPPER = hardened(/[A-Z]/), RE_VENDOR
   RE_XML_NAME = hardened(/^(?:[:A-Z_a-z\u00C0-\u00D6\u00D8-\u00F6\u00F8-\u02FF\u0370-\u037D\u037F-\u1FFF\u200C\u200D\u2070-\u218F\u2C00-\u2FEF\u3001-\uD7FF\uF900-\uFDCF\uFDF0-\uFFFD]|[\uD800-\uDB7F][\uDC00-\uDFFF])(?:[-.0-9:A-Z_a-z\u00B7\u00C0-\u00D6\u00D8-\u00F6\u00F8-\u037D\u037F-\u1FFF\u200C\u200D\u203F\u2040\u2070-\u218F\u2C00-\u2FEF\u3001-\uD7FF\uF900-\uFDCF\uFDF0-\uFFFD]|[\uD800-\uDB7F][\uDC00-\uDFFF])*$/),
   RE_DOCTYPE_NAME = hardened(/^[^\0\t\n\f\r >]*$/);
 /* The host's functions, in a table of the DOM's own, and the global that held them gone, so a
-   script neither replaces nor calls one. */
+   script neither replaces nor calls one. Those that change the tree tell the mutation observers. */
 var K = (function (host) {
   var table = ObjectCreate(null), names = ReflectOwnKeys(host);
+  function changing(f) {
+    return function () {
+      var r = ReflectApply(f, undefined, arguments);
+      if (mutationObserverCount) treeChanged();
+      return r;
+    };
+  }
   for (var i = 0; i < names.length; i++) table[names[i]] = host[names[i]];
+  var changes = ['insert', 'replace', 'replaceAll', 'remove', 'setText', 'replaceData', 'splitText', 'normalize', 'setHtml', 'insertHtml', 'write',
+    'setAttr', 'setAttrNS', 'removeAttr', 'removeAttrNS'];
+  for (var c = 0; c < changes.length; c++) table[changes[c]] = changing(host[changes[c]]);
   return ObjectFreeze(table);
 })(global.__kite);
 delete global.__kite;
@@ -645,14 +660,16 @@ function listenersOf(t) {
 }
 /* What the DOM's own algorithms do to the tree, on ids, where a script calls the methods. */
 function textNode(data) { return wrap(K.createText(String(data))); }
-function insertNode(parentId, node, before, what) {
+/* Puts [node] into [parentId] before [before], or in place of all its children with [replacing]. */
+function insertNode(parentId, node, before, what, replacing) {
   // The script elements it brings, found before a fragment gives its children away (#935).
   var scripts = scriptsMade > 0 ? scriptElementsAt(idOf(node)) : null;
   // The document may hold them now, so their wrappers stop being weak until the next sweep (#885).
   strengthen(lookup(parentId));
   strengthen(node);
   if (K.kind(idOf(node)) === 11) { var moving = K.children(idOf(node)); if (moving) for (var m = 0; m < moving.length; m++) strengthen(lookup(moving[m])); }
-  check(K.insert(parentId, idOf(node), before == null ? null : idOf(before)), what);
+  if (replacing) K.replaceAll(parentId, idOf(node));
+  else check(K.insert(parentId, idOf(node), before == null ? null : idOf(before)), what);
   if (scripts !== null) prepareScriptsAt(scripts);
   // Text put into a script element that waited without any prepares it.
   if (K.kind(parentId) === 1 && isHtml(parentId, 'script')) prepareScript(parentId);
@@ -708,6 +725,7 @@ function addListener(t, type, fn, capture, once, passive) {
   settleTarget(t);
   hearMotion(type);
   var all = listenersOf(t);
+  if (type === 'change') watchQuery(t);
   var entries = all[type] || (all[type] = []);
   for (var i = 0; i < entries.length; i++) if (entries[i].fn === fn && entries[i].capture === capture) return null;
   var entry = { __proto__: null, fn: fn, handler: null, capture: capture, once: once, passive: !!passive, removed: false };
@@ -932,9 +950,9 @@ function dispatch(target, event) { return drain(dispatchSteps(target, event)); }
 /* A listener's callback: a function, or an object whose handleEvent is read when the event comes. */
 function call(fn, t, event) {
   try {
-    if (typeof fn === 'function') return ReflectApply(fn, t, [event]);
+    if (typeof fn === 'function') return tracked(ReflectApply(fn, t, [event]));
     var handle = fn ? fn.handleEvent : undefined;
-    if (typeof handle === 'function') return ReflectApply(handle, fn, [event]);
+    if (typeof handle === 'function') return tracked(ReflectApply(handle, fn, [event]));
   } catch (e) { report(e); }
   return undefined;
 }
@@ -1003,6 +1021,7 @@ function setHandler(t, type, value, source) {
   } else if (!st.entry) {
     st.entry = { __proto__: null, fn: null, handler: type, capture: false, once: false, passive: false, removed: false };
     var all = listenersOf(t);
+    if (name === 'change') watchQuery(t);
     ArrayPush(all[name] || (all[name] = []), st.entry);
   }
 }
@@ -1039,6 +1058,7 @@ function plainAttrNames(id) {
 function attributeChanged(el, name, set) {
   // Setting or removing the nonce attribute sets the element's nonce (HTML, 2.6.3), and setting
   // async ends the forced async of a script element a script made (HTML, 4.12.1).
+  if (set && (name === 'id' || name === 'name')) noteNames();
   if (name === 'nonce') WeakMapSet(nonces, el, set ? K.attr(el.__id, 'nonce') : '');
   if (name === 'async' && set) WeakMapSet(forceAsync, el, false);
   // Setting the src of a script element that waited without one prepares it (#935).
@@ -1150,7 +1170,7 @@ function runHandler(t, event) {
     if (r === true) preventDefaultOf(event);
     return;
   }
-  try { r = ReflectApply(h, t, [event]); } catch (e) { report(e); return; }
+  try { r = tracked(ReflectApply(h, t, [event])); } catch (e) { report(e); return; }
   if (r === false) preventDefaultOf(event);
 }
 /* The IDL attributes of the handlers [types] on [proto], which are the window's for [toWindow]. */
@@ -1657,7 +1677,7 @@ Blob.prototype.slice = function (start, end, contentType) {
    fulfils, as a browser reads the blob's stream in parallel and queues a task with its bytes. */
 function readBlob(self, packageBytes) {
   var data;
-  try { data = blobOf(self); } catch (e) { return rejected(e); }
+  try { data = blobOf(self); } catch (e) { return tracked(rejected(e)); }
   return new Promise(function (resolve) {
     queueTask(function* () { resolve(packageBytes(data.bytes)); });
   });
@@ -1902,7 +1922,6 @@ function Document() {
   needNew(this, Document, 'Document', isNode);
   return madeDocument(K.createDocument(), ObjectGetPrototypeOf(this), false, 'application/xml');
 }
-Document.prototype = ObjectCreate(Node.prototype);
 ParentNode(Document.prototype, 'Document');
 defineHandlers(Document.prototype, GLOBAL_HANDLERS);
 defineHandlers(Document.prototype, ['readystatechange', 'visibilitychange']);
@@ -1997,8 +2016,8 @@ def(Document.prototype, 'implementation', function () {
   return cachedList(this, 'implementation', function () { var i = ObjectCreate(DOMImplementation.prototype); WeakMapSet(implementations, i, id); return i; });
 });
 /* The book's cookies, which a document that a script made does not have (HTML, 3.1.4; #1250). */
-def(Document.prototype, 'cookie', function () { return idOf(this) === rootId ? K.cookie() : ''; },
-  function (v) { var line = domString(v); if (idOf(this) === rootId) K.setCookie(line); });
+def(Document.prototype, 'cookie', function () { return idOf(this) === rootId ? K.cookie(DateNow()) : ''; },
+  function (v) { var line = domString(v); if (idOf(this) === rootId) K.setCookie(line, DateNow()); });
 /* The live collections of a document, of HTML, 3.1.3: the HTML elements [selector] matches that [keep] keeps. */
 function documentCollection(prop, selector, keep) {
   def(Document.prototype, prop, function () {
@@ -2098,7 +2117,7 @@ Document.prototype.hasFocus = function () { return idOf(this) === rootId; };
 function writeHtml(doc, html) {
   var at = doc.__script;
   // A script element that the writing script writes runs, as the parser would run it (#935).
-  if (at) { K.write(at.__id, html); prepareScriptsAt(scriptElementsAt(rootId)); return; }
+  if (at) { K.write(at.__id, html); noteNames(); prepareScriptsAt(scriptElementsAt(rootId)); return; }
   var body = bodyOf(idOf(doc));
   if (body !== null) { check(K.insertHtml(body.__id, 'beforeend', html), 'write'); markMarkupScripts(body.__id); startParsedImages(body.__id); }
 }
@@ -2369,7 +2388,7 @@ function clearTimer(id) {
 }
 /* Calls a callback of a timer or a frame, and reports what it throws. */
 function callBack(fn, self, args) {
-  try { ReflectApply(fn, self, args); } catch (e) { report(e); }
+  try { tracked(ReflectApply(fn, self, args)); } catch (e) { report(e); }
 }
 /* The task of a timer that fell due. A timer cleared since does not run, as HTML checks the map
    of active timers when the task runs. */
@@ -2417,7 +2436,7 @@ function cancelFrame(id) {
    job of its own, so no then or species of Promise.prototype, which a script can replace, takes
    part. */
 function microtask(fn) {
-  new Promise(function (resolve) { resolve({ __proto__: null, then: function () { try { fn(); } catch (e) { report(e); } } }); });
+  new Promise(function (resolve) { resolve({ __proto__: null, then: function () { try { tracked(fn()); } catch (e) { report(e); } } }); });
 }
 
 /* What the host is running: the steps of a tap, of the load events or of the task at hand. Each
@@ -2430,6 +2449,7 @@ var budget = 0;
 var framesDue = false;
 var outcome;
 function step() {
+  dropTrackers();
   for (;;) {
     if (!current) {
       if (budget > 0 && tasks.length) {
@@ -2516,8 +2536,9 @@ var navigator = windowObject('Navigator', null, function (p, I) {
 ObjectDefineProperty(navigator, 'epubReadingSystem', { __proto__: null, value: readingSystem, enumerable: true });
 var viewport = K.viewport();
 var screen = windowObject('Screen', EventTarget, function (p, I) {
-  var values = ['width', viewport[0], 'height', viewport[1], 'availWidth', viewport[0], 'availHeight', viewport[1], 'availLeft', 0,
-    'availTop', 0, 'colorDepth', 24, 'pixelDepth', 24];
+  function size(name, at) { def(p, name, function () { if (!isA(this, I)) throw new TypeError('Illegal invocation'); return viewport[at]; }); }
+  size('width', 0); size('height', 1); size('availWidth', 0); size('availHeight', 1);
+  var values = ['availLeft', 0, 'availTop', 0, 'colorDepth', 24, 'pixelDepth', 24];
   for (var i = 0; i < values.length; i += 2) fixed(I, values[i], values[i + 1]);
 });
 var history = windowObject('History', null, function (p, I) {
@@ -2545,11 +2566,33 @@ var selection = windowObject('Selection', null, function (p, I) {
     throw new DOMException("Failed to execute 'getRangeAt' on 'Selection': " + unsignedLong(index) + ' is not a valid index.', 'IndexSizeError');
   };
 });
-/* MediaQueryList, of CSSOM View, 4.2, whose query matches nothing a page can tell. */
-var mediaQueries = new WeakMap();
+/* MediaQueryList, of CSSOM View, 4.2: a media query list on the window, which the host reads as it reads @media (#1261). */
+var mediaQueries = new WeakMap(), watchedQueries = [];
 var MediaQueryList = abstractInterface('MediaQueryList', EventTarget);
-def(MediaQueryList.prototype, 'media', function () { var m = WeakMapGet(mediaQueries, this); if (m === undefined) throw new TypeError('Illegal invocation'); return m; });
-def(MediaQueryList.prototype, 'matches', function () { if (!WeakMapHas(mediaQueries, this)) throw new TypeError('Illegal invocation'); return false; });
+function mediaState(m) {
+  var s = m !== null && typeof m === 'object' ? WeakMapGet(mediaQueries, m) : undefined;
+  if (s === undefined) throw new TypeError('Illegal invocation');
+  return s;
+}
+def(MediaQueryList.prototype, 'media', function () { return mediaState(this).media; });
+def(MediaQueryList.prototype, 'matches', function () { return K.media(mediaState(this).media); });
+/* Keeps a list that something listens to for a change, which a window of another size may bring. */
+function watchQuery(t) { if (WeakMapHas(mediaQueries, t) && ArrayIndexOf(watchedQueries, t) < 0) ArrayPush(watchedQueries, t); }
+/* Fires change at each list whose answer is another one now, of CSSOM View, 4.2.1, in the order the lists were first listened to. */
+function* mediaSteps() {
+  var lists = listSlice(watchedQueries);
+  for (var i = 0; i < lists.length; i++) {
+    var s = mediaState(lists[i]), now = K.media(s.media);
+    if (now === s.last) continue;
+    s.last = now;
+    var event = new MediaQueryListEvent('change', { __proto__: null, media: s.media, matches: now });
+    trustEvent(event);
+    for (var g = dispatchSteps(lists[i], event); !GeneratorNext(g).done;) yield;
+  }
+}
+var MediaQueryListEvent = subEvent(Event, 'MediaQueryListEvent', function (init) {
+  this.media = init.media === undefined ? '' : domString(init.media); this.matches = !!init.matches;
+});
 MediaQueryList.prototype.addListener = function (callback) { if (callback != null) addListener(this, 'change', callback, false, false); };
 MediaQueryList.prototype.removeListener = function (callback) { if (callback != null) removeListener(this, 'change', callback, false); };
 defineHandlers(MediaQueryList.prototype, ['change']);
@@ -2558,7 +2601,8 @@ function matchMedia(query) {
   needArgs(arguments, 1, "Failed to execute 'matchMedia' on 'Window'");
   var m = ObjectCreate(MediaQueryList.prototype);
   hidden(m, '__listeners', ObjectCreate(null));
-  WeakMapSet(mediaQueries, m, StringTrim(domString(query)));
+  var media = K.mediaText(domString(query));
+  WeakMapSet(mediaQueries, m, { __proto__: null, media: media, last: K.media(media) });
   return m;
 }
 /* getComputedStyle of the window, of CSSOM, 9: the computed style of an element, which the host answers. */
@@ -2607,6 +2651,8 @@ var api = {
   structuredClone: structuredClone
 };
 (function (names) { for (var i = 0; i < names.length; i++) global[names[i]] = api[names[i]]; })(ObjectKeys(api));
+if (SymbolUnscopables) ObjectDefineProperty(document, SymbolUnscopables, { __proto__: null, value: documentUnscopables, configurable: true });
+noteNames();
 /* The interface objects, and the constructors such as Image, are properties of the global that a
    for-in does not see, as Web IDL, 3.7, defines them. */
 (function () {
@@ -2639,6 +2685,7 @@ hostEntry('__kite_markup', function (ids) {
 });
 /* The script about to run, or null once it ran, and how many of those elements come before its end. */
 hostEntry('__kite_current', function (id, reached) {
+  dropTrackers();
   if (reached != null) reachMarkup(reached);
   hidden(document, '__script', id == null ? null : wrap(id));
 });
@@ -2675,10 +2722,14 @@ function* tapSteps(id, x, y) {
     screenX: x, screenY: y, button: 0, buttons: 1, pointerId: 1, pointerType: 'touch', isPrimary: true };
   function trusted(e) { trustEvent(e); return dispatchSteps(target, e); }
   for (var a = trusted(new PointerEvent('pointerdown', init)); !GeneratorNext(a).done;) yield;
-  for (var b = trusted(new MouseEvent('mousedown', init)); !GeneratorNext(b).done;) yield;
+  var b = trusted(new MouseEvent('mousedown', init)), pressed;
+  while (!(pressed = GeneratorNext(b)).done) yield;
   // The tap focuses the control it lands in by the focusing steps, not by a focus() a script may have replaced.
+  // A listener that prevents the press keeps the focus where it is (UI Events, 3.4.1; #1425).
   var c = target === document ? null : control(target);
-  if (c) for (var f = focusSteps(c); !GeneratorNext(f).done;) yield;
+  // A label gives the focus to its control, and a tap beside every control takes it away.
+  if (c && isHtml(c.__id, 'label')) c = labelControl(c);
+  if (pressed.value) for (var f = c ? focusSteps(c) : blurSteps(); !GeneratorNext(f).done;) yield;
   init.buttons = 0;
   for (var d = trusted(new PointerEvent('pointerup', init)); !GeneratorNext(d).done;) yield;
   for (var e = trusted(new MouseEvent('mouseup', init)); !GeneratorNext(e).done;) yield;
@@ -2707,7 +2758,27 @@ function fragmentOf(url) {
   var at = StringIndexOf(url, '#');
   return at < 0 ? null : StringSubstring(url, at);
 }
+/* The host moved the window to another layout of the book: a window of another size takes the size
+   and gets a resize event (CSSOM View, 13.1; #1271). A script that gave innerWidth a value of its own keeps it. */
+function* resizeSteps() {
+  var size = K.viewport(), before = [viewport[0], viewport[1]];
+  if (size[0] === before[0] && size[1] === before[1]) return;
+  viewport[0] = size[0];
+  viewport[1] = size[1];
+  var names = ['innerWidth', 'innerHeight', 'outerWidth', 'outerHeight'];
+  for (var i = 0; i < names.length; i++) if (global[names[i]] === before[i % 2]) global[names[i]] = viewport[i % 2];
+  var event = new UIEvent('resize', { __proto__: null, view: global });
+  trustEvent(event);
+  for (var g = dispatchSteps(global, event); !GeneratorNext(g).done;) yield;
+  for (var m = mediaSteps(); !GeneratorNext(m).done;) yield;
+}
+hostEntry('__kite_resize', function () { return begin(resizeSteps()); });
 hostEntry('__kite_fragment', function (oldURL) { return begin(fragmentSteps(oldURL)); });
+/* The control with the focus, by its id, or nothing (#1280). */
+hostEntry('__kite_active', function () { return document.__active ? document.__active.__id : ''; });
+hostEntry('__kite_type', function () { return begin(typeSteps()); });
+hostEntry('__kite_choose', function () { return begin(chooseSteps()); });
+hostEntry('__kite_blur', function () { return begin(blurSteps()); });
 hostEntry('__kite_tap', function (id, x, y) { return begin(tapSteps(id, x, y)); });
 /* Queues the timers due by [now], in the order they fell due, and runs what is queued. */
 hostEntry('__kite_pump', function (now) {

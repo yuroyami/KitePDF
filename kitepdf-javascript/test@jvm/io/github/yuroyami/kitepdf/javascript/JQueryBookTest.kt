@@ -41,7 +41,7 @@ class JQueryBookTest {
     /** jQuery 1 and 2 walk `offsetParent` up to null in `position()` (#1264). */
     @Test
     fun position_ends_and_is_relative_to_the_positioned_box() {
-        val markup = "<div id=\"box\" style=\"position: relative; margin: 20px; padding: 10px\">" +
+        val markup = "<div id=\"box\" style=\"position: relative; margin: 20px; border: 4px solid; padding: 10px\">" +
             "<div id=\"pic\" style=\"width: 30px; height: 30px\">x</div></div>"
         val script = """
             var p = ${'$'}('#pic').position(); log(Math.round(p.left) + ' ' + Math.round(p.top));

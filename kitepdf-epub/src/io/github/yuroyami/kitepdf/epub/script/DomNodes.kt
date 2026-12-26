@@ -169,6 +169,7 @@ Node.prototype.isEqualNode = function (other) {
 };
 /* The element whose declarations are in force at [id], of the DOM Standard, 4.4, or null. */
 function namespaceElement(id) {
+  if (id === null) return null;
   var kind = K.kind(id);
   if (kind === 1) return id;
   if (kind === 9) return documentElementId(id);
@@ -176,8 +177,14 @@ function namespaceElement(id) {
   var p = K.parent(id);
   return p != null && K.kind(p) === 1 ? p : null;
 }
+/* The node [o] as an id for the lookup of a namespace, which for an attribute is its element, or null. */
+function namespaceId(o) {
+  var s = o !== null && typeof o === 'object' ? WeakMapGet(attrs, o) : undefined;
+  return s === undefined ? idOf(o) : s.owner ? s.owner.__id : null;
+}
 /* The namespace that [prefix], or null for the default one, stands for at [id] ("locate a namespace"). */
 function locateNamespace(id, prefix) {
+  if (namespaceElement(id) == null) return null;
   if (prefix === 'xml') return XML_NS;
   if (prefix === 'xmlns') return XMLNS_NS;
   for (var e = namespaceElement(id); e != null && K.kind(e) === 1; e = K.parent(e)) {
@@ -190,15 +197,15 @@ function locateNamespace(id, prefix) {
 }
 Node.prototype.lookupNamespaceURI = function (prefix) {
   needArgs(arguments, 1, "Failed to execute 'lookupNamespaceURI' on 'Node'");
-  return locateNamespace(idOf(this), prefix == null || prefix === '' ? null : domString(prefix));
+  return locateNamespace(namespaceId(this), prefix == null || prefix === '' ? null : domString(prefix));
 };
 Node.prototype.isDefaultNamespace = function (namespace) {
   needArgs(arguments, 1, "Failed to execute 'isDefaultNamespace' on 'Node'");
-  return locateNamespace(idOf(this), null) === (namespace == null || namespace === '' ? null : domString(namespace));
+  return locateNamespace(namespaceId(this), null) === (namespace == null || namespace === '' ? null : domString(namespace));
 };
 Node.prototype.lookupPrefix = function (namespace) {
   needArgs(arguments, 1, "Failed to execute 'lookupPrefix' on 'Node'");
-  var id = idOf(this);
+  var id = namespaceId(this);
   if (namespace == null || namespace === '') return null;
   var ns = domString(namespace);
   for (var e = namespaceElement(id); e != null && K.kind(e) === 1; e = K.parent(e)) {
@@ -209,7 +216,7 @@ Node.prototype.lookupPrefix = function (namespace) {
   }
   return null;
 };
-Node.prototype.normalize = function () {};
+Node.prototype.normalize = function () { K.normalize(idOf(this)); };
 Node.prototype.getRootNode = function () { var t = idOf(this), p; while ((p = K.parent(t)) != null) t = p; return wrap(t); };
 defineInterface(Node, 'Node', EventTarget);
 
@@ -300,8 +307,7 @@ function ParentNode(proto, iface) {
   proto.replaceChildren = function () {
     var id = idOf(this), node = convertNodes(nodesFrom(arguments), 'replaceChildren');
     check(K.insertError(id, node.__id, null), 'replaceChildren');
-    K.setText(id, '');
-    insertNode(id, node, null, 'replaceChildren');
+    insertNode(id, node, null, 'replaceChildren', true);
   };
   proto.querySelector = function (selectors) {
     var id = idOf(this), what = "Failed to execute 'querySelector' on '" + iface + "'";
@@ -334,15 +340,14 @@ def(CharacterData.prototype, 'length', function () { return K.text(idOf(this)).l
 function replaceData(node, offset, count, data, what) {
   var id = idOf(node), text = K.text(id), at = unsignedLong(offset);
   if (at > text.length) throw new DOMException(what + ': The offset ' + at + ' is greater than the length ' + text.length + '.', 'IndexSizeError');
-  var end = MathMin(text.length, at + unsignedLong(count));
-  K.setText(id, StringSubstring(text, 0, at) + data + StringSubstring(text, end));
+  K.replaceData(id, at, MathMin(text.length - at, unsignedLong(count)), data);
 }
 CharacterData.prototype.substringData = function (offset, count) {
   var text = K.text(idOf(this)), at = unsignedLong(offset);
   if (at > text.length) throw new DOMException("Failed to execute 'substringData' on 'CharacterData': The offset " + at + ' is greater than the length ' + text.length + '.', 'IndexSizeError');
   return StringSubstring(text, at, MathMin(text.length, at + unsignedLong(count)));
 };
-CharacterData.prototype.appendData = function (data) { var id = idOf(this); K.setText(id, K.text(id) + domString(data)); };
+CharacterData.prototype.appendData = function (data) { var id = idOf(this); K.replaceData(id, K.length(id), 0, domString(data)); };
 CharacterData.prototype.insertData = function (offset, data) { replaceData(this, offset, 0, domString(data), "Failed to execute 'insertData' on 'CharacterData'"); };
 CharacterData.prototype.deleteData = function (offset, count) { replaceData(this, offset, count, '', "Failed to execute 'deleteData' on 'CharacterData'"); };
 CharacterData.prototype.replaceData = function (offset, count, data) { replaceData(this, offset, count, domString(data), "Failed to execute 'replaceData' on 'CharacterData'"); };
@@ -353,7 +358,20 @@ function Text(data) {
   return textNode(arguments.length && data !== undefined ? domString(data) : '');
 }
 Text.prototype = ObjectCreate(CharacterData.prototype);
-def(Text.prototype, 'wholeText', function () { return K.text(idOf(this)); });
+def(Text.prototype, 'wholeText', function () { return K.wholeText(idOf(this)); });
+/* Splits the text node [id] before the code unit [offset], and answers the new node, as an id (#1262). */
+function splitTextAt(id, offset) {
+  var docId = ownerDocId(id), made = K.splitText(id, offset);
+  if (docId !== rootId) MapSet(nodeDocuments, made, docId);
+  return made;
+}
+Text.prototype.splitText = function (offset) {
+  var id = idOf(this), what = "Failed to execute 'splitText' on 'Text'";
+  needArgs(arguments, 1, what);
+  var at = unsignedLong(offset), length = K.length(id);
+  if (at > length) throw new DOMException(what + ': The offset ' + at + " is larger than the Text node's length.", 'IndexSizeError');
+  return wrap(splitTextAt(id, at));
+};
 defineInterface(Text, 'Text', CharacterData, 0);
 function Comment(data) {
   needNew(this, Comment, 'Comment', isNode);
@@ -562,10 +580,12 @@ def(Element.prototype, 'outerHTML', function () {
 }, function (v) {
   var id = idOf(this), p = K.parent(id); if (p == null) return;
   var what = "Failed to set the 'outerHTML' property on 'Element'";
-  checkMarkup(K.insertHtml(id, 'beforebegin', v == null ? '' : String(v), inXmlDocument(id)), what);
-  removeNode(p, this, what);
-  markMarkupScripts(p);
-  startParsedImages(p);
+  if (K.kind(p) === 9) check('NoModificationAllowedError', what);
+  var made = K.parseFragment(K.kind(p) === 1 ? p : null, v == null ? '' : String(v), inXmlDocument(id));
+  checkMarkup(made[1], what);
+  markMarkupScripts(made[0]);
+  startParsedImages(made[0]);
+  check(K.replace(p, made[0], id), what);
 });
 var ADJACENT_POSITIONS = nameSet(['beforebegin', 'afterbegin', 'beforeend', 'afterend']);
 Element.prototype.insertAdjacentHTML = function (position, html) {
@@ -634,29 +654,6 @@ function hasAsciiSpace(s) {
    the interface would, and any other key is a plain property of the object, as in a browser. */
 /* A property name as CSSOM takes it: lowercased, but for a custom property. */
 function propertyName(name) { name = domString(name); return StringSubstring(name, 0, 2) === '--' ? name : asciiLowerCase(name); }
-function parseStyle(text) {
-  var out = [];
-  var parts = [], depth = 0, quote = '', start = 0;
-  for (var i = 0; i < text.length; i++) {
-    var c = StringCharAt(text, i);
-    if (quote) { if (c === quote) quote = ''; }
-    else if (c === '"' || c === "'") quote = c;
-    else if (c === '(') depth++;
-    else if (c === ')') depth--;
-    else if (c === ';' && depth === 0) { ArrayPush(parts, StringSubstring(text, start, i)); start = i + 1; }
-  }
-  ArrayPush(parts, StringSubstring(text, start));
-  for (var j = 0; j < parts.length; j++) {
-    var colon = StringIndexOf(parts[j], ':');
-    if (colon < 0) continue;
-    var name = propertyName(StringTrim(StringSubstring(parts[j], 0, colon)));
-    var value = StringTrim(StringSubstring(parts[j], colon + 1));
-    var important = RegExpTest(RE_IMPORTANT, value);
-    if (important) value = StringTrim(RegExpReplace(RE_IMPORTANT, value, ''));
-    if (name.length) ArrayPush(out, { __proto__: null, name: name, value: value, important: important });
-  }
-  return out;
-}
 var CSSStyleDeclaration = abstractInterface('CSSStyleDeclaration');
 var styles = new WeakMap(), inlineStyles = new WeakMap();
 function styleState(o) {
@@ -664,23 +661,19 @@ function styleState(o) {
   if (s === undefined) throw new TypeError('Illegal invocation');
   return s;
 }
-/* The declarations of [s]: a computed style lists none, as the host answers it a property at a time. */
-function styleDecls(s) { return s.computed ? [] : parseStyle(K.attr(idOf(s.el), 'style') || ''); }
-function writeStyle(s, decls) {
-  var text = '';
-  for (var i = 0; i < decls.length; i++) text += (i ? ' ' : '') + decls[i].name + ': ' + decls[i].value + (decls[i].important ? ' !important' : '') + ';';
-  if (text.length) K.setAttr(idOf(s.el), 'style', text); else K.removeAttr(idOf(s.el), 'style');
-}
+function styleAttr(s) { return K.attr(idOf(s.el), 'style') || ''; }
+/* The names of the declarations of [s]: a computed style lists none, as the host answers it a property at a time. */
+function styleNames(s) { return s.computed ? [] : K.styleNames(styleAttr(s)); }
+function writeStyle(s, text) { if (text.length) K.setAttr(idOf(s.el), 'style', text); else K.removeAttr(idOf(s.el), 'style'); }
 function styleValue(s, name) {
   if (s.computed) return K.computed(idOf(s.el), name) || '';
-  var d = styleDecls(s);
-  for (var i = d.length - 1; i >= 0; i--) if (d[i].name === name) return cssValue(d[i].value);
-  return '';
+  var d = K.styleGet(styleAttr(s), name);
+  return d == null ? '' : cssValue(d[0]);
 }
 function stylePriority(s, name) {
-  var d = styleDecls(s);
-  for (var i = d.length - 1; i >= 0; i--) if (d[i].name === name) return d[i].important ? 'important' : '';
-  return '';
+  if (s.computed) return '';
+  var d = K.styleGet(styleAttr(s), name);
+  return d != null && d[1] ? 'important' : '';
 }
 function writable(s, what) {
   if (s.computed) {
@@ -691,9 +684,8 @@ function writable(s, what) {
 function knownProperty(name) { return StringSubstring(name, 0, 2) === '--' || cssProperty(name) !== null; }
 function removeStyle(s, name) {
   writable(s, 'removeProperty');
-  var old = styleValue(s, name);
-  var d = styleDecls(s), kept = listFilter(d, function (x) { return x.name !== name; });
-  if (kept.length !== d.length) writeStyle(s, kept);
+  var old = styleValue(s, name), text = styleAttr(s), left = K.styleRemove(text, name);
+  if (left !== K.styleText(text)) writeStyle(s, left);
   return old;
 }
 function setStyle(s, name, value, priority) {
@@ -703,21 +695,20 @@ function setStyle(s, name, value, priority) {
   if (v === '') { removeStyle(s, name); return; }
   var p = priority === undefined ? '' : domString(priority);
   if (p !== '' && asciiLowerCase(p) !== 'important') return;
-  var d = listFilter(styleDecls(s), function (x) { return x.name !== name; });
-  ArrayPush(d, { __proto__: null, name: name, value: v, important: p !== '' });
-  writeStyle(s, d);
+  // Null for a value that CSS rejects, which changes nothing (CSSOM, 6.6.1; #1257).
+  var text = K.styleSet(styleAttr(s), name, v, p !== '');
+  if (text != null) writeStyle(s, text);
 }
 (function (p) {
-  def(p, 'cssText', function () { var s = styleState(this); return s.computed ? '' : K.attr(idOf(s.el), 'style') || ''; }, function (v) {
+  def(p, 'cssText', function () { var s = styleState(this); return s.computed ? '' : K.styleText(styleAttr(s)); }, function (v) {
     var s = styleState(this);
     writable(s, 'cssText');
-    var text = v === null ? '' : domString(v);
-    if (text === '') K.removeAttr(idOf(s.el), 'style'); else K.setAttr(idOf(s.el), 'style', text);
+    writeStyle(s, K.styleText(v === null ? '' : domString(v)));
   });
-  def(p, 'length', function () { return styleDecls(styleState(this)).length; });
+  def(p, 'length', function () { return styleNames(styleState(this)).length; });
   def(p, 'parentRule', function () { styleState(this); return null; });
   def(p, 'cssFloat', function () { return styleValue(styleState(this), 'float'); }, function (v) { setStyle(styleState(this), 'float', v, ''); });
-  p.item = function (index) { var d = styleDecls(styleState(this)), i = unsignedLong(index); return i < d.length ? d[i].name : ''; };
+  p.item = function (index) { var d = styleNames(styleState(this)), i = unsignedLong(index); return i < d.length ? d[i] : ''; };
   p.getPropertyValue = function (property) { return styleValue(styleState(this), propertyName(property)); };
   p.getPropertyPriority = function (property) { return stylePriority(styleState(this), propertyName(property)); };
   p.setProperty = function (property, value, priority) {
@@ -738,7 +729,7 @@ var STYLE_HANDLER = {
   get: function (t, key, receiver) {
     if (typeof key === 'string' && !ObjectHasOwn(t, key)) {
       var s = WeakMapGet(styles, t), i = arrayIndex(key);
-      if (i >= 0) { var d = styleDecls(s); return i < d.length ? d[i].name : undefined; }
+      if (i >= 0) { var d = styleNames(s); return i < d.length ? d[i] : undefined; }
       var name = cssProperty(key);
       if (name !== null) return styleValue(s, name);
     }
@@ -755,13 +746,13 @@ var STYLE_HANDLER = {
   has: function (t, key) {
     if (typeof key === 'string') {
       var i = arrayIndex(key);
-      if (i >= 0) return i < styleDecls(WeakMapGet(styles, t)).length;
+      if (i >= 0) return i < styleNames(WeakMapGet(styles, t)).length;
       if (cssProperty(key) !== null) return true;
     }
     return ReflectHas(t, key);
   },
   ownKeys: function (t) {
-    var d = styleDecls(WeakMapGet(styles, t)), out = [], own = ReflectOwnKeys(t);
+    var d = styleNames(WeakMapGet(styles, t)), out = [], own = ReflectOwnKeys(t);
     for (var i = 0; i < d.length; i++) ArrayPush(out, String(i));
     for (var j = 0; j < own.length; j++) ArrayPush(out, own[j]);
     return out;
@@ -769,15 +760,15 @@ var STYLE_HANDLER = {
   getOwnPropertyDescriptor: function (t, key) {
     var i = arrayIndex(key);
     if (i >= 0) {
-      var d = styleDecls(WeakMapGet(styles, t));
-      return i < d.length ? { __proto__: null, value: d[i].name, writable: false, enumerable: true, configurable: true } : undefined;
+      var d = styleNames(WeakMapGet(styles, t));
+      return i < d.length ? { __proto__: null, value: d[i], writable: false, enumerable: true, configurable: true } : undefined;
     }
     return ObjectGetOwnPropertyDescriptor(t, key);
   },
   defineProperty: function (t, key, desc) { return arrayIndex(key) >= 0 ? false : ReflectDefineProperty(t, key, ownDescriptor(desc)); },
   deleteProperty: function (t, key) {
     var i = arrayIndex(key);
-    return i >= 0 ? i >= styleDecls(WeakMapGet(styles, t)).length : ReflectDeleteProperty(t, key);
+    return i >= 0 ? i >= styleNames(WeakMapGet(styles, t)).length : ReflectDeleteProperty(t, key);
   },
   preventExtensions: function () { return false; }
 };
@@ -805,7 +796,7 @@ internal const val DOM_PRELUDE_COLLECTIONS: String = """/* ---- lists (#542) ---
    its source once the host's count of the changes to the tree moved, so a script that holds one
    sees the tree as it is now; a static list keeps the items it was made with. */
 var lists = new WeakMap();
-var STATIC = 0, LIVE = 1, ALWAYS = 2;
+var STATIC = 0, LIVE = 1, ALWAYS = 2, CHOICE = 3;
 /* The number an array index names, or -1 for any other key. */
 function arrayIndex(key) {
   if (typeof key !== 'string') return -1;
@@ -819,9 +810,10 @@ function listState(o) {
 }
 /* The items of a list as its source answers them: node ids, or the values themselves. */
 function listItems(s) {
-  if (s.items === null || s.mode === ALWAYS || (s.mode === LIVE && s.version !== K.version())) {
+  var v = s.mode === LIVE ? K.version() : s.mode === CHOICE ? K.stateVersion() : 0;
+  if (s.items === null || s.mode === ALWAYS || s.version !== v) {
     var source = s.source;
-    if (s.mode === LIVE) s.version = K.version();
+    s.version = v;
     s.items = source();
   }
   return s.items;
@@ -905,7 +897,8 @@ var LIST_HANDLER = {
   preventExtensions: function () { return false; }
 };
 /* A list of [proto]'s interface whose items [source] answers, kept as they are for STATIC, read
-   again after a change to the tree for LIVE, and on each use for ALWAYS. [wrapItem] makes an
+   again after a change to the tree for LIVE, or to the choices of the reader too for CHOICE, and on each
+   use for ALWAYS. [wrapItem] makes an
    item of what the source answers (a node of an id unless given), [named] answers the item of a
    name and [names] the names a list has, for one with named properties. */
 function makeList(proto, mode, source, wrapItem, named, names) {

@@ -1,8 +1,11 @@
 package io.github.yuroyami.kitepdf.epub
 
 import io.github.yuroyami.kitepdf.core.KiteDataUrl
+import io.github.yuroyami.kitepdf.core.KiteDocument
 import io.github.yuroyami.kitepdf.core.KiteLock
+import io.github.yuroyami.kitepdf.core.KiteLocation
 import io.github.yuroyami.kitepdf.core.KiteRectangle
+import io.github.yuroyami.kitepdf.core.KiteScriptControl
 import io.github.yuroyami.kitepdf.core.font.FontSpec
 import io.github.yuroyami.kitecanvas.vector.KiteMatrix
 import io.github.yuroyami.kitecanvas.vector.KitePath
@@ -14,17 +17,26 @@ import io.github.yuroyami.kitepdf.core.xml.KiteXmlNode
 import io.github.yuroyami.kitepdf.epub.css.ComputedStyle
 import io.github.yuroyami.kitepdf.epub.css.CssPosition
 import io.github.yuroyami.kitepdf.epub.css.CssTransform
+import io.github.yuroyami.kitepdf.epub.css.StyleBlock
+import io.github.yuroyami.kitepdf.epub.css.within
 import io.github.yuroyami.kitepdf.epub.css.Display
+import io.github.yuroyami.kitepdf.epub.css.FormStates
 import io.github.yuroyami.kitepdf.epub.css.FormValues
+import io.github.yuroyami.kitepdf.epub.css.MediaQueries
+import io.github.yuroyami.kitepdf.epub.css.WritingMode
 import io.github.yuroyami.kitepdf.epub.script.CanvasColor
 import io.github.yuroyami.kitepdf.epub.script.CanvasHost
 import io.github.yuroyami.kitepdf.epub.script.CanvasSource
 import io.github.yuroyami.kitepdf.epub.script.CookieJar
 import io.github.yuroyami.kitepdf.epub.script.CssMatrixParser
 import io.github.yuroyami.kitepdf.epub.script.DOM_PRELUDE
+import io.github.yuroyami.kitepdf.epub.script.FormControls
+import io.github.yuroyami.kitepdf.epub.script.RenderedText
+import io.github.yuroyami.kitepdf.epub.script.ScriptCascade
 import io.github.yuroyami.kitepdf.epub.script.ScriptDom
 import io.github.yuroyami.kitepdf.epub.script.SvgHost
 import io.github.yuroyami.kitepdf.epub.script.SvgMotionHost
+import io.github.yuroyami.kitepdf.epub.script.TreeChanges
 import io.github.yuroyami.kitepdf.epub.script.WhatwgDecoder
 import io.github.yuroyami.kitepdf.epub.script.WhatwgEncoding
 import io.github.yuroyami.kitepdf.epub.script.WhatwgMimeType
@@ -96,7 +108,7 @@ import kotlin.math.roundToLong
  *   `getImageData` and `toDataURL` draw text with it. Without it, text reads back as blank.
  */
 public class EpubScriptSession(
-    public val document: EpubDocument,
+    document: EpubDocument,
     private val engineFor: (chapter: Int) -> KiteScriptEngine,
     private val onConsole: (level: String, message: String) -> Unit = { _, _ -> },
     clock: (() -> Long)? = null,
@@ -108,6 +120,11 @@ public class EpubScriptSession(
     init {
         require(liveChapters >= 1) { "liveChapters must be at least 1: $liveChapters" }
     }
+
+    /** The document whose layout the scripts measure: the one the session was made with, or the last that [attach] took. */
+    @kotlin.concurrent.Volatile
+    public var document: EpubDocument = document
+        private set
 
     private val started = kotlin.time.TimeSource.Monotonic.markNow()
     private val now: () -> Long = clock ?: { started.elapsedNow().inWholeMilliseconds }
@@ -152,7 +169,7 @@ public class EpubScriptSession(
     private val storeSizes = HashMap<String, Long>()
 
     /** The cookies that the book's scripts set, one jar for the book as for its storage (#1250). */
-    private val cookies = CookieJar { kotlin.time.Clock.System.now().toEpochMilliseconds() }
+    private val cookies = CookieJar()
 
     private val failureList = ArrayList<KiteScriptException>()
 
@@ -174,6 +191,22 @@ public class EpubScriptSession(
 
     override val hasTimers: Boolean get() = timersWaiting
 
+    /**
+     * Moves the scripts to [document], another layout of the same book, as `EpubDocument.withSettings`
+     * gives one (#1271). Each window keeps its state. One whose viewport has another size then gets a
+     * `resize` event (CSSOM View, 13.1). A document over another book changes nothing.
+     */
+    override suspend fun attach(document: KiteDocument) {
+        check(!closed) { "the script session is closed" }
+        if (document === this.document || document !is EpubDocument || !document.sharesBookWith(this.document)) return
+        this.document = document
+        for (scripts in chapters.values.flatMap { it.all }) {
+            scripts.steps("resize", "__kite_resize()")
+            scripts.commit()
+        }
+        settle()
+    }
+
     override suspend fun chapterOpened(chapter: Int) {
         val windows = open(chapter) ?: return
         windows.main?.followFragment()
@@ -193,7 +226,7 @@ public class EpubScriptSession(
 
     private suspend fun tapBookPage(page: EpubPage, x: Double, y: Double): Boolean {
         if (!page.document.sharesBookWith(document)) return false
-        val windows = open(page.chapter) ?: return false
+        val windows = open(page.chapter) ?: return leaveFor(null)
         // A tap on a frame goes to the frame's document, at the point inside the frame (#528).
         var scripts = windows.main
         var at = page
@@ -210,7 +243,7 @@ public class EpubScriptSession(
             py = y - embed.rect.bottom
             break
         }
-        if (scripts == null) return false
+        if (scripts == null) return leaveFor(null)
         val laid = at.elementAt(px, py)
         // A shape that moves is hit where it is drawn (#1378).
         val moving = laid?.let { at.movingAt(it, px, py, now()) }?.mapNotNull { scripts.dom.fromLayout[it] }
@@ -220,12 +253,54 @@ public class EpubScriptSession(
 
     private suspend fun tapElement(scripts: ChapterScripts, hit: KiteXmlNode.Element?, x: Double, y: Double): Boolean {
         val target = hit ?: scripts.dom.root.children.firstOrNull { it is KiteXmlNode.Element } ?: scripts.dom.root
+        leaveFor(scripts)
         // A link to an animation begins it, so the viewer has nothing to follow (#1378).
         val prevented = scripts.steps("tap", "__kite_tap(${scripts.dom.idOf(target)}, $x, $y)") == "true" ||
             (target as? KiteXmlNode.Element)?.let(scripts.motion::follow) == true
         scripts.commit()
         settle()
         return prevented
+    }
+
+    /**
+     * The reader tapped in the window [next], or where no script runs for null. A control of another window
+     * loses the focus, with the change that the reader made to it (HTML, 6.6.4). Answers false, as no script
+     * prevented anything.
+     */
+    private suspend fun leaveFor(next: ChapterScripts?): Boolean {
+        val before = liveTapped()?.takeIf { it !== next }
+        tapped = next
+        if (before != null) {
+            before.steps("blur", "__kite_blur()")
+            before.commit()
+            if (next == null) settle()
+        }
+        return false
+    }
+
+    /** The window that the reader tapped last, whose focus the viewer follows. */
+    private var tapped: ChapterScripts? = null
+
+    override suspend fun focusedControl(): KiteScriptControl? = liveTapped()?.focusedControl()
+
+    private fun liveTapped(): ChapterScripts? = tapped?.takeIf { !closed && it in (chapters[it.chapter]?.all ?: emptyList()) }
+
+    override suspend fun typeText(key: String, text: String): KiteScriptControl? = change(key, "input", "__kite_type()", text)
+
+    override suspend fun chooseOptions(key: String, indices: List<Int>): KiteScriptControl? =
+        change(key, "change", "__kite_choose()", indices.map { it.toDouble() })
+
+    override suspend fun blurControl(key: String) { change(key, "blur", "__kite_blur()", null) }
+
+    /** Runs [entry] on the control [key], which reads what the reader did to it from [given]. */
+    private suspend fun change(key: String, what: String, entry: String, given: Any?): KiteScriptControl? {
+        val scripts = liveTapped() ?: return null
+        if (scripts.focusedControl()?.key != key) return null
+        scripts.given = given
+        try { scripts.steps(what, entry) } finally { scripts.given = null }
+        scripts.commit()
+        settle()
+        return liveTapped()?.focusedControl()?.takeIf { it.key == key }
     }
 
     override suspend fun pumpTimers(nowMillis: Long): Long? {
@@ -461,6 +536,25 @@ public class EpubScriptSession(
         /** The message that the host hands this window now, which `__kite.delivery` answers (#613). */
         var delivery: Delivery? = null
 
+        /** What the reader did to the control with the focus, a text or a list of options, which `__kite.given` answers (#1280). */
+        var given: Any? = null
+
+        /** The control with the focus, where the page of the chapter shows it, when the reader can change it (#1280). */
+        fun focusedControl(): KiteScriptControl? {
+            val id = call("focus") { engine.evaluate("__kite_active()", "focus")?.toDoubleOrNull()?.toInt() } ?: return null
+            val el = dom.node(id) as? KiteXmlNode.Element ?: return null
+            val laid = dom.toLayout[el] ?: return null
+            for ((index, page) in document.pagesIn(chapter).withIndex()) {
+                val embed = if (frame == null) null else page.embeds.firstOrNull { it.href.substringBefore('#') == frame } ?: continue
+                val r = (if (embed == null) page.boundsOf(laid) else boundsOf(laid)) ?: continue
+                val dx = embed?.rect?.left ?: 0.0
+                val dy = embed?.rect?.bottom ?: 0.0
+                val rect = KiteRectangle(r.left + dx, r.bottom + dy, r.right + dx, r.top + dy)
+                return controls.control(el, "$label#$id", KiteLocation(chapter, index), rect)
+            }
+            return null
+        }
+
         /** The windows this one names: its own, the one around it or null, and the chapter's. */
         private val windows: ChapterWindows get() = checkNotNull(chapters[chapter])
         private val windowId: Int by lazy { windows.idOf(frame) }
@@ -516,8 +610,34 @@ public class EpubScriptSession(
             address = "$origin/$path",
         )
 
-        private fun styleOf(el: KiteXmlNode.Element): ComputedStyle =
-            if (frame == null) document.scriptStyleOf(chapter, el) else document.frameStyleOf(chapter, frame, el)
+        private var cascade: ScriptCascade? = null
+
+        /** The style of each element from the document element down to [el], in the script's tree. */
+        private fun stylesTo(el: KiteXmlNode.Element): List<ComputedStyle> {
+            // The rules are those of the last layout, so a style sheet that changed since needs a new one.
+            if (dom.sheetsChanged()) layoutForMeasure()
+            val document = document
+            val versions = listOf(dom.version, document.chapterVersionOf(chapter), if (frame == null) 0 else document.frameVersionOf(chapter, frame))
+            val current = cascade?.takeIf { it.document === document && it.versions == versions }
+                ?: ScriptCascade(document, versions, resolver()).also { cascade = it }
+            return current.stylesTo(el)
+        }
+
+        private fun resolver() = if (frame == null) document.scriptStylesOf(chapter) else document.frameStylesOf(chapter, frame)
+
+        private fun styleOf(el: KiteXmlNode.Element): ComputedStyle = stylesTo(el).lastOrNull() ?: resolver().initial()
+
+        /** The text of [el] as the page shows it (HTML, 3.2.7; #1258), or all its text when the page does not show [el]. */
+        private fun innerTextOf(el: KiteXmlNode.Element): String {
+            val styles = if (dom.isConnected(el)) stylesTo(el) else emptyList()
+            if (styles.isEmpty() || styles.any { it.display == Display.NONE }) return dom.textOf(el)
+            val resolver = resolver()
+            val ancestors = generateSequence(el.parent) { it.parent }.takeWhile { it.parent != null }.toList()
+            return RenderedText(
+                styleOf = { e, above, parent -> resolver.compute(e, above, parent) },
+                tagOf = { e -> dom.nameOf(e).let { if (it.namespace == ScriptDom.XHTML_NS) it.localName else null } },
+            ).of(el, ancestors, styles.last())
+        }
 
         /**
          * The offset parent of [el] and where the border box of [el] starts in its padding box, in points
@@ -530,8 +650,7 @@ public class EpubScriptSession(
             layoutForMeasure()
             val none = Triple<KiteXmlNode.Element?, Double, Double>(null, 0.0, 0.0)
             if (!dom.isConnected(el)) return none
-            val styles = ArrayList<ComputedStyle>()
-            if (frame == null) document.scriptStyleOf(chapter, el, styles) else document.frameStyleOf(chapter, frame, el, styles)
+            val styles = stylesTo(el)
             if (styles.any { it.display == Display.NONE }) return none
             val box = dom.toLayout[el]?.let(::boundsOf)
             val x = box?.left ?: 0.0
@@ -555,6 +674,42 @@ public class EpubScriptSession(
             }
             return Triple(null, x, y)
         }
+
+        /**
+         * The boxes that [range] selects, in points: of each element it holds whole, and of the part of
+         * each line that the text it holds takes (CSSOM View, 8; #1262). The layout keeps where a glyph is in
+         * the text of its element, which is that of its text nodes one after the other.
+         */
+        private fun rectsOf(range: TreeChanges.LiveRange): List<KiteRectangle> {
+            layoutForMeasure()
+            if (!dom.isConnected(range.start.node)) return emptyList()
+            val out = ArrayList<KiteRectangle>()
+            fun text(node: KiteXmlNode, from: Int, to: Int) {
+                if (node !is KiteXmlNode.Text || from >= to) return
+                val parent = dom.parentOf(node) ?: return
+                val laid = dom.toLayout[parent] ?: return
+                var before = 0
+                for (c in parent.children) { if (c === node) break; if (c is KiteXmlNode.Text) before += c.text.length }
+                out += textRectsOf(laid, before + from, before + to)
+            }
+            val start = range.start
+            val end = range.end
+            if (start.node === end.node && start.node is KiteXmlNode.Text) {
+                text(start.node, start.offset, end.offset)
+                return out
+            }
+            text(start.node, start.offset, dom.changes.lengthOf(start.node))
+            for (n in dom.changes.contained(range)) when (n) {
+                is KiteXmlNode.Text -> text(n, 0, n.text.length)
+                is KiteXmlNode.Element -> dom.toLayout[n]?.let(::boundsOf)?.let(out::add)
+                is KiteXmlNode.Comment -> {}
+            }
+            text(end.node, 0, end.offset)
+            return out
+        }
+
+        private fun textRectsOf(laid: KiteXmlNode.Element, from: Int, until: Int): List<KiteRectangle> =
+            if (frame == null) document.scriptTextRectsOf(chapter, laid, from, until) else document.frameTextRectsOf(chapter, frame, laid, from, until)
 
         private fun boundsOf(laid: KiteXmlNode.Element): KiteRectangle? =
             if (frame == null) document.scriptBoundsOf(chapter, laid) else document.frameBoundsOf(chapter, frame, laid)
@@ -683,6 +838,8 @@ public class EpubScriptSession(
             return CanvasSource.Image(href, size.first, size.second)
         }
 
+        private val controls = FormControls(dom)
+
         /** The timers and frames its scripts wait on. */
         var timers = 0
             get() = field + if (awaited != null) 1 else 0
@@ -699,6 +856,9 @@ public class EpubScriptSession(
         init {
             if (holdsTree) document.holdTree(chapter, true)
             dom.attributeSet = canvases::attributeSet
+            dom.controlContent = controls::shown
+            // The layout of the markup shows no control, so the first commit lays the chapter out again.
+            if (controls.any()) dom.dirty = true
             dom.canvasContent = { el -> if (isHtml(el, "canvas")) canvases.svgOf(el) else null }
         }
 
@@ -762,7 +922,26 @@ public class EpubScriptSession(
         suspend fun steps(what: String, entry: String): String? {
             var answer = call(what) { engine.evaluatePausing(entry, what) }
             while (answer == MORE) answer = call(what) { engine.evaluatePausing("__kite_step()", what) }
+            tellRejections()
             return answer
+        }
+
+        /** True once a promise was rejected with no handler, until the window hears of it (#1267). */
+        private var rejections = false
+
+        /** The promise that a script of the markup ended with, while the DOM takes it. */
+        private var result: Any? = null
+
+        /**
+         * Tells the window of the promises that were rejected with no handler, once the promise
+         * jobs of the call at hand have run (HTML, 8.1.4.7; #1267). One that is rejected meanwhile
+         * waits for the next pump.
+         */
+        private suspend fun tellRejections() {
+            if (!rejections) return
+            rejections = false
+            var answer = call("rejection") { engine.evaluatePausing("__kite_rejections()", "rejection") }
+            while (answer == MORE) answer = call("rejection") { engine.evaluatePausing("__kite_step()", "rejection") }
         }
 
         /** How long until the window's next timer or animation frame, in milliseconds, or null. */
@@ -917,6 +1096,9 @@ public class EpubScriptSession(
             thrown = null
             call(name) { engine.evaluatePausing(source, name) }
             val failed = thrown
+            result = if (failed == null) engine.lastPromise else null
+            if (result != null) call("result") { engine.evaluate("__kite_result()", "result") }
+            result = null
             call("current") { engine.evaluate("__kite_current(null)", "current") }
             // The window hears of what the script threw, and not of a limit that stopped it (HTML, 8.1.4.3; #1281).
             if (failed != null) {
@@ -924,6 +1106,7 @@ public class EpubScriptSession(
                 steps("error", "__kite_script_error()")
                 thrown = null
             }
+            tellRejections()
         }
 
         private fun isScript(el: KiteXmlNode.Element): Boolean =
@@ -978,7 +1161,8 @@ public class EpubScriptSession(
             fun id(node: KiteXmlNode?): Int? = node?.let(dom::idOf)
 
             def("root") { dom.idOf(dom.root) }
-            def("version") { dom.version.toDouble() }
+            def("version") { dom.treeVersion.toDouble() }
+            def("stateVersion") { dom.version.toDouble() }
             def("contentType") { contentType }
             def("kind") { args -> node(args, 0)?.let(dom::kind) }
             def("tag") { args -> element(args, 0)?.tag.orEmpty() }
@@ -988,6 +1172,16 @@ public class EpubScriptSession(
             def("elements") { args -> element(args, 0)?.children?.filterIsInstance<KiteXmlNode.Element>()?.map(dom::idOf).orEmpty() }
             def("position") { args -> node(args, 0)?.let { a -> node(args, 1)?.let { b -> dom.position(a, b) } } }
             def("equal") { args -> node(args, 0)?.let { a -> node(args, 1)?.let { b -> dom.equal(a, b) } } }
+            def("newNames") { dom.takeWindowNames() }
+            def("newDocumentNames") { dom.takeDocumentNames() }
+            // The elements that a property of the document, or else of the window, names (HTML, 3.1.7 and 7.2.2.3; #1263).
+            def("named") { args ->
+                val name = string(args, 0)
+                val ofDocument = args.getOrNull(1) == true
+                elementsAt(dom.root) { el ->
+                    (el.attrs["id"] == name || el.attrs["name"] == name) && name in if (ofDocument) dom.documentNamesOf(el) else dom.windowNamesOf(el)
+                }.map(dom::idOf)
+            }
             def("content") { args -> element(args, 0)?.let(dom::contentOf)?.let(dom::idOf) }
             // One child or one sibling, so a step through a long list does not take the list across (#1253).
             def("child") { args -> element(args, 0)?.let { dom.child(it, args.getOrNull(1) == true, args.getOrNull(2) == true) }?.let(dom::idOf) }
@@ -1046,6 +1240,14 @@ public class EpubScriptSession(
                     CssMatrixParser.Result.Invalid -> null
                 }
             }
+            // The constraint validation of a control (#1255).
+            def("willValidate") { args -> element(args, 0)?.let { FormStates.willValidate(it, dom.selectorTree) } ?: false }
+            // The options of a select, those chosen, whether an option is, and the choice of one alone or of none (#1270).
+            def("options") { args -> element(args, 0)?.let { dom.selectOptions(it).ids }.orEmpty() }
+            def("chosen") { args -> element(args, 0)?.let { dom.selectOptions(it).chosen.map(dom::idOf) }.orEmpty() }
+            def("selected") { args -> element(args, 0)?.let(dom::isSelected) ?: false }
+            def("choose") { args -> element(args, 0)?.let { dom.choose(it, element(args, 1)) }; null }
+            def("problems") { args -> element(args, 0)?.let { FormStates.problems(it, dom.selectorTree) }.orEmpty() }
             def("sanitize") { args -> element(args, 0)?.let { el -> FormValues.sanitize(string(args, 1), string(args, 2)) { dom.attr(el, it) } } ?: string(args, 2) }
             def("createFragment") { dom.idOf(dom.createFragment()) }
             // The script's sweep of the wrappers it holds, and the trees it let go (#885).
@@ -1089,6 +1291,63 @@ public class EpubScriptSession(
                 writeCursors[scriptId] = dom.writeAfter(writeCursors[scriptId] ?: script, string(args, 1)) ?: return@def null
                 null
             }
+            // Text, mutation observers, traversal and ranges (#1262).
+            fun int(args: List<Any?>, i: Int): Int = (args.getOrNull(i) as? Double)?.toInt() ?: 0
+            fun flag(args: List<Any?>, i: Int): Boolean = args.getOrNull(i) == true
+            val changes = dom.changes
+            def("replaceAll") { args -> element(args, 0)?.let { dom.replaceAllWith(it, node(args, 1)) }; null }
+            def("replaceData") { args -> node(args, 0)?.let { dom.replaceData(it, int(args, 1), int(args, 2), string(args, 3)) }; null }
+            def("splitText") { args -> (node(args, 0) as? KiteXmlNode.Text)?.let { dom.idOf(dom.splitText(it, int(args, 1))) } }
+            def("normalize") { args -> node(args, 0)?.let(dom::normalize); null }
+            def("wholeText") { args -> (node(args, 0) as? KiteXmlNode.Text)?.let(dom::wholeText).orEmpty() }
+            def("parseFragment") { args ->
+                val (fragment, error) = dom.parseFragment(element(args, 0), string(args, 1), flag(args, 2))
+                listOf(id(fragment), error)
+            }
+            def("observe") { args ->
+                val filter = (args.getOrNull(8) as? List<*>)?.map { it.toString() }?.toSet()
+                val options = TreeChanges.Options(
+                    childList = flag(args, 2), attributes = flag(args, 3), characterData = flag(args, 4), subtree = flag(args, 5),
+                    attributeOldValue = flag(args, 6), characterDataOldValue = flag(args, 7), attributeFilter = filter,
+                )
+                node(args, 1)?.let { changes.observe(int(args, 0), it, options) }
+                null
+            }
+            def("disconnect") { args -> changes.disconnect(int(args, 0)); null }
+            def("waitingObservers") { changes.waiting() }
+            // The number and the size of the batch of records, whose records a script reads one at a time.
+            def("takeRecords") { args -> changes.take(int(args, 0), notifying = flag(args, 1)).let { (batch, size) -> listOf(batch, size) } }
+            def("record") { args ->
+                changes.record(int(args, 0), int(args, 1))?.let { r ->
+                    listOf(
+                        r.type, dom.idOf(r.target), r.added.map(dom::idOf), r.removed.map(dom::idOf), id(r.previous), id(r.next),
+                        r.name, r.namespace, r.oldValue,
+                    )
+                }
+            }
+            def("index") { args -> node(args, 0)?.let(dom::indexOf) ?: 0 }
+            def("length") { args -> node(args, 0)?.let(changes::lengthOf) ?: 0 }
+            def("following") { args -> node(args, 0)?.let { n -> node(args, 1)?.let { changes.following(n, it, flag(args, 2)) } }?.let(dom::idOf) }
+            def("preceding") { args -> node(args, 0)?.let { n -> node(args, 1)?.let { changes.preceding(n, it) } }?.let(dom::idOf) }
+            def("newWalk") { args -> node(args, 0)?.let(changes::newWalk) }
+            def("walk") { args -> changes.walks[int(args, 0)]?.let { listOf(dom.idOf(it.node), it.before) } }
+            def("setWalk") { args ->
+                val walk = changes.walks[int(args, 0)] ?: return@def null
+                changes.move(walk, node(args, 1) ?: return@def null)
+                walk.before = flag(args, 2)
+                null
+            }
+            def("untrack") { args -> for (n in ints(args, 0)) changes.untrack(n); null }
+            def("newRange") { args -> node(args, 0)?.let { changes.newRange(it, int(args, 1)) } }
+            def("range") { args -> changes.ranges[int(args, 0)]?.let { listOf(dom.idOf(it.start.node), it.start.offset, dom.idOf(it.end.node), it.end.offset) } }
+            def("setRange") { args ->
+                changes.ranges[int(args, 0)]?.let { r -> node(args, 2)?.let { changes.set(r, end = flag(args, 1), it, int(args, 3)) } }
+                null
+            }
+            def("comparePoints") { args -> node(args, 0)?.let { a -> node(args, 2)?.let { b -> changes.compare(a, int(args, 1), b, int(args, 3)) } } }
+            def("contained") { args -> changes.ranges[int(args, 0)]?.let(changes::contained)?.map(dom::idOf).orEmpty() }
+            def("rangeText") { args -> changes.ranges[int(args, 0)]?.let(changes::textOf).orEmpty() }
+            def("rangeRects") { args -> changes.ranges[int(args, 0)]?.let(::rectsOf).orEmpty().map { r -> listOf(r.left / PT_PER_PX, r.bottom / PT_PER_PX, r.width / PT_PER_PX, r.height / PT_PER_PX) } }
             def("connected") { args -> node(args, 0)?.let(dom::isConnected) ?: false }
             // What a script element that a script inserted runs, and whether it is one that runs (#935).
             def("classicScript") { args -> element(args, 0)?.let(::isClassic) ?: false }
@@ -1123,20 +1382,43 @@ public class EpubScriptSession(
                 if (style.display == Display.NONE || style.display == Display.INLINE) listOf(0.0, 0.0)
                 else listOf(style.borderLeft.effective / PT_PER_PX, style.borderTop.effective / PT_PER_PX)
             }
+            // The declarations of a `style` attribute, given as its text (#1257).
+            var block = "" to StyleBlock.parse("")
+            fun blockOf(args: List<Any?>): StyleBlock {
+                val text = string(args, 0)
+                if (block.first != text) block = text to StyleBlock.parse(text)
+                return block.second
+            }
+            def("styleNames") { args -> blockOf(args).declarations.map { it.property } }
+            def("styleGet") { args -> blockOf(args).get(string(args, 1))?.let { (value, important) -> listOf(value, important) } }
+            def("styleSet") { args -> blockOf(args).with(string(args, 1), string(args, 2), args.getOrNull(3) == true)?.toString() }
+            def("styleRemove") { args -> blockOf(args).without(string(args, 1)).toString() }
+            def("styleText") { args -> blockOf(args).toString() }
+            def("innerText") { args -> element(args, 0)?.let(::innerTextOf).orEmpty() }
             def("computed") { args -> element(args, 0)?.let { computed(it, string(args, 1)) } }
             def("viewport") {
                 val (w, h) = if (frame == null) document.scriptViewportOf(chapter) else document.frameViewportOf(chapter, frame)
                 listOf(w / PT_PER_PX, h / PT_PER_PX)
             }
+            // A media query list on the window of the chapter, with the evaluator of the style sheets' `@media` (#1261).
+            def("media") { args ->
+                val (w, h) = if (frame == null) document.scriptViewportOf(chapter) else document.frameViewportOf(chapter, frame)
+                MediaQueries.matches(string(args, 0), w, h)
+            }
+            def("mediaText") { args -> MediaQueries.serialize(string(args, 0)) }
             def("now") { now().toDouble() }
             def("console") { args -> onConsole(string(args, 0), string(args, 1)); null }
             // What the script that the host just ran threw, and its name, message, file, line and column (#1281).
+            def("rejected") { rejections = true; null }
+            def("result") { result }
             def("thrown") { thrown?.value }
             def("thrownAt") { thrown?.let { listOf(it.name, it.message, it.fileName, it.lineNumber, it.columnNumber, it.value == null) } }
             def("error") { args -> recordFailure(KiteScriptException("$label: ${string(args, 0)}")); null }
             def("storage") { args -> storage(string(args, 0), string(args, 1), args.getOrNull(2)?.toString(), args.getOrNull(3)?.toString()) }
-            def("cookie") { cookies.read() }
-            def("setCookie") { args -> cookies.set(string(args, 0)); null }
+            // The script's side passes the time of its own `Date.now()`.
+            fun time(args: List<Any?>, at: Int): Long = (args.getOrNull(at) as? Number)?.toLong() ?: 0
+            def("cookie") { args -> cookies.read(time(args, 0)) }
+            def("setCookie") { args -> cookies.set(string(args, 0), time(args, 1)); null }
             def("navigate") { args ->
                 // An address under the book's own origin is a path in the book, from its root.
                 val href = string(args, 0).let { if (it.startsWith("$origin/")) it.substring(origin.length) else it }
@@ -1237,6 +1519,11 @@ public class EpubScriptSession(
                 deliveries.addLast(Delivery(to, 0, windowId, string(args, 1)))
                 null
             }
+            def("given") { given }
+            def("fits") { args -> element(args, 0)?.let { controls.fits(it) } }
+            def("shownText") { args -> element(args, 0)?.let { FormStates.textOf(it, dom.selectorTree) } }
+            def("editable") { args -> element(args, 0)?.let { FormStates.isEditable(it, dom.selectorTree) } ?: false }
+            def("maxLength") { args -> element(args, 0)?.let(controls::maxLength) }
             def("delivery") { delivery?.let { listOf(it.end, it.source, it.text) } }
             def("portRoute") { args ->
                 val end = nextEnd
@@ -1285,6 +1572,94 @@ public class EpubScriptSession(
         private fun originOf(url: WhatwgUrl): String =
             if (url.scheme == "blob" && document.blobUrls.isLive(url.href())) origin else url.origin(tupleScheme = "epub")
 
+        /** The box that the layout gave [el], or null. */
+        private fun boxOf(el: KiteXmlNode.Element): LayoutBox? {
+            val laid = dom.toLayout[el] ?: return null
+            return if (frame == null) document.scriptBoxOf(chapter, laid) else document.frameBoxOf(chapter, frame, laid)
+        }
+
+        /**
+         * The style of [el] with the lengths that the page used for it, and in the axes of the page the
+         * `width` and the `height` of the box that `box-sizing` names, in points, null where they do not
+         * apply to it, and the four margins (CSSOM, 9; #1249).
+         */
+        private inner class Used(el: KiteXmlNode.Element, computed: ComputedStyle) {
+            val style: ComputedStyle
+            val width: Double?
+            val height: Double?
+            val margins: List<Double>
+
+            init {
+                layoutForMeasure()
+                val box = boxOf(el)
+                val parent = el.parent?.let(::boxOf)
+                // A percentage is of the content of the box around, which an inline element around has none of.
+                val around = generateSequence(el.parent) { it.parent }.firstNotNullOfOrNull(::boxOf)
+                val style = if (around == null) computed else computed.within(around.borderBoxWidth - insets(around.style))
+                this.style = style
+                val drawn = if (box == null && isReplaced(el)) dom.toLayout[el]?.let(::boundsOf) else null
+                // The layout of a vertical chapter is the page turned, so its widths run down the page.
+                val across = if (style.flow == WritingMode.HORIZONTAL) box?.borderBoxWidth else box?.borderBoxHeight
+                val down = if (style.flow == WritingMode.HORIZONTAL) box?.borderBoxHeight else box?.borderBoxWidth
+                val (top, right, bottom, left) = paddingsOf(style).zip(bordersOf(style)) { p, b -> p + b }
+                fun size(v: Double?, inset: Double) = v?.let { if (style.borderBox != null) it else maxOf(0.0, it - inset) }
+                width = size(across ?: drawn?.width, left + right)
+                height = size(down ?: drawn?.height, top + bottom)
+                // The layout centres a box whose two margins are auto.
+                val centred = if (style.marginLeftAuto && style.marginRightAuto && box != null && parent != null) {
+                    maxOf(0.0, box.x - parent.x - parent.style.borderLeft.effective - parent.style.paddingLeftPt)
+                } else {
+                    null
+                }
+                margins = pageSides(style, style.marginTopPt, centred ?: style.marginRightPt, style.marginBottomPt, centred ?: style.marginLeftPt)
+            }
+
+            private fun insets(s: ComputedStyle) = s.borderLeft.effective + s.paddingLeftPt + s.paddingRightPt + s.borderRight.effective
+        }
+
+        /**
+         * The width of [el] on the page, or its height unless [across], that its [style] sets on its own, or null
+         * where the layout has a say in it: an `auto` or a percentage, a table and its parts, which grow with
+         * their content, and an item that a flex container stretches or shrinks. The layout makes a box taller
+         * for content that does not fit in it, which the `height` of the style does not follow (CSS 2.1, 10.6.3).
+         */
+        private fun setSize(el: KiteXmlNode.Element, style: ComputedStyle, across: Boolean): Double? {
+            // The percentages have their names in the axes of the layout, which a vertical chapter turns.
+            val inline = across == (style.flow == WritingMode.HORIZONTAL)
+            val asks = style.percents?.keys.orEmpty().any { (inline && it.endsWith("width")) || (style.borderBox != null && it.startsWith("padding")) }
+            if (asks) return null
+            when (style.display) {
+                Display.BLOCK, Display.LIST_ITEM, Display.INLINE_BLOCK, Display.FLEX, Display.GRID -> {}
+                Display.INLINE -> if (!isReplaced(el)) return null
+                else -> return null
+            }
+            val size = (if (across) style.pageDeclaredWidthPt else style.pageDeclaredHeightPt) ?: return null
+            if (!dom.isConnected(el)) return null
+            val inFlow = style.position != CssPosition.ABSOLUTE && style.position != CssPosition.FIXED
+            if (inFlow && el.parent?.takeIf { it !== dom.root }?.let(::styleOf)?.display == Display.FLEX) return null
+            val box = style.borderBox
+            val least = if (box == null) (if (across) style.pageMinWidthPt else style.pageMinHeightPt) else if (inline) box.minWidth else box.minHeight
+            val most = if (box == null) (if (across) style.pageMaxWidthPt else style.pageMaxHeightPt) else if (inline) box.maxWidth else box.maxHeight
+            val sides = if (box == null) 0.0 else paddingsOf(style).zip(bordersOf(style)) { p, b -> p + b }.let { if (across) it[1] + it[3] else it[0] + it[2] }
+            return maxOf(minOf(size, most ?: size), least ?: 0.0, sides)
+        }
+
+        /** The four sides of [s], given in the axes of its layout, as the page's top, right, bottom and left. */
+        private fun pageSides(s: ComputedStyle, top: Double, right: Double, bottom: Double, left: Double): List<Double> = when (s.flow) {
+            WritingMode.HORIZONTAL -> listOf(top, right, bottom, left)
+            WritingMode.VERTICAL_RL -> listOf(left, top, right, bottom)
+            WritingMode.VERTICAL_LR -> listOf(left, bottom, right, top)
+        }
+
+        private fun paddingsOf(s: ComputedStyle) = pageSides(s, s.paddingTopPt, s.paddingRightPt, s.paddingBottomPt, s.paddingLeftPt)
+
+        private fun bordersOf(s: ComputedStyle) =
+            pageSides(s, s.borderTop.effective, s.borderRight.effective, s.borderBottom.effective, s.borderLeft.effective)
+
+        private fun isReplaced(el: KiteXmlNode.Element): Boolean = dom.nameOf(el).let {
+            (it.namespace == ScriptDom.XHTML_NS && it.localName in REPLACED) || (it.namespace == ScriptDom.SVG_NS && it.localName == "svg")
+        }
+
         /** What `getComputedStyle` answers for [property] of [el]: the cascade's value, in CSS pixels. */
         private fun computed(el: KiteXmlNode.Element, property: String): String {
             motion.valueOf(el, property)?.let { return it }
@@ -1294,6 +1669,26 @@ public class EpubScriptSession(
                 fun v(x: Double) = (x.coerceIn(0.0, 1.0) * 255).roundToLong()
                 return if (alpha >= 1.0) "rgb(${v(c.r)}, ${v(c.g)}, ${v(c.b)})" else "rgba(${v(c.r)}, ${v(c.g)}, ${v(c.b)}, $alpha)"
             }
+            /** The four sides of a shorthand, as few of them as say them all (CSSOM, 6.7.2). */
+            fun sides(lengths: List<Double>): String {
+                val (t, r, b, l) = lengths.map(::px)
+                return when {
+                    r != l -> "$t $r $b $l"
+                    t != b -> "$t $r $b"
+                    t != r -> "$t $r"
+                    else -> t
+                }
+            }
+            // An element with no box has the lengths of its style, and `auto` for a size without one.
+            val used by lazy { if (style.display == Display.NONE || !dom.isConnected(el)) null else Used(el, style) }
+            // A percentage and two auto margins are of the box around, which the layout knows. The other sides are as the style has them.
+            fun relative(what: String) = style.percents?.keys?.any { it.startsWith(what) } == true
+            val margins by lazy {
+                val laid = if (relative("margin") || (style.marginLeftAuto && style.marginRightAuto)) used?.margins else null
+                laid ?: pageSides(style, style.marginTopPt, style.marginRightPt, style.marginBottomPt, style.marginLeftPt)
+            }
+            val paddings by lazy { paddingsOf((if (relative("padding")) used?.style else null) ?: style) }
+            val borders by lazy { bordersOf(style) }
             return when (property) {
                 "display" -> style.display.name.lowercase().replace('_', '-')
                 "visibility" -> if (style.visible) "visible" else "hidden"
@@ -1306,8 +1701,24 @@ public class EpubScriptSession(
                 "text-align" -> style.textAlign.name.lowercase()
                 "position" -> style.position.name.lowercase()
                 "float" -> style.cssFloat.name.lowercase()
-                "width" -> style.pageDeclaredWidthPt?.let(::px) ?: "auto"
-                "height" -> style.pageDeclaredHeightPt?.let(::px) ?: "auto"
+                "width" -> (setSize(el, style, across = true) ?: used?.width ?: style.pageDeclaredWidthPt)?.let(::px) ?: "auto"
+                "height" -> (setSize(el, style, across = false) ?: used?.height ?: style.pageDeclaredHeightPt)?.let(::px) ?: "auto"
+                "margin-top" -> px(margins[0])
+                "margin-right" -> px(margins[1])
+                "margin-bottom" -> px(margins[2])
+                "margin-left" -> px(margins[3])
+                "margin" -> sides(margins)
+                "padding-top" -> px(paddings[0])
+                "padding-right" -> px(paddings[1])
+                "padding-bottom" -> px(paddings[2])
+                "padding-left" -> px(paddings[3])
+                "padding" -> sides(paddings)
+                "border-top-width" -> px(borders[0])
+                "border-right-width" -> px(borders[1])
+                "border-bottom-width" -> px(borders[2])
+                "border-left-width" -> px(borders[3])
+                "border-width" -> sides(borders)
+                "line-height" -> style.lineHeightPt?.let(::px) ?: "normal"
                 "z-index" -> style.zIndex?.toString() ?: "auto"
                 "left" -> style.pageLeftPt?.takeIf { style.position != CssPosition.STATIC }?.let(::px) ?: "auto"
                 "top" -> style.pageTopPt?.takeIf { style.position != CssPosition.STATIC }?.let(::px) ?: "auto"
@@ -1386,6 +1797,9 @@ public class EpubScriptSession(
     }
 
     public companion object {
+        /** The HTML elements whose content comes from outside, which have a size also when they are inline (#1249). */
+        private val REPLACED = setOf("audio", "button", "canvas", "embed", "iframe", "img", "input", "object", "select", "textarea", "video")
+
         /** How many failures [failures] keeps. */
         public const val MAX_FAILURES: Int = 100
 

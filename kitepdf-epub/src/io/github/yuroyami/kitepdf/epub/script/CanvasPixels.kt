@@ -95,6 +95,42 @@ internal object CanvasPixels {
     fun straightened(premultiplied: KiteRaster): KiteRaster =
         KiteRaster(premultiplied.width, premultiplied.height, IntArray(premultiplied.pixels.size) { unpremultiply(premultiplied.pixels[it]) })
 
+    /**
+     * Composites [source] onto [dest] at ([left], [top]) with the operation [op] of Porter and Duff
+     * (Compositing and Blending Level 1, 9.1), both premultiplied. The alpha of [area], when there
+     * is one, says how much of the result each pixel takes and how much it stays what it was.
+     */
+    fun composite(op: String, dest: KiteRaster, source: KiteRaster, area: KiteRaster?, left: Int, top: Int) {
+        for (y in 0 until source.height) for (x in 0 until source.width) {
+            val s = source.pixels[y * source.width + x]
+            val at = (top + y) * dest.width + left + x
+            val d = dest.pixels[at]
+            val part = if (area == null) 255 else area.pixels[y * source.width + x] ushr 24
+            if (part == 0 || s or d == 0) continue
+            val sa = s ushr 24
+            val da = d ushr 24
+            val ofSource = when (op) {
+                "source-in", "source-atop" -> da
+                "source-out", "destination-over", "destination-atop", "xor" -> 255 - da
+                "destination-in" -> 0
+                else -> 255
+            }
+            val ofDest = when (op) {
+                "source-in", "source-out" -> 0
+                "source-atop", "xor" -> 255 - sa
+                "destination-in", "destination-atop" -> sa
+                else -> 255
+            }
+            var out = 0
+            for (shift in 24 downTo 0 step 8) {
+                val was = d ushr shift and 255
+                val mixed = minOf(255, ((s ushr shift and 255) * ofSource + was * ofDest + 127) / 255)
+                out = out or ((mixed * part + was * (255 - part) + 127) / 255 shl shift)
+            }
+            dest.pixels[at] = out
+        }
+    }
+
     private fun at(raster: KiteRaster, x: Int, y: Int): Int =
         if (x >= 0 && y >= 0 && x < raster.width && y < raster.height) raster.pixels[y * raster.width + x] else 0
 

@@ -1,6 +1,7 @@
 package io.github.yuroyami.kitepdf.epub.css
 
 import io.github.yuroyami.kitepdf.core.xml.KiteXmlNode
+import io.github.yuroyami.kitepdf.epub.script.WhatwgUrl
 
 /**
  * The pseudo-classes of a form control's state (HTML, 4.16.3). A control's checkedness, an option's
@@ -44,7 +45,7 @@ internal object FormStates {
                 // The group holds the radio itself (HTML 4.10.5.1.15), as it does for validity below.
                 "input" -> when (inputType(el, tree)) {
                     "checkbox" -> tree.state(el, "indeterminate") == "1"
-                    "radio" -> (radioGroup(el, tree) + el).none { checkedness(it, tree) }
+                    "radio" -> !groupChecked(el, tree)
                     else -> false
                 }
                 "progress" -> tree.attr(el, "value") == null
@@ -85,18 +86,27 @@ internal object FormStates {
     }
 
     /**
-     * The selectedness of an option (HTML, 4.10.7): its `selected` attribute, but that a select of
-     * one choice shown at a time has the last option so marked, or else its first enabled option.
+     * The selectedness of an option (HTML, 4.10.7): what a script or the reader chose, else its
+     * `selected` attribute, but that a select of one choice shown at a time has the last option so
+     * marked, or else its first enabled option.
      */
     private fun selected(option: KiteXmlNode.Element, tree: SelectorTree): Boolean {
-        tree.state(option, "selected")?.let { return it == "1" }
-        val select = optionSelect(option, tree) ?: return tree.attr(option, "selected") != null
-        if (tree.attr(select, "multiple") != null || (tree.attr(select, "size")?.trim()?.toIntOrNull() ?: 0) > 1) {
-            return tree.attr(option, "selected") != null
-        }
+        val select = optionSelect(option, tree) ?: return marked(option, tree)
+        return if (tree.attr(select, "multiple") != null) marked(option, tree) else chosen(select, tree) === option
+    }
+
+    private fun marked(option: KiteXmlNode.Element, tree: SelectorTree): Boolean =
+        tree.state(option, "selected")?.let { it == "1" } ?: (tree.attr(option, "selected") != null)
+
+    /** The chosen option of a [select] of one choice, or null. A script that set a value no option has cleared the choice, until the options change (#1270). */
+    private fun chosen(select: KiteXmlNode.Element, tree: SelectorTree): KiteXmlNode.Element? =
+        tree.memo("chosen", select) { listOfNotNull(findChosen(select, tree)) }.firstOrNull()
+
+    private fun findChosen(select: KiteXmlNode.Element, tree: SelectorTree): KiteXmlNode.Element? {
         val options = options(select, tree)
-        val chosen = options.lastOrNull { tree.attr(it, "selected") != null } ?: options.firstOrNull { !disabled(it, "option", tree) }
-        return chosen === option
+        options.lastOrNull { marked(it, tree) }?.let { return it }
+        if ((tree.attr(select, "size")?.trim()?.toIntOrNull() ?: 0) > 1 || tree.state(select, "none") != null) return null
+        return options.firstOrNull { !disabled(it, "option", tree) }
     }
 
     private fun optionSelect(option: KiteXmlNode.Element, tree: SelectorTree): KiteXmlNode.Element? {
@@ -160,9 +170,8 @@ internal object FormStates {
     }
 
     /**
-     * Whether a candidate for constraint validation satisfies its constraints (HTML, 4.10.20), as far
-     * as its attributes tell: a required control's value missing, or a number out of its range. A
-     * form or a fieldset is invalid when a control in it is. Null for an element that is neither.
+     * Whether a candidate for constraint validation satisfies its constraints (HTML, 4.10.21). A form or
+     * a fieldset is invalid when a control in it is. Null for an element that is neither.
      */
     private fun validity(el: KiteXmlNode.Element, local: String?, tree: SelectorTree): Boolean? = when (local) {
         "form", "fieldset" -> !anyInvalid(el, tree)
@@ -170,13 +179,26 @@ internal object FormStates {
         else -> null
     }
 
-    private fun anyInvalid(el: KiteXmlNode.Element, tree: SelectorTree): Boolean {
-        for (c in el.children) if (c is KiteXmlNode.Element) {
-            val local = html(c, tree)
-            if (local in CONTROLS && candidate(c, local!!, tree) && !controlValid(c, local, tree)) return true
-            if (anyInvalid(c, tree)) return true
+    private fun anyInvalid(el: KiteXmlNode.Element, tree: SelectorTree): Boolean = firstUnder(el) { c ->
+        val local = html(c, tree)
+        local in CONTROLS && candidate(c, local!!, tree) && !controlValid(c, local, tree)
+    } != null
+
+    /**
+     * The first element under [top] in tree order that passes [test], or null. It holds its way on a list,
+     * as a script can nest elements deeper than the stack goes.
+     */
+    private inline fun firstUnder(top: KiteXmlNode.Element, test: (KiteXmlNode.Element) -> Boolean): KiteXmlNode.Element? {
+        val open = ArrayList<Iterator<KiteXmlNode>>()
+        open.add(top.children.iterator())
+        while (open.isNotEmpty()) {
+            val children = open.last()
+            if (!children.hasNext()) { open.removeAt(open.lastIndex); continue }
+            val c = children.next() as? KiteXmlNode.Element ?: continue
+            if (test(c)) return c
+            open.add(c.children.iterator())
         }
-        return false
+        return null
     }
 
     private fun candidate(el: KiteXmlNode.Element, local: String, tree: SelectorTree): Boolean {
@@ -191,25 +213,154 @@ internal object FormStates {
         }
     }
 
-    private fun controlValid(el: KiteXmlNode.Element, local: String, tree: SelectorTree): Boolean {
-        if (required(el, local, tree)) {
-            val missing = when (local) {
-                "input" -> when (inputType(el, tree)) {
-                    "checkbox" -> !checkedness(el, tree)
-                    "radio" -> (radioGroup(el, tree) + el).none { checkedness(it, tree) }
-                    else -> value(el, local, tree).isEmpty()
-                }
-                "textarea" -> value(el, local, tree).isEmpty()
-                "select" -> {
-                    val options = options(el, tree)
-                    val chosen = options.filter { selected(it, tree) }
-                    chosen.isEmpty() || (chosen.size == 1 && chosen[0] === options.firstOrNull() && placeholderOption(el, chosen[0], tree))
-                }
-                else -> false
-            }
-            if (missing) return false
+    private fun controlValid(el: KiteXmlNode.Element, local: String, tree: SelectorTree): Boolean =
+        problems(el, tree).all { it == PATTERN_UNKNOWN }
+
+    /** Whether the constraint validation of a form looks at [el] (HTML, 4.10.21.1; #1255). */
+    fun willValidate(el: KiteXmlNode.Element, tree: SelectorTree): Boolean = html(el, tree).let { it in CONTROLS && candidate(el, it!!, tree) }
+
+    /** The kinds of controls that show their value: a check box or a radio button is a [MARK]. */
+    enum class Look { FIELD, AREA, LIST, BUTTON, MARK, NONE }
+
+    /** How the control [el] looks on a page, or null when it is no control that shows its value (HTML, 15.5; #1280). */
+    fun lookOf(el: KiteXmlNode.Element, tree: SelectorTree): Look? = when (html(el, tree)) {
+        "textarea" -> Look.AREA
+        "select" -> Look.LIST
+        "input" -> when (inputType(el, tree)) {
+            "hidden", "image", "file" -> Look.NONE
+            "submit", "reset", "button" -> Look.BUTTON
+            "checkbox", "radio" -> Look.MARK
+            else -> Look.FIELD
         }
-        return range(el, local, tree) != false
+        else -> null
+    }
+
+    /** The `type` of the input [el]. */
+    fun typeOf(el: KiteXmlNode.Element, tree: SelectorTree): String = inputType(el, tree)
+
+    /**
+     * The text in the text control [el] as the reader sees it. What the reader typed stays as it was
+     * typed, where the `value` of a number field answers nothing for half a number.
+     */
+    fun textOf(el: KiteXmlNode.Element, tree: SelectorTree): String =
+        (if (tree.state(el, "typed") == "1") tree.state(el, "value") else null) ?: value(el, html(el, tree), tree)
+
+    /** Whether the check box or radio button [el] is checked. */
+    fun isChecked(el: KiteXmlNode.Element, tree: SelectorTree): Boolean = checkedness(el, tree)
+
+    /** The options of the select [el], in order. */
+    fun optionList(el: KiteXmlNode.Element, tree: SelectorTree): List<KiteXmlNode.Element> = options(el, tree)
+
+    /** The chosen options of the select [el], in order. */
+    fun chosenOptions(el: KiteXmlNode.Element, tree: SelectorTree): List<KiteXmlNode.Element> =
+        if (tree.attr(el, "multiple") != null) options(el, tree).filter { marked(it, tree) } else listOfNotNull(chosen(el, tree))
+
+    /** Whether the option [el] is chosen by what a script or the reader did, or else by its `selected` attribute. */
+    fun isMarked(el: KiteXmlNode.Element, tree: SelectorTree): Boolean = marked(el, tree)
+
+    /** The select that the option [el] belongs to, or null. */
+    fun selectOf(el: KiteXmlNode.Element, tree: SelectorTree): KiteXmlNode.Element? = optionSelect(el, tree)
+
+    /** The options of the select [el], in order, each with whether it is chosen and whether the reader can choose it. */
+    fun optionsOf(el: KiteXmlNode.Element, tree: SelectorTree): List<Triple<KiteXmlNode.Element, Boolean, Boolean>> {
+        val options = options(el, tree)
+        val one = if (tree.attr(el, "multiple") == null) chosen(el, tree) else null
+        return options.map { Triple(it, if (tree.attr(el, "multiple") != null) marked(it, tree) else it === one, !disabled(it, "option", tree)) }
+    }
+
+    /** Whether the reader can change [el]: a text control that is not read-only, or a select, and neither disabled. */
+    fun isEditable(el: KiteXmlNode.Element, tree: SelectorTree): Boolean = when (val local = html(el, tree)) {
+        "input", "textarea" -> readWrite(el, local, tree)
+        "select" -> !disabled(el, local, tree)
+        else -> false
+    }
+
+    /**
+     * What is wrong with the value of [el], as the names of `ValidityState` (HTML, 4.10.21.1; #1255), and
+     * [PATTERN_UNKNOWN] for a pattern that only a script's own `RegExp` can match.
+     */
+    fun problems(el: KiteXmlNode.Element, tree: SelectorTree): List<String> {
+        val local = html(el, tree)
+        val out = ArrayList<String>()
+        if (!tree.state(el, "custom").isNullOrEmpty()) out += "customError"
+        if (local !in CONTROLS || local == "button") return out
+        if (required(el, local, tree) && missing(el, local!!, tree)) out += "valueMissing"
+        if (local == "select") return out
+        val value = value(el, local, tree)
+        // Text of the reader that is no value of its type, such as half a number (HTML, 4.10.5.1.12; #1426).
+        if (value.isEmpty() && local == "input" && inputType(el, tree) in PARSED_TYPES && tree.state(el, "typed") == "1" && !tree.state(el, "value").isNullOrEmpty()) {
+            out += "badInput"
+        }
+        if (value.isEmpty()) return out
+        val type = if (local == "textarea") "textarea" else inputType(el, tree)
+        // Only what the reader typed is too long or too short.
+        if ((type == "textarea" || type in PATTERN_TYPES) && tree.state(el, "typed") == "1") {
+            fun limit(name: String) = tree.attr(el, name)?.trim()?.toIntOrNull()?.takeIf { it >= 0 }
+            limit("maxlength")?.let { if (value.length > it) out += "tooLong" }
+            limit("minlength")?.let { if (value.length < it) out += "tooShort" }
+        }
+        when (type) {
+            "email" -> if (addresses(el, value, tree).any { !isEmail(it) }) out += "typeMismatch"
+            "url" -> if (WhatwgUrl.parse(value) == null) out += "typeMismatch"
+        }
+        val pattern = if (type in PATTERN_TYPES) tree.attr(el, "pattern") else null
+        if (pattern != null) {
+            when (InputPattern.match(pattern, value, if (type == "email") addresses(el, value, tree) else listOf(value))) {
+                InputPattern.Answer.OK -> {}
+                InputPattern.Answer.OFF -> out += "patternMismatch"
+                InputPattern.Answer.UNKNOWN -> out += PATTERN_UNKNOWN
+            }
+        }
+        val number = FormValues.numeric(type, value) ?: return out
+        val min = tree.attr(el, "min")?.let { FormValues.numeric(type, it) }
+        val max = tree.attr(el, "max")?.let { FormValues.numeric(type, it) }
+        // The range of a time goes around midnight when its end is before its start (HTML, 4.10.5.1.10).
+        if (type == "time" && min != null && max != null && max < min) {
+            if (number > max && number < min) { out += "rangeUnderflow"; out += "rangeOverflow" }
+        } else {
+            if (min != null && number < min) out += "rangeUnderflow"
+            if (max != null && number > max) out += "rangeOverflow"
+        }
+        if (FormValues.offStep(type, number) { tree.attr(el, it) }) out += "stepMismatch"
+        return out
+    }
+
+    /** The addresses in the [value] of an email field, more than one of them with `multiple`. */
+    private fun addresses(el: KiteXmlNode.Element, value: String, tree: SelectorTree): List<String> =
+        if (tree.attr(el, "multiple") != null) value.split(',').map { it.trim() } else listOf(value)
+
+    /** Whether [s] is a valid email address, as HTML, 4.10.5.1.5 writes it: a loop, as a book gives the text and its length. */
+    private fun isEmail(s: String): Boolean {
+        val at = s.indexOf('@')
+        if (at <= 0 || !(0 until at).all { isAlphanumeric(s[it]) || s[it] in EMAIL_SIGNS }) return false
+        var start = at + 1
+        while (true) {
+            var end = start
+            while (end < s.length && (isAlphanumeric(s[end]) || s[end] == '-')) end++
+            if (end == start || end - start > 63 || s[start] == '-' || s[end - 1] == '-') return false
+            if (end == s.length) return true
+            if (s[end] != '.') return false
+            start = end + 1
+        }
+    }
+
+    private fun isAlphanumeric(c: Char): Boolean = c in 'a'..'z' || c in 'A'..'Z' || c in '0'..'9'
+
+    /** Whether the required control [el] lacks a value. A text control that nobody can change never does (HTML, 4.10.5.3.4). */
+    private fun missing(el: KiteXmlNode.Element, local: String, tree: SelectorTree): Boolean = when (local) {
+        "input" -> when (inputType(el, tree)) {
+            "checkbox" -> !checkedness(el, tree)
+            "radio" -> !groupChecked(el, tree)
+            "file" -> value(el, local, tree).isEmpty()
+            else -> readWrite(el, local, tree) && value(el, local, tree).isEmpty()
+        }
+        "textarea" -> readWrite(el, local, tree) && value(el, local, tree).isEmpty()
+        "select" -> {
+            val options = options(el, tree)
+            val chosen = chosenOptions(el, tree)
+            chosen.isEmpty() || (chosen.size == 1 && chosen[0] === options.firstOrNull() && placeholderOption(el, chosen[0], tree))
+        }
+        else -> false
     }
 
     /** Whether [option] is the placeholder label option of [select]: an empty value in a select of one choice shown at a time. */
@@ -219,39 +370,38 @@ internal object FormStates {
             (tree.attr(option, "value") ?: option.children.filterIsInstance<KiteXmlNode.Text>().joinToString("") { it.text }).isEmpty()
 
     /**
-     * Whether a number input with a range is in it (HTML, 4.10.5.3.7), or null for an element with no
+     * Whether an input of a number or a date with a range is in it (HTML, 4.10.5.3.7), or null for an element with no
      * range to be in. A range input is always in its range, as its value is clamped to it.
      */
     private fun range(el: KiteXmlNode.Element, local: String?, tree: SelectorTree): Boolean? {
         if (local != "input") return null
         return when (inputType(el, tree)) {
             "range" -> if (candidate(el, local, tree)) true else null
-            "number" -> {
-                val min = tree.attr(el, "min")?.trim()?.toDoubleOrNull()
-                val max = tree.attr(el, "max")?.trim()?.toDoubleOrNull()
-                if ((min == null && max == null) || !candidate(el, local, tree)) return null
-                val number = value(el, local, tree).toDoubleOrNull() ?: return true
-                !(min != null && number < min) && !(max != null && number > max)
+            in NUMBER_TYPES -> {
+                if ((tree.attr(el, "min") == null && tree.attr(el, "max") == null) || !candidate(el, local, tree)) return null
+                problems(el, tree).none { it == "rangeUnderflow" || it == "rangeOverflow" }
             }
             else -> null
         }
     }
 
-    /** The other radio buttons of [input]'s group: those of its form, or of its tree when it has none, with its name. */
-    private fun radioGroup(input: KiteXmlNode.Element, tree: SelectorTree): List<KiteXmlNode.Element> {
-        val name = tree.attr(input, "name")?.takeIf { it.isNotEmpty() } ?: return emptyList()
-        val form = formOf(input, tree)
+    /**
+     * Whether a radio button of the group of [input] is checked, itself or one of its form with its name, or of
+     * its tree when it has no form. A page of many asks for each, so one walk finds the checked groups of the tree.
+     */
+    private fun groupChecked(input: KiteXmlNode.Element, tree: SelectorTree): Boolean {
+        val name = tree.attr(input, "name")?.takeIf { it.isNotEmpty() } ?: return checkedness(input, tree)
         var top = input
         while (true) top = top.parent ?: break
-        val out = ArrayList<KiteXmlNode.Element>()
-        fun walk(e: KiteXmlNode.Element) {
-            for (c in e.children) if (c is KiteXmlNode.Element) {
-                if (c !== input && html(c, tree) == "input" && inputType(c, tree) == "radio" && tree.attr(c, "name") == name && formOf(c, tree) === form) out.add(c)
-                walk(c)
+        val checked = tree.memo("radios", top) {
+            val groups = HashSet<Pair<KiteXmlNode.Element?, String>>()
+            firstUnder(top) { c ->
+                if (html(c, tree) == "input" && inputType(c, tree) == "radio" && checkedness(c, tree)) tree.attr(c, "name")?.let { groups += formOf(c, tree) to it }
+                false
             }
+            groups
         }
-        walk(top)
-        return out
+        return (formOf(input, tree) to name) in checked
     }
 
     private fun formOf(el: KiteXmlNode.Element, tree: SelectorTree): KiteXmlNode.Element? {
@@ -264,14 +414,7 @@ internal object FormStates {
     private fun isDefaultButton(el: KiteXmlNode.Element, tree: SelectorTree): Boolean {
         if (!isSubmitButton(el, tree)) return false
         val form = formOf(el, tree) ?: return false
-        fun first(e: KiteXmlNode.Element): KiteXmlNode.Element? {
-            for (c in e.children) if (c is KiteXmlNode.Element) {
-                if (isSubmitButton(c, tree)) return c
-                first(c)?.let { return it }
-            }
-            return null
-        }
-        return first(form) === el
+        return tree.memo("submit", form) { listOfNotNull(firstUnder(form) { isSubmitButton(it, tree) }) }.firstOrNull() === el
     }
 
     private fun isSubmitButton(el: KiteXmlNode.Element, tree: SelectorTree): Boolean = when (html(el, tree)) {
@@ -293,5 +436,13 @@ internal object FormStates {
     private val READONLY_TYPES = setOf(
         "text", "search", "tel", "url", "email", "password", "date", "month", "week", "time", "datetime-local", "number",
     )
+    /** The types whose text the reader types and whose value has a form of its own. */
+    private val PARSED_TYPES = setOf("number", "date", "month", "week", "time", "datetime-local")
+    private val PATTERN_TYPES = setOf("text", "search", "tel", "url", "email", "password")
+    private val NUMBER_TYPES = setOf("number", "date", "month", "week", "time", "datetime-local")
+    private const val EMAIL_SIGNS = ".!#$%&'*+/=?^_`{|}~-"
+
+    /** What [problems] names a pattern that [InputPattern] does not know: no problem, but a question to the script's `RegExp`. */
+    const val PATTERN_UNKNOWN = "patternUnknown"
     private val PLACEHOLDER_TYPES = setOf("text", "search", "tel", "url", "email", "password", "number")
 }

@@ -63,9 +63,71 @@ internal object FormValues {
             var n = floor(roundTo((v - base) / step, 9) + 0.5)
             if (base + n * step > max) n = floor((max - base) / step)
             if (base + n * step < min) n = ceil((min - base) / step)
-            v = roundTo(base + n * step, digits)
+            // A step too small for a number of steps to be exact leaves the value where it is.
+            if (abs(n) < EXACT) v = roundTo(base + n * step, digits)
         }
         return jsNumber(v)
+    }
+
+    /**
+     * The number that [value] stands for in an input of [type], as `valueAsNumber` gives it: a number, the
+     * milliseconds of a date or a time, or the months of a month since 1970 (HTML, 4.10.5.1). Null when
+     * the type has none or the value is not valid.
+     */
+    fun numeric(type: String, value: String): Double? = when (type) {
+        "number", "range" -> number(value)
+        "date" -> if (date(value) != null) dayOf(value) * DAY else null
+        "month" -> if (month(value)) { val (y, e) = year(value)!!; (y - 1970) * 12.0 + digits(value, e + 1, 2)!! - 1 } else null
+        "week" -> if (week(value)) {
+            val (y, e) = year(value)!!
+            // Week 1 holds January 4, and a week starts on a Monday.
+            val fourth = days(y, 1, 4)
+            val monday = fourth - (dayOfWeek(y) + 3 + 6) % 7
+            (monday + (digits(value, e + 2, 2)!! - 1) * 7) * DAY
+        } else null
+        "time" -> time(value)?.let(::millisOf)
+        "datetime-local" -> dateTimeLocal(value)?.let { v -> dayOf(v) * DAY + (time(v, v.indexOf('T') + 1)?.let(::millisOf) ?: 0.0) }
+        else -> null
+    }
+
+    /** The step of an input of [type] in the numbers of [numeric], or null for `any` and for a type without one (HTML, 4.10.5.3.8). */
+    private fun step(type: String, attr: String?): Double? {
+        val (default, scale) = when (type) {
+            "number", "range", "month" -> 1.0 to 1.0
+            "date" -> 1.0 to DAY
+            "week" -> 1.0 to 7 * DAY
+            "time", "datetime-local" -> 60.0 to 1000.0
+            else -> return null
+        }
+        if (attr.equals("any", ignoreCase = true)) return null
+        return (number(attr)?.takeIf { it > 0 } ?: default) * scale
+    }
+
+    /** Whether [n], the number of an input of [type] with the attributes of [attr], is off its steps. */
+    fun offStep(type: String, n: Double, attr: (String) -> String?): Boolean {
+        val step = step(type, attr("step")) ?: return false
+        // The first Monday of a week-numbered count is three days before 1970.
+        val base = attr("min")?.let { numeric(type, it) } ?: attr("value")?.let { numeric(type, it) } ?: if (type == "week") -3 * DAY else 0.0
+        val steps = (n - base) / step
+        // A decimal step such as 0.1 has no exact number, so a quotient this near to a whole one is on a step.
+        return abs(steps - round(steps)) > 1e-9 * maxOf(1.0, abs(steps))
+    }
+
+    private const val DAY = 86_400_000.0
+
+    /** The numbers under 2 to the power of 53 hold every whole number. */
+    private const val EXACT = 9_007_199_254_740_992.0
+
+    private fun millisOf(t: Time): Double = ((t.hour * 60 + t.minute) * 60 + t.second) * 1000.0 + t.fraction.padEnd(3, '0').toInt()
+
+    /** The days from 1970 to the date that starts [s]. */
+    private fun dayOf(s: String): Long { val (y, e) = year(s)!!; return days(y, digits(s, e + 1, 2)!!, digits(s, e + 4, 2)!!) }
+
+    private fun days(year: Int, month: Int, day: Int): Long {
+        val p = year - 1L
+        var n = p * 365 + p / 4 - p / 100 + p / 400 - 719_162L
+        for (m in 1 until month) n += daysIn(year, m)
+        return n + day - 1
     }
 
     private fun decimals(d: Double): Int {

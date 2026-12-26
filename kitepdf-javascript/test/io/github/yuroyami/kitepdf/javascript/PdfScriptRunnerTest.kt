@@ -56,4 +56,26 @@ class PdfScriptRunnerTest {
         val action = doc.pages[0].annotations.single().action as PdfAction.JavaScript
         assertEquals("42", PdfScriptRunner(doc).use { it.run(action) })
     }
+
+    /** A document script ends with the promise of an async function, which nothing else takes (#1267). */
+    @Test
+    fun a_rejected_promise_that_a_document_script_ends_with_is_listed(): TestResult = scriptTest {
+        val doc = PdfDocument.open(
+            pdf(
+                listOf(
+                    "a" to "(async function () { null.x; })();",
+                    "b" to "Promise.reject(new Error('r1'));",
+                    "c" to "(async function () { await 1; null.x; })().catch(function () { console.println('caught'); });",
+                    "d" to "(async function () { await 1; console.println('done'); })();",
+                ),
+            ),
+        )
+        val printed = ArrayList<String>()
+        val failures = PdfScriptRunner(doc, onConsole = { printed += it }).use { it.runDocumentScripts() }
+        assertEquals(
+            listOf("unhandled rejection: TypeError: cannot read property 'x' of null", "unhandled rejection: Error: r1"),
+            failures.map { it.message },
+        )
+        assertEquals(listOf("caught", "done"), printed)
+    }
 }

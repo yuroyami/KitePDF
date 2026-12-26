@@ -335,6 +335,9 @@ abstract interface io.github.yuroyami.kitepdf.core.render/KiteRasterScope { // i
 }
 
 abstract interface io.github.yuroyami.kitepdf.core.script/KiteScriptEngine : kotlin/AutoCloseable { // io.github.yuroyami.kitepdf.core.script/KiteScriptEngine|null[0]
+    open val lastPromise // io.github.yuroyami.kitepdf.core.script/KiteScriptEngine.lastPromise|{}lastPromise[0]
+        open fun <get-lastPromise>(): kotlin/Any? // io.github.yuroyami.kitepdf.core.script/KiteScriptEngine.lastPromise.<get-lastPromise>|<get-lastPromise>(){}[0]
+
     abstract fun defineFunction(kotlin/String, kotlin/Function1<kotlin.collections/List<kotlin/Any?>, kotlin/Any?>) // io.github.yuroyami.kitepdf.core.script/KiteScriptEngine.defineFunction|defineFunction(kotlin.String;kotlin.Function1<kotlin.collections.List<kotlin.Any?>,kotlin.Any?>){}[0]
     abstract fun defineValue(kotlin/String, kotlin/Any?) // io.github.yuroyami.kitepdf.core.script/KiteScriptEngine.defineValue|defineValue(kotlin.String;kotlin.Any?){}[0]
     abstract fun evaluate(kotlin/String, kotlin/String = ...): kotlin/String? // io.github.yuroyami.kitepdf.core.script/KiteScriptEngine.evaluate|evaluate(kotlin.String;kotlin.String){}[0]
@@ -457,10 +460,15 @@ abstract interface io.github.yuroyami.kitepdf.core/KiteScriptHandler { // io.git
 
     open fun onNavigate(kotlin/Function1<kotlin/String, kotlin/Unit>): kotlin/Function0<kotlin/Unit> // io.github.yuroyami.kitepdf.core/KiteScriptHandler.onNavigate|onNavigate(kotlin.Function1<kotlin.String,kotlin.Unit>){}[0]
     open fun onTimersChanged(kotlin/Function0<kotlin/Unit>): kotlin/Function0<kotlin/Unit> // io.github.yuroyami.kitepdf.core/KiteScriptHandler.onTimersChanged|onTimersChanged(kotlin.Function0<kotlin.Unit>){}[0]
+    open suspend fun attach(io.github.yuroyami.kitepdf.core/KiteDocument) // io.github.yuroyami.kitepdf.core/KiteScriptHandler.attach|attach(io.github.yuroyami.kitepdf.core.KiteDocument){}[0]
+    open suspend fun blurControl(kotlin/String) // io.github.yuroyami.kitepdf.core/KiteScriptHandler.blurControl|blurControl(kotlin.String){}[0]
     open suspend fun chapterOpened(kotlin/Int) // io.github.yuroyami.kitepdf.core/KiteScriptHandler.chapterOpened|chapterOpened(kotlin.Int){}[0]
+    open suspend fun chooseOptions(kotlin/String, kotlin.collections/List<kotlin/Int>): io.github.yuroyami.kitepdf.core/KiteScriptControl? // io.github.yuroyami.kitepdf.core/KiteScriptHandler.chooseOptions|chooseOptions(kotlin.String;kotlin.collections.List<kotlin.Int>){}[0]
+    open suspend fun focusedControl(): io.github.yuroyami.kitepdf.core/KiteScriptControl? // io.github.yuroyami.kitepdf.core/KiteScriptHandler.focusedControl|focusedControl(){}[0]
     open suspend fun prepare() // io.github.yuroyami.kitepdf.core/KiteScriptHandler.prepare|prepare(){}[0]
     open suspend fun pumpTimers(kotlin/Long): kotlin/Long? // io.github.yuroyami.kitepdf.core/KiteScriptHandler.pumpTimers|pumpTimers(kotlin.Long){}[0]
     open suspend fun tap(io.github.yuroyami.kitepdf.core/KitePage, kotlin/Double, kotlin/Double): kotlin/Boolean // io.github.yuroyami.kitepdf.core/KiteScriptHandler.tap|tap(io.github.yuroyami.kitepdf.core.KitePage;kotlin.Double;kotlin.Double){}[0]
+    open suspend fun typeText(kotlin/String, kotlin/String): io.github.yuroyami.kitepdf.core/KiteScriptControl? // io.github.yuroyami.kitepdf.core/KiteScriptHandler.typeText|typeText(kotlin.String;kotlin.String){}[0]
 }
 
 final class <#A: kotlin/Any> io.github.yuroyami.kitepdf.core.render/KiteBitmapCache { // io.github.yuroyami.kitepdf.core.render/KiteBitmapCache|null[0]
@@ -3191,6 +3199,54 @@ final class io.github.yuroyami.kitepdf.core/KiteRectangle { // io.github.yuroyam
     final fun union(io.github.yuroyami.kitepdf.core/KiteRectangle): io.github.yuroyami.kitepdf.core/KiteRectangle // io.github.yuroyami.kitepdf.core/KiteRectangle.union|union(io.github.yuroyami.kitepdf.core.KiteRectangle){}[0]
 
     final object Companion // io.github.yuroyami.kitepdf.core/KiteRectangle.Companion|null[0]
+}
+
+final class io.github.yuroyami.kitepdf.core/KiteScriptControl { // io.github.yuroyami.kitepdf.core/KiteScriptControl|null[0]
+    constructor <init>(kotlin/String, io.github.yuroyami.kitepdf.core/KiteScriptControl.Kind, kotlin/String, io.github.yuroyami.kitepdf.core/KiteLocation, io.github.yuroyami.kitepdf.core/KiteRectangle, kotlin/String = ..., kotlin/Int? = ..., kotlin.collections/List<io.github.yuroyami.kitepdf.core/KiteScriptControl.Option> = ..., kotlin/Boolean = ..., kotlin/String? = ...) // io.github.yuroyami.kitepdf.core/KiteScriptControl.<init>|<init>(kotlin.String;io.github.yuroyami.kitepdf.core.KiteScriptControl.Kind;kotlin.String;io.github.yuroyami.kitepdf.core.KiteLocation;io.github.yuroyami.kitepdf.core.KiteRectangle;kotlin.String;kotlin.Int?;kotlin.collections.List<io.github.yuroyami.kitepdf.core.KiteScriptControl.Option>;kotlin.Boolean;kotlin.String?){}[0]
+
+    final val inputType // io.github.yuroyami.kitepdf.core/KiteScriptControl.inputType|{}inputType[0]
+        final fun <get-inputType>(): kotlin/String // io.github.yuroyami.kitepdf.core/KiteScriptControl.inputType.<get-inputType>|<get-inputType>(){}[0]
+    final val isMultiple // io.github.yuroyami.kitepdf.core/KiteScriptControl.isMultiple|{}isMultiple[0]
+        final fun <get-isMultiple>(): kotlin/Boolean // io.github.yuroyami.kitepdf.core/KiteScriptControl.isMultiple.<get-isMultiple>|<get-isMultiple>(){}[0]
+    final val key // io.github.yuroyami.kitepdf.core/KiteScriptControl.key|{}key[0]
+        final fun <get-key>(): kotlin/String // io.github.yuroyami.kitepdf.core/KiteScriptControl.key.<get-key>|<get-key>(){}[0]
+    final val kind // io.github.yuroyami.kitepdf.core/KiteScriptControl.kind|{}kind[0]
+        final fun <get-kind>(): io.github.yuroyami.kitepdf.core/KiteScriptControl.Kind // io.github.yuroyami.kitepdf.core/KiteScriptControl.kind.<get-kind>|<get-kind>(){}[0]
+    final val label // io.github.yuroyami.kitepdf.core/KiteScriptControl.label|{}label[0]
+        final fun <get-label>(): kotlin/String? // io.github.yuroyami.kitepdf.core/KiteScriptControl.label.<get-label>|<get-label>(){}[0]
+    final val location // io.github.yuroyami.kitepdf.core/KiteScriptControl.location|{}location[0]
+        final fun <get-location>(): io.github.yuroyami.kitepdf.core/KiteLocation // io.github.yuroyami.kitepdf.core/KiteScriptControl.location.<get-location>|<get-location>(){}[0]
+    final val maxLength // io.github.yuroyami.kitepdf.core/KiteScriptControl.maxLength|{}maxLength[0]
+        final fun <get-maxLength>(): kotlin/Int? // io.github.yuroyami.kitepdf.core/KiteScriptControl.maxLength.<get-maxLength>|<get-maxLength>(){}[0]
+    final val options // io.github.yuroyami.kitepdf.core/KiteScriptControl.options|{}options[0]
+        final fun <get-options>(): kotlin.collections/List<io.github.yuroyami.kitepdf.core/KiteScriptControl.Option> // io.github.yuroyami.kitepdf.core/KiteScriptControl.options.<get-options>|<get-options>(){}[0]
+    final val rect // io.github.yuroyami.kitepdf.core/KiteScriptControl.rect|{}rect[0]
+        final fun <get-rect>(): io.github.yuroyami.kitepdf.core/KiteRectangle // io.github.yuroyami.kitepdf.core/KiteScriptControl.rect.<get-rect>|<get-rect>(){}[0]
+    final val value // io.github.yuroyami.kitepdf.core/KiteScriptControl.value|{}value[0]
+        final fun <get-value>(): kotlin/String // io.github.yuroyami.kitepdf.core/KiteScriptControl.value.<get-value>|<get-value>(){}[0]
+
+    final enum class Kind : kotlin/Enum<io.github.yuroyami.kitepdf.core/KiteScriptControl.Kind> { // io.github.yuroyami.kitepdf.core/KiteScriptControl.Kind|null[0]
+        enum entry Choice // io.github.yuroyami.kitepdf.core/KiteScriptControl.Kind.Choice|null[0]
+        enum entry TextArea // io.github.yuroyami.kitepdf.core/KiteScriptControl.Kind.TextArea|null[0]
+        enum entry TextField // io.github.yuroyami.kitepdf.core/KiteScriptControl.Kind.TextField|null[0]
+
+        final val entries // io.github.yuroyami.kitepdf.core/KiteScriptControl.Kind.entries|#static{}entries[0]
+            final fun <get-entries>(): kotlin.enums/EnumEntries<io.github.yuroyami.kitepdf.core/KiteScriptControl.Kind> // io.github.yuroyami.kitepdf.core/KiteScriptControl.Kind.entries.<get-entries>|<get-entries>#static(){}[0]
+
+        final fun valueOf(kotlin/String): io.github.yuroyami.kitepdf.core/KiteScriptControl.Kind // io.github.yuroyami.kitepdf.core/KiteScriptControl.Kind.valueOf|valueOf#static(kotlin.String){}[0]
+        final fun values(): kotlin/Array<io.github.yuroyami.kitepdf.core/KiteScriptControl.Kind> // io.github.yuroyami.kitepdf.core/KiteScriptControl.Kind.values|values#static(){}[0]
+    }
+
+    final class Option { // io.github.yuroyami.kitepdf.core/KiteScriptControl.Option|null[0]
+        constructor <init>(kotlin/String, kotlin/Boolean, kotlin/Boolean = ...) // io.github.yuroyami.kitepdf.core/KiteScriptControl.Option.<init>|<init>(kotlin.String;kotlin.Boolean;kotlin.Boolean){}[0]
+
+        final val isEnabled // io.github.yuroyami.kitepdf.core/KiteScriptControl.Option.isEnabled|{}isEnabled[0]
+            final fun <get-isEnabled>(): kotlin/Boolean // io.github.yuroyami.kitepdf.core/KiteScriptControl.Option.isEnabled.<get-isEnabled>|<get-isEnabled>(){}[0]
+        final val isSelected // io.github.yuroyami.kitepdf.core/KiteScriptControl.Option.isSelected|{}isSelected[0]
+            final fun <get-isSelected>(): kotlin/Boolean // io.github.yuroyami.kitepdf.core/KiteScriptControl.Option.isSelected.<get-isSelected>|<get-isSelected>(){}[0]
+        final val label // io.github.yuroyami.kitepdf.core/KiteScriptControl.Option.label|{}label[0]
+            final fun <get-label>(): kotlin/String // io.github.yuroyami.kitepdf.core/KiteScriptControl.Option.label.<get-label>|<get-label>(){}[0]
+    }
 }
 
 final class io.github.yuroyami.kitepdf.core/KiteSearchHit { // io.github.yuroyami.kitepdf.core/KiteSearchHit|null[0]

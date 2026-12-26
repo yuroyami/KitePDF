@@ -246,4 +246,9 @@ function assert_idl_attribute(object, name, description) {
 function assert_own_property(object, name, description) {
   check(object != null && Object.prototype.hasOwnProperty.call(object, name), description, 'expected an own property ' + show(name));
 }
+function assert_readonly(object, name, description) {
+  var before = object[name];
+  try { object[name] = before + 'a'; } catch (e) {}
+  check(same(object[name], before), description, name + ' is not read-only');
+}
 function assert_unreached(description) { check(false, description, 'reached unreachable code'); }

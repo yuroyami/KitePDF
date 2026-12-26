@@ -559,6 +559,7 @@ final class io.github.yuroyami.kitepdf.epub/EpubDocument : io.github.yuroyami.ki
     final fun search(kotlin/String, io.github.yuroyami.kitepdf.core/KiteSearchOptions): kotlin.sequences/Sequence<io.github.yuroyami.kitepdf.core/KiteSearchHit> // io.github.yuroyami.kitepdf.epub/EpubDocument.search|search(kotlin.String;io.github.yuroyami.kitepdf.core.KiteSearchOptions){}[0]
     final fun search(kotlin/String, kotlin/Boolean = ...): kotlin.sequences/Sequence<io.github.yuroyami.kitepdf.core/KiteSearchHit> // io.github.yuroyami.kitepdf.epub/EpubDocument.search|search(kotlin.String;kotlin.Boolean){}[0]
     final fun setFragment(kotlin/Int, kotlin/String) // io.github.yuroyami.kitepdf.epub/EpubDocument.setFragment|setFragment(kotlin.Int;kotlin.String){}[0]
+    final fun sharesBookWith(io.github.yuroyami.kitepdf.epub/EpubDocument): kotlin/Boolean // io.github.yuroyami.kitepdf.epub/EpubDocument.sharesBookWith|sharesBookWith(io.github.yuroyami.kitepdf.epub.EpubDocument){}[0]
     final fun spreadSideOf(io.github.yuroyami.kitepdf.core/KiteLocation, kotlin/Boolean): io.github.yuroyami.kitepdf.core/KitePageSide? // io.github.yuroyami.kitepdf.epub/EpubDocument.spreadSideOf|spreadSideOf(io.github.yuroyami.kitepdf.core.KiteLocation;kotlin.Boolean){}[0]
     final fun textRangeOf(io.github.yuroyami.kitepdf.core/KiteBookmark.Flow, io.github.yuroyami.kitepdf.core/KiteBookmark.Flow): io.github.yuroyami.kitepdf.core/KiteTextRange? // io.github.yuroyami.kitepdf.epub/EpubDocument.textRangeOf|textRangeOf(io.github.yuroyami.kitepdf.core.KiteBookmark.Flow;io.github.yuroyami.kitepdf.core.KiteBookmark.Flow){}[0]
     final fun textRangeOf(io.github.yuroyami.kitepdf.core/KiteLocation, kotlin/Int, kotlin/Int): io.github.yuroyami.kitepdf.core/KiteTextRange? // io.github.yuroyami.kitepdf.epub/EpubDocument.textRangeOf|textRangeOf(io.github.yuroyami.kitepdf.core.KiteLocation;kotlin.Int;kotlin.Int){}[0]
@@ -864,8 +865,6 @@ final class io.github.yuroyami.kitepdf.epub/EpubRendition { // io.github.yuroyam
 final class io.github.yuroyami.kitepdf.epub/EpubScriptSession : io.github.yuroyami.kitepdf.core/KiteScriptHandler, kotlin/AutoCloseable { // io.github.yuroyami.kitepdf.epub/EpubScriptSession|null[0]
     constructor <init>(io.github.yuroyami.kitepdf.epub/EpubDocument, kotlin/Function1<kotlin/Int, io.github.yuroyami.kitepdf.core.script/KiteScriptEngine>, kotlin/Function2<kotlin/String, kotlin/String, kotlin/Unit> = ..., kotlin/Function0<kotlin/Long>? = ..., kotlin/Int = ..., kotlin/String? = ..., kotlin/Function2<kotlin/String, io.github.yuroyami.kitepdf.core.font/FontSpec, io.github.yuroyami.kitecanvas.vector/KitePath?>? = ...) // io.github.yuroyami.kitepdf.epub/EpubScriptSession.<init>|<init>(io.github.yuroyami.kitepdf.epub.EpubDocument;kotlin.Function1<kotlin.Int,io.github.yuroyami.kitepdf.core.script.KiteScriptEngine>;kotlin.Function2<kotlin.String,kotlin.String,kotlin.Unit>;kotlin.Function0<kotlin.Long>?;kotlin.Int;kotlin.String?;kotlin.Function2<kotlin.String,io.github.yuroyami.kitepdf.core.font.FontSpec,io.github.yuroyami.kitecanvas.vector.KitePath?>?){}[0]
 
-    final val document // io.github.yuroyami.kitepdf.epub/EpubScriptSession.document|{}document[0]
-        final fun <get-document>(): io.github.yuroyami.kitepdf.epub/EpubDocument // io.github.yuroyami.kitepdf.epub/EpubScriptSession.document.<get-document>|<get-document>(){}[0]
     final val failures // io.github.yuroyami.kitepdf.epub/EpubScriptSession.failures|{}failures[0]
         final fun <get-failures>(): kotlin.collections/List<io.github.yuroyami.kitepdf.core.script/KiteScriptException> // io.github.yuroyami.kitepdf.epub/EpubScriptSession.failures.<get-failures>|<get-failures>(){}[0]
     final val hasTimers // io.github.yuroyami.kitepdf.epub/EpubScriptSession.hasTimers|{}hasTimers[0]
@@ -873,13 +872,21 @@ final class io.github.yuroyami.kitepdf.epub/EpubScriptSession : io.github.yuroya
     final val liveChapters // io.github.yuroyami.kitepdf.epub/EpubScriptSession.liveChapters|{}liveChapters[0]
         final fun <get-liveChapters>(): kotlin/Int // io.github.yuroyami.kitepdf.epub/EpubScriptSession.liveChapters.<get-liveChapters>|<get-liveChapters>(){}[0]
 
+    final var document // io.github.yuroyami.kitepdf.epub/EpubScriptSession.document|{}document[0]
+        final fun <get-document>(): io.github.yuroyami.kitepdf.epub/EpubDocument // io.github.yuroyami.kitepdf.epub/EpubScriptSession.document.<get-document>|<get-document>(){}[0]
+
     final fun close() // io.github.yuroyami.kitepdf.epub/EpubScriptSession.close|close(){}[0]
     final fun onNavigate(kotlin/Function1<kotlin/String, kotlin/Unit>): kotlin/Function0<kotlin/Unit> // io.github.yuroyami.kitepdf.epub/EpubScriptSession.onNavigate|onNavigate(kotlin.Function1<kotlin.String,kotlin.Unit>){}[0]
     final fun onTimersChanged(kotlin/Function0<kotlin/Unit>): kotlin/Function0<kotlin/Unit> // io.github.yuroyami.kitepdf.epub/EpubScriptSession.onTimersChanged|onTimersChanged(kotlin.Function0<kotlin.Unit>){}[0]
     final fun unloadChapters() // io.github.yuroyami.kitepdf.epub/EpubScriptSession.unloadChapters|unloadChapters(){}[0]
+    final suspend fun attach(io.github.yuroyami.kitepdf.core/KiteDocument) // io.github.yuroyami.kitepdf.epub/EpubScriptSession.attach|attach(io.github.yuroyami.kitepdf.core.KiteDocument){}[0]
+    final suspend fun blurControl(kotlin/String) // io.github.yuroyami.kitepdf.epub/EpubScriptSession.blurControl|blurControl(kotlin.String){}[0]
     final suspend fun chapterOpened(kotlin/Int) // io.github.yuroyami.kitepdf.epub/EpubScriptSession.chapterOpened|chapterOpened(kotlin.Int){}[0]
+    final suspend fun chooseOptions(kotlin/String, kotlin.collections/List<kotlin/Int>): io.github.yuroyami.kitepdf.core/KiteScriptControl? // io.github.yuroyami.kitepdf.epub/EpubScriptSession.chooseOptions|chooseOptions(kotlin.String;kotlin.collections.List<kotlin.Int>){}[0]
+    final suspend fun focusedControl(): io.github.yuroyami.kitepdf.core/KiteScriptControl? // io.github.yuroyami.kitepdf.epub/EpubScriptSession.focusedControl|focusedControl(){}[0]
     final suspend fun pumpTimers(kotlin/Long): kotlin/Long? // io.github.yuroyami.kitepdf.epub/EpubScriptSession.pumpTimers|pumpTimers(kotlin.Long){}[0]
     final suspend fun tap(io.github.yuroyami.kitepdf.core/KitePage, kotlin/Double, kotlin/Double): kotlin/Boolean // io.github.yuroyami.kitepdf.epub/EpubScriptSession.tap|tap(io.github.yuroyami.kitepdf.core.KitePage;kotlin.Double;kotlin.Double){}[0]
+    final suspend fun typeText(kotlin/String, kotlin/String): io.github.yuroyami.kitepdf.core/KiteScriptControl? // io.github.yuroyami.kitepdf.epub/EpubScriptSession.typeText|typeText(kotlin.String;kotlin.String){}[0]
 
     final object Companion { // io.github.yuroyami.kitepdf.epub/EpubScriptSession.Companion|null[0]
         final const val MAX_FAILURES // io.github.yuroyami.kitepdf.epub/EpubScriptSession.Companion.MAX_FAILURES|{}MAX_FAILURES[0]

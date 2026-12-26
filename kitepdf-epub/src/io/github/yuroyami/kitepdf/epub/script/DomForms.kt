@@ -151,21 +151,84 @@ var FORM_HANDLER = {
 
 /* The members of a form-associated element: its form owner. */
 function formControl(p) { def(p, 'form', function () { return formOf(wrap(idOf(this))); }); }
-/* The constraint validation API, of HTML, 4.10.20.3: a reading system submits no form, so every control is valid. */
-var ValidityState = abstractInterface('ValidityState');
-(function (names) {
-  for (var i = 0; i < names.length; i++) (function (n) { def(ValidityState.prototype, n, function () { return n === 'valid'; }); })(names[i]);
-})(['valueMissing', 'typeMismatch', 'patternMismatch', 'tooLong', 'tooShort', 'rangeUnderflow', 'rangeOverflow', 'stepMismatch',
-  'badInput', 'customError', 'valid']);
+/* The constraint validation API, of HTML, 4.10.21.3 (#1255). The host knows what is wrong with a value, but for a few patterns. */
+var ValidityState = abstractInterface('ValidityState'), validityOwners = new WeakMap();
+var PROBLEMS = ['valueMissing', 'typeMismatch', 'patternMismatch', 'tooLong', 'tooShort', 'rangeUnderflow', 'rangeOverflow', 'stepMismatch',
+  'badInput', 'customError'];
+var PROBLEM_MESSAGES = {
+  __proto__: null, valueMissing: 'Please fill out this field.', typeMismatch: 'Please enter a valid value.',
+  patternMismatch: 'Please match the requested format.', tooLong: 'Please shorten this text.', tooShort: 'Please lengthen this text.',
+  rangeUnderflow: 'The value is too small.', rangeOverflow: 'The value is too large.', stepMismatch: 'Please enter a valid value.',
+  badInput: 'Please enter a valid value.'
+};
+var PATTERN_TYPES = nameSet(['text', 'search', 'tel', 'url', 'email', 'password']);
+/* Whether the value of the input [el] does not match its pattern, all of it, for a pattern that the host's own matcher
+   does not know. A pattern that does not parse asks for nothing. */
+function offPattern(el) {
+  var pattern = isHtml(el.__id, 'input') ? K.attr(el.__id, 'pattern') : null;
+  if (pattern == null || PATTERN_TYPES[inputType(el)] !== true) return false;
+  var value = inputValue(el), re = null, flags = ['v', 'u'];
+  if (value === '') return false;
+  for (var i = 0; i < flags.length && re === null; i++) {
+    // The pattern alone must parse, so that a bracket in it can not close the group around it.
+    try { new RegExpCtor(pattern, flags[i]); re = hardened(new RegExpCtor('^(?:' + pattern + ')$', flags[i])); } catch (e) {}
+  }
+  if (re === null) return false;
+  var values = inputType(el) === 'email' && K.attr(el.__id, 'multiple') != null ? splitOn(value, ',') : [value];
+  for (var j = 0; j < values.length; j++) if (!RegExpTest(re, values[j])) return true;
+  return false;
+}
+/* What is wrong with the value of [el], as the names of PROBLEMS in their order. */
+function problemsOf(el) {
+  var found = K.problems(el.__id), bad = ArrayIndexOf(found, 'patternMismatch') >= 0 || (ArrayIndexOf(found, 'patternUnknown') >= 0 && offPattern(el));
+  return listFilter(PROBLEMS, function (n) { return n === 'patternMismatch' ? bad : ArrayIndexOf(found, n) >= 0; });
+}
+function validityOwner(v) { var el = v !== null && typeof v === 'object' ? WeakMapGet(validityOwners, v) : undefined; if (el === undefined) throw new TypeError('Illegal invocation'); return el; }
+(function (p) {
+  for (var i = 0; i < PROBLEMS.length; i++) (function (n) {
+    def(p, n, function () { return ArrayIndexOf(problemsOf(validityOwner(this)), n) >= 0; });
+  })(PROBLEMS[i]);
+  def(p, 'valid', function () { return problemsOf(validityOwner(this)).length === 0; });
+})(ValidityState.prototype);
 defineInterface(ValidityState, 'ValidityState');
-var validity = ObjectCreate(ValidityState.prototype);
+var validities = new WeakMap();
+/* The steps of checking the controls [ids]: an invalid event at each one that fails, and the first of them
+   that no listener took gets the focus when the reader is to hear of it, for [report]. Answers whether all are valid. */
+function* validateSteps(ids, report) {
+  var valid = true, first = null;
+  for (var i = 0; i < ids.length; i++) {
+    var el = wrap(ids[i]);
+    if (!K.willValidate(ids[i]) || !problemsOf(el).length) continue;
+    valid = false;
+    var g = dispatchSteps(el, trustEvent(new Event('invalid', { __proto__: null, cancelable: true }))), r;
+    while (!(r = GeneratorNext(g)).done) yield;
+    if (r.value && first === null) first = el;
+  }
+  if (report && first !== null) for (var f = focusSteps(first); !GeneratorNext(f).done;) yield;
+  return valid;
+}
 function validationMembers(p) {
-  def(p, 'validity', function () { idOf(this); return validity; });
-  def(p, 'validationMessage', function () { idOf(this); return ''; });
-  def(p, 'willValidate', function () { idOf(this); return false; });
-  p.checkValidity = function () { idOf(this); return true; };
-  p.reportValidity = function () { idOf(this); return true; };
-  p.setCustomValidity = function () { idOf(this); };
+  def(p, 'validity', function () {
+    var el = wrap(idOf(this)), v = WeakMapGet(validities, el);
+    if (v === undefined) { v = ObjectCreate(ValidityState.prototype); WeakMapSet(validityOwners, v, el); WeakMapSet(validities, el, v); }
+    return v;
+  });
+  def(p, 'validationMessage', function () {
+    var el = wrap(idOf(this)), found = K.willValidate(el.__id) ? problemsOf(el) : [];
+    if (!found.length) return '';
+    var custom = K.state(el.__id, 'custom');
+    // A required field with half a number has text, which is what the reader has to change.
+    return custom ? custom : PROBLEM_MESSAGES[ArrayIndexOf(found, 'badInput') >= 0 ? 'badInput' : found[0]];
+  });
+  def(p, 'willValidate', function () { return K.willValidate(idOf(this)); });
+  p.checkValidity = function () { return drain(validateSteps([idOf(this)], false)); };
+  p.reportValidity = function () { return drain(validateSteps([idOf(this)], true)); };
+  p.setCustomValidity = function (error) {
+    var id = idOf(this);
+    needArgs(arguments, 1, "Failed to execute 'setCustomValidity'");
+    error = domString(error);
+    K.setState(id, 'custom', error === '' ? null : error);
+  };
 }
 /* The labels of a labelable element, a live NodeList. */
 function labelsOf(el) {
@@ -274,7 +337,9 @@ function* resetSteps(form) {
   for (var i = 0; i < all.length; i++) {
     var el = wrap(all[i]);
     K.setState(all[i], 'value', null);
+    K.setState(all[i], 'typed', null);
     K.setState(all[i], 'checked', null);
+    K.setState(all[i], 'none', null);
     if (isHtml(all[i], 'select')) { var o = optionIds(all[i]); for (var j = 0; j < o.length; j++) K.setState(o[j], 'selected', null); }
   }
 }
@@ -297,7 +362,56 @@ function inputValue(el) {
 function textareaValue(el) { var v = dirtyValue(el); return K.sanitize(el.__id, 'textarea', v !== undefined ? v : textOf(el)); }
 /* The dirty value of a control, or undefined while it has none. */
 function dirtyValue(el) { var v = K.state(el.__id, 'value'); return v == null ? undefined : v; }
-function setDirtyValue(el, v) { K.setState(el.__id, 'value', v === null ? '' : domString(v)); }
+function setDirtyValue(el, v) { K.setState(el.__id, 'value', v === null ? '' : domString(v)); K.setState(el.__id, 'typed', null); }
+
+/* What the reader does to the control with the focus (#1280). The value a text control had when the reader
+   started to change it, by control, until its change event. */
+var valuesBefore = new WeakMap();
+function* changedSteps(el) {
+  var before = WeakMapGet(valuesBefore, el);
+  if (before === undefined) return;
+  WeakMapDelete(valuesBefore, el);
+  if (before === K.shownText(el.__id)) return;
+  for (var g = dispatchSteps(el, trustEvent(new Event('change', { __proto__: null, bubbles: true }))); !GeneratorNext(g).done;) yield;
+}
+/* The open field [el] shows the end of a text that is wider than it, and any other field the start (#1423). */
+function showEnd(el, open) { K.setState(el.__id, 'end', open && !K.fits(el.__id) ? '1' : null); }
+/* The reader changed the text of the control to what the host gives (Input Events, 4.1; UI Events, 5.6). */
+function* typeSteps() {
+  var el = document.__active, text = K.given();
+  if (!el || !K.editable(el.__id) || typeof text !== 'string') return;
+  var before = K.shownText(el.__id), max = K.maxLength(el.__id);
+  if (text === before || (max != null && text.length > max && text.length > before.length)) return;
+  var start = 0, end = 0, least = MathMin(before.length, text.length);
+  while (start < least && StringCharCodeAt(before, start) === StringCharCodeAt(text, start)) start++;
+  while (end < least - start && StringCharCodeAt(before, before.length - 1 - end) === StringCharCodeAt(text, text.length - 1 - end)) end++;
+  var added = StringSubstring(text, start, text.length - end);
+  var init = { __proto__: null, bubbles: true, cancelable: true, composed: true, view: global,
+    data: added === '' ? null : added, inputType: added === '' ? 'deleteContentBackward' : added === '\n' ? 'insertLineBreak' : 'insertText' };
+  var g = dispatchSteps(el, trustEvent(new InputEvent('beforeinput', init))), r;
+  while (!(r = GeneratorNext(g)).done) yield;
+  if (!r.value) return;
+  if (WeakMapGet(valuesBefore, el) === undefined) WeakMapSet(valuesBefore, el, before);
+  K.setState(el.__id, 'value', text);
+  K.setState(el.__id, 'typed', '1');
+  showEnd(el, true);
+  init.cancelable = false;
+  for (var b = dispatchSteps(el, trustEvent(new InputEvent('input', init))); !GeneratorNext(b).done;) yield;
+}
+/* The reader chose the options of a select whose indices the host gives (HTML, 4.10.7, "send select update notifications"). */
+function* chooseSteps() {
+  var el = document.__active, want = K.given();
+  if (!el || !isHtml(el.__id, 'select') || !K.editable(el.__id) || want == null) return;
+  var o = optionIds(el.__id), before = ArrayJoin(chosenOptions(el.__id), ' ');
+  if (K.attr(el.__id, 'multiple') == null) {
+    if (want.length && want[0] >= 0 && want[0] < o.length) chooseOption(el.__id, o[want[0]]);
+  } else {
+    for (var i = 0; i < o.length; i++) K.setState(o[i], 'selected', ArrayIndexOf(want, i) >= 0 ? '1' : '0');
+  }
+  if (ArrayJoin(chosenOptions(el.__id), ' ') === before) return;
+  for (var a = dispatchSteps(el, trustEvent(new Event('input', { __proto__: null, bubbles: true, composed: true }))); !GeneratorNext(a).done;) yield;
+  for (var b = dispatchSteps(el, trustEvent(new Event('change', { __proto__: null, bubbles: true }))); !GeneratorNext(b).done;) yield;
+}
 
 /* ---- FormData, of XMLHttpRequest, 4.3, over the entry list of a form, of HTML, 4.10.21.4 (#531) ---- */
 
@@ -400,8 +514,7 @@ function entryList(form, submitter) {
       name = usv(name);
       if (local === 'select') {
         var options = optionIds(id), chosen;
-        if (K.attr(id, 'multiple') != null) chosen = listFilter(options, function (o) { return selectedOf(wrap(o)); });
-        else { var at = selectedIndexOf(el); chosen = at < 0 ? [] : [options[at]]; }
+        chosen = chosenOptions(id);
         for (var j = 0; j < chosen.length; j++) {
           var option = wrap(chosen[j]);
           if (!controlDisabled(chosen[j]) && !optionGroupDisabled(chosen[j])) ArrayPush(list, [name, usv(optionValue(option))]);
@@ -522,11 +635,18 @@ var SubmitEvent = subEvent(Event, 'SubmitEvent', function (init) {
   if (s != null && !(isNode(s) && K.kind(s.__id) === 1)) throw new TypeError("Failed to construct 'SubmitEvent': Failed to read the 'submitter' property from 'SubmitEventInit': Failed to convert value to 'HTMLElement'.");
   this.submitter = s == null ? null : s;
 });
-/* The steps of submitting [form] from [submitter]: the submit event, then, unless a listener
+/* The steps of submitting [form] from [submitter]: the check of its controls, unless the form or the
+   submitter has it off, which ends them when it fails (#1255), the submit event, then, unless a listener
    cancelled it, the entry list with its formdata event. A book navigates nowhere after that. */
 function* submitSteps(form, submitter) {
   if (WeakMapHas(constructing, form)) return;
-  var event = new SubmitEvent('submit', { __proto__: null, bubbles: true, cancelable: true, submitter: submitter }), r;
+  var r;
+  if (K.attr(form.__id, 'novalidate') == null && !(submitter !== null && K.attr(submitter.__id, 'formnovalidate') != null)) {
+    var check = validateSteps(formElementIds(form.__id), true);
+    while (!(r = GeneratorNext(check)).done) yield;
+    if (!r.value) return;
+  }
+  var event = new SubmitEvent('submit', { __proto__: null, bubbles: true, cancelable: true, submitter: submitter });
   trustEvent(event);
   var g = dispatchSteps(form, event);
   while (!(r = GeneratorNext(g)).done) yield;
@@ -547,8 +667,8 @@ var HTMLFormElement = elementInterface('HTMLFormElement', HTMLElement, 'acceptCh
     drain(submitSteps(f, submitter == null ? null : submitter));
   };
   p.reset = function () { drain(resetSteps(wrap(idOf(this)))); };
-  p.checkValidity = function () { idOf(this); return true; };
-  p.reportValidity = function () { idOf(this); return true; };
+  p.checkValidity = function () { return drain(validateSteps(formElementIds(idOf(this)), false)); };
+  p.reportValidity = function () { return drain(validateSteps(formElementIds(idOf(this)), true)); };
 });
 var HTMLLabelElement = elementInterface('HTMLLabelElement', HTMLElement, 'htmlFor=for', function (p) {
   def(p, 'control', function () { return labelControl(wrap(idOf(this))); });
@@ -587,40 +707,35 @@ var HTMLButtonElement = elementInterface('HTMLButtonElement', HTMLElement, 'disa
   formControl(p); labelable(p); validationMembers(p);
 });
 /* The options of a select, of HTML, 4.10.7: its option children and those of its optgroup children. */
-function optionIds(selectId) {
-  var out = [], c = elementIds(selectId);
-  for (var i = 0; i < c.length; i++) {
-    var n = nameOf(c[i]);
-    if (n.ns !== XHTML_NS) continue;
-    if (n.local === 'option') ArrayPush(out, c[i]);
-    else if (n.local === 'optgroup') { var g = childrenNamed(c[i], 'option'); for (var j = 0; j < g.length; j++) ArrayPush(out, g[j]); }
-  }
-  return out;
-}
+function optionIds(selectId) { return K.options(selectId); }
 /* The select an option belongs to, as an id, or null. */
 function optionSelect(id) {
   var p = K.parent(id);
   if (p != null && isHtml(p, 'optgroup')) p = K.parent(p);
   return p != null && isHtml(p, 'select') ? p : null;
 }
-function selectedOf(option) { var s = flagState(option, 'selected'); return s !== undefined ? s : K.attr(option.__id, 'selected') != null; }
+/* The chosen options of a select, as ids. One of a single choice that shows one option at a time takes the
+   last marked one, or else its first option that is not disabled (HTML, 4.10.7, "selectedness setting
+   algorithm"). A script that set a value no option has cleared the choice, until the options change (#1270). */
+function chosenOptions(selectId) { return K.chosen(selectId); }
+/* Chooses the option [chosen] of the select alone, an id, or none for null. */
+function chooseOption(selectId, chosen) { K.choose(selectId, chosen); }
+function selectedOf(option) { return K.selected(option.__id); }
 function setSelected(option, v) {
-  setFlagState(option, 'selected', !!v);
   var select = optionSelect(option.__id);
-  if (!v || select == null || K.attr(select, 'multiple') != null) return;
-  var all = optionIds(select);
-  for (var i = 0; i < all.length; i++) if (all[i] !== option.__id) K.setState(all[i], 'selected', '0');
+  if (v && select != null && K.attr(select, 'multiple') == null) { chooseOption(select, option.__id); return; }
+  setFlagState(option, 'selected', !!v);
+  if (select != null) K.setState(select, 'none', null);
 }
 function optionText(id) { return ArrayJoin(asciiTokens(K.text(id)), ' '); }
 function optionValue(option) { var v = K.attr(option.__id, 'value'); return v == null ? optionText(option.__id) : v; }
 function selectedIndexOf(select) {
-  var o = optionIds(select.__id);
-  for (var i = 0; i < o.length; i++) if (selectedOf(wrap(o[i]))) return i;
-  return o.length && K.attr(select.__id, 'multiple') == null ? 0 : -1;
+  var chosen = chosenOptions(select.__id);
+  return chosen.length ? ArrayIndexOf(optionIds(select.__id), chosen[0]) : -1;
 }
 function setSelectedIndex(select, index) {
   var o = optionIds(select.__id), at = webIdlLong(index);
-  for (var i = 0; i < o.length; i++) K.setState(o[i], 'selected', i === at ? '1' : '0');
+  chooseOption(select.__id, at >= 0 && at < o.length ? o[at] : null);
 }
 /* An option or an optgroup that add() of a select takes, or a TypeError. */
 function optionOrGroup(v, what) {
@@ -697,15 +812,18 @@ var HTMLSelectElement = elementInterface('HTMLSelectElement', HTMLElement, 'disa
   def(p, 'length', function () { return optionIds(idOf(this)).length; }, function (v) { optionsOf(wrap(idOf(this))).length = v; });
   def(p, 'selectedOptions', function () {
     var el = wrap(idOf(this));
-    return elementsOf(el, 'selectedOptions', function () { return listFilter(optionIds(el.__id), function (o) { return selectedOf(wrap(o)); }); });
+    return cachedList(el, 'selectedOptions', function () {
+      return makeList(HTMLCollection.prototype, CHOICE, function () { return chosenOptions(el.__id); }, wrap, namedElement, collectionNames);
+    });
   });
   def(p, 'selectedIndex', function () { return selectedIndexOf(wrap(idOf(this))); }, function (v) { setSelectedIndex(wrap(idOf(this)), v); });
   def(p, 'value', function () {
     var el = wrap(idOf(this)), i = selectedIndexOf(el);
     return i < 0 ? '' : optionValue(wrap(optionIds(el.__id)[i]));
   }, function (v) {
-    var o = optionIds(idOf(this)), s = domString(v), found = false;
-    for (var i = 0; i < o.length; i++) { var opt = wrap(o[i]), hit = !found && optionValue(opt) === s; K.setState(o[i], 'selected', hit ? '1' : '0'); if (hit) found = true; }
+    var id = idOf(this), o = optionIds(id), s = domString(v), found = null;
+    for (var i = 0; i < o.length && found === null; i++) if (optionValue(wrap(o[i])) === s) found = o[i];
+    chooseOption(id, found);
   });
   p.item = function (index) { var o = optionIds(idOf(this)), at = unsignedLong(index); return at < o.length ? wrap(o[at]) : null; };
   p.namedItem = function (name) { var v = listNamed(listState(optionsOf(wrap(idOf(this)))), domString(name)); return v === undefined ? null : v; };

@@ -188,6 +188,8 @@ DisposableEffect(scripts) { onDispose { scripts.close() } }
 KiteDocView(state = state, epubScripts = scripts)
 ```
 
+Key the runner of a book on the document that you opened, not on one that `withSettings` gives you. When the font size or the page size changes, give the new document to the viewer and keep the runner. The viewer then calls `attach` on it: the scripts keep their state, measure the new layout, and get a `resize` event when the size of their window changed. Without `KiteDocView`, call `runner.attach(document)` yourself.
+
 With a PDF handler, the viewer does these things:
 
 - It runs the document scripts and the open and close scripts of each page.
@@ -262,6 +264,10 @@ The viewer runs the scripts of a chapter when the reader first gets to it:
 - A change of `location` that a script asks for goes the same way as a tapped link, through `onLinkTap`.
 - The viewer runs the timers that the scripts set.
 - When a script changes its chapter, the viewer lays the chapter out again, counts its pages again and draws the pages that changed.
+- A tap on a text field or on its label gives the field the focus and opens the keyboard. A ring shows which field has it. The book gets `input` for each change that the reader types and `change` when the field loses the focus, and the field shows what the scripts leave in it. Scripts get no key events, and the page draws no caret.
+- A tap on a select opens a list of its options, as a combo box of a PDF form does.
+
+A host with a viewer of its own does the same with the script handler. After a tap, `focusedControl()` answers the field that has the focus: its place on the page, its value and its options. `typeText` and `chooseOptions` hand over what the reader did and answer the field as the scripts left it, and `blurControl` takes the focus away.
 
 [Scripts in an EPUB](#scripts-in-an-epub) tells what the scripts see.
 
@@ -353,7 +359,11 @@ The scripts see a DOM over the chapter.
 **The document and its elements**
 
 - `document` has `getElementById`, `querySelector`, `querySelectorAll` and the other finders, `createElement`, `createComment` and fragments.
-- Nodes and elements have the tree walk, `appendChild` and its relatives, `textContent`, `innerHTML`, `outerHTML`, attributes, `id`, `className`, `classList`, `dataset`, `hidden`, `style`, `matches` and `closest`.
+- Nodes and elements have the tree walk, `appendChild` and its relatives, `textContent`, `innerText`, `outerText`, `innerHTML`, `outerHTML`, attributes, `id`, `className`, `classList`, `dataset`, `hidden`, `style`, `matches` and `closest`.
+- `createTreeWalker` and `createNodeIterator` walk the tree with a `NodeFilter`, and `splitText` and `normalize` split and join text nodes.
+- `checkValidity`, `reportValidity`, `validity` and `:invalid` follow `required`, `pattern`, `min`, `max`, `step`, `type` and the custom message of a control. A form with a control that is not valid sends no `submit` event, unless it has `novalidate`.
+- A `MutationObserver` hears of each change that a script makes, in a microtask.
+- `createRange` and `Range` select, copy, move and surround parts of the chapter, and `createContextualFragment` parses markup. The rectangles of a range are those of its words on the page. `getSelection` is always empty.
 - Each object has the interface and the class string that a browser gives it. So `String(document.body)` is `[object HTMLBodyElement]`, and `document.body instanceof HTMLBodyElement` is true.
 - An HTML element has the interface that HTML names for its tag, such as `HTMLDivElement`, or `HTMLUnknownElement` for a tag that HTML does not have. Each attribute that reflects its markup reads and writes it with the type, the default and the keywords of HTML.
 - An SVG element has its SVG interface, and a MathML element is a `MathMLElement`. [The SVG DOM](#the-svg-dom) tells what an SVG element answers.
@@ -378,8 +388,8 @@ The scripts see a DOM over the chapter.
 
 **Style and layout**
 
-- `getComputedStyle` answers `display`, `visibility`, `color`, `background-color`, `font-size`, `font-weight`, `font-style`, `opacity`, `text-align`, `position`, `float`, `width`, `height`, `z-index`, `left`, `top` and `transform`, which it writes as a `matrix()`.
-- The `style` of an element answers the CSS properties by their camel-case and dashed names. It writes a number back as a browser does, so `.5` reads as `0.5`. Any other name is a plain property of the object.
+- `getComputedStyle` answers `display`, `visibility`, `color`, `background-color`, `font-size`, `font-weight`, `font-style`, `opacity`, `text-align`, `position`, `float`, `width`, `height`, `z-index`, `left`, `top`, `line-height`, `margin` and `padding` and each of their sides, `border-width` and `border-top-width` and the other sides, and `transform`, which it writes as a `matrix()`. The size, the margins and the paddings of an element on the page are those that the page used, in pixels.
+- The `style` of an element answers the CSS properties by their camel-case and dashed names. A value that is not valid for its property changes nothing, so `width = 50` keeps the old width. A shorthand such as `margin` or `border` sets its longhands and reads back from them. It writes a number back as a browser does, so `.5` reads as `0.5`. Any other name is a plain property of the object.
 - `getBoundingClientRect`, `offsetWidth` and their relatives give the place of the element on its page, in CSS pixels. When the script changed the chapter after the last layout, the chapter lays out again first, as in a browser.
 - `DOMPoint`, `DOMQuad`, `DOMMatrix`, their read-only versions and `WebKitCSSMatrix` follow the Geometry Interfaces. A `DOMMatrix` takes 6 or 16 numbers, a matrix dictionary, or a CSS transform list. A length in that list must be absolute, so `em` and percentages throw a `SyntaxError`.
 - `querySelector`, `querySelectorAll`, `matches` and `closest` read Selectors 4, as the layout reads the style sheets of a book. A selector that a browser rejects throws a `SyntaxError`.
@@ -393,10 +403,13 @@ The scripts see a DOM over the chapter.
 - A check box, a radio button, a label, a `summary` and a submit button do what a click on them does in a browser.
 - `setTimeout`, `setInterval` and `requestAnimationFrame` work.
 - An error that no script catches fires an `error` event at the window, and `window.onerror` gets the message, the file, the line, the column and the error. `reportError` does the same for an error of its own. The lines of an inline script count from the start of its text. `failures` lists the error whether or not the book handles it. A script that the budget stops fires no event.
+- A promise that is rejected with no handler fires `unhandledrejection` at the window, with its `promise` and `reason`, once the promise jobs of the call have run, and `failures` lists it. It also goes to the console as an error, unless the book prevents the event. A handler that comes later fires `rejectionhandled`. The runner sees a promise that a script or a callback ends with, that `then`, `catch` or `finally` answers, or that a function of `Promise` makes. It does not see one that an `async` function or `new Promise` makes and that the script then drops ([#1267](https://github.com/yuroyami/KitePDF/issues/1267)).
 - Each callback runs on its own: a listener, an `on` handler, a timer or an animation frame. The promise jobs that it queued run when it returns, before the next callback, as HTML does after each callback. A script's own `dispatchEvent` or `click()` runs the listeners at once, and their jobs wait until the script ends.
 - Timers that are due at the same time run in the order in which they fell due. A timer or a frame that an earlier callback cancels does not run.
 - An `on` handler is an entry in the list of listeners of its target, as in HTML. It takes its place when it is first set, keeps that place when it is set again, and leaves the list when it is set to null. A handler in the markup takes its place when the parser of a browser would make its element.
 - The code of an `on` attribute runs with the names of the document, the form of its control and the element in scope.
+- `matchMedia` answers as `@media` does in the style sheets of the chapter. A list gets `change` when the window takes a size that changes its answer. In both, `hover` and `any-hover` are `none`, `pointer` and `any-pointer` are `fine`, `prefers-reduced-motion` is `no-preference`, and `prefers-color-scheme` is `light`. A feature that KitePDF does not know never matches, and `not` of it does not either.
+- An element is a global by its `id`, and `document.quiz` is the form named `quiz`, as in a browser. A variable or a function of a script with the same name wins.
 - The window handlers of the body element, such as `onload`, belong to the window. `document.onreadystatechange` runs when the state of the document changes.
 
 **Changes to the chapter**
@@ -412,7 +425,8 @@ When a script changes its chapter, the chapter lays out again from the changed t
 - Text uses the metrics of the standard fonts, so `measureText` is near the value of a browser but not equal to it.
 - `ImageData`, `createImageData`, `getImageData` and `putImageData` read and write pixels, in `rgba-unorm8` or `rgba-float16`, and in sRGB or Display P3. The pixels come from `KiteRasterCanvas`, a rasterizer in plain Kotlin, so they are the same on every target. They keep each color multiplied by its alpha in 8 bits, so a value that a script writes reads back rounded as in Chromium.
 - `toDataURL` and `toBlob` make a PNG, or a JPEG when the script asks for one. Any other type makes a PNG.
-- Text reads back only when the host passes `fontOutlines` to `EpubScriptRunner`, for example the outlines of the canvas that the app draws with. Without it, text reads back blank, but the page still shows it.
+- A canvas whose drawings with operations such as `lighter` or `xor` nest too deep becomes one image, so it then draws as pixels and not as shapes.
+- Text reads back, and stays when a canvas becomes one image, only when the host passes `fontOutlines` to `EpubScriptRunner`, for example the outlines of the canvas that the app draws with. Without it, text reads back blank, but the page still shows it.
 - An `<img>` loads its picture as in a browser. Setting `src` makes it pending, and a later task fires `load` with its natural size, or `error` for a file that is missing or does not decode. The images of a chapter load before the `load` event of the window. `decode()` waits for the load. A canvas draws nothing of an image that has not loaded.
 
 **Origin, location and navigation**

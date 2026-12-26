@@ -67,6 +67,12 @@ internal class PdfScriptHost(
 
     internal class EventResult(val rc: Boolean, val value: String, val change: String)
 
+    /** The promise that a script ended with, while the script side takes it (#1267). */
+    internal var result: Any? = null
+
+    /** Told what a promise that nothing handles was rejected with, as text. */
+    internal var rejected: (String) -> Unit = {}
+
     /**
      * Sets what an event leaves when its script never reports: one that does not compile, or that
      * the engine stops, which skips every `finally` (#751). The event's own values stand then.
@@ -102,6 +108,8 @@ internal class PdfScriptHost(
         engine.defineFunction("__kite.links") { args -> links(args.int(0)) }
         engine.defineFunction("__kite.ocgs") { ocgs() }
         engine.defineFunction("__kite.wordQuads") { args -> wordQuads(args.int(0), args.int(1)) }
+        engine.defineFunction("__kite.result") { result }
+        engine.defineFunction("__kite.rejected") { args -> rejected(args.str(0)); null }
         engine.defineFunction("__kite.console") { args -> hooks.onConsole(args.str(0)); null }
         engine.defineFunction("__kite.alert") { args -> alert(args.map(0)).toDouble() }
         engine.defineFunction("__kite.response") { args -> response(args.map(0)) }

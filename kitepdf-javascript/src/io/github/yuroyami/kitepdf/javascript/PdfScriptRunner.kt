@@ -255,6 +255,7 @@ public class PdfScriptRunner(
         ),
     ).also { host ->
         host.clock = { now() }
+        host.rejected = { recordFailure(KiteScriptException("unhandled rejection: $it")) }
         host.valueChanged = ::noteChange
         host.timersChanged = { timerLock.withLock { timerListeners.toList() }.forEach { it() } }
     }
@@ -1105,7 +1106,7 @@ public class PdfScriptRunner(
         }
         evaluationDepth++
         return try {
-            if (pausing) {
+            val answer = if (pausing) {
                 pausedRuns++
                 try {
                     engine.evaluatePausing(source, name)
@@ -1115,6 +1116,13 @@ public class PdfScriptRunner(
             } else {
                 engine.evaluate(source, name)
             }
+            host.result = engine.lastPromise
+            try {
+                if (host.result != null) engine.evaluate("__kiteWatchResult()", name)
+            } finally {
+                host.result = null
+            }
+            answer
         } catch (e: KiteScriptException) {
             recordFailure(e)
             null

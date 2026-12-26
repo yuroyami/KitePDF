@@ -19,10 +19,19 @@ internal class CanvasClip(val path: KitePath, val evenOdd: Boolean)
  * deeper. A composite operation that needs what is already drawn as an image folds the chunks
  * into one group first.
  *
+ * The operations that fold nest the content one step deeper each time, and the SVG painter draws
+ * nothing past a depth of its own. [depth] counts the steps, so that [CanvasContext] turns the
+ * content into pixels before it gets that deep (#1245). [clipImage] draws the area that many clips
+ * leave as an image, and answers its href.
+ *
+ * After that the content is one image and what a script draws over it. A composite operation then
+ * works on the pixels themselves, so [replaceWith] takes a function that makes the image, and calls
+ * it only when the content is read as SVG or drawn on.
+ *
  * An element is never changed once a snapshot holds it, so the layout may keep a snapshot while a
  * script goes on drawing.
  */
-internal class CanvasBitmap(var width: Int, var height: Int) {
+internal class CanvasBitmap(var width: Int, var height: Int, private val clipImage: (List<CanvasClip>) -> String) {
 
     private class Chunk(val items: ArrayList<KiteXmlNode.Element>, val erasersFrom: Int)
 
@@ -35,11 +44,26 @@ internal class CanvasBitmap(var width: Int, var height: Int) {
     private var nextId = 0
     private var blends = false
 
+    /** Makes the image that is the whole content, until something needs it. */
+    private var late: (() -> String)? = null
+
+    /** Whether the content is an image, which `clear` ends, and not only shapes. */
+    var isPixels: Boolean = false
+        private set
+
+    /** How deep each definition is, by its id, with what it refers to. */
+    private val defDepths = HashMap<String, Int>()
+    private val clipMasks = HashMap<CanvasClip, String>()
+
+    /** How deep the content nests, through the definitions that it refers to. */
+    var depth: Int = 0
+        private set
+
     /** Moves on every change, so the page knows to paint the canvas again. */
     var version: Int = 0
         private set
 
-    val isBlank: Boolean get() = chunks.isEmpty()
+    val isBlank: Boolean get() = chunks.isEmpty() && late == null
 
     /** A fresh id inside this canvas. */
     fun id(): String = "k${nextId++}"
@@ -49,6 +73,7 @@ internal class CanvasBitmap(var width: Int, var height: Int) {
         val id = id()
         el.attrs = el.attrs + ("id" to id)
         defs.add(el)
+        defDepths[id] = depthOf(el)
         return id
     }
 
@@ -60,23 +85,41 @@ internal class CanvasBitmap(var width: Int, var height: Int) {
         openGroup = null
         openClip = null
         clipIds.clear()
+        clipMasks.clear()
+        defDepths.clear()
+        depth = 0
+        late = null
+        isPixels = false
         blends = false
         version++
     }
 
     /**
-     * Replaces everything with the image at [href], which covers the canvas pixel for pixel, as
-     * `putImageData` leaves it (#610).
+     * Replaces everything with an image that covers the canvas pixel for pixel, as `putImageData`
+     * leaves it (#610). [image] makes it and answers its href, at the latest when the next drawing comes.
      */
-    fun replaceWith(href: String) {
+    fun replaceWith(image: () -> String) {
         clear()
-        draw(
-            element(
-                "image", "href" to href, "x" to "0", "y" to "0", "width" to "$width", "height" to "$height",
-                "preserveAspectRatio" to "none",
-            ),
-            emptyList(),
+        late = image
+        isPixels = true
+    }
+
+    /** Puts the image of [replaceWith] into the content, under what is drawn next. */
+    private fun settle() {
+        val href = (late ?: return)()
+        late = null
+        val image = element(
+            "image", "href" to href, "x" to "0", "y" to "0", "width" to "$width", "height" to "$height",
+            "preserveAspectRatio" to "none",
         )
+        chunks.add(Chunk(arrayListOf(image), erasers.size))
+        depth = 1
+    }
+
+    /** [el] on a canvas of its own with the definitions of this one, to draw it alone. */
+    fun alone(el: KiteXmlNode.Element): KiteXmlNode.Element = root().also { svg ->
+        svg.children.add(element("defs").also { it.children.addAll(defs) })
+        svg.children.add(el)
     }
 
     /** Adds to [out] the href of each `<image>` of this canvas that names a canvas image. */
@@ -89,8 +132,29 @@ internal class CanvasBitmap(var width: Int, var height: Int) {
     /** Notes that a drawing blends with what is under it, so the canvas paints as an isolated group. */
     fun noteBlend() { blends = true }
 
+    /** How deep [el] nests, itself included, through the definitions that it refers to. */
+    private fun depthOf(el: KiteXmlNode.Element): Int {
+        // Another canvas drawn here brings its own definitions, which come before what uses them.
+        if (el.tag == "defs") {
+            for (d in el.children) if (d is KiteXmlNode.Element) d.attrs["id"]?.let { defDepths[it] = depthOf(d) }
+            return 0
+        }
+        var deepest = 0
+        for (c in el.children) if (c is KiteXmlNode.Element) deepest = maxOf(deepest, depthOf(c))
+        for ((name, value) in el.attrs) {
+            val id = when {
+                name == "href" && value.startsWith("#") -> value.substring(1)
+                "url(#" in value -> value.substringAfter("url(#").substringBefore(')')
+                else -> continue
+            }
+            deepest = maxOf(deepest, defDepths[id] ?: 0)
+        }
+        return deepest + 1
+    }
+
     /** Draws [el] over what is there, inside [clip]. */
     fun draw(el: KiteXmlNode.Element, clip: List<CanvasClip>) {
+        settle()
         val chunk = chunks.lastOrNull()?.takeIf { it.erasersFrom == erasers.size }
             ?: Chunk(ArrayList(), erasers.size).also { chunks.add(it); openGroup = null; openClip = null }
         if (clip.isEmpty()) {
@@ -99,6 +163,12 @@ internal class CanvasBitmap(var width: Int, var height: Int) {
             openClip = null
         } else if (clip === openClip && openGroup != null) {
             openGroup!!.children.add(el)
+        } else if (clip.size > MAX_CLIPS) {
+            val g = maskedByClips(clip)
+            g.children.add(el)
+            chunk.items.add(g)
+            openGroup = g
+            openClip = clip
         } else {
             var outer: KiteXmlNode.Element? = null
             var inner: KiteXmlNode.Element? = null
@@ -112,6 +182,7 @@ internal class CanvasBitmap(var width: Int, var height: Int) {
             openGroup = inner
             openClip = clip
         }
+        depth = maxOf(depth, depthOf(el) + clip.size.coerceAtMost(MAX_CLIPS))
         version++
     }
 
@@ -120,6 +191,7 @@ internal class CanvasBitmap(var width: Int, var height: Int) {
         val all = fold()
         chunks = ArrayList()
         erasers = ArrayList()
+        depth = 0
         draw(el, clip)
         if (all != null) draw(all, emptyList())
     }
@@ -129,8 +201,12 @@ internal class CanvasBitmap(var width: Int, var height: Int) {
      * a mask of white with it on top keeps the rest (`destination-out`, `clearRect`).
      */
     fun erase(silhouette: KiteXmlNode.Element, clip: List<CanvasClip>) {
+        settle()
         if (chunks.isEmpty()) return
-        erasers.add(wrapClip(silhouette, clip))
+        val eraser = wrapClip(silhouette, clip)
+        erasers.add(eraser)
+        // The mask around the content that it erases is one step more.
+        depth = maxOf(depth, depthOf(eraser)) + if (erasers.size == 1) 1 else 0
         openGroup = null
         openClip = null
         version++
@@ -147,15 +223,35 @@ internal class CanvasBitmap(var width: Int, var height: Int) {
         erasers = ArrayList()
         openGroup = null
         openClip = null
+        depth = 0
         compose(all)?.let { draw(it, emptyList()) }
         version++
     }
 
     /** Wraps [el] in one group for each clip of [clip]. */
     fun wrapClip(el: KiteXmlNode.Element, clip: List<CanvasClip>): KiteXmlNode.Element {
+        if (clip.size > MAX_CLIPS) return maskedByClips(clip).also { it.children.add(el) }
         var out = el
         for (c in clip.asReversed()) out = element("g", "clip-path" to "url(#${clipId(c)})").also { it.children.add(out) }
         return out
+    }
+
+    /**
+     * An empty group masked by the area that all of [clip] leaves, drawn as one image, for more clips
+     * than groups can nest. The last clip of a list names the list, as a context only ever adds one.
+     */
+    private fun maskedByClips(clip: List<CanvasClip>): KiteXmlNode.Element {
+        val id = clipMasks.getOrPut(clip.last()) {
+            val mask = element(
+                "mask", "maskUnits" to "userSpaceOnUse", "maskContentUnits" to "userSpaceOnUse",
+                "x" to "0", "y" to "0", "width" to "$width", "height" to "$height", "style" to "mask-type:alpha",
+            )
+            mask.children.add(
+                element("image", "href" to clipImage(clip), "x" to "0", "y" to "0", "width" to "$width", "height" to "$height", "preserveAspectRatio" to "none"),
+            )
+            define(mask)
+        }
+        return element("g", "mask" to "url(#$id)")
     }
 
     private fun clipId(c: CanvasClip): String = clipIds.getOrPut(c) {
@@ -188,6 +284,7 @@ internal class CanvasBitmap(var width: Int, var height: Int) {
 
     /** The content folded for good: its masks join the definitions. */
     private fun fold(): KiteXmlNode.Element? {
+        settle()
         val masks = ArrayList<KiteXmlNode.Element>()
         val g = fold(masks, "f${nextId++}m")
         defs.addAll(masks)
@@ -201,14 +298,13 @@ internal class CanvasBitmap(var width: Int, var height: Int) {
     fun snapshot(): KiteXmlNode.Element {
         openGroup = null
         openClip = null
-        val root = element(
-            "svg", "xmlns" to SVG_NS, "width" to "$width", "height" to "$height",
-            "viewBox" to "0 0 $width $height", "preserveAspectRatio" to "none",
-        )
-        val content = content()
-        if (content != null) root.children.add(content)
-        return root
+        return root().also { svg -> content()?.let { svg.children.add(it) } }
     }
+
+    private fun root(): KiteXmlNode.Element = element(
+        "svg", "xmlns" to SVG_NS, "width" to "$width", "height" to "$height",
+        "viewBox" to "0 0 $width $height", "preserveAspectRatio" to "none",
+    )
 
     /**
      * The content as one group with its definitions inside, clipped to the canvas, for drawing
@@ -217,6 +313,7 @@ internal class CanvasBitmap(var width: Int, var height: Int) {
     fun copyFor(prefix: String): KiteXmlNode.Element? = content()?.let { rename(it, prefix) }
 
     private fun content(): KiteXmlNode.Element? {
+        settle()
         if (chunks.isEmpty()) return null
         val masks = ArrayList<KiteXmlNode.Element>()
         val body = fold(masks, "s") ?: return null
@@ -235,6 +332,9 @@ internal class CanvasBitmap(var width: Int, var height: Int) {
 
     companion object {
         const val SVG_NS = "http://www.w3.org/2000/svg"
+
+        /** The clips that become groups, one in the other. More of them become one mask. */
+        private const val MAX_CLIPS = 4
 
         fun element(tag: String, vararg attrs: Pair<String, String>): KiteXmlNode.Element =
             KiteXmlNode.Element(tag, linkedMapOf(*attrs))

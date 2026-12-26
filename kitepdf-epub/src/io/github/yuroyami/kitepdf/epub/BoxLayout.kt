@@ -17,6 +17,7 @@ import io.github.yuroyami.kitepdf.epub.css.CssVAlign
 import io.github.yuroyami.kitepdf.epub.css.DecorationLine
 import io.github.yuroyami.kitepdf.epub.css.Display
 import io.github.yuroyami.kitepdf.epub.css.Edge
+import io.github.yuroyami.kitepdf.epub.css.FieldLine
 import io.github.yuroyami.kitepdf.epub.css.WritingMode
 import io.github.yuroyami.kitepdf.epub.css.Emphasis
 import io.github.yuroyami.kitepdf.epub.css.Direction
@@ -818,7 +819,7 @@ internal class BoxLayout(
         var lines = lay(box.runs)
         // A nowrap run holds its line only while the line fits: past the content box of a
         // reflowable page it wraps as normal text (#1039). An inline-block's own runs stay whole.
-        if (fitToWidth && box.runs.any { it.noWrap && it.box == null && it.block == null } &&
+        if (fitToWidth && box.style.fieldLine == null && box.runs.any { it.noWrap && it.box == null && it.block == null } &&
             lines.any { overflows(it, contentLeft, contentW) }
         ) {
             while (activeFloats.size > floatsAround) activeFloats.removeAt(activeFloats.lastIndex)
@@ -2430,6 +2431,18 @@ internal class BoxLayout(
         return IntArray(lines.size) { i -> (if (i + 1 < lines.size) starts[i + 1] else total) - starts[i] }
     }
 
+    /** The origins of the text of [runs], one after the other, or null when none has any (#1262). */
+    private fun originsOf(runs: List<InlineRun>): IntArray? {
+        if (runs.none { it.origins != null }) return null
+        val out = IntArray(runs.sumOf { codePointCount(it.text) }) { -1 }
+        var at = 0
+        for (run in runs) {
+            run.origins?.copyInto(out, at)
+            at += codePointCount(run.text)
+        }
+        return out
+    }
+
     /** Where each of [lines] starts in its block's text of [total] code points, as [sourceLengths] counts (#944). */
     private fun sourceStarts(lines: List<List<Cell>>, total: Int): IntArray {
         val starts = IntArray(lines.size)
@@ -2650,6 +2663,7 @@ internal class BoxLayout(
             lengths[i] += delta
             lengths[i - 1] -= delta
         }
+        val origins = originsOf(runs)
         val visualLines = bidiLines(cellLines, baseLevel) // logical → visual order (UAX #9)
         val out = ArrayList<PositionedLine>(cellLines.size)
         visualLines.forEachIndexed { i, cells ->
@@ -2675,7 +2689,10 @@ internal class BoxLayout(
                 lineAlign == TextAlign.JUSTIFY && interiorSpaces == 0 && justifyCjk(cells, slack)
             // A justified line that cannot stretch sits at the start edge, the right one in
             // right-to-left text (#572).
+            val past = lineWidth + firstIndent - lineAvail
             val alignOffset = when {
+                // The line of a text field that is wider than the field goes past its start or its end (#1423).
+                style.fieldLine != null && past > 0.0 -> if ((style.fieldLine == FieldLine.END) != rtl) -past else 0.0
                 stretched -> 0.0
                 lineAlign == TextAlign.RIGHT -> slack
                 lineAlign == TextAlign.CENTER -> slack / 2
@@ -2700,7 +2717,7 @@ internal class BoxLayout(
                 val m = boxes.getValue(b)
                 shiftSubtree(b, x + m.marginLeft - b.x, y + ascent - m.raise - m.above - b.y)
             }
-            out.add(PositionedLine(placed, y, lineHeight, ascent, images, lengths[i], ends[i], maths, starts[i], blocks.map { it.second }).also {
+            out.add(PositionedLine(placed, y, lineHeight, ascent, images, lengths[i], ends[i], maths, starts[i], blocks.map { it.second }, origins = origins).also {
                 it.readerPageStart = i in readerStarts
                 it.insetsHold = !hasFloats || floatInsets(contentLeft, contentW, y, y + lineHeight) == leftInset to rightInset
             })
@@ -3808,14 +3825,25 @@ internal class BoxLayout(
                 pendingSpaces = ArrayList()
                 while (true) {
                     val leading = if (line.isNotEmpty()) space else 0.0
-                    val w = cells.sumOf { it.width + it.padBefore + it.padAfter }
                     // Spaces at the end of the word may hang past the end of the line (#577).
                     val hang = cells.asReversed().takeWhile { isGap(it.cp) }.sumOf { it.width }
+                    val whole = line.isEmpty() && points.isEmpty() && !tok.overflowWrap && !tok.breakAll
+                    // What is left of a word of many lines is not added up to its end for each of them.
+                    fun width(): Double {
+                        val enough = if (whole || cells.size < LONG_WORD) Double.POSITIVE_INFINITY else lineAvail() - lineW - leading + hang + 1.0
+                        var sum = 0.0
+                        for (c in cells) { sum += c.width + c.padBefore + c.padAfter; if (sum > enough) break }
+                        return sum
+                    }
+                    var w = width()
                     if (startLine != null && line.isEmpty() && w > hang) {
                         val part = if (tok.breakAll) 1 else points.firstOrNull { it > 0 && it < cells.size }
-                        startLine(lines.size, if (part == null) w - hang else cells.subList(0, part).sumOf { it.width + it.padBefore + it.padAfter })
+                        val least = if (part == null) cells else cells.subList(0, part)
+                        startLine(lines.size, least.sumOf { it.width + it.padBefore + it.padAfter } - if (part == null) hang else 0.0)
+                        // The line may be a wider one now.
+                        w = width()
                     }
-                    if (lineW + leading + w - hang <= lineAvail() + FIT_SLACK || (line.isEmpty() && points.isEmpty() && !tok.overflowWrap && !tok.breakAll)) {
+                    if (lineW + leading + w - hang <= lineAvail() + FIT_SLACK || whole) {
                         if (dropsIn(t, cells, leading)) continue
                         if (line.isNotEmpty() && space > 0.0) { line.addAll(spaces); lineW += space }
                         line.addAll(cells); lineW += w
@@ -3862,7 +3890,7 @@ internal class BoxLayout(
                         val cut = if (tok.overflowWrap) longestFit(cells, lineAvail()) else 0
                         if (dropsIn(t, if (cut == 0) cells else cells.subList(0, cut), leading)) continue
                         if (cut == 0) {
-                            line.addAll(cells); lineW += w // unsplittable + nothing before: overflow rather than loop
+                            line.addAll(cells); lineW += cells.sumOf { it.width + it.padBefore + it.padAfter } // unsplittable + nothing before: overflow rather than loop
                             break
                         }
                         val prefix = cells.subList(0, cut)
@@ -4428,6 +4456,9 @@ internal class BoxLayout(
     private companion object {
         /** How much a shrink-to-fit width takes past its measure, so rounding does not wrap its last word (#851). */
         const val SHRINK_SLACK = 0.01
+
+        /** The cells from which a word is long enough that its width is added up only as far as a line goes. */
+        const val LONG_WORD = 1_000
 
         /** The ascent and descent of text whose face gives none, in ems (#852). */
         const val DEFAULT_ASCENT = 0.8

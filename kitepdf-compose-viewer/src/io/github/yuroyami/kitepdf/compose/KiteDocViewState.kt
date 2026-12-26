@@ -34,6 +34,7 @@ import io.github.yuroyami.kitepdf.PdfDocument
 import io.github.yuroyami.kitepdf.PdfFormField
 import io.github.yuroyami.kitepdf.PdfPage
 import io.github.yuroyami.kitepdf.core.KiteRectangle
+import io.github.yuroyami.kitepdf.core.KiteScriptControl
 import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -520,22 +521,27 @@ public class KiteDocViewState(
         groups
     }
 
-    /** Where each range of [highlights] is in this document's layout, found once a range (#944). */
-    private val rangeHitsCache = HashMap<KiteTextRange, KiteTextRangeHits?>()
+    /** Where a range was at the chapter [revision], with the content versions of its chapters then in [versions]. */
+    private class FoundRange(val revision: Int, val versions: List<Int>, val hits: KiteTextRangeHits?)
+
+    /** Where each range of [highlights] is in this document's layout, found once a range and state of its chapters (#944). */
+    private val foundRanges = HashMap<KiteTextRange, FoundRange>()
 
     /**
      * [range] in this layout, or null while a chapter it touches is not laid out yet, and for a
-     * range whose text is not in the book. The layout of a document never changes, so a range
-     * found once stays found.
+     * range whose text is not in the book. A range found once stays found until a script of the
+     * book changes a chapter it touches, which moves its words, or adds or takes them (#1309).
      */
     private fun rangeHits(range: KiteTextRange): KiteTextRangeHits? {
-        rangeHitsCache[range]?.let { return it }
-        if (rangeHitsCache.containsKey(range)) return null
+        val revision = chapterRevision
+        val found = foundRanges[range]
+        if (found != null && found.revision == revision) return found.hits
         val chapters = range.start.chapter..range.end.chapter
         // Reading the strip makes the marks wait for a chapter landing in it.
         if (items.isEmpty() || chapters.any { it !in 0 until document.chapterCount || !document.isChapterReady(it) }) return null
-        val hits = document.locate(range)
-        rangeHitsCache[range] = hits
+        val versions = chapters.map { if (document.pageCountIn(it) == 0) 0 else document.page(KiteLocation(it, 0)).contentVersion }
+        val hits = if (found != null && found.versions == versions) found.hits else document.locate(range)
+        foundRanges[range] = FoundRange(revision, versions, hits)
         return hits
     }
 
@@ -614,6 +620,50 @@ public class KiteDocViewState(
 
     /** The book's script handler, when the host gave the viewer one (#41). */
     internal var epubScripts: io.github.yuroyami.kitepdf.core.KiteScriptHandler? = null
+
+    /** The control of a book that the reader changes now, and the handler it belongs to (#1280). Written only on the composition's thread. */
+    internal var bookControl: BookControl? by mutableStateOf(null)
+
+    /** Waits until the scripts have every key the reader typed into [bookControl]. */
+    internal var bookInputSettled: (suspend () -> Unit)? = null
+
+    internal class BookControl(val handler: io.github.yuroyami.kitepdf.core.KiteScriptHandler, val control: KiteScriptControl, val serial: Int) {
+        /** What the reader typed while a script moved the focus here, which its input has not taken yet, oldest first (#1422). */
+        val waiting = kotlin.collections.ArrayDeque<String>()
+
+        /** The control that lost the focus to this one, whose input may still get a key. */
+        var before: String? = null
+    }
+
+    /** Shows the keyboard or the options of [control] after a tap, or neither for null. */
+    internal fun openBookControl(handler: io.github.yuroyami.kitepdf.core.KiteScriptHandler, control: KiteScriptControl?) {
+        bookControl = control?.let { BookControl(handler, it, (bookControl?.serial ?: 0) + 1) }
+    }
+
+    /** Opens [control], which a script gave the focus of the control [before], with the [keys] that the scripts have not seen. */
+    internal fun moveBookControl(handler: io.github.yuroyami.kitepdf.core.KiteScriptHandler, control: KiteScriptControl, before: String, keys: List<String>) {
+        openBookControl(handler, control)
+        bookControl?.let { it.before = before; it.waiting.addAll(keys) }
+    }
+
+    /** Closes the open control, whose input gives the scripts the last keys and the blur as it leaves. */
+    internal fun closeBookControl() {
+        bookControl = null
+    }
+
+    /** Takes what the scripts say of the open control now, and closes it for null. */
+    internal fun updateBookControl(key: String, control: KiteScriptControl?) {
+        val open = bookControl?.takeIf { it.control.key == key } ?: return
+        bookControl = control?.let { next ->
+            BookControl(open.handler, next, open.serial).also { it.before = open.before; it.waiting.addAll(open.waiting) }
+        }
+    }
+
+    /** Where the open control of a book is in the viewport, in pixels, or null while its page has no place. */
+    internal fun bookControlArea(): Rect? {
+        val control = bookControl?.control ?: return null
+        return displayRectToViewport(slotOf(control.location) ?: return null, control.rect)
+    }
 
     /**
      * The form field that has the caret, or null when none has. A viewer shows the platform

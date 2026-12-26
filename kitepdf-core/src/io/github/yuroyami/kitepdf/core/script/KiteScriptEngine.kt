@@ -30,6 +30,14 @@ public interface KiteScriptEngine : AutoCloseable {
     public suspend fun evaluatePausing(source: String, name: String = "<script>"): String? = evaluate(source, name)
 
     /**
+     * The promise that the script which ran last ended with, as the engine holds it, or null when
+     * it ended with anything else. A function of [defineFunction] can return it to a script of the
+     * same engine, which can then ask how it settles: the script itself may have left a rejection
+     * without a handler. The default answers null. The next script replaces it.
+     */
+    public val lastPromise: Any? get() = null
+
+    /**
      * Makes [function] callable from scripts under [name], which may be a dotted
      * path such as `app.alert`: missing objects on the way are created. Arguments
      * arrive as Kotlin values (String, Double, Boolean, List, Map or null), and

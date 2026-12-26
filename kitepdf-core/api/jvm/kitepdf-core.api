@@ -605,24 +605,66 @@ public final class io/github/yuroyami/kitepdf/core/KiteRole : java/lang/Enum {
 	public static fun values ()[Lio/github/yuroyami/kitepdf/core/KiteRole;
 }
 
+public final class io/github/yuroyami/kitepdf/core/KiteScriptControl {
+	public fun <init> (Ljava/lang/String;Lio/github/yuroyami/kitepdf/core/KiteScriptControl$Kind;Ljava/lang/String;Lio/github/yuroyami/kitepdf/core/KiteLocation;Lio/github/yuroyami/kitepdf/core/KiteRectangle;Ljava/lang/String;Ljava/lang/Integer;Ljava/util/List;ZLjava/lang/String;)V
+	public synthetic fun <init> (Ljava/lang/String;Lio/github/yuroyami/kitepdf/core/KiteScriptControl$Kind;Ljava/lang/String;Lio/github/yuroyami/kitepdf/core/KiteLocation;Lio/github/yuroyami/kitepdf/core/KiteRectangle;Ljava/lang/String;Ljava/lang/Integer;Ljava/util/List;ZLjava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getInputType ()Ljava/lang/String;
+	public final fun getKey ()Ljava/lang/String;
+	public final fun getKind ()Lio/github/yuroyami/kitepdf/core/KiteScriptControl$Kind;
+	public final fun getLabel ()Ljava/lang/String;
+	public final fun getLocation ()Lio/github/yuroyami/kitepdf/core/KiteLocation;
+	public final fun getMaxLength ()Ljava/lang/Integer;
+	public final fun getOptions ()Ljava/util/List;
+	public final fun getRect ()Lio/github/yuroyami/kitepdf/core/KiteRectangle;
+	public final fun getValue ()Ljava/lang/String;
+	public final fun isMultiple ()Z
+}
+
+public final class io/github/yuroyami/kitepdf/core/KiteScriptControl$Kind : java/lang/Enum {
+	public static final field Choice Lio/github/yuroyami/kitepdf/core/KiteScriptControl$Kind;
+	public static final field TextArea Lio/github/yuroyami/kitepdf/core/KiteScriptControl$Kind;
+	public static final field TextField Lio/github/yuroyami/kitepdf/core/KiteScriptControl$Kind;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lio/github/yuroyami/kitepdf/core/KiteScriptControl$Kind;
+	public static fun values ()[Lio/github/yuroyami/kitepdf/core/KiteScriptControl$Kind;
+}
+
+public final class io/github/yuroyami/kitepdf/core/KiteScriptControl$Option {
+	public fun <init> (Ljava/lang/String;ZZ)V
+	public synthetic fun <init> (Ljava/lang/String;ZZILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getLabel ()Ljava/lang/String;
+	public final fun isEnabled ()Z
+	public final fun isSelected ()Z
+}
+
 public abstract interface class io/github/yuroyami/kitepdf/core/KiteScriptHandler {
+	public fun attach (Lio/github/yuroyami/kitepdf/core/KiteDocument;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun blurControl (Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun chapterOpened (ILkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun chooseOptions (Ljava/lang/String;Ljava/util/List;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun focusedControl (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun getHasTimers ()Z
 	public fun onNavigate (Lkotlin/jvm/functions/Function1;)Lkotlin/jvm/functions/Function0;
 	public fun onTimersChanged (Lkotlin/jvm/functions/Function0;)Lkotlin/jvm/functions/Function0;
 	public fun prepare (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun pumpTimers (JLkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun tap (Lio/github/yuroyami/kitepdf/core/KitePage;DDLkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun typeText (Ljava/lang/String;Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 }
 
 public final class io/github/yuroyami/kitepdf/core/KiteScriptHandler$DefaultImpls {
+	public static fun attach (Lio/github/yuroyami/kitepdf/core/KiteScriptHandler;Lio/github/yuroyami/kitepdf/core/KiteDocument;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static fun blurControl (Lio/github/yuroyami/kitepdf/core/KiteScriptHandler;Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static fun chapterOpened (Lio/github/yuroyami/kitepdf/core/KiteScriptHandler;ILkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static fun chooseOptions (Lio/github/yuroyami/kitepdf/core/KiteScriptHandler;Ljava/lang/String;Ljava/util/List;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static fun focusedControl (Lio/github/yuroyami/kitepdf/core/KiteScriptHandler;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static fun getHasTimers (Lio/github/yuroyami/kitepdf/core/KiteScriptHandler;)Z
 	public static fun onNavigate (Lio/github/yuroyami/kitepdf/core/KiteScriptHandler;Lkotlin/jvm/functions/Function1;)Lkotlin/jvm/functions/Function0;
 	public static fun onTimersChanged (Lio/github/yuroyami/kitepdf/core/KiteScriptHandler;Lkotlin/jvm/functions/Function0;)Lkotlin/jvm/functions/Function0;
 	public static fun prepare (Lio/github/yuroyami/kitepdf/core/KiteScriptHandler;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static fun pumpTimers (Lio/github/yuroyami/kitepdf/core/KiteScriptHandler;JLkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static fun tap (Lio/github/yuroyami/kitepdf/core/KiteScriptHandler;Lio/github/yuroyami/kitepdf/core/KitePage;DDLkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static fun typeText (Lio/github/yuroyami/kitepdf/core/KiteScriptHandler;Ljava/lang/String;Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 }
 
 public final class io/github/yuroyami/kitepdf/core/KiteSearchHit {
@@ -3568,12 +3610,14 @@ public abstract interface class io/github/yuroyami/kitepdf/core/script/KiteScrip
 	public static synthetic fun evaluate$default (Lio/github/yuroyami/kitepdf/core/script/KiteScriptEngine;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Ljava/lang/String;
 	public fun evaluatePausing (Ljava/lang/String;Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static synthetic fun evaluatePausing$default (Lio/github/yuroyami/kitepdf/core/script/KiteScriptEngine;Ljava/lang/String;Ljava/lang/String;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+	public fun getLastPromise ()Ljava/lang/Object;
 }
 
 public final class io/github/yuroyami/kitepdf/core/script/KiteScriptEngine$DefaultImpls {
 	public static synthetic fun evaluate$default (Lio/github/yuroyami/kitepdf/core/script/KiteScriptEngine;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Ljava/lang/String;
 	public static fun evaluatePausing (Lio/github/yuroyami/kitepdf/core/script/KiteScriptEngine;Ljava/lang/String;Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static synthetic fun evaluatePausing$default (Lio/github/yuroyami/kitepdf/core/script/KiteScriptEngine;Ljava/lang/String;Ljava/lang/String;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+	public static fun getLastPromise (Lio/github/yuroyami/kitepdf/core/script/KiteScriptEngine;)Ljava/lang/Object;
 }
 
 public final class io/github/yuroyami/kitepdf/core/script/KiteScriptError {

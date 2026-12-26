@@ -400,22 +400,33 @@ function sharedElementMembers(proto) {
   proto.focus = function () { drain(focusSteps(wrap(idOf(this)))); };
   proto.blur = function () {
     var el = wrap(idOf(this));
-    if (document.__active !== el) return;
-    document.__active = null;
-    fireEvent(el, new FocusEvent('blur', { __proto__: null }));
-    fireEvent(el, new FocusEvent('focusout', { __proto__: null, bubbles: true }));
+    if (document.__active === el) drain(blurSteps());
   };
+}
+/* The element with the focus loses it: a control that the reader changed first reports it (HTML, 4.10.5.5; #1280). */
+function* blurSteps() {
+  var el = document.__active;
+  if (!el) return;
+  for (var c = changedSteps(el); !GeneratorNext(c).done;) yield;
+  if (document.__active !== el) return;
+  document.__active = null;
+  showEnd(el, false);
+  for (var a = dispatchSteps(el, trustEvent(new FocusEvent('blur', { __proto__: null }))); !GeneratorNext(a).done;) yield;
+  for (var b = dispatchSteps(el, trustEvent(new FocusEvent('focusout', { __proto__: null, bubbles: true }))); !GeneratorNext(b).done;) yield;
 }
 function* focusSteps(el) {
   if (document.__active === el) return;
   var before = document.__active;
+  if (before) for (var h = changedSteps(before); !GeneratorNext(h).done;) yield;
   document.__active = el;
+  if (before) showEnd(before, false);
+  showEnd(el, true);
   if (before && before !== el) {
-    for (var a = dispatchSteps(before, new FocusEvent('blur', { __proto__: null, relatedTarget: el })); !GeneratorNext(a).done;) yield;
-    for (var b = dispatchSteps(before, new FocusEvent('focusout', { __proto__: null, bubbles: true, relatedTarget: el })); !GeneratorNext(b).done;) yield;
+    for (var a = dispatchSteps(before, trustEvent(new FocusEvent('blur', { __proto__: null, relatedTarget: el }))); !GeneratorNext(a).done;) yield;
+    for (var b = dispatchSteps(before, trustEvent(new FocusEvent('focusout', { __proto__: null, bubbles: true, relatedTarget: el }))); !GeneratorNext(b).done;) yield;
   }
-  for (var c = dispatchSteps(el, new FocusEvent('focus', { __proto__: null, relatedTarget: before || null })); !GeneratorNext(c).done;) yield;
-  for (var d = dispatchSteps(el, new FocusEvent('focusin', { __proto__: null, bubbles: true, relatedTarget: before || null })); !GeneratorNext(d).done;) yield;
+  for (var c = dispatchSteps(el, trustEvent(new FocusEvent('focus', { __proto__: null, relatedTarget: before || null }))); !GeneratorNext(c).done;) yield;
+  for (var d = dispatchSteps(el, trustEvent(new FocusEvent('focusin', { __proto__: null, bubbles: true, relatedTarget: before || null }))); !GeneratorNext(d).done;) yield;
 }
 function* clickSteps(el) {
   if (el.__clicking) return;
@@ -448,6 +459,29 @@ function editableState(id) {
 
 /* HTMLElement, of HTML, 3.2.8. */
 function HTMLElement() { illegal('HTMLElement'); }
+/* The rendered text fragment of [text] for the node [id] (HTML, 3.2.7; #1258): its text, a br for each line break. */
+function renderedFragment(id, text) {
+  var docId = ownerDocId(id), fragment = madeBy(docId, K.createFragment()), start = 0;
+  function put(end) { if (end > start) K.insert(fragment.__id, K.createText(StringSubstring(text, start, end)), null); }
+  for (var i = 0; i < text.length; i++) {
+    var c = StringCharCodeAt(text, i);
+    if (c !== 10 && c !== 13) continue;
+    put(i);
+    if (c === 13 && StringCharCodeAt(text, i + 1) === 10) i++;
+    start = i + 1;
+    K.insert(fragment.__id, createElementId({ __proto__: null, ns: XHTML_NS, prefix: null, local: 'br' }), null);
+  }
+  put(text.length);
+  return fragment;
+}
+/* Joins the text node [id] with the text node after it, where both are text (HTML, 3.2.7). */
+function mergeNextText(id) {
+  if (id == null || K.kind(id) !== 3) return;
+  var next = siblingId(id, 1, false);
+  if (next == null || K.kind(next) !== 3) return;
+  K.replaceData(id, K.length(id), 0, K.text(next));
+  K.remove(K.parent(id), next);
+}
 HTMLElement.prototype = ObjectCreate(Element.prototype);
 sharedElementMembers(HTMLElement.prototype);
 reflectAll(HTMLElement.prototype, 'title lang dir:edir accessKey inert:b autocapitalize:eautocapitalize popover:epopover ' +
@@ -487,12 +521,20 @@ reflectAll(HTMLElement.prototype, 'title lang dir:edir accessKey inert:b autocap
     }
     return false;
   });
-  def(p, 'innerText', function () { return K.text(idOf(this)); }, function (v) { K.setText(idOf(this), v == null ? '' : domString(v)); });
-  def(p, 'outerText', function () { return K.text(idOf(this)); }, function (v) {
-    var el = wrap(idOf(this)), parent = K.parent(el.__id);
+  /* The text as the page shows it (HTML, 3.2.7; #1258). */
+  def(p, 'innerText', function () { return K.innerText(idOf(this)); }, function (v) {
+    insertNode(idOf(this), renderedFragment(idOf(this), v === null ? '' : domString(v)), null, 'innerText', true);
+  });
+  def(p, 'outerText', function () { return K.innerText(idOf(this)); }, function (v) {
+    var el = idOf(this), parent = K.parent(el);
     if (parent == null) throw new DOMException("Failed to set the 'outerText' property on 'HTMLElement': This element has no parent node.", 'NoModificationAllowedError');
-    insertNode(parent, textNode(v == null ? '' : domString(v)), el, 'outerText');
-    removeNode(parent, el, 'outerText');
+    var next = siblingId(el, 1, false), previous = siblingId(el, -1, false);
+    var made = idOf(renderedFragment(el, v === null ? '' : domString(v)));
+    if (K.child(made, false, false) == null) K.insert(made, K.createText(''), null);
+    strengthen(lookup(parent));
+    check(K.replace(parent, made, el), 'outerText');
+    if (next != null) mergeNextText(siblingId(next, -1, false));
+    mergeNextText(previous);
   });
   def(p, 'offsetWidth', function () { return MathRound(boxOf(this)[2]); });
   def(p, 'offsetHeight', function () { return MathRound(boxOf(this)[3]); });
@@ -709,10 +751,10 @@ var HTMLImageElement = elementInterface('HTMLImageElement', HTMLElement, 'alt sr
   def(p, 'y', function () { return MathRound(boxOf(this)[1]); });
   p.decode = function () {
     var r;
-    try { r = imageRequest(idOf(this)); } catch (e) { return rejected(e); }
+    try { r = imageRequest(idOf(this)); } catch (e) { return tracked(rejected(e)); }
     if (r.state === 'available') return resolved(undefined);
-    if (r.state !== 'pending') return rejected(new DOMException('The source image cannot be decoded.', 'EncodingError'));
-    return new Promise(function (resolve, reject) { ArrayPush(r.decoders, [resolve, reject]); });
+    if (r.state !== 'pending') return tracked(rejected(new DOMException('The source image cannot be decoded.', 'EncodingError')));
+    return tracked(new Promise(function (resolve, reject) { ArrayPush(r.decoders, [resolve, reject]); }));
   };
 });
 /* The window of a frame is another window's, which this one sees as a window of another origin,

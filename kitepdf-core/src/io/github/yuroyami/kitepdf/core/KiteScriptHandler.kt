@@ -31,6 +31,14 @@ public interface KiteScriptHandler {
     public suspend fun prepare() {}
 
     /**
+     * The viewer shows [document] from now on, another layout of the document whose scripts this runs,
+     * such as one at another font size. The scripts go on as they are, measure the new layout, and
+     * hear of a window of another size. A document over another book changes nothing. A viewer calls
+     * it when its document changes, before any call for the new one.
+     */
+    public suspend fun attach(document: KiteDocument) {}
+
+    /**
      * The reader reached a page of [chapter]: run its scripts, the first time only, then fire
      * `DOMContentLoaded` and `load`. A viewer calls this for a chapter that
      * [KiteDocument.isScripted] says has scripts.
@@ -45,6 +53,31 @@ public interface KiteScriptHandler {
      * A page that is not of the handler's document gets no click and returns false.
      */
     public suspend fun tap(page: KitePage, x: Double, y: Double): Boolean = false
+
+    /**
+     * The text field or list with the focus, when the reader can change it, or null. A viewer asks
+     * after each [tap], and shows its keyboard or its list of options (#1280).
+     */
+    public suspend fun focusedControl(): KiteScriptControl? = null
+
+    /**
+     * The reader changed the text of the control [key] to [text]. Unless a script prevents the
+     * `beforeinput` event, the control takes the text and an `input` event follows. Returns the
+     * control after the scripts ran, or null when it has the focus no more.
+     */
+    public suspend fun typeText(key: String, text: String): KiteScriptControl? = null
+
+    /**
+     * The reader chose the options at [indices] of the list [key]. When that changes the choice, the
+     * scripts get `input` and `change`. Returns the control as [typeText] does.
+     */
+    public suspend fun chooseOptions(key: String, indices: List<Int>): KiteScriptControl? = null
+
+    /**
+     * The control [key] loses the focus: the scripts get `change` when the reader changed its text,
+     * then `blur`. Does nothing when the focus is on another control.
+     */
+    public suspend fun blurControl(key: String) {}
 
     /**
      * Runs the timers and animation frames that scripts set and that are due, and answers how

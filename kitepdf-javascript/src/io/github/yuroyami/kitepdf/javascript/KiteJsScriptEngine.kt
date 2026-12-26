@@ -6,6 +6,7 @@ import io.github.yuroyami.kitejs.api.JsException
 import io.github.yuroyami.kitejs.api.JsObject
 import io.github.yuroyami.kitejs.api.JsScript
 import io.github.yuroyami.kitejs.api.JsSyntaxError
+import io.github.yuroyami.kitejs.api.JsValue
 import io.github.yuroyami.kitejs.api.KiteJs
 import io.github.yuroyami.kitejs.api.function
 import io.github.yuroyami.kitejs.api.obj
@@ -72,13 +73,24 @@ public class KiteJsScriptEngine(
 
     override fun evaluate(source: String, name: String): String? = guarded(name) {
         val value = if (source.length >= MIN_CACHED_SOURCE) script(source, name).run() else js.evaluate(source, name)
-        if (value.isNullish) null else value.asString()
+        result(value)
+    }
+
+    override var lastPromise: Any? = null
+        private set
+
+    /** What a script ended with, as text, keeping it when it is a promise. */
+    private fun result(value: JsValue): String? {
+        lastPromise = null
+        if (value.isNullish) return null
+        // Any object can call itself so. Whoever asks for a promise calls the built-in then on it.
+        return value.asString().also { if (it == PROMISE_TEXT) lastPromise = value }
     }
 
     /** On the web, with WebAssembly stack switching, a long script pauses about once a frame (#489). */
     override suspend fun evaluatePausing(source: String, name: String): String? = guarded(name) {
         val value = if (source.length >= MIN_CACHED_SOURCE) script(source, name).runPausing() else js.evaluatePausing(source, name)
-        if (value.isNullish) null else value.asString()
+        result(value)
     }
 
     /**
@@ -197,6 +209,9 @@ public class KiteJsScriptEngine(
     public companion object {
         /** Sources at least this long keep their bytecode for the other engines of the process (#555). */
         private const val MIN_CACHED_SOURCE = 32 * 1024
+
+        /** What a promise is as text. */
+        private const val PROMISE_TEXT = "[object Promise]"
 
         /** How many large scripts one engine keeps compiled to run again (#837). */
         private const val MAX_ENGINE_SCRIPTS = 16

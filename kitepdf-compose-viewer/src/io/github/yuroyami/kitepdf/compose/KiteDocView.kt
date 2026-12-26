@@ -381,6 +381,8 @@ public fun KiteDocView(
     // A field that has the caret when the view leaves commits what the reader typed and lets go
     // of the caret, even when its input never took the focus (#365).
     DisposableEffect(state) { onDispose { state.blurFocusedField() } }
+    // So does a control of a book, also when the book loses its scripts (#1280).
+    DisposableEffect(state, epubScripts) { onDispose { state.closeBookControl() } }
     // A second view of one state overwrites the first one's adapter, zoom range and geometry (#656).
     DisposableEffect(state) {
         state.attachedViews++
@@ -411,6 +413,9 @@ public fun KiteDocView(
         // Without scripts the book still takes the fragment the reader goes to, for `:target` (#550).
         val handler = epubScripts ?: return@LaunchedEffect state.followChapters(book, null, scriptLane)
         scriptCall("prepare", Unit) { handler.prepare() }
+        // The scripts go on over a new layout of their book, such as one at another font size (#1271).
+        withContext(scriptLane) { scriptCall("attach", Unit) { handler.attach(book) } }
+        backOnComposeThread()
         preparedEpubScripts = handler
         val stop = handler.onNavigate { href ->
             tapScope.launch { followOverlayLink(state, tapScope, currentLinkTap, state.currentPage, href, KiteRectangle(0.0, 0.0, 0.0, 0.0)) }
@@ -440,14 +445,21 @@ public fun KiteDocView(
             state.clearSelection()
             val scripted = scriptedTap(state, currentEpubScripts, offset)
             if (scripted == null) {
+                state.closeBookControl()
                 tapMotion(state, tapScope, offset, scripted = false) { started -> tapAsUsual(offset, started) }
             } else {
                 // The scripts see the tap first; a link there is followed only when none prevented it (#41).
                 val (handler, page, point) = scripted
                 tapScope.launch {
-                    val prevented = withContext(scriptLane) { scriptCall("tap", false) { handler.tap(page, point.x.toDouble(), point.y.toDouble()) } }
+                    // The keys that the reader typed before the tap reach the scripts before it.
+                    state.bookInputSettled?.invoke()
+                    val (prevented, control) = withContext(scriptLane) {
+                        val prevented = scriptCall("tap", false) { handler.tap(page, point.x.toDouble(), point.y.toDouble()) }
+                        prevented to scriptCall("focusedControl", null) { handler.focusedControl() }
+                    }
                     state.epubScriptsRan()
                     backOnComposeThread()
+                    state.openBookControl(handler, control)
                     // The scripts' own clock starts the animations that wait for a tap (#1378).
                     if (!prevented) tapAsUsual(offset, started = false)
                 }
@@ -476,7 +488,7 @@ public fun KiteDocView(
             .focusRequester(keyFocus)
             .onKeyEvent { event ->
                 // A field with the caret keeps its keys, even the ones it does not use.
-                if (state.focusedField != null || state.choiceField != null) return@onKeyEvent false
+                if (state.focusedField != null || state.choiceField != null || state.bookControl != null) return@onKeyEvent false
                 val action = keyAction(event, layout, direction, paging = userScrollEnabled, zooming = zoomSpec.pinchEnabled)
                     ?: return@onKeyEvent false
                 tapScope.launch { action(state) }
@@ -495,6 +507,7 @@ public fun KiteDocView(
         // The keyboard input of the field with the caret: inside this box, so the host's layout
         // never sees it, and first, so the pages above it take every tap (#362).
         KiteFormInput(state, scripts, scriptLane)
+        KiteBookTextInput(state, scriptLane)
         if (state.itemCount > 0) {
             // A new state gets a new layout, containers and all, so nothing of the old document's
             // strip reaches the new one's pages (#346).
@@ -533,6 +546,8 @@ public fun KiteDocView(
             }
         }
         KiteChoiceInput(state, scripts)
+        KiteBookFocusRing(state)
+        KiteBookChoice(state, scriptLane)
         overlay?.invoke(this, state)
         KiteExternalLinkPrompt(state)
     }

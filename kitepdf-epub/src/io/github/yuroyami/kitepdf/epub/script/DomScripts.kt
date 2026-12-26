@@ -21,6 +21,7 @@ var scriptsMade = 0;
 function scriptElementsAt(id) { return K.scripts(id); }
 /* Marks the scripts that markup parsing put at and under [id], and in the templates there, as started, so none of them runs. */
 function markMarkupScripts(id) {
+  noteNames();
   var list = K.scripts(id, true);
   for (var i = 0; i < list.length; i++) if (!MapHas(startedScripts, list[i])) MapSet(startedScripts, list[i], true);
 }
@@ -75,7 +76,7 @@ function runScriptCode(id, code) {
   if (code == null) return;
   var before = document.__script;
   hidden(document, '__script', wrap(id));
-  try { globalEval(code[1]); } catch (e) { report(e, code[0]); } finally { hidden(document, '__script', before); }
+  try { tracked(globalEval(code[1])); } catch (e) { report(e, code[0]); } finally { hidden(document, '__script', before); }
 }
 /* Runs every script load still waiting, as the window's load event waits for them (HTML, 4.12.1.1). */
 function* pendingScriptSteps() {

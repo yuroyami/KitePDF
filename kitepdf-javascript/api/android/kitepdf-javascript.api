@@ -18,8 +18,12 @@ public final class io/github/yuroyami/kitepdf/javascript/EpubScriptRunner : io/g
 	public static final field LIVE_CHAPTERS I
 	public fun <init> (Lio/github/yuroyami/kitepdf/epub/EpubDocument;Lio/github/yuroyami/kitepdf/javascript/EpubScriptPolicy;Lkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function0;Ljava/lang/String;Lkotlin/jvm/functions/Function2;)V
 	public synthetic fun <init> (Lio/github/yuroyami/kitepdf/epub/EpubDocument;Lio/github/yuroyami/kitepdf/javascript/EpubScriptPolicy;Lkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function0;Ljava/lang/String;Lkotlin/jvm/functions/Function2;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun attach (Lio/github/yuroyami/kitepdf/core/KiteDocument;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun blurControl (Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun chapterOpened (ILkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun chooseOptions (Ljava/lang/String;Ljava/util/List;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun close ()V
+	public fun focusedControl (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun getDocument ()Lio/github/yuroyami/kitepdf/epub/EpubDocument;
 	public final fun getFailures ()Ljava/util/List;
 	public fun getHasTimers ()Z
@@ -29,6 +33,7 @@ public final class io/github/yuroyami/kitepdf/javascript/EpubScriptRunner : io/g
 	public fun prepare (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun pumpTimers (JLkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun tap (Lio/github/yuroyami/kitepdf/core/KitePage;DDLkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun typeText (Ljava/lang/String;Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 }
 
 public final class io/github/yuroyami/kitepdf/javascript/EpubScriptRunner$Companion {
@@ -49,6 +54,7 @@ public final class io/github/yuroyami/kitepdf/javascript/KiteJsScriptEngine : io
 	public fun evaluate (Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;
 	public fun evaluatePausing (Ljava/lang/String;Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun getInstructionBudget ()I
+	public fun getLastPromise ()Ljava/lang/Object;
 }
 
 public final class io/github/yuroyami/kitepdf/javascript/KiteJsScriptEngine$Companion {

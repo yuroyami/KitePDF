@@ -46,4 +46,19 @@ class OffsetParentTest {
             "<p><i id=\"f\">x <span style=\"float:right\">y<br/>z<br/>w</span></i></p>"
         assertEquals(listOf("true true true"), logOf(scripted(markup, script)))
     }
+
+    /** Each read ran the cascade of every element above, so a script went past its time in a chapter that nests its text deep. */
+    @Test
+    fun a_script_measures_every_paragraph_of_a_deep_chapter(): TestResult = scriptTest {
+        val rules = (0 until 600).joinToString("") { ".c$it div, div .d$it { margin-top: 1px }" }
+        val markup = "<style>$rules</style>" + "<div>".repeat(100) + "<p>x</p>".repeat(1_000) + "</div>".repeat(100)
+        val script = """
+            var all = document.querySelectorAll('p'), down = 0;
+            for (var i = 0; i < all.length; i++) if (all[i].offsetTop >= 0) down++;
+            log(down);
+            var before = all[1].offsetLeft; document.body.style.paddingLeft = '40px'; log(all[1].offsetLeft - before);
+            all[1].parentNode.style.position = 'relative'; log(all[1].offsetParent === all[1].parentNode); all[1].parentNode.style.display = 'none'; log(all[1].offsetParent);
+        """.trimIndent()
+        assertEquals(listOf("1000", "40", "true", "null"), logOf(scripted(markup, script), policy = patient))
+    }
 }

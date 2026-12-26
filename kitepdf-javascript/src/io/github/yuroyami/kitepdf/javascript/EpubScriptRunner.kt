@@ -1,6 +1,8 @@
 package io.github.yuroyami.kitepdf.javascript
 
+import io.github.yuroyami.kitepdf.core.KiteDocument
 import io.github.yuroyami.kitepdf.core.KiteLock
+import io.github.yuroyami.kitepdf.core.KiteScriptControl
 import io.github.yuroyami.kitepdf.core.font.FontSpec
 import io.github.yuroyami.kitecanvas.vector.KitePath
 import io.github.yuroyami.kitepdf.core.script.KiteScriptEngine
@@ -81,13 +83,18 @@ public class EpubScriptPolicy(
  *   with it. Without it, text reads back as blank.
  */
 public class EpubScriptRunner(
-    public val document: EpubDocument,
+    document: EpubDocument,
     public val policy: EpubScriptPolicy = EpubScriptPolicy(),
     private val onConsole: (level: String, message: String) -> Unit = { _, _ -> },
     private val clock: (() -> Long)? = null,
     private val instanceKey: String? = null,
     private val fontOutlines: ((text: String, font: FontSpec) -> KitePath?)? = null,
 ) : EpubScriptHandler, AutoCloseable {
+
+    /** The document whose layout the scripts measure: the one the runner was made with, or the last that [attach] took. */
+    @kotlin.concurrent.Volatile
+    public var document: EpubDocument = document
+        private set
 
     private val startMark = kotlin.time.TimeSource.Monotonic.markNow()
     private fun now(): Long = clock?.invoke() ?: startMark.elapsedNow().inWholeMilliseconds
@@ -136,6 +143,19 @@ public class EpubScriptRunner(
     /** Loads the engine, which on JavaScript and WebAssembly has to happen before the first script. */
     override suspend fun prepare(): Unit = KiteJsScriptEngine.load()
 
+    /**
+     * Moves the scripts to [document], another layout of the same book, as `EpubDocument.withSettings`
+     * gives one: they keep their state, measure the new layout, and get a `resize` event when their
+     * window has another size (#1271). `KiteDocView` calls it when its state gets such a document.
+     */
+    override suspend fun attach(document: KiteDocument) {
+        if (!policy.enabled || document === this.document) return
+        call(cancellable = false) {
+            it.attach(document)
+            this.document = it.document
+        }
+    }
+
     override suspend fun chapterOpened(chapter: Int) {
         if (!policy.enabled) return
         // The scripts of a chapter run once, and a tap and a timer need all of them, so a cancelled
@@ -145,10 +165,30 @@ public class EpubScriptRunner(
 
     override suspend fun tap(page: io.github.yuroyami.kitepdf.core.KitePage, x: Double, y: Double): Boolean {
         if (!policy.enabled) return false
+        if (page !is EpubPage || !page.document.sharesBookWith(document)) return false
         // The tap runs the scripts of a chapter that nothing opened yet, and those run to their end
         // although the caller is cancelled, as in chapterOpened (#1244).
-        if (page is EpubPage) call(cancellable = false) { it.chapterOpened(page.chapter) }
+        call(cancellable = false) { it.chapterOpened(page.chapter) }
         return call { it.tap(page, x, y) } ?: false
+    }
+
+    override suspend fun focusedControl(): KiteScriptControl? {
+        if (!policy.enabled) return null
+        return call { it.focusedControl() }
+    }
+
+    override suspend fun typeText(key: String, text: String): KiteScriptControl? {
+        if (!policy.enabled) return null
+        return call { it.typeText(key, text) }
+    }
+
+    override suspend fun chooseOptions(key: String, indices: List<Int>): KiteScriptControl? {
+        if (!policy.enabled) return null
+        return call { it.chooseOptions(key, indices) }
+    }
+
+    override suspend fun blurControl(key: String) {
+        if (policy.enabled) call { it.blurControl(key) }
     }
 
     override suspend fun pumpTimers(nowMillis: Long): Long? {

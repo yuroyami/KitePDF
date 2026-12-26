@@ -14,8 +14,8 @@ import kotlinx.coroutines.runBlocking
  * in a chapter as a browser runs them in a page: the `URL` and `URLSearchParams` of the URL
  * Standard (#520), the `DOMException` of Web IDL (#530), the `TextEncoder` and `TextDecoder` of
  * the Encoding Standard and the `atob` and `btoa` of HTML (#532), the `Blob`, `File`,
- * `FileReader` and blob URLs of the File API (#533), and the selector queries of the DOM
- * Standard (#549).
+ * `FileReader` and blob URLs of the File API (#533), and of the DOM Standard the selector queries
+ * (#549), the attributes (#545), the text nodes, traversal, mutation observers and ranges (#1262).
  *
  * Each test file runs in a book of its own, after `harness.js`, a small stand-in for
  * testharness.js whose `fetch` answers from the test data that the URL parser's own test reads
@@ -48,7 +48,15 @@ class WebPlatformTest {
         fun covers(test: String): Boolean = test in tests || names?.containsMatchIn(test) == true
     }
 
-    private val gaps = emptyList<Gap>()
+    private val gaps = listOf(
+        // The HTML parser drops `<?data?>`, which HTML has parsed as a processing instruction since 2025.
+        Gap(
+            "HTML parser", "(function () { var d = document.implementation.createHTMLDocument('').body; d.innerHTML = '<?a b?>'; return d.childNodes.length === 0; })()",
+            setOf("characterData ProcessingInstruction: data mutations"),
+        ),
+        // A frame has a window that runs scripts only when its document has scripts.
+        Gap("frames", "true", setOf("new Text() should get the correct ownerDocument across globals")),
+    )
 
     /** The URL tests that read their cases from the parser's own test data. */
     private val dataDriven = listOf("url-constructor.any.js", "url-origin.any.js", "url-setters.any.js", "urlsearchparams-foreach.any.js")
@@ -114,12 +122,43 @@ class WebPlatformTest {
         "Element-setAttributeNodeNS.html", "attributes-namednodemap.html", "name-validation.html",
     ).map { "dom/nodes/$it" }
 
+    /** The tests of `NodeIterator`, `TreeWalker` and `NodeFilter` of the DOM Standard (#1262). */
+    private val traversalFiles = listOf(
+        "NodeFilter-constants", "NodeIterator", "NodeIterator-removal", "TreeWalker", "TreeWalker-acceptNode-filter", "TreeWalker-basic",
+        "TreeWalker-currentNode", "TreeWalker-previousNodeLastChildReject", "TreeWalker-previousSiblingLastChildSkip",
+        "TreeWalker-traversal-reject", "TreeWalker-traversal-skip", "TreeWalker-traversal-skip-most", "TreeWalker-walking-outside-a-tree",
+    ).map { "dom/traversal/$it.html" }
+
+    /** The tests of the text nodes, and of the comparisons and namespace lookups of a node (#1262, #1260). */
+    private val nodeFiles = listOf(
+        "Text-splitText.html", "Text-wholeText.html", "Text-constructor.html", "Node-normalize.html", "Node-compareDocumentPosition.html",
+        "Node-isEqualNode.html", "Node-lookupNamespaceURI.html", "Node-lookupPrefix.xhtml",
+    ).map { "dom/nodes/$it" }
+
+    /** The tests of `MutationObserver` but for those that watch the parser at work: a chapter is parsed whole before its scripts run. */
+    private val mutationFiles = listOf(
+        "attributes", "callback-arguments", "characterData", "childList", "disconnect", "inner-outer", "sanity", "takeRecords", "textContent",
+    ).map { "dom/nodes/MutationObserver-$it.html" }
+
+    /** The tests of `Range` that change what a range holds, each in a frame, which `range-frame.js` stands in for. */
+    private val rangeFrameFiles = listOf("cloneContents", "deleteContents", "extractContents", "insertNode", "surroundContents")
+        .map { "dom/ranges/Range-$it.html" }
+
+    /** The tests of `Range` of the DOM Standard and of its `createContextualFragment` (#1262). */
+    private val rangeFiles = listOf(
+        "adopt-test", "attributes", "cloneRange", "collapse", "commonAncestorContainer", "commonAncestorContainer-2", "compareBoundaryPoints",
+        "comparePoint", "comparePoint-2", "constructor", "detach", "intersectsNode", "intersectsNode-2", "intersectsNode-binding",
+        "isPointInRange", "mutations-appendChild", "mutations-appendData", "mutations-dataChange", "mutations-deleteData",
+        "mutations-insertBefore", "mutations-insertData", "mutations-removeChild", "mutations-replaceChild", "mutations-replaceData",
+        "mutations-splitText", "selectNode", "set", "stringifier",
+    ).map { "dom/ranges/Range-$it.html" } + "domparsing/createContextualFragment.html"
+
     /**
      * The pages whose markup is part of the test, which run as the chapter's own document. The
      * others run their scripts in a chapter of their own, as an HTML page that leaves out `<body>`
      * has no `document.body` until #547.
      */
-    private val markupPages: Set<String> = (selectorFiles + attributeFiles).toSet()
+    private val markupPages: Set<String> = (selectorFiles + attributeFiles + traversalFiles + nodeFiles + mutationFiles + rangeFrameFiles + rangeFiles).toSet()
 
     /**
      * A page whose tests run in a frame it makes, as [document], the page the frame loads; [start]
@@ -194,7 +233,7 @@ class WebPlatformTest {
      * The console of the one chapter of [book], and the failures of its scripts, once the harness
      * logged its count or nothing is left to wait for. The chapter's clock runs as the real one
      * does and jumps over each wait for a timer, so a test that waits seconds takes none. A call
-     * has a minute, as a reflection page runs thousands of tests in the one call that loads it.
+     * has minutes, as a reflection page runs thousands of tests in the one call that loads it.
      */
     private fun open(book: EpubDocument, fragment: String? = null): Pair<List<String>, List<String>> {
         // The reader reaches the chapter at [fragment], as a frame loads its document at one.
@@ -203,7 +242,7 @@ class WebPlatformTest {
         val started = TimeSource.Monotonic.markNow()
         var skipped = 0L
         val clock = { started.elapsedNow().inWholeMilliseconds + skipped }
-        val runner = EpubScriptRunner(book, EpubScriptPolicy(budgetMillis = 60_000), onConsole = { level, message -> console += "$level: $message" }, clock = clock).also { runners += it }
+        val runner = EpubScriptRunner(book, EpubScriptPolicy(budgetMillis = 300_000, memoryLimitBytes = KiteJsScriptEngine.MEMORY_LIMIT), onConsole = { level, message -> console += "$level: $message" }, clock = clock).also { runners += it }
         runBlocking { runner.chapterOpened(0) }
         while (runner.hasTimers && console.none { it.startsWith("log: DONE ") } && skipped < MAX_WAIT_MILLIS) {
             skipped += runBlocking { runner.pumpTimers(clock()) } ?: break
@@ -268,6 +307,7 @@ class WebPlatformTest {
      */
     private fun runPage(path: String, source: String): Pair<List<String>, List<String>> {
         val files = linkedMapOf("harness.js" to resource("harness.js"), "data.js" to harnessData)
+        if (path in rangeFrameFiles) files["range-frame.js"] = "var rangeFrameCode = ${rangeFrameCode.asScript()};\n" + resource("range-frame.js")
         val frame = frames[path]
         if (frame == null) {
             val markup = scriptElement.replace(source) { m ->
@@ -294,6 +334,20 @@ class WebPlatformTest {
         val scripts = files.keys.joinToString("") { "<script src=\"$it\"></script>" }
         val end = document.lastIndexOf("</body>")
         return open(ScriptBooks.page(document.substring(0, end) + scripts + document.substring(end), files, html = !isXhtml(frame.document)), fragment = "target")
+    }
+
+    /** The scripts of the page that the tests of [rangeFrameFiles] load into their frames. */
+    private val rangeFrameCode: String by lazy { pageScripts("dom/ranges/Range-test-iframe.html", resource("dom/ranges/Range-test-iframe.html")).values.joinToString("\n") }
+
+    /** This text as a string literal of a script. */
+    private fun String.asScript(): String = buildString {
+        append('"')
+        for (c in this@asScript) when {
+            c == '"' || c == '\\' -> append('\\').append(c)
+            c < ' ' || c > '~' -> append("\\u").append(c.code.toString(16).padStart(4, '0'))
+            else -> append(c)
+        }
+        append('"')
     }
 
     /** Whether the page at [path] is served as XHTML, as web-platform-tests serves a `.xht` or `.xhtml` file. */
@@ -378,6 +432,21 @@ class WebPlatformTest {
 
     @Test
     fun the_attribute_tests_pass_but_for_known_gaps() = check(attributeFiles, atLeast = 120)
+
+    @Test
+    fun the_traversal_tests_pass() = check(traversalFiles, atLeast = 700)
+
+    @Test
+    fun the_text_and_node_tests_pass() = check(nodeFiles, atLeast = 1500)
+
+    @Test
+    fun the_mutation_observer_tests_pass() = check(mutationFiles, atLeast = 100)
+
+    @Test
+    fun the_range_tests_pass() = check(rangeFiles, atLeast = 39_000)
+
+    @Test
+    fun the_tests_of_the_contents_of_a_range_pass() = check(rangeFrameFiles, atLeast = 4_000)
 
     private companion object {
         /** How long a chapter may wait on its timers in all, on its clock: past the harness's own ten seconds. */

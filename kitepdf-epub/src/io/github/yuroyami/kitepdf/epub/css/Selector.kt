@@ -50,6 +50,23 @@ internal interface SelectorTree {
      * set (#552), and `target` on the element that the chapter's fragment indicates (#550).
      */
     fun state(el: KiteXmlNode.Element, key: String): String? = el.attrs[FormStates.STATE + key]
+
+    /**
+     * What [make] finds about the tree of [el] by a walk through more than its own element, under [name], from
+     * a tree that keeps it for as long as nothing changes. Without that, a rule over each of the options of a
+     * select or the radio buttons of a page costs the square of their number.
+     */
+    fun <T : Any> memo(name: String, el: KiteXmlNode.Element, make: () -> T): T = make()
+}
+
+/** What [SelectorTree.memo] keeps. */
+internal class TreeMemo {
+    private val kept = HashMap<Pair<String, KiteXmlNode.Element>, Any>()
+
+    @Suppress("UNCHECKED_CAST") // Each name has one type of answer.
+    fun <T : Any> get(name: String, el: KiteXmlNode.Element, make: () -> T): T = (kept[name to el] ?: make().also { kept[name to el] = it }) as T
+
+    fun clear() = kept.clear()
 }
 
 /**
@@ -82,6 +99,12 @@ internal object LayoutTree : SelectorTree {
         el.attrs[lower]?.let(test) ?: false
 
     override fun attr(el: KiteXmlNode.Element, name: String): String? = el.attrs[name]
+}
+
+/** [LayoutTree] for one styling pass, whose tree does not change meanwhile. */
+internal class PassTree : SelectorTree by LayoutTree {
+    private val memo = TreeMemo()
+    override fun <T : Any> memo(name: String, el: KiteXmlNode.Element, make: () -> T): T = memo.get(name, el, make)
 }
 
 internal const val XHTML_NS = "http://www.w3.org/1999/xhtml"
