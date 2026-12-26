@@ -36,6 +36,10 @@ apply:
 dependencies:
   - //kitepdf-core: exported
 
+test-dependencies:
+  # The pictures of the tests come from its encoders.
+  - $libs.imagekodec
+
 test-dependencies@jvm:
   - //kitepdf-difftest
   - //kitepdf-pdf

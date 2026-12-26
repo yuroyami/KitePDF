@@ -45,6 +45,8 @@ dependencies:
 test-dependencies:
   - $libs.kotlinx.coroutines.test
   - //kitepdf-hyphenation
+  # The pictures of the tests come from its encoders.
+  - $libs.imagekodec
 
 test-dependencies@jvm:
   - //kitepdf-difftest

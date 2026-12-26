@@ -172,6 +172,9 @@ of single platforms, such as `kitepdf-iosarm64`, are gone. The `-jvm` and `-andr
   SVG inherits counts from the element that declares it (#1421).
 - A JPEG that its EXIF orientation turns decodes at the size it is drawn, as other JPEGs do. A thumbnail of a
   turned photo of 12 megapixels took 49 MB of pixels (#1451).
+- A PNG and a WebP draw upright by their EXIF orientation in a book, a comic and an SVG, as a JPEG does. The page
+  of a comic takes the shape of the upright picture, also for a large WebP, which keeps its orientation at its
+  end (#1456).
 
 ### Changed
 

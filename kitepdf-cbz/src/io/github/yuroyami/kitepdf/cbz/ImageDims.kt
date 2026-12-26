@@ -1,5 +1,6 @@
 package io.github.yuroyami.kitepdf.cbz
 
+import io.github.yuroyami.kitepdf.core.KiteImageInfo
 import io.github.yuroyami.kitepdf.core.render.KiteImageData
 import kotlin.math.abs
 
@@ -11,6 +12,17 @@ import kotlin.math.abs
  */
 internal object ImageDims {
 
+    /**
+     * [of] for the picture as it draws, so after its EXIF orientation (#826). [bytes] are the start
+     * of the file, or all that there is of it when [whole] is set. Null for a header that does not
+     * parse, which is a placeholder and never a failure of the comic (#760), and for a start that
+     * leaves out the orientation, as the one of a large WebP does (#1456).
+     */
+    fun upright(bytes: ByteArray, whole: Boolean): Pair<Int, Int>? = runCatching {
+        if (!whole && KiteImageInfo.orientationFollows(bytes)) return null
+        of(bytes)?.let { (w, h) -> if (KiteImageData.swapsAxes(bytes)) h to w else w to h }
+    }.getOrNull()
+
     fun of(bytes: ByteArray): Pair<Int, Int>? = when {
         isPng(bytes) -> png(bytes)
         isGif(bytes) -> gif(bytes)
@@ -20,13 +32,6 @@ internal object ImageDims {
         isTiff(bytes) -> tiff(bytes)
         else -> KiteImageData.encodedSize(bytes)
     }
-
-    /**
-     * The size at which the image in [bytes] draws, or null as in [of]. A photo turned by its EXIF
-     * orientation takes its upright size (#826). A header that does not parse is no failure of the comic (#760).
-     */
-    fun ofPage(bytes: ByteArray): Pair<Int, Int>? = runCatching { of(bytes) }.getOrNull()
-        ?.let { (w, h) -> if (KiteImageData.swapsAxes(bytes)) h to w else w to h }
 
     private fun isPng(b: ByteArray) = b.size >= 24 &&
         b[0] == 0x89.toByte() && b[1] == 0x50.toByte() && b[2] == 0x4E.toByte() && b[3] == 0x47.toByte()

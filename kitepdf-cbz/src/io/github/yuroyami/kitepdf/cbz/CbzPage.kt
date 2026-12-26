@@ -49,8 +49,8 @@ public class CbzPage internal constructor(
      */
     private val sizeRead = lazilyFrom(watched) {
         if (solid != null) solid.sizeOf(entryName) ?: fallback
-        else readHeader()?.let(ImageDims::ofPage)
-            ?: readEntry()?.let { bytes -> ImageDims.ofPage(bytes) ?: runCatching { KiteImageData.fromEncodedImage(bytes) }.getOrNull()?.let { it.width to it.height } }
+        else readHeader()?.let { ImageDims.upright(it, whole = false) }
+            ?: readEntry()?.let { bytes -> ImageDims.upright(bytes, whole = true) ?: runCatching { KiteImageData.fromEncodedImage(bytes) }.getOrNull()?.let { it.width to it.height } }
             ?: fallback
     }
     private val size: Pair<Int, Int> by sizeRead

@@ -66,11 +66,11 @@ internal class SolidPages(private val archive: OtherComicArchive, private val pa
     }
 
     /** Notes the size of [name], whose [bytes] are here anyway. */
-    fun know(name: String, bytes: ByteArray) = store(name, ImageDims.ofPage(bytes) ?: decodedSize(bytes))
+    fun know(name: String, bytes: ByteArray) = store(name, ImageDims.upright(bytes, whole = true) ?: decodedSize(bytes))
 
     /** Notes the size of [name] when the start of its [bytes] gives it, for a page that was decoded on the way to another one. */
     fun note(name: String, bytes: ByteArray) {
-        if (name in this && !isKnown(name)) ImageDims.ofPage(bytes)?.let { store(name, it) }
+        if (name in this && !isKnown(name)) ImageDims.upright(bytes, whole = false)?.let { store(name, it) }
     }
 
     fun isKnown(name: String): Boolean = results.withLock { name in sizes }
@@ -104,13 +104,13 @@ internal class SolidPages(private val archive: OtherComicArchive, private val pa
             into.append(bytes, offset, length)
             if (!tried && into.size() >= HEADER_BYTES) {
                 tried = true
-                ImageDims.ofPage(into.toByteArray())?.let { store(name, it); head = null }
+                ImageDims.upright(into.toByteArray(), whole = false)?.let { store(name, it); head = null }
             }
         }
 
         override fun done() {
             val all = head?.toByteArray() ?: return
-            store(name, ImageDims.ofPage(all) ?: decodedSize(all))
+            store(name, ImageDims.upright(all, whole = true) ?: decodedSize(all))
         }
     }
 

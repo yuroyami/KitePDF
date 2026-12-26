@@ -30,5 +30,20 @@ public class KiteImageInfo private constructor(
             if (info.displayWidth <= 0 || info.displayHeight <= 0) return null
             return KiteImageInfo(info.displayWidth, info.displayHeight, KiteMediaType.ofBytes(bytes) ?: return null, info.hasAlpha, info.isAnimated)
         }
+
+        /**
+         * Whether [start], the first bytes of an image file, does not hold the EXIF orientation that
+         * the file has further on, so that a size read from it can be the one of the picture on its
+         * side (#1456). A WebP keeps its `EXIF` chunk behind the picture data, and a flag in its
+         * `VP8X` chunk announces it (RFC 9649, 2.7). False for a whole file. The other formats
+         * have no such flag, and their orientation usually comes before the pixels.
+         */
+        public fun orientationFollows(start: ByteArray): Boolean {
+            if (start.size < 21 || start.decodeToString(0, 4) != "RIFF" || start.decodeToString(8, 16) != "WEBPVP8X") return false
+            if ((start[20].toInt() and 0x08) == 0) return false
+            // The RIFF size counts what follows it.
+            val whole = 8L + (0..3).fold(0L) { n, i -> n or ((start[4 + i].toLong() and 0xFF) shl (8 * i)) }
+            return start.size < whole
+        }
     }
 }

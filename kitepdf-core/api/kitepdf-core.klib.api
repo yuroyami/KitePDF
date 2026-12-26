@@ -3158,6 +3158,7 @@ final class io.github.yuroyami.kitepdf.core/KiteImageInfo { // io.github.yuroyam
 
     final object Companion { // io.github.yuroyami.kitepdf.core/KiteImageInfo.Companion|null[0]
         final fun of(kotlin/ByteArray): io.github.yuroyami.kitepdf.core/KiteImageInfo? // io.github.yuroyami.kitepdf.core/KiteImageInfo.Companion.of|of(kotlin.ByteArray){}[0]
+        final fun orientationFollows(kotlin/ByteArray): kotlin/Boolean // io.github.yuroyami.kitepdf.core/KiteImageInfo.Companion.orientationFollows|orientationFollows(kotlin.ByteArray){}[0]
     }
 }
 

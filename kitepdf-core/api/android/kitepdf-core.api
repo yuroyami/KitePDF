@@ -346,6 +346,7 @@ public final class io/github/yuroyami/kitepdf/core/KiteImageInfo {
 
 public final class io/github/yuroyami/kitepdf/core/KiteImageInfo$Companion {
 	public final fun of ([B)Lio/github/yuroyami/kitepdf/core/KiteImageInfo;
+	public final fun orientationFollows ([B)Z
 }
 
 public final class io/github/yuroyami/kitepdf/core/KiteLineEnd : java/lang/Enum {

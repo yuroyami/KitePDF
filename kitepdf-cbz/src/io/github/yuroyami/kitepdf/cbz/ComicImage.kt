@@ -43,8 +43,8 @@ internal class ComicImage private constructor(
         fun of(source: KiteByteSource): ComicImage {
             val head = head(source, minOf(source.size, HEADER_BYTES.toLong()).toInt())
             // A header past the first bytes, such as the directory at the end of a TIFF, needs the whole file.
-            val info = KiteImageInfo.of(head)
-                ?: if (source.size in HEADER_BYTES + 1L..MAX_IMAGE_BYTES) KiteImageInfo.of(head(source, source.size.toInt())) else null
+            val info = if (source.size !in HEADER_BYTES + 1L..MAX_IMAGE_BYTES) KiteImageInfo.of(head)
+            else infoOf(head) ?: KiteImageInfo.of(head(source, source.size.toInt()))
             val measures = check(source.size, info, head)
             return ComicImage(extensionOf(head), { measures }, null) { pkg, name -> pkg.put(name, source) }
         }
@@ -54,9 +54,12 @@ internal class ComicImage private constructor(
             entry.substringAfterLast('.'), { measuresOf(from.archive, entry) }, null,
         ) { pkg, name -> pkg.put(name, compress = false) { readEntry(from.archive, entry) } }
 
+        /** The header at the start of an image, or null when it needs the whole file: it does not parse yet, or the orientation follows (#1456). */
+        private fun infoOf(start: ByteArray): KiteImageInfo? = if (KiteImageInfo.orientationFollows(start)) null else KiteImageInfo.of(start)
+
         /** The measures of a page that is in [archive], from the start of its entry, or null when its header does not parse. */
         fun measuresOf(archive: ComicArchive, entry: String): ImageMeasures? {
-            val info = archive.readPrefix(entry, HEADER_BYTES)?.let { KiteImageInfo.of(it) }
+            val info = archive.readPrefix(entry, HEADER_BYTES)?.let { infoOf(it) }
                 ?: archive.read(entry)?.let { KiteImageInfo.of(it) } ?: return null
             return ImageMeasures(archive.sizeOf(entry), info.width, info.height)
         }
