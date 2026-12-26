@@ -2185,15 +2185,38 @@ public class PdfEditor internal constructor(
      * encrypted. False writes every object in clear, with no `/Encrypt`, so the copy opens with
      * no password and loses its permissions.
      */
-    public fun saveRewritten(useObjectStreams: Boolean, keepEncryption: Boolean): ByteArray = withoutFieldsOfRemovedPages {
-        val (ordered, encryption) = rewritePlan(keepEncryption)
+    public fun saveRewritten(useObjectStreams: Boolean, keepEncryption: Boolean): ByteArray =
+        saveRewritten(PdfSaveOptions(useObjectStreams = useObjectStreams, keepEncryption = keepEncryption))
+
+    /**
+     * [saveRewritten] with every choice in [options], such as the smallest file (#1445), JPEG images packed again
+     * without loss (#1455) and Brotli streams (#1443).
+     */
+    public fun saveRewritten(options: PdfSaveOptions): ByteArray = withoutFieldsOfRemovedPages {
+        val (ordered, encryption) = rewritePlan(options.keepEncryption)
         val remap = HashMap<Long, Long>(ordered.size)
         ordered.forEachIndexed { i, old -> remap[old] = (i + 1).toLong() }
-        if (useObjectStreams) {
-            writeWithObjectStreams(ordered, remap, encryption)
-        } else {
-            writeWithClassicXref(ordered, remap, encryption)
+        val rewrite = Rewrite(ordered, remap, encryption, options)
+        if (options.useObjectStreams) writeWithObjectStreams(rewrite) else writeWithClassicXref(rewrite)
+    }
+
+    /** What a full rewrite writes, as [rewritePlan] lists it, and how. */
+    private inner class Rewrite(val ordered: List<Long>, val remap: Map<Long, Long>, val encryption: Encryption?, options: PdfSaveOptions) {
+        private val packer = StreamPacker(options.compression, options.jpegs)
+        private val brotli = options.compression == PdfCompression.Brotli
+        private val catalog = ((trailerOverrides["Root"] ?: base.trailer["Root"]) as? PdfReference)?.objectNumber
+
+        /** The version of the header. The Brotli extension is one of PDF 2.0. */
+        fun version(usual: String): String = if (brotli) "2.0" else usual
+
+        /** The object that was number [old], with its references renumbered and its stream packed, or null for one that is not there. */
+        fun objectOf(old: Long): PdfObject? {
+            val value = effectiveObject(old) ?: return null
+            val catalogued = if (brotli && old == catalog && value is PdfDictionary) withBrotliExtension(value, value.getDict("Extensions", effective)) else value
+            return packed(remapReferences(catalogued, remap))
         }
+
+        fun packed(value: PdfObject): PdfObject = if (value is PdfStream) packer.pack(value) else value
     }
 
     /**
@@ -2298,18 +2321,20 @@ public class PdfEditor internal constructor(
     }
 
     /** Full rewrite with a classic xref table (PDF 1.4-shaped output). */
-    private fun writeWithClassicXref(ordered: List<Long>, remap: Map<Long, Long>, encryption: Encryption?): ByteArray {
+    private fun writeWithClassicXref(rewrite: Rewrite): ByteArray {
+        val ordered = rewrite.ordered
+        val remap = rewrite.remap
+        val encryption = rewrite.encryption
         val out = ByteArrayBuilder(base.fileSize)
-        fileHeader(out, "1.7")
+        fileHeader(out, rewrite.version("1.7"))
 
         val xrefEntries = ArrayList<ClassicXrefWriter.Entry>(ordered.size)
         for (old in ordered) {
-            val obj = effectiveObject(old) ?: continue
+            val obj = rewrite.objectOf(old) ?: continue
             val newNum = remap.getValue(old)
             xrefEntries.add(ClassicXrefWriter.Entry(newNum, out.size().toLong(), 0))
             out.append("$newNum 0 obj\n".encodeToByteArray())
-            val remapped = remapReferences(obj, remap)
-            PdfObjectWriter.writeObject(sealed(newNum, remapped, encryption), out)
+            PdfObjectWriter.writeObject(sealed(newNum, obj, encryption), out)
             out.append("\nendobj\n".encodeToByteArray())
         }
         val encryptNum = ordered.size + 1L
@@ -2341,7 +2366,10 @@ public class PdfEditor internal constructor(
      * objects stay in-file, and a single `/Type /XRef` stream replaces the
      * classic table and trailer.
      */
-    private fun writeWithObjectStreams(ordered: List<Long>, remap: Map<Long, Long>, encryption: Encryption?): ByteArray {
+    private fun writeWithObjectStreams(rewrite: Rewrite): ByteArray {
+        val ordered = rewrite.ordered
+        val remap = rewrite.remap
+        val encryption = rewrite.encryption
         // Partition: stream objects must stay in-file; everything else is packable.
         val streamObjs = ArrayList<Long>()
         val packable = ArrayList<Long>()
@@ -2355,31 +2383,30 @@ public class PdfEditor internal constructor(
         val encryptor = encryption?.encryptor
 
         val out = ByteArrayBuilder(base.fileSize)
-        fileHeader(out, "1.5")
+        fileHeader(out, rewrite.version("1.5"))
         val entries = ArrayList<XRefStreamWriter.XEntry>(ordered.size + 3)
         entries.add(XRefStreamWriter.XEntry(0, 0, 0, 0))   // free-list head
 
         // In-file (type 1) stream objects.
         for (old in streamObjs) {
-            val obj = effectiveObject(old) ?: continue
+            val obj = rewrite.objectOf(old) ?: continue
             val newNum = remap.getValue(old)
             entries.add(XRefStreamWriter.XEntry(newNum, 1, out.size().toLong(), 0))
             out.append("$newNum 0 obj\n".encodeToByteArray())
-            val remapped = remapReferences(obj, remap)
-            PdfObjectWriter.writeObject(sealed(newNum, remapped, encryption), out)
+            PdfObjectWriter.writeObject(sealed(newNum, obj, encryption), out)
             out.append("\nendobj\n".encodeToByteArray())
         }
 
         // Pack the remaining objects into one ObjStm (type 2 entries).
         if (packable.isNotEmpty()) {
             val members = packable.map { old ->
-                remap.getValue(old) to remapReferences(effectiveObject(old)!!, remap)
+                remap.getValue(old) to rewrite.objectOf(old)!!
             }
             members.forEachIndexed { index, (newNum, _) ->
                 entries.add(XRefStreamWriter.XEntry(newNum, 2, objStmNum, index.toLong()))
             }
             // The object stream is encrypted as one stream, and its members are not encrypted again (7.6.1).
-            val objStm = ObjectStreamWriter.build(members)
+            val objStm = rewrite.packed(ObjectStreamWriter.build(members))
             entries.add(XRefStreamWriter.XEntry(objStmNum, 1, out.size().toLong(), 0))
             out.append("$objStmNum 0 obj\n".encodeToByteArray())
             PdfObjectWriter.writeObject(encryptor?.encryptIndirect(objStmNum, 0, objStm) ?: objStm, out)
@@ -2397,6 +2424,7 @@ public class PdfEditor internal constructor(
         entries.add(XRefStreamWriter.XEntry(xrefStmNum, 1, xrefOffset.toLong(), 0))
         val root = newRootRef(remap, "Root")
             ?: throw IllegalStateException("Cannot write document with no /Root")
+        // Its data stays Flate in a Brotli file too, so that every reader finds the objects and can say what it lacks.
         val xrefStream = XRefStreamWriter.build(
             entries, size = if (encryption != null) encryptNum + 1 else xrefStmNum + 1, root = root, info = newRootRef(remap, "Info"), prev = null,
             id = rewriteId(encryption, out.toByteArray()),

@@ -1,10 +1,11 @@
 package io.github.yuroyami.kitepdf.core.filters
 
 import io.github.yuroyami.kitepdf.core.kiteWarn
+import io.github.yuroyami.kitepdf.core.parser.PdfDictionary
 import kotlin.math.abs
 
 /**
- * TIFF + PNG predictors for FlateDecode (ISO 32000-1 §7.4.4.4).
+ * TIFF + PNG predictors for FlateDecode, LZWDecode and BrotliDecode (ISO 32000-1 §7.4.4.4).
  *
  * Predictors are a post-decode pass that undoes a per-row delta encoding the
  * producer applied before compression. They help DEFLATE compress smoothly
@@ -22,6 +23,19 @@ import kotlin.math.abs
  *   15  PNG Optimum    (per-row filter byte selects 0..4)
  */
 internal object Predictors {
+
+    /** [input] with the predictor that the filter parameters [params] name undone. */
+    fun apply(input: ByteArray, params: PdfDictionary?): ByteArray {
+        val predictor = params?.getInt("Predictor")?.toInt() ?: 1
+        if (predictor == 1) return input
+        return apply(
+            input,
+            predictor,
+            columns = params?.getInt("Columns")?.toInt() ?: 1,
+            colors = params?.getInt("Colors")?.toInt() ?: 1,
+            bitsPerComponent = params?.getInt("BitsPerComponent")?.toInt() ?: 8,
+        )
+    }
 
     public fun apply(
         input: ByteArray,

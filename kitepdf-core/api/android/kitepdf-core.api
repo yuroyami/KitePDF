@@ -1341,6 +1341,7 @@ public final class io/github/yuroyami/kitepdf/core/filters/FilterChain {
 	public static final field MAX_DECODED_STREAM I
 	public final fun decode (Lio/github/yuroyami/kitepdf/core/parser/PdfStream;)[B
 	public final fun decodeToTerminal (Lio/github/yuroyami/kitepdf/core/parser/PdfStream;)Lio/github/yuroyami/kitepdf/core/filters/TerminalDecodeResult;
+	public final fun unwrap (Lio/github/yuroyami/kitepdf/core/parser/PdfStream;)Lio/github/yuroyami/kitepdf/core/filters/UnwrappedStream;
 }
 
 public final class io/github/yuroyami/kitepdf/core/filters/FlateFilter : io/github/yuroyami/kitepdf/core/filters/PdfFilter {
@@ -1369,6 +1370,13 @@ public final class io/github/yuroyami/kitepdf/core/filters/TerminalDecodeResult 
 public final class io/github/yuroyami/kitepdf/core/filters/UnsupportedFilterException : java/lang/RuntimeException {
 	public fun <init> (Ljava/lang/String;)V
 	public final fun getFilterName ()Ljava/lang/String;
+}
+
+public final class io/github/yuroyami/kitepdf/core/filters/UnwrappedStream {
+	public final fun getBytes ()[B
+	public final fun getFilterParams ()Ljava/util/List;
+	public final fun getFilters ()Ljava/util/List;
+	public final fun getPredictor ()Lio/github/yuroyami/kitepdf/core/parser/PdfDictionary;
 }
 
 public final class io/github/yuroyami/kitepdf/core/font/CMap {

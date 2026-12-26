@@ -39,7 +39,7 @@ import io.github.yuroyami.kitepdf.core.parser.withDirectValues
  *     ([toShrunkRgbaBytes]). A four-component JPEG gives CMYK samples, which the
  *     image's own colour space converts. A JPEG whose headers name a coding
  *     ImageKodec does not decode falls back to [Kind.JPEG] with the file in [encodedBytes].
- *   - `FlateDecode` / `LZWDecode` / `CCITTFaxDecode` / ASCII / RunLength → pixel
+ *   - `FlateDecode` / `BrotliDecode` / `LZWDecode` / `CCITTFaxDecode` / ASCII / RunLength → pixel
  *     samples already decoded into [pixelBytes]; [toRgbaBytes] assembles RGBA
  *     using [resolvedColorSpace], [bitsPerComponent], and [decode].
  *   - `JBIG2Decode` → decoded in pure Kotlin ([Jbig2Decoder], the generic-region
@@ -1268,7 +1268,7 @@ public class KiteImageData internal constructor(
         private val SAMPLE_BITS = setOf(1, 2, 4, 8, 16)
 
         private val OK_RAW_WRAPPERS = setOf(
-            "FlateDecode", "Fl", "ASCIIHexDecode", "AHx", "ASCII85Decode", "A85",
+            "FlateDecode", "Fl", "BrotliDecode", "Br", "ASCIIHexDecode", "AHx", "ASCII85Decode", "A85",
             "RunLengthDecode", "RL", "LZWDecode", "LZW", "CCITTFaxDecode", "CCF",
         )
     }

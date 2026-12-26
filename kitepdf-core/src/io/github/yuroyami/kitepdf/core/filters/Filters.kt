@@ -4,8 +4,10 @@ import io.github.yuroyami.archivekodec.base.ArchiveException
 import io.github.yuroyami.archivekodec.codec.packbits.PackBits
 import io.github.yuroyami.archivekodec.codec.packbits.PackBitsOptions
 import io.github.yuroyami.archivekodec.security.ArchiveLimits
+import io.github.yuroyami.kitepdf.core.KiteRawApi
 import io.github.yuroyami.kitepdf.core.kiteWarn
 import io.github.yuroyami.kitepdf.core.ByteArrayBuilder
+import io.github.yuroyami.kitepdf.core.compression.Brotli
 import io.github.yuroyami.kitepdf.core.compression.Zlib
 import io.github.yuroyami.kitepdf.core.PdfFormatException
 import io.github.yuroyami.kitepdf.core.parser.PdfArray
@@ -27,6 +29,8 @@ import io.github.yuroyami.kitepdf.core.parser.PdfStream
  *   - FlateDecode (with TIFF + PNG predictors), ASCIIHexDecode, ASCII85Decode,
  *     RunLengthDecode, LZWDecode, CCITTFaxDecode. ArchiveKodec decodes the
  *     DEFLATE, LZW and run-length data; the rest is implemented here.
+ *   - BrotliDecode (with the same predictors), the PDF Association's extension of PDF 2.0
+ *     (EXTN-BROTLI-1). ArchiveKodec decodes the Brotli data.
  *   - DCTDecode (JPEG), JPXDecode (JPEG 2000) and JBIG2Decode: image codecs,
  *     not byte filters, so they are handled at the image-XObject layer
  *     ([io.github.yuroyami.kitepdf.core.render.KiteImageData]). [FilterChain.decode]
@@ -56,6 +60,19 @@ public interface PdfFilter {
 public class TerminalDecodeResult(
     public val bytes: ByteArray,
     public val terminalParams: PdfDictionary?,
+)
+
+/** A stream without its byte filters, as [FilterChain.unwrap] gives it. */
+@KiteRawApi
+public class UnwrappedStream internal constructor(
+    /** The data. When [predictor] is not null, it still has that predictor on it. */
+    public val bytes: ByteArray,
+    /** The parameters of the predictor (ISO 32000-1, 7.4.4.4) that [bytes] still has, or null for none. */
+    public val predictor: PdfDictionary?,
+    /** The filters that are left, from the first one that is not a byte filter on, such as `DCTDecode`. */
+    public val filters: List<String>,
+    /** The parameters of each of [filters]. */
+    public val filterParams: List<PdfDictionary?>,
 )
 
 public object FilterChain {
@@ -126,6 +143,40 @@ public object FilterChain {
     }
 
     /**
+     * [stream] without the filters at the start of its chain that turn bytes into bytes, for a writer
+     * that compresses the data again. The last of them keeps its predictor, because the predicted rows
+     * compress better. Null when the chain names a filter that no reader can undo here, or when a
+     * filter finds damage, where [decode] gives the readable part: a writer must not replace a damaged
+     * stream with that part.
+     */
+    @KiteRawApi
+    public fun unwrap(stream: PdfStream): UnwrappedStream? {
+        val (names, params) = runCatching { chainOf(stream.dict) }.getOrElse { return null }
+        var current = stream.rawBytes
+        for ((i, name) in names.withIndex()) {
+            val filter = byteFilters[name]
+                ?: return if (name in TERMINALS) UnwrappedStream(current, null, names.drop(i), params.drop(i)) else null
+            val read = runCatching { filter.read(current, params[i]) }.getOrElse { return null }
+            if (read.damage != null) return null
+            val predictor = params[i]?.takeIf { filter.predicts && (it.getInt("Predictor") ?: 1L) != 1L }
+            current = when {
+                predictor == null -> read.bytes
+                i == names.lastIndex -> return UnwrappedStream(read.bytes, predictorOf(predictor), emptyList(), emptyList())
+                else -> Predictors.apply(read.bytes, predictor)
+            }
+        }
+        return UnwrappedStream(current, null, emptyList(), emptyList())
+    }
+
+    /** The entries of [params] that describe the predictor, without the ones of one filter such as `/EarlyChange`. */
+    private fun predictorOf(params: PdfDictionary) = PdfDictionary(params.map.filterKeys { it in PREDICTOR_KEYS })
+
+    private val PREDICTOR_KEYS = setOf("Predictor", "Columns", "Colors", "BitsPerComponent")
+
+    /** The filters that make samples of an image out of the data, which a writer leaves as they are. */
+    private val TERMINALS = setOf("DCTDecode", "DCT", "JPXDecode", "JBIG2Decode", "CCITTFaxDecode", "CCF")
+
+    /**
      * The filters of [dict] and the parameters of each. The document resolves references to these
      * entries as it reads the stream (ISO 32000-1, 7.3.10), so any value left here that is not of the
      * types of Table 5 (7.3.8.2) names no filter, and a warning says so (#1153).
@@ -160,6 +211,10 @@ public object FilterChain {
     private val registry: Map<String, PdfFilter> = mapOf(
         "FlateDecode" to FlateFilter,
         "Fl" to FlateFilter,
+        // The extension of the PDF Association (EXTN-BROTLI-1). It allows no inline image to use the filter,
+        // and names no abbreviation; MuPDF reads /Br, so that a file with one draws there.
+        "BrotliDecode" to BrotliFilter,
+        "Br" to BrotliFilter,
         // ISO 32000-1, 7.4.10: the crypt filter is applied with the decryption, before the stream
         // reaches the chain, and /Identity passes the data through, so here it does nothing (#817).
         "Crypt" to CryptFilter,
@@ -174,14 +229,38 @@ public object FilterChain {
         "CCITTFaxDecode" to CcittFaxFilter,
         "CCF" to CcittFaxFilter,
     )
+
+    /** The filters of the [registry] that turn bytes into bytes. `/Crypt` is not one of them, because it says how the stream is encrypted. */
+    private val byteFilters: Map<String, ByteFilter> = buildMap {
+        fun put(filter: ByteFilter, vararg names: String) = names.forEach { put(it, filter) }
+        // Without its salvage, a damaged stream throws.
+        put(ByteFilter(predicts = true) { data, _ -> ReadData(Zlib.decode(data, verifyChecksum = false, maxOutputBytes = MAX_DECODED_STREAM), null) }, "FlateDecode", "Fl")
+        put(ByteFilter(predicts = true) { data, _ -> BrotliFilter.read(data) }, "BrotliDecode", "Br")
+        put(ByteFilter(predicts = true, LzwFilter::read), "LZWDecode", "LZW")
+        put(ByteFilter { data, _ -> AsciiHexFilter.read(data) }, "ASCIIHexDecode", "AHx")
+        put(ByteFilter { data, _ -> Ascii85Filter.read(data) }, "ASCII85Decode", "A85")
+        put(ByteFilter { data, _ -> RunLengthFilter.read(data) }, "RunLengthDecode", "RL")
+    }
 }
 
 /**
  * A damaged stream gives the bytes decoded before the damage, as MuPDF, Poppler and PDFium give them
  * and as [FlateFilter] does since #813: one bad byte lost the whole page (#1148).
  */
-internal fun warnPartial(filter: String, what: String?, kept: Int) {
+private fun warnPartial(filter: String, what: String, kept: Int) {
     kiteWarn { "filter: $filter: $what; keeping the $kept bytes decoded before it" }
+}
+
+/** What a [ByteFilter] read: the [bytes], and what stopped it early, or null when nothing did. */
+internal class ReadData(val bytes: ByteArray, val damage: String?)
+
+/** A filter that [FilterChain.unwrap] can undo. [read] leaves the predictor on the data, which only a filter that [predicts] has. */
+private class ByteFilter(val predicts: Boolean = false, val read: (ByteArray, PdfDictionary?) -> ReadData)
+
+/** What a filter called [filter] gives for this, with a warning when the data was damaged. */
+internal fun ReadData.salvaged(filter: String): ByteArray {
+    damage?.let { warnPartial(filter, it, bytes.size) }
+    return bytes
 }
 
 /* ─── Crypt ───────────────────────────────────────────────────────────────── */
@@ -200,13 +279,22 @@ public object FlateFilter : PdfFilter {
 
     override fun decode(input: ByteArray, params: PdfDictionary?): ByteArray {
         val inflated = Zlib.decode(input, verifyChecksum = false, maxOutputBytes = FilterChain.MAX_DECODED_STREAM, salvage = true)
-        val predictor = (params?.getInt("Predictor")?.toInt()) ?: 1
-        if (predictor == 1) return inflated
-        val columns = (params?.getInt("Columns")?.toInt()) ?: 1
-        val colors = (params?.getInt("Colors")?.toInt()) ?: 1
-        val bits = (params?.getInt("BitsPerComponent")?.toInt()) ?: 8
-        return Predictors.apply(inflated, predictor, columns, colors, bits)
+        return Predictors.apply(inflated, params)
     }
+}
+
+/* ─── BrotliDecode ────────────────────────────────────────────────────────── */
+
+/**
+ * `/BrotliDecode`: RFC 7932 data with no header of its own, and the predictor parameters of FlateDecode
+ * (EXTN-BROTLI-1, an extension of ISO 32000-2, 7.4.4).
+ */
+internal object BrotliFilter : PdfFilter {
+    override val name: String = "BrotliDecode"
+
+    override fun decode(input: ByteArray, params: PdfDictionary?): ByteArray = Predictors.apply(read(input).salvaged(name), params)
+
+    fun read(input: ByteArray): ReadData = Brotli.decode(input, FilterChain.MAX_DECODED_STREAM).let { ReadData(it.bytes, it.damage) }
 }
 
 /* ─── ASCIIHexDecode ──────────────────────────────────────────────────────── */
@@ -214,8 +302,11 @@ public object FlateFilter : PdfFilter {
 public object AsciiHexFilter : PdfFilter {
     override val name: String = "ASCIIHexDecode"
 
-    override fun decode(input: ByteArray, params: PdfDictionary?): ByteArray {
+    override fun decode(input: ByteArray, params: PdfDictionary?): ByteArray = read(input).salvaged(name)
+
+    internal fun read(input: ByteArray): ReadData {
         val out = ByteArrayBuilder(input.size / 2)
+        var damage: String? = null
         var pending = -1
         for (b in input) {
             val c = b.toInt() and 0xFF
@@ -223,7 +314,7 @@ public object AsciiHexFilter : PdfFilter {
             val nibble = hexDigit(c)
             if (nibble == null) {
                 if (isWhitespace(c)) continue
-                warnPartial(name, "bad byte 0x${c.toString(16)}", out.size())
+                damage = "bad byte 0x${c.toString(16)}"
                 break
             }
             if (pending < 0) pending = nibble
@@ -233,7 +324,7 @@ public object AsciiHexFilter : PdfFilter {
             }
         }
         if (pending >= 0) out.append(((pending shl 4) and 0xFF).toByte())
-        return out.toByteArray()
+        return ReadData(out.toByteArray(), damage)
     }
 
     private fun hexDigit(c: Int): Int? = when (c) {
@@ -251,8 +342,11 @@ public object AsciiHexFilter : PdfFilter {
 public object Ascii85Filter : PdfFilter {
     override val name: String = "ASCII85Decode"
 
-    override fun decode(input: ByteArray, params: PdfDictionary?): ByteArray {
+    override fun decode(input: ByteArray, params: PdfDictionary?): ByteArray = read(input).salvaged(name)
+
+    internal fun read(input: ByteArray): ReadData {
         val out = ByteArrayBuilder(input.size * 4 / 5 + 4)
+        var damage: String? = null
         // Optional <~ prefix; ~> terminator
         var i = 0
         if (input.size >= 2 && input[0] == '<'.code.toByte() && input[1] == '~'.code.toByte()) i = 2
@@ -276,7 +370,7 @@ public object Ascii85Filter : PdfFilter {
                 }
                 isWhitespace(c) -> { /* skip */ }
                 else -> {
-                    warnPartial(name, "bad byte 0x${c.toString(16)}", out.size())
+                    damage = "bad byte 0x${c.toString(16)}"
                     break
                 }
             }
@@ -286,7 +380,7 @@ public object Ascii85Filter : PdfFilter {
             for (k in groupLen until 5) group[k] = 84
             flushGroup(group, groupLen, out)
         }
-        return out.toByteArray()
+        return ReadData(out.toByteArray(), damage)
     }
 
     private fun flushGroup(group: IntArray, valid: Int, out: ByteArrayBuilder) {
@@ -311,11 +405,12 @@ public object RunLengthFilter : PdfFilter {
     override val name: String = "RunLengthDecode"
 
     /** ArchiveKodec's `PackBits` decodes it, with the length byte 128 as the end of the data. */
-    override fun decode(input: ByteArray, params: PdfDictionary?): ByteArray {
+    override fun decode(input: ByteArray, params: PdfDictionary?): ByteArray = read(input).salvaged(name)
+
+    internal fun read(input: ByteArray): ReadData {
         return try {
             val result = PackBits.decode(input, PackBitsOptions.PDF_RUN_LENGTH, limits = FilterChain.archiveLimits(), keepPartialOutput = true)
-            result.error?.let { warnPartial(name, it.message, result.output.size) }
-            result.output
+            ReadData(result.output, result.error?.let { it.message ?: "damaged" })
         } catch (e: ArchiveException) {
             throw PdfFormatException("RLE: ${e.message}")
         }

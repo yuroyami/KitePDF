@@ -415,8 +415,39 @@ The calls add up. A second region does not undo the first. A stamp or a content 
 - Objects that nothing uses any more, such as a replaced content stream, are dropped.
 - A signature does not stay valid, because the signed bytes change.
 - `saveRewritten(useObjectStreams = true)` packs the objects into compressed object streams.
-
 - An encrypted document stays encrypted with its own password and permissions. `saveRewritten(useObjectStreams, keepEncryption = false)` writes a decrypted copy instead.
+
+### The smallest file
+
+`saveRewritten` takes a `PdfSaveOptions`. This writes the smallest file that every reader opens:
+
+```kotlin
+val bytes = editor.saveRewritten(PdfSaveOptions(PdfCompression.Flate, PdfJpegPacking.Progressive))
+```
+
+| Option | What it does |
+| --- | --- |
+| `compression = PdfCompression.Flate` | Compresses every stream again at the best level. Streams with no filter, LZW, run lengths or an ASCII filter become Flate streams. It also turns `useObjectStreams` on. |
+| `compression = PdfCompression.Brotli` | The same with Brotli. See the warning below. |
+| `jpegs = PdfJpegPacking.Baseline` | Packs the data of each JPEG image again. Every pixel stays the same. |
+| `jpegs = PdfJpegPacking.Progressive` | The same, as a progressive JPEG where that is smaller. PDF has progressive JPEGs since version 1.3. |
+| `useObjectStreams`, `keepEncryption` | As the parameters of the same name above. |
+
+A stream or an image that does not get smaller keeps its bytes. So does a damaged one, and so does a metadata stream with no filter.
+
+A smaller file takes more time. Without an option, a save copies the streams and takes as long as before. A paper of 4.5 MB with photos (`public-joss-10131.pdf` of the test corpus), on the JVM on a busy machine:
+
+| Save | Bytes | Time |
+| --- | ---: | ---: |
+| `saveRewritten()` | 4,551,688 | 0.1 s |
+| `PdfJpegPacking.Baseline` | 4,306,995 | 0.4 s |
+| `PdfJpegPacking.Progressive` | 4,163,070 | 0.9 s |
+| `PdfCompression.Flate` | 4,441,445 | 6 s |
+| `PdfCompression.Flate` and `PdfJpegPacking.Progressive` | 4,052,822 | 7 s |
+| `PdfCompression.Brotli` and `PdfJpegPacking.Progressive` | 3,738,802 | 24 s |
+
+!!! warning
+    Few readers know Brotli. It is an extension of PDF 2.0 that the PDF Association published in 2026 ([BrotliDecode](https://pdfa.org/resource/extension-brotli/)). A reader without it shows empty pages or does not open the file. Use `PdfCompression.Brotli` only where you choose the reader, for example for files that your app shows with KitePDF. KitePDF reads Brotli streams everywhere, with no option.
 
 ## Encrypted documents
 

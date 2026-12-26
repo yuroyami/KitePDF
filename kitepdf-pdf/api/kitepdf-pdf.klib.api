@@ -18,6 +18,30 @@ final enum class io.github.yuroyami.kitepdf.writer/FlattenMode : kotlin/Enum<io.
     final fun values(): kotlin/Array<io.github.yuroyami.kitepdf.writer/FlattenMode> // io.github.yuroyami.kitepdf.writer/FlattenMode.values|values#static(){}[0]
 }
 
+final enum class io.github.yuroyami.kitepdf.writer/PdfCompression : kotlin/Enum<io.github.yuroyami.kitepdf.writer/PdfCompression> { // io.github.yuroyami.kitepdf.writer/PdfCompression|null[0]
+    enum entry Brotli // io.github.yuroyami.kitepdf.writer/PdfCompression.Brotli|null[0]
+    enum entry Flate // io.github.yuroyami.kitepdf.writer/PdfCompression.Flate|null[0]
+    enum entry Keep // io.github.yuroyami.kitepdf.writer/PdfCompression.Keep|null[0]
+
+    final val entries // io.github.yuroyami.kitepdf.writer/PdfCompression.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<io.github.yuroyami.kitepdf.writer/PdfCompression> // io.github.yuroyami.kitepdf.writer/PdfCompression.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): io.github.yuroyami.kitepdf.writer/PdfCompression // io.github.yuroyami.kitepdf.writer/PdfCompression.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<io.github.yuroyami.kitepdf.writer/PdfCompression> // io.github.yuroyami.kitepdf.writer/PdfCompression.values|values#static(){}[0]
+}
+
+final enum class io.github.yuroyami.kitepdf.writer/PdfJpegPacking : kotlin/Enum<io.github.yuroyami.kitepdf.writer/PdfJpegPacking> { // io.github.yuroyami.kitepdf.writer/PdfJpegPacking|null[0]
+    enum entry Baseline // io.github.yuroyami.kitepdf.writer/PdfJpegPacking.Baseline|null[0]
+    enum entry Keep // io.github.yuroyami.kitepdf.writer/PdfJpegPacking.Keep|null[0]
+    enum entry Progressive // io.github.yuroyami.kitepdf.writer/PdfJpegPacking.Progressive|null[0]
+
+    final val entries // io.github.yuroyami.kitepdf.writer/PdfJpegPacking.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<io.github.yuroyami.kitepdf.writer/PdfJpegPacking> // io.github.yuroyami.kitepdf.writer/PdfJpegPacking.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): io.github.yuroyami.kitepdf.writer/PdfJpegPacking // io.github.yuroyami.kitepdf.writer/PdfJpegPacking.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<io.github.yuroyami.kitepdf.writer/PdfJpegPacking> // io.github.yuroyami.kitepdf.writer/PdfJpegPacking.values|values#static(){}[0]
+}
+
 final enum class io.github.yuroyami.kitepdf.writer/PdfTag : kotlin/Enum<io.github.yuroyami.kitepdf.writer/PdfTag> { // io.github.yuroyami.kitepdf.writer/PdfTag|null[0]
     enum entry BlockQuote // io.github.yuroyami.kitepdf.writer/PdfTag.BlockQuote|null[0]
     enum entry Caption // io.github.yuroyami.kitepdf.writer/PdfTag.Caption|null[0]
@@ -579,6 +603,7 @@ final class io.github.yuroyami.kitepdf.writer/PdfEditor { // io.github.yuroyami.
     final fun rotatePage(io.github.yuroyami.kitepdf/PdfPage, kotlin/Int) // io.github.yuroyami.kitepdf.writer/PdfEditor.rotatePage|rotatePage(io.github.yuroyami.kitepdf.PdfPage;kotlin.Int){}[0]
     final fun saveIncremental(): kotlin/ByteArray // io.github.yuroyami.kitepdf.writer/PdfEditor.saveIncremental|saveIncremental(){}[0]
     final fun saveLinearized(kotlin/Boolean = ...): kotlin/ByteArray // io.github.yuroyami.kitepdf.writer/PdfEditor.saveLinearized|saveLinearized(kotlin.Boolean){}[0]
+    final fun saveRewritten(io.github.yuroyami.kitepdf.writer/PdfSaveOptions): kotlin/ByteArray // io.github.yuroyami.kitepdf.writer/PdfEditor.saveRewritten|saveRewritten(io.github.yuroyami.kitepdf.writer.PdfSaveOptions){}[0]
     final fun saveRewritten(kotlin/Boolean = ...): kotlin/ByteArray // io.github.yuroyami.kitepdf.writer/PdfEditor.saveRewritten|saveRewritten(kotlin.Boolean){}[0]
     final fun saveRewritten(kotlin/Boolean, kotlin/Boolean): kotlin/ByteArray // io.github.yuroyami.kitepdf.writer/PdfEditor.saveRewritten|saveRewritten(kotlin.Boolean;kotlin.Boolean){}[0]
     final fun setAttachment(kotlin/String, kotlin/ByteArray, kotlin/String? = ..., kotlin/String? = ..., io.github.yuroyami.kitepdf/PdfDate? = ..., kotlin/String? = ...) // io.github.yuroyami.kitepdf.writer/PdfEditor.setAttachment|setAttachment(kotlin.String;kotlin.ByteArray;kotlin.String?;kotlin.String?;io.github.yuroyami.kitepdf.PdfDate?;kotlin.String?){}[0]
@@ -690,6 +715,19 @@ final class io.github.yuroyami.kitepdf.writer/PdfPageLabel { // io.github.yuroya
         final fun valueOf(kotlin/String): io.github.yuroyami.kitepdf.writer/PdfPageLabel.Style // io.github.yuroyami.kitepdf.writer/PdfPageLabel.Style.valueOf|valueOf#static(kotlin.String){}[0]
         final fun values(): kotlin/Array<io.github.yuroyami.kitepdf.writer/PdfPageLabel.Style> // io.github.yuroyami.kitepdf.writer/PdfPageLabel.Style.values|values#static(){}[0]
     }
+}
+
+final class io.github.yuroyami.kitepdf.writer/PdfSaveOptions { // io.github.yuroyami.kitepdf.writer/PdfSaveOptions|null[0]
+    constructor <init>(io.github.yuroyami.kitepdf.writer/PdfCompression = ..., io.github.yuroyami.kitepdf.writer/PdfJpegPacking = ..., kotlin/Boolean = ..., kotlin/Boolean = ...) // io.github.yuroyami.kitepdf.writer/PdfSaveOptions.<init>|<init>(io.github.yuroyami.kitepdf.writer.PdfCompression;io.github.yuroyami.kitepdf.writer.PdfJpegPacking;kotlin.Boolean;kotlin.Boolean){}[0]
+
+    final val compression // io.github.yuroyami.kitepdf.writer/PdfSaveOptions.compression|{}compression[0]
+        final fun <get-compression>(): io.github.yuroyami.kitepdf.writer/PdfCompression // io.github.yuroyami.kitepdf.writer/PdfSaveOptions.compression.<get-compression>|<get-compression>(){}[0]
+    final val jpegs // io.github.yuroyami.kitepdf.writer/PdfSaveOptions.jpegs|{}jpegs[0]
+        final fun <get-jpegs>(): io.github.yuroyami.kitepdf.writer/PdfJpegPacking // io.github.yuroyami.kitepdf.writer/PdfSaveOptions.jpegs.<get-jpegs>|<get-jpegs>(){}[0]
+    final val keepEncryption // io.github.yuroyami.kitepdf.writer/PdfSaveOptions.keepEncryption|{}keepEncryption[0]
+        final fun <get-keepEncryption>(): kotlin/Boolean // io.github.yuroyami.kitepdf.writer/PdfSaveOptions.keepEncryption.<get-keepEncryption>|<get-keepEncryption>(){}[0]
+    final val useObjectStreams // io.github.yuroyami.kitepdf.writer/PdfSaveOptions.useObjectStreams|{}useObjectStreams[0]
+        final fun <get-useObjectStreams>(): kotlin/Boolean // io.github.yuroyami.kitepdf.writer/PdfSaveOptions.useObjectStreams.<get-useObjectStreams>|<get-useObjectStreams>(){}[0]
 }
 
 final class io.github.yuroyami.kitepdf.writer/PdfSigner { // io.github.yuroyami.kitepdf.writer/PdfSigner|null[0]

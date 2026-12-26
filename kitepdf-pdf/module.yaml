@@ -35,11 +35,10 @@ apply:
 
 dependencies:
   - //kitepdf-core: exported
-  # File names for every system, and the ciphers of the platform. It comes with kitepdf-core anyway.
-  - $libs.archivekodec
-
-test-dependencies:
+  # JPEG images packed again on a save. It comes with kitepdf-core anyway, as ArchiveKodec does.
   - $libs.imagekodec
+  # Compression of a save, file names for every system, and the ciphers of the platform.
+  - $libs.archivekodec
 
 test-dependencies@jvm:
   - //kitepdf-difftest

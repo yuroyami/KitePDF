@@ -82,6 +82,11 @@ of single platforms, such as `kitepdf-iosarm64`, are gone. The `-jvm` and `-andr
   `signatureRequest` (#1391).
 - `EpubDocument.signatures` checks the signatures in `META-INF/signatures.xml` and says which files each one
   covers, and `EpubSigner` adds one (#1391).
+- PDF streams with Brotli (`BrotliDecode`, the 2026 extension of the PDF Association) read everywhere: page
+  content, fonts, images and object streams. A damaged one keeps its readable part (#1443).
+- `PdfEditor.saveRewritten` takes a `PdfSaveOptions`. `PdfCompression.Flate` writes the smallest file that every
+  reader opens (#1445), `PdfCompression.Brotli` a smaller one for readers that know Brotli (#1443), and
+  `PdfJpegPacking` packs the JPEG images again without changing a pixel (#1455).
 - `PdfAttachment.portableFilename` is a name for saving the attachment that Windows, macOS and Linux accept: no
   folders, no character that Windows refuses, at most 255 bytes, and the extension stays (#1450).
 - `convertTo` saves a document of any format as PDF, XPS, EPUB, CBZ or SVG, with progress, cancellation and a
