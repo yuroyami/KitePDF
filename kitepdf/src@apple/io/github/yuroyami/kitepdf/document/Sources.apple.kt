@@ -1,6 +1,7 @@
 package io.github.yuroyami.kitepdf.document
 
 import io.github.yuroyami.kitepdf.core.KiteDocument
+import io.github.yuroyami.kitepdf.core.KiteFailureReason
 import io.github.yuroyami.kitepdf.core.KiteFormatException
 import io.github.yuroyami.kitepdf.epub.EpubSettings
 import kotlinx.cinterop.ExperimentalForeignApi
@@ -27,7 +28,7 @@ public fun KiteDoc.openFile(
     epubSettings: EpubSettings = EpubSettings(),
 ): KiteDocument {
     val data = NSData.dataWithContentsOfFile(path)
-        ?: throw KiteFormatException("cannot read file: $path")
+        ?: throw KiteFormatException("cannot read file: $path", KiteFailureReason.ReadFailed)
     return open(data, password, epubSettings)
 }
 
@@ -48,7 +49,7 @@ public fun KiteDoc.open(
     epubSettings: EpubSettings = EpubSettings(),
 ): KiteDocument {
     val data = NSData.dataWithContentsOfURL(url)
-        ?: throw KiteFormatException("cannot read URL: $url")
+        ?: throw KiteFormatException("cannot read URL: $url", KiteFailureReason.ReadFailed)
     return open(data, password, epubSettings)
 }
 
@@ -69,7 +70,7 @@ private fun NSData.toByteArray(): ByteArray {
     // of a file past 4 GiB opened as the file. Refuse it, as the POSIX reader does (#832).
     val size = length.toLong()
     if (size < 0L || size > Int.MAX_VALUE.toLong()) {
-        throw KiteFormatException("file is larger than 2 GB, which this reader cannot hold ($size bytes)")
+        throw KiteFormatException("file is larger than 2 GB, which this reader cannot hold ($size bytes)", KiteFailureReason.TooLarge)
     }
     val n = size.toInt()
     if (n == 0) return ByteArray(0)

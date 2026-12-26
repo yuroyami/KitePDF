@@ -2,6 +2,7 @@ package io.github.yuroyami.kitepdf.epub.write
 
 import io.github.yuroyami.kitepdf.core.ByteArrayBuilder
 import io.github.yuroyami.kitepdf.core.KiteByteSink
+import io.github.yuroyami.kitepdf.core.KiteByteTarget
 import io.github.yuroyami.kitepdf.core.KiteByteSource
 import io.github.yuroyami.kitepdf.core.KiteMediaType
 import io.github.yuroyami.kitepdf.core.text.TextEncoding
@@ -322,6 +323,26 @@ public class EpubEditor internal constructor(internal val changes: BookChanges) 
     public fun saveTo(sink: KiteByteSink) {
         ContentCheck(book).run()
         book.write(sink)
+    }
+
+    /**
+     * Saves the changes into the file that the book was opened from, without writing the rest of it again (#1441):
+     * [target] gets the changed files and a new list of files behind its end. A new title of a large file takes a
+     * few kilobytes.
+     *
+     * No byte that is there now changes. A write that fails is taken back, and this document reads on. What was
+     * replaced or removed stays in the file until the next whole save: no reader shows it, but a tool can find it.
+     * So use [saveTo] for a file from which something private was taken out. Open the file again
+     * before you change it in place a second time. The `mimetype`
+     * stays the first file and stays uncompressed.
+     *
+     * @throws IllegalStateException when [target] is not that file, or when the file cannot be changed in place:
+     *   it is cut off or damaged, or the book was no EPUB. Nothing is written then.
+     * @throws IllegalArgumentException as [save] does.
+     */
+    public fun saveInPlace(target: KiteByteTarget) {
+        ContentCheck(book).run()
+        book.writeInPlace(target)
     }
 
     private fun requireEpub3(what: String) = require(book.epub3) { "This book is an EPUB 2 book, which has no $what" }

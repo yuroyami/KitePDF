@@ -75,6 +75,7 @@ public final class io/github/yuroyami/kitepdf/svg/SvgDocument : io/github/yuroya
 	public fun bookmarkOf (Ljava/lang/String;)Lio/github/yuroyami/kitepdf/core/KiteBookmark;
 	public fun close ()V
 	public final fun edit ()Lio/github/yuroyami/kitepdf/svg/SvgEditor;
+	public fun getArrivalFailure ()Lio/github/yuroyami/kitepdf/core/KiteFormatException;
 	public fun getChapterCount ()I
 	public fun getChapterRevision ()I
 	public final fun getClock ()Lkotlin/jvm/functions/Function0;
@@ -90,6 +91,7 @@ public final class io/github/yuroyami/kitepdf/svg/SvgDocument : io/github/yuroya
 	public fun getResourceRevision ()I
 	public fun isChapterReady (I)Z
 	public fun isComplete ()Z
+	public fun isCutOff ()Z
 	public fun isLinear (I)Z
 	public fun isScripted (I)Z
 	public fun keepChapters (Ljava/lang/Object;Ljava/util/Set;)V
@@ -98,6 +100,7 @@ public final class io/github/yuroyami/kitepdf/svg/SvgDocument : io/github/yuroya
 	public fun locate (Lio/github/yuroyami/kitepdf/core/KiteTextRange;)Lio/github/yuroyami/kitepdf/core/KiteTextRangeHits;
 	public fun locationOf (I)Lio/github/yuroyami/kitepdf/core/KiteLocation;
 	public fun markupErrors (I)Ljava/util/List;
+	public fun movedTo (Lio/github/yuroyami/kitepdf/core/KiteLocation;I)Lio/github/yuroyami/kitepdf/core/KiteLocation;
 	public fun onRevision (Lkotlin/jvm/functions/Function0;)Lkotlin/jvm/functions/Function0;
 	public fun page (Lio/github/yuroyami/kitepdf/core/KiteLocation;)Lio/github/yuroyami/kitepdf/core/KitePage;
 	public fun pageCountIn (I)I

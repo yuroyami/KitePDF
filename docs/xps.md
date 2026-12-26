@@ -243,6 +243,18 @@ Every part that no change touches keeps its bytes. In a part that changes, KiteP
 
 A digital signature does not survive a change, so `save()` leaves the signatures out. `XpsDocument.isSigned` tells that a file has one. Sign the saved file again.
 
+### Save a small change in place
+
+`saveInPlace` writes only what changed, behind the end of the file that the document was opened from. A new title for a file of hundreds of megabytes then takes a few kilobytes:
+
+```kotlin
+KiteFileTarget(file).use { editor.saveInPlace(it) }
+```
+
+No byte that is there now changes. When a write fails, KitePDF cuts the file to its old length, and it opens as before. What you replaced or removed stays in the file until the next `saveTo` into a new file: no reader shows it, but a tool can find it. So use `saveTo` when you take out something private.
+
+A file that is cut off or damaged cannot be changed in place. `KiteFileTarget` is on the JVM, Android and the native targets. On another target, or for a file that your app reaches another way, implement `KiteByteTarget`.
+
 ## Signatures
 
 `XpsDocument.signatures` lists the digital signatures of a document. `validate` checks one against the file:

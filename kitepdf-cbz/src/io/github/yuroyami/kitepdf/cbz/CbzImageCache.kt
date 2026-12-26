@@ -21,6 +21,10 @@ internal class CbzImageCache(private val maxBytes: Long) {
         entries.remove(name)?.also { entries[name] = it }
     }
 
+    fun remove(name: String) {
+        lock.withLock { entries.remove(name)?.let { bytes -= sizeOf(it) } }
+    }
+
     fun put(name: String, image: KiteImageData) {
         val size = sizeOf(image)
         // An image larger than the whole budget is not kept, so it cannot push every other one out.

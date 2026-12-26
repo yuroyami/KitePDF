@@ -1,6 +1,7 @@
 package io.github.yuroyami.kitepdf.net
 
 import io.github.yuroyami.kitepdf.core.KiteDocument
+import io.github.yuroyami.kitepdf.core.KiteFailureReason
 import io.github.yuroyami.kitepdf.core.KiteFormatException
 import io.github.yuroyami.kitepdf.core.ByteArrayBuilder
 import io.github.yuroyami.kitepdf.document.KiteDoc
@@ -185,46 +186,64 @@ private suspend fun fetch(
     configure: HttpRequestBuilder.() -> Unit,
     maxBytes: Int = DEFAULT_MAX_REMOTE_DOCUMENT_BYTES,
 ): ByteArray {
+    var out = ByteArrayBuilder(minOf(8 * 1024, maxBytes))
+    receive(url, client, configure, maxBytes, { declared -> out = ByteArrayBuilder(minOf(declared, 64L * 1024L).toInt()) }) { chunk, length ->
+        out.append(chunk, 0, length)
+    }
+    return out.toByteArray()
+}
+
+/**
+ * Gets [url] and hands each piece of the body to [take] as it arrives, [started] first being told a length that the
+ * server declares. The array of a piece is used again for the next one.
+ */
+internal suspend fun receive(
+    url: String,
+    client: HttpClient,
+    configure: HttpRequestBuilder.() -> Unit,
+    maxBytes: Int,
+    started: (Long) -> Unit = {},
+    take: (ByteArray, Int) -> Unit,
+) {
     require(maxBytes > 0) { "maxBytes must be > 0" }
     val displayUrl = urlForDiagnostics(url)
-    return try {
+    try {
         // prepareGet + execute streams: ktor's default SaveBody plugin would
         // otherwise buffer the complete response in memory before this code
         // runs, making maxBytes decorative. The block form also cancels any
         // unread remainder when it exits, on failure paths included.
         client.prepareGet(url) { configure() }.execute { response ->
             if (!response.status.isSuccess()) {
-                throw KiteFormatException("GET $displayUrl answered ${response.status}")
+                throw KiteFormatException("GET $displayUrl answered ${response.status}", KiteFailureReason.ReadFailed)
             }
             val declared = response.headers[HttpHeaders.ContentLength]?.toLongOrNull()
             if (declared != null && declared > maxBytes.toLong()) {
                 throw KiteFormatException(
                     "GET $displayUrl body exceeds $maxBytes bytes (Content-Length $declared)",
+                    KiteFailureReason.TooLarge,
                 )
             }
-
-            val initialCapacity = declared
-                ?.takeIf { it in 1..maxBytes.toLong() }
-                ?.let { minOf(it, 64L * 1024L).toInt() }
-                ?: minOf(8 * 1024, maxBytes)
-            val out = ByteArrayBuilder(initialCapacity)
+            if (declared != null && declared > 0) started(declared)
+            var received = 0
             val chunk = ByteArray(minOf(64 * 1024, maxBytes))
             val channel = response.bodyAsChannel()
             while (true) {
                 val read = channel.readAvailable(chunk)
                 if (read < 0) break
                 if (read == 0) continue
-                if (out.size() > maxBytes - read) {
-                    throw KiteFormatException("GET $displayUrl body exceeds $maxBytes bytes")
+                if (received > maxBytes - read) {
+                    throw KiteFormatException("GET $displayUrl body exceeds $maxBytes bytes", KiteFailureReason.TooLarge)
                 }
-                out.append(chunk, 0, read)
+                received += read
+                take(chunk, read)
             }
-            if (out.size() == 0) throw KiteFormatException("GET $displayUrl answered an empty body")
-            out.toByteArray()
+            if (received == 0) throw KiteFormatException("GET $displayUrl answered an empty body", KiteFailureReason.ReadFailed)
         }
     } catch (cancelled: CancellationException) {
         throw cancelled
     } catch (failure: KiteFormatException) {
+        throw failure
+    } catch (failure: io.github.yuroyami.kitepdf.core.KiteWrongPasswordException) {
         throw failure
     } catch (failure: Exception) {
         // Deliberately don't retain the original exception as a cause: Ktor
@@ -232,6 +251,7 @@ private suspend fun fetch(
         // both their message and nested stack trace.
         throw KiteFormatException(
             "GET $displayUrl failed (${failure::class.simpleName ?: "network error"})",
+            KiteFailureReason.ReadFailed,
         )
     }
 }

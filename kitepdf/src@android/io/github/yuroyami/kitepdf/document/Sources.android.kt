@@ -3,6 +3,7 @@ package io.github.yuroyami.kitepdf.document
 import android.content.Context
 import android.net.Uri
 import io.github.yuroyami.kitepdf.core.KiteDocument
+import io.github.yuroyami.kitepdf.core.KiteFailureReason
 import io.github.yuroyami.kitepdf.core.KiteFormatException
 import io.github.yuroyami.kitepdf.epub.EpubSettings
 import java.io.File
@@ -116,6 +117,6 @@ public fun KiteDoc.open(
     val reported = runCatching { context.contentResolver.openAssetFileDescriptor(uri, "r")?.use { it.length } }.getOrNull() ?: -1L
     if (reported > maxBytes) throw tooLarge("$uri ($reported bytes)", maxBytes)
     val bytes = context.contentResolver.openInputStream(uri)?.use { readBounded(it, maxBytes, uri.toString(), expected = reported) }
-        ?: throw KiteFormatException("cannot open $uri through the content resolver")
+        ?: throw KiteFormatException("cannot open $uri through the content resolver", KiteFailureReason.ReadFailed)
     return open(bytes, password, epubSettings)
 }

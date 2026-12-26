@@ -23,8 +23,8 @@ ROOT = Path(__file__).resolve().parents[1]
 CACHE = Path.home() / ("Library/Caches/JetBrains/Kotlin" if sys.platform == "darwin" else ".cache/JetBrains/Kotlin")
 
 # Framework name -> module, the libraries whose API the framework re-exports to Swift, and its platforms.
-# These are the dynamic iOS frameworks that the Gradle build linked. An export entry is a module name or a
-# Maven artifact name without the platform suffix.
+# These are the dynamic iOS frameworks that the Gradle build linked. An export entry is a module name, or
+# "group:artifact" without the platform suffix.
 IOS = ["iosArm64", "iosSimulatorArm64", "iosX64"]
 FRAMEWORKS = {
     "KitePDFBundle": {"module": "kitepdf", "export": [], "platforms": IOS},
@@ -83,6 +83,7 @@ def module_klib(module, platform):
 def dependency_klibs(module, platform):
     """Klibs of the module's dependencies on one platform, as `./kotlin show dependencies` resolves them."""
     tree = run("./kotlin", "show", "dependencies", "-m", module, "-p", platform, capture=True)
+    # Keyed with the group: androidx and org.jetbrains.compose both have a runtime-saveable, and both are needed.
     klibs = {}
     for name in re.findall(r"─── Module (\S+)", tree):
         if name != module:
@@ -98,7 +99,20 @@ def dependency_klibs(module, platform):
             raise RuntimeError(f"No klib for {group}:{artifact}-{suffix}:{version} in {jar_dir}")
         for klib in files:
             name = klib.name.removesuffix(".klib").removeprefix(f"{artifact}-{suffix}-{version}")
-            klibs[artifact + name] = klib
+            klibs[f"{group}:{artifact}{name}"] = klib
+    # A Kotlin Archive (KAR) is one artifact for all platforms, so its name has no platform suffix.
+    # The toolchain unpacks the klib of each platform into a folder of its own.
+    for group, artifact, declared, resolved in re.findall(r"(?m)([\w.\-]+):([\w.\-]+):([\w.\-]+)(?: -> ([\w.\-]+))?(?=$|[ ,])", tree):
+        version = resolved or declared
+        if not any((CACHE / ".m2.cache" / group.replace(".", "/") / artifact / version).glob("*.kar*")):
+            continue
+        files = sorted((CACHE / "kotlin/kotlinArchives" / group / artifact / version).glob(f"*/*/{platform}/*.klib"),
+                       key=lambda f: f.stat().st_mtime)
+        if not files:
+            raise RuntimeError(f"No {platform} klib for {group}:{artifact}:{version}. Run `./kotlin build -p {platform}` first.")
+        for klib in files:
+            name = klib.name.removesuffix(".klib").removeprefix(f"{artifact}-{version}-{platform}")
+            klibs[f"{group}:{artifact}{name}"] = klib
     return klibs
 
 
@@ -113,7 +127,9 @@ def link(name, spec, platform, build_type, compiler):
     if missing:
         raise RuntimeError(f"{name} exports {missing}, which {module} does not depend on for {platform}")
     args = [compiler, "-produce", "framework", "-target", target, "-o", out_dir / name,
-            f"-Xinclude={module_klib(module, platform)}", "-Xexport-kdoc"]
+            f"-Xinclude={module_klib(module, platform)}", "-Xexport-kdoc",
+            # By default a missing library links without a word, and the app crashes when it calls it.
+            "-Xpartial-linkage-loglevel=error"]
     for library in deps.values():
         args += ["-library", library]
     args += [f"-Xexport-library={deps[e]}" for e in spec["export"]]

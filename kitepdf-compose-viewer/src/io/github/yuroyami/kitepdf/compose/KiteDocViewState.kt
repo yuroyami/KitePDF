@@ -179,15 +179,32 @@ public class KiteDocViewState(
     /* ── chapters and the item strip ──────────────────────────────────────── */
 
     /**
+     * What [KiteDocument.chapterRevision] was when [strip] was built. The document can change before the strip
+     * takes the change, and then the places in the strip are the ones that the document had (#1437).
+     */
+    private var stripRevision: Int = 0
+
+    /**
      * The strip as of the latest publication. One snapshot value, built again only by
      * [onChapterReady], so a read from any thread sees a whole strip (#429). Every publication
      * tells the readers, even one that left the strip as it was.
      */
-    private var strip: List<DocItem> by mutableStateOf(buildItems(document), neverEqualPolicy())
+    private var strip: List<DocItem> by mutableStateOf(itemsNow(), neverEqualPolicy())
+
+    private fun itemsNow(): List<DocItem> {
+        while (true) {
+            val revision = document.chapterRevision
+            val items = buildItems(document)
+            if (document.chapterRevision == revision) return items.also { stripRevision = revision }
+        }
+    }
+
+    /** Where the page at [location] of the strip as it stands is in the document now. */
+    private fun inDocument(location: KiteLocation, since: Int = stripRevision): KiteLocation = document.movedTo(location, since)
 
     /** Call after a chapter lands, on the composition's thread. */
     internal fun onChapterReady() {
-        strip = buildItems(document)
+        strip = itemsNow()
     }
 
     /**
@@ -232,6 +249,9 @@ public class KiteDocViewState(
     /** Reads the pages of a PDF that a network brings, off this thread (#1058). */
     internal val pageReads: PageReads = PageReads(document)
 
+    /** What reads the pages of a comic that share compressed data, or null when each page reads by itself (#1433). */
+    internal val solidReads: SolidReads? = SolidReads.of(document)
+
     /** Moves when a page's size lands, for the slots that wait for one. */
     private var sizesRead by mutableIntStateOf(0)
 
@@ -248,7 +268,7 @@ public class KiteDocViewState(
     }
 
     private fun publishedPage(index: Int): KitePage? =
-        (items.getOrNull(index) as? DocItem.Page)?.let { pageReads.page(it.location) }
+        (items.getOrNull(index) as? DocItem.Page)?.let { pageReads.page(inDocument(it.location)) }
 
     /** [pageAt], after the read that the page may need. Null for a placeholder and after a failed read. */
     internal suspend fun awaitPageAt(index: Int): KitePage? {
@@ -261,6 +281,11 @@ public class KiteDocViewState(
     /** Reads the size of the page in slot [index] off this thread, so that [pageAt] gives it (#1062). */
     internal suspend fun readPageSize(index: Int) {
         val page = publishedPage(index)?.takeIf { !it.isSizeKnown } ?: return
+        solidReads?.let { solid ->
+            solid.awaitSize(page)
+            sizesRead++
+            return
+        }
         while (true) {
             withContext(kitepdfRasterDispatcher()) { runCatching { page.displayWidth } }
             backOnComposeThread()
@@ -1650,7 +1675,10 @@ public class KiteDocViewState(
      * published, or the loader has laid out all it can and a chapter that failed stays a
      * placeholder. Spreads pair pages from the strip only then (#337).
      */
-    internal val stripSettled: Boolean get() = (isComplete && itemCount == knownPageCount) || loaderDone
+    internal val stripSettled: Boolean
+        get() = (isComplete && itemCount == knownPageCount) ||
+            // A comic that still arrives has no chapter to lay out, and gets more pages (#1437).
+            (loaderDone && (document.isComplete || firstPendingSlot() != null))
 
     /** Set once the chapter loader has laid out every chapter it can. */
     private var loaderDone: Boolean by mutableStateOf(false)
@@ -3598,14 +3626,16 @@ public class KiteDocViewState(
         val keyed = items.getOrNull(keyedSlot)
         val parkedLeading = if (adapter == null) pendingLeadingPage?.let { readerAnchorAt(it) } else null
         val selected = selection?.let { sel -> sel to sel.parts.map { it.location ?: locationOf(it.pageIndex) } }
+        val since = stripRevision
 
         onChapterReady()
 
-        selected?.let { (sel, locations) -> moveSelection(sel, locations) }
-        val target = reader?.let { slotOf(it) } ?: return
+        fun moved(anchor: ReaderAnchor) = ReaderAnchor(inDocument(anchor.location, since), anchor.onPlaceholder, anchor.fromEnd)
+        selected?.let { (sel, locations) -> moveSelection(sel, locations.map { at -> at?.let { inDocument(it, since) } }) }
+        val target = reader?.let { slotOf(moved(it)) } ?: return
         if (adapter == null) {
             pendingPage = target
-            pendingLeadingPage = parkedLeading?.let { slotOf(it) }
+            pendingLeadingPage = parkedLeading?.let { slotOf(moved(it)) }
             return
         }
         if (captured == null) return

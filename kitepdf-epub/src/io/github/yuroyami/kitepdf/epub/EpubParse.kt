@@ -12,6 +12,7 @@ import io.github.yuroyami.kitepdf.epub.write.EpubMetadataEditor
 import io.github.yuroyami.kitepdf.epub.write.PackageMetadata
 
 import io.github.yuroyami.kitepdf.core.KiteByteSource
+import io.github.yuroyami.kitepdf.core.KiteFailureReason
 import io.github.yuroyami.kitepdf.core.zip.ZipReader
 
 import io.github.yuroyami.kitepdf.core.KiteLock
@@ -110,6 +111,8 @@ internal class ParsedEpub(
     private val imageFallbacks: List<String?> = List(spinePaths.size) { null },
     /** Zip paths that encryption.xml lists under an algorithm other than a font obfuscation, which no read returns (#875). */
     private val encrypted: Set<String> = emptySet(),
+    /** The documents of the reading order that the archive does not hold (#1438). */
+    val missing: List<String> = emptyList(),
 ) {
 
     val spineCount: Int get() = spinePaths.size
@@ -751,11 +754,14 @@ internal class ParsedEpub(
 
         /** [parse] over a container that [zip] has listed already. */
         fun parse(zip: ZipReader): ParsedEpub {
-            if (zip.names.isEmpty()) throw EpubFormatException("this is not a ZIP archive, or its central directory is damaged")
+            zip.failure?.let { throw EpubFormatException(it.message ?: "the archive cannot be read", it.reason, it) }
+            if (zip.names.isEmpty()) throw EpubFormatException("the archive of this book is empty")
+            // A package file that is not there is one the missing end of the file took with it.
+            fun lacks(what: String) = EpubFormatException(if (zip.isCutOff) "the file is cut off: $what" else what, if (zip.isCutOff) KiteFailureReason.CutOff else KiteFailureReason.Damaged)
             val opfPath = containerOpfPath(zip)
-                ?: throw EpubFormatException("META-INF/container.xml missing or unreadable")
+                ?: throw lacks("META-INF/container.xml missing or unreadable")
             val opf = Opf.parse(zip, opfPath)
-                ?: throw EpubFormatException("OPF not found at $opfPath")
+                ?: throw lacks("OPF not found at $opfPath")
             fun pathOf(item: OpfItem) = zip.stored(EpubDocument.resolvePath(opf.baseDir, item.href))
             // A spine item of a type this engine does not render shows its fallback document (#27).
             // A chain without one shows its first file that is markup, which is a document under
@@ -787,9 +793,10 @@ internal class ParsedEpub(
                 throw EpubFormatException(
                     "this book is encrypted: META-INF/encryption.xml lists '${it.path}' under " +
                         "an algorithm KitePDF cannot decrypt, so it opens only with that encryption removed",
+                    KiteFailureReason.Unsupported,
                 )
             }
-            if (present.isEmpty()) throw EpubFormatException("spine has no readable documents")
+            if (present.isEmpty()) throw lacks("spine has no readable documents")
             // The table of contents counts the chapters the book keeps, so an entry after a
             // missing file still finds its chapter (#563).
             val spinePaths = present.map { it.path }
@@ -812,6 +819,7 @@ internal class ParsedEpub(
                 imageFallbacks = present.map { it.imageFallback },
                 linear = present.map { opf.spineLinear.getOrElse(it.index) { true } },
                 encrypted = encrypted,
+                missing = spine.map { it.path }.filter { it !in zip.names },
             )
         }
 

@@ -611,6 +611,7 @@ public final class io/github/yuroyami/kitepdf/PdfDocument : io/github/yuroyami/k
 	public final fun formField (Ljava/lang/String;)Lio/github/yuroyami/kitepdf/PdfFormField;
 	public final fun getAcroForm ()Lio/github/yuroyami/kitepdf/PdfAcroForm;
 	public final fun getAdditionalActions ()Lio/github/yuroyami/kitepdf/PdfDocumentActions;
+	public fun getArrivalFailure ()Lio/github/yuroyami/kitepdf/core/KiteFormatException;
 	public final fun getArticleThreads ()Ljava/util/List;
 	public final fun getAttachments ()Ljava/util/List;
 	public final fun getBookmarks ()Ljava/util/List;
@@ -655,6 +656,7 @@ public final class io/github/yuroyami/kitepdf/PdfDocument : io/github/yuroyami/k
 	public final fun isAuthenticated ()Z
 	public fun isChapterReady (I)Z
 	public fun isComplete ()Z
+	public fun isCutOff ()Z
 	public final fun isEncrypted ()Z
 	public fun isLinear (I)Z
 	public final fun isPageRead (I)Z
@@ -666,6 +668,7 @@ public final class io/github/yuroyami/kitepdf/PdfDocument : io/github/yuroyami/k
 	public fun locate (Lio/github/yuroyami/kitepdf/core/KiteTextRange;)Lio/github/yuroyami/kitepdf/core/KiteTextRangeHits;
 	public fun locationOf (I)Lio/github/yuroyami/kitepdf/core/KiteLocation;
 	public fun markupErrors (I)Ljava/util/List;
+	public fun movedTo (Lio/github/yuroyami/kitepdf/core/KiteLocation;I)Lio/github/yuroyami/kitepdf/core/KiteLocation;
 	public fun onRevision (Lkotlin/jvm/functions/Function0;)Lkotlin/jvm/functions/Function0;
 	public fun page (Lio/github/yuroyami/kitepdf/core/KiteLocation;)Lio/github/yuroyami/kitepdf/core/KitePage;
 	public final fun pageAttachments ()Ljava/util/List;

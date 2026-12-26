@@ -260,6 +260,8 @@ private fun ThumbnailStripContent(
                 // has no page yet and simply shows its empty slot. A failed new
                 // thumbnail of the same page keeps the old one (#430).
                 val result = page?.let {
+                    // The thumbnails of a solid comic come from one run over it, not from one run each (#1433).
+                    state.solidReads?.awaitThumbnail(index, heightPx, scope)
                     rasterizer.rasterizeCachedOrNull(
                         thumbnails, it, widthPx, heightPx, paper, 1f, theme, index, canvasDecorator = decorator,
                         priority = { RasterPriority.THUMBNAIL }, contentVersion = contentVersion,

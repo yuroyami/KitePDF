@@ -9,11 +9,17 @@ import io.github.yuroyami.archivekodec.archive.CrcMismatchListener
 import io.github.yuroyami.archivekodec.archive.CrcPolicy
 import io.github.yuroyami.archivekodec.archive.RandomAccessSource
 import io.github.yuroyami.archivekodec.archive.zip.ZipReader as ArchiveZipReader
+import io.github.yuroyami.archivekodec.archive.VolumeResolver
+import io.github.yuroyami.archivekodec.crypto.ArchivePasswordProvider
 import io.github.yuroyami.archivekodec.security.ArchiveLimits
 import io.github.yuroyami.kitepdf.core.KiteByteSource
+import io.github.yuroyami.kitepdf.core.KiteFailureReason
+import io.github.yuroyami.kitepdf.core.KiteFileParts
+import io.github.yuroyami.kitepdf.core.KiteFormatException
 import io.github.yuroyami.kitepdf.core.KiteLock
 import io.github.yuroyami.kitepdf.core.KiteRawApi
 import io.github.yuroyami.kitepdf.core.KiteWatchedSource
+import io.github.yuroyami.kitepdf.core.KiteWrongPasswordException
 import io.github.yuroyami.kitepdf.core.filters.FilterChain
 import io.github.yuroyami.kitepdf.core.kiteWarn
 import io.github.yuroyami.kitepdf.core.text.TextEncoding
@@ -44,7 +50,8 @@ private data class ZipLimits(val maxEntryBytes: Int, val maxEntries: Int)
  * entries whose sizes live in a trailing data descriptor, and CRC-32 verification. Entry names
  * are UTF-8 when the archive says so or when they are valid UTF-8, else code page 437.
  *
- * What it does not: encryption, and multi-disk archives. A reader built on a `ByteArray` also
+ * A password opens entries of ZipCrypto and WinZip AES, and [KiteFileParts] gives the other files of
+ * a split archive. What it does not read is PKWARE's strong encryption. A reader built on a `ByteArray` also
  * stops at 2 GB; one built on a [KiteByteSource] holds only the central directory and the entry
  * it is reading, so the archive can be larger than the heap.
  *
@@ -52,7 +59,8 @@ private data class ZipLimits(val maxEntryBytes: Int, val maxEntries: Int)
  * file system that ignores case get it wrong (EPUB 3.3, 4.2.3). Of two entries with one name the last
  * counts, as an archive that a tool appended to means it.
  *
- * A damaged archive opens as an empty one, and an entry that cannot be read reads as null. Nothing
+ * An archive that is cut off opens with the entries that are whole in it, and says so in [isCutOff].
+ * Any other damaged archive opens as an empty one, and an entry that cannot be read reads as null. Nothing
  * here throws after construction.
  *
  * CRC mismatches are lenient by default: [read] hands the bytes back and logs, because half a
@@ -60,9 +68,13 @@ private data class ZipLimits(val maxEntryBytes: Int, val maxEntries: Int)
  * `maxEntryBytes` and `maxEntries` bound decompression and central-directory resource use.
  */
 public class ZipReader private constructor(
-    private val source: RandomAccessSource,
+    private val file: RandomAccessSource,
     private val strictCrc: Boolean,
     limits: ZipLimits,
+    password: String = "",
+    private val parts: KiteFileParts? = null,
+    /** What listed the entries of a file that still arrives, or null. */
+    arriving: ZipSalvage? = null,
 ) {
 
     /** Open [bytes] with default resource ceilings. */
@@ -94,11 +106,23 @@ public class ZipReader private constructor(
     ) : this(ZipBytes(source), strictCrc, ZipLimits(maxEntryBytes, maxEntries))
 
     /**
+     * Open [bytes] with the [password] of its encrypted entries (ZipCrypto or WinZip AES; "" for none),
+     * and with the other files of a split archive (#1431, #1432). A split ZIP opens on its last part, and
+     * one that was cut into `.001`, `.002` and so on opens on the first.
+     */
+    public constructor(bytes: ByteArray, password: String, parts: KiteFileParts? = null) :
+        this(ByteArrayRandomAccessSource(bytes), false, ZipLimits(DEFAULT_MAX_ENTRY_BYTES, DEFAULT_MAX_ENTRIES), password, parts)
+
+    /** Open the archive in [source] with a [password] and [parts], as the constructor over an array does. */
+    public constructor(source: KiteByteSource, password: String, parts: KiteFileParts? = null) :
+        this(ZipBytes(source), false, ZipLimits(DEFAULT_MAX_ENTRY_BYTES, DEFAULT_MAX_ENTRIES), password, parts)
+
+    /**
      * The source that this reader was opened on when it counts its failed reads, else null. A document
      * over this archive goes by it to read again what a failed read left out (#1053).
      */
     @KiteRawApi
-    public val watched: KiteWatchedSource? get() = (source as? ZipBytes)?.source as? KiteWatchedSource
+    public val watched: KiteWatchedSource? get() = (file as? ZipBytes)?.source as? KiteWatchedSource
 
     private val maxEntryBytes: Int = limits.maxEntryBytes
     private val maxEntries: Int = limits.maxEntries
@@ -117,7 +141,15 @@ public class ZipReader private constructor(
     /** Set by the CRC listener during a read; read and cleared under [lock]. */
     private var crcMismatch = false
 
-    private val reader = ArchiveZipReader(
+    /** The first part that the archive asked for and did not get. */
+    private var missingPart: String? = null
+
+    /** The [file], or, when its end is missing, the file with a list of the files that are whole in it. */
+    private var source: RandomAccessSource = arriving?.archiveOf(file) ?: file
+
+    private var reader = readerOf(source, password)
+
+    private fun readerOf(source: RandomAccessSource, password: String) = ArchiveZipReader(
         source,
         ArchiveOpenOptions {
             this.limits = ArchiveLimits {
@@ -130,6 +162,8 @@ public class ZipReader private constructor(
             nameDecoder = ArchiveNameDecoder.UTF8_OR_CP437
             // Without it the reader takes stored, DEFLATE and Deflate64 entries only.
             codecs = Codecs.REGISTRY
+            if (password.isNotEmpty()) this.password = ArchivePasswordProvider.of(password)
+            if (parts != null) volumes = partsOf(parts)
             crcPolicy = CrcPolicy.LENIENT
             crcMismatchListener = CrcMismatchListener { _, _, _ -> crcMismatch = true }
         },
@@ -142,18 +176,128 @@ public class ZipReader private constructor(
     public var repeatedNames: Set<String> = emptySet()
         private set
 
+    /**
+     * Why the archive lists nothing, or null when its list of files was read. This reader takes a file it
+     * cannot read for an empty archive, so a caller that has to say what is wrong asks here (#1449).
+     */
+    @KiteRawApi
+    public var failure: KiteFormatException? = null
+        private set
+
+    /**
+     * Whether the end of the archive is missing, as in a download that stopped early. The archive then lists the
+     * entries whose data is whole, which this reader found from the front (#1438).
+     */
+    public var isCutOff: Boolean = false
+        private set
+
     // A source that fails mid-read leaves the archive as unreadable as a truncated file would.
     private val entries: Map<String, ArchiveEntry> = lock.withLock {
-        runCatching {
-            val all = reader.entries()
-            all.associateBy { it.name }.also { byName ->
-                if (byName.size < all.size) {
-                    val twice = all.groupBy { it.name }.filterValues { it.size > 1 }.keys
-                    repeatedNames = twice
-                    kiteWarn { "zip: the archive lists '${diagnosticName(twice.first())}' more than once" + (if (twice.size > 1) " and ${twice.size - 1} other names too" else "") + "; the last entry counts" }
-                }
+        runCatching { list() }.getOrElse { error ->
+            val why = explain(error)
+            runCatching { if (why.reason == KiteFailureReason.CutOff || why.reason == KiteFailureReason.Damaged) salvage(password, why.reason) else null }.getOrNull() ?: emptyMap<String, ArchiveEntry>().also { failure = why }
+        }
+    }
+
+    private fun list(): Map<String, ArchiveEntry> {
+        val all = reader.entries()
+        return all.associateBy { it.name }.also { byName ->
+            if (byName.size < all.size) {
+                val twice = all.groupBy { it.name }.filterValues { it.size > 1 }.keys
+                repeatedNames = twice
+                kiteWarn { "zip: the archive lists '${diagnosticName(twice.first())}' more than once" + (if (twice.size > 1) " and ${twice.size - 1} other names too" else "") + "; the last entry counts" }
             }
-        }.getOrElse { emptyMap() }
+        }
+    }
+
+    /**
+     * The entries that are whole in a file without its end, or null when there is none. A file that was changed in
+     * place and lost the end of the change opens as it was before that change (#1441).
+     */
+    private fun salvage(password: String, reason: KiteFailureReason): Map<String, ArchiveEntry>? {
+        val salvage = ZipSalvage { position, length -> bytesAt(file, position, length) }
+        salvage.scan(file.size)
+        val listed = salvage.listed
+        // A list of files that is there and does not read is damaged, not cut off.
+        if (salvage.entries == 0 || (reason == KiteFailureReason.Damaged && listed == 0L) || listed == file.size) return null
+        source = if (listed > 0) FirstBytes(file, listed) else salvage.archiveOf(file)
+        reader = readerOf(source, password)
+        return list().also {
+            isCutOff = true
+            kiteWarn { "zip: the end of the archive is missing; ${salvage.entries} entries are whole" }
+        }
+    }
+
+    /** The first [size] bytes of [file]. */
+    private class FirstBytes(private val file: RandomAccessSource, override val size: Long) : RandomAccessSource {
+        override fun read(offset: Long, into: ByteArray, intoOffset: Int, length: Int): Int =
+            if (length > 0 && offset >= size) -1 else file.read(offset, into, intoOffset, minOf(length.toLong(), size - offset).toInt())
+    }
+
+    private fun partsOf(parts: KiteFileParts) = object : VolumeResolver {
+        override fun volume(index: Int): RandomAccessSource? {
+            val name = parts.nameOf(index) ?: return null
+            return parts.part(name)?.let(::ZipBytes) ?: null.also { if (missingPart == null) missingPart = name }
+        }
+
+        override fun name(index: Int): String = parts.nameOf(index) ?: "part ${index + 1} of ${parts.fileName}"
+    }
+
+    /** What [error] says of an archive whose list of files cannot be read. */
+    private fun explain(error: Throwable): KiteFormatException {
+        fun failed(reason: KiteFailureReason, message: String) = KiteFormatException(message, reason, error)
+        missingPart?.let { return failed(KiteFailureReason.PartMissing, "the ZIP archive is split, and its part $it is missing") }
+        when (val reason = archiveFailureReason(error)) {
+            KiteFailureReason.ReadFailed -> return failed(reason, "the ZIP archive could not be read: ${error.message}")
+            KiteFailureReason.TooLarge -> return failed(reason, "the ZIP archive is over a limit: ${error.message}")
+            else -> {}
+        }
+        val start = readQuietly(0, 4)
+        val tail = readQuietly((source.size - END_SEARCH).coerceAtLeast(0), minOf(source.size, END_SEARCH).toInt())
+        fun isPk(at: Int, third: Int, fourth: Int) = tail.isPk(at, third, fourth)
+        val end = (tail.size - 22 downTo 0).firstOrNull { isPk(it, 5, 6) }
+        return when {
+            end != null && (tail[end + 4].toInt() != 0 || tail[end + 5].toInt() != 0) ->
+                failed(KiteFailureReason.PartMissing, "the ZIP archive is split into several files, and only its last part is here")
+            end != null -> failed(KiteFailureReason.Damaged, "the list of files of the ZIP archive is damaged: ${error.message}")
+            start.isPk(0, 3, 4) -> failed(KiteFailureReason.CutOff, "the ZIP archive is cut off: its end, which holds the list of files, is missing")
+            start.isPk(0, 7, 8) || start.isPk(0, 0x30, 0x30) ->
+                failed(KiteFailureReason.PartMissing, "this is the first part of a split ZIP archive, which opens on its last part, the .zip file")
+            else -> failed(KiteFailureReason.Unsupported, "this is not a ZIP archive")
+        }
+    }
+
+    private fun ByteArray.isPk(at: Int, third: Int, fourth: Int): Boolean =
+        at + 4 <= size && this[at] == 0x50.toByte() && this[at + 1] == 0x4B.toByte() && this[at + 2] == third.toByte() && this[at + 3] == fourth.toByte()
+
+    /** Up to [length] bytes of the archive from [position]; fewer, or none, where the source fails. */
+    private fun readQuietly(position: Long, length: Int): ByteArray {
+        val out = ByteArray(length)
+        var done = 0
+        while (done < length) {
+            val n = runCatching { source.read(position + done, out, done, length - done) }.getOrDefault(-1)
+            if (n <= 0) break
+            done += n
+        }
+        return if (done == length) out else out.copyOf(done)
+    }
+
+    /** True when entry [name] is encrypted. */
+    @KiteRawApi
+    public fun isLocked(name: String): Boolean = find(name)?.isEncrypted == true
+
+    /**
+     * Why entry [name] does not read, which [read] answers with null: a [KiteWrongPasswordException] for a
+     * password that is missing or wrong, else a [KiteFormatException]. Null when it reads, or is absent.
+     */
+    @KiteRawApi
+    public fun whyUnreadable(name: String): RuntimeException? {
+        val e = find(name) ?: return null
+        val error = lock.withLock { runCatching { reader.read(e) }.exceptionOrNull() } ?: return null
+        return when (val reason = archiveFailureReason(error)) {
+            KiteFailureReason.PasswordNeeded -> KiteWrongPasswordException("the file ${diagnosticName(name)} is locked: ${error.message}", error)
+            else -> KiteFormatException("cannot read the file ${diagnosticName(name)}: ${error.message}", reason, error)
+        }
     }
 
     /** The one name of [entries] for each name in lower case, or null for several. */
@@ -227,18 +371,20 @@ public class ZipReader private constructor(
     /** [length] bytes of the archive from [position], or null when it does not have them. */
     internal fun rawRead(position: Long, length: Int): ByteArray? {
         if (position < 0 || length < 0 || position + length > source.size) return null
+        return lock.withLock { runCatching { bytesAt(source, position, length) }.getOrNull() }
+    }
+
+    /** [length] bytes of [source] from [position], or null when it ends before. */
+    private fun bytesAt(source: RandomAccessSource, position: Long, length: Int): ByteArray? {
+        if (position + length > source.size) return null
         val out = ByteArray(length)
-        return lock.withLock {
-            runCatching {
-                var done = 0
-                while (done < length) {
-                    val n = source.read(position + done, out, done, length - done)
-                    if (n <= 0) return@runCatching null
-                    done += n
-                }
-                out
-            }.getOrNull()
+        var done = 0
+        while (done < length) {
+            val n = source.read(position + done, out, done, length - done)
+            if (n <= 0) return null
+            done += n
         }
+        return out
     }
 
     private class Body(val data: ByteArray, val crcOk: Boolean)
@@ -263,6 +409,13 @@ public class ZipReader private constructor(
     }
 
     public companion object {
+        /** A reader of the entries that [salvage] found whole in [source] so far. */
+        internal fun arriving(source: KiteByteSource, password: String, salvage: ZipSalvage): ZipReader =
+            ZipReader(ZipBytes(source), false, ZipLimits(DEFAULT_MAX_ENTRY_BYTES, DEFAULT_MAX_ENTRIES), password, null, salvage)
+
+        /** Where the end record can start: 22 bytes and a comment of up to 65,535 (APPNOTE 6.3.10, 4.3.16). */
+        private const val END_SEARCH = 22L + 0xFFFF
+
         /** Default per-entry post-decompression ceiling (128 MiB). */
         public const val DEFAULT_MAX_ENTRY_BYTES: Int = 128 * 1024 * 1024
 

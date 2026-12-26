@@ -7,6 +7,7 @@ import io.github.yuroyami.kitepdf.core.ByteArrayBuilder
 import io.github.yuroyami.kitepdf.core.CivilTime
 import io.github.yuroyami.kitepdf.core.KiteByteSink
 import io.github.yuroyami.kitepdf.core.KiteByteSource
+import io.github.yuroyami.kitepdf.core.KiteByteTarget
 import io.github.yuroyami.kitepdf.core.KiteRawApi
 
 /**
@@ -183,6 +184,54 @@ public class ZipPackage private constructor(private val base: ZipReader?, names:
         }
         out.finish(directory?.comment ?: ByteArray(0))
     }
+
+    /**
+     * Changes the archive that the package started from in place (#1441). [target] is the file that it was read
+     * from. The new and the changed parts go behind the end of the file, and a new list of files after them. No byte
+     * that is there now changes, so a write that fails can be taken back, and a reader that has the old file open
+     * goes on reading it. What was replaced or removed stays in the file too, where no list names it, until the
+     * next [write].
+     *
+     * A part with a new name is copied, because its name also stands in front of its bytes.
+     *
+     * @throws IllegalStateException when [target] has not the size of the archive, or when the archive cannot be
+     *   changed in place: it is split or cut off, or its list of files is damaged. Nothing is written then.
+     */
+    public fun writeInPlace(target: KiteByteTarget, modified: Long? = null) {
+        val archive = checkNotNull(base) { "The package did not start from an archive, so there is none to change in place" }
+        val size = target.size
+        check(size == archive.rawSize && !archive.isCutOff) { "The target has $size bytes, and the archive was read from ${archive.rawSize}. Only a whole save can write this one" }
+        val directory = checkNotNull(archive.rawDirectory()) { "The archive is split, or its list of files is damaged, so only a whole save can write it" }
+        val records = directory.records.associateBy { it.nameBytes.latin1() }
+        val (time, date) = dosTime(modified)
+        var end = size
+        try {
+            val out = ZipRecordWriter({ bytes, offset, length ->
+                target.write(end, bytes, offset, length)
+                end += length
+            }, size)
+            val allowance = Allowance(size)
+            for (part in parts) {
+                val content = part.content
+                val entry = if (content is Content.Kept) content.entry else part.name
+                val record = archive.rawName(entry)?.latin1()?.let(records::get)
+                if (record != null && part.name == entry && (content is Content.Kept || isSame(content, record))) {
+                    out.list(record)
+                } else if (content !is Content.Kept || record == null || !copyRaw(out, part, content, record, allowance)) {
+                    writeNew(out, part, time, date, allowance)
+                }
+            }
+            out.finish(directory.comment)
+        } catch (failure: Throwable) {
+            // The end of the file is its old one again, so it opens as before.
+            runCatching { if (end > size || target.size > size) target.truncate(size) }.exceptionOrNull()?.let(failure::addSuppressed)
+            throw failure
+        }
+    }
+
+    /** Whether [content] has the bytes that the entry of [record] has, such as the `mimetype` of an EPUB, which each save puts. */
+    private fun isSame(content: Content, record: ZipRecord): Boolean =
+        content is Content.Bytes && content.bytes.size.toLong() == record.size && Crc32.of(content.bytes) == record.crc
 
     /** [write] into an array. */
     public fun toByteArray(modified: Long? = null): ByteArray {

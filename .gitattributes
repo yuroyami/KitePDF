@@ -3,6 +3,8 @@
 *.epub binary
 *.mobi binary
 *.azw3 binary
+*.rar binary
+*.r[0-9][0-9] binary
 
 # Windows cmd needs CRLF line endings in batch files. Shells need LF in the kotlin script.
 *.bat text eol=crlf

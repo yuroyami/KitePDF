@@ -2,6 +2,7 @@ package io.github.yuroyami.kitepdf.xps
 
 import io.github.yuroyami.kitecanvas.vector.KiteMatrix
 import io.github.yuroyami.kitepdf.core.KiteBookmark
+import io.github.yuroyami.kitepdf.core.KiteByteTarget
 import io.github.yuroyami.kitepdf.core.render.RgbColor
 import io.github.yuroyami.kitepdf.core.zip.ZipPackage
 import io.github.yuroyami.kitepdf.core.zip.ZipReader
@@ -339,5 +340,28 @@ class XpsEditorTest {
         val quarter = entries(75_000)
         val all = entries(300_000)
         endsWithin(10.seconds, reference = { read(quarter) }) { read(all) }
+    }
+
+    /** A file in memory that a save changes in place. */
+    private class Memory(var bytes: ByteArray) : KiteByteTarget {
+        override val size: Long get() = bytes.size.toLong()
+        override fun write(position: Long, bytes: ByteArray, offset: Int, length: Int) {
+            this.bytes = this.bytes.copyOf(maxOf(this.bytes.size, position.toInt() + length)).also { bytes.copyInto(it, position.toInt(), offset, offset + length) }
+        }
+        override fun truncate(size: Long) { bytes = bytes.copyOf(size.toInt()) }
+    }
+
+    @Test
+    fun a_save_in_place_keeps_the_document_where_it_is() {
+        val before = source()
+        val file = Memory(before)
+        val editor = XpsDocument.open(before).edit()
+        editor.metadata { title = "In place" }
+        editor.saveInPlace(file)
+        assertContentEquals(before, file.bytes.copyOf(before.size))
+        val saved = XpsDocument.open(file.bytes)
+        assertEquals("In place", saved.metadata.title)
+        assertEquals(widths(XpsDocument.open(before)), widths(saved))
+        assertEquals(letters(XpsDocument.open(before)), letters(saved))
     }
 }

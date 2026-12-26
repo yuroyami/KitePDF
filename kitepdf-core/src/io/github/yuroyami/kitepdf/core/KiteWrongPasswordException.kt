@@ -8,7 +8,11 @@ package io.github.yuroyami.kitepdf.core
 public class KiteWrongPasswordException(
     message: String,
     cause: Throwable? = null,
-) : RuntimeException(message, cause)
+) : RuntimeException(message, cause) {
+
+    /** Always [KiteFailureReason.PasswordNeeded], so that an app reads every failure the same way (#1449). */
+    public val reason: KiteFailureReason get() = KiteFailureReason.PasswordNeeded
+}
 
 @Deprecated(
     "Renamed to KiteWrongPasswordException",

@@ -139,6 +139,7 @@ public final class io/github/yuroyami/kitepdf/xps/XpsDocument : io/github/yuroya
 	public fun close ()V
 	public final fun edit (Lio/github/yuroyami/kitepdf/xps/XpsDrawingOptions;)Lio/github/yuroyami/kitepdf/xps/XpsEditor;
 	public static synthetic fun edit$default (Lio/github/yuroyami/kitepdf/xps/XpsDocument;Lio/github/yuroyami/kitepdf/xps/XpsDrawingOptions;ILjava/lang/Object;)Lio/github/yuroyami/kitepdf/xps/XpsEditor;
+	public fun getArrivalFailure ()Lio/github/yuroyami/kitepdf/core/KiteFormatException;
 	public fun getChapterCount ()I
 	public fun getChapterRevision ()I
 	public final fun getFlavor ()Lio/github/yuroyami/kitepdf/xps/XpsFlavor;
@@ -155,6 +156,7 @@ public final class io/github/yuroyami/kitepdf/xps/XpsDocument : io/github/yuroya
 	public final fun getSignatures ()Ljava/util/List;
 	public fun isChapterReady (I)Z
 	public fun isComplete ()Z
+	public fun isCutOff ()Z
 	public fun isLinear (I)Z
 	public fun isScripted (I)Z
 	public final fun isSigned ()Z
@@ -164,6 +166,7 @@ public final class io/github/yuroyami/kitepdf/xps/XpsDocument : io/github/yuroya
 	public fun locate (Lio/github/yuroyami/kitepdf/core/KiteTextRange;)Lio/github/yuroyami/kitepdf/core/KiteTextRangeHits;
 	public fun locationOf (I)Lio/github/yuroyami/kitepdf/core/KiteLocation;
 	public fun markupErrors (I)Ljava/util/List;
+	public fun movedTo (Lio/github/yuroyami/kitepdf/core/KiteLocation;I)Lio/github/yuroyami/kitepdf/core/KiteLocation;
 	public fun onRevision (Lkotlin/jvm/functions/Function0;)Lkotlin/jvm/functions/Function0;
 	public fun page (Lio/github/yuroyami/kitepdf/core/KiteLocation;)Lio/github/yuroyami/kitepdf/core/KitePage;
 	public fun pageCountIn (I)I
@@ -220,6 +223,7 @@ public final class io/github/yuroyami/kitepdf/xps/XpsEditor {
 	public final fun resizePage (IDDLio/github/yuroyami/kitecanvas/vector/KiteMatrix;)V
 	public static synthetic fun resizePage$default (Lio/github/yuroyami/kitepdf/xps/XpsEditor;IDDLio/github/yuroyami/kitecanvas/vector/KiteMatrix;ILjava/lang/Object;)V
 	public final fun save ()[B
+	public final fun saveInPlace (Lio/github/yuroyami/kitepdf/core/KiteByteTarget;)V
 	public final fun saveTo (Lio/github/yuroyami/kitepdf/core/KiteByteSink;)V
 	public final fun setFlavor (Lio/github/yuroyami/kitepdf/xps/XpsFlavor;)V
 	public final fun setPageOrder (Ljava/util/List;)V

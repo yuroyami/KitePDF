@@ -53,6 +53,8 @@ when (KiteDoc.formatOf(bytes)) {
 
 Plain text has no signature, so `formatOf` never answers `KiteDocFormat.Text`. Open a text file by name, with `EpubDocument.openText`.
 
+Comics in RAR, 7z, TAR and LHA archives open too, and so does a TAR in gzip, bzip2, xz or zstd. `formatOf` answers null for them, and `open` gives a `CbzDocument` (see [Comics](comics.md)).
+
 KitePDF checks a ZIP for EPUB, then XPS, then FB2, then CBZ. It checks any other file for PDF, then MOBI, SVG, FB2 and HTML. When no format matches, `KiteDoc.open` still tries the bytes as a damaged PDF, because the PDF reader can rebuild a file that lost its header. [XPS and OpenXPS](xps.md) explains how an XPS package is found.
 
 !!! note "Which artifact"
@@ -61,12 +63,51 @@ KitePDF checks a ZIP for EPUB, then XPS, then FB2, then CBZ. It checks any other
 Each format takes its own options and ignores the options of the others:
 
 ```kotlin
-// The password of an encrypted PDF
+// The password of an encrypted PDF, or of a locked comic: a CBZ, a CBR or a CB7
 KiteDoc.open(bytes, password = "secret")
 
 // The layout settings of an EPUB
 KiteDoc.open(bytes, epubSettings = EpubSettings(fontSize = 15.0))
 ```
+
+## When a document does not open
+
+`open` throws a `KiteFormatException` or a `KiteWrongPasswordException`. The `reason` of both says what an app can offer:
+
+| Reason | What it means | What an app can offer |
+| --- | --- | --- |
+| `Damaged` | the file has the right format, and its data is wrong | nothing more than another copy of the file |
+| `CutOff` | the file stops before its end, as a broken download does | a new download |
+| `Unsupported` | KitePDF does not read this format, or a feature of it such as DRM | another app |
+| `TooLarge` | the file, or one part of it, is over a limit | a larger `maxBytes` or `maxWholeBytes`, when the device has the memory |
+| `PasswordNeeded` | the document is locked, and the password is missing or wrong | a field for the password. The exception is a `KiteWrongPasswordException` |
+| `PartMissing` | the comic is split into several files, and one is not there. The message names it | the missing file (see [Comics](comics.md#split-comics)) |
+| `ReadFailed` | the disk, the network or the server failed, and says nothing about the file | another try |
+
+```kotlin
+try {
+    show(KiteDoc.open(source, password))
+} catch (e: KiteWrongPasswordException) {
+    askForPassword()
+} catch (e: KiteFormatException) {
+    when (e.reason) {
+        KiteFailureReason.CutOff, KiteFailureReason.ReadFailed -> offerRetry()
+        KiteFailureReason.PartMissing -> askForFile(e.message)
+        else -> showError(e.message)
+    }
+}
+```
+
+### A file that is cut off
+
+A CBZ, EPUB or XPS file without its end still opens when the part that is there holds a page. `isCutOff` of the document is then true. A comic has the pages whose data is whole, and a book has the chapters whose files are whole. `EpubDocument.missingChapters` lists the others:
+
+```kotlin
+val book = KiteDoc.open(bytes)
+if (book.isCutOff) offerNewDownload((book as? EpubDocument)?.missingChapters)
+```
+
+A file that is cut off before the end of its first page throws, and the reason is `CutOff`.
 
 ## Every source
 
@@ -155,6 +196,16 @@ val doc = KiteDoc.openUrlRanged("https://example.com/manual.pdf", client)
 ```
 
 It asks for the first 64 KiB with a `Range` header. When the server answers with that part and the file's size, KitePDF reads the document through requests of 64 KiB, each made when a page, an image or a chapter needs its bytes, on the thread that reads it. When the server ignores the header, `openUrlRanged` downloads the whole file as `openUrl` does. The file must not change while you read it. `openUrlRanged` is not on JS and Wasm, where a read cannot wait for a request.
+
+For a comic, `openUrlArriving` shows the first page of a CBZ as soon as it has arrived, and goes on with the download. It needs nothing special of the server, and it runs on every target of `kitepdf-net`:
+
+```kotlin
+import io.github.yuroyami.kitepdf.net.openUrlArriving
+
+val comic = KiteDoc.openUrlArriving("https://example.com/comic.cbz", client, scope = viewModelScope)
+```
+
+The viewer takes the other pages as they arrive, in the order of their names, and keeps the page that is on the screen. `isComplete` is false until the download ends. When it fails in the middle, the comic keeps the pages that arrived, and `arrivalFailure` has the error. `onRevision` calls you after each change. A document of another format opens after the download, as `openUrl` gives it. With a network client other than Ktor, hand the bytes to a `CbzArrival` of `kitepdf-cbz` yourself.
 
 When you want the raw bytes (to cache or hash them first), `KiteDoc.downloadBytes(url, client)` gives you the body with the same limit. An error message never shows the user name, password, query or fragment of the URL, and cancelling the coroutine also stops the download.
 

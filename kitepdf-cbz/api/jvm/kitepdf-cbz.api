@@ -20,6 +20,19 @@ public final class io/github/yuroyami/kitepdf/cbz/CbzAgeRating : java/lang/Enum 
 	public static fun values ()[Lio/github/yuroyami/kitepdf/cbz/CbzAgeRating;
 }
 
+public final class io/github/yuroyami/kitepdf/cbz/CbzArrival {
+	public fun <init> ()V
+	public fun <init> (Ljava/lang/String;)V
+	public synthetic fun <init> (Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun append ([BII)V
+	public static synthetic fun append$default (Lio/github/yuroyami/kitepdf/cbz/CbzArrival;[BIIILjava/lang/Object;)V
+	public final fun fail (Lio/github/yuroyami/kitepdf/core/KiteFormatException;)V
+	public final fun finish ()Lio/github/yuroyami/kitepdf/cbz/CbzDocument;
+	public final fun getDocument ()Lio/github/yuroyami/kitepdf/cbz/CbzDocument;
+	public final fun getSize ()J
+	public final fun source ()Lio/github/yuroyami/kitepdf/core/KiteByteSource;
+}
+
 public final class io/github/yuroyami/kitepdf/cbz/CbzBuilder {
 	public static final field Companion Lio/github/yuroyami/kitepdf/cbz/CbzBuilder$Companion;
 	public fun <init> ()V
@@ -38,17 +51,19 @@ public final class io/github/yuroyami/kitepdf/cbz/CbzBuilder$Companion {
 	public final fun write (Lio/github/yuroyami/kitepdf/core/KiteByteSink;Lkotlin/jvm/functions/Function1;)V
 }
 
-public final class io/github/yuroyami/kitepdf/cbz/CbzDocument : io/github/yuroyami/kitepdf/core/KiteDocument {
+public final class io/github/yuroyami/kitepdf/cbz/CbzDocument : io/github/yuroyami/kitepdf/core/KiteDocument, io/github/yuroyami/kitepdf/core/KiteSolidPages {
 	public static final field Companion Lio/github/yuroyami/kitepdf/cbz/CbzDocument$Companion;
 	public fun awaitLayoutResources-8Mi8wO0 (IJLkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun bookmarkOf (Lio/github/yuroyami/kitepdf/core/KiteLocation;)Lio/github/yuroyami/kitepdf/core/KiteBookmark;
 	public fun bookmarkOf (Ljava/lang/String;)Lio/github/yuroyami/kitepdf/core/KiteBookmark;
 	public fun close ()V
 	public final fun edit ()Lio/github/yuroyami/kitepdf/cbz/CbzEditor;
+	public fun getArrivalFailure ()Lio/github/yuroyami/kitepdf/core/KiteFormatException;
 	public fun getChapterCount ()I
 	public fun getChapterRevision ()I
 	public final fun getComicMetadata ()Lio/github/yuroyami/kitepdf/cbz/CbzMetadata;
 	public final fun getCoverIndex ()I
+	public fun getHasSharedPages ()Z
 	public fun getKnownPageCount ()I
 	public fun getMetadata ()Lio/github/yuroyami/kitepdf/core/KiteMetadata;
 	public fun getOutline ()Ljava/util/List;
@@ -57,8 +72,10 @@ public final class io/github/yuroyami/kitepdf/cbz/CbzDocument : io/github/yuroya
 	public fun getReadingFlow ()Lio/github/yuroyami/kitepdf/core/KiteReadingFlow;
 	public fun getResolvesHrefs ()Z
 	public fun getResourceRevision ()I
+	public fun hasThumbnail (II)Z
 	public fun isChapterReady (I)Z
 	public fun isComplete ()Z
+	public fun isCutOff ()Z
 	public fun isLinear (I)Z
 	public fun isScripted (I)Z
 	public fun keepChapters (Ljava/lang/Object;Ljava/util/Set;)V
@@ -67,12 +84,15 @@ public final class io/github/yuroyami/kitepdf/cbz/CbzDocument : io/github/yuroya
 	public fun locate (Lio/github/yuroyami/kitepdf/core/KiteTextRange;)Lio/github/yuroyami/kitepdf/core/KiteTextRangeHits;
 	public fun locationOf (I)Lio/github/yuroyami/kitepdf/core/KiteLocation;
 	public fun markupErrors (I)Ljava/util/List;
+	public fun movedTo (Lio/github/yuroyami/kitepdf/core/KiteLocation;I)Lio/github/yuroyami/kitepdf/core/KiteLocation;
 	public fun onRevision (Lkotlin/jvm/functions/Function0;)Lkotlin/jvm/functions/Function0;
 	public fun page (Lio/github/yuroyami/kitepdf/core/KiteLocation;)Lio/github/yuroyami/kitepdf/core/KitePage;
 	public fun pageCountIn (I)I
 	public fun pageIndexOf (Lio/github/yuroyami/kitepdf/core/KiteLocation;)Ljava/lang/Integer;
 	public fun prepareChapter (I)V
 	public fun prepareChapter (ILkotlin/jvm/functions/Function1;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun readSizes ()V
+	public fun readThumbnails (ILio/github/yuroyami/kitepdf/core/KiteCancellation;)V
 	public fun setFragment (ILjava/lang/String;)V
 	public fun spreadSideOf (Lio/github/yuroyami/kitepdf/core/KiteLocation;Z)Lio/github/yuroyami/kitepdf/core/KitePageSide;
 	public fun textRangeOf (Lio/github/yuroyami/kitepdf/core/KiteBookmark$Flow;Lio/github/yuroyami/kitepdf/core/KiteBookmark$Flow;)Lio/github/yuroyami/kitepdf/core/KiteTextRange;
@@ -81,10 +101,15 @@ public final class io/github/yuroyami/kitepdf/cbz/CbzDocument : io/github/yuroya
 }
 
 public final class io/github/yuroyami/kitepdf/cbz/CbzDocument$Companion {
+	public final fun archiveKindOf (Lio/github/yuroyami/kitepdf/core/KiteByteSource;)Ljava/lang/String;
 	public final fun archiveKindOf ([B)Ljava/lang/String;
 	public final fun open (Lio/github/yuroyami/kitepdf/core/KiteByteSource;)Lio/github/yuroyami/kitepdf/cbz/CbzDocument;
+	public final fun open (Lio/github/yuroyami/kitepdf/core/KiteByteSource;Ljava/lang/String;Lio/github/yuroyami/kitepdf/core/KiteFileParts;)Lio/github/yuroyami/kitepdf/cbz/CbzDocument;
 	public final fun open (Lio/github/yuroyami/kitepdf/core/zip/ZipReader;)Lio/github/yuroyami/kitepdf/cbz/CbzDocument;
 	public final fun open ([B)Lio/github/yuroyami/kitepdf/cbz/CbzDocument;
+	public final fun open ([BLjava/lang/String;Lio/github/yuroyami/kitepdf/core/KiteFileParts;)Lio/github/yuroyami/kitepdf/cbz/CbzDocument;
+	public static synthetic fun open$default (Lio/github/yuroyami/kitepdf/cbz/CbzDocument$Companion;Lio/github/yuroyami/kitepdf/core/KiteByteSource;Ljava/lang/String;Lio/github/yuroyami/kitepdf/core/KiteFileParts;ILjava/lang/Object;)Lio/github/yuroyami/kitepdf/cbz/CbzDocument;
+	public static synthetic fun open$default (Lio/github/yuroyami/kitepdf/cbz/CbzDocument$Companion;[BLjava/lang/String;Lio/github/yuroyami/kitepdf/core/KiteFileParts;ILjava/lang/Object;)Lio/github/yuroyami/kitepdf/cbz/CbzDocument;
 	public final fun openOrNull (Lio/github/yuroyami/kitepdf/core/KiteByteSource;)Lio/github/yuroyami/kitepdf/cbz/CbzDocument;
 	public final fun openOrNull ([B)Lio/github/yuroyami/kitepdf/cbz/CbzDocument;
 }
@@ -114,6 +139,7 @@ public final class io/github/yuroyami/kitepdf/cbz/CbzEditor {
 	public final fun replacePage (ILkotlin/jvm/functions/Function0;)V
 	public final fun replacePage (I[B)V
 	public final fun save ()[B
+	public final fun saveInPlace (Lio/github/yuroyami/kitepdf/core/KiteByteTarget;)V
 	public final fun saveTo (Lio/github/yuroyami/kitepdf/core/KiteByteSink;)V
 	public final fun setCover (I)V
 	public final fun setPageOrder (Ljava/util/List;)V

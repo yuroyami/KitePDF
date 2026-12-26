@@ -2,6 +2,7 @@ package io.github.yuroyami.kitepdf.epub.write
 
 import io.github.yuroyami.kitepdf.core.CivilTime
 import io.github.yuroyami.kitepdf.core.KiteByteSink
+import io.github.yuroyami.kitepdf.core.KiteByteTarget
 import io.github.yuroyami.kitepdf.core.KiteMediaType
 import io.github.yuroyami.kitepdf.core.text.TextEncoding
 import io.github.yuroyami.kitepdf.core.toPlainDecimal
@@ -499,6 +500,18 @@ internal class EpubBook(val zip: ZipPackage, val opfPath: String, val opf: XmlDo
 
     /** Writes the book to [sink]. One that nobody changed goes out with the entries that it came with. */
     fun write(sink: KiteByteSink) {
+        finish()
+        zip.write(sink, stamp)
+    }
+
+    /** Writes what changed into the file that the book was read from. */
+    fun writeInPlace(target: KiteByteTarget) {
+        if (!isChanged) return
+        finish()
+        zip.writeInPlace(target, stamp)
+    }
+
+    private fun finish() {
         if (isChanged) {
             val time = modified ?: CivilTime.now().let { PackageMetadata.epochSecondsOf(it.toString()) }
             stamp = time
@@ -510,7 +523,6 @@ internal class EpubBook(val zip: ZipPackage, val opfPath: String, val opf: XmlDo
             opfText = opf.toString()
             savedRevision = revision
         }
-        zip.write(sink, stamp)
     }
 
     companion object {

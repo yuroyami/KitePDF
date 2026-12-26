@@ -143,6 +143,18 @@ Paths are those of the zip file, such as `EPUB/images/map.png`. That goes for th
 
 `saveTo` writes the book in pieces, for one larger than the heap. Do not write over the file that the book was opened from: its files are read while the new one is written, so both would be lost.
 
+### Save a small change in place
+
+`saveInPlace` writes only what changed, behind the end of the file that the book was opened from. A new title for a file of hundreds of megabytes then takes a few kilobytes:
+
+```kotlin
+KiteFileTarget(file).use { editor.saveInPlace(it) }
+```
+
+No byte that is there now changes. When a write fails, KitePDF cuts the file to its old length, and it opens as before. What you replaced or removed stays in the file until the next `saveTo` into a new file: no reader shows it, but a tool can find it. So use `saveTo` when you take out something private.
+
+A file that is cut off or damaged cannot be changed in place. `KiteFileTarget` is on the JVM, Android and the native targets. On another target, or for a file that your app reaches another way, implement `KiteByteTarget`.
+
 ### Joining and splitting books
 
 ```kotlin

@@ -295,6 +295,7 @@ final class io.github.yuroyami.kitepdf.epub.write/EpubEditor { // io.github.yuro
     final fun replaceResource(kotlin/String, kotlin/ByteArray): kotlin/String // io.github.yuroyami.kitepdf.epub.write/EpubEditor.replaceResource|replaceResource(kotlin.String;kotlin.ByteArray){}[0]
     final fun resource(kotlin/String): kotlin/ByteArray? // io.github.yuroyami.kitepdf.epub.write/EpubEditor.resource|resource(kotlin.String){}[0]
     final fun save(): kotlin/ByteArray // io.github.yuroyami.kitepdf.epub.write/EpubEditor.save|save(){}[0]
+    final fun saveInPlace(io.github.yuroyami.kitepdf.core/KiteByteTarget) // io.github.yuroyami.kitepdf.epub.write/EpubEditor.saveInPlace|saveInPlace(io.github.yuroyami.kitepdf.core.KiteByteTarget){}[0]
     final fun saveTo(io.github.yuroyami.kitepdf.core/KiteByteSink) // io.github.yuroyami.kitepdf.epub.write/EpubEditor.saveTo|saveTo(io.github.yuroyami.kitepdf.core.KiteByteSink){}[0]
     final fun setChapterOrder(kotlin.collections/List<kotlin/Int>) // io.github.yuroyami.kitepdf.epub.write/EpubEditor.setChapterOrder|setChapterOrder(kotlin.collections.List<kotlin.Int>){}[0]
     final fun setCover(kotlin/ByteArray, kotlin/String = ...) // io.github.yuroyami.kitepdf.epub.write/EpubEditor.setCover|setCover(kotlin.ByteArray;kotlin.String){}[0]
@@ -482,6 +483,8 @@ final class io.github.yuroyami.kitepdf.epub/EpubDocument : io.github.yuroyami.ki
         final fun <get-isComplete>(): kotlin/Boolean // io.github.yuroyami.kitepdf.epub/EpubDocument.isComplete.<get-isComplete>|<get-isComplete>(){}[0]
     final val isConverted // io.github.yuroyami.kitepdf.epub/EpubDocument.isConverted|{}isConverted[0]
         final fun <get-isConverted>(): kotlin/Boolean // io.github.yuroyami.kitepdf.epub/EpubDocument.isConverted.<get-isConverted>|<get-isConverted>(){}[0]
+    final val isCutOff // io.github.yuroyami.kitepdf.epub/EpubDocument.isCutOff|{}isCutOff[0]
+        final fun <get-isCutOff>(): kotlin/Boolean // io.github.yuroyami.kitepdf.epub/EpubDocument.isCutOff.<get-isCutOff>|<get-isCutOff>(){}[0]
     final val isFixedLayout // io.github.yuroyami.kitepdf.epub/EpubDocument.isFixedLayout|{}isFixedLayout[0]
         final fun <get-isFixedLayout>(): kotlin/Boolean // io.github.yuroyami.kitepdf.epub/EpubDocument.isFixedLayout.<get-isFixedLayout>|<get-isFixedLayout>(){}[0]
     final val knownPageCount // io.github.yuroyami.kitepdf.epub/EpubDocument.knownPageCount|{}knownPageCount[0]
@@ -492,6 +495,8 @@ final class io.github.yuroyami.kitepdf.epub/EpubDocument : io.github.yuroyami.ki
         final fun <get-margin>(): kotlin/Double // io.github.yuroyami.kitepdf.epub/EpubDocument.margin.<get-margin>|<get-margin>(){}[0]
     final val metadata // io.github.yuroyami.kitepdf.epub/EpubDocument.metadata|{}metadata[0]
         final fun <get-metadata>(): io.github.yuroyami.kitepdf.core/KiteMetadata // io.github.yuroyami.kitepdf.epub/EpubDocument.metadata.<get-metadata>|<get-metadata>(){}[0]
+    final val missingChapters // io.github.yuroyami.kitepdf.epub/EpubDocument.missingChapters|{}missingChapters[0]
+        final fun <get-missingChapters>(): kotlin.collections/List<kotlin/String> // io.github.yuroyami.kitepdf.epub/EpubDocument.missingChapters.<get-missingChapters>|<get-missingChapters>(){}[0]
     final val outline // io.github.yuroyami.kitepdf.epub/EpubDocument.outline|{}outline[0]
         final fun <get-outline>(): kotlin.collections/List<io.github.yuroyami.kitepdf.core/KiteOutlineItem> // io.github.yuroyami.kitepdf.epub/EpubDocument.outline.<get-outline>|<get-outline>(){}[0]
     final val pageCount // io.github.yuroyami.kitepdf.epub/EpubDocument.pageCount|{}pageCount[0]
@@ -605,6 +610,7 @@ final class io.github.yuroyami.kitepdf.epub/EpubEmbed { // io.github.yuroyami.ki
 }
 
 final class io.github.yuroyami.kitepdf.epub/EpubFormatException : io.github.yuroyami.kitepdf.core/KiteFormatException { // io.github.yuroyami.kitepdf.epub/EpubFormatException|null[0]
+    constructor <init>(kotlin/String, io.github.yuroyami.kitepdf.core/KiteFailureReason, kotlin/Throwable? = ...) // io.github.yuroyami.kitepdf.epub/EpubFormatException.<init>|<init>(kotlin.String;io.github.yuroyami.kitepdf.core.KiteFailureReason;kotlin.Throwable?){}[0]
     constructor <init>(kotlin/String, kotlin/Throwable? = ...) // io.github.yuroyami.kitepdf.epub/EpubFormatException.<init>|<init>(kotlin.String;kotlin.Throwable?){}[0]
 }
 

@@ -3,6 +3,7 @@ package io.github.yuroyami.kitepdf.cbz
 import io.github.yuroyami.kitepdf.core.ByteArrayBuilder
 import io.github.yuroyami.kitepdf.core.KiteByteSink
 import io.github.yuroyami.kitepdf.core.KiteByteSource
+import io.github.yuroyami.kitepdf.core.KiteByteTarget
 import io.github.yuroyami.kitepdf.core.xml.XmlElement
 import io.github.yuroyami.kitepdf.core.zip.ZipPackage
 
@@ -270,7 +271,30 @@ public class CbzEditor internal constructor(private val comic: CbzDocument) {
      * [save] into [sink] in pieces, for a comic larger than the heap. Do not write over the file
      * that the comic was opened from: its pages are read while the new file is written.
      */
-    public fun saveTo(sink: KiteByteSink) {
+    public fun saveTo(sink: KiteByteSink): Unit = changed().write(sink)
+
+    /**
+     * Saves the changes into the file that the comic was opened from, without writing the rest of it again (#1441):
+     * [target] gets the changed files and a new list of files behind its end. A new title of a large file takes a
+     * few kilobytes.
+     *
+     * No byte that is there now changes. A write that fails is taken back, and this document reads on. What was
+     * replaced or removed stays in the file until the next whole save: no reader shows it, but a tool can find it.
+     * So use [saveTo] for a file from which something private was taken out. Open the file again
+     * before you change it in place a second time. A page that
+     * changes its place in the order gets a new name, and its image is written again.
+     *
+     * @throws IllegalStateException when [target] is not that file, or when the file cannot be changed in place:
+     *   it is split, cut off or damaged, or is no ZIP. Nothing is written then.
+     * @throws IllegalArgumentException when no page is left.
+     */
+    public fun saveInPlace(target: KiteByteTarget) {
+        check(archive is ZipComicArchive) { "Only a ZIP can be changed in place. Save this comic as a new file with saveTo" }
+        changed().writeInPlace(target)
+    }
+
+    /** The files of the comic with all changes. */
+    private fun changed(): ZipPackage {
         require(pages.isNotEmpty()) { "A comic needs at least one page" }
         val pkg = openPackage()
         val isPage = entries.toHashSet()
@@ -306,7 +330,7 @@ public class CbzEditor internal constructor(private val comic: CbzDocument) {
             val name = comic.infoName?.let { newNames[it] ?: it }
             if (name != null) pkg.put(name, newInfo) else pkg.put("ComicInfo.xml", newInfo, index = 0)
         }
-        pkg.write(sink)
+        return pkg
     }
 
     /** The files of the comic, with nothing read yet. */

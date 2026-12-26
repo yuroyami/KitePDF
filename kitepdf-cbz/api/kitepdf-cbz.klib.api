@@ -65,6 +65,21 @@ final enum class io.github.yuroyami.kitepdf.cbz/CbzPageType : kotlin/Enum<io.git
     final fun values(): kotlin/Array<io.github.yuroyami.kitepdf.cbz/CbzPageType> // io.github.yuroyami.kitepdf.cbz/CbzPageType.values|values#static(){}[0]
 }
 
+final class io.github.yuroyami.kitepdf.cbz/CbzArrival { // io.github.yuroyami.kitepdf.cbz/CbzArrival|null[0]
+    constructor <init>(kotlin/String = ...) // io.github.yuroyami.kitepdf.cbz/CbzArrival.<init>|<init>(kotlin.String){}[0]
+
+    final val size // io.github.yuroyami.kitepdf.cbz/CbzArrival.size|{}size[0]
+        final fun <get-size>(): kotlin/Long // io.github.yuroyami.kitepdf.cbz/CbzArrival.size.<get-size>|<get-size>(){}[0]
+
+    final var document // io.github.yuroyami.kitepdf.cbz/CbzArrival.document|{}document[0]
+        final fun <get-document>(): io.github.yuroyami.kitepdf.cbz/CbzDocument? // io.github.yuroyami.kitepdf.cbz/CbzArrival.document.<get-document>|<get-document>(){}[0]
+
+    final fun append(kotlin/ByteArray, kotlin/Int = ..., kotlin/Int = ...) // io.github.yuroyami.kitepdf.cbz/CbzArrival.append|append(kotlin.ByteArray;kotlin.Int;kotlin.Int){}[0]
+    final fun fail(io.github.yuroyami.kitepdf.core/KiteFormatException) // io.github.yuroyami.kitepdf.cbz/CbzArrival.fail|fail(io.github.yuroyami.kitepdf.core.KiteFormatException){}[0]
+    final fun finish(): io.github.yuroyami.kitepdf.cbz/CbzDocument // io.github.yuroyami.kitepdf.cbz/CbzArrival.finish|finish(){}[0]
+    final fun source(): io.github.yuroyami.kitepdf.core/KiteByteSource // io.github.yuroyami.kitepdf.cbz/CbzArrival.source|source(){}[0]
+}
+
 final class io.github.yuroyami.kitepdf.cbz/CbzBuilder { // io.github.yuroyami.kitepdf.cbz/CbzBuilder|null[0]
     constructor <init>() // io.github.yuroyami.kitepdf.cbz/CbzBuilder.<init>|<init>(){}[0]
 
@@ -80,11 +95,21 @@ final class io.github.yuroyami.kitepdf.cbz/CbzBuilder { // io.github.yuroyami.ki
     }
 }
 
-final class io.github.yuroyami.kitepdf.cbz/CbzDocument : io.github.yuroyami.kitepdf.core/KiteDocument { // io.github.yuroyami.kitepdf.cbz/CbzDocument|null[0]
+final class io.github.yuroyami.kitepdf.cbz/CbzDocument : io.github.yuroyami.kitepdf.core/KiteDocument, io.github.yuroyami.kitepdf.core/KiteSolidPages { // io.github.yuroyami.kitepdf.cbz/CbzDocument|null[0]
+    final val arrivalFailure // io.github.yuroyami.kitepdf.cbz/CbzDocument.arrivalFailure|{}arrivalFailure[0]
+        final fun <get-arrivalFailure>(): io.github.yuroyami.kitepdf.core/KiteFormatException? // io.github.yuroyami.kitepdf.cbz/CbzDocument.arrivalFailure.<get-arrivalFailure>|<get-arrivalFailure>(){}[0]
+    final val chapterRevision // io.github.yuroyami.kitepdf.cbz/CbzDocument.chapterRevision|{}chapterRevision[0]
+        final fun <get-chapterRevision>(): kotlin/Int // io.github.yuroyami.kitepdf.cbz/CbzDocument.chapterRevision.<get-chapterRevision>|<get-chapterRevision>(){}[0]
     final val comicMetadata // io.github.yuroyami.kitepdf.cbz/CbzDocument.comicMetadata|{}comicMetadata[0]
         final fun <get-comicMetadata>(): io.github.yuroyami.kitepdf.cbz/CbzMetadata? // io.github.yuroyami.kitepdf.cbz/CbzDocument.comicMetadata.<get-comicMetadata>|<get-comicMetadata>(){}[0]
     final val coverIndex // io.github.yuroyami.kitepdf.cbz/CbzDocument.coverIndex|{}coverIndex[0]
         final fun <get-coverIndex>(): kotlin/Int // io.github.yuroyami.kitepdf.cbz/CbzDocument.coverIndex.<get-coverIndex>|<get-coverIndex>(){}[0]
+    final val hasSharedPages // io.github.yuroyami.kitepdf.cbz/CbzDocument.hasSharedPages|{}hasSharedPages[0]
+        final fun <get-hasSharedPages>(): kotlin/Boolean // io.github.yuroyami.kitepdf.cbz/CbzDocument.hasSharedPages.<get-hasSharedPages>|<get-hasSharedPages>(){}[0]
+    final val isComplete // io.github.yuroyami.kitepdf.cbz/CbzDocument.isComplete|{}isComplete[0]
+        final fun <get-isComplete>(): kotlin/Boolean // io.github.yuroyami.kitepdf.cbz/CbzDocument.isComplete.<get-isComplete>|<get-isComplete>(){}[0]
+    final val isCutOff // io.github.yuroyami.kitepdf.cbz/CbzDocument.isCutOff|{}isCutOff[0]
+        final fun <get-isCutOff>(): kotlin/Boolean // io.github.yuroyami.kitepdf.cbz/CbzDocument.isCutOff.<get-isCutOff>|<get-isCutOff>(){}[0]
     final val metadata // io.github.yuroyami.kitepdf.cbz/CbzDocument.metadata|{}metadata[0]
         final fun <get-metadata>(): io.github.yuroyami.kitepdf.core/KiteMetadata // io.github.yuroyami.kitepdf.cbz/CbzDocument.metadata.<get-metadata>|<get-metadata>(){}[0]
     final val outline // io.github.yuroyami.kitepdf.cbz/CbzDocument.outline|{}outline[0]
@@ -95,12 +120,20 @@ final class io.github.yuroyami.kitepdf.cbz/CbzDocument : io.github.yuroyami.kite
         final fun <get-pages>(): kotlin.collections/List<io.github.yuroyami.kitepdf.core/KitePage> // io.github.yuroyami.kitepdf.cbz/CbzDocument.pages.<get-pages>|<get-pages>(){}[0]
 
     final fun edit(): io.github.yuroyami.kitepdf.cbz/CbzEditor // io.github.yuroyami.kitepdf.cbz/CbzDocument.edit|edit(){}[0]
+    final fun hasThumbnail(kotlin/Int, kotlin/Int): kotlin/Boolean // io.github.yuroyami.kitepdf.cbz/CbzDocument.hasThumbnail|hasThumbnail(kotlin.Int;kotlin.Int){}[0]
+    final fun movedTo(io.github.yuroyami.kitepdf.core/KiteLocation, kotlin/Int): io.github.yuroyami.kitepdf.core/KiteLocation // io.github.yuroyami.kitepdf.cbz/CbzDocument.movedTo|movedTo(io.github.yuroyami.kitepdf.core.KiteLocation;kotlin.Int){}[0]
+    final fun onRevision(kotlin/Function0<kotlin/Unit>): kotlin/Function0<kotlin/Unit> // io.github.yuroyami.kitepdf.cbz/CbzDocument.onRevision|onRevision(kotlin.Function0<kotlin.Unit>){}[0]
+    final fun readSizes() // io.github.yuroyami.kitepdf.cbz/CbzDocument.readSizes|readSizes(){}[0]
+    final fun readThumbnails(kotlin/Int, io.github.yuroyami.kitepdf.core/KiteCancellation) // io.github.yuroyami.kitepdf.cbz/CbzDocument.readThumbnails|readThumbnails(kotlin.Int;io.github.yuroyami.kitepdf.core.KiteCancellation){}[0]
 
     final object Companion { // io.github.yuroyami.kitepdf.cbz/CbzDocument.Companion|null[0]
+        final fun archiveKindOf(io.github.yuroyami.kitepdf.core/KiteByteSource): kotlin/String? // io.github.yuroyami.kitepdf.cbz/CbzDocument.Companion.archiveKindOf|archiveKindOf(io.github.yuroyami.kitepdf.core.KiteByteSource){}[0]
         final fun archiveKindOf(kotlin/ByteArray): kotlin/String? // io.github.yuroyami.kitepdf.cbz/CbzDocument.Companion.archiveKindOf|archiveKindOf(kotlin.ByteArray){}[0]
         final fun open(io.github.yuroyami.kitepdf.core.zip/ZipReader): io.github.yuroyami.kitepdf.cbz/CbzDocument // io.github.yuroyami.kitepdf.cbz/CbzDocument.Companion.open|open(io.github.yuroyami.kitepdf.core.zip.ZipReader){}[0]
         final fun open(io.github.yuroyami.kitepdf.core/KiteByteSource): io.github.yuroyami.kitepdf.cbz/CbzDocument // io.github.yuroyami.kitepdf.cbz/CbzDocument.Companion.open|open(io.github.yuroyami.kitepdf.core.KiteByteSource){}[0]
+        final fun open(io.github.yuroyami.kitepdf.core/KiteByteSource, kotlin/String, io.github.yuroyami.kitepdf.core/KiteFileParts? = ...): io.github.yuroyami.kitepdf.cbz/CbzDocument // io.github.yuroyami.kitepdf.cbz/CbzDocument.Companion.open|open(io.github.yuroyami.kitepdf.core.KiteByteSource;kotlin.String;io.github.yuroyami.kitepdf.core.KiteFileParts?){}[0]
         final fun open(kotlin/ByteArray): io.github.yuroyami.kitepdf.cbz/CbzDocument // io.github.yuroyami.kitepdf.cbz/CbzDocument.Companion.open|open(kotlin.ByteArray){}[0]
+        final fun open(kotlin/ByteArray, kotlin/String, io.github.yuroyami.kitepdf.core/KiteFileParts? = ...): io.github.yuroyami.kitepdf.cbz/CbzDocument // io.github.yuroyami.kitepdf.cbz/CbzDocument.Companion.open|open(kotlin.ByteArray;kotlin.String;io.github.yuroyami.kitepdf.core.KiteFileParts?){}[0]
         final fun openOrNull(io.github.yuroyami.kitepdf.core/KiteByteSource): io.github.yuroyami.kitepdf.cbz/CbzDocument? // io.github.yuroyami.kitepdf.cbz/CbzDocument.Companion.openOrNull|openOrNull(io.github.yuroyami.kitepdf.core.KiteByteSource){}[0]
         final fun openOrNull(kotlin/ByteArray): io.github.yuroyami.kitepdf.cbz/CbzDocument? // io.github.yuroyami.kitepdf.cbz/CbzDocument.Companion.openOrNull|openOrNull(kotlin.ByteArray){}[0]
     }
@@ -126,6 +159,7 @@ final class io.github.yuroyami.kitepdf.cbz/CbzEditor { // io.github.yuroyami.kit
     final fun replacePage(kotlin/Int, kotlin/ByteArray) // io.github.yuroyami.kitepdf.cbz/CbzEditor.replacePage|replacePage(kotlin.Int;kotlin.ByteArray){}[0]
     final fun replacePage(kotlin/Int, kotlin/Function0<kotlin/ByteArray>) // io.github.yuroyami.kitepdf.cbz/CbzEditor.replacePage|replacePage(kotlin.Int;kotlin.Function0<kotlin.ByteArray>){}[0]
     final fun save(): kotlin/ByteArray // io.github.yuroyami.kitepdf.cbz/CbzEditor.save|save(){}[0]
+    final fun saveInPlace(io.github.yuroyami.kitepdf.core/KiteByteTarget) // io.github.yuroyami.kitepdf.cbz/CbzEditor.saveInPlace|saveInPlace(io.github.yuroyami.kitepdf.core.KiteByteTarget){}[0]
     final fun saveTo(io.github.yuroyami.kitepdf.core/KiteByteSink) // io.github.yuroyami.kitepdf.cbz/CbzEditor.saveTo|saveTo(io.github.yuroyami.kitepdf.core.KiteByteSink){}[0]
     final fun setCover(kotlin/Int) // io.github.yuroyami.kitepdf.cbz/CbzEditor.setCover|setCover(kotlin.Int){}[0]
     final fun setPageOrder(kotlin.collections/List<kotlin/Int>) // io.github.yuroyami.kitepdf.cbz/CbzEditor.setPageOrder|setPageOrder(kotlin.collections.List<kotlin.Int>){}[0]

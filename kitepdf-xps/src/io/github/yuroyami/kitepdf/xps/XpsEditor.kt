@@ -2,6 +2,7 @@ package io.github.yuroyami.kitepdf.xps
 
 import io.github.yuroyami.kitecanvas.vector.KiteMatrix
 import io.github.yuroyami.kitepdf.core.KiteByteSink
+import io.github.yuroyami.kitepdf.core.KiteByteTarget
 import io.github.yuroyami.kitepdf.core.KiteDocument
 import io.github.yuroyami.kitepdf.core.KiteDocumentPlan
 import io.github.yuroyami.kitepdf.core.KitePage
@@ -399,6 +400,21 @@ public class XpsEditor internal constructor(
 
     /** Writes the document with every change so far to [sink]. */
     public fun saveTo(sink: KiteByteSink): Unit = Saving().run().write(sink, now.modified)
+
+    /**
+     * Saves the changes into the file that the document was opened from, without writing the rest of it again (#1441):
+     * [target] gets the changed files and a new list of files behind its end. A new title of a large file takes a
+     * few kilobytes.
+     *
+     * No byte that is there now changes. A write that fails is taken back, and this document reads on. What was
+     * replaced or removed stays in the file until the next whole save: no reader shows it, but a tool can find it.
+     * So use [saveTo] for a file from which something private was taken out. Open the file again
+     * before you change it in place a second time.
+     *
+     * @throws IllegalStateException when [target] is not that file, or when the file cannot be changed in place:
+     *   it is cut off or damaged. Nothing is written then.
+     */
+    public fun saveInPlace(target: KiteByteTarget): Unit = Saving().run().writeInPlace(target, now.modified)
 
     /** One pass over a fresh copy of the package, so that the next one starts from the original again. */
     private inner class Saving {

@@ -21,7 +21,7 @@ class OpenSemanticsTest {
         assertEquals("META-INF/container.xml missing or unreadable", e.message)
         // Garbage that is not even a zip says so, and names no file (#1184).
         val g = assertFailsWith<EpubFormatException> { EpubDocument.open(byteArrayOf(1, 2, 3, 4)) }
-        assertEquals("this is not a ZIP archive, or its central directory is damaged", g.message)
+        assertEquals("this is not a ZIP archive", g.message)
     }
 
     @Test

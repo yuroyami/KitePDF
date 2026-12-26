@@ -56,10 +56,16 @@ class KeystrokePipelineTest {
     /** A script can take the first keys and move the focus before the input draws again, and the input still holds them (#1422). */
     @Test
     fun a_key_after_the_focus_moved_does_not_bring_the_older_ones_along() {
-        assertEquals("z", addedText("", "xyz", listOf("xy", "x")), "the input holds the keys it gave last")
-        assertEquals("z", addedText("", "xz", listOf("xy", "x")), "the input was set back to the text it showed")
-        assertEquals("z", addedText("", "z", listOf("xy", "x")), "the input is empty")
-        assertEquals("yz", addedText("", "yz", listOf("", "")), "two keys at once")
-        assertEquals("", addedText("ab", "a", listOf("ab", "ab")), "a deletion adds nothing")
+        fun held(given: String, drawn: String) = HeldText("").apply { drew(drawn); gave(given, taken = true) }
+        assertEquals("z", held("xy", "x").added("", "xyz"), "the input holds the keys it gave last")
+        assertEquals("z", held("xy", "x").added("", "xz"), "the input was set back to the text it showed")
+        assertEquals("z", held("xy", "x").added("", "z"), "the input is empty")
+        assertEquals("yz", held("", "").added("", "yz"), "two keys at once")
+        assertEquals("", held("ab", "ab").added("ab", "a"), "a deletion adds nothing")
+        // An input that loses the focus gives its text once more, which put that key into the next field too.
+        assertEquals("", held("x", "").added("", "x"), "the same text again adds nothing")
+        assertEquals("", HeldText("").apply { gave("x", taken = true); drew("x") }.added("", "x"), "nor after it drew")
+        assertEquals("x", HeldText("").apply { gave("x", taken = true); drew("") }.added("", "x"), "the same key after the input was emptied is new")
+        assertEquals("y", HeldText("x").apply { gave("xy", taken = false) }.added("", "xy"), "the same key after one that the limit refused is new")
     }
 }

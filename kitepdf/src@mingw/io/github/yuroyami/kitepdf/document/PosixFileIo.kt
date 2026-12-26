@@ -1,5 +1,6 @@
 package io.github.yuroyami.kitepdf.document
 
+import io.github.yuroyami.kitepdf.core.KiteFailureReason
 import io.github.yuroyami.kitepdf.core.KiteFormatException
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.addressOf
@@ -26,19 +27,19 @@ import platform.posix.ftell
 @Suppress("REDUNDANT_CALL_OF_CONVERSION_METHOD")
 @OptIn(ExperimentalForeignApi::class)
 internal actual fun readPosixFile(path: String): ByteArray {
-    val file = _wfopen(path.wcstr, "rb".wcstr) ?: throw KiteFormatException("cannot open file: $path")
+    val file = _wfopen(path.wcstr, "rb".wcstr) ?: throw KiteFormatException("cannot open file: $path", KiteFailureReason.ReadFailed)
     try {
-        if (fseek(file, 0L.convert(), SEEK_END) != 0) throw KiteFormatException("cannot seek file: $path")
+        if (fseek(file, 0L.convert(), SEEK_END) != 0) throw KiteFormatException("cannot seek file: $path", KiteFailureReason.ReadFailed)
         val size = ftell(file).toLong()
-        if (size < 0L) throw KiteFormatException("cannot size file: $path")
+        if (size < 0L) throw KiteFormatException("cannot size file: $path", KiteFailureReason.ReadFailed)
         if (size == 0L) return ByteArray(0)
         if (size > Int.MAX_VALUE.toLong()) {
-            throw KiteFormatException("file is larger than 2 GB, which this reader cannot hold: $path")
+            throw KiteFormatException("file is larger than 2 GB, which this reader cannot hold: $path", KiteFailureReason.TooLarge)
         }
-        if (fseek(file, 0L.convert(), SEEK_SET) != 0) throw KiteFormatException("cannot rewind file: $path")
+        if (fseek(file, 0L.convert(), SEEK_SET) != 0) throw KiteFormatException("cannot rewind file: $path", KiteFailureReason.ReadFailed)
         val out = ByteArray(size.toInt())
         val read = out.usePinned { fread(it.addressOf(0), 1.convert(), size.convert(), file).toLong() }
-        if (read != size) throw KiteFormatException("short read on $path ($read of $size bytes)")
+        if (read != size) throw KiteFormatException("short read on $path ($read of $size bytes)", KiteFailureReason.ReadFailed)
         return out
     } finally {
         fclose(file)

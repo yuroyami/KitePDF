@@ -141,19 +141,15 @@ class LazyImageDecodeTest {
     }
 
     /**
-     * [bytes] with a run of its entropy-coded data set to ones, a bit string no Huffman code
-     * is (ISO/IEC 10918-1, C.2): the headers read, and the data does not decode.
+     * [bytes] whose scan names Huffman tables that the file does not define (ISO/IEC 10918-1, B.2.3):
+     * the headers read, and the data does not decode. A damaged byte in the data is not enough, since
+     * the rest of the picture then still draws (#1430).
      */
     private val damaged = bytes.copyOf().also { file ->
         fun u16(at: Int) = ((file[at].toInt() and 0xFF) shl 8) or (file[at + 1].toInt() and 0xFF)
         var at = 2
         while ((file[at + 1].toInt() and 0xFF) != 0xDA) at += 2 + u16(at + 2)
-        val data = at + 2 + u16(at + 2)
-        val from = data + (file.size - data) / 3
-        for (i in from until from + 64 step 2) {
-            file[i] = 0xFF.toByte()
-            file[i + 1] = 0
-        }
+        for (component in 0 until file[at + 4]) file[at + 6 + 2 * component] = 0x33
     }
 
     @Test

@@ -3,7 +3,7 @@ package io.github.yuroyami.kitepdf.cbz
 import io.github.yuroyami.kitepdf.core.KiteByteSource
 import io.github.yuroyami.kitepdf.core.zip.Crc32
 
-/** RAR and 7z archives with stored files, built by hand, because ArchiveKodec only reads the two. */
+/** Archives that ArchiveKodec does not write: RAR, and a ZIP that is split or uses an old method. */
 object ArchiveFixtures {
 
     /** A source over an array that counts what it hands out. */
@@ -49,9 +49,9 @@ object ArchiveFixtures {
 
     /**
      * A RAR 5 archive (RAR 5.0 archive format, rarlab.com/technote.htm) whose files are stored.
-     * The file [damaged] claims to be compressed, so its data does not decode.
+     * The file [damaged] claims to be compressed, so its data does not decode. Each file claims [claimed] bytes.
      */
-    fun rar5(vararg files: Pair<String, ByteArray>, damaged: String? = null): ByteArray {
+    fun rar5(vararg files: Pair<String, ByteArray>, damaged: String? = null, claimed: Long? = null): ByteArray {
         val out = Out()
         out.u8(0x52, 0x61, 0x72, 0x21, 0x1A, 0x07, 0x01, 0x00)
         fun block(data: ByteArray?, body: Out.() -> Unit) {
@@ -64,13 +64,114 @@ object ArchiveFixtures {
         block(null) { vint(1); vint(0); vint(0) } // main archive header
         for ((name, data) in files) block(data) {
             vint(2); vint(2); vint(data.size.toLong()) // a file header with a data area
-            vint(4); vint(data.size.toLong()); vint(0) // the CRC-32 is there; size; attributes
+            vint(4); vint(claimed ?: data.size.toLong()); vint(0) // the CRC-32 is there; size; attributes
             le(Crc32.of(data), 4)
-            vint(if (name == damaged) 3L shl 7 else 0L); vint(1) // method 0 is stored; made on Unix
+            vint(if (name == damaged || claimed != null) 3L shl 7 else 0L); vint(1) // method 0 is stored; made on Unix
             vint(name.encodeToByteArray().size.toLong()); raw(name.encodeToByteArray())
         }
         block(null) { vint(5); vint(0); vint(0) } // end of archive
         return out.toByteArray()
+    }
+
+    /**
+     * A solid RAR 5 archive whose files are compressed. Each file is one block whose Huffman table gives every
+     * literal a code of eight bits, so that the data after the table is the file itself.
+     */
+    fun solidRar5(vararg files: Pair<String, ByteArray>): ByteArray {
+        val out = Out()
+        out.u8(0x52, 0x61, 0x72, 0x21, 0x1A, 0x07, 0x01, 0x00)
+        fun block(data: ByteArray?, body: Out.() -> Unit) {
+            val content = Out().apply(body).toByteArray()
+            val sized = Out().apply { vint(content.size.toLong()); raw(content) }.toByteArray()
+            out.le(Crc32.of(sized), 4)
+            out.raw(sized)
+            if (data != null) out.raw(data)
+        }
+        // The table of code lengths, 306 + 64 + 16 + 44 of them: symbol 8 has the code 0 and symbol 19, a run
+        // of 11 zeros and up to 127 more in seven bits, has the code 1. 256 times 8, then 138 and 36 zeros.
+        val bits = StringBuilder()
+        for (symbol in 0 until 20) bits.append(if (symbol == 8 || symbol == 19) "0001" else "0000")
+        repeat(256) { bits.append('0') }
+        bits.append('1').append("1111111").append('1').append("0011001")
+        val table = ByteArray(bits.length / 8) { bits.substring(it * 8, it * 8 + 8).toInt(2).toByte() }
+        block(null) { vint(1); vint(0); vint(4) } // main archive header: solid
+        for ((i, file) in files.withIndex()) {
+            val (name, data) = file
+            val packed = Out().apply {
+                val size = table.size + data.size
+                val flags = 0x80 or 0x40 or (2 shl 3) or 7 // a table, the last block, three bytes of size, a full last byte
+                u8(flags, 0x5A xor flags xor (size and 0xFF) xor (size ushr 8 and 0xFF) xor (size ushr 16 and 0xFF))
+                le(size.toLong(), 3); raw(table); raw(data)
+            }.toByteArray()
+            block(packed) {
+                vint(2); vint(2); vint(packed.size.toLong())
+                vint(4); vint(data.size.toLong()); vint(0); le(Crc32.of(data), 4)
+                vint((3L shl 7) or (5L shl 10) or if (i > 0) 0x40L else 0L); vint(1) // method 3, a window of 4 MB, solid after the first
+                vint(name.encodeToByteArray().size.toLong()); raw(name.encodeToByteArray())
+            }
+        }
+        block(null) { vint(5); vint(0); vint(0) }
+        return out.toByteArray()
+    }
+
+    /** A ZIP whose files are packed with [method], and the bytes that [pack] gives for each. */
+    fun zipOf(method: Int, flags: Int, files: List<Pair<String, ByteArray>>, pack: (ByteArray) -> ByteArray): ByteArray {
+        val out = Out()
+        val directory = Out()
+        for ((name, data) in files) {
+            val packed = pack(data)
+            val at = out.bytes.size
+            fun Out.common() {
+                le(20, 2); le(flags.toLong(), 2); le(method.toLong(), 2); le(0, 4); le(Crc32.of(data), 4)
+                le(packed.size.toLong(), 4); le(data.size.toLong(), 4); le(name.length.toLong(), 2); le(0, 2)
+            }
+            out.apply { u8(0x50, 0x4B, 3, 4); common(); raw(name.encodeToByteArray()); raw(packed) }
+            directory.apply { u8(0x50, 0x4B, 1, 2); le(20, 2); common(); le(0, 2); le(0, 2); le(0, 2); le(0, 4); le(at.toLong(), 4); raw(name.encodeToByteArray()) }
+        }
+        val at = out.bytes.size
+        out.raw(directory.toByteArray())
+        out.apply { u8(0x50, 0x4B, 5, 6, 0, 0, 0, 0); le(files.size.toLong(), 2); le(files.size.toLong(), 2); le(directory.bytes.size.toLong(), 4); le(at.toLong(), 4); le(0, 2) }
+        return out.toByteArray()
+    }
+
+    private class LowBits {
+        val out = Out()
+        private var held = 0
+        private var count = 0
+        fun put(value: Int, bits: Int) { for (i in 0 until bits) { held = held or ((value ushr i and 1) shl count); if (++count == 8) { out.u8(held); held = 0; count = 0 } } }
+        fun end(): ByteArray { if (count > 0) out.u8(held); return out.toByteArray() }
+    }
+
+    /** Shrink (APPNOTE 6.3.10, 5.1): each literal as its code of nine bits. */
+    fun shrink(data: ByteArray): ByteArray = LowBits().apply { for (b in data) put(b.toInt() and 0xFF, 9) }.end()
+
+    /** Reduce (5.2) with empty follower sets, so that each byte is eight bits, and a literal 144 is 144 and 0. */
+    fun reduce(data: ByteArray): ByteArray = LowBits().apply {
+        repeat(256) { put(0, 6) }
+        for (b in data) { put(b.toInt() and 0xFF, 8); if (b == 144.toByte()) put(0, 8) }
+    }.end()
+
+    /** Implode (5.3) without a literal tree: a length tree and a distance tree of 64 codes of six bits, then a 1 and eight bits for each byte. */
+    fun implode(data: ByteArray): ByteArray = LowBits().apply {
+        repeat(2) { put(3, 8); repeat(4) { put(0xF5, 8) } }
+        for (b in data) { put(1, 1); put(b.toInt() and 0xFF, 8) }
+    }.end()
+
+    /** [zip], which holds no comment, as two files cut at [cut], where the second one holds the directory (APPNOTE 6.3.10, 8.5). */
+    fun splitZip(zip: ByteArray, cut: Int): Pair<ByteArray, ByteArray> {
+        val out = zip.copyOf()
+        fun le(at: Int, n: Int): Int = (0 until n).sumOf { (out[at + it].toInt() and 0xFF) shl (8 * it) }
+        fun set(at: Int, v: Int, n: Int) { for (i in 0 until n) out[at + i] = (v ushr (8 * i)).toByte() }
+        val end = out.size - 22
+        val directory = le(end + 16, 4)
+        var at = directory
+        while (at < end) {
+            val offset = le(at + 42, 4)
+            if (offset >= cut) { set(at + 34, 1, 2); set(at + 42, offset - cut, 4) }
+            at += 46 + le(at + 28, 2) + le(at + 30, 2) + le(at + 32, 2)
+        }
+        set(end + 4, 1, 2); set(end + 6, 1, 2); set(end + 16, directory - cut, 4)
+        return out.copyOf(cut) to out.copyOfRange(cut, out.size)
     }
 
     /** A 7z archive (7zFormat.txt of the LZMA SDK) with one folder of stored files, which makes it solid. */

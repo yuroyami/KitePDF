@@ -50,6 +50,8 @@ internal fun readZipDirectory(size: Long, read: RawRead): ZipDirectory? {
         at--
     }
     if (at < 0) return null
+    // The places in a split archive count from the start of one of its files, and this reads one file only (4.4.19).
+    if (tail.u16(at + 4).let { it != 0 && it != 0xFFFF }) return null
     val endPosition = size - tailLength + at
     var count = tail.u16(at + 10).toLong()
     var directorySize = tail.u32(at + 12)
@@ -118,9 +120,10 @@ internal fun readZipDirectory(size: Long, read: RawRead): ZipDirectory? {
     return if (records.size.toLong() == count) ZipDirectory(records, comment) else null
 }
 
-/** Writes the records of a new archive to [sink], in the order of APPNOTE 6.3.10, 4.3.6. */
-internal class ZipRecordWriter(private val sink: KiteByteSink) {
-    private var offset = 0L
+/** Writes the records of a new archive to [sink], in the order of APPNOTE 6.3.10, 4.3.6. [offset] is where in the archive the first byte goes. */
+internal class ZipRecordWriter(private val sink: KiteByteSink, private var offset: Long) {
+    constructor(sink: KiteByteSink) : this(sink, 0L)
+
     private val central = ArrayList<ByteArray>()
 
     /**
@@ -159,6 +162,12 @@ internal class ZipRecordWriter(private val sink: KiteByteSink) {
             put(tail.toByteArray())
         }
 
+        list(record, start, needed, flags)
+    }
+
+    /** Lists the file of [record], whose local header is at [start], without writing it. */
+    fun list(record: ZipRecord, start: Long = record.localOffset, needed: Int = record.needed, flags: Int = record.flags) {
+        val large = record.size >= MAX_32 || record.compressedSize >= MAX_32
         val far = start >= MAX_32
         val extra64 = Le(28)
         if (large) { extra64.u64(record.size); extra64.u64(record.compressedSize) }
@@ -182,8 +191,9 @@ internal class ZipRecordWriter(private val sink: KiteByteSink) {
         central += c.toByteArray()
     }
 
-    /** The central directory and the end records. Nothing can follow. */
-    fun finish(comment: ByteArray) {
+    /** The central directory and the end records, which stand [at] this place of the archive. Nothing can follow. */
+    fun finish(comment: ByteArray, at: Long = offset) {
+        offset = at
         val start = offset
         for (record in central) put(record)
         val size = offset - start
@@ -225,7 +235,7 @@ private class Le(capacity: Int) {
 
 internal fun ByteArray.u16(at: Int): Int = (this[at].toInt() and 0xFF) or ((this[at + 1].toInt() and 0xFF) shl 8)
 internal fun ByteArray.u32(at: Int): Long = u16(at).toLong() or (u16(at + 2).toLong() shl 16)
-private fun ByteArray.u64(at: Int): Long = u32(at) or (u32(at + 4) shl 32)
+internal fun ByteArray.u64(at: Int): Long = u32(at) or (u32(at + 4) shl 32)
 
 /** The place of the data of the ZIP64 field among the extra fields at [from], or null without one. */
 private fun zip64Field(b: ByteArray, from: Int, length: Int): IntRange? {
@@ -237,6 +247,14 @@ private fun zip64Field(b: ByteArray, from: Int, length: Int): IntRange? {
         p += 4 + size
     }
     return null
+}
+
+/** The compressed and the plain size of a local header, from the ZIP64 field in [extra] where the header has no room for them (4.5.3). */
+internal fun zip64Sizes(extra: ByteArray, from: Int, length: Int, compressed: Long, size: Long): Pair<Long, Long> {
+    if (compressed != MAX_32 && size != MAX_32) return compressed to size
+    val field = zip64Field(extra, from, length) ?: return compressed to size
+    if (field.last - field.first + 1 < 16) return compressed to size
+    return extra.u64(field.first + 8) to extra.u64(field.first)
 }
 
 /** The extra fields at [from] but for the ZIP64 one, and but for a tail that is no field. */
@@ -259,11 +277,11 @@ internal const val LOCAL_SIZE = 30
 internal const val FLAG_ENCRYPTED = 0x0001
 internal const val FLAG_DESCRIPTOR = 0x0008
 internal const val FLAG_UTF8 = 0x0800
-private const val DESCRIPTOR_SIGNATURE = 0x08074B50L
-private const val CENTRAL_SIGNATURE = 0x02014B50L
-private const val CENTRAL_SIZE = 46
-private const val END_SIGNATURE = 0x06054B50L
-private const val END_SIZE = 22
-private const val END_64_SIGNATURE = 0x06064B50L
-private const val LOCATOR_64_SIGNATURE = 0x07064B50L
+internal const val DESCRIPTOR_SIGNATURE = 0x08074B50L
+internal const val CENTRAL_SIGNATURE = 0x02014B50L
+internal const val CENTRAL_SIZE = 46
+internal const val END_SIGNATURE = 0x06054B50L
+internal const val END_SIZE = 22
+internal const val END_64_SIGNATURE = 0x06064B50L
+internal const val LOCATOR_64_SIGNATURE = 0x07064B50L
 private const val ZIP64_ID = 0x0001

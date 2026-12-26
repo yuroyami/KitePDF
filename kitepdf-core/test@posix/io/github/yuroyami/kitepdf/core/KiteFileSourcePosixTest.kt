@@ -120,4 +120,28 @@ class KiteFileSourcePosixTest {
         }
         return crc xor 0xFFFFFFFFL
     }
+
+    @Test
+    fun a_target_writes_at_a_position_and_cuts_the_file() {
+        val bytes = ByteArray(1000) { it.toByte() }
+        val path = tempFile("target.bin", bytes)
+        try {
+            KiteFileTarget(path).use { target ->
+                assertEquals(1000L, target.size)
+                target.write(1000, bytes, 10, 50)
+                target.write(5, bytes, 100, 1)
+                assertEquals(1050L, target.size)
+                assertFailsWith<IndexOutOfBoundsException> { target.write(0, bytes, 990, 11) }
+                target.truncate(1020)
+            }
+            KiteFileSource(path).use { source ->
+                assertEquals(1020L, source.size)
+                val want = bytes.copyOf(1020).also { bytes.copyInto(it, 1000, 10, 30); it[5] = bytes[100] }
+                assertContentEquals(want, ByteArray(1020).also { source.read(0, it, 0, 1020) })
+            }
+            assertFailsWith<KiteFormatException> { KiteFileTarget("$path.missing") }
+        } finally {
+            remove(path)
+        }
+    }
 }

@@ -1,10 +1,15 @@
+@file:OptIn(KiteRawApi::class)
+
 package io.github.yuroyami.kitepdf.document
 
 import io.github.yuroyami.kitepdf.PdfDocument
 import io.github.yuroyami.kitepdf.cbz.CbzDocument
 import io.github.yuroyami.kitepdf.core.KiteByteSource
 import io.github.yuroyami.kitepdf.core.KiteDocument
+import io.github.yuroyami.kitepdf.core.KiteFailureReason
+import io.github.yuroyami.kitepdf.core.KiteFileParts
 import io.github.yuroyami.kitepdf.core.KiteFormatException
+import io.github.yuroyami.kitepdf.core.KiteRawApi
 import io.github.yuroyami.kitepdf.core.KiteWatchedSource
 import io.github.yuroyami.kitepdf.core.KiteWrongPasswordException
 import io.github.yuroyami.kitepdf.epub.EpubDocument
@@ -113,16 +118,17 @@ public object KiteDoc {
     /**
      * Reads [bytes] as whichever format they are.
      *
-     * @param password for an encrypted PDF; ignored for every other format.
+     * @param password for an encrypted PDF, or an encrypted comic (a CBZ, CBR or CB7, #1431); ignored for
+     *   every other format.
      * @param epubSettings page size, font size and margins for an EPUB;
      *   ignored for every other format. Re-flow later with
      *   [EpubDocument.withSettings] instead of re-opening.
      * @throws KiteFormatException when the bytes are no known format, or are
      *   a known format but unreadable. Unrecognised bytes get one last try as
      *   a damaged PDF first, because the PDF reader can rebuild a file whose
-     *   header was lost.
+     *   header was lost. The exception's `reason` says what an app can offer (#1449).
      * @throws io.github.yuroyami.kitepdf.core.KiteWrongPasswordException when
-     *   a PDF is encrypted and [password] does not authenticate.
+     *   a PDF or a comic is encrypted and [password] does not open it.
      */
     @Throws(io.github.yuroyami.kitepdf.core.KiteFormatException::class, io.github.yuroyami.kitepdf.core.KiteWrongPasswordException::class)
     public fun open(
@@ -132,7 +138,7 @@ public object KiteDoc {
     ): KiteDocument = when (formatOf(bytes)) {
         KiteDocFormat.Pdf -> PdfDocument.open(bytes, password)
         KiteDocFormat.Epub -> EpubDocument.open(bytes, epubSettings)
-        KiteDocFormat.Cbz -> CbzDocument.open(bytes)
+        KiteDocFormat.Cbz -> CbzDocument.open(bytes, password)
         KiteDocFormat.Svg -> SvgDocument.open(bytes)
         KiteDocFormat.Xps -> XpsDocument.open(bytes)
         KiteDocFormat.Fb2 -> EpubDocument.openFb2(bytes, epubSettings)
@@ -142,13 +148,15 @@ public object KiteDoc {
         // One last try as a damaged PDF, by the String overload, which retries a non-ASCII password
         // as Latin-1. A wrong password stays a KiteWrongPasswordException, as the KDoc promises (#823).
         // A CBR, a CB7 or a CBT opens as a comic, and a damaged one names its archive kind (#952).
-        null -> if (CbzDocument.archiveKindOf(bytes) != null) CbzDocument.open(bytes) else try {
+        null -> if (CbzDocument.archiveKindOf(bytes) != null) CbzDocument.open(bytes, password) else try {
             PdfDocument.open(bytes, password)
         } catch (e: KiteWrongPasswordException) {
             throw e
         } catch (e: Exception) {
+            if (looksLikeZip(bytes)) failureOf(ZipReader(bytes, password))?.let { throw it }
             throw KiteFormatException(
-                "not a readable PDF, EPUB, CBZ, SVG or XPS (${bytes.size} bytes, starting ${headerPreview(bytes)})"
+                "not a readable PDF, EPUB, CBZ, SVG or XPS (${bytes.size} bytes, starting ${headerPreview(bytes)})",
+                KiteFailureReason.Unsupported,
             )
         }
     }
@@ -166,7 +174,7 @@ public object KiteDoc {
     ): KiteDocument = when (format) {
         KiteDocFormat.Pdf -> PdfDocument.open(bytes, password)
         KiteDocFormat.Epub -> EpubDocument.open(bytes, epubSettings)
-        KiteDocFormat.Cbz -> CbzDocument.open(bytes)
+        KiteDocFormat.Cbz -> CbzDocument.open(bytes, password)
         KiteDocFormat.Svg -> SvgDocument.open(bytes)
         KiteDocFormat.Xps -> XpsDocument.open(bytes)
         KiteDocFormat.Fb2 -> EpubDocument.openFb2(bytes, epubSettings)
@@ -193,11 +201,31 @@ public object KiteDoc {
         password: String = "",
         epubSettings: EpubSettings = EpubSettings(),
         maxWholeBytes: Int = DEFAULT_MAX_LOCAL_DOCUMENT_BYTES,
-    ): KiteDocument {
-        val head = readRange(source, 0, minOf(source.size, HEAD_BYTES.toLong()).toInt())
+    ): KiteDocument = openSource(source, null, password, epubSettings, maxWholeBytes)
+
+    /**
+     * [open] for a file that can be one of several, such as `comic.part1.rar`: [parts] gives the other
+     * files by their names (#1432). [source] can be any of them, and the comic opens from the one it
+     * starts with. A document that is one file opens as without [parts], so an app can always pass it.
+     */
+    @Throws(io.github.yuroyami.kitepdf.core.KiteFormatException::class, io.github.yuroyami.kitepdf.core.KiteWrongPasswordException::class)
+    public fun open(
+        source: KiteByteSource,
+        parts: KiteFileParts,
+        password: String = "",
+        epubSettings: EpubSettings = EpubSettings(),
+        maxWholeBytes: Int = DEFAULT_MAX_LOCAL_DOCUMENT_BYTES,
+    ): KiteDocument =
+        if (parts.startName != parts.fileName) CbzDocument.open(source, password, parts)
+        else openSource(source, parts, password, epubSettings, maxWholeBytes)
+
+    private fun openSource(source: KiteByteSource, parts: KiteFileParts?, password: String, epubSettings: EpubSettings, maxWholeBytes: Int): KiteDocument {
+        val head = readHead(source)
         if (looksLikeZip(head)) {
-            val zip = runCatching { ZipReader(KiteWatchedSource(source)) }.getOrNull()
-            if (zip != null) {
+            val zip = ZipReader(KiteWatchedSource(source), password, parts)
+            // A damaged list of files can still end in a PDF, which the last try below finds.
+            zip.failure?.let { if (it.reason != KiteFailureReason.Damaged) throw it }
+            if (zip.failure == null) {
                 // Each format opens over this one listing, which costs a remote file a request for each entry (#1057).
                 val names = zip.names
                 if (looksLikeEpubHead(head) || isEpubDirectory(zip)) return EpubDocument.open(zip, epubSettings)
@@ -210,11 +238,15 @@ public object KiteDoc {
                     zip.read(name)?.let { return EpubDocument.openFb2(it, epubSettings) }
                 }
                 if (isComicDirectory(names)) return CbzDocument.open(zip)
+                if (zip.isCutOff) throw failureOf(zip)!!
             }
         } else if (findPdfHeader(head)) {
             return PdfDocument.open(source, password)
         }
-        if (CbzDocument.archiveKindOf(head) != null) return CbzDocument.open(source)
+        // The last file of a split ZIP starts anywhere in the archive, so its name has to say what it is.
+        if (CbzDocument.archiveKindOf(source) != null || (!looksLikeZip(head) && parts?.nameOf(1) != null)) {
+            return CbzDocument.open(source, password, parts)
+        }
         // A damaged PDF can lose its header, as in [open]; the PDF reader can rebuild it from the source.
         if (source.size > maxWholeBytes) {
             return try {
@@ -224,7 +256,8 @@ public object KiteDoc {
             } catch (e: Exception) {
                 throw KiteFormatException(
                     "not a readable PDF, EPUB, CBZ or XPS (${source.size} bytes, starting ${headerPreview(head)}), " +
-                        "and over $maxWholeBytes bytes, the most that a format read whole may take"
+                        "and over $maxWholeBytes bytes, the most that a format read whole may take",
+                    KiteFailureReason.TooLarge,
                 )
             }
         }
@@ -249,30 +282,33 @@ public object KiteDoc {
     private fun readWhole(source: KiteByteSource): ByteArray {
         val out = ByteArray(source.size.toInt())
         var got = 0
-        while (got < out.size) {
-            val n = try {
-                source.read(got.toLong(), out, got, out.size - got)
-            } catch (e: kotlin.coroutines.cancellation.CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                throw KiteFormatException("the source failed at byte $got of ${out.size}: ${e.message ?: e::class.simpleName}", e)
-            }
-            if (n <= 0) throw KiteFormatException("the source ended at byte $got of ${out.size}")
-            got += n
-        }
+        while (got < out.size) got += readSome(source, out, got, source.size)
         return out
     }
 
-    /** [length] bytes of [source] from [start], or fewer where it ends or fails. */
-    private fun readRange(source: KiteByteSource, start: Long, length: Int): ByteArray {
-        val out = ByteArray(length)
+    /** What is wrong with [zip] when it holds no document. */
+    private fun failureOf(zip: ZipReader): KiteFormatException? = zip.failure ?: KiteFormatException(
+        "the file is cut off, and the part that is there holds no page", KiteFailureReason.CutOff,
+    ).takeIf { zip.isCutOff }
+
+    /** The start of [source]. A source that fails here says so, since the bytes before the failure read as an unknown format. */
+    private fun readHead(source: KiteByteSource): ByteArray {
+        val out = ByteArray(minOf(source.size, HEAD_BYTES.toLong()).toInt())
         var got = 0
-        while (got < length) {
-            val n = try { source.read(start + got, out, got, length - got) } catch (_: Exception) { -1 }
-            if (n <= 0) break
-            got += n
+        while (got < out.size) got += readSome(source, out, got, source.size)
+        return out
+    }
+
+    private fun readSome(source: KiteByteSource, out: ByteArray, at: Int, size: Long): Int {
+        val n = try {
+            source.read(at.toLong(), out, at, out.size - at)
+        } catch (e: kotlin.coroutines.cancellation.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            throw KiteFormatException("the source failed at byte $at of $size: ${e.message ?: e::class.simpleName}", KiteFailureReason.ReadFailed, e)
         }
-        return if (got == length) out else out.copyOf(got)
+        if (n <= 0) throw KiteFormatException("the source ended at byte $at of $size", KiteFailureReason.ReadFailed)
+        return n
     }
 
     /** [open], but null instead of an exception on anything unreadable. */

@@ -36,6 +36,8 @@ public class CbzPage internal constructor(
     private val fromSource: Boolean = false,
     /** The source of the comic, which can fail a read and answer the next one; null for a comic in memory. */
     private val watched: KiteWatchedSource? = null,
+    /** What reads the sizes of pages that share a compressed block, or null when this page has its own data (#1433). */
+    private val solid: SolidPages? = null,
 ) : KitePage {
 
     /** Stands in when neither the header nor a full decode yields a size. */
@@ -46,17 +48,15 @@ public class CbzPage internal constructor(
      * through a comic does not inflate and check each scan to lay out its slot (#386).
      */
     private val sizeRead = lazilyFrom(watched) {
-        // A header that does not parse is a placeholder, never a failure of the comic (#760).
-        // A photo turned by its EXIF orientation takes its upright size, as it draws upright (#826).
-        fun dims(bytes: ByteArray) = runCatching { ImageDims.of(bytes) }.getOrNull()
-            ?.let { (w, h) -> if (KiteImageData.swapsAxes(bytes)) h to w else w to h }
-        readHeader()?.let(::dims)
-            ?: readEntry()?.let { bytes -> dims(bytes) ?: runCatching { KiteImageData.fromEncodedImage(bytes) }.getOrNull()?.let { it.width to it.height } }
+        if (solid != null) solid.sizeOf(entryName) ?: fallback
+        else readHeader()?.let(ImageDims::ofPage)
+            ?: readEntry()?.let { bytes -> ImageDims.ofPage(bytes) ?: runCatching { KiteImageData.fromEncodedImage(bytes) }.getOrNull()?.let { it.width to it.height } }
             ?: fallback
     }
     private val size: Pair<Int, Int> by sizeRead
 
-    override val isSizeKnown: Boolean get() = !fromSource || sizeRead.isInitialized()
+    override val isSizeKnown: Boolean
+        get() = sizeRead.isInitialized() || if (solid != null) solid.isKnown(entryName) else !fromSource
 
     override val displayWidth: Double get() = size.first.toDouble()
     override val displayHeight: Double get() = size.second.toDouble()
@@ -120,7 +120,10 @@ public class CbzPage internal constructor(
     }
 
     private fun paint(canvas: KiteCanvas, deviceCtm: KiteMatrix, cancellation: KiteCancellation?) {
-        val image = decoded?.get(entryName) ?: run {
+        val small = if (decoded?.get(entryName) != null) null else {
+            solid?.thumbnail(entryName, kotlin.math.ceil(kotlin.math.hypot(deviceCtm.c, deviceCtm.d) * displayHeight).toInt())
+        }
+        val image = if (small != null) small.image else decoded?.get(entryName) ?: run {
             val bytes = readEntry()
             if (cancellation?.isCancelled() == true) return
             bytes?.let { KiteImageData.fromEncodedImage(it) }?.withIdentity(imageIdentity)

@@ -57,6 +57,9 @@ public class XpsDocument private constructor(
     /** The archive, for an editor. */
     internal val zip: ZipReader get() = packageData.zip
 
+    /** Whether the end of the file is missing. The document then has the pages whose parts are in the file (#1438). */
+    override val isCutOff: Boolean get() = zip.isCutOff
+
     /** The package as its parts and relationships, which only the properties, the outline and the signature need. */
     private val files: XpsFiles by lazy { XpsFiles(packageData.zip) }
 

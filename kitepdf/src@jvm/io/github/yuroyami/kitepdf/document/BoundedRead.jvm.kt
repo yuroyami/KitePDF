@@ -1,5 +1,6 @@
 package io.github.yuroyami.kitepdf.document
 
+import io.github.yuroyami.kitepdf.core.KiteFailureReason
 import io.github.yuroyami.kitepdf.core.KiteFormatException
 import java.io.File
 import java.io.InputStream
@@ -51,7 +52,7 @@ internal fun readBounded(file: File, maxBytes: Int): ByteArray {
 }
 
 internal fun tooLarge(what: String, maxBytes: Int): KiteFormatException =
-    KiteFormatException("$what is larger than $maxBytes bytes, the limit of this call; pass a larger maxBytes to open it")
+    KiteFormatException("$what is larger than $maxBytes bytes, the limit of this call; pass a larger maxBytes to open it", KiteFailureReason.TooLarge)
 
 /** How much a stream of unknown length reads into one array. */
 private const val PIECE = 256 * 1024

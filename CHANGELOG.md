@@ -9,6 +9,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `KiteFormatException.reason` and `KiteWrongPasswordException.reason` say why a document does not open: damaged, cut
+  off, not supported, too large, locked, a part missing, or a read that failed (#1449).
+- Locked comics open with a password: ZIP with AES or ZipCrypto, 7z, and RAR from version 3 on. A locked comic
+  without its password throws a `KiteWrongPasswordException`, where a CBZ opened with blank pages (#1431).
+- Comics that are split into several files open, RAR, 7z and ZIP. `KiteFileParts` gives KitePDF the other files by
+  their names, and an error names the one that is missing (#1432).
+- Comics packed with RAR 1.5, RAR 2.0, or the ZIP methods Shrink, Reduce and Implode open (#1435), and so do LHA
+  comics and a CBT in gzip, bzip2, xz or zstd (#1436).
+- The sizes and the thumbnails of a solid CBR or CB7 come from one run over the archive. Before, each page
+  unpacked everything in front of it again (#1433, #1434).
+- A CBZ, EPUB or XPS file without its end, as a broken download leaves it, opens with the pages or chapters that are
+  whole. `KiteDocument.isCutOff` says so, and `EpubDocument.missingChapters` names the chapters that are gone (#1438).
+- `KiteDoc.openUrlArriving` in `kitepdf-net` shows the first page of a CBZ while the rest still downloads, and the
+  viewer takes the other pages as they arrive. `CbzArrival` does the same for a network client of your own.
+  `KiteDocument.arrivalFailure` says why the rest did not come (#1437).
+- `saveInPlace` of the CBZ, EPUB and XPS editors writes only what changed behind the end of the file, so a new title of
+  a 200 MB comic writes 11 KB. `KiteByteTarget` is what it writes to, and `KiteFileTarget` is one for a file on
+  the JVM, Android and native targets (#1441).
 - `EpubBuilder` makes an EPUB 3 book: chapters from HTML, XHTML, SVG or text, all metadata, navigation, fonts,
   fixed layout, right-to-left and vertical books, and narration (#1375).
 - `EpubDocument.edit()` changes an EPUB 2 or 3 book: metadata, cover, chapters, files and navigation. It joins

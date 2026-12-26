@@ -3,6 +3,7 @@ package io.github.yuroyami.kitepdf.cbz
 import io.github.yuroyami.archivekodec.archive.EntrySpec
 import io.github.yuroyami.archivekodec.archive.tar.TarWriter
 import io.github.yuroyami.kitepdf.core.KiteByteSource
+import io.github.yuroyami.kitepdf.core.KiteFailureReason
 import io.github.yuroyami.kitepdf.core.KiteFormatException
 import io.github.yuroyami.kitepdf.core.render.RecordingCanvas
 import kotlin.test.Test
@@ -62,6 +63,7 @@ class OtherComicArchiveTest {
         val bytes = TarWriter.write(listOf(EntrySpec.file("notes.txt", "no pages".encodeToByteArray())))
         val e = assertFailsWith<KiteFormatException> { CbzDocument.open(bytes) }
         assertEquals("TAR archive holds no image entries", e.message)
+        assertEquals(KiteFailureReason.Unsupported, e.reason)
     }
 
     @Test

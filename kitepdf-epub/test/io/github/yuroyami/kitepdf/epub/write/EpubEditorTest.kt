@@ -1,5 +1,6 @@
 package io.github.yuroyami.kitepdf.epub.write
 
+import io.github.yuroyami.kitepdf.core.KiteByteTarget
 import io.github.yuroyami.kitepdf.core.zip.ZipPackage
 import io.github.yuroyami.kitepdf.core.zip.ZipReader
 import io.github.yuroyami.kitepdf.epub.Deobfuscate
@@ -177,5 +178,34 @@ class EpubEditorTest {
             val saved = editor().also { it.metadata { identifiers = now } }.save()
             assertContentEquals(WriteFixtures.font, EpubDocument.open(saved).edit().resource(font), "$now")
         }
+    }
+
+    /** A file in memory that a save changes in place. */
+    private class Memory(var bytes: ByteArray) : KiteByteTarget {
+        override val size: Long get() = bytes.size.toLong()
+        override fun write(position: Long, bytes: ByteArray, offset: Int, length: Int) {
+            this.bytes = this.bytes.copyOf(maxOf(this.bytes.size, position.toInt() + length)).also { bytes.copyInto(it, position.toInt(), offset, offset + length) }
+        }
+        override fun truncate(size: Long) { bytes = bytes.copyOf(size.toInt()) }
+    }
+
+    @Test
+    fun a_save_in_place_keeps_the_book_where_it_is() {
+        val before = WriteFixtures.epub2()
+        val file = Memory(before)
+        val editor = EpubDocument.open(before).edit()
+        editor.saveInPlace(file)
+        assertContentEquals(before, file.bytes, "nothing changed, so nothing is written")
+        editor.metadata { title = "In place" }
+        editor.saveInPlace(file)
+        assertContentEquals(before, file.bytes.copyOf(before.size))
+        // EPUB 3.3, 4.3: the type is the first file, and stored.
+        assertEquals("mimetypeapplication/epub+zip", file.bytes.copyOfRange(30, 58).decodeToString())
+        assertEquals("mimetype", ZipReader(file.bytes).names.first())
+        assertEquals(0, ZipReader(file.bytes).entry("mimetype")!!.method)
+        val saved = EpubDocument.open(file.bytes)
+        assertEquals("In place", saved.metadata.title)
+        val whole = EpubDocument.open(editor.save())
+        assertEquals(whole.pages.map { it.extractText() }, saved.pages.map { it.extractText() })
     }
 }

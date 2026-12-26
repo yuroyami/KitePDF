@@ -120,9 +120,8 @@ private fun BookTextInput(
     val idle = remember { MutableStateFlow(true) }
     // The text past the limit of the field, for the field that the scripts may move the focus to (#1422).
     val past = remember { StringBuilder() }
-    // The text that the input gave last, and the one it last got: it still holds one of the two when a key comes before it draws again.
-    val held = remember { arrayOf(control.value, control.value) }
-    SideEffect { held[1] = value.text }
+    val held = remember { HeldText(control.value) }
+    SideEffect { held.drew(value.text) }
 
     // The keys that came while a script moved the focus here go to the end of the text.
     fun takeWaiting() {
@@ -222,11 +221,10 @@ private fun BookTextInput(
         value = value,
         onValueChange = { next ->
             val previous = value
-            val seen = held.toList()
-            held[0] = next.text
             if (!current()) {
                 // The input of the control that a script moved the focus to is not there yet.
-                val added = addedText(previous.text, next.text, seen)
+                val added = held.added(previous.text, next.text)
+                held.gave(next.text, taken = true)
                 state.bookControl?.takeIf { it.handler === handler && it.before == name && added.isNotEmpty() }?.waiting?.addLast(added)
                 value = next
                 return@BasicTextField
@@ -240,8 +238,10 @@ private fun BookTextInput(
                     if (change.length > past.length && change.startsWith(past)) past.setLength(0)
                     past.append(change)
                 }
+                held.gave(next.text, taken = false)
                 return@BasicTextField
             }
+            held.gave(next.text, taken = true)
             value = next
             if (next.text == previous.text) return@BasicTextField
             past.setLength(0)
@@ -283,12 +283,38 @@ internal fun KiteBookChoice(state: KiteDocViewState, lane: CoroutineDispatcher) 
 }
 
 /**
- * What a key added to give [next]. The input can hold one of [held], an older text than [value], when
- * the scripts took the keys and it did not draw since: then only what follows that text is new.
+ * The text that a text input holds, which can be older than its value: the scripts take the keys, and the input
+ * keeps its own text until it draws again.
  */
-internal fun addedText(value: String, next: String, held: List<String>): String {
-    val stale = held.filter { it.length in 1 until next.length && next.startsWith(it) }.maxByOrNull { it.length }
-    return editOf(stale ?: value, next).change
+internal class HeldText(text: String) {
+    /** The text that the input gave last, and the one it last drew. It holds one of the two. */
+    private var given = text
+    private var drawn = text
+
+    /** The text that it holds for sure, or null after a text that its limit refused. */
+    private var held: String? = text
+
+    /** The input drew [text]. */
+    fun drew(text: String) {
+        drawn = text
+        held = text
+    }
+
+    /** The input gave [text], which was [taken] or refused. */
+    fun gave(text: String, taken: Boolean) {
+        given = text
+        held = text.takeIf { taken }
+    }
+
+    /**
+     * What a key added to [value] to give [next]. Of an older text that the input still holds, only what
+     * follows it is new. An input that loses the focus gives its text once more, and that adds nothing.
+     */
+    fun added(value: String, next: String): String {
+        if (next == held) return ""
+        val stale = listOf(given, drawn).filter { it.length in 1 until next.length && next.startsWith(it) }.maxByOrNull { it.length }
+        return editOf(stale ?: value, next).change
+    }
 }
 
 /** The characters of [text], each as a key of its own. */

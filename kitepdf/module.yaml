@@ -55,6 +55,10 @@ dependencies:
   - //kitepdf-svg: exported
   - //kitepdf-xps: exported
 
+test-dependencies:
+  # The locked and the split comics of the tests come from its writers.
+  - $libs.archivekodec
+
 test-dependencies@jvm:
   - //kitepdf-difftest
 

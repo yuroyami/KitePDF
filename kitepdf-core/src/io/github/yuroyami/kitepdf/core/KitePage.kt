@@ -244,6 +244,18 @@ public interface KiteDocument : AutoCloseable {
      */
     public val outline: List<KiteOutlineItem> get() = emptyList()
 
+    /**
+     * Why the rest of the document did not come, for one that opened while its file still arrived and whose
+     * download then failed. The pages that did arrive stay. Null for any other document (#1437).
+     */
+    public val arrivalFailure: KiteFormatException? get() = null
+
+    /**
+     * Whether the end of the file is missing, as after a download that stopped early. The document then has
+     * the part that is there: the whole pages of a comic, or the whole chapters of a book (#1438).
+     */
+    public val isCutOff: Boolean get() = false
+
     /* ── chapters ─────────────────────────────────────────────────────────── */
 
     /** How many chapters. One for a document that does not have them. */
@@ -395,10 +407,17 @@ public interface KiteDocument : AutoCloseable {
     public suspend fun awaitLayoutResources(chapter: Int, wait: kotlin.time.Duration) {}
 
     /**
-     * Counts the changes that the document's own scripts made to its chapters. A change can add
+     * Counts the changes that the document's own scripts made to its chapters, and the pages that a
+     * document got while its file still arrived (#1437). A change can add
      * or take pages, so a viewer takes the page counts again when it moves. 0 by default.
      */
     public val chapterRevision: Int get() = 0
+
+    /**
+     * Where the page is now that [location] named when [chapterRevision] was [since]. A document whose file
+     * still arrives gets pages before the ones it has. By default a page stays where it is.
+     */
+    public fun movedTo(location: KiteLocation, since: Int): KiteLocation = location
 
     /**
      * Counts the remote resources that landed since the document opened. A viewer draws a page

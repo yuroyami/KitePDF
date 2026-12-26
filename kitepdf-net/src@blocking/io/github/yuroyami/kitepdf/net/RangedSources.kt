@@ -2,6 +2,7 @@ package io.github.yuroyami.kitepdf.net
 
 import io.github.yuroyami.kitepdf.core.KiteByteSource
 import io.github.yuroyami.kitepdf.core.KiteDocument
+import io.github.yuroyami.kitepdf.core.KiteFailureReason
 import io.github.yuroyami.kitepdf.core.KiteFormatException
 import io.github.yuroyami.kitepdf.document.KiteDoc
 import io.github.yuroyami.kitepdf.epub.EpubSettings
@@ -67,7 +68,7 @@ public suspend fun KiteDoc.openUrlRanged(
         throw failure
     } catch (failure: Exception) {
         // As in fetch: no cause, which can carry the credential-bearing URL.
-        throw KiteFormatException("GET ${urlForDiagnostics(url)} failed (${failure::class.simpleName ?: "network error"})")
+        throw KiteFormatException("GET ${urlForDiagnostics(url)} failed (${failure::class.simpleName ?: "network error"})", KiteFailureReason.ReadFailed)
     }
     if (probe == null) return openUrl(url, client, password, epubSettings, configure)
     val source = HttpRangeSource(url, client, configure, probe.total, probe.bytes)
@@ -110,12 +111,12 @@ private suspend fun rangeGet(
             HttpStatusCode.PartialContent -> {
                 if (!sizeKnown && isSizeUnknown(response, first)) return@execute null
                 val total = contentRangeTotal(response, first)
-                    ?: throw KiteFormatException("GET ${urlForDiagnostics(url)} answered 206 without the file's size in Content-Range")
+                    ?: throw KiteFormatException("GET ${urlForDiagnostics(url)} answered 206 without the file's size in Content-Range", KiteFailureReason.ReadFailed)
                 val expected = (minOf(last, total - 1) - first + 1).toInt()
                 Range(total, readExactly(response, expected, url))
             }
             HttpStatusCode.OK -> null
-            else -> throw KiteFormatException("GET ${urlForDiagnostics(url)} answered ${response.status}")
+            else -> throw KiteFormatException("GET ${urlForDiagnostics(url)} answered ${response.status}", KiteFailureReason.ReadFailed)
         }
     }
 
@@ -147,7 +148,7 @@ private suspend fun readExactly(response: HttpResponse, length: Int, url: String
         got += n
     }
     if (got != length || channel.readAvailable(ByteArray(1)) > 0) {
-        throw KiteFormatException("GET ${urlForDiagnostics(url)} answered a range of another size than asked")
+        throw KiteFormatException("GET ${urlForDiagnostics(url)} answered a range of another size than asked", KiteFailureReason.ReadFailed)
     }
     return out
 }
@@ -188,7 +189,7 @@ private class HttpRangeSource(
 
     private fun fetch(start: Long): ByteArray = runBlocking(openJob ?: EmptyCoroutineContext) {
         rangeGet(url, client, configure, start, minOf(start + CHUNK, size) - 1, sizeKnown = true)?.bytes
-            ?: throw KiteFormatException("GET ${urlForDiagnostics(url)} stopped answering ranges")
+            ?: throw KiteFormatException("GET ${urlForDiagnostics(url)} stopped answering ranges", KiteFailureReason.ReadFailed)
     }
 
     companion object {

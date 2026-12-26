@@ -139,6 +139,15 @@ public class EpubDocument internal constructor(
     /** EPUB-specific metadata (title, authors, cover path, reading direction). */
     public val epubMetadata: EpubMetadata get() = parsed.metadata
 
+    /** Whether the end of the EPUB file is missing. [missingChapters] says which chapters went with it (#1438). */
+    override val isCutOff: Boolean get() = parsed.zip.isCutOff
+
+    /**
+     * The files that the reading order of the book names and the archive does not hold, as paths in the
+     * archive. The book leaves those chapters out. Empty for a whole book.
+     */
+    public val missingChapters: List<String> get() = parsed.missing
+
     /** Navigation tree from EPUB 3 nav.xhtml or EPUB 2 toc.ncx (empty if none). */
     public val tableOfContents: TableOfContents get() = parsed.navigation.contents
 

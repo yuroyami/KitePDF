@@ -65,10 +65,10 @@ class CbzDocumentTest {
     }
 
     @Test
-    fun a_damaged_directory_is_named() {
+    fun a_file_without_its_end_says_so() {
         val whole = CbzFixtures.comic("p1.bmp" to CbzFixtures.bmp2x1())
-        val e = assertFailsWith<KiteFormatException> { CbzDocument.open(whole.copyOf(whole.size - 40)) }
-        assertTrue("directory is damaged" in e.message.orEmpty(), e.message)
+        val e = assertFailsWith<KiteFormatException> { CbzDocument.open(whole.copyOf(50)) }
+        assertTrue("cut off" in e.message.orEmpty(), e.message)
     }
 
     @Test

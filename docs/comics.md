@@ -2,6 +2,14 @@
 
 `kitepdf-cbz` reads, creates and edits comic archives. A CBZ is a ZIP file with one image for each page, and often a `ComicInfo.xml` with the metadata. The module also opens a CBR, CB7 or CBT (RAR, 7z or TAR), and saves it as a CBZ.
 
+| Archive | What opens |
+| --- | --- |
+| ZIP | every method from Shrink, Reduce and Implode of the first PKZIP versions to DEFLATE64, bzip2, LZMA, XZ and Zstandard, and the encryptions ZipCrypto and WinZip AES |
+| RAR | versions 1.5 to 7, compressed, solid and split. A locked archive opens from RAR 3 on |
+| 7z | solid, split and locked archives |
+| TAR | plain, or in gzip, bzip2, xz or zstd |
+| LHA | the `.lzh` and `.lha` files that were common in Japan |
+
 ## Open a comic
 
 ```kotlin
@@ -12,6 +20,34 @@ println("${comic.metadata.title}: ${comic.pageCount} pages")
 ```
 
 A `CbzDocument` is a `KiteDocument`, so the viewer and the renderers show it as they show the other formats. `KiteDoc.open` gives one too ([Loading a document](loading.md)). The pages come in the natural order of their file names, so `page2` comes before `page10`.
+
+## Locked comics
+
+Pass the password to `open`. A locked comic without its password, or with a wrong one, throws a `KiteWrongPasswordException` before a page draws:
+
+```kotlin
+val comic = CbzDocument.open(bytes, password = "secret")
+```
+
+`KiteDoc.open(bytes, password)` does the same.
+
+## Split comics
+
+A large comic can come in several files, such as `comic.part1.rar` and `comic.part2.rar`, `comic.7z.001` and `comic.7z.002`, or `comic.z01` and `comic.zip`. KitePDF asks your app for the other files by their names, with `KiteFileParts`. The reader can pick any of the files.
+
+```kotlin
+val folder = File("comics")
+val parts = KiteFileParts("comic.part1.rar") { name ->
+    File(folder, name).takeIf { it.exists() }?.let(::KiteFileSource)
+}
+val comic = CbzDocument.open(KiteFileSource(File(folder, "comic.part1.rar")), password = "", parts = parts)
+```
+
+`KiteDoc.open(source, parts)` takes them too, for any document, so an app can always pass the folder of a file. When a part is not there, the exception has the reason `PartMissing` and names the part. Keep the sources open while you use the comic, and close them after.
+
+## Solid comics
+
+A 7z or a RAR can pack all pages into one block, and a page then unpacks only after the pages before it. KitePDF reads the sizes of the pages, and the thumbnails of `KiteThumbnailStrip`, in one run over the block, away from the UI thread. The first page draws without waiting for that run. The block itself can be of any size, because only the pages that you look at stay in memory.
 
 ## Read the metadata
 
@@ -183,10 +219,21 @@ for (file in scans) builder.page { file.readBytes() }
 builder.buildTo { bytes, offset, length -> out.write(bytes, offset, length) }
 ```
 
+### Save a small change in place
+
+`saveInPlace` writes only what changed, behind the end of the file that the comic was opened from. A new title for a file of hundreds of megabytes then takes a few kilobytes:
+
+```kotlin
+KiteFileTarget(file).use { editor.saveInPlace(it) }
+```
+
+No byte that is there now changes. When a write fails, KitePDF cuts the file to its old length, and it opens as before. What you replaced or removed stays in the file until the next `saveTo` into a new file: no reader shows it, but a tool can find it. So use `saveTo` when you take out something private.
+
+A comic that is split, cut off or damaged, and one in a RAR, 7z, TAR or LHA archive, cannot be changed in place. `KiteFileTarget` is on the JVM, Android and the native targets. On another target, or for a file that your app reaches another way, implement `KiteByteTarget`.
+
 ## Limits
 
 - KitePDF checks the header of an image, and does not decode all of it. An image that is damaged further on goes into the comic and shows as a grey page.
 - An image file can have up to 128 MiB, which is also what the reader takes.
-- A RAR 4 archive opens only when its pages are stored and not compressed.
 - `KiteDoc` takes a ZIP for a comic when it has images and a `ComicInfo.xml` at its root, or when all its files are images, apart from `Thumbs.db`, `desktop.ini` and hidden files. A ZIP with a `readme.txt` and without a `ComicInfo.xml` opens with `CbzDocument.open` and not with `KiteDoc.open`.
 - KitePDF does not write RAR, 7z or TAR.

@@ -3,6 +3,7 @@ package io.github.yuroyami.kitepdf
 import io.github.yuroyami.kitepdf.content.ContentStreamParser
 import io.github.yuroyami.kitepdf.content.Operation
 import io.github.yuroyami.kitepdf.core.KiteDocument
+import io.github.yuroyami.kitepdf.core.KiteFailureReason
 import io.github.yuroyami.kitepdf.core.KiteMetadata
 import io.github.yuroyami.kitepdf.core.KiteOutlineItem
 
@@ -1755,7 +1756,11 @@ public class PdfDocument private constructor(
             // catalog that leads to a page tree. A file with none is no document, so it fails
             // here instead of at its first use (#584).
             kiteWarn { "open: xref chain unusable, rebuilding by byte scan" }
-            var repaired = PdfRepair.rebuild(reader, file.streamsOnDemand)
+            var repaired = try {
+                PdfRepair.rebuild(reader, file.streamsOnDemand)
+            } catch (e: PdfFormatException) {
+                throw noDocument(reader, e.message.orEmpty(), e)
+            }
             val sec = buildSecurityHandler(repaired.entries, repaired.trailer, file, password, encryptListed)
             // Repair reads the members of each object stream, which an encrypted file stores as
             // ciphertext, so once the handler authenticates it reads them again, decrypted (#793).
@@ -1769,7 +1774,25 @@ public class PdfDocument private constructor(
                 // Without its password an encrypted file reads its objects as ciphertext, so
                 // its catalog cannot be checked; it opens read-only, as the caller asked.
                 ?: candidates.first().takeIf { it.isEncrypted && !it.isAuthenticated }
-                ?: throw PdfFormatException("Repair found no catalog that leads to a page tree")
+                ?: throw noDocument(reader, "Repair found no catalog that leads to a page tree")
+        }
+
+        /**
+         * The failure of a file that not even a scan finds a document in, with its reason (#1449). A PDF starts
+         * with `%PDF-` and ends with `%%EOF` (ISO 32000-1, 7.5.2 and 7.5.5), so one without its end is cut off.
+         */
+        private fun noDocument(reader: ByteReader, message: String, cause: Throwable? = null): PdfFormatException {
+            fun holds(marker: String, from: Long, to: Long): Boolean {
+                val bytes = marker.encodeToByteArray()
+                return (from.coerceAtLeast(0)..minOf(to, reader.sizeLong - bytes.size)).any { at -> bytes.indices.all { reader.byteAt(at + it) == bytes[it].toInt() } }
+            }
+            val reason = when {
+                !holds("%PDF-", 0, 1024) -> KiteFailureReason.Unsupported
+                !holds("%%EOF", reader.sizeLong - 1024, reader.sizeLong) -> KiteFailureReason.CutOff
+                else -> KiteFailureReason.Damaged
+            }
+            val what = if (reason == KiteFailureReason.CutOff) "$message. The file is cut off: its end is missing" else message
+            return PdfFormatException(what, reason, cause)
         }
 
         /**

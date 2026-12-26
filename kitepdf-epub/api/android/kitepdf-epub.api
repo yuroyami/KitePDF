@@ -58,6 +58,7 @@ public final class io/github/yuroyami/kitepdf/epub/EpubDocument : io/github/yuro
 	public final fun fetchRemoteResources (IZLkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static synthetic fun fetchRemoteResources$default (Lio/github/yuroyami/kitepdf/epub/EpubDocument;IZLkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public final fun fragmentOf (I)Ljava/lang/String;
+	public fun getArrivalFailure ()Lio/github/yuroyami/kitepdf/core/KiteFormatException;
 	public final fun getChapterChanges ()Lkotlinx/coroutines/flow/StateFlow;
 	public fun getChapterCount ()I
 	public fun getChapterRevision ()I
@@ -67,6 +68,7 @@ public final class io/github/yuroyami/kitepdf/epub/EpubDocument : io/github/yuro
 	public final fun getLandmarks ()Ljava/util/List;
 	public final fun getMargin ()D
 	public fun getMetadata ()Lio/github/yuroyami/kitepdf/core/KiteMetadata;
+	public final fun getMissingChapters ()Ljava/util/List;
 	public fun getOutline ()Ljava/util/List;
 	public fun getPageCount ()I
 	public final fun getPageHeight ()D
@@ -86,6 +88,7 @@ public final class io/github/yuroyami/kitepdf/epub/EpubDocument : io/github/yuro
 	public fun isChapterReady (I)Z
 	public fun isComplete ()Z
 	public final fun isConverted ()Z
+	public fun isCutOff ()Z
 	public final fun isFixedLayout ()Z
 	public fun isLinear (I)Z
 	public fun isScripted (I)Z
@@ -99,6 +102,7 @@ public final class io/github/yuroyami/kitepdf/epub/EpubDocument : io/github/yuro
 	public final fun markNarration (Ljava/lang/String;Z)Z
 	public fun markupErrors (I)Ljava/util/List;
 	public final fun mediaOverlayOf (I)Lio/github/yuroyami/kitepdf/epub/EpubMediaOverlay;
+	public fun movedTo (Lio/github/yuroyami/kitepdf/core/KiteLocation;I)Lio/github/yuroyami/kitepdf/core/KiteLocation;
 	public fun onRevision (Lkotlin/jvm/functions/Function0;)Lkotlin/jvm/functions/Function0;
 	public synthetic fun page (Lio/github/yuroyami/kitepdf/core/KiteLocation;)Lio/github/yuroyami/kitepdf/core/KitePage;
 	public fun page (Lio/github/yuroyami/kitepdf/core/KiteLocation;)Lio/github/yuroyami/kitepdf/epub/EpubPage;
@@ -179,6 +183,8 @@ public final class io/github/yuroyami/kitepdf/epub/EpubFlow : java/lang/Enum {
 }
 
 public final class io/github/yuroyami/kitepdf/epub/EpubFormatException : io/github/yuroyami/kitepdf/core/KiteFormatException {
+	public fun <init> (Ljava/lang/String;Lio/github/yuroyami/kitepdf/core/KiteFailureReason;Ljava/lang/Throwable;)V
+	public synthetic fun <init> (Ljava/lang/String;Lio/github/yuroyami/kitepdf/core/KiteFailureReason;Ljava/lang/Throwable;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public fun <init> (Ljava/lang/String;Ljava/lang/Throwable;)V
 	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/Throwable;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 }
@@ -722,6 +728,7 @@ public final class io/github/yuroyami/kitepdf/epub/write/EpubEditor {
 	public final fun replaceResource (Ljava/lang/String;[B)Ljava/lang/String;
 	public final fun resource (Ljava/lang/String;)[B
 	public final fun save ()[B
+	public final fun saveInPlace (Lio/github/yuroyami/kitepdf/core/KiteByteTarget;)V
 	public final fun saveTo (Lio/github/yuroyami/kitepdf/core/KiteByteSink;)V
 	public final fun setChapterOrder (Ljava/util/List;)V
 	public final fun setCover ([BLjava/lang/String;)V
