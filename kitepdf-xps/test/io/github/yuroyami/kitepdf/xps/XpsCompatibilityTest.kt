@@ -3,9 +3,7 @@ package io.github.yuroyami.kitepdf.xps
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertSame
-import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
-import kotlin.time.TimeSource
 
 /** Markup compatibility, ECMA-376, Part 3, as ECMA-388, 9.3.1 asks for (#1363). */
 class XpsCompatibilityTest {
@@ -75,11 +73,12 @@ class XpsCompatibilityTest {
     /** An element without a rule of its own shares the one around it. */
     @Test
     fun a_long_list_of_ignorable_names_costs_its_length_once() {
-        val prefixes = (0 until 10_000).joinToString(" ") { "p$it" }
-        val spaces = (0 until 10_000).joinToString(" ") { "xmlns:p$it='urn:p$it'" }
-        val start = TimeSource.Monotonic.markNow()
-        val color = color("<Canvas $spaces mc:Ignorable='$prefixes'>" + """<Path Data="M0,0"/>""".repeat(100_000) + box("FF0000", "p9999:") + "</Canvas>" + box("00AA00"))
-        assertTrue(start.elapsedNow() < 20.seconds, "it took ${start.elapsedNow()}")
-        assertEquals(0x00AA00, color)
+        fun page(names: Int, paths: Int) {
+            val prefixes = (0 until names).joinToString(" ") { "p$it" }
+            val spaces = (0 until names).joinToString(" ") { "xmlns:p$it='urn:p$it'" }
+            val color = color("<Canvas $spaces mc:Ignorable='$prefixes'>" + """<Path Data="M0,0"/>""".repeat(paths) + box("FF0000", "p${names - 1}:") + "</Canvas>" + box("00AA00"))
+            assertEquals(0x00AA00, color)
+        }
+        endsWithin(20.seconds, reference = { page(2_500, 25_000) }) { page(10_000, 100_000) }
     }
 }

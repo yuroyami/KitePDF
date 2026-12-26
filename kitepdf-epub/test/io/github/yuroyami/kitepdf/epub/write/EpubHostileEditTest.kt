@@ -7,7 +7,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
-import kotlin.time.TimeSource
+import kotlin.time.Duration.Companion.seconds
 
 /** Damaged and hostile books, and markup that a converter or a caller gets wrong, in the EPUB writer (#1412). */
 class EpubHostileEditTest {
@@ -133,18 +133,20 @@ class EpubHostileEditTest {
 
     @Test
     fun wrapping_very_many_loose_parts_takes_time_in_proportion() {
-        val start = TimeSource.Monotonic.markNow()
-        val loose = html("<html><body><ul>" + "x<li>y</li>".repeat(80_000) + "</ul></body></html>").edit()
-        assertTrue("<li style=\"list-style-type: none\">x</li><li>y</li>" in loose.chapter(0))
-        val nested = html("<html><body>" + "<ul><li>".repeat(80_000) + "x</body></html>").edit()
-        assertTrue("x" in nested.chapter(0))
-        assertTrue(start.elapsedNow().inWholeSeconds < 90, "took ${start.elapsedNow()}")
+        fun wrap(count: Int) {
+            val loose = html("<html><body><ul>" + "x<li>y</li>".repeat(count) + "</ul></body></html>").edit()
+            assertTrue("<li style=\"list-style-type: none\">x</li><li>y</li>" in loose.chapter(0))
+            val nested = html("<html><body>" + "<ul><li>".repeat(count) + "x</body></html>").edit()
+            assertTrue("x" in nested.chapter(0))
+        }
+        endsWithin(90.seconds, reference = { wrap(20_000) }) { wrap(80_000) }
     }
 
     @Test
     fun moving_very_many_parts_one_by_one_takes_time_in_proportion() {
-        val start = TimeSource.Monotonic.markNow()
-        for (markup in listOf("<li>a</li><p>b</p>", "<style>a { color: red }</style><p>x</p>", "<a id=\"x \">x</a>")) html("<html><body><div>" + markup.repeat(60_000) + "</div></body></html>").edit()
-        assertTrue(start.elapsedNow().inWholeSeconds < 90, "took ${start.elapsedNow()}")
+        fun move(count: Int) {
+            for (markup in listOf("<li>a</li><p>b</p>", "<style>a { color: red }</style><p>x</p>", "<a id=\"x \">x</a>")) html("<html><body><div>" + markup.repeat(count) + "</div></body></html>").edit()
+        }
+        endsWithin(90.seconds, reference = { move(15_000) }) { move(60_000) }
     }
 }

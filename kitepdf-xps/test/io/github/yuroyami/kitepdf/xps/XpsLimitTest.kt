@@ -3,18 +3,21 @@ package io.github.yuroyami.kitepdf.xps
 import io.github.yuroyami.kitepdf.core.KiteWarningScope
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
-import kotlin.time.TimeSource
 
 /** What bounds the work of a page: its own markup for the plain elements, and counts for what a file can multiply (#1364). */
 class XpsLimitTest {
 
     private val last = """<Path Data="M100,0 L192,0 192,96 100,96 Z" Fill="#FFFF0000"/>"""
 
+    private fun paths(count: Int) = """<Path Data="M10,10 h2 v2 h-2 z" Fill="#FF000000"/>""".repeat(count)
+
+    /** A plain page of a tenth as many elements as the brushes of a page may draw. */
+    private val plainPage: () -> Unit = { rasterPage(paths(XpsRenderBudget.REPEATED / 10)) }
+
     @Test
     fun a_page_of_200000_paths_draws_the_last_one() {
-        val many = """<Path Data="M10,10 h2 v2 h-2 z" Fill="#FF000000"/>""".repeat(200_000)
+        val many = paths(200_000)
         val page = rasterPage(many + last)
         assertEquals(0, page.rgb(11, 11))
         assertEquals(0xFF0000, page.rgb(150, 50))
@@ -44,9 +47,7 @@ class XpsLimitTest {
         }
         val content = "<FixedPage.Resources><ResourceDictionary>$visuals</ResourceDictionary></FixedPage.Resources>${use(11, 0)}$last"
         val messages = ArrayList<String>()
-        val start = TimeSource.Monotonic.markNow()
-        val page = KiteWarningScope.with({ messages += it.message }, null, null) { rasterPage(content) }
-        assertTrue(start.elapsedNow() < 60.seconds, "it took ${start.elapsedNow()}")
+        val page = endsWithin(60.seconds, reference = plainPage) { KiteWarningScope.with({ messages += it.message }, null, null) { rasterPage(content) } }
         assertEquals(0xFF0000, page.rgb(150, 50), "what follows still draws")
         assertEquals(1, messages.size, messages.toString())
     }
@@ -62,9 +63,7 @@ class XpsLimitTest {
         val resources = """<FixedPage.Resources><ResourceDictionary><PathGeometry x:Key="g" Figures="$data"/></ResourceDictionary></FixedPage.Resources>"""
         for ((name, content) in listOf("inline" to fine.replace("VISUAL", shape), "a resource" to resources + fine.replace("VISUAL", named))) {
             val messages = ArrayList<String>()
-            val start = TimeSource.Monotonic.markNow()
-            val page = KiteWarningScope.with({ messages += it.message }, null, null) { rasterPage(content + last) }
-            assertTrue(start.elapsedNow() < 30.seconds, "$name took ${start.elapsedNow()}")
+            val page = endsWithin(30.seconds, name, reference = plainPage) { KiteWarningScope.with({ messages += it.message }, null, null) { rasterPage(content + last) } }
             assertEquals(0xFF0000, page.rgb(150, 50), "$name: what follows still draws")
             assertEquals(1, messages.size, messages.toString())
         }
@@ -76,11 +75,9 @@ class XpsLimitTest {
         fun brush(key: String, color: String) = """<SolidColorBrush x:Key="$key" Color="#FF$color"/>"""
         fun named(tag: String, content: String) = "<$tag.Resources><ResourceDictionary>$content</ResourceDictionary></$tag.Resources>"
         val box = """<Path Data="M0,0 h50 v96 h-50 z" Fill="{StaticResource b7}"/><Path Data="M50,0 h50 v96 h-50 z" Fill="{StaticResource own}"/>"""
-        val content = named("FixedPage", (0 until 30_000).joinToString("") { brush("b$it", "00FF00") } + brush("own", "FF0000")) +
-            """<Canvas>${named("Canvas", brush("own", "0000FF"))}</Canvas>""".repeat(30_000) + """<Canvas>${named("Canvas", brush("own", "0000FF"))}$box</Canvas>"""
-        val start = TimeSource.Monotonic.markNow()
-        val page = rasterPage(content)
-        assertTrue(start.elapsedNow() < 15.seconds, "it took ${start.elapsedNow()}")
+        fun content(count: Int) = named("FixedPage", (0 until count).joinToString("") { brush("b$it", "00FF00") } + brush("own", "FF0000")) +
+            """<Canvas>${named("Canvas", brush("own", "0000FF"))}</Canvas>""".repeat(count) + """<Canvas>${named("Canvas", brush("own", "0000FF"))}$box</Canvas>"""
+        val page = endsWithin(15.seconds, reference = { rasterPage(content(7_500)) }) { rasterPage(content(30_000)) }
         assertEquals(0x00FF00, page.rgb(25, 50), "a resource of the page")
         assertEquals(0x0000FF, page.rgb(75, 50), "a resource of the canvas")
     }
@@ -88,12 +85,11 @@ class XpsLimitTest {
     @Test
     fun a_dictionary_part_that_many_canvases_name_ends() {
         val part = "Resources/d.dict"
-        val dictionary = """<ResourceDictionary xmlns="http://schemas.microsoft.com/xps/2005/06" xmlns:x="http://schemas.microsoft.com/xps/2005/06/resourcedictionary-key">""" +
-            (0 until 20_000).joinToString("") { """<SolidColorBrush x:Key="b$it" Color="#FF00FF00"/>""" } + "</ResourceDictionary>"
+        fun dictionary(count: Int) = """<ResourceDictionary xmlns="http://schemas.microsoft.com/xps/2005/06" xmlns:x="http://schemas.microsoft.com/xps/2005/06/resourcedictionary-key">""" +
+            (0 until count).joinToString("") { """<SolidColorBrush x:Key="b$it" Color="#FF00FF00"/>""" } + "</ResourceDictionary>"
         val use = """<Canvas><Canvas.Resources><ResourceDictionary Source="/$part"/></Canvas.Resources><Path Data="M0,0 h50 v96 h-50 z" Fill="{StaticResource b7}"/></Canvas>"""
-        val start = TimeSource.Monotonic.markNow()
-        val page = rasterPage(use.repeat(20_000) + last, listOf(part to dictionary.encodeToByteArray()))
-        assertTrue(start.elapsedNow() < 30.seconds, "it took ${start.elapsedNow()}")
+        fun page(count: Int) = rasterPage(use.repeat(count) + last, listOf(part to dictionary(count).encodeToByteArray()))
+        val page = endsWithin(30.seconds, reference = { page(5_000) }) { page(20_000) }
         assertEquals(0x00FF00, page.rgb(25, 50))
         assertEquals(0xFF0000, page.rgb(150, 50))
     }
