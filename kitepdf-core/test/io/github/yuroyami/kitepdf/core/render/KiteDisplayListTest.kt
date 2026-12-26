@@ -169,6 +169,23 @@ class KiteDisplayListTest {
         assertEquals("Fill Fill Fill", list.items.shape())
     }
 
+    /** A canvas moves the edges of an image out to whole pixels, and the clip then cuts the pixels at its edge. */
+    @Test
+    fun a_clip_to_the_edge_of_an_image_stays() {
+        val gray = KiteRaster(1, 1, intArrayOf(0xFF5A5A5A.toInt())).toImageData()
+        fun draw(x: Double, turned: Boolean = false): KiteCanvas.() -> Unit = {
+            val place = if (turned) KiteMatrix(0.0, 20.0, 20.0, 0.0, x, 5.3) else KiteMatrix(20.0, 0.0, 0.0, 20.0, x, 5.3)
+            clip(box(5.4, 5.3, 20.0, 20.0)) { drawImage(gray, place) }
+        }
+        for (turned in listOf(false, true)) {
+            val list = list(draw = draw(5.4, turned))
+            assertEquals("Clip[Image]", list.items.shape())
+            assertContentEquals(direct(draw(5.4, turned)), list.pixels())
+        }
+        val inside = list { clip(box(1.0, 1.0, 40.0, 38.0)) { drawImage(gray, KiteMatrix(20.0, 0.0, 0.0, 20.0, 5.4, 5.3)) } }
+        assertEquals("Image", inside.items.shape())
+    }
+
     @Test
     fun rectangles_in_each_other_are_one_clip() {
         val list = list {

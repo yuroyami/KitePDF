@@ -73,11 +73,14 @@ public class KiteDisplayList private constructor(
         /** A box around all it can touch without the clips around it. It can be larger than that. Null for nothing. */
         internal abstract val reach: KiteRectangle?
 
+        /** [reach] and what a canvas of pixels can paint around it. */
+        internal open val inked: KiteRectangle? get() = reach
+
         /** Whether a mode other than Normal reads what lies under it. */
         internal abstract val blends: Boolean
 
         /** Whether nothing of it shows outside [region] in the part that [cut] leaves. */
-        internal open fun isInside(region: KiteRectangle, cut: KiteRectangle?): Boolean = reach?.overlap(cut)?.isIn(region) != false
+        internal open fun isInside(region: KiteRectangle, cut: KiteRectangle?): Boolean = inked?.overlap(cut)?.isIn(region) != false
 
         /** [KiteCanvas.fillPath]. */
         @KiteRawApi
@@ -178,6 +181,8 @@ public class KiteDisplayList private constructor(
         ) : Item() {
             override val box: KiteRectangle? get() = reach.cutTo(cut)
             override val reach: KiteRectangle? by lazy(LazyThreadSafetyMode.NONE) { boxOf(UNIT, ctm) }
+            /** The edges of an upright image move out to whole pixels, so a clip to the image itself does cut it. */
+            override val inked: KiteRectangle? get() = if (ctm.b == 0.0 && ctm.c == 0.0 || ctm.a == 0.0 && ctm.d == 0.0) reach?.grown(1.0) else reach
             override val blends: Boolean get() = blendMode != KiteBlendMode.Normal
             override fun drawOn(canvas: KiteCanvas, over: KiteMatrix): Unit = canvas.drawImage(image, over.concat(ctm), alpha, blendMode)
         }
@@ -196,6 +201,8 @@ public class KiteDisplayList private constructor(
             internal open val limit: KiteRectangle? get() = null
 
             override val reach: KiteRectangle? get() = content.fold(null as KiteRectangle?) { all, item -> item.reach?.let { all?.union(it) ?: it } ?: all }?.overlap(limit)
+
+            override val inked: KiteRectangle? get() = content.fold(null as KiteRectangle?) { all, item -> item.inked?.let { all?.union(it) ?: it } ?: all }?.overlap(limit)
 
             override val blends: Boolean get() = content.any { it.blends }
 
