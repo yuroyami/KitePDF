@@ -120,7 +120,7 @@ public class EpubDocument internal constructor(
 
     /**
      * An editor over the book as it was opened, to change it and save it as an EPUB (#1375). A book
-     * from [openFb2], [openMobi], [openHtml] or [openText] becomes an EPUB 3 book in it. This
+     * from [openFb2], [openMobi], [openChm], [openHtml] or [openText] becomes an EPUB 3 book in it. This
      * document stays as it is. Keep the source of the book open until the last save.
      */
     public fun edit(): EpubEditor = EpubEditor(BookChanges(EpubBook.open(parsed.zip)).also { if (ConvertedBook.isOne(it.book)) ConvertedBook(it).finish() })
@@ -132,7 +132,7 @@ public class EpubDocument internal constructor(
      */
     public val signatures: List<EpubSignature> by lazy { EpubSignature.of(parsed.zip) }
 
-    /** Whether the book came from [openFb2], [openMobi], [openHtml] or [openText], so that [edit] makes a new EPUB of it. */
+    /** Whether the book came from [openFb2], [openMobi], [openChm], [openHtml] or [openText], so that [edit] makes a new EPUB of it. */
     @io.github.yuroyami.kitepdf.core.KiteRawApi
     public val isConverted: Boolean by lazy { ConvertedBook.isOne(EpubBook.open(parsed.zip)) }
 
@@ -2380,6 +2380,22 @@ public class EpubDocument internal constructor(
 
         /** Whether [bytes] are a Palm database of type `BOOKMOBI`: a MOBI, AZW or AZW3 book (#948). */
         public fun isMobi(bytes: ByteArray): Boolean = io.github.yuroyami.kitepdf.epub.convert.MobiBook.isMobi(bytes)
+
+        /**
+         * A Windows help file (#1448), a `.chm`, laid out as a book: its HTML pages in the order of its
+         * table of contents, with their pictures, style sheets and links, and then the pages that the
+         * contents leave out. A page that does not name its encoding is read in the Windows code page of
+         * the language of the file, and as UTF-8 or windows-1252 for Chinese, Japanese and Korean, whose
+         * code pages have no table here. The title and the language come from the file.
+         *
+         * @throws EpubFormatException when [bytes] are no help file, or a damaged one.
+         */
+        @Throws(EpubFormatException::class)
+        public fun openChm(bytes: ByteArray, settings: EpubSettings = EpubSettings()): EpubDocument =
+            open(io.github.yuroyami.kitepdf.epub.convert.ChmBook.convert(bytes), settings)
+
+        /** Whether [bytes] start with `ITSF`, as a Windows help file does (#1448). */
+        public fun isChm(bytes: ByteArray): Boolean = io.github.yuroyami.kitepdf.epub.convert.ChmFile.isChm(bytes)
 
         /** [open], but null instead of [EpubFormatException] on a malformed book. */
         public fun openOrNull(bytes: ByteArray, settings: EpubSettings = EpubSettings()): EpubDocument? =

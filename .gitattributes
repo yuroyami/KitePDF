@@ -5,6 +5,11 @@
 *.azw3 binary
 *.rar binary
 *.r[0-9][0-9] binary
+*.chm binary
+# The sources of the help file, in windows-1251 with CRLF, which the test compares byte by byte.
+kitepdf-epub/testResources@jvm/chm/**/*.htm binary
+kitepdf-epub/testResources@jvm/chm/manual.hh? binary
+kitepdf-epub/testResources@jvm/chm/style.css binary
 
 # Windows cmd needs CRLF line endings in batch files. Shells need LF in the kotlin script.
 *.bat text eol=crlf

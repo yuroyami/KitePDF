@@ -18,11 +18,11 @@ val pdf = source.convertTo(KiteDocFormat.Pdf)
 | PDF | `edit()` | Yes | Pages | Images | One page |
 | XPS, OpenXPS | Yes | `edit()` | Pages | Images | One page |
 | EPUB | Yes | Yes | Pages, with `fixedLayout = true` | Images | One page |
-| FB2, MOBI, AZW3, HTML, text | Yes | Yes | Flowing text | Images | One page |
+| FB2, MOBI, AZW3, CHM, HTML, text | Yes | Yes | Flowing text | Images | One page |
 | CBZ, CBR, CB7 | Yes | Yes | Pages | `CbzDocument.edit()` | One page |
 | SVG | Yes | Yes | Pages | Images | `SvgDocument.edit()` |
 
-A document does not convert to the format that it has. The exception names the editor that saves it. KitePDF does not write FB2, MOBI, HTML or plain text.
+A document does not convert to the format that it has. The exception names the editor that saves it. KitePDF does not write FB2, MOBI, CHM, HTML or plain text.
 
 ## What goes along
 
@@ -134,7 +134,7 @@ val pictures = source.convertTo(KiteDocFormat.Epub) {
 
 `asImages` puts an image of each page into the book. It is heavier, and looks the same in every reading system. The first page is also the cover.
 
-A book of FB2, MOBI, AZW3, HTML or text keeps its flowing text:
+A book of FB2, MOBI, AZW3, CHM, HTML or text keeps its flowing text:
 
 ```kotlin
 val flowing = EpubDocument.openFb2(bytes).convertTo(KiteDocFormat.Epub)

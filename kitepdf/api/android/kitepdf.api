@@ -100,6 +100,7 @@ public final class io/github/yuroyami/kitepdf/document/KiteDoc {
 
 public final class io/github/yuroyami/kitepdf/document/KiteDocFormat : java/lang/Enum {
 	public static final field Cbz Lio/github/yuroyami/kitepdf/document/KiteDocFormat;
+	public static final field Chm Lio/github/yuroyami/kitepdf/document/KiteDocFormat;
 	public static final field Epub Lio/github/yuroyami/kitepdf/document/KiteDocFormat;
 	public static final field Fb2 Lio/github/yuroyami/kitepdf/document/KiteDocFormat;
 	public static final field Html Lio/github/yuroyami/kitepdf/document/KiteDocFormat;

@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Windows help files (`.chm`) open as books, by `KiteDoc.open` and `EpubDocument.openChm`: the pages in the order of the
+  table of contents, with their pictures, style sheets and links. Text in an old code page reads in the code page of the
+  language of the file (#1448).
 - `KiteFormatException.reason` and `KiteWrongPasswordException.reason` say why a document does not open: damaged, cut
   off, not supported, too large, locked, a part missing, or a read that failed (#1449).
 - Locked comics open with a password: ZIP with AES or ZipCrypto, 7z, and RAR from version 3 on. A locked comic

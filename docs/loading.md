@@ -34,6 +34,7 @@ when (KiteDoc.formatOf(bytes)) {
     KiteDocFormat.Xps -> { }
     KiteDocFormat.Fb2 -> { }
     KiteDocFormat.Mobi -> { }
+    KiteDocFormat.Chm -> { }
     KiteDocFormat.Html -> { }
     KiteDocFormat.Text -> { } // never the answer: see below
     null -> { }
@@ -48,6 +49,7 @@ when (KiteDoc.formatOf(bytes)) {
 | CBZ | the file is any other ZIP whose entries are all images (hidden files and `ComicInfo.xml` do not count) |
 | FB2 | the root element is `FictionBook`, or the file is a ZIP that holds such a file |
 | MOBI and AZW3 | the file is a Palm database whose type is `BOOKMOBI` |
+| CHM | the file starts with `ITSF` |
 | HTML | the first kilobyte starts with an HTML doctype or an `<html>` element, after any XML prolog |
 | SVG | the first 512 bytes hold an `<svg>` element, or the root element after the XML prolog, within the first 64 KiB, is `svg` |
 
@@ -55,7 +57,7 @@ Plain text has no signature, so `formatOf` never answers `KiteDocFormat.Text`. O
 
 Comics in RAR, 7z, TAR and LHA archives open too, and so does a TAR in gzip, bzip2, xz or zstd. `formatOf` answers null for them, and `open` gives a `CbzDocument` (see [Comics](comics.md)).
 
-KitePDF checks a ZIP for EPUB, then XPS, then FB2, then CBZ. It checks any other file for PDF, then MOBI, SVG, FB2 and HTML. When no format matches, `KiteDoc.open` still tries the bytes as a damaged PDF, because the PDF reader can rebuild a file that lost its header. [XPS and OpenXPS](xps.md) explains how an XPS package is found.
+KitePDF checks a ZIP for EPUB, then XPS, then FB2, then CBZ. It checks any other file for PDF, then MOBI, CHM, SVG, FB2 and HTML. When no format matches, `KiteDoc.open` still tries the bytes as a damaged PDF, because the PDF reader can rebuild a file that lost its header. [XPS and OpenXPS](xps.md) explains how an XPS package is found.
 
 !!! note "Which artifact"
     `KiteDoc` is in the `kitepdf` umbrella artifact, because only that artifact sees every format. With `kitepdf-pdf`, `kitepdf-epub`, `kitepdf-cbz`, `kitepdf-svg` or `kitepdf-xps` alone, you open the document through the reader of that format.

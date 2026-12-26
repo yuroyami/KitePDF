@@ -1,6 +1,6 @@
 # About KitePDF
 
-KitePDF is a Kotlin Multiplatform library for documents. It reads and shows PDF, EPUB 2 and 3, FB2, Kindle books without DRM, HTML, plain text, comic archives, SVG, and XPS or OpenXPS. It creates and edits PDF, EPUB, CBZ, SVG and XPS files, and it saves a document of one format as another.
+KitePDF is a Kotlin Multiplatform library for documents. It reads and shows PDF, EPUB 2 and 3, FB2, Kindle books without DRM, Windows help files (CHM), HTML, plain text, comic archives, SVG, and XPS or OpenXPS. It creates and edits PDF, EPUB, CBZ, SVG and XPS files, and it saves a document of one format as another.
 
 ## Design
 
@@ -27,7 +27,7 @@ KitePDF is not at version 1.0 yet, so its public API can change in a minor relea
 
 | Area | What works |
 | --- | --- |
-| Formats | PDF, EPUB 2 and 3, FB2 (`.fb2`, `.fb2.zip`), MOBI and AZW3 (Kindle books without DRM), HTML, plain text, CBZ, SVG, and XPS or OpenXPS. `KiteDoc.open` opens each of them but plain text, which has no signature and opens with `EpubDocument.openText`. `CbzDocument.open` also reads comics in RAR, 7z and TAR archives. |
+| Formats | PDF, EPUB 2 and 3, FB2 (`.fb2`, `.fb2.zip`), MOBI and AZW3 (Kindle books without DRM), CHM (Windows help files), HTML, plain text, CBZ, SVG, and XPS or OpenXPS. `KiteDoc.open` opens each of them but plain text, which has no signature and opens with `EpubDocument.openText`. `CbzDocument.open` also reads comics in RAR, 7z and TAR archives. |
 | Viewing | Continuous and paged layouts, two-page spreads, right-to-left page order, pinch zoom, pan, double-tap zoom, text selection, search highlights, an outline panel and link taps |
 | Text | Structured text with positions, search and selection, for every format that has text. Plain text extraction for PDF. |
 | EPUB | Reflowable and fixed-layout books: the CSS cascade, embedded fonts (TTF, OTF, WOFF and WOFF2), hyphenation in more than 60 languages, CJK justification, ruby, vertical writing in both directions, floats, tables, absolute positioning, an accessible reading order and reader settings |

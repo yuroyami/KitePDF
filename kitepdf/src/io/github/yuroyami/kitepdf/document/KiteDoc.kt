@@ -44,6 +44,8 @@ public enum class KiteDocFormat {
     Html,
     /** Plain text, which has no signature, so [KiteDoc.formatOf] never answers it: open it by name (#947). */
     Text,
+    /** A Windows help file, a `.chm`, laid out as a book (#1448). */
+    Chm,
 }
 
 /**
@@ -103,6 +105,7 @@ public object KiteDoc {
         }
         findPdfHeader(bytes) -> KiteDocFormat.Pdf
         EpubDocument.isMobi(bytes) -> KiteDocFormat.Mobi
+        EpubDocument.isChm(bytes) -> KiteDocFormat.Chm
         SvgImage.isSvg(bytes) -> KiteDocFormat.Svg
         EpubDocument.isFb2(bytes) -> KiteDocFormat.Fb2
         looksLikeHtml(bytes) -> KiteDocFormat.Html
@@ -143,6 +146,7 @@ public object KiteDoc {
         KiteDocFormat.Xps -> XpsDocument.open(bytes)
         KiteDocFormat.Fb2 -> EpubDocument.openFb2(bytes, epubSettings)
         KiteDocFormat.Mobi -> EpubDocument.openMobi(bytes, epubSettings)
+        KiteDocFormat.Chm -> EpubDocument.openChm(bytes, epubSettings)
         KiteDocFormat.Html -> EpubDocument.openHtml(bytes, epubSettings)
         KiteDocFormat.Text -> EpubDocument.openText(bytes, epubSettings)
         // One last try as a damaged PDF, by the String overload, which retries a non-ASCII password
@@ -179,6 +183,7 @@ public object KiteDoc {
         KiteDocFormat.Xps -> XpsDocument.open(bytes)
         KiteDocFormat.Fb2 -> EpubDocument.openFb2(bytes, epubSettings)
         KiteDocFormat.Mobi -> EpubDocument.openMobi(bytes, epubSettings)
+        KiteDocFormat.Chm -> EpubDocument.openChm(bytes, epubSettings)
         KiteDocFormat.Html -> EpubDocument.openHtml(bytes, epubSettings)
         KiteDocFormat.Text -> EpubDocument.openText(bytes, epubSettings)
     }
@@ -187,7 +192,7 @@ public object KiteDoc {
      * Reads [source] as whichever format it is, as [open] reads bytes, holding only what the
      * format reader asks for (#906). A PDF parses each object from [source] when it is needed,
      * and an EPUB, a CBZ or an XPS package reads each entry of its archive when a page draws it,
-     * so a document larger than the heap opens. SVG, FB2, MOBI and HTML have no reader on a
+     * so a document larger than the heap opens. SVG, FB2, MOBI, CHM and HTML have no reader on a
      * source, so they are read whole, up to [maxWholeBytes]. The caller keeps [source] open while
      * it uses the document, and closes it after.
      *

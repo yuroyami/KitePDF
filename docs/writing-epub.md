@@ -166,7 +166,7 @@ val part = book.edit().apply { keepChapters((0..4).toList()) }.save()
 
 ## Saving other formats as EPUB
 
-A book that `openFb2`, `openMobi`, `openHtml` or `openText` opened saves as an EPUB 3 book in the same way:
+A book that `openFb2`, `openMobi`, `openChm`, `openHtml` or `openText` opened saves as an EPUB 3 book in the same way:
 
 ```kotlin
 val epub = EpubDocument.openFb2(fb2Bytes).edit().save()

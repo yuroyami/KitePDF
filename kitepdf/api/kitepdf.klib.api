@@ -14,6 +14,7 @@ open annotation class io.github.yuroyami.kitepdf.writer/PdfLayoutDsl : kotlin/An
 
 final enum class io.github.yuroyami.kitepdf.document/KiteDocFormat : kotlin/Enum<io.github.yuroyami.kitepdf.document/KiteDocFormat> { // io.github.yuroyami.kitepdf.document/KiteDocFormat|null[0]
     enum entry Cbz // io.github.yuroyami.kitepdf.document/KiteDocFormat.Cbz|null[0]
+    enum entry Chm // io.github.yuroyami.kitepdf.document/KiteDocFormat.Chm|null[0]
     enum entry Epub // io.github.yuroyami.kitepdf.document/KiteDocFormat.Epub|null[0]
     enum entry Fb2 // io.github.yuroyami.kitepdf.document/KiteDocFormat.Fb2|null[0]
     enum entry Html // io.github.yuroyami.kitepdf.document/KiteDocFormat.Html|null[0]

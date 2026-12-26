@@ -306,7 +306,7 @@ private class Conversion(private val source: KiteDocument, private val format: K
     private fun isLanguageTag(tag: String) = tag.split('-').all { part -> part.length in 1..8 && part.all { it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' } }
 
     private companion object {
-        val READ_ONLY = setOf(KiteDocFormat.Fb2, KiteDocFormat.Mobi, KiteDocFormat.Html, KiteDocFormat.Text)
+        val READ_ONLY = setOf(KiteDocFormat.Fb2, KiteDocFormat.Mobi, KiteDocFormat.Html, KiteDocFormat.Text, KiteDocFormat.Chm)
         const val MOST_LETTERS = 20
 
         /** The height of the margin that a page number stands in, on a page that tells none. */
