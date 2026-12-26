@@ -165,6 +165,8 @@ of single platforms, such as `kitepdf-iosarm64`, are gone. The `-jvm` and `-andr
 
 ### Changed
 
+- Compressed streams decode with the zlib of the system on iOS, macOS, tvOS and watchOS and in Node, as they do on the
+  JVM and Android. In Node that takes a third to a sixth of the time. Browsers keep the Kotlin decoder (#1446).
 - `KitePage.renderTo` without a matrix draws the page upright, at one pixel a point. The default was the identity
   matrix, which drew PDF and EPUB pages mirrored from top to bottom. A call that passes `KiteMatrix.IDENTITY` keeps
   its result (#1339).

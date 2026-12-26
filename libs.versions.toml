@@ -61,6 +61,8 @@ imagekodec = { module = "io.github.yuroyami:imagekodec", version.ref = "imagekod
 
 # ArchiveKodec supplies DEFLATE, zlib, CRC-32 and Brotli.
 archivekodec = { module = "io.github.yuroyami:archivekodec", version.ref = "archivekodec" }
+archivekodec-accel-apple = { module = "io.github.yuroyami:archivekodec-accel-apple", version.ref = "archivekodec" }
+archivekodec-accel-node = { module = "io.github.yuroyami:archivekodec-accel-node", version.ref = "archivekodec" }
 
 # KiteJS runs document JavaScript, :kitepdf-javascript only.
 kitejs-api = { module = "io.github.yuroyami:kitejs-api", version.ref = "kitejs" }

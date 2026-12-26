@@ -37,6 +37,8 @@ aliases:
   # posix without Android Native: off_t is 64-bit on all of these, so pread takes any offset. Android Native
   # (src@androidNative) reads through pread64, because off_t is 32-bit on androidNativeArm32 and androidNativeX86.
   - appleAndLinux: [ iosArm64, iosSimulatorArm64, iosX64, macosArm64, tvosArm64, tvosSimulatorArm64, watchosArm64, watchosDeviceArm64, watchosSimulatorArm64, linuxX64, linuxArm64 ]
+  # The targets whose zlib KitePDF does not call itself (#1446). ArchiveKodec calls it on the JVM and Android.
+  - noSystemZlib: [ jvm, android, wasmJs, wasmWasi, linuxX64, linuxArm64, mingwX64, androidNativeArm32, androidNativeArm64, androidNativeX86, androidNativeX64 ]
 
 apply:
   - //common.module-template.yaml
@@ -48,6 +50,13 @@ dependencies:
   - $libs.imagekodec
   - $libs.archivekodec
   - $libs.kitecanvas.vector: exported
+
+# The zlib of the system. Nothing is bundled: these call the libz of Apple platforms and the zlib module of Node (#1446).
+dependencies@apple:
+  - $libs.archivekodec.accel.apple
+
+dependencies@js:
+  - $libs.archivekodec.accel.node
 
 settings:
   kotlin:

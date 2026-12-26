@@ -10,7 +10,8 @@ import io.github.yuroyami.kitepdf.core.kiteWarn
  * zlib (RFC 1950) streams, the form that PDF's FlateDecode filter stores.
  *
  * [ArchiveKodec](https://github.com/yuroyami/ArchiveKodec) does the work. On JVM and Android it
- * uses the platform's own zlib where that gives the same result as its own code.
+ * uses the platform's own zlib where that gives the same result as its own code. On Apple platforms and in Node,
+ * [systemZlib] does the same.
  */
 public object Zlib {
 
@@ -50,6 +51,7 @@ public object Zlib {
         if (((cmf shl 8) or flg) % 31 != 0) throw InflateException("Zlib: header checksum failed")
         if ((flg and 0x20) != 0) throw InflateException("Zlib: preset dictionary not supported")
 
+        systemZlib(input, maxOutputBytes)?.let { return it }
         val options = InflateOptions {
             limits = Flate.limits(maxOutputBytes)
             this.verifyChecksum = verifyChecksum && !salvage
