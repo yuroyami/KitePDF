@@ -196,6 +196,16 @@ public sealed class XmlNode {
             }
         }
     }
+
+    /**
+     * Puts [node] in the place of this node, which is out of the document after that.
+     *
+     * @throws IllegalArgumentException when [node] is in a document already, or this node is in no element.
+     */
+    public fun replaceWith(node: XmlNode) {
+        val home = requireNotNull(parent) { "The node is in no element" }
+        home.replace(this, node)
+    }
 }
 
 /** Text of an element, or a CDATA section. */
@@ -488,13 +498,27 @@ public class XmlElement internal constructor(private var tag: String, private va
         return p.join()
     }
 
-    private fun insert(node: XmlNode, index: Int) {
+    /** Puts [node] where [child] is. No other child moves, so many of these take time in proportion. */
+    internal fun replace(child: XmlNode, node: XmlNode) {
+        requireFree(node)
+        val at = placeOf(child)
+        child.parent = null
+        node.parent = this
+        node.slot = at
+        kids[at] = node
+    }
+
+    private fun requireFree(node: XmlNode) {
         require(node.parent == null && !node.isTop) { "The node is in a document. Take it out first, or add a copy" }
         var e: XmlElement? = this
         while (e != null) {
             require(e !== node) { "An element cannot hold itself" }
             e = e.parent
         }
+    }
+
+    private fun insert(node: XmlNode, index: Int) {
+        requireFree(node)
         if (StartTag.isEmpty(tag)) {
             tag = tag.substring(0, tag.lastIndexOf('/')).trimEnd() + ">"
             pieces = null

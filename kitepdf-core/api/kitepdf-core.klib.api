@@ -4350,6 +4350,7 @@ sealed class io.github.yuroyami.kitepdf.core.xml/XmlNode { // io.github.yuroyami
         final fun <get-parent>(): io.github.yuroyami.kitepdf.core.xml/XmlElement? // io.github.yuroyami.kitepdf.core.xml/XmlNode.parent.<get-parent>|<get-parent>(){}[0]
 
     final fun remove(kotlin/Boolean = ...) // io.github.yuroyami.kitepdf.core.xml/XmlNode.remove|remove(kotlin.Boolean){}[0]
+    final fun replaceWith(io.github.yuroyami.kitepdf.core.xml/XmlNode) // io.github.yuroyami.kitepdf.core.xml/XmlNode.replaceWith|replaceWith(io.github.yuroyami.kitepdf.core.xml.XmlNode){}[0]
 }
 
 sealed class io.github.yuroyami.kitepdf.core/KiteBookmark { // io.github.yuroyami.kitepdf.core/KiteBookmark|null[0]

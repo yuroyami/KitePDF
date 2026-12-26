@@ -4021,6 +4021,7 @@ public abstract class io/github/yuroyami/kitepdf/core/xml/XmlNode {
 	public final fun getParent ()Lio/github/yuroyami/kitepdf/core/xml/XmlElement;
 	public final fun remove (Z)V
 	public static synthetic fun remove$default (Lio/github/yuroyami/kitepdf/core/xml/XmlNode;ZILjava/lang/Object;)V
+	public final fun replaceWith (Lio/github/yuroyami/kitepdf/core/xml/XmlNode;)V
 }
 
 public final class io/github/yuroyami/kitepdf/core/xml/XmlRaw : io/github/yuroyami/kitepdf/core/xml/XmlNode {

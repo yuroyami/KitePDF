@@ -337,4 +337,18 @@ class XmlDocumentTest {
         lossless("<r>" + "x <5 ".repeat(200_000) + "</r>")
         assertTrue(start.elapsedNow().inWholeSeconds < 30, "took ${start.elapsedNow()}")
     }
+
+    @Test
+    fun a_node_takes_the_place_of_another() {
+        val document = XmlDocument.parse("<a><b/>x<c>y</c></a>")
+        val b = document.root.elements.first()
+        val d = XmlElement("d")
+        b.replaceWith(d)
+        d.append(b)
+        assertEquals("<a><d><b/></d>x<c>y</c></a>", document.toString())
+        assertFailsWith<IllegalArgumentException> { d.replaceWith(b) }
+        assertFailsWith<IllegalArgumentException> { b.replaceWith(d) }
+        assertFailsWith<IllegalArgumentException> { XmlElement("e").replaceWith(XmlElement("f")) }
+        assertEquals("<a><d><b/></d>x<c>y</c></a>", document.toString())
+    }
 }
