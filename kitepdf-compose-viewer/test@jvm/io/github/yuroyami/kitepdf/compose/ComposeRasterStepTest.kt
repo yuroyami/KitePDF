@@ -30,6 +30,11 @@ import kotlin.test.assertTrue
 /** The raster step on Compose: a box of the draw scope that a step reads, paints into and draws back (#209, #308). */
 class ComposeRasterStepTest {
 
+    // ImageBitmap needs the Skiko backend. Register it here, so the result does not depend on test order.
+    init {
+        ensureComposeBackend()
+    }
+
     private val yellow = RgbColor(1.0, 1.0, 0.0)
     private val green = RgbColor(0.0, 1.0, 0.0)
 
