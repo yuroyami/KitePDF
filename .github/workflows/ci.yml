@@ -560,6 +560,81 @@ jobs:
           done
           if [ -n "$failed" ]; then echo "::error::Tests failed in:$failed"; exit 1; fi
 
+  # KiteJS brings a native library for each desktop system, and a system whose library is missing shows
+  # documents without their scripts (#830). Alpine Linux and Windows for Arm got theirs in KiteJS 0.9, and
+  # no other job runs on them (#1460). The toolchain does not run on Alpine, so this job packs the tests
+  # of a PDF form with calculated fields, and the systems run them with a Java of their own.
+  form-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Cache the Kotlin Toolchain downloads
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/JetBrains/Kotlin
+          key: kotlin-toolchain-${{ runner.os }}-${{ hashFiles('kotlin', 'project.yaml', '**/module.yaml', '*.module-template.yaml', 'libs.versions.toml', 'build-plugins/**/plugin.yaml') }}
+          restore-keys: kotlin-toolchain-${{ runner.os }}-
+
+      - name: Build and pack the form tests
+        run: |
+          ./kotlin test -p jvm -m kitepdf-javascript --include-classes='*FormScriptTest*'
+          python3 scripts/pack_jvm_tests.py kitepdf-javascript build/form-tests
+
+      - name: Upload the form tests
+        uses: actions/upload-artifact@v4
+        with:
+          name: form-tests
+          path: build/form-tests/
+          if-no-files-found: error
+          retention-days: 1
+
+  desktop-scripts:
+    needs: form-tests
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { system: Alpine Linux x64, runner: ubuntu-latest }
+          - { system: Alpine Linux arm64, runner: ubuntu-24.04-arm }
+          - { system: Windows for Arm, runner: windows-11-arm }
+    name: scripts on ${{ matrix.system }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    env:
+      TESTS: io.github.yuroyami.kitepdf.javascript.FormScriptTest
+    steps:
+      - name: Download the form tests
+        uses: actions/download-artifact@v4
+        with:
+          name: form-tests
+          path: form-tests
+
+      - name: Run the form tests in an Alpine container
+        if: runner.os == 'Linux'
+        run: |
+          docker run --rm -v "$PWD/form-tests:/form-tests:ro" -e TESTS alpine:3.25 sh -c '
+            apk add --no-cache openjdk21-jre-headless &&
+            java -cp "/form-tests/*" org.junit.runner.JUnitCore $TESTS'
+
+      - name: Set up Java for Arm
+        if: runner.os == 'Windows'
+        uses: actions/setup-java@v4
+        with:
+          distribution: microsoft
+          java-version: '21'
+          architecture: aarch64
+
+      - name: Run the form tests on Windows for Arm
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          java -XshowSettings:properties -version 2>&1 | grep 'os.arch = aarch64'
+          java -cp 'form-tests/*' org.junit.runner.JUnitCore $TESTS
+
   other-apple:
     runs-on: macos-latest
     # Each platform takes 15 to 40 minutes, so the seven platforms run as four parallel jobs.

@@ -552,4 +552,4 @@ What does not work:
 
 ## Targets
 
-`kitepdf-javascript` runs on the targets that KiteJS builds for: JVM, Android, iOS, macOS, Linux, Windows, JS and Wasm. It does not run on tvOS, watchOS or Android native.
+`kitepdf-javascript` runs on the targets that KiteJS builds for: JVM, Android, iOS, macOS, Linux, Windows, JS and Wasm. It does not run on tvOS, watchOS or Android native. On the JVM it needs one of the [desktop systems](platforms.md#scripts-on-the-desktop-jvm) that KiteJS has a library for: Linux (Alpine too), macOS and Windows, each on x64 and arm64.

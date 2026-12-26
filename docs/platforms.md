@@ -26,6 +26,19 @@ No artifact builds for Intel macOS, tvOS x64, watchOS x64 or watchOS arm32, beca
 
 On the JVM and Android, every artifact is Java 11 bytecode (class file version 55), as ImageKodec and KiteJS are, so an app needs Java 11 or newer. The consumer check builds against Java 11.
 
+### Scripts on the desktop JVM
+
+`kitepdf-javascript` runs scripts with QuickJS, a native library that KiteJS brings in its jar. On the JVM, scripts run on these desktop and server systems:
+
+| System | x64 | arm64 |
+| --- | :---: | :---: |
+| Linux with glibc, such as Debian and Fedora | yes | yes |
+| Linux with musl, such as Alpine | yes | yes |
+| macOS | yes | yes |
+| Windows | yes | yes |
+
+On any other system the document opens and shows, but its scripts do not run, and the `failures` of the runner say that the engine did not open.
+
 ## Why the targets differ
 
 - `kitepdf-compose-viewer` builds for every target that Compose Multiplatform publishes.
@@ -84,5 +97,7 @@ CI compiles every target in the table on each push and pull request. It runs the
 | Windows x64 | The format modules, `kitepdf`, `-javascript` and `-net` |
 | wasmJs | The format modules, `-javascript` and `-net` on Node, and `-compose-viewer` in headless Chrome |
 | wasmWasi | The format modules on Node |
+
+CI also runs the tests of a PDF form with calculated fields on the JVM of Alpine Linux, on x64 and arm64, and of Windows for Arm.
 
 CI compiles an artifact that a row does not name, but it does not test that artifact on that target. The other targets (iOS x64, tvOS, watchOS, Linux arm64 and Android Native) are compiled but not tested.

@@ -104,6 +104,8 @@ of single platforms, such as `kitepdf-iosarm64`, are gone. The `-jvm` and `-andr
 - `XmlDocument` in `kitepdf-core`, an XML tree to read, change and write again. What nobody changed is written as
   it was, character for character: comments, white space, prefixes and the order of the attributes. `XmlWriter`
   writes new markup, and `XmlEscape` escapes text and attribute values (#1373).
+- The scripts of a document run on the JVM of Alpine Linux, on x64 and arm64, and of Windows for Arm. CI tests a
+  PDF form there (#1460).
 - Module scripts run in a book and in an SVG image: `<script type="module">`, imports between the files of the
   book, import maps, `import()` and `await` at the top level. A script with `nomodule` no longer runs.
   `KiteScriptEngine` has `runsModules` and `moduleLoader` for it (#1458).
