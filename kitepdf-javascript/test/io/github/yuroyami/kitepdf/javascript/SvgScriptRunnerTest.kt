@@ -232,8 +232,7 @@ class SvgScriptRunnerTest {
         val page = document.page(KiteLocation(0, 0))
         val red = fills(page).first { it.colour == "f00" }.box
         val (x, y) = (red[0] + red[2]) / 20.0 to (red[1] + red[3]) / 20.0
-        // The fills are in the space that runs up the page.
-        scripts.tap(page, x, page.displayHeight - y)
+        scripts.tap(page, x, y)
         assertEquals(listOf("0f0", "00f"), colours(page))
         scripts.chapterOpened(1)
         assertEquals(listOf("0"), console)

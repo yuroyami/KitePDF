@@ -165,10 +165,13 @@ public class EpubScriptRunner(
 
     override suspend fun tap(page: io.github.yuroyami.kitepdf.core.KitePage, x: Double, y: Double): Boolean {
         if (!policy.enabled) return false
-        if (page !is EpubPage || !page.document.sharesBookWith(document)) return false
-        // The tap runs the scripts of a chapter that nothing opened yet, and those run to their end
-        // although the caller is cancelled, as in chapterOpened (#1244).
-        call(cancellable = false) { it.chapterOpened(page.chapter) }
+        // The page of a standalone SVG is no page of a book, and the session knows whether it is its own (#1377).
+        if (page is EpubPage) {
+            if (!page.document.sharesBookWith(document)) return false
+            // The tap runs the scripts of a chapter that nothing opened yet, and those run to their end
+            // although the caller is cancelled, as in chapterOpened (#1244).
+            call(cancellable = false) { it.chapterOpened(page.chapter) }
+        }
         return call { it.tap(page, x, y) } ?: false
     }
 
