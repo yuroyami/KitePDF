@@ -93,7 +93,17 @@ public enum class Hash(public val oid: String, public val digest: (ByteArray) ->
     /** 48 bytes. */
     SHA384("2.16.840.1.101.3.4.2.2", Sha512::hash384),
     /** 64 bytes. */
-    SHA512("2.16.840.1.101.3.4.2.3", Sha512::hash);
+    SHA512("2.16.840.1.101.3.4.2.3", Sha512::hash),
+    /** 28 bytes. */
+    SHA224("2.16.840.1.101.3.4.2.4", Sha256::hash224),
+    /** 32 bytes. */
+    SHA3_256("2.16.840.1.101.3.4.2.8", Sha3::hash256),
+    /** 48 bytes. */
+    SHA3_384("2.16.840.1.101.3.4.2.9", Sha3::hash384),
+    /** 64 bytes. */
+    SHA3_512("2.16.840.1.101.3.4.2.10", Sha3::hash512),
+    /** 64 bytes of output, as a CMS message digest has them (RFC 8702, 3.1; RFC 8419, 3.1 for Ed448). */
+    SHAKE256("2.16.840.1.101.3.4.2.12", { Sha3.shake256(it, 64) });
 
     /** How many bytes the hash has. */
     internal val size: Int by lazy { digest(ByteArray(0)).size }

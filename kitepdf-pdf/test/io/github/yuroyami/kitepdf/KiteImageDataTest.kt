@@ -523,14 +523,21 @@ class KiteImageDataTest {
     }
 
     @Test
-    fun mask_with_a_truncated_stream_leaves_the_image_painted() {
-        // Declares 8×4 but ships one byte: too short to be a stencil.
-        val short = stencil(8, 4, byteArrayOf(0b11110000.toByte()))
-        val image = KiteImageData.from(grayPair(mask = short))
+    fun mask_without_data_leaves_the_image_painted() {
+        val image = KiteImageData.from(grayPair(mask = stencil(8, 4, ByteArray(0))))
         assertEquals(2, image.width, "a rejected mask must not move the image's grid")
         val rgba = image.toRgbaBytes()!!
         assertEquals(0xFF, rgba[3].toInt() and 0xFF)
         assertEquals(0xFF, rgba[7].toInt() and 0xFF)
+    }
+
+    @Test
+    fun mask_with_a_truncated_stream_masks_out_the_rows_it_lacks() {
+        // Declares 8×4 but ships one row. The other rows do not paint (#1296).
+        val image = KiteImageData.from(grayPair(mask = stencil(8, 4, byteArrayOf(0b11110000.toByte()))))
+        assertEquals(8 to 4, image.width to image.height)
+        val rgba = image.toRgbaBytes()!!
+        assertEquals(List(4) { 0 } + List(4) { 255 } + List(24) { 0 }, List(32) { rgba[it * 4 + 3].toInt() and 0xFF })
     }
 
     /* ─── Prefix filters ahead of an image codec, ISO 32000-1 7.4 ──────────

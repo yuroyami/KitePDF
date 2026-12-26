@@ -54,9 +54,13 @@ public class PdfBuilder private constructor(private val sink: KiteByteSink?) {
 
     /**
      * A page as it was added. One with [drawn] is a drawing and has resources of its own. The sizes are
-     * points, and [unit] says how many of them one unit of the page in the file is.
+     * points, and [unit] says how many of them one unit of the page in the file is. [source] is what drew a
+     * page with parts of the structure or with [annotations], and [resourceNames] the resources it uses.
      */
-    private class PageSpec(val width: Double, val height: Double, var content: ByteArray?, val hasTransparency: Boolean, val drawn: PdfDictionary? = null, val fit: Fit? = null) {
+    private class PageSpec(
+        val width: Double, val height: Double, var content: ByteArray?, val hasTransparency: Boolean, val drawn: PdfDictionary? = null, val fit: Fit? = null,
+        val resourceNames: Set<String> = emptySet(), val source: ContentStreamBuilder? = null, val annotations: List<Pair<PdfNewAnnotation, PdfAnnotationInfo>> = emptyList(),
+    ) {
         val unit: Int = userUnitOf(width, height)
 
         /** The number of the content once it is in the file. */
@@ -178,10 +182,21 @@ public class PdfBuilder private constructor(private val sink: KiteByteSink?) {
 
     /**
      * Commit a page sized [width]×[height] points from [content] (obtained via
-     * [newPageContent]). Pages appear in call order.
+     * [newPageContent]). Pages appear in call order. The same content may make several pages, unless it
+     * has [ContentStreamBuilder.tagged] parts: an element of the structure stands on one page (ISO
+     * 32000-1, 14.7.4), so draw those anew for each page.
      */
     public fun addPage(width: Double = 612.0, height: Double = 792.0, content: ContentStreamBuilder): PdfBuilder {
-        add(PageSpec(width, height, content.toByteArray(), content.hasTransparency))
+        require(!content.committed || content.structure.isEmpty() && content.sequences == 0) { "Tagged content makes one page, so draw it anew for the next one" }
+        val joined = content.annotations.isNotEmpty() || content.structure.isNotEmpty() || content.sequences > 0
+        check(sink == null || !joined) { "a document that is written page by page takes no annotations and no tags. Use build() for it" }
+        content.committed = true
+        val page = PageSpec(
+            width, height, content.toByteArray(), content.hasTransparency,
+            resourceNames = content.resourceNames.toSet(), source = content.takeIf { joined }, annotations = content.annotations.toList(),
+        )
+        require(page.unit == 1 || !joined) { "a page of more than ${MOST_UNITS.toInt()} points takes no annotations and no tags" }
+        add(page)
         return this
     }
 
@@ -497,18 +512,24 @@ public class PdfBuilder private constructor(private val sink: KiteByteSink?) {
         val out = ByteArrayBuilder(1024)
         buildPages(compress) { bytes, offset, length -> out.append(bytes, offset, length) }
         val built = out.toByteArray()
-        if (parts.isEmpty()) return built
+        if (!needsEditor) return built
+        val structure = StructureWriter(pages.map { it.source })
         // The parts go in through the editor, which writes them as it writes them into any document.
         val spec = encryptSpec
         val doc = PdfDocument.open(built, password = spec?.userPassword ?: ByteArray(0))
         val editor = doc.edit(spec?.random)
+        val annotations = pages.mapIndexed { i, page -> page.annotations.map { (annotation, info) -> editor.addAnnotation(doc.pages[i], annotation, info) } }
+        structure.write(editor, doc.pages.map { it.reference!! }, annotations, showTitle = "Title" in infoEntries)
         for (part in parts) editor.part()
         return editor.saveRewritten()
     }
 
+    /** Whether the document has what only an editor writes: [parts], and the annotations and the structure of its pages. */
+    private val needsEditor: Boolean get() = parts.isNotEmpty() || pages.any { it.source != null }
+
     /** [build], with the file going to [sink]. The pages are in memory until then. [write] keeps none. */
     public fun buildTo(sink: KiteByteSink) {
-        if (parts.isEmpty()) buildPages(compress = true, sink) else sink.write(build())
+        if (needsEditor) sink.write(build()) else buildPages(compress = true, sink)
     }
 
     private fun buildPages(compress: Boolean, to: KiteByteSink) {
@@ -556,10 +577,12 @@ public class PdfBuilder private constructor(private val sink: KiteByteSink?) {
         // image carries an alpha channel). Allocated before the resources dict
         // so it can reference them.
         val imageNum = LinkedHashMap<PdfImage, Long>()
-        for (image in imageResourceNames.keys) imageNum[image] = ImageObjects.write(image, ::alloc) { n, obj -> objects.add(n to obj) }
+        val profiles = ImageObjects.Profiles()
+        for (image in imageResourceNames.keys) imageNum[image] = ImageObjects.write(image, profiles, ::alloc) { n, obj -> objects.add(n to obj) }
 
-        // A single resources dict, inlined into every page (font/image entries
-        // are indirect references to the shared objects above).
+        // Every resource by its name, as references to the shared objects above. A page's own
+        // dictionary holds the ones its content names (ISO 32000-1, 7.8.3), so the file grows with
+        // the pages and not with their square (#1090).
         val fontDict = LinkedHashMap<String, PdfObject>()
         for ((font, resName) in fontResourceNames) {
             fontDict[resName] = PdfReference(fontNum.getValue(font), 0)
@@ -567,22 +590,30 @@ public class PdfBuilder private constructor(private val sink: KiteByteSink?) {
         for ((font, resName) in embeddedFontNames) {
             fontDict[resName] = PdfReference(embeddedTypeNum.getValue(font), 0)
         }
-        val resourcesMap = LinkedHashMap<String, PdfObject>()
-        resourcesMap["Font"] = PdfDictionary(fontDict)
-        if (imageResourceNames.isNotEmpty() || drawingNames.names.isNotEmpty()) {
-            val xobjectDict = LinkedHashMap<String, PdfObject>()
-            for ((image, resName) in imageResourceNames) {
-                xobjectDict[resName] = PdfReference(imageNum.getValue(image), 0)
+        val xobjectDict = LinkedHashMap<String, PdfObject>()
+        for ((image, resName) in imageResourceNames) {
+            xobjectDict[resName] = PdfReference(imageNum.getValue(image), 0)
+        }
+        for ((form, resName) in drawingNames.names) xobjectDict[resName] = form
+        val states = LinkedHashMap<String, PdfObject>()
+        for ((alpha, resName) in alphaResourceNames) {
+            states[resName] = alphaState(alpha.first, alpha.second)
+        }
+        // By the order of first use in the document, whatever order the set of a page has.
+        val order = HashMap<String, Int>()
+        for (dict in listOf(fontDict, xobjectDict, states)) for (name in dict.keys) order[name] = order.size
+        fun resourcesOf(page: PageSpec): PdfDictionary {
+            val names = page.resourceNames.filter { it in order }.sortedBy { order.getValue(it) }
+            fun used(all: Map<String, PdfObject>): PdfDictionary {
+                val entries = LinkedHashMap<String, PdfObject>()
+                for (name in names) all[name]?.let { entries[name] = it }
+                return PdfDictionary(entries)
             }
-            for ((form, resName) in drawingNames.names) xobjectDict[resName] = form
-            resourcesMap["XObject"] = PdfDictionary(xobjectDict)
+            val resources = linkedMapOf<String, PdfObject>("Font" to used(fontDict))
+            used(xobjectDict).takeIf { it.map.isNotEmpty() }?.let { resources["XObject"] = it }
+            used(states).takeIf { it.map.isNotEmpty() }?.let { resources["ExtGState"] = it }
+            return PdfDictionary(resources)
         }
-        if (alphaResourceNames.isNotEmpty()) {
-            val states = LinkedHashMap<String, PdfObject>()
-            for ((alpha, resName) in alphaResourceNames) states[resName] = alphaState(alpha.first, alpha.second)
-            resourcesMap["ExtGState"] = PdfDictionary(states)
-        }
-        val resourcesDict = PdfDictionary(resourcesMap)
 
         val contentNums = LongArray(pages.size)
         val pageNums = LongArray(pages.size)
@@ -611,7 +642,7 @@ public class PdfBuilder private constructor(private val sink: KiteByteSink?) {
                 "MediaBox" to PdfArray(
                     listOf(PdfReal(0.0), PdfReal(0.0), PdfReal(page.width / page.unit), PdfReal(page.height / page.unit)),
                 ),
-                "Resources" to (page.drawn ?: resourcesDict),
+                "Resources" to (page.drawn ?: resourcesOf(page)),
                 "Contents" to PdfReference(contentNums[i], 0),
             )
             // The space that the page blends in, which a reader would otherwise take from its printer or its screen (11.4.7).
@@ -686,8 +717,8 @@ public class PdfBuilder private constructor(private val sink: KiteByteSink?) {
          * ```
          *
          * The document is the one that [PdfBuilder.build] gives, with its objects in another order. What
-         * needs the whole file, which is [attach] and [xmpMetadata], is not there, and [encrypt] comes
-         * before the first page.
+         * needs the whole file is not there: [attach], [xmpMetadata], and the tags and annotations of a
+         * page. [link] works. [encrypt] comes before the first page.
          */
         public fun write(sink: KiteByteSink, build: PdfBuilder.() -> Unit) {
             val builder = PdfBuilder(sink)

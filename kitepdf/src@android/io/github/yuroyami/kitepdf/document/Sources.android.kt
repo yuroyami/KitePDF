@@ -11,6 +11,9 @@ import java.io.InputStream
 /**
  * Reads the file at [path] and opens it as whichever format it is.
  *
+ * The whole file is read into one array first. For a large file, open a
+ * [io.github.yuroyami.kitepdf.core.KiteFileSource], which reads the parts as they are needed.
+ *
  * A file longer than [DEFAULT_MAX_LOCAL_DOCUMENT_BYTES] is refused before it is read; the
  * overload with `maxBytes` raises the limit.
  *
@@ -84,7 +87,8 @@ public fun KiteDoc.open(
  * ```
  *
  * Reads the whole document into memory, so keep it off the main thread for
- * anything large.
+ * anything large. [KiteDoc.open] of a [io.github.yuroyami.kitepdf.core.KiteFileSource]
+ * reads a file in parts instead.
  *
  * @throws KiteFormatException when the Uri cannot be opened, or is neither
  *   a PDF nor an EPUB.
@@ -111,7 +115,7 @@ public fun KiteDoc.open(
 ): KiteDocument {
     val reported = runCatching { context.contentResolver.openAssetFileDescriptor(uri, "r")?.use { it.length } }.getOrNull() ?: -1L
     if (reported > maxBytes) throw tooLarge("$uri ($reported bytes)", maxBytes)
-    val bytes = context.contentResolver.openInputStream(uri)?.use { readBounded(it, maxBytes, uri.toString()) }
+    val bytes = context.contentResolver.openInputStream(uri)?.use { readBounded(it, maxBytes, uri.toString(), expected = reported) }
         ?: throw KiteFormatException("cannot open $uri through the content resolver")
     return open(bytes, password, epubSettings)
 }

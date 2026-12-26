@@ -1,6 +1,8 @@
 package io.github.yuroyami.kitepdf.writer
 
 import io.github.yuroyami.kitepdf.PdfDocument
+import io.github.yuroyami.kitepdf.core.text.WordBreakers
+import io.github.yuroyami.kitepdf.core.text.WordScript
 import java.io.File
 import java.util.concurrent.TimeUnit
 import org.junit.Assume.assumeTrue
@@ -44,6 +46,17 @@ class ShapedTextTest {
         }
     }
 
+    /** PDF/UA-1, 7.21.7: a glyph after the first of its cluster has an entry too, an empty one (#1112). */
+    @Test
+    fun every_glyph_drawn_is_in_the_to_unicode_map() {
+        val font = ShapedFont.load(font("NotoSerifDevanagari-Regular.otf"))
+        val text = contents(PdfBuilder().page { shapedText(font, 20.0, 50.0, 100.0, "\u0928\u092E\u0938\u094D\u0924\u0947 \u0915\u093F") }.build())
+        val drawn = Regex("\\[([^\\[\\]]*)] TJ").findAll(text).flatMap { Regex("<(\\p{XDigit}{4})>").findAll(it.groupValues[1]) }.map { it.groupValues[1] }.toSet()
+        val mapped = Regex("<(\\p{XDigit}{4})> <(\\p{XDigit}*)>").findAll(text.substringAfter("beginbfchar")).associate { it.groupValues[1] to it.groupValues[2] }
+        assertTrue(drawn.isNotEmpty() && "" in mapped.values, "$mapped")
+        assertEquals(drawn, mapped.keys)
+    }
+
     /** What pdftotext prints, without the embedding marks it wraps a right-to-left line in. */
     private fun clean(s: String) = s.replace(Regex("[\u202A-\u202E\u200E\u200F\u000C]"), "").trim()
 
@@ -61,6 +74,69 @@ class ShapedTextTest {
         for (g in line.glyphs) assertContains(content, g.gid.toString(16).uppercase().padStart(4, '0'))
         assertTrue("/ActualText" !in content, "a line that readers reorder themselves needs no ActualText")
         pdftotext(pdf)?.let { assertEquals("سلام", clean(it), "pdftotext") }
+    }
+
+    /** A form with one text field `f`, whose cross-reference table the reader has to make itself. */
+    private fun form(): PdfDocument = PdfDocument.open(
+        """
+        %PDF-1.7
+        1 0 obj << /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [4 0 R] /DA (/Helv 12 Tf 0 g) >> >> endobj
+        2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj
+        3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 300 200] /Annots [4 0 R] >> endobj
+        4 0 obj << /Type /Annot /Subtype /Widget /FT /Tx /T (f) /Rect [20 100 280 130] /F 4 >> endobj
+        trailer << /Size 5 /Root 1 0 R >>
+        """.trimIndent().encodeToByteArray(),
+    )
+
+    @Test
+    fun a_form_field_and_a_free_text_draw_in_a_font_of_the_app() {
+        val values = mapOf(
+            "\u041F\u0440\u0438\u0432\u0435\u0442" to ShapedFont.load(font("NotoSans-Regular.otf")),
+            "\u0645\u0631\u062D\u0628\u0627" to ShapedFont.load(font("NotoNaskhArabic-Regular.otf")),
+            "\u4F60\u597D\u4E16\u754C" to ShapedFont.load(font("../droid/DroidSansFallbackFull.ttf")),
+        )
+        for ((value, font) in values) {
+            val doc = form()
+            val box = io.github.yuroyami.kitepdf.core.KiteRectangle(20.0, 20.0, 280.0, 60.0)
+            for (flat in listOf(false, true)) {
+                val field = doc.edit().apply {
+                    setTextFieldValue(doc.formField("f")!!, value, font)
+                    if (flat) flatten()
+                }.saveRewritten()
+                if (flat) assertEquals(value, PdfDocument.open(field).pages[0].extractText().trim())
+                pdftotext(field)?.let { assertEquals(value, clean(it), "pdftotext, flattened: $flat") }
+            }
+            val note = doc.edit().apply {
+                addAnnotation(doc.pages[0], PdfNewAnnotation.FreeText(box, value, font = font))
+                flatten()
+            }.saveRewritten()
+            assertEquals(value, PdfDocument.open(note).pages[0].extractText().trim())
+        }
+    }
+
+    @Test
+    fun a_font_without_the_letters_of_a_value_leaves_it_to_the_standard_font() {
+        val doc = form()
+        val field = doc.edit().apply {
+            setTextFieldValue(doc.formField("f")!!, "Hello", ShapedFont.load(font("NotoNaskhArabic-Regular.otf")))
+            flatten()
+        }.saveRewritten()
+        assertEquals("Hello", PdfDocument.open(field).pages[0].extractText().trim())
+    }
+
+    @Test
+    fun a_long_text_without_spaces_wraps_in_a_free_text_in_no_time() {
+        val font = ShapedFont.load(font("../droid/DroidSansFallbackFull.ttf"))
+        val value = "\u4F60\u597D\u4E16\u754C".repeat(1_000)
+        val doc = form()
+        for (app in listOf(font, font.font)) {
+            val start = System.nanoTime()
+            val note = doc.edit().apply {
+                addAnnotation(doc.pages[0], PdfNewAnnotation.FreeText(io.github.yuroyami.kitepdf.core.KiteRectangle(20.0, 20.0, 280.0, 180.0), value, font = app))
+            }.saveRewritten()
+            assertTrue(System.nanoTime() - start < 10_000_000_000, "it took 26 s for a quarter of the text")
+            assertTrue(PdfDocument.open(note).pages[0].annotations.size == 2)
+        }
     }
 
     @Test
@@ -132,6 +208,25 @@ class ShapedTextTest {
     }
 
     @Test
+    fun no_line_ends_with_an_opening_mark_or_starts_with_a_closing_one() {
+        val font = ShapedFont.load(font("../droid/DroidSansFallbackFull.ttf"))
+        // UAX #14, LB13 and LB14 (#1130), with brackets of both widths and two openers in a row.
+        val texts = listOf(
+            "他说「你好」然后她又说「今天天气很好」于是我们（两个人）一起去「北京」玩了三天。",
+            "我们(两个人)读了《「北京」的故事》,很好!“真的”吗?",
+        )
+        for (text in texts) for (width in 40..120 step 4) {
+            val pdf = PdfBuilder().page(width = 300.0, height = 700.0) { paragraph(font, 12.0, 20.0, 20.0, width.toDouble(), 660.0, text) }.build()
+            val lines = PdfDocument.open(pdf).pages[0].structuredText.plainText.lines().filter { it.isNotEmpty() }
+            assertEquals(text, lines.joinToString(""), "at $width")
+            for (line in lines) {
+                assertTrue(line.last() !in "（「『【〈《〔“‘([", "at $width a line ends with an opener: $lines")
+                assertTrue(line.first() !in "）」』】〉》〕”’)],。，.!?", "at $width a line starts with a closer: $lines")
+            }
+        }
+    }
+
+    @Test
     fun a_right_to_left_paragraph_starts_at_the_right() {
         val font = ShapedFont.load(font("NotoNaskhArabic-Regular.otf"))
         val pdf = PdfBuilder().page(width = 400.0, height = 300.0) {
@@ -167,5 +262,103 @@ class ShapedTextTest {
         val pdf = PdfBuilder().page(width = 300.0, height = 200.0) { shapedText(font, 30.0, 20.0, 100.0, "office") }.build()
         assertEquals("office", PdfDocument.open(pdf).pages[0].extractText().trim())
         pdftotext(pdf)?.let { assertEquals("office", clean(it), "pdftotext") }
+    }
+
+    /** A paragraph of Thai breaks at the words of a breaker, and between syllables without one (#1137). */
+    @Test
+    fun a_thai_line_ends_at_a_word() {
+        val shaper = ShapedFont.load(font("NotoSerifThai-Regular.otf")).shaper
+        val words = listOf("ภาษา", "ไทย", "มี", "ระดับ", "เสียง", "ของ", "คำ").let { w -> List(8) { w }.flatten() }
+        val text = words.joinToString("")
+        fun ends(): List<Int> = breakLines(text, 8_000.0, null) { shaper.shape(it, false).width }.drop(1).map { it.start }
+        val free = WordBreakers.syllableStarts(text)!!
+        ends().let { found -> assertTrue(found.size > 3 && found.all { free[it] }, "$found") }
+        val starts = words.runningFold(0) { at, word -> at + word.length }
+        try {
+            WordBreakers.register({ starts }, WordScript.Thai)
+            ends().let { found -> assertTrue(found.size > 3 && found.all { it in starts }, "$found") }
+        } finally {
+            WordBreakers.register(null)
+        }
+    }
+
+    /** U+200B ends a line and draws nothing, wherever it stands (#1410). */
+    @Test
+    fun a_line_breaks_at_a_zero_width_space() {
+        val khmer = ShapedFont.load(font("NotoSerifKhmer-Regular.otf")).shaper
+        val words = listOf("\u1797\u17B6\u179F\u17B6", "\u1781\u17D2\u1798\u17C2\u179A", "\u1787\u17B6", "\u1797\u17B6\u179F\u17B6")
+        val text = words.joinToString("\u200B")
+        val width = khmer.shape(words.take(3).joinToString(""), false).width + 10.0
+        val lines = breakLines(text, width, null) { khmer.shape(it, false).width }
+        assertEquals(listOf(words.take(3).joinToString("\u200B") + "\u200B", words[3]), lines.map { it.text })
+
+        val latin = ShapedFont.load(font("NotoSans-Regular.otf"))
+        for (string in listOf("abc\u200Bdef", "\u200Babc\u200Bdef\u200B")) {
+            val pdf = PdfBuilder().page(width = 300.0, height = 200.0) {
+                paragraph(latin, 20.0, 20.0, 20.0, 50.0, 160.0, string)
+                text(latin.font, 20.0, 150.0, 40.0, string)
+            }.build()
+            val page = PdfDocument.open(pdf).pages[0]
+            assertEquals(listOf("abc", "abcdef", "def"), page.textContent().blocks.flatMap { it.lines }.map { it.text.replace("\u200B", "").trim() }.sorted())
+            assertEquals(2, Regex(Regex.escape(string)).findAll(page.structuredText.plainText.replace(Regex("\\s"), "")).count(), page.structuredText.plainText)
+            // Nothing stands for the zero width space: neither the box of glyph 0 nor a glyph of the font.
+            val drawn = Regex("<((?:\\p{XDigit}{4})+)>").findAll(contents(pdf).lines().filter { it.endsWith("Tj") || it.endsWith("TJ") }.joinToString()).sumOf { it.groupValues[1].length / 4 }
+            assertEquals(12, drawn)
+        }
+        val box = io.github.yuroyami.kitepdf.core.KiteRectangle(20.0, 20.0, 60.0, 180.0)
+        val doc = form()
+        val note = doc.edit().apply { addAnnotation(doc.pages[0], PdfNewAnnotation.FreeText(box, "abc\u200Bdef", font = latin)); flatten() }.saveRewritten()
+        assertEquals(listOf("abc", "def"), PdfDocument.open(note).pages[0].textContent().blocks.flatMap { it.lines }.map { it.text.replace("\u200B", "").trim() })
+    }
+
+    /** A glyph that is drawn first inside a cluster and later as a letter of its own, or the other way round (#1409). */
+    @Test
+    fun words_of_reordered_letters_read_back_as_they_were_written() {
+        val texts = mapOf(
+            "NotoSerifMyanmar-Regular.otf" to listOf("\u1019\u103C\u1014\u103A\u1019\u102C", "\u1019\u1014\u103A\u1019\u102C", "\u1019\u103C\u1014\u103A\u1019\u102C"),
+            "NotoSerifBengali-Regular.otf" to listOf("\u09AC\u09BE\u0982\u09B2\u09BE", "\u0995\u09CB\u09A8\u09CB", "\u09B9\u09BF\u09A8\u09CD\u09A6\u09BF", "\u0995\u09C7\u0995\u09BE"),
+            "NotoSerifDevanagari-Regular.otf" to listOf("\u0939\u093F\u0928\u094D\u0926\u0940", "\u0928\u0926\u0940"),
+        )
+        for ((name, words) in texts) {
+            val font = ShapedFont.load(font(name))
+            for (order in listOf(words, words.reversed())) {
+                val pdf = PdfBuilder().page(width = 300.0, height = 400.0) { for ((i, word) in order.withIndex()) shapedText(font, 30.0, 20.0, 350.0 - 60 * i, word) }.build()
+                assertEquals(order, PdfDocument.open(pdf).pages[0].extractText().lines().map { it.trim() }.filter { it.isNotEmpty() })
+                assertEquals(order, PdfDocument.open(pdf).pages[0].structuredText.plainText.lines().map { it.trim() }.filter { it.isNotEmpty() })
+                pdftotext(pdf)?.let { text -> assertEquals(order, clean(text).lines().map { it.trim() }.filter { it.isNotEmpty() }, "pdftotext") }
+            }
+        }
+    }
+
+    /** No space breaks a Thai phrase, and each line of it shaped the whole rest again (#1138). */
+    @Test
+    fun a_long_phrase_takes_a_time_that_grows_with_its_length() {
+        val shaper = ShapedFont.load(font("NotoSerifThai-Regular.otf")).shaper
+        val phrase = "\u0E20\u0E32\u0E29\u0E32\u0E44\u0E17\u0E22\u0E40\u0E1B\u0E47\u0E19\u0E20\u0E32\u0E29\u0E32\u0E17\u0E35\u0E48\u0E21\u0E35\u0E23\u0E30\u0E14\u0E31\u0E1A"
+        fun shapedFor(length: Int): Int {
+            val text = phrase.repeat(length / phrase.length + 1).take(length)
+            var glyphs = 0
+            val lines = breakLines(text, maxWidth = 25_000.0, hyphenator = null) { part -> shaper.shape(part, false).also { glyphs += it.glyphs.size }.width }
+            assertEquals(text, lines.joinToString("") { it.text })
+            for ((i, line) in lines.withIndex()) {
+                assertTrue(shaper.shape(line.text, false).width <= 25_000.0, "line $i is too wide")
+                if (i < lines.lastIndex) assertTrue(shaper.shape(text.substring(line.start, line.start + line.text.length + 4), false).width > 25_000.0, "line $i has room")
+            }
+            return glyphs
+        }
+        val short = shapedFor(1000)
+        val long = shapedFor(4000)
+        assertTrue(long < 5 * short, "$short glyphs for 1000 characters and $long for 4000")
+    }
+
+    /** The letters of Nastaliq climb by a rise of their own and stay one line (#1134). */
+    @Test
+    fun a_nastaliq_word_reads_as_one_line() {
+        val font = ShapedFont.load(font("NotoNastaliqUrdu-Regular.otf"))
+        val words = listOf("\u0645\u062D\u0645\u062F", "\u067E\u0627\u06A9\u0633\u062A\u0627\u0646")
+        val pdf = PdfBuilder().page(width = 300.0, height = 400.0) { for ((i, word) in words.withIndex()) shapedText(font, 30.0, 20.0, 300.0 - 100 * i, word) }.build()
+        val page = PdfDocument.open(pdf).pages[0]
+        assertEquals(words, page.structuredText.blocks.flatMap { it.lines }.map { it.text.trim() })
+        assertEquals(words, page.extractText().lines().map { it.trim() }.filter { it.isNotEmpty() })
     }
 }

@@ -11,6 +11,8 @@ import io.github.yuroyami.kitepdf.core.parser.PdfInt
 import io.github.yuroyami.kitepdf.core.parser.PdfName
 import io.github.yuroyami.kitepdf.core.parser.PdfReal
 import io.github.yuroyami.kitepdf.core.parser.PdfStream
+import io.github.yuroyami.kitepdf.getInt
+import io.github.yuroyami.kitepdf.getName
 import io.github.yuroyami.kitepdf.missingAsNull
 
 /**
@@ -46,7 +48,7 @@ internal class Type3Data(
             val procObjects = cpDict.map.mapNotNull { (name, raw) -> (raw as? PdfReference)?.let { name to it.objectNumber } }.toMap()
 
             val fm = missingAsNull { dict.getArray("FontMatrix", refs) }?.let { arr ->
-                if (arr.size >= 6) KiteMatrix(arr.num(0), arr.num(1), arr.num(2), arr.num(3), arr.num(4), arr.num(5))
+                if (arr.size >= 6) KiteMatrix(arr.num(0, refs), arr.num(1, refs), arr.num(2, refs), arr.num(3, refs), arr.num(4, refs), arr.num(5, refs))
                 else null
             } ?: KiteMatrix(0.001, 0.0, 0.0, 0.001, 0.0, 0.0)
 
@@ -58,16 +60,16 @@ internal class Type3Data(
             val encoding = encodingObj as? PdfDictionary
             val baseName = when (encodingObj) {
                 is PdfName -> encodingObj.value
-                is PdfDictionary -> encodingObj.getName("BaseEncoding")
+                is PdfDictionary -> encodingObj.getName("BaseEncoding", refs)
                 else -> null
             }
             baseEncoding(baseName)?.forEachIndexed { code, name -> if (code < 256) names[code] = name }
             val differences = encoding?.getArray("Differences", refs)
             if (differences != null) {
                 var code = 0
-                for (item in differences) {
-                    when (item) {
-                        is PdfInt -> code = item.value.toInt()
+                for (raw in differences) {
+                    when (val item = missingAsNull { raw.resolve(refs) }) {
+                        is PdfInt, is PdfReal -> item.asLongOrNull()?.let { code = it.toInt() }
                         is PdfName -> if (code in 0..255) names[code++] = item.value
                         else -> Unit
                     }
@@ -76,12 +78,12 @@ internal class Type3Data(
 
             val widths = DoubleArray(256)
             val hasWidth = BooleanArray(256)
-            val firstChar = dict.getInt("FirstChar")?.toInt() ?: 0
+            val firstChar = dict.getInt("FirstChar", refs)?.toInt() ?: 0
             dict.getArray("Widths", refs)?.let { arr ->
                 for (i in 0 until arr.size) {
                     val code = firstChar + i
                     if (code in 0..255) {
-                        widths[code] = arr.num(i)
+                        widths[code] = arr.num(i, refs)
                         hasWidth[code] = true
                     }
                 }
@@ -97,7 +99,7 @@ internal class Type3Data(
             else -> null
         }
 
-        private fun PdfArray.num(i: Int): Double = when (val v = this[i]) {
+        private fun PdfArray.num(i: Int, refs: IndirectResolver): Double = when (val v = missingAsNull { this[i].resolve(refs) }) {
             is PdfReal -> v.value
             is PdfInt -> v.value.toDouble()
             else -> 0.0

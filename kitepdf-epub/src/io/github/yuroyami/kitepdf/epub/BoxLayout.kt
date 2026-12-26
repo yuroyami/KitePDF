@@ -49,6 +49,7 @@ import io.github.yuroyami.kitepdf.core.font.TextGlyph
 import io.github.yuroyami.kitepdf.core.font.VerticalForms
 import io.github.yuroyami.kitepdf.core.render.KiteImageData
 import io.github.yuroyami.kitepdf.core.text.Hyphenator
+import io.github.yuroyami.kitepdf.core.text.WordBreakers
 import io.github.yuroyami.kitepdf.core.KiteLineEnd
 import kotlin.math.roundToInt
 
@@ -3028,23 +3029,56 @@ internal class BoxLayout(
      * How many of [cells] to keep on a line [budget] wide when the word breaks between its
      * characters (#574): the most that fit, ending between two characters that [joined] does not
      * hold together, and, when [atLeastOne], one character at least. Zero when nothing fits or
-     * the word has no such place.
+     * the word has no such place. Without a rule of its own, which `word-break: break-all` brings,
+     * a phrase of Thai and its like ends between two syllables where one fits (#1137).
      */
     private fun longestFit(
         cells: List<Cell>,
         budget: Double,
         atLeastOne: Boolean = true,
-        joined: (Int, Int) -> Boolean = ::tiedToPrevious,
+        joined: ((Int, Int) -> Boolean)? = null,
     ): Int {
+        if (joined != null) return longestFitAt(cells, budget, atLeastOne) { k -> joined(cells[k - 1].cp, cells[k].cp) }
+        val tied = { k: Int -> tiedToPrevious(cells[k - 1].cp, cells[k].cp) }
+        // Only the cells that fit and the few after them that a syllable at the cut may need, as the
+        // rest of a long word comes here once for each line of it.
+        var room = budget
+        var near = cells.indexOfFirst { room -= it.width + it.padBefore + it.padAfter; room < 0.0 }
+        near = if (near < 0) cells.size else minOf(cells.size, near + SYLLABLE_CELLS)
+        val starts = charStarts(cells.subList(0, near))
+        val syllables = WordBreakers.syllableStarts(starts.first)
+        if (syllables != null) {
+            val at = starts.second
+            val cut = longestFitAt(cells.subList(0, near), budget, atLeastOne = false) { k -> tied(k) || at[k] == at[k - 1] || !syllables[at[k]] }
+            if (cut > 0) return cut
+        }
+        return longestFitAt(cells, budget, atLeastOne, tied)
+    }
+
+    private inline fun longestFitAt(cells: List<Cell>, budget: Double, atLeastOne: Boolean, joined: (Int) -> Boolean): Int {
         var best = 0
         var width = 0.0
         for (k in 1 until cells.size) {
             width += cells[k - 1].width + cells[k - 1].padBefore + cells[k - 1].padAfter
-            if (joined(cells[k - 1].cp, cells[k].cp)) continue
+            if (joined(k)) continue
             if (width > budget + FIT_SLACK) return if (best == 0 && atLeastOne) k else best
             best = k
         }
         return best
+    }
+
+    /** The text of [cells], and where in it the text of each one starts. */
+    private fun charStarts(cells: List<Cell>): Pair<String, IntArray> {
+        val text = StringBuilder()
+        val at = IntArray(cells.size)
+        for ((k, cell) in cells.withIndex()) {
+            at[k] = text.length
+            val own = cell.text
+            if (own != null) text.append(own) else appendCodePoint(text, cell.cp)
+        }
+        // A glyph without text of its own at the end belongs to the last character.
+        if (text.isNotEmpty()) for (k in at.indices) at[k] = minOf(at[k], text.length - 1)
+        return text.toString() to at
     }
 
     /**
@@ -3431,7 +3465,7 @@ internal class BoxLayout(
         }
         // The next character's place in the block's text; it counts what draws nothing too.
         var srcAt = 0
-        fun endWord() {
+        fun addWord() {
             if (word.isNotEmpty()) {
                 val isRuby = word.first().rubyGroup >= 0
                 // The places where a line may break, by the characters before them, and whether a hyphen is
@@ -3480,6 +3514,27 @@ internal class BoxLayout(
                 word = ArrayList(); wordW = 0.0; softHyphens = ArrayList(); dashes = ArrayList(); wordWraps = false; wordBreaksAll = false
                 wordNoWrap = false; wordLang = null; wordLangSet = false
                 wordLineBreak = LineBreak.AUTO
+            }
+        }
+        fun endWord() {
+            // A phrase of Thai and its like is one token for each of its words, when the app has a breaker (#1137).
+            val starts = if (word.size < 2 || wordNoWrap || word.first().rubyGroup >= 0 || wordBreaksAll) emptyList() else {
+                val (text, at) = charStarts(word)
+                var k = 0
+                WordBreakers.wordStarts(text).mapNotNull { start ->
+                    while (k < at.size && at[k] < start) k++
+                    k.takeIf { it > 0 && it < at.size && at[it] == start }
+                }
+            }
+            if (starts.isEmpty()) { addWord(); return }
+            val phrase = word
+            val hyphens = softHyphens
+            val wraps = wordWraps; val rule = wordLineBreak; val lang = wordLang; val langSet = wordLangSet
+            for ((from, to) in (listOf(0) + starts).zip(starts + phrase.size)) {
+                word = ArrayList(phrase.subList(from, to))
+                softHyphens = hyphens.filterTo(ArrayList()) { it in from + 1..to }.mapTo(ArrayList()) { it - from }
+                wordWraps = wraps; wordLineBreak = rule; wordLang = lang; wordLangSet = langSet
+                addWord()
             }
         }
         // The last run that a tate-chu-yoko composition has taken (#508).
@@ -4897,6 +4952,9 @@ internal class BoxLayout(
     }
 
     private companion object {
+        /** How many cells after a place in a phrase tell whether a syllable starts there (see [longestFit]). */
+        const val SYLLABLE_CELLS = 16
+
         /** How much a shrink-to-fit width takes past its measure, so rounding does not wrap its last word (#851). */
         const val SHRINK_SLACK = 0.01
 

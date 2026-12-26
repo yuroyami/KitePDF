@@ -254,7 +254,7 @@ val current: PdfChoiceSelection? = runner.formState.choiceSelection(field.fullyQ
 Check a selection from the reader with `field.validateChoiceSelection(selection)`, which returns null for a selection that the field cannot hold.
 
 !!! warning
-    `PdfEditor.setChoiceValue` saves one value. Do not save a multiple selection by passing `formState.value(name)` to it, because that saves only the first selected value.
+    `PdfEditor.setChoiceValue` saves one value. To save a multiple selection, pass `formState.choiceSelection(name)` to `PdfEditor.setChoiceSelection`, or save the whole state with `PdfEditor.applyFormState(formState)`.
 
 A `PdfScriptHandler` of your own gets typed choices through `choiceKeystroke` and `commitChoice`. By default, these call your `keystroke` and `commit` with a single string, and refuse a multiple selection. To support multiple selections, override `commitChoice`, `choiceKeystroke` and `supportsMultipleChoices`.
 

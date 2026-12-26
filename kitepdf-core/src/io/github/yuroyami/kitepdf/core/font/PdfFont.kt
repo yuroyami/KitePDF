@@ -11,6 +11,9 @@ import io.github.yuroyami.kitepdf.core.parser.PdfName
 import io.github.yuroyami.kitepdf.core.parser.PdfReal
 import io.github.yuroyami.kitepdf.core.parser.PdfReference
 import io.github.yuroyami.kitepdf.core.parser.PdfStream
+import io.github.yuroyami.kitepdf.core.parser.arrayAt
+import io.github.yuroyami.kitepdf.core.parser.intAt
+import io.github.yuroyami.kitepdf.core.parser.nameAt
 import io.github.yuroyami.kitecanvas.vector.KitePath
 import kotlin.math.roundToInt
 
@@ -40,19 +43,19 @@ public class PdfFont private constructor(
     public val subtype: String,
     /** /Differences-aware glyph-name table for byte codes 0..255 (simple fonts). */
     private val glyphNameForByte: Array<String?>,
-    /** Decoded unicode for each byte slot (0 when unknown). */
-    private val unicodeForByte: IntArray,
+    /** The text of each byte's glyph name, such as the three letters of `f_f_i`, or null when it has none. */
+    private val textForByte: Array<String?>,
     /** /ToUnicode CMap on this font dict, if any. */
     private val toUnicode: CMap?,
     /** /Widths-derived per-byte widths (simple fonts), 1/1000 em. */
-    private val simpleWidths: IntArray,
+    private val simpleWidths: DoubleArray,
     /**
      * Presence flag paralleling [simpleWidths]: true when a width is DEFINED for
      * this code (from /Widths or standard-14 metrics), even if that width is 0.
      * Distinguishes a real 0 (combining marks) from "absent → use fallback".
      */
     private val hasSimpleWidth: BooleanArray,
-    private val defaultWidth: Int,
+    private val defaultWidth: Double,
     /** Embedded TrueType (/FontFile2): for simple TrueType subtypes. */
     private val embeddedTtf: TrueTypeFont?,
     /** Embedded CFF (/FontFile3): for simple Type1C subtypes. */
@@ -65,6 +68,8 @@ public class PdfFont private constructor(
     private val builtinCff: CffFont? = null,
     /** The `/Flags` of the font descriptor (ISO 32000-1, 9.8.2), or 0 without one. */
     private val flags: Int = 0,
+    /** The names of [glyphNameForByte] that the `/Encoding` of an embedded TrueType font gives, without the assumed ones. */
+    private val givenNameForByte: Array<String?>? = null,
 ) {
 
     public val isComposite: Boolean get() = composite != null
@@ -156,7 +161,7 @@ public class PdfFont private constructor(
             val code = byteVal.toInt() and 0xFF
             val gid = simpleGid(code)
             val outline = if (resolveOutlines) simpleOutline(code) else null
-            val width = simpleWidth(code, gid).toDouble()
+            val width = simpleWidth(code, gid)
             val text = decodeSingle(code)
             out.add(TextGlyph(
                 byteOffset = offset, byteCount = 1, gid = gid,
@@ -209,7 +214,7 @@ public class PdfFont private constructor(
         }
         for (b in bytes) {
             val code = b.toInt() and 0xFF
-            action(simpleWidth(code, simpleGid(code)).toDouble(), code == 0x20)
+            action(simpleWidth(code, simpleGid(code)), code == 0x20)
         }
     }
 
@@ -233,13 +238,16 @@ public class PdfFont private constructor(
 
     /* ─── Width-only fast paths (kept for callers that already had byte codes) ─── */
 
-    /** Width (1/1000 em) for a single byte code in a simple font. Composite use [layoutBytes]. */
+    /**
+     * Width (1/1000 em) for a single byte code in a simple font, without its decimals. Composite use
+     * [layoutBytes]. [forEachGlyphAdvance] and [layoutBytes] give the width as the file has it (#1282).
+     */
     public fun widthOf(byteCode: Int): Int {
         val code = byteCode and 0xFF
         // A DEFINED width wins even when it is exactly 0 (e.g. combining marks);
         // only a truly absent entry falls back to /MissingWidth (defaultWidth).
         // A code with none takes the embedded program's advance before /MissingWidth (#916).
-        return if (hasSimpleWidth[code]) simpleWidths[code] else if (composite == null) simpleWidth(code, simpleGid(code)) else defaultWidth
+        return (if (hasSimpleWidth[code]) simpleWidths[code] else if (composite == null) simpleWidth(code, simpleGid(code)) else defaultWidth).toInt()
     }
 
     /** True iff the underlying embedded font has its own advance metrics. */
@@ -272,19 +280,32 @@ public class PdfFont private constructor(
         val gid = when {
             embeddedTtf != null -> {
                 val ttf = embeddedTtf
-                // PDF §9.6.6.4 simple-TrueType glyph selection, with subset
-                // fallbacks (matches MuPDF): 1) code→name→Unicode via cmap
-                // (non-symbolic); 2) raw code (symbolic (1,0)/(3,1)); 3) (3,0)
-                // symbol range 0xF000+code; 4) last resort: treat the code AS
-                // the glyph index, which subset fonts (e.g. Nitro/MS Office) rely on.
-                // A (1,0) subtable is keyed by Mac OS Roman codes: a nonsymbolic font maps the
-                // code's glyph name to its Mac code first (ISO 32000-1, 9.6.6.4; #677).
+                val cmap = ttf.cmap
+                // The order of ISO 32000-1, 9.6.6.4, then guesses for subset fonts, as in MuPDF: the
+                // glyph name through a Unicode or a (1,0) subtable, the raw code in a (3,0) one, the name
+                // in `post`, the raw code in any subtable, and last the code as the glyph number, which
+                // some subset fonts rely on.
                 val symbolic = (flags and FLAG_SYMBOLIC) != 0 && (flags and FLAG_NONSYMBOLIC) == 0
-                var g = if (ttf.cmap.isMacRoman && !symbolic) {
-                    glyphNameForByte[code and 0xFF]?.let { macRomanCodeOf(it) }?.let { ttf.glyphIdForCodePoint(it) } ?: 0
-                } else {
-                    ttf.glyphIdForCodePoint(resolveByteToUnicode(code))
+                val name = glyphNameForByte[code and 0xFF]
+                // A symbolic font whose dictionary names no glyph looks its codes up in the (3,0) or
+                // the (1,0) subtable, whatever a Unicode one says (#1136). Many files set the flag on a
+                // font that has an /Encoding, and mean the names, as Poppler reads them. But the codes of
+                // a (3,0) subtable that has no Unicode one beside it are all that such a font says.
+                var g = if (symbolic && (cmap.isSymbol || glyphNameForByte.all { it == null })) cmap.glyphIdForSymbol(code) else 0
+                // A (1,0) subtable is keyed by Mac OS Roman codes: a nonsymbolic font maps the
+                // code's glyph name to its Mac code first (#677), also when it has a (3,0) one (#1406).
+                if (g == 0 && !symbolic && (cmap.isMacRoman || cmap.isSymbol)) g = name?.let { macRomanCodeOf(it) }?.let(cmap::glyphIdForMacRoman) ?: 0
+                if (g == 0) g = when {
+                    cmap.isMacRoman && !symbolic -> 0
+                    // The glyph of the raw code is a guess, so a name that has no Unicode value asks `post` first.
+                    name != null && textForByte[code and 0xFF]?.let(::singleCodePoint) == null -> 0
+                    else -> ttf.glyphIdForCodePoint(resolveByteToUnicode(code))
                 }
+                if (g == 0 && cmap.isSymbol) g = cmap.glyphIdForSymbol(code)
+                // A name that the cmap does not find may be in the `post` table (#1140). An encoding that the
+                // font leaves out is only assumed, and counts where no subtable says better (#1406).
+                val named = givenNameForByte?.get(code and 0xFF) ?: if (cmap.isEmpty) name ?: Encodings.standardEncoding[code and 0xFF] else null
+                if (g == 0 && named != null && named != ".notdef") g = ttf.glyphIdForPostName(named)
                 if (g == 0) g = ttf.glyphIdForCodePoint(code and 0xFF)
                 if (g == 0) g = ttf.glyphIdForCodePoint(0xF000 or (code and 0xFF))
                 if (g == 0 && (code and 0xFF) in 1 until ttf.numGlyphs) g = code and 0xFF
@@ -311,7 +332,7 @@ public class PdfFont private constructor(
         return null
     }
 
-    private fun simpleWidth(code: Int, gid: Int): Int {
+    private fun simpleWidth(code: Int, gid: Int): Double {
         // ISO 32000-1 §9.6.2.1 / MuPDF: the font dictionary's /Widths array is
         // AUTHORITATIVE. A width defined there (or by standard-14 metrics) wins
         // over the embedded font's own advance. The embedded hmtx/CFF advance is
@@ -320,12 +341,12 @@ public class PdfFont private constructor(
         if (hasSimpleWidth[c]) return simpleWidths[c]
         embeddedTtf?.let { ttf ->
             val w = ttf.advanceWidth(gid)
-            if (w > 0) return scaleToEm(w, ttf.unitsPerEm)
+            if (w > 0) return scaleToEm(w, ttf.unitsPerEm).toDouble()
         }
         // A CFF or Type 1 program gives the advance its charstring sets (#916).
-        embeddedCff?.glyphSpaceAdvance(gid)?.let { if (it > 0.0) return it.roundToInt() }
+        embeddedCff?.glyphSpaceAdvance(gid)?.let { if (it > 0.0) return it.roundToInt().toDouble() }
         embeddedType1?.let { t1 ->
-            glyphNameForByte[c]?.let { t1.advanceForGlyphName(it) }?.let { if (it > 0.0) return it.roundToInt() }
+            glyphNameForByte[c]?.let { t1.advanceForGlyphName(it) }?.let { if (it > 0.0) return it.roundToInt().toDouble() }
         }
         return defaultWidth
     }
@@ -336,36 +357,12 @@ public class PdfFont private constructor(
     }
 
     private fun resolveByteToUnicode(code: Int): Int {
-        val glyphName = glyphNameForByte[code and 0xFF]
-        return when {
-            glyphName != null -> {
-                GlyphList.unicodeFor(glyphName)
-                    ?: parseUniName(glyphName)
-                    ?: unicodeForByte[code and 0xFF].takeIf { it != 0 }
-                    ?: code and 0xFF
-            }
-            else -> unicodeForByte[code and 0xFF].takeIf { it != 0 } ?: (code and 0xFF)
-        }
+        // A name of several letters is no one character of a cmap.
+        return textForByte[code and 0xFF]?.let(::singleCodePoint) ?: (code and 0xFF)
     }
 
-    private fun decodeSingle(code: Int): String {
-        toUnicode?.textFor(code and 0xFF)?.let { return it }
-        val cp = unicodeForByte[code and 0xFF]
-        return when {
-            cp == 0 -> (code and 0xFF).toChar().toString()
-            cp < 0x10000 -> cp.toChar().toString()
-            else -> {
-                val s = cp - 0x10000
-                charArrayOf((0xD800 + (s ushr 10)).toChar(), (0xDC00 + (s and 0x3FF)).toChar()).concatToString()
-            }
-        }
-    }
-
-    private fun parseUniName(name: String): Int? = when {
-        name.startsWith("uni") && name.length >= 7 -> name.substring(3, 7).toIntOrNull(16)
-        name.startsWith("u") && name.length in 5..7 -> name.substring(1).toIntOrNull(16)
-        else -> null
-    }
+    private fun decodeSingle(code: Int): String =
+        toUnicode?.textFor(code and 0xFF) ?: textForByte[code and 0xFF] ?: (code and 0xFF).toChar().toString()
 
     public companion object {
 
@@ -389,8 +386,8 @@ public class PdfFont private constructor(
                 else -> return fallback()
             }
 
-            val subtype = dict.getName("Subtype") ?: "Type1"
-            val rawName = dict.getName("BaseFont") ?: dict.getName("Name") ?: "Helvetica"
+            val subtype = dict.nameAt("Subtype", refs) ?: "Type1"
+            val rawName = dict.nameAt("BaseFont", refs) ?: dict.nameAt("Name", refs) ?: "Helvetica"
             val baseFont = stripSubsetTag(rawName)
 
             // Type 0 composite fonts get their own pipeline (Identity-H + descendants).
@@ -399,11 +396,11 @@ public class PdfFont private constructor(
                 return PdfFont(
                     baseFont, subtype,
                     glyphNameForByte = Array(256) { null },
-                    unicodeForByte = IntArray(256),
+                    textForByte = Array(256) { null },
                     toUnicode = null,
-                    simpleWidths = IntArray(256),
+                    simpleWidths = DoubleArray(256),
                     hasSimpleWidth = BooleanArray(256),
-                    defaultWidth = 1000,
+                    defaultWidth = 1000.0,
                     embeddedTtf = null, embeddedCff = null, embeddedType1 = null,
                     composite = comp,
                     flags = comp.flags,
@@ -412,7 +409,7 @@ public class PdfFont private constructor(
 
             // Simple-font pipeline (Type 1 / TrueType / Type1C / Type 3).
             val descriptor = dict["FontDescriptor"]?.resolve(refs) as? PdfDictionary
-            val flags = descriptor?.getInt("Flags")?.toInt() ?: 0
+            val flags = descriptor?.intAt("Flags", refs)?.toInt() ?: 0
 
             // /FontFile3 holds a bare CFF program or, since PDF 1.6, a whole OpenType font.
             val fontFile2 = descriptor?.let { loadEmbeddedTtf(it, refs) }
@@ -425,12 +422,11 @@ public class PdfFont private constructor(
             // An embedded program's own encoding is the base when the font names none (ISO 32000-1,
             // Tables 111 and 114, #469). A standard 14 font that is not embedded keeps the default.
             val builtIn = embeddedCff?.builtInEncoding ?: embeddedType1?.builtInEncoding
-            val nameTable = resolveEncoding(dict, baseFont, subtype, flags, refs, builtIn)
+            val nameTable = resolveEncoding(dict, refs, default = builtIn ?: defaultEncodingFor(baseFont, subtype, flags))
             // ZapfDingbats names its glyphs a1 to a206, which only its own list maps (#305).
             val dingbats = Standard14Widths.canonicalName(baseFont) == "ZapfDingbats"
-            val unicodeTable = IntArray(256) { i ->
-                val gn = nameTable[i] ?: return@IntArray 0
-                (if (dingbats) ZapfDingbatsGlyphList.unicodeFor(gn) else null) ?: GlyphList.unicodeFor(gn) ?: 0
+            val textTable = Array(256) { i ->
+                nameTable[i]?.let { name -> (if (dingbats) ZapfDingbatsGlyphList.unicodeFor(name)?.let(::codePointText) else null) ?: GlyphList.textFor(name) }
             }
             val toUnicode = loadToUnicode(dict, refs)
             val wt = resolveWidths(dict, baseFont, nameTable, refs)
@@ -441,9 +437,10 @@ public class PdfFont private constructor(
                 Standard14Fonts.program(baseFont) else null
 
             return PdfFont(
-                baseFont, subtype, nameTable, unicodeTable, toUnicode,
+                baseFont, subtype, nameTable, textTable, toUnicode,
                 wt.widths, wt.present, wt.missingWidth,
                 embeddedTtf, embeddedCff, embeddedType1, composite = null, builtinCff = builtinCff, flags = flags,
+                givenNameForByte = if (embeddedTtf == null) null else resolveEncoding(dict, refs, default = arrayOfNulls(256)),
             )
         }
 
@@ -463,8 +460,8 @@ public class PdfFont private constructor(
         private fun loadEmbeddedType1(descriptor: PdfDictionary, refs: IndirectResolver): Type1Font? {
             val stream = (descriptor["FontFile"]?.resolve(refs) as? PdfStream) ?: return null
             // The lengths are hints: the parse finds the eexec token itself (#672).
-            val length1 = stream.dict.getInt("Length1")?.toInt() ?: 0
-            val length2 = stream.dict.getInt("Length2")?.toInt() ?: 0
+            val length1 = stream.dict.intAt("Length1", refs)?.toInt() ?: 0
+            val length2 = stream.dict.intAt("Length2", refs)?.toInt() ?: 0
             // A program that yields no charstring is no program, so a host face stands in for it in
             // every render mode, not only in a canvas that falls back for filled text.
             return runCatching {
@@ -490,20 +487,16 @@ public class PdfFont private constructor(
 
         private fun resolveEncoding(
             dict: PdfDictionary,
-            baseFont: String,
-            subtype: String,
-            flags: Int,
             refs: IndirectResolver,
-            /** The embedded program's own encoding, or null. */
-            builtIn: Array<String?>?,
+            /** What stands where the file names no base: the encoding of the embedded program, or an assumed one. */
+            default: Array<String?>,
         ): Array<String?> {
             val raw = dict["Encoding"]?.resolve(refs)
-            val default = builtIn ?: defaultEncodingFor(baseFont, subtype, flags)
             return when {
                 raw is PdfName -> namedEncoding(raw.value) ?: default
                 raw is PdfDictionary -> {
-                    val baseArr = raw.getName("BaseEncoding")?.let(::namedEncoding) ?: default
-                    applyDifferences(baseArr.copyOf(), raw.getArray("Differences"))
+                    val baseArr = raw.nameAt("BaseEncoding", refs)?.let(::namedEncoding) ?: default
+                    applyDifferences(baseArr.copyOf(), raw.arrayAt("Differences", refs))
                 }
                 else -> default
             }
@@ -627,7 +620,7 @@ public class PdfFont private constructor(
             var code = 0
             for (item in diffs) {
                 when (item) {
-                    is PdfInt -> code = item.value.toInt()
+                    is PdfInt, is PdfReal -> item.asLongOrNull()?.let { code = it.toInt() }
                     is PdfName -> {
                         if (code in 0..255) table[code] = item.value
                         code++
@@ -650,12 +643,12 @@ public class PdfFont private constructor(
             nameTable: Array<String?>,
             refs: IndirectResolver,
         ): WidthTable {
-            val widths = IntArray(256)
+            val widths = DoubleArray(256)
             val present = BooleanArray(256)
-            val arr = dict.getArray("Widths", refs) // /Widths is often an indirect reference
+            val arr = dict.arrayAt("Widths", refs) // /Widths is often an indirect reference
             // Table 111 requires /FirstChar, but a writer may leave it out: with /Widths present it
             // reads as 0, as Poppler reads it, so the widths are kept (#657).
-            val firstChar = dict.getInt("FirstChar")?.toInt() ?: if (arr != null) 0 else -1
+            val firstChar = dict.intAt("FirstChar", refs)?.toInt() ?: if (arr != null) 0 else -1
             // Standard-14 metrics seed the table (a real, defined width) for the
             // built-in fonts; these count as "present" so we don't fall back. With
             // no /Widths, a Windows core-font name borrows the metrics of the
@@ -664,7 +657,7 @@ public class PdfFont private constructor(
             for (i in 0..255) {
                 val gn = nameTable[i] ?: continue
                 val w = Standard14Widths.widthOf(metricsName, gn) ?: continue
-                widths[i] = w
+                widths[i] = w.toDouble()
                 present[i] = true
             }
             if (firstChar in 0..255 && arr != null) {
@@ -674,8 +667,9 @@ public class PdfFont private constructor(
                     // A width present in /Widths is authoritative, even a 0 (which
                     // is a real advance for combining marks), so mark it present.
                     when (w) {
-                        is PdfInt -> { widths[code] = w.value.toInt(); present[code] = true }
-                        is PdfReal -> { widths[code] = w.value.toInt(); present[code] = true }
+                        is PdfInt -> { widths[code] = w.value.toInt().toDouble(); present[code] = true }
+                        // A width is a number, whose decimals add up along a line (#1282).
+                        is PdfReal -> if (w.value.isFinite()) { widths[code] = w.value; present[code] = true }
                         else -> { /* keep any standard-14 seed */ }
                     }
                 }
@@ -692,14 +686,14 @@ public class PdfFont private constructor(
                     else -> null
                 }
             }?.takeIf { it.isFinite() }
-            val fallback = missing?.toInt() ?: if (hasWidthsArray) 0 else 500
+            val fallback = missing ?: if (hasWidthsArray) 0.0 else 500.0
             return WidthTable(widths, present, fallback)
         }
 
         private class WidthTable(
-            val widths: IntArray,
+            val widths: DoubleArray,
             val present: BooleanArray,
-            val missingWidth: Int,
+            val missingWidth: Double,
         )
 
         private fun stripSubsetTag(name: String): String {
@@ -711,11 +705,11 @@ public class PdfFont private constructor(
             baseFont = "Helvetica",
             subtype = "Type1",
             glyphNameForByte = Encodings.standardEncoding,
-            unicodeForByte = IntArray(256) { i -> if (i in 32..126) i else 0 },
+            textForByte = Array(256) { i -> if (i in 32..126) i.toChar().toString() else null },
             toUnicode = null,
-            simpleWidths = IntArray(256),
+            simpleWidths = DoubleArray(256),
             hasSimpleWidth = BooleanArray(256),
-            defaultWidth = 500,
+            defaultWidth = 500.0,
             embeddedTtf = null, embeddedCff = null, embeddedType1 = null,
             composite = null,
         )

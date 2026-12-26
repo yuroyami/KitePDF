@@ -770,4 +770,43 @@ public object GlyphList {
 
     /** Returns the unicode codepoint for [glyphName], or null if unknown. */
     public fun unicodeFor(glyphName: String): Int? = map[glyphName]
+
+    /**
+     * The text that [glyphName] stands for by the rules of the Adobe Glyph List Specification, section 2,
+     * or null when no part of it has any (#1122). What follows the first `.` is a variant, such as `a.sc`,
+     * and goes. `_` joins the parts of a ligature, such as `f_f_i`. Each part is a name of the list, `uni`
+     * with groups of four hexadecimal digits, or `u` with four to six.
+     */
+    internal fun textFor(glyphName: String): String? {
+        map[glyphName]?.let { return codePointText(it) }
+        val parts = glyphName.substringBefore('.').split('_')
+        return parts.joinToString("") { partText(it) ?: "" }.ifEmpty { null }
+    }
+
+    private fun partText(name: String): String? {
+        map[name]?.let { return codePointText(it) }
+        if (name.startsWith("uni") && name.length >= 7 && name.length % 4 == 3 && name.drop(3).all { it.isHexDigit() }) {
+            return name.drop(3).chunked(4) { it.toString().toInt(16) }.takeIf { all -> all.none { it in 0xD800..0xDFFF } }
+                ?.joinToString("") { codePointText(it) }
+        }
+        // Upper case only, as the specification asks: a lower-case one is a word more often than a number.
+        if (name.startsWith("u") && name.length in 5..7 && name.drop(1).all { it in '0'..'9' || it in 'A'..'F' }) {
+            return name.drop(1).toInt(16).takeIf { it <= 0x10FFFF && it !in 0xD800..0xDFFF }?.let(::codePointText)
+        }
+        return null
+    }
+
+    private fun Char.isHexDigit() = this in '0'..'9' || this in 'A'..'F' || this in 'a'..'f'
+}
+
+/** The character [codePoint] as a string of one or two UTF-16 units. */
+internal fun codePointText(codePoint: Int): String =
+    if (codePoint < 0x10000) codePoint.toChar().toString()
+    else charArrayOf((0xD800 + ((codePoint - 0x10000) ushr 10)).toChar(), (0xDC00 + ((codePoint - 0x10000) and 0x3FF)).toChar()).concatToString()
+
+/** The one character of [text], or null when it holds several or none. */
+internal fun singleCodePoint(text: String): Int? = when {
+    text.length == 1 -> text[0].code
+    text.length == 2 && text[0].isHighSurrogate() && text[1].isLowSurrogate() -> 0x10000 + ((text[0].code - 0xD800) shl 10) + (text[1].code - 0xDC00)
+    else -> null
 }

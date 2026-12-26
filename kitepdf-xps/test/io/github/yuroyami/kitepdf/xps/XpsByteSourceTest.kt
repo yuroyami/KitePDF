@@ -15,9 +15,14 @@ class XpsByteSourceTest {
 
     private class CountingSource(private val bytes: ByteArray) : KiteByteSource {
         var fetched = 0L
+        var reads = 0
+
+        /** The read that fails, as a lost connection does, counted from the start. */
+        var failAt = -1
         override val size: Long get() = bytes.size.toLong()
 
         override fun read(position: Long, into: ByteArray, offset: Int, length: Int): Int {
+            if (reads++ == failAt) throw IllegalStateException("connection reset")
             if (position >= bytes.size) return -1
             val n = minOf(length.toLong(), bytes.size - position).toInt()
             bytes.copyInto(into, offset, position.toInt(), position.toInt() + n)
@@ -44,6 +49,32 @@ class XpsByteSourceTest {
         assertEquals(fromBytes.calls.size, fromSource.calls.size)
         assertTrue(fromSource.calls.isNotEmpty())
         assertTrue(source.fetched < 1024 * 1024, "fetched ${source.fetched} bytes of ${bytes.size}")
+    }
+
+    /** A font that one failed read missed was a substitute for the life of the document (#1053). */
+    @Test
+    fun one_failed_read_damages_one_draw_at_most() {
+        val content = """<Glyphs Fill="#000" FontUri="../../Resources/font.ttf" FontRenderingEmSize="20" OriginX="10" OriginY="30" UnicodeString="AA"/>"""
+        // What stands between the parts keeps one read of the archive from bringing in two of them.
+        val parts = XpsFixtures.parts(content) + ("Resources/font.ttf" to XpsFixtures.squareTtf())
+        val bytes = XpsFixtures.storedZip(parts.flatMapIndexed { i, part -> listOf(part, "Resources/unused$i.bin" to ByteArray(40_000)) })
+        fun seen(doc: XpsDocument): List<Any?> {
+            val page = doc.pages[0]
+            val glyphs = RecordingCanvas().also { page.renderTo(it) }.calls.filterIsInstance<RecordingCanvas.Call.Glyphs>()
+            return listOf(page.displayWidth, page.displayHeight, page.textContent().plainText, glyphs.map { it.hasOutlines to it.text })
+        }
+        val healthy = seen(XpsDocument.open(bytes))
+        val counted = CountingSource(bytes)
+        val opened = XpsDocument.open(counted).let { doc -> counted.reads.also { seen(doc) } }
+        assertTrue(counted.reads > opened)
+        for (index in 0 until counted.reads - opened) {
+            val source = CountingSource(bytes)
+            val doc = XpsDocument.open(source)
+            source.failAt = source.reads + index
+            seen(doc)
+            assertTrue(source.reads > source.failAt, "read $index did not fail")
+            assertEquals(healthy, seen(doc), "read $index")
+        }
     }
 
     @Test

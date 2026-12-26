@@ -1,6 +1,7 @@
 package io.github.yuroyami.kitepdf.content
 
 import io.github.yuroyami.kitepdf.core.ByteReader
+import io.github.yuroyami.kitepdf.core.PdfFormatException
 import io.github.yuroyami.kitepdf.core.kiteWarn
 import io.github.yuroyami.kitepdf.core.parser.IndirectResolver
 import io.github.yuroyami.kitepdf.core.parser.Lexer
@@ -8,7 +9,6 @@ import io.github.yuroyami.kitepdf.parser.Parser
 import io.github.yuroyami.kitepdf.core.parser.PdfArray
 import io.github.yuroyami.kitepdf.core.parser.PdfBoolean
 import io.github.yuroyami.kitepdf.core.parser.PdfDictionary
-import io.github.yuroyami.kitepdf.core.parser.PdfInt
 import io.github.yuroyami.kitepdf.core.parser.PdfName
 import io.github.yuroyami.kitepdf.core.parser.PdfObject
 import io.github.yuroyami.kitepdf.core.parser.Token
@@ -262,10 +262,10 @@ public object ContentStreamParser {
      *       - UNFILTERED images: compute the exact byte length from the geometry
      *         (/W, /H, /BPC, color-space component count) and consume that many
      *         bytes, then expect `EI` (no scanning through binary data).
-     *       - FILTERED images: scan for an `EI` that sits at a token boundary
-     *         (preceded by whitespace OR by the start of data, and followed by
-     *         whitespace / EOF / a delimiter). Whitespace before `EI` is NOT
-     *         strictly required, so data ending flush against `EI` is handled.
+     *       - Images with a /Length or /L, which PDF 2.0 asks for (ISO 32000-2,
+     *         8.9.7, Table 91): the same, with that length.
+     *       - Other images: scan for an `EI` that sits at a token boundary and has
+     *         page content after it, see [scanForEi].
      */
     private fun consumeInlineImage(reader: ByteReader, colorSpaces: Map<String, KiteColorSpace>) {
         val dict = lexInlineImageDictUpToId(reader)
@@ -279,17 +279,14 @@ public object ContentStreamParser {
         }
 
         val dataStart = reader.pos()
-        val filtered = isFiltered(dict)
-        if (!filtered) {
-            val len = unfilteredDataLength(dict, colorSpaces)
-            if (len != null && len <= reader.size - dataStart) {
-                reader.advance(len)
-                if (expectEi(reader)) return
-                // EI is not where the length puts it, so the length is wrong for
-                // this file (a colour space count can be a guess). Scan from the
-                // data start, not from the wrong end point (#254).
-                reader.seek(dataStart)
-            }
+        val len = unfilteredDataLength(dict, colorSpaces)?.toLong() ?: intOf(dict, "L", "Length")
+        if (len != null && len in 0L..(reader.size - dataStart).toLong()) {
+            reader.advance(len.toInt())
+            if (expectEi(reader)) return
+            // EI is not where the length puts it, so the length is wrong for
+            // this file (a colour space count can be a guess). Scan from the
+            // data start, not from the wrong end point (#254).
+            reader.seek(dataStart)
         }
         // Filtered, or geometry unknown/out of range: fall back to a boundary-aware
         // EI scan.
@@ -370,6 +367,9 @@ public object ContentStreamParser {
     /** Number of color components implied by the inline-image color space. */
     private fun colorComponents(dict: PdfDictionary, colorSpaces: Map<String, KiteColorSpace>): Int? {
         val cs = (dict.map["CS"] ?: dict.map["ColorSpace"])
+        // An Indexed space may stand here as an array (ISO 32000-1, 8.9.7, Table 94), such as
+        // [/I /RGB 255 <...>], and each of its samples is one index (8.6.6.3, #1078).
+        if (cs is PdfArray) return if ((cs.getOrNull(0) as? PdfName)?.value in INDEXED_NAMES) 1 else null
         val name = (cs as? PdfName)?.value ?: return null
         return when (name) {
             "G", "DeviceGray", "I", "Indexed" -> 1
@@ -381,7 +381,7 @@ public object ContentStreamParser {
 
     private fun intOf(dict: PdfDictionary, vararg keys: String): Long? {
         for (k in keys) {
-            (dict.map[k] as? PdfInt)?.let { return it.value }
+            dict.getInt(k)?.let { return it }
         }
         return null
     }
@@ -417,10 +417,17 @@ public object ContentStreamParser {
      * An `EI` is accepted only when it looks like the operator and not a stray
      * byte pair inside the payload:
      *   - it is at the start of the data OR preceded by a whitespace byte, AND
-     *   - it is followed by whitespace, EOF, or a delimiter.
+     *   - it is followed by whitespace, EOF, or a delimiter, AND
+     *   - page content follows it, see [contentFollows]: compressed data can hold
+     *     a space, `EI` and a space by chance, and the image and the rest of its
+     *     data then ran as page operators (#1078).
      * The whitespace-before requirement is relaxed to "start of data" so a
      * payload ending flush against `EI` (…dataEI) is matched (bug #2).
      *
+     * If content follows none before the `BI` of the next image or the end, the first at a boundary
+     * ends the image: a page may go on with an operator that this parser does not know, and the
+     * next image and all between would be lost with it. The `BI` also keeps the scans of a page with
+     * many such images linear.
      * If no boundary-valid `EI` exists, fall back to the first raw `EI` so the
      * scan cannot run to EOF and swallow the remainder of the page. If there is
      * none at all, position at EOF.
@@ -429,26 +436,75 @@ public object ContentStreamParser {
         val bytes = reader.bytes
         var i = dataStart
         var firstRaw = -1
+        var firstAtBoundary = -1
         while (i <= bytes.size - 2) {
-            if (bytes[i] == 'E'.code.toByte() && bytes[i + 1] == 'I'.code.toByte()) {
-                if (firstRaw < 0) firstRaw = i
+            if (bytes[i + 1] == 'I'.code.toByte() && (bytes[i] == 'E'.code.toByte() || bytes[i] == 'B'.code.toByte())) {
                 val prevOk = i == dataStart ||
                     Lexer.isWhitespace(bytes[i - 1].toInt() and 0xFF)
                 val after = if (i + 2 < bytes.size) bytes[i + 2].toInt() and 0xFF else -1
                 val nextOk = after == -1 ||
                     Lexer.isWhitespace(after) ||
                     Lexer.isDelimiter(after)
+                if (bytes[i] == 'B'.code.toByte()) {
+                    if (prevOk && nextOk && firstRaw >= 0) break
+                    i++
+                    continue
+                }
+                if (firstRaw < 0) firstRaw = i
                 if (prevOk && nextOk) {
-                    reader.seek(i + 2)
-                    return
+                    if (contentFollows(bytes, i + 2)) {
+                        reader.seek(i + 2)
+                        return
+                    }
+                    if (firstAtBoundary < 0) firstAtBoundary = i
                 }
             }
             i++
         }
-        if (firstRaw >= 0) {
-            reader.seek(firstRaw + 2)
-        } else {
-            reader.seek(bytes.size)
+        reader.seek(if (firstAtBoundary >= 0) firstAtBoundary + 2 else if (firstRaw >= 0) firstRaw + 2 else bytes.size)
+    }
+
+    /**
+     * Whether the bytes from [at] read as page content: no control byte but white space (a NUL is one,
+     * ISO 32000-1, 7.2.2, Table 1) and no byte past ASCII among the first few outside a string, and
+     * the first keyword is an operator of Annex A.
+     */
+    private fun contentFollows(bytes: ByteArray, at: Int): Boolean {
+        for (i in at until minOf(at + PROBED_BYTES, bytes.size)) {
+            val b = bytes[i].toInt() and 0xFF
+            if (b == '('.code) break // a string holds any byte
+            if (b !in 0x20..0x7E && !Lexer.isWhitespace(b)) return false
+        }
+        // A bounded copy, so a string that never ends costs a few bytes for each EI and not the rest of the page.
+        val end = minOf(at + PROBED_TOKENS_BYTES, bytes.size)
+        val lexer = Lexer(ByteReader(bytes.copyOfRange(at, end)))
+        while (true) {
+            val token = try {
+                lexer.nextToken()
+            } catch (_: PdfFormatException) {
+                // A token that the copy cuts off says nothing against the content.
+                return end < bytes.size
+            }
+            when (token) {
+                Token.EndOfFile -> return true
+                is Token.Keyword -> if (token.value !in OPERAND_KEYWORDS) {
+                    return token.value in OPERATORS || (end < bytes.size && at + token.offset + token.value.length >= end)
+                }
+                else -> Unit
+            }
         }
     }
+
+    private const val PROBED_BYTES = 12
+    private const val PROBED_TOKENS_BYTES = 256
+
+    private val INDEXED_NAMES = setOf("I", "Indexed")
+
+    private val OPERAND_KEYWORDS = setOf("true", "false", "null")
+
+    /** The operators of a content stream (ISO 32000-1, Annex A), without `ID` and `EI`, which only an inline image has. */
+    private val OPERATORS = (
+        "b B b* B* BDC BI BMC BT BX c cm CS cs d d0 d1 Do DP EMC ET EX f F f* G g gs h i j J K k l m M MP n q Q re RG rg ri " +
+            "s S SC sc SCN scn sh T* Tc Td TD Tf Tj TJ TL Tm Tr Ts Tw Tz v w W W* y ' \""
+        ).split(' ').toSet()
 }

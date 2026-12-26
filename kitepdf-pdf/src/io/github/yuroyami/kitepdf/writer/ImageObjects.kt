@@ -12,8 +12,17 @@ import io.github.yuroyami.kitepdf.core.parser.PdfString
 /** Writes a [PdfImage] as an image XObject, with its soft mask and its colour profile as objects of their own. */
 internal object ImageObjects {
 
+    /** The colour profiles that are in the file already, each with its number: one stream serves every image with the same profile (#1097). */
+    class Profiles {
+        private val known = ArrayList<Pair<PdfImageColorSpace.IccBased, Long>>()
+
+        fun numberOf(space: PdfImageColorSpace.IccBased, write: () -> Long): Long =
+            known.firstOrNull { (other, _) -> other.alternate === space.alternate && other.profile.contentEquals(space.profile) }?.second
+                ?: write().also { known += space to it }
+    }
+
     /** Gives the objects of [image] to [emit], and returns the number of the image. */
-    fun write(image: PdfImage, alloc: () -> Long, emit: (Long, PdfObject) -> Unit): Long {
+    fun write(image: PdfImage, profiles: Profiles, alloc: () -> Long, emit: (Long, PdfObject) -> Unit): Long {
         var smaskRef: PdfReference? = null
         if (image.alpha != null) {
             val smaskN = alloc()
@@ -24,8 +33,8 @@ internal object ImageObjects {
                     linkedMapOf(
                         "Type" to PdfName("XObject"),
                         "Subtype" to PdfName("Image"),
-                        "Width" to PdfInt(image.width.toLong()),
-                        "Height" to PdfInt(image.height.toLong()),
+                        "Width" to PdfInt(image.storedWidth.toLong()),
+                        "Height" to PdfInt(image.storedHeight.toLong()),
                         "ColorSpace" to PdfName("DeviceGray"),
                         "BitsPerComponent" to PdfInt(8L),
                     ),
@@ -36,16 +45,17 @@ internal object ImageObjects {
         val extra = LinkedHashMap<String, PdfObject>()
         extra["Type"] = PdfName("XObject")
         extra["Subtype"] = PdfName("Image")
-        extra["Width"] = PdfInt(image.width.toLong())
-        extra["Height"] = PdfInt(image.height.toLong())
+        extra["Width"] = PdfInt(image.storedWidth.toLong())
+        extra["Height"] = PdfInt(image.storedHeight.toLong())
         image.colorSpace?.let { extra["ColorSpace"] = PdfName(it) }
         when (val space = image.space) {
             is PdfImageColorSpace.Indexed -> extra["ColorSpace"] = PdfArray(
                 listOf(PdfName("Indexed"), PdfName(space.base.name), PdfInt(space.entries - 1L), PdfString(space.palette)),
             )
             is PdfImageColorSpace.IccBased -> {
-                val iccN = alloc()
-                emit(iccN, PdfStreams.flate(space.profile, linkedMapOf("N" to PdfInt(space.components.toLong()), "Alternate" to PdfName(space.alternate.name))))
+                val iccN = profiles.numberOf(space) {
+                    alloc().also { emit(it, PdfStreams.flate(space.profile, linkedMapOf("N" to PdfInt(space.components.toLong()), "Alternate" to PdfName(space.alternate.name)))) }
+                }
                 extra["ColorSpace"] = PdfArray(listOf(PdfName("ICCBased"), PdfReference(iccN, 0)))
             }
             else -> {}

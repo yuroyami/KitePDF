@@ -78,7 +78,7 @@ internal object StructureTree {
         fun bboxIn(o: PdfObject?): KiteRectangle? {
             fun one(v: PdfObject?): KiteRectangle? {
                 val attributes = resolve(v) as? PdfDictionary ?: return null
-                val owner = attributes.getName("O")
+                val owner = (resolve(attributes["O"]) as? PdfName)?.value
                 if (owner != null && owner != "Layout") return null
                 val box = resolve(attributes["BBox"]) as? PdfArray ?: return null
                 if (box.size < 4) return null
@@ -106,11 +106,11 @@ internal object StructureTree {
         fun kidsOf(raw: PdfObject?, page: Long?, depth: Int, into: MutableList<StructKid>, element: (PdfReference?, PdfDictionary, Long?, Int) -> StructElement?) {
             fun one(o: PdfObject?) {
                 when (val v = resolve(o)) {
-                    is PdfInt -> if (v.value in 0..Int.MAX_VALUE) into += StructKid.Content(page, v.value.toInt())
-                    is PdfDictionary -> when (v.getName("Type")) {
+                    is PdfInt, is PdfReal -> v.asLongOrNull()?.let { if (it in 0..Int.MAX_VALUE) into += StructKid.Content(page, it.toInt()) }
+                    is PdfDictionary -> when ((resolve(v["Type"]) as? PdfName)?.value) {
                         // A reference into a form's stream names that stream's content, not the page's.
                         "MCR" -> if (v["Stm"] == null) {
-                            val id = (resolve(v["MCID"]) as? PdfInt)?.value
+                            val id = resolve(v["MCID"])?.asLongOrNull()
                             if (id != null && id in 0..Int.MAX_VALUE) into += StructKid.Content(pageOf(v) ?: page, id.toInt())
                         }
                         "OBJR" -> Unit

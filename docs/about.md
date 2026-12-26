@@ -1,6 +1,6 @@
 # About KitePDF
 
-KitePDF is a Kotlin Multiplatform library for documents. It reads, shows, creates and edits PDF, EPUB 2 and 3, CBZ, SVG, and XPS or OpenXPS, and it saves a document of one format as another.
+KitePDF is a Kotlin Multiplatform library for documents. It reads and shows PDF, EPUB 2 and 3, FB2, Kindle books without DRM, HTML, plain text, comic archives, SVG, and XPS or OpenXPS. It creates and edits PDF, EPUB, CBZ, SVG and XPS files, and it saves a document of one format as another.
 
 ## Design
 
@@ -27,24 +27,25 @@ KitePDF is not at version 1.0 yet, so its public API can change in a minor relea
 
 | Area | What works |
 | --- | --- |
-| Formats | PDF, EPUB 2 and 3, CBZ comic archives, SVG, and XPS or OpenXPS. `KiteDoc.open` opens each of them. |
+| Formats | PDF, EPUB 2 and 3, FB2 (`.fb2`, `.fb2.zip`), MOBI and AZW3 (Kindle books without DRM), HTML, plain text, CBZ, SVG, and XPS or OpenXPS. `KiteDoc.open` opens each of them but plain text, which has no signature and opens with `EpubDocument.openText`. `CbzDocument.open` also reads comics in RAR, 7z and TAR archives. |
 | Viewing | Continuous and paged layouts, two-page spreads, right-to-left page order, pinch zoom, pan, double-tap zoom, text selection, search highlights, an outline panel and link taps |
-| Text | Text extraction, structured text with positions, and search, for every format that has text |
+| Text | Structured text with positions, search and selection, for every format that has text. Plain text extraction for PDF. |
 | EPUB | Reflowable and fixed-layout books: the CSS cascade, embedded fonts (TTF, OTF, WOFF and WOFF2), hyphenation in more than 60 languages, CJK justification, ruby, vertical writing in both directions, floats, tables, absolute positioning, an accessible reading order and reader settings |
-| Forms | Read and fill text, checkbox, radio and choice fields |
+| Forms | Read and fill text, checkbox, radio and choice fields, import and export the data as FDF and XFDF, and flatten a form |
+| Printing | The print dialog of the JVM, Android, iOS, macOS and the browser, with `kitepdf-native-renderer` |
 | JavaScript | The scripts of PDF forms, EPUB books and SVG images, with `kitepdf-javascript` |
 | Animation | SVG images with SMIL and CSS animations, and animated GIF, PNG and WebP images. For an export, `KitePage.motion` gives the page of an SVG at any time, and `KitePage.animations` the frames of an image. |
 | Accessibility | A reading order for screen readers in every format: the tags of a PDF, the structure of an XPS page, the elements of a book or an SVG |
 | Media | The audio and video of EPUB books and their media overlays, with `kitepdf-media` |
 | Encryption | Open, edit and create PDF files with a password. New encryption uses AES-256 (revision 6). |
-| Editing a PDF | Fill forms, stamp pages, change the page order, and redact content. A redaction removes the content, not only covers it. Save incrementally or rewrite the whole file. |
+| Editing a PDF | Fill forms, add, change, remove and flatten annotations, stamp pages, insert, remove, rotate and reorder pages, merge documents, and redact content. A redaction removes the content, not only covers it. Edit the content of a page, or remove all of its text. Set attachments, the outline, page labels, the document information and the XMP metadata. Add or remove a password. Add the certificates and revocation data that validate a signature. Read, add and change the objects of the file and the entries of its trailer. Save incrementally, rewrite the whole file, or save it linearized for the web. |
 | Editing the other formats | EPUB: metadata, chapters, contents, cover and files. CBZ: metadata and pages. SVG: elements, styles, size and crop. XPS: pages, stamps, outline and metadata. What you do not change keeps its bytes. |
-| Creating | PDF, EPUB 3, CBZ, SVG, and XPS or OpenXPS documents, with text in embedded fonts (as a subset), shapes, images, gradients, links, an outline and metadata |
+| Creating | PDF, EPUB 3, CBZ, SVG, and XPS or OpenXPS documents, with text in embedded fonts (as a subset), shapes, images, gradients, links, an outline and metadata. A PDF also takes annotations and the tags that a screen reader follows. |
 | Converting | A page of any format draws into a PDF, an SVG or an XPS page as vectors, and `convertTo` saves a whole document as PDF, XPS, EPUB, CBZ or SVG. A Kindle, FB2, HTML or text book becomes an EPUB. |
 | Images | ImageKodec, a pure-Kotlin codec library, decodes PNG, JPEG, GIF, BMP, TIFF, WebP, AVIF, JPEG XL, JPEG 2000 and JPEG XR images, and the JBIG2 and CCITT data of PDF files |
 | Color | Device color spaces, CalGray and CalRGB, Lab, Indexed, Separation and DeviceN. ICC profiles for gray, RGB and CMYK, with matrix and TRC or with lookup tables, through the rendering intent of the document. A CMYK output intent converts DeviceCMYK. |
 | Signing | PDF, XPS and EPUB. `PdfSigner`, `XpsSigner` and `EpubSigner` give your app the bytes to sign, then embed the signature that it makes with its own key. |
-| Signature validation | PDF: CMS, CAdES and PKCS #1 signatures and document timestamps, with RSA and ECDSA. The result gives the signer, the certificate chain, the trust in the anchors that you give, and the changes made after signing. XPS and EPUB: XML signatures, with what each one covers. |
+| Signature validation | PDF: CMS, CAdES and PKCS #1 signatures and document timestamps, with RSA, ECDSA and EdDSA. The result gives the signer, the certificate chain, the trust in the anchors that you give, and the changes made after signing. XPS and EPUB: XML signatures, with what each one covers. |
 
 The README lists [a few limitations to know about](https://github.com/yuroyami/KitePDF#a-few-limitations-to-know-about). Missing features and known bugs are [open issues](https://github.com/yuroyami/KitePDF/issues).
 

@@ -1,5 +1,7 @@
 package io.github.yuroyami.kitepdf.writer
 
+import io.github.yuroyami.kitepdf.PageLabelRange
+import io.github.yuroyami.kitepdf.PageLabelTree
 import io.github.yuroyami.kitepdf.PdfDocument
 import io.github.yuroyami.kitepdf.core.KiteRawApi
 import io.github.yuroyami.kitepdf.PdfFormField
@@ -20,6 +22,8 @@ import io.github.yuroyami.kitepdf.core.parser.PdfReal
 import io.github.yuroyami.kitepdf.core.parser.PdfReference
 import io.github.yuroyami.kitepdf.core.parser.PdfStream
 import io.github.yuroyami.kitepdf.core.parser.PdfString
+import io.github.yuroyami.kitepdf.getBoolean
+import io.github.yuroyami.kitepdf.getName
 import io.github.yuroyami.kitepdf.parser.XrefEntry
 import io.github.yuroyami.kitepdf.parser.XrefParser
 import kotlin.math.abs
@@ -153,6 +157,15 @@ public class PdfEditor internal constructor(
 
     private fun text(s: String) = PdfString(PdfText.encodeTextString(s))
 
+    /** The page [pageIndex] with [top] at the top of the window, or the whole page (ISO 32000-1, 12.3.2.2). */
+    private fun destination(pageIndex: Int, top: Double?): PdfObject {
+        val page = pageRefAt(pageIndex)
+        val nul = io.github.yuroyami.kitepdf.core.parser.PdfNull
+        return io.github.yuroyami.kitepdf.core.parser.PdfArray(
+            if (top != null) listOf(page, PdfName("XYZ"), nul, PdfReal(top), nul) else listOf(page, PdfName("Fit")),
+        )
+    }
+
     /**
      * Embeds [bytes] as the attachment [name] in the catalog's `/Names /EmbeddedFiles` tree (ISO
      * 32000-1, 7.11.4), replacing one of the same name. The embedded file stream has [mimeType] as
@@ -169,6 +182,18 @@ public class PdfEditor internal constructor(
         modified: io.github.yuroyami.kitepdf.PdfDate? = null,
         relationship: String? = null,
     ) {
+        rewriteAttachments(name, fileSpecification(name, bytes, mimeType, description, modified, relationship), relationship != null)
+    }
+
+    /** A file specification with [bytes] embedded in it (ISO 32000-1, 7.11.3 and 7.11.4). */
+    private fun fileSpecification(
+        name: String,
+        bytes: ByteArray,
+        mimeType: String?,
+        description: String?,
+        modified: io.github.yuroyami.kitepdf.PdfDate?,
+        relationship: String?,
+    ): PdfReference {
         val params = linkedMapOf<String, PdfObject>(
             "Size" to PdfInt(bytes.size.toLong()),
             "CheckSum" to PdfString(io.github.yuroyami.kitepdf.crypto.Md5.hash(bytes)),
@@ -185,8 +210,7 @@ public class PdfEditor internal constructor(
         )
         description?.let { spec["Desc"] = text(it) }
         relationship?.let { spec["AFRelationship"] = PdfName(it) }
-        val specRef = addObject(PdfDictionary(spec))
-        rewriteAttachments(name, specRef, relationship != null)
+        return addObject(PdfDictionary(spec))
     }
 
     /** Removes the attachment [name] from the `/EmbeddedFiles` tree and from the catalog's `/AF`, if it is there. */
@@ -463,13 +487,30 @@ public class PdfEditor internal constructor(
      * (ISO 32000-1, 12.5). The annotation gets its own `/AP /N` appearance stream (12.5.5), so
      * another viewer draws it as KitePDF does, the Print flag, and `/P` naming the page. It goes
      * last in the page's `/Annots`, so it draws above the annotations already there (#638).
+     * `/M` and `/CreationDate` are the current time.
      */
-    public fun addAnnotation(page: PdfPage, annotation: PdfNewAnnotation): PdfReference {
-        val pageRef = pageReference(page)
-        val dict = AnnotationWriter.dictionary(annotation)
-        val appearance = addObject(AnnotationWriter.appearance(annotation, dict, effective))
-        val withAppearance = withEntry(withEntry(dict, "AP", PdfDictionary(linkedMapOf("N" to appearance))), "P", pageRef)
-        val ref = addObject(withAppearance)
+    public fun addAnnotation(page: PdfPage, annotation: PdfNewAnnotation): PdfReference =
+        addAnnotation(page, annotation, PdfAnnotationInfo())
+
+    /**
+     * [addAnnotation] with an author, dates, a name, an opacity and the annotation it answers, as
+     * [info] has them. A date that [info] leaves out is the current time (#1103).
+     */
+    public fun addAnnotation(page: PdfPage, annotation: PdfNewAnnotation, info: PdfAnnotationInfo): PdfReference =
+        addAnnotation(pageReference(page), annotation, info)
+
+    /** The same for the page [page] names, such as one that [appendPage] or [graftPage] made (#1096). */
+    public fun addAnnotation(page: PdfReference, annotation: PdfNewAnnotation, info: PdfAnnotationInfo = PdfAnnotationInfo()): PdfReference {
+        val pageRef = page
+        val now = XmpSync.now()
+        val dict = LinkedHashMap(annotationDict(annotation, info.opacity).map)
+        dict["P"] = pageRef
+        dict["M"] = PdfString((info.modified ?: now).toString().encodeToByteArray())
+        dict["CreationDate"] = PdfString((info.created ?: info.modified ?: now).toString().encodeToByteArray())
+        info.author?.let { dict["T"] = text(it) }
+        info.name?.let { dict["NM"] = text(it) }
+        info.replyTo?.let { dict["IRT"] = it }
+        val ref = addObject(PdfDictionary(dict))
         val pageDict = effectivePageDict(pageRef)
         val existing = (pageDict["Annots"]?.resolve(effective) as? io.github.yuroyami.kitepdf.core.parser.PdfArray)?.items.orEmpty()
         updateObject(pageRef, withEntry(pageDict, "Annots", io.github.yuroyami.kitepdf.core.parser.PdfArray(existing + ref)))
@@ -477,12 +518,54 @@ public class PdfEditor internal constructor(
     }
 
     /**
+     * Draws [annotation] in place of the annotation [ref] of the document, which keeps its reference and
+     * its place on the page: use it to change the text, the colour or the rectangle (#1103). What
+     * [info] gives replaces what the annotation had. With null it keeps its author, name, date of
+     * creation, opacity and the annotation it answers. `/M` becomes the date of [info] or the current time.
+     */
+    public fun updateAnnotation(ref: PdfReference, annotation: PdfNewAnnotation, info: PdfAnnotationInfo? = null) {
+        val old = effectiveObject(ref.objectNumber) as? PdfDictionary
+            ?: throw IllegalArgumentException("Object ${ref.objectNumber} is no annotation")
+        val opacity = (info ?: PdfAnnotationInfo.of(old, effective)).opacity
+        val dict = LinkedHashMap(old.map.filterKeys { it !in AnnotationWriter.OWN_KEYS && it != "CA" })
+        dict.putAll(annotationDict(annotation, opacity).map)
+        dict["M"] = PdfString((info?.modified ?: XmpSync.now()).toString().encodeToByteArray())
+        info?.created?.let { dict["CreationDate"] = PdfString(it.toString().encodeToByteArray()) }
+        info?.author?.let { dict["T"] = text(it) }
+        info?.name?.let { dict["NM"] = text(it) }
+        info?.replyTo?.let { dict["IRT"] = it }
+        updateObject(ref, PdfDictionary(dict))
+    }
+
+    /** The dictionary of [annotation] with its appearance at [opacity] and what it points to. */
+    private fun annotationDict(annotation: PdfNewAnnotation, opacity: Double): PdfDictionary {
+        val dict = AnnotationWriter.dictionary(annotation)
+        val font = (annotation as? PdfNewAnnotation.FreeText)?.font?.let { faceOf(FieldAppearance.parseDA(null), it, emptyList()) }
+        val drawn = AnnotationWriter.appearance(annotation, dict, effective, translucent = opacity < 1.0, custom = font?.custom?.let { it to font.ref })
+        var look = addObject(drawn)
+        // An appearance stream states its own transparency, and /CA is for a reader that makes one (12.5.6.2).
+        if (opacity < 1.0) look = addObject(AnnotationWriter.translucent(look, drawn.dict.getValue("BBox"), opacity, annotation is PdfNewAnnotation.Highlight))
+        val map = LinkedHashMap(dict.map)
+        map["AP"] = PdfDictionary(linkedMapOf("N" to look))
+        if (opacity < 1.0) map["CA"] = PdfReal(opacity)
+        when (annotation) {
+            is PdfNewAnnotation.PageLink -> map["Dest"] = destination(annotation.pageIndex, annotation.top)
+            is PdfNewAnnotation.FileAttachment -> map["FS"] = fileSpecification(annotation.filename, annotation.bytes, annotation.mimeType, null, null, null)
+            else -> {}
+        }
+        return PdfDictionary(map)
+    }
+
+    /**
      * Removes the annotation [annotation] from [page]'s `/Annots`, and returns false when the
      * page does not list it (#638). The annotation's objects stay in the file, unreferenced, as
      * an incremental update keeps them; [saveRewritten] leaves them out.
      */
-    public fun removeAnnotation(page: PdfPage, annotation: PdfReference): Boolean {
-        val pageRef = pageReference(page)
+    public fun removeAnnotation(page: PdfPage, annotation: PdfReference): Boolean = removeAnnotation(pageReference(page), annotation)
+
+    /** The same for the page [page] names, such as one that [appendPage] or [graftPage] made (#1096). */
+    public fun removeAnnotation(page: PdfReference, annotation: PdfReference): Boolean {
+        val pageRef = page
         val pageDict = effectivePageDict(pageRef)
         val existing = (pageDict["Annots"]?.resolve(effective) as? io.github.yuroyami.kitepdf.core.parser.PdfArray)?.items ?: return false
         val kept = existing.filter { it != annotation }
@@ -505,13 +588,16 @@ public class PdfEditor internal constructor(
      * doesn't introduce new resource dependencies. To overlay new content (with
      * its own fonts), use [stampPage].
      */
-    public fun editPageContent(page: PdfPage, transform: (List<Operation>) -> List<Operation>) {
-        val ref = pageReference(page)
-        val colorSpaces = ContentStreamParser.colorSpaces(effectiveResources(ref, page), effective)
-        val ops = ContentStreamParser.parse(effectiveContentBytes(ref), colorSpaces)
+    public fun editPageContent(page: PdfPage, transform: (List<Operation>) -> List<Operation>): Unit =
+        editPageContent(pageReference(page), transform)
+
+    /** The same for the page [page] names, such as one that [appendPage] or [graftPage] made (#1096). */
+    public fun editPageContent(page: PdfReference, transform: (List<Operation>) -> List<Operation>) {
+        val colorSpaces = ContentStreamParser.colorSpaces(effectiveResources(page), effective)
+        val ops = ContentStreamParser.parse(effectiveContentBytes(page), colorSpaces)
         val newContent = ContentStreamWriter.serialize(transform(ops))
         val streamRef = addObject(PdfStreams.flate(newContent))
-        updateObject(ref, withEntry(effectivePageDict(ref), "Contents", streamRef))
+        updateObject(page, withEntry(effectivePageDict(page), "Contents", streamRef))
     }
 
     /**
@@ -550,10 +636,13 @@ public class PdfEditor internal constructor(
      * it, and gets its own resource names. An image, an embedded font or a page
      * of another document that many stamps use is in the file once.
      */
-    public fun stampPage(page: PdfPage, block: ContentStreamBuilder.() -> Unit) {
-        val ref = pageReference(page)
+    public fun stampPage(page: PdfPage, block: ContentStreamBuilder.() -> Unit): Unit = stampPage(pageReference(page), block)
+
+    /** The same for the page [page] names, such as one that [appendPage] or [graftPage] made (#1096). */
+    public fun stampPage(page: PdfReference, block: ContentStreamBuilder.() -> Unit) {
+        val ref = page
         val pageDict = effectivePageDict(ref)
-        val pageResources = effectiveResources(ref, page)
+        val pageResources = effectiveResources(ref)
         val contentBytes = effectiveContentBytes(ref)
 
         val stamp = StampResources(stampParts) { category -> pageResources?.getDict(category, effective) }
@@ -596,6 +685,7 @@ public class PdfEditor internal constructor(
         var newPage = withEntry(pageDict, "Contents", streamRef)
         newPage = withEntry(newPage, "Resources", PdfDictionary(resources))
         updateObject(ref, newPage)
+        for ((annotation, info) in csb.annotations) addAnnotation(page, annotation, info)
     }
 
     /**
@@ -606,16 +696,19 @@ public class PdfEditor internal constructor(
      * writes them. Returns the names it could not apply: a field the form does not have, or a
      * value that names no state of its button. Neither is an error.
      */
-    public fun importFormData(data: ByteArray): List<String> {
+    public fun importFormData(data: ByteArray): List<String> = importFormData(data, null)
+
+    /** [importFormData] with the values drawn in a [font] of the app, as in [setTextFieldValue] (#1092). */
+    public fun importFormData(data: ByteArray, font: PdfTextFont?): List<String> {
         val skipped = ArrayList<String>()
         for ((name, values) in io.github.yuroyami.kitepdf.FormData.parse(data)) {
             val field = base.formField(name)
             if (field == null || values.isEmpty()) { skipped += name; continue }
             val applied = runCatching {
                 when (field.type) {
-                    PdfFormField.FieldType.Text -> setTextFieldValue(field, values.first())
+                    PdfFormField.FieldType.Text -> setTextFieldValue(field, values.first(), font)
                     PdfFormField.FieldType.Button -> setButtonValue(field, values.first())
-                    PdfFormField.FieldType.Choice -> if (values.size == 1) setChoiceValue(field, values.first()) else setChoiceValues(field, values)
+                    PdfFormField.FieldType.Choice -> setChoiceValues(field, values, font)
                     else -> throw IllegalArgumentException("a ${field.type} field takes no value")
                 }
             }.isSuccess
@@ -624,30 +717,35 @@ public class PdfEditor internal constructor(
         return skipped
     }
 
-    /** A list box set to several [values] at once: `/V` an array and `/I` their indices (ISO 32000-1, 12.7.4.4). */
-    private fun setChoiceValues(field: PdfFormField, values: List<String>) {
-        val fieldRef = field.fieldReference
-            ?: throw IllegalArgumentException("Field '${field.fullyQualifiedName}' has no indirect reference")
-        val entries = LinkedHashMap<String, PdfObject>()
-        entries["V"] = io.github.yuroyami.kitepdf.core.parser.PdfArray(values.map { PdfString(PdfText.encodeTextString(it)) })
-        val indices = values.map { optionIndex(field, it) }.filter { it >= 0 }.distinct().sorted()
-        if (indices.isNotEmpty()) entries["I"] = io.github.yuroyami.kitepdf.core.parser.PdfArray(indices.map { PdfInt(it.toLong()) })
-        val selection = io.github.yuroyami.kitepdf.PdfChoiceSelection(indices, unresolvedValues = values.filter { optionIndex(field, it) < 0 })
-        val da = FieldAppearance.parseDA(field.defaultAppearance)
-        val (fontRef, metrics) = appearanceFont(da)
-        val label = field.choiceOptions.firstOrNull { it.index in selection.indices }?.label ?: values.first()
-        writeFieldValue(field, fieldRef, buttonWidgets(field), entries) { w, h, widget ->
-            io.github.yuroyami.kitepdf.render.ChoiceAppearance.build(field, selection, widget, w, h, base, acroFormDict())
-                ?: FieldAppearance.build(label, w, h, da, fontRef, metrics = metrics, look = FieldAppearance.lookOf(widget, base, field.flags, null))
+    /**
+     * Stores what the reader changed in [state], such as the form state of the viewer, and returns the
+     * names of the fields that it did not store (#1109): a password field, whose value ISO 32000-1, 12.7.4.3,
+     * Table 228 advises never to keep in a file, and a value that its field cannot hold. A text field shows
+     * the text that a format script made of its value, as the viewer does. [font] draws the values, as in
+     * [setTextFieldValue].
+     */
+    public fun applyFormState(state: io.github.yuroyami.kitepdf.PdfFormState, font: PdfTextFont? = null): List<String> {
+        val skipped = ArrayList<String>()
+        for (name in state.changedFields) {
+            val field = base.formField(name)
+            val stored = field != null && (field.flags and FieldAppearance.PASSWORD == 0 || field.type != PdfFormField.FieldType.Text) && runCatching {
+                when (field.type) {
+                    PdfFormField.FieldType.Text -> setText(field, state.value(name) ?: "", state.formattedValue(name), font)
+                    PdfFormField.FieldType.Button -> setButtonValue(field, state.value(name)?.takeIf { it.isNotEmpty() } ?: "Off")
+                    PdfFormField.FieldType.Choice -> setChoiceSelection(field, requireNotNull(state.choiceSelection(name)), font)
+                    else -> throw IllegalArgumentException("a ${field.type} field takes no value")
+                }
+            }.isSuccess
+            if (!stored) skipped += name
         }
-        clearNeedAppearances()
+        return skipped
     }
 
     /* ─── Flattening (#949) ──────────────────────────────────────────────── */
 
-    /** [flatten] on every page of the document. */
+    /** [flatten] on every page that the document has now, the ones that this editor added too (#1096). */
     public fun flatten(mode: FlattenMode = FlattenMode.Print, widgetsOnly: Boolean = false) {
-        for (page in base.pages) flatten(page, mode, widgetsOnly)
+        for (ref in currentOrder().distinct()) flatten(ref, mode, widgetsOnly)
     }
 
     /**
@@ -665,16 +763,22 @@ public class PdfEditor internal constructor(
      * value rather than from its stored appearance (12.7.2). An annotation that has no appearance
      * stays on the page, since nothing would draw it.
      *
+     * An annotation of a layer (`/OC`) stays on that layer, so it shows when the layer does (#1095).
+     *
      * A widget that goes takes its field with it, as a redaction does, and a form left with no
      * field loses `/AcroForm`.
      */
-    public fun flatten(page: PdfPage, mode: FlattenMode = FlattenMode.Print, widgetsOnly: Boolean = false) {
-        val ref = pageReference(page)
+    public fun flatten(page: PdfPage, mode: FlattenMode = FlattenMode.Print, widgetsOnly: Boolean = false): Unit =
+        flatten(pageReference(page), mode, widgetsOnly)
+
+    /** The same for the page [page] names, such as one that [appendPage] or [graftPage] made (#1096). */
+    public fun flatten(page: PdfReference, mode: FlattenMode = FlattenMode.Print, widgetsOnly: Boolean = false) {
+        val ref = page
         val pageDict = effectivePageDict(ref)
         val annots = runCatching { pageDict.getArray("Annots", effective) }.getOrNull()?.items ?: return
-        val rotation = shownRotation(page, pageDict)
-        val needs = runCatching { base.acroForm?.needAppearances == true }.getOrDefault(false)
-        val resources = LinkedHashMap(effectiveResources(ref, page)?.map ?: emptyMap())
+        val rotation = shownRotation(ref, pageDict)
+        val needs = needsAppearances
+        val resources = LinkedHashMap(effectiveResources(ref)?.map ?: emptyMap())
         val xobjects = LinkedHashMap((resources["XObject"]?.resolve(effective) as? PdfDictionary)?.map ?: emptyMap())
         val drawn = StringBuilder()
         val kept = ArrayList<PdfObject>()
@@ -698,7 +802,8 @@ public class PdfEditor internal constructor(
                 else -> flags and FLAG_NOVIEW == 0
             }
             if (!selected) { kept += item; continue }
-            val appearance = flattenAppearance(annot, dict, needs)
+            val current = (item as? PdfReference)?.objectNumber in drawnFields
+            val appearance = flattenAppearance(annot, dict, needs && !current)
             if (appearance == null) {
                 // A state-keyed appearance whose /AS names no entry draws nothing, and goes; one with none at all stays.
                 if (dict.getDict("AP", effective)?.get("N")?.resolve(effective) is PdfDictionary) {
@@ -738,10 +843,8 @@ public class PdfEditor internal constructor(
     /** The appearance [flatten] draws for [annot], as an indirect stream, or null when it has none. */
     private fun flattenAppearance(annot: io.github.yuroyami.kitepdf.PdfAnnotation, dict: PdfDictionary, needs: Boolean): PdfReference? {
         if (needs && annot.subtype == io.github.yuroyami.kitepdf.PdfAnnotation.Subtype.Widget) {
-            val type = FieldAppearance.fieldTypeOf(dict, effective)
-            if (type == "Tx" || type == "Ch") {
-                FieldAppearance.synthesize(dict, annot.rect.width, annot.rect.height, effective, acroFormDict())?.let { return addObject(it) }
-            }
+            // A value that no standard font has the letters of keeps the look it has, or stays in the form (#1092).
+            FieldAppearance.fromValue(dict, annot.rect.width, annot.rect.height, effective, acroFormDict())?.let { return addObject(it) }
         }
         val n = dict.getDict("AP", effective)?.get("N") ?: return null
         val chosen = when (val resolved = n.resolve(effective)) {
@@ -749,16 +852,31 @@ public class PdfEditor internal constructor(
             is PdfDictionary -> dict.getName("AS")?.let { resolved[it] } ?: return null
             else -> return null
         }
-        return when (chosen) {
-            is PdfReference -> chosen.takeIf { effectiveObject(it.objectNumber) is PdfStream }
-            is PdfStream -> addObject(chosen)
-            else -> null
+        val stream = chosen.resolve(effective) as? PdfStream ?: return null
+        // `Do` knows a form by its /Subtype, and needs its /BBox (8.10.2, Table 95), which an appearance
+        // draws without. The layer of the annotation goes onto the form too (8.11.3.3; #1094, #1095).
+        val layer = dict["OC"]?.takeIf { it.resolve(effective) is PdfDictionary }
+        if (chosen is PdfReference && layer == null && stream.dict.getName("Subtype") == "Form" && "BBox" in stream.dict) return chosen
+        val entries = LinkedHashMap(stream.dict.map)
+        entries["Type"] = PdfName("XObject")
+        entries["Subtype"] = PdfName("Form")
+        if ("BBox" !in entries) entries["BBox"] = rectToArray(KiteRectangle(0.0, 0.0, annot.rect.width, annot.rect.height))
+        if (layer != null && "OC" in entries) {
+            // The form has a layer of its own, and one entry holds one layer, so a second form around it has the other.
+            val outer = LinkedHashMap(entries.filterKeys { it in FORM_PLACE_KEYS })
+            entries.remove("Matrix")
+            val inner = addObject(PdfStream(PdfDictionary(entries), stream.rawBytes))
+            outer["OC"] = layer
+            outer["Resources"] = PdfDictionary(linkedMapOf("XObject" to PdfDictionary(linkedMapOf("Fm" to inner as PdfObject))))
+            return addObject(PdfStreams.flate("/Fm Do\n".encodeToByteArray(), outer))
         }
+        if (layer != null) entries["OC"] = layer
+        return addObject(PdfStream(PdfDictionary(entries), stream.rawBytes))
     }
 
-    /** How far [page] shows turned now, in `{0, 90, 180, 270}`: [pageDict] holds what this editor changed. */
-    private fun shownRotation(page: PdfPage, pageDict: PdfDictionary): Int {
-        val degrees = (pageDict["Rotate"]?.resolve(effective) as? PdfInt)?.value ?: page.rotation.toLong()
+    /** How far the page [ref] shows turned now, in `{0, 90, 180, 270}`: [pageDict] holds what this editor changed. */
+    private fun shownRotation(ref: PdfReference, pageDict: PdfDictionary): Int {
+        val degrees = pageDict["Rotate"]?.resolve(effective)?.asLongOrNull() ?: basePages[ref.objectNumber]?.rotation?.toLong() ?: 0L
         return (((degrees % 360 + 360) % 360 + 45) / 90 * 90 % 360).toInt()
     }
 
@@ -772,7 +890,35 @@ public class PdfEditor internal constructor(
         updateObject(rootRef, withoutKeys(catalog, listOf("AcroForm")))
     }
 
-    private fun fmtNum(v: Double): String = PdfObjectWriter.formatReal(v)
+    /**
+     * Runs [write], a save, with the fonts staged, and with the form fields off the form whose widgets are only
+     * on pages that left the document. `/AcroForm` leads to a field without its page (ISO 32000-1, 12.7.2), so its
+     * value and its appearance stayed in the file. The objects are as they were afterwards, since the
+     * caller may put the page back in.
+     */
+    private fun withoutFieldsOfRemovedPages(write: () -> ByteArray): ByteArray {
+        stageEmbeddedFonts()
+        val order = currentOrder().mapTo(LinkedHashSet()) { it.objectNumber }
+        fun widgetsOf(page: Long) = runCatching { effectivePageDict(PdfReference(page, 0)).getArray("Annots", effective) }.getOrNull()
+            ?.items.orEmpty().filterIsInstance<PdfReference>()
+            .filter { (effectiveObject(it.objectNumber) as? PdfDictionary)?.getName("Subtype", effective) == "Widget" }
+        val left = originalPlaces.filterNotNull().map { it.objectNumber }.distinct().filter { it !in order }.flatMap(::widgetsOf).distinct()
+        if (left.isEmpty()) return write()
+        val shown = order.flatMapTo(HashSet()) { page -> widgetsOf(page).map { it.objectNumber } }
+        val before = LinkedHashMap(staged)
+        try {
+            val gone = left.filter { it.objectNumber !in shown }
+            // A broken field tree keeps no other field in the file, and no save from being written.
+            runCatching { detachRedactedFields(gone) }.onFailure { for (widget in gone) runCatching { detachRedactedFields(listOf(widget)) } }
+            dropEmptyForm()
+            return write()
+        } finally {
+            staged.clear()
+            staged.putAll(before)
+        }
+    }
+
+    private fun fmtNum(v: Double): String = PdfObjectWriter.formatComputed(v)
 
     /* ─── Form filling ───────────────────────────────────────────────────── */
 
@@ -783,17 +929,32 @@ public class PdfEditor internal constructor(
      * names when the writer can encode for it, a simple font with WinAnsiEncoding, else Helvetica. It is clipped
      * to the field rectangle. It draws over the widget's `/MK` background and border, turns with
      * its `/MK /R`, and puts one character in each cell of a comb field. A value longer than the
-     * field's `/MaxLen` is cut to it. Also clears the form's `/NeedAppearances` flag (if
-     * set) so viewers use the appearance we just generated.
+     * field's `/MaxLen` is cut to it. A form with `/NeedAppearances true` gets new appearances for
+     * its other fields too, and then the flag is cleared, so viewers use what was generated (#1093).
      *
-     * Only `/Tx` (text) fields are supported; buttons/choices come later.
+     * Only `/Tx` (text) fields are supported: see [setButtonValue] and [setChoiceValue] for the others.
      *
      * A password field (`/Ff` bit 14) draws one asterisk a character, never its value, as ISO
      * 32000-1, 12.7.4.3, Table 228 asks. Its `/V` still takes [value], since the caller asked for it;
      * the note to the same entry advises a reader never to store a password, so an app that saves
      * what its reader typed skips such fields (#954).
      */
-    public fun setTextFieldValue(field: PdfFormField, value: String) {
+    public fun setTextFieldValue(field: PdfFormField, value: String): Unit = setTextFieldValue(field, value, null)
+
+    /**
+     * [setTextFieldValue] in a [font] of the app, which the editor embeds, for a value that no standard
+     * font has the letters of, such as Cyrillic, Arabic or Chinese text (#1092).
+     *
+     * With null, or with a font that lacks a letter of the value, the font of the field draws a value that
+     * WinAnsiEncoding can write. A value that it cannot write leaves the field without an appearance and
+     * the form with `/NeedAppearances true`, so that a reader draws the value in a font of its own
+     * (ISO 32000-1, 12.7.2, Table 218). It is never drawn as question marks.
+     */
+    public fun setTextFieldValue(field: PdfFormField, value: String, font: PdfTextFont?): Unit =
+        setText(field, value, shown = null, font)
+
+    /** Stores [value] in the text field and draws [shown], what a format script made of it, or the value. */
+    private fun setText(field: PdfFormField, value: String, shown: String?, font: PdfTextFont?) {
         require(field.type == PdfFormField.FieldType.Text) {
             "setTextFieldValue supports text (/Tx) fields only, not ${field.type}"
         }
@@ -806,21 +967,55 @@ public class PdfEditor internal constructor(
         require(widgets.any { rectOf(it.second) != null }) {
             "Field '${field.fullyQualifiedName}' has no widget /Rect for an appearance"
         }
-
-        val da = FieldAppearance.parseDA(field.defaultAppearance)
-        // A password field draws asterisks, never its value (ISO 32000-1, 12.7.4.3, Table 228, #954).
-        val shown = if ((field.flags and FieldAppearance.PASSWORD) != 0) FieldAppearance.masked(kept) else kept
-        val (fontRef, metrics) = appearanceFont(da)
-        val entries = LinkedHashMap<String, PdfObject>()
+        val entries = LinkedHashMap<String, PdfObject?>()
         entries["V"] = PdfString(PdfText.encodeTextString(kept))
         // A rich text field keeps its rich value in step with the plain one, so a reader that
         // shows the rich value shows the new text too (ISO 32000-1, 12.7.3.4, #204).
         if (field.isRichText) entries["RV"] = PdfString(PdfText.encodeTextString(richBodyOf(kept)))
-        writeFieldValue(field, fieldRef, widgets, entries) { w, h, widget ->
+        val draw = textDrawing(field, shown ?: kept, font)
+        writeFieldValue(field, fieldRef, widgets, entries, draw)
+        valueWritten(field, drawn = draw != null)
+    }
+
+    /** What draws [value] in a widget of the text field [field], or null when no font at hand has its letters. */
+    private fun textDrawing(field: PdfFormField, value: String, font: PdfTextFont?): WidgetDrawing? {
+        // A password field draws asterisks, never its value (ISO 32000-1, 12.7.4.3, Table 228, #954).
+        val shown = if ((field.flags and FieldAppearance.PASSWORD) != 0) FieldAppearance.masked(value) else value
+        val da = FieldAppearance.parseDA(field.defaultAppearance)
+        val face = faceOf(da, font, listOf(shown)) ?: return null
+        return { w, h, widget ->
             val look = FieldAppearance.lookOf(widget, base, field.flags, field.maxLength)
-            FieldAppearance.build(shown, w, h, da, fontRef, field.isMultiline, field.quadding, metrics, look)
+            FieldAppearance.build(shown, w, h, da, face.ref, field.isMultiline, field.quadding, face.metrics, look, face.custom)
         }
-        clearNeedAppearances()
+    }
+
+    /** The font that a value draws in: its object, the metrics of a standard font, and the font of the app. */
+    private class FieldFace(val ref: PdfReference, val metrics: StandardFont, val custom: FieldFont? = null)
+
+    /** [font], or else the one that [da] names, the first that has the letters of all of [texts], or null (#1092). */
+    private fun faceOf(da: FieldAppearance.DefaultAppearance, font: PdfTextFont?, texts: List<String>): FieldFace? {
+        if (font != null && (texts.all(FieldFont(font, EmbeddedFontUsage())::draws))) {
+            return embeddedFonts.getOrPut(font.embeddedFont) { EmbeddedUse(allocateReference(), EmbeddedFontUsage()) }
+                .let { FieldFace(it.ref, StandardFont.Helvetica, FieldFont(font, it.usage)) }
+        }
+        if (!texts.all(PdfText::drawable)) return null
+        return appearanceFont(da).let { (ref, metrics) -> FieldFace(ref, metrics) }
+    }
+
+    /** An embedded font of the editor: the number it has from the start, and the glyphs drawn in it so far. */
+    private class EmbeddedUse(val ref: PdfReference, val usage: EmbeddedFontUsage) {
+        var written = -1
+    }
+
+    private val embeddedFonts = LinkedHashMap<EmbeddedFont, EmbeddedUse>()
+
+    /** Stages the fonts of [embeddedFonts] with the glyphs that the appearances use. A save calls it first. */
+    private fun stageEmbeddedFonts() {
+        for ((font, use) in embeddedFonts) {
+            if (use.written == use.usage.usedGids.size) continue
+            FontEmbedder.embed(font, use.usage, { allocateReference().objectNumber }, use.ref.objectNumber) { n, obj -> updateObject(PdfReference(n, 0), obj) }
+            use.written = use.usage.usedGids.size
+        }
     }
 
     /**
@@ -833,25 +1028,78 @@ public class PdfEditor internal constructor(
         field: PdfFormField,
         fieldRef: PdfReference,
         widgets: List<Pair<PdfReference, PdfDictionary>>,
-        entries: Map<String, PdfObject>,
-        draw: (width: Double, height: Double, widget: PdfDictionary) -> PdfStream,
+        entries: Map<String, PdfObject?>,
+        draw: WidgetDrawing?,
     ) {
+        fun withEntries(dict: PdfDictionary) = LinkedHashMap(dict.map).apply {
+            for ((key, value) in entries) if (value == null) remove(key) else put(key, value)
+        }
         var merged = false
         for ((ref, widget) in widgets) {
-            val ap = rectOf(widget)?.let { r ->
-                PdfDictionary(linkedMapOf("N" to (addObject(draw(abs(r[2] - r[0]), abs(r[3] - r[1]), widget)) as PdfObject)))
-            }
-            if (ref == fieldRef) {
-                val d = LinkedHashMap(field.fieldDict.map)
-                d.putAll(entries)
-                if (ap != null) d["AP"] = ap
-                updateObject(fieldRef, PdfDictionary(d))
-                merged = true
-            } else if (ap != null) {
-                updateObject(ref, withEntry(widget, "AP", ap))
+            val rect = rectOf(widget)
+            val d = if (ref == fieldRef) withEntries(field.fieldDict).also { merged = true } else LinkedHashMap(widget.map)
+            if (draw == null) d.remove("AP")
+            else if (rect != null) d["AP"] = PdfDictionary(linkedMapOf("N" to addObject(draw(abs(rect[2] - rect[0]), abs(rect[3] - rect[1]), widget)) as PdfObject))
+            if (d != widget.map) updateObject(ref, PdfDictionary(d))
+        }
+        if (!merged) updateObject(fieldRef, PdfDictionary(withEntries(field.fieldDict)))
+    }
+
+    /** The fields and widgets whose appearances this editor saw to, and those whose value no font at hand could draw. */
+    private val drawnFields = HashSet<Long>()
+    internal val undrawnFields = HashSet<Long>()
+    private var othersDrawn = false
+
+    /**
+     * Sets `/NeedAppearances` after the value of [field] was stored. It tells a reader whether to make the
+     * appearances of all the fields (ISO 32000-1, 12.7.2, Table 218), so it goes to false only when every
+     * field has a current one. A form that came with true can hold old appearances, so the first value that
+     * the editor stores draws the other fields too, from their own values (#1093).
+     */
+    private fun valueWritten(field: PdfFormField, drawn: Boolean) {
+        fun mark(field: PdfFormField, drawn: Boolean) {
+            val numbers = (buttonWidgets(field).map { it.first } + listOfNotNull(field.fieldReference)).map { it.objectNumber }
+            drawnFields += numbers
+            if (drawn) undrawnFields -= numbers.toSet() else undrawnFields += numbers
+        }
+        mark(field, drawn)
+        val asked = needsAppearances
+        // The editor's own flag says nothing about the other fields.
+        if (asked && !othersDrawn && runCatching { base.acroForm?.needAppearances == true }.getOrDefault(false)) {
+            othersDrawn = true
+            for (other in base.formFields) {
+                val ref = other.fieldReference ?: continue
+                // What the editor changed itself, as a redaction does, no longer has the value of the file.
+                if (ref.objectNumber in drawnFields || ref.objectNumber in staged || other.widgets.any { it.reference?.objectNumber in staged }) continue
+                mark(other, runCatching { redraw(other, ref) }.getOrDefault(true))
             }
         }
-        if (!merged) updateObject(fieldRef, PdfDictionary(LinkedHashMap(field.fieldDict.map).apply { putAll(entries) }))
+        if (undrawnFields.isEmpty()) clearNeedAppearances() else if (!asked) changeForm { it["NeedAppearances"] = PdfBoolean(true) }
+    }
+
+    /** Draws the value that [field] has, and returns false when no font at hand has its letters. */
+    private fun redraw(field: PdfFormField, ref: PdfReference): Boolean {
+        val widgets = buttonWidgets(field)
+        when (field.type) {
+            PdfFormField.FieldType.Text -> {
+                if (field.isRichText && field.fieldDict["RV"] != null) {
+                    writeFieldValue(field, ref, widgets, emptyMap()) { w, h, widget ->
+                        FieldAppearance.synthesize(widget, w, h, base, acroFormDict()) ?: PdfStreams.flate(ByteArray(0), emptyMap())
+                    }
+                    return true
+                }
+                val draw = textDrawing(field, field.value ?: "", null) ?: return false
+                writeFieldValue(field, ref, widgets, emptyMap(), draw)
+            }
+            PdfFormField.FieldType.Choice -> {
+                val draw = choiceDrawing(field, field.choiceSelection, null) ?: return false
+                writeFieldValue(field, ref, widgets, emptyMap(), draw)
+            }
+            // The state that /V names shows, and a state without an appearance gets one. A push button has no value.
+            PdfFormField.FieldType.Button -> if ((field.flags and (1 shl 16)) == 0) field.value?.takeIf { it.isNotEmpty() }?.let { storeButtonValue(field, it) }
+            else -> {}
+        }
+        return true
     }
 
     /** [value] as the XHTML body of a rich text value, one paragraph a line, with no style of its own. */
@@ -879,6 +1127,11 @@ public class PdfEditor internal constructor(
         require(field.type == PdfFormField.FieldType.Button) {
             "setButtonValue supports button (/Btn) fields only, not ${field.type}"
         }
+        storeButtonValue(field, exportValue)
+        valueWritten(field, drawn = true)
+    }
+
+    private fun storeButtonValue(field: PdfFormField, exportValue: String) {
         val fieldRef = field.fieldReference
             ?: throw IllegalArgumentException("Field '${field.fullyQualifiedName}' has no indirect reference")
 
@@ -930,7 +1183,6 @@ public class PdfEditor internal constructor(
             put(wref, wdict, "AS", PdfName(asName))
         }
         for ((_, e) in pending) updateObject(e.first, PdfDictionary(e.second))
-        clearNeedAppearances()
     }
 
     /**
@@ -948,31 +1200,69 @@ public class PdfEditor internal constructor(
      * sets `/I` (selected index) when the value is found in `/Opt`, and
      * regenerates the widget appearance so the selection is visible.
      */
-    public fun setChoiceValue(field: PdfFormField, value: String) {
+    public fun setChoiceValue(field: PdfFormField, value: String): Unit = setChoiceValue(field, value, null)
+
+    /** [setChoiceValue] in a [font] of the app, as [setTextFieldValue] takes one (#1092). */
+    public fun setChoiceValue(field: PdfFormField, value: String, font: PdfTextFont?): Unit = setChoiceValues(field, listOf(value), font)
+
+    /**
+     * Sets a choice field to [selection], such as [PdfFormState.choiceSelection] gives, with all the
+     * options of a list box that the reader chose (#1109): `/V` their export values, an array when there are
+     * several, and `/I` their indices (ISO 32000-1, 12.7.4.4, Table 231). An empty selection takes both out.
+     * Throws [IllegalArgumentException] for a selection that the field cannot hold, as
+     * [PdfFormField.validateChoiceSelection] says.
+     */
+    public fun setChoiceSelection(field: PdfFormField, selection: io.github.yuroyami.kitepdf.PdfChoiceSelection, font: PdfTextFont? = null) {
+        require(field.type == PdfFormField.FieldType.Choice) { "setChoiceSelection supports choice (/Ch) fields only, not ${field.type}" }
+        val valid = requireNotNull(field.validateChoiceSelection(selection)) { "Field '${field.fullyQualifiedName}' cannot hold that selection" }
+        val exports = field.choiceOptions.filter { it.index in valid.indices }.map { it.exportValue }
+        storeChoice(field, valid, valid.freeText?.let(::listOf) ?: exports, font)
+    }
+
+    /** Sets a choice field to [values], one or more: each the export value or the text of an option, or any other string. */
+    private fun setChoiceValues(field: PdfFormField, values: List<String>, font: PdfTextFont?) {
         require(field.type == PdfFormField.FieldType.Choice) {
             "setChoiceValue supports choice (/Ch) fields only, not ${field.type}"
         }
+        val selection = values.singleOrNull()?.let { field.choiceSelectionForValue(it) } ?: io.github.yuroyami.kitepdf.PdfChoiceSelection(
+            values.map { optionIndex(field, it) }.filter { it >= 0 }.distinct().sorted(),
+            unresolvedValues = values.filter { optionIndex(field, it) < 0 },
+        )
+        storeChoice(field, selection, values, font)
+    }
+
+    private fun storeChoice(field: PdfFormField, selection: io.github.yuroyami.kitepdf.PdfChoiceSelection, values: List<String>, font: PdfTextFont?) {
         val fieldRef = field.fieldReference
             ?: throw IllegalArgumentException("Field '${field.fullyQualifiedName}' has no indirect reference")
-        val entries = LinkedHashMap<String, PdfObject>()
-        entries["V"] = PdfString(PdfText.encodeTextString(value))
-        // /I selected-index, when the value is one of /Opt.
-        val selectedIndex = optionIndex(field, value)
-        if (selectedIndex >= 0) entries["I"] = io.github.yuroyami.kitepdf.core.parser.PdfArray(listOf(PdfInt(selectedIndex.toLong())))
+        val strings = values.map { PdfString(PdfText.encodeTextString(it)) }
+        val entries = linkedMapOf<String, PdfObject?>(
+            "V" to when (strings.size) {
+                0 -> null
+                1 -> strings[0]
+                else -> io.github.yuroyami.kitepdf.core.parser.PdfArray(strings)
+            },
+            // An index that the file had goes, since it names the options that were selected before.
+            "I" to selection.indices.takeIf { it.isNotEmpty() }?.let { all -> io.github.yuroyami.kitepdf.core.parser.PdfArray(all.map { PdfInt(it.toLong()) }) },
+        )
+        val draw = choiceDrawing(field, selection, font)
+        writeFieldValue(field, fieldRef, buttonWidgets(field), entries, draw)
+        valueWritten(field, drawn = draw != null)
+    }
 
-        // Build the appearance of each widget (same path as a text field shows its value).
-        val da = FieldAppearance.parseDA(field.defaultAppearance)
-        val (fontRef, metrics) = appearanceFont(da)
+    /** What draws [selection] in a widget of the choice field [field], or null when no font at hand has its letters. */
+    private fun choiceDrawing(field: PdfFormField, selection: io.github.yuroyami.kitepdf.PdfChoiceSelection, font: PdfTextFont?): WidgetDrawing? {
         // ISO 32000-1, 12.7.4.4: /V holds the export value, but the widget shows the option's text,
-        // and a list box shows its rows with the selected one highlighted (#700).
-        val selection = field.choiceSelectionForValue(value)
-            ?: io.github.yuroyami.kitepdf.PdfChoiceSelection(emptyList(), unresolvedValues = listOf(value))
-        val label = field.choiceOptions.firstOrNull { it.index in selection.indices }?.label ?: value
-        writeFieldValue(field, fieldRef, buttonWidgets(field), entries) { w, h, widget ->
-            val combo = { FieldAppearance.build(label, w, h, da, fontRef, metrics = metrics, look = FieldAppearance.lookOf(widget, base, field.flags, null)) }
-            if (field.isCombo) combo() else io.github.yuroyami.kitepdf.render.ChoiceAppearance.build(field, selection, widget, w, h, base, acroFormDict()) ?: combo()
+        // and a list box shows its rows with the selected ones highlighted (#700).
+        val label = selection.freeText ?: field.choiceOptions.firstOrNull { it.index in selection.indices }?.label
+            ?: selection.unresolvedValues.firstOrNull() ?: ""
+        val da = FieldAppearance.parseDA(field.defaultAppearance)
+        val face = faceOf(da, font, if (field.isCombo) listOf(label) else field.choiceOptions.map { it.label } + selection.unresolvedValues) ?: return null
+        return { w, h, widget ->
+            val rows = if (field.isCombo) null else io.github.yuroyami.kitepdf.render.ChoiceAppearance.build(
+                field, selection, widget, w, h, base, acroFormDict(), face.custom, face.ref.takeIf { face.custom != null },
+            )
+            rows ?: FieldAppearance.build(label, w, h, da, face.ref, metrics = face.metrics, look = FieldAppearance.lookOf(widget, base, field.flags, null), custom = face.custom)
         }
-        clearNeedAppearances()
     }
 
     /**
@@ -1033,8 +1323,12 @@ public class PdfEditor internal constructor(
     /** The font a field appearance draws in, as an indirect object, and the metrics it is measured with. */
     private fun appearanceFont(da: FieldAppearance.DefaultAppearance): Pair<PdfReference, StandardFont> {
         val font = FieldAppearance.fontOf(da.fontName, acroFormDict(), effective)
-        return (font.resource as? PdfReference ?: addObject(font.resource)) to font.metrics
+        (font.resource as? PdfReference)?.let { return it to font.metrics }
+        return standardFontRefs.getOrPut(font.metrics) { addObject(font.resource) } to font.metrics
     }
+
+    /** The standard fonts that the appearances of this editor share. */
+    private val standardFontRefs = LinkedHashMap<StandardFont, PdfReference>()
 
     private fun acroFormDict(): PdfDictionary? {
         val rootRef = (trailerOverrides["Root"] ?: base.trailer["Root"]) as? PdfReference ?: return null
@@ -1089,7 +1383,7 @@ public class PdfEditor internal constructor(
             val text = when (val e = entry.resolve(base)) {
                 is PdfString -> e.asText()
                 is io.github.yuroyami.kitepdf.core.parser.PdfArray ->
-                    (e.getOrNull(0) as? PdfString)?.asText() ?: (e.getOrNull(1) as? PdfString)?.asText()
+                    (e.getOrNull(0)?.resolve(base) as? PdfString)?.asText() ?: (e.getOrNull(1)?.resolve(base) as? PdfString)?.asText()
                 else -> null
             }
             if (text == value) return i
@@ -1108,7 +1402,7 @@ public class PdfEditor internal constructor(
         val acroRef = catalog["AcroForm"] as? PdfReference
         val acro = (if (acroRef != null) effectiveObject(acroRef.objectNumber) else catalog["AcroForm"])
             as? PdfDictionary ?: return
-        if ((acro["NeedAppearances"] as? PdfBoolean)?.value != true) return
+        if (acro.getBoolean("NeedAppearances", base) != true) return
         val cleared = withEntry(acro, "NeedAppearances", PdfBoolean(false))
         if (acroRef != null) {
             updateObject(acroRef, cleared)
@@ -1122,16 +1416,28 @@ public class PdfEditor internal constructor(
     /** Tracked page order, seeded from the base document on first structural op. */
     private var pageOrderState: MutableList<PdfReference>? = null
 
+    /**
+     * The reference in the page order that stands for each page of the opened document. Each is an
+     * object of its own, so two places that name one page (ISO 32000-1, 7.7.3) stay apart by identity
+     * after other pages went (#1159).
+     */
+    private val originalPlaces: List<PdfReference?> by lazy {
+        base.pages.map { page -> page.reference?.let { PdfReference(it.objectNumber, it.generation) } }
+    }
+
     private fun currentOrder(): MutableList<PdfReference> =
-        pageOrderState ?: base.pages.mapNotNull { it.reference }.toMutableList().also { pageOrderState = it }
+        pageOrderState ?: originalPlaces.filterNotNullTo(ArrayList()).also { pageOrderState = it }
 
     /**
      * Set the page `/Rotate` (clockwise, must be a multiple of 90). Normalised to
      * 0/90/180/270.
      */
-    public fun rotatePage(page: PdfPage, degrees: Int) {
+    public fun rotatePage(page: PdfPage, degrees: Int): Unit = rotatePage(pageReference(page), degrees)
+
+    /** The same for the page [page] names, such as one that [appendPage] or [graftPage] made (#1096). */
+    public fun rotatePage(page: PdfReference, degrees: Int) {
         require(degrees % 90 == 0) { "Rotation must be a multiple of 90, got $degrees" }
-        val ref = pageReference(page)
+        val ref = page
         val norm = ((degrees % 360) + 360) % 360
         updateObject(ref, withEntry(effectivePageDict(ref), "Rotate", PdfInt(norm.toLong())))
     }
@@ -1145,7 +1451,12 @@ public class PdfEditor internal constructor(
      */
     public fun setPageOrder(orderedPageRefs: List<PdfReference>) {
         require(orderedPageRefs.isNotEmpty()) { "A document must have at least one page" }
-        changePageOrder { it.clear(); it.addAll(orderedPageRefs) }
+        changePageOrder { order ->
+            order.clear()
+            // The n-th mention of a page is its n-th place in the document.
+            val places = originalPlaces.filterNotNull().groupBy { it }.mapValues { it.value.iterator() }
+            orderedPageRefs.mapTo(order) { ref -> places[ref]?.takeIf { it.hasNext() }?.next() ?: ref }
+        }
     }
 
     /**
@@ -1155,20 +1466,31 @@ public class PdfEditor internal constructor(
      * at the next page operation (#736).
      */
     private inline fun changePageOrder(change: (MutableList<PdfReference>) -> Unit) {
-        val next = currentOrder().toMutableList()
+        val before = currentOrder().toList()
+        val next = before.toMutableList()
         change(next)
         require(next.isNotEmpty()) { "Cannot remove the last page" }
         base.catalog.getRef("Pages")
             ?: throw IllegalStateException("Catalog /Pages is not an indirect reference; cannot reorganise pages")
         pageOrderState = next
         applyPageOrder()
+        movePageLabels(before, next)
+        grafter.sync(next.mapTo(HashSet()) { it.objectNumber })
     }
 
     /** Remove [page] from the document. */
     public fun removePage(page: PdfPage) {
         val target = page.reference?.objectNumber
             ?: throw IllegalArgumentException("Page ${page.index} has no indirect reference")
-        changePageOrder { order -> order.removeAll { it.objectNumber == target } }
+        // The page tree may name one page more than once (ISO 32000-1, 7.7.3), and only the place of
+        // this one goes (#1159). Without it, a mention that is no place of the document goes, such as
+        // one that [insertPageAt] added.
+        val own = originalPlaces.getOrNull(page.index)
+        changePageOrder { order ->
+            var at = order.indexOfFirst { it === own }
+            if (at < 0) at = order.indexOfLast { ref -> ref.objectNumber == target && originalPlaces.none { it === ref } }
+            if (at >= 0) order.removeAt(at)
+        }
     }
 
     /** Append a page deep-copied from [source] (see [graftPage]); returns its new ref. */
@@ -1183,9 +1505,18 @@ public class PdfEditor internal constructor(
         changePageOrder { order -> order.add(position.coerceIn(0, order.size), pageRef) }
     }
 
-    /** Append every page of [source] to this document (cross-document merge). */
-    public fun mergeDocument(source: PdfDocument) {
-        val refs = source.pages.indices.map { graftPage(source, it) }
+    /**
+     * Appends every page of [source] to this document, as [graftPage] copies each. A link between two
+     * of its pages leads to the copy of that page, and its bookmarks go after the ones of this document.
+     */
+    public fun mergeDocument(source: PdfDocument): Unit = mergeDocument(source, null)
+
+    /**
+     * [mergeDocument] with the bookmarks of [source] below one new bookmark [bookmark], which goes to its
+     * first page. With null they go after the bookmarks of this document, at the top level.
+     */
+    public fun mergeDocument(source: PdfDocument, bookmark: String?) {
+        val refs = grafter.graft(source, source.pages.indices.toList(), outline = true, outlineTitle = bookmark)
         changePageOrder { it.addAll(refs) }
     }
 
@@ -1222,104 +1553,137 @@ public class PdfEditor internal constructor(
     }
 
     /**
-     * Deep-copy one page (and its full transitive object graph: resources, fonts,
-     * content streams, XObjects) from [source] into this editor under fresh object
-     * numbers, returning the new page reference. Inherited `/MediaBox`,
-     * `/Resources`, `/Rotate` are baked onto the copied page so it is
-     * self-contained, and `/Parent` is dropped (set later by [applyPageOrder]).
-     * Mirrors MuPDF's `pdf_graft_page`.
+     * Copies one page of [source], with everything it draws or shows, under fresh object numbers and
+     * returns the reference of the copy. [insertPageAt] puts it into the document. Mirrors MuPDF's
+     * `pdf_graft_page`.
+     *
+     * - Fonts, images and other resources go in once for each source document, however many of its
+     *   pages this editor copies. Each copy of a page has annotations of its own.
+     * - A link or an action that goes to another page of the source, by reference or by name, loses
+     *   its destination. [mergeDocument] keeps the links between the pages it copies.
+     * - The form fields of the page join `/AcroForm` while the page is in the document, with the
+     *   default appearance and the fonts of the form they came from. A top-level name that the target
+     *   uses already gets a number at its end, such as `name_2`, because two fields of one name would
+     *   share a value (ISO 32000-1, 12.7.3.2).
+     * - The layers of the page keep the state that the source gives them (8.11.4).
+     * - The copy is not tagged: the structure tree of the source stays behind (14.7).
      */
-    public fun graftPage(source: PdfDocument, sourceIndex: Int): PdfReference {
-        val page = source.pages.getOrNull(sourceIndex)
-            ?: throw IllegalArgumentException("Source has no page $sourceIndex")
-        val srcPageNum = page.reference?.objectNumber
-            ?: throw IllegalArgumentException("Source page $sourceIndex has no indirect reference")
+    public fun graftPage(source: PdfDocument, sourceIndex: Int): PdfReference = grafter.graft(source, listOf(sourceIndex)).single()
 
-        val effective = graftablePageDict(page)
+    private val grafter by lazy(LazyThreadSafetyMode.NONE) { PageGrafter(this) }
 
-        // The copy holds the page and what it draws or shows, not the rest of the source: no
-        // other page and no page tree node, which a link's destination, an annotation's /P or a
-        // bead reaches, is entered, and a reference to one is copied as null (ISO 32000-1,
-        // 12.3.2.2; #1015). A widget becomes a field of its own, so its field's other widgets,
-        // and their pages, stay behind (12.7.3.1).
-        val otherPages = source.pages.mapNotNull { it.reference?.objectNumber }.filterTo(HashSet()) { it != srcPageNum }
-        val overrides = HashMap<Long, PdfObject>()
-        runCatching { effective.getArray("Annots", source) }.getOrNull()?.forEach { item ->
-            val ref = item as? PdfReference ?: return@forEach
-            val annot = runCatching { source.resolve(ref) }.getOrNull() as? PdfDictionary ?: return@forEach
-            if (annot.getName("Subtype") == "Widget" && annot["Parent"] != null) overrides[ref.objectNumber] = standaloneWidget(annot, source)
-        }
-        fun sourceObject(num: Long): PdfObject? = overrides[num] ?: source.resolve(PdfReference(num, 0))
-        fun outside(num: Long): Boolean {
-            if (num in otherPages) return true
-            val obj = runCatching { source.resolve(PdfReference(num, 0)) }.getOrNull() as? PdfDictionary ?: return false
-            return obj.getName("Type") == "Pages" || obj.getName("Type") == "Catalog"
-        }
+    /** Rewrites `/AcroForm`, or makes one, wherever it is stored. */
+    internal fun changeForm(change: (LinkedHashMap<String, PdfObject>) -> Unit) = changeCatalogDict("AcroForm", change)
 
-        // BFS the source graph, allocating a new number per visited source object.
-        val refMap = HashMap<Long, Long>()
-        val queue = ArrayDeque<Long>()
-        fun enqueue(srcNum: Long) {
-            if (srcNum !in refMap && !outside(srcNum)) { refMap[srcNum] = allocateReference().objectNumber; queue.addLast(srcNum) }
-        }
-        val newPageNum = allocateReference().objectNumber
-        refMap[srcPageNum] = newPageNum
-        collectReferences(effective) { enqueue(it) }
-        while (queue.isNotEmpty()) {
-            val obj = sourceObject(queue.removeFirst()) ?: continue
-            collectReferences(obj) { enqueue(it) }
-        }
+    /** Sets the entry [key] of the catalog. */
+    internal fun setCatalogEntry(key: String, value: PdfObject): Unit =
+        updateObject(catalogRef(), PdfDictionary(currentCatalog().also { it[key] = value }))
 
-        // Stage remapped copies of the page and every reachable object.
-        staged[newPageNum] = Staged(0, remapReferences(effective, refMap))
-        for ((srcNum, newNum) in refMap) {
-            if (newNum == newPageNum) continue
-            val obj = sourceObject(srcNum) ?: continue
-            staged[newNum] = Staged(0, remapReferences(obj, refMap))
-        }
-        return PdfReference(newPageNum, 0)
+    /** Rewrites the dictionary [key] of the catalog, or makes one, wherever it is stored. */
+    internal fun changeCatalogDict(key: String, change: (LinkedHashMap<String, PdfObject>) -> Unit) {
+        val catalog = currentCatalog()
+        val ref = catalog[key] as? PdfReference
+        val dict = LinkedHashMap((catalog[key]?.resolve(effective) as? PdfDictionary)?.map ?: emptyMap())
+        change(dict)
+        if (ref != null) { updateObject(ref, PdfDictionary(dict)); return }
+        catalog[key] = PdfDictionary(dict)
+        updateObject(catalogRef(), PdfDictionary(catalog))
     }
+
+    /** Puts [items] after the last top-level bookmark (ISO 32000-1, 12.3.3), or makes the outline. */
+    internal fun appendOutline(items: List<PageGrafter.Bookmark>) {
+        val catalog = currentCatalog()
+        val old = (catalog["Outlines"]?.resolve(effective) as? PdfDictionary)?.map ?: emptyMap()
+        val root = catalog["Outlines"] as? PdfReference ?: allocateReference()
+        // The last item by /Next, since a damaged /Last would lose the new ones.
+        var last: PdfReference? = null
+        val seen = HashSet<Long>()
+        var at = old["First"] as? PdfReference
+        while (at != null && seen.add(at.objectNumber)) {
+            val item = effectiveObject(at.objectNumber) as? PdfDictionary ?: break
+            if (item["Parent"] != root) updateObject(at, withEntry(item, "Parent", root))
+            last = at
+            at = item["Next"] as? PdfReference
+        }
+        fun write(level: List<PageGrafter.Bookmark>, parent: PdfReference, before: PdfReference?): List<PdfReference> {
+            val refs = level.map { allocateReference() }
+            for ((i, item) in level.withIndex()) {
+                val dict = LinkedHashMap(item.entries.map)
+                dict["Parent"] = parent
+                (refs.getOrNull(i - 1) ?: before)?.let { dict["Prev"] = it }
+                refs.getOrNull(i + 1)?.let { dict["Next"] = it }
+                if (item.children.isNotEmpty()) {
+                    val below = write(item.children, refs[i], null)
+                    dict["First"] = below.first()
+                    dict["Last"] = below.last()
+                    dict["Count"] = PdfInt(if (item.open) item.shown.toLong() else -item.shown.toLong())
+                }
+                updateObject(refs[i], PdfDictionary(dict))
+            }
+            return refs
+        }
+        val added = write(items, root, last)
+        last?.let { updateObject(it, withEntry(effectiveObject(it.objectNumber) as PdfDictionary, "Next", added.first())) }
+        val dict = LinkedHashMap(old)
+        dict["Type"] = PdfName("Outlines")
+        if (last == null) { dict["First"] = added.first(); dict.remove("Count") }
+        dict["Last"] = added.last()
+        val more = items.sumOf { 1 + if (it.open) it.shown else 0 }
+        dict["Count"] = PdfInt((PdfDictionary(dict).getInt("Count") ?: 0L).coerceAtLeast(0L) + more)
+        updateObject(root, PdfDictionary(dict))
+        catalog["Outlines"] = root
+        updateObject(catalogRef(), PdfDictionary(catalog))
+    }
+
+    /** The label of each page that an edit took out, for one that puts it back. */
+    private val removedLabels = HashMap<PdfReference, PageLabelRange>()
 
     /**
-     * [widget] as a field of its own: the field entries it inherits from its `/Parent` chain
-     * (ISO 32000-1, 12.7.3.1, Table 220, and 12.7.3.3) written onto it, its partial names joined
-     * into its full name, and no `/Parent`, so a graft does not pull in the field's other widgets.
+     * Moves the page labels with their pages (ISO 32000-1, 12.4.2; #1105), from the page order
+     * [before] to [after]: a page keeps the label it had, and one of another document takes the label
+     * of its source, or none. MuPDF does the same in `pdf_adjust_page_labels`.
      */
-    private fun standaloneWidget(widget: PdfDictionary, source: PdfDocument): PdfDictionary {
-        val out = LinkedHashMap(widget.map)
-        out.remove("Parent")
-        val names = ArrayList<String>()
-        (widget["T"] as? PdfString)?.asText()?.let(names::add)
-        var parent = runCatching { widget["Parent"]?.resolve(source) }.getOrNull() as? PdfDictionary
-        var depth = 0
-        while (parent != null && depth++ < 32) {
-            for (key in INHERITED_FIELD_KEYS) if (key !in out) parent[key]?.let { out[key] = it }
-            (parent["T"] as? PdfString)?.asText()?.let { names.add(0, it) }
-            parent = runCatching { parent["Parent"]?.resolve(source) }.getOrNull() as? PdfDictionary
+    private fun movePageLabels(before: List<PdfReference>, after: List<PdfReference>) {
+        val catalog = currentCatalog()
+        val labels = catalog["PageLabels"]?.resolve(effective) as? PdfDictionary ?: return
+        val tree = PageLabelTree.parse(labels, effective)
+        val places = HashMap<PdfReference, ArrayDeque<Int>>()
+        for ((i, ref) in before.withIndex()) places.getOrPut(ref) { ArrayDeque() }.addLast(i)
+        val ranges = ArrayList<PageLabelRange>()
+        for ((i, ref) in after.withIndex()) {
+            // A page that has several places keeps the label of its own one.
+            val was = places[ref]?.let { left -> left.indexOfFirst { before[it] === ref }.let { if (it >= 0) left.removeAt(it) else left.removeFirstOrNull() } }
+            val label = (if (was != null) tree.rangeAt(was) else removedLabels[ref] ?: grafter.labelOf(ref.objectNumber)) ?: PageLabelRange(i, null, "", 1)
+            if (ranges.lastOrNull()?.let { it.continuesIn(label, i - it.firstPageIndex) } != true) ranges += label.copy(firstPageIndex = i)
         }
-        if (names.isNotEmpty()) out["T"] = PdfString(PdfText.encodeTextString(names.joinToString(".")))
-        return PdfDictionary(out)
+        for ((page, left) in places) left.firstOrNull()?.let(tree::rangeAt)?.let { removedLabels[page] = it }
+        val ref = catalog["PageLabels"] as? PdfReference ?: allocateReference()
+        updateObject(ref, PdfDictionary(linkedMapOf("Nums" to io.github.yuroyami.kitepdf.core.parser.PdfArray(ranges.flatMap { range ->
+            val dict = LinkedHashMap<String, PdfObject>()
+            range.style?.let { dict["S"] = PdfName(it.code) }
+            if (range.prefix.isNotEmpty()) dict["P"] = text(range.prefix)
+            if (range.style != null && range.start != 1) dict["St"] = PdfInt(range.start.toLong())
+            listOf(PdfInt(range.firstPageIndex.toLong()), PdfDictionary(dict))
+        }))))
+        catalog["PageLabels"] = ref
+        updateObject(catalogRef(), PdfDictionary(catalog))
     }
 
-    /** A self-contained copy of a page dict: inheritance baked in, /Parent removed. */
-    private fun graftablePageDict(page: PdfPage): PdfDictionary {
-        val m = LinkedHashMap(page.dictionary.map)
-        m.remove("Parent")
-        m["Type"] = PdfName("Page")
-        if ("MediaBox" !in m) m["MediaBox"] = rectToArray(page.mediaBox)
-        if ("CropBox" !in m && page.cropBox != page.mediaBox) m["CropBox"] = rectToArray(page.cropBox)
-        if ("Resources" !in m) page.resources?.let { m["Resources"] = it }
-        if ("Rotate" !in m && page.rotation != 0) m["Rotate"] = PdfInt(page.rotation.toLong())
-        return PdfDictionary(m)
-    }
-
-    private fun rectToArray(r: KiteRectangle): io.github.yuroyami.kitepdf.core.parser.PdfArray =
+    internal fun rectToArray(r: KiteRectangle): io.github.yuroyami.kitepdf.core.parser.PdfArray =
         io.github.yuroyami.kitepdf.core.parser.PdfArray(listOf(
             io.github.yuroyami.kitepdf.core.parser.PdfReal(r.left),
             io.github.yuroyami.kitepdf.core.parser.PdfReal(r.bottom),
             io.github.yuroyami.kitepdf.core.parser.PdfReal(r.right),
             io.github.yuroyami.kitepdf.core.parser.PdfReal(r.top),
         ))
+
+    /** The pages of the document as it was opened, by object number. A page that this editor added has its own resources. */
+    private val basePages: Map<Long, PdfPage> by lazy {
+        base.pages.mapNotNull { p -> p.reference?.let { it.objectNumber to p } }.toMap()
+    }
+
+    /** Whether the form asks a reader for new appearances (12.7.2). */
+    private val needsAppearances: Boolean get() = acroFormDict()?.getBoolean("NeedAppearances", effective) == true
 
     /** Effective (staged-or-base) page dictionary for [ref]. */
     private fun effectivePageDict(ref: PdfReference): PdfDictionary =
@@ -1344,14 +1708,14 @@ public class PdfEditor internal constructor(
      * always carries its own `/Resources`; an untouched page may inherit them
      * from an ancestor `/Pages` node, which [PdfPage.resources] already walks.
      */
-    private fun effectiveResources(ref: PdfReference, page: PdfPage): PdfDictionary? =
+    private fun effectiveResources(ref: PdfReference): PdfDictionary? =
         when (val resources = effectivePageDict(ref)["Resources"]) {
             is PdfDictionary -> resources
             // A reference that fails to resolve to a dictionary returns null here,
             // it does not fall back to inheritance like the absent-key case below;
             // every call site already null-checks this result.
             is PdfReference -> effectiveObject(resources.objectNumber) as? PdfDictionary
-            else -> page.resources
+            else -> basePages[ref.objectNumber]?.resources
         }
 
     /* ─── Redaction ──────────────────────────────────────────────────────── */
@@ -1367,10 +1731,12 @@ public class PdfEditor internal constructor(
     private fun unnameUndrawnXObjects(pageRef: PdfReference, pageDict: PdfDictionary, dropped: Set<PdfReference>) {
         if (dropped.isEmpty()) return
         val stillDrawn = HashSet<PdfReference>()
-        for (other in base.pages) {
-            val otherRef = other.reference ?: continue
-            if (otherRef == pageRef) continue
-            val res = runCatching { effectiveResources(otherRef, other) }.getOrNull() ?: continue
+        // The pages of the file, the ones that this editor added, and copies that no place names yet.
+        val others = originalPlaces.filterNotNull().map { it.objectNumber } + currentOrder().map { it.objectNumber } + grafter.copiedPages
+        for (number in others.toSet()) {
+            val otherRef = PdfReference(number, 0)
+            if (number == pageRef.objectNumber) continue
+            val res = runCatching { effectiveResources(otherRef) }.getOrNull() ?: continue
             val xobjects = runCatching { res.getDict("XObject", effective) }.getOrNull() ?: continue
             val named = xobjects.map.filterValues { it is PdfReference && it in dropped }
             if (named.isEmpty()) continue
@@ -1492,7 +1858,11 @@ public class PdfEditor internal constructor(
      * everything up to the matching `Q` is clipped by it (8.5.4) and dropping it
      * would let all of that paint over the rest of the page.
      */
-    public fun redactRegions(page: PdfPage, rectangles: List<KiteRectangle>, images: RedactImages) {
+    public fun redactRegions(page: PdfPage, rectangles: List<KiteRectangle>, images: RedactImages): Unit =
+        redactRegions(pageReference(page), rectangles, images)
+
+    /** The same for the page [page] names, such as one that [appendPage] or [graftPage] made (#1096). */
+    public fun redactRegions(page: PdfReference, rectangles: List<KiteRectangle>, images: RedactImages = RedactImages.Remove) {
         if (rectangles.isEmpty()) return
         redactionImages = images
         // ISO 32000-1, 7.9.5: a rectangle is two opposite corners in EITHER order and
@@ -1501,9 +1871,9 @@ public class PdfEditor internal constructor(
         // get a file they believe is redacted.
         val regions = rectangles.map { it.normalized() }
         beginRedactionCall()
-        val ref = pageReference(page)
+        val ref = page
         val pageDict = effectivePageDict(ref)
-        val pageResources = effectiveResources(ref, page)
+        val pageResources = effectiveResources(ref)
         redactionPageResources = pageResources
         // Split inline images at the renderer's bytes, or a redaction can miss drawn text (#266).
         val ops = ContentStreamParser.parse(effectiveContentBytes(ref), ContentStreamParser.colorSpaces(pageResources, effective))
@@ -1535,7 +1905,28 @@ public class PdfEditor internal constructor(
         // A sequence that lost content loses its replacement text, a named list through a copy (#1008).
         val (marked, markedResources) = stripNamedPropertyLists(pageResources, engine.namedPropertyStrips, applySoftMaskRedaction(filtered, maskRedaction))
         val finalOps = applyFormRedaction(marked, formRedaction)
-        val body = ContentStreamWriter.serialize(finalOps)
+        // Rebuild the page dict: new /Contents, pruned /XObject, filtered /Annots. The thumbnail
+        // is a picture of the page before the redaction (ISO 32000-1, 12.3.4), and page-piece
+        // data belongs to the application that wrote it, which can keep the whole page there
+        // (14.5): the editor cannot redact either, so a redacted page loses both (#1011).
+        var newPage = withoutKeys(pageDict, UNREDACTABLE_KEYS)
+        // Resources may be inherited from an ancestor /Pages node rather than present
+        // on the leaf dict. Bake the effective resources (plus any form clones) onto
+        // the page before pruning so the image XObject entry is actually removed
+        // (pruning a missing local /Resources no-ops and the image stream survives).
+        val resourcesWithClones = withSoftMaskAdditions(withFormAdditions(markedResources, formRedaction) ?: markedResources, maskRedaction, finalOps)
+        if (resourcesWithClones != null) newPage = withEntry(newPage, "Resources", resourcesWithClones)
+        newPage = prunePageResourceXObjects(newPage, engine.droppedImageNames, engine.survivingImageNames)
+        newPage = prunePageResourceXObjects(newPage, formRedaction.droppedNames, namesStillDrawn(finalOps))
+        // A font that only the redacted text used goes, Type 3 glyph pictures and all (#1013).
+        var written = finalOps
+        newPage.getDict("Resources", effective)?.let { res ->
+            val pruned = withoutUnpaintedPatterns(withoutUnshownFonts(res, finalOps, keepAll = lendsFonts(res)), finalOps, engine.tilingPatternNames)
+            val (ops, left) = withoutTfOfPrunedFonts(finalOps, res, pruned)
+            if (left != null && left !== res) newPage = withEntry(newPage, "Resources", left)
+            written = ops
+        }
+        val body = ContentStreamWriter.serialize(written)
 
         val out = ByteArrayBuilder(body.size + 64)
         // The boxes go in default user space, whatever q and Q the content leaves unbalanced (#1014).
@@ -1559,25 +1950,7 @@ public class PdfEditor internal constructor(
             out.append(box.encodeToByteArray())
         }
         val streamRef = addObject(PdfStreams.flate(out.toByteArray()))
-
-        // Rebuild the page dict: new /Contents, pruned /XObject, filtered /Annots. The thumbnail
-        // is a picture of the page before the redaction (ISO 32000-1, 12.3.4), and page-piece
-        // data belongs to the application that wrote it, which can keep the whole page there
-        // (14.5): the editor cannot redact either, so a redacted page loses both (#1011).
-        var newPage = withEntry(withoutKeys(pageDict, UNREDACTABLE_KEYS), "Contents", streamRef)
-        // Resources may be inherited from an ancestor /Pages node rather than present
-        // on the leaf dict. Bake the effective resources (plus any form clones) onto
-        // the page before pruning so the image XObject entry is actually removed
-        // (pruning a missing local /Resources no-ops and the image stream survives).
-        val resourcesWithClones = withSoftMaskAdditions(withFormAdditions(markedResources, formRedaction) ?: markedResources, maskRedaction, finalOps)
-        if (resourcesWithClones != null) newPage = withEntry(newPage, "Resources", resourcesWithClones)
-        newPage = prunePageResourceXObjects(newPage, engine.droppedImageNames, engine.survivingImageNames)
-        newPage = prunePageResourceXObjects(newPage, formRedaction.droppedNames, namesStillDrawn(finalOps))
-        // A font that only the redacted text used goes, Type 3 glyph pictures and all (#1013).
-        newPage.getDict("Resources", effective)?.let { res ->
-            val pruned = withoutUnpaintedPatterns(withoutUnshownFonts(res, finalOps, keepAll = lendsFonts(res)), finalOps, engine.tilingPatternNames)
-            if (pruned != null && pruned !== res) newPage = withEntry(newPage, "Resources", pruned)
-        }
+        newPage = withEntry(newPage, "Contents", streamRef)
         // The images whose Do went, and the forms whose Do now names a redacted copy, which a shared
         // or inherited resource dictionary still names (#1010, #1007).
         val drawnNow = namesStillDrawn(finalOps)
@@ -1587,7 +1960,7 @@ public class PdfEditor internal constructor(
             pageResources?.getDict("XObject", effective)?.get(name) as? PdfReference
         }.toSet()
         val droppedAnnots = ArrayList<PdfReference>()
-        newPage = pruneIntersectingAnnots(newPage, shownRotation(page, pageDict), regions, droppedAnnots)
+        newPage = pruneIntersectingAnnots(newPage, shownRotation(ref, pageDict), regions, droppedAnnots)
         // Stage the page first: what follows reads effective objects, and a widget's
         // field is only reachable through the /Annots this call just rewrote.
         updateObject(ref, newPage)
@@ -1674,7 +2047,7 @@ public class PdfEditor internal constructor(
      */
     private val redactedRegionsByPage = LinkedHashMap<Long, MutableList<KiteRectangle>>()
 
-    private fun fmt(d: Double): String = PdfObjectWriter.formatReal(d)
+    private fun fmt(d: Double): String = PdfObjectWriter.formatComputed(d)
 
     private fun pageReference(page: PdfPage): PdfReference = page.reference
         ?: throw IllegalArgumentException("Page ${page.index} has no indirect reference and cannot be edited")
@@ -1705,6 +2078,10 @@ public class PdfEditor internal constructor(
             "Redaction was staged; call saveRewritten() instead. An incremental save " +
                 "would leave the original, unredacted content recoverable in the file."
         }
+        return withoutFieldsOfRemovedPages(::incrementalSave)
+    }
+
+    private fun incrementalSave(): ByteArray {
         if (staged.isEmpty() && trailerOverrides.isEmpty()) return base.bytes
 
         val out = ByteArrayBuilder(incrementalSaveCapacity(base.fileSize))
@@ -1728,7 +2105,9 @@ public class PdfEditor internal constructor(
             // needs them encrypted with its own parameters on the way out.
             append(num, s.generation, encryptor?.encryptIndirect(num, s.generation, s.value) ?: s.value)
         }
-        if (base.isRepaired) {
+        // Read once: a lookup may correct the table meanwhile, and the entries and the trailer must agree (#1169).
+        val repaired = base.isRepaired
+        if (repaired) {
             // The encryption dictionary is never encrypted, wherever a broken file keeps it.
             val encryptNum = (base.trailer["Encrypt"] as? PdfReference)?.objectNumber
             for ((num, entry) in base.xref.entries.sortedBy { it.key }) {
@@ -1747,7 +2126,7 @@ public class PdfEditor internal constructor(
 
         val xrefOffset = out.size()
         ClassicXrefWriter.write(out, entries)
-        writeTrailer(out, xrefOffset)
+        writeTrailer(out, xrefOffset, repaired)
         return out.toByteArray()
     }
 
@@ -1758,8 +2137,8 @@ public class PdfEditor internal constructor(
      * fills in the objects this section does not list; a repaired file's section lists them
      * all and names none.
      */
-    private fun writeTrailer(out: ByteArrayBuilder, xrefOffset: Int) {
-        val prevXref = if (base.isRepaired) null else XrefParser.findStartXref(base.fileReader())
+    private fun writeTrailer(out: ByteArrayBuilder, xrefOffset: Int, repaired: Boolean) {
+        val prevXref = if (repaired) null else XrefParser.findStartXref(base.fileReader())
         val maxNum = maxOf(
             base.xref.keys.maxOrNull() ?: 0L,
             staged.keys.maxOrNull() ?: 0L,
@@ -1806,11 +2185,11 @@ public class PdfEditor internal constructor(
      * encrypted. False writes every object in clear, with no `/Encrypt`, so the copy opens with
      * no password and loses its permissions.
      */
-    public fun saveRewritten(useObjectStreams: Boolean, keepEncryption: Boolean): ByteArray {
+    public fun saveRewritten(useObjectStreams: Boolean, keepEncryption: Boolean): ByteArray = withoutFieldsOfRemovedPages {
         val (ordered, encryption) = rewritePlan(keepEncryption)
         val remap = HashMap<Long, Long>(ordered.size)
         ordered.forEachIndexed { i, old -> remap[old] = (i + 1).toLong() }
-        return if (useObjectStreams) {
+        if (useObjectStreams) {
             writeWithObjectStreams(ordered, remap, encryption)
         } else {
             writeWithClassicXref(ordered, remap, encryption)
@@ -1831,18 +2210,18 @@ public class PdfEditor internal constructor(
      * one keeps the old first page section in front, and readers then take the file as an
      * ordinary one, as the standard says they must (F.2).
      */
-    public fun saveLinearized(keepEncryption: Boolean = true): ByteArray {
+    public fun saveLinearized(keepEncryption: Boolean = true): ByteArray = withoutFieldsOfRemovedPages {
         val (ordered, encryption) = rewritePlan(keepEncryption)
         val catalog = ((trailerOverrides["Root"] ?: base.trailer["Root"]) as? PdfReference)?.objectNumber
             ?: throw IllegalStateException("Cannot write document with no /Root")
         val info = ((trailerOverrides["Info"] ?: base.trailer["Info"]) as? PdfReference)?.objectNumber
         val objects = LinkedHashMap<Long, PdfObject>()
         for (old in ordered) effectiveObject(old)?.let { objects[old] = it }
-        return LinearizedWriter(
+        LinearizedWriter(
             source = objects,
             catalog = catalog,
             info = info?.takeIf { it in objects },
-            encrypt = { num, obj -> encryption?.encryptor?.encryptIndirect(num, 0, obj) ?: obj },
+            encrypt = { num, obj -> sealed(num, obj, encryption) },
             encryptionDictionary = encryption?.dictionary,
             id = { contents -> rewriteId(encryption, contents) },
         ).write()
@@ -1894,6 +2273,14 @@ public class PdfEditor internal constructor(
     /** What a rewrite of an encrypted document encrypts with, and the encryption dictionary it writes. */
     private class Encryption(val encryptor: io.github.yuroyami.kitepdf.crypto.Encryptor, val dictionary: PdfDictionary, val newId: Boolean = false)
 
+    /** [value] as object [number] of a rewrite: encrypted as [encryption] says, or in clear without it. */
+    private fun sealed(number: Long, value: PdfObject, encryption: Encryption?): PdfObject {
+        // A new security handler has other crypt filters, and a decrypted file none, so no stream may name one.
+        val kept = if (encryption != null && !encryption.newId || base.securityHandler == null) value
+        else io.github.yuroyami.kitepdf.crypto.Encryptor.withoutCryptFilter(value, effective)
+        return encryption?.encryptor?.encryptIndirect(number, 0, kept) ?: kept
+    }
+
     /** The `/ID` of a rewrite: a new one when the key is new, else the first string kept (ISO 32000-1, 14.4). */
     private fun rewriteId(encryption: Encryption?, contents: ByteArray): io.github.yuroyami.kitepdf.core.parser.PdfArray =
         if (encryption?.newId == true) DocumentId.generate(contents) else DocumentId.updated(base.trailer["ID"], { base.fileBytes }, contents)
@@ -1922,7 +2309,7 @@ public class PdfEditor internal constructor(
             xrefEntries.add(ClassicXrefWriter.Entry(newNum, out.size().toLong(), 0))
             out.append("$newNum 0 obj\n".encodeToByteArray())
             val remapped = remapReferences(obj, remap)
-            PdfObjectWriter.writeObject(encryption?.encryptor?.encryptIndirect(newNum, 0, remapped) ?: remapped, out)
+            PdfObjectWriter.writeObject(sealed(newNum, remapped, encryption), out)
             out.append("\nendobj\n".encodeToByteArray())
         }
         val encryptNum = ordered.size + 1L
@@ -1979,7 +2366,7 @@ public class PdfEditor internal constructor(
             entries.add(XRefStreamWriter.XEntry(newNum, 1, out.size().toLong(), 0))
             out.append("$newNum 0 obj\n".encodeToByteArray())
             val remapped = remapReferences(obj, remap)
-            PdfObjectWriter.writeObject(encryptor?.encryptIndirect(newNum, 0, remapped) ?: remapped, out)
+            PdfObjectWriter.writeObject(sealed(newNum, remapped, encryption), out)
             out.append("\nendobj\n".encodeToByteArray())
         }
 
@@ -2056,6 +2443,9 @@ public class PdfEditor internal constructor(
         private const val FLAG_PRINT = 1 shl 2
         private const val FLAG_NOVIEW = 1 shl 5
 
+        /** The entries that place a form XObject, which a form wrapped around it takes over (8.10.2, Table 95). */
+        private val FORM_PLACE_KEYS = setOf("Type", "Subtype", "BBox", "Matrix")
+
         /** Text-showing operators (§9.4.3). */
         val TEXT_SHOW_OPERATORS = setOf("Tj", "TJ", "'", "\"")
 
@@ -2081,6 +2471,9 @@ public class PdfEditor internal constructor(
         val SCRUBBED_FIELD_KEYS = listOf("V", "DV", "RV", "AS", "I", "T", "TU", "TM", "AP")
     }
 }
+
+/** Draws the appearance of a widget as large as its `/Rect`. */
+private typealias WidgetDrawing = (width: Double, height: Double, widget: PdfDictionary) -> PdfStream
 
 /**
  * The first capacity of an incremental save's output: the original file and 1 KiB for the update,

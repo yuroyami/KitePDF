@@ -7,7 +7,6 @@ import io.github.yuroyami.kitepdf.core.parser.PdfInt
 import io.github.yuroyami.kitepdf.core.parser.PdfName
 import io.github.yuroyami.kitepdf.core.parser.PdfReal
 import io.github.yuroyami.kitepdf.core.parser.PdfStream
-import io.github.yuroyami.kitepdf.core.parser.PdfString
 import io.github.yuroyami.kitepdf.core.render.RgbColor
 
 /**
@@ -35,7 +34,10 @@ public data class PdfAnnotation(
     val contents: String,
     /** Border / highlight / underline colour, or null when /C is omitted. */
     val color: RgbColor?,
-    /** Link annotation: URL for /A /URI actions; null otherwise. */
+    /**
+     * Link annotation: the address of a /A /URI action, or null. A relative one is joined to the
+     * catalog's `/URI /Base`; without a base it is as the file has it, such as `guide.html`.
+     */
     val uri: String?,
     /** Parsed `/A` action (typed). `null` when the annotation has no action dict. */
     val action: PdfAction?,
@@ -74,6 +76,25 @@ public data class PdfAnnotation(
     /** The raw dict, for callers that need fields we didn't extract. */
     val raw: PdfDictionary,
 ) {
+
+    /**
+     * The author, the dates, the name and the opacity of the annotation, and the one it answers (ISO
+     * 32000-1, Tables 164 and 170). An entry that the file does not have is null, and the opacity is 1.
+     */
+    public val info: io.github.yuroyami.kitepdf.writer.PdfAnnotationInfo get() = meta
+
+    private var meta = io.github.yuroyami.kitepdf.writer.PdfAnnotationInfo()
+
+    /** The file as [parse] read it, for [attachment]. */
+    internal var file: PdfAttachment? = null
+
+    /**
+     * The file of a [Subtype.FileAttachment] annotation, the paper clip on a page (`/FS`, ISO 32000-1,
+     * 12.5.6.15), or null for any other annotation and for one without a file specification. A
+     * specification that names a file outside the document has the name and no bytes.
+     * [PdfDocument.pageAttachments] lists the files of all pages.
+     */
+    public val attachment: PdfAttachment? get() = file
 
     /** True when the annotation should not be displayed (Hidden or NoView set). */
     val isHidden: Boolean get() = (flags and FLAG_HIDDEN) != 0 || (flags and FLAG_NOVIEW) != 0
@@ -114,13 +135,10 @@ public data class PdfAnnotation(
     public companion object {
 
         public fun parse(dict: PdfDictionary, refs: IndirectResolver): PdfAnnotation {
-            val subtypeName = dict.getName("Subtype") ?: ""
+            val subtypeName = dict.getName("Subtype", refs) ?: ""
             val subtype = parseSubtype(subtypeName)
             val rect = rectOf(dict, refs).rect
-            val contents = when (val c = dict["Contents"]) {
-                is PdfString -> c.asText()
-                else -> ""
-            }
+            val contents = dict.getText("Contents", refs) ?: ""
             val color = (dict.getArray("C", refs))?.let { parseColor(it) }
             val action = PdfAction.parse(dict.getDict("A", refs), refs)
             val uri = (action as? PdfAction.Uri)?.uri ?: legacyUriFallback(dict, refs)
@@ -143,7 +161,10 @@ public data class PdfAnnotation(
                 borderWidth = parseBorderWidth(dict, refs), borderStyle = parseBorderStyle(dict, refs),
                 borderDash = parseBorderDash(dict, refs),
                 additionalActions = PdfWidgetActions.parse(dict, refs), raw = dict,
-            )
+            ).also {
+                it.meta = io.github.yuroyami.kitepdf.writer.PdfAnnotationInfo.of(dict, refs)
+                if (subtype == Subtype.FileAttachment) it.file = PdfAttachment.ofAnnotation(dict, refs)
+            }
         }
 
         /**
@@ -224,7 +245,8 @@ public data class PdfAnnotation(
          */
         private fun legacyUriFallback(dict: PdfDictionary, refs: IndirectResolver): String? {
             val action = dict.getDict("A", refs) ?: return null
-            return (action["URI"] as? PdfString)?.asText()
+            val uri = action.getText("URI", refs) ?: return null
+            return (refs as? PdfDocument)?.webAddress(uri) ?: uri
         }
 
         private fun parseSubtype(name: String): Subtype = when (name) {

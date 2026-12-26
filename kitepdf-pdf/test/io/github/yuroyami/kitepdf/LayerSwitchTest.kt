@@ -54,6 +54,18 @@ class LayerSwitchTest {
     }
 
     @Test
+    fun the_reading_order_follows_a_switched_layer() {
+        val doc = PdfDocument.open(pdf())
+        assertEquals(listOf("Hello"), doc.pages[0].readingOrder().map { it.text })
+        doc.layers = assertNotNull(doc.layers).withVisible("7", true)
+        val fresh = PdfDocument.open(pdf()).also { it.layers = doc.layers }
+        assertEquals(listOf("Bonjour"), doc.pages[0].readingOrder().map { it.text })
+        assertEquals(fresh.pages[0].readingOrder().map { it.text }, doc.pages[0].readingOrder().map { it.text })
+        doc.layers = null
+        assertEquals(listOf("Hello"), doc.pages[0].readingOrder().map { it.text })
+    }
+
+    @Test
     fun a_locked_group_does_not_switch() {
         val oc = assertNotNull(PdfDocument.open(pdf()).layers)
         assertEquals(oc, oc.withVisible("8", false))

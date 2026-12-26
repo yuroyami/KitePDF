@@ -254,8 +254,12 @@ public final class io/github/yuroyami/kitepdf/javascript/PdfScriptRunner$Keystro
 public final class io/github/yuroyami/kitepdf/javascript/SvgScriptRunner : io/github/yuroyami/kitepdf/core/KiteScriptHandler, java/lang/AutoCloseable {
 	public fun <init> (Lio/github/yuroyami/kitepdf/svg/SvgDocument;Lio/github/yuroyami/kitepdf/javascript/EpubScriptPolicy;Lkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function2;)V
 	public synthetic fun <init> (Lio/github/yuroyami/kitepdf/svg/SvgDocument;Lio/github/yuroyami/kitepdf/javascript/EpubScriptPolicy;Lkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function2;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun attach (Lio/github/yuroyami/kitepdf/core/KiteDocument;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun blurControl (Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun chapterOpened (ILkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun chooseOptions (Ljava/lang/String;Ljava/util/List;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun close ()V
+	public fun focusedControl (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun getDocument ()Lio/github/yuroyami/kitepdf/svg/SvgDocument;
 	public final fun getFailures ()Ljava/util/List;
 	public fun getHasTimers ()Z
@@ -265,5 +269,6 @@ public final class io/github/yuroyami/kitepdf/javascript/SvgScriptRunner : io/gi
 	public fun prepare (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun pumpTimers (JLkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun tap (Lio/github/yuroyami/kitepdf/core/KitePage;DDLkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun typeText (Ljava/lang/String;Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 }
 

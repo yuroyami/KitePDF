@@ -25,7 +25,8 @@ internal class StampParts(private val editor: PdfEditor) {
     private val images = HashMap<PdfImage, PdfReference>()
     private val fonts = LinkedHashMap<EmbeddedFont, Embedded>()
 
-    fun image(image: PdfImage): PdfReference = images.getOrPut(image) { PdfReference(ImageObjects.write(image, alloc, emit), 0) }
+    private val profiles = ImageObjects.Profiles()
+    fun image(image: PdfImage): PdfReference = images.getOrPut(image) { PdfReference(ImageObjects.write(image, profiles, alloc, emit), 0) }
 
     fun usage(font: EmbeddedFont): EmbeddedFontUsage = fonts.getOrPut(font) { Embedded() }.usage
 
@@ -41,7 +42,7 @@ internal class StampParts(private val editor: PdfEditor) {
             embedded.top = FontEmbedder.embed(font, embedded.usage, {
                 if (next == embedded.numbers.size) embedded.numbers += alloc()
                 embedded.numbers[next++]
-            }, emit)
+            }, emit = emit)
             embedded.written = used
         }
         return PdfReference(embedded.top!!, 0)

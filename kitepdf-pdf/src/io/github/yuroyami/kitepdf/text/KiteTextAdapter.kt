@@ -23,9 +23,8 @@ import kotlin.math.abs
  * baseline runs left-to-right (all /Rotate 0 and most /Rotate 180 content)
  * the edges are exact glyph boundaries. A baseline that runs up or down the
  * display, such as vertical CJK text or a page turned by /Rotate 90, makes a
- * vertical line with exact y edges. For a reversed baseline the edges are
- * distributed evenly across the line's display box, which keeps every
- * highlight quad inside the correct box at reduced sub-line precision.
+ * vertical line with exact y edges. On a line that stands on its head in the
+ * display the edges fall from right to left, as its glyphs do.
  */
 internal object KiteTextAdapter {
 
@@ -34,7 +33,11 @@ internal object KiteTextAdapter {
 
     private class Ch(val c: Char, val end: Pair<Double, Double>)
 
-    private fun toLine(line: PdfTextLine, display: KiteMatrix): KiteTextLine {
+    private fun toLine(line: PdfTextLine, display: KiteMatrix): KiteTextLine =
+        if (line.isFlipped) uprightLine(line.flipped(), display.concat(KiteMatrix(-1.0, 0.0, 0.0, -1.0, 0.0, 0.0))) else uprightLine(line, display)
+
+    /** [line], whose text runs right or down, or left in right-to-left script. */
+    private fun uprightLine(line: PdfTextLine, display: KiteMatrix): KiteTextLine {
         // Rebuild the text char-by-char, keeping each char's user-space end
         // boundary (its start is the previous entry's end).
         val chars = ArrayList<Ch>()
@@ -47,7 +50,7 @@ internal object KiteTextAdapter {
             val edges = (s.charEdgePoints ?: evenEdges(s)).let { if (left) it.reversed() else it }
             val spanText = if (left) s.text.reversed() else s.text
             if (prev != null) {
-                val gap = if (down) prev.bounds.bottom - s.bounds.top else s.bounds.left - prev.bounds.right
+                val gap = prev.gapTo(s, down)
                 val threshold = kotlin.math.max(
                     StructuredTextTuning.SPACE_GAP_MIN_PT,
                     prev.fontSize * StructuredTextTuning.SPACE_GAP,
@@ -90,6 +93,12 @@ internal object KiteTextAdapter {
         val last = display.transformPoint(lastPt.first, lastPt.second)
         val dx = last.first - first.first
         val dy = last.second - first.second
+        // The lean of the line, by its longest span, since a script at its end stands off the baseline (#1139).
+        val lean = line.spans.maxBy { it.text.length }.takeIf { abs(it.skew ?: 0.0) >= StructuredTextTuning.LEVEL }?.charEdgePoints?.let { points ->
+            val a = display.transformPoint(points.first().first, points.first().second)
+            val b = display.transformPoint(points.last().first, points.last().second)
+            if (abs(dy) > abs(dx)) (b.first - a.first) / (b.second - a.second) else (b.second - a.second) / (b.first - a.first)
+        } ?: 0.0
         if (abs(dy) > abs(dx)) {
             // Up or down the display: y edges, coerced monotonic the way the line runs.
             var y = first.second
@@ -99,16 +108,15 @@ internal object KiteTextAdapter {
                 if (if (dy > 0) p > y else p < y) y = p
                 edges[i + 1] = y
             }
-            return KiteTextLine(text, bounds, edges, vertical = true)
+            return KiteTextLine(text, bounds, edges, vertical = true, slope = lean)
         }
-        if (dx > 0 && dx >= abs(dy)) {
-            // Horizontal, left-to-right in display space: exact edges,
-            // coerced monotonic against numeric jitter.
+        if (dx != 0.0) {
+            // Horizontal: exact edges, coerced monotonic the way the line runs.
             var x = first.first
             edges[0] = x
             for (i in chars.indices) {
                 val p = display.transformPoint(chars[i].end.first, chars[i].end.second)
-                if (p.first > x) x = p.first
+                if (if (dx > 0) p.first > x else p.first < x) x = p.first
                 edges[i + 1] = x
             }
             if (logical != null) {
@@ -121,7 +129,7 @@ internal object KiteTextAdapter {
                 edges[i] = bounds.left + (bounds.right - bounds.left) * i / text.length
             }
         }
-        return KiteTextLine(text, bounds, edges)
+        return KiteTextLine(text, bounds, edges, slope = lean)
     }
 
     /** Even split of the span box for spans without recorded glyph geometry. */

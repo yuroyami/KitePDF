@@ -5,8 +5,12 @@ public fun interface KiteWarningSink {
     public fun warn(message: String)
 }
 
-/** What a salvage warning is about, coarsely (#899). Most warnings are [Other]. */
-public enum class KiteWarningKind { Parse, Font, Image, Filter, Script, Other }
+/**
+ * What a salvage warning is about, coarsely (#899). Most warnings are [Other]. [Source] is a read
+ * that a [KiteByteSource] failed, such as a lost connection: the file is not damaged, and what
+ * needed the bytes reads them again when it is next asked, so an app can offer to try again (#1053).
+ */
+public enum class KiteWarningKind { Parse, Font, Image, Filter, Script, Other, Source }
 
 /**
  * One salvage warning with its context (#899): the [document] it came from, the [pageIndex] of the

@@ -35,8 +35,8 @@ public object ImagePixelRedaction {
     public fun blank(stream: PdfStream, refs: IndirectResolver, rects: List<KiteRectangle>, softMask: Boolean = false): Samples? = runCatching {
         val dict = stream.dict
         if ((dict["ImageMask"] as? PdfBoolean)?.value == true) return null
-        val width = (dict["Width"] as? PdfInt)?.value?.toInt()?.takeIf { it in 1..MAX_SIDE } ?: return null
-        val height = (dict["Height"] as? PdfInt)?.value?.toInt()?.takeIf { it in 1..MAX_SIDE } ?: return null
+        val width = dict.getInt("Width")?.toInt()?.takeIf { it in 1..MAX_SIDE } ?: return null
+        val height = dict.getInt("Height")?.toInt()?.takeIf { it in 1..MAX_SIDE } ?: return null
         val space = if (softMask) KiteColorSpace.DeviceGray else KiteColorSpace.resolve(dict["ColorSpace"] ?: return null, refs)
         if (space is KiteColorSpace.Unsupported) return null
         val components = space.componentCount
@@ -55,7 +55,7 @@ public object ImagePixelRedaction {
                 (if (components == 1) bitmap.toGrayBytes() else bitmap.toRgbBytes()) to 8
             }
             else -> {
-                val bpc = (dict["BitsPerComponent"] as? PdfInt)?.value?.toInt() ?: return null
+                val bpc = dict.getInt("BitsPerComponent")?.toInt() ?: return null
                 if (bpc !in setOf(1, 2, 4, 8, 16)) return null
                 FilterChain.decode(stream) to bpc
             }

@@ -11,8 +11,12 @@ internal data class FieldRun(
     val size: Double,
     val color: String,
     val underline: Boolean = false,
+    /** The font of the app that draws the run in place of [font] (#1092). */
+    val custom: FieldFont? = null,
 ) {
-    val width: Double get() = font.stringWidth(text, size)
+    val width: Double get() = widthOf(text)
+
+    fun widthOf(s: String): Double = custom?.width(s, size) ?: font.stringWidth(s, size)
 }
 
 /** One paragraph of a text field's value: its runs, and its alignment, 0 left, 1 centre, 2 right. */
@@ -28,7 +32,7 @@ internal object FieldText {
     /** One line: its runs, their width, and the size of its largest text. */
     class Line(val runs: List<FieldRun>, val width: Double, val size: Double, val align: Int)
 
-    /** The lines of [paragraphs] in [room] points, wrapped at spaces when [wrap], else all on one line. */
+    /** The lines of [paragraphs] in [room] points, wrapped by [TextWrap] when [wrap], else all on one line. */
     fun lines(paragraphs: List<FieldParagraph>, room: Double, wrap: Boolean): List<Line> {
         if (!wrap) {
             val runs = ArrayList<FieldRun>()
@@ -40,42 +44,34 @@ internal object FieldText {
         }
         val out = ArrayList<Line>()
         for (p in paragraphs) {
-            // A word may change style inside it, so it is the run pieces up to the next space.
-            val words = ArrayList<List<FieldRun>>()
-            var word = ArrayList<FieldRun>()
-            for (run in p.runs) {
-                var start = 0
-                for (i in run.text.indices) if (run.text[i] == ' ') {
-                    word += run.copy(text = run.text.substring(start, i + 1))
-                    words += word
-                    word = ArrayList()
-                    start = i + 1
+            val text = p.runs.joinToString("") { it.text }
+            if (text.isEmpty()) { out += line(emptyList(), p.align, size = p.runs.maxOfOrNull { it.size }); continue }
+            // Where each run starts in the text. A word may change style inside it.
+            val starts = IntArray(p.runs.size)
+            for (i in 1 until starts.size) starts[i] = starts[i - 1] + p.runs[i - 1].text.length
+            fun pieces(from: Int, to: Int): List<FieldRun> {
+                val pieces = ArrayList<FieldRun>()
+                var i = starts.asList().binarySearch(from).let { if (it >= 0) it else -it - 2 }
+                while (i < starts.size && starts[i] < to) {
+                    val run = p.runs[i]
+                    val piece = run.text.substring((from - starts[i]).coerceIn(0, run.text.length), (to - starts[i]).coerceAtMost(run.text.length))
+                    if (piece.isNotEmpty()) pieces += run.copy(text = piece)
+                    i++
                 }
-                if (start < run.text.length) word += run.copy(text = run.text.substring(start))
+                return pieces
             }
-            if (word.isNotEmpty()) words += word
-            var current = ArrayList<FieldRun>()
-            var used = 0.0
-            for (w in words) {
-                val width = w.sumOf { it.width }
-                // The space a word ends with may hang past the edge.
-                val fitted = width - (w.lastOrNull()?.takeIf { it.text.endsWith(' ') }?.font?.stringWidth(" ", w.last().size) ?: 0.0)
-                if (current.isNotEmpty() && used + fitted > room) {
-                    out += line(current, p.align)
-                    current = ArrayList()
-                    used = 0.0
-                }
-                current.addAll(w)
-                used += width
+            var start = 0
+            for (end in TextWrap.lineEnds(text, room) { from, to -> pieces(from, to).sumOf { it.width } }) {
+                out += line(pieces(start, end), p.align, size = p.runs.maxOfOrNull { it.size })
+                start = end
             }
-            out += line(current, p.align, size = p.runs.maxOfOrNull { it.size })
         }
         return out
     }
 
     private fun line(runs: List<FieldRun>, align: Int, size: Double? = null): Line {
         // The spaces a line ends with take no room when it is aligned.
-        val trimmed = runs.toMutableList()
+        val trimmed = ArrayList(runs)
         while (trimmed.isNotEmpty() && trimmed.last().text.isBlank()) trimmed.removeAt(trimmed.lastIndex)
         if (trimmed.isNotEmpty()) trimmed[trimmed.lastIndex] = trimmed.last().let { it.copy(text = it.text.trimEnd()) }
         return Line(trimmed, trimmed.sumOf { it.width }, trimmed.maxOfOrNull { it.size } ?: size ?: 0.0, align)
@@ -108,6 +104,11 @@ internal object FieldText {
             var at = x
             for (run in line.runs) {
                 if (run.text.isEmpty()) continue
+                if (run.custom != null) {
+                    run.custom.show(run.text, nameOf(run.font), run.size, run.color, out)
+                    at += run.width
+                    continue
+                }
                 // The /DA font name is decoded, so it is escaped again as the resources write it,
                 // or /F#20A became /F A, an unknown operator before a Tf short of operands (#728).
                 out.append(PdfObjectWriter.toBytes(PdfName(nameOf(run.font))))
@@ -132,9 +133,9 @@ internal object FieldText {
      */
     fun writeComb(
         value: String, cells: Int, width: Double, height: Double, size: Double,
-        font: StandardFont, fontName: String, color: String, out: ByteArrayBuilder,
+        font: StandardFont, fontName: String, color: String, out: ByteArrayBuilder, custom: FieldFont? = null,
     ) {
-        val chars = value.filter { it != '\r' && it != '\n' }.take(cells)
+        val chars = PdfText.spaced(value).filter { it != '\n' }.take(cells)
         if (chars.isEmpty() || cells <= 0) return
         val cell = width / cells
         val baseline = ((height - size) / 2.0 + size * 0.2).coerceAtLeast(0.0)
@@ -142,8 +143,10 @@ internal object FieldText {
         out.append(PdfObjectWriter.toBytes(PdfName(fontName)))
         out.ascii(" ${fmt(size)} Tf\n$color\n")
         for ((i, c) in chars.withIndex()) {
-            val x = cell * i + (cell - font.stringWidth(c.toString(), size)) / 2.0
+            val width = custom?.width(c.toString(), size) ?: font.stringWidth(c.toString(), size)
+            val x = cell * i + (cell - width) / 2.0
             out.ascii("1 0 0 1 ${fmt(x)} ${fmt(baseline)} Tm\n")
+            if (custom != null) { custom.show(c.toString(), fontName, size, color, out); continue }
             PdfObjectWriter.writeObject(PdfString(PdfText.encodeContentString(c.toString())), out)
             out.ascii(" Tj\n")
         }
@@ -176,11 +179,17 @@ internal object FieldText {
         StandardFont.ZapfDingbats -> "ZaDb"
     }
 
+    /** The height that [lines] take in a multi-line field, from the top of the first to under the last. */
+    fun heightOf(lines: List<Line>): Double {
+        val sizes = lines.map { it.size }.filter { it > 0.0 }
+        return sizes.dropLast(1).sumOf { it * LEADING } + (sizes.lastOrNull() ?: 0.0)
+    }
+
     /** How far a line's text reaches above its baseline, and the distance between two baselines, in em. */
     private const val ASCENT = 0.8
     private const val LEADING = 1.15
 
-    private fun fmt(d: Double): String = PdfObjectWriter.formatReal(d)
+    private fun fmt(d: Double): String = PdfObjectWriter.formatComputed(d)
 
     private fun ByteArrayBuilder.ascii(s: String) = append(s.encodeToByteArray())
 }

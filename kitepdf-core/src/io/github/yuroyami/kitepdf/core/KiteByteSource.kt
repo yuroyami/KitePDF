@@ -19,8 +19,10 @@ public interface KiteByteSource {
     /**
      * Copy up to [length] bytes, starting at [position], into [into] from [offset]. Returns how
      * many bytes it copied, or -1 when [position] is at or past [size]. A short count is not an
-     * error: the reader asks again for the rest. A read that throws counts as damaged bytes, so
-     * the entry it serves becomes unreadable, as a truncated file would make it.
+     * error: the reader asks again for the rest. What needed the bytes of a read that throws is
+     * missing from the result of that call, as from a truncated file, with a warning of kind
+     * [KiteWarningKind.Source]. A PDF, a comic
+     * and an XPS document keep no such result, so the next call reads again.
      */
     public fun read(position: Long, into: ByteArray, offset: Int, length: Int): Int
 }

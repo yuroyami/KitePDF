@@ -1,8 +1,13 @@
 package io.github.yuroyami.kitepdf.crypto
 
 import io.github.yuroyami.kitepdf.core.PdfFormatException
+import io.github.yuroyami.kitepdf.core.kiteWarn
+import io.github.yuroyami.kitepdf.core.parser.IndirectResolver
+import io.github.yuroyami.kitepdf.core.parser.PdfArray
 import io.github.yuroyami.kitepdf.core.parser.PdfDictionary
 import io.github.yuroyami.kitepdf.core.parser.PdfName
+import io.github.yuroyami.kitepdf.core.parser.PdfObject
+import io.github.yuroyami.kitepdf.core.parser.PdfReference
 
 /**
  * PDF Standard Security Handler (ISO 32000-1 §7.6.4).
@@ -26,6 +31,10 @@ public class StandardSecurityHandler(
 
     /** The encryption dictionary as the file stores it, which a rewrite writes again in clear (#1006). */
     internal val encryptDictionary: PdfDictionary = encryptDict
+
+    /** Reads the entries of a stream dictionary that are references (ISO 32000-1, 7.3.10). The document sets it. */
+    @kotlin.concurrent.Volatile
+    internal var references: IndirectResolver? = null
 
     private val v: Int = encryptDict.getInt("V")?.toInt() ?: 1
     /** Revision number, exposed so the public permissions API can pick the right bit semantics. */
@@ -63,13 +72,26 @@ public class StandardSecurityHandler(
     private val ue: ByteArray = (encryptDict["UE"] as? io.github.yuroyami.kitepdf.core.parser.PdfString)?.bytes ?: byteArrayOf()
     private val oe: ByteArray = (encryptDict["OE"] as? io.github.yuroyami.kitepdf.core.parser.PdfString)?.bytes ?: byteArrayOf()
 
+    /** The crypt filters by name (ISO 32000-1, 7.6.5, Table 25). */
+    private val cryptFilters: PdfDictionary? = if (v >= 4) encryptDict.getDict("CF") else null
+
+    /** The methods of /StmF and /StrF, which can differ. /V below 4 has no crypt filters and uses RC4 for both. */
+    private val stmAlgorithm: CryptMethod = defaultMethod(encryptDict, "StmF")
+    private val strAlgorithm: CryptMethod = defaultMethod(encryptDict, "StrF")
+
     /**
-     * For V4: per-filter algorithm. /CFM /V2 = RC4, /CFM /AESV2 = AES-128,
-     * /CFM none or /Identity = NONE (passthrough). Streams use /StmF, strings
-     * use /StrF, and the two can differ, so there are two separate fields.
+     * The method of /EFF, for an embedded file that names no crypt filter of its own (7.6.1, Table 20),
+     * or null when the entry is absent and /StmF counts.
      */
-    private val stmAlgorithm: V4Algo = detectV4Algorithm(encryptDict, "StmF")
-    private val strAlgorithm: V4Algo = detectV4Algorithm(encryptDict, "StrF")
+    private val effAlgorithm: CryptMethod? = if (v >= 4 && encryptDict["EFF"] is PdfName) defaultMethod(encryptDict, "EFF") else null
+
+    /**
+     * Whether the document opens without its password, because the pages and strings are in clear and
+     * each crypt filter says `/AuthEvent /EFOpen`: the password is needed for an embedded file only
+     * (7.6.5, Table 25; #1149).
+     */
+    internal val opensWithoutPassword: Boolean = v >= 4 && stmAlgorithm == CryptMethod.NONE && strAlgorithm == CryptMethod.NONE &&
+        cryptFilters?.map?.values.orEmpty().all { (it as? PdfDictionary)?.getName("AuthEvent") == "EFOpen" }
 
     /**
      * Whether the owner password authenticated, which gives full access (ISO 32000-1, 7.6.3.1),
@@ -97,29 +119,58 @@ public class StandardSecurityHandler(
 
     /** Decrypt a stream's raw bytes (call BEFORE running the filter chain). */
     public fun decryptStream(objNum: Long, genNum: Int, ciphertext: ByteArray): ByteArray =
-        decrypt(objNum, genNum, ciphertext, isString = false)
+        decrypt(objNum, genNum, ciphertext, stmAlgorithm)
 
     /** Decrypt a literal-string's bytes (replaces PdfString.bytes in place). */
     public fun decryptString(objNum: Long, genNum: Int, ciphertext: ByteArray): ByteArray =
-        decrypt(objNum, genNum, ciphertext, isString = true)
+        decrypt(objNum, genNum, ciphertext, strAlgorithm)
 
-    private fun decrypt(objNum: Long, genNum: Int, ciphertext: ByteArray, isString: Boolean): ByteArray {
-        val key = fileKey ?: return ciphertext
-        if (v >= 5) {
-            // V5/V6: file key is used directly to AES-256-CBC decrypt; no per-object derivation. The
-            // crypt filter of /StmF or /StrF may be /Identity, whose data is stored in clear (ISO
-            // 32000-2, 7.6.5, Tables 25 to 27); it was decrypted all the same, into noise (#796).
-            if ((if (isString) strAlgorithm else stmAlgorithm) == V4Algo.NONE) return ciphertext
-            return Aes.decryptCbc(key, ciphertext)
+    /** Whether the stream of [dict] is stored encrypted and this handler has no key for it. */
+    internal fun locks(dict: PdfDictionary): Boolean = fileKey == null && methodOf(dict) != CryptMethod.NONE
+
+    /**
+     * How the stream of [dict] is stored. A leading /Crypt filter names its crypt filter in
+     * /DecodeParms /Name, /Identity by default, and that one counts, not /StmF (ISO 32000-1, 7.4.10
+     * and 7.6.5; #817, #1157). An embedded file without one follows /EFF. A cross-reference stream is
+     * never encrypted, and a metadata stream is not when /EncryptMetadata is false.
+     */
+    internal fun methodOf(dict: PdfDictionary): CryptMethod {
+        val type = dict.getName("Type")
+        if (type == "XRef" || (type == "Metadata" && !encryptMetadata)) return CryptMethod.NONE
+        val name = cryptFilterName(dict)
+        if (name != null) {
+            return cryptFilter(name) ?: stmAlgorithm.also {
+                kiteWarn { "encryption: a stream names the crypt filter /$name, which /CF does not hold; reading it as /StmF says" }
+            }
         }
-        // V1/V2/V4: route strings through /StrF, streams through /StmF.
-        val algorithm = if (isString) strAlgorithm else stmAlgorithm
-        // /Identity (or /CFM none): data is not encrypted. Return it unchanged.
-        if (algorithm == V4Algo.NONE) return ciphertext
-        val objKey = derivePerObjectKey(key, objNum, genNum, useAesV2 = algorithm == V4Algo.AESV2)
-        return when (algorithm) {
-            V4Algo.AESV2 -> Aes.decryptCbc(objKey, ciphertext)
-            else -> Rc4.process(objKey, ciphertext)
+        return if (type == "EmbeddedFile" && effAlgorithm != null) effAlgorithm else stmAlgorithm
+    }
+
+    /** The crypt filter that a stream names with a leading /Crypt filter, or null when it names none. */
+    private fun cryptFilterName(dict: PdfDictionary): String? {
+        fun read(value: PdfObject?): PdfObject? = if (value is PdfReference) references?.let(value::resolve) else value
+        val first = when (val f = read(dict["Filter"])) {
+            is PdfName -> f.value
+            is PdfArray -> (read(f.getOrNull(0)) as? PdfName)?.value
+            else -> null
+        }
+        if (first != "Crypt") return null
+        val parms = when (val p = read(dict["DecodeParms"])) {
+            is PdfDictionary -> p
+            is PdfArray -> read(p.getOrNull(0)) as? PdfDictionary
+            else -> null
+        }
+        return (read(parms?.get("Name")) as? PdfName)?.value ?: "Identity"
+    }
+
+    internal fun decrypt(objNum: Long, genNum: Int, ciphertext: ByteArray, method: CryptMethod): ByteArray {
+        val key = fileKey ?: return ciphertext
+        // /Identity and /CFM /None store the data in clear, with every version (#796).
+        return when (method) {
+            CryptMethod.NONE -> ciphertext
+            // V5/V6: file key is used directly to AES-256-CBC decrypt; no per-object derivation.
+            CryptMethod.AES -> Aes.decryptCbc(if (v >= 5) key else derivePerObjectKey(key, objNum, genNum, useAesV2 = true), ciphertext)
+            CryptMethod.RC4 -> Rc4.process(derivePerObjectKey(key, objNum, genNum, useAesV2 = false), ciphertext)
         }
     }
 
@@ -132,31 +183,24 @@ public class StandardSecurityHandler(
      */
     public val supportsWrite: Boolean
         get() = fileKey != null && (
-            v >= 5 || (v == 4 && stmAlgorithm != V4Algo.RC4 && strAlgorithm != V4Algo.RC4)
+            v >= 5 || (v == 4 && stmAlgorithm != CryptMethod.RC4 && strAlgorithm != CryptMethod.RC4)
             )
-
-    /** Encrypt a stream's raw bytes with a caller-supplied 16-byte [iv]. */
-    internal fun encryptStream(objNum: Long, genNum: Int, plaintext: ByteArray, iv: ByteArray): ByteArray =
-        encrypt(objNum, genNum, plaintext, isString = false, iv = iv)
 
     /** Encrypt a literal string's bytes with a caller-supplied 16-byte [iv]. */
     internal fun encryptString(objNum: Long, genNum: Int, plaintext: ByteArray, iv: ByteArray): ByteArray =
-        encrypt(objNum, genNum, plaintext, isString = true, iv = iv)
+        encrypt(objNum, genNum, plaintext, strAlgorithm, iv)
 
-    private fun encrypt(objNum: Long, genNum: Int, plaintext: ByteArray, isString: Boolean, iv: ByteArray): ByteArray {
+    /**
+     * The mirror of [decrypt]. RC4 is written only for a stream whose own crypt filter asks for it, so
+     * an attachment that was protected stays protected (#1108); a document that uses it throughout is
+     * read-only, as [supportsWrite] says.
+     */
+    internal fun encrypt(objNum: Long, genNum: Int, plaintext: ByteArray, method: CryptMethod, iv: ByteArray): ByteArray {
         val key = fileKey ?: throw IllegalStateException("cannot encrypt: document not authenticated")
-        if (v >= 5) {
-            if ((if (isString) strAlgorithm else stmAlgorithm) == V4Algo.NONE) return plaintext
-            return Aes.encryptCbc(key, iv, plaintext)
-        }
-        val algorithm = if (isString) strAlgorithm else stmAlgorithm
-        return when (algorithm) {
-            V4Algo.NONE -> plaintext
-            V4Algo.AESV2 -> {
-                val objKey = derivePerObjectKey(key, objNum, genNum, useAesV2 = true)
-                Aes.encryptCbc(objKey, iv, plaintext)
-            }
-            V4Algo.RC4 -> throw IllegalStateException("RC4 write support is intentionally absent")
+        return when (method) {
+            CryptMethod.NONE -> plaintext
+            CryptMethod.AES -> Aes.encryptCbc(if (v >= 5) key else derivePerObjectKey(key, objNum, genNum, useAesV2 = true), iv, plaintext)
+            CryptMethod.RC4 -> Rc4.process(derivePerObjectKey(key, objNum, genNum, useAesV2 = false), plaintext)
         }
     }
 
@@ -320,36 +364,32 @@ public class StandardSecurityHandler(
     }
 
     /**
-     * Resolve the crypt-filter algorithm for a given filter-name key ("StmF"
-     * for streams, "StrF" for strings). V1/V2 always use RC4; V4 looks the
-     * named filter up in /CF and reads its /CFM. /Identity or /CFM none means
-     * passthrough (NONE).
+     * The method of the crypt filter that the entry [key] of the encryption dictionary names. Without the
+     * entry it is /Identity, so the data is in clear (ISO 32000-1, 7.6.1, Table 20; #1150). /V 1 and 2
+     * have no crypt filters and use RC4.
      */
-    private fun detectV4Algorithm(dict: PdfDictionary, filterKey: String): V4Algo {
-        if (v >= 5) {
-            // V5: the named filter is AES-256 (/CFM /AESV3) unless it is /Identity or /CFM /None (#796).
-            val name = (dict[filterKey] as? PdfName)?.value ?: return V4Algo.AESV2
-            if (name == "Identity") return V4Algo.NONE
-            val method = (dict.getDict("CF")?.map?.get(name) as? PdfDictionary)?.getName("CFM")
-            return if (method == "None") V4Algo.NONE else V4Algo.AESV2
-        }
-        if (v != 4) return if (v == 1 || v == 2) V4Algo.RC4 else V4Algo.NONE
-        // V4 specifies per-filter algorithms in /CF dict. The filter used is
-        // named by /StmF (streams) or /StrF (strings). /CF /<name>/CFM = /V2
-        // (RC4), /AESV2, or None.
-        val filterName = (dict[filterKey] as? PdfName)?.value ?: return V4Algo.RC4
-        if (filterName == "Identity") return V4Algo.NONE
-        val cf = dict.getDict("CF") ?: return V4Algo.RC4
-        val filter = cf.map[filterName] as? PdfDictionary ?: return V4Algo.RC4
+    private fun defaultMethod(dict: PdfDictionary, key: String): CryptMethod {
+        if (v < 4) return if (v == 1 || v == 2) CryptMethod.RC4 else CryptMethod.NONE
+        val name = (dict[key] as? PdfName)?.value ?: return CryptMethod.NONE
+        return cryptFilter(name) ?: if (v >= 5) CryptMethod.AES else CryptMethod.RC4
+    }
+
+    /**
+     * The method of the crypt filter [name], or null when /CF does not hold it: /CFM /V2 is RC4, /AESV2
+     * AES-128, /AESV3 AES-256 and /None no encryption (7.6.5, Table 25).
+     */
+    private fun cryptFilter(name: String): CryptMethod? {
+        if (name == "Identity") return CryptMethod.NONE
+        val filter = cryptFilters?.map?.get(name) as? PdfDictionary ?: return null
         return when (filter.getName("CFM")) {
-            "AESV2" -> V4Algo.AESV2
-            "V2" -> V4Algo.RC4
-            "None" -> V4Algo.NONE
-            else -> V4Algo.RC4
+            "None" -> CryptMethod.NONE
+            "AESV2" -> CryptMethod.AES
+            else -> if (v >= 5) CryptMethod.AES else CryptMethod.RC4
         }
     }
 
-    private enum class V4Algo { RC4, AESV2, NONE }
+    /** How a string or a stream is stored: in clear, with RC4, or with AES under the key length of the document. */
+    internal enum class CryptMethod { RC4, AES, NONE }
 
     public companion object {
         /**

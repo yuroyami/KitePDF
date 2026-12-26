@@ -1,5 +1,7 @@
 package io.github.yuroyami.kitepdf.core
 
+import io.github.yuroyami.kitepdf.core.text.WordBreakers
+import io.github.yuroyami.kitepdf.core.text.WordScript
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -47,6 +49,18 @@ class WordsTest {
     fun letters_and_digits_join_across_an_apostrophe_or_a_point() {
         assertEquals(listOf("don't", "stop", "3.14", "1,000", "snake_case", "a"), words("don't stop: 3.14 1,000 snake_case a.").map { it.text })
         assertEquals(listOf("l’été", "e.g"), words("l’été e.g.").map { it.text })
+    }
+
+    /** A breaker of the app gives the words of a phrase of Thai (#1137). */
+    @Test
+    fun a_registered_breaker_splits_a_phrase_of_thai() {
+        assertEquals(listOf("ภาษาไทย", "a"), words("ภาษาไทย a").map { it.text })
+        try {
+            WordBreakers.register({ listOf(4) }, WordScript.Thai)
+            assertEquals(listOf("ภาษา", "ไทย", "a"), words("ภาษาไทย a").map { it.text })
+        } finally {
+            WordBreakers.register(null)
+        }
     }
 
     @Test

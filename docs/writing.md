@@ -16,6 +16,44 @@ val pdf: ByteArray = PdfBuilder()
 
 `build()` returns the whole file. Save it or send it as it is.
 
+## Documents that lay themselves out
+
+`pdfDocument` takes a description of the content, as a Compose layout does, and wraps the text, shares out the columns and starts new pages by itself. It is in the `kitepdf` artifact:
+
+```kotlin
+import io.github.yuroyami.kitepdf.writer.TextAlign
+import io.github.yuroyami.kitepdf.writer.pdfDocument
+
+val bytes = pdfDocument(title = "Invoice 1042", language = "en") {
+    footer { page, pages -> text("Page $page of $pages", style.copy(size = 9.0, align = TextAlign.Center)) }
+
+    heading(1, "Invoice 1042")
+    row {
+        weight(1.0) { text("Sold to\nAda Lovelace") }
+        weight(1.0) { text("12 March 2026", style.copy(align = TextAlign.End)) }
+    }
+    table(3.0, 1.0) {
+        align = listOf(TextAlign.Start, TextAlign.End)
+        header("Item", "Price")
+        for (item in items) row(item.name, item.price)
+    }
+    column(padding = 12.0, background = RgbColor.gray(0.95)) {
+        text("Pay within 30 days.")
+        text("Pay online", style.copy(underline = true), link = "https://example.com/pay")
+    }
+}
+```
+
+- The parts are `text`, `heading`, `image`, `canvas`, `divider`, `spacer`, `bulletList`, `numberedList`, `list`, `table`, `row`, `column`, `keepTogether` and `pageBreak`. A cell, an item and a column hold any of them. `canvas` gives you the operators of a page for a drawing of your own.
+- A part that does not fit goes on over the page. A paragraph leaves two lines at least on each side, a heading stays with what follows, a table repeats its header, and a picture moves as a whole.
+- `header`, `footer` and `pageBackground` draw on each page. The first two get the number of the page and of all pages.
+- `PdfTextStyle` holds the size, the font, the color, the alignment and the height of a line. A scope passes its `style` on to the parts inside.
+- The default font is Helvetica, which has Western European characters only. For other languages, pass a `PdfFontFamily` of your own font files, whose text is shaped as `paragraph` shapes it: `PdfTextStyle(family = PdfFontFamily(ShapedFont.load(regular), bold = ShapedFont.load(bold)))`.
+- The document is [tagged](#tagged-documents), and its headings make the outline. For PDF/UA, embed the fonts and add the XMP packet to the finished document: `PdfDocument.open(bytes).edit().apply { setXmpMetadata(packet) }.saveRewritten()`.
+- `size` takes a `KitePaperSize`, such as `KitePaperSize.Letter.landscape()`. The default is A4.
+
+The rest of this page is about `PdfBuilder`, which gives you each page to draw on yourself.
+
 ## Pages
 
 Each `page` call adds one page and runs its block at once. The pages keep the order of the calls. A page is US Letter unless you pass a width and a height in points (1/72 inch):
@@ -116,6 +154,15 @@ The 14 standard fonts need no font file, because every PDF reader has them:
 
 A Latin standard font has the characters of WinAnsiEncoding: Latin-1 from U+00A0 on, and the curly quotes, the dashes, the euro sign, the ellipsis, `Œ`, `Š`, `Ž` and the other characters that WinAnsi places at 0x80 to 0x9F. The builder names `/WinAnsiEncoding` in the font dictionary, so "café" reads back as written in every reader, and writes a question mark for each character that WinAnsi lacks. To write other scripts, [embed a font](#embedded-fonts).
 
+`Symbol` and `ZapfDingbats` have signs in place of letters. Write the sign itself:
+
+```kotlin
+text(StandardFont.Symbol, 14.0, 72.0, 700.0, "α ≤ β")
+text(StandardFont.ZapfDingbats, 14.0, 72.0, 680.0, "✔")
+```
+
+A character that is no sign of the font draws the sign at its WinAnsi code, so `"4"` in `ZapfDingbats` is a tick too. Where the font has no sign at that code either, `Symbol` draws a question mark and `ZapfDingbats` a space.
+
 ### Text width
 
 `stringWidth` measures a string in a standard font, so you can center it, fit it in a column or cut it short:
@@ -167,7 +214,8 @@ val pdf = PdfBuilder()
 
 - The PDF gets only the glyphs that the document draws. Pass `subset = false` to embed the whole font.
 - The PDF also gets a map from each glyph back to its character, so a reader can copy and search the text.
-- A character that the font does not have draws as the font's missing-glyph shape.
+- A character that the font lacks draws the empty box of the font. It still copies and searches as itself. `font.hasGlyph(codePoint)` tells you beforehand, so you can choose another font.
+- A tab or a line break in `text` draws as a space.
 - `text` and `showText` map each character to one glyph, in the order of the string. They do not shape text, so Arabic letters do not join and right-to-left text runs left to right. Use `shapedText` or `paragraph` below for such scripts.
 - A font with only CFF2 outlines, such as a variable OpenType font with PostScript outlines, embeds at its default instance: its glyphs are written as CFF without hints. The other values of its axes are out of reach.
 
@@ -202,7 +250,7 @@ PdfBuilder().page {
 - Each word runs through the font's GSUB with the shaper of its script: Arabic joining forms, Indic, Khmer, Myanmar and the Universal Shaping Engine. Marks attach by their GPOS anchors, and pairs kern.
 - A line is put in display order by the Unicode bidi algorithm (UAX #9). `direction` sets the paragraph direction; by default it comes from the first strong character.
 - Each glyph maps to the characters it stands for in the font's `/ToUnicode`, so `pdftotext` and KitePDF read the text back in logical order. A line that the map cannot give back gets an `/ActualText`, for example when one glyph id stands for two clusters.
-- `paragraph` breaks lines after spaces, after hyphens and dashes, and around CJK ideographs, and starts a paragraph at each line feed. A word wider than the line breaks at its hyphenation points for `language`, with a hyphen added, or else between its characters.
+- `paragraph` breaks lines after spaces, after a zero width space (U+200B), which draws nothing, after hyphens and dashes, and around CJK ideographs, and starts a paragraph at each line feed. A word wider than the line breaks at its hyphenation points for `language`, with a hyphen added, or else between its characters.
 - `align` is `Start` (the default), `End`, `Left`, `Right`, `Center` or `Justify`. `Start` and `End` follow the paragraph direction, and `Justify` leaves the last line of each paragraph at its start.
 - The result gives the number of lines, the height they took, the last baseline and the overflow.
 
@@ -320,6 +368,7 @@ val map = PdfImage.jpx(jp2Bytes, width = 2000, height = 1500)
 
 - `rgba` puts the alpha channel in a soft mask. When every pixel is opaque, the image gets no mask.
 - `jpeg` reads the size and the colour space from the JPEG: grey, RGB or CMYK. An Adobe CMYK JPEG gets the `/Decode` its inverted samples need. The overload with `width` and `height` checks them against the file and throws when they differ.
+- A photo from a phone or a camera comes upright: `jpeg` reads the EXIF orientation of the file, `drawImage` turns the picture, and `width` and `height` are its size as shown. An ICC profile in the file, such as Display P3, becomes the colour space of the image.
 - `jpx` does not read the size from the file, so pass the real size of the image. It names no colour space, so the one inside the JPEG 2000 file applies; pass `colorSpace` to override it.
 
 `PdfImage.raw` takes samples in any colour space a PDF image has, at 1, 2, 4, 8 or 16 bits per component, each row padded to a whole byte:
@@ -424,7 +473,7 @@ FileOutputStream(target).use { out ->
 }
 ```
 
-Call `encrypt` before the first page. `attach` and `xmpMetadata` need the whole file and are not available here.
+Call `encrypt` before the first page. `attach`, `xmpMetadata`, and the tags and annotations of a page need the whole file and are not available here. The `link` of the builder works.
 
 ## Drawing with a canvas
 
@@ -459,20 +508,73 @@ builder.drawingOptions(
 !!! note
     Text without a font of its own, as in many EPUB files, takes the fonts that KitePDF brings. A letter that they do not have, such as an Arabic one, does not show, and `onWarning` tells you. Pass `hostOutlines` to take the shapes of such letters from the fonts of the device.
 
-## Links
+## Links and annotations
 
-`link` makes a rectangle of the last page a link, to an address or to another page. The rectangle is in points from the lower left corner:
+`link` makes a rectangle of the page open an address or another page of the document, counted from 0. The rectangle is in points from the lower left corner. `annotate` adds any [annotation](editing.md#annotations):
 
 ```kotlin
 import io.github.yuroyami.kitepdf.core.KiteRectangle
 
-builder
-    .page { text(StandardFont.Helvetica, 12.0, 72.0, 700.0, "The website, and the last chapter") }
-    .link(KiteRectangle(72.0, 696.0, 135.0, 712.0), "https://example.com/")
-    .link(KiteRectangle(160.0, 696.0, 260.0, 712.0), toPage = 7, top = 792.0)
+PdfBuilder()
+    .page {
+        text(StandardFont.Helvetica, 12.0, 72.0, 700.0, "Chapter 2")
+        link(KiteRectangle(72.0, 696.0, 130.0, 712.0), toPage = 1)
+        link(KiteRectangle(72.0, 660.0, 200.0, 676.0), "https://example.com")
+    }
+    .page { text(StandardFont.Helvetica, 24.0, 72.0, 700.0, "Chapter 2") }
+    .build()
 ```
 
-Pages are counted from 0. `toPage` can be a page that you add later, but it must be there when `build()` runs. `page` puts the link on another page than the last one.
+A link draws nothing of its own. `toPage` can be a page that you add later, but it must be there when `build()` runs.
+
+The builder has `link` too, for a page that another document or a canvas drew. It puts the link on the last page, or on the one that `page` names:
+
+```kotlin
+builder.addPage(book.pages[0]).link(KiteRectangle(72.0, 696.0, 135.0, 712.0), "https://example.com/")
+```
+
+## Tagged documents
+
+A screen reader follows the structure of a PDF: which text is a heading, what a picture shows, which cells make a row. `tagged` gives what its block draws a place in that structure, and `artifact` marks what is no part of the document, such as a rule or a page number:
+
+```kotlin
+val bytes = PdfBuilder()
+    .language("en")
+    .setInfo(title = "Invoice 1042")
+    .page {
+        tagged(PdfTag.H1) { text(font, 24.0, 72.0, 760.0, "Invoice 1042") }
+        tagged(PdfTag.P) { paragraph(shaped, 11.0, x = 72.0, y = 400.0, width = 450.0, height = 330.0, text = body) }
+        tagged(PdfTag.Figure, alt = "Bar chart of the monthly cost") { drawImage(chart, 72.0, 200.0, 400.0, 150.0) }
+        tagged(PdfTag.Table) {
+            tagged(PdfTag.TR) {
+                tagged(PdfTag.TH) { text(font, 11.0, 72.0, 180.0, "Item") }
+                tagged(PdfTag.TH) { text(font, 11.0, 272.0, 180.0, "Price") }
+            }
+            tagged(PdfTag.TR) {
+                tagged(PdfTag.TD) { text(font, 11.0, 72.0, 160.0, "Paper") }
+                tagged(PdfTag.TD) { text(font, 11.0, 272.0, 160.0, "12.00") }
+            }
+        }
+        artifact { text(font, 9.0, 300.0, 30.0, "1") }
+    }
+    .build()
+```
+
+- Elements read in the order of the calls, wherever they stand on the page. They nest, so a row holds its cells.
+- `tagged` returns the element. `continued(element) { }` draws more of it, on a later page too, for a paragraph or a table that a page break cuts.
+- A `link` inside `tagged(PdfTag.Link)` belongs to that element.
+- `PdfTagAttributes` says which cells a header cell is for, how many rows and columns a cell spans, and where a figure stands.
+- Tag everything, or mark it as an artifact: what is neither has no place in the reading order.
+
+For PDF/UA-1, a document needs five more things, and KitePDF writes what the standard asks of the rest:
+
+- Every font is embedded, so use `EmbeddedFont` or `ShapedFont` and no `StandardFont`. The fonts have every character of the text: the empty box that stands for a missing one is not allowed.
+- `setInfo` gives a title, and `language` the language.
+- Every `Figure` and `Formula` has an `alt`.
+- Every `link` stands inside `tagged(PdfTag.Link)`, so an artifact, such as the header or the footer of `pdfDocument`, has none.
+- `xmpMetadata` sets a packet with the title and the mark `pdfuaid:part` 1 of the namespace `http://www.aiim.org/pdfua/ns/id/`.
+
+KitePDF does not check a document against PDF/UA. Use [veraPDF](https://verapdf.org) for that: `verapdf --flavour ua1 invoice.pdf`.
 
 ## How the document opens
 

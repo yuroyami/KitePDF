@@ -437,6 +437,19 @@ The layout engine covers what real books use. The open issues with the [`area:ep
 - A line can also break after a hyphen or an en dash that the author wrote, as in `state-of-the-art`, and on both sides of an em dash. A hyphen before a digit, and a no-break hyphen, stay in their line.
 - `tools/generate_hyphenation.py` generates the sets again from a hyph-utf8 checkout.
 
+### Thai, Lao, Khmer and Burmese
+
+These scripts put no space between words, so the end of a line needs a word list. KitePDF has none. Register the word breaker of your platform before you open a book:
+
+```kotlin
+WordBreakers.register({ text ->
+    val words = BreakIterator.getWordInstance(Locale("th")).apply { setText(text) }
+    generateSequence(words.next()) { words.next() }.takeWhile { it != BreakIterator.DONE }.toList()
+}, WordScript.Thai)
+```
+
+A line then ends between two words, in a book and in a `paragraph` of a PDF that you write, and `KiteStructuredText.words()` gives the words one by one. Without a breaker, a phrase that is too long for its line breaks between two syllables.
+
 ### CJK and vertical writing
 
 - Justification between characters, with the kinsoku rules for line breaks.

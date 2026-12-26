@@ -20,6 +20,7 @@ import io.github.yuroyami.kitecanvas.vector.KiteMatrix
 import io.github.yuroyami.kitepdf.missingAsNull
 import kotlin.math.abs
 import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.sqrt
 import io.github.yuroyami.kitepdf.render.ExtGStateFont
 import io.github.yuroyami.kitepdf.render.formDrawCost
@@ -42,7 +43,11 @@ import io.github.yuroyami.kitepdf.render.formDrawCost
  * Line breaks are inserted on `BT/ET`, `Td`, `TD`, `T*`, `Tm` heuristics
  * because PDF text positioning is geometric, not line-based. Those
  * size-scaled heuristics read the `Tf` size times the `Tm` scale, since a
- * producer may set `Tf` to 1 and carry the real size in the matrix.
+ * producer may set `Tf` to 1 and carry the real size in the matrix. Where the
+ * widths of the font tell where a show starts and ends, its place on the page
+ * decides instead: a show on the baseline of the one before stays on its line,
+ * after a space when a gap lies between them, and one off that baseline starts
+ * a line, whichever way the text is turned (#1121).
  *
  * A form XObject that the page draws with `Do` adds its text in place, read with the form's
  * own fonts (ISO 32000-1, 8.10, #459). A marked-content sequence with `/ActualText` adds that
@@ -59,8 +64,7 @@ import io.github.yuroyami.kitepdf.render.formDrawCost
  * the first reads twice here. Shows that follow each other along a line never match each other,
  * and a space never matches, so double letters in tight type and the gap after a leader stay.
  *
- * This is the cheap linear path: the order is the order of the content stream, and the line
- * breaks follow `Tm` and `Td` alone. [PdfPage.structuredText] gives positions and reading order.
+ * This is the cheap linear path: the order is the order of the content stream. [PdfPage.structuredText] gives positions and reading order.
  */
 public object TextExtractor {
 
@@ -118,23 +122,22 @@ public object TextExtractor {
         private var heldBreaks = 0
         private var skippedSinceText = false
 
-        /**
-         * The line being written: where it starts in the text, and how its shows move along it. A
-         * producer that writes right-to-left text in logical order places each glyph left of the
-         * one before; one that writes it in visual order, as most do, places the glyphs left to
-         * right, and such a line is turned into logical order when it ends (#913).
-         */
-        private var lineStart = 0
-        private var leftward = 0
-        private var rightward = 0
-        private var lastStart = Double.NaN
+        /** Whether a `T*`, `'` or `"` asked for a break, which stays wherever the next show stands. */
+        private var nextLineAsked = false
+
+        /** Where the text written last stands, or null when the walk cannot tell. */
+        private var lastPlaced: Shown? = null
 
         /**
-         * The same count between shows that both hold right-to-left letters, right minus left. In a
-         * line of both directions these moves alone tell visual order from logical order.
+         * The line being written: where it starts in the text, and the [Chain]s of its shows. A
+         * producer that writes right-to-left text in logical order places each glyph left of the
+         * one before; one that writes it in visual order, as most do, places the glyphs left to
+         * right, and such text is turned into logical order when its line ends (#913). Many place
+         * the words from right to left and the letters inside each one from left to right, so each
+         * chain has an order of its own and the chains keep theirs.
          */
-        private var rtlMoves = 0
-        private var lastRtl = false
+        private var lineStart = 0
+        private val chains = ArrayList<Chain>()
 
         /**
          * Where the `/ActualText` replacements of this line stand in the text. Each one reads in
@@ -143,16 +146,30 @@ public object TextExtractor {
          */
         private val replacements = ArrayList<IntRange>()
 
-        /** Ends the line being written: a right-to-left one in visual order turns into logical order. */
+        /** Ends the line being written: what of it is right-to-left in visual order turns into logical order. */
         fun finishLine() {
             val start = lineStart.coerceAtMost(sb.length)
-            if (inVisualOrder() && LogicalOrder.hasRtl(sb.subSequence(start, sb.length))) {
-                // A replacement joins visual characters, so it stands as they do before the line turns.
-                val level = LogicalOrder.levelOf(sb.subSequence(start, sb.length))
-                for (r in replacements) {
-                    val visual = LogicalOrder.toVisual(sb.substring(r), level)
-                    sb.setRange(r.first, r.last + 1, visual)
+            if (!LogicalOrder.hasRtl(sb.subSequence(start, sb.length))) {
+                // It reads as it stands.
+            } else if (chains.size > 1) {
+                val line = StringBuilder(sb.length - start)
+                var at = start
+                for (chain in chains) {
+                    if (!chain.readsVisual || chain.start < at || !LogicalOrder.hasRtl(sb.subSequence(chain.start, chain.end))) continue
+                    replacementsToVisual(chain.start, chain.end)
+                    val text = sb.substring(chain.start, chain.end)
+                    line.append(sb.substring(at, chain.start))
+                    at = chain.end
+                    val body = text.trim()
+                    val lead = text.indexOf(body)
+                    // The space on the left of a word stands after it.
+                    line.append(text.substring(lead + body.length)).append(LogicalOrder.fromVisual(body)).append(text.substring(0, lead))
                 }
+                line.append(sb.substring(at))
+                sb.setLength(start)
+                sb.append(line)
+            } else if (if (replacements.isEmpty()) chains.none { it.backward } else chains.any { it.readsVisual }) {
+                replacementsToVisual(start, sb.length)
                 val line = sb.substring(start)
                 // Spaces at either end stay where they are.
                 val body = line.trim()
@@ -162,40 +179,48 @@ public object TextExtractor {
                 sb.append(reordered)
             }
             lineStart = sb.length
-            leftward = 0
-            rightward = 0
-            rtlMoves = 0
-            lastStart = Double.NaN
-            lastRtl = false
+            chains.clear()
             replacements.clear()
         }
 
         /**
-         * Whether the shows of this line stand in visual order. A line with a replacement needs a
-         * move to the right as evidence: a single replacement reads in logical order as it is.
+         * Puts the replacements between [from] and [to] in visual order at the level of that text: they
+         * join visual characters, so they stand as these do before the text turns.
          */
-        private fun inVisualOrder(): Boolean = when {
-            replacements.isEmpty() -> leftward <= rightward
-            rtlMoves != 0 -> rtlMoves > 0
-            else -> leftward < rightward
+        private fun replacementsToVisual(from: Int, to: Int) {
+            if (replacements.isEmpty()) return
+            val level = LogicalOrder.levelOf(sb.subSequence(from, to))
+            for (r in replacements) {
+                if (r.first < from || r.last >= to) continue
+                sb.setRange(r.first, r.last + 1, LogicalOrder.toVisual(sb.substring(r), level))
+            }
         }
 
-        /** Counts which way the show of [text] at [at] moved along the line from the one before. */
-        private fun track(text: String, at: Shown) {
-            val along = at.x0 * at.ux + at.y0 * at.uy
-            val end = at.x1 * at.ux + at.y1 * at.uy
-            val rtl = LogicalOrder.hasRtl(text)
-            if (end < along) {
-                leftward++
-                if (rtl) rtlMoves--
+        /**
+         * Adds the show at [at], whose text is the last [length] characters, to the chain before it or to
+         * a new one. The characters of a replacement ([replaced]) are in logical order themselves.
+         */
+        private fun track(at: Shown, length: Int, replaced: Boolean = false) {
+            val from = at.x0 * at.ux + at.y0 * at.uy
+            val to = at.x1 * at.ux + at.y1 * at.uy
+            val low = min(from, to)
+            val high = max(from, to)
+            val slack = at.size * RedrawnText.MAX_DIST
+            val rtl = LogicalOrder.hasRtl(sb.subSequence(sb.length - length, sb.length))
+            var chain = chains.lastOrNull()
+            // A show that lies left of all the others starts a chain. A mark lies over its letter and does not.
+            if (chain == null || chain.backward || to < from || (high <= chain.low + slack && low < chain.low - slack)) {
+                chain = Chain(sb.length - length, low, high, backward = to < from).also { chains += it }
+            } else {
+                if (low >= chain.high - slack) chain.visual = true
+                if (rtl && chain.lastRtl) { if (from < chain.lastStart) chain.rtlMoves-- else chain.rtlMoves++ }
+                chain.low = min(chain.low, low)
+                chain.high = max(chain.high, high)
             }
-            if (!lastStart.isNaN()) {
-                val left = along < lastStart
-                if (left) leftward++ else rightward++
-                if (rtl && lastRtl) { if (left) rtlMoves-- else rtlMoves++ }
-            }
-            lastStart = along
-            lastRtl = rtl
+            if (replaced) chain.replaced = true else if (at.glyphs > 1 && !chain.backward) chain.visual = true
+            chain.lastStart = from
+            chain.lastRtl = rtl
+            chain.end = sb.length
         }
 
         /** The shows that stayed, by their text, the latest first. */
@@ -322,6 +347,7 @@ public object TextExtractor {
                     "T*" -> {
                         // Always advances to the next line (by leading).
                         if (inText) lineBreak()
+                        nextLineAsked = true
                         haveLine = true
                         pen.nextLine()
                         chain++
@@ -334,6 +360,7 @@ public object TextExtractor {
                     }
                     "'" -> {
                         lineBreak()
+                        nextLineAsked = true
                         pen.nextLine()
                         chain++
                         val s = op.operands.firstOrNull() as? PdfString ?: continue
@@ -343,6 +370,7 @@ public object TextExtractor {
                     }
                     "\"" -> {
                         lineBreak()
+                        nextLineAsked = true
                         pen.placement.wordSpacing = number(op.operands.getOrNull(0))
                         pen.placement.charSpacing = number(op.operands.getOrNull(1))
                         pen.nextLine()
@@ -403,24 +431,72 @@ public object TextExtractor {
                 return
             }
             if (at != null && !blank) remember(text, at)
+            if (text.isEmpty()) return
+            place(at)
             write(text)
-            if (at != null && !blank) track(text, at)
+            lastPlaced = at
+            if (at != null && !blank) track(at, text.length)
         }
 
-        /** Writes the `/ActualText` [text] of a sequence that opens, and keeps what its end needs to take it back. */
-        private fun replace(text: String) {
-            val r = if (RedrawnText.blank(text)) null else Replacement(text, sb.length, breaks, heldBreaks)
-            write(text)
-            if (r != null) {
-                r.end = sb.length
-                replacements.add(r.end - text.length until r.end)
+        /**
+         * Settles how the show at [at] joins the text before it. On the same baseline, the breaks that
+         * the operators suggested go, and a gap wider than [StructuredTextTuning.SPACE_GAP] reads as a
+         * space. Off it, a line starts. A show over the one before keeps the breaks it has.
+         */
+        private fun place(at: Shown?) {
+            val before = lastPlaced
+            if (at == null || before == null || at.chain == before.chain || nextLineAsked) return
+            if (at.vx * before.vx + at.vy * before.vy < RedrawnText.SAME_DIRECTION) return
+            val off = abs((at.lineX - before.lineX) * at.vy - (at.lineY - before.lineY) * at.vx)
+            // A script is smaller than its text and lies farther off its baseline than two lines of one size may.
+            val larger = max(at.size, before.size)
+            val script = min(at.size, before.size) <= larger * StructuredTextTuning.SCRIPT_SIZE
+            if (off > larger * if (script) SCRIPT_TOLERANCE else BASELINE_TOLERANCE) {
+                if (breaks == 0 && heldBreaks == 0) lineBreak()
+                return
             }
-            replacement = r
+            fun along(x: Double, y: Double) = x * at.vx + y * at.vy
+            val a0 = along(at.x0, at.y0)
+            val a1 = along(at.x1, at.y1)
+            val b0 = along(before.x0, before.y0)
+            val b1 = along(before.x1, before.y1)
+            // Right-to-left text in logical order goes backwards along the line.
+            val gap = max(min(a0, a1) - max(b0, b1), min(b0, b1) - max(a0, a1))
+            // A show that lies over most of the one before, or over most of itself, is no next word.
+            val narrower = min(abs(a1 - a0), abs(b1 - b0))
+            if (gap < 0 && -gap > min(narrower, at.size) / 2) return
+            breaks = 0
+            heldBreaks = 0
+            val space = max(StructuredTextTuning.SPACE_GAP_MIN_PT, before.size * StructuredTextTuning.SPACE_GAP)
+            if (gap > space && sb.isNotEmpty() && !sb.last().isWhitespace()) sb.append(' ')
+        }
+
+        /** The `/ActualText` [text] of a sequence that opens. Its first show places it. */
+        private fun replace(text: String) {
+            if (RedrawnText.blank(text)) {
+                write(text)
+                replacement = null
+            } else {
+                replacement = Replacement(text)
+            }
+        }
+
+        /** Writes the text of [r], whose first show is at [at], and keeps what its end needs to take it back. */
+        private fun writeReplacement(r: Replacement, at: Shown?) {
+            r.mark = sb.length
+            r.breaks = breaks
+            r.heldBreaks = heldBreaks
+            r.written = true
+            place(at)
+            write(r.text)
+            r.end = sb.length
+            replacements.add(r.end - r.text.length until r.end)
         }
 
         /** A show inside the open replacement, which stands for it. */
         private fun enclosed(at: Shown?) {
             val r = replacement ?: return
+            if (!r.written) writeReplacement(r, at)
             if (at == null) r.lost = true
             if (r.first == null) r.first = at
             r.last = at
@@ -434,10 +510,11 @@ public object TextExtractor {
         private fun replaced() {
             val r = replacement ?: return
             replacement = null
+            if (!r.written) writeReplacement(r, null)
             val first = r.first
             val last = r.last
             val at = if (r.lost || first == null || last == null) null
-            else Shown(first.x0, first.y0, last.x1, last.y1, first.size, first.ux, first.uy, first.chain)
+            else Shown(first.x0, first.y0, last.x1, last.y1, first.size, first.ux, first.uy, first.chain, first.lineX, first.lineY, first.vx, first.vy, first.glyphs)
             val again = at != null && sb.length == r.end && drawnBefore(r.text, at)
             lastSkipped = again
             lastChain = chain
@@ -447,9 +524,12 @@ public object TextExtractor {
                 replacements.removeLastOrNull()
                 heldBreaks = max(r.heldBreaks, r.breaks)
                 skippedSinceText = true
-            } else if (at != null) {
-                remember(r.text, at)
-                track(r.text, at)
+            } else {
+                lastPlaced = at
+                if (at != null) {
+                    remember(r.text, at)
+                    if (sb.length == r.end) track(at, r.text.length, replaced = true)
+                }
             }
         }
 
@@ -498,7 +578,7 @@ public object TextExtractor {
             // Threshold scales with font size (fall back to a small absolute value
             // when the size is unknown). A move smaller than this is intra-line
             // kerning/subscript jitter, not a new line.
-            val tol = if (effectiveFontSize > 0.0) effectiveFontSize * 0.3 else 1.0
+            val tol = if (effectiveFontSize > 0.0) effectiveFontSize * BASELINE_TOLERANCE else 1.0
             if (abs(newY - oldY) > tol) lineBreak()
         }
 
@@ -516,6 +596,7 @@ public object TextExtractor {
             breaks = 0
             heldBreaks = 0
             skippedSinceText = false
+            nextLineAsked = false
             sb.append(text)
         }
 
@@ -536,13 +617,18 @@ public object TextExtractor {
             val oc = doc.layers
             if (oc != null) stream.dict["OC"]?.let { if (!OptionalContentVisibility.isVisible(it, oc, doc)) return }
             val number = (entry as? PdfReference)?.objectNumber
-            if (number != null && !openForms.add(number)) return
+            if (budget <= 0 || (number != null && !openForms.add(number))) return
             budget -= formDrawCost(depth + 1)
             try {
                 val own = stream.dict.getDict("Resources", doc)
                 val formResources = own ?: pageResources
                 val colorSpaces = ContentStreamParser.colorSpaces(formResources, doc)
-                val parse = { ContentStreamParser.parse(PageContents.decodeNested(stream, "form XObject"), colorSpaces) }
+                val parse = {
+                    val content = PageContents.decodeNested(stream, "form XObject")
+                    // A form of blanks or comments has work in its bytes and none in its operations.
+                    budget -= content.size / BYTES_PER_OP
+                    ContentStreamParser.parse(content, colorSpaces)
+                }
                 // A form with resources of its own parses the same way wherever it is drawn (#118).
                 val ops = if (own != null && number != null) doc.operations(number, parse) else parse()
                 // The form matrix maps form space to the user space of the `Do` (ISO 32000-1, 8.10.1).
@@ -704,6 +790,7 @@ public object TextExtractor {
                 return null
             }
             val vertical = font.isVertical
+            glyphs = 0
             // Along the line before Th, or down the column, in text space.
             var pen = 0.0
             when (operand) {
@@ -729,8 +816,19 @@ public object TextExtractor {
             if (!size.isFinite() || size <= 0.0 || !length.isFinite() || length <= 0.0) return null
             val endX = if (vertical) 0.0 else pen
             val endY = if (vertical) pen else 0.0
-            return Shown(m.e, m.f, m.transformX(endX, endY), m.transformY(endX, endY), size, m.a / length, m.b / length, chain)
+            val ux = m.a / length
+            val uy = m.b / length
+            // A column runs against the text space y axis.
+            val down = sqrt(m.c * m.c + m.d * m.d)
+            val column = vertical && down > 0.0
+            return Shown(
+                m.e, m.f, m.transformX(endX, endY), m.transformY(endX, endY), size, ux, uy, chain,
+                m.e - m.c * p.rise, m.f - m.d * p.rise, if (column) -m.c / down else ux, if (column) -m.d / down else uy, glyphs,
+            )
         }
+
+        /** The glyphs of the show that [show] measures. */
+        private var glyphs = 0
 
         /** How far [bytes] move the pen, or NaN for a column whose glyphs have no vertical metrics. */
         private fun advance(bytes: ByteArray, font: PdfFont, vertical: Boolean): Double {
@@ -738,6 +836,7 @@ public object TextExtractor {
             var pen = 0.0
             if (!vertical) {
                 font.forEachGlyphAdvance(bytes) { width, isWordSpace ->
+                    glyphs++
                     pen += width * p.size / 1000.0 + p.charSpacing + (if (isWordSpace) p.wordSpacing else 0.0)
                 }
                 return pen
@@ -753,11 +852,15 @@ public object TextExtractor {
     }
 
     /**
-     * An `/ActualText` that the walk wrote at its `BDC` (ISO 32000-1, 14.9.4): its [text], the
-     * length of the output and the waiting line breaks before it, the length after it, and the
-     * first and last show inside it. [lost] says that the walk could not place one of them.
+     * An open `/ActualText` (ISO 32000-1, 14.9.4): its [text], the length of the output and the
+     * waiting line breaks before it, the length after it, and the first and last show inside it.
+     * [lost] says that the walk could not place one of them.
      */
-    private class Replacement(val text: String, val mark: Int, val breaks: Int, val heldBreaks: Int) {
+    private class Replacement(val text: String) {
+        var written = false
+        var mark = 0
+        var breaks = 0
+        var heldBreaks = 0
         var end = 0
         var first: Shown? = null
         var last: Shown? = null
@@ -766,8 +869,9 @@ public object TextExtractor {
 
     /**
      * Where one show drew its text: from [x0], [y0] to [x1], [y1] on the page, at [size], along
-     * the baseline direction [ux], [uy], with the pen moves counted at [chain]. Once it stays,
-     * [next] is the show before it with the same text.
+     * the baseline direction [ux], [uy], with the pen moves counted at [chain]. Its line goes
+     * through [lineX], [lineY], which leaves a rise out, in the direction [vx], [vy]. It drew
+     * [glyphs] glyphs. Once it stays, [next] is the show before it with the same text.
      */
     private class Shown(
         val x0: Double,
@@ -778,8 +882,36 @@ public object TextExtractor {
         val ux: Double,
         val uy: Double,
         val chain: Int,
+        val lineX: Double,
+        val lineY: Double,
+        val vx: Double,
+        val vy: Double,
+        val glyphs: Int,
     ) {
         var next: Shown? = null
+    }
+
+    /**
+     * Shows of one line that follow each other to the right: their text is from [start] until [end] of
+     * the output, and they lie from [low] to [high] along the line. [visual] says that glyphs stand in
+     * it from left to right, and [backward] that its one show runs to the left.
+     */
+    private class Chain(val start: Int, var low: Double, var high: Double, val backward: Boolean) {
+        var end = start
+        var visual = false
+
+        /** Whether a replacement text is in it, so its characters alone do not tell the order. */
+        var replaced = false
+
+        /**
+         * The moves between two shows that both hold right-to-left letters, right minus left. In a chain of
+         * both directions with a replacement, these moves alone tell visual order from logical order (#1394).
+         */
+        var rtlMoves = 0
+        var lastStart = 0.0
+        var lastRtl = false
+
+        val readsVisual: Boolean get() = if (replaced && rtlMoves != 0) rtlMoves > 0 else visual
     }
 
     private fun number(v: Any?): Double = when (v) {
@@ -830,7 +962,17 @@ public object TextExtractor {
 
     /** Form nesting and operations read per page, the renderer's bounds. */
     private const val MAX_FORM_DEPTH = 28
+
+    /** How far a baseline moves, in ems of the show, before a new line starts: a script stays on its line. */
+    private const val BASELINE_TOLERANCE = 0.3
+
+    /** As [BASELINE_TOLERANCE], between two shows of which one is a script: TeX raises an exponent of 7 pt by up to 4.1 pt. */
+    private const val SCRIPT_TOLERANCE = 0.45
+
     private const val MAX_OPS = 20_000_000L
+
+    /** How many bytes of the content of a form cost as much as one operation of [MAX_OPS]. */
+    private const val BYTES_PER_OP = 8
 
     /** The depth of the renderer's graphics state stack, MuPDF's limit. */
     private const val MAX_SAVES = 4096

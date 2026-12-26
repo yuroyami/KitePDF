@@ -18,15 +18,18 @@ public object Aes {
     public fun decryptCbc(key: ByteArray, ciphertext: ByteArray, removePadding: Boolean = true): ByteArray {
         require(key.size == 16 || key.size == 32) { "AES key must be 16 or 32 bytes" }
         // A malformed / empty encrypted string (e.g. the literal `()`) must not
-        // throw and null out the whole containing object. Fewer than one block,
-        // or a non-block-multiple length, cannot be validly decrypted. Return
-        // empty rather than raising IllegalArgumentException.
-        if (ciphertext.size < 16 || ciphertext.size % 16 != 0) return ByteArray(0)
+        // throw and null out the whole containing object. Fewer than one block
+        // holds no text: return empty rather than raising IllegalArgumentException.
+        if (ciphertext.size < 16) return ByteArray(0)
+        // The bytes after the last whole block decrypt to nothing, so they are dropped, as MuPDF,
+        // Poppler and PDFium drop them. A writer that counts the line end before "endstream" in
+        // /Length leaves one, and it lost the whole stream (#1146).
+        val end = ciphertext.size - ciphertext.size % 16
         val expanded = expandKey(key)
-        val out = ByteArray(ciphertext.size - 16)
+        val out = ByteArray(end - 16)
         var prev = ciphertext.copyOfRange(0, 16)   // IV
         var pos = 16
-        while (pos < ciphertext.size) {
+        while (pos < end) {
             val block = ciphertext.copyOfRange(pos, pos + 16)
             val decrypted = decryptBlock(block, expanded)
             for (i in 0..15) out[pos - 16 + i] = (decrypted[i].toInt() xor prev[i].toInt()).toByte()

@@ -15,8 +15,14 @@ import io.github.yuroyami.kitepdf.epub.ShapedLine
  *     paragraph(font, 11.0, x = 72.0, y = 72.0, width = 300.0, height = 600.0, text = article)
  * }
  * ```
+ *
+ * It is a [PdfTextFont] too, so the value of a form field and a free text can draw in it (#1092).
  */
-public class ShapedFont private constructor(public val font: EmbeddedFont, public val shaper: KiteShaper) {
+public class ShapedFont private constructor(public val font: EmbeddedFont, public val shaper: KiteShaper) : PdfTextFont {
+    override val embeddedFont: EmbeddedFont get() = font
+
+    override fun layOut(text: String): PdfGlyphLine = shaper.shape(text).toGlyphs(0.0)
+
     public companion object {
         /** As [EmbeddedFont.load], with the shaper of the same face. */
         public fun load(fontBytes: ByteArray, name: String? = null, subset: Boolean = true, faceIndex: Int = 0): ShapedFont =
@@ -64,10 +70,11 @@ public fun ContentStreamBuilder.shapedText(
  * [text] laid out in the box whose lower left corner is ([x], [y]), [width] wide and [height]
  * high (#945). Each line is shaped as [shapedText] shapes one.
  *
- * Lines break after a space, after a hyphen or dash, and around CJK ideographs, and at each
+ * Lines break after a space or a zero width space (U+200B), after a hyphen or dash, and around CJK ideographs, and at each
  * line feed, which starts a new paragraph. A word wider than the line breaks at its hyphenation
  * points for [language] (a BCP 47 tag, such as `en-US`; null for none) with a hyphen added, and
- * otherwise between its characters. Baselines are [lineHeight] times [size] apart, the first
+ * otherwise between its characters. Thai, Lao, Khmer and Burmese break at the words that a breaker of
+ * [WordBreakers] finds, and without one between two syllables (#1137). Baselines are [lineHeight] times [size] apart, the first
  * the font's ascent below the top. [align] places each line; [TextAlign.Justify] widens the
  * spaces of every line but the last of a paragraph.
  *
@@ -94,12 +101,18 @@ public fun ContentStreamBuilder.paragraph(
 }
 
 /** [line] at ([x], [y]), its spaces widened by [stretch] thousandths of an em in all. */
-private fun ContentStreamBuilder.drawLine(font: ShapedFont, size: Double, x: Double, y: Double, line: ShapedLine, stretch: Double) {
+internal fun ContentStreamBuilder.drawLine(font: ShapedFont, size: Double, x: Double, y: Double, line: ShapedLine, stretch: Double) {
     if (line.glyphs.isEmpty()) return
-    val spaces = line.glyphs.count { it.text == " " }
+    val drawn = line.toGlyphs(stretch)
+    glyphs(font.font, size, x, y, drawn.glyphs, drawn.actualText, whenAmbiguous = drawn.whenAmbiguous)
+}
+
+/** The glyphs of the line with the text that each one stands for, its spaces widened by [stretch] in all. */
+private fun ShapedLine.toGlyphs(stretch: Double): PdfGlyphLine {
+    val spaces = glyphs.count { it.text == " " }
     val per = if (spaces > 0) stretch / spaces else 0.0
     var seen = 0
-    val glyphs = line.glyphs.map { g ->
+    val drawn = glyphs.map { g ->
         // A right-to-left glyph of several characters, such as lam-alef, maps to them in display order,
         // so a reader that reverses the right-to-left runs of a line, as Poppler and KitePDF do, reads them right.
         val text = if (g.rightToLeft && g.text.length > 1) reversed(g.text) else g.text
@@ -110,10 +123,10 @@ private fun ContentStreamBuilder.drawLine(font: ShapedFont, size: Double, x: Dou
     // Readers put a line drawn right to left back in logical order themselves, and reverse an /ActualText
     // too, so a span carries one only where that reordering cannot give back the text, or where the font's
     // /ToUnicode already maps a glyph to other text, as a Devanagari vowel sign drawn for two consonants.
-    val visual = glyphs.joinToString("") { it.text }
-    val recovered = Bidi.logicalOrder(visual, if (line.rightToLeft) 1 else 0)?.first
+    val visual = drawn.joinToString("") { it.text }
+    val recovered = Bidi.logicalOrder(visual, if (rightToLeft) 1 else 0)?.first
         ?.let { order -> CharArray(order.size) { visual[order[it]] }.concatToString() } ?: visual
-    glyphs(font.font, size, x, y, glyphs, line.text, whenAmbiguous = recovered == line.text)
+    return PdfGlyphLine(drawn, width + stretch, text, whenAmbiguous = recovered == text)
 }
 
 /** [s] with its characters in reverse order, a surrogate pair kept as one. */

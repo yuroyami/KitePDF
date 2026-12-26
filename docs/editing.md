@@ -55,7 +55,8 @@ The editor has one method for each type of field:
 | `setTextFieldValue(field, value)` | Text |
 | `setCheckbox(field, checked)` | Check box |
 | `setButtonValue(field, exportValue)` | Radio group. The value is a button's state name, or one of `field.options` for a group with `/Opt`, which selects the button at that index. `"Off"` clears the group, and a value that names no button throws `IllegalArgumentException`. |
-| `setChoiceValue(field, value)` | Drop-down list and list box |
+| `setChoiceValue(field, value)` | Drop-down list and list box, one value |
+| `setChoiceSelection(field, selection)` | List box with several selected options, from a `PdfChoiceSelection` |
 
 !!! warning
     Each method throws `IllegalArgumentException` for a field of another type, or for a field that has no indirect reference. `setTextFieldValue` also throws for a field whose widget has no `/Rect`, because the editor needs the rectangle to draw the value.
@@ -85,29 +86,33 @@ val filled = editor.saveIncremental()
 - It sets the value of the field (`/V`).
 - It draws a new appearance for the value, with the font size and the color from the field's `/DA`. A multiline field wraps the value at its width and starts at the top. A single-line field draws one line in its middle. `/Q` sets the alignment of each line.
 - For a rich text field (`isRichText`), it also writes the value as the rich value (`/RV`), one paragraph for each line.
-- It sets the form's `/NeedAppearances` to false, so that readers use the new appearance.
+- When the form has `/NeedAppearances true`, the stored appearances can be old. The editor then draws the other fields too, from their own values, and sets the flag to false. A form without the flag keeps the appearances of its other fields.
 
 !!! warning
-    The new appearance draws in the font of the form's `/DR` that the field's `/DA` names, when that is a simple font with WinAnsiEncoding, and measures it with its standard 14 metrics when it is one of them. Any other font, such as a Type0 or a symbolic one, falls back to Helvetica through WinAnsiEncoding. Either way a character outside WinAnsi shows as a question mark (see [Standard fonts](writing.md#standard-fonts)).
+    The new appearance draws in the font of the form's `/DR` that the field's `/DA` names, when that is a simple font with WinAnsiEncoding, and measures it with its standard 14 metrics when it is one of them. Any other font, such as a Type0 or a symbolic one, falls back to Helvetica through WinAnsiEncoding. Neither has letters outside WinAnsi (see [Standard fonts](writing.md#standard-fonts)). A field whose value needs them gets no appearance, and the form gets `/NeedAppearances true`, so that a reader draws the value in a font of its own. Give a font to draw it yourself.
+
+`setTextFieldValue`, `setChoiceValue`, `setChoiceSelection`, `importFormData` and `applyFormState` take a `font` of the app, which the editor embeds. An `EmbeddedFont` draws one glyph a character, which is right for Cyrillic, Greek and Chinese. A `ShapedFont` of the `kitepdf` module also joins and orders the letters of Arabic, Hebrew, Indic and Thai text:
+
+```kotlin
+val font = ShapedFont.load(notoNaskhBytes)
+editor.setTextFieldValue(doc.formField("name")!!, "مرحبا", font)
+```
+
+`PdfNewAnnotation.FreeText` has the same `font` parameter.
 
 A check box or a radio button that has no appearance of its own gets one, from its `/MK` background and border and the mark that `/MK /CA` names. Without that appearance, a ticked box stays blank in a reader that does not draw appearances of its own. The editor draws a mark only where the file tells which button owns which value: a field with one button owns the value that you set, and the buttons of a radio group take their names from `/Opt`. A radio group that has neither keeps its appearances as they are.
 
-`PdfFormState` does not write a file. To save what the reader filled in, call the method of each field in `state.changedFields`:
+`PdfFormState` does not write a file. `applyFormState` stores everything that the reader changed in it, with all the selected options of a list box:
 
 ```kotlin
 val editor = doc.edit()
-for (name in state.changedFields) {
-    val field = doc.formField(name) ?: continue
-    val value = state.value(name) ?: continue
-    // A password field's value is not kept in the file (ISO 32000-1, 12.7.4.3).
-    if (field.type == PdfFormField.FieldType.Text && field.flags and (1 shl 13) == 0) {
-        editor.setTextFieldValue(field, value)
-    }
-}
+val skipped = editor.applyFormState(state)
 val saved = editor.saveIncremental()
 ```
 
-A password field draws one asterisk a character, never its value, in the appearance that `setTextFieldValue` writes, on the page in the viewer, and in the viewer's accessibility tree. `setTextFieldValue` still stores the value in `/V` when you call it, so the loop above skips such fields, as the note to Table 228 advises.
+It returns the names of the fields that it did not store. A password field is always one of them, as the note to Table 228 advises.
+
+A password field draws one asterisk a character, never its value, in the appearance that `setTextFieldValue` writes, on the page in the viewer, and in the viewer's accessibility tree. `setTextFieldValue` still stores the value in `/V` when you call it.
 
 ### Exchange form data
 
@@ -141,7 +146,8 @@ val out = doc.edit().apply {
 - `FlattenMode.Print`, the default, draws what prints; `FlattenMode.Display` draws what shows on screen. A hidden annotation, and one the mode leaves out, stays an annotation.
 - `widgetsOnly = true` flattens only the form; links and popups always stay.
 - A field whose widgets are all flattened leaves the form, and a form with no field left goes. An annotation with no appearance stays, since nothing would draw it.
-- `flatten(page)` flattens one page.
+- `flatten()` also takes the pages that this editor added. `flatten(page)` flattens one page.
+- An annotation on a layer stays on it, so it shows only while the layer does.
 
 ## Stamps and watermarks
 
@@ -208,7 +214,17 @@ editor.removeAnnotation(page, note)
 val bytes = editor.saveRewritten()
 ```
 
-The subtypes are `Highlight`, `Underline`, `StrikeOut`, `Squiggly`, `Text`, `FreeText`, `Ink`, `Square`, `Circle`, `Line` and `Link`. A search hit's quads are in display space; turn them into page space with the page's transform before you pass them.
+The subtypes are `Highlight`, `Underline`, `StrikeOut`, `Squiggly`, `Text`, `FreeText`, `Ink`, `Square`, `Circle`, `Line`, `Polygon`, `PolyLine`, `Stamp`, `FileAttachment`, `Link` and `PageLink`, which is a link to another page. The `color` of a `FreeText` is its border and `background` fills it. A search hit's quads are in display space; turn them into page space with the page's transform before you pass them.
+
+A comment can name its author, a date, an opacity and the comment it answers. `PdfAnnotation.info` reads them back:
+
+```kotlin
+val first = editor.addAnnotation(page, note, PdfAnnotationInfo(author = "Ada", opacity = 0.5))
+editor.addAnnotation(page, reply, PdfAnnotationInfo(author = "Grace", replyTo = first))
+
+// Draw another text or colour in place of an annotation. It keeps its author and its replies.
+editor.updateAnnotation(first, changedNote)
+```
 
 ## Page content
 
@@ -255,12 +271,27 @@ val bytes = editor.saveIncremental()
 | `rotatePage(page, degrees)` | Sets the rotation of the page. The angle must be a multiple of 90. |
 | `removePage(page)` | Removes the page. The last page cannot go. |
 | `appendPage(source, sourceIndex)` | Copies a page of another document to the end. |
-| `mergeDocument(source)` | Copies every page of another document to the end. |
+| `mergeDocument(source)` | Copies every page of another document to the end, with its bookmarks. |
 | `graftPage(source, sourceIndex)` | Copies a page of another document and returns its reference, but does not add it to the pages. |
 | `insertPageAt(position, pageRef)` | Puts a page reference from `graftPage` at a position, counted from 0. |
 | `setPageOrder(refs)` | Makes the pages exactly this list of references. Leave a page out to remove it. |
 
-A copied page brings everything that it uses (fonts, images, content, annotations and their appearances) with it, and nothing of the rest of its source: a link to another page of the source loses its destination, and a form field's widget becomes a field of its own, without the field's other widgets. After `saveIncremental()`, a removed page stays in the bytes of the file. `saveRewritten()` drops it, even when a bookmark, a link, an action, `/OpenAction`, a named destination or a structure element still names it: each such reference is written as `null`, which readers take as no destination.
+A copied page looks as it does in its source, with one exception: the output intents of the source stay behind, so colors in `DeviceCMYK` that the source gives a profile for take the ones of this document. It brings what it uses (fonts, images, content, annotations and their appearances) and nothing else. An editor copies a font or an image of one source once, however many pages use it.
+
+The page calls (`stampPage`, `rotatePage`, `editPageContent`, `redactRegions`, `addAnnotation`, `removeAnnotation`, `flatten`) also take the reference that `appendPage` and `graftPage` return, so you can change a page that you just added:
+
+```kotlin
+val added = editor.appendPage(other, sourceIndex = 0)
+editor.rotatePage(added, 90)
+```
+
+- **Links.** `mergeDocument` keeps the links between the pages it copies, and the bookmarks. `mergeDocument(other, "Part 2")` puts them below one new bookmark. After `appendPage` or `graftPage`, a link to another page of the source has no destination.
+- **Form fields.** The fields of a copied page join the form, with the look they had. A field whose name is taken gets a number at the end of its name, such as `name_2`, because two fields with one name share one value.
+- **Layers.** A layer that the source hides stays hidden, and `optionalContent` lists it.
+- **Tags.** The structure tree of the source stays behind, so a copied page is not tagged.
+- **Page labels.** A page keeps its label when pages before it come or go. A copied page brings the label it had, or has none, and a document without page labels gets none.
+
+After `saveIncremental()`, a removed page stays in the bytes of the file. `saveRewritten()` drops it, even when a bookmark, a link, an action, `/OpenAction`, a named destination or a structure element still names it: each such reference is written as `null`, which readers take as no destination.
 
 ## Metadata
 
@@ -436,6 +467,7 @@ val signed = PdfSigner.embedSignature(target.bytes, target.byteRange, cms)
 ```
 
 - `prepareSignature` takes a `rect` and a `pageIndex` for a visible field.
+- When the form has an empty signature field of that name, `prepareSignature` signs it in its own place, and the signature takes over the `/Lock` of the field. It throws when the field is signed already or is of another type.
 - `PdfSigner.Options` sets what the signature says about itself: `name`, `reason`, `location`, `contactInfo`, and `signingTime` as `/M`. Validators trust the signing time inside the CMS, so `/M` is optional.
 - `certificationLevel` in the options makes a certification signature, which says what may change after it: 1 nothing, 2 filling in forms and signing, 3 also annotations. KitePDF writes the DocMDP reference and the catalog's `/Perms /DocMDP`, and refuses a certification for a document that is already signed, since it must be the first signature.
 - A visible signature draws "Digitally signed by" the name, then the date, the reason and the location, in Helvetica. Pass `appearance` in the options to draw your own, in a box from (0, 0) to the width and height it gets:

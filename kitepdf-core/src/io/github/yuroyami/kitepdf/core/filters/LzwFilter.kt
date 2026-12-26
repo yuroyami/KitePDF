@@ -32,9 +32,12 @@ internal object LzwFilter : PdfFilter {
         val options = LzwOptions {
             this.earlyChange = earlyChange != 0
             limits = FilterChain.archiveLimits()
+            keepPartialOutput = true
         }
         return try {
-            Lzw.decode(input, options).output
+            val result = Lzw.decode(input, options)
+            result.error?.let { warnPartial(name, it.message, result.output.size) }
+            result.output
         } catch (e: ArchiveException) {
             throw PdfFormatException("LZW: ${e.message}")
         }

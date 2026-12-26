@@ -1,6 +1,7 @@
 package io.github.yuroyami.kitepdf.writer
 
 import io.github.yuroyami.kitepdf.PdfAnnotation
+import io.github.yuroyami.kitepdf.PdfDate
 import io.github.yuroyami.kitepdf.core.ByteArrayBuilder
 import io.github.yuroyami.kitepdf.core.KiteRectangle
 import io.github.yuroyami.kitepdf.core.parser.IndirectResolver
@@ -10,9 +11,12 @@ import io.github.yuroyami.kitepdf.core.parser.PdfInt
 import io.github.yuroyami.kitepdf.core.parser.PdfName
 import io.github.yuroyami.kitepdf.core.parser.PdfObject
 import io.github.yuroyami.kitepdf.core.parser.PdfReal
+import io.github.yuroyami.kitepdf.core.parser.PdfReference
 import io.github.yuroyami.kitepdf.core.parser.PdfStream
 import io.github.yuroyami.kitepdf.core.parser.PdfString
 import io.github.yuroyami.kitepdf.core.render.RgbColor
+import io.github.yuroyami.kitepdf.getText
+import io.github.yuroyami.kitepdf.resolved
 import kotlin.math.max
 import kotlin.math.min
 
@@ -76,7 +80,13 @@ public sealed class PdfNewAnnotation {
         public val icon: String = "Note",
     ) : PdfNewAnnotation()
 
-    /** Text shown on the page inside [rect], in Helvetica of [fontSize] points and [textColor] (12.5.6.6). [color] is its border. */
+    /**
+     * Text shown on the page inside [rect], in [fontSize] points and [textColor]. [font] draws it, or
+     * Helvetica when it is null, which has the letters of Western Europe and draws the others as `?`
+     * (12.5.6.6). [color] is its border, [borderWidth] points wide, and [background] fills the box; with
+     * null the page shows through. The dictionary has no entry for the border's colour, so a reader
+     * that makes the appearance again draws the border in [textColor].
+     */
     public class FreeText(
         public val rect: KiteRectangle,
         override val contents: String,
@@ -84,6 +94,8 @@ public sealed class PdfNewAnnotation {
         public val textColor: RgbColor = RgbColor(0.0, 0.0, 0.0),
         override val color: RgbColor = RgbColor(0.0, 0.0, 0.0),
         public val borderWidth: Double = 1.0,
+        public val background: RgbColor? = null,
+        public val font: PdfTextFont? = null,
     ) : PdfNewAnnotation()
 
     /** Free-hand strokes: each list holds alternating x and y (12.5.6.13, `/InkList`). */
@@ -134,6 +146,100 @@ public sealed class PdfNewAnnotation {
     ) : PdfNewAnnotation() {
         override val color: RgbColor get() = RgbColor(0.0, 0.0, 1.0)
     }
+
+    /**
+     * A link over [rect] to the page [pageIndex], counted from 0 in the order the editor has when the
+     * link is added (12.5.6.5, 12.3.2.2). It follows that page when others come or go. [top] is the height
+     * on that page, in its user space, to put at the top of the window; with null the page shows whole.
+     */
+    public class PageLink(
+        public val rect: KiteRectangle,
+        public val pageIndex: Int,
+        public val top: Double? = null,
+        override val contents: String = "",
+    ) : PdfNewAnnotation() {
+        override val color: RgbColor get() = RgbColor(0.0, 0.0, 1.0)
+    }
+
+    /** A closed shape through [vertices], alternating x and y, filled with [interiorColor] when it has one (12.5.6.9). */
+    public class Polygon(
+        public val vertices: List<Double>,
+        override val color: RgbColor = RgbColor(1.0, 0.0, 0.0),
+        public val interiorColor: RgbColor? = null,
+        public val width: Double = 1.0,
+        override val contents: String = "",
+    ) : PdfNewAnnotation()
+
+    /** Joined straight lines through [vertices], alternating x and y (12.5.6.9). */
+    public class PolyLine(
+        public val vertices: List<Double>,
+        override val color: RgbColor = RgbColor(1.0, 0.0, 0.0),
+        public val width: Double = 1.0,
+        override val contents: String = "",
+    ) : PdfNewAnnotation()
+
+    /**
+     * A rubber stamp inside [rect] that shows [name] in capitals in a frame (12.5.6.12): one of the
+     * names of Table 181, such as `Approved`, `Draft` or `NotApproved`, or any other.
+     */
+    public class Stamp(
+        public val rect: KiteRectangle,
+        public val name: String = "Draft",
+        override val color: RgbColor = RgbColor(0.8, 0.1, 0.1),
+        override val contents: String = "",
+    ) : PdfNewAnnotation()
+
+    /**
+     * The file [bytes] named [filename], on the page as an icon at [rect] (12.5.6.15). [icon] is one of
+     * the names of Table 184: `PushPin`, `Paperclip`, `Graph` or `Tag`. [PdfAnnotation.attachment] reads
+     * the file back.
+     */
+    public class FileAttachment(
+        public val rect: KiteRectangle,
+        public val filename: String,
+        public val bytes: ByteArray,
+        public val mimeType: String? = null,
+        override val contents: String = "",
+        override val color: RgbColor = RgbColor(1.0, 0.9, 0.2),
+        public val icon: String = "PushPin",
+    ) : PdfNewAnnotation()
+}
+
+/**
+ * Who made an annotation and when, for [PdfEditor.addAnnotation] to write and [PdfAnnotation.info] to
+ * read (ISO 32000-1, 12.5.2, Table 164, and 12.5.6.2, Table 170).
+ *
+ * - [author] is the `/T` that a list of comments shows, and [modified] and [created] its dates.
+ * - [name] tells the annotation apart on its page (`/NM`), so a tool finds it in another version of the file.
+ * - [opacity] is from 0, clear, to 1, opaque.
+ * - [replyTo] is the annotation that this one answers (`/IRT`).
+ */
+public class PdfAnnotationInfo(
+    public val author: String? = null,
+    public val modified: PdfDate? = null,
+    public val created: PdfDate? = null,
+    public val name: String? = null,
+    public val opacity: Double = 1.0,
+    public val replyTo: PdfReference? = null,
+) {
+    init {
+        require(opacity in 0.0..1.0) { "an opacity is from 0 to 1, not $opacity" }
+    }
+
+    internal companion object {
+        fun of(annotation: PdfDictionary, refs: IndirectResolver): PdfAnnotationInfo = PdfAnnotationInfo(
+            author = annotation.getText("T", refs),
+            modified = annotation.getText("M", refs)?.let(PdfDate::parse),
+            created = annotation.getText("CreationDate", refs)?.let(PdfDate::parse),
+            name = annotation.getText("NM", refs),
+            opacity = when (val ca = annotation.resolved("CA", refs)) {
+                is PdfReal -> ca.value
+                is PdfInt -> ca.value.toDouble()
+                else -> 1.0
+            }.let { if (it.isNaN()) 1.0 else it.coerceIn(0.0, 1.0) },
+            replyTo = annotation["IRT"] as? PdfReference,
+        )
+    }
 }
 
 /** Builds the dictionary and the appearance of a [PdfNewAnnotation] (#638). */
@@ -150,7 +256,12 @@ internal object AnnotationWriter {
             "F" to PdfInt(PRINT.toLong()),
         )
         if (annotation.contents.isNotEmpty()) map["Contents"] = PdfString(PdfText.encodeTextString(annotation.contents))
-        if (annotation !is PdfNewAnnotation.Link) map["C"] = color(annotation.color)
+        when (annotation) {
+            is PdfNewAnnotation.Link, is PdfNewAnnotation.PageLink -> Unit
+            // The /C of a free text is its background, not its border (#1104).
+            is PdfNewAnnotation.FreeText -> annotation.background?.let { map["C"] = color(it) }
+            else -> map["C"] = color(annotation.color)
+        }
         when (annotation) {
             is PdfNewAnnotation.TextMarkup -> map["QuadPoints"] = numbers(annotation.quadPoints)
             is PdfNewAnnotation.Text -> {
@@ -182,18 +293,37 @@ internal object AnnotationWriter {
                 map["Border"] = numbers(listOf(0.0, 0.0, 0.0))
                 map["A"] = PdfDictionary(linkedMapOf("S" to PdfName("URI"), "URI" to PdfString(annotation.uri.encodeToByteArray())))
             }
+            is PdfNewAnnotation.PageLink -> map["Border"] = numbers(listOf(0.0, 0.0, 0.0))
+            is PdfNewAnnotation.Polygon -> {
+                map["Vertices"] = numbers(annotation.vertices)
+                annotation.interiorColor?.let { map["IC"] = color(it) }
+                map["BS"] = border(annotation.width)
+            }
+            is PdfNewAnnotation.PolyLine -> {
+                map["Vertices"] = numbers(annotation.vertices)
+                map["BS"] = border(annotation.width)
+            }
+            is PdfNewAnnotation.Stamp -> map["Name"] = PdfName(annotation.name)
+            is PdfNewAnnotation.FileAttachment -> map["Name"] = PdfName(annotation.icon)
         }
         return PdfDictionary(map)
     }
 
+    /** The keys that [dictionary] and the editor write from a [PdfNewAnnotation], which a new one replaces. */
+    val OWN_KEYS = setOf(
+        "Type", "Subtype", "Rect", "F", "Contents", "RC", "C", "QuadPoints", "Name", "Open", "DA", "DS", "BS", "Border", "InkList", "IC",
+        "L", "Vertices", "A", "Dest", "FS", "AP", "AS", "RD", "BE", "LE", "CL", "Q",
+    )
+
     /** The `/AP /N` form of [annotation], whose dictionary is [dict]: a box as large as its rectangle. */
-    fun appearance(annotation: PdfNewAnnotation, dict: PdfDictionary, refs: IndirectResolver): PdfStream {
+    fun appearance(annotation: PdfNewAnnotation, dict: PdfDictionary, refs: IndirectResolver, translucent: Boolean = false, custom: Pair<FieldFont, PdfObject>? = null): PdfStream {
         val rect = rectOf(annotation)
         val w = rect.width
         val h = rect.height
         // A note and a free text draw as KitePDF draws a file's note or free text without an appearance.
-        if (annotation is PdfNewAnnotation.Text || annotation is PdfNewAnnotation.FreeText) {
-            AnnotationAppearance.synthesize(PdfAnnotation.parse(dict, refs), refs)?.let { return it }
+        if (annotation is PdfNewAnnotation.Text || annotation is PdfNewAnnotation.FreeText || annotation is PdfNewAnnotation.Stamp || annotation is PdfNewAnnotation.FileAttachment) {
+            val border = (annotation as? PdfNewAnnotation.FreeText)?.color
+            AnnotationAppearance.synthesize(PdfAnnotation.parse(dict, refs), refs, border, custom)?.let { return it }
         }
         val out = StringBuilder()
         // The form's space starts at the rectangle's lower left corner.
@@ -271,8 +401,18 @@ internal object AnnotationWriter {
                 out.append("${rgb(c)} RG ${fmt(annotation.width)} w ")
                 out.append("${x(annotation.x1)} ${y(annotation.y1)} m ${x(annotation.x2)} ${y(annotation.y2)} l S ")
             }
-            // The page under a link shows through; Text and FreeText drew above unless their rectangle is empty.
-            is PdfNewAnnotation.Link, is PdfNewAnnotation.Text, is PdfNewAnnotation.FreeText -> Unit
+            is PdfNewAnnotation.Polygon, is PdfNewAnnotation.PolyLine -> {
+                val shape = annotation as? PdfNewAnnotation.Polygon
+                val points = shape?.vertices ?: (annotation as PdfNewAnnotation.PolyLine).vertices
+                out.append("${rgb(c)} RG ${fmt(shape?.width ?: (annotation as PdfNewAnnotation.PolyLine).width)} w 1 j ")
+                shape?.interiorColor?.let { out.append("${rgb(it)} rg ") }
+                for ((i, p) in points.chunked(2).withIndex()) out.append("${x(p[0])} ${y(p[1])} ${if (i == 0) "m" else "l"} ")
+                out.append(if (shape == null) "S " else if (shape.interiorColor != null) "b " else "s ")
+            }
+            // The page under a link shows through; the others drew above unless their rectangle is empty.
+            is PdfNewAnnotation.Link, is PdfNewAnnotation.PageLink, is PdfNewAnnotation.Text, is PdfNewAnnotation.FreeText,
+            is PdfNewAnnotation.Stamp, is PdfNewAnnotation.FileAttachment,
+            -> Unit
         }
         val formDict = linkedMapOf<String, PdfObject>(
             "Type" to PdfName("XObject"),
@@ -280,6 +420,10 @@ internal object AnnotationWriter {
             "FormType" to PdfInt(1),
             "BBox" to numbers(listOf(0.0, 0.0, w, h)),
         )
+        if (translucent) {
+            formDict["Group"] = PdfDictionary(linkedMapOf("S" to PdfName("Transparency"), "CS" to PdfName("DeviceRGB")))
+            multiply = false
+        }
         val content = if (multiply) "/KM gs ${out.toString().trim()}" else out.toString().trim()
         if (multiply) {
             formDict["Resources"] = PdfDictionary(
@@ -287,6 +431,29 @@ internal object AnnotationWriter {
             )
         }
         return PdfStream(PdfDictionary(formDict), ByteArrayBuilder().apply { append(content.encodeToByteArray()) }.toByteArray())
+    }
+
+    /**
+     * A form that draws [form], an indirect form XObject of [bbox], once at [opacity] and, for a
+     * highlight, multiplied over the page (11.4.7): a fill and a stroke that overlap in it do not show through
+     * each other.
+     */
+    fun translucent(form: PdfReference, bbox: PdfObject, opacity: Double, multiply: Boolean): PdfStream {
+        val state = linkedMapOf<String, PdfObject>("ca" to PdfReal(opacity), "CA" to PdfReal(opacity))
+        if (multiply) state["BM"] = PdfName("Multiply")
+        val dict = linkedMapOf<String, PdfObject>(
+            "Type" to PdfName("XObject"),
+            "Subtype" to PdfName("Form"),
+            "FormType" to PdfInt(1),
+            "BBox" to bbox,
+            "Resources" to PdfDictionary(
+                linkedMapOf(
+                    "ExtGState" to PdfDictionary(linkedMapOf("KA" to PdfDictionary(state))),
+                    "XObject" to PdfDictionary(linkedMapOf("Fm" to form)),
+                ),
+            ),
+        )
+        return PdfStream(PdfDictionary(dict), "/KA gs /Fm Do".encodeToByteArray())
     }
 
     /** The rectangle of [annotation]: its own, or the bounds of what it draws, wide enough for its strokes. */
@@ -299,6 +466,11 @@ internal object AnnotationWriter {
         is PdfNewAnnotation.Circle -> annotation.rect.normalized()
         is PdfNewAnnotation.Line -> bounds(listOf(annotation.x1, annotation.y1, annotation.x2, annotation.y2), annotation.width / 2 + 1.0)
         is PdfNewAnnotation.Link -> annotation.rect.normalized()
+        is PdfNewAnnotation.PageLink -> annotation.rect.normalized()
+        is PdfNewAnnotation.Polygon -> bounds(annotation.vertices, annotation.width / 2 + 1.0)
+        is PdfNewAnnotation.PolyLine -> bounds(annotation.vertices, annotation.width / 2 + 1.0)
+        is PdfNewAnnotation.Stamp -> annotation.rect.normalized()
+        is PdfNewAnnotation.FileAttachment -> annotation.rect.normalized()
     }
 
     private fun subtypeName(annotation: PdfNewAnnotation): String = when (annotation) {
@@ -312,7 +484,11 @@ internal object AnnotationWriter {
         is PdfNewAnnotation.Square -> "Square"
         is PdfNewAnnotation.Circle -> "Circle"
         is PdfNewAnnotation.Line -> "Line"
-        is PdfNewAnnotation.Link -> "Link"
+        is PdfNewAnnotation.Link, is PdfNewAnnotation.PageLink -> "Link"
+        is PdfNewAnnotation.Polygon -> "Polygon"
+        is PdfNewAnnotation.PolyLine -> "PolyLine"
+        is PdfNewAnnotation.Stamp -> "Stamp"
+        is PdfNewAnnotation.FileAttachment -> "FileAttachment"
     }
 
     private fun bounds(xy: List<Double>, pad: Double): KiteRectangle {
@@ -347,7 +523,7 @@ internal object AnnotationWriter {
 
     private fun rgb(c: RgbColor) = "${fmt(c.r)} ${fmt(c.g)} ${fmt(c.b)}"
 
-    private fun fmt(d: Double): String = PdfObjectWriter.formatReal(d)
+    private fun fmt(d: Double): String = PdfObjectWriter.formatComputed(d)
 
     /** The Print flag of an annotation (12.5.3, Table 165, bit 3). */
     private const val PRINT = 4

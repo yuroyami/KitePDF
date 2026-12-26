@@ -3,6 +3,7 @@ package io.github.yuroyami.kitepdf.writer
 import io.github.yuroyami.kitecanvas.vector.KiteMatrix
 import io.github.yuroyami.kitepdf.core.ByteArrayBuilder
 import io.github.yuroyami.kitepdf.core.KitePage
+import io.github.yuroyami.kitepdf.core.KiteRectangle
 import io.github.yuroyami.kitepdf.core.parser.PdfName
 import io.github.yuroyami.kitepdf.core.parser.PdfString
 import io.github.yuroyami.kitepdf.core.render.KiteCanvas
@@ -39,15 +40,184 @@ public class ContentStreamBuilder internal constructor(
     },
     private val drawings: DrawingResolver = DrawingResolver.None,
 ) {
-    private val out = ByteArrayBuilder(128)
+    private var out = ByteArrayBuilder(128)
 
     // When the current font is an embedded one, show strings are encoded as
     // Identity-H 2-byte glyph codes instead of single-byte text. Null = a
     // standard-14 font is selected (the default single-byte path).
     private var currentEmbedded: EmbeddedBinding? = null
 
+    /** The standard font that the last `Tf` set, whose encoding [showText] writes for. */
+    private var currentStandard = StandardFont.Helvetica
+
     /** The size of the font that the last `Tf` set, which [showGlyphs] scales a text rise by. */
     private var currentSize = 0.0
+
+    /**
+     * The resource names that this content uses, for its page to hold those alone (ISO 32000-1,
+     * 7.8.3; #1090). The names in [raw] content count too, since it may use a font or an image that
+     * other drawing registered.
+     */
+    internal val resourceNames = HashSet<String>()
+
+    private fun resource(name: String) { resourceNames += name; name(name) }
+
+    /** What [annotate] and [link] put on the page, for its owner to write. */
+    internal val annotations = ArrayList<Pair<PdfNewAnnotation, PdfAnnotationInfo>>()
+
+    /* ─── Links and annotations ──────────────────────────────────────────── */
+
+    /**
+     * Makes [rect] of the page a link to the address [uri]. An annotation lies over the page in its
+     * default user space, whatever [transform] the content has set (ISO 32000-1, 12.5.2).
+     */
+    public fun link(rect: KiteRectangle, uri: String): ContentStreamBuilder = annotate(PdfNewAnnotation.Link(rect, uri))
+
+    /** Makes [rect] of the page a link to the page [toPage] of the finished document, with [top] as in [PdfNewAnnotation.PageLink]. */
+    public fun link(rect: KiteRectangle, toPage: Int, top: Double? = null): ContentStreamBuilder =
+        annotate(PdfNewAnnotation.PageLink(rect, toPage, top))
+
+    /** Puts [annotation] on the page, as [PdfEditor.addAnnotation] does. */
+    public fun annotate(annotation: PdfNewAnnotation, info: PdfAnnotationInfo = PdfAnnotationInfo()): ContentStreamBuilder = apply {
+        annotations += annotation to info
+        openTags.lastOrNull()?.let { it.kids += StructureKid.Annotation(this, annotations.lastIndex) }
+    }
+
+    /* ─── Structure ──────────────────────────────────────────────────────── */
+
+    /** The elements that [tagged] opened on this page outside any other, in order. */
+    internal val structure = ArrayList<PdfTaggedElement>()
+
+    /** The elements that hold what is drawn now, the innermost last, with null for an artifact. */
+    private val openTags = ArrayList<PdfTaggedElement?>()
+
+    /** While the content of an element collects in [out], the content before it, or null. */
+    private var beforeSequence: ByteArrayBuilder? = null
+
+    /** Whether [out] painted something since the sequence began. */
+    private var painted = false
+
+    /** Where [out] is inside a text object: null outside one, or the place of its `BT` in [out], -1 when that came earlier. */
+    private var textStart: Int? = null
+
+    /** Whether the sequence painted something before the `BT` at [textStart]. */
+    private var paintedBeforeText = false
+
+    /** Whether the content makes a page already. */
+    internal var committed = false
+
+    /** The number of marked-content sequences that belong to an element. */
+    internal var sequences = 0
+        private set
+
+    /**
+     * Draws [block] as the content of one element of the document's structure (ISO 32000-1, 14.7),
+     * which a screen reader follows: a heading, a paragraph, a figure with [alt] in words. Elements
+     * nest, so a [PdfTag.Table] holds rows and a row holds cells, and they read in the order of the
+     * calls. A link that [link] adds inside belongs to the element (#1112).
+     *
+     * ```kotlin
+     * tagged(PdfTag.H1) { text(font, 24.0, 72.0, 760.0, "Invoice 1042") }
+     * tagged(PdfTag.Figure, alt = "Bar chart of the monthly cost") { drawImage(chart, 72.0, 300.0, 400.0, 200.0) }
+     * ```
+     *
+     * [actualText] replaces the text of the content where that is not what it reads as, and
+     * [language] is a BCP 47 tag where it is not the one of the document. The element that comes back
+     * goes on elsewhere with [continued].
+     *
+     * Keep `beginText` and `endText` of one text object on the same side of the call: both inside
+     * [block], or both outside.
+     */
+    public fun tagged(
+        tag: PdfTag,
+        alt: String? = null,
+        actualText: String? = null,
+        language: String? = null,
+        attributes: PdfTagAttributes? = null,
+        block: ContentStreamBuilder.() -> Unit,
+    ): PdfTaggedElement {
+        check(openTags.isEmpty() || openTags.last() != null) { "An artifact is no part of the structure, so it holds no ${tag.name}" }
+        val element = PdfTaggedElement(tag, alt, actualText, language, attributes)
+        // What the parent drew so far reads before the new element.
+        endSequence()
+        val parent = openTags.lastOrNull()
+        if (parent != null) parent.kids += StructureKid.Element(element) else structure += element
+        return continued(element, block)
+    }
+
+    /**
+     * Draws [block] as more content of [element], which [tagged] made here or on an earlier page: a
+     * paragraph or a table that goes on after a page break.
+     */
+    public fun continued(element: PdfTaggedElement, block: ContentStreamBuilder.() -> Unit): PdfTaggedElement {
+        within(element, block)
+        return element
+    }
+
+    /**
+     * Draws [block] as an artifact, which is no part of what the document says: a rule, a background,
+     * a page number (ISO 32000-1, 14.8.2.2). A screen reader passes over it. PDF/UA wants each link
+     * inside a [PdfTag.Link], so a document that must conform has none in an artifact.
+     */
+    public fun artifact(block: ContentStreamBuilder.() -> Unit): ContentStreamBuilder = apply { within(null, block) }
+
+    private fun within(element: PdfTaggedElement?, block: ContentStreamBuilder.() -> Unit) {
+        endSequence()
+        openTags += element
+        beginSequence()
+        try {
+            block()
+        } finally {
+            endSequence()
+            openTags.removeAt(openTags.lastIndex)
+            beginSequence()
+        }
+    }
+
+    /** Collects what follows on its own, for [endSequence] to mark as the content of the innermost element. */
+    private fun beginSequence() {
+        if (openTags.isEmpty()) return
+        beforeSequence = out
+        out = ByteArrayBuilder(128)
+        painted = false
+        if (textStart != null) textStart = -1
+    }
+
+    /**
+     * Marks what the sequence drew with its element and an id (14.7.4). One that painted nothing, such
+     * as the moves between two rows of a table, goes on unmarked, since a table holds no content.
+     */
+    private fun endSequence() {
+        val before = beforeSequence ?: return
+        val all = out.toByteArray()
+        out = before
+        beforeSequence = null
+        // A sequence lies in one text object or outside all of them (14.6.1), so one that ends inside
+        // a text object that it began is two, with the `BT` between them.
+        val start = textStart ?: -1
+        if (start >= 0) {
+            mark(all.copyOfRange(0, start), paintedBeforeText)
+            op("BT")
+            mark(all.copyOfRange(start + BEGIN_TEXT_LENGTH, all.size), painted)
+        } else {
+            mark(all, painted)
+        }
+    }
+
+    private fun mark(body: ByteArray, painted: Boolean) {
+        val element = openTags.last()
+        if (painted) {
+            if (element == null) {
+                name("Artifact"); op("BMC")
+            } else {
+                element.kids += StructureKid.Content(this, sequences)
+                name(element.tag.name); out.appendAscii("<</MCID ${sequences++}>> "); op("BDC")
+            }
+        }
+        out.append(body)
+        if (painted) op("EMC")
+    }
+
 
     /* ─── Graphics state ─────────────────────────────────────────────────── */
 
@@ -57,20 +227,24 @@ public class ContentStreamBuilder internal constructor(
      * [raw] content sets is outside what the builder tracks.
      */
     public fun save(): ContentStreamBuilder {
-        savedEmbedded.add(currentEmbedded)
-        savedSizes.add(currentSize)
+        savedFonts.add(FontState(currentEmbedded, currentStandard, currentSize))
         return op("q")
     }
 
     /** `Q`, back to the font that the matching [save] saw; with no matching save, the font stays. */
     public fun restore(): ContentStreamBuilder {
-        if (savedEmbedded.isNotEmpty()) currentEmbedded = savedEmbedded.removeAt(savedEmbedded.lastIndex)
-        if (savedSizes.isNotEmpty()) currentSize = savedSizes.removeAt(savedSizes.lastIndex)
+        if (savedFonts.isNotEmpty()) {
+            val saved = savedFonts.removeAt(savedFonts.lastIndex)
+            currentEmbedded = saved.embedded
+            currentStandard = saved.standard
+            currentSize = saved.size
+        }
         return op("Q")
     }
 
-    private val savedEmbedded = ArrayList<EmbeddedBinding?>()
-    private val savedSizes = ArrayList<Double>()
+    private class FontState(val embedded: EmbeddedBinding?, val standard: StandardFont, val size: Double)
+
+    private val savedFonts = ArrayList<FontState>()
 
     /** Concatenate [a b c d e f] onto the current transformation matrix (`cm`). */
     public fun transform(a: Double, b: Double, c: Double, d: Double, e: Double, f: Double): ContentStreamBuilder {
@@ -119,7 +293,7 @@ public class ContentStreamBuilder internal constructor(
         out.appendAscii("[")
         for ((i, v) in pattern.withIndex()) {
             if (i > 0) out.appendAscii(" ")
-            out.appendAscii(PdfObjectWriter.formatReal(v))
+            out.appendAscii(PdfObjectWriter.formatComputed(v))
         }
         out.appendAscii("] ")
         num(phase); return op("d")
@@ -131,7 +305,7 @@ public class ContentStreamBuilder internal constructor(
      */
     public fun setAlpha(fill: Double = 1.0, stroke: Double = 1.0): ContentStreamBuilder {
         require(fill in 0.0..1.0 && stroke in 0.0..1.0) { "alpha must be from 0 to 1, got $fill and $stroke" }
-        out.appendAscii("/"); out.appendAscii(alphaResolver(fill, stroke)); sp(); return op("gs")
+        resource(alphaResolver(fill, stroke)); return op("gs")
     }
 
     public fun closePath(): ContentStreamBuilder = op("h")
@@ -158,7 +332,9 @@ public class ContentStreamBuilder internal constructor(
     /**
      * Draw [image] into the rectangle ([x], [y]) → ([x]+[width], [y]+[height])
      * in user space ([x], [y] is the bottom-left corner). Wrapped in its own
-     * `q … Q` so the image transform doesn't leak into later drawing.
+     * `q … Q` so the image transform doesn't leak into later drawing. The image is
+     * turned upright as its [PdfImage.orientation] says, and [PdfImage.width] and
+     * [PdfImage.height] are its size as shown.
      *
      * Only available through [PdfBuilder.page] and [PdfEditor.stampPage]; other
      * contexts throw because they don't register image resources.
@@ -168,8 +344,9 @@ public class ContentStreamBuilder internal constructor(
         // An image XObject is drawn in a 1×1 unit square at the origin; scale it
         // to the requested rectangle. (No Y-flip: top-first raster order is
         // handled by the writer's sample layout.)
-        transform(width, 0.0, 0.0, height, x, y)
-        name(imageResolver(image))
+        if (image.orientation == 1) transform(width, 0.0, 0.0, height, x, y)
+        else image.uprightMatrix.let { m -> transform(m[0] * width, m[1] * height, m[2] * width, m[3] * height, x + m[4] * width, y + m[5] * height) }
+        resource(imageResolver(image))
         op("Do")
         return restore()
     }
@@ -217,19 +394,34 @@ public class ContentStreamBuilder internal constructor(
         if (drawing.hasTransparency) hasTransparency = true
         save()
         out.appendAscii("${(width / drawing.width).precise()} 0 0 ${(-height / drawing.height).precise()} ${x.short(5)} ${(y + height).short(5)} cm\n")
-        name(name)
+        resource(name)
         op("Do")
         return restore()
     }
 
     /* ─── Text ───────────────────────────────────────────────────────────── */
 
-    public fun beginText(): ContentStreamBuilder = op("BT")
-    public fun endText(): ContentStreamBuilder = op("ET")
+    public fun beginText(): ContentStreamBuilder {
+        textStart = out.size()
+        paintedBeforeText = painted
+        painted = false
+        return op("BT")
+    }
+    public fun endText(): ContentStreamBuilder {
+        // The text object of an earlier sequence ends between two of them.
+        val between = textStart == -1 && beforeSequence != null
+        if (between) endSequence()
+        textStart = null
+        if (!between) painted = painted || paintedBeforeText
+        op("ET")
+        if (between) beginSequence()
+        return this
+    }
     public fun setFont(font: StandardFont, size: Double): ContentStreamBuilder {
         currentEmbedded = null
+        currentStandard = font
         currentSize = size
-        name(fontResolver(font)); num(size); return op("Tf")
+        resource(fontResolver(font)); num(size); return op("Tf")
     }
 
     /**
@@ -248,7 +440,7 @@ public class ContentStreamBuilder internal constructor(
         val binding = embeddedResolver(font)
         currentEmbedded = binding
         currentSize = size
-        name(binding.resourceName); num(size); return op("Tf")
+        resource(binding.resourceName); num(size); return op("Tf")
     }
 
     /**
@@ -265,21 +457,19 @@ public class ContentStreamBuilder internal constructor(
      *
      * With [whenAmbiguous], the `/Span` is written only when the `/ToUnicode` map cannot give the
      * glyphs' text back: when one glyph id stands for two texts, as a Devanagari vowel sign does
-     * in the clusters of two consonants, and the map holds only one of them.
+     * in the clusters of two consonants, and the map holds only one of them. A glyph 0 with a text
+     * is the box of a character that the font lacks, which the map never gives back, so without an
+     * [actualText] the `/Span` holds the texts of the glyphs, one after another (#1091).
      *
      * @throws IllegalStateException when the current font is not an [EmbeddedFont].
      */
     public fun showGlyphs(glyphs: List<PdfGlyph>, actualText: String? = null, whenAmbiguous: Boolean = false): ContentStreamBuilder {
         val emb = currentEmbedded ?: throw IllegalStateException("showGlyphs needs an EmbeddedFont set with setFont")
         val upem = emb.font.ttf.unitsPerEm.toDouble()
-        val span = actualText != null && (!whenAmbiguous || ambiguous(emb.usage, glyphs))
-        if (span) {
-            name("Span")
-            out.appendAscii("<</ActualText ")
-            PdfObjectWriter.writeObject(PdfString(PdfText.encodeTextString(actualText)), out)
-            out.appendAscii(">> ")
-            op("BDC")
-        }
+        val missing = glyphs.any { it.gid == 0 && it.text.isNotEmpty() }
+        val spanText = if (actualText == null) glyphs.takeIf { missing }?.joinToString("") { it.text }
+        else actualText.takeIf { !whenAmbiguous || missing || ambiguous(emb.usage, glyphs) }
+        if (spanText != null) openSpan(spanText)
         var pen = 0.0
         var rise = 0.0
         val run = StringBuilder()
@@ -287,6 +477,7 @@ public class ContentStreamBuilder internal constructor(
         fun flush() {
             if (!open) return
             out.appendAscii(run.append("] TJ\n").toString())
+            painted = true
             run.clear(); open = false
         }
         for (g in glyphs) {
@@ -298,7 +489,7 @@ public class ContentStreamBuilder internal constructor(
             if (!open) { run.append('['); open = true }
             val gap = g.x - pen
             // TJ subtracts its numbers from the pen, in thousandths of an em.
-            if (kotlin.math.abs(gap) > 0.0005) run.append(PdfObjectWriter.formatReal(-gap)).append(' ')
+            if (kotlin.math.abs(gap) > 0.0005) run.append(PdfObjectWriter.formatComputed(-gap)).append(' ')
             run.append('<').append(HEX[(g.gid ushr 12) and 0xF]).append(HEX[(g.gid ushr 8) and 0xF])
                 .append(HEX[(g.gid ushr 4) and 0xF]).append(HEX[g.gid and 0xF]).append("> ")
             emb.usage.record(g.gid, g.text)
@@ -307,17 +498,30 @@ public class ContentStreamBuilder internal constructor(
         }
         flush()
         if (rise != 0.0) { num(0.0); op("Ts") }
-        if (span) op("EMC")
+        if (spanText != null) op("EMC")
         return this
     }
 
-    /** Whether a glyph of [glyphs] stands for other text than the map of [usage], or an earlier glyph of the run, gives its id. */
+    /** Opens a `/Span` whose text is [actualText], whatever its glyphs map to (ISO 32000-1, 14.9.4). */
+    private fun openSpan(actualText: String) {
+        name("Span")
+        out.appendAscii("<</ActualText ")
+        PdfObjectWriter.writeObject(PdfString(PdfText.encodeTextString(actualText)), out)
+        out.appendAscii(">> ")
+        op("BDC")
+    }
+
+    /**
+     * Whether a glyph of [glyphs] stands for other text than the map of [usage], or an earlier glyph of
+     * the run, gives its id, or for none, as a later glyph of a cluster does: the map can give no
+     * empty text, and readers write U+FFFD for a glyph that is not in it (#1409).
+     */
     private fun ambiguous(usage: EmbeddedFontUsage, glyphs: List<PdfGlyph>): Boolean {
         val run = HashMap<Int, String>()
         for (g in glyphs) {
-            val known = usage.gidToUnicode[g.gid] ?: run[g.gid]
-            if (known != null && known != g.text) return true
-            if (g.text.isNotEmpty()) run.getOrPut(g.gid) { g.text }
+            val known = usage.textOf(g.gid) ?: run[g.gid]
+            if (g.text.isEmpty() || known != null && known != g.text) return true
+            run.getOrPut(g.gid) { g.text }
         }
         return false
     }
@@ -334,16 +538,39 @@ public class ContentStreamBuilder internal constructor(
     public fun moveText(tx: Double, ty: Double): ContentStreamBuilder { num(tx); num(ty); return op("Td") }
     public fun nextLine(): ContentStreamBuilder = op("T*")
 
-    /** `Tj` in the current font: WinAnsi bytes for a standard font, one glyph a character for an embedded one, unshaped (see [setFont]). */
+    /**
+     * `Tj` in the current font: the bytes of its encoding for a standard font, one glyph a character
+     * for an embedded one, unshaped (see [setFont]).
+     *
+     * In an embedded font a tab and a line break draw as a space, since `Tj` shows one line. A
+     * character that the font lacks draws the font's empty box, and the text gets an `/ActualText`
+     * (ISO 32000-1, 14.9.4), so it copies and searches as it was written; [EmbeddedFont.hasGlyph]
+     * tells beforehand (#1091). A zero width space draws nothing and stays in the text the same way (#1410).
+     */
     public fun showText(text: String): ContentStreamBuilder {
         val emb = currentEmbedded
-        if (emb != null) embeddedString(emb, text) else string(text)
-        return op("Tj")
+        val line = if (emb == null) text else PdfText.oneLine(text)
+        val shown = line.filter { it != PdfText.ZERO_WIDTH_SPACE }
+        var other = shown.length < line.length
+        if (emb != null) forEachCodePoint(shown) { cp ->
+            val known = emb.usage.textOf(emb.font.glyphIdForCodePoint(cp))
+            if (!emb.font.hasGlyph(cp) || known?.isEmpty() == true) other = true
+        }
+        if (other) openSpan(line)
+        if (emb == null) string(shown) else embeddedString(emb, shown)
+        op("Tj")
+        return if (other) op("EMC") else this
     }
 
     /**
      * Convenience: draw a single line of [text] in [font] at [size], with its
      * baseline at ([x], [y]). Wraps `BT/Tf/Td/Tj/ET`.
+     *
+     * A Latin font draws a question mark for a character that WinAnsiEncoding lacks. In
+     * [StandardFont.Symbol] and [StandardFont.ZapfDingbats] a character draws the sign of its own,
+     * such as a Greek letter or a tick. One that is no sign of the font draws what the font has at its
+     * WinAnsi byte, so "4" in ZapfDingbats is a tick as well, and else a question mark in Symbol and a
+     * space in ZapfDingbats (#1111).
      */
     public fun text(font: StandardFont, size: Double, x: Double, y: Double, text: String): ContentStreamBuilder {
         beginText(); setFont(font, size); moveText(x, y); showText(text); return endText()
@@ -359,6 +586,8 @@ public class ContentStreamBuilder internal constructor(
      * in it is outside what the builder tracks, so [showText] keeps encoding for the font it set.
      */
     public fun raw(content: String): ContentStreamBuilder {
+        for (name in RESOURCE_NAME.findAll(content)) resourceNames += name.groupValues[1]
+        painted = true
         out.append(content.encodeToByteArray()); return nl()
     }
 
@@ -366,9 +595,9 @@ public class ContentStreamBuilder internal constructor(
 
     /* ─── Token emission ─────────────────────────────────────────────────── */
 
-    private fun num(d: Double) { out.appendAscii(PdfObjectWriter.formatReal(d)); sp() }
+    private fun num(d: Double) { out.appendAscii(PdfObjectWriter.formatComputed(d)); sp() }
     private fun name(n: String) { PdfObjectWriter.writeObject(PdfName(n), out); sp() }
-    private fun string(s: String) { PdfObjectWriter.writeObject(PdfString(PdfText.encodeContentString(s)), out); sp() }
+    private fun string(s: String) { PdfObjectWriter.writeObject(PdfString(PdfText.encodeContentString(s, currentStandard)), out); sp() }
 
     /**
      * Emit [text] as a show string for the embedded [binding]: each Unicode code
@@ -400,11 +629,25 @@ public class ContentStreamBuilder internal constructor(
             }
         }
     }
-    private fun op(operator: String): ContentStreamBuilder { out.appendAscii(operator); return nl() }
-    private val HEX = "0123456789ABCDEF"
+    private fun op(operator: String): ContentStreamBuilder {
+        if (operator in PAINTING) painted = true
+        out.appendAscii(operator)
+        return nl()
+    }
     private fun sp() { out.append(' '.code.toByte()) }
     private fun nl(): ContentStreamBuilder { out.append('\n'.code.toByte()); return this }
 }
+
+/** `BT` and its line feed. */
+private const val BEGIN_TEXT_LENGTH = 3
+
+/** The operators here that put something on the page. */
+private val PAINTING = setOf("S", "f", "B", "Do", "Tj")
+
+private const val HEX = "0123456789ABCDEF"
+
+/** A name of the kind [PdfBuilder] gives its resources, such as `/Im12`. */
+private val RESOURCE_NAME = Regex("/([A-Za-z]+[0-9]+)")
 
 /**
  * One glyph that [ContentStreamBuilder.showGlyphs] draws: glyph id [gid] of an [EmbeddedFont], at

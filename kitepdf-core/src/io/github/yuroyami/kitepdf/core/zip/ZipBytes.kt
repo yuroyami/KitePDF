@@ -9,7 +9,7 @@ import io.github.yuroyami.kitepdf.core.KiteByteSource
  * straight to the source. Closing it leaves [source] open, since the caller owns it. The
  * [ZipReader] that holds it serializes every read.
  */
-internal class ZipBytes(private val source: KiteByteSource) : RandomAccessSource {
+internal class ZipBytes(val source: KiteByteSource) : RandomAccessSource {
     override val size: Long = source.size
 
     private val pageStarts = LongArray(PAGES) { -1L }

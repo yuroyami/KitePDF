@@ -42,7 +42,10 @@ class SignatureOracleTest {
         val dir = Files.createTempDirectory("kitepdf-sig").toFile()
         try {
             File(dir, "root.pem").writeText(SigFixtures.pem("CERTIFICATE", root.cert))
-            for ((identity, flags) in listOf(
+            // LibreSSL, which macOS calls openssl, has no RSA signature with SHA-3.
+            val version = run(dir, listOf(openssl, "version"))
+            val sha3 = if (Regex("OpenSSL [3-9]").containsMatchIn(version)) listOf("sha224", "sha3-256", "sha3-384", "sha3-512") else emptyList()
+            for ((identity, flags) in sha3.map { signer to listOf("-md", it) } + listOf(
                 signer to listOf<String>(),
                 signer to listOf("-md", "sha384"),
                 signer to listOf("-noattr"),

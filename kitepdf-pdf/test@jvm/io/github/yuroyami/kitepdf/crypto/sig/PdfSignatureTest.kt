@@ -69,6 +69,53 @@ class PdfSignatureTest {
         assertTrue(result.signer!!.encoded.contentEquals(signer.cert))
     }
 
+    /** ISO/TS 32001 and 32002 add these to PDF 2.0; `validate` answered Unsupported (#1283). */
+    @Test
+    fun edwardsCurvesAndSha3AreChecked() {
+        val ed25519 = SigFixtures.certificate("KitePDF Ed25519 Signer", SigFixtures.edwardsKeys("Ed25519"), issuer = root, ca = false, serial = 80)
+        val ed448 = SigFixtures.certificate("KitePDF Ed448 Signer", SigFixtures.edwardsKeys("Ed448"), issuer = root, ca = false, serial = 81)
+        val sha3 = "2.16.840.1.101.3.4.2"
+        for ((identity, options) in listOf(
+            ed25519 to CmsOptions(digestOid = "$sha3.3", digestJca = "SHA-512"),
+            ed448 to CmsOptions(digestOid = "$sha3.3", digestJca = "SHA-512"),
+            signer to CmsOptions(digestOid = "$sha3.4", digestJca = "SHA-224"),
+            signer to CmsOptions(digestOid = "$sha3.8", digestJca = "SHA3-256"),
+            signer to CmsOptions(digestOid = "$sha3.9", digestJca = "SHA3-384"),
+            signer to CmsOptions(digestOid = "$sha3.10", digestJca = "SHA3-512"),
+            ecSigner to CmsOptions(digestOid = "$sha3.8", digestJca = "SHA3-256", ecJca = "SHA3-256withECDSA", ecOid = "2.16.840.1.101.3.4.3.10"),
+        )) {
+            val what = "${identity.keys.private.algorithm} ${options.digestJca}"
+            val pdf = detached(identity, o = options)
+            val result = validate(pdf)
+            assertEquals(Status.Valid, result.status, "$what: ${result.detail}")
+            assertTrue(result.isTrusted, what)
+            pdf[String(pdf, Charsets.ISO_8859_1).indexOf("(Testing)") + 1] = 'R'.code.toByte()
+            assertEquals(Status.DigestMismatch, validate(pdf).status, what)
+        }
+        val broken = CmsOptions(digestOid = "$sha3.3", digestJca = "SHA-512", corruptSignature = true)
+        for (identity in listOf(ed25519, ed448)) assertEquals(Status.Invalid, validate(detached(identity, o = broken)).status)
+    }
+
+    /** RFC 8419, 2.3 has Ed448 digest with id-shake256-len and 512 bits, as BouncyCastle writes it (#1283). */
+    @Test
+    fun anEd448SignatureDigestsWithTheHashOfItsOwnRfc() {
+        val ed448 = SigFixtures.certificate("KitePDF Ed448 Signer", SigFixtures.edwardsKeys("Ed448"), issuer = root, ca = false, serial = 82)
+        val withLength = "2.16.840.1.101.3.4.2.18"
+        for (options in listOf(
+            CmsOptions(digestOid = withLength, digestJca = "SHAKE256", digestBits = 512),
+            CmsOptions(digestOid = "2.16.840.1.101.3.4.2.12", digestJca = "SHAKE256"),
+        )) {
+            val pdf = detached(ed448, o = options)
+            assertEquals(Status.Valid, validate(pdf).status, "${options.digestOid}: ${validate(pdf).detail}")
+            pdf[String(pdf, Charsets.ISO_8859_1).indexOf("(Testing)") + 1] = 'R'.code.toByte()
+            assertEquals(Status.DigestMismatch, validate(pdf).status, options.digestOid)
+        }
+        // Another length, or none, is another digest.
+        for (bits in listOf(256L, null)) {
+            assertEquals(Status.Unsupported, validate(detached(ed448, o = CmsOptions(digestOid = withLength, digestJca = "SHAKE256", digestBits = bits))).status, "$bits bits")
+        }
+    }
+
     @Test
     fun trustNeedsAnAnchor() {
         val result = validate(detached(), anchors = emptyList())

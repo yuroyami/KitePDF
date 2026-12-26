@@ -5,6 +5,7 @@ import io.github.yuroyami.kitepdf.cbz.CbzDocument
 import io.github.yuroyami.kitepdf.core.KiteByteSource
 import io.github.yuroyami.kitepdf.core.KiteDocument
 import io.github.yuroyami.kitepdf.core.KiteFormatException
+import io.github.yuroyami.kitepdf.core.KiteWatchedSource
 import io.github.yuroyami.kitepdf.core.KiteWrongPasswordException
 import io.github.yuroyami.kitepdf.epub.EpubDocument
 import io.github.yuroyami.kitepdf.epub.EpubSettings
@@ -195,7 +196,7 @@ public object KiteDoc {
     ): KiteDocument {
         val head = readRange(source, 0, minOf(source.size, HEAD_BYTES.toLong()).toInt())
         if (looksLikeZip(head)) {
-            val zip = runCatching { ZipReader(source) }.getOrNull()
+            val zip = runCatching { ZipReader(KiteWatchedSource(source)) }.getOrNull()
             if (zip != null) {
                 // Each format opens over this one listing, which costs a remote file a request for each entry (#1057).
                 val names = zip.names

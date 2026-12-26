@@ -170,6 +170,25 @@ class PdfRasterGeometryTest {
         }
     }
 
+    @Test
+    fun the_display_size_holds_the_user_unit() {
+        // #1166: displayWidth is in points, as a bitmap at scale 1 is, and the page boxes stay in units.
+        val page = openPdf(mediaBox = "0 0 200 100", userUnit = 2.0).pages[0]
+        assertEquals(400.0, page.displayWidth)
+        assertEquals(200.0, page.displayHeight)
+        assertEquals(200.0, page.rotatedWidth)
+        assertEquals(400.0 to 0.0, page.displayToDeviceBase().transformPoint(200.0, 100.0))
+        assertEquals(0.0 to 200.0, page.displayToDeviceBase().transformPoint(0.0, 0.0))
+        assertEquals(400, page.rasterGeometry().widthPx, "the unit is applied once")
+        for (nonsense in listOf(0.0, -3.0)) {
+            val plain = openPdf(mediaBox = "0 0 200 100", userUnit = nonsense).pages[0]
+            assertEquals(1.0, plain.userUnit)
+            assertEquals(200.0, plain.displayWidth)
+        }
+        val turned = openPdf(mediaBox = "0 0 200 100", rotate = 90, userUnit = 2.0).pages[0]
+        assertEquals(200.0 to 400.0, turned.displayWidth to turned.displayHeight)
+    }
+
     /* ─── pixel sizing rounds UP, matching the Skia reference's ceil() ───── */
 
     @Test

@@ -56,6 +56,23 @@ class ShowGlyphsTest {
         assertFalse("(x)" in c, c)
     }
 
+    /** Every missing character draws glyph 0, whose text was that of the first one (#1091). */
+    @Test
+    fun a_character_that_the_font_lacks_keeps_its_text() {
+        val line = "A\u4E00A\u3042A"
+        val raw = bytes { text(emb, 10.0, 20.0, 50.0, line); glyphs(emb, 10.0, 20.0, 20.0, emb.layOut(line).glyphs) }
+        assertEquals("$line\n$line", PdfDocument.open(raw).pages[0].extractText().trim())
+        assertFalse(Regex("beginbfchar[^e]*<0000> <").containsMatchIn(raw.decodeToString()), "glyph 0 has no text of its own")
+        assertEquals(listOf(true, true, false, false), listOf('A'.code, ' '.code, 0x4E00, 0x3042).map(emb::hasGlyph))
+        assertFalse("ActualText" in pdf { text(emb, 10.0, 20.0, 50.0, "A A") })
+    }
+
+    @Test
+    fun a_tab_and_a_line_break_draw_as_a_space() {
+        assertEquals(pdf { text(emb, 10.0, 20.0, 50.0, "A A A A") }, pdf { text(emb, 10.0, 20.0, 50.0, "A\tA\nA\r\nA") })
+        assertEquals(listOf(1, 2, 1), emb.layOut("A\nA").glyphs.map { it.gid })
+    }
+
     @Test
     fun glyphs_need_an_embedded_font() {
         assertFailsWith<IllegalStateException> { pdf { beginText(); showGlyphs(listOf(PdfGlyph(1, 0.0))); endText() } }

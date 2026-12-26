@@ -229,12 +229,15 @@ public class KiteDocViewState(
     /** How many slots the strip has. This is what the lists and pagers count. */
     internal val itemCount: Int get() = items.size
 
+    /** Reads the pages of a PDF that a network brings, off this thread (#1058). */
+    internal val pageReads: PageReads = PageReads(document)
+
     /** Moves when a page's size lands, for the slots that wait for one. */
     private var sizesRead by mutableIntStateOf(0)
 
     /**
-     * The page in slot [index], or null when that slot is a placeholder: its chapter is not laid
-     * out, or its size is not read yet, which [readPageSize] does.
+     * The page in slot [index], or null when that slot is a placeholder: its chapter is not laid out, its
+     * page is still to be read, or its size is not read yet, which [readPageSize] does.
      */
     internal fun pageAt(index: Int): KitePage? = publishedPage(index)?.takeIf { page ->
         page.isSizeKnown || run {
@@ -245,14 +248,27 @@ public class KiteDocViewState(
     }
 
     private fun publishedPage(index: Int): KitePage? =
-        (items.getOrNull(index) as? DocItem.Page)?.let { document.page(it.location) }
+        (items.getOrNull(index) as? DocItem.Page)?.let { pageReads.page(it.location) }
+
+    /** [pageAt], after the read that the page may need. Null for a placeholder and after a failed read. */
+    internal suspend fun awaitPageAt(index: Int): KitePage? {
+        pageAt(index)?.let { return it }
+        val read = pageReads.read(locationOf(index) ?: return null)
+        backOnComposeThread()
+        return if (read) pageAt(index) else null
+    }
 
     /** Reads the size of the page in slot [index] off this thread, so that [pageAt] gives it (#1062). */
     internal suspend fun readPageSize(index: Int) {
         val page = publishedPage(index)?.takeIf { !it.isSizeKnown } ?: return
-        withContext(kitepdfRasterDispatcher()) { runCatching { page.displayWidth } }
-        backOnComposeThread()
-        if (page.isSizeKnown) sizesRead++
+        while (true) {
+            withContext(kitepdfRasterDispatcher()) { runCatching { page.displayWidth } }
+            backOnComposeThread()
+            if (page.isSizeKnown) break
+            // The source failed the read, and a slot that is still on the screen asks again (#1053).
+            delay(PageReads.RETRY)
+        }
+        sizesRead++
     }
 
     /** The chapter whose placeholder is in slot [index], or null for a page. */
@@ -267,7 +283,7 @@ public class KiteDocViewState(
     internal fun placeholderAspect(): Float {
         // A comic on a source knows the size of the pages it showed alone, so the search has an end.
         for (i in 0 until minOf(items.size, PLACEHOLDER_SEARCH)) {
-            val page = pageAt(i) ?: continue
+            val page = locationOf(i)?.let(pageReads::pageAtHand)?.takeIf { it.isSizeKnown } ?: continue
             return kitePageAspect(page)
         }
         return pageAt(currentPage)?.let(::kitePageAspect) ?: (1f / 1.4142f)
@@ -3033,7 +3049,7 @@ public class KiteDocViewState(
      * [animate] false jumps there.
      */
     internal suspend fun scrollToPagePoint(slot: Int, y: Double?, animate: Boolean = true): Unit = onViewerThread {
-        val page = pageAt(slot)
+        val page = if (y == null) null else awaitPageAt(slot)
         suspend fun toPage() = if (animate) animateScrollToPage(slot) else scrollToPage(slot)
         if (y == null || !y.isFinite() || page == null || page.displayHeight <= 0.0) {
             toPage()

@@ -4,6 +4,7 @@ import io.github.yuroyami.kitepdf.core.crypto.Asn1
 import io.github.yuroyami.kitepdf.core.crypto.Asn1Node
 import io.github.yuroyami.kitepdf.core.crypto.BigNat
 import io.github.yuroyami.kitepdf.core.crypto.Crl
+import io.github.yuroyami.kitepdf.core.crypto.Hash
 import io.github.yuroyami.kitepdf.core.crypto.OcspResponse
 import io.github.yuroyami.kitepdf.core.crypto.X509
 
@@ -104,12 +105,25 @@ internal class CmsSignedData(
             )
         }.getOrNull()
 
+        /**
+         * The identifier of the digest that the AlgorithmIdentifier [node] names. RFC 8419, 2.3 has
+         * Ed448 digest with id-shake256-len and a length of 512 bits, which is the digest that
+         * id-shake256 alone stands for in a CMS message (RFC 8702, 3.1). KitePDF knows no other length.
+         */
+        private fun digestOf(node: Asn1Node): String? {
+            val oid = node.children.firstOrNull()?.oid()
+            val bits = if (oid == SHAKE256_LEN) node.children.getOrNull(1)?.integer() else null
+            return if (bits?.toBytes(2).contentEquals(byteArrayOf(2, 0))) Hash.SHAKE256.oid else oid
+        }
+
+        private const val SHAKE256_LEN = "2.16.840.1.101.3.4.2.18"
+
         private fun signerOf(node: Asn1Node): CmsSigner? {
             val c = node.children
             if (node.tag != Asn1.SEQUENCE || c.size < 5) return null
             var i = 1
             val sid = c[i++]
-            val digestAlgorithm = c[i++].children.firstOrNull()?.oid() ?: return null
+            val digestAlgorithm = digestOf(c[i++]) ?: return null
             val signedAttributes = if (c[i].tag == 0xA0) c[i++] else null
             val signatureAlgorithm = c.getOrNull(i++) ?: return null
             val signature = c.getOrNull(i)?.takeIf { it.tag == Asn1.OCTET_STRING || it.tag == 0x24 }?.content() ?: return null

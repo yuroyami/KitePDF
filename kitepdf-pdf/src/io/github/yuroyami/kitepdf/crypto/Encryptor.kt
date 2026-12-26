@@ -1,5 +1,6 @@
 package io.github.yuroyami.kitepdf.crypto
 
+import io.github.yuroyami.kitepdf.core.parser.IndirectResolver
 import io.github.yuroyami.kitepdf.core.parser.PdfArray
 import io.github.yuroyami.kitepdf.core.parser.PdfBoolean
 import io.github.yuroyami.kitepdf.core.parser.PdfDictionary
@@ -45,7 +46,9 @@ internal class Encryptor(
         if (type == "XRef") return stream
         if (type == "Metadata" && !handler.encryptMetadata) return stream
         val dict = encryptDict(objNum, genNum, stream.dict)
-        val bytes = handler.encryptStream(objNum, genNum, stream.rawBytes, iv())
+        // The filter the stream names, as [Decryptor] reads it: a stream kept in clear by /Crypt
+        // /Identity was written as ciphertext that said it was clear (#1108).
+        val bytes = handler.encrypt(objNum, genNum, stream.rawBytes, handler.methodOf(stream.dict), iv())
         // /Length is recomputed from rawBytes by PdfObjectWriter, so the dict
         // needs no fixup for the AES IV + padding growth.
         return PdfStream(dict, bytes)
@@ -82,6 +85,23 @@ internal class Encryptor(
     }
 
     companion object {
+
+        /**
+         * [value] without the leading /Crypt filter of a stream, for a file with other crypt filters than
+         * the one it was read from, or with none (ISO 32000-1, 7.4.10; #1108). [refs] reads the entries
+         * that are references (7.3.10).
+         */
+        fun withoutCryptFilter(value: PdfObject, refs: IndirectResolver): PdfObject {
+            val stream = value as? PdfStream ?: return value
+            val filter = stream.dict["Filter"]?.resolve(refs)
+            val leading = if (filter is PdfArray) filter.getOrNull(0)?.resolve(refs) else filter
+            if ((leading as? PdfName)?.value != "Crypt") return value
+            val parms = stream.dict["DecodeParms"]?.resolve(refs)
+            val entries = LinkedHashMap(stream.dict.map)
+            if (filter is PdfArray) entries["Filter"] = PdfArray(filter.drop(1)) else entries.remove("Filter")
+            if (filter is PdfArray && parms is PdfArray) entries["DecodeParms"] = PdfArray(parms.drop(1)) else entries.remove("DecodeParms")
+            return PdfStream(PdfDictionary(entries)) { stream.rawBytes }
+        }
 
         /**
          * Create V5/AES-256 R6 encryption material (ISO 32000-2 Algorithms 8,

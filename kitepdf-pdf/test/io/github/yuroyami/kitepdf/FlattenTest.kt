@@ -4,7 +4,11 @@ import io.github.yuroyami.kitecanvas.vector.KiteMatrix
 import io.github.yuroyami.kitepdf.core.render.KiteRaster
 import io.github.yuroyami.kitepdf.core.render.KiteRasterCanvas
 import io.github.yuroyami.kitepdf.core.render.RgbColor
+import io.github.yuroyami.kitepdf.core.KiteRectangle
+import io.github.yuroyami.kitepdf.core.parser.PdfStream
 import io.github.yuroyami.kitepdf.writer.FlattenMode
+import io.github.yuroyami.kitepdf.writer.PdfNewAnnotation
+import io.github.yuroyami.kitepdf.writer.StandardFont
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -85,5 +89,154 @@ class FlattenTest {
         val after = render(out, annotations = false)
         assertEquals(0xFF00FF, after.at(130, 70), "a stamp that does not print still shows on screen")
         assertEquals(0xFFFFFF, after.at(80, 70), "the hidden stamp is left out")
+    }
+
+    /** One page with a stamp whose dictionary has [stampKeys], drawn by the stream [look], and the catalog's [catalogKeys]. */
+    private fun stamped(look: TestPdf.Stream, stampKeys: String = "", catalogKeys: String = ""): PdfDocument = PdfDocument.open(
+        TestPdf.build(
+            listOf(
+                "<< /Type /Catalog /Pages 2 0 R $catalogKeys >>",
+                "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Annots [4 0 R] >>",
+                "<< /Type /Annot /Subtype /Stamp /F 4 /Rect [10 60 50 80] $stampKeys /AP << /N 5 0 R >> >>",
+                look,
+                "<< /Type /OCG /Name (Stamps) >>",
+                "<< /Type /OCG /Name (Forms) >>",
+            ),
+        ),
+    )
+
+    private fun flattened(doc: PdfDocument) = PdfDocument.open(doc.edit().apply { flatten() }.saveRewritten())
+
+    @Test
+    fun an_appearance_without_a_subtype_or_a_box_is_drawn_too() {
+        for (keys in listOf("/BBox [0 0 40 20]", "", "/Subtype /Form")) {
+            val doc = stamped(TestPdf.stream("1 0 1 rg 0 0 40 20 re f", keys))
+            val out = flattened(doc)
+            assertEquals(0xFF00FF, render(doc).at(30, 70), "$keys before")
+            assertEquals(0xFF00FF, render(out).at(30, 70), "$keys after")
+            val form = out.pages[0].resources!!.getDict("XObject", out)!!.map.values.single().resolve(out) as PdfStream
+            assertEquals("Form", form.dict.getName("Subtype"))
+            assertEquals(4, form.dict.getArray("BBox", out)?.size)
+        }
+    }
+
+    @Test
+    fun a_stamp_stays_on_its_layer() {
+        fun look(keys: String) = TestPdf.stream("1 0 1 rg 0 0 40 20 re f", "/Type /XObject /Subtype /Form /BBox [0 0 40 20] $keys")
+        fun layers(off: String) = "/OCProperties << /OCGs [6 0 R 7 0 R] /D << /OFF [$off] >> >>"
+        for (own in listOf("", "/OC 7 0 R", "/OC 7 0 R /Matrix [0.5 0 0 0.5 3 3]")) {
+            val hidden = flattened(stamped(look(own), "/OC 6 0 R", layers("6 0 R")))
+            assertEquals(0xFFFFFF, render(hidden).at(30, 70), "the layer is off: $own")
+            hidden.layers = hidden.layers!!.let { all -> all.withVisible(all.groups.single { it.name == "Stamps" }.id, true) }
+            assertEquals(0xFF00FF, render(hidden).at(30, 70), "the layer is on: $own")
+        }
+        val both = flattened(stamped(look("/OC 7 0 R"), "/OC 6 0 R", layers("7 0 R")))
+        assertEquals(0xFFFFFF, render(both).at(30, 70), "the layer of the appearance itself counts too")
+    }
+
+    @Test
+    fun the_pages_that_the_editor_added_are_flattened_too() {
+        val doc = PdfDocument.open(form())
+        val editor = doc.edit()
+        editor.mergeDocument(PdfDocument.open(form()))
+        editor.appendPage(PdfDocument.open(form()), 0)
+        editor.insertPageAt(0, editor.graftPage(PdfDocument.open(form()), 0))
+        editor.flatten()
+        val out = PdfDocument.open(editor.saveRewritten())
+        assertEquals(4, out.pages.size)
+        for (page in out.pages) assertTrue(page.annotations.none { it.subtype == PdfAnnotation.Subtype.Widget }, "page ${page.index}")
+        assertEquals(0, out.formFields.size)
+    }
+
+    @Test
+    fun an_added_page_takes_the_edits_that_a_page_of_the_document_takes() {
+        val doc = PdfDocument.open(form())
+        val editor = doc.edit()
+        val added = editor.appendPage(PdfDocument.open(form()), 0)
+        editor.stampPage(added) { text(StandardFont.Helvetica, 12.0, 20.0, 20.0, "STAMPED") }
+        editor.rotatePage(added, 90)
+        editor.redactRegions(added, listOf(KiteRectangle(140.0, 140.0, 180.0, 180.0)))
+        val note = editor.addAnnotation(added, PdfNewAnnotation.Highlight(listOf(20.0, 30.0, 60.0, 30.0, 20.0, 18.0, 60.0, 18.0)))
+        assertTrue(editor.removeAnnotation(added, note))
+        val out = PdfDocument.open(editor.saveRewritten())
+        assertEquals(90, out.pages[1].rotation)
+        assertTrue("STAMPED" in out.pages[1].extractText(), out.pages[1].extractText())
+        assertTrue("STAMPED" !in out.pages[0].extractText())
+        assertEquals(0x0000FF, render(out).at(160, 160), "the first page keeps its square")
+    }
+
+    /** Two pages with one field each, and one field, `both`, with a widget on each. */
+    private fun twoPages(): ByteArray = TestPdf.build(
+        listOf(
+            "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [5 0 R 6 0 R 7 0 R] /DA (/Helv 10 Tf 0 g) >> >>",
+            "<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 /MediaBox [0 0 200 200] >>",
+            "<< /Type /Page /Parent 2 0 R /Annots [5 0 R 8 0 R] >>",
+            "<< /Type /Page /Parent 2 0 R /Annots [6 0 R 9 0 R] >>",
+            "<< /Type /Annot /Subtype /Widget /FT /Tx /T (kept) /Rect [10 150 110 170] /F 4 /V (KEPTV) /AP << /N 10 0 R >> >>",
+            "<< /Type /Annot /Subtype /Widget /FT /Tx /T (secret) /Rect [10 150 110 170] /F 4 /V (SECRETV) /AP << /N 11 0 R >> >>",
+            "<< /FT /Tx /T (both) /V (BOTHV) /Kids [8 0 R 9 0 R] >>",
+            "<< /Type /Annot /Subtype /Widget /Parent 7 0 R /Rect [10 100 110 120] /F 4 /AP << /N 10 0 R >> >>",
+            "<< /Type /Annot /Subtype /Widget /Parent 7 0 R /Rect [10 100 110 120] /F 4 /AP << /N 10 0 R >> >>",
+            box("0 1 0"),
+            TestPdf.stream("% SECRETLOOK", "/Type /XObject /Subtype /Form /BBox [0 0 40 20]"),
+        ),
+    )
+
+    @Test
+    fun the_fields_of_a_removed_page_leave_the_file() {
+        for (linear in listOf(false, true)) for (flat in listOf(false, true)) {
+            val doc = PdfDocument.open(twoPages())
+            val editor = doc.edit()
+            editor.removePage(doc.pages[1])
+            if (flat) editor.flatten()
+            val bytes = if (linear) editor.saveLinearized() else editor.saveRewritten()
+            assertTrue("SECRET" !in bytes.decodeToString(), "flattened: $flat, linearized: $linear")
+            val out = PdfDocument.open(bytes)
+            assertEquals(if (flat) emptyList() else listOf("kept", "both"), out.formFields.map { it.fullyQualifiedName })
+            if (flat) assertNull(out.catalog["AcroForm"]) else assertEquals("BOTHV", out.formField("both")!!.value)
+        }
+    }
+
+    @Test
+    fun a_page_that_comes_back_after_a_save_has_its_fields() {
+        val doc = PdfDocument.open(twoPages())
+        val editor = doc.edit()
+        editor.removePage(doc.pages[1])
+        assertEquals(1, PdfDocument.open(editor.saveIncremental()).formField("both")!!.widgets.size)
+        editor.saveRewritten()
+        editor.insertPageAt(1, doc.pages[1].reference!!)
+        val out = PdfDocument.open(editor.saveRewritten())
+        assertEquals("SECRETV", out.formField("secret")!!.value)
+        assertEquals(2, out.formField("both")!!.widgets.size)
+    }
+
+    /** A drop-down list and a list box with paired options, and a drop-down list whose value no option has. */
+    private fun choices(need: Boolean): ByteArray {
+        fun look(text: String) = TestPdf.stream("BT /Helv 10 Tf 2 5 Td ($text) Tj ET", "/Type /XObject /Subtype /Form /BBox [0 0 100 20] /Resources << /Font << /Helv 13 0 R >> >>")
+        return TestPdf.build(
+            listOf(
+                "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [4 0 R 5 0 R 6 0 R] /NeedAppearances $need /DA (/Helv 10 Tf 0 g) /DR << /Font << /Helv 13 0 R >> >> >> >>",
+                "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Annots [7 0 R 5 0 R 6 0 R] >>",
+                "<< /FT /Ch /Ff 131072 /T (combo) /Opt [[(a) (Alpha)] [(b) (Beta)]] /V (b) /Kids [7 0 R] >>",
+                "<< /Type /Annot /Subtype /Widget /FT /Ch /T (list) /Opt [[(x) (Xylo)] [(y) (Yoyo)]] /V (y) /Rect [10 80 110 130] /F 4 /AP << /N 9 0 R >> >>",
+                "<< /Type /Annot /Subtype /Widget /FT /Ch /Ff 131072 /T (odd) /Opt [[(p) (Papa)]] /V (Quebec) /Rect [10 40 110 60] /F 4 /AP << /N 10 0 R >> >>",
+                "<< /Type /Annot /Subtype /Widget /Parent 4 0 R /Rect [10 150 110 170] /F 4 /AP << /N 8 0 R >> >>",
+                look("Beta"), look("Yoyo"), look("Quebec"),
+                TestPdf.stream(""), TestPdf.stream(""),
+                "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+            ),
+        )
+    }
+
+    @Test
+    fun a_choice_field_flattens_to_the_text_of_its_option() {
+        for (need in listOf(true, false)) {
+            val doc = PdfDocument.open(choices(need))
+            val lines = PdfDocument.open(doc.edit().apply { flatten() }.saveRewritten()).pages[0].extractText().lines().map { it.trim() }.filter { it.isNotEmpty() }
+            assertTrue(listOf("Beta", "Yoyo", "Quebec").all { it in lines } && "b" !in lines && "y" !in lines, "$need: $lines")
+            if (need) assertTrue("Xylo" in lines, "a list box shows its other rows: $lines")
+        }
     }
 }

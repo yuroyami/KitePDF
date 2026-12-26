@@ -1,6 +1,10 @@
+@file:OptIn(KiteRawApi::class)
+
 package io.github.yuroyami.kitepdf.xps
 
 import io.github.yuroyami.kitepdf.core.KiteLock
+import io.github.yuroyami.kitepdf.core.KiteRawApi
+import io.github.yuroyami.kitepdf.core.KiteWatchedSource
 import io.github.yuroyami.kitepdf.core.kiteWarn
 import io.github.yuroyami.kitepdf.core.text.TextEncoding
 import io.github.yuroyami.kitepdf.core.withLock
@@ -16,6 +20,8 @@ internal class XpsPackage(
     parsedPageBytes: Long = PARSED_PAGE_BYTES,
     /** The decoded image brushes the package keeps. */
     imageBytes: Long = IMAGE_BYTES,
+    /** The source that [zip] reads, which can fail a read and answer the next one; null for a package in memory. */
+    private val watched: KiteWatchedSource? = null,
 ) {
     constructor(
         bytes: ByteArray,
@@ -151,6 +157,7 @@ internal class XpsPackage(
         if (face < 0) return null
         val key = "${part.lowercase()}#$face"
         lock.withLock { if (fonts.containsKey(key)) return fonts[key] }
+        val since = watched?.failedReads
         val font = runCatching {
             var data = read(part) ?: return@runCatching null
             val type = contentType(part)
@@ -161,11 +168,15 @@ internal class XpsPackage(
         }.getOrNull()
         if (font == null) kiteWarn { "xps: unreadable font '$part'; using a substitute" }
         return lock.withLock {
-            if (fonts.containsKey(key)) fonts[key] else font.also { fonts[key] = it }
+            // A failed read says nothing about the font, so the next page asks again (#1053).
+            if (fonts.containsKey(key)) fonts[key] else font.also { if (watched?.failedReads == since) fonts[key] = it }
         }
     }
 
-    private val types by lazy { xml("[Content_Types].xml")?.elements().orEmpty() }
+    /** [lazy], but a value built while the source failed a read is built again when next asked (#1053). */
+    fun <T> lazily(initializer: () -> T): Lazy<T> = watched?.lazily(initializer) ?: lazy(initializer)
+
+    private val types by lazily { xml("[Content_Types].xml")?.elements().orEmpty() }
 
     private fun contentType(part: String): String? =
         types.firstOrNull { it.tag == "override" &&

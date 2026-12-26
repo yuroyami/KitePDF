@@ -26,4 +26,18 @@ class ObjectCacheBudgetTest {
         assertEquals(0L, doc.heldStreamBytes)
         assertTrue(doc.pages[0].extractText().isEmpty())
     }
+
+    @Test
+    fun dropping_a_stream_does_not_walk_the_cached_dictionaries() {
+        // #1061: the dictionaries come first in the cache, as the tag tree of a tagged document does.
+        fun steps(dictionaries: Int): Int {
+            val streams = List(40) { TestPdf.Stream("", ByteArray(1 shl 20)) }
+            val doc = PdfDocument.open(TestPdf.onePage(content = "", extra = List(dictionaries) { "<< /A $it >>" } + streams))
+            for (n in 5L until 5L + dictionaries + 40) doc.resolve(PdfReference(n, 0))
+            assertTrue(doc.heldStreamBytes <= 32L shl 20)
+            return doc.trimSteps
+        }
+        assertEquals(8, steps(0))
+        assertEquals(8, steps(5000))
+    }
 }

@@ -114,7 +114,7 @@ public class XmlSignatureDraft(
                     EcCurve.P521 -> KiteSignatureMethod.EcdsaSha512
                     else -> KiteSignatureMethod.EcdsaSha256
                 }
-                null -> throw IllegalArgumentException("the key of ${signer.commonName} is of a kind that KitePDF does not sign with")
+                is PublicKey.EdKey, null -> throw IllegalArgumentException("the key of ${signer.commonName} is of a kind that KitePDF does not sign with")
             }
         }
 

@@ -1,6 +1,7 @@
 package io.github.yuroyami.kitepdf.writer
 
 import io.github.yuroyami.kitepdf.PdfDocument
+import io.github.yuroyami.kitepdf.PdfFormField
 import io.github.yuroyami.kitepdf.core.KiteRectangle
 import io.github.yuroyami.kitepdf.core.parser.PdfArray
 import io.github.yuroyami.kitepdf.core.parser.PdfDictionary
@@ -83,6 +84,15 @@ public class PdfSigner(
      * placeholder and a fixed-width `/ByteRange` placeholder, a merged
      * field+widget on page [pageIndex] (invisible when [rect] is null), and
      * the AcroForm wiring (`/SigFlags 3`).
+     *
+     * When the form has an unsigned signature field whose full name is [fieldName], that field is
+     * signed: it keeps its widget, rectangle and page, so [rect] and [pageIndex] count for nothing,
+     * and its `/Lock` becomes the FieldMDP reference of the signature (ISO 32000-1, 12.7.4.5 and
+     * 12.8.2.4; #1110).
+     *
+     * @throws IllegalArgumentException when the field [fieldName] is signed, has fields under it or is
+     *   no signature field, since two fields of one full name are one field (12.7.3.2), and when a new field's
+     *   name holds a period, which separates the names of a parent and its child there.
      */
     public fun prepareSignature(fieldName: String, rect: KiteRectangle? = null, pageIndex: Int = 0): Unit =
         prepareSignature(fieldName, rect, pageIndex, Options())
@@ -95,10 +105,48 @@ public class PdfSigner(
      * Stage a document timestamp: an invisible signature field whose value has `/Type
      * /DocTimeStamp` and `/SubFilter /ETSI.RFC3161` (ISO 32000-2, 12.8.5). Then [saveForSigning]
      * gives the bytes, the app has a timestamp authority stamp their digest, and [embedSignature]
-     * takes the authority's time-stamp token as the CMS (#924).
+     * takes the authority's time-stamp token as the CMS (#924). Without a [fieldName] the field is
+     * `DocTimeStamp`, or `DocTimeStamp2` and so on when the document has that field, as one that
+     * renews its archive timestamp has (#1110).
      */
-    public fun prepareDocumentTimestamp(fieldName: String = "DocTimeStamp", pageIndex: Int = 0): Unit =
-        prepare(fieldName, null, pageIndex, Options(), timestamp = true)
+    public fun prepareDocumentTimestamp(fieldName: String = "", pageIndex: Int = 0): Unit =
+        prepare(fieldName.ifEmpty { freeTimestampName() }, null, pageIndex, Options(), timestamp = true)
+
+    private fun freeTimestampName(): String {
+        val taken = doc.formFields.flatMapTo(HashSet()) { listOf(it.fullyQualifiedName, it.fullyQualifiedName.substringBefore('.')) }
+        return (1..taken.size + 1).map { if (it == 1) "DocTimeStamp" else "DocTimeStamp$it" }.first { it !in taken }
+    }
+
+    /** The unsigned signature field named [name], or null when the form has no field of that name. Throws when it cannot be signed. */
+    private fun fieldToSign(name: String): PdfFormField? {
+        val named = doc.formFields.filter { it.fullyQualifiedName == name }
+        named.firstOrNull { it.type != PdfFormField.FieldType.Signature }?.let { throw IllegalArgumentException("The field \"$name\" is no signature field but a ${it.type} field") }
+        require(named.none { it.fieldDict["V"]?.resolve(doc) is PdfDictionary }) { "The field \"$name\" is signed already" }
+        require(doc.formFields.none { it.fullyQualifiedName.startsWith("$name.") }) { "The field \"$name\" is a group of fields, so it cannot be signed" }
+        val field = named.firstOrNull()
+        if (field != null) {
+            requireNotNull(field.fieldReference) { "The field \"$name\" is no indirect object, so it cannot be signed" }
+        } else {
+            require(name.isNotEmpty() && '.' !in name) { "A field cannot be named \"$name\": a partial name is not empty and holds no period" }
+        }
+        return field
+    }
+
+    /** The FieldMDP reference that the `/Lock` of [field] asks for (ISO 32000-1, 12.7.4.5, Table 233, and 12.8.2.4), or null without a lock. */
+    private fun lockReference(field: PdfFormField): PdfDictionary? {
+        val lock = field.fieldDict["Lock"]?.resolve(doc) as? PdfDictionary ?: return null
+        val action = lock["Action"]?.resolve(doc) as? PdfName ?: return null
+        val params = linkedMapOf<String, PdfObject>("Type" to PdfName("TransformParams"), "Action" to action, "V" to PdfName("1.2"))
+        lock["Fields"]?.resolve(doc)?.takeIf { it is PdfArray }?.let { params["Fields"] = it }
+        return signatureReference("FieldMDP", params, "Data" to doc.trailer["Root"])
+    }
+
+    /** One entry of a signature's `/Reference` (Table 253). */
+    private fun signatureReference(method: String, params: Map<String, PdfObject>, vararg extra: Pair<String, PdfObject?>): PdfDictionary {
+        val entries = linkedMapOf<String, PdfObject>("Type" to PdfName("SigRef"), "TransformMethod" to PdfName(method), "TransformParams" to PdfDictionary(params))
+        for ((key, value) in extra) if (value != null) entries[key] = value
+        return PdfDictionary(entries)
+    }
 
     private fun prepare(fieldName: String, rect: KiteRectangle?, pageIndex: Int, options: Options, timestamp: Boolean) {
         check(!prepared) { "prepareSignature was already called" }
@@ -108,10 +156,7 @@ public class PdfSigner(
             require(doc.signatures.isEmpty()) { "A certification signature must be the first signature of the document." }
             require(doc.catalog.getDict("Perms", doc)?.get("DocMDP") == null) { "The document is already certified (/Perms /DocMDP)." }
         }
-        val page = doc.pages.getOrNull(pageIndex)
-            ?: throw IllegalArgumentException("No page $pageIndex")
-        val pageRef = page.reference
-            ?: throw IllegalArgumentException("Page $pageIndex has no indirect reference")
+        val existing = fieldToSign(fieldName)
 
         val sigDict = linkedMapOf<String, PdfObject>(
             "Type" to PdfName(if (timestamp) "DocTimeStamp" else "Sig"),
@@ -127,24 +172,58 @@ public class PdfSigner(
         options.location?.let { sigDict["Location"] = PdfString(PdfText.encodeTextString(it)) }
         options.contactInfo?.let { sigDict["ContactInfo"] = PdfString(PdfText.encodeTextString(it)) }
         options.signingTime?.let { sigDict["M"] = PdfString(it.toString().encodeToByteArray()) }
-        if (level != null) {
+        val references = listOfNotNull(
             // The DocMDP transform (Table 253 and 254): the level, at version 1.2.
-            sigDict["Reference"] = PdfArray(
-                listOf(
-                    PdfDictionary(
-                        linkedMapOf(
-                            "Type" to PdfName("SigRef"),
-                            "TransformMethod" to PdfName("DocMDP"),
-                            "TransformParams" to PdfDictionary(
-                                linkedMapOf("Type" to PdfName("TransformParams"), "P" to PdfInt(level.toLong()), "V" to PdfName("1.2")),
-                            ),
-                        ),
-                    ),
-                ),
-            )
-        }
+            level?.let { signatureReference("DocMDP", linkedMapOf("Type" to PdfName("TransformParams"), "P" to PdfInt(it.toLong()), "V" to PdfName("1.2"))) },
+            existing?.takeIf { !timestamp }?.let(::lockReference),
+        )
+        if (references.isNotEmpty()) sigDict["Reference"] = PdfArray(references)
         val sigRef = editor.addObject(PdfDictionary(sigDict))
 
+        if (existing != null) signField(existing, sigRef, options, timestamp) else addField(fieldName, sigRef, rect, pageIndex, options)
+        finishForm(sigRef, certified = level != null)
+        prepared = true
+    }
+
+    /** Gives [field] its value, and its widget the look of the signature, both as the editor has them now. */
+    private fun signField(field: PdfFormField, sigRef: PdfReference, options: Options, timestamp: Boolean) {
+        val fieldRef = field.fieldReference!!
+        editor.updateObject(fieldRef, withEntry(current(fieldRef) as? PdfDictionary ?: field.fieldDict, "V", sigRef))
+        val widgetRef = field.widgetReference ?: return
+        val box = field.rect?.normalized() ?: return
+        if (timestamp || box.width <= 0 || box.height <= 0) return
+        val look = PdfDictionary(linkedMapOf("N" to appearanceOf(box.width, box.height, options)))
+        editor.updateObject(widgetRef, withEntry(current(widgetRef) as? PdfDictionary ?: field.widgetDict, "AP", look))
+    }
+
+    private fun withEntry(dict: PdfDictionary, key: String, value: PdfObject) = PdfDictionary(LinkedHashMap(dict.map).also { it[key] = value })
+
+    // The page, the catalog and the form are read as the editor has them, staged edits
+    // included: an incremental update holds the new version of each changed object (ISO
+    // 32000-1, 7.5.6), and the base copies undid a stamp, a rotation or /NeedAppearances (#680).
+    private fun current(ref: PdfReference): PdfObject? = editor.effectiveObject(ref.objectNumber)
+
+    /**
+     * [container] with [item] at its end. A container may be direct or indirect (7.3.10): a direct
+     * one is written back where it was, and an indirect array grows in its own object, which gives
+     * null here, since the holder keeps its reference (#674).
+     */
+    private fun appended(container: PdfObject?, item: PdfObject): PdfObject? = when (container) {
+        is PdfReference -> {
+            val arr = current(container) as? PdfArray
+            editor.updateObject(container, PdfArray((arr?.items ?: emptyList()) + item))
+            null
+        }
+        is PdfArray -> PdfArray(container.items + item)
+        else -> PdfArray(listOf(item))
+    }
+
+    /** Adds a signature field, merged with its widget, to page [pageIndex] and to the form. */
+    private fun addField(fieldName: String, sigRef: PdfReference, rect: KiteRectangle?, pageIndex: Int, options: Options) {
+        val page = doc.pages.getOrNull(pageIndex)
+            ?: throw IllegalArgumentException("No page $pageIndex")
+        val pageRef = page.reference
+            ?: throw IllegalArgumentException("Page $pageIndex has no indirect reference")
         val r = (rect ?: KiteRectangle(0.0, 0.0, 0.0, 0.0)).normalized()
         val widget = linkedMapOf<String, PdfObject>(
             "Type" to PdfName("Annot"),
@@ -159,67 +238,41 @@ public class PdfSigner(
         if (r.width > 0 && r.height > 0) widget["AP"] = PdfDictionary(linkedMapOf("N" to appearanceOf(r.width, r.height, options)))
         val fieldRef = editor.addObject(PdfDictionary(widget))
 
-        // The page, the catalog and the form are read as the editor has them, staged edits
-        // included: an incremental update holds the new version of each changed object (ISO
-        // 32000-1, 7.5.6), and the base copies undid a stamp, a rotation or /NeedAppearances (#680).
-        // Each container may be direct or indirect (7.3.10): a direct one is written back where it
-        // was, and an indirect array grows in its own object (#674).
-        fun current(ref: PdfReference): PdfObject? = editor.effectiveObject(ref.objectNumber)
-        fun appended(container: PdfObject?, item: PdfObject): PdfObject? = when (container) {
-            is PdfReference -> {
-                val arr = current(container) as? PdfArray
-                editor.updateObject(container, PdfArray((arr?.items ?: emptyList()) + item))
-                null // the holder keeps its reference
-            }
-            is PdfArray -> PdfArray(container.items + item)
-            else -> PdfArray(listOf(item))
-        }
-
         // Page /Annots gains the widget.
         val pageDict = LinkedHashMap((current(pageRef) as? PdfDictionary ?: page.dictionary).map)
         appended(pageDict["Annots"], fieldRef)?.let { pageDict["Annots"] = it }
         editor.updateObject(pageRef, PdfDictionary(pageDict))
+        changeForm { acro -> appended(acro["Fields"], fieldRef)?.let { acro["Fields"] = it } }
+    }
 
-        // AcroForm /Fields gains the field; /SigFlags marks the doc signed.
-        val rootRef = (editor.trailerOverrides["Root"] ?: doc.trailer["Root"]) as? PdfReference
-            ?: throw IllegalStateException("Trailer /Root is not an indirect reference")
-        val catalog = LinkedHashMap((current(rootRef) as? PdfDictionary ?: doc.catalog).map)
-        when (val acroEntry = catalog["AcroForm"]) {
-            is PdfReference -> {
-                val acro = (current(acroEntry) as? PdfDictionary)?.map?.let { LinkedHashMap(it) } ?: LinkedHashMap()
-                appended(acro["Fields"], fieldRef)?.let { acro["Fields"] = it }
-                acro["SigFlags"] = PdfInt(3)
-                editor.updateObject(acroEntry, PdfDictionary(acro))
-            }
-            is PdfDictionary -> {
-                val acro = LinkedHashMap(acroEntry.map)
-                appended(acro["Fields"], fieldRef)?.let { acro["Fields"] = it }
-                acro["SigFlags"] = PdfInt(3)
-                catalog["AcroForm"] = PdfDictionary(acro)
-                editor.updateObject(rootRef, PdfDictionary(catalog))
-            }
-            else -> {
-                val newAcro = editor.addObject(
-                    PdfDictionary(
-                        linkedMapOf(
-                            "Fields" to PdfArray(listOf<PdfObject>(fieldRef)),
-                            "SigFlags" to PdfInt(3),
-                        ),
-                    ),
-                )
-                catalog["AcroForm"] = newAcro
-                editor.updateObject(rootRef, PdfDictionary(catalog))
-            }
+    /** `/SigFlags` marks the document signed, and a certification signature is named in the catalog. */
+    private fun finishForm(sigRef: PdfReference, certified: Boolean) {
+        changeForm { it["SigFlags"] = PdfInt(3) }
+        if (!certified) return
+        // The catalog names the certification signature in /Perms /DocMDP (Table 258).
+        val rootRef = rootReference()
+        val now = LinkedHashMap((current(rootRef) as? PdfDictionary ?: doc.catalog).map)
+        val perms = LinkedHashMap((now["Perms"]?.resolve(editor.effective) as? PdfDictionary)?.map ?: emptyMap())
+        perms["DocMDP"] = sigRef
+        now["Perms"] = PdfDictionary(perms)
+        editor.updateObject(rootRef, PdfDictionary(now))
+    }
+
+    private fun rootReference(): PdfReference = (editor.trailerOverrides["Root"] ?: doc.trailer["Root"]) as? PdfReference
+        ?: throw IllegalStateException("Trailer /Root is not an indirect reference")
+
+    /** Runs [change] on the entries of the form, wherever the catalog has it, or on a new one. */
+    private fun changeForm(change: (MutableMap<String, PdfObject>) -> Unit) {
+        val rootRef = rootReference()
+        val catalog = current(rootRef) as? PdfDictionary ?: doc.catalog
+        val entry = catalog["AcroForm"]
+        val form = LinkedHashMap(((if (entry is PdfReference) current(entry) else entry) as? PdfDictionary)?.map ?: emptyMap())
+        change(form)
+        when (entry) {
+            is PdfReference -> editor.updateObject(entry, PdfDictionary(form))
+            is PdfDictionary -> editor.updateObject(rootRef, withEntry(catalog, "AcroForm", PdfDictionary(form)))
+            else -> editor.updateObject(rootRef, withEntry(catalog, "AcroForm", editor.addObject(PdfDictionary(form))))
         }
-        if (level != null) {
-            // The catalog names the certification signature in /Perms /DocMDP (Table 258).
-            val now = LinkedHashMap((current(rootRef) as? PdfDictionary ?: doc.catalog).map)
-            val perms = LinkedHashMap((now["Perms"]?.resolve(editor.effective) as? PdfDictionary)?.map ?: emptyMap())
-            perms["DocMDP"] = sigRef
-            now["Perms"] = PdfDictionary(perms)
-            editor.updateObject(rootRef, PdfDictionary(now))
-        }
-        prepared = true
     }
 
     /** The widget's normal appearance, a form XObject of [width] by [height] (ISO 32000-1, 12.7.4.5). */

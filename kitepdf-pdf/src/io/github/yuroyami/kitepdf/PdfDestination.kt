@@ -119,7 +119,7 @@ internal object DestinationParser {
      * Unwrap layers of indirection: name-string → catalog lookup → dict-with-/D
      * → finally an explicit destination array.
      */
-    private fun expand(
+    fun expand(
         raw: PdfObject?,
         catalog: DestinationCatalog,
         refs: IndirectResolver,
@@ -155,7 +155,7 @@ internal object DestinationParser {
         val pageEntry = arr[0]
         val pageIndex: Int? = when (pageEntry) {
             is PdfReference -> pageIndexByRef[pageEntry.objectNumber]
-            is PdfInt -> pageEntry.value.toInt() // remote-go-to: page number
+            is PdfInt, is PdfReal -> pageEntry.asLongOrNull()?.toInt() // remote-go-to: page number
             else -> null
         }
         val mode = (arr.getOrNull(1) as? PdfName)?.value ?: "XYZ"

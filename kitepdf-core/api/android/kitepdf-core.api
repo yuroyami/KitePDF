@@ -752,10 +752,12 @@ public final class io/github/yuroyami/kitepdf/core/KiteTextBlock {
 public final class io/github/yuroyami/kitepdf/core/KiteTextLine {
 	public fun <init> (Ljava/lang/String;Lio/github/yuroyami/kitepdf/core/KiteRectangle;[DZLio/github/yuroyami/kitepdf/core/KiteLineEnd;)V
 	public fun <init> (Ljava/lang/String;Lio/github/yuroyami/kitepdf/core/KiteRectangle;[DZLio/github/yuroyami/kitepdf/core/KiteLineEnd;[I)V
-	public synthetic fun <init> (Ljava/lang/String;Lio/github/yuroyami/kitepdf/core/KiteRectangle;[DZLio/github/yuroyami/kitepdf/core/KiteLineEnd;[IILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Ljava/lang/String;Lio/github/yuroyami/kitepdf/core/KiteRectangle;[DZLio/github/yuroyami/kitepdf/core/KiteLineEnd;[ID)V
+	public synthetic fun <init> (Ljava/lang/String;Lio/github/yuroyami/kitepdf/core/KiteRectangle;[DZLio/github/yuroyami/kitepdf/core/KiteLineEnd;[IDILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun getBounds ()Lio/github/yuroyami/kitepdf/core/KiteRectangle;
 	public final fun getCharEdges ()[D
 	public final fun getEnd ()Lio/github/yuroyami/kitepdf/core/KiteLineEnd;
+	public final fun getSlope ()D
 	public final fun getSourceOffsets ()[I
 	public final fun getText ()Ljava/lang/String;
 	public final fun getVertical ()Z
@@ -815,6 +817,7 @@ public final class io/github/yuroyami/kitepdf/core/KiteWarningKind : java/lang/E
 	public static final field Other Lio/github/yuroyami/kitepdf/core/KiteWarningKind;
 	public static final field Parse Lio/github/yuroyami/kitepdf/core/KiteWarningKind;
 	public static final field Script Lio/github/yuroyami/kitepdf/core/KiteWarningKind;
+	public static final field Source Lio/github/yuroyami/kitepdf/core/KiteWarningKind;
 	public static fun getEntries ()Lkotlin/enums/EnumEntries;
 	public static fun valueOf (Ljava/lang/String;)Lio/github/yuroyami/kitepdf/core/KiteWarningKind;
 	public static fun values ()[Lio/github/yuroyami/kitepdf/core/KiteWarningKind;
@@ -844,6 +847,14 @@ public final class io/github/yuroyami/kitepdf/core/KiteWarnings {
 public final class io/github/yuroyami/kitepdf/core/KiteWarningsKt {
 	public static final fun kiteWarn (Lio/github/yuroyami/kitepdf/core/KiteWarningKind;Lkotlin/jvm/functions/Function0;)V
 	public static final fun kiteWarn (Lkotlin/jvm/functions/Function0;)V
+}
+
+public final class io/github/yuroyami/kitepdf/core/KiteWatchedSource : io/github/yuroyami/kitepdf/core/KiteByteSource {
+	public fun <init> (Lio/github/yuroyami/kitepdf/core/KiteByteSource;)V
+	public final fun getFailedReads ()I
+	public fun getSize ()J
+	public final fun lazily (Lkotlin/jvm/functions/Function0;)Lkotlin/Lazy;
+	public fun read (J[BII)I
 }
 
 public final class io/github/yuroyami/kitepdf/core/KiteWord {
@@ -2049,6 +2060,7 @@ public final class io/github/yuroyami/kitepdf/core/parser/PdfNull : io/github/yu
 }
 
 public abstract class io/github/yuroyami/kitepdf/core/parser/PdfObject {
+	public final fun asLongOrNull ()Ljava/lang/Long;
 	public fun resolve (Lio/github/yuroyami/kitepdf/core/parser/IndirectResolver;)Lio/github/yuroyami/kitepdf/core/parser/PdfObject;
 }
 
@@ -3740,6 +3752,27 @@ public final class io/github/yuroyami/kitepdf/core/text/TextEncoding {
 	public final fun encodingOf ([B)Ljava/lang/String;
 	public final fun sniff ([BLjava/lang/String;)Ljava/lang/String;
 	public static synthetic fun sniff$default (Lio/github/yuroyami/kitepdf/core/text/TextEncoding;[BLjava/lang/String;ILjava/lang/Object;)Ljava/lang/String;
+}
+
+public abstract interface class io/github/yuroyami/kitepdf/core/text/WordBreaker {
+	public abstract fun boundaries (Ljava/lang/String;)Ljava/util/List;
+}
+
+public final class io/github/yuroyami/kitepdf/core/text/WordBreakers {
+	public static final field INSTANCE Lio/github/yuroyami/kitepdf/core/text/WordBreakers;
+	public final fun register (Lio/github/yuroyami/kitepdf/core/text/WordBreaker;[Lio/github/yuroyami/kitepdf/core/text/WordScript;)V
+	public final fun syllableStarts (Ljava/lang/String;)[Z
+	public final fun wordStarts (Ljava/lang/String;)Ljava/util/List;
+}
+
+public final class io/github/yuroyami/kitepdf/core/text/WordScript : java/lang/Enum {
+	public static final field Khmer Lio/github/yuroyami/kitepdf/core/text/WordScript;
+	public static final field Lao Lio/github/yuroyami/kitepdf/core/text/WordScript;
+	public static final field Myanmar Lio/github/yuroyami/kitepdf/core/text/WordScript;
+	public static final field Thai Lio/github/yuroyami/kitepdf/core/text/WordScript;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lio/github/yuroyami/kitepdf/core/text/WordScript;
+	public static fun values ()[Lio/github/yuroyami/kitepdf/core/text/WordScript;
 }
 
 public final class io/github/yuroyami/kitepdf/core/xml/KiteXml {

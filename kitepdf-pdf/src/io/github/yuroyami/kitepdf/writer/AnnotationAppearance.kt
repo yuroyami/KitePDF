@@ -21,8 +21,12 @@ import io.github.yuroyami.kitepdf.core.render.RgbColor
  */
 internal object AnnotationAppearance {
 
-    /** The appearance for [annot], or null for a subtype this object does not draw. */
-    fun synthesize(annot: PdfAnnotation, refs: IndirectResolver): PdfStream? {
+    /**
+     * The appearance for [annot], or null for a subtype this object does not draw. [border] is the
+     * colour of a free text's border, which has no entry of its own in the dictionary (#1104), and [custom]
+     * the font of the app that draws it, with its object (#1092).
+     */
+    fun synthesize(annot: PdfAnnotation, refs: IndirectResolver, border: RgbColor? = null, custom: Pair<FieldFont, PdfObject>? = null): PdfStream? {
         val w = annot.rect.width
         val h = annot.rect.height
         if (!(w > 0.0 && h > 0.0 && w.isFinite() && h.isFinite())) return null
@@ -32,7 +36,7 @@ internal object AnnotationAppearance {
             PdfAnnotation.Subtype.FileAttachment -> (annot.color ?: NOTE_YELLOW).let { icon(attachmentIcon(name, it), it, w, h) }
             PdfAnnotation.Subtype.Caret -> caret(annot.color ?: CARET_BLUE, w, h)
             PdfAnnotation.Subtype.Stamp -> stamp(name ?: "Draft", annot.color, w, h)
-            PdfAnnotation.Subtype.FreeText -> freeText(annot, refs, w, h)
+            PdfAnnotation.Subtype.FreeText -> freeText(annot, refs, w, h, border, custom)
             else -> null
         }
     }
@@ -104,7 +108,7 @@ internal object AnnotationAppearance {
         out.ascii("BT /TiBo ${fmt(size)} Tf ${fmt(x)} ${fmt(y)} Td ")
         PdfObjectWriter.writeObject(PdfString(PdfText.encodeContentString(text)), out)
         out.ascii(" Tj ET Q\n")
-        return form(out.toByteArray(), w, h, mapOf("TiBo" to StandardFont.TimesBold))
+        return form(out.toByteArray(), w, h, mapOf("TiBo" to fontDict(StandardFont.TimesBold)))
     }
 
     /** `NotApproved` → `NOT APPROVED`. Acrobat's set prefixes, as in `SBApproved`, are dropped. */
@@ -129,14 +133,14 @@ internal object AnnotationAppearance {
      * keeps the fill in `/C` and PDF 2.0 names it `/IC`; the border takes the text
      * colour. A callout line, `/CL`, is drawn in the border colour.
      */
-    private fun freeText(annot: PdfAnnotation, refs: IndirectResolver, w: Double, h: Double): PdfStream {
+    private fun freeText(annot: PdfAnnotation, refs: IndirectResolver, w: Double, h: Double, borderColor: RgbColor?, custom: Pair<FieldFont, PdfObject>?): PdfStream {
         val dict = annot.raw
         val da = FieldAppearance.parseDA((resolved(dict["DA"], refs) as? PdfString)?.asText())
         val font = standardFontFor(da.fontName)
         // The name goes into the content stream as it is, so it must need no escaping.
         val fontResource = da.fontName.takeIf { SAFE_NAME.matches(it) } ?: "F0"
         val size = if (da.fontSize > 0.0) da.fontSize else DEFAULT_TEXT_SIZE
-        val quadding = (resolved(dict["Q"], refs) as? PdfInt)?.value?.toInt() ?: 0
+        val quadding = resolved(dict["Q"], refs)?.asLongOrNull()?.toInt() ?: 0
         val border = annot.borderWidth?.takeIf { it >= 0.0 } ?: 1.0
         val fill = annot.interiorColor ?: annot.color
         val rd = (resolved(dict["RD"], refs) as? PdfArray)?.mapNotNull { numberOf(resolved(it, refs)) }
@@ -151,7 +155,7 @@ internal object AnnotationAppearance {
         if (boxW > 0.0 && boxH > 0.0) {
             fill?.let { out.ascii("${rgb(it)} rg ${fmt(left)} ${fmt(bottom)} ${fmt(boxW)} ${fmt(boxH)} re f\n") }
         }
-        val strokeColor = strokeOps(da.colorOps)
+        val strokeColor = borderColor?.let { "${rgb(it)} RG" } ?: strokeOps(da.colorOps)
         val callout = (resolved(dict["CL"], refs) as? PdfArray)?.mapNotNull { numberOf(resolved(it, refs)) }
         if (callout != null && (callout.size == 4 || callout.size == 6)) {
             out.ascii("$strokeColor ${fmt(border.coerceAtLeast(0.5))} w ")
@@ -168,17 +172,23 @@ internal object AnnotationAppearance {
         val textW = boxW - 2 * pad
         if (textW > 0.0 && boxH > 2 * pad && annot.contents.isNotBlank()) {
             out.ascii("${fmt(left + pad)} ${fmt(bottom + pad)} ${fmt(textW)} ${fmt(boxH - 2 * pad)} re W n\n")
+            fun widthOf(s: String) = custom?.first?.width(s, size) ?: font.stringWidth(s, size)
             out.ascii("BT ${da.colorOps} /$fontResource ${fmt(size)} Tf\n")
             var baseline = bottom + boxH - pad - size * ASCENT
-            for (line in wrap(annot.contents, font, size, textW)) {
+            for (line in wrap(annot.contents, textW, ::widthOf)) {
                 if (baseline < bottom + pad - size) break
-                val lineW = font.stringWidth(line, size)
+                val lineW = widthOf(line)
                 val x = left + pad + when (quadding) {
                     1 -> (textW - lineW) / 2
                     2 -> textW - lineW
                     else -> 0.0
                 }
                 out.ascii("1 0 0 1 ${fmt(x)} ${fmt(baseline)} Tm ")
+                if (custom != null) {
+                    if (line.isNotEmpty()) custom.first.show(line, fontResource, size, da.colorOps, out)
+                    baseline -= size * LEADING
+                    continue
+                }
                 PdfObjectWriter.writeObject(PdfString(PdfText.encodeContentString(line)), out)
                 out.ascii(" Tj\n")
                 baseline -= size * LEADING
@@ -186,30 +196,14 @@ internal object AnnotationAppearance {
             out.ascii("ET\n")
         }
         out.ascii("Q\n")
-        return form(out.toByteArray(), w, h, mapOf(fontResource to font))
+        return form(out.toByteArray(), w, h, mapOf(fontResource to (custom?.second ?: fontDict(font))))
     }
 
-    /** Greedy word wrap of each paragraph of [text]. A word wider than [width] breaks where it must. */
-    private fun wrap(text: String, font: StandardFont, size: Double, width: Double): List<String> {
-        val lines = ArrayList<String>()
-        for (paragraph in text.split("\r\n", "\r", "\n")) {
-            var line = ""
-            for (word in paragraph.split(' ').filter { it.isNotEmpty() }) {
-                val candidate = if (line.isEmpty()) word else "$line $word"
-                if (font.stringWidth(candidate, size) <= width) { line = candidate; continue }
-                if (line.isNotEmpty()) lines.add(line)
-                line = word
-                while (line.length > 1 && font.stringWidth(line, size) > width) {
-                    var cut = line.length - 1
-                    while (cut > 1 && font.stringWidth(line.substring(0, cut), size) > width) cut--
-                    lines.add(line.substring(0, cut))
-                    line = line.substring(cut)
-                }
-            }
-            lines.add(line)
+    /** The lines of each paragraph of [text], as [TextWrap] breaks them, with one space between two words. */
+    private fun wrap(text: String, width: Double, widthOf: (String) -> Double): List<String> =
+        text.split("\r\n", "\r", "\n").flatMap { paragraph ->
+            TextWrap.lines(paragraph.split(' ').filter { it.isNotEmpty() }.joinToString(" "), width, widthOf).ifEmpty { listOf("") }
         }
-        return lines
-    }
 
     /**
      * The standard font behind a `/DA` font name: Acrobat's own `/DR` names such as
@@ -227,7 +221,7 @@ internal object AnnotationAppearance {
 
     /* ── helpers ─────────────────────────────────────────────────────────── */
 
-    private fun form(content: ByteArray, w: Double, h: Double, fonts: Map<String, StandardFont> = emptyMap()): PdfStream {
+    private fun form(content: ByteArray, w: Double, h: Double, fonts: Map<String, PdfObject> = emptyMap()): PdfStream {
         val dict = linkedMapOf<String, PdfObject>(
             "Type" to PdfName("XObject"),
             "Subtype" to PdfName("Form"),
@@ -235,9 +229,7 @@ internal object AnnotationAppearance {
             "BBox" to PdfArray(listOf(PdfReal(0.0), PdfReal(0.0), PdfReal(w), PdfReal(h))),
         )
         if (fonts.isNotEmpty()) {
-            val fontDicts = LinkedHashMap<String, PdfObject>()
-            for ((resource, font) in fonts) fontDicts[resource] = fontDict(font)
-            dict["Resources"] = PdfDictionary(linkedMapOf("Font" to PdfDictionary(fontDicts)))
+            dict["Resources"] = PdfDictionary(linkedMapOf("Font" to PdfDictionary(fonts)))
         }
         return PdfStream(PdfDictionary(dict), content)
     }
@@ -284,7 +276,7 @@ internal object AnnotationAppearance {
 
     private fun rgb(c: RgbColor) = "${fmt(c.r)} ${fmt(c.g)} ${fmt(c.b)}"
 
-    private fun fmt(d: Double): String = PdfObjectWriter.formatReal(d)
+    private fun fmt(d: Double): String = PdfObjectWriter.formatComputed(d)
 
     private fun ByteArrayBuilder.ascii(s: String) = append(s.encodeToByteArray())
 

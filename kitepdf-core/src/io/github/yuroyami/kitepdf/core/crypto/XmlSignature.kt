@@ -486,6 +486,6 @@ internal object XmlSignatureMethods {
     fun fits(algorithm: String, key: PublicKey?): Boolean = when (key) {
         is PublicKey.RsaKey -> (algorithm in PKCS1 || algorithm in PSS) && key.n.bitLength >= MIN_RSA_BITS
         is PublicKey.EcKey -> algorithm in ECDSA
-        null -> false
+        is PublicKey.EdKey, null -> false
     }
 }

@@ -31,6 +31,8 @@ KiteFileSource(File("/scans/archive.pdf")).use { source ->
 
 `KiteFileSource` is in `kitepdf-core` on the JVM, Android and every native platform. On the JVM and Android it takes a `File`. On iOS, macOS, tvOS, watchOS, Linux, Windows and Android Native it takes a path, such as `url.path` of a file URL in Swift. On JS and Wasm, implement `KiteByteSource` over your own file handle: `size` and a `read` at an offset.
 
+A read that your source fails by throwing, such as a lost connection, is not damage of the file. The call that needed the bytes goes on without them and raises a warning of kind `KiteWarningKind.Source` with the page, which `PdfDocument.warnings` receives. The document keeps nothing that it built from such a read, so draw the page again to read the bytes again.
+
 A file whose cross-reference table is damaged is rebuilt from a scan of the whole source, a page at a time. Saving or signing the document reads the whole source again, because an incremental update copies the original bytes.
 
 A source may be larger than 2 GiB, since a cross-reference entry gives an offset in ten digits. Two limits remain, because each needs one array:
@@ -106,6 +108,8 @@ A very large page, such as an architectural drawing or a poster, can set a user 
 val widthInInches = page.width * page.userUnit / 72.0
 ```
 
+`page.displayWidth` and `page.displayHeight` are in points and hold the user unit already, as do text positions, search hits and the coordinates of the viewer.
+
 ## Text
 
 ### Plain text
@@ -120,7 +124,7 @@ KitePDF decodes each string through the font that draws it. It uses the font's `
 
 The text of a form XObject comes in its place on the page. A marked-content sequence with `/ActualText` gives that text instead of the text inside it.
 
-PDF has no lines, only positions. KitePDF adds a line break where the text moves to a new line, so the line breaks are an approximation.
+PDF has no lines, only positions. KitePDF adds a line break where the text moves to another baseline, and a space where it leaves a gap on the same one, so both are an approximation.
 
 Some producers draw a label twice in one place: a fake bold fills the label and then strokes it, or fills it again a fraction of a point to the side, and a halo strokes it in white under its fill. Such a label reads once. A string drops out when an earlier string drew the same text in its place: at the same size and in the same direction, with both of its ends less than a tenth of an em away. The test compares whole strings, so a second pass that splits the label into other strings than the first reads twice. A string never matches the strings that it follows along a line, so double letters in tight type stay.
 
@@ -141,6 +145,8 @@ for (block in page.structuredText.blocks) {
 - A span is a run of glyphs with the same font, size and baseline.
 - A line is a group of spans whose baselines are at about the same height.
 - A block is a group of lines with no large gap between them, which is usually a paragraph.
+- Columns of running text come one after the other. KitePDF finds them by the gutter that stays empty over several lines. The rows of a table stay whole.
+- The lines of a scan that is a little tilted stay whole too, because KitePDF measures along their baselines.
 
 | Span property | What it is |
 | --- | --- |
@@ -170,6 +176,20 @@ val tapped = text.wordAt(x, y)
 ```
 
 Words follow the rules of Unicode Standard Annex #29 that need no dictionary. Letters and digits run on together across an apostrophe, as in "don't", and digits across a point or a comma, as in "3.14". Each Han ideograph and each hiragana is a word of its own, and a run of katakana is one word. Thai, Lao, Khmer and Myanmar need a dictionary to split, which KitePDF does not have, so a run of one of them is one word. Spaces and punctuation are in no word. EPUB and XPS pages give the same `KiteStructuredText`, so the calls work for them too.
+
+## Images
+
+`page.images()` lists the images that a page draws, in the order of its content, with those inside form XObjects and inline images. Nothing is decoded until you ask for it:
+
+```kotlin
+for (image in page.images()) {
+    println("${image.width} x ${image.height} ${image.colorSpace} at ${image.matrix}")
+    val file = image.encoded()        // the JPEG or JPEG 2000 file as the PDF stores it, or null
+    val pixels = image.toRgba()       // RGBA, top row first, with the soft mask as alpha
+}
+```
+
+An image that is drawn twice is in the list twice, with the same `reference`. To find the scan of a page for an OCR engine, take the image with the most pixels.
 
 ## Search
 
@@ -374,7 +394,7 @@ The result also gives:
 - `timestamp`: the signature time-stamp token that a timestamp authority added to the signature, as PAdES B-T and Acrobat do, or null. Its `time` is the time the authority states, `isValid` says that it stamps this signature and the authority's signature holds, and `isTrusted` that the authority's chain reaches one of your trust anchors, was valid at that time, was not revoked, and may stamp time (the one critical extended key usage `id-kp-timeStamping`). `authority` is the authority's certificate and `detail` says what is wrong.
 - `certificatesValidAtSigning`: whether every certificate below the trust anchor was inside its validity dates at the signing time. A trusted `timestamp` gives that time, as in Acrobat; without one it is `signedTime`, which the signer chose. Null when the signature states no time.
 
-KitePDF checks these encodings: `adbe.pkcs7.detached`, `ETSI.CAdES.detached`, `adbe.pkcs7.sha1`, `adbe.x509.rsa_sha1` and document timestamps (`ETSI.RFC3161`). It checks RSA (PKCS #1 v1.5 and PSS) and ECDSA on the P-256, P-384 and P-521 curves, with SHA-1, SHA-256, SHA-384 and SHA-512.
+KitePDF checks these encodings: `adbe.pkcs7.detached`, `ETSI.CAdES.detached`, `adbe.pkcs7.sha1`, `adbe.x509.rsa_sha1` and document timestamps (`ETSI.RFC3161`). It checks RSA (PKCS #1 v1.5 and PSS) and ECDSA on the P-256, P-384 and P-521 curves, with SHA-1, SHA-224, SHA-256, SHA-384, SHA-512, SHA3-256, SHA3-384 and SHA3-512, and it checks Ed25519 and Ed448.
 
 The byte range must skip exactly the signature's own `/Contents` string. Content in that gap makes the signature `Malformed`. When a CAdES signature names its certificate in a signed attribute, that certificate must be the one that signed.
 
@@ -444,6 +464,8 @@ for (attachment in doc.attachments) {
     val content: ByteArray = attachment.bytes
 }
 ```
+
+`doc.attachments` lists the files of the document's own list. A file that sits on a page as a paper clip is a file attachment annotation: `annotation.attachment` gives it, and `doc.pageAttachments()` collects the files of all pages. A file can be in both places. A PDF that encrypts only its attachments opens without its password, and `attachment.bytes` then throws `KiteWrongPasswordException` until you open the document with it.
 
 `doc.optionalContent` lists the layers of a document (optional content groups) with their names and their default visibility. `doc.layers` holds the states that rendering and text extraction follow; set it to switch layers:
 

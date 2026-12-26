@@ -44,6 +44,8 @@ import io.github.yuroyami.kitepdf.core.render.applyExtGState
 import io.github.yuroyami.kitepdf.core.render.pdfStrokeStyle
 import io.github.yuroyami.kitepdf.core.render.rectangleBounds
 import io.github.yuroyami.kitepdf.core.render.withColorRendering
+import io.github.yuroyami.kitepdf.getInt
+import io.github.yuroyami.kitepdf.getName
 import io.github.yuroyami.kitepdf.missingAsNull
 
 /**
@@ -239,6 +241,10 @@ public class PageRenderer(
     internal val currentActualText: ActualText?
         get() = markedContentStack.firstOrNull { it.actualText != null }?.actualText
 
+    /** The text rise (`Ts`) of the text being drawn. */
+    internal var currentRise: Double = 0.0
+        private set
+
     /**
      * The marked-content id of the page content being drawn, which a tagged PDF's structure
      * points at, or null. Null inside an artifact. The ids a form gives belong to the form's own
@@ -425,7 +431,7 @@ public class PageRenderer(
         pageDeviceBounds = deviceBounds(page.displayBox, deviceCtm)
         formDepth = 0
         dispatchedOps = 0L
-        cancelled = false
+        cancelled = cancellation?.isCancelled() == true
         optionalContent = if (forPrint) page.internalDocument.printLayers else page.internalDocument.layers
         markedContentStack.clear()
         ocHiddenDepth = 0
@@ -547,7 +553,7 @@ public class PageRenderer(
             else -> operand
         } ?: return NO_MCID
         val dict = missingAsNull { list.resolve(resolver) } as? PdfDictionary ?: return NO_MCID
-        val id = (dict["MCID"] as? PdfInt)?.value ?: return NO_MCID
+        val id = dict.getInt("MCID", resolver) ?: return NO_MCID
         return if (id in 0..Int.MAX_VALUE) id.toInt() else NO_MCID
     }
 
@@ -774,7 +780,11 @@ public class PageRenderer(
         return ChoiceAppearance.build(field, selection ?: field.choiceSelection, annot.raw, annot.rect.width, annot.rect.height, resolver, acroFormDict)
     }
 
-    /** `/CA`, the constant opacity of a markup annotation without an appearance stream (ISO 32000-1, Table 170), 1 when absent. */
+    /**
+     * `/CA`, the annotation's constant opacity, 1 when absent. It is for an appearance that the reader
+     * makes: an appearance stream states its own transparency (ISO 32000-1, 12.5.6.2, Table 170), and
+     * MuPDF, PDFium and Poppler draw one without it (#1103).
+     */
     private fun opacityOf(annot: io.github.yuroyami.kitepdf.PdfAnnotation): Double =
         when (val ca = annot.raw["CA"]?.resolve(resolver)) {
             is PdfInt -> ca.value.toDouble()
@@ -1069,7 +1079,7 @@ public class PageRenderer(
         if (defaultSpace != null && doc != null && key != null && !masked && DefaultColorSpaces.onlyOutputIntent(colorSpaces, outputIntent)) {
             doc.cachedImage(key)?.let { return it }
             doc.countImageDecode()
-            return doc.cacheImage(key, KiteImageData.from(slot.stream, resolver, fillColor, defaultSpace))
+            return doc.cacheImage(key) { KiteImageData.from(slot.stream, resolver, fillColor, defaultSpace) }
         }
         if (defaultSpace != null) {
             val defaults = (colorSpaces as? ColorSpaceTable)?.defaults
@@ -1079,12 +1089,13 @@ public class PageRenderer(
             }
             doc.cachedImage(key, defaults)?.let { return it }
             doc.countImageDecode()
-            return doc.cacheImage(key, KiteImageData.from(slot.stream, resolver, fillColor, defaultSpace), defaults)
+            return doc.cacheImage(key, defaults) { KiteImageData.from(slot.stream, resolver, fillColor, defaultSpace) }
         }
         if (doc == null || key == null || masked) {
             doc?.countImageDecode()
+            val since = doc?.failedReads
             val image = KiteImageData.from(slot.stream, resolver, fillColor)
-            if (doc == null || key == null) return image
+            if (doc == null || key == null || doc.failedReads != since) return image
             // Not kept decoded, but the same pixels on every draw, so a converted bitmap is reused (#465).
             // A stencil is painted in the fill colour, which is part of its pixels.
             val id = doc.imageIdentity(key)
@@ -1092,7 +1103,7 @@ public class PageRenderer(
         }
         doc.cachedImage(key)?.let { return it }
         doc.countImageDecode()
-        return doc.cacheImage(key, KiteImageData.from(slot.stream, resolver, fillColor))
+        return doc.cacheImage(key) { KiteImageData.from(slot.stream, resolver, fillColor) }
     }
 
     /**
@@ -1106,37 +1117,8 @@ public class PageRenderer(
         s: GraphicsState,
         colorSpaces: Map<String, KiteColorSpace>,
     ): KiteImageData? {
-        if (blob.size < 4) return null
-        val reader = io.github.yuroyami.kitepdf.core.ByteReader(blob)
-        reader.seek(2) // skip "BI"
-        val lexer = io.github.yuroyami.kitepdf.core.parser.Lexer(reader)
-        val parser = io.github.yuroyami.kitepdf.parser.Parser(lexer)
-        val entries = LinkedHashMap<String, PdfObject>()
-        while (true) {
-            val tok = lexer.nextToken()
-            if (tok is io.github.yuroyami.kitepdf.core.parser.Token.Keyword && tok.value == "ID") break
-            if (tok == io.github.yuroyami.kitepdf.core.parser.Token.EndOfFile) return null
-            if (tok !is io.github.yuroyami.kitepdf.core.parser.Token.Name) return null
-            entries[normalizeInlineKey(tok.value)] = runCatching { parser.readObject() }.getOrNull() ?: return null
-        }
-        var dataStart = reader.pos()
-        val w0 = if (dataStart < blob.size) blob[dataStart].toInt() and 0xFF else -1
-        if (w0 == ' '.code || w0 == '\n'.code || w0 == '\r'.code || w0 == '\t'.code) dataStart++
-        var dataEnd = blob.size - 2 // before the trailing "EI"
-        while (dataEnd > dataStart) {
-            val c = blob[dataEnd - 1].toInt() and 0xFF
-            if (c == ' '.code || c == '\n'.code || c == '\r'.code || c == '\t'.code) dataEnd-- else break
-        }
-        if (dataEnd < dataStart) return null
-        // Exact sample length preserves whitespace-valued final samples as well
-        // as embedded EI bytes in resource-named spaces (ISO 32000-1, 8.9.7).
-        val exactLength = ContentStreamParser.unfilteredDataLength(PdfDictionary(entries), colorSpaces)
-        if (exactLength != null && exactLength <= blob.size - 2 - dataStart) {
-            dataEnd = dataStart + exactLength
-        }
-        val data = blob.copyOfRange(dataStart, dataEnd)
-        entries["Length"] = PdfInt(data.size.toLong())
-        val stream = PdfStream(PdfDictionary(entries), data)
+        val stream = InlineImages.read(blob, colorSpaces) ?: return null
+        val entries = stream.dict
         val colorName = (entries["ColorSpace"] as? PdfName)?.value
         val colorSpace = colorName?.let { namedColorSpace(it, colorSpaces) }
             ?: DefaultColorSpaces.imageSpace(entries["ColorSpace"], colorSpaces, resolver)
@@ -1167,14 +1149,6 @@ public class PageRenderer(
             h *= 0x100000001b3L
         }
         return h.toULong().toString(16)
-    }
-
-    /** Expand the abbreviated inline-image dictionary keys (§8.9.7 Table 92). */
-    private fun normalizeInlineKey(k: String): String = when (k) {
-        "W" -> "Width"; "H" -> "Height"; "BPC" -> "BitsPerComponent"
-        "CS" -> "ColorSpace"; "F" -> "Filter"; "IM" -> "ImageMask"
-        "D" -> "Decode"; "DP" -> "DecodeParms"; "I" -> "Interpolate"
-        else -> k
     }
 
     /**
@@ -1225,7 +1199,7 @@ public class PageRenderer(
     }
 
     private fun isTransparencyGroup(form: PdfStream): Boolean =
-        form.dict.getDict("Group", resolver)?.getName("S") == "Transparency"
+        form.dict.getDict("Group", resolver)?.getName("S", resolver) == "Transparency"
 
     /** What [renderFormXObjectInner] draws: a form as its dictionary and the state around it give it. */
     private class FormContent(
@@ -1274,7 +1248,7 @@ public class PageRenderer(
             else -> read()
         }
         val groupDict = formStream.dict.getDict("Group", resolver)
-        val isTransparencyGroup = groupDict?.getName("S") == "Transparency"
+        val isTransparencyGroup = groupDict?.getName("S", resolver) == "Transparency"
         // Isolation only shows when a paint inside blends in a mode other than Normal (#125).
         // Without such a paint, a group that needs a layer anyway takes the cheaper transparent
         // one, and a group at full alpha in Normal paints straight onto the page.
@@ -1980,7 +1954,7 @@ public class PageRenderer(
     /** Whether the image [dict] brings a soft mask, as `/SMask` or in its JPEG 2000 data (ISO 32000-1, 11.6.5.3 and Table 89). */
     private fun hasOwnSoftMask(dict: PdfDictionary): Boolean =
         missingAsNull { dict["SMask"]?.resolve(resolver) } is PdfStream ||
-            (isJpeg2000(dict) && ((missingAsNull { dict["SMaskInData"]?.resolve(resolver) } as? PdfInt)?.value ?: 0L) in 1L..2L)
+            (isJpeg2000(dict) && (missingAsNull { dict["SMaskInData"]?.resolve(resolver) }?.asLongOrNull() ?: 0L) in 1L..2L)
 
     /** Whether the last filter of [dict] is JPXDecode, the only one whose data can hold a mask (ISO 32000-1, Table 89). */
     private fun isJpeg2000(dict: PdfDictionary): Boolean {
@@ -3087,6 +3061,7 @@ public class PageRenderer(
         // Text shown before any Tf uses the missing-font substitute as well.
         val font = t.font ?: missingFont
 
+        currentRise = t.rise
         // Type3 fonts draw by replaying char-proc content streams.
         val data = type3Data[font]
         if (data != null) {

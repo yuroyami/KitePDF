@@ -16,8 +16,12 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.utils.io.readAvailable
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
+import kotlin.concurrent.Volatile
+import kotlin.coroutines.EmptyCoroutineContext
 
 /**
  * Opens the document at [url] by HTTP range requests (RFC 9110, 14), fetching only the parts that
@@ -28,7 +32,8 @@ import kotlinx.coroutines.withContext
  * with the file's size, the document opens from a [KiteByteSource] whose reads become range
  * requests on [client]: [KiteDoc.open] of a source, on a background dispatcher, as [openUrl] does.
  * A server that ignores the header, and answers 200 with the whole file, gets the same request
- * again through [openUrl], which downloads it whole up to [DEFAULT_MAX_REMOTE_DOCUMENT_BYTES].
+ * again through [openUrl], which downloads it whole up to [DEFAULT_MAX_REMOTE_DOCUMENT_BYTES]. So
+ * does a server that does not know the file's size, and sends a `*` for it (RFC 9110, 14.4).
  *
  * Each later page, image or chapter makes the requests its bytes need, on the thread that reads
  * it, so read pages off the main thread, as the viewer does. A document of a format with no
@@ -36,6 +41,8 @@ import kotlinx.coroutines.withContext
  * [DEFAULT_MAX_REMOTE_DOCUMENT_BYTES]. [configure] applies to every request. The file must not
  * change while the document lives; a range that comes back of another size fails its read, as a
  * damaged file would.
+ *
+ * A cancel stops the request that is running, and the call ends without another one (#1048).
  *
  * Not on JS and Wasm, where a read cannot wait for a request.
  *
@@ -53,7 +60,7 @@ public suspend fun KiteDoc.openUrlRanged(
     configure: HttpRequestBuilder.() -> Unit = {},
 ): KiteDocument {
     val probe = try {
-        rangeGet(url, client, configure, 0L, HttpRangeSource.CHUNK - 1L)
+        rangeGet(url, client, configure, 0L, HttpRangeSource.CHUNK - 1L, sizeKnown = false)
     } catch (cancelled: CancellationException) {
         throw cancelled
     } catch (failure: KiteFormatException) {
@@ -65,7 +72,16 @@ public suspend fun KiteDoc.openUrlRanged(
     if (probe == null) return openUrl(url, client, password, epubSettings, configure)
     val source = HttpRangeSource(url, client, configure, probe.total, probe.bytes)
     return withContext(Dispatchers.Default) {
-        open(source, password, epubSettings, maxWholeBytes = DEFAULT_MAX_REMOTE_DOCUMENT_BYTES)
+        source.openJob = coroutineContext[Job]
+        try {
+            open(source, password, epubSettings, maxWholeBytes = DEFAULT_MAX_REMOTE_DOCUMENT_BYTES).also { ensureActive() }
+        } catch (failure: Exception) {
+            // The parser takes a read that the cancel stopped for damage, so its error says nothing about the file.
+            ensureActive()
+            throw failure
+        } finally {
+            source.openJob = null
+        }
     }
 }
 
@@ -74,15 +90,25 @@ private class Range(val total: Long, val bytes: ByteArray)
 
 /**
  * GET [first]..[last] of [url]: the bytes and the size from Content-Range on a 206, null on a 200,
- * which ignores the range, and a [KiteFormatException] on any other status.
+ * which ignores the range, and a [KiteFormatException] on any other status. A 206 that says `*` for
+ * the size (RFC 9110, 14.4) is null too, unless [sizeKnown], since a file without a known end
+ * cannot be read by ranges (#1059).
  */
-private suspend fun rangeGet(url: String, client: HttpClient, configure: HttpRequestBuilder.() -> Unit, first: Long, last: Long): Range? =
+private suspend fun rangeGet(
+    url: String,
+    client: HttpClient,
+    configure: HttpRequestBuilder.() -> Unit,
+    first: Long,
+    last: Long,
+    sizeKnown: Boolean,
+): Range? =
     client.prepareGet(url) {
         configure()
         header(HttpHeaders.Range, "bytes=$first-$last")
     }.execute { response ->
         when (response.status) {
             HttpStatusCode.PartialContent -> {
+                if (!sizeKnown && isSizeUnknown(response, first)) return@execute null
                 val total = contentRangeTotal(response, first)
                     ?: throw KiteFormatException("GET ${urlForDiagnostics(url)} answered 206 without the file's size in Content-Range")
                 val expected = (minOf(last, total - 1) - first + 1).toInt()
@@ -92,6 +118,14 @@ private suspend fun rangeGet(url: String, client: HttpClient, configure: HttpReq
             else -> throw KiteFormatException("GET ${urlForDiagnostics(url)} answered ${response.status}")
         }
     }
+
+/** Whether Content-Range is `bytes first-last/` and a star, a range of a file whose size the server does not know. */
+private fun isSizeUnknown(response: HttpResponse, first: Long): Boolean {
+    val value = response.headers[HttpHeaders.ContentRange]?.trim() ?: return false
+    if (!value.startsWith("bytes ")) return false
+    val parts = value.removePrefix("bytes ").split('/')
+    return parts.size == 2 && parts[1].trim() == "*" && parts[0].substringBefore('-').trim().toLongOrNull() == first
+}
 
 /** The size after the slash of `Content-Range: bytes first-last/size`, when the range starts at [first]. */
 private fun contentRangeTotal(response: HttpResponse, first: Long): Long? {
@@ -145,8 +179,15 @@ private class HttpRangeSource(
         return n
     }
 
-    private fun fetch(start: Long): ByteArray = runBlocking {
-        rangeGet(url, client, configure, start, minOf(start + CHUNK, size) - 1)?.bytes
+    /**
+     * The job of the open call while it runs: its reads are children of it, so a cancel ends the
+     * running request and refuses the next one (#1048). Null after, when no coroutine owns a read.
+     */
+    @Volatile
+    var openJob: Job? = null
+
+    private fun fetch(start: Long): ByteArray = runBlocking(openJob ?: EmptyCoroutineContext) {
+        rangeGet(url, client, configure, start, minOf(start + CHUNK, size) - 1, sizeKnown = true)?.bytes
             ?: throw KiteFormatException("GET ${urlForDiagnostics(url)} stopped answering ranges")
     }
 

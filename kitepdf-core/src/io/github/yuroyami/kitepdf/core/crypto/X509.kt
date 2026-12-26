@@ -2,7 +2,7 @@ package io.github.yuroyami.kitepdf.core.crypto
 
 import io.github.yuroyami.kitepdf.core.KiteRawApi
 
-/** The public key of a certificate: RSA, or a point on one of the NIST curves (#203). */
+/** The public key of a certificate: RSA, a point on one of the NIST curves (#203), or an Ed25519 or Ed448 key (#1283). */
 @KiteRawApi
 public sealed class PublicKey {
     /** An RSA key with the modulus [n] and the exponent [e]. */
@@ -10,6 +10,9 @@ public sealed class PublicKey {
 
     /** A point on an elliptic curve. */
     public class EcKey internal constructor(internal val curve: EcCurve, internal val x: BigNat, internal val y: BigNat) : PublicKey()
+
+    /** An Ed25519 or Ed448 key, whose point stays encoded (RFC 8032). */
+    public class EdKey internal constructor(internal val curve: EdCurve, internal val point: ByteArray) : PublicKey()
 }
 
 /**
@@ -167,7 +170,7 @@ public class X509 internal constructor(
                     val (x, y) = curve.decodePoint(bits) ?: return null
                     PublicKey.EcKey(curve, x, y)
                 }
-                else -> null
+                else -> EdCurve.byOid(algorithm.children.firstOrNull()?.oid())?.let { PublicKey.EdKey(it, bits) }
             }
         }
 

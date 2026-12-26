@@ -1,6 +1,6 @@
 # Loading a document
 
-Every source ends as a `ByteArray` that a format reader parses, so a file, a stream and a download all sit in memory as one array before parsing starts. Opening a big book is still quick, because KitePDF reads only the container, the package file and the table of contents at first, and lays out each chapter when the reader gets to it (see [Opening at a saved position](compose-viewer.md#opening-at-a-saved-position)). `PdfDocument.open`, `EpubDocument.open`, `CbzDocument.open` and `XpsDocument.open` also take a `KiteByteSource`, which reads the file at an offset when the reader needs it: each object and stream of a PDF, and each entry of an archive when a chapter, a page or a part needs it (see [Reading PDFs](reading.md#opening-a-file-larger-than-the-heap) and [EPUB](epub.md) for an example source over a file). `KiteDoc.open` takes a `KiteByteSource` too and picks the format from its first bytes. SVG, FB2, MOBI and HTML have no reader on a source, so `KiteDoc` reads those whole, up to `maxWholeBytes`. `KiteDoc.openUrlRanged` in `kitepdf-net` opens a URL the same way, by HTTP range requests (see [Remote URL](#remote-url)).
+`KiteDoc.open(bytes)` and the calls that take a file, a stream or a URL hold the whole document in memory as one array. A `KiteByteSource` does not: the reader takes the parts that it needs from it. Opening a big book is still quick, because KitePDF reads only the container, the package file and the table of contents at first, and lays out each chapter when the reader gets to it (see [Opening at a saved position](compose-viewer.md#opening-at-a-saved-position)). `PdfDocument.open`, `EpubDocument.open`, `CbzDocument.open` and `XpsDocument.open` also take a `KiteByteSource`, which reads the file at an offset when the reader needs it: each object and stream of a PDF, and each entry of an archive when a chapter, a page or a part needs it (see [Reading PDFs](reading.md#opening-a-file-larger-than-the-heap) and [EPUB](epub.md) for an example source over a file). `KiteDoc.open` takes a `KiteByteSource` too and picks the format from its first bytes. SVG, FB2, MOBI and HTML have no reader on a source, so `KiteDoc` reads those whole, up to `maxWholeBytes`. `KiteDoc.openUrlRanged` in `kitepdf-net` opens a URL the same way, by HTTP range requests (see [Remote URL](#remote-url)).
 
 ## When you know the format
 
@@ -32,6 +32,10 @@ when (KiteDoc.formatOf(bytes)) {
     KiteDocFormat.Cbz -> { }
     KiteDocFormat.Svg -> { }
     KiteDocFormat.Xps -> { }
+    KiteDocFormat.Fb2 -> { }
+    KiteDocFormat.Mobi -> { }
+    KiteDocFormat.Html -> { }
+    KiteDocFormat.Text -> { } // never the answer: see below
     null -> { }
 }
 ```
@@ -42,9 +46,14 @@ when (KiteDoc.formatOf(bytes)) {
 | EPUB | the file is a ZIP whose first entry is the OCF `mimetype`, or a ZIP that holds `META-INF/container.xml` |
 | XPS and OpenXPS | the file is a ZIP whose package relationships lead to a fixed document sequence |
 | CBZ | the file is any other ZIP whose entries are all images (hidden files and `ComicInfo.xml` do not count) |
+| FB2 | the root element is `FictionBook`, or the file is a ZIP that holds such a file |
+| MOBI and AZW3 | the file is a Palm database whose type is `BOOKMOBI` |
+| HTML | the first kilobyte starts with an HTML doctype or an `<html>` element, after any XML prolog |
 | SVG | the first 512 bytes hold an `<svg>` element, or the root element after the XML prolog, within the first 64 KiB, is `svg` |
 
-KitePDF checks a ZIP for EPUB, then XPS, then CBZ. It checks any other file for PDF, then SVG. When no format matches, `KiteDoc.open` still tries the bytes as a damaged PDF, because the PDF reader can rebuild a file that lost its header. [XPS and OpenXPS](xps.md) explains how an XPS package is found.
+Plain text has no signature, so `formatOf` never answers `KiteDocFormat.Text`. Open a text file by name, with `EpubDocument.openText`.
+
+KitePDF checks a ZIP for EPUB, then XPS, then FB2, then CBZ. It checks any other file for PDF, then MOBI, SVG, FB2 and HTML. When no format matches, `KiteDoc.open` still tries the bytes as a damaged PDF, because the PDF reader can rebuild a file that lost its header. [XPS and OpenXPS](xps.md) explains how an XPS package is found.
 
 !!! note "Which artifact"
     `KiteDoc` is in the `kitepdf` umbrella artifact, because only that artifact sees every format. With `kitepdf-pdf`, `kitepdf-epub`, `kitepdf-cbz`, `kitepdf-svg` or `kitepdf-xps` alone, you open the document through the reader of that format.

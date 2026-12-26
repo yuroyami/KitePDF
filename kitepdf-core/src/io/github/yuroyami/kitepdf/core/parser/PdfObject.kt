@@ -14,7 +14,25 @@ public sealed class PdfObject {
 
     /** Resolve indirect refs against [refs]; non-refs return themselves. */
     public open fun resolve(refs: IndirectResolver): PdfObject = this
+
+    /**
+     * The value where the standard asks for an integer: a [PdfInt], or a [PdfReal] with no fraction,
+     * such as `90.0`. ISO 32000-1, 7.3.3 lets a writer put an integer where a real is expected and
+     * not the other way round, but the value is clear, and MuPDF and PDFium read it so (#1154). Null
+     * for any other object, and for a real that has a fraction, is not finite or does not fit a Long.
+     */
+    public fun asLongOrNull(): Long? = when (this) {
+        is PdfInt -> value
+        is PdfReal -> if (value >= -TWO_TO_63 && value < TWO_TO_63) value.toLong().takeIf { it.toDouble() == value } else null
+        else -> null
+    }
 }
+
+/** U+001B, which starts and ends a language code in a text string. */
+private const val ESCAPE = '\u001B'
+
+/** 2 to the power of 63, the first whole number past the range of a Long. */
+private const val TWO_TO_63 = 9.223372036854775808E18
 
 public object PdfNull : PdfObject() {
     override fun toString(): String = "null"
@@ -54,26 +72,24 @@ public data class PdfString(val bytes: ByteArray) : PdfObject() {
     }
 
     /**
-     * Decode as text. Auto-detects UTF-16BE (PDF text-string convention when
-     * the first two bytes are 0xFE 0xFF), otherwise falls back to PDFDocEncoding
-     * (close enough to latin-1 for the ASCII range; full table is in §D.2).
+     * This string as text. The first bytes name the encoding (ISO 32000-2, 7.9.2.2):
+     *
+     * - `FE FF`: UTF-16BE.
+     * - `EF BB BF`: UTF-8.
+     * - `FF FE`: UTF-16LE. The standard does not name it, but writers use it and every reader knows it.
+     * - Anything else: PDFDocEncoding (Annex D.3).
+     *
+     * A language code between two U+001B in a Unicode string is not text, so it is left out.
      */
     public fun asText(): String {
-        if (bytes.size >= 2 && bytes[0] == 0xFE.toByte() && bytes[1] == 0xFF.toByte()) {
-            val sb = StringBuilder((bytes.size - 2) / 2)
-            var i = 2
-            while (i + 1 < bytes.size) {
-                val hi = bytes[i].toInt() and 0xFF
-                val lo = bytes[i + 1].toInt() and 0xFF
-                sb.append(((hi shl 8) or lo).toChar())
-                i += 2
-            }
-            return sb.toString()
+        if (bytes.size >= 2) {
+            if (bytes[0] == 0xFE.toByte() && bytes[1] == 0xFF.toByte()) return withoutLanguageCodes(utf16(high = 0, low = 1))
+            if (bytes[0] == 0xFF.toByte() && bytes[1] == 0xFE.toByte()) return withoutLanguageCodes(utf16(high = 1, low = 0))
         }
         // ISO 32000-2, 7.9.2.2.1: EF BB BF starts a UTF-8 text string, and a string with no byte
         // order mark is PDFDocEncoding (Annex D.3), not Latin-1 (#690).
         if (bytes.size >= 3 && bytes[0] == 0xEF.toByte() && bytes[1] == 0xBB.toByte() && bytes[2] == 0xBF.toByte()) {
-            return bytes.decodeToString(3, bytes.size)
+            return withoutLanguageCodes(bytes.decodeToString(3, bytes.size))
         }
         val table = io.github.yuroyami.kitepdf.core.font.Encodings.pdfDocToUnicode
         val sb = StringBuilder(bytes.size)
@@ -81,6 +97,36 @@ public data class PdfString(val bytes: ByteArray) : PdfObject() {
             val code = b.toInt() and 0xFF
             val cp = table.getOrElse(code) { 0 }
             sb.append(if (cp != 0) cp.toChar() else code.toChar())
+        }
+        return sb.toString()
+    }
+
+    /** The UTF-16 units after the byte order mark; [high] and [low] are the places of the two bytes in a unit. */
+    private fun utf16(high: Int, low: Int): String {
+        val units = CharArray(bytes.size / 2 - 1) { i ->
+            val at = 2 + 2 * i
+            (((bytes[at + high].toInt() and 0xFF) shl 8) or (bytes[at + low].toInt() and 0xFF)).toChar()
+        }
+        return units.concatToString()
+    }
+
+    /**
+     * [text] without its language codes: U+001B, a language of ISO 639 with a country of ISO 3166, U+001B
+     * (ISO 32000-1, 7.9.2.2). An escape that starts no such code goes alone, so the text after it stays.
+     */
+    private fun withoutLanguageCodes(text: String): String {
+        if (ESCAPE !in text) return text
+        val sb = StringBuilder(text.length)
+        var i = 0
+        while (i < text.length) {
+            val c = text[i++]
+            if (c != ESCAPE) {
+                sb.append(c)
+                continue
+            }
+            var end = i
+            while (end < text.length && (text[end] in 'a'..'z' || text[end] in 'A'..'Z' || text[end] in '0'..'9' || text[end] == '-' || text[end] == '_')) end++
+            if (end > i && end < text.length && text[end] == ESCAPE) i = end + 1
         }
         return sb.toString()
     }
@@ -111,7 +157,8 @@ public data class PdfArray(val items: List<PdfObject>) : PdfObject(), List<PdfOb
 public data class PdfDictionary(val map: Map<String, PdfObject>) : PdfObject(), Map<String, PdfObject> by map {
 
     public fun getName(key: String): String? = (map[key] as? PdfName)?.value
-    public fun getInt(key: String): Long? = (map[key] as? PdfInt)?.value
+    /** The integer at [key], as [asLongOrNull] reads it: a real with no fraction, such as `90.0`, counts (#1154). */
+    public fun getInt(key: String): Long? = map[key]?.asLongOrNull()
     public fun getReal(key: String): Double? = when (val v = map[key]) {
         is PdfReal -> v.value
         is PdfInt -> v.value.toDouble()

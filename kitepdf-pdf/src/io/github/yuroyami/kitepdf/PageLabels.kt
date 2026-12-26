@@ -1,12 +1,8 @@
 package io.github.yuroyami.kitepdf
 
 import io.github.yuroyami.kitepdf.core.parser.IndirectResolver
-import io.github.yuroyami.kitepdf.core.parser.PdfArray
 import io.github.yuroyami.kitepdf.core.parser.PdfDictionary
-import io.github.yuroyami.kitepdf.core.parser.PdfInt
-import io.github.yuroyami.kitepdf.core.parser.PdfName
 import io.github.yuroyami.kitepdf.core.parser.PdfReference
-import io.github.yuroyami.kitepdf.core.parser.PdfString
 
 /**
  * One `/PageLabels` range entry (ISO 32000-1 §12.4.2 Table 159).
@@ -24,7 +20,11 @@ internal data class PageLabelRange(
     val prefix: String,
     val start: Int,
 ) {
-    enum class NumberStyle { Decimal, UppercaseRoman, LowercaseRoman, UppercaseLetters, LowercaseLetters }
+    enum class NumberStyle(val code: String) { Decimal("D"), UppercaseRoman("R"), LowercaseRoman("r"), UppercaseLetters("A"), LowercaseLetters("a") }
+
+    /** Whether [next], the label of the page after this range of [pages] pages, counts on from it. */
+    fun continuesIn(next: PageLabelRange, pages: Int): Boolean =
+        style == next.style && prefix == next.prefix && (style == null || next.start == start + pages)
 
     fun labelFor(pageIndex: Int): String {
         val offset = pageIndex - firstPageIndex
@@ -41,17 +41,10 @@ internal data class PageLabelRange(
     }
 
     companion object {
-        fun parse(firstPageIndex: Int, dict: PdfDictionary): PageLabelRange {
-            val style = when (dict.getName("S")) {
-                "D" -> NumberStyle.Decimal
-                "R" -> NumberStyle.UppercaseRoman
-                "r" -> NumberStyle.LowercaseRoman
-                "A" -> NumberStyle.UppercaseLetters
-                "a" -> NumberStyle.LowercaseLetters
-                else -> null
-            }
-            val prefix = (dict["P"] as? PdfString)?.asText() ?: ""
-            val start = dict.getInt("St")?.toInt() ?: 1
+        fun parse(firstPageIndex: Int, dict: PdfDictionary, refs: IndirectResolver): PageLabelRange {
+            val style = dict.getName("S", refs)?.let { code -> NumberStyle.entries.firstOrNull { it.code == code } }
+            val prefix = dict.getText("P", refs) ?: ""
+            val start = dict.getInt("St", refs)?.toInt() ?: 1
             return PageLabelRange(firstPageIndex, style, prefix, start)
         }
     }
@@ -71,6 +64,10 @@ internal class PageLabelTree(private val ranges: List<PageLabelRange>) {
 
     fun labelOf(pageIndex: Int): String? = rangeOf(pageIndex)?.labelFor(pageIndex)
 
+    /** The label of the page [pageIndex] as a range that starts at it, or null when no range covers it. */
+    fun rangeAt(pageIndex: Int): PageLabelRange? =
+        rangeOf(pageIndex)?.let { it.copy(firstPageIndex = pageIndex, start = it.start + pageIndex - it.firstPageIndex) }
+
     /** The range that labels the page, or null before the first. */
     fun rangeOf(pageIndex: Int): PageLabelRange? {
         if (ranges.isEmpty()) return null
@@ -87,8 +84,7 @@ internal class PageLabelTree(private val ranges: List<PageLabelRange>) {
                 hi = mid - 1
             }
         }
-        if (found < 0) return null
-        return ranges[found]
+        return ranges.getOrNull(found)
     }
 
     companion object {
@@ -120,14 +116,14 @@ internal class PageLabelTree(private val ranges: List<PageLabelRange>) {
             if (nums != null) {
                 var i = 0
                 while (i + 1 < nums.size) {
-                    val key = (nums[i] as? PdfInt)?.value?.toInt()
+                    val key = missingAsNull { nums[i].resolve(refs) }?.asLongOrNull()?.toInt()
                     val valueDict = when (val v = nums[i + 1]) {
                         is PdfReference -> refs.resolve(v) as? PdfDictionary
                         is PdfDictionary -> v
                         else -> null
                     }
                     if (key != null && valueDict != null) {
-                        out += PageLabelRange.parse(key, valueDict)
+                        out += PageLabelRange.parse(key, valueDict, refs)
                     }
                     i += 2
                 }

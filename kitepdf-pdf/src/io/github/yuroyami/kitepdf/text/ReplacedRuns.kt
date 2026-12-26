@@ -13,19 +13,55 @@ import kotlin.math.sqrt
  *
  * A producer can draw one replacement as several runs, such as a letter and its mark, in any order
  * along the line. The run that stays covers the place of all of them that stand on the line of the
- * first, so the gap to the next word is the one on the page (#1401). A sequence that goes on over
- * other lines keeps its text on the first.
+ * first, so the gap to the next word is the one on the page (#1401). The text of a sequence that goes
+ * on over other lines divides at the space nearest to where each of them starts (#1114). Without a
+ * space there it stays on the line before.
  */
 internal object ReplacedRuns {
 
     /**
-     * [runs], one or more runs of a sequence in the order they were drawn, as the run that stands
-     * for them. [text] is the replacement in the order of the page (see [LogicalOrder.toVisual]).
+     * [runs], one or more runs of a sequence in the order they were drawn, as the runs that stand
+     * for them, one for each line. [text] is the replacement, in logical order.
      */
-    fun merge(runs: List<TextCollectorCanvas.TextRun>, text: String): TextCollectorCanvas.TextRun {
+    fun merge(runs: List<TextCollectorCanvas.TextRun>, text: String): List<TextCollectorCanvas.TextRun> {
+        val lines = ArrayList<ArrayList<TextCollectorCanvas.TextRun>>()
+        for (run in runs) {
+            if (run.glyphs.isEmpty()) continue
+            (lines.firstOrNull { sharesLine(it[0], run) } ?: ArrayList<TextCollectorCanvas.TextRun>().also { lines += it }) += run
+        }
+        if (lines.isEmpty()) return listOf(runs[0])
         val parts = codePoints(text)
-        val line = lineOfFirst(runs)
-        return (if (line.size > 1 && parts.isNotEmpty()) cover(line, parts) else null) ?: spread(runs[0], parts)
+        val drawn = lines.map { line -> line.sumOf { run -> run.glyphs.sumOf { maxOf(1, it.text.length) } } }
+        val out = ArrayList<TextCollectorCanvas.TextRun>(lines.size)
+        var on = 0
+        var from = 0
+        var before = 0
+        for (k in 0 until lines.lastIndex) {
+            before += drawn[k]
+            val cut = spaceNear(parts, (parts.size.toLong() * before / drawn.sum()).toInt(), from) ?: continue
+            out += place(lines[on], parts.subList(from, cut))
+            from = cut
+            on = k + 1
+        }
+        out += place(lines[on], parts.subList(from, parts.size))
+        return out
+    }
+
+    /** The place after the space of [parts] nearest to [at] and past [from], or null when none is close. */
+    private fun spaceNear(parts: List<String>, at: Int, from: Int): Int? {
+        for (d in 0..parts.size / 8) for (cut in intArrayOf(at + d, at - d)) {
+            if (cut in from + 1 until parts.size && parts[cut - 1] == " ") return cut
+        }
+        return null
+    }
+
+    /**
+     * [line] with [text], a part of the replacement. It joins a line of visual characters, which reads in
+     * logical order when it ends, so it stands in visual order meanwhile (#913).
+     */
+    private fun place(line: List<TextCollectorCanvas.TextRun>, text: List<String>): TextCollectorCanvas.TextRun {
+        val parts = codePoints(LogicalOrder.toVisual(text.joinToString("")))
+        return (if (line.size > 1 && parts.isNotEmpty()) cover(line, parts) else null) ?: spread(line[0], parts)
     }
 
     /** [run] with [parts] spread evenly over its glyphs. */
@@ -37,22 +73,21 @@ internal object ReplacedRuns {
     }
 
     /**
-     * The runs that share the line of the first: the same direction, and a baseline less than half an
-     * em away, so a raised mark stays with its letter and the next line of the text does not.
+     * Whether [run] shares the line of [first]: the same direction, and a baseline less than half an
+     * em away, so a raised mark stays with its letter and the next line of the text does not. The text
+     * rise keeps a letter on its line, however high it stands (#1134).
      */
-    private fun lineOfFirst(runs: List<TextCollectorCanvas.TextRun>): List<TextCollectorCanvas.TextRun> {
-        val m = runs[0].textMatrix
+    private fun sharesLine(first: TextCollectorCanvas.TextRun, run: TextCollectorCanvas.TextRun): Boolean {
+        val m = first.textMatrix
+        val t = run.textMatrix
         val length = lengthOf(m)
-        if (!length.isFinite() || length <= 0.0) return runs.take(1)
+        val along = lengthOf(t)
+        if (!length.isFinite() || length <= 0.0 || !along.isFinite() || along <= 0.0) return false
         val ux = m.a / length
         val uy = m.b / length
-        return runs.filter { run ->
-            val t = run.textMatrix
-            val along = lengthOf(t)
-            if (!along.isFinite() || along <= 0.0) return@filter false
-            val off = abs((t.f - m.f) * ux - (t.e - m.e) * uy)
-            (t.a * ux + t.b * uy) / along >= RedrawnText.SAME_DIRECTION && off < 0.5 * max(sizeOf(runs[0]), sizeOf(run))
-        }
+        val dx = t.e - t.c * run.rise - (m.e - m.c * first.rise)
+        val dy = t.f - t.d * run.rise - (m.f - m.d * first.rise)
+        return (t.a * ux + t.b * uy) / along >= RedrawnText.SAME_DIRECTION && abs(dy * ux - dx * uy) < 0.5 * max(sizeOf(first), sizeOf(run))
     }
 
     /** The length of the x basis of [m]. */

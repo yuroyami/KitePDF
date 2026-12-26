@@ -12,6 +12,7 @@ import io.github.yuroyami.kitepdf.core.parser.PdfArray
 import io.github.yuroyami.kitepdf.core.parser.PdfDictionary
 import io.github.yuroyami.kitepdf.core.parser.PdfInt
 import io.github.yuroyami.kitepdf.core.parser.PdfName
+import io.github.yuroyami.kitepdf.core.parser.PdfNull
 import io.github.yuroyami.kitepdf.core.parser.PdfObject
 import io.github.yuroyami.kitepdf.core.parser.PdfStream
 
@@ -78,10 +79,8 @@ public object FilterChain {
     /** Apply every filter in this stream's /Filter chain to its raw bytes. */
     public fun decode(stream: PdfStream): ByteArray {
         val dict = stream.dict
-        val filterNames = extractFilterNames(dict["Filter"])
+        val (filterNames, paramsList) = chainOf(dict)
         if (filterNames.isEmpty()) return stream.rawBytes
-
-        val paramsList = extractDecodeParms(dict["DecodeParms"], filterNames.size)
 
         var current = stream.rawBytes
         for ((i, name) in filterNames.withIndex()) {
@@ -110,10 +109,8 @@ public object FilterChain {
      */
     public fun decodeToTerminal(stream: PdfStream): TerminalDecodeResult {
         val dict = stream.dict
-        val filterNames = extractFilterNames(dict["Filter"])
+        val (filterNames, paramsList) = chainOf(dict)
         if (filterNames.isEmpty()) return TerminalDecodeResult(stream.rawBytes, null)
-
-        val paramsList = extractDecodeParms(dict["DecodeParms"], filterNames.size)
 
         var current = stream.rawBytes
         for ((i, name) in filterNames.withIndex()) {
@@ -128,19 +125,33 @@ public object FilterChain {
         return TerminalDecodeResult(current, null)
     }
 
+    /**
+     * The filters of [dict] and the parameters of each. The document resolves references to these
+     * entries as it reads the stream (ISO 32000-1, 7.3.10), so any value left here that is not of the
+     * types of Table 5 (7.3.8.2) names no filter, and a warning says so (#1153).
+     */
+    private fun chainOf(dict: PdfDictionary): Pair<List<String>, List<PdfDictionary?>> = try {
+        val names = extractFilterNames(dict["Filter"])
+        names to if (names.isEmpty()) emptyList() else extractDecodeParms(dict["DecodeParms"], names.size)
+    } catch (e: PdfFormatException) {
+        kiteWarn { "filter: ${e.message}" }
+        throw e
+    }
+
+    /** An entry whose value is null is the same as an absent one (ISO 32000-1, 7.3.7). */
     private fun extractFilterNames(value: PdfObject?): List<String> = when (value) {
-        null -> emptyList()
+        null, PdfNull -> emptyList()
         is PdfName -> listOf(value.value)
         is PdfArray -> value.map { (it as? PdfName)?.value ?: throw PdfFormatException("/Filter entry not a Name") }
         else -> throw PdfFormatException("/Filter must be Name or Array of Names")
     }
 
     private fun extractDecodeParms(value: PdfObject?, count: Int): List<PdfDictionary?> = when (value) {
-        null -> List(count) { null }
+        null, PdfNull -> List(count) { null }
         is PdfDictionary -> List(count) { i -> if (i == 0) value else null }
         is PdfArray -> List(count) { i ->
             val v = value.getOrNull(i)
-            if (v == null || v == io.github.yuroyami.kitepdf.core.parser.PdfNull) null
+            if (v == null || v == PdfNull) null
             else v as? PdfDictionary ?: throw PdfFormatException("/DecodeParms entry not dict/null")
         }
         else -> throw PdfFormatException("/DecodeParms must be dict or array")
@@ -163,6 +174,14 @@ public object FilterChain {
         "CCITTFaxDecode" to CcittFaxFilter,
         "CCF" to CcittFaxFilter,
     )
+}
+
+/**
+ * A damaged stream gives the bytes decoded before the damage, as MuPDF, Poppler and PDFium give them
+ * and as [FlateFilter] does since #813: one bad byte lost the whole page (#1148).
+ */
+internal fun warnPartial(filter: String, what: String?, kept: Int) {
+    kiteWarn { "filter: $filter: $what; keeping the $kept bytes decoded before it" }
 }
 
 /* ─── Crypt ───────────────────────────────────────────────────────────────── */
@@ -201,8 +220,12 @@ public object AsciiHexFilter : PdfFilter {
         for (b in input) {
             val c = b.toInt() and 0xFF
             if (c == '>'.code) break
-            val nibble = hexDigit(c) ?: if (isWhitespace(c)) continue
-                else throw PdfFormatException("ASCIIHex: bad byte 0x${c.toString(16)}")
+            val nibble = hexDigit(c)
+            if (nibble == null) {
+                if (isWhitespace(c)) continue
+                warnPartial(name, "bad byte 0x${c.toString(16)}", out.size())
+                break
+            }
             if (pending < 0) pending = nibble
             else {
                 out.append((((pending shl 4) or nibble) and 0xFF).toByte())
@@ -252,7 +275,10 @@ public object Ascii85Filter : PdfFilter {
                     }
                 }
                 isWhitespace(c) -> { /* skip */ }
-                else -> throw PdfFormatException("ASCII85: bad byte 0x${c.toString(16)}")
+                else -> {
+                    warnPartial(name, "bad byte 0x${c.toString(16)}", out.size())
+                    break
+                }
             }
         }
         if (groupLen > 0) {
@@ -286,9 +312,14 @@ public object RunLengthFilter : PdfFilter {
 
     /** ArchiveKodec's `PackBits` decodes it, with the length byte 128 as the end of the data. */
     override fun decode(input: ByteArray, params: PdfDictionary?): ByteArray {
-        val options = PackBitsOptions.PDF_RUN_LENGTH.copy { limits = FilterChain.archiveLimits() }
+        val options = PackBitsOptions.PDF_RUN_LENGTH.copy {
+            limits = FilterChain.archiveLimits()
+            keepPartialOutput = true
+        }
         return try {
-            PackBits.decode(input, options).output
+            val result = PackBits.decode(input, options)
+            result.error?.let { warnPartial(name, it.message, result.output.size) }
+            result.output
         } catch (e: ArchiveException) {
             throw PdfFormatException("RLE: ${e.message}")
         }

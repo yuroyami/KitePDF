@@ -33,6 +33,8 @@ internal object FontEmbedder {
         font: EmbeddedFont,
         usage: EmbeddedFontUsage,
         alloc: () -> Long,
+        /** The number of the top-level font, or null for a new one. */
+        number: Long? = null,
         emit: (Long, PdfObject) -> Unit,
     ): Long {
         val ttf = font.ttf
@@ -134,10 +136,10 @@ internal object FontEmbedder {
 
         // /ToUnicode: lets readers extract and copy the original text.
         val toUniNum = alloc()
-        emit(toUniNum, PdfStreams.flate(toUnicodeCMap(usage.gidToUnicode)))
+        emit(toUniNum, PdfStreams.flate(toUnicodeCMap(usage.texts())))
 
         // Top-level Type0 font.
-        val type0Num = alloc()
+        val type0Num = number ?: alloc()
         emit(
             type0Num,
             PdfDictionary(

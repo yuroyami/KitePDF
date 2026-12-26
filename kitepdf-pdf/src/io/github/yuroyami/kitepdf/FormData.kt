@@ -8,7 +8,7 @@ import io.github.yuroyami.kitepdf.core.parser.PdfArray
 import io.github.yuroyami.kitepdf.core.parser.PdfDictionary
 import io.github.yuroyami.kitepdf.core.parser.PdfName
 import io.github.yuroyami.kitepdf.core.parser.PdfObject
-import io.github.yuroyami.kitepdf.core.parser.PdfReference
+import io.github.yuroyami.kitepdf.core.parser.PdfStream
 import io.github.yuroyami.kitepdf.core.parser.PdfString
 import io.github.yuroyami.kitepdf.core.xml.KiteXml
 import io.github.yuroyami.kitepdf.core.xml.KiteXmlNode
@@ -149,7 +149,7 @@ internal object FormData {
                     else -> "$prefix.$partial"
                 } ?: continue
                 val values = when (val v = field["V"]?.resolve(refs)) {
-                    is PdfString -> listOf(v.asText())
+                    is PdfString, is PdfStream -> listOfNotNull(fieldTextOf(v))
                     is PdfName -> listOf(v.value)
                     is PdfArray -> v.mapNotNull { (it.resolve(refs) as? PdfString)?.asText() }
                     else -> emptyList()

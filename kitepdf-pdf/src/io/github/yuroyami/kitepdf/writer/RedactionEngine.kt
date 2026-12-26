@@ -411,7 +411,7 @@ internal class RedactionEngine(
             is PdfName -> namedPropertyLists[props.value]?.get("MCID")
             else -> null
         }
-        (mcid as? io.github.yuroyami.kitepdf.core.parser.PdfInt)?.value?.toInt()?.let(lostMcids::add)
+        mcid?.asLongOrNull()?.toInt()?.let(lostMcids::add)
         when (props) {
             is PdfDictionary -> if (REPLACEMENT_TEXT_KEYS.any { it in props.map }) {
                 val stripped = PdfDictionary(LinkedHashMap(props.map).apply { for (k in REPLACEMENT_TEXT_KEYS) remove(k) })
@@ -781,7 +781,8 @@ internal class RedactionEngine(
     private fun compensation(shown: Shown): Double? {
         val denom = if (shown.vertical) gs.text.fontSize else gs.text.fontSize * (gs.text.horizontalScaling / 100.0)
         if (kotlin.math.abs(denom) < 1e-9) return null
-        return -shown.advance * 1000.0 / denom
+        // Six decimals: the rest is the error of the computation, and it goes into the file.
+        return kotlin.math.round(-shown.advance * 1e9 / denom) / 1e6
     }
 
     // Every move below is in text space: translate first, then the text matrix,

@@ -32,7 +32,7 @@ public fun PdfPage.rasterGeometry(scale: Double = 1.0): PdfRasterGeometry =
 
 /**
  * The [PdfRasterGeometry] for rendering this page at [scale] device pixels
- * per PDF user-space unit (so `scale = dpi / 72.0`). [maxPixels] prevents an
+ * per point (so `scale = dpi / 72.0`). [maxPixels] prevents an
  * untrusted page size, `/UserUnit`, or accidental scale from requesting an
  * allocation large enough to terminate the host process.
  *

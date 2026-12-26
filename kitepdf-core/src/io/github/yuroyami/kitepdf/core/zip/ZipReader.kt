@@ -11,6 +11,8 @@ import io.github.yuroyami.archivekodec.archive.zip.ZipReader as ArchiveZipReader
 import io.github.yuroyami.archivekodec.security.ArchiveLimits
 import io.github.yuroyami.kitepdf.core.KiteByteSource
 import io.github.yuroyami.kitepdf.core.KiteLock
+import io.github.yuroyami.kitepdf.core.KiteRawApi
+import io.github.yuroyami.kitepdf.core.KiteWatchedSource
 import io.github.yuroyami.kitepdf.core.filters.FilterChain
 import io.github.yuroyami.kitepdf.core.kiteWarn
 import io.github.yuroyami.kitepdf.core.text.TextEncoding
@@ -89,6 +91,13 @@ public class ZipReader private constructor(
         maxEntryBytes: Int = DEFAULT_MAX_ENTRY_BYTES,
         maxEntries: Int = DEFAULT_MAX_ENTRIES,
     ) : this(ZipBytes(source), strictCrc, ZipLimits(maxEntryBytes, maxEntries))
+
+    /**
+     * The source that this reader was opened on when it counts its failed reads, else null. A document
+     * over this archive goes by it to read again what a failed read left out (#1053).
+     */
+    @KiteRawApi
+    public val watched: KiteWatchedSource? get() = (source as? ZipBytes)?.source as? KiteWatchedSource
 
     private val maxEntryBytes: Int = limits.maxEntryBytes
     private val maxEntries: Int = limits.maxEntries

@@ -2,10 +2,10 @@ package io.github.yuroyami.kitepdf.parser
 
 import io.github.yuroyami.kitepdf.core.parser.IndirectResolver
 import io.github.yuroyami.kitepdf.core.parser.PdfDictionary
-import io.github.yuroyami.kitepdf.core.parser.PdfInt
 import io.github.yuroyami.kitepdf.core.parser.PdfObject
 import io.github.yuroyami.kitepdf.core.parser.PdfReference
 import io.github.yuroyami.kitepdf.core.parser.PdfString
+import io.github.yuroyami.kitepdf.missingAsNull
 
 /**
  * Walker for PDF name trees (ISO 32000-1 §7.9.6). A name tree is a
@@ -41,7 +41,7 @@ internal object NameTreeWalker {
         if (names != null) {
             var i = 0
             while (i + 1 < names.size) {
-                val key = (names[i] as? PdfString)?.asText()
+                val key = (missingAsNull { names[i].resolve(refs) } as? PdfString)?.asText()
                 if (key != null) out[key] = names[i + 1]
                 i += 2
             }
@@ -87,7 +87,7 @@ internal object NumberTreeWalker {
         if (nums != null) {
             var i = 0
             while (i + 1 < nums.size) {
-                val key = (nums[i] as? PdfInt)?.value?.toInt()
+                val key = nums[i].asLongOrNull()?.toInt()
                 if (key != null) out[key] = nums[i + 1]
                 i += 2
             }

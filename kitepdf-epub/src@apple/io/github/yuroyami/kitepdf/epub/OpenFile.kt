@@ -10,7 +10,8 @@ import platform.posix.memcpy
 
 /**
  * Opens the EPUB at [path], loading the WHOLE file into memory first (thin
- * sugar over [EpubDocument.open]; there is no incremental file reader).
+ * sugar over [EpubDocument.open]; a `KiteFileSource` reads
+ * a large file in parts).
  *
  * @throws EpubFormatException when the file can't be read, or is not a
  *   readable EPUB.

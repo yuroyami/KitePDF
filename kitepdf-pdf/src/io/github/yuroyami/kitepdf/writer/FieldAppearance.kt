@@ -12,7 +12,9 @@ import io.github.yuroyami.kitepdf.core.parser.PdfReal
 import io.github.yuroyami.kitepdf.core.parser.PdfReference
 import io.github.yuroyami.kitepdf.core.parser.PdfStream
 import io.github.yuroyami.kitepdf.core.parser.PdfString
+import io.github.yuroyami.kitepdf.fieldTextOf
 import io.github.yuroyami.kitepdf.missingAsNull
+import io.github.yuroyami.kitepdf.resolved
 
 /**
  * Generates a form field's `/AP /N` appearance, the Form XObject a conforming
@@ -70,12 +72,12 @@ internal object FieldAppearance {
         metrics: StandardFont = StandardFont.Helvetica,
         /** The widget's own box, turn and comb cells, as [lookOf] reads them. */
         look: FieldLook = FieldLook(),
+        /** The font of the app that [fontRef] names, in place of a standard one (#1092). */
+        custom: FieldFont? = null,
     ): PdfStream {
         val turn = turnOf(look.rotation, width, height)
         val w = turn.width
         val h = turn.height
-        val size = if (da.fontSize > 0.0) da.fontSize else if (multiline) 12.0 else (h - 2.0).coerceIn(6.0, 12.0)
-
         val content = ByteArrayBuilder(64)
         // ISO 32000-1, 12.7.3.3: the value draws over the widget's /MK background and border (#715).
         val boxed = drawBox(content, look, w, h)
@@ -83,9 +85,11 @@ internal object FieldAppearance {
         val pad = if (boxed) clip else 2.0
         content.ascii("/Tx BMC\nq\n${fmt(clip)} ${fmt(clip)} ${fmt((w - 2 * clip).coerceAtLeast(0.0))} ${fmt((h - 2 * clip).coerceAtLeast(0.0))} re W n\n")
         if (look.combCells > 0) {
-            FieldText.writeComb(value, look.combCells, w, h, size, metrics, da.fontName, da.colorOps, content)
+            val size = if (da.fontSize > 0.0) da.fontSize else largestSize(h, multiline, false)
+            FieldText.writeComb(value, look.combCells, w, h, size, metrics, da.fontName, da.colorOps, content, custom)
         } else {
-            val paragraphs = plainParagraphs(value, metrics, size, da.colorOps, quadding)
+            val text = { size: Double -> plainParagraphs(value, metrics, size, da.colorOps, quadding, custom) }
+            val paragraphs = text(if (da.fontSize > 0.0) da.fontSize else fittedSize(largestSize(h, multiline, false), w - 2 * pad, h - 2 * pad, multiline, text))
             FieldText.write(FieldText.lines(paragraphs, w - 2 * pad, multiline), w, h, pad, multiline, content) { da.fontName }
         }
         content.ascii("Q\nEMC\n")
@@ -308,7 +312,7 @@ internal object FieldAppearance {
     ): PdfStream? {
         if (width <= 0.0 || height <= 0.0) return null
         val fieldType = inherited(widget, "FT", refs)?.let { (it as? PdfName)?.value } ?: return null
-        val flags = (inherited(widget, "Ff", refs) as? PdfInt)?.value?.toInt() ?: 0
+        val flags = inherited(widget, "Ff", refs)?.asLongOrNull()?.toInt() ?: 0
         // A reference to a missing object reads as absent, so the widget draws what it can (#441).
         val mk = missingAsNull { widget.getDict("MK", refs) }
         val background = colorOps(missingAsNull { mk?.getArray("BG", refs) }, stroking = false)
@@ -319,7 +323,7 @@ internal object FieldAppearance {
             val ops = textColor?.let { c -> colorOps(PdfArray(c.map { PdfReal(it) }), stroking = false) }
             if (ops == null) da else da.copy(colorOps = ops)
         }
-        val quadding = (ofForm("Q") as? PdfInt)?.value?.toInt() ?: 0
+        val quadding = ofForm("Q")?.asLongOrNull()?.toInt() ?: 0
         val plainFont = fontOf(da.fontName, acroForm, refs)
 
         val isPushButton = fieldType == "Btn" && (flags and PUSH_BUTTON) != 0
@@ -374,20 +378,24 @@ internal object FieldAppearance {
             )
         }
         val multiline = fieldType == "Tx" && (flags and MULTILINE) != 0
-        val size = if (da.fontSize > 0.0) da.fontSize else if (multiline) 12.0 else autoSize(boxHeight, isPushButton)
-        val comb = if (fieldType == "Tx") combCellsOf(flags, (inherited(widget, "MaxLen", refs) as? PdfInt)?.value?.toInt()) else 0
+        val largest = largestSize(boxHeight, multiline, isPushButton)
+        val comb = if (fieldType == "Tx") combCellsOf(flags, inherited(widget, "MaxLen", refs)?.asLongOrNull()?.toInt()) else 0
         // A rich text field draws its styled value (§12.7.3.4) until a reader or a script changes it.
-        val rich = if (fieldType == "Tx" && (flags and RICH_TEXT) != 0 && valueOverride == null) {
-            richValueOf(widget, refs)?.let { rv ->
-                RichText.paragraphs(rv, (inherited(widget, "DS", refs) as? PdfString)?.asText(), size, da.colorOps)
-            }
-        } else null
+        val richValue = if (fieldType == "Tx" && (flags and RICH_TEXT) != 0 && valueOverride == null) richValueOf(widget, refs) else null
+        fun richAt(size: Double) = richValue?.let { rv -> RichText.paragraphs(rv, (inherited(widget, "DS", refs) as? PdfString)?.asText(), size, da.colorOps) }
         // A push button centres its caption; a variable text field follows /Q
         // (ISO 32000-1 §12.7.3.1, Table 222): 0 left, 1 centre, 2 right.
-        val paragraphs = rich ?: plainParagraphs(text, plainFont.metrics, size, da.colorOps, if (isPushButton) 1 else quadding)
+        val pad = (borderWidth + 1.0).coerceAtLeast(1.0)
+        fun paragraphsAt(size: Double) = richAt(size) ?: plainParagraphs(text, plainFont.metrics, size, da.colorOps, if (isPushButton) 1 else quadding)
+        val size = when {
+            da.fontSize > 0.0 -> da.fontSize
+            comb > 0 -> largest
+            else -> fittedSize(largest, boxWidth - 2 * pad, boxHeight - 2 * pad, multiline, ::paragraphsAt)
+        }
+        val rich = richAt(size)
+        val paragraphs = rich ?: paragraphsAt(size)
         val used = LinkedHashSet<StandardFont>()
         if (paragraphs.any { p -> p.runs.any { it.text.isNotEmpty() } }) {
-            val pad = (borderWidth + 1.0).coerceAtLeast(1.0)
             content.ascii("/Tx BMC\nq\n")
             content.ascii("${fmt(pad)} ${fmt(pad)} ${fmt((boxWidth - 2 * pad).coerceAtLeast(0.0))} ${fmt((boxHeight - 2 * pad).coerceAtLeast(0.0))} re W n\n")
             if (comb > 0 && rich == null) {
@@ -423,7 +431,7 @@ internal object FieldAppearance {
     }
 
     /** The font a field value draws in: [resource], a reference or a dictionary, measured by [metrics]. */
-    internal class FieldFont(val resource: PdfObject, val metrics: StandardFont)
+    internal class StandardFieldFont(val resource: PdfObject, val metrics: StandardFont)
 
     /**
      * The font that a `/DA` names [name]: an entry of the `/DR` of [acroForm] (ISO 32000-1, 12.7.3.3)
@@ -434,17 +442,17 @@ internal object FieldAppearance {
      * or a symbolic one, or a name `/DR` lacks, gives a new Helvetica, which draws the value rather
      * than nothing.
      */
-    internal fun fontOf(name: String, acroForm: PdfDictionary?, refs: IndirectResolver): FieldFont {
+    internal fun fontOf(name: String, acroForm: PdfDictionary?, refs: IndirectResolver): StandardFieldFont {
         val entry = missingAsNull { acroForm?.getDict("DR", refs)?.getDict("Font", refs) }?.get(name)
         val font = missingAsNull { entry?.resolve(refs) } as? PdfDictionary
         if (entry != null && font != null && font.getName("Subtype") in SIMPLE_FONTS) {
             val baseFont = font.getName("BaseFont")?.substringAfter('+')
             val standard = StandardFont.entries.firstOrNull { it.baseFont == baseFont && it != StandardFont.Symbol && it != StandardFont.ZapfDingbats }
             val encoding = missingAsNull { font["Encoding"]?.resolve(refs) }
-            if ((encoding as? PdfName)?.value == "WinAnsiEncoding") return FieldFont(entry, standard ?: StandardFont.Helvetica)
-            if (standard != null && font["FontDescriptor"] == null) return FieldFont(standardFontDict(standard), standard)
+            if ((encoding as? PdfName)?.value == "WinAnsiEncoding") return StandardFieldFont(entry, standard ?: StandardFont.Helvetica)
+            if (standard != null && font["FontDescriptor"] == null) return StandardFieldFont(standardFontDict(standard), standard)
         }
-        return FieldFont(standardFontDict(StandardFont.Helvetica), StandardFont.Helvetica)
+        return StandardFieldFont(standardFontDict(StandardFont.Helvetica), StandardFont.Helvetica)
     }
 
     /** A font dictionary for [font], a text font of the standard 14, in WinAnsiEncoding. */
@@ -460,8 +468,8 @@ internal object FieldAppearance {
     private val SIMPLE_FONTS = setOf("Type1", "TrueType", "MMType1")
 
     /** [text] as paragraphs of one style, a line break starting each new one. */
-    internal fun plainParagraphs(text: String, font: StandardFont, size: Double, color: String, align: Int): List<FieldParagraph> =
-        text.split("\r\n", "\r", "\n").map { line -> FieldParagraph(listOf(FieldRun(line, font, size, color)), align) }
+    internal fun plainParagraphs(text: String, font: StandardFont, size: Double, color: String, align: Int, custom: FieldFont? = null): List<FieldParagraph> =
+        PdfText.spaced(text).split('\n').map { line -> FieldParagraph(listOf(FieldRun(line, font, size, color, custom = custom)), align) }
 
     /** The rich text value `/RV` of the field, a text string or a text stream, or null (§12.7.3.4). */
     internal fun richValueOf(dict: PdfDictionary, refs: IndirectResolver): String? = when (val rv = inherited(dict, "RV", refs)) {
@@ -490,7 +498,7 @@ internal object FieldAppearance {
         var guard = 0
         while (node != null && guard++ < MAX_PARENT_DEPTH) {
             val current: PdfDictionary = node
-            missingAsNull { current[key]?.resolve(refs) }?.let { return it }
+            current.resolved(key, refs)?.let { return it }
             node = missingAsNull { current["Parent"]?.resolve(refs) } as? PdfDictionary
         }
         return null
@@ -505,20 +513,67 @@ internal object FieldAppearance {
         return if (hasBorderColor) 1.0 else 0.0
     }
 
+    /**
+     * The appearance that shows the value of [widget] of a text or choice field, as the renderer draws it for
+     * `/NeedAppearances` (ISO 32000-1, 12.7.2, Table 218). Null for another field, and for a value that
+     * no standard font has the letters of. [form] is the `/AcroForm` of the widget, for its defaults.
+     */
+    internal fun fromValue(widget: PdfDictionary, width: Double, height: Double, refs: IndirectResolver, form: PdfDictionary?): PdfStream? {
+        when (fieldTypeOf(widget, refs)) {
+            "Tx" -> return if (PdfText.drawable(valueOf(widget, refs))) synthesize(widget, width, height, refs, form) else null
+            "Ch" -> {}
+            else -> return null
+        }
+        // The option's text shows, and /V holds its export value (12.7.4.4).
+        val field = io.github.yuroyami.kitepdf.PdfFormField.choiceOf(widget, refs, form) ?: return null
+        val selection = field.choiceSelection
+        val shown = if (field.isCombo) listOf(io.github.yuroyami.kitepdf.render.ChoiceAppearance.shownText(field, selection))
+        else field.choiceOptions.map { it.label } + selection.unresolvedValues
+        if (!shown.all(PdfText::drawable)) return null
+        return io.github.yuroyami.kitepdf.render.ChoiceAppearance.build(field, selection, widget, width, height, refs, form)
+    }
+
+    /** The value that [widget] shows, its own or the one of its field, as text. */
+    internal fun valueOf(widget: PdfDictionary, refs: IndirectResolver): String = valueText(inherited(widget, "V", refs), refs)
+
     /** A field value as the text to draw: a string for text, a name for a choice. */
     private fun valueText(value: PdfObject?, refs: IndirectResolver): String = when (val v = missingAsNull { value?.resolve(refs) }) {
-        is PdfString -> v.asText()
+        is PdfString, is PdfStream -> fieldTextOf(v) ?: ""
         is PdfName -> v.value
         is PdfArray -> (missingAsNull { v.getOrNull(0)?.resolve(refs) } as? PdfString)?.asText() ?: ""
         else -> ""
     }
 
     /**
-     * The size for `/DA` font size 0, which means "fit the box" (§12.7.3.3). A button's caption
-     * keeps a little more room around it than a field's value.
+     * The largest size for `/DA` font size 0, which means "fit the box" (§12.7.3.3), by the box's
+     * [height]. A button's caption keeps a little more room around it than a field's value.
      */
-    private fun autoSize(height: Double, isButton: Boolean): Double =
-        (height - if (isButton) 4.0 else 2.0).coerceIn(4.0, 12.0)
+    private fun largestSize(height: Double, multiline: Boolean, isButton: Boolean): Double =
+        if (multiline) MAX_AUTO_SIZE else (height - if (isButton) 4.0 else 2.0).coerceIn(4.0, MAX_AUTO_SIZE)
+
+    /**
+     * The size, [largest] or less, at which [text] fits [width] by [height] (12.7.3.3; #1089). One line
+     * shrinks until it is no wider than the box, as MuPDF does. A multi-line field shrinks until its
+     * wrapped lines fit, down to [MIN_AUTO_SIZE], where the rest is cut.
+     */
+    private fun fittedSize(largest: Double, width: Double, height: Double, multiline: Boolean, text: (Double) -> List<FieldParagraph>): Double {
+        if (width <= 0.0 || height <= 0.0) return largest
+        fun widest(lines: List<FieldText.Line>) = lines.maxOfOrNull { it.width } ?: 0.0
+        if (!multiline) {
+            val used = widest(FieldText.lines(text(largest), width, wrap = false))
+            return if (used <= width) largest else largest * width / used
+        }
+        var size = largest
+        while (size > MIN_AUTO_SIZE) {
+            val lines = FieldText.lines(text(size), width, wrap = true)
+            if (widest(lines) <= width && FieldText.heightOf(lines) <= height) break
+            size -= 0.5
+        }
+        return size
+    }
+
+    private const val MAX_AUTO_SIZE = 12.0
+    private const val MIN_AUTO_SIZE = 4.0
 
     /** `/Ff` bit 13: the text field wraps its value on several lines. */
     private const val MULTILINE = 1 shl 12
@@ -562,7 +617,7 @@ internal object FieldAppearance {
         else -> null
     }
 
-    private fun fmt(d: Double): String = PdfObjectWriter.formatReal(d)
+    private fun fmt(d: Double): String = PdfObjectWriter.formatComputed(d)
 
     private fun ByteArrayBuilder.ascii(s: String) = append(s.encodeToByteArray())
 }

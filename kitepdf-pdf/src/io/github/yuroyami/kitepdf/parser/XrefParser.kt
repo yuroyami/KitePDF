@@ -2,7 +2,6 @@ package io.github.yuroyami.kitepdf.parser
 
 import io.github.yuroyami.kitepdf.core.parser.Lexer
 import io.github.yuroyami.kitepdf.core.parser.PdfDictionary
-import io.github.yuroyami.kitepdf.core.parser.PdfInt
 import io.github.yuroyami.kitepdf.core.parser.PdfObject
 import io.github.yuroyami.kitepdf.core.parser.PdfStream
 import io.github.yuroyami.kitepdf.core.parser.Token
@@ -137,7 +136,7 @@ internal class XrefParser(private val reader: ByteReader) {
         // Required: /W [a b c] field widths; /Size; optional /Index pairs (default [0 Size]).
         val w = dict.getArray("W")
             ?: throw PdfFormatException("Xref stream missing /W")
-        val fieldWidths = w.map { (it as PdfInt).value.toInt() }
+        val fieldWidths = w.map { it.asLongOrNull()?.toInt() ?: throw PdfFormatException("Xref stream /W holds $it") }
         if (fieldWidths.size != 3) throw PdfFormatException("/W must have 3 entries")
         // ISO 32000-1, 7.5.8.2, Table 17: each width is a count of bytes, and no field wider than
         // a Long holds a value. A negative width made the row size negative, the bounds check
@@ -145,7 +144,7 @@ internal class XrefParser(private val reader: ByteReader) {
         if (fieldWidths.any { it !in 0..8 }) throw PdfFormatException("Xref stream /W $fieldWidths")
         val size = dict.getInt("Size")
             ?: throw PdfFormatException("Xref stream missing /Size")
-        val index: List<Long> = dict.getArray("Index")?.map { (it as PdfInt).value }
+        val index: List<Long> = dict.getArray("Index")?.map { it.asLongOrNull() ?: throw PdfFormatException("Xref stream /Index holds $it") }
             ?: listOf(0L, size)
 
         // Decode the stream body using our filter chain.

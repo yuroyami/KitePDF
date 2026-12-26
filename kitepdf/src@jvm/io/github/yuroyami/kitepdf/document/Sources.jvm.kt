@@ -8,8 +8,8 @@ import java.io.InputStream
 /**
  * Reads the file at [path] and opens it as whichever format it is.
  *
- * The whole file is loaded into memory first: the engine has no incremental
- * reader, so every source ends up as one byte array.
+ * The whole file is read into one array first. For a large file, open a
+ * [io.github.yuroyami.kitepdf.core.KiteFileSource], which reads the parts as they are needed.
  *
  * A file longer than [DEFAULT_MAX_LOCAL_DOCUMENT_BYTES] is refused before it is read; the
  * overload with `maxBytes` raises the limit.

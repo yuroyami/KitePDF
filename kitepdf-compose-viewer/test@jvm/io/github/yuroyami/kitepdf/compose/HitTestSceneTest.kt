@@ -8,6 +8,7 @@ import androidx.compose.ui.graphics.toPixelMap
 import io.github.yuroyami.kitepdf.KitePDF
 import io.github.yuroyami.kitepdf.core.KiteRectangle
 import io.github.yuroyami.kitepdf.core.KiteSearchHit
+import io.github.yuroyami.kitepdf.text.search
 import io.github.yuroyami.kitepdf.writer.PdfBuilder
 import kotlin.math.abs
 import kotlin.test.Test
@@ -70,6 +71,48 @@ class HitTestSceneTest {
             onTestUiThread { state.setZoom(2f) }
             driver.pumpUntil { true }
             assertHit(state.hitTest(Offset(200f, 200f)), 0, 100.0, 100.0)
+        }
+    }
+
+    @Test
+    fun a_page_with_a_user_unit_maps_taps_text_and_links() = forBothEffectOrders { queued ->
+        // 100 x 100 units of two points each (#1166): the page shows as 200 x 200 points.
+        val content = "BT /F1 12 Tf 10 80 Td (Drawing) Tj ET"
+        val sb = StringBuilder("%PDF-1.7\n")
+        val offsets = ArrayList<Int>()
+        fun add(body: String) {
+            offsets.add(sb.length)
+            sb.append("${offsets.size} 0 obj\n$body\nendobj\n")
+        }
+        add("<< /Type /Catalog /Pages 2 0 R >>")
+        add("<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 100 100] >>")
+        add(
+            "<< /Type /Page /Parent 2 0 R /UserUnit 2 /Contents 4 0 R /Resources << /Font << /F1 << /Type /Font /Subtype /Type1 " +
+                "/BaseFont /Helvetica >> >> >> /Annots [<< /Type /Annot /Subtype /Link /Rect [10 10 50 30] /A << /S /URI /URI (https://example.com/) >> >>] >>",
+        )
+        add("<< /Length ${content.length} >>\nstream\n$content\nendstream")
+        val xref = sb.length
+        sb.append("xref\n0 ${offsets.size + 1}\n0000000000 65535 f \n")
+        for (offset in offsets) sb.append("${offset.toString().padStart(10, '0')} 00000 n \n")
+        sb.append("trailer\n<< /Size ${offsets.size + 1} /Root 1 0 R >>\nstartxref\n$xref\n%%EOF\n")
+        val doc = KitePDF.open(sb.toString().encodeToByteArray())
+        lateinit var state: KiteDocViewState
+        val (scene, driver) = drivenScene(400, 400, queued) {
+            state = rememberKiteDocViewState(doc)
+            KiteDocView(state = state, modifier = Modifier.fillMaxSize(), layout = KiteDocLayout.SinglePage(0))
+        }
+        scene.use {
+            driver.pumpUntilState { state.pageGeometry.isNotEmpty() }
+            // Four pixels a unit: the middle of the link, 20 units from the foot of the page.
+            val tap = Offset(120f, 320f)
+            assertHit(state.hitTest(tap), 0, 30.0, 20.0)
+            assertHit(state.hitTestDisplay(tap), 0, 60.0, 160.0)
+            // The word lies where its rectangle in the viewport says.
+            val quad = doc.pages[0].search("Drawing").single().quads.single()
+            assertEquals(20.0, quad.left, 0.5)
+            val word = assertNotNull(state.displayRectToViewport(0, quad))
+            assertHit(state.hitTest(word.center), 0, (quad.left + quad.right) / 4, 80.0, tolerance = 6.0)
+            assertEquals(40f, word.left, 1f)
         }
     }
 

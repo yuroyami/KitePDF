@@ -300,8 +300,7 @@ public class PdfFormState(private val document: PdfDocument) {
 
     private fun isHiddenInFile(widget: PdfFormField.Widget?): Boolean {
         if (widget == null) return false
-        val flags = (widget.dict["F"]?.resolve(document) as? io.github.yuroyami.kitepdf.core.parser.PdfInt)
-            ?.value?.toInt() ?: 0
+        val flags = widget.dict["F"]?.resolve(document)?.asLongOrNull()?.toInt() ?: 0
         return (flags and HIDDEN_FLAG) != 0
     }
 

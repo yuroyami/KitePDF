@@ -59,6 +59,13 @@ public class TrueTypeFont private constructor(
     /** Convert a unicode codepoint to a glyph index, or 0 (.notdef) if unmapped. */
     public fun glyphIdForCodePoint(codePoint: Int): Int = cmap.glyphIdFor(codePoint)
 
+    private val postNames: Map<String, Int> by lazy {
+        runCatching { rawTable("post")?.let { PostNames.parse(it, numGlyphs) } }.getOrNull() ?: emptyMap()
+    }
+
+    /** The glyph that the `post` table names [name], or 0 (#1140). */
+    internal fun glyphIdForPostName(name: String): Int = postNames[name]?.takeIf { it < numGlyphs } ?: 0
+
     /** The glyph of [codePoint] followed by the variation selector [selector], or 0 when the font has none (#914). */
     public fun glyphIdForVariation(codePoint: Int, selector: Int): Int = cmap.variationGlyphIdFor(codePoint, selector)
 

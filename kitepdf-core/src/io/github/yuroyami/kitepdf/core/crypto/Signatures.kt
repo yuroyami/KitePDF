@@ -12,6 +12,8 @@ public object Signatures {
      * only the key kind, as a CMS signer's `rsaEncryption` does.
      */
     public fun verify(algorithm: String, parameters: Asn1Node?, digestOid: String?, key: PublicKey, data: ByteArray, signature: ByteArray): Boolean? {
+        // The curve fixes the hash of the signature itself (RFC 8419, 2), whatever the message digests with.
+        EdCurve.byOid(algorithm)?.let { curve -> return key is PublicKey.EdKey && key.curve === curve && curve.verify(key.point, data, signature) }
         val rsaHash = RSA_ALGORITHMS[algorithm] ?: if (algorithm == RSA_ENCRYPTION) Hash.byOid(digestOid) else null
         val ecHash = EC_ALGORITHMS[algorithm] ?: if (algorithm == EC_PUBLIC_KEY) Hash.byOid(digestOid) else null
         return when {
@@ -48,6 +50,10 @@ public object Signatures {
         "1.2.840.113549.1.1.11" to Hash.SHA256,
         "1.2.840.113549.1.1.12" to Hash.SHA384,
         "1.2.840.113549.1.1.13" to Hash.SHA512,
+        "1.2.840.113549.1.1.14" to Hash.SHA224,
+        "2.16.840.1.101.3.4.3.14" to Hash.SHA3_256,
+        "2.16.840.1.101.3.4.3.15" to Hash.SHA3_384,
+        "2.16.840.1.101.3.4.3.16" to Hash.SHA3_512,
     )
 
     private val EC_ALGORITHMS = mapOf(
@@ -55,5 +61,9 @@ public object Signatures {
         "1.2.840.10045.4.3.2" to Hash.SHA256,
         "1.2.840.10045.4.3.3" to Hash.SHA384,
         "1.2.840.10045.4.3.4" to Hash.SHA512,
+        "1.2.840.10045.4.3.1" to Hash.SHA224,
+        "2.16.840.1.101.3.4.3.10" to Hash.SHA3_256,
+        "2.16.840.1.101.3.4.3.11" to Hash.SHA3_384,
+        "2.16.840.1.101.3.4.3.12" to Hash.SHA3_512,
     )
 }

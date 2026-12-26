@@ -8,7 +8,13 @@ import io.github.yuroyami.kitepdf.difftest.PdfRenderOracle
 import io.github.yuroyami.kitepdf.KitePDF
 import io.github.yuroyami.kitepdf.core.KiteRectangle
 import io.github.yuroyami.kitepdf.core.parser.PdfReference
+import io.github.yuroyami.kitepdf.core.render.RgbColor
+import io.github.yuroyami.kitepdf.epub.KiteShaper
+import io.github.yuroyami.kitepdf.writer.EmbeddedFont
+import io.github.yuroyami.kitepdf.writer.PdfAnnotationInfo
 import io.github.yuroyami.kitepdf.writer.PdfBuilder
+import io.github.yuroyami.kitepdf.writer.PdfGlyph
+import io.github.yuroyami.kitepdf.writer.PdfNewAnnotation
 import io.github.yuroyami.kitepdf.writer.PdfStreams
 import io.github.yuroyami.kitepdf.writer.StandardFont
 import java.io.ByteArrayOutputStream
@@ -447,6 +453,66 @@ class WriterOracleTest {
         } finally {
             pdf.delete()
             pngs.forEach { it.delete() }
+        }
+    }
+
+    @Test
+    fun mutool_draws_a_new_highlight_at_its_opacity() {
+        assumeTrue("mutool not found, skipping annotation oracle validation.", MuPdfOracle.binary != null)
+        val doc = KitePDF.open(PdfBuilder().page(width = 100.0, height = 100.0) {}.build())
+        val quad = listOf(20.0, 80.0, 80.0, 80.0, 20.0, 20.0, 80.0, 20.0)
+        val highlight = PdfNewAnnotation.Highlight(quad, color = RgbColor(1.0, 0.0, 0.0))
+        val saved = doc.edit().apply { addAnnotation(doc.pages[0], highlight, PdfAnnotationInfo(opacity = 0.5)) }.saveRewritten()
+        val pdf = File.createTempFile("kite-highlight-", ".pdf").apply { writeBytes(saved) }
+        try {
+            val image = requireNotNull(MuPdfOracle.render(pdf, 1, 72)) { "mutool drew nothing" }
+            val pixel = image.getRGB(50, 50)
+            assertTrue((pixel shr 16 and 0xFF) > 0xF8 && (pixel and 0xFF) in 0x78..0x88, "half of red on white, not ${pixel.toString(16)}")
+        } finally {
+            pdf.delete()
+        }
+    }
+
+    /** Words in which a glyph stands inside a cluster and later as a letter of its own (#1409). */
+    @Test
+    fun other_readers_read_words_of_reordered_letters_back() {
+        assumeTrue("mutool not found, skipping oracle validation.", MuPdfOracle.binary != null)
+        var root: File? = File(System.getProperty("user.dir")).absoluteFile
+        while (root != null && !File(root, "mupdf-master/resources/fonts/noto").isDirectory) root = root.parentFile
+        assumeTrue("the Noto fonts of mupdf-master/resources", root != null)
+        val texts = mapOf(
+            "NotoSerifMyanmar-Regular.otf" to listOf("\u1019\u103C\u1014\u103A\u1019\u102C", "\u1019\u1014\u103A\u1019\u102C"),
+            "NotoSerifBengali-Regular.otf" to listOf("\u0995\u09CB\u09A8\u09CB", "\u0995\u09C7\u0995\u09BE", "\u09B9\u09BF\u09A8\u09CD\u09A6\u09BF"),
+            "NotoSerifDevanagari-Regular.otf" to listOf("\u0939\u093F\u0928\u094D\u0926\u0940", "\u0928\u0926\u0940"),
+        )
+        for ((name, words) in texts) for (order in listOf(words, words.reversed())) {
+            val bytes = File(root, "mupdf-master/resources/fonts/noto/$name").readBytes()
+            val font = EmbeddedFont.load(bytes)
+            val shaper = KiteShaper.load(bytes)
+            val file = File.createTempFile("kite-shaped-", ".pdf")
+            try {
+                file.writeBytes(
+                    PdfBuilder().page(width = 300.0, height = 400.0) {
+                        for ((i, word) in order.withIndex()) {
+                            val glyphs = shaper.shape(word).glyphs.map { PdfGlyph(it.gid, it.x, it.y, it.text) }
+                            glyphs(font, 30.0, 20.0, 350.0 - 60 * i, glyphs, actualText = word, whenAmbiguous = true)
+                        }
+                    }.build(),
+                )
+                fun words(text: String) = text.lines().map { it.trim() }.filter { it.isNotEmpty() }
+                val mutool = MutoolAcceptance.run(MuPdfOracle.binary!!, "draw", "-F", "text", "-o", "-", file.absolutePath)
+                MutoolAcceptance.assertAccepted(mutool, "the shaped text")
+                // mutool stands the letters that have no glyph left at the end of the run, and drops a letter that
+                // is there twice as fake bold: the second vowel sign of a Bengali word, when the word comes first in
+                // the file. It reads the word whole when it comes last.
+                val bold = "\u0995\u09CB\u09A8\u09CB"
+                assertEquals(order.mapIndexed { i, it -> if (i == 0 && it == bold) it.dropLast(1) else it }, words(mutool.stdout), "mutool, $name")
+                val poppler = listOf("/opt/homebrew/bin/pdftotext", "/usr/local/bin/pdftotext", "/usr/bin/pdftotext").firstOrNull { File(it).canExecute() } ?: continue
+                val process = ProcessBuilder(poppler, "-enc", "UTF-8", file.path, "-").redirectError(ProcessBuilder.Redirect.DISCARD).start()
+                assertEquals(order, words(process.inputStream.readBytes().decodeToString()), "pdftotext, $name")
+            } finally {
+                file.delete()
+            }
         }
     }
 

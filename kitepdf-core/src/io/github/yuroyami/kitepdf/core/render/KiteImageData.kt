@@ -125,6 +125,8 @@ public class KiteImageData internal constructor(
      * canvas that writes a PDF puts it into the new file as it came ([toImageSource]; #1380).
      */
     internal val original: KiteImageSamples? = null,
+    /** Eight bits of the samples that [pixelBytes] does not hold when its data stops early (#1296). */
+    internal val missingSamples: Byte = 0,
 ) {
 
     /**
@@ -269,6 +271,7 @@ public class KiteImageData internal constructor(
         softMaskAlpha = softMaskAlpha, softMaskWidth = softMaskWidth, softMaskHeight = softMaskHeight,
         resolvedColorSpace = resolvedColorSpace, decode = decode, isImageMask = isImageMask, maskFill = maskFill,
         colorKeyMask = colorKeyMask, softMaskMatte = softMaskMatte, interpolate = interpolate, samples = samples, ink = ink, original = original,
+        missingSamples = missingSamples,
     ).also {
         it.bitmapIdentity = identity
         it.independentSoftMask = independentSoftMask
@@ -348,18 +351,26 @@ public class KiteImageData internal constructor(
             val filters = extractFilterNames(dict["Filter"] ?: dict["F"])
             val kind = pickKind(filters)
             val image = when (kind) {
-                Kind.RAW -> KiteImageData(
-                    width, height, bpc, cs, kind,
-                    encodedBytes = ByteArray(0),
-                    // Decode failures (truncated/garbled streams) degrade to a
+                Kind.RAW -> {
+                    val fax = if (filters.lastOrNull() in FAX_FILTERS) lastFilterParams(dict, filters.size) else null
+                    // Decode failures (garbled streams) degrade to a
                     // placeholder rather than aborting the whole page.
-                    pixelBytes = runCatching { FilterChain.decode(source) }.onFailure { e ->
+                    val pixels = runCatching { FilterChain.decode(withFaxRows(source, fax, filters.size, height)) }.onFailure { e ->
                         kiteWarn { "image: decode fell back to placeholder: ${e.message}" }
-                    }.getOrNull(),
-                    softMaskAlpha = alpha, softMaskWidth = smW, softMaskHeight = smH, softMaskMatte = matte,
-                    resolvedColorSpace = resolvedCs, decode = decodeArr,
-                    isImageMask = isMask, maskFill = fillColor, colorKeyMask = colorKey,
-                )
+                    }.getOrNull()
+                    val components = if (isMask || resolvedCs is KiteColorSpace.Indexed) 1 else resolvedCs?.componentCount ?: 0
+                    val expected = (packedRowBytes(width, components, bpc) ?: 0).toLong() * height
+                    if (pixels != null && pixels.size < expected) kiteWarn { "image: ${pixels.size} bytes of $expected, the rest is padding" }
+                    KiteImageData(
+                        width, height, bpc, cs, kind,
+                        encodedBytes = ByteArray(0), pixelBytes = pixels,
+                        softMaskAlpha = alpha, softMaskWidth = smW, softMaskHeight = smH, softMaskMatte = matte,
+                        resolvedColorSpace = resolvedCs, decode = decodeArr,
+                        isImageMask = isMask, maskFill = fillColor, colorKeyMask = colorKey,
+                        // The rows that a fax does not hold are white paper, which is 1 unless /BlackIs1 (7.4.6, Table 11).
+                        missingSamples = if (filters.lastOrNull() in FAX_FILTERS && (fax?.get("BlackIs1") as? PdfBoolean)?.value != true) 0xFF.toByte() else 0,
+                    )
+                }
                 // JPEG (`DCTDecode`): decode in pure Kotlin to a colour-managed
                 // RAW image so it renders on every backend AND picks up the
                 // `/SMask` alpha via [toRgbaBytes] (the old platform path ignored
@@ -368,7 +379,7 @@ public class KiteImageData internal constructor(
                 Kind.JPEG -> {
                     // Prefix filters, e.g. /Filter [/ASCII85Decode /DCTDecode], must
                     // be undone before the bytes are a JFIF file at all (D-5).
-                    val terminal = terminalBytesOf(source)
+                    val terminal = terminalBytesOf(source).let { TerminalDecodeResult(withEndOfImage(it.bytes), it.terminalParams) }
                     // ISO 32000-1, 8.9.5.2: /ColorSpace and /Decode belong to the image, not to
                     // its filter. The decoder returns RGB, which holds the samples of a grey or a
                     // three-component JPEG exactly, so those keep the declared space (#72).
@@ -498,8 +509,8 @@ public class KiteImageData internal constructor(
                         maskFill = fillColor, samples = lazy,
                     ) else if (raw != null) {
                         val smaskRaw = dict["SMaskInData"]
-                        val smaskInData = ((if (smaskRaw is io.github.yuroyami.kitepdf.core.parser.PdfReference) refs?.resolve(smaskRaw) else smaskRaw) as? PdfInt)
-                            ?.value?.toInt() ?: 0
+                        val smaskInData = (if (smaskRaw is io.github.yuroyami.kitepdf.core.parser.PdfReference) refs?.resolve(smaskRaw) else smaskRaw)
+                            ?.asLongOrNull()?.toInt() ?: 0
                         val useAlpha = smaskInData != 0 && raw.alpha != null
                         KiteImageData(
                             raw.width, raw.height, 8, if (keeps(raw.colorSpace)) cs else raw.colorSpace, Kind.RAW,
@@ -771,16 +782,39 @@ public class KiteImageData internal constructor(
             return Triple(alpha, aw, ah)
         }
 
-        /** One byte per sample from [bpc]-bit rows (each row starts on a byte), scaled to 0..255. */
-        private fun grayPlane(bytes: ByteArray, bpc: Int, w: Int, h: Int): ByteArray? {
-            when (bpc) {
-                8 -> return if (bytes.size.toLong() >= w.toLong() * h) bytes.copyOf(w * h) else null
-                1 -> return expand1BitToGray(bytes, w, h)
-                2, 4, 16 -> {}
-                else -> return null
-            }
+        /** The `/DecodeParms` of the last of [filters] filters of [dict] (ISO 32000-1, 7.3.8.2, Table 5), or null. */
+        private fun lastFilterParams(dict: PdfDictionary, filters: Int): PdfDictionary? = when (val parms = dict["DecodeParms"]) {
+            is PdfDictionary -> parms.takeIf { filters == 1 }
+            is PdfArray -> parms.getOrNull(filters - 1) as? PdfDictionary
+            else -> null
+        }
+
+        /**
+         * [stream] with the `/Rows` of its fax parameters [fax], the ones of the last of [filters]
+         * filters, raised to the image's [height]: MuPDF and PDFium decode past `/Rows` when the image
+         * has more rows (#1296).
+         */
+        private fun withFaxRows(stream: PdfStream, fax: PdfDictionary?, filters: Int, height: Int): PdfStream {
+            val rows = fax?.getInt("Rows") ?: return stream
+            if (rows !in 1 until height) return stream
+            val raised = PdfDictionary(LinkedHashMap(fax.map).apply { put("Rows", PdfInt(height.toLong())) })
+            val parms = (stream.dict["DecodeParms"] as? PdfArray)?.let { PdfArray(it.items.toMutableList().apply { set(filters - 1, raised) }) } ?: raised
+            return PdfStream(PdfDictionary(LinkedHashMap(stream.dict.map).apply { put("DecodeParms", parms) }), stream.rawBytes)
+        }
+
+        /**
+         * One byte per sample from [bpc]-bit rows (each row starts on a byte), scaled to 0..255. The
+         * samples that [data] is too short for are 0, so the image does not show there (#1296). Null
+         * for no data.
+         */
+        private fun grayPlane(data: ByteArray, bpc: Int, w: Int, h: Int): ByteArray? {
+            if (data.isEmpty() || bpc !in SAMPLE_BITS) return null
             val rowBytes = (w.toLong() * bpc + 7) / 8
-            if (bytes.size < rowBytes * h) return null
+            val bytes = if (data.size < rowBytes * h) data.copyOf((rowBytes * h).toInt()) else data
+            when (bpc) {
+                8 -> return bytes.copyOf(w * h)
+                1 -> return expand1BitToGray(bytes, w, h)
+            }
             val max = (1 shl minOf(bpc, 8)) - 1
             val out = ByteArray(w * h)
             for (y in 0 until h) {
@@ -863,11 +897,14 @@ public class KiteImageData internal constructor(
             // Untrusted dimensions: refuse to allocate a plane no real scan needs.
             val sampleCount = mw.toLong() * mh
             if (sampleCount > MAX_MASK_SAMPLES) return none
-            val bits = decodeStencilBits(mask, mdict, mw, mh, refs) ?: return none
+            val stored = decodeStencilBits(mask, mdict, mw, mh, refs)?.takeIf { it.isNotEmpty() } ?: return none
             val rowBytes = (mw + 7) / 8
-            if (bits.size < rowBytes.toLong() * mh) return none
             val invert = readDecode(mdict["Decode"] ?: mdict["D"])
                 ?.let { it.size >= 2 && it[0] == 1.0 } == true
+            // Where the stencil's data is missing, the image is masked out (#1296).
+            val bits = if (stored.size >= rowBytes.toLong() * mh) stored else {
+                stored.copyOf((rowBytes.toLong() * mh).toInt()).also { it.fill(if (invert) 0 else 0xFF.toByte(), stored.size) }
+            }
             val alpha = ByteArray(sampleCount.toInt())
             var o = 0
             for (y in 0 until mh) {
@@ -912,6 +949,17 @@ public class KiteImageData internal constructor(
                 .getOrElse { TerminalDecodeResult(stream.rawBytes, null) }
 
         /**
+         * [jpeg] with an EOI marker at its end (ITU-T T.81, B.1.1.3) when none is near it, as libjpeg
+         * reads a file that was cut short: ImageKodec refuses one without, and most of the picture is
+         * there (#1148).
+         */
+        private fun withEndOfImage(jpeg: ByteArray): ByteArray {
+            if (jpegFrame(jpeg) == null) return jpeg
+            for (i in maxOf(0, jpeg.size - 1024)..jpeg.size - 2) if (jpeg[i] == 0xFF.toByte() && jpeg[i + 1] == 0xD9.toByte()) return jpeg
+            return jpeg + byteArrayOf(0xFF.toByte(), 0xD9.toByte())
+        }
+
+        /**
          * Read a colour-key `/Mask` (ISO 32000-1 §8.9.6): an array of 2 × n
          * source-sample bounds. Anything malformed (odd length, non-integer
          * entries) is dropped, leaving the image opaque.
@@ -926,7 +974,7 @@ public class KiteImageData internal constructor(
             // The caller's dictionary holds its values direct already, the items of this array too.
             if (arr.isEmpty() || arr.size % 2 != 0) return null
             val out = IntArray(arr.size)
-            for (i in arr.indices) out[i] = (arr[i] as? PdfInt)?.value?.toInt() ?: return null
+            for (i in arr.indices) out[i] = arr[i].asLongOrNull()?.toInt() ?: return null
             return out
         }
 
@@ -958,7 +1006,9 @@ public class KiteImageData internal constructor(
             if (mw <= width || mh <= height) return this
             if (mw.toLong() * mh > MAX_ALIGNED_SAMPLES) return this
             val comps = resolvedColorSpace?.componentCount ?: (src.size / (width * height))
-            if (comps !in 1..4 || src.size < width.toLong() * height * comps) return this
+            if (comps !in 1..4 || src.isEmpty()) return this
+            // The mask's grid is the larger one and within the limit, so the padding of short data is too (#1296).
+            val whole = width * height * comps
             // The ink keeps its own size: a draw spreads it over the mask's grid at the size it
             // draws, so a page drawn smaller never holds a full copy on that grid (#476).
             return KiteImageData(
@@ -967,7 +1017,7 @@ public class KiteImageData internal constructor(
                 softMaskAlpha = softMaskAlpha, softMaskWidth = mw, softMaskHeight = mh, softMaskMatte = softMaskMatte,
                 resolvedColorSpace = resolvedColorSpace, decode = decode,
                 isImageMask = false, maskFill = maskFill, colorKeyMask = colorKeyMask, interpolate = interpolate,
-                ink = InkLayer(width, height, comps, src), original = original,
+                ink = InkLayer(width, height, comps, if (src.size < whole) src.copyOf(whole) else src), original = original,
             )
         }
 
@@ -1056,6 +1106,10 @@ public class KiteImageData internal constructor(
             else if (filters.all { it in OK_RAW_WRAPPERS }) Kind.RAW
             else Kind.UNKNOWN
         }
+
+        private val FAX_FILTERS = setOf("CCITTFaxDecode", "CCF")
+
+        private val SAMPLE_BITS = setOf(1, 2, 4, 8, 16)
 
         private val OK_RAW_WRAPPERS = setOf(
             "FlateDecode", "Fl", "ASCIIHexDecode", "AHx", "ASCII85Decode", "A85",
