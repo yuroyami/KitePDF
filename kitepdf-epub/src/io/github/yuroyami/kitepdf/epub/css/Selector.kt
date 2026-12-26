@@ -346,7 +346,10 @@ internal class HasCondition(val list: List<Selector>) : Condition() {
         val siblingsOnly = sel.combinators.all { it == Combinator.NEXT_SIBLING || it == Combinator.SUBSEQUENT_SIBLING }
         fun tryAt(c: KiteXmlNode.Element) = sel.matchFrom(c, cx, anchor)
         fun subtree(root: KiteXmlNode.Element): Boolean {
-            for (c in root.children) if (c is KiteXmlNode.Element && (tryAt(c) || subtree(c))) return true
+            root.walkUnder { c ->
+                if (c is KiteXmlNode.Element && tryAt(c)) return true
+                true
+            }
             return false
         }
         return when (sel.leading) {
@@ -417,7 +420,7 @@ internal class DirCondition(val rtl: Boolean?) : Condition() {
 
     /** The direction of the first strong character of [el]'s text, past the elements that set their own, or null. */
     private fun autoDirection(el: KiteXmlNode.Element, tree: SelectorTree): Boolean? {
-        for (c in el.children) when (c) {
+        el.walkUnder { c -> when (c) {
             is KiteXmlNode.Text -> {
                 var k = 0
                 while (k < c.text.length) {
@@ -432,13 +435,11 @@ internal class DirCondition(val rtl: Boolean?) : Condition() {
                         Bidi.R, Bidi.AL -> return true
                     }
                 }
+                false
             }
-            is KiteXmlNode.Element -> {
-                val skip = html(c, tree) in AUTO_SKIPPED || tree.attr(c, "dir")?.let(::asciiLower) in VALID_DIRS
-                if (!skip) autoDirection(c, tree)?.let { return it }
-            }
-            is KiteXmlNode.Comment -> {}
-        }
+            is KiteXmlNode.Element -> html(c, tree) !in AUTO_SKIPPED && tree.attr(c, "dir")?.let(::asciiLower) !in VALID_DIRS
+            is KiteXmlNode.Comment -> false
+        } }
         return null
     }
 

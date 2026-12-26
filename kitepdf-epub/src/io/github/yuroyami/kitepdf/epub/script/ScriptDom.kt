@@ -10,6 +10,7 @@ import io.github.yuroyami.kitepdf.epub.css.Selector
 import io.github.yuroyami.kitepdf.epub.css.SelectorTree
 import io.github.yuroyami.kitepdf.epub.css.TreeMemo
 import io.github.yuroyami.kitepdf.epub.css.asciiLower
+import io.github.yuroyami.kitepdf.epub.css.walkUnder
 
 /**
  * The live tree a chapter's scripts read and change (#41): a copy of the chapter's parse that
@@ -1166,7 +1167,39 @@ internal class ScriptDom(
     }
 
     /** A copy of [node], with its subtree when [deep], on its own. */
-    fun clone(node: KiteXmlNode, deep: Boolean): KiteXmlNode = when (node) {
+    fun clone(node: KiteXmlNode, deep: Boolean): KiteXmlNode {
+        val copy = copyOf(node)
+        if (!deep || node !is KiteXmlNode.Element) return copy
+        // A stack of its own, so a script's depth costs no call stack (#955). An element joins its parent once it is whole.
+        val open = arrayListOf(Copying(node, copy as KiteXmlNode.Element))
+        while (true) {
+            val at = open.last()
+            val own = at.from.children
+            val child = own.getOrNull(at.next) ?: contents[at.from]?.children?.getOrNull(at.next - own.size)
+            if (child == null) {
+                open.removeAt(open.lastIndex)
+                place(at.to, open.lastOrNull() ?: return copy)
+            } else {
+                val made = copyOf(child)
+                if (child is KiteXmlNode.Element) open.add(Copying(child, made as KiteXmlNode.Element)) else place(made, at)
+            }
+        }
+    }
+
+    /** The element [to] while [clone] fills it with copies of what [from] holds: its children, then the content of a template. */
+    private class Copying(val from: KiteXmlNode.Element, val to: KiteXmlNode.Element) {
+        var next = 0
+    }
+
+    /** Puts [copy], which is of the next node of [at], where that node was. */
+    private fun place(copy: KiteXmlNode, at: Copying) {
+        val holder = if (at.next < at.from.children.size) at.to else contentOf(at.to)
+        at.next++
+        if (holder != null) append(holder, copy)
+    }
+
+    /** A copy of [node] without what it holds, on its own. */
+    private fun copyOf(node: KiteXmlNode): KiteXmlNode = when (node) {
         is KiteXmlNode.Text -> KiteXmlNode.Text(node.text).also { if (node in cdataSections) cdataSections += it }
         is KiteXmlNode.Comment -> KiteXmlNode.Comment(node.text).also { copy ->
             instructions[node]?.let { instructions[copy] = it }
@@ -1180,8 +1213,6 @@ internal class ScriptDom(
                 names[out] = nameOf(node)
                 attributeLists[out] = attributes(node)
             }
-            if (deep) for (c in node.children) append(out, clone(c, true))
-            if (deep) contents[node]?.let { from -> val to = contentOf(out) ?: return@let; for (c in from.children) append(to, clone(c, true)) }
             out
         }
     }
@@ -1201,12 +1232,10 @@ internal class ScriptDom(
     }
 
     /** The first element whose `id` is [id], in tree order. */
-    fun byId(id: String): KiteXmlNode.Element? = find(root) { attr(it, "id") == id }
-
-    private fun find(el: KiteXmlNode.Element, predicate: (KiteXmlNode.Element) -> Boolean): KiteXmlNode.Element? {
-        for (c in el.children) if (c is KiteXmlNode.Element) {
-            if (predicate(c)) return c
-            find(c, predicate)?.let { return it }
+    fun byId(id: String): KiteXmlNode.Element? {
+        root.walkUnder { c ->
+            if (c is KiteXmlNode.Element && attr(c, "id") == id) return c
+            true
         }
         return null
     }
@@ -1220,17 +1249,13 @@ internal class ScriptDom(
         val parsed = Selector.parseList(selectors) ?: return null
         val scoping = scope.takeUnless { it.tag.startsWith('#') }
         val out = ArrayList<KiteXmlNode.Element>()
-        fun walk(el: KiteXmlNode.Element): Boolean {
-            for (c in el.children) if (c is KiteXmlNode.Element) {
-                if (parsed.any { it.matchesElement(c, selectorTree, scoping) }) {
-                    out.add(c)
-                    if (!all) return true
-                }
-                if (walk(c)) return true
+        scope.walkUnder { c ->
+            if (c is KiteXmlNode.Element && parsed.any { it.matchesElement(c, selectorTree, scoping) }) {
+                out.add(c)
+                if (!all) return out
             }
-            return false
+            true
         }
-        walk(scope)
         return out
     }
 
@@ -1750,8 +1775,13 @@ internal class ScriptDom(
     }
 
     /** [node], or what it holds when it is an `html`, `head` or `body` element, whose tags a fragment ignores (HTML, 13.2.6.4.7). */
-    private fun insideBody(node: KiteXmlNode): List<KiteXmlNode> =
-        if (node is KiteXmlNode.Element && node.tag in setOf("html", "head", "body")) node.children.flatMap(::insideBody) else listOf(node)
+    private fun insideBody(node: KiteXmlNode): List<KiteXmlNode> {
+        fun ignored(n: KiteXmlNode) = n is KiteXmlNode.Element && n.tag in IGNORED_IN_FRAGMENT
+        if (!ignored(node)) return listOf(node)
+        val out = ArrayList<KiteXmlNode>()
+        (node as KiteXmlNode.Element).walkUnder { n -> ignored(n).also { if (!it) out.add(n) } }
+        return out
+    }
 
     /** Records the attributes of [el] and of the elements under it as a parse that keeps their names writes them. */
     private fun recordWritten(el: KiteXmlNode.Element) {
@@ -1938,6 +1968,9 @@ internal class ScriptDom(
 
         /** The state that marks a form control that shows its value, whose value names its look: `field`, `area`, `list`, `button` or `mark` (#1280). */
         const val CONTROL_STATE = "control"
+
+        /** The elements whose tags a fragment ignores (HTML, 13.2.6.4.7). */
+        private val IGNORED_IN_FRAGMENT = setOf("html", "head", "body")
 
         /** The elements whose start tag ends SVG or MathML content (HTML, 13.2.6.5). */
         private val ENDS_FOREIGN = setOf(

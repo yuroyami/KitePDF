@@ -24,6 +24,7 @@ import io.github.yuroyami.kitepdf.epub.css.FormStates
 import io.github.yuroyami.kitepdf.epub.css.FormValues
 import io.github.yuroyami.kitepdf.epub.css.MediaQueries
 import io.github.yuroyami.kitepdf.epub.css.WritingMode
+import io.github.yuroyami.kitepdf.epub.css.walkUnder
 import io.github.yuroyami.kitepdf.epub.script.CanvasColor
 import io.github.yuroyami.kitepdf.epub.script.CanvasHost
 import io.github.yuroyami.kitepdf.epub.script.CanvasSource
@@ -1075,12 +1076,11 @@ public class EpubScriptSession(
         /** The [tag] elements under [el], in tree order, not looking inside one. */
         private fun elementsIn(el: KiteXmlNode.Element, tag: String): List<KiteXmlNode.Element> {
             val out = ArrayList<KiteXmlNode.Element>()
-            fun walk(e: KiteXmlNode.Element) {
-                for (c in e.children) if (c is KiteXmlNode.Element) {
-                    if (c.tag == tag) out.add(c) else walk(c)
-                }
+            el.walkUnder { c ->
+                val found = c is KiteXmlNode.Element && c.tag == tag
+                if (found) out.add(c as KiteXmlNode.Element)
+                !found
             }
-            walk(el)
             return out
         }
 

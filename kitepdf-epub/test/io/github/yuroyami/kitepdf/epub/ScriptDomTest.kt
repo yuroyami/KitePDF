@@ -30,6 +30,26 @@ class ScriptDomTest {
         assertFalse(dom.dirty)
     }
 
+    /** A script nests a tree of any depth, and a walk of it that took a call for a level overflowed the stack (#955). */
+    @Test
+    fun a_tree_of_any_depth_is_searched_and_copied() {
+        val dom = ScriptDom(source)
+        val body = dom.body()
+        assertNull(dom.setHtml(body, "<div>".repeat(100_000) + "<em>\u05D0</em>" + "</div>".repeat(100_000)))
+        val last = checkNotNull(dom.query(dom.root, "em", all = false)).single()
+
+        assertSame(last, dom.query(dom.root, "em", all = true)?.single())
+        assertNull(dom.byId("none"))
+        assertEquals(true, dom.matches(body, ":has(em)"))
+        val auto = dom.createElement("section", ScriptDom.XHTML_NS, null)
+        dom.setAttr(auto, "dir", "auto")
+        val copy = dom.clone(body.children.last(), deep = true) as KiteXmlNode.Element
+        assertNull(dom.insert(auto, copy, null))
+        assertEquals(true, dom.matches(auto, ":dir(rtl)"))
+        assertEquals("\u05D0", dom.textOf(copy))
+        assertNotSame(last, dom.query(copy, "em", all = false)?.single())
+    }
+
     @Test
     fun moves_keep_one_tree_and_refuse_a_cycle() {
         val dom = ScriptDom(source)
