@@ -28,7 +28,7 @@ public class KiteImageFile internal constructor(
  *
  * A JPEG passes through with the bytes it came in, so nothing is lost and nothing is decoded. Where
  * its samples mean something else here than in the file, because a PDF gives them a colour space, a
- * mask or a tint, the pixels are encoded again: as a JPEG when they came from a lossy file and none is
+ * mask or a tint, or because its orientation turned it, the pixels are encoded again: as a JPEG when they came from a lossy file and none is
  * transparent, else as a PNG. JPEG 2000 passes through when [jpeg2000] says that the format takes it.
  * An image too large to hold in memory as pixels is halved until it is not.
  */
@@ -36,7 +36,7 @@ public class KiteImageFile internal constructor(
 public fun KiteImageData.toImageFile(jpeg2000: Boolean = false): KiteImageFile? {
     if (kind != KiteImageData.Kind.RAW) return null
     val lazy = samples
-    if (lazy != null && !lazy.isInk && (jpeg2000 || !lazy.isJpx) && decode == null && colorKeyMask == null && softMaskAlpha == null &&
+    if (lazy != null && !lazy.isInk && !lazy.isTurned && (jpeg2000 || !lazy.isJpx) && decode == null && colorKeyMask == null && softMaskAlpha == null &&
         !isImageMask && (resolvedColorSpace === KiteColorSpace.DeviceRGB || resolvedColorSpace === KiteColorSpace.DeviceGray)
     ) {
         // A PDF ignores the profile and the orientation inside its JPEG, and a browser would apply them.

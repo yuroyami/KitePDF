@@ -2,6 +2,7 @@ package io.github.yuroyami.kitepdf.core.render
 
 import io.github.yuroyami.imagekodec.ColorTarget
 import io.github.yuroyami.imagekodec.ImageKodec
+import io.github.yuroyami.imagekodec.Orientation
 import io.github.yuroyami.imagekodec.codec.JpxDecoder
 
 /**
@@ -27,6 +28,8 @@ internal class KiteImageSamples private constructor(
     private val target: ColorTarget = ColorTarget.Source,
     /** For a JPEG 2000 image: true to decode its components as stored, four CMYK samples a pixel (#808). */
     private val stored: Boolean = false,
+    /** True for a JPEG whose EXIF orientation turns it. The samples come out upright, so they differ from those in the file (#1451). */
+    val isTurned: Boolean = false,
 ) {
     /** What a PDF says of a four-component JPEG without an Adobe marker (ISO 32000-1, Table 13), or null. */
     val colorTransform: Int? get() = ink?.colorTransform
@@ -68,7 +71,7 @@ internal class KiteImageSamples private constructor(
             } else if (ink != null) {
                 JpegInk.decode(bytes, ink, reduction)
             } else {
-                val bitmap = ImageKodec.decodeReduced(bytes, reduction, colorTarget = target, cancellationCheck = decodeCheck())
+                val bitmap = ImageKodec.decodeReduced(bytes, reduction, applyOrientation = isTurned, colorTarget = target, cancellationCheck = decodeCheck())
                 Decoded(bitmap.width, bitmap.height, if (gray) bitmap.toGrayBytes() else bitmap.toRgbBytes())
             }
         } catch (cancelled: DecodeCancelled) {
@@ -114,13 +117,18 @@ internal class KiteImageSamples private constructor(
          * a check at an eighth read every entropy-coded byte, about a third of the page's render
          * time, and the draw read them again (#475). A file whose data then fails to decode fails
          * at its first draw, and the image draws as a placeholder (#184). With [ink], the samples
-         * are CMYK.
+         * are CMYK. With [upright], they come turned by the EXIF orientation of the file (#1451).
          */
-        fun jpeg(bytes: ByteArray, gray: Boolean, ink: JpegInk.Layout? = null, target: ColorTarget = ColorTarget.Source): KiteImageSamples? {
+        fun jpeg(
+            bytes: ByteArray, gray: Boolean, ink: JpegInk.Layout? = null, target: ColorTarget = ColorTarget.Source, upright: Boolean = false,
+        ): KiteImageSamples? {
             val info = runCatching { ImageKodec.probe(bytes) }.getOrNull() ?: return null
             if (!info.isDecodable || info.width <= 0 || info.height <= 0) return null
             val space = if (ink != null) "DeviceCMYK" else if (gray) "DeviceGray" else "DeviceRGB"
-            return KiteImageSamples(bytes, info.width, info.height, jpx = false, gray, ink, space, target)
+            val turned = upright && info.orientation != Orientation.Normal
+            val width = if (turned) info.displayWidth else info.width
+            val height = if (turned) info.displayHeight else info.height
+            return KiteImageSamples(bytes, width, height, jpx = false, gray, ink, space, target, isTurned = turned)
         }
 
         /**

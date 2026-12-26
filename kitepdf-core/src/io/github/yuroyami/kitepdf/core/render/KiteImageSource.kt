@@ -54,7 +54,8 @@ public fun KiteImageData.toImageSource(): KiteImageSource? {
 
 private fun KiteImageData.fileFor(space: KiteColorSpace?): KiteImageSource.Encoded? {
     val encoded = samples ?: original ?: return null
-    if (space == null) return null
+    // A PDF ignores the orientation in the file, so only the turned samples draw upright there (#1451).
+    if (space == null || encoded.isTurned) return null
     val profile = if (encoded.usesProfile) runCatching { ImageKodec.probe(encoded.file).colorProfile?.icc }.getOrNull() else null
     val components = when {
         encoded.isInk -> 4

@@ -170,6 +170,8 @@ of single platforms, such as `kitepdf-iosarm64`, are gone. The `-jvm` and `-andr
   `visible`, and shows a translucent group whole when it is. A picture on a line of text has its `opacity` too (#1414).
 - A length in `em` or `rem` in an inline SVG of a book counts from the font size of the text around it, and one that the
   SVG inherits counts from the element that declares it (#1421).
+- A JPEG that its EXIF orientation turns decodes at the size it is drawn, as other JPEGs do. A thumbnail of a
+  turned photo of 12 megapixels took 49 MB of pixels (#1451).
 
 ### Changed
 

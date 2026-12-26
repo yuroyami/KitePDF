@@ -632,16 +632,17 @@ public class KiteImageData internal constructor(
         /**
          * A JPEG or JPEG 2000 file kept encoded, which a draw decodes at the size it draws, as a
          * PDF's are (#381). A comic page drawn as a thumbnail then never holds its full-size
-         * samples, and the small image stays in a cache for the next draw (#839). Null for a file
-         * whose orientation must turn it, which a reduced decode does not, and for one whose
-         * headers name a coding ImageKodec does not decode, which then decodes in full as before.
+         * samples, and the small image stays in a cache for the next draw (#839). A JPEG comes turned
+         * by its orientation at that size too (#1451). Null for a JPEG 2000 file that its orientation
+         * must turn, and for one whose headers name a coding ImageKodec does not decode, which then
+         * decodes in full as before.
          */
         private fun encodedSamples(bytes: ByteArray, applyOrientation: Boolean, jpx: Boolean, target: ColorTarget): KiteImageData? {
             val info = runCatching { ImageKodec.probe(bytes) }.getOrNull() ?: return null
-            if (applyOrientation && info.orientation != io.github.yuroyami.imagekodec.Orientation.Normal) return null
+            if (jpx && applyOrientation && info.orientation != io.github.yuroyami.imagekodec.Orientation.Normal) return null
             // A JPEG 2000 decode at a reduced size does not convert colour, so one with a profile decodes in full (#833).
             if (jpx && target is ColorTarget.Srgb && info.colorProfile != null) return null
-            val lazy = (if (jpx) KiteImageSamples.jpx(bytes) else KiteImageSamples.jpeg(bytes, gray = false, target = target)) ?: return null
+            val lazy = (if (jpx) KiteImageSamples.jpx(bytes) else KiteImageSamples.jpeg(bytes, gray = false, target = target, upright = applyOrientation)) ?: return null
             val gray = lazy.colorSpace == "DeviceGray"
             return KiteImageData(
                 lazy.width, lazy.height, 8, if (gray) "DeviceGray" else "DeviceRGB", Kind.RAW, encodedBytes = bytes,
