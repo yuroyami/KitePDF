@@ -93,9 +93,11 @@ class InlinePictureTest {
     @Test
     fun a_vertical_line_moves_its_picture_across() {
         fun picture(style: String) = line("<p>あ" + image.replace("%s", "style=\"height:30pt;$style\"") + "い</p>", "vertical-rl").images[0]
-        assertEquals(0.0, picture("").rise, 0.01)
+        // The middle of the picture, 40 points wide, stands on the middle of the column, 0.38 em over the baseline of the 12 point text.
+        val middle = 0.38 * 12.0 - 20.0
+        assertEquals(middle, picture("").rise, 0.01)
         assertEquals(picture("").x + 20.0, picture("margin-top:20pt").x, 0.01)
-        assertEquals(4.0, picture("vertical-align:4pt").rise, 0.01)
+        assertEquals(middle + 4.0, picture("vertical-align:4pt").rise, 0.01)
     }
 
     private fun book(body: String, css: String = "") = EpubDocument.open(

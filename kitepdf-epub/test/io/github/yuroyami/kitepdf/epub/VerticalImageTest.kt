@@ -74,6 +74,23 @@ class VerticalImageTest {
     }
 
     @Test
+    fun an_inline_image_stands_on_the_middle_of_its_column() {
+        // CSS Writing Modes 4, 4.2 and 4.3: the baseline of a vertical column is its middle. It stood off to a side.
+        for (mode in verticalModes) {
+            for (size in listOf(6, 10, 80)) {
+                val recorded = calls(mode, "<p>\u65E5<img src='pic.png' style='width:${size}pt;height:10pt'/></p>")
+                val image = recorded.filterIsInstance<RecordingCanvas.Call.Image>().single()
+                val glyph = recorded.filterIsInstance<RecordingCanvas.Call.Glyphs>().first { it.text == "\u65E5" }
+                val em = glyph.glyphs.single().advanceWidth * glyph.fontSize / 1000.0
+                assertEquals(glyph.textToDevice.e + em / 2, image.ctm.e + size / 2.0, 1e-7, "$mode $size")
+            }
+            // A picture wider than the line is the line, so it starts at the edge of the page area, as in Chrome.
+            val alone = images(mode, "<p><img src='pic.png' style='width:80pt;height:40pt'/></p>").single()
+            assertEquals(if (mode == "vertical-lr") 20.0 else 200.0, alone.ctm.e, 1e-7, mode)
+        }
+    }
+
+    @Test
     fun a_vertical_column_stays_inside_its_line_in_both_modes() {
         for (mode in verticalModes) {
             val doc = open(mode, "<p>\u65E5\u672C</p>")
@@ -165,7 +182,7 @@ class VerticalImageTest {
         for (mode in verticalModes) for (display in listOf("block", "inline")) {
             val img = images(mode, """<img src="pic.png" style="display:$display;width:520pt;height:260pt"/>""").single()
             assertSize(img.ctm, 260.0, 130.0, "$mode $display page cap")
-            assertTrue(img.ctm.e >= 20.0 && img.ctm.e + img.ctm.a <= 280.0, "physical horizontal bounds")
+            assertTrue(img.ctm.e >= 20.0 - 1e-7 && img.ctm.e + img.ctm.a <= 280.0 + 1e-7, "physical horizontal bounds, $mode $display: ${img.ctm.e} to ${img.ctm.e + img.ctm.a}")
             assertTrue(img.ctm.f >= 20.0 && img.ctm.f + img.ctm.d <= 380.0, "physical vertical bounds")
         }
     }

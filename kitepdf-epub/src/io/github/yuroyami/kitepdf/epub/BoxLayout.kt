@@ -3443,7 +3443,7 @@ internal class BoxLayout(
         if (box.drawWidth <= 0.0 || box.drawHeight <= 0.0) return null
         return BoxMetrics(
             style, above = box.borderBoxHeight, below = 0.0, marginTop = over, marginBottom = under,
-            marginLeft = style.marginLeftPt, marginRight = style.marginRightPt, parentFontSize = parentFontSize,
+            marginLeft = style.marginLeftPt, marginRight = style.marginRightPt, parentFontSize = parentFontSize, picture = true,
         )
     }
 
@@ -4346,6 +4346,8 @@ internal class BoxLayout(
         val marginRight: Double = 0.0,
         /** The font size of the element around the box, whose letters `middle`, `text-top` and `text-bottom` name; null for the block's. */
         val parentFontSize: Double? = null,
+        /** True for a picture, which has no baseline of its own. */
+        val picture: Boolean = false,
     ) {
         /** The margin box over the box's baseline, and under it. */
         val up: Double get() = above + marginTop
@@ -4435,10 +4437,13 @@ internal class BoxLayout(
     /** The same for the margin box of [m], an inline-block or a picture, in a block of [root]; not for `top` and `bottom`. */
     private fun raiseIn(m: BoxMetrics, root: ComputedStyle): Double {
         val parentSize = m.parentFontSize ?: root.fontSizePt
+        // The baseline of a vertical column is its middle, where the middle of a picture stands (CSS Writing Modes 4, 4.2 and 4.3).
+        val central = if (vertical && m.picture) UPRIGHT_CENTER * parentSize - (m.up - m.down) / 2 else 0.0
         return when (m.style.verticalAlign) {
-            CssVAlign.BASELINE, CssVAlign.TOP, CssVAlign.BOTTOM -> 0.0
-            CssVAlign.SUPER, CssVAlign.SUB -> scriptRaise(m.style)
-            CssVAlign.LENGTH -> m.style.raisePt
+            CssVAlign.BASELINE -> central
+            CssVAlign.TOP, CssVAlign.BOTTOM -> 0.0
+            CssVAlign.SUPER, CssVAlign.SUB -> central + scriptRaise(m.style)
+            CssVAlign.LENGTH -> central + m.style.raisePt
             // The box's midpoint on the parent's baseline plus half its x-height, taken as half an em.
             CssVAlign.MIDDLE -> parentSize * X_HEIGHT / 2 - (m.up - m.down) / 2
             CssVAlign.TEXT_TOP -> (faceOf(root)?.ascentEm ?: DEFAULT_ASCENT) * parentSize - m.up
