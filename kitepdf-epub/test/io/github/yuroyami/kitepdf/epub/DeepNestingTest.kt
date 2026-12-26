@@ -109,7 +109,7 @@ class DeepNestingTest {
             extra = listOf("OEBPS/nav.xhtml" to nav.encodeToByteArray()),
         )
         assertEquals("Entry", doc.tableOfContents.entries.single().label)
-        assertTrue(levels(doc) in 2..HtmlParser.MAX_DEPTH, "the table of contents has ${levels(doc)} levels")
+        assertTrue(levels(doc) in 2..TocParser.MAX_DEPTH, "the table of contents has ${levels(doc)} levels")
     }
 
     @Test
@@ -123,7 +123,7 @@ class DeepNestingTest {
             extra = listOf("OEBPS/toc.ncx" to ncx.encodeToByteArray()),
         )
         assertEquals("Entry", doc.tableOfContents.entries.single().label)
-        assertTrue(levels(doc) in 2..HtmlParser.MAX_DEPTH, "the table of contents has ${levels(doc)} levels")
+        assertTrue(levels(doc) in 2..TocParser.MAX_DEPTH, "the table of contents has ${levels(doc)} levels")
     }
 
     @Test

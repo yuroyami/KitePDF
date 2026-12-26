@@ -63,7 +63,7 @@ internal object TocParser {
     }
 
     /** Two elements for each level of a table of contents. Nothing lays them out, so they may nest deeper than a chapter. */
-    private const val MAX_DEPTH = 100
+    const val MAX_DEPTH = 100
 
     // ---- EPUB 3 nav.xhtml ----------------------------------------------------
 
