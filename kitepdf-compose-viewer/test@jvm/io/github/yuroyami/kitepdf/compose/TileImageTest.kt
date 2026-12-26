@@ -112,10 +112,11 @@ class TileImageTest {
             )
         }
         scene.use {
-            driver.pumpUntil { it[150, 150].red < 0.9f }
+            driver.pumpUntil { pixels -> (100 until 200).any { pixels[it, 150].red < 0.9f } }
             // Zoom 6 rasters in the bucket of 6.7, 2,018 pixels a side, so the middle of the page lies where four tiles meet.
             onTestUiThread { state.setZoom(6f) }
-            fun tiles() = canvases.filter { canvas -> canvas.clipDeviceBounds()!!.let { it.right - it.left > 128 || it.top - it.bottom > 128 } }
+            // On a slow machine the page before the zoom gets a tile too, of 300 pixels a side and with a decode of its own.
+            fun tiles() = canvases.filter { canvas -> canvas.clipDeviceBounds()!!.let { it.right - it.left > 300 || it.top - it.bottom > 300 } }
             // A row of the checker is one black and one white pixel, which only a tile shows.
             driver.pumpUntil { pixels -> tiles().size >= 4 && (100 until 200).let { row -> row.any { pixels[it, 150].red < 0.2f } && row.any { pixels[it, 150].red > 0.8f } } }
             val ofTiles = tiles().map { tile -> images.first { it.first === tile }.second }
