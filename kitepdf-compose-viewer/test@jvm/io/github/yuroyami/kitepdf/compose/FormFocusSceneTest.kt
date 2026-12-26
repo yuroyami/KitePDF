@@ -20,7 +20,15 @@ import io.github.yuroyami.kitepdf.PdfPage
 import io.github.yuroyami.kitepdf.PdfScriptHandler
 import io.github.yuroyami.kitepdf.core.KiteRectangle
 import kotlin.test.Test
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
 /** The caret goes from field to field with Tab (#1318), and the field that has it stays in view (#1304). */
@@ -190,6 +198,34 @@ class FormFocusSceneTest {
                 assertEquals("low", state.focusedField, case)
                 assertEquals(zoom, state.zoom, case)
             }
+        }
+    }
+
+    /** A drag that takes the scroll away while a field comes into view does not end that for the fields after it. */
+    @Test
+    fun a_field_comes_into_view_after_a_drag_took_the_scroll() {
+        val document = form(2, listOf(0 to textField("low", "20 60 280 90")))
+        withForm(document, layout = KiteDocLayout.Continuous()) { _, setHeight ->
+            driver.pumpUntilState { state.stripSettled && state.pageGeometry.containsKey(0) }
+            click(boxOf("low").center)
+            driver.pumpUntilState { state.focusedField == "low" }
+            driver.pumpFrames(5)
+            val strip = onTestUiThread { state.adapter as LazyListScrollAdapter }
+            driver.runOnUi {
+                val drag = launch(start = CoroutineStart.UNDISPATCHED) { strip.holdScroll { awaitCancellation() } }
+                assertFailsWith<CancellationException> { state.revealWidget(assertNotNull(state.inputWidgetBox)) }
+                drag.cancelAndJoin()
+            }
+            val drag = onTestUiThread { CoroutineScope(Dispatchers.Unconfined).launch { strip.holdScroll { awaitCancellation() } } }
+            setHeight(400)
+            driver.pumpUntilState { state.viewportSize.height == 400 }
+            driver.pumpFrames(10)
+            onTestUiThread { drag.cancel() }
+            driver.pumpFrames(5)
+            setHeight(300)
+            driver.pumpUntilState { state.viewportSize.height == 300 }
+            driver.pumpFrames(10)
+            assertInView("low", 300, "after a drag")
         }
     }
 

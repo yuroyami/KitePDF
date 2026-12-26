@@ -8,6 +8,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.graphics.toPixelMap
+import io.github.yuroyami.kitepdf.core.render.ReaderTheme
+import io.github.yuroyami.kitepdf.core.render.RgbColor
 import kotlin.test.Test
 import kotlin.test.assertTrue
 
@@ -58,6 +60,33 @@ class PageDissolveSceneTest {
     @Test
     fun the_page_stays_opaque_when_the_render_settings_change() = forBothEffectOrders { queued ->
         staysOpaque(queued, Color.White, 0.98f) { _, set -> set(KiteRenderSpec.Rasterized(quality = 2f)) }
+    }
+
+    /** A theme draws the page in other colours. In no frame does the blue behind the page add to them. */
+    @Test
+    fun the_page_stays_opaque_when_the_theme_changes() = forBothEffectOrders { queued ->
+        val state = KiteDocViewState(evenPdf(1, 200, 300) { flood(Color.Red, 200, 300) })
+        var theme by mutableStateOf<ReaderTheme?>(null)
+        var rasters = 0
+        val (scene, driver) = drivenScene(200, 300, queued) {
+            KiteDocView(
+                state, Modifier.fillMaxSize(), layout = KiteDocLayout.Paged(), renderSpec = KiteRenderSpec.Rasterized(),
+                colors = KiteDocViewColors(pageBackground = Color.White, viewportBackground = Color.Blue, theme = theme),
+                onPageRendered = { _, _ -> rasters++ },
+            )
+        }
+        scene.use {
+            fun middle() = driver.pumpFrames(1).toComposeImageBitmap().toPixelMap()[100, 150]
+            driver.pumpUntil { it[100, 150].red > 0.98f }
+            driver.pumpFrames(30)
+            val before = middle()
+            val drawn = onTestUiThread { rasters }
+            onTestUiThread { theme = ReaderTheme(RgbColor.WHITE) { color -> if (color.r == 1.0 && color.g == 0.0) RgbColor(0.0, 1.0, 0.0) else color } }
+            driver.pumpUntilState { rasters > drawn }
+            val frames = List(40) { middle() }
+            assertTrue(before.blue < 0.02f && frames.last().green > 0.98f, "the page went from $before to ${frames.last()}")
+            for ((i, colour) in frames.withIndex()) assertTrue(colour.blue < 0.02f, "frame $i shows what is behind the page: $colour")
+        }
     }
 
     @Test

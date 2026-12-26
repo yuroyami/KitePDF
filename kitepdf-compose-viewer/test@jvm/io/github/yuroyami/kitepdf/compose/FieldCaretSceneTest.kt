@@ -116,6 +116,29 @@ class FieldCaretSceneTest {
         driver.pumpUntilState { state.caretShown }
     }
 
+    /** A blink draws the caret alone: a form of many fields does not draw them all twice a second. */
+    @Test
+    fun a_blink_does_not_draw_the_fields_again() {
+        var greens = 0
+        val theme = io.github.yuroyami.kitepdf.core.render.ReaderTheme(io.github.yuroyami.kitepdf.core.render.RgbColor.WHITE) { color ->
+            if (color.g == 1.0 && color.r == 0.0) greens++
+            color
+        }
+        withField("/V (abcdef) /MK << /BG [0 1 0] >>", theme = KiteDocViewColors(theme = theme)) { _ ->
+            focusAt(at(200.0, 150.0))
+            driver.pumpFrames(5)
+            val drawn = onTestUiThread { greens }
+            assertTrue(drawn > 0, "the field drew without its background, so this test shows nothing")
+            repeat(2) {
+                driver.pumpUntilState { !state.caretShown }
+                driver.pumpFrames(2)
+                driver.pumpUntilState { state.caretShown }
+                driver.pumpFrames(2)
+            }
+            assertEquals(drawn, onTestUiThread { greens }, "the caret blinked and the field drew again")
+        }
+    }
+
     @Test
     fun an_empty_field_shows_its_caret() {
         for ((entries, x) in listOf("/V ()" to 61.0, "/V () /Q 1" to 150.0, "/V () /Q 2" to 239.0)) withField(entries) { _ ->

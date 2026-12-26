@@ -116,6 +116,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.job
@@ -502,6 +503,8 @@ public fun KiteDocView(
     DisposableEffect(state) {
         val inside = { focusInside[0] }
         state.hasFocusInside = inside
+        // Left over from a view that went away with the caret in it. This one has no focus to give back.
+        state.fieldLeftFocus = false
         onDispose { if (state.hasFocusInside === inside) state.hasFocusInside = { false } }
     }
     LaunchedEffect(state, editing) {
@@ -532,7 +535,12 @@ public fun KiteDocView(
             last = now
             val shrank = size.width < lastSize.width || size.height < lastSize.height
             if (box != null && (box !== lastBox || shrank && box.slot in state.visiblePages)) {
-                state.revealWidget(box)
+                try {
+                    state.revealWidget(box)
+                } catch (interrupted: CancellationException) {
+                    // A drag of the reader took the scroll. The next field still comes into view.
+                    currentCoroutineContext().ensureActive()
+                }
                 backOnComposeThread()
             }
         }
@@ -1135,8 +1143,7 @@ private fun PageSlotContent(
             // The form layer draws at screen resolution, so a hairline is one screen pixel unless the spec says else.
             (renderSpec as? KiteRenderSpec.Vectorized)?.hairlineWidthPx ?: 1f,
             state.formRevision, formFailure, colors.theme, formFonts, hostLines = state.hostTextOffMain,
-            edited = { (page as? PdfPage)?.let { state.editedFieldOn(it, pageIndex) } },
-            selectionColor = colors.selectionHighlight,
+            edited = { (page as? PdfPage)?.let { state.editedTextOn(it, pageIndex) } },
         )
         .highlightOverlay(state, page, pageIndex, colors)
         // A screen reader names the page, as the page indicator numbers it (#427).
@@ -1170,6 +1177,9 @@ private fun PageSlotContent(
                 onScreen = { pageIndex in state.visiblePages },
                 motion = { if (state.playsAnimations) state.motionKeptOf(page) else null },
             )
+        }
+        if (page is PdfPage && state.focusedWidgetBox?.slot == pageIndex) {
+            Box(Modifier.fillMaxSize().kiteCaretLayer(page, colors.selectionHighlight, colors.theme, formFailure) { state.editedFieldOn(page, pageIndex) })
         }
         // What a screen reader finds on the page: its text, links and fields at their places (#427).
         PageSemantics(state, page, pageIndex, Modifier.fillMaxSize())

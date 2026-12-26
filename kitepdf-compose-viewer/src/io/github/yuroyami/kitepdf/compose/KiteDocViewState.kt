@@ -1128,23 +1128,28 @@ public class KiteDocViewState(
         blurFocusedField()
         val here = tabStopsOf(slot)
         val at = here.indexOfFirst { it.name == name && it.widget == widget }
-        var next = here.getOrNull(if (backwards) at - 1 else at + 1)
-        var left = TAB_PAGES
-        while (next == null && left-- > 0) {
-            slot += if (backwards) -1 else 1
-            if (slot !in 0 until itemCount) break
-            next = tabStopsOf(slot).let { if (backwards) it.lastOrNull() else it.firstOrNull() }
+        val near = here.getOrNull(if (backwards) at - 1 else at + 1)
+        /** The nearest field on the pages after this one. It reads them, which a slow source makes wait (#1062). */
+        fun far(): TabStop? {
+            repeat(TAB_PAGES) {
+                slot += if (backwards) -1 else 1
+                if (slot !in 0 until itemCount) return null
+                tabStopsOf(slot).let { if (backwards) it.lastOrNull() else it.firstOrNull() }?.let { return it }
+            }
+            return null
         }
-        val stop = next ?: return
         val scope = scriptScope
-        if (scope == null || stop.box.slot in pageGeometry) {
-            focusField(stop.name, stop.widget, stop.box)
+        if (scope == null || near != null && near.box.slot in pageGeometry) {
+            (near ?: far())?.let { focusField(it.name, it.widget, it.box) }
             return
         }
-        // A field has its place on screen before it takes the caret: a choice opens over its widget.
         val generation = formInputGeneration
         scope.launch {
-            revealWidget(stop.box)
+            val stop = near ?: withContext(kitepdfRasterDispatcher()) { far() } ?: return@launch
+            backOnComposeThread()
+            if (formInputGeneration != generation) return@launch
+            // A field has its place on screen before it takes the caret: a choice opens over its widget.
+            if (stop.box.slot !in pageGeometry) revealWidget(stop.box)
             backOnComposeThread()
             if (formInputGeneration == generation) focusField(stop.name, stop.widget, stop.box)
         }
@@ -1318,7 +1323,10 @@ public class KiteDocViewState(
         return layout
     }
 
-    /** What the form layer of [page], the page of [slot], draws of the text field with the caret, or null when it is not on it. */
+    /** The letters of the text field with the caret for the form layer of [page], the page of [slot], or null when it is not on it. */
+    internal fun editedTextOn(page: PdfPage, slot: Int): PdfFieldText? = if (fieldSelection == null) null else fieldTextOn(page, slot)
+
+    /** What the caret layer of [page], the page of [slot], draws of the text field with the caret, or null when it is not on it. */
     internal fun editedFieldOn(page: PdfPage, slot: Int): EditedField? {
         val selection = fieldSelection ?: return null
         return fieldTextOn(page, slot)?.let { EditedField(it, selection, selection.collapsed && caretShown) }
@@ -4218,6 +4226,9 @@ internal class LazyListScrollAdapter(
     private val openingPaddingAfter: Int = 0,
 ) : KiteScrollAdapter {
     override val isScrollInProgress: Boolean get() = listState.isScrollInProgress
+
+    /** Holds the scroll of the strip as a finger on it does, while [block] runs. For the tests. */
+    internal suspend fun holdScroll(block: suspend () -> Unit) = listState.scroll(androidx.compose.foundation.MutatePriority.UserInput) { block() }
 
     override fun shows(slot: Int): Boolean = listState.layoutInfo.visibleItemsInfo.any { it.index == slot }
 
