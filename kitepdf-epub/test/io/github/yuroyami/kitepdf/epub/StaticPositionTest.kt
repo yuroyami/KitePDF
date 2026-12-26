@@ -2,6 +2,7 @@ package io.github.yuroyami.kitepdf.epub
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 /**
  * The static position of an absolute box, the place that it would have in the flow (CSS 2.1, 10.3.7; #1428).
@@ -60,6 +61,18 @@ class StaticPositionTest {
         val before = layoutOf(p("text$box<br/>"))
         assertEquals(0.0, before.byId("a").y, 0.05)
         assertEquals(before.lineOf("text").right, before.byId("a").x, 0.05)
+    }
+
+    /** Also where text follows, and with no text before the break (#1465). */
+    @Test
+    fun a_box_after_a_break_stands_in_the_line_of_the_break() {
+        val hung = """<span id="a" style="float:left;width:40pt;height:9pt"></span>"""
+        for (rtl in listOf(false, true)) for (what in listOf(box, hung)) for (before in listOf("<br/>", "<br/><br/>", "more<br/>", "more<br/><br/>")) {
+            val html = """<div dir="${if (rtl) "rtl" else "ltr"}">${p("$before${what}text")}</div>"""
+            val root = layoutOf(html)
+            assertEquals(root.lineOf("text").yTop, root.byId("a").y, 0.05, html)
+            assertTrue(root.byId("a").y > 0, html)
+        }
     }
 
     @Test

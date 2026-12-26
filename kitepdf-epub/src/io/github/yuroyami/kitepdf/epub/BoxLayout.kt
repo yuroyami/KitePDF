@@ -4208,7 +4208,8 @@ internal class BoxLayout(
             drop(a, lines.size, if (before > 0.0) lineW + leading + before else textWidth())
             return true
         }
-        while (nextAside < asides.size && asides[nextAside].at == 0) drop(asides[nextAside++], 0, 0.0)
+        // A break has no text, and what comes after it waits for its line (#1465).
+        while (nextAside < asides.size && asides[nextAside].let { it.at == 0 && it.token == 0 }) drop(asides[nextAside++], 0, 0.0)
         for ((t, plain) in after.withIndex()) when (val tok = if (firstLine != null && lines.isEmpty()) firstLine[t] else plain) {
             is Token.Break -> {
                 dropBefore(t)
