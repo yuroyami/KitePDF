@@ -34,8 +34,7 @@ internal class HtmlHeadings private constructor(
     companion object {
         /** Reads the page [text], XHTML when [xhtml] says so. One pass over the text, whatever its markup is. */
         fun read(text: String, xhtml: Boolean): HtmlHeadings {
-            var prefix = "kite-heading-"
-            while (prefix in text) prefix = "kite-$prefix"
+            var made = highestMadeId(text)
             val out = StringBuilder(text.length)
             var copied = 0
             var language: String? = null
@@ -79,7 +78,7 @@ internal class HtmlHeadings private constructor(
                     level = rank
                     from = tag.end
                     val own = tag.values["id"]?.takeIf { it.isNotEmpty() && '#' !in it }
-                    id = own ?: "$prefix${headings.size + 1}"
+                    id = own ?: "$MADE_ID${++made}"
                     if (own == null) {
                         out.append(text, copied, end).append(" id=\"").append(id).append('"')
                         copied = end
@@ -98,6 +97,23 @@ internal class HtmlHeadings private constructor(
             out.append(text, copied, text.length)
             return HtmlHeadings(out.toString(), language, headings)
         }
+
+        /** The highest number after [MADE_ID] anywhere in [text], or 0, so that a made id above it is new to the page. */
+        private fun highestMadeId(text: String): Int {
+            var highest = 0
+            var at = text.indexOf(MADE_ID)
+            while (at >= 0) {
+                val from = at + MADE_ID.length
+                var end = from
+                while (end < text.length && text[end] in '0'..'9') end++
+                // A longer number is none that this reader makes.
+                if (end - from in 1..9) highest = maxOf(highest, text.substring(from, end).toInt())
+                at = text.indexOf(MADE_ID, end)
+            }
+            return highest
+        }
+
+        private const val MADE_ID = "kite-heading-"
 
         /** The attributes of a start tag, the offset after its `>`, and whether it ends with `/>`. */
         private class Tag(val values: Map<String, String>, val end: Int, val empty: Boolean)

@@ -79,6 +79,18 @@ class ConvertedOutlineTest {
         assertEquals("Un [Deux]", titles(book.outline))
     }
 
+    /** A page that names ids as this reader does keeps them, and its headings get others, in one pass over the text. */
+    @Test
+    fun a_made_id_is_new_to_the_page() {
+        val page = HtmlHeadings.read("<h1>One</h1><h2 id=\"kite-heading-1\">Two</h2><p id=\"kite-heading-7\">x</p><h2>Three</h2>", xhtml = false)
+        val ids = Regex("id=\"([^\"]+)\"").findAll(page.markup).map { it.groupValues[1] }.toList()
+        assertEquals(listOf("kite-heading-8", "kite-heading-1", "kite-heading-7", "kite-heading-9"), ids)
+        val start = TimeSource.Monotonic.markNow()
+        val hostile = "<h1>a</h1>" + "kite-".repeat(40_000) + "heading-" + "kite-heading-".repeat(20_000) + "9".repeat(40_000)
+        assertEquals(1, HtmlHeadings.read(hostile, xhtml = false).contents("a.xhtml").size)
+        assertTrue(start.elapsedNow() < 10.seconds, "took ${start.elapsedNow()}")
+    }
+
     /** One pass over the page, also over markup that never closes. */
     @Test
     fun broken_markup_takes_one_pass() {
