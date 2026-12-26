@@ -50,8 +50,8 @@ internal object XpsTextLines {
             val reach = em * if (at == lastAt + 1) 4.0 else 1.0
             if (run.low > high + reach || run.high < low - reach) return false
             // Text over text, such as a shadow, is no part of the line.
-            if (run.low >= high - em * 0.5 || run.high <= low + em * 0.5) return true
-            return runs.takeLast(LOOK_BACK).none { minOf(it.high, run.high) - maxOf(it.low, run.low) > em * 0.5 }
+            if (run.low > high - em * 0.5 || run.high < low + em * 0.5) return true
+            return runs.takeLast(LOOK_BACK).none { minOf(it.high, run.high) - maxOf(it.low, run.low) >= em * 0.5 }
         }
 
         fun add(run: XpsPlacedRun, at: Int) {

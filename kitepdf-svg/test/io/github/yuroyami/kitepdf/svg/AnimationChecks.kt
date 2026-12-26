@@ -56,7 +56,7 @@ internal object AnimationChecks {
         fun text(m: KiteMatrix) = "${m.a} ${m.b} ${m.c} ${m.d} ${m.e} ${m.f}"
         val key = name.lowercase()
         return when (kind) {
-            "len" -> { val u = geometry.unitsOf(el); SvgImage.parseLen(el.attrs[key] ?: "0", u[0], if (key == "y" || key == "height") u[2] else u[1]).toString() }
+            "len" -> { val u = geometry.unitsOf(el); SvgImage.parseLen(el.attrs[key] ?: "0", SvgUnits(u[0]), if (key == "y" || key == "height") u[2] else u[1]).toString() }
             "css" -> (if (key in SvgStyles.PROPERTIES) geometry.styleOf(el, key) else el.attrs[key]) ?: INITIAL.getValue(key)
             "points" -> el.attrs.getValue("points")
             "ctm" -> text(assertNotNull(SvgGeometry.inverse(geometry.imageMatrix(assertNotNull(el.parent)))).concat(geometry.imageMatrix(el)))

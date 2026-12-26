@@ -158,8 +158,8 @@ class XpsReadingOrderTest {
     @Test
     fun a_word_in_two_pieces_is_one_word() {
         fun at(text: String, x: Int, y: Int, name: String) = glyphs(text, y, """Name="$name"""").replace("OriginX=\"8\"", "OriginX=\"$x\"")
-        // Each letter of the fixture font is 6 units wide at this size.
-        val content = at("Wo", 8, 20, "A") + at("rd", 20, 20, "B") + at("next", 35, 20, "C") + at("line", 8, 32, "D")
+        // Each of these letters is 5 units wide at this size.
+        val content = at("Wo", 8, 20, "A") + at("rd", 18, 20, "B") + at("next", 32, 20, "C") + at("line", 8, 32, "D")
         assertEquals(listOf("Word next line"), page(content).map { it.text })
         assertEquals(listOf("Word next", "line"), page(content, story(fragment(paragraph("A", "B", "C") + paragraph("D")))).map { it.text })
         val headed = page(content, outline = """<OutlineEntry OutlineLevel="1" Description="Word next" OutlineTarget="../One.fdoc#A"/>""")

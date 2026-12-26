@@ -2173,7 +2173,7 @@ internal class StyleResolver(
             "stroke-linecap", "stroke-linejoin", "stroke-miterlimit", "stop-color", "stop-opacity",
             "mask", "mask-type", "filter", "flood-color", "flood-opacity", "lighting-color",
             "color-interpolation-filters", "mix-blend-mode", "isolation", "image-rendering", "pointer-events",
-            "marker", "marker-start", "marker-mid", "marker-end", "clip-rule", "overflow",
+            "marker", "marker-start", "marker-mid", "marker-end", "clip-rule", "overflow", "vector-effect", "paint-order",
             "transform-origin", "transform-box", "translate", "rotate", "scale",
             // What moves an element (#1378).
             "animation", "animation-name", "animation-duration", "animation-timing-function", "animation-delay",
@@ -2182,7 +2182,6 @@ internal class StyleResolver(
             "-webkit-animation-delay", "-webkit-animation-iteration-count", "-webkit-animation-direction",
             "-webkit-animation-fill-mode", "-webkit-animation-play-state",
             "offset", "offset-path", "offset-distance", "offset-rotate",
-            "vector-effect", "paint-order",
         )
 
         /**

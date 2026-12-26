@@ -15,6 +15,7 @@ class SvgVariablesTest {
             "<rect $rect fill='var( --none , var(--no2, #0f0))'/>",
             "<rect $rect fill='var(--none, rgb(0, 255, 0))'/>",
             "<style>svg{--c:#0f0}</style><rect $rect fill='var(--c)'/>",
+            "<style>:root{--c:#0f0}</style><rect $rect fill='var(--c)'/>",
             "<style>svg{--c:#0f0} rect{fill:var(--c, #f00)}</style><rect $rect/>",
             "<g style='--c:#0f0'><g><rect $rect fill='var(--c)'/></g></g>",
             "<g style='--c:#f00'><g style='--c:#0f0'><rect $rect fill='var(--c)'/></g></g>",

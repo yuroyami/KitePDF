@@ -38,7 +38,7 @@ class SvgInsideSvgTest {
     fun an_svg_in_another_file_is_drawn_and_reads_no_file_itself() {
         val asked = ArrayList<String>()
         val files = mapOf("a.svg" to svg("""width="20" height="20"""", """<rect width="20" height="10" fill="red"/><image href="b.svg" y="10" width="20" height="10"/>"""), "b.svg" to halves)
-        val drawn = drawSvg("""<image href="a.svg" width="100" height="100"/>""") { asked += it; files[it]?.encodeToByteArray() }
+        val drawn = drawSvg("""<image href="a.svg" width="100" height="100"/>""", load = { asked += it; files[it]?.encodeToByteArray() })
         drawn.assertPixel(red, 50, 25)
         drawn.assertPixel(white, 25, 75)
         assertEquals(listOf("a.svg"), asked)

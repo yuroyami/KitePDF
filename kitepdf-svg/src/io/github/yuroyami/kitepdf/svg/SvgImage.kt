@@ -3038,8 +3038,12 @@ public class SvgImage private constructor(
             return null
         }
 
-        /** A root width or height in user units, or null for a percentage or junk. */
-        private fun lenOrNull(raw: String): Double? = lengthOrNull(raw, SvgUnits())
+        /**
+         * A root width or height in user units, or null for a percentage, for junk and for a part of the
+         * window, such as `40vw`, which only the page around the image knows.
+         */
+        private fun lenOrNull(raw: String): Double? =
+            lengthOrNull(raw, SvgUnits(width = Double.NaN, height = Double.NaN))?.takeIf { it.isFinite() || raw.trim().toDoubleOrNull() != null }
 
         /**
          * A list of lengths such as `x="10 20 30"`, or null when the attribute is absent,
