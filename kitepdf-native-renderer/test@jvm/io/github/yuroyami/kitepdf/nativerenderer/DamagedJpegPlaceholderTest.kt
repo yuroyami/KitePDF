@@ -26,7 +26,10 @@ class DamagedJpegPlaceholderTest {
     private val w = 96
     private val h = 64
 
-    /** A JPEG of a smooth picture whose entropy-coded data has a run of ones, which no Huffman code is. */
+    /**
+     * A JPEG of a smooth picture whose scan names Huffman tables that the file does not define (ISO/IEC
+     * 10918-1, B.2.3). A damaged byte in the data is not enough, since the rest then still draws (#1430).
+     */
     private val damaged: ByteArray = run {
         val picture = BufferedImage(w, h, BufferedImage.TYPE_INT_RGB)
         for (y in 0 until h) for (x in 0 until w) picture.setRGB(x, y, Color(x * 255 / w, y * 255 / h, 128).rgb)
@@ -34,12 +37,7 @@ class DamagedJpegPlaceholderTest {
         fun u16(at: Int) = ((file[at].toInt() and 0xFF) shl 8) or (file[at + 1].toInt() and 0xFF)
         var at = 2
         while ((file[at + 1].toInt() and 0xFF) != 0xDA) at += 2 + u16(at + 2)
-        val data = at + 2 + u16(at + 2)
-        val from = data + (file.size - data) / 3
-        for (i in from until from + 32 step 2) {
-            file[i] = 0xFF.toByte()
-            file[i + 1] = 0
-        }
+        for (component in 0 until file[at + 4]) file[at + 6 + 2 * component] = 0x33
         file
     }
 
