@@ -1,5 +1,6 @@
 package io.github.yuroyami.kitepdf.epub
 
+import io.github.yuroyami.kitepdf.core.font.OpenTypePositioning
 import io.github.yuroyami.kitepdf.core.render.RecordingCanvas
 import io.github.yuroyami.kitepdf.epub.ArabicJoining.Form
 import java.io.File
@@ -102,7 +103,12 @@ class ShapingTest {
             val shaped = intArrayOf(base, face.substSingle("isol", base), face.substSingle("init", base))
             for (m in marks) {
                 val mg = face.gidFor(m); if (mg <= 0) continue
-                if (shaped.any { face.markOffset(it, mg) != null }) { found = true; break@outer }
+                val attached = shaped.any { g ->
+                    val run = listOf(OpenTypePositioning.Glyph(g, 0), OpenTypePositioning.Glyph(mg, 0, isMark = true))
+                    val plan = face.positioning.plan("arab", null)
+                    face.positioning.position(run, false, plan, OpenTypePositioning.MarkAdvance.KEPT).let { it.xOffset[1] != 0 || it.yOffset[1] != 0 }
+                }
+                if (attached) { found = true; break@outer }
             }
         }
         assertTrue(found, "NotoNaskhArabic exposes GPOS mark-to-base attachment")

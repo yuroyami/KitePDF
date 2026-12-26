@@ -42,4 +42,16 @@ class NaturalOrderTest {
             sorted("p100000000000000000000000000.png", "p99999999999999999999999999.png"),
         )
     }
+
+    @Test
+    fun a_folder_name_that_starts_another_comes_first() {
+        // #1178
+        val expected = listOf(
+            "Ch 9/01.png", "Ch 10/01.png", "Ch 10/02.png", "Ch 10/10.png", "Ch 10.5/01.png",
+            "Vol 1/1.png", "Vol 1 extra/1.png", "Vol 1-2/1.png",
+        )
+        assertEquals(expected, sorted(*expected.reversed().toTypedArray()))
+        assertEquals(expected, sorted(*expected.sorted().toTypedArray()))
+        assertEquals(listOf("a\\1.png", "a b\\1.png"), sorted("a b\\1.png", "a\\1.png"))
+    }
 }

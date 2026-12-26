@@ -77,14 +77,14 @@ internal class EpubBook(val zip: ZipPackage, val opfPath: String, val opf: XmlDo
     private val others: Map<String, XmlDocument> by lazy {
         val container = zip.read(PackageSkeleton.CONTAINER)?.let { runCatching { XmlDocument.parse(it) }.getOrNull() }
         container?.elements().orEmpty().filter { it.localName == "rootfile" }.mapNotNull { root ->
-            val path = root["full-path"]?.let { raw -> EpubDocument.resolvePath("", raw).takeIf { it in zip } ?: raw } ?: return@mapNotNull null
+            val path = root["full-path"]?.let { raw -> stored(EpubDocument.resolvePath("", raw)).takeIf { it in zip } ?: raw } ?: return@mapNotNull null
             if (path == opfPath) return@mapNotNull null
             zip.read(path)?.let { runCatching { XmlDocument.parse(it) }.getOrNull() }?.let { path to it }
         }.toMap()
     }
 
     private fun itemsOf(path: String, other: XmlDocument): List<BookItem> = other.root.child("manifest")?.childrenNamed("item").orEmpty()
-        .mapNotNull { e -> e["href"]?.let { href -> EpubPaths.resolve(path, href) }?.let { BookItem(e, it) } }
+        .mapNotNull { e -> e["href"]?.let { href -> resolve(path, href) }?.let { BookItem(e, it) } }
 
     /** Whether another package of the container lists the file at [path]. */
     fun isShared(path: String): Boolean = others.any { (home, other) -> itemsOf(home, other).any { it.path == path } }
@@ -98,7 +98,7 @@ internal class EpubBook(val zip: ZipPackage, val opfPath: String, val opf: XmlDo
     /** The items, in the order of the manifest. An item without an id or an href is none. */
     fun items(): List<BookItem> = itemList ?: manifest.childrenNamed("item")
         .filter { it["href"] != null && it["id"] != null }
-        .map { BookItem(it, EpubPaths.resolve(opfPath, it["href"]!!) ?: it["href"]!!.trim()) }
+        .map { BookItem(it, resolve(opfPath, it["href"]!!) ?: it["href"]!!.trim()) }
         .also { list ->
             itemList = list
             itemPaths = list.asReversed().associateBy { it.path }
@@ -131,11 +131,30 @@ internal class EpubBook(val zip: ZipPackage, val opfPath: String, val opf: XmlDo
     }
 
     private var folded: HashSet<String>? = null
+    private fun namesChanged() { folded = null; anyCase = null }
+
     private fun foldedNames(): Set<String> = folded ?: zip.names.map(EpubPaths::fold).toHashSet().also { folded = it }
+
+    /** The one name for each name in lower case, or null for several. */
+    private var anyCase: Map<String, String?>? = null
+
+    /** [path] as the archive writes it: a name that no file has means the one file whose name differs only in case, as [ZipReader] reads it. */
+    private fun stored(path: String): String {
+        if (path in zip) return path
+        val names = anyCase ?: HashMap<String, String?>().also { map ->
+            for (name in zip.names) name.lowercase().let { map[it] = if (it in map) null else name }
+            anyCase = map
+        }
+        return names[path.lowercase()]?.takeIf { it in zip } ?: path
+    }
+
+    /** The zip path of the file that [href] in the file at [from] shows, or null for one outside the container. */
+    fun resolve(from: String, href: String): String? = EpubPaths.resolve(from, href)?.let(::stored)
 
     /** Adds the file at [path] to the manifest, after [after] or at the end. The bytes are in [zip] already. */
     fun addItem(path: String, mediaType: String, properties: String? = null, after: BookItem? = null, id: String? = null): BookItem {
         folded?.add(EpubPaths.fold(path))
+        anyCase = null
         val prefix = manifest.prefix
         val e = XmlElement(
             if (prefix.isEmpty()) "item" else "$prefix:item", "id" to (id ?: freshId(EpubPaths.nameOf(path))),
@@ -184,7 +203,7 @@ internal class EpubBook(val zip: ZipPackage, val opfPath: String, val opf: XmlDo
             zip.remove(path)
             dropEmptyFolder(path)
         }
-        folded = null
+        namesChanged()
         docs.remove(path)
         touched.remove(path)
         stale.remove(path)
@@ -195,17 +214,17 @@ internal class EpubBook(val zip: ZipPackage, val opfPath: String, val opf: XmlDo
     fun rename(from: String, to: String) {
         if (from == to) return
         requireUnlocked(from)
-        rewriteLinks(EpubPaths.nameOf(from)) { home, url -> if (url.startsWith("#") || EpubPaths.resolve(home, url) != from) null else EpubPaths.relative(if (home == from) to else home, to) + suffixOf(url) }
+        rewriteLinks(EpubPaths.nameOf(from)) { home, url -> if (url.startsWith("#") || resolve(home, url) != from) null else EpubPaths.relative(if (home == from) to else home, to) + suffixOf(url) }
         if (EpubPaths.dirOf(from) != EpubPaths.dirOf(to)) itemAt(to)?.let { item ->
             rewriteFile(item, readAs = from) { _, url ->
                 if (url.startsWith("#")) return@rewriteFile null
-                val target = EpubPaths.resolve(from, url) ?: return@rewriteFile null
+                val target = resolve(from, url) ?: return@rewriteFile null
                 if (target == from || target == to) null else EpubPaths.relative(to, target) + suffixOf(url)
             }
         }
         zip.rename(from, to)
         dropEmptyFolder(from)
-        folded = null
+        namesChanged()
         docs.remove(from)?.let { docs[to] = it }
         if (touched.remove(from)) touched += to
         if (stale.remove(from)) stale += to
@@ -244,7 +263,7 @@ internal class EpubBook(val zip: ZipPackage, val opfPath: String, val opf: XmlDo
         return doc.root.childrenNamed("EncryptedData").mapNotNull { data ->
             val algorithm = data.child("EncryptionMethod")?.get("Algorithm") ?: return@mapNotNull null
             val uri = data.descendants().firstOrNull { it.localName == "CipherReference" }?.get("URI") ?: return@mapNotNull null
-            EpubDocument.resolvePath("", uri) to (algorithm to data)
+            stored(EpubDocument.resolvePath("", uri)) to (algorithm to data)
         }.toMap()
     }
 
@@ -265,7 +284,7 @@ internal class EpubBook(val zip: ZipPackage, val opfPath: String, val opf: XmlDo
             zip.remove(ENCRYPTION)
             encryption = null
         } else zip.put(ENCRYPTION, doc.toByteArray())
-        folded = null
+        namesChanged()
         changed()
     }
 
@@ -273,18 +292,30 @@ internal class EpubBook(val zip: ZipPackage, val opfPath: String, val opf: XmlDo
     fun read(path: String): ByteArray? {
         val bytes = zip.read(path) ?: return null
         val algorithm = obfuscation(path) ?: return bytes
-        return Deobfuscate.deobfuscate(bytes, algorithm, metadata.uniqueId.orEmpty())
+        return Deobfuscate.deobfuscate(bytes, algorithm, metadata.uniqueId.orEmpty(), metadata.allIdentifiers) ?: bytes
     }
 
     /** Gives the file at [path] new [bytes], obfuscated where they were. Nothing happens when they are the same. */
     fun write(path: String, bytes: ByteArray) {
         val algorithm = obfuscation(path)
-        val stored = if (algorithm == null) bytes else Deobfuscate.deobfuscate(bytes, algorithm, metadata.uniqueId.orEmpty())
+        val stored = if (algorithm == null) bytes else obfuscated(bytes, algorithm, encryptedData(path)!!)
         if (zip.read(path)?.contentEquals(stored) == true) return
         zip.put(path, stored)
         folded?.add(EpubPaths.fold(path))
+        anyCase = null
         docs.remove(path)
         changed()
+    }
+
+    /**
+     * The [plain] font under the key of this book. [data] is its entry of the encryption. Adobe's method takes its
+     * key from a UUID, so in a book that has none the font goes over to the method of the standard.
+     */
+    private fun obfuscated(plain: ByteArray, algorithm: String, data: XmlElement): ByteArray {
+        Deobfuscate.deobfuscate(plain, algorithm, metadata.uniqueId.orEmpty(), metadata.allIdentifiers)?.let { return it }
+        data.child("EncryptionMethod")!!["Algorithm"] = Deobfuscate.IDPF_ALGORITHM
+        storeEncryption()
+        return Deobfuscate.idpf(plain, metadata.uniqueId.orEmpty())
     }
 
     /** Marks the font at [path], whose bytes are plain, as obfuscated in the way of the IDPF, and obfuscates it (EPUB 3.3, 4.4). */
@@ -302,29 +333,22 @@ internal class EpubBook(val zip: ZipPackage, val opfPath: String, val opf: XmlDo
         storeEncryption()
     }
 
-    /** Does [change], which can give the book another unique identifier, and gives every obfuscated font the key of the new one. */
+    /** Does [change], which can give the book other identifiers, and gives every obfuscated font the key of the new one. */
     fun keepingFonts(change: () -> Unit) {
         val old = metadata.uniqueId.orEmpty()
+        val all = metadata.allIdentifiers
         change()
-        val new = metadata.uniqueId.orEmpty()
-        if (old == new) return
-        var moved = false
+        if (metadata.uniqueId.orEmpty() == old && metadata.allIdentifiers == all) return
         for ((path, entry) in encrypted()) {
             val (algorithm, data) = entry
             if (algorithm !in Deobfuscate.ALGORITHMS) continue
             val stored = zip.read(path) ?: continue
-            val plain = Deobfuscate.deobfuscate(stored, algorithm, old)
-            // Adobe's method takes its key from a UUID. A book that lost its UUID goes over to the method of the standard.
-            var now = algorithm
-            if (algorithm == Deobfuscate.ADOBE_ALGORITHM && Deobfuscate.adobe(plain, new).contentEquals(plain)) {
-                now = Deobfuscate.IDPF_ALGORITHM
-                data.child("EncryptionMethod")!!["Algorithm"] = now
-                moved = true
-            }
-            zip.put(path, Deobfuscate.deobfuscate(plain, now, new))
+            // A font that had no key does not show, and stays as it is.
+            val now = obfuscated(Deobfuscate.deobfuscate(stored, algorithm, old, all) ?: continue, algorithm, data)
+            if (now.contentEquals(stored)) continue
+            zip.put(path, now)
             changed()
         }
-        if (moved) storeEncryption()
     }
 
     /** The parsed files of the navigation, which many steps of an edit change. */
@@ -390,13 +414,15 @@ internal class EpubBook(val zip: ZipPackage, val opfPath: String, val opf: XmlDo
     /** Whether one of [names], or any file when it is null, can stand in [bytes]. */
     fun mayNameAny(bytes: ByteArray, names: Collection<String>?): Boolean = names == null || names.any { mayName(bytes, it) }
 
-    /** Whether a file whose text is [bytes] can name [name]. A quick look that spares the parse of most files. */
+    private fun small(b: Byte): Int = if (b in 'A'.code..'Z'.code) b + 32 else b.toInt()
+
+    /** Whether a file whose text is [bytes] can name [name], in any case. A quick look that spares the parse of most files. */
     private fun mayName(bytes: ByteArray, name: String): Boolean {
         val run = PLAIN.findAll(name).maxByOrNull { it.value.length }?.value ?: return true
         if (run.length < 2 || bytes.size >= 2 && (bytes[0].toInt() == 0 || bytes[1].toInt() == 0 || bytes[0].toInt() == -1)) return true
         val find = run.encodeToByteArray()
         outer@ for (i in 0..bytes.size - find.size) {
-            for (k in find.indices) if (bytes[i + k] != find[k]) continue@outer
+            for (k in find.indices) if (small(bytes[i + k]) != small(find[k])) continue@outer
             return true
         }
         return false
@@ -426,7 +452,7 @@ internal class EpubBook(val zip: ZipPackage, val opfPath: String, val opf: XmlDo
             if (item.path !in zip || isLocked(item.path) || !css && !isMarkup(item)) continue
             val bytes = zip.read(item.path) ?: continue
             if (!mayNameAny(bytes, names)) continue
-            fun visit(use: LinkUse) { if (counts(item.path, use)) EpubPaths.resolve(item.path, use.url)?.let(out::add) }
+            fun visit(use: LinkUse) { if (counts(item.path, use)) resolve(item.path, use.url)?.let(out::add) }
             if (css) SheetText(bytes).let { sheet -> for (u in CssEdit.urls(sheet.text)) visit(LinkUse(null, null, sheet.urlOf(u.url), u.isImport)) }
             else runCatching { XmlDocument.parse(bytes) }.getOrNull()?.let { MarkupLinks.all(it, ::visit) }
         }

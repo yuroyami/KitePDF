@@ -2,8 +2,10 @@ package io.github.yuroyami.kitepdf.cbz
 
 /**
  * Filename order a human expects: digit runs compare by value (page2 before
- * page10), everything else case-insensitively. Ties (p2 vs p002) fall back to
- * plain string order so the sort stays total and deterministic.
+ * page10), everything else case-insensitively. Folders compare one level at a
+ * time, and a name that starts another comes first, so `Ch 10` is before
+ * `Ch 10.5` (#1178). Ties (p2 vs p002) fall back to plain string order so the
+ * sort stays total and deterministic.
  */
 internal object NaturalOrder : Comparator<String> {
 
@@ -21,7 +23,7 @@ internal object NaturalOrder : Comparator<String> {
                 i = aEnd
                 j = bEnd
             } else {
-                val d = ca.lowercaseChar().compareTo(cb.lowercaseChar())
+                val d = key(ca).compareTo(key(cb))
                 if (d != 0) return d
                 i++
                 j++
@@ -31,6 +33,9 @@ internal object NaturalOrder : Comparator<String> {
         if (d != 0) return d
         return a.compareTo(b)
     }
+
+    /** The end of a folder name is before any character that another name goes on with. */
+    private fun key(c: Char): Char = if (c == '/' || c == '\\') '\u0000' else c.lowercaseChar()
 
     private fun digitRunEnd(s: String, from: Int): Int {
         var end = from

@@ -74,6 +74,9 @@ internal class PackageMetadata(private val opf: XmlDocument) {
 
     val uniqueId: String? get() = uniqueIdentifier()?.let(::valueOf)
 
+    /** Every identifier, in the order of the package. */
+    val allIdentifiers: List<String> get() = dc("identifier").map(::valueOf)
+
     private fun titles(): Pair<XmlElement?, XmlElement?> {
         val all = dc("title")
         val main = all.firstOrNull()

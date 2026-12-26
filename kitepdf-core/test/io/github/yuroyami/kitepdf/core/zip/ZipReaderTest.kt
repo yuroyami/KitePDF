@@ -1,6 +1,8 @@
 package io.github.yuroyami.kitepdf.core.zip
 
 import io.github.yuroyami.archivekodec.codec.deflate.Deflate as ArchiveDeflate
+import io.github.yuroyami.kitepdf.core.KiteWarningSink
+import io.github.yuroyami.kitepdf.core.KiteWarnings
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -236,11 +238,34 @@ class ZipReaderTest {
     }
 
     @Test
-    fun duplicate_entry_names_are_rejected_as_ambiguous() {
+    fun the_last_of_two_entries_with_one_name_counts() {
+        // #1184: a tool that updates an archive by appending to it leaves the old entry in place.
         val zip = ZipFixture.build(
-            listOf(ZipFixture.Spec("same", hello), ZipFixture.Spec("same", long)),
+            listOf(ZipFixture.Spec("same", hello), ZipFixture.Spec("other", hello), ZipFixture.Spec("same", long)),
         )
-        assertTrue(ZipReader(zip).names.isEmpty())
+        val warnings = ArrayList<String>()
+        val previous = KiteWarnings.sink
+        KiteWarnings.sink = KiteWarningSink { warnings += it }
+        val reader = try { ZipReader(zip) } finally { KiteWarnings.sink = previous }
+        assertEquals(listOf("same", "other"), reader.names.toList())
+        assertContentEquals(long, reader.read("same"))
+        assertContentEquals(hello, reader.read("other"))
+        assertTrue(warnings.any { "'same'" in it }, "$warnings")
+    }
+
+    @Test
+    fun a_name_in_another_case_finds_the_one_entry_it_can_mean() {
+        // #1177
+        val reader = ZipReader(
+            ZipFixture.build(
+                listOf(ZipFixture.Spec("Text/Ch1.xhtml", hello), ZipFixture.Spec("a.png", hello), ZipFixture.Spec("A.png", long)),
+            ),
+        )
+        assertContentEquals(hello, reader.read("text/ch1.xhtml"))
+        assertEquals("Text/Ch1.xhtml", reader.entry("TEXT/ch1.XHTML")?.name)
+        assertContentEquals(hello, reader.read("a.png"))
+        assertContentEquals(long, reader.read("A.png"))
+        assertNull(reader.read("A.PNG"), "either file could be meant")
     }
 
     @Test

@@ -2,8 +2,6 @@ package io.github.yuroyami.kitepdf.core
 
 import java.io.File
 import java.io.RandomAccessFile
-import java.nio.ByteBuffer
-import java.nio.channels.FileChannel
 
 /**
  * A file on disk as a [KiteByteSource], read at an offset when a reader asks (#906). Open a
@@ -20,23 +18,28 @@ import java.nio.channels.FileChannel
  * }
  * ```
  *
- * Reads are positional, so readers on several threads never move each other's place. The file
- * must not change while a document reads it.
+ * Each read names its place in the file and one runs at a time, so readers on several threads
+ * never move each other's place. A read on an interrupted thread reads as any other, and leaves
+ * the file open and the thread interrupted. The file must not change while a document reads it.
  *
  * @throws java.io.IOException when [file] cannot be opened for reading.
  */
 public class KiteFileSource(file: File) : KiteByteSource, AutoCloseable {
 
-    private val channel: FileChannel = RandomAccessFile(file, "r").channel
+    // Not its channel, which an interrupted thread closes for every other reader (#1052).
+    private val file = RandomAccessFile(file, "r")
 
-    override val size: Long = channel.size()
+    override val size: Long = this.file.length()
 
     override fun read(position: Long, into: ByteArray, offset: Int, length: Int): Int {
         if (position >= size) return -1
-        return channel.read(ByteBuffer.wrap(into, offset, length), position)
+        return synchronized(file) {
+            file.seek(position)
+            file.read(into, offset, length)
+        }
     }
 
     override fun close() {
-        channel.close()
+        file.close()
     }
 }

@@ -107,9 +107,7 @@ internal class XpsPackage(
     private class ParsedPage(val root: KiteXmlNode.Element, val markupBytes: Long)
 
     private val pages = ByteBudgetCache<ParsedPage>(parsedPageBytes) { it.markupBytes }
-    private val images = ByteBudgetCache<XpsBrushes.Image>(imageBytes) { image ->
-        (image.data.pixelBytes?.size ?: image.data.encodedBytes.size).toLong() + (image.data.softMaskAlpha?.size ?: 0)
-    }
+    private val images = ByteBudgetCache<XpsBrushes.Image>(imageBytes) { it.data.retainedBytes() }
 
     fun xml(part: String): KiteXmlNode.Element? = read(part)?.let { bytes ->
         runCatching { KiteXml.parse(TextEncoding.decode(bytes)).elements().firstOrNull() }.getOrNull()

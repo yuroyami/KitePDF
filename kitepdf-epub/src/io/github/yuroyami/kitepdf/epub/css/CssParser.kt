@@ -57,7 +57,7 @@ internal object CssParser {
             val body = css.substring(brace + 1, close)
             sheet.ruled = true
             // A selector list with one invalid selector drops the whole rule (Selectors 4, 3.1), and one the
-            // layout draws nothing for, as `::first-line`, stays valid and leaves the rest of the list.
+            // layout draws nothing for, as `::selection`, stays valid and leaves the rest of the list.
             val selectors = Selector.parseList(prelude, sheet.namespaces)?.filterNot { it.otherPseudoElement }.orEmpty()
             val decls = parseDeclarations(body)
             if (selectors.isNotEmpty() && decls.isNotEmpty()) out.add(StyleRule(selectors, decls, origin, media))

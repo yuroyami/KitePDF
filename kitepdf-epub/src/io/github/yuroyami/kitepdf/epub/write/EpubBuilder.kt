@@ -104,7 +104,7 @@ public class EpubBuilder {
 
     /** [chapter] with the bytes of a document, such as an SVG file. */
     public fun chapter(title: String?, content: ByteArray, options: EpubChapterOptions.() -> Unit = {}): EpubBuilder =
-        chapter(title, TextEncoding.decode(content), options)
+        chapter(title, TextEncoding.decodeForEdit(content) ?: TextEncoding.decode(content), options)
 
     /** Adds a chapter of plain text. An empty line ends a paragraph, and the other line breaks stay. */
     public fun textChapter(title: String?, text: String, options: EpubChapterOptions.() -> Unit = {}): EpubBuilder {

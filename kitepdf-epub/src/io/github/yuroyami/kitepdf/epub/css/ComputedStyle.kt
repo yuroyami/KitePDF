@@ -2,14 +2,18 @@ package io.github.yuroyami.kitepdf.epub.css
 
 import io.github.yuroyami.kitepdf.core.render.RgbColor
 
-internal enum class Display { BLOCK, INLINE, INLINE_BLOCK, LIST_ITEM, NONE, TABLE, TABLE_ROW, TABLE_CELL, TABLE_ROW_GROUP, FLEX, GRID }
+internal enum class Display { BLOCK, INLINE, INLINE_BLOCK, LIST_ITEM, NONE, TABLE, TABLE_ROW, TABLE_CELL, TABLE_ROW_GROUP, TABLE_HEADER_GROUP, TABLE_FOOTER_GROUP, FLEX, GRID }
 /** START and END follow the text direction. LEFT and RIGHT never flip (#169). */
 internal enum class TextAlign { START, END, LEFT, RIGHT, CENTER, JUSTIFY }
 internal enum class WhiteSpaceMode { NORMAL, PRE, NOWRAP, PRE_WRAP, PRE_LINE }
 internal enum class GenericFont { SERIF, SANS, MONO }
-internal enum class CssVAlign { BASELINE, SUPER, SUB, TOP, MIDDLE, BOTTOM }
+/** The values of `vertical-align`. [LENGTH] raises the box by [ComputedStyle.raisePt], from a length or a percentage. */
+internal enum class CssVAlign { BASELINE, SUPER, SUB, TOP, MIDDLE, BOTTOM, TEXT_TOP, TEXT_BOTTOM, LENGTH }
 internal enum class ListType { DISC, CIRCLE, SQUARE, DECIMAL, LOWER_ROMAN, UPPER_ROMAN, LOWER_ALPHA, UPPER_ALPHA, NONE }
 internal enum class Direction { LTR, RTL }
+
+/** `line-height: normal`, as a factor of the font size. */
+internal const val NORMAL_LINE_HEIGHT = 1.4
 
 /** The values of `unicode-bidi` (CSS Writing Modes 3, 2.2). */
 internal enum class UnicodeBidi { NORMAL, EMBED, ISOLATE, BIDI_OVERRIDE, ISOLATE_OVERRIDE, PLAINTEXT }
@@ -304,6 +308,8 @@ internal data class ComputedStyle(
     val percents: Map<String, Double>? = null,
     /** `font-weight` as a number from 1 to 1000, which an `@font-face` weight matches (CSS Fonts 4, 2.2; #929). Inherited. */
     val fontWeight: Int = 400,
+    /** `font-synthesis` (CSS Fonts 4, 2.8). Inherited. */
+    val synthesis: FontSynthesis = FontSynthesis.ALL,
     val tabLengthPt: Double? = null,
     /**
      * A unitless `line-height`: the number is what computes and inherits, and each element's
@@ -338,6 +344,13 @@ internal data class ComputedStyle(
     val marginBottomAuto: Boolean = false,
     /** True for a floated or absolute box whose own `display` was inline, so it stands in the text of its line (CSS 2.1, 9.7; #1192). */
     val fromLine: Boolean = false,
+    /** How far a `vertical-align` in a length or a percentage raises the box over its baseline (CSS 2.1, 10.8.1; #1204). */
+    val raisePt: Double = 0.0,
+    /** `caption-side: bottom`: a caption stands below its table (CSS 2.1, 17.4.1; #1228). */
+    val captionBottom: Boolean = false,
+    /** The fewest lines of the block that a page break leaves before it and after it (CSS Fragmentation 3, 3.3; #1208). Both inherit. */
+    val orphans: Int = 2,
+    val widows: Int = 2,
 ) {
     /** True for a float or an absolute box, which leaves the flow of its container (CSS 2.1, 9.3). */
     val outOfFlow: Boolean get() = cssFloat != CssFloat.NONE || position == CssPosition.ABSOLUTE || position == CssPosition.FIXED
@@ -457,4 +470,22 @@ internal fun ComputedStyle.within(containingWidth: Double): ComputedStyle {
             copy(width = ofNullable("width", width), minWidth = ofNullable("min-width", minWidth), maxWidth = ofNullable("max-width", maxWidth))
         },
     ).withContentSizes()
+}
+
+/**
+ * `font-synthesis` (CSS Fonts 4, 2.8): whether bold, oblique and small-capital letters may be made
+ * from a face that does not have them.
+ */
+internal data class FontSynthesis(val weight: Boolean, val style: Boolean, val smallCaps: Boolean) {
+    companion object {
+        val ALL = FontSynthesis(weight = true, style = true, smallCaps = true)
+
+        /** The value [v] of `font-synthesis`, or null for one that CSS does not have. */
+        fun of(v: String): FontSynthesis? {
+            val words = v.trim().lowercase().split(' ', '\t', '\n').filter { it.isNotEmpty() }
+            if (words == listOf("none")) return FontSynthesis(weight = false, style = false, smallCaps = false)
+            if (words.isEmpty() || words.any { it !in setOf("weight", "style", "small-caps", "position") } || words.distinct().size != words.size) return null
+            return FontSynthesis("weight" in words, "style" in words, "small-caps" in words)
+        }
+    }
 }

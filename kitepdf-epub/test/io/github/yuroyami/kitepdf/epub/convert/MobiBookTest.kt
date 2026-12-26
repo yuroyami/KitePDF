@@ -5,6 +5,7 @@ import io.github.yuroyami.kitepdf.epub.EpubContributor
 import io.github.yuroyami.kitepdf.epub.EpubDocument
 import io.github.yuroyami.kitepdf.epub.EpubFormatException
 import io.github.yuroyami.kitepdf.epub.EpubIdentifier
+import io.github.yuroyami.kitepdf.epub.EpubLayout
 import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
@@ -113,6 +114,37 @@ class MobiBookTest {
         assertFalse(MobiBook.isMobi("%PDF-1.7".encodeToByteArray()))
     }
 
+    /** A KF8 book of one part whose EXTH has the [records], each a number and its text. */
+    private fun kf8(html: String, vararg records: Pair<Int, String>): EpubDocument {
+        val text = html.encodeToByteArray()
+        val exth = records.groupBy({ it.first }, { it.second.encodeToByteArray() })
+        val r0 = record0(compression = 1, textLength = text.size, textRecords = 1, firstImage = -1, version = 8, exth = exth)
+        return EpubDocument.openMobi(pdb(listOf(r0, text)))
+    }
+
+    @Test
+    fun a_fixed_layout_kf8_book_keeps_its_page_and_its_direction() {
+        // #1205.
+        val page = "<html><head><title>x</title></head><body><p>x</p></body></html>"
+        val comic = kf8(page, 122 to "true", 307 to "1072x1448", 525 to "horizontal-rl", 527 to "rtl")
+        assertEquals(EpubLayout.PRE_PAGINATED, comic.epubMetadata.rendition.layout)
+        assertTrue(comic.epubMetadata.rightToLeft)
+        assertEquals(1072 * 0.75, comic.pages[0].displayWidth, 0.01)
+        assertEquals(1448 * 0.75, comic.pages[0].displayHeight, 0.01)
+        // The page's own size comes first, and the writing mode gives the direction by itself.
+        val sized = kf8(page.replace("<title>", "<meta name=\"viewport\" content=\"width=600, height=800\"/><title>"), 122 to "true", 307 to "1072x1448", 525 to "vertical-rl")
+        assertEquals(450.0, sized.pages[0].displayWidth, 0.01)
+        assertTrue(sized.epubMetadata.rightToLeft)
+    }
+
+    @Test
+    fun a_kf8_book_without_the_records_flows_from_left_to_right() {
+        val book = kf8("<html><head></head><body><p>x</p></body></html>")
+        assertEquals(EpubLayout.REFLOWABLE, book.epubMetadata.rendition.layout)
+        assertFalse(book.epubMetadata.rightToLeft)
+        assertFalse(kf8("<p>x</p>", 122 to "false", 527 to "ltr").epubMetadata.rightToLeft)
+    }
+
     // ---- The fixture writer ----
 
     /** A MOBI 6 book of two chapters in two uncompressed text records with a trailing entry each, an image and a cover. */
@@ -151,14 +183,14 @@ class MobiBookTest {
 
     private fun record0(
         compression: Int, textLength: Int, textRecords: Int, firstImage: Int, encryption: Int = 0, extraFlags: Int = 0,
-        huffRecord: Int = 0, huffCount: Int = 0, exth: Map<Int, List<ByteArray>> = emptyMap(),
+        huffRecord: Int = 0, huffCount: Int = 0, version: Int = 6, exth: Map<Int, List<ByteArray>> = emptyMap(),
     ): ByteArray {
         val headerLength = 0xE8
         val r = ByteArray(16 + headerLength)
         u16(compression).copyInto(r, 0); u32(textLength).copyInto(r, 4); u16(textRecords).copyInto(r, 8)
         u16(4096).copyInto(r, 10); u16(encryption).copyInto(r, 12)
         "MOBI".encodeToByteArray().copyInto(r, 16); u32(headerLength).copyInto(r, 20); u32(2).copyInto(r, 24)
-        u32(65001).copyInto(r, 0x1C); u32(6).copyInto(r, 0x24)
+        u32(65001).copyInto(r, 0x1C); u32(version).copyInto(r, 0x24)
         u32(firstImage).copyInto(r, 0x6C); u32(huffRecord).copyInto(r, 0x70); u32(huffCount).copyInto(r, 0x74)
         u32(if (exth.isEmpty()) 0 else 0x40).copyInto(r, 0x80)
         u32(-1).copyInto(r, 0xC0); u32(extraFlags).copyInto(r, 0xF0); u32(-1).copyInto(r, 0xF4)

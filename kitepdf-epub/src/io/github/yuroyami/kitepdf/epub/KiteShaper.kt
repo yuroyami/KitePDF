@@ -1,7 +1,7 @@
 package io.github.yuroyami.kitepdf.epub
 
-import io.github.yuroyami.kitepdf.core.font.GsubGlyph
 import io.github.yuroyami.kitepdf.core.font.OpenTypeGsub
+import io.github.yuroyami.kitepdf.core.font.OpenTypePositioning
 import io.github.yuroyami.kitepdf.core.text.Bidi
 
 /**
@@ -9,8 +9,8 @@ import io.github.yuroyami.kitepdf.core.text.Bidi
  * own, such as a PDF writer.
  *
  * [shape] resolves the bidi levels of the text by UAX #9 and orders it for display. It runs each
- * word through the font's GSUB with the shaper of its script, Arabic joining forms included,
- * attaches marks by their GPOS anchors and kerns adjacent glyphs. The glyphs come back from the
+ * word through the font's GSUB with the shaper of its script, Arabic joining forms included, and
+ * places its glyphs by GPOS or the `kern` table, marks and kerning included. The glyphs come back from the
  * left, each at its place on the line, with the text it stands for, so the logical string can be
  * rebuilt from them.
  *
@@ -36,7 +36,7 @@ public class KiteShaper private constructor(private val face: EmbeddedFace) {
     /**
      * [text] as one line of glyphs. [rightToLeft] sets the paragraph direction; null takes it
      * from the first strong character (UAX #9, rules P2 and P3). [language], a BCP 47 tag, picks
-     * the font's mark lookups for it (#915). A line break or tab is drawn as a space.
+     * the font's lookups for it, such as the letter forms and marks of that language (#915, #1127). A line break or tab is drawn as a space.
      */
     public fun shape(text: String, rightToLeft: Boolean? = null, language: String? = null): ShapedLine {
         val cps = codePoints(text)
@@ -69,16 +69,8 @@ public class KiteShaper private constructor(private val face: EmbeddedFace) {
         var pen = 0.0
         for (k in order) {
             val g = logical[k]
-            val base = g.base
-            xs[k] = if (base != null) Double.NaN else pen
+            xs[k] = pen + g.dx
             pen += g.advance
-        }
-        // A mark sits at its base, wherever the line put the base.
-        for (k in order) {
-            val g = logical[k]
-            val base = g.base ?: continue
-            xs[k] = xs[base].takeIf { !it.isNaN() } ?: 0.0
-            xs[k] += g.dx
         }
         for (k in order) {
             val g = logical[k]
@@ -89,12 +81,10 @@ public class KiteShaper private constructor(private val face: EmbeddedFace) {
         return ShapedLine(text, out, pen, paraLevel == 1)
     }
 
-    /** A glyph in logical order while the line is shaped. */
+    /** A glyph in logical order while the line is shaped, with its offset from the pen. */
     private class Placed(
-        val gid: Int, var advance: Double, val textStart: Int, val textEnd: Int, val level: Int,
-        /** The logical index of the glyph a mark attaches to, or null. */
-        var base: Int? = null, var dx: Double = 0.0, var dy: Double = 0.0, val invisible: Boolean = false,
-        val glyph: GsubGlyph? = null,
+        val gid: Int, val advance: Double, val textStart: Int, val textEnd: Int, val level: Int,
+        val dx: Double = 0.0, val dy: Double = 0.0, val invisible: Boolean = false,
     )
 
     private fun shapeWord(cps: IntArray, start: Int, end: Int, level: Int, out: MutableList<Placed>, language: String?) {
@@ -104,56 +94,28 @@ public class KiteShaper private constructor(private val face: EmbeddedFace) {
         val script = TextShaper.script(word, gsub)
         val forms = if (ArabicJoining.hasArabic(word)) ArabicJoining.forms(word) else null
         val rtl = level % 2 == 1
-        val glyphs = TextShaper.shape(face, gsub, script, word, gids, forms, optionalLigatures = true, rtl = BooleanArray(word.size) { rtl })
-        val first = out.size
+        val glyphs = TextShaper.shape(face, gsub, script, word, gids, forms, optionalLigatures = true, rtl = BooleanArray(word.size) { rtl }, language = language)
+        val placement = face.positioning.position(
+            glyphs.map { g ->
+                val invisible = g.shaperData and TextShaper.INVISIBLE != 0
+                OpenTypePositioning.Glyph(
+                    g.gid, if (invisible) 0 else face.advanceRaw(g.gid), isMark = g.isMark && g.components == 1,
+                    components = g.components, component = g.component, ignorable = invisible,
+                )
+            },
+            rtl, face.positioning.plan(script, language), TextShaper.markAdvance(script, gsub),
+        )
+        val scale = 1000.0 / face.unitsPerEm
         for ((j, g) in glyphs.withIndex()) {
             val leads = j == 0 || glyphs.subList(0, j).none { it.cluster == g.cluster }
             var next = word.size
             for (h in glyphs) if (h.cluster > g.cluster && h.cluster < next) next = h.cluster
             val invisible = g.shaperData and TextShaper.INVISIBLE != 0
             out += Placed(
-                g.gid, if (invisible) 0.0 else advance(g.gid),
+                g.gid, placement.xAdvance[j] * scale,
                 start + g.cluster, if (leads) start + next else start + g.cluster,
-                level, invisible = invisible, glyph = g,
+                level, placement.xOffset[j] * scale, placement.yOffset[j] * scale, invisible,
             )
-        }
-        // Kerning between neighbours in logical order. Right to left, the space between a pair is the advance of the later glyph.
-        for (k in first until out.size - 1) {
-            val a = out[k]; val b = out[k + 1]
-            if (a.invisible || b.invisible) continue
-            val kern = face.kern1000(a.gid, b.gid).toDouble()
-            if (kern != 0.0) { if (rtl) b.advance += kern else a.advance += kern }
-        }
-        attachMarks(out, first, script, language)
-    }
-
-    /** The GPOS marks of a word: onto the mark below them, a ligature component, or the base, as the layout attaches them. */
-    private fun attachMarks(glyphs: MutableList<Placed>, first: Int, script: String, language: String?) {
-        val scale = 1000.0 / face.unitsPerEm
-        val plan = face.marksPlan(script, language)
-        var base = -1
-        // The marks attached since the base, the nearest last, with their offsets in font units.
-        val stacked = ArrayList<Triple<Int, Double, Double>>()
-        for (k in first until glyphs.size) {
-            val c = glyphs[k]
-            if (base >= 0 && !c.invisible) {
-                val b = glyphs[base]
-                val components = b.glyph?.components ?: 1
-                val stack = if (stacked.isEmpty()) null else
-                    face.markStack(IntArray(stacked.size) { glyphs[stacked[stacked.size - 1 - it].first].gid }, c.gid, plan)
-                val off = stack?.let { (o, at) -> stacked[stacked.size - 1 - at].let { (it.second + o.first) to (it.third + o.second) } }
-                    ?: (if (components > 1) face.markLigatureOffset(b.gid, c.gid, components - 1, plan) else null)
-                    ?: face.markOffset(b.gid, c.gid, plan)
-                if (off != null) {
-                    c.base = base
-                    c.dx = off.first * scale
-                    c.dy = off.second * scale
-                    stacked += Triple(k, off.first, off.second)
-                    continue
-                }
-            }
-            base = k
-            stacked.clear()
         }
     }
 

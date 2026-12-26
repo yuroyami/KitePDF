@@ -186,7 +186,7 @@ internal class BookChanges(val book: EpubBook) {
         }
         book.touched += to
         if (gone.isNotEmpty()) {
-            fun lost(home: String, url: String) = '#' in url && EpubPaths.resolve(home, url) == to && WhatwgUrl.percentDecode(url.substringAfter('#')).decodeToString() in gone
+            fun lost(home: String, url: String) = '#' in url && book.resolve(home, url) == to && WhatwgUrl.percentDecode(url.substringAfter('#')).decodeToString() in gone
             for (item in book.items().filter { it.mediaType == EpubBook.SMIL }) Unlinker(book).overlay(item) { lost(item.path, it.url) }
             // A link to a place that is no more goes to the start of the chapter.
             book.rewriteLinks(EpubPaths.nameOf(to)) { home, url -> if (home != to && lost(home, url)) url.substringBefore('#') else null }
@@ -245,7 +245,7 @@ internal class BookChanges(val book: EpubBook) {
         val item = chapter?.shown?.takeIf { it.mediaType == KiteMediaType.XHTML } ?: return emptyList()
         val doc = runCatching { XmlDocument.parse(book.zip.read(item.path) ?: return emptyList()) }.getOrNull() ?: return emptyList()
         return doc.root.child("head")?.childrenNamed("link").orEmpty()
-            .filter { "stylesheet" in it["rel"].orEmpty() }.mapNotNull { EpubPaths.resolve(item.path, it["href"] ?: return@mapNotNull null) }.filter { it in book.zip }
+            .filter { "stylesheet" in it["rel"].orEmpty() }.mapNotNull { book.resolve(item.path, it["href"] ?: return@mapNotNull null) }.filter { it in book.zip }
     }
 
     /** Puts what the options ask for into the head and the body of [doc]. */
@@ -434,7 +434,7 @@ internal class BookChanges(val book: EpubBook) {
         val page = contents.landmarks().firstOrNull { it.first == "cover" }?.third?.substringBefore('#') ?: return null
         val images = LinkedHashSet<String>()
         val doc = runCatching { XmlDocument.parse(book.zip.read(page) ?: return null) }.getOrNull() ?: return null
-        for (e in doc.elements()) if (e.localName == "img" || e.localName == "image") (e["src"] ?: e["xlink:href"] ?: e["href"])?.let { EpubPaths.resolve(page, it) }?.let(images::add)
+        for (e in doc.elements()) if (e.localName == "img" || e.localName == "image") (e["src"] ?: e["xlink:href"] ?: e["href"])?.let { book.resolve(page, it) }?.let(images::add)
         return images.singleOrNull()?.let(book::itemAt)?.takeIf { it.mediaType.startsWith("image/") }
     }
 
@@ -470,11 +470,11 @@ internal class BookChanges(val book: EpubBook) {
         if (book.chapters().none { it.itemref["linear"]?.trim() != "no" }) book.chapters().first().itemref["linear"] = null
         contents.prune { it.substringBefore('#') in gone }
         val names = gone.map(EpubPaths::nameOf)
-        Unlinker(book).run(names, linksOnly = true) { home, use -> home !in gone && EpubPaths.resolve(home, use.url).let { it != null && it in gone } }
+        Unlinker(book).run(names, linksOnly = true) { home, use -> home !in gone && book.resolve(home, use.url).let { it != null && it in gone } }
         // A file that another one shows inside itself stays for that.
         val shown = book.links(names) { home, use -> home !in gone && use.element?.localName !in setOf("a", "area", "text", "seq", "body") }
         val files = gone.filter { it != nav && it !in shown }
-        for (item in book.items().filter { it.mediaType == EpubBook.SMIL }) Unlinker(book).overlay(item) { use -> EpubPaths.resolve(item.path, use.url).let { it != null && it in files } }
+        for (item in book.items().filter { it.mediaType == EpubBook.SMIL }) Unlinker(book).overlay(item) { use -> book.resolve(item.path, use.url).let { it != null && it in files } }
         for (path in files) book.dropFile(path)
         book.changed()
     }
@@ -500,7 +500,7 @@ internal class BookChanges(val book: EpubBook) {
         for (c in book.chapters()) { use(c.named); use(c.shown) }
         for (ref in book.spine.childrenNamed("itemref")) use(ref["idref"]?.trim()?.let(book::itemWithId))
         for (e in book.opf.root.elements) if (e.localName != "manifest") for (x in e.descendants()) {
-            if (x.localName == "link" || x.localName == "reference") x["href"]?.let { EpubPaths.resolve(book.opfPath, it) }?.let { use(book.itemAt(it)) }
+            if (x.localName == "link" || x.localName == "reference") x["href"]?.let { book.resolve(book.opfPath, it) }?.let { use(book.itemAt(it)) }
             x["handler"]?.trim()?.let { use(book.itemWithId(it)) }
         }
         val scripts = ArrayList<String>()
@@ -509,7 +509,7 @@ internal class BookChanges(val book: EpubBook) {
                 val item = queue.removeAt(queue.lastIndex)
                 item.element["fallback"]?.trim()?.let { use(book.itemWithId(it)) }
                 item.element["media-overlay"]?.trim()?.let { use(book.itemWithId(it)) }
-                fun follow(url: String) { use(book.itemAt(EpubPaths.resolve(item.path, url) ?: url.trim().substringBefore('#'))) }
+                fun follow(url: String) { use(book.itemAt(book.resolve(item.path, url) ?: url.trim().substringBefore('#'))) }
                 if (item.path !in book.zip || book.isLocked(item.path)) continue
                 if (item.mediaType == "text/css") for (u in CssEdit.urls(book.text(item.path).orEmpty())) follow(u.url)
                 else if (book.isMarkup(item)) {

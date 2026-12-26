@@ -50,6 +50,12 @@ internal sealed class LayoutBox {
     /** The element this box stands for, so a tap finds the element a script listens on; null for an anonymous box (#41). */
     var source: KiteXmlNode.Element? = null
 
+    /** `html` or `body` for the box of the document's own element of that name, whose background the page may take (#1174). */
+    var pageElement: String? = null
+
+    /** True when the page paints the background of this box, so the box does not (CSS Backgrounds 3, 2.11.1; #1174). */
+    var backgroundOnPage: Boolean = false
+
     /** When the background and border of this box paint, from [Paginator] (#172). */
     var decoRank: Int = 0
 
@@ -93,6 +99,10 @@ internal class BlockBox(
      */
     val anchors = ArrayList<String>()
 
+    /** The marker of a list item whose first line is inside a child block, beside which the layout puts it (#1214). */
+    var marker: String? = null
+    var markerColor: CssColor = CssColor.BLACK
+
     /** The rules between this block's columns, one box each with a left border, when it has columns (#34). */
     val columnRules = ArrayList<BlockBox>()
 }
@@ -109,6 +119,10 @@ internal class TextBlockBox(
     val markerColor: CssColor = CssColor.BLACK,
 ) : LayoutBox() {
     var lines: List<PositionedLine> = emptyList()
+    /** The ids of the inline elements in the text, each with where it starts there, in code points (#1202). */
+    var marks: List<Pair<String, Int>> = emptyList()
+    /** The style of the first line, when the block has a `::first-line`, whose text is [InlineRun.firstLine] (#1188). */
+    var firstLineStyle: ComputedStyle? = null
     /** Reader-origin source offset at which a fresh page begins, without changing the text. */
     var pageStartOffset: Int? = null
     /** The ids of the inline elements in the text, each with where in [runs] it starts, in code points (#1219). */
@@ -130,8 +144,9 @@ internal class ImageBox(
     var media: MediaInfo? = null
     /** When the picture itself paints, after the background and border (#172). */
     var contentRank: Int = 0
-    /** See [PositionedLine.readTop]. */
+    /** See [PositionedLine.readTop] and [PositionedLine.readOrder]. */
     var readTop: Double = 0.0
+    var readOrder: Int = 0
     /** The ids inside an `<svg>` written in the chapter, which a link or an overlay can name (#523). */
     val anchors = ArrayList<String>()
     /** Physical image dimensions; the border box uses the layout's logical axes. */
@@ -159,12 +174,17 @@ internal class TableBox(
     val rows: List<TableRowBox>,
     /** Column index -> pinned width in points, from `<col>`/`<colgroup>` widths. */
     val colWidths: Map<Int, Double> = emptyMap(),
-) : LayoutBox()
+) : LayoutBox() {
+    /** The ids that lead to the table's top edge (see [BlockBox.anchors]). */
+    val anchors = ArrayList<String>()
+}
 
 /** One table row; its [cells] are block containers laid out at their column widths. */
 internal class TableRowBox(
     override val style: ComputedStyle,
     val cells: List<BlockBox>,
+    /** The ids of the row, and of the row group it starts (#1227). */
+    val anchors: ArrayList<String> = ArrayList(0),
 ) : LayoutBox()
 
 /** One inline run positioned on a line: glyphs + paint + document-space left [x]. */
@@ -231,7 +251,7 @@ internal class PlacedRun(
 /**
  * An inline image placed on a line, parallel to [PlacedRun]: document-space
  * inline position [x], its physical draw size, and the decoded payload.
- * Its block-end edge sits on the line's baseline (`vertical-align` baseline only).
+ * Its under edge sits [rise] above the line's baseline.
  */
 internal class PlacedImage(
     /** Mutable only for the post-layout `position:relative` shift pass. */
@@ -249,12 +269,19 @@ internal class PlacedImage(
     val element: KiteXmlNode.Element? = null,
     /** False when the image's `image-rendering` asks for hard pixel edges (#936). */
     val smooth: Boolean = true,
-    /** How far above the line's baseline the image's bottom sits: an inline-block around it moves it (#840). */
+    /** How far above the line's baseline the image's under edge sits, from its `vertical-align`, its border and the boxes around it (#840, #1203). */
     val rise: Double = 0.0,
     /** False for `visibility: hidden` (see [InlineRun.visible]). */
     val visible: Boolean = true,
     /** Where the image stands in its block's text, in code points, or -1. */
     val source: Int = -1,
+    /** The picture's own box, when it paints a background, a border or rounded corners around the image (#1203). */
+    val frame: ImageBox? = null,
+    /** The room before and after the image on its line, from the picture's margins, border and padding. */
+    val before: Double = 0.0,
+    val after: Double = 0.0,
+    /** The target of the link around the image, or null (#1206). */
+    val href: String? = null,
 )
 
 /** A formula placed on a line, its baseline on the line's, at document-space inline position [x] (#32). */
@@ -269,6 +296,11 @@ internal class PlacedMath(
     val alpha: Double = 1.0,
     /** False for `visibility: hidden` (see [InlineRun.visible]). */
     val visible: Boolean = true,
+    /** The pronunciation and the ids of the elements around the formula, as [PlacedRun] has them (#1195). */
+    val speech: SpeechHint? = null,
+    val ids: List<String> = emptyList(),
+    /** The target of the link around the formula, or null (#1206). */
+    val href: String? = null,
 )
 
 /**
@@ -281,11 +313,14 @@ internal class LineAside(
     var x: Double,
     val before: KiteLineEnd = KiteLineEnd.SPACE,
     val after: KiteLineEnd = KiteLineEnd.SPACE,
+    /** Whether the text of its block starts with it. */
+    val leads: Boolean = false,
 )
 
 /** A laid-out line inside a [TextBlockBox]; [yTop] is absolute document-down. */
 internal class PositionedLine(
-    val runs: List<PlacedRun>,
+    /** Mutable for the marker of a list item around the block, which the item adds once it is laid out (#1214). */
+    var runs: List<PlacedRun>,
     /** Mutable only for the post-layout `position:relative` shift pass. */
     var yTop: Double,
     val height: Double,
@@ -326,6 +361,12 @@ internal class PositionedLine(
 
     /** The height the line reads at: its top, or the static position of the absolute box around it, from [Paginator] (#1170). */
     var readTop: Double = 0.0
+
+    /** The place of the line among the lines and the block images of the document, from [Paginator]. */
+    var readOrder: Int = 0
     /** Reader-origin page boundary, stronger than a paragraph's orphan/widow preference. */
     var readerPageStart: Boolean = false
 }
+
+/** A box below this height, in points, that cuts what flows over shows no text: it holds words for screen readers. */
+internal const val HAIRLINE = 2.0

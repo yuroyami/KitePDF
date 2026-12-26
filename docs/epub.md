@@ -93,7 +93,7 @@ val text = EpubDocument.openText(txtBytes, joinLines = true)      // blank lines
 ```
 
 - An FB2 book gives its title, authors, language and annotation as metadata, each top-level section a chapter, its section titles the table of contents, its `binary` images, and its notes body, which `a type="note"` links go to.
-- A Kindle book gives its title, authors, language, description and cover from its EXTH records. A KF8 book (`.azw3`, or the KF8 half of a joint `.mobi`) keeps its XHTML parts, style sheets, images, fonts, links and table of contents. An older MOBI 6 book is cut into chapters at its page breaks, with its `filepos` links and `recindex` images. A book with DRM throws `EpubFormatException`, whose message says so; KitePDF never removes DRM.
+- A Kindle book gives its title, authors, language, description and cover from its EXTH records. A book with a fixed layout, such as a comic, keeps its page size and the direction its pages turn. A KF8 book (`.azw3`, or the KF8 half of a joint `.mobi`) keeps its XHTML parts, style sheets, images, fonts, links and table of contents. An older MOBI 6 book is cut into chapters at its page breaks, with its `filepos` links and `recindex` images. A book with DRM throws `EpubFormatException`, whose message says so; KitePDF never removes DRM.
 - An HTML page is one chapter. Its `h1` to `h6` headings are the table of contents, and the `lang` of its `html` element is the language. Without a resolver, the style sheets and images it names by a relative URL are left out.
 - A text file decodes by its BOM, then as UTF-8, then as windows-1252. A long file splits into chapters, so its first page shows before the rest is laid out. It has no table of contents and no language, so `outline` is empty and `metadata.language` is null.
 - `KiteDoc.open` recognises FB2, MOBI and HTML by their bytes. Plain text has no signature: open it with `KiteDoc.open(bytes, KiteDocFormat.Text)`.
@@ -418,6 +418,7 @@ The layout engine covers what real books use. The open issues with the [`area:ep
 - TrueType, OpenType with CFF outlines, WOFF and WOFF2 (through a Brotli decoder in Kotlin).
 - A fallback for each glyph, so text in mixed scripts never shows empty boxes.
 - KitePDF measures an embedded font from its own tables. Text in a fallback font uses the metrics of the Standard 14 fonts, Cyrillic included.
+- A family without a bold or an italic face gets one from its regular face, thickened or slanted, as in browsers. `font-synthesis` turns that off.
 
 ### Hyphenation
 
@@ -433,6 +434,7 @@ The layout engine covers what real books use. The open issues with the [`area:ep
 - The rest of the tag selects among the sets of one language: `en-GB` for British English, `de-1901` for the traditional German spelling, `el-polyton` for polytonic Greek, and `sr-Latn` or `sr-Cyrl` for an alphabet of Serbian.
 - KitePDF does not hyphenate a language that has no registered set. The library has no set for Czech, whose patterns have only the GPL license. An app can implement `HyphenationSet` for such a language and register it.
 - Punctuation next to a word does not stop the hyphenation of that word.
+- A line can also break after a hyphen or an en dash that the author wrote, as in `state-of-the-art`, and on both sides of an em dash. A hyphen before a digit, and a no-break hyphen, stay in their line.
 - `tools/generate_hyphenation.py` generates the sets again from a hyph-utf8 checkout.
 
 ### CJK and vertical writing
@@ -466,7 +468,7 @@ GPOS attaches a mark to a base letter, to a part of a ligature, and to the mark 
 
 ### Layout
 
-- Floats, tables (with `table-layout: fixed`), `position: absolute`, `relative` and `fixed`, inline images on the baseline, `::before` and `::after` content, `text-transform`, letter and word spacing, and small caps.
+- Floats, tables (with `table-layout: fixed`), `position: absolute`, `relative` and `fixed`, inline images on the baseline, `::before` and `::after` content, `::first-letter`, floated as a drop cap or in the line, `::first-line`, `text-transform`, letter and word spacing, and small caps.
 - A page paints in the order of CSS 2.1, Appendix E: backgrounds and borders, then floats, then lines and block images in document order, then positioned boxes by `z-index`.
 - `display: inline-block` with inline content is one unit of its line: no line breaks inside it, it is at least its `width` or `min-width`, and its horizontal padding, border and margins take room. A percentage is of the width of the block that holds the line. Its background and border paint as one box behind its text, and its text reads with the line. Its margin box is its height in the line, its baseline is the baseline of its text, and `vertical-align` takes `baseline`, `super`, `sub`, `top`, `middle` and `bottom`. An inline-block that holds a block or a line break lays out as a block of its own, shrink-to-fit or at its `width`, and sits on the line as one cell, its baseline on its last line; its text reads where it stands in the line, and one taller than a page breaks between its lines. Vertical text lays such an inline-block out as inline text.
 
@@ -522,7 +524,7 @@ GPOS attaches a mark to a base letter, to a part of a ligature, and to the mark 
 A `<math>` element renders as presentation MathML. A formula sits on the baseline of its line, and makes the line taller when it is taller. With `display="block"`, a formula takes a line of its own, in the center, with half an em of space above and below.
 
 - Tokens: `mi`, `mn`, `mo`, `mtext`, `ms` and `mspace`. An identifier of one letter is italic. `mathvariant` sets bold, italic, sans-serif and monospace, and maps double-struck, script and fraktur letters to their Unicode math letters, such as ℝ.
-- Layout: `mrow`, `mfrac` with `linethickness`, `msub`, `msup`, `msubsup`, `munder`, `mover`, `munderover`, `msqrt`, `mroot`, `mtable` with `columnalign`, `mstyle` with `displaystyle`, `scriptlevel` and `mathvariant`, `mphantom`, `menclose` with box and strike notations, `mfenced`, and `semantics` (which shows its presentation child).
+- Layout: `mrow`, `mfrac` with `linethickness`, `msub`, `msup`, `msubsup`, `mmultiscripts` with scripts on both sides, `munder`, `mover`, `munderover`, `msqrt`, `mroot`, `mtable` with `columnalign`, `mstyle` with `displaystyle`, `scriptlevel` and `mathvariant`, `mphantom`, `menclose` with box and strike notations, `mfenced`, and `semantics` (which shows its presentation child).
 - Sizes and spaces: each script level draws 0.71 times as large, down to half the base size. Operators take the spaces that TeX gives them. Fences stretch to the height of the row inside them. A large operator such as ∑ grows in display style, with its limits above and below it. Inline, its limits go at the script places.
 
 The glyphs draw in the host font, and the engine measures them with the Standard 14 metrics, so a formula needs no font in the book. The text of a page reads a formula as its `alttext`, or as a linear form such as `x=(−b±√(b^2−4ac))/(2a)`, so selection, search and the reading order find the formula in its place.

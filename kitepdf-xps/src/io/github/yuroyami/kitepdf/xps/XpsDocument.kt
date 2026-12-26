@@ -122,7 +122,7 @@ public class XpsDocument private constructor(
                 }.onFailure { if (it !is XmlSignatureException) throw it }
                 val request = read.getOrNull()?.xml?.id?.let { id -> signatureRequests.firstOrNull { it.id == id } }
                 // The same reading as the pages get, so that what is checked is what is shown.
-                XpsSignature(part, read, sequencePart, { OpcParts(packageData.zip.names, packageData::read) }, request, XpsEditor.corePart(files), origin)
+                XpsSignature(part, read, sequencePart, { OpcParts(packageData.zip.names.toList() + packageData.zip.repeatedNames, packageData::read) }, request, XpsEditor.corePart(files), origin)
             }
     }
 

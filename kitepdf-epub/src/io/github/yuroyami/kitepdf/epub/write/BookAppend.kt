@@ -19,7 +19,7 @@ internal class BookAppend(private val to: BookChanges, private val from: BookCha
         val pages = from.contents.pages()
         // Their contents become entries of ours. Where it is no chapter, the file does not come along.
         val left = setOfNotNull(nav?.takeIf { n -> chapters.none { it.shown.path == n } }, from.contents.ncxPath)
-        if (left.isNotEmpty()) Unlinker(theirs).run(left.map(EpubPaths::nameOf), linksOnly = true) { home, use -> home !in left && EpubPaths.resolve(home, use.url).let { it != null && it in left } }
+        if (left.isNotEmpty()) Unlinker(theirs).run(left.map(EpubPaths::nameOf), linksOnly = true) { home, use -> home !in left && theirs.resolve(home, use.url).let { it != null && it in left } }
 
         val items = theirs.items().distinctBy { it.path }.filter { it.path !in left }
         val local = items.filter { it.path in theirs.zip }
@@ -54,7 +54,7 @@ internal class BookAppend(private val to: BookChanges, private val from: BookCha
             if (theirs.epub3 != ours.epub3) ours.stale += target
         }
         for ((file, changed) in renamed) ours.rewriteLinks(EpubPaths.nameOf(file)) { home, url ->
-            if ('#' !in url || EpubPaths.resolve(home, url) != file) null else changed[url.substringAfter('#')]?.let { url.substringBefore('#') + "#" + it }
+            if ('#' !in url || ours.resolve(home, url) != file) null else changed[url.substringAfter('#')]?.let { url.substringBefore('#') + "#" + it }
         }
         if (ours.epub3) {
             for (name in listOf("media:active-class", "media:playback-active-class")) if (ours.metadata.bookMeta(name) == null) theirs.metadata.bookMeta(name)?.let { ours.metadata.setBookMeta(name, it) }

@@ -63,6 +63,17 @@ class NestedLayoutStackTest {
     }
 
     @Test
+    fun a_deeply_nested_fb2_book_opens_on_a_small_stack() {
+        for ((name, book) in nestedFb2()) {
+            var text = ""
+            val used = stackOf { text = EpubDocument.openFb2(book).pages.joinToString(" ") { it.textContent().plainText } }
+            println("STACK fb2 $name ${used / 1024}K")
+            assertTrue("deep words" in text, name)
+            assertTrue(used <= 448 * 1024, "$name takes $used bytes")
+        }
+    }
+
+    @Test
     fun the_deepest_layout_leaves_room_on_a_small_stack() {
         val used = nestedLayouts.map { (name, body) ->
             val html = "<html><body>$body<p>After.</p></body></html>".encodeToByteArray()

@@ -82,19 +82,19 @@ internal object MyanmarShaper {
      * Shapes the [glyphs] of one word, whose characters are [codePoints] from [prepare], in
      * place. [gidFor] gives the glyph of a character, for the dotted circle.
      */
-    fun shape(gsub: OpenTypeGsub, script: String, glyphs: MutableList<GsubGlyph>, codePoints: IntArray, gidFor: (Int) -> Int, optionalLigatures: Boolean) {
+    fun shape(gsub: OpenTypeGsub, script: String, glyphs: MutableList<GsubGlyph>, codePoints: IntArray, gidFor: (Int) -> Int, optionalLigatures: Boolean, language: String? = null) {
         for ((i, g) in glyphs.withIndex()) g.shaperData = category(codePoints[i])
-        gsub.substitute(glyphs, script, null, listOf(listOf("rvrn"), listOf("ltra", "ltrm")))
+        gsub.substitute(glyphs, script, language, listOf(listOf("rvrn"), listOf("ltra", "ltrm")))
         Syllables.find(glyphs, ::category, SYLLABLES, NON_MYANMAR_CLUSTER)
-        gsub.substitute(glyphs, script, null, listOf(listOf("locl", "ccmp")), perSyllable = PER_SYLLABLE)
+        gsub.substitute(glyphs, script, language, listOf(listOf("locl", "ccmp")), perSyllable = PER_SYLLABLE)
         Syllables.insertDottedCircles(glyphs, gidFor(0x25CC), BROKEN_CLUSTER, null, DOTTED_CIRCLE, ::category)
         Syllables.forEach(glyphs) { start, end -> if (glyphs[start].syllable and 0xF != NON_MYANMAR_CLUSTER) reorder(glyphs, start, end) }
         for (feature in listOf("rphf", "pref", "blwf", "pstf")) {
-            gsub.substitute(glyphs, script, null, listOf(listOf(feature)), perSyllable = PER_SYLLABLE, manualZwj = MANUAL_ZWJ)
+            gsub.substitute(glyphs, script, language, listOf(listOf(feature)), perSyllable = PER_SYLLABLE, manualZwj = MANUAL_ZWJ)
         }
         val presentation = listOf("pres", "abvs", "blws", "psts", "rlig", "rclt", "calt") +
             if (optionalLigatures) listOf("liga", "clig") else emptyList()
-        gsub.substitute(glyphs, script, null, listOf(presentation), manualZwj = MANUAL_ZWJ)
+        gsub.substitute(glyphs, script, language, listOf(presentation), manualZwj = MANUAL_ZWJ)
         Syllables.mergeClusters(glyphs)
     }
 

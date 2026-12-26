@@ -157,31 +157,15 @@ public object KiteXml {
     }
 
     /**
-     * Whether the `<` at [at] opens a tag, a comment or the like, and is not a less-than sign that
-     * nobody escaped, as in `x<5` or `I <3 you`. In [html], a letter of ASCII, `/`, `!` or `?` must
-     * follow it (HTML, 13.2.5.6). XML has names of other letters too. There, a damaged tag with white
-     * space before its name is still one, when its name ends the tag or an attribute follows.
+     * Whether the `<` at [at] opens a tag, a comment, a declaration or an instruction. One before
+     * anything but a letter, `/`, `!` or `?` is text (HTML, 13.2.5.6). XML has it as an error, and the
+     * words after it show there too. An XML name may also start with `_`, `:` or a letter past ASCII.
      */
     internal fun opensTag(xml: String, at: Int, html: Boolean): Boolean {
-        // XML that breaks off after a < loses it, as it loses a tag that breaks off.
-        val next = xml.getOrNull(at + 1) ?: return !html
-        if (next == '/' || next == '!' || next == '?') return true
-        if (html) return next in 'a'..'z' || next in 'A'..'Z'
-        if (!next.isWhitespace()) return startsName(next)
-        fun pastSpace(from: Int): Int { var i = from; while (i < xml.length && xml[i].isWhitespace()) i++; return i }
-        fun pastName(from: Int): Int { var i = from; while (i < xml.length && XmlEscape.isNameCharacter(xml[i])) i++; return i }
-        val name = pastSpace(at + 1)
-        if (name >= xml.length) return false
-        if (xml[name] == '/') return true
-        if (!startsName(xml[name])) return false
-        val after = pastSpace(pastName(name))
-        if (after >= xml.length) return false
-        if (xml[after] == '>' || xml.startsWith("/>", after)) return true
-        val attribute = pastName(after)
-        return attribute > after && xml.getOrNull(pastSpace(attribute)) == '='
+        val c = xml.getOrNull(at + 1) ?: return false
+        return c in 'a'..'z' || c in 'A'..'Z' || c == '/' || c == '!' || c == '?' ||
+            !html && (c == '_' || c == ':' || c > '\u007F' && (c.isLetter() || c.isSurrogate()))
     }
-
-    private fun startsName(c: Char): Boolean = c.isLetter() || c == '_' || c == ':' || c.isSurrogate()
 
     /** Whether an end tag of [name] starts after [from]. */
     internal fun hasEndTag(xml: String, from: Int, name: String): Boolean {

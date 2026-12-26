@@ -228,20 +228,39 @@ class KiteXmlTest {
         assertEquals(emptyList(), KiteXml.tokenize("<script><!-- go() --></script>").filterIsInstance<KiteXmlToken.Text>())
     }
 
+    /** The text of [markup], and the names of its elements, as HTML and as XML read it. */
+    private fun read(markup: String): List<Pair<String, List<String>>> = listOf(KiteXml.tokenizeHtml(markup), KiteXml.tokenize(markup)).map { tokens ->
+        tokens.filterIsInstance<KiteXmlToken.Text>().joinToString("") { it.text } to tokens.filterIsInstance<KiteXmlToken.Open>().map { it.name }
+    }
+
     @Test
-    fun a_less_than_sign_that_starts_no_tag_is_text() {
-        fun text(tokens: List<KiteXmlToken>) = tokens.filterIsInstance<KiteXmlToken.Text>().map { it.text }
-        // HTML, 13.2.5.6: only a letter, a slash, an exclamation mark and a question mark follow the < of a tag.
-        assertEquals(listOf("if x<5 and y>3 then"), text(KiteXml.tokenizeHtml("<p>if x<5 and y>3 then</p>")))
-        assertEquals(listOf("I <3 you", "and more"), text(KiteXml.tokenizeHtml("<p>I <3 you<br>and more</p>")))
-        assertEquals(listOf("a < p>b", "<>", "<"), text(KiteXml.tokenizeHtml("<i>a < p>b</i><b><></b><")))
-        // XHTML and XML read it so as well, but keep the damaged tag with white space before its name.
-        assertEquals(listOf("if x<5 and y>3 then"), text(KiteXml.tokenize("<p>if x<5 and y>3 then</p>")))
-        assertEquals(listOf("I <3 you", "and more"), text(KiteXml.tokenize("<p>I <3 you<br/>and more</p>")))
-        assertEquals(listOf("a < b and c > d"), text(KiteXml.tokenize("<p>a < b and c > d</p>")))
-        assertEquals(listOf("a < b"), text(KiteXml.tokenize("<p>a < b</p>")))
-        val damaged = KiteXml.parse("< svg width='3'>< \u00E9l\u00E9ment/><\u00E9/>< g >x</g></svg>").children.single() as KiteXmlNode.Element
-        assertEquals("3", damaged.attrs["width"])
-        assertEquals(listOf("\u00E9l\u00E9ment", "\u00E9", "g"), damaged.children.map { (it as KiteXmlNode.Element).tag })
+    fun a_less_than_sign_that_opens_nothing_is_text() {
+        // HTML, 13.2.5.6; #1207.
+        val rows = mapOf(
+            "if x < y then z" to "if x < y then z", "a <- b" to "a <- b", "i <3 you" to "i <3 you", "i<3 you" to "i<3 you",
+            "a <> b" to "a <> b", "p<0.05" to "p<0.05", "a << b &amp; c" to "a << b & c", "a <" to "a <",
+        )
+        for ((markup, text) in rows) for ((got, names) in read("<p>$markup</p><p>next</p>")) {
+            assertEquals(text + "next", got, markup)
+            assertEquals(listOf("p", "p"), names, markup)
+        }
+    }
+
+    @Test
+    fun a_less_than_sign_before_a_letter_opens_a_tag() {
+        for ((text, names) in read("<p>a<b c>d</b></p>")) {
+            assertEquals("ad", text)
+            assertEquals(listOf("p", "b"), names)
+        }
+        // An XML name may start past ASCII, and an HTML one may not.
+        assertEquals(listOf("x" to listOf("p", "\u00E9t\u00E9")), read("<p><\u00E9t\u00E9>x</\u00E9t\u00E9></p>").drop(1))
+    }
+
+    @Test
+    fun a_less_than_sign_in_a_script_or_a_style_is_code() {
+        for ((text, names) in read("<script>if (a<b && c < d) x()</script><style>a > b < c {}</style>")) {
+            assertEquals("if (a<b && c < d) x()a > b < c {}", text)
+            assertEquals(listOf("script", "style"), names)
+        }
     }
 }

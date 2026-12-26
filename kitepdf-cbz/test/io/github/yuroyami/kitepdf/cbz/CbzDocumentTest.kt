@@ -55,6 +55,23 @@ class CbzDocumentTest {
     }
 
     @Test
+    fun a_page_that_the_archive_lists_twice_is_its_last_entry() {
+        // #1184
+        val doc = CbzDocument.open(
+            CbzFixtures.comic("p1.png" to "old".encodeToByteArray(), "p2.bmp" to CbzFixtures.bmp2x1(), "p1.png" to CbzFixtures.pngHeader320x200()),
+        )
+        assertEquals(2, doc.pageCount)
+        assertEquals(320.0, doc.pages[0].displayWidth)
+    }
+
+    @Test
+    fun a_damaged_directory_is_named() {
+        val whole = CbzFixtures.comic("p1.bmp" to CbzFixtures.bmp2x1())
+        val e = assertFailsWith<KiteFormatException> { CbzDocument.open(whole.copyOf(whole.size - 40)) }
+        assertTrue("directory is damaged" in e.message.orEmpty(), e.message)
+    }
+
+    @Test
     fun page_size_comes_from_the_header_at_one_point_per_pixel() {
         val doc = CbzDocument.open(
             CbzFixtures.comic("p1.png" to CbzFixtures.pngHeader320x200())

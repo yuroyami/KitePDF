@@ -7,6 +7,7 @@ import io.github.yuroyami.kitepdf.epub.css.CssColor
 import io.github.yuroyami.kitepdf.epub.css.CssVAlign
 import io.github.yuroyami.kitepdf.epub.css.DecorationLine
 import io.github.yuroyami.kitepdf.epub.css.Emphasis
+import io.github.yuroyami.kitepdf.epub.css.FontSynthesis
 import io.github.yuroyami.kitepdf.epub.css.GenericFont
 import io.github.yuroyami.kitepdf.epub.css.LineBreak
 import io.github.yuroyami.kitepdf.epub.css.TextOrientation
@@ -58,6 +59,15 @@ internal val ComputedStyle.boxBefore: Double get() = marginLeftPt + borderLeft.e
 internal val ComputedStyle.boxAfter: Double get() = paddingRightPt + borderRight.effective + marginRightPt
 
 /**
+ * One inline element whose text has a size, a line height or a place of its own. The layout reads
+ * its `line-height` for the height of the line (CSS 2.1, 10.8; #1213), its `vertical-align` against
+ * the element around it (10.8.1), and its offsets when it is relatively positioned (9.4.3; #1204).
+ * [parent] is the nearest such element around it, or null in the text of the block or of an
+ * inline-block. One object for each element, compared by identity.
+ */
+internal class InlineSpan(val style: ComputedStyle, val parent: InlineSpan?)
+
+/**
  * A maximal span of text sharing one computed inline style. Everything the layout
  * needs to size and paint the run is resolved here: its own [fontSizePt] (CSS can
  * size inline text independently of its block), emphasis, colour, and baseline
@@ -73,7 +83,8 @@ internal data class InlineRun(
     val italic: Boolean = false,
     val family: GenericFont = GenericFont.SERIF,
     val color: RgbColor = BLACK,
-    val valign: CssVAlign = CssVAlign.BASELINE,
+    /** The inline element the text belongs to, when it differs from its block in size or in place, or null (#1204, #1213). */
+    val span: InlineSpan? = null,
     val underline: DecorationLine? = null,
     val hardBreak: Boolean = false,
     /** Ordered CSS families before the first generic, matched against embedded faces. */
@@ -86,8 +97,8 @@ internal data class InlineRun(
      */
     val rubyGroup: Int = -1,
     val rubyText: String? = null,
-    /** Whether the reading paints: the `visibility` of its own `<rt>`, not of the base (CSS 2.1, 11.2; #1197). */
-    val rubyVisible: Boolean = true,
+    /** Which code points of the reading paint, by the `visibility` of their own element and not of the base (CSS 2.1, 11.2; #1197), or null for all. */
+    val rubyShown: List<Boolean>? = null,
     /**
      * Link target when this run sits inside `<a href>`: an external URL kept
      * verbatim, or an internal target resolved to `zip/path.xhtml#fragment`.
@@ -99,6 +110,8 @@ internal data class InlineRun(
     val wordSpacingPt: Double = 0.0,
     /** `font-variant: small-caps`. */
     val smallCaps: Boolean = false,
+    /** `font-synthesis`: what the layout may make for a face that lacks it (#1185). */
+    val synthesis: FontSynthesis = FontSynthesis.ALL,
     /** A word of this run that cannot fit a line of its own may break between two characters (#574). */
     val overflowWrap: Boolean = false,
     /** `word-break: break-all`: a line may break between any two letters of a word (#508). */
@@ -120,21 +133,13 @@ internal data class InlineRun(
     /** `text-orientation`, which only vertical text reads (CSS Writing Modes 3, 5.1, #508). */
     val textOrientation: TextOrientation = TextOrientation.MIXED,
     /**
-     * Inline `<img>`: the resolved zip path of the image this run stands for
-     * ([text] is then a single U+FFFC object-replacement char). Sized at
-     * layout from [imageCssW]/[imageCssH] (CSS width/height, then the HTML
-     * attributes, in points) or the intrinsic size, capped to the line width.
+     * An inline `<img>`, `<svg>` or `<canvas>`: the picture this run stands for, with its own
+     * computed style, which the layout sizes and places on the line (#1203). [text] is then a
+     * single U+FFFC, the object-replacement character.
      */
-    val imageSrc: String? = null,
-    /** Inline `<svg>` element: its parsed picture, drawn in place of [imageSrc], which is then empty. */
-    val imageSvg: SvgImage? = null,
-    val imageCssW: Double? = null,
-    val imageCssH: Double? = null,
+    val picture: ImageBox? = null,
     /** The image's `alt`, for the reading order. Empty string means decorative. */
     val imageAlt: String? = null,
-    val imageObjectFit: ObjectFit = ObjectFit.FILL,
-    /** False when the image's `image-rendering` asks for hard pixel edges (#936). */
-    val imageSmooth: Boolean = true,
     val lineThrough: DecorationLine? = null,
     val overline: DecorationLine? = null,
     /** The emphasis marks over the run's letters, or null for none (CSS Text Decoration 3, 3, #508). */
@@ -187,6 +192,8 @@ internal data class InlineRun(
     val aside: LayoutBox? = null,
     /** For a [hardBreak]: the floats that the text after the break goes below (HTML, 15.3.4; #1176). */
     val clear: CssClear = CssClear.NONE,
+    /** This run as it is on the first line of a block with a `::first-line`, with as many code points of text (#1188). */
+    val firstLine: InlineRun? = null,
 ) {
     /** [color] with its alpha, one object for the run's cells to share. */
     val ink: CssColor = CssColor(color, colorAlpha)

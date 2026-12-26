@@ -75,8 +75,9 @@ class RubyTest {
 
     @Test
     fun line_with_ruby_grows_by_the_reading_ascent() {
-        // A ruby line grows by the reading ascent (0.5 x 12 x 0.8 = 4.8pt), so
-        // the SECOND line sits 4.8pt lower than in the ruby-free document.
+        // The reading needs its ascent (0.5 x 12 x 0.8 = 4.8pt) over the base. The line of 16.8pt
+        // has 2.4pt of leading there (CSS Ruby 1, 3.4; #1383), so it grows by the other 2.4pt and
+        // the SECOND line sits that much lower than in the ruby-free document.
         // (Baseline-to-baseline distance alone can't show it: the ruby line's
         // ascent grows by the same amount, cancelling out in that difference.)
         fun line2Baseline(body: String): Double {
@@ -85,7 +86,7 @@ class RubyTest {
         }
         val plain = line2Baseline("<body><p>あ<br/>い</p></body>")
         val ruby = line2Baseline("<body><p><ruby>あ<rt>x</rt></ruby><br/>い</p></body>")
-        assertEquals(4.8, plain - ruby, 1e-6, "line 2 drops by the ruby line's extra ascent")
+        assertEquals(2.4, plain - ruby, 1e-6, "line 2 drops by what the leading has no room for")
     }
 
     @Test
@@ -116,5 +117,65 @@ class RubyTest {
         )
         val baseRun = runs.first { "漢" in it.text }
         assertTrue("漢字熟語" in baseRun.text, "the ruby base stays one unbroken run")
+    }
+
+    /* ── readings that a style switches off (#1388) ──────────────────────── */
+
+    @Test
+    fun a_reading_without_a_box_is_gone() {
+        fun texts(body: String) = glyphCalls("<body><p>$body</p></body>").map { it.text }
+        val plain = glyphCalls("<body><p>漢字</p><p>次</p></body>")
+        val off = glyphCalls("<head><style>rt{display:none}</style></head><body><p><ruby>漢字<rt>かんじかんじ</rt></ruby></p><p>次</p></body>")
+        assertEquals(plain.map { it.text }, off.map { it.text })
+        assertEquals(plain.map { it.textToDevice.f }, off.map { it.textToDevice.f }, "the line keeps the height of one without ruby")
+        assertEquals(listOf("漢", "字", "じ"), texts("<ruby>漢<rt style='display:none'>かん</rt>字<rt>じ</rt></ruby>").flatMap { it.map(Char::toString) }.sortedBy { "漢字じ".indexOf(it) })
+        assertTrue("かじ" in texts("<ruby>漢字<rt>か<span style='display:none'>ん</span>じ</rt></ruby>"))
+    }
+
+    @Test
+    fun a_hidden_part_of_a_reading_keeps_its_room() {
+        val all = glyphCalls("<body><p><ruby>漢字<rt>かんじ</rt></ruby></p></body>").first { "か" in it.text }
+        val part = glyphCalls("<body><p><ruby>漢字<rt>か<span style='visibility:hidden'>ん</span>じ</rt></ruby></p></body>")
+        assertEquals(listOf("か", "じ"), part.map { it.text }.filter { it in "かんじ" })
+        assertEquals(all.textToDevice.e, part.first { it.text == "か" }.textToDevice.e, 1e-6)
+        assertEquals(all.textToDevice.e + 2 * 6.0, part.first { it.text == "じ" }.textToDevice.e, 1e-6)
+        val two = glyphCalls("<body><p><ruby>漢<rt style='visibility:hidden'>か</rt>字<rt>じ</rt></ruby></p></body>").map { it.text }
+        assertTrue("じ" in two && "か" !in two)
+    }
+
+    /* ── the leading (#1383) ─────────────────────────────────────────────── */
+
+    /** The advance of each line of a paragraph of three lines, the second with ruby or with marks on it. */
+    private fun pitches(mode: String, lineHeight: String, middle: String): List<Double> {
+        val doc = EpubDocument.open(EpubFixtures.epub("<style>html{writing-mode:$mode}p{line-height:$lineHeight}</style><p>あ<br/>$middle<br/>う</p>"))
+        val at = doc.pages[0].textContent().blocks.flatMap { it.lines }.map { it.bounds }
+            .map { if (mode == "horizontal-tb") it.bottom else if (mode == "vertical-rl") 1000 - it.right else it.left }
+        return at.zipWithNext { a, b -> b - a } + if (mode == "vertical-lr") listOf(0.0) else emptyList()
+    }
+
+    @Test
+    fun a_reading_takes_the_leading_first() {
+        for (mode in listOf("horizontal-tb", "vertical-rl", "vertical-lr")) for ((lineHeight, middle) in listOf(
+            "1.8" to "<ruby>漢字<rt>かんじ</rt></ruby>", "2" to "<span style='text-emphasis:dot'>漢字</span>",
+        )) {
+            val plain = pitches(mode, lineHeight, "漢字")
+            val annotated = pitches(mode, lineHeight, middle)
+            for ((a, b) in plain.zip(annotated)) assertEquals(a, b, 1e-6, "$mode $middle")
+            // With no leading the line still grows, by the whole height of the reading.
+            val tight = pitches(mode, "1", middle).sum() - pitches(mode, "1", "漢字").sum()
+            assertTrue(tight in 4.8 - 1e-6..6.5, "$mode $middle: grows by $tight")
+        }
+    }
+
+    @Test
+    fun a_reading_never_covers_the_line_before_it() {
+        for (lineHeight in listOf("0.8", "1", "1.2", "1.8")) {
+            val runs = glyphCalls("<body><p style='line-height:$lineHeight'>あ<br/><ruby>漢<rt>か</rt></ruby></p></body>")
+            val before = runs.first { it.text == "あ" }.textToDevice.f
+            val reading = runs.first { it.text == "か" }.textToDevice.f
+            // The descent of the line before, 0.2 em, and the ascent of the reading, 0.8 of its 6 points.
+            val gap = before - 12.0 * 0.2 - (reading + 4.8)
+            assertTrue(gap >= -1e-6 || lineHeight == "0.8" && gap >= -1.2 - 1e-6, "$lineHeight: $gap")
+        }
     }
 }

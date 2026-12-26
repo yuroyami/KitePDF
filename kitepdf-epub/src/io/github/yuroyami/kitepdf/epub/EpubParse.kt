@@ -64,13 +64,15 @@ internal class ParsedSpine(
      * [localFaces] (#38).
      */
     val faceRules: List<Pair<FontFaceRule, String>> = emptyList(),
+    /** A path as the zip spells it ([ParsedEpub.storedPath]). */
+    private val storedPath: (String) -> String = { it },
 ) {
     /** Whether this document has a `script` element, at any depth (#41). */
     val hasScript: Boolean by lazy { containsScript(tree) }
 
     /** What each note, glossary and bibliography link in this document is for, by href (#227). */
     val linkKinds: Map<String, EpubLinkKind> by lazy {
-        linkKindsIn(tree) { href -> resolveLinkHref(href, path) { EpubDocument.resolvePath(docDir, it) } }
+        linkKindsIn(tree) { href -> resolveLinkHref(href, path) { storedPath(EpubDocument.resolvePath(docDir, it)) } }
     }
 }
 
@@ -148,7 +150,7 @@ internal class ParsedEpub(
         val clips = SmilParser.clips(zip.readText(path).orEmpty(), path)
         val shared = overlays.count { it?.first == path } > 1
         val own = if (!shared) clips else clips.filter { clip ->
-            spinePaths.indexOf(clip.textHref.substringBefore('#')).let { it < 0 || it == chapter }
+            spinePaths.indexOf(storedPath(clip.textHref.substringBefore('#'))).let { it < 0 || it == chapter }
         }
         val overlay = EpubMediaOverlay(own, duration)
         return overlayLock.withLock { overlayCache[chapter] ?: overlay.also { overlayCache[chapter] = it } }
@@ -194,7 +196,7 @@ internal class ParsedEpub(
                     val name = token.name.substringAfterLast(':')
                     if (name.equals("script", ignoreCase = true)) return true
                     val src = embeddedSource(name.lowercase(), token.attrs)?.takeIf { !URL_SCHEME.containsMatchIn(it) } ?: continue
-                    val framed = EpubDocument.resolvePath(dir, src).substringBefore('#')
+                    val framed = storedPath(EpubDocument.resolvePath(dir, src).substringBefore('#'))
                     if (depth >= MAX_FRAME_NESTING || !visited.add(framed)) continue
                     if (itemsByPath[framed]?.hasProperty("scripted") == true) return true
                     zip.readText(framed)?.let { next.add(it to framed) }
@@ -235,7 +237,7 @@ internal class ParsedEpub(
         fun px(value: String?) = value?.trim()?.removeSuffix("px")?.toDoubleOrNull()?.takeIf { it > 0.0 }
         fun walk(el: KiteXmlNode.Element, inSvg: Boolean) {
             val src = when (el.tag) {
-                "img", "image" -> el.attrs["src"] ?: el.attrs["href"] ?: el.attrs["xlink:href"]
+                "img", "image" -> pictureAddress(el)
                 "video" -> el.attrs["poster"]
                 else -> null
             }?.let { EpubDocument.resolvePath(sp.docDir, it) }
@@ -486,7 +488,7 @@ internal class ParsedEpub(
         val found = ArrayList<Pair<FontFaceRule, String>>()
         for (item in opf.items) {
             if (item.mediaType != "text/css" && !item.href.endsWith(".css", ignoreCase = true)) continue
-            val path = EpubDocument.resolvePath(opf.baseDir, item.href)
+            val path = storedPath(EpubDocument.resolvePath(opf.baseDir, item.href))
             if (path in encrypted) continue
             val text = zip.readText(path) ?: continue
             if ("@font-face" !in text) continue // cheap reject: most books have none
@@ -535,7 +537,7 @@ internal class ParsedEpub(
         val faceRules = ArrayList<Pair<FontFaceRule, String>>()
         walkStyleSources(
             tree, docDir,
-            onLink = { sheet, media -> rules.addAll(withMedia(sheetRules(sheet), media)) },
+            onLink = { sheet, media -> rules.addAll(withMedia(sheetRules(storedPath(sheet)), media)) },
             onInline = { text, media ->
                 val css = CssParser.parseAll(absoluteUrls(inlineImports(text, docDir, 0, HashSet()), docDir), Origin.AUTHOR)
                 rules.addAll(withMedia(css.rules, media))
@@ -545,20 +547,23 @@ internal class ParsedEpub(
                 }
             },
         )
-        return ParsedSpine(tree, rules, docDir, parseViewport(tree), path, faces, faceRules)
+        return ParsedSpine(tree, rules, docDir, parseViewport(tree), path, faces, faceRules, ::storedPath)
     }
 
     /** Manifest items by their zip path, for the fallback of a resource that a document names by path. */
     private val itemsByPath: Map<String, OpfItem> by lazy {
-        opf.items.associateBy { EpubDocument.resolvePath(opf.baseDir, it.href) }
+        opf.items.associateBy { storedPath(EpubDocument.resolvePath(opf.baseDir, it.href)) }
     }
+
+    /** [path] as the zip spells it: a book may name a file in another case than the file has (#1177). */
+    fun storedPath(path: String): String = if (KiteDataUrl.isDataUrl(path)) path else zip.stored(path)
 
     /**
      * The media type that the manifest gives the file at [path], or that a data URL declares, or
      * the type of the blob a blob URL names (#533), or null.
      */
     fun mediaTypeOf(path: String): String? =
-        if (isBlobUrl(path)) blobs.resolve(path)?.essence else KiteDataUrl.essenceOf(path) ?: itemsByPath[path]?.mediaType
+        if (isBlobUrl(path)) blobs.resolve(path)?.essence else KiteDataUrl.essenceOf(path) ?: itemsByPath[storedPath(path)]?.mediaType
 
     /** The time of the scripts that run in each chapter, which every layout of the book moves on (#1378). A new map for each change. */
     @kotlin.concurrent.Volatile
@@ -581,7 +586,7 @@ internal class ParsedEpub(
     fun hasFile(path: String): Boolean = when {
         KiteDataUrl.isDataUrl(path) -> true
         isBlobUrl(path) -> blobs.resolve(path) != null
-        else -> path.substringBefore('#').let { it !in encrypted && zip.entry(it) != null && listed(it) }
+        else -> zip.entry(path.substringBefore('#'))?.name?.let { it !in encrypted && listed(it) } == true
     }
 
     /** The size in bytes of what [read] answers for [path], without reading it; for a data URL, the length of the URL. */
@@ -596,8 +601,8 @@ internal class ParsedEpub(
      * in order. Empty for a path that is not in the manifest or has no fallback (#27).
      */
     fun fallbackPaths(path: String): List<String> {
-        val item = itemsByPath[path] ?: return emptyList()
-        return opf.fallbackChain(item.id).drop(1).map { EpubDocument.resolvePath(opf.baseDir, it.href) }
+        val item = itemsByPath[storedPath(path)] ?: return emptyList()
+        return opf.fallbackChain(item.id).drop(1).map { storedPath(EpubDocument.resolvePath(opf.baseDir, it.href)) }
     }
 
     /** One stylesheet's rules, parsed once however many chapters link it. */
@@ -652,7 +657,10 @@ internal class ParsedEpub(
     private fun programAt(path: String): FontProgram? {
         programLock.withLock { if (programCache.containsKey(path)) return programCache[path] }
         val raw = readAt(path) ?: return null
-        val bytes = obfuscation[path]?.let { Deobfuscate.deobfuscate(raw, it, opf.uniqueId ?: "") } ?: raw
+        val bytes = obfuscation[path]?.let { algorithm ->
+            Deobfuscate.deobfuscate(raw, algorithm, opf.uniqueId ?: "", opf.identifiers)
+                .also { if (it == null) kiteWarn { "epub: the font '$path' is scrambled with a key from a UUID, and the package has no identifier that is one" } }
+        } ?: raw
         val parsed = FontProgram.parse(bytes)
         // Parsing ran outside the lock; the first to publish wins, as for chapters.
         return programLock.withLock {
@@ -664,9 +672,8 @@ internal class ParsedEpub(
     /** The sheet's own folder, falling back to the OPF's for books with wrong urls. */
     private fun fontPath(dir: String, url: String): String {
         val own = EpubDocument.resolvePath(dir, url)
-        if (own in zip.names) return own
-        val fromOpf = EpubDocument.resolvePath(opf.baseDir, url)
-        return if (fromOpf in zip.names) fromOpf else own
+        zip.entry(own)?.let { return it.name }
+        return zip.entry(EpubDocument.resolvePath(opf.baseDir, url))?.name ?: own
     }
 
     /**
@@ -684,7 +691,7 @@ internal class ParsedEpub(
     ): String {
         if (depth >= 8 || "@import" !in css) return css
         return CssScan.replaceImports(css) { target, conditions ->
-            val path = EpubDocument.resolvePath(baseDir, target)
+            val path = storedPath(EpubDocument.resolvePath(baseDir, target))
             // [visited] holds the sheets on the way here, so only an import of one of them is a
             // cycle; a sheet imported again elsewhere takes its place in the cascade there too
             // (CSS Cascading 4, 2; #884). The budget bounds what repeated imports may add.
@@ -705,14 +712,14 @@ internal class ParsedEpub(
     private fun readAt(path: String): ByteArray? = when {
         KiteDataUrl.isDataUrl(path) -> KiteDataUrl.decode(path)?.bytes
         isBlobUrl(path) -> blobs.resolve(path)?.bytes
-        else -> path.substringBefore('#').takeIf { it !in encrypted && listed(it) }?.let(zip::read)
+        else -> storedPath(path.substringBefore('#')).takeIf { it !in encrypted && listed(it) }?.let(zip::read)
     }
 
     /** The text of the file at [path] in the zip, of the data URL [path] is (#514), or of the blob a blob URL names (#533). */
     private fun readTextAt(path: String): String? = when {
         KiteDataUrl.isDataUrl(path) -> KiteDataUrl.decode(path)?.let { TextEncoding.decode(it.bytes) }
         isBlobUrl(path) -> blobs.resolve(path)?.let { TextEncoding.decode(it.bytes) }
-        else -> path.takeIf { it !in encrypted && listed(it) }?.let(zip::readText)
+        else -> storedPath(path).takeIf { it !in encrypted && listed(it) }?.let(zip::readText)
     }
 
     /**
@@ -743,11 +750,12 @@ internal class ParsedEpub(
         fun parse(source: KiteByteSource): ParsedEpub = parse(ZipReader(source))
 
         private fun parse(zip: ZipReader): ParsedEpub {
+            if (zip.names.isEmpty()) throw EpubFormatException("this is not a ZIP archive, or its central directory is damaged")
             val opfPath = containerOpfPath(zip)
                 ?: throw EpubFormatException("META-INF/container.xml missing or unreadable")
             val opf = Opf.parse(zip, opfPath)
                 ?: throw EpubFormatException("OPF not found at $opfPath")
-            fun pathOf(item: OpfItem) = EpubDocument.resolvePath(opf.baseDir, item.href)
+            fun pathOf(item: OpfItem) = zip.stored(EpubDocument.resolvePath(opf.baseDir, item.href))
             // A spine item of a type this engine does not render shows its fallback document (#27).
             // A chain without one shows its first file that is markup, which is a document under
             // the wrong media type, and else nothing: its bytes are not a document (#518).
@@ -767,7 +775,9 @@ internal class ParsedEpub(
                     ?: return@mapNotNull null
                 SpineDocument(pathOf(item), index, item)
             }
-            val present = spine.filter { it.path in zip.names }
+            val present = spine.filter { document ->
+                (document.path in zip.names).also { if (!it) kiteWarn { "epub: the archive has no file '${document.path}', so that chapter is left out" } }
+            }
             // A resource encrypted with anything but a font obfuscation is ciphertext this engine
             // cannot undo, so it is a file the book does not hold (OCF 3.3, 4.4 and 4.5; #875).
             // A content document of the spine encrypted so means the book is under DRM.
@@ -782,13 +792,13 @@ internal class ParsedEpub(
             // The table of contents counts the chapters the book keeps, so an entry after a
             // missing file still finds its chapter (#563).
             val spinePaths = present.map { it.path }
-            val navigation = TocParser.parse(zip, opf, spinePaths) { base, href -> EpubDocument.resolvePath(base, href) }
+            val navigation = TocParser.parse(zip, opf, spinePaths) { base, href -> zip.stored(EpubDocument.resolvePath(base, href)) }
 
             return ParsedEpub(
                 zip = zip,
                 opf = opf,
                 spinePaths = spinePaths,
-                metadata = buildMetadata(opf) { zip.read(opfPath) },
+                metadata = buildMetadata(opf, zip) { zip.read(opfPath) },
                 navigation = navigation,
                 renditions = present.map { opf.renditionAt(it.index) },
                 manifestScripted = present.map { it.item.hasProperty("scripted") },
@@ -796,7 +806,7 @@ internal class ParsedEpub(
                 overlays = present.map { document ->
                     val overlayId = document.item.mediaOverlay ?: return@map null
                     val item = opf.itemsById[overlayId] ?: return@map null
-                    EpubDocument.resolvePath(opf.baseDir, item.href) to opf.overlayDurations[overlayId]
+                    pathOf(item) to opf.overlayDurations[overlayId]
                 },
                 imageFallbacks = present.map { it.imageFallback },
                 linear = present.map { opf.spineLinear.getOrElse(it.index) { true } },
@@ -810,6 +820,9 @@ internal class ParsedEpub(
          * document, or an empty string without one (#614).
          */
         private class SpineDocument(val path: String, val index: Int, val item: OpfItem, val imageFallback: String? = null)
+
+        /** [path] as the archive spells it, or unchanged when it holds no such file. */
+        private fun ZipReader.stored(path: String): String = entry(path)?.name ?: path
 
         /** How far into a spine file without a document type [looksLikeMarkup] reads. */
         private const val MARKUP_SNIFF_BYTES = 512
@@ -846,7 +859,7 @@ internal class ParsedEpub(
             return false
         }
 
-        private fun buildMetadata(opf: OpfPackage, opfBytes: () -> ByteArray?): EpubMetadata {
+        private fun buildMetadata(opf: OpfPackage, zip: ZipReader, opfBytes: () -> ByteArray?): EpubMetadata {
             val coverHref = opf.items.firstOrNull { it.hasProperty("cover-image") }?.href
                 ?: opf.metaCoverId?.let { opf.itemsById[it]?.href }
             return EpubMetadata(
@@ -854,7 +867,7 @@ internal class ParsedEpub(
                 creators = opf.creators,
                 language = opf.language,
                 identifier = opf.uniqueId,
-                coverImagePath = coverHref?.let { EpubDocument.resolvePath(opf.baseDir, it) },
+                coverImagePath = coverHref?.let { zip.stored(EpubDocument.resolvePath(opf.baseDir, it)) },
                 // A spine without a direction of its own, or with "default", progresses as a
                 // vertical-rl book or a book in a right-to-left language reads (#512).
                 rightToLeft = when (opf.direction?.trim()?.lowercase()) {
@@ -864,7 +877,7 @@ internal class ParsedEpub(
                 },
                 rendition = opf.rendition,
                 pronunciationLexicons = opf.items.filter { it.mediaType?.lowercase() == "application/pls+xml" }
-                    .map { EpubDocument.resolvePath(opf.baseDir, it.href) },
+                    .map { zip.stored(EpubDocument.resolvePath(opf.baseDir, it.href)) },
                 narration = opf.narration,
                 titleRightToLeft = opf.title?.let { readsRightToLeft(it, opf.titleDir, opf.packageDir) } == true,
                 creatorsRightToLeft = opf.creators.mapIndexed { i, name -> readsRightToLeft(name, opf.creatorDirs.getOrNull(i), opf.packageDir) },
@@ -887,7 +900,7 @@ internal class ParsedEpub(
                 "encryptionmethod" -> algo = t.attrs["algorithm"]
                 "cipherreference" -> {
                     val uri = t.attrs["uri"]; val a = algo
-                    if (uri != null && a != null) map[EpubDocument.resolvePath("", uri)] = a
+                    if (uri != null && a != null) map[zip.stored(EpubDocument.resolvePath("", uri))] = a
                 }
             }
             return map

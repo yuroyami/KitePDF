@@ -2,25 +2,29 @@ package io.github.yuroyami.kitepdf.core.font
 
 /**
  * Horizontal kerning for an SFNT font, from either the legacy `kern` table
- * (format 0) or OpenType `GPOS` pair adjustment (lookup type 2, the `kern`
- * feature). Returns the x-advance adjustment between two glyphs in font design
- * units. Callers normalise to 1/1000 em like every other advance.
+ * (format 0) or OpenType `GPOS` pair adjustment (lookup type 2, the `kern` and
+ * `dist` features). Returns the x-advance adjustment between two glyphs in font
+ * design units. Callers normalise to 1/1000 em like every other advance.
  *
- * This is the positioning half of OpenType shaping; the substitution half
- * (`GSUB`: ligatures, Arabic contextual joining) is a separate, larger effort.
- * Only horizontal `xAdvance` of the first glyph is read (the by-far common case);
- * mark/cursive positioning and vertical kerning are out of scope.
+ * This reads one pair on its own. [OpenTypePositioning] places a whole run, with the
+ * lookup flags, the placements and the second values that a pair can have.
  */
 public class OpenTypeKern private constructor(
     private val legacy: Map<Long, Int>,          // (left shl 32 or right) -> value
-    private val gpos: List<PairPosSubtable>,
+    private val gpos: List<List<PairPosSubtable>>, // the subtables of each lookup
 ) {
-    /** Kerning adjustment (font units) applied to [left]'s advance before [right]. */
+    /**
+     * Kerning adjustment (font units) applied to [left]'s advance before [right]. Of a GPOS lookup
+     * the first subtable that has the pair applies, though its value is zero, and the values of the
+     * lookups add up (#1125).
+     */
     public fun between(left: Int, right: Int): Int {
         legacy[(left.toLong() shl 32) or right.toLong()]?.let { if (it != 0) return it }
-        for (st in gpos) { val v = st.value(left, right); if (v != 0) return v }
-        return 0
+        return gpos.sumOf { lookup -> lookup.firstNotNullOfOrNull { it.value(left, right) } ?: 0 }
     }
+
+    /** The value that the `kern` table lists for the pair, or 0. */
+    internal fun tablePair(left: Int, right: Int): Int = legacy[(left.toLong() shl 32) or right.toLong()] ?: 0
 
     public val isEmpty: Boolean get() = legacy.isEmpty() && gpos.isEmpty()
 
@@ -60,15 +64,15 @@ public class OpenTypeKern private constructor(
             return out
         }
 
-        // ---- GPOS `kern` feature, lookup type 2 (pair adjustment) ------------
-        private fun parseGposKern(b: ByteArray): List<PairPosSubtable> {
+        // ---- GPOS `kern` and `dist` features, lookup type 2 (pair adjustment) ------------
+        private fun parseGposKern(b: ByteArray): List<List<PairPosSubtable>> {
             val r = R(b)
             r.u16(); r.u16() // major/minor
             val scriptListOff = r.u16()
             val featureListOff = r.u16()
             val lookupListOff = r.u16()
 
-            // FeatureList → indices of every feature tagged 'kern'.
+            // FeatureList → indices of every feature tagged 'kern' or 'dist' (#1123).
             val kernLookupIdx = LinkedHashSet<Int>()
             r.seek(featureListOff)
             val featureCount = r.u16()
@@ -76,7 +80,7 @@ public class OpenTypeKern private constructor(
                 val rec = featureListOff + 2 + i * 6
                 val tag = R(b).let { it.seek(rec); it.u32() }
                 val featOff = R(b).let { it.seek(rec + 4); it.u16() }
-                if (tag == 0x6B65726EL) { // 'kern'
+                if (tag == 0x6B65726EL || tag == 0x64697374L) { // 'kern', 'dist'
                     val fb = featureListOff + featOff
                     r.seek(fb); r.u16() // featureParams
                     val n = r.u16()
@@ -89,8 +93,8 @@ public class OpenTypeKern private constructor(
             r.seek(lookupListOff)
             val lookupCount = r.u16()
             val lookupOffsets = IntArray(lookupCount) { r.u16() }
-            val out = ArrayList<PairPosSubtable>()
-            for (li in kernLookupIdx) {
+            val out = ArrayList<List<PairPosSubtable>>()
+            for (li in kernLookupIdx.sorted()) {
                 if (li !in 0 until lookupCount) continue
                 val lookupBase = lookupListOff + lookupOffsets[li]
                 r.seek(lookupBase)
@@ -99,6 +103,7 @@ public class OpenTypeKern private constructor(
                 val subCount = r.u16()
                 val subOffsets = IntArray(subCount) { r.u16() }
                 if (type != 2 && type != 9) continue
+                val subtables = ArrayList<PairPosSubtable>()
                 for (so in subOffsets) {
                     var at = lookupBase + so
                     if (type == 9) {
@@ -110,8 +115,9 @@ public class OpenTypeKern private constructor(
                         if (offset <= 0 || at + offset >= b.size) continue
                         at += offset.toInt()
                     }
-                    runCatching { parsePairPos(b, at) }.getOrNull()?.let { out.add(it) }
+                    runCatching { parsePairPos(b, at) }.getOrNull()?.let { subtables.add(it) }
                 }
+                if (subtables.isNotEmpty()) out += subtables
             }
             return out
         }
@@ -142,7 +148,7 @@ public class OpenTypeKern private constructor(
                             val rr = R(b); rr.seek(recBase)
                             val second = rr.u16()
                             val xAdv = readXAdvance(rr, valueFormat1)
-                            if (xAdv != 0) m[second] = xAdv
+                            m[second] = xAdv
                         }
                         if (m.isNotEmpty()) sets[gid] = m
                     }
@@ -243,15 +249,17 @@ public class OpenTypeKern private constructor(
         private val class2Count: Int = 0,
         private val classValues: IntArray? = null,
     ) {
-        fun value(left: Int, right: Int): Int {
+        /** The value of the pair, or null when the subtable does not have it. */
+        fun value(left: Int, right: Int): Int? {
             format1?.get(left)?.get(right)?.let { return it }
             if (coverageFmt2 != null && classValues != null && left in coverageFmt2) {
                 val c1 = classDef1?.get(left) ?: 0
                 val c2 = classDef2?.get(right) ?: 0
+                if (c2 >= class2Count) return null
                 val idx = c1 * class2Count + c2
                 if (idx in classValues.indices) return classValues[idx]
             }
-            return 0
+            return null
         }
     }
 

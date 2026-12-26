@@ -9,6 +9,7 @@ import io.github.yuroyami.kitepdf.difftest.EpubCheck
 import io.github.yuroyami.kitepdf.difftest.Oracles
 import io.github.yuroyami.kitepdf.difftest.TestSigner
 import io.github.yuroyami.kitepdf.epub.EpubDocument
+import io.github.yuroyami.kitepdf.epub.EpubFixtures
 import io.github.yuroyami.kitepdf.epub.EpubSignature
 import io.github.yuroyami.kitepdf.epub.EpubSignatureValidation
 import io.github.yuroyami.kitepdf.epub.orOracle
@@ -19,6 +20,7 @@ import kotlin.test.assertContains
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -206,5 +208,19 @@ class EpubSignatureTest {
         // A file of a manifest that changed leaves the exit code of xmlsec1 at 0, so only the count shows that it looked.
         assertContains(xmlsec(changed, 0).second, "Manifests References (ok/all): ${files - 1}/$files")
         assertEquals(emptyList(), EpubCheck.findings(twice))
+    }
+
+    @Test
+    fun a_file_that_is_there_twice_is_not_covered() {
+        val signed = sign(book)
+        val chapter = chapterOf(signed)
+        val zip = ZipReader(signed)
+        // The signed file comes last, so KitePDF shows it, and another program may show the first one.
+        val files = zip.names.map { it to zip.read(it)!! }
+        val twice = EpubFixtures.storedZip(files.take(1) + (chapter to "<html/>".encodeToByteArray()) + files.drop(1))
+        val result = check(twice)
+        assertEquals(KiteSignatureStatus.Valid, result.status, result.detail)
+        assertEquals(listOf(chapter), result.uncoveredFiles)
+        assertFalse(result.coversWholeBook)
     }
 }

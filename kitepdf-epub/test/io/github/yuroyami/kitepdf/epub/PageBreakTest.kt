@@ -90,4 +90,63 @@ class PageBreakTest {
         assertEquals(2, pages.size)
         assertTrue("Alpha" in pages[0] && "Beta" in pages[1])
     }
+
+    private fun small(body: String) = EpubDocument.open(EpubFixtures.epub(body), EpubSettings(pageWidth = 300.0, pageHeight = 260.0))
+
+    private fun lines(n: Int) = (1..n).joinToString("") { """<p style="margin:0">line $it</p>""" }
+
+    @Test
+    fun a_heading_moved_off_the_page_opens_no_page() {
+        for (n in 1..14) {
+            val bare = small(lines(n)).pageCount
+            for (style in listOf("left:-999em", "left:100%;margin-left:200pt", "right:999em", "left:-999em;top:0")) {
+                val doc = small(lines(n) + """<h2 style="position:absolute;$style;margin-top:3em">The heading</h2>""")
+                assertEquals(bare, doc.pageCount, "$style after $n lines")
+                assertEquals(1, doc.pages.flatMap { it.readingOrder() }.count { it.text == "The heading" }, "$style after $n lines")
+            }
+        }
+    }
+
+    @Test
+    fun a_break_before_a_section_holds_when_a_hidden_heading_starts_it() {
+        val doc = small(lines(3) + """<div style="page-break-before:always"><h2 style="position:absolute;left:-999em">The heading</h2><p>Next.</p></div>""")
+        assertEquals(2, doc.pageCount)
+        assertEquals(listOf("The heading", "Next."), doc.pages[1].readingOrder().map { it.text })
+    }
+
+    @Test
+    fun text_for_screen_readers_opens_no_page() {
+        val note = "A long description of the picture above, in many words for those who do not see it on the page."
+        val box = "width:1px;height:1px;overflow:hidden"
+        for (style in listOf(box, "position:absolute;$box", "position:absolute;margin:-1px;clip:rect(0,0,0,0);$box", "height:0;overflow:hidden")) {
+            for (n in listOf(5, 13, 30)) {
+                val bare = small(lines(n)).pageCount
+                val doc = small(lines(n) + """<div style="$style">$note</div>""")
+                assertEquals(bare, doc.pageCount, "$style after $n lines")
+                assertEquals(note, doc.pages.flatMap { it.readingOrder() }.first { "description" in it.text }.text, style)
+            }
+        }
+    }
+
+    @Test
+    fun a_static_box_does_not_hide_an_absolute_one_that_it_does_not_contain() {
+        // The containing block of the note is the page, so the box of 30 points does not cut it (CSS Overflow 3, 3).
+        fun doc(around: String) = small("""<div style="overflow:hidden;height:30pt;$around"><p>inside</p><div style="position:absolute;top:400pt">visible</div></div><p>after</p>""")
+        fun shown(doc: EpubDocument) = doc.pages.map { page -> RecordingCanvas().also { page.renderTo(it) }.calls.filterIsInstance<RecordingCanvas.Call.Glyphs>().joinToString("") { it.text } }
+        val free = doc("")
+        assertEquals(2, free.pageCount)
+        assertTrue("visible" in shown(free)[1], "${shown(free)}")
+        // A box that contains it does.
+        assertEquals(1, doc("position:relative").pageCount)
+    }
+
+    @Test
+    fun the_overflow_of_the_body_cuts_no_text() {
+        val text = "<div>" + lines(60) + "</div>"
+        val bare = small(text).pageCount
+        assertTrue(bare > 2)
+        val doc = small("<style>html,body{height:100%;overflow:hidden}</style>$text")
+        assertEquals(bare, doc.pageCount)
+        assertTrue("line 60" in doc.pages.last().readingOrder().joinToString("|") { it.text })
+    }
 }

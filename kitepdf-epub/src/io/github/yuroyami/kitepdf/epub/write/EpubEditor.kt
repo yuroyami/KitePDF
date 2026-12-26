@@ -240,9 +240,9 @@ public class EpubEditor internal constructor(internal val changes: BookChanges) 
         require(book.itemAt(path) != null && path in book.zip) { "The book has no file called $path" }
         require(book.chapters().none { it.shown.path == path || it.named.path == path }) { "$path is a chapter. Call removeChapter" }
         require(path != changes.contents.navPath && path != changes.contents.ncxPath) { "$path is the contents, which a book must have" }
-        Unlinker(book).run(listOf(EpubPaths.nameOf(path))) { home, use -> EpubPaths.resolve(home, use.url) == path }
+        Unlinker(book).run(listOf(EpubPaths.nameOf(path))) { home, use -> book.resolve(home, use.url) == path }
         changes.contents.prune { it.substringBefore('#') == path }
-        for (e in book.metadata.element.childrenNamed("link")) if (e["href"]?.let { EpubPaths.resolve(book.opfPath, it) } == path) e.remove(ownLine = true)
+        for (e in book.metadata.element.childrenNamed("link")) if (e["href"]?.let { book.resolve(book.opfPath, it) } == path) e.remove(ownLine = true)
         book.dropFile(path)
     }
 

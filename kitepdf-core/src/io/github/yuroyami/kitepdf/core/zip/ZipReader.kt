@@ -45,8 +45,12 @@ private data class ZipLimits(val maxEntryBytes: Int, val maxEntries: Int)
  * stops at 2 GB; one built on a [KiteByteSource] holds only the central directory and the entry
  * it is reading, so the archive can be larger than the heap.
  *
- * A damaged or ambiguous archive (two entries with one name, for example) opens as an empty one,
- * and an entry that cannot be read reads as null. Nothing here throws after construction.
+ * A name that no entry has finds the one entry whose name differs only in case, since books made on a
+ * file system that ignores case get it wrong (EPUB 3.3, 4.2.3). Of two entries with one name the last
+ * counts, as an archive that a tool appended to means it.
+ *
+ * A damaged archive opens as an empty one, and an entry that cannot be read reads as null. Nothing
+ * here throws after construction.
  *
  * CRC mismatches are lenient by default: [read] hands the bytes back and logs, because half a
  * broken book beats no book. Pass `strictCrc` to get null instead, or call [verify] to ask.
@@ -111,7 +115,7 @@ public class ZipReader private constructor(
                 maxEntries = this@ZipReader.maxEntries
                 // Names are looked up, never written to disk, so an odd name is no danger here.
                 rejectUnsafeNames = false
-                rejectDuplicateNames = true
+                rejectDuplicateNames = false
             }
             nameDecoder = ArchiveNameDecoder.UTF8_OR_CP437
             crcPolicy = CrcPolicy.LENIENT
@@ -119,18 +123,43 @@ public class ZipReader private constructor(
         },
     )
 
+    /**
+     * The names that more than one entry has. [read] gives the last of them, and another program may
+     * show the first, so what is checked of such a file need not be what is shown.
+     */
+    public var repeatedNames: Set<String> = emptySet()
+        private set
+
     // A source that fails mid-read leaves the archive as unreadable as a truncated file would.
     private val entries: Map<String, ArchiveEntry> = lock.withLock {
-        runCatching { reader.entries().associateBy { it.name } }.getOrElse { emptyMap() }
+        runCatching {
+            val all = reader.entries()
+            all.associateBy { it.name }.also { byName ->
+                if (byName.size < all.size) {
+                    val twice = all.groupBy { it.name }.filterValues { it.size > 1 }.keys
+                    repeatedNames = twice
+                    kiteWarn { "zip: the archive lists '${diagnosticName(twice.first())}' more than once" + (if (twice.size > 1) " and ${twice.size - 1} other names too" else "") + "; the last entry counts" }
+                }
+            }
+        }.getOrElse { emptyMap() }
     }
+
+    /** The one name of [entries] for each name in lower case, or null for several. */
+    private val byLowerCase: Map<String, String?> by lazy {
+        val out = HashMap<String, String?>()
+        for (name in entries.keys) name.lowercase().let { out[it] = if (it in out) null else name }
+        out
+    }
+
+    private fun find(name: String): ArchiveEntry? = entries[name] ?: byLowerCase[name.lowercase()]?.let(entries::get)
 
     /** Entry names, in central-directory order. */
     public val names: Set<String> get() = entries.keys
 
-    /** Header facts about [name], or null if absent. */
+    /** Header facts about [name], with the name as the archive spells it, or null if absent. */
     public fun entry(name: String): ZipEntryInfo? {
-        val e = entries[name] ?: return null
-        return ZipEntryInfo(name, e.zipMethod ?: 0, e.compressedSize, e.size, e.crc32 ?: -1L)
+        val e = find(name) ?: return null
+        return ZipEntryInfo(e.name, e.zipMethod ?: 0, e.compressedSize, e.size, e.crc32 ?: -1L)
     }
 
     /** Decompressed bytes of [name], or null if absent / unreadable. */
@@ -149,7 +178,7 @@ public class ZipReader private constructor(
      * CRC-32, so it reads a file's header without the rest of it.
      */
     public fun readPrefix(name: String, maxBytes: Int): ByteArray? {
-        val e = entries[name] ?: return null
+        val e = find(name) ?: return null
         if (maxBytes <= 0) return null
         val prefix = lock.withLock {
             runCatching { reader.readPrefix(e, minOf(maxBytes, maxEntryBytes)) }.getOrNull()
@@ -203,7 +232,7 @@ public class ZipReader private constructor(
     private class Body(val data: ByteArray, val crcOk: Boolean)
 
     private fun readBody(name: String): Body? {
-        val e = entries[name] ?: return null
+        val e = find(name) ?: return null
         return lock.withLock {
             crcMismatch = false
             val data = runCatching { reader.read(e) }.getOrNull()

@@ -4,6 +4,8 @@ import io.github.yuroyami.kitepdf.core.xml.KiteXmlNode
 
 import io.github.yuroyami.kitepdf.core.font.GsubGlyph
 import io.github.yuroyami.kitepdf.core.font.OpenTypeGsub
+import io.github.yuroyami.kitepdf.core.font.OpenTypeLanguage
+import io.github.yuroyami.kitepdf.core.font.OpenTypePositioning
 import io.github.yuroyami.kitepdf.svg.SvgImage
 
 import io.github.yuroyami.kitepdf.epub.css.ComputedStyle
@@ -34,6 +36,7 @@ import io.github.yuroyami.kitepdf.epub.css.GridStyle
 import io.github.yuroyami.kitepdf.epub.css.GridTrack
 import io.github.yuroyami.kitepdf.epub.css.GridTracks
 import io.github.yuroyami.kitepdf.epub.css.LineBreak
+import io.github.yuroyami.kitepdf.epub.css.NORMAL_LINE_HEIGHT
 import io.github.yuroyami.kitepdf.epub.css.ObjectFit
 import io.github.yuroyami.kitepdf.epub.css.GenericFont
 import io.github.yuroyami.kitepdf.epub.css.TextAlign
@@ -43,6 +46,7 @@ import io.github.yuroyami.kitepdf.core.text.Bidi
 import io.github.yuroyami.kitepdf.core.font.KiteFontFamily
 import io.github.yuroyami.kitepdf.core.font.FontSpec
 import io.github.yuroyami.kitepdf.core.font.TextGlyph
+import io.github.yuroyami.kitepdf.core.font.VerticalForms
 import io.github.yuroyami.kitepdf.core.render.KiteImageData
 import io.github.yuroyami.kitepdf.core.text.Hyphenator
 import io.github.yuroyami.kitepdf.core.KiteLineEnd
@@ -102,6 +106,8 @@ internal class BoxLayout(
      * `overflow-wrap` says (#1037), and a table wider than its room narrows its columns (#1038).
      */
     private val fitToWidth: Boolean = false,
+    /** False on a pre-paginated page, where a line's picture keeps the size it has whatever its line adds below it (#1196). */
+    private val inFlow: Boolean = true,
 ) {
     // CSS Text 3, 5.4: a UA hyphenates automatically only text whose language is known, so with none
     // `hyphens: auto` breaks at soft hyphens alone, as browsers do; English patterns broke German and
@@ -112,6 +118,39 @@ internal class BoxLayout(
     private fun penAdvance1000(face: EmbeddedFace, gid: Int, cp: Int, orientation: TextOrientation = TextOrientation.MIXED): Int =
         if (upright(cp, orientation)) face.advanceHeight1000(gid) ?: 1000
         else face.advance1000(gid)
+
+    /** The bold and oblique faces that this layout made, so that a face stays one face. */
+    private val syntheticFaces = HashMap<Triple<EmbeddedFace, Boolean, Boolean>, EmbeddedFace>()
+
+    /** [face], or the bold or oblique one made from it that the text of [run] asks for (CSS Fonts 4, 2.8; #1185). */
+    private fun synthesized(face: EmbeddedFace, run: InlineRun): EmbeddedFace {
+        val bold = run.fontWeight >= 600 && run.synthesis.weight
+        val oblique = run.italic && run.synthesis.style
+        if (!bold && !oblique) return face
+        return syntheticFaces.getOrPut(Triple(face, bold, oblique)) { face.synthesized(run.fontWeight, run.italic, bold, oblique) }
+    }
+
+    /** The glyphs of [localGid] by face, language and glyph. */
+    private val localGids = HashMap<Pair<EmbeddedFace, String>, HashMap<Int, Int>>()
+
+    /** The form that [face] has for the wide character [cp], glyph [gid], in [language], a BCP 47 tag, or [gid] (#1127). */
+    private fun localGid(face: EmbeddedFace, gid: Int, cp: Int, language: String): Int = localGids.getOrPut(face to language) { HashMap() }.getOrPut(gid) {
+        val gsub = face.gsub
+        val tag = OpenTypeLanguage.tagOf(language)
+        if (gsub == null || tag == null) gid else gsub.localForm(gid, TextShaper.script(intArrayOf(cp), gsub), tag) ?: gid
+    }
+
+    /** The glyphs of [verticalGid] by face. */
+    private val verticalGids = HashMap<EmbeddedFace, HashMap<Int, Int>>()
+
+    /**
+     * The glyph that upright [cp], glyph [gid] of [face], has in vertical text (CSS Writing Modes
+     * 3, 5.1.1; #1144): the font's own form under `vert`, or `vrt2` in a font that has only
+     * that, else its glyph for the vertical presentation form. Null when it has neither.
+     */
+    private fun verticalGid(face: EmbeddedFace, gid: Int, cp: Int): Int? = verticalGids.getOrPut(face) { HashMap() }.getOrPut(gid) {
+        face.gsub?.let { it.single("vert", gid) ?: it.single("vrt2", gid) } ?: VerticalForms.of(cp)?.let(face::gidFor) ?: 0
+    }.takeIf { it != 0 }
 
     /** Whether [cp] stands upright in this layout's text: vertical text, as [orientation] says (#508). */
     private fun upright(cp: Int, orientation: TextOrientation): Boolean = vertical && when (orientation) {
@@ -240,9 +279,7 @@ internal class BoxLayout(
         // parent's style, so shifting it too would apply the offset twice.
         if (box !is TextBlockBox && box.style.position == CssPosition.RELATIVE) {
             val s = box.style.placedIn(cbWidth, cbHeight)
-            // An over-constrained box in right-to-left text keeps its right offset (9.4.3).
-            val dx = (if (s.direction == Direction.RTL) null else s.leftPt) ?: s.rightPt?.let { -it } ?: s.leftPt ?: 0.0
-            val dy = s.topPt ?: s.bottomPt?.let { -it } ?: 0.0
+            val (dx, dy) = relativeOffset(s)
             if (dx != 0.0 || dy != 0.0) shiftSubtree(box, dx, dy)
         }
         when (box) {
@@ -256,6 +293,12 @@ internal class BoxLayout(
             is TextBlockBox -> for (ln in box.lines) for (b in ln.boxes) applyRelativeOffsets(b, cbWidth, cbHeight)
             else -> {}
         }
+    }
+
+    /** How far a relative box of [s] moves along its lines and across them. Over-constrained in right-to-left text, it keeps its right offset (CSS 2.1, 9.4.3). */
+    private fun relativeOffset(s: ComputedStyle): Pair<Double, Double> {
+        val dx = (if (s.direction == Direction.RTL) null else s.leftPt) ?: s.rightPt?.let { -it } ?: s.leftPt ?: 0.0
+        return dx to (s.topPt ?: s.bottomPt?.let { -it } ?: 0.0)
     }
 
     private fun shiftSubtree(box: LayoutBox, dx: Double, dy: Double) {
@@ -273,7 +316,7 @@ internal class BoxLayout(
     private fun moveLine(line: PositionedLine, dx: Double, dy: Double) {
         line.yTop += dy
         for (r in line.runs) r.x += dx
-        for (im in line.images) im.x += dx
+        for (im in line.images) { im.x += dx; im.frame?.let { it.x += dx; it.y += dy } }
         for (m in line.maths) m.x += dx
         for (b in line.blocks) shiftSubtree(b, dx, dy)
         for (a in line.asides) { a.x += dx; shiftSubtree(a.box, dx, dy) }
@@ -531,9 +574,17 @@ internal class BoxLayout(
             // content. Clipping would make following siblings (and the next spine)
             // overlap the overflow at pagination, silently losing book content
             // (html,body{height:100%} is everywhere in real EPUB CSS).
-            if (contentH < natural) contentH = natural
+            // A box that cuts what flows over and is no higher than a hairline shows no text in any
+            // reader: it holds words for screen readers, and keeps its height.
+            val hairline = s.clipsOverflow && contentH + verticalInsets(s) < HAIRLINE
+            if (contentH < natural && !hairline) contentH = natural
             forcedHeight?.let { contentH = maxOf(contentH, it - verticalInsets(s)) }
             box.borderBoxHeight = s.borderTop.effective + s.paddingTopPt + contentH + s.paddingBottomPt + s.borderBottom.effective
+            box.marker?.let { marker ->
+                firstLine(box)?.let { line ->
+                    markerRun(marker, s.fontSizePt, contentLeft, contentLeft + contentW, s.direction == Direction.RTL, box.markerColor)?.let { line.runs = listOf(it) + line.runs }
+                }
+            }
 
             if (ownCb != null) {
                 // The padding box, which is what CSS measures absolute insets against.
@@ -545,6 +596,14 @@ internal class BoxLayout(
                 flushAbs(ownCb)
             }
         }
+    }
+
+    /** The first line of [box] in normal flow, inside its blocks and tables, or null for none (#1214). */
+    private fun firstLine(box: LayoutBox): PositionedLine? = when (box) {
+        is TextBlockBox -> box.lines.firstOrNull()
+        is BlockBox -> if (box.style.outOfFlow) null else box.children.firstNotNullOfOrNull(::firstLine)
+        is TableBox -> if (box.style.outOfFlow) null else box.rows.firstNotNullOfOrNull { row -> row.cells.firstNotNullOfOrNull(::firstLine) }
+        else -> null
     }
 
     /** Place every queued out-of-flow box whose containing block is [cb]. */
@@ -810,11 +869,19 @@ internal class BoxLayout(
         laidCells = HashMap()
         // Each float in the text is laid out once, and the lines give it its place as they come to it.
         for (a in asides) if (a.box.style.cssFloat != CssFloat.NONE) a.float = layoutFloat(a.box, contentLeft, contentW, topY)
-        fun lay(runs: List<InlineRun>) =
-            layoutInline(runs, contentW, contentLeft, topY, box.style, box.marker, box.markerColor, box.pageStartOffset, asides)
         layoutAtoms(box.runs, contentW)
+        layoutTextLines(box, asides, contentLeft, contentW, topY)
+        laidCells = outerCells
+    }
+
+    /**
+     * Sets the lines of [box], whose floats and inline-blocks are laid out. It stands apart from
+     * [layoutTextBlock], whose frame each level of nested boxes keeps on the stack (#450).
+     */
+    private fun layoutTextLines(box: TextBlockBox, asides: List<Aside>, contentLeft: Double, contentW: Double, topY: Double) {
+        fun lay(runs: List<InlineRun>) =
+            layoutInline(runs, contentW, contentLeft, topY, box.style, box.marker, box.markerColor, box.pageStartOffset, asides, box.firstLineStyle)
         placeInWords(asides, box.runs)
-        textCuts = asides.filter { it.cutsWord }.map { it.at }
         val floatsAround = activeFloats.size
         var lines = lay(box.runs)
         // A nowrap run holds its line only while the line fits: past the content box of a
@@ -823,9 +890,12 @@ internal class BoxLayout(
             lines.any { overflows(it, contentLeft, contentW) }
         ) {
             while (activeFloats.size > floatsAround) activeFloats.removeAt(activeFloats.lastIndex)
-            lines = lay(box.runs.map { if (it.noWrap && it.box == null && it.block == null) it.copy(noWrap = false) else it })
+            lines = lay(
+                box.runs.map {
+                    if (it.noWrap && it.box == null && it.block == null) it.copy(noWrap = false, firstLine = it.firstLine?.copy(noWrap = false)) else it
+                },
+            )
         }
-        laidCells = outerCells
         textCuts = emptyList()
         if (asides.isNotEmpty()) hangAsides(box, asides, lines, contentLeft, contentW)
         lines.forEachIndexed { i, ln -> ln.owner = box; ln.ownerIndex = i }
@@ -843,7 +913,7 @@ internal class BoxLayout(
             val readAt = readingPlace(a, line)
             val x = xInLine(line, a.at, contentLeft, contentW, rtl, blocksAt)
             val readX = if (readAt == a.at) x else xInLine(line, readAt, contentLeft, contentW, rtl, blocksAt)
-            line.asides = line.asides + LineAside(a.box, readX, a.before, a.after)
+            line.asides = line.asides + LineAside(a.box, readX, a.before, a.after, leads = a.at == 0)
             if (a.box.style.cssFloat != CssFloat.NONE) continue
             // The static position of an absolute box: in the text for an inline one, below the text before it for a block (CSS 2.1, 10.3.7).
             if (a.box.style.fromLine) {
@@ -946,6 +1016,7 @@ internal class BoxLayout(
             a.before = if (joinsBefore && !a.box.spaceBefore) KiteLineEnd.NONE else KiteLineEnd.SPACE
             a.after = if (spaced || a.afterWord || a.at == end) KiteLineEnd.SPACE else KiteLineEnd.NONE
         }
+        textCuts = asides.filter { it.cutsWord }.map { it.at }
     }
 
     /**
@@ -986,7 +1057,10 @@ internal class BoxLayout(
         return if (rtl) line.runs.maxOfOrNull { it.x + it.paintWidth } ?: (contentLeft + contentW) else line.runs.minOfOrNull { it.x } ?: contentLeft
     }
 
-    private fun layoutImage(box: ImageBox, contentLeft: Double, contentW: Double, topY: Double, placed: ComputedStyle? = null) {
+    private fun layoutImage(box: ImageBox, contentLeft: Double, contentW: Double, topY: Double, placed: ComputedStyle? = null,
+        /** For a picture on a line, how far across the lines its border box may reach. */
+        lineRoom: Double? = null,
+    ) {
         val st = placed ?: box.style.within(contentW)
         val ew = st.pageWidthPt ?: st.attrWidth(box.attrWidth)
         val eh = st.pageHeightPt ?: st.attrHeight(box.attrHeight)
@@ -1015,7 +1089,9 @@ internal class BoxLayout(
                 // A frame keeps the room of a browser's frame unless it says otherwise (#40).
                 intrinsicW = EMBED_DEFAULT_WIDTH_PT; intrinsicH = EMBED_DEFAULT_HEIGHT_PT
             } else {
-                box.x = contentLeft; box.y = topY; box.borderBoxWidth = 0.0; box.borderBoxHeight = 0.0; return
+                box.x = contentLeft; box.y = topY; box.borderBoxWidth = 0.0; box.borderBoxHeight = 0.0
+                box.drawWidth = 0.0; box.drawHeight = 0.0
+                return
             }
         }
         val aspect = intrinsicH / intrinsicW
@@ -1029,7 +1105,7 @@ internal class BoxLayout(
         // CSS 2.1, 8.1: border and padding surround a replaced element's content too (#101).
         val inset = imageInset(st)
         val room = (contentW - mL - mR - inset.inlineStart - inset.inlineEnd).coerceAtLeast(1.0)
-        val blockRoom = (maxImageHeight - inset.blockStart - inset.blockEnd).coerceAtLeast(1.0)
+        val blockRoom = ((lineRoom ?: maxImageHeight) - inset.blockStart - inset.blockEnd).coerceAtLeast(1.0)
         // CSS Writing Modes 4, 7.2: replaced width/height remain physical in
         // vertical flow. Only their inline/block allocation swaps (#100).
         val physicalRoomW = if (vertical) blockRoom else room
@@ -1040,7 +1116,7 @@ internal class BoxLayout(
         // An SVG with a ratio and no size, and a media element, fill the room (#569).
         val natural = when {
             box.embed != null -> intrinsicW
-            svg != null -> if (svg.hasIntrinsicSize) svg.width * 0.75 else null
+            svg != null -> if (svg.hasIntrinsicSize || lineRoom != null) svg.width * 0.75 else null
             media == null && box.image != null -> intrinsicW * 0.75
             else -> null
         }
@@ -1463,7 +1539,7 @@ internal class BoxLayout(
         val cells = laidCells
         laidCells = HashMap()
         layoutAtoms(box.runs, FLEX_UNBOUNDED)
-        val lines = layoutInline(box.runs, FLEX_UNBOUNDED, 0.0, 0.0, box.style, box.marker, box.markerColor)
+        val lines = layoutInline(box.runs, FLEX_UNBOUNDED, 0.0, 0.0, box.style, box.marker, box.markerColor, firstLineStyle = box.firstLineStyle)
         laidCells = cells
         activeFloats = around
         var widest = 0.0
@@ -1471,7 +1547,7 @@ internal class BoxLayout(
             var lo = Double.MAX_VALUE
             var hi = -Double.MAX_VALUE
             for (r in ln.runs) { lo = minOf(lo, r.x); hi = maxOf(hi, r.x + r.paintWidth) }
-            for (im in ln.images) { lo = minOf(lo, im.x); hi = maxOf(hi, im.x + im.width) }
+            for (im in ln.images) { lo = minOf(lo, im.x - im.before); hi = maxOf(hi, im.x + (if (vertical) im.height else im.width) + im.after) }
             for (b in ln.blocks) { lo = minOf(lo, b.x - b.style.marginLeftPt); hi = maxOf(hi, b.x + b.borderBoxWidth + b.style.marginRightPt) }
             if (hi > lo) widest = maxOf(widest, hi - lo + if (i == 0) box.style.textIndentPt.coerceAtLeast(0.0) else 0.0)
         }
@@ -2044,7 +2120,7 @@ internal class BoxLayout(
         if (s.tableLayoutFixed) {
             fixedColumnWidths(box, cols, widths, target ?: availCells)
         } else {
-            autoColumnWidths(box, allCells, cols, widths, availCells, target)
+            autoColumnWidths(box, cols, widths, spacing, availCells, target)
         }
 
         // A reflowable page draws nothing past its content box, so a table wider than its room
@@ -2092,54 +2168,141 @@ internal class BoxLayout(
         }
     }
 
-    /** The default: measure every cell, then distribute the available width. */
+    /**
+     * What the columns of a table ask for before the table shares out its width (CSS 2.1, 17.5.2.2;
+     * CSS Tables 3, 4.1): the needs of their cells, a [share] of the table where a cell has a width in
+     * percent, and [fixed] where a cell or a `<col>` has one in points.
+     */
+    private class ColumnNeeds(cols: Int) {
+        val preferred = DoubleArray(cols)
+        val minimum = DoubleArray(cols)
+        val hard = DoubleArray(cols)
+        val share = DoubleArray(cols)
+        val fixed = BooleanArray(cols)
+
+        /** The widest width in points that a cell of the column asks for. */
+        val points = DoubleArray(cols)
+    }
+
+    private fun columnNeeds(box: TableBox, cols: Int, spacing: Double): ColumnNeeds {
+        val out = ColumnNeeds(cols)
+        val cells = box.rows.flatMap { it.cells }
+        // Single-column cells set the base; spanning cells top up their columns, narrower ones first.
+        for (cell in cells) if (cell.colspan == 1) {
+            val c = cell.gridCol
+            val needs = measureCell(cell)
+            out.minimum[c] = maxOf(out.minimum[c], needs.minimum)
+            out.hard[c] = maxOf(out.hard[c], needs.hard)
+            val share = cell.style.percents?.get("width")
+            val width = cell.style.widthPt
+            when {
+                share != null -> { out.share[c] = maxOf(out.share[c], share); out.preferred[c] = maxOf(out.preferred[c], needs.preferred) }
+                // The width of a cell is the wanted width of its column, and its longest word the least one (#1226).
+                width != null -> { out.fixed[c] = true; out.points[c] = maxOf(out.points[c], width + horizontalInsets(cell)) }
+                else -> out.preferred[c] = maxOf(out.preferred[c], needs.preferred)
+            }
+        }
+        // The width in points of one cell outweighs what the others hold on one line, but not their longest word.
+        for (c in 0 until cols) if (out.fixed[c] && out.share[c] == 0.0) out.preferred[c] = maxOf(out.points[c], out.minimum[c])
+        for (cell in cells.filter { it.colspan > 1 }.sortedBy { it.colspan }) {
+            val needs = measureCell(cell)
+            val gaps = spacing * (cell.colspan - 1)
+            val share = cell.style.percents?.get("width")
+            val width = if (share == null) cell.style.widthPt?.let { it + horizontalInsets(cell) } else null
+            spread(out.minimum, cell.gridCol, cell.colspan, needs.minimum - gaps)
+            spread(out.hard, cell.gridCol, cell.colspan, needs.hard - gaps)
+            val span = cell.gridCol until (cell.gridCol + cell.colspan).coerceAtMost(cols)
+            // What the cell wants past its columns goes to those without a width of their own.
+            val loose = span.filter { !out.fixed[it] }
+            val wanted = maxOf(width ?: needs.preferred, needs.minimum) - gaps
+            if (loose.isEmpty() || loose.size == span.count()) {
+                spread(out.preferred, cell.gridCol, cell.colspan, wanted)
+            } else {
+                val missing = wanted - span.sumOf { out.preferred[it] }
+                if (missing > 0.0) for (c in loose) out.preferred[c] += missing / loose.size
+            }
+            if (width != null && span.none { out.share[it] > 0.0 }) for (c in span) out.fixed[c] = true
+            if (share != null) {
+                // The share that the columns below do not have goes to those without one.
+                val open = span.filter { out.share[it] == 0.0 }
+                val left = share - span.sumOf { out.share[it] }
+                if (left > 0.0) for (c in open) out.share[c] = left / open.size
+            }
+        }
+        // <col>/<colgroup> widths pin their columns.
+        for ((c, w) in box.colWidths) if (c in 0 until cols) {
+            out.preferred[c] = w; out.minimum[c] = w; out.hard[c] = minOf(out.hard[c], w); out.fixed[c] = true; out.share[c] = 0.0
+        }
+        // Shares past the whole table count no more.
+        var given = 0.0
+        for (c in 0 until cols) {
+            out.share[c] = out.share[c].coerceAtMost((1.0 - given).coerceAtLeast(0.0))
+            given += out.share[c]
+            out.preferred[c] = maxOf(out.preferred[c], out.minimum[c])
+        }
+        return out
+    }
+
+    /** The width of all columns at which none of them wraps and each share is met, at most [room]. */
+    private fun preferredTotal(needs: ColumnNeeds, room: Double): Double {
+        var total = needs.preferred.sum()
+        val given = needs.share.sum()
+        if (given <= 0.0) return minOf(total, room)
+        for (c in needs.share.indices) if (needs.share[c] > 0.0) total = maxOf(total, needs.preferred[c] / needs.share[c])
+        val rest = needs.preferred.indices.sumOf { if (needs.share[it] > 0.0) 0.0 else needs.preferred[it] }
+        if (rest > 0.0) total = if (given < 1.0) maxOf(total, rest / (1.0 - given)) else room
+        return minOf(total, room)
+    }
+
+    /**
+     * The default: measure every cell, then share the width out (CSS Tables 3, 4.4). The columns
+     * grow in turn from their least widths: first those with a share of the table, then those with a
+     * width in points, then the others up to their text on one line. What is left goes to the columns
+     * that asked for no width. A picture gives way before a word does when even the least widths do
+     * not fit.
+     */
     private fun autoColumnWidths(
         box: TableBox,
-        allCells: List<BlockBox>,
         cols: Int,
         widths: DoubleArray,
+        spacing: Double,
         availCells: Double,
         target: Double?,
     ) {
-        // Column widths: single-column cells set the base; spanning cells top up their columns.
-        val colPref = DoubleArray(cols); val colMin = DoubleArray(cols)
-        for (cell in allCells) if (cell.colspan == 1) {
-            val needs = measureCell(cell)
-            val p = needs.preferred; val m = needs.hard
-            if (p > colPref[cell.gridCol]) colPref[cell.gridCol] = p
-            if (m > colMin[cell.gridCol]) colMin[cell.gridCol] = m
+        val needs = columnNeeds(box, cols, spacing)
+        val least = needs.minimum.sum()
+        val total = when {
+            target != null -> maxOf(target, if (least <= availCells) least else minOf(least, maxOf(needs.hard.sum(), availCells)))
+            else -> maxOf(preferredTotal(needs, availCells), minOf(least, maxOf(needs.hard.sum(), availCells)))
         }
-        for (cell in allCells) if (cell.colspan > 1) {
-            val needs = measureCell(cell)
-            val p = needs.preferred; val m = needs.hard
-            spread(colPref, cell.gridCol, cell.colspan, p)
-            spread(colMin, cell.gridCol, cell.colspan, m)
+        if (least > total) {
+            val firm = needs.hard.sum()
+            val soft = least - firm
+            for (c in 0 until cols) widths[c] = needs.hard[c] + if (soft > 0.0) (total - firm).coerceAtLeast(0.0) * (needs.minimum[c] - needs.hard[c]) / soft else 0.0
+            return
         }
-        // <col>/<colgroup> widths pin their columns before distribution.
-        for ((c, w) in box.colWidths) if (c in 0 until cols) { colPref[c] = w; colMin[c] = w }
-
-        val totalPref = colPref.sum(); val totalMin = colMin.sum()
-        when {
-            target != null && target > totalMin -> distribute(widths, colPref, colMin, target)
-            totalPref <= availCells -> for (c in 0 until cols) widths[c] = colPref[c]
-            totalMin <= availCells -> {
-                val slack = availCells - totalMin; val prefSlack = totalPref - totalMin
-                for (c in 0 until cols) widths[c] = colMin[c] + (if (prefSlack > 0) slack * (colPref[c] - colMin[c]) / prefSlack else slack / cols)
-            }
-            else -> for (c in 0 until cols) widths[c] = colMin[c]
+        val shared = DoubleArray(cols) { if (needs.share[it] > 0.0) maxOf(needs.share[it] * total, needs.minimum[it]) else needs.minimum[it] }
+        val specified = DoubleArray(cols) { if (needs.share[it] == 0.0 && needs.fixed[it]) needs.preferred[it] else shared[it] }
+        val full = DoubleArray(cols) { if (needs.share[it] == 0.0) needs.preferred[it] else shared[it] }
+        val steps = listOf(needs.minimum, shared, specified, full)
+        for (k in 1 until steps.size) {
+            val from = steps[k - 1]
+            val to = steps[k]
+            if (to.sum() < total) continue
+            val grown = to.sum() - from.sum()
+            val part = if (grown > 0.0) ((total - from.sum()) / grown).coerceIn(0.0, 1.0) else 0.0
+            for (c in 0 until cols) widths[c] = from[c] + (to[c] - from[c]) * part
+            return
         }
-        // Pins are hard: re-assert them after distribution and move the delta
-        // onto the unpinned columns (distribution slack must not leak into a
-        // pinned column).
-        val free = (0 until cols).filter { it !in box.colWidths }
-        if (box.colWidths.isNotEmpty()) {
-            var delta = 0.0
-            for ((c, w) in box.colWidths) if (c in 0 until cols) { delta += widths[c] - w; widths[c] = w }
-            if (free.isNotEmpty() && delta != 0.0) {
-                val add = delta / free.size
-                for (c in free) widths[c] = (widths[c] + add).coerceAtLeast(0.0)
-            }
-        }
+        // Room to spare: to the columns with no width of their own, by what they hold, then to the others.
+        val spare = total - full.sum()
+        val open = (0 until cols).filter { needs.share[it] == 0.0 && !needs.fixed[it] }
+            .ifEmpty { (0 until cols).filter { needs.share[it] == 0.0 && it !in box.colWidths } }
+            .ifEmpty { (0 until cols).filter { needs.share[it] > 0.0 } }
+            .ifEmpty { (0 until cols).toList() }
+        val weight = open.sumOf { full[it] }
+        for (c in 0 until cols) widths[c] = full[c]
+        for (c in open) widths[c] += if (weight > 0.0) spare * full[c] / weight else spare / open.size
     }
 
     /** Place rows and cells once the column widths are settled. */
@@ -2180,7 +2343,9 @@ internal class BoxLayout(
         // speaker's name, and a play's acts wrapped a letter to a line (CSS 2.1, 17.5.2; #838).
         for (cell in allCells) {
             val span = spanWidth(cell.gridCol, cell.colspan)
-            layoutBlock(cell, tContentLeft + colX[cell.gridCol], span, tContentTop, forcedWidth = span)
+            // The first column of a right-to-left table is at the right (CSS 2.1, 17.5; #1222).
+            val x = if (s.direction == Direction.RTL) tableW - colX[cell.gridCol] - span else colX[cell.gridCol]
+            layoutBlock(cell, tContentLeft + x, span, tContentTop, forcedWidth = span)
         }
         // Row heights: single-row cells set the base; rowspan cells top up their last spanned row.
         val rowHeight = DoubleArray(rowCount)
@@ -2230,15 +2395,6 @@ internal class BoxLayout(
         if (total > cur) { val add = (total - cur) / (end - start); for (c in start until end) arr[c] += add }
     }
 
-    private fun distribute(widths: DoubleArray, pref: DoubleArray, min: DoubleArray, target: Double) {
-        val sumMin = min.sum(); val prefSlack = pref.sum() - sumMin; val slack = target - sumMin
-        for (c in widths.indices) widths[c] = min[c] + when {
-            slack <= 0 -> 0.0
-            prefSlack > 0 -> slack * (pref[c] - min[c]) / prefSlack
-            else -> slack / widths.size
-        }
-    }
-
     /**
      * What a box asks for across: [preferred] with nothing wrapped, [minimum] with every break taken,
      * and [hard], the part of the minimum that words need, since a picture shrinks to the room it gets.
@@ -2258,8 +2414,13 @@ internal class BoxLayout(
     private fun measureContent(box: LayoutBox): Needs = measured[box] ?: freshNeeds(box).also { measured[box] = it }
 
     private fun freshNeeds(box: LayoutBox): Needs = when (box) {
-        // A share of a width that is not known yet counts as no indent (CSS Text 3, 7.1).
-        is TextBlockBox -> measureRuns(box.runs, if (box.style.percents?.containsKey("text-indent") == true) 0.0 else box.style.textIndentPt.coerceAtLeast(0.0))
+        is TextBlockBox -> {
+            // A share of a width that is not known yet counts as no indent (CSS Text 3, 7.1).
+            val indent = if (box.style.percents?.containsKey("text-indent") == true) 0.0 else box.style.textIndentPt.coerceAtLeast(0.0)
+            val all = measureRuns(box.runs, box.style, indent)
+            // The first line may be longer or wider in its own style (#1188).
+            box.firstLineStyle?.let { first -> all.max(measureRuns(box.runs.map { it.firstLine ?: it }, first, indent)) } ?: all
+        }
         is BlockBox -> {
             val row = box.style.display == Display.FLEX && box.style.flex.row
             var flow = Needs.NONE
@@ -2297,9 +2458,13 @@ internal class BoxLayout(
 
     /** The needs of a picture's border box: its own size, down to nothing when it has to shrink. */
     private fun measurePicture(box: ImageBox): Needs {
-        if (box.style.percents?.containsKey("width") == true) {
+        val s = box.style
+        val share = s.percents?.containsKey("width") == true
+        val shareAtMost = s.percents?.containsKey("max-width") == true
+        if (share || shareAtMost) {
             // A share of a width that is not known yet counts as auto, and as nothing for the least width (CSS Sizing 3, 5.2.1).
-            layoutImage(box, 0.0, pageCb.width, 0.0, box.style.copy(widthPt = null, percents = null, borderBox = null))
+            val own = s.copy(widthPt = s.widthPt.takeIf { !share }, maxWidthPt = s.maxWidthPt.takeIf { !shareAtMost }, percents = null, borderBox = s.borderBox.takeIf { !share })
+            layoutImage(box, 0.0, pageCb.width, 0.0, own)
             return Needs(box.borderBoxWidth, 0.0, 0.0)
         }
         val width = maxContentWidth(box, pageCb.width)
@@ -2313,23 +2478,10 @@ internal class BoxLayout(
         val spacing = if (s.borderCollapse) 0.0 else s.borderSpacingPt.coerceAtLeast(0.0)
         val sides = horizontalInsets(s) + horizontalMargins(box) + spacing * (cols + 1)
         if (cols == 0) return Needs.NONE.plus(sides)
-        val pref = DoubleArray(cols)
-        val min = DoubleArray(cols)
-        val cells = box.rows.flatMap { it.cells }
-        for (cell in cells) if (cell.colspan == 1) {
-            val needs = measureCell(cell)
-            pref[cell.gridCol] = maxOf(pref[cell.gridCol], needs.preferred)
-            min[cell.gridCol] = maxOf(min[cell.gridCol], needs.hard)
-        }
-        for (cell in cells) if (cell.colspan > 1) {
-            val needs = measureCell(cell)
-            spread(pref, cell.gridCol, cell.colspan, needs.preferred)
-            spread(min, cell.gridCol, cell.colspan, needs.hard)
-        }
-        for ((c, w) in box.colWidths) if (c in 0 until cols) { pref[c] = w; min[c] = w }
-        val least = min.sum()
+        val needs = columnNeeds(box, cols, spacing)
+        val least = needs.minimum.sum()
         val width = if (s.percents?.containsKey("width") == true) null else s.widthPt?.let { (it - spacing * (cols + 1)).coerceAtLeast(0.0) }
-        return Needs(maxOf(width ?: pref.sum(), least), maxOf(width ?: 0.0, least), least).plus(sides)
+        return Needs(maxOf(width ?: preferredTotal(needs, pageCb.width), least), maxOf(width ?: 0.0, least), needs.hard.sum()).plus(sides)
     }
 
     /**
@@ -2338,7 +2490,8 @@ internal class BoxLayout(
      * letter before; a sentence of them was one word, so an inline-block of Japanese text was as
      * wide as its longest sentence and ran off a narrow page. [indent] stands before the first line.
      */
-    private fun measureRuns(runs: List<InlineRun>, indent: Double): Needs {
+    private fun measureRuns(runs: List<InlineRun>, style: ComputedStyle, indent: Double): Needs {
+        val unhyphenated = if (style.hyphensAuto) style.copy(hyphensAuto = false) else style
         // What is left to stand before the next thing on the first line.
         var lead = indent
         var line = 0.0; var maxLine = 0.0; var maxWord = 0.0
@@ -2354,22 +2507,16 @@ internal class BoxLayout(
         val text = ArrayList<InlineRun>()
         fun measureText() {
             if (text.isEmpty()) return
-            for (tok in tokenize(text, hyphensAuto = false, contentW = room)) when (tok) {
+            for (tok in tokenize(text, unhyphenated, contentW = room)) when (tok) {
                 is Token.Break -> endLine()
                 is Token.PageStart -> {}
                 is Token.Space -> space += tok.width
                 is Token.Word -> {
                     add(tok.width)
-                    // A line may break after a soft hyphen, and with break-all after any letter.
-                    val cuts = if (tok.breakAll) (1 until tok.cells.size).toList() else tok.hyphenPoints
-                    var from = 0
-                    for (cut in cuts + tok.cells.size) {
-                        if (cut <= from || cut > tok.cells.size) continue
-                        val hyphen = if (tok.breakAll || cut == tok.cells.size) 0.0 else hyphenWidth(tok.cells[cut - 1])
-                        maxWord = maxOf(maxWord, tok.cells.subList(from, cut).sumOf { it.width + it.padBefore + it.padAfter } + hyphen + lead)
-                        lead = 0.0
-                        from = cut
-                    }
+                    // A line may break after a dash and a soft hyphen, and with break-all after any letter.
+                    if (tok.breakAll) tok.cells.forEach { maxWord = maxOf(maxWord, it.width + it.padBefore + it.padAfter + lead); lead = 0.0 }
+                    else maxWord = maxOf(maxWord, longestPart(tok, lead))
+                    lead = 0.0
                 }
             }
             text.clear()
@@ -2383,11 +2530,14 @@ internal class BoxLayout(
             // An inline-block that holds blocks is one unit as wide as its content and its sides (#840).
             val block = run.block
             when {
-                run.imageSrc != null -> {
+                run.picture != null -> {
                     measureText()
-                    val w = inlinePicture(run, room, Double.MAX_VALUE)?.let { if (vertical) it.height else it.width } ?: continue
+                    val box = run.picture
+                    val m = inlinePicture(box, room, Double.MAX_VALUE, run.fontSizePt, withoutShares(box.style)) ?: continue
+                    val w = box.borderBoxWidth + m.marginLeft + m.marginRight
                     add(w)
-                    maxPicture = maxOf(maxPicture, w + lead)
+                    // A share of a width that is not known yet counts as nothing for the least width (CSS Sizing 3, 5.2.1).
+                    if (box.style.percents?.let { "width" in it || "max-width" in it } != true) maxPicture = maxOf(maxPicture, w + lead)
                     lead = 0.0
                 }
                 run.math != null -> {
@@ -2465,13 +2615,13 @@ internal class BoxLayout(
     private fun layoutInline(
         runs: List<InlineRun>, contentW: Double, contentLeft: Double, topY: Double,
         style: ComputedStyle, marker: String?, markerColor: CssColor,
-        pageStartOffset: Int? = null, asides: List<Aside> = emptyList(),
+        pageStartOffset: Int? = null, asides: List<Aside> = emptyList(), firstLineStyle: ComputedStyle? = null,
     ): List<PositionedLine> {
         val around = activeFloats.size
         var heights: List<Double> = emptyList()
         var passes = 0
         while (true) {
-            val lines = layoutLines(runs, contentW, contentLeft, topY, style, marker, markerColor, pageStartOffset, heights, asides)
+            val lines = layoutLines(runs, contentW, contentLeft, topY, style, marker, markerColor, pageStartOffset, heights, asides, firstLineStyle)
             if (activeFloats.isEmpty() || passes == MAX_FLOAT_PASSES || lines.all { it.insetsHold }) return lines
             passes++
             heights = lines.map { it.height }
@@ -2482,37 +2632,37 @@ internal class BoxLayout(
     /** The height of the line that holds some cells, its baseline from its top, and where its inline-blocks stand (CSS 2.1, 10.8). */
     private class LineBox(val height: Double, val ascent: Double, val boxes: Map<Any, BoxMetrics>)
 
-    /** The [LineBox] of [cells] in a block of [style] [contentW] wide. It lifts the text in an inline-block to where the block stands. */
-    private fun lineBox(cells: List<Cell>, style: ComputedStyle, contentW: Double): LineBox {
+    /** The [LineBox] of [cells] in a block of [style] [contentW] wide, whose line is no lower than [strut] says. It lifts the text in an inline-block to where the block stands. */
+    private fun lineBox(cells: List<Cell>, style: ComputedStyle, contentW: Double, strut: ComputedStyle): LineBox {
         // An inline-block's content sits in a line of its own inside the box, and only the box's
         // margin box stands in this line (CSS 2.1, 10.8; #840).
-        val own = if (vertical || cells.none { it.box != null || it.block != null }) cells else cells.filter { it.box == null && it.block == null }
-        val maxFs = own.maxOfOrNull { it.fontSize }?.takeIf { it > 0.0 } ?: style.fontSizePt
-        // A line carrying ruby grows by the reading's ascent: the base text
-        // drops within the line so the overlay fits inside the line box.
-        val rubyBaseFs = cells.filter { it.rubyGroup >= 0 }.maxOfOrNull { it.fontSize } ?: 0.0
-        // Emphasis marks make room as ruby does: over the line, or under it (CSS Text Decoration 3, 3.3, #508).
-        val marked = cells.filter { it.emphasis != null && takesMark(it.cp) }
-        val marksOver = marked.filter { marksOver(it) }.maxOfOrNull { it.fontSize * EMPHASIS_SIZE * 0.8 } ?: 0.0
-        val marksUnder = marked.filter { !marksOver(it) }.maxOfOrNull { it.fontSize * EMPHASIS_SIZE } ?: 0.0
-        val rubyExtra = rubyBaseFs * RUBY_SIZE * 0.8 + marksOver
-        val textHeight = (style.lineHeightPt ?: maxFs * 1.4) * lineHeightScale
-        // CSS 2.1, 10.8.1: the text's ascent A and descent D, from its face or 0.8 and 0.2 em,
-        // and the leading L = line-height - (A + D) split in two around them, so the baseline
-        // sits at L/2 + A below the top of the line box (#852).
-        val textCells = own.filter { it.fontSize > 0.0 && it.imageWidth == 0.0 && it.imageHeight == 0.0 && it.math == null }
-        val a = textCells.maxOfOrNull { (it.face?.ascentEm ?: DEFAULT_ASCENT) * it.fontSize } ?: (maxFs * DEFAULT_ASCENT)
-        val d = textCells.maxOfOrNull { (it.face?.descentEm ?: DEFAULT_DESCENT) * it.fontSize } ?: (maxFs * DEFAULT_DESCENT)
-        var lineHeight = textHeight + rubyExtra + marksUnder
-        // A vertical column centres its glyphs on the central baseline, and keeps its own placement.
-        var ascent = (if (vertical) maxFs * DEFAULT_ASCENT else (textHeight - (a + d)) / 2 + a) + rubyExtra
-        // An inline image grows the line: its bottom sits on the baseline,
-        // so the ascent must cover the image height (descent unchanged).
-        val imgH = own.maxOfOrNull { if (vertical) it.imageWidth else it.imageHeight } ?: 0.0
-        if (imgH > ascent) {
-            lineHeight += imgH - ascent
-            ascent = imgH
+        val own = when {
+            cells.none { it.box != null || it.block != null || it.picture != null } -> cells
+            else -> cells.filter { it.box == null && it.block == null && it.picture == null }
         }
+        // How far the readings and the emphasis marks reach over the baseline, and under it. They
+        // take the leading of the line first, and it grows by what does not fit there (CSS Ruby 1,
+        // 3.4, and CSS Text Decoration 3, 3.3; #508, #1383).
+        var reachOver = 0.0
+        var reachUnder = 0.0
+        val topOfEm = if (vertical) UPRIGHT_CENTER + 0.5 else DEFAULT_ASCENT
+        for (c in cells) {
+            val read = c.rubyGroup >= 0
+            val mark = if (c.emphasis != null && takesMark(c.cp)) c.fontSize * EMPHASIS_SIZE else 0.0
+            if (!read && mark == 0.0) continue
+            // A reading and a mark stand on the em box of their base, each as high as its own ascent.
+            if (read) reachOver = maxOf(reachOver, c.shift + c.fontSize * (DEFAULT_ASCENT + RUBY_SIZE * topOfEm))
+            if (mark > 0.0 && marksOver(c)) {
+                val base = c.fontSize * (topOfEm + if (read) RUBY_SIZE else 0.0)
+                reachOver = maxOf(reachOver, c.shift + base + mark * if (vertical) 1.0 else DEFAULT_ASCENT)
+            } else if (mark > 0.0) reachUnder = maxOf(reachUnder, c.fontSize * DEFAULT_DESCENT + mark - c.shift)
+        }
+        // CSS 2.1, 10.8.1: the line holds the inline box of the block, the strut, and that of
+        // each inline element on it, as high as their line heights (#1213), and the baseline
+        // sits half of the leading and the ascent below its top (#852).
+        val text = lineExtent(own, strut)
+        var ascent = maxOf(text.above, reachOver)
+        var lineHeight = ascent + maxOf(text.below, reachUnder)
         // A formula grows the line by its height above the baseline and its depth below it (#32).
         val mathAscent = own.maxOfOrNull { it.math?.ascent ?: 0.0 } ?: 0.0
         val mathDescent = own.maxOfOrNull { it.math?.descent ?: 0.0 } ?: 0.0
@@ -2523,27 +2673,32 @@ internal class BoxLayout(
         if (mathDescent > lineHeight - ascent) lineHeight = ascent + mathDescent
         // Each inline-block's margin box, placed by its vertical-align (CSS 2.1, 10.8 and 10.8.1; #840).
         val boxes = if (own === cells) emptyMap() else boxMetrics(cells, contentW)
-        if (boxes.isNotEmpty()) {
-            var below = lineHeight - ascent
+        // The inline elements that stand at the top or the bottom of the line, once it has its height (10.8.1; #1204).
+        val hung = own.mapNotNullTo(LinkedHashSet()) { hungSpan(it.span) }
+        if (boxes.isNotEmpty() || hung.isNotEmpty()) {
+            var under = lineHeight - ascent
             for (m in boxes.values) {
-                m.raise = when (m.style.verticalAlign) {
-                    CssVAlign.SUPER -> m.style.fontSizePt * 0.33
-                    CssVAlign.SUB -> -m.style.fontSizePt * 0.16
-                    // The box's midpoint on the parent's baseline plus half its x-height, taken as half an em.
-                    CssVAlign.MIDDLE -> style.fontSizePt * X_HEIGHT / 2 - (m.up - m.down) / 2
-                    CssVAlign.TOP, CssVAlign.BOTTOM -> continue
-                    CssVAlign.BASELINE -> 0.0
-                }
+                if (m.style.verticalAlign == CssVAlign.TOP || m.style.verticalAlign == CssVAlign.BOTTOM) continue
+                m.raise = m.lift + raiseIn(m, style)
                 ascent = maxOf(ascent, m.up + m.raise)
-                below = maxOf(below, m.down - m.raise)
+                under = maxOf(under, m.down - m.raise)
             }
-            lineHeight = ascent + below
+            lineHeight = ascent + under
             // A box aligned to the line's top or bottom grows the line away from that edge, once
             // the boxes on the baseline have set its height.
             for (m in boxes.values) when (m.style.verticalAlign) {
                 CssVAlign.TOP -> lineHeight = maxOf(lineHeight, m.up + m.down)
                 CssVAlign.BOTTOM -> if (m.up + m.down > lineHeight) { ascent += m.up + m.down - lineHeight; lineHeight = m.up + m.down }
                 else -> {}
+            }
+            for (span in hung) {
+                val extent = extentOf(span.style)
+                val height = extent.above + extent.below
+                if (height > lineHeight) { if (span.style.verticalAlign == CssVAlign.BOTTOM) ascent += height - lineHeight; lineHeight = height }
+            }
+            for (c in own) hungSpan(c.span)?.let { span ->
+                val extent = extentOf(span.style)
+                c.shift += if (span.style.verticalAlign == CssVAlign.TOP) ascent - extent.above else ascent - lineHeight + extent.below
             }
             for (m in boxes.values) when (m.style.verticalAlign) {
                 CssVAlign.TOP -> m.raise = ascent - m.up
@@ -2553,12 +2708,15 @@ internal class BoxLayout(
             // The box's content moves with it: its text, images and decorations.
             for (c in cells) c.box?.let { b -> boxes[b]?.let { c.shift += it.raise } }
         }
+        for (c in cells) c.shift += offsetOf(c.span, contentW).second
         return LineBox(lineHeight, ascent, boxes)
     }
     private fun layoutLines(
         runs: List<InlineRun>, contentW: Double, contentLeft: Double, topY: Double,
         style: ComputedStyle, marker: String?, markerColor: CssColor,
         pageStartOffset: Int?, heights: List<Double>, asides: List<Aside>,
+        /** The style of the first line, which then sets the [InlineRun.firstLine] of [runs] (CSS 2.1, 5.12.1; #1188). */
+        firstLineStyle: ComputedStyle?,
     ): List<PositionedLine> {
         val preserve = style.whiteSpace != WhiteSpaceMode.NORMAL && style.whiteSpace != WhiteSpaceMode.NOWRAP
         // A percentage indent is of the block's width, which is the width of its lines here (CSS 2.1, 16.1; #838).
@@ -2627,9 +2785,10 @@ internal class BoxLayout(
                 dropFloat(float, contentLeft, contentW, topOf(i))
             } else below += float
         }
+        var strutOfFirst = style
         fun ended(i: Int, cells: List<Cell>) {
             insets += insetsFor(i)
-            boxed += lineBox(cells, style, contentW)
+            boxed += lineBox(cells, style, contentW, strut = if (i == 0) strutOfFirst else style)
             for (f in below) dropFloat(f, contentLeft, contentW, topOf(i) + heightOf(i))
             below.clear()
         }
@@ -2639,8 +2798,16 @@ internal class BoxLayout(
         }
         val ends = ArrayList<KiteLineEnd>()
         val readerStarts = HashMap<Int, Int>()
+        val levels = bidiLevels(runs, baseLevel)
+        val tokens = tokenize(runs, style, contentW, levels, inlineImageRoom(style), pageStartOffset, asides)
+        // The first line breaks as if the whole block had its style, and the text after it goes on in the block's own.
+        val firstLine = if (firstLineStyle == null) null else tokenize(
+            runs.map { it.firstLine ?: it }, firstLineStyle.copy(hyphensAuto = style.hyphensAuto), contentW, levels, inlineImageRoom(style), pageStartOffset,
+        ).takeIf { it.size == tokens.size }
+        if (firstLine != null) strutOfFirst = firstLineStyle!!
         val cellLines = wrap(
-            tokenize(runs, style.hyphensAuto, contentW, bidiLevels(runs, baseLevel), inlineImageRoom(style), pageStartOffset, asides), contentW, preserve, availAt,
+            tokens, contentW, preserve, availAt,
+            firstLine = firstLine,
             // Negative (hanging) indents keep today's behaviour: only a
             // positive indent eats into the first line's budget.
             firstLineIndent = textIndent.coerceAtLeast(0.0),
@@ -2715,7 +2882,13 @@ internal class BoxLayout(
             // its baseline lifted as its vertical-align says (CSS 2.1, 10.8.1; #840).
             for ((x, b) in blocks) {
                 val m = boxes.getValue(b)
-                shiftSubtree(b, x + m.marginLeft - b.x, y + ascent - m.raise - m.above - b.y)
+                val top = if (b.style.flow == WritingMode.VERTICAL_LR) y + lineHeight - ascent + m.raise - m.below else y + ascent - m.raise - m.above
+                shiftSubtree(b, x + m.marginLeft - b.x, top - b.y)
+            }
+            // The painted box of a picture stands where its image does; the lines of vertical-lr have their over side at their end.
+            for (im in images) im.frame?.let { frame ->
+                val under = im.rise - if (vertical && frame.style.flow == WritingMode.VERTICAL_LR) imageInset(frame.style).blockStart else imageInset(frame.style).blockEnd
+                frame.y = if (frame.style.flow == WritingMode.VERTICAL_LR) y + lineHeight - ascent + under else y + ascent - under - frame.borderBoxHeight
             }
             out.add(PositionedLine(placed, y, lineHeight, ascent, images, lengths[i], ends[i], maths, starts[i], blocks.map { it.second }, origins = origins).also {
                 it.readerPageStart = i in readerStarts
@@ -2724,7 +2897,8 @@ internal class BoxLayout(
         }
         if (out.isEmpty()) {
             val h = (style.lineHeightPt ?: style.fontSizePt * 1.4) * lineHeightScale
-            out.add(PositionedLine(emptyList(), topY, h, style.fontSizePt * 0.8))
+            val own = marker?.let { markerRun(it, style.fontSizePt, contentLeft, contentLeft + contentW, rtl, markerColor) }
+            out.add(PositionedLine(listOfNotNull(own), topY, h, style.fontSizePt * 0.8))
         }
         return out
     }
@@ -2736,8 +2910,8 @@ internal class BoxLayout(
      * inline image stands for U+FFFC.
      */
     private fun bidiLevels(runs: List<InlineRun>, baseLevel: Int): List<IntArray>? {
-        if (baseLevel == 0 && runs.none { it.imageSrc == null && reorders(it.text) || it.bidi.isNotEmpty() }) return null
-        val out = runs.map { IntArray(if (it.imageSrc != null) 1 else it.text.length) { baseLevel } }
+        if (baseLevel == 0 && runs.none { it.picture == null && reorders(it.text) || it.bidi.isNotEmpty() }) return null
+        val out = runs.map { IntArray(if (it.picture != null) 1 else it.text.length) { baseLevel } }
         val cps = ArrayList<Int>()
         val owners = ArrayList<Long>()
         fun resolve() {
@@ -2769,7 +2943,7 @@ internal class BoxLayout(
             if (!run.hardBreak) enter(run.bidi)
             when {
                 run.hardBreak -> { resolve(); open = emptyList() }
-                run.imageSrc != null -> { cps += 0xFFFC; owners += r.toLong() shl 32 }
+                run.picture != null -> { cps += 0xFFFC; owners += r.toLong() shl 32 }
                 else -> {
                     var at = 0
                     while (at < run.text.length) {
@@ -2887,7 +3061,55 @@ internal class BoxLayout(
     /** True when no break may fall between [prev] and [cp]: they make one grapheme cluster. */
     private fun tiedToPrevious(prev: Int, cp: Int): Boolean =
         Normalizer.isMark(cp) || cp == 0x200D || prev == 0x200D || cp == 0x200C ||
-            cp in 0xFE00..0xFE0F || cp in 0xE0100..0xE01EF || cp in 0x1F3FB..0x1F3FF || cp in 0xE0020..0xE007F
+            cp in 0xFE00..0xFE0F || cp in 0xE0100..0xE01EF || cp in 0x1F3FB..0x1F3FF || cp in 0xE0020..0xE007F ||
+            jamoJoin(prev, cp)
+
+    /** Whether two conjoining jamo, or a syllable and a jamo, belong to one syllable (UAX #29, GB6 to GB8; #1118). */
+    private fun jamoJoin(prev: Int, cp: Int): Boolean {
+        val vowel = cp in 0x1160..0x11A7 || cp in 0xD7B0..0xD7C6
+        val tail = cp in 0x11A8..0x11FF || cp in 0xD7CB..0xD7FB
+        return when (prev) {
+            in 0x1100..0x115F, in 0xA960..0xA97C -> vowel || cp in 0x1100..0x115F || cp in 0xA960..0xA97C || cp in 0xAC00..0xD7A3
+            in 0x1160..0x11A7, in 0xD7B0..0xD7C6 -> vowel || tail
+            in 0xAC00..0xD7A3 -> tail || (vowel && (prev - 0xAC00) % 28 == 0)
+            in 0x11A8..0x11FF, in 0xD7CB..0xD7FB -> tail
+            else -> false
+        }
+    }
+
+    /** The one character that [cluster] composes into, such as a syllable of jamo or a kana and its voicing mark, or null. */
+    private fun composed(cluster: IntArray): Int? {
+        var cps = TextShaper.composeHangul(cluster) { true }?.codePoints ?: cluster
+        while (cps.size > 1) {
+            val joined = Normalizer.composition(cps[0], cps[1]) ?: return null
+            cps = intArrayOf(joined) + cps.copyOfRange(2, cps.size)
+        }
+        return cps.singleOrNull()
+    }
+
+    /**
+     * Whether a line may break between [prev] and [cp] because one of them is a hyphen or a dash
+     * that the author wrote (UAX #14; #1120): after a hyphen that no digit follows and that starts
+     * no word (LB20a, LB25), after an en dash, and on both sides of an em dash (class B2). Not at a
+     * quotation mark (LB19), nor before a mark that ends a clause (LB13). [first] when nothing but
+     * dashes comes before [cp] in its word.
+     */
+    private fun breaksAtDash(prev: Int, cp: Int, first: Boolean): Boolean {
+        val after = when (CharText.of(cp).let { if (it.length == 1) it[0].category else CharCategory.OTHER_LETTER }) {
+            CharCategory.DECIMAL_DIGIT_NUMBER -> prev != '-'.code && prev != 0x2010
+            CharCategory.UPPERCASE_LETTER, CharCategory.LOWERCASE_LETTER, CharCategory.TITLECASE_LETTER, CharCategory.MODIFIER_LETTER,
+            CharCategory.OTHER_LETTER, CharCategory.LETTER_NUMBER, CharCategory.OTHER_NUMBER, CharCategory.OTHER_SYMBOL,
+            CharCategory.START_PUNCTUATION,
+            -> true
+            else -> false
+        }
+        return when {
+            cp in EM_DASHES -> prev !in EM_DASHES && prev !in NO_BREAK_AFTER && !isGap(prev) && prev != 0x2011 && prev != 0x2060
+            prev in EM_DASHES -> after
+            prev in HYPHENS -> after && !(first && (prev == '-'.code || prev == 0x2010))
+            else -> false
+        }
+    }
 
     /**
      * Line content width (trailing spaces excluded, as they hang) + interior word separator count
@@ -2919,7 +3141,7 @@ internal class BoxLayout(
     }
 
     /** A cell that paints an image rather than a glyph, or a remote one whose page paints it once it lands (#38). */
-    private val Cell.isImage: Boolean get() = imageHeight > 0.0 && (image != null || svgImage != null || isRemoteUrl(imageZipPath))
+    private val Cell.isImage: Boolean get() = picture != null
 
     private class Cell(
         // The character of the cell, as a code point: a character outside the BMP is one cell (#319).
@@ -2931,7 +3153,7 @@ internal class BoxLayout(
         // GPOS mark attachment offset in font design units (0 for non-marks).
         var glyphXOffset: Double = 0.0, var glyphYOffset: Double = 0.0,
         // Ruby: the group id + reading shared by every cell of one <ruby> base.
-        val rubyGroup: Int = -1, val rubyText: String? = null, val rubyVisible: Boolean = true,
+        val rubyGroup: Int = -1, val rubyText: String? = null, val rubyShown: List<Boolean>? = null,
         // Link target when inside <a href> (see InlineRun.href).
         val href: String? = null,
         // The pronunciation of the element the character belongs to (see InlineRun.speech).
@@ -2945,13 +3167,8 @@ internal class BoxLayout(
         // `imageWidth` is what the image actually draws at.
         val imageWidth: Double = 0.0,
         val imageHeight: Double = 0.0,
-        val image: KiteImageData? = null,
-        val svgImage: SvgImage? = null,
+        val picture: ImageBox? = null,
         val imageAlt: String? = null,
-        val imageObjectFit: ObjectFit = ObjectFit.FILL,
-        val imageSmooth: Boolean = true,
-        // The image's file in the archive; empty for an <svg> written in the chapter.
-        val imageZipPath: String = "",
         // A formula cell (cp = U+FFFC): its layout and what the reading order says for it (#32).
         val math: MathBox? = null,
         val mathText: String = "",
@@ -2961,6 +3178,8 @@ internal class BoxLayout(
         var ligComponent: Int = 0,
         // The text of a cell that stands for several characters, such as a ligature; null means [cp].
         var text: String? = null,
+        // The cells of the characters that a ligature joined, which a line break inside it shapes again (#1113).
+        var parts: List<Cell>? = null,
         // A hidden default ignorable, such as a ZWJ: it draws nothing and takes no advance.
         var invisible: Boolean = false,
         // Envelope padding when the reading is wider than its base (pt). Only the
@@ -2973,8 +3192,10 @@ internal class BoxLayout(
         val backgroundColor: CssColor? = null,
         // The inline-block this cell is inside, which lays out as one unit (#840).
         val box: InlineBox? = null,
+        // The inline element the cell belongs to, when it has a size or a place of its own (#1204, #1213).
+        val span: InlineSpan? = null,
         // An inline-block that holds blocks (cp = U+FFFC), laid out as its own block formatting
-        // context, and where its margin box stands around its baseline (#840).
+        // context, and where its margin box, or a picture's, stands around its baseline (#840).
         val block: BlockBox? = null,
         val atom: BoxMetrics? = null,
         // The bidi level of the character, from [bidiLevels]; odd for right to left.
@@ -2994,6 +3215,92 @@ internal class BoxLayout(
     /** A tate-chu-yoko composition's glyphs at their own advances across the column, in [face] or the generic font. */
     private class Combined(val glyphs: List<TextGlyph>, val face: EmbeddedFace?)
 
+    /**
+     * A place where a line may break inside a word: before the cell [at], or, when a ligature
+     * covers it, after the first [inside] characters of that cell (#1113). [hyphen] when the
+     * layout draws a hyphen there, as at a soft hyphen and not at a dash of the author (#1120).
+     * [language] is that of the word, for the two parts of a ligature.
+     */
+    private class BreakPoint(val at: Int, val inside: Int, val hyphen: Boolean, val language: String?)
+
+    /** How many characters [c] stands for: 0 for a later glyph of a cluster. */
+    private fun charsOf(c: Cell): Int = c.text?.let(::codePointCount) ?: 1
+
+    /** The break point after the first [chars] characters of [cells], or null where the cells do not come apart. */
+    private fun breakPoint(cells: List<Cell>, chars: Int, hyphen: Boolean, language: String?): BreakPoint? {
+        var before = 0
+        for ((k, c) in cells.withIndex()) {
+            val n = charsOf(c)
+            if (n == 0) continue
+            if (before == chars) return if (k > 0) BreakPoint(k, 0, hyphen, language) else null
+            if (chars < before + n) return if (c.parts?.size == n) BreakPoint(k, chars - before, hyphen, language) else null
+            before += n
+        }
+        return null
+    }
+
+    /** [cells] before and after [point]. The two parts of a ligature are shaped on their own, as browsers do. */
+    private fun splitAt(cells: List<Cell>, point: BreakPoint): Pair<List<Cell>, List<Cell>> {
+        val ligature = cells[point.at]
+        val parts = ligature.parts
+        if (point.inside == 0 || parts == null) return cells.subList(0, point.at) to cells.subList(point.at, cells.size)
+        fun shaped(from: Int, to: Int): List<Cell> {
+            val out = parts.subList(from, to).mapTo(ArrayList()) { likeCell(it, it.gid, it.kernAfter1000).also { c -> c.src = it.src } }
+            shapeWord(out, point.language)
+            positionWord(out, point.language)
+            return out
+        }
+        val head = shaped(0, point.inside)
+        val tail = shaped(point.inside, parts.size)
+        head.first().padBefore = ligature.padBefore
+        tail.last().padAfter = ligature.padAfter
+        return (cells.subList(0, point.at) + head) to (tail + cells.subList(point.at + 1, cells.size))
+    }
+
+    /** Those of [points] of [cells] that lie after its first cells, [head], as places of the cells [rest] that follow them. */
+    private fun pointsAfter(points: List<BreakPoint>, cells: List<Cell>, head: List<Cell>, rest: List<Cell>): List<BreakPoint> {
+        if (points.isEmpty()) return points
+        val out = ArrayList<BreakPoint>(points.size)
+        // The points are in order, so one walk over the cells finds the places of all of them.
+        var chars = -head.sumOf(::charsOf)
+        var from = 0
+        var at = 0
+        var before = 0
+        for (p in points) {
+            while (from < p.at) chars += charsOf(cells[from++])
+            val place = chars + p.inside
+            if (place <= 0) continue
+            while (at < rest.size) {
+                val n = charsOf(rest[at])
+                if (n > 0 && place < before + n) break
+                before += n
+                at++
+            }
+            if (at == rest.size) break
+            val inside = place - before
+            if (inside == 0 && at > 0 || inside > 0 && rest[at].parts?.size == charsOf(rest[at])) out += BreakPoint(at, inside, p.hyphen, p.language)
+        }
+        return out
+    }
+
+    private fun widthOf(cells: List<Cell>): Double = cells.sumOf { it.width + it.padBefore + it.padAfter }
+
+    /** The width of the longest part of [word] that no line break divides, with [lead] points before the first part. */
+    private fun longestPart(word: Token.Word, lead: Double): Double {
+        var cells = word.cells
+        var points = word.breaks
+        var longest = 0.0
+        var before = lead
+        while (true) {
+            val p = points.firstOrNull() ?: return maxOf(longest, before + widthOf(cells))
+            val (head, tail) = splitAt(cells, p)
+            longest = maxOf(longest, before + widthOf(head) + if (p.hyphen) hyphenWidth(head.last()) else 0.0)
+            points = pointsAfter(points.drop(1), cells, head, tail)
+            cells = tail
+            before = 0.0
+        }
+    }
+
     private sealed class Token {
         /**
          * [overflowWrap]: the word may break between two characters when it cannot fit a line of
@@ -3003,7 +3310,7 @@ internal class BoxLayout(
         class Word(
             val cells: List<Cell>,
             val width: Double,
-            val hyphenPoints: List<Int> = emptyList(),
+            val breaks: List<BreakPoint> = emptyList(),
             val overflowWrap: Boolean = false,
             val breakAll: Boolean = false,
             /** The `line-break` of the word's text, which says where [breakAll] may break it (#508). */
@@ -3028,42 +3335,40 @@ internal class BoxLayout(
      * the baseline, so its line is the image plus the part of the line box below the baseline.
      */
     private fun inlineImageRoom(style: ComputedStyle): Double {
-        if (maxImageHeight == Double.MAX_VALUE) return Double.MAX_VALUE
+        if (maxImageHeight == Double.MAX_VALUE || !inFlow) return maxImageHeight
         val lineHeight = (style.lineHeightPt ?: style.fontSizePt * 1.4) * lineHeightScale
         val below = (lineHeight - style.fontSizePt * 0.8).coerceAtLeast(0.0)
         return (maxImageHeight - below).coerceAtLeast(1.0)
     }
 
-    /** A picture of a text line at its physical size, or null when it has no picture to show. */
-    private class InlinePicture(val width: Double, val height: Double, val image: KiteImageData?, val svg: SvgImage?)
+    /** This style with every size that is a share of an unknown width left out, as an intrinsic size reads it (CSS Sizing 3, 5.2.1). */
+    private fun withoutShares(s: ComputedStyle): ComputedStyle {
+        val p = s.percents ?: return s
+        fun kept(name: String, v: Double?): Double? = v.takeIf { name !in p }
+        return s.copy(
+            widthPt = kept("width", s.widthPt), minWidthPt = kept("min-width", s.minWidthPt), maxWidthPt = kept("max-width", s.maxWidthPt),
+            percents = null,
+            borderBox = s.borderBox?.run { copy(width = kept("width", width), minWidth = kept("min-width", minWidth), maxWidth = kept("max-width", maxWidth)) },
+        )
+    }
 
-    /** The picture of [run], sized for a line [contentW] long and at most [imageRoom] across the lines. */
-    private fun inlinePicture(run: InlineRun, contentW: Double, imageRoom: Double): InlinePicture? {
-        val src = run.imageSrc ?: return null
-        // A remote picture sized on both sides keeps its room without its bytes (#38).
-        val cssW = run.imageCssW
-        val cssH = run.imageCssH
-        val remoteBox = run.imageSvg == null && isRemoteUrl(src) && cssW != null && cssH != null && cssW > 0.0 && cssH > 0.0
-        val svg = run.imageSvg ?: if (!remoteBox && isSvg(src)) loadSvg(src) else null
-        val img = if (svg == null && !remoteBox) loadImage(src) else null
-        val iw: Double; val ih: Double
-        when {
-            remoteBox && cssW != null && cssH != null -> { iw = cssW; ih = cssH }
-            svg != null && svg.width > 0 && svg.height > 0 -> { iw = svg.width; ih = svg.height }
-            img != null && img.width > 0 && img.height > 0 -> { iw = img.width.toDouble(); ih = img.height.toDouble() }
-            else -> return null
-        }
-        var w = cssW ?: cssH?.let { it * iw / ih } ?: (iw * 0.75)
-        var h = cssH ?: (w * ih / iw)
-        if (vertical) {
-            if (h > contentW) { w *= contentW / h; h = contentW }
-            if (w > maxImageHeight) { h *= maxImageHeight / w; w = maxImageHeight }
-        } else {
-            if (w > contentW) { h *= contentW / w; w = contentW }
-            // The block axis gets a budget too, so a tall image is scaled to the page (#426).
-            if (h > imageRoom) { w *= imageRoom / h; h = imageRoom }
-        }
-        return InlinePicture(w, h, img, svg)
+    /**
+     * Sizes [box], a picture on a line [contentW] long, at most [imageRoom] across the lines, as a
+     * block picture is sized (CSS 2.1, 10.4 and 10.7; #1203), and measures its margin box, whose
+     * under edge stands on the baseline (10.8.1). Null when it has no picture to show.
+     */
+    private fun inlinePicture(
+        box: ImageBox, contentW: Double, imageRoom: Double, parentFontSize: Double,
+        style: ComputedStyle = if (boxContainingWidth(contentW) > 0.0) box.style.within(contentW) else withoutShares(box.style),
+    ): BoxMetrics? {
+        val over = if (style.flow == WritingMode.VERTICAL_LR) style.marginBottomPt else style.marginTopPt
+        val under = if (style.flow == WritingMode.VERTICAL_LR) style.marginTopPt else style.marginBottomPt
+        layoutImage(box, 0.0, contentW, 0.0, style, lineRoom = if (imageRoom == Double.MAX_VALUE) imageRoom else imageRoom - over - under)
+        if (box.drawWidth <= 0.0 || box.drawHeight <= 0.0) return null
+        return BoxMetrics(
+            style, above = box.borderBoxHeight, below = 0.0, marginTop = over, marginBottom = under,
+            marginLeft = style.marginLeftPt, marginRight = style.marginRightPt, parentFontSize = parentFontSize,
+        )
     }
 
     /**
@@ -3075,7 +3380,7 @@ internal class BoxLayout(
     private fun combinedCell(run: InlineRun, text: String, face: EmbeddedFace?, spec: FontSpec, shift: Double, level: Int, src: Int): Cell {
         val fs = run.fontSizePt
         val cps = codePointsOf(text)
-        val f = face?.let { own -> own.takeIf { cps.all { own.gidFor(it) != 0 } } ?: fonts.coveringAll(cps) }
+        val f = face?.let { own -> own.takeIf { cps.all { own.gidFor(it) != 0 } } ?: fonts.coveringAll(cps)?.let { synthesized(it, run) } }
         val glyphs = cps.map { cp ->
             if (f == null) glyph(cp, spec)
             else f.gidFor(cp).let { gid -> TextGlyph(0, 1, gid, CharText.of(cp), f.advance1000(gid).toDouble(), f.outline(gid), cp == ' '.code) }
@@ -3084,16 +3389,17 @@ internal class BoxLayout(
         return Cell(
             0xFFFC, fs + spacing * fs / 1000.0, fs, spec, run.ink, shift, run.underline,
             kernAfter1000 = spacing,
-            rubyGroup = run.rubyGroup, rubyText = run.rubyText, rubyVisible = run.rubyVisible, href = run.href, speech = run.speech, ids = run.ids,
+            rubyGroup = run.rubyGroup, rubyText = run.rubyText, rubyShown = run.rubyShown, href = run.href, speech = run.speech, ids = run.ids,
             element = run.element, text = text,
-            lineThrough = run.lineThrough, overline = run.overline, emphasis = run.emphasis, backgroundColor = run.backgroundColor, visible = run.visible, box = run.box,
+            lineThrough = run.lineThrough, overline = run.overline, emphasis = run.emphasis, backgroundColor = run.backgroundColor, visible = run.visible, span = run.span, box = run.box,
             level = level, src = src, combined = Combined(glyphs, f),
         )
     }
 
     private fun tokenize(
         runs: List<InlineRun>,
-        hyphensAuto: Boolean,
+        /** The style of the block that holds the text. */
+        style: ComputedStyle,
         contentW: Double = Double.MAX_VALUE,
         levels: List<IntArray>? = null,
         imageRoom: Double = Double.MAX_VALUE,
@@ -3104,6 +3410,8 @@ internal class BoxLayout(
         var word = ArrayList<Cell>()
         var wordW = 0.0
         var softHyphens = ArrayList<Int>()
+        // Where a line may break in the word at a dash that the author wrote (#1120).
+        var dashes = ArrayList<Int>()
         // Whether a run that the word's characters come from lets it break anywhere (#574).
         var wordWraps = false
         // Whether a run that the word's characters come from lets a line break between its letters (#508).
@@ -3125,24 +3433,22 @@ internal class BoxLayout(
         var srcAt = 0
         fun endWord() {
             if (word.isNotEmpty()) {
-                // Letters stood upright one per em neither join nor kern (#508).
-                val stacked = word.any { uprightOnlyByStyle(it.cp, it.orientation) }
-                val ligated = !stacked && shapeWord(word) // GSUB: joining forms, ligatures, contextual substitutions
-                val attachments = positionMarks(word, wordLang)   // GPOS mark-to-base attachment
-                if (!stacked) kernWord(word)
-                if (!stacked) placeWord(word, wordLang, attachments) // GPOS single, cursive and contextual positioning (#877)
-                // Skip hyphenation when a ligature collapsed cells (soft-hyphen indices
-                // + the reconstructed word text would no longer line up), and for ruby
-                // bases (a hyphen inside a ruby-annotated base is never wanted).
                 val isRuby = word.first().rubyGroup >= 0
-                // break-all applies no hyphenation (CSS Text 3, 5.2).
-                // Nor does a word that a nowrap run keeps on one line (#845).
-                val pts = if (ligated || isRuby || wordBreaksAll || wordNoWrap) emptyList() else {
-                    val s = LinkedHashSet(softHyphens)
+                // The places where a line may break, by the characters before them, and whether a hyphen is
+                // drawn there. A ruby base has none, and break-all applies no hyphenation (CSS Text 3,
+                // 5.2). Nor does a word that a nowrap run keeps on one line (#845).
+                val places = if (isRuby || wordBreaksAll || wordNoWrap) emptyList() else {
+                    val at = LinkedHashMap<Int, Boolean>()
+                    softHyphens.associateWithTo(at) { true }
                     val h = if (wordLangSet && wordLang != null) Hyphenator.forLanguage(wordLang) else hyphenator
-                    if (hyphensAuto && h != null) s.addAll(hyphenPoints(word, h))
-                    s.sorted()
+                    if (style.hyphensAuto && h != null) hyphenPoints(word, h).associateWithTo(at) { true }
+                    dashes.associateWithTo(at) { false }
+                    at.entries.map { (k, hyphen) -> word.subList(0, k).sumOf(::charsOf) to hyphen }.sortedBy { it.first }
                 }
+                // Letters stood upright one per em neither join nor kern (#508).
+                if (word.none { uprightOnlyByStyle(it.cp, it.orientation) }) shapeWord(word, wordLang)
+                positionWord(word, wordLang)
+                val pts = places.mapNotNull { (chars, hyphen) -> breakPoint(word, chars, hyphen, wordLang) }
                 // A reading wider than its base pads the base's envelope
                 // symmetrically so the overlay never collides with neighbours.
                 if (isRuby) {
@@ -3165,13 +3471,13 @@ internal class BoxLayout(
                 if (last is Token.Word && last.cells.isNotEmpty() && isOpener(last.cells.last().cp, last.lineBreak)) {
                     tokens[tokens.lastIndex] =
                         Token.Word(
-                            last.cells + word, last.width + w, pts.map { it + last.cells.size },
+                            last.cells + word, last.width + w, pts.map { BreakPoint(it.at + last.cells.size, it.inside, it.hyphen, it.language) },
                             last.overflowWrap || wordWraps, last.breakAll || wordBreaksAll, wordLineBreak,
                         )
                 } else {
                     tokens.add(Token.Word(word, w, pts, wordWraps, wordBreaksAll, wordLineBreak))
                 }
-                word = ArrayList(); wordW = 0.0; softHyphens = ArrayList(); wordWraps = false; wordBreaksAll = false
+                word = ArrayList(); wordW = 0.0; softHyphens = ArrayList(); dashes = ArrayList(); wordWraps = false; wordBreaksAll = false
                 wordNoWrap = false; wordLang = null; wordLangSet = false
                 wordLineBreak = LineBreak.AUTO
             }
@@ -3192,18 +3498,19 @@ internal class BoxLayout(
             // width/height (or the HTML attributes, both already in points),
             // else the intrinsic pixel size at 0.75pt/px, capped to the
             // content width. Undecodable images are skipped like block ones.
-            if (run.imageSrc != null) {
+            if (run.picture != null) {
                 endWord()
                 val src = srcAt
                 srcAt += codePointCount(run.text)
-                val picture = inlinePicture(run, contentW, imageRoom) ?: continue
-                val inlineSize = if (vertical) picture.height else picture.width
+                val picture = run.picture ?: continue
+                val metrics = inlinePicture(picture, contentW, imageRoom, run.fontSizePt) ?: continue
+                metrics.lift = raiseOf(run.span, run.box?.style ?: style)
+                val inlineSize = metrics.marginLeft + picture.borderBoxWidth + metrics.marginRight
                 val cell = Cell(
                     0xFFFC, inlineSize, run.fontSizePt, fontSpec(run.family, run.bold, run.italic),
                     run.ink, 0.0, null, visible = run.visible,
-                    href = run.href, element = run.element, imageWidth = picture.width, imageHeight = picture.height, image = picture.image, svgImage = picture.svg,
-                    imageAlt = run.imageAlt, imageObjectFit = run.imageObjectFit, imageSmooth = run.imageSmooth, imageZipPath = run.imageSrc,
-                    box = run.box, level = levelsOfRun?.get(0) ?: 0, src = src,
+                    href = run.href, element = run.element, imageWidth = picture.drawWidth, imageHeight = picture.drawHeight, picture = picture, atom = metrics,
+                    imageAlt = run.imageAlt, span = run.span, box = run.box, level = levelsOfRun?.get(0) ?: 0, src = src,
                 )
                 tokens.add(Token.Word(listOf(cell), inlineSize))
                 continue
@@ -3215,6 +3522,7 @@ internal class BoxLayout(
                 val src = srcAt
                 srcAt += codePointCount(run.text)
                 val cell = blockCell(block, run, contentW, levelsOfRun?.get(0) ?: 0, src)
+                cell.atom?.lift = raiseOf(run.span, run.box?.style ?: style)
                 tokens.add(Token.Word(listOf(cell), cell.width))
                 continue
             }
@@ -3229,7 +3537,7 @@ internal class BoxLayout(
                         listOf(
                             Cell(
                                 0xFFFC, box.width, run.fontSizePt, fontSpec(run.family, run.bold, run.italic), run.ink, 0.0, null, visible = run.visible,
-                                href = run.href, element = run.element, math = box, mathText = run.math.readingText,
+                                href = run.href, speech = run.speech, ids = run.ids, element = run.element, math = box, mathText = run.math.readingText,
                                 level = levelsOfRun?.get(0) ?: 0, src = src,
                             ),
                         ),
@@ -3242,24 +3550,19 @@ internal class BoxLayout(
             // group must stay one unbreakable token with a single overlay.
             if (word.isNotEmpty() && word.last().rubyGroup != run.rubyGroup) endWord()
             val fs = run.fontSizePt
-            val shift = when (run.valign) {
-                CssVAlign.SUPER -> fs * 0.33
-                CssVAlign.SUB -> -fs * 0.16
-                // TOP/MIDDLE/BOTTOM are cell alignments, not inline shifts.
-                else -> 0.0
-            }
+            val shift = raiseOf(run.span, run.box?.style ?: style)
             val spec = fontSpec(run.family, run.bold, run.italic)
             val firstChar = run.text.firstOrNull()?.code ?: -1
             // CSS Fonts 4, 5.2 by weight, and the face whose unicode-range holds the run's first character (#929).
-            val face = run.fontFamilyNames.firstNotNullOfOrNull { fonts.match(it, run.fontWeight, run.italic, firstChar) }
-                ?: run.fontFamilyNames.firstNotNullOfOrNull { fonts.match(it, run.fontWeight, run.italic) }
+            val face = (run.fontFamilyNames.firstNotNullOfOrNull { fonts.match(it, run.fontWeight, run.italic, firstChar) }
+                ?: run.fontFamilyNames.firstNotNullOfOrNull { fonts.match(it, run.fontWeight, run.italic) })?.let { synthesized(it, run) }
             // Tate-chu-yoko: the text of one element, which may come as several runs, is one cell an
             // em long down the column, set as an ideograph is between its neighbours. A space or a
             // line break at either end of it is dropped (#508).
             if (vertical && run.combineGroup >= 0) {
                 var end = r
                 while (end + 1 < runs.size && runs[end + 1].combineGroup == run.combineGroup &&
-                    !runs[end + 1].hardBreak && runs[end + 1].imageSrc == null && runs[end + 1].math == null
+                    !runs[end + 1].hardBreak && runs[end + 1].picture == null && runs[end + 1].math == null
                 ) end++
                 val all = buildString { for (k in r..end) append(runs[k].text) }
                 val lead = all.length - all.trimStart(' ', '\n', '\r').length
@@ -3294,7 +3597,7 @@ internal class BoxLayout(
                     val g0 = face?.gidFor(cp) ?: 0
                     val s = if (g0 != 0) face!!.substSingle("smcp", g0) else 0
                     if (g0 != 0 && s != g0) smcpGid = s
-                    else { c = CaseMapping.uppercase(cp); cellFs = fs * SMALL_CAPS_SCALE }
+                    else if (run.synthesis.smallCaps) { c = CaseMapping.uppercase(cp); cellFs = fs * SMALL_CAPS_SCALE }
                 }
                 // Per-glyph fallback: a codepoint missing from the matched face
                 // (cmap -> gid 0, `.notdef`) must not paint tofu. Try any other
@@ -3308,28 +3611,34 @@ internal class BoxLayout(
                     // A character outside the face's unicode-range goes to the face of the family
                     // list that has it in range, before any other fallback (CSS Fonts 4, 4.5; #929).
                     !face.inRange(c) -> run.fontFamilyNames.firstNotNullOfOrNull { fonts.match(it, run.fontWeight, run.italic, c) }
-                        ?.takeIf { it.gidFor(c) != 0 } ?: fonts.fallbackFor(c, run.bold, run.italic)
+                        ?.takeIf { it.gidFor(c) != 0 }.let { it ?: fonts.fallbackFor(c, run.bold, run.italic) }?.let { synthesized(it, run) }
                     face.gidFor(c) != 0 -> face
                     // A variation selector stays with its base's face, so the word shapes as one and
                     // the selector picks the base's variant glyph there (#914).
                     TextShaper.isVariationSelector(c) -> face
-                    else -> fonts.fallbackFor(c, run.bold, run.italic)
+                    else -> fonts.fallbackFor(c, run.bold, run.italic)?.let { synthesized(it, run) }
                 }
                 val cell = if (f != null) {
-                    val gid = if (smcpGid >= 0) smcpGid else f.gidFor(c)
-                    Cell(c, penAdvance1000(f, gid, c, run.textOrientation) * cellFs / 1000.0, cellFs, spec, run.ink, shift, run.underline, f, gid,
-                        rubyGroup = run.rubyGroup, rubyText = run.rubyText, rubyVisible = run.rubyVisible, href = run.href, speech = run.speech, ids = run.ids,
+                    var gid = if (smcpGid >= 0) smcpGid else f.gidFor(c)
+                    if (run.language != null && run.rubyGroup < 0 && FontMetrics.isWide(c)) gid = localGid(f, gid, c, run.language)
+                    var orientation = run.textOrientation
+                    if (upright(c, orientation)) {
+                        val form = verticalGid(f, gid, c)
+                        if (form != null) gid = form else if (orientation == TextOrientation.MIXED && turnsWithoutForm(c)) orientation = TextOrientation.SIDEWAYS
+                    }
+                    Cell(c, penAdvance1000(f, gid, c, orientation) * cellFs / 1000.0, cellFs, spec, run.ink, shift, run.underline, f, gid,
+                        rubyGroup = run.rubyGroup, rubyText = run.rubyText, rubyShown = run.rubyShown, href = run.href, speech = run.speech, ids = run.ids,
                         element = run.element,
-                        lineThrough = run.lineThrough, overline = run.overline, emphasis = run.emphasis, backgroundColor = run.backgroundColor, visible = run.visible, box = run.box, level = level, src = src,
-                        orientation = run.textOrientation)
+                        lineThrough = run.lineThrough, overline = run.overline, emphasis = run.emphasis, backgroundColor = run.backgroundColor, visible = run.visible, span = run.span, box = run.box, level = level, src = src,
+                        orientation = orientation)
                 } else {
                     // An upright letter of the generic font takes one em down the column (#508).
                     val advance = if (uprightOnlyByStyle(c, run.textOrientation)) cellFs
                     else FontMetrics.advancePt(c, cellFs, run.bold, run.italic, run.family)
                     Cell(c, advance, cellFs, spec, run.ink, shift, run.underline,
-                        rubyGroup = run.rubyGroup, rubyText = run.rubyText, rubyVisible = run.rubyVisible, href = run.href, speech = run.speech, ids = run.ids,
+                        rubyGroup = run.rubyGroup, rubyText = run.rubyText, rubyShown = run.rubyShown, href = run.href, speech = run.speech, ids = run.ids,
                         element = run.element,
-                        lineThrough = run.lineThrough, overline = run.overline, emphasis = run.emphasis, backgroundColor = run.backgroundColor, visible = run.visible, box = run.box, level = level, src = src,
+                        lineThrough = run.lineThrough, overline = run.overline, emphasis = run.emphasis, backgroundColor = run.backgroundColor, visible = run.visible, span = run.span, box = run.box, level = level, src = src,
                         orientation = run.textOrientation)
                 }
                 // letter-spacing: added to every glyph advance, kept in sync
@@ -3357,9 +3666,9 @@ internal class BoxLayout(
                 val spacing = run.letterSpacingPt + if (isWordSeparator(cp)) run.wordSpacingPt else 0.0
                 return Cell(
                     cp, w + spacing, fs, spec, run.ink, shift, run.underline, face, face?.gidFor(' '.code) ?: -1,
-                    rubyGroup = run.rubyGroup, rubyText = run.rubyText, rubyVisible = run.rubyVisible, href = run.href, speech = run.speech, ids = run.ids,
+                    rubyGroup = run.rubyGroup, rubyText = run.rubyText, rubyShown = run.rubyShown, href = run.href, speech = run.speech, ids = run.ids,
                     element = run.element,
-                    lineThrough = run.lineThrough, overline = run.overline, emphasis = run.emphasis, backgroundColor = run.backgroundColor, visible = run.visible, box = run.box, level = level, src = src,
+                    lineThrough = run.lineThrough, overline = run.overline, emphasis = run.emphasis, backgroundColor = run.backgroundColor, visible = run.visible, span = run.span, box = run.box, level = level, src = src,
                 )
             }
             var at = 0
@@ -3368,6 +3677,33 @@ internal class BoxLayout(
                 val level = levelsOfRun?.get(at) ?: 0
                 val src = srcAt++
                 at += charCount(cp)
+                // A wide character with the marks, jamo and selectors that make one grapheme cluster with it (#1118).
+                val wide = FontMetrics.isWide(cp)
+                var clusterEnd = at
+                if (wide) {
+                    var prev = cp
+                    while (clusterEnd < run.text.length) {
+                        val next = codePointAt(run.text, clusterEnd)
+                        if (!tiedToPrevious(prev, next)) break
+                        clusterEnd += charCount(next)
+                        prev = next
+                    }
+                }
+                val cluster: List<Cell>? = if (clusterEnd == at) null else {
+                    val text = run.text.substring(at - charCount(cp), clusterEnd)
+                    val cps = codePointsOf(text)
+                    at = clusterEnd
+                    srcAt += cps.size - 1
+                    val alone = cellFor(cp, level, src)
+                    val whole = composed(cps)?.let { cellFor(it, level, src) }?.takeIf { it.face != null || alone.face == null }
+                    when {
+                        // The font has the composed character. The text stays that of the book.
+                        whole != null -> listOf(whole.also { if (it.face != null) it.text = text })
+                        // A host font draws the cluster as it does in any other text.
+                        alone.face == null -> listOf(alone.also { it.text = text })
+                        else -> cps.mapIndexed { k, c -> if (k == 0) alone else cellFor(c, level, src + k) }
+                    }
+                }
                 when {
                     cp == '\n'.code -> { endWord(); tokens.add(Token.Break()) }
                     cp == '\r'.code -> {}
@@ -3389,7 +3725,7 @@ internal class BoxLayout(
                         val c = spaceCell(cp, level, src)
                         val last = tokens.lastOrNull()
                         if (last is Token.Word) {
-                            tokens[tokens.lastIndex] = Token.Word(last.cells + c, last.width + c.width, last.hyphenPoints, last.overflowWrap, last.breakAll)
+                            tokens[tokens.lastIndex] = Token.Word(last.cells + c, last.width + c.width, last.breaks, last.overflowWrap, last.breakAll)
                         } else {
                             tokens.add(Token.Word(listOf(c), c.width))
                         }
@@ -3404,38 +3740,44 @@ internal class BoxLayout(
                         tokens.add(Token.Space(Cell(
                             ' '.code, spaceW, fs, spec, run.ink, shift, run.underline,
                             href = run.href, speech = run.speech, ids = run.ids, element = run.element,
-                            lineThrough = run.lineThrough, overline = run.overline, backgroundColor = run.backgroundColor, visible = run.visible, box = run.box, level = level,
+                            lineThrough = run.lineThrough, overline = run.overline, backgroundColor = run.backgroundColor, visible = run.visible, span = run.span, box = run.box, level = level,
                         ), tab))
                     }
                     // keep-all: CJK letters join the word like Latin ones. A break may still come
                     // before an opener and after a closer (#508).
-                    FontMetrics.isWide(cp) && run.rubyGroup < 0 && (run.keepAll || run.noWrap) && run.lineBreak != LineBreak.ANYWHERE -> {
+                    wide && run.rubyGroup < 0 && (run.keepAll || run.noWrap) && run.lineBreak != LineBreak.ANYWHERE -> {
                         if (isOpener(cp, run.lineBreak)) endWord()
-                        val c = cellFor(cp, level, src); word.add(c); wordW += c.width; joined(run)
+                        for (c in cluster ?: listOf(cellFor(cp, level, src))) { word.add(c); wordW += c.width }
+                        joined(run)
                         wordWraps = wordWraps || breaksLongWord(run)
                         wordLineBreak = run.lineBreak
                         if (isCloser(cp, run.lineBreak)) endWord()
                     }
                     // Ruby bases do not split per CJK char: the whole base is one token.
-                    FontMetrics.isWide(cp) && run.rubyGroup < 0 -> {
+                    wide && run.rubyGroup < 0 -> {
                         // CJK ideographs break per character; kinsoku merges: a closer
                         // stays with the char before it, and anything after an opener
                         // stays with the opener (an opener must not end a line).
                         endWord()
-                        val cell = cellFor(cp, level, src)
+                        val cells = cluster?.toMutableList() ?: mutableListOf(cellFor(cp, level, src))
+                        if (cells.size > 1) { shapeWord(cells, run.language); positionWord(cells, run.language) }
+                        val width = cells.sumOf { it.width }
                         val last = tokens.lastOrNull()
                         // Which marks bind is the `line-break` rule of the text (#508).
                         val bindsBack = last is Token.Word && last.cells.isNotEmpty() &&
                             (isCloser(cp, run.lineBreak) || isOpener(last.cells.last().cp, last.lineBreak))
                         if (bindsBack) {
                             val lw = last as Token.Word
-                            tokens[tokens.lastIndex] = Token.Word(lw.cells + cell, lw.width + cell.width, lineBreak = run.lineBreak)
+                            tokens[tokens.lastIndex] = Token.Word(lw.cells + cells, lw.width + width, lineBreak = run.lineBreak)
                         } else {
-                            tokens.add(Token.Word(listOf(cell), cell.width, lineBreak = run.lineBreak))
+                            tokens.add(Token.Word(cells, width, lineBreak = run.lineBreak))
                         }
                     }
                     else -> {
-                        val c = cellFor(cp, level, src); word.add(c); wordW += c.width; joined(run)
+                        val before = word.lastOrNull()
+                        if (before != null && !run.keepAll && breaksAtDash(before.cp, cp, first = word.all { it.cp in HYPHENS || it.cp in EM_DASHES })) dashes.add(word.size)
+                        for (c in cluster ?: listOf(cellFor(cp, level, src))) { word.add(c); wordW += c.width }
+                        joined(run)
                         wordWraps = wordWraps || breaksLongWord(run)
                         // line-break: anywhere breaks a word wherever its line ends, as break-all does (#508).
                         wordBreaksAll = wordBreaksAll || run.breakAll || run.lineBreak == LineBreak.ANYWHERE
@@ -3500,7 +3842,7 @@ internal class BoxLayout(
         for (i in tokens.indices) {
             val t = tokens[i]
             if (t is Token.Word && t.cells.any { it.box != null }) {
-                tokens[i] = Token.Word(t.cells, t.cells.sumOf { it.width + it.padBefore + it.padAfter }, t.hyphenPoints, t.overflowWrap, t.breakAll, t.lineBreak)
+                tokens[i] = Token.Word(t.cells, t.cells.sumOf { it.width + it.padBefore + it.padAfter }, t.breaks, t.overflowWrap, t.breakAll, t.lineBreak)
             }
         }
     }
@@ -3508,13 +3850,12 @@ internal class BoxLayout(
     /**
      * Runs a word through the GSUB table of its face (#211): the features HarfBuzz applies by
      * default for the script of the word, in its stages, with the joining forms of Arabic
-     * across the whole word. Cells of one paint, link and ruby group shape together. Returns
-     * true when the cells no longer stand one for each character, which turns hyphenation
-     * off for the word.
+     * across the whole word, and the forms that the font has for [language] (#1127). Cells of one
+     * paint, link and ruby group shape together.
      */
-    private fun shapeWord(cells: MutableList<Cell>): Boolean {
-        val face = cells.firstOrNull()?.face ?: return false
-        if (cells.any { it.face !== face }) return false
+    private fun shapeWord(cells: MutableList<Cell>, language: String?) {
+        val face = cells.firstOrNull()?.face ?: return
+        if (cells.any { it.face !== face }) return
         // A font without GSUB still has its syllables reordered, as HarfBuzz reorders them.
         val gsub = face.gsub ?: OpenTypeGsub.EMPTY
         val cps = IntArray(cells.size) { cells[it].cp }
@@ -3534,14 +3875,13 @@ internal class BoxLayout(
                 val runForms = forms?.copyOfRange(start, end)
                 val glyphs = TextShaper.shape(
                     face, gsub, script, cps.copyOfRange(start, end), IntArray(run.size) { run[it].gid }, runForms, optionalLigatures,
-                    BooleanArray(run.size) { run[it].level % 2 == 1 },
+                    BooleanArray(run.size) { run[it].level % 2 == 1 }, language,
                 )
                 if (rebuild(run, glyphs, face, out)) changed = true
             }
             start = end
         }
         if (changed) { cells.clear(); cells.addAll(out) }
-        return changed
     }
 
     /** Cells that GSUB may join: a ligature never spans a change of paint, link or ruby group. */
@@ -3577,15 +3917,10 @@ internal class BoxLayout(
             // Letter-spacing rides on the first glyph of the cluster, as it did on its character.
             val spacing = if (first) base.kernAfter1000 else 0
             out.add(
-                Cell(
-                    base.cp, (penAdvance1000(face, g.gid, base.cp, base.orientation) + spacing) * base.fontSize / 1000.0, base.fontSize,
-                    base.spec, base.color, base.shift, base.underline, face, g.gid, kernAfter1000 = spacing,
-                    rubyGroup = base.rubyGroup, rubyText = base.rubyText, rubyVisible = base.rubyVisible, href = base.href, speech = base.speech, ids = base.ids,
-                    element = base.element,
-                    lineThrough = base.lineThrough, overline = base.overline, emphasis = base.emphasis, backgroundColor = base.backgroundColor, visible = base.visible, box = base.box, level = base.level,
-                    src = base.src, orientation = base.orientation,
-                ).also {
+                likeCell(base, g.gid, spacing).also {
+                    it.src = base.src
                     it.ligComponents = g.components; it.ligComponent = g.component; it.text = text
+                    if (g.components > 1 && first && next - g.cluster > 1) it.parts = run.subList(g.cluster, next).toList()
                     if (g.shaperData and TextShaper.INVISIBLE != 0) { it.invisible = true; it.width = 0.0 }
                 },
             )
@@ -3593,140 +3928,63 @@ internal class BoxLayout(
         return true
     }
 
-    /**
-     * GPOS mark positioning: attach each combining mark by its anchor offset
-     * (font units), correcting for how far the pen has advanced since the base.
-     * Marks are zero-advance, so several land on one base.
-     *
-     * Three attachments, tried in the order a shaper would: onto the mark
-     * already sitting there (type 6, which is what stacks two diacritics rather
-     * than overprinting them), onto a ligature component (type 5), then onto
-     * the base letter (type 4).
-     *
-     * A ligature's marks all attach to its LAST component. The ligature matcher
-     * needs its components adjacent, so any mark it kept was written after the
-     * whole ligature, and that is where a reader expects it.
-     *
-     * A right-to-left line draws its cells in reverse, so a mark comes before its
-     * base and the pen there has not passed the base. Its offset then counts back
-     * from the base origin over the marks between them, not over the base (#622).
-     */
-    private fun positionMarks(cells: List<Cell>, language: String? = null): List<Pair<Cell, Cell>> {
-        // Each mark placed, with the base it went on.
-        val out = ArrayList<Pair<Cell, Cell>>()
-        var base: Cell? = null
-        var baseAdvance = 0.0 // font units of the base's own advance
-        var advSinceBase = 0.0 // font units from the base origin to the current pen
-        // The marks attached since the base, the nearest last, each with its drawn origin relative to the base.
-        val attached = ArrayList<Triple<Cell, Double, Double>>()
-        // The mark lookups of the word's script and language (#915), one plan for each face.
-        val plans = HashMap<EmbeddedFace, io.github.yuroyami.kitepdf.core.font.OpenTypeMarks.Plan?>()
-        fun planOf(face: EmbeddedFace) = plans.getOrPut(face) {
-            val script = TextShaper.script(IntArray(cells.size) { cells[it].cp }, face.gsub ?: io.github.yuroyami.kitepdf.core.font.OpenTypeGsub.EMPTY)
-            face.marksPlan(script, language)
-        }
-        for (c in cells) {
-            val face = c.face
-            val b = base
-            if (face != null && b != null && b.face === face && c.gid >= 0) {
-                val plan = planOf(face)
-                val stack = if (attached.isEmpty()) null else
-                    face.markStack(IntArray(attached.size) { attached[attached.size - 1 - it].first.gid }, c.gid, plan)
-                val off = stack?.let { (o, at) -> attached[attached.size - 1 - at].let { (it.second + o.first) to (it.third + o.second) } }
-                    // The component the mark was typed after, or else the last, as HarfBuzz's MarkLigPos picks it (#877).
-                    ?: (if (b.ligComponents > 1) {
-                        val component = if (c.ligComponent > 0) minOf(c.ligComponent, b.ligComponents) - 1 else b.ligComponents - 1
-                        face.markLigatureOffset(b.gid, c.gid, component, plan)
-                    } else null)
-                    ?: face.markOffset(b.gid, c.gid, plan)
-                if (off != null) {
-                    val advance = face.advanceRaw(c.gid) // usually 0 for a mark
-                    // Right to left, the marks from the base up to this one lie between it and the base.
-                    c.glyphXOffset = if (c.level % 2 == 1) off.first + (advSinceBase - baseAdvance + advance) else off.first - advSinceBase
-                    c.glyphYOffset = off.second
-                    advSinceBase += advance
-                    attached += Triple(c, off.first, off.second)
-                    out += c to b
-                    continue // still attached to the same base
-                }
-                // A mark that nothing attaches stays between the base and the marks after it,
-                // which look back past it to the base, as HarfBuzz's mark-to-base lookup does (#877).
-                if (face.isMark(c.gid)) {
-                    advSinceBase += face.advanceRaw(c.gid)
-                    continue
-                }
-            }
-            base = c
-            attached.clear()
-            advSinceBase = if (face != null && c.gid >= 0) face.advanceRaw(c.gid).toDouble() else 0.0
-            baseAdvance = advSinceBase
-        }
-        return out
+    /** A cell of glyph [gid] for the character of [base], in its paint, with [spacing] after it. */
+    private fun likeCell(base: Cell, gid: Int, spacing: Int): Cell {
+        val face = base.face
+        val pen = if (face != null) penAdvance1000(face, gid, base.cp, base.orientation) else 0
+        return Cell(
+            base.cp, (pen + spacing) * base.fontSize / 1000.0, base.fontSize,
+            base.spec, base.color, base.shift, base.underline, face, gid, kernAfter1000 = spacing,
+            rubyGroup = base.rubyGroup, rubyText = base.rubyText, rubyShown = base.rubyShown, href = base.href, speech = base.speech, ids = base.ids,
+            element = base.element,
+            lineThrough = base.lineThrough, overline = base.overline, emphasis = base.emphasis, backgroundColor = base.backgroundColor, visible = base.visible, span = base.span, box = base.box, level = base.level,
+            orientation = base.orientation,
+        )
     }
 
+    private data class PlanKey(val face: EmbeddedFace, val script: String, val language: String?, val vertical: Boolean)
+    private val positioningPlans = HashMap<PlanKey, OpenTypePositioning.Plan>()
+
     /**
-     * Applies the GPOS single, cursive and contextual positioning of each run of one face in a word
-     * (#877), as [io.github.yuroyami.kitepdf.core.font.OpenTypePositioning] computes it: offsets go
-     * into the glyph offsets and advance changes into the drawn and the wrap width, as a kerning
-     * pair's do. A mark that [positionMarks] placed moves with its base, as HarfBuzz adds a base's
-     * offset to the marks on it; left to right, it also moves back by what the base and the glyphs
-     * between them gained in advance, since its offset counts back over them.
+     * Places the glyphs of a word by the GPOS or `kern` table of their faces, as
+     * [OpenTypePositioning] computes it for each run of one face and direction: pair kerning, marks
+     * on their letters, and single, cursive and contextual positioning (#877). The offsets of a
+     * glyph count from the pen, and what its advance gains or loses goes into its drawn and its
+     * wrap width alike. Letters that stand upright in a column keep an em each, so only their marks move.
      */
-    private fun placeWord(cells: List<Cell>, language: String?, attachments: List<Pair<Cell, Cell>>) {
-        val moved = HashMap<Cell, IntArray>() // dx, dy, advance change, in font units
+    private fun positionWord(cells: List<Cell>, language: String?) {
         var start = 0
         while (start < cells.size) {
-            val face = cells[start].face
+            val first = cells[start]
+            val face = first.face
+            val rtl = first.level % 2 == 1
             var end = start + 1
-            while (end < cells.size && cells[end].face === face && cells[end].gid >= 0) end++
-            if (face == null || cells[start].gid < 0) { start = end; continue }
+            while (end < cells.size && cells[end].face === face && cells[end].gid >= 0 && (cells[end].level % 2 == 1) == rtl) end++
             val run = cells.subList(start, end)
             start = end
-            val script = TextShaper.script(IntArray(run.size) { run[it].cp }, face.gsub ?: io.github.yuroyami.kitepdf.core.font.OpenTypeGsub.EMPTY)
-            val plan = face.positioningPlan(script, language) ?: continue
-            val gids = IntArray(run.size) { run[it].gid }
-            val placement = face.place(gids, run.first().level % 2 == 1, plan) ?: continue
-            val upem = face.unitsPerEm.takeIf { it > 0 } ?: continue
+            if (face == null || first.gid < 0) continue
+            val gsub = face.gsub ?: OpenTypeGsub.EMPTY
+            val script = TextShaper.script(IntArray(run.size) { run[it].cp }, gsub)
+                .takeIf { it != "DFLT" || run.size == cells.size } ?: TextShaper.script(IntArray(cells.size) { cells[it].cp }, gsub)
+            val vertical = run.any { upright(it.cp, it.orientation) }
+            val plan = positioningPlans.getOrPut(PlanKey(face, script, language, vertical)) { face.positioning.plan(script, language, vertical) }
+            val glyphs = run.map { c ->
+                OpenTypePositioning.Glyph(
+                    c.gid, if (c.invisible) 0 else face.advanceRaw(c.gid), isMark = c.ligComponents == 1 && TextShaper.isMark(c.cp),
+                    components = c.ligComponents, component = c.ligComponent, ignorable = c.invisible,
+                )
+            }
+            val marks = if (vertical) OpenTypePositioning.MarkAdvance.KEPT else TextShaper.markAdvance(script, gsub)
+            val placement = face.positioning.position(glyphs, rtl, plan, marks)
             for ((k, c) in run.withIndex()) {
-                val dx = placement.xOffset[k]
-                val dy = placement.yOffset[k]
-                val dAdvance = placement.xAdvance[k] - face.advanceRaw(gids[k])
-                if (dx == 0 && dy == 0 && dAdvance == 0) continue
-                moved[c] = intArrayOf(dx, dy, dAdvance)
-                c.glyphXOffset += dx
-                c.glyphYOffset += dy
-                if (dAdvance != 0) {
-                    c.kernAfter1000 += kotlin.math.round(dAdvance * 1000.0 / upem).toInt()
-                    c.width += dAdvance * c.fontSize / upem
-                }
+                c.glyphXOffset = placement.xOffset[k] + face.slantAt(placement.yOffset[k].toDouble())
+                c.glyphYOffset = placement.yOffset[k].toDouble()
+                if (c.invisible || placement.xAdvance[k] == glyphs[k].advance) continue
+                val gained = face.to1000(placement.xAdvance[k]) - face.advance1000(c.gid)
+                // Accumulate: the cell may already carry letter-spacing.
+                c.kernAfter1000 += gained
+                c.width += gained * c.fontSize / 1000.0
             }
-        }
-        if (moved.isEmpty()) return
-        val index = HashMap<Cell, Int>().also { m -> cells.forEachIndexed { i, c -> m[c] = i } }
-        for ((mark, base) in attachments) {
-            val b = moved[base]
-            if (b != null) { mark.glyphXOffset += b[0]; mark.glyphYOffset += b[1] }
-            if (mark.level % 2 == 0) {
-                val from = index[base] ?: continue
-                val to = index[mark] ?: continue
-                for (k in from until to) moved[cells[k]]?.let { mark.glyphXOffset -= it[2] }
-            }
-        }
-    }
-
-    /**
-     * Apply horizontal kerning between adjacent same-face glyphs in a word: fold
-     * the pair adjustment into the left glyph's advance (both its wrap [Cell.width]
-     * and its drawn [Cell.kernAfter1000], kept in sync).
-     */
-    private fun kernWord(cells: List<Cell>) {
-        for (i in 0 until cells.size - 1) {
-            val a = cells[i]; val b = cells[i + 1]
-            val face = a.face ?: continue
-            if (face !== b.face || a.gid < 0 || b.gid < 0) continue
-            val k = face.kern1000(a.gid, b.gid)
-            // Accumulate: the cell may already carry letter-spacing.
-            if (k != 0) { a.kernAfter1000 += k; a.width += k * a.fontSize / 1000.0 }
         }
     }
 
@@ -3736,7 +3994,7 @@ internal class BoxLayout(
      * path, byte-identical to the pre-float behaviour.
      */
     private fun wrap(
-        tokens: List<Token>,
+        after: List<Token>,
         avail: Double,
         preserve: Boolean,
         availAt: ((Int) -> Double)? = null,
@@ -3755,6 +4013,8 @@ internal class BoxLayout(
         drop: (Aside, Int, Double) -> Unit = { _, _, _ -> },
         /** Told the index and the cells of each line that is full. */
         endLine: (Int, List<Cell>) -> Unit = { _, _ -> },
+        /** The same tokens as [after] in the style of the first line, whose text comes from them, or null (#1188). */
+        firstLine: List<Token>? = null,
     ): List<List<Cell>> {
         val lines = ArrayList<List<Cell>>()
         var line = ArrayList<Cell>()
@@ -3791,7 +4051,7 @@ internal class BoxLayout(
             return true
         }
         while (nextAside < asides.size && asides[nextAside].at == 0) drop(asides[nextAside++], 0, 0.0)
-        for ((t, tok) in tokens.withIndex()) when (tok) {
+        for ((t, plain) in after.withIndex()) when (val tok = if (firstLine != null && lines.isEmpty()) firstLine[t] else plain) {
             is Token.Break -> {
                 dropBefore(t)
                 commit(KiteLineEnd.HARD)
@@ -3819,7 +4079,17 @@ internal class BoxLayout(
             } }
             is Token.Word -> {
                 var cells: List<Cell> = tok.cells
-                var points: List<Int> = tok.hyphenPoints
+                var points: List<BreakPoint> = tok.breaks
+                // What of the word is not on the first line, which has ended with [head] of it, is the text of the other lines.
+                fun continueAfter(head: List<Cell>) {
+                    if (tok === plain || lines.size != 1 || plain !is Token.Word) return
+                    val chars = head.sumOf(::charsOf)
+                    val at = if (chars == 0) null else breakPoint(plain.cells, chars, false, plain.breaks.firstOrNull()?.language)
+                    cells = plain.cells; points = plain.breaks
+                    if (at == null) return
+                    val (before, rest) = splitAt(plain.cells, at)
+                    cells = rest; points = pointsAfter(plain.breaks, plain.cells, before, rest)
+                }
                 val spaces = pendingSpaces
                 var space = spaces.sumOf { it.width }
                 pendingSpaces = ArrayList()
@@ -3837,9 +4107,8 @@ internal class BoxLayout(
                     }
                     var w = width()
                     if (startLine != null && line.isEmpty() && w > hang) {
-                        val part = if (tok.breakAll) 1 else points.firstOrNull { it > 0 && it < cells.size }
-                        val least = if (part == null) cells else cells.subList(0, part)
-                        startLine(lines.size, least.sumOf { it.width + it.padBefore + it.padAfter } - if (part == null) hang else 0.0)
+                        val part = if (tok.breakAll) cells.subList(0, 1) else points.firstOrNull()?.let { splitAt(cells, it).first }
+                        startLine(lines.size, if (part == null) w - hang else widthOf(part))
                         // The line may be a wider one now.
                         w = width()
                     }
@@ -3857,57 +4126,65 @@ internal class BoxLayout(
                             if (dropsIn(t, cells.subList(0, cut), leading)) continue
                             if (line.isNotEmpty() && space > 0.0) { line.addAll(spaces); lineW += space }
                             val prefix = cells.subList(0, cut)
-                            line.addAll(prefix); lineW += prefix.sumOf { it.width + it.padBefore + it.padAfter }
+                            line.addAll(prefix); lineW += widthOf(prefix)
                             commit(KiteLineEnd.NONE)
-                            cells = cells.subList(cut, cells.size)
-                            points = points.mapNotNull { if (it > cut) it - cut else null }
+                            val rest = cells.subList(cut, cells.size)
+                            points = pointsAfter(points, cells, prefix, rest)
+                            cells = rest
+                            continueAfter(prefix)
                             space = 0.0
                             continue
                         }
                     }
-                    // Largest hyphenation point whose prefix + hyphen still fits the current line.
-                    var split = -1
-                    var splitHyphenW = 0.0
+                    // The last break point whose part, with its hyphen, still fits the current line.
+                    var split: BreakPoint? = null
                     val budget = lineAvail() - lineW - leading
                     for (p in points) {
-                        if (p <= 0 || p >= cells.size) continue
-                        val hw = hyphenWidth(cells[p - 1])
-                        if (cells.subList(0, p).sumOf { it.width } + hw <= budget + FIT_SLACK) { split = p; splitHyphenW = hw } else break
+                        val head = splitAt(cells, p).first
+                        val before = widthOf(head)
+                        if (before > budget + FIT_SLACK) break
+                        if (!p.hyphen || before + hyphenWidth(head.last()) <= budget + FIT_SLACK) split = p
                     }
-                    if (split > 0) {
-                        if (dropsIn(t, cells.subList(0, split), leading)) continue
+                    // overflow-wrap: a word that cannot fit a line of its own breaks after as many
+                    // characters as fit, one at least, with no hyphen (#574).
+                    val cut = if (split == null && line.isEmpty() && tok.overflowWrap) longestFit(cells, lineAvail()) else 0
+                    // A part that no line holds overflows alone.
+                    if (split == null && cut == 0 && line.isEmpty()) split = points.firstOrNull()
+                    if (split != null) {
+                        if (dropsIn(t, splitAt(cells, split).first, leading)) continue
                         if (line.isNotEmpty() && space > 0.0) { line.addAll(spaces); lineW += space }
-                        val prefix = cells.subList(0, split)
-                        line.addAll(prefix); lineW += prefix.sumOf { it.width }
-                        line.add(hyphenCell(cells[split - 1])); lineW += splitHyphenW
-                        commit(KiteLineEnd.HYPHEN)
-                        cells = cells.subList(split, cells.size)
-                        points = points.mapNotNull { if (it > split) it - split else null }
+                        val (prefix, rest) = splitAt(cells, split)
+                        line.addAll(prefix); lineW += widthOf(prefix)
+                        if (split.hyphen) { val hyphen = hyphenCell(prefix.last()); line.add(hyphen); lineW += hyphen.width }
+                        commit(if (split.hyphen) KiteLineEnd.HYPHEN else KiteLineEnd.NONE)
+                        points = pointsAfter(points, cells, prefix, rest)
+                        cells = rest
+                        continueAfter(prefix)
                         space = 0.0
                     } else if (line.isEmpty()) {
-                        // overflow-wrap: a word that cannot fit a line of its own breaks after as many
-                        // characters as fit, one at least, with no hyphen (#574).
-                        val cut = if (tok.overflowWrap) longestFit(cells, lineAvail()) else 0
                         if (dropsIn(t, if (cut == 0) cells else cells.subList(0, cut), leading)) continue
                         if (cut == 0) {
                             line.addAll(cells); lineW += cells.sumOf { it.width + it.padBefore + it.padAfter } // unsplittable + nothing before: overflow rather than loop
                             break
                         }
                         val prefix = cells.subList(0, cut)
-                        line.addAll(prefix); lineW += prefix.sumOf { it.width + it.padBefore + it.padAfter }
+                        line.addAll(prefix); lineW += widthOf(prefix)
                         commit(KiteLineEnd.NONE)
-                        cells = cells.subList(cut, cells.size)
-                        points = points.mapNotNull { if (it > cut) it - cut else null }
+                        val rest = cells.subList(cut, cells.size)
+                        points = pointsAfter(points, cells, prefix, rest)
+                        cells = rest
+                        continueAfter(prefix)
                         space = 0.0
                     } else {
                         // The spaces before the word, dropped here or kept on the line, are the break.
                         val atSpace = spaces.isNotEmpty() || isGap(line.last().cp)
                         commit(if (atSpace) KiteLineEnd.SPACE else KiteLineEnd.NONE); space = 0.0 // retry on a fresh line
+                        continueAfter(emptyList())
                     }
                 }
             }
         }
-        dropBefore(tokens.size)
+        dropBefore(after.size)
         if (line.isNotEmpty() || lines.isEmpty()) commit(KiteLineEnd.HARD)
         return lines
     }
@@ -3948,7 +4225,7 @@ internal class BoxLayout(
         return Cell(
             '-'.code, hyphenWidth(c), c.fontSize, c.spec, c.color, c.shift, c.underline, face, face?.gidFor('-'.code) ?: -1,
             href = c.href, speech = c.speech, ids = c.ids, element = c.element,
-            lineThrough = c.lineThrough, overline = c.overline, emphasis = c.emphasis, backgroundColor = c.backgroundColor, visible = c.visible, box = c.box, level = c.level, orientation = c.orientation,
+            lineThrough = c.lineThrough, overline = c.overline, emphasis = c.emphasis, backgroundColor = c.backgroundColor, visible = c.visible, span = c.span, box = c.box, level = c.level, orientation = c.orientation,
         )
     }
 
@@ -3971,11 +4248,144 @@ internal class BoxLayout(
         val style: ComputedStyle,
         val above: Double, val below: Double, val marginTop: Double, val marginBottom: Double,
         val marginLeft: Double = 0.0,
+        val marginRight: Double = 0.0,
+        /** The font size of the element around the box, whose letters `middle`, `text-top` and `text-bottom` name; null for the block's. */
+        val parentFontSize: Double? = null,
     ) {
         /** The margin box over the box's baseline, and under it. */
         val up: Double get() = above + marginTop
         val down: Double get() = below + marginBottom
         var raise: Double = 0.0
+        /** How far the inline elements around the box raise it already. */
+        var lift: Double = 0.0
+    }
+
+    /** How far some text reaches over its baseline and under it. */
+    private class Extent(val above: Double, val below: Double)
+
+    /** The inline box of an element of [s]: its line height around the ascent [a] and the descent [d] of its text (CSS 2.1, 10.8.1). */
+    private fun extentOf(s: ComputedStyle, a: Double = ascentOf(s), d: Double = descentOf(s), fontSize: Double = s.fontSizePt): Extent {
+        val lineHeight = (s.lineHeightPt ?: (fontSize * NORMAL_LINE_HEIGHT)) * lineHeightScale
+        val above = (lineHeight - (a + d)) / 2 + a
+        return Extent(above, lineHeight - above)
+    }
+
+    private fun faceOf(s: ComputedStyle): EmbeddedFace? = s.fontFamilyNames.firstNotNullOfOrNull { fonts.match(it, s.fontWeight, s.italic) }
+    private fun ascentOf(s: ComputedStyle): Double = (faceOf(s)?.ascentEm ?: DEFAULT_ASCENT) * s.fontSizePt
+    private fun descentOf(s: ComputedStyle): Double = (faceOf(s)?.descentEm ?: DEFAULT_DESCENT) * s.fontSizePt
+
+    /**
+     * The room the text among [cells] takes in a line of a block, or of an inline-block, of [strut]
+     * (CSS 2.1, 10.8; #1213): the box of [strut], which is there without text too, and the box of
+     * each inline element. An element that is no larger than the strut and stands on the baseline
+     * adds nothing, and a `sub` or a `sup` counts as if it stood there, so a note number leaves the
+     * pitch of the lines as it is.
+     */
+    private fun textExtent(cells: List<Cell>, strut: ComputedStyle): Extent {
+        val text = cells.filter { it.fontSize > 0.0 && it.picture == null && it.math == null && it.block == null }
+        fun extent(s: ComputedStyle, own: List<Cell>): Extent = if (own.isEmpty()) extentOf(s) else extentOf(
+            s, own.maxOf { (it.face?.ascentEm ?: DEFAULT_ASCENT) * it.fontSize }, own.maxOf { (it.face?.descentEm ?: DEFAULT_DESCENT) * it.fontSize },
+            maxOf(s.fontSizePt, own.maxOf { it.fontSize }),
+        )
+        val bySpan = text.groupBy { it.span }
+        val root = extent(strut, bySpan[null].orEmpty())
+        var above = root.above
+        var below = root.below
+        for ((span, own) in bySpan) {
+            if (span == null || hungSpan(span) != null) continue
+            val e = extent(span.style, own)
+            val raise = raiseOf(span, strut, forHeight = true)
+            if (raise == 0.0 && span.style.fontSizePt <= strut.fontSizePt && e.above + e.below <= root.above + root.below + FLEX_EPSILON) continue
+            above = maxOf(above, e.above + raise)
+            below = maxOf(below, e.below - raise)
+        }
+        return Extent(above, below)
+    }
+
+    /** [textExtent], with the leading of a vertical column half on each side of the em box of its glyphs, which stand on its middle. */
+    private fun lineExtent(cells: List<Cell>, strut: ComputedStyle): Extent {
+        val text = textExtent(cells, strut)
+        if (!vertical) return text
+        val size = cells.maxOfOrNull { it.fontSize }?.takeIf { it > 0.0 } ?: strut.fontSizePt
+        val above = (text.above + text.below) / 2 + UPRIGHT_CENTER * size
+        return Extent(above, text.above + text.below - above)
+    }
+
+    /**
+     * How far the elements around the text of [span] raise it over the baseline of the block or
+     * the inline-block of [root] (CSS 2.1, 10.8.1; #1204). `top` and `bottom` wait for the height
+     * of the line. With [forHeight], a `sub` or a `sup` counts as on the baseline.
+     */
+    private fun raiseOf(span: InlineSpan?, root: ComputedStyle, forHeight: Boolean = false): Double {
+        var raise = 0.0
+        var at = span
+        while (at != null) {
+            val s = at.style
+            val outer = at.parent?.style ?: root
+            raise += when (s.verticalAlign) {
+                CssVAlign.BASELINE, CssVAlign.TOP, CssVAlign.BOTTOM -> 0.0
+                CssVAlign.SUPER, CssVAlign.SUB -> if (forHeight) 0.0 else scriptRaise(s)
+                CssVAlign.LENGTH -> s.raisePt
+                CssVAlign.MIDDLE -> extentOf(s).let { outer.fontSizePt * X_HEIGHT / 2 - (it.above - it.below) / 2 }
+                CssVAlign.TEXT_TOP -> ascentOf(outer) - extentOf(s).above
+                CssVAlign.TEXT_BOTTOM -> extentOf(s).below - descentOf(outer)
+            }
+            at = at.parent
+        }
+        return raise
+    }
+
+    private fun scriptRaise(s: ComputedStyle): Double = if (s.verticalAlign == CssVAlign.SUPER) s.fontSizePt * 0.33 else -s.fontSizePt * 0.16
+
+    /** The same for the margin box of [m], an inline-block or a picture, in a block of [root]; not for `top` and `bottom`. */
+    private fun raiseIn(m: BoxMetrics, root: ComputedStyle): Double {
+        val parentSize = m.parentFontSize ?: root.fontSizePt
+        return when (m.style.verticalAlign) {
+            CssVAlign.BASELINE, CssVAlign.TOP, CssVAlign.BOTTOM -> 0.0
+            CssVAlign.SUPER, CssVAlign.SUB -> scriptRaise(m.style)
+            CssVAlign.LENGTH -> m.style.raisePt
+            // The box's midpoint on the parent's baseline plus half its x-height, taken as half an em.
+            CssVAlign.MIDDLE -> parentSize * X_HEIGHT / 2 - (m.up - m.down) / 2
+            CssVAlign.TEXT_TOP -> (faceOf(root)?.ascentEm ?: DEFAULT_ASCENT) * parentSize - m.up
+            CssVAlign.TEXT_BOTTOM -> m.down - (faceOf(root)?.descentEm ?: DEFAULT_DESCENT) * parentSize
+        }
+    }
+
+    /** The outermost element around the text of [span] that hangs from the top or the bottom of its line, or null. */
+    private fun hungSpan(span: InlineSpan?): InlineSpan? {
+        var out: InlineSpan? = null
+        var at = span
+        while (at != null) {
+            if (at.style.verticalAlign == CssVAlign.TOP || at.style.verticalAlign == CssVAlign.BOTTOM) out = at
+            at = at.parent
+        }
+        return out
+    }
+
+    /**
+     * How far the relatively positioned elements around the text of [span] move it along the line
+     * and over its baseline, in a block [contentW] wide (CSS 2.1, 9.4.3; #1204). The room it takes stays.
+     */
+    private fun offsetOf(span: InlineSpan?, contentW: Double): Pair<Double, Double> {
+        var dx = 0.0
+        var up = 0.0
+        var at = span
+        while (at != null) {
+            if (at.style.position == CssPosition.RELATIVE) offsetOf(at.style, contentW).let { (x, y) -> dx += x; up += y }
+            at = at.parent
+        }
+        return dx to up
+    }
+
+    private fun offsetOf(style: ComputedStyle, contentW: Double): Pair<Double, Double> {
+        val (dx, dy) = relativeOffset(style.placedIn(boxContainingWidth(contentW), null))
+        return dx to if (style.flow == WritingMode.VERTICAL_LR) dy else -dy
+    }
+
+    private fun movedBy(span: InlineSpan?): InlineSpan? {
+        var at = span
+        while (at != null && at.style.position != CssPosition.RELATIVE) at = at.parent
+        return at
     }
 
     /**
@@ -3994,26 +4404,28 @@ internal class BoxLayout(
             c.box?.let { byBox.getOrPut(it) { ArrayList() }.add(c) }
             val block = c.block
             if (block != null) c.atom?.let { out[block] = it }
+            if (c.picture != null && c.box == null) c.atom?.let { out[c.picture] = it }
         }
         for ((b, own) in byBox) {
             val s = b.within(boxContainingWidth(contentW))
-            val text = own.filter { it.fontSize > 0.0 && it.imageWidth == 0.0 && it.imageHeight == 0.0 && it.math == null }
-            val fs = text.maxOfOrNull { it.fontSize }?.takeIf { it > 0.0 } ?: s.fontSizePt
-            val lineHeight = (s.lineHeightPt ?: fs * 1.4) * lineHeightScale
-            val a = text.maxOfOrNull { (it.face?.ascentEm ?: DEFAULT_ASCENT) * it.fontSize } ?: (fs * DEFAULT_ASCENT)
-            val d = text.maxOfOrNull { (it.face?.descentEm ?: DEFAULT_DESCENT) * it.fontSize } ?: (fs * DEFAULT_DESCENT)
-            var above = (lineHeight - (a + d)) / 2 + a
-            var below = lineHeight - above
-            val image = own.maxOfOrNull { it.imageHeight } ?: 0.0
-            if (image > above) above = image
-            s.heightPt?.let { below = it - above }
-            s.minHeightPt?.let { if (above + below < it) below = it - above }
-            out[b] = BoxMetrics(
-                b.style,
-                above + s.paddingTopPt + s.borderTop.effective,
-                below + s.paddingBottomPt + s.borderBottom.effective,
-                s.marginTopPt, s.marginBottomPt,
-            )
+            val text = lineExtent(own, s)
+            // The lines of vertical-lr have their over side at their end, so a size over that of the text goes there.
+            val turned = s.flow == WritingMode.VERTICAL_LR
+            var above = text.above
+            var below = text.below
+            // A picture in the box, placed by its own vertical-align; top and bottom stand on the baseline there.
+            for (m in own.mapNotNull { if (it.picture != null) it.atom else null }) {
+                m.raise = m.lift + raiseIn(m, s)
+                above = maxOf(above, m.up + m.raise)
+                below = maxOf(below, m.down - m.raise)
+            }
+            fun resize(to: Double) { if (turned) above = to - below else below = to - above }
+            s.heightPt?.let(::resize)
+            s.minHeightPt?.let { if (above + below < it) resize(it) }
+            val start = s.paddingTopPt + s.borderTop.effective
+            val end = s.paddingBottomPt + s.borderBottom.effective
+            out[b] = if (turned) BoxMetrics(b.style, above + end, below + start, s.marginBottomPt, s.marginTopPt)
+            else BoxMetrics(b.style, above + start, below + end, s.marginTopPt, s.marginBottomPt)
         }
         return out
     }
@@ -4057,19 +4469,23 @@ internal class BoxLayout(
         s.maxWidthPt?.let { if (width > it) width = it }
         s.minWidthPt?.let { if (width < it) width = it }
         layoutBlock(block, s.marginLeftPt, cw, 0.0, forcedWidth = insets + width.coerceAtLeast(0.0))
-        val baseline = if (s.clipsOverflow) null else lastBaseline(block)?.minus(block.y)
+        // From the box's own over side to the baseline. The lines of vertical-lr have their over side at their end.
+        val turned = s.flow == WritingMode.VERTICAL_LR
+        val over = if (turned) s.marginBottomPt else s.marginTopPt
+        val under = if (turned) s.marginTopPt else s.marginBottomPt
+        val baseline = if (s.clipsOverflow) null else lastBaseline(block)?.let { if (turned) block.bottom - it else it - block.y }
         return BoxMetrics(
             block.style,
-            above = baseline ?: (block.borderBoxHeight + s.marginBottomPt),
-            below = if (baseline != null) block.borderBoxHeight - baseline else -s.marginBottomPt,
-            marginTop = s.marginTopPt, marginBottom = s.marginBottomPt, marginLeft = s.marginLeftPt,
+            above = baseline ?: (block.borderBoxHeight + under),
+            below = if (baseline != null) block.borderBoxHeight - baseline else -under,
+            marginTop = over, marginBottom = under, marginLeft = s.marginLeftPt,
         ).also { laidCells[block] = contentW to it }
     }
 
     /** The document y of the baseline of the last line box in normal flow under [b], or null when it has none (CSS 2.1, 10.8.1). */
     private fun lastBaseline(b: LayoutBox): Double? = when (b) {
         is TextBlockBox -> b.lines.lastOrNull { it.runs.isNotEmpty() || it.images.isNotEmpty() || it.blocks.isNotEmpty() || it.maths.isNotEmpty() }
-            ?.let { it.yTop + it.ascent }
+            ?.let { if (b.style.flow == WritingMode.VERTICAL_LR) it.yTop + it.height - it.ascent else it.yTop + it.ascent }
         is BlockBox -> b.children.asReversed().firstNotNullOfOrNull { c ->
             val inFlow = c is TextBlockBox || c.style.cssFloat == CssFloat.NONE &&
                 c.style.position != CssPosition.ABSOLUTE && c.style.position != CssPosition.FIXED
@@ -4102,16 +4518,11 @@ internal class BoxLayout(
             val left = start + sides.marginLeftPt
             val right = x - sides.marginRightPt
             if (right > left) {
-                // The border box around the box's own line, from its metrics. A vertical line has
-                // none, and its box is the em of its text with the padding and border around it.
-                val m = boxes[b]
-                val bottom = if (m != null) -m.below else -0.2 * c.fontSize - b.lineUnder.effective -
-                    if (sides.flow == WritingMode.VERTICAL_LR) sides.paddingTopPt else sides.paddingBottomPt
-                val height = m?.let { it.above + it.below }
-                    ?: (c.fontSize + sides.paddingTopPt + sides.paddingBottomPt + sides.borderTop.effective + sides.borderBottom.effective)
+                // The border box around the box's own line, from its metrics.
+                val m = boxes.getValue(b)
                 out.add(PlacedRun(
-                    emptyList(), left, c.fontSize, c.spec, c.color.color, m?.raise ?: c.shift, null, backgroundColor = b.background, paintWidth = right - left, box = b,
-                    boxBottom = bottom, boxHeight = height,
+                    emptyList(), left, c.fontSize, c.spec, c.color.color, m.raise, null, backgroundColor = b.background, paintWidth = right - left, box = b,
+                    boxBottom = -m.below, boxHeight = m.above + m.below,
                 ))
             }
         }
@@ -4147,7 +4558,7 @@ internal class BoxLayout(
         var spacesWidth = 0.0
         fun closeGroup(end: Double) {
             val gc = groupCell
-            if (openGroup >= 0 && gc?.rubyText != null) out.add(rubyRun(gc, groupStart, end))
+            if (openGroup >= 0 && gc?.rubyText != null) out.addAll(rubyRuns(gc, groupStart, end))
             openGroup = -1; groupCell = null
         }
         while (i < cells.size) {
@@ -4157,7 +4568,7 @@ internal class BoxLayout(
                 val width = c.width + if (isWordSeparator(c.cp)) extraPerSpace else 0.0
                 if (c.underline != null || c.lineThrough != null || c.overline != null || c.backgroundColor != null) {
                     out.add(PlacedRun(
-                        emptyList(), x, c.fontSize, c.spec, c.color.color, c.shift, c.underline, alpha = c.color.alpha,
+                        emptyList(), x + offsetOf(c.span, containingWidth).first, c.fontSize, c.spec, c.color.color, c.shift, c.underline, alpha = c.color.alpha,
                         lineThrough = c.lineThrough, overline = c.overline, backgroundColor = c.backgroundColor, visible = c.visible, paintWidth = width, element = c.element,
                     ))
                 }
@@ -4177,7 +4588,7 @@ internal class BoxLayout(
             // A formula cell: emit a PlacedMath and advance the pen (#32).
             if (c.math != null) {
                 closeGroup(x)
-                mathSink?.add(PlacedMath(x + c.padBefore, c.math, c.color.color, c.mathText, alpha = c.color.alpha, visible = c.visible))
+                mathSink?.add(PlacedMath(x + c.padBefore, c.math, c.color.color, c.mathText, alpha = c.color.alpha, visible = c.visible, speech = c.speech, ids = c.ids, href = c.href))
                 x += c.padBefore + c.width + c.padAfter
                 spaces = 0; spacesWidth = 0.0
                 i++
@@ -4186,9 +4597,25 @@ internal class BoxLayout(
             // Inline image cell: emit a PlacedImage and advance the pen.
             if (c.isImage) {
                 closeGroup(x)
-                imageSink?.add(
-                    PlacedImage(x + c.padBefore, c.imageWidth, c.imageHeight, c.image, c.svgImage, c.imageAlt, c.imageObjectFit, c.imageZipPath, c.element, smooth = c.imageSmooth, rise = c.shift, visible = c.visible, source = c.src),
-                )
+                val picture = c.picture
+                val m = c.atom
+                if (picture != null && m != null) {
+                    val s = m.style
+                    val inset = imageInset(s)
+                    val framed = s.backgroundColor != null || s.backgroundLayers.isNotEmpty() || s.shadows.isNotEmpty() || s.radii != null ||
+                        s.borderTop.effective + s.borderRight.effective + s.borderBottom.effective + s.borderLeft.effective > 0.0
+                    val (dx, up) = if (picture.style.position == CssPosition.RELATIVE) offsetOf(picture.style, containingWidth) else 0.0 to 0.0
+                    val left = x + c.padBefore + m.marginLeft + offsetOf(c.span, containingWidth).first + dx
+                    if (framed) picture.x = left
+                    imageSink?.add(
+                        PlacedImage(
+                            left + inset.inlineStart, c.imageWidth, c.imageHeight, picture.image, picture.svg, c.imageAlt, s.objectFit, picture.zipPath, c.element,
+                            smooth = s.smoothImages, rise = c.shift + m.raise + up + if (s.flow == WritingMode.VERTICAL_LR) inset.blockStart else inset.blockEnd,
+                            visible = c.visible, source = c.src, frame = picture.takeIf { framed },
+                            before = m.marginLeft + inset.inlineStart, after = m.marginRight + inset.inlineEnd, href = c.href,
+                        ),
+                    )
+                }
                 x += c.padBefore + c.width + c.padAfter
                 spaces = 0; spacesWidth = 0.0
                 i++
@@ -4197,7 +4624,8 @@ internal class BoxLayout(
             if (c.rubyGroup != openGroup) closeGroup(x)
             if (c.rubyGroup >= 0 && openGroup < 0) { openGroup = c.rubyGroup; groupStart = x; groupCell = c }
             x += c.padBefore
-            val startX = x
+            val dx = offsetOf(c.span, containingWidth).first
+            val startX = x + dx
             val comb = c.combined
             if (comb != null) {
                 // A composition is a run of its own: its glyphs as drawn, and spread over its em for
@@ -4237,7 +4665,7 @@ internal class BoxLayout(
                 // One mark over each letter a ligature stands for.
                 val n = cells[i].ligComponents
                 if (cells[i].emphasis != null && takesMark(cells[i].cp)) {
-                    for (k in 0 until n) markRun(cells[i], x + cells[i].width * (k + 0.5) / n)?.let(marks::add)
+                    for (k in 0 until n) markRun(cells[i], x + dx + cells[i].width * (k + 0.5) / n)?.let(marks::add)
                 }
                 x += cells[i].width + cells[i].padAfter; i++
             }
@@ -4245,7 +4673,7 @@ internal class BoxLayout(
                 glyphs, startX, fs, spec, col.color, sh, ul, alpha = col.alpha,
                 hasOutlines = face != null, unitsPerEm = face?.unitsPerEm ?: 1000,
                 href = c.href, speech = c.speech, ids = c.ids, lineThrough = c.lineThrough, overline = c.overline, backgroundColor = c.backgroundColor, visible = c.visible,
-                paintWidth = x - startX, element = c.element, spacesBefore = spaces, spacesWidth = spacesWidth,
+                paintWidth = x + dx - startX, element = c.element, spacesBefore = spaces, spacesWidth = spacesWidth,
                 orientation = c.orientation, sources = sources.toIntArray(),
             ))
             out.addAll(marks)
@@ -4303,19 +4731,34 @@ internal class BoxLayout(
         else -> true
     }
 
-    /** The reading overlay for one ruby group, centered over its base envelope. */
-    private fun rubyRun(base: Cell, envStart: Double, envEnd: Double): PlacedRun {
+    /**
+     * The reading overlay for one ruby group, centered over its base envelope: one run, or one for
+     * each part that a change of `visibility` in the reading makes.
+     */
+    private fun rubyRuns(base: Cell, envStart: Double, envEnd: Double): List<PlacedRun> {
         val r = rubyGlyphs(base.rubyText!!, base)
-        val x = ((envStart + envEnd) / 2 - r.width / 2).coerceAtLeast(0.0)
-        return PlacedRun(
-            r.glyphs, x, base.fontSize * RUBY_SIZE, base.spec, base.color.color, alpha = base.color.alpha, visible = base.rubyVisible,
-            // Reading baseline sits on the base text's ascent line: the overlay's
-            // own ascent then exactly fills the rubyExtra the line grew by.
-            baselineShift = base.fontSize * 0.8,
-            underline = null,
-            hasOutlines = r.face != null, unitsPerEm = r.face?.unitsPerEm ?: 1000,
-            isAnnotation = true,
-        )
+        val size = base.fontSize * RUBY_SIZE
+        var x = ((envStart + envEnd) / 2 - r.width / 2).coerceAtLeast(0.0)
+        fun shown(i: Int) = base.rubyShown?.getOrNull(i) ?: true
+        val out = ArrayList<PlacedRun>(1)
+        var from = 0
+        while (from < r.glyphs.size) {
+            var to = from + 1
+            while (to < r.glyphs.size && shown(to) == shown(from)) to++
+            val part = r.glyphs.subList(from, to)
+            out += PlacedRun(
+                part, x, size, base.spec, base.color.color, alpha = base.color.alpha, visible = shown(from),
+                // Reading baseline sits on the base text's ascent line: the overlay's
+                // own ascent then exactly fills the rubyExtra the line grew by.
+                baselineShift = base.fontSize * 0.8 + offsetOf(base.span, 0.0).second,
+                underline = null,
+                hasOutlines = r.face != null, unitsPerEm = r.face?.unitsPerEm ?: 1000,
+                isAnnotation = true,
+            )
+            x += part.sumOf { it.advanceWidth } * size / 1000.0
+            from = to
+        }
+        return out
     }
 
     private class RubyGlyphs(val glyphs: List<TextGlyph>, val width: Double, val face: EmbeddedFace?)
@@ -4334,7 +4777,7 @@ internal class BoxLayout(
         val glyphs = ArrayList<TextGlyph>(cps.size)
         for (cp in cps) {
             if (face != null) {
-                val gid = face.gidFor(cp)
+                val gid = face.gidFor(cp).let { if (upright(cp, TextOrientation.MIXED)) verticalGid(face, it, cp) ?: it else it }
                 val adv = penAdvance1000(face, gid, cp).toDouble()
                 glyphs.add(TextGlyph(0, 1, gid, CharText.of(cp), adv, face.outline(gid), cp == ' '.code))
                 w += adv * fs / 1000.0
@@ -4349,7 +4792,7 @@ internal class BoxLayout(
 
     private fun samePaint(c: Cell, other: Cell): Boolean =
         c.spec == other.spec && c.fontSize == other.fontSize && c.color == other.color && c.visible == other.visible &&
-            c.shift == other.shift && c.underline == other.underline && c.face === other.face &&
+            c.shift == other.shift && movedBy(c.span) === movedBy(other.span) && c.underline == other.underline && c.face === other.face &&
             c.lineThrough == other.lineThrough && c.overline == other.overline && c.backgroundColor == other.backgroundColor
 
     private fun glyphFor(c: Cell): TextGlyph {
@@ -4360,7 +4803,7 @@ internal class BoxLayout(
             // Generic cells fold letter-spacing (kernAfter1000) into the drawn
             // advance the same way embedded-face cells do below.
             if (stacked) g.copy(advanceWidth = 1000.0 + c.kernAfter1000, xOffset = (1000.0 - g.advanceWidth) / 2)
-            else if (c.kernAfter1000 != 0) g.copy(advanceWidth = g.advanceWidth + c.kernAfter1000) else g
+            else if (c.kernAfter1000 != 0 || c.text != null) g.copy(advanceWidth = g.advanceWidth + c.kernAfter1000, text = c.text ?: g.text) else g
         }
         val pen = penAdvance1000(face, c.gid, c.cp, c.orientation)
         val centring = if (stacked) (pen - face.advance1000(c.gid)) / 2.0 * face.unitsPerEm / 1000.0 else 0.0
@@ -4528,6 +4971,10 @@ internal class BoxLayout(
             0xFF1A, 0xFF1B, 0xFF01, 0xFF1F, // fullwidth : ; ! ?
             0x203C, 0x2047, 0x2048, 0x2049, // ‼ ⁇ ⁈ ⁉
         )
+        /** The hyphens and dashes that a line may break after (UAX #14, classes HY and BA; #1120). */
+        val HYPHENS = setOf('-'.code, 0x2010, 0x2012, 0x2013)
+        /** The dashes that a line may break before and after (class B2). */
+        val EM_DASHES = setOf(0x2014, 0x2E3A, 0x2E3B)
         // Iteration marks, which `loose` lets start a line.
         val CJK_ITERATION = setOf(
             0x3005, 0x303B, // 々 〻
@@ -4576,4 +5023,15 @@ internal class Margin private constructor(val positive: Double, val negative: Do
         val ZERO: Margin = Margin(0.0, 0.0)
         fun of(margin: Double): Margin = if (!margin.isFinite()) ZERO else Margin(maxOf(0.0, margin), minOf(0.0, margin))
     }
+}
+
+/**
+ * Whether upright [cp] lies on its side in a font without a vertical form for it: a character
+ * of the class Tr of UAX #50, such as a bracket, the wave dash or the long vowel mark.
+ */
+private fun turnsWithoutForm(cp: Int): Boolean = when (cp) {
+    in 0x3008..0x3011, in 0x3014..0x301F, 0x3030, 0x30A0, 0x30FC, 0xFF08, 0xFF09, 0xFF0D, 0xFF1A, 0xFF1B, 0xFF3B, 0xFF3D, 0xFF3F,
+    in 0xFF5B..0xFF60, 0xFFE3,
+    -> true
+    else -> false
 }

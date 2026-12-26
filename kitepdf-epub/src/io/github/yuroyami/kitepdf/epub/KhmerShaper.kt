@@ -68,19 +68,19 @@ internal object KhmerShaper {
      * Shapes the [glyphs] of one word, whose characters are [codePoints] from [prepare], in
      * place. [gidFor] gives the glyph of a character, for the dotted circle.
      */
-    fun shape(gsub: OpenTypeGsub, script: String, glyphs: MutableList<GsubGlyph>, codePoints: IntArray, gidFor: (Int) -> Int, optionalLigatures: Boolean) {
+    fun shape(gsub: OpenTypeGsub, script: String, glyphs: MutableList<GsubGlyph>, codePoints: IntArray, gidFor: (Int) -> Int, optionalLigatures: Boolean, language: String? = null) {
         for ((i, g) in glyphs.withIndex()) g.shaperData = category(codePoints[i])
-        gsub.substitute(glyphs, script, null, listOf(listOf("rvrn"), listOf("ltra", "ltrm")))
+        gsub.substitute(glyphs, script, language, listOf(listOf("rvrn"), listOf("ltra", "ltrm")))
         Syllables.find(glyphs, ::category, SYLLABLES, NON_KHMER_CLUSTER)
         Syllables.insertDottedCircles(glyphs, gidFor(0x25CC), BROKEN_CLUSTER, null, DOTTED_CIRCLE, ::category)
         Syllables.forEach(glyphs) { start, end -> if (glyphs[start].syllable and 0xF != NON_KHMER_CLUSTER) reorder(glyphs, start, end) }
         gsub.substitute(
-            glyphs, script, null, listOf(listOf("locl", "ccmp", "pref", "blwf", "abvf", "pstf", "cfar")),
+            glyphs, script, language, listOf(listOf("locl", "ccmp", "pref", "blwf", "abvf", "pstf", "cfar")),
             POSITIONAL, PER_SYLLABLE, OWN, OWN,
         )
         // HarfBuzz turns liga off and clig on for Khmer.
         val presentation = listOf("pres", "abvs", "blws", "psts", "rlig", "rclt", "calt") + if (optionalLigatures) listOf("clig") else emptyList()
-        gsub.substitute(glyphs, script, null, listOf(presentation), emptySet(), emptySet(), OWN, OWN)
+        gsub.substitute(glyphs, script, language, listOf(presentation), emptySet(), emptySet(), OWN, OWN)
         Syllables.mergeClusters(glyphs)
     }
 

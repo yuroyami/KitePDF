@@ -2,6 +2,7 @@ package io.github.yuroyami.kitepdf.epub
 
 import io.github.yuroyami.kitepdf.core.KiteDataUrl
 import io.github.yuroyami.kitepdf.core.KiteCancellation
+import io.github.yuroyami.kitepdf.core.font.VerticalForms
 import io.github.yuroyami.kitepdf.svg.SvgImage
 import io.github.yuroyami.kitepdf.svg.SvgTextContent
 
@@ -16,6 +17,7 @@ import io.github.yuroyami.kitepdf.epub.css.CssParser
 import io.github.yuroyami.kitepdf.epub.css.Direction
 import io.github.yuroyami.kitepdf.epub.css.Origin
 import io.github.yuroyami.kitepdf.epub.css.ObjectFit
+import io.github.yuroyami.kitepdf.epub.css.READER_ALIGN_PROPERTY
 import io.github.yuroyami.kitepdf.epub.css.StyleResolver
 import io.github.yuroyami.kitepdf.epub.css.StyleRule
 import io.github.yuroyami.kitepdf.epub.css.TextOrientation
@@ -435,7 +437,7 @@ public class EpubDocument internal constructor(
     /** The cascade of a script's own tree for [chapter], under the rules the chapter was last laid out with (#41). */
     internal fun scriptStylesOf(chapter: Int): StyleResolver {
         val (width, height) = scriptViewportOf(chapter)
-        return resolverFor(parsed.layoutSpine(chapter).rules, width, height, directionFor(chapter), fixedSizeScaleOf(chapter), vertical = !parsed.isFixed(chapter))
+        return resolverFor(parsed.layoutSpine(chapter).rules, width, height, directionFor(chapter), chapter, vertical = !parsed.isFixed(chapter))
     }
 
     /** The style sheets that [chapter], or the frame of it showing [frame], was last laid out with (#1377). */
@@ -455,14 +457,15 @@ public class EpubDocument internal constructor(
     internal fun scriptSvgStyleOf(chapter: Int, rules: List<StyleRule>, svg: KiteXmlNode.Element): ((KiteXmlNode.Element) -> String?)? {
         val (width, height) = scriptViewportOf(chapter)
         return StyleResolver(
-            rules, settings.fontSize, width, directionFor(chapter), height,
-            readerRules = readerRules, useAuthorCss = settings.usePublisherCss, fixedSizeScale = fixedSizeScaleOf(chapter),
+            rules, rootSizeOf(chapter), width, directionFor(chapter), height,
+            readerRules = readerRulesOf(chapter), useAuthorCss = settings.usePublisherCss, fixedSizeScale = fixedSizeScaleOf(chapter),
         ).liveSvgHostStyle(svg)
     }
 
-    private fun resolverFor(rules: List<StyleRule>, width: Double, height: Double, direction: Direction, fixedSizeScale: Double, vertical: Boolean) = StyleResolver(
-        rules, settings.fontSize, width, direction, height,
-        readerRules = readerRules, useAuthorCss = settings.usePublisherCss, fixedSizeScale = fixedSizeScale, vertical = vertical,
+    /** The cascade of [chapter] under [rules], in a window [width] by [height] points. */
+    private fun resolverFor(rules: List<StyleRule>, width: Double, height: Double, direction: Direction, chapter: Int, vertical: Boolean) = StyleResolver(
+        rules, rootSizeOf(chapter), width, direction, height,
+        readerRules = readerRulesOf(chapter), useAuthorCss = settings.usePublisherCss, fixedSizeScale = fixedSizeScaleOf(chapter), vertical = vertical,
     )
 
     /**
@@ -611,23 +614,24 @@ public class EpubDocument internal constructor(
         if (KiteDataUrl.isDataUrl(href)) return href
         val path = href.substringBefore('#')
         if (path.isEmpty() || (!isBlobUrl(path) && FRAME_SCHEME.containsMatchIn(path))) return null
-        return path
+        return parsed.storedPath(path)
     }
 
     private fun layFrame(chapter: Int, path: String, width: Double, height: Double): PageRender? {
         val sp = parsed.frameLayoutSpine(chapter, path) ?: return null
         val language = ownLanguageOf(sp.tree) ?: parsed.metadata.language?.takeIf { it.isNotBlank() }
         val resolver = StyleResolver(
-            sp.rules, settings.fontSize, width, directionOf(sp.tree), height,
-            readerRules = readerRules, useAuthorCss = settings.usePublisherCss, fixedSizeScale = fixedSizeScaleOf(chapter), vertical = false,
+            sp.rules, rootSizeOf(chapter), width, directionOf(sp.tree), height,
+            readerRules = readerRulesOf(chapter), useAuthorCss = settings.usePublisherCss, fixedSizeScale = fixedSizeScaleOf(chapter), vertical = false,
         )
-        val build = BoxBuilder(resolver, sp.path, parsed::mediaTypeOf, true, canvasImages::get, parsed::hasFile) { href -> resolvePath(sp.docDir, href) }.start(sp.tree)
+        val image: (String) -> KiteImageData? = { p -> loadImage(p) { url -> layoutBytes(chapter, url) } }
+        val svg: (String) -> SvgImage? = { p -> loadSvg(p) { url -> layoutBytes(chapter, url) } }
+        fun shows(p: String) = if (parsed.namesSvg(p)) svg(p) != null else image(p) != null
+        val build = BoxBuilder(resolver, sp.path, parsed::mediaTypeOf, true, canvasImages::get, parsed::hasFile, ::shows) { href -> parsed.storedPath(resolvePath(sp.docDir, href)) }.start(sp.tree)
         while (!build.step()) Unit
         val root = checkNotNull(build.box)
         val fonts = if (sp.localFaces.isEmpty()) parsed.fonts else parsed.fonts.with(sp.localFaces)
-        val image: (String) -> KiteImageData? = { p -> loadImage(p) { url -> layoutBytes(chapter, url) } }
-        val svg: (String) -> SvgImage? = { p -> loadSvg(p) { url -> layoutBytes(chapter, url) } }
-        BoxLayout(image, svg, height, fonts, language, settings.lineHeightScale, isSvg = parsed::namesSvg).layout(root, width, height)
+        BoxLayout(image, svg, height, fonts, language, lineScaleOf(chapter), isSvg = parsed::namesSvg).layout(root, width, height)
         return Paginator.paginateFixed(root, width, height, true)
     }
 
@@ -665,7 +669,7 @@ public class EpubDocument internal constructor(
     internal fun frameStylesOf(chapter: Int, path: String): StyleResolver {
         val (width, height) = frameViewportOf(chapter, path)
         val sp = parsed.frameLayoutSpine(chapter, path)
-        return resolverFor(sp?.rules.orEmpty(), width, height, directionOf(sp?.tree), fixedSizeScaleOf(chapter), vertical = false)
+        return resolverFor(sp?.rules.orEmpty(), width, height, directionOf(sp?.tree), chapter, vertical = false)
     }
 
     /** Where [element] of the frame's laid-out tree is in the frame, in the frame's display space (#528). */
@@ -706,7 +710,7 @@ public class EpubDocument internal constructor(
             val found = ArrayList<String>()
             fun walk(e: KiteXmlNode.Element) {
                 embeddedSource(e)?.takeIf { !FRAME_SCHEME.containsMatchIn(it) }?.let { src ->
-                    val path = resolvePath(dir, src).substringBefore('#')
+                    val path = parsed.storedPath(resolvePath(dir, src).substringBefore('#'))
                     if (path !in ancestors && path !in out && path !in found && ancestors.size < MAX_FRAME_DEPTH) found += path
                 }
                 for (c in e.children) if (c is KiteXmlNode.Element) walk(c)
@@ -732,7 +736,7 @@ public class EpubDocument internal constructor(
      */
     internal fun frameTargetOf(dir: String, e: KiteXmlNode.Element): String? {
         val src = embeddedSource(e) ?: return null
-        val path = framePathOf(if (KiteDataUrl.isDataUrl(src)) src else resolvePath(dir, src)) ?: return null
+        val path = framePathOf(if (KiteDataUrl.isDataUrl(src)) src else parsed.storedPath(resolvePath(dir, src))) ?: return null
         return if (e.tag == "object" && !parsed.hasFile(path)) null else path
     }
 
@@ -755,8 +759,9 @@ public class EpubDocument internal constructor(
     public fun locateFragment(href: String): EpubFragmentBox? {
         val id = href.substringAfter('#', "").takeIf { it.isNotEmpty() } ?: return null
         val chapter = chapterOfPath(href.substringBefore('#')) ?: return null
+        val element = idOf(chapter, id)
         for ((index, page) in pagesIn(chapter).withIndex()) {
-            val rects = page.rectsOf(id)
+            val rects = page.rectsOf(element)
             if (rects.isNotEmpty()) return EpubFragmentBox(KiteLocation(chapter, index), rects)
         }
         val summary = summaryOf(chapter) ?: return null
@@ -774,7 +779,7 @@ public class EpubDocument internal constructor(
     public fun readingOrderOf(href: String): List<KiteReadingItem> {
         val id = href.substringAfter('#', "").takeIf { it.isNotEmpty() } ?: return emptyList()
         val chapter = chapterOfPath(href.substringBefore('#')) ?: return emptyList()
-        return pagesIn(chapter).flatMap { it.readingItems(id) }
+        return idOf(chapter, id).let { element -> pagesIn(chapter).flatMap { it.readingItems(element) } }
     }
 
     /**
@@ -795,7 +800,7 @@ public class EpubDocument internal constructor(
         val target = href?.let { h ->
             val id = h.substringAfter('#', "").takeIf { it.isNotEmpty() }
             val chapter = chapterOfPath(h.substringBefore('#'))
-            if (id == null || chapter == null) null else NarrationMark(chapter, id, playing)
+            if (id == null || chapter == null) null else NarrationMark(chapter, idOf(chapter, id), playing)
         }
         val old = parsed.narrationMark
         val same = old != null && target != null && old.chapter == target.chapter && old.id == target.id && old.playing == target.playing
@@ -842,7 +847,12 @@ public class EpubDocument internal constructor(
      * that outrank author-important, so the user's font/color/justify choice
      * always wins. Empty for all-default settings (zero cascade impact).
      */
-    private val readerRules: List<StyleRule> by lazy {
+    private val readerRules: List<StyleRule> by lazy { readerRules(settings.justify) }
+
+    /** [readerRules] for a pre-paginated chapter (#1189). */
+    private val fixedReaderRules: List<StyleRule> by lazy { if (settings.justify == null) readerRules else readerRules(justify = null) }
+
+    private fun readerRules(justify: Boolean?): List<StyleRule> {
         val css = buildString {
             settings.fontFamily?.let {
                 val fam = when (it) {
@@ -858,10 +868,10 @@ public class EpubDocument internal constructor(
             // lightness, so the reader drops backgrounds with it (#253).
             settings.textColor?.let { append("*{${io.github.yuroyami.kitepdf.epub.css.READER_COLOR_PROPERTY}:${cssColor(it)};background-color:transparent;background:transparent}") }
             // Body text only: a heading, a table cell or a centred block keeps its own alignment (#855).
-            settings.justify?.let { append("body,p,li,dd,dt,blockquote{text-align:${if (it) "justify" else "start"};text-align-last:auto}") }
+            justify?.let { append("body,p,li,dd,dt,blockquote{$READER_ALIGN_PROPERTY:${if (it) "justify" else "start"}}") }
             settings.hyphenate?.let { append("*{hyphens:${if (it) "auto" else "manual"}}") }
         }
-        if (css.isEmpty()) emptyList() else CssParser.parse(css, Origin.READER)
+        return if (css.isEmpty()) emptyList() else CssParser.parse(css, Origin.READER)
     }
 
     private fun cssColor(c: RgbColor): String {
@@ -964,8 +974,8 @@ public class EpubDocument internal constructor(
     // DOM and CSS it is built from are parsed once per chapter and live in
     // ParsedEpub, shared by every re-layout. The tree is most of what a
     // laid-out chapter weighs, so it is never kept past pagination.
-    private fun buildDocRoot(chapter: Int): BlockBox {
-        val build = docRootBuild(chapter)
+    private fun buildDocRoot(chapter: Int, showsPicture: (String) -> Boolean): BlockBox {
+        val build = docRootBuild(chapter, showsPicture)
         while (!build.step()) Unit
         return checkNotNull(build.box)
     }
@@ -978,23 +988,35 @@ public class EpubDocument internal constructor(
         if (parsed.isFixed(chapter)) 1.0 else settings.fontSize / CSS_MEDIUM_PT
 
     /**
+     * The root font size of [chapter]: the reader's, or CSS's `medium` in a pre-paginated chapter,
+     * whose text the author placed for that size (#1189).
+     */
+    private fun rootSizeOf(chapter: Int): Double = if (parsed.isFixed(chapter)) CSS_MEDIUM_PT else settings.fontSize
+
+    /** The reader's own style rules for [chapter]: one whose text is placed by coordinates keeps its alignment (#1189). */
+    private fun readerRulesOf(chapter: Int): List<StyleRule> = if (parsed.isFixed(chapter)) fixedReaderRules else readerRules
+
+    /** How much taller the reader makes the lines of [chapter]: not at all in a pre-paginated one (#1189). */
+    private fun lineScaleOf(chapter: Int): Double = if (parsed.isFixed(chapter)) 1.0 else settings.lineHeightScale
+
+    /**
      * Whether [chapter]'s layout fits its content to the width of the page: a reflowable page
      * draws nothing past its content box. A pre-paginated chapter places its content by coordinates.
      */
     private fun fitsWidth(chapter: Int): Boolean = !parsed.isFixed(chapter)
 
     /** [buildDocRoot] as steps, each the next child of a block element (#389). */
-    private fun docRootBuild(chapter: Int, onResolver: (StyleResolver) -> Unit = {}): BoxBuilder.Run {
+    private fun docRootBuild(chapter: Int, showsPicture: (String) -> Boolean, onResolver: (StyleResolver) -> Unit = {}): BoxBuilder.Run {
         val sp = parsed.layoutSpine(chapter)
         val (layoutWidth, layoutHeight) =
             if (parsed.isFixed(chapter)) viewportOf(chapter) else contentWidth to pageContentHeight
         val resolver = StyleResolver(
-            sp.rules, settings.fontSize, layoutWidth, directionFor(chapter), layoutHeight,
-            readerRules = readerRules, useAuthorCss = settings.usePublisherCss, fixedSizeScale = fixedSizeScaleOf(chapter),
+            sp.rules, rootSizeOf(chapter), layoutWidth, directionFor(chapter), layoutHeight,
+            readerRules = readerRulesOf(chapter), useAuthorCss = settings.usePublisherCss, fixedSizeScale = fixedSizeScaleOf(chapter),
             vertical = !parsed.isFixed(chapter),
         )
         onResolver(resolver)
-        return BoxBuilder(resolver, sp.path, parsed::mediaTypeOf, parsed.tracksElements(chapter), canvasImages::get, parsed::hasFile) { href -> resolvePath(sp.docDir, href) }.start(sp.tree)
+        return BoxBuilder(resolver, sp.path, parsed::mediaTypeOf, parsed.tracksElements(chapter), canvasImages::get, parsed::hasFile, showsPicture) { href -> parsed.storedPath(resolvePath(sp.docDir, href)) }.start(sp.tree)
     }
 
     /**
@@ -1004,10 +1026,10 @@ public class EpubDocument internal constructor(
     private fun chapterRoot(chapter: Int, docRoot: BlockBox): BlockBox =
         BlockBox(ComputedStyle.initial(settings.fontSize, direction = directionFor(chapter)), listOf(docRoot))
 
-    private fun fixedSpine(chapter: Int): FixedSpine? {
+    private fun fixedSpine(chapter: Int, showsPicture: (String) -> Boolean): FixedSpine? {
         if (!parsed.isFixed(chapter)) return null
         val (w, h) = viewportOf(chapter)
-        return FixedSpine(buildDocRoot(chapter), w, h)
+        return FixedSpine(buildDocRoot(chapter, showsPicture), w, h)
     }
 
     /** A fixed-layout chapter's page size: what it declares, else the reader's. */
@@ -1107,6 +1129,10 @@ public class EpubDocument internal constructor(
      * that must draw frames can stop there (#389).
      */
     private inner class ChapterLayout(private val chapter: Int) {
+        init {
+            tableLock.withLock { chapterLayouts++ }
+        }
+
         private val fonts = fontsFor(chapter)
         /** A chapter that scripts run in keeps the boxes a tap can land on (#41). */
         private val hits = parsed.tracksElements(chapter)
@@ -1119,6 +1145,7 @@ public class EpubDocument internal constructor(
         private val svg: (String) -> SvgImage? = { path ->
             if (path in svgs) svgs[path] else loadSvg(path) { url -> layoutBytes(chapter, url) }.also { svgs[path] = it }
         }
+        private fun shows(path: String): Boolean = if (parsed.namesSvg(path)) svg(path) != null else image(path) != null
         private var stage = 0
         private var build: BoxBuilder.Run? = null
         private var docRoot: BlockBox? = null
@@ -1136,9 +1163,9 @@ public class EpubDocument internal constructor(
         fun step(): Boolean {
             when (stage) {
                 0 -> {
-                    val spine = fixedSpine(chapter)
+                    val spine = fixedSpine(chapter, ::shows)
                     if (spine != null) {
-                        BoxLayout(image, svg, spine.height, fonts, languageFor(chapter), settings.lineHeightScale, isSvg = parsed::namesSvg)
+                        BoxLayout(image, svg, spine.height, fonts, languageFor(chapter), lineScaleOf(chapter), isSvg = parsed::namesSvg, inFlow = false)
                             .layout(spine.root, spine.width, spine.height)
                         laid = Laid(listOf(Paginator.paginateFixed(spine.root, spine.width, spine.height, hits)), spine.root)
                         return true
@@ -1146,7 +1173,7 @@ public class EpubDocument internal constructor(
                     // Parsing the chapter's document and its style sheets, once for the book.
                     parsed.spine(chapter)
                 }
-                1 -> build = docRootBuild(chapter) { resolver = it }
+                1 -> build = docRootBuild(chapter, ::shows) { resolver = it }
                 2 -> if (!checkNotNull(build).step()) return false
                 3 -> {
                     val built = checkNotNull(checkNotNull(build).box)
@@ -1214,7 +1241,9 @@ public class EpubDocument internal constructor(
             // An embedded document is something to show, even with no fallback (#41).
             // So is a chapter that scripts run in, which they may fill once it shows (#41).
             val blank = !hits && pages.size == 1 && pages[0].lines.isEmpty() && pages[0].images.isEmpty() &&
-                pages[0].decoBoxes.isEmpty() && pages[0].embedBoxes.isEmpty()
+                pages[0].decoBoxes.isEmpty() && pages[0].embedBoxes.isEmpty() &&
+                // A page that is only a background, such as a cover on a body with a height, is something to show.
+                (pages[0].canvasBox?.borderBoxHeight ?: 0.0) <= 0.0
             laid = Laid(if (blank) emptyList() else pages, checkNotNull(docRoot))
         }
     }
@@ -1455,8 +1484,8 @@ public class EpubDocument internal constructor(
 
     /**
      * What [pages] hold in memory: [BYTES_PER_GLYPH] per glyph (measured on
-     * the JVM over the corpus, an estimate everywhere), the samples of every
-     * image on them and the size of every SVG file they draw, each counted
+     * the JVM over the corpus, an estimate everywhere), what every
+     * image on them holds and the size of every SVG file they draw, each counted
      * once, and [BYTES_PER_PAGE] for each page. A chapter of SVG images
      * counted as nothing, so no budget ever dropped it (#396).
      */
@@ -1467,7 +1496,7 @@ public class EpubDocument internal constructor(
         val seenSvg = HashSet<String>()
         fun count(image: KiteImageData?) {
             if (image != null && seen.add(image)) {
-                imageBytes += image.encodedBytes.size.toLong() + (image.pixelBytes?.size ?: 0)
+                imageBytes += image.retainedBytes()
             }
         }
         // A floor for the tree the parse of an SVG file keeps: its size in the book.
@@ -1503,6 +1532,10 @@ public class EpubDocument internal constructor(
     /** Whether [chapter]'s pages are in memory right now. For tests and diagnostics. */
     internal fun isChapterLive(chapter: Int): Boolean =
         chapter in parsed.spineIndices && tableLock.withLock { live[chapter] } != null
+
+    /** How many times a chapter was laid out, again after a drop included. For tests and diagnostics. */
+    internal var chapterLayouts: Int = 0
+        private set
 
     /** How many chapters hold their pages in memory. For tests and diagnostics. */
     internal val liveChapterCount: Int
@@ -1691,7 +1724,9 @@ public class EpubDocument internal constructor(
      * case-insensitive by default, line breaks read as one space, a
      * hyphenated line break joins directly, matches never cross blocks.
      * Each hit carries its chapter/page location in this layout and its global
-     * page index. Iterating the sequence prepares the whole book, as [pages] does.
+     * page index. The sequence lays the book out a chapter at a time, so the hits of a
+     * chapter come before the next one is laid out. The text of each chapter it has read
+     * stays in memory, so a later search lays out again only the chapters that hold a hit (#1050).
      */
     public fun search(needle: String, ignoreCase: Boolean = true): Sequence<KiteSearchHit> =
         search(needle, KiteSearchOptions(ignoreCase = ignoreCase))
@@ -1699,8 +1734,46 @@ public class EpubDocument internal constructor(
     /** [search] by [options]: case, whole words and diacritics, as [KiteStructuredText.search] takes them (#943). */
     public fun search(needle: String, options: KiteSearchOptions): Sequence<KiteSearchHit> = sequence {
         if (needle.isEmpty()) return@sequence
-        for ((i, page) in pages.withIndex()) {
-            yieldAll(page.textContent().search(needle, options, pageIndex = i, location = page.location))
+        var before = 0
+        for (chapter in parsed.spineIndices) {
+            val pages = pagesIn(chapter)
+            val known = searchText(chapter, pages)
+            for ((i, page) in pages.withIndex()) {
+                if (known.getOrNull(i)?.holds(needle, options) == false) continue
+                yieldAll(page.textContent().search(needle, options, pageIndex = before + i, location = page.location))
+            }
+            before += pages.size
+        }
+    }
+
+    /** The text of [pages], the pages of [chapter], read once for each tree the chapter had. */
+    private fun searchText(chapter: Int, pages: List<EpubPage>): List<PageText> {
+        val version = tableLock.withLock {
+            searchTexts[chapter]?.takeIf { it.version == laidVersions[chapter] }?.let { return it.pages }
+            laidVersions[chapter]
+        }
+        val texts = pages.map { PageText(it.textContent()) }
+        tableLock.withLock { searchTexts[chapter] = ChapterText(version, texts) }
+        return texts
+    }
+
+    /** The text of the pages of a chapter laid out from its tree of [version]. */
+    private class ChapterText(val version: Int, val pages: List<PageText>)
+
+    /** The text of each chapter that a [search] has read, under [tableLock]. It is small beside the pages, and outlives them. */
+    private val searchTexts = arrayOfNulls<ChapterText>(parsed.spineCount)
+
+    /** The lines of a page by block, without their places: enough to tell whether a search finds anything there. */
+    private class PageText(content: KiteStructuredText) {
+        private val blocks = content.blocks.map { block -> block.lines.map { it.text to it.end } }
+
+        /** Asks [KiteStructuredText.search] itself, so that the rules of the match are the same. */
+        fun holds(needle: String, options: KiteSearchOptions): Boolean {
+            val nowhere = KiteRectangle(0.0, 0.0, 0.0, 0.0)
+            val placeless = KiteStructuredText(
+                blocks.map { lines -> KiteTextBlock(lines.map { (text, end) -> KiteTextLine(text, nowhere, DoubleArray(text.length + 1), end = end) }) },
+            )
+            return placeless.search(needle, options).isNotEmpty()
         }
     }
 
@@ -1747,7 +1820,7 @@ public class EpubDocument internal constructor(
 
     /** The chapter a zip path belongs to, or null when it is not on the spine. */
     private fun chapterOfPath(path: String): Int? =
-        parsed.spinePaths.indexOfFirst { it == path }.takeIf { it >= 0 }
+        parsed.storedPath(path).let { stored -> parsed.spinePaths.indexOfFirst { it == stored } }.takeIf { it >= 0 }
 
     /**
      * The element an internal link points at, to show a note, a glossary entry or a
@@ -2002,9 +2075,21 @@ public class EpubDocument internal constructor(
         return summary.margin + (y - summary.startYs[localPageOf(summary, y)])
     }
 
-    /** Chapter-local y of an element id, or null when the chapter has no such id. */
-    private fun anchorYIn(summary: ChapterSummary, id: String): Double? =
-        summary.anchors.firstOrNull { it.first == id }?.second
+    /**
+     * Chapter-local y of the element that [fragment] names, or null when the chapter has none. The id
+     * is the fragment as written, else the fragment percent-decoded (HTML, 7.4.6.4; #1220).
+     */
+    private fun anchorYIn(summary: ChapterSummary, fragment: String): Double? {
+        val at = summary.anchors.firstOrNull { it.first == fragment }
+            ?: percentDecode(fragment).takeIf { it != fragment }?.let { id -> summary.anchors.firstOrNull { it.first == id } }
+        return at?.second
+    }
+
+    /** The id that [fragment] names in [chapter]: as written when an element has it, else percent-decoded (#1220). */
+    private fun idOf(chapter: Int, fragment: String): String {
+        val id = percentDecode(fragment)
+        return if (id == fragment || elementById(parsed.layoutSpine(chapter).tree, fragment) != null) fragment else id
+    }
 
     /**
      * Characters of the book's text on one page, the unit [KiteBookmark.Flow.charOffset] counts
@@ -2020,7 +2105,13 @@ public class EpubDocument internal constructor(
                 for (id in box.anchors) sink(id, box.y)
                 for (c in box.children) collectAnchors(c, marks, sink)
             }
-            is TableBox -> for (r in box.rows) for (cell in r.cells) collectAnchors(cell, marks, sink)
+            is TableBox -> {
+                for (id in box.anchors) sink(id, box.y)
+                for (r in box.rows) {
+                    for (id in r.anchors) sink(id, r.y)
+                    for (cell in r.cells) collectAnchors(cell, marks, sink)
+                }
+            }
             is ImageBox -> for (id in box.anchors) sink(id, box.y)
             // An inline-block that holds blocks keeps its ids in its own boxes (#840).
             is TextBlockBox -> {
@@ -2041,7 +2132,7 @@ public class EpubDocument internal constructor(
         val clean = href.trim()
         val path = clean.substringBefore('#')
         val frag = clean.substringAfter('#', "")
-        return if (frag.isNotEmpty()) anchorPages["$path#$frag"] ?: anchorPages[path]
+        return if (frag.isNotEmpty()) anchorPages["$path#$frag"] ?: anchorPages["$path#${percentDecode(frag)}"] ?: anchorPages[path]
         else anchorPages[path]
     }
 
@@ -2153,7 +2244,7 @@ public class EpubDocument internal constructor(
         val bytes: (String) -> ByteArray? = { url -> paintBytes(chapter, url) }
         val picture: Any? = if (parsed.namesSvg(zipPath)) loadSvg(zipPath, bytes) else loadImage(zipPath, bytes)
         if (remote && settings.resourceFetcher != null && parsed.remote.mayLand(zipPath)) return picture
-        val size = (picture as? KiteImageData)?.let { (it.pixelBytes?.size ?: it.encodedBytes.size).toLong() } ?: 1024L
+        val size = (picture as? KiteImageData)?.let { it.retainedBytes() } ?: 1024L
         backgroundLock.withLock {
             if (size > BACKGROUND_BYTES) return picture
             backgrounds.remove(zipPath)?.let { backgroundBytes -= sizeOfBackground(it) }
@@ -2171,7 +2262,7 @@ public class EpubDocument internal constructor(
     }
 
     private fun sizeOfBackground(picture: Any?): Long =
-        (picture as? KiteImageData)?.let { (it.pixelBytes?.size ?: it.encodedBytes.size).toLong() } ?: 1024L
+        (picture as? KiteImageData)?.let { it.retainedBytes() } ?: 1024L
 
     /**
      * Reads a file an `<image>` inside an SVG points at, resolved against the
@@ -2225,15 +2316,17 @@ public class EpubDocument internal constructor(
          * A plain text file as a book (#947): decoded by its BOM, then as UTF-8, then by the
          * WHATWG fallback (windows-1252), each run of blank lines starting a paragraph. Other line
          * breaks are kept, or joined into the paragraph with [joinLines]. A long file splits into
-         * chapters at paragraph ends, so the first page shows before the rest is laid out.
+         * chapters at paragraph ends, and a long paragraph at a line end or a space, so the first
+         * page shows before the rest is laid out.
          */
         public fun openText(bytes: ByteArray, settings: EpubSettings = EpubSettings(), title: String = "Text", joinLines: Boolean = false): EpubDocument =
             open(io.github.yuroyami.kitepdf.epub.convert.TextBook.convert(bytes, title, joinLines), settings)
 
         /**
          * An HTML or XHTML page as a book of one chapter (#947), parsed as a `text/html` chapter of
-         * a book is. Each style sheet, image or font it names by a relative URL comes from
-         * [resources], given the URL as the page writes it; without it they are left out. Scripts
+         * a book is. Each style sheet, image, font, script or frame it needs by a relative URL comes
+         * from [resources], given the URL as the page writes it, and so do the files that a style
+         * sheet needs, by their URL from the page. Without [resources] they are left out. Scripts
          * run only when [settings] asks, as for a book.
          */
         public fun openHtml(bytes: ByteArray, settings: EpubSettings = EpubSettings(), resources: ((String) -> ByteArray?)? = null): EpubDocument =
@@ -2316,18 +2409,19 @@ public class EpubDocument internal constructor(
             return stack.joinToString("/")
         }
 
-        private fun percentDecode(s: String): String {
+        internal fun percentDecode(s: String): String {
             if ('%' !in s) return s
             val bytes = ArrayList<Byte>(s.length)
             var i = 0
             while (i < s.length) {
-                val c = s[i]
-                if (c == '%' && i + 2 < s.length) {
+                if (s[i] == '%' && i + 2 < s.length) {
                     val hi = hexVal(s[i + 1]); val lo = hexVal(s[i + 2])
                     if (hi >= 0 && lo >= 0) { bytes.add(((hi shl 4) or lo).toByte()); i += 3; continue }
                 }
-                for (b in c.toString().encodeToByteArray()) bytes.add(b)
-                i++
+                // The text up to the next escape as one, since a character may be a pair of surrogates.
+                val end = s.indexOf('%', i + 1).let { if (it < 0) s.length else it }
+                for (b in s.substring(i, end).encodeToByteArray()) bytes.add(b)
+                i = end
             }
             return bytes.toByteArray().decodeToString()
         }
@@ -2381,7 +2475,8 @@ public data class EpubSettings(
     /**
      * Body font size in points. The book's own sizes scale with it: relative ones (`em`, `%`,
      * keywords) follow it, and absolute ones (`pt`, `px`) grow by `fontSize / 12`, so a book that
-     * fixes its text at 12pt still grows. A pre-paginated book keeps its sizes.
+     * fixes its text at 12pt still grows. A pre-paginated chapter keeps every size: its root is
+     * 12 points whatever this says.
      */
     val fontSize: Double = 12.0,
     /** Uniform page margin in points (reflowable books only). */
@@ -2391,7 +2486,7 @@ public data class EpubSettings(
      * `samp` and `tt`, and what is inside them, stay monospace, so code keeps its columns (#855).
      */
     val fontFamily: ReaderFontFamily? = null,
-    /** Multiplies every line's height (1.0 = as authored). */
+    /** Multiplies every line's height (1.0 = as authored). A pre-paginated chapter keeps its own. */
     val lineHeightScale: Double = 1.0,
     /** Force all text to this color (night mode); null = as authored. */
     val textColor: RgbColor? = null,
@@ -2400,7 +2495,8 @@ public data class EpubSettings(
     /**
      * true forces justify, false forces start alignment; null = as authored. It reaches body text:
      * the body, paragraphs, list items, definitions and block quotes. Headings, table cells and
-     * centred blocks keep the alignment the book gives them, as Readium CSS does (#855).
+     * centred blocks keep the alignment the book gives them, as Readium CSS does (#855), and so
+     * does a pre-paginated chapter.
      */
     val justify: Boolean? = null,
     /** False drops the publisher's CSS (author rules + inline styles): UA + reader layers only. */
@@ -2848,13 +2944,7 @@ public class EpubPage internal constructor(
         val bandBottom = startY + (displayHeight - 2 * margin)
         fun yUp(docY: Double) = displayHeight - displayY(page, docY)
 
-        // Reader background (night mode): under everything, full page. A frame shows the page's through it.
-        if (!nested) doc.settings.backgroundColor?.let { bg ->
-            val rect = KitePath.Builder().apply {
-                moveTo(0.0, 0.0); lineTo(displayWidth, 0.0); lineTo(displayWidth, displayHeight); lineTo(0.0, displayHeight); close()
-            }.build()
-            canvas.fillPath(rect, deviceCtm, bg, evenOdd = false)
-        }
+        paintPageBackground(page, canvas, deviceCtm, nested)
 
         // The matrix of the steps being painted: the page's, or a transformed box's inside its stretch (#28).
         var ctm = deviceCtm
@@ -2879,6 +2969,11 @@ public class EpubPage internal constructor(
             // Inline images: bottom on the baseline, next to the text runs.
             for (im in line.images) {
                 if (!im.visible) continue
+                if (im.frame != null) {
+                    paintBox(page, im.frame, canvas, ctm)
+                    paintImageBox(page, im.frame, canvas, ctm, cancellation)
+                    continue
+                }
                 if (paintsRemote(im.image, im.svg, im.zipPath)) {
                     paintRemoteImage(canvas, ctm, im.zipPath, im.width, im.height, margin + im.x, base + im.rise, im.objectFit)
                     continue
@@ -2898,7 +2993,7 @@ public class EpubPage internal constructor(
                 if (scope.kind == EffectKind.TRANSFORM) {
                     saved += ctm
                     ctm = ctm.concat(yUpMatrix(displayTransform(page, scope.box) ?: KiteMatrix.IDENTITY))
-                } else openEffect(page, canvas, ctm, scope)
+                } else openEffect(page, canvas, ctm, deviceCtm, scope)
             },
             end = { scope -> if (scope.kind == EffectKind.TRANSFORM) ctm = saved.removeAt(saved.lastIndex) else closeEffect(canvas, scope) },
             image = { box -> paintImageBox(page, box, canvas, ctm, cancellation) },
@@ -2919,12 +3014,7 @@ public class EpubPage internal constructor(
         val bandBottom = startY + (displayWidth - 2 * margin)
         fun colX(v: Double) = columnX(page, v)
 
-        if (!nested) doc.settings.backgroundColor?.let { bg ->
-            val rect = KitePath.Builder().apply {
-                moveTo(0.0, 0.0); lineTo(displayWidth, 0.0); lineTo(displayWidth, displayHeight); lineTo(0.0, displayHeight); close()
-            }.build()
-            canvas.fillPath(rect, deviceCtm, bg, evenOdd = false)
-        }
+        paintPageBackground(page, canvas, deviceCtm, nested)
 
         fun paintLine(line: PositionedLine) {
             // CSS Writing Modes 4, 6.3 and 6.4: line-over is the right side in both
@@ -2975,8 +3065,10 @@ public class EpubPage internal constructor(
                         val shifted = !run.hasOutlines && g.xOffset != 0.0
                         val x0 = xAxis + UPRIGHT_CENTER * run.fontSize - advPt / 2.0 + (if (shifted) g.xOffset * run.fontSize / 1000.0 else 0.0)
                         val baseline = pen + advPt / 2.0 + UPRIGHT_CENTER * run.fontSize
+                        // A host face draws the vertical form of a comma, a bracket or a dash (#1144).
+                        val drawn = if (run.hasOutlines) run.glyphs.subList(k, k + 1) else VerticalForms.of(listOf(if (shifted) g.copy(xOffset = 0.0) else g))
                         canvas.drawGlyphs(
-                            if (shifted) listOf(g.copy(xOffset = 0.0)) else run.glyphs.subList(k, k + 1), run.fontSize, unitsPerEm = run.unitsPerEm,
+                            drawn, run.fontSize, unitsPerEm = run.unitsPerEm,
                             hasOutlines = run.hasOutlines, fontSpec = run.fontSpec,
                             textToDevice = deviceCtm.concat(KiteMatrix.translation(x0, displayHeight - baseline)),
                             color = run.color, alpha = run.alpha, blendMode = KiteBlendMode.Normal,
@@ -3008,13 +3100,18 @@ public class EpubPage internal constructor(
             // line-over side of the baseline, while its height advances the inline pen.
             for (im in line.images) {
                 if (!im.visible) continue
+                if (im.frame != null) {
+                    paintBox(page, im.frame, canvas, deviceCtm)
+                    paintImageBox(page, im.frame, canvas, deviceCtm, cancellation)
+                    continue
+                }
                 val top = margin + im.x
                 if (paintsRemote(im.image, im.svg, im.zipPath)) {
-                    paintRemoteImage(canvas, deviceCtm, im.zipPath, im.width, im.height, axisX(0.0), displayHeight - top - im.height, im.objectFit)
+                    paintRemoteImage(canvas, deviceCtm, im.zipPath, im.width, im.height, axisX(im.rise), displayHeight - top - im.height, im.objectFit)
                     continue
                 }
                 paintImage(canvas, deviceCtm, im.image, im.svg, im.width, im.height,
-                    axisX(0.0), displayHeight - top - im.height, im.objectFit, resourceDir(im.zipPath), smooth = im.smooth)
+                    axisX(im.rise), displayHeight - top - im.height, im.objectFit, resourceDir(im.zipPath), smooth = im.smooth)
             }
         }
 
@@ -3022,7 +3119,7 @@ public class EpubPage internal constructor(
             page, cancellation,
             deco = { box -> paintBox(page, box, canvas, deviceCtm) },
             line = ::paintLine,
-            begin = { scope -> openEffect(page, canvas, deviceCtm, scope) },
+            begin = { scope -> openEffect(page, canvas, deviceCtm, deviceCtm, scope) },
             end = { scope -> closeEffect(canvas, scope) },
             image = { box -> paintImageBox(page, box, canvas, deviceCtm, cancellation) },
         )
@@ -3196,9 +3293,10 @@ public class EpubPage internal constructor(
 
     /**
      * Opens [scope]'s effect: a clip to the padding box of its box with the corners inside its
-     * border, or a group over the page with the box's opacity.
+     * border, or a group over the page with the box's opacity. [ctm] is the matrix of the box, with
+     * the transforms around it, and [pageCtm] the one of the page.
      */
-    private fun openEffect(page: PageRender, canvas: KiteCanvas, ctm: KiteMatrix, scope: EffectScope) {
+    private fun openEffect(page: PageRender, canvas: KiteCanvas, ctm: KiteMatrix, pageCtm: KiteMatrix, scope: EffectScope) {
         if (scope.clip) {
             val place = placeOf(page, scope.box)
             val b = place.borders
@@ -3206,9 +3304,10 @@ public class EpubPage internal constructor(
             val path = KitePath.Builder().apply { roundedRect(area.left, area.bottom, area.right, area.top, radii) }.build()
             canvas.pushClip(path, ctm, evenOdd = false)
         } else {
-            // The group spans the page, since content can reach outside its box.
+            // The group spans the page, since content can reach outside its box. The page stays where it is
+            // when a transform moves the box (#1413).
             canvas.beginTransparencyGroup(
-                KiteRectangle(0.0, 0.0, displayWidth, displayHeight), ctm,
+                KiteRectangle(0.0, 0.0, displayWidth, displayHeight), pageCtm,
                 isolated = true, knockout = false, alpha = scope.box.style.opacity, blendMode = KiteBlendMode.Normal,
             )
         }
@@ -3426,6 +3525,32 @@ public class EpubPage internal constructor(
     }
 
     /**
+     * The background under everything, over the whole page: the reader's colour, else the one that
+     * the book gives the canvas with `html` or `body` (CSS Backgrounds 3, 2.11.1 and 2.11.2;
+     * #1174). A picture of the canvas is sized and placed in the page, on each page alike. A frame
+     * shows the reader's colour through it.
+     */
+    private fun paintPageBackground(page: PageRender, canvas: KiteCanvas, ctm: KiteMatrix, nested: Boolean) {
+        val whole = KitePath.Builder().apply {
+            moveTo(0.0, 0.0); lineTo(displayWidth, 0.0); lineTo(displayWidth, displayHeight); lineTo(0.0, displayHeight); close()
+        }.build()
+        val reader = doc.settings.backgroundColor
+        if (reader != null) {
+            if (!nested) canvas.fillPath(whole, ctm, reader, evenOdd = false)
+            return
+        }
+        val style = page.canvasBox?.style ?: return
+        style.backgroundColor?.let { canvas.fillPath(whole, ctm, it.color, evenOdd = false, alpha = it.alpha, blendMode = KiteBlendMode.Normal) }
+        if (style.backgroundLayers.isEmpty()) return
+        canvas.pushClip(whole, ctm, evenOdd = false)
+        try {
+            paintLayers(style, canvas, ctm, BackgroundArea(0.0, displayWidth, 0.0, displayHeight, 0.0, 0.0, displayWidth, displayHeight))
+        } finally {
+            canvas.popClip()
+        }
+    }
+
+    /**
      * Paints the shadows, the background and the borders of [box], in every writing mode: these
      * properties are of the page's own sides (CSS Writing Modes 3, 7.6; #1235). A box that goes on
      * past the page is cut to the page's band.
@@ -3442,11 +3567,11 @@ public class EpubPage internal constructor(
         if (cut) canvas.pushClip(rectangleOf(place.band), ctm, evenOdd = false)
         try {
             paintShadows(canvas, ctm, s, rect.left, rect.bottom, rect.right, rect.top, place.radii)
-            s.backgroundColor?.let { bg ->
+            if (!box.backgroundOnPage) s.backgroundColor?.let { bg ->
                 val shape = place.radii?.let { KitePath.Builder().apply { roundedRect(rect.left, rect.bottom, rect.right, rect.top, it) }.build() } ?: rectangleOf(seen)
                 canvas.fillPath(shape, ctm, bg.color, evenOdd = false, alpha = bg.alpha, blendMode = KiteBlendMode.Normal)
             }
-            if (s.backgroundLayers.isNotEmpty()) {
+            if (s.backgroundLayers.isNotEmpty() && !box.backgroundOnPage) {
                 if (place.sliced && !cut) canvas.pushClip(rectangleOf(place.band), ctm, evenOdd = false)
                 paintBackgroundLayers(box, canvas, ctm, place)
                 if (place.sliced && !cut) canvas.popClip()
@@ -3465,7 +3590,6 @@ public class EpubPage internal constructor(
      * the box that shows on this page takes tiles.
      */
     private fun paintBackgroundLayers(box: LayoutBox, canvas: KiteCanvas, ctm: KiteMatrix, place: BoxPlace) {
-        val layers = box.style.backgroundLayers
         val s = box.style
         val rect = place.rect
         val pl = rect.left + place.borders.left.effective
@@ -3478,13 +3602,17 @@ public class EpubPage internal constructor(
         val border = KitePath.Builder().apply { roundedRect(rect.left, rect.bottom, rect.right, rect.top, place.radii) }.build()
         canvas.pushClip(border, ctm, evenOdd = false)
         try {
-            // The first layer is on top, so the last paints first.
-            for (layer in layers.asReversed()) when (val image = layer.image) {
-                is CssBackgroundImage.LinearGradient -> paintGradientLayer(canvas, ctm, layer, image, s.ink, area)
-                is CssBackgroundImage.Url -> paintBackgroundImage(canvas, ctm, layer, image.url, area)
-            }
+            paintLayers(s, canvas, ctm, area)
         } finally {
             canvas.popClip()
+        }
+    }
+
+    /** The background layers of [style] in [area]. The first is on top, so the last paints first. */
+    private fun paintLayers(style: ComputedStyle, canvas: KiteCanvas, ctm: KiteMatrix, area: BackgroundArea) {
+        for (layer in style.backgroundLayers.asReversed()) when (val image = layer.image) {
+            is CssBackgroundImage.LinearGradient -> paintGradientLayer(canvas, ctm, layer, image, style.ink, area)
+            is CssBackgroundImage.Url -> paintBackgroundImage(canvas, ctm, layer, image.url, area)
         }
     }
 
@@ -3914,6 +4042,9 @@ public class EpubPage internal constructor(
      */
     public val links: List<EpubLink> get() = doc.linksOf(chapter, index) { page -> buildLinks(page) }
 
+    /** A part of a line that can be in a link: from [start] to [end] along the line, and its own box for a [picture]. */
+    private class LinkPart(val start: Double, val end: Double, val href: String?, val picture: KiteRectangle? = null)
+
     private fun buildLinks(page: PageRender): List<EpubLink> {
         val out = ArrayList<EpubLink>()
         for (line in page.lines) {
@@ -3928,22 +4059,31 @@ public class EpubPage internal constructor(
             } else {
                 acrossLow = displayY(page, line.yTop); acrossHigh = acrossLow + line.height
             }
-            val runs = line.runs.filter { !it.isAnnotation && it.glyphs.isNotEmpty() && it.visible }.sortedBy { it.x }
+            // The text, the pictures and the formulas of the line (#1206), in their order along it.
+            val parts = ArrayList<LinkPart>()
+            for (r in line.runs) if (!r.isAnnotation && r.glyphs.isNotEmpty() && r.visible) parts += LinkPart(page.margin + r.x, runEnd(page, r), r.href)
+            for (m in line.maths) if (m.visible) parts += LinkPart(page.margin + m.x, page.margin + m.x + m.box.width, m.href)
+            for (im in line.images) if (im.visible) {
+                val box = im.frame?.let { displayRect(page, it) } ?: inlineImageRect(page, line, im)
+                parts += if (page.vertical) LinkPart(box.bottom, box.top, im.href, box) else LinkPart(box.left, box.right, im.href, box)
+            }
+            parts.sortBy { it.start }
             var i = 0
-            while (i < runs.size) {
-                val href = runs[i].href
+            while (i < parts.size) {
+                val href = parts[i].href
                 if (href == null) { i++; continue }
                 var j = i
-                while (j + 1 < runs.size && runs[j + 1].href == href) j++
-                val start = page.margin + runs[i].x
-                val end = runEnd(page, runs[j])
+                while (j + 1 < parts.size && parts[j + 1].href == href) j++
+                val start = parts[i].start
+                val end = parts[j].end
+                // A picture alone in its link is the link; with text beside it the link is as high as the line.
+                val alone = parts[i].picture.takeIf { i == j }
                 out.add(
                     EpubLink(
                         // A transformed box moves its links with its paint (#28).
-                        rect = if (page.vertical) {
-                            io.github.yuroyami.kitepdf.core.KiteRectangle(acrossLow, start, acrossHigh, end)
-                        } else {
-                            movedRect(io.github.yuroyami.kitepdf.core.KiteRectangle(start, acrossLow, end, acrossHigh), displayTransformAt(page, line.paintRank))
+                        rect = when {
+                            page.vertical -> alone ?: KiteRectangle(acrossLow, start, acrossHigh, end)
+                            else -> movedRect(alone ?: KiteRectangle(start, acrossLow, end, acrossHigh), displayTransformAt(page, line.paintRank))
                         },
                         href = href,
                         kind = doc.linkKind(chapter, href),
@@ -4002,10 +4142,12 @@ public class EpubPage internal constructor(
      */
     internal fun readingItems(id: String?): List<KiteReadingItem> {
         val page = laidOut()
-        val out = ArrayList<Pair<Double, KiteReadingItem>>()
+        // Each item with the height it reads at, and its place in the document among those at one height.
+        val out = ArrayList<Triple<Double, Int, KiteReadingItem>>()
         var owner: TextBlockBox? = null
         var speech: SpeechHint? = null
         var top = 0.0
+        var order = 0
         val words = StringBuilder()
         var lastEnd = KiteLineEnd.SPACE
         // Where the words are on the page, for a screen reader's focus (#427).
@@ -4014,7 +4156,7 @@ public class EpubPage internal constructor(
         fun flushText() {
             val o = owner
             if (o != null && words.isNotEmpty()) {
-                readingItem(o.semantics, words.toString(), speech, bounds)?.let { out.add(top to it) }
+                readingItem(o.semantics, words.toString(), speech, bounds)?.let { out.add(Triple(top, order, it)) }
             }
             words.clear()
             bounds = null
@@ -4030,17 +4172,18 @@ public class EpubPage internal constructor(
         for (part in textParts(page)) {
             val line = part.line
             val lineRuns = line.runs.filter { part.holds(it.x) && (id == null || id in it.ids) }
-            if (id != null && lineRuns.isEmpty()) continue
+            val lineMaths = line.maths.filter { part.holds(it.x) && (id == null || id in it.ids) }
+            if (id != null && lineRuns.isEmpty() && lineMaths.isEmpty()) continue
             // A float that its author names or hides is read, or not, on its own.
             val own = line.owner
             val of = if (own !== part.owner && own?.semantics?.let { it.hidden || it.label != null } == true) own else part.owner
-            if (of !== owner) { flushText(); owner = of; speech = null; top = part.top }
+            if (of !== owner) { flushText(); owner = of; speech = null; top = part.top; order = line.readOrder }
             // A pronunciation splits the text, so its phoneme covers exactly its own span. A block
             // that a label replaces is one item, whatever its runs say (#39).
-            val spans = if (owner?.semantics?.label != null) listOf(null to lineRuns) else speechParts(lineRuns)
-            for ((hint, runs) in spans) {
-                if (hint !== speech) { flushText(); speech = hint; top = part.top }
-                extractLine(page, line, runs)?.let { text ->
+            val spans = if (owner?.semantics?.label != null) listOf(LinePart(null, lineRuns, lineMaths)) else speechParts(lineRuns, lineMaths)
+            for ((hint, runs, maths) in spans) {
+                if (hint !== speech) { flushText(); speech = hint; top = part.top; order = line.readOrder }
+                extractLine(page, line, runs, maths = maths)?.let { text ->
                     if (words.isNotEmpty() && lastEnd != KiteLineEnd.NONE) words.append(' ')
                     words.append(text.text)
                     lastEnd = part.end
@@ -4054,8 +4197,8 @@ public class EpubPage internal constructor(
                 val box = movedRect(inlineImageRect(page, line, img), displayTransformAt(page, line.paintRank))
                 val drawing = img.svg?.takeIf { img.zipPath.isEmpty() }
                 val said = drawing?.source?.let(::svgSaid)
-                out.add(line.readTop to KiteReadingItem(KiteRole.IMAGE, img.alt.orEmpty(), bounds = box, description = said?.description?.takeIf { it != img.alt }))
-                for (item in inside(drawing)) out.add(line.readTop to item)
+                out.add(Triple(line.readTop, line.readOrder, KiteReadingItem(KiteRole.IMAGE, img.alt.orEmpty(), bounds = box, description = said?.description?.takeIf { it != img.alt })))
+                for (item in inside(drawing)) out.add(Triple(line.readTop, line.readOrder, item))
             }
         }
         flushText()
@@ -4064,10 +4207,10 @@ public class EpubPage internal constructor(
             val sem = img.semantics ?: continue
             if (sem.hidden) continue
             val box = movedRect(imageRect(page, img), displayTransformAt(page, img.contentRank))
-            out.add(img.readTop to KiteReadingItem(KiteRole.IMAGE, sem.label.orEmpty(), sourceType = sem.epubType, bounds = box, description = sem.description))
-            for (item in inside(img.svg?.takeIf { img.zipPath.isEmpty() })) out.add(img.readTop to item)
+            out.add(Triple(img.readTop, img.readOrder, KiteReadingItem(KiteRole.IMAGE, sem.label.orEmpty(), sourceType = sem.epubType, bounds = box, description = sem.description)))
+            for (item in inside(img.svg?.takeIf { img.zipPath.isEmpty() })) out.add(Triple(img.readTop, img.readOrder, item))
         }
-        return out.sortedBy { it.first }.map { it.second }
+        return out.sortedWith(compareBy({ it.first }, { it.second })).map { it.third }
     }
 
     /**
@@ -4079,7 +4222,7 @@ public class EpubPage internal constructor(
             val bandBottom = page.startY + (displayWidth - 2 * page.margin)
             val x = columnX(
                 page,
-                if (page.verticalLr) minOf(line.yTop + line.height, bandBottom) - line.ascent else line.yTop + line.ascent,
+                if (page.verticalLr) minOf(line.yTop + line.height, bandBottom) - line.ascent + img.rise else line.yTop + line.ascent - img.rise,
             )
             val top = page.margin + img.x
             return KiteRectangle(x, top, x + img.width, top + img.height)
@@ -4099,20 +4242,35 @@ public class EpubPage internal constructor(
         )
     }
 
-    /** The [runs] of a line in reading order, cut where the pronunciation they belong to changes. */
-    private fun speechParts(runs: List<PlacedRun>): List<Pair<SpeechHint?, List<PlacedRun>>> {
-        val parts = ArrayList<Pair<SpeechHint?, List<PlacedRun>>>()
-        var current = ArrayList<PlacedRun>()
+    /** The runs and the formulas of a line that one pronunciation covers, or that have none. */
+    private data class LinePart(val hint: SpeechHint?, val runs: List<PlacedRun>, val maths: List<PlacedMath>)
+
+    /** The [runs] and [maths] of a line in reading order, cut where the pronunciation they belong to changes. */
+    private fun speechParts(runs: List<PlacedRun>, maths: List<PlacedMath>): List<LinePart> {
+        val parts = ArrayList<LinePart>()
+        var partRuns = ArrayList<PlacedRun>()
+        var partMaths = ArrayList<PlacedMath>()
         var hint: SpeechHint? = null
-        for (run in runs.filter { !it.isAnnotation && it.glyphs.isNotEmpty() }.sortedBy { it.x }) {
-            if (current.isNotEmpty() && run.speech !== hint) {
-                parts += hint to current
-                current = ArrayList()
+        fun cut(next: SpeechHint?) {
+            if ((partRuns.isNotEmpty() || partMaths.isNotEmpty()) && next !== hint) {
+                parts += LinePart(hint, partRuns, partMaths)
+                partRuns = ArrayList()
+                partMaths = ArrayList()
             }
-            hint = run.speech
-            current += run
+            hint = next
         }
-        if (current.isNotEmpty()) parts += hint to current
+        val formulas = maths.sortedBy { it.x }
+        var next = 0
+        fun formulasBefore(limit: Double) {
+            while (next < formulas.size && formulas[next].x < limit) formulas[next++].let { cut(it.speech); partMaths += it }
+        }
+        for (run in runs.filter { !it.isAnnotation && it.glyphs.isNotEmpty() }.sortedBy { it.x }) {
+            formulasBefore(run.x)
+            cut(run.speech)
+            partRuns += run
+        }
+        formulasBefore(Double.POSITIVE_INFINITY)
+        if (partRuns.isNotEmpty() || partMaths.isNotEmpty()) parts += LinePart(hint, partRuns, partMaths)
         return parts
     }
 
@@ -4271,15 +4429,15 @@ public class EpubPage internal constructor(
      * that holds blocks (#840).
      */
     private fun extractLine(
-        page: PageRender, line: PositionedLine, only: List<PlacedRun> = line.runs, sourceAt: Int = -1,
+        page: PageRender, line: PositionedLine, only: List<PlacedRun> = line.runs, sourceAt: Int = -1, maths: List<PlacedMath> = line.maths,
         from: Double = Double.NEGATIVE_INFINITY, to: Double = Double.POSITIVE_INFINITY, end: KiteLineEnd = line.end,
     ): KiteTextLine? {
         val runs = only
             .filter { !it.isAnnotation && it.glyphs.isNotEmpty() && it.x >= from && it.x < to }
             .sortedBy { it.x }
         // A formula reads as its linear text, spread over its width, where it stands in the line (#32).
-        val maths = if (only === line.runs) line.maths.filter { it.x >= from && it.x < to }.sortedBy { it.x } else emptyList()
-        if (runs.isEmpty() && maths.isEmpty()) return null
+        val formulas = maths.filter { it.x >= from && it.x < to }.sortedBy { it.x }
+        if (runs.isEmpty() && formulas.isEmpty()) return null
         val sb = StringBuilder()
         val edges = ArrayList<Double>()
         val srcs = ArrayList<Int>()
@@ -4287,8 +4445,8 @@ public class EpubPage internal constructor(
         var penSize = 0.0
         var nextMath = 0
         fun formulasBefore(limit: Double) {
-            while (nextMath < maths.size && maths[nextMath].x < limit) {
-                val m = maths[nextMath++]
+            while (nextMath < formulas.size && formulas[nextMath].x < limit) {
+                val m = formulas[nextMath++]
                 val x = page.margin + m.x
                 if (!penEnd.isNaN() && x - penEnd > penSize * SPACE_GAP_EM && sb.isNotEmpty() && sb.last() != ' ') {
                     edges.add(penEnd); sb.append(' '); srcs.add(-1)

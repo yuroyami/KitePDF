@@ -183,7 +183,7 @@ internal class BookContents(private val book: EpubBook) {
 
     /** What the URL [href] in the file at [from] names, as a zip path with its fragment. */
     private fun target(from: String, href: String): String? {
-        val path = EpubPaths.resolve(from, href) ?: return null
+        val path = book.resolve(from, href) ?: return null
         val fragment = href.substringAfter('#', "")
         return if (fragment.isEmpty()) path else "$path#$fragment"
     }

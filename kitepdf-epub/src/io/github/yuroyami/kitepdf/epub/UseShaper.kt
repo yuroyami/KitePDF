@@ -160,7 +160,7 @@ internal object UseShaper {
      * Shapes the [glyphs] of one word, whose characters are [codePoints] from [prepare], in
      * place. [gidFor] gives the glyph of a character, for the dotted circle.
      */
-    fun shape(gsub: OpenTypeGsub, script: String, glyphs: MutableList<GsubGlyph>, codePoints: IntArray, gidFor: (Int) -> Int, optionalLigatures: Boolean) {
+    fun shape(gsub: OpenTypeGsub, script: String, glyphs: MutableList<GsubGlyph>, codePoints: IntArray, gidFor: (Int) -> Int, optionalLigatures: Boolean, language: String? = null) {
         for ((i, g) in glyphs.withIndex()) {
             g.shaperData = category(codePoints[i]) or (if (Normalizer.isMark(codePoints[i])) UNICODE_MARK else 0)
         }
@@ -174,7 +174,7 @@ internal object UseShaper {
         }
         val direction = if (TextShaper.isRightToLeft(script)) "rtla" else "ltra"
         // `ltrm` and `rtlm` reach only the glyphs that the direction of each character gives them (#321).
-        gsub.substitute(glyphs, script, null, listOf(listOf("rvrn"), listOf(direction) + TextShaper.MIRRORED), TextShaper.MIRRORED.toSet())
+        gsub.substitute(glyphs, script, language, listOf(listOf("rvrn"), listOf(direction) + TextShaper.MIRRORED), TextShaper.MIRRORED.toSet())
         findClusters(glyphs)
         // The first glyphs of a cluster may form a repha: only the repha itself, when it is one.
         Syllables.forEach(glyphs) { start, end ->
@@ -183,9 +183,9 @@ internal object UseShaper {
         }
         if (script !in JOINING) setUpTopographicalForms(glyphs)
 
-        gsub.substitute(glyphs, script, null, listOf(listOf("locl", "ccmp", "nukt", "akhn")), perSyllable = PER_SYLLABLE, manualZwj = MANUAL_ZWJ)
+        gsub.substitute(glyphs, script, language, listOf(listOf("locl", "ccmp", "nukt", "akhn")), perSyllable = PER_SYLLABLE, manualZwj = MANUAL_ZWJ)
         for (g in glyphs) g.substituted = false
-        gsub.substitute(glyphs, script, null, listOf(listOf("rphf")), POSITIONAL, PER_SYLLABLE, MANUAL_ZWJ)
+        gsub.substitute(glyphs, script, language, listOf(listOf("rphf")), POSITIONAL, PER_SYLLABLE, MANUAL_ZWJ)
         // A repha the font formed counts as one from now on.
         Syllables.forEach(glyphs) { start, end ->
             var i = start
@@ -195,23 +195,23 @@ internal object UseShaper {
             }
         }
         for (g in glyphs) g.substituted = false
-        gsub.substitute(glyphs, script, null, listOf(listOf("pref")), POSITIONAL, PER_SYLLABLE, MANUAL_ZWJ)
+        gsub.substitute(glyphs, script, language, listOf(listOf("pref")), POSITIONAL, PER_SYLLABLE, MANUAL_ZWJ)
         // A pre-base glyph the font formed behaves as a pre-base vowel.
         Syllables.forEach(glyphs) { start, end ->
             for (i in start until end) if (glyphs[i].substituted) { setCategory(glyphs[i], VPRE); break }
         }
         gsub.substitute(
-            glyphs, script, null, listOf(listOf("rkrf", "abvf", "blwf", "half", "pstf", "vatu", "cjct")),
+            glyphs, script, language, listOf(listOf("rkrf", "abvf", "blwf", "half", "pstf", "vatu", "cjct")),
             POSITIONAL, PER_SYLLABLE, MANUAL_ZWJ,
         )
 
         Syllables.insertDottedCircles(glyphs, gidFor(0x25CC), BROKEN_CLUSTER, R, B, ::category)
         Syllables.forEach(glyphs) { start, end -> reorder(glyphs, start, end) }
 
-        gsub.substitute(glyphs, script, null, listOf(listOf("isol", "init", "medi", "fina")), POSITIONAL)
+        gsub.substitute(glyphs, script, language, listOf(listOf("isol", "init", "medi", "fina")), POSITIONAL)
         val presentation = listOf("abvs", "blws", "haln", "pres", "psts", "rlig", "rclt", "calt") +
             if (optionalLigatures) listOf("liga", "clig") else emptyList()
-        gsub.substitute(glyphs, script, null, listOf(presentation), manualZwj = MANUAL_ZWJ)
+        gsub.substitute(glyphs, script, language, listOf(presentation), manualZwj = MANUAL_ZWJ)
         Syllables.mergeClusters(glyphs)
     }
 

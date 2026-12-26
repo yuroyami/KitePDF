@@ -53,7 +53,8 @@ internal object HtmlParser {
 
     /**
      * Parse [xhtml] into a synthetic `#root` element holding the document. An element nested
-     * deeper than [maxDepth] moves up to that level, or above a table part, and keeps its text.
+     * deeper than [maxDepth] moves up to that level, or above a table part, and keeps its text. What
+     * follows it in an element that it left goes into a copy of that element, so the text keeps its order.
      * Comments are dropped unless [keepComments] asks for them, as a script's DOM does (#544), and an
      * attribute keeps its name as written, prefix and case, for [keepNames], which a script's DOM names
      * as its document's parser would (#545). For an [html] document, the tree has the `html`, `head`
@@ -63,7 +64,26 @@ internal object HtmlParser {
     fun parse(xhtml: String, keepComments: Boolean = false, keepNames: Boolean = false, html: Boolean = false, maxDepth: Int = MAX_DEPTH): KiteXmlNode.Element {
         val root = KiteXmlNode.Element("#root", emptyMap())
         val stack = OpenElements().apply { add(root) }
-        var warned = false
+        var moved = false
+        // The index of the parent, in the tree, of the element at [index] of the stack.
+        fun above(index: Int) = if (index <= maxDepth) index - 1 else shallow(stack, maxDepth)
+        // Where a child of the element at [index] of the stack goes. Once an element has moved up, one that is
+        // still open may no longer end the tree, and what comes next in it needs a copy after the moved one (#1183).
+        // [blank] text needs none: it goes into the parent.
+        fun endOf(index: Int, blank: Boolean = false): KiteXmlNode.Element {
+            val el = stack[index]
+            if (!moved || index == 0) return el
+            val before = stack[above(index)]
+            val parent = endOf(above(index), blank)
+            if (parent === before && parent.children.last() === el) return el
+            if (blank) return parent
+            // A copy of an item has no marker, and an id names one element.
+            val copy = KiteXmlNode.Element(if (el.tag == "li") "div" else el.tag, el.attrs - "id")
+            copy.parent = parent
+            parent.children.add(copy)
+            stack.replace(index, copy)
+            return copy
+        }
         val tokens = (if (html) KiteXml.tokenizeHtml(xhtml, keepComments, keepNames) else KiteXml.tokenize(xhtml, keepComments, keepNames))
             .let { if (html) placeDocument(it) else it }
 
@@ -71,17 +91,14 @@ internal object HtmlParser {
             is KiteXmlToken.Open -> {
                 implicitClose(stack, t.name)
                 val el = KiteXmlNode.Element(t.name, t.attrs)
-                // Past the limit, the parent is the last ancestor inside it, as in Blink and WebKit.
-                var at = minOf(stack.lastIndex, maxDepth - 1)
-                if (at < stack.lastIndex) {
-                    while (stack[at].tag in TABLE_PARTS) at--
-                    if (!warned) {
-                        warned = true
-                        kiteWarn { "epub: more than $maxDepth elements are nested, so deeper elements are moved up" }
-                    }
+                val deep = stack.lastIndex >= maxDepth
+                if (deep && !moved) {
+                    moved = true
+                    kiteWarn { "epub: more than $maxDepth elements are nested, so deeper elements are moved up" }
                 }
-                el.parent = stack[at]
-                stack[at].children.add(el)
+                val parent = endOf(if (deep) shallow(stack, maxDepth) else stack.lastIndex)
+                el.parent = parent
+                parent.children.add(el)
                 if (!t.selfClose && t.name !in VOID) stack.add(el)
             }
             is KiteXmlToken.Close -> {
@@ -91,10 +108,17 @@ internal object HtmlParser {
                 val idx = stack.lastIndexOf(t.name)
                 if (idx >= 1) stack.popTo(idx)
             }
-            is KiteXmlToken.Text -> stack.last().children.add(KiteXmlNode.Text(t.text))
-            is KiteXmlToken.Comment -> stack.last().children.add(KiteXmlNode.Comment(t.text))
+            is KiteXmlToken.Text -> endOf(stack.lastIndex, blank = moved && t.text.all(::isSpace)).children.add(KiteXmlNode.Text(t.text))
+            is KiteXmlToken.Comment -> endOf(stack.lastIndex, blank = true).children.add(KiteXmlNode.Comment(t.text))
         }
         return root
+    }
+
+    /** The index in [stack] of the element that holds what is nested past the limit: the last one inside it, as in Blink and WebKit, that is no table part. */
+    private fun shallow(stack: OpenElements, maxDepth: Int): Int {
+        var at = maxDepth - 1
+        while (stack.tagAt(at) in TABLE_PARTS) at--
+        return at
     }
 
     /** The elements that belong in a head, which HTML's parser puts there before the body starts (13.2.6.4.4). */
@@ -236,13 +260,18 @@ internal object HtmlParser {
      */
     private class OpenElements {
         private val elements = ArrayList<KiteXmlNode.Element>()
+        private val tags = ArrayList<String>()
         private val previous = ArrayList<Int>()
         private val nearest = HashMap<String, Int>()
 
         val lastIndex: Int get() = elements.lastIndex
 
         operator fun get(index: Int): KiteXmlNode.Element = elements[index]
-        fun last(): KiteXmlNode.Element = elements.last()
+        fun tagAt(index: Int): String = tags[index]
+
+        /** Puts [element], which goes on with the element at [index], in its place. The end tag that closes it stays the same. */
+        fun replace(index: Int, element: KiteXmlNode.Element) { elements[index] = element }
+
         fun lastIndexOf(tag: String): Int = nearest[tag] ?: -1
 
         fun lastIndexOf(tags: Set<String>): Int {
@@ -254,12 +283,14 @@ internal object HtmlParser {
         fun add(element: KiteXmlNode.Element) {
             previous.add(nearest.put(element.tag, elements.size) ?: -1)
             elements.add(element)
+            tags.add(element.tag)
         }
 
         /** Remove the matching element at [index] and every element opened after it. */
         fun popTo(index: Int) {
             while (elements.size > index) {
-                val tag = elements.removeAt(elements.lastIndex).tag
+                elements.removeAt(elements.lastIndex)
+                val tag = tags.removeAt(tags.lastIndex)
                 val before = previous.removeAt(previous.lastIndex)
                 if (before < 0) nearest.remove(tag) else nearest[tag] = before
             }

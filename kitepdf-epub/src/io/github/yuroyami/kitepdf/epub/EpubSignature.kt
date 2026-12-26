@@ -65,7 +65,7 @@ public class EpubSignature internal constructor(private val zip: ZipReader, priv
         val problem = checked.detail ?: trust?.problem.takeIf { trustAnchors.isNotEmpty() }
         return EpubSignatureValidation(
             checked.status, trust, time, holds && trust?.isTrusted == true, problem,
-            covered, filesOf(zip).minus(covered.toSet()),
+            covered, (filesOf(zip).minus(covered.toSet()) + zip.repeatedNames).distinct(),
             named(XmlSignatureReference.State.Missing), named(XmlSignatureReference.State.Changed),
         )
     }
@@ -158,7 +158,10 @@ public class EpubSignatureValidation internal constructor(
     public val detail: String?,
     /** The files that the signature covers and that are unchanged, by their zip paths. It is empty when the signature itself does not hold. */
     public val coveredFiles: List<String>,
-    /** The files of the book that the signature says nothing about, such as one that was added after signing. */
+    /**
+     * The files of the book that the signature says nothing about, such as one that was added after signing.
+     * A name that the container lists more than once is here too, since the signature is of one of its files.
+     */
     public val uncoveredFiles: List<String>,
     /** The signed files that are gone. */
     public val missingFiles: List<String>,

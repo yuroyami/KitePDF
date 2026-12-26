@@ -175,9 +175,8 @@ internal class SelectorParser(text: String, private val namespaces: Map<String, 
                         val e = tokens[i + 2]
                         val name = asciiLower(e.value)
                         when {
-                            e.type == CssToken.IDENT && afterElement -> if (name == "marker") other = "marker" else return null
-                            e.type == CssToken.IDENT && (name == "before" || name == "after") ->
-                                side = if (name == "before") PseudoSide.BEFORE else PseudoSide.AFTER
+                            e.type == CssToken.IDENT && afterElement -> if (name == "marker" && (side == PseudoSide.BEFORE || side == PseudoSide.AFTER)) other = "marker" else return null
+                            e.type == CssToken.IDENT && PseudoSide.of(name) != null -> side = PseudoSide.of(name)
                             e.type == CssToken.IDENT && (name in PSEUDO_ELEMENTS || name.startsWith("-webkit-")) -> other = name
                             e.type == CssToken.FUNCTION && name in FUNCTIONAL_PSEUDO_ELEMENTS && !afterElement -> {
                                 other = name
@@ -191,13 +190,11 @@ internal class SelectorParser(text: String, private val namespaces: Map<String, 
                         when (n.type) {
                             CssToken.IDENT -> {
                                 if (afterElement && name !in AFTER_PSEUDO_ELEMENT) return null
-                                if (name in LEGACY_PSEUDO_ELEMENTS) {
+                                // The four of CSS 2.1 may be written with one colon.
+                                val legacy = PseudoSide.of(name)
+                                if (legacy != null) {
                                     if (!cx.pseudoElements || afterElement) return null
-                                    when (name) {
-                                        "before" -> side = PseudoSide.BEFORE
-                                        "after" -> side = PseudoSide.AFTER
-                                        else -> other = name
-                                    }
+                                    side = legacy
                                 } else {
                                     conditions.add(pseudoClass(name) ?: return null)
                                 }
@@ -467,10 +464,8 @@ internal class SelectorParser(text: String, private val namespaces: Map<String, 
             "no-button", "corner-present",
         )
 
-        val LEGACY_PSEUDO_ELEMENTS = setOf("before", "after", "first-line", "first-letter")
-
         val PSEUDO_ELEMENTS = setOf(
-            "first-line", "first-letter", "marker", "placeholder", "selection", "backdrop", "file-selector-button", "cue",
+            "marker", "placeholder", "selection", "backdrop", "file-selector-button", "cue",
             "grammar-error", "spelling-error", "target-text", "view-transition", "details-content", "scroll-marker",
             "scroll-marker-group", "column", "checkmark", "picker-icon",
         )

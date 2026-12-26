@@ -24,7 +24,15 @@ internal object UaStylesheet {
 
     val rules: List<StyleRule> by lazy { CssParser.parse(CSS, Origin.UA) }
 
-    private const val CSS = """
+    private val LISTS = listOf("dir", "menu", "ol", "ul")
+
+    /** A list with bullets at the third level or deeper (HTML, 15.3.7; #1217). */
+    private val SQUARE_LISTS = LISTS.flatMap { a -> LISTS.flatMap { b -> (LISTS - "ol").map { "$a $b $it" } } }.joinToString(",")
+
+    /** A list inside another list, which has no margins of its own (HTML, 15.3.7; #1217). */
+    private val NESTED_LISTS = (LISTS + "dl").let { all -> all.flatMap { a -> all.map { "$a $it" } } }.joinToString(",")
+
+    private val CSS = """
         a:link{color:blue;text-decoration:underline}
         address{display:block;font-style:italic}
         article,aside,footer,header,hgroup,main,nav,section{display:block}
@@ -54,7 +62,7 @@ internal object UaStylesheet {
         h6{display:block;font-size:0.67em;font-weight:bold;margin-block:2.33em}
         head{display:none}
         [hidden]{display:none}
-        hr{border-style:solid;border-width:1px;display:block;margin-block:0.5em;text-align:center}
+        hr{border-style:solid;border-width:1px;display:block;margin-block:0.5em;margin-inline:auto;text-align:center}
         html{display:block;overflow-wrap:break-word}
         ins,u{text-decoration:underline}
         li{display:list-item}
@@ -67,13 +75,15 @@ internal object UaStylesheet {
         q::before{content:open-quote}
         q::after{content:close-quote}
         rp{display:none}
-        rt{display:none}
+        rtc{display:none}
         script{display:none}
         small{font-size:0.83em}
         style{display:none}
         sub{font-size:0.83em;vertical-align:sub}
         sup{font-size:0.83em;vertical-align:super}
         table{display:table}
+        thead,tbody,tfoot,table > tr{vertical-align:middle}
+        tr,td,th{vertical-align:inherit}
         tbody{display:table-row-group}
         td{display:table-cell;padding:1px}
         tfoot{display:table-footer-group}
@@ -82,8 +92,9 @@ internal object UaStylesheet {
         thead{display:table-header-group}
         title{display:none}
         tr{display:table-row}
-        ul{display:block;list-style-type:disc;margin-block:1em;padding-inline-start:30pt}
-        ul ul{list-style-type:circle}
-        ul ul ul{list-style-type:square}
+        dir,menu,ul{display:block;list-style-type:disc;margin-block:1em;padding-inline-start:30pt}
+        dir dir,dir menu,dir ul,menu dir,menu menu,menu ul,ol dir,ol menu,ol ul,ul dir,ul menu,ul ul{list-style-type:circle}
+        $SQUARE_LISTS{list-style-type:square}
+        $NESTED_LISTS{margin-block:0}
     """
 }

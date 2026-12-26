@@ -183,7 +183,7 @@ public object KiteDoc {
      * it uses the document, and closes it after.
      *
      * @throws KiteFormatException as [open] does, and for a document of a format read whole
-     *   that is larger than [maxWholeBytes].
+     *   that is larger than [maxWholeBytes] or whose [source] fails or ends before its size.
      * @throws io.github.yuroyami.kitepdf.core.KiteWrongPasswordException as [open] does.
      */
     @Throws(io.github.yuroyami.kitepdf.core.KiteFormatException::class, io.github.yuroyami.kitepdf.core.KiteWrongPasswordException::class)
@@ -222,7 +222,7 @@ public object KiteDoc {
                 )
             }
         }
-        return open(readRange(source, 0, source.size.toInt()), password, epubSettings)
+        return open(readWhole(source), password, epubSettings)
     }
 
     /** [open] from a [KiteByteSource], but null instead of an exception on anything unreadable. */
@@ -238,6 +238,24 @@ public object KiteDoc {
 
     /** The bytes the sniffing of a source reads: the PDF header window and the OCF `mimetype` entry. */
     private const val HEAD_BYTES = 4096
+
+    /** Every byte of [source]. One that fails or ends on the way throws, since the bytes before it would open as a whole book (#1054). */
+    private fun readWhole(source: KiteByteSource): ByteArray {
+        val out = ByteArray(source.size.toInt())
+        var got = 0
+        while (got < out.size) {
+            val n = try {
+                source.read(got.toLong(), out, got, out.size - got)
+            } catch (e: kotlin.coroutines.cancellation.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                throw KiteFormatException("the source failed at byte $got of ${out.size}: ${e.message ?: e::class.simpleName}", e)
+            }
+            if (n <= 0) throw KiteFormatException("the source ended at byte $got of ${out.size}")
+            got += n
+        }
+        return out
+    }
 
     /** [length] bytes of [source] from [start], or fewer where it ends or fails. */
     private fun readRange(source: KiteByteSource, start: Long, length: Int): ByteArray {
@@ -338,8 +356,8 @@ public object KiteDoc {
 
     /** An archive that carries the OCF container and a package file or the EPUB `mimetype`. */
     private fun isEpubDirectory(zip: ZipReader): Boolean = runCatching {
-        "META-INF/container.xml" in zip.names &&
-            (zip.readText("mimetype")?.trim() == EPUB_MIMETYPE || zip.names.any { it.endsWith(".opf") })
+        zip.entry("META-INF/container.xml") != null &&
+            (zip.readText("mimetype")?.trim() == EPUB_MIMETYPE || zip.names.any { it.endsWith(".opf", ignoreCase = true) })
     }.getOrDefault(false)
 
     /** The page extensions of `CbzDocument`, which keeps the same set (#755). */

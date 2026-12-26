@@ -1,9 +1,11 @@
 package io.github.yuroyami.kitepdf.epub.write
 
+import io.github.yuroyami.kitepdf.core.zip.ZipPackage
 import io.github.yuroyami.kitepdf.core.zip.ZipReader
 import io.github.yuroyami.kitepdf.epub.Deobfuscate
 import io.github.yuroyami.kitepdf.epub.EpubDocument
 import io.github.yuroyami.kitepdf.epub.EpubFixtures
+import io.github.yuroyami.kitepdf.epub.EpubIdentifier
 import io.github.yuroyami.kitepdf.epub.TocEntry
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -157,5 +159,23 @@ class EpubEditorTest {
         assertTrue(saved.epubMetadata.identifier!!.startsWith("urn:uuid:"))
         assertEquals(doc.pageCount, saved.pageCount)
         assertEquals(doc.edit().also { it.metadata { modified = 5 } }.save().toList(), doc.edit().also { it.metadata { modified = 5 } }.save().toList())
+    }
+
+    @Test
+    fun a_font_whose_key_is_no_unique_identifier_stays_whole() {
+        // The unique identifier is an ISBN, and Adobe's key comes from the UUID after it.
+        val zip = ZipPackage(ZipReader(WriteFixtures.epub2()))
+        val uuid = "urn:uuid:00112233-4455-6677-8899-aabbccddeeff"
+        val opf = zip.read("OPS/content.opf")!!.decodeToString()
+            .replace("opf:scheme=\"UUID\">$uuid<", ">9780000000002</dc:identifier>\n    <dc:identifier>$uuid<")
+        zip.put("OPS/content.opf", opf.encodeToByteArray())
+        fun editor() = EpubDocument.open(zip.toByteArray()).edit()
+        val font = "OPS/fonts/a.ttf"
+        assertContentEquals(WriteFixtures.font, editor().resource(font))
+        // The other identifiers go, or change, and the font follows.
+        for (now in listOf(emptyList(), listOf(EpubIdentifier("urn:uuid:99999999-4455-6677-8899-aabbccddeeff")))) {
+            val saved = editor().also { it.metadata { identifiers = now } }.save()
+            assertContentEquals(WriteFixtures.font, EpubDocument.open(saved).edit().resource(font), "$now")
+        }
     }
 }

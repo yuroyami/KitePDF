@@ -16,12 +16,14 @@ import io.github.yuroyami.kitepdf.core.KiteRawApi
  * 3. A declaration in the bytes: `<?xml encoding=...?>`, `<meta charset>`,
  *    or the legacy `<meta http-equiv="Content-Type">`.
  * 4. The caller's [hint], e.g. an HTTP `Content-Type`.
- * 5. Valid UTF-8 stays UTF-8; anything else is decoded as Windows-1252,
+ * 5. UTF-8 when most of the bytes above 0x7F form UTF-8 sequences, with U+FFFD for each one that
+ *    does not, so one damaged byte costs one character. Anything else is decoded as Windows-1252,
  *    which never fails and covers the Western-European mojibake case.
  *
  * A declared legacy single-byte encoding of the WHATWG Encoding Standard, such as windows-1251,
  * KOI8-R or ISO-8859-15, decodes with its own table, as a browser reads the same file. A declared
- * multi-byte one other than UTF-16 falls to step 5.
+ * multi-byte one falls to step 5. So does a declaration of UTF-16, because it was read as single
+ * bytes, which UTF-16 text is not (HTML, 13.2.3.2); a [hint] of UTF-16 holds unless the bytes are UTF-8.
  *
  * ```kotlin
  * val html = TextEncoding.decode(zip.read("chapter1.xhtml")!!)
@@ -33,10 +35,17 @@ public object TextEncoding {
     public fun sniff(bytes: ByteArray, hint: String? = null): String {
         bomOf(bytes)?.let { return it }
         utf16WithoutBom(bytes)?.let { return it }
-        return when (val declared = canonical(declaredName(bytes) ?: hint)) {
-            UTF_16LE, UTF_16BE, CP1252, ISO_8859_15 -> declared
+        val inside = declaredName(bytes)
+        return when (val declared = canonical(inside ?: hint)) {
+            CP1252, ISO_8859_15 -> declared
+            UTF_16LE, UTF_16BE -> when {
+                // A byte of a UTF-16 letter, such as the 04 of Cyrillic, is no character of a text on its own.
+                inside == null && bytes.any { it in 0..8 || it in 14..31 } -> declared
+                readsAsUtf8(bytes) -> UTF_8
+                else -> if (inside == null) declared else CP1252
+            }
             else -> if (declared != null && SingleByteEncodings.high(declared) != null) declared
-                else if (isValidUtf8(bytes)) UTF_8 else CP1252
+                else if (readsAsUtf8(bytes)) UTF_8 else CP1252
         }
     }
 
@@ -280,19 +289,23 @@ public object TextEncoding {
         return chars.concatToString()
     }
 
-    /** RFC 3629 validity, rejecting overlong forms, surrogates and out-of-range. */
-    private fun isValidUtf8(b: ByteArray): Boolean {
+    /**
+     * Whether [b] is UTF-8, damaged or not: no byte above 0x7F, or more of them inside the sequences
+     * of RFC 3629 than outside. Windows-1252 text has almost none inside.
+     */
+    private fun readsAsUtf8(b: ByteArray): Boolean {
+        var inside = 0
+        var outside = 0
         var i = 0
         while (i < b.size) {
             if (b[i] >= 0) { i++; continue }
             val length = utf8Length(b, i)
-            if (length == 0) return false
-            i += length
+            if (length == 0) { outside++; i++ } else { inside += length; i += length }
         }
-        return true
+        return outside == 0 || inside > outside
     }
 
-    /** How many bytes the UTF-8 character above ASCII at [i] takes, or 0 when none stands there. */
+    /** The length of the multi-byte sequence at [i], or 0 for none: overlong forms, surrogates and values past U+10FFFF are none. */
     internal fun utf8Length(b: ByteArray, i: Int): Int {
         val c = b[i].toInt() and 0xFF
         val len: Int

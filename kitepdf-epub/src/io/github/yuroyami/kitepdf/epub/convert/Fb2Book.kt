@@ -9,19 +9,59 @@ import io.github.yuroyami.kitepdf.epub.EpubContributor
 import io.github.yuroyami.kitepdf.epub.EpubIdentifier
 import io.github.yuroyami.kitepdf.epub.EpubSeries
 import io.github.yuroyami.kitepdf.epub.write.EpubMetadataEditor
+import io.github.yuroyami.kitepdf.epub.HtmlParser
 
 /**
  * A FictionBook 2 book (#946) as an EPUB package: `description/title-info` gives the metadata,
- * each top-level `section` of the main body a chapter, the section titles the table of contents,
- * `binary` elements the images, and a `body name="notes"` the footnotes. Lenient as the other
- * readers: an unknown element keeps its text, and a broken `binary` is left out with a warning.
+ * each top-level `section` of a body without a name a chapter, the section titles the table of contents,
+ * and `binary` elements the images. A body with a name, such as `notes` or `comments`, is one chapter
+ * of its own after the main body (#1186). Lenient as the other readers: an unknown element keeps its
+ * text, and a broken `binary` is left out with a warning.
  */
 internal object Fb2Book {
 
-    /** Whether [bytes] are an FB2 file: XML whose root is `FictionBook`. */
+    /** Whether [bytes] are an FB2 file: XML whose root is `FictionBook`, with a prefix or without. */
     fun isFb2(bytes: ByteArray): Boolean {
-        val head = bytes.copyOf(minOf(bytes.size, 2048)).decodeToString()
-        return head.contains("<FictionBook")
+        // A comment before the root, a licence say, may be longer than any fixed prefix (#1187).
+        var size = 4096
+        while (true) {
+            val whole = size >= bytes.size
+            val root = rootName(TextEncoding.decode(if (whole) bytes else bytes.copyOf(size)))
+            if (root != null || whole) return root != null && local(root) == "fictionbook"
+            size = if (size > bytes.size / 8) bytes.size else size * 8
+        }
+    }
+
+    /**
+     * The name of the first element of [text], past white space, a declaration, instructions, comments
+     * and a document type. Empty for text that is not XML, and null when [text] ends before the name does.
+     */
+    private fun rootName(text: String): String? {
+        var i = 0
+        while (true) {
+            while (i < text.length && (text[i].isWhitespace() || text[i] == '\uFEFF')) i++
+            if (i >= text.length) return null
+            if (text[i] != '<') return ""
+            val close = when {
+                text.startsWith("<!--", i) -> "-->"
+                text.startsWith("<?", i) -> "?>"
+                // A document type may hold declarations of its own, each with a `>`.
+                text.startsWith("<!", i) -> {
+                    val inner = text.indexOf('[', i)
+                    val end = text.indexOf('>', i)
+                    if (end < 0) return null
+                    if (inner in 0 until end) "]" else ">"
+                }
+                else -> {
+                    val end = (i + 1 until text.length).firstOrNull { text[it].isWhitespace() || text[it] == '>' || text[it] == '/' } ?: return null
+                    return text.substring(i + 1, end)
+                }
+            }
+            val end = text.indexOf(close, i + 2)
+            if (end < 0) return null
+            i = end + close.length
+            if (close == "]") i = text.indexOf('>', i).also { if (it < 0) return null } + 1
+        }
     }
 
     /** The FB2 file inside a ZIP, as `.fb2.zip` books ship, or null. */
@@ -34,7 +74,7 @@ internal object Fb2Book {
     private class Meta(var title: String = "Untitled", var lang: String? = null, var annotation: String? = null, var cover: String? = null)
 
     fun convert(bytes: ByteArray): ByteArray {
-        val root = KiteXml.parse(TextEncoding.decode(bytes)).let { r -> if (local(r.tag) == "fictionbook") r else r.find("fictionbook") ?: r }
+        val root = shallow(KiteXml.parse(TextEncoding.decode(bytes))).let { r -> if (local(r.tag) == "fictionbook") r else r.find("fictionbook") ?: r }
         val meta = Meta()
         root.child("description")?.child("title-info")?.let { info ->
             info.child("book-title")?.let { meta.title = textOf(it).trim().ifEmpty { meta.title } }
@@ -58,13 +98,11 @@ internal object Fb2Book {
         }
         meta.cover?.let { images[it] }?.let { book.coverImage = it }
 
-        val bodies = root.children("body")
-        val main = bodies.firstOrNull { it.attrs["name"] != "notes" } ?: bodies.firstOrNull()
-        val notes = bodies.firstOrNull { it.attrs["name"] == "notes" && it !== main }
-        // Where each id lives, so a link anywhere goes to the right file.
-        val fileOf = HashMap<String, String>()
+        // A file and the elements it shows. The first body without a name is the book. The rest follow in their
+        // order: one with a name holds notes or comments and is one file, and one without is more of the book (#1186).
         val chapters = ArrayList<Pair<String, List<KiteXmlNode.Element>>>()
-        val sections = main?.children("section").orEmpty()
+        val nav = ArrayList<BookPackager.NavEntry>()
+        val bodies = root.children("body")
         // A section inside another needs an id, or its entry in the contents goes to the start of the chapter.
         var made = 0
         fun name(section: KiteXmlNode.Element) {
@@ -74,12 +112,34 @@ internal object Fb2Book {
                 name(s)
             }
         }
-        sections.forEach(::name)
-        val before = main?.children?.filterIsInstance<KiteXmlNode.Element>()?.filter { local(it.tag) != "section" }.orEmpty()
-        if (sections.isEmpty()) chapters += "ch1.xhtml" to (main?.children?.filterIsInstance<KiteXmlNode.Element>().orEmpty())
-        else sections.forEachIndexed { i, s -> chapters += "ch${i + 1}.xhtml" to (if (i == 0) before + s else listOf(s)) }
+        val main = bodies.firstOrNull { it.attrs["name"].isNullOrBlank() } ?: bodies.firstOrNull { it.attrs["name"] != "notes" } ?: bodies.firstOrNull()
+        for (body in listOfNotNull(main) + bodies.filter { it !== main }) {
+            val name = body.attrs["name"]?.trim()?.takeIf { it.isNotEmpty() && body !== main }
+            val label = body.child("title")?.let(::labelOf)
+            val content = body.children.filterIsInstance<KiteXmlNode.Element>()
+            if (name != null) {
+                var file = "${safe(name)}.xhtml"
+                while (file == "nav.xhtml" || file.startsWith("ch") || chapters.any { it.first.equals(file, ignoreCase = true) }) file = "_$file"
+                chapters += file to content
+                nav += BookPackager.NavEntry(label ?: name.replaceFirstChar { it.uppercaseChar() }, file)
+                continue
+            }
+            val sections = body.children("section")
+            sections.forEach(::name)
+            val before = content.filter { local(it.tag) != "section" }
+            val first = "ch${chapters.size + 1}.xhtml"
+            if (sections.isEmpty()) chapters += first to content
+            val entries = sections.mapIndexed { i, s ->
+                val file = "ch${chapters.size + 1}.xhtml"
+                chapters += file to (if (i == 0) before + s else listOf(s))
+                navOf(s, file) ?: BookPackager.NavEntry("Chapter ${chapters.size}", file)
+            }
+            // A further body stands under its own title, as the first one stands under the book's.
+            if (body !== main && label != null) nav += BookPackager.NavEntry(label, first, entries) else nav += entries
+        }
+        // Where each id lives, so a link anywhere goes to the right file.
+        val fileOf = HashMap<String, String>()
         for ((file, els) in chapters) for (e in els) collectIds(e, file, fileOf)
-        notes?.let { collectIds(it, "notes.xhtml", fileOf) }
 
         val conv = Converter(images, fileOf)
         for ((file, els) in chapters) {
@@ -87,22 +147,7 @@ internal object Fb2Book {
             for (e in els) conv.block(e, body, 1)
             book.chapter(BookPackager.Chapter(file, page(meta.title, body.toString())))
         }
-        if (notes != null) {
-            val body = StringBuilder()
-            for (c in notes.children) if (c is KiteXmlNode.Element) conv.block(c, body, 1)
-            book.chapter(BookPackager.Chapter("notes.xhtml", page(meta.title, body.toString())))
-        }
-        // The table of contents from the titles of the sections, nested as they are.
-        fun navOf(section: KiteXmlNode.Element, file: String): BookPackager.NavEntry? {
-            val label = section.child("title")?.let(::textOf)?.replace(Regex("\\s+"), " ")?.trim()?.takeIf { it.isNotEmpty() } ?: return null
-            val id = section.attrs["id"]
-            val kids = section.children("section").mapNotNull { navOf(it, file) }
-            return BookPackager.NavEntry(label, if (id != null) "$file#$id" else file, kids)
-        }
-        sections.forEachIndexed { i, s ->
-            navOf(s, "ch${i + 1}.xhtml")?.let(book::nav) ?: book.nav(BookPackager.NavEntry("Chapter ${i + 1}", "ch${i + 1}.xhtml"))
-        }
-        if (notes != null) book.nav(BookPackager.NavEntry("Notes", "notes.xhtml"))
+        nav.forEach(book::nav)
         return book.build()
     }
 
@@ -136,6 +181,52 @@ internal object Fb2Book {
     /** The text of [e], with its paragraphs apart. */
     private fun blocksOf(e: KiteXmlNode.Element): String =
         e.children.joinToString(" ") { if (it is KiteXmlNode.Element) textOf(it) else (it as? KiteXmlNode.Text)?.text.orEmpty() }.trim()
+
+    /** An element of the tree that [shallow] reads: its next child, and the element of the new tree that takes its text. */
+    private class Level(val source: KiteXmlNode.Element, val holder: KiteXmlNode.Element?, var copy: KiteXmlNode.Element?) {
+        var next = 0
+    }
+
+    /**
+     * A copy of the tree of [root] at most [HtmlParser.MAX_DEPTH] elements deep, since what reads the tree calls itself once
+     * for each level (#1417). A deeper element moves up to that level, after what stands before it, and what
+     * follows it goes on in another element like the one it stood in, so the text keeps its order.
+     */
+    private fun shallow(root: KiteXmlNode.Element): KiteXmlNode.Element {
+        fun add(tag: String, attrs: Map<String, String>, to: KiteXmlNode.Element): KiteXmlNode.Element =
+            KiteXmlNode.Element(tag, attrs).also { it.parent = to; to.children.add(it) }
+        val top = KiteXmlNode.Element(root.tag, root.attrs)
+        val stack = arrayListOf(Level(root, null, top))
+        while (stack.isNotEmpty()) {
+            val at = stack.last()
+            val child = at.source.children.getOrNull(at.next++)
+            if (child == null) { stack.removeAt(stack.lastIndex); continue }
+            val holder = at.holder
+            if (child !is KiteXmlNode.Element) {
+                (at.copy ?: add(at.source.tag, emptyMap(), holder!!).also { at.copy = it }).children.add(child)
+            } else if (holder == null) {
+                val copy = at.copy!!
+                stack.add(Level(child, copy.takeIf { stack.size == HtmlParser.MAX_DEPTH }, add(child.tag, child.attrs, copy)))
+            } else {
+                val copy = at.copy
+                if (copy != null && copy.children.isEmpty() && copy.attrs.isEmpty()) holder.children.removeAt(holder.children.lastIndex)
+                at.copy = null
+                stack.add(Level(child, holder, add(child.tag, child.attrs, holder)))
+            }
+        }
+        return top
+    }
+
+    /** The entry of the table of contents for a [section] with a title, and those of its sections under it. */
+    private fun navOf(section: KiteXmlNode.Element, file: String): BookPackager.NavEntry? {
+        val label = section.child("title")?.let(::labelOf) ?: return null
+        val id = section.attrs["id"]
+        val kids = section.children("section").mapNotNull { navOf(it, file) }
+        return BookPackager.NavEntry(label, if (id != null) "$file#$id" else file, kids)
+    }
+
+    private fun labelOf(title: KiteXmlNode.Element): String? =
+        textOf(title).replace(Regex("\\s+"), " ").trim().takeIf { it.isNotEmpty() }
 
     private fun page(title: String, body: String): String =
         """<?xml version="1.0" encoding="UTF-8"?><html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><head><title>${BookPackager.text(title)}</title>""" +

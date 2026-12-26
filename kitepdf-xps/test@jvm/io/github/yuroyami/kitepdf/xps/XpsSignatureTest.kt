@@ -215,6 +215,13 @@ class XpsSignatureTest {
         val result = check(change(signed) { put("documents/1/pages/1.FPAGE", "<FixedPage/>".encodeToByteArray()) })
         assertEquals(KiteSignatureStatus.Malformed, result.status)
         assertEquals(XpsSignatureState.Broken, result.state)
+        // Two entries with the very same name: the signed one comes last, and another program may show the first.
+        val page = "Documents/1/Pages/1.fpage"
+        val other = "Documents/1/Pages/~.fpage"
+        val latin = Charsets.ISO_8859_1
+        val twice = change(signed) { assertTrue(page in names); put(other, "<FixedPage/>".encodeToByteArray(), index = 0) }.toString(latin).replace(other, page).toByteArray(latin)
+        assertEquals(setOf(page), ZipReader(twice).repeatedNames)
+        assertEquals(KiteSignatureStatus.Malformed, check(twice).status)
     }
 
     /** [signed] with a signature that somebody else made, over the references of the first one as [change] gives them. */

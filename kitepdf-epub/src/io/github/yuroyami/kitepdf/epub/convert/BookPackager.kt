@@ -34,27 +34,44 @@ internal class BookPackager(private val title: String, private val language: Str
         it.identifier = CONVERTED_ID
     }
 
+    /** Whether each chapter is one page of a fixed size (#1205). */
+    var fixedLayout: Boolean = false
+
+    /** The `page-progression-direction` of the book, `rtl` or `ltr`, or null when it says nothing. */
+    var direction: String? = null
     var coverImage: String? = null
     private val chapters = ArrayList<Chapter>()
     private val resources = ArrayList<Triple<String, ByteArray, String>>()
     private val nav = ArrayList<NavEntry>()
 
-    fun chapter(c: Chapter) { chapters += c }
-    fun resource(path: String, bytes: ByteArray, mediaType: String) { if (resources.none { it.first == path }) resources += Triple(path, bytes, mediaType) }
+    /** The names that are taken, those of the package's own files among them, which a page may ask for too. */
+    private val paths = hashSetOf("mimetype", PackageSkeleton.CONTAINER, "OEBPS/content.opf", "OEBPS/nav.xhtml")
+
+    fun chapter(c: Chapter) {
+        chapters += c
+        val path = "OEBPS/${c.file}"
+        if (!paths.add(path)) resources.removeAll { it.first == path }
+    }
+    fun resource(path: String, bytes: ByteArray, mediaType: String) = resourceAt("OEBPS/$path", bytes, mediaType)
+
+    /** [resource], with its [path] from the root of the package. */
+    fun resourceAt(path: String, bytes: ByteArray, mediaType: String) { if (paths.add(path)) resources += Triple(path, bytes, mediaType) }
     fun nav(entry: NavEntry) { nav += entry }
 
     fun build(): ByteArray {
         val opf = PackageSkeleton.opf()
         PackageMetadata(opf).apply(EpubMetadataEditor(), metadata, fresh = true, lenient = true)
+        if (fixedLayout) opf.root.child("metadata")!!.append(XmlElement("meta", "property" to "rendition:layout").apply { text = "pre-paginated" }, ownLine = true)
         val manifest = opf.root.child("manifest")!!
         val spine = opf.root.child("spine")!!
+        direction?.let { spine["page-progression-direction"] = it }
         fun item(id: String, href: String, type: String, properties: String? = null) =
             manifest.append(XmlElement("item", "id" to id, "href" to href, "media-type" to type, "properties" to properties), ownLine = true)
         chapters.forEachIndexed { i, c ->
             item("c$i", c.file, c.mediaType)
             spine.append(XmlElement("itemref", "idref" to "c$i"), ownLine = true)
         }
-        resources.forEachIndexed { i, r -> item("r$i", r.first, r.third, "cover-image".takeIf { r.first == coverImage }) }
+        resources.forEachIndexed { i, r -> item("r$i", url(r.first), r.third, "cover-image".takeIf { r.first == "OEBPS/$coverImage" }) }
         item("nav", "nav.xhtml", "application/xhtml+xml", "nav")
         fun node(e: NavEntry): NavNode = NavNode(e.label, e.href, e.children.map(::node))
         val contents = nav.map(::node)
@@ -63,8 +80,9 @@ internal class BookPackager(private val title: String, private val language: Str
         entries += PackageSkeleton.CONTAINER to PackageSkeleton.container("OEBPS/content.opf").encodeToByteArray()
         entries += "OEBPS/content.opf" to opf.toByteArray()
         entries += "OEBPS/nav.xhtml" to PackageSkeleton.nav(title, null, contents).encodeToByteArray()
-        for (c in chapters) entries += "OEBPS/${c.file}" to c.markup.encodeToByteArray()
-        for (r in resources) entries += "OEBPS/${r.first}" to r.second
+        // The mark says UTF-8 over a declaration of the page's old encoding, which it was decoded from (#1199).
+        for (c in chapters) entries += "OEBPS/${c.file}" to ("\uFEFF" + c.markup.removePrefix("\uFEFF")).encodeToByteArray()
+        for (r in resources) entries += r.first to r.second
         return storedZip(entries)
     }
 
@@ -84,6 +102,18 @@ internal class BookPackager(private val title: String, private val language: Str
 
         /** [s] as an XML attribute value in double quotes. */
         fun attr(s: String): String = text(s).replace("\"", "&quot;")
+
+        /** The file at [path], from the root of the package, as a URL of the package document in `OEBPS/`. */
+        private fun url(path: String): String = buildString {
+            if (!path.startsWith("OEBPS/")) append("../")
+            for (c in path.removePrefix("OEBPS/")) when (c) {
+                '%' -> append("%25")
+                ' ' -> append("%20")
+                '#' -> append("%23")
+                '?' -> append("%3F")
+                else -> append(c)
+            }
+        }
 
         /**
          * A ZIP of stored entries that the EPUB reader reads, written by ArchiveKodec's [ZipWriter].

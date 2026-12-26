@@ -2,6 +2,8 @@ package io.github.yuroyami.kitepdf.epub
 
 import io.github.yuroyami.kitepdf.core.font.GsubGlyph
 import io.github.yuroyami.kitepdf.core.font.OpenTypeGsub
+import io.github.yuroyami.kitepdf.core.font.OpenTypeLanguage
+import io.github.yuroyami.kitepdf.core.font.OpenTypePositioning
 
 /**
  * What the layout asks of GSUB for a word (#211): the OpenType script of its text, and the
@@ -116,12 +118,14 @@ internal object TextShaper {
      * right-to-left character that has a mirror, such as `(`, first becomes that mirror when the
      * font has a glyph for it, and the other right-to-left characters take `rtlm`, as HarfBuzz's
      * hb_ot_mirror_chars does in a right-to-left run. The left-to-right characters take `ltrm`
-     * (#321).
+     * (#321). [language], a BCP 47 tag, picks the lookups that the font has for it, such as the
+     * Serbian forms of `locl` (#1127).
      */
     fun shape(
         face: EmbeddedFace, gsub: OpenTypeGsub, script: String, codePoints: IntArray, gids: IntArray,
-        forms: Array<ArabicJoining.Form?>?, optionalLigatures: Boolean, rtl: BooleanArray? = null,
+        forms: Array<ArabicJoining.Form?>?, optionalLigatures: Boolean, rtl: BooleanArray? = null, language: String? = null,
     ): MutableList<GsubGlyph> {
+        val system = language?.let(OpenTypeLanguage::tagOf)
         val glyphs = ArrayList<GsubGlyph>(codePoints.size)
         val ignorables = ArrayList<GsubGlyph>()
         var cps = codePoints
@@ -163,19 +167,19 @@ internal object TextShaper {
         if (IndicShaper.handles(script, gsub)) {
             val prepared = IndicShaper.prepare(script, cps) { face.gidFor(it) != 0 }
             addPrepared(prepared)
-            IndicShaper.shape(gsub, script, glyphs, prepared.codePoints, face::gidFor, optionalLigatures)
+            IndicShaper.shape(gsub, script, glyphs, prepared.codePoints, face::gidFor, optionalLigatures, system)
         } else if (KhmerShaper.handles(script)) {
             val prepared = KhmerShaper.prepare(cps) { face.gidFor(it) != 0 }
             addPrepared(prepared)
-            KhmerShaper.shape(gsub, script, glyphs, prepared.codePoints, face::gidFor, optionalLigatures)
+            KhmerShaper.shape(gsub, script, glyphs, prepared.codePoints, face::gidFor, optionalLigatures, system)
         } else if (MyanmarShaper.handles(script, gsub)) {
             val prepared = MyanmarShaper.prepare(cps) { face.gidFor(it) != 0 }
             addPrepared(prepared)
-            MyanmarShaper.shape(gsub, script, glyphs, prepared.codePoints, face::gidFor, optionalLigatures)
+            MyanmarShaper.shape(gsub, script, glyphs, prepared.codePoints, face::gidFor, optionalLigatures, system)
         } else if (UseShaper.handles(script, gsub)) {
             val prepared = UseShaper.prepare(script, cps) { face.gidFor(it) != 0 }
             addPrepared(prepared)
-            UseShaper.shape(gsub, script, glyphs, prepared.codePoints, face::gidFor, optionalLigatures)
+            UseShaper.shape(gsub, script, glyphs, prepared.codePoints, face::gidFor, optionalLigatures, system)
         } else {
             val arabic = script == "arab" || script == "syrc"
             val hangul = script == "hang"
@@ -213,7 +217,7 @@ internal object TextShaper {
             // A font with no GSUB for Thai takes the Private Use Area variants of its marks, as HarfBuzz falls back (#637).
             if (script == "thai" && !gsub.hasScript("thai")) ThaiPuaFallback.apply(glyphs, glyphCodes, face::gidFor)
             val manualZwj = if (arabic) ARABIC_MANUAL_ZWJ else emptySet()
-            gsub.substitute(glyphs, script, null, stages(script, optionalLigatures), POSITIONAL + MIRRORED + JAMO, manualZwj = manualZwj)
+            gsub.substitute(glyphs, script, system, stages(script, optionalLigatures), POSITIONAL + MIRRORED + JAMO, manualZwj = manualZwj)
         }
         hideIgnorables(face, glyphs, ignorables)
         return glyphs
@@ -258,6 +262,13 @@ internal object TextShaper {
 
     /** The ligating features of Arabic, for which HarfBuzz lets a ZWJ break a ligature as a ZWNJ does. */
     private val ARABIC_MANUAL_ZWJ = setOf("rlig", "rclt", "calt")
+
+    /** When the marks of [script] lose their advance, by the shaper that takes it (#1128). */
+    fun markAdvance(script: String, gsub: OpenTypeGsub): OpenTypePositioning.MarkAdvance = when {
+        script == "hang" || IndicShaper.handles(script, gsub) || KhmerShaper.handles(script) -> OpenTypePositioning.MarkAdvance.KEPT
+        MyanmarShaper.handles(script, gsub) || UseShaper.handles(script, gsub) -> OpenTypePositioning.MarkAdvance.ZERO_BEFORE
+        else -> OpenTypePositioning.MarkAdvance.ZERO_AFTER
+    }
 
     /** Marks a glyph that draws nothing and takes no advance, as a hidden default ignorable. */
     const val INVISIBLE: Int = 1 shl 30

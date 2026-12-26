@@ -50,7 +50,7 @@ internal class ConvertedBook(private val changes: BookChanges) {
         val renamed = HashMap<String, Map<String, String>>()
         for (item in chapters) {
             val cleaner = XhtmlCleaner(converted = true)
-            val text = TextEncoding.decode(book.zip.read(item.path) ?: ByteArray(0))
+            val text = (book.zip.read(item.path) ?: ByteArray(0)).let { TextEncoding.decodeForEdit(it) ?: TextEncoding.decode(it) }
             val doc = cleaner.clean(text, html = item.mediaType != KiteMediaType.XHTML, title = title, language = language)
             book.zip.put(item.path, doc.toByteArray())
             item.element["media-type"] = KiteMediaType.XHTML
@@ -78,12 +78,12 @@ internal class ConvertedBook(private val changes: BookChanges) {
             if (url.isEmpty()) return@run true
             if (KiteDataUrl.isDataUrl(url)) return@run link
             if (EpubPaths.isOutside(url)) return@run !link
-            val target = EpubPaths.resolve(home, url) ?: return@run true
+            val target = book.resolve(home, url) ?: return@run true
             if (url.startsWith("#")) return@run link && idFor(home, url.drop(1)) == null
             target !in book.zip || book.itemAt(target) == null || link && target !in spine
         }
         book.rewriteLinks { home, url ->
-            val target = EpubPaths.resolve(home, url) ?: return@rewriteLinks null
+            val target = book.resolve(home, url) ?: return@rewriteLinks null
             val written = url.substringAfter('#', "")
             val id = if (written.isEmpty() || target !in spine) written else idFor(target, written).orEmpty()
             val to = names[target] ?: target

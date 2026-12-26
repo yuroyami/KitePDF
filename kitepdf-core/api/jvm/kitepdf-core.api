@@ -1563,6 +1563,7 @@ public final class io/github/yuroyami/kitepdf/core/font/OpenTypeGsub {
 	public final fun getHasArabicJoining ()Z
 	public final fun hasScript (Ljava/lang/String;)Z
 	public final fun ligatures (Ljava/lang/String;I)Ljava/util/List;
+	public final fun localForm (ILjava/lang/String;Ljava/lang/String;)Ljava/lang/Integer;
 	public final fun single (Ljava/lang/String;I)Ljava/lang/Integer;
 	public final fun substitute (Ljava/util/List;Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/util/Set;Ljava/util/Set;Ljava/util/Set;Ljava/util/Set;)V
 	public static synthetic fun substitute$default (Lio/github/yuroyami/kitepdf/core/font/OpenTypeGsub;Ljava/util/List;Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/util/Set;Ljava/util/Set;Ljava/util/Set;Ljava/util/Set;ILjava/lang/Object;)V
@@ -1621,13 +1622,37 @@ public final class io/github/yuroyami/kitepdf/core/font/OpenTypePositioning {
 	public static final field Companion Lio/github/yuroyami/kitepdf/core/font/OpenTypePositioning$Companion;
 	public final fun moves (Lio/github/yuroyami/kitepdf/core/font/OpenTypePositioning$Plan;)Z
 	public final fun plan (Ljava/lang/String;Ljava/lang/String;)Lio/github/yuroyami/kitepdf/core/font/OpenTypePositioning$Plan;
+	public final fun plan (Ljava/lang/String;Ljava/lang/String;Z)Lio/github/yuroyami/kitepdf/core/font/OpenTypePositioning$Plan;
+	public final fun position (Ljava/util/List;ZLio/github/yuroyami/kitepdf/core/font/OpenTypePositioning$Plan;Lio/github/yuroyami/kitepdf/core/font/OpenTypePositioning$MarkAdvance;)Lio/github/yuroyami/kitepdf/core/font/OpenTypePositioning$Placement;
 	public final fun position ([I[IZLio/github/yuroyami/kitepdf/core/font/OpenTypePositioning$Plan;)Lio/github/yuroyami/kitepdf/core/font/OpenTypePositioning$Placement;
 	public static synthetic fun position$default (Lio/github/yuroyami/kitepdf/core/font/OpenTypePositioning;[I[IZLio/github/yuroyami/kitepdf/core/font/OpenTypePositioning$Plan;ILjava/lang/Object;)Lio/github/yuroyami/kitepdf/core/font/OpenTypePositioning$Placement;
 }
 
 public final class io/github/yuroyami/kitepdf/core/font/OpenTypePositioning$Companion {
 	public final fun from ([B[B)Lio/github/yuroyami/kitepdf/core/font/OpenTypePositioning;
+	public final fun from ([B[B[B)Lio/github/yuroyami/kitepdf/core/font/OpenTypePositioning;
 	public static synthetic fun from$default (Lio/github/yuroyami/kitepdf/core/font/OpenTypePositioning$Companion;[B[BILjava/lang/Object;)Lio/github/yuroyami/kitepdf/core/font/OpenTypePositioning;
+	public final fun getNONE ()Lio/github/yuroyami/kitepdf/core/font/OpenTypePositioning;
+}
+
+public final class io/github/yuroyami/kitepdf/core/font/OpenTypePositioning$Glyph {
+	public fun <init> (IIZIIZ)V
+	public synthetic fun <init> (IIZIIZILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getAdvance ()I
+	public final fun getComponent ()I
+	public final fun getComponents ()I
+	public final fun getGid ()I
+	public final fun getIgnorable ()Z
+	public final fun isMark ()Z
+}
+
+public final class io/github/yuroyami/kitepdf/core/font/OpenTypePositioning$MarkAdvance : java/lang/Enum {
+	public static final field KEPT Lio/github/yuroyami/kitepdf/core/font/OpenTypePositioning$MarkAdvance;
+	public static final field ZERO_AFTER Lio/github/yuroyami/kitepdf/core/font/OpenTypePositioning$MarkAdvance;
+	public static final field ZERO_BEFORE Lio/github/yuroyami/kitepdf/core/font/OpenTypePositioning$MarkAdvance;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lio/github/yuroyami/kitepdf/core/font/OpenTypePositioning$MarkAdvance;
+	public static fun values ()[Lio/github/yuroyami/kitepdf/core/font/OpenTypePositioning$MarkAdvance;
 }
 
 public final class io/github/yuroyami/kitepdf/core/font/OpenTypePositioning$Placement {
@@ -1849,6 +1874,12 @@ public final class io/github/yuroyami/kitepdf/core/font/TtfReader {
 	public final fun u16 ()I
 	public final fun u32 ()J
 	public final fun u8 ()I
+}
+
+public final class io/github/yuroyami/kitepdf/core/font/VerticalForms {
+	public static final field INSTANCE Lio/github/yuroyami/kitepdf/core/font/VerticalForms;
+	public final fun of (I)Ljava/lang/Integer;
+	public final fun of (Ljava/util/List;)Ljava/util/List;
 }
 
 public abstract interface class io/github/yuroyami/kitepdf/core/parser/IndirectResolver {
@@ -4015,6 +4046,7 @@ public final class io/github/yuroyami/kitepdf/core/zip/ZipReader {
 	public synthetic fun <init> ([BZILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun entry (Ljava/lang/String;)Lio/github/yuroyami/kitepdf/core/zip/ZipEntryInfo;
 	public final fun getNames ()Ljava/util/Set;
+	public final fun getRepeatedNames ()Ljava/util/Set;
 	public final fun read (Ljava/lang/String;)[B
 	public final fun readPrefix (Ljava/lang/String;I)[B
 	public final fun readText (Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;

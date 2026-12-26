@@ -30,6 +30,36 @@ class ReadingOrderTest {
     }
 
     @Test
+    fun a_picture_at_the_height_of_the_text_beside_it_reads_in_the_order_of_the_document() {
+        fun picture(style: String) = """<img src="cat.bmp" alt="A painting" style="$style"/>"""
+        val text = """<p style="margin:0">Its text</p>"""
+        assertEquals(listOf("A painting", "Its text"), order("<div>" + picture("float:left") + text + "</div>").map { it.text })
+        assertEquals(listOf("A painting", "Its text"), order("<div style=\"float:left\">" + picture("display:block") + "</div>" + text).map { it.text })
+        assertEquals(listOf("A painting", "Its text"), order("<p>" + picture("float:left") + "Its text</p>").map { it.text })
+        assertEquals(listOf("Its text and more", "A painting"), order("<p>Its text " + picture("float:right") + "and more</p>").map { it.text })
+    }
+
+    @Test
+    fun what_stands_side_by_side_reads_one_after_the_other() {
+        val left = "<p style=\"margin:0\">one<br/>two</p>"
+        val right = "<p style=\"margin:0\">three<br/>four</p>"
+        val bodies = listOf(
+            """<div style="column-count:2">$left$right</div>""",
+            """<table><tr><td>$left</td><td>$right</td></tr></table>""",
+            """<div style="display:flex"><div>$left</div><div>$right</div></div>""",
+            """<div style="display:grid;grid-template-columns:1fr 1fr"><div>$left</div><div>$right</div></div>""",
+            """<div style="float:left">$left</div>$right""",
+            """<div style="float:right">$left</div>$right""",
+        )
+        for (body in bodies) {
+            assertEquals(listOf("before", "one two", "three four", "after"), order("<p>before</p>$body<p style=\"clear:both\">after</p>").map { it.text }, body)
+        }
+        // A paragraph that goes on in the next column stays one.
+        val words = (1..60).joinToString(" ") { "w$it" }
+        assertEquals(listOf(words), order("""<div style="column-count:3">$words</div>""").map { it.text })
+    }
+
+    @Test
     fun list_items_quotes_and_code_are_named() {
         val items = order("<ul><li>one</li></ul><blockquote>quoted</blockquote><pre>code here</pre>")
         assertEquals(

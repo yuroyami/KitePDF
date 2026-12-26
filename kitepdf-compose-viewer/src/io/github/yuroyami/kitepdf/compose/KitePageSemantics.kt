@@ -112,11 +112,18 @@ internal fun contentNodes(page: KitePage, strings: KiteViewerStrings): List<Page
         else -> for (link in runCatching { page.hyperlinks }.getOrDefault(emptyList())) {
             // An EPUB link names its target by the last part of its href.
             val name = link.href?.let { href -> href.substringAfterLast('/').ifEmpty { strings.link } } ?: link.uri ?: strings.link
-            out += PageAccessNode(link.rect, textIn(text, link.rect) ?: name, AccessKind.LINK)
+            out += PageAccessNode(link.rect, textIn(text, link.rect) ?: pictureIn(out, link.rect) ?: name, AccessKind.LINK)
         }
     }
     return out
 }
+
+/** The alternative text of the pictures in [nodes] that are inside [rect], which names a link with no text of its own, or null. */
+private fun pictureIn(nodes: List<PageAccessNode>, rect: KiteRectangle): String? = nodes.filter { node ->
+    val at = node.rect
+    node.kind == AccessKind.IMAGE && node.label.isNotBlank() && at != null &&
+        (at.left + at.right) / 2 in rect.left..rect.right && (at.bottom + at.top) / 2 in rect.bottom..rect.top
+}.joinToString(" ") { it.label }.ifEmpty { null }
 
 /**
  * The form field nodes of [page], when [formState] holds them: one for each widget that shows,

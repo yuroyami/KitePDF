@@ -1,18 +1,19 @@
-package io.github.yuroyami.kitepdf.render
-
-import io.github.yuroyami.kitepdf.core.font.TextGlyph
+package io.github.yuroyami.kitepdf.core.font
 
 /**
- * The text a host face draws for a column of a font without a program. A CID such as
- * Adobe-Japan1 7911 selects the vertical form of its character (ISO 32000-1, 9.7.3, and
- * Adobe TN 5078), but its text is the horizontal code point, which extraction keeps. The host
- * face draws the Unicode vertical presentation form instead, from MuPDF's table for a
- * substitute font in writing mode 1 (#471).
+ * The vertical presentation forms of Unicode, from MuPDF's table for a substitute font in
+ * writing mode 1. A host face draws them in a column, where the text is the horizontal code
+ * point, which extraction keeps: in a PDF, a CID such as Adobe-Japan1 7911 selects the vertical
+ * form of its character (ISO 32000-1, 9.7.3, and Adobe TN 5078; #471), and in a book the
+ * upright characters of vertical text take theirs (CSS Writing Modes 3, 5.1.1; #1144).
  */
-internal object VerticalForms {
+public object VerticalForms {
+
+    /** The code point of the vertical presentation form of [codePoint], or null when it has none. */
+    public fun of(codePoint: Int): Int? = if (codePoint < 0x10000) FORMS[codePoint.toChar()]?.code else null
 
     /** [glyphs] with the text of each one replaced by its vertical presentation form, where it has one. */
-    fun of(glyphs: List<TextGlyph>): List<TextGlyph> {
+    public fun of(glyphs: List<TextGlyph>): List<TextGlyph> {
         if (glyphs.none { g -> g.text.any { it in FORMS } }) return glyphs
         return glyphs.map { g ->
             if (g.text.none { it in FORMS }) g

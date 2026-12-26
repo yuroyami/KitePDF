@@ -216,4 +216,71 @@ class MathTest {
         val drawn = RecordingCanvas().also { page.renderTo(it) }.calls.filterIsInstance<RecordingCanvas.Call.Glyphs>().joinToString("") { it.text }
         assertTrue("x^2" in drawn, "the linear text draws as text: $drawn")
     }
+
+    /** Each piece of the first formula of [math] with where it stands: `text` to its box. */
+    private fun pieces(math: String): Map<String, RecordingCanvas.Call.Glyphs> {
+        val calls = RecordingCanvas().also { open("<p>$math</p>").page(KiteLocation(0, 0)).renderTo(it) }.calls
+        return calls.filterIsInstance<RecordingCanvas.Call.Glyphs>().associateBy { it.text }
+    }
+
+    @Test
+    fun scriptsStandBeforeAndAfterTheirBase() {
+        // MathML Core, 3.4.3; #1194.
+        val carbon = pieces("<math $ns><mmultiscripts><mi>C</mi><mprescripts/><mn>6</mn><mn>14</mn></mmultiscripts></math>")
+        assertEquals(setOf("C", "6", "14"), carbon.keys)
+        val c = carbon.getValue("C").textToDevice
+        val six = carbon.getValue("6").textToDevice
+        val fourteen = carbon.getValue("14").textToDevice
+        assertTrue(six.e < c.e && fourteen.e < c.e, "both stand before the symbol")
+        assertTrue(six.f < c.f && fourteen.f > c.f, "one below and one above the baseline")
+        assertTrue(fourteen.e < six.e, "both end next to the symbol")
+
+        val both = pieces("<math $ns><mmultiscripts><mi>He</mi><none/><mn>7</mn><mprescripts/><mn>2</mn><mn>4</mn></mmultiscripts></math>")
+        assertEquals(setOf("He", "7", "2", "4"), both.keys)
+        assertTrue(both.getValue("7").textToDevice.e > both.getValue("He").textToDevice.e)
+        assertTrue(both.getValue("7").textToDevice.f == both.getValue("4").textToDevice.f, "the superscripts share a line")
+
+        val tensor = pieces("<math $ns><mmultiscripts><mi>R</mi><mi>i</mi><mn>14</mn><mi>j</mi><mi>k</mi></mmultiscripts></math>")
+        assertEquals(setOf("R", "i", "14", "j", "k"), tensor.keys)
+        assertTrue(tensor.getValue("j").textToDevice.e > tensor.getValue("14").textToDevice.e, "the second pair follows the first")
+    }
+
+    @Test
+    fun theTextHasEveryScript() {
+        val rows = mapOf(
+            "<mi>C</mi><mprescripts/><mn>6</mn><mn>14</mn>" to "_6^(14)C",
+            "<mi>He</mi><none/><mn>7</mn><mprescripts/><mn>2</mn><mn>4</mn>" to "_2^4He^7",
+            "<mi>He</mi><mrow/><mn>7</mn>" to "He^7",
+            "<mi>R</mi><mi>i</mi><mn>14</mn><mi>j</mi><mi>k</mi>" to "R_i^(14)_j^k",
+            "<mi>R</mi><mi>i</mi>" to "R_i",
+            "<mprescripts/><mn>6</mn><mn>7</mn>" to "_6^7",
+        )
+        for ((scripts, text) in rows) {
+            val page = open("<p><math $ns><mmultiscripts>$scripts</mmultiscripts></math></p>").page(KiteLocation(0, 0))
+            assertEquals(text, page.textContent().plainText.trim(), scripts)
+            assertEquals(listOf(text), page.readingOrder().map { it.text }, scripts)
+        }
+    }
+
+    @Test
+    fun theReadingOrderHasTheFormulas() {
+        // #1195.
+        val formula = "<msup><mi>x</mi><mn>14</mn></msup>"
+        fun items(body: String) = open(body).page(KiteLocation(0, 0)).readingOrder()
+        assertEquals(listOf("mass x^(14) here"), items("<p>mass <math $ns>$formula</math> here</p>").map { it.text })
+        assertEquals(listOf("before", "x^(14)", "after"), items("<p>before</p><p><math $ns>$formula</math></p><p>after</p>").map { it.text })
+        assertEquals(listOf("Before", "x^(14)", "after."), items("<p>Before <math $ns display=\"block\">$formula</math> after.</p>").map { it.text })
+        assertEquals(listOf("mass x to the 14 here"), items("<p>mass <math $ns alttext=\"x to the 14\">$formula</math> here</p>").map { it.text })
+        val alone = items("<p><math $ns>$formula</math></p>").single().bounds!!
+        assertTrue(alone.right > alone.left && alone.top > alone.bottom)
+    }
+
+    @Test
+    fun theReadingOrderOfAnElementHasItsFormulas() {
+        val doc = open("<p>one <span id=\"s\">mass <math $ns id=\"m\"><mi>x</mi></math> here</span> two</p><div id=\"d\"><math $ns display=\"block\"><mi>y</mi></math></div>")
+        val path = doc.chapterPath(0)
+        assertEquals(listOf("mass x here"), doc.readingOrderOf("$path#s").map { it.text })
+        assertEquals(listOf("x"), doc.readingOrderOf("$path#m").map { it.text })
+        assertEquals(listOf("y"), doc.readingOrderOf("$path#d").map { it.text })
+    }
 }

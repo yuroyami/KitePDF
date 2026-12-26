@@ -35,6 +35,8 @@ internal class PageRender(
     val effectBoxes: List<LayoutBox> = emptyList(),
     /** The boxes of elements that reach onto this page, in a chapter that scripts run in, for a tap to find (#41). */
     val hitBoxes: List<LayoutBox> = emptyList(),
+    /** The `html` or `body` box whose background covers the whole page, margins included, or null (#1174). */
+    val canvasBox: LayoutBox? = null,
 ) {
     /**
      * The elements that have a box, text or an image on this page, or one inside them. A script that asks where
@@ -63,15 +65,12 @@ internal class PageRender(
  * around a unit, not only the text block that owns a line (CSS Fragmentation 3,
  * 3.1 and 3.2, #423): a forced `break-before`/`break-after` starts a new page;
  * `break-inside: avoid` moves a block whole to the next page when it fits there;
- * and orphans/widows (min 2) keep a paragraph from leaving a single dangling
- * line at a page edge.
- * Background/border boxes attach to every page they intersect (clipped when
- * painted).
+ * and `orphans` and `widows` keep a paragraph from leaving a few dangling
+ * lines at a page edge (3.3, #1208).
+ * Background/border boxes attach to every page that shows a part of them (clipped when
+ * painted), and to no page before the one that their content starts on (#1216).
  */
 internal object Paginator {
-
-    private const val ORPHANS = 2
-    private const val WIDOWS = 2
 
     /**
      * Fixed-layout: one spine document = one page at its declared viewport size, with
@@ -81,6 +80,7 @@ internal object Paginator {
     fun paginateFixed(root: BlockBox, pageWidth: Double, pageHeight: Double, hits: Boolean = false): PageRender {
         numberPaintOrder(root)
         setReadTops(root, null)
+        val canvasBox = pageBackground(root)
         val lines = ArrayList<PositionedLine>()
         val images = ArrayList<ImageBox>()
         val deco = ArrayList<LayoutBox>()
@@ -91,7 +91,7 @@ internal object Paginator {
         collect(root, lines, images, deco, links, embeds, effects, hitBoxes)
         return PageRender(
             0.0, lines, images, deco, pageWidth, pageHeight, margin = 0.0, linkBoxes = links, embedBoxes = embeds, effectBoxes = effects,
-            hitBoxes = hitBoxes.orEmpty(),
+            hitBoxes = hitBoxes.orEmpty(), canvasBox = canvasBox,
         )
     }
 
@@ -103,6 +103,7 @@ internal object Paginator {
     fun paginateScrolled(root: BlockBox, pageWidth: Double, minHeight: Double, margin: Double, hits: Boolean = false): PageRender {
         numberPaintOrder(root)
         setReadTops(root, null)
+        val canvasBox = pageBackground(root)
         val lines = ArrayList<PositionedLine>()
         val images = ArrayList<ImageBox>()
         val deco = ArrayList<LayoutBox>()
@@ -115,14 +116,14 @@ internal object Paginator {
         gatherUnits(root, emptyList(), units)
         // The content ends at the lowest box that paints, which a float or a positioned box can push past the root.
         var bottom = root.bottom
-        for (u in units) bottom = maxOf(bottom, u.bottom)
+        for (u in units) if (hiderOf(u, pageWidth, margin) == null) bottom = maxOf(bottom, u.bottom)
         for (box in deco) bottom = maxOf(bottom, box.bottom)
         for (box in effects) bottom = maxOf(bottom, box.bottom)
         for (box in embeds) bottom = maxOf(bottom, box.bottom)
         val height = maxOf(minHeight, bottom + 2 * margin)
         return PageRender(
             0.0, lines, images, deco, pageWidth, height, margin, linkBoxes = links, embedBoxes = embeds, effectBoxes = effects,
-            hitBoxes = hitBoxes.orEmpty(),
+            hitBoxes = hitBoxes.orEmpty(), canvasBox = canvasBox,
         )
     }
 
@@ -138,6 +139,7 @@ internal object Paginator {
         val pageContentHeight = (if (vertical) pageWidth else pageHeight) - 2 * margin
         numberPaintOrder(root)
         setReadTops(root, null)
+        val canvasBox = pageBackground(root)
         val lines = ArrayList<PositionedLine>()
         val images = ArrayList<ImageBox>()
         val deco = ArrayList<LayoutBox>()
@@ -149,11 +151,14 @@ internal object Paginator {
 
         // In tree order, each unit with the blocks around it, so a break on any of them applies:
         // before the first unit of a block and after its last one.
-        val ordered = ArrayList<Unit_>()
-        gatherUnits(root, emptyList(), ordered, pageContentHeight)
+        val all = ArrayList<Unit_>()
+        gatherUnits(root, emptyList(), all, pageContentHeight)
+        // A unit that no page can show opens none, and joins the page of the text around it.
+        val hiders = HashMap<Unit_, LayoutBox>()
+        for (u in all) hiderOf(u, if (vertical) pageHeight else pageWidth, margin)?.let { hiders[u] = it }
+        val ordered = if (hiders.isEmpty()) all else all.filter { it !in hiders }
         val firstOf = HashMap<LayoutBox, Unit_>()
         val lastOf = HashMap<LayoutBox, Unit_>()
-        ordered.forEachIndexed { i, u -> u.index = i }
         for (u in ordered) for (b in u.chain) {
             if (b !in firstOf) firstOf[b] = u
             lastOf[b] = u
@@ -164,6 +169,41 @@ internal object Paginator {
         }
         for ((b, u) in lastOf) if (b.style.breakAfter) u.breakAfter = true
         val units = ordered.sortedBy { it.top }
+        // The first and the last unit of each box down the pages, by their places in [units].
+        val spans = HashMap<LayoutBox, IntArray>()
+        units.forEachIndexed { i, u ->
+            u.place = i
+            for (b in u.chain) spans.getOrPut(b) { intArrayOf(i, i) }[1] = i
+        }
+
+        /**
+         * Where the page that starts with [first] starts, and holds [last] at least. A box that
+         * starts there starts with its border and padding, which no break removes, and after a
+         * break that the book asks for ([forced]) also with its margin (CSS Fragmentation 3, 5.2;
+         * #1209). What does not fit above the units gives way, as a page starts at a unit at
+         * the latest (#442). [closed] is the lowest line or picture of the page before.
+         */
+        fun startOf(first: Unit_, last: Unit_, forced: Boolean, closed: Double): Double {
+            // Page-tall columns line up with the pages only when their page starts at them (#34).
+            if (first.columnStart || first.line?.readerPageStart == true) return first.top
+            val starting = first.chain.filter { spans.getValue(it)[0] >= first.place && it.y <= first.top }
+            fun fits(y: Double) = last.bottom <= y + pageContentHeight + EPS
+            for ((i, b) in starting.withIndex()) {
+                if (b.y < closed - EPS || !fits(b.y)) continue
+                if (!forced) return b.y
+                // The margins of the boxes that start together collapsed into one.
+                var up = 0.0
+                var down = 0.0
+                for (k in i until starting.size) {
+                    val at = starting[k]
+                    if (at.y != b.y || k > i && starting[k - 1].style.let { it.borderTop.effective > 0.0 || it.paddingTopPt > 0.0 }) break
+                    if (at !is TextBlockBox) { up = maxOf(up, at.style.marginTopPt); down = minOf(down, at.style.marginTopPt) }
+                }
+                val top = maxOf(b.y - (up + down).coerceAtLeast(0.0), minOf(closed, b.y))
+                return if (fits(top)) top else b.y
+            }
+            return first.top
+        }
 
         val starts = ArrayList<Double>()
         val buckets = ArrayList<ArrayList<Unit_>>()
@@ -183,13 +223,12 @@ internal object Paginator {
                 cur.isEmpty() -> {
                     // Only the first page starts above its first unit: every later page starts at
                     // one. When the margins, borders and padding above that unit push it past the
-                    // page's end, the page starts at the unit instead, as a margin at a page break
+                    // page's end, the page starts lower, as a margin at a page break
                     // is dropped (CSS Fragmentation 3, 5.2, #442).
-                    // Page-tall columns line up with the pages only when their page starts at them (#34).
-                    if (u.bottom > curStart + pageContentHeight || u.columnStart) curStart = u.top
+                    if (u.bottom > curStart + pageContentHeight || u.columnStart) curStart = startOf(u, u, forced = false, closed = curStart)
                     cur.add(u)
                 }
-                forcedBefore -> { page(u.top, emptyList()); cur.add(u) }
+                forcedBefore -> { page(startOf(u, u, forced = true, closed = cur.maxOf { it.bottom }), emptyList()); cur.add(u) }
                 u.bottom > curStart + pageContentHeight -> {
                     val readerStart = cur.indexOfLast { it.line?.readerPageStart == true }
                     val pull = pullback(u, cur, pageContentHeight).let {
@@ -197,7 +236,7 @@ internal object Paginator {
                     }
                     val moved = ArrayList<Unit_>()
                     repeat(pull) { moved.add(0, cur.removeAt(cur.lastIndex)) }
-                    page(moved.firstOrNull()?.top ?: u.top, moved)
+                    page(startOf(moved.firstOrNull() ?: u, u, forced = false, closed = cur.maxOfOrNull { it.bottom } ?: curStart), moved)
                     cur.add(u)
                 }
                 else -> cur.add(u)
@@ -212,10 +251,25 @@ internal object Paginator {
             buckets.removeAt(buckets.lastIndex); starts.removeAt(starts.lastIndex)
         }
 
+        // The pages that show a part of each box: from the page of its first unit to that of its
+        // last, or further where its own top or bottom reaches. The room at the end of a page
+        // that the next page starts before is on neither (CSS Fragmentation 3, 3.1; #1216).
+        val pageOfUnit = IntArray(units.size)
+        buckets.forEachIndexed { p, us -> for (u in us) pageOfUnit[u.place] = p }
+        val shown = HashMap<LayoutBox, IntRange>()
+        fun pagesOf(b: LayoutBox): IntRange = shown.getOrPut(b) {
+            val top = starts.indexOfLast { it <= b.y + EPS }.coerceAtLeast(0)
+            val end = starts.indexOfLast { it < b.bottom - EPS }.coerceAtLeast(top)
+            val span = spans[b] ?: return@getOrPut top..end
+            minOf(top, pageOfUnit[span[0]])..maxOf(end, pageOfUnit[span[1]])
+        }
+        if (hiders.isNotEmpty()) placeHidden(all, hiders, buckets)
+
         return starts.indices.map { p ->
             val start = starts[p]; val end = start + pageContentHeight
+            fun shows(b: LayoutBox) = b.y < end && b.bottom > start && p in pagesOf(b)
             // The pages fill from the top, but an absolute box that keeps its static position reads there.
-            val us = buckets[p].sortedWith(compareBy<Unit_> { it.line?.readTop ?: it.image?.readTop ?: it.top }.thenBy { it.index })
+            val us = buckets[p].sortedWith(compareBy<Unit_> { it.line?.readTop ?: it.image?.readTop ?: it.top }.thenBy { it.line?.readOrder ?: it.image?.readOrder ?: 0 })
             val pageLines = ArrayList<PositionedLine>()
             val pageImages = ArrayList<ImageBox>()
             for (u in us) {
@@ -226,17 +280,16 @@ internal object Paginator {
                 startY = start,
                 lines = pageLines,
                 images = pageImages,
-                decoBoxes = deco.filter { it.y < end && it.bottom > start },
+                decoBoxes = deco.filter(::shows),
                 pageWidth = pageWidth, pageHeight = pageHeight, margin = margin,
                 vertical = vertical,
                 verticalLr = verticalLr,
-                linkBoxes = links.filter { it.y < end && it.bottom > start },
-                // An embed is on the pages that its own units landed on. A page's band reaches past
-                // the top of the next page when a box moved there whole, so a box that only meets
-                // the band is not on this page (#41).
+                linkBoxes = links.filter(::shows),
+                // An embed is on the pages that its own units landed on (#41).
                 embedBoxes = embeds.filter { e -> us.any { it.owner === e || e in it.chain } },
-                effectBoxes = effects.filter { it.y < end && it.bottom > start },
-                hitBoxes = hitBoxes?.filter { it.y < end && it.bottom > start }.orEmpty(),
+                effectBoxes = effects.filter(::shows),
+                hitBoxes = hitBoxes?.filter(::shows).orEmpty(),
+                canvasBox = canvasBox,
             )
         }
     }
@@ -259,6 +312,44 @@ internal object Paginator {
         for (b in line.blocks) inner(b)
     }
 
+    /**
+     * The box that keeps every page from showing [u], or null. That is an absolute box wholly
+     * beside a page of [inlineSize] points, as a heading for screen readers at `left: -999em` is, or
+     * a box that cuts what flows over and ends above the unit, as one of a pixel with such text does.
+     */
+    private fun hiderOf(u: Unit_, inlineSize: Double, margin: Double): LayoutBox? {
+        // An absolute box inside another has a place of its own.
+        val placed = u.chain.lastOrNull { it !is TextBlockBox && it.style.outOfPlace }
+        for (b in u.chain) {
+            // A transform may bring the box back.
+            if (b is TextBlockBox) continue
+            if (b.style.transform != null) return null
+            if (b === placed && (b.x + b.borderBoxWidth <= EPS - margin || b.x >= inlineSize - margin - EPS)) return b
+            if (b in u.cutters && (b.borderBoxHeight < HAIRLINE || u.top >= b.bottom - EPS)) return b
+        }
+        return null
+    }
+
+    /**
+     * Puts each unit of [all] that a box hides, from [hiders], into one of the pages [buckets]: with
+     * the part of its box that shows, else with the text after it in the document, else with the
+     * text before it.
+     */
+    private fun placeHidden(all: List<Unit_>, hiders: Map<Unit_, LayoutBox>, buckets: List<MutableList<Unit_>>) {
+        val pageOf = HashMap<Unit_, Int>()
+        buckets.forEachIndexed { p, us -> for (u in us) pageOf[u] = p }
+        // The page of the first shown unit from each place on.
+        val after = arrayOfNulls<Int>(all.size)
+        for (i in all.indices.reversed()) after[i] = pageOf[all[i]] ?: after.getOrNull(i + 1)
+        var shown: Unit_? = null
+        all.forEachIndexed { i, u ->
+            val hider = hiders[u]
+            val before = shown
+            if (hider == null) shown = u
+            else buckets[(if (before != null && hider in before.chain) pageOf[before] else null) ?: after[i] ?: before?.let { pageOf[it] } ?: 0] += u
+        }
+    }
+
     /** How many trailing units of [u]'s block to push to the next page (widows/orphans/avoid). */
     private fun pullback(u: Unit_, cur: List<Unit_>, pageContentHeight: Double): Int {
         // break-inside: avoid on a block around the unit, outermost first: the block's units on
@@ -277,29 +368,59 @@ internal object Paginator {
         if (u.chain.any { it.inColumns }) return 0
         val line = u.line ?: return 0
         val owner = u.owner as? TextBlockBox ?: return 0
-        var onPage = 0
+        var last = 0
         var k = cur.lastIndex
-        while (k >= 0 && cur[k].owner === owner) { onPage++; k-- }
-        // Nothing precedes this block on the page. Pulling would just leave it blank.
-        if (onPage >= cur.size) return 0
+        while (k >= 0 && cur[k].owner === owner) { last++; k-- }
+        val onPage = last + (0..k).count { cur[it].owner === owner }
+        // With nothing before the block on the page, moving all of it would just leave the page blank.
+        val canMove = onPage < cur.size
 
-        if (owner.style.breakInsideAvoid) return if (owner.borderBoxHeight <= pageContentHeight) onPage else 0
+        if (owner.style.breakInsideAvoid) return if (canMove && owner.borderBoxHeight <= pageContentHeight) last else 0
+        if (onPage == 0) return 0
 
-        var pull = if (onPage in 1 until ORPHANS) onPage else 0
-        val widows = u.ownerCount - line.ownerIndex // this line + the rest go to the next page
-        if (widows in 1 until WIDOWS) pull = maxOf(pull, minOf(onPage, WIDOWS - widows))
-        return pull
+        // CSS Fragmentation 3, 3.3: as many lines stay on this page as `orphans` says, and as many
+        // go to the next as `widows` says, this line and the rest among them. When both cannot be,
+        // the whole block moves (#1208).
+        val pull = (owner.style.widows - (u.ownerCount - line.ownerIndex)).coerceAtLeast(0)
+        val all = if (canMove) onPage else 0
+        val want = if (onPage - pull >= owner.style.orphans) pull else all
+        // Lines of the block beside those of others, as in two cells of a row, stay.
+        return if (want <= last) want else 0
+    }
+
+    private val ComputedStyle.outOfPlace: Boolean get() = position == CssPosition.ABSOLUTE || position == CssPosition.FIXED
+
+    /**
+     * The boxes of [chain], from the root down, that cut what flows over them for what the last one holds. An absolute
+     * box is cut by its containing block and those around it, not by a static box in between (CSS Overflow 3, 3).
+     */
+    private fun cuttersOf(chain: List<LayoutBox>): List<LayoutBox> {
+        if (chain.none { it !is TextBlockBox && it.style.clipsOverflow }) return emptyList()
+        val out = ArrayList<LayoutBox>()
+        // The position of the box that the containing block is still to come for.
+        var free: CssPosition? = null
+        for (b in chain.asReversed()) {
+            if (b is TextBlockBox) continue
+            val s = b.style
+            if (s.transform != null || free == CssPosition.ABSOLUTE && s.position != CssPosition.STATIC) free = null
+            if (free == null && s.clipsOverflow) out.add(b)
+            if (free == null && s.outOfPlace) free = s.position
+        }
+        return out
     }
 
     private class Unit_(
-        val top: Double, val bottom: Double,
+        val top: Double, bottom: Double,
         val line: PositionedLine?, val image: ImageBox?,
         val owner: LayoutBox, val ownerIndex: Int, val ownerCount: Int,
         /** The boxes around the unit, from the root down to [owner]. */
         val chain: List<LayoutBox>,
     ) {
-        /** The place of the unit in tree order. */
-        var index = 0
+        /** The boxes around the unit that cut it where they end. */
+        val cutters: List<LayoutBox> = cuttersOf(chain)
+
+        /** Where the unit ends, or the first box around it that cuts what flows over. */
+        val bottom: Double = cutters.fold(bottom) { end, b -> minOf(end, maxOf(b.bottom, top)) }
 
         /** A block this unit starts forces a page break before it. */
         var breakBefore = false
@@ -309,6 +430,9 @@ internal object Paginator {
 
         /** This unit starts page-tall columns, so its page starts at its top (#34). */
         var columnStart = false
+
+        /** The place of the unit down the pages. */
+        var place = 0
 
         /** The unit's line takes the inline-blocks on it to its page; false when they are units of their own (#840). */
         var holdsInner = true
@@ -347,6 +471,20 @@ internal object Paginator {
         }
     }
 
+    /**
+     * The box whose background the whole page takes: that of `html`, or of `body` when `html` has
+     * none (CSS Backgrounds 3, 2.11.1 and 2.11.2; #1174). The box itself then paints none.
+     */
+    private fun pageBackground(root: BlockBox): LayoutBox? {
+        fun named(name: String, under: BlockBox): BlockBox? {
+            if (under.pageElement == name) return under
+            return under.children.firstNotNullOfOrNull { c -> (c as? BlockBox)?.takeIf { it.pageElement == name || it.pageElement == null && it.source == null }?.let { named(name, it) } }
+        }
+        fun painted(b: BlockBox?) = b?.takeIf { it.style.visible && (it.style.backgroundColor != null || it.style.backgroundLayers.isNotEmpty()) }
+        val html = named("html", root)
+        return (painted(html) ?: painted(named("body", html ?: root)))?.also { it.backgroundOnPage = true }
+    }
+
     private fun collect(
         box: LayoutBox, lines: ArrayList<PositionedLine>, images: ArrayList<ImageBox>,
         deco: ArrayList<LayoutBox>, links: ArrayList<LayoutBox>, embeds: ArrayList<LayoutBox>, effects: ArrayList<LayoutBox>,
@@ -358,14 +496,14 @@ internal object Paginator {
         if (box.hasEffects) effects.add(box)
         when (box) {
             is BlockBox -> {
-                if (decorated(box.style)) deco.add(box)
+                if (decorated(box)) deco.add(box)
                 // A column rule paints with its block's background and border (#34).
                 for (rule in box.columnRules) { rule.decoRank = box.decoRank; deco.add(rule) }
                 for (c in box.children) collect(c, lines, images, deco, links, embeds, effects, hits)
             }
             is TableBox -> {
-                if (decorated(box.style)) deco.add(box)
-                for (r in box.rows) { if (decorated(r.style)) deco.add(r); for (cell in r.cells) collect(cell, lines, images, deco, links, embeds, effects, hits) }
+                if (decorated(box)) deco.add(box)
+                for (r in box.rows) { if (decorated(r)) deco.add(r); for (cell in r.cells) collect(cell, lines, images, deco, links, embeds, effects, hits) }
             }
             is TableRowBox -> {}
             is TextBlockBox -> for (line in box.lines) {
@@ -375,30 +513,49 @@ internal object Paginator {
                 for (b in line.blocks) collect(b, lines, images, deco, links, embeds, effects, hits)
             }
             // An image paints its own background and border (CSS 2.1, 14.2, #101).
-            is ImageBox -> { if (decorated(box.style)) deco.add(box); images.add(box) }
+            is ImageBox -> { if (decorated(box)) deco.add(box); images.add(box) }
         }
     }
 
     /**
-     * Sets where the lines and the block images under [box] read, from the top of the document. An
+     * Sets where the lines and the block images under [box] read, from the top of the document, and
+     * numbers them in the order of the document, which decides between those at one height. An
      * absolute box with no `top` or `bottom` reads whole at its static position, without its own
      * margin, so a heading moved off the page still reads before the text after it (#1170). [at] is
-     * that position of the box around [box], if any. Two places a rounding apart are one, so there
-     * the document's order decides.
+     * that position of the box around [box], if any. What stands side by side reads one thing after
+     * the other: the columns of a block, the cells of a row, the items of a flex or grid container
+     * and a float beside the text each read whole, so [at] is then the top of what holds them. So does
+     * a box too low for a line, which holds text for screen readers. An absolute box with a `top` or a
+     * `bottom` reads at its own height wherever it is. [next] is the first free number. Two places a
+     * rounding apart are one.
      */
-    private fun setReadTops(box: LayoutBox, at: Double?) {
+    private fun setReadTops(box: LayoutBox, at: Double?, next: Int = 0): Int {
         fun rounded(y: Double) = kotlin.math.floor(y * 1000 + 0.5) / 1000
-        val top = at ?: box.staticMargin?.let { box.y - it }
+        val st = box.style
+        val whole = box is BlockBox &&
+            (box.inColumns || st.display == Display.FLEX || st.display == Display.GRID || st.clipsOverflow && box.borderBoxHeight < st.fontSizePt) ||
+            box !is TextBlockBox && st.cssFloat != CssFloat.NONE
+        val placed = box !is TextBlockBox && (st.position == CssPosition.ABSOLUTE || st.position == CssPosition.FIXED) && box.staticMargin == null
+        val top = at.takeIf { !placed } ?: box.staticMargin?.let { box.y - it } ?: if (whole) box.y else null
+        var n = next
         when (box) {
-            is BlockBox -> for (c in box.children) setReadTops(c, top)
-            is TableBox -> for (r in box.rows) for (cell in r.cells) setReadTops(cell, top)
+            is BlockBox -> for (c in box.children) n = setReadTops(c, top, n)
+            is TableBox -> for (r in box.rows) {
+                val row = top ?: r.cells.minOfOrNull { it.y }
+                for (cell in r.cells) n = setReadTops(cell, row, n)
+            }
             is TableRowBox -> {}
             is TextBlockBox -> for (l in box.lines) {
+                // A box that the text starts with reads before the text.
+                for (a in l.asides) if (a.leads) n = setReadTops(a.box, top, n)
                 l.readTop = rounded(top ?: l.yTop)
-                for (b in l.boxes) setReadTops(b, top)
+                l.readOrder = n++
+                for (b in l.blocks) n = setReadTops(b, top, n)
+                for (a in l.asides) if (!a.leads) n = setReadTops(a.box, top, n)
             }
-            is ImageBox -> box.readTop = rounded(top ?: box.y)
+            is ImageBox -> { box.readTop = rounded(top ?: box.y); box.readOrder = n++ }
         }
+        return n
     }
 
     /**
@@ -464,8 +621,13 @@ internal object Paginator {
         group(root)
     }
 
-    private fun decorated(s: ComputedStyle): Boolean =
-        s.backgroundColor != null || s.shadows.isNotEmpty() || s.backgroundLayers.isNotEmpty() ||
+    private fun decorated(box: LayoutBox): Boolean {
+        val s = box.style
+        return !box.backgroundOnPage && (s.backgroundColor != null || s.backgroundLayers.isNotEmpty()) || s.shadows.isNotEmpty() ||
             s.borderTop.effective > 0 || s.borderRight.effective > 0 ||
             s.borderBottom.effective > 0 || s.borderLeft.effective > 0
+    }
+
+    /** How far two places may differ and still be one, in points. */
+    private const val EPS = 1e-6
 }
