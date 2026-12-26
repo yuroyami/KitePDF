@@ -3200,7 +3200,7 @@ public class SvgImage private constructor(
             var pcx = 0.0; var pcy = 0.0   // last cubic control (for S)
             var pqx = 0.0; var pqy = 0.0   // last quad control (for T)
             var prev = ' '
-            var open = false
+            var begun = false
             try {
             while (t.hasCmd()) {
                 val cmd = t.cmd()
@@ -3212,7 +3212,7 @@ public class SvgImage private constructor(
                             var x = t.num(); var y = t.num()
                             if (rel) { x += cx; y += cy }
                             cx = x; cy = y
-                            if (first) { b.moveTo(cx, cy); sx = cx; sy = cy; open = true; first = false } else b.lineTo(cx, cy)
+                            if (first) { b.moveTo(cx, cy); sx = cx; sy = cy; begun = true; first = false } else b.lineTo(cx, cy)
                         }
                     }
                     'L' -> while (t.hasNum()) { var x = t.num(); var y = t.num(); if (rel) { x += cx; y += cy }; cx = x; cy = y; b.lineTo(cx, cy) }
@@ -3248,7 +3248,9 @@ public class SvgImage private constructor(
                         if (rel) { x += cx; y += cy }
                         arcTo(b, cx, cy, rx, ry, rot, large, sweep, x, y); cx = x; cy = y
                     }
-                    'Z' -> { if (open) { b.close(); cx = sx; cy = sy; open = false } }
+                    // A figure may go on after a z without an m. It starts where the closed one did, and a z closes
+                    // it too (SVG 2, 9.3.4; #1419).
+                    'Z' -> if (begun && prev.uppercaseChar() != 'Z') { b.close(); cx = sx; cy = sy }
                     // An unknown command is in error, and ends the path (SVG 2, 9.5.4).
                     else -> throw PathEnd
                 }

@@ -140,6 +140,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A promise that is rejected and that no handler takes is in the `failures` of the runner, for a PDF and for a
   book, also when an `async` function made it and the script dropped it. A book gets `unhandledrejection` for it.
   `KiteScriptEngine.takeRejections` tells it to another host (#1267).
+- An SVG or XPS path that goes on after a `z` without a new `m` closes its next figure too, and that figure starts
+  where the closed one did (#1419).
 
 ### Changed
 

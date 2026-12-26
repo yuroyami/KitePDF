@@ -20,6 +20,17 @@ class XpsPaintTest {
         assertEquals(1, stroke.lineCap)
     }
 
+    /** ECMA-388, 11.2.3: a figure may go on after a `z`, and it starts where the closed one did (#1419). */
+    @Test fun aFigureAfterAzClosesToo() {
+        val bar = rasterPage("""<Path Data="F1 M20,20 H60 V60 z l0,60 20,0 z m0,0 h70 v5 h-70 z" Fill="#00FF00"/>""")
+        assertEquals(0x00FF00, bar.rgb(80, 22), "the bar from 20,20")
+        assertEquals(0xFFFFFF, bar.rgb(80, 82), "where the open figure ended")
+        val line = rasterPage("""<Path Data="M20,20 H60 z v60 h60 z" Stroke="#FF0000" StrokeThickness="6"/>""")
+        assertEquals(0xFF0000, line.rgb(50, 50), "the closing line")
+        assertEquals(0xFF0000, line.rgb(20, 50))
+        assertEquals(0xFFFFFF, line.rgb(60, 40))
+    }
+
     @Test fun anEndCapThatDiffersFromTheStartCapIsDrawn() {
         val canvas = render("""<Path Data="M10,70 L180,70" Stroke="#FF000000" StrokeThickness="4" StrokeEndLineCap="Round"/>""")
         val stroke = canvas.calls.filterIsInstance<RecordingCanvas.Call.Stroke>().single()

@@ -44,6 +44,20 @@ class SvgPathSyntaxTest {
         assertTrue(path.segments.none { it is KitePath.Segment.CurveTo })
     }
 
+    /** SVG 2, 9.3.4: a figure may go on after a `z` without an `m`, and it starts where the closed one did (#1419). */
+    @Test
+    fun a_figure_after_a_z_closes_too() {
+        val bar = drawSvg("""<path d="M20 20 H60 V60 z l0 60 h20 z m0 0 h70 v5 h-70 z" fill="#0f0"/>""")
+        bar.assertPixel(0x00FF00, 80, 22, "the bar from 20,20")
+        bar.assertPixel(0xFFFFFF, 80, 82, "where the open figure ended")
+        // Down, right, and back by the closing line alone.
+        val line = drawSvg("""<path d="M20 20 H60 z v60 h60 z" fill="none" stroke="#f00" stroke-width="6"/>""")
+        line.assertPixel(0xFF0000, 50, 50, "the closing line")
+        line.assertPixel(0xFF0000, 20, 50)
+        line.assertPixel(0xFFFFFF, 60, 40)
+        assertEquals(1, SvgImage.parsePathData("M0 0 H10 V10 z z Z").segments.count { it == KitePath.Segment.Close })
+    }
+
     private fun fill(attr: String): RecordingCanvas.Call.Fill? {
         val img = assertNotNull(SvgImage.parse("<svg width='10' height='10' xmlns='http://www.w3.org/2000/svg'><rect width='10' height='10' $attr/></svg>".encodeToByteArray()))
         val rc = RecordingCanvas()
