@@ -1,7 +1,7 @@
 # Settings that the published libraries share. Each module.yaml applies this file and
 # common.module-template.yaml, then adds its platforms, dependencies, Android namespace and POM name.
 
-# `./kotlin publish mavenLocal -m <module>` puts a build into ~/.m2 for tests in other projects.
+# `scripts/publish-local.sh <module>...` puts a build into ~/.m2 for tests in other projects.
 repositories:
   - url: mavenLocal
     publish: true

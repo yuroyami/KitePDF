@@ -1,7 +1,7 @@
 // The Android device tests of KitePDF (#641). The Kotlin Toolchain has no device test task, so this
 // Gradle build runs them on an emulator or a phone with `./gradlew connectedAndroidTest`. It resolves
-// the KitePDF modules by their coordinates from Maven Local: run `./kotlin publish mavenLocal
-// --non-transitive -m <module>` in the repository root first, for each module of build.gradle.kts.
+// the KitePDF modules by their coordinates from Maven Local: run `scripts/publish-local.sh
+// <module>...` in the repository root first, with the modules of build.gradle.kts.
 pluginManagement {
     repositories {
         gradlePluginPortal()
