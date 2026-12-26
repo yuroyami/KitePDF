@@ -5,7 +5,7 @@
 ## Installation
 
 !!! note
-    The viewer is built on Compose Multiplatform 1.13.0-alpha02, a pre-release, and depends on it, as `kitepdf-media` does. An app on an older Compose release that adds it gets 1.13.0-alpha02 in its build.
+    The viewer is built on Compose Multiplatform 1.13.0 and depends on it, as `kitepdf-media` does. An app on an older Compose release that adds it gets 1.13.0 in its build.
 
 !!! note
     The viewer depends on `kitepdf-pdf`, but not on the other formats. An app that shows only PDFs ships no EPUB engine ([what each artifact adds](getting-started.md#what-each-artifact-adds-to-an-app)). To show EPUB books, CBZ comics, SVG or XPS, add the artifact of that format, or `kitepdf` for all of them.
@@ -95,7 +95,7 @@ fun Reader(document: KiteDocument) {
     | `renderSpec` | How a page becomes pixels, see [Rasterized or vectorized](#rasterized-or-vectorized) |
     | `colors` | The paper, the viewport, the reading theme, the highlights and the selection, see [Colors and themes](#colors-and-themes) |
     | `pageSpacing` | The gap between two pages, or between two spreads in `Spread`, whose two pages touch. The pages of an EPUB roll have no gap. |
-    | `userScrollEnabled` | Lets a swipe, the mouse wheel and the page keys move the view |
+    | `userScrollEnabled` | Lets a swipe, the mouse wheel and the page keys go to another page. With `false`, a drag and the wheel still move the view inside a page that is larger than the view. |
     | `selectionEnabled` | Lets the reader select text, see [Text selection](#text-selection) |
     | `onPageRendered` | Gets each new screen bitmap of a page, see [When a page renders](#when-a-page-renders) |
     | `pagePlaceholder` | Shows in a page's place until its bitmap is ready, in `Rasterized` mode only |
@@ -134,6 +134,8 @@ state.nextPage()
 state.previousPage()
 ```
 
+`state.currentPage` is the page that the reader is on. It is the page across the middle of the view. When that page shows whole with others around it, it is the first one that shows at least by half. After a navigation it is the page that you asked for. A call returns when its page has landed, so a zoom that you set next stays.
+
 ### Zoom and pan
 
 ```kotlin
@@ -150,7 +152,7 @@ state.resetZoom()
 state.panBy(Offset(100f, 50f))
 ```
 
-`state.zoom` is the current zoom (1 means that the page fits), `state.panOffset` is the current pan, and `state.isZoomed` is true above the smallest zoom. `state.zoomRange` is the range that `setZoom` clamps into: the limits of `KiteZoomSpec`, except that a `Continuous` strip starts at 1. A zoom slider reads its bounds from it.
+`state.zoom` is the current zoom (1 means that the page fits), `state.panOffset` is the current pan, and `state.isZoomed` is true above the smallest zoom. A zoom that you set before the viewer shows takes the limits of that viewer. `state.zoomRange` is the range that `setZoom` clamps into: the limits of `KiteZoomSpec`, except that a `Continuous` strip starts at 1. A zoom slider reads its bounds from it.
 
 ## Layouts
 
@@ -173,6 +175,7 @@ KiteDocView(
 
 - `fit`: `KitePageFit.WIDTH` (the default) fills the width of a vertical strip, so a tall page scrolls through the viewport. `KitePageFit.PAGE` shrinks each page until the whole page shows.
 - `prefetchPages`: when the strip stops, the viewer draws this many pages on each side of the screen into its cache, so a scroll to them shows them at once. The default is 1, and 0 draws nothing ahead. It needs `Rasterized` mode and a cache budget above 0: a `Vectorized` page has no bitmap to draw ahead.
+- `reverseLayout`: puts the next page on the left in a horizontal strip, for a right-to-left book. The direction is the book's, so `false` puts the next page on the right in a right-to-left app too. A vertical strip ignores it.
 - `contentPadding`: space at the ends of the strip for your own controls. The pages still scroll under them.
 
 Use it for documents that people read from start to end, such as papers and reports.
@@ -209,9 +212,13 @@ KiteDocView(
         reverseLayout = false,
         // Show the cover alone, then pair the pages after it
         firstPageAlone = true,
+        // The two pages fill the width together. The default, PAGE, shows the whole of both
+        fit = KitePageFit.WIDTH,
     ),
 )
 ```
+
+`KiteDocLayout.spreadFor(document)` sets `reverseLayout` from the metadata of the document. With `KitePageFit.WIDTH`, a spread that is taller than the view starts at its top, and the reader scrolls down through it before the next spread, as in `Paged`. A page that shows alone in the center then fills the width.
 
 The viewer pairs the pages in order (the first two, then the next two), except where the document asks for something else:
 
@@ -240,6 +247,8 @@ KiteDocView(state, layout = KiteDocLayout.SinglePage(pageIndex = 3))
 | EPUB roll (`rendition:layout roll`) | `Continuous()`, with no gap between the pages |
 | EPUB with `rendition:flow` `scrolled-continuous` | `Continuous()`, with all chapters in one strip |
 | EPUB with `rendition:flow` `scrolled-doc` | `Paged(fit = KitePageFit.WIDTH)`, where each chapter scrolls down and a sideways swipe goes to the next chapter |
+| PDF with `/PageLayout` `OneColumn` | `Continuous()` |
+| PDF with `/PageLayout` `TwoPageLeft`, `TwoPageRight`, `TwoColumnLeft` or `TwoColumnRight` | `KiteDocLayout.spreadFor(document)` |
 | Any other document | `KiteDocLayout.pagedFor(document)`, which is `Paged` with `reverseLayout` set for a right-to-left document |
 
 ```kotlin
@@ -285,15 +294,15 @@ On the desktop and the web, and on a tablet with a mouse or a keyboard, the view
 | --- | --- | --- |
 | Ctrl or Cmd with the wheel, or a trackpad pinch | Zooms about the pointer | `pinchEnabled = false` |
 | Ctrl or Cmd with plus, minus or 0 | Zooms in, zooms out, or goes back to fit | `pinchEnabled = false` |
-| The wheel in a horizontal `Paged` or `Spread` layout | Goes to the next or the previous page, one page for each wheel gesture | `userScrollEnabled = false` |
-| The wheel on a page that is larger than the view (zoomed, or with `KitePageFit.WIDTH`) | Moves the page. At the edge of the page, the next wheel gesture turns the page. | `userScrollEnabled = false` |
+| The wheel in a `Paged` or `Spread` layout | Goes to the next or the previous page, one page for each wheel gesture | `userScrollEnabled = false` |
+| The wheel on a page that is larger than the view (zoomed, or with `KitePageFit.WIDTH`) | Moves the page. At the edge of the page, the next wheel gesture turns the page. | `panEnabled = false`. `userScrollEnabled = false` turns off the page turn only. |
 | Page Down, Space, the down arrow | Goes to the next page | `userScrollEnabled = false` |
 | Page Up, Shift with Space, the up arrow | Goes to the previous page | `userScrollEnabled = false` |
 | The left and right arrows | Go to the previous and the next page. Where the pages advance to the left, the two arrows swap. | `userScrollEnabled = false` |
 | Home and End | Go to the first and the last page | `userScrollEnabled = false` |
 | A mouse press and drag on text | Selects the text at once | `selectionEnabled = false` |
 
-The keys work after the viewer has the focus, which a press on the viewer gives it. A form field that has the caret keeps its keys.
+The keys work after the viewer has the focus, which a press on the viewer gives it. A form field that has the caret keeps its keys. When the caret leaves the field, the keys turn pages again.
 
 ## Rasterized or vectorized
 
@@ -479,6 +488,25 @@ The edge marker tells a reader that a note is on the page, without a search for 
 
 To clear a list, set it to an empty list.
 
+`state.scrollTo(hit)` brings a hit into view, in every layout and at the present zoom. It moves the view as little as it can, and not at all while the hit shows. This makes a "next hit" button:
+
+```kotlin
+val hits = state.searchHighlights
+var current by remember(hits) { mutableIntStateOf(-1) }
+
+Button(
+    enabled = hits.isNotEmpty(),
+    onClick = {
+        current = (current + 1) % hits.size
+        scope.launch { state.scrollTo(hits[current], animate = true) }
+    },
+) {
+    Text("Next hit")
+}
+```
+
+For a highlight, pass `highlight.hit`. For another place on a page, pass its location and a rectangle in the display space of the page: `state.scrollTo(location, rect)`. A hit on another page of a pager turns the page first, which resets the zoom unless `resetZoomOnPageChange` is `false`.
+
 A tap on a highlight goes to `onHighlightTap` before any link under it. Return `true` to take the tap. `state.highlightAt(offset)` gives the highlight at a point of the viewport, with the `id` that you gave it.
 
 ### Where a highlight is
@@ -538,7 +566,22 @@ A slot is the place of a page in the viewer's strip of pages. While an EPUB lays
 
 ## Text selection
 
-A long press starts a selection, and a drag extends it. A mouse press and drag on text selects at once, with no long press. `state.selection` holds the result, and `state.onSelectionChange` tells you when it changes.
+A long press selects the word under the finger, and a drag extends the selection from that word. A long press on a space or on punctuation starts with that one character. A mouse press and drag on text selects at once, with no long press, from the letter under the press. A mouse drag from an empty place moves the page. `state.selection` holds the result, and `state.onSelectionChange` tells you when it changes.
+
+A selection goes over page breaks. When the drag rests at an edge of the view, a strip scrolls, a page that is larger than the view moves, and a pager turns its page after 0.7 seconds. One drag reaches up to 200 pages from the page where it starts.
+
+- `selection.text` is the text of all its pages. In a book, a page break inside a paragraph reads as a space, or as nothing inside a hyphenated word. Every other page break reads as a line break.
+- `selection.parts` has one `KiteTextSelectionPart` for each page, in reading order, with its own `location`, `text` and `quads`.
+- `selection.pageIndex`, `location`, `start`, `end` and `quads` describe the first part.
+- `state.textRangeOf(selection)` gives one range over all the parts of a book.
+
+To highlight a selection in a PDF, make one highlight for each part:
+
+```kotlin
+state.highlights = selection.parts.map { part ->
+    KiteHighlight(KiteSearchHit(part.pageIndex, part.quads, part.text, part.location))
+}
+```
 
 The viewer never uses the clipboard. Read `selection.text` and copy it in your app. On a desktop, you can bind Ctrl or Cmd with C to that copy:
 
@@ -563,7 +606,7 @@ fun CopyableViewer(state: KiteDocViewState, copy: (String) -> Unit) {
 }
 ```
 
-While a selection is on screen, `state.isSelectionActive` is `true`. The viewer then stops one-finger panning and the scroll of the strip or pager, so the page cannot move under the selection. A two-finger pinch still zooms. The flag turns on when the long press fires and stays on until `state.clearSelection()`, which a tap on the page also calls.
+While a selection is on screen, `state.isSelectionActive` is `true`. The viewer then stops one-finger panning and the scroll of the strip or pager, so the page cannot move under the selection, except for a selection drag at the edge of the view. A two-finger pinch still zooms. The flag turns on when the long press fires and stays on until `state.clearSelection()`, which a tap or a swipe on the page also calls.
 
 `state.selectionInProgress` is `true` only while the finger is down on the drag that builds the selection. Use it to show a menu: a menu that shows during the drag covers the words that the reader is choosing. `isSelectionActive` stays on after the finger lifts, so it cannot tell these two cases apart.
 
@@ -686,7 +729,7 @@ val reopened = rememberKiteDocViewState(document, saved)
 state.scrollTo(saved)
 ```
 
-The position is the first visible page, which can differ from the page nearest the center of the viewport (`currentLocation`), and the offset into that page in pixels without zoom. It works for both orientations and for a right-to-left layout. The view matches exactly only with the same page layout, viewport and density. The zoom and the pan across the strip are not part of the position. For an EPUB whose font size or page size changes, use `currentBookmark()` instead. `Paged` and `SinglePage` give an offset of zero and come back to the page.
+The position is the first visible page, which can differ from the page that the reader is on (`currentLocation`) when less than half of it shows, and the offset into that page in pixels without zoom. It works for both orientations and for a right-to-left layout. The view matches exactly only with the same page layout, viewport and density. The zoom and the pan across the strip are not part of the position. For an EPUB whose font size or page size changes, use `currentBookmark()` instead. `Paged` and `SinglePage` give an offset of zero and come back to the page.
 
 ## Link taps
 
@@ -947,6 +990,8 @@ KiteThumbnailStrip(
 
 The strip renders its thumbnails at their own small size and keeps them in a cache of its own, so it does not slow down the main viewer. It draws the pages with the viewer's theme and canvas decorator.
 
+The strip scrolls to the current page when it opens and when the page changes, but not while the reader scrolls the strip. To scroll it from your code, pass a `listState` of your own. `KiteOutlinePanel` takes one too.
+
 ### Outline panel
 
 `KiteOutlinePanel` lists the outline of the document: the bookmarks of a PDF or the table of contents of an EPUB. It indents each entry by its depth:
@@ -1113,7 +1158,7 @@ KiteDocView(
 )
 ```
 
-A new bitmap fades in over 160 ms. During a render after a zoom, the old bitmap stays on screen, so the change from the placeholder to the page, and from a soft bitmap to a sharp one, never flashes.
+A new bitmap fades in over 160 ms. During a render after a zoom, the old bitmap stays on screen, so the change from the placeholder to the page, and from a soft bitmap to a sharp one, never flashes. Two changes have no fade: a new frame of an animated image, and a new bitmap of a page on see-through paper, where a fade would show both bitmaps at once.
 
 ## How the viewer stays fast
 

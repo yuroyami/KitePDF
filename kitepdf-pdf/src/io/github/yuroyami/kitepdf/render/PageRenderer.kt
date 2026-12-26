@@ -90,6 +90,9 @@ public class PageRenderer(
      */
     internal var forPrint: Boolean = false
 
+    /** A text field's widget and the value a reader edits in it, which it draws in place of the value of the form (#1305). */
+    internal var editedText: Pair<io.github.yuroyami.kitepdf.PdfAnnotation, String>? = null
+
     /**
      * The canvas the content draws on: the caller's, or a [KnockoutCanvas] over it while a
      * non-isolated knockout group whose paints blend renders (#308).
@@ -354,6 +357,7 @@ public class PageRenderer(
             pageResources = page.resources
             pageStreamResources = StreamResources(page.resources)
             blendingForms.clear()
+            maskingForms.clear()
         }
         optionalContent = if (forPrint) page.internalDocument.printLayers else page.internalDocument.layers
         activeClipCount = 0
@@ -406,6 +410,7 @@ public class PageRenderer(
             pageResources = page.resources
             pageStreamResources = StreamResources(page.resources)
             blendingForms.clear()
+            maskingForms.clear()
         }
         val resources = pageStreamResources
         val state = GraphicsStack(GraphicsState(ctm = deviceCtm))
@@ -709,8 +714,10 @@ public class PageRenderer(
      * and the file's own appearance applies.
      */
     private fun liveWidgetAppearance(annot: io.github.yuroyami.kitepdf.PdfAnnotation): PdfStream? {
-        val state = formState ?: return null
         if (annot.subtype != Subtype.Widget) return null
+        val edited = editedText?.takeIf { it.first === annot }?.second
+        if (edited != null) return editedAppearance(annot, edited)
+        val state = formState ?: return null
         val name = io.github.yuroyami.kitepdf.PdfFormField.qualifiedNameOf(annot.raw, resolver) ?: return null
         val color = state.textColor(name)
         // What the format script made of the value is what the field shows (ISO 32000-1, 12.6.3; #758).
@@ -725,6 +732,15 @@ public class PageRenderer(
 
     /** The interactive form dictionary, which holds the defaults of its fields (ISO 32000-1, 12.7.2, Table 218), or null. */
     private val acroFormDict: PdfDictionary? by lazy { runCatching { document?.acroForm?.raw }.getOrNull() }
+
+    /** The appearance of the text field [annot] while a reader edits [text] in it. */
+    private fun editedAppearance(annot: io.github.yuroyami.kitepdf.PdfAnnotation, text: String): PdfStream? {
+        val name = io.github.yuroyami.kitepdf.PdfFormField.qualifiedNameOf(annot.raw, resolver)
+        return io.github.yuroyami.kitepdf.writer.FieldAppearance.synthesize(
+            annot.raw, annot.rect.width, annot.rect.height, resolver, acroFormDict,
+            valueOverride = text, textColor = name?.let { formState?.textColor(it) },
+        )
+    }
 
     /** Whether the form's `/NeedAppearances` is true, read once per renderer. */
     private val formNeedsAppearances: Boolean by lazy {
@@ -1221,6 +1237,8 @@ public class PageRenderer(
         val isolated: Boolean,
         val knockout: Boolean,
         val blends: Boolean,
+        /** Whether an isolated group that blends also has a soft mask in it. */
+        val masks: Boolean,
         /** The matrix, the alpha and the blend mode that the group composites with. */
         val ctm: KiteMatrix,
         val alpha: Double,
@@ -1267,6 +1285,7 @@ public class PageRenderer(
             isolated = if (blends) declaredIsolated else around.fillAlpha < 1.0 || around.blendMode != KiteBlendMode.Normal,
             knockout = (groupDict?.get("K") as? io.github.yuroyami.kitepdf.core.parser.PdfBoolean)?.value ?: false,
             blends = blends,
+            masks = blends && declaredIsolated && formMasks(formStream.dict, objectNumber),
             ctm = around.ctm.concat(formMatrix), alpha = around.fillAlpha, blendMode = around.blendMode,
             readOperations = {
                 val parse = { ContentStreamParser.parse(io.github.yuroyami.kitepdf.PageContents.decodeNested(formStream, "form XObject"), res.colorSpaces) }
@@ -1319,10 +1338,15 @@ public class PageRenderer(
     // before it composites in its own alpha and blend mode, and a knockout group
     // composites each object with the backdrop (11.4.8, #308). Where the canvas can
     // read the backdrop, that is exact; elsewhere the group paints as a layer.
-    private fun paintedExactly(form: FormContent, state: GraphicsStack): Boolean =
-        form.isGroup && !form.declaredIsolated && form.blends &&
+    // An isolated group has no backdrop part, and needs a raster only for a soft mask in it (#1340).
+    private fun paintedExactly(form: FormContent, state: GraphicsStack): Boolean = when {
+        !form.isGroup || !form.blends -> false
+        form.declaredIsolated ->
+            !form.knockout && !elementOfKnockout && form.masks && compositeAlone(form) { paintFormContent(form, state) }
+        else ->
             (form.knockout || form.alpha < 1.0 || form.blendMode != KiteBlendMode.Normal) &&
-            compositeExactly(form) { paintFormContent(form, state) }
+                compositeExactly(form) { paintFormContent(form, state) }
+    }
 
     private fun paintFormInLayer(form: FormContent, state: GraphicsStack) {
         if (form.isGroup) {
@@ -1332,9 +1356,12 @@ public class PageRenderer(
                 alpha = form.alpha, blendMode = form.blendMode,
             )
         }
+        val outerElement = elementOfKnockout
+        if (form.isGroup) elementOfKnockout = form.knockout
         try {
             paintFormContent(form, state)
         } finally {
+            elementOfKnockout = outerElement
             if (form.isGroup) canvas.endTransparencyGroup()
         }
     }
@@ -1434,6 +1461,26 @@ public class PageRenderer(
             canvas = host
         }
         return objects.group.result()
+    }
+
+    /** True while the objects painted are elements of a knockout group that paints as a layer. */
+    private var elementOfKnockout = false
+
+    /**
+     * Paints [form], an isolated group that blends under a soft mask, into a raster of its own over
+     * its box. The mask scales the shape of a paint, which still blends with what the group
+     * holds under it (ISO 32000-1, 11.3.5, 11.4.5 and 11.6.4.3), and most canvases can read that
+     * in a raster but not in a layer (#1340). [content] paints once, and the result lands in the
+     * group's own alpha and blend mode. Returns false, having drawn nothing, when the canvas
+     * has no raster steps, and inside a knockout group, where the group is one of its objects.
+     */
+    private fun compositeAlone(form: FormContent, content: () -> Unit): Boolean {
+        val host = canvas
+        if (host is KnockoutCanvas) return false
+        return host.rasterStep(form.bbox, form.ctm) { scope ->
+            scope.draw(scope.render(null, content), form.alpha, form.blendMode)
+            true
+        }
     }
 
     /**
@@ -2658,6 +2705,14 @@ public class PageRenderer(
     /** What [formBlends] found for the objects of the page being drawn, by object number. */
     private var blendingForms = HashMap<Long, Boolean>()
 
+    /** True when a graphics state that [form] can reach holds a soft mask (ISO 32000-1, 11.6.5.2). */
+    private fun formMasks(form: PdfDictionary, objectNumber: Long?): Boolean =
+        objectNumber?.let { maskingForms[it] }
+            ?: BlendScan(maskingForms, state = { gs -> missingAsNull { gs["SMask"]?.resolve(resolver) } is PdfDictionary }).reachesForm(form, objectNumber)
+
+    /** What [formMasks] found for the objects of the page being drawn, by object number. */
+    private var maskingForms = HashMap<Long, Boolean>()
+
     /**
      * Looks through the graphics states that a content stream can reach by its resources, in nested
      * forms, tiling cells, Type 3 glyphs and shading patterns, for one that [state] accepts, and
@@ -2909,6 +2964,7 @@ public class PageRenderer(
         // What this renderer has read, it need not read again for each paint under the mask.
         sub.formResourceCache = formResourceCache
         sub.blendingForms = blendingForms
+        sub.maskingForms = maskingForms
         sub.type3Data = type3Data
         sub.type3Resources = type3Resources
         sub.maskTransfers = maskTransfers

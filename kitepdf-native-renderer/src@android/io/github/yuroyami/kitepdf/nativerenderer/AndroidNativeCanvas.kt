@@ -826,25 +826,35 @@ public class AndroidNativeCanvas(canvas: AndroidCanvas) : KiteCanvas {
     /** The device pixels of a box, read from [target], and where they go. */
     private class Backdrop(val bitmap: android.graphics.Bitmap, val x: Int, val y: Int)
 
+    /** The bitmap that the canvas [on] of a raster step paints into at full size, whose first pixel is ([x], [y]). */
+    private class StepBitmap(val on: AndroidCanvas, val bitmap: android.graphics.Bitmap, val x: Int, val y: Int)
+
+    /** The bitmap of the raster step whose content paints now (#1340). */
+    private var stepBitmap: StepBitmap? = null
+
     /**
-     * The pixels of [target] under [box] under [ctm], cut to the clip, or null where the canvas
-     * cannot read the backdrop of a paint: on a canvas without a target, inside a layer or a
-     * raster step, whose pixels Android keeps to itself, and in a knockout group, where a
-     * paint's backdrop is the group's own (ISO 32000-1, 11.4.6).
+     * The pixels of [target] or of the raster step's bitmap under [box] under [ctm], cut to the
+     * clip, or null where the canvas cannot read the backdrop of a paint: on a canvas without a
+     * target, inside a layer, whose pixels Android keeps to itself, in a step at a lower
+     * resolution, and in a knockout group, where a paint's backdrop is the group's own (ISO
+     * 32000-1, 11.4.6).
      */
     private fun readBackdrop(box: KiteRectangle, ctm: KiteMatrix): Backdrop? {
-        val bitmap = target ?: return null
-        if (layers > 0 || canvas !== hostCanvas || knockingOut) return null
+        if (layers > 0 || knockingOut) return null
+        val step = stepBitmap?.takeIf { it.on === canvas }
+        val bitmap = step?.bitmap ?: target?.takeIf { canvas === hostCanvas } ?: return null
+        val x = step?.x ?: 0
+        val y = step?.y ?: 0
         val r = layerBounds(box, ctm) ?: return null
         val clip = android.graphics.Rect()
         if (!canvas.getClipBounds(clip)) return null
-        val left = maxOf(kotlin.math.floor(r.left).toInt(), clip.left, 0)
-        val top = maxOf(kotlin.math.floor(r.top).toInt(), clip.top, 0)
-        val right = minOf(kotlin.math.ceil(r.right).toInt(), clip.right, bitmap.width)
-        val bottom = minOf(kotlin.math.ceil(r.bottom).toInt(), clip.bottom, bitmap.height)
+        val left = maxOf(kotlin.math.floor(r.left).toInt(), clip.left, x)
+        val top = maxOf(kotlin.math.floor(r.top).toInt(), clip.top, y)
+        val right = minOf(kotlin.math.ceil(r.right).toInt(), clip.right, x + bitmap.width)
+        val bottom = minOf(kotlin.math.ceil(r.bottom).toInt(), clip.bottom, y + bitmap.height)
         if (right <= left || bottom <= top || (right - left).toDouble() * (bottom - top) > STEP_MAX_PIXELS) return null
         // A copy, which the canvas recycles: createBitmap may hand back its source when the box is all of it.
-        val copy = android.graphics.Bitmap.createBitmap(bitmap, left, top, right - left, bottom - top)
+        val copy = android.graphics.Bitmap.createBitmap(bitmap, left - x, top - y, right - left, bottom - top)
             .let { if (it === bitmap) bitmap.copy(android.graphics.Bitmap.Config.ARGB_8888, false) else it }
         return Backdrop(copy, left, top)
     }
@@ -1074,8 +1084,10 @@ public class AndroidNativeCanvas(canvas: AndroidCanvas) : KiteCanvas {
                 val savedLayers = layers
                 val savedGroups = groups.toList()
                 val savedClipIds = clipIds.toList()
+                val savedStep = stepBitmap
                 try {
                     canvas = offscreen
+                    stepBitmap = if (scale == 1.0) StepBitmap(offscreen, bitmap, x, y) else null
                     openLayers = 0
                     layers = 0
                     groups.clear()
@@ -1085,6 +1097,7 @@ public class AndroidNativeCanvas(canvas: AndroidCanvas) : KiteCanvas {
                     // still open composites into it before its pixels are read (#893).
                     offscreen.restoreToCount(1)
                     canvas = savedCanvas
+                    stepBitmap = savedStep
                     openLayers = savedOpen
                     layers = savedLayers
                     groups.clear()

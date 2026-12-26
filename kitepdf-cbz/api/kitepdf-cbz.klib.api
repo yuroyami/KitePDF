@@ -361,6 +361,8 @@ final class io.github.yuroyami.kitepdf.cbz/CbzPage : io.github.yuroyami.kitepdf.
         final fun <get-displayHeight>(): kotlin/Double // io.github.yuroyami.kitepdf.cbz/CbzPage.displayHeight.<get-displayHeight>|<get-displayHeight>(){}[0]
     final val displayWidth // io.github.yuroyami.kitepdf.cbz/CbzPage.displayWidth|{}displayWidth[0]
         final fun <get-displayWidth>(): kotlin/Double // io.github.yuroyami.kitepdf.cbz/CbzPage.displayWidth.<get-displayWidth>|<get-displayWidth>(){}[0]
+    final val isSizeKnown // io.github.yuroyami.kitepdf.cbz/CbzPage.isSizeKnown|{}isSizeKnown[0]
+        final fun <get-isSizeKnown>(): kotlin/Boolean // io.github.yuroyami.kitepdf.cbz/CbzPage.isSizeKnown.<get-isSizeKnown>|<get-isSizeKnown>(){}[0]
 
     final fun displayToDeviceBase(): io.github.yuroyami.kitecanvas.vector/KiteMatrix // io.github.yuroyami.kitepdf.cbz/CbzPage.displayToDeviceBase|displayToDeviceBase(){}[0]
     final fun readingOrder(): kotlin.collections/List<io.github.yuroyami.kitepdf.core/KiteReadingItem> // io.github.yuroyami.kitepdf.cbz/CbzPage.readingOrder|readingOrder(){}[0]

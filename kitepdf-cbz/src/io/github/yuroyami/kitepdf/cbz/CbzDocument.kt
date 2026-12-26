@@ -35,6 +35,7 @@ internal fun isJunkEntry(name: String): Boolean {
 public class CbzDocument private constructor(
     internal val archive: ComicArchive,
     internal val entryNames: List<String>,
+    fromSource: Boolean,
 ) : KiteDocument {
 
     /** The comic's decoded scans, kept for a page drawn again (#386). */
@@ -48,6 +49,7 @@ public class CbzDocument private constructor(
             { archive.read(name) }, name, readHeader = { archive.readPrefix(name, HEADER_BYTES) },
             decoded = decoded, imageIdentity = imageIdentities.child(name),
             said = { comicMetadata.let { comic -> comic?.pages?.firstOrNull { it.image == index } to comic?.language } },
+            fromSource = fromSource,
         )
     }
 
@@ -121,10 +123,10 @@ public class CbzDocument private constructor(
                 if (n <= 0) break
                 got += n
             }
-            archiveKindOf(head.copyOf(got))?.let { kind -> return open(OtherComicArchive.open(source, kind), kind) }
+            archiveKindOf(head.copyOf(got))?.let { kind -> return open(OtherComicArchive.open(source, kind), kind, fromSource = true) }
             val zip = runCatching { ZipReader(source) }.getOrNull()
                 ?: throw KiteFormatException("not a readable ZIP archive (${source.size} bytes)")
-            return open(ZipComicArchive(zip), "ZIP")
+            return open(ZipComicArchive(zip), "ZIP", fromSource = true)
         }
 
         /** [open] from a [KiteByteSource], but null instead of an exception on anything unreadable. */
@@ -135,7 +137,7 @@ public class CbzDocument private constructor(
                 null
             }
 
-        private fun open(archive: ComicArchive, kind: String): CbzDocument {
+        private fun open(archive: ComicArchive, kind: String, fromSource: Boolean = false): CbzDocument {
             val names = archive.names
                 .filter { !isJunkEntry(it) }
                 .filter { it.substringAfterLast('.').lowercase() in CBZ_IMAGE_EXTENSIONS }
@@ -143,7 +145,7 @@ public class CbzDocument private constructor(
             if (names.isEmpty()) throw KiteFormatException("$kind archive holds no image entries")
             // A RAR 4 archive lists compressed pages that it cannot decode: say so now, not with blank pages.
             if (archive is OtherComicArchive) archive.requireReadable(names.first(), kind)
-            return CbzDocument(archive, names)
+            return CbzDocument(archive, names, fromSource)
         }
 
         /**

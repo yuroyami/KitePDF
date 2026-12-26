@@ -431,6 +431,8 @@ A PDF transparency group that is not isolated, and whose paints blend, needs the
 
 The page is an isolated group too (11.4.7), so the paper takes no part in a blend: an object in Screen on bare paper shows in its own colour. The renderer opens a layer for the page only when the page or an annotation can use a mode other than Normal, Multiply and Darken. It opens none when an overprint or a group that is not isolated needs the backdrop and the canvas cannot give it inside a layer. The paper then takes part in those blends.
 
+A paint under a soft mask also blends with the pixels under it (11.6.4.3). A canvas that gives the backdrop only outside layers can still read the pixels of a raster step, because the step paints into a bitmap of its own. So the renderer paints an isolated group that has both a soft mask and a blend mode through a step. Inside a layer, such as the one of a knockout group, a masked paint on these canvases blends in Normal.
+
 When an effect needs a backdrop that the canvas cannot give, the group paints as a plain layer. An SVG filter needs no backdrop: as in a browser, it reads `BackgroundImage` as transparent. A box larger than the pixel budget of the canvas works at a lower resolution and reads no backdrop. A canvas of your own runs no step unless you add one, and its caller then draws the content without the effect.
 
 ## See also

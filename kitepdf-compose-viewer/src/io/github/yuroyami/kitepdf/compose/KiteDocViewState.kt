@@ -1,7 +1,6 @@
 package io.github.yuroyami.kitepdf.compose
 
 import androidx.compose.foundation.gestures.animateScrollBy
-import androidx.compose.foundation.gestures.scrollBy
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
@@ -29,8 +28,10 @@ import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.text.TextRange
 import io.github.yuroyami.kitepdf.PdfChoiceSelection
 import io.github.yuroyami.kitepdf.PdfDocument
+import io.github.yuroyami.kitepdf.PdfFieldText
 import io.github.yuroyami.kitepdf.PdfFormField
 import io.github.yuroyami.kitepdf.PdfPage
 import io.github.yuroyami.kitepdf.core.KiteRectangle
@@ -47,6 +48,7 @@ import io.github.yuroyami.kitepdf.core.KitePage
 import io.github.yuroyami.kitepdf.core.KiteSearchHit
 import io.github.yuroyami.kitepdf.core.KiteTextRange
 import io.github.yuroyami.kitepdf.core.KiteTextRangeHits
+import io.github.yuroyami.kitepdf.core.KiteLineEnd
 import io.github.yuroyami.kitepdf.core.KiteStructuredText
 import io.github.yuroyami.kitepdf.core.render.KiteBitmapCache
 import io.github.yuroyami.kitepdf.core.kiteWarn
@@ -55,10 +57,13 @@ import kotlin.coroutines.ContinuationInterceptor
 import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.math.abs
+import kotlin.math.sign
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
@@ -195,12 +200,60 @@ public class KiteDocViewState(
      */
     internal val items: List<DocItem> get() = strip
 
+    /**
+     * Takes [list] as the strip that shows this state. A list that starts on a page of its own, and
+     * does not come back to where the last one stood, shows that page from the edge of the view at
+     * any zoom, so a document whose smallest zoom is above 1 opens at its first line (#1325).
+     */
+    internal fun attachStrip(list: LazyListScrollAdapter, seed: Pair<Int, Int>, cameBack: Boolean) {
+        val reader = currentPage
+        adapter = list
+        if (cameBack) {
+            list.hold(reader)
+            return
+        }
+        val place = StripPlace(seed.first, within = seed.second.toFloat())
+        if (zoom != 1f && viewportSize != IntSize.Zero) {
+            // The list scrolls there itself, and leaves the pan alone where it can.
+            requestInStrip(list, place)
+            return
+        }
+        if (place.staysCurrent) list.hold(reader)
+        aligning = place
+        alignTries = ALIGN_TRIES
+    }
+
+    /** True when the last thing that showed this state was a strip, whose list position is parked. */
+    internal val stripParked: Boolean get() = adapter == null && pendingLeadingPage != null
+
     /** How many slots the strip has. This is what the lists and pagers count. */
     internal val itemCount: Int get() = items.size
 
-    /** The page in slot [index], or null when that slot is a placeholder. */
-    internal fun pageAt(index: Int): KitePage? =
+    /** Moves when a page's size lands, for the slots that wait for one. */
+    private var sizesRead by mutableIntStateOf(0)
+
+    /**
+     * The page in slot [index], or null when that slot is a placeholder: its chapter is not laid
+     * out, or its size is not read yet, which [readPageSize] does.
+     */
+    internal fun pageAt(index: Int): KitePage? = publishedPage(index)?.takeIf { page ->
+        page.isSizeKnown || run {
+            // Read before the second look, so a size that lands between the two is not missed.
+            sizesRead
+            page.isSizeKnown
+        }
+    }
+
+    private fun publishedPage(index: Int): KitePage? =
         (items.getOrNull(index) as? DocItem.Page)?.let { document.page(it.location) }
+
+    /** Reads the size of the page in slot [index] off this thread, so that [pageAt] gives it (#1062). */
+    internal suspend fun readPageSize(index: Int) {
+        val page = publishedPage(index)?.takeIf { !it.isSizeKnown } ?: return
+        withContext(kitepdfRasterDispatcher()) { runCatching { page.displayWidth } }
+        backOnComposeThread()
+        if (page.isSizeKnown) sizesRead++
+    }
 
     /** The chapter whose placeholder is in slot [index], or null for a page. */
     internal fun chapterAt(index: Int): Int? =
@@ -212,11 +265,12 @@ public class KiteDocViewState(
      * laid out yet.
      */
     internal fun placeholderAspect(): Float {
-        for (i in items.indices) {
+        // A comic on a source knows the size of the pages it showed alone, so the search has an end.
+        for (i in 0 until minOf(items.size, PLACEHOLDER_SEARCH)) {
             val page = pageAt(i) ?: continue
             return kitePageAspect(page)
         }
-        return 1f / 1.4142f
+        return pageAt(currentPage)?.let(::kitePageAspect) ?: (1f / 1.4142f)
     }
 
     /**
@@ -341,10 +395,22 @@ public class KiteDocViewState(
      * The leading visible page and how many pixels have scrolled past its
      * leading edge. Unlike [currentLocation], this anchors the viewport edge,
      * not its centre, so a continuous viewport can be restored without a jump.
+     * In a zoomed strip the edge is that of the zoomed view, as [scrollTo] puts it back.
      * Reads observe scroll state. Paged and single-page layouts report zero.
      * See [KiteScrollPosition] for the layout and zoom boundaries.
      */
     public val currentScrollPosition: KiteScrollPosition
+        get() {
+            if (adapter == null) return openScrollAt ?: parkedView ?: listScrollPosition
+            val list = adapter as? LazyListScrollAdapter ?: return listScrollPosition
+            // The list does not know the zoom, which hides its first lines above the view (#1325).
+            if (zoom == 1f && panOnStrip == 0f) return listScrollPosition
+            val (slot, offsetPx) = list.slotAt(stripPointAt(list.paddingBefore.toFloat())) ?: return listScrollPosition
+            return KiteScrollPosition(anchorAt(slot) ?: KiteLocation.START, offsetPx)
+        }
+
+    /** [currentScrollPosition] as the list itself counts it, without the zoom, or the parked one with no viewer. */
+    private val listScrollPosition: KiteScrollPosition
         get() {
             val scroll = adapter ?: return openScrollAt ?: KiteScrollPosition(
                 anchorAt(inStrip(pendingLeadingPage ?: pendingPage)) ?: KiteLocation.START, pendingScrollOffset,
@@ -456,8 +522,69 @@ public class KiteDocViewState(
         get() {
             if (viewportSize == IntSize.Zero) return false
             val (_, slack) = panRoom(zoom)
-            return (panAxes.x && slack.x > EPSILON) || (panAxes.y && slack.y > EPSILON)
+            return (panAxes.x && slack.x > EPSILON) || (panAxes.y && slack.y > EPSILON) || (stripHoldsPage && stripPageRoom().let { it.start < it.endInclusive })
         }
+
+    /**
+     * True while the host turned the scrolling of a continuous strip off (`userScrollEnabled`).
+     * The list then takes no drag and no wheel, and the gestures move it inside the page on
+     * screen, as they move an overflowing page of a pager (#1316).
+     */
+    internal var stripHoldsPage: Boolean = false
+
+    /** True when a strip's slots advance to the left, so its list counts from the right edge. */
+    internal var stripAdvancesLeft: Boolean = false
+
+    /**
+     * How far, in viewport px along the scroll axis, the strip may move and still show no page but
+     * the one at the centre of it where that page can fill the view: back toward the start of the
+     * page at most, and on toward its end. That page stays at the centre on the way, so it goes on
+     * being the one. [currentPage] counts whole pages of the list, and can name a neighbour that the
+     * zoom moved out of view.
+     */
+    private fun stripPageRoom(): ClosedFloatingPointRange<Float> {
+        val list = adapter as? LazyListScrollAdapter ?: return 0f..0f
+        val vertical = panAxes == PanAxes.XOnly
+        val length = (if (vertical) viewportSize.height else viewportSize.width).toFloat()
+        val pan = if (vertical) panOffset.y else panOffset.x
+        val shift = pan / zoom.coerceAtLeast(EPSILON)
+        val place = list.placeNearest(length / 2f + if (stripAdvancesLeft) shift else -shift) ?: return 0f..0f
+        val (from, to) = if (stripAdvancesLeft) length - place.endInclusive to length - place.start else place.start to place.endInclusive
+        val centre = length / 2f
+        val shownFrom = centre + (from - centre) * zoom + pan
+        val shownTo = centre + (to - centre) * zoom + pan
+        // Less than a pixel is rounding of the list, not a page that goes on.
+        return minOf(0f, length - shownTo + 0.5f)..maxOf(0f, -shownFrom - 0.5f)
+    }
+
+    /**
+     * Moves the view by [delta] viewport px as a finger, a fling or the wheel asks, and returns what
+     * it moved: [panBy], and in a strip that [stripHoldsPage], the strip itself within the page on
+     * screen (#1316).
+     */
+    internal fun moveView(delta: Offset): Offset {
+        val panned = panBy(delta)
+        if (!stripHoldsPage) return panned
+        val list = adapter as? LazyListScrollAdapter ?: return panned
+        val vertical = panAxes == PanAxes.XOnly
+        val asked = if (vertical) delta.y else delta.x
+        if (!asked.isFinite() || asked == 0f || zoom <= 0f) return panned
+        val room = stripPageRoom()
+        val moved = moveStrip(list, asked.coerceIn(room.start, room.endInclusive))
+        return panned + if (vertical) Offset(0f, moved) else Offset(moved, 0f)
+    }
+
+    /** Moves what the strip shows by [wanted] viewport px along its axis, as far as the strip goes, and returns what it moved. */
+    private fun moveStrip(list: LazyListScrollAdapter, wanted: Float): Float {
+        // The pan that shows an end of the strip goes back first, and takes what the list cannot, as StripEndsPan has it.
+        val pan = if (panAxes == PanAxes.XOnly) panOffset.y else panOffset.x
+        var moved = if (pan != 0f && (wanted > 0f) != (pan > 0f)) panAlongScrollAxis(if (abs(wanted) > abs(pan)) -pan else wanted) else 0f
+        val sign = if (stripAdvancesLeft) 1f else -1f
+        val rest = wanted - moved
+        if (rest != 0f) moved += list.scrollNow(sign * rest / zoom) * sign * zoom
+        if (abs(wanted - moved) > EPSILON) moved += panAlongScrollAxis(wanted - moved)
+        return moved
+    }
 
     /**
      * Search hits to paint as translucent quads over their pages (colour:
@@ -551,13 +678,20 @@ public class KiteDocViewState(
      * move, and for a selection of no text of the book.
      */
     public fun textRangeOf(selection: KiteTextSelection): KiteTextRange? {
-        val location = selection.location ?: locationOf(selection.pageIndex) ?: return null
-        return document.textRangeOf(location, selection.start, selection.end)
+        fun rangeOf(part: KiteTextSelectionPart): KiteTextRange? =
+            (part.location ?: locationOf(part.pageIndex))?.let { document.textRangeOf(it, part.start, part.end) }
+        // The parts are in reading order, so the range goes from the first with text of the book to the last (#1312).
+        val first = selection.parts.firstNotNullOfOrNull(::rangeOf) ?: return null
+        if (selection.parts.size == 1) return first
+        val last = selection.parts.asReversed().firstNotNullOfOrNull(::rangeOf) ?: return null
+        return document.textRangeOf(first.start, last.end)
     }
 
     /**
-     * The slot the viewport rests on: the snapped page in paged mode, the page
-     * nearest the viewport centre in continuous mode.
+     * The slot the viewport rests on: the snapped page in paged mode. In continuous mode it is the
+     * page across the viewport's centre, or, where that page shows in full with others around it,
+     * the first page that shows by half. A page that a navigation went to stays the current one
+     * until the strip moves.
      *
      * This counts what is on screen. For a PDF, and for a book that has finished
      * laying out, it is the page index. While a reflowable book is still
@@ -584,8 +718,14 @@ public class KiteDocViewState(
      *     .filterNotNull().collect { pages -> seen += pages }
      * ```
      */
-    public val visiblePages: List<Int>
-        get() = adapter?.visibleSlots() ?: listOf(currentPage)
+    public val visiblePages: List<Int> get() = shownPages.value
+
+    /** [visiblePages]. It reads the pan and the scroll, and tells its readers only when the list changes. */
+    private val shownPages = androidx.compose.runtime.derivedStateOf {
+        val laidOut = adapter?.visibleSlots() ?: return@derivedStateOf listOf(currentPage)
+        // The layouts work without the zoom, which moves some of what they lay out off the screen (#1323).
+        if (zoom == 1f && panOffset == Offset.Zero) laidOut else laidOut.filter(::inZoomedView).ifEmpty { laidOut }
+    }
 
     /** [slot] clamped into the strip, so a start page past the end opens at the last page (#262). */
     private fun inStrip(slot: Int): Int = slot.coerceIn(0, (itemCount - 1).coerceAtLeast(0))
@@ -710,8 +850,40 @@ public class KiteDocViewState(
     internal class WidgetBox(val slot: Int, val rect: Rect)
 
     /** The widget of [focusedField] that took the caret, or null when that is not known. */
-    internal var focusedWidgetBox: WidgetBox? = null
+    internal var focusedWidgetBox: WidgetBox? by mutableStateOf(null)
         private set
+
+    /** The widget that takes the reader's input: the one with the caret, or an open choice. */
+    internal val inputWidgetBox: WidgetBox? get() = choiceWidgetBox ?: focusedWidgetBox
+
+    /**
+     * Brings [box] into view, as [scrollTo] does a search hit: it does not move while it shows. The
+     * view calls it when a field takes the caret and when the view gets smaller, as it does for a
+     * keyboard (#1304).
+     */
+    internal suspend fun revealWidget(box: WidgetBox): Unit = onViewerThread {
+        // A strip that changes its size first brings its centre back, over some frames (#1041).
+        var frames = ALIGN_TRIES
+        while (aligning != null && frames-- > 0 && kotlinx.coroutines.currentCoroutineContext()[MonotonicFrameClock] != null) {
+            androidx.compose.runtime.withFrameNanos { }
+            backOnComposeThread()
+        }
+        val location = locationOf(box.slot) ?: return@onViewerThread
+        reveal(
+            location,
+            KiteRectangle(box.rect.left.toDouble(), box.rect.top.toDouble(), box.rect.right.toDouble(), box.rect.bottom.toDouble()),
+            animate = false,
+        )
+    }
+
+    /** Whether something in the view has the focus, as the view knows it. */
+    internal var hasFocusInside: () -> Boolean = { false }
+
+    /**
+     * True after a field gave the caret up while its input still had the focus, as after a tap on
+     * the page. The view then takes the focus, which would go with the input otherwise (#1308).
+     */
+    internal var fieldLeftFocus: Boolean = false
 
     /**
      * Where the widget with the caret sits in the viewport, in pixels, or null when that is not
@@ -894,6 +1066,7 @@ public class KiteDocViewState(
     /** Finalizes after queued previews, or cancels them and restores accepted editable input. */
     internal fun dismissChoice(commit: Boolean = true) {
         val session = choiceSession ?: return
+        fieldLeftFocus = hasFocusInside()
         val flushInput = if (commit) captureChoiceInput?.invoke(session) else null
         if (!commit) {
             session.cancelled = true
@@ -923,32 +1096,58 @@ public class KiteDocViewState(
         if (lane == null) runInPlace(work) else laneJob(isolatedScriptScope(lane)) { work() }
     }
 
-    /** Moves keyboard focus among the visible editable text and choice widgets in annotation order. */
-    internal fun focusNextFormField(backwards: Boolean = false) {
-        val handler = scripts ?: return
-        val currentName = choiceField ?: focusedField
-        val currentWidget = choiceSession?.widget ?: focusedWidget
-        data class Entry(val name: String, val widget: Int, val box: WidgetBox)
-        val entries = ArrayList<Entry>()
-        for (slot in pageGeometry.keys.sorted()) {
-            val page = pageAt(slot) as? PdfPage ?: continue
-            for (annotation in page.annotations) {
-                if (annotation.subtype != io.github.yuroyami.kitepdf.PdfAnnotation.Subtype.Widget) continue
-                val rect = page.annotationArea(annotation)
-                val hit = page.widgetAt((rect.left + rect.right) / 2, (rect.bottom + rect.top) / 2, handler.formState) ?: continue
-                val field = hit.field
-                val name = field.fullyQualifiedName
-                if (field.type !in listOf(PdfFormField.FieldType.Text, PdfFormField.FieldType.Choice) || handler.formState.isReadOnly(name)) continue
-                val display = page.pageToDisplay(rect)
-                entries.add(Entry(name, hit.widgetIndex, WidgetBox(slot, Rect(display.left.toFloat(), display.bottom.toFloat(), display.right.toFloat(), display.top.toFloat()))))
-            }
+    /** A widget that Tab stops at: an editable text or choice field. */
+    private class TabStop(val name: String, val widget: Int, val box: WidgetBox)
+
+    /** The [TabStop]s of the page in [slot], in annotation order. */
+    private fun tabStopsOf(slot: Int): List<TabStop> {
+        val form = scripts?.formState ?: return emptyList()
+        val page = pageAt(slot) as? PdfPage ?: return emptyList()
+        // A page whose fields cannot be read acts as a page without fields (#334).
+        val widgets = runCatching { page.visibleWidgets(form) }.getOrDefault(emptyList())
+        return widgets.mapNotNull { hit ->
+            val name = hit.field.fullyQualifiedName
+            val editable = hit.field.type == PdfFormField.FieldType.Text || hit.field.type == PdfFormField.FieldType.Choice
+            val rect = hit.widget.rect
+            if (!editable || rect == null || form.isReadOnly(name)) return@mapNotNull null
+            val display = page.pageToDisplay(rect)
+            TabStop(name, hit.widgetIndex, WidgetBox(slot, Rect(display.left.toFloat(), display.bottom.toFloat(), display.right.toFloat(), display.top.toFloat())))
         }
-        val at = entries.indexOfFirst { it.name == currentName && it.widget == currentWidget }
+    }
+
+    /**
+     * Moves the caret to the next editable text or choice widget in annotation order, or the one
+     * before it with [backwards]: on this page, else on the nearest page that has one, which then
+     * comes into view (#1318). With none left, the caret leaves the field.
+     */
+    internal fun focusNextFormField(backwards: Boolean = false) {
+        if (scripts == null) return
+        val name = choiceField ?: focusedField
+        val widget = choiceSession?.widget ?: focusedWidget
+        var slot = (if (choiceSession != null) choiceWidgetBox else focusedWidgetBox)?.slot ?: currentPage
         blurFocusedField()
-        val next = entries.getOrNull(if (backwards) at - 1 else at + 1) ?: return
-        val field = (document as? PdfDocument)?.formField(next.name) ?: return
-        if (field.type == PdfFormField.FieldType.Choice) openChoice(next.name, next.widget, next.box)
-        else focusField(next.name, next.widget, next.box)
+        val here = tabStopsOf(slot)
+        val at = here.indexOfFirst { it.name == name && it.widget == widget }
+        var next = here.getOrNull(if (backwards) at - 1 else at + 1)
+        var left = TAB_PAGES
+        while (next == null && left-- > 0) {
+            slot += if (backwards) -1 else 1
+            if (slot !in 0 until itemCount) break
+            next = tabStopsOf(slot).let { if (backwards) it.lastOrNull() else it.firstOrNull() }
+        }
+        val stop = next ?: return
+        val scope = scriptScope
+        if (scope == null || stop.box.slot in pageGeometry) {
+            focusField(stop.name, stop.widget, stop.box)
+            return
+        }
+        // A field has its place on screen before it takes the caret: a choice opens over its widget.
+        val generation = formInputGeneration
+        scope.launch {
+            revealWidget(stop.box)
+            backOnComposeThread()
+            if (formInputGeneration == generation) focusField(stop.name, stop.widget, stop.box)
+        }
     }
 
     /** Puts the caret in one widget of a field, telling the document's scripts that it took the focus. */
@@ -962,6 +1161,8 @@ public class KiteDocViewState(
         if (focusedField == fieldName && focusedWidget == widgetIndex) return
         if (choiceField != fieldName) blurFocusedField() else blurTextField()
         formInputGeneration++
+        fieldSelection = null
+        caretMove = null
         focusedWidgetBox = box
         focusedField = fieldName
         focusedWidget = widgetIndex
@@ -985,11 +1186,18 @@ public class KiteDocViewState(
         if (choiceSession != null) dismissChoice() else blurTextField()
     }
 
+    /** [blurFocusedField] for a field whose input lost the focus to something else, which keeps it. */
+    internal fun blurWithoutFocus() {
+        blurFocusedField()
+        fieldLeftFocus = false
+    }
+
     /** The value of [focusedField] when it took the caret; the live form state follows each keystroke. */
     private var valueAtFocus: String? = null
 
     private fun blurTextField(commit: Boolean = true) {
         val name = focusedField ?: return
+        fieldLeftFocus = hasFocusInside()
         formInputGeneration++
         focusedField = null
         focusedWidgetBox = null
@@ -1071,6 +1279,55 @@ public class KiteDocViewState(
 
     /** What the reader sees in the focused field, which a keystroke script may not have answered for yet. */
     internal var editingText: String? by mutableStateOf(null)
+
+    /** What the input of [focusedField] has selected, which the form layer draws, or null before the input is there (#1305). */
+    internal var fieldSelection: TextRange? by mutableStateOf(null)
+
+    /** Whether the caret of [focusedField] is in the shown part of its blink. */
+    internal var caretShown: Boolean by mutableStateOf(true)
+
+    /** A tap in [focusedField] that puts the insertion point at [offset]. The input takes it. */
+    internal class CaretMove(val offset: Int)
+
+    internal var caretMove: CaretMove? by mutableStateOf(null)
+
+    /** The layout of the focused field that was drawn last, and what it was made from. */
+    private class FieldLayout(val page: PdfPage, val name: String, val widget: Int, val text: String, val revision: Int, val layout: PdfFieldText?)
+
+    private var fieldLayout: FieldLayout? = null
+
+    /** Where the letters of [focusedField] are on [page], the page of [slot], or null when the caret is not on it. */
+    private fun fieldTextOn(page: PdfPage, slot: Int): PdfFieldText? {
+        val name = focusedField ?: return null
+        val handler = scripts ?: return null
+        if (focusedWidgetBox?.slot != slot) return null
+        val text = editingText ?: handler.formState.value(name) ?: ""
+        val revision = handler.formState.revision
+        val kept = fieldLayout
+        if (kept != null && kept.page === page && kept.name == name && kept.widget == focusedWidget && kept.text == text && kept.revision == revision) {
+            return kept.layout
+        }
+        val layout = try {
+            page.visibleWidgets(handler.formState).firstOrNull { it.field.fullyQualifiedName == name && it.widgetIndex == focusedWidget }
+                ?.let { page.fieldText(it, text, handler.formState) }
+        } catch (failure: Exception) {
+            io.github.yuroyami.kitepdf.core.kiteWarn { "form: the text of $name cannot be laid out: ${failure.message}" }
+            null
+        }
+        fieldLayout = FieldLayout(page, name, focusedWidget, text, revision, layout)
+        return layout
+    }
+
+    /** What the form layer of [page], the page of [slot], draws of the text field with the caret, or null when it is not on it. */
+    internal fun editedFieldOn(page: PdfPage, slot: Int): EditedField? {
+        val selection = fieldSelection ?: return null
+        return fieldTextOn(page, slot)?.let { EditedField(it, selection, selection.collapsed && caretShown) }
+    }
+
+    /** Puts the insertion point of [focusedField] at the letter nearest to the point ([x], [y]) of [page], the page of [slot]. */
+    internal fun moveCaretTo(page: PdfPage, slot: Int, x: Double, y: Double) {
+        fieldTextOn(page, slot)?.let { caretMove = CaretMove(it.offsetAt(x, y)) }
+    }
 
     /**
      * Runs [work] on the script lane, or here when there is no view to give one. The form's own
@@ -1360,7 +1617,7 @@ public class KiteDocViewState(
     /**
      * The first visible slot when a continuous layout detached, which [pendingScrollOffset]
      * is measured from. Null when that slot is [pendingPage]. [pendingPage] stays the slot
-     * nearest the viewport centre, so the reading position does not move on detach (#258).
+     * the reader is on, so the reading position does not move on detach (#258).
      */
     internal var pendingLeadingPage: Int? = null
 
@@ -1383,8 +1640,13 @@ public class KiteDocViewState(
         return slotFor(KiteLocation(chapter, 0)).takeIf { it >= 0 }
     }
 
+    /** What [currentScrollPosition] was when a zoomed strip left, whose own list stood elsewhere (#1325). */
+    private var parkedView: KiteScrollPosition? = null
+
     /** Remembers the position of a viewer that is not attached. */
-    internal fun park(page: Int, leadingPage: Int? = null, offsetPx: Int = 0, slotLength: Int = 0) {
+    internal fun park(page: Int, leadingPage: Int? = null, offsetPx: Int = 0, slotLength: Int = 0, view: KiteScrollPosition? = null) {
+        parkedView = view
+        parkedReveal = null
         pendingPage = page
         pendingLeadingPage = leadingPage
         pendingScrollOffset = offsetPx
@@ -1399,6 +1661,12 @@ public class KiteDocViewState(
 
     /** The continuous strip's cross axis in px less its padding, or 0 when no strip shows. */
     internal var stripCrossPx: Int = 0
+
+    /** Where the strip's cross axis starts in the view, past the padding on its left or its top. */
+    internal var stripCrossStartPx: Int = 0
+
+    /** The strip's padding across the view and down it, both sides together. */
+    internal var stripPaddingPx: IntSize = IntSize.Zero
 
     /** The longest a continuous slot may be on the scroll axis, when the strip fits whole pages (#437). */
     internal var stripLengthLimitPx: Int = Int.MAX_VALUE
@@ -1420,9 +1688,9 @@ public class KiteDocViewState(
         crossPx: Int,
         lengthLimitPx: Int = Int.MAX_VALUE,
     ): Pair<Int, Int> {
-        val at = currentScrollPosition
-        val index = inStrip(slotFor(at.location))
         val old = stripOrientation
+        val at = if (old == null || old == orientation) listScrollPosition else currentScrollPosition
+        val index = inStrip(slotFor(at.location))
         val oldLength = (adapter as? LazyListScrollAdapter)?.leadingSlotLength ?: parkedSlotLength
         val page = pageAt(index)
         if (old == null || old == orientation || oldLength <= 0 || crossPx <= 0 || page == null) return index to at.offsetPx
@@ -1437,37 +1705,317 @@ public class KiteDocViewState(
      * recomposes when the spec or the layout changes it (#900).
      */
     public var zoomRange: ClosedFloatingPointRange<Float> by mutableStateOf(1f..8f)
-        internal set
+        private set
+
+    /**
+     * The zoom the host asked for while no view showed this state, as it asked for it. [zoom] holds
+     * it clamped into the range of the last view, or the default one, and the next view clamps it
+     * into its own (#1313).
+     */
+    private var zoomAskedBeforeView: Float? = null
+
+    /** The zoom a view of [range] shows this state at when it appears. */
+    internal fun openingZoom(range: ClosedFloatingPointRange<Float>): Float =
+        (zoomAskedBeforeView ?: zoom).coerceIn(range.start, range.endInclusive)
+
+    /** Takes [range] from the view that shows this state, and brings the zoom into it. */
+    internal fun takeZoomRange(range: ClosedFloatingPointRange<Float>) {
+        zoomRange = range
+        val asked = zoomAskedBeforeView
+        zoomAskedBeforeView = null
+        if (asked != null) applyZoom(asked, Offset.Unspecified)
+        else if (zoom !in range) setZoom(zoom)
+    }
+
     /**
      * The viewport's size in px. A change keeps the point of the page at the viewport's centre
      * where it can, and fits the pan into the new bounds, so a zoomed page never ends up outside a
-     * smaller viewport, whether it shrank from a resize, a split screen or a rotation (#399).
+     * smaller viewport, whether it shrank from a resize, a split screen or a rotation (#399). A
+     * strip scrolls its list there (#1041). A view at the very start of the strip, or of a page
+     * that scrolls down a pager, stays at that start.
      */
     internal var viewportSize: IntSize
         get() = viewportSizeState
         set(value) {
-            val old = viewportSizeState
-            if (value == old) return
-            viewportSizeState = value
-            val pan = panOffset
-            if (pan == Offset.Zero) return
-            val ratio = if (old.width > 0 && old.height > 0) pageWidthIn(value) / pageWidthIn(old) else 1f
-            panOffset = clampPan(if (ratio.isFinite() && ratio > 0f) pan * ratio else pan, zoom)
+            // The viewer sets it from a measure, which must not follow the pan and the zoom read here.
+            androidx.compose.runtime.snapshots.Snapshot.withoutReadObservation { resize(viewportSizeState, value) }
         }
     private var viewportSizeState by mutableStateOf(IntSize.Zero)
 
+    /** Whether the parent of the view gives its width and its height no bound, as one that scrolls does (#1315). */
+    private var freeWidth by mutableStateOf(false)
+    private var freeHeight by mutableStateOf(false)
+
+    /** Takes from the view's measure on which axes its parent gives a bound. */
+    internal fun takeBounds(width: Boolean, height: Boolean) {
+        freeWidth = !width
+        freeHeight = !height
+    }
+
+    /** The bounds that a view of [size] has: [size], or [androidx.compose.ui.unit.Constraints.Infinity] on an axis with none. */
+    internal fun boundsIn(size: IntSize): IntSize = IntSize(
+        if (freeWidth) androidx.compose.ui.unit.Constraints.Infinity else size.width,
+        if (freeHeight) androidx.compose.ui.unit.Constraints.Infinity else size.height,
+    )
+
     /**
-     * How wide the current page is drawn in a viewport of [size] before zoom: the viewport's width
-     * in a vertical strip, its height times the page's shape in a horizontal one, and the fitted
-     * page in a pager. The pan scales with it when the viewport changes size.
+     * The least size of the current slot of a pager. A page shorter than the view has a slot of its
+     * own size where the parent gives no bound, and once it is zoomed it needs the whole view (#1315).
      */
-    private fun pageWidthIn(size: IntSize): Float {
-        val aspect = pageAt(currentPage)?.let(::kitePageAspect) ?: 1f
-        return when (panAxes) {
-            PanAxes.XOnly -> size.width.toFloat()
-            PanAxes.YOnly -> size.height * aspect
-            else -> minOf(size.width.toFloat(), size.height * aspect)
+    internal val zoomedSlot: IntSize
+        get() = if (zoom == 1f || (!freeWidth && !freeHeight)) IntSize.Zero
+        else IntSize(if (freeWidth) viewportSize.width else 0, if (freeHeight) viewportSize.height else 0)
+
+    private fun resize(old: IntSize, new: IntSize) {
+        if (new == old) return
+        val measured = old.width > 0 && old.height > 0 && new.width > 0 && new.height > 0
+        when {
+            !measured -> {
+                viewportSizeState = new
+                if (panOffset != Offset.Zero) panOffset = clampPan(panOffset, zoom)
+                alignStrip()
+            }
+            panAxes == PanAxes.Both -> resizePager(old, new)
+            else -> resizeStrip(old, new)
         }
+    }
+
+    /** Keeps the point at the centre of a pager's view from a view of [old] to one of [new] (#1310). */
+    private fun resizePager(old: IntSize, new: IntSize) {
+        val from = shownIn(old)
+        val pan = panOffset
+        val atTop = from != null && from.height > old.height && pan.y >= panBounds(old, from, zoom).let { (centred, slack) -> centred.y + slack.y } - EPSILON
+        viewportSizeState = new
+        val to = shownIn(new)
+        if (from == null || to == null) {
+            // A placeholder, whose content is the view: its pan goes with the size of a page.
+            panOffset = clampPan(pan * (minOf(new.width, new.height).toFloat() / minOf(old.width, old.height)), zoom)
+            return
+        }
+        // Content that is centred and unpanned stays so, with no rounding to move it.
+        if (pan == Offset.Zero && from.height <= old.height && to.height <= new.height) return
+        val point = Offset(old.width / 2f, old.height / 2f) - pan / zoom
+        val at = Offset(
+            to.left + (point.x - from.left) / from.width * to.width,
+            to.top + (point.y - from.top) / from.height * to.height,
+        )
+        val wanted = (Offset(new.width / 2f, new.height / 2f) - at) * zoom
+        panOffset = clampPan(if (atTop) wanted.copy(y = Float.MAX_VALUE) else wanted, zoom)
+    }
+
+    /**
+     * Keeps the point at the centre of a strip's view from a view of [old] to one of [new] (#1041).
+     * The list keeps its offset in pixels, but the slots it counts from change their length. The
+     * geometry of the slots is still that of the old view here: a layout reports it once it is done.
+     * A run of resizes keeps the place that the first one found, or every step would round it to a
+     * whole pixel and take the next place from there.
+     */
+    private fun resizeStrip(old: IntSize, new: IntSize) {
+        val vertical = panAxes == PanAxes.XOnly
+        val list = adapter as? LazyListScrollAdapter
+        val reader = list?.heldPage ?: currentPage
+        val oldLength = (if (vertical) old.height else old.width).toFloat()
+        val centre = stripPointAt(oldLength / 2f)
+        val start = stripPointAt(0f)
+        val places = pageGeometry.mapValues { (_, rect) -> stripRangeOf(rect, oldLength) }
+        val pan = panOffset
+        val run = resizeRun?.takeIf { list != null && it.list === list && (aligning === it.place || it.stood == standing(list)) }
+        resizeRun = null
+        viewportSizeState = new
+        val aspect = pageAt(reader)?.let(::kitePageAspect) ?: 1f
+        fun across(size: IntSize) = if (vertical) size.width.toFloat() else size.height * aspect
+        val ratio = across(new) / across(old)
+        val across = if (vertical) Offset(pan.x * ratio, 0f) else Offset(0f, pan.y * ratio)
+        val held = places.entries.minByOrNull { (_, place) -> maxOf(place.start - centre, centre - place.endInclusive, 0f) }
+        val slot = run?.place?.slot ?: held?.key
+        val page = slot?.let(::pageAt)
+        val length = held?.value?.let { it.endInclusive - it.start } ?: 0f
+        if (list == null || page == null || (run == null && length <= 0f)) {
+            panOffset = clampPan(pan * ratio, zoom)
+            return
+        }
+        panOffset = clampPan(across, zoom)
+        fun request(place: StripPlace, share: Float?) {
+            requestInStrip(list, place, reader)
+            resizeRun = ResizeRun(list, place, share)
+        }
+        val first = places[0]
+        if (if (run != null) run.share == null else first != null && first.start >= start - 0.5f) {
+            request(StripPlace(0), share = null)
+            return
+        }
+        val crossGrew = if (vertical) new.width - old.width else new.height - old.height
+        val lengthGrew = if (vertical) new.height - old.height else new.width - old.width
+        val slotLength = if (stripCrossPx > 0) stripSlotLength(
+            vertical, kitePageAspect(page), (stripCrossPx + crossGrew).coerceAtLeast(1),
+            if (stripLengthLimitPx == Int.MAX_VALUE) Int.MAX_VALUE else (stripLengthLimitPx + lengthGrew).coerceAtLeast(1),
+        ).toFloat() else length * ratio
+        val share = run?.share ?: ((centre - held!!.value.start) / length).coerceIn(0f, 1f)
+        val newLength = (if (vertical) new.height else new.width).toFloat()
+        request(StripPlace(slot, within = share * slotLength, at = newLength / 2f, slotLength = slotLength, onlyIfScrolls = true), share)
+    }
+
+    /**
+     * The place that a resize keeps at the centre of the strip: [share] of the way through the slot
+     * of [place], or the start of the strip when it is null. The next resize keeps it too while the
+     * view stands as the last one left it (#1041).
+     */
+    private class ResizeRun(val list: LazyListScrollAdapter, val place: StripPlace, val share: Float?) {
+        /** How the view stood once [place] was in it, see [standing], or null before that. */
+        var stood: List<Any>? = null
+    }
+
+    private var resizeRun: ResizeRun? = null
+
+    /** Where the strip stands: it is another value once the reader scrolls, pans or zooms. */
+    private fun standing(list: LazyListScrollAdapter): List<Any> = listOf(list.standing, panOffset, zoom)
+
+    /* ── places in a strip ─────────────────────────────────────────────── */
+
+    /**
+     * A place to bring into a strip's view: the point [within] list px past the leading edge of
+     * [slot], at [at] viewport px past the leading edge of the view, or past the strip's leading
+     * padding when it is null. The list scrolls there, and at an end of the strip, where a zoomed
+     * list cannot scroll far enough, the pan does the rest (#1325).
+     */
+    private class StripPlace(
+        val slot: Int,
+        val within: Float = 0f,
+        val at: Float? = null,
+        /** The length that the slot will have, or 0 when the list lays it out so already. */
+        val slotLength: Float = 0f,
+        /** Leaves the pan alone in a strip that is shorter than the view. */
+        val onlyIfScrolls: Boolean = false,
+    ) {
+        /** Whether [slot] is the current page once it shows here. One scrolled past its start may have left the next to be it. */
+        val staysCurrent: Boolean get() = at != null || within <= 0f
+    }
+
+    /** The place that the next measure of the list brings into view, see [alignStrip]. */
+    private var aligning: StripPlace? = null
+
+    /** How many more measures [aligning] waits for its slot to get its length. */
+    private var alignTries = 0
+
+    /** The pan along the scroll axis of a strip, positive toward its end's side of the view, whichever way it runs. */
+    private val panOnStrip: Float
+        get() = if (panAxes == PanAxes.XOnly) panOffset.y else if (stripAdvancesLeft) -panOffset.x else panOffset.x
+
+    /** The point of the list, in its px from the leading edge of its viewport, that shows [at] viewport px past the leading edge of the view. */
+    private fun stripPointAt(at: Float): Float {
+        val centre = (if (panAxes == PanAxes.XOnly) viewportSize.height else viewportSize.width) / 2f
+        return centre + (at - centre - panOnStrip) / zoom.coerceAtLeast(EPSILON)
+    }
+
+    /** Where the list's [point] shows, the inverse of [stripPointAt]. */
+    private fun shownStripPoint(point: Float): Float {
+        val centre = (if (panAxes == PanAxes.XOnly) viewportSize.height else viewportSize.width) / 2f
+        return centre + (point - centre) * zoom + panOnStrip
+    }
+
+    /** From where to where a slot at [rect] lies along the strip, in a list [length] px long. */
+    private fun stripRangeOf(rect: Rect, length: Float): ClosedFloatingPointRange<Float> = when {
+        panAxes == PanAxes.XOnly -> rect.top..rect.bottom
+        stripAdvancesLeft -> length - rect.right..length - rect.left
+        else -> rect.left..rect.right
+    }
+
+    /** The part of the list on screen, in its px from the leading edge of its viewport, or null for all of it. */
+    internal fun stripWindow(): ClosedFloatingPointRange<Float>? {
+        if (viewportSize == IntSize.Zero || (zoom == 1f && panOnStrip == 0f)) return null
+        val length = (if (panAxes == PanAxes.XOnly) viewportSize.height else viewportSize.width).toFloat()
+        return stripPointAt(0f)..stripPointAt(length)
+    }
+
+    /** How far past the leading edge of its slot the list scrolls to bring [place] into view at the present zoom and pan. */
+    private fun listOffsetFor(list: LazyListScrollAdapter, place: StripPlace): Int {
+        if (viewportSize == IntSize.Zero) return place.within.roundToInt()
+        val padding = list.paddingBefore.toFloat()
+        return (padding + place.within - stripPointAt(place.at ?: padding)).roundToInt()
+    }
+
+    /** How far past its place [place] shows, in viewport px, or 0 while its slot is not laid out. */
+    private fun missOf(list: LazyListScrollAdapter, place: StripPlace): Float {
+        val start = list.placeOf(place.slot)?.start ?: return 0f
+        return shownStripPoint(start + place.within) - (place.at ?: list.paddingBefore.toFloat())
+    }
+
+    /** Moves the pan along the strip by [delta], positive toward the end's side of the view. */
+    private fun panStripBy(delta: Float): Float =
+        if (panAxes != PanAxes.XOnly && stripAdvancesLeft) -panAlongScrollAxis(-delta) else panAlongScrollAxis(delta)
+
+    /**
+     * Brings [place] into view at the list's next measure, in the same frame, and keeps [reader]
+     * the current page while it shows.
+     */
+    private fun requestInStrip(list: LazyListScrollAdapter, place: StripPlace, reader: Int = place.slot) {
+        aligning = place
+        alignTries = ALIGN_TRIES
+        list.requestPlace(place.slot, listOffsetFor(list, place), reader, holds = reader != place.slot || place.staysCurrent)
+    }
+
+    /**
+     * Pans the rest of the way to the place that [requestInStrip] asked for, once the list has
+     * measured. The strip calls it from its own measure, so no frame shows the view between.
+     */
+    internal fun alignStrip() {
+        val place = aligning ?: return
+        androidx.compose.runtime.snapshots.Snapshot.withoutReadObservation {
+            val list = adapter as? LazyListScrollAdapter ?: return@withoutReadObservation
+            if (viewportSize == IntSize.Zero) return@withoutReadObservation
+            val laidOut = list.placeOf(place.slot)
+            if (laidOut == null || (place.slotLength > 0f && abs(laidOut.endInclusive - laidOut.start - place.slotLength) > 1.5f)) {
+                if (--alignTries <= 0) aligning = null
+                return@withoutReadObservation
+            }
+            aligning = null
+            settleStrip(list, place)
+            resizeRun?.let { if (it.place === place) it.stood = standing(list) }
+        }
+    }
+
+    private fun settleStrip(list: LazyListScrollAdapter, place: StripPlace) {
+        if (place.onlyIfScrolls && !list.canScroll) return
+        val miss = missOf(list, place)
+        if (abs(miss) > 0.5f) panStripBy(-miss)
+    }
+
+    /** Scrolls the strip to [place], and leaves its slot the current page. */
+    private suspend fun showInStrip(list: LazyListScrollAdapter, place: StripPlace, animate: Boolean) {
+        aligning = null
+        // A list that no measure has given a size yet waits for one here, and with it the view gets its own.
+        if (viewportSize == IntSize.Zero) list.scrollToPageOffset(place.slot, place.within.roundToInt())
+        if (animate) {
+            list.animateScrollToPageOffset(place.slot, listOffsetFor(list, place))
+            val miss = missOf(list, place)
+            if (abs(miss) > 0.5f) panStripAnimated(-miss)
+        } else {
+            list.scrollToPageOffset(place.slot, listOffsetFor(list, place))
+            settleStrip(list, place)
+        }
+        if (place.staysCurrent) list.hold(place.slot) else list.letGo()
+    }
+
+    /** [panStripBy] over some frames. Returns the distance it moved. */
+    private suspend fun panStripAnimated(delta: Float): Float {
+        var moved = 0f
+        var asked = 0f
+        animate(0f, delta) { value, _ ->
+            moved += panStripBy(value - asked)
+            asked = value
+        }
+        return moved
+    }
+
+    /**
+     * Scrolls a strip by [delta] viewport px toward its end over some frames, the list first and
+     * the pan at an end of the strip for the rest, and returns the distance it moved (#1325).
+     */
+    internal suspend fun animateStripBy(delta: Float): Float {
+        val list = adapter as? LazyListScrollAdapter ?: return 0f
+        val scrolled = list.animateScrollBy(delta / zoom.coerceAtLeast(EPSILON)) * zoom
+        val rest = delta - scrolled
+        return if (abs(rest) > 0.5f) scrolled - panStripAnimated(-rest) else scrolled
     }
 
     /**
@@ -1616,6 +2164,7 @@ public class KiteDocViewState(
 
     private fun applyZoom(zoom: Float, focal: Offset) {
         if (!zoom.isFinite()) return
+        if (attachedViews == 0) zoomAskedBeforeView = zoom
         val new = zoom.coerceIn(zoomRange.start, zoomRange.endInclusive)
         val old = this.zoom
         if (new == old) return
@@ -1645,6 +2194,11 @@ public class KiteDocViewState(
         animationSpec: AnimationSpec<Float> = spring(),
     ): Unit = onViewerThread {
         if (!target.isFinite()) return@onViewerThread
+        if (attachedViews == 0) {
+            // No view to animate in: its range is not known yet, so the zoom keeps the whole of the request.
+            setZoom(target, focal)
+            return@onViewerThread
+        }
         val clamped = target.coerceIn(zoomRange.start, zoomRange.endInclusive)
         // With no view and no frame clock there is nothing to animate on: the zoom goes to its target (#659).
         if (kotlinx.coroutines.currentCoroutineContext()[MonotonicFrameClock] == null) {
@@ -1678,6 +2232,7 @@ public class KiteDocViewState(
      */
     public fun resetZoom() {
         stopZoomAnimation()
+        zoomAskedBeforeView = null
         zoom = 1f.coerceIn(zoomRange.start, zoomRange.endInclusive)
         panOffset = Offset.Zero
     }
@@ -1730,10 +2285,13 @@ public class KiteDocViewState(
     }
 
     /** Per axis at [zoom]: the pan that centres the content, and how far it may move from there. */
-    private fun panRoom(zoom: Float): Pair<Offset, Offset> {
-        val width = viewportSize.width.toFloat()
-        val height = viewportSize.height.toFloat()
-        val content = panContent() ?: Rect(0f, 0f, width, height)
+    private fun panRoom(zoom: Float): Pair<Offset, Offset> =
+        panBounds(viewportSize, panContent() ?: Rect(0f, 0f, viewportSize.width.toFloat(), viewportSize.height.toFloat()), zoom)
+
+    /** [panRoom] for [content] in a view of [size]. */
+    private fun panBounds(size: IntSize, content: Rect, zoom: Float): Pair<Offset, Offset> {
+        val width = size.width.toFloat()
+        val height = size.height.toFloat()
         val centred = Offset(-zoom * (content.center.x - width / 2f), -zoom * (content.center.y - height / 2f))
         val slack = Offset(
             ((zoom * content.width - width) / 2f).coerceAtLeast(0f),
@@ -1748,10 +2306,26 @@ public class KiteDocViewState(
      */
     private fun panContent(): Rect? {
         if (panAxes != PanAxes.Both) return null
-        var union: Rect? = null
-        for (rect in pageGeometry.values) union = union?.let { Rect(minOf(it.left, rect.left), minOf(it.top, rect.top), maxOf(it.right, rect.right), maxOf(it.bottom, rect.bottom)) } ?: rect
-        return union
+        if (placeIn != null && viewportSize != IntSize.Zero) return shownIn(viewportSize)
+        return pageGeometry.values.fold(null) { union: Rect?, rect -> union?.including(rect) ?: rect }
     }
+
+    /**
+     * Where a pager or a single page draws the page in a slot in a view of a given size, before the
+     * zoom and the pan, or null for a placeholder. Its layout sets it. It holds for any slot and
+     * size, also before the page has a layout there, where [pageGeometry] has only what is laid out.
+     */
+    internal var placeIn: ((slot: Int, view: IntSize) -> Rect?)? by mutableStateOf(null)
+
+    /** The union of the pages that a pager shows at rest now, in a view of [size], or null for placeholders. */
+    private fun shownIn(size: IntSize): Rect? {
+        val place = placeIn ?: return null
+        val slots = (adapter as? SpreadScrollAdapter)?.currentSpread ?: listOf(currentPage)
+        return slots.fold(null) { union: Rect?, slot -> place(slot, size)?.let { union?.including(it) ?: it } ?: union }
+    }
+
+    private fun Rect.including(other: Rect): Rect =
+        Rect(minOf(left, other.left), minOf(top, other.top), maxOf(right, other.right), maxOf(bottom, other.bottom))
 
     /* ── text selection ────────────────────────────────────────────── */
 
@@ -1766,7 +2340,7 @@ public class KiteDocViewState(
         internal set
 
     /**
-     * The carets at the start and the end of [selection], in its page's display space, set
+     * The carets at the start and the end of [selection], each in the display space of its own page, set
      * with it. The handles sit on them in every direction of text (#406).
      */
     internal var selectionCarets: Pair<io.github.yuroyami.kitepdf.core.KiteCaret?, io.github.yuroyami.kitepdf.core.KiteCaret?>? = null
@@ -1791,6 +2365,9 @@ public class KiteDocViewState(
      */
     public var isSelectionActive: Boolean by mutableStateOf(false)
         private set
+
+    /** True while a mouse press on text waits to become a selection, or is one: the page does not pan under it (#1369). */
+    internal var mouseSelects: Boolean = false
 
     /** True when the last pointer to press or move over the view was a mouse, as [kitePointerKind] keeps it. */
     internal var mousePointer: Boolean by mutableStateOf(false)
@@ -1848,13 +2425,33 @@ public class KiteDocViewState(
         }
 
     /**
-     * The fixed anchor of an active drag: the page and a flattened char index. A location, not a
+     * The fixed end of an active drag: a page, and the flattened chars [start] to [end] on it, which
+     * the selection always holds: one char, or the word of a long press (#1040). A location, not a
      * slot, so a chapter landing mid-drag does not strand it (#350).
      */
-    private var selectionAnchor: Pair<KiteLocation, Int>? = null
+    private class SelectionAnchor(val location: KiteLocation, val start: Int, val end: Int)
+
+    private var selectionAnchor: SelectionAnchor? = null
+
+    /** Whole pages between the ends of the drag, so each is read once and not on every move (#1312). */
+    private val wholePages = HashMap<KiteLocation, SelectedText>()
+
+    /** A part of a selection, and how the last line of its page ends when the part goes to that end. */
+    private class SelectedText(val part: KiteTextSelectionPart, val endOfPage: KiteLineEnd?)
+
+    /** Where the pointer that drags a selection is, or null while none does, and where it took it up. */
+    internal var selectionPointer: Offset? by mutableStateOf(null)
+        private set
+    private var selectionPointerStart: Offset? = null
+
+    /** From the pointer to the end of the selection it drags: a thumb is held beside its caret, and a word is not. */
+    internal var selectionGrab: Offset = Offset.Zero
+        private set
 
     public fun clearSelection() {
         selectionAnchor = null
+        wholePages.clear()
+        selectionPointer = null
         isSelectionActive = false
         selectionInProgress = false
         handleDragInProgress = false
@@ -1867,7 +2464,7 @@ public class KiteDocViewState(
 
     /**
      * The bounds of [selection] in viewport pixels, under the current zoom and pan, or null without
-     * a selection or while its page has no place on screen. It reads snapshot state, so a menu
+     * a selection or while none of its pages has a place on screen. It reads snapshot state, so a menu
      * placed by it follows the page as it moves (#408).
      */
     public val selectionBounds: androidx.compose.ui.geometry.Rect?
@@ -1877,9 +2474,10 @@ public class KiteDocViewState(
             var top = Float.POSITIVE_INFINITY
             var right = Float.NEGATIVE_INFINITY
             var bottom = Float.NEGATIVE_INFINITY
-            for (quad in sel.quads) {
+            for (part in sel.parts) for (quad in part.quads) {
                 for ((x, y) in listOf(quad.left to quad.bottom, quad.right to quad.top)) {
-                    val point = displayToViewport(sel.pageIndex, x, y) ?: return null
+                    // A pager places only its current page, and the menu goes to the part that shows there.
+                    val point = displayToViewport(part.pageIndex, x, y) ?: continue
                     left = minOf(left, point.x)
                     top = minOf(top, point.y)
                     right = maxOf(right, point.x)
@@ -1889,10 +2487,24 @@ public class KiteDocViewState(
             return if (left <= right && top <= bottom) androidx.compose.ui.geometry.Rect(left, top, right, bottom) else null
         }
 
-    /** Long-press: anchor the selection at the char under [viewportOffset]. */
-    internal fun beginSelection(viewportOffset: Offset) {
+    /** Whether a selection that starts at [viewportOffset] has a char to start on. */
+    internal fun isTextAt(viewportOffset: Offset): Boolean {
+        if (!selectionEnabled) return false
+        val (pageIndex, x, y) = hitTestDisplay(viewportOffset) ?: return false
+        return textAt(pageIndex)?.charIndexAt(x, y) != null
+    }
+
+    /**
+     * Anchors a selection at the char under [viewportOffset], or with [wholeWord], as a long press
+     * does, at the word there (#1040). A press on a space or on punctuation hits no word, and
+     * takes its char.
+     */
+    internal fun beginSelection(viewportOffset: Offset, wholeWord: Boolean = false) {
         if (!selectionEnabled) return
         selectionAnchor = null
+        wholePages.clear()
+        selectionPointerStart = null
+        selectionGrab = Offset.Zero
         val (pageIndex, x, y) = hitTestDisplay(viewportOffset) ?: return
         // A page without text, such as a scan or a comic page, never takes the lock, so the
         // press still pans it (#408).
@@ -1904,8 +2516,10 @@ public class KiteDocViewState(
         selectionInProgress = true
         val location = anchorAt(pageIndex) ?: return
         val idx = text.charIndexAt(x, y) ?: return
-        selectionAnchor = location to idx
-        applySelection(text, pageIndex, idx, idx)
+        val word = if (wholeWord) text.wordAt(x, y) else null
+        val anchor = SelectionAnchor(location, word?.start ?: idx, word?.endInclusive ?: idx)
+        selectionAnchor = anchor
+        applySelection(listOf(partOf(text, pageIndex, anchor.start, anchor.end)), text, text)
     }
 
     /**
@@ -1937,18 +2551,131 @@ public class KiteDocViewState(
     }
 
     /**
-     * Drag: extend from the anchor to the char under [viewportOffset].
-     * Both ends stay on the anchor page (cross-page selection is out of
-     * scope); points past the page or off any line keep the last state.
+     * The pointer that drags the selection is at [viewportOffset]: extends the selection to it, and
+     * keeps the point for [scrollUnderSelection].
+     */
+    internal fun dragSelectionTo(viewportOffset: Offset) {
+        if (selectionPointerStart == null) selectionPointerStart = viewportOffset
+        selectionPointer = viewportOffset
+        val point = viewportOffset + selectionGrab
+        // Past the edge of the view, the selection ends at the edge until the page under it moves.
+        extendSelection(
+            Offset(
+                point.x.coerceIn(0f, (viewportSize.width - 1f).coerceAtLeast(0f)),
+                point.y.coerceIn(0f, (viewportSize.height - 1f).coerceAtLeast(0f)),
+            ),
+        )
+    }
+
+    /**
+     * Drag: extend from the anchor to the char under [viewportOffset], over the page breaks between
+     * the two (#1312). Points past the pages or off any line keep the last state, and so does a
+     * point more than [SELECTION_PAGES] pages away.
      */
     internal fun extendSelection(viewportOffset: Offset) {
-        val (location, anchor) = selectionAnchor ?: return
-        val page = indexOf(location)
+        val anchor = selectionAnchor ?: return
+        val fixed = indexOf(anchor.location)
         val (pageIndex, x, y) = hitTestDisplay(viewportOffset) ?: return
-        if (page < 0 || pageIndex != page) return
-        val text = textAt(page) ?: return
+        if (fixed < 0 || abs(pageIndex - fixed) > SELECTION_PAGES) return
+        val text = textAt(pageIndex) ?: return
         val idx = text.charIndexAt(x, y) ?: return
-        applySelection(text, page, minOf(anchor, idx), maxOf(anchor, idx))
+        if (pageIndex == fixed) {
+            applySelection(listOf(partOf(text, fixed, minOf(anchor.start, idx), maxOf(anchor.end, idx))), text, text)
+            return
+        }
+        val home = wholeTextOf(fixed) ?: return
+        val forward = pageIndex > fixed
+        val parts = ArrayList<SelectedText>()
+        parts += if (forward) partOf(home, fixed, anchor.start, home.charCount - 1) else partOf(text, pageIndex, idx, text.charCount - 1)
+        for (slot in minOf(fixed, pageIndex) + 1 until maxOf(fixed, pageIndex)) {
+            // A chapter that is not laid out has no pages yet, and a page of pictures has no text.
+            val location = locationOf(slot) ?: continue
+            val whole = wholePages[location] ?: wholeTextOf(slot)?.takeIf { it.charCount > 0 }
+                ?.let { partOf(it, slot, 0, it.charCount - 1) }?.also { wholePages[location] = it }
+            if (whole != null) parts += if (whole.part.pageIndex == slot) whole else SelectedText(whole.part.copy(pageIndex = slot), whole.endOfPage)
+        }
+        parts += if (forward) partOf(text, pageIndex, 0, idx) else partOf(home, fixed, 0, anchor.end)
+        applySelection(parts, if (forward) home else text, if (forward) text else home)
+    }
+
+    /**
+     * The text of a page inside the selection. Such a page was on screen, so it has its text as a
+     * rule; one whose chapter went out of memory since lays out again, since a copy without it would
+     * lose a page of words (#1312).
+     */
+    private fun wholeTextOf(slot: Int): KiteStructuredText? = textAt(slot) ?: try {
+        pageAt(slot)?.textContent()
+    } catch (failure: Throwable) {
+        kiteWarn { "selection: the text of page $slot cannot be read: ${failure.message}" }
+        null
+    }
+
+    /**
+     * How the pointer of a selection pulls at the edges of the view: -1 to 1 on each axis, 0 away from
+     * them. A press near an edge pulls only once it goes nearer to it, so a selection that starts
+     * there does not run off.
+     */
+    private fun selectionPull(edge: Float): Offset {
+        val at = selectionPointer ?: return Offset.Zero
+        val from = selectionPointerStart ?: return Offset.Zero
+        if (selection == null || edge <= 0f) return Offset.Zero
+        fun pull(at: Float, from: Float, length: Float): Float {
+            if (length <= 0f) return 0f
+            val before = minOf(edge, from - PULL_SLACK * edge, length / 4)
+            val after = minOf(edge, length - from - PULL_SLACK * edge, length / 4)
+            return when {
+                at < before -> ((at - before) / edge).coerceIn(-1f, 0f)
+                at > length - after -> ((at - length + after) / edge).coerceIn(0f, 1f)
+                else -> 0f
+            }
+        }
+        return Offset(pull(at.x, from.x, viewportSize.width.toFloat()), pull(at.y, from.y, viewportSize.height.toFloat()))
+    }
+
+    /**
+     * Brings more text under a selection drag that rests at an edge of the view (#1312): a strip
+     * scrolls, a page larger than the view pans, and a pager turns its page after a moment, to the
+     * next one from the bottom or from the side the pages go to. [edge] is how far in from the edge that
+     * begins, in pixels, and [turn] turns the page of a pager, or null in a layout that has no turns.
+     */
+    internal suspend fun scrollUnderSelection(edge: Float, forwardIsLeft: Boolean, turn: (suspend (forward: Boolean) -> Unit)?) {
+        androidx.compose.runtime.snapshotFlow { selectionPull(edge).let { sign(it.x).toInt() to sign(it.y).toInt() } }
+            .distinctUntilChanged()
+            .collectLatest { (x, y) ->
+                if (x == 0 && y == 0) return@collectLatest
+                backOnComposeThread()
+                val forward = if (y != 0) y > 0 else (x > 0) != forwardIsLeft
+                var rested = 0L
+                var last = androidx.compose.runtime.withFrameNanos { it }
+                while (selectionInProgress) {
+                    val now = androidx.compose.runtime.withFrameNanos { it }
+                    val step = ((now - last) / 1_000_000L).coerceIn(0L, 100L)
+                    last = now
+                    val pull = selectionPull(edge)
+                    // A tenth of the full speed at the inner border of the edge, and all of it at the border of the view.
+                    fun speed(pull: Float) = if (pull == 0f) 0f else -sign(pull) * (0.1f + 0.9f * abs(pull)) * edge * PULL_EDGES_PER_SECOND * step / 1000f
+                    val asked = Offset(speed(pull.x), speed(pull.y))
+                    val list = adapter as? LazyListScrollAdapter
+                    val vertical = panAxes == PanAxes.XOnly
+                    var moved = panBy(if (list == null) asked else if (vertical) asked.copy(y = 0f) else asked.copy(x = 0f))
+                    if (list != null) moved += moveStrip(list, if (vertical) asked.y else asked.x).let { if (vertical) Offset(0f, it) else Offset(it, 0f) }
+                    if (moved.getDistance() > EPSILON) {
+                        rested = 0L
+                    } else {
+                        rested += step
+                        if (turn != null && rested >= PULL_REST_MS) {
+                            rested = 0L
+                            // A pointer that leaves the edge must not stop the pager between two pages.
+                            withContext(NonCancellable) { turn(forward) }
+                            backOnComposeThread()
+                            last = androidx.compose.runtime.withFrameNanos { it }
+                        }
+                    }
+                    if (!selectionInProgress) break
+                    // The page moved under a pointer that did not.
+                    selectionPointer?.let(::dragSelectionTo)
+                }
+            }
     }
 
     /**
@@ -1961,6 +2688,9 @@ public class KiteDocViewState(
     internal fun endSelectionGesture() {
         selectionInProgress = false
         handleDragInProgress = false
+        selectionPointer = null
+        selectionPointerStart = null
+        wholePages.clear()
         if (selection == null) isSelectionActive = false
     }
 
@@ -1973,11 +2703,15 @@ public class KiteDocViewState(
      * two indices, hauling one thumb past the other swaps the ends instead of
      * collapsing the selection. A no-op when nothing is selected.
      */
-    internal fun beginHandleDrag(edge: KiteSelectionHandleEdge) {
+    internal fun beginHandleDrag(edge: KiteSelectionHandleEdge, grab: Offset = Offset.Zero) {
         if (!selectionEnabled) return
-        val sel = selection ?: return
-        val location = anchorAt(sel.pageIndex) ?: return
-        selectionAnchor = location to if (edge == KiteSelectionHandleEdge.Start) sel.end else sel.start
+        val parts = selection?.parts ?: return
+        val fixed = if (edge == KiteSelectionHandleEdge.Start) parts.last() else parts.first()
+        val location = fixed.location ?: anchorAt(fixed.pageIndex) ?: return
+        val char = if (edge == KiteSelectionHandleEdge.Start) fixed.end else fixed.start
+        selectionAnchor = SelectionAnchor(location, char, char)
+        selectionPointerStart = null
+        selectionGrab = grab
         isSelectionActive = true
         selectionInProgress = true
         handleDragInProgress = true
@@ -2001,7 +2735,8 @@ public class KiteDocViewState(
         // it too, and a still grab there would add that char to the selection.
         val along = caret.position + (caret.inside - caret.position) * 0.25
         val across = (caret.from + caret.to) / 2.0
-        return if (caret.vertical) displayToViewport(sel.pageIndex, across, along) else displayToViewport(sel.pageIndex, along, across)
+        val page = (if (edge == KiteSelectionHandleEdge.Start) sel.parts.first() else sel.parts.last()).pageIndex
+        return if (caret.vertical) displayToViewport(page, across, along) else displayToViewport(page, along, across)
     }
 
     /**
@@ -2023,20 +2758,45 @@ public class KiteDocViewState(
         return best
     }
 
-    private fun applySelection(text: KiteStructuredText, page: Int, start: Int, end: Int) {
-        val sel = KiteTextSelection(
-            pageIndex = page,
+    /** The chars [start] to [end] of [text], the text of the page in [slot]. */
+    private fun partOf(text: KiteStructuredText, slot: Int, start: Int, end: Int): SelectedText = SelectedText(
+        KiteTextSelectionPart(
+            pageIndex = slot,
             start = start,
             end = end,
             // As a reader copies it: a wrapped paragraph is one line, a hyphenated word whole (#438).
             text = text.copyText(start, end),
             quads = text.quadsFor(start, end),
-            location = locationOf(page),
-        )
-        if (sel.start == selection?.start && sel.end == selection?.end && sel.pageIndex == selection?.pageIndex) return
-        selectionCarets = text.caretAt(start, after = false) to text.caretAt(end, after = true)
+            location = locationOf(slot),
+        ),
+        if (end >= text.charCount - 1) text.blocks.lastOrNull()?.lines?.lastOrNull()?.end else null,
+    )
+
+    /** Shows [selected], the selection in reading order, whose first page has the text [first] and whose last has [last]. */
+    private fun applySelection(selected: List<SelectedText>, first: KiteStructuredText, last: KiteStructuredText) {
+        val parts = selected.map { it.part }
+        val shown = selection?.parts
+        if (shown != null && shown.size == parts.size && shown.indices.all { shown[it].start == parts[it].start && shown[it].end == parts[it].end && shown[it].pageIndex == parts[it].pageIndex }) return
+        val head = parts.first()
+        selectionCarets = first.caretAt(head.start, after = false) to last.caretAt(parts.last().end, after = true)
+        val sel = KiteTextSelection(head.pageIndex, head.start, head.end, joinedText(selected), head.quads, head.location, parts)
         selection = sel
         onSelectionChange?.invoke(sel)
+    }
+
+    /** The text of [selected], where the line that a page ends with joins the next page as it joins the next line of its paragraph (#1312). */
+    private fun joinedText(selected: List<SelectedText>): String {
+        if (selected.size == 1) return selected[0].part.text
+        return buildString(selected.sumOf { it.part.text.length + 1 }) {
+            for ((i, piece) in selected.withIndex()) {
+                append(piece.part.text)
+                if (i < selected.lastIndex) when (piece.endOfPage) {
+                    KiteLineEnd.SPACE -> append(' ')
+                    KiteLineEnd.HYPHEN, KiteLineEnd.NONE -> Unit
+                    else -> append('\n')
+                }
+            }
+        }
     }
 
     /* ── hit testing ──────────────────────────────────────────────────────── */
@@ -2204,19 +2964,57 @@ public class KiteDocViewState(
     /** Jumps to slot [page] (coerced into range) without animation. See [scrollToSlot]. */
     public suspend fun scrollToPage(page: Int): Unit = onViewerThread {
         navigations++
+        turnTo(page, animate = false)
+    }
+
+    /** Shows slot [page], coerced into range, and completes the change of page with its reset of the pan and the zoom. */
+    private suspend fun turnTo(page: Int, animate: Boolean) {
         val target = page.coerceIn(0, (itemCount - 1).coerceAtLeast(0))
         leaveSelectionFor(target)
         park(target)
-        adapter?.scrollToPage(target)
+        when (val scroll = adapter) {
+            null -> Unit
+            is LazyListScrollAdapter -> showInStrip(scroll, StripPlace(target), animate)
+            else -> {
+                if (animate) scroll.animateScrollToPage(target) else scroll.scrollToPage(target)
+                scroll.landedSlot?.let(::land)
+            }
+        }
+    }
+
+    /** The page or the spread that a pager landed on last, by its first page. */
+    private var landedOn: KiteLocation? = null
+
+    /** Whether another page starts at fit again: [KiteZoomSpec.resetZoomOnPageChange] of the view. */
+    internal var resetsZoomOnTurn: Boolean = true
+
+    /** Notes where a pager appears, which is not a change of page: a zoom the host set before stays (#403). */
+    internal fun appearOn(slot: Int) {
+        landedOn = anchorAt(slot)
+    }
+
+    /**
+     * Takes the landing of a pager on [slot]: another page recentres the pan and, per spec, the zoom.
+     * It is compared by location and not by slot, because a chapter that lands moves the slot while
+     * the reader stays on the same content, and that must not cost them their zoom. A navigation
+     * calls it before it returns, so a zoom that the host sets next stays (#1324), and the pager
+     * calls it for a swipe.
+     */
+    internal fun land(slot: Int) {
+        val location = anchorAt(slot)
+        if (location != landedOn) {
+            landedOn = location
+            panOffset = Offset.Zero
+            if (resetsZoomOnTurn) resetZoom()
+        }
+        // A link to a place on the page shows that place at the top, as far as the pan goes (#433).
+        takeLandingPan()?.let { panOffset = it }
     }
 
     /** Animates to slot [page] (coerced into range). */
     public suspend fun animateScrollToPage(page: Int): Unit = onViewerThread {
         navigations++
-        val target = page.coerceIn(0, (itemCount - 1).coerceAtLeast(0))
-        leaveSelectionFor(target)
-        park(target)
-        adapter?.animateScrollToPage(target)
+        turnTo(page, animate = true)
     }
 
     /**
@@ -2260,26 +3058,10 @@ public class KiteDocViewState(
             toPage()
             return@onViewerThread
         }
-        // The zoom scales about the viewport's centre and the pan moves the result, so the top of
-        // the screen shows the strip at (centre + pan) / zoom above the centre, not at its top.
-        val centre = viewportSize.height / 2f
-        val shift = (centre + panOffset.y) / zoom - centre
-        val offset = ((y / page.displayHeight).coerceIn(0.0, 1.0) * length + shift).roundToInt()
         leaveSelectionFor(slot)
-        if (offset >= 0) {
-            park(slot, offsetPx = offset)
-            if (animate) continuous.animateScrollToPageOffset(slot, offset) else continuous.scrollToPageOffset(slot, offset)
-        } else {
-            // The place is nearer the top of its page than that, so the strip goes on into the page before.
-            park(slot)
-            if (animate) {
-                continuous.animateScrollToPageOffset(slot, 0)
-                continuous.animateScrollBy(offset.toFloat())
-            } else {
-                continuous.scrollToPageOffset(slot, 0)
-                continuous.scrollBy(offset.toFloat())
-            }
-        }
+        val within = ((y / page.displayHeight).coerceIn(0.0, 1.0) * length).toFloat()
+        park(slot, offsetPx = within.roundToInt())
+        showInStrip(continuous, StripPlace(slot, within), animate)
     }
 
     /** A height on a page that a link asks a pager to show at the top once it lands there (#433). */
@@ -2300,7 +3082,8 @@ public class KiteDocViewState(
      * viewport at the present zoom, inside the pan bounds, or null before the page has a place.
      */
     private fun panToShowAtTop(slot: Int, y: Double): Offset? {
-        val rect = pageGeometry[slot] ?: return null
+        // Where the pager will draw the page: just after a jump it has not drawn it there yet.
+        val rect = placeIn?.invoke(slot, viewportSize) ?: pageGeometry[slot] ?: return null
         val page = pageAt(slot) ?: return null
         if (page.displayHeight <= 0.0 || viewportSize == IntSize.Zero) return null
         val centre = viewportSize.height / 2f
@@ -2316,7 +3099,8 @@ public class KiteDocViewState(
      */
     private fun leaveSelectionFor(slot: Int) {
         val selected = selection
-        if (selected != null && selected.pageIndex != slot) clearSelection()
+        // A drag that turns the page goes on with its selection there (#1312).
+        if (selected != null && !selectionInProgress && selected.parts.none { it.pageIndex == slot }) clearSelection()
     }
 
     /**
@@ -2349,9 +3133,9 @@ public class KiteDocViewState(
             if (!animate && continuous != null) {
                 leaveSelectionFor(index)
                 park(index, offsetPx = offsetPx)
-                continuous.scrollToPageOffset(index, offsetPx)
+                showInStrip(continuous, StripPlace(index, within = offsetPx.toFloat()), animate = false)
             } else {
-                if (animate) animateSurvivingPublication(location, index) else scrollToPage(index)
+                if (animate) survivingPublication(location, index) { slot, move -> if (move) animateScrollToPage(slot) else scrollToPage(slot) } else scrollToPage(index)
                 if (adapter == null) pendingScrollOffset = offsetPx
             }
         } finally {
@@ -2360,18 +3144,19 @@ public class KiteDocViewState(
     }
 
     /**
-     * Animates to [index], the slot of [location]. A chapter that lands meanwhile publishes a new
-     * strip, and its correction snaps the container, which interrupts the animation with a
-     * cancellation that is not the caller's. The turn then goes on against the new strip, so a
-     * page turn while a book still lays out is not lost (#629).
+     * Lets [go] animate to [index], the slot of [location], as one navigation. A chapter that lands
+     * meanwhile publishes a new strip, and its correction snaps the container, which interrupts the
+     * animation with a cancellation that is not the caller's. The turn then goes on against the new
+     * strip, so a page turn while a book still lays out is not lost (#629). After some
+     * interruptions [go] is asked to jump, with false.
      */
-    private suspend fun animateSurvivingPublication(location: KiteLocation, index: Int) {
+    private suspend fun survivingPublication(location: KiteLocation, index: Int, go: suspend (slot: Int, animate: Boolean) -> Unit) {
         var slot = index
         repeat(INTERRUPTED_TURN_TRIES) {
             val corrections = publicationCorrections
             val mine = navigations + 1
             try {
-                animateScrollToPage(slot)
+                go(slot, true)
                 return
             } catch (interrupted: CancellationException) {
                 // The caller's own cancellation goes on up, and so does an interruption by a newer
@@ -2382,7 +3167,7 @@ public class KiteDocViewState(
                 slot = navigableSlot(location)
             }
         }
-        scrollToPage(slot)
+        go(slot, false)
     }
 
     /**
@@ -2409,7 +3194,208 @@ public class KiteDocViewState(
         scrollToLocation(position.location, animate = false, offsetPx = position.offsetPx)
     }
 
-    /** Jumps to a saved reading position, laying out only its chapter. */
+    /**
+     * Brings [hit] into view: a search hit, or the [KiteHighlight.hit] of a highlight (#1311). The
+     * view moves as little as it takes to show all of the hit with a small margin, along and across
+     * the pages, at the present zoom, and not at all while the hit shows. A hit on another page of a
+     * pager turns to it first, which resets the zoom as any turn does
+     * ([KiteZoomSpec.resetZoomOnPageChange]). A hit larger than the view shows from its start.
+     */
+    public suspend fun scrollTo(hit: KiteSearchHit, animate: Boolean = false): Unit = onViewerThread {
+        val location = hit.location ?: hit.pageIndex.takeIf { it >= 0 }?.let { document.locationOf(it) } ?: return@onViewerThread
+        val quads = hit.quads.map { it.normalized() }
+        if (quads.isEmpty()) scrollToLocation(location, animate, 0)
+        else reveal(
+            location,
+            KiteRectangle(quads.minOf { it.left }, quads.minOf { it.bottom }, quads.maxOf { it.right }, quads.maxOf { it.top }),
+            animate,
+        )
+    }
+
+    /**
+     * Brings [rect] of the page at [location] into view, as [scrollTo] does a search hit (#1311).
+     * [rect] is in the page's display space, as the quads of a hit and the rectangles of
+     * [displayRectToViewport] are.
+     */
+    public suspend fun scrollTo(location: KiteLocation, rect: KiteRectangle, animate: Boolean = false): Unit = onViewerThread {
+        reveal(location, rect.normalized(), animate)
+    }
+
+    private suspend fun reveal(location: KiteLocation, rect: KiteRectangle, animate: Boolean, fromPageTop: Boolean = false) {
+        navigationTarget = location
+        try {
+            prepareFor(location)
+            val slot = navigableSlot(location)
+            val page = pageAt(slot)
+            if (page == null || locationOf(slot) != location || !rect.left.isFinite() || !rect.top.isFinite() || !rect.right.isFinite() || !rect.bottom.isFinite()) {
+                scrollToLocation(location, animate, 0)
+                return
+            }
+            // The rectangle as shares of the page, which hold at any size.
+            val width = page.displayWidth.coerceAtLeast(1.0)
+            val height = page.displayHeight.coerceAtLeast(1.0)
+            val part = Rect(
+                (rect.left / width).coerceIn(0.0, 1.0).toFloat(), (rect.bottom / height).coerceIn(0.0, 1.0).toFloat(),
+                (rect.right / width).coerceIn(0.0, 1.0).toFloat(), (rect.top / height).coerceIn(0.0, 1.0).toFloat(),
+            )
+            if (adapter == null || viewportSize == IntSize.Zero) {
+                // No view has measured the page yet. One that is about to does so here.
+                scrollToPage(slot)
+                if (adapter == null || viewportSize == IntSize.Zero) {
+                    parkedReveal = ParkedReveal(location, part)
+                    return
+                }
+            }
+            suspend fun show(slot: Int, move: Boolean) {
+                navigations++
+                val list = adapter as? LazyListScrollAdapter
+                if (list != null) revealInStrip(list, slot, part, move, fromPageTop) else revealInPager(slot, part, move)
+            }
+            if (animate) survivingPublication(location, slot, ::show) else show(slot, false)
+        } finally {
+            navigationTarget = null
+        }
+    }
+
+    /** A part of the page at [location] that a navigation asked for before a view showed the document (#1311). */
+    private class ParkedReveal(val location: KiteLocation, val part: Rect)
+
+    private var parkedReveal: ParkedReveal? = null
+
+    /**
+     * Brings the part of a page that a navigation asked for before there was a view into the view
+     * that shows the page now. The view calls it from its measure, before the pages have theirs, so
+     * the first frame shows it.
+     */
+    internal fun revealParked() {
+        val parked = parkedReveal ?: return
+        if (adapter == null || viewportSize == IntSize.Zero) return
+        androidx.compose.runtime.snapshots.Snapshot.withoutReadObservation {
+            val slot = slotOf(parked.location)
+            val list = adapter as? LazyListScrollAdapter
+            // The strip has its padding and its direction here, and takes the part from its own measure.
+            parkedReveal = null
+            when {
+                slot == null -> Unit
+                list != null -> {
+                    val view = viewportSize
+                    val vertical = panAxes == PanAxes.XOnly
+                    val cross = if (vertical) view.width - stripPaddingPx.width else view.height - stripPaddingPx.height
+                    val limit = if (stripLengthLimitPx == Int.MAX_VALUE) Int.MAX_VALUE
+                    else (if (vertical) view.height - stripPaddingPx.height else view.width - stripPaddingPx.width).coerceAtLeast(1)
+                    val to = stripRevealOf(list, slot, parked.part, cross, limit, fromPageTop = true) ?: return@withoutReadObservation
+                    panOffset = clampPan(panOffset + to.pan, zoom)
+                    to.place?.let { requestInStrip(list, it) }
+                }
+                slot in ((adapter as? SpreadScrollAdapter)?.currentSpread ?: listOf(currentPage)) ->
+                    pagerRevealOf(slot, parked.part)?.let { panOffset = clampPan(panOffset + it, zoom) }
+            }
+        }
+    }
+
+    private suspend fun revealInPager(slot: Int, part: Rect, animate: Boolean) {
+        if (slot != currentPage) {
+            if (!canNavigate) return
+            turnTo(slot, animate)
+        }
+        panTo(clampPan(panOffset + (pagerRevealOf(slot, part) ?: return), zoom), animate)
+    }
+
+    /** How far the pan of a pager moves to show [part] of the page in [slot], or null before the page has a place. */
+    private fun pagerRevealOf(slot: Int, part: Rect): Offset? {
+        val place = placeIn?.invoke(slot, viewportSize) ?: pageGeometry[slot] ?: return null
+        val centre = Offset(viewportSize.width / 2f, viewportSize.height / 2f)
+        fun shown(x: Float, y: Float) = centre + (Offset(place.left + x * place.width, place.top + y * place.height) - centre) * zoom + panOffset
+        val from = shown(part.left, part.top)
+        val to = shown(part.right, part.bottom)
+        return Offset(
+            moveToShow(from.x, to.x, 0f, viewportSize.width.toFloat()),
+            moveToShow(from.y, to.y, 0f, viewportSize.height.toFloat()),
+        )
+    }
+
+    private suspend fun revealInStrip(list: LazyListScrollAdapter, slot: Int, part: Rect, animate: Boolean, fromPageTop: Boolean) {
+        val to = stripRevealOf(list, slot, part, stripCrossPx, stripLengthLimitPx, fromPageTop)
+        if (to == null) {
+            turnTo(slot, animate)
+            return
+        }
+        if (to.place != null) {
+            leaveSelectionFor(slot)
+            park(slot)
+            showInStrip(list, to.place, animate)
+        }
+        panTo(clampPan(panOffset + to.pan, zoom), animate)
+    }
+
+    /** What brings a part of a page into the view of a strip: the place to scroll to, or null for none, and the pan across. */
+    private class StripReveal(val place: StripPlace?, val pan: Offset)
+
+    /**
+     * What shows [part] of the page in [slot] in a strip whose slots are [cross] px across and no
+     * longer than [lengthLimit], or null before the strip has a size.
+     */
+    private fun stripRevealOf(list: LazyListScrollAdapter, slot: Int, part: Rect, cross: Int, lengthLimit: Int, fromPageTop: Boolean): StripReveal? {
+        val vertical = panAxes == PanAxes.XOnly
+        val aspect = pageAt(slot)?.let(::kitePageAspect) ?: return null
+        val length = if (cross > 0) stripSlotLength(vertical, aspect, cross, lengthLimit) else 0
+        if (length == 0 || viewportSize == IntSize.Zero) return null
+        val (from, to) = when {
+            vertical -> part.top to part.bottom
+            stripAdvancesLeft -> 1f - part.right to 1f - part.left
+            else -> part.left to part.right
+        }
+        val view = (if (vertical) viewportSize.height else viewportSize.width).toFloat()
+        val padding = list.paddingBefore.toFloat()
+        // Where the page starts in the view: where it is, or at the edge for a page out of sight.
+        val now = list.placeOf(slot)?.takeUnless { fromPageTop }?.let { shownStripPoint(it.start) }
+        val start = now ?: padding
+        val shownFrom = start + from * length * zoom
+        val move = moveToShow(shownFrom, start + to * length * zoom, padding, view - list.paddingAfter)
+        val place = if (now == null || move != 0f) StripPlace(slot, within = from * length, at = shownFrom + move) else null
+        // Across the strip the page sits in the middle, and the pan moves it.
+        val across = stripPageCross(vertical, aspect, cross, length)
+        val first = stripCrossStartPx + (cross - across) / 2f
+        val centre = (if (vertical) viewportSize.width else viewportSize.height) / 2f
+        val pan = if (vertical) panOffset.x else panOffset.y
+        fun shown(share: Float) = centre + (first + share * across - centre) * zoom + pan
+        val (left, right) = if (vertical) part.left to part.right else part.top to part.bottom
+        val aside = moveToShow(shown(left), shown(right), 0f, centre * 2f)
+        return StripReveal(place, if (vertical) Offset(aside, 0f) else Offset(0f, aside))
+    }
+
+    /**
+     * How far what shows [from] and [to] moves to lie inside [low]..[high] with a margin: 0 when it
+     * lies there now, and to the start of the room when it is larger than that.
+     */
+    private fun moveToShow(from: Float, to: Float, low: Float, high: Float): Float {
+        if (from >= low - 0.5f && to <= high + 0.5f) return 0f
+        val margin = (high - low) * REVEAL_MARGIN
+        val first = low + margin
+        val last = high - margin
+        val target = if (to - from > last - first) first else from.coerceIn(first, last - (to - from))
+        return target - from
+    }
+
+    private suspend fun panTo(pan: Offset, animate: Boolean) {
+        if ((pan - panOffset).getDistance() <= 0.5f) return
+        if (!animate) {
+            panBy(pan - panOffset)
+            return
+        }
+        val from = panOffset
+        var asked = from
+        animate(0f, 1f) { share, _ ->
+            val next = from + (pan - from) * share
+            panBy(next - asked)
+            asked = next
+        }
+    }
+
+    /**
+     * Jumps to a saved reading position, laying out only its chapter. A [KiteBookmark.Flow] shows
+     * its page from the top, and scrolls on as far as it takes to show the line of its letter.
+     */
     public suspend fun scrollTo(bookmark: KiteBookmark, animate: Boolean = false): Unit = onViewerThread {
         // Cover the locate window too: a publication during locate() must
         // already correct toward the bookmark's chapter, not the old slot.
@@ -2424,8 +3410,16 @@ public class KiteDocViewState(
             val top = if (bookmark is KiteBookmark.Flow && bookmark.fragment != null) {
                 withContext(kitepdfRasterDispatcher()) { runCatching { document.topOf(bookmark) }.getOrNull() }
             } else null
-            if (top == null) {
+            val line = if (top == null && bookmark is KiteBookmark.Flow && bookmark.charOffset > 0) lineOf(bookmark, location) else null
+            if (line != null) {
+                reveal(location, line, animate, fromPageTop = true)
+            } else if (top == null) {
+                val shown = currentPage
                 scrollTo(location, animate)
+                // A pager that shows the page already keeps the pan, which may be far down it (#1311).
+                if (bookmark is KiteBookmark.Flow && currentPage == shown && locationOf(shown) == location && adapter !is LazyListScrollAdapter) {
+                    panToShowAtTop(shown, 0.0)?.let { panTo(it, animate) }
+                }
             } else {
                 prepareFor(location)
                 scrollToPagePoint(navigableSlot(location), top, animate)
@@ -2434,6 +3428,15 @@ public class KiteDocViewState(
             navigationTarget = null
         }
     }
+
+    /** The rectangle of the letter that [bookmark] names on the page at [location], or null when the document does not say (#1311). */
+    private suspend fun lineOf(bookmark: KiteBookmark.Flow, location: KiteLocation): KiteRectangle? =
+        withContext(kitepdfRasterDispatcher()) {
+            runCatching {
+                val letter = document.textRangeOf(bookmark, bookmark.copy(charOffset = bookmark.charOffset + 1)) ?: return@runCatching null
+                document.locate(letter)?.hits?.firstOrNull { it.location == location }?.quads?.firstOrNull()?.normalized()
+            }.getOrNull()
+        }.also { backOnComposeThread() }
 
     private fun flowTarget(bookmark: KiteBookmark.Flow): KiteLocation =
         KiteLocation(bookmark.chapter.coerceIn(0, (document.chapterCount - 1).coerceAtLeast(0)), 0)
@@ -2570,11 +3573,11 @@ public class KiteDocViewState(
         val keyedSlot = if (captured != null) adapter.keyedSlot else -1
         val keyed = items.getOrNull(keyedSlot)
         val parkedLeading = if (adapter == null) pendingLeadingPage?.let { readerAnchorAt(it) } else null
-        val selected = selection?.let { it to (it.location ?: locationOf(it.pageIndex)) }
+        val selected = selection?.let { sel -> sel to sel.parts.map { it.location ?: locationOf(it.pageIndex) } }
 
         onChapterReady()
 
-        selected?.let { (sel, location) -> moveSelection(sel, location) }
+        selected?.let { (sel, locations) -> moveSelection(sel, locations) }
         val target = reader?.let { slotOf(it) } ?: return
         if (adapter == null) {
             pendingPage = target
@@ -2585,7 +3588,7 @@ public class KiteDocViewState(
         // A navigation in flight wins: its target goes to the leading edge, as the jump puts it.
         if (navigationTarget != null) {
             publicationCorrections++
-            adapter.requestSlot(target, ScrollAnchor(target))
+            showNow(adapter, target, 0)
             return
         }
         // Where the container's own key matching puts the reader: it finds the key of its anchor
@@ -2607,12 +3610,13 @@ public class KiteDocViewState(
     }
 
     /** Keeps the selection on its words after the strip changed, and tells the host (#350). */
-    private fun moveSelection(sel: KiteTextSelection, location: KiteLocation?) {
-        val moved = location?.let { indexOf(it) } ?: -1
+    private fun moveSelection(sel: KiteTextSelection, locations: List<KiteLocation?>) {
+        val slots = locations.map { location -> location?.let { indexOf(it) } ?: -1 }
         when {
-            moved < 0 -> clearSelection()
-            moved != sel.pageIndex -> {
-                val next = sel.copy(pageIndex = moved)
+            slots.any { it < 0 } -> clearSelection()
+            slots.indices.any { slots[it] != sel.parts[it].pageIndex } -> {
+                val parts = sel.parts.mapIndexed { i, part -> part.copy(pageIndex = slots[i]) }
+                val next = KiteTextSelection(slots[0], sel.start, sel.end, sel.text, sel.quads, sel.location, parts)
                 selection = next
                 onSelectionChange?.invoke(next)
             }
@@ -2752,7 +3756,13 @@ public class KiteDocViewState(
             return
         }
         pendingPage = slot
-        adapter.requestSlot(slot, ScrollAnchor(slot, offsetPx = -offsetPx))
+        showNow(adapter, slot, offsetPx)
+    }
+
+    /** Puts [slot] at the leading edge of the view, [offsetPx] past it in a strip, at the next measure. */
+    private fun showNow(adapter: KiteScrollAdapter, slot: Int, offsetPx: Int) {
+        if (adapter is LazyListScrollAdapter) requestInStrip(adapter, StripPlace(slot, within = offsetPx.toFloat()))
+        else adapter.requestSlot(slot, ScrollAnchor(slot))
     }
 
     /** Test-only: attach [adapter] as the paged adapter. */
@@ -2862,6 +3872,30 @@ public class KiteDocViewState(
     public companion object {
         private const val EPSILON = 0.001f
 
+        /** A slot of a strip that fits whole pages gets its new length one frame after the view does. */
+        private const val ALIGN_TRIES = 6
+
+        /** The share of the view that stays free around a place that a navigation brings into view. */
+        private const val REVEAL_MARGIN = 0.05f
+
+        /** How many pages Tab looks through for the next field: a form reads ahead that far, and a long book with one form does not hold the key up. */
+        private const val TAB_PAGES = 100
+
+        /** How many slots from the start a placeholder looks through for the shape of a page. */
+        private const val PLACEHOLDER_SEARCH = 32
+
+        /** How far a selection reaches from the page it starts on, which bounds the text that one drag holds (#1312). */
+        private const val SELECTION_PAGES = 200
+
+        /** How much nearer to an edge, as a part of the edge zone, a drag that starts in the zone goes before it scrolls. */
+        private const val PULL_SLACK = 0.25f
+
+        /** The full speed under a selection drag, in edge zones a second. */
+        private const val PULL_EDGES_PER_SECOND = 30f
+
+        /** How long a selection drag rests at an edge before the page of a pager turns, and between two turns. */
+        private const val PULL_REST_MS = 700L
+
         /**
          * How far a lazy container searches for a key it anchors on, in slots. Compose looks
          * within 100 slots of the old index (`LazyLayoutNearestRangeState`), and a landing that
@@ -2956,14 +3990,31 @@ public data class KitePageHit(
         KitePageHit(pageIndex, x, y, location)
 }
 
+/** The part of a [KiteTextSelection] on one page: its chars [start] to [end], inclusive, with their [text] and their [quads] (#1312). */
+public data class KiteTextSelectionPart(
+    /** The viewer slot when this selection was produced. Persist [location] instead. */
+    val pageIndex: Int,
+    val start: Int,
+    val end: Int,
+    val text: String,
+    val quads: List<KiteRectangle>,
+    /** Exact page in this layout, as [KiteTextSelection.location]. */
+    val location: KiteLocation? = null,
+)
+
 /**
- * A finalized or in-progress text selection on one page (cross-page
- * selection is out of scope). [start]/[end] are INCLUSIVE flattened char
- * indices into the page's [io.github.yuroyami.kitepdf.core.KiteStructuredText]
- * reading order; [text] is the range as a reader copies it
+ * A finalized or in-progress text selection, on one page or over several.
+ *
+ * [text] is the whole of it as a reader copies it
  * ([io.github.yuroyami.kitepdf.core.KiteStructuredText.copyText]): `\n\n`
- * between blocks, and a wrapped paragraph of a book as one line; [quads] are
- * display-space, one per line touched.
+ * between blocks, and a wrapped paragraph of a book as one line. A page break counts as the line
+ * break it falls on: a space inside a paragraph of a book, else `\n`.
+ *
+ * [parts] has one entry for each page with selected text, in reading order. [pageIndex], [start],
+ * [end], [quads] and [location] are those of the first part, so they describe all of a selection on
+ * one page. [start]/[end] are INCLUSIVE flattened char
+ * indices into that page's [io.github.yuroyami.kitepdf.core.KiteStructuredText]
+ * reading order; [quads] are display-space, one per line touched.
  */
 public data class KiteTextSelection(
     /** The viewer slot when this selection was produced. Persist [location] instead. */
@@ -2974,7 +4025,13 @@ public data class KiteTextSelection(
     val quads: List<io.github.yuroyami.kitepdf.core.KiteRectangle>,
     /** Exact page in this layout. A reflow changes both this coordinate and the quads. */
     val location: KiteLocation? = null,
+    /** The selection page by page, in reading order: never empty, and one entry for a selection on one page (#1312). */
+    val parts: List<KiteTextSelectionPart> = listOf(KiteTextSelectionPart(pageIndex, start, end, text, quads, location)),
 ) {
+    /** The constructor of a selection on one page. */
+    public constructor(pageIndex: Int, start: Int, end: Int, text: String, quads: List<KiteRectangle>, location: KiteLocation? = null) :
+        this(pageIndex, start, end, text, quads, location, listOf(KiteTextSelectionPart(pageIndex, start, end, text, quads, location)))
+
     /** Legacy constructor for callers that do not yet carry a location. */
     public constructor(pageIndex: Int, start: Int, end: Int, text: String, quads: List<KiteRectangle>) :
         this(pageIndex, start, end, text, quads, null)
@@ -2986,7 +4043,19 @@ public data class KiteTextSelection(
         end: Int = this.end,
         text: String = this.text,
         quads: List<KiteRectangle> = this.quads,
-    ): KiteTextSelection = KiteTextSelection(pageIndex, start, end, text, quads, location)
+    ): KiteTextSelection = copy(pageIndex, start, end, text, quads, location)
+
+    /** Keeps the copy signature from before [parts], and preserves the parts of a selection over several pages. */
+    public fun copy(
+        pageIndex: Int = this.pageIndex,
+        start: Int = this.start,
+        end: Int = this.end,
+        text: String = this.text,
+        quads: List<KiteRectangle> = this.quads,
+        location: KiteLocation? = this.location,
+    ): KiteTextSelection =
+        if (parts.size > 1) KiteTextSelection(pageIndex, start, end, text, quads, location, parts)
+        else KiteTextSelection(pageIndex, start, end, text, quads, location)
 }
 
 /**
@@ -3093,6 +4162,9 @@ internal interface KiteScrollAdapter {
     /** True when [slot] shows in the viewport now, and not only as a page composed ahead of it. */
     fun shows(slot: Int): Boolean = slot == currentPage
 
+    /** The slot a pager rests on, or the first page of the spread it rests on. Null for a layout with no turns. */
+    val landedSlot: Int? get() = null
+
     /** The slots that are at least partly in the viewport, in order (#901). */
     fun visibleSlots(): List<Int> = listOf(currentPage)
 
@@ -3126,8 +4198,25 @@ internal interface KiteScrollAdapter {
     fun expectSlot(slot: Int, leadingSlot: Int) {}
 }
 
-/** Continuous mode: "current" = the visible item whose centre is nearest the viewport centre. */
-internal class LazyListScrollAdapter(private val listState: LazyListState) : KiteScrollAdapter {
+/**
+ * Continuous mode. The current page is the first one of which at least half shows, or which fills
+ * half the view when it is longer than that: the page at the top of a view that shows several, and
+ * the page across the centre of a view of long pages. It used to be the page nearest the centre,
+ * while every navigation puts its page at the leading edge, so with several pages on screen a turn
+ * back went nowhere and a saved bookmark opened one page on (#1301, #1317).
+ *
+ * A navigation holds its page the current one until the strip moves, because at the end of the
+ * strip the page cannot get to the leading edge.
+ */
+internal class LazyListScrollAdapter(
+    private val listState: LazyListState,
+    /** The part of the list on screen when the view is zoomed, in px from the list's leading edge, or null for all of it. */
+    private val window: () -> ClosedFloatingPointRange<Float>? = { null },
+    /** What [paddingBefore] is until the list measures. */
+    private val openingPadding: Int = 0,
+    /** What [paddingAfter] is until the list measures. */
+    private val openingPaddingAfter: Int = 0,
+) : KiteScrollAdapter {
     override val isScrollInProgress: Boolean get() = listState.isScrollInProgress
 
     override fun shows(slot: Int): Boolean = listState.layoutInfo.visibleItemsInfo.any { it.index == slot }
@@ -3135,7 +4224,35 @@ internal class LazyListScrollAdapter(private val listState: LazyListState) : Kit
     // The list lays out items in its content padding and beyond the edge too; only those that reach into the viewport count.
     override fun visibleSlots(): List<Int> {
         val info = listState.layoutInfo
-        return info.visibleItemsInfo.filter { it.offset + it.size > info.viewportStartOffset && it.offset < info.viewportEndOffset }.map { it.index }
+        val part = window() ?: 0f..(info.viewportEndOffset - info.viewportStartOffset).toFloat()
+        return info.visibleItemsInfo.filter { shownLength(it, info, part) > 0f }.map { it.index }
+    }
+
+    /** How much of [item] lies in [part] of the list. */
+    private fun shownLength(item: androidx.compose.foundation.lazy.LazyListItemInfo, info: LazyListLayoutInfo, part: ClosedFloatingPointRange<Float>): Float {
+        val start = (item.offset - info.viewportStartOffset).toFloat()
+        return minOf(start + item.size, part.endInclusive) - maxOf(start, part.start)
+    }
+
+    /** The strip's padding before its first slot, on the scroll axis. */
+    val paddingBefore: Int
+        get() = listState.layoutInfo.let { if (it.viewportSize == IntSize.Zero) openingPadding else it.beforeContentPadding }
+
+    /** The strip's padding after its last slot, on the scroll axis. */
+    val paddingAfter: Int
+        get() = listState.layoutInfo.let { if (it.viewportSize == IntSize.Zero) openingPaddingAfter else it.afterContentPadding }
+
+    /** The first slot in the view and how far past its start the list stands. */
+    val standing: Pair<Int, Int> get() = listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset
+
+    /** False when the whole strip fits the list, so it has nowhere to scroll. */
+    val canScroll: Boolean get() = listState.canScrollForward || listState.canScrollBackward
+
+    /** The first slot that ends past [point], in px from the leading edge of the list, and how far past its own leading edge the point is. */
+    fun slotAt(point: Float): Pair<Int, Int>? {
+        val info = listState.layoutInfo
+        val item = info.visibleItemsInfo.firstOrNull { it.offset - info.viewportStartOffset + it.size > point + 0.5f } ?: return null
+        return item.index to (point - (item.offset - info.viewportStartOffset)).roundToInt().coerceAtLeast(0)
     }
 
     /** The length of the leading slot on the scroll axis, or null before the list has measured it. */
@@ -3153,9 +4270,24 @@ internal class LazyListScrollAdapter(private val listState: LazyListState) : Kit
     /** Scrolls the strip by [px], back toward its start when [px] is negative. Returns the distance it moved (#661). */
     suspend fun animateScrollBy(px: Float): Float = listState.animateScrollBy(px)
 
-    /** Jumps the strip by [px], back toward its start when [px] is negative. */
-    suspend fun scrollBy(px: Float) {
-        listState.scrollBy(px)
+    /** Moves the strip by [px] in this frame, back toward its start when [px] is negative, and returns the distance it moved. */
+    fun scrollNow(px: Float): Float = listState.dispatchRawDelta(px)
+
+    /** From where to where [slot] lies along the scroll axis in the list's own px, from the leading edge of the view, or null out of view. */
+    fun placeOf(slot: Int): ClosedFloatingPointRange<Float>? {
+        val info = listState.layoutInfo
+        val item = info.visibleItemsInfo.firstOrNull { it.index == slot } ?: return null
+        val start = (item.offset - info.viewportStartOffset).toFloat()
+        return start..start + item.size
+    }
+
+    /** The place of the slot at [point], in the list's own px as [placeOf] gives it, or of the nearest slot when [point] is between two. */
+    fun placeNearest(point: Float): ClosedFloatingPointRange<Float>? {
+        val info = listState.layoutInfo
+        val at = point + info.viewportStartOffset
+        val item = info.visibleItemsInfo.minByOrNull { maxOf(it.offset - at, at - (it.offset + it.size), 0f) } ?: return null
+        val start = (item.offset - info.viewportStartOffset).toFloat()
+        return start..start + item.size
     }
 
     /**
@@ -3182,16 +4314,68 @@ internal class LazyListScrollAdapter(private val listState: LazyListState) : Kit
     private var expected: Triple<Int, Int, LazyListLayoutInfo>? = null
 
     /**
-     * The slot nearest the viewport's centre. The list's layout changes on every scroll frame,
-     * and this changes only when another slot comes nearest, so a reader recomposes only then (#374).
+     * The page a navigation went to, which stays the current one while the list stands where it
+     * left it. [index] and [offset] are where that is, read at the first measure after it.
      */
-    private val centreSlot = androidx.compose.runtime.derivedStateOf {
+    private class Held(val slot: Int, val before: LazyListLayoutInfo?) {
+        var index: Int = -1
+        var offset: Int = 0
+    }
+
+    private var held by mutableStateOf<Held?>(null)
+
+    /** Makes [slot] the current page until the strip moves. */
+    fun hold(slot: Int) {
+        held = Held(slot, before = null)
+    }
+
+    /** Leaves the current page to where the strip stands. */
+    fun letGo() {
+        held = null
+    }
+
+    /**
+     * The page that is held while the list stands, or null once it moved. A resize can put that page
+     * out of view, and the resize back brings it in again, so it is not always the current one (#1041).
+     */
+    val heldPage: Int?
+        get() {
+            val held = held ?: return null
+            // Until the list measures again it still stands where the request found it.
+            if (listState.layoutInfo === held.before) return held.slot
+            if (held.index < 0) {
+                held.index = listState.firstVisibleItemIndex
+                held.offset = listState.firstVisibleItemScrollOffset
+            }
+            return held.slot.takeIf { listState.firstVisibleItemIndex == held.index && listState.firstVisibleItemScrollOffset == held.offset }
+        }
+
+    private fun heldSlot(info: LazyListLayoutInfo, part: ClosedFloatingPointRange<Float>): Int? {
+        val slot = heldPage ?: return null
+        if (info === held?.before) return slot
+        val item = info.visibleItemsInfo.firstOrNull { it.index == slot } ?: return null
+        return slot.takeIf { shownLength(item, info, part) > 0f }
+    }
+
+    /**
+     * The current page: the one across the centre of the view, or, where that one shows in full with
+     * others around it, the first that shows by half (#1301). The list's layout changes on every
+     * scroll frame, and this changes only when another page takes over, so a reader recomposes only
+     * then (#374).
+     */
+    private val shownSlot = androidx.compose.runtime.derivedStateOf {
         val info = listState.layoutInfo
         val visible = info.visibleItemsInfo
-        if (visible.isEmpty()) return@derivedStateOf listState.firstVisibleItemIndex
-        val viewportCentre = (info.viewportStartOffset + info.viewportEndOffset) / 2
-        visible.minByOrNull { abs((it.offset + it.size / 2) - viewportCentre) }?.index
-            ?: listState.firstVisibleItemIndex
+        if (visible.isEmpty()) return@derivedStateOf held?.slot ?: listState.firstVisibleItemIndex
+        val part = window() ?: 0f..(info.viewportEndOffset - info.viewportStartOffset).toFloat()
+        val length = part.endInclusive - part.start
+        heldSlot(info, part)?.let { return@derivedStateOf it }
+        fun share(item: androidx.compose.foundation.lazy.LazyListItemInfo): Float =
+            shownLength(item, info, part) / minOf(item.size.toFloat(), length).coerceAtLeast(1f)
+        val middle = (part.start + part.endInclusive) / 2f + info.viewportStartOffset
+        val central = visible.firstOrNull { it.offset + it.size > middle } ?: visible.last()
+        if (shownLength(central, info, part) < central.size - 0.5f) return@derivedStateOf central.index
+        visible.firstOrNull { share(it) >= 0.5f }?.index ?: central.index
     }
 
     override val currentPage: Int
@@ -3200,7 +4384,7 @@ internal class LazyListScrollAdapter(private val listState: LazyListState) : Kit
             // frame at most, and then it is dropped.
             requested?.let { (slot, before) -> if (listState.layoutInfo === before) return slot else requested = null }
             expected?.let { (slot, _, before) -> if (listState.layoutInfo === before) return slot else expected = null }
-            return centreSlot.value
+            return shownSlot.value
         }
 
     override val keyedSlot: Int get() = leadingPage
@@ -3215,18 +4399,34 @@ internal class LazyListScrollAdapter(private val listState: LazyListState) : Kit
         return ScrollAnchor(slot, offsetPx = item?.offset ?: -listState.firstVisibleItemScrollOffset)
     }
 
-    override fun requestSlot(slot: Int, anchor: ScrollAnchor) {
-        requested = slot to listState.layoutInfo
+    override fun requestSlot(slot: Int, anchor: ScrollAnchor) = requestPlace(slot, -anchor.offsetPx, slot)
+
+    /** Scrolls [offsetPx] past the leading edge of [slot] at the next measure, with [reader] the current page. */
+    fun requestPlace(slot: Int, offsetPx: Int, reader: Int, holds: Boolean = reader != slot || offsetPx <= 0) {
+        requested = reader to listState.layoutInfo
         expected = null
-        listState.requestScrollToItem(slot, -anchor.offsetPx)
+        // A long page that scrolls past the edge may leave the next one to be the current page.
+        held = if (holds) Held(reader, listState.layoutInfo) else null
+        listState.requestScrollToItem(slot, offsetPx)
     }
 
     override fun expectSlot(slot: Int, leadingSlot: Int) {
         expected = Triple(slot, leadingSlot, listState.layoutInfo)
+        // The strip renumbers its slots under the page a navigation went to.
+        val info = listState.layoutInfo
+        val part = window() ?: 0f..(info.viewportEndOffset - info.viewportStartOffset).toFloat()
+        held = if (heldSlot(info, part) != null) Held(slot, info) else null
     }
 
-    override suspend fun scrollToPage(page: Int) = listState.scrollToItem(page)
-    override suspend fun animateScrollToPage(page: Int) = listState.animateScrollToItem(page)
+    override suspend fun scrollToPage(page: Int) {
+        listState.scrollToItem(page)
+        hold(page)
+    }
+
+    override suspend fun animateScrollToPage(page: Int) {
+        listState.animateScrollToItem(page)
+        hold(page)
+    }
 }
 
 internal class PagerScrollAdapter(private val pagerState: PagerState) : KiteScrollAdapter {
@@ -3238,6 +4438,8 @@ internal class PagerScrollAdapter(private val pagerState: PagerState) : KiteScro
     override fun shows(slot: Int): Boolean = pagerState.layoutInfo.visiblePagesInfo.any { it.index == slot }
 
     override fun visibleSlots(): List<Int> = pagerState.visibleIndexes()
+
+    override val landedSlot: Int get() = pagerState.settledPage
 
     /** True while a finger drags the pager. A correction then keeps the page offset, so the drag goes on. */
     var dragging: Boolean = false
@@ -3343,6 +4545,11 @@ internal class SpreadScrollAdapter(
             turns--
         }
     }
+
+    override val landedSlot: Int get() = plans.current.firstPageOf(pagerState.settledPage)
+
+    /** The pages of the current spread. */
+    val currentSpread: List<Int> get() = plans.current.spreads.getOrNull(pagerState.currentPage)?.toList().orEmpty()
 
     /** The first page of the spread after or before the current one, or null at that end of the book. */
     fun neighbourSpreadPage(forward: Boolean): Int? {

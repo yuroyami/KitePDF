@@ -118,7 +118,133 @@ object GroupFixtures {
             ),
             budget = 0.005,
         ),
+    ) + lowerRight() + knockoutInMaskedGroup()
+
+    /**
+     * Paints in the lower right quarter of the page, inside boxes that a canvas may paint into a
+     * bitmap of their size: a soft mask that several paints share, a group that blends at half
+     * alpha, and a group nested in a knockout group (#1329, #1340).
+     */
+    fun lowerRight(): List<OracleFixture> = listOf(
+        // Four fills under one luminosity mask, a gray gradient from bottom to top.
+        oracleFixture(
+            "lower-right-shared-mask",
+            "/SM gs 1 0 0 rg 110 10 20 80 re f 130 10 20 80 re f 0 0 1 rg 150 10 20 80 re f 170 10 20 80 re f",
+            "/ExtGState << /SM << /SMask << /S /Luminosity /G 5 0 R >> >> >>",
+            listOf(gradientMask()),
+            budget = 0.005,
+        ),
+        // The same mask through a transfer function that squares it. mutool applies the function to the
+        // first paint after the gs operator only, where ISO 32000-1, 11.6.5.3 has it for every one, so
+        // each fill sets the state again.
+        oracleFixture(
+            "lower-right-shared-mask-transfer",
+            "/SM gs 1 0 0 rg 110 10 20 80 re f /SM gs 130 10 20 80 re f 0 0 1 rg /SM gs 150 10 20 80 re f /SM gs 170 10 20 80 re f",
+            "/ExtGState << /SM << /SMask << /S /Luminosity /G 5 0 R /TR << /FunctionType 2 /Domain [0 1] /C0 [0] /C1 [1] /N 2 >> >> >> >>",
+            listOf(gradientMask()),
+            budget = 0.005,
+        ),
+        // A shading with the sh operator over a Multiply paint in a non-isolated group at half alpha.
+        halfGroup("lower-right-group-shading", "/M gs 1 0.5 0.5 rg 110 10 80 80 re f /N gs q 110 10 40 80 re W n /G sh Q"),
+        // A shading pattern in the same group.
+        halfGroup("lower-right-group-pattern", "/M gs 1 0.5 0.5 rg 110 10 80 80 re f /N gs /Pattern cs /P scn 110 10 40 80 re f"),
+        maskedMultiply(isolated = false),
+        maskedMultiply(isolated = true),
+        // A shading in a group nested in a knockout group replaces the paint before it.
+        oracleFixture(
+            "lower-right-knockout-shading",
+            "0.8 1 0.8 rg 0 0 200 200 re f /Fm1 Do",
+            "/XObject << /Fm1 5 0 R >>",
+            listOf(
+                pdfStream(
+                    "1 0 0 rg 110 10 80 80 re f /H gs /Fm2 Do".toByteArray(),
+                    "/Type /XObject /Subtype /Form /BBox [0 0 200 200] /Group << /S /Transparency /I true /K true >> " +
+                        "/Resources << /ExtGState << /H << /ca 0.5 >> >> /XObject << /Fm2 6 0 R >> >>",
+                ),
+                pdfStream(
+                    "/G sh".toByteArray(),
+                    "/Type /XObject /Subtype /Form /BBox [120 20 180 80] /Group << /S /Transparency /I true >> /Resources << $COLOUR_GRADIENT >>",
+                ),
+            ),
+            budget = 0.005,
+        ),
     )
+
+    /**
+     * A light green page, then a group at half alpha that paints a square, and a blue one over it
+     * in Multiply under a gradient mask. The mask scales the paint, which still blends with the
+     * square, and with the page when the group is not [isolated] (ISO 32000-1, 11.3.5, 11.4.5 and
+     * 11.6.4.3, #1340).
+     */
+    fun maskedMultiply(isolated: Boolean): OracleFixture = oracleFixture(
+        if (isolated) "lower-right-isolated-masked-multiply" else "lower-right-masked-multiply",
+        "0.8 1 0.8 rg 0 0 200 200 re f /H gs /Fm1 Do",
+        "/ExtGState << /H << /ca 0.5 >> >> /XObject << /Fm1 5 0 R >>",
+        listOf(
+            pdfStream(
+                "/M gs 1 0.5 0.5 rg 110 10 80 80 re f /SM gs 0 0 1 rg 110 10 80 80 re f".toByteArray(),
+                "/Type /XObject /Subtype /Form /BBox [0 0 200 200] /Group << /S /Transparency /I $isolated >> " +
+                    "/Resources << /ExtGState << /M << /BM /Multiply >> /SM << /SMask << /S /Luminosity /G 6 0 R >> >> >> >>",
+            ),
+            gradientMask(),
+        ),
+        budget = 0.005,
+    )
+
+    /** A light green page, then a non-isolated group at half alpha that draws [content], with a Multiply state and a gradient. */
+    private fun halfGroup(name: String, content: String): OracleFixture = oracleFixture(
+        name,
+        "0.8 1 0.8 rg 0 0 200 200 re f /H gs /Fm1 Do",
+        "/ExtGState << /H << /ca 0.5 >> >> /XObject << /Fm1 5 0 R >>",
+        listOf(
+            pdfStream(
+                content.toByteArray(),
+                "/Type /XObject /Subtype /Form /BBox [0 0 200 200] /Group << /S /Transparency /I false >> " +
+                    "/Resources << /ExtGState << /M << /BM /Multiply >> /N << /BM /Normal >> >> $COLOUR_GRADIENT >>",
+            ),
+        ),
+        budget = 0.005,
+    )
+
+    /**
+     * A masked Multiply paint in a group nested in a knockout group, over a paint of that nested
+     * group: it blends with its own group's paint and not with the page.
+     */
+    private fun knockoutInMaskedGroup(): List<OracleFixture> = listOf(
+        oracleFixture(
+            "lower-right-knockout-masked-multiply",
+            "0.8 1 0.8 rg 0 0 200 200 re f /Fm1 Do",
+            "/XObject << /Fm1 5 0 R >>",
+            listOf(
+                pdfStream(
+                    "1 1 0 rg 110 10 80 80 re f /Fm2 Do".toByteArray(),
+                    "/Type /XObject /Subtype /Form /BBox [0 0 200 200] /Group << /S /Transparency /I true /K true >> /Resources << /XObject << /Fm2 7 0 R >> >>",
+                ),
+                gradientMask(),
+                pdfStream(
+                    "1 0.5 0.5 rg 120 20 60 60 re f /M gs /SM gs 0 0 1 rg 120 20 60 60 re f".toByteArray(),
+                    "/Type /XObject /Subtype /Form /BBox [120 20 180 80] /Group << /S /Transparency /I true >> " +
+                        "/Resources << /ExtGState << /M << /BM /Multiply >> /SM << /SMask << /S /Luminosity /G 6 0 R >> >> >> >>",
+                ),
+            ),
+            budget = 0.005,
+        ),
+    )
+
+    /** The group of a luminosity mask in the lower right quarter: black at the bottom, white at the top. */
+    private fun gradientMask(): ByteArray = pdfStream(
+        "/G sh".toByteArray(),
+        "/Type /XObject /Subtype /Form /BBox [110 10 190 90] /Group << /S /Transparency /CS /DeviceGray >> " +
+            "/Resources << /Shading << /G << /ShadingType 2 /ColorSpace /DeviceGray /Coords [0 20 0 80] /Extend [true true] " +
+            "/Function << /FunctionType 2 /Domain [0 1] /C0 [0] /C1 [1] /N 1 >> >> >> >>",
+    )
+
+    /** A gradient from red at the bottom to blue at the top. */
+    private const val COLOUR_GRADIENT_SHADING = "<< /ShadingType 2 /ColorSpace /DeviceRGB /Coords [0 20 0 80] /Extend [true true] " +
+        "/Function << /FunctionType 2 /Domain [0 1] /C0 [1 0 0] /C1 [0 0 1] /N 1 >> >>"
+
+    /** Resources that hold it as the shading /G and the pattern /P. */
+    private const val COLOUR_GRADIENT = "/Shading << /G $COLOUR_GRADIENT_SHADING >> /Pattern << /P << /PatternType 2 /Shading $COLOUR_GRADIENT_SHADING >> >>"
 
     /** A green page, then a group, [isolated] or not and painted at [alpha], whose yellow square blends in Multiply. */
     private fun isolation(name: String, isolated: Boolean, budget: Double, alpha: Double = 1.0): OracleFixture = oracleFixture(

@@ -1,6 +1,7 @@
 package io.github.yuroyami.kitepdf.skia
 
 import io.github.yuroyami.kitepdf.KitePDF
+import io.github.yuroyami.kitepdf.difftest.GroupFixtures
 import kotlin.test.Test
 import kotlin.test.assertTrue
 
@@ -61,5 +62,17 @@ class SkiaMaskedBlendTest {
         assertTrue(near(multiply, 0, 0, 128), "a half mask over Multiply gives $multiply")
         val normal = centre(page("", "/H gs 1 g 0 0 100 100 re f", half))
         assertTrue(near(normal, 128, 0, 128), "a half mask over Normal gives $normal")
+    }
+
+    @Test
+    fun a_masked_paint_in_a_group_keeps_its_blend_mode() {
+        // Its backdrop is the page under a non-isolated group, and the group's own paint in an
+        // isolated one (ISO 32000-1, 11.4.5). The mask left the paint in Normal there (#1340).
+        for ((isolated, expected) in listOf(false to Triple(0x6E, 0x84, 0x99), true to Triple(0x72, 0x85, 0xA6))) {
+            val image = PdfPageRasterizer.encodeToPng(KitePDF.open(GroupFixtures.maskedMultiply(isolated).bytes).pages[0], 1.0)
+            val p = javax.imageio.ImageIO.read(java.io.ByteArrayInputStream(image)).getRGB(150, 125)
+            val c = Triple((p shr 16) and 0xFF, (p shr 8) and 0xFF, p and 0xFF)
+            assertTrue(near(c, expected.first, expected.second, expected.third), "isolated=$isolated gives $c, not $expected")
+        }
     }
 }

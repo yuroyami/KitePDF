@@ -19,7 +19,7 @@ import org.jetbrains.skia.Image
 /**
  * Drives an [ImageComposeScene] until a condition holds, and fails the test when it never does.
  *
- * [KiteDocView] fades a freshly rasterized page in via `Crossfade`, so a page is not
+ * [KiteDocView] fades a freshly rasterized page in, so a page is not
  * fully opaque within the handful of frames a hard-cut raster used to need. This
  * driver advances the virtual frame clock (so the fade animates) and polls after
  * each frame until the condition holds. The frame-time cursor is monotonic across
@@ -73,6 +73,7 @@ internal class SceneTestDriver(
             }
             Thread.sleep(4)
             timeNanos += FRAME_NANOS
+            img.close()
             img = frame()
             frame++
         }
@@ -93,7 +94,7 @@ internal class SceneTestDriver(
         timeoutMs: Long = DEFAULT_TIMEOUT_MS,
         check: () -> Boolean,
     ) {
-        frame()
+        frame().close()
         val deadline = System.currentTimeMillis() + timeoutMs
         var frame = 0
         while (true) {
@@ -103,7 +104,7 @@ internal class SceneTestDriver(
             }
             Thread.sleep(4)
             timeNanos += FRAME_NANOS
-            frame()
+            frame().close()
             frame++
         }
     }
@@ -117,11 +118,16 @@ internal class SceneTestDriver(
         repeat(count) {
             Thread.sleep(4)
             timeNanos += FRAME_NANOS
+            img.close()
             img = frame()
         }
         return img
     }
 
+    /**
+     * Renders one frame. Its pixels are native memory, which the garbage collector does not feel, so
+     * whoever drops a frame closes it: a wait of thousands of frames held gigabytes otherwise.
+     */
     private fun frame(): Image {
         return onTestUiThread {
             val img = scene.render(timeNanos)

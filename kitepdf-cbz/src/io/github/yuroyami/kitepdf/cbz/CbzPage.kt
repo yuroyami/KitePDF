@@ -28,6 +28,8 @@ public class CbzPage internal constructor(
     private val imageIdentity: KiteImageIdentity = KiteImageIdentity(),
     /** What ComicInfo says of the page, and the language of the comic. */
     private val said: () -> Pair<CbzPageMetadata?, String?> = { null to null },
+    /** True for a comic in a [io.github.yuroyami.kitepdf.core.KiteByteSource], where reading the size may wait for a network. */
+    private val fromSource: Boolean = false,
 ) : KitePage {
 
     /** Stands in when neither the header nor a full decode yields a size. */
@@ -37,7 +39,7 @@ public class CbzPage internal constructor(
      * The size from the image header, which reads only the start of the entry, so a fling
      * through a comic does not inflate and check each scan to lay out its slot (#386).
      */
-    private val size: Pair<Int, Int> by lazy {
+    private val sizeRead = lazy {
         // A header that does not parse is a placeholder, never a failure of the comic (#760).
         // A photo turned by its EXIF orientation takes its upright size, as it draws upright (#826).
         fun dims(bytes: ByteArray) = runCatching { ImageDims.of(bytes) }.getOrNull()
@@ -46,6 +48,9 @@ public class CbzPage internal constructor(
             ?: readEntry()?.let { bytes -> dims(bytes) ?: runCatching { KiteImageData.fromEncodedImage(bytes) }.getOrNull()?.let { it.width to it.height } }
             ?: fallback
     }
+    private val size: Pair<Int, Int> by sizeRead
+
+    override val isSizeKnown: Boolean get() = !fromSource || sizeRead.isInitialized()
 
     override val displayWidth: Double get() = size.first.toDouble()
     override val displayHeight: Double get() = size.second.toDouble()

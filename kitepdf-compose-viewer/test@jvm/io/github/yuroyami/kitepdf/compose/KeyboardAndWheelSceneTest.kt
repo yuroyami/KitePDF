@@ -331,4 +331,51 @@ class KeyboardAndWheelSceneTest {
             driver.pumpUntilState { state.currentPage == 1 }
         }
     }
+
+    /** Two 200 x 300 pages with one text field on the first, at display y 40 to 80. */
+    private fun fieldPdf(): PdfDocument {
+        val bodies = listOf(
+            "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [5 0 R] >> >>",
+            "<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 /MediaBox [0 0 200 300] >>",
+            "<< /Type /Page /Parent 2 0 R /Resources << >> /Annots [5 0 R] >>",
+            "<< /Type /Page /Parent 2 0 R /Resources << >> >>",
+            "<< /Type /Annot /Subtype /Widget /FT /Tx /T (name) /V () /Rect [20 220 180 260] /DA (/Helv 12 Tf 0 g) >>",
+        )
+        return PdfDocument.open(pdfOf(bodies))
+    }
+
+    /** The caret leaves a field and the view keeps the focus, so the page keys go on working (#1308). */
+    @Test
+    fun page_keys_work_after_the_caret_leaves_a_field() {
+        for (leave in listOf("a click on the page", "Enter")) for (type in listOf(PointerType.Mouse, PointerType.Touch)) {
+            val document = fieldPdf()
+            val state = KiteDocViewState(document)
+            val scripts = object : io.github.yuroyami.kitepdf.PdfScriptHandler {
+                override val formState = io.github.yuroyami.kitepdf.PdfFormState(document)
+            }
+            fun press(scene: ImageComposeScene, at: Offset) {
+                scene.sendPointerEvent(PointerEventType.Press, at, type = type)
+                scene.sendPointerEvent(PointerEventType.Release, at, type = type)
+            }
+            ImageComposeScene(width = 200, height = 300, density = Density(1f)) {
+                KiteDocView(state = state, modifier = Modifier.fillMaxSize(), layout = KiteDocLayout.Paged(), scripts = scripts, zoomSpec = KiteZoomSpec(doubleTapEnabled = false))
+            }.use { scene ->
+                val driver = SceneTestDriver(scene)
+                driver.pumpUntilState { state.pageGeometry.isNotEmpty() }
+                driver.pumpFrames(5)
+                press(scene, Offset(100f, 60f))
+                driver.pumpUntilState { state.focusedField == "name" }
+                driver.pumpFrames(5)
+                if (leave == "Enter") key(scene, Key.Enter) else press(scene, Offset(100f, 200f))
+                driver.pumpUntilState { state.focusedField == null }
+                driver.pumpFrames(5)
+                key(scene, Key.PageDown)
+                try {
+                    driver.pumpUntilState { state.currentPage == 1 }
+                } catch (failure: Throwable) {
+                    throw AssertionError("$leave with $type: Page Down did not turn the page", failure)
+                }
+            }
+        }
+    }
 }

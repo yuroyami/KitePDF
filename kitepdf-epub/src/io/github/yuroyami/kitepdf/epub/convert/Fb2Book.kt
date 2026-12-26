@@ -31,14 +31,14 @@ internal object Fb2Book {
         zip.read(name)
     }.getOrNull()
 
-    private class Meta(var title: String = "Untitled", var lang: String = "en", var annotation: String? = null, var cover: String? = null)
+    private class Meta(var title: String = "Untitled", var lang: String? = null, var annotation: String? = null, var cover: String? = null)
 
     fun convert(bytes: ByteArray): ByteArray {
         val root = KiteXml.parse(TextEncoding.decode(bytes)).let { r -> if (local(r.tag) == "fictionbook") r else r.find("fictionbook") ?: r }
         val meta = Meta()
         root.child("description")?.child("title-info")?.let { info ->
             info.child("book-title")?.let { meta.title = textOf(it).trim().ifEmpty { meta.title } }
-            info.child("lang")?.let { meta.lang = textOf(it).trim().ifEmpty { meta.lang } }
+            info.child("lang")?.let { meta.lang = textOf(it).trim().ifEmpty { null } }
             info.child("annotation")?.let { meta.annotation = blocksOf(it) }
             info.child("coverpage")?.child("image")?.let { meta.cover = hrefOf(it)?.removePrefix("#") }
         }

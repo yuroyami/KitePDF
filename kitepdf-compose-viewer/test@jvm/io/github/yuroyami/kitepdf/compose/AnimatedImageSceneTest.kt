@@ -13,8 +13,15 @@ import io.github.yuroyami.kitepdf.cbz.CbzDocument
 import io.github.yuroyami.kitepdf.core.KiteDocument
 import io.github.yuroyami.kitepdf.epub.EpubDocument
 import io.github.yuroyami.kitepdf.epub.EpubSettings
+import java.awt.image.BufferedImage
+import java.io.ByteArrayOutputStream
 import java.util.Base64
+import javax.imageio.IIOImage
+import javax.imageio.ImageIO
 import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 /**
@@ -131,5 +138,78 @@ class AnimatedImageSceneTest {
     fun with_animation_off_both_show_their_first_frame() = forBothEffectOrders { queued ->
         staysStill(book(), queued)
         staysStill(comic(), queued)
+    }
+
+    /** A GIF of [frames] frames of [side] by [side] pixels, 100 ms each, that takes a moment to decode. */
+    private fun longGif(frames: Int, side: Int): ByteArray {
+        val out = ByteArrayOutputStream()
+        val writer = ImageIO.getImageWritersByFormatName("gif").next()
+        ImageIO.createImageOutputStream(out).use { stream ->
+            writer.output = stream
+            writer.prepareWriteSequence(null)
+            repeat(frames) { frame ->
+                val image = BufferedImage(side, side, BufferedImage.TYPE_INT_RGB)
+                for (y in 0 until side) for (x in 0 until side) image.setRGB(x, y, if ((x xor y) + frame and 32 == 0) 0xFF0000 else 0x00C800)
+                writer.writeToSequence(IIOImage(image, null, null), null)
+            }
+            writer.endWriteSequence()
+        }
+        writer.dispose()
+        return out.toByteArray()
+    }
+
+    @Test
+    fun a_page_that_leaves_while_its_frames_decode_keeps_none() = forBothEffectOrders { queued ->
+        val document = CbzDocument.open(storedZipOf(listOf("001.gif" to longGif(15, 1000), "002.webp" to webp, "003.webp" to webp, "004.webp" to webp, "005.webp" to webp)))
+        lateinit var state: KiteDocViewState
+        val (scene, driver) = drivenScene(200, 200, queued) {
+            state = rememberKiteDocViewState(document)
+            KiteDocView(state, Modifier.fillMaxSize(), layout = KiteDocLayout.Paged(offscreenPages = 0))
+        }
+        scene.use {
+            onTestUiThread { state.animateImages = false }
+            driver.pumpUntil { 0 in state.pageGeometry }
+            driver.pumpFrames(10)
+            val animation = onTestUiThread { state.pageAt(0)!!.animations.single() }
+            onTestUiThread { state.animateImages = true }
+            driver.pumpFrames(2)
+            assertFalse(animation.isPrepared, "the frames decoded before the page could leave, so this test shows nothing")
+            driver.runOnUi { state.scrollToPage(3) }
+            driver.pumpUntilState { 0 !in state.pageGeometry }
+            // Longer than the whole decode takes.
+            repeat(100) {
+                driver.pumpFrames(1)
+                Thread.sleep(10)
+            }
+            assertFalse(animation.isPrepared, "the page left, and its frames stay in memory")
+            assertEquals(0L, animation.frameBytes)
+        }
+    }
+
+    @Test
+    fun a_playing_page_shows_only_the_colours_of_its_frames() = forBothEffectOrders { queued ->
+        // Over black, so whatever lets the background through is darker than both frames (#1302).
+        val state = KiteDocViewState(comic())
+        val (scene, driver) = drivenScene(200, 200, queued) {
+            KiteDocView(state, Modifier.fillMaxSize(), layout = KiteDocLayout.Paged(), colors = KiteDocViewColors(viewportBackground = Color.Black))
+        }
+        scene.use {
+            onTestUiThread { state.animateImages = true }
+            driver.pumpUntil { pixels -> pixels.centre(state)?.isRed() == true }
+            driver.pumpUntil { pixels -> pixels.centre(state)?.isGreen() == true }
+            var frames = 0
+            var turns = 0
+            var last: Color? = null
+            while (turns < 4 && frames < 2_000) {
+                val shown = assertNotNull(driver.pumpFrames(1).toComposeImageBitmap().toPixelMap().centre(state))
+                val red = shown.red > 0.98f && shown.green < 0.02f
+                val green = shown.red < 0.02f && shown.green in 0.76f..0.8f
+                assertTrue(red || green, "frame $frames after $turns turns shows $shown, neither red nor green")
+                if (last != null && last != shown) turns++
+                last = shown
+                frames++
+            }
+            assertEquals(4, turns, "the page did not play")
+        }
     }
 }

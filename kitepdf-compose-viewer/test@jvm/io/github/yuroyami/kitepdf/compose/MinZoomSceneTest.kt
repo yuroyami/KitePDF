@@ -130,6 +130,9 @@ class MinZoomSceneTest {
                 driver.pumpUntilState { state.currentPage == 1 }
                 driver.pumpFrames(30)
                 assertEquals(1f, state.zoom, "the page turned to a zoom other than fit")
+                // The page fits, so the wheel turns it too, whatever the smallest zoom is (#1306).
+                scene.sendPointerEvent(PointerEventType.Scroll, Offset(100f, 100f), scrollDelta = Offset(0f, 1f), type = PointerType.Mouse)
+                driver.pumpUntilState { state.currentPage == 2 }
             }
         }
     }

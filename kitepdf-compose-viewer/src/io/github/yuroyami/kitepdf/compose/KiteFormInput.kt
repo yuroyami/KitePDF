@@ -8,6 +8,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -21,7 +22,16 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -37,6 +47,7 @@ import io.github.yuroyami.kitepdf.PdfScriptHandler
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -139,7 +150,8 @@ private fun FieldInput(
         } ?: selected?.freeText ?: selected?.unresolvedValues?.firstOrNull() else null
         KeystrokePipeline(face ?: scripts.formState.value(fieldName) ?: "")
     }
-    var value by remember { mutableStateOf(TextFieldValue(pipeline.screen, TextRange(pipeline.screen.length))) }
+    // The caret starts at the letter that the reader tapped, and at the end when no tap opened the field (#1305).
+    var value by remember { mutableStateOf(TextFieldValue(pipeline.screen, TextRange(state.takeCaretMove(pipeline.screen.length) ?: pipeline.screen.length))) }
     var hadFocus by remember { mutableStateOf(false) }
     val typed = remember { Channel<Unit>(Channel.CONFLATED) }
     var inFlight by remember { mutableStateOf<InputKeystroke?>(null) }
@@ -147,6 +159,20 @@ private fun FieldInput(
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(Unit) { if (current()) requester.requestFocus() }
+
+    // The form layer draws the caret and the selection, since the input itself has no colour (#1305).
+    SideEffect { if (current()) state.fieldSelection = value.selection }
+    LaunchedEffect(state.caretMove) {
+        if (current()) state.takeCaretMove(value.text.length)?.let { value = TextFieldValue(value.text, TextRange(it)) }
+    }
+    LaunchedEffect(value.text, value.selection, state.caretMove) {
+        state.caretShown = true
+        while (true) {
+            delay(CARET_BLINK_MILLIS)
+            backOnComposeThread()
+            state.caretShown = !state.caretShown
+        }
+    }
 
     DisposableEffect(state, session) {
         val capture: (KiteDocViewState.ChoiceSession) -> (suspend () -> Unit)? = capture@{ target ->
@@ -250,7 +276,7 @@ private fun FieldInput(
             .semantics { contentDescription = label }
             .alpha(0f)
             .focusRequester(requester)
-            .onPreviewKeyEvent { current() && state.choiceKeyHandler?.invoke(it) == true }
+            .onPreviewKeyEvent { current() && (state.choiceKeyHandler?.invoke(it) == true || goesToNextField(state, it)) }
             .onFocusChanged { focus ->
                 // The first event comes when the input attaches, before the request above lands,
                 // and it says "not focused". Only a field that had the caret can lose it (#356).
@@ -258,10 +284,30 @@ private fun FieldInput(
                 if (focus.isFocused) {
                     hadFocus = true
                 } else if (hadFocus && state.focusedField == fieldName) {
-                    state.blurFocusedField()
+                    state.blurWithoutFocus()
                 }
             },
     )
+}
+
+/** The insertion point that the last tap asked for, in a text of [length], once. */
+private fun KiteDocViewState.takeCaretMove(length: Int): Int? {
+    val move = caretMove ?: return null
+    caretMove = null
+    return move.offset.coerceIn(0, length)
+}
+
+/** How long the caret shows and hides, as a platform text field does. */
+private const val CARET_BLINK_MILLIS = 500L
+
+/**
+ * Tab goes to the next field and Shift with Tab to the one before it, as in a list or a choice
+ * field (#1318). A tab is never typed, also in a field of several lines, as in a browser.
+ */
+private fun goesToNextField(state: KiteDocViewState, event: KeyEvent): Boolean {
+    if (event.key != Key.Tab || event.isCtrlPressed || event.isAltPressed || event.isMetaPressed) return false
+    if (event.type == KeyEventType.KeyDown) state.focusNextFormField(backwards = event.isShiftPressed)
+    return true
 }
 
 /**

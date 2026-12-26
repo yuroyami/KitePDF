@@ -5,17 +5,25 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.withFrameMillis
 import io.github.yuroyami.kitepdf.PdfAction
 import io.github.yuroyami.kitepdf.PdfAnnotation
 import io.github.yuroyami.kitepdf.PdfDocument
 import io.github.yuroyami.kitepdf.PdfChoiceSelection
+import io.github.yuroyami.kitepdf.PdfFieldText
 import io.github.yuroyami.kitepdf.PdfFormField
 import io.github.yuroyami.kitepdf.PdfPage
 import io.github.yuroyami.kitepdf.PdfScriptHandler
 import io.github.yuroyami.kitepdf.core.KitePage
+import io.github.yuroyami.kitepdf.core.render.KiteCanvas
+import io.github.yuroyami.kitepdf.core.render.RgbColor
 import io.github.yuroyami.kitecanvas.vector.KiteMatrix
+import io.github.yuroyami.kitecanvas.vector.KitePath
 import kotlin.coroutines.ContinuationInterceptor
 import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.math.floor
@@ -60,6 +68,10 @@ internal fun Modifier.kiteFormLayer(
     fonts: Array<HostFontWatch?> = arrayOfNulls(1),
     /** False to draw field text through Compose's text, as a browser does. See [KiteDocViewState.hostTextOffMain]. */
     hostLines: Boolean = hostTextAnyThread,
+    /** The text field of this page that has the caret, read in the draw (#1305). */
+    edited: () -> EditedField? = { null },
+    /** The wash over the letters that are selected in [edited]. */
+    selectionColor: Color = Color.Transparent,
 ): Modifier {
     if (scripts == null || page !is PdfPage) return this
     return drawWithContent {
@@ -76,13 +88,38 @@ internal fun Modifier.kiteFormLayer(
         )
         val canvas = theme?.wrap(base) ?: base
         failure.guard("form layer") {
+            val field = edited()
             page.renderAnnotationsTo(canvas, deviceCtm, scripts.formState) {
-                it.subtype == PdfAnnotation.Subtype.Widget
+                it.subtype == PdfAnnotation.Subtype.Widget && it !== field?.text?.annotation
+            }
+            if (field != null) {
+                field.text.renderTo(canvas, deviceCtm)
+                for (box in field.text.boxesOf(field.selection.min, field.selection.max)) {
+                    val area = displayRectOf(page, box)
+                    drawRect(selectionColor, area.topLeft * scale.toFloat(), area.size * scale.toFloat())
+                }
+                if (field.caretShown) canvas.drawCaret(displayRectOf(page, field.text.caretAt(field.selection.end)), scale, 1.dp.toPx(), field.text.color)
             }
             // Read in the draw, so a font that lands for characters drawn as boxes draws the fields again (#595).
             fonts[0] = base.hostFontWatch()?.takeUnless { it.stale }
         }
     }
+}
+
+/** What the form layer draws of the text field with the caret: where its letters are, and what is selected in it. */
+internal class EditedField(val text: PdfFieldText, val selection: TextRange, val caretShown: Boolean)
+
+/** Draws the caret of a text field, [width] pixels wide, along [line] of the page's display space, in the colour of the text. */
+private fun KiteCanvas.drawCaret(line: Rect, scale: Double, width: Float, color: RgbColor) {
+    val half = width.coerceAtLeast(1f) / 2.0
+    // The line is upright, or lies flat in a field that is turned by 90 degrees.
+    val flat = line.width > line.height
+    val x = if (flat) line.left * scale else line.center.x * scale - half
+    val y = if (flat) line.center.y * scale - half else line.top * scale
+    val path = KitePath.Builder().apply {
+        rectangle(x, y, if (flat) line.width * scale else half * 2, if (flat) half * 2 else line.height * scale)
+    }.build()
+    fillPath(path, KiteMatrix.IDENTITY, color, evenOdd = false)
 }
 
 /**
@@ -245,7 +282,11 @@ internal fun handleWidgetTap(
     }
     val inputBox = target.widget.rect?.let { KiteDocViewState.WidgetBox(hit.pageIndex, displayRectOf(page, it)) }
     when (field.type) {
-        PdfFormField.FieldType.Text -> state.focusField(name, target.widgetIndex, inputBox)
+        // The insertion point goes to the letter under the finger, also in the field that has the caret (#1305).
+        PdfFormField.FieldType.Text -> {
+            state.focusField(name, target.widgetIndex, inputBox)
+            state.moveCaretTo(page, hit.pageIndex, hit.x, hit.y)
+        }
         // A choice opens its own control. Only Combo + Edit takes the text keyboard
         // (ISO 32000-1, 12.7.4.4, Table 229).
         PdfFormField.FieldType.Choice -> {
@@ -276,7 +317,7 @@ internal fun handleWidgetTap(
 }
 
 /** [rect], in [page]'s own space, as a rectangle in its display space: y down, from the page's top-left. */
-private fun displayRectOf(page: KitePage, rect: io.github.yuroyami.kitepdf.core.KiteRectangle): androidx.compose.ui.geometry.Rect {
+private fun displayRectOf(page: KitePage, rect: io.github.yuroyami.kitepdf.core.KiteRectangle): Rect {
     val toDisplay = page.displayToDeviceBase()
     val corners = listOf(
         toDisplay.transformPoint(rect.left, rect.bottom),
@@ -284,7 +325,7 @@ private fun displayRectOf(page: KitePage, rect: io.github.yuroyami.kitepdf.core.
         toDisplay.transformPoint(rect.left, rect.top),
         toDisplay.transformPoint(rect.right, rect.bottom),
     )
-    return androidx.compose.ui.geometry.Rect(
+    return Rect(
         corners.minOf { it.first }.toFloat(),
         corners.minOf { it.second }.toFloat(),
         corners.maxOf { it.first }.toFloat(),

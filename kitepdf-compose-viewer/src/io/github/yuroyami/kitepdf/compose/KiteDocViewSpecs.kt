@@ -7,6 +7,8 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.rotate
+import io.github.yuroyami.kitepdf.PageLayout
+import io.github.yuroyami.kitepdf.PdfDocument
 import io.github.yuroyami.kitepdf.core.render.ReaderTheme
 
 /**
@@ -48,6 +50,12 @@ public sealed interface KiteDocLayout {
          * [KiteRenderSpec.Vectorized] mode, or with no cache, nothing is drawn ahead.
          */
         val prefetchPages: Int = 1,
+        /**
+         * Puts page N+1 to the LEFT of page N in a horizontal strip, for a right-to-left book. The
+         * direction is the book's, not the app's, as in [Paged]: false puts page N+1 to the right
+         * in a right-to-left app too (#1238). A vertical strip always runs down and ignores it.
+         */
+        val reverseLayout: Boolean = false,
     ) : KiteDocLayout {
         init {
             require(prefetchPages >= 0) { "prefetchPages must be >= 0 (was $prefetchPages)" }
@@ -110,6 +118,11 @@ public sealed interface KiteDocLayout {
      * nothing from it. Spreads pair the pages of the whole book, so a book shows
      * a chapter placeholder until every chapter is laid out.
      *
+     * With [fit] [KitePageFit.PAGE], the whole of both pages shows. With [KitePageFit.WIDTH], the
+     * two pages fill the width together, and a page that centres alone fills it by itself. A spread
+     * taller than the view then starts at its top, and the reader drags or turns the wheel down
+     * through it, as in [Paged] (#1239).
+     *
      * @property firstPageAlone shows the first page alone, as a printed book
      *   shows its cover, and pairs the pages after it.
      */
@@ -119,6 +132,8 @@ public sealed interface KiteDocLayout {
         val offscreenPages: Int = 1,
         val reverseLayout: Boolean = false,
         val firstPageAlone: Boolean = false,
+        /** How each spread fits the viewport: whole, or across the width with the rest a pan away. See [spreadFor]. */
+        val fit: KitePageFit = KitePageFit.PAGE,
     ) : KiteDocLayout {
         init {
             require(offscreenPages >= 0) { "offscreenPages must be >= 0 (was $offscreenPages)" }
@@ -146,13 +161,22 @@ public sealed interface KiteDocLayout {
         public fun pagedFor(document: io.github.yuroyami.kitepdf.core.KiteDocument): Paged =
             Paged(reverseLayout = document.metadata.rightToLeft)
 
+        /** Two-page spreads that follow the document's page-progression direction, as [pagedFor] does (#1239). */
+        public fun spreadFor(document: io.github.yuroyami.kitepdf.core.KiteDocument): Spread =
+            Spread(reverseLayout = document.metadata.rightToLeft)
+
         /**
          * The layout that [document] asks for. An EPUB book whose `rendition:flow` is
          * `scrolled-continuous` reads as one [Continuous] strip, and one that is `scrolled-doc`
          * reads in a [Paged] pager whose chapters each fit the width and scroll down (EPUB 3.3,
          * #505). `EpubSettings.scrolled` false keeps such a book
          * in pages. A roll reads as a [Continuous] strip whose pages fill the width with no gap
-         * between them (EPUB 3.4, #506). Every other document gets [pagedFor].
+         * between them (EPUB 3.4, #506).
+         *
+         * A PDF asks with its `/PageLayout` (ISO 32000-1 table 28, #1239): `OneColumn` reads as a
+         * [Continuous] strip, and `TwoPageLeft` and `TwoPageRight` as [spreadFor]. So do
+         * `TwoColumnLeft` and `TwoColumnRight`, whose strip of spreads the viewer does not have.
+         * Every other document gets [pagedFor].
          */
         public fun forDocument(document: io.github.yuroyami.kitepdf.core.KiteDocument): KiteDocLayout {
             // The document says which flow, with the settings it was opened with (#693).
@@ -160,13 +184,19 @@ public sealed interface KiteDocLayout {
                 io.github.yuroyami.kitepdf.core.KiteReadingFlow.ROLL,
                 io.github.yuroyami.kitepdf.core.KiteReadingFlow.SCROLLED_CONTINUOUS -> Continuous()
                 io.github.yuroyami.kitepdf.core.KiteReadingFlow.SCROLLED_DOC -> pagedFor(document).copy(fit = KitePageFit.WIDTH)
-                io.github.yuroyami.kitepdf.core.KiteReadingFlow.PAGED -> pagedFor(document)
+                io.github.yuroyami.kitepdf.core.KiteReadingFlow.PAGED ->
+                    when ((document as? PdfDocument)?.let { pdf -> runCatching { pdf.pageLayout }.getOrNull() }) {
+                        PageLayout.OneColumn -> Continuous()
+                        PageLayout.TwoPageLeft, PageLayout.TwoPageRight,
+                        PageLayout.TwoColumnLeft, PageLayout.TwoColumnRight -> spreadFor(document)
+                        else -> pagedFor(document)
+                    }
             }
         }
     }
 }
 
-/** How a [KiteDocLayout.Paged] pager or a [KiteDocLayout.Continuous] strip fits each page into the viewport. */
+/** How a [KiteDocLayout.Paged] pager, a [KiteDocLayout.Spread] pager or a [KiteDocLayout.Continuous] strip fits each page into the viewport. */
 public enum class KitePageFit {
     /**
      * The whole page shows. In a pager it is centred, with bands on the sides it does not fill.
@@ -178,7 +208,8 @@ public enum class KitePageFit {
     /**
      * The page fills the width. In a pager, a page taller than the viewport starts at its top,
      * and the reader drags or turns the wheel down through it; a drag sideways past its edge
-     * turns it. A shorter page shows centred. This is how a scrolled EPUB chapter reads (#505).
+     * turns it. A shorter page shows centred. The two pages of a spread fill the width together
+     * (#1239). This is how a scrolled EPUB chapter reads (#505).
      * In a strip, the pages fill the cross axis at their own aspect ratio, and the strip scrolls
      * through them.
      */

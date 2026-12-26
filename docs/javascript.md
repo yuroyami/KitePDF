@@ -205,7 +205,7 @@ With a handler, a tap on a form field does what it does in a desktop viewer:
 
 - A push button runs its press and release scripts.
 - A check box or a radio button changes the value of the form.
-- A text field takes the cursor and opens the keyboard. Each character that the reader types goes through the keystroke script of the field first, so a field for digits refuses a letter. When the reader leaves the field, the viewer runs validate, then calculate, then format, and the field shows the formatted text. While the field has the cursor, it shows the value the reader edits.
+- A text field takes the cursor and opens the keyboard. The cursor and the selection show in the field, and a tap puts the cursor at the letter it hits. Each character that the reader types goes through the keystroke script of the field first, so a field for digits refuses a letter. When the reader leaves the field, the viewer runs validate, then calculate, then format, and the field shows the formatted text. While the field has the cursor, it shows the value the reader edits. The viewer brings the field into view, and keeps it in view when your app makes the viewer lower for a keyboard, for example with `Modifier.imePadding()`.
 
 The viewer shows a typed character at once. When the keystroke script refuses it, the field goes back to its earlier text.
 
@@ -217,7 +217,9 @@ A choice field uses the control that its PDF flags ask for (ISO 32000-1, 12.7.4.
 - An editable combo box also takes typed text, and shows the options whose labels match.
 - A list box shows its rows in the field. In a list box with multiple selection, a tap selects or clears one row and keeps the other rows. With `CommitOnSelChange`, each change commits at once. Otherwise the selection commits when the reader leaves the list or presses Enter.
 
-On a keyboard, the arrow keys, Home and End move through the options. Space selects or clears the current row. Enter accepts the selection and Escape discards it. Tab and Shift+Tab move to the next and the previous editable form field. A screen reader hears whether each option is selected.
+On a keyboard, the arrow keys, Home and End move through the options. Space selects or clears the current row. Enter accepts the selection and Escape discards it. A screen reader hears whether each option is selected.
+
+Tab and Shift+Tab move from a text field or a choice field to the next and the previous one, in the order of the page's `/Annots` array, and on to other pages. They pass over read-only fields, check boxes, radio buttons and buttons.
 
 ### Choice fields in code
 

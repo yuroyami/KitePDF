@@ -1,10 +1,13 @@
 package io.github.yuroyami.kitepdf.media
 
 import io.github.yuroyami.kiteplayer.Backends
+import io.github.yuroyami.kiteplayer.KeyframeChoice
 import io.github.yuroyami.kiteplayer.KitePlayer
 import io.github.yuroyami.kiteplayer.LatencyQuality
+import io.github.yuroyami.kiteplayer.MediaItem
 import io.github.yuroyami.kiteplayer.MonotonicClock
 import io.github.yuroyami.kiteplayer.PlayerConfig
+import io.github.yuroyami.kiteplayer.Pts
 import io.github.yuroyami.kiteplayer.ffmpeg.KiteFFmpegMediaBackend
 import io.github.yuroyami.kiteplayer.spi.AudioFormat
 import io.github.yuroyami.kiteplayer.spi.AudioRenderCallback
@@ -12,7 +15,10 @@ import io.github.yuroyami.kiteplayer.spi.AudioSink
 import io.github.yuroyami.kiteplayer.spi.AudioSinkBuffer
 import io.github.yuroyami.kiteplayer.spi.AudioSinkEvent
 import io.github.yuroyami.kiteplayer.spi.AudioSinkFactory
+import io.github.yuroyami.kiteplayer.spi.BackendSession
+import io.github.yuroyami.kiteplayer.spi.MediaBackend
 import io.github.yuroyami.kiteplayer.spi.OutputBackend
+import io.github.yuroyami.kiteplayer.spi.PlayerMediaSource
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 
@@ -29,6 +35,32 @@ internal object SilentPlayers {
      * sample, and a player on it stays at the position it opened or sought to.
      */
     fun realTime(): KitePlayer = KitePlayer.create(PlayerConfig(backends = Backends(KiteFFmpegMediaBackend(), SilentOutput(::RealTimeSink))))
+
+    /** [realTime] on a source that answers a seek with [seek], such as one that waits, or one that cannot seek. */
+    fun seeking(seek: suspend () -> Unit): KitePlayer =
+        KitePlayer.create(PlayerConfig(backends = Backends(SeekingBackend(KiteFFmpegMediaBackend(), seek), SilentOutput(::RealTimeSink))))
+}
+
+/** The media of [inner], whose every seek runs [seek] first. */
+private class SeekingBackend(private val inner: MediaBackend, private val seek: suspend () -> Unit) : MediaBackend by inner {
+    override suspend fun open(item: MediaItem): BackendSession {
+        val session = inner.open(item)
+        val media = session.source
+        val gated = object : PlayerMediaSource by media {
+            override suspend fun seekToKeyframe(target: Pts): Pts? {
+                seek()
+                return media.seekToKeyframe(target)
+            }
+
+            override suspend fun seekToKeyframe(target: Pts, choice: KeyframeChoice): Pts? {
+                seek()
+                return media.seekToKeyframe(target, choice)
+            }
+        }
+        return object : BackendSession by session {
+            override val source: PlayerMediaSource = gated
+        }
+    }
 }
 
 private class SilentOutput(private val sink: () -> AudioSink) : OutputBackend {

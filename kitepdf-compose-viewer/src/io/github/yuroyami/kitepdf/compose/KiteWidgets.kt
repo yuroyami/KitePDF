@@ -9,6 +9,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -19,16 +21,20 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -49,6 +55,8 @@ import io.github.yuroyami.kitepdf.core.KitePage
 import io.github.yuroyami.kitepdf.core.KiteDocument
 import io.github.yuroyami.kitepdf.core.KiteOutlineItem
 import kotlin.math.roundToInt
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /*
@@ -166,9 +174,13 @@ private fun ChevronButton(
 /**
  * Horizontal strip of tappable page thumbnails; the current page is outlined.
  * Tapping a thumbnail animates the [KiteDocView] sharing this [state] to that page.
+ * The strip shows the current page when it first shows, and scrolls to it when the page changes,
+ * unless the reader is scrolling the strip at that moment (#1319).
  *
  * Thumbnails rasterize lazily at strip resolution (cheap), independently of
  * the main view's rasters.
+ *
+ * @param listState the scroll position of the strip, for an app that scrolls it by itself.
  */
 @Composable
 public fun KiteThumbnailStrip(
@@ -179,11 +191,12 @@ public fun KiteThumbnailStrip(
     contentPadding: PaddingValues = PaddingValues(8.dp),
     selectedBorderColor: Color = Color(0xFF4A90D9),
     pageBackground: Color = Color.White,
+    listState: LazyListState = rememberLazyListState(),
 ) {
     // A new state gets a new strip, cache and rasterizer and all, so nothing of the old document
     // stays reachable from it (#684), as KiteDocView keys its layouts.
     key(state) {
-        ThumbnailStripContent(state, modifier, thumbnailHeight, spacing, contentPadding, selectedBorderColor, pageBackground)
+        ThumbnailStripContent(state, modifier, thumbnailHeight, spacing, contentPadding, selectedBorderColor, pageBackground, listState)
     }
 }
 
@@ -196,6 +209,7 @@ private fun ThumbnailStripContent(
     contentPadding: PaddingValues,
     selectedBorderColor: Color,
     pageBackground: Color,
+    listState: LazyListState,
 ) {
     val rasterizer = rememberKitePageRasterizer().also { it.textOffMain = state.hostTextOffMain }
     val scope = rememberCoroutineScope()
@@ -206,14 +220,30 @@ private fun ThumbnailStripContent(
     val thumbnails = remember(state, state.viewerDecorator) { PageBitmapCache(THUMBNAIL_CACHE_BYTES) }
     val strings = LocalKiteViewerStrings.current
 
+    LaunchedEffect(state, listState) {
+        var shown = false
+        // By the page and not by its slot, which a chapter landing before the page moves.
+        snapshotFlow { state.items.getOrNull(state.currentPage)?.key }.collectLatest { key ->
+            if (key == null) return@collectLatest
+            snapshotFlow { listState.layoutInfo.totalItemsCount > state.currentPage && listState.layoutInfo.visibleItemsInfo.isNotEmpty() }.first { it }
+            backOnComposeThread()
+            // The scroll to the page before this one has ended, so a scroll that runs is the reader's.
+            if (shown && listState.isScrollInProgress) return@collectLatest
+            listState.show(state.currentPage, animate = shown)
+            shown = true
+        }
+    }
+
     LazyRow(
         modifier = modifier,
+        state = listState,
         horizontalArrangement = Arrangement.spacedBy(spacing),
         contentPadding = contentPadding,
     ) {
         items(count = state.itemCount, key = { state.items[it].key }) { index ->
             val page = state.pageAt(index)
             val aspect = if (page != null) kitePageAspect(page) else state.placeholderAspect()
+            if (page == null) LaunchedEffect(state, index) { state.readPageSize(index) }
             val widthPx = (heightPx * aspect).roundToInt().coerceAtLeast(1)
             val shownFor = remember { arrayOfNulls<KitePage>(1) }
             // A thumbnail is page paint, so it takes the viewer's theme and decorator (#419).
@@ -279,6 +309,28 @@ private fun ThumbnailStripContent(
     }
 }
 
+/** Scrolls the least that shows all of the item [index], or puts an item that does not show at all in the middle. */
+private suspend fun LazyListState.show(index: Int, animate: Boolean) {
+    fun ends(): Pair<Int, Int> = layoutInfo.let { 0 to it.viewportEndOffset - it.afterContentPadding }
+    fun shown() = layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }
+    if (shown() == null) {
+        val (from, to) = ends()
+        val size = layoutInfo.visibleItemsInfo.let { items -> if (items.isEmpty()) 0 else items.sumOf { it.size } / items.size }
+        // The offset is how far the item goes past the start, so a negative one leaves room before it.
+        val offset = -((to - from - size) / 2).coerceAtLeast(0)
+        if (animate) animateScrollToItem(index, offset) else scrollToItem(index, offset)
+        return
+    }
+    val item = shown() ?: return
+    val (from, to) = ends()
+    val delta = when {
+        item.offset < from || item.size > to - from -> item.offset - from
+        item.offset + item.size > to -> item.offset + item.size - to
+        else -> return
+    }
+    if (animate) animateScrollBy(delta.toFloat()) else scrollBy(delta.toFloat())
+}
+
 /**
  * A navigation panel over the document's outline (PDF bookmarks / EPUB table
  * of contents): an indented, clickable column of [KiteOutlineItem]s. Clicking
@@ -292,6 +344,7 @@ private fun ThumbnailStripContent(
  * @param onNavigate observe navigation (e.g. to close a drawer). The scroll
  *   has started when it is called, and runs in the viewer's scope, so it ends
  *   even when this callback removes the panel (#663).
+ * @param listState the scroll position of the panel, for an app that scrolls it by itself (#1319).
  */
 @Composable
 public fun KiteOutlinePanel(
@@ -304,6 +357,7 @@ public fun KiteOutlinePanel(
     disabledTextColor: Color = Color(0xFF9AA0A6),
     currentPageColor: Color = Color(0xFF4A90D9),
     indent: Dp = 16.dp,
+    listState: LazyListState = rememberLazyListState(),
     onNavigate: ((KiteOutlineItem) -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()
@@ -318,7 +372,7 @@ public fun KiteOutlinePanel(
             walk(outline, 0)
         }
     }
-    LazyColumn(modifier = modifier, contentPadding = contentPadding) {
+    LazyColumn(modifier = modifier, state = listState, contentPadding = contentPadding) {
         items(flat.size) { i ->
             val (item, depth) = flat[i]
             // A target resolves with one chapter's layout, so an entry is live

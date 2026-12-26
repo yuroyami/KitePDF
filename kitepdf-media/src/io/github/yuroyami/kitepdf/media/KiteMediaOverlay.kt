@@ -75,7 +75,9 @@ import io.github.yuroyami.kiteplayer.compose.KiteRenderPath
 import io.github.yuroyami.kiteplayer.isAvailable
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -247,7 +249,7 @@ public fun EpubMediaPlayer(
                 // Dropping it closes it, through the effect below.
                 player = null
             } else {
-                if (kept != null && kept.position > Duration.ZERO) runCatching { created.seek(kept.position) }
+                if (kept != null && kept.position > Duration.ZERO) trySeek(created, kept.position)
                 if (!paused) created.play()
             }
         }
@@ -337,7 +339,7 @@ private fun Playing(
             unmuteOnTouch && snapshot.muted && active -> player.setMuted(false)
             active -> player.pause()
             snapshot.status == PlaybackStatus.Ended -> scope.launch {
-                runCatching { player.seek(Duration.ZERO) }
+                trySeek(player, Duration.ZERO)
                 player.play()
             }
             else -> player.play()
@@ -394,6 +396,21 @@ private fun Playing(
     Dialog(onDismissRequest = { onFullScreen(false) }, properties = fullScreenDialogProperties()) {
         FullScreenWindow(landscape = shape > 1f)
         Box(Modifier.fillMaxSize().background(Color.Black)) { video() }
+    }
+}
+
+/**
+ * Moves [player] to [position], and goes on where it is when the source cannot seek. An element
+ * that left the page meanwhile has closed its player, and `play` on a closed one throws, so a
+ * cancelled call ends here (#1242).
+ */
+private suspend fun trySeek(player: KitePlayer, position: Duration) {
+    try {
+        player.seek(position)
+    } catch (failure: Exception) {
+        // The close can fail the seek before the cancellation reaches it.
+        currentCoroutineContext().ensureActive()
+        if (failure is CancellationException) throw failure
     }
 }
 

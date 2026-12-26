@@ -43,6 +43,7 @@ internal object TextBook {
  * An HTML or XHTML file as a book of one chapter (#947), parsed as the EPUB engine parses a
  * `text/html` chapter. The style sheets and images it names by a relative URL come through
  * [resources], which gets the URL as written and gives the bytes or null; without it they are left out.
+ * Its headings are the table of contents and the `lang` of its `html` element is the language (#1229).
  */
 internal object HtmlBook {
 
@@ -50,9 +51,11 @@ internal object HtmlBook {
         val text = TextEncoding.decode(bytes)
         val xhtml = !text.trimStart().startsWith("<!doctype html", ignoreCase = true) && text.contains("http://www.w3.org/1999/xhtml")
         val name = title ?: Regex("<title[^>]*>([^<]*)</title>", RegexOption.IGNORE_CASE).find(text)?.groupValues?.get(1)?.trim()?.takeIf { it.isNotEmpty() } ?: "Untitled"
-        val book = BookPackager(name)
         val file = if (xhtml) "index.xhtml" else "index.html"
-        book.chapter(BookPackager.Chapter(file, text, if (xhtml) "application/xhtml+xml" else "text/html"))
+        val page = HtmlHeadings.read(text, xhtml)
+        val book = BookPackager(name, page.language)
+        page.contents(file).forEach(book::nav)
+        book.chapter(BookPackager.Chapter(file, page.markup, if (xhtml) "application/xhtml+xml" else "text/html"))
         if (resources != null) {
             for (m in URL.findAll(text)) {
                 val url = m.groupValues[2].trim()

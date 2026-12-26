@@ -12,9 +12,11 @@ import io.github.yuroyami.kitepdf.epub.write.PackageSkeleton
 /**
  * Builds an EPUB 3 package in memory from chapters and resources, so a format that is one file of
  * text or markup (plain text, HTML, FictionBook) opens through the EPUB engine and gets its layout,
- * search, selection and bookmarks (#946, #947). Entries are stored, not compressed.
+ * search, selection and bookmarks (#946, #947). Entries are stored, not compressed. A book whose
+ * file names no [language] and has no table of contents gets none: a made-up one reads like a real
+ * one to an app (#1229).
  */
-internal class BookPackager(private val title: String, private val language: String = "en") {
+internal class BookPackager(private val title: String, private val language: String? = null) {
 
     /** One chapter: its file name in the package, its XHTML or HTML, and its media type. */
     class Chapter(val file: String, val markup: String, val mediaType: String = "application/xhtml+xml")
@@ -28,7 +30,7 @@ internal class BookPackager(private val title: String, private val language: Str
      */
     val metadata = EpubMetadataEditor().also {
         it.title = title
-        it.languages = listOf(language)
+        it.languages = listOfNotNull(language?.trim()?.takeIf { l -> l.isNotEmpty() })
         it.identifier = CONVERTED_ID
     }
 
@@ -55,7 +57,7 @@ internal class BookPackager(private val title: String, private val language: Str
         resources.forEachIndexed { i, r -> item("r$i", r.first, r.third, "cover-image".takeIf { r.first == coverImage }) }
         item("nav", "nav.xhtml", "application/xhtml+xml", "nav")
         fun node(e: NavEntry): NavNode = NavNode(e.label, e.href, e.children.map(::node))
-        val contents = nav.ifEmpty { chapters.map { NavEntry(it.file, it.file) } }.map(::node)
+        val contents = nav.map(::node)
         val entries = ArrayList<Pair<String, ByteArray>>()
         entries += "mimetype" to PackageSkeleton.MIMETYPE.encodeToByteArray()
         entries += PackageSkeleton.CONTAINER to PackageSkeleton.container("OEBPS/content.opf").encodeToByteArray()

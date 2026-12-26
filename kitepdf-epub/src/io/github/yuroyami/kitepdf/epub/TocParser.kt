@@ -158,7 +158,7 @@ internal object TocParser {
      * Systems 3.3, 7), and its white space collapsed. A label with no text falls back on the `title`
      * of the link itself (#526).
      */
-    private fun navLabel(el: KiteXmlNode.Element): String {
+    internal fun navLabel(el: KiteXmlNode.Element): String {
         val out = StringBuilder()
         fun walk(e: KiteXmlNode.Element) {
             for (c in e.children) when (c) {

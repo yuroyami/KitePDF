@@ -94,8 +94,8 @@ val text = EpubDocument.openText(txtBytes, joinLines = true)      // blank lines
 
 - An FB2 book gives its title, authors, language and annotation as metadata, each top-level section a chapter, its section titles the table of contents, its `binary` images, and its notes body, which `a type="note"` links go to.
 - A Kindle book gives its title, authors, language, description and cover from its EXTH records. A KF8 book (`.azw3`, or the KF8 half of a joint `.mobi`) keeps its XHTML parts, style sheets, images, fonts, links and table of contents. An older MOBI 6 book is cut into chapters at its page breaks, with its `filepos` links and `recindex` images. A book with DRM throws `EpubFormatException`, whose message says so; KitePDF never removes DRM.
-- An HTML page is one chapter. Without a resolver, the style sheets and images it names by a relative URL are left out.
-- A text file decodes by its BOM, then as UTF-8, then as windows-1252. A long file splits into chapters, so its first page shows before the rest is laid out.
+- An HTML page is one chapter. Its `h1` to `h6` headings are the table of contents, and the `lang` of its `html` element is the language. Without a resolver, the style sheets and images it names by a relative URL are left out.
+- A text file decodes by its BOM, then as UTF-8, then as windows-1252. A long file splits into chapters, so its first page shows before the rest is laid out. It has no table of contents and no language, so `outline` is empty and `metadata.language` is null.
 - `KiteDoc.open` recognises FB2, MOBI and HTML by their bytes. Plain text has no signature: open it with `KiteDoc.open(bytes, KiteDocFormat.Text)`.
 - Each of them [saves as an EPUB](writing-epub.md#saving-other-formats-as-epub).
 
