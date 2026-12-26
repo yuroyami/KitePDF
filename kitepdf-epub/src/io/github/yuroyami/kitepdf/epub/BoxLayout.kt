@@ -3102,7 +3102,7 @@ internal class BoxLayout(
         budget: Double,
         atLeastOne: Boolean,
         language: String?,
-        joined: (Int, Int) -> Boolean = ::tiedToPrevious,
+        joined: ((Int, Int) -> Boolean)? = null,
     ): Pair<List<Cell>, List<Cell>>? {
         val cut = longestFit(cells, budget, atLeastOne, joined)
         fun fits(head: List<Cell>) = widthOf(head) <= budget + FIT_SLACK
@@ -3111,7 +3111,7 @@ internal class BoxLayout(
         val parts = cells[at].parts?.takeIf { it.size == charsOf(cells[at]) }
         var least: Pair<List<Cell>, List<Cell>>? = null
         if (parts != null) for (inside in parts.size - 1 downTo 1) {
-            if (joined(parts[inside - 1].cp, parts[inside].cp)) continue
+            if ((joined ?: ::tiedToPrevious)(parts[inside - 1].cp, parts[inside].cp)) continue
             val split = splitAt(cells, BreakPoint(at, inside, false, language))
             if (fits(split.first)) return split
             least = split
