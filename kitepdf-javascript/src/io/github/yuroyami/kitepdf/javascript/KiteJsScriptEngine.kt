@@ -61,6 +61,10 @@ public class KiteJsScriptEngine(
     memoryLimitBytes: Long = MEMORY_LIMIT,
 ) : KiteScriptEngine {
 
+    init {
+        shared
+    }
+
     private val js = KiteJs(ENGINE) {
         this.instructionBudget = this@KiteJsScriptEngine.instructionBudget
         this.sealBuiltins = sealBuiltins
@@ -106,7 +110,9 @@ public class KiteJsScriptEngine(
         if (i >= 0) return compiled.removeAt(i).also { compiled.add(it) }.script
         return load(source, name).also { script ->
             compiled.add(Compiled(source, name, script))
-            if (compiled.size > MAX_ENGINE_SCRIPTS) compiled.removeAt(0)
+            // Without the close its memory waits for a GC of the host (#1461). A run of it that is
+            // still on the stack, which called the host that runs this one, keeps it until it ends.
+            if (compiled.size > MAX_ENGINE_SCRIPTS) compiled.removeAt(0).script.close()
         }
     }
 
@@ -154,7 +160,7 @@ public class KiteJsScriptEngine(
     /** What a script threw, for the host to report to other scripts; null for a stop of the engine itself. */
     private fun errorOf(e: JsException): KiteScriptError? = when (e) {
         is JsError -> e.scriptStack.firstOrNull().let { at ->
-            KiteScriptError(e.name, e.errorMessage, at?.fileName.orEmpty(), at?.lineNumber ?: 0, value = e.value)
+            KiteScriptError(e.name, e.errorMessage, at?.fileName.orEmpty(), at?.lineNumber ?: 0, at?.columnNumber ?: 0, e.value)
         }
         is JsSyntaxError -> KiteScriptError("SyntaxError", e.message.orEmpty(), e.fileName.orEmpty(), e.lineNumber, e.columnNumber)
         else -> null
@@ -222,6 +228,13 @@ public class KiteJsScriptEngine(
 
         /** The engine underneath. Nothing else in this module names it. */
         internal val ENGINE = QuickJs
+
+        /**
+         * What every engine sets up first, compiled once for the process. KiteJS 0.9.1 keeps the
+         * bytecode of it only from an engine with no memory limit, and every engine here has one, so
+         * each compiled it again and took five times as long to open. This one runs no script (#1430).
+         */
+        private val shared by lazy { KiteJs(ENGINE) { memoryLimit = 0 }.close() }
 
         /**
          * Gets the engine ready before the first [KiteJsScriptEngine] opens. On JavaScript and

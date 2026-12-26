@@ -84,4 +84,23 @@ class WindowErrorTest {
             assertTrue(scripts.failures.isNotEmpty())
         }
     }
+
+    /** In a minified script the line says nothing, and the column says where (#1459). */
+    @Test
+    fun the_column_is_where_a_long_line_threw(): TestResult = scriptTest {
+        val before = "var a = 1;".repeat(100)
+        val files = mapOf(
+            "listen.js" to "onerror = function (m, f, line, column) { console.log(line + ':' + column); };\naddEventListener('error', function (e) { console.log(e.lineno + ':' + e.colno); });",
+            "thrown.js" to before + "null.x;" + before,
+            "syntax.js" to before + "var = 3;" + before,
+        )
+        val failures = ArrayList<String>()
+        val log = logOf(ScriptBooks.chapter(files.keys.joinToString("") { "<script src=\"$it\"></script>" }, extraFiles = files), failures)
+        val places = log.map { it.substringBefore(':') to it.substringAfter(':').toInt() }
+        assertEquals(4, places.size, "$log")
+        for ((line, column) in places) {
+            assertEquals("1", line)
+            assertTrue(column in 1001..1008, "$log")
+        }
+    }
 }

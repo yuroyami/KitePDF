@@ -48,6 +48,44 @@ class KiteJsScriptEngineTest {
         }
     }
 
+    /** The place of an error, which in a minified script only the column gives (#1459). */
+    @Test
+    fun an_error_has_the_column_where_the_script_threw(): TestResult = scriptTest {
+        KiteJsScriptEngine().use { js ->
+            val before = "var a = 1; ".repeat(50)
+            val thrown = assertFailsWith<KiteScriptException> { js.evaluate("\n${before}throw new Error('boom')", "t.js") }.error
+            assertEquals(listOf<Any?>("t.js", 2), listOf(thrown?.fileName, thrown?.lineNumber))
+            // The place is where the error was made: inside "throw new Error('boom')".
+            assertTrue((thrown?.columnNumber ?: 0) in before.length + 1..before.length + 23, "${thrown?.columnNumber}")
+            val syntax = assertFailsWith<KiteScriptException> { js.evaluate(before + "var = ;", "s.js") }.error
+            assertTrue((syntax?.columnNumber ?: 0) in before.length + 1..before.length + 7, "${syntax?.columnNumber}")
+            assertEquals(0, assertFailsWith<KiteScriptException> { js.evaluate("throw 'text'", "v.js") }.error?.columnNumber)
+        }
+    }
+
+    /**
+     * An engine keeps the large scripts it ran last compiled, and frees the memory of one it drops at
+     * once, not when a GC of the host finds it (#1461). All of them together do not fit in the engine.
+     */
+    @Test
+    fun a_thousand_large_scripts_run_in_a_small_engine(): TestResult = scriptTest {
+        KiteJsScriptEngine(memoryLimitBytes = 24L shl 20).use { js ->
+            val work = "x += 1; ".repeat(8192)
+            repeat(1000) { run ->
+                assertEquals("${8192 + run}", js.evaluate("(function () { var x = $run; $work return x })()", "s$run"), "script ${run + 1}")
+            }
+        }
+    }
+
+    @Test
+    fun a_large_script_that_calls_for_more_than_the_engine_keeps_runs_to_its_end(): TestResult = scriptTest {
+        KiteJsScriptEngine().use { js ->
+            val work = "x += 1; ".repeat(4096)
+            js.defineFunction("more") { repeat(20) { js.evaluate("(function () { var x = $it; $work return x })()", "s$it") }; "back" }
+            repeat(2) { assertEquals("back 4096", js.evaluate("(function () { var x = 0, b = more(); $work return b + ' ' + x })()", "outer")) }
+        }
+    }
+
     @Test
     fun a_script_that_recurses_without_end_gets_a_range_error(): TestResult = scriptTest {
         KiteJsScriptEngine().use { js ->

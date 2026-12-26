@@ -131,6 +131,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `/UserUnit` of a source page (#1380).
 - An entity that a document type declares under a name with an underscore, a hyphen or a period now reads as its
   text, in EPUB, SVG and XPS markup. Adobe Illustrator declares its namespaces as such entities (#1373).
+- `KiteScriptError.columnNumber` has the column of an error that a script threw. It was 0 for every error but a
+  `SyntaxError` (#1459).
+- A script engine frees the memory of a large compiled script when it stops keeping it, without waiting for the
+  garbage collector (#1461).
 
 ### Changed
 
