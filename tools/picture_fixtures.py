@@ -6,16 +6,16 @@
 - A fax page in Group 3 coding with a damaged row (ITU-T T.4). libtiff writes the page.
 - JPEG 2000 whose COC and QCC come before the COD and the QCD (ITU-T T.800, A.3). OpenJPEG writes the
   picture, and this script puts the four segments in that order.
-- A BigTIFF, which libtiff writes.
+- A BigTIFF of one strip, compressed with Deflate, as the page of a comic.
 
 Every picture is made here from numbers, so no file has another owner. The script stores the pixels that
-another decoder reads: PDFium and Poppler for the refined dictionary, MuPDF for the fax, OpenJPEG for
-JPEG 2000 and libtiff for the BigTIFF. It stops when one of them reads other pixels than were written.
-No reader of the four knows the extended template. jbig2-imageio of Apache PDFBox does: give its jar with
---jbig2-imageio to check that region too, which needs a JDK.
+another decoder reads: PDFium and Poppler for the refined dictionary and the fax, OpenJPEG for JPEG 2000
+and libtiff for the BigTIFF. It stops when one of them reads other pixels than were written. MuPDF 1.27
+gives up at the damaged row. None of these knows the extended template, but jbig2-imageio of Apache
+PDFBox does. Give its jar with --jbig2-imageio to check that region too, which needs a JDK.
 
 Usage: python3 tools/picture_fixtures.py [--jbig2-imageio jbig2-imageio-3.0.4.jar]
-It needs Pillow and pypdfium2, and the programs mutool, pdftoppm, opj_compress and opj_decompress.
+It needs Pillow and pypdfium2, and the programs pdfimages, opj_compress and opj_decompress.
 The bytes are the same from run to run with the same versions of these.
 """
 import argparse
@@ -25,6 +25,7 @@ import random
 import struct
 import subprocess
 import tempfile
+import zlib
 from pathlib import Path
 
 import pypdfium2
@@ -351,14 +352,8 @@ def by_pdfium(data, folder):
 
 def by_poppler(data, folder):
     (folder / "p.pdf").write_bytes(data)
-    subprocess.run(["pdftoppm", "-r", "72", "-png", "-singlefile", "p.pdf", "poppler"], cwd=folder, check=True, capture_output=True)
-    return Image.open(folder / "poppler.png")
-
-
-def by_mupdf(data, folder):
-    (folder / "p.pdf").write_bytes(data)
-    subprocess.run(["mutool", "draw", "-q", "-r", "72", "-A", "0", "-o", "mupdf.png", "p.pdf"], cwd=folder, check=True, capture_output=True)
-    return Image.open(folder / "mupdf.png")
+    subprocess.run(["pdfimages", "-png", "p.pdf", "poppler"], cwd=folder, check=True, capture_output=True)
+    return Image.open(folder / "poppler-000.png")
 
 
 JBIG2 = "/ColorSpace/DeviceGray/BitsPerComponent 1/Filter/JBIG2Decode"
@@ -393,14 +388,16 @@ def expect(name, wanted, got):
 
 # ---- the other three ---------------------------------------------------------------------------------
 
-def tiff_tag(data, wanted):
-    """The value of the tag [wanted] of a classic little-endian TIFF, when it is one number."""
+def tiff_tag(data, wanted, default=None):
+    """The value of the tag [wanted] of a classic little-endian TIFF, when it is one number, or else [default]."""
     at = struct.unpack_from("<I", data, 4)[0]
     for i in range(struct.unpack_from("<H", data, at)[0]):
         tag, kind, _, value = struct.unpack_from("<HHII", data, at + 2 + 12 * i)
         if tag == wanted:
             return value & 0xFFFF if kind == 3 else value
-    raise SystemExit(f"the TIFF has no tag {wanted}")
+    if default is None:
+        raise SystemExit(f"the TIFF has no tag {wanted}")
+    return default
 
 
 FAX_WIDTH, FAX_HEIGHT, DAMAGED_ROW = 160, 48, 20
@@ -409,12 +406,13 @@ FAX_WIDTH, FAX_HEIGHT, DAMAGED_ROW = 160, 48, 20
 def fax():
     """The data of a Group 3 page whose row DAMAGED_ROW holds a code that does not exist, and the page before that."""
     rows = boxes(203, FAX_WIDTH, FAX_HEIGHT, 14)
-    image = Image.frombytes("1", (FAX_WIDTH, FAX_HEIGHT), bytes(255 - b for b in packed(rows)))
+    # Pillow says that 0 is black, and libtiff codes a bit of 1 as black whatever the TIFF says.
+    image = Image.frombytes("1", (FAX_WIDTH, FAX_HEIGHT), packed(rows))
     file = io.BytesIO()
     image.save(file, "TIFF", compression="group3")
     data = file.getvalue()
     start, length = tiff_tag(data, 273), tiff_tag(data, 279)
-    if tiff_tag(data, 266) != 1:
+    if tiff_tag(data, 266, 1) != 1:
         raise SystemExit("the fax has its bits in the other order")
     bits = "".join(format(b, "08b") for b in data[start:start + length])
     # Each row follows an EOL of 11 zeros and a one. Eight zeros in a row start no other code (T.4, 4.1).
@@ -471,13 +469,18 @@ def by_openjpeg(data, folder):
 
 
 def big_tiff():
-    width, height = 60, 84
-    rgb = bytes(v & 0xFF for y in range(height) for x in range(width) for v in (x * 4, y * 3, (x // 6 + y // 6) % 2 * 200))
-    file = io.BytesIO()
-    Image.frombytes("RGB", (width, height), rgb).save(file, "TIFF", compression="tiff_adobe_deflate", big_tiff=True)
-    data = file.getvalue()
-    if data[:4] != b"II\x2B\x00":
-        raise SystemExit("this Pillow writes no BigTIFF")
+    width, height = 30, 42
+    rgb = bytes(v & 0xFF for y in range(height) for x in range(width) for v in (x * 8, y * 6, (x // 5 + y // 5) % 2 * 200))
+    strip = zlib.compress(rgb, 9)
+    # Every tag is a LONG8 of one value, but for the three bit depths, which are SHORT. One strip follows them.
+    tags = [
+        (256, width), (257, height), (258, None), (259, 8), (262, 2), (273, 16 + 8 + 10 * 20 + 8), (277, 3),
+        (278, height), (279, len(strip)), (284, 1),
+    ]
+    data = b"II" + struct.pack("<HHHQQ", 43, 8, 0, 16, len(tags))
+    for tag, value in tags:
+        data += struct.pack("<HHQ3HH", tag, 3, 3, 8, 8, 8, 0) if value is None else struct.pack("<HHQQ", tag, 16, 1, value)
+    data += struct.pack("<Q", 0) + strip
     read = Image.open(io.BytesIO(data))
     read.load()
     expect("libtiff", rgb, read.tobytes())
@@ -523,10 +526,10 @@ def main():
 
         damaged, whole = fax()
         entries = f"/ColorSpace/DeviceGray/BitsPerComponent 1/Filter/CCITTFaxDecode/DecodeParms<</K 0/EndOfLine true/Columns {FAX_WIDTH}/Rows {FAX_HEIGHT}>>"
-        shown = rows_of(by_mupdf(pdf(FAX_WIDTH, FAX_HEIGHT, damaged, entries), folder))
-        for y in range(FAX_HEIGHT):
-            if y != DAMAGED_ROW and shown[y] != whole[y]:
-                raise SystemExit(f"MuPDF reads row {y} of the fax as other pixels than were written")
+        document = pdf(FAX_WIDTH, FAX_HEIGHT, damaged, entries)
+        for decoder in (by_pdfium, by_poppler):
+            shown = rows_of(decoder(document, folder))
+            expect(decoder.__name__, whole[:DAMAGED_ROW] + whole[DAMAGED_ROW + 1:], shown[:DAMAGED_ROW] + shown[DAMAGED_ROW + 1:])
 
         first, usual, width, height, gray = jpeg2000(folder)
         expect("OpenJPEG", gray, by_openjpeg(usual, folder))
@@ -541,14 +544,14 @@ def main():
         constant("jbig2RefinedDictionaryPixels", "Its pixels as PDFium and Poppler read them, one bit each and 1 for black.", packed(text)),
         f"    const val FAX_WIDTH = {FAX_WIDTH}\n    const val FAX_HEIGHT = {FAX_HEIGHT}\n    const val FAX_DAMAGED_ROW = {DAMAGED_ROW}\n",
         constant("damagedFax", "Group 3 fax data with an EOL before each row, and one damaged row.", damaged),
-        constant("damagedFaxPixels", "Its pixels as MuPDF reads them, one bit each and 1 for black. The damaged row counts for nothing.", packed(shown)),
+        constant("damagedFaxPixels", "Its pixels as Poppler reads them, one bit each and 1 for black. The damaged row counts for nothing.", packed(shown)),
         f"    const val JPX_WIDTH = {width}\n    const val JPX_HEIGHT = {height}\n",
         constant("jpxComponentStyleFirst", "JPEG 2000 with the COC and the QCC before the COD and the QCD.", first),
         constant("jpxPixels", "Its gray pixels as OpenJPEG reads them with the four segments in the usual order.", gray),
     ])
     kotlin(CBZ, "io.github.yuroyami.kitepdf.cbz", "BigTiffFixture", "A BigTIFF, with its pixels.", [
         f"    const val WIDTH = {tiff_width}\n    const val HEIGHT = {tiff_height}\n",
-        constant("file", "The file, as libtiff wrote it.", tiff),
+        constant("file", "The file.", tiff),
         constant("rgb", "Its pixels as libtiff reads them.", rgb),
     ])
 
