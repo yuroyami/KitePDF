@@ -59,7 +59,7 @@ ff04b5f16bcb 262 se-mary-shelley-frankenstein
 2d08aefca883 115 se-oscar-wilde-the-importance-of-being-earnest
 ade4d511fbce 88 se-robert-louis-stevenson-the-strange-case-of-dr-jekyll-and-mr-hyde
 3001e3550153 241 se-robert-louis-stevenson-treasure-island
-88d065f95c5c 234 se-w-e-b-du-bois-the-souls-of-black-folk
+88d065f95c5c 235 se-w-e-b-du-bois-the-souls-of-black-folk
 8f509a530f2c 1 styled
 d3e1064f6cad 1 table
 be1e9371af5c 1 vertical-cover

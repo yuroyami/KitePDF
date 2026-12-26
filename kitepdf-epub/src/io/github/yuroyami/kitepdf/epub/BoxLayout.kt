@@ -472,7 +472,10 @@ internal class BoxLayout(
             val pos = if (child is TextBlockBox) CssPosition.STATIC else child.style.position
             val below = if (first && topCollapses) 0.0 else pending.value
             if (pos == CssPosition.ABSOLUTE || pos == CssPosition.FIXED) {
-                queueAbs(child, box, contentLeft, contentLeft + contentW, cursorY + below, s.direction == Direction.RTL)
+                val rtl = s.direction == Direction.RTL
+                val y = cursorY + below
+                val x = if (child.style.fromLine) startOfEmptyLine(s, resolvedAlign(s), contentLeft, contentW, y, y, indented = true) else if (rtl) contentLeft + contentW else contentLeft
+                queueAbs(child, box, if (rtl) contentLeft else x, if (rtl) x else contentLeft + contentW, y, rtl)
                 return null
             }
             // An anonymous text box shares its block's style, so the block's own clear and float
@@ -727,7 +730,7 @@ internal class BoxLayout(
         // The narrowest border box the child takes.
         val need = when (child) {
             is ImageBox -> { layoutImage(child, contentLeft, contentW, topY); child.borderBoxWidth }
-            is TableBox -> maxOf(measureTable(child).hard - horizontalMargins(child), s.widthPt?.let { it + horizontalInsets(s) } ?: 0.0)
+            is TableBox -> maxOf(measureTable(child).hard - horizontalMargins(child), (s.widthPt?.let { withinLimits(it, s) } ?: s.minWidthPt)?.let { it + horizontalInsets(s) } ?: 0.0)
             is BlockBox -> s.widthPt?.let { it + horizontalInsets(s) } ?: (measureContent(child).hard + horizontalInsets(s))
             else -> 0.0
         }.coerceAtMost(contentW - mL - mR)
@@ -920,6 +923,9 @@ internal class BoxLayout(
     private fun hangAsides(box: TextBlockBox, asides: List<Aside>, lines: List<PositionedLine>, contentLeft: Double, contentW: Double) {
         val rtl = box.style.direction == Direction.RTL
         val blocksAt = placesOfBlocks(box.runs)
+        // What comes after a break that ends the text stands in a line of its own, which holds nothing.
+        val end = box.runs.indexOfLast { it.aside == null }
+        val belowAll = if (end >= 0 && box.runs[end].hardBreak) box.runs.drop(end + 1).mapNotNull { it.aside } else emptyList()
         for (a in asides) {
             val line = lines[a.line.coerceAtMost(lines.lastIndex)]
             val readAt = readingPlace(a, line)
@@ -928,8 +934,16 @@ internal class BoxLayout(
             line.asides = line.asides + LineAside(a.box, readX, a.before, a.after, leads = a.at == 0)
             if (a.box.style.cssFloat != CssFloat.NONE) continue
             // The static position of an absolute box: in the text for an inline one, below the text before it for a block (CSS 2.1, 10.3.7).
-            if (a.box.style.fromLine) {
-                val at = if (a.box.spaceBefore && a.at > line.sourceStart) afterSpace(line, a.at, x, rtl) else x
+            if (a.box.style.fromLine && belowAll.any { it === a.box }) {
+                val y = line.yTop + line.height
+                val at = startOfEmptyLine(box.style, endAlign(box.style, line, line), contentLeft, contentW, y, y + line.height, indented = false)
+                queueAbs(a.box, box, if (rtl) contentLeft else at, if (rtl) at else contentLeft + contentW, y, rtl)
+            } else if (a.box.style.fromLine) {
+                val at = when {
+                    a.box.spaceBefore && a.at > line.sourceStart -> afterSpace(line, a.at, x, rtl, blocksAt)
+                    holdsNothing(line) -> startOfEmptyLine(box.style, endAlign(box.style, line, lines.last()), contentLeft, contentW, line.yTop, line.yTop + line.height, line === lines.first())
+                    else -> x
+                }
                 queueAbs(a.box, box, if (rtl) contentLeft else at, if (rtl) at else contentLeft + contentW, line.yTop, rtl)
             } else {
                 val y = if (a.at > line.sourceStart) line.yTop + line.height else line.yTop
@@ -938,15 +952,46 @@ internal class BoxLayout(
         }
     }
 
-    /** Where the white space of [line] that starts at [x], before the place [at] in its text, ends. */
-    private fun afterSpace(line: PositionedLine, at: Int, x: Double, rtl: Boolean): Double {
-        val texts = line.runs.filter { !it.isAnnotation && it.sources != null }
-        val next = texts.filter { run -> run.sources!!.any { it >= at } && if (rtl) run.x + run.paintWidth <= x else run.x >= x }
-            .let { after -> if (rtl) after.maxOfOrNull { it.x + it.paintWidth } else after.minOfOrNull { it.x } }
-        if (next != null) return next
-        val last = texts.lastOrNull() ?: return x
-        val space = FontMetrics.advancePt(' '.code, last.fontSize, last.fontSpec.bold, last.fontSpec.italic, genericOf(last.fontSpec))
-        return if (rtl) x - space else x + space
+    /** Whether [line] has no text, no picture and no formula. The marker of a list item is none of its text. */
+    private fun holdsNothing(line: PositionedLine): Boolean =
+        line.images.isEmpty() && line.blocks.isEmpty() && line.maths.isEmpty() && line.runs.none { !it.isAnnotation && it.sources != null }
+
+    /** How [line] of a block of style [s] aligns when nothing fills it, which `text-align-last` says of the [last] line and before a break. */
+    private fun endAlign(s: ComputedStyle, line: PositionedLine, last: PositionedLine): TextAlign =
+        s.textAlignLast?.takeIf { line === last || line.end == KiteLineEnd.HARD }?.let { resolvedAlign(it, s.direction) } ?: resolvedAlign(s)
+
+    /**
+     * Where the text of a line from [top] to [bottom] would start if it had some: beside the floats, where [align]
+     * puts it, and after the indent when the line is [indented] (CSS 2.1, 10.3.7 and 16.1; #1428).
+     */
+    private fun startOfEmptyLine(
+        s: ComputedStyle, align: TextAlign, contentLeft: Double, contentW: Double, top: Double, bottom: Double, indented: Boolean,
+    ): Double {
+        val (l, r) = floatInsets(contentLeft, contentW, top, maxOf(bottom, top + FLEX_EPSILON))
+        val left = contentLeft + l
+        val right = contentLeft + contentW - r
+        val rtl = s.direction == Direction.RTL
+        val at = when (align) {
+            TextAlign.LEFT -> left
+            TextAlign.RIGHT -> right
+            TextAlign.CENTER -> (left + right) / 2
+            else -> if (rtl) right else left
+        }
+        val indent = if (indented) s.percents?.get("text-indent")?.let { it * contentW } ?: s.textIndentPt else 0.0
+        return if (rtl) at - indent else at + indent
+    }
+
+    /**
+     * Where the white space of [line] that starts at [x], before the place [at] in its text, ends: at what comes
+     * after it. With nothing there the space ends the line and collapses (CSS Text 3, 4.1.2; #1428).
+     */
+    private fun afterSpace(line: PositionedLine, at: Int, x: Double, rtl: Boolean, blocksAt: Map<BlockBox, Int>): Double {
+        val after = ArrayList<Double>()
+        fun add(left: Double, right: Double) { if (if (rtl) right <= x else left >= x) after += if (rtl) right else left }
+        for (run in line.runs) if (!run.isAnnotation && run.sources?.any { it >= at } == true) add(run.x, run.x + run.paintWidth)
+        for (im in line.images) if (im.source >= at) add(im.x, im.x + im.width)
+        for (b in line.blocks) if ((blocksAt[b] ?: -1) >= at) add(b.x, b.x + b.borderBoxWidth)
+        return (if (rtl) after.maxOrNull() else after.minOrNull()) ?: x
     }
 
     /** Where each inline-block that holds blocks stands in the text of [runs], in code points. */
@@ -1066,7 +1111,14 @@ internal class BoxLayout(
             x = if (rtl) minOf(x ?: b.x, b.x) else maxOf(x ?: b.x, b.x + b.borderBoxWidth)
         }
         if (x != null) return x
-        return if (rtl) line.runs.maxOfOrNull { it.x + it.paintWidth } ?: (contentLeft + contentW) else line.runs.minOfOrNull { it.x } ?: contentLeft
+        // Before everything on the line. The marker of a list item is none of its text.
+        val texts = line.runs.filter { !it.isAnnotation && it.sources != null }
+        val starts = if (rtl) {
+            texts.map { it.x + it.paintWidth } + line.images.map { it.x + it.width } + line.blocks.map { it.x + it.borderBoxWidth }
+        } else {
+            texts.map { it.x } + line.images.map { it.x } + line.blocks.map { it.x }
+        }
+        return (if (rtl) starts.maxOrNull() else starts.minOrNull()) ?: if (rtl) contentLeft + contentW else contentLeft
     }
 
     private fun layoutImage(box: ImageBox, contentLeft: Double, contentW: Double, topY: Double, placed: ComputedStyle? = null,
@@ -2128,11 +2180,13 @@ internal class BoxLayout(
         val availCells = (avail - gutters).coerceAtLeast(0.0)
 
         val widths = DoubleArray(cols)
-        val target = s.widthPt?.let { (it - gutters).coerceAtLeast(0.0) }
+        // The two limits are of the whole grid, and neither makes a column narrower than its longest word (CSS Tables 3, 3.9.1; #1427).
+        fun limited(cells: Double): Double = (withinLimits(cells + gutters, s) - gutters).coerceAtLeast(0.0)
+        val target = s.widthPt?.let { limited(it - gutters) }
         if (s.tableLayoutFixed) {
-            fixedColumnWidths(box, cols, widths, target ?: availCells)
+            fixedColumnWidths(box, cols, widths, target ?: limited(availCells))
         } else {
-            autoColumnWidths(box, cols, widths, spacing, availCells, target)
+            autoColumnWidths(box, cols, widths, spacing, availCells, target, ::limited)
         }
 
         // A reflowable page draws nothing past its content box, so a table wider than its room
@@ -2280,12 +2334,13 @@ internal class BoxLayout(
         spacing: Double,
         availCells: Double,
         target: Double?,
+        limited: (Double) -> Double,
     ) {
         val needs = columnNeeds(box, cols, spacing)
         val least = needs.minimum.sum()
         val total = when {
             target != null -> maxOf(target, if (least <= availCells) least else minOf(least, maxOf(needs.hard.sum(), availCells)))
-            else -> maxOf(preferredTotal(needs, availCells), minOf(least, maxOf(needs.hard.sum(), availCells)))
+            else -> maxOf(limited(preferredTotal(needs, availCells)), minOf(least, maxOf(needs.hard.sum(), availCells)))
         }
         if (least > total) {
             val firm = needs.hard.sum()
@@ -2492,8 +2547,14 @@ internal class BoxLayout(
         if (cols == 0) return Needs.NONE.plus(sides)
         val needs = columnNeeds(box, cols, spacing)
         val least = needs.minimum.sum()
-        val width = if (s.percents?.containsKey("width") == true) null else s.widthPt?.let { (it - spacing * (cols + 1)).coerceAtLeast(0.0) }
-        return Needs(maxOf(width ?: preferredTotal(needs, pageCb.width), least), maxOf(width ?: 0.0, least), needs.hard.sum()).plus(sides)
+        // A share of a width that is not known yet counts as no width and no limit.
+        fun own(name: String, value: Double?): Double? = value.takeIf { s.percents?.containsKey(name) != true }
+        val gutters = spacing * (cols + 1)
+        val atMost = own("max-width", s.maxWidthPt) ?: Double.MAX_VALUE
+        val atLeast = own("min-width", s.minWidthPt) ?: 0.0
+        fun limited(cells: Double): Double = (maxOf(minOf(cells + gutters, atMost), atLeast) - gutters).coerceAtLeast(0.0)
+        val width = own("width", s.widthPt)?.let { it - gutters }
+        return Needs(maxOf(limited(width ?: preferredTotal(needs, pageCb.width)), least), maxOf(limited(width ?: 0.0), least), needs.hard.sum()).plus(sides)
     }
 
     /**

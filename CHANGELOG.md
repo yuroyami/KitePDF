@@ -204,6 +204,9 @@ of single platforms, such as `kitepdf-iosarm64`, are gone. The `-jvm` and `-andr
   Bidirectional Algorithm, with `direction` and `unicode-bidi` (#1341).
 - Text of an SVG follows `letter-spacing`, `word-spacing`, `textLength` with `lengthAdjust`, `dominant-baseline`,
   `alignment-baseline`, `baseline-shift`, `text-decoration`, the `font` shorthand and `white-space` (#1372).
+- `max-width` and `min-width` hold for a table of a book (#1427).
+- An absolutely positioned box of a book with no offset stands after the indent and beside the float of its line, and a
+  space that ends the line no longer moves it (#1428).
 
 ### Changed
 
