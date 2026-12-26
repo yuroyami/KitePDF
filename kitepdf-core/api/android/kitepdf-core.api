@@ -1853,6 +1853,13 @@ public final class io/github/yuroyami/kitepdf/core/font/Standard14Widths {
 	public final fun widthOf (Ljava/lang/String;Ljava/lang/String;)Ljava/lang/Integer;
 }
 
+public final class io/github/yuroyami/kitepdf/core/font/StandardAdvances {
+	public static final field INSTANCE Lio/github/yuroyami/kitepdf/core/font/StandardAdvances;
+	public final fun advance1000 (ILio/github/yuroyami/kitepdf/core/font/FontSpec;)I
+	public final fun advance1000 (ILio/github/yuroyami/kitepdf/core/font/KiteFontFamily;ZZ)I
+	public final fun isWide (I)Z
+}
+
 public final class io/github/yuroyami/kitepdf/core/font/StandardFaceGlyphsKt {
 	public static final fun standardFaceGlyphs (Ljava/util/List;Lio/github/yuroyami/kitepdf/core/font/FontSpec;)Ljava/util/List;
 }

@@ -54,6 +54,9 @@ public object Standard14Widths {
         return out
     }
 
+    /** The names of the glyphs of [baseFontName]. */
+    internal fun glyphNames(baseFontName: String): Set<String> = tableFor(baseFontName)?.keys.orEmpty()
+
     private fun tableFor(baseFontName: String): Map<String, Int>? = tables[baseFontName]?.value
 
     /** Width (1/1000 em) of [glyphName] in [baseFontName], or null if unknown. */

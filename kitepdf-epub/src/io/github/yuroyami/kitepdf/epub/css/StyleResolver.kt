@@ -654,8 +654,10 @@ internal class StyleResolver(
                 val value = CustomProperties.substitute(d, variables, svgSubstitution) ?: continue
                 resolveFontSize(value, out.fontPt, out.rootPt)?.let { fontPt = it }
             }
+            // The `dir` of HTML is the direction of the text in the figure too.
+            val dir = e.attrs["dir"]?.trim()?.lowercase()?.takeIf { it == "rtl" || it == "ltr" }
             val rootPt = if (above.isEmpty() && !e.tag.startsWith('#')) fontPt else out.rootPt
-            if (own.isNotEmpty() || variables !== out.variables || fontPt != out.fontPt || rootPt != out.rootPt) {
+            if (own.isNotEmpty() || dir != null || variables !== out.variables || fontPt != out.fontPt || rootPt != out.rootPt) {
                 val next = HashMap(out.properties)
                 for ((name, d) in own) {
                     // A declaration whose variable has no value is unset, so the property inherits (CSS Variables 1, 3.1).
@@ -668,6 +670,7 @@ internal class StyleResolver(
                         else -> next[name] = if (name in SVG_LENGTHS) inPixels(value, fontPt, rootPt) else value
                     }
                 }
+                dir?.let { next["direction"] = it }
                 out = PassedOn(next, variables, fontPt, rootPt)
             }
             known[e] = out
@@ -2289,6 +2292,8 @@ internal class StyleResolver(
             "color-interpolation-filters", "mix-blend-mode", "isolation", "image-rendering", "pointer-events",
             "marker", "marker-start", "marker-mid", "marker-end", "clip-rule", "overflow", "vector-effect", "paint-order",
             "transform-origin", "transform-box", "translate", "rotate", "scale",
+            "letter-spacing", "word-spacing", "dominant-baseline", "alignment-baseline", "baseline-shift",
+            "text-decoration", "text-decoration-line", "white-space", "direction", "unicode-bidi",
             // What moves an element (#1378).
             "animation", "animation-name", "animation-duration", "animation-timing-function", "animation-delay",
             "animation-iteration-count", "animation-direction", "animation-fill-mode", "animation-play-state",
@@ -2307,10 +2312,11 @@ internal class StyleResolver(
             "color", "fill", "stroke", "stroke-width", "fill-opacity", "stroke-opacity", "fill-rule", "clip-rule", "text-anchor",
             "stroke-dasharray", "stroke-dashoffset", "stroke-linecap", "stroke-linejoin", "stroke-miterlimit",
             "color-interpolation-filters", "image-rendering", "marker-start", "marker-mid", "marker-end", "paint-order",
+            "letter-spacing", "word-spacing", "dominant-baseline", "white-space", "direction",
         )
 
         /** Those of them that take a length, which is inherited as computed. */
-        val SVG_LENGTHS = setOf("stroke-width", "stroke-dasharray", "stroke-dashoffset")
+        val SVG_LENGTHS = setOf("stroke-width", "stroke-dasharray", "stroke-dashoffset", "letter-spacing", "word-spacing")
 
         /** A number with a unit that a font gives: what stands before it, the number and the unit. */
         val FONT_LENGTH = Regex("(^|[\\s,(+*/-])((?:\\d+\\.?\\d*|\\.\\d+)(?:e[-+]?\\d+)?)(rem|em|ex|ch)(?![\\w-])", RegexOption.IGNORE_CASE)

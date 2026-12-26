@@ -4683,6 +4683,12 @@ final object io.github.yuroyami.kitepdf.core.font/Standard14Widths { // io.githu
     final fun widthOf(kotlin/String, kotlin/String): kotlin/Int? // io.github.yuroyami.kitepdf.core.font/Standard14Widths.widthOf|widthOf(kotlin.String;kotlin.String){}[0]
 }
 
+final object io.github.yuroyami.kitepdf.core.font/StandardAdvances { // io.github.yuroyami.kitepdf.core.font/StandardAdvances|null[0]
+    final fun advance1000(kotlin/Int, io.github.yuroyami.kitepdf.core.font/FontSpec): kotlin/Int // io.github.yuroyami.kitepdf.core.font/StandardAdvances.advance1000|advance1000(kotlin.Int;io.github.yuroyami.kitepdf.core.font.FontSpec){}[0]
+    final fun advance1000(kotlin/Int, io.github.yuroyami.kitepdf.core.font/KiteFontFamily, kotlin/Boolean, kotlin/Boolean): kotlin/Int // io.github.yuroyami.kitepdf.core.font/StandardAdvances.advance1000|advance1000(kotlin.Int;io.github.yuroyami.kitepdf.core.font.KiteFontFamily;kotlin.Boolean;kotlin.Boolean){}[0]
+    final fun isWide(kotlin/Int): kotlin/Boolean // io.github.yuroyami.kitepdf.core.font/StandardAdvances.isWide|isWide(kotlin.Int){}[0]
+}
+
 final object io.github.yuroyami.kitepdf.core.font/TrueTypeSubsetter { // io.github.yuroyami.kitepdf.core.font/TrueTypeSubsetter|null[0]
     final fun subset(io.github.yuroyami.kitepdf.core.font/TrueTypeFont, kotlin.collections/Set<kotlin/Int>): io.github.yuroyami.kitepdf.core.font/TrueTypeSubsetter.Subset // io.github.yuroyami.kitepdf.core.font/TrueTypeSubsetter.subset|subset(io.github.yuroyami.kitepdf.core.font.TrueTypeFont;kotlin.collections.Set<kotlin.Int>){}[0]
 

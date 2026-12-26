@@ -5,10 +5,23 @@ import io.github.yuroyami.kitepdf.core.KiteStructuredText
 import io.github.yuroyami.kitepdf.core.KiteTextBlock
 import io.github.yuroyami.kitepdf.core.KiteTextLine
 import io.github.yuroyami.kitepdf.core.font.TextGlyph
+import io.github.yuroyami.kitepdf.core.xml.KiteXmlNode
 import io.github.yuroyami.kitecanvas.vector.KiteMatrix
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.sign
+
+/**
+ * What the glyphs of a run are in the text around them: the place of each character in [text], in [places], and
+ * whether it runs from right to left. The glyphs of a run come from left to right, which is not the order of the
+ * words in Hebrew or Arabic. The runs of one [chunk] are one line, whichever of them comes first there.
+ */
+internal class SvgTextOrder(private val text: KiteXmlNode.Element, private val chunk: Int, val places: IntArray, val rtl: BooleanArray) {
+    val first: Int = places.min()
+    val hasRtl: Boolean = rtl.any { it }
+
+    fun sharesLine(other: SvgTextOrder): Boolean = text === other.text && chunk == other.chunk
+}
 
 /** One run of glyphs that an SVG draws, with the ids of the elements around it (#523). */
 internal class SvgTextRun(
@@ -17,6 +30,8 @@ internal class SvgTextRun(
     val textToDevice: KiteMatrix,
     val box: KiteRectangle,
     val ids: List<String>,
+    /** The logical order of the glyphs, or null when they come in it. */
+    val order: SvgTextOrder? = null,
 ) : SvgReadPart
 
 /**
@@ -72,6 +87,9 @@ public class SvgTextContent private constructor(
         val startAcross = first.across(0.0)
         var endAcross = startAcross
         var end = first.along(0.0)
+
+        /** The side of the line where it starts to be seen, while [end] is the other one. */
+        private var near = end
         val runs = ArrayList<SvgTextRun>()
         val chars = StringBuilder()
         val starts = ArrayList<Double>()
@@ -90,21 +108,37 @@ public class SvgTextContent private constructor(
             if (p.vertical != vertical || p.dir != dir) return false
             val em = minOf(size, p.size)
             if (abs(p.across(0.0) - endAcross) > 0.25 * em) return false
-            return (p.along(0.0) - end) * dir > -0.5 * em
+            return follows(p) || (p.along(0.0) - end) * dir > -0.5 * em
+        }
+
+        /** Whether [p] is in one text chunk with the last run, and one of the two runs from right to left, so that it may stand before it. */
+        private fun follows(p: Placed): Boolean {
+            val before = runs.lastOrNull()?.order ?: return false
+            val order = p.run.order ?: return false
+            return order.sharesLine(before) && (order.hasRtl || before.hasRtl)
         }
 
         fun take(p: Placed) {
             val em = minOf(size, p.size)
-            if (runs.isNotEmpty() && (p.along(0.0) - end) * dir > 0.2 * em) add(' ', end, p.along(0.0))
+            val edges = DoubleArray(p.run.glyphs.size + 1)
+            for ((i, g) in p.run.glyphs.withIndex()) edges[i + 1] = edges[i] + g.advanceWidth * p.run.fontSize / 1000.0 + g.advanceAdjust
+            val pen = edges.last()
+            val behind = follows(p) && (p.along(pen) - near) * dir <= 0.0
+            // The gap to a run that stands before the line so far is on the other side of it.
+            val gap = if (behind) (near - p.along(pen)) * dir else (p.along(0.0) - end) * dir
+            if (runs.isNotEmpty() && gap > 0.2 * em) if (behind) add(' ', near, p.along(pen)) else add(' ', end, p.along(0.0))
             runs += p.run
-            var pen = 0.0
-            for (g in p.run.glyphs) {
-                val advance = g.advanceWidth * p.run.fontSize / 1000.0 + g.advanceAdjust
-                val t = g.text
-                for (k in t.indices) add(t[k], p.along(pen + advance * k / t.length), p.along(pen + advance * (k + 1) / t.length))
-                pen += advance
+            // The characters in the order in which a reader has them.
+            val order = p.run.order?.takeIf { it.hasRtl }
+            val glyphs = if (order == null) p.run.glyphs.indices.toList() else p.run.glyphs.indices.sortedBy { order.places[it] }
+            for (i in glyphs) {
+                val t = p.run.glyphs[i].text
+                val from = if (order?.rtl?.get(i) == true) edges[i + 1] else edges[i]
+                val advance = edges[i] + edges[i + 1] - 2 * from
+                for (k in t.indices) add(t[k], p.along(from + advance * k / t.length), p.along(from + advance * (k + 1) / t.length))
             }
-            end = p.along(pen)
+            near = if (runs.size == 1 || (p.along(0.0) - near) * dir < 0.0) p.along(0.0) else near
+            end = if (order == null && !behind || (p.along(pen) - end) * dir > 0.0) p.along(pen) else end
             endAcross = p.across(pen)
         }
 

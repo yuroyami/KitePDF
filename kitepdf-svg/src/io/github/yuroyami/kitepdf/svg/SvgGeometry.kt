@@ -721,12 +721,12 @@ public class SvgGeometry(
         }
     }
 
-    private fun ascent(c: SvgImage.TextChar): Double = metrics(c.paint.fontSpec).first * c.paint.fontSize
-    private fun descent(c: SvgImage.TextChar): Double = metrics(c.paint.fontSpec).second * c.paint.fontSize
+    private fun ascent(c: SvgImage.TextChar): Double = SvgText.metrics(c.paint.fontSpec).first * c.paint.fontSize
+    private fun descent(c: SvgImage.TextChar): Double = SvgText.metrics(c.paint.fontSpec).second * c.paint.fontSize
 
     /** The cell of a character: its advance wide, and from the ascent to the descent of its font high (SVG 2, 11.1). */
     private fun cell(c: SvgImage.TextChar): DoubleArray {
-        val box = doubleArrayOf(c.penX, c.penY - ascent(c), c.penX + c.advance, c.penY + descent(c))
+        val box = doubleArrayOf(c.penX, c.penY + c.lift - ascent(c), c.penX + c.advance, c.penY + c.lift + descent(c))
         return if ((c.rotate ?: 0.0) == 0.0) box else moved(box, turn(c))
     }
 
@@ -739,7 +739,7 @@ public class SvgGeometry(
         val r = -(c.rotate ?: 0.0) * PI / 180
         val dx = (x - c.penX) * cos(r) - (y - c.penY) * sin(r)
         val dy = (x - c.penX) * sin(r) + (y - c.penY) * cos(r)
-        return dx >= 0 && dx <= c.advance && dy >= -ascent(c) && dy <= descent(c)
+        return dx >= 0 && dx <= c.advance && dy >= c.lift - ascent(c) && dy <= c.lift + descent(c)
     }
 
     private fun textBox(node: Node): DoubleArray? {
@@ -760,7 +760,7 @@ public class SvgGeometry(
     public fun textLength(element: KiteXmlNode.Element, from: Int = 0, count: Int = Int.MAX_VALUE): Double {
         val chars = charsIn(nodeOf(element))
         var sum = 0.0
-        for (i in max(0, from) until min(chars.size.toLong(), from.toLong() + count).toInt()) sum += chars[i].advance
+        for (i in max(0, from) until min(chars.size.toLong(), from.toLong() + count).toInt()) if (!chars[i].joined) sum += chars[i].advance
         return sum
     }
 
@@ -770,8 +770,11 @@ public class SvgGeometry(
         if (c.pathHidden) return SvgCharPlace(0.0, 0.0, 0.0, 0.0, KiteRectangle(0.0, 0.0, 0.0, 0.0), 0.0)
         val r = (c.rotate ?: 0.0) * PI / 180
         val b = cell(c)
+        // A character that runs from right to left starts at its right side.
+        val from = if (c.isRtl) c.advance else 0.0
+        val to = c.advance - from
         return SvgCharPlace(
-            c.penX, c.penY, c.penX + c.advance * cos(r), c.penY + c.advance * sin(r), KiteRectangle(b[0], b[1], b[2], b[3]), c.rotate ?: 0.0,
+            c.penX + from * cos(r), c.penY + from * sin(r), c.penX + to * cos(r), c.penY + to * sin(r), KiteRectangle(b[0], b[1], b[2], b[3]), c.rotate ?: 0.0,
         )
     }
 
@@ -819,16 +822,6 @@ public class SvgGeometry(
         )
         private val ANY_VISIBILITY = setOf("painted", "fill", "stroke", "all")
 
-        /**
-         * The ascent and descent, in em, of the faces whose widths stand in for a font (see [SvgText]):
-         * those of Liberation Sans, Serif and Mono, which browsers use for Helvetica, Times and Courier.
-         */
-        private fun metrics(spec: FontSpec): Pair<Double, Double> = when (spec.family) {
-            KiteFontFamily.SansSerif -> 0.905 to 0.212
-            KiteFontFamily.Serif -> 0.891 to 0.216
-            KiteFontFamily.Monospace -> 0.833 to 0.3
-        }
-
         /** The box around [b] after [m] moves its corners. */
         private fun moved(b: DoubleArray, m: KiteMatrix): DoubleArray {
             val x0 = m.transformX(b[0], b[1]); val x1 = m.transformX(b[2], b[1]); val x2 = m.transformX(b[0], b[3]); val x3 = m.transformX(b[2], b[3])
@@ -875,7 +868,7 @@ public class SvgGeometry(
             fontSpec: FontSpec, textToDevice: KiteMatrix, color: RgbColor, alpha: Double, blendMode: KiteBlendMode,
         ) {
             val advance = glyphs.sumOf { it.advanceWidth * fontSize / 1000.0 + it.advanceAdjust }
-            val (up, down) = metrics(fontSpec)
+            val (up, down) = SvgText.metrics(fontSpec)
             add(moved(doubleArrayOf(0.0, -down * fontSize, advance, up * fontSize), textToDevice))
         }
 

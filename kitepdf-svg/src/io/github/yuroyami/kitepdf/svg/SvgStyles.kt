@@ -1,5 +1,6 @@
 package io.github.yuroyami.kitepdf.svg
 
+import io.github.yuroyami.kitepdf.core.font.FontSpec
 import io.github.yuroyami.kitepdf.core.KiteLock
 import io.github.yuroyami.kitepdf.core.css.CssValues
 import io.github.yuroyami.kitepdf.core.withLock
@@ -262,6 +263,7 @@ internal class SvgStyles(
         private val IMPORTANT = Regex("![ \\t\\n\\u000C\\r]*important[ \\t\\n\\u000C\\r]*$", RegexOption.IGNORE_CASE)
         private val LENGTH = Regex("[+-]?(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?(?:px|pt|pc|in|cm|mm|q|em|rem|ex|ch|vw|vh|vmin|vmax|%)?", RegexOption.IGNORE_CASE)
         private val MATH = Regex("(?:calc|min|max|clamp)\\([\\s\\S]*\\)", RegexOption.IGNORE_CASE)
+        private val MATH_START = Regex("^(?:calc|min|max|clamp)\\(", RegexOption.IGNORE_CASE)
         private val BLEND_MODES = setOf(
             "normal", "multiply", "screen", "overlay", "darken", "lighten", "color-dodge", "color-burn",
             "hard-light", "soft-light", "difference", "exclusion", "hue", "saturation", "color", "luminosity",
@@ -288,7 +290,48 @@ internal class SvgStyles(
             "marker", "marker-start", "marker-mid", "marker-end", "clip-rule", "overflow",
             "transform-origin", "transform-box", "translate", "rotate", "scale",
             "vector-effect", "paint-order",
+            "letter-spacing", "word-spacing", "dominant-baseline", "alignment-baseline", "baseline-shift",
+            "text-decoration", "text-decoration-line", "white-space", "direction", "unicode-bidi",
         )
+
+        /** The values of `white-space` that keep each space. A line break is a space, as an SVG text has one line. */
+        val KEPT_SPACE = setOf("pre", "pre-wrap", "break-spaces", "preserve")
+
+        /** The lines that `text-decoration` can ask for. */
+        val TEXT_LINES = setOf("underline", "overline", "line-through")
+
+        /** The sizes that a keyword names, in user units (CSS Fonts 4, 2.5). */
+        private val FONT_SIZES = mapOf("xx-small" to "9", "x-small" to "10", "small" to "13", "medium" to "16", "large" to "18", "x-large" to "24", "xx-large" to "32")
+        private val FONT_WEIGHTS = setOf("bold", "bolder", "lighter")
+
+        /**
+         * The longhands that SVG reads of the `font` shorthand [value], or null when it is in error (CSS Fonts 4,
+         * 2.7). What it does not name gets its initial value.
+         */
+        private fun fontOf(value: String): Map<String, String>? {
+            if (value.lowercase() == "inherit") return listOf("font-style", "font-weight", "font-size", "font-family").associateWith { "inherit" }
+            var style = "normal"
+            var weight = "normal"
+            var rest = value
+            while (true) {
+                rest = rest.trimStart()
+                val word = rest.takeWhile { !it.isWhitespace() }.lowercase()
+                when {
+                    word == "italic" || word == "oblique" -> style = word
+                    word in FONT_WEIGHTS || word.length == 3 && word.all { it in '0'..'9' } -> weight = word
+                    word == "normal" || word == "small-caps" || word.endsWith("condensed") || word.endsWith("expanded") -> {}
+                    else -> break
+                }
+                rest = rest.drop(word.length)
+            }
+            // The size, a line height after a slash, which has no use here, and the family.
+            val size = if (MATH_START.containsMatchIn(rest)) rest.substring(0, boundary(rest, rest.indexOf(')'), " /")) else rest.takeWhile { !it.isWhitespace() && it != '/' }
+            var family = rest.drop(size.length).trimStart()
+            if (family.startsWith('/')) family = family.drop(1).trimStart().dropWhile { !it.isWhitespace() }.trimStart()
+            val length = FONT_SIZES[size.lowercase()] ?: size.takeIf { validValue("font-size", it) } ?: return null
+            if (family.isEmpty()) return null
+            return mapOf("font-style" to style, "font-weight" to weight, "font-size" to length, "font-family" to family)
+        }
 
         /** `transform` when a style declares it, and not the attribute. */
         const val DECLARED_TRANSFORM = "css transform"
@@ -303,6 +346,7 @@ internal class SvgStyles(
         private val KEYWORDS = setOf(
             "display", "visibility", "fill-rule", "clip-rule", "overflow", "font-style", "font-weight",
             "text-anchor", "stroke-linecap", "stroke-linejoin", "transform-box", "vector-effect", "paint-order",
+            "dominant-baseline", "alignment-baseline", "text-decoration", "white-space", "direction", "unicode-bidi",
         )
 
         /** A CSS `<alpha-value>`, a number or a percentage, clamped to 0..1, or null for anything else (CSS Color 4, 4.2; #1354). */
@@ -379,11 +423,15 @@ internal class SvgStyles(
                 if (colon > 0) {
                     // The name of a custom property keeps its case (CSS Variables 1, 2).
                     val name = part.substring(0, colon).trim().let { if (it.startsWith("--")) it else it.lowercase() }
+                        // The shorthand and the longhand set the same thing here, so the later one wins.
+                        .let { if (it == "text-decoration-line") "text-decoration" else it }
                     val rawValue = part.substring(colon + 1).trim()
                     val important = IMPORTANT.find(rawValue)
                     val value = (if (important == null) rawValue else rawValue.substring(0, important.range.first)).trim()
                     if (name.length > 2 && name.startsWith("--")) {
                         out.add(Declaration(name, value, important != null))
+                    } else if (name == "font") {
+                        fontOf(value)?.forEach { (longhand, v) -> out.add(Declaration(longhand, v, important != null)) }
                     } else if (name in PROPERTIES && (hasVariable(value) || validValue(name, value)) && boundary(value, 0, "{}!") == value.length) {
                         // A value with a variable is checked once the variable has its value.
                         val normalized = if (hasVariable(value)) value else normalized(name, value)
@@ -417,6 +465,13 @@ internal class SvgStyles(
                 "vector-effect" -> lower.split(' ').all { it in setOf("none", "non-scaling-stroke", "non-scaling-size", "non-rotation", "fixed-position", "viewport", "screen", "") }
                 "paint-order" -> paintOrderOf(lower) != null
                 "text-anchor" -> lower in setOf("start", "middle", "end")
+                "letter-spacing", "word-spacing" -> lower == "normal" || LENGTH.matches(value) || MATH.matches(value)
+                "baseline-shift" -> lower in setOf("baseline", "sub", "super") || LENGTH.matches(value) || MATH.matches(value)
+                "dominant-baseline", "alignment-baseline" -> SvgText.baseline(lower, FontSpec.SansSerif) != null
+                "text-decoration" -> lower == "none" || lower.split(' ').any { it in TEXT_LINES }
+                "white-space" -> lower in KEPT_SPACE || lower in setOf("normal", "nowrap", "pre-line", "collapse", "wrap")
+                "direction" -> lower == "ltr" || lower == "rtl"
+                "unicode-bidi" -> lower == "normal" || lower in SvgBidiScope.KINDS
                 "color-interpolation-filters" -> lower in setOf("auto", "srgb", "linearrgb")
                 "isolation" -> lower in setOf("auto", "isolate")
                 "image-rendering" -> lower in setOf(

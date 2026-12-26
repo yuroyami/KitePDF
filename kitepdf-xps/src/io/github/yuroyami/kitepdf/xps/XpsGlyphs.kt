@@ -1,9 +1,8 @@
 package io.github.yuroyami.kitepdf.xps
 
 import io.github.yuroyami.kitepdf.core.font.CffFont
-import io.github.yuroyami.kitepdf.core.font.Encodings
 import io.github.yuroyami.kitepdf.core.font.FontSpec
-import io.github.yuroyami.kitepdf.core.font.Standard14Widths
+import io.github.yuroyami.kitepdf.core.font.StandardAdvances
 import io.github.yuroyami.kitepdf.core.font.TextGlyph
 import io.github.yuroyami.kitepdf.core.font.TrueTypeFont
 import io.github.yuroyami.kitecanvas.vector.KiteMatrix
@@ -113,8 +112,7 @@ internal fun layoutGlyphs(
             val gid = fields[0].trim().toIntOrNull()?.takeIf { it >= 0 }
                 ?: font?.ttf?.glyphIdForCodePoint(codePoint) ?: -1
             val natural = font?.ttf?.advanceWidth(gid)?.toDouble()?.div(em)
-                ?: (Encodings.winAnsiEncoding.getOrNull(codePoint)?.let { Standard14Widths.widthOf("Helvetica", it) }
-                    ?: 500) / 1000.0
+                ?: (StandardAdvances.advance1000(codePoint, FontSpec.SansSerif) / 1000.0)
             val defaultAdvance = if (sideways) {
                 font?.ttf?.advanceHeight(gid)?.toDouble()?.div(em) ?: 1.0
             } else natural + if (spec.bold) 0.02 else 0.0

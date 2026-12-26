@@ -27,6 +27,9 @@ internal class SvgLinkCanvas : KiteCanvas {
     /** The elements that the walk passes, for the reading order (#1390). */
     val reading = SvgReadingPass()
 
+    /** Which characters of a `<text>` the next glyphs are, while the walk draws one. */
+    var order: SvgTextOrder? = null
+
     /** How many pattern tiles the walk is inside. */
     var tiles = 0
 
@@ -105,7 +108,7 @@ internal class SvgLinkCanvas : KiteCanvas {
         val box = rectangle(0.0, -fontSize * 0.2, advance, fontSize * 0.8).rectangleBounds(textToDevice)
         mark(box)
         if (tiles == 0 && box != null && shown(box) != null) {
-            texts += SvgTextRun(glyphs, fontSize, textToDevice, box, marked.mapNotNull { it.id }).also(reading::text)
+            texts += SvgTextRun(glyphs, fontSize, textToDevice, box, marked.mapNotNull { it.id }, order).also(reading::text)
         }
     }
 

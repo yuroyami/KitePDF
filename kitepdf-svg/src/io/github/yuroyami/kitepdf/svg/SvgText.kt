@@ -1,10 +1,10 @@
 package io.github.yuroyami.kitepdf.svg
 
-import io.github.yuroyami.kitepdf.core.font.Encodings
 import io.github.yuroyami.kitepdf.core.font.FontSpec
 import io.github.yuroyami.kitepdf.core.font.KiteFontFamily
-import io.github.yuroyami.kitepdf.core.font.Standard14Widths
+import io.github.yuroyami.kitepdf.core.font.StandardAdvances
 import io.github.yuroyami.kitepdf.core.font.TextGlyph
+import io.github.yuroyami.kitepdf.core.text.Bidi
 
 /**
  * `<text>` support: SVG carries no font file, so the run is measured against
@@ -14,48 +14,56 @@ import io.github.yuroyami.kitepdf.core.font.TextGlyph
  */
 internal object SvgText {
 
-    /** The standard font whose published metrics stand in for [spec]. */
-    private fun metricFont(spec: FontSpec): String {
-        val suffix = when {
-            spec.bold && spec.italic -> 2
-            spec.bold -> 1
-            spec.italic -> 3
-            else -> 0
-        }
-        return when (spec.family) {
-            KiteFontFamily.Monospace ->
-                listOf("Courier", "Courier-Bold", "Courier-BoldOblique", "Courier-Oblique")[suffix]
-            KiteFontFamily.Serif ->
-                listOf("Times-Roman", "Times-Bold", "Times-BoldItalic", "Times-Italic")[suffix]
-            KiteFontFamily.SansSerif ->
-                listOf("Helvetica", "Helvetica-Bold", "Helvetica-BoldOblique", "Helvetica-Oblique")[suffix]
-        }
+    /** The advance of [codePoint] in thousandths of an em. A mark and a control take no room of their own. */
+    fun advance1000(codePoint: Int, spec: FontSpec): Double =
+        if (takesNoRoom(codePoint)) 0.0 else StandardAdvances.advance1000(codePoint, spec).toDouble()
+
+    private fun takesNoRoom(codePoint: Int): Boolean = codePoint >= 0x300 && when (Bidi.classify(codePoint)) {
+        Bidi.NSM, Bidi.BN, in Bidi.LRE..Bidi.PDI -> true
+        else -> false
     }
 
     /**
-     * Glyph name for a character, via WinAnsi (which covers the Latin text SVG
-     * labels are written in). Anything outside it falls back to an average
-     * advance, which shifts the run slightly rather than losing it.
+     * Whether [codePoint] draws as one with the character before it, whose cluster holds [before] and ends with
+     * [last]: a combining mark, a variation selector, and the parts of an emoji (UAX #29, 3.1.1). [flags] is how
+     * many letters of a flag the cluster has.
      */
-    private fun glyphName(ch: Char): String? =
-        if (ch.code in 0..255) Encodings.winAnsiEncoding[ch.code] else null
-
-    /** Lay [text] out into glyphs with metric advances (1/1000 em). */
-    fun glyphs(text: String, spec: FontSpec): List<TextGlyph> {
-        val font = metricFont(spec)
-        return text.mapIndexed { i, ch ->
-            val w = glyphName(ch)?.let { Standard14Widths.widthOf(font, it) } ?: 500
-            TextGlyph(
-                byteOffset = i, byteCount = 1, gid = -1, text = ch.toString(),
-                advanceWidth = w.toDouble(), outline = null,
-                isWordSpace = ch == ' ',
-            )
-        }
+    fun joins(codePoint: Int, last: Int, flags: Int): Boolean = when {
+        codePoint < 0x300 -> false
+        codePoint == ZWJ || Bidi.classify(codePoint) == Bidi.NSM -> last > ' '.code
+        codePoint in 0x1F3FB..0x1F3FF -> isPicture(last) || last == EMOJI_STYLE
+        last == ZWJ -> isPicture(codePoint)
+        else -> isFlagLetter(codePoint) && flags == 1
     }
 
-    /** The advance of [ch] at [fontSize], in user units, the same width [glyphs] gives it. */
-    fun advance(ch: Char, spec: FontSpec, fontSize: Double): Double =
-        (glyphName(ch)?.let { Standard14Widths.widthOf(metricFont(spec), it) } ?: 500) * fontSize / 1000.0
+    fun isFlagLetter(codePoint: Int): Boolean = codePoint in 0x1F1E6..0x1F1FF
+
+    private fun isPicture(codePoint: Int): Boolean = codePoint in 0x2600..0x27BF || codePoint in 0x1F300..0x1FAFF
+
+    /** Lay [text] out into glyphs with metric advances (1/1000 em), one for each code point. */
+    fun glyphs(text: String, spec: FontSpec): List<TextGlyph> {
+        val out = ArrayList<TextGlyph>(text.length)
+        var i = 0
+        while (i < text.length) {
+            val cp = codePointAt(text, i)
+            val end = i + if (cp > 0xFFFF) 2 else 1
+            out += glyph(i, text.substring(i, end), advance1000(cp, spec))
+            i = end
+        }
+        return out
+    }
+
+    fun glyph(at: Int, text: String, width: Double, adjust: Double = 0.0): TextGlyph = TextGlyph(
+        byteOffset = at, byteCount = 1, gid = -1, text = text,
+        advanceWidth = width, outline = null,
+        isWordSpace = text == " ", advanceAdjust = adjust,
+    )
+
+    fun codePointAt(text: CharSequence, i: Int): Int {
+        val high = text[i]
+        val pair = high.isHighSurrogate() && i + 1 < text.length && text[i + 1].isLowSurrogate()
+        return if (pair) 0x10000 + ((high.code - 0xD800) shl 10) + (text[i + 1].code - 0xDC00) else high.code
+    }
 
     /** Total advance of [glyphs] at [fontSize], in user units. */
     fun width(glyphs: List<TextGlyph>, fontSize: Double): Double =
@@ -67,4 +75,38 @@ internal object SvgText {
         "end" -> -runWidth
         else -> 0.0
     }
+
+    /**
+     * The ascent and descent, in em, of the faces whose widths stand in for a font:
+     * those of Liberation Sans, Serif and Mono, which browsers use for Helvetica, Times and Courier.
+     */
+    fun metrics(spec: FontSpec): Pair<Double, Double> = when (spec.family) {
+        KiteFontFamily.SansSerif -> 0.905 to 0.212
+        KiteFontFamily.Serif -> 0.891 to 0.216
+        KiteFontFamily.Monospace -> 0.833 to 0.3
+    }
+
+    /** The height of the letter x in those faces, in em. */
+    private fun xHeight(spec: FontSpec): Double = if (spec.family == KiteFontFamily.Serif) 0.459 else 0.528
+
+    /**
+     * How far [baseline] is above the alphabetic one, in em, or null for a name that is none (CSS Inline 3, 4.1). A
+     * canvas gives no baselines of a host face, so they are the usual fractions, as browsers have them.
+     */
+    fun baseline(baseline: String, spec: FontSpec): Double? {
+        val (ascent, descent) = metrics(spec)
+        return when (baseline) {
+            "middle" -> xHeight(spec) / 2
+            "central" -> (ascent - descent) / 2
+            "hanging" -> ascent * 0.8
+            "mathematical" -> ascent / 2
+            "text-top", "text-before-edge", "before-edge" -> ascent
+            "text-bottom", "ideographic", "text-after-edge", "after-edge" -> -descent
+            "auto", "baseline", "alphabetic", "use-script", "no-change", "reset-size" -> 0.0
+            else -> null
+        }
+    }
+
+    private const val ZWJ = 0x200D
+    private const val EMOJI_STYLE = 0xFE0F
 }

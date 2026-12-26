@@ -197,6 +197,13 @@ of single platforms, such as `kitepdf-iosarm64`, are gone. The `-jvm` and `-andr
 - A damaged or cut PNG, GIF, BMP or WebP draws the rows that can be read, where it drew nothing. One without a
   readable row draws a gray box of its size. A warning names the picture and the damage, also for a JPEG that is
   cut off. `KiteImageData.fromEncodedImage` takes the name for it (#1452).
+- Text of an SVG gives each character the width that a standard font has for it, and a full em to an ideograph, a kana,
+  a Hangul syllable or an emoji, so Chinese, Greek and Cyrillic letters no longer cover each other (#1353). A line of a
+  book in a font that the book does not embed measures Polish, Greek and mathematical characters and emoji the same way.
+- Hebrew and Arabic in an SVG read from right to left, and a text of two directions stands in the order of the Unicode
+  Bidirectional Algorithm, with `direction` and `unicode-bidi` (#1341).
+- Text of an SVG follows `letter-spacing`, `word-spacing`, `textLength` with `lengthAdjust`, `dominant-baseline`,
+  `alignment-baseline`, `baseline-shift`, `text-decoration`, the `font` shorthand and `white-space` (#1372).
 
 ### Changed
 

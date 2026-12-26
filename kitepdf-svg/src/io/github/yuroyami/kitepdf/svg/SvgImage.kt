@@ -67,7 +67,10 @@ import kotlin.math.sqrt
  * `@keyframes`. External stylesheets are not interpreted.
  *
  * Text is measured against standard-font metrics and drawn through a host
- * typeface, because SVG ships no font file of its own.
+ * typeface, because SVG ships no font file of its own. It stands in the order of the
+ * Unicode Bidirectional Algorithm, with `direction` and `unicode-bidi`, and follows
+ * `letter-spacing`, `word-spacing`, `textLength`, `dominant-baseline`, `baseline-shift`
+ * and `text-decoration`.
  *
  * `filter` draws through [KiteCanvas.rasterStep]: a `<filter>` with any of the seventeen
  * primitives of Filter Effects 1, in linearRGB or sRGB, and the filter functions such as
@@ -367,6 +370,17 @@ public class SvgImage private constructor(
         val units: SvgUnits = SvgUnits(),
         val fontSpec: FontSpec = FontSpec.SansSerif,
         val textAnchor: String? = null,
+        /** `letter-spacing` and `word-spacing` in user units, inherited (CSS Text 3, 8). */
+        val letterSpacing: Double = 0.0,
+        val wordSpacing: Double = 0.0,
+        /** `dominant-baseline`, inherited (SVG 2, 11.10.2). */
+        val dominantBaseline: String = "auto",
+        /** `direction: rtl`, inherited. */
+        val rightToLeft: Boolean = false,
+        /** Whether the white space of a text stays, by `white-space` or `xml:space`, inherited. */
+        val keepsSpace: Boolean = false,
+        /** The lines that `text-decoration` draws here, each with the paint of the element that asks for them. */
+        val decorations: List<TextDecoration> = emptyList(),
         val visible: Boolean = true,
         /**
          * `image-rendering`, inherited: false for `pixelated`, `crisp-edges` and SVG 1.1's
@@ -419,6 +433,9 @@ public class SvgImage private constructor(
                 return if (sum > 0 && sum.isFinite()) dashOffset.mod(sum) else dashOffset
             }
     }
+
+    /** The `text-decoration` of one element: its lines and the paint that they take (SVG 2, 11.10.3). */
+    internal class TextDecoration(val lines: Set<String>, val paint: Paint)
 
     /** The `width` and `height` of a `<use>` in user units, each null when it has none to give. */
     internal data class UseSize(val width: Double?, val height: Double?)
@@ -981,14 +998,18 @@ public class SvgImage private constructor(
     }
 
     /**
-     * One laid-out run of `<text>`: its characters, paint and where it starts. [rotate]
-     * turns the run about its start, in degrees clockwise, and only a single-character
-     * run has one. [ids] are those of the tspans it is inside, outermost first (#523).
+     * One laid-out run of `<text>`: its glyphs in the order in which they are seen, its paint and where it starts on
+     * its baseline. [lift] is how far the glyphs hang under that, [stretch] how much wider than the font has them they
+     * are, and [rotate] turns the run about its start, in degrees clockwise: only a run of one character has that.
+     * [ids] are those of the tspans it is inside, outermost first (#523).
      */
     private class TextRun(
-        val paint: Paint, val x: Double, val y: Double, val glyphs: List<TextGlyph>, val width: Double,
-        val rotate: Double = 0.0, val ids: List<String> = emptyList(), val owner: KiteXmlNode.Element? = null,
-    )
+        val paint: Paint, val x: Double, val y: Double, val lift: Double, val stretch: Double, val glyphs: List<TextGlyph>, val width: Double,
+        val rotate: Double, val ids: List<String>, val owner: KiteXmlNode.Element, val order: SvgTextOrder,
+    ) {
+        /** The em box, in the space of the text before the run turns. */
+        val box: DoubleArray get() = paint.fontSize.let { doubleArrayOf(x, y + lift - 0.8 * it, x + width, y + lift + 0.2 * it) }
+    }
 
     /**
      * Lays out `<text>` and its nested `<tspan>`s as one stream of characters.
@@ -1001,11 +1022,15 @@ public class SvgImage private constructor(
      * absolute position starts a text chunk, which `text-anchor` aligns as one
      * piece (10.9.1). A nested tspan is laid out as a run of its own.
      */
-    private fun layoutText(el: KiteXmlNode.Element, paint: Paint, depth: Int): List<TextRun> = runsOf(layoutChars(el, paint, depth))
+    private fun layoutText(el: KiteXmlNode.Element, paint: Paint, depth: Int): List<TextRun> = runsOf(el, layoutChars(el, paint, depth))
 
-    /** One addressable character of a `<text>`, with the element that holds it and where [layoutChars] put it. */
+    /** One UTF-16 unit of a `<text>`, with the element that holds it and where [layoutChars] put it. */
     internal class TextChar(
         val char: Char, val paint: Paint, val ids: List<String>, val onPath: TextPathPlace?, val owner: KiteXmlNode.Element,
+        /** How far `baseline-shift` and `alignment-baseline` move the character down. */
+        val shift: Double,
+        /** Each `unicode-bidi` around the character, the outermost first. */
+        val scopes: List<SvgBidiScope>,
     ) {
         var x: Double? = null
         var y: Double? = null
@@ -1016,21 +1041,71 @@ public class SvgImage private constructor(
         var penY = 0.0
         var advance = 0.0
         var pathHidden = false
+
+        /** The character with its low surrogate. */
+        var codePoint = char.code
+
+        /** Whether it draws as one with the character before it, as a low surrogate and a combining mark do. */
+        var joined = false
+
+        /** The advance of the font in thousandths of an em, and the spacing that [advance] has besides. */
+        var width = 0.0
+        var spacing = 0.0
+
+        /** The room after the character that `textLength` gives it, and how much wider it draws. */
+        var after = 0.0
+        var stretch = 1.0
+
+        /** The bidi level, the text chunk, the place in that from the left, and what the `dx` so far have moved it. */
+        var level = 0
+        var chunk = 0
+        var visual = 0
+        var moved = 0.0
+
+        /** Whether it draws in a run of its own, as each character on a path does. */
+        var alone = false
+
+        val isRtl: Boolean get() = level and 1 == 1
+        val startsChunk: Boolean get() = x != null || y != null
+
+        /** How far under its place `dominant-baseline` hangs the glyph. */
+        val lift: Double get() = (SvgText.baseline(paint.dominantBaseline, paint.fontSpec) ?: 0.0) * paint.fontSize
     }
 
     /** The characters of [layoutText] in order, each at its own place, which the text methods of the DOM ask for (#1377). */
     internal fun layoutChars(el: KiteXmlNode.Element, paint: Paint, depth: Int): List<TextChar> {
         val chars = ArrayList<TextChar>()
+        val fits = ArrayList<SvgTextFit>()
+        // Whether a space here collapses into the one before, or into the start of the text.
         var afterSpace = true
-        fun collect(node: KiteXmlNode.Element, p: Paint, d: Int, ids: List<String>, onPath: TextPathPlace?) {
+        /** The letters of a flag in the cluster so far. */
+        var flags = 0
+        fun add(c: TextChar) {
+            val before = chars.lastOrNull()
+            if (before != null && c.char.isLowSurrogate() && before.char.isHighSurrogate()) {
+                val cp = 0x10000 + ((before.char.code - 0xD800) shl 10) + (c.char.code - 0xDC00)
+                before.codePoint = cp
+                c.codePoint = cp
+                val last = chars.getOrNull(chars.size - 2)?.codePoint
+                before.joined = last != null && SvgText.joins(cp, last, flags)
+                c.joined = true
+                flags = if (!SvgText.isFlagLetter(cp)) 0 else if (before.joined) 2 else 1
+            } else {
+                c.joined = before != null && SvgText.joins(c.codePoint, before.codePoint, flags)
+                if (!c.char.isHighSurrogate()) flags = 0
+            }
+            chars += c
+        }
+        fun collect(node: KiteXmlNode.Element, p: Paint, d: Int, ids: List<String>, onPath: TextPathPlace?, shift: Double, scopes: List<SvgBidiScope>) {
             if (d > MAX_DEPTH) return
             val first = chars.size
             for (child in node.children) when (child) {
                 is KiteXmlNode.Comment -> Unit
                 is KiteXmlNode.Text -> for (raw in child.text) {
                     val ch = if (raw == '\n' || raw == '\r' || raw == '\t') ' ' else raw
-                    if (ch != ' ') { chars.add(TextChar(ch, p, ids, onPath, node)); afterSpace = false }
-                    else if (!afterSpace) { chars.add(TextChar(' ', p, ids, onPath, node)); afterSpace = true }
+                    if (ch == ' ' && afterSpace && !p.keepsSpace) continue
+                    add(TextChar(ch, p, ids, onPath, node, shift, scopes))
+                    afterSpace = ch == ' ' && !p.keepsSpace
                 }
                 is KiteXmlNode.Element -> {
                     val tag = child.tag.lowercase()
@@ -1040,111 +1115,137 @@ public class SvgImage private constructor(
                     val childPaint = resolvePaint(child, p)
                     // A textPath sets its characters along a path (SVG 1.1, 10.13; #940); one inside another does not nest.
                     val place = if (tag == "textpath" && onPath == null) textPathPlace(child, childPaint) ?: onPath else onPath
-                    collect(child, childPaint, d + 1, if (id == null) ids else ids + id, place)
+                    collect(
+                        child, childPaint, d + 1, if (id == null) ids else ids + id, place,
+                        shift + baselineShiftOf(child, childPaint, p), bidiScopeOf(child, childPaint)?.let { scopes + it } ?: scopes,
+                    )
                 }
             }
             // An `a` has no x of its own, nor any other of these lists.
             if (node.tag.equals("a", ignoreCase = true)) return
             // The children ran first and hold the nearer values, so only gaps are filled.
             val own = chars.subList(first, chars.size)
+            // A value goes to a character and not to its second surrogate. One for the rest of a cluster is lost (SVG 2, 11.5).
+            val places by lazy(LazyThreadSafetyMode.NONE) { own.filter { !it.char.isLowSurrogate() } }
             fun fill(values: List<Double>?, get: (TextChar) -> Double?, set: (TextChar, Double) -> Unit) {
-                values?.forEachIndexed { i, v -> own.getOrNull(i)?.let { if (get(it) == null) set(it, v) } }
+                values?.forEachIndexed { i, v -> places.getOrNull(i)?.let { if (!it.joined && get(it) == null) set(it, v) } }
             }
             fill(lengthList(node.attrs["x"], p.units, p.viewportWidth), { it.x }) { c, v -> c.x = v }
             fill(lengthList(node.attrs["y"], p.units, p.viewportHeight), { it.y }) { c, v -> c.y = v }
             fill(lengthList(node.attrs["dx"], p.units, p.viewportWidth), { it.dx }) { c, v -> c.dx = v }
             fill(lengthList(node.attrs["dy"], p.units, p.viewportHeight), { it.dy }) { c, v -> c.dy = v }
             node.attrs["rotate"]?.let { numbers(it) }?.takeIf { it.isNotEmpty() }?.let { angles ->
-                fill(List(own.size) { angles[minOf(it, angles.lastIndex)] }, { it.rotate }) { c, v -> c.rotate = v }
+                fill(List(places.size) { angles[minOf(it, angles.lastIndex)] }, { it.rotate }) { c, v -> c.rotate = v }
+            }
+            (node.attrs["textLength"] ?: node.attrs["textlength"])?.let { lengthIn(it, p.units, p.viewportWidth) }?.takeIf { it > 0.0 && it.isFinite() }?.let { length ->
+                val adjust = node.attrs["lengthAdjust"] ?: node.attrs["lengthadjust"]
+                if (chars.size > first) fits += SvgTextFit(first, chars.size, length, stretches = adjust?.trim() == "spacingAndGlyphs")
             }
         }
-        collect(el, paint, depth, emptyList(), null)
-        if (chars.lastOrNull()?.char == ' ') chars.removeAt(chars.lastIndex)
-
-        var penX = 0.0
-        var penY = 0.0
-        var k0 = 0
-        while (k0 < chars.size) {
-            val c = chars[k0]
-            val place = c.onPath
-            if (place == null) {
-                c.x?.let { penX = it }
-                c.y?.let { penY = it }
-                penX += c.dx ?: 0.0
-                penY += c.dy ?: 0.0
-                c.penX = penX
-                c.penY = penY
-                c.advance = SvgText.advance(c.char, c.paint.fontSpec, c.paint.fontSize)
-                penX += c.advance
-                k0++
-                continue
-            }
-            // The characters of one textPath: each one's midpoint at its distance along the path from
-            // startOffset, text-anchor working on that distance, and turned to the tangent there. One
-            // whose midpoint lies off the path is not drawn (SVG 1.1, 10.13.3).
-            var k1 = k0
-            while (k1 < chars.size && chars[k1].onPath === place) k1++
-            var along = 0.0
-            for (k in k0 until k1) {
-                val ch = chars[k]
-                along += ch.dx ?: 0.0
-                ch.advance = SvgText.advance(ch.char, ch.paint.fontSpec, ch.paint.fontSize)
-                ch.penX = along
-                along += ch.advance
-            }
-            val shift = place.start + SvgText.anchorShift(c.paint.textAnchor, along)
-            for (k in k0 until k1) {
-                val ch = chars[k]
-                val mid = shift + ch.penX + ch.advance / 2
-                val at = place.path.at(mid)
-                if (at == null) { ch.pathHidden = true; continue }
-                val (px, py, angle) = at
-                val r = angle * PI / 180.0
-                ch.penX = px - cos(r) * ch.advance / 2
-                ch.penY = py - sin(r) * ch.advance / 2
-                ch.rotate = angle
-                ch.x = ch.penX
-                ch.y = ch.penY
-            }
-            // The text after it goes on where the path's text ends.
-            place.path.at(shift + along)?.let { (ex, ey, _) -> penX = ex; penY = ey } ?: run { val e = place.path.end(); penX = e.first; penY = e.second }
-            k0 = k1
-        }
-        // text-anchor moves each chunk by its own advance, as the chunk's first character asks.
-        var chunk = 0
-        while (chunk < chars.size) {
-            if (chars[chunk].onPath != null) { chunk++; continue }
-            var end = chunk + 1
-            while (end < chars.size && chars[end].onPath == null && chars[end].x == null && chars[end].y == null) end++
-            val last = chars[end - 1]
-            val shift = SvgText.anchorShift(chars[chunk].paint.textAnchor, last.penX + last.advance - chars[chunk].penX)
-            for (k in chunk until end) chars[k].penX += shift
-            chunk = end
-        }
+        val scope = bidiScopeOf(el, paint)
+        val above = Paint(units = paint.units, fontSpec = paint.fontSpec, dominantBaseline = paint.dominantBaseline)
+        collect(el, paint, depth, emptyList(), null, baselineShiftOf(el, paint, above), if (scope?.kind == "bidi-override" || scope?.kind == "isolate-override") listOf(scope) else emptyList())
+        if (afterSpace && chars.isNotEmpty()) chars.removeAt(chars.lastIndex)
+        SvgTextPlacing(chars, paint.rightToLeft, plaintext = scope?.kind == "plaintext").place(fits)
         return chars
     }
 
-    private fun runsOf(chars: List<TextChar>): List<TextRun> {
+    /** The scope that `unicode-bidi` of [el] opens in its text, or null. */
+    private fun bidiScopeOf(el: KiteXmlNode.Element, paint: Paint): SvgBidiScope? =
+        styleOrAttr(el, "unicode-bidi", paint.variables)?.trim()?.lowercase()?.takeIf { it in SvgBidiScope.KINDS }?.let { SvgBidiScope(it, paint.rightToLeft) }
+
+    /**
+     * How far down `alignment-baseline` and `baseline-shift` move [el], painted with [paint], inside [parent] (CSS
+     * Inline 3, 4.2). A sub- or superscript moves by the parts of the parent's em that the specification names for a
+     * font which does not say it, and a percentage is of the font size, as in browsers.
+     */
+    private fun baselineShiftOf(el: KiteXmlNode.Element, paint: Paint, parent: Paint): Double {
+        val scope = paint.variables
+        val aligned = styleOrAttr(el, "alignment-baseline", scope)?.trim()?.lowercase()?.takeIf { it != "auto" && it != "baseline" }
+            ?.let { SvgText.baseline(it, paint.fontSpec) }
+        val own = SvgText.baseline(paint.dominantBaseline, paint.fontSpec) ?: 0.0
+        val down = if (aligned == null) 0.0 else (aligned - own) * paint.fontSize
+        return down - when (val raw = styleOrAttr(el, "baseline-shift", scope)?.trim()?.lowercase()) {
+            null, "baseline" -> 0.0
+            "sub" -> -parent.fontSize / 5
+            "super" -> parent.fontSize / 3
+            else -> lengthIn(raw, paint.units, paint.fontSize)?.takeIf { it.isFinite() } ?: 0.0
+        }
+    }
+
+    /** The runs of [chars], the characters of [text], by the first character of each. */
+    private fun runsOf(text: KiteXmlNode.Element, chars: List<TextChar>): List<TextRun> {
         val runs = ArrayList<TextRun>()
-        var i = 0
-        while (i < chars.size) {
-            val c = chars[i]
-            val rotate = c.rotate ?: 0.0
-            var j = i + 1
-            // A run goes on while nothing moves its next character away from the pen.
-            while (j < chars.size && rotate == 0.0 && chars[j].paint === c.paint && chars[j].ids == c.ids &&
-                chars[j].x == null && chars[j].y == null && (chars[j].dx ?: 0.0) == 0.0 &&
-                (chars[j].dy ?: 0.0) == 0.0 && (chars[j].rotate ?: 0.0) == 0.0
-            ) j++
-            val text = buildString { for (k in i until j) append(chars[k].char) }
-            // A space with a place of its own draws nothing, and yet it parts two words of the text.
-            if (!c.pathHidden) {
-                val glyphs = SvgText.glyphs(text, c.paint.fontSpec)
-                runs.add(TextRun(c.paint, c.penX, c.penY, glyphs, SvgText.width(glyphs, c.paint.fontSize), rotate, c.ids, c.owner))
+        var from = 0
+        while (from < chars.size) {
+            var to = from + 1
+            while (to < chars.size && chars[to].chunk == chars[from].chunk) to++
+            // The characters of one text chunk from left to right.
+            val line = arrayOfNulls<Int>(to - from)
+            var count = 0
+            for (k in from until to) if (!chars[k].joined) { line[chars[k].visual] = k; count++ }
+            val seen = line.take(count).filterNotNull()
+            val made = ArrayList<TextRun>()
+            var i = 0
+            while (i < seen.size) {
+                var j = i + 1
+                while (j < seen.size && goesOn(chars, seen[j - 1], seen[j])) j++
+                // A space with a place of its own draws nothing, and yet it parts two words of the text.
+                if (!chars[seen[i]].pathHidden) for (part in inOrder(chars, seen.subList(i, j))) made += runOf(text, chars, part)
+                i = j
             }
-            i = j
+            runs += if (made.size > 1) made.sortedBy { it.order.first } else made
+            from = to
         }
         return runs
+    }
+
+    /**
+     * [seen] in parts between which no character of another run stands in the text, so that each part has one place
+     * in the reading order. In `abc`, a Hebrew word and `12` with the word in a colour of its own, `abc 12` draws in one go and is two parts.
+     */
+    private fun inOrder(chars: List<TextChar>, seen: List<Int>): List<List<Int>> {
+        val from = seen.min()
+        val mine = BooleanArray(seen.max() - from + 1).also { for (k in seen) it[k - from] = true }
+        // How many characters of other runs stand before each place.
+        val others = IntArray(mine.size + 1)
+        for (k in mine.indices) others[k + 1] = others[k] + if (mine[k] || chars[from + k].joined) 0 else 1
+        if (others.last() == 0) return listOf(seen)
+        val parts = ArrayList<List<Int>>()
+        var start = 0
+        for (i in 1..seen.size) if (i == seen.size || others[seen[i] - from] != others[seen[i - 1] - from]) {
+            parts += seen.subList(start, i)
+            start = i
+        }
+        return parts
+    }
+
+    /** Whether the character at [b] draws in one run with the one at [a], which is seen before it: nothing moves it away from the pen. */
+    private fun goesOn(chars: List<TextChar>, a: Int, b: Int): Boolean {
+        val p = chars[a]
+        val q = chars[b]
+        val later = if (b > a) q else p
+        return !p.alone && !q.alone && p.paint === q.paint && p.ids == q.ids && p.moved == q.moved && p.penY == q.penY && p.stretch == q.stretch &&
+            (p.rotate ?: 0.0) == 0.0 && (q.rotate ?: 0.0) == 0.0 && (later.dx ?: 0.0) == 0.0 && (later.dy ?: 0.0) == 0.0
+    }
+
+    /** The run of the characters at [seen], from left to right. */
+    private fun runOf(text: KiteXmlNode.Element, chars: List<TextChar>, seen: List<Int>): TextRun {
+        val c = chars[seen.first()]
+        val glyphs = seen.mapIndexed { n, at ->
+            val ch = chars[at]
+            // What the pen moves besides the advance of the font, before the run is stretched.
+            val next = seen.getOrNull(n + 1)?.let(chars::get)
+            val room = ch.spacing + (if (next == null) 0.0 else ((if (ch.isRtl) 0.0 else ch.after) + (if (next.isRtl) next.after else 0.0)) / ch.stretch)
+            var end = at + 1
+            while (end < chars.size && chars[end].joined) end++
+            SvgText.glyph(n, if (end == at + 1) ch.char.toString() else buildString { for (k in at until end) append(chars[k].char) }, ch.width, room)
+        }
+        val last = chars[seen.last()]
+        return TextRun(
+            c.paint, c.penX, c.penY, c.lift, c.stretch, glyphs, last.penX + last.advance - c.penX, c.rotate ?: 0.0, c.ids, c.owner,
+            SvgTextOrder(text, c.chunk, seen.toIntArray(), BooleanArray(seen.size) { chars[seen[it]].isRtl }),
+        )
     }
 
     /**
@@ -1231,7 +1332,7 @@ public class SvgImage private constructor(
     }
 
     /** The map from the text space of [run] to user space. Text space is y-up; SVG is y-down, so the run is flipped in place. */
-    private fun textSpaceOf(run: TextRun): KiteMatrix = compose(turnOf(run), KiteMatrix(1.0, 0.0, 0.0, -1.0, run.x, run.y))
+    private fun textSpaceOf(run: TextRun): KiteMatrix = compose(turnOf(run), KiteMatrix(run.stretch, 0.0, 0.0, -1.0, run.x, run.y + run.lift))
 
     private fun drawText(
         el: KiteXmlNode.Element,
@@ -1252,7 +1353,7 @@ public class SvgImage private constructor(
             if (links != null) {
                 // The runs of one `a` that go on along a line are one area, and those on another line are an area each.
                 val link = linkOf(run, el)
-                val goesOn = before?.let { it.rotate == 0.0 && run.rotate == 0.0 && it.y == run.y && abs(it.x + it.width - run.x) <= run.paint.fontSize } == true
+                val goesOn = before?.let { it.rotate == 0.0 && run.rotate == 0.0 && it.y == run.y && maxOf(run.x - it.x - it.width, it.x - run.x - run.width) <= run.paint.fontSize } == true
                 if (link !== linked || !goesOn) {
                     if (linked != null) links.close()
                     link?.let { links.open(it.attrs["href"]?.trim(), null) }
@@ -1260,11 +1361,25 @@ public class SvgImage private constructor(
                 }
                 before = run
             }
-            if (links == null && run.glyphs.all { it.text.isBlank() }) continue
-            if (links != null) for (id in run.ids) links.open(null, id)
-            val spans = if (links != null && run.owner != null) links.reading.enterSpans(el, run.owner, links.tiles > 0) else 0
-            val toUser = textSpaceOf(run)
             val p = run.paint
+            if (links == null && p.decorations.isEmpty() && run.glyphs.all { it.text.isBlank() }) continue
+            if (links != null) for (id in run.ids) links.open(null, id)
+            val spans = if (links != null) links.reading.enterSpans(el, run.owner, links.tiles > 0) else 0
+            val toUser = textSpaceOf(run)
+            links?.order = run.order
+            // The lines take the size and the place of the text that they decorate, and the paint of the element
+            // that asks for them. Those under and over the text are under its letters (CSS Text Decoration 3, 2.8).
+            fun lines(over: Boolean) {
+                if (links != null) return
+                for (d in p.decorations) for ((name, bottom) in TEXT_LINE_PLACES) {
+                    if (name !in d.lines || over != (name == "line-through")) continue
+                    val line = KitePath.Builder().apply { rectangle(0.0, bottom * p.fontSize, run.width / run.stretch, TEXT_LINE_WIDTH * p.fontSize) }.build()
+                    val shape = transformPath(line, toUser)
+                    fillShape(shape, ctm, d.paint, canvas, load, depth, stop)
+                    strokeShape(shape, ctm, d.paint, canvas, load, depth, stop)
+                }
+            }
+            lines(over = false)
             val stroked = p.strokeW > 0.0 && (p.stroke != null || p.strokeRef != null)
             fun glyphs(color: RgbColor, alpha: Double) = canvas.drawGlyphs(
                 run.glyphs, p.fontSize, unitsPerEm = 1000, hasOutlines = false,
@@ -1287,6 +1402,8 @@ public class SvgImage private constructor(
                 }
                 SvgStyles.PaintStep.Markers -> Unit
             }
+            lines(over = true)
+            links?.order = null
             repeat(spans) { links?.reading?.leave() }
             if (links != null) repeat(run.ids.size) { links.close() }
         }
@@ -1433,9 +1550,8 @@ public class SvgImage private constructor(
             // Text clips to the outlines of its letters (CSS Masking 1, 6.1; #1343). A canvas that has none
             // for the face clips each run to its em box, the same stand-in PDF text clipping uses.
             "text" -> layoutText(c, paint, 0).filter { it.paint.visible }.map { run ->
-                val fs = run.paint.fontSize
                 val shape = runOutline(run, canvas)?.let { transformPath(it, compose(m, textSpaceOf(run))) }
-                    ?: transformPath(KitePath.Builder().apply { rectangle(run.x, run.y - 0.8 * fs, run.width, fs) }.build(), compose(m, turnOf(run)))
+                    ?: transformPath(KitePath.Builder().apply { val b = run.box; rectangle(b[0], b[1], b[2] - b[0], b[3] - b[1]) }.build(), compose(m, turnOf(run)))
                 listOf(ClipRegion(shape, evenOdd))
             }
             else -> if (!paint.visible) emptyList() else shapeOf(c, paint)?.let { listOf(listOf(ClipRegion(transformPath(it, m), evenOdd))) } ?: emptyList()
@@ -1492,8 +1608,7 @@ public class SvgImage private constructor(
                 doubleArrayOf(x, y, x + w, y + h)
             }
             "text" -> layoutText(el, paint, 0).fold(null as DoubleArray?) { acc, run ->
-                val fs = run.paint.fontSize
-                union(acc, mapBounds(doubleArrayOf(run.x, run.y - 0.8 * fs, run.x + run.width, run.y + 0.2 * fs), turnOf(run)))
+                union(acc, mapBounds(run.box, turnOf(run)))
             }
             "line" -> extentOf(lineOf(el, paint))
             else -> shapeOf(el, paint)?.let { extentOf(it) }
@@ -2645,7 +2760,12 @@ public class SvgImage private constructor(
             lengthIn(raw, if (el === root && inherited.font == null) SvgUnits(p.units.em, SvgUnits.INITIAL_FONT, p.units.width, p.units.height) else p.units, p.fontSize)
         }?.takeIf { it > 0.0 && it.isFinite() } ?: p.fontSize
         val units = if (fontSize == p.fontSize) p.units else p.units.withFont(fontSize)
-        return Paint(
+        fun spacing(name: String, inherited: Double): Double = when (val raw = declaration(name)?.trim()?.lowercase()) {
+            null -> inherited
+            "normal" -> 0.0
+            else -> lengthIn(raw, units, fontSize)?.takeIf { it.isFinite() } ?: inherited
+        }
+        val made = Paint(
             fill = paintValue(fillRaw, p.fill, current),
             stroke = paintValue(strokeRaw, p.stroke, current),
             strokeW = declaration("stroke-width")?.let { parseLen(it, units, percentageBase("stroke-width", p)) } ?: p.strokeW,
@@ -2670,6 +2790,19 @@ public class SvgImage private constructor(
                 declaration("font-style"), p.fontSpec,
             ),
             textAnchor = declaration("text-anchor") ?: p.textAnchor,
+            letterSpacing = spacing("letter-spacing", p.letterSpacing), wordSpacing = spacing("word-spacing", p.wordSpacing),
+            dominantBaseline = declaration("dominant-baseline")?.trim()?.lowercase() ?: p.dominantBaseline,
+            rightToLeft = when (declaration("direction")?.trim()?.lowercase()) {
+                "rtl" -> true
+                "ltr" -> false
+                else -> p.rightToLeft
+            },
+            keepsSpace = declaration("white-space")?.let { it.trim().lowercase() in SvgStyles.KEPT_SPACE } ?: when (el.attrs["space"] ?: el.attrs["xml:space"]) {
+                "preserve" -> true
+                "default" -> false
+                else -> p.keepsSpace
+            },
+            decorations = p.decorations,
             visible = when (declaration("visibility")) {
                 "hidden", "collapse" -> false
                 "visible" -> true
@@ -2710,6 +2843,9 @@ public class SvgImage private constructor(
             useSize = if (el.tag.lowercase() == "svg") p.useSize else null,
             variables = scope, variableBudget = p.variableBudget,
         )
+        // It is not inherited, and yet the text of every element inside has the lines (CSS Text Decoration 3, 2).
+        val lines = declaration("text-decoration")?.lowercase()?.split(' ')?.filter { it in SvgStyles.TEXT_LINES }
+        return if (lines.isNullOrEmpty()) made else made.copy(decorations = p.decorations + TextDecoration(lines.toSet(), made))
     }
 
     /** The `pathLength` of [el], or null without a usable one: a negative value is in error (SVG 2, 9.6). */
@@ -2859,6 +2995,10 @@ public class SvgImage private constructor(
     }
 
     public companion object {
+        /** Where the under edge of each line of `text-decoration` is, in em over the baseline, and how thick they are: as the lines of a book's text. */
+        private val TEXT_LINE_PLACES = listOf("underline" to -0.15, "overline" to 0.8, "line-through" to 0.3)
+        private const val TEXT_LINE_WIDTH = 0.05
+
         /** A `<use>` chain deeper than this is a cycle; stop rather than hang. The SVGs in the `<image>`s of others share it, and it keeps a render inside 512 KB of stack. */
         internal const val MAX_DEPTH = 32
 
