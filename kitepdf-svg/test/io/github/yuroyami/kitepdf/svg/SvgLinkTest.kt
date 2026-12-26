@@ -83,6 +83,26 @@ class SvgLinkTest {
         assertBox(KiteRectangle(10 + width("See "), 25 - 12.8, 10 + width("See the guide"), 25 + 3.2), link)
     }
 
+    /** The words of a link once drew nothing, so nobody could read or find them (#1359). */
+    @Test
+    fun a_text_that_is_all_link_draws_and_moves_nothing() {
+        val text = """<text x="0" y="80" font-size="100" fill="#f00"><a href="https://example.com/">HHH</a></text>"""
+        drawSvg(text, glyphs = { squareGlyph() }).assertPixel(0xff0000, 12, 50, "the first letter")
+        val page = page(text)
+        assertEquals("HHH", page.textContent()?.plainText?.trim())
+        assertEquals(listOf<String?>("https://example.com/"), page.hyperlinks.map { it.uri })
+
+        // Each word stands where it does without the link.
+        fun starts(content: String) = RecordingCanvas().also { page(content).renderTo(it) }.calls.filterIsInstance<RecordingCanvas.Call.Glyphs>()
+            .flatMap { run -> run.glyphs.runningFold(run.textToDevice.e) { x, g -> x + g.advanceWidth * run.fontSize / 1000 }.dropLast(1) }
+        for (anchor in listOf("start", "middle", "end")) {
+            val plain = """<text x="100" y="25" text-anchor="$anchor">See the guide first</text>"""
+            val linked = starts(plain.replace("the guide", "<a href='https://example.org'>the guide</a>"))
+            assertEquals(19, linked.size)
+            for ((a, b) in starts(plain).zip(linked)) assertEquals(a, b, 1e-6, anchor)
+        }
+    }
+
     @Test
     fun one_link_has_an_area_for_each_line_and_the_innermost_one_wins() {
         val href = "https://example.org"
