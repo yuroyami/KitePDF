@@ -154,4 +154,18 @@ class CbzArrivalTest {
         assertEquals(6, CbzArrival().apply { append(sevenZip) }.finish().pageCount)
         assertEquals(KiteFailureReason.CutOff, assertFailsWith<KiteFormatException> { CbzArrival().apply { append(ZipWriter.write(specs.drop(1)).copyOf(40)) }.finish() }.reason)
     }
+
+    @Test
+    fun a_comic_of_very_many_files_does_not_list_them_all_for_each_one() {
+        val bytes = ZipWriter.write(List(4_000) { EntrySpec.file("${it + 1}.bmp", bmp(1)) })
+        val arrival = CbzArrival()
+        var lists = 0
+        for (at in bytes.indices step 100) {
+            val known = arrival.document != null
+            arrival.append(bytes, at, minOf(100, bytes.size - at))
+            if (!known) arrival.document?.onRevision { lists++ }
+        }
+        assertTrue(lists in 200..800, "$lists lists of 4000 files")
+        assertEquals(4_000, arrival.finish().pageCount)
+    }
 }

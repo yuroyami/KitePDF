@@ -22,7 +22,10 @@ internal class SolidReads private constructor(private val pages: KiteSolidPages)
     private val sizeRun = Mutex()
     private val thumbnailRun = Mutex()
 
-    /** Returns once the size of [page] is known. */
+    /** Whether page [index] shares data with others, so that [awaitSize] can wait for it. */
+    fun covers(index: Int): Boolean = pages.isShared(index)
+
+    /** Returns once the size of [page] is known, which has to be one that [covers] names. */
     suspend fun awaitSize(page: KitePage): Unit = coroutineScope {
         while (!page.isSizeKnown) {
             start(sizeRun, { page.isSizeKnown }) { pages.readSizes() }

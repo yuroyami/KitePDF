@@ -75,6 +75,49 @@ class SolidComicTest {
     }
 
     @Test
+    fun a_thumbnail_serves_a_scale_that_a_rounded_width_made_a_little_larger() {
+        val comic = CbzDocument.open(comics().getValue("7z"))
+        comic.readThumbnails(200) { false }
+        for (page in comic.pages) {
+            // A strip gives the page a whole number of pixels in width, and the scale follows from it.
+            val scale = kotlin.math.ceil(200 * page.displayWidth / page.displayHeight) / page.displayWidth
+            val canvas = RecordingCanvas().also { page.renderTo(it, KiteMatrix(scale, 0.0, 0.0, scale, 0.0, 0.0)) }
+            assertTrue(canvas.calls.filterIsInstance<RecordingCanvas.Call.Image>().single().image.height < 700)
+        }
+    }
+
+    @Test
+    fun a_page_alone_in_its_block_is_not_shared() {
+        val comic = CbzDocument.open(ArraySource(SevenZipWriter.write(specs, SevenZipWriteOptions { solidBlockFiles = 13 })))
+        assertEquals(List(13) { true } + false, List(14) { comic.isShared(it) })
+        // The runs do not read it, so a viewer must not wait for them.
+        comic.readSizes()
+        assertEquals(List(13) { true } + false, comic.pages.map { it.isSizeKnown })
+        assertEquals(113.0, comic.pages[13].displayWidth)
+    }
+
+    @Test
+    fun damaged_pages_end_no_run_and_grey_no_other_page() {
+        val bytes = comics().getValue("RAR")
+        for (broken in listOf(listOf(3), listOf(3, 6), listOf(1, 3, 5, 7, 9, 11))) {
+            // One byte of the picture, which its checksum finds.
+            val damaged = bytes.copyOf().also { for (i in broken) { val at = (bytes.size * (2L * i + 1) / 28).toInt(); it[at] = (it[at].toInt() xor 1).toByte() } }
+            val source = ArraySource(damaged)
+            val comic = CbzDocument.open(source)
+            comic.readSizes()
+            comic.readThumbnails(100) { false }
+            assertTrue(comic.pages.indices.all { comic.hasThumbnail(it, 100) }, "$broken")
+            source.fetched = 0
+            comic.readThumbnails(100) { false }
+            assertEquals(0, source.fetched, "$broken: nothing is left to read")
+            for ((i, page) in comic.pages.withIndex()) if (i !in broken) {
+                val canvas = RecordingCanvas().also { page.renderTo(it, KiteMatrix(1.0 / 7, 0.0, 0.0, 1.0 / 7, 0.0, 0.0)) }
+                assertEquals(1, canvas.calls.filterIsInstance<RecordingCanvas.Call.Image>().size, "$broken: page $i is whole")
+            }
+        }
+    }
+
+    @Test
     fun a_run_for_thumbnails_stops_and_the_next_one_goes_on() {
         val comic = CbzDocument.open(comics().getValue("7z"))
         var asked = 0

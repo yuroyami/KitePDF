@@ -26,8 +26,8 @@ public class KiteFileParts(
     private val stem = if (dot > 0) fileName.substring(0, dot) else fileName
     private val extension = if (dot > 0) fileName.substring(dot + 1) else ""
 
-    /** For `name.007`: its number. */
-    private val number: Int? = extension.takeIf { it.length in 2..9 && it.all(::isDigit) }?.toInt()
+    /** For `name.7z.007`: its number. Only an archive is cut like that, so `report.2024` is a file of its own. */
+    private val number: Int? = extension.takeIf { it.length in 2..9 && it.all(::isDigit) && stem.substringAfterLast('.', "").lowercase() in ARCHIVES }?.toInt()
 
     /** For `name.part2.rar`: where the digits start in [stem]. */
     private val partAt: Int = run {
@@ -84,4 +84,8 @@ public class KiteFileParts(
     private fun isDigit(c: Char): Boolean = c in '0'..'9'
 
     override fun toString(): String = "KiteFileParts($fileName)"
+
+    private companion object {
+        val ARCHIVES = setOf("7z", "cb7", "zip", "cbz", "rar", "cbr", "tar", "cbt", "exe", "gz", "tgz", "bz2", "tbz2", "xz", "txz", "zst")
+    }
 }

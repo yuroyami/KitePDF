@@ -121,7 +121,7 @@ public class CbzPage internal constructor(
 
     private fun paint(canvas: KiteCanvas, deviceCtm: KiteMatrix, cancellation: KiteCancellation?) {
         val small = if (decoded?.get(entryName) != null) null else {
-            solid?.thumbnail(entryName, kotlin.math.ceil(kotlin.math.hypot(deviceCtm.c, deviceCtm.d) * displayHeight).toInt())
+            solid?.thumbnail(entryName, kotlin.math.ceil(kotlin.math.hypot(deviceCtm.c, deviceCtm.d) * displayHeight).toInt())?.takeIf { !it.isSkipped }
         }
         val image = if (small != null) small.image else decoded?.get(entryName) ?: run {
             val bytes = readEntry()

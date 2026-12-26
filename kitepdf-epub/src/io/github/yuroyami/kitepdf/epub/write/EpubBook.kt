@@ -53,6 +53,10 @@ internal class EpubBook(val zip: ZipPackage, val opfPath: String, val opf: XmlDo
     private var revision = 0
     private var savedRevision = 0
 
+    /** Whether [zip] differs from the file that the book was read from, and the revision that [writeInPlace] put into that file. */
+    private var isOffFile = false
+    private var revisionInFile = -1
+
     /** The time of the last change that [write] stamped, and the time that the caller asked for. */
     private var stamp: Long? = null
     var modified: Long? = null
@@ -506,9 +510,11 @@ internal class EpubBook(val zip: ZipPackage, val opfPath: String, val opf: XmlDo
 
     /** Writes what changed into the file that the book was read from. */
     fun writeInPlace(target: KiteByteTarget) {
-        if (!isChanged) return
+        // A change that went out through [write], or whose write here failed, is still not in the file.
+        if (!isChanged && (!isOffFile || revision == revisionInFile)) return
         finish()
         zip.writeInPlace(target, stamp)
+        revisionInFile = revision
     }
 
     private fun finish() {
@@ -522,6 +528,8 @@ internal class EpubBook(val zip: ZipPackage, val opfPath: String, val opf: XmlDo
             zip.put("mimetype", PackageSkeleton.MIMETYPE.encodeToByteArray(), compress = false, index = 0)
             opfText = opf.toString()
             savedRevision = revision
+            isOffFile = true
+            revisionInFile = -1
         }
     }
 

@@ -121,6 +121,7 @@ final class io.github.yuroyami.kitepdf.cbz/CbzDocument : io.github.yuroyami.kite
 
     final fun edit(): io.github.yuroyami.kitepdf.cbz/CbzEditor // io.github.yuroyami.kitepdf.cbz/CbzDocument.edit|edit(){}[0]
     final fun hasThumbnail(kotlin/Int, kotlin/Int): kotlin/Boolean // io.github.yuroyami.kitepdf.cbz/CbzDocument.hasThumbnail|hasThumbnail(kotlin.Int;kotlin.Int){}[0]
+    final fun isShared(kotlin/Int): kotlin/Boolean // io.github.yuroyami.kitepdf.cbz/CbzDocument.isShared|isShared(kotlin.Int){}[0]
     final fun movedTo(io.github.yuroyami.kitepdf.core/KiteLocation, kotlin/Int): io.github.yuroyami.kitepdf.core/KiteLocation // io.github.yuroyami.kitepdf.cbz/CbzDocument.movedTo|movedTo(io.github.yuroyami.kitepdf.core.KiteLocation;kotlin.Int){}[0]
     final fun onRevision(kotlin/Function0<kotlin/Unit>): kotlin/Function0<kotlin/Unit> // io.github.yuroyami.kitepdf.cbz/CbzDocument.onRevision|onRevision(kotlin.Function0<kotlin.Unit>){}[0]
     final fun readSizes() // io.github.yuroyami.kitepdf.cbz/CbzDocument.readSizes|readSizes(){}[0]

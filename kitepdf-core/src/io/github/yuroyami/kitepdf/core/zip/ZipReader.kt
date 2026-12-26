@@ -246,7 +246,6 @@ public class ZipReader private constructor(
     /** What [error] says of an archive whose list of files cannot be read. */
     private fun explain(error: Throwable): KiteFormatException {
         fun failed(reason: KiteFailureReason, message: String) = KiteFormatException(message, reason, error)
-        missingPart?.let { return failed(KiteFailureReason.PartMissing, "the ZIP archive is split, and its part $it is missing") }
         when (val reason = archiveFailureReason(error)) {
             KiteFailureReason.ReadFailed -> return failed(reason, "the ZIP archive could not be read: ${error.message}")
             KiteFailureReason.TooLarge -> return failed(reason, "the ZIP archive is over a limit: ${error.message}")
@@ -256,6 +255,8 @@ public class ZipReader private constructor(
         val tail = readQuietly((source.size - END_SEARCH).coerceAtLeast(0), minOf(source.size, END_SEARCH).toInt())
         fun isPk(at: Int, third: Int, fourth: Int) = tail.isPk(at, third, fourth)
         val end = (tail.size - 22 downTo 0).firstOrNull { isPk(it, 5, 6) }
+        // A file without its end that starts as a whole one does is cut off, and no part would help.
+        if (end != null || !start.isPk(0, 3, 4)) missingPart?.let { return failed(KiteFailureReason.PartMissing, "the ZIP archive is split, and its part $it is missing") }
         return when {
             end != null && (tail[end + 4].toInt() != 0 || tail[end + 5].toInt() != 0) ->
                 failed(KiteFailureReason.PartMissing, "the ZIP archive is split into several files, and only its last part is here")

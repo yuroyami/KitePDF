@@ -73,6 +73,26 @@ class FailureReasonTest {
         assertTrue("a.7z.002" in missing.message!!, missing.message)
     }
 
+    @Test
+    fun a_pdf_whose_source_fails_says_so() {
+        // Padded, so that the start of the file reads and the rest does not.
+        val long = pdf.copyOf(9) + ("%" + "x".repeat(200_000) + "\n").encodeToByteArray() + pdf.copyOfRange(9, pdf.size)
+        for (from in listOf(5_000L, 150_000L, long.size - 100L)) {
+            assertEquals(KiteFailureReason.ReadFailed, assertFailsWith<KiteFormatException>("from $from") { KiteDoc.open(Source(long, failsFrom = from)) }.reason, "from $from")
+        }
+    }
+
+    @Test
+    fun an_app_can_give_parts_for_every_file() {
+        val none = { _: String -> null }
+        // Only an archive is cut into numbered files.
+        assertEquals(1, KiteDoc.open(Source(pdf), KiteFileParts("report.2024", none)).pageCount)
+        assertEquals(3, KiteDoc.open(Source(comic), KiteFileParts("Saga.02", none)).pageCount)
+        // A comic without its end is cut off, and asks for no part.
+        val cut = comic.copyOf(comic.size - 10)
+        for (name in listOf("comic.cbz", "comic.zip")) assertEquals(3, KiteDoc.open(Source(cut), KiteFileParts(name, none)).pageCount, name)
+    }
+
     private fun widths(document: KiteDocument) = document.pages.map { it.displayWidth }
 
     @Test

@@ -362,9 +362,9 @@ internal class SourcePages(private val source: KiteByteSource) {
             val n = try {
                 source.read(start + done, into, offset + done, length - done)
             } catch (e: Exception) {
-                throw PdfFormatException("Source read failed at ${start + done}: ${e.message}", e)
+                throw PdfFormatException("Source read failed at ${start + done}: ${e.message}", KiteFailureReason.ReadFailed, e)
             }
-            if (n <= 0) throw PdfFormatException("Source ended at ${start + done} of $size bytes")
+            if (n <= 0) throw PdfFormatException("Source ended at ${start + done} of $size bytes", KiteFailureReason.ReadFailed)
             done += n
         }
     }

@@ -208,4 +208,33 @@ class EpubEditorTest {
         val whole = EpubDocument.open(editor.save())
         assertEquals(whole.pages.map { it.extractText() }, saved.pages.map { it.extractText() })
     }
+
+    @Test
+    fun a_save_in_place_after_a_failed_one_or_after_another_save_writes_the_change() {
+        val before = WriteFixtures.epub2()
+        fun titleOf(file: Memory) = EpubDocument.open(file.bytes).metadata.title
+        val file = Memory(before)
+        val full = object : KiteByteTarget by file {
+            var room = before.size + 100L
+            override fun write(position: Long, bytes: ByteArray, offset: Int, length: Int) {
+                check(position + length <= room) { "no space is left" }
+                file.write(position, bytes, offset, length)
+            }
+        }
+        val editor = EpubDocument.open(before).edit().apply { metadata { title = "New" } }
+        assertFailsWith<IllegalStateException> { editor.saveInPlace(full) }
+        assertContentEquals(before, file.bytes)
+        full.room = Long.MAX_VALUE
+        editor.saveInPlace(full)
+        assertEquals("New", titleOf(file))
+        val after = file.bytes
+        editor.saveInPlace(full)
+        assertContentEquals(after, file.bytes, "the change is in the file already")
+
+        val other = Memory(before)
+        val copied = EpubDocument.open(before).edit().apply { metadata { title = "New" } }
+        copied.save()
+        copied.saveInPlace(other)
+        assertEquals("New", titleOf(other))
+    }
 }

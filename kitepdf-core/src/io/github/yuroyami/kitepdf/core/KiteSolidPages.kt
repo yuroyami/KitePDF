@@ -12,7 +12,10 @@ public interface KiteSolidPages {
     /** Whether pages of this document share data. When it is false, each page reads by itself and the rest of this interface has no use. */
     public val hasSharedPages: Boolean
 
-    /** Reads the size of every page that is not known. Each page has [KitePage.isSizeKnown] true as soon as its size is found. */
+    /** Whether page [index] shares data. One that does not reads by itself, and no run here reads it. */
+    public fun isShared(index: Int): Boolean
+
+    /** Reads the size of every shared page that is not known. Each of them has [KitePage.isSizeKnown] true as soon as its size is found. */
     public fun readSizes()
 
     /** Whether page [index] draws at [height] pixels without decoding the pages before it. */

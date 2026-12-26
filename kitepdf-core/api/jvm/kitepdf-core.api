@@ -770,6 +770,7 @@ public final class io/github/yuroyami/kitepdf/core/KiteSignatureStatus : java/la
 public abstract interface class io/github/yuroyami/kitepdf/core/KiteSolidPages {
 	public abstract fun getHasSharedPages ()Z
 	public abstract fun hasThumbnail (II)Z
+	public abstract fun isShared (I)Z
 	public abstract fun readSizes ()V
 	public abstract fun readThumbnails (ILio/github/yuroyami/kitepdf/core/KiteCancellation;)V
 }

@@ -92,8 +92,12 @@ class ArchiveNamesTest {
     @Test
     fun a_damaged_directory_is_named() {
         val bytes = book(listOf("a.xhtml"), listOf("OEBPS/a.xhtml" to page("<p>one</p>").encodeToByteArray()))
-        val cut = bytes.copyOf(bytes.size - 40)
-        assertTrue("central directory" in assertFailsWith<EpubFormatException> { EpubDocument.open(cut) }.message.orEmpty())
+        // The signature of the first record of the list, which the end record still points to.
+        val list = (0..bytes.size - 4).first { bytes[it] == 0x50.toByte() && bytes[it + 1] == 0x4B.toByte() && bytes[it + 2].toInt() == 1 && bytes[it + 3].toInt() == 2 }
+        val damaged = bytes.copyOf().also { it[list] = 0 }
+        assertTrue("list of files" in assertFailsWith<EpubFormatException> { EpubDocument.open(damaged) }.message.orEmpty())
+        // Without its end the file is only cut off, and its chapters are whole (#1438).
+        assertTrue(EpubDocument.open(bytes.copyOf(bytes.size - 40)).isCutOff)
     }
 
     @Test

@@ -38,6 +38,9 @@ public class CbzArrival(private val password: String = "") {
     /** What a page list was last made of. */
     private var pagesSeen = 0
 
+    /** How many files there were when [append] last made a list of them. */
+    private var entriesSeen = 0
+
     /**
      * The comic with the pages that arrived so far. Null until the first page is whole, and to the end for a file
      * that does not show from its first bytes that it is a CBZ, which [finish] opens.
@@ -62,6 +65,9 @@ public class CbzArrival(private val password: String = "") {
     public fun append(bytes: ByteArray, offset: Int = 0, length: Int = bytes.size - offset) {
         check(!ended) { "the file has ended" }
         if (!zip.append(bytes, offset, length)) return
+        // Each new list costs as much as all files before it, so a comic of very many small files takes some at a time.
+        if (document != null && zip.entryCount - entriesSeen < zip.entryCount / 128) return
+        entriesSeen = zip.entryCount
         val archive = ZipComicArchive(zip.wholeEntries())
         val names = CbzDocument.pageNames(archive)
         if (names.size == pagesSeen) return

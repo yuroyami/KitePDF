@@ -274,6 +274,6 @@ internal class OtherComicArchive(
         private const val AHEAD_BYTES = 32L * 1024 * 1024
 
         /** How ArchiveKodec says that a file ends too early. Its kind is FORMAT, as for any damage. */
-        private val RAN_OUT = listOf("past the end", "past its end", "missing (volume", "in the next volume", "truncated", "unexpected end")
+        private val RAN_OUT = listOf("past the end", "past its end", "missing (volume", "in the next volume", "truncated", "unexpected end", "exceeds source size")
     }
 }

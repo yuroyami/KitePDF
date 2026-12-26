@@ -27,10 +27,14 @@ internal class SolidPages(private val archive: OtherComicArchive, private val pa
 
     private val thumbnails = HashMap<String, Thumbnail>()
 
-    /** The [image] of a page made to draw at up to [height] pixels, or null in it when the page does not decode. */
-    class Thumbnail(val height: Int, val image: KiteImageData?)
+    /**
+     * The [image] of a page made to draw at up to [height] pixels, or null in it when the page does not decode.
+     * A page that [isSkipped] may be whole, but the damage around it ended the runs, so it has to draw from its file.
+     */
+    class Thumbnail(val height: Int, val image: KiteImageData?, val isSkipped: Boolean = false)
 
-    fun thumbnail(name: String, height: Int): Thumbnail? = results.withLock { thumbnails[name] }?.takeIf { it.height >= height }
+    /** A little less than [height] will do, because a viewer rounds the width of a page and with it the scale. */
+    fun thumbnail(name: String, height: Int): Thumbnail? = results.withLock { thumbnails[name] }?.takeIf { it.height + 1 + it.height / 16 >= height }
 
     /** Reads the size of every page that is not known, in one run. */
     fun readAllSizes() = run.withLock { readSizes() }
@@ -40,7 +44,11 @@ internal class SolidPages(private val archive: OtherComicArchive, private val pa
         val share = (THUMBNAIL_BYTES / pages.size).toInt()
         fun keep(name: String, image: KiteImageData?) = results.withLock { thumbnails[name] = Thumbnail(height, image) }
         try {
-            each({ thumbnail(it, height) == null }, { keep(it, null) }) { name ->
+            each(
+                wanted = { thumbnail(it, height) == null },
+                failed = { keep(it, null) },
+                skipped = { name -> results.withLock { thumbnails[name] = Thumbnail(height, null, isSkipped = true) } },
+            ) { name ->
                 if (cancellation.isCancelled()) throw PassEnded()
                 object : PageSink {
                     private val bytes = ByteArrayBuilder()
@@ -79,7 +87,7 @@ internal class SolidPages(private val archive: OtherComicArchive, private val pa
 
     private fun store(name: String, size: Pair<Int, Int>?) = results.withLock { sizes[name] = size }
 
-    private fun readSizes() = each({ !isKnown(it) }, { store(it, null) }) { name -> Measure(name) }
+    private fun readSizes() = each({ !isKnown(it) }, { store(it, null) }, { store(it, null) }) { name -> Measure(name) }
 
     /** Takes the start of a page until it gives the size, and all of a page whose start does not. */
     private inner class Measure(private val name: String) : PageSink {
@@ -109,10 +117,10 @@ internal class SolidPages(private val archive: OtherComicArchive, private val pa
 
     /**
      * Gives the bytes of each page that [wanted] names to the sink that [sink] opens for it, in one run. A
-     * page that cannot be read is given to [failed], and the run starts again after it. A
-     * source that fails ends the run, so that the next call reads the rest.
+     * page that cannot be read is given to [failed], and the run starts again after it. After too many
+     * of them the rest is given to [skipped]. A source that fails ends the run, so that the next call reads the rest.
      */
-    internal fun each(wanted: (String) -> Boolean, failed: (String) -> Unit, sink: (String) -> PageSink) {
+    internal fun each(wanted: (String) -> Boolean, failed: (String) -> Unit, skipped: (String) -> Unit, sink: (String) -> PageSink) {
         var left = pages.filter(wanted)
         var failures = 0
         while (left.isNotEmpty()) {
@@ -140,11 +148,11 @@ internal class SolidPages(private val archive: OtherComicArchive, private val pa
                 if (e is PassEnded || e is kotlin.coroutines.cancellation.CancellationException) throw e
                 if (archiveFailureReason(e) == KiteFailureReason.ReadFailed) return
                 val broken = at ?: left.first()
-                if (!isKnown(broken)) failed(broken)
+                if (wanted(broken)) failed(broken)
                 val next = pages.filter { it != broken && wanted(it) }
                 // Each new start decodes the block again, so a comic full of damage ends the search.
                 if (++failures > MAX_FAILURES || next.size >= left.size) {
-                    next.forEach(failed)
+                    next.forEach(skipped)
                     return
                 }
                 left = next

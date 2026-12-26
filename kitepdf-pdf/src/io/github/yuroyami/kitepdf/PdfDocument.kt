@@ -1782,6 +1782,7 @@ public class PdfDocument private constructor(
          * with `%PDF-` and ends with `%%EOF` (ISO 32000-1, 7.5.2 and 7.5.5), so one without its end is cut off.
          */
         private fun noDocument(reader: ByteReader, message: String, cause: Throwable? = null): PdfFormatException {
+            if (cause is PdfFormatException && cause.reason == KiteFailureReason.ReadFailed) return cause
             fun holds(marker: String, from: Long, to: Long): Boolean {
                 val bytes = marker.encodeToByteArray()
                 return (from.coerceAtLeast(0)..minOf(to, reader.sizeLong - bytes.size)).any { at -> bytes.indices.all { reader.byteAt(at + it) == bytes[it].toInt() } }

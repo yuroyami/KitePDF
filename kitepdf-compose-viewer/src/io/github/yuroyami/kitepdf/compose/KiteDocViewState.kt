@@ -281,7 +281,7 @@ public class KiteDocViewState(
     /** Reads the size of the page in slot [index] off this thread, so that [pageAt] gives it (#1062). */
     internal suspend fun readPageSize(index: Int) {
         val page = publishedPage(index)?.takeIf { !it.isSizeKnown } ?: return
-        solidReads?.let { solid ->
+        solidReads?.takeIf { it.covers(index) }?.let { solid ->
             solid.awaitSize(page)
             sizesRead++
             return

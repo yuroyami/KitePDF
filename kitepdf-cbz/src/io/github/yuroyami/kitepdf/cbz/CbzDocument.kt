@@ -173,6 +173,9 @@ public class CbzDocument private constructor(
     override val hasSharedPages: Boolean get() = archive.solid != null
 
     @KiteRawApi
+    override fun isShared(index: Int): Boolean = archive.solid?.contains(entryNames[index]) == true
+
+    @KiteRawApi
     override fun readSizes() { archive.solid?.readAllSizes() }
 
     @KiteRawApi
