@@ -22,7 +22,7 @@ Open work lives in GitHub Issues. There is no private planning file, and there n
 ### Builds and tests
 
 - Before a build, check that `settings.kotlin.version` in `common.module-template.yaml` is 2.4.21 or newer. An older version downloads a Kotlin/Native toolchain of about 10 GB into `~/.konan` again. If it is older, ask before you build.
-- Other sessions build on the same machine. Run heavy jobs (`./kotlin`, test runs) one at a time. Check `jps -l` and `memory_pressure | tail -1` first. If free memory is under about 25%, wait or build fewer modules.
+- Do not queue builds or tests behind other sessions. Run a job alone only when a busy machine makes its result wrong, for example a speed measurement.
 - Test the modules that a change touches, with `-m <module> -p jvm` for each. Run the full `./kotlin test -p jvm` when a change can move a rendered page, because the differential sweep lives in kitepdf-native-renderer.
 - Compile a Kotlin/Native target only when the change has code for it: for example `src@apple`, `src@ios`, `src@macos` or `src@mingw`, cinterop, or Swift and Xcode files. For any other change, the JVM and common compile is enough. This rule wins over the "Build every target on a Mac" step of CONTRIBUTING.md.
 - For a public API change in common code, edit the `.klib.api` dump by hand, in the form of the lines next to it. CI's `api` job checks every target. When a macOS klib of the module is already built, check the new line against it with `~/.konan/kotlin-native-prebuilt-macos-aarch64-2.5.0/bin/klib dump-abi build/tasks/_<module>_compileMacosArm64Debug/<module>.klib`.
