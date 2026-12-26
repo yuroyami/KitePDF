@@ -534,9 +534,29 @@ jobs:
           key: kotlin-toolchain-${{ runner.os }}-${{ hashFiles('kotlin', 'project.yaml', '**/module.yaml', '*.module-template.yaml', 'libs.versions.toml', 'build-plugins/**/plugin.yaml') }}
           restore-keys: kotlin-toolchain-${{ runner.os }}-
 
-      - name: Test the Windows x64 suites
+      - name: Build the Windows x64 test programs
         shell: cmd
-        run: kotlin.bat test -p mingwX64
+        run: kotlin.bat build -p mingwX64
+
+      # One module at a time, as in the apple job: test programs that run side by side share the runner's
+      # cores, and the tests that bound their time fail there.
+      - name: Test the Windows x64 suites
+        shell: bash
+        run: |
+          modules=$(./kotlin.bat show tasks | tr -d '\r' | sed -nE 's/^task :([a-z-]+):linkMingwX64TestDebug( .*)?$/\1/p' | sort -u)
+          test -n "$modules"
+          failed=""
+          for m in $modules; do
+            echo "::group::$m"
+            if ./kotlin.bat test -p mingwX64 -m "$m" > "$RUNNER_TEMP/test.log" 2>&1; then
+              cat "$RUNNER_TEMP/test.log"
+            else
+              cat "$RUNNER_TEMP/test.log"
+              grep -q "No tests were discovered" "$RUNNER_TEMP/test.log" || failed="$failed $m"
+            fi
+            echo "::endgroup::"
+          done
+          if [ -n "$failed" ]; then echo "::error::Tests failed in:$failed"; exit 1; fi
 
   other-apple:
     runs-on: macos-latest
