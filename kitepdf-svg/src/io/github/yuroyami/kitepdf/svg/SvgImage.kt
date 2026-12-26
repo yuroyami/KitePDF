@@ -460,7 +460,7 @@ public class SvgImage private constructor(
         val blend = blendModeOf(styleOrAttr(el, "mix-blend-mode", scope))
         val group = groupAlpha < 1.0 || blend != KiteBlendMode.Normal ||
             (container && styleOrAttr(el, "isolation", scope)?.trim()?.lowercase() == "isolate")
-        val clips = clipPathsOf(el, ctm, paint, canvas, load)
+        val clips = clipPathsOf(el, ctm, paint, canvas, load, (stop as? RenderBudget)?.clips ?: ClipWork(stop))
         for (clip in clips) canvas.pushClip(clip.path, KiteMatrix.IDENTITY, evenOdd = clip.evenOdd)
         if (group) {
             canvas.beginTransparencyGroup(
@@ -841,6 +841,9 @@ public class SvgImage private constructor(
 
         /** The steps left for measuring what groups paint. A group in a group is measured again, so they are counted (#1368). */
         val boxSteps = intArrayOf(MAX_BOX_STEPS)
+
+        /** What the clip paths of the render may still take (#1420). */
+        val clips = ClipWork(this)
 
         fun take(): Boolean {
             if (++elements <= MAX_RENDER_ELEMENTS) return true
@@ -1323,10 +1326,10 @@ public class SvgImage private constructor(
      * The regions that `clip-path="url(#id)"` of [el] cuts it to, one inside the other: that of the
      * clip path, then that of the clip path which clips it, and so on (CSS Masking 1, 5.1; #1389).
      * One that comes round to a clip path before it adds nothing, and neither does one of [inside], the
-     * clip paths whose children lead here. [left] is how many children the clip of one element may still have.
+     * clip paths whose children lead here. [work] is what the render has for all of them, and [left] how many children the clip of one element may still have.
      */
     internal fun clipPathsOf(
-        el: KiteXmlNode.Element, ctm: KiteMatrix, paint: Paint, canvas: KiteCanvas, load: Resources,
+        el: KiteXmlNode.Element, ctm: KiteMatrix, paint: Paint, canvas: KiteCanvas, load: Resources, work: ClipWork,
         inside: List<KiteXmlNode.Element> = emptyList(), left: IntArray = intArrayOf(MAX_CLIP_CHILDREN),
     ): List<ClipRegion> {
         val defs = ArrayList<KiteXmlNode.Element>()
@@ -1338,12 +1341,12 @@ public class SvgImage private constructor(
             from = def
         }
         // Each of them has the user space and the bounding box of the element that is clipped.
-        return defs.flatMapIndexed { i, def -> clipPathOf(def, el, ctm, paint, canvas, load, inside + defs.subList(0, i + 1), left) }
+        return defs.flatMapIndexed { i, def -> clipPathOf(def, el, ctm, paint, canvas, load, work, inside + defs.subList(0, i + 1), left) }
     }
 
     /** The regions that together make the clip path [def] for [el], one inside the other, already in device space. */
     private fun clipPathOf(
-        def: KiteXmlNode.Element, el: KiteXmlNode.Element, ctm: KiteMatrix, paint: Paint, canvas: KiteCanvas, load: Resources,
+        def: KiteXmlNode.Element, el: KiteXmlNode.Element, ctm: KiteMatrix, paint: Paint, canvas: KiteCanvas, load: Resources, work: ClipWork,
         inside: List<KiteXmlNode.Element>, left: IntArray,
     ): List<ClipRegion> {
         // objectBoundingBox units map the clip's 0..1 box onto the element's own
@@ -1357,6 +1360,8 @@ public class SvgImage private constructor(
         // 6.1), inside the bounding box units, before each child's (#727).
         // This adds a user-space transform, not a viewport. Percentages inside
         // clip content still use the viewport's extent (SVG 2, 8.11, #177).
+        val key = listOf(def, clipCtm, paint.viewport, paint.viewportWidth, paint.viewportHeight, inside)
+        work.known(key)?.let { return it }
         val clipPaint = clipPaintOf(def, paint)
         transformOf(def, clipPaint, 0)?.let { clipCtm = compose(clipCtm, it) }
         // CSS Masking 1, 6.1 and 6.2: each child is a region under its own clip-rule, an inherited
@@ -1371,18 +1376,18 @@ public class SvgImage private constructor(
             val childPaint = resolvePaint(c, clipPaint)
             val m = compose(clipCtm, transformOf(c, childPaint, 0) ?: KiteMatrix.IDENTITY)
             val evenOdd = (styleOrAttr(c, "clip-rule") ?: defRule)?.trim()?.lowercase() == "evenodd"
-            areas += clipAreasOf(c, m, childPaint, evenOdd, canvas, load, inside, left)
+            areas += clipAreasOf(c, m, childPaint, evenOdd, canvas, load, work, inside, left)
         }
         // A clip path that yields no geometry clips everything away rather than
         // nothing, so content can never flood past a clip it was given (#175).
-        return areas.singleOrNull() ?: listOf(unionOf(areas))
+        return (areas.singleOrNull() ?: listOf(unionOf(areas, work))).also { if (left[0] >= 0) work.keep(key, it) }
     }
 
     /** All that is in one of [areas] at least, each of them the regions that it lies in, one inside the other. */
-    private fun unionOf(areas: List<List<ClipRegion>>): ClipRegion = when {
+    private fun unionOf(areas: List<List<ClipRegion>>, work: ClipWork): ClipRegion = when {
         areas.isEmpty() -> NOTHING[0]
         areas.all { it.size == 1 } -> if (areas.size == 1) areas[0][0] else ClipRegion(ClipUnion.of(areas.map { it[0].path to it[0].evenOdd }), evenOdd = false)
-        else -> ClipRegion(ClipCut.of(areas) ?: ClipUnion.of(areas.map { it[0].path to it[0].evenOdd }), evenOdd = false)
+        else -> ClipRegion(ClipCut.of(areas, work), evenOdd = false)
     }
 
     /**
@@ -1406,7 +1411,7 @@ public class SvgImage private constructor(
      * [canvas] draws them.
      */
     private fun clipAreasOf(
-        c: KiteXmlNode.Element, m: KiteMatrix, paint: Paint, evenOdd: Boolean, canvas: KiteCanvas, load: Resources,
+        c: KiteXmlNode.Element, m: KiteMatrix, paint: Paint, evenOdd: Boolean, canvas: KiteCanvas, load: Resources, work: ClipWork,
         inside: List<KiteXmlNode.Element>, left: IntArray,
     ): List<List<ClipRegion>> {
         val areas: List<List<ClipRegion>> = when (c.tag.lowercase()) {
@@ -1419,7 +1424,7 @@ public class SvgImage private constructor(
                     compose(m, KiteMatrix.translation(num(c, "x", paint), num(c, "y", paint))),
                     transformOf(target, targetPaint, 0) ?: KiteMatrix.IDENTITY,
                 )
-                clipAreasOf(target, moved, targetPaint, evenOdd, canvas, load, inside, left)
+                clipAreasOf(target, moved, targetPaint, evenOdd, canvas, load, work, inside, left)
             }
             // Text clips to the outlines of its letters (CSS Masking 1, 6.1; #1343). A canvas that has none
             // for the face clips each run to its em box, the same stand-in PDF text clipping uses.
@@ -1432,10 +1437,10 @@ public class SvgImage private constructor(
             else -> if (!paint.visible) emptyList() else shapeOf(c, paint)?.let { listOf(listOf(ClipRegion(transformPath(it, m), evenOdd))) } ?: emptyList()
         }
         if (areas.isEmpty()) return areas
-        val clips = clipPathsOf(c, m, paint, canvas, load, inside, left)
+        val clips = clipPathsOf(c, m, paint, canvas, load, work, inside, left)
         if (clips.isEmpty()) return areas
         // The letters of a text are cut together, so they stay one area.
-        return listOf((areas.singleOrNull() ?: listOf(unionOf(areas))) + clips)
+        return listOf((areas.singleOrNull() ?: listOf(unionOf(areas, work))) + clips)
     }
 
     /**

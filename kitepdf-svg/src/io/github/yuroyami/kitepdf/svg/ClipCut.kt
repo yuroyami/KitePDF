@@ -1,24 +1,74 @@
 package io.github.yuroyami.kitepdf.svg
 
 import io.github.yuroyami.kitecanvas.vector.KitePath
+import io.github.yuroyami.kitepdf.core.KiteCancellation
+import io.github.yuroyami.kitepdf.core.kiteWarn
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.hypot
 import kotlin.math.sqrt
 
 /**
+ * What the clips of one render may still cost, and the clip paths it has worked out. A file can name one clip path from
+ * each of its elements, and each of the children of that can have a clip of its own (#1420).
+ */
+internal class ClipWork(private val stop: KiteCancellation? = null) {
+    private var steps = MAX_STEPS
+    private var untilPoll = 0
+    private var stopped = false
+    private var warned = false
+
+    /** The clip paths of this render by all that decides their outline. */
+    private val known = HashMap<List<Any?>, List<SvgImage.ClipRegion>>()
+
+    /** Takes [n] steps. False when none are left, or when the render was stopped. */
+    fun take(n: Int): Boolean {
+        steps -= n
+        untilPoll -= n
+        if (untilPoll <= 0) {
+            untilPoll = POLL_EVERY
+            stopped = stopped || stop?.isCancelled() == true
+        }
+        if (stopped) return false
+        if (steps < 0 && !warned) {
+            warned = true
+            kiteWarn { "svg: the clip paths of one render take more than $MAX_STEPS steps; the rest of the clips on their children are left out" }
+        }
+        return steps >= 0
+    }
+
+    fun known(key: List<Any?>): List<SvgImage.ClipRegion>? = known[key]
+
+    fun keep(key: List<Any?>, regions: List<SvgImage.ClipRegion>) {
+        // Each element with a transform of its own has another outline of the clip, so only a few stay.
+        if (known.size >= MAX_KNOWN) known.clear()
+        known[key] = regions
+    }
+
+    private companion object {
+        const val MAX_STEPS = 20_000_000
+        const val POLL_EVERY = 10_000
+        const val MAX_KNOWN = 32
+    }
+}
+
+/**
  * The union of areas that each are cut by clips of their own, as one path under the nonzero rule
  * (CSS Masking 1, 6.1; #1420). A canvas clip only intersects, so an area with a clip beside one
  * without it has to be worked out here.
  *
- * The outlines become lines. Every line end and every crossing starts a new horizontal band, and inside a
- * band no two lines cross, so walking it from left to right tells which stretches the union holds. The
- * stretches that go on from band to band make one outline.
+ * Each area is worked out alone, so many small ones stay cheap. Its outlines become lines. Every line end and every
+ * crossing starts a new horizontal band, and inside a band no two lines cross, so walking it from left to right tells
+ * which stretches the area holds. The stretches that go on from band to band make one outline. All of these run the
+ * same way round, so the nonzero rule joins them.
  */
 internal object ClipCut {
 
     /** One line from its upper to its lower end. [turn] is 1 where the outline runs down it and -1 where it runs up. */
     private class Edge(val region: Int, val x0: Double, val y0: Double, val x1: Double, val y1: Double, val turn: Int) {
+        /** Where the line is in the middle of the band. */
+        var x = 0.0
+
         fun at(y: Double): Double = when (y) {
             y0 -> x0
             y1 -> x1
@@ -26,7 +76,7 @@ internal object ClipCut {
         }
     }
 
-    /** A stretch of the union that grows downwards between two lines. */
+    /** A stretch of the area that grows downwards between two lines. */
     private class Strip(var leftEdge: Edge, var rightEdge: Edge) {
         val left = ArrayList<Double>()
         val right = ArrayList<Double>()
@@ -46,39 +96,63 @@ internal object ClipCut {
     }
 
     /**
-     * The points that are in every region of one of [areas] at least. Null when that takes more than
-     * [MAX_STEPS], which no drawing needs.
+     * The points that are in every region of one of [areas] at least. An area that takes more than [work] has left
+     * loses the clips on it and keeps its shape.
      */
-    fun of(areas: List<List<SvgImage.ClipRegion>>): KitePath? {
-        val regions = areas.flatten().distinct()
-        val index = regions.withIndex().associate { (i, r) -> r to i }
-        val needs = areas.map { area -> IntArray(area.size) { index.getValue(area[it]) } }
-        val edges = ArrayList<Edge>()
-        for ((i, r) in regions.withIndex()) if (!edgesOf(r.path, i, edges)) return null
-        edges.sortBy { it.y0 }
+    fun of(areas: List<List<SvgImage.ClipRegion>>, work: ClipWork): KitePath {
+        val out = KitePath.Builder()
+        for (area in areas) {
+            val strips = cut(area.distinct(), work)
+            if (strips != null) for (s in strips) emit(out, s) else out.append(ClipUnion.of(listOf(area[0].path to area[0].evenOdd)))
+        }
+        return out.build()
+    }
 
-        var steps = 0
+    /** The points that are in each of [regions], or null when that takes more than [work] has left. */
+    private fun cut(regions: List<SvgImage.ClipRegion>, work: ClipWork): List<Strip>? {
+        val all = ArrayList<Edge>()
+        // The box that every region reaches into. Nothing of the area is outside it.
+        var minX = Double.NEGATIVE_INFINITY
+        var minY = Double.NEGATIVE_INFINITY
+        var maxX = Double.POSITIVE_INFINITY
+        var maxY = Double.POSITIVE_INFINITY
+        for ((i, r) in regions.withIndex()) {
+            val from = all.size
+            if (!edgesOf(r.path, i, all) || !work.take(all.size - from + 1)) return null
+            val own = all.subList(from, all.size)
+            if (own.isEmpty()) return emptyList()
+            minX = maxOf(minX, own.minOf { minOf(it.x0, it.x1) })
+            maxX = minOf(maxX, own.maxOf { maxOf(it.x0, it.x1) })
+            minY = maxOf(minY, own.minOf { it.y0 })
+            maxY = minOf(maxY, own.maxOf { it.y1 })
+        }
+        if (minX >= maxX || minY >= maxY) return emptyList()
+        // A line on the left of the box still tells what is inside, and one on its right does not.
+        val edges = all.filter { it.y1 > minY && it.y0 < maxY && minOf(it.x0, it.x1) <= maxX }.sortedBy { it.y0 }
+
         val cuts = ArrayList<Double>()
+        fun cutAt(y: Double) { cuts += y.coerceIn(minY, maxY) }
         for (e in edges) {
-            cuts += e.y0
-            cuts += e.y1
+            cutAt(e.y0)
+            cutAt(e.y1)
         }
         for (i in edges.indices) {
             val a = edges[i]
             for (j in i + 1 until edges.size) {
                 val b = edges[j]
                 if (b.y0 >= a.y1) break
-                if (++steps > MAX_STEPS) return null
-                crossing(a, b)?.let(cuts::add)
+                if (!work.take(1)) return null
+                crossing(a, b)?.let(::cutAt)
             }
+            if (cuts.size > MAX_CUTS) return null
         }
         cuts.sort()
 
-        val out = KitePath.Builder()
+        val done = ArrayList<Strip>()
         var strips = ArrayList<Strip>()
         val active = ArrayList<Edge>()
         var next = 0
-        var top = cuts.firstOrNull() ?: return KitePath(emptyList())
+        var top = cuts.firstOrNull() ?: return done
         val windings = IntArray(regions.size)
         for (bottom in cuts) {
             // Crossings that lie this close are one, up to the rounding of the numbers.
@@ -86,40 +160,66 @@ internal object ClipCut {
             val middle = (top + bottom) / 2
             while (next < edges.size && edges[next].y0 < middle) active += edges[next++]
             active.removeAll { it.y1 <= middle }
-            steps += active.size + 1
-            if (steps > MAX_STEPS) return null
-            active.sortBy { it.at(middle) }
+            for (e in active) e.x = e.at(middle)
+            if (!work.take(active.size + 1) || !sort(active, work)) return null
             windings.fill(0)
+            // How many of the regions hold the point right of the line.
+            var held = 0
             val going = ArrayList<Strip>()
             var open: Edge? = null
+            var at = 0
             for (e in active) {
+                val evenOdd = regions[e.region].evenOdd
+                if (holds(windings[e.region], evenOdd)) held--
                 windings[e.region] += e.turn
-                val inside = needs.any { need ->
-                    need.all { k -> if (regions[k].evenOdd) windings[k] and 1 != 0 else windings[k] != 0 }
-                }
+                if (holds(windings[e.region], evenOdd)) held++
+                val inside = held == regions.size
                 val from = open
                 if (inside && from == null) {
                     open = e
                 } else if (!inside && from != null) {
                     open = null
-                    if (e.at(middle) > from.at(middle)) going += grow(strips, from, e, top, bottom)
+                    if (e.x > from.x) {
+                        // Both lists run from left to right, so the search goes on where the last one ended.
+                        val l = from.at(top)
+                        val r = e.at(top)
+                        val near = EPSILON * 100 * maxOf(1.0, abs(l), abs(r))
+                        while (at < strips.size && strips[at].left.last() < l - near) at++
+                        var k = at
+                        while (k < strips.size && strips[k].left.last() <= l + near && abs(strips[k].right.last() - r) > near) k++
+                        val old = strips.getOrNull(k)?.takeIf { it.left.last() <= l + near }
+                        if (old != null) at = k + 1
+                        going += grow(old ?: Strip(from, e).also { it.add(l, r, top) }, from, e, bottom)
+                    }
                 }
             }
-            for (s in strips) if (s !in going) emit(out, s)
+            for (s in strips) if (s.ys.last() != bottom) done += s
             strips = going
             top = bottom
         }
-        for (s in strips) emit(out, s)
-        return out.build()
+        done += strips
+        return done
     }
 
-    /** The strip of [strips] that goes on between [left] and [right] from [top] to [bottom], or a new one. */
-    private fun grow(strips: List<Strip>, left: Edge, right: Edge, top: Double, bottom: Double): Strip {
-        val l = left.at(top)
-        val r = right.at(top)
-        val near = EPSILON * 100 * maxOf(1.0, abs(l), abs(r))
-        val old = strips.firstOrNull { it.ys.last() == top && abs(it.left.last() - l) <= near && abs(it.right.last() - r) <= near }
-        val s = old ?: Strip(left, right).also { it.add(l, r, top) }
+    private fun holds(winding: Int, evenOdd: Boolean): Boolean = if (evenOdd) winding and 1 != 0 else winding != 0
+
+    /** Puts [active] in order from left to right. It is nearly so from the band before, and each step here is a crossing or a new line. */
+    private fun sort(active: ArrayList<Edge>, work: ClipWork): Boolean {
+        for (i in 1 until active.size) {
+            val e = active[i]
+            var k = i
+            while (k > 0 && active[k - 1].x > e.x) {
+                active[k] = active[k - 1]
+                k--
+            }
+            active[k] = e
+            if (k < i && !work.take(i - k)) return false
+        }
+        return true
+    }
+
+    /** Lets [s] go on between [left] and [right] down to [bottom]. */
+    private fun grow(s: Strip, left: Edge, right: Edge, bottom: Double): Strip {
         // The same two lines go on, so the point between the bands is none of the outline.
         if (s.leftEdge === left && s.rightEdge === right && s.ys.size > 1) s.dropLast()
         s.leftEdge = left
@@ -135,6 +235,16 @@ internal object ClipCut {
         out.close()
     }
 
+    private fun KitePath.Builder.append(path: KitePath) {
+        for (s in path.segments) when (s) {
+            is KitePath.Segment.MoveTo -> moveTo(s.x, s.y)
+            is KitePath.Segment.LineTo -> lineTo(s.x, s.y)
+            is KitePath.Segment.CurveTo -> curveTo(s.x1, s.y1, s.x2, s.y2, s.x3, s.y3)
+            is KitePath.Segment.QuadTo -> quadTo(s.x1, s.y1, s.x2, s.y2)
+            KitePath.Segment.Close -> close()
+        }
+    }
+
     /** Where [a] and [b] cross strictly inside both, as a y, or null. */
     private fun crossing(a: Edge, b: Edge): Double? {
         val top = maxOf(a.y0, b.y0)
@@ -147,6 +257,7 @@ internal object ClipCut {
 
     /** Adds the lines of [path], a figure without a `z` closed as a fill closes it. False when there are too many. */
     private fun edgesOf(path: KitePath, region: Int, out: MutableList<Edge>): Boolean {
+        val from = out.size
         var sx = 0.0
         var sy = 0.0
         var cx = 0.0
@@ -187,10 +298,10 @@ internal object ClipCut {
                 }
                 KitePath.Segment.Close -> line(sx, sy)
             }
-            if (out.size > MAX_EDGES) return false
+            if (out.size - from > MAX_EDGES) return false
         }
         line(sx, sy)
-        return out.all { it.x0.isFinite() && it.x1.isFinite() && it.y0.isFinite() && it.y1.isFinite() }
+        return (from until out.size).all { k -> out[k].let { it.x0.isFinite() && it.x1.isFinite() && it.y0.isFinite() && it.y1.isFinite() } }
     }
 
     /** How many lines keep a curve, whose second derivative is [bend] at most, within [TOLERANCE]. */
@@ -200,5 +311,5 @@ internal object ClipCut {
     private const val TOLERANCE = 0.01
     private const val EPSILON = 1e-10
     private const val MAX_EDGES = 50_000
-    private const val MAX_STEPS = 20_000_000
+    private const val MAX_CUTS = 1_000_000
 }

@@ -165,7 +165,7 @@ of single platforms, such as `kitepdf-iosarm64`, are gone. The `-jvm` and `-andr
 - An SVG or XPS path that goes on after a `z` without a new `m` closes its next figure too, and that figure starts
   where the closed one did (#1419).
 - A child of an SVG `<clipPath>` that is not displayed or not visible no longer clips (#1415), and a `clip-path` on
-  such a child cuts that child (#1420).
+  such a child cuts that child, also in a clip path of thousands of children (#1420).
 - An inline SVG of a book applies its `opacity` once, clips what is outside its box unless its `overflow` is
   `visible`, and shows a translucent group whole when it is. A picture on a line of text has its `opacity` too (#1414).
 - A length in `em` or `rem` in an inline SVG of a book counts from the font size of the text around it, and one that the

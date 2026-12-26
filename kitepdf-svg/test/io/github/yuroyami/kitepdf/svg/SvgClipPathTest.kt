@@ -1,12 +1,15 @@
 package io.github.yuroyami.kitepdf.svg
 
 import io.github.yuroyami.kitecanvas.vector.KiteMatrix
+import io.github.yuroyami.kitecanvas.vector.KitePath
 import io.github.yuroyami.kitepdf.core.render.KiteRaster
 import io.github.yuroyami.kitepdf.core.render.KiteRasterCanvas
+import io.github.yuroyami.kitepdf.core.render.RecordingCanvas
 import io.github.yuroyami.kitepdf.core.render.RgbColor
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import kotlin.time.TimeSource
 
 /** The geometry of a `<clipPath>`: its own transform (#727), and the union of its children under their clip-rule (#731). */
 class SvgClipPathTest {
@@ -193,5 +196,51 @@ class SvgClipPathTest {
             """<clipPath id="${if (i == 0) "c" else "c$i"}">${"""<rect width="50" height="50" clip-path="url(#c${i + 1})"/>""".repeat(10)}</clipPath>"""
         }
         shown("$many<clipPath id=\"c10\"><rect width=\"50\" height=\"50\"/></clipPath>")
+    }
+
+    private fun document(body: String) = """<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">$body</svg>"""
+
+    /** [n] thin rects, each a little lower than the one before it, so that every one has two bands of its own. */
+    private fun stairs(n: Int, own: (Int) -> String): String =
+        (0 until n).joinToString("") { """<rect x="${it * 80.0 / n}" y="${it * 10.0 / n}" width="${40.0 / n}" height="80"${own(it)}/>""" }
+
+    private fun timeOf(svg: String): Double {
+        val page = SvgDocument.open(svg.encodeToByteArray()).pages.single()
+        return (1..3).minOf {
+            val start = TimeSource.Monotonic.markNow()
+            page.renderTo(RecordingCanvas(), KiteMatrix.IDENTITY)
+            start.elapsedNow().inWholeMicroseconds / 1000.0
+        }
+    }
+
+    /** A child without a clip cost a look at every other child in every band, so 2,000 took 80 s (#1420). */
+    @Test
+    fun many_children_beside_one_with_a_clip_take_no_longer_each() {
+        fun file(n: Int) = document("""$half<clipPath id="c">${stairs(n) { if (it == 0) " clip-path=\"url(#half)\"" else "" }}</clipPath><rect width="100" height="100" clip-path="url(#c)"/>""")
+        timeOf(file(500))
+        val small = timeOf(file(500))
+        val large = timeOf(file(4_000))
+        assertTrue(large < small * 40 + 50, "500 children took $small ms, 4000 took $large ms")
+    }
+
+    /** A clip that is itself made of many rects cuts in one walk down its bands, and once for all who use it. */
+    @Test
+    fun the_elements_that_share_a_clip_share_its_work() {
+        val clips = """$half<clipPath id="many">${stairs(500) { if (it == 0) " clip-path=\"url(#half)\"" else "" }}</clipPath>""" +
+            """<clipPath id="c"><rect width="100" height="100" clip-path="url(#many)"/><rect y="95" width="5" height="5"/></clipPath>"""
+        fun file(n: Int) = document(clips + """<rect width="100" height="100" clip-path="url(#c)"/>""".repeat(n))
+        timeOf(file(1))
+        val one = timeOf(file(1))
+        val all = timeOf(file(200))
+        assertTrue(all < one * 20 + 50, "one element took $one ms, 200 took $all ms")
+    }
+
+    @Test
+    fun a_render_that_is_stopped_leaves_the_work_on_a_clip() {
+        val area = listOf(100.0, 90.0).map { w -> SvgImage.ClipRegion(KitePath.Builder().apply { for (i in 0 until 3_000) rectangle(i * w / 3_000, i / 100.0, 0.02, 60.0) }.build(), evenOdd = false) }
+        var polls = 0
+        val shape = ClipCut.of(listOf(area), ClipWork { ++polls > 3 })
+        assertEquals(4, polls, "nothing goes on after the stop")
+        assertTrue(shape.segments.isNotEmpty())
     }
 }

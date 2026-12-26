@@ -492,6 +492,15 @@ public class SvgGeometry(
         return canvas.box
     }
 
+    private var clipWork = ClipWork()
+    private var clipEpoch = -1
+
+    /** The clip paths worked out since the last change of the document. */
+    private fun clipWork(): ClipWork {
+        if (clipEpoch != epoch) { clipEpoch = epoch; clipWork = ClipWork() }
+        return clipWork
+    }
+
     private fun clipsOf(node: Node): List<Clip> {
         fresh(node)
         if (node.clipKnown) return node.clips
@@ -499,7 +508,7 @@ public class SvgGeometry(
         if (image.styleOrAttr(node.el, "clip-path", node.paint.variables) == null) return emptyList()
         node.refers = true
         // No face gives its outlines here, so a text clips to the boxes of its letters.
-        node.clips = image.clipPathsOf(node.el, KiteMatrix.IDENTITY, node.paint, BoxCanvas(), SvgImage.Resources(loadResource)).map {
+        node.clips = image.clipPathsOf(node.el, KiteMatrix.IDENTITY, node.paint, BoxCanvas(), SvgImage.Resources(loadResource), clipWork()).map {
             Clip(PathGeometry.pieces(it.path, closed = true), it.evenOdd, PathGeometry.bounds(it.path))
         }
         return node.clips
