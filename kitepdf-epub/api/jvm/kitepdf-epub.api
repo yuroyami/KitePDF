@@ -731,6 +731,8 @@ public final class io/github/yuroyami/kitepdf/epub/write/EpubEditor {
 	public final fun replaceResource (Ljava/lang/String;[B)Ljava/lang/String;
 	public final fun resource (Ljava/lang/String;)[B
 	public final fun save ()[B
+	public final fun saveAsKindle (Lio/github/yuroyami/kitepdf/epub/write/KindleCompression;)[B
+	public static synthetic fun saveAsKindle$default (Lio/github/yuroyami/kitepdf/epub/write/EpubEditor;Lio/github/yuroyami/kitepdf/epub/write/KindleCompression;ILjava/lang/Object;)[B
 	public final fun saveInPlace (Lio/github/yuroyami/kitepdf/core/KiteByteTarget;)V
 	public final fun saveTo (Lio/github/yuroyami/kitepdf/core/KiteByteSink;)V
 	public final fun setChapterOrder (Ljava/util/List;)V
@@ -824,5 +826,13 @@ public final class io/github/yuroyami/kitepdf/epub/write/EpubSigner {
 	public final fun getBrokenSignatures ()Ljava/util/List;
 	public final fun getMethod ()Lio/github/yuroyami/kitepdf/core/KiteSignatureMethod;
 	public final fun getSignedBytes ()[B
+}
+
+public final class io/github/yuroyami/kitepdf/epub/write/KindleCompression : java/lang/Enum {
+	public static final field HUFF_CDIC Lio/github/yuroyami/kitepdf/epub/write/KindleCompression;
+	public static final field PALM_DOC Lio/github/yuroyami/kitepdf/epub/write/KindleCompression;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lio/github/yuroyami/kitepdf/epub/write/KindleCompression;
+	public static fun values ()[Lio/github/yuroyami/kitepdf/epub/write/KindleCompression;
 }
 

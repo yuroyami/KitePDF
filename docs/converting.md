@@ -13,20 +13,20 @@ val pdf = source.convertTo(KiteDocFormat.Pdf)
 
 ## What can become what
 
-| From | PDF | XPS | EPUB | CBZ | SVG |
+| From | PDF | XPS | EPUB, Kindle | CBZ | SVG |
 | --- | --- | --- | --- | --- | --- |
 | PDF | `edit()` | Yes | Pages | Images | One page |
 | XPS, OpenXPS | Yes | `edit()` | Pages | Images | One page |
-| EPUB | Yes | Yes | Pages, with `fixedLayout = true` | Images | One page |
+| EPUB | Yes | Yes | EPUB pages, with `fixedLayout = true`; Kindle always | Images | One page |
 | FB2, MOBI, AZW3, CHM, HTML, text | Yes | Yes | Flowing text | Images | One page |
 | CBZ, CBR, CB7 | Yes | Yes | Pages | `CbzDocument.edit()` | One page |
 | SVG | Yes | Yes | Pages | Images | `SvgDocument.edit()` |
 
-A document does not convert to the format that it has. The exception names the editor that saves it. KitePDF does not write FB2, MOBI, CHM, HTML or plain text.
+A document does not convert to the format that it has. The exception names the editor that saves it. `KiteDocFormat.Mobi` stands for a Kindle file in the KF8 format, an `.azw3`, and `kindleCompression = KindleCompression.HUFF_CDIC` makes it smaller. KitePDF does not write FB2, CHM, HTML or plain text.
 
 ## What goes along
 
-| | PDF | XPS | EPUB of pages | EPUB of flowing text | CBZ | SVG |
+| | PDF | XPS | EPUB or Kindle file of pages | EPUB or Kindle file of flowing text | CBZ | SVG |
 | --- | --- | --- | --- | --- | --- | --- |
 | Text | Yes | Yes | Yes | Yes | No | Yes |
 | Shapes | Sharp | Sharp | Sharp | As in the book | Pixels | Sharp |

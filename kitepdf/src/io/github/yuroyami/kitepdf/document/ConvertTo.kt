@@ -57,6 +57,8 @@ import kotlin.coroutines.cancellation.CancellationException
  * - [KiteDocFormat.Epub]: a page of a fixed size for each page, with its text for search, selection and
  *   reading aloud, the links, the outline, a cover and the reading direction. A book of FB2, Kindle, HTML or
  *   plain text keeps its flowing text and becomes the book that [EpubDocument.edit] saves.
+ * - [KiteDocFormat.Mobi]: a Kindle file in the KF8 format, an `.azw3`, with the same content as the EPUB.
+ *   [KiteConvertOptions.kindleCompression] can make it smaller.
  * - [KiteDocFormat.Svg]: one page, so [KiteConvertOptions.pages] has to name one.
  *
  * The text of a scan, which a page has and does not draw, stays findable in PDF, XPS, EPUB and SVG. Form
@@ -115,6 +117,7 @@ private class Conversion(private val source: KiteDocument, private val format: K
         requirePair()
         if (options.cancellation?.isCancelled() == true) throw CancellationException("The conversion was cancelled")
         BundledHyphenation.ensure()
+        if (format == KiteDocFormat.Mobi) return kindle(sink)
         if (format == KiteDocFormat.Epub && source is EpubDocument && options.epub.fixedLayout != true) return flowing(source, sink)
 
         val laidOut = laidOut()
@@ -303,10 +306,21 @@ private class Conversion(private val source: KiteDocument, private val format: K
         return KiteConversionResult(editor.chapterCount, problems.toList())
     }
 
+    /** The book as [KiteDocFormat.Epub] makes it, written again as a Kindle file. */
+    private fun kindle(sink: KiteByteSink): KiteConversionResult {
+        val book = ByteArrayBuilder(64 * 1024)
+        val asBook = KiteByteSink { bytes, offset, length -> book.append(bytes, offset, length) }
+        val result = if (source is EpubDocument && (source.isFixedLayout || options.epub.fixedLayout != true)) flowing(source, asBook)
+            else Conversion(source, KiteDocFormat.Epub, options).run(asBook)
+        val file = EpubDocument.open(book.toByteArray()).edit().saveAsKindle(options.kindleCompression)
+        sink.write(file, 0, file.size)
+        return result
+    }
+
     private fun isLanguageTag(tag: String) = tag.split('-').all { part -> part.length in 1..8 && part.all { it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' } }
 
     private companion object {
-        val READ_ONLY = setOf(KiteDocFormat.Fb2, KiteDocFormat.Mobi, KiteDocFormat.Html, KiteDocFormat.Text, KiteDocFormat.Chm)
+        val READ_ONLY = setOf(KiteDocFormat.Fb2, KiteDocFormat.Html, KiteDocFormat.Text, KiteDocFormat.Chm)
         const val MOST_LETTERS = 20
 
         /** The height of the margin that a page number stands in, on a page that tells none. */

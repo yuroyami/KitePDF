@@ -15,6 +15,9 @@ of single platforms, such as `kitepdf-iosarm64`, are gone. The `-jvm` and `-andr
 
 ### Added
 
+- `EpubEditor.saveAsKindle` writes a book as a Kindle file, an `.azw3` in the KF8 format, with its styles, pictures,
+  fonts, cover, contents, links and fixed layout, and `convertTo(KiteDocFormat.Mobi)` makes one from any format.
+  `KindleCompression.HUFF_CDIC` makes the smaller file (#1442).
 - Windows help files (`.chm`) open as books, by `KiteDoc.open` and `EpubDocument.openChm`: the pages in the order of the
   table of contents, with their pictures, style sheets and links. Text in an old code page reads in the code page of the
   language of the file (#1448).
@@ -114,6 +117,8 @@ of single platforms, such as `kitepdf-iosarm64`, are gone. The `-jvm` and `-andr
 
 ### Fixed
 
+- A new EPUB keeps an ISBN given in `identifiers`. The identifier of the book took its place (#1442).
+- A Kindle book keeps a style sheet that another one imports (#1442).
 - Text after a `<` that nobody escaped, as in `x<5` or `I <3 you`, is no longer lost in an EPUB, an HTML page or
   another format in markup (#1412).
 - A CBT comic made with `tar -c .` shows its metadata (#1374).

@@ -7,6 +7,17 @@
 // - Show declarations: true
 
 // Library unique name: <io.github.yuroyami:kitepdf-epub>
+final enum class io.github.yuroyami.kitepdf.epub.write/KindleCompression : kotlin/Enum<io.github.yuroyami.kitepdf.epub.write/KindleCompression> { // io.github.yuroyami.kitepdf.epub.write/KindleCompression|null[0]
+    enum entry HUFF_CDIC // io.github.yuroyami.kitepdf.epub.write/KindleCompression.HUFF_CDIC|null[0]
+    enum entry PALM_DOC // io.github.yuroyami.kitepdf.epub.write/KindleCompression.PALM_DOC|null[0]
+
+    final val entries // io.github.yuroyami.kitepdf.epub.write/KindleCompression.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<io.github.yuroyami.kitepdf.epub.write/KindleCompression> // io.github.yuroyami.kitepdf.epub.write/KindleCompression.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): io.github.yuroyami.kitepdf.epub.write/KindleCompression // io.github.yuroyami.kitepdf.epub.write/KindleCompression.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<io.github.yuroyami.kitepdf.epub.write/KindleCompression> // io.github.yuroyami.kitepdf.epub.write/KindleCompression.values|values#static(){}[0]
+}
+
 final enum class io.github.yuroyami.kitepdf.epub/EpubEmbedKind : kotlin/Enum<io.github.yuroyami.kitepdf.epub/EpubEmbedKind> { // io.github.yuroyami.kitepdf.epub/EpubEmbedKind|null[0]
     enum entry FRAME // io.github.yuroyami.kitepdf.epub/EpubEmbedKind.FRAME|null[0]
     enum entry OBJECT // io.github.yuroyami.kitepdf.epub/EpubEmbedKind.OBJECT|null[0]
@@ -295,6 +306,7 @@ final class io.github.yuroyami.kitepdf.epub.write/EpubEditor { // io.github.yuro
     final fun replaceResource(kotlin/String, kotlin/ByteArray): kotlin/String // io.github.yuroyami.kitepdf.epub.write/EpubEditor.replaceResource|replaceResource(kotlin.String;kotlin.ByteArray){}[0]
     final fun resource(kotlin/String): kotlin/ByteArray? // io.github.yuroyami.kitepdf.epub.write/EpubEditor.resource|resource(kotlin.String){}[0]
     final fun save(): kotlin/ByteArray // io.github.yuroyami.kitepdf.epub.write/EpubEditor.save|save(){}[0]
+    final fun saveAsKindle(io.github.yuroyami.kitepdf.epub.write/KindleCompression = ...): kotlin/ByteArray // io.github.yuroyami.kitepdf.epub.write/EpubEditor.saveAsKindle|saveAsKindle(io.github.yuroyami.kitepdf.epub.write.KindleCompression){}[0]
     final fun saveInPlace(io.github.yuroyami.kitepdf.core/KiteByteTarget) // io.github.yuroyami.kitepdf.epub.write/EpubEditor.saveInPlace|saveInPlace(io.github.yuroyami.kitepdf.core.KiteByteTarget){}[0]
     final fun saveTo(io.github.yuroyami.kitepdf.core/KiteByteSink) // io.github.yuroyami.kitepdf.epub.write/EpubEditor.saveTo|saveTo(io.github.yuroyami.kitepdf.core.KiteByteSink){}[0]
     final fun setChapterOrder(kotlin.collections/List<kotlin/Int>) // io.github.yuroyami.kitepdf.epub.write/EpubEditor.setChapterOrder|setChapterOrder(kotlin.collections.List<kotlin.Int>){}[0]

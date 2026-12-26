@@ -6,11 +6,13 @@ import io.github.yuroyami.kitepdf.core.KiteByteTarget
 import io.github.yuroyami.kitepdf.core.KiteByteSource
 import io.github.yuroyami.kitepdf.core.KiteMediaType
 import io.github.yuroyami.kitepdf.core.text.TextEncoding
+import io.github.yuroyami.kitepdf.core.zip.ZipReader
 import io.github.yuroyami.kitepdf.epub.EpubDocument
 import io.github.yuroyami.kitepdf.epub.EpubFlow
 import io.github.yuroyami.kitepdf.epub.EpubLayout
 import io.github.yuroyami.kitepdf.epub.EpubOrientation
 import io.github.yuroyami.kitepdf.epub.EpubSpread
+import io.github.yuroyami.kitepdf.epub.convert.KindleBook
 
 /**
  * Changes a book that is open, from [EpubDocument.edit].
@@ -343,6 +345,21 @@ public class EpubEditor internal constructor(internal val changes: BookChanges) 
     public fun saveInPlace(target: KiteByteTarget) {
         ContentCheck(book).run()
         book.writeInPlace(target)
+    }
+
+    /**
+     * The book as a Kindle file, an `.azw3` in the KF8 format, with its chapters, styles, pictures, fonts, cover, table
+     * of contents and metadata. Kindle devices from 2011 on open it, and so does [EpubDocument.openMobi].
+     *
+     * KF8 holds JPEG, PNG and GIF pictures and TrueType and OpenType fonts, so a picture or a font of another type is
+     * converted. It has no scripts, no sound and no video: a player gives way to the text inside it. A drawing in a chapter
+     * becomes a picture of its own.
+     *
+     * @throws IllegalArgumentException as [save] does, and when the book is too large for the format.
+     */
+    public fun saveAsKindle(compression: KindleCompression = KindleCompression.PALM_DOC): ByteArray {
+        val copy = EpubBook.open(ZipReader(save()))
+        return KindleBook(copy, BookContents(copy), compression).write()
     }
 
     private fun requireEpub3(what: String) = require(book.epub3) { "This book is an EPUB 2 book, which has no $what" }

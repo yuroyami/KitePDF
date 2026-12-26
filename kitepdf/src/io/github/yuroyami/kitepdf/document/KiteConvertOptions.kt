@@ -7,6 +7,7 @@ import io.github.yuroyami.kitepdf.core.KitePaperSize
 import io.github.yuroyami.kitepdf.core.font.FontSpec
 import io.github.yuroyami.kitepdf.epub.EpubSettings
 import io.github.yuroyami.kitepdf.epub.EpubSpread
+import io.github.yuroyami.kitepdf.epub.write.KindleCompression
 import io.github.yuroyami.kitepdf.writer.PdfBuilder
 import io.github.yuroyami.kitepdf.xps.XpsBuilder
 import io.github.yuroyami.kitepdf.xps.XpsFlavor
@@ -139,6 +140,9 @@ public class KiteConvertOptions internal constructor() {
 
     /** Which of its two forms an XPS document gets. */
     public var xpsFlavor: XpsFlavor = XpsFlavor.OpenXps
+
+    /** How the text of a Kindle file is compressed. */
+    public var kindleCompression: KindleCompression = KindleCompression.PALM_DOC
 
     internal val images = KitePageImageOptions()
     internal val epub = KiteEpubPageOptions()

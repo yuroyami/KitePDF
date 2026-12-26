@@ -45,7 +45,7 @@ import kotlin.test.assertTrue
 /** One format saved as another (#1380), checked by opening the result. */
 class ConvertToTest {
 
-    private val targets = listOf(KiteDocFormat.Pdf, KiteDocFormat.Xps, KiteDocFormat.Cbz, KiteDocFormat.Epub)
+    private val targets = listOf(KiteDocFormat.Pdf, KiteDocFormat.Xps, KiteDocFormat.Cbz, KiteDocFormat.Epub, KiteDocFormat.Mobi)
 
     /** The targets for a source that is a PDF. */
     private val others = targets - KiteDocFormat.Pdf
@@ -226,7 +226,7 @@ class ConvertToTest {
         assertContains(message { SvgDocument.open(svg).convertTo(KiteDocFormat.Svg) }, "SvgEditor")
         assertContains(message { KiteDoc.open(sampleEpub()).convertTo(KiteDocFormat.Epub) }, "fixedLayout = true")
         assertContains(message { EpubDocument.open(pdf.convertTo(KiteDocFormat.Epub)).convertTo(KiteDocFormat.Epub) { epub { fixedLayout = true } } }, "EpubEditor")
-        assertContains(message { pdf.convertTo(KiteDocFormat.Mobi) }, "does not write")
+        assertContains(message { pdf.convertTo(KiteDocFormat.Fb2) }, "does not write")
         assertContains(message { pdf.convertTo(KiteDocFormat.Svg) }, "one page")
         assertContains(message { pdf.convertTo(KiteDocFormat.Epub) { epub { fixedLayout = false } } }, "flows")
     }

@@ -77,6 +77,9 @@ internal class PackageMetadata(private val opf: XmlDocument) {
     /** Every identifier, in the order of the package. */
     val allIdentifiers: List<String> get() = dc("identifier").map(::valueOf)
 
+    /** The unique identifier and the others, each with what kind of number it is. */
+    fun typedIdentifiers(): List<EpubIdentifier> = dc("identifier").map(::identifierOf)
+
     private fun titles(): Pair<XmlElement?, XmlElement?> {
         val all = dc("title")
         val main = all.firstOrNull()

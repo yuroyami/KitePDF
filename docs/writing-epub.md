@@ -175,6 +175,21 @@ val kindle = EpubDocument.openMobi(mobiBytes).edit().apply { metadata { language
 
 The metadata, the cover, the contents, the pictures and the style go over. The markup becomes strict XHTML, with CSS for what HTML has no element for any more, such as `font` and `center`. Scripts and forms do not go over, a link that leads nowhere becomes text, and a picture that the file does not hold is left out.
 
+## Saving a book as a Kindle file
+
+`saveAsKindle` writes a KF8 file, an `.azw3`, which Kindle devices from 2011 on open:
+
+```kotlin
+import io.github.yuroyami.kitepdf.epub.write.KindleCompression
+
+val azw3 = EpubDocument.open(epubBytes).edit().saveAsKindle()
+val smaller = EpubDocument.open(epubBytes).edit().saveAsKindle(KindleCompression.HUFF_CDIC)
+```
+
+The chapters, styles, pictures, fonts, cover, contents, links, metadata and a fixed layout go along. `HUFF_CDIC` makes a smaller file and takes longer.
+
+KF8 holds JPEG, PNG and GIF pictures and TrueType and OpenType fonts, so other pictures and fonts are converted. It has no scripts, sound or video, and shows the text inside a player in its place. A drawing in a chapter becomes a picture of its own, so its text cannot be searched on the device.
+
 ## Signatures
 
 A book can carry digital signatures in `META-INF/signatures.xml`. `signatures` lists them, and `validate` checks one against the files of the book:

@@ -144,7 +144,9 @@ internal object MobiBook {
             m.contributors = exthText(108).map { EpubContributor(it) }
             m.publisher = exthText(101).firstOrNull()
             m.description = exthText(103).firstOrNull()
-            m.identifiers = exthText(104).map { EpubIdentifier(it, "ISBN") } + exthText(113).map { EpubIdentifier(it, "ASIN") }
+            // A tool gives a book without a number of Amazon a UUID in its place.
+            m.identifiers = exthText(104).map { EpubIdentifier(it, "ISBN") } +
+                exthText(113).map { if (UUID.matches(it)) EpubIdentifier("urn:uuid:$it", null) else EpubIdentifier(it, "ASIN") }
             m.subjects = exthText(105).flatMap { it.split(';') }.map { it.trim() }.filter { it.isNotEmpty() }
             m.published = exthText(106).firstOrNull()
             m.rights = exthText(109).firstOrNull()
@@ -404,7 +406,7 @@ internal object MobiBook {
         private lateinit var parts: List<Part>
         private lateinit var frags: List<IndexEntry>
         private lateinit var res: Resources
-        private val flowFiles = HashMap<Int, String>()
+        private val flowFiles = LinkedHashMap<Int, String>()
         private lateinit var flows: List<String>
 
         /** One rebuilt XHTML part: where its text starts in flow 0, and the text in Latin-1, one char a byte. */
@@ -556,21 +558,28 @@ internal object MobiBook {
 
     /**
      * The table of contents from the NCX index: tag 3 is the label in the CNCX records, tag 4 the
-     * depth, and tag 6 the fragment and offset of the target, or, before KF8, tag 1 its byte.
+     * depth, and tag 6 the fragment and offset of the target, or, before KF8, tag 1 its byte. Tag 21 is
+     * the number of the entry above. KF8 lists the entries level by level, so only that tag says
+     * which one a deeper entry belongs to (#1442).
      */
     private fun toc(ncx: Index, h: Header, hrefAt: (Int) -> String?, hrefOfFid: ((Int, Int) -> String?)?): List<BookPackager.NavEntry> {
-        class Node(val label: String, val href: String, val depth: Int, val children: ArrayList<Node> = ArrayList())
+        class Node(val label: String, val href: String, val depth: Int) { var level = 0; val children: ArrayList<Node> = ArrayList() }
         val roots = ArrayList<Node>()
         val stack = ArrayList<Node>()
-        for (e in ncx.entries) {
+        val made = arrayOfNulls<Node>(ncx.entries.size)
+        for ((i, e) in ncx.entries.withIndex()) {
             val label = e.first(3)?.let { ncx.string(it, h::decode) }?.trim().orEmpty()
             val fid = e.tags[6]
             val href = (if (hrefOfFid != null && fid != null && fid.size >= 2) hrefOfFid(fid[0], fid[1]) else null)
                 ?: e.first(1)?.let(hrefAt) ?: continue
             if (label.isEmpty()) continue
             val node = Node(label, href, e.first(4) ?: 0)
+            made[i] = node
             while (stack.isNotEmpty() && stack.last().depth >= node.depth) stack.removeAt(stack.size - 1)
-            (stack.lastOrNull()?.children ?: roots) += node
+            val above = e.first(21)?.takeIf { it in 0 until i }?.let { made[it] } ?: stack.lastOrNull()
+            node.level = above?.let { it.level + 1 } ?: 0
+            // No book nests this deep, and what goes through the entries does it by recursion.
+            if (node.level > 64) roots += node else (above?.children ?: roots) += node
             stack += node
         }
         fun out(n: Node): BookPackager.NavEntry = BookPackager.NavEntry(n.label, n.href, n.children.map(::out))
@@ -668,6 +677,7 @@ internal object MobiBook {
     }
 
     private const val HUFF = 17480
+    private val UUID = Regex("""[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}""")
 
     /**
      * What a Kindle reader assumes of MOBI 6 markup: paragraphs without space between them and

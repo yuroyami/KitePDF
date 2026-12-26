@@ -9,6 +9,7 @@ import io.github.yuroyami.kitepdf.epub.EpubFlow
 import io.github.yuroyami.kitepdf.epub.EpubLayout
 import io.github.yuroyami.kitepdf.epub.EpubOrientation
 import io.github.yuroyami.kitepdf.epub.EpubSpread
+import io.github.yuroyami.kitepdf.epub.convert.BookPackager
 
 /**
  * Makes an EPUB 3 book (#1375).
@@ -198,7 +199,8 @@ public class EpubBuilder {
         require(said.languages.isNotEmpty()) { "A book needs a language. Set it in metadata { }" }
         val book = EpubBook.empty("$FOLDER/package.opf")
         val identifier = said.identifier
-        said.identifier = null
+        // The book gets its identifier at the end. Until then this one has the place, which would else be an ISBN's.
+        said.identifier = BookPackager.CONVERTED_ID
         try { book.metadata.apply(EpubMetadataEditor(), said, fresh = true) } finally { said.identifier = identifier }
         val build = Build(BookChanges(book))
         with(build) {

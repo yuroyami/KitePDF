@@ -43,6 +43,7 @@ public final class io/github/yuroyami/kitepdf/document/KiteConvertOptions {
 	public final fun getCancellation ()Lio/github/yuroyami/kitepdf/core/KiteCancellation;
 	public final fun getHostOutlines ()Lkotlin/jvm/functions/Function2;
 	public final fun getJpegQuality ()Ljava/lang/Integer;
+	public final fun getKindleCompression ()Lio/github/yuroyami/kitepdf/epub/write/KindleCompression;
 	public final fun getLanguage ()Ljava/lang/String;
 	public final fun getOnProblem ()Lkotlin/jvm/functions/Function1;
 	public final fun getOnProgress ()Lkotlin/jvm/functions/Function2;
@@ -62,6 +63,7 @@ public final class io/github/yuroyami/kitepdf/document/KiteConvertOptions {
 	public final fun setCancellation (Lio/github/yuroyami/kitepdf/core/KiteCancellation;)V
 	public final fun setHostOutlines (Lkotlin/jvm/functions/Function2;)V
 	public final fun setJpegQuality (Ljava/lang/Integer;)V
+	public final fun setKindleCompression (Lio/github/yuroyami/kitepdf/epub/write/KindleCompression;)V
 	public final fun setLanguage (Ljava/lang/String;)V
 	public final fun setOnProblem (Lkotlin/jvm/functions/Function1;)V
 	public final fun setOnProgress (Lkotlin/jvm/functions/Function2;)V
