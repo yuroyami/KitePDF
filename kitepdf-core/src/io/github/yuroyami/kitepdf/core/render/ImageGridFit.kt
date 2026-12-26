@@ -2,7 +2,9 @@ package io.github.yuroyami.kitepdf.core.render
 
 import io.github.yuroyami.kitecanvas.vector.KiteMatrix
 import kotlin.math.abs
-import kotlin.math.truncate
+import kotlin.math.ceil
+import kotlin.math.floor
+import kotlin.math.round
 
 /**
  * [ctm], which maps an image's unit square to device pixels, with the image edges moved
@@ -36,7 +38,10 @@ public fun gridFitImage(ctm: KiteMatrix): KiteMatrix {
 /** The FLT_EPSILON that MuPDF tests a matrix entry against. */
 private const val FLOAT_EPSILON = 1.1920929e-7
 
-/** The slack that MuPDF allows before it moves an edge by a whole pixel. */
+/**
+ * How far past a whole pixel an edge may be and still count as on it. MuPDF allows it on one side of zero
+ * only. Here an edge at 19.9995 is on pixel 20 too, as in an XPS page, whose numbers have three decimals.
+ */
 private const val EDGE_EPSILON = 0.001
 
 /**
@@ -57,14 +62,14 @@ private fun fitAxis(scale: Double, origin: Double): Pair<Double, Double> = when 
     else -> scale to origin
 }
 
-/** [v] onto the whole number at or below it, as MuPDF truncates and then corrects. */
+/** [v] onto the whole number at or below it. */
 private fun moveDown(v: Double): Double {
-    val t = truncate(v)
-    return if (t - v > EDGE_EPSILON) t - 1.0 else t
+    val near = round(v)
+    return if (abs(v - near) <= EDGE_EPSILON) near else floor(v)
 }
 
-/** [v] onto the whole number at or above it, as MuPDF truncates and then corrects. */
+/** [v] onto the whole number at or above it. */
 private fun moveUp(v: Double): Double {
-    val t = truncate(v)
-    return if (v - t > EDGE_EPSILON) t + 1.0 else t
+    val near = round(v)
+    return if (abs(v - near) <= EDGE_EPSILON) near else ceil(v)
 }

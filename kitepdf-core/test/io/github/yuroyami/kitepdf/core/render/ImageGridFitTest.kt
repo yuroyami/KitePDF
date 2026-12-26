@@ -38,6 +38,9 @@ class ImageGridFitTest {
     @Test
     fun an_edge_within_a_thousandth_of_a_pixel_does_not_move() {
         assertMatrix(KiteMatrix(10.0, 0.0, 0.0, 10.0, 2.0, 5.0), gridFitImage(KiteMatrix(9.9997, 0.0, 0.0, 10.0004, 2.0004, 5.0)))
+        // On either side of the whole pixel, and of zero.
+        assertMatrix(KiteMatrix(10.0, 0.0, 0.0, -10.0, 20.0, 30.0), gridFitImage(KiteMatrix(10.0004, 0.0, 0.0, -10.0004, 19.9995, 30.0005)))
+        assertMatrix(KiteMatrix(10.0, 0.0, 0.0, -10.0, -20.0, -30.0), gridFitImage(KiteMatrix(10.0004, 0.0, 0.0, -10.0004, -20.0005, -29.9995)))
     }
 
     @Test
