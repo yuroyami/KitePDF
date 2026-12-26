@@ -142,6 +142,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `KiteScriptEngine.takeRejections` tells it to another host (#1267).
 - An SVG or XPS path that goes on after a `z` without a new `m` closes its next figure too, and that figure starts
   where the closed one did (#1419).
+- A child of an SVG `<clipPath>` that is not displayed or not visible no longer clips (#1415), and a `clip-path` on
+  such a child cuts that child (#1420).
 
 ### Changed
 

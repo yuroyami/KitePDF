@@ -1304,30 +1304,35 @@ public class SvgImage private constructor(
     /**
      * The regions that `clip-path="url(#id)"` of [el] cuts it to, one inside the other: that of the
      * clip path, then that of the clip path which clips it, and so on (CSS Masking 1, 5.1; #1389).
-     * One that comes round to a clip path before it adds nothing.
+     * One that comes round to a clip path before it adds nothing, and neither does one of [inside], the
+     * clip paths whose children lead here. [left] is how many children the clip of one element may still have.
      */
-    internal fun clipPathsOf(el: KiteXmlNode.Element, ctm: KiteMatrix, paint: Paint, canvas: KiteCanvas, load: Resources): List<ClipRegion> {
+    internal fun clipPathsOf(
+        el: KiteXmlNode.Element, ctm: KiteMatrix, paint: Paint, canvas: KiteCanvas, load: Resources,
+        inside: List<KiteXmlNode.Element> = emptyList(), left: IntArray = intArrayOf(MAX_CLIP_CHILDREN),
+    ): List<ClipRegion> {
         val defs = ArrayList<KiteXmlNode.Element>()
         var from = el
-        while (defs.size < MAX_DEPTH) {
+        while (defs.size + inside.size < MAX_DEPTH) {
             val def = urlRef(styleOrAttr(from, "clip-path", if (from === el) paint.variables else null))?.let { find(it, from) } ?: break
-            if (def.tag.lowercase() != "clippath" || defs.any { it === def }) break
+            if (def.tag.lowercase() != "clippath" || defs.any { it === def } || inside.any { it === def }) break
             defs += def
             from = def
         }
         // Each of them has the user space and the bounding box of the element that is clipped.
-        return defs.map { clipPathOf(it, el, ctm, paint, canvas, load) }
+        return defs.flatMapIndexed { i, def -> clipPathOf(def, el, ctm, paint, canvas, load, inside + defs.subList(0, i + 1), left) }
     }
 
-    /** The region of the clip path [def] for [el], already in device space. */
+    /** The regions that together make the clip path [def] for [el], one inside the other, already in device space. */
     private fun clipPathOf(
         def: KiteXmlNode.Element, el: KiteXmlNode.Element, ctm: KiteMatrix, paint: Paint, canvas: KiteCanvas, load: Resources,
-    ): ClipRegion {
+        inside: List<KiteXmlNode.Element>, left: IntArray,
+    ): List<ClipRegion> {
         // objectBoundingBox units map the clip's 0..1 box onto the element's own
         // bounds (SVG 1.1, 14.3.5, #174). With no area there is nothing to show.
         var clipCtm = ctm
         if ((def.attrs["clipPathUnits"] ?: def.attrs["clippathunits"])?.trim() == "objectBoundingBox") {
-            val b = boundsOfElement(el, paint, load) ?: return ClipRegion(KitePath(emptyList()), false)
+            val b = boundsOfElement(el, paint, load) ?: return NOTHING
             clipCtm = compose(ctm, KiteMatrix(b[2] - b[0], 0.0, 0.0, b[3] - b[1], b[0], b[1]))
         }
         // The clip path's own transform maps its coordinate system (SVG 1.1, 14.3.5; CSS Masking 1,
@@ -1339,19 +1344,27 @@ public class SvgImage private constructor(
         // CSS Masking 1, 6.1 and 6.2: each child is a region under its own clip-rule, an inherited
         // property, and the clip path is the union of the regions (#731).
         val defRule = styleOrAttr(def, "clip-rule")
-        val regions = ArrayList<ClipRegion>()
+        val areas = ArrayList<List<ClipRegion>>()
         for (c in def.children) {
             if (c !is KiteXmlNode.Element) continue
+            if (--left[0] < 0) break
+            // A child that is not displayed or not visible adds nothing (CSS Masking 1, 6.1; #1415).
+            if (isDisplayNone(c)) continue
             val childPaint = resolvePaint(c, clipPaint)
             val m = compose(clipCtm, transformOf(c, childPaint, 0) ?: KiteMatrix.IDENTITY)
             val evenOdd = (styleOrAttr(c, "clip-rule") ?: defRule)?.trim()?.lowercase() == "evenodd"
-            for (part in clipShapesOf(c, m, childPaint, canvas)) regions += ClipRegion(part, evenOdd)
+            areas += clipAreasOf(c, m, childPaint, evenOdd, canvas, load, inside, left)
         }
         // A clip path that yields no geometry clips everything away rather than
         // nothing, so content can never flood past a clip it was given (#175).
-        if (regions.isEmpty()) return ClipRegion(KitePath(emptyList()), false)
-        if (regions.size == 1) return regions[0]
-        return ClipRegion(ClipUnion.of(regions.map { it.path to it.evenOdd }), evenOdd = false)
+        return areas.singleOrNull() ?: listOf(unionOf(areas))
+    }
+
+    /** All that is in one of [areas] at least, each of them the regions that it lies in, one inside the other. */
+    private fun unionOf(areas: List<List<ClipRegion>>): ClipRegion = when {
+        areas.isEmpty() -> NOTHING[0]
+        areas.all { it.size == 1 } -> if (areas.size == 1) areas[0][0] else ClipRegion(ClipUnion.of(areas.map { it[0].path to it[0].evenOdd }), evenOdd = false)
+        else -> ClipRegion(ClipCut.of(areas) ?: ClipUnion.of(areas.map { it[0].path to it[0].evenOdd }), evenOdd = false)
     }
 
     /**
@@ -1369,29 +1382,42 @@ public class SvgImage private constructor(
         return p
     }
 
-    /** The device-space geometry one child of a `<clipPath>` contributes under [m], with the letters of a text as [canvas] draws them. */
-    private fun clipShapesOf(c: KiteXmlNode.Element, m: KiteMatrix, paint: Paint, canvas: KiteCanvas): List<KitePath> = when (c.tag.lowercase()) {
-        // A use contributes the shape it references, moved by its x and y (#175).
-        "use" -> {
-            val target = c.attrs["href"]?.trim()?.removePrefix("#")?.let { find(it, c) }
-            val targetPaint = target?.takeUnless { it.tag.lowercase() == "use" }?.let { resolvePaint(it, paint) }
-            if (target == null || targetPaint == null) {
-                emptyList()
-            } else {
+    /**
+     * The device-space areas one child of a `<clipPath>` contributes under [m], each as its shape and the regions
+     * that the child's own `clip-path` cuts it to (CSS Masking 1, 6.1; #1420). The letters of a text are as
+     * [canvas] draws them.
+     */
+    private fun clipAreasOf(
+        c: KiteXmlNode.Element, m: KiteMatrix, paint: Paint, evenOdd: Boolean, canvas: KiteCanvas, load: Resources,
+        inside: List<KiteXmlNode.Element>, left: IntArray,
+    ): List<List<ClipRegion>> {
+        val areas: List<List<ClipRegion>> = when (c.tag.lowercase()) {
+            // A use contributes the shape it references, moved by its x and y (#175).
+            "use" -> {
+                val target = c.attrs["href"]?.trim()?.removePrefix("#")?.let { find(it, c) }
+                if (target == null || target.tag.lowercase() == "use" || isDisplayNone(target)) return emptyList()
+                val targetPaint = resolvePaint(target, paint)
                 val moved = compose(
                     compose(m, KiteMatrix.translation(num(c, "x", paint), num(c, "y", paint))),
                     transformOf(target, targetPaint, 0) ?: KiteMatrix.IDENTITY,
                 )
-                clipShapesOf(target, moved, targetPaint, canvas)
+                clipAreasOf(target, moved, targetPaint, evenOdd, canvas, load, inside, left)
             }
+            // Text clips to the outlines of its letters (CSS Masking 1, 6.1; #1343). A canvas that has none
+            // for the face clips each run to its em box, the same stand-in PDF text clipping uses.
+            "text" -> layoutText(c, paint, 0).filter { it.paint.visible }.map { run ->
+                val fs = run.paint.fontSize
+                val shape = runOutline(run, canvas)?.let { transformPath(it, compose(m, textSpaceOf(run))) }
+                    ?: transformPath(KitePath.Builder().apply { rectangle(run.x, run.y - 0.8 * fs, run.width, fs) }.build(), compose(m, turnOf(run)))
+                listOf(ClipRegion(shape, evenOdd))
+            }
+            else -> if (!paint.visible) emptyList() else shapeOf(c, paint)?.let { listOf(listOf(ClipRegion(transformPath(it, m), evenOdd))) } ?: emptyList()
         }
-        // Text clips to the outlines of its letters (CSS Masking 1, 6.1; #1343). A canvas that has none
-        // for the face clips each run to its em box, the same stand-in PDF text clipping uses.
-        "text" -> layoutText(c, paint, 0).map { run ->
-            val fs = run.paint.fontSize
-            runOutline(run, canvas)?.let { transformPath(it, compose(m, textSpaceOf(run))) } ?: transformPath(KitePath.Builder().apply { rectangle(run.x, run.y - 0.8 * fs, run.width, fs) }.build(), compose(m, turnOf(run)))
-        }
-        else -> shapeOf(c, paint)?.let { listOf(transformPath(it, m)) } ?: emptyList()
+        if (areas.isEmpty()) return areas
+        val clips = clipPathsOf(c, m, paint, canvas, load, inside, left)
+        if (clips.isEmpty()) return areas
+        // The letters of a text are cut together, so they stay one area.
+        return listOf((areas.singleOrNull() ?: listOf(unionOf(areas))) + clips)
     }
 
     /**
@@ -2805,6 +2831,12 @@ public class SvgImage private constructor(
 
         /** The most elements one render walks, every <use> instance counted (#991). */
         internal const val MAX_RENDER_ELEMENTS = 500_000
+
+        /** The region of a clip that hides everything. */
+        private val NOTHING = listOf(ClipRegion(KitePath(emptyList()), false))
+
+        /** The most children of clip paths that the clip of one element reads, those of the clips on its children among them. */
+        private const val MAX_CLIP_CHILDREN = 100_000
 
         /** The most tiles one pattern fill draws, as for a PDF tiling pattern. */
         private const val MAX_PATTERN_TILES = 20_000.0

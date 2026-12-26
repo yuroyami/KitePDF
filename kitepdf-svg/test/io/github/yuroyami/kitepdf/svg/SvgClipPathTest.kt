@@ -6,6 +6,7 @@ import io.github.yuroyami.kitepdf.core.render.KiteRasterCanvas
 import io.github.yuroyami.kitepdf.core.render.RgbColor
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 /** The geometry of a `<clipPath>`: its own transform (#727), and the union of its children under their clip-rule (#731). */
 class SvgClipPathTest {
@@ -95,5 +96,102 @@ class SvgClipPathTest {
         assertEquals(false, r.red(70, 20))
         assertEquals(false, r.red(20, 90))
         assertEquals(true, render("""<clipPath id="c" clip-path="url(#c)"><rect width="50" height="100"/></clipPath>""").red(20, 20))
+    }
+
+    /** What a 100 by 100 rect shows through [clip], a letter being a square of half its em on the baseline. */
+    private fun shown(clip: String): KiteRaster =
+        drawSvg("""<defs>$clip</defs><rect width="100" height="100" fill="red" clip-path="url(#c)"/>""", glyphs = { squareGlyph() })
+
+    /** CSS Masking 1, 6.1: a child that is not displayed or not visible adds nothing (#1415). */
+    @Test
+    fun a_hidden_child_of_a_clip_path_does_not_clip() {
+        val hidden = listOf("""visibility="hidden"""", """visibility="collapse"""", """display="none"""", """style="visibility:hidden"""", """style="display:none"""")
+        for (how in hidden) for (child in listOf("""<rect width="50" height="50" $how/>""", """<text x="0" y="50" font-size="100" $how>x</text>""")) {
+            val alone = shown("""<clipPath id="c">$child</clipPath>""")
+            assertEquals(false, alone.red(20, 20) || alone.red(80, 80), "$child alone")
+            val beside = shown("""<clipPath id="c">$child<rect x="60" y="60" width="40" height="40"/></clipPath>""")
+            assertEquals(false, beside.red(20, 20), "$child beside a rect")
+            assertEquals(true, beside.red(80, 80), "the rect beside $child")
+        }
+        val part = shown("""<clipPath id="c"><text y="50" font-size="100">x<tspan x="50" visibility="hidden">x</tspan></text></clipPath>""")
+        assertEquals(true, part.red(20, 20))
+        assertEquals(false, part.red(70, 20), "the hidden span of a text")
+    }
+
+    @Test
+    fun visibility_is_inherited_from_the_clip_path() {
+        for (child in listOf("""<rect width="50" height="50"/>""", """<text y="50" font-size="100">x</text>""")) {
+            assertEquals(false, shown("""<clipPath id="c" visibility="hidden">$child</clipPath>""").red(20, 20))
+            assertEquals(true, shown("""<clipPath id="c" visibility="hidden">${child.replaceFirst(" ", " visibility='visible' ")}</clipPath>""").red(20, 20))
+        }
+        // A clip path is never displayed itself, so `display` on it or around it changes nothing (6.1).
+        assertEquals(true, shown("""<g display="none"><clipPath id="c" display="none"><rect width="50" height="50"/></clipPath></g>""").red(20, 20))
+        // The rect of a use has its own say.
+        assertEquals(false, shown("""<rect id="r" width="50" height="50" visibility="hidden"/><clipPath id="c"><use href="#r"/></clipPath>""").red(20, 20))
+        assertEquals(false, shown("""<rect id="r" width="50" height="50" display="none"/><clipPath id="c"><use href="#r"/></clipPath>""").red(20, 20))
+        assertEquals(true, shown("""<rect id="r" width="50" height="50" visibility="visible"/><clipPath id="c"><use href="#r" visibility="hidden"/></clipPath>""").red(20, 20))
+    }
+
+    private val half = """<clipPath id="half"><rect width="50" height="100"/></clipPath>"""
+
+    /** CSS Masking 1, 6.1: the area of each child is cut by its own `clip-path` before the areas are joined (#1420). */
+    @Test
+    fun a_clip_on_a_child_cuts_that_child() {
+        val file = """<clipPath id="half"><rect width="50" height="100"/></clipPath>
+            <clipPath id="c"><rect width="100" height="100" clip-path="url(#half)"/></clipPath>
+            <rect width="100" height="100" fill="#0f0" clip-path="url(#c)"/>"""
+        val one = drawSvg(file)
+        one.assertPixel(0x00FF00, 25, 50)
+        one.assertPixel(0xFFFFFF, 75, 50)
+        val used = shown("""$half<rect id="r" width="100" height="100" clip-path="url(#half)"/><clipPath id="c"><use href="#r" y="50"/></clipPath>""")
+        assertEquals(listOf(false, true, false), listOf(used.red(25, 25), used.red(25, 75), used.red(75, 75)), "the clip of the shape that a use shows")
+        val text = shown("""$half<clipPath id="c"><text y="50" font-size="100" clip-path="url(#half)">x<tspan x="40" y="100">x</tspan></text></clipPath>""")
+        assertEquals(listOf(true, true, false), listOf(text.red(25, 25), text.red(45, 75), text.red(70, 75)), "the letters of a text")
+    }
+
+    @Test
+    fun a_child_without_a_clip_shows_whole_beside_one_with_a_clip() {
+        val r = shown("""$half<clipPath id="c"><rect width="100" height="40" clip-path="url(#half)"/><rect y="30" width="100" height="40"/></clipPath>""")
+        assertEquals(true, r.red(25, 10))
+        assertEquals(false, r.red(75, 10), "cut from the first")
+        for (x in listOf(5, 45, 55, 95)) for (y in listOf(32, 38, 45, 65)) assertEquals(0xFF0000, r[x, y] and 0xFFFFFF, "the second at $x,$y")
+        assertEquals(false, r.red(50, 80))
+        // Curves, a hole, and two clips that differ.
+        val two = shown(
+            """$half<clipPath id="low"><circle cx="50" cy="100" r="50"/></clipPath><clipPath id="c">""" +
+                """<path clip-rule="evenodd" d="M0 0 H100 V60 H0 Z M10 10 H90 V30 H10 Z" clip-path="url(#half)"/>""" +
+                """<rect width="100" height="100" clip-path="url(#low)"/></clipPath>""",
+        )
+        assertEquals(listOf(true, false, true, false), listOf(two.red(5, 20), two.red(25, 20), two.red(25, 45), two.red(75, 40)))
+        assertEquals(listOf(true, true, false, false), listOf(two.red(50, 55), two.red(80, 95), two.red(95, 55), two.red(5, 65)))
+    }
+
+    /** The pixels of the cut areas are those of the same areas drawn one after the other. */
+    @Test
+    fun the_joined_areas_are_exact() {
+        val a = """<circle cx="35" cy="40" r="30""""
+        val b = """<path d="M20 90 L55 5 L95 80 L10 35 Z""""
+        val clips = """$half<clipPath id="tilt"><path d="M0 100 L100 20 V100 Z"/></clipPath>"""
+        val joined = drawSvg("""<defs>$clips<clipPath id="c">$a clip-path="url(#half)"/>$b clip-path="url(#tilt)"/></clipPath></defs><rect width="100" height="100" clip-path="url(#c)"/>""")
+        val apart = drawSvg("""<defs>$clips</defs>$a clip-path="url(#half)"/>$b clip-path="url(#tilt)"/>""")
+        var off = 0
+        for (y in 0 until 100) for (x in 0 until 100) if (((joined[x, y] shr 8 and 0xFF) < 128) != ((apart[x, y] shr 8 and 0xFF) < 128)) off++
+        assertTrue(off <= 25, "$off pixels differ")
+    }
+
+    @Test
+    fun a_clip_on_a_child_that_leads_back_ends() {
+        val r = shown("""<clipPath id="c"><rect width="50" height="100" clip-path="url(#c)"/></clipPath>""")
+        assertEquals(listOf(true, false), listOf(r.red(25, 50), r.red(75, 50)))
+        val round = shown(
+            """<clipPath id="c"><rect width="50" height="100" clip-path="url(#d)"/><rect x="60" width="10" height="10"/></clipPath>""" +
+                """<clipPath id="d"><rect width="100" height="50" clip-path="url(#c)"/></clipPath>""",
+        )
+        assertEquals(listOf(true, false, true), listOf(round.red(25, 25), round.red(25, 75), round.red(65, 5)))
+        // Ten clip paths, of which each has ten children under the next, make a finite amount of work.
+        val many = (0 until 10).joinToString("") { i ->
+            """<clipPath id="${if (i == 0) "c" else "c$i"}">${"""<rect width="50" height="50" clip-path="url(#c${i + 1})"/>""".repeat(10)}</clipPath>"""
+        }
+        shown("$many<clipPath id=\"c10\"><rect width=\"50\" height=\"50\"/></clipPath>")
     }
 }
