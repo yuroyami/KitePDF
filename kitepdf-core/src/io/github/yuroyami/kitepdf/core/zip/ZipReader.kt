@@ -18,6 +18,7 @@ import io.github.yuroyami.kitepdf.core.KiteFileParts
 import io.github.yuroyami.kitepdf.core.KiteFormatException
 import io.github.yuroyami.kitepdf.core.KiteLock
 import io.github.yuroyami.kitepdf.core.KiteRawApi
+import io.github.yuroyami.kitepdf.core.KiteResourceSource
 import io.github.yuroyami.kitepdf.core.KiteWatchedSource
 import io.github.yuroyami.kitepdf.core.KiteWrongPasswordException
 import io.github.yuroyami.kitepdf.core.filters.FilterChain
@@ -345,6 +346,59 @@ public class ZipReader private constructor(
     }
 
     /**
+     * The decompressed bytes of [name] as a source that reads them piece by piece, or null if absent
+     * or unreadable. The entry can be of any size, `maxEntryBytes` included, and its CRC-32 is not
+     * checked. A read of an entry that is stored without compression costs the same at any place. A
+     * compressed one decodes from its start, so there a read behind the last one is slow.
+     */
+    public fun open(name: String): KiteResourceSource? {
+        val e = find(name) ?: return null
+        storedAt(e)?.let { start ->
+            return StoredEntrySource(e.size) { position, into, offset, length ->
+                lock.withLock { source.read(start + position, into, offset, length) }
+            }
+        }
+        val size = if (e.size >= 0) e.size else measured(e) ?: return null
+        val opened = DecodedEntrySource(size, lock) { reader.open(e, STREAM_LIMITS) }
+        // An entry that does not decode at all reads as null here too, and not at the first read.
+        if (size > 0 && runCatching { opened.read(0, ByteArray(1), 0, 1) }.isFailure) {
+            opened.close()
+            return null
+        }
+        return opened
+    }
+
+    /** The size of [e] when only a data descriptor behind its data has it, by decoding the entry once. */
+    private fun measured(e: ArchiveEntry): Long? = lock.withLock {
+        runCatching {
+            reader.open(e, STREAM_LIMITS).use { from ->
+                val dropped = ByteArray(64 * 1024)
+                var size = 0L
+                while (true) {
+                    val n = from.read(dropped, 0, dropped.size)
+                    if (n < 0) break
+                    size += n
+                }
+                size
+            }
+        }.getOrNull()
+    }
+
+    /** Where the bytes of the stored entry [e] start in the archive, or null when they do not lie there as they are. */
+    private fun storedAt(e: ArchiveEntry): Long? {
+        if (e.zipMethod != 0 || e.isEncrypted) return null
+        val record = places?.lastOrNull { it.nameBytes.contentEquals(e.nameBytes) } ?: return null
+        if (record.method != 0 || record.flags and 1 != 0 || record.size != e.size || record.compressedSize != e.size) return null
+        // The name and the extra field of the local header can be longer than those of the directory (4.3.7).
+        val header = rawRead(record.localOffset, LOCAL_SIZE)?.takeIf { it.u32(0) == LOCAL_SIGNATURE } ?: return null
+        val start = record.localOffset + LOCAL_SIZE + header.u16(26) + header.u16(28)
+        return start.takeIf { it + e.size <= source.size }
+    }
+
+    /** The records of [rawDirectory], kept for [open]. */
+    private val places: List<ZipRecord>? by lazy { rawDirectory()?.records }
+
+    /**
      * True when [name]'s bytes match the CRC-32 the archive claims, false when
      * they do not, null when the entry is absent or unreadable.
      */
@@ -422,5 +476,8 @@ public class ZipReader private constructor(
 
         /** Default maximum number of records accepted from a central directory. */
         public const val DEFAULT_MAX_ENTRIES: Int = 100_000
+
+        /** An entry that is read piece by piece takes no more memory the longer it is. */
+        private val STREAM_LIMITS = ArchiveLimits { maxUncompressedBytes = Long.MAX_VALUE }
     }
 }

@@ -26,3 +26,11 @@ public interface KiteByteSource {
      */
     public fun read(position: Long, into: ByteArray, offset: Int, length: Int): Int
 }
+
+/**
+ * A file inside a document, as [KiteByteSource] gives bytes: read piece by piece, at any place, so a
+ * video that is larger than the heap plays from its book (#1439). Two threads can share one. It reads
+ * from the document, so close it before the source that the document was opened from. A read throws
+ * when the bytes are damaged or that source fails, and after [close].
+ */
+public interface KiteResourceSource : KiteByteSource, AutoCloseable

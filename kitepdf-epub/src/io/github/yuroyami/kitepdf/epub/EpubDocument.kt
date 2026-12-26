@@ -10,6 +10,7 @@ import io.github.yuroyami.kitepdf.core.xml.KiteXmlNode
 import io.github.yuroyami.kitepdf.core.xml.KiteXmlError
 
 import io.github.yuroyami.kitepdf.core.KiteByteSource
+import io.github.yuroyami.kitepdf.core.KiteResourceSource
 import io.github.yuroyami.kitepdf.core.zip.ZipReader
 
 import io.github.yuroyami.kitepdf.epub.css.ComputedStyle
@@ -2162,9 +2163,19 @@ public class EpubDocument internal constructor(
      * The bytes of the book's file at [path], a zip path as [EpubMedia.sources], [EpubMedia.poster]
      * and [EpubLink.href] give it, or null when the book has no such file. The feed for a player of
      * the book's media (#29). A fragment after `#` is ignored. A `data:` URL, as a page gives one
-     * for a resource the document carries in itself, gives the bytes it holds (#514).
+     * for a resource the document carries in itself, gives the bytes it holds (#514). A file of over
+     * 128 MiB gives null: [openResource] reads one of any size.
      */
     public fun resource(path: String): ByteArray? = parsed.read(path)
+
+    /**
+     * The file at [path], as [resource] takes it, as a source that reads it piece by piece, or null
+     * when the book has no such file. The memory it takes does not grow with the file, so a player can
+     * read a long video from it (#1439). A file that the book stores without compression, as most
+     * videos are, reads equally fast at any place. In a compressed one, a read behind the last one
+     * decodes the file again from its start.
+     */
+    public fun openResource(path: String): KiteResourceSource? = parsed.open(path)
 
     /** The media type that the manifest gives the file at [path], or null when it gives none. */
     public fun resourceType(path: String): String? = parsed.mediaTypeOf(path.substringBefore('#'))

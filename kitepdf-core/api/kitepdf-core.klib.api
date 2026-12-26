@@ -523,6 +523,8 @@ abstract interface io.github.yuroyami.kitepdf.core/KitePage { // io.github.yuroy
     open fun textContent(): io.github.yuroyami.kitepdf.core/KiteStructuredText? // io.github.yuroyami.kitepdf.core/KitePage.textContent|textContent(){}[0]
 }
 
+abstract interface io.github.yuroyami.kitepdf.core/KiteResourceSource : io.github.yuroyami.kitepdf.core/KiteByteSource, kotlin/AutoCloseable // io.github.yuroyami.kitepdf.core/KiteResourceSource|null[0]
+
 abstract interface io.github.yuroyami.kitepdf.core/KiteScriptHandler { // io.github.yuroyami.kitepdf.core/KiteScriptHandler|null[0]
     open val hasTimers // io.github.yuroyami.kitepdf.core/KiteScriptHandler.hasTimers|{}hasTimers[0]
         open fun <get-hasTimers>(): kotlin/Boolean // io.github.yuroyami.kitepdf.core/KiteScriptHandler.hasTimers.<get-hasTimers>|<get-hasTimers>(){}[0]
@@ -2922,6 +2924,7 @@ final class io.github.yuroyami.kitepdf.core.zip/ZipReader { // io.github.yuroyam
 
     final fun entry(kotlin/String): io.github.yuroyami.kitepdf.core.zip/ZipEntryInfo? // io.github.yuroyami.kitepdf.core.zip/ZipReader.entry|entry(kotlin.String){}[0]
     final fun isLocked(kotlin/String): kotlin/Boolean // io.github.yuroyami.kitepdf.core.zip/ZipReader.isLocked|isLocked(kotlin.String){}[0]
+    final fun open(kotlin/String): io.github.yuroyami.kitepdf.core/KiteResourceSource? // io.github.yuroyami.kitepdf.core.zip/ZipReader.open|open(kotlin.String){}[0]
     final fun read(kotlin/String): kotlin/ByteArray? // io.github.yuroyami.kitepdf.core.zip/ZipReader.read|read(kotlin.String){}[0]
     final fun readPrefix(kotlin/String, kotlin/Int): kotlin/ByteArray? // io.github.yuroyami.kitepdf.core.zip/ZipReader.readPrefix|readPrefix(kotlin.String;kotlin.Int){}[0]
     final fun readText(kotlin/String, kotlin/String? = ...): kotlin/String? // io.github.yuroyami.kitepdf.core.zip/ZipReader.readText|readText(kotlin.String;kotlin.String?){}[0]

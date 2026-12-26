@@ -104,6 +104,7 @@ public final class io/github/yuroyami/kitepdf/epub/EpubDocument : io/github/yuro
 	public final fun mediaOverlayOf (I)Lio/github/yuroyami/kitepdf/epub/EpubMediaOverlay;
 	public fun movedTo (Lio/github/yuroyami/kitepdf/core/KiteLocation;I)Lio/github/yuroyami/kitepdf/core/KiteLocation;
 	public fun onRevision (Lkotlin/jvm/functions/Function0;)Lkotlin/jvm/functions/Function0;
+	public final fun openResource (Ljava/lang/String;)Lio/github/yuroyami/kitepdf/core/KiteResourceSource;
 	public synthetic fun page (Lio/github/yuroyami/kitepdf/core/KiteLocation;)Lio/github/yuroyami/kitepdf/core/KitePage;
 	public fun page (Lio/github/yuroyami/kitepdf/core/KiteLocation;)Lio/github/yuroyami/kitepdf/epub/EpubPage;
 	public fun pageCountIn (I)I

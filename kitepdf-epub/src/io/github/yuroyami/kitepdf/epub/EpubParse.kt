@@ -1,6 +1,7 @@
 package io.github.yuroyami.kitepdf.epub
 
 import io.github.yuroyami.kitepdf.core.KiteDataUrl
+import io.github.yuroyami.kitepdf.core.KiteResourceSource
 import io.github.yuroyami.kitepdf.core.kiteWarn
 import io.github.yuroyami.kitepdf.core.text.TextEncoding
 import io.github.yuroyami.kitepdf.core.xml.KiteXml
@@ -584,6 +585,26 @@ internal class ParsedEpub(
 
     /** The bytes of the file at [path], of the data URL [path] is (#514), or of the blob a blob URL names (#533). A fragment is ignored. */
     fun read(path: String): ByteArray? = readAt(path)
+
+    /** What [read] answers for [path], as a source that reads a file of the book piece by piece (#1439). */
+    fun open(path: String): KiteResourceSource? = when {
+        KiteDataUrl.isDataUrl(path) || isBlobUrl(path) -> readAt(path)?.let(::HeldResource)
+        else -> storedPath(path.substringBefore('#')).takeIf { it !in encrypted && listed(it) }?.let(zip::open)
+    }
+
+    /** The bytes of a URL that carries them. */
+    private class HeldResource(private val bytes: ByteArray) : KiteResourceSource {
+        override val size: Long get() = bytes.size.toLong()
+
+        override fun read(position: Long, into: ByteArray, offset: Int, length: Int): Int {
+            if (position >= size) return -1
+            val n = minOf(length.toLong(), size - position).toInt()
+            bytes.copyInto(into, offset, position.toInt(), position.toInt() + n)
+            return n
+        }
+
+        override fun close() {}
+    }
 
     /** Whether [read] answers bytes for [path], without reading them (#612). */
     fun hasFile(path: String): Boolean = when {

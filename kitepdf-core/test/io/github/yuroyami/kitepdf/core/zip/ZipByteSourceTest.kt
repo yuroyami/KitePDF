@@ -1,9 +1,11 @@
 package io.github.yuroyami.kitepdf.core.zip
 
 import io.github.yuroyami.kitepdf.core.KiteByteSource
+import io.github.yuroyami.kitepdf.core.KiteResourceSource
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -131,5 +133,80 @@ class ZipByteSourceTest {
 
         // A source that fails everywhere opens as an empty archive.
         assertEquals(emptySet(), ZipReader(CountingSource(zip, failing = 0L..Long.MAX_VALUE)).names)
+    }
+
+    /** Reads all of [source] from start to end in pieces of [piece] bytes. */
+    private fun whole(source: KiteResourceSource, piece: Int = 1000): ByteArray {
+        val out = ByteArray(source.size.toInt())
+        var at = 0
+        while (at < out.size) {
+            val n = source.read(at.toLong(), out, at, minOf(piece, out.size - at))
+            assertTrue(n > 0, "read gave $n at $at")
+            at += n
+        }
+        assertEquals(-1, source.read(source.size, ByteArray(1), 0, 1))
+        return out
+    }
+
+    @Test
+    fun an_opened_entry_reads_the_same_bytes_at_any_place() {
+        val zip = ZipFixture.build(
+            listOf(
+                ZipFixture.Spec("s.bin", long),
+                ZipFixture.Spec("d.bin", long, deflate = true),
+                ZipFixture.Spec("sd.bin", long, dataDescriptor = true, hideSizes = true),
+                ZipFixture.Spec("dd.bin", long, deflate = true, dataDescriptor = true, hideSizes = true),
+                ZipFixture.Spec("z.bin", long, zip64Extra = true),
+                ZipFixture.Spec("empty.bin", ByteArray(0)),
+            ),
+            zip64Eocd = true,
+        )
+        for (reader in listOf(ZipReader(zip), ZipReader(CountingSource(zip)))) {
+            for (name in reader.names - "empty.bin") {
+                val entry = checkNotNull(reader.open(name), { name })
+                assertEquals(long.size.toLong(), entry.size, name)
+                assertContentEquals(long, whole(entry), name)
+                val buffer = ByteArray(8)
+                for (place in listOf(39_990, 5, 20_000, 19_999, 0, 39_992)) {
+                    var done = 0
+                    while (done < 8) done += entry.read(place + done.toLong(), buffer, done, 8 - done)
+                    assertContentEquals(long.copyOfRange(place, place + 8), buffer, "$name at $place")
+                }
+                entry.close()
+                assertFailsWith<IllegalStateException> { entry.read(0, buffer, 0, 1) }
+            }
+            assertEquals(-1, checkNotNull(reader.open("empty.bin")).read(0, ByteArray(1), 0, 1))
+            assertNull(reader.open("gone.bin"))
+        }
+    }
+
+    /** `maxEntryBytes` bounds what a read holds in memory, and an opened entry holds a piece. */
+    @Test
+    fun an_opened_entry_can_be_larger_than_the_limit_of_a_read() {
+        val zip = ZipFixture.build(listOf(ZipFixture.Spec("s.bin", long), ZipFixture.Spec("d.bin", long, deflate = true)))
+        val reader = ZipReader(zip, maxEntryBytes = 1000)
+        for (name in reader.names) {
+            assertNull(reader.read(name), name)
+            assertContentEquals(long, whole(checkNotNull(reader.open(name))), name)
+        }
+    }
+
+    @Test
+    fun a_read_of_a_stored_entry_fetches_only_what_it_gives() {
+        val big = ByteArray(8 * 1024 * 1024) { (it * 31).toByte() }
+        val source = CountingSource(ZipFixture.build(listOf(ZipFixture.Spec("big.bin", big))))
+        val entry = checkNotNull(ZipReader(source).open("big.bin"))
+        val buffer = ByteArray(10_000)
+        for (place in listOf(8_000_000, 100, 4_000_000)) {
+            assertEquals(buffer.size, entry.read(place.toLong(), buffer, 0, buffer.size))
+            assertContentEquals(big.copyOfRange(place, place + buffer.size), buffer)
+        }
+        assertTrue(source.fetched < 256 * 1024, "fetched ${source.fetched} bytes")
+    }
+
+    @Test
+    fun an_entry_that_does_not_decode_does_not_open() {
+        val zip = ZipFixture.build(listOf(ZipFixture.Spec("bad.bin", long, deflate = true, payload = ByteArray(50) { -1 })))
+        assertNull(ZipReader(zip).open("bad.bin"))
     }
 }

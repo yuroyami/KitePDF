@@ -57,6 +57,7 @@ class EncryptedResourceTest {
         assertEquals(1, calls(plain).filterIsInstance<RecordingCanvas.Call.Image>().size)
         assertEquals(0, calls(locked).filterIsInstance<RecordingCanvas.Call.Image>().size)
         assertNull(locked.resource("OEBPS/red.bmp"))
+        assertNull(locked.openResource("OEBPS/red.bmp"))
         assertTrue(size(plain) > size(locked) * 2, "plain ${size(plain)}, locked ${size(locked)}")
 
         // A font obfuscation is no encryption: the file still reads.

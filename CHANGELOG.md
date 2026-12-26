@@ -107,6 +107,9 @@ of single platforms, such as `kitepdf-iosarm64`, are gone. The `-jvm` and `-andr
 - `XmlDocument` in `kitepdf-core`, an XML tree to read, change and write again. What nobody changed is written as
   it was, character for character: comments, white space, prefixes and the order of the attributes. `XmlWriter`
   writes new markup, and `XmlEscape` escapes text and attribute values (#1373).
+- A video or an audio book of any length plays from its book without a copy of it in memory.
+  `EpubDocument.openResource` and `ZipReader.open` give a file of the archive as a `KiteResourceSource`, which reads
+  it piece by piece (#1439).
 - The scripts of a document run on the JVM of Alpine Linux, on x64 and arm64, and of Windows for Arm. CI tests a
   PDF form there (#1460).
 - Module scripts run in a book and in an SVG image: `<script type="module">`, imports between the files of the

@@ -49,6 +49,8 @@ Each media element of a page then gets a player on its box, so the player moves 
 - `autoplay` starts the element by itself, but muted, because browsers start only muted media without a tap. The first touch on its controls turns the sound on. `muted` mutes the element from the start, and `loop` plays it again when it ends.
 - The player plays the first source of the element that it can play. When it can play none, the poster stays and the play button goes away.
 
+The player reads a file of the book piece by piece, so a long video or an audio book takes no more memory than a short one.
+
 An element makes no player until it starts, so a page of posters costs nothing. The player closes when its page leaves the screen.
 
 ### Elements share a session

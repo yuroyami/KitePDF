@@ -7,6 +7,7 @@ import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -101,6 +102,16 @@ class MediaTest {
         assertContentEquals(bytes, doc.resource("OEBPS/clip.mp4"))
         assertEquals("video/mp4", doc.resourceType("OEBPS/clip.mp4#t=10"))
         assertNull(doc.resource("OEBPS/missing.mp4"))
+        for (path in listOf("OEBPS/clip.mp4#t=10", "data:video/mp4;base64,AAMGCQwPEhU=")) {
+            val source = assertNotNull(doc.openResource(path), path)
+            assertEquals(8, source.size, path)
+            val buffer = ByteArray(6)
+            assertEquals(3, source.read(5, buffer, 1, 5), path)
+            assertContentEquals(byteArrayOf(0, 15, 18, 21, 0, 0), buffer, path)
+            assertEquals(-1, source.read(8, buffer, 0, 1), path)
+            source.close()
+        }
+        assertNull(doc.openResource("OEBPS/missing.mp4"))
     }
 
     @Test

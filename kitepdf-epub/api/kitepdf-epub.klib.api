@@ -563,6 +563,7 @@ final class io.github.yuroyami.kitepdf.epub/EpubDocument : io.github.yuroyami.ki
     final fun markupErrors(kotlin/Int): kotlin.collections/List<io.github.yuroyami.kitepdf.core.xml/KiteXmlError> // io.github.yuroyami.kitepdf.epub/EpubDocument.markupErrors|markupErrors(kotlin.Int){}[0]
     final fun mediaOverlayOf(kotlin/Int): io.github.yuroyami.kitepdf.epub/EpubMediaOverlay? // io.github.yuroyami.kitepdf.epub/EpubDocument.mediaOverlayOf|mediaOverlayOf(kotlin.Int){}[0]
     final fun onRevision(kotlin/Function0<kotlin/Unit>): kotlin/Function0<kotlin/Unit> // io.github.yuroyami.kitepdf.epub/EpubDocument.onRevision|onRevision(kotlin.Function0<kotlin.Unit>){}[0]
+    final fun openResource(kotlin/String): io.github.yuroyami.kitepdf.core/KiteResourceSource? // io.github.yuroyami.kitepdf.epub/EpubDocument.openResource|openResource(kotlin.String){}[0]
     final fun page(io.github.yuroyami.kitepdf.core/KiteLocation): io.github.yuroyami.kitepdf.epub/EpubPage // io.github.yuroyami.kitepdf.epub/EpubDocument.page|page(io.github.yuroyami.kitepdf.core.KiteLocation){}[0]
     final fun pageCountIn(kotlin/Int): kotlin/Int // io.github.yuroyami.kitepdf.epub/EpubDocument.pageCountIn|pageCountIn(kotlin.Int){}[0]
     final fun pageIndexOf(io.github.yuroyami.kitepdf.core/KiteLocation): kotlin/Int? // io.github.yuroyami.kitepdf.epub/EpubDocument.pageIndexOf|pageIndexOf(io.github.yuroyami.kitepdf.core.KiteLocation){}[0]

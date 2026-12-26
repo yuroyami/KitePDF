@@ -317,15 +317,17 @@ A `<video>` element, or an `<audio>` element with controls, keeps a box of its o
 
 To play them in `KiteDocView`, add the optional `kitepdf-media` artifact, see [EPUB audio and video](media.md).
 
-`EpubPage.media` lists the media elements of a page with their box, kind, sources in order, poster and flags. The engine plays nothing itself. To use a player of your own, read the bytes with `book.resource` and give them to a player that you put over the box:
+`EpubPage.media` lists the media elements of a page with their box, kind, sources in order, poster and flags. The engine plays nothing itself. To use a player of your own, open the file with `book.openResource` and give it to a player that you put over the box:
 
 ```kotlin
 for (media in page.media) {
     val source = media.sources.firstOrNull { it.type == "video/mp4" } ?: continue
-    val bytes = book.resource(source.href) ?: continue
-    placePlayer(media.rect, bytes, autoplay = media.autoplay, loop = media.loop)
+    val video = book.openResource(source.href) ?: continue
+    placePlayer(media.rect, video, autoplay = media.autoplay, loop = media.loop)
 }
 ```
+
+`openResource` gives a `KiteByteSource` that reads the file piece by piece, at any place, so a video of any size plays in little memory. Close it when the player is done. `book.resource` reads the whole file into an array, and gives null for a file of over 128 MiB. A seek backwards is fast in a video that the book stores without compression, as most books do. In a compressed one, it decodes the video again from its start.
 
 In `KiteDocView`, put the player in the `pageOverlay` slot with `Modifier.displayRect(media.rect)`, and it stays on the box at any zoom, see [Draw over a place on a page](compose-viewer.md#draw-over-a-place-on-a-page).
 
