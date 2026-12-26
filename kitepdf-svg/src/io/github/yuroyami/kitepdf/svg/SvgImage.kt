@@ -1464,6 +1464,7 @@ public class SvgImage private constructor(
         el: KiteXmlNode.Element, ctm: KiteMatrix, paint: Paint, canvas: KiteCanvas, load: Resources, work: ClipWork,
         inside: List<KiteXmlNode.Element> = emptyList(), left: IntArray = intArrayOf(MAX_CLIP_CHILDREN),
     ): List<ClipRegion> {
+        SvgClipShape.of(styleOrAttr(el, "clip-path", paint.variables))?.let { return clipShapeOf(it, el, ctm, paint) }
         val defs = ArrayList<KiteXmlNode.Element>()
         var from = el
         while (defs.size + inside.size < MAX_DEPTH) {
@@ -1474,6 +1475,20 @@ public class SvgImage private constructor(
         }
         // Each of them has the user space and the bounding box of the element that is clipped.
         return defs.flatMapIndexed { i, def -> clipPathOf(def, el, ctm, paint, canvas, load, work, inside + defs.subList(0, i + 1), left) }
+    }
+
+    /** The region of [shape], which counts from a box of [el] (CSS Masking 1, 5.1; #1464). One that does not read clips nothing. */
+    private fun clipShapeOf(shape: SvgClipShape, el: KiteXmlNode.Element, ctm: KiteMatrix, paint: Paint): List<ClipRegion> {
+        val hosted = el === root && siblings != null
+        val box = when {
+            hosted -> SvgBox(0.0, 0.0, width, height)
+            shape.box == "view-box" -> SvgBox(0.0, 0.0, paint.viewportWidth, paint.viewportHeight)
+            else -> ownBox(el, paint, 0, stroke = shape.box == null || shape.box in STROKED)?.let { SvgBox(it[0], it[1], it[2] - it[0], it[3] - it[1]) } ?: return NOTHING
+        }
+        val region = shape.path(box, paint.units, this) ?: return emptyList()
+        // The box of an outermost svg is one of its page, outside its viewBox.
+        val m = if (hosted) compose(ctm, rootFit()?.let { it.invert() ?: return NOTHING } ?: KiteMatrix.IDENTITY) else ctm
+        return listOf(ClipRegion(transformPath(region.path, m), region.evenOdd))
     }
 
     /** The regions that together make the clip path [def] for [el], one inside the other, already in device space. */
@@ -3023,6 +3038,8 @@ public class SvgImage private constructor(
         internal const val MAX_RENDER_ELEMENTS = 500_000
 
         /** The region of a clip that hides everything. */
+        /** The boxes that count the stroke of an element (CSS Masking 1, 5.1). */
+        private val STROKED = setOf("stroke-box", "border-box", "margin-box")
         private val NOTHING = listOf(ClipRegion(KitePath(emptyList()), false))
 
         /** The most children of clip paths that the clip of one element reads, those of the clips on its children among them. */

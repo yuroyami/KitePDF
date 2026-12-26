@@ -198,6 +198,10 @@ class InlineSvgBoxTest {
         val mask = "<mask id='m'><rect width='20' height='40' fill='white'/></mask>"
         assertEquals(0..19, page("<style>svg{clip-path:url(#c)}</style>${svg("", clip + square)}").inkAcross(20), "clip-path")
         assertEquals(0..19, page("<style>svg{mask:url(#m)}</style>${svg("", mask + square)}").inkAcross(20), "mask")
+        for (attrs in listOf("", "viewBox='0 0 80 80'")) {
+            val shape = page("<style>svg{clip-path:circle(10px at 20px 20px)}</style>${svg(attrs, "<rect width='80' height='80'/>")}")
+            assertEquals(10..29, shape.inkAcross(20), "a circle $attrs")
+        }
         page("<style>svg{filter:grayscale(1)}</style>${svg("", square)}").assertPixel(0x363636, 20, 20, "filter")
         // The region of the filter counts from the box of the svg, not from what it draws.
         val offset = "<filter id='f'><feOffset dx='10'/></filter><rect width='20' height='40' fill='red'/>"
