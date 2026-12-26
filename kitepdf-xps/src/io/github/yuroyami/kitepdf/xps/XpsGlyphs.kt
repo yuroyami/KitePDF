@@ -72,7 +72,7 @@ internal fun layoutGlyphs(
     el: KiteXmlNode.Element,
     font: XpsFont?,
     outlines: Boolean,
-    maxGlyphs: Int = 100_000,
+    maxGlyphs: Int,
 ): XpsGlyphRun {
     val size = el.number("fontrenderingemsize", 12.0).coerceAtLeast(0.0)
     val unicode = el.attrs["unicodestring"].orEmpty().removePrefix("{}")

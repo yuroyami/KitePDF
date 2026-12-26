@@ -1,5 +1,8 @@
 package io.github.yuroyami.kitepdf.compose
 
+import io.github.yuroyami.kitepdf.core.render.KiteColorSpace
+import io.github.yuroyami.kitepdf.core.render.KiteFunction
+import io.github.yuroyami.kitepdf.core.render.KiteShading
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Canvas
 import androidx.compose.ui.graphics.Color
@@ -123,5 +126,22 @@ class ComposeRasterStepTest {
         assertRgb(image, 30, 30, 0x808080)
         assertRgb(image, 45, 45, 0x4B4B4B)
         assertRgb(image, 10, 10, 0xFFFFFF)
+    }
+
+    /** #1367: ISO 32000-1, 8.7.4.5.3 and 8.7.4.5.4, and SVG 2, 14.2.2. */
+    @Test
+    fun a_gradient_between_one_point_or_two_equal_circles_paints_nothing_and_in_an_svg_its_last_stop() {
+        val f = KiteFunction.Type2(doubleArrayOf(0.0, 1.0), null, doubleArrayOf(1.0, 0.0, 0.0), doubleArrayOf(0.0, 0.0, 1.0), 1.0)
+        val domain = doubleArrayOf(0.0, 1.0)
+        val axial = KiteShading.Axial(KiteColorSpace.DeviceRGB, null, null, doubleArrayOf(5.0, 5.0, 5.0, 5.0), domain, f, extendStart = true, extendEnd = true)
+        val radial = KiteShading.Radial(KiteColorSpace.DeviceRGB, null, null, doubleArrayOf(15.0, 5.0, 2.0, 15.0, 5.0, 2.0), domain, f, extendStart = true, extendEnd = true)
+        for (shading in listOf(axial, radial)) {
+            val image = paint { it.fillShading(shading, KiteMatrix.IDENTITY, null) }
+            for ((x, y) in listOf(1 to 1, 5 to 5, 15 to 5, 18 to 18)) assertRgb(image, x, y, 0xFFFFFF)
+        }
+        val svg = """<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20"><linearGradient id="g" x1=".5" y1=".5" x2=".5" y2=".5">""" +
+            """<stop stop-color="#f00"/><stop offset="1" stop-color="#00f"/></linearGradient><rect width="20" height="20" fill="url(#g)"/></svg>"""
+        val image = paint { SvgImage.parse(svg.encodeToByteArray())!!.render(it, KiteMatrix.IDENTITY) }
+        for ((x, y) in listOf(1 to 1, 10 to 10, 18 to 18)) assertRgb(image, x, y, 0x0000FF)
     }
 }

@@ -118,7 +118,7 @@ internal sealed class AnimationValue {
             val percent = BooleanArray(parts.size) { parts[it].endsWith('%') }
             val values = DoubleArray(parts.size) {
                 val part = if (percent[it]) parts[it].dropLast(1) else parts[it]
-                (if (percent[it]) part.toDoubleOrNull() else SvgImage.lengthOrNull(part, units.fontSize))?.takeIf { v -> v.isFinite() } ?: return null
+                (if (percent[it]) part.toDoubleOrNull() else SvgImage.lengthOrNull(part, SvgUnits(units.fontSize)))?.takeIf { v -> v.isFinite() } ?: return null
             }
             return Numbers(values, percent, units.whole(name))
         }

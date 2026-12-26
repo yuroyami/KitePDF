@@ -126,4 +126,47 @@ class XpsRasterTest {
         assertTrue(ink > 8000, "blank output cannot pass")
         assertTrue(mean < 0.025, "mean RGB error $mean; see ${folder.absolutePath}")
     }
+
+    /** ECMA-388, 11.1 allows a negative StrokeDashOffset, which moves the dashes on (#1333). */
+    @Test fun a_negative_dash_offset_moves_the_dashes_on() {
+        fun at(offset: Int, x: Int): Int {
+            val page = XpsDocument.open(XpsFixtures.packageBytes(
+                """<Path Data="M8,40 L180,40" Stroke="#FF000000" StrokeThickness="8" StrokeDashArray="2 1" StrokeDashOffset="$offset"/>""",
+            )).pages.single()
+            val image = BufferedImage(192, 96, BufferedImage.TYPE_INT_RGB)
+            val g = image.createGraphics()
+            g.color = Color.WHITE; g.fillRect(0, 0, 192, 96)
+            page.renderTo(AwtCanvas(g), KiteMatrix.scaling(96.0 / 72.0, 96.0 / 72.0))
+            g.dispose()
+            return image.getRGB(x, 40) and 0xFFFFFF
+        }
+        assertEquals(0xFFFFFF, at(-1, 12), "a gap first")
+        assertEquals(0, at(-1, 24))
+        assertEquals(at(2, 12), at(-1, 12))
+    }
+
+    /** A page of a fine pattern draws in blocks, so it takes no longer than a picture (#1362). */
+    @Test fun a_page_of_many_tiles_draws_in_under_a_second() {
+        val tile = XpsFixtures.bmp(8, 8) { x, _ -> if (x < 4) 0 else 0xFFFFFF }
+        val page = XpsDocument.open(XpsFixtures.packageBytes(
+            """<Path Data="M0,0 L816,0 816,1056 0,1056 Z"><Path.Fill><ImageBrush ImageSource="/Resources/t.bmp"
+                Viewbox="0,0,8,8" Viewport="0,0,4,4" ViewboxUnits="Absolute" ViewportUnits="Absolute" TileMode="Tile"/></Path.Fill></Path>""",
+            listOf("Resources/t.bmp" to tile), width = 816, height = 1056,
+        )).pages.single()
+        val image = BufferedImage(816, 1056, BufferedImage.TYPE_INT_RGB)
+        val g = image.createGraphics()
+        // The best of a few runs, since other work may share the machine.
+        val best = (1..5).minOf {
+            g.color = Color.WHITE; g.fillRect(0, 0, 816, 1056)
+            val start = System.nanoTime()
+            page.renderTo(AwtCanvas(g), KiteMatrix.scaling(96.0 / 72.0, 96.0 / 72.0))
+            (System.nanoTime() - start) / 1_000_000
+        }
+        g.dispose()
+        assertTrue(best < 1000, "53,856 tiles took $best ms")
+        for (y in listOf(1, 500, 1054)) {
+            assertTrue(image.getRGB(1, y) and 255 < 100, "a dark column in row $y")
+            assertTrue(image.getRGB(3, y) and 255 > 155, "a light column in row $y")
+        }
+    }
 }

@@ -55,6 +55,9 @@ public class SvgGeometry(
     /** The other SVGs of the document around this one, whose elements this one can show. Set before the first question. */
     internal var siblings: SvgSiblings? = null
 
+    /** The custom properties that [root] inherits from the document, for a copy that the document does not know. Set before the first question. */
+    internal var hostVariables: Map<String, String>? = null
+
     private var made: SvgImage? = null
     private val nodes = HashMap<KiteXmlNode.Element, Node>()
 
@@ -63,7 +66,7 @@ public class SvgGeometry(
 
     /** An `<svg>` that no layout can size, as one with a width of zero, is measured as an empty one. */
     private val image: SvgImage
-        get() = made ?: (SvgImage.build(root, hostStyle, live = true, siblings = siblings)
+        get() = made ?: (SvgImage.build(root, hostStyle, live = true, siblings = siblings, hostVariables = hostVariables)
             ?: checkNotNull(SvgImage.build(KiteXmlNode.Element("svg", emptyMap()), null, live = true))).also { made = it }
 
     /** The width of the image, in CSS pixels, as [SvgImage.width] gives it. */
@@ -173,7 +176,8 @@ public class SvgGeometry(
         var length: PathLength? = null
         var fill: List<PathPiece>? = null
         var stroke: List<PathPiece>? = null
-        var clip: Clip? = null
+        /** The regions that the element is clipped to, one inside the other. */
+        var clips: List<Clip> = emptyList()
         var clipKnown = false
         /** True once an answer kept here came through a reference to another element. */
         var refers = false
@@ -188,7 +192,7 @@ public class SvgGeometry(
     /** [node] without the answers that a change elsewhere may have moved. */
     private fun fresh(node: Node): Node {
         if (node.refers && node.epoch != epoch) {
-            node.fillBox = null; node.fillKnown = false; node.chars = null; node.clip = null; node.clipKnown = false
+            node.fillBox = null; node.fillKnown = false; node.chars = null; node.clips = emptyList(); node.clipKnown = false
             if (node.tag == "use") node.children = null
         }
         node.epoch = epoch
@@ -203,13 +207,13 @@ public class SvgGeometry(
     private fun rootNode(): Node = nodes.getOrPut(root) {
         val vb = image.viewBox?.takeIf { it[2] > 0 && it[3] > 0 }
         val fit = vb?.let { image.viewBoxFit(it, width, height, attribute(root, "preserveAspectRatio")).matrix } ?: KiteMatrix.IDENTITY
-        val outside = SvgImage.Paint(viewportWidth = vb?.get(2) ?: width, viewportHeight = vb?.get(3) ?: height)
+        val outside = SvgImage.Paint(units = image.baseUnits, viewportWidth = vb?.get(2) ?: width, viewportHeight = vb?.get(3) ?: height)
         image.rootPaint = outside
         val paint = image.resolvePaint(root, outside, container = true)
         val m = fit.concat(transformOf(root, paint, 0))
         Node(
             root, paint, paint, m, m, m, doubleArrayOf(0.0, 0.0, width, height) to KiteMatrix.IDENTITY, opensViewport = true,
-            events = eventsOf(root, "auto"), owner = null, uses = emptyList(), depth = 0,
+            events = eventsOf(root, "auto", null), owner = null, uses = emptyList(), depth = 0,
         )
     }
 
@@ -222,8 +226,8 @@ public class SvgGeometry(
     /** What a transform of [element] counts from. */
     internal fun transformBox(element: KiteXmlNode.Element): SvgBox = nodeOf(element).let { image.transformBox(element, it.paint, it.depth) }
 
-    private fun eventsOf(el: KiteXmlNode.Element, inherited: String): String =
-        image.styleOrAttr(el, "pointer-events")?.trim()?.lowercase()?.takeUnless { it == "inherit" || it.isEmpty() } ?: inherited
+    private fun eventsOf(el: KiteXmlNode.Element, inherited: String, scope: SvgVariables?): String =
+        image.styleOrAttr(el, "pointer-events", scope)?.trim()?.lowercase()?.takeUnless { it == "inherit" || it.isEmpty() } ?: inherited
 
     /** The node of [el] at its own place in the tree. A tree outside the SVG is read as if it stood in its root. */
     private fun nodeOf(el: KiteXmlNode.Element): Node {
@@ -245,7 +249,9 @@ public class SvgGeometry(
     ): Node {
         val tag = el.tag.lowercase()
         val ofUse = parent.tag == "use"
-        val paint = given ?: image.resolvePaint(el, parent.inner, tag in SvgImage.CONTAINERS || tag == "symbol")
+        // An instance inherits from its use, a nested svg its size too (SVG 2, 5.6).
+        val from = if (!ofUse) parent.inner else if (tag == "symbol") image.underUse(parent.el, parent.paint) else image.targetPaint(parent.el, el, parent.paint)
+        val paint = given ?: image.resolvePaint(el, from, tag in SvgImage.CONTAINERS || tag == "symbol")
         // SVG 2, 5.6: the x and y of a use move what it shows, after its own transform.
         var toParent = if (ofUse) KiteMatrix.translation(image.num(parent.el, "x", parent.paint), image.num(parent.el, "y", parent.paint)) else KiteMatrix.IDENTITY
         if (tag != "symbol" && given == null) toParent = toParent.concat(transformOf(el, paint.copy(useTargets = uses), parent.depth + 1))
@@ -256,22 +262,22 @@ public class SvgGeometry(
             // A nested svg takes its own size, and a symbol that of the use (SVG 2, 5.5 and 8.2).
             val sized = if (tag == "svg") el else parent.el
             val base = if (tag == "svg") paint else parent.paint
-            fun size(name: String, whole: Double) = sized.attrs[name]?.trim()?.let { SvgImage.parseLen(it, base.fontSize, whole) } ?: whole
-            val w = size("width", base.viewportWidth)
-            val h = size("height", base.viewportHeight)
+            fun size(name: String, whole: Double) = image.viewportSide(sized, name, base, whole) ?: whole
+            val w = paint.useSize?.width ?: size("width", base.viewportWidth)
+            val h = paint.useSize?.height ?: size("height", base.viewportHeight)
             if (tag == "svg") toParent = toParent.concat(KiteMatrix.translation(image.num(el, "x", paint), image.num(el, "y", paint)))
             // One without a size shows nothing, whatever its overflow says.
             if (image.clipsOverflow(el) || w <= 0.0 || h <= 0.0) window = doubleArrayOf(0.0, 0.0, w, h) to parent.toImage.concat(toParent)
             val vb = boxOf(el)
             if (vb != null && w > 0 && h > 0) toParent = toParent.concat(image.viewBoxFit(vb, w, h, attribute(el, "preserveAspectRatio")).matrix)
-            inner = paint.copy(viewportWidth = vb?.get(2) ?: w, viewportHeight = vb?.get(3) ?: h)
+            inner = paint.copy(viewportWidth = vb?.get(2) ?: w, viewportHeight = vb?.get(3) ?: h, useSize = null)
         }
         return Node(
             el, paint, inner, toParent,
             // The matrix of a viewport's content starts again at the viewport, whose own is in it (SVG 2, 8.10).
             toViewport = (if (parent.opensViewport) parent.toParent else parent.toViewport).concat(toParent),
             toImage = parent.toImage.concat(toParent), window = window, opensViewport = opens || tag == "symbol",
-            events = eventsOf(el, parent.events), owner = owner, uses = uses, depth = parent.depth + 1,
+            events = eventsOf(el, parent.events, paint.variables), owner = owner, uses = uses, depth = parent.depth + 1,
         ).also { it.epoch = epoch }
     }
 
@@ -284,11 +290,11 @@ public class SvgGeometry(
                 node.refers = true
                 val target = node.el.attrs["href"]?.trim()?.removePrefix("#")?.takeIf { it.isNotEmpty() }?.let { image.find(it, node.el) }
                 if (target == null || image.refersBack(node.el, target, node.paint.copy(useTargets = node.uses))) emptyList()
-                else if (target.tag.lowercase() != "symbol" && !isDrawn(target)) emptyList()
+                else if (target.tag.lowercase() != "symbol" && !isDrawn(target, image.underUse(node.el, node.paint))) emptyList()
                 else listOf(place(target, node, node.owner ?: node.el, node.uses + node.el + target)).filterNot(::isClosed)
             }
-            "switch" -> listOfNotNull(image.firstPassingChild(node.el)).filter(::isDrawn).map { child(it, node) }
-            in HOLDERS -> node.el.children.filterIsInstance<KiteXmlNode.Element>().filter(::isDrawn).map { child(it, node) }.filterNot(::isClosed)
+            "switch" -> listOfNotNull(image.firstPassingChild(node.el)).filter { isDrawn(it, node.inner) }.map { child(it, node) }
+            in HOLDERS -> node.el.children.filterIsInstance<KiteXmlNode.Element>().filter { isDrawn(it, node.inner) }.map { child(it, node) }.filterNot(::isClosed)
             else -> emptyList()
         }
         node.children = out
@@ -301,8 +307,8 @@ public class SvgGeometry(
         return place(el, parent, null, parent.uses).also { nodes[el] = it }
     }
 
-    private fun isDrawn(el: KiteXmlNode.Element): Boolean =
-        el.tag.lowercase().let { it in SvgImage.RENDERABLE || it == "foreignobject" } && !image.isDisplayNone(el)
+    private fun isDrawn(el: KiteXmlNode.Element, parent: SvgImage.Paint): Boolean =
+        el.tag.lowercase().let { it in SvgImage.RENDERABLE || it == "foreignobject" } && !image.isDisplayNone(el, image.scopeUnder(el, parent))
 
     /** A viewport of no size draws nothing (SVG 2, 8.2). */
     private fun isClosed(node: Node): Boolean = node.window?.first?.let { it[2] <= 0.0 || it[3] <= 0.0 } == true
@@ -370,7 +376,7 @@ public class SvgGeometry(
         if (parts.clipped) {
             // The window is in the space before the viewBox, so its box comes back through both matrices.
             node.window?.let { (w, m) -> node.fromImage?.let { inv -> out = out?.let { b -> cut(b, moved(w, inv.concat(m))) } } }
-            clipOf(node)?.let { clip -> out = out?.let { b -> clip.box?.let { cut(b, it) } } }
+            for (clip in clipsOf(node)) out = out?.let { b -> clip.box?.let { cut(b, it) } }
         }
         if (parts.plain) { node.fillBox = out; node.fillKnown = true }
         return out
@@ -410,14 +416,14 @@ public class SvgGeometry(
     private fun pictureBox(node: Node): DoubleArray? {
         val el = node.el
         val p = node.paint
-        val w = el.attrs["width"]?.let { SvgImage.imageSizeOrNull(it, p.fontSize, p.viewportWidth) }
-        val h = el.attrs["height"]?.let { SvgImage.imageSizeOrNull(it, p.fontSize, p.viewportHeight) }
+        val w = el.attrs["width"]?.let { SvgImage.imageSizeOrNull(it, p.units, p.viewportWidth) }
+        val h = el.attrs["height"]?.let { SvgImage.imageSizeOrNull(it, p.units, p.viewportHeight) }
         val x = image.num(el, "x", p)
         val y = image.num(el, "y", p)
         if (w != null && h != null) return doubleArrayOf(x, y, w, h)
         val href = el.attrs["href"]?.trim()?.takeIf { it.isNotEmpty() } ?: return doubleArrayOf(x, y, w ?: 0.0, h ?: 0.0)
         val size = pictures.getOrPut(href) {
-            image.pictureAt(href, loadResource)?.let { it.width to it.height } ?: (0.0 to 0.0)
+            image.pictureOf(href, SvgImage.Resources(loadResource))?.let { it.width to it.height } ?: (0.0 to 0.0)
         }
         val (iw, ih) = size
         return doubleArrayOf(
@@ -451,10 +457,12 @@ public class SvgGeometry(
         val p = node.paint
         val path = shape(node)
         if (path == null || p.strokeW <= 0.0) emptyList()
-        else PathGeometry.pieces(
-            path.strokeOutline(pdfStrokeStyle(p.strokeW, p.lineCap, p.lineJoin, p.miterLimit, p.dash, p.dashPhase), tolerance = min(0.05, p.strokeW / 100)),
-            closed = true,
-        )
+        else image.dashesOf(path, p)?.let { (dash, phase) ->
+            PathGeometry.pieces(
+                path.strokeOutline(pdfStrokeStyle(p.strokeW, p.lineCap, p.lineJoin, p.miterLimit, dash, phase), tolerance = min(0.05, p.strokeW / 100)),
+                closed = true,
+            )
+        }.orEmpty()
     }.also { node.stroke = it }
 
     private fun strokeBox(node: Node): DoubleArray? {
@@ -477,18 +485,21 @@ public class SvgGeometry(
         val canvas = BoxCanvas()
         node.refers = true
         rootNode()
-        image.drawMarkers(node.el, path, KiteMatrix.IDENTITY, node.paint, canvas, null, 0, null)
+        image.drawMarkers(node.el, path, KiteMatrix.IDENTITY, node.paint, canvas, SvgImage.Resources(), 0, null)
         return canvas.box
     }
 
-    private fun clipOf(node: Node): Clip? {
+    private fun clipsOf(node: Node): List<Clip> {
         fresh(node)
-        if (node.clipKnown) return node.clip
+        if (node.clipKnown) return node.clips
         node.clipKnown = true
-        if (image.styleOrAttr(node.el, "clip-path") == null) return null
+        if (image.styleOrAttr(node.el, "clip-path", node.paint.variables) == null) return emptyList()
         node.refers = true
-        val region = image.clipPathOf(node.el, KiteMatrix.IDENTITY, node.paint) ?: return null
-        return Clip(PathGeometry.pieces(region.path, closed = true), region.evenOdd, PathGeometry.bounds(region.path)).also { node.clip = it }
+        // No face gives its outlines here, so a text clips to the boxes of its letters.
+        node.clips = image.clipPathsOf(node.el, KiteMatrix.IDENTITY, node.paint, BoxCanvas(), SvgImage.Resources(loadResource)).map {
+            Clip(PathGeometry.pieces(it.path, closed = true), it.evenOdd, PathGeometry.bounds(it.path))
+        }
+        return node.clips
     }
 
     /* ── matrices ──────────────────────────────────────────────────────── */
@@ -579,7 +590,7 @@ public class SvgGeometry(
         }
         val ux = back.transformX(x, y)
         val uy = back.transformY(x, y)
-        clipOf(node)?.let { if (!PathGeometry.contains(it.pieces, ux, uy, it.evenOdd)) return false }
+        if (clipsOf(node).any { !PathGeometry.contains(it.pieces, ux, uy, it.evenOdd) }) return false
         if (node.tag == "use" || node.tag == "switch" || node.tag in HOLDERS) {
             val children = childrenOf(node)
             for (i in children.indices.reversed()) if (hit(children[i], x, y, out, all) && !all) return true
@@ -644,7 +655,7 @@ public class SvgGeometry(
         val chain = ArrayList<KiteXmlNode.Element>()
         var at: KiteXmlNode.Element? = part
         while (at != null && at !== text.el) { chain += at; at = at.parent }
-        return chain.foldRight(text.events) { e, inherited -> eventsOf(e, inherited) }
+        return chain.foldRight(text.events) { e, inherited -> eventsOf(e, inherited, null) }
     }
 
     /**

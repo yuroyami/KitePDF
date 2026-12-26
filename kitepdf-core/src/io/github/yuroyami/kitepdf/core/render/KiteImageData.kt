@@ -540,9 +540,10 @@ public class KiteImageData internal constructor(
          * CBZ / SVG `<image>` (rather than pulled from a PDF `/XObject` stream).
          * The format and pixel dimensions are sniffed from the bytes.
          *
-         * PNG, GIF, BMP, JPEG, JPEG 2000, TIFF, WebP, AVIF and JPEG XL are decoded in
+         * PNG, GIF, BMP, JPEG, JPEG 2000, JPEG XR, TIFF, WebP, AVIF and JPEG XL are decoded in
          * pure Kotlin by the shared ImageKodec engine into a [Kind.RAW] image that
-         * renders on every backend. A JPEG
+         * renders on every backend. A HEIC file is too when the app has installed ImageKodec's
+         * HEIC module, and reads as null without it (#1291). A JPEG
          * the codec refuses becomes a [Kind.JPEG] image with the
          * file in [encodedBytes], which draws as a placeholder (#184). Unrecognised formats
          * return null, so callers degrade gracefully by skipping the image.
@@ -569,9 +570,7 @@ public class KiteImageData internal constructor(
         public fun fromEncodedImage(bytes: ByteArray, applyOrientation: Boolean, convertColor: Boolean): KiteImageData? {
             val target = if (convertColor) ColorTarget.Srgb() else ColorTarget.Source
             return when (ImageFormat.sniff(bytes)) {
-                ImageFormat.PNG, ImageFormat.GIF, ImageFormat.WEBP, ImageFormat.AVIF, ImageFormat.JXL ->
-                    decodeOrNull { ImageKodec.decode(bytes, applyOrientation, target, cancellationCheck = decodeCheck()) }?.toKiteImageData()
-                        ?.also { it.animation = KiteImageAnimation.of(bytes, applyOrientation) }
+                null -> null
                 ImageFormat.JP2 -> encodedSamples(bytes, applyOrientation, jpx = true, target)
                     ?: decodeOrNull { ImageKodec.decode(bytes, applyOrientation, target, cancellationCheck = decodeCheck()) }?.toKiteImageData()
                 ImageFormat.BMP, ImageFormat.TIFF ->
@@ -591,7 +590,10 @@ public class KiteImageData internal constructor(
                         colorSpace = "DeviceRGB", kind = Kind.JPEG, encodedBytes = bytes, interpolate = true,
                     )
                 }
-                else -> null
+                // Every other format ImageKodec knows. One without a decoder, as HEIC is until an app
+                // installs its module, reads as null (#1291).
+                else -> decodeOrNull { ImageKodec.decode(bytes, applyOrientation, target, cancellationCheck = decodeCheck()) }?.toKiteImageData()
+                    ?.also { it.animation = KiteImageAnimation.of(bytes, applyOrientation, convertColor) }
             }
         }
 
@@ -623,6 +625,14 @@ public class KiteImageData internal constructor(
          */
         public fun swapsAxes(bytes: ByteArray): Boolean =
             runCatching { ImageKodec.probe(bytes).orientation.swapsAxes }.getOrDefault(false)
+
+        /**
+         * The stored width and height of the image file [bytes] from its header, before any EXIF
+         * orientation, which [swapsAxes] tells; null when it is no image ImageKodec knows. It
+         * decodes no pixels, and [bytes] may be the start of the file only (#1287).
+         */
+        public fun encodedSize(bytes: ByteArray): Pair<Int, Int>? =
+            runCatching { ImageKodec.probe(bytes) }.getOrNull()?.let { it.width to it.height }?.takeIf { (w, h) -> w > 0 && h > 0 }
 
         /**
          * Width, height and component count of a JPEG from its first SOF marker, or

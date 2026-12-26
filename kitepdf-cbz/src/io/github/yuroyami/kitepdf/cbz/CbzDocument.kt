@@ -12,10 +12,11 @@ import io.github.yuroyami.kitepdf.core.zip.ZipReader
 
 /**
  * Entry extensions that count as comic pages: what the image decoders read, TIFF, AVIF and JPEG XL
- * included (#755). `KiteDoc.looksLikeCbz` keeps the same set.
+ * included (#755), and HEIC, whose page shows a placeholder until the app installs a decoder
+ * (#1291). `KiteDoc.looksLikeCbz` keeps the same set.
  */
 internal val CBZ_IMAGE_EXTENSIONS: Set<String> =
-    setOf("jpg", "jpeg", "jfif", "png", "gif", "bmp", "webp", "tif", "tiff", "avif", "jxl")
+    setOf("jpg", "jpeg", "jfif", "png", "gif", "bmp", "webp", "tif", "tiff", "avif", "jxl", "jp2", "jxr", "wdp", "heic", "heif")
 
 /** Directory markers, hidden files and packaging noise: never pages. */
 internal fun isJunkEntry(name: String): Boolean {
@@ -103,7 +104,7 @@ public class CbzDocument private constructor(
             archiveKindOf(bytes)?.let { kind -> return open(OtherComicArchive.open(bytes, kind), kind) }
             val zip = runCatching { ZipReader(bytes) }.getOrNull()
                 ?: throw KiteFormatException("not a readable ZIP archive (${bytes.size} bytes)")
-            return open(ZipComicArchive(zip), "ZIP")
+            return open(zip)
         }
 
         /**
@@ -126,8 +127,18 @@ public class CbzDocument private constructor(
             archiveKindOf(head.copyOf(got))?.let { kind -> return open(OtherComicArchive.open(source, kind), kind, fromSource = true) }
             val zip = runCatching { ZipReader(source) }.getOrNull()
                 ?: throw KiteFormatException("not a readable ZIP archive (${source.size} bytes)")
-            return open(ZipComicArchive(zip), "ZIP", fromSource = true)
+            return open(zip)
         }
+
+        /**
+         * [open] a CBZ whose archive [zip] has listed already, so that a caller that looked into the
+         * archive first does not list it again: over a network each listing is a request for every
+         * page (#1057). What [zip] reads from stays open while the document is used.
+         *
+         * @throws KiteFormatException when the archive holds no image entries.
+         */
+        @Throws(io.github.yuroyami.kitepdf.core.KiteFormatException::class)
+        public fun open(zip: ZipReader): CbzDocument = open(ZipComicArchive(zip), "ZIP", fromSource = true)
 
         /** [open] from a [KiteByteSource], but null instead of an exception on anything unreadable. */
         public fun openOrNull(source: KiteByteSource): CbzDocument? =

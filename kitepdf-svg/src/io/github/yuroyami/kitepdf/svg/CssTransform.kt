@@ -21,7 +21,7 @@ internal class CssLength(val px: Double, val percent: Double) {
         fun parse(raw: String, fontSize: Double): CssLength? {
             val s = raw.trim()
             if (s.endsWith('%')) return s.dropLast(1).toDoubleOrNull()?.takeIf { it.isFinite() }?.let { CssLength(0.0, it) }
-            return SvgImage.lengthOrNull(s, fontSize)?.takeIf { it.isFinite() }?.let { CssLength(it, 0.0) }
+            return SvgImage.lengthOrNull(s, SvgUnits(fontSize))?.takeIf { it.isFinite() }?.let { CssLength(it, 0.0) }
         }
     }
 }

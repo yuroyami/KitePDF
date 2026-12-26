@@ -69,6 +69,7 @@ import platform.CoreGraphics.CGBitmapContextCreate
 import platform.CoreGraphics.CGBitmapContextCreateImage
 import platform.CoreGraphics.CGColorSpaceCreateDeviceGray
 import platform.CoreGraphics.CGContextClipToMask
+import platform.CoreGraphics.CGContextClipToRect
 import platform.CoreGraphics.CGContextFillRect
 import platform.CoreGraphics.CGContextGetClipBoundingBox
 import platform.CoreGraphics.CGContextRelease
@@ -667,8 +668,7 @@ public class CoreGraphicsCanvas(ctx: CGContextRef) : KiteCanvas {
 
             // Clip to the fill region if requested.
             if (clipPath != null) {
-                buildPath(clipPath, ctm)
-                CGContextClip(ctx)
+                clipTo(clipPath, ctm, evenOdd = false)
             }
             CGContextConcatCTM(ctx, ctm.toCGAffine())
 
@@ -736,8 +736,34 @@ public class CoreGraphicsCanvas(ctx: CGContextRef) : KiteCanvas {
     override fun pushClip(path: KitePath, ctm: KiteMatrix, evenOdd: Boolean) {
         CGContextSaveGState(ctx)
         openLayers++
+        clipTo(path, ctm, evenOdd)
+    }
+
+    /**
+     * Clips to [path]. CoreGraphics ignores a clip to an empty path and to one with a coordinate
+     * that is not a finite number, which would leave everything visible, so those clip to nothing,
+     * as they do on the other canvases (CSS Masking 1, 6.1; #1330).
+     */
+    private fun clipTo(path: KitePath, ctm: KiteMatrix, evenOdd: Boolean) {
+        if (path.segments.isEmpty() || !path.isFiniteUnder(ctm)) {
+            CGContextClipToRect(ctx, CGRectMake(0.0, 0.0, 0.0, 0.0))
+            return
+        }
         buildPath(path, ctm)
         if (evenOdd) CGContextEOClip(ctx) else CGContextClip(ctx)
+    }
+
+    private fun KitePath.isFiniteUnder(ctm: KiteMatrix): Boolean {
+        fun finite(x: Double, y: Double) = ctm.transformX(x, y).isFinite() && ctm.transformY(x, y).isFinite()
+        return segments.all { seg ->
+            when (seg) {
+                is KitePath.Segment.MoveTo -> finite(seg.x, seg.y)
+                is KitePath.Segment.LineTo -> finite(seg.x, seg.y)
+                is KitePath.Segment.CurveTo -> finite(seg.x1, seg.y1) && finite(seg.x2, seg.y2) && finite(seg.x3, seg.y3)
+                is KitePath.Segment.QuadTo -> finite(seg.x1, seg.y1) && finite(seg.x2, seg.y2)
+                KitePath.Segment.Close -> true
+            }
+        }
     }
 
     override fun popClip() {

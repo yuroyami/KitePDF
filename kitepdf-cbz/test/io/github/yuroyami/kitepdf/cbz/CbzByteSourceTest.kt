@@ -1,5 +1,7 @@
 package io.github.yuroyami.kitepdf.cbz
 
+import io.github.yuroyami.imagekodec.KiteBitmap
+import io.github.yuroyami.imagekodec.ImageKodec
 import io.github.yuroyami.kitepdf.core.KiteByteSource
 import io.github.yuroyami.kitepdf.core.KiteFormatException
 import io.github.yuroyami.kitepdf.core.render.RecordingCanvas
@@ -53,5 +55,21 @@ class CbzByteSourceTest {
         val e = assertFailsWith<KiteFormatException> { CbzDocument.open(CountingSource(rar)) }
         assertTrue(e.message!!.startsWith("not a readable RAR archive"), e.message)
         assertNull(CbzDocument.openOrNull(CountingSource(ByteArray(3))))
+    }
+
+    /** #1287: the size of an AVIF and of a JPEG XL page comes from the start of its entry, with no decode. */
+    @Test
+    fun an_avif_and_a_jpeg_xl_page_tell_their_sizes_from_their_headers() {
+        val picture = KiteBitmap(96, 64, IntArray(96 * 64) { 0xFF000000.toInt() or (it * 40503) })
+        // The rest of a large picture, which only a decode would reach.
+        val rest = ByteArray(4 * 1024 * 1024)
+        val comic = CbzFixtures.comic("1.avif" to ImageKodec.encodeAvif(picture) + rest, "2.jxl" to ImageKodec.encodeJxl(picture) + rest)
+        val source = CountingSource(comic)
+        val doc = CbzDocument.open(source)
+        for (page in doc.pages) {
+            val before = source.fetched
+            assertEquals(96.0 to 64.0, page.displayWidth to page.displayHeight)
+            assertTrue(source.fetched - before < 256 * 1024, "fetched ${source.fetched - before} bytes for a size")
+        }
     }
 }

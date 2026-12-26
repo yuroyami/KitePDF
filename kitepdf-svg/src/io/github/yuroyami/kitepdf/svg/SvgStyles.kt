@@ -1,6 +1,8 @@
 package io.github.yuroyami.kitepdf.svg
 
+import io.github.yuroyami.kitepdf.core.KiteLock
 import io.github.yuroyami.kitepdf.core.css.CssValues
+import io.github.yuroyami.kitepdf.core.withLock
 import io.github.yuroyami.kitepdf.core.xml.KiteXmlNode
 
 /**
@@ -16,16 +18,20 @@ import io.github.yuroyami.kitepdf.core.xml.KiteXmlNode
  * for an element (#509). The host matched its own selectors, so they may be any
  * it supports. Its declarations come before this SVG's own rules in the document,
  * so they rank above presentation hints and below those rules of any specificity,
- * unless they are important.
+ * unless they are important. [hostVariables] are the custom properties that [root] inherits
+ * from the elements of that document around it (CSS Variables 1, 2).
  */
 internal class SvgStyles(
     private val root: KiteXmlNode.Element,
     private val host: ((KiteXmlNode.Element) -> String?)? = null,
+    hostVariables: Map<String, String>? = null,
     /** True over a tree that a script changes: each element cascades when it is first asked for, until [forget] (#1377). */
     private val live: Boolean = false,
     /** What the `@media` rules and the `media` of a `<style>` are asked for. */
     private val media: CssMedia = CssMedia(300.0, 150.0),
 ) {
+    /** The custom properties that an element declares itself, their values as written. Empty over a live tree. */
+    private val variables = HashMap<KiteXmlNode.Element, Map<String, String>>()
     private val values: Map<KiteXmlNode.Element, Map<String, String>> = if (live) emptyMap() else cascadeAll()
 
     private val liveValues = HashMap<KiteXmlNode.Element, Map<String, String>>()
@@ -38,12 +44,14 @@ internal class SvgStyles(
     fun forget(el: KiteXmlNode.Element) {
         liveValues.remove(el)
         liveRound = SelectorRound(StyledTree)
+        forgetScopes()
     }
 
     /** Cascades every element again the next time, after a change that a selector looks at from elsewhere. */
     fun forgetAll() {
         liveValues.clear()
         liveRound = SelectorRound(StyledTree)
+        forgetScopes()
     }
 
     private fun rulesNow(): List<Rule> = liveRules ?: rulesOf(elements()).also { liveRules = it }
@@ -52,10 +60,11 @@ internal class SvgStyles(
     fun looksAround(attribute: String?): Boolean =
         rulesNow().any { it.selector.looksAround && (attribute == null || attribute in it.selector.attributes) }
 
-    private fun liveValue(el: KiteXmlNode.Element, name: String): String? {
+    /** What the cascade gives [el] in a live tree, or null when only its attributes style it. */
+    private fun liveCascade(el: KiteXmlNode.Element): Map<String, String>? {
         val rules = rulesNow()
-        if (rules.isEmpty() && host == null && "style" !in el.attrs) return if (name in CSS_ONLY) null else el.attrs[name]?.trim()?.takeUnless { '!' in it }
-        return liveValues.getOrPut(el) { cascade(el, rules, host?.invoke(el)?.let(::declarations).orEmpty(), liveRound) }[name]
+        if (rules.isEmpty() && host == null && "style" !in el.attrs) return null
+        return liveValues.getOrPut(el) { cascade(el, rules, host?.invoke(el)?.let(::declarations).orEmpty(), liveRound) }
     }
 
     private fun elements(): List<KiteXmlNode.Element> {
@@ -94,18 +103,79 @@ internal class SvgStyles(
         val round = SelectorRound(StyledTree)
         // Most SVGs only carry presentation attributes. Keep that common path
         // as direct map reads, without copying each element's attribute map.
-        return (if (rules.isEmpty()) elements.filter { "style" in it.attrs || it in hosted } else elements)
-            .associateWith { cascade(it, rules, hosted[it].orEmpty(), round) }
+        val styled = if (rules.isNotEmpty()) elements
+        else elements.filter { "style" in it.attrs || it in hosted }
+        // Elements with the same rules share one map of custom properties, and all the maps have a limit,
+        // since a short sheet can give a thousand of them to each element (#1345).
+        val shared = HashMap<Map<String, String>, Map<String, String>>()
+        var room = MAX_VARIABLES
+        return styled.associateWith { el ->
+            val winners = cascade(el, rules, hosted[el].orEmpty(), round)
+            if (winners.keys.none { it.startsWith("--") }) winners else {
+                val declared = winners.filterKeys { it.startsWith("--") }
+                val known = shared[declared] ?: declared.takeIf { it.size <= room }?.also { shared[it] = it; room -= it.size }
+                if (known != null) variables[el] = known
+                winners.filterKeys { !it.startsWith("--") }
+            }
+        }
     }
 
-    fun value(el: KiteXmlNode.Element, name: String): String? {
-        val cascaded = values[el]
-        val value = when {
-            name in CSS_ONLY && !live && cascaded == null -> null
-            live -> liveValue(el, name)
+    /** What [root] inherits. */
+    private val outer = hostVariables?.let(SvgVariables::of) ?: SvgVariables.NONE
+
+    private val lock = KiteLock()
+    private var budget = SvgVariables.Budget()
+
+    /** The scope of each element with custom properties of its own that was asked for. */
+    private val scopes = HashMap<KiteXmlNode.Element, SvgVariables>()
+
+    private fun forgetScopes(): Unit = lock.withLock {
+        scopes.clear()
+        budget = SvgVariables.Budget()
+    }
+
+    /** The custom properties that [el] declares itself. */
+    private fun declaredBy(el: KiteXmlNode.Element): Map<String, String>? =
+        if (live) liveCascade(el)?.filterKeys { it.startsWith("--") }?.takeIf { it.isNotEmpty() } else variables[el]
+
+    /** The custom properties of [el] where it stands in the document: its own and those of its ancestors. */
+    fun scopeOf(el: KiteXmlNode.Element): SvgVariables {
+        if (!live && variables.isEmpty()) return outer
+        return lock.withLock {
+            val missing = ArrayList<Pair<KiteXmlNode.Element, Map<String, String>>>()
+            var known = outer
+            var at: KiteXmlNode.Element? = el
+            while (at != null) {
+                val scope = scopes[at]
+                if (scope != null) { known = scope; break }
+                declaredBy(at)?.let { missing += at to it }
+                at = if (at === root) null else at.parent
+            }
+            for ((e, own) in missing.asReversed()) known = known.with(own, budget).also { scopes[e] = it }
+            known
+        }
+    }
+
+    /**
+     * The custom properties of [el] inside an instance that a `<use>` makes, whose parent has [inherited]
+     * (SVG 2, 5.6: an instance inherits from the `<use>`).
+     */
+    fun scopeUnder(inherited: SvgVariables, el: KiteXmlNode.Element, budget: SvgVariables.Budget): SvgVariables =
+        declaredBy(el)?.let { inherited.with(it, budget) } ?: inherited
+
+    /** The value of [name] for [el], whose variables come from [scope], or from its place in the document without one. */
+    fun value(el: KiteXmlNode.Element, name: String, scope: SvgVariables? = null): String? {
+        val cascaded = if (live) liveCascade(el) else values[el]
+        val raw = when {
             cascaded != null -> cascaded[name]
+            name in CSS_ONLY -> null
             else -> el.attrs[name]?.trim()?.takeUnless { '!' in it }
         }
+        // The declared transform is the same property as `transform`.
+        val property = if (name == DECLARED_TRANSFORM) "transform" else name
+        // Without a value for its variable the property is unset, as if nothing declared it (CSS Variables 1, 3.1).
+        val value = if (raw == null || !hasVariable(raw)) raw
+        else (scope ?: scopeOf(el)).substitute(raw)?.trim()?.takeIf { validValue(property, it) }?.let { normalized(property, it) }
         // Keywords are case-insensitive (CSS Values 4, 2.4), and the readers compare with these two.
         return when {
             value.equals("currentcolor", ignoreCase = true) -> "currentColor"
@@ -153,9 +223,45 @@ internal class SvgStyles(
         return if (transforms) values + (DECLARED_TRANSFORM to values.getValue("transform")) else values
     }
 
+    /** One paint of a shape, in the order that they normally come (SVG 2, 13.8). */
+    enum class PaintStep { Fill, Stroke, Markers }
+
     companion object {
+        /** The most custom properties that the elements of one SVG keep, those with the same ones counted once. */
+        private const val MAX_VARIABLES = 200_000
+
+        /** The parts of [s] between spaces and commas, a function such as `rgb()` kept whole. */
+        fun words(s: String): List<String> {
+            val out = ArrayList<String>()
+            val current = StringBuilder()
+            var nesting = 0
+            for (c in s) {
+                if (c == '(') nesting++
+                if (c == ')') nesting--
+                if ((c.isWhitespace() || c == ',') && nesting == 0) {
+                    if (current.isNotEmpty()) { out += current.toString(); current.clear() }
+                } else {
+                    current.append(c)
+                }
+            }
+            if (current.isNotEmpty()) out += current.toString()
+            return out
+        }
+
+        /** Whether [value] takes a part from a custom property. */
+        private fun hasVariable(value: String): Boolean = value.contains("var(", ignoreCase = true)
+
+        /** [value] as the readers of [name] compare it, with its keywords in one case. */
+        private fun normalized(name: String, value: String): String = when {
+            value.equals("currentcolor", ignoreCase = true) -> "currentColor"
+            name in KEYWORDS -> value.lowercase()
+            value.equals("none", ignoreCase = true) -> "none"
+            else -> value
+        }
+
         private val IMPORTANT = Regex("![ \\t\\n\\u000C\\r]*important[ \\t\\n\\u000C\\r]*$", RegexOption.IGNORE_CASE)
-        private val LENGTH = Regex("[+-]?(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?(?:px|pt|pc|in|cm|mm|q|em|ex|%)?", RegexOption.IGNORE_CASE)
+        private val LENGTH = Regex("[+-]?(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?(?:px|pt|pc|in|cm|mm|q|em|rem|ex|ch|vw|vh|vmin|vmax|%)?", RegexOption.IGNORE_CASE)
+        private val MATH = Regex("(?:calc|min|max|clamp)\\([\\s\\S]*\\)", RegexOption.IGNORE_CASE)
         private val BLEND_MODES = setOf(
             "normal", "multiply", "screen", "overlay", "darken", "lighten", "color-dodge", "color-burn",
             "hard-light", "soft-light", "difference", "exclusion", "hue", "saturation", "color", "luminosity",
@@ -181,6 +287,7 @@ internal class SvgStyles(
             "color-interpolation-filters", "mix-blend-mode", "isolation", "image-rendering", "pointer-events",
             "marker", "marker-start", "marker-mid", "marker-end", "clip-rule", "overflow",
             "transform-origin", "transform-box", "translate", "rotate", "scale",
+            "vector-effect", "paint-order",
         )
 
         /** `transform` when a style declares it, and not the attribute. */
@@ -195,7 +302,7 @@ internal class SvgStyles(
         /** Properties whose values are keywords alone, kept in lower case. */
         private val KEYWORDS = setOf(
             "display", "visibility", "fill-rule", "clip-rule", "overflow", "font-style", "font-weight",
-            "text-anchor", "stroke-linecap", "stroke-linejoin", "transform-box",
+            "text-anchor", "stroke-linecap", "stroke-linejoin", "transform-box", "vector-effect", "paint-order",
         )
 
         /** A CSS `<alpha-value>`, a number or a percentage, clamped to 0..1, or null for anything else (CSS Color 4, 4.2; #1354). */
@@ -203,6 +310,18 @@ internal class SvgStyles(
             val s = raw?.trim() ?: return null
             val value = if (s.endsWith('%')) s.dropLast(1).toDoubleOrNull()?.div(100.0) else CssValues.number(s)
             return value?.takeIf { it.isFinite() }?.coerceIn(0.0, 1.0)
+        }
+
+        /**
+         * The order in which `paint-order` puts the three paints of a shape (SVG 2, 13.8): the ones it
+         * names first, then the others as they come normally. Null for a value in error.
+         */
+        fun paintOrderOf(raw: String): List<PaintStep>? {
+            val named = words(raw.lowercase())
+            if (named == listOf("normal")) return PaintStep.entries
+            val steps = named.map { name -> PaintStep.entries.firstOrNull { it.name.lowercase() == name } ?: return null }
+            if (steps.isEmpty() || steps.toSet().size != steps.size) return null
+            return steps + PaintStep.entries.filter { it !in steps }
         }
 
         /** The same declaration grammar for a standalone gradient parser. */
@@ -258,17 +377,16 @@ internal class SvgStyles(
                 val part = s.substring(at, end)
                 val colon = part.indexOf(':')
                 if (colon > 0) {
-                    val name = part.substring(0, colon).trim().lowercase()
+                    // The name of a custom property keeps its case (CSS Variables 1, 2).
+                    val name = part.substring(0, colon).trim().let { if (it.startsWith("--")) it else it.lowercase() }
                     val rawValue = part.substring(colon + 1).trim()
                     val important = IMPORTANT.find(rawValue)
                     val value = (if (important == null) rawValue else rawValue.substring(0, important.range.first)).trim()
-                    if (name in PROPERTIES && validValue(name, value) && boundary(value, 0, "{}!") == value.length) {
-                        val normalized = when {
-                            value.equals("currentcolor", ignoreCase = true) -> "currentColor"
-                            name in KEYWORDS -> value.lowercase()
-                            value.equals("none", ignoreCase = true) -> "none"
-                            else -> value
-                        }
+                    if (name.length > 2 && name.startsWith("--")) {
+                        out.add(Declaration(name, value, important != null))
+                    } else if (name in PROPERTIES && (hasVariable(value) || validValue(name, value)) && boundary(value, 0, "{}!") == value.length) {
+                        // A value with a variable is checked once the variable has its value.
+                        val normalized = if (hasVariable(value)) value else normalized(name, value)
                         val longhands = if (name == "marker") MARKERS else listOf(name)
                         for (longhand in longhands) out.add(Declaration(longhand, normalized, important != null))
                     }
@@ -293,9 +411,11 @@ internal class SvgStyles(
                 "overflow" -> lower in setOf("visible", "hidden", "clip", "scroll", "auto")
                 "opacity", "fill-opacity", "stroke-opacity", "stop-opacity", "flood-opacity" -> alphaValue(value) != null
                 "stroke-miterlimit" -> value.toDoubleOrNull()?.isFinite() == true
-                "stroke-width", "stroke-dashoffset", "font-size" -> LENGTH.matches(value)
+                "stroke-width", "stroke-dashoffset", "font-size" -> LENGTH.matches(value) || (MATH.matches(value) && SvgImage.lengthIn(value, SvgUnits(), 1.0) != null)
                 "stroke-linecap" -> lower in setOf("butt", "round", "square")
                 "stroke-linejoin" -> lower in setOf("miter", "miter-clip", "arcs", "round", "bevel")
+                "vector-effect" -> lower.split(' ').all { it in setOf("none", "non-scaling-stroke", "non-scaling-size", "non-rotation", "fixed-position", "viewport", "screen", "") }
+                "paint-order" -> paintOrderOf(lower) != null
                 "text-anchor" -> lower in setOf("start", "middle", "end")
                 "color-interpolation-filters" -> lower in setOf("auto", "srgb", "linearrgb")
                 "isolation" -> lower in setOf("auto", "isolate")

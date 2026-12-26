@@ -23,7 +23,7 @@ internal class CssMedia(private val width: Double, private val height: Double) {
         val feature = part.trim('(', ')', ' ')
         val name = feature.substringBefore(':').trim()
         val value = feature.substringAfter(':', "").trim()
-        fun length(): Double? = SvgImage.lengthOrNull(value, 16.0)
+        fun length(): Double? = SvgImage.lengthOrNull(value, SvgUnits())
         return when (name) {
             "prefers-color-scheme" -> value == "light"
             "prefers-reduced-motion", "prefers-reduced-data", "prefers-reduced-transparency", "prefers-contrast" -> value == "no-preference"

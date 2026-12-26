@@ -197,13 +197,18 @@ public object KiteDoc {
         if (looksLikeZip(head)) {
             val zip = runCatching { ZipReader(source) }.getOrNull()
             if (zip != null) {
+                // Each format opens over this one listing, which costs a remote file a request for each entry (#1057).
                 val names = zip.names
-                if (looksLikeEpubHead(head) || isEpubDirectory(zip)) return EpubDocument.open(source, epubSettings)
-                XpsDocument.openOrNull(source)?.let { return it }
+                if (looksLikeEpubHead(head) || isEpubDirectory(zip)) return EpubDocument.open(zip, epubSettings)
+                try {
+                    return XpsDocument.open(zip)
+                } catch (_: Exception) {
+                    // No XPS package, so the archive is a book or a comic.
+                }
                 names.firstOrNull { it.lowercase().endsWith(".fb2") }?.let { name ->
                     zip.read(name)?.let { return EpubDocument.openFb2(it, epubSettings) }
                 }
-                if (isComicDirectory(names)) return CbzDocument.open(source)
+                if (isComicDirectory(names)) return CbzDocument.open(zip)
             }
         } else if (findPdfHeader(head)) {
             return PdfDocument.open(source, password)
@@ -361,7 +366,7 @@ public object KiteDoc {
     }.getOrDefault(false)
 
     /** The page extensions of `CbzDocument`, which keeps the same set (#755). */
-    private val cbzImageExtensions = setOf("jpg", "jpeg", "jfif", "png", "gif", "bmp", "webp", "tif", "tiff", "avif", "jxl")
+    private val cbzImageExtensions = setOf("jpg", "jpeg", "jfif", "png", "gif", "bmp", "webp", "tif", "tiff", "avif", "jxl", "jp2", "jxr", "wdp", "heic", "heif")
 
     private fun looksLikeCbz(bytes: ByteArray): Boolean = runCatching { isComicDirectory(ZipReader(bytes).names) }.getOrDefault(false)
 

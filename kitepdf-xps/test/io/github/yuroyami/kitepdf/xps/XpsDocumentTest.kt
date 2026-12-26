@@ -348,4 +348,12 @@ class XpsDocumentTest {
         assertEquals(144.0, document.pages.single().displayHeight)
     }
 
+    @Test fun aJpegXrImageBrushDraws() {
+        // ECMA-388, 9.1.5 names JPEG XR as an image format of an XPS document; it drew a grey box (#1291).
+        val canvas = render("""<Path Data="M0,0L80,0 80,40 0,40Z"><Path.Fill>
+            <ImageBrush ImageSource="/Resources/a.wdp" ViewboxUnits="Absolute" Viewbox="0,0,8,4" ViewportUnits="Absolute" Viewport="0,0,80,40"/>
+            </Path.Fill></Path>""", listOf("Resources/a.wdp" to XpsFixtures.jxr8x4()))
+        val image = canvas.calls.filterIsInstance<RecordingCanvas.Call.Image>().single().image
+        assertEquals(8 to 4, image.width to image.height)
+    }
 }

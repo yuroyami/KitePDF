@@ -7,9 +7,11 @@ internal object XpsFixtures {
         content: String,
         resources: List<Pair<String, ByteArray>> = emptyList(),
         openXps: Boolean = false,
-    ): ByteArray = storedZip(parts(content, openXps) + resources)
+        width: Int = 192,
+        height: Int = 96,
+    ): ByteArray = storedZip(parts(content, openXps, width, height) + resources)
 
-    fun parts(content: String, openXps: Boolean = false): List<Pair<String, ByteArray>> {
+    fun parts(content: String, openXps: Boolean = false, width: Int = 192, height: Int = 96): List<Pair<String, ByteArray>> {
         val ns = if (openXps) "http://schemas.openxps.org/oxps/v1.0" else "http://schemas.microsoft.com/xps/2005/06"
         val relationship = "$ns/fixedrepresentation"
         return listOf(
@@ -17,7 +19,7 @@ internal object XpsFixtures {
             "[Content_Types].xml" to """<Types><Default Extension="odttf" ContentType="application/vnd.ms-package.obfuscated-opentype"/></Types>""",
             "Payload/Sequence.bin" to """<FixedDocumentSequence xmlns="$ns"><DocumentReference Source="../Documents/One.fdoc"/></FixedDocumentSequence>""",
             "Documents/One.fdoc" to """<FixedDocument><PageContent Source="Pages/Page%201.fpage"/></FixedDocument>""",
-            "Documents/Pages/Page%201.fpage" to """<FixedPage Width="192" Height="96" xmlns="$ns" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">$content</FixedPage>""",
+            "Documents/Pages/Page%201.fpage" to """<FixedPage Width="$width" Height="$height" xmlns="$ns" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">$content</FixedPage>""",
         ).map { it.first to it.second.encodeToByteArray() }
     }
 
@@ -68,6 +70,20 @@ internal object XpsFixtures {
         return h + byteArrayOf(0, 0, 0xFF.toByte(), 0xFF.toByte(), 0, 0, 0, 0)
     }
 
+    /** A 24-bit BMP of [width] by [height] pixels, each the 0xRRGGBB that [color] gives for its column and row. */
+    fun bmp(width: Int, height: Int, color: (Int, Int) -> Int): ByteArray {
+        val row = (width * 3 + 3) / 4 * 4
+        val out = ByteArray(54 + row * height)
+        fun le32(at: Int, v: Int) { for (i in 0..3) out[at + i] = (v ushr (i * 8)).toByte() }
+        out[0] = 'B'.code.toByte(); out[1] = 'M'.code.toByte()
+        le32(2, out.size); le32(10, 54); le32(14, 40); le32(18, width); le32(22, height); out[26] = 1; out[28] = 24; le32(34, row * height)
+        for (y in 0 until height) for (x in 0 until width) {
+            val at = 54 + (height - 1 - y) * row + x * 3
+            for (i in 0..2) out[at + i] = (color(x, y) ushr (i * 8)).toByte()
+        }
+        return out
+    }
+
     /** Build a STORED (uncompressed) zip, CRCs included so the ZIP reader verifies clean. */
     fun storedZip(entries: List<Pair<String, ByteArray>>): ByteArray {
         val out = ArrayList<Byte>()
@@ -103,4 +119,13 @@ internal object XpsFixtures {
         u32(cdSize.toLong()); u32(cdStart.toLong()); u16(0)
         return out.toByteArray()
     }
+
+    /** A JPEG XR file of 8 by 4 pixels at 96 dpi, the left half red and the right half blue, by ImageKodec's encoder. */
+    @OptIn(kotlin.io.encoding.ExperimentalEncodingApi::class)
+    fun jxr8x4(): ByteArray = kotlin.io.encoding.Base64.decode(
+        "SUm8AQgAAAAIAAG8AQAQAAAAbgAAAAK8BAABAAAAAAAAAIC8BAABAAAACAAAAIG8BAABAAAABAAAAIK8CwABAAAAAADAQoO8CwABAAAAAADAQsC8BAABAAAA" +
+        "fgAAAMG8BAABAAAApQAAAAAAAAAkw91vA07+S7GFPXd2jckMV01QSE9UTwARBcBxAAcAA3AAoEJKBCSgQkAAAQAAAAAAAAEAZHym1N0AAABAAgAAAAAAAAAA" +
+        "AAAAwg9MIKQwXKABARCAcEBALIaTi0KUoWLLwKLiy1a8Qi1asuBbwRwMIEMIyEEEEERGIQjwzrYI4EECEEZCCCCCIiETPhnesINISFsINMSFiyOCCiCBDOMI" +
+        "IJIRM+kd7BBhhAhHGEEEmJI7SPzAAA==",
+    )
 }

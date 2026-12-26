@@ -38,6 +38,15 @@ class SvgUseBudgetTest {
     }
 
     @Test
+    fun twoGroupsThatUseEachOtherEndAfterOneRound() {
+        val svg = """<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10">""" +
+            """<g id="a"><rect width="1" height="1"/><use href="#b"/><use href="#b"/></g>""" +
+            """<g id="b"><rect width="1" height="1"/><use href="#a"/><use href="#a"/></g></svg>"""
+        // Each group from the page: its own rect, twice the other group, and in each of those twice itself.
+        quickly("render") { assertTrue(fills(svg) <= 14, "${fills(svg)} shapes") }
+    }
+
+    @Test
     fun aChainThatFansOutStopsAtTheBudget() {
         val levels = 8
         val defs = StringBuilder("""<rect id="g0" width="1" height="1"/>""")

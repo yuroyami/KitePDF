@@ -51,6 +51,7 @@ dependencies@skiaPixels:
 # Skiko loads the one that matches the host.
 test-dependencies@jvm:
   - //kitepdf-difftest
+  - //kitepdf-xps
   - $libs.skiko.awt.runtime.macos.arm64
   - $libs.skiko.awt.runtime.macos.x64
   - $libs.skiko.awt.runtime.linux.x64

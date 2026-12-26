@@ -135,4 +135,37 @@ class KiteDocSourceTest {
         assertFailsWith<KiteFormatException> { KiteDoc.open(junk, maxWholeBytes = 1024 * 1024) }
         assertNull(KiteDoc.openOrNull(CountingSource(ByteArray(16))))
     }
+
+    /** A source that fetches chunks of 64 KiB and keeps the last eight, as the range source of kitepdf-net does. */
+    private class ChunkedSource(private val bytes: ByteArray) : KiteByteSource {
+        private val kept = LinkedHashSet<Long>()
+        val fetches = HashMap<Long, Int>()
+        override val size: Long get() = bytes.size.toLong()
+
+        override fun read(position: Long, into: ByteArray, offset: Int, length: Int): Int {
+            if (position >= bytes.size) return -1
+            val chunk = position / CHUNK
+            if (!kept.remove(chunk)) fetches[chunk] = (fetches[chunk] ?: 0) + 1
+            kept.add(chunk)
+            if (kept.size > 8) kept.remove(kept.first())
+            val n = minOf(length.toLong(), (chunk + 1) * CHUNK - position, bytes.size - position).toInt()
+            bytes.copyInto(into, offset, position.toInt(), position.toInt() + n)
+            return n
+        }
+
+        private companion object { const val CHUNK = 64L * 1024 }
+    }
+
+    /** #1057: finding the format and opening it list the archive once. */
+    @Test
+    fun an_archive_is_listed_once() {
+        val picture = ByteArray(200 * 1024)
+        val comic = ChunkedSource(storedZip(List(30) { "p$it.bmp" to picture }))
+        assertEquals(30, assertIs<CbzDocument>(KiteDoc.open(comic)).pageCount)
+        assertEquals(emptyMap(), comic.fetches.filterValues { it > 1 }, "the comic's chunks fetched again")
+        val book = ChunkedSource(sampleEpub(more = List(30) { "OEBPS/p$it.bmp" to picture }))
+        assertIs<EpubDocument>(KiteDoc.open(book))
+        // The book's own files lie in the first chunk, which the headers of 30 pictures push out before they are read.
+        assertTrue(book.fetches.count { it.value > 1 } <= 1, "the book's chunks fetched again: ${book.fetches.filterValues { it > 1 }}")
+    }
 }

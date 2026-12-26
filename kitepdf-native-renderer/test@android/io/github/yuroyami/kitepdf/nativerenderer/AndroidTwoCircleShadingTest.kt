@@ -36,11 +36,11 @@ class AndroidTwoCircleShadingTest {
     )
 
     /** The spotlight over a white 200 by 200 bitmap, filled into [region] or the whole bitmap. */
-    private fun draw(region: KitePath?): Bitmap {
+    private fun draw(region: KitePath?, shading: KiteShading = spotlight): Bitmap {
         val bitmap = Bitmap.createBitmap(200, 200, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         canvas.drawColor(Color.WHITE)
-        AndroidNativeCanvas(canvas).fillShading(spotlight, KiteMatrix.IDENTITY, region, 1.0, KiteBlendMode.Normal)
+        AndroidNativeCanvas(canvas).fillShading(shading, KiteMatrix.IDENTITY, region, 1.0, KiteBlendMode.Normal)
         return bitmap
     }
 
@@ -71,5 +71,17 @@ class AndroidTwoCircleShadingTest {
         assertRed(177, bitmap, 100, 100)
         assertRed(255, bitmap, 20, 180)
         assertRed(255, bitmap, 180, 180)
+    }
+
+    /** #1367: ISO 32000-1, 8.7.4.5.3 and 8.7.4.5.4. */
+    @Test
+    fun a_shading_between_one_point_or_two_equal_circles_paints_nothing() {
+        val domain = doubleArrayOf(0.0, 1.0)
+        val axial = KiteShading.Axial(KiteColorSpace.DeviceRGB, null, null, doubleArrayOf(50.0, 50.0, 50.0, 50.0), domain, spotlight.function, extendStart = true, extendEnd = true)
+        val radial = KiteShading.Radial(KiteColorSpace.DeviceRGB, null, null, doubleArrayOf(150.0, 50.0, 20.0, 150.0, 50.0, 20.0), domain, spotlight.function, extendStart = true, extendEnd = true)
+        for (shading in listOf(axial, radial)) {
+            val bitmap = draw(region = null, shading)
+            for ((x, y) in listOf(5 to 5, 50 to 50, 150 to 50, 190 to 190)) assertRed(255, bitmap, x, y)
+        }
     }
 }

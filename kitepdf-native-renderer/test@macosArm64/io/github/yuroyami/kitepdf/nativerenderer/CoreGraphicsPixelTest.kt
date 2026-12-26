@@ -1,5 +1,9 @@
 package io.github.yuroyami.kitepdf.nativerenderer
 
+import io.github.yuroyami.kitecanvas.vector.KitePath
+import io.github.yuroyami.kitepdf.core.render.KiteColorSpace
+import io.github.yuroyami.kitepdf.core.render.KiteFunction
+import io.github.yuroyami.kitepdf.core.render.KiteShading
 import io.github.yuroyami.kitepdf.core.font.FontSpec
 import io.github.yuroyami.kitepdf.core.font.TextGlyph
 import io.github.yuroyami.kitecanvas.vector.KiteBlendMode
@@ -122,5 +126,34 @@ class CoreGraphicsPixelTest {
             if (r < 100 && g < 100 && b < 100) inked++
         }
         assertTrue(inked > 20, "an H at 30pt must ink pixels, found $inked")
+    }
+
+    /** #1367: ISO 32000-1, 8.7.4.5.3 and 8.7.4.5.4. */
+    @Test
+    fun a_shading_between_one_point_or_two_equal_circles_paints_nothing() {
+        val f = KiteFunction.Type2(doubleArrayOf(0.0, 1.0), null, doubleArrayOf(1.0, 0.0, 0.0), doubleArrayOf(0.0, 0.0, 1.0), 1.0)
+        val domain = doubleArrayOf(0.0, 1.0)
+        val axial = KiteShading.Axial(KiteColorSpace.DeviceRGB, null, null, doubleArrayOf(10.0, 10.0, 10.0, 10.0), domain, f, extendStart = true, extendEnd = true)
+        val radial = KiteShading.Radial(KiteColorSpace.DeviceRGB, null, null, doubleArrayOf(20.0, 20.0, 8.0, 20.0, 20.0, 8.0), domain, f, extendStart = true, extendEnd = true)
+        for (shading in listOf(axial, radial)) {
+            val pixels = render { it.fillShading(shading, KiteMatrix.IDENTITY, null) }
+            for ((x, y) in listOf(2 to 2, 10 to 10, 20 to 20, 38 to 38)) assertEquals(Triple(255, 255, 255), pixels.px(x, y))
+        }
+    }
+
+    /** #1330: CoreGraphics ignores a clip to an empty path, and one with a NaN corner. */
+    @Test
+    fun a_clip_to_an_empty_or_a_broken_path_hides_everything() {
+        val page = KitePath.Builder().apply { rectangle(0.0, 0.0, side.toDouble(), side.toDouble()) }.build()
+        val empty = KitePath(emptyList())
+        val broken = KitePath.Builder().apply { moveTo(5.0, 5.0); lineTo(35.0, 5.0); lineTo(Double.NaN, 35.0); close() }.build()
+        for ((path, name) in listOf(empty to "empty", broken to "NaN corner")) for (evenOdd in listOf(false, true)) {
+            val pixels = render { canvas ->
+                canvas.pushClip(path, KiteMatrix.IDENTITY, evenOdd)
+                canvas.fillPath(page, KiteMatrix.IDENTITY, RgbColor(1.0, 0.0, 0.0), evenOdd = false, alpha = 1.0, blendMode = KiteBlendMode.Normal)
+                canvas.popClip()
+            }
+            for ((x, y) in listOf(2 to 2, 20 to 10, 38 to 38)) assertEquals(Triple(255, 255, 255), pixels.px(x, y), "$name, even-odd $evenOdd")
+        }
     }
 }

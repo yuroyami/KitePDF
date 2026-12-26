@@ -43,10 +43,7 @@ internal object SvgGradient {
         declaration: (KiteXmlNode.Element, String) -> String? = SvgStyles::inlineValue,
         length: (raw: String, name: String) -> Double? = { raw, _ -> raw.toDoubleOrNull() },
     ): Parsed? {
-        val stops = stopsOf(el, find, declaration) ?: return null
-        val fn = functionOf(stops) { channels(it.color) } ?: return null
-        // A stop's opacity multiplies into the alpha of its colour (SVG 1.1, 13.2.4).
-        val opacityFn = if (stops.all { it.alpha >= 1.0 }) null else functionOf(stops) { doubleArrayOf(it.alpha, it.alpha, it.alpha) }
+        val declared = stopsOf(el, find, declaration) ?: return null
         val spread = when ((attr(el, find, "spreadmethod") ?: attr(el, find, "spreadMethod"))?.trim()) {
             "reflect" -> KiteGradientSpread.Reflect
             "repeat" -> KiteGradientSpread.Repeat
@@ -72,12 +69,24 @@ internal object SvgGradient {
             return parsed?.takeIf { it.isFinite() && it >= least } ?: fallback
         }
 
-        fun shading(function: KiteFunction): KiteShading? = when (el.tag.lowercase()) {
+        // A gradient vector with no length and an end circle with no radius paint one colour, that of the
+        // last stop (SVG 2, 14.2.2 and 14.2.3). A shading of such coordinates paints nothing (#1367).
+        val tag = el.tag.lowercase()
+        val flat = when (tag) {
+            "lineargradient" -> n("x1", 0.0) == n("x2", 1.0) && n("y1", 0.0) == n("y2", 0.0)
+            else -> n("r", 0.5, least = 0.0) == 0.0
+        }
+        val stops = if (flat) declared.takeLast(1) else declared
+        val fn = functionOf(stops) { channels(it.color) } ?: return null
+        // A stop's opacity multiplies into the alpha of its colour (SVG 1.1, 13.2.4).
+        val opacityFn = if (stops.all { it.alpha >= 1.0 }) null else functionOf(stops) { doubleArrayOf(it.alpha, it.alpha, it.alpha) }
+
+        fun shading(function: KiteFunction): KiteShading? = when (tag) {
             "lineargradient" -> KiteShading.Axial(
                 colorSpace = KiteColorSpace.DeviceRGB,
                 background = null,
                 bbox = null,
-                coords = doubleArrayOf(n("x1", 0.0), n("y1", 0.0), n("x2", 1.0), n("y2", 0.0)),
+                coords = if (flat) doubleArrayOf(0.0, 0.0, 1.0, 0.0) else doubleArrayOf(n("x1", 0.0), n("y1", 0.0), n("x2", 1.0), n("y2", 0.0)),
                 domain = doubleArrayOf(0.0, 1.0),
                 function = function,
                 extendStart = true,
@@ -86,13 +95,13 @@ internal object SvgGradient {
             "radialgradient" -> {
                 val cx = n("cx", 0.5)
                 val cy = n("cy", 0.5)
-                val r = n("r", 0.5, least = 0.0)
+                val r = if (flat) 1.0 else n("r", 0.5, least = 0.0)
                 KiteShading.Radial(
                     colorSpace = KiteColorSpace.DeviceRGB,
                     background = null,
                     bbox = null,
                     // The focal circle (fx, fy, fr) is the inner circle, with a radius of 0 unless fr gives one (SVG 2, 14.3.3).
-                    coords = doubleArrayOf(if (attr(el, find, "fx") == null) cx else n("fx", 0.5), if (attr(el, find, "fy") == null) cy else n("fy", 0.5), n("fr", 0.0).coerceAtLeast(0.0), cx, cy, r),
+                    coords = if (flat) doubleArrayOf(cx, cy, 0.0, cx, cy, r) else doubleArrayOf(if (attr(el, find, "fx") == null) cx else n("fx", 0.5), if (attr(el, find, "fy") == null) cy else n("fy", 0.5), n("fr", 0.0).coerceAtLeast(0.0), cx, cy, r),
                     domain = doubleArrayOf(0.0, 1.0),
                     function = function,
                     extendStart = true,
@@ -137,6 +146,7 @@ internal object SvgGradient {
                     }
                     val offset = parsed.takeIf(Double::isFinite) ?: 0.0
                     val colorRaw = declaration(stop, "stop-color")
+                        ?.let { if (it.trim().equals("currentcolor", ignoreCase = true)) currentColorOf(stop, declaration) else it }
                     val color = colorRaw?.let { CssValues.color(it) } ?: RgbColor.BLACK
                     val alpha = (colorRaw?.let { CssValues.alpha(it) } ?: 1.0) * opacityOf(declaration(stop, "stop-opacity"))
                     Stop(offset.coerceIn(0.0, 1.0), color, alpha)
@@ -149,6 +159,20 @@ internal object SvgGradient {
             current = target(current, find)
         }
         return null
+    }
+
+    /**
+     * What `currentColor` means in [stop]: the `color` of the nearest element from the stop up that
+     * declares one, since `color` inherits, and black, its initial value, without one (SVG 2, 13.3; #1382).
+     */
+    private fun currentColorOf(stop: KiteXmlNode.Element, declaration: (KiteXmlNode.Element, String) -> String?): String {
+        var at: KiteXmlNode.Element? = stop
+        while (at != null) {
+            // CssValues.alpha answers null for inherit, currentColor and junk, which all leave the inherited colour.
+            declaration(at, "color")?.takeIf { CssValues.alpha(it) != null }?.let { return it }
+            at = at.parent
+        }
+        return "black"
     }
 
     /** A `stop-opacity` from 0 to 1, as a number or a percentage. Anything else is opaque. */

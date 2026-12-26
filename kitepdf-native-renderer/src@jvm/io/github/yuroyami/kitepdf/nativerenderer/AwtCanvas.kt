@@ -153,7 +153,7 @@ public class AwtCanvas(g: Graphics2D) : KiteCanvas {
         withComposite(blendMode, alpha) {
             g.color = color.toAwt()
             g.stroke = if (dash != null) {
-                BasicStroke(width, cap, join, miter, dash, (dashPhase * pen.dashScale).toFloat().coerceAtLeast(0f))
+                BasicStroke(width, cap, join, miter, dash, awtDashPhase(dash, dashPhase * pen.dashScale))
             } else {
                 BasicStroke(width, cap, join, miter)
             }
@@ -1767,11 +1767,20 @@ public class AwtCanvas(g: Graphics2D) : KiteCanvas {
      */
     private fun toAwtPath(src: KitePath, ctm: KiteMatrix, into: Path2D.Double? = null): Path2D.Double {
         val out = into?.apply { reset(); windingRule = Path2D.WIND_NON_ZERO } ?: Path2D.Double(Path2D.WIND_NON_ZERO, pointCount(src))
+        // After a close the current point is the start of the subpath (ISO 32000-1, 8.5.2.1). Java2D draws
+        // the next segment from the start of the subpath before it, so the new one opens with a move (#1355).
+        var startX = 0.0
+        var startY = 0.0
+        var closed = false
         for (seg in src.segments) {
+            if (closed && seg !is KitePath.Segment.MoveTo && seg != KitePath.Segment.Close) out.moveTo(startX, startY)
+            closed = seg == KitePath.Segment.Close
             when (seg) {
                 is KitePath.Segment.MoveTo -> {
                     val x = ctm.transformX(seg.x, seg.y)
                     val y = ctm.transformY(seg.x, seg.y)
+                    startX = x
+                    startY = y
                     out.moveTo(x, y)
                 }
                 is KitePath.Segment.LineTo -> {
@@ -1937,6 +1946,16 @@ internal fun dashCount(shape: java.awt.Shape, dash: FloatArray): Double {
 internal fun awtDash(dashArray: List<Double>?, scale: Double): FloatArray? {
     val d = dashArray?.map { v -> (v * scale).toFloat().let { if (it.isFinite()) it.coerceAtLeast(0f) else 0f } } ?: return null
     return d.takeIf { it.isNotEmpty() && it.any { v -> v > 0f } }?.toFloatArray()
+}
+
+/**
+ * [phase] as the same place in the first period of [dash], since `BasicStroke` refuses a negative
+ * one, which SVG and XPS allow (SVG 2, 13.5.6; #1333). An odd pattern repeats after twice its length.
+ */
+internal fun awtDashPhase(dash: FloatArray, phase: Double): Float {
+    val period = dash.sumOf { it.toDouble() } * (if (dash.size % 2 == 1) 2 else 1)
+    if (!phase.isFinite() || !period.isFinite() || period <= 0.0) return 0f
+    return phase.mod(period).toFloat()
 }
 
 /** Half the side of the square an unclipped shading fills, in the host's user space (#861). */

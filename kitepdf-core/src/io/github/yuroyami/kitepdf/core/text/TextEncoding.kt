@@ -289,6 +289,18 @@ public object TextEncoding {
         return chars.concatToString()
     }
 
+    /** RFC 3629 validity, rejecting overlong forms, surrogates and out-of-range. */
+    private fun isValidUtf8(b: ByteArray): Boolean {
+        var i = 0
+        while (i < b.size) {
+            if (b[i] >= 0) { i++; continue }
+            val length = utf8Length(b, i)
+            if (length == 0) return false
+            i += length
+        }
+        return true
+    }
+
     /**
      * Whether [b] is UTF-8, damaged or not: no byte above 0x7F, or more of them inside the sequences
      * of RFC 3629 than outside. Windows-1252 text has almost none inside.

@@ -4,6 +4,7 @@ import io.github.yuroyami.kitecanvas.vector.KiteMatrix
 import io.github.yuroyami.kitepdf.core.KiteMotion
 import io.github.yuroyami.kitepdf.core.KitePage
 import io.github.yuroyami.kitepdf.core.render.KiteCanvas
+import io.github.yuroyami.kitepdf.core.render.KiteImageData
 import io.github.yuroyami.kitepdf.svg.SvgImage
 import io.github.yuroyami.kitepdf.svg.SvgMotion
 
@@ -14,9 +15,9 @@ import io.github.yuroyami.kitepdf.svg.SvgMotion
 internal class EpubMoment(val millis: Long, private val tapped: Map<SvgImage, SvgMotion>) {
 
     /** Draws [svg] as it is now. False when it stands still, so the caller draws it as ever. */
-    fun render(svg: SvgImage, canvas: KiteCanvas, ctm: KiteMatrix, load: (String) -> ByteArray?): Boolean {
+    fun render(svg: SvgImage, canvas: KiteCanvas, ctm: KiteMatrix, load: (String) -> ByteArray?, picture: (String) -> KiteImageData?): Boolean {
         val motion = tapped[svg] ?: svg.motion ?: return false
-        motion.render(canvas, ctm, millis, load)
+        motion.render(canvas, ctm, millis, load, picture)
         return true
     }
 }

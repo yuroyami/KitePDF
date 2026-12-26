@@ -8,6 +8,7 @@ import io.github.yuroyami.kitepdf.core.render.KiteColorSpace
 import io.github.yuroyami.kitepdf.core.render.KiteFunction
 import io.github.yuroyami.kitepdf.core.render.KiteGradientSpread
 import io.github.yuroyami.kitepdf.core.render.KiteImageData
+import io.github.yuroyami.kitepdf.core.render.KiteRaster
 import io.github.yuroyami.kitecanvas.vector.KiteMatrix
 import io.github.yuroyami.kitecanvas.vector.KitePath
 import io.github.yuroyami.kitepdf.core.render.KiteShading
@@ -15,8 +16,12 @@ import io.github.yuroyami.kitepdf.core.render.RgbColor
 import io.github.yuroyami.kitepdf.core.render.SoftMask
 import io.github.yuroyami.kitepdf.core.render.rectangleBounds
 import io.github.yuroyami.kitepdf.core.render.spreadOver
+import io.github.yuroyami.kitepdf.core.render.toImageData
+import io.github.yuroyami.kitepdf.core.render.toRgbaBytes
+import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
+import kotlin.math.hypot
 import kotlin.math.pow
 
 internal data class XpsColor(val color: RgbColor, val alpha: Double)
@@ -25,6 +30,9 @@ internal data class XpsColor(val color: RgbColor, val alpha: Double)
 internal class XpsBrushes(
     private val packageData: XpsPackage,
     private val budget: XpsRenderBudget,
+    /** The box of the page in device space. */
+    private val page: () -> KiteRectangle?,
+    private val cancelled: () -> Boolean,
     private val renderVisual: (XpsResource, KiteCanvas, KiteMatrix, XpsResources, Int) -> Unit,
 ) {
     /** A decoded image brush, and its size in XPS units at the image's own resolution. */
@@ -54,7 +62,7 @@ internal class XpsBrushes(
         resource: XpsResource, path: KitePath, evenOdd: Boolean, canvas: KiteCanvas,
         ctm: KiteMatrix, scope: XpsResources, depth: Int,
     ) {
-        if (depth > 64 || path.isEmpty() || !budget.take()) return
+        if (depth > 64 || path.isEmpty() || !budget.take(resource.node)) return
         solid(resource)?.let { canvas.fillPath(path, ctm, it.color, evenOdd, it.alpha); return }
         canvas.pushClip(path, ctm, evenOdd)
         try {
@@ -127,35 +135,159 @@ internal class XpsBrushes(
             ?: listOf(box.left, box.bottom, box.width, box.height)
         if (vb[2] <= 0 || vb[3] <= 0 || vp[2] <= 0 || vp[3] <= 0) return
         val mode = node.attrs["tilemode"] ?: "None"
-        val minX = if (mode == "None") 0 else floor((box.left - vp[0]) / vp[2]).toInt().coerceIn(-4096, 4096)
-        val minY = if (mode == "None") 0 else floor((box.bottom - vp[1]) / vp[3]).toInt().coerceIn(-4096, 4096)
-        val maxX = if (mode == "None") 0 else ceil((box.right - vp[0]) / vp[2]).toInt().coerceIn(-4096, 4096)
-        val maxY = if (mode == "None") 0 else ceil((box.top - vp[1]) / vp[3]).toInt().coerceIn(-4096, 4096)
-        var tiles = 0
-        for (y in minY..maxY) for (x in minX..maxX) {
-            if (++tiles > 4096 || !budget.take()) { kiteWarn { "xps: image/visual brush tile limit" }; return }
-            val left = vp[0] + x * vp[2]
-            val top = vp[1] + y * vp[3]
-            val flipX = (mode == "FlipX" || mode == "FlipXY") && x and 1 != 0
-            val flipY = (mode == "FlipY" || mode == "FlipXY") && y and 1 != 0
-            val sx = vp[2] / vb[2] * if (flipX) -1 else 1
-            val sy = vp[3] / vb[3] * if (flipY) -1 else 1
-            val mapping = KiteMatrix(sx, 0.0, 0.0, sy,
-                left + (if (flipX) vp[2] else 0.0) - vb[0] * sx,
-                top + (if (flipY) vp[3] else 0.0) - vb[1] * sy)
-            val tileBox = KiteRectangle(left, top, left + vp[2], top + vp[3])
-            canvas.pushClip(rectangle(tileBox), ctm, false)
-            try {
-                if (image != null) {
-                    canvas.drawImage(image.data, ctm.concat(mapping).concat(
-                        KiteMatrix(image.width, 0.0, 0.0, -image.height, 0.0, image.height)), alpha)
-                } else if (visual != null) {
-                    if (alpha < 1) canvas.beginTransparencyGroup(tileBox, ctm, isolated = true, alpha = alpha)
-                    try { renderVisual(visual, canvas, ctm.concat(mapping), scope, depth + 1) }
-                    finally { if (alpha < 1) canvas.endTransparencyGroup() }
+        val turnX = mode == "FlipX" || mode == "FlipXY"
+        val turnY = mode == "FlipY" || mode == "FlipXY"
+        // The tiles repeat over the whole shape (ECMA-388, 13.4), and only those that the page shows are drawn (#1362).
+        val shown = shownPart(box, ctm) ?: return
+        val cells = if (mode == "None") Cells(0.0, 0.0, 0.0, 0.0) else Cells(
+            floor((shown.left - vp[0]) / vp[2]), floor((shown.bottom - vp[1]) / vp[3]),
+            ceil((shown.right - vp[0]) / vp[2]) - 1, ceil((shown.top - vp[1]) / vp[3]) - 1,
+        )
+        // Many tiles are one paint, so the opacity applies to all of them together.
+        val group = alpha < 1 && cells.count > 1
+        val own = if (group) 1.0 else alpha
+        if (group) canvas.beginTransparencyGroup(shown, ctm, isolated = true, alpha = alpha)
+        try {
+            if (image != null) {
+                val whole = abs(vb[0]) < 1e-3 && abs(vb[1]) < 1e-3 && abs(vb[2] - image.width) < 1e-3 && abs(vb[3] - image.height) < 1e-3
+                // A fine pattern is laid in blocks of many tiles each.
+                val block = if (whole && cells.count > BLOCK_FROM) block(image, turnX, turnY) else null
+                val step = if (block == null) vp else listOf(vp[0], vp[1], vp[2] * block.across, vp[3] * block.down)
+                val laid = if (block == null) cells else Cells(
+                    floor(cells.minX / block.across), floor(cells.minY / block.down), floor(cells.maxX / block.across), floor(cells.maxY / block.down),
+                )
+                val drawn = block?.image ?: image
+                lay(
+                    laid, step, if (block == null) vb else listOf(0.0, 0.0, drawn.width, drawn.height), canvas, ctm,
+                    turnX && block == null, turnY && block == null, grows = drawn.data.softMaskAlpha == null, clips = !whole,
+                ) { place, _ ->
+                    canvas.drawImage(drawn.data, place.concat(KiteMatrix(drawn.width, 0.0, 0.0, -drawn.height, 0.0, drawn.height)), own)
                 }
-            } finally { canvas.popClip() }
+            } else if (visual != null) {
+                lay(cells, vp, vb, canvas, ctm, turnX, turnY, grows = true, clips = true, meets = true) { place, tileBox ->
+                    if (own < 1) canvas.beginTransparencyGroup(tileBox, ctm, isolated = true, alpha = own)
+                    try { renderVisual(visual, canvas, place, scope, depth + 1) }
+                    finally { if (own < 1) canvas.endTransparencyGroup() }
+                }
+            }
+        } finally { if (group) canvas.endTransparencyGroup() }
+    }
+
+    /** The first and the last tile in each direction, counted from the one at the viewport. */
+    private class Cells(val minX: Double, val minY: Double, val maxX: Double, val maxY: Double) {
+        val columns: Int get() = (maxX - minX + 1).toInt()
+        val rows: Int get() = (maxY - minY + 1).toInt()
+        val count: Double get() = columns.coerceAtLeast(0).toDouble() * rows.coerceAtLeast(0)
+    }
+
+    /** The part of [box], in the space of [ctm], that is on the page, or null when none is. */
+    private fun shownPart(box: KiteRectangle, ctm: KiteMatrix): KiteRectangle? {
+        val device = page() ?: return null
+        val page = ctm.invert()?.let { rectangle(device).rectangleBounds(it) } ?: return null
+        return KiteRectangle(maxOf(box.left, page.left), maxOf(box.bottom, page.bottom), minOf(box.right, page.right), minOf(box.top, page.top))
+            .takeIf { it.left < it.right && it.bottom < it.top }
+    }
+
+    /**
+     * Draws the tiles [cells] of the viewport [vp], each with the matrix that puts the viewbox [vb] into it.
+     *
+     * Two neighbours share the pixels that their edge runs through, and each would let a part of the ground
+     * through there. So a tile that [grows] covers these pixels alone, and the next one goes over it (#1365).
+     * One that [meets] the next is cut where that one starts, so what is half transparent is not painted twice there.
+     */
+    private fun lay(
+        cells: Cells, vp: List<Double>, vb: List<Double>, canvas: KiteCanvas, ctm: KiteMatrix,
+        turnX: Boolean, turnY: Boolean, grows: Boolean, clips: Boolean, meets: Boolean = false, draw: (KiteMatrix, KiteRectangle) -> Unit,
+    ) {
+        val upright = abs(ctm.b) + abs(ctm.c) < 1e-9 * (abs(ctm.a) + abs(ctm.d))
+        val across = hypot(ctm.a, ctm.b)
+        val down = hypot(ctm.c, ctm.d)
+        /** How far the edge at [at] is from the end of its pixel, on a side with [scale] pixels a unit that starts at [from]. */
+        fun rest(at: Double, from: Double, scale: Double): Double {
+            val pixel = from + at * scale
+            val end = if (scale > 0) ceil(pixel - 1e-3) else floor(pixel + 1e-3)
+            return maxOf(0.0, (end - pixel) / scale)
         }
+        val columns = cells.columns
+        val rows = cells.rows
+        var laid = 0
+        for (row in 0 until rows) {
+            for (column in 0 until columns) {
+                if (cancelled()) return
+                if (++laid > MAX_TILES || !budget.takeTile()) { budget.warnOnce("the tiles of a brush end after $MAX_TILES, and those of a page after ${XpsRenderBudget.TILES}"); return }
+                val x = cells.minX + column
+                val y = cells.minY + row
+                val left = vp[0] + x * vp[2]
+                val top = vp[1] + y * vp[3]
+                var width = vp[2]
+                var height = vp[3]
+                if (grows && column < columns - 1) width += if (upright) rest(left + width, ctm.e, ctm.a) else if (across > 0) 1 / across else 0.0
+                if (grows && row < rows - 1) height += if (upright) rest(top + height, ctm.f, ctm.d) else if (down > 0) 1 / down else 0.0
+                val flipX = turnX && x.mod(2.0) != 0.0
+                val flipY = turnY && y.mod(2.0) != 0.0
+                val sx = width / vb[2] * if (flipX) -1 else 1
+                val sy = height / vb[3] * if (flipY) -1 else 1
+                val mapping = KiteMatrix(sx, 0.0, 0.0, sy,
+                    left + (if (flipX) width else 0.0) - vb[0] * sx,
+                    top + (if (flipY) height else 0.0) - vb[1] * sy)
+                // Only from two pixels a tile, or a fine one would vanish.
+                val inX = if (meets && upright && column > 0 && abs(vp[2] * ctm.a) >= 2) rest(left, ctm.e, ctm.a) else 0.0
+                val inY = if (meets && upright && row > 0 && abs(vp[3] * ctm.d) >= 2) rest(top, ctm.f, ctm.d) else 0.0
+                val tileBox = KiteRectangle(left + inX, top + inY, left + width, top + height)
+                if (clips) canvas.pushClip(rectangle(tileBox), ctm, false)
+                try { draw(ctm.concat(mapping), tileBox) } finally { if (clips) canvas.popClip() }
+            }
+        }
+    }
+
+    /** [across] by [down] tiles in one [image]. */
+    private class Block(val image: Image, val across: Int, val down: Int)
+
+    /** A block of the tiles of [image], turned over as the tile mode says, so a fine pattern takes few draws. Null for a large picture. */
+    private fun block(image: Image, turnX: Boolean, turnY: Boolean): Block? {
+        val w = image.data.width
+        val h = image.data.height
+        if (w <= 0 || h <= 0) return null
+        // A pattern that turns over repeats after two tiles.
+        val across = (BLOCK_PIXELS / w).let { if (turnX) it / 2 * 2 else it }
+        val down = (BLOCK_PIXELS / h).let { if (turnY) it / 2 * 2 else it }
+        if (across < 1 || down < 1 || across * down < 2) return null
+        val key = BlockKey(image, turnX, turnY)
+        val data = blocks[key] ?: run {
+            val rgba = image.data.toRgbaBytes() ?: return null
+            val tile = IntArray(w * h) { i ->
+                (rgba[i * 4 + 3].toInt() and 255 shl 24) or (rgba[i * 4].toInt() and 255 shl 16) or
+                    (rgba[i * 4 + 1].toInt() and 255 shl 8) or (rgba[i * 4 + 2].toInt() and 255)
+            }
+            val pixels = IntArray(w * across * h * down)
+            for (y in 0 until h * down) for (x in 0 until w * across) {
+                val fromX = if (turnX && x / w % 2 == 1) w - 1 - x % w else x % w
+                val fromY = if (turnY && y / h % 2 == 1) h - 1 - y % h else y % h
+                pixels[y * w * across + x] = tile[fromY * w + fromX]
+            }
+            if (blocks.size >= MAX_BLOCKS) blocks.clear()
+            KiteRaster(w * across, h * down, pixels).toImageData().withInterpolate(image.data.interpolate).also { blocks[key] = it }
+        }
+        return Block(Image(data, image.width * across, image.height * down), across, down)
+    }
+
+    private data class BlockKey(val image: Image, val turnX: Boolean, val turnY: Boolean)
+
+    /** The blocks of this render, so shapes that share a brush share its bitmap. */
+    private val blocks = HashMap<BlockKey, KiteImageData>()
+
+    private companion object {
+        /** The most tiles of one brush, as many as a tiling pattern of a PDF page may have (#769). */
+        const val MAX_TILES = 250_000
+
+        /** From how many tiles on an image is laid in blocks. */
+        const val BLOCK_FROM = 64.0
+
+        /** How many pixels wide and high a block is at most. */
+        const val BLOCK_PIXELS = 512
+
+        /** How many blocks a render keeps, about a megabyte each. */
+        const val MAX_BLOCKS = 16
     }
 
     private data class Stop(val offset: Double, val color: XpsColor)
@@ -212,7 +344,13 @@ internal class XpsBrushes(
         val coords = if (node.tag == "lineargradientbrush") {
             val start = numbers(node.attrs["startpoint"].orEmpty()).takeIf { it.size == 2 } ?: listOf(0.0, 0.0)
             val end = numbers(node.attrs["endpoint"].orEmpty()).takeIf { it.size == 2 } ?: listOf(1.0, 1.0)
-            doubleArrayOf(start[0], start[1], end[0], end[1])
+            if (start == end) {
+                // One colour, that of the last stop. A shading of one point paints nothing (#1367).
+                stops = listOf(stops.last().copy(offset = 0.0), stops.last())
+                doubleArrayOf(0.0, 0.0, 1.0, 0.0)
+            } else {
+                doubleArrayOf(start[0], start[1], end[0], end[1])
+            }
         } else {
             val center = numbers(node.attrs["center"].orEmpty()).takeIf { it.size == 2 } ?: listOf(0.0, 0.0)
             val origin = numbers(node.attrs["gradientorigin"].orEmpty()).takeIf { it.size == 2 } ?: center
@@ -281,7 +419,7 @@ private fun contextColor(value: String): XpsColor? {
 private fun encodeSrgb(v: Double): Double = (if (v <= 0.0031308) v * 12.92 else 1.055 * v.pow(1.0 / 2.4) - 0.055).coerceIn(0.0, 1.0)
 private fun decodeSrgb(v: Double): Double = if (v <= 0.04045) v / 12.92 else ((v + 0.055) / 1.055).pow(2.4)
 
-/** PNG pHYs and JPEG JFIF density, ECMA-388 §13.4.1; absent density means 96 dpi. */
+/** PNG pHYs, JPEG JFIF, TIFF and JPEG XR density, ECMA-388 §13.4.1; absent density means 96 dpi. */
 internal fun imageDpi(bytes: ByteArray): Pair<Double, Double> {
     fun u16(at: Int) = ((bytes[at].toInt() and 255) shl 8) or (bytes[at + 1].toInt() and 255)
     fun u32(at: Int): Long {
@@ -362,6 +500,11 @@ private fun tiffDpi(bytes: ByteArray, base: Int, end: Int): Pair<Double, Double>
                 if (tag == 282) x = v else y = v
             }
             296 -> unit = u16(e + 8)
+            // The WidthResolution and HeightResolution of a JPEG XR file, floats per inch (ITU-T T.832, Annex A).
+            0xBC82, 0xBC83 -> {
+                val v = Float.fromBits(u32(e + 8).toInt()).toDouble().takeIf { it.isFinite() } ?: 0.0
+                if (tag == 0xBC82) x = v else y = v
+            }
         }
     }
     val factor = when (unit) { 2 -> 1.0; 3 -> 2.54; else -> return null }

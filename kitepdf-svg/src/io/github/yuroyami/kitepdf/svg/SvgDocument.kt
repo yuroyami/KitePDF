@@ -21,6 +21,7 @@ import io.github.yuroyami.kitepdf.core.text.TextEncoding
 import io.github.yuroyami.kitepdf.core.withLock
 import io.github.yuroyami.kitepdf.core.xml.KiteXmlNode
 import io.github.yuroyami.kitepdf.core.xml.XmlDocument
+import io.github.yuroyami.kitepdf.core.render.KiteImageAnimation
 import io.github.yuroyami.kitecanvas.vector.KiteMatrix
 
 /**
@@ -247,8 +248,11 @@ public class SvgPage internal constructor(
     private fun render(canvas: KiteCanvas, deviceCtm: KiteMatrix, cancellation: KiteCancellation?) {
         // A script may put another image in place while this one draws.
         val image = image
-        image.drawPage(canvas, deviceCtm, cancellation) { image.render(canvas, deviceCtm, loadResource = null, stop = cancellation) }
+        image.drawPage(canvas, deviceCtm, cancellation) { image.render(canvas, deviceCtm, SvgImage.Resources(), stop = cancellation) }
     }
+
+    /** The animated images of this picture and of the SVGs in it, each once (#939). */
+    override val animations: List<KiteImageAnimation> get() = image.animations()
 
     /** The text the image draws, for search and selection (#523). */
     override fun textContent(): KiteStructuredText = document.shown.text

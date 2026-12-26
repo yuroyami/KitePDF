@@ -91,6 +91,67 @@ class SvgDocumentStyleTest {
         }
     }
 
+    /** An inline svg is a child of its HTML parent in the cascade, so it inherits from it (SVG 2, 13.2; CSS Cascade 4, 7.2; #1385). */
+    @Test
+    fun an_inline_svg_inherits_the_svg_properties_of_its_html_ancestors() {
+        val rect = "<rect width='20' height='20'/>"
+        val props = "fill: #00ff00; stroke: #0000ff; stroke-width: 4; fill-opacity: .5"
+        fun calls(body: String) = EpubDocument.open(EpubFixtures.epub(body), EpubSettings(pageWidth = 400.0, pageHeight = 640.0)).pages
+            .flatMap { page -> RecordingCanvas().also { page.renderTo(it) }.calls }
+        fun paints(body: String) = calls(body).filterIsInstance<RecordingCanvas.Call.Fill>().map { Triple(it.color, it.alpha, 0.0) }.filter { it.first != RgbColor(1.0, 1.0, 1.0) } +
+            calls(body).filterIsInstance<RecordingCanvas.Call.Stroke>().map { Triple(it.color, it.alpha, it.lineWidth) }
+        val direct = paints("<div><p>${svg("<rect width='20' height='20' style='$props'/>")}</p></div>")
+        assertEquals(2, direct.size)
+        assertEquals(direct, paints("<div style='$props'><p>${svg(rect)}</p></div>"), "a style attribute")
+        assertEquals(direct, paints("<style>.a { $props }</style><div class='a'><p>${svg(rect)}</p></div>"), "a rule")
+        assertEquals(direct, paints("<style>.a { fill: #ff0000; stroke: #0000ff } p { $props }</style><div class='a'><p>${svg(rect)}</p></div>"), "the nearest ancestor")
+        for (body in listOf(
+            "<div style='fill:#ff0000'>${svg(rect, "fill='#00ff00'")}</div>",
+            "<div style='fill:#ff0000'>${svg(rect, "style='fill:#00ff00'")}</div>",
+            "<div style='fill:#ff0000 !important'>${svg("<rect width='20' height='20' fill='#00ff00'/>")}</div>",
+            "<style>svg { fill: #00ff00 } .a { fill: #ff0000 }</style><div class='a'>${svg(rect)}</div>",
+            "<div style='fill:#ff0000'>${svg("<style>svg { fill: #00ff00 }</style>$rect")}</div>",
+        )) assertEquals(listOf(green), fills(body), body)
+        val file = svg(rect).encodeToByteArray()
+        assertEquals(listOf(RgbColor.BLACK), fills("<div style='$props'><img src='pic.svg' alt=''/></div>", listOf("OEBPS/pic.svg" to file)), "a file inherits nothing")
+    }
+
+    /** The custom properties of the book reach an inline SVG, also into an icon of another one (CSS Variables 1, 2; #1345). */
+    @Test
+    fun an_inline_svg_inherits_the_custom_properties_of_the_book() {
+        val rect = "<rect width='20' height='20' fill='var(--c, #ff0000)'/>"
+        for (body in listOf(
+            "<style>:root { --c: #00ff00 }</style><p>${svg(rect)}</p>",
+            "<style>p { --c: #00ff00 }</style><p>${svg(rect)}</p>",
+            "<style>svg { --c: #00ff00 }</style><p>${svg(rect)}</p>",
+            "<style>rect { --c: #00ff00 }</style><p>${svg(rect)}</p>",
+            "<style>rect { fill: var(--c) !important } p { --c: #00ff00 }</style><p>${svg(rect)}</p>",
+            "<p style='--c: #00ff00'>${svg(rect)}</p>",
+            "<style>body { --d: #00ff00 } p { --c: var(--d) }</style><p>${svg(rect)}</p>",
+            "<style>p { --c: #ff0000 }</style><p>${svg(rect, "style='--c: #00ff00'")}</p>",
+            "<style>p { --d: #00ff00; fill: var(--d) }</style><p>${svg("<rect width='20' height='20'/>")}</p>",
+            "<style>p { --c: #00ff00 }</style><div>${svg("<symbol id='i'>$rect</symbol>", "style='display:none'")}</div><p>${svg("<use href='#i'/>")}</p>",
+        )) assertEquals(listOf(green), fills(body), body)
+        val file = svg(rect).encodeToByteArray()
+        assertEquals(listOf(RgbColor(1.0, 0.0, 0.0)), fills("<p style='--c: #00ff00'><img src='pic.svg' alt=''/></p>", listOf("OEBPS/pic.svg" to file)), "a file inherits nothing")
+    }
+
+    /** Most icons take their colour this way: `color` of the HTML around them, through `currentColor` (CSS Color 4, 6.2; #1385). */
+    @Test
+    fun current_color_in_an_inline_svg_is_the_color_of_the_text_around_it() {
+        val rect = "<rect width='20' height='20'/>"
+        val current = "fill='currentColor'"
+        for (body in listOf(
+            "<div style='color:#0f0'>${svg(rect, current)}</div>",
+            "<div style='color:#0f0'><p style='color:currentColor'>${svg("<rect width='20' height='20' $current/>")}</p></div>",
+            "<div style='color:#0f0'><p style='color:inherit'>${svg(rect, "style='fill:currentColor'")}</p></div>",
+            "<style>.a { color: #0f0 } svg { fill: currentColor }</style><div class='a'><p>${svg(rect)}</p></div>",
+            "<style>.a { --c: #0f0; color: var(--c) }</style><div class='a'><p>${svg(rect, current)}</p></div>",
+            "<div style='color:#f00'>${svg(rect, "color='#0f0' $current")}</div>",
+            "<div style='color:#f00'>${svg("<style>svg { color: #0f0 }</style>$rect", current)}</div>",
+        )) assertEquals(listOf(green), fills(body), body)
+    }
+
     @Test
     fun an_svg_embedded_by_reference_keeps_its_own_style() {
         val file = svg("<rect class='a' width='20' height='20' fill='#00ff00'/>").encodeToByteArray()

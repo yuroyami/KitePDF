@@ -5,6 +5,7 @@ import io.github.yuroyami.kitepdf.core.KiteCancellation
 import io.github.yuroyami.kitepdf.core.KiteLock
 import io.github.yuroyami.kitepdf.core.KiteRawApi
 import io.github.yuroyami.kitepdf.core.render.KiteCanvas
+import io.github.yuroyami.kitepdf.core.render.KiteImageData
 import io.github.yuroyami.kitepdf.core.toPlainDecimal
 import io.github.yuroyami.kitepdf.core.withLock
 import io.github.yuroyami.kitepdf.core.xml.KiteXmlNode
@@ -42,8 +43,9 @@ public class SvgMotion private constructor(
 
     /** [SvgImage.render] of the picture as it looks at [millis]. */
     public fun render(
-        canvas: KiteCanvas, ctm: KiteMatrix, millis: Long, loadResource: ((String) -> ByteArray?)? = null, stop: KiteCancellation? = null,
-    ): Unit = at(millis) { it.image.render(canvas, ctm, loadResource, stop) }
+        canvas: KiteCanvas, ctm: KiteMatrix, millis: Long, loadResource: ((String) -> ByteArray?)? = null,
+        loadPicture: ((String) -> KiteImageData?)? = null, stop: KiteCancellation? = null,
+    ): Unit = at(millis) { it.image.render(canvas, ctm, SvgImage.Resources(loadResource, loadPicture), stop) }
 
     /** Runs [block] on the picture of [millis], which is [block]'s alone while it runs. */
     internal fun <T> at(millis: Long, block: (Stage) -> T): T {
@@ -145,7 +147,7 @@ public class SvgMotion private constructor(
         private var measured: SvgGeometry? = null
 
         /** Where the elements are at this time. */
-        val geometry: SvgGeometry get() = measured ?: SvgGeometry(root, host).also { it.siblings = original.siblings; measured = it }
+        val geometry: SvgGeometry get() = measured ?: SvgGeometry(root, host).also { it.siblings = original.siblings; it.hostVariables = original.hostVariables; measured = it }
 
         /** The time that the copy shows, or -1. */
         var time: Long = -1L

@@ -5,7 +5,6 @@ import io.github.yuroyami.kitepdf.core.KiteRectangle
 import io.github.yuroyami.kitepdf.core.KiteRole
 import io.github.yuroyami.kitepdf.core.KiteStructuredText
 import io.github.yuroyami.kitepdf.core.KiteTextBlock
-import io.github.yuroyami.kitepdf.core.KiteTextLine
 import io.github.yuroyami.kitepdf.core.kiteWarn
 import io.github.yuroyami.kitepdf.core.readingItems
 import io.github.yuroyami.kitepdf.core.xml.KiteXmlNode
@@ -24,7 +23,8 @@ internal class XpsReadElement(val parent: XpsReadElement?, markup: KiteXmlNode.E
         else -> own.takeUnless { it.isEmpty() || it.equals("und", ignoreCase = true) }
     }
 
-    var line: KiteTextLine? = null
+    /** The text of a `Glyphs` element, with where it stands. */
+    var run: XpsPlacedRun? = null
 
     /** The box of all that the element draws. */
     var box: KiteRectangle? = null
@@ -56,7 +56,7 @@ internal class XpsReadingPass {
 
     fun close() { open = open.parent ?: root }
 
-    fun text(line: KiteTextLine) { open.line = line; drew(line.bounds) }
+    fun text(run: XpsPlacedRun) { open.run = run; drew(run.line.bounds) }
 
     /** The open element draws in [box], which is null when a clip hides it. */
     fun drew(box: KiteRectangle?, image: Boolean = false) {
@@ -106,7 +106,7 @@ internal class XpsReadingOrder(private val pass: XpsReadingPass, headings: List<
      */
     private fun gather(element: XpsReadElement, from: XpsReadElement, named: Set<XpsReadElement>, pieces: MutableList<XpsReadElement>) {
         if (element !== from && element in named) return
-        if (!element.isHeard && (element.isPicture || element.line != null)) {
+        if (!element.isHeard && (element.isPicture || element.run != null)) {
             element.isHeard = true
             pieces += element
         }
@@ -115,7 +115,7 @@ internal class XpsReadingOrder(private val pass: XpsReadingPass, headings: List<
 
     /** One item with the words of all its text, and each picture in it at its place before or after them. */
     private fun paragraph(part: XpsStoryPart, pieces: List<XpsReadElement>) {
-        val text = pieces.filter { it.line != null }
+        val text = pieces.filter { it.run != null }
         for (piece in pieces) {
             if (piece.isPicture) picture(piece, part.type)
             if (piece === text.firstOrNull()) text(text, part.role, part.type)
@@ -134,12 +134,36 @@ internal class XpsReadingOrder(private val pass: XpsReadingPass, headings: List<
             bounds = boxOf(pictures.ifEmpty { elements }),
             description = pictures.mapNotNull { it.help }.joinToString(" ").ifEmpty { null },
         )
-        text(pieces.filter { it.line != null }, KiteRole.TEXT, part.type)
+        text(pieces.filter { it.run != null }, KiteRole.TEXT, part.type)
     }
 
-    /** What no structure names: each piece is an item of its own. */
+    /** What no structure names: each picture is an item of its own, and so is each paragraph of the text between two pictures. */
     private fun unnamed(pieces: List<XpsReadElement>) {
-        for (piece in pieces) if (piece.line != null) text(listOf(piece), KiteRole.TEXT, null) else picture(piece, null)
+        var at = 0
+        while (at < pieces.size) {
+            var end = at
+            while (end < pieces.size && pieces[end].run != null) end++
+            if (end > at) paragraphs(pieces.subList(at, end)) else picture(pieces[end++], null)
+            at = end
+        }
+    }
+
+    /** The paragraphs that [pieces] make on the page. A line that is a heading by the outline is an item of its own. */
+    private fun paragraphs(pieces: List<XpsReadElement>) {
+        val owners = pieces.associateBy { it.run }
+        for (block in XpsTextLines.blocks(pieces.mapNotNull { it.run })) {
+            val lines = block.map { line -> line.runs.mapNotNull { owners[it] } }
+            val whole = lines.flatten()
+            if (headings.isEmpty() || headingAt(whole, block.joinToString(" ") { it.join().text }) >= 0) { text(whole, KiteRole.TEXT, null); continue }
+            val open = ArrayList<XpsReadElement>()
+            for ((i, line) in lines.withIndex()) {
+                val isHeading = headingAt(line, block[i].join().text) >= 0
+                if (isHeading && open.isNotEmpty()) { text(open, KiteRole.TEXT, null); open.clear() }
+                open += line
+                if (isHeading) { text(open, KiteRole.TEXT, null); open.clear() }
+            }
+            if (open.isNotEmpty()) text(open, KiteRole.TEXT, null)
+        }
     }
 
     private fun picture(piece: XpsReadElement, type: String?) {
@@ -151,9 +175,10 @@ internal class XpsReadingOrder(private val pass: XpsReadingPass, headings: List<
 
     /** The words of [pieces] as one item, or none when they are blank. */
     private fun text(pieces: List<XpsReadElement>, role: KiteRole, type: String?) {
-        val block = KiteTextBlock(pieces.mapNotNull { it.line })
+        // The words are in the lines of textContent, so a word in two pieces is one word (#1145).
+        val block = KiteTextBlock(XpsTextLines.blocks(pieces.mapNotNull { it.run }).flatten().map { it.join() })
         // A paragraph with a word of another language has the one that most of its letters are in.
-        val language = pieces.groupBy { it.language }.maxByOrNull { (_, of) -> of.sumOf { it.line?.text?.length ?: 0 } }?.key
+        val language = pieces.groupBy { it.language }.maxByOrNull { (_, of) -> of.sumOf { it.run?.line?.text?.length ?: 0 } }?.key
         val item = KiteStructuredText(listOf(block)).readingItems(language).firstOrNull() ?: return
         val level = headingLevel(pieces, item.text).takeIf { role == KiteRole.TEXT && type != HEADER && type != FOOTER && type != FIGURE } ?: 0
         out += KiteReadingItem(
@@ -167,13 +192,18 @@ internal class XpsReadingOrder(private val pass: XpsReadingPass, headings: List<
      * An outline can lead anywhere, so only the same words make a heading.
      */
     private fun headingLevel(pieces: List<XpsReadElement>, text: String): Int? {
-        if (headings.isEmpty()) return null
+        val at = headingAt(pieces, text)
+        return if (at < 0) null else headings.removeAt(at).level
+    }
+
+    /** Which of the [headings] left is that of [pieces], or -1 for none. */
+    private fun headingAt(pieces: List<XpsReadElement>, text: String): Int {
+        if (headings.isEmpty()) return -1
         val words = squeezed(text)
-        val at = headings.indexOfFirst { heading ->
+        return headings.indexOfFirst { heading ->
             val target = if (heading.words == words) pass[heading.target] else null
             target != null && pieces.any { piece -> generateSequence(piece) { it.parent }.any { it === target } }
         }
-        return if (at < 0) null else headings.removeAt(at).level
     }
 
     private fun boxOf(elements: List<XpsReadElement>): KiteRectangle? =

@@ -56,10 +56,21 @@ for (link in page.hyperlinks) {
 - Abbreviated and expanded path geometry.
 - Glyph runs, with embedded TrueType and OpenType CFF fonts, TTC faces and obfuscated font resources.
 - Resource dictionaries.
+- Markup compatibility: `mc:AlternateContent` gives the first `mc:Choice` that names only XPS and OpenXPS namespaces, or else the `mc:Fallback`. `mc:Ignorable` and `mc:ProcessContent` apply to elements and attributes of other namespaces.
 - Solid color brushes, gradient brushes with each spread method (pad, reflect and repeat), image brushes and visual brushes, with transforms and clipping.
 - An image brush whose `ImageSource` names an ICC profile with `{ColorConvertedBitmap image profile}` reads its RGB samples through that profile. A profile for grey or CMYK samples is not applied yet.
 
 Sideways text, synthetic font styles and the text boxes of extracted text are approximations. Transparency and gradients also depend on what the renderer of each platform can do. The [API reference of `kitepdf-xps`](https://yuroyami.github.io/KitePDF/api/kitepdf-xps/index.html) describes each brush.
+
+### Limits
+
+The size of the markup is the only limit on the elements of a page. What a small file can multiply has limits, so a hostile file ends in a short time:
+
+- 250,000 tiles for one image or visual brush, and 500,000 for all the brushes of a page. Only the tiles inside the page box count. KitePDF draws a fine image pattern in blocks of many tiles, and each block counts as one tile.
+- 500,000 steps for what the visual brushes of a page draw (an element, a brush or a glyph is one step) and for its resource dictionaries.
+- 64 levels of nested elements and brushes, and 32 levels of nested resource dictionaries.
+
+What is past a limit is left out, and `KiteWarnings` gets one message for each limit that a page reaches.
 
 KitePDF does not claim full XPS conformance. The open issues with the [`area:xps` label](https://github.com/yuroyami/KitePDF/issues?q=is%3Aissue+is%3Aopen+label%3Aarea%3Axps) list the parts of the format that it does not render yet. The format reference is [ECMA-388, Open XML Paper Specification](https://ecma-international.org/publications-and-standards/standards/ecma-388/).
 
