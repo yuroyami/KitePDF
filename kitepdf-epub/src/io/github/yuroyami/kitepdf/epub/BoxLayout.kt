@@ -3117,7 +3117,7 @@ internal class BoxLayout(
             least = split
         }
         if (at == 0 && atLeastOne && least != null) return least
-        return if (cut > 0) cells.subList(0, cut) to cells.subList(cut, cells.size) else null
+        return if (cut > 0) cells.cut(0, cut) to cells.cut(cut, cells.size) else null
     }
 
     /**
@@ -3316,7 +3316,7 @@ internal class BoxLayout(
     private fun splitAt(cells: List<Cell>, point: BreakPoint): Pair<List<Cell>, List<Cell>> {
         val ligature = cells[point.at]
         val parts = ligature.parts
-        if (point.inside == 0 || parts == null) return cells.subList(0, point.at) to cells.subList(point.at, cells.size)
+        if (point.inside == 0 || parts == null) return cells.cut(0, point.at) to cells.cut(point.at, cells.size)
         fun shaped(from: Int, to: Int): List<Cell> {
             val out = parts.subList(from, to).mapTo(ArrayList()) { likeCell(it, it.gid, it.kernAfter1000).also { c -> c.src = it.src } }
             shapeWord(out, point.language)
