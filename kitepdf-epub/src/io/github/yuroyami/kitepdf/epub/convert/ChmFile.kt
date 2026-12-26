@@ -157,6 +157,7 @@ internal class ChmFile(private val b: ByteArray) {
             frames = u32(4, table)
             tableAt = u32(12, table)
             size = u64(0x10, table)
+            if (framesPerRun * FRAME > MAX_RUN && size > MAX_RUN) throw EpubFormatException("the help file unpacks its files in pieces of over $MAX_RUN bytes", KiteFailureReason.TooLarge)
             if (framesPerRun <= 0 || size < 0 || frames < (size + FRAME - 1) / FRAME || tableAt > table.size || frames > (table.size - tableAt) / 8) broken("the table of its packed blocks is damaged")
             if (size > MAX_UNPACKED) throw EpubFormatException("the files of the help file have $size bytes, more than $MAX_UNPACKED", KiteFailureReason.TooLarge)
             start = dataAt + content.offset
@@ -193,6 +194,9 @@ internal class ChmFile(private val b: ByteArray) {
             return out?.toByteArray()
         }
 
+        /** What was unpacked so far. A file whose pages come from many large runs in turn would have each unpacked for every page. */
+        private var work = 0L
+
         /** The bytes of run [index], fewer when it is damaged. */
         private fun run(index: Long): ByteArray {
             recent.indexOfFirst { it.first == index }.let { if (it >= 0) return recent.removeAt(it).also(recent::add).second }
@@ -211,6 +215,8 @@ internal class ChmFile(private val b: ByteArray) {
             val from = placeOf(frame)
             val to = if (next < frames) placeOf(next) else end
             if (from !in start..end || to !in from..end) return ByteArray(0)
+            work += to - from + want
+            if (work > size * 16 + MAX_EXTRA_WORK) throw EpubFormatException("the files of the help file share too much packed data", KiteFailureReason.TooLarge)
             val out = ByteArrayBuilder()
             try {
                 val decoder = CabWimCodecs.decoder(LzxOptions { this.windowBits = this@Packed.windowBits })
@@ -258,7 +264,11 @@ internal class ChmFile(private val b: ByteArray) {
         private const val LZX = "{7FC28940-9D31-11D0-9B27-00A0C91E9C7C}"
         private const val FRAME = 0x8000L
         /** How many bytes of unpacked runs stay in memory for the files that come next. */
-        private const val RECENT_BYTES = 8L * 1024 * 1024
+        private const val RECENT_BYTES = 32L * 1024 * 1024
+
+        /** The longest run, which has to be in memory whole. Help files start anew every 64 KiB. */
+        private const val MAX_RUN = 64L * 1024 * 1024
+        private const val MAX_EXTRA_WORK = 256L * 1024 * 1024
         private const val MAX_FILES = 100_000
 
         /** What a help file may unpack to. The largest that Microsoft shipped have some hundred megabytes. */

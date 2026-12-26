@@ -155,7 +155,7 @@ class ChmBookTest {
     fun names_and_text_read_in_the_code_page_of_the_file() {
         for ((lcid, charset, words) in listOf(
             Triple(0x419, "windows-1251", listOf("глава", "слово")), Triple(0x43F, "windows-1251", listOf("анықтама", "сөз").map { it.replace('қ', 'к').replace('ө', 'о') }),
-            Triple(0x804, "GBK", listOf("帮助文件", "目录")), Triple(0x404, "Big5", listOf("說明檔案", "目錄")),
+            Triple(0x281A, "windows-1251", listOf("Здраво", "свете")), Triple(0x804, "GBK", listOf("帮助文件", "目录")), Triple(0x404, "Big5", listOf("說明檔案", "目錄")),
             Triple(0x411, "Shift_JIS", listOf("ヘルプ", "目次")), Triple(0x412, "EUC-KR", listOf("도움말", "차례")),
         )) {
             val set = Charset.forName(charset)
@@ -223,8 +223,8 @@ class ChmBookTest {
         assertTrue("StackOverflow" !in e.message.orEmpty(), e.message)
         val clock = System.nanoTime()
         for (text in listOf("<a", "<a b=\"", "<a b='", "<a \"x")) ChmBook.convert(chm(0x409, file("a.htm", text.repeat(300_000))))
-        for (css in listOf("url(", "url(\"", "url( ")) ChmBook.convert(chm(0x409, file("a.htm", page("A")), file("a.css", css.repeat(300_000))))
+        for (css in listOf("url(", "url(\"", "url( ", "url(" + " ".repeat(200_000) + "(x)}")) ChmBook.convert(chm(0x409, file("a.htm", page("A")), file("a.css", (if (css.length > 99) css else css.repeat(300_000)))))
         val seconds = (System.nanoTime() - clock) / 1e9
-        assertTrue(seconds < 20, "seven long texts took $seconds s")
+        assertTrue(seconds < 20, "eight long texts took $seconds s")
     }
 }

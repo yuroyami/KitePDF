@@ -116,7 +116,7 @@ internal object ChmBook {
         }
 
         private fun relinkCss(css: String, name: String): String = CSS_URL.replace(css) { m ->
-            val to = address(m.groupValues[1].trim('"', '\''), name) ?: return@replace m.value
+            val to = address((m.groupValues[1] + m.groupValues[2]).trim('"', '\''), name) ?: return@replace m.value
             "url(\"" + relative(to, name) + "\")"
         }
 
@@ -239,13 +239,13 @@ internal object ChmBook {
         // Taiwan, Hong Kong and Macao write traditional characters.
         0x0404, 0x0C04, 0x1404 -> "Big5"
         // Serbian, Azeri and Uzbek have a Cyrillic form beside the Latin one.
-        0x0C1A, 0x1C1A, 0x201A, 0x082C, 0x0843 -> "windows-1251"
+        0x0C1A, 0x1C1A, 0x201A, 0x281A, 0x301A, 0x082C, 0x0843 -> "windows-1251"
         else -> LANGUAGES[lcid and 0x3FF]?.second
     }
 
     private fun languageTag(lcid: Int): String? = when (lcid) {
         // Croatian, Serbian and Bosnian are one language to Windows.
-        0x0C1A, 0x081A, 0x241A, 0x281A, 0x2C1A, 0x301A -> "sr"
+        0x0C1A, 0x081A, 0x181A, 0x1C1A, 0x241A, 0x281A, 0x2C1A, 0x301A -> "sr"
         0x141A, 0x201A -> "bs"
         else -> LANGUAGES[lcid and 0x3FF]?.first
     }
@@ -261,7 +261,7 @@ internal object ChmBook {
 
     private val EAST_ASIAN = setOf("GBK", "gb18030", "Big5", "Shift_JIS", "EUC-JP", "ISO-2022-JP", "EUC-KR")
     private val ADDRESS = Regex("""(\s(?:href|src|background|data|poster)\s*=\s*)("[^"]*"|'[^']*'|[^\s"'>]+)""", RegexOption.IGNORE_CASE)
-    private val CSS_URL = Regex("""url\(\s*("[^"\n]*"|'[^'\n]*'|[^()"']*)\s*\)""", RegexOption.IGNORE_CASE)
+    private val CSS_URL = Regex("""url\(\s*(?:("[^"\n]*"|'[^'\n]*')\s*|([^()"'\s][^()"']*))\)""", RegexOption.IGNORE_CASE)
     private val SCHEME = Regex("^[a-zA-Z][a-zA-Z0-9+.-]*:")
     private val STORE = Regex("^(ms-its|its|mk):", RegexOption.IGNORE_CASE)
 
@@ -276,7 +276,7 @@ internal object ChmBook {
         0x1A to ("hr" to "windows-1250"), 0x1B to ("sk" to "windows-1250"), 0x1C to ("sq" to "windows-1250"), 0x1D to ("sv" to "windows-1252"),
         0x1E to ("th" to "windows-874"), 0x1F to ("tr" to "windows-1254"), 0x20 to ("ur" to "windows-1256"), 0x21 to ("id" to "windows-1252"),
         0x22 to ("uk" to "windows-1251"), 0x23 to ("be" to "windows-1251"), 0x24 to ("sl" to "windows-1250"), 0x25 to ("et" to "windows-1257"),
-        0x26 to ("lv" to "windows-1257"), 0x27 to ("lt" to "windows-1257"), 0x29 to ("fa" to "windows-1256"), 0x2A to ("vi" to "windows-1258"),
+        0x26 to ("lv" to "windows-1257"), 0x27 to ("lt" to "windows-1257"), 0x28 to ("tg" to "windows-1251"), 0x29 to ("fa" to "windows-1256"), 0x2A to ("vi" to "windows-1258"),
         0x2C to ("az" to "windows-1254"), 0x2F to ("mk" to "windows-1251"), 0x36 to ("af" to "windows-1252"),
         0x3F to ("kk" to "windows-1251"), 0x40 to ("ky" to "windows-1251"), 0x44 to ("tt" to "windows-1251"), 0x50 to ("mn" to "windows-1251"),
     )

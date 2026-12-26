@@ -224,8 +224,10 @@ public class ZipReader private constructor(
         source = if (listed > 0) FirstBytes(file, listed) else salvage.archiveOf(file)
         reader = readerOf(source, password)
         return list().also {
-            isCutOff = true
-            kiteWarn { "zip: the end of the archive is missing; ${salvage.entries} entries are whole" }
+            // What follows a whole archive is the start of a change that did not get its end, or something else, such as a line break.
+            val next = if (listed > 0) bytesAt(file, listed, minOf(4, file.size - listed).toInt()) ?: ByteArray(0) else ByteArray(0)
+            isCutOff = next.indices.all { next[it] == LOCAL_HEADER[it] }
+            kiteWarn { if (isCutOff) "zip: the end of the archive is missing; ${salvage.entries} entries are whole" else "zip: ${file.size - listed} bytes follow the archive" }
         }
     }
 
@@ -256,14 +258,15 @@ public class ZipReader private constructor(
         val tail = readQuietly((source.size - END_SEARCH).coerceAtLeast(0), minOf(source.size, END_SEARCH).toInt())
         fun isPk(at: Int, third: Int, fourth: Int) = tail.isPk(at, third, fourth)
         val end = (tail.size - 22 downTo 0).firstOrNull { isPk(it, 5, 6) }
-        // A file without its end that starts as a whole one does is cut off, and no part would help.
-        if (end != null || !start.isPk(0, 3, 4)) missingPart?.let { return failed(KiteFailureReason.PartMissing, "the ZIP archive is split, and its part $it is missing") }
+        val isSplit = if (end != null) tail[end + 4].toInt() != 0 || tail[end + 5].toInt() != 0 else start.isPk(0, 7, 8) || start.isPk(0, 0x30, 0x30)
+        // The reader asks for a part of any file that it cannot read, and only a split one has parts.
+        if (isSplit) missingPart?.let { return failed(KiteFailureReason.PartMissing, "the ZIP archive is split, and its part $it is missing") }
         return when {
-            end != null && (tail[end + 4].toInt() != 0 || tail[end + 5].toInt() != 0) ->
+            end != null && isSplit ->
                 failed(KiteFailureReason.PartMissing, "the ZIP archive is split into several files, and only its last part is here")
             end != null -> failed(KiteFailureReason.Damaged, "the list of files of the ZIP archive is damaged: ${error.message}")
             start.isPk(0, 3, 4) -> failed(KiteFailureReason.CutOff, "the ZIP archive is cut off: its end, which holds the list of files, is missing")
-            start.isPk(0, 7, 8) || start.isPk(0, 0x30, 0x30) ->
+            isSplit ->
                 failed(KiteFailureReason.PartMissing, "this is the first part of a split ZIP archive, which opens on its last part, the .zip file")
             else -> failed(KiteFailureReason.Unsupported, "this is not a ZIP archive")
         }
@@ -464,6 +467,8 @@ public class ZipReader private constructor(
     }
 
     public companion object {
+        private val LOCAL_HEADER = byteArrayOf(0x50, 0x4B, 3, 4)
+
         /** A reader of the entries that [salvage] found whole in [source] so far. */
         internal fun arriving(source: KiteByteSource, password: String, salvage: ZipSalvage): ZipReader =
             ZipReader(ZipBytes(source), false, ZipLimits(DEFAULT_MAX_ENTRY_BYTES, DEFAULT_MAX_ENTRIES), password, null, salvage)

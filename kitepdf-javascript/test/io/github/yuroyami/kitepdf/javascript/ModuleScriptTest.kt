@@ -3,6 +3,8 @@ package io.github.yuroyami.kitepdf.javascript
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.measureTime
 import kotlinx.coroutines.test.TestResult
 
 /** Module scripts, import maps and `import()` in a book (HTML, 4.12.1.1 and 8.1.5; #1458). */
@@ -247,6 +249,19 @@ class ModuleScriptTest {
             scripts.chapterOpened(0)
             assertEquals(listOf("first"), console)
             assertTrue(scripts.failures.any { "interrupted" in it.message.orEmpty() }, "${scripts.failures.map { it.message }}")
+        }
+    }
+
+    @Test
+    fun a_script_that_catches_the_stop_of_an_import_cannot_go_on(): TestResult = scriptTest {
+        for (type in listOf("module", "text/javascript")) {
+            val loop = "let i = 0; while (true) { await import('data:text/javascript,while(true){}//' + i++).catch(() => 0); }"
+            val book = ScriptBooks.chapter(html = true, body = "<p>Text</p><script type=\"$type\">${if (type == "module") loop else "(async () => { $loop })();"}</script>")
+            EpubScriptRunner(book, policy = EpubScriptPolicy(budgetMillis = 300)).use { scripts ->
+                val took = measureTime { scripts.chapterOpened(0) }
+                // Without the refusal it took half a minute, until the memory of the engine was full.
+                assertTrue(took < 10.seconds, "$type took $took")
+            }
         }
     }
 }

@@ -209,4 +209,19 @@ class ComicContainersTest {
             assertEquals(reason, e.reason, "$what: ${e.message}")
         }
     }
+
+    @Test
+    fun bytes_after_a_whole_zip_change_nothing_with_and_without_parts() {
+        val zip = ZipWriter.write(specs)
+        val pages = CbzDocument.open(zip).pages.size
+        for (extra in listOf(1, 2, 50)) for (parts in listOf(null, KiteFileParts("comic.cbz") { null })) {
+            val comic = CbzDocument.open(zip + ByteArray(extra) { 10 }, "", parts)
+            assertEquals(pages, comic.pages.size, "$extra")
+            assertFalse(comic.isCutOff, "$extra")
+        }
+        for (other in listOf(ByteArray(0), "text".encodeToByteArray())) {
+            val e = assertFailsWith<KiteFormatException> { CbzDocument.open(other, "", KiteFileParts("comic.cbz") { null }) }
+            assertEquals(KiteFailureReason.Unsupported, e.reason, "${other.size}: ${e.message}")
+        }
+    }
 }

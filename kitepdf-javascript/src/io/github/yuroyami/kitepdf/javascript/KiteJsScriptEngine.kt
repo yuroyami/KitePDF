@@ -38,7 +38,7 @@ public class KiteJsScriptEngine(
      * uses it for a wall clock deadline, or for a stop button, which an instruction count cannot
      * express: a document that legitimately runs for minutes needs time, not steps.
      */
-    deadline: (() -> Boolean)? = null,
+    private val deadline: (() -> Boolean)? = null,
     /**
      * Where `Date.now()` reads the time, in milliseconds since the epoch. Leave it unset and the
      * engine reads the real clock. A test sets it so a script that measures time is repeatable.
@@ -126,6 +126,9 @@ public class KiteJsScriptEngine(
         override fun load(name: String): String = orTypeError { it.load(name) }
 
         private inline fun orTypeError(block: (KiteModuleLoader) -> String): String {
+            // A script can catch the stop of a module that it imported. One that then imports the next would go on
+            // for as long as it likes, so there is no next one, and the script uses up its own steps.
+            if (deadline?.invoke() == true) throw JsThrow(js.newError("InternalError", "interrupted").value)
             val refusal = try {
                 moduleLoader?.let { return block(it) }
                 "this script cannot import modules"
