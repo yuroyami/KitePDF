@@ -22,10 +22,10 @@ class XmlDocumentCorpusTest {
         isCoalescing = true
     }
 
-    /** The JDK's tree of [xml], or null when it is not well formed. A DTD is never fetched. */
+    /** The JDK's tree of [xml], or null when it is not well formed. [NAMES] stands in for a DTD, which is never fetched. */
     private fun jdk(xml: String): Element? = runCatching {
         val builder = factory.newDocumentBuilder()
-        builder.setEntityResolver { _, _ -> InputSource(StringReader("")) }
+        builder.setEntityResolver { _, _ -> InputSource(StringReader(NAMES)) }
         builder.setErrorHandler(null)
         builder.parse(InputSource(StringReader(xml))).documentElement
     }.getOrNull()
@@ -69,5 +69,10 @@ class XmlDocumentCorpusTest {
         }
         println("XmlDocument: $files files unchanged, $compared of them compared with the JDK's parser")
         assertTrue(files > 500 && compared > 400, "$files files, $compared compared")
+    }
+
+    private companion object {
+        /** The names of the DTD of XHTML that the books use. Without them the JDK's parser drops the character. */
+        const val NAMES = """<!ENTITY nbsp "&#160;">"""
     }
 }
