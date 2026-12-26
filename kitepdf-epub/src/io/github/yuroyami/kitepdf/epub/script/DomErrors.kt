@@ -38,10 +38,10 @@ function* errorSteps(e, file, line, column, unparsed) {
   // A source that did not parse has its place from the host: the stack of [e] says where this DOM made it.
   var at = unparsed ? { __proto__: null, file: file, line: line, column: column } : errorPlace(e, file, line, column), text;
   try { text = errorText(e); } catch (ignored) { text = 'Error'; }
-  // A file of the book, or the text of the chapter's own script, whose lines count from its start.
+  // A file of the book, by its path or as the URL that a module has, or the text of the chapter's own script, whose lines count from its start.
   var path = at.file ? RegExpReplace(RE_FRAGMENT, at.file, '') : '';
   var event = new ErrorEvent('error', { __proto__: null, cancelable: true, message: 'Uncaught ' + text,
-    filename: path ? origin + '/' + path : RegExpReplace(RE_FRAGMENT, K.location(), ''), lineno: at.line, colno: at.column, error: e });
+    filename: path ? (StringIndexOf(path, origin + '/') === 0 ? path : origin + '/' + path) : RegExpReplace(RE_FRAGMENT, K.location(), ''), lineno: at.line, colno: at.column, error: e });
   trustEvent(event);
   try { for (var g = dispatchSteps(global, event); !GeneratorNext(g).done;) yield; } finally { reporting = false; }
 }

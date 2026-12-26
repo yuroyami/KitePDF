@@ -55,6 +55,9 @@ public final class io/github/yuroyami/kitepdf/javascript/KiteJsScriptEngine : io
 	public fun evaluatePausing (Ljava/lang/String;Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun getInstructionBudget ()I
 	public fun getLastPromise ()Ljava/lang/Object;
+	public fun getModuleLoader ()Lio/github/yuroyami/kitepdf/core/script/KiteModuleLoader;
+	public fun getRunsModules ()Z
+	public fun setModuleLoader (Lio/github/yuroyami/kitepdf/core/script/KiteModuleLoader;)V
 	public fun takeRejections ()Ljava/util/List;
 }
 

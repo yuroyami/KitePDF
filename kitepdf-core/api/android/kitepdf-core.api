@@ -3743,6 +3743,11 @@ public final class io/github/yuroyami/kitepdf/core/render/TwoCircleParameterKt {
 	public static final fun twoCircleParameter (DDDDDDDD)Ljava/lang/Double;
 }
 
+public abstract interface class io/github/yuroyami/kitepdf/core/script/KiteModuleLoader {
+	public abstract fun load (Ljava/lang/String;)Ljava/lang/String;
+	public abstract fun resolve (Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;
+}
+
 public abstract interface class io/github/yuroyami/kitepdf/core/script/KiteScriptEngine : java/lang/AutoCloseable {
 	public abstract fun defineFunction (Ljava/lang/String;Lkotlin/jvm/functions/Function1;)V
 	public abstract fun defineValue (Ljava/lang/String;Ljava/lang/Object;)V
@@ -3751,6 +3756,9 @@ public abstract interface class io/github/yuroyami/kitepdf/core/script/KiteScrip
 	public fun evaluatePausing (Ljava/lang/String;Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static synthetic fun evaluatePausing$default (Lio/github/yuroyami/kitepdf/core/script/KiteScriptEngine;Ljava/lang/String;Ljava/lang/String;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public fun getLastPromise ()Ljava/lang/Object;
+	public fun getModuleLoader ()Lio/github/yuroyami/kitepdf/core/script/KiteModuleLoader;
+	public fun getRunsModules ()Z
+	public fun setModuleLoader (Lio/github/yuroyami/kitepdf/core/script/KiteModuleLoader;)V
 	public fun takeRejections ()Ljava/util/List;
 }
 
@@ -3759,6 +3767,9 @@ public final class io/github/yuroyami/kitepdf/core/script/KiteScriptEngine$Defau
 	public static fun evaluatePausing (Lio/github/yuroyami/kitepdf/core/script/KiteScriptEngine;Ljava/lang/String;Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static synthetic fun evaluatePausing$default (Lio/github/yuroyami/kitepdf/core/script/KiteScriptEngine;Ljava/lang/String;Ljava/lang/String;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public static fun getLastPromise (Lio/github/yuroyami/kitepdf/core/script/KiteScriptEngine;)Ljava/lang/Object;
+	public static fun getModuleLoader (Lio/github/yuroyami/kitepdf/core/script/KiteScriptEngine;)Lio/github/yuroyami/kitepdf/core/script/KiteModuleLoader;
+	public static fun getRunsModules (Lio/github/yuroyami/kitepdf/core/script/KiteScriptEngine;)Z
+	public static fun setModuleLoader (Lio/github/yuroyami/kitepdf/core/script/KiteScriptEngine;Lio/github/yuroyami/kitepdf/core/script/KiteModuleLoader;)V
 	public static fun takeRejections (Lio/github/yuroyami/kitepdf/core/script/KiteScriptEngine;)Ljava/util/List;
 }
 

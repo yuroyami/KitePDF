@@ -33,7 +33,7 @@ class SvgDomTest {
     @Test
     fun scripts_run_in_document_order_and_then_the_load_events(): TestResult = scriptTest {
         val expected = listOf(
-            "first true loading", "ext a true", "ext b true", "ecma", "cdata", "made", "after made", "deferred true loading", "ready",
+            "first true loading", "ext a true", "ext b true", "ecma", "cdata", "made", "after made", "deferred true loading", "module", "ready",
             "onload load true true true complete", "window load true", "timer",
         )
         val files = mapOf(

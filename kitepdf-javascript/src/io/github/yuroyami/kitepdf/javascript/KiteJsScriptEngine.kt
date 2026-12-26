@@ -6,13 +6,17 @@ import io.github.yuroyami.kitejs.api.JsException
 import io.github.yuroyami.kitejs.api.JsObject
 import io.github.yuroyami.kitejs.api.JsScript
 import io.github.yuroyami.kitejs.api.JsSyntaxError
+import io.github.yuroyami.kitejs.api.JsThrow
 import io.github.yuroyami.kitejs.api.JsValue
 import io.github.yuroyami.kitejs.api.KiteJs
+import io.github.yuroyami.kitejs.api.ModuleLoader
 import io.github.yuroyami.kitejs.api.function
+import io.github.yuroyami.kitejs.api.newError
 import io.github.yuroyami.kitejs.api.obj
 import io.github.yuroyami.kitejs.quickjs.QuickJs
 import io.github.yuroyami.kitepdf.core.KiteLock
 import io.github.yuroyami.kitepdf.core.withLock
+import io.github.yuroyami.kitepdf.core.script.KiteModuleLoader
 import io.github.yuroyami.kitepdf.core.script.KiteScriptEngine
 import io.github.yuroyami.kitepdf.core.script.KiteScriptError
 import io.github.yuroyami.kitepdf.core.script.KiteScriptException
@@ -76,6 +80,7 @@ public class KiteJsScriptEngine(
         // A document cannot take the app's memory: past the limit its allocation fails and the call throws.
         memoryLimit = memoryLimitBytes
         maxStackSize = maxStackBytes
+        moduleLoader = Modules()
         onUnhandledRejection = { reason -> rejections.add(reason) }
     }
 
@@ -107,6 +112,27 @@ public class KiteJsScriptEngine(
                 null
             }
             KiteScriptError(if (reason.asObjectOrNull() == null) "" else error?.name ?: "Error", error?.errorMessage.orEmpty(), value = reason)
+        }
+    }
+
+    override val runsModules: Boolean get() = true
+
+    override var moduleLoader: KiteModuleLoader? = null
+
+    /** [moduleLoader] as the engine asks it, with a refusal as an error that a script can catch. */
+    private inner class Modules : ModuleLoader {
+        override fun resolve(specifier: String, referrer: String): String = orTypeError { it.resolve(specifier, referrer) }
+
+        override fun load(name: String): String = orTypeError { it.load(name) }
+
+        private inline fun orTypeError(block: (KiteModuleLoader) -> String): String {
+            val refusal = try {
+                moduleLoader?.let { return block(it) }
+                "this script cannot import modules"
+            } catch (e: KiteScriptException) {
+                e.message.orEmpty()
+            }
+            throw JsThrow(js.newError("TypeError", refusal).value)
         }
     }
 

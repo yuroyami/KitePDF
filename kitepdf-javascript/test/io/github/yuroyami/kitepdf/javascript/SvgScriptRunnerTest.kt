@@ -359,6 +359,23 @@ class SvgScriptRunnerTest {
         assertEquals(listOf("null"), again)
     }
 
+    /** The app gives the modules of an image too, by the address that the SVG writes and by the path from there (#1458). */
+    @Test
+    fun a_module_of_an_image_comes_from_the_app(): TestResult = scriptTest {
+        val console = ArrayList<String>()
+        val asked = ArrayList<String>()
+        val files = mapOf("../js/main.js" to "import v from './lib/value.js'; import w from 'https://example.org/w.js'; console.log(v + w);",
+            "js/lib/value.js" to "export default 'value';", "https://example.org/w.js" to "export default ' of the web';")
+        val scripts = runner(
+            svg("""<svg width="10" height="10"><script type="module" href="../js/main.js"/></svg>"""), console = console,
+            loadScript = { asked += it; files[it]?.encodeToByteArray() },
+        )
+        scripts.chapterOpened(0)
+        assertEquals(emptyList(), scripts.failures.map { it.message })
+        assertEquals(listOf("value of the web"), console)
+        assertEquals(files.keys, asked.toSet())
+    }
+
     @Test
     fun a_script_that_never_returns_stops_at_the_budget(): TestResult = scriptTest {
         val document = svg("""<svg width="100" height="100"><rect id="r" width="10" height="10" fill="red" onclick="while (true) {}"/><rect y="50" width="10" height="10" onclick="document.getElementById('r').setAttribute('fill', 'lime')"/></svg>""")

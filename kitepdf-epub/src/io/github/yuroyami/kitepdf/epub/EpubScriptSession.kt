@@ -35,6 +35,7 @@ import io.github.yuroyami.kitepdf.epub.script.FormControls
 import io.github.yuroyami.kitepdf.epub.script.RenderedText
 import io.github.yuroyami.kitepdf.epub.script.ScriptCascade
 import io.github.yuroyami.kitepdf.epub.script.ScriptDom
+import io.github.yuroyami.kitepdf.epub.script.ScriptModules
 import io.github.yuroyami.kitepdf.epub.script.SvgHost
 import io.github.yuroyami.kitepdf.epub.script.SvgMotionHost
 import io.github.yuroyami.kitepdf.epub.script.TreeChanges
@@ -918,10 +919,11 @@ public class EpubScriptSession(
          * its own (#535). The engine runs the promise jobs of a call once it returns, so the jobs
          * of each callback run before the next one, as HTML runs a microtask checkpoint after
          * each callback it invokes. Answers what the steps returned, or null when a call failed.
+         * An error of the engine's own that no code of the book is part of has its place in [file].
          * The book's code runs in them, so on the web a long one pauses and lets the page draw (#489).
          */
-        suspend fun steps(what: String, entry: String): String? {
-            var answer = call(what) { engine.evaluatePausing(entry, what) }
+        suspend fun steps(what: String, entry: String, file: String = what): String? {
+            var answer = call(what) { engine.evaluatePausing(entry, file) }
             while (answer == MORE) answer = call(what) { engine.evaluatePausing("__kite_step()", what) }
             tellRejections()
             return answer
@@ -1029,7 +1031,7 @@ public class EpubScriptSession(
             }
             bind()
             try {
-                engine.evaluate(DOM_PRELUDE, "kitepdf-dom.js")
+                engine.evaluate(DOM_PRELUDE, DOM_FILE)
             } catch (failure: KiteScriptException) {
                 // Without its DOM no script of the chapter can run, so none is tried.
                 recordFailure(KiteScriptException("$label: the DOM did not start: ${failure.message}", failure))
@@ -1057,9 +1059,11 @@ public class EpubScriptSession(
             // DOMContentLoaded, and one with async when it is ready, which for a file of the book is then too.
             val deferred = ArrayList<KiteXmlNode.Element>()
             val async = ArrayList<KiteXmlNode.Element>()
+            // A module waits for the parse as a script with defer does, inline too.
             for ((script, reached) in scripts) {
                 val external = !sourceOf(script)?.trim().isNullOrEmpty()
                 when {
+                    kindOf(script) == ScriptKind.MODULE -> if (dom.attr(script, "async") != null) async += script else deferred += script
                     external && dom.attr(script, "async") != null -> async += script
                     external && dom.attr(script, "defer") != null -> deferred += script
                     else -> runScript(script, reached)
@@ -1089,13 +1093,19 @@ public class EpubScriptSession(
         }
 
         /**
-         * Runs one classic script, inline or from the zip, once the parser reached the first
-         * [reached] elements of the markup with handler attributes. A module and a data block do not run.
+         * Runs one script, inline or from the zip, once the parser reached the first [reached]
+         * elements of the markup with handler attributes. A data block does not run.
          */
         private suspend fun runScript(script: KiteXmlNode.Element, reached: Int) {
-            if (!isClassic(script)) return
-            val (name, source) = scriptSource(script) ?: return
             val id = dom.idOf(script)
+            val kind = kindOf(script) ?: return
+            if (kind != ScriptKind.CLASSIC) {
+                call("current") { engine.evaluate("__kite_current(null, $reached)", "current") }
+                if (kind == ScriptKind.MODULE) steps(sourceOf(script)?.trim() ?: "module", "__kite_module($id)", DOM_FILE)
+                else steps("import map", "__kite_import_map($id)", DOM_FILE)
+                return
+            }
+            val (name, source) = scriptSource(script) ?: return
             call("current") { engine.evaluate("__kite_current($id, $reached)", "current") }
             thrown = null
             call(name) { engine.evaluatePausing(source, name) }
@@ -1121,10 +1131,67 @@ public class EpubScriptSession(
             if (dom.nameOf(script).namespace != ScriptDom.SVG_NS) dom.attr(script, "src")
             else dom.attr(script, "href") ?: dom.attr(script, "href", ScriptDom.XLINK_NS)
 
-        /** Whether [script] is a classic script, which runs: no type, or a JavaScript one. A module and a data block do not. */
-        private fun isClassic(script: KiteXmlNode.Element): Boolean {
+        /** What [script] is (HTML, 4.12.1.1), or null for one that does not run, as a data block. */
+        private fun kindOf(script: KiteXmlNode.Element): ScriptKind? {
             val type = dom.attr(script, "type")?.substringBefore(';')?.trim()?.lowercase().orEmpty()
-            return type.isEmpty() || type in SCRIPT_TYPES
+            return when {
+                // A script with nomodule is for a browser that runs no modules.
+                type.isEmpty() || type in SCRIPT_TYPES ->
+                    ScriptKind.CLASSIC.takeUnless { engine.runsModules && isHtml(script, "script") && dom.attr(script, "nomodule") != null }
+                !engine.runsModules -> null
+                type == "module" -> ScriptKind.MODULE
+                type == "importmap" -> ScriptKind.IMPORT_MAP
+                else -> null
+            }
+        }
+
+        /** The modules of the window, by their URL (#1458). */
+        private val modules = ScriptModules(urlOf(path), ::moduleSource)
+
+        /** The URL of the file of the book at [path]. */
+        private fun urlOf(path: String): String =
+            "$origin/" + WhatwgUrl.percentEncode(path, { WhatwgUrl.inPathSet(it) || it == '%'.code })
+
+        /** What the `src` of each module script of a standalone SVG said, by its URL, as the app gets it. */
+        private val moduleAddresses = HashMap<String, String>()
+
+        /** The number of the module that [script] runs in [modules], or null when its address is none. */
+        private fun moduleEntry(script: KiteXmlNode.Element): Int? {
+            val src = sourceOf(script)?.trim() ?: return modules.entry("${urlOf(path)}#script-${dom.idOf(script)}", dom.textOf(script))
+            val url = src.ifEmpty { null }?.let { WhatwgUrl.parse(it, urlOf(path)) }?.href()
+            if (url == null) {
+                recordFailure(KiteScriptException("$label: a module script has no address in its src: $src"))
+                return null
+            }
+            moduleAddresses[url] = src
+            return modules.entry(url)
+        }
+
+        /** The text of the module at [url], from the book, a data URL or a blob that a script made. */
+        private fun moduleSource(url: String): String {
+            val inBook = url.startsWith("$origin/")
+            val at = if (inBook) EpubDocument.resolvePath("", url.substring(origin.length + 1)) else url
+            val stage = document.stage
+            val bytes = when {
+                KiteDataUrl.isDataUrl(url) -> KiteDataUrl.decode(url)?.bytes
+                // What a standalone SVG loads is the app's to say, whatever the address (#1377).
+                stage != null -> stage.load(moduleAddresses[url] ?: if (inBook) url.substring(origin.length + 1) else url)
+                    ?: throw KiteScriptException("the app gave no script for $at")
+                !inBook && !isBlobUrl(url) -> throw KiteScriptException("$at is outside the book, so it does not run")
+                else -> document.resource(at)
+            } ?: throw KiteScriptException("$at is not in the book")
+            return bytes.decodeToString().removePrefix("\uFEFF")
+        }
+
+        /** Runs [source] for a script that inserted it, and answers what it threw: a list of the value, or of null and why it did not parse. */
+        private fun evaluateNested(name: String, source: String): List<Any?>? = try {
+            engine.evaluate(source, name)
+            result = engine.lastPromise
+            null
+        } catch (failure: KiteScriptException) {
+            // A limit that stopped the script stops the one that inserted it too.
+            val error = failure.error ?: throw failure
+            if (error.name == "SyntaxError" && error.value == null) listOf(null, error.message) else listOf(error.value)
         }
 
         /**
@@ -1133,11 +1200,12 @@ public class EpubScriptSession(
          */
         private fun scriptSource(script: KiteXmlNode.Element): Pair<String, String>? {
             val src = sourceOf(script)?.trim()
-            if (src.isNullOrEmpty()) return "$path#script" to dom.textOf(script)
+            if (src.isNullOrEmpty()) return "$path#script" to dom.textOf(script).also { modules.ran("$path#script", urlOf(path)) }
             document.stage?.let { stage ->
                 // What a standalone SVG loads is the app's to say, whatever the address (#1377).
                 val code = if (KiteDataUrl.isDataUrl(src)) KiteDataUrl.decode(src)?.bytes else stage.load(src)
                 if (code == null) recordFailure(KiteScriptException("$label: the app gave no script for $src"))
+                WhatwgUrl.parse(src, urlOf(path))?.let { modules.ran(src, it.href()) }
                 return code?.let { src to it.decodeToString().removePrefix("\uFEFF") }
             }
             val at = EpubDocument.resolvePath(dir, src)
@@ -1150,10 +1218,12 @@ public class EpubScriptSession(
                 recordFailure(KiteScriptException("$label: $src is not in the book"))
                 return null
             }
+            modules.ran(at, urlOf(at))
             return at to bytes.decodeToString().removePrefix("\uFEFF")
         }
 
         private fun bind() {
+            engine.moduleLoader = modules
             fun def(name: String, function: (List<Any?>) -> Any?) = engine.defineFunction("__kite.$name", function)
             fun node(args: List<Any?>, i: Int): KiteXmlNode? = (args.getOrNull(i) as? Double)?.let { dom.node(it.toInt()) }
             fun element(args: List<Any?>, i: Int): KiteXmlNode.Element? = node(args, i) as? KiteXmlNode.Element
@@ -1354,7 +1424,13 @@ public class EpubScriptSession(
             def("rangeRects") { args -> changes.ranges[int(args, 0)]?.let(::rectsOf).orEmpty().map { r -> listOf(r.left / PT_PER_PX, r.bottom / PT_PER_PX, r.width / PT_PER_PX, r.height / PT_PER_PX) } }
             def("connected") { args -> node(args, 0)?.let(dom::isConnected) ?: false }
             // What a script element that a script inserted runs, and whether it is one that runs (#935).
-            def("classicScript") { args -> element(args, 0)?.let(::isClassic) ?: false }
+            def("scriptKind") { args -> element(args, 0)?.let(::kindOf)?.domName }
+            def("runsModules") { engine.runsModules }
+            def("moduleEntry") { args -> element(args, 0)?.let(::moduleEntry) }
+            def("moduleName") { args -> ScriptModules.RUN + int(args, 0) }
+            def("moduleRefused") { args -> modules.refused(string(args, 0)) }
+            def("importMap") { args -> modules.addImportMap(args.getOrNull(0)) }
+            def("evaluate") { args -> evaluateNested(string(args, 0), string(args, 1)) }
             def("scriptSource") { args -> element(args, 0)?.let(::scriptSource)?.let { (name, source) -> listOf(name, source) } }
             def("rect") { args ->
                 val live = element(args, 0) ?: return@def null
@@ -1824,6 +1900,9 @@ public class EpubScriptSession(
         /** What a start of the prelude and `__kite_step()` answer while a callback is left to run. */
         private const val MORE = "more"
 
+        /** The file name of the DOM's own code, which the place of an error leaves out. */
+        private const val DOM_FILE = "kitepdf-dom.js"
+
         /** How many messages between windows one host call hands on before it lets the reader draw (#613). */
         private const val MAX_DELIVERIES = 256
 
@@ -1842,6 +1921,9 @@ public class EpubScriptSession(
             }
             return hash.toString(16).padStart(16, '0')
         }
+
+        /** What a script element is, by the name that the DOM has for it (HTML, 4.12.1.1). */
+        private enum class ScriptKind(val domName: String) { CLASSIC("classic"), MODULE("module"), IMPORT_MAP("importmap") }
 
         /** The types of a classic script (HTML, 4.12.1.1). */
         private val SCRIPT_TYPES = setOf(

@@ -1,5 +1,6 @@
 package io.github.yuroyami.kitepdf.javascript
 
+import io.github.yuroyami.kitepdf.core.script.KiteModuleLoader
 import io.github.yuroyami.kitepdf.core.script.KiteScriptEngine
 import io.github.yuroyami.kitepdf.core.script.KiteScriptError
 
@@ -32,6 +33,12 @@ internal class ThreadedScriptEngine(
     override val lastPromise: Any? get() = engine.lastPromise
 
     override fun takeRejections(): List<KiteScriptError> = thread.call { engine.takeRejections() }
+
+    override val runsModules: Boolean get() = engine.runsModules
+
+    override var moduleLoader: KiteModuleLoader?
+        get() = engine.moduleLoader
+        set(value) = thread.call { engine.moduleLoader = value }
 
     override fun defineFunction(name: String, function: (List<Any?>) -> Any?): Unit =
         thread.call { engine.defineFunction(name, function) }

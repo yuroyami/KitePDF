@@ -47,6 +47,21 @@ public interface KiteScriptEngine : AutoCloseable {
     public fun takeRejections(): List<KiteScriptError> = emptyList()
 
     /**
+     * Whether scripts can use modules: `import()`, and in a module `import` and `export`. An engine
+     * that answers true takes a [moduleLoader]. The default answers false.
+     */
+    public val runsModules: Boolean get() = false
+
+    /**
+     * What finds the modules that a script of this engine imports, or null, the default, for none:
+     * every import then fails. Set it before the first script that imports. An engine that does not
+     * run modules ignores it.
+     */
+    public var moduleLoader: KiteModuleLoader?
+        get() = null
+        set(_) {}
+
+    /**
      * Makes [function] callable from scripts under [name], which may be a dotted
      * path such as `app.alert`: missing objects on the way are created. Arguments
      * arrive as Kotlin values (String, Double, Boolean, List, Map or null), and
@@ -59,6 +74,29 @@ public interface KiteScriptEngine : AutoCloseable {
 
     /** Sets [name], a plain or dotted path, to [value]: a string, number, boolean, list, map or null. */
     public fun defineValue(name: String, value: Any?)
+}
+
+/**
+ * Finds the modules that a script imports (ECMA-262, 16.2.1.10). The engine calls it on its own
+ * thread while the script waits, and asks once for each module, which it keeps by its name.
+ */
+public interface KiteModuleLoader {
+
+    /**
+     * The name of the module that [specifier] means in the script or the module [referrer], for
+     * [load] and for the engine to keep it by. [referrer] is a name that this answered, or that
+     * [KiteScriptEngine.evaluate] was given. A module reads its name as `import.meta.url`.
+     *
+     * @throws KiteScriptException when it means none: the import fails with a `TypeError` of that message.
+     */
+    public fun resolve(specifier: String, referrer: String): String
+
+    /**
+     * The source of the module [name].
+     *
+     * @throws KiteScriptException when it does not load: the import fails with a `TypeError` of that message.
+     */
+    public fun load(name: String): String
 }
 
 /** A script failed: it threw, did not parse, or ran past the engine's limits. */

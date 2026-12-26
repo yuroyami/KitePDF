@@ -376,9 +376,20 @@ abstract interface io.github.yuroyami.kitepdf.core.render/KiteRasterScope { // i
     abstract fun render(io.github.yuroyami.kitepdf.core.render/KiteRaster? = ..., kotlin/Function0<kotlin/Unit>): io.github.yuroyami.kitepdf.core.render/KiteRaster // io.github.yuroyami.kitepdf.core.render/KiteRasterScope.render|render(io.github.yuroyami.kitepdf.core.render.KiteRaster?;kotlin.Function0<kotlin.Unit>){}[0]
 }
 
+abstract interface io.github.yuroyami.kitepdf.core.script/KiteModuleLoader { // io.github.yuroyami.kitepdf.core.script/KiteModuleLoader|null[0]
+    abstract fun load(kotlin/String): kotlin/String // io.github.yuroyami.kitepdf.core.script/KiteModuleLoader.load|load(kotlin.String){}[0]
+    abstract fun resolve(kotlin/String, kotlin/String): kotlin/String // io.github.yuroyami.kitepdf.core.script/KiteModuleLoader.resolve|resolve(kotlin.String;kotlin.String){}[0]
+}
+
 abstract interface io.github.yuroyami.kitepdf.core.script/KiteScriptEngine : kotlin/AutoCloseable { // io.github.yuroyami.kitepdf.core.script/KiteScriptEngine|null[0]
     open val lastPromise // io.github.yuroyami.kitepdf.core.script/KiteScriptEngine.lastPromise|{}lastPromise[0]
         open fun <get-lastPromise>(): kotlin/Any? // io.github.yuroyami.kitepdf.core.script/KiteScriptEngine.lastPromise.<get-lastPromise>|<get-lastPromise>(){}[0]
+    open val runsModules // io.github.yuroyami.kitepdf.core.script/KiteScriptEngine.runsModules|{}runsModules[0]
+        open fun <get-runsModules>(): kotlin/Boolean // io.github.yuroyami.kitepdf.core.script/KiteScriptEngine.runsModules.<get-runsModules>|<get-runsModules>(){}[0]
+
+    open var moduleLoader // io.github.yuroyami.kitepdf.core.script/KiteScriptEngine.moduleLoader|{}moduleLoader[0]
+        open fun <get-moduleLoader>(): io.github.yuroyami.kitepdf.core.script/KiteModuleLoader? // io.github.yuroyami.kitepdf.core.script/KiteScriptEngine.moduleLoader.<get-moduleLoader>|<get-moduleLoader>(){}[0]
+        open fun <set-moduleLoader>(io.github.yuroyami.kitepdf.core.script/KiteModuleLoader?) // io.github.yuroyami.kitepdf.core.script/KiteScriptEngine.moduleLoader.<set-moduleLoader>|<set-moduleLoader>(io.github.yuroyami.kitepdf.core.script.KiteModuleLoader?){}[0]
 
     abstract fun defineFunction(kotlin/String, kotlin/Function1<kotlin.collections/List<kotlin/Any?>, kotlin/Any?>) // io.github.yuroyami.kitepdf.core.script/KiteScriptEngine.defineFunction|defineFunction(kotlin.String;kotlin.Function1<kotlin.collections.List<kotlin.Any?>,kotlin.Any?>){}[0]
     abstract fun defineValue(kotlin/String, kotlin/Any?) // io.github.yuroyami.kitepdf.core.script/KiteScriptEngine.defineValue|defineValue(kotlin.String;kotlin.Any?){}[0]

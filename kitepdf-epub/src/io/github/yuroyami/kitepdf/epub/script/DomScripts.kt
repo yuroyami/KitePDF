@@ -51,11 +51,13 @@ function prepareScript(id) {
   var src = scriptAddress(id);
   // Without a src and without text it waits: a src set later, or text put in, prepares it then.
   if (src == null && K.text(id) === '') return;
-  // A module and a data block do not run, and stay unstarted, as the parser's do.
-  if (!K.classicScript(id)) return;
+  // A data block does not run, and stays unstarted, as the parser's do.
+  var kind = K.scriptKind(id);
+  if (kind == null) return;
   MapSet(startedScripts, id, true);
-  if (src == null) { runScriptCode(id, K.scriptSource(id)); return; }
-  var load = { __proto__: null, id: id, done: false };
+  if (src == null && kind === 'importmap') { addImportMap(id); return; }
+  if (src == null && kind === 'classic') { runScriptCode(id, K.scriptSource(id)); return; }
+  var load = { __proto__: null, id: id, kind: kind, done: false };
   ArrayPush(scriptLoads, load);
   queueTask(function* () { for (var g = scriptLoadSteps(load); !GeneratorNext(g).done;) yield; });
 }
@@ -65,6 +67,10 @@ function* scriptLoadSteps(load) {
   load.done = true;
   var i = ArrayIndexOf(scriptLoads, load);
   if (i >= 0) listRemoveAt(scriptLoads, i);
+  if (load.kind !== 'classic') {
+    for (var m = load.kind === 'module' ? moduleSteps(load.id) : importMapSteps(load.id); !GeneratorNext(m).done;) yield;
+    return;
+  }
   var code = K.scriptSource(load.id);
   if (code != null) runScriptCode(load.id, code);
   var event = new Event(code != null ? 'load' : 'error');
@@ -76,7 +82,15 @@ function runScriptCode(id, code) {
   if (code == null) return;
   var before = document.__script;
   hidden(document, '__script', wrap(id));
-  try { tracked(globalEval(code[1])); } catch (e) { report(e, code[0]); } finally { hidden(document, '__script', before); }
+  try { tracked(evaluateScript(code[0], code[1])); } catch (e) { report(e, code[0]); } finally { hidden(document, '__script', before); }
+}
+/* A path that import() takes starts from the file that has the call, which the engine knows of a
+   script that the host evaluates. That cannot pause on the web, so only a script with an import() runs so (#1458). */
+function evaluateScript(name, source) {
+  if (importModule === null || !ReflectApply(RegExpExec, RE_IMPORT, [source])) return globalEval(source);
+  var thrown = K.evaluate(name, source), SyntaxErrorType = ERROR_TYPES.SyntaxError;
+  if (thrown == null) return K.result();
+  throw thrown.length > 1 ? new SyntaxErrorType(thrown[1]) : thrown[0];
 }
 /* Runs every script load still waiting, as the window's load event waits for them (HTML, 4.12.1.1). */
 function* pendingScriptSteps() {
@@ -86,4 +100,52 @@ function* pendingScriptSteps() {
 hostEntry('__kite_parser_scripts', function (ids) {
   for (var i = 0; i < ids.length; i++) MapSet(startedScripts, ids[i], true);
 });
+"""
+
+/** The part of [DOM_PRELUDE] that runs the module scripts and reads the import maps (#1458). */
+internal const val DOM_PRELUDE_MODULES: String = """/* ---- module scripts, of HTML 4.12.1.1 and 8.1.4.3 (#1458) ----
+   A module script runs by an import() of a module that the host makes for it, which says that it
+   starts and then imports the script. So a file that is missing, which stops the graph before it
+   runs, is told from an error that a module throws. */
+var importModule = K.runsModules() ? globalEval('(function (name) { return import(name); })') : null;
+/* What is known of each module script that is on its way, by the number that the host gave it. */
+var moduleRuns = new Map();
+hostEntry('__kite_module_started', function (number) {
+  var run = MapGet(moduleRuns, number);
+  if (run !== undefined) run.started = true;
+});
+/* Runs the module script [id] in the promise jobs of its first step, and then fires load, or error when it did not load. */
+function* moduleSteps(id) {
+  var number = K.moduleEntry(id), run = { __proto__: null, started: false, missing: number == null };
+  if (number != null) {
+    MapSet(moduleRuns, number, run);
+    PromiseThen(importModule(K.moduleName(number)), undefined, function (e) {
+      var message = isA(e, TypeError) ? '' + e.message : '';
+      if (run.started || !K.moduleRefused(message)) { report(e); return; }
+      run.missing = true;
+      K.error(message);
+    });
+    yield;
+    MapDelete(moduleRuns, number);
+  }
+  if (!run.missing && scriptAddress(id) == null) return;
+  var event = new Event(run.missing ? 'error' : 'load');
+  trustEvent(event);
+  for (var g = dispatchSteps(wrap(id), event); !GeneratorNext(g).done;) yield;
+}
+/* Reads the import map in the text of the script [id]. */
+function addImportMap(id) {
+  var wrong;
+  try { wrong = K.importMap(JSONParse(K.text(id))); } catch (e) { report(e); return; }
+  if (wrong != null) report(new TypeError(wrong));
+}
+/* An import map is inline: one with a src fires error (HTML, 4.12.1.1). */
+function* importMapSteps(id) {
+  if (scriptAddress(id) == null) { addImportMap(id); return; }
+  var event = new Event('error');
+  trustEvent(event);
+  for (var g = dispatchSteps(wrap(id), event); !GeneratorNext(g).done;) yield;
+}
+hostEntry('__kite_module', function (id) { return begin(moduleSteps(id)); });
+hostEntry('__kite_import_map', function (id) { return begin(importMapSteps(id)); });
 """

@@ -75,9 +75,14 @@ final class io.github.yuroyami.kitepdf.javascript/KiteJsScriptEngine : io.github
 
     final val instructionBudget // io.github.yuroyami.kitepdf.javascript/KiteJsScriptEngine.instructionBudget|{}instructionBudget[0]
         final fun <get-instructionBudget>(): kotlin/Int // io.github.yuroyami.kitepdf.javascript/KiteJsScriptEngine.instructionBudget.<get-instructionBudget>|<get-instructionBudget>(){}[0]
+    final val runsModules // io.github.yuroyami.kitepdf.javascript/KiteJsScriptEngine.runsModules|{}runsModules[0]
+        final fun <get-runsModules>(): kotlin/Boolean // io.github.yuroyami.kitepdf.javascript/KiteJsScriptEngine.runsModules.<get-runsModules>|<get-runsModules>(){}[0]
 
     final var lastPromise // io.github.yuroyami.kitepdf.javascript/KiteJsScriptEngine.lastPromise|{}lastPromise[0]
         final fun <get-lastPromise>(): kotlin/Any? // io.github.yuroyami.kitepdf.javascript/KiteJsScriptEngine.lastPromise.<get-lastPromise>|<get-lastPromise>(){}[0]
+    final var moduleLoader // io.github.yuroyami.kitepdf.javascript/KiteJsScriptEngine.moduleLoader|{}moduleLoader[0]
+        final fun <get-moduleLoader>(): io.github.yuroyami.kitepdf.core.script/KiteModuleLoader? // io.github.yuroyami.kitepdf.javascript/KiteJsScriptEngine.moduleLoader.<get-moduleLoader>|<get-moduleLoader>(){}[0]
+        final fun <set-moduleLoader>(io.github.yuroyami.kitepdf.core.script/KiteModuleLoader?) // io.github.yuroyami.kitepdf.javascript/KiteJsScriptEngine.moduleLoader.<set-moduleLoader>|<set-moduleLoader>(io.github.yuroyami.kitepdf.core.script.KiteModuleLoader?){}[0]
 
     final fun close() // io.github.yuroyami.kitepdf.javascript/KiteJsScriptEngine.close|close(){}[0]
     final fun defineFunction(kotlin/String, kotlin/Function1<kotlin.collections/List<kotlin/Any?>, kotlin/Any?>) // io.github.yuroyami.kitepdf.javascript/KiteJsScriptEngine.defineFunction|defineFunction(kotlin.String;kotlin.Function1<kotlin.collections.List<kotlin.Any?>,kotlin.Any?>){}[0]

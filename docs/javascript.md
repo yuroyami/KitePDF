@@ -326,7 +326,8 @@ EpubScriptRunner(book).use { scripts ->
 - Each chapter is a window of its own, with an engine of its own.
 - The scripts of a chapter run the first time that it opens, inline and from files of the book, in the order of the document. A script with a `src` and `defer` runs after the others, before `DOMContentLoaded`, and one with `async` right after the deferred ones.
 - A script element that a script inserts runs as in a browser. One with a `src` runs in a task and then fires `load`, or `error` when the book has no such file. An inline one runs when it is inserted, and setting the `src` of an empty one runs it then. A script that `document.write` writes runs too, but one that `innerHTML` or `insertAdjacentHTML` parses does not. The window's `load` waits for the inserted scripts.
-- A module script does not run, and a script at an address outside the book does not run.
+- A script at an address outside the book does not run.
+- Module scripts run too: see [Modules](#modules).
 - After the scripts run, `noscript` content does not show.
 - A chapter without scripts takes no engine.
 
@@ -335,6 +336,23 @@ The built-in objects of a chapter can be changed, as in a browser, so a polyfill
 At most eight chapters keep their engines open at the same time (`EpubScriptRunner.LIVE_CHAPTERS`). When one more chapter opens, the engine of the chapter used least recently closes. That chapter keeps what its scripts made of it. When it opens again, its scripts start again from its markup, as a web page does when it loads again. `EpubScriptSession.unloadChapters()` closes them all at once.
 
 `KiteJsScriptEngine` keeps the bytecode of every script of 32 KB or more, and a later engine loads that bytecode instead of parsing the script again. The DOM that each chapter sets up first is such a script, so each chapter after the first sets up faster.
+
+### Modules
+
+A `<script type="module">` runs with its imports, inline or from a file of the book:
+
+- It runs once, after the parser is done, in the order of the document with the scripts that have `defer`. `document.currentScript` is null in it.
+- `import` and `export`, `import()`, `import.meta.url` and `await` at the top level work. A classic script can call `import()` too.
+- A path starts from the file that asks. An import map (`<script type="importmap">`) gives names to files, with `imports` and `scopes`. A second map adds names to the first.
+- Each file runs once in a chapter, however many scripts import it.
+- A module comes from a file of the book, from a `data:` URL, or from a blob URL that a script made. A file that is missing or outside the book gives an `error` event at the script element, and `failures` lists it. The script then does not run.
+- An error that a module throws goes to `window.onerror`, as that of a classic script does.
+- The time limit of `EpubScriptPolicy` covers modules, and on the web a long module pauses as other scripts do.
+- A classic script with `nomodule` does not run.
+
+An import with attributes, such as `with { type: 'json' }`, is a syntax error. A `<base>` element does not change where a module comes from. The scripts of an SVG image can be modules as well, and `loadScript` gives their files.
+
+To run modules on another engine, answer true from `KiteScriptEngine.runsModules` and load them through its `moduleLoader`. Without that, modules are skipped and a script with `nomodule` runs.
 
 ### Frames
 

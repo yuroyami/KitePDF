@@ -105,7 +105,7 @@ class InsertedScriptTest {
     }
 
     @Test
-    fun a_module_and_a_data_block_still_do_not_run(): TestResult = scriptTest {
+    fun a_module_runs_in_a_task_and_a_data_block_never(): TestResult = scriptTest {
         val (log, _) = run(
             """<script>
                 var m = document.createElement('script'); m.type = 'module'; m.textContent = "log('module')"; document.body.appendChild(m);
@@ -114,6 +114,6 @@ class InsertedScriptTest {
             </script>""",
             emptyMap(),
         )
-        assertEquals(listOf("end"), log)
+        assertEquals(listOf("end", "module"), log)
     }
 }
