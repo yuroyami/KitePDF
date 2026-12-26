@@ -26,11 +26,9 @@ class EpubVerticalImageRasterTest {
         return EpubCorpus.rasterize(doc.pages.single())
     }
 
-    // In vertical-lr the line's over side is its block-end side (CSS Writing Modes 4, 6.3),
-    // so an inline image sits past the line's under side: 0.6 em of this 10pt text (#261).
+    // An image larger than the line is the line, so it stands at the start of the page in vertical-lr too, as in Chrome.
     private fun left(mode: String, display: String, width: Int): Int = when {
         mode == "vertical-rl" -> 280 - width
-        mode == "vertical-lr" && display == "inline" -> 26
         else -> 20
     }
 

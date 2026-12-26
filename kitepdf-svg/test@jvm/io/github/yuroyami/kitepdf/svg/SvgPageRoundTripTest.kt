@@ -198,8 +198,11 @@ class SvgPageRoundTripTest {
 
     private companion object {
         const val LIMIT = 0.02
-        /** Small text: its edges are smoothed another way there. */
-        const val RSVG_LIMIT = 0.06
+        /**
+         * Small text: its edges are smoothed another way there. Pictures too: librsvg draws one between pixels,
+         * and KitePDF moves its edges out to whole pixels as MuPDF does, which the logo of a JOSS paper shows.
+         */
+        const val RSVG_LIMIT = 0.062
 
         /** Different in what they need: halftones, upright Japanese, LaTeX, blending, CMYK, form fields, right-to-left text. */
         val PAGES = listOf(

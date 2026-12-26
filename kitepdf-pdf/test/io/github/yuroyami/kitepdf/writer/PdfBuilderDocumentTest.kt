@@ -92,17 +92,18 @@ class PdfBuilderDocumentTest {
         assertEquals(300.0, page.displayWidth, 1e-6)
         assertEquals(30_000.0, page.displayHeight, 1e-6)
         val line = page.textContent().blocks.single().lines.single()
-        assertEquals(24.0, line.bounds.left, 0.5)
-        assertEquals(1000.0 / 3, line.bounds.top, 8.0)
+        // Text lies in the display space of the page, which counts in points whatever the unit is.
+        assertEquals(72.0, line.bounds.left, 1.5)
+        assertEquals(1000.0, line.bounds.top, 24.0)
         assertEquals(24.0, page.annotations.single().rect.left, 1e-6)
-        assertEquals(5_000.0, doc.outline.single().targetY!!, 0.01)
+        assertEquals(15_000.0, doc.outline.single().targetY!!, 0.01)
         assertEquals(1.0, doc.pages[1].userUnit)
         // The page of large units goes into another document at its size on paper.
         val again = PdfDocument.open(PdfBuilder().addDocument(doc).build())
         assertEquals(3.0, again.pages[0].userUnit)
         assertEquals(300.0, again.pages[0].displayWidth, 1e-6)
         assertContains(again.pages[0].extractText(), "Far up")
-        assertEquals(5_000.0, again.outline.single().targetY!!, 0.01)
+        assertEquals(15_000.0, again.outline.single().targetY!!, 0.01)
     }
 
     @Test

@@ -21,6 +21,7 @@ import org.jetbrains.skia.paragraph.TypefaceFontProvider
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
 import kotlin.test.fail
 
 /**
@@ -95,7 +96,10 @@ class HostTextBaselineTest {
     @Test
     fun host_text_stands_on_its_baseline() {
         for (lineGap in listOf(0, 30, 90, 200, 500, 1000)) {
-            assertEquals(90 to 149, inkRows(paragraph(lineGap)), "the rows of ink with a line gap of $lineGap")
+            val (first, last) = inkRows(paragraph(lineGap))
+            assertEquals(149, last, "the last row of ink with a line gap of $lineGap")
+            // macOS draws letters a little bolder, so there the square of 60 rows has one more at its top.
+            assertTrue(first == 90 || first == 89 && "Mac" in System.getProperty("os.name"), "the first row of ink with a line gap of $lineGap is $first")
         }
     }
 

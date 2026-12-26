@@ -94,13 +94,13 @@ class TileImageTest {
         document.imageCacheBudgetBytes = 1
         val state = KiteDocViewState(document)
         val canvases = CopyOnWriteArrayList<ComposeCanvas>()
-        // The samples each draw got, by the canvas: a decode makes an array of its own.
-        val samples = CopyOnWriteArrayList<Pair<ComposeCanvas, ByteArray?>>()
+        // The image each draw got, by the canvas: a decode makes one of its own.
+        val images = CopyOnWriteArrayList<Pair<ComposeCanvas, KiteImageData>>()
         val decorator: KiteCanvasDecorator = { inner ->
             canvases += inner as ComposeCanvas
             object : KiteCanvas by inner {
                 override fun drawImage(image: KiteImageData, ctm: KiteMatrix, alpha: Double) {
-                    samples += inner to image.pixelBytes
+                    images += inner to image
                     inner.drawImage(image, ctm, alpha)
                 }
             }
@@ -118,7 +118,7 @@ class TileImageTest {
             fun tiles() = canvases.filter { canvas -> canvas.clipDeviceBounds()!!.let { it.right - it.left > 128 || it.top - it.bottom > 128 } }
             // A row of the checker is one black and one white pixel, which only a tile shows.
             driver.pumpUntil { pixels -> tiles().size >= 4 && (100 until 200).let { row -> row.any { pixels[it, 150].red < 0.2f } && row.any { pixels[it, 150].red > 0.8f } } }
-            val ofTiles = tiles().map { tile -> samples.first { it.first === tile }.second }
+            val ofTiles = tiles().map { tile -> images.first { it.first === tile }.second }
             assertTrue(ofTiles.all { it === ofTiles.first() }, "each of ${ofTiles.size} tiles decoded the image again")
             assertEquals(1, tiles().sumOf { it.convertedImages })
         }

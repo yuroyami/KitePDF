@@ -213,10 +213,14 @@ class FormFocusSceneTest {
             driver.pumpFrames(5)
             val strip = onTestUiThread { state.adapter as LazyListScrollAdapter }
             driver.runOnUi {
+                // The field is out of sight, so that showing it needs the scroll.
+                state.scrollToPage(1)
                 val drag = launch(start = CoroutineStart.UNDISPATCHED) { strip.holdScroll { awaitCancellation() } }
                 assertFailsWith<CancellationException> { state.revealWidget(assertNotNull(state.inputWidgetBox)) }
                 drag.cancelAndJoin()
+                state.scrollToPage(0)
             }
+            driver.pumpFrames(5)
             val drag = onTestUiThread { CoroutineScope(Dispatchers.Unconfined).launch { strip.holdScroll { awaitCancellation() } } }
             setHeight(400)
             driver.pumpUntilState { state.viewportSize.height == 400 }

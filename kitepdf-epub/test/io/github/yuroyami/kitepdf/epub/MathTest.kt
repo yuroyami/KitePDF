@@ -1,5 +1,6 @@
 package io.github.yuroyami.kitepdf.epub
 
+import io.github.yuroyami.kitecanvas.vector.KiteMatrix
 import io.github.yuroyami.kitepdf.core.KiteLocation
 import io.github.yuroyami.kitepdf.core.render.RecordingCanvas
 import io.github.yuroyami.kitepdf.epub.MathNode.Token
@@ -219,7 +220,7 @@ class MathTest {
 
     /** Each piece of the first formula of [math] with where it stands: `text` to its box. */
     private fun pieces(math: String): Map<String, RecordingCanvas.Call.Glyphs> {
-        val calls = RecordingCanvas().also { open("<p>$math</p>").page(KiteLocation(0, 0)).renderTo(it) }.calls
+        val calls = RecordingCanvas().also { open("<p>$math</p>").page(KiteLocation(0, 0)).renderTo(it, KiteMatrix.IDENTITY) }.calls
         return calls.filterIsInstance<RecordingCanvas.Call.Glyphs>().associateBy { it.text }
     }
 

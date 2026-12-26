@@ -139,7 +139,16 @@ class RtlHostTextTest {
                 ComposeCanvas(this, measurer, 1f, false, magnification = 1f, hostLines = hostLines)
                     .drawGlyphs(glyphs, fontSize, 1000, false, spec, KiteMatrix(1.0, 0.0, 0.0, -1.0, x, baseline), RgbColor.BLACK)
             }
-            if (hostLines) assertContentEquals(expected, actual, "Skia's paragraph") else assertSamePixelsWithinARow(expected, actual, 300, "Compose's text")
+            if (hostLines) {
+                assertContentEquals(expected, actual, "Skia's paragraph")
+                continue
+            }
+            // Each part is a line of its own, and the faces of the two can round to a different row.
+            val split = x.toInt() + latinWidth.toInt() - 1
+            for (columns in listOf(0 until split, split until 300)) {
+                fun part(pixels: IntArray) = pixels.filterIndexed { i, _ -> i % 300 in columns }.toIntArray()
+                assertSamePixelsWithinARow(part(expected), part(actual), columns.count(), "Compose's text in the columns $columns")
+            }
         }
     }
 
