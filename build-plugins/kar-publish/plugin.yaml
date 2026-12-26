@@ -1,0 +1,39 @@
+tasks:
+  packKar:
+    action: !karpublish.packKar
+      moduleName: ${module.name}
+      projectDir: ${project.rootDir}
+      group: ${module.settings.publishing.group}
+      artifactId: ${module.settings.publishing.artifactId}
+      version: ${module.settings.publishing.version}
+      temporaryDir: ${taskOutputDir}/tmp
+      karRepository: ${taskOutputDir}/repository
+
+  publishKarToMavenLocal:
+    action: !karpublish.publishKarToMavenLocal
+      karRepository: ${tasks.packKar.action.karRepository}
+
+  publishKarToRepository:
+    action: !karpublish.publishKarToRepository
+      karRepository: ${tasks.packKar.action.karRepository}
+      repository: ${pluginSettings.repository}
+      sign: ${module.settings.publishing.signArtifacts}
+      temporaryDir: ${taskOutputDir}/tmp
+
+  packKarForMavenCentral:
+    action: !karpublish.packKarForMavenCentral
+      karRepository: ${tasks.packKar.action.karRepository}
+      temporaryDir: ${taskOutputDir}/tmp
+      bundle: ${taskOutputDir}/central-bundle.zip
+
+  publishKarToMavenCentral:
+    action: !karpublish.publishKarToMavenCentral
+      bundle: ${tasks.packKarForMavenCentral.action.bundle}
+      publishingMode: ${module.settings.publishing.mavenCentral.publishingMode}
+
+commands:
+  - packKar
+  - publishKarToMavenLocal
+  - publishKarToRepository
+  - packKarForMavenCentral
+  - publishKarToMavenCentral

@@ -160,7 +160,7 @@ Network loading is in its own artifact, so Ktor enters your build only when you 
 
 ```kotlin
 dependencies {
-    implementation("io.github.yuroyami:kitepdf-net:0.15.0")
+    implementation("io.github.yuroyami:kitepdf-net:0.16.0")
 
     // Or the OkHttp, Darwin or Js engine
     implementation("io.ktor:ktor-client-cio:3.6.3")

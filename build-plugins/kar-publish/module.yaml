@@ -1,0 +1,22 @@
+product: jvm/amper-plugin
+
+description: Publishes Kotlin Multiplatform libraries as Kotlin Archives (KAR).
+
+pluginInfo:
+  id: kar-publish
+  settingsClass: karpublish.KarPublishSettings
+
+dependencies:
+  - org.apache.maven.resolver:maven-resolver-supplier:1.9.27
+  - org.bouncycastle:bcpg-jdk18on:1.87
+  - org.jetbrains.kotlinx:kotlinx-serialization-json:1.13.0
+  - org.tukaani:xz:1.13
+  - org.slf4j:slf4j-nop:2.1.0-alpha1: runtime-only
+
+settings:
+  jvm:
+    jdk:
+      version: 25
+    release: 25
+  kotlin:
+    version: 2.5.0

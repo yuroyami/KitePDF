@@ -133,7 +133,7 @@ Each published module carries `LICENSE` and `NOTICE` in `resources/META-INF`, so
 CI publishes every module to Maven Local and runs both on every push. Before a release, run the same steps:
 
 ```bash
-./kotlin publish mavenLocal --non-transitive -m kitepdf -m kitepdf-core -m kitepdf-pdf -m kitepdf-epub -m kitepdf-hyphenation -m kitepdf-cbz -m kitepdf-svg -m kitepdf-xps -m kitepdf-javascript -m kitepdf-media -m kitepdf-net -m kitepdf-native-renderer -m kitepdf-skia-renderer -m kitepdf-compose-viewer
+scripts/publish-local.sh
 ```
 
 ```bash
@@ -146,7 +146,7 @@ cd consumer-test-kmp && ./gradlew build
 
 Before a release the checks take the KitePDF modules from Maven Local only, so a module that the publish left out fails them rather than coming from the last release on Maven Central. KiteJS, KitePlayer, ImageKodec and the other libraries still come from Maven Central. Where Central answers 429 Too Many Requests, `consumer-test-kmp` takes a mirror for those with `-PcentralMirror=https://maven-central.storage-download.googleapis.com/maven2/`. The mirror never serves a KitePDF module.
 
-The publish signs the artifacts, so it needs a signing key in `KOTLIN_TOOLCHAIN_SIGNING_KEY` (and `KOTLIN_TOOLCHAIN_SIGNING_KEY_PASSPHRASE` when the key has one). For Maven Local, a throwaway key is enough. The CI workflow shows how to make one.
+The script publishes every library as users get it, as a Kotlin Archive. See [Releasing](#releasing). The toolchain signs what it builds, so it needs a signing key in `KOTLIN_TOOLCHAIN_SIGNING_KEY` (and `KOTLIN_TOOLCHAIN_SIGNING_KEY_PASSPHRASE` when the key has one). For Maven Local, a throwaway key is enough. The CI workflow shows how to make one.
 
 After the release reaches Maven Central, check the released artifacts too:
 
@@ -178,13 +178,16 @@ To run them against a release on Maven Central, add `-PkitepdfRepo=central -Pkit
 
 ### Releasing
 
-`.github/workflows/publish.yml` releases from CI (#732). It runs when a GitHub release is published, whose tag must be the version of `library.module-template.yaml` (`0.15.0` or `v0.15.0`), and by hand from the Actions tab, where it defaults to a dry run. On a Mac runner it:
+`.github/workflows/publish.yml` releases from CI (#732). It runs when a GitHub release is published, whose tag must be the version of `library.module-template.yaml` (`0.16.0` or `v0.16.0`), and by hand from the Actions tab, where it defaults to a dry run. On a Mac runner it:
 
 1. checks the corpus, the public API dumps and `KITEPDF_VERSION`;
 2. publishes every module to Maven Local, signed;
 3. inspects those artifacts with `scripts/inspect_artifacts.py`: Java 11 class files, `META-INF/LICENSE` and `NOTICE`, and the minSdk of each AAR;
-4. publishes to Maven Central, unless it is a dry run;
-5. waits until Central serves the release, then runs `consumer-test` and `consumer-test-kmp` with `-PkitepdfRepo=central`.
+4. packs and signs the Maven Central zip, and checks with `scripts/check-central-zip.py` that no file and no platform is missing;
+5. uploads the zip to Maven Central, unless it is a dry run;
+6. waits until Central serves the release, then runs `consumer-test` and `consumer-test-kmp` with `-PkitepdfRepo=central`.
+
+The libraries go out as Kotlin Archives (KAR): one file holds the JS, Wasm and native code of a library. The JVM and Android artifacts stay on their own. The Kotlin Toolchain cannot write that format, so the plugin [kar-publish](https://github.com/yuroyami/kar-publish) does it. `build-plugins/kar-publish` is a copy of its release v0.1.0. Do not edit the copy.
 
 It needs four repository secrets, the names ImageKodec's workflow uses: `MAVEN_CENTRAL_USERNAME`, `MAVEN_CENTRAL_PASSWORD`, `SIGNING_KEY` (the armoured secret key) and `SIGNING_KEY_PASSWORD`. Only the steps that sign or upload see them.
 

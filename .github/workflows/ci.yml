@@ -661,13 +661,7 @@ jobs:
           gpg --batch --pinentry-mode loopback --passphrase '' --quick-gen-key 'KitePDF CI <ci@invalid>' rsa3072 sign never
           KOTLIN_TOOLCHAIN_SIGNING_KEY="$(gpg --batch --pinentry-mode loopback --passphrase '' --armor --export-secret-keys)"
           export KOTLIN_TOOLCHAIN_SIGNING_KEY
-          args=""
-          for m in kitepdf kitepdf-core kitepdf-pdf kitepdf-epub kitepdf-hyphenation kitepdf-cbz kitepdf-svg kitepdf-xps \
-            kitepdf-javascript kitepdf-media kitepdf-net kitepdf-native-renderer kitepdf-skia-renderer kitepdf-compose-viewer; do
-            args="$args -m $m"
-          done
-          # shellcheck disable=SC2086
-          ./kotlin publish mavenLocal --non-transitive $args
+          scripts/publish-local.sh
 
       - name: Set up JDK 25
         uses: actions/setup-java@v4

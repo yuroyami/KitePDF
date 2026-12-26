@@ -118,6 +118,8 @@ test-settings@tvosSimulatorArm64:
     freeCompilerArgs: [ -module-name=kitepdf-native-renderer_test, -Xshort-module-name=kitepdf-native-renderer_test ]
 
 plugins:
+  # Publishes the JS, Wasm and native code of the module as one Kotlin Archive (KAR).
+  kar-publish: enabled
   # `./kotlin check corpus` verifies the public documents that the differential tests read.
   public-corpus:
     enabled: true

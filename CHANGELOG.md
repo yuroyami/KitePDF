@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.16.0] - Unreleased
+
+The JS, Wasm and native code of each library is now one Kotlin Archive (KAR). KitePDF needs Gradle with Kotlin 2.5.0
+or later, or the Kotlin Toolchain 0.15.0 or later. Depend on `kitepdf` and the other names in the README: the artifacts
+of single platforms, such as `kitepdf-iosarm64`, are gone. The `-jvm` and `-android` artifacts stay.
+
 ### Added
 
 - Windows help files (`.chm`) open as books, by `KiteDoc.open` and `EpubDocument.openChm`: the pages in the order of the

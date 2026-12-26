@@ -120,6 +120,8 @@ test-settings@macosArm64:
     freeCompilerArgs: [ -module-name=kitepdf-compose-viewer_test, -Xshort-module-name=kitepdf-compose-viewer_test ]
 
 plugins:
+  # Publishes the JS, Wasm and native code of the module as one Kotlin Archive (KAR).
+  kar-publish: enabled
   abi-check:
     enabled: true
     # Also checks the Android classes against api/android, as the Gradle build did.

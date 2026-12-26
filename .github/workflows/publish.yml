@@ -95,12 +95,9 @@ jobs:
         run: |
           modules="kitepdf kitepdf-core kitepdf-pdf kitepdf-epub kitepdf-hyphenation kitepdf-cbz kitepdf-svg kitepdf-xps \
             kitepdf-javascript kitepdf-media kitepdf-net kitepdf-native-renderer kitepdf-skia-renderer kitepdf-compose-viewer"
-          args=""
           for m in $modules; do
             test -f "$m/module.yaml" || { echo "::error::$m has no module.yaml"; exit 1; }
-            args="$args -m $m"
           done
-          echo "args=$args" >> "$GITHUB_OUTPUT"
           echo "names=$modules" >> "$GITHUB_OUTPUT"
 
       # The publish below needs the release klib of every native platform. Each platform compiles in a call of
@@ -124,20 +121,27 @@ jobs:
           KOTLIN_TOOLCHAIN_SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
           KOTLIN_TOOLCHAIN_SIGNING_KEY_PASSPHRASE: ${{ secrets.SIGNING_KEY_PASSWORD }}
         # shellcheck disable=SC2086
-        run: ./kotlin publish mavenLocal --non-transitive ${{ steps.modules.outputs.args }}
+        run: scripts/publish-local.sh ${{ steps.modules.outputs.names }}
 
       - name: Inspect the built artifacts
         run: python3 scripts/inspect_artifacts.py --version "${{ steps.version.outputs.version }}"
 
-      # The toolchain zips each module on its own and would upload one deployment per module. The
-      # script merges the zips into one, so Central checks the whole release and publishes all of it
-      # or nothing. A dry run builds the same zip, so it tests all but the upload.
+      # kar-publish packs each module as a Kotlin Archive (KAR) and signs it, and the script merges the
+      # zips into one, so Central checks the whole release and publishes all of it or nothing. A dry run
+      # builds the same zip, so it tests all but the upload.
       - name: Build the Maven Central zip
         env:
           KOTLIN_TOOLCHAIN_SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
           KOTLIN_TOOLCHAIN_SIGNING_KEY_PASSPHRASE: ${{ secrets.SIGNING_KEY_PASSWORD }}
         # shellcheck disable=SC2086
         run: scripts/central-zip.sh build/central-bundle.zip ${{ steps.modules.outputs.names }}
+
+      # Every artifact, and in each KAR the klib of every platform that the module.yaml names.
+      - name: Check the Maven Central zip
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        # shellcheck disable=SC2086
+        run: python3 scripts/check-central-zip.py build/central-bundle.zip "$VERSION" ${{ steps.modules.outputs.names }}
 
       - name: List the files in the Maven Central zip
         run: zipinfo -1 build/central-bundle.zip

@@ -211,6 +211,8 @@ test-settings@androidNativeX64:
     freeCompilerArgs: [ -module-name=kitepdf-pdf_test, -Xshort-module-name=kitepdf-pdf_test ]
 
 plugins:
+  # Publishes the JS, Wasm and native code of the module as one Kotlin Archive (KAR).
+  kar-publish: enabled
   version-constant:
     enabled: true
     file: src/io/github/yuroyami/kitepdf/Version.kt

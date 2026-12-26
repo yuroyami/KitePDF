@@ -1,6 +1,7 @@
 modules:
   - build-plugins/abi-check
   - build-plugins/dokka
+  - build-plugins/kar-publish
   - build-plugins/public-corpus
   - build-plugins/version-constant
   - kitepdf
@@ -24,8 +25,10 @@ modules:
   - sample-ios
   - tools/jpx-fixture
 
+# build-plugins/kar-publish is an exact copy of that folder in https://github.com/yuroyami/kar-publish (v0.1.0).
 plugins:
   - //build-plugins/abi-check
   - //build-plugins/dokka
+  - //build-plugins/kar-publish
   - //build-plugins/public-corpus
   - //build-plugins/version-constant
