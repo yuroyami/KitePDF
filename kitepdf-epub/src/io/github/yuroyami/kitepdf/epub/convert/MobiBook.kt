@@ -446,7 +446,8 @@ internal object MobiBook {
             // Flows are written as they are referenced, and may reference more of each other.
             var done = 0
             while (done < flowFiles.size) {
-                val pending = flowFiles.entries.toList().drop(done)
+                // Pairs, not entries: Kotlin/Native refuses an entry of a map that changed since.
+                val pending = flowFiles.map { (n, file) -> n to file }.drop(done)
                 done = flowFiles.size
                 for ((n, file) in pending) {
                     val body = flows.getOrNull(n) ?: continue
