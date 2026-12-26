@@ -896,12 +896,12 @@ public class SvgImage private constructor(
         val placed = compose(origin, fit.matrix)
         if (fit.slice) canvas.pushClip(box(w, h), origin, evenOdd = false)
         try {
+            // The image's unit square has row 0 at v=1, and SVG's y grows down, so the placement
+            // matrix flips y the way a y-down page does.
+            val square = compose(placed, KiteMatrix(iw, 0.0, 0.0, -ih, 0.0, ih))
             // An animated picture draws the frame its player is on.
-            val bitmap = cacheOf(load).animationOf(href, picture)?.currentFrame() ?: picture.bitmap
+            val bitmap = cacheOf(load).animationOf(href, picture)?.currentFrame(square) ?: picture.bitmap
             if (bitmap != null) {
-                // The image's unit square has row 0 at v=1, and SVG's y grows down, so the placement
-                // matrix flips y the way a y-down page does.
-                val square = compose(placed, KiteMatrix(iw, 0.0, 0.0, -ih, 0.0, ih))
                 canvas.drawImage(bitmap.withInterpolate(paint.smoothImages && bitmap.interpolate), square, alpha)
             } else {
                 svg?.let { drawInner(it, placed, alpha, paint, canvas, load, depth, stop) }

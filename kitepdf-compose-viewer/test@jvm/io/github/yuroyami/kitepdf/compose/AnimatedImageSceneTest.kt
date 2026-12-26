@@ -212,4 +212,54 @@ class AnimatedImageSceneTest {
             assertEquals(4, turns, "the page did not play")
         }
     }
+
+    /** A GIF that plays once: eleven red frames of 100 ms, and a green one. */
+    private fun redThenGreen(side: Int): ByteArray {
+        val out = ByteArrayOutputStream()
+        val writer = ImageIO.getImageWritersByFormatName("gif").next()
+        ImageIO.createImageOutputStream(out).use { stream ->
+            writer.output = stream
+            writer.prepareWriteSequence(null)
+            repeat(12) { frame ->
+                val image = BufferedImage(side, side, BufferedImage.TYPE_INT_RGB)
+                image.setRGB(0, 0, side, side, IntArray(side * side) { if (frame < 11) 0xFF0000 else 0x00C800 }, 0, side)
+                writer.writeToSequence(IIOImage(image, null, null), null)
+            }
+            writer.endWriteSequence()
+        }
+        writer.dispose()
+        return out.toByteArray()
+    }
+
+    /** Neither the full size nor the size on the screen fits, so the frames decode while they play (#1453). */
+    @Test
+    fun an_animation_too_large_for_its_memory_plays_to_its_end() = forBothEffectOrders { queued ->
+        for (render in listOf(KiteRenderSpec.Rasterized(), KiteRenderSpec.Vectorized())) {
+            val state = KiteDocViewState(CbzDocument.open(storedZipOf(listOf("001.gif" to redThenGreen(400)))))
+            // Four frames of 200 by 200 pixels.
+            state.animationMemory = 640_000
+            val (scene, driver) = drivenScene(200, 200, queued) {
+                KiteDocView(state, Modifier.fillMaxSize(), layout = KiteDocLayout.Paged(), renderSpec = render)
+            }
+            scene.use {
+                onTestUiThread { state.animateImages = true }
+                driver.pumpUntil { pixels -> pixels.centre(state)?.isRed() == true }
+                val animation = animation(state)
+                var most = 0L
+                driver.pumpUntil { pixels ->
+                    most = maxOf(most, animation.frameBytes)
+                    pixels.centre(state)?.isGreen() == true
+                }
+                assertTrue(most in 160_000L..640_000L, "$most bytes")
+                assertFalse(animation.isPrepared)
+                assertEquals(11, animation.frameIndex)
+                repeat(20) { assertTrue(driver.pumpFrames(1).toComposeImageBitmap().toPixelMap().centre(state)?.isGreen() == true, "the last frame stays") }
+                onTestUiThread { state.animateImages = false }
+                driver.pumpUntilState { animation.frameBytes == 0L }
+                driver.pumpUntil { pixels -> pixels.centre(state)?.isRed() == true }
+            }
+        }
+    }
+
+    private fun animation(state: KiteDocViewState) = onTestUiThread { state.pageAt(0)!!.animations.single() }
 }

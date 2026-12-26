@@ -1554,6 +1554,17 @@ public class KiteDocViewState(
      */
     public var animateImages: Boolean? by mutableStateOf(null)
 
+    /**
+     * The most memory, in bytes, that the decoded frames of one animated image take while it plays
+     * (#1453). One that needs more decodes at the size at which it draws, and one that still needs
+     * more decodes its next frames while it plays. A change counts for the pages that show after it.
+     */
+    public var animationMemory: Long = io.github.yuroyami.kitepdf.core.render.KiteImageAnimation.DEFAULT_MAX_BYTES
+        set(value) {
+            require(value > 0) { "animationMemory must be above 0, not $value" }
+            field = value
+        }
+
     /** What [KiteDocView] read of the platform's reduced-motion setting, written during composition. */
     internal var platformReducedMotion: Boolean by mutableStateOf(false)
 

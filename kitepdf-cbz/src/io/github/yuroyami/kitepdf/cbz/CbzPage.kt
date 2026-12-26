@@ -142,7 +142,7 @@ public class CbzPage internal constructor(
                 KiteMatrix(displayWidth, 0.0, 0.0, -displayHeight, 0.0, displayHeight)
             )
             // An animated scan draws the frame its player is on (#939).
-            canvas.drawImage(animation?.currentFrame() ?: image, ctm)
+            canvas.drawImage(animation?.currentFrame(ctm) ?: image, ctm)
         }
     }
 

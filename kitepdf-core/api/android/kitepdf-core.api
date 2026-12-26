@@ -2887,7 +2887,11 @@ public final class io/github/yuroyami/kitepdf/core/render/KiteGradientSpread : j
 public final class io/github/yuroyami/kitepdf/core/render/KiteImageAnimation {
 	public static final field Companion Lio/github/yuroyami/kitepdf/core/render/KiteImageAnimation$Companion;
 	public static final field DEFAULT_MAX_BYTES J
+	public final fun advanceTo (J)Z
 	public final fun currentFrame ()Lio/github/yuroyami/kitepdf/core/render/KiteImageData;
+	public final fun currentFrame (Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;)Lio/github/yuroyami/kitepdf/core/render/KiteImageData;
+	public final fun decodeAhead (JLkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function0;)Z
+	public static synthetic fun decodeAhead$default (Lio/github/yuroyami/kitepdf/core/render/KiteImageAnimation;JLkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)Z
 	public final fun frameAt (J)I
 	public final fun getFrameBytes ()J
 	public final fun getFrameCount ()I
@@ -2900,6 +2904,7 @@ public final class io/github/yuroyami/kitepdf/core/render/KiteImageAnimation {
 	public final fun prepare (JLkotlin/jvm/functions/Function0;)Z
 	public static synthetic fun prepare$default (Lio/github/yuroyami/kitepdf/core/render/KiteImageAnimation;JILjava/lang/Object;)Z
 	public final fun release ()V
+	public final fun rewind ()V
 	public final fun setFrameIndex (I)V
 }
 

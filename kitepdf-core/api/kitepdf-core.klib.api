@@ -2095,12 +2095,16 @@ final class io.github.yuroyami.kitepdf.core.render/KiteImageAnimation { // io.gi
         final fun <get-frameIndex>(): kotlin/Int // io.github.yuroyami.kitepdf.core.render/KiteImageAnimation.frameIndex.<get-frameIndex>|<get-frameIndex>(){}[0]
         final fun <set-frameIndex>(kotlin/Int) // io.github.yuroyami.kitepdf.core.render/KiteImageAnimation.frameIndex.<set-frameIndex>|<set-frameIndex>(kotlin.Int){}[0]
 
+    final fun advanceTo(kotlin/Long): kotlin/Boolean // io.github.yuroyami.kitepdf.core.render/KiteImageAnimation.advanceTo|advanceTo(kotlin.Long){}[0]
     final fun currentFrame(): io.github.yuroyami.kitepdf.core.render/KiteImageData? // io.github.yuroyami.kitepdf.core.render/KiteImageAnimation.currentFrame|currentFrame(){}[0]
+    final fun currentFrame(io.github.yuroyami.kitecanvas.vector/KiteMatrix): io.github.yuroyami.kitepdf.core.render/KiteImageData? // io.github.yuroyami.kitepdf.core.render/KiteImageAnimation.currentFrame|currentFrame(io.github.yuroyami.kitecanvas.vector.KiteMatrix){}[0]
+    final fun decodeAhead(kotlin/Long = ..., kotlin/Function0<kotlin/Unit>? = ..., kotlin/Function0<kotlin/Boolean>? = ...): kotlin/Boolean // io.github.yuroyami.kitepdf.core.render/KiteImageAnimation.decodeAhead|decodeAhead(kotlin.Long;kotlin.Function0<kotlin.Unit>?;kotlin.Function0<kotlin.Boolean>?){}[0]
     final fun frameAt(kotlin/Long): kotlin/Int // io.github.yuroyami.kitepdf.core.render/KiteImageAnimation.frameAt|frameAt(kotlin.Long){}[0]
     final fun isFinished(kotlin/Long): kotlin/Boolean // io.github.yuroyami.kitepdf.core.render/KiteImageAnimation.isFinished|isFinished(kotlin.Long){}[0]
     final fun prepare(kotlin/Long = ...): kotlin/Boolean // io.github.yuroyami.kitepdf.core.render/KiteImageAnimation.prepare|prepare(kotlin.Long){}[0]
     final fun prepare(kotlin/Long, kotlin/Function0<kotlin/Unit>?): kotlin/Boolean // io.github.yuroyami.kitepdf.core.render/KiteImageAnimation.prepare|prepare(kotlin.Long;kotlin.Function0<kotlin.Unit>?){}[0]
     final fun release() // io.github.yuroyami.kitepdf.core.render/KiteImageAnimation.release|release(){}[0]
+    final fun rewind() // io.github.yuroyami.kitepdf.core.render/KiteImageAnimation.rewind|rewind(){}[0]
 
     final object Companion { // io.github.yuroyami.kitepdf.core.render/KiteImageAnimation.Companion|null[0]
         final const val DEFAULT_MAX_BYTES // io.github.yuroyami.kitepdf.core.render/KiteImageAnimation.Companion.DEFAULT_MAX_BYTES|{}DEFAULT_MAX_BYTES[0]

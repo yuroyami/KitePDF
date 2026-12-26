@@ -120,6 +120,10 @@ of single platforms, such as `kitepdf-iosarm64`, are gone. The `-jvm` and `-andr
 - `KitePage.toWebp`, `toAvif` and `toJxl` make the image of a page as WebP with or without loss, as AVIF and as
   JPEG XL, and `KiteRaster` gains `encodeWebp`, `encodeWebpLossless`, `encodeAvif` and `encodeJxl`. A
   `KiteCancellation` stops them. A script in a book gets a WebP from `toDataURL` and `toBlob` (#1454).
+- An animated image whose frames do not fit into 64 MiB plays in the viewer, where it showed its first frame. Its
+  frames decode at the size at which they draw, and when those do not fit either, the next few decode while it
+  plays. `KiteDocViewState.animationMemory` sets the limit. A player of your own calls
+  `KiteImageAnimation.advanceTo` and `decodeAhead` (#1453).
 
 ### Fixed
 

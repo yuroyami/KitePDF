@@ -877,7 +877,7 @@ A bookmark stays correct after a reflow, so the button also works in a book whos
 
 ## Animated images
 
-An animated GIF, APNG or WebP in a book, and a comic page that is one, plays while its page is in the viewport. The viewer decodes the frames off the main thread, up to 64 MiB of RGBA for each image, and draws the page again only when a frame changes, from bitmaps it already drew when a loop comes round. A page that leaves the viewport goes back to its first frame, and one whose image played all its loops stays on the last frame.
+An animated GIF, APNG or WebP in a book, and a comic page that is one, plays while its page is in the viewport. The viewer decodes the frames off the main thread and draws the page again only when a frame changes, from bitmaps it already drew when a loop comes round. The frames of one image take at most 64 MiB of RGBA. A larger image decodes its frames at the size at which it draws. When those do not fit either, the viewer decodes the next few frames while the image plays, and decodes the file again for each loop. A page that leaves the viewport goes back to its first frame, and one whose image played all its loops stays on the last frame.
 
 An animated [SVG](svg.md#animations) plays too: as a document, in a chapter of a book and in an image of a book. Its time starts when its page first shows, and goes on while the page is out of the viewport, where nothing is drawn. A tap reaches an animation that waits for a click.
 
@@ -885,6 +885,7 @@ An animated [SVG](svg.md#animations) plays too: as a document, in a chapter of a
 state.animateImages = false   // every image shows its first frame, and an SVG has no animations
 state.animateImages = true    // they play, whatever the platform says
 state.animateImages = null    // the default: they play unless the platform asks for less motion
+state.animationMemory = 16L * 1024 * 1024   // the most bytes for the frames of one image
 ```
 
 The default follows the platform's setting for reduced motion: "Remove animations" on Android, Reduce Motion on iOS and macOS, and `prefers-reduced-motion` in a browser. A page rendered outside the viewer, as a thumbnail or by `KitePageRasterizer`, shows the first frame, and an SVG without its animations. `KitePage.animations` lists the animated images of a page, and `KiteImageAnimation` gives their frames to a player of your own. For an SVG, `KitePage.motion` does both.

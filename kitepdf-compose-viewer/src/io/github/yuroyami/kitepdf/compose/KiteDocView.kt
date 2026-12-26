@@ -116,6 +116,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -1191,10 +1193,11 @@ private fun PageSlotContent(
 
 /**
  * Plays the animated images of [page] while its slot is in the viewport (#939). It decodes their
- * frames off the main thread, within [KiteImageAnimation.DEFAULT_MAX_BYTES] each, and moves them
+ * frames off the main thread, within [KiteDocViewState.animationMemory] each, and moves them
  * on the frame clock, so the page draws again only when a frame changes. A page that leaves the
  * viewport goes back to its first frames and starts again when it shows, and one whose images
  * played all their loops stays on their last frames. The frames are dropped when the slot goes.
+ * An animation too large for that decodes ahead while it plays (#1453).
  * A [rasterized] page shows each frame before the next one is due, so a page that takes longer to
  * draw than a frame lasts drops frames, and does not start its bitmap again until none is shown.
  */
@@ -1212,37 +1215,50 @@ private fun AnimatedImages(state: KiteDocViewState, page: KitePage, pageIndex: I
         // below drops what it kept, so the decode is inside the same try as the frames it gives (#1285).
         var decoding: List<KiteImageAnimation> = emptyList()
         try {
-            val animations = withContext(Dispatchers.Default) {
+            suspend fun prepared(from: List<KiteImageAnimation>?): List<KiteImageAnimation> = withContext(Dispatchers.Default) {
                 val job = currentCoroutineContext().job
-                decoding = runCatching { page.animations }.getOrDefault(emptyList())
-                decoding.filter { animation ->
+                (from ?: runCatching { page.animations }.getOrDefault(emptyList()).also { decoding = it }).filter { animation ->
                     // A decode that fails keeps the first frame, and a decode that is stopped ends here.
-                    runCatching { animation.prepare(KiteImageAnimation.DEFAULT_MAX_BYTES) { job.ensureActive() } }.getOrDefault(false)
+                    runCatching { animation.prepare(state.animationMemory) { job.ensureActive() } }.getOrDefault(false)
                         .also { job.ensureActive() }
                 }
             }
+            val whole = prepared(null)
             backOnComposeThread()
+            val animations = decoding
             if (animations.isEmpty()) return@LaunchedEffect
+            // The others decode at the size at which they draw, so the page must have drawn (#1453).
+            var large = animations - whole.toSet()
+            if (large.isNotEmpty()) {
+                snapshotFlow { pageIndex in state.visiblePages && (!waitsForBitmap || state.isDrawn(page)) }.first { it }
+                backOnComposeThread()
+                repeat(2) { withFrameMillis { } }
+                large = large - prepared(large).toSet()
+                backOnComposeThread()
+            }
             while (true) {
                 snapshotFlow { pageIndex in state.visiblePages }.first { it }
-                val start = withFrameMillis { it }
-                var elapsed = 0L
-                while (pageIndex in state.visiblePages) {
-                    var changed = false
-                    for (a in animations) {
-                        val frame = a.frameAt(elapsed)
-                        if (frame != a.frameIndex) { a.frameIndex = frame; changed = true }
+                coroutineScope {
+                    val ahead = large.map { launch { decodeAhead(it, state.animationMemory) } }
+                    val start = withFrameMillis { it }
+                    var elapsed = 0L
+                    while (pageIndex in state.visiblePages) {
+                        var changed = false
+                        for (a in animations) if (a.advanceTo(elapsed)) changed = true
+                        if (changed) state.showAnimationFrames(page, animations)
+                        // Every loop played: the last frames stay until the slot goes. An animation whose
+                        // decode has not begun yet counts as finished too, so its decode must have ended.
+                        if (ahead.all { it.isCompleted } && animations.all { it.isFinished(elapsed) }) awaitCancellation()
+                        if (waitsForBitmap) {
+                            snapshotFlow { !waitsForBitmap || state.isDrawn(page) || pageIndex !in state.visiblePages }.first { it }
+                            backOnComposeThread()
+                        }
+                        elapsed = withFrameMillis { it } - start
                     }
-                    if (changed) state.showAnimationFrames(page, animations)
-                    // Every loop played: the last frames stay until the slot goes.
-                    if (animations.all { it.isFinished(elapsed) }) awaitCancellation()
-                    if (waitsForBitmap) {
-                        snapshotFlow { !waitsForBitmap || state.isDrawn(page) || pageIndex !in state.visiblePages }.first { it }
-                        backOnComposeThread()
-                    }
-                    elapsed = withFrameMillis { it } - start
+                    for (job in ahead) job.cancelAndJoin()
                 }
-                for (a in animations) a.frameIndex = 0
+                backOnComposeThread()
+                for (a in animations) a.rewind()
                 state.showAnimationFrames(page, animations)
             }
         } finally {
@@ -1251,6 +1267,31 @@ private fun AnimatedImages(state: KiteDocViewState, page: KitePage, pageIndex: I
         }
     }
 }
+
+/**
+ * Decodes the frames of [animation] ahead of the one that shows, in [memory] bytes, until it has
+ * played or the caller is cancelled (#1453). The decode waits for the player on a thread of its own.
+ * Where there is one thread only, it stops when the memory is full, and starts again as frames go.
+ */
+private suspend fun decodeAhead(animation: KiteImageAnimation, memory: Long) {
+    withContext(newScriptLane()) {
+        val job = currentCoroutineContext().job
+        while (true) {
+            val plays = runCatching {
+                animation.decodeAhead(memory, { job.ensureActive() }) {
+                    job.ensureActive()
+                    pauseThread()
+                }
+            }.getOrDefault(false)
+            job.ensureActive()
+            if (!plays || animation.isFinished(0)) return@withContext
+            kotlinx.coroutines.delay(AHEAD_POLL_MS)
+        }
+    }
+}
+
+/** How often a target with one thread looks for room to decode more frames. */
+private const val AHEAD_POLL_MS = 50L
 
 /** How often a page waits to see its content back in memory before it plays its animated images (#939). */
 internal const val CONTENT_POLL_MS = 250L

@@ -3488,10 +3488,10 @@ public class EpubPage internal constructor(
                     svg.render(canvas, deviceCtm.concat(m), svgLoader(baseDir), svgPictures(baseDir))
                 }
             } else if (image != null) {
-                val m = KiteMatrix(dw, 0.0, 0.0, dh, x, y)
+                val m = deviceCtm.concat(KiteMatrix(dw, 0.0, 0.0, dh, x, y))
                 // An animated image draws the frame its player is on (#939).
-                val shown = image.animation?.currentFrame() ?: image
-                canvas.drawImage(if (smooth) shown else shown.withInterpolate(false), deviceCtm.concat(m))
+                val shown = image.animation?.currentFrame(m) ?: image
+                canvas.drawImage(if (smooth) shown else shown.withInterpolate(false), m)
             }
         } finally {
             if (cover) canvas.popClip()
