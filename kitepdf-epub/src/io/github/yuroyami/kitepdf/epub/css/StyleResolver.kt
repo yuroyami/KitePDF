@@ -369,6 +369,7 @@ internal class StyleResolver(
             attr("width")?.let(::svgDimension)?.let { offer("width", it, w) }
             attr("height")?.let(::svgDimension)?.let { offer("height", it, w) }
             attr("opacity")?.let { offer("opacity", it, w) }
+            attr("transform")?.let(::svgTransform)?.let { offer("transform", it, w) }
             attr("font-size")?.let { offer("font-size", if (it.toDoubleOrNull() == null) it else "${it}px", w) }
         }
         when (el.tag) {
@@ -474,6 +475,23 @@ internal class StyleResolver(
         val s = v.trim().takeIf { it.isNotEmpty() && !it.endsWith('%') } ?: return null
         val n = s.toDoubleOrNull() ?: return s
         return if (n.isFinite() && n > 0.0) "${n}px" else null
+    }
+
+    /** A `transform` attribute as CSS writes it: units for the numbers, a comma between them, and a rotation about a point in three parts (CSS Transforms 1, 8). */
+    private fun svgTransform(v: String): String? {
+        val out = StringBuilder()
+        for (m in SVG_FUNCTION.findAll(v)) {
+            val n = m.groupValues[2].split(' ', ',', '\t', '\n', '\r').filter { it.isNotEmpty() }
+            if (n.isEmpty() || n.any { it.toDoubleOrNull() == null }) return null
+            when (val name = m.groupValues[1]) {
+                "translate" -> out.append("translate(${n.joinToString(",") { "${it}px" }}) ")
+                "rotate" -> if (n.size == 3) out.append("translate(${n[1]}px,${n[2]}px) rotate(${n[0]}deg) translate(${-n[1].toDouble()}px,${-n[2].toDouble()}px) ")
+                    else out.append("rotate(${n[0]}deg) ")
+                "skewX", "skewY" -> out.append("$name(${n[0]}deg) ")
+                else -> out.append("$name(${n.joinToString(",")}) ")
+            }
+        }
+        return out.trim().toString().ifEmpty { null }
     }
 
     /** Whether a rule declares a `content` before or after what [el] holds. It runs no counter, as [computePseudo] does. */
@@ -649,16 +667,23 @@ internal class StyleResolver(
             val own = winners.filterKeys { it in INHERITED_BY_SVG }
             val above = generateSequence(e.parent) { it.parent }.takeWhile { !it.tag.startsWith('#') }.toList()
             var fontPt = out.fontPt
+            // The font comes from every style sheet, because a heading or an `em` has it from none of the book's (#1463).
+            val face = HashMap<String, String>()
             for ((name, d) in inCascadeOrder(offeredTo(e, above))) {
-                if (name != "font-size") continue
+                if (name != "font-size" && name !in FONT_FACE) continue
                 val value = CustomProperties.substitute(d, variables, svgSubstitution) ?: continue
-                resolveFontSize(value, out.fontPt, out.rootPt)?.let { fontPt = it }
+                if (name == "font-size") resolveFontSize(value, out.fontPt, out.rootPt)?.let { fontPt = it } else face[name] = value
             }
             // The `dir` of HTML is the direction of the text in the figure too.
             val dir = e.attrs["dir"]?.trim()?.lowercase()?.takeIf { it == "rtl" || it == "ltr" }
             val rootPt = if (above.isEmpty() && !e.tag.startsWith('#')) fontPt else out.rootPt
-            if (own.isNotEmpty() || dir != null || variables !== out.variables || fontPt != out.fontPt || rootPt != out.rootPt) {
+            if (own.isNotEmpty() || face.isNotEmpty() || dir != null || variables !== out.variables || fontPt != out.fontPt || rootPt != out.rootPt) {
                 val next = HashMap(out.properties)
+                for ((name, value) in face) when (value.trim().lowercase()) {
+                    "inherit", "unset" -> Unit
+                    "initial" -> next.remove(name)
+                    else -> next[name] = value
+                }
                 for ((name, d) in own) {
                     // A declaration whose variable has no value is unset, so the property inherits (CSS Variables 1, 3.1).
                     val value = CustomProperties.substitute(d.value, variables, svgSubstitution) ?: continue
@@ -2324,10 +2349,15 @@ internal class StyleResolver(
         /** What `marker` sets (SVG 2, 13.7.1). */
         val MARKER_LONGHANDS = listOf("marker-start", "marker-mid", "marker-end")
 
-        /** What the layout applies to the outermost `svg` as a box, so the SVG must not apply it again. */
+        /** What an SVG inherits of the font besides its size. */
+        val FONT_FACE = setOf("font-family", "font-weight", "font-style")
+        private val SVG_FUNCTION = Regex("(translate|scale|rotate|skewX|skewY|matrix)\\s*\\(([^)]*)\\)")
+
         const val VISIBLE = "visible"
         val OVERFLOWS = setOf(VISIBLE, "hidden", "clip", "scroll", "auto", "overlay", "inherit", "initial", "unset")
-        val BOX_PROPERTIES = setOf("display", "visibility", "opacity", "transform", "clip-path", "mask", "filter")
+
+        /** What the layout applies to the outermost `svg` as a box, so the SVG must not apply it again. */
+        val BOX_PROPERTIES = setOf("display", "visibility", "opacity", "transform")
 
         private val QUOTE_KEYWORDS = linkedMapOf(
             "open-quote" to ContentPart.OpenQuote, "close-quote" to ContentPart.CloseQuote,

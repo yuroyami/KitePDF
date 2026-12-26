@@ -75,4 +75,16 @@ class TableLimitsTest {
             assertEquals(150.0, layoutOf(html, "table{border-spacing:0} td{padding:0}").byId("f").borderBoxWidth, 0.1, "the float: $style")
         }
     }
+
+    /** The sizes of a table are of its border box (HTML, 15.3.8; #1462). */
+    @Test
+    fun a_table_counts_its_border_and_padding_in_its_size() {
+        val frame = "border:3pt solid;padding:6pt"
+        for (style in listOf("width:150pt;$frame", "max-width:150pt;$frame", "width:50%;$frame", "table-layout:fixed;width:150pt;$frame", "float:left;width:150pt;$frame", "border-collapse:collapse;width:150pt;border:6pt solid")) {
+            assertWidth(150.0, style, words)
+        }
+        assertWidth(225.0, "min-width:225pt;$frame", "one")
+        assertWidth(168.0, "box-sizing:content-box;width:150pt;$frame", words)
+        assertEquals(150.0, box("""<table id="t" width="200" style="$frame"><tr><td>$words</td></tr></table>""").borderBoxWidth, 0.1, "the attribute")
+    }
 }

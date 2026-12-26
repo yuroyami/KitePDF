@@ -3327,8 +3327,9 @@ public class EpubPage internal constructor(
 
     /** Paints a picture of a line with its lower left corner at ([left], [bottom]), as a group when its opacity is below 1 (CSS Color 4, 3.2; #1414). */
     private fun paintLineImage(
-        page: PageRender, im: PlacedImage, canvas: KiteCanvas, ctm: KiteMatrix, left: Double, bottom: Double, cancellation: KiteCancellation?,
+        page: PageRender, im: PlacedImage, canvas: KiteCanvas, outer: KiteMatrix, left: Double, bottom: Double, cancellation: KiteCancellation?,
     ) {
+        val ctm = lineTransform(page, im, left, bottom)?.let(outer::concat) ?: outer
         val group = im.opacity < 1.0
         if (group) {
             canvas.beginTransparencyGroup(
@@ -3416,6 +3417,18 @@ public class EpubPage internal constructor(
         val h = box.borderBoxHeight
         val (ox, oy) = box.style.transformOrigin
         return transformMatrix(functions, w, h, page.margin + box.x + ox.resolve(w), displayY(page, box.y) + oy.resolve(h))
+    }
+
+    /** The `transform` of a picture of a line in the page space, about the origin in its border box. Null as in [displayTransform]. */
+    private fun lineTransform(page: PageRender, im: PlacedImage, left: Double, bottom: Double): KiteMatrix? {
+        val style = im.moved ?: return null
+        if (page.vertical) return null
+        val x = left - style.paddingLeftPt - style.borderLeft.effective
+        val y = displayHeight - bottom - im.height - style.paddingTopPt - style.borderTop.effective
+        val w = im.width + style.paddingLeftPt + style.paddingRightPt + style.borderLeft.effective + style.borderRight.effective
+        val h = im.height + style.paddingTopPt + style.paddingBottomPt + style.borderTop.effective + style.borderBottom.effective
+        val (ox, oy) = style.transformOrigin
+        return yUpMatrix(transformMatrix(style.transform.orEmpty(), w, h, x + ox.resolve(w), y + oy.resolve(h)))
     }
 
     /** [m], a matrix of the display space with y down, as the same motion of the page space with y up. */

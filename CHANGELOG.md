@@ -141,6 +141,9 @@ of single platforms, such as `kitepdf-iosarm64`, are gone. The `-jvm` and `-andr
 
 - A new EPUB keeps an ISBN given in `identifiers`. The identifier of the book took its place (#1442).
 - A Kindle book keeps a style sheet that another one imports (#1442).
+- A table of a book counts its border and padding in its `width`, `max-width` and `min-width`, as browsers do (#1462).
+- An inline SVG of a book moves once by its `transform`, also in a line of text, takes `clip-path`, `mask` and `filter`
+  from a style sheet, and draws its text in the font around it (#1463).
 - Text after a `<` that nobody escaped, as in `x<5` or `I <3 you`, is no longer lost in an EPUB, an HTML page or
   another format in markup (#1412).
 - A CBT comic made with `tar -c .` shows its metadata (#1374).

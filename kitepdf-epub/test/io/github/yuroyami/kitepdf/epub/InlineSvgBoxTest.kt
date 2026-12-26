@@ -1,8 +1,11 @@
 package io.github.yuroyami.kitepdf.epub
 
 import io.github.yuroyami.kitecanvas.vector.KiteMatrix
+import io.github.yuroyami.kitepdf.core.font.KiteFontFamily
+import io.github.yuroyami.kitepdf.core.font.FontSpec
 import io.github.yuroyami.kitepdf.core.render.KiteRaster
 import io.github.yuroyami.kitepdf.core.render.KiteRasterCanvas
+import io.github.yuroyami.kitepdf.core.render.RecordingCanvas
 import io.github.yuroyami.kitepdf.core.render.RgbColor
 import kotlin.math.abs
 import kotlin.test.Test
@@ -170,6 +173,57 @@ class InlineSvgBoxTest {
         val page = page("<style>html{font-size:30px}</style><div style='font-size:40px'><img src='art.svg' alt=''/></div>", listOf(file))
         assertEquals(0..15, page.inkAcross(3))
         assertEquals(0..15, page.inkDown(3))
+    }
+
+    /** What a style or the attribute transforms is the box of the svg, once, about its middle (#1463). The places are Chromium's. */
+    @Test
+    fun a_transform_moves_the_box_once() {
+        for ((what, body) in listOf(
+            "a rule" to "<style>.m{transform:translate(20px,0)}</style>${svg("class='m'", square)}",
+            "a style" to svg("style='transform:translate(20px,0)'", square),
+            "the attribute" to svg("transform='translate(20 0)'", square),
+            "beside text" to "<div style='font-size:0;line-height:0'>${svg("style='transform:translate(20px,0);display:inline'", square)}</div>",
+        )) assertEquals(20..59, page(body).inkAcross(20), what)
+        val half = "<rect width='20' height='40' fill='red'/>"
+        for ((what, attrs) in listOf("a style" to "style='transform:rotate(90deg)'", "the attribute" to "transform='rotate(90)'")) {
+            val page = page(svg(attrs, half))
+            assertEquals(0..39, page.inkAcross(10), what)
+            assertEquals(0..19, page.inkDown(20), what)
+        }
+    }
+
+    @Test
+    fun a_rule_clips_masks_and_filters_the_svg() {
+        val clip = "<clipPath id='c'><rect width='20' height='40'/></clipPath>"
+        val mask = "<mask id='m'><rect width='20' height='40' fill='white'/></mask>"
+        assertEquals(0..19, page("<style>svg{clip-path:url(#c)}</style>${svg("", clip + square)}").inkAcross(20), "clip-path")
+        assertEquals(0..19, page("<style>svg{mask:url(#m)}</style>${svg("", mask + square)}").inkAcross(20), "mask")
+        page("<style>svg{filter:grayscale(1)}</style>${svg("", square)}").assertPixel(0x363636, 20, 20, "filter")
+        // The region of the filter counts from the box of the svg, not from what it draws.
+        val offset = "<filter id='f'><feOffset dx='10'/></filter><rect width='20' height='40' fill='red'/>"
+        assertEquals(10..29, page("<style>svg{filter:url(#f)}</style>${svg("", offset)}").inkAcross(20), "a filter that moves")
+    }
+
+    /** `display` is no presentation attribute of an outermost svg, which Chromium shows, but its style is. */
+    @Test
+    fun the_display_attribute_of_an_svg_says_nothing() {
+        assertEquals(0..39, page(svg("display='none'", square)).inkAcross(20))
+        assertEquals(null, page(svg("style='display:none'", square) + "<p>.</p>").inkDown(38))
+    }
+
+    @Test
+    fun a_text_in_an_svg_has_the_font_around_it() {
+        fun font(around: String, attrs: String = ""): FontSpec {
+            val canvas = RecordingCanvas()
+            EpubDocument.open(EpubFixtures.epub(around.replace("%", svg(attrs, "<text y='20'>AB</text>")))).pages[0].renderTo(canvas)
+            return canvas.calls.filterIsInstance<RecordingCanvas.Call.Glyphs>().single().fontSpec
+        }
+        val plain = font("<div>%</div>")
+        assertTrue(!plain.bold && !plain.italic, "$plain")
+        val styled = font("<div style='font:italic bold 20px monospace'>%</div>")
+        assertTrue(styled.bold && styled.italic && styled.family == KiteFontFamily.Monospace, "$styled")
+        assertTrue(font("<h1>%</h1>").bold, "a heading")
+        assertTrue(!font("<h1>%</h1>", "font-weight='normal'").bold, "the svg's own weight")
     }
 
     private companion object {

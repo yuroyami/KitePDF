@@ -656,7 +656,7 @@ internal class KindleBook(private val book: EpubBook, private val contents: Book
         private val CHANGES = setOf("transform", "style", "class", "clip-path", "mask", "filter", "opacity", "display", "visibility", "preserveAspectRatio")
 
         /** The properties that say nothing about the box of a drawing. */
-        private val SVG_ONLY = StyleResolver.SVG_PROPERTIES - StyleResolver.BOX_PROPERTIES - setOf("transform-origin", "mix-blend-mode", "isolation")
+        private val SVG_ONLY = KindleStyles.INSIDE
 
         /** The pictures that go into the file as they are. */
         private val IMAGES = setOf("image/jpeg", "image/png", "image/gif")

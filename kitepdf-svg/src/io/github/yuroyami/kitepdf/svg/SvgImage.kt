@@ -124,6 +124,16 @@ public class SvgImage private constructor(
     private var boxOpacity: Double? = null
         get() = if (siblings == null) null else field ?: SvgStyles.alphaValue(styleOrAttr(root, "opacity"))
 
+    /** The transform that the document gives that box, as [boxOpacity] is its opacity (#1463). */
+    private var boxTransform: KiteMatrix? = null
+        get() = if (siblings == null) null else field ?: transformOf(root, resolvePaint(root, rootPaint, container = true), 0)
+
+    /** What [m], the transform of the outermost `<svg>`, still has to do inside the box that the document transforms. */
+    private fun insideBox(m: KiteMatrix?): KiteMatrix? {
+        val box = boxTransform ?: return m
+        return if (m == box) null else box.invert()?.concat(m ?: KiteMatrix.IDENTITY)
+    }
+
     /**
      * Whether what lies outside the viewport shows, which it does for an outermost `<svg>` of a document with
      * `overflow: visible` (CSS Overflow 3, 3; SVG 2, 14.3.3). A file of its own fills its page.
@@ -172,7 +182,7 @@ public class SvgImage private constructor(
     internal fun over(copy: KiteXmlNode.Element, hostStyle: ((KiteXmlNode.Element) -> String?)?): SvgImage {
         val box = copy.attrs["viewbox"]?.let(::numbers)?.takeIf { it.size >= 4 && it.all(Double::isFinite) }?.copyOf(4)
         return SvgImage(copy, width, height, hasIntrinsicSize, box ?: viewBox, hostStyle, images, live = true, siblings, inherited, pictures)
-            .also { it.boxOpacity = boxOpacity }
+            .also { it.boxOpacity = boxOpacity; it.boxTransform = boxTransform }
     }
 
     /** The element of this SVG with [id]. [find] looks in the others of the document too. */
@@ -456,10 +466,11 @@ public class SvgImage private constructor(
         if (depth > MAX_DEPTH) return                       // a backstop under the cycle check of drawUse
         if (stop is RenderBudget && !stop.take()) return
         val scope = scopeUnder(el, parent)
-        if (isDisplayNone(el, scope)) return
+        // A document has no box for an svg that its styles do not display, and the attribute says nothing there (SVG 2, 14.6).
+        if (isDisplayNone(el, scope) && !(el === root && siblings != null)) return
         val container = el.tag.lowercase() in CONTAINERS
         val resolved = resolvePaint(el, parent, container)
-        val ctm = transformOf(el, resolved, depth)?.let { compose(parentCtm, it) } ?: parentCtm
+        val ctm = transformOf(el, resolved, depth).let { if (el === root) insideBox(it) else it }?.let { compose(parentCtm, it) } ?: parentCtm
         // SVG 1.1, 14.5: a container's opacity composites its children once, as
         // one offscreen group, so where two of its shapes overlap no darker seam
         // shows (#91). A single shape's own opacity stays a per-paint alpha, unless
@@ -1567,8 +1578,14 @@ public class SvgImage private constructor(
      * The object bounding box of [el], [minX, minY, maxX, maxY] in its own user space, or null when it
      * has no area (SVG 2, 8.10). [paint] is the element's own.
      */
-    private fun boundsOfElement(el: KiteXmlNode.Element, paint: Paint, load: Resources): DoubleArray? =
-        extentOf(el, paint, load, 0, intArrayOf(MAX_RENDER_ELEMENTS))?.takeIf { it[2] > it[0] && it[3] > it[1] }
+    private fun boundsOfElement(el: KiteXmlNode.Element, paint: Paint, load: Resources): DoubleArray? {
+        // The outermost svg of a document counts as a box of its page (CSS Masking 1, 6.4; Filter Effects 1, 8; #1463).
+        if (el === root && siblings != null && width > 0 && height > 0) {
+            val back = (rootFit() ?: KiteMatrix.IDENTITY).invert() ?: return null
+            return doubleArrayOf(back.e, back.f, back.a * width + back.e, back.d * height + back.f)
+        }
+        return extentOf(el, paint, load, 0, intArrayOf(MAX_RENDER_ELEMENTS))?.takeIf { it[2] > it[0] && it[3] > it[1] }
+    }
 
     /**
      * The box of [el]'s geometry, also one of no width or height, which still counts in the box of a

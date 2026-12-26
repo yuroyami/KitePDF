@@ -81,7 +81,7 @@ internal object UaStylesheet {
         style{display:none}
         sub{font-size:0.83em;vertical-align:sub}
         sup{font-size:0.83em;vertical-align:super}
-        table{display:table}
+        table{display:table;box-sizing:border-box}
         thead,tbody,tfoot,table > tr{vertical-align:middle}
         tr,td,th{vertical-align:inherit}
         tbody{display:table-row-group}

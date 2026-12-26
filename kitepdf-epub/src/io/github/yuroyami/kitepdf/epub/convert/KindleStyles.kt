@@ -36,15 +36,12 @@ internal class KindleStyles(private val book: EpubBook) {
         if (twins.size == drawings.size) {
             val resolver = StyleResolver(rulesOf(home, doc), ROOT_FONT, PAGE_WIDTH, refHeightPt = PAGE_HEIGHT)
             for ((drawing, twin) in drawings.zip(twins)) {
-                boxes[drawing] = resolver.boxOf(twin).let { (declared, named) -> Box(declared, named, drawing["style"]) }
+                boxes[drawing] = resolver.boxOf(twin).let { (declared, named) -> Box(declared, named, drawing["style"]?.let { styleOf(it) { name -> name !in INSIDE } }) }
                 val parts = listOf(drawing) + drawing.descendants()
                 val others = withDescendants(twin)
                 if (parts.size != others.size) continue
                 // What the `img` in its place does already, such as a transform, must not happen inside it again.
-                drawing["style"]?.let { own ->
-                    val kept = CssParser.parse("*{$own}", Origin.INLINE).flatMap { it.declarations }.filter { it.property !in StyleResolver.BOX_PROPERTIES }
-                    drawing["style"] = kept.joinToString("; ") { "${it.property}: ${it.value}" + if (it.important) " !important" else "" }.ifEmpty { null }
-                }
+                drawing["style"]?.let { own -> drawing["style"] = styleOf(own) { it in INSIDE || it == "overflow" || it.startsWith("--") } }
                 val host = resolver.liveSvgHost(twin)
                 for ((part, other) in parts.zip(others)) {
                     val font = if (part === drawing && host.font.size != ROOT_FONT / POINTS) "font-size: ${host.font.size}px" else null
@@ -56,6 +53,10 @@ internal class KindleStyles(private val book: EpubBook) {
         share(drawings)
         return boxes
     }
+
+    /** The declarations of [style] whose property [keep] takes. */
+    private fun styleOf(style: String, keep: (String) -> Boolean): String? = CssParser.parse("*{$style}", Origin.INLINE).flatMap { it.declarations }
+        .filter { keep(it.property) }.joinToString(";") { "${it.property}:${it.value}" + if (it.important) " !important" else "" }.ifEmpty { null }
 
     /** Copies into each drawing the elements of other drawings that it names. */
     private fun share(drawings: List<XmlElement>) {
@@ -130,6 +131,9 @@ internal class KindleStyles(private val book: EpubBook) {
 
         /** The most elements that one drawing takes from others. */
         private const val MAX_SHARED = 1000
+        /** The properties that a drawing applies inside itself. The others are of its box, which is the one of the `img`. */
+        val INSIDE = StyleResolver.SVG_PROPERTIES - StyleResolver.BOX_PROPERTIES - setOf("transform-origin", "mix-blend-mode")
+
         private val LOCAL_URL = Regex("""url\(\s*["']?#([^"')\s]+)""")
 
         /** Whether [link] names a style sheet that applies without a choice of the reader. */
