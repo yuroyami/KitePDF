@@ -1472,12 +1472,14 @@ public class PageRenderer(
      * holds under it (ISO 32000-1, 11.3.5, 11.4.5 and 11.6.4.3), and most canvases can read that
      * in a raster but not in a layer (#1340). [content] paints once, and the result lands in the
      * group's own alpha and blend mode. Returns false, having drawn nothing, when the canvas
-     * has no raster steps, and inside a knockout group, where the group is one of its objects.
+     * has no raster steps or would work below its full resolution to save memory, which blurs the
+     * group, and inside a knockout group, where the group is one of its objects.
      */
     private fun compositeAlone(form: FormContent, content: () -> Unit): Boolean {
         val host = canvas
         if (host is KnockoutCanvas) return false
         return host.rasterStep(form.bbox, form.ctm) { scope ->
+            if (areaScale(scope.toPixels) < areaScale(form.ctm) * FULL_RESOLUTION) return@rasterStep false
             scope.draw(scope.render(null, content), form.alpha, form.blendMode)
             true
         }
@@ -3785,6 +3787,12 @@ public class PageRenderer(
          * pixels. Past it the group paints as a layer.
          */
         const val KNOCKOUT_PIXEL_BUDGET = 100_000_000L
+
+        /** How much of the pixels of a box a raster step must have to count as sharp; a little less than 1 for rounding. */
+        const val FULL_RESOLUTION = 0.98
+
+        /** How many times larger [m] makes an area. */
+        fun areaScale(m: KiteMatrix): Double = kotlin.math.abs(m.a * m.d - m.b * m.c)
 
         /** The operators that paint an elementary object (ISO 32000-1, 11.4.6). */
         val PAINTING_OPERATORS = setOf("S", "s", "f", "F", "f*", "B", "B*", "b", "b*", "Tj", "'", "\"", "TJ", "Do", "sh", "BI")
