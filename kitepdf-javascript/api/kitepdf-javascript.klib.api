@@ -83,6 +83,7 @@ final class io.github.yuroyami.kitepdf.javascript/KiteJsScriptEngine : io.github
     final fun defineFunction(kotlin/String, kotlin/Function1<kotlin.collections/List<kotlin/Any?>, kotlin/Any?>) // io.github.yuroyami.kitepdf.javascript/KiteJsScriptEngine.defineFunction|defineFunction(kotlin.String;kotlin.Function1<kotlin.collections.List<kotlin.Any?>,kotlin.Any?>){}[0]
     final fun defineValue(kotlin/String, kotlin/Any?) // io.github.yuroyami.kitepdf.javascript/KiteJsScriptEngine.defineValue|defineValue(kotlin.String;kotlin.Any?){}[0]
     final fun evaluate(kotlin/String, kotlin/String): kotlin/String? // io.github.yuroyami.kitepdf.javascript/KiteJsScriptEngine.evaluate|evaluate(kotlin.String;kotlin.String){}[0]
+    final fun takeRejections(): kotlin.collections/List<io.github.yuroyami.kitepdf.core.script/KiteScriptError> // io.github.yuroyami.kitepdf.javascript/KiteJsScriptEngine.takeRejections|takeRejections(){}[0]
     final suspend fun evaluatePausing(kotlin/String, kotlin/String): kotlin/String? // io.github.yuroyami.kitepdf.javascript/KiteJsScriptEngine.evaluatePausing|evaluatePausing(kotlin.String;kotlin.String){}[0]
 
     final object Companion { // io.github.yuroyami.kitepdf.javascript/KiteJsScriptEngine.Companion|null[0]

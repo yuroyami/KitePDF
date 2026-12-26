@@ -930,6 +930,9 @@ public class EpubScriptSession(
         /** True once a promise was rejected with no handler, until the window hears of it (#1267). */
         private var rejections = false
 
+        /** What the engine saw promises rejected with that the DOM did not see, until the DOM takes them. */
+        private var unseen: List<Any?> = emptyList()
+
         /** The promise that a script of the markup ended with, while the DOM takes it. */
         private var result: Any? = null
 
@@ -939,7 +942,8 @@ public class EpubScriptSession(
          * waits for the next pump.
          */
         private suspend fun tellRejections() {
-            if (!rejections) return
+            unseen = if (usable) engine.takeRejections().map { it.value } else emptyList()
+            if (!rejections && unseen.isEmpty()) return
             rejections = false
             var answer = call("rejection") { engine.evaluatePausing("__kite_rejections()", "rejection") }
             while (answer == MORE) answer = call("rejection") { engine.evaluatePausing("__kite_step()", "rejection") }
@@ -1410,6 +1414,7 @@ public class EpubScriptSession(
             def("console") { args -> onConsole(string(args, 0), string(args, 1)); null }
             // What the script that the host just ran threw, and its name, message, file, line and column (#1281).
             def("rejected") { rejections = true; null }
+            def("unseenRejections") { unseen.also { unseen = emptyList() } }
             def("result") { result }
             def("thrown") { thrown?.value }
             def("thrownAt") { thrown?.let { listOf(it.name, it.message, it.fileName, it.lineNumber, it.columnNumber, it.value == null) } }

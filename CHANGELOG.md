@@ -135,6 +135,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `SyntaxError` (#1459).
 - A script engine frees the memory of a large compiled script when it stops keeping it, without waiting for the
   garbage collector (#1461).
+- A promise that is rejected and that no handler takes is in the `failures` of the runner, for a PDF and for a
+  book, also when an `async` function made it and the script dropped it. A book gets `unhandledrejection` for it.
+  `KiteScriptEngine.takeRejections` tells it to another host (#1267).
 
 ### Changed
 

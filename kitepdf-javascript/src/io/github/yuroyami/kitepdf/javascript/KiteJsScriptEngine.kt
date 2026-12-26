@@ -65,6 +65,9 @@ public class KiteJsScriptEngine(
         shared
     }
 
+    /** The reasons of the rejections that no handler took, until [takeRejections] asks. */
+    private val rejections = ArrayList<JsValue>()
+
     private val js = KiteJs(ENGINE) {
         this.instructionBudget = this@KiteJsScriptEngine.instructionBudget
         this.sealBuiltins = sealBuiltins
@@ -73,6 +76,7 @@ public class KiteJsScriptEngine(
         // A document cannot take the app's memory: past the limit its allocation fails and the call throws.
         memoryLimit = memoryLimitBytes
         maxStackSize = maxStackBytes
+        onUnhandledRejection = { reason -> rejections.add(reason) }
     }
 
     override fun evaluate(source: String, name: String): String? = guarded(name) {
@@ -89,6 +93,21 @@ public class KiteJsScriptEngine(
         if (value.isNullish) return null
         // Any object can call itself so. Whoever asks for a promise calls the built-in then on it.
         return value.asString().also { if (it == PROMISE_TEXT) lastPromise = value }
+    }
+
+    override fun takeRejections(): List<KiteScriptError> {
+        if (rejections.isEmpty()) return emptyList()
+        // Reading a reason can run a getter of the script, which can reject again: that one waits for the next call.
+        val reasons = rejections.toList()
+        rejections.clear()
+        return reasons.map { reason ->
+            val error = try {
+                JsError.from(reason)
+            } catch (_: JsEngineError) {
+                null
+            }
+            KiteScriptError(if (reason.asObjectOrNull() == null) "" else error?.name ?: "Error", error?.errorMessage.orEmpty(), value = reason)
+        }
     }
 
     /** On the web, with WebAssembly stack switching, a long script pauses about once a frame (#489). */

@@ -78,4 +78,24 @@ class PdfScriptRunnerTest {
         )
         assertEquals(listOf("caught", "done"), printed)
     }
+
+    /** One that a script drops in the middle, or in a timer, is listed too (#1267). */
+    @Test
+    fun a_rejected_promise_that_a_document_script_drops_is_listed(): TestResult = scriptTest {
+        val doc = PdfDocument.open(
+            pdf(
+                listOf(
+                    "a" to "Promise.reject(new Error('r1')); (async function () { null.x; })(); console.println('end');",
+                    "b" to "var p = Promise.reject(2); p.catch(function () { console.println('caught'); }); Promise.reject('text'); var o = 1;",
+                ),
+            ),
+        )
+        val printed = ArrayList<String>()
+        val failures = PdfScriptRunner(doc, onConsole = { printed += it }).use { it.runDocumentScripts() }
+        assertEquals(
+            listOf("Error: r1", "TypeError: cannot read property 'x' of null", "text").map { "unhandled rejection: $it" },
+            failures.map { it.message },
+        )
+        assertEquals(listOf("end", "caught"), printed)
+    }
 }

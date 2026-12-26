@@ -255,7 +255,6 @@ public class PdfScriptRunner(
         ),
     ).also { host ->
         host.clock = { now() }
-        host.rejected = { recordFailure(KiteScriptException("unhandled rejection: $it")) }
         host.valueChanged = ::noteChange
         host.timersChanged = { timerLock.withLock { timerListeners.toList() }.forEach { it() } }
     }
@@ -1106,7 +1105,7 @@ public class PdfScriptRunner(
         }
         evaluationDepth++
         return try {
-            val answer = if (pausing) {
+            if (pausing) {
                 pausedRuns++
                 try {
                     engine.evaluatePausing(source, name)
@@ -1116,18 +1115,16 @@ public class PdfScriptRunner(
             } else {
                 engine.evaluate(source, name)
             }
-            host.result = engine.lastPromise
-            try {
-                if (host.result != null) engine.evaluate("__kiteWatchResult()", name)
-            } finally {
-                host.result = null
-            }
-            answer
         } catch (e: KiteScriptException) {
             recordFailure(e)
             null
         } finally {
             evaluationDepth--
+            // A promise that a script rejected and that nothing handles, as that of an async function that failed (#1267).
+            if (outermost) for (error in engine.takeRejections()) {
+                val text = if (error.name.isEmpty()) error.message else "${error.name}: ${error.message}"
+                recordFailure(KiteScriptException("unhandled rejection: $text", null, error))
+            }
             if (outermost) documentSpent += (now() - documentEventStartedAt).coerceAtLeast(0)
         }
     }

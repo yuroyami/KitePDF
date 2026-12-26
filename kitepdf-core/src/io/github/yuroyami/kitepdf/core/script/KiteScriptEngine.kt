@@ -38,6 +38,15 @@ public interface KiteScriptEngine : AutoCloseable {
     public val lastPromise: Any? get() = null
 
     /**
+     * What promises were rejected with that no handler took by the time the promise jobs of the
+     * call that rejected them had run, the oldest first (HTML, 8.1.4.7), and forgets them. Each
+     * error holds the reason as its [KiteScriptError.value], and an empty name for a reason that
+     * is no object. The host asks after each call that runs a document's code, so that an `async`
+     * function that failed does not look like one that worked. The default knows of none.
+     */
+    public fun takeRejections(): List<KiteScriptError> = emptyList()
+
+    /**
      * Makes [function] callable from scripts under [name], which may be a dotted
      * path such as `app.alert`: missing objects on the way are created. Arguments
      * arrive as Kotlin values (String, Double, Boolean, List, Map or null), and

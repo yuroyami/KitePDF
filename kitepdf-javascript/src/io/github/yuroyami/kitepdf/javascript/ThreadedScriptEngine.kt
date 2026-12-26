@@ -1,6 +1,7 @@
 package io.github.yuroyami.kitepdf.javascript
 
 import io.github.yuroyami.kitepdf.core.script.KiteScriptEngine
+import io.github.yuroyami.kitepdf.core.script.KiteScriptError
 
 /**
  * An engine opened on [thread] and called there, whichever thread calls it (#498).
@@ -29,6 +30,8 @@ internal class ThreadedScriptEngine(
 
     /** Read between two calls, as every call here waits for its answer. */
     override val lastPromise: Any? get() = engine.lastPromise
+
+    override fun takeRejections(): List<KiteScriptError> = thread.call { engine.takeRejections() }
 
     override fun defineFunction(name: String, function: (List<Any?>) -> Any?): Unit =
         thread.call { engine.defineFunction(name, function) }

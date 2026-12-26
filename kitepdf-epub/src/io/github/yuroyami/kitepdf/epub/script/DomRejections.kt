@@ -4,10 +4,11 @@ package io.github.yuroyami.kitepdf.epub.script
  * The part of [DOM_PRELUDE] that tells the window and the host of a promise that was rejected with
  * no handler to take it (HTML, 8.1.4.7; #1267).
  *
- * The engine does not say which promises those are, so this DOM watches the ones it sees: what
- * `then`, `catch`, `finally` and the functions of `Promise` answer, what a callback or a script
- * ends with, and what the DOM itself makes. A promise of an `async` function or of `new Promise`
- * that a script drops without any of these goes unseen.
+ * The event needs the promise, and an engine tells only the reason, so this DOM watches the
+ * promises it sees: what `then`, `catch`, `finally` and the functions of `Promise` answer, what a
+ * callback or a script ends with, and what the DOM itself makes. For one of an `async` function or
+ * of `new Promise` that a script drops without any of these, the engine gives the reason, and the
+ * event has a promise of its own that is rejected with it.
  */
 internal const val DOM_PRELUDE_REJECTIONS: String = """/* ---- unhandled rejections, of HTML 8.1.4.7 (#1267) ---- */
 
@@ -22,6 +23,8 @@ var promiseStates = new WeakMap();
 var unhandled = [];
 /* True while the window hears of them, when one more waits for a task of its own. */
 var tellingRejections = false;
+/* The state of the promise that the last script of the markup ended with, until the window heard of the rejections after it. */
+var ended = null;
 /* True while this DOM itself takes a promise's outcome, which handles nothing. */
 var watching = false;
 function promiseState(p) {
@@ -62,6 +65,17 @@ function rejectionEvent(type, promise, reason, cancelable) {
   trustEvent(event);
   return event;
 }
+/* The state of a promise that the engine saw rejected with [reason] and this DOM did not see: another
+   one stands for it. */
+function unseenRejection(reason) {
+  var p = new Promise(function (resolve, reject) { reject(reason); });
+  watching = true;
+  try { PromiseThen(p, undefined, function () {}); } finally { watching = false; }
+  var s = promiseState(p);
+  s.promise = p;
+  s.reason = reason;
+  return s;
+}
 /* Tells the window, the console and the host of each promise that still has no handler. The host
    lists it whether or not the book handles the event, which keeps it out of the console alone. */
 function* rejectionSteps() {
@@ -69,6 +83,13 @@ function* rejectionSteps() {
   unhandled = [];
   tellingRejections = true;
   try {
+    var unseen = K.unseenRejections();
+    for (var u = 0; u < unseen.length; u++) {
+      // The engine told of the promise that the script ended with before this DOM took it.
+      if (ended !== null && !ended.handled && ended.promise !== null && ended.reason === unseen[u]) ended = null;
+      else ArrayPush(list, unseenRejection(unseen[u]));
+    }
+    ended = null;
     for (var i = 0; i < list.length; i++) {
       var s = list[i], p = s.promise, text;
       s.promise = null;
@@ -84,7 +105,10 @@ function* rejectionSteps() {
 }
 hostEntry('__kite_rejections', function () { return begin(rejectionSteps()); });
 /* The promise that a script of the markup ended with. */
-hostEntry('__kite_result', function () { tracked(K.result()); });
+hostEntry('__kite_result', function () {
+  var p = tracked(K.result());
+  ended = promiseState(p);
+});
 
 function replacePromiseMethod(owner, name, fn, count) {
   ObjectDefineProperty(fn, 'name', { __proto__: null, value: name, configurable: true });

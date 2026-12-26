@@ -23,6 +23,35 @@ class UnhandledRejectionTest {
         assertEquals(listOf("unhandled rejection: Error: r1", "unhandled rejection: TypeError: cannot read property 'x' of null"), failures)
     }
 
+    /** The promise of an async function in the middle of a script, which nothing but the engine sees. */
+    @Test
+    fun a_promise_that_a_script_drops_is_listed_once(): TestResult = scriptTest {
+        val script = "Promise.reject(new Error('r1'));\n(async function () { null.x; })();\nnew Promise(function () { throw 'r3'; });\nlog('end');"
+        val x = "cannot read property 'x' of null"
+        val (log, failures) = run(script)
+        assertEquals(listOf("end", "error: Uncaught (in promise) Error: r1", "error: Uncaught (in promise) TypeError: $x", "error: Uncaught (in promise) r3"), log)
+        assertEquals(listOf("unhandled rejection: Error: r1", "unhandled rejection: TypeError: $x", "unhandled rejection: r3"), failures)
+        val event = "addEventListener('unhandledrejection', function (e) {\n" +
+            "  e.preventDefault(); e.promise.catch(function (r) { log((r.message || r) + ' ' + (r === e.reason)); });\n});\n"
+        val (told, listed) = run(event + script)
+        assertEquals(setOf("end", "r1 true", "$x true", "r3 true"), told.toSet())
+        assertEquals(4, told.size, "$told")
+        assertEquals(3, listed.size, "$listed")
+    }
+
+    @Test
+    fun a_dropped_promise_that_gets_a_handler_in_its_task_is_not_listed(): TestResult = scriptTest {
+        val (log, failures) = run(
+            """
+            var p = (async function () { null.x; })(), q = new Promise(function (resolve, reject) { reject(1); });
+            Promise.resolve().then(function () { p.catch(function (e) { log('caught ' + e.name); }); });
+            (async function () { try { await q; } catch (e) { log('awaited ' + e); } })();
+            """.trimIndent(),
+        )
+        assertEquals(setOf("caught TypeError", "awaited 1"), log.toSet())
+        assertEquals(emptyList(), failures)
+    }
+
     @Test
     fun a_handler_in_the_same_task_keeps_it_out(): TestResult = scriptTest {
         val (log, failures) = run(
