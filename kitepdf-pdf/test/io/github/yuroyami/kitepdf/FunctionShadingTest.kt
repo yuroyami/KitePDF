@@ -262,4 +262,26 @@ class FunctionShadingTest {
             ),
         )
     }
+
+    /** Each point has the colour of the function there, so a sharp shape stays sharp at every scale (ISO 32000-1, 8.7.4.5.2, #1331). */
+    @Test
+    fun a_disc_in_a_function_shading_has_a_round_edge() {
+        val program = "{ .5 sub dup mul exch .5 sub dup mul add .16 lt { 1 0 0 } { 1 1 1 } ifelse }"
+        val pdf = smallPage(
+            "/S sh",
+            "/Shading << /S << /ShadingType 1 /ColorSpace /DeviceRGB /Matrix [100 0 0 100 0 0] /Function 5 0 R >> >>",
+            listOf(TestPdf.stream(program, "/FunctionType 4 /Domain [0 1 0 1] /Range [0 1 0 1 0 1]")),
+        )
+        for (scale in listOf(1, 4)) {
+            val raster = RasterPage(pdf, scale).raster
+            var wrong = 0
+            for (y in 0 until raster.height) for (x in 0 until raster.width) {
+                // How far the centre of the pixel is from the edge of the disc, in pixels.
+                val distance = kotlin.math.hypot(x + 0.5 - 50.0 * scale, y + 0.5 - 50.0 * scale) - 40.0 * scale
+                if (kotlin.math.abs(distance) < 0.75) continue
+                if (raster[x, y] and 0xFFFFFF != if (distance < 0) 0xFF0000 else 0xFFFFFF) wrong++
+            }
+            assertEquals(0, wrong, "wrong pixels at a scale of $scale")
+        }
+    }
 }

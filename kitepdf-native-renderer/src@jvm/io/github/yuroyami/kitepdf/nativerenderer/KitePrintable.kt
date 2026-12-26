@@ -5,10 +5,12 @@ import io.github.yuroyami.kitepdf.PdfFormState
 import io.github.yuroyami.kitepdf.PdfPage
 import io.github.yuroyami.kitepdf.PdfViewerPreferences
 import io.github.yuroyami.kitepdf.core.KiteDocument
+import io.github.yuroyami.kitepdf.core.render.KiteBitmapCache
 import io.github.yuroyami.kitecanvas.vector.KiteMatrix
 import java.awt.Graphics
 import java.awt.Graphics2D
 import java.awt.geom.Rectangle2D
+import java.awt.image.BufferedImage
 import java.awt.print.PageFormat
 import java.awt.print.Pageable
 import java.awt.print.Printable
@@ -16,25 +18,32 @@ import java.awt.print.PrinterJob
 import javax.print.attribute.HashPrintRequestAttributeSet
 import javax.print.attribute.PrintRequestAttributeSet
 import javax.print.attribute.standard.Copies
+import javax.print.attribute.standard.Media
+import javax.print.attribute.standard.MediaPrintableArea
 import javax.print.attribute.standard.PageRanges
 import javax.print.attribute.standard.Sides
+import kotlin.math.abs
+import kotlin.math.sqrt
 
 /**
  * Prints a document with `java.awt.print` (#951): a [Pageable] whose pages draw through
- * [AwtCanvas] onto the printer's own `Graphics2D`, so text, paths and shadings stay vector and
- * only images go as pixels.
+ * [AwtCanvas] onto the printer's own `Graphics2D`, so text, paths and most shadings stay vector,
+ * and only images and meshes go as pixels, at the resolution of the printer.
  *
  * Each page is centred in the imageable area of [pageFormat], turned to landscape when the page is
- * wider than it is tall, and scaled down to fit it, unless [fit] is false, which prints at 100%.
+ * wider than it is tall, and scaled to fit it, unless [fit] is false, which prints at 100%.
  * A PDF page draws as it prints ([PdfPage.renderForPrint]): annotations by their Print flag, the
  * layers in their print states and the form from [formState]. A page of another format draws as
  * it shows.
  *
  * ```kotlin
  * val job = PrinterJob.getPrinterJob()
- * job.setPageable(KitePrintable(doc, job.defaultPage()))
  * val attributes = KitePrintable.attributesOf(doc)
- * if (job.printDialog(attributes)) job.print(attributes)
+ * if (job.printDialog(attributes)) {
+ *     // After the dialog, which writes the paper and the margins the reader picked into the attributes.
+ *     job.setPageable(KitePrintable(doc, KitePrintable.pageFormatOf(job, attributes)))
+ *     job.print(attributes)
+ * }
  * ```
  */
 public class KitePrintable(
@@ -59,6 +68,20 @@ public class KitePrintable(
 
     override fun getPrintable(pageIndex: Int): Printable = this
 
+    /**
+     * The images of the page that prints now. A print path of the JDK, such as the PostScript one, draws the
+     * whole page again for each translucent paint on it, and each time converted every image anew.
+     */
+    internal val bitmaps = KiteBitmapCache<BufferedImage>(PRINT_BITMAP_BYTES)
+    private var bitmapPage = -1
+
+    @Synchronized
+    private fun bitmapsOf(pageIndex: Int): KiteBitmapCache<BufferedImage> {
+        if (pageIndex != bitmapPage) bitmaps.clear()
+        bitmapPage = pageIndex
+        return bitmaps
+    }
+
     override fun print(graphics: Graphics, format: PageFormat, pageIndex: Int): Int {
         if (pageIndex !in 0 until numberOfPages) return Printable.NO_SUCH_PAGE
         val page = document.pages[pageIndex]
@@ -72,8 +95,13 @@ public class KitePrintable(
             val dx = area.x + (area.width - w * scale) / 2
             val dy = area.y + (area.height - h * scale) / 2
             g.clip(area)
-            val ctm = KiteMatrix.translation(dx, dy).concat(KiteMatrix.scaling(scale, scale).concat(page.displayToDeviceBase()))
-            val canvas = AwtCanvas(g)
+            val fitted = KiteMatrix.translation(dx, dy).concat(KiteMatrix.scaling(scale, scale).concat(page.displayToDeviceBase()))
+            // The graphics counts in points under a scale to the dots of the printer. The page draws in dots,
+            // so a mesh, which takes its pixels from the ctm, has the printer's resolution (#1335).
+            val dots = sqrt(abs(g.transform.determinant)).takeIf { it.isFinite() && it > 0.0 } ?: 1.0
+            g.scale(1 / dots, 1 / dots)
+            val ctm = KiteMatrix.scaling(dots, dots).concat(fitted)
+            val canvas = AwtCanvas(g).also { it.bitmaps = bitmapsOf(pageIndex) }
             if (page is PdfPage) page.renderForPrint(canvas, ctm, formState) else page.renderTo(canvas, ctm)
         } finally {
             g.dispose()
@@ -82,6 +110,9 @@ public class KitePrintable(
     }
 
     public companion object {
+        /** What the images of one printed page may hold: a page scanned at 300 dots per inch in colour, twice. */
+        private const val PRINT_BITMAP_BYTES = 64L * 1024 * 1024
+
         /**
          * The print request attributes [document] asks for in its viewer preferences (ISO 32000-1,
          * 12.2, Table 150): `/NumCopies` as [Copies], `/Duplex` as [Sides] and `/PrintPageRange`
@@ -104,16 +135,41 @@ public class KitePrintable(
         }
 
         /**
+         * The page format of [job] for [attributes], which hold what the reader picked in the print dialog:
+         * the paper and its printable area. A [PrinterJob] applies them to a plain [Printable] only, so a
+         * [Pageable] takes its page format from here, after the dialog (#1334). Without a paper it is the
+         * printer's default one, and without a printable area the largest that the printer has for the paper.
+         */
+        public fun pageFormatOf(job: PrinterJob, attributes: PrintRequestAttributeSet): PageFormat {
+            val service = job.printService ?: return job.getPageFormat(attributes)
+            val set = HashPrintRequestAttributeSet(attributes)
+            if (!set.containsKey(Media::class.java)) (service.getDefaultAttributeValue(Media::class.java) as? Media)?.let { set.add(it) }
+            if (!set.containsKey(MediaPrintableArea::class.java)) {
+                val areas = service.getSupportedAttributeValues(MediaPrintableArea::class.java, null, set) as? Array<*>
+                areas?.filterIsInstance<MediaPrintableArea>()
+                    ?.maxByOrNull { it.getWidth(MediaPrintableArea.INCH) * it.getHeight(MediaPrintableArea.INCH) }
+                    ?.let { set.add(it) }
+            }
+            return job.getPageFormat(set)
+        }
+
+        /**
          * Prints [document] on [job]: with its print dialog first when [dialog] is true, which
          * the reader can cancel, else at once on the job's printer. Returns false when the reader
-         * cancelled. The file's own print preferences are the dialog's defaults.
+         * cancelled. The file's own print preferences are the dialog's defaults, and the pages are laid
+         * out for the paper and the margins that the reader picks.
          */
         public fun print(document: KiteDocument, job: PrinterJob = PrinterJob.getPrinterJob(), dialog: Boolean = true, formState: PdfFormState? = null): Boolean {
             val attributes = attributesOf(document)
-            job.setPageable(KitePrintable(document, job.defaultPage(), formState))
             if (dialog && !job.printDialog(attributes)) return false
-            job.print(attributes)
+            print(document, job, attributes, formState)
             return true
+        }
+
+        /** Prints [document] at once with [attributes], as the dialog leaves them. */
+        internal fun print(document: KiteDocument, job: PrinterJob, attributes: PrintRequestAttributeSet, formState: PdfFormState?) {
+            job.setPageable(KitePrintable(document, pageFormatOf(job, attributes), formState))
+            job.print(attributes)
         }
     }
 }

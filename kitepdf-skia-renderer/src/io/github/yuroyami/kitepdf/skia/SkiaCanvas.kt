@@ -1,6 +1,7 @@
 package io.github.yuroyami.kitepdf.skia
 
 import io.github.yuroyami.kitepdf.core.render.paintComplexShading
+import io.github.yuroyami.kitepdf.core.render.paintSeparateCircles
 import io.github.yuroyami.kitepdf.core.KiteRectangle
 import io.github.yuroyami.kitepdf.core.font.FontSpec
 import io.github.yuroyami.kitepdf.core.font.standardFaceGlyphs
@@ -585,32 +586,31 @@ public class SkiaCanvas(canvas: SkCanvas) : KiteCanvas {
         else -> FontStyle.NORMAL
     }
 
+    override fun fillShading(shading: KiteShading, ctm: KiteMatrix, clipPath: KitePath?, alpha: Double, blendMode: KiteBlendMode): Unit =
+        asElement(alpha, blendMode) { a, mode -> paintShading(shading, ctm, clipPath, a, mode) }
+
     /**
-     * A shading in a knockout group replaces the earlier paints by its own shape, and a gradient end that
-     * is not extended, or a part outside a mesh, has no shape (ISO 32000-1, 11.4.6 and 8.7.4.5.3). A
-     * replacing paint would erase there too, so the shading paints twice: it takes the earlier paints
-     * away at full strength, then paints over the place (#1072).
+     * Runs [paint], which paints in the alpha and the blend mode it gets, as one element of a knockout
+     * group when one is open. Such an element replaces the earlier paints by its own shape, and the
+     * transparent pixels of an image, a gradient end that is not extended and a part outside a mesh have
+     * no shape (ISO 32000-1, 11.4.6 and 8.7.4.5.3). A replacing paint would erase there too, so the element
+     * paints twice: it takes the earlier paints away at full strength, then paints over the place (#1072, #1395).
      */
-    override fun fillShading(
-        shading: KiteShading,
-        ctm: KiteMatrix,
-        clipPath: KitePath?,
-        alpha: Double,
-        blendMode: KiteBlendMode,
-    ) {
-        if (!knockingOut || shadingBlend != null) return paintShading(shading, ctm, clipPath, alpha, blendMode)
+    private inline fun asElement(alpha: Double, blendMode: KiteBlendMode, paint: (alpha: Double, blendMode: KiteBlendMode) -> Unit) {
+        // A shading can draw as an image, which is a part of the same element.
+        if (!knockingOut || elementBlend != null) return paint(alpha, blendMode)
         try {
-            shadingBlend = SkiaBlendMode.DST_OUT
-            paintShading(shading, ctm, clipPath, 1.0, KiteBlendMode.Normal)
-            shadingBlend = SkiaBlendMode.SRC_OVER
-            paintShading(shading, ctm, clipPath, alpha, KiteBlendMode.Normal)
+            elementBlend = SkiaBlendMode.DST_OUT
+            paint(1.0, KiteBlendMode.Normal)
+            elementBlend = SkiaBlendMode.SRC_OVER
+            paint(alpha, KiteBlendMode.Normal)
         } finally {
-            shadingBlend = null
+            elementBlend = null
         }
     }
 
-    /** How the shading that [fillShading] paints now composites in a knockout group, null outside one. */
-    private var shadingBlend: SkiaBlendMode? = null
+    /** How the element that [asElement] paints now composites in a knockout group, null outside one. */
+    private var elementBlend: SkiaBlendMode? = null
 
     private fun paintShading(
         shading: KiteShading, ctm: KiteMatrix, clipPath: KitePath?,
@@ -618,6 +618,7 @@ public class SkiaCanvas(canvas: SkCanvas) : KiteCanvas {
     ) {
         drawing {
             if (paintComplexShading(shading, ctm, clipPath, alpha, blendMode)) return
+            if (shading is KiteShading.Radial && paintSeparateCircles(shading, ctm, clipPath, alpha, blendMode)) return
             val stops = shading.sampleStops() ?: return
 
             // PDF /Extend [start end] controls whether the shading keeps painting
@@ -676,24 +677,27 @@ public class SkiaCanvas(canvas: SkCanvas) : KiteCanvas {
             // (ISO 32000-1, 8.7.4.5.3 and 8.7.4.5.4). A CTM without an inverse paints nothing.
             val det = ctm.a * ctm.d - ctm.b * ctm.c
             if (det == 0.0 || !det.isFinite()) return
-            val toDevice = pdfMatrixToSkia(ctm)
+            // Skia has no shader for a matrix whose determinant is under about 1e-11, however large the shading
+            // is in its own units. So the size goes into the coordinates, and the matrix keeps an area of 1 (#1416).
+            val k = kotlin.math.sqrt(kotlin.math.abs(det)).takeIf { it < 1e-3 || it > 1e6 } ?: 1.0
+            val toDevice = pdfMatrixToSkia(if (k == 1.0) ctm else ctm.concat(KiteMatrix.scaling(1 / k, 1 / k)))
+            if (!hasInverse(toDevice)) return
+            fun at(v: Double) = (v * k).toFloat()
             val shader: Shader = when (shading) {
                 is KiteShading.Axial -> {
                     val c = shading.coords
-                    Shader.makeLinearGradient(
-                        c[0].toFloat(), c[1].toFloat(),
-                        c[2].toFloat(), c[3].toFloat(),
-                        gradient, toDevice,
-                    )
+                    if (c.any { !at(it).isFinite() }) return
+                    Shader.makeLinearGradient(at(c[0]), at(c[1]), at(c[2]), at(c[3]), gradient, toDevice)
                 }
                 is KiteShading.Radial -> {
                     // True PDF two-circle radial via a two-point conical gradient.
                     // The outer radius is at least a tenth of a device pixel.
                     val c = shading.coords
+                    if (c.any { !at(it).isFinite() }) return
                     val minRadius = 0.1 / kotlin.math.sqrt(kotlin.math.abs(det))
                     Shader.makeTwoPointConicalGradient(
-                        c[0].toFloat(), c[1].toFloat(), c[2].coerceAtLeast(0.0).toFloat(),
-                        c[3].toFloat(), c[4].toFloat(), c[5].coerceAtLeast(minRadius).toFloat(),
+                        at(c[0]), at(c[1]), at(c[2].coerceAtLeast(0.0)),
+                        at(c[3]), at(c[4]), at(c[5].coerceAtLeast(minRadius)),
                         gradient, toDevice,
                     )
                 }
@@ -781,7 +785,10 @@ public class SkiaCanvas(canvas: SkCanvas) : KiteCanvas {
         drawImage(image, ctm, alpha, KiteBlendMode.Normal)
     }
 
-    override fun drawImage(image: KiteImageData, ctm: KiteMatrix, alpha: Double, blendMode: KiteBlendMode) {
+    override fun drawImage(image: KiteImageData, ctm: KiteMatrix, alpha: Double, blendMode: KiteBlendMode): Unit =
+        asElement(alpha, blendMode) { a, mode -> paintImage(image, ctm, a, mode) }
+
+    private fun paintImage(image: KiteImageData, ctm: KiteMatrix, alpha: Double, blendMode: KiteBlendMode) {
         drawing {
             // One sampling policy on every canvas (#122, #123), read from the whole transform to device pixels.
             val m = canvas.localToDeviceAsMatrix33.makeConcat(pdfMatrixToSkia(ctm)).mat
@@ -991,7 +998,7 @@ public class SkiaCanvas(canvas: SkCanvas) : KiteCanvas {
      */
     private val knockingOut: Boolean get() = groups.lastOrNull()?.knockout == true
 
-    private fun paintBlend(mode: KiteBlendMode): SkiaBlendMode = if (knockingOut) shadingBlend ?: SkiaBlendMode.SRC else mode.toSkia()
+    private fun paintBlend(mode: KiteBlendMode): SkiaBlendMode = if (knockingOut) elementBlend ?: SkiaBlendMode.SRC else mode.toSkia()
 
     override fun endTransparencyGroup() {
         val ended = groups.removeLastOrNull()
@@ -1597,6 +1604,13 @@ public class SkiaCanvas(canvas: SkCanvas) : KiteCanvas {
             }
         }
         return b.detach()
+    }
+
+    /** Whether Skia can turn [m] round. It takes a determinant under the cube of 1/4096, about 1.5e-11, for 0. */
+    private fun hasInverse(m: Matrix33): Boolean {
+        val v = m.mat
+        val det = v[0].toDouble() * v[4] - v[1].toDouble() * v[3]
+        return v.all { it.isFinite() } && det.isFinite() && kotlin.math.abs(det) > 1e-10
     }
 
     private fun pdfMatrixToSkia(m: KiteMatrix): Matrix33 = Matrix33(

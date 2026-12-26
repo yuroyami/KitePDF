@@ -10,6 +10,7 @@ import io.github.yuroyami.kitepdf.core.ByteReader
 import io.github.yuroyami.kitepdf.core.KiteLock
 import io.github.yuroyami.kitepdf.core.KiteRawApi
 import io.github.yuroyami.kitepdf.core.currentThreadId
+import io.github.yuroyami.kitepdf.core.render.IccProfile
 import io.github.yuroyami.kitepdf.core.withLock
 import io.github.yuroyami.kitepdf.core.PdfFormatException
 import io.github.yuroyami.kitepdf.core.KiteWrongPasswordException
@@ -412,17 +413,18 @@ public class PdfDocument private constructor(
     /**
      * Decoded image XObjects keyed by object number: a logo stamped 40
      * times or a background shared by every page decodes once per document.
-     * Fill-colour-dependent /ImageMask stencils never enter it. It holds at
+     * An /ImageMask stencil enters it once for each colour it is painted in. It holds at
      * most [imageCacheBudgetBytes], and its order runs from the image used
      * least recently to the one used most recently.
      */
     private val decodedImageCache = LinkedHashMap<ImageKey, KiteImageData>()
 
     /**
-     * An image XObject, and the default colour spaces it was decoded under when they replace its
-     * own: ISO 32000-1, 8.6.5.6 substitutes per resource dictionary, so the pair names the result (#803).
+     * An image XObject and its [variant]: the default colour spaces it was decoded under when they
+     * replace its own, since ISO 32000-1, 8.6.5.6 substitutes per resource dictionary (#803), or the
+     * fill colour a stencil is painted in. Null for an image that is the same everywhere.
      */
-    private data class ImageKey(val objectNumber: Long, val defaults: String?)
+    private data class ImageKey(val objectNumber: Long, val variant: String?)
 
     /** Image keys survive decoded-cache eviction without keeping this document or its bytes (#371). */
     private val imageIdentities = KiteImageIdentity()
@@ -435,7 +437,8 @@ public class PdfDocument private constructor(
      * The most bytes of decoded images that this document keeps, so that an image
      * drawn again, on another page or at another zoom, does not decode again. The
      * image used least recently leaves first, and an image larger than the whole
-     * budget is not kept, so it decodes again on every render. The default is
+     * budget is not kept, so it decodes again on every render, except between the
+     * renders that share a [keepLargeImage]. The default is
      * [DEFAULT_IMAGE_CACHE_BUDGET_BYTES]; 0 keeps no image. Lower it for a small heap,
      * and call [dropDecodedImageCache] when the app runs low on memory.
      */
@@ -451,10 +454,35 @@ public class PdfDocument private constructor(
     internal var imageDecodeCount = 0
         private set
 
-    internal fun cachedImage(objectNumber: Long, defaults: String? = null): KiteImageData? = lock.withLock {
+    /** How many [keepLargeImage] calls are open. */
+    private var largeImageHolds = 0
+
+    /** The image over the budget that was decoded last, while [largeImageHolds] is not 0. */
+    private var largeImage: Pair<ImageKey, KiteImageData>? = null
+
+    /**
+     * Keeps the image over [imageCacheBudgetBytes] that a page drew last until the returned handle
+     * closes, so that several renders of one page, such as the tiles of a deep zoom, decode a large
+     * scan once and not once each (#1049). One image is in memory during each of those renders
+     * anyway, so the peak does not grow. Close the handle after the last render; closing it twice is safe.
+     */
+    public fun keepLargeImage(): AutoCloseable {
+        lock.withLock { largeImageHolds++ }
+        var open = true
+        return AutoCloseable {
+            lock.withLock {
+                if (open) {
+                    open = false
+                    if (--largeImageHolds == 0) largeImage = null
+                }
+            }
+        }
+    }
+
+    internal fun cachedImage(objectNumber: Long, variant: String? = null): KiteImageData? = lock.withLock {
         // Put the image back at the end, as the one used most recently.
-        val key = ImageKey(objectNumber, defaults)
-        decodedImageCache.remove(key)?.also { decodedImageCache[key] = it }
+        val key = ImageKey(objectNumber, variant)
+        decodedImageCache.remove(key)?.also { decodedImageCache[key] = it } ?: largeImage?.takeIf { it.first == key }?.second
     }
 
     /**
@@ -467,23 +495,25 @@ public class PdfDocument private constructor(
     internal fun inlineImageIdentity(key: String): KiteImageIdentity = imageIdentities.child("inline").child(key)
 
     /** First writer wins; racing decoders converge on one instance. */
-    internal fun cacheImage(objectNumber: Long, defaults: String? = null, decode: () -> KiteImageData): KiteImageData {
+    internal fun cacheImage(objectNumber: Long, variant: String? = null, decode: () -> KiteImageData): KiteImageData {
         val since = failedReads
         val image = decode()
         // Without the identity too, under which a canvas keeps the converted bitmap (#1053).
-        return if (failedReads != since) image else keepImage(objectNumber, image, defaults)
+        return if (failedReads != since) image else keepImage(objectNumber, image, variant)
     }
 
-    private fun keepImage(objectNumber: Long, image: KiteImageData, defaults: String?): KiteImageData = lock.withLock {
-        val key = ImageKey(objectNumber, defaults)
+    private fun keepImage(objectNumber: Long, image: KiteImageData, variant: String?): KiteImageData = lock.withLock {
+        val key = ImageKey(objectNumber, variant)
         decodedImageCache[key]?.let { return@withLock it }
-        // Only images whose pixels are independent of the drawing state enter here. Stencils and
-        // other uncached variants keep fresh identities; an image under default colour spaces has
-        // one of its own for each set of them.
+        // Only images whose pixels are independent of the drawing state enter here, or whose [variant]
+        // names the state they depend on. Each variant has an identity of its own.
         val identity = imageIdentity(objectNumber)
-        val identified = image.withIdentity(if (defaults == null) identity else identity.child("defaults").child(defaults))
+        val identified = image.withIdentity(if (variant == null) identity else identity.child("variant").child(variant))
         val bytes = identified.retainedBytes()
-        if (bytes > imageCacheBudgetBytes) return@withLock identified
+        if (bytes > imageCacheBudgetBytes) {
+            if (largeImageHolds > 0) largeImage = key to identified
+            return@withLock identified
+        }
         decodedImageCache[key] = identified
         decodedImageBytes += bytes
         trimImageCache()
@@ -504,10 +534,11 @@ public class PdfDocument private constructor(
     }
 
     /**
-     * Drops the decoded images, page operations and fonts this document keeps, as the app that
-     * opened it does once it lets it go (#887). A page read after it decodes again. Safe to call twice.
+     * Drops the decoded images, page operations, fonts and colour profiles this document keeps, as the
+     * app that opened it does once it lets it go (#887). A page read after it decodes again. Safe to call twice.
      */
     override fun close() {
+        lock.withLock { iccProfiles.clear() }
         dropDecodedImageCache()
         dropOperationCache()
         dropFontCache()
@@ -523,6 +554,7 @@ public class PdfDocument private constructor(
         lock.withLock {
             decodedImageCache.clear()
             decodedImageBytes = 0L
+            largeImage = null
         }
     }
 
@@ -696,6 +728,33 @@ public class PdfDocument private constructor(
             fontCache.clear()
             cachedFontBytes = 0L
         }
+    }
+
+    /** The ICC profiles read last, by the object number of their stream, null for one that cannot be read. */
+    private val iccProfiles = LinkedHashMap<Long, IccProfile?>()
+
+    /** Test hook: ICC profiles read through [iccProfile]. */
+    internal var iccProfileReadCount = 0
+        private set
+
+    /**
+     * The profile of the stream that [ref] names, read once for the document, as its fonts are
+     * (#383), so 200 forms that name one press profile do not inflate it 200 times (#1051).
+     */
+    override fun iccProfile(ref: PdfReference, read: () -> IccProfile?): IccProfile? {
+        val key = ref.objectNumber
+        lock.withLock { if (key in iccProfiles) return iccProfiles.remove(key).also { iccProfiles[key] = it } }
+        val since = failedReads
+        val profile = read()
+        lock.withLock {
+            iccProfileReadCount++
+            // A read of the source that failed can work the next time (#1053).
+            if (failedReads == since) {
+                iccProfiles[key] = profile
+                if (iccProfiles.size > KEPT_ICC_PROFILES) iccProfiles.remove(iccProfiles.keys.first())
+            }
+        }
+        return profile
     }
 
     /**
@@ -1597,6 +1656,9 @@ public class PdfDocument private constructor(
 
         /** The default of [operationCacheBudgetBytes]: 16 MB, enough for one dense page or many plain ones. */
         public const val DEFAULT_OPERATION_CACHE_BUDGET_BYTES: Long = 16L * 1024 * 1024
+
+        /** A document names a few profiles at most; one with a table for CMYK takes about a megabyte. */
+        private const val KEPT_ICC_PROFILES = 16
 
         /** The default of [fontCacheBudgetBytes]: 32 MB, enough for one large CJK font and many subset fonts. */
         public const val DEFAULT_FONT_CACHE_BUDGET_BYTES: Long = 32L * 1024 * 1024

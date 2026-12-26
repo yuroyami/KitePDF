@@ -12,6 +12,7 @@ public final class io/github/yuroyami/kitepdf/nativerenderer/AndroidNativeCanvas
 	public fun endTransparencyGroup ()V
 	public fun fillPath (Lio/github/yuroyami/kitecanvas/vector/KitePath;Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;Lio/github/yuroyami/kitepdf/core/render/RgbColor;ZDLio/github/yuroyami/kitecanvas/vector/KiteBlendMode;)V
 	public fun fillShading (Lio/github/yuroyami/kitepdf/core/render/KiteShading;Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;Lio/github/yuroyami/kitecanvas/vector/KitePath;DLio/github/yuroyami/kitecanvas/vector/KiteBlendMode;)V
+	public fun getReadsImageSamples ()Z
 	public fun getRecolors ()Z
 	public fun getResolvesGlyphOutlines ()Z
 	public fun hostGlyphOutline (Ljava/lang/String;Lio/github/yuroyami/kitepdf/core/font/FontSpec;)Lio/github/yuroyami/kitecanvas/vector/KitePath;
@@ -35,6 +36,7 @@ public final class io/github/yuroyami/kitepdf/nativerenderer/KitePrintAdapter : 
 	public static final field Companion Lio/github/yuroyami/kitepdf/nativerenderer/KitePrintAdapter$Companion;
 	public fun <init> (Lio/github/yuroyami/kitepdf/core/KiteDocument;Lio/github/yuroyami/kitepdf/PdfFormState;ZLjava/lang/String;)V
 	public synthetic fun <init> (Lio/github/yuroyami/kitepdf/core/KiteDocument;Lio/github/yuroyami/kitepdf/PdfFormState;ZLjava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun onFinish ()V
 	public fun onLayout (Landroid/print/PrintAttributes;Landroid/print/PrintAttributes;Landroid/os/CancellationSignal;Landroid/print/PrintDocumentAdapter$LayoutResultCallback;Landroid/os/Bundle;)V
 	public fun onWrite ([Landroid/print/PageRange;Landroid/os/ParcelFileDescriptor;Landroid/os/CancellationSignal;Landroid/print/PrintDocumentAdapter$WriteResultCallback;)V
 }

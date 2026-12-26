@@ -106,6 +106,14 @@ public interface KiteCanvas {
     public val resolvesGlyphOutlines: Boolean get() = true
 
     /**
+     * True when this canvas looks at the samples of an image. An extraction canvas that only needs
+     * the place of an image overrides this to `false`, and a driver may then hand [drawImage] an
+     * image of the right size that was never decoded, of [KiteImageData.Kind.UNKNOWN] (#1086). A
+     * canvas that wraps another one passes the answer of that one on, as for [resolvesGlyphOutlines].
+     */
+    public val readsImageSamples: Boolean get() = true
+
+    /**
      * True when this canvas paints in other colours than it is given, as the canvas that
      * [ReaderTheme.wrap] returns does. A driver that reads the pixels under a paint and works out
      * colours from them, as the PDF renderer does for overprint (ISO 32000-1, 8.6.7), would then

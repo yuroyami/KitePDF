@@ -1,5 +1,6 @@
 package io.github.yuroyami.kitepdf.epub
 
+import io.github.yuroyami.kitecanvas.vector.KiteMatrix
 import io.github.yuroyami.kitepdf.core.render.RecordingCanvas
 import kotlin.math.abs
 import kotlin.test.Test
@@ -31,7 +32,7 @@ class VerticalWritingTest {
     }
 
     private fun glyphCalls(doc: EpubDocument, page: Int = 0): List<RecordingCanvas.Call.Glyphs> =
-        RecordingCanvas().also { doc.pages[page].renderTo(it) }
+        RecordingCanvas().also { doc.pages[page].renderTo(it, KiteMatrix.IDENTITY) }
             .calls.filterIsInstance<RecordingCanvas.Call.Glyphs>()
 
     @Test

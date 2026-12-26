@@ -151,4 +151,32 @@ class AwtKnockoutGroupTest {
             expect(0x804D99, at(10, 50), "$coords, stroke")
         }
     }
+
+    /**
+     * An image replaces the earlier paints of a knockout group by its own shape, so they stay under its
+     * transparent pixels (ISO 32000-1, 11.4.6, #1395).
+     */
+    @Test
+    fun an_image_keeps_the_earlier_paints_under_its_transparent_pixels() {
+        // Two pixels, blue and white. A colour key or a soft mask makes the white one transparent.
+        val image = "/Type /XObject /Subtype /Image /Width 2 /Height 1 /BitsPerComponent 8 /Filter /ASCIIHexDecode"
+        for ((name, mask) in listOf("colour key" to "/Mask [255 255 255 255 255 255]", "soft mask" to "/SMask 7 0 R")) {
+            for ((alpha, blue) in listOf("1" to 0x0000FF, "0.5" to 0x804D99)) {
+                val image2d = render(pdf(listOf(
+                    "<< /Type /Catalog /Pages 2 0 R >>",
+                    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+                    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Resources << /XObject << /Out 5 0 R >> >> /Contents 4 0 R >>",
+                    "" to "1 0.6 0.2 rg 0 0 100 100 re f /Out Do",
+                    ("/Type /XObject /Subtype /Form /BBox [0 0 100 100] /Group << /S /Transparency /I true /K true >> " +
+                        "/Resources << /ExtGState << /A << /ca $alpha >> >> /XObject << /Im 6 0 R >> >>") to
+                        "1 0 0 rg 0 0 100 100 re f /A gs q 100 0 0 100 0 0 cm /Im Do Q",
+                    "$image /ColorSpace /DeviceRGB $mask" to "0000FFFFFFFF>",
+                    "$image /ColorSpace /DeviceGray" to "FF00>",
+                )))
+                fun at(x: Int) = image2d.getRGB(x, 50) and 0xFFFFFF
+                expect(blue, at(5), "$name, alpha $alpha, opaque pixel")
+                expect(0xFF0000, at(95), "$name, alpha $alpha, transparent pixel")
+            }
+        }
+    }
 }

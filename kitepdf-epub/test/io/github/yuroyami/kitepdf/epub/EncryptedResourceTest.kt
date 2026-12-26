@@ -1,5 +1,6 @@
 package io.github.yuroyami.kitepdf.epub
 
+import io.github.yuroyami.kitecanvas.vector.KiteMatrix
 import io.github.yuroyami.kitepdf.core.render.RecordingCanvas
 import kotlin.random.Random
 import kotlin.test.Test
@@ -47,7 +48,7 @@ class EncryptedResourceTest {
                 unlisted = if (encrypted.isEmpty()) emptyList() else listOf("META-INF/encryption.xml" to encryption(*encrypted)),
             ),
         )
-        fun calls(doc: EpubDocument) = doc.pages.flatMap { page -> RecordingCanvas().also { page.renderTo(it) }.calls }
+        fun calls(doc: EpubDocument) = doc.pages.flatMap { page -> RecordingCanvas().also { page.renderTo(it, KiteMatrix.IDENTITY) }.calls }
         fun size(doc: EpubDocument) = calls(doc).filterIsInstance<RecordingCanvas.Call.Glyphs>()
             .filter { it.text.isNotBlank() }.map { it.fontSize * it.textToDevice.d }.distinct().single()
 

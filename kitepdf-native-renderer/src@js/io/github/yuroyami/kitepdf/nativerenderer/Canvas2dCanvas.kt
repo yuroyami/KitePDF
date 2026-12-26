@@ -3,6 +3,7 @@
 package io.github.yuroyami.kitepdf.nativerenderer
 
 import io.github.yuroyami.kitepdf.core.render.paintComplexShading
+import io.github.yuroyami.kitepdf.core.render.paintSeparateCircles
 import io.github.yuroyami.kitepdf.core.KiteRectangle
 import io.github.yuroyami.kitepdf.core.font.KiteFontFamily
 import io.github.yuroyami.kitepdf.core.font.FontSpec
@@ -297,6 +298,10 @@ public class Canvas2dCanvas(ctx: CanvasRenderingContext2D) : KiteCanvas {
         alpha: Double, blendMode: KiteBlendMode,
     ) {
         if (paintComplexShading(shading, ctm, clipPath, alpha, blendMode)) return
+        if (shading is KiteShading.Radial) {
+            val surface = KiteRectangle(originX, originY, originX + ctx.canvas.width, originY + ctx.canvas.height)
+            if (paintSeparateCircles(shading, ctm, clipPath, alpha, blendMode, surface)) return
+        }
         val stops = shading.sampleStops() ?: return
         // The gradient is built and filled in shading space under the whole CTM, so a
         // non-uniform or skewed CTM turns circles into ellipses and tilts the bands

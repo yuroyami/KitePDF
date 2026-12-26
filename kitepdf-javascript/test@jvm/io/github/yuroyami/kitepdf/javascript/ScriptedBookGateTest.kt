@@ -1,5 +1,6 @@
 package io.github.yuroyami.kitepdf.javascript
 
+import io.github.yuroyami.kitecanvas.vector.KiteMatrix
 import io.github.yuroyami.kitepdf.core.KiteLocation
 import io.github.yuroyami.kitepdf.core.render.RecordingCanvas
 import io.github.yuroyami.kitepdf.epub.EpubDocument
@@ -88,7 +89,7 @@ class ScriptedBookGateTest {
 
     /** The text a page draws where a reader can see it: glyphs whose alpha, with their groups', is above zero. */
     private fun visibleText(page: EpubPage): String {
-        val canvas = RecordingCanvas().also { page.renderTo(it) }
+        val canvas = RecordingCanvas().also { page.renderTo(it, KiteMatrix.IDENTITY) }
         val alphas = ArrayList<Double>()
         val out = StringBuilder()
         for (call in canvas.calls) when (call) {
@@ -102,7 +103,7 @@ class ScriptedBookGateTest {
 
     /** The alpha of each image a page draws, with its groups'. */
     private fun imageAlphas(page: EpubPage): List<Double> {
-        val canvas = RecordingCanvas().also { page.renderTo(it) }
+        val canvas = RecordingCanvas().also { page.renderTo(it, KiteMatrix.IDENTITY) }
         val alphas = ArrayList<Double>()
         val out = ArrayList<Double>()
         for (call in canvas.calls) when (call) {

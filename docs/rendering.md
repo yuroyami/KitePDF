@@ -335,36 +335,41 @@ page.renderForPrint(canvas, deviceCtm, formState, { job.isCancelled }) { it.subt
 
 `renderAnnotationsForPrint` draws the annotations alone, as they print.
 
-On the JVM, `KitePrintable` of `kitepdf-native-renderer` prints any document with `java.awt.print`. It draws each page onto the printer's own `Graphics2D`, so text and paths stay vector. Each page is centred in the paper's printable area, turned to landscape when it is wider than tall, and scaled to fit, unless the PDF asks for `/PrintScaling /None`. The print dialog starts from the file's `/NumCopies`, `/Duplex` and `/PrintPageRange`:
+On the JVM, `KitePrintable` of `kitepdf-native-renderer` prints any document with `java.awt.print`. It draws each page onto the printer's own `Graphics2D`, so text and paths stay vector. Each page is centred in the printable area of the paper that the reader picks in the print dialog, turned to landscape when it is wider than tall, and scaled to fit, unless the PDF asks for `/PrintScaling /None`. The print dialog starts from the file's `/NumCopies`, `/Duplex` and `/PrintPageRange`:
 
 ```kotlin
 KitePrintable.print(document)                       // the print dialog, then the printer
 
 val job = PrinterJob.getPrinterJob()                // or drive the job yourself
-job.setPageable(KitePrintable(document, job.defaultPage(), formState))
-job.print(KitePrintable.attributesOf(document))
+val attributes = KitePrintable.attributesOf(document)
+if (job.printDialog(attributes)) {
+    // After the dialog, which writes the paper and its margins into the attributes.
+    job.setPageable(KitePrintable(document, KitePrintable.pageFormatOf(job, attributes), formState))
+    job.print(attributes)
+}
 ```
 
-In a web page, `KiteBrowserPrint` of `kitepdf-native-renderer` draws each page onto a canvas through `Canvas2dCanvas`, at 150 dots per inch unless you ask for another resolution, and opens the browser's print dialog. While the dialog is open the web page shows only the document:
+In a web page, `KiteBrowserPrint` of `kitepdf-native-renderer` draws each page onto a canvas through `Canvas2dCanvas`, at 150 dots per inch unless you ask for another resolution, and opens the browser's print dialog when the last page is drawn. The browser gets a turn between two pages, so a long document does not freeze the web page. The print asks for a sheet of each page's own size, and a page shrinks to fit smaller paper, unless the PDF asks for `/PrintScaling /None`. While the dialog is open the web page shows only the document:
 
 ```kotlin
 KiteBrowserPrint.print(document)
 ```
 
-A document script that asks to print sends a `PdfScriptRequest.Print` to its runner's `onRequest`, which can call either of these (see [Requests to the host](javascript.md#requests-to-the-host)). On Android, `KitePrintAdapter` of `kitepdf-native-renderer` is a `PrintDocumentAdapter`. It draws each page through `AndroidNativeCanvas` onto a sheet of the paper the reader picks, centred inside its margins and scaled to fit it unless the PDF asks for `/PrintScaling /None`, and hands the print service the result as a PDF:
+A document script that asks to print sends a `PdfScriptRequest.Print` to its runner's `onRequest`, which can call either of these (see [Requests to the host](javascript.md#requests-to-the-host)). On Android, `KitePrintAdapter` of `kitepdf-native-renderer` is a `PrintDocumentAdapter`. It draws each page through `AndroidNativeCanvas` onto a sheet of the paper the reader picks, centred inside its margins and scaled to fit it unless the PDF asks for `/PrintScaling /None`, and hands the print service the result as a PDF. The pages draw on a thread of the adapter's own, so keep the document open until the print ends:
 
 ```kotlin
 KitePrintAdapter.print(context, document, jobName = "Statement")   // Android's print dialog
 ```
 
-On iOS and macOS, `KiteApplePrint` of `kitepdf-native-renderer` draws each page through `CoreGraphicsCanvas` into a PDF, one sheet a page at the page's own size, and hands that PDF to the system's print dialog. On iOS the dialog is `UIPrintInteractionController`, and the PDF's `/Duplex` sets the default sides. On macOS it is the print operation of PDFKit, which scales each page to fit the paper unless the PDF asks for `/PrintScaling /None`, and the PDF's `/NumCopies` sets the default copies. Call it on the main thread:
+On iOS and macOS, `KiteApplePrint` of `kitepdf-native-renderer` draws each page through `CoreGraphicsCanvas` into a PDF, one sheet a page at the page's own size, and hands that PDF to the system's print dialog. On iOS the dialog is `UIPrintInteractionController`, and the PDF's `/Duplex` sets the default sides. On macOS it is the print operation of PDFKit, which scales each page to fit the paper unless the PDF asks for `/PrintScaling /None`, and the PDF's `/NumCopies` sets the default copies. In both PDFs an image, a soft mask or a mesh has 300 dots per inch. Call it on the main thread. `print` draws every page before the dialog opens, and the `suspend` function `printInBackground` draws them on a background thread:
 
 ```kotlin
 KiteApplePrint.print(document, jobName = "Statement")   // the print dialog of iOS or macOS
+KiteApplePrint.printInBackground(document, jobName = "Statement")   // the same, for a long document
 val pdf: NSData? = KiteApplePrint.printData(document)    // or only the PDF, for a dialog of your own
 ```
 
-tvOS cannot print, so it has `printData` only.
+tvOS cannot print, so it has `printData` and `printDataInBackground` only.
 
 ## Memory
 
@@ -398,6 +403,8 @@ Every renderer gives a thin stroke the same weight, so a page looks the same on 
 
 - A line width of 0 is one device pixel wide, as ISO 32000-1, 8.4.3.2 asks.
 - Any other line thinner than a fifth of a pixel widens to a fifth of a pixel. MuPDF does the same, so the thin grid of an ECG report stays light gray and does not turn black.
+
+In print, one device pixel is one dot of the printer, or 1/300 inch in the PDFs of `KitePrintAdapter` and `KiteApplePrint`.
 
 MuPDF draws a width of 0 at a fifth of a pixel too, so a zero-width line is darker here than in `mutool draw`. In the Compose viewer, `hairlineWidthPx` sets the width of a zero-width stroke (see [Compose viewer](compose-viewer.md)).
 

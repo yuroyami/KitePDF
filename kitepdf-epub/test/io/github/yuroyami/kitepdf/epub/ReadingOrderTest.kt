@@ -1,5 +1,6 @@
 package io.github.yuroyami.kitepdf.epub
 
+import io.github.yuroyami.kitecanvas.vector.KiteMatrix
 import io.github.yuroyami.kitepdf.core.KiteRectangle
 import io.github.yuroyami.kitepdf.core.KiteRole
 import io.github.yuroyami.kitepdf.core.KiteReadingItem
@@ -107,7 +108,7 @@ class ReadingOrderTest {
 
     /** Checks that [images] have the display boxes of the pictures [page] draws, top first. */
     private fun assertBoxesDrawn(page: EpubPage, images: List<KiteReadingItem>, label: String = "") {
-        val drawn = RecordingCanvas().also { page.renderTo(it) }.calls.filterIsInstance<RecordingCanvas.Call.Image>().map { call ->
+        val drawn = RecordingCanvas().also { page.renderTo(it, KiteMatrix.IDENTITY) }.calls.filterIsInstance<RecordingCanvas.Call.Image>().map { call ->
             // The page draws y up, and each image fills the unit square of its matrix.
             val corners = listOf(0.0 to 0.0, 1.0 to 0.0, 0.0 to 1.0, 1.0 to 1.0)
             val xs = corners.map { (x, y) -> call.ctm.transformX(x, y) }

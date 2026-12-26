@@ -39,6 +39,7 @@ import io.github.yuroyami.kitepdf.core.render.KiteShading
 import io.github.yuroyami.kitepdf.core.render.RgbColor
 import io.github.yuroyami.kitepdf.core.render.SoftMask
 import io.github.yuroyami.kitepdf.core.render.paintComplexShading
+import io.github.yuroyami.kitepdf.core.render.paintSeparateCircles
 import io.github.yuroyami.kitepdf.core.render.sampleStops
 import io.github.yuroyami.kitepdf.core.render.toSampledRgbaBytes
 import io.github.yuroyami.kitepdf.core.render.twoCircleParameter
@@ -72,6 +73,20 @@ public class AndroidNativeCanvas(canvas: AndroidCanvas) : KiteCanvas {
      * step can read the backdrop from it. Null for a canvas on screen.
      */
     internal var target: android.graphics.Bitmap? = null
+
+    /**
+     * How many output pixels the host canvas's own matrix leaves in one: 1 for a bitmap or a screen, and
+     * the print resolution over 72 for a page of a PDF, whose matrix ends in points. What this canvas
+     * rasterizes in the pixels of that matrix, a kept mask or a knockout element, takes it in (#1335).
+     */
+    internal var outputScale: Double = 1.0
+
+    /** The matrix from the units of a draw call to output pixels. */
+    private fun toOutputPixels(): Matrix = Matrix().also {
+        @Suppress("DEPRECATION")
+        canvas.getMatrix(it)
+        if (outputScale != 1.0 && canvas === hostCanvas) it.postScale(outputScale.toFloat(), outputScale.toFloat())
+    }
 
     override fun beginPage(widthPt: Double, heightPt: Double, deviceCtm: KiteMatrix) {
         dropKeptMask()
@@ -349,35 +364,43 @@ public class AndroidNativeCanvas(canvas: AndroidCanvas) : KiteCanvas {
         return Typeface.create(base, style)
     }
 
+    override fun fillShading(shading: KiteShading, ctm: KiteMatrix, clipPath: KitePath?, alpha: Double, blendMode: KiteBlendMode): Unit =
+        asElement(alpha, blendMode) { a, mode -> paintShading(shading, ctm, clipPath, a, mode) }
+
     /**
-     * A shading in a knockout group replaces the earlier paints by its own shape, and a gradient end that
-     * is not extended, or a part outside a mesh, has no shape (ISO 32000-1, 11.4.6 and 8.7.4.5.3). A
-     * replacing paint would erase there too, so the shading paints twice: it takes the earlier paints
-     * away at full strength, then paints over the place (#1072).
+     * Runs [paint], which paints in the alpha and the blend mode it gets, as one element of a knockout
+     * group when one is open. Such an element replaces the earlier paints by its own shape, and the
+     * transparent pixels of an image, a gradient end that is not extended and a part outside a mesh have
+     * no shape (ISO 32000-1, 11.4.6 and 8.7.4.5.3). A replacing paint would erase there too, so the element
+     * paints twice: it takes the earlier paints away at full strength, then paints over the place (#1072, #1395).
      */
-    override fun fillShading(
-        shading: KiteShading, ctm: KiteMatrix, clipPath: KitePath?,
-        alpha: Double, blendMode: KiteBlendMode,
-    ) {
-        if (!knockingOut || shadingBlend != null) return paintShading(shading, ctm, clipPath, alpha, blendMode)
+    private inline fun asElement(alpha: Double, blendMode: KiteBlendMode, paint: (alpha: Double, blendMode: KiteBlendMode) -> Unit) {
+        // A shading can draw as an image, which is a part of the same element.
+        if (!knockingOut || elementBlend != null) return paint(alpha, blendMode)
         try {
-            shadingBlend = AndroidBlendMode.DST_OUT
-            paintShading(shading, ctm, clipPath, 1.0, KiteBlendMode.Normal)
-            shadingBlend = AndroidBlendMode.SRC_OVER
-            paintShading(shading, ctm, clipPath, alpha, KiteBlendMode.Normal)
+            elementBlend = AndroidBlendMode.DST_OUT
+            paint(1.0, KiteBlendMode.Normal)
+            elementBlend = AndroidBlendMode.SRC_OVER
+            paint(alpha, KiteBlendMode.Normal)
         } finally {
-            shadingBlend = null
+            elementBlend = null
         }
     }
 
-    /** How the shading that [fillShading] paints now composites in a knockout group, null outside one. */
-    private var shadingBlend: AndroidBlendMode? = null
+    /** How the element that [asElement] paints now composites in a knockout group, null outside one. */
+    private var elementBlend: AndroidBlendMode? = null
 
     private fun paintShading(
         shading: KiteShading, ctm: KiteMatrix, clipPath: KitePath?,
         alpha: Double, blendMode: KiteBlendMode,
     ) {
         if (paintComplexShading(shading, ctm, clipPath, alpha, blendMode)) return
+        if (shading is KiteShading.Radial) {
+            val b = android.graphics.Rect()
+            if (!canvas.getClipBounds(b)) return
+            val surface = KiteRectangle(b.left.toDouble(), b.top.toDouble(), b.right.toDouble(), b.bottom.toDouble())
+            if (paintSeparateCircles(shading, ctm, clipPath, alpha, blendMode, surface)) return
+        }
         val stops = shading.sampleStops() ?: return
         // An end that is not extended paints nothing past it (ISO 32000-1, 8.7.4.5.3 and
         // 8.7.4.5.4). A transparent stop on that end makes the clamp past it transparent.
@@ -555,7 +578,10 @@ public class AndroidNativeCanvas(canvas: AndroidCanvas) : KiteCanvas {
         drawImage(image, ctm, alpha, KiteBlendMode.Normal)
     }
 
-    override fun drawImage(image: KiteImageData, ctm: KiteMatrix, alpha: Double, blendMode: KiteBlendMode) {
+    override fun drawImage(image: KiteImageData, ctm: KiteMatrix, alpha: Double, blendMode: KiteBlendMode): Unit =
+        asElement(alpha, blendMode) { a, mode -> paintImage(image, ctm, a, mode) }
+
+    private fun paintImage(image: KiteImageData, ctm: KiteMatrix, alpha: Double, blendMode: KiteBlendMode) {
         // One sampling policy on every canvas (#122, #123). The ctm maps to this canvas's pixels,
         // and the edges of an unrotated image move outwards onto whole pixels, as in MuPDF (#300).
         val device = gridFitImage(ctm)
@@ -683,9 +709,7 @@ public class AndroidNativeCanvas(canvas: AndroidCanvas) : KiteCanvas {
         // The canvas's own matrix maps the group's box to the pixels it paints. On a hardware
         // canvas that matrix may be relative to a layer of the host's, so the end draws back
         // through its inverse rather than in absolute pixels.
-        val toPixels = Matrix()
-        @Suppress("DEPRECATION")
-        canvas.getMatrix(toPixels)
+        val toPixels = toOutputPixels()
         val back = Matrix()
         if (!toPixels.invert(back)) return false
         val box = android.graphics.RectF(local)
@@ -744,7 +768,7 @@ public class AndroidNativeCanvas(canvas: AndroidCanvas) : KiteCanvas {
     private val knockingOut: Boolean get() = groups.lastOrNull()?.knockout == true
 
     private fun Paint.applyPaintBlend(mode: KiteBlendMode) {
-        if (knockingOut) blendMode = shadingBlend ?: AndroidBlendMode.SRC else applyBlendMode(mode)
+        if (knockingOut) blendMode = elementBlend ?: AndroidBlendMode.SRC else applyBlendMode(mode)
     }
 
     override fun endTransparencyGroup() {
@@ -917,9 +941,7 @@ public class AndroidNativeCanvas(canvas: AndroidCanvas) : KiteCanvas {
     ): (AndroidBlendMode) -> Unit {
         val layer: (AndroidBlendMode) -> Unit = { blend -> maskLayer(kind, transfer, bounds, blend, renderMask) }
         if (!keepMasks || bounds == null || (transfer != null && !transfer.isNearlyLinear)) return layer
-        val toPixels = Matrix()
-        @Suppress("DEPRECATION")
-        canvas.getMatrix(toPixels)
+        val toPixels = toOutputPixels()
         val fromPixels = Matrix()
         // A turn would resample the kept bitmap on the way back.
         if (!toPixels.rectStaysRect() || !toPixels.invert(fromPixels)) return layer
@@ -1135,20 +1157,24 @@ public class AndroidNativeCanvas(canvas: AndroidCanvas) : KiteCanvas {
 
     /**
      * Gates the open layer by a soft mask whose [transfer] only a table gives: draws the mask
-     * group into a bitmap of the whole canvas, turns its pixels into mask values through the
+     * group into a bitmap of everything the clip leaves, turns its pixels into mask values through the
      * table (see [KiteMaskTransfer.toMaskAlpha]), and draws that bitmap in [blend], DstIn to keep
      * the layer only where the mask is, DstOut to take the mask's share out of the page. The
-     * whole canvas, because the mask outside its group is the value of the backdrop, cut to the
+     * whole of it, because the mask outside its group is the value of the backdrop, cut to the
      * mask layer's [bounds], beyond which the mask draws nothing either way (#824). A large
-     * canvas draws the mask at a lower resolution and scales it up.
+     * area draws the mask at a lower resolution and scales it up.
      */
     private fun gateByMaskPixels(
         kind: SoftMask.Kind, transfer: KiteMaskTransfer, bounds: android.graphics.RectF?,
         blend: AndroidBlendMode, renderMask: (KiteCanvas) -> Unit,
     ) {
         val luminosity = kind.readsColor
-        val width = canvas.width
-        val height = canvas.height
+        // What the clip leaves of this canvas, in its own units: the bitmap of a knockout element, of a
+        // raster step or of a printed sheet does not start at (0, 0) or counts in other units (#1411).
+        val area = android.graphics.Rect()
+        if (!canvas.getClipBounds(area)) return
+        val width = area.width()
+        val height = area.height()
         if (width <= 0 || height <= 0) return
         val pixels = width.toDouble() * height
         val scale = if (pixels <= MASK_MAX_PIXELS) 1f else kotlin.math.sqrt(MASK_MAX_PIXELS / pixels).toFloat()
@@ -1160,6 +1186,7 @@ public class AndroidNativeCanvas(canvas: AndroidCanvas) : KiteCanvas {
             // Unpainted parts of a luminosity group show the black backdrop, whose luminosity is zero.
             if (luminosity) offscreen.drawColor(Color.BLACK)
             offscreen.scale(scale, scale)
+            offscreen.translate(-area.left.toFloat(), -area.top.toFloat())
             renderMask(AndroidNativeCanvas(offscreen))
             val argb = IntArray(w * h)
             group.getPixels(argb, 0, w, 0, 0, w, h)
@@ -1167,6 +1194,7 @@ public class AndroidNativeCanvas(canvas: AndroidCanvas) : KiteCanvas {
             PixelBuffer.ofInts(argb, w, h, AlphaKind.Straight).toAndroidBitmap(reuse = group)
             canvas.save()
             if (bounds != null) canvas.clipRect(bounds)
+            canvas.translate(area.left.toFloat(), area.top.toFloat())
             canvas.scale(1f / scale, 1f / scale)
             canvas.drawBitmap(group, 0f, 0f, Paint(Paint.FILTER_BITMAP_FLAG).apply { blendMode = blend })
             canvas.restore()

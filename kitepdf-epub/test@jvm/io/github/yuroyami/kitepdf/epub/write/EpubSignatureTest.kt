@@ -69,7 +69,8 @@ class EpubSignatureTest {
             for (name in zip.names) File(home, name).apply { parentFile.mkdirs() }.writeBytes(zip.read(name)!!)
             val anchor = File(home, "root.der").apply { writeBytes(root.certificate) }
             val process = ProcessBuilder(
-                tool.path, "--verify", "--verification-gmt-time", "2026-12-24+10:00:00", "--trusted-der", anchor.path,
+                // Without --verbose, xmlsec1 1.3.9 leaves the counts of the references out.
+                tool.path, "--verify", "--verbose", "--verification-gmt-time", "2026-12-24+10:00:00", "--trusted-der", anchor.path,
                 "--id-attr:Id", "Object", "--node-xpath", "(//*[local-name()='Signature'])[${index + 1}]", SIGNATURES,
             ).directory(home).redirectErrorStream(true).start()
             val said = process.inputStream.readBytes().decodeToString()

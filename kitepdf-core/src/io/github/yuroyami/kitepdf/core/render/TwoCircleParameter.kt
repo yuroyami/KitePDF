@@ -15,6 +15,18 @@ public fun twoCircleParameter(
     x: Double, y: Double,
     x0: Double, y0: Double, r0: Double,
     x1: Double, y1: Double, r1: Double,
+): Double? = twoCircleParameter(x, y, x0, y0, r0, x1, y1, r1, extendStart = true, extendEnd = true)
+
+/**
+ * As the function above, among the s that the shading paints: one below 0 only with [extendStart], and
+ * one above 1 only with [extendEnd]. Where the larger s is past an end that does not extend, the point
+ * takes the smaller one (ISO 32000-1, 8.7.4.5.4, #1337).
+ */
+internal fun twoCircleParameter(
+    x: Double, y: Double,
+    x0: Double, y0: Double, r0: Double,
+    x1: Double, y1: Double, r1: Double,
+    extendStart: Boolean, extendEnd: Boolean,
 ): Double? {
     val dx = x1 - x0
     val dy = y1 - y0
@@ -26,7 +38,7 @@ public fun twoCircleParameter(
     val a = dx * dx + dy * dy - dr * dr
     val b = px * dx + py * dy + r0 * dr
     val c = px * px + py * py - r0 * r0
-    fun fits(s: Double) = s.isFinite() && r0 + s * dr >= 0.0
+    fun fits(s: Double) = s.isFinite() && r0 + s * dr >= 0.0 && (extendStart || s >= 0.0) && (extendEnd || s <= 1.0)
     if (abs(a) < 1e-9) {
         // The circles grow along a line as fast as they move: one root.
         if (b == 0.0) return null

@@ -34,6 +34,7 @@ import org.jetbrains.skia.paragraph.TypefaceFontProviderWithFallback
 import org.jetbrains.skia.Typeface as SkTypeface
 import org.jetbrains.skia.FontHinting as SkFontHinting
 import kotlin.math.ceil
+import kotlin.math.floor
 import kotlin.native.concurrent.ThreadLocal
 
 /**
@@ -175,8 +176,10 @@ private class SkiaHostTextLine(private val paragraph: Paragraph) : HostTextLine 
     override val width: Float get() = ceil(paragraph.maxIntrinsicWidth)
 
     override fun draw(scope: DrawScope) {
-        // The baseline of the line the paragraph paints, which Compose's text places a piece by too.
-        val baseline = paragraph.lineMetrics.firstOrNull()?.baseline?.toFloat() ?: paragraph.alphabeticBaseline
+        // The line the letters stand on. The baseline of lineMetrics counts half the line gap of the
+        // face above them, which the paragraph does not paint. A paragraph paints on a whole pixel of its
+        // own, the nearest to that line, so a part of a pixel left here moved the text by one (#1328).
+        val baseline = floor(paragraph.alphabeticBaseline + 0.5f)
         scope.drawIntoCanvas { paragraph.paint(it.skiaCanvas, 0f, -baseline) }
     }
 }

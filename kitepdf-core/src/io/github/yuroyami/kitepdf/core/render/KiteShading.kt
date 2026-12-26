@@ -130,8 +130,8 @@ public sealed class KiteShading {
 
     /**
      * Type 1: colour as a function of (x, y) over [domain] (x0 x1 y0 y1),
-     * mapped into user space by [matrix]. Rendered as a grid of coloured
-     * cells by [paintComplexShading].
+     * mapped into user space by [matrix]. Rendered as one image of
+     * device pixels by [paintComplexShading].
      */
     public class FunctionBased(
         override val colorSpace: KiteColorSpace,
@@ -140,7 +140,7 @@ public sealed class KiteShading {
         /** [x0, x1, y0, y1]. */
         public val domain: DoubleArray,
         public val matrix: KiteMatrix,
-        private val function: KiteFunction,
+        internal val function: KiteFunction,
     ) : KiteShading() {
         public fun colorAt(x: Double, y: Double): RgbColor =
             colorSpace.toRgb(function.evaluate(doubleArrayOf(x, y)))

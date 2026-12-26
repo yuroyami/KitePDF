@@ -5,6 +5,7 @@ import io.github.yuroyami.kitecanvas.pixels.PixelBuffer
 import io.github.yuroyami.kitecanvas.pixels.PixelLayout
 import io.github.yuroyami.kitecanvas.pixels.converted
 import io.github.yuroyami.kitecanvas.vector.AlphaMask
+import io.github.yuroyami.kitecanvas.vector.Bounds
 import io.github.yuroyami.kitecanvas.vector.FillRule
 import io.github.yuroyami.kitecanvas.vector.GradientColors
 import io.github.yuroyami.kitecanvas.vector.KiteBlendMode
@@ -219,28 +220,54 @@ public class KiteRasterCanvas internal constructor(
 
     override fun drawImage(image: KiteImageData, ctm: KiteMatrix, alpha: Double, blendMode: KiteBlendMode) {
         if (ctm.invert() == null) return
-        val sampling = imageSampling(image.width, image.height, ctm, image.interpolate)
+        if (image.kind != KiteImageData.Kind.RAW) return drawPlaceholder(ctm)
+        // An upright image covers whole pixels, as on the other canvases (#300, #1338).
+        val fitted = gridFitImage(ctm)
+        val sampling = imageSampling(image.width, image.height, fitted, image.interpolate)
         val pixels = images.getOrPut(image, sampling, { it.width.toLong() * it.height * 4 }) {
             image.toSampledRgbaBytes(sampling)?.let { bytes ->
                 PixelBuffer.ofBytes(bytes, sampling.rasterWidth(image.width), sampling.rasterHeight(image.height), PixelLayout.RgbaBytes, AlphaKind.Straight)
                     .converted(PixelLayout.ArgbInt, AlphaKind.Premultiplied)
             }
-        } ?: return
-        surface.drawPixels(pixels, ctm.concat(KiteMatrix.forUnitSquare(pixels.width, pixels.height)), alpha, blendMode, sampling.smooth)
+        } ?: return drawPlaceholder(ctm)
+        surface.drawPixels(pixels, fitted.concat(KiteMatrix.forUnitSquare(pixels.width, pixels.height)), alpha, blendMode, sampling.smooth)
+    }
+
+    /** The grey box that stands for an image that did not decode, as every canvas draws it (#184, #1295). */
+    private fun drawPlaceholder(ctm: KiteMatrix) {
+        val box = KitePath.Builder().apply { rectangle(0.0, 0.0, 1.0, 1.0) }.build()
+        fillPath(box, ctm, PLACEHOLDER_FILL, evenOdd = false)
+        strokePath(box, ctm, PLACEHOLDER_EDGE, lineWidth = 0.01)
     }
 
     override fun beginTransparencyGroup(bbox: KiteRectangle, ctm: KiteMatrix, isolated: Boolean, knockout: Boolean, alpha: Double, blendMode: KiteBlendMode) {
+        val before = Group(surface.mark(), openClips, knockout)
+        // Such a group looks the same painted straight onto what lies under it (ISO 32000-1, 11.4.8, #1418). In a
+        // knockout group its paints would replace each other, so there it is one element, on a layer of its own.
+        val plain = !isolated && !knockout && !knockingOut && alpha >= 1.0 && blendMode == KiteBlendMode.Normal
+        groups.add(before)
+        openClips = 0
         // The group's layer covers its box under the CTM, cut to where it can composite (#842).
         val b = bbox.normalized()
         val box = KitePath.Builder().apply { rectangle(b.left, b.bottom, b.right - b.left, b.top - b.bottom) }.build().bounds(ctm)
             ?: PixelRect.EMPTY.toBounds()
+        if (plain) return cutTo(box)
         // A non-isolated group in Normal starts from its backdrop and mixes back by its alpha (ISO 32000-1,
         // 11.4.5 and 11.4.8; #759, #1035). The surface does both.
         // Inside a knockout group, the surface also starts the layer from the backdrop of that group and
         // replaces the earlier paints by the shape of the layer (11.4.6, #1386).
-        groups.add(Group(surface.mark(), openClips, knockout))
         surface.pushLayer(alpha, blendMode, box, isolated, knockout)
-        openClips = 0
+    }
+
+    /** Keeps the paints of a group without a layer in the pixels of its [box], as a layer does. A clip costs time, so there is none where the page is cut to the box already. */
+    private fun cutTo(box: Bounds) {
+        val left = floor(box.minX)
+        val top = floor(box.minY)
+        val right = ceil(box.maxX)
+        val bottom = ceil(box.maxY)
+        val now = surface.paintBounds()
+        if (now.isEmpty() || left <= now.left && top <= now.top && right >= now.right && bottom >= now.bottom) return
+        surface.pushClip(KitePath.Builder().apply { rectangle(left, top, right - left, bottom - top) }.build(), KiteMatrix.IDENTITY, ruleOf(false))
     }
 
     override fun endTransparencyGroup() {
@@ -400,6 +427,10 @@ public class KiteRasterCanvas internal constructor(
 
     private companion object {
         const val BLACK = 0xFF000000.toInt()
+
+        /** The grey of the box for an image that did not decode, and of its edge. */
+        val PLACEHOLDER_FILL = RgbColor(0xE0 / 255.0, 0xE0 / 255.0, 0xE0 / 255.0)
+        val PLACEHOLDER_EDGE = RgbColor(0x88 / 255.0, 0x88 / 255.0, 0x88 / 255.0)
 
         /** The longest side of a canvas, 65,536 pixels, about the most that a browser canvas allows. */
         const val MAX_SIDE = 1 shl 16

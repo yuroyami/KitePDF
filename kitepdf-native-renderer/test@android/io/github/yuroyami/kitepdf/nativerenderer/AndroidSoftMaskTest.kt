@@ -67,6 +67,38 @@ class AndroidSoftMaskTest {
         bitmap.assertPixel(100, 100, listOf(255, 191, 191))
     }
 
+    /**
+     * The mask group's pixels stand where the mask is, also on a canvas that counts in other units than its
+     * pixels, as a print does, and on the bitmap of a knockout group's element (#1335, #1411).
+     */
+    @Test
+    fun a_nonlinear_transfer_function_gates_in_the_units_of_the_canvas() {
+        val square = "/TR << /FunctionType 2 /Domain [0 1] /C0 [0] /C1 [1] /N 2 >>"
+        val state = "/ExtGState << /GS1 << /SMask << /S /Luminosity /G 5 0 R $square >> >> >>"
+        // Half grey at the right, white at the left: 0.25 and 1 of the red.
+        val mask = groupForm("1 g 100 100 50 60 re f 0.5 g 150 100 30 60 re f")
+        val paint = "/GS1 gs 1 0 0 rg 0 0 200 200 re f"
+        val inner = "<< /Type /XObject /Subtype /Form /BBox [90 90 190 170] /Group << /S /Transparency >> /Resources << $state >> " +
+            "/Length ${paint.length} >>\nstream\n$paint\nendstream"
+        val outer = "<< /Type /XObject /Subtype /Form /BBox [0 0 200 200] /Group << /S /Transparency /K true >> /Resources << /XObject << /In 6 0 R >> >> " +
+            "/Length 6 >>\nstream\n/In Do\nendstream"
+        val pages = mapOf(
+            "plain" to testPage(paint, state, listOf(mask)),
+            "nested" to testPage("/Out Do", "/XObject << /Out 7 0 R >>", listOf(mask, inner, outer)),
+        )
+        for ((name, bytes) in pages) for (dots in listOf(1.0, 4.0)) {
+            val bitmap = android.graphics.Bitmap.createBitmap(200, 200, android.graphics.Bitmap.Config.ARGB_8888)
+            val canvas = android.graphics.Canvas(bitmap)
+            canvas.drawColor(android.graphics.Color.WHITE)
+            canvas.scale((1 / dots).toFloat(), (1 / dots).toFloat())
+            val page = io.github.yuroyami.kitepdf.PdfDocument.open(bytes).pages[0]
+            page.renderTo(AndroidNativeCanvas(canvas), io.github.yuroyami.kitecanvas.vector.KiteMatrix.scaling(dots, dots).concat(page.displayToDeviceBase()))
+            bitmap.assertPixel(120, 130, listOf(255, 0, 0))
+            bitmap.assertPixel(165, 130, listOf(255, 191, 191))
+            bitmap.assertPixel(50, 50, listOf(255, 255, 255))
+        }
+    }
+
     @Test
     fun an_alpha_mask_shows_the_content_where_its_group_painted() {
         // The group paints blue on the left half. Blue must not reach the page.

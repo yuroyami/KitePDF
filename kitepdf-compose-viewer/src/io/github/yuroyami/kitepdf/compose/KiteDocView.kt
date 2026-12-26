@@ -1948,23 +1948,33 @@ private fun PageTiles(
     // The tiles follow every input the whole page follows: a form layer that comes or goes, or a
     // rasterizer of a new font environment, drops the tiles drawn under the old one (#662).
     val bitmaps = remember(page, full, paper, colors.theme, hairline, drawsFormLayer, rasterizer, canvasDecorator, contentVersion) { mutableStateMapOf<IntRect, ImageBitmap>() }
+    // The tiles share the converted images, so an image over several tiles converts once for the zoom (#1300).
+    val images = remember(page, full) { io.github.yuroyami.kitepdf.core.render.KiteBitmapCache<ImageBitmap>(TILE_IMAGE_BYTES) }
+    DisposableEffect(images) { onDispose { images.clear() } }
     LaunchedEffect(page, full, tiles, paper, colors.theme, hairline, drawsFormLayer, rasterizer, canvasDecorator, contentVersion) {
         // A tile that left the view gives its memory back; the cache keeps it for a return.
         bitmaps.keys.retainAll(tiles.toSet())
         if (shown == null) return@LaunchedEffect
         // tilesOver gives the tiles nearest the middle of the view first.
-        for (tile in tiles) {
-            if (tile in bitmaps) continue
-            val result = rasterizer.rasterizeCachedOrNull(
-                cache, page, full.width, full.height, colors.pageBackground, hairline, colors.theme, pageIndex,
-                skipWidgets = drawsFormLayer,
-                canvasDecorator = canvasDecorator,
-                priority = { rasterPriorityOf(state, pageIndex) },
-                region = tile,
-                contentVersion = contentVersion,
-            )
-            backOnComposeThread()
-            if (result != null) bitmaps[tile] = result.bitmap
+        val missing = tiles.filterNot { it in bitmaps }
+        // They also share one decode of an image too large for the document's cache (#1049).
+        val held = if (missing.size > 1) (state.document as? io.github.yuroyami.kitepdf.PdfDocument)?.keepLargeImage() else null
+        try {
+            for (tile in missing) {
+                val result = rasterizer.rasterizeCachedOrNull(
+                    cache, page, full.width, full.height, colors.pageBackground, hairline, colors.theme, pageIndex,
+                    skipWidgets = drawsFormLayer,
+                    canvasDecorator = canvasDecorator,
+                    priority = { rasterPriorityOf(state, pageIndex) },
+                    region = tile,
+                    contentVersion = contentVersion,
+                    images = images,
+                )
+                backOnComposeThread()
+                if (result != null) bitmaps[tile] = result.bitmap
+            }
+        } finally {
+            held?.close()
         }
     }
     val places = remember(bitmaps, sx, sy) { TilePlaces(bitmaps, sx, sy) }
@@ -2008,6 +2018,9 @@ internal const val TILE_PX = 1024
  * at quality 2 needs 84 at zoom 3, and a view needs them all to show no stretched bitmap (#898).
  */
 internal const val MAX_TILES = 128
+
+/** The most bytes of converted images the tiles of a page share: a letter page at 400 dpi takes 57 MB. */
+private const val TILE_IMAGE_BYTES = 64L * 1024 * 1024
 
 /** How long a pan rests before the tiles follow it. */
 private const val TILE_SETTLE_MS = 120L

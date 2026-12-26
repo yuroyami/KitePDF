@@ -52,4 +52,14 @@ class KeystrokePipelineTest {
         assertEquals("9", next.change)
         assertEquals(1, next.start, "the 9 goes after the 1 of the kept value")
     }
+
+    /** A script can take the first keys and move the focus before the input draws again, and the input still holds them (#1422). */
+    @Test
+    fun a_key_after_the_focus_moved_does_not_bring_the_older_ones_along() {
+        assertEquals("z", addedText("", "xyz", listOf("xy", "x")), "the input holds the keys it gave last")
+        assertEquals("z", addedText("", "xz", listOf("xy", "x")), "the input was set back to the text it showed")
+        assertEquals("z", addedText("", "z", listOf("xy", "x")), "the input is empty")
+        assertEquals("yz", addedText("", "yz", listOf("", "")), "two keys at once")
+        assertEquals("", addedText("ab", "a", listOf("ab", "ab")), "a deletion adds nothing")
+    }
 }

@@ -3,6 +3,7 @@ package io.github.yuroyami.kitepdf
 import io.github.yuroyami.imagekodec.KiteBitmap
 import io.github.yuroyami.imagekodec.ImageKodec
 import io.github.yuroyami.imagekodec.codec.JpxDecoder
+import io.github.yuroyami.kitepdf.core.parser.PdfBoolean
 import io.github.yuroyami.kitepdf.core.parser.PdfDictionary
 import io.github.yuroyami.kitepdf.core.parser.PdfInt
 import io.github.yuroyami.kitepdf.core.parser.PdfName
@@ -50,6 +51,34 @@ class LazyImageMemoryTest {
         ),
         refs = { null },
     )
+
+    /** All arrays together are an upper bound of the peak (#1294). */
+    @Test
+    fun a_mask_of_49_million_pixels_never_takes_a_byte_for_each() {
+        val n = 7000
+        val mask = PdfStream(
+            PdfDictionary(
+                mapOf(
+                    "Subtype" to PdfName("Image"), "ImageMask" to PdfBoolean(true), "BitsPerComponent" to PdfInt(1),
+                    "Width" to PdfInt(n.toLong()), "Height" to PdfInt(n.toLong()),
+                ),
+            ),
+            ByteArray(n / 8 * n) { 0x55 },
+        )
+        val base = PdfStream(
+            PdfDictionary(
+                mapOf(
+                    "Subtype" to PdfName("Image"), "Width" to PdfInt(8), "Height" to PdfInt(8), "BitsPerComponent" to PdfInt(8),
+                    "ColorSpace" to PdfName("DeviceRGB"), "Mask" to mask,
+                ),
+            ),
+            ByteArray(192),
+        )
+        var kept = 0L
+        val bytes = allocated { kept = KiteImageData.from(base, refs = { null }).retainedBytes() }
+        assertTrue(kept in 10_000_000..16_100_000, "the image keeps $kept bytes")
+        assertTrue(bytes < 45_000_000, "the mask took $bytes bytes")
+    }
 
     @Test
     fun a_large_jpeg_drawn_at_an_eighth_never_holds_its_full_size() {

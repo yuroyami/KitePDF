@@ -8,6 +8,7 @@ import io.github.yuroyami.kitepdf.core.parser.PdfDictionary
 import io.github.yuroyami.kitepdf.core.parser.PdfInt
 import io.github.yuroyami.kitepdf.core.parser.PdfName
 import io.github.yuroyami.kitepdf.core.parser.PdfObject
+import io.github.yuroyami.kitepdf.core.parser.PdfReference
 import io.github.yuroyami.kitepdf.core.parser.PdfReal
 import io.github.yuroyami.kitepdf.core.parser.PdfStream
 import io.github.yuroyami.kitepdf.core.parser.PdfString
@@ -378,7 +379,9 @@ public sealed class KiteColorSpace {
                     val streamObj = arr.getOrNull(1)?.resolve(refs) as? PdfStream
                     val n = streamObj?.dict?.withDirectValues(refs)?.getInt("N")?.toInt() ?: 3
                     val profile = streamObj?.let { st ->
-                        runCatching { IccProfile.parse(FilterChain.decode(st)) }.getOrNull()
+                        val read = { runCatching { IccProfile.parse(FilterChain.decode(st)) }.getOrNull() }
+                        val ref = arr.getOrNull(1) as? PdfReference
+                        if (ref != null) refs.iccProfile(ref, read) else read()
                     }
                     // A matrix/TRC profile is applied. A profile that IS sRGB
                     // stays on the device path, where the colour passes through

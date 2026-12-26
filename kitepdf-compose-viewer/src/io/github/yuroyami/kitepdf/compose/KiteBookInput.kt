@@ -18,6 +18,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -119,6 +120,9 @@ private fun BookTextInput(
     val idle = remember { MutableStateFlow(true) }
     // The text past the limit of the field, for the field that the scripts may move the focus to (#1422).
     val past = remember { StringBuilder() }
+    // The text that the input gave last, and the one it last got: it still holds one of the two when a key comes before it draws again.
+    val held = remember { arrayOf(control.value, control.value) }
+    SideEffect { held[1] = value.text }
 
     // The keys that came while a script moved the focus here go to the end of the text.
     fun takeWaiting() {
@@ -218,9 +222,11 @@ private fun BookTextInput(
         value = value,
         onValueChange = { next ->
             val previous = value
+            val seen = held.toList()
+            held[0] = next.text
             if (!current()) {
                 // The input of the control that a script moved the focus to is not there yet.
-                val added = editOf(previous.text, next.text).change
+                val added = addedText(previous.text, next.text, seen)
                 state.bookControl?.takeIf { it.handler === handler && it.before == name && added.isNotEmpty() }?.waiting?.addLast(added)
                 value = next
                 return@BasicTextField
@@ -274,6 +280,15 @@ internal fun KiteBookChoice(state: KiteDocViewState, lane: CoroutineDispatcher) 
     val open = state.bookControl ?: return
     if (open.control.kind != KiteScriptControl.Kind.Choice) return
     key(open.handler, open.control.key) { BookChoice(state, open.handler, open.control, lane) }
+}
+
+/**
+ * What a key added to give [next]. The input can hold one of [held], an older text than [value], when
+ * the scripts took the keys and it did not draw since: then only what follows that text is new.
+ */
+internal fun addedText(value: String, next: String, held: List<String>): String {
+    val stale = held.filter { it.length in 1 until next.length && next.startsWith(it) }.maxByOrNull { it.length }
+    return editOf(stale ?: value, next).change
 }
 
 /** The characters of [text], each as a key of its own. */

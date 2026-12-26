@@ -1,10 +1,13 @@
 package io.github.yuroyami.kitepdf.nativerenderer
 
 import io.github.yuroyami.kitepdf.PdfDocument
+import kotlinx.browser.window
 import org.w3c.dom.CanvasRenderingContext2D
 import org.w3c.dom.HTMLCanvasElement
+import kotlin.js.Promise
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 /**
  * The element the browser prints (#951): a canvas for each page, sized in points and drawn at the
@@ -68,6 +71,61 @@ class KiteBrowserPrintTest {
         ctx.assertPixel(130, 130, listOf(0, 255, 0))    // the NoView and Print annotation prints
         ctx.assertPixel(130, 30, listOf(255, 255, 255)) // an annotation without the Print flag does not
         ctx.assertPixel(30, 130, listOf(0, 0, 0))       // the Print annotation prints
+    }
+
+    /** A document with one empty page for each of [sizes], in points, with [preferences] in its catalog. */
+    private fun document(vararg sizes: Pair<Int, Int>, preferences: String = ""): PdfDocument {
+        val objects = listOf(
+            "<< /Type /Catalog /Pages 2 0 R $preferences >>",
+            "<< /Type /Pages /Kids [${sizes.indices.joinToString(" ") { "${it + 3} 0 R" }}] /Count ${sizes.size} >>",
+        ) + sizes.map { (w, h) -> "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 $w $h] /Resources << >> >>" }
+        var out = "%PDF-1.7\n"
+        val offsets = objects.mapIndexed { i, body -> out.length.also { out += "${i + 1} 0 obj\n$body\nendobj\n" } }
+        val xref = out.length
+        out += "xref\n0 ${objects.size + 1}\n0000000000 65535 f \n"
+        for (o in offsets) out += "${o.toString().padStart(10, '0')} 00000 n \n"
+        out += "trailer\n<< /Size ${objects.size + 1} /Root 1 0 R >>\nstartxref\n$xref\n%%EOF\n"
+        return PdfDocument.open(out.encodeToByteArray())
+    }
+
+    /** CSS Paged Media 3, 7.1: the print asks for a sheet of each page's size, and a page fits smaller paper (#1327). */
+    @Test
+    fun the_print_asks_for_a_sheet_of_each_page_size() {
+        fun canvases(doc: PdfDocument) = KiteBrowserPrint.printableElement(doc, dpi = 36.0).children.let { list -> (0 until list.length).map { list.item(it) as HTMLCanvasElement } }
+        val portrait = KiteBrowserPrint.printStyle(document(595 to 842))
+        assertTrue("@page { size: 595pt 842pt; margin: 0; }" in portrait, portrait)
+        val landscape = KiteBrowserPrint.printStyle(document(842 to 595))
+        assertTrue("@page { size: 842pt 595pt; margin: 0; }" in landscape, landscape)
+
+        val mixed = document(595 to 842, 842 to 595, 595 to 842)
+        val style = KiteBrowserPrint.printStyle(mixed)
+        assertTrue("@page kitepdf-print-1 { size: 595pt 842pt; margin: 0; }" in style, style)
+        assertTrue("@page kitepdf-print-2 { size: 842pt 595pt; margin: 0; }" in style, style)
+        val sheets = canvases(mixed)
+        assertEquals(listOf("kitepdf-print-1", "kitepdf-print-2", "kitepdf-print-1"), sheets.map { it.style.getPropertyValue("page") })
+        assertTrue(sheets.all { it.style.getPropertyValue("object-fit") == "contain" && it.style.getPropertyValue("max-width") == "100%" })
+        // ISO 32000-1, 12.2: /PrintScaling /None prints at 100%.
+        val full = canvases(document(595 to 842, preferences = "/ViewerPreferences << /PrintScaling /None >>"))
+        assertEquals("", full.single().style.getPropertyValue("max-width"))
+    }
+
+    /** The browser gets a turn between two pages, so a long document does not freeze the web page (#1056). */
+    @Test
+    fun a_timer_fires_between_two_pages(): Promise<Unit> = Promise { resolve, reject ->
+        val sheets = KiteBrowserPrint.Sheets(document(100 to 100, 100 to 100, 100 to 100), 72.0, null)
+        val seen = ArrayList<Int>()
+        var done = false
+        fun tick() {
+            if (done) return
+            seen += sheets.container.children.length
+            window.setTimeout({ tick() }, 0)
+        }
+        // Asked for first, so it runs first when the pages wait for their turn.
+        window.setTimeout({ tick() }, 0)
+        KiteBrowserPrint.drawInTurns(sheets) {
+            done = true
+            if (sheets.container.children.length == 3 && seen.any { it in 1..2 }) resolve(Unit) else reject(AssertionError("a timer saw $seen pages"))
+        }
     }
 
     @Test

@@ -63,8 +63,10 @@ import platform.CoreFoundation.kCFTypeDictionaryValueCallBacks
 import platform.CoreFoundation.CFDataRef
 import platform.CoreFoundation.CFRelease
 import platform.CoreGraphics.CGAffineTransform
+import platform.CoreGraphics.CGAffineTransformConcat
 import platform.CoreGraphics.CGAffineTransformInvert
 import platform.CoreGraphics.CGAffineTransformMake
+import platform.CoreGraphics.CGAffineTransformMakeScale
 import platform.CoreGraphics.CGBitmapContextCreate
 import platform.CoreGraphics.CGBitmapContextCreateImage
 import platform.CoreGraphics.CGColorSpaceCreateDeviceGray
@@ -174,6 +176,24 @@ public class CoreGraphicsCanvas(ctx: CGContextRef) : KiteCanvas {
 
     /** The context that paints go to: the host's, or the bitmap of a raster step's render. */
     private var ctx: CGContextRef = ctx
+
+    /** The host's context, whose device space [outputScale] refines. */
+    private val hostCtx: CGContextRef = ctx
+
+    /**
+     * How many output pixels one unit of the host context's device space holds: 1 for a bitmap or a
+     * screen, and the print resolution over 72 for a PDF context, whose device space is in points. Images,
+     * masks and raster steps take their pixels from it (#1335).
+     */
+    internal var outputScale: Double = 1.0
+
+    /** The transform from the user space of the current context to output pixels. */
+    private fun toOutputPixels(): CValue<CGAffineTransform> {
+        val toDevice = CGContextGetUserSpaceToDeviceSpaceTransform(ctx)
+        // A bitmap of a raster step or a nested group already covers output pixels.
+        if (outputScale == 1.0 || ctx != hostCtx) return toDevice
+        return CGAffineTransformConcat(toDevice, CGAffineTransformMakeScale(outputScale, outputScale))
+    }
 
     private var openLayers = 0
 
@@ -626,29 +646,31 @@ public class CoreGraphicsCanvas(ctx: CGContextRef) : KiteCanvas {
         }
     }
 
+    override fun fillShading(shading: KiteShading, ctm: KiteMatrix, clipPath: KitePath?, alpha: Double, blendMode: KiteBlendMode): Unit =
+        asElement(alpha, blendMode) { a, mode -> paintShading(shading, ctm, clipPath, a, mode) }
+
     /**
-     * A shading in a knockout group replaces the earlier paints by its own shape, and a gradient end that
-     * is not extended, or a part outside a mesh, has no shape (ISO 32000-1, 11.4.6 and 8.7.4.5.3). A
-     * replacing paint would erase there too, so the shading paints twice: it takes the earlier paints
-     * away at full strength, then paints over the place (#1072).
+     * Runs [paint], which paints in the alpha and the blend mode it gets, as one element of a knockout
+     * group when one is open. Such an element replaces the earlier paints by its own shape, and the
+     * transparent pixels of an image, a gradient end that is not extended and a part outside a mesh have
+     * no shape (ISO 32000-1, 11.4.6 and 8.7.4.5.3). A replacing paint would erase there too, so the element
+     * paints twice: it takes the earlier paints away at full strength, then paints over the place (#1072, #1395).
      */
-    override fun fillShading(
-        shading: KiteShading, ctm: KiteMatrix, clipPath: KitePath?,
-        alpha: Double, blendMode: KiteBlendMode,
-    ) {
-        if (!knockingOut || shadingBlend != null) return paintShading(shading, ctm, clipPath, alpha, blendMode)
+    private inline fun asElement(alpha: Double, blendMode: KiteBlendMode, paint: (alpha: Double, blendMode: KiteBlendMode) -> Unit) {
+        // A shading can draw as an image, which is a part of the same element.
+        if (!knockingOut || elementBlend != null) return paint(alpha, blendMode)
         try {
-            shadingBlend = CGBlendMode.kCGBlendModeDestinationOut
-            paintShading(shading, ctm, clipPath, 1.0, KiteBlendMode.Normal)
-            shadingBlend = CGBlendMode.kCGBlendModeNormal
-            paintShading(shading, ctm, clipPath, alpha, KiteBlendMode.Normal)
+            elementBlend = CGBlendMode.kCGBlendModeDestinationOut
+            paint(1.0, KiteBlendMode.Normal)
+            elementBlend = CGBlendMode.kCGBlendModeNormal
+            paint(alpha, KiteBlendMode.Normal)
         } finally {
-            shadingBlend = null
+            elementBlend = null
         }
     }
 
-    /** How the shading that [fillShading] paints now composites in a knockout group, null outside one. */
-    private var shadingBlend: CGBlendMode? = null
+    /** How the element that [asElement] paints now composites in a knockout group, null outside one. */
+    private var elementBlend: CGBlendMode? = null
 
     private fun paintShading(
         shading: KiteShading, ctm: KiteMatrix, clipPath: KitePath?,
@@ -779,7 +801,7 @@ public class CoreGraphicsCanvas(ctx: CGContextRef) : KiteCanvas {
 
     override fun drawImage(image: KiteImageData, ctm: KiteMatrix, alpha: Double, blendMode: KiteBlendMode) {
         try {
-            drawCachedImage(image, ctm, alpha, blendMode)
+            asElement(alpha, blendMode) { a, mode -> drawCachedImage(image, ctm, a, mode) }
         } finally {
             for (bitmap in uncached) bitmap.release()
             uncached.clear()
@@ -788,7 +810,7 @@ public class CoreGraphicsCanvas(ctx: CGContextRef) : KiteCanvas {
 
     private fun drawCachedImage(image: KiteImageData, ctm: KiteMatrix, alpha: Double, blendMode: KiteBlendMode) {
         // One sampling policy on every canvas (#122, #123), read from the whole transform to device pixels.
-        val userToDevice = CGContextGetUserSpaceToDeviceSpaceTransform(ctx).useContents { KiteMatrix(a, b, c, d, tx, ty) }
+        val userToDevice = toOutputPixels().useContents { KiteMatrix(a, b, c, d, tx, ty) }
         // The edges of an unrotated image move outwards onto whole pixels, as in MuPDF (#300).
         val device = gridFitImage(userToDevice.concat(ctm))
         val local = userToDevice.invert()?.concat(device) ?: ctm
@@ -958,7 +980,7 @@ public class CoreGraphicsCanvas(ctx: CGContextRef) : KiteCanvas {
     private fun beginNestedGroup(
         bbox: KiteRectangle, ctm: KiteMatrix, knockout: Boolean, alpha: Double, blendMode: KiteBlendMode,
     ): Group? {
-        val toDevice = CGContextGetUserSpaceToDeviceSpaceTransform(ctx)
+        val toDevice = toOutputPixels()
         val userToDevice = toDevice.useContents { KiteMatrix(a, b, c, d, tx, ty) }
         val area = maskArea(bbox, userToDevice.concat(ctm), userToDevice) ?: return null
         val width = area[2] - area[0]
@@ -1043,7 +1065,7 @@ public class CoreGraphicsCanvas(ctx: CGContextRef) : KiteCanvas {
      */
     private val knockingOut: Boolean get() = groups.lastOrNull()?.knockout == true
 
-    private fun paintBlend(mode: KiteBlendMode): CGBlendMode = if (knockingOut) shadingBlend ?: CGBlendMode.kCGBlendModeCopy else mode.toCG()
+    private fun paintBlend(mode: KiteBlendMode): CGBlendMode = if (knockingOut) elementBlend ?: CGBlendMode.kCGBlendModeCopy else mode.toCG()
 
     override fun endTransparencyGroup() {
         val group = groups.removeLastOrNull() ?: return
@@ -1067,7 +1089,7 @@ public class CoreGraphicsCanvas(ctx: CGContextRef) : KiteCanvas {
      * step reads which way from the context (#308).
      */
     override fun rasterStep(region: KiteRectangle, ctm: KiteMatrix, step: KiteRasterStep): Boolean {
-        val toDevice = CGContextGetUserSpaceToDeviceSpaceTransform(ctx)
+        val toDevice = toOutputPixels()
         val userToDevice = toDevice.useContents { KiteMatrix(a, b, c, d, tx, ty) }
         val area = maskArea(region, userToDevice.concat(ctm), userToDevice) ?: return false
         val width = area[2] - area[0]
@@ -1240,7 +1262,7 @@ public class CoreGraphicsCanvas(ctx: CGContextRef) : KiteCanvas {
         render: () -> Unit,
         renderMask: (KiteCanvas) -> Unit,
     ) {
-        val toDevice = CGContextGetUserSpaceToDeviceSpaceTransform(ctx)
+        val toDevice = toOutputPixels()
         val userToDevice = toDevice.useContents { KiteMatrix(a, b, c, d, tx, ty) }
         val area = maskArea(maskBBox, userToDevice.concat(maskCtm), userToDevice)
         if (area == null) {

@@ -176,16 +176,18 @@ class BookControlTest {
             body = "<input id=\"f\"/><script>['change', 'blur'].forEach(function (n) { document.getElementById('f').addEventListener(n, function () { console.log(n + ' ' + this.value); }); });</script>",
         )
         val body = "<style>body, p { margin: 0 }</style><p><iframe src=\"f.xhtml\" width=\"200\" height=\"60\"></iframe></p><p>Text beside the frame</p>"
-        val book = ScriptBooks.chapter(body, extraFiles = mapOf("f.xhtml" to frame))
-        val log = played(book) { scripts ->
-            val page = book.page(KiteLocation(0, 0)) as EpubPage
-            val rect = page.embeds.single().rect
-            scripts.tap(page, rect.left + 20, rect.bottom + 15)
-            scripts.typeText(assertNotNull(scripts.focusedControl()).key, "hi")
-            scripts.tap(page, rect.left + 20, rect.top + 15)
-            assertNull(scripts.focusedControl())
+        for (other in listOf(false, true)) {
+            val book = ScriptBooks.chapter(body, extraFiles = mapOf("f.xhtml" to frame, "plain.xhtml" to ScriptBooks.xhtml(body = "<p>A chapter without scripts</p>")))
+            val log = played(book) { scripts ->
+                val page = book.page(KiteLocation(0, 0)) as EpubPage
+                val rect = page.embeds.single().rect
+                scripts.tap(page, rect.left + 20, rect.bottom + 15)
+                scripts.typeText(assertNotNull(scripts.focusedControl()).key, "hi")
+                if (other) scripts.tap(book.page(KiteLocation(2, 0)) as EpubPage, 30.0, 150.0) else scripts.tap(page, rect.left + 20, rect.top + 15)
+                assertNull(scripts.focusedControl(), "other chapter $other")
+            }
+            assertEquals(listOf("change hi", "blur hi"), log, "other chapter $other")
         }
-        assertEquals(listOf("change hi", "blur hi"), log)
     }
 
     /** A script that prevents the press keeps the focus where it is, and one that prevents the click does not (UI Events, 3.4.1; #1425). */

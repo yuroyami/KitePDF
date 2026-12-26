@@ -1,6 +1,7 @@
 package io.github.yuroyami.kitepdf.compose
 
 import io.github.yuroyami.kitepdf.core.render.paintComplexShading
+import io.github.yuroyami.kitepdf.core.render.paintSeparateCircles
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
@@ -702,6 +703,26 @@ public class ComposeCanvas internal constructor(
     }
 
     override fun drawImage(image: KiteImageData, ctm: KiteMatrix, alpha: Double, blendMode: KiteBlendMode) {
+        if (missesClip(ctm)) return
+        asElement(alpha, blendMode) { a, mode -> paintImage(image, ctm, a, mode) }
+    }
+
+    /**
+     * True when the unit square under [ctm] lies outside the bitmap or the clip, so an image there
+     * needs no conversion: each tile of a zoomed page draws the whole page (#1300). One pixel is
+     * left on each side for the edges that move out onto whole pixels.
+     */
+    private fun missesClip(ctm: KiteMatrix): Boolean {
+        val clip = clipDeviceBounds() ?: return false
+        val left = ctm.e + minOf(ctm.a, 0.0) + minOf(ctm.c, 0.0)
+        val right = ctm.e + maxOf(ctm.a, 0.0) + maxOf(ctm.c, 0.0)
+        val top = ctm.f + minOf(ctm.b, 0.0) + minOf(ctm.d, 0.0)
+        val bottom = ctm.f + maxOf(ctm.b, 0.0) + maxOf(ctm.d, 0.0)
+        // The bounds come from a canvas whose y runs down, so its bottom field holds the upper edge.
+        return right < clip.left - 1 || left > clip.right + 1 || bottom < clip.bottom - 1 || top > clip.top + 1
+    }
+
+    private fun paintImage(image: KiteImageData, ctm: KiteMatrix, alpha: Double, blendMode: KiteBlendMode) {
         flushText()
         // One sampling policy on every canvas (#122, #123). The ctm maps to this scope's pixels,
         // and the edges of an unrotated image move outwards onto whole pixels, as in MuPDF (#300).
@@ -737,32 +758,35 @@ public class ComposeCanvas internal constructor(
         return ImageDecoder.decodeRaw(rgba, sampling.rasterWidth(image.width), sampling.rasterHeight(image.height))
     }
 
+    override fun fillShading(shading: KiteShading, ctm: KiteMatrix, clipPath: KitePath?, alpha: Double, blendMode: KiteBlendMode): Unit =
+        asElement(alpha, blendMode) { a, mode -> paintShading(shading, ctm, clipPath, a, mode) }
+
     /**
-     * A shading in a knockout group replaces the earlier paints by its own shape, and a gradient end that
-     * is not extended, or a part outside a mesh, has no shape (ISO 32000-1, 11.4.6 and 8.7.4.5.3). A
-     * replacing paint would erase there too, so the shading paints twice: it takes the earlier paints
-     * away at full strength, then paints over the place (#1072).
+     * Runs [paint], which paints in the alpha and the blend mode it gets, as one element of a knockout
+     * group when one is open. Such an element replaces the earlier paints by its own shape, and the
+     * transparent pixels of an image, a gradient end that is not extended and a part outside a mesh have
+     * no shape (ISO 32000-1, 11.4.6 and 8.7.4.5.3). A replacing paint would erase there too, so the element
+     * paints twice: it takes the earlier paints away at full strength, then paints over the place (#1072, #1395).
      */
-    override fun fillShading(
-        shading: KiteShading,
-        ctm: KiteMatrix,
-        clipPath: KitePath?,
-        alpha: Double,
-        blendMode: KiteBlendMode,
-    ) {
-        if (!knockingOut || shadingBlend != null) return paintShading(shading, ctm, clipPath, alpha, blendMode)
+    private inline fun asElement(alpha: Double, blendMode: KiteBlendMode, paint: (alpha: Double, blendMode: KiteBlendMode) -> Unit) {
+        // A shading can draw as an image, which is a part of the same element.
+        if (!knockingOut || elementBlend != null) return paint(alpha, blendMode)
         try {
-            shadingBlend = ComposeBlendMode.DstOut
-            paintShading(shading, ctm, clipPath, 1.0, KiteBlendMode.Normal)
-            shadingBlend = ComposeBlendMode.SrcOver
-            paintShading(shading, ctm, clipPath, alpha, KiteBlendMode.Normal)
+            elementBlend = ComposeBlendMode.DstOut
+            paint(1.0, KiteBlendMode.Normal)
+            elementBlend = ComposeBlendMode.SrcOver
+            paint(alpha, KiteBlendMode.Normal)
         } finally {
-            shadingBlend = null
+            elementBlend = null
         }
     }
 
-    /** How the shading that [fillShading] paints now composites in a knockout group, null outside one. */
-    private var shadingBlend: ComposeBlendMode? = null
+    /** How the element that [asElement] paints now composites in a knockout group, null outside one. */
+    private var elementBlend: ComposeBlendMode? = null
+
+    /** [visibleBox] as the rectangle that [paintSeparateCircles] takes. */
+    private fun visibleRectangle(): KiteRectangle =
+        visibleBox.let { KiteRectangle(it.left.toDouble(), it.top.toDouble(), it.right.toDouble(), it.bottom.toDouble()) }
 
     private fun paintShading(
         shading: KiteShading, ctm: KiteMatrix, clipPath: KitePath?,
@@ -770,6 +794,7 @@ public class ComposeCanvas internal constructor(
     ) {
         flushText()
         if (paintComplexShading(shading, ctm, clipPath, alpha, blendMode)) return
+        if (shading is KiteShading.Radial && paintSeparateCircles(shading, ctm, clipPath, alpha, blendMode, visibleRectangle())) return
         val stops = shading.sampleStops() ?: return
         // An end that is not extended paints nothing past it (ISO 32000-1, 8.7.4.5.3 and
         // 8.7.4.5.4). A transparent stop on that end makes the clamp past it transparent.
@@ -1484,7 +1509,7 @@ public class ComposeCanvas internal constructor(
      */
     private val knockingOut: Boolean get() = groups.lastOrNull()?.knockout == true
 
-    private fun paintBlend(mode: KiteBlendMode): ComposeBlendMode = if (knockingOut) shadingBlend ?: ComposeBlendMode.Src else mode.toCompose()
+    private fun paintBlend(mode: KiteBlendMode): ComposeBlendMode = if (knockingOut) elementBlend ?: ComposeBlendMode.Src else mode.toCompose()
 
     override fun endTransparencyGroup() {
         flushText()

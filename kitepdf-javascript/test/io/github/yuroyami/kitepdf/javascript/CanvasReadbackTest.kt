@@ -52,7 +52,7 @@ class CanvasReadbackTest {
     /** The page as pixels, one to a CSS pixel, and where the canvas starts on it. */
     private fun shoot(book: EpubDocument): Triple<KiteRaster, Int, Int> {
         val page = book.page(KiteLocation(0, 0))
-        val bar = RecordingCanvas().also { page.renderTo(it) }.calls.filterIsInstance<RecordingCanvas.Call.Fill>()
+        val bar = RecordingCanvas().also { page.renderTo(it, KiteMatrix.IDENTITY) }.calls.filterIsInstance<RecordingCanvas.Call.Fill>()
             .first { it.color.g > 0.9 && it.color.r < 0.1 }.let { it.path.rectangleBounds(it.ctm)!! }
         val canvas = KiteRasterCanvas((page.displayWidth * SCALE).roundToInt(), (page.displayHeight * SCALE).roundToInt())
         canvas.clear()

@@ -1894,7 +1894,12 @@ public final class io/github/yuroyami/kitepdf/core/font/VerticalForms {
 }
 
 public abstract interface class io/github/yuroyami/kitepdf/core/parser/IndirectResolver {
+	public fun iccProfile (Lio/github/yuroyami/kitepdf/core/parser/PdfReference;Lkotlin/jvm/functions/Function0;)Lio/github/yuroyami/kitepdf/core/render/IccProfile;
 	public abstract fun resolve (Lio/github/yuroyami/kitepdf/core/parser/PdfReference;)Lio/github/yuroyami/kitepdf/core/parser/PdfObject;
+}
+
+public final class io/github/yuroyami/kitepdf/core/parser/IndirectResolver$DefaultImpls {
+	public static fun iccProfile (Lio/github/yuroyami/kitepdf/core/parser/IndirectResolver;Lio/github/yuroyami/kitepdf/core/parser/PdfReference;Lkotlin/jvm/functions/Function0;)Lio/github/yuroyami/kitepdf/core/render/IccProfile;
 }
 
 public final class io/github/yuroyami/kitepdf/core/parser/Lexer {
@@ -2477,6 +2482,7 @@ public abstract interface class io/github/yuroyami/kitepdf/core/render/KiteCanva
 	public static synthetic fun fillPath$default (Lio/github/yuroyami/kitepdf/core/render/KiteCanvas;Lio/github/yuroyami/kitecanvas/vector/KitePath;Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;Lio/github/yuroyami/kitepdf/core/render/RgbColor;ZDLio/github/yuroyami/kitecanvas/vector/KiteBlendMode;ILjava/lang/Object;)V
 	public fun fillShading (Lio/github/yuroyami/kitepdf/core/render/KiteShading;Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;Lio/github/yuroyami/kitecanvas/vector/KitePath;DLio/github/yuroyami/kitecanvas/vector/KiteBlendMode;)V
 	public static synthetic fun fillShading$default (Lio/github/yuroyami/kitepdf/core/render/KiteCanvas;Lio/github/yuroyami/kitepdf/core/render/KiteShading;Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;Lio/github/yuroyami/kitecanvas/vector/KitePath;DLio/github/yuroyami/kitecanvas/vector/KiteBlendMode;ILjava/lang/Object;)V
+	public fun getReadsImageSamples ()Z
 	public fun getRecolors ()Z
 	public fun getResolvesGlyphOutlines ()Z
 	public fun hostGlyphOutline (Ljava/lang/String;Lio/github/yuroyami/kitepdf/core/font/FontSpec;)Lio/github/yuroyami/kitecanvas/vector/KitePath;
@@ -2501,6 +2507,7 @@ public final class io/github/yuroyami/kitepdf/core/render/KiteCanvas$DefaultImpl
 	public static synthetic fun fillPath$default (Lio/github/yuroyami/kitepdf/core/render/KiteCanvas;Lio/github/yuroyami/kitecanvas/vector/KitePath;Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;Lio/github/yuroyami/kitepdf/core/render/RgbColor;ZDLio/github/yuroyami/kitecanvas/vector/KiteBlendMode;ILjava/lang/Object;)V
 	public static fun fillShading (Lio/github/yuroyami/kitepdf/core/render/KiteCanvas;Lio/github/yuroyami/kitepdf/core/render/KiteShading;Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;Lio/github/yuroyami/kitecanvas/vector/KitePath;DLio/github/yuroyami/kitecanvas/vector/KiteBlendMode;)V
 	public static synthetic fun fillShading$default (Lio/github/yuroyami/kitepdf/core/render/KiteCanvas;Lio/github/yuroyami/kitepdf/core/render/KiteShading;Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;Lio/github/yuroyami/kitecanvas/vector/KitePath;DLio/github/yuroyami/kitecanvas/vector/KiteBlendMode;ILjava/lang/Object;)V
+	public static fun getReadsImageSamples (Lio/github/yuroyami/kitepdf/core/render/KiteCanvas;)Z
 	public static fun getRecolors (Lio/github/yuroyami/kitepdf/core/render/KiteCanvas;)Z
 	public static fun getResolvesGlyphOutlines (Lio/github/yuroyami/kitepdf/core/render/KiteCanvas;)Z
 	public static fun hostGlyphOutline (Lio/github/yuroyami/kitepdf/core/render/KiteCanvas;Ljava/lang/String;Lio/github/yuroyami/kitepdf/core/font/FontSpec;)Lio/github/yuroyami/kitecanvas/vector/KitePath;
@@ -2859,6 +2866,7 @@ public final class io/github/yuroyami/kitepdf/core/render/KiteImageData$Companio
 	public final fun fromEncodedImage ([BZ)Lio/github/yuroyami/kitepdf/core/render/KiteImageData;
 	public final fun fromEncodedImage ([BZZ)Lio/github/yuroyami/kitepdf/core/render/KiteImageData;
 	public final fun swapsAxes ([B)Z
+	public final fun undecoded (II)Lio/github/yuroyami/kitepdf/core/render/KiteImageData;
 }
 
 public final class io/github/yuroyami/kitepdf/core/render/KiteImageData$Kind : java/lang/Enum {
@@ -3045,6 +3053,7 @@ public final class io/github/yuroyami/kitepdf/core/render/KiteRasterCanvas : io/
 	public fun fillPath (Lio/github/yuroyami/kitecanvas/vector/KitePath;Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;Lio/github/yuroyami/kitepdf/core/render/RgbColor;ZDLio/github/yuroyami/kitecanvas/vector/KiteBlendMode;)V
 	public fun fillShading (Lio/github/yuroyami/kitepdf/core/render/KiteShading;Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;Lio/github/yuroyami/kitecanvas/vector/KitePath;DLio/github/yuroyami/kitecanvas/vector/KiteBlendMode;)V
 	public final fun getHeight ()I
+	public fun getReadsImageSamples ()Z
 	public fun getRecolors ()Z
 	public fun getResolvesGlyphOutlines ()Z
 	public final fun getWidth ()I
@@ -3253,6 +3262,8 @@ public final class io/github/yuroyami/kitepdf/core/render/KiteTransfer {
 public final class io/github/yuroyami/kitepdf/core/render/MeshShadingKt {
 	public static final fun paintComplexShading (Lio/github/yuroyami/kitepdf/core/render/KiteCanvas;Lio/github/yuroyami/kitepdf/core/render/KiteShading;Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;Lio/github/yuroyami/kitecanvas/vector/KitePath;DLio/github/yuroyami/kitecanvas/vector/KiteBlendMode;)Z
 	public static synthetic fun paintComplexShading$default (Lio/github/yuroyami/kitepdf/core/render/KiteCanvas;Lio/github/yuroyami/kitepdf/core/render/KiteShading;Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;Lio/github/yuroyami/kitecanvas/vector/KitePath;DLio/github/yuroyami/kitecanvas/vector/KiteBlendMode;ILjava/lang/Object;)Z
+	public static final fun paintSeparateCircles (Lio/github/yuroyami/kitepdf/core/render/KiteCanvas;Lio/github/yuroyami/kitepdf/core/render/KiteShading$Radial;Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;Lio/github/yuroyami/kitecanvas/vector/KitePath;DLio/github/yuroyami/kitecanvas/vector/KiteBlendMode;Lio/github/yuroyami/kitepdf/core/KiteRectangle;)Z
+	public static synthetic fun paintSeparateCircles$default (Lio/github/yuroyami/kitepdf/core/render/KiteCanvas;Lio/github/yuroyami/kitepdf/core/render/KiteShading$Radial;Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;Lio/github/yuroyami/kitecanvas/vector/KitePath;DLio/github/yuroyami/kitecanvas/vector/KiteBlendMode;Lio/github/yuroyami/kitepdf/core/KiteRectangle;ILjava/lang/Object;)Z
 }
 
 public final class io/github/yuroyami/kitepdf/core/render/NoopCanvas : io/github/yuroyami/kitepdf/core/render/KiteCanvas {
@@ -3269,6 +3280,7 @@ public final class io/github/yuroyami/kitepdf/core/render/NoopCanvas : io/github
 	public fun endTransparencyGroup ()V
 	public fun fillPath (Lio/github/yuroyami/kitecanvas/vector/KitePath;Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;Lio/github/yuroyami/kitepdf/core/render/RgbColor;ZDLio/github/yuroyami/kitecanvas/vector/KiteBlendMode;)V
 	public fun fillShading (Lio/github/yuroyami/kitepdf/core/render/KiteShading;Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;Lio/github/yuroyami/kitecanvas/vector/KitePath;DLio/github/yuroyami/kitecanvas/vector/KiteBlendMode;)V
+	public fun getReadsImageSamples ()Z
 	public fun getRecolors ()Z
 	public fun getResolvesGlyphOutlines ()Z
 	public fun hostGlyphOutline (Ljava/lang/String;Lio/github/yuroyami/kitepdf/core/font/FontSpec;)Lio/github/yuroyami/kitecanvas/vector/KitePath;
@@ -3366,6 +3378,7 @@ public final class io/github/yuroyami/kitepdf/core/render/RecordingCanvas : io/g
 	public fun fillPath (Lio/github/yuroyami/kitecanvas/vector/KitePath;Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;Lio/github/yuroyami/kitepdf/core/render/RgbColor;ZDLio/github/yuroyami/kitecanvas/vector/KiteBlendMode;)V
 	public fun fillShading (Lio/github/yuroyami/kitepdf/core/render/KiteShading;Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;Lio/github/yuroyami/kitecanvas/vector/KitePath;DLio/github/yuroyami/kitecanvas/vector/KiteBlendMode;)V
 	public final fun getCalls ()Ljava/util/List;
+	public fun getReadsImageSamples ()Z
 	public fun getRecolors ()Z
 	public fun getResolvesGlyphOutlines ()Z
 	public fun hostGlyphOutline (Ljava/lang/String;Lio/github/yuroyami/kitepdf/core/font/FontSpec;)Lio/github/yuroyami/kitecanvas/vector/KitePath;

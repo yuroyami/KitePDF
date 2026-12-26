@@ -651,6 +651,7 @@ public final class io/github/yuroyami/kitepdf/PdfDocument : io/github/yuroyami/k
 	public final fun getXmp ()Lio/github/yuroyami/kitepdf/PdfXmpMetadata;
 	public final fun getXmpMetadataXml ()Ljava/lang/String;
 	public final fun getXref ()Ljava/util/Map;
+	public fun iccProfile (Lio/github/yuroyami/kitepdf/core/parser/PdfReference;Lkotlin/jvm/functions/Function0;)Lio/github/yuroyami/kitepdf/core/render/IccProfile;
 	public final fun isAuthenticated ()Z
 	public fun isChapterReady (I)Z
 	public fun isComplete ()Z
@@ -660,6 +661,7 @@ public final class io/github/yuroyami/kitepdf/PdfDocument : io/github/yuroyami/k
 	public fun isScripted (I)Z
 	public fun keepChapters (Ljava/lang/Object;Ljava/util/Set;)V
 	public fun keepChapters (Ljava/util/Set;)V
+	public final fun keepLargeImage ()Ljava/lang/AutoCloseable;
 	public fun locate (Lio/github/yuroyami/kitepdf/core/KiteBookmark;)Lio/github/yuroyami/kitepdf/core/KiteLocation;
 	public fun locate (Lio/github/yuroyami/kitepdf/core/KiteTextRange;)Lio/github/yuroyami/kitepdf/core/KiteTextRangeHits;
 	public fun locationOf (I)Lio/github/yuroyami/kitepdf/core/KiteLocation;

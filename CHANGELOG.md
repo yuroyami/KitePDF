@@ -116,6 +116,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `KitePage.renderTo` without a matrix draws the page upright, at one pixel a point. The default was the identity
+  matrix, which drew PDF and EPUB pages mirrored from top to bottom. A call that passes `KiteMatrix.IDENTITY` keeps
+  its result (#1339).
 - `KitePage.hyperlinks` is no longer empty for a PDF page: `PdfPage.hyperlinks` gives the links that lead to an
   address or to a page, as every other format does (#1380).
 - A stamp of `PdfEditor.stampPage` takes images, embedded fonts, opacity and drawings, and the index of a page.

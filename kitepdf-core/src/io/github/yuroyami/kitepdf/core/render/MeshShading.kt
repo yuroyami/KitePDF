@@ -8,6 +8,7 @@ import io.github.yuroyami.kitepdf.core.parser.PdfDictionary
 import io.github.yuroyami.kitepdf.core.parser.PdfInt
 import io.github.yuroyami.kitepdf.core.parser.PdfReal
 import io.github.yuroyami.kitepdf.core.parser.PdfStream
+import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.hypot
@@ -354,11 +355,8 @@ private fun io.github.yuroyami.kitepdf.core.parser.PdfArray.numAt(i: Int): Doubl
  * Renders the complex shading types, so every backend supports them identically
  * with no code of its own:
  *
- *  - [KiteShading.FunctionBased]: a 64x64 cell grid over the domain, each cell
- *    filled with the function's colour at its centre, mapped by the shading
- *    /Matrix. For an opaque, normal paint, neighbouring cells overlap by about half
- *    a device pixel, so the page does not show through the seams between their
- *    anti-aliased edges.
+ *  - [KiteShading.FunctionBased]: the function's colour at each device pixel of the
+ *    domain, as one image. See [paintFunction].
  *  - [KiteShading.TriangleMesh] and [KiteShading.PatchMesh]: rasterized here into
  *    one image of the device pixels they cover, which the canvas draws with
  *    [KiteCanvas.drawImage]. See [paintMesh].
@@ -399,58 +397,7 @@ public fun KiteCanvas.paintComplexShading(
     }
     try {
         when (shading) {
-            is KiteShading.FunctionBased -> {
-                val n = 64
-                val x0 = shading.domain[0]
-                val x1 = shading.domain[1]
-                val y0 = shading.domain[2]
-                val y1 = shading.domain[3]
-                val cellCtm = ctm.concat(shading.matrix)
-                val xStep = (x1 - x0) / n
-                val yStep = (y1 - y0) / n
-                // Adjacent anti-aliased fills otherwise expose the page through
-                // their shared edges (a visible 64x64 hairline grid). For the
-                // normal opaque case, overlap internal edges by half a device
-                // pixel. The outer domain still lands exactly on its boundary,
-                // and non-normal/translucent paints avoid double compositing.
-                //
-                // Under shear, the scale perpendicular to an x-edge is
-                // |det|/scaleY (and vice versa), hence the inverse formulas.
-                // Cap at half a cell so near-singular/subpixel transforms do
-                // not let paint order overwhelm the sampled colour.
-                val det = kotlin.math.abs(cellCtm.a * cellCtm.d - cellCtm.b * cellCtm.c)
-                val scaleX = cellCtm.scaleX()
-                val scaleY = cellCtm.scaleY()
-                val canOverlap = alpha >= 1.0 && blendMode == KiteBlendMode.Normal &&
-                    det.isFinite() && scaleX.isFinite() && scaleY.isFinite() && det > 1e-12
-                val overlapX = if (canOverlap) {
-                    kotlin.math.min(kotlin.math.abs(xStep) * 0.5, 0.5 * scaleY / det)
-                } else {
-                    0.0
-                }
-                val overlapY = if (canOverlap) {
-                    kotlin.math.min(kotlin.math.abs(yStep) * 0.5, 0.5 * scaleX / det)
-                } else {
-                    0.0
-                }
-                val xDirection = if (xStep < 0.0) -1.0 else 1.0
-                val yDirection = if (yStep < 0.0) -1.0 else 1.0
-                for (i in 0 until n) for (j in 0 until n) {
-                    val cx0 = x0 + xStep * i
-                    val cx1 = cx0 + xStep
-                    val cy0 = y0 + yStep * j
-                    val cy1 = cy0 + yStep
-                    val color = shading.colorAt((cx0 + cx1) / 2, (cy0 + cy1) / 2)
-                    val left = cx0 - if (i > 0) xDirection * overlapX else 0.0
-                    val right = cx1 + if (i + 1 < n) xDirection * overlapX else 0.0
-                    val bottom = cy0 - if (j > 0) yDirection * overlapY else 0.0
-                    val top = cy1 + if (j + 1 < n) yDirection * overlapY else 0.0
-                    val cell = KitePath.Builder().apply {
-                        rectangle(left, bottom, right - left, top - bottom)
-                    }.build()
-                    fillPath(cell, cellCtm, color, evenOdd = false, alpha = alpha, blendMode = blendMode)
-                }
-            }
+            is KiteShading.FunctionBased -> paintFunction(shading, ctm, clipPath, alpha, blendMode)
             else -> paintMesh(shading, ctm, clipPath, alpha, blendMode)
         }
     } finally {
@@ -458,6 +405,169 @@ public fun KiteCanvas.paintComplexShading(
     }
     return true
 }
+
+/**
+ * Draws a shading of type 1 as one image of the device pixels it covers. Each pixel takes the
+ * colour that the function has at its centre (ISO 32000-1, 8.7.4.5.2), and the edges of the
+ * domain clip the image. One image has no seams, and a translucent or blended paint composites
+ * once (#126, #1331). Past [FUNCTION_MAX_PIXELS], or [PROGRAM_MAX_PIXELS] for a
+ * function that is a program, it is drawn at a lower resolution and scaled up.
+ */
+private fun KiteCanvas.paintFunction(shading: KiteShading.FunctionBased, ctm: KiteMatrix, clipPath: KitePath?, alpha: Double, blendMode: KiteBlendMode) {
+    val toDevice = ctm.concat(shading.matrix)
+    val toDomain = toDevice.invert() ?: return
+    val (xa, xb, ya, yb) = shading.domain.asList()
+    val (left, right) = min(xa, xb) to max(xa, xb)
+    val (bottom, top) = min(ya, yb) to max(ya, yb)
+    val box = DeviceBox().apply { add(toDevice, left, bottom); add(toDevice, right, bottom); add(toDevice, right, top); add(toDevice, left, top) }
+    val functions = (shading.function as? KiteFunction.ArrayCombination)?.parts ?: listOf(shading.function)
+    val most = if (functions.any { it is KiteFunction.Type4 }) PROGRAM_MAX_PIXELS else FUNCTION_MAX_PIXELS
+    val r = pixelsOf(box, shading, ctm, clipPath, most) ?: return
+    val rgb = ByteArray(r.width * r.height * 3)
+    var i = 0
+    for (row in 0 until r.height) {
+        val y = r.y0 + (row + 0.5) / r.scale
+        for (col in 0 until r.width) {
+            val x = r.x0 + (col + 0.5) / r.scale
+            // The centre of a pixel on the edge can lie outside the domain, where the function has no value.
+            val c = shading.colorAt(
+                toDomain.transformX(x, y).coerceIn(left, right), toDomain.transformY(x, y).coerceIn(bottom, top),
+            )
+            rgb[i++] = channelByte(c.r)
+            rgb[i++] = channelByte(c.g)
+            rgb[i++] = channelByte(c.b)
+        }
+    }
+    pushClip(KitePath.Builder().apply { rectangle(left, bottom, right - left, top - bottom) }.build(), toDevice, evenOdd = false)
+    try {
+        drawPixels(rasterImage(r.width, r.height, rgb, null), r, alpha, blendMode)
+    } finally {
+        popClip()
+    }
+}
+
+/**
+ * Draws a radial [shading] whose circles lie apart, with an end that does not extend, as an image of the
+ * device pixels it covers, and returns true. Returns false, and paints nothing, for any other radial
+ * shading, which the gradient of a platform draws right.
+ *
+ * Where neither circle contains the other, a point can lie on two circles of the shading. It takes the
+ * colour of the larger s, but an s past an end that does not extend is no candidate, so the smaller one
+ * shows (ISO 32000-1, 8.7.4.5.4). A platform gradient takes the larger s first and then finds it
+ * transparent, which cut the end circle out of a cone or a cylinder (#1337).
+ *
+ * The image covers [clipPath] and what [KiteCanvas.clipDeviceBounds] leaves of it. A canvas that does not
+ * know those bounds gives its whole surface as [surface], in the space that [ctm] maps to. With no bounds
+ * at all an extended shading has no end, so this returns false.
+ */
+public fun KiteCanvas.paintSeparateCircles(
+    shading: KiteShading.Radial,
+    ctm: KiteMatrix,
+    clipPath: KitePath?,
+    alpha: Double = 1.0,
+    blendMode: KiteBlendMode = KiteBlendMode.Normal,
+    surface: KiteRectangle? = null,
+): Boolean {
+    if (shading.extendStart && shading.extendEnd) return false
+    val c = shading.coords
+    val r0 = max(c[2], 0.0)
+    val r1 = max(c[5], 0.0)
+    if (hypot(c[3] - c[0], c[4] - c[1]) <= abs(r1 - r0)) return false
+    val toShading = ctm.invert() ?: return false
+    val box = DeviceBox()
+    if (shading.extendStart || shading.extendEnd) {
+        if (clipPath == null && surface == null && clipDeviceBounds() == null) return false
+        box.minX = Double.NEGATIVE_INFINITY; box.maxX = Double.POSITIVE_INFINITY
+        box.minY = Double.NEGATIVE_INFINITY; box.maxY = Double.POSITIVE_INFINITY
+    } else {
+        // Every circle between the two lies inside the box of both.
+        for ((x, y, r) in listOf(Triple(c[0], c[1], r0), Triple(c[3], c[4], r1))) {
+            box.add(ctm, x - r, y - r); box.add(ctm, x + r, y - r); box.add(ctm, x + r, y + r); box.add(ctm, x - r, y + r)
+        }
+    }
+    if (surface != null) box.intersect(DeviceBox().apply { minX = surface.left; minY = surface.bottom; maxX = surface.right; maxY = surface.top })
+    val colors = shading.sampleStops()?.colors ?: return false
+    val r = pixelsOf(box, shading, ctm, clipPath, FUNCTION_MAX_PIXELS) ?: return true
+    val rgb = ByteArray(r.width * r.height * 3)
+    val mask = ByteArray(r.width * r.height)
+    for (row in 0 until r.height) {
+        val y = r.y0 + (row + 0.5) / r.scale
+        for (col in 0 until r.width) {
+            val x = r.x0 + (col + 0.5) / r.scale
+            val s = twoCircleParameter(
+                toShading.transformX(x, y), toShading.transformY(x, y), c[0], c[1], r0, c[3], c[4], r1,
+                shading.extendStart, shading.extendEnd,
+            ) ?: continue
+            val at = s.coerceIn(0.0, 1.0) * (colors.size - 1)
+            val low = at.toInt().coerceAtMost(colors.size - 2)
+            val f = at - low
+            val from = colors[low]
+            val to = colors[low + 1]
+            val i = row * r.width + col
+            rgb[3 * i] = channelByte(from.r + (to.r - from.r) * f)
+            rgb[3 * i + 1] = channelByte(from.g + (to.g - from.g) * f)
+            rgb[3 * i + 2] = channelByte(from.b + (to.b - from.b) * f)
+            mask[i] = -1
+        }
+    }
+    if (clipPath != null) pushClip(clipPath, ctm, evenOdd = false)
+    try {
+        drawPixels(rasterImage(r.width, r.height, rgb, mask), r, alpha, blendMode)
+    } finally {
+        if (clipPath != null) popClip()
+    }
+    return true
+}
+
+/** The image of a shading: [width] by [height] pixels from the device point ([x0], [y0]), [scale] of them to a device unit. */
+private class PixelBox(val x0: Double, val y0: Double, val scale: Double, val width: Int, val height: Int)
+
+/**
+ * The pixels that show of a shading over [box], which is cut to [clipPath], to the /BBox of [shading] and to
+ * the canvas's [KiteCanvas.clipDeviceBounds], or null when none do. Past [most] pixels their resolution drops.
+ */
+private fun KiteCanvas.pixelsOf(box: DeviceBox, shading: KiteShading, ctm: KiteMatrix, clipPath: KitePath?, most: Double): PixelBox? {
+    if (clipPath != null) box.intersect(DeviceBox().apply { addPath(clipPath, ctm) })
+    // Only what can show: a tile of a zoomed page cuts the shading to the tile (#795).
+    clipDeviceBounds()?.let { c ->
+        box.intersect(DeviceBox().apply { minX = c.left; minY = c.bottom; maxX = c.right; maxY = c.top })
+    }
+    shading.bbox?.let { b ->
+        box.intersect(DeviceBox().apply {
+            add(ctm, b.left, b.bottom); add(ctm, b.right, b.bottom); add(ctm, b.right, b.top); add(ctm, b.left, b.top)
+        })
+    }
+    val x0 = floor(box.minX)
+    val y0 = floor(box.minY)
+    val w = ceil(box.maxX) - x0
+    val h = ceil(box.maxY) - y0
+    if (!(w >= 1.0 && h >= 1.0) || !(w * h).isFinite()) return null
+    val scale = if (w * h <= most) 1.0 else sqrt(most / (w * h))
+    return PixelBox(x0, y0, scale, ceil(w * scale).toInt().coerceAtLeast(1), ceil(h * scale).toInt().coerceAtLeast(1))
+}
+
+/** Draws [image], whose pixels are those of [r], first row at the top. */
+private fun KiteCanvas.drawPixels(image: KiteImageData, r: PixelBox, alpha: Double, blendMode: KiteBlendMode) {
+    // The unit square of the image covers the device rectangle of the pixels, first row at y0.
+    val dw = r.width / r.scale
+    val dh = r.height / r.scale
+    val imageCtm = KiteMatrix(dw, 0.0, 0.0, -dh, r.x0, r.y0 + dh)
+    if (blendMode == KiteBlendMode.Normal) drawImage(image, imageCtm, alpha) else drawImage(image, imageCtm, alpha, blendMode)
+}
+
+private fun rasterImage(width: Int, height: Int, rgb: ByteArray, mask: ByteArray?) = KiteImageData(
+    width = width, height = height, bitsPerComponent = 8,
+    colorSpace = "DeviceRGB", kind = KiteImageData.Kind.RAW,
+    encodedBytes = ByteArray(0), pixelBytes = rgb,
+    softMaskAlpha = mask,
+    softMaskWidth = if (mask != null) width else 0,
+    softMaskHeight = if (mask != null) height else 0,
+    resolvedColorSpace = KiteColorSpace.DeviceRGB,
+    interpolate = true,
+)
+
+/** A colour channel as a byte, to the nearest one, as a flat fill has it. */
+private fun channelByte(v: Double): Byte = (v.coerceIn(0.0, 1.0) * 255 + 0.5).toInt().toByte()
 
 /**
  * Draws a triangle or patch mesh as one image of the device pixels it covers. Each
@@ -497,33 +607,13 @@ private fun KiteCanvas.paintMesh(shading: KiteShading, ctm: KiteMatrix, clipPath
         }
         else -> return
     }
-    if (clipPath != null) box.intersect(DeviceBox().apply { addPath(clipPath, ctm) })
-    // Only what can show: a tile of a zoomed page cuts the mesh to the tile (#795).
-    clipDeviceBounds()?.let { c ->
-        box.intersect(DeviceBox().apply { minX = c.left; minY = c.bottom; maxX = c.right; maxY = c.top })
-    }
-    shading.bbox?.let { b ->
-        box.intersect(DeviceBox().apply {
-            add(ctm, b.left, b.bottom); add(ctm, b.right, b.bottom); add(ctm, b.right, b.top); add(ctm, b.left, b.top)
-        })
-    }
-    val x0 = floor(box.minX)
-    val y0 = floor(box.minY)
-    val w = ceil(box.maxX) - x0
-    val h = ceil(box.maxY) - y0
-    if (!(w >= 1.0 && h >= 1.0) || !(w * h).isFinite()) return
-    val scale = if (w * h <= MESH_MAX_PIXELS) 1.0 else sqrt(MESH_MAX_PIXELS / (w * h))
-    val raster = MeshRaster(x0, y0, scale, ceil(w * scale).toInt().coerceAtLeast(1), ceil(h * scale).toInt().coerceAtLeast(1), table)
+    val r = pixelsOf(box, shading, ctm, clipPath, MESH_MAX_PIXELS) ?: return
+    val raster = MeshRaster(r.x0, r.y0, r.scale, r.width, r.height, table)
     when (shading) {
         is KiteShading.TriangleMesh -> for (t in shading.triangles) raster.triangle(t, ctm)
         is KiteShading.PatchMesh -> for (p in shading.patches) raster.patch(p, ctm, depth)
     }
-    val image = raster.image() ?: return
-    // The unit square of the image covers the device rectangle of the raster, first row at y0.
-    val dw = raster.width / scale
-    val dh = raster.height / scale
-    val imageCtm = KiteMatrix(dw, 0.0, 0.0, -dh, x0, y0 + dh)
-    if (blendMode == KiteBlendMode.Normal) drawImage(image, imageCtm, alpha) else drawImage(image, imageCtm, alpha, blendMode)
+    drawPixels(raster.image() ?: return, r, alpha, blendMode)
 }
 
 /** How far the control points of [p] under [ctm] stray from the bilinear surface of its corners, in device units. */
@@ -748,17 +838,7 @@ private class MeshRaster(
     /** The painted pixels as an image, with an alpha plane when some are not painted, or null when none are. */
     fun image(): KiteImageData? {
         if (painted == 0) return null
-        val mask = if (painted < width * height) alpha else null
-        return KiteImageData(
-            width = width, height = height, bitsPerComponent = 8,
-            colorSpace = "DeviceRGB", kind = KiteImageData.Kind.RAW,
-            encodedBytes = ByteArray(0), pixelBytes = rgb,
-            softMaskAlpha = mask,
-            softMaskWidth = if (mask != null) width else 0,
-            softMaskHeight = if (mask != null) height else 0,
-            resolvedColorSpace = KiteColorSpace.DeviceRGB,
-            interpolate = true,
-        )
+        return rasterImage(width, height, rgb, if (painted < width * height) alpha else null)
     }
 
     private companion object {
@@ -789,3 +869,9 @@ private const val MESH_MAX_QUADS = 1L shl 19
 
 /** The most device pixels a mesh rasterizes at its own resolution: a Letter page at 300 dpi, 32 MB of ARGB (#795). */
 private const val MESH_MAX_PIXELS = 8_388_608.0
+
+/** The most device pixels at which a function or a pair of circles gives a colour each: a page of 1,000 by 1,500 points at two pixels a point, with room (#1331). */
+private const val FUNCTION_MAX_PIXELS = 4_194_304.0
+
+/** The most device pixels at which a function that is a program (type 4) runs: it takes a microsecond for one of 25 operators, so a page takes a second at most. */
+private const val PROGRAM_MAX_PIXELS = 1_048_576.0

@@ -1,5 +1,6 @@
 package io.github.yuroyami.kitepdf.epub
 
+import io.github.yuroyami.kitecanvas.vector.KiteMatrix
 import io.github.yuroyami.kitepdf.core.render.RecordingCanvas
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -18,7 +19,7 @@ class RubyTest {
     private fun glyphCalls(body: String): List<RecordingCanvas.Call.Glyphs> {
         val doc = EpubDocument.open(EpubFixtures.epub(body))
         return doc.pages.flatMap { page ->
-            RecordingCanvas().also { page.renderTo(it) }.calls
+            RecordingCanvas().also { page.renderTo(it, KiteMatrix.IDENTITY) }.calls
                 .filterIsInstance<RecordingCanvas.Call.Glyphs>()
         }
     }

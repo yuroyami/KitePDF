@@ -1,5 +1,6 @@
 package io.github.yuroyami.kitepdf.epub
 
+import io.github.yuroyami.kitecanvas.vector.KiteMatrix
 import io.github.yuroyami.kitepdf.core.render.RecordingCanvas
 import io.github.yuroyami.kitepdf.core.render.RgbColor
 import kotlin.math.abs
@@ -17,7 +18,7 @@ class TextEmphasisTest {
         EpubDocument.open(EpubFixtures.epub("<style>html{$html}</style>$body"), settings)
 
     private fun runs(body: String, html: String = ""): List<RecordingCanvas.Call.Glyphs> =
-        RecordingCanvas().also { open(body, html).pages[0].renderTo(it) }.calls.filterIsInstance<RecordingCanvas.Call.Glyphs>()
+        RecordingCanvas().also { open(body, html).pages[0].renderTo(it, KiteMatrix.IDENTITY) }.calls.filterIsInstance<RecordingCanvas.Call.Glyphs>()
 
     private val marks = "\u2022\u25E6\u25CF\u25CB\u25C9\u25CE\u25B2\u25B3\uFE45\uFE46"
 

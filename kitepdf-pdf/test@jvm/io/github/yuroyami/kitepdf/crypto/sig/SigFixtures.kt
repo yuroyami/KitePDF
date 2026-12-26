@@ -78,7 +78,7 @@ internal object SigFixtures {
 
     /** SHAKE256 with 64 bytes of output comes from KitePDF's own code, since not every JDK has it. */
     fun sha(algorithm: String, data: ByteArray): ByteArray =
-        if (algorithm == "SHAKE256") io.github.yuroyami.kitepdf.crypto.Sha3.shake256(data, 64) else MessageDigest.getInstance(algorithm).digest(data)
+        if (algorithm == "SHAKE256") io.github.yuroyami.kitepdf.core.crypto.Hash.SHAKE256.digest(data) else MessageDigest.getInstance(algorithm).digest(data)
 
     /** A key pair with its certificate, and how it signs. */
     class Identity(val keys: KeyPair, val cert: ByteArray, val name: ByteArray, val issuerName: ByteArray, val serial: BigInteger, val ski: ByteArray) {

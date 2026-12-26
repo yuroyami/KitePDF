@@ -71,6 +71,21 @@ class PaintRecursionTest {
         quickly("recording") { PdfDocument.open(file).pages[0].renderTo(RecordingCanvas(), KiteMatrix.IDENTITY) }
     }
 
+    /** The cells have one content and one box, and only their resources tell them apart (#1402). */
+    @Test
+    fun aTileInsideATileOfTheSameContentPaints() {
+        val cell = "/Type /Pattern /PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 20 20] /XStep 20 /YStep 20 /Resources"
+        val body = "/Pattern cs /P1 scn 0 0 20 20 re f"
+        val file = pdf(
+            "/Pattern << /P1 5 0 R >>",
+            "/Pattern cs /P1 scn 0 0 200 200 re f",
+            stream("$cell << /Pattern << /P1 6 0 R >> >>", body),
+            stream("$cell << /Pattern << /P1 7 0 R >> >>", body),
+            stream("$cell << >>", "1 0 0 rg 0 0 20 20 re f"),
+        )
+        assertTrue(isRed(render(file)[110, 110]), "the innermost cell paints")
+    }
+
     @Test
     fun aMaskGroupThatSetsItsOwnMaskEnds() {
         val file = pdf(

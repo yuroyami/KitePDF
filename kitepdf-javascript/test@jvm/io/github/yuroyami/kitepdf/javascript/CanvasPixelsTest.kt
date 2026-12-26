@@ -48,7 +48,7 @@ class CanvasPixelsTest {
         assertEquals(emptyList(), scripts.failures.map { it.message })
         val page = book.page(KiteLocation(0, 0))
         // The green bar above the canvas gives where the canvas starts, in page points down from the top.
-        val bar = RecordingCanvas().also { page.renderTo(it) }.calls.filterIsInstance<RecordingCanvas.Call.Fill>()
+        val bar = RecordingCanvas().also { page.renderTo(it, KiteMatrix.IDENTITY) }.calls.filterIsInstance<RecordingCanvas.Call.Fill>()
             .first { it.color.g > 0.9 && it.color.r < 0.1 }.let { it.path.rectangleBounds(it.ctm)!! }
         val w = (page.displayWidth * SCALE).toInt()
         val h = (page.displayHeight * SCALE).toInt()

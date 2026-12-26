@@ -32,7 +32,7 @@ import io.github.yuroyami.kitepdf.text.TextExtractor
  * for (link in page.annotations) { /* … */ }
  *
  * // Paint into any backend implementing KiteCanvas (see :kitepdf-compose-viewer etc.):
- * page.renderTo(canvas, deviceCtm = KiteMatrix.IDENTITY)
+ * page.renderTo(canvas, deviceCtm = page.displayToDeviceBase())
  * ```
  */
 public class PdfPage internal constructor(
@@ -537,9 +537,10 @@ public class PdfPage internal constructor(
 
     /**
      * Render this page into a [KiteCanvas] (typically the Compose binding's
-     * `ComposeCanvas`). [deviceCtm] is applied on top of user-space. Pass an
-     * identity matrix for a 1pt = 1pt rendering, or a scaled / Y-flipped
-     * matrix to fit a UI surface.
+     * `ComposeCanvas`). [deviceCtm] is applied on top of user-space. Pass
+     * [displayToDeviceBase] for a 1pt = 1pt rendering, or that matrix with a
+     * scale in front to fit a UI surface. The y axis of a PDF runs up, so the
+     * identity matrix draws the page mirrored.
      */
     override fun renderTo(canvas: KiteCanvas, deviceCtm: KiteMatrix) {
         PageRenderer(canvas, document).render(this, deviceCtm)
