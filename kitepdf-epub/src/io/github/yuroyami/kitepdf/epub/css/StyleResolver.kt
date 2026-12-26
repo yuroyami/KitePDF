@@ -363,12 +363,13 @@ internal class StyleResolver(
             attr("width")?.let(::pictureDimension)?.let { offer("width", it, w) }
             attr("height")?.let(::pictureDimension)?.let { offer("height", it, w) }
         }
-        // The size attributes of an <svg> are presentation attributes too (SVG 2, 8.2), and so is its opacity,
-        // which its box applies (SVG 2, 14.1).
+        // The size attributes of an <svg> are presentation attributes too (SVG 2, 8.2), and so are its opacity,
+        // which its box applies (SVG 2, 14.1), and its font size, which its size in em counts from.
         if (el.tag == "svg") {
             attr("width")?.let(::svgDimension)?.let { offer("width", it, w) }
             attr("height")?.let(::svgDimension)?.let { offer("height", it, w) }
             attr("opacity")?.let { offer("opacity", it, w) }
+            attr("font-size")?.let { offer("font-size", if (it.toDoubleOrNull() == null) it else "${it}px", w) }
         }
         when (el.tag) {
             // 15.3.3: align on div, p and the headings is text-align.
@@ -568,6 +569,7 @@ internal class StyleResolver(
         val passedOn = HashMap<KiteXmlNode.Element, PassedOn>()
         val variables = HashMap<KiteXmlNode.Element, Map<String, String>>()
         val fonts = HashMap<KiteXmlNode.Element, SvgHostFont>()
+        val overflows = HashMap<KiteXmlNode.Element, Pair<String?, String?>>()
         while (pending.isNotEmpty()) {
             val (el, inside) = pending.removeAt(pending.lastIndex)
             val inSvg = inside || el.tag == "svg"
@@ -577,7 +579,7 @@ internal class StyleResolver(
                     if (outer.variables.isNotEmpty()) variables[el] = outer.variables
                     fonts[el] = outer.font
                 }
-                svgDeclarations(el, root = !inside, outer?.properties.orEmpty())?.let { styles[el] = it }
+                svgDeclarations(el, root = !inside, outer?.properties.orEmpty(), overflows = overflows)?.let { styles[el] = it }
             }
             for (child in el.children) if (child is KiteXmlNode.Element) pending.add(child to inSvg)
         }
@@ -596,7 +598,7 @@ internal class StyleResolver(
     }
 
     private fun liveSvgHostStyle(svg: KiteXmlNode.Element, outer: PassedOn): ((KiteXmlNode.Element) -> String?)? {
-        if (svgRules.isEmpty() && outer.properties.isEmpty() && outer.variables.isEmpty()) return null
+        if (svgRules.isEmpty() && outer.properties.isEmpty() && outer.variables.isEmpty() && overflowOf(svg, HashMap()) == null) return null
         // The custom properties come first, so that the rules for the svg itself win over them.
         val variables = outer.variables.filter { (name, value) -> svgSubstitution.take(name.length + value.length) }
             .map { (name, value) -> "$name: $value" }.joinToString("; ")
@@ -671,13 +673,58 @@ internal class StyleResolver(
      * is [inherited], where neither a rule nor an attribute of its own gives the property. The custom properties
      * of an answer that is read [once] count in the budget of the document.
      */
-    private fun svgDeclarations(el: KiteXmlNode.Element, root: Boolean, inherited: Map<String, String>, once: Boolean = true): String? {
+    private fun svgDeclarations(
+        el: KiteXmlNode.Element, root: Boolean, inherited: Map<String, String>, once: Boolean = true,
+        overflows: HashMap<KiteXmlNode.Element, Pair<String?, String?>> = HashMap(),
+    ): String? {
         val winner = svgWinners(el, root, inline = false)
             .filter { (name, d) -> !CustomProperties.isCustom(name) || !once || svgSubstitution.take(name.length + d.value.length) }
         val taken = inherited.filterKeys { it !in winner && it !in el.attrs && !(it in MARKER_LONGHANDS && "marker" in el.attrs) }
-        if (winner.isEmpty() && taken.isEmpty()) return null
-        return (taken.map { (name, value) -> "$name: $value" } +
+        // What it computes to counts, whatever the svg's own style says, because only the document knows what it inherits.
+        val overflow = if (root) overflowOf(el, overflows)?.let { "overflow: ${if (it == VISIBLE to VISIBLE) VISIBLE else "hidden"} !important" } else null
+        if (winner.isEmpty() && taken.isEmpty()) return overflow
+        return (listOfNotNull(overflow) + taken.map { (name, value) -> "$name: $value" } +
             winner.entries.map { (name, d) -> "$name: ${d.value}" + if (d.important) " !important" else "" }).joinToString("; ")
+    }
+
+    /**
+     * The `overflow-x` and `overflow-y` that [svg] has, or null when nothing declares one (CSS Overflow 3, 3.1; #1414).
+     * [known] keeps those of the elements above it, which many of them share.
+     */
+    private fun overflowOf(svg: KiteXmlNode.Element, known: HashMap<KiteXmlNode.Element, Pair<String?, String?>>): Pair<String, String>? {
+        var (x, y) = ownOverflow(svg) ?: return null
+        var at = svg.parent
+        while ((x == null || y == null) && at != null && !at.tag.startsWith('#')) {
+            val above = known.getOrPut(at) { ownOverflow(at!!) ?: (VISIBLE to VISIBLE) }
+            x = x ?: above.first
+            y = y ?: above.second
+            at = at.parent
+        }
+        return (x ?: VISIBLE) to (y ?: VISIBLE)
+    }
+
+    /** The two values that [el] declares, null for one that it inherits. Null when it declares none. */
+    private fun ownOverflow(el: KiteXmlNode.Element): Pair<String?, String?>? {
+        val above = generateSequence(el.parent) { it.parent }.takeWhile { !it.tag.startsWith('#') }.toList()
+        val attribute = if (el.tag == "svg") el.attrs["overflow"]?.let { listOf("overflow" to it) }.orEmpty() else emptyList()
+        val declared = attribute + inCascadeOrder(offeredTo(el, above)).filter { it.first == "overflow" || it.first == "overflow-x" || it.first == "overflow-y" }
+        if (declared.isEmpty()) return null
+        val variables by lazy(LazyThreadSafetyMode.NONE) { inheritedBySvg(el, HashMap()).variables }
+        var x: String? = if (el.tag == "svg") "hidden" else VISIBLE
+        var y = x
+        for ((name, raw) in declared) {
+            val value = if (raw.contains("var(", ignoreCase = true)) CustomProperties.substitute(raw, variables, svgSubstitution) ?: "unset" else raw
+            val words = value.trim().lowercase().split(' ').filter { it.isNotEmpty() }
+            if (words.isEmpty() || words.any { it !in OVERFLOWS }) continue
+            fun used(word: String): String? = when (word) {
+                "inherit" -> null
+                "initial", "unset" -> VISIBLE
+                else -> word
+            }
+            if (name != "overflow-y") x = used(words.first())
+            if (name != "overflow-x") y = used(words.last())
+        }
+        return x to y
     }
 
     /** The declaration of each SVG property that wins for [el], among the author's rules and, for [inline], its `style`. */
@@ -685,6 +732,7 @@ internal class StyleResolver(
         val bestWeight = HashMap<String, Long>()
         val winner = LinkedHashMap<String, Declaration>()
         fun offer(d: Declaration, w: Long) {
+            if (root && d.property == "overflow") return
             if ((d.property !in SVG_PROPERTIES && !CustomProperties.isCustom(d.property)) || (root && d.property in BOX_PROPERTIES)) return
             // The shorthand competes as each of its longhands, or the order of the two would be lost here.
             for (name in if (d.property == "marker") MARKER_LONGHANDS else listOf(d.property)) {
@@ -2257,6 +2305,8 @@ internal class StyleResolver(
         val MARKER_LONGHANDS = listOf("marker-start", "marker-mid", "marker-end")
 
         /** What the layout applies to the outermost `svg` as a box, so the SVG must not apply it again. */
+        const val VISIBLE = "visible"
+        val OVERFLOWS = setOf(VISIBLE, "hidden", "clip", "scroll", "auto", "overlay", "inherit", "initial", "unset")
         val BOX_PROPERTIES = setOf("display", "visibility", "opacity", "transform", "clip-path", "mask", "filter")
 
         val QUOTE_KEYWORDS = linkedMapOf(

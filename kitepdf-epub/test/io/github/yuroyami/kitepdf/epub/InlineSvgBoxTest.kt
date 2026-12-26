@@ -12,9 +12,11 @@ import kotlin.test.assertTrue
 /** An inline `<svg>` of a book is a box of the page: its opacity applies once, its `overflow` clips, and its lengths count from the text around it. */
 class InlineSvgBoxTest {
     /** The first page of a book of [body] without a margin, with one pixel for each CSS pixel. */
-    private fun page(body: String, extra: List<Pair<String, ByteArray>> = emptyList()): KiteRaster {
+    private fun page(
+        body: String, extra: List<Pair<String, ByteArray>> = emptyList(),
+        settings: EpubSettings = EpubSettings(pageWidth = SIZE * 0.75, pageHeight = SIZE * 0.75, margin = 0.0),
+    ): KiteRaster {
         val css = "<style>body,p,div{margin:0} svg,img{display:block}</style>"
-        val settings = EpubSettings(pageWidth = SIZE * 0.75, pageHeight = SIZE * 0.75, margin = 0.0)
         val page = EpubDocument.open(EpubFixtures.epub(css + body, extra), settings).pages.first()
         val canvas = KiteRasterCanvas(SIZE, SIZE)
         canvas.clear(RgbColor.WHITE)
@@ -80,6 +82,54 @@ class InlineSvgBoxTest {
             assertEquals(0..79, page.inkAcross(28), what)
             page.assertPixel(0xff7f7f, 70, 28, what)
         }
+    }
+
+    @Test
+    fun the_overflow_that_an_svg_computes_to_counts() {
+        for ((what, body) in listOf(
+            "inherit in a style" to "<div style='overflow:visible'>${svg("style='overflow:inherit'", wide)}</div>",
+            "inherit in a rule" to "<style>svg{overflow:inherit}</style>${svg("", wide)}",
+            "inherit in the attribute" to svg("overflow='inherit'", wide),
+            "both longhands" to svg("style='overflow-x:visible;overflow-y:visible'", wide),
+            "both longhands in a rule" to "<style>svg{overflow-x:visible;overflow-y:visible}</style>${svg("", wide)}",
+            "a style over a rule" to "<style>svg{overflow:hidden}</style>${svg("style='overflow:visible'", wide)}",
+            "initial" to svg("style='overflow:initial'", wide),
+            "a variable" to "<div style='--o:visible'>${svg("style='overflow:var(--o)'", wide)}</div>",
+        )) assertEquals(0..79, page(body).inkAcross(28), what)
+        for ((what, body) in listOf(
+            "inherit from a box that clips" to "<div style='overflow:hidden'>${svg("style='overflow:inherit'", wide)}</div>",
+            "one longhand" to svg("style='overflow-x:visible'", wide),
+            "one longhand that clips" to svg("style='overflow:visible;overflow-y:hidden'", wide),
+            "an unknown word" to svg("style='overflow:shown'", wide),
+        )) assertEquals(0..39, page(body).inkAcross(28), what)
+    }
+
+    /** The size of the svg and what is in it count from one font size, so the drawing fills its box at its own scale. */
+    @Test
+    fun an_svg_sized_by_its_font_is_not_scaled() {
+        fun em(size: String, inner: String, attrs: String = "") = "<svg xmlns='http://www.w3.org/2000/svg' width='$size' height='$size' $attrs>$inner</svg>"
+        val one = "<rect width='1em' height='1em'/>"
+        for ((what, body) in listOf(
+            "em" to "<div style='font-size:40px'>${em("2em", one)}</div>",
+            "ex" to "<div style='font-size:40px'>${em("5ex", one)}</div>",
+            "calc" to "<div style='font-size:40px'>${em("calc(1em + 30px)", one)}</div>",
+            "rem" to "<style>html{font-size:40px}</style><div style='font-size:10px'>${em("2rem", "<rect width='1rem' height='1rem'/>")}</div>",
+            "its own font size" to "<div style='font-size:10px'>${em("2em", one, "style='font-size:40px'")}</div>",
+            "its own font size as an attribute" to "<div style='font-size:10px'>${em("2em", one, "font-size='40px'")}</div>",
+            "a px length" to "<div style='font-size:40px'>${em("2em", "<rect width='40' height='40'/>")}</div>",
+            "beside text" to "<div style='font-size:40px;line-height:0'>${em("2em", one, "style='display:inline;vertical-align:top'")}</div>",
+        )) {
+            val page = page(body)
+            assertEquals(0..39, page.inkAcross(3), what)
+            assertEquals(0..39, page.inkDown(3), what)
+        }
+        val fixed = page("<div style='font-size:40px'>${em("20", "<rect width='20' height='20'/>")}</div>")
+        assertEquals(0..19, fixed.inkAcross(3), "an svg in px")
+        // With no CSS at all the reader's own size counts: 18 points are 24 px.
+        val settings = EpubSettings(pageWidth = SIZE * 0.75, pageHeight = SIZE * 0.75, margin = 0.0, fontSize = 18.0)
+        val read = page("<style>div{font-size:1em}</style><div>${em("2em", one)}</div>", settings = settings)
+        assertEquals(0..23, read.inkAcross(3), "the size of the reader")
+        assertEquals(0..23, read.inkDown(3), "the size of the reader")
     }
 
     @Test

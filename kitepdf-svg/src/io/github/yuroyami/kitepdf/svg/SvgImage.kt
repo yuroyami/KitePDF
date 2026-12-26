@@ -142,6 +142,9 @@ public class SvgImage private constructor(
         return SvgUnits(rem = resolvePaint(root, Paint(units = initial)).fontSize, width = width, height = height)
     }
 
+    /** The units of the `width` and `height` of the root, which count from its own font size as every length of an element does (CSS Values 4, 6.1). */
+    private fun rootUnits(): SvgUnits = unitsNow().let { it.withFont(resolvePaint(root, Paint(units = it)).fontSize) }
+
     /** Every element carrying an `id`, for `<use>`, gradients and `clip-path`. */
     private val ownIds: Map<String, KiteXmlNode.Element>
         get() = if (live) liveIds ?: idsOf(root).also { liveIds = it } else fixedIds
@@ -940,8 +943,9 @@ public class SvgImage private constructor(
     /** This SVG for a box of [w] by [h], which gives a side that neither the SVG nor its viewBox gives (CSS Images 3, 4.3). */
     private fun inBox(w: Double, h: Double): SvgImage {
         if (viewBox != null && viewBox[2] > 0 && viewBox[3] > 0) return this
-        val mine = root.attrs["width"]?.let(::lenOrNull) ?: w
-        val high = root.attrs["height"]?.let(::lenOrNull) ?: h
+        val units = rootUnits()
+        val mine = root.attrs["width"]?.let { lenOrNull(it, units) } ?: w
+        val high = root.attrs["height"]?.let { lenOrNull(it, units) } ?: h
         return if (mine == width && high == height) this else SvgImage(root, mine, high, hasIntrinsicSize, viewBox)
     }
 
@@ -3075,16 +3079,24 @@ public class SvgImage private constructor(
                     null
                 }
             }
-            val givenW = svg.attrs["width"]?.let { lenOrNull(it) }
-            val givenH = svg.attrs["height"]?.let { lenOrNull(it) }
-            // The viewBox gives the svg its aspect ratio, so one given side makes the other
-            // (SVG 2, 8.2, #566). Its extent stands for a size only when neither side is given.
-            val ratio = vb?.takeIf { it[2] > 0 && it[3] > 0 }?.let { it[3] / it[2] }
-            val w = givenW ?: givenH?.let { h -> ratio?.let { h / it } } ?: vb?.get(2) ?: 300.0
-            val h = givenH ?: givenW?.let { w -> ratio?.let { w * it } } ?: vb?.get(3) ?: 150.0
-            if (!w.isFinite() || !h.isFinite() || w <= 0 || h <= 0) return null
-            return SvgImage(svg, w, h, givenW != null || givenH != null || ratio == null, vb, hostStyle, images, live, siblings, inherited)
+            fun sized(units: SvgUnits): SvgImage? {
+                val givenW = svg.attrs["width"]?.let { lenOrNull(it, units) }
+                val givenH = svg.attrs["height"]?.let { lenOrNull(it, units) }
+                // The viewBox gives the svg its aspect ratio, so one given side makes the other
+                // (SVG 2, 8.2, #566). Its extent stands for a size only when neither side is given.
+                val ratio = vb?.takeIf { it[2] > 0 && it[3] > 0 }?.let { it[3] / it[2] }
+                val w = givenW ?: givenH?.let { h -> ratio?.let { h / it } } ?: vb?.get(2) ?: 300.0
+                val h = givenH ?: givenW?.let { w -> ratio?.let { w * it } } ?: vb?.get(3) ?: 150.0
+                if (!w.isFinite() || !h.isFinite() || w <= 0 || h <= 0) return null
+                return SvgImage(svg, w, h, givenW != null || givenH != null || ratio == null, vb, hostStyle, images, live, siblings, inherited)
+            }
+            val image = sized(SvgUnits()) ?: return null
+            // Only the image knows the font size of its root, which a size in em, rem, ex or ch counts from (#1421).
+            return if (FONT_UNIT.containsMatchIn("${svg.attrs["width"]} ${svg.attrs["height"]}")) sized(image.rootUnits()) else image
         }
+
+        /** A number in a unit that counts from a font. */
+        private val FONT_UNIT = Regex("[0-9.](?:r?em|ex|ch)\\b", RegexOption.IGNORE_CASE)
 
         internal fun findSvg(el: KiteXmlNode.Element): KiteXmlNode.Element? {
             val pending = ArrayList<KiteXmlNode.Element>()
@@ -3103,8 +3115,8 @@ public class SvgImage private constructor(
          * A root width or height in user units, or null for a percentage, for junk and for a part of the
          * window, such as `40vw`, which only the page around the image knows.
          */
-        private fun lenOrNull(raw: String): Double? =
-            lengthOrNull(raw, SvgUnits(width = Double.NaN, height = Double.NaN))?.takeIf { it.isFinite() || raw.trim().toDoubleOrNull() != null }
+        private fun lenOrNull(raw: String, units: SvgUnits): Double? =
+            lengthOrNull(raw, units.copy(width = Double.NaN, height = Double.NaN))?.takeIf { it.isFinite() || raw.trim().toDoubleOrNull() != null }
 
         /**
          * A list of lengths such as `x="10 20 30"`, or null when the attribute is absent,
