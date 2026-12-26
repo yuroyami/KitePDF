@@ -117,8 +117,8 @@ class TileImageTest {
             onTestUiThread { state.setZoom(6f) }
             // On a slow machine the page before the zoom gets a tile too, of 300 pixels a side and with a decode of its own.
             fun tiles() = canvases.filter { canvas -> canvas.clipDeviceBounds()!!.let { it.right - it.left > 300 || it.top - it.bottom > 300 } }
-            // A row of the checker is one black and one white pixel, which only a tile shows.
-            driver.pumpUntil { pixels -> tiles().size >= 4 && (100 until 200).let { row -> row.any { pixels[it, 150].red < 0.2f } && row.any { pixels[it, 150].red > 0.8f } } }
+            // A row of the checker is one black and one white pixel, which only a tile shows. A tile further out can still be on its way to its image.
+            driver.pumpUntil { pixels -> tiles().let { all -> all.size >= 4 && all.all { tile -> images.any { it.first === tile } } } && (100 until 200).let { row -> row.any { pixels[it, 150].red < 0.2f } && row.any { pixels[it, 150].red > 0.8f } } }
             val ofTiles = tiles().map { tile -> images.first { it.first === tile }.second }
             assertTrue(ofTiles.all { it === ofTiles.first() }, "each of ${ofTiles.size} tiles decoded the image again")
             assertEquals(1, tiles().sumOf { it.convertedImages })
