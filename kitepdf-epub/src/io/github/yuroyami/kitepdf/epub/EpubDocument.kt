@@ -464,13 +464,13 @@ public class EpubDocument internal constructor(
 
     internal fun showsSvg(url: String): Boolean = parsed.namesSvg(url)
 
-    /** What [rules] declare for the elements of [svg], an outermost `svg` of a script's own tree for [chapter] (#1377). */
-    internal fun scriptSvgStyleOf(chapter: Int, rules: List<StyleRule>, svg: KiteXmlNode.Element): ((KiteXmlNode.Element) -> String?)? {
+    /** What [rules] declare for the elements of [svg], and the font around it, for an outermost `svg` of a script's own tree for [chapter] (#1377). */
+    internal fun scriptSvgHostOf(chapter: Int, rules: List<StyleRule>, svg: KiteXmlNode.Element): StyleResolver.LiveSvgHost {
         val (width, height) = scriptViewportOf(chapter)
         return StyleResolver(
             rules, rootSizeOf(chapter), width, directionFor(chapter), height,
             readerRules = readerRulesOf(chapter), useAuthorCss = settings.usePublisherCss, fixedSizeScale = fixedSizeScaleOf(chapter),
-        ).liveSvgHostStyle(svg)
+        ).liveSvgHost(svg)
     }
 
     /** The cascade of [chapter] under [rules], in a window [width] by [height] points. */
@@ -3012,18 +3012,7 @@ public class EpubPage internal constructor(
             }
             // Inline images: bottom on the baseline, next to the text runs.
             for (im in line.images) {
-                if (!im.visible) continue
-                if (im.frame != null) {
-                    paintBox(page, im.frame, canvas, ctm)
-                    paintImageBox(page, im.frame, canvas, ctm, cancellation)
-                    continue
-                }
-                if (paintsRemote(im.image, im.svg, im.zipPath)) {
-                    paintRemoteImage(canvas, ctm, im.zipPath, im.width, im.height, margin + im.x, base + im.rise, im.objectFit)
-                    continue
-                }
-                paintImage(canvas, ctm, im.image, im.svg, im.width, im.height,
-                    margin + im.x, base + im.rise, im.objectFit, resourceDir(im.zipPath), smooth = im.smooth)
+                if (im.visible) paintLineImage(page, im, canvas, ctm, margin + im.x, base + im.rise, cancellation)
             }
             // Formulas: their baselines on the line's (#32).
             for (m in line.maths) if (m.visible) paintMath(canvas, ctm, m, margin + m.x, base)
@@ -3143,19 +3132,7 @@ public class EpubPage internal constructor(
             // Replaced content stays upright. Its physical width occupies the
             // line-over side of the baseline, while its height advances the inline pen.
             for (im in line.images) {
-                if (!im.visible) continue
-                if (im.frame != null) {
-                    paintBox(page, im.frame, canvas, deviceCtm)
-                    paintImageBox(page, im.frame, canvas, deviceCtm, cancellation)
-                    continue
-                }
-                val top = margin + im.x
-                if (paintsRemote(im.image, im.svg, im.zipPath)) {
-                    paintRemoteImage(canvas, deviceCtm, im.zipPath, im.width, im.height, axisX(im.rise), displayHeight - top - im.height, im.objectFit)
-                    continue
-                }
-                paintImage(canvas, deviceCtm, im.image, im.svg, im.width, im.height,
-                    axisX(im.rise), displayHeight - top - im.height, im.objectFit, resourceDir(im.zipPath), smooth = im.smooth)
+                if (im.visible) paintLineImage(page, im, canvas, deviceCtm, axisX(im.rise), displayHeight - margin - im.x - im.height, cancellation)
             }
         }
 
@@ -3333,6 +3310,28 @@ public class EpubPage internal constructor(
                 left, bottom, box.style.objectFit, resourceDir(box.zipPath), smooth = box.style.smoothImages)
         }
         if (radii != null) canvas.popClip()
+    }
+
+    /** Paints a picture of a line with its lower left corner at ([left], [bottom]), as a group when its opacity is below 1 (CSS Color 4, 3.2; #1414). */
+    private fun paintLineImage(
+        page: PageRender, im: PlacedImage, canvas: KiteCanvas, ctm: KiteMatrix, left: Double, bottom: Double, cancellation: KiteCancellation?,
+    ) {
+        val group = im.opacity < 1.0
+        if (group) {
+            canvas.beginTransparencyGroup(
+                KiteRectangle(0.0, 0.0, displayWidth, displayHeight), ctm,
+                isolated = true, knockout = false, alpha = im.opacity, blendMode = KiteBlendMode.Normal,
+            )
+        }
+        if (im.frame != null) {
+            paintBox(page, im.frame, canvas, ctm)
+            paintImageBox(page, im.frame, canvas, ctm, cancellation)
+        } else if (paintsRemote(im.image, im.svg, im.zipPath)) {
+            paintRemoteImage(canvas, ctm, im.zipPath, im.width, im.height, left, bottom, im.objectFit)
+        } else {
+            paintImage(canvas, ctm, im.image, im.svg, im.width, im.height, left, bottom, im.objectFit, resourceDir(im.zipPath), smooth = im.smooth)
+        }
+        if (group) canvas.endTransparencyGroup()
     }
 
     /**

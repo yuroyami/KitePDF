@@ -213,8 +213,8 @@ public final class io/github/yuroyami/kitepdf/svg/SvgFit$Companion {
 
 public final class io/github/yuroyami/kitepdf/svg/SvgGeometry {
 	public static final field Companion Lio/github/yuroyami/kitepdf/svg/SvgGeometry$Companion;
-	public fun <init> (Lio/github/yuroyami/kitepdf/core/xml/KiteXmlNode$Element;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;)V
-	public synthetic fun <init> (Lio/github/yuroyami/kitepdf/core/xml/KiteXmlNode$Element;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Lio/github/yuroyami/kitepdf/core/xml/KiteXmlNode$Element;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Lio/github/yuroyami/kitepdf/svg/SvgHostFont;)V
+	public synthetic fun <init> (Lio/github/yuroyami/kitepdf/core/xml/KiteXmlNode$Element;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Lio/github/yuroyami/kitepdf/svg/SvgHostFont;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun attributeChanged (Lio/github/yuroyami/kitepdf/core/xml/KiteXmlNode$Element;Ljava/lang/String;)V
 	public final fun boundingBox (Lio/github/yuroyami/kitepdf/core/xml/KiteXmlNode$Element;ZZZZ)Lio/github/yuroyami/kitepdf/core/KiteRectangle;
 	public static synthetic fun boundingBox$default (Lio/github/yuroyami/kitepdf/svg/SvgGeometry;Lio/github/yuroyami/kitepdf/core/xml/KiteXmlNode$Element;ZZZZILjava/lang/Object;)Lio/github/yuroyami/kitepdf/core/KiteRectangle;
@@ -245,6 +245,12 @@ public final class io/github/yuroyami/kitepdf/svg/SvgGeometry {
 
 public final class io/github/yuroyami/kitepdf/svg/SvgGeometry$Companion {
 	public final fun numbers (Ljava/lang/String;)[D
+}
+
+public final class io/github/yuroyami/kitepdf/svg/SvgHostFont {
+	public fun <init> (DD)V
+	public final fun getRootSize ()D
+	public final fun getSize ()D
 }
 
 public final class io/github/yuroyami/kitepdf/svg/SvgImage {
@@ -295,7 +301,8 @@ public final class io/github/yuroyami/kitepdf/svg/SvgLineJoin : java/lang/Enum {
 }
 
 public final class io/github/yuroyami/kitepdf/svg/SvgLiveMotion {
-	public fun <init> (Lio/github/yuroyami/kitepdf/core/xml/KiteXmlNode$Element;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function0;)V
+	public fun <init> (Lio/github/yuroyami/kitepdf/core/xml/KiteXmlNode$Element;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function0;)V
+	public synthetic fun <init> (Lio/github/yuroyami/kitepdf/core/xml/KiteXmlNode$Element;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function0;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun begin (J)V
 	public final fun call (Lio/github/yuroyami/kitepdf/core/xml/KiteXmlNode$Element;ZDJ)V
 	public final fun currentTime (J)J
@@ -472,8 +479,8 @@ public final class io/github/yuroyami/kitepdf/svg/SvgSemantics$Companion {
 }
 
 public final class io/github/yuroyami/kitepdf/svg/SvgSiblings {
-	public fun <init> (Lio/github/yuroyami/kitepdf/core/xml/KiteXmlNode$Element;Lkotlin/jvm/functions/Function1;Ljava/util/List;Lkotlin/jvm/functions/Function1;)V
-	public synthetic fun <init> (Lio/github/yuroyami/kitepdf/core/xml/KiteXmlNode$Element;Lkotlin/jvm/functions/Function1;Ljava/util/List;Lkotlin/jvm/functions/Function1;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Lio/github/yuroyami/kitepdf/core/xml/KiteXmlNode$Element;Lkotlin/jvm/functions/Function1;Ljava/util/List;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;)V
+	public synthetic fun <init> (Lio/github/yuroyami/kitepdf/core/xml/KiteXmlNode$Element;Lkotlin/jvm/functions/Function1;Ljava/util/List;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 }
 
 public final class io/github/yuroyami/kitepdf/svg/SvgSpace : java/lang/Enum {

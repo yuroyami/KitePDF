@@ -4711,7 +4711,7 @@ internal class BoxLayout(
                         PlacedImage(
                             left + inset.inlineStart, c.imageWidth, c.imageHeight, picture.image, picture.svg, c.imageAlt, s.objectFit, picture.zipPath, c.element,
                             smooth = s.smoothImages, rise = c.shift + m.raise + up + if (s.flow == WritingMode.VERTICAL_LR) inset.blockStart else inset.blockEnd,
-                            visible = c.visible, source = c.src, frame = picture.takeIf { framed },
+                            visible = c.visible, opacity = s.opacity, source = c.src, frame = picture.takeIf { framed },
                             before = m.marginLeft + inset.inlineStart, after = m.marginRight + inset.inlineEnd, href = c.href,
                         ),
                     )

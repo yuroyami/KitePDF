@@ -37,6 +37,7 @@ import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.cos
+import kotlin.math.floor
 import kotlin.math.sin
 import kotlin.math.sqrt
 
@@ -98,20 +99,34 @@ public class SvgImage private constructor(
     private val live: Boolean = false,
     /** The SVGs of the document that includes this one, whose ids it can name. */
     internal val siblings: SvgSiblings? = null,
-    /** What [hostVariables] gives a copy, whose root the document does not know. */
-    private val givenVariables: Map<String, String>? = null,
+    /** What [inherited] gives a copy, or a tree of a script, whose root the document does not know. */
+    private val given: SvgInherited? = null,
     /** The pictures of its `<image>`s that it read. A copy shares them, so an animated one shows the frame of its player there too. */
     private val pictures: SvgPictureCache = SvgPictureCache(PICTURE_BYTES),
 ) {
 
-    /** The custom properties that the outermost `<svg>` inherits from the document around it. */
-    internal val hostVariables: Map<String, String>? get() = givenVariables ?: siblings?.hostVariables?.invoke(root)
+    /** What the outermost `<svg>` inherits from the document around it. */
+    internal val inherited: SvgInherited by lazy { given ?: SvgInherited(siblings?.hostVariables?.invoke(root), siblings?.hostFont?.invoke(root)) }
 
     /** The `<svg>` element that this image draws, which a host finds the image of an element by. */
     @KiteRawApi
     public val source: KiteXmlNode.Element get() = root
 
-    internal val styles: SvgStyles by lazy { SvgStyles(root, hostStyle, hostVariables, live, CssMedia(width, height)) }
+    internal val styles: SvgStyles by lazy { SvgStyles(root, hostStyle, inherited.variables, live, CssMedia(width, height)) }
+
+    /**
+     * The opacity that the document around the SVG gives the box of the outermost `<svg>`, so that it does not
+     * apply twice (#1414). An animation puts another one on a copy, which then applies as its share of this one.
+     */
+    private var boxOpacity: Double? = null
+        get() = if (siblings == null) null else field ?: SvgStyles.alphaValue(styleOrAttr(root, "opacity"))
+
+    /**
+     * Whether what lies outside the viewport shows, which it does for an outermost `<svg>` of a document with
+     * `overflow: visible` (CSS Overflow 3, 3; SVG 2, 14.3.3). A file of its own fills its page.
+     */
+    private val spills: Boolean
+        get() = siblings != null && styleOrAttr(root, "overflow")?.trim()?.lowercase() == "visible"
 
     /** Whether an id led into another SVG, whose elements have the styles of that SVG. */
     private var usesSiblings = false
@@ -121,6 +136,8 @@ public class SvgImage private constructor(
     private val fixedUnits: SvgUnits by lazy { unitsNow() }
 
     private fun unitsNow(): SvgUnits {
+        // An outermost svg of a document counts from the font around it (#1421), and a file of its own is its own root.
+        inherited.font?.let { return SvgUnits(em = it.size, rem = it.rootSize, width = width, height = height) }
         val initial = SvgUnits(width = width, height = height)
         return SvgUnits(rem = resolvePaint(root, Paint(units = initial)).fontSize, width = width, height = height)
     }
@@ -148,7 +165,8 @@ public class SvgImage private constructor(
     /** This image over the tree [copy], which changes, with the size of this one, its neighbours in the document, and the viewBox that [copy] has now. */
     internal fun over(copy: KiteXmlNode.Element, hostStyle: ((KiteXmlNode.Element) -> String?)?): SvgImage {
         val box = copy.attrs["viewbox"]?.let(::numbers)?.takeIf { it.size >= 4 && it.all(Double::isFinite) }?.copyOf(4)
-        return SvgImage(copy, width, height, hasIntrinsicSize, box ?: viewBox, hostStyle, images, live = true, siblings, hostVariables, pictures)
+        return SvgImage(copy, width, height, hasIntrinsicSize, box ?: viewBox, hostStyle, images, live = true, siblings, inherited, pictures)
+            .also { it.boxOpacity = boxOpacity }
     }
 
     /** The element of this SVG with [id]. [find] looks in the others of the document too. */
@@ -207,19 +225,16 @@ public class SvgImage private constructor(
     ) {
         // One budget of elements for the whole render, the <use> instances included (#991).
         val budget = stop as? RenderBudget ?: RenderBudget(stop)
-        val vb = viewBox
-        if (vb == null || vb[2] <= 0 || vb[3] <= 0) {
-            rootPaint = Paint(units = baseUnits, viewport = ctm, viewportWidth = width, viewportHeight = height, pictureDepth = pictureDepth)
-            walk(root, ctm, rootPaint, canvas, load, depth, stop = budget)
-            return
-        }
-        val fit = viewBoxFit(vb, width, height, root.attrs["preserveAspectRatio"] ?: root.attrs["preserveaspectratio"])
-        if (fit.slice) canvas.pushClip(KitePath.Builder().apply { rectangle(0.0, 0.0, width, height) }.build(), ctm, evenOdd = false)
+        val vb = viewBox?.takeIf { it[2] > 0 && it[3] > 0 }
+        val fit = vb?.let { viewBoxFit(it, width, height, root.attrs["preserveAspectRatio"] ?: root.attrs["preserveaspectratio"]) }
+        // The outermost svg of a document clips to its box unless its overflow is visible (#1414).
+        val clip = if (siblings != null) !spills else fit?.slice == true
+        if (clip) canvas.pushClip(KitePath.Builder().apply { rectangle(0.0, 0.0, width, height) }.build(), ctm, evenOdd = false)
         try {
-            rootPaint = Paint(units = baseUnits, viewport = ctm, viewportWidth = vb[2], viewportHeight = vb[3], pictureDepth = pictureDepth)
-            walk(root, compose(ctm, fit.matrix), rootPaint, canvas, load, depth, stop = budget)
+            rootPaint = Paint(units = baseUnits, viewport = ctm, viewportWidth = vb?.get(2) ?: width, viewportHeight = vb?.get(3) ?: height, pictureDepth = pictureDepth)
+            walk(root, if (fit == null) ctm else compose(ctm, fit.matrix), rootPaint, canvas, load, depth, stop = budget)
         } finally {
-            if (fit.slice) canvas.popClip()
+            if (clip) canvas.popClip()
         }
     }
 
@@ -431,7 +446,10 @@ public class SvgImage private constructor(
         // it paints both a fill and a stroke: opacity applies to the element as a
         // whole, so the inner half of the stroke must not stack on the fill (CSS
         // Color 4, 3.2; #720). A filter applies the opacity itself, after it runs.
-        val opacity = SvgStyles.alphaValue(styleOrAttr(el, "opacity", scope)) ?: 1.0
+        val opacity = (SvgStyles.alphaValue(styleOrAttr(el, "opacity", scope)) ?: 1.0).let { own ->
+            val box = if (el === root) boxOpacity else null
+            if (box == null) own else if (box > 0.0) (own / box).coerceAtMost(1.0) else 1.0
+        }
         val ownOpacity = if (container) 1.0 else opacity
         val shapeGroup = !container && ownOpacity < 1.0 && styleOrAttr(el, "filter", scope) == null &&
             (resolved.fill != null || resolved.fillRef != null) && (resolved.stroke != null || resolved.strokeRef != null) && resolved.strokeW > 0.0
@@ -1478,7 +1496,13 @@ public class SvgImage private constructor(
         val b = mapBounds(doubleArrayOf(0.0, 0.0, width, height), viewport)
         val picture = KiteRectangle(b[0], b[1], b[2], b[3])
         // A link pass makes no layer.
-        return if (canvas is SvgLinkCanvas || stop !is RenderBudget) picture else picture.layerBox(ink(stop.boxSteps))
+        if (canvas is SvgLinkCanvas || stop !is RenderBudget) return picture
+        val inked = ink(stop.boxSteps)
+        if (!spills) return picture.layerBox(inked)
+        // The viewport is no limit here (#1414). Ink that is not known gets as much room again on each side.
+        return if (inked == null) picture.layerBox(null)
+        else if (inked != ANYWHERE) KiteRectangle(floor(inked.left), floor(inked.bottom), ceil(inked.right), ceil(inked.top))
+        else KiteRectangle(b[0] - picture.width, b[1] - picture.height, b[2] + picture.width, b[3] + picture.height)
     }
 
     /**
@@ -2609,7 +2633,7 @@ public class SvgImage private constructor(
         // against the parent's (#178).
         val fontSize = declaration("font-size")?.trim()?.let { raw ->
             // In the font size of the root a rem is the initial one (CSS Values 4, 6.1.1).
-            lengthIn(raw, if (el === root) SvgUnits(p.units.em, SvgUnits.INITIAL_FONT, p.units.width, p.units.height) else p.units, p.fontSize)
+            lengthIn(raw, if (el === root && inherited.font == null) SvgUnits(p.units.em, SvgUnits.INITIAL_FONT, p.units.width, p.units.height) else p.units, p.fontSize)
         }?.takeIf { it > 0.0 && it.isFinite() } ?: p.fontSize
         val units = if (fontSize == p.fontSize) p.units else p.units.withFont(fontSize)
         return Paint(
@@ -3033,7 +3057,7 @@ public class SvgImage private constructor(
             images: ((String) -> KiteImageData?)? = null,
             live: Boolean = false,
             siblings: SvgSiblings? = null,
-            hostVariables: Map<String, String>? = null,
+            inherited: SvgInherited? = null,
         ): SvgImage? {
             if (!svg.tag.equals("svg", true)) return null
             // The XHTML parser lower-cases attribute names, so camelCase SVG
@@ -3054,7 +3078,7 @@ public class SvgImage private constructor(
             val w = givenW ?: givenH?.let { h -> ratio?.let { h / it } } ?: vb?.get(2) ?: 300.0
             val h = givenH ?: givenW?.let { w -> ratio?.let { w * it } } ?: vb?.get(3) ?: 150.0
             if (!w.isFinite() || !h.isFinite() || w <= 0 || h <= 0) return null
-            return SvgImage(svg, w, h, givenW != null || givenH != null || ratio == null, vb, hostStyle, images, live, siblings, hostVariables)
+            return SvgImage(svg, w, h, givenW != null || givenH != null || ratio == null, vb, hostStyle, images, live, siblings, inherited)
         }
 
         internal fun findSvg(el: KiteXmlNode.Element): KiteXmlNode.Element? {

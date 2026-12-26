@@ -16,12 +16,14 @@ import kotlin.math.roundToLong
  * @param root the outermost `svg` of the live tree. Say [treeChanged] after a change to it.
  * @param host what the document around the SVG declares for its elements.
  * @param sheets the text of that document's `@keyframes`.
+ * @param hostFont the font of that document around the SVG, or null for the initial one.
  */
 @KiteRawApi
 public class SvgLiveMotion(
     private val root: KiteXmlNode.Element,
     private val host: () -> ((KiteXmlNode.Element) -> String?)?,
     private val sheets: () -> List<String>,
+    private val hostFont: () -> SvgHostFont? = { null },
 ) {
     /** What the SVG's own clock is ahead of the caller's while it runs. */
     private var offset = 0L
@@ -54,7 +56,7 @@ public class SvgLiveMotion(
         val time = currentTime(now).toDouble()
         val found = HashMap<KiteXmlNode.Element, HashMap<String, Double>>()
         val next = SvgTimeline.of(
-            root, host(), sheets(), inputsOf = { calls[it].orEmpty() },
+            root, host(), sheets(), hostFont()?.let { SvgInherited(font = it) }, inputsOf = { calls[it].orEmpty() },
             // An animation of CSS begins when its element first has it (CSS Animations 1, 3).
             startOf = { el, name -> (starts[el]?.get(name) ?: if (begun) time else 0.0).also { found.getOrPut(el) { HashMap() }[name] = it } },
         )

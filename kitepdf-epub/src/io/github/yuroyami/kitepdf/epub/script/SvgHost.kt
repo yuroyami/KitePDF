@@ -3,6 +3,7 @@ package io.github.yuroyami.kitepdf.epub.script
 import io.github.yuroyami.kitecanvas.vector.KiteMatrix
 import io.github.yuroyami.kitepdf.core.KiteRectangle
 import io.github.yuroyami.kitepdf.core.xml.KiteXmlNode
+import io.github.yuroyami.kitepdf.epub.css.StyleResolver
 import io.github.yuroyami.kitepdf.svg.SvgGeometry
 
 /**
@@ -14,15 +15,15 @@ import io.github.yuroyami.kitepdf.svg.SvgGeometry
  * nor a layout. Only where the image is on the page needs the layout, and that is kept until
  * something outside the image changes.
  *
- * @param hostStyle the declarations of the chapter's style sheets for the elements of an outermost `svg`.
- * @param styleSheets what [hostStyle] reads, compared by identity to see that the sheets changed.
+ * @param host the declarations of the chapter's style sheets for the elements of an outermost `svg`, and the font around it.
+ * @param styleSheets what [host] reads, compared by identity to see that the sheets changed.
  * @param place the matrix from the CSS pixels of an outermost `svg`'s image to those of the window,
  *   or null when no page shows it. It lays the page out when it has to.
  * @param load the bytes of the file that an `image` names.
  */
 internal class SvgHost(
     private val dom: ScriptDom,
-    private val hostStyle: (KiteXmlNode.Element) -> ((KiteXmlNode.Element) -> String?)?,
+    private val host: (KiteXmlNode.Element) -> StyleResolver.LiveSvgHost?,
     private val styleSheets: () -> Any?,
     private val place: (KiteXmlNode.Element) -> KiteMatrix?,
     private val load: ((String) -> ByteArray?)?,
@@ -32,7 +33,8 @@ internal class SvgHost(
 
     private var sheetsChanged = false
 
-    private class Held(val geometry: SvgGeometry, val styled: Boolean, val sheets: Any?)
+    /** [hosted] when what is outside the image has a say in it, [styled] when a style sheet has one in its elements. */
+    private class Held(val geometry: SvgGeometry, val hosted: Boolean, val styled: Boolean, val sheets: Any?)
 
     private val held = HashMap<KiteXmlNode.Element, Held>()
     private val places = HashMap<KiteXmlNode.Element, KiteMatrix?>()
@@ -55,8 +57,9 @@ internal class SvgHost(
         if (sheetsChanged) { sheetsChanged = false; layOut() }
         val sheets = styleSheets()
         held[root]?.let { if (it.sheets === sheets) return it.geometry }
-        val host = hostStyle(root)
-        return SvgGeometry(root, host, load).also { held[root] = Held(it, host != null, sheets) }
+        val outside = host(root)
+        // The font around the image can change with any element above it, as a style sheet's answer can.
+        return SvgGeometry(root, outside?.style, load, outside?.font).also { held[root] = Held(it, outside != null, outside?.style != null, sheets) }
     }
 
     private fun placeOf(root: KiteXmlNode.Element): KiteMatrix? = if (root in places) places[root] else place(root).also { places[root] = it }
@@ -80,8 +83,8 @@ internal class SvgHost(
         if (root == null || at === root || what.tag == "style" || at.tag == "style") places.clear()
         if (root == null) {
             // A selector of the chapter may look at any element above the image.
-            val styled = held.filterValues { it.styled }.keys
-            for (r in styled) held.remove(r)
+            val hosted = held.filterValues { it.hosted }.keys
+            for (r in hosted) held.remove(r)
             return
         }
         val h = held[root] ?: return

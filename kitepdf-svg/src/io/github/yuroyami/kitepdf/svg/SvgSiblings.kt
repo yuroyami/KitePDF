@@ -12,13 +12,15 @@ import io.github.yuroyami.kitepdf.core.xml.KiteXmlNode
  * declare for an element, as a `style` attribute holds it, or null for nothing. [keyframes] is the
  * text of the `@keyframes` rules of those sheets, which move the elements too (#1378). [hostVariables]
  * gives the custom properties that an outermost SVG inherits, by their names, with each `var()` in a
- * value replaced (CSS Variables 1, 2), or null for none.
+ * value replaced (CSS Variables 1, 2), or null for none. [hostFont] gives the font around an outermost
+ * SVG, which its lengths in `em` and `rem` count from, or null for the initial one.
  */
 public class SvgSiblings(
     private val document: KiteXmlNode.Element,
     internal val hostStyle: ((KiteXmlNode.Element) -> String?)? = null,
     internal val keyframes: List<String> = emptyList(),
     internal val hostVariables: ((KiteXmlNode.Element) -> Map<String, String>?)? = null,
+    internal val hostFont: ((KiteXmlNode.Element) -> SvgHostFont?)? = null,
 ) {
     /** One outermost SVG, with the styles of its elements and those of them that have an `id`. */
     internal class Holder(svg: KiteXmlNode.Element, siblings: SvgSiblings) {
@@ -59,6 +61,16 @@ public class SvgSiblings(
         return null
     }
 }
+
+/**
+ * The font of a host document at an outermost SVG, in CSS pixels: the computed `font-size` [size] of the element
+ * that holds the SVG, which the SVG inherits, and that of the root element of the document, [rootSize], which `rem`
+ * counts (CSS Values 4, 6.1).
+ */
+public class SvgHostFont(public val size: Double, public val rootSize: Double)
+
+/** What an outermost SVG inherits from the document around it: its custom properties and its [font]. */
+internal class SvgInherited(val variables: Map<String, String>? = null, val font: SvgHostFont? = null)
 
 /** The elements in [root] with an `id`, the first of each id in document order. */
 internal fun idsOf(root: KiteXmlNode.Element): Map<String, KiteXmlNode.Element> {

@@ -302,7 +302,7 @@ final class io.github.yuroyami.kitepdf.svg/SvgFit { // io.github.yuroyami.kitepd
 }
 
 final class io.github.yuroyami.kitepdf.svg/SvgGeometry { // io.github.yuroyami.kitepdf.svg/SvgGeometry|null[0]
-    constructor <init>(io.github.yuroyami.kitepdf.core.xml/KiteXmlNode.Element, kotlin/Function1<io.github.yuroyami.kitepdf.core.xml/KiteXmlNode.Element, kotlin/String?>? = ..., kotlin/Function1<kotlin/String, kotlin/ByteArray?>? = ...) // io.github.yuroyami.kitepdf.svg/SvgGeometry.<init>|<init>(io.github.yuroyami.kitepdf.core.xml.KiteXmlNode.Element;kotlin.Function1<io.github.yuroyami.kitepdf.core.xml.KiteXmlNode.Element,kotlin.String?>?;kotlin.Function1<kotlin.String,kotlin.ByteArray?>?){}[0]
+    constructor <init>(io.github.yuroyami.kitepdf.core.xml/KiteXmlNode.Element, kotlin/Function1<io.github.yuroyami.kitepdf.core.xml/KiteXmlNode.Element, kotlin/String?>? = ..., kotlin/Function1<kotlin/String, kotlin/ByteArray?>? = ..., io.github.yuroyami.kitepdf.svg/SvgHostFont? = ...) // io.github.yuroyami.kitepdf.svg/SvgGeometry.<init>|<init>(io.github.yuroyami.kitepdf.core.xml.KiteXmlNode.Element;kotlin.Function1<io.github.yuroyami.kitepdf.core.xml.KiteXmlNode.Element,kotlin.String?>?;kotlin.Function1<kotlin.String,kotlin.ByteArray?>?;io.github.yuroyami.kitepdf.svg.SvgHostFont?){}[0]
 
     final val height // io.github.yuroyami.kitepdf.svg/SvgGeometry.height|{}height[0]
         final fun <get-height>(): kotlin/Double // io.github.yuroyami.kitepdf.svg/SvgGeometry.height.<get-height>|<get-height>(){}[0]
@@ -338,6 +338,15 @@ final class io.github.yuroyami.kitepdf.svg/SvgGeometry { // io.github.yuroyami.k
     }
 }
 
+final class io.github.yuroyami.kitepdf.svg/SvgHostFont { // io.github.yuroyami.kitepdf.svg/SvgHostFont|null[0]
+    constructor <init>(kotlin/Double, kotlin/Double) // io.github.yuroyami.kitepdf.svg/SvgHostFont.<init>|<init>(kotlin.Double;kotlin.Double){}[0]
+
+    final val rootSize // io.github.yuroyami.kitepdf.svg/SvgHostFont.rootSize|{}rootSize[0]
+        final fun <get-rootSize>(): kotlin/Double // io.github.yuroyami.kitepdf.svg/SvgHostFont.rootSize.<get-rootSize>|<get-rootSize>(){}[0]
+    final val size // io.github.yuroyami.kitepdf.svg/SvgHostFont.size|{}size[0]
+        final fun <get-size>(): kotlin/Double // io.github.yuroyami.kitepdf.svg/SvgHostFont.size.<get-size>|<get-size>(){}[0]
+}
+
 final class io.github.yuroyami.kitepdf.svg/SvgImage { // io.github.yuroyami.kitepdf.svg/SvgImage|null[0]
     final val hasIntrinsicSize // io.github.yuroyami.kitepdf.svg/SvgImage.hasIntrinsicSize|{}hasIntrinsicSize[0]
         final fun <get-hasIntrinsicSize>(): kotlin/Boolean // io.github.yuroyami.kitepdf.svg/SvgImage.hasIntrinsicSize.<get-hasIntrinsicSize>|<get-hasIntrinsicSize>(){}[0]
@@ -370,7 +379,7 @@ final class io.github.yuroyami.kitepdf.svg/SvgImage { // io.github.yuroyami.kite
 }
 
 final class io.github.yuroyami.kitepdf.svg/SvgLiveMotion { // io.github.yuroyami.kitepdf.svg/SvgLiveMotion|null[0]
-    constructor <init>(io.github.yuroyami.kitepdf.core.xml/KiteXmlNode.Element, kotlin/Function0<kotlin/Function1<io.github.yuroyami.kitepdf.core.xml/KiteXmlNode.Element, kotlin/String?>?>, kotlin/Function0<kotlin.collections/List<kotlin/String>>) // io.github.yuroyami.kitepdf.svg/SvgLiveMotion.<init>|<init>(io.github.yuroyami.kitepdf.core.xml.KiteXmlNode.Element;kotlin.Function0<kotlin.Function1<io.github.yuroyami.kitepdf.core.xml.KiteXmlNode.Element,kotlin.String?>?>;kotlin.Function0<kotlin.collections.List<kotlin.String>>){}[0]
+    constructor <init>(io.github.yuroyami.kitepdf.core.xml/KiteXmlNode.Element, kotlin/Function0<kotlin/Function1<io.github.yuroyami.kitepdf.core.xml/KiteXmlNode.Element, kotlin/String?>?>, kotlin/Function0<kotlin.collections/List<kotlin/String>>, kotlin/Function0<io.github.yuroyami.kitepdf.svg/SvgHostFont?> = ...) // io.github.yuroyami.kitepdf.svg/SvgLiveMotion.<init>|<init>(io.github.yuroyami.kitepdf.core.xml.KiteXmlNode.Element;kotlin.Function0<kotlin.Function1<io.github.yuroyami.kitepdf.core.xml.KiteXmlNode.Element,kotlin.String?>?>;kotlin.Function0<kotlin.collections.List<kotlin.String>>;kotlin.Function0<io.github.yuroyami.kitepdf.svg.SvgHostFont?>){}[0]
 
     final val isPaused // io.github.yuroyami.kitepdf.svg/SvgLiveMotion.isPaused|{}isPaused[0]
         final fun <get-isPaused>(): kotlin/Boolean // io.github.yuroyami.kitepdf.svg/SvgLiveMotion.isPaused.<get-isPaused>|<get-isPaused>(){}[0]
@@ -561,7 +570,7 @@ final class io.github.yuroyami.kitepdf.svg/SvgSemantics { // io.github.yuroyami.
 }
 
 final class io.github.yuroyami.kitepdf.svg/SvgSiblings { // io.github.yuroyami.kitepdf.svg/SvgSiblings|null[0]
-    constructor <init>(io.github.yuroyami.kitepdf.core.xml/KiteXmlNode.Element, kotlin/Function1<io.github.yuroyami.kitepdf.core.xml/KiteXmlNode.Element, kotlin/String?>? = ..., kotlin.collections/List<kotlin/String> = ..., kotlin/Function1<io.github.yuroyami.kitepdf.core.xml/KiteXmlNode.Element, kotlin.collections/Map<kotlin/String, kotlin/String>?>? = ...) // io.github.yuroyami.kitepdf.svg/SvgSiblings.<init>|<init>(io.github.yuroyami.kitepdf.core.xml.KiteXmlNode.Element;kotlin.Function1<io.github.yuroyami.kitepdf.core.xml.KiteXmlNode.Element,kotlin.String?>?;kotlin.collections.List<kotlin.String>;kotlin.Function1<io.github.yuroyami.kitepdf.core.xml.KiteXmlNode.Element,kotlin.collections.Map<kotlin.String,kotlin.String>?>?){}[0]
+    constructor <init>(io.github.yuroyami.kitepdf.core.xml/KiteXmlNode.Element, kotlin/Function1<io.github.yuroyami.kitepdf.core.xml/KiteXmlNode.Element, kotlin/String?>? = ..., kotlin.collections/List<kotlin/String> = ..., kotlin/Function1<io.github.yuroyami.kitepdf.core.xml/KiteXmlNode.Element, kotlin.collections/Map<kotlin/String, kotlin/String>?>? = ..., kotlin/Function1<io.github.yuroyami.kitepdf.core.xml/KiteXmlNode.Element, io.github.yuroyami.kitepdf.svg/SvgHostFont?>? = ...) // io.github.yuroyami.kitepdf.svg/SvgSiblings.<init>|<init>(io.github.yuroyami.kitepdf.core.xml.KiteXmlNode.Element;kotlin.Function1<io.github.yuroyami.kitepdf.core.xml.KiteXmlNode.Element,kotlin.String?>?;kotlin.collections.List<kotlin.String>;kotlin.Function1<io.github.yuroyami.kitepdf.core.xml.KiteXmlNode.Element,kotlin.collections.Map<kotlin.String,kotlin.String>?>?;kotlin.Function1<io.github.yuroyami.kitepdf.core.xml.KiteXmlNode.Element,io.github.yuroyami.kitepdf.svg.SvgHostFont?>?){}[0]
 }
 
 final class io.github.yuroyami.kitepdf.svg/SvgStops { // io.github.yuroyami.kitepdf.svg/SvgStops|null[0]

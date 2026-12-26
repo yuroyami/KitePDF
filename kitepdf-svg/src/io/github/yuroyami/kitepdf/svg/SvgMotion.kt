@@ -104,7 +104,7 @@ public class SvgMotion private constructor(
 
         fun of(image: SvgImage): SvgMotion? {
             val host: ((KiteXmlNode.Element) -> String?)? = if (image.isHosted) image::hosted else null
-            val timeline = SvgTimeline.of(image.root, host, image.keyframes) ?: return null
+            val timeline = SvgTimeline.of(image.root, host, image.keyframes, image.inherited) ?: return null
             return SvgMotion(image, timeline, Stages(image), SvgMotionState.clockOf(image.root), emptyList())
         }
     }
@@ -147,7 +147,7 @@ public class SvgMotion private constructor(
         private var measured: SvgGeometry? = null
 
         /** Where the elements are at this time. */
-        val geometry: SvgGeometry get() = measured ?: SvgGeometry(root, host).also { it.siblings = original.siblings; it.hostVariables = original.hostVariables; measured = it }
+        val geometry: SvgGeometry get() = measured ?: SvgGeometry(root, host).also { it.siblings = original.siblings; it.inherited = original.inherited; measured = it }
 
         /** The time that the copy shows, or -1. */
         var time: Long = -1L

@@ -369,6 +369,7 @@ internal class SvgTimeline private constructor(
             root: KiteXmlNode.Element,
             host: ((KiteXmlNode.Element) -> String?)?,
             sheets: List<String>,
+            inherited: SvgInherited? = null,
             inputsOf: (KiteXmlNode.Element) -> List<SmilInput> = SvgMotionState::inputsOf,
             startOf: (KiteXmlNode.Element, String) -> Double = { el, name -> SvgMotionState.startsOf(el)[name] ?: 0.0 },
         ): SvgTimeline? {
@@ -390,7 +391,7 @@ internal class SvgTimeline private constructor(
             }
             val moving = texts.any { "keyframes" in it }
             if (animations.isEmpty() && !moving) return null
-            return Builder(root, host, all, animations, if (moving || turns || texts.any { ORIGIN in it } || (host != null && sheets.isNotEmpty())) texts else null, inputsOf, startOf).build()
+            return Builder(root, host, inherited, all, animations, if (moving || turns || texts.any { ORIGIN in it } || (host != null && sheets.isNotEmpty())) texts else null, inputsOf, startOf).build()
         }
 
         /** The box attributes that a gradient has when it does not say them. */
@@ -406,6 +407,7 @@ internal class SvgTimeline private constructor(
     private class Builder(
         private val root: KiteXmlNode.Element,
         private val host: ((KiteXmlNode.Element) -> String?)?,
+        inherited: SvgInherited?,
         private val all: List<KiteXmlNode.Element>,
         private val animations: List<KiteXmlNode.Element>,
         /** Null when no style says anything of motion. */
@@ -413,7 +415,7 @@ internal class SvgTimeline private constructor(
         private val inputsOf: (KiteXmlNode.Element) -> List<SmilInput>,
         private val startOf: (KiteXmlNode.Element, String) -> Double,
     ) {
-        private val geometry = SvgGeometry(root, host)
+        private val geometry = SvgGeometry(root, host).also { it.inherited = inherited }
         private val sheet = if (sheets == null) null else CssMotionSheet(sheets, geometry.width, geometry.height)
         private val ids: Map<String, KiteXmlNode.Element> by lazy(LazyThreadSafetyMode.NONE) {
             HashMap<String, KiteXmlNode.Element>().also { m -> for (e in all) e.attrs["id"]?.let { if (it !in m) m[it] = e } }

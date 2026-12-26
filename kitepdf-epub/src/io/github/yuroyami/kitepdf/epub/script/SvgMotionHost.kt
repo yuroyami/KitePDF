@@ -1,6 +1,7 @@
 package io.github.yuroyami.kitepdf.epub.script
 
 import io.github.yuroyami.kitepdf.core.xml.KiteXmlNode
+import io.github.yuroyami.kitepdf.epub.css.StyleResolver
 import io.github.yuroyami.kitepdf.svg.SvgLiveMotion
 
 /**
@@ -17,7 +18,7 @@ import io.github.yuroyami.kitepdf.svg.SvgLiveMotion
 internal class SvgMotionHost(
     private val dom: ScriptDom,
     private val outermost: (KiteXmlNode.Element) -> KiteXmlNode.Element?,
-    private val hostStyle: (KiteXmlNode.Element) -> ((KiteXmlNode.Element) -> String?)?,
+    private val host: (KiteXmlNode.Element) -> StyleResolver.LiveSvgHost?,
     private val keyframes: () -> List<String>,
     private val now: () -> Long,
 ) {
@@ -43,7 +44,7 @@ internal class SvgMotionHost(
         while (pending.isNotEmpty()) {
             val e = pending.removeAt(pending.lastIndex)
             if (e.tag == "svg" && outermost(e) === e) {
-                next[e] = live[e]?.also { it.treeChanged() } ?: SvgLiveMotion(e, { hostStyle(e) }, keyframes)
+                next[e] = live[e]?.also { it.treeChanged() } ?: SvgLiveMotion(e, { host(e)?.style }, keyframes, { host(e)?.font })
                 continue
             }
             for (i in e.children.indices.reversed()) (e.children[i] as? KiteXmlNode.Element)?.let(pending::add)

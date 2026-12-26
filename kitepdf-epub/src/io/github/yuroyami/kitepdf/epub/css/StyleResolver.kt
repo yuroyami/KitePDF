@@ -8,6 +8,7 @@ import io.github.yuroyami.kitepdf.epub.GeneralCategory
 import io.github.yuroyami.kitepdf.epub.appendCodePoint
 import io.github.yuroyami.kitepdf.epub.codePointsOf
 import io.github.yuroyami.kitepdf.epub.script.ScriptDom
+import io.github.yuroyami.kitepdf.svg.SvgHostFont
 import io.github.yuroyami.kitepdf.svg.SvgSiblings
 
 /** The property of the reader's own rules that sets the colour of text and keeps its alpha (#1231). */
@@ -204,21 +205,7 @@ internal class StyleResolver(
 
     /** [ancestors]: immediate parent first, outward to the root. [parent] = its computed style. */
     fun compute(el: KiteXmlNode.Element, ancestors: List<KiteXmlNode.Element>, parent: ComputedStyle): ComputedStyle {
-        val offered = ArrayList<Offered>()
-        fun offer(prop: String, v: String, weight: Long) { offered.add(Offered(prop, v, weight)) }
-
-        presentationalHints(el, ancestors, ::offer)
-        // ::before/::after selectors style generated content ([computePseudo]), never the element itself.
-        val matched = matchedRules(elementIndex, el, ancestors)
-        for (order in matched.keys.sorted()) {
-            val rule = rules[order]
-            val spec = matched.getValue(order)
-            for (d in rule.declarations) offer(d.property, d.value, weight(rule.origin, d.important, spec, order))
-        }
-        if (useAuthorCss) el.attrs["style"]?.let { inline ->
-            val decls = CssParser.parse("*{$inline}", Origin.INLINE).firstOrNull()?.declarations.orEmpty()
-            for (d in decls) offer(d.property, d.value, weight(Origin.INLINE, d.important, INLINE_SPEC, rules.size + 1))
-        }
+        val offered = offeredTo(el, ancestors)
         val root = ancestors.isEmpty()
         if (root) remPt = rootFontSizePt
         // Names lose their prefix, so xml:lang reads as lang; an empty value means unknown (HTML, 3.2.6.2).
@@ -256,6 +243,26 @@ internal class StyleResolver(
                 else -> UnicodeBidi.NORMAL
             }
         return if (bidi == cs.unicodeBidi) cs else cs.copy(unicodeBidi = bidi)
+    }
+
+    /** Every declaration for [el], from the hints of its attributes, the rules and its own `style`. */
+    private fun offeredTo(el: KiteXmlNode.Element, ancestors: List<KiteXmlNode.Element>): List<Offered> {
+        val offered = ArrayList<Offered>()
+        fun offer(prop: String, v: String, weight: Long) { offered.add(Offered(prop, v, weight)) }
+
+        presentationalHints(el, ancestors, ::offer)
+        // ::before/::after selectors style generated content ([computePseudo]), never the element itself.
+        val matched = matchedRules(elementIndex, el, ancestors)
+        for (order in matched.keys.sorted()) {
+            val rule = rules[order]
+            val spec = matched.getValue(order)
+            for (d in rule.declarations) offer(d.property, d.value, weight(rule.origin, d.important, spec, order))
+        }
+        if (useAuthorCss) el.attrs["style"]?.let { inline ->
+            val decls = CssParser.parse("*{$inline}", Origin.INLINE).firstOrNull()?.declarations.orEmpty()
+            for (d in decls) offer(d.property, d.value, weight(Origin.INLINE, d.important, INLINE_SPEC, rules.size + 1))
+        }
+        return offered
     }
 
     /** The mode a `writing-mode` value names, SVG 1.1's names included, or null for one that is not valid (CSS Writing Modes 3, 3.1). */
@@ -356,10 +363,12 @@ internal class StyleResolver(
             attr("width")?.let(::pictureDimension)?.let { offer("width", it, w) }
             attr("height")?.let(::pictureDimension)?.let { offer("height", it, w) }
         }
-        // The size attributes of an <svg> are presentation attributes too (SVG 2, 8.2).
+        // The size attributes of an <svg> are presentation attributes too (SVG 2, 8.2), and so is its opacity,
+        // which its box applies (SVG 2, 14.1).
         if (el.tag == "svg") {
             attr("width")?.let(::svgDimension)?.let { offer("width", it, w) }
             attr("height")?.let(::svgDimension)?.let { offer("height", it, w) }
+            attr("opacity")?.let { offer("opacity", it, w) }
         }
         when (el.tag) {
             // 15.3.3: align on div, p and the headings is text-align.
@@ -558,25 +567,36 @@ internal class StyleResolver(
         val pending = arrayListOf(document to false)
         val passedOn = HashMap<KiteXmlNode.Element, PassedOn>()
         val variables = HashMap<KiteXmlNode.Element, Map<String, String>>()
+        val fonts = HashMap<KiteXmlNode.Element, SvgHostFont>()
         while (pending.isNotEmpty()) {
             val (el, inside) = pending.removeAt(pending.lastIndex)
             val inSvg = inside || el.tag == "svg"
             if (inSvg) {
-                val outer = if (inside) PassedOn.NOTHING else inheritedBySvg(el.parent, passedOn)
-                if (outer.variables.isNotEmpty()) variables[el] = outer.variables
-                svgDeclarations(el, root = !inside, outer.properties)?.let { styles[el] = it }
+                val outer = if (inside) null else inheritedBySvg(el.parent, passedOn)
+                if (outer != null) {
+                    if (outer.variables.isNotEmpty()) variables[el] = outer.variables
+                    fonts[el] = outer.font
+                }
+                svgDeclarations(el, root = !inside, outer?.properties.orEmpty())?.let { styles[el] = it }
             }
             for (child in el.children) if (child is KiteXmlNode.Element) pending.add(child to inSvg)
         }
         return SvgSiblings(
-            document, if (styles.isEmpty()) null else styles::get, keyframesIn(rules), if (variables.isEmpty()) null else variables::get,
+            document, if (styles.isEmpty()) null else styles::get, keyframesIn(rules), if (variables.isEmpty()) null else variables::get, fonts::get,
         ).also { siblings = document to it }
     }
 
+    /** What the document gives an `svg` that a script changes: the declarations of an element of it, and the font around it. */
+    class LiveSvgHost(val style: ((KiteXmlNode.Element) -> String?)?, val font: SvgHostFont)
+
     /** What the style sheets declare for an [svg] that a script changes: each element is matched when it is asked for (#1377). */
-    fun liveSvgHostStyle(svg: KiteXmlNode.Element): ((KiteXmlNode.Element) -> String?)? {
+    fun liveSvgHost(svg: KiteXmlNode.Element): LiveSvgHost {
         val outer = inheritedBySvg(svg.parent, HashMap())
-        if (svgRules.isEmpty() && outer === PassedOn.NOTHING) return null
+        return LiveSvgHost(liveSvgHostStyle(svg, outer), outer.font)
+    }
+
+    private fun liveSvgHostStyle(svg: KiteXmlNode.Element, outer: PassedOn): ((KiteXmlNode.Element) -> String?)? {
+        if (svgRules.isEmpty() && outer.properties.isEmpty() && outer.variables.isEmpty()) return null
         // The custom properties come first, so that the rules for the svg itself win over them.
         val variables = outer.variables.filter { (name, value) -> svgSubstitution.take(name.length + value.length) }
             .map { (name, value) -> "$name: $value" }.joinToString("; ")
@@ -590,11 +610,9 @@ internal class StyleResolver(
     /** The last document [svgSiblings] indexed. */
     private var siblings: Pair<KiteXmlNode.Element, SvgSiblings>? = null
 
-    /** What an SVG inherits: the [properties] that SVG reads, and the custom properties, [variables]. */
-    private class PassedOn(val properties: Map<String, String>, val variables: Map<String, String>) {
-        companion object {
-            val NOTHING = PassedOn(emptyMap(), emptyMap())
-        }
+    /** What an SVG inherits: the [properties] that SVG reads, the custom properties, [variables], and the font size, [fontPt], beside that of the root element, [rootPt]. */
+    private class PassedOn(val properties: Map<String, String>, val variables: Map<String, String>, val fontPt: Double, val rootPt: Double) {
+        val font: SvgHostFont get() = SvgHostFont(fontPt / PT_PER_PX, rootPt / PT_PER_PX)
     }
 
     /** The text that custom properties may still take on their way into the SVGs of the document. */
@@ -602,18 +620,26 @@ internal class StyleResolver(
 
     /**
      * What an SVG in [el], an element of the document, inherits of `color` and of the properties that only SVG reads,
-     * such as `fill`, and of the custom properties (SVG 2, 13.2; CSS Cascade 4, 7.2; CSS Variables 1, 2;
-     * #1385, #1345). [known] keeps the answer of each element.
+     * such as `fill`, of the custom properties and of the font size (SVG 2, 13.2; CSS Cascade 4, 7.2; CSS Variables 1,
+     * 2; #1385, #1345, #1421). [known] keeps the answer of each element.
      */
     private fun inheritedBySvg(el: KiteXmlNode.Element?, known: HashMap<KiteXmlNode.Element, PassedOn>): PassedOn {
         val chain = generateSequence(el) { it.parent }.takeWhile { it !in known }.toList()
-        var out = chain.lastOrNull()?.parent.let { if (chain.isEmpty()) el else it }?.let(known::get) ?: PassedOn.NOTHING
+        var out = chain.lastOrNull()?.parent.let { if (chain.isEmpty()) el else it }?.let(known::get) ?: PassedOn(emptyMap(), emptyMap(), rootFontSizePt, rootFontSizePt)
         for (e in chain.asReversed()) {
             val winners = svgWinners(e, root = false, inline = true)
             val declared = winners.filterKeys(CustomProperties::isCustom).map { (name, d) -> name to d.value }
             val variables = CustomProperties.of(out.variables, declared, svgSubstitution)
             val own = winners.filterKeys { it in INHERITED_BY_SVG }
-            if (own.isNotEmpty() || variables !== out.variables) {
+            val above = generateSequence(e.parent) { it.parent }.takeWhile { !it.tag.startsWith('#') }.toList()
+            var fontPt = out.fontPt
+            for ((name, d) in inCascadeOrder(offeredTo(e, above))) {
+                if (name != "font-size") continue
+                val value = CustomProperties.substitute(d, variables, svgSubstitution) ?: continue
+                resolveFontSize(value, out.fontPt, out.rootPt)?.let { fontPt = it }
+            }
+            val rootPt = if (above.isEmpty() && !e.tag.startsWith('#')) fontPt else out.rootPt
+            if (own.isNotEmpty() || variables !== out.variables || fontPt != out.fontPt || rootPt != out.rootPt) {
                 val next = HashMap(out.properties)
                 for ((name, d) in own) {
                     // A declaration whose variable has no value is unset, so the property inherits (CSS Variables 1, 3.1).
@@ -623,14 +649,21 @@ internal class StyleResolver(
                         // As the colour itself it means the one of the parent (CSS Color 4, 6.2).
                         "currentcolor" -> if (name != "color") next[name] = value
                         "initial" -> next.remove(name)
-                        else -> next[name] = value
+                        else -> next[name] = if (name in SVG_LENGTHS) inPixels(value, fontPt, rootPt) else value
                     }
                 }
-                out = PassedOn(next, variables)
+                out = PassedOn(next, variables, fontPt, rootPt)
             }
             known[e] = out
         }
         return out
+    }
+
+    /** [value] with its lengths in the units of a font as pixels, because an element inherits a length as computed (CSS Cascade 4, 4.4; #1421). */
+    private fun inPixels(value: String, fontPt: Double, rootPt: Double): String = FONT_LENGTH.replace(value) { m ->
+        val (before, number, unit) = m.destructured
+        val points = CssValues.length(number + unit, fontPt, rootPt, 0.0, viewportW, viewportH)
+        if (points == null) m.value else "$before${points / PT_PER_PX}px"
     }
 
     /**
@@ -1643,12 +1676,12 @@ internal class StyleResolver(
     }
 
     /** The size [v] gives, or null for a value this resolver cannot read. */
-    private fun resolveFontSize(v: String, parentPt: Double): Double? {
+    private fun resolveFontSize(v: String, parentPt: Double, rootPt: Double = remPt): Double? {
         val s = v.trim().lowercase()
         if (s == "inherit" || s == "unset") return parentPt
         if (s == "initial") return rootFontSizePt
         CssValues.fontSizeKeyword(s, parentPt, rootFontSizePt)?.let { return it }
-        val pt = CssValues.length(s, parentPt, remPt, parentPt, viewportW, viewportH) ?: return null
+        val pt = CssValues.length(s, parentPt, rootPt, parentPt, viewportW, viewportH) ?: return null
         return if (isAbsoluteLength(s)) pt * fixedSizeScale else pt
     }
 
@@ -2163,6 +2196,9 @@ internal class StyleResolver(
     }
 
     private companion object {
+        /** CSS pixels are 96 to the inch, and points 72. */
+        const val PT_PER_PX = 0.75
+
         /** What `dir="auto"` skips when it looks for the first strong character (HTML, 3.2.6.4). */
         val ABSOLUTE_UNITS = setOf("px", "pt", "pc", "in", "cm", "mm", "q")
         val AUTO_SKIPPED = setOf("bdi", "script", "style", "textarea")
@@ -2211,11 +2247,17 @@ internal class StyleResolver(
             "color-interpolation-filters", "image-rendering", "marker-start", "marker-mid", "marker-end", "paint-order",
         )
 
+        /** Those of them that take a length, which is inherited as computed. */
+        val SVG_LENGTHS = setOf("stroke-width", "stroke-dasharray", "stroke-dashoffset")
+
+        /** A number with a unit that a font gives: what stands before it, the number and the unit. */
+        val FONT_LENGTH = Regex("(^|[\\s,(+*/-])((?:\\d+\\.?\\d*|\\.\\d+)(?:e[-+]?\\d+)?)(rem|em|ex|ch)(?![\\w-])", RegexOption.IGNORE_CASE)
+
         /** What `marker` sets (SVG 2, 13.7.1). */
         val MARKER_LONGHANDS = listOf("marker-start", "marker-mid", "marker-end")
 
         /** What the layout applies to the outermost `svg` as a box, so the SVG must not apply it again. */
-        val BOX_PROPERTIES = setOf("display", "visibility", "opacity", "transform", "clip-path", "mask", "filter", "overflow")
+        val BOX_PROPERTIES = setOf("display", "visibility", "opacity", "transform", "clip-path", "mask", "filter")
 
         val QUOTE_KEYWORDS = linkedMapOf(
             "open-quote" to ContentPart.OpenQuote, "close-quote" to ContentPart.CloseQuote,

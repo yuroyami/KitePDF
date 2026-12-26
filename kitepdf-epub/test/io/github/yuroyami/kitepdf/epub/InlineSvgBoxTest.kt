@@ -1,0 +1,128 @@
+package io.github.yuroyami.kitepdf.epub
+
+import io.github.yuroyami.kitecanvas.vector.KiteMatrix
+import io.github.yuroyami.kitepdf.core.render.KiteRaster
+import io.github.yuroyami.kitepdf.core.render.KiteRasterCanvas
+import io.github.yuroyami.kitepdf.core.render.RgbColor
+import kotlin.math.abs
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+/** An inline `<svg>` of a book is a box of the page: its opacity applies once, its `overflow` clips, and its lengths count from the text around it. */
+class InlineSvgBoxTest {
+    /** The first page of a book of [body] without a margin, with one pixel for each CSS pixel. */
+    private fun page(body: String, extra: List<Pair<String, ByteArray>> = emptyList()): KiteRaster {
+        val css = "<style>body,p,div{margin:0} svg,img{display:block}</style>"
+        val settings = EpubSettings(pageWidth = SIZE * 0.75, pageHeight = SIZE * 0.75, margin = 0.0)
+        val page = EpubDocument.open(EpubFixtures.epub(css + body, extra), settings).pages.first()
+        val canvas = KiteRasterCanvas(SIZE, SIZE)
+        canvas.clear(RgbColor.WHITE)
+        page.renderTo(canvas, KiteMatrix(4 / 3.0, 0.0, 0.0, -4 / 3.0, 0.0, SIZE.toDouble()))
+        return canvas.toRaster()
+    }
+
+    private fun KiteRaster.assertPixel(rgb: Int, x: Int, y: Int, what: String) {
+        val at = this[x, y]
+        val near = listOf(16, 8, 0).all { abs((at shr it and 255) - (rgb shr it and 255)) <= 2 }
+        assertTrue(near, "$what at ($x, $y): ${(at and 0xffffff).toString(16)}, not ${rgb.toString(16)}")
+    }
+
+    /** The first and the last column of row [y], or row of column [x], that is not white, or null for none. */
+    private fun KiteRaster.inkAcross(y: Int): IntRange? = (0 until SIZE).filter { this[it, y] and 0xffffff != 0xffffff }.let { if (it.isEmpty()) null else it.first()..it.last() }
+    private fun KiteRaster.inkDown(x: Int): IntRange? = (0 until SIZE).filter { this[x, it] and 0xffffff != 0xffffff }.let { if (it.isEmpty()) null else it.first()..it.last() }
+
+    private fun svg(attrs: String, inner: String, size: Int = 40) = "<svg xmlns='http://www.w3.org/2000/svg' width='$size' height='$size' $attrs>$inner</svg>"
+
+    private val square = "<rect width='40' height='40' fill='red'/>"
+
+    /** Wider than the picture, inside a group with opacity. */
+    private val wide = "<g opacity='.5'><rect y='10' width='80' height='20' fill='red'/></g>"
+
+    @Test
+    fun the_opacity_of_an_svg_applies_once() {
+        for ((what, body) in listOf(
+            "a rule" to "<style>.o{opacity:.5}</style>${svg("class='o'", square)}",
+            "a style" to svg("style='opacity:.5'", square),
+            "an attribute" to svg("opacity='.5'", square),
+            "an inline svg" to "<div style='font-size:0;line-height:0'>${svg("style='opacity:.5;display:inline'", square)}</div>",
+            "an svg beside text" to "<div>${svg("style='opacity:.5;display:inline'", square)} text</div>",
+            "an svg with a frame beside text" to "<div>${svg("style='opacity:.5;display:inline;background:blue'", square)} text</div>",
+        )) page(body).assertPixel(0xff7f7f, 20, 20, what)
+    }
+
+    @Test
+    fun the_opacity_of_a_picture_beside_text_applies() {
+        val file = "OEBPS/art.svg" to svg("", square).encodeToByteArray()
+        page("<div><img src='art.svg' alt='' style='opacity:.5;display:inline'/> text</div>", listOf(file)).assertPixel(0xff7f7f, 20, 20, "an img")
+    }
+
+    @Test
+    fun an_svg_clips_what_is_outside_its_box() {
+        for ((what, attrs) in listOf("no overflow" to "", "hidden" to "overflow='hidden'", "auto" to "style='overflow:auto'", "a viewBox" to "viewBox='0 0 40 40'")) {
+            assertEquals(0..39, page(svg(attrs, "<rect x='-20' y='10' width='80' height='20' fill='red'/>")).inkAcross(20), what)
+        }
+        val padded = page(svg("style='padding:5px'", "<rect x='-20' y='10' width='80' height='20' fill='red'/>"))
+        assertEquals(5..44, padded.inkAcross(25), "the box of the content, not the padding")
+    }
+
+    @Test
+    fun a_visible_overflow_shows_a_group_whole() {
+        val text = "<g opacity='.5'><rect y='10' width='80' height='20' fill='red'/><text x='5' y='20' font-size='4'>a</text></g>"
+        for ((what, body) in listOf(
+            "a rule" to "<style>.v{overflow:visible}</style>${svg("class='v'", wide)}",
+            "a style" to svg("style='overflow:visible'", wide),
+            "an attribute" to svg("overflow='visible'", wide),
+            "a viewBox" to svg("overflow='visible' viewBox='0 0 40 40'", wide),
+            "a group with text" to svg("overflow='visible'", text),
+        )) {
+            val page = page(body)
+            assertEquals(0..79, page.inkAcross(28), what)
+            page.assertPixel(0xff7f7f, 70, 28, what)
+        }
+    }
+
+    @Test
+    fun an_em_counts_from_the_font_size_around_the_svg() {
+        val em = svg("", "<rect width='1em' height='1em'/>", 100)
+        for ((what, body) in listOf(
+            "a style" to "<div style='font-size:40px'>$em</div>",
+            "a rule" to "<style>.big{font-size:40px}</style><div class='big'><p>$em</p></div>",
+            "a rem" to "<style>html{font-size:20px}</style><div style='font-size:2rem'>$em</div>",
+            "an em of an em" to "<div style='font-size:20px'><div style='font-size:2em'>$em</div></div>",
+            "a variable" to "<div style='--s:40px;font-size:var(--s)'>$em</div>",
+            "the svg's own size" to "<div style='font-size:20px'>${svg("style='font-size:2em'", "<rect width='1em' height='1em'/>", 100)}</div>",
+            "a rem in the svg" to "<style>html{font-size:40px}</style><div style='font-size:10px'>${svg("", "<rect width='1rem' height='1rem'/>", 100)}</div>",
+            "an svg beside text" to "<div style='font-size:40px;line-height:0'><svg xmlns='http://www.w3.org/2000/svg' width='100' height='100' style='display:inline;vertical-align:top'><rect width='1em' height='1em'/></svg></div>",
+        )) {
+            val page = page(body)
+            assertEquals(0..39, page.inkAcross(3), what)
+            assertEquals(0..39, page.inkDown(3), what)
+        }
+    }
+
+    @Test
+    fun an_em_that_an_svg_inherits_counts_from_where_it_was_declared() {
+        val line = svg("style='font-size:10px'", "<path d='M0 20H80' stroke='black'/>", 100)
+        for ((what, body) in listOf(
+            "a style" to "<div style='font-size:40px;stroke-width:.1em'>$line</div>",
+            "a rule" to "<style>.a{font-size:40px;stroke-width:.1em}</style><div class='a'>$line</div>",
+            "a size above" to "<div style='font-size:40px'><div style='stroke-width:.1em'><p style='font-size:5px'>$line</p></div></div>",
+            "a calc" to "<div style='font-size:40px;stroke-width:calc(.05em + 2px)'>$line</div>",
+        )) assertEquals(18..21, page(body).inkDown(40), what)
+        val dashes = page("<div style='font-size:40px;stroke-dasharray:.5em 1em;stroke-width:4px'>$line</div>")
+        assertEquals(listOf(0, 20, 60), (0 until 80).filter { x -> dashes[x, 20] and 0xffffff != (if (x == 0) 0xffffff else dashes[x - 1, 20] and 0xffffff) }, "dashes")
+    }
+
+    @Test
+    fun an_svg_file_counts_from_sixteen_pixels() {
+        val file = "OEBPS/art.svg" to svg("", "<rect width='1em' height='1rem'/>", 100).encodeToByteArray()
+        val page = page("<style>html{font-size:30px}</style><div style='font-size:40px'><img src='art.svg' alt=''/></div>", listOf(file))
+        assertEquals(0..15, page.inkAcross(3))
+        assertEquals(0..15, page.inkDown(3))
+    }
+
+    private companion object {
+        const val SIZE = 200
+    }
+}

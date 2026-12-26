@@ -738,7 +738,7 @@ public class EpubScriptSession(
         /** The SVG elements of the live tree: their boxes, matrices and lengths, and which one is at a point (#1377). */
         val svg = SvgHost(
             dom,
-            hostStyle = { root -> if (document.stage != null) null else document.scriptSvgStyleOf(chapter, svgRules(), root) },
+            host = { root -> if (document.stage != null) null else document.scriptSvgHostOf(chapter, svgRules(), root) },
             styleSheets = { if (document.stage != null) null else svgRules() },
             place = ::svgPlace,
             load = { href -> document.svgResource(dir, href, chapter) },
@@ -748,7 +748,7 @@ public class EpubScriptSession(
         /** The clocks of the SVGs of the live tree, and what their animations wait for (#1378). */
         val motion = SvgMotionHost(
             dom, svg::rootOf,
-            hostStyle = { root -> if (document.stage != null) null else document.scriptSvgStyleOf(chapter, svgRules(), root) },
+            host = { root -> if (document.stage != null) null else document.scriptSvgHostOf(chapter, svgRules(), root) },
             keyframes = { if (document.stage != null) emptyList() else io.github.yuroyami.kitepdf.epub.css.keyframesIn(svgRules()) },
             now = now,
         )

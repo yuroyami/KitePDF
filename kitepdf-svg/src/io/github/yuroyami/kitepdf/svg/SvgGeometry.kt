@@ -41,12 +41,15 @@ import kotlin.math.sin
  *   [SvgImage.fromElement] takes it.
  * @param loadResource the bytes of the file that an `<image href>` names, for the size of a picture
  *   that has none of its own.
+ * @param hostFont the font of the document around the SVG, which the lengths in `em` and `rem` count
+ *   from, or null for the initial one.
  */
 @KiteRawApi
 public class SvgGeometry(
     public val root: KiteXmlNode.Element,
     private val hostStyle: ((KiteXmlNode.Element) -> String?)? = null,
     private val loadResource: ((String) -> ByteArray?)? = null,
+    hostFont: SvgHostFont? = null,
 ) {
     init {
         require(root.tag.equals("svg", ignoreCase = true)) { "the root must be an <svg> element, not <${root.tag}>" }
@@ -55,8 +58,8 @@ public class SvgGeometry(
     /** The other SVGs of the document around this one, whose elements this one can show. Set before the first question. */
     internal var siblings: SvgSiblings? = null
 
-    /** The custom properties that [root] inherits from the document, for a copy that the document does not know. Set before the first question. */
-    internal var hostVariables: Map<String, String>? = null
+    /** What [root] inherits from the document, which does not know the root of a copy. Set before the first question. */
+    internal var inherited: SvgInherited? = hostFont?.let { SvgInherited(font = it) }
 
     private var made: SvgImage? = null
     private val nodes = HashMap<KiteXmlNode.Element, Node>()
@@ -66,7 +69,7 @@ public class SvgGeometry(
 
     /** An `<svg>` that no layout can size, as one with a width of zero, is measured as an empty one. */
     private val image: SvgImage
-        get() = made ?: (SvgImage.build(root, hostStyle, live = true, siblings = siblings, hostVariables = hostVariables)
+        get() = made ?: (SvgImage.build(root, hostStyle, live = true, siblings = siblings, inherited = inherited)
             ?: checkNotNull(SvgImage.build(KiteXmlNode.Element("svg", emptyMap()), null, live = true))).also { made = it }
 
     /** The width of the image, in CSS pixels, as [SvgImage.width] gives it. */

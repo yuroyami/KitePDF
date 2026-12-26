@@ -271,6 +271,8 @@ internal class PlacedImage(
     val rise: Double = 0.0,
     /** False for `visibility: hidden` (see [InlineRun.visible]). */
     val visible: Boolean = true,
+    /** `opacity` of the picture's own box, which is no box of the page's effects (see [LayoutBox.hasEffects]). */
+    val opacity: Double = 1.0,
     /** Where the image stands in its block's text, in code points, or -1. */
     val source: Int = -1,
     /** The picture's own box, when it paints a background, a border or rounded corners around the image (#1203). */
