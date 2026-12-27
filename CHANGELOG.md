@@ -236,7 +236,7 @@ of single platforms, such as `kitepdf-iosarm64`, are gone. The `-jvm` and `-andr
 - A PNG and a WebP draw upright by their EXIF orientation in a book, a comic and an SVG, as a JPEG does. The page
   of a comic takes the shape of the upright picture, also for a large WebP, which keeps its orientation at its
   end (#1456).
-- A damaged or cut PNG, GIF, BMP or WebP draws the rows that can be read, where it drew nothing. One without a
+- A damaged or cut PNG, GIF, BMP, WebP or TIFF draws the rows that can be read, where it drew nothing. One without a
   readable row draws a gray box of its size. A warning names the picture and the damage, also for a JPEG that is
   cut off. `KiteImageData.fromEncodedImage` takes the name for it (#1452).
 - Text of an SVG gives each character the width that a standard font has for it, and a full em to an ideograph, a kana,
@@ -271,8 +271,9 @@ of single platforms, such as `kitepdf-iosarm64`, are gone. The `-jvm` and `-andr
 - The cryptography behind signatures moved to `kitepdf-core`. `Sha256` and `Sha512` are type aliases now, and
   the constructors of `KiteReadingItem` and `KiteViewerStrings` have one more parameter, so a library built
   against an earlier KitePDF must be built again (#1390, #1391).
-- `kitepdf-core` depends on ImageKodec 0.6.1, up from 0.4.0, and on ArchiveKodec 1.0.0-beta01, up from 0.2.0. A
-  JPEG that is cut off draws its readable part, and a fax with a damaged row keeps the rows after it when the
+- `kitepdf-core` depends on ImageKodec 0.7.0, up from 0.4.0, and on ArchiveKodec 1.0.0-beta01, up from 0.2.0. A
+  JPEG that is cut off draws its readable part, a damaged TIFF loses only the strips with the damage, a PNG decodes
+  with about half the memory, and a fax with a damaged row keeps the rows after it when the
   data marks where rows start. An app that uses ArchiveKodec itself must move to 1.0.0-beta01 too, because both
   versions hold the same classes (#1430).
 - `kitepdf-javascript` depends on KiteJS 0.9.1, up from 0.8.0. On JS and Wasm, an app adds

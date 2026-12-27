@@ -608,7 +608,7 @@ public class KiteImageData internal constructor(
          * As the other [fromEncodedImage], for a file that has a [name], such as its path in a book.
          * The warnings about a damaged picture give it.
          *
-         * A damaged PNG, GIF, BMP or WebP gives the rows that can be read, and the rest is transparent.
+         * A damaged PNG, GIF, BMP, WebP or TIFF gives the rows that can be read, and the rest is transparent.
          * A damaged JPEG gives the part that decodes, and the rest is gray. A picture of these
          * formats without one readable row is an image of its size that draws as a placeholder (#1452).
          */
@@ -620,6 +620,7 @@ public class KiteImageData internal constructor(
                     ?: decodeOrNull { ImageKodec.decode(bytes, applyOrientation, target, cancellationCheck = decodeCheck()) }?.toKiteImageData()
                 ImageFormat.TIFF ->
                     decodeOrNull { ImageKodec.decode(bytes, applyOrientation, target, cancellationCheck = decodeCheck()) }?.toKiteImageData()
+                        ?: readablePart(bytes, applyOrientation, target, name)
                 ImageFormat.JPEG -> {
                     // Such a file decodes to a picture with gray blocks, so nothing but this tells of the damage.
                     if (jpegEndsEarly(bytes)) kiteWarn(KiteWarningKind.Image) { "${name ?: "an image"}: the JPEG is cut off, so a part of the picture can be gray" }
@@ -646,7 +647,7 @@ public class KiteImageData internal constructor(
         }
 
         /**
-         * The rows that can be read of a PNG, GIF, BMP or WebP file whose decode failed, with the rest
+         * The rows that can be read of a PNG, GIF, BMP, WebP or TIFF file whose decode failed, with the rest
          * transparent, or an image that draws as a placeholder when there are none (#1452). Null for
          * another format and for a file whose header does not parse.
          */
@@ -673,7 +674,7 @@ public class KiteImageData internal constructor(
         }
 
         /** The formats that [ImageKodec.decodePartial] reads a part of, where a decode throws. */
-        private val SALVAGED = setOf(ImageFormat.PNG, ImageFormat.GIF, ImageFormat.BMP, ImageFormat.WEBP)
+        private val SALVAGED = setOf(ImageFormat.PNG, ImageFormat.GIF, ImageFormat.BMP, ImageFormat.WEBP, ImageFormat.TIFF)
 
         /** Whether the JPEG [b] has a scan and no end marker after it, as a file that was cut off (ITU-T T.81, B.1.1.3). */
         private fun jpegEndsEarly(b: ByteArray): Boolean {

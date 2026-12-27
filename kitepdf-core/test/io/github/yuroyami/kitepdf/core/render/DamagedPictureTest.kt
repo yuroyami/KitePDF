@@ -94,4 +94,20 @@ class DamagedPictureTest {
         for ((format, file) in files) read(file, format, warnings)!!.toRgbaBytes()
         assertEquals(emptyList<String>(), warnings)
     }
+
+    /** A TIFF is in strips, so only the damaged one is lost. */
+    @Test
+    fun a_damaged_tiff_loses_only_the_strips_with_the_damage() {
+        val tall = KiteBitmap(256, 1024, IntArray(256 * 1024) { 0xFF000000.toInt() or it * 40503 })
+        val file = ImageKodec.encodeTiff(tall)
+        val whole = assertNotNull(read(file, "whole")).toRgbaBytes()!!
+        val broken = file.copyOf().also { for (i in file.size / 2 until file.size / 2 + 40) it[i] = 0x55 }
+        val warnings = ArrayList<String>()
+        val image = assertNotNull(read(broken, "images/scan", warnings))
+        assertEquals(256 to 1024, image.width to image.height)
+        val rgba = image.toRgbaBytes()!!
+        val same = (0 until 1024).filter { y -> (y * 1024 until (y + 1) * 1024).all { whole[it] == rgba[it] } }
+        assertTrue(same.size in 512 until 1024 && 0 in same && 1023 in same, "${same.size} rows are left")
+        assertTrue("images/scan" in warnings.single() && "TIFF" in warnings.single().uppercase(), "$warnings")
+    }
 }
