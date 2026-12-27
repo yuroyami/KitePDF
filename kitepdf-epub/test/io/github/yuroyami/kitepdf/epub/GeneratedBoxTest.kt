@@ -195,4 +195,90 @@ class GeneratedBoxTest {
         val many = "<p>" + "<span style='padding:0 1pt'></span>".repeat(20_000) + "</p>" + "<div style='page-break-after:always'></div>".repeat(20_000)
         assertEquals(1, book(many).pages.size)
     }
+
+    @Test
+    fun items_nested_in_items_do_not_double_the_layout() {
+        val text = "<p>" + "word ".repeat(400) + "</p>"
+        val shapes = listOf(
+            "<div style='width:100%'><div style='display:flex;height:100%'>" to "</div></div>",
+            "<div style='width:100%'><div style='display:grid;height:100%'>" to "</div></div>",
+            "<div style='width:100%'><table style='height:100%;border-spacing:0'><tr><td style='padding:0'>" to "</td></tr></table></div>",
+            "<div style='display:flex;width:100%'>" to "</div>",
+            "<div style='display:grid;min-height:50%'>" to "</div>",
+        )
+        for ((open, close) in shapes) {
+            fun blocks(depth: Int): Int {
+                val body = "<div style='display:flex;height:300px'>" + open.repeat(depth) + text + close.repeat(depth) + "</div>"
+                val root = BoxBuilder(StyleResolver(emptyList(), 10.0, 100.0, refHeightPt = 100.0)) { it }.build(HtmlParser.parse("<html><body>$body</body></html>"))
+                val layout = BoxLayout()
+                layout.layout(root, 100.0, 100.0)
+                return layout.textBlockLayouts
+            }
+            assertTrue(blocks(12) <= 8, "$open lays the text out ${blocks(12)} times")
+        }
+    }
+
+    @Test
+    fun every_row_of_a_long_chapter_stretches() {
+        val row = "<div style='display:flex'><div style='width:10pt'><div class='r' style='height:100%'></div></div><p>a</p></div>"
+        val doc = EpubDocument.open(
+            EpubFixtures.epub("<style>body,p{margin:0;font-size:10pt;line-height:20pt} .r{background:#f00}</style>" + row.repeat(2_300)),
+            EpubSettings(pageWidth = 100.0, pageHeight = 100.0, margin = 0.0),
+        )
+        val canvas = KiteRasterCanvas(100, 100)
+        canvas.clear(RgbColor.WHITE)
+        doc.pages.last().renderTo(canvas, KiteMatrix(1.0, 0.0, 0.0, -1.0, 0.0, 100.0))
+        assertEquals(0xFF0000, canvas.toRaster()[5, 5] and 0xFFFFFF)
+    }
+
+    @Test
+    fun a_table_gives_its_height_to_its_rows_as_browsers_do() {
+        fun first(table: String, row: String, cell: String = "", after: String = "<tr><td>b</td></tr>") =
+            red("<table style='border-spacing:0;width:100%;$table'><tr $row><td class='r' $cell>a</td></tr>$after</table>", "td{padding:0}").let { it[3] - it[1] }
+        assertEquals(60, first("height:80pt", "style='height:100%'"), "what the other row leaves")
+        assertEquals(30, first("height:80pt", "", "style='height:30pt'"))
+        assertEquals(30, first("height:80pt", "", "height='40'"))
+        assertEquals(30, first("", "height='40'"))
+        assertEquals(60, first("height:80pt", "", "height='100%'"))
+        assertEquals(40, first("height:80pt", ""))
+        assertEquals(20, red("<table style='border-spacing:0;height:80pt'><thead><tr><td class='r'>h</td></tr></thead><tbody><tr><td>b</td></tr></tbody></table>", "td{padding:0}").let { it[3] - it[1] })
+        val cover = "<table style='height:100%;border-spacing:0'><tr style='height:100%'><td>title</td></tr><tr><td>foot</td></tr></table>"
+        assertEquals(1, book("<style>html,body{height:100%;margin:0} td{padding:0}</style>$cover").pages.size)
+    }
+
+    @Test
+    fun a_cell_centres_what_has_a_share_of_its_height() {
+        val css = "html,body{height:100%} td{padding:0;vertical-align:middle}"
+        assertEquals(listOf(40, 60), red("<table style='height:100%;width:100%;border-spacing:0'><tr><td><p class='r' style='max-height:100%'>&#160;</p></td></tr></table>", css).let { listOf(it[1], it[3]) })
+        assertEquals(listOf(40, 60), red("<table style='border-spacing:0'><tr><td style='height:100pt'><p class='r'>&#160;</p></td></tr></table>", css).let { listOf(it[1], it[3]) })
+        assertEquals(listOf(40, 60), red("<div style='display:table-cell;height:100vh;vertical-align:middle'><p class='r'>&#160;</p></div>").let { listOf(it[1], it[3]) })
+    }
+
+    @Test
+    fun items_share_out_a_minimum_height_and_auto_margins() {
+        val p = "<p class='r' style='width:20pt'>&#160;</p>"
+        val middle = listOf(40, 40, 60, 60)
+        assertEquals(middle, red("<div style='min-height:100vh;display:flex;align-items:center;justify-content:center'>$p</div>"))
+        assertEquals(middle, red("<div style='min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center'>$p</div>"))
+        assertEquals(middle, red("<div style='min-height:100vh;display:grid;align-items:center;justify-items:center'>$p</div>"))
+        for (display in listOf("flex", "flex;flex-direction:column", "grid")) {
+            assertEquals(middle, red("<div style='height:100pt;display:$display'><p class='r' style='width:20pt;margin:auto'>&#160;</p></div>"), display)
+        }
+        assertEquals(listOf(80, 100), red("<div style='height:100pt;display:flex;flex-direction:column'><p>a</p><p class='r' style='margin-top:auto'>&#160;</p></div>").let { listOf(it[1], it[3]) })
+    }
+
+    @Test
+    fun an_item_that_places_its_own_items_uses_the_height_that_it_stretches_to() {
+        val tall = "<div style='width:20pt;height:60pt'></div>"
+        assertEquals(listOf(0, 20, 20, 40), red("<div style='display:flex'><div style='display:flex;align-items:center'><p class='r' style='width:20pt'>&#160;</p></div>$tall</div>"))
+        assertEquals(listOf(0, 0, 20, 60), red("<div style='display:flex'><div style='position:relative;width:20pt'><div class='r' style='position:absolute;top:0;bottom:0;width:20pt'></div></div>$tall</div>"))
+    }
+
+    @Test
+    fun empty_elements_stay_on_the_line_when_the_one_around_them_ends() {
+        // The break is after the empty elements, so the second line starts at the edge.
+        val body = "<p style='width:40pt'>aaaa <a style='padding:0 2pt'><i style='padding:0 2pt'></i><i style='padding:0 2pt'></i></a><b class='r'>aaaaaa</b></p>"
+        val (left, top) = red(body)
+        assertTrue(left == 0 && top >= 20, "$left, $top")
+    }
 }

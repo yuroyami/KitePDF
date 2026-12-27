@@ -173,7 +173,8 @@ of single platforms, such as `kitepdf-iosarm64`, are gone. The `-jvm` and `-andr
   sides, and generated content with `content: ""` makes its rule, bullet or bar (#1470).
 - A `height` in percent is that of the box around, and `auto` in a box without a height. It was that of the page in every box,
   so `::before{height:100%}` made a line as high as the page.
-- A table and its rows take their `height`, so a cover that a table centres stands in the middle of its page. The table was as high as its text.
+- A table, its rows and its cells take their `height`, and a cell with a height aligns its content by `vertical-align`, so a cover that a table centres stands in the middle of its page. The table was as high as its text.
+- A flex or grid box with a `min-height` shares it out among its items, `margin: auto` centres an item downwards too, and an item that is a flex or grid box itself places its own items in the height that it stretches to.
 - A page break that a book asks for on a block without text, such as an empty `<div>` or an `<hr>`, breaks the page.
 - The clearfixes of web pages, `::after{content:"."; height:0}` and `::after{content:" "; display:table}`, add no line.
 - A box in a `transform-style: preserve-3d` parent hides its back as it turns with the parent, so a turned card shows its other face.

@@ -404,6 +404,7 @@ internal class StyleResolver(
             attr("width")?.let(::dimension)?.let { offer("width", it, w) }
             attr("height")?.let(::dimension)?.let { offer("height", it, w) }
         }
+        if (el.tag == "tr") attr("height")?.let(::dimension)?.let { offer("height", it, w) }
         when (el.tag) {
             // 15.3.4: clear on a line break ends the text beside the floats (#1176).
             "br" -> when (val side = attr("clear")?.lowercase()) {

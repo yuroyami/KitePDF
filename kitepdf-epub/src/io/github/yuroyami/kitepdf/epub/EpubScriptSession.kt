@@ -1711,7 +1711,7 @@ public class EpubScriptSession(
         private fun setSize(el: KiteXmlNode.Element, style: ComputedStyle, across: Boolean): Double? {
             // The percentages have their names in the axes of the layout, which a vertical chapter turns.
             val inline = across == (style.flow == WritingMode.HORIZONTAL)
-            val asks = style.percents?.keys.orEmpty().any { (inline && it.endsWith("width")) || (style.borderBox != null && it.startsWith("padding")) }
+            val asks = style.percents?.keys.orEmpty().any { it.endsWith(if (inline) "width" else "height") || (style.borderBox != null && it.startsWith("padding")) }
             if (asks) return null
             when (style.display) {
                 Display.BLOCK, Display.LIST_ITEM, Display.INLINE_BLOCK, Display.FLEX, Display.GRID -> {}

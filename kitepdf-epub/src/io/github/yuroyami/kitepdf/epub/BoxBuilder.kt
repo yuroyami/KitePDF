@@ -701,7 +701,8 @@ internal class BoxBuilder(
         val style = if (!topMoved && !bottomMoved) given else given.copy(
             marginTopPt = if (topMoved) 0.0 else given.marginTopPt, marginBottomPt = if (bottomMoved) 0.0 else given.marginBottomPt,
         )
-        rows = ArrayList(header + body + footer)
+        fun beside(part: List<TableRowBox>) = if (body.isEmpty()) part else part.map { TableRowBox(it.style, it.cells, it.anchors, growing = false) }
+        rows = ArrayList(beside(header) + body + beside(footer))
         placeCells(rows)
         val table = if (style.borderCollapse) {
             // The table's own border joins the collapse, and a collapsed table has no padding (CSS 2.1, 17.6.2).
@@ -796,7 +797,7 @@ internal class BoxBuilder(
 
         return rows.map { row ->
             TableRowBox(
-                row.style, anchors = row.anchors,
+                row.style, anchors = row.anchors, growing = row.growing,
                 cells = row.cells.map { cell ->
                     val s = cell.style
                     val cols = (cell.gridCol until cell.gridCol + cell.colspan).toList()
@@ -1429,12 +1430,27 @@ internal class BoxBuilder(
             val ended = frame
             anchor()
             // The element that ends is empty. One around it that has had nothing else goes on.
-            val last = runs.lastOrNull()
-            if (last?.anchor == true && last.opensText && ended?.anchoredAt == runs.lastIndex) {
-                val goesOn = generateSequence(ended.parent) { it.parent }.any { it.anchoredAt == runs.lastIndex && it.hasSides }
-                if (!goesOn) runs[runs.lastIndex] = last.copy(opensText = false, firstLine = last.firstLine?.copy(opensText = false))
+            val at = ended?.anchoredAt ?: -1
+            val start = runs.getOrNull(at)
+            if (ended != null && start?.anchor == true && start.opensText && at >= anchorsFrom()) {
+                val goesOn = generateSequence(ended.parent) { it.parent }.any { it.anchoredAt == at && it.hasSides }
+                if (!goesOn) runs[at] = start.copy(opensText = false, firstLine = start.firstLine?.copy(opensText = false))
             }
             frame = ended?.parent
+        }
+
+        // Up to where [anchorsFrom] has looked, and what it found.
+        private var anchorsSeen = 0
+        private var anchorsStart = 0
+
+        /** Where the places of empty elements at the end of the text start. */
+        private fun anchorsFrom(): Int {
+            if (anchorsSeen > runs.size) { anchorsSeen = 0; anchorsStart = 0 }
+            var i = runs.size
+            while (i > anchorsSeen && runs[i - 1].anchor) i--
+            if (i > anchorsSeen) anchorsStart = i
+            anchorsSeen = runs.size
+            return anchorsStart
         }
 
         /**

@@ -86,6 +86,12 @@ class UsedStyleTest {
         assertEquals(listOf("12px", "0px", "20px", "9px", "10px", "8px", "40px", "true", "30"), logOf(scripted(markup, script)))
     }
 
+    @Test
+    fun a_share_of_a_height_is_of_the_box_around(): TestResult = scriptTest {
+        val markup = "<div style=\"height: 120px\"><p id=\"a\" style=\"height: 50%; margin: 0\">x</p></div>"
+        assertEquals(listOf("60px"), logOf(scripted(markup, "log(getComputedStyle($('#a')).height);")))
+    }
+
     /** A length that the style sets on its own takes no layout, so a loop that changes and reads stays in its budget. */
     @Test
     fun a_set_length_is_read_without_a_layout(): TestResult = scriptTest {

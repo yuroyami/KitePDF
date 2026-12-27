@@ -106,6 +106,9 @@ internal class BlockBox(
     /** Whether the page itself holds the box, so that a share of a height in it is of the page (CSS 2.1, 10.5). */
     var onPage = false
 
+    /** The border-box height that what is in the box asks for, whatever height the box has. */
+    var naturalHeight = 0.0
+
     /** The rules between this block's columns, one box each with a left border, when it has columns (#34). */
     val columnRules = ArrayList<BlockBox>()
 }
@@ -188,6 +191,8 @@ internal class TableRowBox(
     val cells: List<BlockBox>,
     /** The ids of the row, and of the row group it starts (#1227). */
     val anchors: ArrayList<String> = ArrayList(0),
+    /** False for the rows of a head or a foot beside a body, which take none of the height that their table has left (CSS Tables 3, 3.10). */
+    val growing: Boolean = true,
 ) : LayoutBox()
 
 /** One inline run positioned on a line: glyphs + paint + document-space left [x]. */
