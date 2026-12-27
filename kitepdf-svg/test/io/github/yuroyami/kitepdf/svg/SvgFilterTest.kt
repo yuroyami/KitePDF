@@ -2,6 +2,7 @@ package io.github.yuroyami.kitepdf.svg
 
 import io.github.yuroyami.kitepdf.core.KiteRectangle
 import io.github.yuroyami.kitepdf.core.render.KiteCanvas
+import io.github.yuroyami.kitepdf.core.toRaster
 import io.github.yuroyami.kitecanvas.vector.KiteMatrix
 import io.github.yuroyami.kitepdf.core.render.KiteRaster
 import io.github.yuroyami.kitepdf.core.render.KiteRasterScope
@@ -97,5 +98,17 @@ class SvgFilterTest {
         // Three deviations for each blur: 6 and then 3 more.
         assertEquals(1.0, canvas.regions.single().left, 1e-9)
         assertEquals(39.0, canvas.regions.single().right, 1e-9)
+    }
+
+    /** A box that no pixel can count reaches all of the canvas. */
+    @Test
+    fun a_filter_under_a_scale_past_every_canvas_draws() {
+        for (attrs in listOf(
+            "width='60' height='60' style='scale:1e8;filter:blur(3px)'", "width='60' height='60' style='transform:scale(1e300);filter:blur(3px)'",
+            "width='60' height='60' viewBox='0 0 1e-300 1e-300' style='filter:blur(3px)'",
+        )) {
+            val page = SvgDocument.open("<svg xmlns='http://www.w3.org/2000/svg' $attrs><g filter='blur(2px)'><rect width='60' height='60' fill='red'/></g></svg>".encodeToByteArray()).pages.single()
+            assertEquals(45, page.toRaster(scale = 1.0).width, attrs)
+        }
     }
 }

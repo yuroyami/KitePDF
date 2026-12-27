@@ -33,6 +33,47 @@ class TransformGeometryTest {
     }
 
     @Test
+    fun a_moved_box_of_vertical_writing_moves_its_links_text_and_fragments() {
+        fun book(style: String) = EpubDocument.open(
+            EpubFixtures.epub("""<style>body{writing-mode:vertical-rl}</style><p style="$style"><a id="t" href="https://example.com/a">Link text</a></p>"""),
+        )
+        val still = book("")
+        val moved = book("transform:translate(-20px, 100px)")
+        fun places(book: EpubDocument): List<List<Double>> {
+            val page = book.pages[0]
+            val line = page.textContent().blocks.single().lines.single()
+            val rects = listOf(page.links.single().rect, line.bounds, book.locateFragment("OEBPS/chapter1.xhtml#t")!!.rects.single())
+            assertTrue(line.vertical)
+            return rects.map { listOf(it.left, it.bottom, it.right, it.top) } + listOf(listOf(0.0, line.charEdges[3]))
+        }
+        for ((a, b) in places(still).zip(places(moved))) {
+            for (i in a.indices) assertEquals(a[i] + if (i % 2 == 0) (if (a.size == 2) 0.0 else -15.0) else 75.0, b[i], 0.01)
+        }
+    }
+
+    /** The link of a picture is where the picture paints, with text beside it too. */
+    @Test
+    fun a_picture_that_moves_by_itself_takes_its_link_along() {
+        for (mode in listOf("horizontal-tb", "vertical-rl")) for (text in listOf("", "text ")) {
+            val svg = """<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" style="transform:translate(40px,60px)"><rect width="40" height="40"/></svg>"""
+            val page = EpubDocument.open(
+                EpubFixtures.epub("""<style>body{writing-mode:$mode;color:white}</style><p>word <a href="https://example.com/a">$text$svg</a> word</p>"""),
+                EpubSettings(pageWidth = 300.0, pageHeight = 300.0, margin = 60.0),
+            ).pages[0]
+            val canvas = KiteRasterCanvas(300, 300)
+            canvas.clear(RgbColor(1.0, 1.0, 1.0))
+            page.renderTo(canvas, KiteMatrix(1.0, 0.0, 0.0, -1.0, 0.0, 300.0))
+            val raster = canvas.toRaster()
+            val ink = (0 until 90_000).filter { raster[it % 300, it / 300] and 0xFF < 0x80 }
+            val rect = page.links.last().rect
+            assertEquals(if (text.isEmpty()) 1 else 2, page.links.size, "$mode $text")
+            assertEquals(rect.left, ink.minOf { it % 300 }.toDouble(), 1.0, "$mode $text")
+            assertEquals(rect.bottom, ink.minOf { it / 300 }.toDouble(), 1.0, "$mode $text")
+            assertEquals(30.0, rect.right - rect.left, 0.01)
+        }
+    }
+
+    @Test
     fun a_turned_box_keeps_its_text_but_moves_its_link_box() {
         val still = page("""<p><a href="https://example.com/a">Link text</a></p>""")
         val turned = page("""<p style="transform:rotate(90deg)"><a href="https://example.com/a">Link text</a></p>""")
@@ -68,6 +109,48 @@ class TransformGeometryTest {
             val whole = painted(style, 0x80)
             assertTrue(whole.isNotEmpty(), style)
             assertEquals(whole.size, painted("$style;opacity:0.5", 0xF0).intersect(whole).size, style)
+        }
+    }
+
+    /** The numbers are those of Chromium, in CSS pixels. */
+    @Test
+    fun a_transform_reads_math_functions_and_the_functions_of_space() {
+        for ((expected, style) in listOf(
+            "135 114 215 154" to "transform:translate(calc(50% - 5px),calc(10px + 10%))",
+            "110 120 190 160" to "transform:translate(min(50%,10px),max(50%,10px))",
+            "130 100 210 140" to "transform:translate(clamp(5px,50%,30px))",
+            "120 80 160 160" to "transform:rotate(calc(45deg * 2))",
+            "102.68 75.36 177.32 164.64" to "transform:rotate(calc(.25turn - 30deg))",
+            "80 90 200 150" to "transform:scale(calc(1 + .5))",
+            "80 90 200 150" to "transform:scale(calc(100% + 50%))",
+            "135 110 215 150" to "translate:calc(50% - 5px) 10px",
+            "110 110 190 150" to "translate:10px calc( 100% / 4 ) 3px",
+            "97.57 77.57 182.43 162.43" to "rotate:calc(30deg + 15deg)",
+            "95.36 82.68 184.64 157.32" to "rotate:0 0 1 30deg",
+            "100 105.86 180 134.14" to "rotate:x 45deg",
+            "95.36 82.68 184.64 157.32" to "rotate:30deg z",
+            "120 100 160 140" to "rotate:0 1 0 60deg",
+            "120 100 160 140" to "rotate:y 60deg",
+            "120 110 160 130" to "scale:calc(1 / 2)",
+            "80 80 200 160" to "scale:150% calc(2 * 1)",
+            "110 120 190 160" to "transform:translate3d(10px,20px,0)",
+            "95.36 82.68 184.64 157.32" to "transform:rotatez(30deg)",
+            "95.36 82.68 184.64 157.32" to "transform:rotate3d(0,0,-1,30deg)",
+            "60 100 220 140" to "transform:scale3d(2,1,1)",
+            "100 110 180 130" to "transform:rotateX(60deg)",
+            "67 108 227 148" to "transform:matrix3d(2,0,0,0,0,1,0,0,0,0,1,0,7,8,0,1)",
+            "100 100 180 140" to "transform:rotate(calc(10px))",
+            "100 100 180 140" to "transform:scale(calc(5px))",
+            "100 100 180 140" to "rotate:0",
+            "100 100 180 140" to "transform:translateZ(0)",
+        )) {
+            val page = EpubDocument.open(
+                EpubFixtures.epub("""<style>body{margin:0}</style><a href="https://example.com/a" style="display:block;position:absolute;left:100px;top:100px;width:80px;height:40px;$style">a</a>"""),
+                EpubSettings(pageWidth = 300.0, pageHeight = 300.0, margin = 0.0),
+            ).pages[0]
+            val rect = page.links.single().rect
+            val actual = listOf(rect.left, rect.bottom, rect.right, rect.top).map { it / 0.75 }
+            assertTrue(expected.split(' ').map(String::toDouble).zip(actual).all { (a, b) -> kotlin.math.abs(a - b) < 0.02 }, "$style: $actual, not $expected")
         }
     }
 }

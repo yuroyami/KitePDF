@@ -1133,7 +1133,7 @@ internal class StyleResolver(
     }
 
     /** The transform parser, with lengths in this element's font. */
-    private fun transforms(b: Builder) = TransformParser { CssValues.length(it, b.fontSizePt, remPt, 0.0, viewportW, viewportH) }
+    private fun transforms(b: Builder) = b.fontSizePt.let { font -> TransformParser { value, whole -> CssValues.length(value, font, remPt, whole, viewportW, viewportH) } }
 
     /** The background parser, with lengths in this element's font. */
     private fun backgrounds(b: Builder) = BackgroundParser { CssValues.length(it, b.fontSizePt, remPt, 0.0, viewportW, viewportH) }

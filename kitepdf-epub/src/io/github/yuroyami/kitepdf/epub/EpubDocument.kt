@@ -2741,20 +2741,27 @@ public class EpubPage internal constructor(
             }
         }
         for (line in page.lines) {
-            fun rectOf(start: Double, end: Double): KiteRectangle = if (page.vertical) {
-                val a = columnX(page, line.yTop)
-                val b = columnX(page, line.yTop + line.height)
-                KiteRectangle(minOf(a, b), page.margin + start, maxOf(a, b), page.margin + end)
-            } else {
-                movedRect(
-                    KiteRectangle(page.margin + start, displayY(page, line.yTop), page.margin + end, displayY(page, line.yTop + line.height)),
-                    displayTransformAt(page, line.paintRank),
-                )
-            }
+            fun rectOf(start: Double, end: Double): KiteRectangle = partOf(page, line, start, end)
             for (run in line.runs) if (!run.isAnnotation && inside(run.element)) add(rectOf(run.x, run.x + run.paintWidth))
-            for (image in line.images) if (inside(image.element)) add(rectOf(image.x, image.x + image.width))
+            for (image in line.images) if (inside(image.element)) add(partOf(page, line, image.x, image.x + image.width, image))
         }
         return if (left > right) null else KiteRectangle(left, top, right, bottom)
+    }
+
+    /**
+     * Where the page shows [line] from [start] to [end] along it, as high as the line, in display space. In vertical
+     * writing the line is a column, and the text runs down the page. The transforms around the line move it, and so
+     * does the one of [image], a picture of the line, for that picture.
+     */
+    private fun partOf(page: PageRender, line: PositionedLine, start: Double, end: Double, image: PlacedImage? = null): KiteRectangle {
+        val rect = if (page.vertical) {
+            val a = columnX(page, line.yTop)
+            val b = columnX(page, line.yTop + line.height)
+            KiteRectangle(minOf(a, b), page.margin + start, maxOf(a, b), page.margin + end)
+        } else {
+            KiteRectangle(page.margin + start, displayY(page, line.yTop), page.margin + end, displayY(page, line.yTop + line.height))
+        }
+        return movedRect(rect, displayTransformAt(page, line, image))
     }
 
     /** The box of [element] on this page, or null when the page has none that is the element's own (#1249). */
@@ -2785,16 +2792,7 @@ public class EpubPage internal constructor(
                 }
             }
             if (left > right) continue
-            out += if (page.vertical) {
-                val a = columnX(page, line.yTop)
-                val b = columnX(page, line.yTop + line.height)
-                KiteRectangle(minOf(a, b), page.margin + left, maxOf(a, b), page.margin + right)
-            } else {
-                movedRect(
-                    KiteRectangle(page.margin + left, displayY(page, line.yTop), page.margin + right, displayY(page, line.yTop + line.height)),
-                    displayTransformAt(page, line.paintRank),
-                )
-            }
+            out += partOf(page, line, left, right)
         }
     }
 
@@ -2830,20 +2828,9 @@ public class EpubPage internal constructor(
             }
         }
         for (line in page.lines) {
-            fun rectOf(start: Double, end: Double): io.github.yuroyami.kitepdf.core.KiteRectangle = if (page.vertical) {
-                val a = columnX(page, line.yTop)
-                val b = columnX(page, line.yTop + line.height)
-                io.github.yuroyami.kitepdf.core.KiteRectangle(minOf(a, b), page.margin + start, maxOf(a, b), page.margin + end)
-            } else {
-                movedRect(
-                    io.github.yuroyami.kitepdf.core.KiteRectangle(
-                        page.margin + start, displayY(page, line.yTop), page.margin + end, displayY(page, line.yTop + line.height),
-                    ),
-                    displayTransformAt(page, line.paintRank),
-                )
-            }
+            fun rectOf(start: Double, end: Double): KiteRectangle = partOf(page, line, start, end)
             for (run in line.runs) if (!run.isAnnotation) offer(run.element, line.paintRank, rectOf(run.x, run.x + run.paintWidth))
-            for (image in line.images) offer(image.element, line.paintRank, rectOf(image.x, image.x + image.width))
+            for (image in line.images) offer(image.element, line.paintRank, partOf(page, line, image.x, image.x + image.width, image))
         }
         return best
     }
@@ -2884,20 +2871,8 @@ public class EpubPage internal constructor(
                 end = maxOf(end, run.x + run.paintWidth)
             }
             if (start > end) continue
-            out += if (page.vertical) {
-                // A column: the text runs down the page, and the column spans the line's height across it.
-                val a = columnX(page, line.yTop)
-                val b = columnX(page, line.yTop + line.height)
-                io.github.yuroyami.kitepdf.core.KiteRectangle(minOf(a, b), page.margin + start, maxOf(a, b), page.margin + end)
-            } else {
-                // A transformed box moves the element with its paint (#28).
-                movedRect(
-                    io.github.yuroyami.kitepdf.core.KiteRectangle(
-                        page.margin + start, displayY(page, line.yTop), page.margin + end, displayY(page, line.yTop + line.height),
-                    ),
-                    displayTransformAt(page, line.paintRank),
-                )
-            }
+            // A transformed box moves the element with its paint (#28).
+            out += partOf(page, line, start, end)
         }
         // An element inside an SVG on the page, by the lines of its text or the box of what it draws (#523).
         // An id is unique, so one the page's own lines hold is in no SVG, and the page is not painted again.
@@ -3337,7 +3312,7 @@ public class EpubPage internal constructor(
     private fun paintLineImage(
         page: PageRender, im: PlacedImage, canvas: KiteCanvas, outer: KiteMatrix, left: Double, bottom: Double, cancellation: KiteCancellation?,
     ) {
-        val ctm = lineTransform(page, im, left, bottom)?.let(outer::concat) ?: outer
+        val ctm = lineTransform(page, im, left, displayHeight - bottom - im.height)?.let { outer.concat(yUpMatrix(it)) } ?: outer
         val group = im.opacity < 1.0
         if (group) {
             canvas.beginTransparencyGroup(
@@ -3427,16 +3402,14 @@ public class EpubPage internal constructor(
         return transformMatrix(functions, w, h, rect.left + ox.resolve(w), displayHeight - rect.top + oy.resolve(h))
     }
 
-    /** The `transform` of a picture of a line in the page space, about the origin in its border box, or null without one. */
-    private fun lineTransform(page: PageRender, im: PlacedImage, left: Double, bottom: Double): KiteMatrix? {
+    /** The `transform` of a picture of a line with its content box at ([left], [top]), in display space, about the origin in its border box, or null without one. */
+    private fun lineTransform(page: PageRender, im: PlacedImage, left: Double, top: Double): KiteMatrix? {
         val style = im.moved ?: return null
         val inset = imageInset(style).let { PageSides.of(modeOf(page), it.blockStart, it.blockEnd, it.inlineStart, it.inlineEnd) }
-        val x = left - inset.left
-        val y = displayHeight - bottom - im.height - inset.top
         val w = im.width + inset.left + inset.right
         val h = im.height + inset.top + inset.bottom
         val (ox, oy) = style.transformOrigin
-        return yUpMatrix(transformMatrix(style.transform.orEmpty(), w, h, x + ox.resolve(w), y + oy.resolve(h)))
+        return transformMatrix(style.transform.orEmpty(), w, h, left - inset.left + ox.resolve(w), top - inset.top + oy.resolve(h))
     }
 
     /** [m], a matrix of the display space with y down, as the same motion of the page space with y up. */
@@ -3457,6 +3430,16 @@ public class EpubPage internal constructor(
         // An inner box moves first, inside the space its outer box then moves.
         for (box in holders) displayTransform(page, box)?.let { m = m.concat(it) }
         return m
+    }
+
+    /** The transforms that move [image], a picture of [line], or all of the line without one, in display space. */
+    private fun displayTransformAt(page: PageRender, line: PositionedLine, image: PlacedImage?): KiteMatrix? {
+        val around = displayTransformAt(page, line.paintRank)
+        val own = image?.takeIf { it.moved != null }?.let { im ->
+            val rect = inlineImageRect(page, line, im)
+            lineTransform(page, im, rect.left, rect.bottom)
+        } ?: return around
+        return around?.concat(own) ?: own
     }
 
     /** The bounding box of [r], a display-space rectangle with the smaller y in bottom, moved by [m]. */
@@ -4163,7 +4146,7 @@ public class EpubPage internal constructor(
     public val links: List<EpubLink> get() = doc.linksOf(chapter, index) { page -> buildLinks(page) }
 
     /** A part of a line that can be in a link: from [start] to [end] along the line, and its own box for a [picture]. */
-    private class LinkPart(val start: Double, val end: Double, val href: String?, val picture: KiteRectangle? = null)
+    private class LinkPart(val start: Double, val end: Double, val href: String?, val picture: KiteRectangle? = null, val image: PlacedImage? = null)
 
     private fun buildLinks(page: PageRender): List<EpubLink> {
         val out = ArrayList<EpubLink>()
@@ -4185,7 +4168,7 @@ public class EpubPage internal constructor(
             for (m in line.maths) if (m.visible) parts += LinkPart(page.margin + m.x, page.margin + m.x + m.box.width, m.href)
             for (im in line.images) if (im.visible) {
                 val box = im.frame?.let { displayRect(page, it) } ?: inlineImageRect(page, line, im)
-                parts += if (page.vertical) LinkPart(box.bottom, box.top, im.href, box) else LinkPart(box.left, box.right, im.href, box)
+                parts += if (page.vertical) LinkPart(box.bottom, box.top, im.href, box, im) else LinkPart(box.left, box.right, im.href, box, im)
             }
             parts.sortBy { it.start }
             var i = 0
@@ -4193,7 +4176,9 @@ public class EpubPage internal constructor(
                 val href = parts[i].href
                 if (href == null) { i++; continue }
                 var j = i
-                while (j + 1 < parts.size && parts[j + 1].href == href) j++
+                // A picture that a transform of its own moves is a link where it stands.
+                fun stands(part: LinkPart) = part.image?.moved == null
+                if (stands(parts[i])) while (j + 1 < parts.size && parts[j + 1].href == href && stands(parts[j + 1])) j++
                 val start = parts[i].start
                 val end = parts[j].end
                 // A picture alone in its link is the link; with text beside it the link is as high as the line.
@@ -4201,10 +4186,10 @@ public class EpubPage internal constructor(
                 out.add(
                     EpubLink(
                         // A transformed box moves its links with its paint (#28).
-                        rect = when {
-                            page.vertical -> alone ?: KiteRectangle(acrossLow, start, acrossHigh, end)
-                            else -> movedRect(alone ?: KiteRectangle(start, acrossLow, end, acrossHigh), displayTransformAt(page, line.paintRank))
-                        },
+                        rect = movedRect(
+                            alone ?: if (page.vertical) KiteRectangle(acrossLow, start, acrossHigh, end) else KiteRectangle(start, acrossLow, end, acrossHigh),
+                            displayTransformAt(page, line, parts[i].image.takeIf { i == j }),
+                        ),
                         href = href,
                         kind = doc.linkKind(chapter, href),
                     ),
@@ -4314,7 +4299,7 @@ public class EpubPage internal constructor(
             if (id != null) continue
             for (img in line.images) {
                 if (!part.holds(img.x) || img.alt?.isEmpty() == true) continue   // decorative
-                val box = movedRect(inlineImageRect(page, line, img), displayTransformAt(page, line.paintRank))
+                val box = movedRect(inlineImageRect(page, line, img), displayTransformAt(page, line, img))
                 val drawing = img.svg?.takeIf { img.zipPath.isEmpty() }
                 val said = drawing?.source?.let(::svgSaid)
                 out.add(Triple(line.readTop, line.readOrder, KiteReadingItem(KiteRole.IMAGE, img.alt.orEmpty(), bounds = box, description = said?.description?.takeIf { it != img.alt })))
@@ -4537,8 +4522,9 @@ public class EpubPage internal constructor(
      * it. The text of a turned, skewed or mirrored box stays where the layout put it (#28).
      */
     private fun movedLine(line: KiteTextLine, m: KiteMatrix?): KiteTextLine {
-        if (m == null || line.vertical || m.b != 0.0 || m.c != 0.0 || m.a <= 0.0 || m.d <= 0.0) return line
-        val edges = DoubleArray(line.charEdges.size) { m.a * line.charEdges[it] + m.e }
+        if (m == null || m.b != 0.0 || m.c != 0.0 || m.a <= 0.0 || m.d <= 0.0) return line
+        // The edges of a column run down the page.
+        val edges = DoubleArray(line.charEdges.size) { if (line.vertical) m.d * line.charEdges[it] + m.f else m.a * line.charEdges[it] + m.e }
         return KiteTextLine(line.text, movedRect(line.bounds, m), edges, line.vertical, line.end, line.sourceOffsets)
     }
 

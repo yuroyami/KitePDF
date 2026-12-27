@@ -56,4 +56,13 @@ class SvgUsedBoxTest {
         assertEquals(listOf(0, 0, 300, 100), red("<svg width='600' height='200'><rect width='600' height='200' fill='#f00'/></svg>"))
         assertEquals(listOf(50, 0, 250, 100), red("<svg width='600' height='200' style='clip-path:inset(0 100px)'><rect width='600' height='200' fill='#f00'/></svg>"))
     }
+
+    /** Three thousand elements that one long rule clips share what is read of it. */
+    @Test
+    fun a_long_rule_for_many_elements_is_read_once() {
+        val points = (0 until 20_000).joinToString(",") { "${it % 60}px ${it / 400}px" }
+        val rects = (0 until 3_000).joinToString("") { "<rect width='60' height='40' fill='#f00'/>" }
+        val body = "<style>rect{clip-path:polygon($points)}</style><svg width='60' height='40'>$rects<path d='M0 0h20v20h-20z' fill='#f00'/></svg>"
+        assertEquals(listOf(0, 0), red(body).take(2))
+    }
 }

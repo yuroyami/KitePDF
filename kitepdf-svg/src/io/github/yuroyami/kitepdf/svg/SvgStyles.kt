@@ -98,8 +98,10 @@ internal class SvgStyles(
     private fun cascadeAll(): Map<KiteXmlNode.Element, Map<String, String>> {
         val elements = elements()
         val rules = rulesOf(elements)
+        // One rule can give a long value to thousands of elements, which then share what is read of it.
+        val read = HashMap<String, List<Declaration>>()
         val hosted = if (host == null) emptyMap() else elements.mapNotNull { el ->
-            host(el)?.let(::declarations)?.takeIf { it.isNotEmpty() }?.let { el to it }
+            host(el)?.let { css -> read.getOrPut(css) { declarations(css) } }?.takeIf { it.isNotEmpty() }?.let { el to it }
         }.toMap()
         val round = SelectorRound(StyledTree)
         // Most SVGs only carry presentation attributes. Keep that common path

@@ -6,8 +6,12 @@ import kotlin.math.PI
 import kotlin.math.atan2
 
 /** A length in points, or a fraction of a reference for a percentage. Unlike [CssRadius], it can be negative. */
-internal class CssOffset(val value: Double, val percent: Boolean) {
-    fun resolve(reference: Double): Double = if (percent) value * reference else value
+internal class CssOffset(
+    val value: Double, val percent: Boolean,
+    /** The length for a reference, of a math function that counts with percentages. */
+    private val measure: ((Double) -> Double?)? = null,
+) {
+    fun resolve(reference: Double): Double = measure?.let { it(reference) ?: 0.0 } ?: if (percent) value * reference else value
 
     companion object {
         val ZERO = CssOffset(0.0, false)

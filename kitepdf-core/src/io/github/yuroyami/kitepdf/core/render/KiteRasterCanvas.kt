@@ -370,7 +370,9 @@ public class KiteRasterCanvas internal constructor(
         val corners = listOf(region.left to region.bottom, region.right to region.bottom, region.left to region.top, region.right to region.top)
         val xs = corners.map { (x, y) -> ctm.transformX(x, y) }
         val ys = corners.map { (x, y) -> ctm.transformY(x, y) }
-        val reach = PixelRect(floor(xs.min()).toInt(), floor(ys.min()).toInt(), ceil(xs.max()).toInt(), ceil(ys.max()).toInt())
+        // Far outside of every canvas, and near enough that a width and a height still count.
+        fun pixel(at: Double) = at.coerceIn(-FAR, FAR).toInt()
+        val reach = PixelRect(pixel(floor(xs.min())), pixel(floor(ys.min())), pixel(ceil(xs.max())), pixel(ceil(ys.max())))
         val box = reach.intersect(surface.paintBounds())
         if (box.isEmpty()) return true
         return step.run(object : KiteRasterScope {
@@ -427,6 +429,9 @@ public class KiteRasterCanvas internal constructor(
 
     private companion object {
         const val BLACK = 0xFF000000.toInt()
+
+        /** The furthest pixel that a box of a raster step names. */
+        const val FAR = 1e9
 
         /** The grey of the box for an image that did not decode, and of its edge. */
         val PLACEHOLDER_FILL = RgbColor(0xE0 / 255.0, 0xE0 / 255.0, 0xE0 / 255.0)
