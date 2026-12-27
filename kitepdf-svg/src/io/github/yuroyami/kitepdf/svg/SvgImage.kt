@@ -1492,7 +1492,7 @@ public class SvgImage private constructor(
         while (defs.size + inside.size < MAX_DEPTH) {
             val value = styleOrAttr(from, "clip-path", if (from === el) paint.variables else null)
             // A shape ends the row, and also on a clip path it counts from the element that is clipped.
-            SvgClipShape.of(value)?.let { shape = clipShapeOf(it, el, space, paint, work) }
+            work.shapeOf(value)?.let { shape = clipShapeOf(it, el, space, paint, work) }
             val def = urlRef(value)?.let { find(it, from) } ?: break
             if (def.tag.lowercase() != "clippath" || defs.any { it === def } || inside.any { it === def }) break
             defs += def
@@ -1509,10 +1509,10 @@ public class SvgImage private constructor(
             shape.box == "view-box" -> SvgBox(0.0, 0.0, paint.viewportWidth, paint.viewportHeight)
             else -> ownBox(el, paint, 0, stroke = shape.box == null || shape.box in STROKED)?.let { SvgBox(it[0], it[1], it[2] - it[0], it[3] - it[1]) } ?: return NOTHING
         }
-        val key = listOf(shape.text, box.x, box.y, box.width, box.height, ctm, paint.units)
+        val key = listOf(shape, box.x, box.y, box.width, box.height, ctm, paint.units)
         work.known(key)?.let { return it }
-        // One rule can give a long shape to each element, and each has a box of its own.
-        if (!work.take(shape.text.length)) return emptyList()
+        // One rule can give a long shape to each element, and each has a box of its own. To read a character costs more than a step of a cut.
+        if (!work.take(shape.text.length.coerceAtMost(Int.MAX_VALUE / 4) * 4)) return emptyList()
         val region = shape.path(box, paint.units, this) ?: return emptyList()
         return listOf(ClipRegion(transformPath(region.path, ctm), region.evenOdd)).also { work.keep(key, it) }
     }
@@ -2826,7 +2826,7 @@ public class SvgImage private constructor(
             val raw = SvgStyles.FONT_SIZES[value.lowercase()] ?: value
             // In the font size of the root a rem is the initial one (CSS Values 4, 6.1.1).
             lengthIn(raw, if (el === root && inherited.font == null) SvgUnits(p.units.em, SvgUnits.INITIAL_FONT, p.units.width, p.units.height) else p.units, p.fontSize)
-        }?.takeIf { it > 0.0 && it.isFinite() } ?: p.fontSize
+        }?.takeIf { it >= 0.0 && it.isFinite() }?.coerceAtLeast(NO_SIZE) ?: p.fontSize
         val units = if (fontSize == p.fontSize) p.units else p.units.withFont(fontSize)
         fun spacing(name: String, inherited: Double): Double = when (val raw = declaration(name)?.trim()?.lowercase()) {
             null -> inherited
@@ -2855,7 +2855,7 @@ public class SvgImage private constructor(
             units = units,
             fontSpec = fontSpecOf(
                 declaration("font-family"), declaration("font-weight"),
-                declaration("font-style"), p.fontSpec,
+                declaration("font-style"), p.fontSpec, unknown = if (siblings == null) null else KiteFontFamily.Serif,
             ),
             textAnchor = declaration("text-anchor") ?: p.textAnchor,
             letterSpacing = spacing("letter-spacing", p.letterSpacing), wordSpacing = spacing("word-spacing", p.wordSpacing),
@@ -3364,8 +3364,12 @@ public class SvgImage private constructor(
          */
         internal fun lengthOrNull(raw: String, units: SvgUnits, reference: Double = Double.NaN): Double? {
             val s = raw.trim()
-            s.toDoubleOrNull()?.let { return it }
-            if (s.endsWith(')')) {
+            val last = s.lastOrNull() ?: return null
+            // Kotlin/Native throws and catches an exception for a text that is no number, so one with a unit is not tried.
+            if (last in '0'..'9' || last == '.') return s.toDoubleOrNull()
+            // A size with one of these names is in error, and not left out.
+            if (s.endsWith("NaN") || s.endsWith("Infinity")) return s.toDoubleOrNull()
+            if (last == ')') {
                 // The shared reader counts in points, of 4/3 user units each.
                 val points = CssValues.length(s, units.em * 0.75, units.rem * 0.75, reference * 0.75, units.width * 0.75, units.height * 0.75)
                 return (points?.let { it * 4.0 / 3.0 } ?: CssValues.number(s))?.takeIf { it.isFinite() }
@@ -3449,15 +3453,33 @@ public class SvgImage private constructor(
         /** The matrix of a `transform` attribute, with what is in error in it left out. */
         internal fun parseTransform(s: String): KiteMatrix = CssTransform.matrixOf(CssTransform.parse(s, 16.0, lenient = true).orEmpty(), 0.0, 0.0)
 
-        internal fun fontSpecOf(family: String?, weight: String?, style: String?, inherited: FontSpec): FontSpec {
+        private val GENERIC = mapOf(
+            "serif" to KiteFontFamily.Serif, "ui-serif" to KiteFontFamily.Serif, "sans-serif" to KiteFontFamily.SansSerif, "system-ui" to KiteFontFamily.SansSerif,
+            "ui-sans-serif" to KiteFontFamily.SansSerif, "monospace" to KiteFontFamily.Monospace, "ui-monospace" to KiteFontFamily.Monospace,
+        )
+        private val SANS_NAMES = listOf("sans", "arial", "helvetica", "verdana", "tahoma", "segoe", "calibri", "gothic", "system-ui")
+        private val SERIF_NAMES = listOf("serif", "times", "georgia", "garamond")
+
+        /** A text of size 0 shows nothing, and its lengths in em have a size to count from. */
+        private const val NO_SIZE = 1e-6
+
+        /**
+         * The font that the properties name. A family that says nothing of its kind is [unknown], which a document
+         * draws as the text around the SVG, or that of [inherited] when it is null.
+         */
+        internal fun fontSpecOf(family: String?, weight: String?, style: String?, inherited: FontSpec, unknown: KiteFontFamily? = null): FontSpec {
             if (family == null && weight == null && style == null) return inherited
-            val fam = family?.lowercase()?.let { f ->
-                when {
-                    "mono" in f || "courier" in f -> KiteFontFamily.Monospace
-                    "sans" in f || "arial" in f || "helvetica" in f -> KiteFontFamily.SansSerif
-                    "serif" in f || "times" in f || "georgia" in f -> KiteFontFamily.Serif
-                    else -> null
-                }
+            val fam = family?.lowercase()?.let { list ->
+                val names = list.split(',')
+                // A document takes the first generic family, whatever the names before it say.
+                (if (unknown == null) null else names.firstNotNullOfOrNull { GENERIC[it.trim()] }) ?: names.firstNotNullOfOrNull { f ->
+                    when {
+                        "mono" in f || "courier" in f || "consol" in f -> KiteFontFamily.Monospace
+                        SANS_NAMES.any { it in f } -> KiteFontFamily.SansSerif
+                        SERIF_NAMES.any { it in f } -> KiteFontFamily.Serif
+                        else -> null
+                    }
+                } ?: unknown
             } ?: inherited.family
             val bold = weight?.let { it == "bold" || it == "bolder" || (it.toIntOrNull() ?: 400) >= 600 } ?: inherited.bold
             val italic = style?.let { it == "italic" || it.startsWith("oblique") } ?: inherited.italic

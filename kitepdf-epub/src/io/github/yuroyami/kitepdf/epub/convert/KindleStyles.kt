@@ -46,7 +46,7 @@ internal class KindleStyles(private val book: EpubBook) {
                 // The size of its own text, which an `em` or a percentage of the drawing counts from the text around it.
                 val size = (others.getOrNull(1)?.let(resolver::liveSvgHost) ?: host).font.size
                 for ((part, other) in parts.zip(others)) {
-                    val font = if (part === drawing) "font-size: ${size}px" else null
+                    val font = if (part === drawing) "font-size: ${if (size % 1.0 == 0.0) size.toLong().toString() else size.toString()}px" else null
                     val given = listOfNotNull(host.style?.invoke(other), part["style"]?.trim()?.trimEnd(';')?.takeIf { it.isNotEmpty() }, font)
                     if (given.isNotEmpty()) part["style"] = given.joinToString("; ")
                 }

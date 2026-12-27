@@ -227,7 +227,7 @@ class KindleBookTest {
         val book = kindle(WriteFixtures.builder().stylesheet("a.css", "p { font-size: 2em } svg { font-size: .5em }").chapter("One",
             "<p><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"90\" height=\"90\"><text y=\"20\">A</text></svg></p>").build())
         val style = Regex("<svg[^>]*style=\"([^\"]*)").find(book.texts("svg").single())!!.groupValues[1]
-        assertEquals("font-size: 16.0px", style.split(';').last().trim(), style)
+        assertEquals("font-size: 16px", style.split(';').last().trim(), style)
     }
 
     /** Each of many drawings may name one big symbol, and the file does not grow with their product. */

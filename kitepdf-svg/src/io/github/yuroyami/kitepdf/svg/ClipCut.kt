@@ -21,9 +21,19 @@ internal class ClipWork(private val stop: KiteCancellation? = null) {
     /** The clip paths of this render by all that decides their outline. */
     private val known = HashMap<List<Any?>, List<SvgImage.ClipRegion>>()
 
+    private var shapeText: String? = null
+    private var shape: SvgClipShape? = null
+
+    /** The shape of the value [raw]. One rule can give a long one to each element, which is read once. */
+    fun shapeOf(raw: String?): SvgClipShape? {
+        if (raw != shapeText) { shape = SvgClipShape.of(raw); shapeText = raw }
+        return shape
+    }
+
     /** Takes [n] steps. False when none are left, or when the render was stopped. */
     fun take(n: Int): Boolean {
-        steps -= n
+        // It stays at the first number below zero, since to go on down would come round to a positive one.
+        if (steps >= 0) steps -= n
         untilPoll -= n
         if (untilPoll <= 0) {
             untilPoll = POLL_EVERY

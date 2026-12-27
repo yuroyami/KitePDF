@@ -925,7 +925,7 @@ internal class BoxLayout(
         val blocksAt = placesOfBlocks(box.runs)
         // What comes after a break that ends the text stands in a line of its own, which holds nothing.
         val end = box.runs.indexOfLast { it.aside == null }
-        val belowAll = if (end >= 0 && box.runs[end].hardBreak) box.runs.drop(end + 1).mapNotNull { it.aside } else emptyList()
+        val belowAll = if (end >= 0 && box.runs[end].let { it.hardBreak || it.text.endsWith('\n') }) box.runs.drop(end + 1).mapNotNull { it.aside } else emptyList()
         for (a in asides) {
             val line = lines[a.line.coerceAtMost(lines.lastIndex)]
             val readAt = readingPlace(a, line)
@@ -946,7 +946,7 @@ internal class BoxLayout(
                 }
                 queueAbs(a.box, box, if (rtl) contentLeft else at, if (rtl) at else contentLeft + contentW, line.yTop, rtl)
             } else {
-                val y = if (a.at > line.sourceStart) line.yTop + line.height else line.yTop
+                val y = if (a.at > line.sourceStart || belowAll.any { it === a.box }) line.yTop + line.height else line.yTop
                 queueAbs(a.box, box, contentLeft, contentLeft + contentW, y, rtl)
             }
         }

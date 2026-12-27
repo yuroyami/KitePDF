@@ -132,4 +132,16 @@ class StaticPositionTest {
     fun the_marker_of_a_list_item_is_none_of_its_text() {
         for (inner in listOf(box, "${box}text")) assertStart(30.0, """<ul style="margin:0;padding:0 30pt"><li>$inner</li></ul>""")
     }
+
+    @Test
+    fun a_box_after_the_break_that_ends_the_text_stands_below_it_as_a_block_too() {
+        for ((lines, html) in listOf(
+            1 to "<br/>X", 1 to "text<br/>X", 2 to "text<br/><br/>X", 2 to "<br/><br/>X", 1 to "textX", 1 to "text<br/>Xmore", 2 to "text<br/>more<br/>X", 0 to "X",
+            1 to "<span style='white-space:pre'>text\n</span>X", 2 to "<span style='white-space:pre'>text\n\n</span>X", 1 to "<span style='white-space:pre'>\n</span>X",
+        )) for (block in listOf(true, false)) {
+            val root = layoutOf(p(html.replace("X", if (block) box.replace("absolute", "absolute;display:block") else box), "font-size:10pt;line-height:20pt"))
+            val expected = if (html == "textX" && !block) 0 else lines
+            assertEquals(20.0 * expected, root.byId("a").y, 0.05, "$block $html")
+        }
+    }
 }

@@ -304,4 +304,13 @@ class SvgStylesTest {
         """.trimIndent())
         assertEquals(listOf(green, blue), drawn.map { it.color })
     }
+
+    @Test
+    fun a_slant_with_an_angle_is_a_slant_and_a_text_of_no_size_shows_nothing() {
+        val (slanted, wrong, none) = listOf("font-style:oblique 10deg", "font-style:oblique ten", "font-size:0").map { style ->
+            calls("<text y='20' style='$style'>a</text>").filterIsInstance<RecordingCanvas.Call.Glyphs>().single()
+        }
+        assertEquals(listOf(true, false), listOf(slanted, wrong).map { it.fontSpec.italic })
+        assertTrue(none.fontSize < 0.001)
+    }
 }

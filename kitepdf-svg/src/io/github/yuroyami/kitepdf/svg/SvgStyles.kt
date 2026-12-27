@@ -177,7 +177,7 @@ internal class SvgStyles(
         // The declared transform is the same property as `transform`.
         val property = if (name == DECLARED_TRANSFORM) "transform" else name
         // Without a value for its variable the property is unset, as if nothing declared it (CSS Variables 1, 3.1).
-        val value = if (raw == null || !hasVariable(raw)) raw
+        val value = if (raw == null || !takesVariable(raw)) raw
         else (scope ?: scopeOf(el)).substitute(raw)?.trim()?.takeIf { validValue(property, it) }?.let { normalized(property, it) }
         // Keywords are case-insensitive (CSS Values 4, 2.4), and the readers compare with these two.
         return when {
@@ -185,6 +185,15 @@ internal class SvgStyles(
             value.equals("none", ignoreCase = true) -> "none"
             else -> value
         }
+    }
+
+    /** The last long value and whether it takes a variable. A rule can give one to each element. */
+    private var lastLong: Pair<String, Boolean>? = null
+
+    private fun takesVariable(raw: String): Boolean {
+        if (raw.length < LONG_VALUE) return hasVariable(raw)
+        lastLong?.let { (text, takes) -> if (text == raw) return takes }
+        return hasVariable(raw).also { lastLong = raw to it }
     }
 
     private class Declaration(val name: String, val value: String, val important: Boolean)
@@ -230,6 +239,8 @@ internal class SvgStyles(
     enum class PaintStep { Fill, Stroke, Markers }
 
     companion object {
+        private const val LONG_VALUE = 1000
+
         /** The most custom properties that the elements of one SVG keep, those with the same ones counted once. */
         private const val MAX_VARIABLES = 200_000
 
@@ -485,7 +496,7 @@ internal class SvgStyles(
                 )
                 "mix-blend-mode" -> lower in BLEND_MODES
                 "visibility" -> lower in setOf("visible", "hidden", "collapse")
-                "font-style" -> lower in setOf("normal", "italic", "oblique")
+                "font-style" -> lower in setOf("normal", "italic", "oblique") || lower.startsWith("oblique ") && CssTransform.angle(lower.substring(8)) != null
                 "font-weight" -> lower in setOf("normal", "bold", "bolder", "lighter") || value.toIntOrNull()?.let { it in 100..900 } == true
                 "transform", "transform-origin", "transform-box", "translate", "rotate", "scale" -> CssTransform.isValid(name, value)
                 else -> true // Existing property parsers own their remaining value grammar.

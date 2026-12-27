@@ -53,4 +53,20 @@ class InlineSvgTextTest {
         assertEquals(listOf("Start end", "icon"), text.blocks.map { b -> b.lines.joinToString("\n") { it.text } })
         assertEquals(1, doc.locateFragment("OEBPS/chapter1.xhtml#mark")?.rects?.size)
     }
+
+    /** A family that the page has no face for draws in one kind of font inside an SVG and around it. */
+    @Test
+    fun the_text_of_an_svg_takes_the_kind_of_font_of_the_page() {
+        for (family in listOf(
+            "Palatino", "Garamond", "Charter", "cursive", "fantasy", "Foo, serif", "Foo, sans-serif", "Verdana", "Courier New", "Consolas", "system-ui",
+            "Century Gothic, serif", "Foo, ui-monospace", "Georgia, Arial", "'Foo Bar'",
+        )) {
+            val svg = """<svg xmlns="http://www.w3.org/2000/svg" width="100" height="40"><text y="20">in</text></svg>"""
+            val page = EpubDocument.open(EpubFixtures.epub("""<div style="font-family:sans-serif"><p style="font-family:$family">around</p><div style="font-family:$family">$svg</div></div>""")).pages[0]
+            val canvas = io.github.yuroyami.kitepdf.core.render.RecordingCanvas()
+            page.renderTo(canvas, io.github.yuroyami.kitecanvas.vector.KiteMatrix.IDENTITY)
+            val kinds = canvas.calls.filterIsInstance<io.github.yuroyami.kitepdf.core.render.RecordingCanvas.Call.Glyphs>().map { it.fontSpec.family }.distinct()
+            kotlin.test.assertEquals(1, kinds.size, "$family: $kinds")
+        }
+    }
 }

@@ -68,13 +68,13 @@ class SvgClipShapeTest {
     /** Each of the elements has a box of its own, so none of them can use the outline of another. */
     @Test
     fun a_long_shape_on_many_elements_ends() {
-        val shape = "polygon(${(0 until 20_000).joinToString { "${it % 7}px ${it % 11}px" }})"
+        // Its corners lie in one pixel, so that the time is that of the reading and not of the drawing.
+        val shape = "polygon(${(0 until 20_000).joinToString { "0.${it % 7}px 0.${it % 11}px" }})"
         val svg = "<svg xmlns='http://www.w3.org/2000/svg' width='40' height='40'><style>rect{clip-path:$shape}</style>" +
             (0 until 3_000).joinToString("") { "<rect x='${it / 100.0}' width='9' height='9'/>" } + "</svg>"
         val started = TimeSource.Monotonic.markNow()
         SvgDocument.open(svg.encodeToByteArray()).pages.single().toRaster()
         assertTrue(started.elapsedNow() < 40.seconds, "${started.elapsedNow()}")
-        println("LONGSHAPE ${started.elapsedNow()}")
     }
 
     @Test
