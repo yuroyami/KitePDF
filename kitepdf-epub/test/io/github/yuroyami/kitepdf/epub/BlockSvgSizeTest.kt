@@ -49,7 +49,7 @@ class BlockSvgSizeTest {
 
     @Test
     fun css_size_still_wins_over_the_attributes() {
-        val (_, boxes) = redBoxes("<div>${square("width='20' height='20' style='width: 40px; height: 40px'")}</div>")
+        val (_, boxes) = redBoxes("<div>${square("width='20' height='20' viewBox='0 0 20 20' style='width: 40px; height: 40px'")}</div>")
         assertEquals(30.0, boxes.single().width, 1e-6)
     }
 

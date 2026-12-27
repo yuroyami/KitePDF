@@ -147,7 +147,8 @@ public class SvgMotion private constructor(
         private var measured: SvgGeometry? = null
 
         /** Where the elements are at this time. */
-        val geometry: SvgGeometry get() = measured ?: SvgGeometry(root, host).also { it.siblings = original.siblings; it.inherited = original.inherited; measured = it }
+        val geometry: SvgGeometry get() = measured ?: SvgGeometry(root, host).also { it.siblings = original.siblings; it.inherited = original.inherited; it.inDocument = original.siblings != null
+            it.usedBox = original.width to original.height; measured = it }
 
         /** The time that the copy shows, or -1. */
         var time: Long = -1L

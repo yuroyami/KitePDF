@@ -106,6 +106,8 @@ public class SvgImage private constructor(
     private val given: SvgInherited? = null,
     /** The pictures of its `<image>`s that it read. A copy shares them, so an animated one shows the frame of its player there too. */
     private val pictures: SvgPictureCache = SvgPictureCache(PICTURE_BYTES),
+    /** True where [viewBox] is the size of a picture that has none, which fills any box (see [inUsedBox]). */
+    private val stretches: Boolean = false,
 ) {
 
     /** What the outermost `<svg>` inherits from the document around it. */
@@ -181,8 +183,26 @@ public class SvgImage private constructor(
     /** This image over the tree [copy], which changes, with the size of this one, its neighbours in the document, and the viewBox that [copy] has now. */
     internal fun over(copy: KiteXmlNode.Element, hostStyle: ((KiteXmlNode.Element) -> String?)?): SvgImage {
         val box = copy.attrs["viewbox"]?.let(::numbers)?.takeIf { it.size >= 4 && it.all(Double::isFinite) }?.copyOf(4)
-        return SvgImage(copy, width, height, hasIntrinsicSize, box ?: viewBox, hostStyle, images, live = true, siblings, inherited, pictures)
+        return SvgImage(copy, width, height, hasIntrinsicSize, box ?: viewBox, hostStyle, images, live = true, siblings, inherited, pictures, stretches && box == null)
             .also { it.boxOpacity = boxOpacity; it.boxTransform = boxTransform }
+    }
+
+    /**
+     * This image for a box of [width] by [height] CSS pixels that a layout gave it. That box is the viewport of an
+     * outermost `<svg>`: its viewBox fits into it, and without one its content keeps its size (SVG 2, 8.2). A clip
+     * path, a mask and a filter of the `<svg>` count in its pixels. The SVG of a picture that has no viewBox fills
+     * the box instead, which an `<img>` does.
+     */
+    @KiteRawApi
+    public fun inUsedBox(width: Double, height: Double): SvgImage = inUsedBox(width, height, stretch = siblings == null)
+
+    /** [inUsedBox] that fills the box with an image without a viewBox for [stretch]. */
+    internal fun inUsedBox(width: Double, height: Double, stretch: Boolean): SvgImage {
+        val same = abs(width - this.width) < 1e-6 && abs(height - this.height) < 1e-6
+        if (same || !(width > 0.0 && height > 0.0) || !width.isFinite() || !height.isFinite()) return this
+        val fills = stretches || stretch && viewBox?.let { it[2] > 0 && it[3] > 0 } != true
+        val box = if (fills && !stretches) doubleArrayOf(0.0, 0.0, this.width, this.height) else viewBox
+        return SvgImage(root, width, height, hasIntrinsicSize, box, hostStyle, images, live, siblings, inherited, pictures, fills)
     }
 
     /** The element of this SVG with [id]. [find] looks in the others of the document too. */
@@ -242,7 +262,7 @@ public class SvgImage private constructor(
         // One budget of elements for the whole render, the <use> instances included (#991).
         val budget = stop as? RenderBudget ?: RenderBudget(stop)
         val vb = viewBox?.takeIf { it[2] > 0 && it[3] > 0 }
-        val fit = vb?.let { viewBoxFit(it, width, height, root.attrs["preserveAspectRatio"] ?: root.attrs["preserveaspectratio"]) }
+        val fit = outerFit()
         // The outermost svg of a document clips to its box unless its overflow is visible (#1414).
         val clip = if (siblings != null) !spills else fit?.slice == true
         if (clip) canvas.pushClip(KitePath.Builder().apply { rectangle(0.0, 0.0, width, height) }.build(), ctm, evenOdd = false)
@@ -1794,8 +1814,11 @@ public class SvgImage private constructor(
         return fit.concat(m).concat(fit.invert() ?: return m)
     }
 
-    private fun rootFit(): KiteMatrix? = viewBox?.takeIf { it[2] > 0 && it[3] > 0 }
-        ?.let { viewBoxFit(it, width, height, root.attrs["preserveAspectRatio"] ?: root.attrs["preserveaspectratio"]).matrix }
+    private fun rootFit(): KiteMatrix? = outerFit()?.matrix
+
+    /** How the viewBox of the outermost svg lies in its box. */
+    internal fun outerFit(): Fit? = viewBox?.takeIf { it[2] > 0 && it[3] > 0 }
+        ?.let { viewBoxFit(it, width, height, if (stretches) "none" else root.attrs["preserveAspectRatio"] ?: root.attrs["preserveaspectratio"]) }
 
     /** What the percentages and the origin of a transform of [el] count from: its viewport, or its own box by `transform-box` (CSS Transforms 1, 5). */
     internal fun transformBox(el: KiteXmlNode.Element, paint: Paint, depth: Int): SvgBox {

@@ -6,6 +6,7 @@ import io.github.yuroyami.kitepdf.core.KitePage
 import io.github.yuroyami.kitepdf.core.render.RecordingCanvas
 import io.github.yuroyami.kitepdf.epub.EpubDocument
 import io.github.yuroyami.kitepdf.epub.EpubPage
+import io.github.yuroyami.kitepdf.epub.EpubSettings
 import io.github.yuroyami.kitepdf.svg.SvgDocument
 import kotlin.math.abs
 import kotlin.test.AfterTest
@@ -197,6 +198,35 @@ class SvgScriptRunnerTest {
         scripts.chapterOpened(0)
         assertEquals(emptyList(), scripts.failures.map { it.message })
         assertEquals(listOf("20,20,40,20", "2,20,20 2,20,20", "r pic", "r,pic,body,html", "after", "null"), console)
+    }
+
+    /** What a script measures counts in the box that the page gives the `<svg>`, once by its transform. The numbers are those of Chromium. */
+    @Test
+    fun a_script_measures_an_svg_that_a_style_sizes_or_moves(): TestResult = scriptTest {
+        for ((svg, expected) in listOf(
+            """width="100" height="100" viewBox="0 0 50 50" style="transform:translate(20px,10px) scale(2);transform-origin:0 0"""" to "2 0 0 2 0 0|4 0 0 4 20 10|60 50 100 40|10 10 25 10|r",
+            """width="100" height="100" style="translate:20px 10px"""" to "1 0 0 1 0 0|1 0 0 1 20 10|30 20 50 10|10 10 50 10|r",
+            """viewBox="0 0 50 50" style="width:200px;height:100px"""" to "2 0 0 2 50 0|2 0 0 2 50 0|70 20 50 20|10 10 25 10|r",
+            """width="100" height="100" viewBox="0 0 50 50" transform="translate(20 10)"""" to "2 0 0 2 0 0|2 0 0 2 20 10|40 30 50 20|10 10 25 10|r",
+            """width="50" height="50" style="width:200px;height:100px"""" to "1 0 0 1 0 0|1 0 0 1 0 0|10 10 100 10|10 10 100 10|r",
+            """width="50%" viewBox="0 0 50 50"""" to "6 0 0 6 0 0|6 0 0 6 0 0|60 60 150 60|10 10 25 10|r",
+            """width="100" height="100" viewBox="0 0 50 50" style="scale:2;transform-origin:0 0"""" to "2 0 0 2 0 0|4 0 0 4 0 0|40 40 100 40|10 10 25 10|r",
+        )) {
+            val console = ArrayList<String>()
+            val document = ScriptBooks.book(
+                items = listOf(ScriptBooks.Item("a.xhtml", "application/xhtml+xml", properties = "scripted", spine = true)),
+                files = mapOf("a.xhtml" to ScriptBooks.xhtml(head = "<style>body{margin:0} svg{display:block}</style>", body = """<svg xmlns="http://www.w3.org/2000/svg" $svg>""" +
+                    """<rect id="r" x="10" y="10" width="50%" height="10"/></svg><script>
+                    function f(m) { return [m.a, m.b, m.c, m.d, m.e, m.f].map(Math.round).join(' '); }
+                    var r = document.getElementById('r'), c = r.getBoundingClientRect(), b = r.getBBox();
+                    console.log([f(r.getCTM()), f(r.getScreenCTM()), [c.left, c.top, c.width, c.height].map(Math.round).join(' '),
+                        [b.x, b.y, b.width, b.height].join(' '), document.elementFromPoint(c.left + 1, c.top + 1).id].join('|'));
+                    </script>""")),
+                settings = EpubSettings(pageWidth = 450.0, pageHeight = 450.0, margin = 0.0),
+            )
+            book(document, console).chapterOpened(0)
+            assertEquals(listOf(expected), console, svg)
+        }
     }
 
     @Test

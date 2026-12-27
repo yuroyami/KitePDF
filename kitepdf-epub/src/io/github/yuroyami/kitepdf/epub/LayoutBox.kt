@@ -138,6 +138,8 @@ internal class ImageBox(
     val attrHeight: Double? = null,
 ) : LayoutBox() {
     var image: KiteImageData? = null
+    /** [svg] in its own size, which a layout starts from. [svg] then has the size that the layout gave it. */
+    var ownSvg: SvgImage? = null
     /** The facts of a `<video>` or an `<audio>` element that this box stands for, else null (#29). */
     var media: MediaInfo? = null
     /** When the picture itself paints, after the background and border (#172). */

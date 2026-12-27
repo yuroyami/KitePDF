@@ -233,6 +233,7 @@ public final class io/github/yuroyami/kitepdf/svg/SvgGeometry {
 	public final fun isInFill (Lio/github/yuroyami/kitepdf/core/xml/KiteXmlNode$Element;DD)Z
 	public final fun isInStroke (Lio/github/yuroyami/kitepdf/core/xml/KiteXmlNode$Element;DD)Z
 	public final fun length (Lio/github/yuroyami/kitepdf/core/xml/KiteXmlNode$Element;)D
+	public final fun placeInDocument (Ljava/lang/Double;Ljava/lang/Double;)V
 	public final fun pointAt (Lio/github/yuroyami/kitepdf/core/xml/KiteXmlNode$Element;D)Lkotlin/Pair;
 	public final fun reset ()V
 	public final fun styleOf (Lio/github/yuroyami/kitepdf/core/xml/KiteXmlNode$Element;Ljava/lang/String;)Ljava/lang/String;
@@ -262,6 +263,7 @@ public final class io/github/yuroyami/kitepdf/svg/SvgImage {
 	public final fun getMotion ()Lio/github/yuroyami/kitepdf/svg/SvgMotion;
 	public final fun getSource ()Lio/github/yuroyami/kitepdf/core/xml/KiteXmlNode$Element;
 	public final fun getWidth ()D
+	public final fun inUsedBox (DD)Lio/github/yuroyami/kitepdf/svg/SvgImage;
 	public final fun linkAreas (Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;)Ljava/util/List;
 	public final fun readingOrder (Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;Z)Ljava/util/List;
 	public static synthetic fun readingOrder$default (Lio/github/yuroyami/kitepdf/svg/SvgImage;Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;ZILjava/lang/Object;)Ljava/util/List;

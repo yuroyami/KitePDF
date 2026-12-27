@@ -61,6 +61,12 @@ public class SvgGeometry(
     /** What [root] inherits from the document, which does not know the root of a copy. Set before the first question. */
     internal var inherited: SvgInherited? = hostFont?.let { SvgInherited(font = it) }
 
+    /** The box that a document gives [root], in CSS pixels. Set before the first question. */
+    internal var usedBox: Pair<Double, Double>? = null
+
+    /** Whether the document around [root] draws its box with its transform, so that nothing here counts it. */
+    internal var inDocument: Boolean = false
+
     private var made: SvgImage? = null
     private val nodes = HashMap<KiteXmlNode.Element, Node>()
 
@@ -70,13 +76,27 @@ public class SvgGeometry(
     /** An `<svg>` that no layout can size, as one with a width of zero, is measured as an empty one. */
     private val image: SvgImage
         get() = made ?: (SvgImage.build(root, hostStyle, live = true, siblings = siblings, inherited = inherited)
-            ?: checkNotNull(SvgImage.build(KiteXmlNode.Element("svg", emptyMap()), null, live = true))).also { made = it }
+            ?: checkNotNull(SvgImage.build(KiteXmlNode.Element("svg", emptyMap()), null, live = true)))
+            .let { own -> usedBox?.let { (w, h) -> own.inUsedBox(w, h, stretch = !inDocument) } ?: own }.also { made = it }
 
     /** The width of the image, in CSS pixels, as [SvgImage.width] gives it. */
     public val width: Double get() = image.width
 
     /** The height of the image, in CSS pixels. */
     public val height: Double get() = image.height
+
+    /**
+     * Counts in the box of [width] by [height] CSS pixels that a document gives [root], as [SvgImage.inUsedBox] does,
+     * or in its own size when they are null. The document draws that box with the transform of [root], so
+     * [imageMatrix], [imageBox] and [elementAt] count in the box before that transform.
+     */
+    public fun placeInDocument(width: Double?, height: Double?) {
+        val box = if (width != null && height != null) width to height else null
+        if (inDocument && box == usedBox) return
+        inDocument = true
+        usedBox = box
+        reset()
+    }
 
     /* ── changes ───────────────────────────────────────────────────────── */
 
@@ -209,11 +229,11 @@ public class SvgGeometry(
 
     private fun rootNode(): Node = nodes.getOrPut(root) {
         val vb = image.viewBox?.takeIf { it[2] > 0 && it[3] > 0 }
-        val fit = vb?.let { image.viewBoxFit(it, width, height, attribute(root, "preserveAspectRatio")).matrix } ?: KiteMatrix.IDENTITY
+        val fit = image.outerFit()?.matrix ?: KiteMatrix.IDENTITY
         val outside = SvgImage.Paint(units = image.baseUnits, viewportWidth = vb?.get(2) ?: width, viewportHeight = vb?.get(3) ?: height)
         image.rootPaint = outside
         val paint = image.resolvePaint(root, outside, container = true)
-        val m = fit.concat(transformOf(root, paint, 0))
+        val m = if (inDocument) fit else fit.concat(transformOf(root, paint, 0))
         Node(
             root, paint, paint, m, m, m, doubleArrayOf(0.0, 0.0, width, height) to KiteMatrix.IDENTITY, opensViewport = true,
             events = eventsOf(root, "auto", null), owner = null, uses = emptyList(), depth = 0,

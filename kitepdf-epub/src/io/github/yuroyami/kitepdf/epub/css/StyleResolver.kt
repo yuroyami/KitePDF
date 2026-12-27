@@ -366,7 +366,7 @@ internal class StyleResolver(
         // The size attributes of an <svg> are presentation attributes too (SVG 2, 8.2), and so are its opacity,
         // which its box applies (SVG 2, 14.1), and its font size, which its size in em counts from.
         if (el.tag == "svg") {
-            attr("width")?.let(::svgDimension)?.let { offer("width", it, w) }
+            attr("width")?.let { v -> svgDimension(v) ?: dimension(v)?.takeIf { v.endsWith('%') && it != "0.0%" } }?.let { offer("width", it, w) }
             attr("height")?.let(::svgDimension)?.let { offer("height", it, w) }
             attr("opacity")?.let { offer("opacity", it, w) }
             attr("transform")?.let(::svgTransform)?.let { offer("transform", it, w) }
@@ -472,7 +472,7 @@ internal class StyleResolver(
         return if (m.groupValues[2].isNotEmpty()) "$n%" else "${n}px"
     }
 
-    /** A size of an inline `<svg>` as CSS has it, where a bare number is CSS pixels. Null for a percentage. */
+    /** A size of an inline `<svg>` as CSS has it, where a bare number is CSS pixels. Null for a percentage, which a height has nothing to count from. */
     private fun svgDimension(v: String): String? {
         val s = v.trim().takeIf { it.isNotEmpty() && !it.endsWith('%') } ?: return null
         val n = s.toDoubleOrNull() ?: return s

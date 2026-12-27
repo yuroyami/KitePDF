@@ -1148,7 +1148,8 @@ internal class BoxLayout(
         val remoteBox = if (box.svg == null && isRemoteUrl(box.zipPath) && ew != null && eh != null && ew > 0.0 && eh > 0.0) ew to eh else null
         // SVG (inline <svg> preset, or a .svg file reference) sizes from its intrinsic
         // viewport and paints as vectors; raster images decode to a KiteImageData.
-        val svg = box.svg ?: if (remoteBox == null && isSvg(box.zipPath)) loadSvg(box.zipPath)?.also { box.svg = it } else null
+        val svg = box.ownSvg ?: box.svg ?: if (remoteBox == null && isSvg(box.zipPath)) loadSvg(box.zipPath) else null
+        box.ownSvg = svg
         val intrinsicW: Double; val intrinsicH: Double
         val media = box.media
         if (svg != null) {
@@ -1201,14 +1202,19 @@ internal class BoxLayout(
         }
         var w = ew ?: (eh?.let { it / aspect } ?: natural ?: physicalRoomW)
         var h = eh ?: (w * aspect)
-        val cap = minOf(st.pageMaxWidthPt ?: Double.MAX_VALUE, physicalRoomW)
-        if (w > cap) { val s = cap / w; w = cap; h *= s }
+        // What the page has no room for makes the whole picture smaller, and what the styles say only its box.
+        var shrunk = 1.0
+        st.pageMaxWidthPt?.let { if (w > it) { val s = it / w; w = it; h *= s } }
+        if (w > physicalRoomW) { val s = physicalRoomW / w; w = physicalRoomW; h *= s; shrunk *= s }
         // Style clamps (proportional), then the hard page-height cap last.
         st.pageMaxHeightPt?.let { if (h > it) { val k = it / h; h = it; w *= k } }
         st.pageMinWidthPt?.let { if (w < it) { val k = it / w; w = it; h *= k } }
         st.pageMinHeightPt?.let { if (h < it) { val k = it / h; h = it; w *= k } }
-        if (h > physicalRoomH) { val s = physicalRoomH / h; h = physicalRoomH; w *= s }
+        if (h > physicalRoomH) { val s = physicalRoomH / h; h = physicalRoomH; w *= s; shrunk *= s }
         box.drawWidth = w; box.drawHeight = h
+        // object-fit places the picture in its own size.
+        box.svg = if (svg == null || st.objectFit != ObjectFit.FILL || shrunk <= 0.0) svg
+        else svg.inUsedBox(w / shrunk / 0.75, h / shrunk / 0.75)
         val inlineSize = (if (vertical) h else w) + inset.inlineStart + inset.inlineEnd
         val blockSize = (if (vertical) w else h) + inset.blockStart + inset.blockEnd
         box.x = contentLeft + imageOffset(st, (contentW - inlineSize).coerceAtLeast(0.0), mL, mR)
@@ -1592,7 +1598,7 @@ internal class BoxLayout(
             val sized = s.widthPt != null || s.heightPt != null || b.attrWidth != null || b.attrHeight != null
             // Without a size of its own, an image's content is its natural size, a CSS pixel (0.75 pt)
             // for an image pixel, where an SVG with only a viewBox would fill its column (#35, #569).
-            val natural = if (sized) null else (b.svg?.width ?: b.image?.width?.toDouble())?.times(0.75)
+            val natural = if (sized) null else ((b.ownSvg ?: b.svg)?.width ?: b.image?.width?.toDouble())?.times(0.75)
             if (natural == null) b.borderBoxWidth else minOf(b.borderBoxWidth, natural + horizontalInsets(b))
         }
         is TableBox -> room

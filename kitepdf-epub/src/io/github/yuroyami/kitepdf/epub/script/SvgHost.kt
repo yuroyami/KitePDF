@@ -7,6 +7,12 @@ import io.github.yuroyami.kitepdf.epub.css.StyleResolver
 import io.github.yuroyami.kitepdf.svg.SvgGeometry
 
 /**
+ * Where an outermost `svg` stands: the [matrix] from the CSS pixels of its box to those around it, and the size that
+ * the layout gave the box, which its viewBox fits into.
+ */
+internal class SvgPlace(val matrix: KiteMatrix, val width: Double, val height: Double)
+
+/**
  * What the SVG DOM of [DOM_PRELUDE] asks about the SVG in a script's tree (#1377): boxes, matrices,
  * lengths, characters and the element at a point.
  *
@@ -17,27 +23,28 @@ import io.github.yuroyami.kitepdf.svg.SvgGeometry
  *
  * @param host the declarations of the chapter's style sheets for the elements of an outermost `svg`, and the font around it.
  * @param styleSheets what [host] reads, compared by identity to see that the sheets changed.
- * @param place the matrix from the CSS pixels of an outermost `svg`'s image to those of the window,
- *   or null when no page shows it. It lays the page out when it has to.
+ * @param place where an outermost `svg` stands in the window, or null when no page shows it. It lays the page out when it has to.
  * @param load the bytes of the file that an `image` names.
  */
 internal class SvgHost(
     private val dom: ScriptDom,
     private val host: (KiteXmlNode.Element) -> StyleResolver.LiveSvgHost?,
     private val styleSheets: () -> Any?,
-    private val place: (KiteXmlNode.Element) -> KiteMatrix?,
+    private val place: (KiteXmlNode.Element) -> SvgPlace?,
     private val load: ((String) -> ByteArray?)?,
     /** Lays the page out when it has changed, which is when [styleSheets] takes a new sheet. */
     private val layOut: () -> Unit,
+    /** False when an outermost `svg` is the whole page, in its own size and with its transform. */
+    private val inDocument: Boolean = true,
 ) : ScriptDom.Listener {
 
     private var sheetsChanged = false
 
     /** [hosted] when what is outside the image has a say in it, [styled] when a style sheet has one in its elements. */
-    private class Held(val geometry: SvgGeometry, val hosted: Boolean, val styled: Boolean, val sheets: Any?)
+    private class Held(val geometry: SvgGeometry, val hosted: Boolean, val styled: Boolean, val sheets: Any?, val sizedOutside: Boolean)
 
     private val held = HashMap<KiteXmlNode.Element, Held>()
-    private val places = HashMap<KiteXmlNode.Element, KiteMatrix?>()
+    private val places = HashMap<KiteXmlNode.Element, SvgPlace?>()
 
     /** Answers for elements in no `svg`, such as a path that a script made to measure. */
     private val loose: SvgGeometry by lazy { SvgGeometry(KiteXmlNode.Element("svg", emptyMap())) }
@@ -56,13 +63,25 @@ internal class SvgHost(
     fun geometryOf(root: KiteXmlNode.Element): SvgGeometry {
         if (sheetsChanged) { sheetsChanged = false; layOut() }
         val sheets = styleSheets()
-        held[root]?.let { if (it.sheets === sheets) return it.geometry }
-        val outside = host(root)
-        // The font around the image can change with any element above it, as a style sheet's answer can.
-        return SvgGeometry(root, outside?.style, load, outside?.font).also { held[root] = Held(it, outside != null, outside?.style != null, sheets) }
+        val now = held[root]?.takeIf { it.sheets === sheets } ?: host(root).let { outside ->
+            // The font around the image can change with any element above it, as a style sheet's answer can.
+            Held(SvgGeometry(root, outside?.style, load, outside?.font), outside != null, outside?.style != null, sheets, isSizedOutside(root, outside?.style))
+                .also { held[root] = it }
+        }
+        if (!inDocument) return now.geometry
+        val box = if (now.sizedOutside && dom.isConnected(root)) placed(root) else null
+        now.geometry.placeInDocument(box?.width, box?.height)
+        return now.geometry
     }
 
-    private fun placeOf(root: KiteXmlNode.Element): KiteMatrix? = if (root in places) places[root] else place(root).also { places[root] = it }
+    /** Whether the layout has a say in the size of [root]. A size in numbers needs no layout, which a script that measures as it builds would wait for. */
+    private fun isSizedOutside(root: KiteXmlNode.Element, style: ((KiteXmlNode.Element) -> String?)?): Boolean =
+        listOf("width", "height").any { root.attrs[it]?.let(OWN_SIZE::matches) != true } ||
+            listOfNotNull(root.attrs["style"], style?.invoke(root)).any { css -> SIZE_NAMES.any { it in css.lowercase() } }
+
+    private fun placed(root: KiteXmlNode.Element): SvgPlace? = if (root in places) places[root] else place(root).also { places[root] = it }
+
+    private fun placeOf(root: KiteXmlNode.Element): KiteMatrix? = placed(root)?.matrix
 
     /* ── changes to the tree ───────────────────────────────────────────── */
 
@@ -146,7 +165,7 @@ internal class SvgHost(
         if (root == null) g.reset()
         return when (op) {
             "bbox" -> if (shown) g.boundingBox(el, flag(2), flag(3), flag(4), flag(5))?.let(::sides) else null
-            "ctm" -> if (shown) entries(scaleOf(el, root).concat(g.viewportMatrix(el))) else null
+            "ctm" -> if (shown) entries(g.viewportMatrix(el)) else null
             "screen" -> if (shown) entries((placeOf(root) ?: KiteMatrix.IDENTITY).concat(g.imageMatrix(el))) else null
             "length" -> g.length(el)
             "point" -> g.pointAt(el, n(2))?.toList()
@@ -181,25 +200,14 @@ internal class SvgHost(
         return out
     }
 
-    /**
-     * How much the layout grows the image of [root] when it is the nearest viewport of [el]: the
-     * style of the page can size an outermost `svg`, and its user space then grows with it.
-     */
-    private fun scaleOf(el: KiteXmlNode.Element, root: KiteXmlNode.Element): KiteMatrix {
-        var at = el.parent
-        while (el !== root && at != null && at !== root) {
-            if (at.tag == "svg" || at.tag == "symbol") return KiteMatrix.IDENTITY
-            at = at.parent
-        }
-        val m = placeOf(root) ?: return KiteMatrix.IDENTITY
-        return KiteMatrix(m.a, m.b, m.c, m.d, 0.0, 0.0)
-    }
-
     private fun sides(r: KiteRectangle) = listOf(r.left, r.bottom, r.right - r.left, r.top - r.bottom)
 
     private fun entries(m: KiteMatrix) = listOf(m.a, m.b, m.c, m.d, m.e, m.f)
 
     private companion object {
+        /** A `width` or a `height` that the attribute alone decides. */
+        val OWN_SIZE = Regex("\\s*\\+?[0-9.]+(?:px)?\\s*")
+        val SIZE_NAMES = listOf("width", "height", "size")
         val QUANTITY = Regex("[ \\t\\r\\n\\u000c]*([+-]?(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?)(%|[a-zA-Z]*)[ \\t\\r\\n\\u000c]*")
     }
 }

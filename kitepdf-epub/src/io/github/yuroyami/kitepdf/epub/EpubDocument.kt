@@ -45,6 +45,7 @@ import io.github.yuroyami.kitepdf.core.KiteRole
 import io.github.yuroyami.kitepdf.core.KiteReadingItem
 import io.github.yuroyami.kitepdf.core.KiteLock
 import io.github.yuroyami.kitepdf.epub.script.CanvasImages
+import io.github.yuroyami.kitepdf.epub.script.SvgPlace
 import io.github.yuroyami.kitepdf.core.withLock
 import io.github.yuroyami.kitepdf.core.KiteMetadata
 import io.github.yuroyami.kitepdf.core.KiteOutlineItem
@@ -495,8 +496,8 @@ public class EpubDocument internal constructor(
         return resolveLinkHref(href, frame ?: chapterPath(chapter)) { resolvePath(dir, it) }
     }
 
-    /** The matrix from the CSS pixels of [svg], an outermost `<svg>` of the tree [chapter] was laid out from, to the first page that shows it (#1377). */
-    internal fun scriptSvgPlaceOf(chapter: Int, frame: String?, svg: KiteXmlNode.Element): KiteMatrix? {
+    /** The place of [svg], an outermost `<svg>` of the tree [chapter] was laid out from, on the first page that shows it (#1377). */
+    internal fun scriptSvgPlaceOf(chapter: Int, frame: String?, svg: KiteXmlNode.Element): SvgPlace? {
         if (frame != null) {
             val (width, height) = frameViewportOf(chapter, frame)
             return framePage(chapter, frame, width, height)?.svgPlaceOf(svg)
@@ -4528,7 +4529,8 @@ public class EpubPage internal constructor(
     }
 
     /** Where this page paints [svg], an outermost `<svg>` of its chapter's tree, or null when it does not (#1377). */
-    internal fun svgPlaceOf(svg: KiteXmlNode.Element): KiteMatrix? = svgPlaces(laidOut()).firstOrNull { it.first.source === svg }?.second
+    internal fun svgPlaceOf(svg: KiteXmlNode.Element): SvgPlace? =
+        svgPlaces(laidOut()).firstOrNull { it.first.source === svg }?.let { (image, m) -> SvgPlace(m, image.width, image.height) }
 
     /**
      * [line] moved by [m] when [m] only moves and scales, so its char edges stay in order along

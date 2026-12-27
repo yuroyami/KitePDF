@@ -37,6 +37,7 @@ import io.github.yuroyami.kitepdf.epub.script.ScriptCascade
 import io.github.yuroyami.kitepdf.epub.script.ScriptDom
 import io.github.yuroyami.kitepdf.epub.script.ScriptModules
 import io.github.yuroyami.kitepdf.epub.script.SvgHost
+import io.github.yuroyami.kitepdf.epub.script.SvgPlace
 import io.github.yuroyami.kitepdf.epub.script.SvgMotionHost
 import io.github.yuroyami.kitepdf.epub.script.TreeChanges
 import io.github.yuroyami.kitepdf.epub.script.WhatwgDecoder
@@ -744,6 +745,7 @@ public class EpubScriptSession(
             place = ::svgPlace,
             load = { href -> document.svgResource(dir, href, chapter) },
             layOut = { if (document.stage == null) layoutForMeasure() },
+            inDocument = document.stage == null,
         )
 
         /** The clocks of the SVGs of the live tree, and what their animations wait for (#1378). */
@@ -766,12 +768,12 @@ public class EpubScriptSession(
             return svgRulesRead
         }
 
-        /** The matrix from the CSS pixels of [root], an outermost `svg`, to those of the window. */
-        private fun svgPlace(root: KiteXmlNode.Element): KiteMatrix? {
-            if (document.stage != null) return KiteMatrix.IDENTITY
+        /** Where [root], an outermost `svg`, stands in the window, in CSS pixels. */
+        private fun svgPlace(root: KiteXmlNode.Element): SvgPlace? {
+            if (document.stage != null) return SvgPlace(KiteMatrix.IDENTITY, svg.geometryOf(root).width, svg.geometryOf(root).height)
             layoutForMeasure()
             val laid = dom.toLayout[root] ?: return null
-            return document.scriptSvgPlaceOf(chapter, frame, laid)?.let(::inPixels)
+            return document.scriptSvgPlaceOf(chapter, frame, laid)?.let { SvgPlace(inPixels(it.matrix), it.width, it.height) }
         }
 
         private fun inPixels(m: KiteMatrix) =
@@ -781,9 +783,9 @@ public class EpubScriptSession(
          * What [el], an element the layout found at the point in display space, holds there when it is an
          * outermost `svg` that [place] puts on the page: its shapes, the topmost first (#1377).
          */
-        fun insideSvg(el: KiteXmlNode.Element, place: KiteMatrix?, x: Double, y: Double): List<KiteXmlNode.Element> {
+        fun insideSvg(el: KiteXmlNode.Element, place: SvgPlace?, x: Double, y: Double): List<KiteXmlNode.Element> {
             if (place == null || svg.rootOf(el) !== el) return emptyList()
-            return svg.elementsAt(el, inPixels(place), x / PT_PER_PX, y / PT_PER_PX)
+            return svg.elementsAt(el, inPixels(place.matrix), x / PT_PER_PX, y / PT_PER_PX)
         }
 
         /** The elements at a point of the window, in CSS pixels, the topmost first (CSSOM View, 5). */
