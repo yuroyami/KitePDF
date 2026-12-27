@@ -59,16 +59,43 @@ class SvgLibraryTest {
             assertEquals(emptyList(), scripts.failures.map { it.message })
             val mine = picture(document.pages.single())
             ImageIO.write(mine, "png", File(folder, "$name.kitepdf.png"))
-            // On a busy machine Chromium can take its picture before the chart stands still.
-            val far = (1..4).firstNotNullOf { round ->
-                difference(mine, Chromium.screenshot(chart, mine.width, mine.height, millis = 5_000 * round)).takeIf { it < 1.0 || round == 4 }
-            }
+            val far = difference(mine, Chromium.screenshot(standing(chart), mine.width, mine.height))
             println("$name: mean difference from Chromium $far of 255")
             assertTrue(far < 1.0, "$name is $far of 255 from Chromium's picture")
             runBlocking { scripts.tap(document.pages.single(), x, y) }
             assertEquals(emptyList(), scripts.failures.map { it.message })
         }
         return console
+    }
+
+    /**
+     * A copy of [chart] with a clock of its own, which runs to the end of the animations before the document is there.
+     * Under a virtual time budget Chromium took about one picture in six before the bars had grown.
+     */
+    private fun standing(chart: File): File {
+        val clock = """
+            (function () {
+              var now = 0, next = 1, waiting = new Map(), D = Date;
+              Date = class extends D { constructor() { arguments.length ? super(...arguments) : super(now); } static now() { return now; } };
+              performance.now = function () { return now; };
+              function wait(run, ms) { waiting.set(next, [now + ms, run]); return next++; }
+              function drop(id) { waiting.delete(id); }
+              setTimeout = function (run, ms) { return wait(run, ms || 0); };
+              requestAnimationFrame = function (run) { return wait(function () { run(now); }, 16); };
+              clearTimeout = cancelAnimationFrame = drop;
+              window.runToTheEnd = function () {
+                while (waiting.size && now < 5000) {
+                  now += 16;
+                  Array.from(waiting).forEach(function (w) { if (w[1][0] <= now && waiting.delete(w[0])) w[1][1](); });
+                }
+              };
+            })();
+        """.trimIndent()
+        val text = chart.readText()
+        val body = text.indexOf('>', text.indexOf("<svg")) + 1
+        return File(chart.parentFile, "${chart.nameWithoutExtension}.standing.svg").apply {
+            writeText(text.substring(0, body) + "<script><![CDATA[$clock]]></script>" + text.substring(body).replaceAfterLast("</script>", "<script>runToTheEnd()</script></svg>"))
+        }
     }
 
     private fun difference(a: BufferedImage, b: BufferedImage): Double {
