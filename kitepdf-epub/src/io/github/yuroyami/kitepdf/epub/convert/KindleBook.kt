@@ -105,7 +105,17 @@ internal class KindleBook(private val book: EpubBook, private val contents: Book
         return flowUrl(number, type)
     }
 
-    private fun sheet(path: String): String = flow(path, "text/css") { css(path, TextEncoding.decode(book.zip.read(path) ?: ByteArray(0))) }
+    private fun sheet(path: String): String = flow(path, "text/css") {
+        // Each sheet is written inside the one that imports it.
+        depth++
+        try {
+            if (depth > MAX_DEPTH) "" else css(path, TextEncoding.decode(book.zip.read(path) ?: ByteArray(0)))
+        } finally {
+            depth--
+        }
+    }
+
+    private var depth = 0
 
     private fun drawing(path: String): String = flow(path, KiteMediaType.SVG) {
         val doc = book.zip.read(path)?.let { runCatching { XmlDocument.parse(it) }.getOrNull() }
@@ -264,6 +274,7 @@ internal class KindleBook(private val book: EpubBook, private val contents: Book
 
     /** The picture that [e] shows over its whole area and nothing else, or null for any other drawing. */
     private fun pictureOf(home: String, e: XmlElement, view: List<Double>?, width: String?, height: String?): String? {
+        if (LOOKS.any { e[it] != null }) return null
         var image: XmlElement? = null
         for (part in e.descendants()) when (part.localName) {
             "title", "desc", "metadata" -> {}
@@ -282,6 +293,11 @@ internal class KindleBook(private val book: EpubBook, private val contents: Book
         fun start(name: String) = (shown[name] ?: "0").trim().let { if (it == "0%") 0.0 else pixels(it) ?: Double.NaN }
         if (start("x") != area[0] || start("y") != area[1]) return null
         if (!near(side("width", area[2], info.width), area[2]) || !near(side("height", area[3], info.height), area[3])) return null
+        // A drawing of another shape than its viewBox centres what it shows, and an `img` would stretch it.
+        if (!isFixed && view != null && width != null && height != null && !(isWhole(width) && isWhole(height))) {
+            val ratio = (pixels(width) ?: return null) / (pixels(height) ?: return null)
+            if (!near(ratio, view[2] / view[3])) return null
+        }
         // A picture of another shape leaves a margin inside the drawing, which matters where the drawing has a size of its own.
         if ((isFixed || !isWhole(width) || !isWhole(height)) && !near(info.width / info.height.toDouble(), area[2] / area[3])) return null
         return shown(home, href)
@@ -655,8 +671,14 @@ internal class KindleBook(private val book: EpubBook, private val contents: Book
         /** What changes the place or the look of an `image` in a drawing. */
         private val CHANGES = setOf("transform", "style", "class", "clip-path", "mask", "filter", "opacity", "display", "visibility", "preserveAspectRatio")
 
-        /** The properties that say nothing about the box of a drawing. */
-        private val SVG_ONLY = KindleStyles.INSIDE
+        /** The most style sheets that import each other in a row. */
+        private const val MAX_DEPTH = 64
+
+        /** What an `svg` itself changes in the look of all that it shows. */
+        private val LOOKS = setOf("transform", "clip-path", "mask", "filter", "opacity", "visibility")
+
+        /** The properties that say nothing about the box of a drawing. Its size may count from its font. */
+        private val SVG_ONLY = KindleStyles.INSIDE - "font-size"
 
         /** The pictures that go into the file as they are. */
         private val IMAGES = setOf("image/jpeg", "image/png", "image/gif")

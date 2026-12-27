@@ -134,7 +134,7 @@ public class SvgDocument private constructor(
     private fun picture(href: String): KiteImageData? {
         if (!KiteDataUrl.isDataUrl(href)) return null
         lock.withLock { if (href in pictures) return pictures[href] }
-        val made = KiteDataUrl.decode(href)?.bytes?.let { KiteImageData.fromEncodedImage(it) }
+        val made = KiteDataUrl.decode(href)?.bytes?.let { KiteImageData.fromEncodedImage(it) }?.takeIf { it.kind == KiteImageData.Kind.RAW }
         lock.withLock {
             // A script that writes a new picture for each frame does not keep them all.
             if (pictures.size >= MAX_PICTURES) pictures.clear()

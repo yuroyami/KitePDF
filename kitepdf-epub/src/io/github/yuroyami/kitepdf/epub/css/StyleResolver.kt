@@ -1292,6 +1292,9 @@ internal class StyleResolver(
             "background" -> backgroundShorthand(b, v)
             "background-image" -> b.bgImages = backgrounds(b).images(v)
             "transform", "-webkit-transform" -> transforms(b).transform(v)?.let { b.transform = it.takeIf { list -> list.isNotEmpty() } }
+            "translate" -> transforms(b).translate(v)?.let { b.translate = it.firstOrNull() }
+            "rotate" -> transforms(b).rotate(v)?.let { b.rotate = it.firstOrNull() }
+            "scale" -> transforms(b).scale(v)?.let { b.scale = it.firstOrNull() }
             "transform-origin", "-webkit-transform-origin" -> transforms(b).origin(v, backgrounds(b))?.let { b.transformOrigin = it }
             "background-size" -> backgrounds(b).sizes(v)?.let { b.bgSizes = it }
             "background-position" -> backgrounds(b).positions(v)?.let { p -> b.bgXs = p.map { it.first }; b.bgYs = p.map { it.second } }
@@ -1550,6 +1553,9 @@ internal class StyleResolver(
             "background-position-y" -> dst.bgYs = src.bgYs
             "background-repeat" -> dst.bgRepeats = src.bgRepeats
             "transform" -> dst.transform = src.transform
+            "translate" -> dst.translate = src.translate
+            "rotate" -> dst.rotate = src.rotate
+            "scale" -> dst.scale = src.scale
             "transform-origin" -> dst.transformOrigin = src.transformOrigin
             "text-align" -> dst.textAlign = src.textAlign
             "caption-side" -> dst.captionBottom = src.captionBottom
@@ -2104,6 +2110,9 @@ internal class StyleResolver(
         var bgYs = listOf(CssOffset.ZERO)
         var bgRepeats = listOf(true to true)
         var transform: List<CssTransform>? = null // not inherited
+        var translate: CssTransform? = null // not inherited
+        var rotate: CssTransform? = null // not inherited
+        var scale: CssTransform? = null // not inherited
         var transformOrigin = CssOffset.HALF to CssOffset.HALF // not inherited
         var flex = FlexStyle() // not inherited
         var grid = GridStyle() // not inherited
@@ -2164,7 +2173,8 @@ internal class StyleResolver(
                 bgSizes = layers.map { it.size }; bgXs = layers.map { it.x }; bgYs = layers.map { it.y }
                 bgRepeats = layers.map { it.repeatX to it.repeatY }
             }
-            transform = s.transform; transformOrigin = s.transformOrigin; flex = s.flex; grid = s.grid
+            translate = s.placed.getOrNull(0); rotate = s.placed.getOrNull(1); scale = s.placed.getOrNull(2)
+            transform = s.transform?.drop(s.placed.count { it != null })?.ifEmpty { null }; transformOrigin = s.transformOrigin; flex = s.flex; grid = s.grid
             columnCount = s.columns.count; columnWidth = s.columns.width; columnSpanAll = s.columns.spanAll
             s.columns.rule?.let { ruleWidth = it.width; ruleStyle = it.style; ruleColor = CssColor(it.color, it.alpha) }
         }
@@ -2230,7 +2240,8 @@ internal class StyleResolver(
                         CssBackgroundLayer(it, bgSizes[i % bgSizes.size], bgXs[i % bgXs.size], bgYs[i % bgYs.size], repeatX, repeatY)
                     }
                 },
-                transform, transformOrigin,
+                // The properties of their own come first (CSS Transforms 2, 9).
+                (listOfNotNull(translate, rotate, scale) + transform.orEmpty()).ifEmpty { null }, transformOrigin,
                 flex, grid,
                 Columns(
                     count = columnCount, width = columnWidth,
@@ -2238,6 +2249,7 @@ internal class StyleResolver(
                     spanAll = columnSpanAll,
                 ),
                 quotes = quotes,
+                placed = if (translate == null && rotate == null && scale == null) emptyList() else listOf(translate, rotate, scale),
                 textAlignLast = textAlignLast,
                 overflowWrap = overflowWrap,
                 fieldLine = fieldLine,
@@ -2357,7 +2369,7 @@ internal class StyleResolver(
         val OVERFLOWS = setOf(VISIBLE, "hidden", "clip", "scroll", "auto", "overlay", "inherit", "initial", "unset")
 
         /** What the layout applies to the outermost `svg` as a box, so the SVG must not apply it again. */
-        val BOX_PROPERTIES = setOf("display", "visibility", "opacity", "transform")
+        val BOX_PROPERTIES = setOf("display", "visibility", "opacity", "transform", "translate", "rotate", "scale")
 
         private val QUOTE_KEYWORDS = linkedMapOf(
             "open-quote" to ContentPart.OpenQuote, "close-quote" to ContentPart.CloseQuote,

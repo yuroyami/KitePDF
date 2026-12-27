@@ -38,4 +38,15 @@ class DamagedImageTest {
         assertEquals(KiteImageData.Kind.UNKNOWN, none.image.kind)
         assertEquals(30.0 to 45.0, none.ctm.a to abs(none.ctm.d))
     }
+
+    /** Only an element has a placeholder: under a background and in a drawing shows what is behind it. */
+    @Test
+    fun a_background_or_a_part_of_a_drawing_without_a_readable_row_draws_nothing() {
+        val drawing = "<svg xmlns='http://www.w3.org/2000/svg' width='40' height='60'><rect width='40' height='60' fill='lime'/><image href='p.png' width='40' height='60'/></svg>"
+        for (body in listOf("<p style='background:lime url(p.png)'>A</p>", drawing, "<p><img src='d.svg' alt=''/></p>")) {
+            val book = EpubDocument.open(EpubFixtures.epub(body, extraEntries = listOf("OEBPS/p.png" to file.copyOf(50), "OEBPS/d.svg" to drawing.encodeToByteArray())))
+            val calls = RecordingCanvas().also { book.pages[0].renderTo(it, KiteMatrix.IDENTITY) }.calls
+            assertEquals(0, calls.count { it is RecordingCanvas.Call.Image }, body)
+        }
+    }
 }

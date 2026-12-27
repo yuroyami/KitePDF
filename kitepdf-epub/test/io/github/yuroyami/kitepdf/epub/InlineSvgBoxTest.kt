@@ -182,10 +182,16 @@ class InlineSvgBoxTest {
             "a rule" to "<style>.m{transform:translate(20px,0)}</style>${svg("class='m'", square)}",
             "a style" to svg("style='transform:translate(20px,0)'", square),
             "the attribute" to svg("transform='translate(20 0)'", square),
+            "translate" to "<style>.m{translate:20px}</style>${svg("class='m'", square)}",
             "beside text" to "<div style='font-size:0;line-height:0'>${svg("style='transform:translate(20px,0);display:inline'", square)}</div>",
         )) assertEquals(20..59, page(body).inkAcross(20), what)
+        // CSS Transforms 2, 9: translate, rotate and scale, then transform, whatever their order in the style.
+        page(svg("style='transform:translate(10px,0);scale:.5;translate:40px 20px'", square)).let {
+            assertEquals(55..74, it.inkAcross(40), "all together")
+            assertEquals(30..49, it.inkDown(60), "all together")
+        }
         val half = "<rect width='20' height='40' fill='red'/>"
-        for ((what, attrs) in listOf("a style" to "style='transform:rotate(90deg)'", "the attribute" to "transform='rotate(90)'")) {
+        for ((what, attrs) in listOf("a style" to "style='transform:rotate(90deg)'", "rotate" to "style='rotate:z 90deg'", "the attribute" to "transform='rotate(90)'")) {
             val page = page(svg(attrs, half))
             assertEquals(0..39, page.inkAcross(10), what)
             assertEquals(0..19, page.inkDown(20), what)

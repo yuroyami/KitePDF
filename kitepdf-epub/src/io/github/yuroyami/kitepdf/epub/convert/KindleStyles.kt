@@ -61,13 +61,14 @@ internal class KindleStyles(private val book: EpubBook) {
     /** Copies into each drawing the elements of other drawings that it names. */
     private fun share(drawings: List<XmlElement>) {
         if (drawings.size < 2) return
+        var left = MAX_SHARED
+        val sizes = HashMap<XmlElement, Int>()
         val homes = HashMap<String, Pair<XmlElement, XmlElement>>()
         for (d in drawings) for (e in sequenceOf(d) + d.descendants()) e["id"]?.let { if (it !in homes) homes[it] = d to e }
         // All copies are made first, so that none holds what another drawing got.
         val given = drawings.map { d ->
             val taken = LinkedHashMap<String, XmlElement>()
             val pending = arrayListOf(d)
-            var size = 0
             while (pending.isNotEmpty()) {
                 val from = pending.removeAt(pending.lastIndex)
                 for (e in sequenceOf(from) + from.descendants()) for ((name, value) in e.attributes) {
@@ -76,7 +77,10 @@ internal class KindleStyles(private val book: EpubBook) {
                         else LOCAL_URL.findAll(value).map { it.groupValues[1] }.toList()
                     for (id in ids) {
                         val (home, element) = homes[id] ?: continue
-                        if (home === d || id in taken || element === home || ++size > MAX_SHARED) continue
+                        if (home === d || id in taken || element === home) continue
+                        val size = sizes.getOrPut(element) { 1 + element.descendants().count() }
+                        if (size > left) continue
+                        left -= size
                         taken[id] = element.copy()
                         pending += element
                     }
@@ -129,8 +133,9 @@ internal class KindleStyles(private val book: EpubBook) {
         private const val PAGE_HEIGHT = 800 * POINTS
         private const val MAX_IMPORTS = 8
 
-        /** The most elements that one drawing takes from others. */
-        private const val MAX_SHARED = 1000
+        /** The most elements that the drawings of one page take from each other. */
+        private const val MAX_SHARED = 50_000
+
         /** The properties that a drawing applies inside itself. The others are of its box, which is the one of the `img`. */
         val INSIDE = StyleResolver.SVG_PROPERTIES - StyleResolver.BOX_PROPERTIES - setOf("transform-origin", "mix-blend-mode")
 

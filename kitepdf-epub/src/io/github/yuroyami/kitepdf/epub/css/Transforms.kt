@@ -60,6 +60,27 @@ internal class TransformParser(private val length: (String) -> Double?) {
         return out
     }
 
+    /** The property `translate`, `rotate` or `scale` (CSS Transforms 2, 5), empty for `none`, or null when it does not read. */
+    fun translate(value: String): List<CssTransform>? = own(value) { w -> if (w.size == 3 && length(w[2]) == null) null else function("translate", w.take(2)) }
+
+    fun rotate(value: String): List<CssTransform>? = own(value) { w ->
+        when (w.size) {
+            1 -> function("rotate", w)
+            // About the z axis, by its name or before or after the angle.
+            2 -> (if (w[0].equals("z", ignoreCase = true)) w[1] else if (w[1].equals("z", ignoreCase = true)) w[0] else null)?.let { function("rotate", listOf(it)) }
+            else -> null
+        }
+    }
+
+    fun scale(value: String): List<CssTransform>? = own(value) { w -> if (w.size == 3 && w[2].toDoubleOrNull() == null) null else function("scale", w.take(2)) }
+
+    private fun own(value: String, read: (List<String>) -> CssTransform?): List<CssTransform>? {
+        val v = value.trim()
+        if (v.equals("none", ignoreCase = true)) return emptyList()
+        val words = v.split(Regex("\\s+"))
+        return if (words.size in 1..3) read(words)?.let(::listOf) else null
+    }
+
     private fun function(name: String, args: List<String>): CssTransform? {
         fun offset(s: String): CssOffset? =
             if (s.endsWith('%')) s.dropLast(1).trim().toDoubleOrNull()?.let { CssOffset(it / 100.0, true) }

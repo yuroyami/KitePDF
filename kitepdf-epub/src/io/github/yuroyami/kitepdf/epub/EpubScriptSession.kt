@@ -1803,7 +1803,7 @@ public class EpubScriptSession(
                 "z-index" -> style.zIndex?.toString() ?: "auto"
                 "left" -> style.pageLeftPt?.takeIf { style.position != CssPosition.STATIC }?.let(::px) ?: "auto"
                 "top" -> style.pageTopPt?.takeIf { style.position != CssPosition.STATIC }?.let(::px) ?: "auto"
-                "transform" -> style.transform?.takeIf { it.isNotEmpty() }?.let { transformValue(el, it) } ?: "none"
+                "transform" -> style.transform?.drop(style.placed.count { it != null })?.takeIf { it.isNotEmpty() }?.let { transformValue(el, it) } ?: "none"
                 else -> style.customProperties[property]
                     ?: svg.rootOf(el)?.let { svg.geometryOf(it).styleOf(el, property) }?.let { svgComputed(property, it) } ?: ""
             }

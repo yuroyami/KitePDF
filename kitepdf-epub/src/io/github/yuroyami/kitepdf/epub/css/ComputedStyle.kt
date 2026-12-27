@@ -236,7 +236,7 @@ internal data class ComputedStyle(
      * first on top (#28, #503). Not inherited.
      */
     val backgroundLayers: List<CssBackgroundLayer> = emptyList(),
-    /** `transform`, applied right to left, or null for none. It moves paint, not layout (#28). Not inherited. */
+    /** `translate`, `rotate` and `scale`, then `transform`, applied right to left, or null for none. It moves paint, not layout (#28). Not inherited. */
     val transform: List<CssTransform>? = null,
     /** `transform-origin`, x then y, in the border box. Not inherited. */
     val transformOrigin: Pair<CssOffset, CssOffset> = CssOffset.HALF to CssOffset.HALF,
@@ -351,6 +351,8 @@ internal data class ComputedStyle(
     /** The fewest lines of the block that a page break leaves before it and after it (CSS Fragmentation 3, 3.3; #1208). Both inherit. */
     val orphans: Int = 2,
     val widows: Int = 2,
+    /** `translate`, `rotate` and `scale`, those that are set also being the first of [transform], or empty for none of them. Not inherited. */
+    val placed: List<CssTransform?> = emptyList(),
 ) {
     /** True for a float or an absolute box, which leaves the flow of its container (CSS 2.1, 9.3). */
     val outOfFlow: Boolean get() = cssFloat != CssFloat.NONE || position == CssPosition.ABSOLUTE || position == CssPosition.FIXED

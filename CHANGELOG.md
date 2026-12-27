@@ -144,6 +144,11 @@ of single platforms, such as `kitepdf-iosarm64`, are gone. The `-jvm` and `-andr
 - A table of a book counts its border and padding in its `width`, `max-width` and `min-width`, as browsers do (#1462).
 - An inline SVG of a book moves once by its `transform`, also in a line of text, takes `clip-path`, `mask` and `filter`
   from a style sheet, and draws its text in the font around it (#1463).
+- An encrypted PDF without an `/ID` opens after a save. Each save made one, and the key no longer fitted.
+- `PdfAttachment.writeTo` reports a file that no filter reads as not complete. It threw.
+- A damaged picture draws a gray box only as an element. As a background or inside an SVG it covered what is behind it (#1452).
+- A book takes the CSS properties `translate`, `rotate` and `scale`.
+- A drawing in a Kindle book keeps its shape, its opacity and its size in `em` (#1442).
 - `clip-path` of an SVG takes `circle()`, `ellipse()`, `inset()`, `polygon()`, `path()` and a box (#1464).
 - Text after a `<` that nobody escaped, as in `x<5` or `I <3 you`, is no longer lost in an EPUB, an HTML page or
   another format in markup (#1412).

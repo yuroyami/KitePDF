@@ -11,6 +11,7 @@ import io.github.yuroyami.kitepdf.epub.write.WriteFixtures
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /** A book saved as a Kindle file reads back as the same book (#1442). */
@@ -199,5 +200,40 @@ class KindleBookTest {
                 .chapter("One", html("", body)).chapter("Two", "<p>Text</p>").build()
             assertEquals(listOf("Text"), words(EpubDocument.openMobi(EpubDocument.open(epub).edit().saveAsKindle())), body)
         }
+    }
+
+    /** An `img` stretches a picture to its box, and a drawing keeps the shape of its viewBox. */
+    @Test
+    fun a_drawing_of_another_shape_than_its_view_box_stays_a_drawing() {
+        fun drawings(attributes: String, css: String = "") = kindle(WriteFixtures.builder().resource("map.png", png).stylesheet("a.css", css).chapter("One",
+            "<p><svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 40 60\" $attributes><image href=\"map.png\" width=\"40\" height=\"60\"/></svg></p>").build()).texts("svg").size
+        for (same in listOf("", "width=\"80\"", "width=\"80\" height=\"120\"", "width=\"100%\" height=\"100%\"")) assertEquals(0, drawings(same), same)
+        for (other in listOf("width=\"80\" height=\"40\"", "width=\"100%\" height=\"60\"", "opacity=\".3\"")) assertEquals(1, drawings(other), other)
+        assertEquals(1, drawings("", "svg { width: 150px; height: 50px }"), "a rule")
+    }
+
+    @Test
+    fun the_font_size_and_the_place_of_a_drawing_stay_with_its_box() {
+        val book = kindle(WriteFixtures.builder().stylesheet("a.css", "svg { font-size: 30px; translate: 30px 10px }").chapter("One",
+            "<p><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"2em\" height=\"2em\"><rect width=\"9\" height=\"9\"/></svg></p>").build())
+        val page = book.texts("xhtml").single { "<img" in it }
+        assertTrue("font-size:30px" in page && "translate:30px 10px" in page, page)
+        assertFalse("translate" in book.texts("svg").single())
+    }
+
+    /** Each of many drawings may name one big symbol, and the file does not grow with their product. */
+    @Test
+    fun many_drawings_that_share_a_big_symbol_stay_small() {
+        val svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"9\" height=\"9\">"
+        val symbol = "$svg<symbol id=\"s\">${"<g/>".repeat(2000)}</symbol></svg>"
+        val book = kindle(WriteFixtures.builder().chapter("One", "<p>$symbol${"$svg<use href=\"#s\"/></svg>".repeat(1000)}</p>").build())
+        assertTrue(book.texts("svg").sumOf { it.length } < 2_000_000)
+    }
+
+    @Test
+    fun a_long_chain_of_imports_ends() {
+        val builder = WriteFixtures.builder().chapter("One", "<p>Text</p>")
+        for (i in 0 until 3000) builder.resource("s$i.css", "${if (i < 2999) "@import \"s${i + 1}.css\";" else ""} p { color: red }".encodeToByteArray())
+        assertTrue("Text" in kindle(builder.stylesheet("a.css", "@import \"s0.css\";").build()).texts("xhtml").joinToString())
     }
 }

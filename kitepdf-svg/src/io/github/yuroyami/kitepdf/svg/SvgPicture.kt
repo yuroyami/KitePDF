@@ -20,8 +20,9 @@ internal class SvgPicture private constructor(
         /** What the element tree of an SVG takes for each byte of its file, as an orientation. */
         private const val TREE_BYTES = 8L
 
-        /** The picture in the file [bytes], or null for a format nothing here reads. A warning about it gives its [name]. */
-        fun of(bytes: ByteArray, name: String? = null): SvgPicture? = KiteImageData.fromEncodedImage(bytes, applyOrientation = true, convertColor = true, name)?.let { SvgPicture(it) }
+        /** The picture in the file [bytes], or null for a format nothing here reads and for one without a pixel, which leaves what is under it. A warning about it gives its [name]. */
+        fun of(bytes: ByteArray, name: String? = null): SvgPicture? = KiteImageData.fromEncodedImage(bytes, applyOrientation = true, convertColor = true, name)
+            ?.takeIf { it.kind == KiteImageData.Kind.RAW }?.let { SvgPicture(it) }
             ?: if (SvgImage.isSvg(bytes)) SvgImage.parse(bytes)?.let { SvgPicture(null, it, bytes.size * TREE_BYTES) } else null
     }
 }

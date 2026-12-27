@@ -2918,7 +2918,7 @@ public class EpubPage internal constructor(
 
     /** The decoded picture that an SVG in [baseDir] names, from the pictures the document keeps for all its pages (#1298). */
     private fun svgPictures(baseDir: String): (String) -> KiteImageData? =
-        { href -> doc.paintPicture(EpubDocument.resolvePath(baseDir, href), chapter) as? KiteImageData }
+        { href -> (doc.paintPicture(EpubDocument.resolvePath(baseDir, href), chapter) as? KiteImageData)?.takeIf { it.kind == KiteImageData.Kind.RAW } }
 
     /**
      * How many remote resources that this page's chapter painted before their bytes landed have
@@ -3761,7 +3761,8 @@ public class EpubPage internal constructor(
         // A stylesheet's url is absolute already, with a leading slash; a style attribute's is the document's.
         val path = EpubDocument.resolvePath(doc.chapterDir(chapter), url)
         val picture = doc.paintPicture(path, chapter)
-        val image = picture as? KiteImageData
+        // Only an element has a placeholder. A background without pixels shows what is under it.
+        val image = (picture as? KiteImageData)?.takeIf { it.kind == KiteImageData.Kind.RAW }
         val svg = picture as? SvgImage
         val iw = (svg?.width ?: image?.width?.toDouble() ?: return) * CSS_PX
         val ih = (svg?.height ?: image?.height?.toDouble() ?: return) * CSS_PX
