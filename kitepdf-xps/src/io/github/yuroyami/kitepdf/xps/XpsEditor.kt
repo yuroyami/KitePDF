@@ -964,14 +964,21 @@ public class XpsEditor internal constructor(
 
 /** The tree of a flat list of outline entries, each with its level, its title and its target (ECMA-388, 9.1.11.2). */
 internal fun <T> outlineTree(entries: List<Triple<String?, String, String>>, make: (title: String, target: String, children: List<T>) -> T): List<T> {
-    val levels = entries.map { it.first?.trim()?.toIntOrNull() ?: 1 }
+    val levels = IntArray(entries.size) { entries[it].first?.trim()?.toIntOrNull() ?: 1 }
+    // Where the entries below each one end: at the next one that is no deeper. From the last to the first, each step
+    // goes from one such end to the next, so all of them take one pass.
+    val ends = IntArray(entries.size)
+    for (i in entries.indices.reversed()) {
+        var end = i + 1
+        while (end < entries.size && levels[end] > levels[i]) end = ends[end]
+        ends[i] = end
+    }
     fun items(from: Int, to: Int, depth: Int): List<T> {
         val out = ArrayList<T>()
         var i = from
         while (i < to) {
             // A hostile outline can go down thousands of levels, which a recursion must not follow. What is deeper stays on one level.
-            var end = i + 1
-            if (depth < 64) while (end < to && levels[end] > levels[i]) end++
+            val end = if (depth < 64) ends[i] else i + 1
             out += make(entries[i].second, entries[i].third, items(i + 1, end, depth + 1))
             i = end
         }

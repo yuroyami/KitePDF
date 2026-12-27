@@ -301,6 +301,10 @@ final class io.github.yuroyami.kitepdf.svg/SvgFit { // io.github.yuroyami.kitepd
     }
 }
 
+final class io.github.yuroyami.kitepdf.svg/SvgFrame { // io.github.yuroyami.kitepdf.svg/SvgFrame|null[0]
+    constructor <init>(kotlin.collections/List<kotlin/Double>, kotlin.collections/List<kotlin/Double>, kotlin.collections/List<kotlin/Double>, kotlin.collections/List<kotlin/Double>, io.github.yuroyami.kitecanvas.vector/KitePath?, io.github.yuroyami.kitecanvas.vector/KiteMatrix, kotlin/Function1<io.github.yuroyami.kitepdf.core.render/KiteCanvas, kotlin/Unit>) // io.github.yuroyami.kitepdf.svg/SvgFrame.<init>|<init>(kotlin.collections.List<kotlin.Double>;kotlin.collections.List<kotlin.Double>;kotlin.collections.List<kotlin.Double>;kotlin.collections.List<kotlin.Double>;io.github.yuroyami.kitecanvas.vector.KitePath?;io.github.yuroyami.kitecanvas.vector.KiteMatrix;kotlin.Function1<io.github.yuroyami.kitepdf.core.render.KiteCanvas,kotlin.Unit>){}[0]
+}
+
 final class io.github.yuroyami.kitepdf.svg/SvgGeometry { // io.github.yuroyami.kitepdf.svg/SvgGeometry|null[0]
     constructor <init>(io.github.yuroyami.kitepdf.core.xml/KiteXmlNode.Element, kotlin/Function1<io.github.yuroyami.kitepdf.core.xml/KiteXmlNode.Element, kotlin/String?>? = ..., kotlin/Function1<kotlin/String, kotlin/ByteArray?>? = ..., io.github.yuroyami.kitepdf.svg/SvgHostFont? = ...) // io.github.yuroyami.kitepdf.svg/SvgGeometry.<init>|<init>(io.github.yuroyami.kitepdf.core.xml.KiteXmlNode.Element;kotlin.Function1<io.github.yuroyami.kitepdf.core.xml.KiteXmlNode.Element,kotlin.String?>?;kotlin.Function1<kotlin.String,kotlin.ByteArray?>?;io.github.yuroyami.kitepdf.svg.SvgHostFont?){}[0]
 
@@ -346,10 +350,6 @@ final class io.github.yuroyami.kitepdf.svg/SvgHostFont { // io.github.yuroyami.k
         final fun <get-rootSize>(): kotlin/Double // io.github.yuroyami.kitepdf.svg/SvgHostFont.rootSize.<get-rootSize>|<get-rootSize>(){}[0]
     final val size // io.github.yuroyami.kitepdf.svg/SvgHostFont.size|{}size[0]
         final fun <get-size>(): kotlin/Double // io.github.yuroyami.kitepdf.svg/SvgHostFont.size.<get-size>|<get-size>(){}[0]
-}
-
-final class io.github.yuroyami.kitepdf.svg/SvgFrame { // io.github.yuroyami.kitepdf.svg/SvgFrame|null[0]
-    constructor <init>(kotlin.collections/List<kotlin/Double>, kotlin.collections/List<kotlin/Double>, kotlin.collections/List<kotlin/Double>, kotlin.collections/List<kotlin/Double>, io.github.yuroyami.kitecanvas.vector/KitePath?, io.github.yuroyami.kitecanvas.vector/KiteMatrix, kotlin/Function1<io.github.yuroyami.kitepdf.core.render/KiteCanvas, kotlin/Unit>) // io.github.yuroyami.kitepdf.svg/SvgFrame.<init>|<init>(kotlin.collections.List<kotlin.Double>;kotlin.collections.List<kotlin.Double>;kotlin.collections.List<kotlin.Double>;kotlin.collections.List<kotlin.Double>;io.github.yuroyami.kitecanvas.vector.KitePath?;io.github.yuroyami.kitecanvas.vector.KiteMatrix;kotlin.Function1<io.github.yuroyami.kitepdf.core.render.KiteCanvas,kotlin.Unit>){}[0]
 }
 
 final class io.github.yuroyami.kitepdf.svg/SvgImage { // io.github.yuroyami.kitepdf.svg/SvgImage|null[0]
