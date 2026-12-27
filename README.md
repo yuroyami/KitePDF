@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="art/readme/hero-dark.svg">
-    <img src="art/readme/hero-light.svg" width="100%" alt="KitePDF for Kotlin Multiplatform: Android, iOS, JVM, JS, Wasm, macOS, Windows and Linux. The stripes of a planet are lines of text. Its ring carries a PDF, an EPUB book, a CBZ comic, an SVG drawing and an XPS document.">
+    <img src="art/readme/hero-light.svg" width="100%" alt="KitePDF for Kotlin Multiplatform: Android, iOS, JVM, JS, Wasm, macOS, Windows and Linux. The stripes of a planet are lines of text. Pages circle it: a PDF, an EPUB book, a CBZ comic, an SVG drawing and an XPS document.">
   </picture>
 </p>
 
