@@ -33,6 +33,8 @@ internal data class FlexStyle(
     val justify: FlexJustify = FlexJustify.STRETCH,
     val alignItems: FlexAlign = FlexAlign.STRETCH,
     val alignContent: FlexJustify = FlexJustify.STRETCH,
+    /** True for the `start` and `end` of `align-content`, which `wrap-reverse` does not turn around as it does `flex-start` and `flex-end`. */
+    val contentBySide: Boolean = false,
     val rowGap: Double = 0.0,
     val columnGap: Double = 0.0,
     /** True while `column-gap` is `normal`, which is 1em between the columns of a multi-column block (#34). */
@@ -73,7 +75,7 @@ internal object FlexValues {
                 s
             }
             "justify-content" -> justify(words.lastOrNull() ?: return null)?.let { style.copy(justify = it) }
-            "align-content" -> justify(words.lastOrNull() ?: return null)?.let { style.copy(alignContent = it) }
+            "align-content" -> justify(words.lastOrNull() ?: return null)?.let { style.copy(alignContent = it, contentBySide = words.last() == "start" || words.last() == "end") }
             "align-items" -> align(words.lastOrNull() ?: return null)?.takeIf { it != FlexAlign.AUTO }?.let { style.copy(alignItems = it) }
             "align-self" -> align(words.lastOrNull() ?: return null)?.let { style.copy(alignSelf = it) }
             "gap", "grid-gap" -> {

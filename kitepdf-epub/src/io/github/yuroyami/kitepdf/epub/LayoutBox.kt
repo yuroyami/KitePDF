@@ -41,6 +41,9 @@ internal sealed class LayoutBox {
     /** For an absolute box with no `top` or `bottom`: its top margin, which its static position, where it reads, stands above (#1170). */
     var staticMargin: Double? = null
 
+    /** For an item of a flex or a grid container: the width that its percentages count from, which is not the width it is laid out at (#838). */
+    var itemRoom: Double? = null
+
     /** The target of an inline `<a href>` this block was lifted out of (#214). */
     var linkHref: String? = null
 

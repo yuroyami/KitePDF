@@ -339,6 +339,50 @@ class GeneratedBoxTest {
     }
 
     @Test
+    fun the_side_words_of_align_content_do_not_turn_around() {
+        fun y(css: String) = layout("<div style='display:flex;height:120pt;flex-wrap:wrap-reverse;align-items:start;align-content:$css'><div style='height:20pt;width:20pt'></div></div>").child(0).child(0).y
+        assertEquals(listOf(0.0, 100.0, 100.0, 0.0), listOf("start", "end", "flex-start", "flex-end").map(::y))
+    }
+
+    @Test
+    fun a_share_in_an_item_without_a_basis_is_of_the_height_that_the_item_gets() {
+        // The content is higher than the share of the item, which has a basis of 0.
+        val high = "<div style='height:100%'><div style='height:70pt'></div></div><div style='height:20pt'></div>"
+        for (basis in listOf("flex:1", "flex:1 1 0", "flex:1 1 0%")) {
+            val item = layout("<div style='display:flex;flex-direction:column;height:80pt'><div style='$basis'>$high</div><div style='height:30pt'></div></div>").child(0).child(0)
+            assertTrue(item.child(0).borderBoxHeight >= 70.0, "$basis: ${item.child(0).borderBoxHeight}")
+        }
+        // An item with a basis of its own has a height in a column that only has a least one.
+        for (css in listOf("flex:1 0 40pt", "height:40pt;flex-grow:1")) {
+            val item = layout("<div style='display:flex;flex-direction:column;min-height:100pt'><div style='$css'><div style='height:100%'></div></div></div>").child(0).child(0)
+            assertEquals(100.0 to 100.0, item.borderBoxHeight to item.child(0).borderBoxHeight, css)
+        }
+    }
+
+    @Test
+    fun a_picture_in_an_item_without_a_basis_is_drawn() {
+        val svg = "<svg xmlns='http://www.w3.org/2000/svg' width='100pt' height='200pt' viewBox='0 0 10 20' style='max-height:100%;display:block'><rect width='10' height='20'/></svg>"
+        val root = layout("<div style='display:flex;flex-direction:column;height:100pt'><div style='flex:1'>$svg</div><p>two</p></div>")
+        fun picture(b: LayoutBox): ImageBox? = b as? ImageBox ?: (b as? BlockBox)?.children?.firstNotNullOfOrNull(::picture)
+        assertTrue(picture(root)!!.borderBoxHeight > 50.0, "${picture(root)!!.borderBoxHeight}")
+    }
+
+    @Test
+    fun a_share_of_a_width_is_of_the_container_of_the_items() {
+        val half = "<div style='width:50%;padding-left:10%;box-sizing:border-box'>a</div>"
+        val row = layout("<div style='margin:0 50pt;display:flex;flex-wrap:wrap'>$half$half</div>").child(0)
+        assertEquals(listOf(50.0 to 0.0, 150.0 to 0.0), listOf(0, 1).map { row.child(it).x to row.child(it).y })
+        assertEquals(listOf(100.0, 100.0), listOf(0, 1).map { row.child(it).borderBoxWidth })
+        assertEquals(70.0, row.child(0).child(0).x, 0.01)
+        val column = layout("<div style='margin:0 50pt;display:flex;flex-direction:column'><div style='width:50%;margin-left:10%'>a</div></div>").child(0).child(0)
+        assertEquals(70.0 to 100.0, column.x to column.borderBoxWidth)
+        val grid = layout("<div style='margin:0 50pt;display:grid;grid-template-columns:1fr 1fr'><p>a</p><div style='width:50%;margin-left:10%'>b</div></div>").child(0).child(1)
+        assertEquals(160.0 to 50.0, grid.x to grid.borderBoxWidth)
+        val table = layout("<div style='margin:0 50pt;display:flex'><table cellspacing='0' cellpadding='0' style='width:50%'><tr><td>a</td></tr></table></div>").child(0).child(0)
+        assertEquals(100.0, table.borderBoxWidth, 0.01)
+    }
+
+    @Test
     fun an_item_that_places_its_own_items_uses_the_height_that_it_stretches_to() {
         val tall = "<div style='width:20pt;height:60pt'></div>"
         assertEquals(listOf(0, 20, 20, 40), red("<div style='display:flex'><div style='display:flex;align-items:center'><p class='r' style='width:20pt'>&#160;</p></div>$tall</div>"))

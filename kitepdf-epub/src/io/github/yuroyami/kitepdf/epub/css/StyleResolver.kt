@@ -1698,7 +1698,7 @@ internal class StyleResolver(
             "justify-content" -> dst.flex = dst.flex.copy(justify = src.flex.justify)
             "align-items" -> dst.flex = dst.flex.copy(alignItems = src.flex.alignItems)
             "align-self" -> dst.flex = dst.flex.copy(alignSelf = src.flex.alignSelf)
-            "align-content" -> dst.flex = dst.flex.copy(alignContent = src.flex.alignContent)
+            "align-content" -> dst.flex = dst.flex.copy(alignContent = src.flex.alignContent, contentBySide = src.flex.contentBySide)
             "gap", "grid-gap" -> dst.flex = dst.flex.copy(
                 rowGap = src.flex.rowGap, columnGap = src.flex.columnGap, columnGapNormal = src.flex.columnGapNormal,
             )

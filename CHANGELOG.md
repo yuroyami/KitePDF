@@ -177,6 +177,8 @@ of single platforms, such as `kitepdf-iosarm64`, are gone. The `-jvm` and `-andr
 - A flex or grid box with a `min-height` shares it out among its items, `margin: auto` centres an item downwards too, and an item that is a flex or grid box itself places its own items in the height that it stretches to.
 - `place-items`, `place-content` and `place-self` work, so a title page that `place-items: center` centres stands in the middle of its page.
 - An absolute box in a cell or in a flex or grid item follows the height that these get from their row, wherever it is in the text.
+- A width, margin or padding in percent on a flex or grid item is that of the box around it. It was that of the page, so two items
+  of 50% inside a margin took two lines (#838).
 - A stretched flex or grid item keeps to its `max-height`, `align-content` moves the one line of a box that wraps, and the lines of `wrap-reverse` start at the bottom.
 - A page break that a book asks for on a block without text, such as an empty `<div>` or an `<hr>`, breaks the page.
 - The clearfixes of web pages, `::after{content:"."; height:0}` and `::after{content:" "; display:table}`, add no line.
