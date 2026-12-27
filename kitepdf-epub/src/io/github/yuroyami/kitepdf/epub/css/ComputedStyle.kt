@@ -364,6 +364,9 @@ internal data class ComputedStyle(
     /** The third value of `transform-origin`: how far the origin stands before the page, in points. */
     val transformOriginZ: Double = 0.0,
 ) {
+    /** True for a positioned or a transformed box, which its absolute boxes count their offsets from (CSS 2.1, 10.1; CSS Transforms 1, 3). */
+    val holdsAbsolute: Boolean get() = position != CssPosition.STATIC || transform != null || keepsSpace
+
     /** True for a float or an absolute box, which leaves the flow of its container (CSS 2.1, 9.3). */
     val outOfFlow: Boolean get() = cssFloat != CssFloat.NONE || position == CssPosition.ABSOLUTE || position == CssPosition.FIXED
 

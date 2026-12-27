@@ -169,6 +169,16 @@ class GeneratedBoxTest {
         assertAt(emptyList(), "${space}transform:rotateY(150deg)", "transform:translateZ(20pt);backface-visibility:hidden")
     }
 
+    /** The places of Chromium (#1472). */
+    @Test
+    fun a_transform_with_a_crop_an_empty_box_and_an_absolute_child() {
+        val child = "<div class='r' style='width:40pt;height:20pt;transform:translateX(-20pt)'></div>"
+        assertEquals(listOf(0, 0, 20, 20), red("<div style='width:40pt;height:20pt;overflow:hidden'>$child</div>"), "the crop stays while the child moves")
+        val inside = "<div class='r' style='position:absolute;left:10pt;top:10pt;width:30pt;height:20pt'></div>"
+        assertEquals(listOf(20, 25, 50, 45), red("<div style='position:relative;height:0;transform:translate(10pt,15pt)'>$inside</div>"), "a box without height")
+        assertEquals(listOf(40, 30, 70, 50), red("<p>x</p><div style='margin-left:30pt;height:40pt;transform:rotate(0deg)'>$inside</div>"), "a transformed box holds it")
+    }
+
     /** Each level asked for all the ones around it, which doubled the time of the page with each. The parser goes no deeper. */
     @Test
     fun a_deep_nest_in_one_space_paints() {

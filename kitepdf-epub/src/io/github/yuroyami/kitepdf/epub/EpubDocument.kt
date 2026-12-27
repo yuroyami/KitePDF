@@ -3015,7 +3015,7 @@ public class EpubPage internal constructor(
 
         // The matrix of the steps being painted: the page's, or a transformed box's inside its stretch (#28).
         var ctm = deviceCtm
-        val saved = ArrayList<KiteMatrix>()
+        val saved = OpenTransforms()
 
         fun paintLine(line: PositionedLine) {
             val base = yUp(line.yTop + line.ascent)
@@ -3035,7 +3035,7 @@ public class EpubPage internal constructor(
             }
             // Inline images: bottom on the baseline, next to the text runs.
             for (im in line.images) {
-                if (im.visible) paintLineImage(page, line.paintRank, im, canvas, ctm, saved, margin + im.x, base + im.rise, cancellation)
+                if (im.visible) paintLineImage(page, im, canvas, ctm, saved, margin + im.x, base + im.rise, cancellation)
             }
             // Formulas: their baselines on the line's (#32).
             for (m in line.maths) if (m.visible) paintMath(canvas, ctm, m, margin + m.x, base)
@@ -3049,11 +3049,11 @@ public class EpubPage internal constructor(
             begin = { scope ->
                 if (scope.kind == EffectKind.TRANSFORM) {
                     val outer = ctm
-                    displayTransform(page, scope.box)?.let { ctm = (if (it.levels == 0) ctm else saved[saved.size - it.levels]).concat(yUpMatrix(it.matrix)) }
-                    saved += outer
+                    displayTransform(page, scope.box, saved.boxes)?.let { ctm = saved.startOf(it, ctm).concat(yUpMatrix(it.matrix)) }
+                    saved.open(scope.box, outer)
                 } else openEffect(page, canvas, ctm, deviceCtm, scope)
             },
-            end = { scope -> if (scope.kind == EffectKind.TRANSFORM) ctm = saved.removeAt(saved.lastIndex) else closeEffect(canvas, scope) },
+            end = { scope -> if (scope.kind == EffectKind.TRANSFORM) ctm = saved.close() else closeEffect(canvas, scope) },
             image = { box -> paintImageBox(page, box, canvas, ctm, cancellation) },
         )
         if (!nested) canvas.endPage()
@@ -3075,7 +3075,7 @@ public class EpubPage internal constructor(
         paintPageBackground(page, canvas, deviceCtm, nested)
 
         var ctm = deviceCtm
-        val saved = ArrayList<KiteMatrix>()
+        val saved = OpenTransforms()
         fun paintLine(line: PositionedLine) {
             // CSS Writing Modes 4, 6.3 and 6.4: line-over is the right side in both
             // vertical modes, which in vertical-lr is the line's block-end side. So a
@@ -3159,7 +3159,7 @@ public class EpubPage internal constructor(
             // Replaced content stays upright. Its physical width occupies the
             // line-over side of the baseline, while its height advances the inline pen.
             for (im in line.images) {
-                if (im.visible) paintLineImage(page, line.paintRank, im, canvas, ctm, saved, axisX(im.rise), displayHeight - margin - im.x - im.height, cancellation)
+                if (im.visible) paintLineImage(page, im, canvas, ctm, saved, axisX(im.rise), displayHeight - margin - im.x - im.height, cancellation)
             }
         }
 
@@ -3171,11 +3171,11 @@ public class EpubPage internal constructor(
             begin = { scope ->
                 if (scope.kind == EffectKind.TRANSFORM) {
                     val outer = ctm
-                    displayTransform(page, scope.box)?.let { ctm = (if (it.levels == 0) ctm else saved[saved.size - it.levels]).concat(yUpMatrix(it.matrix)) }
-                    saved += outer
+                    displayTransform(page, scope.box, saved.boxes)?.let { ctm = saved.startOf(it, ctm).concat(yUpMatrix(it.matrix)) }
+                    saved.open(scope.box, outer)
                 } else openEffect(page, canvas, ctm, deviceCtm, scope)
             },
-            end = { scope -> if (scope.kind == EffectKind.TRANSFORM) ctm = saved.removeAt(saved.lastIndex) else closeEffect(canvas, scope) },
+            end = { scope -> if (scope.kind == EffectKind.TRANSFORM) ctm = saved.close() else closeEffect(canvas, scope) },
             image = { box -> paintImageBox(page, box, canvas, ctm, cancellation) },
         )
         if (!nested) canvas.endPage()
@@ -3254,7 +3254,8 @@ public class EpubPage internal constructor(
             // Overflow clips the content, not the box's own background and border, which paint first.
             if (box.style.clipsOverflow && box.lastRank > box.decoRank) scopes += EffectScope(box, EffectKind.CLIP, box.decoRank + 1, box.lastRank)
         }
-        return scopes.sortedWith(compareBy<EffectScope> { it.first }.thenByDescending { it.last }.thenBy { it.kind.ordinal })
+        // Of two that start and end together, the box around opens first with all of its effects.
+        return scopes.sortedWith(compareBy<EffectScope> { it.first }.thenByDescending { it.last }.thenBy { it.box.decoRank }.thenBy { it.kind.ordinal })
     }
 
     /**
@@ -3371,10 +3372,10 @@ public class EpubPage internal constructor(
 
     /** Paints a picture of a line with its lower left corner at ([left], [bottom]), as a group when its opacity is below 1 (CSS Color 4, 3.2; #1414). */
     private fun paintLineImage(
-        page: PageRender, rank: Int, im: PlacedImage, canvas: KiteCanvas, outer: KiteMatrix, saved: List<KiteMatrix>, left: Double, bottom: Double, cancellation: KiteCancellation?,
+        page: PageRender, im: PlacedImage, canvas: KiteCanvas, outer: KiteMatrix, saved: OpenTransforms, left: Double, bottom: Double, cancellation: KiteCancellation?,
     ) {
-        val ctm = lineTransform(page, rank, im, left, displayHeight - bottom - im.height)
-            ?.let { (if (it.levels == 0) outer else saved[saved.size - it.levels]).concat(yUpMatrix(it.matrix)) } ?: outer
+        val ctm = lineTransform(page, im, saved.boxes, left, displayHeight - bottom - im.height)
+            ?.let { saved.startOf(it, outer).concat(yUpMatrix(it.matrix)) } ?: outer
         val group = im.opacity < 1.0
         if (group) {
             canvas.beginTransparencyGroup(
@@ -3454,32 +3455,45 @@ public class EpubPage internal constructor(
     /** A transform in display space, [matrix], which starts where the innermost [levels] of the transformed boxes around have not moved the page yet. */
     private class SpacePlace(val levels: Int, val matrix: KiteMatrix)
 
+    /** The boxes with a transform that the painter is in, outermost first, each with the matrix from before it. */
+    private class OpenTransforms {
+        val boxes = ArrayList<LayoutBox>()
+        private val before = ArrayList<KiteMatrix>()
+
+        /** Where [place] starts, with [now] as the matrix inside all of them. */
+        fun startOf(place: SpacePlace, now: KiteMatrix): KiteMatrix = if (place.levels == 0) now else before[before.size - place.levels]
+
+        fun open(box: LayoutBox, matrix: KiteMatrix) { boxes += box; before += matrix }
+
+        fun close(): KiteMatrix { boxes.removeAt(boxes.lastIndex); return before.removeAt(before.lastIndex) }
+    }
+
     /**
      * [box]'s `transform` in the display space of [page], y down, about its `transform-origin`
-     * in its border box, both on the sides of the page also in vertical writing (#28). Null without a transform.
+     * in its border box, both on the sides of the page also in vertical writing (#28). [holders] are the boxes with a
+     * transform around it, outermost first. Null without a transform.
      */
-    private fun displayTransform(page: PageRender, box: LayoutBox): SpacePlace? {
+    private fun displayTransform(page: PageRender, box: LayoutBox, holders: List<LayoutBox>): SpacePlace? {
         if (box.style.transform == null) return null
         val rect = placeOf(page, box).rect
         val w = rect.right - rect.left
         val h = rect.top - rect.bottom
         val (ox, oy) = box.style.transformOrigin
-        return placed(page, box.style, box, box.decoRank, w, h, rect.left + ox.resolve(w), displayHeight - rect.top + oy.resolve(h))
+        return placed(page, box.style, holders, w, h, rect.left + ox.resolve(w), displayHeight - rect.top + oy.resolve(h))
     }
 
     /**
-     * The `transform` of [style], a box or a picture at [rank] with its origin at ([x], [y]). The boxes around it that keep
+     * The `transform` of [style], a box or a picture with its origin at ([x], [y]). The boxes of [holders] that keep
      * it in their space with `transform-style: preserve-3d` turn it with them, so it starts where their space
      * does, and it shows also when they stand on their edge or hide their back (CSS Transforms 2, 5).
      */
-    private fun placed(page: PageRender, style: ComputedStyle, self: LayoutBox?, rank: Int, w: Double, h: Double, x: Double, y: Double): SpacePlace {
+    private fun placed(page: PageRender, style: ComputedStyle, holders: List<LayoutBox>, w: Double, h: Double, x: Double, y: Double): SpacePlace {
         val functions = style.transform.orEmpty()
         // The boxes that keep it in their space, innermost first.
         val around = ArrayList<LayoutBox>()
         if (style.transformsAround.isNotEmpty() && !(style.transformsAround + functions).all { it.isFlat }) {
             var inner = style
-            for (box in transformedBoxes(page, rank).asReversed()) {
-                if (box === self) continue
+            for (box in holders.asReversed()) {
                 if (inner.transformsAround.isEmpty()) break
                 around += box
                 inner = box.style
@@ -3506,13 +3520,13 @@ public class EpubPage internal constructor(
         page.effectBoxes.filter { it.style.transform != null && rank >= it.decoRank && rank <= it.lastRank }.sortedBy { it.decoRank }
 
     /** The `transform` of a picture of a line with its content box at ([left], [top]), in display space, about the origin in its border box, or null without one. */
-    private fun lineTransform(page: PageRender, rank: Int, im: PlacedImage, left: Double, top: Double): SpacePlace? {
+    private fun lineTransform(page: PageRender, im: PlacedImage, holders: List<LayoutBox>, left: Double, top: Double): SpacePlace? {
         val style = im.moved ?: return null
         val inset = imageInset(style).let { PageSides.of(modeOf(page), it.blockStart, it.blockEnd, it.inlineStart, it.inlineEnd) }
         val w = im.width + inset.left + inset.right
         val h = im.height + inset.top + inset.bottom
         val (ox, oy) = style.transformOrigin
-        return placed(page, style, null, rank, w, h, left - inset.left + ox.resolve(w), top - inset.top + oy.resolve(h))
+        return placed(page, style, holders, w, h, left - inset.left + ox.resolve(w), top - inset.top + oy.resolve(h))
     }
 
     /** [m], a matrix of the display space with y down, as the same motion of the page space with y up. */
@@ -3529,7 +3543,8 @@ public class EpubPage internal constructor(
     private fun displayTransformsAt(page: PageRender, rank: Int): List<KiteMatrix> {
         val moved = arrayListOf(KiteMatrix.IDENTITY)
         // An inner box moves first, inside the space its outer box then moves.
-        for (box in transformedBoxes(page, rank)) moved += displayTransform(page, box)?.let { moved[moved.size - 1 - it.levels].concat(it.matrix) } ?: moved.last()
+        val holders = transformedBoxes(page, rank)
+        for ((i, box) in holders.withIndex()) moved += displayTransform(page, box, holders.subList(0, i))?.let { moved[moved.size - 1 - it.levels].concat(it.matrix) } ?: moved.last()
         return moved
     }
 
@@ -3538,7 +3553,7 @@ public class EpubPage internal constructor(
         val im = image?.takeIf { it.moved != null } ?: return displayTransformAt(page, line.paintRank)
         val around = displayTransformsAt(page, line.paintRank)
         val rect = inlineImageRect(page, line, im)
-        val own = lineTransform(page, line.paintRank, im, rect.left, rect.bottom) ?: return around.last()
+        val own = lineTransform(page, im, transformedBoxes(page, line.paintRank), rect.left, rect.bottom) ?: return around.last()
         return around[around.size - 1 - own.levels].concat(own.matrix)
     }
 

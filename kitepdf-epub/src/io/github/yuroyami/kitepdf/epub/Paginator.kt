@@ -284,18 +284,25 @@ internal object Paginator {
                 u.line?.let { if (u.holdsInner) withInner(it, pageLines, pageImages) else pageLines.add(it) }
                 u.image?.let(pageImages::add)
             }
+            val pageDeco = deco.filter(::shows)
+            val ranks = (pageLines.map { it.paintRank } + pageImages.map { it.contentRank } + pageDeco.map { it.decoRank }).toIntArray().also { it.sort() }
+            // An effect also reaches what its box holds on a page that the box itself is not on.
+            fun holds(b: LayoutBox): Boolean {
+                val at = ranks.asList().binarySearch(b.decoRank).let { if (it < 0) -it - 1 else it }
+                return at < ranks.size && ranks[at] <= b.lastRank
+            }
             PageRender(
                 startY = start,
                 lines = pageLines,
                 images = pageImages,
-                decoBoxes = deco.filter(::shows),
+                decoBoxes = pageDeco,
                 pageWidth = pageWidth, pageHeight = pageHeight, margin = margin,
                 vertical = vertical,
                 verticalLr = verticalLr,
                 linkBoxes = links.filter(::shows),
                 // An embed is on the pages that its own units landed on (#41).
                 embedBoxes = embeds.filter { e -> us.any { it.owner === e || e in it.chain } },
-                effectBoxes = effects.filter(::shows),
+                effectBoxes = effects.filter { shows(it) || holds(it) },
                 hitBoxes = hitBoxes?.filter(::shows).orEmpty(),
                 canvasBox = canvasBox,
             )

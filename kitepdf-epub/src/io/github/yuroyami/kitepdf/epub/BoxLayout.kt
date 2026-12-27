@@ -426,7 +426,7 @@ internal class BoxLayout(
         // A positioned box is the containing block for its out-of-flow
         // descendants, so it opens one and fills it in once its size is known.
         private val savedCb = currentCb
-        private val ownCb = if (s.position != CssPosition.STATIC) AbsContainingBlock() else null
+        private val ownCb = if (s.holdsAbsolute) AbsContainingBlock() else null
         private val bL = s.borderLeft.effective
         private val contentW: Double
         private val contentLeft: Double
@@ -867,7 +867,7 @@ internal class BoxLayout(
     private fun needsHeight(b: LayoutBox): Boolean {
         if (b !is BlockBox) return false
         val s = b.style
-        val asks = s.display == Display.FLEX || s.display == Display.GRID || b.children.any(::sharesHeight) || s.position != CssPosition.STATIC &&
+        val asks = s.display == Display.FLEX || s.display == Display.GRID || b.children.any(::sharesHeight) || s.holdsAbsolute &&
             b.children.any { it !is TextBlockBox && (it.style.position == CssPosition.ABSOLUTE || it.style.position == CssPosition.FIXED) }
         if (!asks) return false
         return provisional || roomForMore()
