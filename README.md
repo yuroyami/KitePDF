@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="art/kitepdf-feature-graphic.png">
-    <img src="art/kitepdf-feature-graphic-light.png" width="100%" alt="KitePDF, a pure Kotlin document engine for Kotlin Multiplatform. It reads, creates, edits and renders PDF, EPUB 2 and 3, CBZ, SVG and XPS or OpenXPS in Compose Multiplatform, saves one format as another, runs JavaScript, and plays EPUB 3 audio and video.">
+    <source media="(prefers-color-scheme: dark)" srcset="art/readme/hero-dark.svg">
+    <img src="art/readme/hero-light.svg" width="100%" alt="KitePDF for Kotlin Multiplatform: Android, iOS, JVM, JS, Wasm, macOS, Windows and Linux. The stripes of a planet are lines of text. Its ring carries a PDF, an EPUB book, a CBZ comic, an SVG drawing and an XPS document.">
   </picture>
 </p>
 
@@ -29,7 +29,8 @@
 </p>
 
 <p align="center">
-  <b><a href="https://yuroyami.github.io/KitePDF/">Documentation</a></b> · a guide for each task, plus the generated API reference.
+  <b><a href="https://yuroyami.github.io/KitePDF/">Documentation</a></b><br>
+  A guide for each task, plus the generated API reference.
 </p>
 
 <p align="center">
