@@ -242,13 +242,19 @@ internal class BoxLayout(
         /** The same for a picture, which fills the page where the height around it is unknown, as a cover does in most readers. */
         fun resolvePicture(style: ComputedStyle, width: Double): ComputedStyle = if (picture == null) style.within(width) else style.placedIn(width, picture)
 
-        fun same(other: HeightBase): Boolean = this === other || (height != null && height == other.height && picture == other.picture)
+        /** Whether a share of a height is `auto`. */
+        val unknown: Boolean get() = this !== PAGE && height == null
+
+        fun same(other: HeightBase): Boolean = this === other || (this !== PAGE && other !== PAGE && height == other.height && picture == other.picture)
 
         companion object {
             val PAGE = HeightBase(null)
             val AUTO = HeightBase(null)
 
             fun of(height: Double?): HeightBase = if (height == null) AUTO else HeightBase(height)
+
+            /** In an item whose content counts from no height: a picture keeps to [own], the height that the style gives the item, and does not cover what follows. */
+            fun ofItem(own: Double?): HeightBase = if (own == null) AUTO else HeightBase(null, own)
 
             /** In a cell [height] high whose style gives it [own]: a picture keeps to that, and other boxes fill the row, as in browsers. */
             fun ofCell(height: Double, own: Double?): HeightBase = HeightBase(height, own ?: height)
@@ -1674,7 +1680,7 @@ internal class BoxLayout(
     private fun flexColumn(box: BlockBox, items: List<FlexItem>, contentLeft: Double, contentW: Double, contentTop: Double, definiteHeight: Double?, least: Double): Double {
         val fs = box.style.flex
         // A height that comes only from a `min-height` is none that a share counts from, as in browsers.
-        val open = definiteHeight == null || heightBase === HeightBase.AUTO
+        val open = definiteHeight == null || heightBase.unknown
         for (item in items) {
             val width = columnItemWidth(item, fs, contentW)
             item.again = (definiteHeight != null || (least > 0.0 && item.flex.grow > 0.0)) && needsHeight(item.box)
@@ -1693,7 +1699,7 @@ internal class BoxLayout(
     private fun shareBase(item: FlexItem, contentW: Double, open: Boolean): HeightBase {
         val s = heightBase.resolve(item.box.style, contentW)
         val basis = item.flex.basis
-        if (open && !(basis is FlexBasis.Length && basis.pt > 0.0) && !(basis === FlexBasis.Auto && s.heightPt != null)) return HeightBase.AUTO
+        if (open && !(basis is FlexBasis.Length && basis.pt > 0.0) && !(basis === FlexBasis.Auto && s.heightPt != null)) return HeightBase.ofItem(definiteHeight(s, null))
         val flexed = kotlin.math.abs(item.target - item.hypo) > FLEX_EPSILON
         val own = s.heightPt != null && basis !is FlexBasis.Length && basis !is FlexBasis.Percent
         return HeightBase.of(definiteHeight(s, if (flexed || !own) item.target else item.base))
@@ -3006,7 +3012,7 @@ internal class BoxLayout(
         val s = box.style
         val cols = box.rows.maxOfOrNull { row -> row.cells.maxOfOrNull { it.gridCol + it.colspan } ?: 0 } ?: 0
         val spacing = if (s.borderCollapse) 0.0 else s.borderSpacingPt.coerceAtLeast(0.0)
-        val sides = horizontalInsets(s) + horizontalMargins(box) + spacing * (cols + 1)
+        val sides = horizontalInsets(box) + horizontalMargins(box) + spacing * (cols + 1)
         if (cols == 0) return Needs.NONE.plus(sides)
         val needs = columnNeeds(box, cols, spacing)
         val least = needs.minimum.sum()

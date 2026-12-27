@@ -370,6 +370,9 @@ class GeneratedBoxTest {
         val root = layout("<div style='display:flex;flex-direction:column;height:100pt'><div style='flex:1'>$svg</div><p>two</p></div>")
         fun picture(b: LayoutBox): ImageBox? = b as? ImageBox ?: (b as? BlockBox)?.children?.firstNotNullOfOrNull(::picture)
         assertTrue(picture(root)!!.borderBoxHeight > 50.0, "${picture(root)!!.borderBoxHeight}")
+        // In a column with only a least height the picture keeps to the height of its item, and covers nothing below.
+        val open = layout("<div style='display:flex;flex-direction:column;min-height:100pt'><div style='flex:1;height:60pt'>${svg.replace("max-height", "height")}</div><p>two</p></div>")
+        assertEquals(60.0, picture(open)!!.borderBoxHeight, 0.01)
     }
 
     @Test
@@ -393,6 +396,8 @@ class GeneratedBoxTest {
         val word = layout("<div style='display:grid;grid-template-columns:auto 1fr'><div>aaaaaaaaaa</div><p>b</p></div>").child(0)
         assertEquals(word.child(1).x, half.child(1).x, 0.01, "the column is as wide as the word")
         assertEquals(word.child(0).borderBoxWidth / 2, half.child(0).borderBoxWidth, 0.01)
+        val padded = layout("<div style='margin:0 50pt;display:grid;grid-template-columns:1fr 1fr'><table style='padding:10%'><tr><td>a</td></tr></table><p>b</p></div>").child(0)
+        assertEquals(150.0, padded.child(1).x, 0.01, "a padding in percent makes no column wider")
         // A table never goes below its longest word.
         val table = "<table cellspacing='0' cellpadding='0' style='width:%s'><tr><td>aaaaaaaaaa</td></tr></table>"
         for ((columns, width) in listOf("min-content 1fr" to "100%", "150pt 1fr" to "10%")) {
