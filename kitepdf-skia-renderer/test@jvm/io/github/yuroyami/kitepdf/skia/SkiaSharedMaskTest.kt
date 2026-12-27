@@ -102,12 +102,13 @@ class SkiaSharedMaskTest {
     @Test
     fun a_shared_mask_renders_faster_when_kept() {
         val masked = pdf(400)
-        fun millis(keep: Boolean): Double {
-            skia(masked, keep)
-            return (0 until 3).minOf { val t = System.nanoTime(); skia(masked, keep); (System.nanoTime() - t) / 1e6 }
-        }
-        val kept = millis(true)
-        val again = millis(false)
+        fun millis(keep: Boolean): Double { val t = System.nanoTime(); skia(masked, keep); return (System.nanoTime() - t) / 1e6 }
+        millis(true)
+        millis(false)
+        // The runs alternate, so that a load on the machine falls on both.
+        val runs = (0 until 5).map { millis(true) to millis(false) }
+        val kept = runs.minOf { it.first }
+        val again = runs.minOf { it.second }
         println("[skia-shared-mask] 400 squares: the mask kept $kept ms, rendered for each $again ms")
         assertTrue(kept * 1.5 < again, "the kept mask took $kept ms, a mask for each paint $again ms")
     }
