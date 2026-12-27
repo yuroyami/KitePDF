@@ -134,7 +134,9 @@ internal fun viewerSceneOf(
     content: @Composable () -> Unit,
     block: ViewerScene.() -> Unit,
 ) {
-    EdtImageComposeScene(width = width, height = height, density = Density(1f)) {
+    // These scenes take gestures. Under the default dispatcher a gesture whose timeout ended on the timer thread
+    // raced the next pointer event, which failed now and then with "Already resumed".
+    EdtImageComposeScene(width = width, height = height, density = Density(1f), coroutineContext = TestUiDispatcher) {
         CompositionLocalProvider(LocalLayoutDirection provides direction) { content() }
     }.use { scene ->
         val driver = SceneTestDriver(scene)
