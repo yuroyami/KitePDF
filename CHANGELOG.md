@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [0.16.0] - Unreleased
+## [0.16.0] - 2026-12-27
 
 The JS, Wasm and native code of each library is now one Kotlin Archive (KAR). KitePDF needs Gradle with Kotlin 2.5.0
 or later, or the Kotlin Toolchain 0.15.0 or later. Depend on `kitepdf` and the other names in the README: the artifacts
@@ -139,6 +139,10 @@ of single platforms, such as `kitepdf-iosarm64`, are gone. The `-jvm` and `-andr
 
 ### Fixed
 
+- In a reflowable EPUB chapter, `white-space: nowrap` holds only while its line fits the page content box. A
+  longer line wraps at its spaces as normal text, so a nowrap heading or a nowrap table cell no longer runs off
+  the page or into the next cell. A block with a `width` or a `min-width` larger than its room takes the room. A
+  pre-paginated chapter keeps its layout (#1039).
 - A box with `clear` starts right below the float, without its top margin on top of that, and the margin
   of the last child of a box with a height no longer moves what follows.
 - A new EPUB keeps an ISBN given in `identifiers`. The identifier of the book took its place (#1442).
@@ -306,15 +310,6 @@ of single platforms, such as `kitepdf-iosarm64`, are gone. The `-jvm` and `-andr
     KiteCanvas. The math is now in `Double`, so an anti-aliased edge can differ by one level.
   - A type alias keeps source compatibility only. The ABI of `kitepdf-core` changes, so a library built against
     an earlier KitePDF must be built again.
-
-## [0.15.1]
-
-### Fixed
-
-- In a reflowable EPUB chapter, `white-space: nowrap` holds only while its line fits the page content box. A
-  longer line wraps at its spaces as normal text, so a nowrap heading or a nowrap table cell no longer runs off
-  the page or into the next cell. A block with a `width` or a `min-width` larger than its room takes the room. A
-  pre-paginated chapter keeps its layout (#1039).
 
 ## [0.15.0] - 2026-12-19
 
@@ -4870,7 +4865,8 @@ Other breaking changes:
   editor, encryption, and font handling, callable from `commonMain` and running
   unchanged across Android, iOS, JVM, JS, Wasm, and Kotlin/Native.
 
-[Unreleased]: https://github.com/yuroyami/KitePDF/compare/v0.15.0...HEAD
+[Unreleased]: https://github.com/yuroyami/KitePDF/compare/v0.16.0...HEAD
+[0.16.0]: https://github.com/yuroyami/KitePDF/compare/v0.15.0...v0.16.0
 [0.15.0]: https://github.com/yuroyami/KitePDF/compare/v0.14.0...v0.15.0
 [0.14.0]: https://github.com/yuroyami/KitePDF/compare/v0.13.0...v0.14.0
 [0.13.0]: https://github.com/yuroyami/KitePDF/compare/v0.12.0...v0.13.0

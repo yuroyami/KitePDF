@@ -111,7 +111,7 @@ listed here with where it comes from and its license.
    Copyright WHATWG (Apple, Google, Mozilla, Microsoft), licensed BSD-3-Clause.
 
 10. Unicode Character Database 17
-   Used in: kitepdf-core .../core/text/Bidi.kt; kitepdf-epub .../epub/
+   Used in: kitepdf-epub .../epub/
    GeneralCategory.kt, UnicodeScript.kt, ArabicJoining.kt, BidiMirroring.kt,
    CaseMapping.kt, CombiningClass.kt, Normalizer.kt, FullWidth.kt and
    script/IdnaData.kt.
@@ -142,7 +142,14 @@ listed here with where it comes from and its license.
    lists the origins of its code, among them the Brotli static dictionary of
    google/brotli (Copyright 2013 Google Inc., licensed MIT).
 
-14. HTML named character references
+14. KiteFont
+   Used in: kitepdf-core, as the dependency io.github.yuroyami:kitefont, for
+   TrueType, OpenType and CFF fonts and for the Unicode bidi algorithm.
+   Licensed under the Apache License, Version 2.0. The NOTICE of KiteFont
+   lists the origins of its code, among them HarfBuzz and the Unicode
+   Character Database.
+
+15. HTML named character references
    Used in: kitepdf-core .../core/xml/HtmlEntities.kt
    The 2,125 names of the HTML Standard and the characters they stand for.
    Copyright WHATWG (Apple, Google, Mozilla, Microsoft), licensed under
