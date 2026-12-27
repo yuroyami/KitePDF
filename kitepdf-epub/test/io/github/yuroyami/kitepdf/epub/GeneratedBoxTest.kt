@@ -162,6 +162,10 @@ class GeneratedBoxTest {
         assertAt(listOf(30, 16, 70, 35), "${space}transform:rotateX(45deg)", "transform:translateZ(20pt) rotateX(-45deg)")
         assertAt(listOf(15, 30, 35, 50), "transform:rotateY(60deg);transform-origin:0 0", "transform:translateZ(20pt)")
         assertAt(listOf(33, 30, 52, 50), "${space}transform:rotateY(60deg);transform-origin:0 0", "transform:translateZ(20pt);backface-visibility:hidden")
+        // A box around it that stands on its edge or hides its back shows it all the same.
+        assertAt(listOf(30, 30, 70, 50), "${space}transform:rotateY(90deg)", "transform:rotateY(-90deg)")
+        assertAt(listOf(30, 30, 70, 50), "${space}transform:rotateY(180deg);backface-visibility:hidden", "transform:rotateY(180deg);backface-visibility:hidden")
+        assertAt(emptyList(), "${space}transform:scaleZ(0)", "transform:rotateY(40deg)")
         assertAt(emptyList(), "${space}transform:rotateY(150deg)", "transform:translateZ(20pt);backface-visibility:hidden")
     }
 

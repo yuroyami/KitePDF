@@ -82,16 +82,12 @@ internal fun spaceMatrix(functions: List<CssTransform>, w: Double, h: Double, ox
     return CssMatrixParser.multiply(CssMatrixParser.multiply(moved(1.0), matrixInSpace(functions, w, h)), moved(-1.0))
 }
 
-/**
- * How a box that [own] moves in space shows inside the boxes [around] it, which keep it in their space and which the
- * page shows moved by [shown] (CSS Transforms 2, 5). The canvas is in the plane of those boxes already, so this
- * is the rest of the way. A box that turns its back to the reader shows nothing with [hidesBack]. Null when the boxes
- * around stand on their edge and show nothing.
- */
-internal fun matrixInside(around: DoubleArray, shown: KiteMatrix, own: DoubleArray, hidesBack: Boolean): KiteMatrix? {
-    val space = CssMatrixParser.multiply(around, own)
-    return if (determinant(own) == 0.0 || hidesBack && showsBack(space)) NOWHERE else shown.invert()?.concat(flatten(space))
-}
+/** Whether [m] leaves a box any depth. One without shows nothing (CSS Transforms 1, 3). */
+internal fun hasDepth(m: DoubleArray): Boolean = determinant(m) != 0.0
+
+/** What the page shows of [space]: nothing without [depth], or with [hidesBack] of a box that turns its back to the reader. */
+internal fun onPage(space: DoubleArray, depth: Boolean, hidesBack: Boolean): KiteMatrix =
+    if (!depth || hidesBack && showsBack(space)) NOWHERE else flatten(space)
 
 /** Shows nothing. */
 private val NOWHERE = KiteMatrix(0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
@@ -99,19 +95,14 @@ private val NOWHERE = KiteMatrix(0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
 /**
  * The matrix of [functions] with its origin at ([ox], [oy]), in the space of the box, y down: the
  * point p goes to origin + f1(f2(... (p - origin))), since the functions apply right to left. A box that turns its
- * back to the reader shows nothing with [hidesBack], `backface-visibility: hidden` (CSS Transforms 2, 10). It turns
- * with the boxes [around] it that keep it in their space. [oz] is how far the origin stands before the page.
+ * back to the reader shows nothing with [hidesBack], `backface-visibility: hidden` (CSS Transforms 2, 10). [oz] is
+ * how far the origin stands before the page.
  */
-internal fun transformMatrix(functions: List<CssTransform>, w: Double, h: Double, ox: Double, oy: Double, hidesBack: Boolean = false, around: List<CssTransform> = emptyList(), oz: Double = 0.0): KiteMatrix {
+internal fun transformMatrix(functions: List<CssTransform>, w: Double, h: Double, ox: Double, oy: Double, hidesBack: Boolean = false, oz: Double = 0.0): KiteMatrix {
     var m = KiteMatrix.IDENTITY
-    if (hidesBack && around.isNotEmpty() && showsBack(matrixInSpace(around + functions, w, h))) m = NOWHERE
-    else if (functions.all { it.isFlat }) for (f in functions) m = m.concat(f.matrix(w, h))
+    if (functions.all { it.isFlat }) for (f in functions) m = m.concat(f.matrix(w, h))
     // The functions of space work together: one can turn back what another turned out of the page.
-    else {
-        val space = spaceMatrix(functions, w, h, 0.0, 0.0, oz)
-        // A box without depth or on its edge shows nothing (CSS Transforms 1, 3).
-        m = if (determinant(space) == 0.0 || hidesBack && around.isEmpty() && showsBack(space)) NOWHERE else flatten(space)
-    }
+    else m = spaceMatrix(functions, w, h, 0.0, 0.0, oz).let { onPage(it, hasDepth(it), hidesBack) }
     return KiteMatrix.translation(ox, oy).concat(m).concat(KiteMatrix.translation(-ox, -oy))
 }
 

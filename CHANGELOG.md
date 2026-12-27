@@ -12,7 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A Tibetan mark that the font splits into two parts stands under the mark before it again, not on the letter (#1474).
 - A line of a book breaks at a `<wbr>` (#1472).
 - A `translateZ()` in a `preserve-3d` box moves it, the depth of `transform-origin` counts, and a box scaled to no
-  depth draws nothing (#1472).
+  depth draws nothing. The back of a card shows when the card itself hides its own (#1472).
 - `clientWidth` and `clientHeight` in the scripts of a book leave the borders out (#1472).
 
 ## [0.16.0] - 2026-12-27
