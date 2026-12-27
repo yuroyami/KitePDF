@@ -17,10 +17,10 @@ import kotlin.random.Random
  *
  * [cryptEntries] is pasted into the dictionary: `/CF`, `/StmF`, `/StrF` and `/EFF`.
  */
-internal class EncryptedPdf(private val v: Int, private val r: Int, private val cryptEntries: String, password: ByteArray = ByteArray(0)) {
+internal class EncryptedPdf(private val v: Int, private val r: Int, private val cryptEntries: String, password: ByteArray = ByteArray(0), hasId: Boolean = true) {
 
     private val v5: PdfDictionary? = if (r == 6) Encryptor.createV5(password, "owner".encodeToByteArray(), -4, true, Random(SEED)) else null
-    private val id = ByteArray(16) { it.toByte() }
+    private val id = ByteArray(if (hasId) 16 else 0) { it.toByte() }
     private val o = ByteArray(32) { (it * 7).toByte() }
     private val key: ByteArray = if (r == 6) Random(SEED).nextBytes(32) else {
         var digest = Md5.hash(pad(password) + o + byteArrayOf(-4, -1, -1, -1) + id)
@@ -87,7 +87,7 @@ internal class EncryptedPdf(private val v: Int, private val r: Int, private val 
         val xref = buf.size()
         w("xref\n0 ${offsets.size + 1}\n0000000000 65535 f \n")
         for (off in offsets) w("${off.toString().padStart(10, '0')} 00000 n \n")
-        w("trailer\n<< /Size ${offsets.size + 1} /Root 1 0 R $info /Encrypt ${offsets.size} 0 R /ID [<${hex(id)}> <${hex(id)}>] >>\nstartxref\n$xref\n%%EOF\n")
+        w("trailer\n<< /Size ${offsets.size + 1} /Root 1 0 R $info /Encrypt ${offsets.size} 0 R ${if (id.isEmpty()) "" else "/ID [<${hex(id)}> <${hex(id)}>]"} >>\nstartxref\n$xref\n%%EOF\n")
         return buf.toByteArray()
     }
 

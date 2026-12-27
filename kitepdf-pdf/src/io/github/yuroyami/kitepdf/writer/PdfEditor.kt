@@ -2150,7 +2150,7 @@ public class PdfEditor internal constructor(
     }
 
     private fun incrementalSave(sink: KiteByteSink) {
-        val firstId = firstId()
+        val firstId = firstId(keepsKey = base.trailer["Encrypt"] != null)
         val out = SaveOutput(sink, firstId.bytes)
         out.append(base.fileSource())
         if (staged.isEmpty() && trailerOverrides.isEmpty()) return
@@ -2194,11 +2194,12 @@ public class PdfEditor internal constructor(
 
     /**
      * The first string of the `/ID`, which an update keeps: the file key of an encrypted document is made from it (ISO
-     * 32000-1, 14.4; #738). A file without one gets the MD5 of its bytes.
+     * 32000-1, 14.4; #738). A file without one gets the MD5 of its bytes, or an empty string when the save [keepsKey],
+     * because the key was made without one.
      */
-    private fun firstId(): PdfString =
+    private fun firstId(keepsKey: Boolean): PdfString =
         ((base.trailer["ID"] as? io.github.yuroyami.kitepdf.core.parser.PdfArray)?.getOrNull(0) as? PdfString)
-            ?: PdfString(SaveOutput({ _, _, _ -> }, ByteArray(0)).also { it.append(base.fileSource()) }.digest())
+            ?: if (keepsKey) PdfString(ByteArray(0)) else PdfString(SaveOutput({ _, _, _ -> }, ByteArray(0)).also { it.append(base.fileSource()) }.digest())
 
     /* ─── xref + trailer ─────────────────────────────────────────────────── */
 
@@ -2276,7 +2277,7 @@ public class PdfEditor internal constructor(
         val remap = HashMap<Long, Long>(ordered.size)
         ordered.forEachIndexed { i, old -> remap[old] = (i + 1).toLong() }
         val rewrite = Rewrite(ordered, remap, encryption, options)
-        val firstId = if (encryption?.newId == true) null else firstId()
+        val firstId = if (encryption?.newId == true) null else firstId(keepsKey = encryption != null)
         val out = SaveOutput(sink, firstId?.bytes ?: ByteArray(0))
         if (options.useObjectStreams) writeWithObjectStreams(rewrite, out, firstId) else writeWithClassicXref(rewrite, out, firstId)
     }
@@ -2387,7 +2388,7 @@ public class PdfEditor internal constructor(
 
     /** The `/ID` of a rewrite: a new one when the key is new, else the first string kept (ISO 32000-1, 14.4). */
     private fun rewriteId(encryption: Encryption?, contents: ByteArray): io.github.yuroyami.kitepdf.core.parser.PdfArray =
-        if (encryption?.newId == true) DocumentId.generate(contents) else DocumentId.updated(base.trailer["ID"], { base.fileBytes }, contents)
+        if (encryption?.newId == true) DocumentId.generate(contents) else DocumentId.updated(firstId(keepsKey = encryption != null), contents)
 
     /** The `/ID` of the file in [out]: [firstId] kept, or without one two new strings, for a new key. */
     private fun rewriteId(firstId: PdfString?, out: SaveOutput) =

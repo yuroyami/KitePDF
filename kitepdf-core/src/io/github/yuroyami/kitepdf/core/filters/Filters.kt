@@ -186,7 +186,10 @@ public object FilterChain {
      */
     @KiteRawApi
     public fun decodeTo(stream: PdfStream, sink: KiteByteSink): Boolean {
-        val (names, params) = chainOf(stream.dict)
+        val (names, params) = runCatching { chainOf(stream.dict) }.getOrElse { e ->
+            kiteWarn { "filter: a stream has no filter that can be read: ${e.message}" }
+            return false
+        }
         // /Crypt says how the stream was encrypted, which its raw bytes no longer are.
         val steps = names.indices.filter { names[it] != "Crypt" }
         val name = steps.singleOrNull()?.takeIf { (params[it]?.getInt("Predictor") ?: 1L) == 1L }?.let(names::get)
@@ -216,7 +219,11 @@ public object FilterChain {
         if (writer.written > MAX_SALVAGE || writer.written > 0 && stream.rawSource().size > MAX_SALVAGE) return false
         val open = runCatching { unwrap(stream) }.getOrNull()
         // A filter of an image stays, as in decode, so only the damage of the byte filters counts.
-        val bytes = if (open != null && open.predictor == null && open.filters.isEmpty()) open.bytes else decode(stream)
+        val bytes = if (open != null && open.predictor == null && open.filters.isEmpty()) open.bytes
+            else runCatching { decode(stream) }.getOrElse { e ->
+                kiteWarn { "filter: a stream has no more bytes that can be read: ${e.message}" }
+                return false
+            }
         if (bytes.size > writer.written) writer.write(bytes, writer.written.toInt(), bytes.size - writer.written.toInt())
         return open != null
     }

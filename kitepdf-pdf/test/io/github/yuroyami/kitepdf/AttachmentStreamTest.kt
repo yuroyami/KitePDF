@@ -241,4 +241,19 @@ class AttachmentStreamTest {
         size = 1000
         assertFailsWith<io.github.yuroyami.kitepdf.core.PdfFormatException> { editor.saveIncremental { _, _, _ -> } }
     }
+
+    @Test
+    fun a_file_that_no_filter_reads_says_that_it_is_not_complete() {
+        for ((raw, entries) in listOf(
+            byteArrayOf(1, 2, 3, 4) to "/Filter /FlateDecode", ByteArray(0) to "/Filter /FlateDecode",
+            byteArrayOf(1, 2, 3, 4) to "/Filter /FooDecode", byteArrayOf(1, 2, 3, 4) to "/Filter /DCTDecode", byteArrayOf(1, 2, 3, 4) to "/Filter (x)",
+        )) {
+            val attachment = PdfDocument.open(pdf(raw, entries)).attachments.single()
+            val (written, copy) = attachment.copied()
+            assertFalse(copy.isComplete, "$entries ${raw.size}")
+            assertContentEquals(attachment.bytes, written, "$entries ${raw.size}")
+        }
+        // What the sink throws still reaches the caller.
+        assertFailsWith<IllegalStateException> { PdfDocument.open(pdf(file, "")).attachments.single().writeTo { _, _, _ -> error("full") } }
+    }
 }

@@ -7,6 +7,7 @@ import io.github.yuroyami.kitepdf.core.compression.Zlib
 import io.github.yuroyami.kitepdf.core.filters.FilterChain
 import io.github.yuroyami.kitepdf.core.parser.PdfStream
 import io.github.yuroyami.kitepdf.writer.PdfEditor
+import io.github.yuroyami.kitepdf.writer.PdfSaveOptions
 import io.github.yuroyami.kitepdf.writer.StandardFont
 import kotlin.random.Random
 import kotlin.test.AfterTest
@@ -71,6 +72,23 @@ class CryptFilterTest {
         for ((v, r) in listOf(1 to 2, 2 to 3)) {
             val pdf = EncryptedPdf(v, r, "")
             assertReads("V$v", pdf.build(EncryptedPdf.onePage + contents(pdf.rc4(4, page)) + "<< /Title <${EncryptedPdf.hex(pdf.rc4(5, title))}> >>", info = "/Info 5 0 R"))
+        }
+    }
+
+    /** The key of a file without an `/ID` is made from an empty one, which each save has to keep. */
+    @Test
+    fun an_encrypted_file_without_an_id_opens_after_each_save() {
+        val pdf = EncryptedPdf(4, 4, "/CF << /StdCF << /CFM /AESV2 >> >> /StmF /StdCF /StrF /StdCF", hasId = false)
+        val bytes = pdf.build(EncryptedPdf.onePage + contents(pdf.aes(4, page)))
+        val saves = mapOf<String, (PdfEditor) -> ByteArray>(
+            "incremental" to { it.setInfo(title = "New"); it.saveIncremental() }, "rewritten" to { it.saveRewritten() },
+            "with object streams" to { it.saveRewritten(PdfSaveOptions(useObjectStreams = true)) }, "linearized" to { it.saveLinearized() },
+            "in clear" to { it.saveRewritten(PdfSaveOptions(keepEncryption = false)) },
+        )
+        for ((what, save) in saves) {
+            val saved = save(PdfDocument.open(bytes).edit(Random(2)))
+            assertTrue("PAGE1" in PdfDocument.open(saved).pages[0].extractText(), what)
+            assertTrue("PAGE1" in PdfDocument.open(PdfDocument.open(saved).edit(Random(3)).saveRewritten()).pages[0].extractText(), "$what, saved again")
         }
     }
 
