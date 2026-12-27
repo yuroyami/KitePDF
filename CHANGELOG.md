@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- A Tibetan mark that the font splits into two parts stands under the mark before it again, not on the letter (#1474).
+
 ## [0.16.0] - 2026-12-27
 
 The JS, Wasm and native code of each library is now one Kotlin Archive (KAR). KitePDF needs Gradle with Kotlin 2.5.0

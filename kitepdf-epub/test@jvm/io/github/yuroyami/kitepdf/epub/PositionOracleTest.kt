@@ -42,6 +42,8 @@ class PositionOracleTest {
             "NotoSerifHebrew-Regular.otf" to listOf("\u05D0\u05D5\u05EA", "\u05D0\u05D5\u05B9\u05EA", "\u05E7\u05D5\u05DC", "\u05D9\u05E8\u05D5\u05BC\u05E9\u05C1\u05B8\u05DC\u05B7\u05B4\u05DD"),
             "NotoSerifArmenian-Regular.otf" to listOf("\u0566\u057B"),
             "NotoSansSundanese-Regular.otf" to listOf("\u1B83\u1BA4\u1B98", "\u1B9E\u1BA5\u1B94\u1BAA"),
+            // The last mark splits into two parts, and the first stands under the mark before it (#1474).
+            "NotoSerifTibetan-Regular.otf" to listOf("\u0F43\u0F92\u0F77", "\u0F40\u0F92\u0F77", "\u0F43\u0F77"),
             "NotoSerif-Regular.otf" to listOf("AVATAR", "Te\u0301", "e\u0302\u0301Y."),
         )
         for ((name, words) in cases) {
@@ -102,6 +104,7 @@ class PositionOracleTest {
             "NotoSansTaiTham" to (0x1A20..0x1A4C) + (0x1A55..0x1A75), "NotoSansSundanese" to (0x1B80..0x1BAD).toList(), "NotoSansKharoshthi" to (0x10A10..0x10A35) + (0x10A01..0x10A0F),
             "NotoSansElymaic" to (0x10FE0..0x10FF6).toList(), "NotoSansOldSogdian" to (0x10F00..0x10F27).toList(), "NotoSerifAhom" to (0x11700..0x1171A) + (0x1171D..0x1172B),
             "NotoSansSaurashtra" to (0xA882..0xA8B3) + (0xA8B4..0xA8C4), "NotoSansJavanese" to (0xA98F..0xA9B2) + (0xA9B3..0xA9C0), "NotoSansBalinese" to (0x1B13..0x1B33) + (0x1B34..0x1B44),
+            "NotoSerifTibetan" to (0xF40..0xF6C) + (0xF71..0xF84) + (0xF90..0xFBC),
         )
         val failures = ArrayList<String>()
         var total = 0

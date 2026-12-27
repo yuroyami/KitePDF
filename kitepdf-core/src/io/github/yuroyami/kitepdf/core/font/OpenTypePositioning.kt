@@ -125,8 +125,11 @@ public class OpenTypePositioning private constructor(private val gpos: GposTable
             EngineGlyph(g.gid, i, isMark = g.isMark, ignorable = if (g.ignorable) EngineGlyph.Ignorable.OTHER else null).also { e ->
                 val mark = gdef.classOf(e) == Gdef.MARK
                 when {
+                    // A mark on no letter ends the marks of the ligature. The numbers after it count the parts of a mark
+                    // that a multiple substitution split, and such parts attach as free marks do (#1474).
+                    mark && g.component == 0 -> if (!g.ignorable) onLigature = false
                     // A ligature of marks alone stays on the letter of its first mark.
-                    mark -> if (g.component > 0 && onLigature) e.setLigatureComponent(id, g.component)
+                    mark -> if (onLigature) e.setLigatureComponent(id, g.component)
                     g.components > 1 -> { e.setLigature(++id, g.components); onLigature = true; part = 0 }
                     g.ignorable -> {}
                     else -> {
