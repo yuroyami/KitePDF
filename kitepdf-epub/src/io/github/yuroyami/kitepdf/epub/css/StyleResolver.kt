@@ -528,7 +528,8 @@ internal class StyleResolver(
      * no rule with a usable `content:` applies. The pseudo's style inherits
      * from its originating element ([elementStyle]), per spec. A `url()` content
      * value makes the rule inert, as do `none`/`normal`; `counter()` and
-     * `counters()` print the counters in scope (#934).
+     * `counters()` print the counters in scope (#934). The text can be empty, as that of a line or a
+     * bullet that a book draws with `content: ""` is (#1470).
      */
     fun computePseudo(
         el: KiteXmlNode.Element,
@@ -555,7 +556,7 @@ internal class StyleResolver(
         val style = build(elementStyle, ordered.filter { it.first != "content" }, custom)
         // The pseudo-element is the element's first or last child, so its counters run there (#934).
         countersOf(null, listOf(el) + ancestors, ordered, scopeRoot = el)
-        val content = generate(parts, el, ancestors, style.quotes).takeIf { it.isNotEmpty() } ?: return null
+        val content = generate(parts, el, ancestors, style.quotes)
         return PseudoContent(style, content, firstLine?.let { build(it, ordered.filter { (p, _) -> p != "content" }, custom) })
     }
 

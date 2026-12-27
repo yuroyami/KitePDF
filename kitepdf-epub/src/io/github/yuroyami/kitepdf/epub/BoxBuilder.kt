@@ -254,8 +254,9 @@ internal class BoxBuilder(
         private fun injectPseudo(side: PseudoSide) {
             if (isRoot || anonymous) return
             val pc = resolver.computePseudo(el, ancestors, style, side, inl.firstLineOf(style)) ?: return
-            if (pc.style.display == Display.BLOCK || pc.style.display == Display.FLEX || pc.style.display == Display.GRID) land(pc.style, listOf(pseudoBlock(pc)))
-            else inl.appendGenerated(pc, style)
+            val isItem = pc.text.isEmpty() && (style.display == Display.FLEX || style.display == Display.GRID)
+            if (isItem || pc.style.display == Display.BLOCK || pc.style.display == Display.FLEX || pc.style.display == Display.GRID) land(pc.style, listOf(pseudoBlock(pc)))
+            else appendPseudo(pc, style, inl)
         }
 
         /** Places [child]. A block or list-item element comes back as the frame that builds it. */
@@ -601,6 +602,7 @@ internal class BoxBuilder(
 
     /** A synthetic block child holding a `display:block` pseudo's content. */
     private fun pseudoBlock(pc: PseudoContent): BlockBox {
+        if (pc.text.isEmpty()) return BlockBox(pc.style, emptyList())
         val run = InlineRun(
             text = pc.text, fontSizePt = pc.style.fontSizePt,
             bold = pc.style.bold, fontWeight = pc.style.fontWeight, italic = pc.style.italic, family = pc.style.fontFamily,
@@ -927,11 +929,14 @@ internal class BoxBuilder(
     /** Whether the inline-block [el] holds nothing and still takes room, by its size, its padding or a border (CSS 2.1, 10.3.9 and 10.6.6). */
     private fun isEmptyBox(el: KiteXmlNode.Element, ancestors: List<KiteXmlNode.Element>, style: ComputedStyle): Boolean {
         for (c in el.children) if (c is KiteXmlNode.Element || (c is KiteXmlNode.Text && !c.text.all(::isAsciiWhitespace))) return false
+        return takesRoom(style) && !resolver.mayGenerate(el, ancestors)
+    }
+
+    private fun takesRoom(style: ComputedStyle): Boolean {
         val sizes = listOf(style.widthPt, style.heightPt, style.minWidthPt, style.minHeightPt)
         val around = listOf(style.paddingTopPt, style.paddingRightPt, style.paddingBottomPt, style.paddingLeftPt) +
             listOf(style.borderTop, style.borderRight, style.borderBottom, style.borderLeft).map { it.effective }
-        if (sizes.none { it != null && it > 0.0 } && around.none { it > 0.0 }) return false
-        return !resolver.mayGenerate(el, ancestors)
+        return sizes.any { it != null && it > 0.0 } || around.any { it > 0.0 }
     }
 
     private fun processInline(
@@ -1129,7 +1134,12 @@ internal class BoxBuilder(
 
     /** Generated content inside an inline element: text on its line, or a box that leaves the line when it floats (#1192). */
     private fun appendPseudo(pc: PseudoContent, outer: ComputedStyle, inl: Inline) {
-        if (pc.style.outOfFlow) inl.addAsides(listOf(pseudoBlock(pc))) else inl.appendGenerated(pc, outer)
+        when {
+            pc.style.outOfFlow -> inl.addAsides(listOf(pseudoBlock(pc)))
+            pc.text.isNotEmpty() || pc.style.display == Display.INLINE -> inl.appendGenerated(pc, outer)
+            pc.style.display == Display.INLINE_BLOCK && !inl.inBox && (takesRoom(pc.style) || pc.style.marginLeftPt != 0.0 || pc.style.marginRightPt != 0.0) ->
+                inl.addBlock(pseudoBlock(pc), outer)
+        }
     }
 
     /** Puts [boxes] of an element of [cs] inside an inline element: in its text when they leave the flow, else between the blocks. */
@@ -1401,7 +1411,36 @@ internal class BoxBuilder(
             return true
         }
 
-        fun endFrame() { frame = frame?.parent }
+        fun endFrame() {
+            anchor()
+            frame = frame?.parent
+        }
+
+        /**
+         * Gives the elements that have had nothing yet a place in the text, for the sides beside it, when what comes
+         * next is no letter: their end, white space or a line break (#1470).
+         */
+        private fun anchor() {
+            val inner = frame?.takeIf { it.isFresh } ?: return
+            if (generateSequence(inner) { it.parent }.takeWhile { it.isFresh }.none { it.hasSides }) return
+            if (pendingSpace && blockHasContent && !lastWasBreak) {
+                runs.add(pendingSpaceRun ?: makeRun(" ", inner.box.style))
+                spaceStands = true
+            }
+            pendingSpace = false
+            fun place(run: InlineRun) = run.copy(anchor = true, backgroundColor = null)
+            runs.add(place(makeRun("", inner.box.style)).let { it.copy(firstLine = it.firstLine?.let(::place)) })
+            begun()
+        }
+
+        /** The elements around the text at hand have something in it. */
+        private fun begun() {
+            var f = frame
+            while (f != null && f.isFresh) { f.isFresh = false; f = f.parent }
+        }
+
+        // Whether the last white space is a run already, with no text after it, so that more of it collapses into that.
+        private var spaceStands = false
 
         /** The text up to here is a block of its own: the elements around it go on in the text after it, and have started with or without text before it. */
         fun splitFrames() {
@@ -1505,7 +1544,7 @@ internal class BoxBuilder(
             speech = other.speech
         }
 
-        fun hasContent() = runs.any { it.text.isNotEmpty() || it.hardBreak }
+        fun hasContent() = runs.any { it.text.isNotEmpty() || it.hardBreak || it.anchor }
 
         fun take(): List<InlineRun> {
             val r = runs; splitFrames(); runs = ArrayList(); reset(); return r
@@ -1514,7 +1553,7 @@ internal class BoxBuilder(
         fun reset() {
             marks.clear()
             runs = ArrayList(); pendingSpace = false; pendingSpaceRun = null; blockHasContent = false; lastWasBreak = false
-            pendingBreak = false; lastCp = 0
+            pendingBreak = false; lastCp = 0; spaceStands = false
         }
 
         /**
@@ -1533,6 +1572,8 @@ internal class BoxBuilder(
 
         fun addBreak(clear: CssClear = CssClear.NONE) {
             letter?.done = true
+            anchor()
+            spaceStands = false
             runs.add(InlineRun("", fontSizePt = 0.0, hardBreak = true, clear = clear))
             pendingSpace = false; lastWasBreak = true; lastCp = 0
         }
@@ -1542,7 +1583,8 @@ internal class BoxBuilder(
             if (pendingSpace && blockHasContent && !lastWasBreak) {
                 runs.add(pendingSpaceRun ?: makeRun(" ", style))
             }
-            pendingSpace = false; lastWasBreak = false; blockHasContent = true; lastCp = 0
+            begun()
+            pendingSpace = false; spaceStands = false; lastWasBreak = false; blockHasContent = true; lastCp = 0
             letter?.done = true
             runs.add(makeRun("\uFFFC", style).let { it.copy(math = math, firstLine = null, ids = if (id.isNullOrBlank()) it.ids else it.ids + id) })
         }
@@ -1552,7 +1594,8 @@ internal class BoxBuilder(
             if (pendingSpace && blockHasContent && !lastWasBreak) {
                 runs.add(pendingSpaceRun ?: makeRun(" ", style))
             }
-            pendingSpace = false; lastWasBreak = false; blockHasContent = true; lastCp = 0
+            begun()
+            pendingSpace = false; spaceStands = false; lastWasBreak = false; blockHasContent = true; lastCp = 0
             letter?.done = true
             runs.add(makeRun("￼", style).copy(block = box, firstLine = null))
         }
@@ -1565,7 +1608,8 @@ internal class BoxBuilder(
             if (pendingSpace && blockHasContent && !lastWasBreak) {
                 runs.add(pendingSpaceRun ?: makeRun(" ", style))
             }
-            pendingSpace = false; lastWasBreak = false; blockHasContent = true; lastCp = 0
+            begun()
+            pendingSpace = false; spaceStands = false; lastWasBreak = false; blockHasContent = true; lastCp = 0
             letter?.done = true
             runs.add(
                 makeRun("￼", style).copy(
@@ -1586,7 +1630,8 @@ internal class BoxBuilder(
                     origins?.add(origin + (places?.get(at) ?: at), count)
                 }
                 runs.add(makeRun(text, style, origins))
-                blockHasContent = true; pendingSpace = false; lastWasBreak = false
+                begun()
+                spaceStands = false; blockHasContent = true; pendingSpace = false; lastWasBreak = false
                 return
             }
             val b = StringBuilder(raw.length)
@@ -1598,6 +1643,8 @@ internal class BoxBuilder(
                 at += charCount(cp)
                 if (collapsible(cp)) {
                     if (b.isEmpty()) runs.lastOrNull()?.aside?.spaceAfter = true
+                    if (b.isEmpty()) anchor()
+                    if (spaceStands) continue
                     if (!pendingSpace) { pendingSpaceRun = makeRun(" ", style); pendingBreak = false }
                     pendingSpace = true
                     if (cp == '\n'.code || cp == '\r'.code) pendingBreak = true
@@ -1608,7 +1655,7 @@ internal class BoxBuilder(
                     lastCp = cp
                     // Word boundary BEFORE consuming pendingSpace: capitalize needs it,
                     // and it must survive across appendText calls (runs split mid-word).
-                    val boundary = pendingSpace || !blockHasContent || lastWasBreak
+                    val boundary = pendingSpace || spaceStands || !blockHasContent || lastWasBreak
                     if (pendingSpace && blockHasContent && !lastWasBreak) {
                         // A space between two elements paints with the element that holds
                         // it, so it needs a run of its own only when its lines or background
@@ -1618,7 +1665,8 @@ internal class BoxBuilder(
                         if (b.isEmpty() && space != null && !samePaint(space, makeRun("", style))) runs.add(space)
                         else { b.append(' '); origins?.add(-1, 1) }
                     }
-                    pendingSpace = false; lastWasBreak = false
+                    pendingSpace = false; lastWasBreak = false; spaceStands = false
+                    begun()
                     if (cp == CAPITAL_SIGMA && style.textTransform == TextTransform.LOWERCASE) sigmas.add(b.length)
                     val shown = transform(cp, style.textTransform, style.fullWidth, boundary, style.language)
                     b.append(shown); blockHasContent = true

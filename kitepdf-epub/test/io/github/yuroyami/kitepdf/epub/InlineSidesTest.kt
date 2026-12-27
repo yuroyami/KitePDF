@@ -18,7 +18,7 @@ class InlineSidesTest {
     private class Placed(val texts: Map<String, Double>, val boxes: List<PlacedRun>, val lines: List<PositionedLine>)
 
     private fun place(html: String, width: Double = 300.0, dir: String = "ltr"): Placed {
-        val root = BoxBuilder(StyleResolver(CssParser.parse("body, p, div { margin: 0; line-height: 15pt }", Origin.AUTHOR), 12.0, width, refHeightPt = 500.0)) { it }
+        val root = BoxBuilder(StyleResolver(CssParser.parse("body, p, div { margin: 0; line-height: 15pt } .gap::before { content: ''; margin-right: 12pt }", Origin.AUTHOR), 12.0, width, refHeightPt = 500.0)) { it }
             .build(HtmlParser.parse("<body><div dir='$dir'>$html</div></body>"))
         BoxLayout(maxImageHeight = 10_000.0).layout(root, width)
         val lines = ArrayList<PositionedLine>()
@@ -108,6 +108,62 @@ class InlineSidesTest {
         // Without the property an element has each side once.
         check("<p><span style='CLONE;-webkit-box-decoration-break:slice'>three four five six</span></p>", 60.0, "three 10.75@0, four 37.72@0, five 0@1, six 21.66@1",
             0.0 to 57.72, 0.0 to 46.41)
+    }
+
+    /** An element without a letter where it starts has its sides all the same (#1470). */
+    @Test
+    fun an_element_takes_room_without_text_too() {
+        fun pad(more: String = "") = "<span style='background:lime;padding:0 8pt;$more'>"
+        fun check(html: String, texts: String, vararg boxes: Triple<Int, Double, Double>, width: Double = 300.0, dir: String = "ltr") {
+            val placed = place("<p>$html</p>", width, dir)
+            assertEquals(texts.substringAfterLast('@', "0").toInt() + 1, placed.lines.size, "lines of $html")
+            for (w in texts.split(", ").filter { it.isNotBlank() }) {
+                val (text, x, line) = w.split(' ', '@')
+                val run = placed.lines[line.toInt()].runs.firstOrNull { r -> r.glyphs.isNotEmpty() && r.glyphs.joinToString("") { it.text }.trim().trimEnd('\u05D0', '\u05D1') == text }
+                assertEquals(x.toDouble(), (run ?: error("no $text on line $line of $dir $html in ${placed.lines.map { l -> l.runs.map { r -> r.glyphs.joinToString("") { it.text } to r.x } }}")).x, 0.06, "$text of $html")
+            }
+            val found = placed.lines.flatMapIndexed { l, line -> line.runs.filter { it.box != null }.map { Triple(l, it.x, it.x + it.paintWidth) } }
+            assertEquals(boxes.map { it.first }, found.map { it.first }, "$found of $html")
+            for ((w, b) in boxes.zip(found)) { assertEquals(w.second, b.second, 0.06, "left in $html"); assertEquals(w.third, b.third, 0.06, "right in $html") }
+        }
+        check("ab${pad()}</span>cd", "ab 0@0, cd 27.32@0", Triple(0, 11.33, 27.32))
+        check("ab${pad("margin:0 6pt")}</span>cd", "ab 0@0, cd 39.32@0", Triple(0, 17.33, 33.32))
+        check("${pad()}</span>", "", Triple(0, 0.0, 16.0))
+        for (html in listOf("ab ${pad()}</span> cd", "ab ${pad()}</span>cd")) check(html, "ab 0@0, cd 30.32@0", Triple(0, 14.33, 30.32))
+        check("ab${pad()} </span>cd", "ab 0@0, cd 30.32@0", Triple(0, 11.33, 30.32))
+        check("ab ${pad()}</span>", "ab 0@0", Triple(0, 11.33, 27.32))
+        check("${pad()}</span> cd", "cd 15.98@0", Triple(0, 0.0, 16.0))
+        check("${pad()} cd</span>ef", "cd 7.99@0, ef 27.32@0", Triple(0, 0.0, 27.32))
+        check("ab${pad()}<b style='margin:0 3pt'></b></span>cd", "ab 0@0, cd 33.32@0", Triple(0, 11.33, 33.32))
+        check("ab${pad()}<b style='padding:0 3pt;background:aqua'></b>cd</span>ef", "ab 0@0, cd 25.32@0, ef 44.65@0", Triple(0, 11.33, 44.65), Triple(0, 19.33, 25.33))
+        // Generated content without text, as a book makes a gap or a bullet.
+        check("ab<span class='gap'>cd</span>", "ab 0@0, cd 23.33@0")
+        // The start side is on the line that the element starts on.
+        check("ab${pad()}<br/>cd</span>ef", "ab 0@0, cd 0@1, ef 19.32@1", Triple(0, 11.33, 19.33), Triple(1, 0.0, 19.33))
+        check("${pad()}<br/>cd</span>ef", "cd 0@1, ef 19.32@1", Triple(0, 0.0, 8.0), Triple(1, 0.0, 19.33))
+        check("ab${pad("-webkit-box-decoration-break:clone")}<br/>cd</span>ef", "ab 0@0, cd 7.99@1, ef 27.32@1", Triple(0, 11.33, 27.33), Triple(1, 0.0, 27.33))
+        check("abcd${pad()} efgh</span>", "abcd 0@0, efgh 0@1", Triple(0, 22.65, 30.65), Triple(1, 0.0, 29.32), width = 40.0)
+        for (html in listOf("abcd ${pad()}</span>efgh", "abcd${pad()}</span> efgh")) check(html, "abcd 0@0, efgh 0@1", Triple(0, 22.65, 38.65), width = 40.0)
+        // From right to left, and in text of that direction.
+        // The two Hebrew letters are 12 points wide here, as the font has none; the order is Chromium's.
+        val turned = "${pad("padding:0 8pt 0 4pt")}</span>"
+        check("\u05D0\u05D1${turned}cd", "cd 24@0", Triple(0, 12.0, 24.0), dir = "ltr")
+        check("\u05D0\u05D1${turned}cd", "cd 276.67@0", Triple(0, 264.67, 276.67), dir = "rtl")
+        check("cd${turned}\u05D0\u05D1", "cd 0@0", Triple(0, 23.33, 35.33), dir = "ltr")
+        check("cd${turned}\u05D0\u05D1", "cd 288.67@0", Triple(0, 276.67, 288.67), dir = "rtl")
+        check("\u05D0\u05D1${turned}", "", Triple(0, 12.0, 24.0), dir = "ltr")
+        check("\u05D0\u05D1${turned}", "", Triple(0, 276.0, 288.0), dir = "rtl")
+        check("${turned}\u05D0\u05D1", "", Triple(0, 12.0, 24.0), dir = "ltr")
+        check("${turned}\u05D0\u05D1", "", Triple(0, 288.0, 300.0), dir = "rtl")
+        check("cd${turned}", "cd 288.67@0", Triple(0, 276.67, 288.67), dir = "rtl")
+        check("${turned}cd", "cd 288.67@0", Triple(0, 276.67, 288.67), dir = "rtl")
+        check("\u05D0\u05D1 ${turned} cd", "cd 273.67@0", Triple(0, 261.67, 273.67), dir = "rtl")
+        check("cd ${turned} \u05D0\u05D1", "cd 0@0", Triple(0, 26.33, 38.33), dir = "ltr")
+        // In an inline-block.
+        check("<b style='display:inline-block'>${pad()}</span></b><i style='font-style:normal'>cd</i>", "cd 15.98@0", Triple(0, 0.0, 16.0), Triple(0, 0.0, 16.0))
+        // An element without sides takes none, and makes no line.
+        check("ab<span style='background:lime'></span>cd", "abcd 0@0")
+        assertEquals(0, place("<p><span style='background:lime;padding:3pt 0'></span></p>").lines.size)
     }
 
     @Test

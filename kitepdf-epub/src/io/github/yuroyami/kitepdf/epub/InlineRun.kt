@@ -80,11 +80,19 @@ internal class InlineFrame(
     /** False when the element goes on after a block inside it. */
     var ends: Boolean = true
 
+    /** True until something of the element is in the text. */
+    var isFresh: Boolean = starts
+
+    /** Whether the element takes room beside its text, which it does without text too. */
+    val hasSides: Boolean = box.style.let { s -> s.boxBefore != 0.0 || s.boxAfter != 0.0 || s.percents?.keys.orEmpty().any { it in SIDE_SHARES } }
+
     /** Whether the first text of this part has the start side before it, and the last one the end side after it. */
     val hasStart: Boolean get() = starts || box.style.sidesOnEachLine
     val hasEnd: Boolean get() = ends || box.style.sidesOnEachLine
 
     companion object {
+        private val SIDE_SHARES = setOf("margin-left", "margin-right", "padding-left", "padding-right")
+
         /** Whether an inline element of [style] is one. */
         fun of(style: ComputedStyle): Boolean = style.backgroundColor != null ||
             style.marginLeftPt != 0.0 || style.marginRightPt != 0.0 ||
@@ -258,6 +266,11 @@ internal data class InlineRun(
      * (`unicode-bidi`), outermost first (#932). Each scope is one element, by identity.
      */
     val bidi: List<BidiScope> = emptyList(),
+    /**
+     * True for a place in [frame] without text, which its sides stand beside: an element that is empty, or that
+     * begins with white space or a line break, has no letter of its own there (#1470). The [text] is empty.
+     */
+    val anchor: Boolean = false,
     /** The alpha of [color] (#1231). */
     val colorAlpha: Double = 1.0,
     /** False for `visibility: hidden`: the run keeps its room and paints nothing (CSS 2.1, 11.2; #1197). */

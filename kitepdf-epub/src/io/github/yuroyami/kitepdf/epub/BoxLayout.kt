@@ -3029,7 +3029,7 @@ internal class BoxLayout(
      */
     private fun bidiLevels(runs: List<InlineRun>, baseLevel: Int): List<IntArray>? {
         if (baseLevel == 0 && runs.none { it.picture == null && reorders(it.text) || it.bidi.isNotEmpty() }) return null
-        val out = runs.map { IntArray(if (it.picture != null) 1 else it.text.length) { baseLevel } }
+        val out = runs.map { IntArray(if (it.picture != null || it.anchor) 1 else it.text.length) { baseLevel } }
         val cps = ArrayList<Int>()
         val owners = ArrayList<Long>()
         fun resolve() {
@@ -3073,6 +3073,8 @@ internal class BoxLayout(
             }
         }
         resolve()
+        // A place without text goes with the text after it, as in Chromium.
+        for (r in runs.indices.reversed()) if (runs[r].anchor && r < runs.lastIndex) out[r + 1].firstOrNull()?.let { out[r][0] = it }
         return out
     }
 
@@ -3378,6 +3380,8 @@ internal class BoxLayout(
         var opens: List<BoxSide> = emptyList(), var closes: List<BoxSide> = emptyList(),
         // The inline element the cell belongs to, when it has a size or a place of its own (#1204, #1213).
         val span: InlineSpan? = null,
+        // A place without text, which the sides of an element stand beside (#1470).
+        val anchor: Boolean = false,
         // An inline-block that holds blocks (cp = U+FFFC), laid out as its own block formatting
         // context, and where its margin box, or a picture's, stands around its baseline (#840).
         val block: BlockBox? = null,
@@ -3711,6 +3715,16 @@ internal class BoxLayout(
                 continue
             }
             if (run.hardBreak) { endWord(); tokens.add(Token.Break(run.clear)); continue }
+            if (run.anchor) {
+                val cell = Cell(
+                    WORD_JOINER, 0.0, run.fontSizePt, fontSpec(run.family, run.bold, run.italic), run.ink, raiseOf(run.span, run.box?.style ?: style), null,
+                    href = run.href, ids = run.ids, element = run.element, visible = run.visible, span = run.span, box = run.box, frame = run.frame,
+                    level = levelsOfRun?.get(0) ?: 0, anchor = true,
+                )
+                // Between two letters it does not part the word. After a space it can stay on the line without what follows.
+                if (word.isEmpty()) tokens.add(Token.Word(listOf(cell), 0.0)) else word.add(cell)
+                continue
+            }
             // Inline image: one unbreakable single-cell token, sized from CSS
             // width/height (or the HTML attributes, both already in points),
             // else the intrinsic pixel size at 0.75pt/px, capped to the
@@ -4033,7 +4047,7 @@ internal class BoxLayout(
         if (runs.none { it.frame != null }) return emptyMap()
         val out = HashMap<InlineFrame, IntRange>()
         for ((r, run) in runs.withIndex()) {
-            if (run.aside != null || run.hardBreak || run.text.all { it.code < 0x80 && it.isWhitespace() }) continue
+            if (run.aside != null || run.hardBreak || !run.anchor && run.text.all { it.code < 0x80 && it.isWhitespace() }) continue
             var f = run.frame
             while (f != null) { out[f] = (out[f]?.first ?: r)..r; f = f.parent }
         }
@@ -4149,8 +4163,8 @@ internal class BoxLayout(
      * paint, link and ruby group shape together.
      */
     private fun shapeWord(cells: MutableList<Cell>, language: String?) {
-        val face = cells.firstOrNull()?.face ?: return
-        if (cells.any { it.face !== face }) return
+        val face = cells.firstOrNull { !it.anchor }?.face ?: return
+        if (cells.any { it.face !== face && !it.anchor }) return
         // A font without GSUB still has its syllables reordered, as HarfBuzz reorders them.
         val gsub = face.gsub ?: OpenTypeGsub.EMPTY
         val cps = IntArray(cells.size) { cells[it].cp }
@@ -4181,7 +4195,7 @@ internal class BoxLayout(
 
     /** Cells that GSUB may join: a ligature never spans a change of paint, link or ruby group. */
     private fun shapesWith(a: Cell, b: Cell): Boolean =
-        samePaint(a, b) && a.frame === b.frame && a.href == b.href && a.speech === b.speech && a.ids === b.ids && a.rubyGroup == b.rubyGroup
+        !a.anchor && !b.anchor && samePaint(a, b) && a.frame === b.frame && a.href == b.href && a.speech === b.speech && a.ids === b.ids && a.rubyGroup == b.rubyGroup
 
     /**
      * Appends the cells of the shaped [glyphs] of [run] to [out]. A glyph that still stands for
@@ -4337,6 +4351,11 @@ internal class BoxLayout(
             toOpen = going.toList()
         }
         fun commit(end: KiteLineEnd) {
+            // The space at the end of a line goes away before an element without text too.
+            if (!preserve && line.lastOrNull()?.anchor == true) {
+                val at = line.indexOfLast { !it.anchor }
+                if (at >= 0 && isGap(line[at].cp) && line[at].src < 0) line.removeAt(at)
+            }
             closeSides()
             endLine(lines.size, line)
             lines.add(line); ends?.add(end)
@@ -4434,7 +4453,9 @@ internal class BoxLayout(
                         // The line may be a wider one now.
                         w = width()
                     }
-                    if (lineW + leading + w - hang <= lineAvail() + FIT_SLACK || whole) {
+                    // An element without text fits when it does so without the space before it, which goes away if the line ends there.
+                    val fits = lineW + leading + w - hang <= lineAvail() + FIT_SLACK || cells.all { it.anchor } && lineW + w <= lineAvail() + FIT_SLACK
+                    if (fits || whole) {
                         if (dropsIn(t, cells, leading)) continue
                         if (line.isNotEmpty() && space > 0.0) { line.addAll(spaces); lineW += space }
                         line.addAll(cells); lineW += w
@@ -5008,6 +5029,15 @@ internal class BoxLayout(
                 i++
                 continue
             }
+            if (c.anchor) {
+                out.add(PlacedRun(
+                    emptyList(), x + c.padBefore + offsetOf(c.span, containingWidth).first, c.fontSize, c.spec, c.color.color, c.shift, null,
+                    href = c.href, ids = c.ids, visible = c.visible, paintWidth = 0.0, element = c.element, opens = c.opens, closes = c.closes,
+                ))
+                x += c.padBefore + c.padAfter
+                i++
+                continue
+            }
             if (c.rubyGroup != openGroup) closeGroup(x)
             if (c.rubyGroup >= 0 && openGroup < 0) { openGroup = c.rubyGroup; groupStart = x; groupCell = c }
             x += c.padBefore
@@ -5043,7 +5073,7 @@ internal class BoxLayout(
             fun cutBefore(k: Int): Boolean = glyphs.isNotEmpty() && textCuts.isNotEmpty() && cells[k - 1].src >= 0 && cells[k].src >= 0 &&
                 textCuts.any { (cells[k - 1].src < it) != (cells[k].src < it) }
             // An image cell always ends a text run, even when glued to a word (#99).
-            while (i < cells.size && !isGap(cells[i].cp) && !cells[i].isImage && cells[i].math == null && cells[i].combined == null && cells[i].rubyGroup == c.rubyGroup &&
+            while (i < cells.size && !isGap(cells[i].cp) && !cells[i].isImage && !cells[i].anchor && cells[i].math == null && cells[i].combined == null && cells[i].rubyGroup == c.rubyGroup &&
                 cells[i].href == c.href && cells[i].speech === c.speech && cells[i].ids === c.ids && cells[i].element === c.element &&
                 samePaint(cells[i], c) && cells[i].orientation == c.orientation && !cutBefore(i) &&
                 (glyphs.isEmpty() || cells[i].opens.isEmpty() && cells[i - 1].closes.isEmpty())
@@ -5388,6 +5418,7 @@ internal class BoxLayout(
         val CJK_HYPHENS = setOf(0x301C, 0x30A0) // 〜 ゠
         // What may stand between two letters of a word that hyphenates: the apostrophes, which the
         // French, Italian and Ukrainian patterns know, and the joiners of the Indic scripts (#618).
+        const val WORD_JOINER = 0x2060
         val WORD_JOINERS = setOf(0x0027, 0x2019, 0x200C, 0x200D)
         // JIS X 4051 no-break-after set: an opener binds to what follows it.
         val CJK_OPENERS = setOf(
