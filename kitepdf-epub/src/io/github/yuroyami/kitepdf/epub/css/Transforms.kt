@@ -82,15 +82,17 @@ private val NOWHERE = KiteMatrix(0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
 /**
  * The matrix of [functions] with its origin at ([ox], [oy]), in the space of the box, y down: the
  * point p goes to origin + f1(f2(... (p - origin))), since the functions apply right to left. A box that turns its
- * back to the reader shows nothing with [hidesBack], `backface-visibility: hidden` (CSS Transforms 2, 10).
+ * back to the reader shows nothing with [hidesBack], `backface-visibility: hidden` (CSS Transforms 2, 10). It turns
+ * with the boxes [around] it that keep it in their space.
  */
-internal fun transformMatrix(functions: List<CssTransform>, w: Double, h: Double, ox: Double, oy: Double, hidesBack: Boolean = false): KiteMatrix {
+internal fun transformMatrix(functions: List<CssTransform>, w: Double, h: Double, ox: Double, oy: Double, hidesBack: Boolean = false, around: List<CssTransform> = emptyList()): KiteMatrix {
     var m = KiteMatrix.IDENTITY
-    if (functions.all { it.isFlat }) for (f in functions) m = m.concat(f.matrix(w, h))
+    if (hidesBack && around.isNotEmpty() && showsBack(matrixInSpace(around + functions, w, h))) m = NOWHERE
+    else if (functions.all { it.isFlat }) for (f in functions) m = m.concat(f.matrix(w, h))
     // The functions of space work together: one can turn back what another turned out of the page.
     else {
         val space = matrixInSpace(functions, w, h)
-        m = if (hidesBack && showsBack(space)) NOWHERE else flatten(space)
+        m = if (hidesBack && around.isEmpty() && showsBack(space)) NOWHERE else flatten(space)
     }
     return KiteMatrix.translation(ox, oy).concat(m).concat(KiteMatrix.translation(-ox, -oy))
 }

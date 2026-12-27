@@ -171,6 +171,11 @@ of single platforms, such as `kitepdf-iosarm64`, are gone. The `-jvm` and `-andr
 - `box-decoration-break: clone` gives each line of an inline element both of its sides (#1469).
 - An inline element without text, or one that begins with a space or a line break, takes the room of its
   sides, and generated content with `content: ""` makes its rule, bullet or bar (#1470).
+- A `height` in percent is that of the box around, and `auto` in a box without a height. It was that of the page in every box,
+  so `::before{height:100%}` made a line as high as the page.
+- A page break that a book asks for on a block without text, such as an empty `<div>` or an `<hr>`, breaks the page.
+- The clearfixes of web pages, `::after{content:"."; height:0}` and `::after{content:" "; display:table}`, add no line.
+- A box in a `transform-style: preserve-3d` parent hides its back as it turns with the parent, so a turned card shows its other face.
 - A drawing in a Kindle book keeps its shape, its opacity and its size in `em` (#1442).
 - A float or an absolute box after a line break stands on the line after it, also with no text before the break (#1465).
 - The margin, border and padding of an inline element, such as a label or a key, take room in its line, and its border paints (#1466).

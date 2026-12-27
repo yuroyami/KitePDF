@@ -228,7 +228,8 @@ internal object Paginator {
                     if (u.bottom > curStart + pageContentHeight || u.columnStart) curStart = startOf(u, u, forced = false, closed = curStart)
                     cur.add(u)
                 }
-                forcedBefore -> { page(startOf(u, u, forced = true, closed = cur.maxOf { it.bottom }), emptyList()); cur.add(u) }
+                // No page holds only blocks that show nothing.
+                forcedBefore && cur.any { !it.isBlank } -> { page(startOf(u, u, forced = true, closed = cur.maxOf { it.bottom }), emptyList()); cur.add(u) }
                 u.bottom > curStart + pageContentHeight -> {
                     val readerStart = cur.indexOfLast { it.line?.readerPageStart == true }
                     val pull = pullback(u, cur, pageContentHeight).let {
@@ -431,6 +432,9 @@ internal object Paginator {
         /** This unit starts page-tall columns, so its page starts at its top (#34). */
         var columnStart = false
 
+        /** A block that shows nothing, which fills no page of its own. */
+        var isBlank = false
+
         /** The place of the unit down the pages. */
         var place = 0
 
@@ -451,7 +455,12 @@ internal object Paginator {
                 // An HTML object's document shows over its whole box, so the box is one unit, as
                 // an image is, and its fallback stays on the page it starts (#41).
                 if (box.embed != null) out.add(Unit_(box.y, box.bottom, null, null, box, 0, 1, chain))
+                val held = out.size
                 for (c in box.children) gatherUnits(c, chain, out, pageHeight)
+                // A block without text still breaks the page where the book asks for it.
+                if (out.size == held && (box.style.breakBefore || box.style.breakAfter)) {
+                    out.add(Unit_(box.y, box.y, null, null, box, 0, 1, chain).also { it.isBlank = !decorated(box) })
+                }
             }
             is TableBox -> for (r in box.rows) for (cell in r.cells) gatherUnits(cell, chain + r, out, pageHeight)
             is TableRowBox -> {}

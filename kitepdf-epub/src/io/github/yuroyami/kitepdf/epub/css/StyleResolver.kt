@@ -1512,6 +1512,7 @@ internal class StyleResolver(
             }
             "box-decoration-break", "-webkit-box-decoration-break" -> b.sidesOnEachLine = v.trim().lowercase() == "clone"
             "backface-visibility", "-webkit-backface-visibility" -> b.hidesBack = v.trim().lowercase() == "hidden"
+            "transform-style", "-webkit-transform-style" -> b.keepsSpace = v.trim().lowercase() == "preserve-3d"
             "object-fit" -> b.objectFit = when (v.trim().lowercase()) {
                 "contain" -> ObjectFit.CONTAIN; "cover" -> ObjectFit.COVER; else -> ObjectFit.FILL
             }
@@ -1681,6 +1682,7 @@ internal class StyleResolver(
             "overflow", "overflow-x", "overflow-y" -> dst.clipsOverflow = src.clipsOverflow
             "box-decoration-break", "-webkit-box-decoration-break" -> dst.sidesOnEachLine = src.sidesOnEachLine
             "backface-visibility", "-webkit-backface-visibility" -> dst.hidesBack = src.hidesBack
+            "transform-style", "-webkit-transform-style" -> dst.keepsSpace = src.keepsSpace
             "object-fit" -> dst.objectFit = src.objectFit
             "table-layout" -> dst.tableLayoutFixed = src.tableLayoutFixed
             "flex-direction" -> dst.flex = dst.flex.copy(direction = src.flex.direction)
@@ -2126,6 +2128,7 @@ internal class StyleResolver(
         var objectFit = ObjectFit.FILL // not inherited
         var sidesOnEachLine = false // not inherited
         var hidesBack = false // not inherited
+        var keepsSpace = false // not inherited
         var writingMode = parent.writingMode // inherited
         var textTransform = parent.textTransform // inherited
         var fullWidth = parent.fullWidth // inherited
@@ -2209,7 +2212,7 @@ internal class StyleResolver(
             }
             breakBefore = s.breakBefore; breakAfter = s.breakAfter; breakInsideAvoid = s.breakInsideAvoid
             position = s.position; leftPt = s.leftPt; topPt = s.topPt; rightPt = s.rightPt; bottomPt = s.bottomPt
-            objectFit = s.objectFit; sidesOnEachLine = s.sidesOnEachLine; hidesBack = s.hidesBack; cssFloat = s.cssFloat; clear = s.clear; tableLayoutFixed = s.tableLayoutFixed
+            objectFit = s.objectFit; sidesOnEachLine = s.sidesOnEachLine; hidesBack = s.hidesBack; keepsSpace = s.keepsSpace; cssFloat = s.cssFloat; clear = s.clear; tableLayoutFixed = s.tableLayoutFixed
             zIndex = s.zIndex; opacity = s.opacity; clipsOverflow = s.clipsOverflow; radii = s.radii; shadows = s.shadows
             val layers = s.backgroundLayers
             bgImages = layers.map { it.image }
@@ -2255,6 +2258,8 @@ internal class StyleResolver(
             val lineThrough = if (ownLineThrough) own else parent.lineThrough.takeIf { inherits }
             // An overline switches sides with a vertical underline that moves to the right (3.4).
             val overline = if (ownOverline) own.copy(position = underlinePosition) else parent.overline.takeIf { inherits }
+            // A box that is cut or faded as one is flat, whatever it says (CSS Transforms 2, 5.1).
+            val around = if (parent.keepsSpace && !parent.clipsOverflow && parent.opacity >= 1.0) parent.transformsAround + parent.transform.orEmpty() else emptyList()
             return ComputedStyle(
                 display,
                 fontSizePt, bold, italic, fontFamily, color, if (backgroundCurrent) ink.takeIf { it.alpha > 0.0 } else backgroundColor,
@@ -2285,7 +2290,7 @@ internal class StyleResolver(
                     }
                 },
                 // The properties of their own come first (CSS Transforms 2, 9).
-                (listOfNotNull(translate, rotate, scale) + transform.orEmpty()).ifEmpty { null }, transformOrigin,
+                (listOfNotNull(translate, rotate, scale) + transform.orEmpty()).ifEmpty { if (hidesBack && around.isNotEmpty()) emptyList() else null }, transformOrigin,
                 flex, grid,
                 Columns(
                     count = columnCount, width = columnWidth,
@@ -2317,6 +2322,8 @@ internal class StyleResolver(
                 language = language,
                 customProperties = custom,
                 flow = principalMode,
+                keepsSpace = keepsSpace,
+                transformsAround = around,
                 borderBox = if (borderBox) BorderBoxSizes(widthPt, minWidthPt, maxWidthPt, heightPt, minHeightPt, maxHeightPt) else null,
                 colorAlpha = colorAlpha,
                 marginTopAuto = marginTopAuto,

@@ -254,9 +254,9 @@ internal class BoxBuilder(
         private fun injectPseudo(side: PseudoSide) {
             if (isRoot || anonymous) return
             val pc = resolver.computePseudo(el, ancestors, style, side, inl.firstLineOf(style)) ?: return
-            val isItem = pc.text.isEmpty() && (style.display == Display.FLEX || style.display == Display.GRID)
-            if (isItem || pc.style.display == Display.BLOCK || pc.style.display == Display.FLEX || pc.style.display == Display.GRID) land(pc.style, listOf(pseudoBlock(pc)))
-            else appendPseudo(pc, style, inl)
+            val isItem = pc.text.isEmpty() && pc.style.display != Display.NONE && (style.display == Display.FLEX || style.display == Display.GRID)
+            if (isItem || pc.style.display in BLOCK_LEVEL) land(pc.style, listOf(pseudoBlock(pc)))
+            else appendPseudo(pc, style, inl, null)
         }
 
         /** Places [child]. A block or list-item element comes back as the frame that builds it. */
@@ -605,9 +605,13 @@ internal class BoxBuilder(
     /** A canvas's size in points: its `width` or `height` in CSS pixels, at 0.75 point each. */
     private fun canvasSizePt(drawing: KiteXmlNode.Element, name: String): Double? = drawing.attrs[name]?.toDoubleOrNull()?.times(0.75)
 
+    /** The displays of generated content that has a block of its own. */
+    private val BLOCK_LEVEL = setOf(Display.BLOCK, Display.FLEX, Display.GRID, Display.TABLE, Display.LIST_ITEM)
+
     /** A synthetic block child holding a `display:block` pseudo's content. */
     private fun pseudoBlock(pc: PseudoContent): BlockBox {
-        if (pc.text.isEmpty()) return BlockBox(pc.style, emptyList())
+        // A table of white space has no row, as in the clearfix of many books.
+        if (pc.text.isEmpty() || pc.style.display == Display.TABLE && pc.text.isBlank()) return BlockBox(pc.style, emptyList())
         val run = InlineRun(
             text = pc.text, fontSizePt = pc.style.fontSizePt,
             bold = pc.style.bold, fontWeight = pc.style.fontWeight, italic = pc.style.italic, family = pc.style.fontFamily,
@@ -996,7 +1000,7 @@ internal class BoxBuilder(
             if (el.tag == "ruby") { processRuby(el, style, ancestors, inl, anchorSink, hoist, parentSem); return }
             // Inline generated content flows with the element's own runs (a
             // block-display pseudo inside an inline element is treated inline).
-            resolver.computePseudo(el, ancestors, style, PseudoSide.BEFORE, inl.firstLineOf(style))?.let { appendPseudo(it, style, inl) }
+            resolver.computePseudo(el, ancestors, style, PseudoSide.BEFORE, inl.firstLineOf(style))?.let { appendPseudo(it, style, inl, hoist) }
             val childAncestors = listOf(el) + ancestors
             var ownText = 0
             for (child in el.children) when (child) {
@@ -1020,7 +1024,7 @@ internal class BoxBuilder(
                     }
                 }
             }
-            resolver.computePseudo(el, ancestors, style, PseudoSide.AFTER, inl.firstLineOf(style))?.let { appendPseudo(it, style, inl) }
+            resolver.computePseudo(el, ancestors, style, PseudoSide.AFTER, inl.firstLineOf(style))?.let { appendPseudo(it, style, inl, hoist) }
         } finally {
             if (framed) inl.endFrame()
             if (atom != null) inl.endBox(outerBox)
@@ -1140,12 +1144,13 @@ internal class BoxBuilder(
     }
 
     /** Generated content inside an inline element: text on its line, or a box that leaves the line when it floats (#1192). */
-    private fun appendPseudo(pc: PseudoContent, outer: ComputedStyle, inl: Inline) {
+    private fun appendPseudo(pc: PseudoContent, outer: ComputedStyle, inl: Inline, hoist: ((List<LayoutBox>) -> Unit)?) {
         when {
             pc.style.outOfFlow -> inl.addAsides(listOf(pseudoBlock(pc)))
             pc.text.isNotEmpty() || pc.style.display == Display.INLINE -> inl.appendGenerated(pc, outer)
             pc.style.display == Display.INLINE_BLOCK && !inl.inBox && (takesRoom(pc.style) || pc.style.marginLeftPt != 0.0 || pc.style.marginRightPt != 0.0) ->
-                inl.addBlock(pseudoBlock(pc), outer)
+                inl.addBlock(linked(listOf(pseudoBlock(pc)), inl).single() as BlockBox, outer)
+            hoist != null && !inl.inBox && pc.style.display in BLOCK_LEVEL && takesRoom(pc.style) -> land(pc.style, listOf(pseudoBlock(pc)), inl, hoist)
         }
     }
 
@@ -1419,8 +1424,15 @@ internal class BoxBuilder(
         }
 
         fun endFrame() {
+            val ended = frame
             anchor()
-            frame = frame?.parent
+            // The element that ends is empty. One around it that has had nothing else goes on.
+            val last = runs.lastOrNull()
+            if (last?.anchor == true && last.opensText && ended?.anchoredAt == runs.lastIndex) {
+                val goesOn = generateSequence(ended.parent) { it.parent }.any { it.anchoredAt == runs.lastIndex && it.hasSides }
+                if (!goesOn) runs[runs.lastIndex] = last.copy(opensText = false, firstLine = last.firstLine?.copy(opensText = false))
+            }
+            frame = ended?.parent
         }
 
         /**
@@ -1435,7 +1447,8 @@ internal class BoxBuilder(
                 spaceStands = true
             }
             pendingSpace = false
-            fun place(run: InlineRun) = run.copy(anchor = true, backgroundColor = null)
+            fun place(run: InlineRun) = run.copy(anchor = true, opensText = true, backgroundColor = null)
+            for (f in generateSequence(inner) { it.parent }.takeWhile { it.isFresh }) f.anchoredAt = runs.size
             runs.add(place(makeRun("", inner.box.style)).let { it.copy(firstLine = it.firstLine?.let(::place)) })
             begun()
         }

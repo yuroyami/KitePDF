@@ -83,6 +83,9 @@ internal class InlineFrame(
     /** True until something of the element is in the text. */
     var isFresh: Boolean = starts
 
+    /** Which run of the text is the place without text that stands for the start of the element, or -1. */
+    var anchoredAt: Int = -1
+
     /** Whether the element takes room beside its text, which it does without text too. */
     val hasSides: Boolean = box.style.let { s -> s.boxBefore != 0.0 || s.boxAfter != 0.0 || s.percents?.keys.orEmpty().any { it in SIDE_SHARES } }
 
@@ -271,6 +274,8 @@ internal data class InlineRun(
      * begins with white space or a line break, has no letter of its own there (#1470). The [text] is empty.
      */
     val anchor: Boolean = false,
+    /** For an [anchor]: an element whose sides stand there goes on, so no line may end between it and the text after it. */
+    val opensText: Boolean = false,
     /** The alpha of [color] (#1231). */
     val colorAlpha: Double = 1.0,
     /** False for `visibility: hidden`: the run keeps its room and paints nothing (CSS 2.1, 11.2; #1197). */

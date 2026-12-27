@@ -393,7 +393,8 @@ internal object CssTransform {
 
     private fun parts(m: KiteMatrix): Parts? {
         val det = m.a * m.d - m.b * m.c
-        if (det == 0.0) return null
+        // Seen from its edge, a turned box is flat but for the rounding.
+        if (abs(det) <= 1e-12 * (m.a * m.a + m.b * m.b + m.c * m.c + m.d * m.d)) return null
         var sx = sqrt(m.a * m.a + m.b * m.b)
         // A matrix that mirrors turns over the axis that it moves least.
         if (det < 0 && m.a < m.d) sx = -sx

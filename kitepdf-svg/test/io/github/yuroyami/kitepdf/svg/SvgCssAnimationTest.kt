@@ -436,6 +436,16 @@ class SvgCssAnimationTest {
         """,
     )
 
+    /** Such a matrix has no parts to mix, though its rounding leaves it a little room, so the two change over half way. Not from Chromium. */
+    @Test
+    fun a_turn_that_ends_on_its_edge_does_not_blow_up_on_the_way() = AnimationChecks.table(
+        """
+        # edge: r:ctm:
+        <style>@keyframes a{from{rotate:20deg}to{rotate:1 1 0 90deg}}#r{animation:a 2s linear}</style><rect id="r" x="20" y="30" width="10" height="40" fill="red" />
+        0.5 = 0.939693 0.34202 -0.34202 0.939693 0 0
+        """,
+    )
+
     @Test
     fun the_transform_properties_and_the_offset_path_place_an_element() = AnimationChecks.table(
         """

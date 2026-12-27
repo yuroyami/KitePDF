@@ -3454,7 +3454,7 @@ public class EpubPage internal constructor(
         val w = rect.right - rect.left
         val h = rect.top - rect.bottom
         val (ox, oy) = box.style.transformOrigin
-        return transformMatrix(functions, w, h, rect.left + ox.resolve(w), displayHeight - rect.top + oy.resolve(h), box.style.hidesBack)
+        return transformMatrix(functions, w, h, rect.left + ox.resolve(w), displayHeight - rect.top + oy.resolve(h), box.style.hidesBack, box.style.transformsAround)
     }
 
     /** The `transform` of a picture of a line with its content box at ([left], [top]), in display space, about the origin in its border box, or null without one. */
@@ -3464,7 +3464,7 @@ public class EpubPage internal constructor(
         val w = im.width + inset.left + inset.right
         val h = im.height + inset.top + inset.bottom
         val (ox, oy) = style.transformOrigin
-        return transformMatrix(style.transform.orEmpty(), w, h, left - inset.left + ox.resolve(w), top - inset.top + oy.resolve(h), style.hidesBack)
+        return transformMatrix(style.transform.orEmpty(), w, h, left - inset.left + ox.resolve(w), top - inset.top + oy.resolve(h), style.hidesBack, style.transformsAround)
     }
 
     /** [m], a matrix of the display space with y down, as the same motion of the page space with y up. */
@@ -4222,10 +4222,12 @@ public class EpubPage internal constructor(
             }
             // The text, the pictures and the formulas of the line (#1206), in their order along it.
             val parts = ArrayList<LinkPart>()
-            for (r in line.runs) if (!r.isAnnotation && r.glyphs.isNotEmpty() && r.visible) {
+            for (r in line.runs) if (!r.isAnnotation && r.visible) {
                 // The padding and the border of a link are in it.
                 val before = if (r.href == null) 0.0 else r.opens.reach({ it.href == r.href }, InlineBox::isLink)
                 val after = if (r.href == null) 0.0 else r.closes.reach({ it.href == r.href }, InlineBox::isLink)
+                // A place without text counts for the sides of the link there.
+                if (r.glyphs.isEmpty() && before + after <= 0.0) continue
                 parts += LinkPart(page.margin + r.x - before, runEnd(page, r) + after, r.href)
             }
             for (m in line.maths) if (m.visible) parts += LinkPart(page.margin + m.x, page.margin + m.x + m.box.width, m.href)
@@ -4509,6 +4511,8 @@ public class EpubPage internal constructor(
                 val own = ArrayList<PositionedLine>()
                 linesOf(b, own)
                 if (aside && own.none { it in shown }) continue
+                // An icon without text parts no words.
+                if (!aside && own.isEmpty() && (b as? BlockBox)?.children?.isEmpty() == true) continue
                 if (rtl) part(maxOf(from, item.x), to, item.before) else part(from, minOf(to, item.x), item.before)
                 val before = out.size
                 // A floated span is part of the paragraph's text, so a drop cap and the letters after it are one word.

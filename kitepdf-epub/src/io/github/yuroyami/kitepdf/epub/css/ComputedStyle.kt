@@ -341,6 +341,10 @@ internal data class ComputedStyle(
     val flow: WritingMode = WritingMode.HORIZONTAL,
     /** The declared sizes under `box-sizing: border-box`, or null under `content-box`. Not inherited. */
     val borderBox: BorderBoxSizes? = null,
+    /** `transform-style: preserve-3d`: the boxes inside turn with this one, front and back. */
+    val keepsSpace: Boolean = false,
+    /** The transforms of the boxes around this one that keep it in their space, outermost first. */
+    val transformsAround: List<CssTransform> = emptyList(),
     /** The alpha of [color] (CSS Color 4, 4.2; #1231). Inherited with it. */
     val colorAlpha: Double = 1.0,
     /** `margin-top: auto` and `margin-bottom: auto`, which only an absolute box reads: they share its free height (CSS 2.1, 10.6.4; #1170). */
