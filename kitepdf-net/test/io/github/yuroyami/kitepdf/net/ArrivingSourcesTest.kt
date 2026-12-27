@@ -12,6 +12,7 @@ import io.ktor.client.engine.mock.respond
 import io.ktor.client.engine.mock.respondError
 import io.ktor.http.HttpStatusCode
 import io.ktor.utils.io.ByteChannel
+import io.ktor.utils.io.ByteReadChannel
 import io.ktor.utils.io.writeFully
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -84,6 +85,20 @@ class ArrivingSourcesTest {
         assertEquals(KiteFailureReason.ReadFailed, failure.reason)
         assertTrue("secret" !in failure.message!!, failure.message)
         assertTrue(open.isCutOff)
+        scope.cancel()
+    }
+
+    /** A channel that fails between two reads says that it ended, and only its cause tells that it broke. */
+    @Test
+    fun a_connection_that_breaks_between_two_reads_is_no_end_of_the_file() = runTest {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val whole = ByteReadChannel(comic.copyOf(second + 20))
+        val broken = object : ByteReadChannel by whole {
+            override val closedCause: Throwable? get() = if (whole.isClosedForRead) IllegalStateException("connection reset") else null
+        }
+        val open = assertIs<CbzDocument>(KiteDoc.openUrlArriving("https://example.org/a.cbz", HttpClient(MockEngine { respond(broken) }), scope))
+        open.end()
+        assertEquals(KiteFailureReason.ReadFailed, open.arrivalFailure?.reason)
         scope.cancel()
     }
 

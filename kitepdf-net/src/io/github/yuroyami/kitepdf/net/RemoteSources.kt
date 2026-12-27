@@ -229,7 +229,11 @@ internal suspend fun receive(
             val channel = response.bodyAsChannel()
             while (true) {
                 val read = channel.readAvailable(chunk)
-                if (read < 0) break
+                if (read < 0) {
+                    // A connection that fails between two reads reads as the end of the body.
+                    channel.closedCause?.let { throw it }
+                    break
+                }
                 if (read == 0) continue
                 if (received > maxBytes - read) {
                     throw KiteFormatException("GET $displayUrl body exceeds $maxBytes bytes", KiteFailureReason.TooLarge)

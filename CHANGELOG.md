@@ -147,6 +147,7 @@ of single platforms, such as `kitepdf-iosarm64`, are gone. The `-jvm` and `-andr
 - An SVG `<switch>` in a chapter draws its child. It drew nothing.
 - An inline SVG of a book moves once by its `transform`, also in a line of text, takes `clip-path`, `mask` and `filter`
   from a style sheet, and draws its text in the font around it (#1463).
+- A download that breaks between two reads fails. Now and then the part that had arrived passed as the whole file.
 - An encrypted PDF without an `/ID` opens after a save. Each save made one, and the key no longer fitted.
 - `PdfAttachment.writeTo` reports a file that no filter reads as not complete. It threw.
 - A damaged picture draws a gray box only as an element. As a background or inside an SVG it covered what is behind it (#1452).
