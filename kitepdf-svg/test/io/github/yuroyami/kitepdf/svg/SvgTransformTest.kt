@@ -100,6 +100,43 @@ class SvgTransformTest {
         <defs><rect id="r" x="10" y="10" width="30" height="10" fill="#f00"/></defs><use href="#r" x="20" y="30" style="transform:rotate(90deg);transform-origin:center;transform-box:fill-box"/>
     """)
 
+    /** The functions of space work together before the page shows them (#1471). */
+    @Test
+    fun shapes_turn_in_space_and_by_math_functions() = check("""
+        # space_back: 40 30 70 50
+        <rect x="40" y="30" width="30" height="20" fill="#f00" style="transform-box:fill-box;transform-origin:center;transform:rotateX(60deg) rotateX(-60deg)"/>
+        # space_twice: 40 35 70 45
+        <rect x="40" y="30" width="30" height="20" fill="#f00" style="transform-box:fill-box;transform-origin:center;transform:rotateX(45deg) rotateX(15deg)"/>
+        # space_lift: 65 30 80 50
+        <rect x="40" y="30" width="30" height="20" fill="#f00" style="transform-box:fill-box;transform-origin:center;transform:rotateY(60deg) translateZ(20px)"/>
+        # space_axis: 41 29 69 51
+        <rect x="40" y="30" width="30" height="20" fill="#f00" style="transform-box:fill-box;transform-origin:center;transform:rotate3d(1,1,0,60deg)"/>
+        # space_scale: 29 30 81 50
+        <rect x="40" y="30" width="30" height="20" fill="#f00" style="transform-box:fill-box;transform-origin:center;transform:rotateY(60deg) scaleZ(2) rotateY(-60deg)"/>
+        # space_matrix3d: 65 30 80 50
+        <rect x="40" y="30" width="30" height="20" fill="#f00" style="transform-box:fill-box;transform-origin:center;transform:matrix3d(.5,0,-.866,0,0,1,0,0,.866,0,.5,0,0,0,0,1) translateZ(20px)"/>
+        # space_separate: 65 30 80 50
+        <rect x="40" y="30" width="30" height="20" fill="#f00" style="transform-box:fill-box;transform-origin:center;rotate:y 60deg;transform:translateZ(20px)"/>
+        # space_eye: 45 25 65 55
+        <rect x="40" y="30" width="30" height="20" fill="#f00" style="transform-box:fill-box;transform-origin:center;transform:perspective(400px) rotate(90deg)"/>
+        # space_percent: 40 30 70 50
+        <rect x="40" y="30" width="30" height="20" fill="#f00" style="transform-box:fill-box;transform-origin:center;transform:translate3d(10px,20px,10%)"/>
+        # calc_angle: 45 25 65 55
+        <rect x="40" y="30" width="30" height="20" fill="#f00" style="transform-box:fill-box;transform-origin:center;transform:rotate(calc(45deg * 2))"/>
+        # calc_length: 50 40 80 60
+        <rect x="40" y="30" width="30" height="20" fill="#f00" style="transform-box:fill-box;transform-origin:center;transform:translate(calc(50% - 5px),calc(5px + 5px))"/>
+        # calc_least: 45 40 75 60
+        <rect x="40" y="30" width="30" height="20" fill="#f00" style="transform-box:fill-box;transform-origin:center;transform:translate(min(50%,5px),max(50%,5px))"/>
+        # calc_scale: 32 30 78 50
+        <rect x="40" y="30" width="30" height="20" fill="#f00" style="transform-box:fill-box;transform-origin:center;transform:scale(calc(1 + .5),calc(50% * 2))"/>
+        # calc_rotate: 45 25 65 55
+        <rect x="40" y="30" width="30" height="20" fill="#f00" style="transform-box:fill-box;transform-origin:center;rotate:calc(45deg + 45deg)"/>
+        # calc_translate: 50 45 80 65
+        <rect x="40" y="30" width="30" height="20" fill="#f00" style="transform-box:fill-box;transform-origin:center;translate:calc(5px * 2) calc(50% + 5px)"/>
+        # calc_origin: 50 20 70 50
+        <rect x="40" y="30" width="30" height="20" fill="#f00" style="transform-box:fill-box;transform-origin:center;transform:rotate(90deg);transform-origin:calc(100% - 10px) calc(5px + 5px)"/>
+    """)
+
     @Test
     fun clip_paths_and_masks_turn_as_the_shapes_do() = check("""
         # clip: 20 40 60 60

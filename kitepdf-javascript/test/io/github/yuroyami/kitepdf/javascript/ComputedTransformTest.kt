@@ -19,7 +19,11 @@ class ComputedTransformTest {
 
     private val script = """
         var el = document.getElementById('p'), out = [];
-        ['rotate(30deg)', 'translate(10.123456789px, 2px) scale(1.5)', 'none', 'skewX(10deg)', 'rotate(45deg)', 'scale(0.0000012)'].forEach(function (t) {
+        ['rotate(30deg)', 'translate(10.123456789px, 2px) scale(1.5)', 'none', 'skewX(10deg)', 'rotate(45deg)', 'scale(0.0000012)',
+         'rotateX(60deg) rotateX(-60deg)',
+         'rotateX(60deg) translate3d(10px, 20px, 30px)',
+         'perspective(200px) translateZ(50px)',
+         'rotate3d(1, 1, 0, 60deg)'].forEach(function (t) {
           el.style.transform = t;
           out.push(t + ' => ' + getComputedStyle(el).transform);
         });
@@ -33,6 +37,10 @@ class ComputedTransformTest {
         """skewX(10deg) => matrix(1, 0, 0.176327, 1, 0, 0)""",
         """rotate(45deg) => matrix(0.707107, 0.707107, -0.707107, 0.707107, 0, 0)""",
         """scale(0.0000012) => matrix(1.2e-06, 0, 0, 1.2e-06, 0, 0)""",
+        """rotateX(60deg) rotateX(-60deg) => matrix(1, 0, 0, 1, 0, 0)""",
+        """rotateX(60deg) translate3d(10px, 20px, 30px) => matrix3d(1, 0, 0, 0, 0, 0.5, 0.866025, 0, 0, -0.866025, 0.5, 0, 10, -15.9808, 32.3205, 1)""",
+        """perspective(200px) translateZ(50px) => matrix3d(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, -0.005, 0, 0, 50, 0.75)""",
+        """rotate3d(1, 1, 0, 60deg) => matrix3d(0.75, 0.25, -0.612372, 0, 0.25, 0.75, 0.612372, 0, 0.612372, -0.612372, 0.5, 0, 0, 0, 0, 1)""",
     )
 
     private suspend fun logged(html: Boolean): List<String> {

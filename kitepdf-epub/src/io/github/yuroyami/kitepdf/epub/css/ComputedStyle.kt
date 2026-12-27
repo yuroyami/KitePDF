@@ -192,6 +192,8 @@ internal data class ComputedStyle(
     val objectFit: ObjectFit,
     /** `box-decoration-break: clone`: each line of an inline element has both of its sides (#1469). */
     val sidesOnEachLine: Boolean = false,
+    /** `backface-visibility: hidden`: a box that a `transform` turns its back to the reader shows nothing (#1471). */
+    val hidesBack: Boolean = false,
     /** `writing-mode`: vertical CJK text lays out in columns right-to-left / left-to-right. */
     val writingMode: WritingMode,
     /** `text-transform`, applied when inline runs are built. Inherited. */

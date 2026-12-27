@@ -2,20 +2,35 @@ package io.github.yuroyami.kitepdf.epub.css
 
 import io.github.yuroyami.kitecanvas.vector.KiteMatrix
 import io.github.yuroyami.kitepdf.core.css.CssValues
+import io.github.yuroyami.kitepdf.epub.script.CssMatrixParser
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.math.tan
 
-/** One two-dimensional `transform` function (CSS Transforms 1, 13, #28). Lengths are in points, angles in degrees. */
+/** One `transform` function (CSS Transforms 1, 13, and 2, 13, #28, #1471). Lengths are in points, angles in degrees. */
 internal sealed class CssTransform {
-    class Translate(val x: CssOffset, val y: CssOffset) : CssTransform()
-    class Scale(val x: Double, val y: Double) : CssTransform()
+    class Translate(val x: CssOffset, val y: CssOffset, val z: Double = 0.0) : CssTransform()
+    class Scale(val x: Double, val y: Double, val z: Double = 1.0) : CssTransform()
     class Rotate(val degrees: Double) : CssTransform()
+
+    /** A turn about the axis ([x], [y], [z]). */
+    class Turn(val x: Double, val y: Double, val z: Double, val degrees: Double) : CssTransform()
     class Skew(val x: Double, val y: Double) : CssTransform()
     class Matrix(val m: KiteMatrix) : CssTransform()
 
-    /** This function as a matrix, CSS y down, for a box of [w] by [h] that percentages refer to. */
+    /** The 16 numbers of `matrix3d()`, or of `perspective()`, column by column. */
+    class Space(val m: DoubleArray) : CssTransform()
+
+    /** True for a function that stays in the page. */
+    val isFlat: Boolean get() = when (this) {
+        is Translate -> z == 0.0
+        is Scale -> z == 1.0
+        is Turn, is Space -> false
+        else -> true
+    }
+
+    /** This function, which [isFlat], as a matrix, CSS y down, for a box of [w] by [h] that percentages refer to. */
     fun matrix(w: Double, h: Double): KiteMatrix = when (this) {
         is Translate -> KiteMatrix(1.0, 0.0, 0.0, 1.0, x.resolve(w), y.resolve(h))
         is Scale -> KiteMatrix(x, 0.0, 0.0, y, 0.0, 0.0)
@@ -26,17 +41,71 @@ internal sealed class CssTransform {
         }
         is Skew -> KiteMatrix(1.0, tan(y * PI / 180.0), tan(x * PI / 180.0), 1.0, 0.0, 0.0)
         is Matrix -> m
+        is Turn, is Space -> flatten(inSpace(w, h))
+    }
+
+    /** This function as a matrix of space, column by column. */
+    fun inSpace(w: Double, h: Double): DoubleArray = when (this) {
+        is Turn -> CssMatrixParser.rotation(x, y, z, degrees)
+        is Space -> m
+        is Rotate -> CssMatrixParser.rotation(0.0, 0.0, 1.0, degrees)
+        else -> matrix(w, h).let { f ->
+            CssMatrixParser.IDENTITY.copyOf().also {
+                it[0] = f.a; it[1] = f.b; it[4] = f.c; it[5] = f.d; it[12] = f.e; it[13] = f.f
+                if (this is Translate) it[14] = z
+                if (this is Scale) it[10] = z
+            }
+        }
     }
 }
 
+/** The product of [functions], which apply right to left, as a matrix of space for a box of [w] by [h]. */
+internal fun matrixInSpace(functions: List<CssTransform>, w: Double, h: Double): DoubleArray =
+    functions.fold(CssMatrixParser.IDENTITY) { m, f -> CssMatrixParser.multiply(m, f.inSpace(w, h)) }
+
+/**
+ * What the page, the plane at depth 0, shows of [m] seen from the front (CSS Transforms 2, 6). A page has no
+ * perspective of its own, so a box in one is as large and as slanted all over as it is at its origin.
+ */
+private fun flatten(m: DoubleArray): KiteMatrix {
+    val w = m[15]
+    // Behind the eye.
+    if (w <= 0.0) return NOWHERE
+    val x = m[12] / w
+    val y = m[13] / w
+    return KiteMatrix((m[0] - x * m[3]) / w, (m[1] - y * m[3]) / w, (m[4] - x * m[7]) / w, (m[5] - y * m[7]) / w, x, y)
+}
+
+/** Shows nothing. */
+private val NOWHERE = KiteMatrix(0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+
 /**
  * The matrix of [functions] with its origin at ([ox], [oy]), in the space of the box, y down: the
- * point p goes to origin + f1(f2(... (p - origin))), since the functions apply right to left.
+ * point p goes to origin + f1(f2(... (p - origin))), since the functions apply right to left. A box that turns its
+ * back to the reader shows nothing with [hidesBack], `backface-visibility: hidden` (CSS Transforms 2, 10).
  */
-internal fun transformMatrix(functions: List<CssTransform>, w: Double, h: Double, ox: Double, oy: Double): KiteMatrix {
+internal fun transformMatrix(functions: List<CssTransform>, w: Double, h: Double, ox: Double, oy: Double, hidesBack: Boolean = false): KiteMatrix {
     var m = KiteMatrix.IDENTITY
-    for (f in functions) m = m.concat(f.matrix(w, h))
+    if (functions.all { it.isFlat }) for (f in functions) m = m.concat(f.matrix(w, h))
+    // The functions of space work together: one can turn back what another turned out of the page.
+    else {
+        val space = matrixInSpace(functions, w, h)
+        m = if (hidesBack && showsBack(space)) NOWHERE else flatten(space)
+    }
     return KiteMatrix.translation(ox, oy).concat(m).concat(KiteMatrix.translation(-ox, -oy))
+}
+
+/** Whether the front of a box that [m] moves faces away: the depth of its normal has turned round. */
+private fun showsBack(m: DoubleArray): Boolean {
+    fun minor(skipCol: Int, skipRow: Int): Double {
+        val c = (0..3).filter { it != skipCol }
+        val r = (0..3).filter { it != skipRow }
+        fun at(i: Int, j: Int) = m[c[i] * 4 + r[j]]
+        return at(0, 0) * (at(1, 1) * at(2, 2) - at(1, 2) * at(2, 1)) - at(1, 0) * (at(0, 1) * at(2, 2) - at(0, 2) * at(2, 1)) +
+            at(2, 0) * (at(0, 1) * at(1, 2) - at(0, 2) * at(1, 1))
+    }
+    val determinant = (0..3).sumOf { col -> (if (col % 2 == 0) 1 else -1) * m[col * 4] * minor(col, 0) }
+    return minor(2, 2) * determinant < 0.0
 }
 
 /** Reads `transform` and `transform-origin`. Lengths go through [length], which knows the element's font, with what a percentage counts from. */
@@ -71,7 +140,7 @@ internal class TransformParser(private val length: (String, Double) -> Double?) 
     }
 
     /** The property `translate`, `rotate` or `scale` (CSS Transforms 2, 5), empty for `none`, or null when it does not read. */
-    fun translate(value: String): List<CssTransform>? = own(value) { w -> if (w.size > 3 || w.size == 3 && length(w[2], 0.0) == null) null else function("translate", w.take(2)) }
+    fun translate(value: String): List<CssTransform>? = own(value) { w -> if (w.size > 3) null else function(if (w.size == 3) "translate3d" else "translate", w) }
 
     fun rotate(value: String): List<CssTransform>? = own(value) { w ->
         // The angle comes before or after its axis, a letter or three numbers.
@@ -86,7 +155,7 @@ internal class TransformParser(private val length: (String, Double) -> Double?) 
         }
     }
 
-    fun scale(value: String): List<CssTransform>? = own(value) { w -> if (w.size > 3 || w.size == 3 && number(w[2]) == null) null else function("scale", w.take(2)) }
+    fun scale(value: String): List<CssTransform>? = own(value) { w -> if (w.size > 3) null else function(if (w.size == 3) "scale3d" else "scale", w) }
 
     private fun own(value: String, read: (List<String>) -> CssTransform?): List<CssTransform>? {
         val v = value.trim()
@@ -105,10 +174,13 @@ internal class TransformParser(private val length: (String, Double) -> Double?) 
         else -> CssValues.number(token)
     }
 
+    private fun offset(s: String): CssOffset? =
+        if (s.endsWith('%')) s.dropLast(1).trim().toDoubleOrNull()?.let { CssOffset(it / 100.0, true) }
+        else length(s, 0.0)?.let { fixed -> if (isMath(s) && '%' in s) CssOffset(fixed, false) { length(s, it) } else CssOffset(fixed, false) }
+
     private fun function(name: String, args: List<String>): CssTransform? {
-        fun offset(s: String): CssOffset? =
-            if (s.endsWith('%')) s.dropLast(1).trim().toDoubleOrNull()?.let { CssOffset(it / 100.0, true) }
-            else length(s, 0.0)?.let { fixed -> if (isMath(s) && '%' in s) CssOffset(fixed, false) { length(s, it) } else CssOffset(fixed, false) }
+        // A percentage has nothing to count from out of the page.
+        fun depth(s: String): Double? = if ('%' in s) null else length(s, 0.0)
         return when (name) {
             "translate" -> if (args.size in 1..2) CssTransform.Translate(offset(args[0]) ?: return null, args.getOrNull(1)?.let { offset(it) ?: return null } ?: CssOffset.ZERO) else null
             "translatex" -> args.singleOrNull()?.let { offset(it) }?.let { CssTransform.Translate(it, CssOffset.ZERO) }
@@ -118,23 +190,22 @@ internal class TransformParser(private val length: (String, Double) -> Double?) 
                 CssTransform.Scale(x, args.getOrNull(1)?.let { number(it) ?: return null } ?: x)
             } else null
             "scalex" -> args.singleOrNull()?.let { number(it) }?.let { CssTransform.Scale(it, 1.0) }
-            // What goes out of the page changes nothing in it, and a turn out of it narrows what is seen (CSS Transforms 2, 13).
-            "translate3d" -> if (args.size == 3 && length(args[2], 0.0) != null) function("translate", args.take(2)) else null
-            "translatez" -> args.singleOrNull()?.let { length(it, 0.0) }?.let { CssTransform.Translate(CssOffset.ZERO, CssOffset.ZERO) }
-            "scale3d" -> if (args.size == 3 && number(args[2]) != null) function("scale", args.take(2)) else null
-            "scalez" -> args.singleOrNull()?.let(::number)?.let { CssTransform.Scale(1.0, 1.0) }
-            "rotatex" -> args.singleOrNull()?.let(::angle)?.let { CssTransform.Scale(1.0, cos(it * PI / 180.0)) }
-            "rotatey" -> args.singleOrNull()?.let(::angle)?.let { CssTransform.Scale(cos(it * PI / 180.0), 1.0) }
+            "translate3d" -> if (args.size == 3) CssTransform.Translate(offset(args[0]) ?: return null, offset(args[1]) ?: return null, depth(args[2]) ?: return null) else null
+            "translatez" -> args.singleOrNull()?.let(::depth)?.let { CssTransform.Translate(CssOffset.ZERO, CssOffset.ZERO, it) }
+            "scale3d" -> if (args.size == 3) CssTransform.Scale(number(args[0]) ?: return null, number(args[1]) ?: return null, number(args[2]) ?: return null) else null
+            "scalez" -> args.singleOrNull()?.let(::number)?.let { CssTransform.Scale(1.0, 1.0, it) }
+            "rotatex" -> args.singleOrNull()?.let(::angle)?.let { CssTransform.Turn(1.0, 0.0, 0.0, it) }
+            "rotatey" -> args.singleOrNull()?.let(::angle)?.let { CssTransform.Turn(0.0, 1.0, 0.0, it) }
             "rotate3d" -> {
                 if (args.size != 4) return null
-                val (x, y, z) = args.take(3).map { number(it) ?: return null }
+                val (x, y, z) = args.take(3).map { CssValues.number(it) ?: return null }
                 val turn = angle(args[3]) ?: return null
-                when {
-                    x == 0.0 && y == 0.0 -> CssTransform.Rotate(if (z == 0.0) 0.0 else if (z < 0) -turn else turn)
-                    y == 0.0 && z == 0.0 -> function("rotatex", listOf(args[3]))
-                    x == 0.0 && z == 0.0 -> function("rotatey", listOf(args[3]))
-                    else -> null
-                }
+                if (x == 0.0 && y == 0.0) CssTransform.Rotate(if (z == 0.0) 0.0 else if (z < 0) -turn else turn) else CssTransform.Turn(x, y, z, turn)
+            }
+            "perspective" -> args.singleOrNull()?.let {
+                // A depth below one pixel counts as one, and `none` as no perspective (CSS Transforms 2, 13.1).
+                val d = if (it.equals("none", ignoreCase = true)) Double.POSITIVE_INFINITY else depth(it)?.takeIf { d -> d >= 0.0 } ?: return null
+                CssTransform.Space(CssMatrixParser.IDENTITY.copyOf().also { m -> m[11] = -1.0 / maxOf(d, 0.75) })
             }
             "scaley" -> args.singleOrNull()?.let { number(it) }?.let { CssTransform.Scale(1.0, it) }
             "rotate", "rotatez" -> args.singleOrNull()?.let { angle(it) }?.let { CssTransform.Rotate(it) }
@@ -142,11 +213,14 @@ internal class TransformParser(private val length: (String, Double) -> Double?) 
             "skewx" -> args.singleOrNull()?.let { angle(it) }?.let { CssTransform.Skew(it, 0.0) }
             "skewy" -> args.singleOrNull()?.let { angle(it) }?.let { CssTransform.Skew(0.0, it) }
             "matrix" -> {
-                val n = args.map { number(it) ?: return null }
+                val n = args.map { CssValues.number(it) ?: return null }
                 // The translation of matrix() is in CSS pixels.
                 if (n.size == 6) CssTransform.Matrix(KiteMatrix(n[0], n[1], n[2], n[3], n[4] * 0.75, n[5] * 0.75)) else null
             }
-            "matrix3d" -> if (args.size == 16) function("matrix", listOf(0, 1, 4, 5, 12, 13).map(args::get)) else null
+            "matrix3d" -> {
+                val n = args.map { CssValues.number(it) ?: return null }
+                if (n.size == 16) CssTransform.Space(DoubleArray(16) { if (it in 12..14) n[it] * 0.75 else if (it == 3 || it == 7 || it == 11) n[it] / 0.75 else n[it] }) else null
+            }
             else -> null
         }
     }
@@ -172,16 +246,16 @@ internal class TransformParser(private val length: (String, Double) -> Double?) 
 
     /** `transform-origin` with one or two values, keywords or offsets, as x then y. */
     fun origin(value: String, background: BackgroundParser): Pair<CssOffset, CssOffset>? =
-        background.position(value.trim().split(' ').filter { it.isNotEmpty() }.take(2).joinToString(" "))
+        background.position(CssParser.splitTopLevel(value.trim().replace(SPACES, " "), ' ').filter { it.isNotEmpty() }.take(2), ::offset)
 
     private companion object {
         val SPACES = Regex("\\s+")
         val AXES = setOf("x", "y", "z")
         val MATH = listOf("calc(", "min(", "max(", "clamp(")
         val ANGLES = setOf("deg", "grad", "rad", "turn")
-        val ANGLE = Regex("[0-9.]+(?:deg|grad|rad|turn)")
+        val ANGLE = Regex("[0-9.]+(?:e[+-]?[0-9]+)?(?:deg|grad|rad|turn)")
 
         /** The unit after a number. */
-        val UNIT = Regex("[0-9.]([a-zA-Z]+|%)")
+        val UNIT = Regex("[0-9.](?:[eE][+-]?[0-9]+)?([a-zA-Z]+|%)")
     }
 }

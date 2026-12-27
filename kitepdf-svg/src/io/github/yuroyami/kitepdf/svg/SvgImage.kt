@@ -1839,11 +1839,9 @@ public class SvgImage private constructor(
         val placed = givenOf(el, "transform-origin", scope)
         // The outermost svg turns as a box of the page when a style says so. Its attribute stays inside the viewBox.
         val plain = before.isEmpty() && placed == null && givenOf(el, "transform-box", scope) in VIEW_BOX && (el !== root || declared == null)
-        if (plain && list.orEmpty().none { it.x.percent != 0.0 || it.y.percent != 0.0 }) return CssTransform.matrixOf(list.orEmpty(), 0.0, 0.0)
+        if (plain && list.orEmpty().none { it.x.isShare || it.y.isShare }) return CssTransform.matrixOf(list.orEmpty(), 0.0, 0.0)
         val box = transformBox(el, paint, depth)
-        var m = KiteMatrix.IDENTITY
-        for (part in before) m = m.concat(CssTransform.matrixOf(part, box.width, box.height))
-        m = m.concat(CssTransform.matrixOf(list.orEmpty(), box.width, box.height))
+        val m = CssTransform.matrixOf(before.flatten() + list.orEmpty(), box.width, box.height)
         val origin = placed?.let { CssTransform.origin(it, paint.fontSize) } ?: if (el === root) CssTransform.CENTRE else null
         return CssTransform.around(m, origin, box).let { if (el === root) insideViewBox(it) else it }
     }

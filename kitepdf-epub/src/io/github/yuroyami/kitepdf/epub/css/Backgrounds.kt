@@ -183,8 +183,11 @@ internal class BackgroundParser(private val length: (String) -> Double?) {
     }
 
     /** `background-position` with one or two values, keywords or offsets, as x then y. */
-    fun position(value: String): Pair<CssOffset, CssOffset>? {
-        val parts = value.trim().lowercase().split(' ').filter { it.isNotEmpty() }
+    fun position(value: String): Pair<CssOffset, CssOffset>? = position(value.trim().split(' ').filter { it.isNotEmpty() })
+
+    /** A position of [words], whose lengths [read] reads. */
+    fun position(words: List<String>, read: (String) -> CssOffset? = ::offset): Pair<CssOffset, CssOffset>? {
+        val parts = words.map { it.lowercase() }
         if (parts.size !in 1..2) return null
         var x: CssOffset? = null
         var y: CssOffset? = null
@@ -195,7 +198,7 @@ internal class BackgroundParser(private val length: (String) -> Double?) {
             "top" -> y = CssOffset.ZERO
             "bottom" -> y = CssOffset.FULL
             "center" -> rest += CssOffset.HALF
-            else -> rest += offset(p) ?: return null
+            else -> rest += read(p) ?: return null
         }
         // Offsets without a keyword fill x first, then y, and a lone value centres the other axis.
         for (o in rest) if (x == null) x = o else if (y == null) y = o else return null

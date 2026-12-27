@@ -17,6 +17,7 @@ import io.github.yuroyami.kitepdf.core.xml.KiteXmlNode
 import io.github.yuroyami.kitepdf.epub.css.ComputedStyle
 import io.github.yuroyami.kitepdf.epub.css.CssPosition
 import io.github.yuroyami.kitepdf.epub.css.CssTransform
+import io.github.yuroyami.kitepdf.epub.css.matrixInSpace
 import io.github.yuroyami.kitepdf.epub.css.StyleBlock
 import io.github.yuroyami.kitepdf.epub.css.within
 import io.github.yuroyami.kitepdf.epub.css.Display
@@ -47,6 +48,7 @@ import io.github.yuroyami.kitepdf.epub.script.WhatwgUrl
 import io.github.yuroyami.kitepdf.core.render.KiteImageData
 import io.github.yuroyami.kitepdf.svg.SvgImage
 import kotlin.io.encoding.Base64
+import kotlin.math.abs
 import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
@@ -1828,25 +1830,12 @@ public class EpubScriptSession(
             val box = dom.toLayout[el]?.let(::boundsOf)
             val w = box?.width ?: 0.0
             val h = box?.height ?: 0.0
-            var m = CssMatrixParser.IDENTITY
-            for (f in functions) {
-                val step = when (f) {
-                    is CssTransform.Translate -> CssMatrixParser.IDENTITY.copyOf().also {
-                        it[12] = f.x.resolve(w) / PT_PER_PX
-                        it[13] = f.y.resolve(h) / PT_PER_PX
-                    }
-                    is CssTransform.Scale -> CssMatrixParser.IDENTITY.copyOf().also { it[0] = f.x; it[5] = f.y }
-                    is CssTransform.Rotate -> CssMatrixParser.rotation(0.0, 0.0, 1.0, f.degrees)
-                    is CssTransform.Skew -> CssMatrixParser.IDENTITY.copyOf().also {
-                        it[4] = kotlin.math.tan(f.x * kotlin.math.PI / 180.0)
-                        it[1] = kotlin.math.tan(f.y * kotlin.math.PI / 180.0)
-                    }
-                    is CssTransform.Matrix -> CssMatrixParser.IDENTITY.copyOf().also {
-                        it[0] = f.m.a; it[1] = f.m.b; it[4] = f.m.c; it[5] = f.m.d
-                        it[12] = f.m.e / PT_PER_PX; it[13] = f.m.f / PT_PER_PX
-                    }
-                }
-                m = CssMatrixParser.multiply(m, step)
+            val m = matrixInSpace(functions, w, h).copyOf()
+            for (i in 12..14) m[i] /= PT_PER_PX
+            for (i in 3..11 step 4) m[i] *= PT_PER_PX
+            // A matrix that leaves the page has all of its 16 numbers.
+            if (m.indices.any { (it % 4 in 2..3 || it in 8..11) && abs(m[it] - CssMatrixParser.IDENTITY[it]) > 1e-12 }) {
+                return m.joinToString(", ", "matrix3d(", ")") { cssNumber(it) }
             }
             return "matrix(" + listOf(m[0], m[1], m[4], m[5], m[12], m[13]).joinToString(", ") { cssNumber(it) } + ")"
         }

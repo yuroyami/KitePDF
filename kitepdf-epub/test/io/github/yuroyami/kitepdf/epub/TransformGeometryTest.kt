@@ -112,6 +112,18 @@ class TransformGeometryTest {
         }
     }
 
+    @Test
+    fun a_box_that_turns_its_back_can_hide_it() {
+        val hidden = "left:0;top:0;backface-visibility:hidden;"
+        for (style in listOf("", "transform:rotateY(80deg)", "transform:scaleX(-1)", "transform:rotateY(180deg) rotateX(180deg)", "transform:rotate(180deg) translateZ(1px)")) {
+            assertTrue(painted(hidden + style, 0x80).isNotEmpty(), style)
+        }
+        for (style in listOf("transform:rotateY(180deg)", "transform:rotateX(100deg)", "rotate:y 180deg", "transform:scaleX(-1) rotateY(180deg)", "transform:perspective(100px) translateZ(200px)")) {
+            assertEquals(emptySet(), painted(hidden + style, 0xF0), style)
+        }
+        assertTrue(painted("left:0;top:0;transform:rotateY(180deg)", 0x80).isNotEmpty())
+    }
+
     /** The numbers are those of Chromium, in CSS pixels. */
     @Test
     fun a_transform_reads_math_functions_and_the_functions_of_space() {
@@ -143,6 +155,31 @@ class TransformGeometryTest {
             "100 100 180 140" to "transform:scale(calc(5px))",
             "100 100 180 140" to "rotate:0",
             "100 100 180 140" to "transform:translateZ(0)",
+            // The functions of space work together (#1471).
+            "100 100 180 140" to "transform:rotateX(60deg) rotateX(-60deg)",
+            "100 120 180 120" to "transform:rotateX(45deg) rotateX(45deg)",
+            "100 110 180 130" to "transform:rotateX(45deg) rotateX(15deg)",
+            "145.98 100 185.98 140" to "transform:rotateY(60deg) translateZ(30px)",
+            "110 94.02 190 114.02" to "transform:rotateX(60deg) translate3d(10px,20px,30px)",
+            "95.57 87.53 184.43 152.47" to "transform:perspective(400px) rotate(20deg)",
+            "86.67 93.33 193.33 146.67" to "transform:perspective(200px) translateZ(50px)",
+            "97.13 93.36 182.87 146.64" to "transform:perspective(none) rotate(10deg)",
+            "100 100 180 140" to "transform:perspective(-5px) rotate(10deg)",
+            "70 100 210 140" to "transform:rotateY(60deg) scaleZ(2) rotateY(-60deg)",
+            "105 95 175 145" to "transform:rotate3d(1,1,0,60deg)",
+            "111.25 75.5 168.75 164.5" to "transform:rotate3d(1,2,3,70deg)",
+            "116.86 88.95 163.14 151.05" to "transform:rotateZ(30deg) rotateY(50deg) rotateX(40deg)",
+            "128.66 100 168.66 140" to "transform:matrix3d(.5,0,-.866,0,0,1,0,0,.866,0,.5,0,0,0,0,1) translateZ(10px)",
+            "105 95 175 145" to "rotate:1 1 0 60deg",
+            "100 110 180 130" to "translate:0 0 30px;transform:rotateX(60deg)",
+            "145.98 100 185.98 140" to "rotate:y 60deg;transform:translateZ(30px)",
+            "97.13 93.36 182.87 146.64" to "transform:rotate(calc(1e1deg))",
+            "96.19 90.33 183.81 149.67" to "transform:rotate(calc(.1e2deg + 5deg))",
+            "100 100 180 140" to "transform:translate3d(10px,20px,10%)",
+            "100 100 180 140" to "transform:matrix(120%,0,0,1,0,0)",
+            "100 100 180 140" to "translate:10px 20px 10%",
+            "94.38 66.34 183.66 140.98" to "transform-origin:calc(100% - 10px) calc(5px + 5px);transform:rotate(30deg)",
+            "90 100 250 180" to "transform-origin:min(10px,50%) 0;transform:scale(2)",
         )) {
             val page = EpubDocument.open(
                 EpubFixtures.epub("""<style>body{margin:0}</style><a href="https://example.com/a" style="display:block;position:absolute;left:100px;top:100px;width:80px;height:40px;$style">a</a>"""),

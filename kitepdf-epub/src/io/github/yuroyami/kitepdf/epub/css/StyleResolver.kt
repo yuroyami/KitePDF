@@ -1510,6 +1510,7 @@ internal class StyleResolver(
                 "auto", "smooth", "high-quality", "optimizequality" -> b.smoothImages = true
             }
             "box-decoration-break", "-webkit-box-decoration-break" -> b.sidesOnEachLine = v.trim().lowercase() == "clone"
+            "backface-visibility", "-webkit-backface-visibility" -> b.hidesBack = v.trim().lowercase() == "hidden"
             "object-fit" -> b.objectFit = when (v.trim().lowercase()) {
                 "contain" -> ObjectFit.CONTAIN; "cover" -> ObjectFit.COVER; else -> ObjectFit.FILL
             }
@@ -1678,6 +1679,7 @@ internal class StyleResolver(
             "opacity" -> dst.opacity = src.opacity
             "overflow", "overflow-x", "overflow-y" -> dst.clipsOverflow = src.clipsOverflow
             "box-decoration-break", "-webkit-box-decoration-break" -> dst.sidesOnEachLine = src.sidesOnEachLine
+            "backface-visibility", "-webkit-backface-visibility" -> dst.hidesBack = src.hidesBack
             "object-fit" -> dst.objectFit = src.objectFit
             "table-layout" -> dst.tableLayoutFixed = src.tableLayoutFixed
             "flex-direction" -> dst.flex = dst.flex.copy(direction = src.flex.direction)
@@ -2122,6 +2124,7 @@ internal class StyleResolver(
         var leftPt: Double? = null; var topPt: Double? = null; var rightPt: Double? = null; var bottomPt: Double? = null
         var objectFit = ObjectFit.FILL // not inherited
         var sidesOnEachLine = false // not inherited
+        var hidesBack = false // not inherited
         var writingMode = parent.writingMode // inherited
         var textTransform = parent.textTransform // inherited
         var fullWidth = parent.fullWidth // inherited
@@ -2205,7 +2208,7 @@ internal class StyleResolver(
             }
             breakBefore = s.breakBefore; breakAfter = s.breakAfter; breakInsideAvoid = s.breakInsideAvoid
             position = s.position; leftPt = s.leftPt; topPt = s.topPt; rightPt = s.rightPt; bottomPt = s.bottomPt
-            objectFit = s.objectFit; sidesOnEachLine = s.sidesOnEachLine; cssFloat = s.cssFloat; clear = s.clear; tableLayoutFixed = s.tableLayoutFixed
+            objectFit = s.objectFit; sidesOnEachLine = s.sidesOnEachLine; hidesBack = s.hidesBack; cssFloat = s.cssFloat; clear = s.clear; tableLayoutFixed = s.tableLayoutFixed
             zIndex = s.zIndex; opacity = s.opacity; clipsOverflow = s.clipsOverflow; radii = s.radii; shadows = s.shadows
             val layers = s.backgroundLayers
             bgImages = layers.map { it.image }
@@ -2268,7 +2271,7 @@ internal class StyleResolver(
                 fontFamilyNames,
                 direction,
                 hyphensAuto,
-                position, leftPt, topPt, rightPt, bottomPt, objectFit, sidesOnEachLine, writingMode,
+                position, leftPt, topPt, rightPt, bottomPt, objectFit, sidesOnEachLine, hidesBack, writingMode,
                 textTransform, letterSpacingPt, wordSpacingPt, smallCaps,
                 minWidthPt, minHeightPt, maxHeightPt,
                 borderCollapse, borderSpacingPt,

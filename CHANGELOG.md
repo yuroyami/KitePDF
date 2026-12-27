@@ -164,6 +164,8 @@ of single platforms, such as `kitepdf-iosarm64`, are gone. The `-jvm` and `-andr
 - `PdfAttachment.writeTo` reports a file that no filter reads as not complete. It threw.
 - A damaged picture draws a gray box only as an element. As a background or inside an SVG it covered what is behind it (#1452).
 - A book takes the CSS properties `translate`, `rotate` and `scale`.
+- The functions of space of a `transform`, such as `rotateX()` and `translateZ()`, work together before the page shows
+  them, `perspective()` reads, and `backface-visibility: hidden` hides a box that turns its back (#1471).
 - `box-decoration-break: clone` gives each line of an inline element both of its sides (#1469).
 - A drawing in a Kindle book keeps its shape, its opacity and its size in `em` (#1442).
 - A float or an absolute box after a line break stands on the line after it, also with no text before the break (#1465).

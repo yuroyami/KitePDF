@@ -55,13 +55,11 @@ internal class SvgTimeline private constructor(
         val replaces: Boolean get() = lists.isNotEmpty() || offset != null
 
         fun css(box: SvgBox): KiteMatrix {
-            fun part(name: String): KiteMatrix = lists[name]?.let { (a, b, p) ->
-                CssTransform.matrixOf(CssTransform.mix(a, b, p, box.width, box.height), box.width, box.height)
-            } ?: KiteMatrix.IDENTITY
+            fun part(name: String): List<CssTransformItem> =
+                lists[name]?.let { (a, b, p) -> CssTransform.mix(a, b, p, box.width, box.height) }.orEmpty()
             // CSS Transforms 2, 9: translate, rotate, scale, offset and transform in this order, around the origin.
-            var m = part("translate").concat(part("rotate")).concat(part("scale"))
-            if (offset != null) m = m.concat(offset)
-            m = m.concat(part("transform"))
+            val all = part("translate") + part("rotate") + part("scale") + listOfNotNull(offset?.let(CssTransform::ofMatrix)) + part("transform")
+            val m = CssTransform.matrixOf(all, box.width, box.height)
             return CssTransform.around(m, origin, box)
         }
     }

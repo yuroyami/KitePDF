@@ -3433,7 +3433,7 @@ public class EpubPage internal constructor(
         val w = rect.right - rect.left
         val h = rect.top - rect.bottom
         val (ox, oy) = box.style.transformOrigin
-        return transformMatrix(functions, w, h, rect.left + ox.resolve(w), displayHeight - rect.top + oy.resolve(h))
+        return transformMatrix(functions, w, h, rect.left + ox.resolve(w), displayHeight - rect.top + oy.resolve(h), box.style.hidesBack)
     }
 
     /** The `transform` of a picture of a line with its content box at ([left], [top]), in display space, about the origin in its border box, or null without one. */
@@ -3443,7 +3443,7 @@ public class EpubPage internal constructor(
         val w = im.width + inset.left + inset.right
         val h = im.height + inset.top + inset.bottom
         val (ox, oy) = style.transformOrigin
-        return transformMatrix(style.transform.orEmpty(), w, h, left - inset.left + ox.resolve(w), top - inset.top + oy.resolve(h))
+        return transformMatrix(style.transform.orEmpty(), w, h, left - inset.left + ox.resolve(w), top - inset.top + oy.resolve(h), style.hidesBack)
     }
 
     /** [m], a matrix of the display space with y down, as the same motion of the page space with y up. */
