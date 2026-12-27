@@ -13,6 +13,7 @@ import io.github.yuroyami.kitepdf.core.render.KiteCanvas
  * @param border the widths of the border in units of the image: top, right, bottom, left.
  * @param padding those of the padding.
  * @param margin those of the margin.
+ * @param reach how far what [paint] draws goes past the border box, such as a shadow.
  * @param content the shape that the drawing is cut to in the space of [contentSpace], for round corners. Null for the plain box.
  * @param contentSpace the space of [content] in that of the canvas.
  * @param paint paints the shadows, the background and the borders.
@@ -22,6 +23,7 @@ public class SvgFrame(
     internal val border: List<Double>,
     internal val padding: List<Double>,
     internal val margin: List<Double>,
+    internal val reach: List<Double>,
     internal val content: KitePath?,
     internal val contentSpace: KiteMatrix,
     internal val paint: (KiteCanvas) -> Unit,

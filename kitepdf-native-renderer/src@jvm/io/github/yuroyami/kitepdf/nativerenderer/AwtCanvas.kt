@@ -1418,6 +1418,21 @@ public class AwtCanvas(g: Graphics2D) : KiteCanvas {
             return KiteRaster(width, height, data)
         }
 
+        /** From the device pixels of [target] to those of the layer that the soft clips opened in the step paint to. */
+        private fun clipOffset(): AffineTransform {
+            var x = 0
+            var y = 0
+            var at = g
+            for (entry in clipStack.asReversed()) {
+                if (at === target) break
+                val soft = entry.soft?.takeIf { it.graphics === at } ?: continue
+                x -= soft.bounds.x
+                y -= soft.bounds.y
+                at = soft.parent
+            }
+            return AffineTransform.getTranslateInstance(x.toDouble(), y.toDouble())
+        }
+
         override fun draw(raster: KiteRaster, alpha: Double, blendMode: KiteBlendMode) {
             require(raster.width == width && raster.height == height) { "the raster has another size" }
             val a = alpha.toFloat().coerceIn(0f, 1f)
@@ -1426,7 +1441,7 @@ public class AwtCanvas(g: Graphics2D) : KiteCanvas {
             layerBlends?.record(blendMode)
             val out = g.create() as Graphics2D
             try {
-                out.transform = AffineTransform()
+                out.transform = clipOffset()
                 out.composite = if (blendMode == KiteBlendMode.Normal) AlphaComposite.SrcOver.derive(a) else PdfBlendComposite(blendMode, a)
                 if (scale == 1.0) {
                     out.drawImage(image, bounds.x, bounds.y, null)

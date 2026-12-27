@@ -107,4 +107,23 @@ class SvgOnTheLineTest {
         val box = doc.locateFragment("OEBPS/chapter1.xhtml#dot")
         assertEquals(1, box?.rects?.size)
     }
+
+    /** An svg with a ratio and no size is as wide as its column, as in Chromium (CSS 2.1, 10.3.2). */
+    @Test
+    fun an_svg_with_only_a_viewBox_fills_its_column() {
+        fun svg(more: String = "") = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 60 40" $more><rect width="60" height="40" fill="#ff0000"/></svg>"""
+        for ((body, size) in listOf(
+            svg() to (150.0 to 100.0), svg("""width="auto" height="auto"""") to (150.0 to 100.0), svg("""style="max-width:100%"""") to (150.0 to 100.0), "ab ${svg()} cd" to (150.0 to 100.0),
+            svg("""height="30"""") to (33.75 to 22.5), svg("""width="30"""") to (22.5 to 15.0),
+            "<span style='padding:0 10px'>${svg()}</span>" to (150.0 to 100.0), svg("""style="margin:0 10px"""") to (135.0 to 90.0),
+        )) {
+            val page = EpubDocument.open(
+                EpubFixtures.epub("<style>body{margin:0}</style><div>$body</div>"), EpubSettings(pageWidth = 150.0, pageHeight = 400.0, margin = 0.0),
+            ).pages.single()
+            val red = RecordingCanvas().also { page.renderTo(it, page.displayToDeviceBase()) }.calls.filterIsInstance<RecordingCanvas.Call.Fill>().single { it.color.r > 0.9 && it.color.g < 0.1 }
+            val box = checkNotNull(red.path.rectangleBounds(red.ctm))
+            assertEquals(size.first, box.right - box.left, 0.1, body)
+            assertEquals(size.second, box.top - box.bottom, 0.1, body)
+        }
+    }
 }

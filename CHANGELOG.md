@@ -139,6 +139,8 @@ of single platforms, such as `kitepdf-iosarm64`, are gone. The `-jvm` and `-andr
 
 ### Fixed
 
+- A box with `clear` starts right below the float, without its top margin on top of that, and the margin
+  of the last child of a box with a height no longer moves what follows.
 - A new EPUB keeps an ISBN given in `identifiers`. The identifier of the book took its place (#1442).
 - A Kindle book keeps a style sheet that another one imports (#1442).
 - A table of a book counts its border and padding in its `width`, `max-width` and `min-width`, as browsers do (#1462).

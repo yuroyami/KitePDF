@@ -14,6 +14,7 @@ import io.github.yuroyami.kitepdf.core.KiteByteSource
 import io.github.yuroyami.kitepdf.core.KiteResourceSource
 import io.github.yuroyami.kitepdf.core.zip.ZipReader
 
+import io.github.yuroyami.kitepdf.epub.css.BoxShadow
 import io.github.yuroyami.kitepdf.epub.css.ComputedStyle
 import io.github.yuroyami.kitepdf.epub.css.CssParser
 import io.github.yuroyami.kitepdf.epub.css.Direction
@@ -2747,7 +2748,15 @@ public class EpubPage internal constructor(
                 fun reach(sides: List<BoxSide>) = sides.reach({ inside(it.element) }) { it.element === element }
                 add(rectOf(run.x - reach(run.opens), run.x + run.paintWidth + reach(run.closes)))
             }
-            for (image in line.images) if (inside(image.element)) add(partOf(page, line, image.x, image.x + image.width, image))
+            for (image in line.images) if (inside(image.element)) {
+                fun reach(sides: List<BoxSide>) = sides.reach({ inside(it.element) }) { it.element === element }
+                val long = if (page.vertical) image.height else image.width
+                // A picture has a box of its own. An element around it is as high as the line.
+                add(
+                    if (image.element === element) pictureRect(page, line, image)
+                    else partOf(page, line, image.x - image.before - reach(image.opens), image.x + long + image.after + reach(image.closes), image),
+                )
+            }
         }
         return if (left > right) null else KiteRectangle(left, top, right, bottom)
     }
@@ -2767,6 +2776,10 @@ public class EpubPage internal constructor(
         }
         return movedRect(rect, displayTransformAt(page, line, image))
     }
+
+    /** The border box of [image], a picture of [line], in display space. */
+    private fun pictureRect(page: PageRender, line: PositionedLine, image: PlacedImage): KiteRectangle =
+        movedRect(image.frame?.let { displayRect(page, it) } ?: inlineImageRect(page, line, image), displayTransformAt(page, line, image))
 
     /** The box of [element] on this page, or null when the page has none that is the element's own (#1249). */
     internal fun boxOf(element: KiteXmlNode.Element): LayoutBox? = laidOut().hitBoxes.firstOrNull { it.source === element }
@@ -2832,17 +2845,22 @@ public class EpubPage internal constructor(
             }
         }
         for (line in page.lines) {
-            fun rectOf(start: Double, end: Double): KiteRectangle = partOf(page, line, start, end)
-            for (run in line.runs) if (!run.isAnnotation) {
-                // The boxes around the text reach past it, the inner ones in the outer ones.
-                val around = (run.opens + run.closes).mapNotNull { it.box.element }.distinct()
+            // The boxes around the text or a picture reach past it, the inner ones in the outer ones.
+            fun offerAround(opens: List<BoxSide>, closes: List<BoxSide>, start: Double, end: Double, image: PlacedImage?) {
+                val around = (opens + closes).mapNotNull { it.box.element }.distinct()
                 for (e in around.sortedBy { e -> generateSequence(e) { it.parent }.count() }) {
                     fun reach(sides: List<BoxSide>) = sides.reach({ it.element === e }) { it.element === e }
-                    offer(e, line.paintRank, rectOf(run.x - reach(run.opens), run.x + run.paintWidth + reach(run.closes)))
+                    offer(e, line.paintRank, partOf(page, line, start - reach(opens), end + reach(closes), image))
                 }
-                offer(run.element, line.paintRank, rectOf(run.x, run.x + run.paintWidth))
             }
-            for (image in line.images) offer(image.element, line.paintRank, partOf(page, line, image.x, image.x + image.width, image))
+            for (run in line.runs) if (!run.isAnnotation) {
+                offerAround(run.opens, run.closes, run.x, run.x + run.paintWidth, null)
+                offer(run.element, line.paintRank, partOf(page, line, run.x, run.x + run.paintWidth))
+            }
+            for (image in line.images) {
+                offerAround(image.opens, image.closes, image.x - image.before, image.x + (if (page.vertical) image.height else image.width) + image.after, image)
+                offer(image.element, line.paintRank, pictureRect(page, line, image))
+            }
         }
         return best
     }
@@ -3336,9 +3354,12 @@ public class EpubPage internal constructor(
         val all = PageSides.of(modeOf(page), inset.blockStart, inset.blockEnd, inset.inlineStart, inset.inlineEnd)
         val margin = PageSides.of(modeOf(page), s.marginTopPt, s.marginBottomPt, s.marginLeftPt, s.marginRightPt)
         val (t, r, b, l) = listOf(borders.top.effective, borders.right.effective, borders.bottom.effective, borders.left.effective)
+        val shadows = s.shadows.filter { !it.inset }
+        fun reach(offset: (BoxShadow) -> Double) = shadows.maxOfOrNull { it.spread + it.blur + offset(it) }?.coerceAtLeast(0.0) ?: 0.0
         return SvgFrame(
             units(t, r, b, l), units(all.top - t, all.right - r, all.bottom - b, all.left - l),
-            units(margin.top, margin.right, margin.bottom, margin.left), content, ctm,
+            units(margin.top, margin.right, margin.bottom, margin.left),
+            units(reach { -it.y }, reach { it.x }, reach { it.y }, reach { -it.x }), content, ctm,
         ) { on -> paintBox(page, box, on, ctm) }
     }
 
@@ -4210,7 +4231,17 @@ public class EpubPage internal constructor(
             for (m in line.maths) if (m.visible) parts += LinkPart(page.margin + m.x, page.margin + m.x + m.box.width, m.href)
             for (im in line.images) if (im.visible) {
                 val box = im.frame?.let { displayRect(page, it) } ?: inlineImageRect(page, line, im)
-                parts += if (page.vertical) LinkPart(box.bottom, box.top, im.href, box, im) else LinkPart(box.left, box.right, im.href, box, im)
+                // The room of the link goes from the margins of the picture to its own sides.
+                fun room(sides: List<BoxSide>, own: Double) =
+                    if (im.href == null || sides.none { it.box.href == im.href }) 0.0 else own + sides.reach({ it.href == im.href }, InlineBox::isLink)
+                val margins = im.margins
+                val before = room(im.opens, margins.first)
+                val after = room(im.closes, margins.second)
+                parts += if (page.vertical) {
+                    LinkPart(box.bottom - before, box.top + after, im.href, KiteRectangle(box.left, box.bottom - before, box.right, box.top + after), im)
+                } else {
+                    LinkPart(box.left - before, box.right + after, im.href, KiteRectangle(box.left - before, box.bottom, box.right + after, box.top), im)
+                }
             }
             parts.sortBy { it.start }
             var i = 0

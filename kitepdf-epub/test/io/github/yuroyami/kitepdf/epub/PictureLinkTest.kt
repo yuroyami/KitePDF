@@ -62,4 +62,12 @@ class PictureLinkTest {
     fun a_hidden_picture_is_no_link() {
         assertEquals(0, open(link(img.replace("width:60pt", "visibility:hidden;width:60pt"))).pages[0].links.size)
     }
+
+    @Test
+    fun the_padding_of_a_link_around_a_picture_is_in_the_link() {
+        val html = "<p><a href='http://e.com/' style='padding:0 10pt;margin:0 5pt'>${img.replace("width:60pt", "margin:0 2pt;width:60pt")}</a></p>"
+        val rect = open(html).pages[0].let { page -> page.links.single().rect.let { it.right - it.left to it.top - it.bottom } }
+        assertEquals(84.0, rect.first, 1e-6)
+        assertEquals(30.0, rect.second, 1e-6)
+    }
 }

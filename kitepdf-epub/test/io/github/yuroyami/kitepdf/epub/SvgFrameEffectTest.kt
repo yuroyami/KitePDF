@@ -82,6 +82,9 @@ class SvgFrameEffectTest {
         Triple("clip-path:inset(5px);mask:url(#m);filter:url(#f)", "FRAME;margin:6px", "red 4240 47 43 100 123 | lime 1808 37 33 100 129 | blue 518 33 31 100 129"),
         Triple("clip-path:circle()", "background:lime", "red 2465 40 20 80 100 | lime 2463 80 20 120 100 | blue 0"),
         Triple("filter:url(#f)", "background:lime;border-radius:20px;padding:10px", "red 4743 37 33 97 113 | lime 8865 27 23 167 123 | blue 0"),
+        // A filter function has no region of its own, so it keeps the shadow.
+        Triple("filter:opacity(1)", "box-shadow:6px 6px 0 #00f", "red 4800 20 20 80 100 | lime 0 | blue 1164 26 26 146 106"),
+        Triple("filter:drop-shadow(8px 6px 0 #0f0)", "box-shadow:6px 6px 0 #00f", "red 4800 20 20 80 100 | lime 1756 34 26 154 112 | blue 1164 26 26 146 106"),
     )
 
     @Test

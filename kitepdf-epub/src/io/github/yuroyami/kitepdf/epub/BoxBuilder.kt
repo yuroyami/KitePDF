@@ -268,7 +268,11 @@ internal class BoxBuilder(
                 // A mark of a printed page shows nothing in many books, and still has a place (#1219).
                 Display.NONE -> if (isPageMark(child)) child.attrs["id"]?.let { pendingAnchors.add(it); inl.mark(it) }
                 Display.INLINE, Display.INLINE_BLOCK -> processInline(child, cs, childAncestors, inl, pendingAnchors, ::hoist, sem, style)
-                Display.TABLE -> land(cs, buildTable(child, cs, childAncestors, sem))
+                Display.TABLE -> buildTable(child, cs, childAncestors, sem).let { boxes ->
+                    val isItem = style.display == Display.FLEX || style.display == Display.GRID
+                    // A table and its captions are one item (CSS Flexbox 1, 4).
+                    land(cs, if (isItem && boxes.size > 1) listOf(BlockBox(resolver.anonymous(style, Display.BLOCK).copy(flex = cs.flex, grid = cs.grid), boxes)) else boxes)
+                }
                 Display.LIST_ITEM -> return BuildFrame(child, cs, childAncestors, nextMarker(child, cs).takeIf { cs.visible }, cs.ink, parentSem = sem, outer = this.takeIf { !cs.outOfFlow })
                 // BLOCK, plus stray table parts outside a table: treat as blocks (no text lost).
                 else -> return BuildFrame(child, cs, childAncestors, null, CssColor.BLACK, parentSem = sem, outer = this.takeIf { !cs.outOfFlow })
@@ -348,7 +352,8 @@ internal class BoxBuilder(
                 return true
             }
             if (child.tag == "svg") { // inline SVG: paint as a vector image box
-                val cs = resolver.compute(child, childAncestors, style)
+                // No `object-fit`: the drawing fits itself in its box by its preserveAspectRatio.
+                val cs = resolver.compute(child, childAncestors, style).copy(objectFit = ObjectFit.FILL)
                 // An svg is inline, as an img is (CSS 2.1, 10.3.2), so it flows on the line (#580, #1467).
                 if ((cs.display == Display.INLINE || cs.display == Display.INLINE_BLOCK) && !cs.outOfFlow) {
                     SvgImage.fromElement(child, resolver.svgSiblings(child))?.let { svg ->
@@ -635,14 +640,10 @@ internal class BoxBuilder(
         var rows = body
         val captions = ArrayList<BlockBox>()
         // The margins of a table are around its captions too, and add to theirs (CSS 2.1, 17.4).
-        val captionStyles = el.children.filter { it is KiteXmlNode.Element && it.tag == "caption" }
-            .map { resolver.compute(it as KiteXmlNode.Element, listOf(el) + ancestors, given) }
         val apart = given.outOfFlow || given.percents?.keys.orEmpty().any { it == "margin-top" || it == "margin-bottom" }
-        val topmost = if (apart) -1 else captionStyles.indexOfFirst { !it.captionBottom }
-        val lowest = if (apart) -1 else captionStyles.indexOfLast { it.captionBottom }
-        val style = if (topmost < 0 && lowest < 0) given else given.copy(
-            marginTopPt = if (topmost < 0) given.marginTopPt else 0.0, marginBottomPt = if (lowest < 0) given.marginBottomPt else 0.0,
-        )
+        val lastCaption = el.children.lastOrNull { it is KiteXmlNode.Element && it.tag == "caption" }
+        var topMoved = false
+        var bottomMoved = false
         val tableIds = ArrayList<String>()
         el.attrs["id"]?.takeIf { it.isNotBlank() }?.let(tableIds::add)
         val childAncestors = listOf(el) + ancestors
@@ -671,8 +672,10 @@ internal class BoxBuilder(
                 if (c !is KiteXmlNode.Element) { stray.add(c); continue }
                 if (c.tag == "caption") {
                     var cs = resolver.compute(c, anc, containerStyle)
-                    if (container === el && captions.size == topmost) cs = cs.copy(marginTopPt = cs.marginTopPt + given.marginTopPt)
-                    if (container === el && captions.size == lowest) cs = cs.copy(marginBottomPt = cs.marginBottomPt + given.marginBottomPt)
+                    if (container === el && !apart && cs.display != Display.NONE) {
+                        if (!cs.captionBottom && !topMoved) { cs = cs.copy(marginTopPt = cs.marginTopPt + given.marginTopPt); topMoved = true }
+                        if (cs.captionBottom && c === lastCaption) { cs = cs.copy(marginBottomPt = cs.marginBottomPt + given.marginBottomPt); bottomMoved = true }
+                    }
                     captions.add(buildBlock(c, cs, anc, null, CssColor.BLACK, parentSem = parentSem))
                     continue
                 }
@@ -688,7 +691,10 @@ internal class BoxBuilder(
             }
             flushStray()
         }
-        addRowsFrom(el, ancestors, style)
+        addRowsFrom(el, ancestors, given)
+        val style = if (!topMoved && !bottomMoved) given else given.copy(
+            marginTopPt = if (topMoved) 0.0 else given.marginTopPt, marginBottomPt = if (bottomMoved) 0.0 else given.marginBottomPt,
+        )
         rows = ArrayList(header + body + footer)
         placeCells(rows)
         val table = if (style.borderCollapse) {
@@ -1106,7 +1112,8 @@ internal class BoxBuilder(
         if (child.tag == "svg") {
             // An <svg> in inline content is an inline replaced element, like an
             // <img>: it flows on the line (CSS 2.1, 10.3.2, #275).
-            val cs = resolver.compute(child, childAncestors, style)
+            // No `object-fit`: the drawing fits itself in its box by its preserveAspectRatio.
+            val cs = resolver.compute(child, childAncestors, style).copy(objectFit = ObjectFit.FILL)
             if (cs.display != Display.NONE) SvgImage.fromElement(child, resolver.svgSiblings(child))?.let { svg ->
                 // Its ids are an inline element's: the block that holds the line claims them (#523).
                 for (id in svgIds(child)) { anchorSink += id; inl.mark(id) }

@@ -2300,13 +2300,16 @@ public class SvgImage private constructor(
         if (paint.filterDepth >= MAX_FILTER_NESTING) return null
         val items = filterItems(raw) ?: return null
         val box = boundsOfElement(el, paint, load)
+        // A function has no region of its own, so the shadows of a box of the page count too.
+        val around = paint.frame?.reach?.takeIf { el === root }
+        val painted = if (box == null || around == null) box else doubleArrayOf(box[0] - around[3], box[1] - around[0], box[2] + around[1], box[3] + around[2])
         val stages = ArrayList<FilterStage>()
         for (item in items) {
             stages += if (item.startsWith("url(", ignoreCase = true)) {
                 filterStage(urlRef(item) ?: return null, el, box, paint) ?: return null
             } else {
                 // A function widens what the stage before it gave, so a blur after a blur keeps its spread.
-                functionStage(item, box, stages.lastOrNull()?.region, paint) ?: return null
+                functionStage(item, painted, stages.lastOrNull()?.region, paint) ?: return null
             }
         }
         if (stages.isEmpty()) return null

@@ -36,4 +36,11 @@ class CssCounterTest {
         val inert = book("p::before { content: url(a.png) \"!\" }", "<p>x</p>")
         assertEquals("x", inert, "a url() content stays inert")
     }
+
+    @Test
+    fun each_caption_of_a_table_counts_once() {
+        val t = book("body { counter-reset: t } caption { counter-increment: t } caption::before { content: counter(t) \". \" }",
+            "<table><caption>one</caption><caption>two</caption><tr><td>x</td></tr></table>")
+        assertTrue("1. one" in t && "2. two" in t, t)
+    }
 }

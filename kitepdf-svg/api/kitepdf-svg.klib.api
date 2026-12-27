@@ -349,7 +349,7 @@ final class io.github.yuroyami.kitepdf.svg/SvgHostFont { // io.github.yuroyami.k
 }
 
 final class io.github.yuroyami.kitepdf.svg/SvgFrame { // io.github.yuroyami.kitepdf.svg/SvgFrame|null[0]
-    constructor <init>(kotlin.collections/List<kotlin/Double>, kotlin.collections/List<kotlin/Double>, kotlin.collections/List<kotlin/Double>, io.github.yuroyami.kitecanvas.vector/KitePath?, io.github.yuroyami.kitecanvas.vector/KiteMatrix, kotlin/Function1<io.github.yuroyami.kitepdf.core.render/KiteCanvas, kotlin/Unit>) // io.github.yuroyami.kitepdf.svg/SvgFrame.<init>|<init>(kotlin.collections.List<kotlin.Double>;kotlin.collections.List<kotlin.Double>;kotlin.collections.List<kotlin.Double>;io.github.yuroyami.kitecanvas.vector.KitePath?;io.github.yuroyami.kitecanvas.vector.KiteMatrix;kotlin.Function1<io.github.yuroyami.kitepdf.core.render.KiteCanvas,kotlin.Unit>){}[0]
+    constructor <init>(kotlin.collections/List<kotlin/Double>, kotlin.collections/List<kotlin/Double>, kotlin.collections/List<kotlin/Double>, kotlin.collections/List<kotlin/Double>, io.github.yuroyami.kitecanvas.vector/KitePath?, io.github.yuroyami.kitecanvas.vector/KiteMatrix, kotlin/Function1<io.github.yuroyami.kitepdf.core.render/KiteCanvas, kotlin/Unit>) // io.github.yuroyami.kitepdf.svg/SvgFrame.<init>|<init>(kotlin.collections.List<kotlin.Double>;kotlin.collections.List<kotlin.Double>;kotlin.collections.List<kotlin.Double>;kotlin.collections.List<kotlin.Double>;io.github.yuroyami.kitecanvas.vector.KitePath?;io.github.yuroyami.kitecanvas.vector.KiteMatrix;kotlin.Function1<io.github.yuroyami.kitepdf.core.render.KiteCanvas,kotlin.Unit>){}[0]
 }
 
 final class io.github.yuroyami.kitepdf.svg/SvgImage { // io.github.yuroyami.kitepdf.svg/SvgImage|null[0]

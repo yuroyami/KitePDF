@@ -212,7 +212,7 @@ public final class io/github/yuroyami/kitepdf/svg/SvgFit$Companion {
 }
 
 public final class io/github/yuroyami/kitepdf/svg/SvgFrame {
-	public fun <init> (Ljava/util/List;Ljava/util/List;Ljava/util/List;Lio/github/yuroyami/kitecanvas/vector/KitePath;Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;Lkotlin/jvm/functions/Function1;)V
+	public fun <init> (Ljava/util/List;Ljava/util/List;Ljava/util/List;Ljava/util/List;Lio/github/yuroyami/kitecanvas/vector/KitePath;Lio/github/yuroyami/kitecanvas/vector/KiteMatrix;Lkotlin/jvm/functions/Function1;)V
 }
 
 public final class io/github/yuroyami/kitepdf/svg/SvgGeometry {

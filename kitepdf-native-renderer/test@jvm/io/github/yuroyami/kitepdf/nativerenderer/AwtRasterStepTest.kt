@@ -213,4 +213,28 @@ class AwtRasterStepTest {
         }
         assertEquals(0xFFFF0000.toInt(), corner)
     }
+
+    /** The result of a step lands in place when a soft clip opened in the step cuts it (#1468). */
+    @Test
+    fun a_result_that_a_soft_clip_cuts_stays_in_its_place() {
+        val slanted = KitePath.Builder().apply { moveTo(6.0, 4.5); lineTo(15.5, 6.0); lineTo(14.0, 15.5); lineTo(4.5, 14.0); close() }.build()
+        val nested = rect(5.5, 5.5, 14.5, 14.5)
+        for (clips in listOf(listOf(slanted), listOf(slanted, nested))) {
+            val direct = page { c ->
+                for (p in clips) c.pushClip(p, KiteMatrix.IDENTITY, evenOdd = false)
+                fill(c, rect(0.0, 0.0, 20.0, 20.0), red)
+                repeat(clips.size) { c.popClip() }
+            }
+            val stepped = page { c ->
+                c.rasterStep(KiteRectangle(2.0, 2.0, 18.0, 18.0), KiteMatrix.IDENTITY) { scope ->
+                    val raster = scope.render { fill(c, rect(0.0, 0.0, 20.0, 20.0), red) }
+                    for (p in clips) c.pushClip(p, KiteMatrix.IDENTITY, evenOdd = false)
+                    scope.draw(raster)
+                    repeat(clips.size) { c.popClip() }
+                    true
+                }
+            }
+            for (y in 0 until 20) for (x in 0 until 20) assertRgb(stepped, x, y, direct.getRGB(x, y))
+        }
+    }
 }

@@ -292,6 +292,11 @@ internal class PlacedImage(
     val after: Double = 0.0,
     /** The target of the link around the image, or null (#1206). */
     val href: String? = null,
+    /** The part of [before] and [after] that is margin. */
+    val margins: Pair<Double, Double> = 0.0 to 0.0,
+    /** The sides of the elements around the image that stand right beside it, outermost first, as [PlacedRun] has them. */
+    val opens: List<BoxSide> = emptyList(),
+    val closes: List<BoxSide> = emptyList(),
 )
 
 /** A formula placed on a line, its baseline on the line's, at document-space inline position [x] (#32). */

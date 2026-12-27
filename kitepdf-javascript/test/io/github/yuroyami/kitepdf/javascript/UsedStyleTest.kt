@@ -128,4 +128,24 @@ class UsedStyleTest {
         val script = "document.querySelectorAll('.c').forEach(function (e) { var s = getComputedStyle(e); log(e.localName + ' ' + s.width + ' ' + s.height); });"
         assertEquals(listOf("input", "textarea", "select", "button").map { "$it 80px 30px" }, logOf(scripted(markup, script)))
     }
+
+    /** An svg on a line has its own box and not the line's. The places in its block are those of Chromium. */
+    @Test
+    fun a_picture_on_a_line_answers_its_own_box(): TestResult = scriptTest {
+        fun svg(attrs: String) = "<svg xmlns=\"http://www.w3.org/2000/svg\" id=\"s\" $attrs><rect width=\"60\" height=\"40\"/></svg>"
+        val script = """
+            var s = $('#s').getBoundingClientRect(), d = $('#d').getBoundingClientRect();
+            log([s.left - d.left, s.top - d.top, s.width, s.height].map(Math.round).join(' '));
+            var under = document.elementFromPoint(s.left + 5, s.bottom + 1); log(!under || under.id !== 's');
+            var a = $('#a'); if (a) { a = a.getBoundingClientRect(); log([a.left - d.left, a.width].map(Math.round).join(' ')); log(document.elementFromPoint(a.left + 3, s.top + 5).id); }
+        """.trimIndent()
+        for ((html, expected) in listOf(
+            svg("width=\"60\" height=\"40\"") to listOf("0 0 60 40", "true"),
+            svg("viewBox=\"0 0 60 40\" width=\"100%\"") to listOf("0 0 200 133", "true"),
+            svg("width=\"60\" height=\"40\" style=\"border:3px solid;padding:5px\"") to listOf("0 0 76 56", "true"),
+            "<span id=\"a\" style=\"padding:0 20px;margin:0 7px\">${svg("width=\"60\" height=\"40\"")}</span>" to listOf("27 0 60 40", "true", "7 100", "a"),
+        )) {
+            assertEquals(expected, logOf(scripted("<div id=\"d\" style=\"width:200px;font-size:16px;line-height:20px\">$html</div>", script)), html)
+        }
+    }
 }
