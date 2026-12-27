@@ -4193,6 +4193,8 @@ internal class BoxLayout(
         }
         // The last run that a tate-chu-yoko composition has taken (#508).
         var combinedTo = -1
+        // Whether a `<wbr>` has ended a word. A space after it is no part of the next one.
+        var broken = false
         var nextAside = 0
         for ((r, run) in runs.withIndex()) {
             if (r <= combinedTo) continue
@@ -4203,7 +4205,11 @@ internal class BoxLayout(
                 continue
             }
             if (run.hardBreak) { endWord(); tokens.add(Token.Break(run.clear)); continue }
-            if (run.wordBreak) { endWord(); continue }
+            if (run.wordBreak) {
+                // An inline-block is one unit of its line (#840).
+                if (run.box == null) { endWord(); broken = true }
+                continue
+            }
             if (run.anchor) {
                 val cell = Cell(
                     WORD_JOINER, 0.0, run.fontSizePt, fontSpec(run.family, run.bold, run.italic), run.ink, raiseOf(run.span, run.box?.style ?: style), null,
@@ -4432,7 +4438,7 @@ internal class BoxLayout(
                     cp == 0x200B -> endWord()
                     // A no-break space joins the characters on its two sides into one word (#577),
                     // and so does every space of a nowrap run (#845).
-                    isGlueSpace(cp) || (run.noWrap && cp == ' '.code) -> {
+                    isGlueSpace(cp) || (run.noWrap && cp == ' '.code && !(broken && word.isEmpty())) -> {
                         val c = spaceCell(cp, level, src); word.add(c); wordW += c.width; joined(run)
                         wordWraps = wordWraps || breaksLongWord(run)
                         wordBreaksAll = wordBreaksAll || run.breakAll || run.lineBreak == LineBreak.ANYWHERE

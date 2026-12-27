@@ -3451,7 +3451,13 @@ public class EpubPage internal constructor(
      * [box]'s `transform` in the display space of [page], y down, about its `transform-origin`
      * in its border box, both on the sides of the page also in vertical writing (#28). Null without a transform.
      */
-    private fun displayTransform(page: PageRender, box: LayoutBox): KiteMatrix? {
+    // The boxes in one space ask for those around them, so [known] keeps what one call has found.
+    private fun displayTransform(page: PageRender, box: LayoutBox, known: HashMap<LayoutBox, KiteMatrix?> = HashMap()): KiteMatrix? {
+        if (box !in known) known[box] = transformOf(page, box, known)
+        return known[box]
+    }
+
+    private fun transformOf(page: PageRender, box: LayoutBox, known: HashMap<LayoutBox, KiteMatrix?>): KiteMatrix? {
         val functions = box.style.transform ?: return null
         val rect = placeOf(page, box).rect
         val w = rect.right - rect.left
@@ -3459,7 +3465,7 @@ public class EpubPage internal constructor(
         val (ox, oy) = box.style.transformOrigin
         val x = rect.left + ox.resolve(w)
         val y = displayHeight - rect.top + oy.resolve(h)
-        return keptInSpace(page, box.style, box, box.decoRank, w, h, x, y)
+        return keptInSpace(page, box.style, box, box.decoRank, w, h, x, y, known)
             ?: transformMatrix(functions, w, h, x, y, box.style.hidesBack, box.style.transformsAround, box.style.transformOriginZ)
     }
 
@@ -3468,7 +3474,8 @@ public class EpubPage internal constructor(
      * around it that keep it there with `transform-style: preserve-3d` (CSS Transforms 2, 5). Null when there are none, or
      * when everything stays in the page.
      */
-    private fun keptInSpace(page: PageRender, style: ComputedStyle, self: LayoutBox?, rank: Int, w: Double, h: Double, x: Double, y: Double): KiteMatrix? {
+    private fun keptInSpace(page: PageRender, style: ComputedStyle, self: LayoutBox?, rank: Int, w: Double, h: Double, x: Double, y: Double,
+                            known: HashMap<LayoutBox, KiteMatrix?> = HashMap()): KiteMatrix? {
         if (style.transformsAround.isEmpty() || (style.transformsAround + style.transform.orEmpty()).all { it.isFlat }) return null
         val holders = page.effectBoxes
             .filter { it !== self && it.style.transform != null && rank >= it.decoRank && rank <= it.lastRank }
@@ -3488,7 +3495,7 @@ public class EpubPage internal constructor(
             val (ox, oy) = box.style.transformOrigin
             val space = spaceMatrix(box.style.transform.orEmpty(), bw, bh, rect.left + ox.resolve(bw) - x, displayHeight - rect.top + oy.resolve(bh) - y, box.style.transformOriginZ)
             around = CssMatrixParser.multiply(around, space)
-            shown = shown.concat(displayTransform(page, box) ?: KiteMatrix.IDENTITY)
+            shown = shown.concat(displayTransform(page, box, known) ?: KiteMatrix.IDENTITY)
         }
         shown = KiteMatrix.translation(-x, -y).concat(shown).concat(KiteMatrix.translation(x, y))
         val own = spaceMatrix(style.transform.orEmpty(), w, h, 0.0, 0.0, style.transformOriginZ)
@@ -3524,7 +3531,8 @@ public class EpubPage internal constructor(
         if (holders.isEmpty()) return null
         var m = KiteMatrix.IDENTITY
         // An inner box moves first, inside the space its outer box then moves.
-        for (box in holders) displayTransform(page, box)?.let { m = m.concat(it) }
+        val known = HashMap<LayoutBox, KiteMatrix?>()
+        for (box in holders) displayTransform(page, box, known)?.let { m = m.concat(it) }
         return m
     }
 

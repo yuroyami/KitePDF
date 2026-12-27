@@ -623,7 +623,7 @@ Element.prototype.getClientRects = function () {
 };
 def(Element.prototype, 'clientLeft', function () { return MathRound(K.clientOrigin(idOf(this))[0]); });
 def(Element.prototype, 'clientTop', function () { return MathRound(K.clientOrigin(idOf(this))[1]); });
-/* The size of the padding box of [el] on [side], 0 across and 1 down, which an inline element has none of (CSSOM View, 6). */
+/* The size of the padding box of [el] on [side], 0 across and 1 down (CSSOM View, 6). */
 function clientSize(el, side) {
   var inset = K.clientInset(idOf(el));
   return inset ? MathMax(0, MathRound(boxOf(el)[2 + side] - inset[side])) : 0;

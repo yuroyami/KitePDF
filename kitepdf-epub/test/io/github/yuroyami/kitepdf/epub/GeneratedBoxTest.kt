@@ -165,6 +165,15 @@ class GeneratedBoxTest {
         assertAt(emptyList(), "${space}transform:rotateY(150deg)", "transform:translateZ(20pt);backface-visibility:hidden")
     }
 
+    /** Each level asked for all the ones around it, which doubled the time of the page with each. The parser goes no deeper. */
+    @Test
+    fun a_deep_nest_in_one_space_paints() {
+        val nest = "<div style='transform:rotateY(2deg);transform-style:preserve-3d'>".repeat(30) + "<div class='r' style='height:20pt'></div>" + "</div>".repeat(30)
+        val found = red(nest)
+        // Half as wide at 60 degrees, with an edge on the border of a pixel.
+        assertTrue(found.zip(listOf(25, 0, 75, 20)).count { (a, b) -> kotlin.math.abs(a - b) <= 1 } == 4, "$found")
+    }
+
     @Test
     fun a_share_of_the_page_reaches_the_boxes_of_a_book() {
         val full = "html,body{height:100%}"

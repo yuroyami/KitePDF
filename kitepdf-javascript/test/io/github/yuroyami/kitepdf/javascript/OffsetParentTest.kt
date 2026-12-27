@@ -40,12 +40,13 @@ class OffsetParentTest {
     @Test
     fun the_client_size_leaves_the_borders_out(): TestResult = scriptTest {
         val script = """
-            log(['#box', '#in', 'td'].map(function (q) { var e = $(q); return [e.clientWidth, e.clientHeight, e.scrollWidth, e.offsetWidth - e.clientWidth].join(' '); }).join(', '));
+            log(['#box', 'td'].map(function (q) { var e = $(q); return [e.clientWidth, e.clientHeight, e.scrollWidth, e.offsetWidth - e.clientWidth].join(' '); }).join(', '));
             log($('table').clientWidth === $('table').offsetWidth);
+            log([$('form').scrollHeight === $('form').offsetHeight, $('form').scrollHeight > 0, document.documentElement.clientWidth === document.documentElement.offsetWidth].join(' '));
         """.trimIndent()
-        val markup = "<div id=\"box\" style=\"border:5px solid;border-left-width:9px;padding:3px;width:100px;height:50px\"></div><p>a <span id=\"in\" style=\"border:4px solid\"></span></p>" +
+        val markup = "<div id=\"box\" style=\"border:5px solid;border-left-width:9px;padding:3px;width:100px;height:50px\"></div><style>html{border:5px solid}</style><form><div>ab</div><div>cd</div></form>" +
             "<table style=\"border:6px solid;border-spacing:0\"><tr><td style=\"border:2px solid;padding:1px;width:30px;height:20px\"></td></tr></table>"
-        assertEquals(listOf("106 56 106 14, 0 0 0 8, 32 22 32 4", "true"), logOf(scripted(markup, script)))
+        assertEquals(listOf("106 56 106 14, 32 22 32 4", "true", "true true true"), logOf(scripted(markup, script)))
     }
 
     @Test

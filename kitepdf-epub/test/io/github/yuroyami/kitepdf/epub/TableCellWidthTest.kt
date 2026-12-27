@@ -37,7 +37,7 @@ class TableCellWidthTest {
         assertEquals(76.0, x(share, "y"), 0.05)
     }
 
-    /** Text as wide as its column stands on one line (#1472). */
+    /** Text as wide as its column stands on one line. */
     @Test
     fun a_text_that_fits_its_column_exactly() {
         for (words in listOf("ab cd", "nine words", "to be or not", "a quick fox")) {

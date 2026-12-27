@@ -1466,13 +1466,14 @@ public class EpubScriptSession(
                 if (style.display == Display.NONE || (style.display == Display.INLINE && !isReplaced(el))) listOf(0.0, 0.0)
                 else bordersOf(style).let { listOf(it[3] / PT_PER_PX, it[0] / PT_PER_PX) }
             }
-            // What the borders take of the border box, across and down, or null for an element without a padding box. A table counts them in.
+            // What the borders take of the border box, across and down, or null for an element without a box. A table counts them in,
+            // and so does an inline element, since some of those here are blocks in a browser (`form`, `inline-flex`).
             def("clientInset") { args ->
                 val el = element(args, 0)?.takeIf(dom::isConnected) ?: return@def null
                 val style = styleOf(el)
                 when {
-                    style.display == Display.NONE || (style.display == Display.INLINE && !isReplaced(el)) -> null
-                    style.display == Display.TABLE -> listOf(0.0, 0.0)
+                    style.display == Display.NONE -> null
+                    style.display == Display.TABLE || (style.display == Display.INLINE && !isReplaced(el)) || el.tag == "html" -> listOf(0.0, 0.0)
                     else -> bordersOf(style).let { listOf((it[1] + it[3]) / PT_PER_PX, (it[0] + it[2]) / PT_PER_PX) }
                 }
             }

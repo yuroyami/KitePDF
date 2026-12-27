@@ -1618,7 +1618,10 @@ internal class BoxBuilder(
         }
 
         /** A `<wbr>`, where the line can break also in text that does not wrap (HTML, 4.5.28). */
-        fun addWordBreak(style: ComputedStyle) { runs.add(makeRun("", style).copy(wordBreak = true)) }
+        fun addWordBreak(style: ComputedStyle) {
+            val run = makeRun("", style)
+            runs.add(run.copy(wordBreak = true, firstLine = run.firstLine?.copy(wordBreak = true)))
+        }
 
         /** A `<math>` element: one U+FFFC run carrying the formula (#32). */
         fun addMath(math: MathRoot, style: ComputedStyle, id: String? = null) {

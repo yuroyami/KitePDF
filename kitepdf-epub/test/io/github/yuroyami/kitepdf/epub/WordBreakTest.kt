@@ -42,6 +42,25 @@ class WordBreakTest {
     }
 
     @Test
+    fun a_wbr_leaves_the_text_around_it_alone() {
+        fun box(html: String, css: String = "", width: Double = 100.0) = layoutOf(html, "p,div{margin:0} $css", width = width).all().filterIsInstance<TextBlockBox>().flatMap { it.lines }
+        // The first line keeps its style.
+        fun end(word: String, css: String) = box("<p>$word</p>", css, 300.0).single().right
+        val first = "p::first-line{font-size:20pt}"
+        assertEquals(end("abcdefgh", first), end("abcd<wbr/>efgh", first), 0.01)
+        assertTrue(end("abcd<wbr/>efgh", first) > end("abcd<wbr/>efgh", "") * 1.5)
+        // An inline-block is one unit of its line.
+        fun lines(word: String) = box("<div>abcde fgh <span style='display:inline-block'>abcdefg${word}hijklm</span> xy</div>").map { it.text }
+        assertEquals(lines(""), lines("<wbr/>"))
+        // A space beside the place does not start the next line.
+        for (text in listOf("abcdefghijklmn <wbr/>ijklmnopq rst", "abcdefghijklmn<wbr/> ijklmnopq rst")) {
+            val found = box("<div style='white-space:nowrap'>$text</div>")
+            assertEquals(2, found.size, text)
+            assertEquals(found[0].left, found[1].left, 0.01, text)
+        }
+    }
+
+    @Test
     fun break_all_fills_each_line_and_breaks_inside_words() {
         for (property in listOf("word-break", "-epub-word-break")) {
             val lines = lines("""<p style="$property:break-all">$austen</p>""")
