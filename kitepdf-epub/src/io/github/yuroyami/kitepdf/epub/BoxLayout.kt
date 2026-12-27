@@ -493,9 +493,9 @@ internal class BoxLayout(
             if (!anonymous && child.style.clear != CssClear.NONE) {
                 cursorY = maxOf(cursorY, clearY(child.style.clear))
             }
-            // Anonymous text boxes carry no margins; real block children do.
-            val topMargin = Margin.of(if (child is BlockBox) child.style.within(contentW).marginTopPt else 0.0)
-            val botMargin = Margin.of(if (child is BlockBox) child.style.within(contentW).marginBottomPt else 0.0)
+            // Anonymous text boxes carry no margins. Blocks, pictures and tables do.
+            val topMargin = Margin.of(if (anonymous) 0.0 else child.style.within(contentW).marginTopPt)
+            val botMargin = Margin.of(if (anonymous) 0.0 else child.style.within(contentW).marginBottomPt)
             // Adjoining margins collapse to the largest positive one plus the most negative one (CSS 2.1, 8.3.1).
             val joined = pending.with(topMargin)
             val gap = if (first && topCollapses) {

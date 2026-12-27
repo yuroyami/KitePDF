@@ -623,7 +623,7 @@ internal class BoxBuilder(
      */
     private fun buildTable(
         el: KiteXmlNode.Element,
-        style: ComputedStyle,
+        given: ComputedStyle,
         ancestors: List<KiteXmlNode.Element>,
         parentSem: BoxSemantics? = null,
     ): List<LayoutBox> {
@@ -632,6 +632,15 @@ internal class BoxBuilder(
         val footer = ArrayList<TableRowBox>()
         var rows = body
         val captions = ArrayList<BlockBox>()
+        // The margins of a table are around its captions too, and add to theirs (CSS 2.1, 17.4).
+        val captionStyles = el.children.filter { it is KiteXmlNode.Element && it.tag == "caption" }
+            .map { resolver.compute(it as KiteXmlNode.Element, listOf(el) + ancestors, given) }
+        val apart = given.outOfFlow || given.percents?.keys.orEmpty().any { it == "margin-top" || it == "margin-bottom" }
+        val topmost = if (apart) -1 else captionStyles.indexOfFirst { !it.captionBottom }
+        val lowest = if (apart) -1 else captionStyles.indexOfLast { it.captionBottom }
+        val style = if (topmost < 0 && lowest < 0) given else given.copy(
+            marginTopPt = if (topmost < 0) given.marginTopPt else 0.0, marginBottomPt = if (lowest < 0) given.marginBottomPt else 0.0,
+        )
         val tableIds = ArrayList<String>()
         el.attrs["id"]?.takeIf { it.isNotBlank() }?.let(tableIds::add)
         val childAncestors = listOf(el) + ancestors
@@ -659,7 +668,10 @@ internal class BoxBuilder(
             for (c in container.children) {
                 if (c !is KiteXmlNode.Element) { stray.add(c); continue }
                 if (c.tag == "caption") {
-                    captions.add(buildBlock(c, resolver.compute(c, anc, containerStyle), anc, null, CssColor.BLACK, parentSem = parentSem))
+                    var cs = resolver.compute(c, anc, containerStyle)
+                    if (container === el && captions.size == topmost) cs = cs.copy(marginTopPt = cs.marginTopPt + given.marginTopPt)
+                    if (container === el && captions.size == lowest) cs = cs.copy(marginBottomPt = cs.marginBottomPt + given.marginBottomPt)
+                    captions.add(buildBlock(c, cs, anc, null, CssColor.BLACK, parentSem = parentSem))
                     continue
                 }
                 val cs = resolver.compute(c, anc, containerStyle)

@@ -147,6 +147,8 @@ of single platforms, such as `kitepdf-iosarm64`, are gone. The `-jvm` and `-andr
   of space such as `translate3d()` reads. A picture of a line that has one takes its link along.
 - An inline SVG with no text beside it stands on a line, as in a browser, so two of them stand side by side and a margin
   works (#1467). The bottom margin of a picture on a line lifts it over the baseline.
+- The margins above and below a picture that is a block, and of a table with its caption, count. Only the ones of other
+  blocks did, so the title of many books stood too high.
 - The text of an inline SVG draws in the kind of font that the page takes for its `font-family`.
 - An SVG `<switch>` in a chapter draws its child. It drew nothing.
 - An inline SVG of a book moves once by its `transform`, also in a line of text, takes `clip-path`, `mask` and `filter`
