@@ -966,12 +966,12 @@ internal class BoxBuilder(
         val inlineBlock = style.display == Display.INLINE_BLOCK && style.cssFloat == CssFloat.NONE && !inl.inBox
         val hasBlocks = inlineBlock && (hasBlockContent(el, ancestors, style) || isEmptyBox(el, ancestors, style))
         val blockContent = hasBlocks && el.tag != "ruby"
-        val atom = if (inlineBlock && !hasBlocks) InlineBox(style) else null
+        val atom = if (inlineBlock && !hasBlocks) inl.boxOf(style, link != null) else null
         val outerBox = atom?.let { inl.beginBox(it) }
         inl.beginFirstLine(style, inl.firstLineOf(outerStyle)?.let { resolver.compute(el, ancestors, it) })
         val outerSpan = if (atom != null) inl.resetSpan() else if (blockContent) inl.span else inl.beginSpan(style, outerStyle)
         val outerSpanInLine = inl.beginSpanInLine(style, outerStyle, atom != null)
-        val framed = atom == null && !blockContent && inl.beginFrame(style)
+        val framed = atom == null && !blockContent && inl.beginFrame(style, link != null)
         // The first letter in an inline-block is its own, and none of the block around it (CSS 2.1, 5.12.2).
         val outerLetter = inl.letter
         if (atom != null || blockContent) inl.letter = if (atom != null) firstLetterOf(el, ancestors) else null
@@ -1395,9 +1395,9 @@ internal class BoxBuilder(
         private var frame: InlineFrame? = null
 
         /** Runs made until [endFrame] are in the inline element of [style], when it paints a box or takes room beside its text; returns whether it does. */
-        fun beginFrame(style: ComputedStyle): Boolean {
+        fun beginFrame(style: ComputedStyle, isLink: Boolean = false): Boolean {
             if (!InlineFrame.of(style)) return false
-            frame = InlineFrame(InlineBox(style), frame, span, box)
+            frame = InlineFrame(boxOf(style, isLink), frame, span, box)
             return true
         }
 
@@ -1456,6 +1456,9 @@ internal class BoxBuilder(
         // The innermost element around the text, in a chapter that scripts run in (#41).
         private val elementStack = ArrayDeque<KiteXmlNode.Element?>()
         private var element: KiteXmlNode.Element? = null
+
+        /** The box of the element that has just begun. */
+        fun boxOf(style: ComputedStyle, isLink: Boolean): InlineBox = InlineBox(style, element, linkHref, isLink)
 
         fun beginElement(el: KiteXmlNode.Element) { elementStack.addLast(element); element = el }
 

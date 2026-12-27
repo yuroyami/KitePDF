@@ -607,6 +607,7 @@ internal class StyleResolver(
         val document = generateSequence(svg) { it.parent }.last()
         siblings?.takeIf { it.first === document }?.let { return it.second }
         val styles = HashMap<KiteXmlNode.Element, String>()
+        val texts = HashMap<List<String?>, String>()
         // Each element, and whether an SVG holds it.
         val pending = arrayListOf(document to false)
         val passedOn = HashMap<KiteXmlNode.Element, PassedOn>()
@@ -622,7 +623,7 @@ internal class StyleResolver(
                     if (outer.variables.isNotEmpty()) variables[el] = outer.variables
                     fonts[el] = outer.font
                 }
-                svgDeclarations(el, root = !inside, outer?.properties.orEmpty(), overflows = overflows)?.let { styles[el] = it }
+                svgDeclarations(el, root = !inside, outer?.properties.orEmpty(), overflows = overflows, known = texts)?.let { styles[el] = it }
             }
             for (child in el.children) if (child is KiteXmlNode.Element) pending.add(child to inSvg)
         }
@@ -632,12 +633,16 @@ internal class StyleResolver(
     }
 
     /** What the document gives an `svg` that a script changes: the declarations of an element of it, and the font around it. */
-    class LiveSvgHost(val style: ((KiteXmlNode.Element) -> String?)?, val font: SvgHostFont)
+    class LiveSvgHost(
+        val style: ((KiteXmlNode.Element) -> String?)?, val font: SvgHostFont,
+        /** Whether a rule or its `style` says how large the box of the `svg` is. */
+        val sized: Boolean = false,
+    )
 
     /** What the style sheets declare for an [svg] that a script changes: each element is matched when it is asked for (#1377). */
     fun liveSvgHost(svg: KiteXmlNode.Element): LiveSvgHost {
         val outer = inheritedBySvg(svg.parent, HashMap())
-        return LiveSvgHost(liveSvgHostStyle(svg, outer), outer.font)
+        return LiveSvgHost(liveSvgHostStyle(svg, outer), outer.font, boxOf(svg).first.keys.any { it in SIZES })
     }
 
     private fun liveSvgHostStyle(svg: KiteXmlNode.Element, outer: PassedOn): ((KiteXmlNode.Element) -> String?)? {
@@ -738,11 +743,12 @@ internal class StyleResolver(
     /**
      * What the style sheets declare for [el] of an SVG. An outermost `svg`, the [root], also takes what it
      * is [inherited], where neither a rule nor an attribute of its own gives the property. The custom properties
-     * of an answer that is read [once] count in the budget of the document.
+     * of an answer that is read [once] count in the budget of the document. [known] keeps the answers by what is in
+     * them, so that the many elements of one rule share one text, which can be long.
      */
     private fun svgDeclarations(
         el: KiteXmlNode.Element, root: Boolean, inherited: Map<String, String>, once: Boolean = true,
-        overflows: HashMap<KiteXmlNode.Element, Pair<String?, String?>> = HashMap(),
+        overflows: HashMap<KiteXmlNode.Element, Pair<String?, String?>> = HashMap(), known: HashMap<List<String?>, String>? = null,
     ): String? {
         val winner = svgWinners(el, root, inline = false)
             .filter { (name, d) -> !CustomProperties.isCustom(name) || !once || svgSubstitution.take(name.length + d.value.length) }
@@ -750,8 +756,14 @@ internal class StyleResolver(
         // What it computes to counts, whatever the svg's own style says, because only the document knows what it inherits.
         val overflow = if (root) overflowOf(el, overflows)?.let { "overflow: ${if (it == VISIBLE to VISIBLE) VISIBLE else "hidden"} !important" } else null
         if (winner.isEmpty() && taken.isEmpty()) return overflow
-        return (listOfNotNull(overflow) + taken.map { (name, value) -> "$name: $value" } +
+        fun joined() = (listOfNotNull(overflow) + taken.map { (name, value) -> "$name: $value" } +
             winner.entries.map { (name, d) -> "$name: ${d.value}" + if (d.important) " !important" else "" }).joinToString("; ")
+        if (known == null) return joined()
+        val parts = ArrayList<String?>()
+        parts += overflow
+        for ((name, value) in taken) { parts += name; parts += value; parts += null }
+        for ((name, d) in winner) { parts += name; parts += d.value; parts += if (d.important) "!" else null }
+        return known.getOrPut(parts, ::joined)
     }
 
     /**
@@ -2343,6 +2355,9 @@ internal class StyleResolver(
 
         /** The sizes of `font[size]` 1 to 7 (HTML, 15.3.4). */
         val FONT_SIZES = listOf("x-small", "small", "medium", "large", "x-large", "xx-large", "xxx-large")
+
+        /** The properties that size a box. */
+        val SIZES = listOf("", "min-", "max-").flatMap { at -> listOf("width", "height", "inline-size", "block-size").map { at + it } }.toSet()
 
         /** The properties an SVG reads from a style sheet, as `SvgStyles` in kitepdf-svg lists them. */
         val SVG_PROPERTIES = setOf(

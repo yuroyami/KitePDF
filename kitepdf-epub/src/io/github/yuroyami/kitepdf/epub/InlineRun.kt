@@ -33,6 +33,11 @@ import io.github.yuroyami.kitepdf.epub.css.within
 internal class InlineBox(
     /** The element's computed style, whose width percentages [within] resolves. */
     val style: ComputedStyle,
+    /** The element, in a chapter that scripts run in. */
+    val element: KiteXmlNode.Element? = null,
+    /** The link that the box is in, and whether the element is that link. */
+    val href: String? = null,
+    val isLink: Boolean = false,
 ) {
     val borderTop: Edge get() = style.borderTop
     val borderRight: Edge get() = style.borderRight
@@ -85,7 +90,21 @@ internal class InlineFrame(
 }
 
 /** The margin, border and padding on one side of [owner], an [InlineBox] or an [InlineFrame], [width] wide with its [margin]. */
-internal class BoxSide(val owner: Any, val left: Boolean, val width: Double, val margin: Double)
+internal class BoxSide(val owner: Any, val left: Boolean, val width: Double, val margin: Double) {
+    val box: InlineBox get() = owner as? InlineBox ?: (owner as InlineFrame).box
+}
+
+/**
+ * How far a box reaches past its text into [this], the sides right beside it, outermost first: those of the
+ * outermost element that is [part] and of all in it. The margin of an element that is [itself] the box is outside.
+ */
+internal inline fun List<BoxSide>.reach(part: (InlineBox) -> Boolean, itself: (InlineBox) -> Boolean): Double {
+    val from = indexOfFirst { part(it.box) }
+    if (from < 0) return 0.0
+    var room = if (itself(this[from].box)) -this[from].margin else 0.0
+    for (i in from until size) room += this[i].width
+    return room
+}
 
 /** The room before the box's text: its left margin, border and padding. */
 internal val ComputedStyle.boxBefore: Double get() = marginLeftPt + borderLeft.effective + paddingLeftPt

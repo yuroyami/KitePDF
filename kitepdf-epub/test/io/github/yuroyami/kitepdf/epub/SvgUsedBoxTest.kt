@@ -23,6 +23,20 @@ class SvgUsedBoxTest {
         return listOf(at.minOf { it % size }, at.minOf { it / size }, at.maxOf { it % size } + 1, at.maxOf { it / size } + 1)
     }
 
+    /** Chromium cuts what is past the limit of such a picture. A page shows all of it, smaller. */
+    @Test
+    fun a_limit_makes_a_picture_without_a_viewbox_smaller() {
+        for ((expected, svg) in listOf(
+            "0 0 200 100" to """<svg width="400" height="200" style="max-width:200px"><rect width="400" height="200" fill="#f00"/></svg>""",
+            "0 0 200 100" to """<svg width="400" height="200" style="max-height:100px"><rect width="100%" height="100%" fill="#f00"/></svg>""",
+            "0 0 300 150" to """<svg width="400" height="200" style="max-width:100%"><rect width="400" height="200" fill="#f00"/></svg>""",
+            "0 0 200 100" to """<p style="margin:0;line-height:0"><svg width="400" height="200" style="display:inline;max-width:200px"><rect width="400" height="200" fill="#f00"/></svg></p>""",
+        )) {
+            val actual = red(svg)
+            assertTrue(expected.split(' ').map(String::toInt).zip(actual).all { (a, b) -> a - b in -1..1 }, "$svg: $actual, not $expected")
+        }
+    }
+
     /** The numbers are those of Chromium. */
     @Test
     fun the_box_of_the_layout_is_the_viewport() {

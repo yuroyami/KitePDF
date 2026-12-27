@@ -65,7 +65,7 @@ internal class SvgHost(
         val sheets = styleSheets()
         val now = held[root]?.takeIf { it.sheets === sheets } ?: host(root).let { outside ->
             // The font around the image can change with any element above it, as a style sheet's answer can.
-            Held(SvgGeometry(root, outside?.style, load, outside?.font), outside != null, outside?.style != null, sheets, isSizedOutside(root, outside?.style))
+            Held(SvgGeometry(root, outside?.style, load, outside?.font), outside != null, outside?.style != null, sheets, outside?.sized == true || isSizedOutside(root))
                 .also { held[root] = it }
         }
         if (!inDocument) return now.geometry
@@ -75,9 +75,9 @@ internal class SvgHost(
     }
 
     /** Whether the layout has a say in the size of [root]. A size in numbers needs no layout, which a script that measures as it builds would wait for. */
-    private fun isSizedOutside(root: KiteXmlNode.Element, style: ((KiteXmlNode.Element) -> String?)?): Boolean =
+    private fun isSizedOutside(root: KiteXmlNode.Element): Boolean =
         listOf("width", "height").any { root.attrs[it]?.let(OWN_SIZE::matches) != true } ||
-            listOfNotNull(root.attrs["style"], style?.invoke(root)).any { css -> SIZE_NAMES.any { it in css.lowercase() } }
+            root.attrs["style"]?.lowercase()?.let { css -> SIZE_NAMES.any { it in css } } == true
 
     private fun placed(root: KiteXmlNode.Element): SvgPlace? = if (root in places) places[root] else place(root).also { places[root] = it }
 

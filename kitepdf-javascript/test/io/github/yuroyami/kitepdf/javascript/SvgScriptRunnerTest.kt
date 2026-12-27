@@ -210,12 +210,14 @@ class SvgScriptRunnerTest {
             """width="100" height="100" viewBox="0 0 50 50" transform="translate(20 10)"""" to "2 0 0 2 0 0|2 0 0 2 20 10|40 30 50 20|10 10 25 10|r",
             """width="50" height="50" style="width:200px;height:100px"""" to "1 0 0 1 0 0|1 0 0 1 0 0|10 10 100 10|10 10 100 10|r",
             """width="50%" viewBox="0 0 50 50"""" to "6 0 0 6 0 0|6 0 0 6 0 0|60 60 150 60|10 10 25 10|r",
+            """class="w" width="50" height="50" viewBox="0 0 50 50"""" to "2 0 0 2 50 0|2 0 0 2 50 0|70 20 50 20|10 10 25 10|r",
+            """class="m" width="400" height="400" viewBox="0 0 50 50"""" to "2 0 0 2 0 0|2 0 0 2 0 0|20 20 50 20|10 10 25 10|r",
             """width="100" height="100" viewBox="0 0 50 50" style="scale:2;transform-origin:0 0"""" to "2 0 0 2 0 0|4 0 0 4 0 0|40 40 100 40|10 10 25 10|r",
         )) {
             val console = ArrayList<String>()
             val document = ScriptBooks.book(
                 items = listOf(ScriptBooks.Item("a.xhtml", "application/xhtml+xml", properties = "scripted", spine = true)),
-                files = mapOf("a.xhtml" to ScriptBooks.xhtml(head = "<style>body{margin:0} svg{display:block}</style>", body = """<svg xmlns="http://www.w3.org/2000/svg" $svg>""" +
+                files = mapOf("a.xhtml" to ScriptBooks.xhtml(head = "<style>body{margin:0} svg{display:block} .w{width:200px;height:100px} .m{max-width:100px;max-height:100px}</style>", body = """<svg xmlns="http://www.w3.org/2000/svg" $svg>""" +
                     """<rect id="r" x="10" y="10" width="50%" height="10"/></svg><script>
                     function f(m) { return [m.a, m.b, m.c, m.d, m.e, m.f].map(Math.round).join(' '); }
                     var r = document.getElementById('r'), c = r.getBoundingClientRect(), b = r.getBBox();

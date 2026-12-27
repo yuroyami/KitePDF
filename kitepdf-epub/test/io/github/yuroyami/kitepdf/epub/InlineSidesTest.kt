@@ -58,6 +58,23 @@ class InlineSidesTest {
     }
 
     @Test
+    fun a_box_holds_the_spaces_at_its_edges_and_not_its_margin() {
+        val lime = "background:lime"
+        place("<p><span style='margin-right:20pt;$lime'>ab </span>cd</p>").check("cd" to 34.33, boxes = listOf(0.0 to 14.33))
+        place("<p>ab<span style='margin-left:20pt;$lime'> cd</span></p>").check("cd" to 34.33, boxes = listOf(31.33 to 45.66))
+        place("<p>ab<span style='margin:0 5pt;padding:0 3pt;$lime'> <b style='font-weight:normal;margin:0 7pt'>cd </b></span>ef</p>")
+            .check("cd" to 29.33, boxes = listOf(16.33 to 53.66))
+        // A space at the end of the line goes away, unless `white-space` keeps it.
+        place("<p>ab <span style='$lime'>cd </span></p>").check("cd" to 14.33, boxes = listOf(14.33 to 25.66))
+        place("<p style='white-space:pre-wrap'>ab<span style='$lime'>cd  </span></p>").check(boxes = listOf(11.33 to 28.66))
+        place("<pre style='font-family:serif;font-size:12pt'><span style='$lime'>ab   </span>\ncd</pre>").check(boxes = listOf(0.0 to 20.33))
+        place("<p style='white-space:pre-wrap'><span style='$lime'>    </span></p>").check(boxes = listOf(0.0 to 12.0))
+        // The space that ends the text in the element is at its right here, and at the end of the line.
+        val turned = place("<p><span style='direction:rtl;unicode-bidi:embed'><span style='direction:ltr;unicode-bidi:embed;$lime'>ell </span>\u05D0\u05D1</span></p>")
+        assertEquals(15.0, turned.boxes.single().paintWidth, 0.06)
+    }
+
+    @Test
     fun a_border_and_a_negative_margin_count_too() {
         val placed = place("<p>a<span style='margin:0 3pt 0 -4pt;border:3pt solid red;padding:1pt 5pt 2pt 7pt;background:lime'>bcd</span>e</p>")
         placed.check("bcd" to 11.33, "e" to 39.65, boxes = listOf(1.33 to 36.65))
@@ -162,5 +179,24 @@ class InlineSidesTest {
                 assertEquals(1, placed.lines.count { l -> l.runs.any { it.glyphs.isNotEmpty() } }, "$style $inner")
             }
         }
+    }
+
+    @Test
+    fun a_link_reaches_over_its_padding_and_border() {
+        fun links(style: String, inner: String = "cd", dir: String = "ltr"): List<Pair<Double, Double>> = EpubDocument.open(
+            EpubFixtures.epub("<style>body,p{margin:0;font:12pt serif}</style><p dir='$dir'>ab<a href='https://e.com/' style='$style'>$inner</a>ef</p>"),
+            EpubSettings(pageWidth = 300.0, pageHeight = 200.0, margin = 0.0),
+        ).pages[0].links.map { it.rect.left to it.rect.right }
+        fun check(expected: Pair<Double, Double>, links: List<Pair<Double, Double>>) {
+            assertEquals(1, links.size)
+            assertEquals(expected.first, links[0].first, 0.06)
+            assertEquals(expected.second, links[0].second, 0.06)
+        }
+        check(11.33 to 22.66, links(""))
+        check(11.33 to 58.66, links("padding:0 15pt;border:3pt solid red"))
+        // The margin of the link is outside it, and that of an element in it is inside.
+        check(16.33 to 41.66, links("margin:0 5pt;padding:0 4pt 0 10pt"))
+        check(16.33 to 47.66, links("margin:0 5pt", "<b style='font-weight:normal;margin:0 9pt 0 11pt'>cd</b>"))
+        check(11.33 to 52.66, links("display:inline-block;padding:0 15pt"))
     }
 }

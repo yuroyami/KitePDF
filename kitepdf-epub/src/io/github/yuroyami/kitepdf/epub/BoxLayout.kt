@@ -1204,10 +1204,12 @@ internal class BoxLayout(
         var h = eh ?: (w * aspect)
         // What the page has no room for makes the whole picture smaller, and what the styles say only its box.
         var shrunk = 1.0
-        st.pageMaxWidthPt?.let { if (w > it) { val s = it / w; w = it; h *= s } }
+        // A smaller box would cut an svg without a viewBox, so its limits make the whole picture smaller too.
+        val cuts = svg != null && !svg.hasViewBox
+        st.pageMaxWidthPt?.let { if (w > it) { val s = it / w; w = it; h *= s; if (cuts) shrunk *= s } }
         if (w > physicalRoomW) { val s = physicalRoomW / w; w = physicalRoomW; h *= s; shrunk *= s }
         // Style clamps (proportional), then the hard page-height cap last.
-        st.pageMaxHeightPt?.let { if (h > it) { val k = it / h; h = it; w *= k } }
+        st.pageMaxHeightPt?.let { if (h > it) { val k = it / h; h = it; w *= k; if (cuts) shrunk *= k } }
         st.pageMinWidthPt?.let { if (w < it) { val k = it / w; w = it; h *= k } }
         st.pageMinHeightPt?.let { if (h < it) { val k = it / h; h = it; w *= k } }
         if (h > physicalRoomH) { val s = physicalRoomH / h; h = physicalRoomH; w *= s; shrunk *= s }
@@ -4785,21 +4787,21 @@ internal class BoxLayout(
         out: MutableList<PlacedRun>,
     ) {
         if (cells.none { it.box != null || it.frame != null }) return
-        class Reach(val owner: Any, val depth: Int, var left: Double) {
-            var right = left
+        class Reach(val owner: Any, val depth: Int, val start: Double) {
+            var left = start
+            var right = start
+            /** The room from the box to the text after it, once its right side has come. Its spaces come after that, see [padBoxes]. */
+            var outside = 0.0
             var hasLeft = false
             var hasRight = false
             /** A cell of the element's own text, else any in it. */
             var cell: Cell? = null
         }
-        var last = cells.size - 1
-        while (last >= 0 && isGap(cells[last].cp) && cells[last].closes.isEmpty()) last--
         // Text of two directions can divide the box of an element, so that other text stands in it.
         val open = LinkedHashMap<Any, Reach>()
         val met = ArrayList<Reach>()
         var x = xStart
-        for (k in 0..last) {
-            val c = cells[k]
+        for (c in cells) {
             val end = x + c.padBefore + c.width + c.padAfter + if (isWordSeparator(c.cp)) extraPerSpace else 0.0
             val owners = ownersOf(c)
             if (open.isNotEmpty()) open.keys.retainAll { o -> owners.any { it === o } }
@@ -4812,8 +4814,13 @@ internal class BoxLayout(
                     return room
                 }
                 if (r.right == r.left && !r.hasLeft) r.left = x + if (c.opens.any { s -> owners.indexOfFirst { it === s.owner } <= depth }) edge(outer(c.opens, owners, depth)) else 0.0
-                if (c.opens.any { it.owner === o }) r.hasLeft = true
-                r.right = end - if (c.closes.isEmpty()) 0.0 else edge(outer(c.closes, owners, depth))
+                if (c.opens.any { it.owner === o }) {
+                    r.hasLeft = true
+                    // The spaces that begin the element came before its side.
+                    r.left = r.start + edge(outer(c.opens, owners, depth))
+                }
+                if (c.closes.isNotEmpty()) r.outside = edge(outer(c.closes, owners, depth)) else if (!isGap(c.cp)) r.outside = 0.0
+                r.right = end - r.outside
                 if (c.closes.any { it.owner === o }) r.hasRight = true
                 if (r.cell == null || o is InlineFrame && r.cell?.span !== o.span && c.span === o.span) r.cell = c
             }

@@ -2743,7 +2743,10 @@ public class EpubPage internal constructor(
         }
         for (line in page.lines) {
             fun rectOf(start: Double, end: Double): KiteRectangle = partOf(page, line, start, end)
-            for (run in line.runs) if (!run.isAnnotation && inside(run.element)) add(rectOf(run.x, run.x + run.paintWidth))
+            for (run in line.runs) if (!run.isAnnotation && inside(run.element)) {
+                fun reach(sides: List<BoxSide>) = sides.reach({ inside(it.element) }) { it.element === element }
+                add(rectOf(run.x - reach(run.opens), run.x + run.paintWidth + reach(run.closes)))
+            }
             for (image in line.images) if (inside(image.element)) add(partOf(page, line, image.x, image.x + image.width, image))
         }
         return if (left > right) null else KiteRectangle(left, top, right, bottom)
@@ -2830,7 +2833,15 @@ public class EpubPage internal constructor(
         }
         for (line in page.lines) {
             fun rectOf(start: Double, end: Double): KiteRectangle = partOf(page, line, start, end)
-            for (run in line.runs) if (!run.isAnnotation) offer(run.element, line.paintRank, rectOf(run.x, run.x + run.paintWidth))
+            for (run in line.runs) if (!run.isAnnotation) {
+                // The boxes around the text reach past it, the inner ones in the outer ones.
+                val around = (run.opens + run.closes).mapNotNull { it.box.element }.distinct()
+                for (e in around.sortedBy { e -> generateSequence(e) { it.parent }.count() }) {
+                    fun reach(sides: List<BoxSide>) = sides.reach({ it.element === e }) { it.element === e }
+                    offer(e, line.paintRank, rectOf(run.x - reach(run.opens), run.x + run.paintWidth + reach(run.closes)))
+                }
+                offer(run.element, line.paintRank, rectOf(run.x, run.x + run.paintWidth))
+            }
             for (image in line.images) offer(image.element, line.paintRank, partOf(page, line, image.x, image.x + image.width, image))
         }
         return best
@@ -3301,6 +3312,7 @@ public class EpubPage internal constructor(
             return paintImage(canvas, ctm, null, svg, box.drawWidth, box.drawHeight, left, bottom, box.style.objectFit, resourceDir(box.zipPath),
                 frame = svgFrame(page, box, svg, shape, ctm))
         }
+        if (shape != null) canvas.pushClip(shape, ctm, evenOdd = false)
         when {
             paintFrameBox(canvas, ctm, box, left, bottom, cancellation) -> Unit
             // A remote picture whose bytes have landed fills its box (#38).
@@ -3329,7 +3341,6 @@ public class EpubPage internal constructor(
             units(margin.top, margin.right, margin.bottom, margin.left), content, ctm,
         ) { on -> paintBox(page, box, on, ctm) }
     }
-        if (shape != null) canvas.pushClip(shape, ctm, evenOdd = false)
 
     /** Paints a picture of a line with its lower left corner at ([left], [bottom]), as a group when its opacity is below 1 (CSS Color 4, 3.2; #1414). */
     private fun paintLineImage(
@@ -3489,6 +3500,8 @@ public class EpubPage internal constructor(
         width: Double, height: Double, left: Double, bottom: Double, objectFit: ObjectFit, baseDir: String,
         /** False for `image-rendering: pixelated` and its kin: an enlarged image keeps hard pixel edges (#936). */
         smooth: Boolean = true,
+        /** What the box paints around [svg] when a clip, a mask or a filter of the SVG applies to it too. */
+        frame: SvgFrame? = null,
     ) {
         val intrinsicW = svg?.width ?: image?.width?.toDouble() ?: return
         val intrinsicH = svg?.height ?: image?.height?.toDouble() ?: return
@@ -3500,8 +3513,6 @@ public class EpubPage internal constructor(
             ObjectFit.FILL -> null
         }
         val dw = scale?.let { intrinsicW * it } ?: width
-        /** What the box paints around [svg] when a clip, a mask or a filter of the SVG applies to it too. */
-        frame: SvgFrame? = null,
         val dh = scale?.let { intrinsicH * it } ?: height
         val x = left + (width - dw) / 2.0
         val y = bottom + (height - dh) / 2.0
@@ -4190,7 +4201,12 @@ public class EpubPage internal constructor(
             }
             // The text, the pictures and the formulas of the line (#1206), in their order along it.
             val parts = ArrayList<LinkPart>()
-            for (r in line.runs) if (!r.isAnnotation && r.glyphs.isNotEmpty() && r.visible) parts += LinkPart(page.margin + r.x, runEnd(page, r), r.href)
+            for (r in line.runs) if (!r.isAnnotation && r.glyphs.isNotEmpty() && r.visible) {
+                // The padding and the border of a link are in it.
+                val before = if (r.href == null) 0.0 else r.opens.reach({ it.href == r.href }, InlineBox::isLink)
+                val after = if (r.href == null) 0.0 else r.closes.reach({ it.href == r.href }, InlineBox::isLink)
+                parts += LinkPart(page.margin + r.x - before, runEnd(page, r) + after, r.href)
+            }
             for (m in line.maths) if (m.visible) parts += LinkPart(page.margin + m.x, page.margin + m.x + m.box.width, m.href)
             for (im in line.images) if (im.visible) {
                 val box = im.frame?.let { displayRect(page, it) } ?: inlineImageRect(page, line, im)

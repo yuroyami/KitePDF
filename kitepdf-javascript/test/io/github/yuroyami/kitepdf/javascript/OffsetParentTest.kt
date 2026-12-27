@@ -47,6 +47,22 @@ class OffsetParentTest {
         assertEquals(listOf("true true true"), logOf(scripted(markup, script)))
     }
 
+    @Test
+    fun the_box_of_an_inline_element_has_its_padding_and_border_and_not_its_margin(): TestResult = scriptTest {
+        val script = """
+            var w = function (q) { return $(q).getBoundingClientRect(); }, text = w('#plain').width;
+            var a = w('#a'), b = w('#b'), y = (a.top + a.bottom) / 2;
+            log([a.width - text, b.width - text, w('#c').width - text].map(Math.round).join(' '));
+            log(Math.round(b.left - a.left) + ' ' + $('#a').offsetWidth);
+            log([a.left - 2, a.left + 2, b.left + 2, b.left + 12, b.right - 2, a.right - 2, a.right + 2].map(function (x) { return document.elementFromPoint(x, y).id; }).join(' '));
+        """.trimIndent()
+        val markup = "<style>p{font:20px serif}</style><p id=\"p\">xx<span id=\"a\" style=\"margin:0 9px;padding:0 20px;border:3px solid\">" +
+            "<b id=\"b\" style=\"font-weight:normal;margin:0 5px;padding:0 10px\">cd</b></span>yy <span id=\"plain\">cd</span></p>" +
+            "<p><i id=\"c\" style=\"font-style:normal\"><span style=\"margin:0 4px\">cd</span></i></p>"
+        // The text is 18.88 pixels wide.
+        assertEquals(listOf("76 20 8", "28 95", "p a b b b a p"), logOf(scripted(markup, script)))
+    }
+
     /** Each read ran the cascade of every element above, so a script went past its time in a chapter that nests its text deep. */
     @Test
     fun a_script_measures_every_paragraph_of_a_deep_chapter(): TestResult = scriptTest {
