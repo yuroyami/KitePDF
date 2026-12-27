@@ -92,11 +92,13 @@ class ArrivingSourcesTest {
     @Test
     fun a_connection_that_breaks_between_two_reads_is_no_end_of_the_file() = runTest {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-        val whole = ByteReadChannel(comic.copyOf(second + 20))
+        val whole = ByteChannel(autoFlush = true)
+        whole.writeFully(comic, 0, second + 20)
         val broken = object : ByteReadChannel by whole {
             override val closedCause: Throwable? get() = if (whole.isClosedForRead) IllegalStateException("connection reset") else null
         }
         val open = assertIs<CbzDocument>(KiteDoc.openUrlArriving("https://example.org/a.cbz", HttpClient(MockEngine { respond(broken) }), scope))
+        whole.close()
         open.end()
         assertEquals(KiteFailureReason.ReadFailed, open.arrivalFailure?.reason)
         scope.cancel()
