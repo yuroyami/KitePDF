@@ -242,6 +242,11 @@ internal suspend fun receive(
                 take(chunk, read)
             }
             if (received == 0) throw KiteFormatException("GET $displayUrl answered an empty body", KiteFailureReason.ReadFailed)
+            // Some engines end the body without an error when the connection closes early. An engine that unpacks
+            // the body can leave the length of the packed one in the header.
+            if (declared != null && received < declared && response.headers[HttpHeaders.ContentEncoding] == null) {
+                throw KiteFormatException("GET $displayUrl ended after $received of $declared bytes", KiteFailureReason.ReadFailed)
+            }
         }
     } catch (cancelled: CancellationException) {
         throw cancelled

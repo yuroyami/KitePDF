@@ -117,6 +117,22 @@ class RemoteSourcesTest {
         }
     }
 
+    /** An engine can end the body without an error when the connection closes early. */
+    @Test
+    fun a_body_shorter_than_its_declared_length_is_no_document() = runTest {
+        val file = NetFixtures.samplePdf()
+        fun client(length: Int, vararg more: Pair<String, List<String>>) = HttpClient(
+            MockEngine { respond(ByteReadChannel(file), HttpStatusCode.OK, headersOf(HttpHeaders.ContentLength to listOf("$length"), *more)) },
+        )
+        val failure = assertFailsWith<KiteFormatException> { KiteDoc.downloadBytes("https://example.org/a.pdf?token=secret", client(file.size + 1)) }
+        assertEquals(io.github.yuroyami.kitepdf.core.KiteFailureReason.ReadFailed, failure.reason)
+        assertTrue("secret" !in failure.message!!, failure.message)
+        // The length of a packed body says nothing about what the engine unpacked.
+        assertContentEquals(file, KiteDoc.downloadBytes("https://example.org/a.pdf", client(file.size + 1, HttpHeaders.ContentEncoding to listOf("gzip"))))
+        assertContentEquals(file, KiteDoc.downloadBytes("https://example.org/a.pdf", client(file.size - 1)))
+        assertContentEquals(file, KiteDoc.downloadBytes("https://example.org/a.pdf", client(file.size)))
+    }
+
     @Test
     fun or_null_never_swallows_coroutine_cancellation() = runTest {
         assertFailsWith<CancellationException> {
